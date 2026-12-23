@@ -84,22 +84,54 @@ pub struct State {
 /// (`certreg`, #1718). A store handle holds what was there when it was
 /// opened and what it changed itself (round r1718: a handle opened before
 /// another one added a root does not list it).
-pub fn keep_in(ctx: &ApiContext, store: u32, key: Option<String>, held: Vec<Vec<u8>>) {
-    let mut shared = ctx.shared.borrow_mut();
-    let state = shared.ext.get_mut::<State>();
-    for der in held {
-        let list = state.stores.entry(store).or_default();
-        if list.iter().any(|&o| state.objects[o].der == der) {
-            continue;
+pub fn keep_in(ctx: &ApiContext, store: u32, key: Option<String>, held: Vec<(Vec<u8>, Vec<(u32, Vec<u8>)>)>) {
+    let mut loaded = Vec::new();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let state = shared.ext.get_mut::<State>();
+        for (der, properties) in held {
+            let list = state.stores.entry(store).or_default();
+            if list.iter().any(|&o| state.objects[o].der == der) {
+                continue;
+            }
+            state.objects.push(Object { der, hashed: true });
+            let object = state.objects.len() - 1;
+            state.stores.entry(store).or_default().push(object);
+            loaded.push((object, properties));
         }
-        state.objects.push(Object { der, hashed: true });
-        let object = state.objects.len() - 1;
-        state.stores.entry(store).or_default().push(object);
+        state.stores.entry(store).or_default();
+        if let Some(key) = key {
+            state.kept.insert(store, key);
+        }
     }
-    state.stores.entry(store).or_default();
-    if let Some(key) = key {
-        state.kept.insert(store, key);
+    // The Blob's properties, in its order (round r1746: one read later is
+    // enumerated first); no key handle is kept there.
+    for (object, properties) in loaded {
+        for (id, data) in properties {
+            if !matches!(id, 1 | 5 | 78) {
+                super::certprops::load(ctx, object, id, data);
+            }
+        }
     }
+}
+
+/// Write `object` again to the registry stores it is in, with the
+/// properties its `Blob` keeps (`certprops::persisted`).
+pub fn persist(ctx: &ApiContext, object: usize) {
+    let kept: Vec<(String, Vec<u8>)> = {
+        let shared = ctx.shared.borrow();
+        let state = shared.ext.get::<State>();
+        state.kept.iter().filter(|(store, _)| state.stores.get(*store).is_some_and(|l| l.contains(&object))).map(|(_, key)| (key.clone(), state.objects[object].der.clone())).collect()
+    };
+    if kept.is_empty() {
+        return;
+    }
+    let properties = super::certprops::persisted(ctx, object);
+    for (key, der) in kept {
+        super::certreg::add_with(&key, &der, &properties);
+    }
+    // The registry written, the last error is 0 (round r1746).
+    super::set_error(ctx, 0);
 }
 
 fn kept_key(ctx: &ApiContext, store: u32) -> Option<String> {
@@ -297,7 +329,7 @@ fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, object: usize
         list.insert(0, object);
     }
     if let Some(key) = kept_key(ctx, store) {
-        super::certreg::add(&key, &der);
+        super::certreg::add_with(&key, &der, &super::certprops::persisted(ctx, object));
     }
     if out != 0 {
         let at = context(ctx, memory, store, object);

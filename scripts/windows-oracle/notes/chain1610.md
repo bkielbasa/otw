@@ -1,7 +1,7 @@
 ---
 program: chain1610.c
-issues: [1610, 1627, 1655, 1685, 1718, 1628]
-prints: "CertGetCertificateChain's chain contexts (sizes, offsets, each element's TrustStatus, revocation info, usages, which store its context is in) for good, untrusted, partial, expired, not yet valid, self-signed, badly signed, wrong-usage and differently identified chains, with revocation flags, through the default engine, LocalMachine\\Root and an exclusive root store; CertVerifyCertificateChainPolicy BASE and SSL with their flags and checks; bad arguments; CertSaveStore, CertAddCertificateLinkToStore, CertCreateCertificateContext, CryptHashPublicKeyInfo; the CryptCATAdmin functions; round r1655: live public servers' chains to their roots, the ROOT store opened each way and searched, a root's own chain, and a CA cross-signed by an untrusted root; round r1685: CertGetEnhancedKeyUsage and the usage property, CertGetValidUsages, the system stores a browser's root scan opens, the roots' usages and chains, chains under usage properties"
+issues: [1610, 1627, 1655, 1685, 1718, 1628, 1746]
+prints: "CertGetCertificateChain's chain contexts (sizes, offsets, each element's TrustStatus, revocation info, usages, which store its context is in) for good, untrusted, partial, expired, not yet valid, self-signed, badly signed, wrong-usage and differently identified chains, with revocation flags, through the default engine, LocalMachine\\Root and an exclusive root store; CertVerifyCertificateChainPolicy BASE and SSL with their flags and checks; bad arguments; CertSaveStore, CertAddCertificateLinkToStore, CertCreateCertificateContext, CryptHashPublicKeyInfo; the CryptCATAdmin functions; round r1655: live public servers' chains to their roots, the ROOT store opened each way and searched, a root's own chain, and a CA cross-signed by an untrusted root; round r1685: CertGetEnhancedKeyUsage and the usage property, CertGetValidUsages, the system stores a browser's root scan opens, the roots' usages and chains, chains under usage properties; round r1746: a certificate's key properties, CryptAcquireCertificatePrivateKey, CertFindChainInStore's key filter, the MY stores"
 kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-x86-windows.txt
@@ -12,6 +12,8 @@ kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1718-x86-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1718b-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1718b-x86-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1746-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1746-x86-windows.txt
 ---
 
 # chain1610: `chain1610.c`
@@ -219,3 +221,58 @@ and `chain1610-r1718-x86-windows.txt` (the first run) and
 `chain1610-r1718b-windows.txt`, `chain1610-r1718b-x86-windows.txt` (the
 second, from the policies on, without the other processes' windows the
 dialog watcher met).
+
+## Round r1746 (#1746)
+
+Run alone (`chain1610.exe CERTFOLDER SIGNEDPE r1746`, at the end of the
+file; links ncrypt.lib). Run 51387974342 on branch `ci-1746` (deleted
+after), both bitnesses, one command of a trimmed workflow. The probe makes
+its own keys: a CSP key and a CNG key (`otw-1746-cng`, deleted after),
+each with a certificate from CertCreateSelfSignCertificate, and an
+ephemeral NCrypt key. What it settled:
+
+- the current user's MY store, through the system and the registry
+  provider, read-only and existing only, and CertOpenSystemStoreW: there,
+  empty on the runner; CertFindChainInStore with flags 0 finds nothing,
+  CRYPT_E_NOT_FOUND (the machine's MY holds the runner's own
+  certificates: not kept);
+- CERT_KEY_PROV_INFO_PROP_ID (2) is kept and read back packed: the
+  structure (48 bytes or 28), the parameters (24 or 16 each), each
+  parameter's bytes taking a multiple of 8, the container's name, then the
+  provider's; what lies between is left as it was; NULL names and no
+  parameters take no room. A NULL buffer gets the size, a short one
+  ERROR_MORE_DATA with it, a missing property CRYPT_E_NOT_FOUND with the
+  size set to 0. Setting it computes the key identifier (20) first and
+  leaves the last error; removing it with NULL (also when not there) is
+  TRUE, the last error left. Another context of the store has it; the file
+  context it was copied from does not;
+- CertSerializeCertificateStoreElement writes the properties, newest
+  first, then the certificate; property 2 is seven DWORDs (offsets for the
+  names and the parameters), 16 bytes a parameter, then the bytes and the
+  names each padded with zeros to 8, the same in both bitnesses;
+- in a registry store, setting it writes the certificate's `Blob` again as
+  property 2, the SHA-1 hash, the certificate (the last error 0); a store
+  opened after has it (enumerated after the hash) and finds the chain;
+- CERT_KEY_SPEC_PROP_ID (6) reads the key context's spec, else property
+  2's; setting 6 (a DWORD) or CERT_KEY_PROV_HANDLE_PROP_ID (1, the handle
+  itself) makes a CERT_KEY_CONTEXT_PROP_ID (5) with a handle or spec of 0,
+  leaving CRYPT_E_NOT_FOUND as the last error; CERT_NCRYPT_KEY_HANDLE_PROP_ID
+  (78, the handle) makes one of spec CERT_NCRYPT_KEY_SPEC and no
+  property 1; only 5 is enumerated; a CERT_KEY_CONTEXT of cbSize 4 is
+  E_INVALIDARG;
+- CryptAcquireCertificatePrivateKey: no key property, CRYPT_E_NO_KEY_PROPERTY
+  with the handle, spec and BOOL zeroed; a key context's handle only with
+  CRYPT_ACQUIRE_CACHE_FLAG or CRYPT_ACQUIRE_USE_PROV_INFO_FLAG (an NCrypt
+  one with CACHE and PREFER_NCRYPT), not to be freed, the last error
+  left; a property 2 naming a CSP key not there: NTE_BAD_KEYSET, the spec
+  the property's or CERT_NCRYPT_KEY_SPEC with ALLOW or ONLY_NCRYPT; a CNG
+  provider (type 0): NTE_BAD_PROV_TYPE (spec 0) without an NCrypt flag,
+  NTE_BAD_KEYSET with one; a key there: a new handle to free (CACHE: kept
+  as property 5, not to free), PREFER or ONLY_NCRYPT an NCrypt handle;
+- CertFindChainInStore takes a certificate with property 2 or 5, of the
+  dwKeySpec asked for (5's spec first); COMPARE_KEY passes a key context
+  (even one of handle 0) and a property 2 only if its key is there.
+
+Kept as `crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1746-windows.txt`
+and `chain1610-r1746-x86-windows.txt`, without the machine's MY store
+lines; `certkeys_tests.rs` replays them up to the keys the probe made.

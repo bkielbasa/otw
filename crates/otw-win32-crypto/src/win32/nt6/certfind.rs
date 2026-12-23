@@ -25,8 +25,6 @@ const FIND_BY_ISSUER: u32 = 1;
 const COMPARE_KEY: u32 = 0x1;
 const NO_KEY: u32 = 0x4000;
 const CACHE_ONLY: u32 = 0x8000;
-/// CERT_KEY_PROV_INFO_PROP_ID.
-const KEY_PROV_INFO: u32 = 2;
 
 /// CERT_CHAIN_FIND_BY_ISSUER_PARA: cbSize, pszUsageIdentifier, dwKeySpec,
 /// dwAcquirePrivateKeyFlags, cIssuer, rgIssuer, pfnFindCallback,
@@ -60,6 +58,8 @@ fn pointer(memory: &mut dyn GuestMemory, at: u32) -> u64 {
 /// What a search asks of the certificates, from its structure.
 struct Search {
     usage: Option<Vec<u8>>,
+    /// dwKeySpec: 0 for any.
+    key_spec: u32,
     issuers: Vec<Vec<u8>>,
     callback: u64,
     argument: u64,
@@ -86,7 +86,8 @@ fn search(memory: &mut dyn GuestMemory, para: u32) -> Option<Search> {
     let (callback, argument) = (pointer(memory, at(6)), pointer(memory, at(7)));
     let pointer_size = memory.ptr_size() as usize;
     let indexes = (size >= offsets[9] + pointer_size).then(|| (pointer(memory, at(8)) as u32, pointer(memory, at(9)) as u32));
-    Some(Search { usage, issuers, callback, argument, indexes })
+    let key_spec = memory.read_u32(at(2)).unwrap_or(0);
+    Some(Search { usage, key_spec, issuers, callback, argument, indexes })
 }
 
 fn free_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
@@ -102,8 +103,8 @@ fn free_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
 /// named issued; its chain, built now with the store's certificates (none
 /// with CERT_CHAIN_FIND_BY_ISSUER_CACHE_ONLY_FLAG). The previous chain is
 /// let go of; CRYPT_E_NOT_FOUND after the last. The encoding is not looked
-/// at. OTW keeps no key of a certificate (CertSetCertificateContextProperty
-/// refuses CERT_KEY_PROV_INFO_PROP_ID): without the flag none is found.
+/// at. A key is a CERT_KEY_PROV_INFO_PROP_ID or a CERT_KEY_CONTEXT_PROP_ID
+/// (`certkeys`, #1746), of the dwKeySpec asked for.
 fn find_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
     let (store, flags, kind, para, previous) = (a[0], a[2], a[3], a[4], a[5]);
     if kind != FIND_BY_ISSUER || para == 0 {
@@ -122,9 +123,12 @@ fn find_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 
     let now = crate::win32::clock::now_secs();
     for (index, (der, object)) in objects.iter().enumerate().skip(start) {
         if flags & NO_KEY == 0 {
-            let key = super::certprops::explicit(ctx, *object, KEY_PROV_INFO).flatten();
-            // (A key that is not there is passed by with COMPARE_KEY.)
-            if key.is_none() || flags & COMPARE_KEY != 0 {
+            // A key provider's information or a key context; dwKeySpec,
+            // when asked for, its key spec; with COMPARE_KEY a key there:
+            // a key context's, as OTW holds no key a provider's
+            // information names (round r1746).
+            let Some(key) = super::certkeys::key_of_object(ctx, *object) else { continue };
+            if (search.key_spec != 0 && key.spec != search.key_spec) || (flags & COMPARE_KEY != 0 && !key.held) {
                 continue;
             }
         }

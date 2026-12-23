@@ -1,0 +1,326 @@
+r1746 ptr=4
+my system-user ret=1 last=0x0 count=0
+findchain my-system-user flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain my-system-user-client flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+my system-user-ro ret=1 last=0x0 count=0
+findchain my-system-user-ro flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain my-system-user-ro-client flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+my registry-user-ro ret=1 last=0x0 count=0
+findchain my-registry-user-ro flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain my-registry-user-ro-client flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+my opensystemstore ret=1 last=0x0 count=0
+findchain my-opensystemstore flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+kpi new enum
+kpi none prop2 size ret=0 size=0 last=0x80092004
+kpi none prop6 size ret=0 size=0 last=0x80092004
+acquire none flags=0x0 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire none flags=0x2 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire none flags=0x4 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire none flags=0x40 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire none flags=0x10000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire none flags=0x20000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire none flags=0x40000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire none flags=0x40040 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire none flags=0x1 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire none flags=0x20001 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+kpi set full ret=1 last=0xdead
+kpi full enum 2 20
+kpi full prop2 size ret=1 size=174 last=0x0
+kpi full prop2 short ret=0 size=174 last=0xea
+kpi full prop2 ret=1 size=174 last=0x0 after=0xcc
+kpi full kpi container=52 prov=80 type=1 flags=0x0 params=1 rg=28 spec=0x1 struct=28
+kpi full kpi param 0 id=32 size=3 data=44 flags=0x0 struct=16
+ kpi tail 146 200000001cefef000300000000000000616263cccccccccc6f00740077002d0031003700340036002d006e006f006e00650000004d006900630072006f0073006f0066007400200045006e00680061006e006300650064002000430072007900700074006f0067007200610070006800690063002000500072006f00760069006400650072002000760031002e0030000000
+kpi full prop6 size ret=1 size=4 last=0x0
+kpi full prop6 short ret=0 size=4 last=0xea
+kpi full prop6 ret=1 size=4 last=0x0 after=0xcc
+ data 4 01000000
+kpi full serialize size ret=1 size=1120 last=0x0
+ element id=2 enc=1 180 34000000540000000100000000000000010000001c00000001000000200000002c000000030000000000000061626300000000006f00740077002d0031003700340036002d006e006f006e0065000000000000004d006900630072006f0073006f0066007400200045006e00680061006e006300650064002000430072007900700074006f0067007200610070006800690063002000500072006f00760069006400650072002000760031002e00300000000000
+ element id=20 enc=1 20 bd032369ddc3d9348a8be12daa8c2df6aaf27358
+ element id=0x20 enc=1 size=884
+kpi other same=1
+kpi other prop2 size ret=1 size=174 last=0x0
+kpi other prop2 short ret=0 size=174 last=0xea
+kpi other prop2 ret=1 size=174 last=0x0 after=0xcc
+kpi other kpi container=52 prov=80 type=1 flags=0x0 params=1 rg=28 spec=0x1 struct=28
+kpi other kpi param 0 id=32 size=3 data=44 flags=0x0 struct=16
+ kpi tail 146 200000001cefef000300000000000000616263cccccccccc6f00740077002d0031003700340036002d006e006f006e00650000004d006900630072006f0073006f0066007400200045006e00680061006e006300650064002000430072007900700074006f0067007200610070006800690063002000500072006f00760069006400650072002000760031002e0030000000
+kpi file-context prop2 size ret=0 size=0 last=0x80092004
+acquire kpi-missing-csp flags=0x0 ret=0 last=0x80090016 handle=null spec=0x1 free=0x0
+acquire kpi-missing-csp flags=0x2 ret=0 last=0x80090016 handle=null spec=0x1 free=0x0
+acquire kpi-missing-csp flags=0x4 ret=0 last=0x80090016 handle=null spec=0x1 free=0x0
+acquire kpi-missing-csp flags=0x40 ret=0 last=0x80090016 handle=null spec=0x1 free=0x0
+acquire kpi-missing-csp flags=0x10000 ret=0 last=0x80090016 handle=null spec=0xffffffff free=0x0
+acquire kpi-missing-csp flags=0x20000 ret=0 last=0x80090016 handle=null spec=0x1 free=0x0
+acquire kpi-missing-csp flags=0x40000 ret=0 last=0x80090016 handle=null spec=0xffffffff free=0x0
+acquire kpi-missing-csp flags=0x40040 ret=0 last=0x80090016 handle=null spec=0xffffffff free=0x0
+acquire kpi-missing-csp flags=0x1 ret=0 last=0x80090016 handle=null spec=0x1 free=0x0
+acquire kpi-missing-csp flags=0x20001 ret=0 last=0x80090016 handle=null spec=0x1 free=0x0
+kpi set nulls ret=1 last=0xdead
+kpi nulls prop2 size ret=1 size=28 last=0x0
+kpi nulls prop2 short ret=0 size=28 last=0xea
+kpi nulls prop2 ret=1 size=28 last=0x0 after=0xcc
+kpi nulls kpi container=-1 prov=-1 type=0 flags=0x40 params=0 rg=-1 spec=0x2 struct=28
+kpi nulls prop6 size ret=1 size=4 last=0x0
+kpi nulls prop6 short ret=0 size=4 last=0xea
+kpi nulls prop6 ret=1 size=4 last=0x0 after=0xcc
+ data 4 02000000
+kpi nulls serialize size ret=1 size=1000 last=0x0
+ element id=2 enc=1 28 00000000000000000000000040000000000000000000000002000000
+ element id=3 enc=1 20 8471a1a86c0a121d955e9dc950510465918fbda1
+ element id=20 enc=1 20 bd032369ddc3d9348a8be12daa8c2df6aaf27358
+ element id=0x20 enc=1 size=884
+acquire kpi-nulls flags=0x0 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+kpi set cng ret=1 last=0xdead
+kpi cng prop2 size ret=1 size=136 last=0x0
+kpi cng prop2 short ret=0 size=136 last=0xea
+kpi cng prop2 ret=1 size=136 last=0x0 after=0xcc
+kpi cng kpi container=28 prov=56 type=0 flags=0x40 params=0 rg=-1 spec=0x0 struct=28
+ kpi tail 108 6f00740077002d0031003700340036002d006e006f006e00650000004d006900630072006f0073006f0066007400200053006f0066007400770061007200650020004b00650079002000530074006f0072006100670065002000500072006f00760069006400650072000000
+kpi cng prop6 size ret=1 size=4 last=0x0
+kpi cng prop6 short ret=0 size=4 last=0xea
+kpi cng prop6 ret=1 size=4 last=0x0 after=0xcc
+ data 4 00000000
+acquire kpi-missing-cng flags=0x0 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire kpi-missing-cng flags=0x2 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire kpi-missing-cng flags=0x4 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire kpi-missing-cng flags=0x40 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire kpi-missing-cng flags=0x10000 ret=0 last=0x80090016 handle=null spec=0xffffffff free=0x0
+acquire kpi-missing-cng flags=0x20000 ret=0 last=0x80090016 handle=null spec=0xffffffff free=0x0
+acquire kpi-missing-cng flags=0x40000 ret=0 last=0x80090016 handle=null spec=0xffffffff free=0x0
+acquire kpi-missing-cng flags=0x40040 ret=0 last=0x80090016 handle=null spec=0xffffffff free=0x0
+acquire kpi-missing-cng flags=0x1 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire kpi-missing-cng flags=0x20001 ret=0 last=0x80090016 handle=null spec=0xffffffff free=0x0
+findchain kpi-missing-cng #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain kpi-missing-cng flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain kpi-missing-cng-compare flags=0x1 type=1 found=0 callbacks=0 last=0x80092004
+findchain kpi-missing-cng-spec-exchange flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain kpi-missing-cng-spec-signature flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain kpi-missing-cng-spec-ncrypt flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+kpi set machine ret=1 last=0xdead
+kpi machine prop2 size ret=1 size=150 last=0x0
+kpi machine prop2 short ret=0 size=150 last=0xea
+kpi machine prop2 ret=1 size=150 last=0x0 after=0xcc
+kpi machine kpi container=28 prov=56 type=1 flags=0x20 params=0 rg=-1 spec=0x2 struct=28
+ kpi tail 122 6f00740077002d0031003700340036002d006e006f006e00650000004d006900630072006f0073006f0066007400200045006e00680061006e006300650064002000430072007900700074006f0067007200610070006800690063002000500072006f00760069006400650072002000760031002e0030000000
+findchain kpi-missing-csp #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain kpi-missing-csp flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain kpi-missing-csp-compare flags=0x1 type=1 found=0 callbacks=0 last=0x80092004
+findchain kpi-missing-csp-spec-exchange flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain kpi-missing-csp-spec-signature #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain kpi-missing-csp-spec-signature flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain kpi-missing-csp-spec-ncrypt flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+kpi delete ret=1 last=0xdead
+kpi deleted enum 92 25 15 107 3 20
+kpi deleted prop2 size ret=0 size=0 last=0x80092004
+kpi deleted prop6 size ret=0 size=0 last=0x80092004
+kpi delete-again ret=1 last=0xdead
+keyspec set ret=1 last=0x80092004
+keyspec prop6 size ret=1 size=4 last=0x0
+keyspec prop6 short ret=0 size=4 last=0xea
+keyspec prop6 ret=1 size=4 last=0x0 after=0xcc
+ data 4 01000000
+keyspec enum 5
+findchain keyspec-only #1 cn=server.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain keyspec-only flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain keyspec-only-compare #1 cn=server.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain keyspec-only-compare flags=0x1 type=1 found=1 callbacks=0 last=0x80092004
+findchain keyspec-only-spec-exchange #1 cn=server.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain keyspec-only-spec-exchange flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain keyspec-only-spec-signature flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain keyspec-only-spec-ncrypt flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+open OTW1746 loc=0x10000 flags=0x0 ret=1 last=0x0
+reg kpi-reg added open=0 subkeys=0 values=1
+ value Blob type=3 892 03000000010000001400000033da88f16b10b5842aaf62428c89fa703820eb402000000001000000500300003082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac1
+kpi-reg set ret=1 last=0x0
+reg kpi-reg set open=0 subkeys=0 values=1
+ value Blob type=3 1084 0200000001000000b400000034000000540000000100000000000000010000001c00000001000000200000002c000000030000000000000061626300000000006f00740077002d0031003700340036002d006e006f006e0065000000000000004d006900630072006f0073006f0066007400200045006e00680061006e006300650064002000430072007900700074006f0067007200610070006800690063002000500072006f00760069006400650072002000760031002e0030000000000003000000010000001400000033da88f16b10b5842aaf62428c89fa703820eb402000000001000000500300003082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac1
+open OTW1746 loc=0x10000 flags=0x4000 ret=1 last=0x0
+kpi-reg reopened enum 3 2
+kpi-reg reopened prop2 size ret=1 size=174 last=0x0
+kpi-reg reopened prop2 short ret=0 size=174 last=0xea
+kpi-reg reopened prop2 ret=1 size=174 last=0x0 after=0xcc
+kpi-reg reopened kpi container=52 prov=80 type=1 flags=0x0 params=1 rg=28 spec=0x1 struct=28
+kpi-reg reopened kpi param 0 id=32 size=3 data=44 flags=0x0 struct=16
+ kpi tail 146 2000000020ebef000300000000000000616263cccccccccc6f00740077002d0031003700340036002d006e006f006e00650000004d006900630072006f0073006f0066007400200045006e00680061006e006300650064002000430072007900700074006f0067007200610070006800690063002000500072006f00760069006400650072002000760031002e0030000000
+findchain kpi-reg #1 cn=OTW Test Chain CA 1610 err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain kpi-reg flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+kpi-reg delete ret=1 last=0x0
+reg kpi-reg deleted open=0 subkeys=0 values=1
+ value Blob type=3 1056 190000000100000010000000431c9af931d64de74101a59dfe7582eb0f0000000100000020000000120e4f6fde9a7eb60f957d8cdffe398358052898e22abeff7bbd13c217394b6b03000000010000001400000033da88f16b10b5842aaf62428c89fa703820eb406b0000000100000020000000b7c43b9c647a3616b7192d16f73bcc5b1ae6d4f308056bb7769652bad26c06ef140000000100000014000000b8ccea6fa9147f979ea3b91b781c6da7cb98cf495c0000000100000004000000000800002000000001000000500300003082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac1
+kpi-reg store-delete last=0x0
+handles csp ret=1
+keyctx set ret=1 last=0xdead struct=12
+keyctx enum 5
+keyctx prop5 size ret=1 size=12 last=0x0
+keyctx prop5 short ret=0 size=12 last=0xea
+keyctx prop5 ret=1 size=12 last=0x0 after=0xcc
+keyctx data cb=12 handle=known spec=0x1
+keyctx prop1 size ret=1 size=4 last=0x0
+keyctx prop1 short ret=0 size=4 last=0xea
+keyctx prop1 ret=1 size=4 last=0x0 after=0xcc
+keyctx prop1 handle=known
+keyctx prop6 size ret=1 size=4 last=0x0
+keyctx prop6 short ret=0 size=4 last=0xea
+keyctx prop6 ret=1 size=4 last=0x0 after=0xcc
+ data 4 01000000
+keyctx prop2 size ret=0 size=0 last=0x80092004
+acquire keyctx flags=0x0 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire keyctx flags=0x2 ret=1 last=0xdead handle=known spec=0x1 free=0x0
+acquire keyctx flags=0x4 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire keyctx flags=0x40 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire keyctx flags=0x10000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire keyctx flags=0x20000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire keyctx flags=0x40000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire keyctx flags=0x40040 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire keyctx flags=0x1 ret=1 last=0xdead handle=known spec=0x1 free=0x0
+acquire keyctx flags=0x20001 ret=1 last=0xdead handle=known spec=0x1 free=0x0
+findchain keyctx #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain keyctx flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain keyctx-compare #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain keyctx-compare flags=0x1 type=1 found=1 callbacks=0 last=0x80092004
+findchain keyctx-spec-exchange #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain keyctx-spec-exchange flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain keyctx-spec-signature flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain keyctx-spec-ncrypt flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+keyctx set-cb4 ret=0 last=0x80070057
+keyctx delete ret=1 last=0xdead
+keyctx deleted enum 92 25 15 107 20
+provhandle set ret=1 last=0x80092004
+provhandle enum 5
+provhandle prop1 size ret=1 size=4 last=0x0
+provhandle prop1 short ret=0 size=4 last=0xea
+provhandle prop1 ret=1 size=4 last=0x0 after=0xcc
+provhandle prop1 handle=known
+provhandle prop5 size ret=1 size=12 last=0x0
+provhandle prop5 short ret=0 size=12 last=0xea
+provhandle prop5 ret=1 size=12 last=0x0 after=0xcc
+provhandle keyctx cb=12 handle=known spec=0x0
+provhandle prop6 size ret=1 size=4 last=0x0
+provhandle prop6 short ret=0 size=4 last=0xea
+provhandle prop6 ret=1 size=4 last=0x0 after=0xcc
+ data 4 00000000
+acquire provhandle flags=0x0 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire provhandle flags=0x2 ret=1 last=0xdead handle=known spec=0x0 free=0x0
+acquire provhandle flags=0x4 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire provhandle flags=0x40 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire provhandle flags=0x10000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire provhandle flags=0x20000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire provhandle flags=0x40000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire provhandle flags=0x40040 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire provhandle flags=0x1 ret=1 last=0xdead handle=known spec=0x0 free=0x0
+acquire provhandle flags=0x20001 ret=1 last=0xdead handle=known spec=0x0 free=0x0
+findchain provhandle #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain provhandle flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain provhandle-compare #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain provhandle-compare flags=0x1 type=1 found=1 callbacks=0 last=0x80092004
+findchain provhandle-spec-exchange flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain provhandle-spec-signature flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain provhandle-spec-ncrypt flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+handles ncrypt ok
+nkey set ret=1 last=0xdead
+nkey enum 5
+nkey prop78 size ret=1 size=4 last=0x0
+nkey prop78 short ret=0 size=4 last=0xea
+nkey prop78 ret=1 size=4 last=0x0 after=0xcc
+nkey prop78 handle=known
+nkey prop5 size ret=1 size=12 last=0x0
+nkey prop5 short ret=0 size=12 last=0xea
+nkey prop5 ret=1 size=12 last=0x0 after=0xcc
+nkey keyctx cb=12 handle=known spec=0xffffffff
+nkey prop6 size ret=1 size=4 last=0x0
+nkey prop6 short ret=0 size=4 last=0xea
+nkey prop6 ret=1 size=4 last=0x0 after=0xcc
+ data 4 ffffffff
+nkey prop1 size ret=0 size=0 last=0x80092004
+acquire nkey flags=0x0 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire nkey flags=0x2 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire nkey flags=0x4 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire nkey flags=0x40 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire nkey flags=0x10000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire nkey flags=0x20000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire nkey flags=0x40000 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire nkey flags=0x40040 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire nkey flags=0x1 ret=0 last=0x8009200b handle=null spec=0x0 free=0x0
+acquire nkey flags=0x20001 ret=1 last=0xdead handle=known spec=0xffffffff free=0x0
+findchain nkey #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain nkey flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain nkey-compare #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain nkey-compare flags=0x1 type=1 found=1 callbacks=0 last=0x80092004
+findchain nkey-spec-exchange flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain nkey-spec-signature flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain nkey-spec-ncrypt #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain nkey-spec-ncrypt flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+made csp ret=1 last=0x0
+made csp enum 2
+made csp prop2 size ret=1 size=182 last=0x0
+made csp prop2 short ret=0 size=182 last=0xea
+made csp prop2 ret=1 size=182 last=0x0 after=0xcc
+made csp kpi container=28 prov=102 type=1 flags=0x0 params=0 rg=-1 spec=0x2 struct=28
+ kpi tail 154 370030003100660036003000370032002d0030003800610035002d0034006300320034002d0039003600620064002d0031003700360038003100370031003300390033006300660000004d006900630072006f0073006f006600740020005300740072006f006e0067002000430072007900700074006f0067007200610070006800690063002000500072006f00760069006400650072000000
+made csp prop6 size ret=1 size=4 last=0x0
+made csp prop6 short ret=0 size=4 last=0xea
+made csp prop6 ret=1 size=4 last=0x0 after=0xcc
+ data 4 02000000
+acquire made-csp flags=0x0 ret=1 last=0x0 handle=new spec=0x2 free=0x1
+acquire made-csp flags=0x2 ret=1 last=0x0 handle=new spec=0x2 free=0x1
+acquire made-csp flags=0x4 ret=1 last=0x0 handle=new spec=0x2 free=0x1
+acquire made-csp flags=0x40 ret=1 last=0x0 handle=new spec=0x2 free=0x1
+acquire made-csp flags=0x10000 ret=1 last=0x0 handle=new spec=0x2 free=0x1
+acquire made-csp flags=0x20000 ret=1 last=0x0 handle=new spec=0xffffffff free=0x1
+acquire made-csp flags=0x40000 ret=1 last=0x0 handle=new spec=0xffffffff free=0x1
+acquire made-csp flags=0x40040 ret=1 last=0x0 handle=new spec=0xffffffff free=0x1
+acquire made-csp flags=0x1 ret=1 last=0x0 handle=new spec=0x2 free=0x0
+acquire made-csp flags=0x20001 ret=1 last=0xdead handle=new spec=0x2 free=0x0
+made csp cached enum 5 2
+findchain made-csp #1 cn=otw1746 csp err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain made-csp flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain made-csp-compare #1 cn=otw1746 csp err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain made-csp-compare flags=0x1 type=1 found=1 callbacks=0 last=0x80092004
+findchain made-csp-spec-exchange flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain made-csp-spec-signature #1 cn=otw1746 csp err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain made-csp-spec-signature flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain made-csp-spec-ncrypt flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+made csp deletekeyset ret=1
+acquire made-csp-gone flags=0x0 ret=0 last=0x80090016 handle=null spec=0x2 free=0x0
+acquire made-csp-gone flags=0x20000 ret=0 last=0x80090016 handle=null spec=0x2 free=0x0
+findchain made-csp-gone #1 cn=otw1746 csp err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain made-csp-gone flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain made-csp-gone-compare flags=0x1 type=1 found=0 callbacks=0 last=0x80092004
+findchain made-csp-gone-spec-exchange flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain made-csp-gone-spec-signature #1 cn=otw1746 csp err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain made-csp-gone-spec-signature flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain made-csp-gone-spec-ncrypt flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+made cng key st=0x0
+made cng ret=1 last=0x0
+made cng enum 2
+made cng prop2 size ret=1 size=134 last=0x0
+made cng prop2 short ret=0 size=134 last=0xea
+made cng prop2 ret=1 size=134 last=0x0 after=0xcc
+made cng kpi container=28 prov=54 type=0 flags=0x0 params=0 rg=-1 spec=0x1 struct=28
+ kpi tail 106 6f00740077002d0031003700340036002d0063006e00670000004d006900630072006f0073006f0066007400200053006f0066007400770061007200650020004b00650079002000530074006f0072006100670065002000500072006f00760069006400650072000000
+made cng prop6 size ret=1 size=4 last=0x0
+made cng prop6 short ret=0 size=4 last=0xea
+made cng prop6 ret=1 size=4 last=0x0 after=0xcc
+ data 4 01000000
+acquire made-cng flags=0x0 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire made-cng flags=0x2 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire made-cng flags=0x4 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire made-cng flags=0x40 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire made-cng flags=0x10000 ret=1 last=0x0 handle=new spec=0xffffffff free=0x1
+acquire made-cng flags=0x20000 ret=1 last=0x0 handle=new spec=0xffffffff free=0x1
+acquire made-cng flags=0x40000 ret=1 last=0x0 handle=new spec=0xffffffff free=0x1
+acquire made-cng flags=0x40040 ret=1 last=0x0 handle=new spec=0xffffffff free=0x1
+acquire made-cng flags=0x1 ret=0 last=0x80090014 handle=null spec=0x0 free=0x0
+acquire made-cng flags=0x20001 ret=1 last=0x0 handle=new spec=0xffffffff free=0x0
+made cng cached enum 5 2
+findchain made-cng #1 cn=otw1746 cng err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain made-cng flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain made-cng-compare #1 cn=otw1746 cng err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain made-cng-compare flags=0x1 type=1 found=1 callbacks=0 last=0x80092004
+findchain made-cng-spec-exchange flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain made-cng-spec-signature flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain made-cng-spec-ncrypt #1 cn=otw1746 cng err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain made-cng-spec-ncrypt flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+done

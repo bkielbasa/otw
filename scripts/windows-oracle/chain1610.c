@@ -18,6 +18,10 @@
  * Round r1718 (#1718, #1628), run alone with "r1718": roots a program adds
  * to the ROOT stores, Disallowed, stores made by name, CertFindChainInStore,
  * CryptMsgOpenToDecode, the other chain policies (at the end of the file).
+ * Round r1746 (#1746), run alone with "r1746": a certificate's key
+ * properties (CRYPT_KEY_PROV_INFO, CERT_KEY_CONTEXT, the CSP and NCrypt
+ * handles), CryptAcquireCertificatePrivateKey, CertFindChainInStore's key
+ * filter, the system MY stores (at the end of the file).
  *
  * Built 32- and 64-bit: cl /nologo /W3 chain1610.c crypt32.lib wintrust.lib winhttp.lib
  * Run from scripts/windows-oracle: chain1610.exe CERTFOLDER SIGNEDPE
@@ -1316,6 +1320,8 @@ static void r1685(void)
 /* Round r1718, at the end of the file. */
 static void r1718(const char *pe);
 static void r1718_child(void);
+/* Round r1746, at the end of the file. */
+static void r1746(void);
 
 int main(int argc, char **argv)
 {
@@ -1343,6 +1349,11 @@ int main(int argc, char **argv)
     if (argc > 3 && !strcmp(argv[3], "r1718child")) {
         r1718_child();
         return 0;
+    }
+    if (argc > 3 && !strcmp(argv[3], "r1746")) {
+        r1746();
+        printf("done\n");
+        ExitProcess(0);
     }
     sizes();
     /* Nothing of the test PKI trusted yet. */
@@ -2296,4 +2307,512 @@ static void r1718(const char *pe)
     policy_cases();
     /* Last: the user's ROOT asks the user. */
     user_root_cases();
+}
+
+/* Round r1746 (#1746), run alone (`chain1610.exe CERTFOLDER SIGNEDPE
+ * r1746`): the system MY stores a client-certificate search opens (the
+ * runner has no client certificates); a certificate's key properties:
+ * CRYPT_KEY_PROV_INFO (2) set, read back with its sizes, enumerated, in
+ * another context of the store, serialized, kept in a registry store's
+ * Blob and read from it, removed with NULL; CERT_KEY_SPEC (6); the
+ * CERT_KEY_CONTEXT (5), CSP handle (1) and NCrypt handle (78) properties;
+ * CryptAcquireCertificatePrivateKey with each and its flags; and
+ * CertFindChainInStore's key filter for each (flags 0, COMPARE_KEY,
+ * dwKeySpec), with keys made by the probe (a CSP and a CNG key, each with a
+ * self-signed certificate of its own). */
+#include <ncrypt.h>
+#pragma comment(lib, "ncrypt.lib")
+
+static long buf_off(const void *p, const BYTE *base)
+{
+    return p ? (long)((const BYTE *)p - base) : -1;
+}
+
+static void props_enum(const char *what, PCCERT_CONTEXT c)
+{
+    DWORD id = 0;
+    printf("%s enum", what);
+    while ((id = CertEnumCertificateContextProperties(c, id)) != 0)
+        printf(" %lu", id);
+    printf("\n");
+}
+
+/* A property's size query, a short buffer, then the whole of it. */
+static DWORD prop_read(const char *what, PCCERT_CONTEXT c, DWORD id, BYTE *buf, DWORD room)
+{
+    DWORD n = 0x55, need;
+    BOOL ok;
+    SetLastError(0xdead);
+    ok = CertGetCertificateContextProperty(c, id, NULL, &n);
+    printf("%s prop%lu size ret=%d size=%lu last=0x%lx\n", what, id, ok, n, ok ? 0 : GetLastError());
+    if (!ok)
+        return 0;
+    need = n;
+    if (need > 0) {
+        n = need - 1;
+        SetLastError(0xdead);
+        ok = CertGetCertificateContextProperty(c, id, buf, &n);
+        printf("%s prop%lu short ret=%d size=%lu last=0x%lx\n", what, id, ok, n, ok ? 0 : GetLastError());
+    }
+    memset(buf, 0xcc, room);
+    n = room;
+    SetLastError(0xdead);
+    ok = CertGetCertificateContextProperty(c, id, buf, &n);
+    printf("%s prop%lu ret=%d size=%lu last=0x%lx after=0x%02x\n", what, id, ok, n, ok ? 0 : GetLastError(), n < room ? buf[n] : 0);
+    return ok ? n : 0;
+}
+
+static void kpi_show(const char *what, PCCERT_CONTEXT c)
+{
+    BYTE buf[2048];
+    DWORD n = prop_read(what, c, CERT_KEY_PROV_INFO_PROP_ID, buf, sizeof buf), i;
+    PCRYPT_KEY_PROV_INFO info = (PCRYPT_KEY_PROV_INFO)buf;
+    if (!n)
+        return;
+    printf("%s kpi container=%ld prov=%ld type=%lu flags=0x%lx params=%lu rg=%ld spec=0x%lx struct=%u\n", what,
+           buf_off(info->pwszContainerName, buf), buf_off(info->pwszProvName, buf), info->dwProvType, info->dwFlags, info->cProvParam,
+           buf_off(info->rgProvParam, buf), info->dwKeySpec, (unsigned)sizeof *info);
+    for (i = 0; i < info->cProvParam && i < 4; i++)
+        printf("%s kpi param %lu id=%lu size=%lu data=%ld flags=0x%lx struct=%u\n", what, i, info->rgProvParam[i].dwParam,
+               info->rgProvParam[i].cbData, buf_off(info->rgProvParam[i].pbData, buf), info->rgProvParam[i].dwFlags,
+               (unsigned)sizeof info->rgProvParam[0]);
+    if (n > sizeof *info)
+        hex(" kpi tail", buf + sizeof *info, n - (DWORD)sizeof *info);
+}
+
+static void dword_show(const char *what, PCCERT_CONTEXT c, DWORD id)
+{
+    BYTE buf[64];
+    DWORD n = prop_read(what, c, id, buf, sizeof buf);
+    if (n)
+        hex(" data", buf, n);
+}
+
+static void serialize_show(const char *what, PCCERT_CONTEXT c)
+{
+    BYTE *buf;
+    DWORD n = 0;
+    BOOL ok;
+    SetLastError(0xdead);
+    ok = CertSerializeCertificateStoreElement(c, 0, NULL, &n);
+    printf("%s serialize size ret=%d size=%lu last=0x%lx\n", what, ok, n, ok ? 0 : GetLastError());
+    if (!ok)
+        return;
+    buf = (BYTE *)malloc(n);
+    ok = CertSerializeCertificateStoreElement(c, 0, buf, &n);
+    /* The elements before the certificate's (id 0x20). */
+    {
+        DWORD at = 0;
+        while (ok && at + 12 <= n) {
+            DWORD id = *(DWORD *)(buf + at), enc = *(DWORD *)(buf + at + 4), size = *(DWORD *)(buf + at + 8);
+            char label[64];
+            if (id == 0x20) {
+                printf(" element id=0x20 enc=%lu size=%lu\n", enc, size);
+                break;
+            }
+            sprintf(label, " element id=%lu enc=%lu", id, enc);
+            hex(label, buf + at + 12, size);
+            at += 12 + size;
+        }
+    }
+    free(buf);
+}
+
+/* A full CRYPT_KEY_PROV_INFO (one parameter) or NULL names. */
+static BOOL kpi_set(PCCERT_CONTEXT c, const wchar_t *container, const wchar_t *prov, DWORD type, DWORD flags, DWORD spec, int param)
+{
+    static BYTE pin[3] = {'a', 'b', 'c'};
+    CRYPT_KEY_PROV_PARAM p;
+    CRYPT_KEY_PROV_INFO info;
+    memset(&info, 0, sizeof info);
+    info.pwszContainerName = (LPWSTR)container;
+    info.pwszProvName = (LPWSTR)prov;
+    info.dwProvType = type;
+    info.dwFlags = flags;
+    info.dwKeySpec = spec;
+    if (param) {
+        p.dwParam = PP_KEYEXCHANGE_PIN;
+        p.pbData = pin;
+        p.cbData = sizeof pin;
+        p.dwFlags = 0;
+        info.cProvParam = 1;
+        info.rgProvParam = &p;
+    }
+    SetLastError(0xdead);
+    return CertSetCertificateContextProperty(c, CERT_KEY_PROV_INFO_PROP_ID, 0, &info);
+}
+
+static void acquire(const char *what, PCCERT_CONTEXT c, DWORD flags, HCRYPTPROV_OR_NCRYPT_KEY_HANDLE known)
+{
+    HCRYPTPROV_OR_NCRYPT_KEY_HANDLE h = 0x55;
+    DWORD spec = 0x55;
+    BOOL caller_free = 0x55, ok;
+    SetLastError(0xdead);
+    ok = CryptAcquireCertificatePrivateKey(c, flags, NULL, &h, &spec, &caller_free);
+    printf("acquire %s flags=0x%lx ret=%d last=0x%lx handle=%s spec=0x%lx free=0x%x\n", what, flags, ok, GetLastError(),
+           h == 0x55 ? "left" : h == 0 ? "null" : known && h == known ? "known" : "new", spec, caller_free);
+    if (ok && caller_free == TRUE) {
+        if (spec == CERT_NCRYPT_KEY_SPEC)
+            NCryptFreeObject(h);
+        else
+            CryptReleaseContext(h, 0);
+    }
+}
+
+static void acquire_all(const char *what, PCCERT_CONTEXT c, HCRYPTPROV_OR_NCRYPT_KEY_HANDLE known)
+{
+    static const DWORD flags[] = {0,
+                                  CRYPT_ACQUIRE_USE_PROV_INFO_FLAG,
+                                  CRYPT_ACQUIRE_COMPARE_KEY_FLAG,
+                                  CRYPT_ACQUIRE_SILENT_FLAG,
+                                  CRYPT_ACQUIRE_ALLOW_NCRYPT_KEY_FLAG,
+                                  CRYPT_ACQUIRE_PREFER_NCRYPT_KEY_FLAG,
+                                  CRYPT_ACQUIRE_ONLY_NCRYPT_KEY_FLAG,
+                                  CRYPT_ACQUIRE_ONLY_NCRYPT_KEY_FLAG | CRYPT_ACQUIRE_SILENT_FLAG,
+                                  CRYPT_ACQUIRE_CACHE_FLAG,
+                                  CRYPT_ACQUIRE_CACHE_FLAG | CRYPT_ACQUIRE_PREFER_NCRYPT_KEY_FLAG};
+    int i;
+    for (i = 0; i < (int)(sizeof flags / sizeof flags[0]); i++)
+        acquire(what, c, flags[i], known);
+}
+
+/* CertFindChainInStore's key filter on a store of C alone. */
+static void find_key(const char *what, PCCERT_CONTEXT c)
+{
+    HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+    char name[160];
+    CertAddCertificateLinkToStore(s, c, CERT_STORE_ADD_ALWAYS, NULL);
+    sprintf(name, "%s", what);
+    find_chains(name, s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+    sprintf(name, "%s-compare", what);
+    find_chains(name, s, CERT_CHAIN_FIND_BY_ISSUER_COMPARE_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+    sprintf(name, "%s-spec-exchange", what);
+    find_chains(name, s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, AT_KEYEXCHANGE, 0, NULL, -1, 0);
+    sprintf(name, "%s-spec-signature", what);
+    find_chains(name, s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, AT_SIGNATURE, 0, NULL, -1, 0);
+    sprintf(name, "%s-spec-ncrypt", what);
+    find_chains(name, s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, CERT_NCRYPT_KEY_SPEC, 0, NULL, -1, 0);
+    CertCloseStore(s, 0);
+}
+
+/* The MY stores a client-certificate search opens, with no client
+ * certificates on the machine (the runner's user has none). */
+static void my_stores(void)
+{
+    static const struct {
+        const char *what;
+        LPCSTR provider;
+        DWORD flags;
+    } cases[] = {
+        {"system-user", CERT_STORE_PROV_SYSTEM_W, CERT_SYSTEM_STORE_CURRENT_USER},
+        {"system-user-ro", CERT_STORE_PROV_SYSTEM_W, CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_READONLY_FLAG | CERT_STORE_OPEN_EXISTING_FLAG},
+        {"registry-user-ro", CERT_STORE_PROV_SYSTEM_REGISTRY_W,
+         CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_READONLY_FLAG | CERT_STORE_OPEN_EXISTING_FLAG},
+        {"system-machine-ro", CERT_STORE_PROV_SYSTEM_W, CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_READONLY_FLAG | CERT_STORE_OPEN_EXISTING_FLAG},
+    };
+    int i;
+    for (i = 0; i < (int)(sizeof cases / sizeof cases[0]); i++) {
+        HCERTSTORE s;
+        char name[64];
+        SetLastError(0xdead);
+        s = CertOpenStore(cases[i].provider, 0, 0, cases[i].flags, L"MY");
+        printf("my %s ret=%d last=0x%lx count=%d\n", cases[i].what, s != NULL, s ? 0 : GetLastError(), s ? count(s) : -1);
+        if (!s)
+            continue;
+        sprintf(name, "my-%s", cases[i].what);
+        find_chains(name, s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+        sprintf(name, "my-%s-client", cases[i].what);
+        find_chains(name, s, 0, CERT_CHAIN_FIND_BY_ISSUER, szOID_PKIX_KP_CLIENT_AUTH, 0, 0, NULL, -1, 0);
+        CertCloseStore(s, 0);
+    }
+    {
+        HCERTSTORE s;
+        SetLastError(0xdead);
+        s = CertOpenSystemStoreW(0, L"MY");
+        printf("my opensystemstore ret=%d last=0x%lx count=%d\n", s != NULL, s ? 0 : GetLastError(), s ? count(s) : -1);
+        if (s) {
+            find_chains("my-opensystemstore", s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+            CertCloseStore(s, 0);
+        }
+    }
+}
+
+/* CRYPT_KEY_PROV_INFO set, read, enumerated, shared, serialized, removed. */
+static void key_prov_info_cases(void)
+{
+    PCCERT_CONTEXT client = load("client"), in_store = NULL, other, alone = load("server");
+    HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+    BOOL ok;
+    CertAddCertificateContextToStore(s, client, CERT_STORE_ADD_ALWAYS, &in_store);
+    props_enum("kpi new", in_store);
+    kpi_show("kpi none", in_store);
+    dword_show("kpi none", in_store, CERT_KEY_SPEC_PROP_ID);
+    acquire_all("none", in_store, 0);
+    ok = kpi_set(in_store, L"otw-1746-none", MS_ENHANCED_PROV_W, PROV_RSA_FULL, 0, AT_KEYEXCHANGE, 1);
+    printf("kpi set full ret=%d last=0x%lx\n", ok, GetLastError());
+    props_enum("kpi full", in_store);
+    kpi_show("kpi full", in_store);
+    dword_show("kpi full", in_store, CERT_KEY_SPEC_PROP_ID);
+    serialize_show("kpi full", in_store);
+    other = CertFindCertificateInStore(s, X509_ASN_ENCODING, 0, CERT_FIND_EXISTING, client, NULL);
+    printf("kpi other same=%d\n", other == in_store);
+    if (other) {
+        kpi_show("kpi other", other);
+        CertFreeCertificateContext(other);
+    }
+    kpi_show("kpi file-context", client);
+    acquire_all("kpi-missing-csp", in_store, 0);
+    ok = kpi_set(in_store, NULL, NULL, 0, CRYPT_SILENT, AT_SIGNATURE, 0);
+    printf("kpi set nulls ret=%d last=0x%lx\n", ok, GetLastError());
+    kpi_show("kpi nulls", in_store);
+    dword_show("kpi nulls", in_store, CERT_KEY_SPEC_PROP_ID);
+    serialize_show("kpi nulls", in_store);
+    acquire("kpi-nulls", in_store, 0, 0);
+    ok = kpi_set(in_store, L"otw-1746-none", MS_KEY_STORAGE_PROVIDER, 0, NCRYPT_SILENT_FLAG, 0, 0);
+    printf("kpi set cng ret=%d last=0x%lx\n", ok, GetLastError());
+    kpi_show("kpi cng", in_store);
+    dword_show("kpi cng", in_store, CERT_KEY_SPEC_PROP_ID);
+    acquire_all("kpi-missing-cng", in_store, 0);
+    find_key("kpi-missing-cng", in_store);
+    ok = kpi_set(in_store, L"otw-1746-none", MS_ENHANCED_PROV_W, PROV_RSA_FULL, CRYPT_MACHINE_KEYSET, AT_SIGNATURE, 0);
+    printf("kpi set machine ret=%d last=0x%lx\n", ok, GetLastError());
+    kpi_show("kpi machine", in_store);
+    find_key("kpi-missing-csp", in_store);
+    SetLastError(0xdead);
+    ok = CertSetCertificateContextProperty(in_store, CERT_KEY_PROV_INFO_PROP_ID, 0, NULL);
+    printf("kpi delete ret=%d last=0x%lx\n", ok, GetLastError());
+    props_enum("kpi deleted", in_store);
+    kpi_show("kpi deleted", in_store);
+    dword_show("kpi deleted", in_store, CERT_KEY_SPEC_PROP_ID);
+    SetLastError(0xdead);
+    ok = CertSetCertificateContextProperty(in_store, CERT_KEY_PROV_INFO_PROP_ID, 0, NULL);
+    printf("kpi delete-again ret=%d last=0x%lx\n", ok, GetLastError());
+    /* The key spec property by itself. */
+    {
+        DWORD spec = AT_KEYEXCHANGE;
+        SetLastError(0xdead);
+        ok = CertSetCertificateContextProperty(alone, CERT_KEY_SPEC_PROP_ID, 0, &spec);
+        printf("keyspec set ret=%d last=0x%lx\n", ok, GetLastError());
+        dword_show("keyspec", alone, CERT_KEY_SPEC_PROP_ID);
+        props_enum("keyspec", alone);
+        find_key("keyspec-only", alone);
+    }
+    CertFreeCertificateContext(in_store);
+    CertCloseStore(s, 0);
+    CertFreeCertificateContext(client);
+    CertFreeCertificateContext(alone);
+}
+
+/* The property in a registry store's Blob, kept and read back. */
+static void key_prov_info_registry(void)
+{
+    PCCERT_CONTEXT ca = load("ca"), in_store = NULL;
+    HCERTSTORE s = system_store(CERT_SYSTEM_STORE_CURRENT_USER, L"OTW1746", 0), again;
+    wchar_t key[512];
+    BOOL ok;
+    if (!s)
+        return;
+    CertAddCertificateContextToStore(s, ca, CERT_STORE_ADD_NEW, &in_store);
+    cert_key(key, L"OTW1746", ca);
+    reg_show("kpi-reg added", HKEY_CURRENT_USER, key);
+    ok = kpi_set(in_store, L"otw-1746-none", MS_ENHANCED_PROV_W, PROV_RSA_FULL, 0, AT_KEYEXCHANGE, 1);
+    printf("kpi-reg set ret=%d last=0x%lx\n", ok, GetLastError());
+    reg_show("kpi-reg set", HKEY_CURRENT_USER, key);
+    CertFreeCertificateContext(in_store);
+    CertCloseStore(s, 0);
+    again = system_store(CERT_SYSTEM_STORE_CURRENT_USER, L"OTW1746", CERT_STORE_OPEN_EXISTING_FLAG);
+    if (again) {
+        PCCERT_CONTEXT found = CertFindCertificateInStore(again, X509_ASN_ENCODING, 0, CERT_FIND_EXISTING, ca, NULL);
+        if (found) {
+            props_enum("kpi-reg reopened", found);
+            kpi_show("kpi-reg reopened", found);
+            find_chains("kpi-reg", again, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+            SetLastError(0xdead);
+            ok = CertSetCertificateContextProperty(found, CERT_KEY_PROV_INFO_PROP_ID, 0, NULL);
+            printf("kpi-reg delete ret=%d last=0x%lx\n", ok, GetLastError());
+            reg_show("kpi-reg deleted", HKEY_CURRENT_USER, key);
+            CertFreeCertificateContext(found);
+        }
+        CertCloseStore(again, 0);
+    }
+    s = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_DELETE_FLAG, L"OTW1746");
+    printf("kpi-reg store-delete last=0x%lx\n", GetLastError());
+    CertFreeCertificateContext(ca);
+}
+
+/* The handle properties: CERT_KEY_CONTEXT (5), the CSP's (1), NCrypt's (78). */
+static void handle_cases(void)
+{
+    HCRYPTPROV prov = 0;
+    NCRYPT_PROV_HANDLE ksp = 0;
+    NCRYPT_KEY_HANDLE nkey = 0;
+    BOOL ok;
+    BYTE buf[256];
+    DWORD n;
+    ok = CryptAcquireContextW(&prov, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT);
+    printf("handles csp ret=%d\n", ok);
+    {
+        PCCERT_CONTEXT c = load("client");
+        CERT_KEY_CONTEXT kc;
+        PCERT_KEY_CONTEXT got = (PCERT_KEY_CONTEXT)buf;
+        memset(&kc, 0, sizeof kc);
+        kc.cbSize = sizeof kc;
+        kc.hCryptProv = prov;
+        kc.dwKeySpec = AT_KEYEXCHANGE;
+        CryptContextAddRef(prov, NULL, 0);
+        SetLastError(0xdead);
+        ok = CertSetCertificateContextProperty(c, CERT_KEY_CONTEXT_PROP_ID, 0, &kc);
+        printf("keyctx set ret=%d last=0x%lx struct=%u\n", ok, GetLastError(), (unsigned)sizeof kc);
+        props_enum("keyctx", c);
+        n = prop_read("keyctx", c, CERT_KEY_CONTEXT_PROP_ID, buf, sizeof buf);
+        if (n)
+            printf("keyctx data cb=%lu handle=%s spec=0x%lx\n", got->cbSize, got->hCryptProv == prov ? "known" : "other", got->dwKeySpec);
+        n = prop_read("keyctx", c, CERT_KEY_PROV_HANDLE_PROP_ID, buf, sizeof buf);
+        if (n)
+            printf("keyctx prop1 handle=%s\n", *(HCRYPTPROV *)buf == prov ? "known" : "other");
+        dword_show("keyctx", c, CERT_KEY_SPEC_PROP_ID);
+        kpi_show("keyctx", c);
+        acquire_all("keyctx", c, prov);
+        find_key("keyctx", c);
+        kc.cbSize = 4;
+        SetLastError(0xdead);
+        ok = CertSetCertificateContextProperty(c, CERT_KEY_CONTEXT_PROP_ID, 0, &kc);
+        printf("keyctx set-cb4 ret=%d last=0x%lx\n", ok, GetLastError());
+        CryptContextAddRef(prov, NULL, 0);
+        SetLastError(0xdead);
+        ok = CertSetCertificateContextProperty(c, CERT_KEY_CONTEXT_PROP_ID, 0, NULL);
+        printf("keyctx delete ret=%d last=0x%lx\n", ok, GetLastError());
+        props_enum("keyctx deleted", c);
+        CertFreeCertificateContext(c);
+    }
+    {
+        PCCERT_CONTEXT c = load("client");
+        CryptContextAddRef(prov, NULL, 0);
+        SetLastError(0xdead);
+        ok = CertSetCertificateContextProperty(c, CERT_KEY_PROV_HANDLE_PROP_ID, 0, (const void *)prov);
+        printf("provhandle set ret=%d last=0x%lx\n", ok, GetLastError());
+        props_enum("provhandle", c);
+        n = prop_read("provhandle", c, CERT_KEY_PROV_HANDLE_PROP_ID, buf, sizeof buf);
+        if (n)
+            printf("provhandle prop1 handle=%s\n", *(HCRYPTPROV *)buf == prov ? "known" : "other");
+        n = prop_read("provhandle", c, CERT_KEY_CONTEXT_PROP_ID, buf, sizeof buf);
+        if (n)
+            printf("provhandle keyctx cb=%lu handle=%s spec=0x%lx\n", ((PCERT_KEY_CONTEXT)buf)->cbSize,
+                   ((PCERT_KEY_CONTEXT)buf)->hCryptProv == prov ? "known" : "other", ((PCERT_KEY_CONTEXT)buf)->dwKeySpec);
+        dword_show("provhandle", c, CERT_KEY_SPEC_PROP_ID);
+        acquire_all("provhandle", c, prov);
+        find_key("provhandle", c);
+        CertFreeCertificateContext(c);
+    }
+    if (NCryptOpenStorageProvider(&ksp, MS_KEY_STORAGE_PROVIDER, 0) == 0 &&
+        NCryptCreatePersistedKey(ksp, &nkey, BCRYPT_ECDSA_P256_ALGORITHM, NULL, 0, 0) == 0 && NCryptFinalizeKey(nkey, 0) == 0) {
+        PCCERT_CONTEXT c = load("client");
+        printf("handles ncrypt ok\n");
+        SetLastError(0xdead);
+        ok = CertSetCertificateContextProperty(c, CERT_NCRYPT_KEY_HANDLE_PROP_ID, 0, (const void *)nkey);
+        printf("nkey set ret=%d last=0x%lx\n", ok, GetLastError());
+        props_enum("nkey", c);
+        n = prop_read("nkey", c, CERT_NCRYPT_KEY_HANDLE_PROP_ID, buf, sizeof buf);
+        if (n)
+            printf("nkey prop78 handle=%s\n", *(NCRYPT_KEY_HANDLE *)buf == nkey ? "known" : "other");
+        n = prop_read("nkey", c, CERT_KEY_CONTEXT_PROP_ID, buf, sizeof buf);
+        if (n)
+            printf("nkey keyctx cb=%lu handle=%s spec=0x%lx\n", ((PCERT_KEY_CONTEXT)buf)->cbSize,
+                   ((PCERT_KEY_CONTEXT)buf)->hNCryptKey == nkey ? "known" : "other", ((PCERT_KEY_CONTEXT)buf)->dwKeySpec);
+        dword_show("nkey", c, CERT_KEY_SPEC_PROP_ID);
+        dword_show("nkey", c, CERT_KEY_PROV_HANDLE_PROP_ID);
+        acquire_all("nkey", c, nkey);
+        find_key("nkey", c);
+        /* Left with the context: freeing it frees the key. */
+        CertFreeCertificateContext(c);
+    } else {
+        printf("handles ncrypt failed\n");
+    }
+    if (ksp)
+        NCryptFreeObject(ksp);
+}
+
+/* Certificates with keys the probe makes: a CSP key's and a CNG key's. */
+static void made_key_cases(void)
+{
+    BYTE encoded[256];
+    DWORD n = sizeof encoded;
+    CERT_NAME_BLOB name;
+    PCCERT_CONTEXT made;
+    if (!CertStrToNameA(X509_ASN_ENCODING, "CN=otw1746 csp", CERT_X500_NAME_STR, NULL, encoded, &n, NULL))
+        return;
+    name.cbData = n;
+    name.pbData = encoded;
+    SetLastError(0xdead);
+    made = CertCreateSelfSignCertificate(0, &name, 0, NULL, NULL, NULL, NULL, NULL);
+    printf("made csp ret=%d last=0x%lx\n", made != NULL, made ? 0 : GetLastError());
+    if (made) {
+        BYTE buf[1024];
+        DWORD m = sizeof buf;
+        props_enum("made csp", made);
+        kpi_show("made csp", made);
+        dword_show("made csp", made, CERT_KEY_SPEC_PROP_ID);
+        acquire_all("made-csp", made, 0);
+        props_enum("made csp cached", made);
+        find_key("made-csp", made);
+        if (CertGetCertificateContextProperty(made, CERT_KEY_PROV_INFO_PROP_ID, buf, &m)) {
+            PCRYPT_KEY_PROV_INFO info = (PCRYPT_KEY_PROV_INFO)buf;
+            HCRYPTPROV prov;
+            BOOL ok = CryptAcquireContextW(&prov, info->pwszContainerName, info->pwszProvName, info->dwProvType, CRYPT_DELETEKEYSET);
+            printf("made csp deletekeyset ret=%d\n", ok);
+            /* Its key gone, the property left. */
+            {
+                PCCERT_CONTEXT copy = CertCreateCertificateContext(X509_ASN_ENCODING, made->pbCertEncoded, made->cbCertEncoded);
+                CertSetCertificateContextProperty(copy, CERT_KEY_PROV_INFO_PROP_ID, 0, info);
+                acquire("made-csp-gone", copy, 0, 0);
+                acquire("made-csp-gone", copy, CRYPT_ACQUIRE_PREFER_NCRYPT_KEY_FLAG, 0);
+                find_key("made-csp-gone", copy);
+                CertFreeCertificateContext(copy);
+            }
+        }
+        CertFreeCertificateContext(made);
+    }
+    {
+        NCRYPT_PROV_HANDLE ksp = 0;
+        NCRYPT_KEY_HANDLE key = 0;
+        DWORD bits = 2048;
+        SECURITY_STATUS st;
+        if (NCryptOpenStorageProvider(&ksp, MS_KEY_STORAGE_PROVIDER, 0) != 0)
+            return;
+        st = NCryptCreatePersistedKey(ksp, &key, BCRYPT_RSA_ALGORITHM, L"otw-1746-cng", 0, NCRYPT_OVERWRITE_KEY_FLAG);
+        if (st == 0)
+            st = NCryptSetProperty(key, NCRYPT_LENGTH_PROPERTY, (PBYTE)&bits, sizeof bits, 0);
+        if (st == 0)
+            st = NCryptFinalizeKey(key, 0);
+        printf("made cng key st=0x%lx\n", st);
+        if (st == 0) {
+            n = sizeof encoded;
+            CertStrToNameA(X509_ASN_ENCODING, "CN=otw1746 cng", CERT_X500_NAME_STR, NULL, encoded, &n, NULL);
+            name.cbData = n;
+            SetLastError(0xdead);
+            made = CertCreateSelfSignCertificate(key, &name, 0, NULL, NULL, NULL, NULL, NULL);
+            printf("made cng ret=%d last=0x%lx\n", made != NULL, made ? 0 : GetLastError());
+            if (made) {
+                props_enum("made cng", made);
+                kpi_show("made cng", made);
+                dword_show("made cng", made, CERT_KEY_SPEC_PROP_ID);
+                acquire_all("made-cng", made, 0);
+                props_enum("made cng cached", made);
+                find_key("made-cng", made);
+                CertFreeCertificateContext(made);
+            }
+            NCryptDeleteKey(key, 0);
+        }
+        NCryptFreeObject(ksp);
+    }
+}
+
+static void r1746(void)
+{
+    printf("r1746 ptr=%u\n", (unsigned)sizeof(void *));
+    my_stores();
+    key_prov_info_cases();
+    key_prov_info_registry();
+    handle_cases();
+    made_key_cases();
 }

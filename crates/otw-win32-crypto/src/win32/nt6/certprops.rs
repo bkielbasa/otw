@@ -12,7 +12,9 @@
 //! ERROR_MORE_DATA with the size needed; a property set (any bytes, even
 //! for a hash) is what is read back; one removed is FALSE with the last
 //! error left as it was. A store's links and copies share a certificate's
-//! properties (`certstore`).
+//! properties (`certstore`). The key's properties (1, 2, 5, 6, 78) are
+//! `certkeys`' (#1746); CertSerializeCertificateStoreElement writes the
+//! properties kept, newest first, then the certificate (round r1746).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -53,15 +55,15 @@ const ID_124: u32 = 124;
 /// The SHA-1 and SHA-256 hashes, one after the other (id 129).
 const ID_129: u32 = 129;
 
-/// Properties whose data is not a CRYPT_DATA_BLOB (a key's handle or
-/// information, a key spec, ...): OTW keeps no keys of certificates and
-/// fails these with E_INVALIDARG (not measured).
-const NOT_BLOBS: [u32; 5] = [1, 2, 5, 6, 78];
+/// The properties a system store's registry `Blob` keeps of a
+/// certificate, besides its SHA-1 hash: CERT_KEY_PROV_INFO_PROP_ID
+/// (chain1610 r1746) and CERT_FRIENDLY_NAME_PROP_ID (r1718).
+const PERSISTED: [u32; 2] = [super::certkeys::KEY_PROV_INFO, FRIENDLY_NAME];
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CertEnumCertificateContextProperties" => 2,
-        "CertGetCertificateContextProperty" | "CertSetCertificateContextProperty" => 4,
+        "CertGetCertificateContextProperty" | "CertSetCertificateContextProperty" | "CertSerializeCertificateStoreElement" => 4,
         _ => return None,
     })
 }
@@ -265,21 +267,76 @@ pub fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u32
     property(ctx, memory, context, id)
 }
 
-/// Set `context`'s property `id` (None removes it).
+/// Set `context`'s property `id` (None removes it); a store's certificate
+/// kept in the registry is written there again when a property its
+/// `Blob` keeps changes.
 pub fn set(ctx: &ApiContext, context: u32, id: u32, data: Option<Vec<u8>>) {
     let key = key(ctx, context);
-    let mut shared = ctx.shared.borrow_mut();
-    let props = shared.ext.get_mut::<State>().properties.entry(key).or_default();
-    props.present.retain(|(i, _)| *i != id);
-    match data {
-        Some(data) => {
-            props.removed.remove(&id);
-            props.present.insert(0, (id, data));
-        }
-        None => {
-            props.removed.insert(id);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let props = shared.ext.get_mut::<State>().properties.entry(key).or_default();
+        props.present.retain(|(i, _)| *i != id);
+        match data {
+            Some(data) => {
+                props.removed.remove(&id);
+                props.present.insert(0, (id, data));
+            }
+            None => {
+                props.removed.insert(id);
+            }
         }
     }
+    if let (true, Key::Object(object)) = (PERSISTED.contains(&id), key) {
+        super::certstore::persist(ctx, object);
+    }
+}
+
+/// A property a store's certificate `object` came with (its registry
+/// `Blob`'s), after those before it: enumerated first.
+pub fn load(ctx: &ApiContext, object: usize, id: u32, data: Vec<u8>) {
+    let mut shared = ctx.shared.borrow_mut();
+    let props = shared.ext.get_mut::<State>().properties.entry(Key::Object(object)).or_default();
+    props.present.retain(|(i, _)| *i != id);
+    props.present.insert(0, (id, data));
+}
+
+/// The properties of `object` its registry `Blob` keeps before the
+/// SHA-1 hash, newest first.
+pub fn persisted(ctx: &ApiContext, object: usize) -> Vec<(u32, Vec<u8>)> {
+    let shared = ctx.shared.borrow();
+    let Some(props) = shared.ext.get::<State>().properties.get(&Key::Object(object)) else { return Vec::new() };
+    props.present.iter().filter(|(id, _)| PERSISTED.contains(id)).cloned().collect()
+}
+
+/// CertSerializeCertificateStoreElement(context, flags, buffer, &size):
+/// the context's properties, newest first (but a key handle's), then the
+/// certificate, as serialized store elements (round r1746).
+fn serialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
+    if a[0] == 0 || a[3] == 0 {
+        return fail(ctx, E_INVALIDARG);
+    }
+    let present: Vec<(u32, Vec<u8>)> = {
+        let shared = ctx.shared.borrow();
+        shared.ext.get::<State>().properties.get(&key(ctx, a[0])).map(|p| p.present.clone()).unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    let der = context_certificate(memory, a[0]);
+    for (id, data) in present.iter().filter(|(id, _)| *id != super::certkeys::KEY_CONTEXT).map(|(i, d)| (*i, d.as_slice())).chain([(0x20, der.as_slice())]) {
+        out.extend_from_slice(&id.to_le_bytes());
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(data);
+    }
+    let room = memory.read_u32(a[3]).unwrap_or(0) as usize;
+    let _ = memory.write_u32(a[3], out.len() as u32);
+    if a[2] == 0 {
+        return 1;
+    }
+    if room < out.len() {
+        return fail(ctx, ERROR_MORE_DATA);
+    }
+    let _ = memory.write_bytes(a[2], &out);
+    1
 }
 
 /// What a program made of property `id` of a store's certificate
@@ -311,6 +368,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if a[0] == 0 || a[3] == 0 {
                 return Some(fail(ctx, E_INVALIDARG));
             }
+            if super::certkeys::is_key_property(a[1]) {
+                // Laid out in the caller's buffer, what is between left alone.
+                let (size, writes) = match super::certkeys::get(ctx, memory, a[0], a[1], a[2]) {
+                    Ok(packed) => packed,
+                    Err(code) => {
+                        // The size is 0 then (round r1746).
+                        let _ = memory.write_u32(a[3], 0);
+                        return Some(fail(ctx, code));
+                    }
+                };
+                let room = memory.read_u32(a[3]).unwrap_or(0) as usize;
+                let _ = memory.write_u32(a[3], size as u32);
+                if a[2] == 0 {
+                    return Some(1);
+                }
+                if room < size {
+                    return Some(fail(ctx, ERROR_MORE_DATA));
+                }
+                for (at, bytes) in writes {
+                    let _ = memory.write_bytes(at, &bytes);
+                }
+                return Some(1);
+            }
             let data = match property(ctx, memory, a[0], a[1]) {
                 Ok(data) => data,
                 Err(Some(code)) => return Some(fail(ctx, code)),
@@ -331,8 +411,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         // (context, id, flags, data): a CRYPT_DATA_BLOB, NULL to remove.
         "CertSetCertificateContextProperty" => {
-            if a[0] == 0 || NOT_BLOBS.contains(&a[1]) {
+            if a[0] == 0 {
                 return Some(fail(ctx, E_INVALIDARG));
+            }
+            if super::certkeys::is_key_property(a[1]) {
+                // The handles are the data itself, in the pointer's size.
+                return Some(match super::certkeys::set(ctx, memory, a[0], a[1], args[3]) {
+                    Ok(()) => 1,
+                    Err(code) => fail(ctx, code),
+                });
             }
             let data = if a[3] == 0 {
                 None
@@ -341,21 +428,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 let at = memory.read_ptr(a[3] + memory.ptr_size()).unwrap_or(0) as u32;
                 Some(if size == 0 || at == 0 || size > 0x10_0000 { Vec::new() } else { memory.read_bytes(at, size as usize).unwrap_or_default() })
             };
-            let key = key(ctx, a[0]);
-            let mut shared = ctx.shared.borrow_mut();
-            let props = shared.ext.get_mut::<State>().properties.entry(key).or_default();
-            props.present.retain(|(i, _)| *i != a[1]);
-            match data {
-                Some(data) => {
-                    props.removed.remove(&a[1]);
-                    props.present.insert(0, (a[1], data));
-                }
-                None => {
-                    props.removed.insert(a[1]);
-                }
-            }
+            set(ctx, a[0], a[1], data);
             1
         }
+        "CertSerializeCertificateStoreElement" => serialize(ctx, memory, &a),
         // (context, previous id): the next one there, newest first.
         "CertEnumCertificateContextProperties" => {
             let key = key(ctx, a[0]);

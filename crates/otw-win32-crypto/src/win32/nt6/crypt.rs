@@ -37,6 +37,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
                 .or_else(|| super::certprops::arg_count(name))
                 .or_else(|| super::certusage::arg_count(name))
                 .or_else(|| super::certfind::arg_count(name))
+                .or_else(|| super::certkeys::arg_count(name))
                 .or_else(|| super::cryptmsg::arg_count(name))
                 .or_else(|| super::schannel::arg_count(name))
         }
@@ -178,9 +179,9 @@ fn open_system(ctx: &ApiContext, name: &str, registry: bool, flags: u32) -> u64 
         }
         Located::Empty => open_empty(ctx) as u32,
     };
-    let mut held = key.as_deref().map(certreg::certificates).unwrap_or_default();
+    let mut held = key.as_deref().map(certreg::entries).unwrap_or_default();
     if name.eq_ignore_ascii_case("root") && !registry && location == CURRENT_USER {
-        held.extend(certreg::key(LOCAL_MACHINE, name).map(|k| certreg::certificates(&k)).unwrap_or_default());
+        held.extend(certreg::key(LOCAL_MACHINE, name).map(|k| certreg::entries(&k)).unwrap_or_default());
     }
     super::certstore::keep_in(ctx, store, key, held);
     u64::from(store)
@@ -256,6 +257,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 .or_else(|| super::certprops::call(ctx, memory, name, a))
                 .or_else(|| super::certusage::call(ctx, memory, name, a))
                 .or_else(|| super::certfind::call(ctx, memory, name, a))
+                .or_else(|| super::certkeys::call(ctx, memory, name, a))
                 .or_else(|| super::cryptmsg::call(ctx, memory, name, a))
                 .or_else(|| super::schannel::call(ctx, memory, name, a))
         }

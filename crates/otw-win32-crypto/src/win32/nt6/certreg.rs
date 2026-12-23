@@ -6,7 +6,9 @@
 //! subkeys; each certificate is a subkey of `Certificates` named by its
 //! SHA-1 hash (upper-case hex) whose `Blob` (REG_BINARY) is the certificate
 //! as a serialized store's element: its SHA-1 hash property, then the
-//! certificate. So what a program adds is there for the next store opened,
+//! certificate, after the key provider's information or the friendly name
+//! a program set on it (#1746, round r1746: written again when set; a
+//! store opened from the Blob has them). So what a program adds is there for the next store opened,
 //! in this process or another, and a certificate an installer writes to
 //! the registry itself is in the store too.
 
@@ -61,45 +63,74 @@ fn certificate_key(key: &str, der: &[u8]) -> String {
 
 /// The `Blob` of a certificate: its SHA-1 hash, then itself.
 pub fn blob(der: &[u8]) -> Vec<u8> {
+    blob_with(der, &[])
+}
+
+/// The `Blob` of a certificate with properties: those (newest first, the
+/// key provider's information as a serialized store keeps it), its SHA-1
+/// hash, then itself (chain1610 round r1746).
+pub fn blob_with(der: &[u8], properties: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut out = Vec::new();
-    for (id, data) in [(SHA1_ELEMENT, crate::win32::hash::sha1(der).to_vec()), (CERT_ELEMENT, der.to_vec())] {
+    let sha1 = crate::win32::hash::sha1(der).to_vec();
+    let elements = properties.iter().map(|(id, data)| (*id, data.as_slice())).chain([(SHA1_ELEMENT, sha1.as_slice()), (CERT_ELEMENT, der)]);
+    for (id, data) in elements {
         out.extend_from_slice(&id.to_le_bytes());
         out.extend_from_slice(&1u32.to_le_bytes());
         out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        out.extend_from_slice(&data);
+        out.extend_from_slice(data);
+    }
+    out
+}
+
+/// A `Blob`'s elements, in order: (property id, data), the certificate's
+/// CERT_CERT_PROP_ID among them.
+pub fn elements(blob: &[u8]) -> Vec<(u32, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while at + 12 <= blob.len() {
+        let word = |i: usize| u32::from_le_bytes([blob[i], blob[i + 1], blob[i + 2], blob[i + 3]]);
+        let (id, size) = (word(at), word(at + 8) as usize);
+        let Some(data) = blob.get(at + 12..at + 12 + size) else { break };
+        out.push((id, data.to_vec()));
+        at += 12 + size;
     }
     out
 }
 
 /// The certificate of a `Blob`: its CERT_CERT_PROP_ID element.
 pub fn certificate_of(blob: &[u8]) -> Option<Vec<u8>> {
-    let mut at = 0usize;
-    while at + 12 <= blob.len() {
-        let word = |i: usize| u32::from_le_bytes([blob[i], blob[i + 1], blob[i + 2], blob[i + 3]]);
-        let (id, size) = (word(at), word(at + 8) as usize);
-        let data = blob.get(at + 12..at + 12 + size)?;
-        if id == CERT_ELEMENT {
-            return Some(data.to_vec());
-        }
-        at += 12 + size;
-    }
-    None
+    elements(blob).into_iter().find(|(id, _)| *id == CERT_ELEMENT).map(|(_, data)| data)
 }
 
 /// The certificates the store's key holds.
 pub fn certificates(key: &str) -> Vec<Vec<u8>> {
+    entries(key).into_iter().map(|(der, _)| der).collect()
+}
+
+/// The certificates the store's key holds, each with the properties its
+/// `Blob` has before it (the SHA-1 hash among them), in order.
+pub fn entries(key: &str) -> Vec<(Vec<u8>, Vec<(u32, Vec<u8>)>)> {
     let folder = format!("{key}\\Certificates");
     registry::subkeys(&folder)
         .iter()
         .filter_map(|name| registry::query(&format!("{folder}\\{name}"), "Blob"))
-        .filter_map(|(_, blob)| certificate_of(&blob))
-        .filter(|der| crate::win32::trust::pkcs7::Certificate::parse(der).is_some())
+        .filter_map(|(_, blob)| {
+            let elements = elements(&blob);
+            let der = elements.iter().find(|(id, _)| *id == CERT_ELEMENT)?.1.clone();
+            crate::win32::trust::pkcs7::Certificate::parse(&der)?;
+            Some((der, elements.into_iter().filter(|(id, _)| *id != CERT_ELEMENT).collect()))
+        })
         .collect()
 }
 
 /// Keep a certificate added to the store.
 pub fn add(key: &str, der: &[u8]) {
-    registry::set(&certificate_key(key, der), "Blob", REG_BINARY, &blob(der));
+    add_with(key, der, &[]);
+}
+
+/// Keep a certificate of the store with its properties (`blob_with`).
+pub fn add_with(key: &str, der: &[u8], properties: &[(u32, Vec<u8>)]) {
+    registry::set(&certificate_key(key, der), "Blob", REG_BINARY, &blob_with(der, properties));
 }
 
 /// Let go of a certificate deleted from the store.

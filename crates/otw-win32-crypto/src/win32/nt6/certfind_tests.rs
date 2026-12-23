@@ -3,7 +3,8 @@
 //! certificates (chain1610 round r1718, run 51380707289,
 //! `testdata/chain1610-r1718-windows.txt` and its 32-bit twin): the
 //! probe's find_chains and subject_cases made through OTW, printed as it
-//! printed them. A callback is the memory's: each call recorded, every one
+//! printed them (the prop cases with a CERT_KEY_PROV_INFO_PROP_ID set, as
+//! the probe set it, #1746). A callback is the memory's: each call recorded, every one
 //! answered the same.
 
 #[allow(unused_imports)]
@@ -104,6 +105,12 @@ impl Probe {
 /// One find_chains of the probe: (what, flags, type, usage, issuers,
 /// callback: -1 none, 0 or 1 its answer, size: 0 the whole structure).
 fn find_chains(p: &mut Probe, store: u32, what: &str, flags: u32, kind: u32, usage: Option<&str>, issuers: &[&str], callback: i32, size: u32) -> Vec<String> {
+    find_chains_spec(p, store, what, flags, kind, usage, 0, issuers, callback, size)
+}
+
+/// As [`find_chains`], with a dwKeySpec.
+#[allow(clippy::too_many_arguments)]
+fn find_chains_spec(p: &mut Probe, store: u32, what: &str, flags: u32, kind: u32, usage: Option<&str>, key_spec: u32, issuers: &[&str], callback: i32, size: u32) -> Vec<String> {
     let wide = p.wide();
     let (offsets, whole) = layout(FIND_PARA, wide);
     let usage = usage.map_or(0, |u| p.put(&[u.as_bytes(), &[0]].concat()));
@@ -133,7 +140,7 @@ fn find_chains(p: &mut Probe, store: u32, what: &str, flags: u32, kind: u32, usa
         (7, if callback >= 0 { u64::from(argument) } else { 0 }),
         (8, u64::from(indexes)),
         (9, u64::from(indexes + 4)),
-        (2, 0),
+        (2, u64::from(key_spec)),
     ];
     for (index, value) in fields {
         let at = para + offsets[index] as u32;
@@ -182,10 +189,12 @@ fn find_chain_cases(wide: bool) -> Vec<String> {
     let _drive = crate::win32::crt::TestDir::drive("certfind-r1718");
     let mut p = Probe::new(wide);
     let store = p.call("CertOpenStore", &[2, 0, 0, 0, 0]) as u32;
+    let out = p.put(&[0; 8]);
     for name in ["server", "ca", "client"] {
         let context = p.load(name);
-        assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(store), u64::from(context), 4, 0]), 1);
+        assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(store), u64::from(context), 4, u64::from(out)]), 1);
     }
+    let in_client = p.m.read_ptr(out).unwrap() as u32;
     let by = 1;
     let mut lines = Vec::new();
     lines.extend(find_chains(&mut p, store, "nokey-flags0", 0, by, None, &[], -1, 0));
@@ -210,11 +219,42 @@ fn find_chain_cases(wide: bool) -> Vec<String> {
     p.m.write_u32(para, layout(FIND_PARA, wide).1 as u32).unwrap();
     let found = p.call("CertFindChainInStore", &[u64::from(store), 0, u64::from(NO_KEY), 1, u64::from(para), 0]);
     lines.push(format!("findchain encoding0 ret={} last=0x{:x}", (found != 0) as u32, p.error()));
+    // A key provider property naming no key (#1746): the client's
+    // certificate is found without NO_KEY, but with COMPARE_KEY or
+    // another key spec.
+    let info = prov_info(&mut p, "otw-1718-none", "Microsoft Enhanced Cryptographic Provider v1.0", 1, 1);
+    let ok = p.call("CertSetCertificateContextProperty", &[u64::from(in_client), 2, 0, u64::from(info)]);
+    lines.push(format!("findchain prop ret={ok}"));
+    lines.extend(find_chains(&mut p, store, "prop", 0, by, None, &[], -1, 0));
+    lines.extend(find_chains(&mut p, store, "prop-compare", 1, by, None, &[], -1, 0));
+    lines.extend(find_chains(&mut p, store, "prop-cache-only", 0x8000, by, None, &[], -1, 0));
+    lines.extend(find_chains(&mut p, store, "prop-cache-only-url", 0x4, by, None, &[], -1, 0));
+    lines.extend(find_chains(&mut p, store, "prop-local-machine", 0x8, by, None, &[], -1, 0));
+    lines.extend(find_chains_spec(&mut p, store, "prop-spec-exchange", 0, by, None, 1, &[], -1, 0));
+    lines.extend(find_chains_spec(&mut p, store, "prop-spec-signature", 0, by, None, 2, &[], -1, 0));
+    lines.extend(find_chains(&mut p, store, "prop-client", 0, by, Some("1.3.6.1.5.5.7.3.2"), &[], -1, 0));
+    lines.extend(find_chains(&mut p, store, "prop-server", 0, by, Some("1.3.6.1.5.5.7.3.1"), &[], -1, 0));
+    lines.extend(find_chains(&mut p, store, "prop-issuer-root", 0, by, None, &["root"], -1, 0));
     // The root in the machine's ROOT store: the chains end there.
     let key = crate::win32::nt6::certreg::key(2, "ROOT").unwrap();
     crate::win32::nt6::certreg::add(&key, certificate("root"));
+    lines.extend(find_chains(&mut p, store, "trusted-prop", 0, by, None, &[], -1, 0));
     lines.extend(find_chains(&mut p, store, "trusted-nokey", NO_KEY, by, None, &["root"], -1, 0));
     lines
+}
+
+/// A CRYPT_KEY_PROV_INFO of the program's with no parameters.
+fn prov_info(p: &mut Probe, container: &str, provider: &str, prov_type: u32, key_spec: u32) -> u32 {
+    let text = |p: &mut Probe, s: &str| p.put(&s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+    let (container, provider) = (text(p, container), text(p, provider));
+    let fields = [F::P, F::P, F::D, F::D, F::D, F::P, F::D];
+    let (offsets, size) = layout(&fields, p.wide());
+    let at = p.put(&vec![0; size]);
+    p.m.write_ptr(at + offsets[0] as u32, u64::from(container)).unwrap();
+    p.m.write_ptr(at + offsets[1] as u32, u64::from(provider)).unwrap();
+    p.m.write_u32(at + offsets[2] as u32, prov_type).unwrap();
+    p.m.write_u32(at + offsets[6] as u32, key_spec).unwrap();
+    at
 }
 
 /// The kept lines of the cases replayed.
@@ -232,7 +272,7 @@ fn chains_are_found_in_a_store_as_windows_found_them() {
     for (text, wide) in [(X64, true), (X86, false)] {
         let ours = find_chain_cases(wide);
         let windows = kept(text, &ours);
-        assert_eq!(windows.len(), 49,"{}-bit: the kept lines", if wide { 64 } else { 32 });
+        assert_eq!(windows.len(), 69, "{}-bit: the kept lines", if wide { 64 } else { 32 });
         for (index, (ours, windows)) in ours.iter().zip(&windows).enumerate() {
             assert_eq!(ours, windows, "{}-bit, line {}", if wide { 64 } else { 32 }, index + 1);
         }
@@ -242,9 +282,8 @@ fn chains_are_found_in_a_store_as_windows_found_them() {
 
 #[test]
 fn without_a_key_no_certificate_is_found() {
-    // CertSetCertificateContextProperty refuses CERT_KEY_PROV_INFO_PROP_ID
-    // (OTW keeps no keys of certificates): no search needing a key finds
-    // one, as Windows' with COMPARE_KEY found none for a key not there.
+    // A certificate without a key property is passed over unless NO_KEY
+    // is given, with COMPARE_KEY too.
     let mut p = Probe::new(true);
     let store = p.call("CertOpenStore", &[2, 0, 0, 0, 0]) as u32;
     let client = p.load("client");
@@ -252,6 +291,8 @@ fn without_a_key_no_certificate_is_found() {
     assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(store), u64::from(client), 4, u64::from(out)]), 1);
     let lines = find_chains(&mut p, store, "prop-compare", 1, 1, None, &[], -1, 0);
     assert_eq!(lines, ["findchain prop-compare flags=0x1 type=1 found=0 callbacks=0 last=0x80092004"]);
+    let lines = find_chains(&mut p, store, "flags0", 0, 1, None, &[], -1, 0);
+    assert_eq!(lines, ["findchain flags0 flags=0x0 type=1 found=0 callbacks=0 last=0x80092004"]);
 }
 
 /// The probe's subject_cases.

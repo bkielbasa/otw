@@ -67,6 +67,7 @@ pub mod win32 {
         pub mod certstore;
         pub mod certreg;
         pub mod certfind;
+        pub mod certkeys;
         pub mod cryptmsg;
         pub mod chain;
         pub mod catadmin;
