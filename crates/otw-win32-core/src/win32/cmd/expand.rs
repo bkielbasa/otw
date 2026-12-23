@@ -184,6 +184,12 @@ impl Cmd<'_> {
         if let Some(letter) = name.strip_prefix('=').filter(|rest| rest.len() == 2).and_then(path::drive_of) {
             return self.dirs.get(&letter).cloned();
         }
+        if name.eq_ignore_ascii_case("=ExitCode") {
+            return self.exit_code.clone();
+        }
+        if name.eq_ignore_ascii_case("=ExitCodeAscii") {
+            return self.exit_code_ascii.clone();
+        }
         if !self.extensions {
             return None;
         }

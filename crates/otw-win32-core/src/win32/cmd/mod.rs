@@ -90,6 +90,8 @@ struct Saved {
     extensions: bool,
     drive: char,
     dirs: BTreeMap<char, String>,
+    exit_code: Option<String>,
+    exit_code_ascii: Option<String>,
 }
 
 /// The command interpreter.
@@ -126,6 +128,10 @@ pub struct Cmd<'h> {
     /// found, ERRORLEVEL 9009; pipe1621.cmd round 6, not-found-exit,
     /// #1661).
     last_code: i32,
+    /// `=ExitCode` and `=ExitCodeAscii`: the last program's exit code
+    /// (exec.rs), inherited and handed on with the environment.
+    exit_code: Option<String>,
+    exit_code_ascii: Option<String>,
     /// Reading commands at the prompt: an open block asks for more lines.
     prompting: bool,
     /// Ctrl+C was pressed and is still to be acted on (a running batch
@@ -158,6 +164,8 @@ impl<'h> Cmd<'h> {
         let drive = drive_of(&cwd).unwrap_or('C');
         dirs.insert(drive, cwd);
         let mut env = Env::from_pairs(&pairs);
+        let hidden = |wanted: &str| pairs.iter().find(|(name, _)| name.eq_ignore_ascii_case(wanted)).map(|(_, value)| value.clone());
+        let (exit_code, exit_code_ascii) = (hidden("=ExitCode"), hidden("=ExitCodeAscii"));
         if !env.contains("PATHEXT") {
             env.set("PATHEXT", DEFAULT_PATHEXT);
         }
@@ -184,6 +192,8 @@ impl<'h> Cmd<'h> {
             io: Io { stdin, stdout, stderr },
             command_line: "cmd.exe".to_string(),
             last_code: 0,
+            exit_code,
+            exit_code_ascii,
             prompting: false,
             ctrl_c: false,
             pipe_gone: false,
@@ -213,6 +223,8 @@ impl<'h> Cmd<'h> {
             io,
             command_line: self.command_line.clone(),
             last_code: 0,
+            exit_code: self.exit_code.clone(),
+            exit_code_ascii: self.exit_code_ascii.clone(),
             prompting: false,
             ctrl_c: false,
             pipe_gone: false,
@@ -526,6 +538,8 @@ impl<'h> Cmd<'h> {
             extensions: self.extensions,
             drive: self.drive,
             dirs: self.dirs.clone(),
+            exit_code: self.exit_code.clone(),
+            exit_code_ascii: self.exit_code_ascii.clone(),
         }
     }
 
@@ -536,6 +550,8 @@ impl<'h> Cmd<'h> {
         self.extensions = saved.extensions;
         self.drive = saved.drive;
         self.dirs = saved.dirs;
+        self.exit_code = saved.exit_code;
+        self.exit_code_ascii = saved.exit_code_ascii;
         if moved {
             let cwd = self.cwd();
             self.host.current_directory_changed(&cwd);
@@ -547,6 +563,11 @@ impl<'h> Cmd<'h> {
     fn environment_block(&self) -> Vec<(String, String)> {
         let mut block: Vec<(String, String)> =
             self.dirs.iter().map(|(drive, dir)| (format!("={drive}:"), dir.clone())).collect();
+        for (name, value) in [("=ExitCode", &self.exit_code), ("=ExitCodeAscii", &self.exit_code_ascii)] {
+            if let Some(value) = value {
+                block.push((name.to_string(), value.clone()));
+            }
+        }
         block.extend(self.env.iter().map(|(name, value)| (name.to_string(), value.to_string())));
         block
     }

@@ -343,6 +343,9 @@ impl Cmd<'_> {
         }
         if let Some(tool) = tool_name(&name) {
             let code = self.tool(tool, rest, io)?;
+            if tool != "cmd" {
+                self.program_ended(code as u32);
+            }
             self.finish(tool, code);
             return Ok(Outcome::Done(code));
         }
@@ -405,9 +408,10 @@ impl Cmd<'_> {
         };
         match self.host.start(&info) {
             Ok(process) if wait => {
-                let code = self.host.wait(process) as i32;
-                self.errorlevel = code;
-                Outcome::Done(code)
+                let code = self.host.wait(process);
+                self.program_ended(code);
+                self.errorlevel = code as i32;
+                Outcome::Done(code as i32)
             }
             Ok(process) => Outcome::Running(process),
             // As Windows' cmd: CreateProcess's error, its text and its
@@ -420,6 +424,18 @@ impl Cmd<'_> {
                 Outcome::Done(code)
             }
         }
+    }
+
+    /// A program cmd waited for ended: `%=ExitCode%` is its exit code in
+    /// eight upper-case hex digits, `%=ExitCodeAscii%` its character for
+    /// 32 to 126 and nothing otherwise; built-ins, `exit /b`, a command
+    /// not found, `for /f`'s command and a pipeline leave them (`x | findstr
+    /// .` keeps the code before it), `endlocal` restores them; one of the
+    /// tools OTW stands in for a program with sets them as the program
+    /// would (pipe1621.cmd round 5, exit-code, run 51343220558, #1659).
+    pub(super) fn program_ended(&mut self, code: u32) {
+        self.exit_code = Some(format!("{code:08X}"));
+        self.exit_code_ascii = (0x20..=0x7e).contains(&code).then(|| char::from(code as u8).to_string());
     }
 
     /// The extensions to try for a command, lower case (PATHEXT).

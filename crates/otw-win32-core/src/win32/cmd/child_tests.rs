@@ -522,7 +522,7 @@ fn the_drives_folders_are_inherited_kept_and_handed_on() {
     // #1619, drive-dirs: a cmd started with `=C:=C:\Windows` keeps it
     // (`%=C:%`, `C:`, its own cmds), `cd C:\Users` on D: changes C:'s,
     // a folder gone is its drive's root, a drive with none expands to
-    // nothing. Left out: `%=ExitCode%` (#1659).
+    // nothing; `%=ExitCode%` after `cmd /c exit 7` (#1659).
     let mut host = MemoryHost::new();
     host.mkdir("C:\\Windows");
     host.mkdir("C:\\Users");
@@ -561,11 +561,11 @@ cmd /c \"C: & cd\"
 cd /d \"%~dp0work1621\"
 Q:
 echo el=%errorlevel%
-set | findstr /b \"=\"";
+set | findstr /b \"=\"
+cmd /c exit 7
+echo [%=ExitCode%] [%=ExitCodeAscii%]";
     let printed = batch_in_run(&mut host, lines);
-    let mut expected = windows("drive-dirs");
-    assert_eq!(expected.pop(), Some("[00000007] []"));
-    assert_eq!(printed, expected);
+    assert_eq!(printed, windows("drive-dirs"));
 }
 
 /// pipe1621.cmd round 5's batch files (run 51343220558).
@@ -744,6 +744,86 @@ fn cmd_finds_its_switches_in_its_whole_command_line() {
         let printed = format!("{}exit={code}", host.screen());
         assert_eq!(printed.lines().collect::<Vec<_>>(), expected, "{line}");
     }
+}
+
+/// Round 5's exit-code lines (`%R1661%` the program that prints the
+/// variables of its environment whose names start with `=`).
+const EXIT_CODE: &str = r##"> e1660.cmd echo @exit /b 5
+"%R1661%" env | findstr /v "=[A-Z]:="
+cmd /c exit 7
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 65
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+ver >nul
+echo after-ver [%=ExitCode%] [%=ExitCodeAscii%]
+dir nofile1659 >nul 2>&1
+echo after-dir el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+call e1660.cmd
+echo after-exitb el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+call :exit1659 9
+echo after-label el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+"%R1661%" env | findstr /v "=[A-Z]:="
+cmd /d /c echo child [%%=ExitCode%%] [%%=ExitCodeAscii%%]
+echo after-child [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 97
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 32
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 126
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 127
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 128
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 255
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 321
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit -1
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 48879
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 0
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 10
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 9
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+nofound1659
+echo after-notfound el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+findstr x1659 e1660.cmd
+echo after-findstr el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 66 | findstr x
+echo after-pipe el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+for /f %%a in ('cmd /c exit 67') do rem
+echo after-forf el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 68 & call echo same-line [%%=ExitCode%%] [%%=ExitCodeAscii%%]
+setlocal enabledelayedexpansion
+cmd /c exit 69 & echo delayed [!=ExitCode!] [!=ExitCodeAscii!]
+endlocal
+set "=ExitCode=x" 2>&1
+echo after-set el=%errorlevel% [%=ExitCode%]
+set =ExitCode 2>&1
+echo [%=ExitCode:~-2%] [%=ExitCode:0=z%]
+goto :eof
+:exit1659
+exit /b %1"##;
+
+#[test]
+fn exit_code_is_the_last_programs_exit_code() {
+    // #1659, exit-code: 8 upper-case hex digits and the character for 32
+    // to 126; inherited, handed on to the programs cmd starts; built-ins,
+    // `exit /b`, a command not found and for /f's command leave them.
+    let mut host = MemoryHost::new();
+    host.program("D:\\run\\run1661.exe", |run| {
+        let lines: String = run.environment.iter().filter(|(name, _)| name.starts_with('=')).map(|(name, value)| format!("env [{name}={value}]\r\n")).collect();
+        let _ = run.host.write(run.stdout, lines.as_bytes());
+        0
+    });
+    host.env.push(("R1661".into(), "D:\\run\\run1661.exe".into()));
+    host.env.push(("=ExitCode".into(), "00000000".into()));
+    let printed = batch_in_run(&mut host, EXIT_CODE);
+    assert_eq!(printed, windows("exit-code"));
 }
 
 #[test]
