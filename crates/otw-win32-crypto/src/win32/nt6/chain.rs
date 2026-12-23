@@ -196,6 +196,31 @@ fn lay_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: &Chain, contex
     })
 }
 
+/// The usage properties a program set or removed (#1685) of the end
+/// certificate (`end`, `der`), of the certificates of `stores` and of the
+/// ROOT stores' roots: a chain's usages narrowed by them, as on Windows
+/// (chain1610 round r1685, the prop- cases). Bytes that are no usages are
+/// left out.
+fn usage_properties(ctx: &ApiContext, end: u32, der: &[u8], stores: &[u32]) -> Vec<(Vec<u8>, Option<Vec<Vec<u8>>>)> {
+    use super::certprops::{decode_usages, explicit, explicit_of_context, ENHKEY_USAGE};
+    let decoded = |data: Option<Vec<u8>>| data.and_then(|d| decode_usages(&d));
+    let mut out = Vec::new();
+    if let Some(data) = explicit_of_context(ctx, end, ENHKEY_USAGE) {
+        out.push((der.to_vec(), decoded(data)));
+    }
+    let mut objects: Vec<(Vec<u8>, usize)> = stores.iter().flat_map(|&s| certstore::objects(ctx, s)).collect();
+    objects.extend(certstore::root_objects(ctx).into_iter().map(|o| (Vec::new(), o)));
+    for (certificate, object) in objects {
+        if let Some(data) = explicit(ctx, object, ENHKEY_USAGE) {
+            let certificate = if certificate.is_empty() { certstore::object_der(ctx, object) } else { certificate };
+            if !out.iter().any(|(c, _)| *c == certificate) {
+                out.push((certificate, decoded(data)));
+            }
+        }
+    }
+    out
+}
+
 /// CertGetCertificateChain(engine, context, time, additional store, para,
 /// flags, reserved, &chain).
 fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
@@ -209,22 +234,17 @@ fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
     }
     let engine = engine(ctx, handle);
     let mut pool = Vec::new();
-    if additional != 0 {
-        pool.extend(certstore::certificates(ctx, additional));
-    }
     let (offsets, _) = layout(super::wintrust::CERT_CONTEXT, memory.ptr_size() == 8);
     let own = memory.read_u32(end + offsets[4] as u32).unwrap_or(0);
-    if own != 0 {
-        pool.extend(certstore::certificates(ctx, own));
-    }
-    for &store in &engine.additional {
+    let stores: Vec<u32> = [additional, own].into_iter().filter(|&s| s != 0).chain(engine.additional.iter().copied()).collect();
+    for &store in &stores {
         pool.extend(certstore::certificates(ctx, store));
     }
     let roots = match engine.exclusive {
         Some(store) => Roots::exclusive(certstore::certificates(ctx, store)),
         None => Roots::system(),
     };
-    let request = Request { time: time_at(memory, time), usage: requested_usage(memory, para), flags };
+    let request = Request { time: time_at(memory, time), usage: requested_usage(memory, para), flags, properties: usage_properties(ctx, end, &der, &stores) };
     let built = chain::build(&der, &pool, &roots, &request);
     let store = element_store(ctx);
     let contexts: Vec<u32> = built

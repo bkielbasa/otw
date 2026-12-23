@@ -1,11 +1,13 @@
 ---
 program: chain1610.c
-issues: [1610, 1627, 1655]
-prints: "CertGetCertificateChain's chain contexts (sizes, offsets, each element's TrustStatus, revocation info, usages, which store its context is in) for good, untrusted, partial, expired, not yet valid, self-signed, badly signed, wrong-usage and differently identified chains, with revocation flags, through the default engine, LocalMachine\\Root and an exclusive root store; CertVerifyCertificateChainPolicy BASE and SSL with their flags and checks; bad arguments; CertSaveStore, CertAddCertificateLinkToStore, CertCreateCertificateContext, CryptHashPublicKeyInfo; the CryptCATAdmin functions; round r1655: live public servers' chains to their roots, the ROOT store opened each way and searched, a root's own chain, and a CA cross-signed by an untrusted root"
+issues: [1610, 1627, 1655, 1685]
+prints: "CertGetCertificateChain's chain contexts (sizes, offsets, each element's TrustStatus, revocation info, usages, which store its context is in) for good, untrusted, partial, expired, not yet valid, self-signed, badly signed, wrong-usage and differently identified chains, with revocation flags, through the default engine, LocalMachine\\Root and an exclusive root store; CertVerifyCertificateChainPolicy BASE and SSL with their flags and checks; bad arguments; CertSaveStore, CertAddCertificateLinkToStore, CertCreateCertificateContext, CryptHashPublicKeyInfo; the CryptCATAdmin functions; round r1655: live public servers' chains to their roots, the ROOT store opened each way and searched, a root's own chain, and a CA cross-signed by an untrusted root; round r1685: CertGetEnhancedKeyUsage and the usage property, CertGetValidUsages, the system stores a browser's root scan opens, the roots' usages and chains, chains under usage properties"
 kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-x86-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1655-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1685-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1685-x86-windows.txt
 ---
 
 # chain1610: `chain1610.c`
@@ -100,3 +102,51 @@ probe still stops before it. What it settled:
 Kept as `crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1655-windows.txt`
 (64-bit, run 51340554685, from `roots user` on; no certificate of the
 servers is kept, only what Windows printed).
+
+## Round r1685 (#1685)
+
+Run alone (`chain1610.exe CERTFOLDER SIGNEDPE r1685`, a second command
+of the workflow), so that the 32-bit probe gets to it. Run 51348704880 on
+branch `ci-1685` (deleted after), both bitnesses. What it settled:
+
+- CertGetEnhancedKeyUsage with flags 0 (or 6) gives the extension's
+  usages that the property names, either one when the other is missing,
+  and none when neither is there: TRUE, cUsageIdentifier 0 and
+  CRYPT_E_NOT_FOUND (good for all uses); the last error is
+  CRYPT_E_NOT_FOUND whenever there is no property, 0 when there is (an
+  empty property, or lists sharing nothing: no usage, error 0, good for
+  none). The block is packed (structure, pointers, text); a NULL buffer
+  gets the size, a short one ERROR_MORE_DATA with the size, a big one the
+  block with the size left as given. Flag 2 (extension only) or 4
+  (property only) decodes as CryptDecodeObject does: each text at an
+  8-byte boundary, the size rounded to 8 and written back; missing:
+  FALSE, CRYPT_E_NOT_FOUND, the size untouched; a short buffer is written
+  to (what is not settled). Other flags: ERROR_INVALID_PARAMETER. A
+  property that is no SEQUENCE OF OID: flags 4 CRYPT_E_ASN1_BADTAG; flags
+  0 as none, the size query's last error the decoder's;
+- CertSetEnhancedKeyUsage keeps the DER (an empty list `3000`), NULL
+  removes it with the last error left; CertAddEnhancedKeyUsageIdentifier
+  puts an OID first unless it is there; CertRemoveEnhancedKeyUsageIdentifier
+  takes it out and removes the property with the last one;
+  CertGetValidUsages intersects the certificates' usages (flags 0), -1 and
+  size 0 when all are good for all, the OID pointers then the packed text;
+- the system stores a browser's scan opens, read-only and existing only:
+  through the registry provider, the machine's ROOT has the roots (535),
+  the user's ROOT, group policy's and the enterprise's are empty, the user
+  group policy's ROOT, the current service's stores and some AuthRoots
+  are not there (ERROR_FILE_NOT_FOUND), the users' location wants a SID
+  (E_INVALIDARG); through the system provider, ROOT has the roots (554)
+  for the user, the machine and the service;
+- the roots' usages: 47 of the 554 have the property client and server
+  authentication (ISRG Root X1 among them), 26 server authentication
+  alone, 11 none at all (good for all); their own chains for server
+  authentication take 125-157 ms for 535-554 roots;
+- a root's usage property narrows every element's application usages
+  and marks each element that leaves out the usage asked for
+  IS_NOT_VALID_FOR_USAGE; a leaf's or a CA's property narrows it and
+  those below; a property removed is any usage again.
+
+Kept as `crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1685-windows.txt`
+and `chain1610-r1685-x86-windows.txt`: all but the scan's tallies of
+usage lists and chains (Microsoft's per-root data; the lists counted
+above are kept) and the timings.

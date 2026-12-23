@@ -30,6 +30,9 @@ const ERROR_MORE_DATA: u32 = 234;
 const E_INVALIDARG: u32 = 0x8007_0057;
 const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
 
+/// CERT_ENHKEY_USAGE_PROP_ID (CERT_CTL_USAGE_PROP_ID): an encoded
+/// SEQUENCE OF OBJECT IDENTIFIER.
+pub const ENHKEY_USAGE: u32 = 9;
 pub const SHA1_HASH: u32 = 3;
 pub const MD5_HASH: u32 = 4;
 pub const FRIENDLY_NAME: u32 = 11;
@@ -217,9 +220,15 @@ fn property(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u3
                 return Ok(data.clone());
             }
             if props.removed.contains(&id) {
-                return Err(None);
+                // The usages removed are not found (chain1610 r1685).
+                return Err((id == ENHKEY_USAGE).then_some(CRYPT_E_NOT_FOUND));
             }
         }
+    }
+    // A root of the ROOT store has the usages it is trusted for (#1685),
+    // until a program changes them.
+    if let (ENHKEY_USAGE, Key::Object(object)) = (id, key) {
+        return super::certstore::default_usages(ctx, object).map(|usages| encode_usages(&usages)).ok_or(Some(CRYPT_E_NOT_FOUND));
     }
     let der_bytes = context_certificate(memory, context);
     let data = computed(&der_bytes, id).ok_or(Some(CRYPT_E_NOT_FOUND))?;
@@ -232,6 +241,66 @@ fn property(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u3
         super::certstore::set_hashed(ctx, object);
     }
     Ok(data)
+}
+
+/// Usages (OIDs' contents) as CERT_ENHKEY_USAGE_PROP_ID holds them.
+pub fn encode_usages(usages: &[Vec<u8>]) -> Vec<u8> {
+    der::encode(der::SEQUENCE, &usages.iter().flat_map(|u| der::encode(der::OID, u)).collect::<Vec<u8>>())
+}
+
+/// CERT_ENHKEY_USAGE_PROP_ID's usages; None for bytes that are not.
+pub fn decode_usages(data: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let sequence = der::parse(data).filter(|t| t.tag == der::SEQUENCE && t.raw.len() == data.len())?;
+    let mut reader = sequence.children();
+    let mut out = Vec::new();
+    while !reader.is_empty() {
+        out.push(reader.next(der::OID)?.value.to_vec());
+    }
+    Some(out)
+}
+
+/// The property `id` of `context` as CertGetCertificateContextProperty
+/// reads it: its data, else the error (None: removed, no error set).
+pub fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u32) -> Result<Vec<u8>, Option<u32>> {
+    property(ctx, memory, context, id)
+}
+
+/// Set `context`'s property `id` (None removes it).
+pub fn set(ctx: &ApiContext, context: u32, id: u32, data: Option<Vec<u8>>) {
+    let key = key(ctx, context);
+    let mut shared = ctx.shared.borrow_mut();
+    let props = shared.ext.get_mut::<State>().properties.entry(key).or_default();
+    props.present.retain(|(i, _)| *i != id);
+    match data {
+        Some(data) => {
+            props.removed.remove(&id);
+            props.present.insert(0, (id, data));
+        }
+        None => {
+            props.removed.insert(id);
+        }
+    }
+}
+
+/// What a program made of property `id` of a store's certificate
+/// `object` (its links' and copies' too): Some(the data, None when
+/// removed), None if it neither set nor removed it.
+pub fn explicit(ctx: &ApiContext, object: usize, id: u32) -> Option<Option<Vec<u8>>> {
+    explicit_key(ctx, Key::Object(object), id)
+}
+
+/// As [`explicit`], for a context.
+pub fn explicit_of_context(ctx: &ApiContext, context: u32, id: u32) -> Option<Option<Vec<u8>>> {
+    explicit_key(ctx, key(ctx, context), id)
+}
+
+fn explicit_key(ctx: &ApiContext, key: Key, id: u32) -> Option<Option<Vec<u8>>> {
+    let shared = ctx.shared.borrow();
+    let props = shared.ext.get::<State>().properties.get(&key)?;
+    if let Some((_, data)) = props.present.iter().find(|(i, _)| *i == id) {
+        return Some(Some(data.clone()));
+    }
+    props.removed.contains(&id).then_some(None)
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {

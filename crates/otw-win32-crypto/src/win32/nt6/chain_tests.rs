@@ -7,7 +7,9 @@
 //! stores). The tests make the probe's calls through OTW and print what it
 //! printed, line by line. Round r1655 (#1655, runs 51337919983 and
 //! 51340554685, `testdata/chain1610-r1655-windows.txt`): chains to Mozilla's
-//! roots, the ROOT store, a cross-signed CA.
+//! roots, the ROOT store, a cross-signed CA. Round r1685 (#1685, run
+//! 51348704880, `testdata/chain1610-r1685-*.txt`): chains under usage
+//! properties; and a browser's scan of the root stores through OTW.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -436,7 +438,7 @@ fn a_chain_to_an_anchor_with_its_certificate_ends_at_the_root() {
     use crate::win32::trust::{chain, public_roots};
     let anchors = vec![public_roots::anchor_of(certificate("root")).unwrap()];
     let (certificates, anchors) = public_roots::split(&anchors, &[certificate("root")]);
-    let roots = chain::Roots { certificates, anchors, exclusive: false };
+    let roots = chain::Roots { certificates, anchors, ..Default::default() };
     let request = chain::Request { time: 1_782_864_000, ..Default::default() };
     let built = chain::build(certificate("server"), &[certificate("ca").to_vec()], &roots, &request);
     assert_eq!(built.elements.iter().map(|e| (e.error, e.info)).collect::<Vec<_>>(), [(0, 0x102), (0, 0x102), (0, 0x10a)]);
@@ -498,15 +500,12 @@ fn root_alone(p: &mut Probe, root: u32, host: &str) -> Vec<String> {
     lines
 }
 
-/// A kept line as OTW answers it: without a policy's last error, and
-/// without the elements' application usages (Windows' come from its ROOT
-/// store's per-root properties, which OTW does not have, #1685).
+/// A kept line as OTW answers it: without a policy's last error. (The
+/// elements' application usages are compared: a Mozilla root of OTW's
+/// ROOT store has the ones Windows gives ISRG Root X1, #1685.)
 fn comparable(line: &str) -> String {
     let line = if line.starts_with(" policy") { line.rsplit_once(" last=").map_or(line, |(l, _)| l) } else { line };
-    match line.split_once(" app=") {
-        Some((head, tail)) => format!("{head}{}", tail.split_once(' ').map_or(String::new(), |(_, rest)| format!(" {rest}"))),
-        None => line.to_string(),
-    }
+    line.to_string()
 }
 
 #[test]
@@ -940,4 +939,325 @@ fn the_functions_are_there_for_32_bit_programs() {
     assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "CertFreeCertificateChain", &[0]), 0);
     assert_eq!(call32(&ctx, &mut m, "WINTRUST.dll", "CryptCATAdminReleaseContext", &[0, 0]), 0);
     assert_eq!(ctx.shared.borrow().last_error, 87);
+}
+
+// ── Round r1685 (#1685): usage properties and a browser's scan ──
+
+const R1685: &str = include_str!("testdata/chain1610-r1685-windows.txt");
+const R1685_X86: &str = include_str!("testdata/chain1610-r1685-x86-windows.txt");
+
+/// CertSetEnhancedKeyUsage(context, a CERT_ENHKEY_USAGE of `oids`, None
+/// for NULL).
+fn set_usage(p: &mut Probe, context: u32, oids: Option<&[&str]>) {
+    let usage = match oids {
+        None => 0,
+        Some(oids) => {
+            let texts: Vec<u32> = oids.iter().map(|o| p.text(o)).collect();
+            let list: Vec<u8> = texts.iter().flat_map(|&t| if p.wide() { u64::from(t).to_le_bytes().to_vec() } else { t.to_le_bytes().to_vec() }).collect();
+            let list = if texts.is_empty() { 0 } else { p.put(&list) };
+            p.structure(ENHKEY_USAGE, &[(0, oids.len() as u64), (1, u64::from(list))])
+        }
+    };
+    assert_eq!(p.call("CertSetEnhancedKeyUsage", &[u64::from(context), u64::from(usage)]), 1);
+}
+
+/// The probe's prop_chain: a chain built by an engine of its own, shown.
+fn prop_chain(p: &mut Probe, name: &str, leaf: u32, extra: u32, usage: u32) -> Vec<String> {
+    let size = layout(ENGINE_CONFIG, p.wide()).1 as u64;
+    let config = p.structure(ENGINE_CONFIG, &[(0, size)]);
+    let out = p.room(8);
+    assert_eq!(p.call("CertCreateCertificateChainEngine", &[u64::from(config), u64::from(out)]), 1);
+    let engine = p.u32_at(out);
+    let mut oids = Vec::new();
+    if usage & 1 != 0 {
+        oids.push(p.text("1.3.6.1.5.5.7.3.1"));
+    }
+    if usage & 2 != 0 {
+        oids.push(p.text("1.3.6.1.5.5.7.3.2"));
+    }
+    let list: Vec<u8> = oids.iter().flat_map(|&o| if p.wide() { u64::from(o).to_le_bytes().to_vec() } else { o.to_le_bytes().to_vec() }).collect();
+    let list = if oids.is_empty() { 0 } else { p.put(&list) };
+    let size = layout(CHAIN_PARA, p.wide()).1 as u64;
+    let para = p.structure(CHAIN_PARA, &[(0, size), (1, 0), (2, oids.len() as u64), (3, u64::from(list))]);
+    let time = p.put(&AT.to_le_bytes());
+    let out = p.room(8);
+    let ok = p.call("CertGetCertificateChain", &[u64::from(engine), u64::from(leaf), u64::from(time), u64::from(extra), u64::from(para), 0, 0, u64::from(out)]);
+    let mut lines = vec![format!("prop-case {name} usage={usage} ret={ok} last=0x{:x}", p.error())];
+    let chain = p.u32_at(out);
+    lines.extend(show_chain(p, chain));
+    lines.push(policy(p, "base", chain, 1, 0, 0));
+    lines.push(ssl(p, chain, Some("server.otw.test"), 2, 0));
+    p.call("CertFreeCertificateChain", &[u64::from(chain)]);
+    p.call("CertFreeCertificateChainEngine", &[u64::from(engine)]);
+    lines
+}
+
+/// The probe's prop_chains: the test root in the machine's ROOT store
+/// with a usage property set and removed, then the leaf's and the CA's.
+fn prop_chains(wide: bool) -> Vec<String> {
+    const SERVER: &str = "1.3.6.1.5.5.7.3.1";
+    const CLIENT: &str = "1.3.6.1.5.5.7.3.2";
+    const EMAIL: &str = "1.3.6.1.5.5.7.3.4";
+    trust_root(true);
+    let mut p = Probe::new(wide);
+    let name = p.wide_text("Root");
+    let store = p.call("CertOpenStore", &[10, 0, 0, 0x2_0000, u64::from(name)]) as u32;
+    let root = p.load("root");
+    let out = p.room(8);
+    assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(store), u64::from(root), 3, u64::from(out)]), 1);
+    let added = p.u32_at(out);
+    let (server, noeku, ca) = (p.load("server"), p.load("noeku"), p.load("ca"));
+    let extra = p.memory_store();
+    let out = p.room(8);
+    assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(extra), u64::from(ca), 4, u64::from(out)]), 1);
+    let ca_in = p.u32_at(out);
+    let mut lines = Vec::new();
+    lines.extend(prop_chain(&mut p, "none-server", server, extra, 1));
+    set_usage(&mut p, added, Some(&[CLIENT]));
+    lines.extend(prop_chain(&mut p, "root-client-server", server, extra, 1));
+    lines.extend(prop_chain(&mut p, "root-client-noeku", noeku, extra, 1));
+    lines.extend(prop_chain(&mut p, "root-client-noeku-nousage", noeku, extra, 0));
+    lines.extend(prop_chain(&mut p, "root-client-noeku-client", noeku, extra, 2));
+    set_usage(&mut p, added, Some(&[CLIENT, SERVER]));
+    lines.extend(prop_chain(&mut p, "root-both-server", server, extra, 1));
+    lines.extend(prop_chain(&mut p, "root-both-noeku", noeku, extra, 1));
+    lines.extend(prop_chain(&mut p, "root-both-noeku-nousage", noeku, extra, 0));
+    lines.extend(prop_chain(&mut p, "root-both-noeku-and", noeku, extra, 3));
+    lines.extend(prop_chain(&mut p, "root-both-root", root, 0, 1));
+    set_usage(&mut p, added, Some(&[]));
+    lines.extend(prop_chain(&mut p, "root-empty-server", server, extra, 1));
+    lines.extend(prop_chain(&mut p, "root-empty-noeku-nousage", noeku, extra, 0));
+    set_usage(&mut p, added, Some(&[EMAIL]));
+    lines.extend(prop_chain(&mut p, "root-email-noeku-nousage", noeku, extra, 0));
+    lines.extend(prop_chain(&mut p, "root-email-server-nousage", server, extra, 0));
+    set_usage(&mut p, added, None);
+    lines.extend(prop_chain(&mut p, "root-removed-server", server, extra, 1));
+    set_usage(&mut p, server, Some(&[CLIENT]));
+    lines.extend(prop_chain(&mut p, "leaf-client-server", server, extra, 1));
+    set_usage(&mut p, server, None);
+    set_usage(&mut p, noeku, Some(&[CLIENT]));
+    lines.extend(prop_chain(&mut p, "leaf-client-noeku", noeku, extra, 1));
+    set_usage(&mut p, noeku, None);
+    set_usage(&mut p, ca_in, Some(&[CLIENT]));
+    lines.extend(prop_chain(&mut p, "ca-client-server", server, extra, 1));
+    lines.extend(prop_chain(&mut p, "ca-client-noeku-nousage", noeku, extra, 0));
+    trust_root(false);
+    lines
+}
+
+fn kept_prop_cases(kept: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in kept.lines() {
+        if line.starts_with("prop-case ") {
+            inside = true;
+        } else if !line.starts_with(' ') || line.starts_with(" prop ") {
+            inside = false;
+        }
+        if inside {
+            out.push(comparable(line));
+        }
+    }
+    out
+}
+
+fn replay_prop_cases(kept: &str, wide: bool) {
+    let expected = kept_prop_cases(kept);
+    assert_eq!(expected.iter().filter(|l| l.starts_with("prop-case ")).count(), 19);
+    let ours: Vec<String> = prop_chains(wide).iter().map(|l| comparable(l)).collect();
+    for (index, (ours, windows)) in ours.iter().zip(&expected).enumerate() {
+        assert_eq!(ours, windows, "{}-bit, line {}", if wide { 64 } else { 32 }, index + 1);
+    }
+    assert_eq!(ours.len(), expected.len());
+}
+
+#[test]
+fn usage_properties_narrow_chains_as_on_windows_for_64_bit_programs() {
+    // r1685: a root's usage property (in the ROOT store) narrows every
+    // element's usages and marks each that leaves out the usage asked
+    // for; a leaf's or a CA's property narrows it and those below.
+    replay_prop_cases(R1685, true);
+}
+
+#[test]
+fn usage_properties_narrow_chains_as_on_windows_for_32_bit_programs() {
+    replay_prop_cases(R1685_X86, false);
+}
+
+/// The CRYPT32 functions a browser's scan of the system's roots calls
+/// (Firefox's enterprise roots, `security.enterprise_roots.enabled`, on by
+/// default on Windows): it opens ROOT and CA of the machine's, its group
+/// policy's and enterprise's, the user's and the user group policy's
+/// registry stores, read-only and existing only; lists each with
+/// CertFindCertificateInStore(CERT_FIND_ANY); asks each root its usages
+/// (CertGetEnhancedKeyUsage, the size then the block: server
+/// authentication, any usage, or none with CRYPT_E_NOT_FOUND, good for
+/// all) and, in the releases before, its own chain for server
+/// authentication (CertGetCertificateChain, CertVerifyCertificateChainPolicy
+/// SSL, CertFreeCertificateChain); takes the certificate's bytes from the
+/// context and closes the store.
+const SCAN: &[&str] = &[
+    "CertOpenStore",
+    "CertFindCertificateInStore",
+    "CertEnumCertificatesInStore",
+    "CertGetEnhancedKeyUsage",
+    "CertGetCertificateChain",
+    "CertVerifyCertificateChainPolicy",
+    "CertFreeCertificateChain",
+    "CertDuplicateCertificateContext",
+    "CertFreeCertificateContext",
+    "CertGetCertificateContextProperty",
+    "CertCloseStore",
+];
+
+/// A guest's call: through the 32-bit system call interface (which fails
+/// the test for a function OTW lacks), or the 64-bit one.
+fn guest(p: &mut Probe, name: &str, args: &[u64]) -> u64 {
+    if p.wide() {
+        p.call(name, args)
+    } else {
+        let args: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+        super::super::testing::call32(&p.ctx, &mut p.m, "CRYPT32.dll", name, &args)
+    }
+}
+
+/// The scan, as the browser makes it: by store, how many certificates it
+/// listed and how many roots it would take as trust anchors for TLS; the
+/// anchors (DER); the chains it built.
+fn browser_scan(p: &mut Probe) -> (Vec<(String, usize, usize)>, Vec<Vec<u8>>, usize) {
+    let mut found = Vec::new();
+    let mut taken = Vec::new();
+    let mut chains = 0;
+    // LOCAL_MACHINE, its GROUP_POLICY and ENTERPRISE, CURRENT_USER and its
+    // GROUP_POLICY; OPEN_EXISTING | READONLY.
+    for location in [2u32, 8, 9, 1, 7] {
+        for name in ["ROOT", "CA"] {
+            let text = p.wide_text(name);
+            let store = guest(p, "CertOpenStore", &[13, 0, 0, u64::from(location << 16 | 0x4000 | 0x8000), u64::from(text)]) as u32;
+            if store == 0 {
+                assert_eq!(p.error(), 2, "{name} at {location}: not there");
+                continue;
+            }
+            let (mut total, mut anchors) = (0, 0);
+            let mut context = 0u32;
+            loop {
+                context = guest(p, "CertFindCertificateInStore", &[u64::from(store), 1, 0, 0, 0, u64::from(context)]) as u32;
+                if context == 0 {
+                    assert_eq!(p.error(), 0x8009_2004);
+                    break;
+                }
+                total += 1;
+                let der_at = p.field(context, CERT_CONTEXT, 1);
+                let der_size = p.field(context, CERT_CONTEXT, 2);
+                let der = p.m.read_bytes(der_at, der_size as usize).unwrap();
+                assert!(crate::win32::trust::pkcs7::Certificate::parse(&der).is_some());
+                if name != "ROOT" {
+                    continue;
+                }
+                // Its usages: the size, then the block.
+                let size_at = p.room(8);
+                assert_eq!(guest(p, "CertGetEnhancedKeyUsage", &[u64::from(context), 0, 0, u64::from(size_at)]), 1);
+                let size = p.u32_at(size_at);
+                let block = p.room(size as usize);
+                assert_eq!(guest(p, "CertGetEnhancedKeyUsage", &[u64::from(context), 0, u64::from(block), u64::from(size_at)]), 1);
+                let count = p.u32_at(block);
+                let list = p.field(block, ENHKEY_USAGE, 1);
+                let good = if count == 0 {
+                    p.error() == 0x8009_2004
+                } else {
+                    (0..count).any(|i| {
+                        let text = p.m.read_ptr(list + i * p.m.ptr_size()).unwrap() as u32;
+                        let oid = super::super::read_text(&mut p.m, text, false);
+                        oid == "1.3.6.1.5.5.7.3.1" || oid == "2.5.29.37.0"
+                    })
+                };
+                // Its own chain for server authentication, as the
+                // releases before asked: one element, trusted, SSL fine.
+                let oid = p.text("1.3.6.1.5.5.7.3.1");
+                let oids = if p.wide() { p.put(&u64::from(oid).to_le_bytes()) } else { p.put(&oid.to_le_bytes()) };
+                let para_size = layout(CHAIN_PARA, p.wide()).1 as u64;
+                let para = p.structure(CHAIN_PARA, &[(0, para_size), (1, 0), (2, 1), (3, u64::from(oids))]);
+                let out = p.room(8);
+                // CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL | _REVOCATION_CHECK_CACHE_ONLY: nothing fetched.
+                assert_eq!(guest(p, "CertGetCertificateChain", &[0, u64::from(context), 0, 0, u64::from(para), 0x8000_0004, 0, u64::from(out)]), 1);
+                let chain = p.u32_at(out);
+                let error = p.field(chain, CHAIN_CONTEXT, 1);
+                let chains_at = p.field(chain, CHAIN_CONTEXT, 4);
+                let simple = p.u32_at(chains_at);
+                let elements = p.field(simple, SIMPLE_CHAIN, 3);
+                let policy_para = p.structure(POLICY_PARA, &[(0, layout(POLICY_PARA, p.wide()).1 as u64)]);
+                let status = p.structure(POLICY_STATUS, &[(0, layout(POLICY_STATUS, p.wide()).1 as u64)]);
+                assert_eq!(guest(p, "CertVerifyCertificateChainPolicy", &[4, u64::from(chain), u64::from(policy_para), u64::from(status)]), 1);
+                let ssl = p.field(status, POLICY_STATUS, 1);
+                guest(p, "CertFreeCertificateChain", &[u64::from(chain)]);
+                chains += 1;
+                if good && error == 0 && elements == 1 && ssl == 0 {
+                    anchors += 1;
+                    taken.push(der);
+                }
+            }
+            assert_eq!(guest(p, "CertCloseStore", &[u64::from(store), 0]), 1);
+            found.push((format!("{location}:{name}"), total, anchors));
+        }
+    }
+    (found, taken, chains)
+}
+
+fn scan_finds_the_roots(wide: bool) {
+    use crate::kernel::pe::ImportName;
+    for name in SCAN {
+        assert!(crate::win32::arg_count("CRYPT32.dll", &ImportName::ByName((*name).into())).is_some(), "CRYPT32.dll!{name} is implemented");
+        assert!(crate::win32::dlls::registry::nt6_for_32_bit(name), "CRYPT32.dll!{name} for 32-bit programs");
+    }
+    let mut p = Probe::new(wide);
+    let started = std::time::Instant::now();
+    let (found, taken, chains) = browser_scan(&mut p);
+    let took = started.elapsed();
+    eprintln!("the scan of {chains} roots took {took:?}");
+    let roots = crate::win32::trust::chain::Roots::system();
+    // Every one of Mozilla's roots is taken: good for server
+    // authentication, its own chain trusted. (Of the code-signing roots,
+    // the ones that expired or are not for servers are not.)
+    let mozilla: Vec<&Vec<u8>> = roots.certificates.iter().zip(&roots.usages).filter(|(_, u)| u.is_some()).map(|(c, _)| c).collect();
+    // (Those OTW trusts for code signing too are for any use.)
+    assert!(mozilla.len() > 80, "Mozilla's roots have their usages: {}", mozilla.len());
+    // But a root whose own signature OTW cannot check (ECDSA P-521, #1725)
+    // is no self-signed root to it: a partial chain. The ones signed with
+    // SHA-1 (DigiCert Global Root CA, AAA Certificate Services, ...) check.
+    let name = |c: &[u8]| crate::win32::trust::pkcs7::Certificate::parse(c).map(|c| crate::win32::trust::pkcs7::simple_display(c.subject)).unwrap_or_default();
+    let left: Vec<String> = mozilla.iter().filter(|r| !taken.contains(r)).map(|r| name(r)).collect();
+    assert_eq!(left, ["e-Szigno TLS Root CA 2023"]);
+    // Only the machine's registry ROOT holds roots (round r1685); the
+    // CA stores and the others are empty, group policy's user ROOT is not
+    // there.
+    let expected: Vec<(String, usize, usize)> = [
+        ("2:ROOT", roots.certificates.len(), taken.len()),
+        ("2:CA", 0, 0),
+        ("8:ROOT", 0, 0),
+        ("8:CA", 0, 0),
+        ("9:ROOT", 0, 0),
+        ("9:CA", 0, 0),
+        ("1:ROOT", 0, 0),
+        ("1:CA", 0, 0),
+        ("7:CA", 0, 0),
+    ]
+    .iter()
+    .map(|(s, t, a)| (s.to_string(), *t, *a))
+    .collect();
+    assert_eq!(found, expected);
+    assert_eq!(chains, roots.certificates.len());
+    // No network, nothing quadratic: the whole scan in moments (0.27 s
+    // for 123 roots in a debug build on the Mac; Windows took 0.13-0.16 s
+    // for its own chains of 535-554, r1685).
+    assert!(took < core::time::Duration::from_secs(10), "the scan took {took:?}");
+}
+
+#[test]
+fn a_browsers_scan_of_the_root_stores_meets_no_missing_function_64_bit() {
+    scan_finds_the_roots(true);
+}
+
+#[test]
+fn a_browsers_scan_of_the_root_stores_meets_no_missing_function_32_bit() {
+    scan_finds_the_roots(false);
 }

@@ -28,6 +28,8 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content out\chain1610.txt | Select-Object -Last 20
           Write-Host "chain1610.exe exited with $code"
+          cmd /c "chain1610.exe ..\..\crates\otw-win32-crypto\src\win32\nt6\testdata\chain1610 ..\..\crates\otw-win32-crypto\src\win32\trust\testdata\signed32.exe r1685 > out\chain1610-r1685.txt 2>&1"
+          Write-Host "chain1610.exe r1685 exited with $LASTEXITCODE"
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()

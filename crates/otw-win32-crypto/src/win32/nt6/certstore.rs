@@ -20,7 +20,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::fail;
 use super::wintrust::{self, cert_context, context_certificate, layout, place, F};
@@ -70,6 +70,11 @@ pub struct State {
     made: HashMap<(u32, usize), u32>,
     /// The roots' objects, shared by every ROOT store opened.
     roots: Vec<usize>,
+    /// The ROOT stores open.
+    root_stores: HashSet<u32>,
+    /// The usages the ROOT store gives a root's object (its
+    /// CERT_ENHKEY_USAGE_PROP_ID until a program changes it, #1685).
+    root_usages: HashMap<usize, Vec<Vec<u8>>>,
 }
 
 /// Open a store of the process's own (as `crypt` opens a memory store).
@@ -84,23 +89,62 @@ pub fn new_store(ctx: &ApiContext) -> u32 {
 /// store holds the roots its chains end at (chain1610 round r1655).
 pub fn open_roots(ctx: &ApiContext) -> u32 {
     let store = new_store(ctx);
-    let roots = crate::win32::trust::chain::Roots::system().certificates;
+    let roots = crate::win32::trust::chain::Roots::system();
     let mut shared = ctx.shared.borrow_mut();
     let state = shared.ext.get_mut::<State>();
-    let mut list = Vec::with_capacity(roots.len());
-    for der in roots {
+    let mut list = Vec::with_capacity(roots.certificates.len());
+    for (index, der) in roots.certificates.into_iter().enumerate() {
         let object = match state.roots.iter().copied().find(|&o| state.objects[o].der == der) {
             Some(object) => object,
             None => {
                 state.objects.push(Object { der, hashed: false });
-                state.roots.push(state.objects.len() - 1);
-                state.objects.len() - 1
+                let object = state.objects.len() - 1;
+                state.roots.push(object);
+                if let Some(usages) = roots.usages.get(index).cloned().flatten() {
+                    state.root_usages.insert(object, usages);
+                }
+                object
             }
         };
         list.push(object);
     }
     state.stores.insert(store, list);
+    state.root_stores.insert(store);
     store
+}
+
+/// The usages the ROOT store gives `object` (a root of it) until a program
+/// changes them: None for any.
+pub fn default_usages(ctx: &ApiContext, object: usize) -> Option<Vec<Vec<u8>>> {
+    ctx.shared.borrow().ext.get::<State>().root_usages.get(&object).cloned()
+}
+
+/// The certificates of `store` (this module's) with their objects.
+pub fn objects(ctx: &ApiContext, store: u32) -> Vec<(Vec<u8>, usize)> {
+    let shared = ctx.shared.borrow();
+    let state = shared.ext.get::<State>();
+    state.stores.get(&store).map(|list| list.iter().map(|&o| (state.objects[o].der.clone(), o)).collect()).unwrap_or_default()
+}
+
+/// The objects of the ROOT stores open (a program may have added to
+/// them), each once.
+pub fn root_objects(ctx: &ApiContext) -> Vec<usize> {
+    let shared = ctx.shared.borrow();
+    let state = shared.ext.get::<State>();
+    let mut out: Vec<usize> = Vec::new();
+    for store in &state.root_stores {
+        for &object in state.stores.get(store).into_iter().flatten() {
+            if !out.contains(&object) {
+                out.push(object);
+            }
+        }
+    }
+    out
+}
+
+/// The certificate of `object`.
+pub fn object_der(ctx: &ApiContext, object: usize) -> Vec<u8> {
+    ctx.shared.borrow().ext.get::<State>().objects.get(object).map(|o| o.der.clone()).unwrap_or_default()
 }
 
 /// The certificates of `store`, newest first: this module's, or a store
@@ -520,7 +564,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 
 /// CertCloseStore of one of this module's stores: its certificates go.
 pub fn close(ctx: &ApiContext, store: u32) {
-    ctx.shared.borrow_mut().ext.get_mut::<State>().stores.remove(&store);
+    let mut shared = ctx.shared.borrow_mut();
+    let state = shared.ext.get_mut::<State>();
+    state.stores.remove(&store);
+    state.root_stores.remove(&store);
 }
 
 /// The certificate behind one of this module's contexts (its links and

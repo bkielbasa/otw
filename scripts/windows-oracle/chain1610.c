@@ -13,6 +13,8 @@
  * CryptHashPublicKeyInfo; the CryptCATAdmin functions on files no catalog
  * holds. Round r1655 (#1655): chains to public roots (live servers' chains,
  * built now), the ROOT store's size, a root found in it and its own chain.
+ * Round r1685 (#1685), run alone with a third argument "r1685": enhanced
+ * key usages, the stores a browser's root scan opens, usage properties.
  *
  * Built 32- and 64-bit: cl /nologo /W3 chain1610.c crypt32.lib wintrust.lib winhttp.lib
  * Run from scripts/windows-oracle: chain1610.exe CERTFOLDER SIGNEDPE
@@ -822,6 +824,489 @@ static void trusted_cases(const char *prefix, HCERTCHAINENGINE engine)
     C("nocache", "server", "ca", USAGE_SERVER, CERT_CHAIN_DISABLE_AIA | CERT_CHAIN_CACHE_END_CERT, L"server.otw.test");
 }
 
+/* Round r1685 (#1685), run alone (`chain1610.exe CERTFOLDER SIGNEDPE r1685`,
+ * so that the 32-bit probe gets to it): CertGetEnhancedKeyUsage with each
+ * flag on certificates with and without an extension and a property (sizes,
+ * a short buffer, the block's layout), CertSetEnhancedKeyUsage,
+ * CertAdd/RemoveEnhancedKeyUsageIdentifier and the property's bytes,
+ * CertGetValidUsages; the system stores a browser's scan of the OS's roots
+ * opens (each location, read-only, existing only) and what each of their
+ * roots answers (usages, its own chain for server auth); a chain under a
+ * root whose usage property is set, and under a leaf's and a CA's. */
+static void eku_show(const char *what, PCCERT_CONTEXT ctx, DWORD flags)
+{
+    DWORD size = 0x5555, room, i;
+    BOOL ok;
+    BYTE *buf;
+    PCERT_ENHKEY_USAGE u;
+    SetLastError(0xdead);
+    ok = CertGetEnhancedKeyUsage(ctx, flags, NULL, &size);
+    printf("eku %s flags=0x%lx query ret=%d size=%lu last=0x%lx\n", what, flags, ok, size, GetLastError());
+    if (!ok || size > 0x10000)
+        return;
+    buf = (BYTE *)malloc(size + 64);
+    if (size > 0) {
+        memset(buf, 0xcc, size + 64);
+        room = size - 1;
+        SetLastError(0xdead);
+        ok = CertGetEnhancedKeyUsage(ctx, flags, (PCERT_ENHKEY_USAGE)buf, &room);
+        printf("eku %s flags=0x%lx short ret=%d size=%lu last=0x%lx untouched=%d\n", what, flags, ok, room, GetLastError(), buf[0] == 0xcc);
+    }
+    memset(buf, 0xcc, size + 64);
+    room = 0;
+    SetLastError(0xdead);
+    ok = CertGetEnhancedKeyUsage(ctx, flags, (PCERT_ENHKEY_USAGE)buf, &room);
+    printf("eku %s flags=0x%lx zero ret=%d size=%lu last=0x%lx untouched=%d\n", what, flags, ok, room, GetLastError(), buf[0] == 0xcc);
+    memset(buf, 0xcc, size + 64);
+    room = size + 64;
+    SetLastError(0xdead);
+    ok = CertGetEnhancedKeyUsage(ctx, flags, (PCERT_ENHKEY_USAGE)buf, &room);
+    u = (PCERT_ENHKEY_USAGE)buf;
+    printf("eku %s flags=0x%lx big ret=%d size=%lu last=0x%lx", what, flags, ok, room, GetLastError());
+    if (ok) {
+        DWORD tail = (DWORD)sizeof(CERT_ENHKEY_USAGE) + u->cUsageIdentifier * (DWORD)sizeof(LPSTR);
+        printf(" count=%lu list=%ld", u->cUsageIdentifier, u->rgpszUsageIdentifier ? (long)((BYTE *)u->rgpszUsageIdentifier - buf) : -1L);
+        for (i = 0; i < u->cUsageIdentifier; i++)
+            printf(" %ld:%s", (long)((BYTE *)u->rgpszUsageIdentifier[i] - buf), u->rgpszUsageIdentifier[i]);
+        printf("\n");
+        if (tail <= room)
+            hex("eku tail", buf + tail, room - tail > 160 ? 160 : room - tail);
+    } else {
+        printf("\n");
+    }
+    memset(buf, 0xcc, size + 64);
+    room = size;
+    SetLastError(0xdead);
+    ok = CertGetEnhancedKeyUsage(ctx, flags, (PCERT_ENHKEY_USAGE)buf, &room);
+    printf("eku %s flags=0x%lx exact ret=%d size=%lu last=0x%lx\n", what, flags, ok, room, GetLastError());
+    free(buf);
+}
+
+static void eku_all(const char *what, PCCERT_CONTEXT ctx)
+{
+    eku_show(what, ctx, 0);
+    eku_show(what, ctx, CERT_FIND_EXT_ONLY_ENHKEY_USAGE_FLAG);
+    eku_show(what, ctx, CERT_FIND_PROP_ONLY_ENHKEY_USAGE_FLAG);
+}
+
+static void eku_property(const char *what, PCCERT_CONTEXT ctx)
+{
+    BYTE data[512];
+    DWORD size = sizeof data;
+    BOOL ok;
+    SetLastError(0xdead);
+    ok = CertGetCertificateContextProperty(ctx, CERT_ENHKEY_USAGE_PROP_ID, data, &size);
+    if (ok)
+        hex(what, data, size);
+    else
+        printf("%s none last=0x%lx\n", what, GetLastError());
+}
+
+static void eku_set(const char *what, PCCERT_CONTEXT ctx, int n, LPSTR *oids)
+{
+    CERT_ENHKEY_USAGE u;
+    BOOL ok;
+    u.cUsageIdentifier = n < 0 ? 0 : (DWORD)n;
+    u.rgpszUsageIdentifier = n > 0 ? oids : NULL;
+    SetLastError(0xdead);
+    ok = CertSetEnhancedKeyUsage(ctx, n < 0 ? NULL : &u);
+    printf("eku-set %s ret=%d last=0x%lx\n", what, ok, GetLastError());
+    eku_property(" prop", ctx);
+}
+
+static void eku_add(const char *what, PCCERT_CONTEXT ctx, LPCSTR oid, int add)
+{
+    BOOL ok;
+    SetLastError(0xdead);
+    ok = add ? CertAddEnhancedKeyUsageIdentifier(ctx, oid) : CertRemoveEnhancedKeyUsageIdentifier(ctx, oid);
+    printf("eku-%s %s %s ret=%d last=0x%lx\n", add ? "add" : "remove", what, oid, ok, GetLastError());
+    eku_property(" prop", ctx);
+}
+
+static void valid_usages(const char *what, DWORD n, PCCERT_CONTEXT *certs)
+{
+    int count = 0x55, i;
+    DWORD size = 0x5555, room;
+    BOOL ok;
+    LPSTR *buf;
+    SetLastError(0xdead);
+    ok = CertGetValidUsages(n, certs, &count, NULL, &size);
+    printf("valid %s query ret=%d count=%d size=%lu last=0x%lx\n", what, ok, count, size, GetLastError());
+    if (!ok || size > 0x10000)
+        return;
+    buf = (LPSTR *)malloc(size + 64);
+    memset(buf, 0xcc, size + 64);
+    room = size + 64;
+    count = 0x55;
+    SetLastError(0xdead);
+    ok = CertGetValidUsages(n, certs, &count, buf, &room);
+    printf("valid %s big ret=%d count=%d size=%lu last=0x%lx", what, ok, count, room, GetLastError());
+    if (ok)
+        for (i = 0; i < count; i++)
+            printf(" %ld:%s", (long)((BYTE *)buf[i] - (BYTE *)buf), buf[i]);
+    printf("\n");
+    if (size > 0) {
+        room = size - 1;
+        count = 0x55;
+        SetLastError(0xdead);
+        ok = CertGetValidUsages(n, certs, &count, buf, &room);
+        printf("valid %s short ret=%d count=%d size=%lu last=0x%lx\n", what, ok, count, room, GetLastError());
+    }
+    free(buf);
+}
+
+static LPSTR oid_server = szOID_PKIX_KP_SERVER_AUTH, oid_client = szOID_PKIX_KP_CLIENT_AUTH, oid_email = szOID_PKIX_KP_EMAIL_PROTECTION;
+
+static void eku_cases(const char *name)
+{
+    PCCERT_CONTEXT ctx = load(name);
+    LPSTR both[2], one[1];
+    char what[64];
+    both[0] = oid_client;
+    both[1] = oid_server;
+    sprintf(what, "%s-plain", name);
+    eku_all(what, ctx);
+    eku_property(" prop", ctx);
+    eku_set(name, ctx, 2, both);
+    sprintf(what, "%s-prop-client-server", name);
+    eku_all(what, ctx);
+    one[0] = oid_email;
+    eku_set(name, ctx, 1, one);
+    sprintf(what, "%s-prop-email", name);
+    eku_all(what, ctx);
+    eku_set(name, ctx, 0, NULL);
+    sprintf(what, "%s-prop-empty", name);
+    eku_all(what, ctx);
+    eku_set(name, ctx, -1, NULL);
+    sprintf(what, "%s-prop-removed", name);
+    eku_show(what, ctx, 0);
+    eku_add(name, ctx, oid_server, 1);
+    eku_add(name, ctx, oid_server, 1);
+    eku_add(name, ctx, oid_client, 1);
+    sprintf(what, "%s-added", name);
+    eku_show(what, ctx, 0);
+    eku_add(name, ctx, oid_server, 0);
+    eku_add(name, ctx, oid_server, 0);
+    eku_add(name, ctx, oid_client, 0);
+    sprintf(what, "%s-all-removed", name);
+    eku_show(what, ctx, 0);
+    eku_show(what, ctx, CERT_FIND_PROP_ONLY_ENHKEY_USAGE_FLAG);
+    eku_set(name, ctx, -1, NULL);
+    CertFreeCertificateContext(ctx);
+}
+
+static void eku_misc(void)
+{
+    PCCERT_CONTEXT server = load("server"), client = load("client"), noeku = load("noeku"), root = load("root");
+    PCCERT_CONTEXT two[2];
+    CRYPT_DATA_BLOB blob;
+    BYTE junk[3] = {1, 2, 3};
+    LPSTR one[1];
+    eku_show("server-flags6", server, 6);
+    eku_show("server-flags1", server, 1);
+    eku_show("server-flags16", server, 0x10);
+    blob.cbData = sizeof junk;
+    blob.pbData = junk;
+    printf("eku-junk set ret=%d\n", CertSetCertificateContextProperty(noeku, CERT_ENHKEY_USAGE_PROP_ID, 0, &blob));
+    eku_all("noeku-junk", noeku);
+    CertSetCertificateContextProperty(noeku, CERT_ENHKEY_USAGE_PROP_ID, 0, NULL);
+    valid_usages("none", 0, NULL);
+    valid_usages("server", 1, &server);
+    valid_usages("noeku", 1, &noeku);
+    valid_usages("root", 1, &root);
+    two[0] = server;
+    two[1] = client;
+    valid_usages("server-client", 2, two);
+    two[1] = noeku;
+    valid_usages("server-noeku", 2, two);
+    two[0] = noeku;
+    two[1] = root;
+    valid_usages("noeku-root", 2, two);
+    one[0] = oid_email;
+    eku_set("noeku", noeku, 1, one);
+    valid_usages("noeku-prop-email", 1, &noeku);
+    two[0] = server;
+    two[1] = noeku;
+    valid_usages("server-noeku-prop-email", 2, two);
+    eku_set("noeku", noeku, 0, NULL);
+    valid_usages("noeku-prop-empty", 1, &noeku);
+    eku_set("noeku", noeku, -1, NULL);
+    CertFreeCertificateContext(server);
+    CertFreeCertificateContext(client);
+    CertFreeCertificateContext(noeku);
+    CertFreeCertificateContext(root);
+}
+
+/* The stores a browser's scan opens: each location and name, read-only and
+ * existing only, through the registry provider and the system one. */
+static void scan_stores(void)
+{
+    static const struct {
+        const char *name;
+        DWORD flag;
+    } locations[] = {
+        {"user", CERT_SYSTEM_STORE_CURRENT_USER},
+        {"machine", CERT_SYSTEM_STORE_LOCAL_MACHINE},
+        {"user-gp", CERT_SYSTEM_STORE_CURRENT_USER_GROUP_POLICY},
+        {"machine-gp", CERT_SYSTEM_STORE_LOCAL_MACHINE_GROUP_POLICY},
+        {"machine-ent", CERT_SYSTEM_STORE_LOCAL_MACHINE_ENTERPRISE},
+        {"service", CERT_SYSTEM_STORE_CURRENT_SERVICE},
+        {"users", CERT_SYSTEM_STORE_USERS},
+    };
+    static const wchar_t *names[] = {L"ROOT", L"CA", L"TrustedPeople", L"Disallowed", L"AuthRoot", L"Nonexistent1685"};
+    size_t l, n;
+    int p;
+    for (p = 0; p < 2; p++)
+        for (l = 0; l < sizeof locations / sizeof locations[0]; l++)
+            for (n = 0; n < sizeof names / sizeof names[0]; n++) {
+                HCERTSTORE store;
+                SetLastError(0xdead);
+                store = CertOpenStore(p ? CERT_STORE_PROV_SYSTEM_W : CERT_STORE_PROV_SYSTEM_REGISTRY_W, 0, 0,
+                                      locations[l].flag | CERT_STORE_OPEN_EXISTING_FLAG | CERT_STORE_READONLY_FLAG, names[n]);
+                printf("store prov=%s loc=%s name=%ls ret=%d last=0x%lx count=%d\n", p ? "system" : "registry", locations[l].name,
+                       names[n], store != NULL, store ? 0 : GetLastError(), count(store));
+                if (store)
+                    CertCloseStore(store, 0);
+            }
+}
+
+#define KINDS 64
+static char kinds[KINDS][512];
+static int kind_count[KINDS];
+
+static void tally(const char *text)
+{
+    int i;
+    for (i = 0; i < KINDS && kinds[i][0]; i++)
+        if (!strcmp(kinds[i], text)) {
+            kind_count[i]++;
+            return;
+        }
+    if (i < KINDS) {
+        strncpy(kinds[i], text, sizeof kinds[i] - 1);
+        kind_count[i] = 1;
+    }
+}
+
+static void tally_print(const char *what)
+{
+    int i;
+    for (i = 0; i < KINDS && kinds[i][0]; i++)
+        printf("%s n=%d %s\n", what, kind_count[i], kinds[i]);
+    memset(kinds, 0, sizeof kinds);
+    memset(kind_count, 0, sizeof kind_count);
+}
+
+static void usage_text(char *out, size_t room, PCERT_ENHKEY_USAGE u)
+{
+    DWORD i;
+    sprintf(out, "%lu", u->cUsageIdentifier);
+    for (i = 0; i < u->cUsageIdentifier && strlen(out) + strlen(u->rgpszUsageIdentifier[i]) + 2 < room; i++) {
+        strcat(out, ":");
+        strcat(out, u->rgpszUsageIdentifier[i]);
+    }
+}
+
+/* Every root of a store: its usages with each flag, and its own chain for
+ * server auth as a browser asks it, tallied. */
+static void scan_roots(const char *what, HCERTSTORE store)
+{
+    static const DWORD flags[3] = {0, CERT_FIND_EXT_ONLY_ENHKEY_USAGE_FLAG, CERT_FIND_PROP_ONLY_ENHKEY_USAGE_FLAG};
+    PCCERT_CONTEXT c = NULL;
+    int f, total = 0, found = 0;
+    ULONGLONG start;
+    char line[512], text[400];
+    if (!store) {
+        printf("scan %s none\n", what);
+        return;
+    }
+    while ((c = CertFindCertificateInStore(store, X509_ASN_ENCODING, 0, CERT_FIND_ANY, NULL, c)) != NULL)
+        found++;
+    printf("scan %s find-any=%d enum=%d\n", what, found, count(store));
+    for (f = 0; f < 3; f++) {
+        start = GetTickCount64();
+        while ((c = CertEnumCertificatesInStore(store, c)) != NULL) {
+            BYTE buf[2048];
+            DWORD size = sizeof buf;
+            BOOL ok;
+            SetLastError(0xdead);
+            ok = CertGetEnhancedKeyUsage(c, flags[f], (PCERT_ENHKEY_USAGE)buf, &size);
+            if (ok)
+                usage_text(text, sizeof text, (PCERT_ENHKEY_USAGE)buf);
+            else
+                strcpy(text, "-");
+            sprintf(line, "ret=%d last=0x%lx usages=%s", ok, GetLastError(), text);
+            tally(line);
+            total++;
+        }
+        printf("scan %s eku flags=0x%lx roots=%d ms=%llu\n", what, flags[f], total, GetTickCount64() - start);
+        total = 0;
+        sprintf(line, "scan %s eku flags=0x%lx", what, flags[f]);
+        tally_print(line);
+    }
+    start = GetTickCount64();
+    while ((c = CertEnumCertificatesInStore(store, c)) != NULL) {
+        CERT_CHAIN_PARA para;
+        PCCERT_CHAIN_CONTEXT chain = NULL;
+        BOOL ok;
+        memset(&para, 0, sizeof para);
+        para.cbSize = sizeof para;
+        para.RequestedUsage.dwType = USAGE_MATCH_TYPE_AND;
+        para.RequestedUsage.Usage.cUsageIdentifier = 1;
+        para.RequestedUsage.Usage.rgpszUsageIdentifier = &oid_server;
+        SetLastError(0xdead);
+        ok = CertGetCertificateChain(NULL, c, NULL, NULL, &para, CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL | CERT_CHAIN_REVOCATION_CHECK_CACHE_ONLY,
+                                     NULL, &chain);
+        if (ok && chain) {
+            PCERT_SIMPLE_CHAIN simple = chain->rgpChain[0];
+            PCERT_CHAIN_ELEMENT e = simple->rgpElement[0];
+            CERT_CHAIN_POLICY_PARA policy_para = {sizeof policy_para};
+            CERT_CHAIN_POLICY_STATUS status = {sizeof status};
+            if (e->pApplicationUsage)
+                usage_text(text, sizeof text, e->pApplicationUsage);
+            else
+                strcpy(text, "null");
+            CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, chain, &policy_para, &status);
+            sprintf(line, "err=0x%lx info=0x%lx chains=%lu elements=%lu einfo=0x%lx app=%s ssl=0x%lx", chain->TrustStatus.dwErrorStatus,
+                    chain->TrustStatus.dwInfoStatus, chain->cChain, simple->cElement, e->TrustStatus.dwInfoStatus, text, status.dwError);
+            CertFreeCertificateChain(chain);
+        } else {
+            sprintf(line, "ret=%d last=0x%lx", ok, GetLastError());
+        }
+        tally(line);
+        total++;
+    }
+    printf("scan %s chain roots=%d ms=%llu\n", what, total, GetTickCount64() - start);
+    sprintf(line, "scan %s chain", what);
+    tally_print(line);
+    c = CertFindCertificateInStore(store, X509_ASN_ENCODING, 0, CERT_FIND_SUBJECT_STR_W, L"ISRG Root X1", NULL);
+    if (c) {
+        sprintf(line, "%s-isrg", what);
+        eku_all(line, c);
+        eku_property(" prop", c);
+        CertFreeCertificateContext(c);
+    } else {
+        printf("scan %s no-isrg\n", what);
+    }
+}
+
+/* A chain built by an engine of its own (nothing cached), shown. */
+static void prop_chain(const char *name, PCCERT_CONTEXT leaf, HCERTSTORE extra, int usage_kind)
+{
+    CERT_CHAIN_ENGINE_CONFIG config;
+    HCERTCHAINENGINE engine = NULL;
+    CERT_CHAIN_PARA para;
+    LPSTR oids[2];
+    DWORD n = 0;
+    PCCERT_CHAIN_CONTEXT chain = NULL;
+    FILETIME ft = at_time();
+    BOOL ok;
+    memset(&config, 0, sizeof config);
+    config.cbSize = sizeof config;
+    CertCreateCertificateChainEngine(&config, &engine);
+    memset(&para, 0, sizeof para);
+    para.cbSize = sizeof para;
+    if (usage_kind & USAGE_SERVER)
+        oids[n++] = oid_server;
+    if (usage_kind & USAGE_CLIENT)
+        oids[n++] = oid_client;
+    para.RequestedUsage.dwType = (usage_kind & USAGE_OR) ? USAGE_MATCH_TYPE_OR : USAGE_MATCH_TYPE_AND;
+    para.RequestedUsage.Usage.cUsageIdentifier = n;
+    para.RequestedUsage.Usage.rgpszUsageIdentifier = n ? oids : NULL;
+    SetLastError(0xdead);
+    ok = CertGetCertificateChain(engine, leaf, &ft, extra, &para, 0, NULL, &chain);
+    printf("prop-case %s usage=%d ret=%d last=0x%lx\n", name, usage_kind, ok, GetLastError());
+    if (ok && chain) {
+        show_chain(chain);
+        policy("base", chain, CERT_CHAIN_POLICY_BASE, 0, NULL);
+        ssl(chain, L"server.otw.test", AUTHTYPE_SERVER, 0, 0);
+        CertFreeCertificateChain(chain);
+    }
+    if (engine)
+        CertFreeCertificateChainEngine(engine);
+}
+
+static void prop_chains(void)
+{
+    HCERTSTORE store = machine_root(), extra;
+    PCCERT_CONTEXT root = load("root"), added = NULL, server = load("server"), noeku = load("noeku"), ca = load("ca"), ca_in = NULL;
+    LPSTR both[2], one[1];
+    BOOL ok = store && CertAddCertificateContextToStore(store, root, CERT_STORE_ADD_REPLACE_EXISTING, &added);
+    printf("prop-root add ret=%d last=0x%lx\n", ok, ok ? 0 : GetLastError());
+    extra = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+    CertAddCertificateContextToStore(extra, ca, CERT_STORE_ADD_ALWAYS, &ca_in);
+    if (ok && added) {
+        prop_chain("none-server", server, extra, USAGE_SERVER);
+        one[0] = oid_client;
+        eku_set("root", added, 1, one);
+        prop_chain("root-client-server", server, extra, USAGE_SERVER);
+        prop_chain("root-client-noeku", noeku, extra, USAGE_SERVER);
+        prop_chain("root-client-noeku-nousage", noeku, extra, 0);
+        prop_chain("root-client-noeku-client", noeku, extra, USAGE_CLIENT);
+        both[0] = oid_client;
+        both[1] = oid_server;
+        eku_set("root", added, 2, both);
+        prop_chain("root-both-server", server, extra, USAGE_SERVER);
+        prop_chain("root-both-noeku", noeku, extra, USAGE_SERVER);
+        prop_chain("root-both-noeku-nousage", noeku, extra, 0);
+        prop_chain("root-both-noeku-and", noeku, extra, USAGE_SERVER | USAGE_CLIENT);
+        prop_chain("root-both-root", root, NULL, USAGE_SERVER);
+        eku_set("root", added, 0, NULL);
+        prop_chain("root-empty-server", server, extra, USAGE_SERVER);
+        prop_chain("root-empty-noeku-nousage", noeku, extra, 0);
+        one[0] = oid_email;
+        eku_set("root", added, 1, one);
+        prop_chain("root-email-noeku-nousage", noeku, extra, 0);
+        prop_chain("root-email-server-nousage", server, extra, 0);
+        eku_set("root", added, -1, NULL);
+        prop_chain("root-removed-server", server, extra, USAGE_SERVER);
+        one[0] = oid_client;
+        eku_set("leaf", server, 1, one);
+        prop_chain("leaf-client-server", server, extra, USAGE_SERVER);
+        eku_set("leaf", server, -1, NULL);
+        eku_set("noeku", noeku, 1, one);
+        prop_chain("leaf-client-noeku", noeku, extra, USAGE_SERVER);
+        eku_set("noeku", noeku, -1, NULL);
+        if (ca_in) {
+            eku_set("ca", ca_in, 1, one);
+            prop_chain("ca-client-server", server, extra, USAGE_SERVER);
+            prop_chain("ca-client-noeku-nousage", noeku, extra, 0);
+            eku_set("ca", ca_in, -1, NULL);
+        }
+        printf("prop-root delete ret=%d\n", CertDeleteCertificateFromStore(added));
+    }
+    if (ca_in)
+        CertFreeCertificateContext(ca_in);
+    CertCloseStore(extra, 0);
+    if (store)
+        CertCloseStore(store, 0);
+    CertFreeCertificateContext(root);
+    CertFreeCertificateContext(server);
+    CertFreeCertificateContext(noeku);
+    CertFreeCertificateContext(ca);
+}
+
+static void r1685(void)
+{
+    HCERTSTORE store;
+    printf("r1685 ptr=%u enhkeyusage=%u\n", (unsigned)sizeof(void *), (unsigned)sizeof(CERT_ENHKEY_USAGE));
+    eku_cases("server");
+    eku_cases("noeku");
+    eku_cases("root");
+    eku_misc();
+    scan_stores();
+    store = CertOpenStore(CERT_STORE_PROV_SYSTEM_REGISTRY_W, 0, 0,
+                          CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG | CERT_STORE_READONLY_FLAG, L"ROOT");
+    scan_roots("machine-registry", store);
+    if (store)
+        CertCloseStore(store, 0);
+    store = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_READONLY_FLAG, L"ROOT");
+    scan_roots("user-system", store);
+    if (store)
+        CertCloseStore(store, 0);
+    prop_chains();
+}
+
 int main(int argc, char **argv)
 {
     HCERTSTORE root_store, exclusive;
@@ -835,6 +1320,11 @@ int main(int argc, char **argv)
     }
     folder = argv[1];
     setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc > 3 && !strcmp(argv[3], "r1685")) {
+        r1685();
+        printf("done\n");
+        return 0;
+    }
     sizes();
     /* Nothing of the test PKI trusted yet. */
     chain_case("untrusted-server-first-nostore", NULL, "server", "", USAGE_SERVER, 0, 0, L"server.otw.test");

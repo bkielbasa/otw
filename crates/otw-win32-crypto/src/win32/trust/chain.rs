@@ -74,6 +74,9 @@ pub struct Roots {
     pub anchors: Vec<(Vec<u8>, Vec<u8>)>,
     /// The roots are a chain engine's exclusive root store.
     pub exclusive: bool,
+    /// Each certificate's usages as the ROOT store gives them
+    /// (CERT_ENHKEY_USAGE_PROP_ID, OIDs' contents), by index: None for any.
+    pub usages: Vec<Option<Vec<Vec<u8>>>>,
 }
 
 impl Roots {
@@ -88,22 +91,49 @@ impl Roots {
         if let Some(text) = text {
             more.extend(crate::win32::inet::tls::pem_certificates(&String::from_utf8_lossy(&text)));
         }
+        // Mozilla's roots are trusted for TLS (#1685); one OTW also trusts
+        // for code signing, or a file's, for any use.
+        let mut usages: Vec<Option<Vec<Vec<u8>>>> = certificates.iter().map(|c| (!more.contains(c)).then(tls_usages)).collect();
         for certificate in more {
             if !certificates.contains(&certificate) {
                 certificates.push(certificate);
+                usages.push(None);
             }
         }
-        Self { certificates, anchors, exclusive: false }
+        Self { certificates, anchors, exclusive: false, usages }
     }
 
     /// Only these roots (CERT_CHAIN_ENGINE_CONFIG's hExclusiveRoot).
     pub fn exclusive(certificates: Vec<Vec<u8>>) -> Self {
-        Self { certificates, anchors: Vec::new(), exclusive: true }
+        let usages = vec![None; certificates.len()];
+        Self { certificates, anchors: Vec::new(), exclusive: true, usages }
     }
 
     fn trusts(&self, certificate: &[u8]) -> bool {
         self.certificates.iter().any(|c| c == certificate)
     }
+
+    /// The usages the ROOT store gives `certificate`: None for any.
+    pub fn usage_of(&self, certificate: &[u8]) -> Option<Vec<Vec<u8>>> {
+        let index = self.certificates.iter().position(|c| c == certificate)?;
+        self.usages.get(index).cloned().flatten()
+    }
+}
+
+/// id-kp-clientAuth and id-kp-serverAuth (contents), in that order.
+const CLIENT_AUTH: &[u8] = &[0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x02];
+const SERVER_AUTH: &[u8] = &[0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
+
+/// The usages OTW's ROOT store gives each of Mozilla's roots (its
+/// CERT_ENHKEY_USAGE_PROP_ID, #1685). Mozilla's data trusts them for TLS
+/// servers; Windows keeps a list of usages per root (Microsoft's data, not
+/// copied). OTW gives each the list Windows gives ISRG Root X1, client and
+/// server authentication in that order (chain1610 round r1685: 47 of the
+/// 554 roots of Windows' ROOT store have it, 26 server authentication
+/// alone), so that a chain to a public root lists them as
+/// Windows' chains to ISRG Root X1 and Sectigo's root do (round r1655).
+pub fn tls_usages() -> Vec<Vec<u8>> {
+    vec![CLIENT_AUTH.to_vec(), SERVER_AUTH.to_vec()]
 }
 
 /// The usage a chain is asked for (CERT_CHAIN_PARA's RequestedUsage).
@@ -123,6 +153,10 @@ pub struct Request {
     pub usage: Option<Usage>,
     /// dwFlags.
     pub flags: u32,
+    /// Certificates whose usage property (CERT_ENHKEY_USAGE_PROP_ID) a
+    /// program set or removed, with it (None: removed, any usage): over the
+    /// roots' own (`Roots::usage_of`).
+    pub properties: Vec<(Vec<u8>, Option<Vec<Vec<u8>>>)>,
 }
 
 /// One element of a chain.
@@ -296,11 +330,18 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
         }
     }
     let last = certificates.len() - 1;
-    // The usages, from the top down.
+    // The usages, from the top down: each certificate's extension, under
+    // its usage property (a program's, else a trusted root's in the ROOT
+    // store), under the ones above (chain1610 round r1685).
     let mut application = vec![None; certificates.len()];
     let mut above: Option<Vec<Vec<u8>>> = None;
     for (index, certificate) in certificates.iter().enumerate().rev() {
-        above = narrow(above, x509::extensions(certificate).usages);
+        let property = match request.properties.iter().find(|(c, _)| c == certificate) {
+            Some((_, property)) => property.clone(),
+            None if index == last && matches!(top, Top::SelfSigned) && trusted => roots.usage_of(certificate),
+            None => None,
+        };
+        above = narrow(above, narrow(property, x509::extensions(certificate).usages));
         application[index] = above.clone();
     }
     let checked = |index: usize| {
@@ -338,15 +379,13 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
                 info |= info::IS_FROM_EXCLUSIVE_TRUST_STORE;
             }
         }
-        if index == 0 {
-            if let Some(usage) = &request.usage {
-                if !usage.oids.is_empty() {
-                    if let Some(valid) = &application[0] {
-                        let ok = if usage.all { usage.oids.iter().all(|u| valid.contains(u)) } else { usage.oids.iter().any(|u| valid.contains(u)) };
-                        if !ok {
-                            error |= error::IS_NOT_VALID_FOR_USAGE;
-                        }
-                    }
+        // Each element whose usages leave out the one asked for (r1685: a
+        // root's property narrowing them all marks them all).
+        if let (Some(usage), Some(valid)) = (&request.usage, &application[index]) {
+            if !usage.oids.is_empty() {
+                let ok = if usage.all { usage.oids.iter().all(|u| valid.contains(u)) } else { usage.oids.iter().any(|u| valid.contains(u)) };
+                if !ok {
+                    error |= error::IS_NOT_VALID_FOR_USAGE;
                 }
             }
         }

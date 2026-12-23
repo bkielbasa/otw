@@ -1,6 +1,8 @@
 //! CRYPT32's certificate stores. The system's stores (CA, MY, ...) open,
 //! in every location, empty, as do memory and collection stores, but ROOT,
-//! which holds the roots OTW trusts (#1655, `certstore::open_roots`); a
+//! which holds the roots OTW trusts (#1655, `certstore::open_roots`) where
+//! Windows' has its roots, and the stores Windows does not have (#1685,
+//! `locate`); a
 //! program may add certificates to them (`certstore`, which also has the
 //! chains, `chain`, and WINTRUST's catalog functions, `catadmin`, behind
 //! it, #1610). Stores read from files or messages are not opened here.
@@ -18,6 +20,7 @@ const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
+const E_INVALIDARG: u32 = 0x8007_0057;
 /// CERT_STORE_DELETE_FLAG.
 const DELETE: u32 = 0x10;
 
@@ -32,6 +35,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
                 .or_else(|| super::chain::arg_count(name))
                 .or_else(|| super::catadmin::arg_count(name))
                 .or_else(|| super::certprops::arg_count(name))
+                .or_else(|| super::certusage::arg_count(name))
                 .or_else(|| super::schannel::arg_count(name))
         }
     })
@@ -65,31 +69,92 @@ pub fn provider(number: Option<u32>, name: &str) -> Provider {
 const RELOCATE: u32 = 0x8000_0000;
 
 /// The name of the system store CertOpenStore's provider opens, if it is
-/// one: SYSTEM_A (9) and SYSTEM_REGISTRY_A (12) take an ANSI name, the
-/// others (SYSTEM_W, SYSTEM_REGISTRY_W, "System", "SystemRegistry") a
-/// wide one.
-fn system_store_name(memory: &mut dyn GuestMemory, number: Option<u32>, name: &str, flags: u32, parameter: u32) -> Option<String> {
-    let wide = match number {
-        Some(9 | 12) => false,
-        Some(10 | 13) => true,
+/// one, and whether the provider is the registry's: SYSTEM_A (9) and
+/// SYSTEM_REGISTRY_A (12) take an ANSI name, the others (SYSTEM_W,
+/// SYSTEM_REGISTRY_W, "System", "SystemRegistry") a wide one.
+fn system_store_name(memory: &mut dyn GuestMemory, number: Option<u32>, name: &str, flags: u32, parameter: u32) -> Option<(String, bool)> {
+    let (wide, registry) = match number {
+        Some(9) => (false, false),
+        Some(12) => (false, true),
+        Some(10) => (true, false),
+        Some(13) => (true, true),
         Some(_) => return None,
         None => match name.to_ascii_lowercase().as_str() {
-            "system" | "systemregistry" => true,
+            "system" => (true, false),
+            "systemregistry" => (true, true),
             _ => return None,
         },
     };
     if flags & RELOCATE != 0 || parameter == 0 {
         return None;
     }
-    Some(super::read_text(memory, parameter, wide))
+    Some((super::read_text(memory, parameter, wide), registry))
 }
 
-/// Open a system store by name: ROOT lists the roots, the others are empty.
-fn open_system(ctx: &ApiContext, name: &str) -> u64 {
-    if name.eq_ignore_ascii_case("root") {
-        u64::from(super::certstore::open_roots(ctx))
+/// CERT_STORE_OPEN_EXISTING_FLAG.
+const OPEN_EXISTING: u32 = 0x4000;
+/// CERT_SYSTEM_STORE_* locations (dwFlags' bits 16 to 23).
+const CURRENT_USER: u32 = 1;
+const LOCAL_MACHINE: u32 = 2;
+const CURRENT_SERVICE: u32 = 4;
+const USERS: u32 = 6;
+const CURRENT_USER_GROUP_POLICY: u32 = 7;
+const LOCAL_MACHINE_ENTERPRISE: u32 = 9;
+
+/// The system stores every location has (Windows' own; a program may make
+/// more, which OTW does not keep).
+const SYSTEM_STORES: &[&str] = &[
+    "MY", "ROOT", "CA", "Trust", "Disallowed", "TrustedPeople", "TrustedPublisher", "AuthRoot", "AddressBook",
+    "SmartCardRoot", "REQUEST", "TrustedDevices", "ClientAuthIssuer", "Remote Desktop", "WebHosting",
+];
+
+/// Where a system store opened by name is, as measured on Windows
+/// (chain1610 round r1685, the store lines): ROOT holds the roots in the
+/// system provider's user, machine and service locations, which take in
+/// the machine's, and the registry provider's machine one; the user's
+/// registry ROOT, group policy's and the enterprise's are empty. Through
+/// the registry, the current service's stores, the user group policy's
+/// ROOT and AuthRoot but the machine's and its group policy's are not
+/// there (an existing store asked for: ERROR_FILE_NOT_FOUND); a name
+/// Windows has no store of is not there; the users' location wants a
+/// user's SID in the name (E_INVALIDARG).
+enum Located {
+    Roots,
+    Empty,
+    Missing,
+    BadName,
+}
+
+fn locate(name: &str, registry: bool, flags: u32) -> Located {
+    let location = flags >> 16 & 0xFF;
+    if location == USERS && !name.contains('\\') {
+        return Located::BadName;
+    }
+    let root = name.eq_ignore_ascii_case("root");
+    let known = SYSTEM_STORES.iter().any(|s| s.eq_ignore_ascii_case(name));
+    let there = known
+        && !(registry && location == CURRENT_SERVICE)
+        && !(registry && root && location == CURRENT_USER_GROUP_POLICY)
+        && !(registry && name.eq_ignore_ascii_case("authroot") && matches!(location, CURRENT_USER | CURRENT_USER_GROUP_POLICY | LOCAL_MACHINE_ENTERPRISE));
+    if !there {
+        return Located::Missing;
+    }
+    let roots = root && if registry { matches!(location, 0 | LOCAL_MACHINE) } else { matches!(location, 0 | CURRENT_USER | LOCAL_MACHINE | CURRENT_SERVICE) };
+    if roots {
+        Located::Roots
     } else {
-        open_empty(ctx)
+        Located::Empty
+    }
+}
+
+/// Open a system store by name (CertOpenStore's flags): ROOT lists the
+/// roots where Windows' does, the others are empty.
+fn open_system(ctx: &ApiContext, name: &str, registry: bool, flags: u32) -> u64 {
+    match locate(name, registry, flags) {
+        Located::Roots => u64::from(super::certstore::open_roots(ctx)),
+        Located::BadName => fail(ctx, E_INVALIDARG),
+        Located::Missing if flags & OPEN_EXISTING != 0 => fail(ctx, ERROR_FILE_NOT_FOUND),
+        Located::Missing | Located::Empty => open_empty(ctx),
     }
 }
 
@@ -113,7 +178,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     0
                 }
                 Provider::Empty => match system_store_name(memory, number, &text, p(3), p(4)) {
-                    Some(store) => open_system(ctx, &store),
+                    Some((store, registry)) => open_system(ctx, &store, registry, p(3)),
                     None => open_empty(ctx),
                 },
                 Provider::Decoded => fail(ctx, ERROR_CALL_NOT_IMPLEMENTED),
@@ -126,7 +191,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if store.is_empty() {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            open_system(ctx, &store)
+            // The current user's, through the system provider.
+            open_system(ctx, &store, false, CURRENT_USER << 16)
         }
         "CertDuplicateStore" => a[0],
         // (function id, flags, text, data, size, &out, &out size): the
@@ -154,6 +220,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 .or_else(|| super::chain::call(ctx, memory, name, a))
                 .or_else(|| super::catadmin::call(ctx, memory, name, a))
                 .or_else(|| super::certprops::call(ctx, memory, name, a))
+                .or_else(|| super::certusage::call(ctx, memory, name, a))
                 .or_else(|| super::schannel::call(ctx, memory, name, a))
         }
     })

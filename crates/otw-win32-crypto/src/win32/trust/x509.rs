@@ -140,10 +140,35 @@ pub fn signed_by(certificate: &[u8], public_key_info: &[u8]) -> bool {
     let mut fields = spki.children();
     let Some(key_algorithm) = fields.next(der::SEQUENCE).map(|a| a.value) else { return false };
     let Some(key) = fields.next(der::BIT_STRING).and_then(|b| b.value.get(1..)) else { return false };
+    if algorithm == SHA1_WITH_RSA && key_algorithm == RSA_KEY {
+        return rsa_sha1_signed(key, tbs, signature);
+    }
     let all: &[&dyn SignatureVerificationAlgorithm] = rustls_rustcrypto::provider().signature_verification_algorithms.all;
     all.iter()
         .filter(|a| a.signature_alg_id().as_ref() == algorithm && a.public_key_alg_id().as_ref() == key_algorithm)
         .any(|a| a.verify_signature(key, tbs, signature).is_ok())
+}
+
+/// sha1WithRSAEncryption's AlgorithmIdentifier contents (with NULL
+/// parameters), and rsaEncryption's.
+const SHA1_WITH_RSA: &[u8] = &[0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x05, 0x05, 0x00];
+const RSA_KEY: &[u8] = &[0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01, 0x05, 0x00];
+
+/// An RSA PKCS#1 v1.5 signature over SHA-1, which TLS no longer takes but
+/// CRYPT32's chains do: many of Mozilla's older roots sign themselves so
+/// (DigiCert Global Root CA, AAA Certificate Services, ...), and a root
+/// whose own signature does not check is no self-signed root (#1685).
+fn rsa_sha1_signed(key: &[u8], tbs: &[u8], signature: &[u8]) -> bool {
+    use rsa::{pkcs1v15::Pkcs1v15Sign, BigUint, RsaPublicKey};
+    let Some(sequence) = der::parse(key) else { return false };
+    let mut parts = sequence.children();
+    let (Some(modulus), Some(exponent)) = (parts.next(der::INTEGER), parts.next(der::INTEGER)) else { return false };
+    let Ok(public) = RsaPublicKey::new_with_max_size(BigUint::from_bytes_be(modulus.value), BigUint::from_bytes_be(exponent.value), 16384) else {
+        return false;
+    };
+    let prefix = crate::win32::cryptkey::digest_info_prefix(0x8004).unwrap_or_default();
+    let scheme = Pkcs1v15Sign { hash_len: Some(20), prefix: prefix.into() };
+    public.verify(scheme, &crate::win32::hash::sha1(tbs), signature).is_ok()
 }
 
 /// Whether `issuer` (DER) signed `certificate` (DER).

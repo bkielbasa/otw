@@ -1,0 +1,638 @@
+r1685 ptr=4 enhkeyusage=8
+eku server-plain flags=0x0 query ret=1 size=30 last=0x80092004
+eku server-plain flags=0x0 short ret=0 size=30 last=0xea untouched=1
+eku server-plain flags=0x0 zero ret=0 size=30 last=0xea untouched=1
+eku server-plain flags=0x0 big ret=1 size=94 last=0x80092004 count=1 list=8 12:1.3.6.1.5.5.7.3.1
+eku tail 82 312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku server-plain flags=0x0 exact ret=1 size=30 last=0x80092004
+eku server-plain flags=0x2 query ret=1 size=40 last=0x0
+eku server-plain flags=0x2 short ret=0 size=40 last=0xea untouched=0
+eku server-plain flags=0x2 zero ret=0 size=40 last=0xea untouched=1
+eku server-plain flags=0x2 big ret=1 size=40 last=0x0 count=1 list=8 16:1.3.6.1.5.5.7.3.1
+eku tail 28 cccccccc312e332e362e312e352e352e372e332e3100cccccccccccc
+eku server-plain flags=0x2 exact ret=1 size=40 last=0x0
+eku server-plain flags=0x4 query ret=0 size=21845 last=0x80092004
+ prop none last=0x80092004
+eku-set server ret=1 last=0x0
+ prop 22 301406082b0601050507030206082b06010505070301
+eku server-prop-client-server flags=0x0 query ret=1 size=30 last=0x0
+eku server-prop-client-server flags=0x0 short ret=0 size=30 last=0xea untouched=1
+eku server-prop-client-server flags=0x0 zero ret=0 size=30 last=0xea untouched=1
+eku server-prop-client-server flags=0x0 big ret=1 size=94 last=0x0 count=1 list=8 12:1.3.6.1.5.5.7.3.1
+eku tail 82 312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku server-prop-client-server flags=0x0 exact ret=1 size=30 last=0x0
+eku server-prop-client-server flags=0x2 query ret=1 size=40 last=0x0
+eku server-prop-client-server flags=0x2 short ret=0 size=40 last=0xea untouched=0
+eku server-prop-client-server flags=0x2 zero ret=0 size=40 last=0xea untouched=1
+eku server-prop-client-server flags=0x2 big ret=1 size=40 last=0x0 count=1 list=8 16:1.3.6.1.5.5.7.3.1
+eku tail 28 cccccccc312e332e362e312e352e352e372e332e3100cccccccccccc
+eku server-prop-client-server flags=0x2 exact ret=1 size=40 last=0x0
+eku server-prop-client-server flags=0x4 query ret=1 size=64 last=0x0
+eku server-prop-client-server flags=0x4 short ret=0 size=64 last=0xea untouched=0
+eku server-prop-client-server flags=0x4 zero ret=0 size=64 last=0xea untouched=1
+eku server-prop-client-server flags=0x4 big ret=1 size=64 last=0x0 count=2 list=8 16:1.3.6.1.5.5.7.3.2 40:1.3.6.1.5.5.7.3.1
+eku tail 48 312e332e362e312e352e352e372e332e3200cccccccccccc312e332e362e312e352e352e372e332e3100cccccccccccc
+eku server-prop-client-server flags=0x4 exact ret=1 size=64 last=0x0
+eku-set server ret=1 last=0x0
+ prop 12 300a06082b06010505070304
+eku server-prop-email flags=0x0 query ret=1 size=8 last=0x0
+eku server-prop-email flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku server-prop-email flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku server-prop-email flags=0x0 big ret=1 size=72 last=0x0 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku server-prop-email flags=0x0 exact ret=1 size=8 last=0x0
+eku server-prop-email flags=0x2 query ret=1 size=40 last=0x0
+eku server-prop-email flags=0x2 short ret=0 size=40 last=0xea untouched=0
+eku server-prop-email flags=0x2 zero ret=0 size=40 last=0xea untouched=1
+eku server-prop-email flags=0x2 big ret=1 size=40 last=0x0 count=1 list=8 16:1.3.6.1.5.5.7.3.1
+eku tail 28 cccccccc312e332e362e312e352e352e372e332e3100cccccccccccc
+eku server-prop-email flags=0x2 exact ret=1 size=40 last=0x0
+eku server-prop-email flags=0x4 query ret=1 size=40 last=0x0
+eku server-prop-email flags=0x4 short ret=0 size=40 last=0xea untouched=0
+eku server-prop-email flags=0x4 zero ret=0 size=40 last=0xea untouched=1
+eku server-prop-email flags=0x4 big ret=1 size=40 last=0x0 count=1 list=8 16:1.3.6.1.5.5.7.3.4
+eku tail 28 cccccccc312e332e362e312e352e352e372e332e3400cccccccccccc
+eku server-prop-email flags=0x4 exact ret=1 size=40 last=0x0
+eku-set server ret=1 last=0x0
+ prop 2 3000
+eku server-prop-empty flags=0x0 query ret=1 size=8 last=0x0
+eku server-prop-empty flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku server-prop-empty flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku server-prop-empty flags=0x0 big ret=1 size=72 last=0x0 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku server-prop-empty flags=0x0 exact ret=1 size=8 last=0x0
+eku server-prop-empty flags=0x2 query ret=1 size=40 last=0x0
+eku server-prop-empty flags=0x2 short ret=0 size=40 last=0xea untouched=0
+eku server-prop-empty flags=0x2 zero ret=0 size=40 last=0xea untouched=1
+eku server-prop-empty flags=0x2 big ret=1 size=40 last=0x0 count=1 list=8 16:1.3.6.1.5.5.7.3.1
+eku tail 28 cccccccc312e332e362e312e352e352e372e332e3100cccccccccccc
+eku server-prop-empty flags=0x2 exact ret=1 size=40 last=0x0
+eku server-prop-empty flags=0x4 query ret=1 size=8 last=0x0
+eku server-prop-empty flags=0x4 short ret=0 size=8 last=0xea untouched=1
+eku server-prop-empty flags=0x4 zero ret=0 size=8 last=0xea untouched=1
+eku server-prop-empty flags=0x4 big ret=1 size=8 last=0x0 count=0 list=8
+eku tail 0 
+eku server-prop-empty flags=0x4 exact ret=1 size=8 last=0x0
+eku-set server ret=1 last=0xdead
+ prop none last=0x80092004
+eku server-prop-removed flags=0x0 query ret=1 size=30 last=0x80092004
+eku server-prop-removed flags=0x0 short ret=0 size=30 last=0xea untouched=1
+eku server-prop-removed flags=0x0 zero ret=0 size=30 last=0xea untouched=1
+eku server-prop-removed flags=0x0 big ret=1 size=94 last=0x80092004 count=1 list=8 12:1.3.6.1.5.5.7.3.1
+eku tail 82 312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku server-prop-removed flags=0x0 exact ret=1 size=30 last=0x80092004
+eku-add server 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070301
+eku-add server 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070301
+eku-add server 1.3.6.1.5.5.7.3.2 ret=1 last=0x0
+ prop 22 301406082b0601050507030206082b06010505070301
+eku server-added flags=0x0 query ret=1 size=30 last=0x0
+eku server-added flags=0x0 short ret=0 size=30 last=0xea untouched=1
+eku server-added flags=0x0 zero ret=0 size=30 last=0xea untouched=1
+eku server-added flags=0x0 big ret=1 size=94 last=0x0 count=1 list=8 12:1.3.6.1.5.5.7.3.1
+eku tail 82 312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku server-added flags=0x0 exact ret=1 size=30 last=0x0
+eku-remove server 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+eku-remove server 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+eku-remove server 1.3.6.1.5.5.7.3.2 ret=1 last=0x0
+ prop none last=0x80092004
+eku server-all-removed flags=0x0 query ret=1 size=30 last=0x80092004
+eku server-all-removed flags=0x0 short ret=0 size=30 last=0xea untouched=1
+eku server-all-removed flags=0x0 zero ret=0 size=30 last=0xea untouched=1
+eku server-all-removed flags=0x0 big ret=1 size=94 last=0x80092004 count=1 list=8 12:1.3.6.1.5.5.7.3.1
+eku tail 82 312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku server-all-removed flags=0x0 exact ret=1 size=30 last=0x80092004
+eku server-all-removed flags=0x4 query ret=0 size=21845 last=0x80092004
+eku-set server ret=1 last=0xdead
+ prop none last=0x80092004
+eku noeku-plain flags=0x0 query ret=1 size=8 last=0x80092004
+eku noeku-plain flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku noeku-plain flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku noeku-plain flags=0x0 big ret=1 size=72 last=0x80092004 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku noeku-plain flags=0x0 exact ret=1 size=8 last=0x80092004
+eku noeku-plain flags=0x2 query ret=0 size=21845 last=0x80092004
+eku noeku-plain flags=0x4 query ret=0 size=21845 last=0x80092004
+ prop none last=0x80092004
+eku-set noeku ret=1 last=0x0
+ prop 22 301406082b0601050507030206082b06010505070301
+eku noeku-prop-client-server flags=0x0 query ret=1 size=52 last=0x0
+eku noeku-prop-client-server flags=0x0 short ret=0 size=52 last=0xea untouched=1
+eku noeku-prop-client-server flags=0x0 zero ret=0 size=52 last=0xea untouched=1
+eku noeku-prop-client-server flags=0x0 big ret=1 size=116 last=0x0 count=2 list=8 16:1.3.6.1.5.5.7.3.2 34:1.3.6.1.5.5.7.3.1
+eku tail 100 312e332e362e312e352e352e372e332e3200312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku noeku-prop-client-server flags=0x0 exact ret=1 size=52 last=0x0
+eku noeku-prop-client-server flags=0x2 query ret=0 size=21845 last=0x80092004
+eku noeku-prop-client-server flags=0x4 query ret=1 size=64 last=0x0
+eku noeku-prop-client-server flags=0x4 short ret=0 size=64 last=0xea untouched=0
+eku noeku-prop-client-server flags=0x4 zero ret=0 size=64 last=0xea untouched=1
+eku noeku-prop-client-server flags=0x4 big ret=1 size=64 last=0x0 count=2 list=8 16:1.3.6.1.5.5.7.3.2 40:1.3.6.1.5.5.7.3.1
+eku tail 48 312e332e362e312e352e352e372e332e3200cccccccccccc312e332e362e312e352e352e372e332e3100cccccccccccc
+eku noeku-prop-client-server flags=0x4 exact ret=1 size=64 last=0x0
+eku-set noeku ret=1 last=0x0
+ prop 12 300a06082b06010505070304
+eku noeku-prop-email flags=0x0 query ret=1 size=30 last=0x0
+eku noeku-prop-email flags=0x0 short ret=0 size=30 last=0xea untouched=1
+eku noeku-prop-email flags=0x0 zero ret=0 size=30 last=0xea untouched=1
+eku noeku-prop-email flags=0x0 big ret=1 size=94 last=0x0 count=1 list=8 12:1.3.6.1.5.5.7.3.4
+eku tail 82 312e332e362e312e352e352e372e332e3400cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku noeku-prop-email flags=0x0 exact ret=1 size=30 last=0x0
+eku noeku-prop-email flags=0x2 query ret=0 size=21845 last=0x80092004
+eku noeku-prop-email flags=0x4 query ret=1 size=40 last=0x0
+eku noeku-prop-email flags=0x4 short ret=0 size=40 last=0xea untouched=0
+eku noeku-prop-email flags=0x4 zero ret=0 size=40 last=0xea untouched=1
+eku noeku-prop-email flags=0x4 big ret=1 size=40 last=0x0 count=1 list=8 16:1.3.6.1.5.5.7.3.4
+eku tail 28 cccccccc312e332e362e312e352e352e372e332e3400cccccccccccc
+eku noeku-prop-email flags=0x4 exact ret=1 size=40 last=0x0
+eku-set noeku ret=1 last=0x0
+ prop 2 3000
+eku noeku-prop-empty flags=0x0 query ret=1 size=8 last=0x0
+eku noeku-prop-empty flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku noeku-prop-empty flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku noeku-prop-empty flags=0x0 big ret=1 size=72 last=0x0 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku noeku-prop-empty flags=0x0 exact ret=1 size=8 last=0x0
+eku noeku-prop-empty flags=0x2 query ret=0 size=21845 last=0x80092004
+eku noeku-prop-empty flags=0x4 query ret=1 size=8 last=0x0
+eku noeku-prop-empty flags=0x4 short ret=0 size=8 last=0xea untouched=1
+eku noeku-prop-empty flags=0x4 zero ret=0 size=8 last=0xea untouched=1
+eku noeku-prop-empty flags=0x4 big ret=1 size=8 last=0x0 count=0 list=8
+eku tail 0 
+eku noeku-prop-empty flags=0x4 exact ret=1 size=8 last=0x0
+eku-set noeku ret=1 last=0xdead
+ prop none last=0x80092004
+eku noeku-prop-removed flags=0x0 query ret=1 size=8 last=0x80092004
+eku noeku-prop-removed flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku noeku-prop-removed flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku noeku-prop-removed flags=0x0 big ret=1 size=72 last=0x80092004 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku noeku-prop-removed flags=0x0 exact ret=1 size=8 last=0x80092004
+eku-add noeku 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070301
+eku-add noeku 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070301
+eku-add noeku 1.3.6.1.5.5.7.3.2 ret=1 last=0x0
+ prop 22 301406082b0601050507030206082b06010505070301
+eku noeku-added flags=0x0 query ret=1 size=52 last=0x0
+eku noeku-added flags=0x0 short ret=0 size=52 last=0xea untouched=1
+eku noeku-added flags=0x0 zero ret=0 size=52 last=0xea untouched=1
+eku noeku-added flags=0x0 big ret=1 size=116 last=0x0 count=2 list=8 16:1.3.6.1.5.5.7.3.2 34:1.3.6.1.5.5.7.3.1
+eku tail 100 312e332e362e312e352e352e372e332e3200312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku noeku-added flags=0x0 exact ret=1 size=52 last=0x0
+eku-remove noeku 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+eku-remove noeku 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+eku-remove noeku 1.3.6.1.5.5.7.3.2 ret=1 last=0x0
+ prop none last=0x80092004
+eku noeku-all-removed flags=0x0 query ret=1 size=8 last=0x80092004
+eku noeku-all-removed flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku noeku-all-removed flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku noeku-all-removed flags=0x0 big ret=1 size=72 last=0x80092004 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku noeku-all-removed flags=0x0 exact ret=1 size=8 last=0x80092004
+eku noeku-all-removed flags=0x4 query ret=0 size=21845 last=0x80092004
+eku-set noeku ret=1 last=0xdead
+ prop none last=0x80092004
+eku root-plain flags=0x0 query ret=1 size=8 last=0x80092004
+eku root-plain flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku root-plain flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku root-plain flags=0x0 big ret=1 size=72 last=0x80092004 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku root-plain flags=0x0 exact ret=1 size=8 last=0x80092004
+eku root-plain flags=0x2 query ret=0 size=21845 last=0x80092004
+eku root-plain flags=0x4 query ret=0 size=21845 last=0x80092004
+ prop none last=0x80092004
+eku-set root ret=1 last=0x0
+ prop 22 301406082b0601050507030206082b06010505070301
+eku root-prop-client-server flags=0x0 query ret=1 size=52 last=0x0
+eku root-prop-client-server flags=0x0 short ret=0 size=52 last=0xea untouched=1
+eku root-prop-client-server flags=0x0 zero ret=0 size=52 last=0xea untouched=1
+eku root-prop-client-server flags=0x0 big ret=1 size=116 last=0x0 count=2 list=8 16:1.3.6.1.5.5.7.3.2 34:1.3.6.1.5.5.7.3.1
+eku tail 100 312e332e362e312e352e352e372e332e3200312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku root-prop-client-server flags=0x0 exact ret=1 size=52 last=0x0
+eku root-prop-client-server flags=0x2 query ret=0 size=21845 last=0x80092004
+eku root-prop-client-server flags=0x4 query ret=1 size=64 last=0x0
+eku root-prop-client-server flags=0x4 short ret=0 size=64 last=0xea untouched=0
+eku root-prop-client-server flags=0x4 zero ret=0 size=64 last=0xea untouched=1
+eku root-prop-client-server flags=0x4 big ret=1 size=64 last=0x0 count=2 list=8 16:1.3.6.1.5.5.7.3.2 40:1.3.6.1.5.5.7.3.1
+eku tail 48 312e332e362e312e352e352e372e332e3200cccccccccccc312e332e362e312e352e352e372e332e3100cccccccccccc
+eku root-prop-client-server flags=0x4 exact ret=1 size=64 last=0x0
+eku-set root ret=1 last=0x0
+ prop 12 300a06082b06010505070304
+eku root-prop-email flags=0x0 query ret=1 size=30 last=0x0
+eku root-prop-email flags=0x0 short ret=0 size=30 last=0xea untouched=1
+eku root-prop-email flags=0x0 zero ret=0 size=30 last=0xea untouched=1
+eku root-prop-email flags=0x0 big ret=1 size=94 last=0x0 count=1 list=8 12:1.3.6.1.5.5.7.3.4
+eku tail 82 312e332e362e312e352e352e372e332e3400cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku root-prop-email flags=0x0 exact ret=1 size=30 last=0x0
+eku root-prop-email flags=0x2 query ret=0 size=21845 last=0x80092004
+eku root-prop-email flags=0x4 query ret=1 size=40 last=0x0
+eku root-prop-email flags=0x4 short ret=0 size=40 last=0xea untouched=0
+eku root-prop-email flags=0x4 zero ret=0 size=40 last=0xea untouched=1
+eku root-prop-email flags=0x4 big ret=1 size=40 last=0x0 count=1 list=8 16:1.3.6.1.5.5.7.3.4
+eku tail 28 cccccccc312e332e362e312e352e352e372e332e3400cccccccccccc
+eku root-prop-email flags=0x4 exact ret=1 size=40 last=0x0
+eku-set root ret=1 last=0x0
+ prop 2 3000
+eku root-prop-empty flags=0x0 query ret=1 size=8 last=0x0
+eku root-prop-empty flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku root-prop-empty flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku root-prop-empty flags=0x0 big ret=1 size=72 last=0x0 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku root-prop-empty flags=0x0 exact ret=1 size=8 last=0x0
+eku root-prop-empty flags=0x2 query ret=0 size=21845 last=0x80092004
+eku root-prop-empty flags=0x4 query ret=1 size=8 last=0x0
+eku root-prop-empty flags=0x4 short ret=0 size=8 last=0xea untouched=1
+eku root-prop-empty flags=0x4 zero ret=0 size=8 last=0xea untouched=1
+eku root-prop-empty flags=0x4 big ret=1 size=8 last=0x0 count=0 list=8
+eku tail 0 
+eku root-prop-empty flags=0x4 exact ret=1 size=8 last=0x0
+eku-set root ret=1 last=0xdead
+ prop none last=0x80092004
+eku root-prop-removed flags=0x0 query ret=1 size=8 last=0x80092004
+eku root-prop-removed flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku root-prop-removed flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku root-prop-removed flags=0x0 big ret=1 size=72 last=0x80092004 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku root-prop-removed flags=0x0 exact ret=1 size=8 last=0x80092004
+eku-add root 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070301
+eku-add root 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070301
+eku-add root 1.3.6.1.5.5.7.3.2 ret=1 last=0x0
+ prop 22 301406082b0601050507030206082b06010505070301
+eku root-added flags=0x0 query ret=1 size=52 last=0x0
+eku root-added flags=0x0 short ret=0 size=52 last=0xea untouched=1
+eku root-added flags=0x0 zero ret=0 size=52 last=0xea untouched=1
+eku root-added flags=0x0 big ret=1 size=116 last=0x0 count=2 list=8 16:1.3.6.1.5.5.7.3.2 34:1.3.6.1.5.5.7.3.1
+eku tail 100 312e332e362e312e352e352e372e332e3200312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku root-added flags=0x0 exact ret=1 size=52 last=0x0
+eku-remove root 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+eku-remove root 1.3.6.1.5.5.7.3.1 ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+eku-remove root 1.3.6.1.5.5.7.3.2 ret=1 last=0x0
+ prop none last=0x80092004
+eku root-all-removed flags=0x0 query ret=1 size=8 last=0x80092004
+eku root-all-removed flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku root-all-removed flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku root-all-removed flags=0x0 big ret=1 size=72 last=0x80092004 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku root-all-removed flags=0x0 exact ret=1 size=8 last=0x80092004
+eku root-all-removed flags=0x4 query ret=0 size=21845 last=0x80092004
+eku-set root ret=1 last=0xdead
+ prop none last=0x80092004
+eku server-flags6 flags=0x6 query ret=1 size=30 last=0x80092004
+eku server-flags6 flags=0x6 short ret=0 size=30 last=0xea untouched=1
+eku server-flags6 flags=0x6 zero ret=0 size=30 last=0xea untouched=1
+eku server-flags6 flags=0x6 big ret=1 size=94 last=0x80092004 count=1 list=8 12:1.3.6.1.5.5.7.3.1
+eku tail 82 312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku server-flags6 flags=0x6 exact ret=1 size=30 last=0x80092004
+eku server-flags1 flags=0x1 query ret=0 size=21845 last=0x57
+eku server-flags16 flags=0x10 query ret=0 size=21845 last=0x57
+eku-junk set ret=1
+eku noeku-junk flags=0x0 query ret=1 size=8 last=0x8009310b
+eku noeku-junk flags=0x0 short ret=0 size=8 last=0xea untouched=1
+eku noeku-junk flags=0x0 zero ret=0 size=8 last=0xea untouched=1
+eku noeku-junk flags=0x0 big ret=1 size=72 last=0x80092004 count=0 list=8
+eku tail 64 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku noeku-junk flags=0x0 exact ret=1 size=8 last=0x80092004
+eku noeku-junk flags=0x2 query ret=0 size=21845 last=0x80092004
+eku noeku-junk flags=0x4 query ret=0 size=21845 last=0x8009310b
+valid none query ret=1 count=-1 size=0 last=0xdead
+valid none big ret=1 count=-1 size=0 last=0xdead
+valid server query ret=1 count=1 size=22 last=0x80092004
+valid server big ret=1 count=1 size=86 last=0x80092004 4:1.3.6.1.5.5.7.3.1
+valid server short ret=0 count=1 size=22 last=0xea
+valid noeku query ret=1 count=-1 size=0 last=0x80092004
+valid noeku big ret=1 count=-1 size=0 last=0x80092004
+valid root query ret=1 count=-1 size=0 last=0x80092004
+valid root big ret=1 count=-1 size=0 last=0x80092004
+valid server-client query ret=1 count=0 size=0 last=0x80092004
+valid server-client big ret=1 count=0 size=64 last=0x80092004
+valid server-noeku query ret=1 count=1 size=22 last=0x80092004
+valid server-noeku big ret=1 count=1 size=86 last=0x80092004 4:1.3.6.1.5.5.7.3.1
+valid server-noeku short ret=0 count=1 size=22 last=0xea
+valid noeku-root query ret=1 count=-1 size=0 last=0x80092004
+valid noeku-root big ret=1 count=-1 size=0 last=0x80092004
+eku-set noeku ret=1 last=0x0
+ prop 12 300a06082b06010505070304
+valid noeku-prop-email query ret=1 count=1 size=22 last=0x0
+valid noeku-prop-email big ret=1 count=1 size=86 last=0x0 4:1.3.6.1.5.5.7.3.4
+valid noeku-prop-email short ret=0 count=1 size=22 last=0xea
+valid server-noeku-prop-email query ret=1 count=0 size=0 last=0x0
+valid server-noeku-prop-email big ret=1 count=0 size=64 last=0x0
+eku-set noeku ret=1 last=0x0
+ prop 2 3000
+valid noeku-prop-empty query ret=1 count=0 size=0 last=0x0
+valid noeku-prop-empty big ret=1 count=0 size=64 last=0x0
+eku-set noeku ret=1 last=0xdead
+ prop none last=0x80092004
+store prov=registry loc=user name=ROOT ret=1 last=0x0 count=0
+store prov=registry loc=user name=CA ret=1 last=0x0 count=0
+store prov=registry loc=user name=TrustedPeople ret=1 last=0x0 count=0
+store prov=registry loc=user name=Disallowed ret=1 last=0x0 count=0
+store prov=registry loc=user name=AuthRoot ret=0 last=0x2 count=-1
+store prov=registry loc=user name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=registry loc=machine name=ROOT ret=1 last=0x0 count=535
+store prov=registry loc=machine name=CA ret=1 last=0x0 count=3
+store prov=registry loc=machine name=TrustedPeople ret=1 last=0x0 count=0
+store prov=registry loc=machine name=Disallowed ret=1 last=0x0 count=0
+store prov=registry loc=machine name=AuthRoot ret=1 last=0x0 count=14
+store prov=registry loc=machine name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=registry loc=user-gp name=ROOT ret=0 last=0x2 count=-1
+store prov=registry loc=user-gp name=CA ret=1 last=0x0 count=0
+store prov=registry loc=user-gp name=TrustedPeople ret=1 last=0x0 count=0
+store prov=registry loc=user-gp name=Disallowed ret=1 last=0x0 count=0
+store prov=registry loc=user-gp name=AuthRoot ret=0 last=0x2 count=-1
+store prov=registry loc=user-gp name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=registry loc=machine-gp name=ROOT ret=1 last=0x0 count=0
+store prov=registry loc=machine-gp name=CA ret=1 last=0x0 count=0
+store prov=registry loc=machine-gp name=TrustedPeople ret=1 last=0x0 count=0
+store prov=registry loc=machine-gp name=Disallowed ret=1 last=0x0 count=0
+store prov=registry loc=machine-gp name=AuthRoot ret=1 last=0x0 count=0
+store prov=registry loc=machine-gp name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=registry loc=machine-ent name=ROOT ret=1 last=0x0 count=0
+store prov=registry loc=machine-ent name=CA ret=1 last=0x0 count=0
+store prov=registry loc=machine-ent name=TrustedPeople ret=1 last=0x0 count=0
+store prov=registry loc=machine-ent name=Disallowed ret=1 last=0x0 count=0
+store prov=registry loc=machine-ent name=AuthRoot ret=0 last=0x2 count=-1
+store prov=registry loc=machine-ent name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=registry loc=service name=ROOT ret=0 last=0x2 count=-1
+store prov=registry loc=service name=CA ret=0 last=0x2 count=-1
+store prov=registry loc=service name=TrustedPeople ret=0 last=0x2 count=-1
+store prov=registry loc=service name=Disallowed ret=0 last=0x2 count=-1
+store prov=registry loc=service name=AuthRoot ret=0 last=0x2 count=-1
+store prov=registry loc=service name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=registry loc=users name=ROOT ret=0 last=0x80070057 count=-1
+store prov=registry loc=users name=CA ret=0 last=0x80070057 count=-1
+store prov=registry loc=users name=TrustedPeople ret=0 last=0x80070057 count=-1
+store prov=registry loc=users name=Disallowed ret=0 last=0x80070057 count=-1
+store prov=registry loc=users name=AuthRoot ret=0 last=0x80070057 count=-1
+store prov=registry loc=users name=Nonexistent1685 ret=0 last=0x80070057 count=-1
+store prov=system loc=user name=ROOT ret=1 last=0x0 count=554
+store prov=system loc=user name=CA ret=1 last=0x0 count=3
+store prov=system loc=user name=TrustedPeople ret=1 last=0x0 count=0
+store prov=system loc=user name=Disallowed ret=1 last=0x0 count=0
+store prov=system loc=user name=AuthRoot ret=1 last=0x0 count=14
+store prov=system loc=user name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=system loc=machine name=ROOT ret=1 last=0x0 count=554
+store prov=system loc=machine name=CA ret=1 last=0x0 count=3
+store prov=system loc=machine name=TrustedPeople ret=1 last=0x0 count=0
+store prov=system loc=machine name=Disallowed ret=1 last=0x0 count=0
+store prov=system loc=machine name=AuthRoot ret=1 last=0x0 count=14
+store prov=system loc=machine name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=system loc=user-gp name=ROOT ret=1 last=0x0 count=0
+store prov=system loc=user-gp name=CA ret=1 last=0x0 count=0
+store prov=system loc=user-gp name=TrustedPeople ret=1 last=0x0 count=0
+store prov=system loc=user-gp name=Disallowed ret=1 last=0x0 count=0
+store prov=system loc=user-gp name=AuthRoot ret=1 last=0x0 count=0
+store prov=system loc=user-gp name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=system loc=machine-gp name=ROOT ret=1 last=0x0 count=0
+store prov=system loc=machine-gp name=CA ret=1 last=0x0 count=0
+store prov=system loc=machine-gp name=TrustedPeople ret=1 last=0x0 count=0
+store prov=system loc=machine-gp name=Disallowed ret=1 last=0x0 count=0
+store prov=system loc=machine-gp name=AuthRoot ret=1 last=0x0 count=0
+store prov=system loc=machine-gp name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=system loc=machine-ent name=ROOT ret=1 last=0x0 count=0
+store prov=system loc=machine-ent name=CA ret=1 last=0x0 count=0
+store prov=system loc=machine-ent name=TrustedPeople ret=1 last=0x0 count=0
+store prov=system loc=machine-ent name=Disallowed ret=1 last=0x0 count=0
+store prov=system loc=machine-ent name=AuthRoot ret=1 last=0x0 count=0
+store prov=system loc=machine-ent name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=system loc=service name=ROOT ret=1 last=0x0 count=554
+store prov=system loc=service name=CA ret=1 last=0x0 count=3
+store prov=system loc=service name=TrustedPeople ret=1 last=0x0 count=0
+store prov=system loc=service name=Disallowed ret=1 last=0x0 count=0
+store prov=system loc=service name=AuthRoot ret=1 last=0x0 count=14
+store prov=system loc=service name=Nonexistent1685 ret=0 last=0x2 count=-1
+store prov=system loc=users name=ROOT ret=0 last=0x80070057 count=-1
+store prov=system loc=users name=CA ret=0 last=0x80070057 count=-1
+store prov=system loc=users name=TrustedPeople ret=0 last=0x80070057 count=-1
+store prov=system loc=users name=Disallowed ret=0 last=0x80070057 count=-1
+store prov=system loc=users name=AuthRoot ret=0 last=0x80070057 count=-1
+store prov=system loc=users name=Nonexistent1685 ret=0 last=0x80070057 count=-1
+scan machine-registry find-any=535 enum=535
+scan machine-registry eku flags=0x0 roots=535
+scan machine-registry eku flags=0x0 n=26 ret=1 last=0x0 usages=1:1.3.6.1.5.5.7.3.1
+scan machine-registry eku flags=0x0 n=46 ret=1 last=0x0 usages=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1
+scan machine-registry eku flags=0x0 n=6 ret=1 last=0x80092004 usages=0
+scan machine-registry eku flags=0x0 n=2 ret=1 last=0x80092004 usages=1:1.3.6.1.5.5.7.3.1
+scan machine-registry eku flags=0x2 roots=535
+scan machine-registry eku flags=0x2 n=521 ret=0 last=0x80092004 usages=-
+scan machine-registry eku flags=0x2 n=2 ret=1 last=0x0 usages=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1
+scan machine-registry eku flags=0x2 n=3 ret=1 last=0x0 usages=1:1.3.6.1.5.5.7.3.1
+scan machine-registry eku flags=0x4 roots=535
+scan machine-registry eku flags=0x4 n=26 ret=1 last=0x0 usages=1:1.3.6.1.5.5.7.3.1
+scan machine-registry eku flags=0x4 n=46 ret=1 last=0x0 usages=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1
+scan machine-registry eku flags=0x4 n=8 ret=0 last=0x80092004 usages=-
+scan machine-registry chain roots=535
+scan machine-registry no-isrg
+scan user-system find-any=554 enum=554
+scan user-system eku flags=0x0 roots=554
+scan user-system eku flags=0x0 n=26 ret=1 last=0x0 usages=1:1.3.6.1.5.5.7.3.1
+scan user-system eku flags=0x0 n=47 ret=1 last=0x0 usages=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1
+scan user-system eku flags=0x0 n=11 ret=1 last=0x80092004 usages=0
+scan user-system eku flags=0x0 n=2 ret=1 last=0x80092004 usages=1:1.3.6.1.5.5.7.3.1
+scan user-system eku flags=0x2 roots=554
+scan user-system eku flags=0x2 n=540 ret=0 last=0x80092004 usages=-
+scan user-system eku flags=0x2 n=2 ret=1 last=0x0 usages=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1
+scan user-system eku flags=0x2 n=3 ret=1 last=0x0 usages=1:1.3.6.1.5.5.7.3.1
+scan user-system eku flags=0x4 roots=554
+scan user-system eku flags=0x4 n=26 ret=1 last=0x0 usages=1:1.3.6.1.5.5.7.3.1
+scan user-system eku flags=0x4 n=47 ret=1 last=0x0 usages=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1
+scan user-system eku flags=0x4 n=13 ret=0 last=0x80092004 usages=-
+scan user-system chain roots=554
+eku user-system-isrg flags=0x0 query ret=1 size=52 last=0x0
+eku user-system-isrg flags=0x0 short ret=0 size=52 last=0xea untouched=1
+eku user-system-isrg flags=0x0 zero ret=0 size=52 last=0xea untouched=1
+eku user-system-isrg flags=0x0 big ret=1 size=116 last=0x0 count=2 list=8 16:1.3.6.1.5.5.7.3.2 34:1.3.6.1.5.5.7.3.1
+eku tail 100 312e332e362e312e352e352e372e332e3200312e332e362e312e352e352e372e332e3100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+eku user-system-isrg flags=0x0 exact ret=1 size=52 last=0x0
+eku user-system-isrg flags=0x2 query ret=0 size=21845 last=0x80092004
+eku user-system-isrg flags=0x4 query ret=1 size=64 last=0x0
+eku user-system-isrg flags=0x4 short ret=0 size=64 last=0xea untouched=0
+eku user-system-isrg flags=0x4 zero ret=0 size=64 last=0xea untouched=1
+eku user-system-isrg flags=0x4 big ret=1 size=64 last=0x0 count=2 list=8 16:1.3.6.1.5.5.7.3.2 40:1.3.6.1.5.5.7.3.1
+eku tail 48 312e332e362e312e352e352e372e332e3200cccccccccccc312e332e362e312e352e352e372e332e3100cccccccccccc
+eku user-system-isrg flags=0x4 exact ret=1 size=64 last=0x0
+ prop 22 301406082b0601050507030206082b06010505070301
+prop-root add ret=1 last=0x0
+prop-case none-server usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x2
+eku-set root ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+prop-case root-client-server usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x10 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x10 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x10 info=0x102 rev=null issuance=0 app=0 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x10 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x10 info=0x10a rev=null issuance=null app=1:1.3.6.1.5.5.7.3.2 ext=null
+ policy base flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+prop-case root-client-noeku usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x10 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x10 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x10 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x10 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x10 info=0x10a rev=null issuance=null app=1:1.3.6.1.5.5.7.3.2 ext=null
+ policy base flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+prop-case root-client-noeku-nousage usage=0 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=1:1.3.6.1.5.5.7.3.2 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+prop-case root-client-noeku-client usage=2 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=1:1.3.6.1.5.5.7.3.2 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+eku-set root ret=1 last=0x0
+ prop 22 301406082b0601050507030206082b06010505070301
+prop-case root-both-server usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+prop-case root-both-noeku usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x0 info=0x102 rev=null issuance=0 app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+prop-case root-both-noeku-nousage usage=0 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x0 info=0x102 rev=null issuance=0 app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+prop-case root-both-noeku-and usage=3 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x0 info=0x102 rev=null issuance=0 app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+prop-case root-both-root usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=1 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=2:1.3.6.1.5.5.7.3.2:1.3.6.1.5.5.7.3.1 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+eku-set root ret=1 last=0x0
+ prop 2 3000
+prop-case root-empty-server usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x10 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x10 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x10 info=0x102 rev=null issuance=0 app=0 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x10 info=0x102 rev=null issuance=0 app=0 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x10 info=0x10a rev=null issuance=null app=0 ext=null
+ policy base flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+prop-case root-empty-noeku-nousage usage=0 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x0 info=0x102 rev=null issuance=0 app=0 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=0 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=0 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+eku-set root ret=1 last=0x0
+ prop 12 300a06082b06010505070304
+prop-case root-email-noeku-nousage usage=0 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.4 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.4 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=1:1.3.6.1.5.5.7.3.4 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+prop-case root-email-server-nousage usage=0 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x0 info=0x102 rev=null issuance=0 app=0 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.4 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=1:1.3.6.1.5.5.7.3.4 ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+eku-set root ret=1 last=0x0
+ prop none last=0x80092004
+prop-case root-removed-server usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+eku-set leaf ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+prop-case leaf-client-server usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x10 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x10 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x10 info=0x102 rev=null issuance=0 app=0 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+eku-set leaf ret=1 last=0xdead
+ prop none last=0x80092004
+eku-set noeku ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+prop-case leaf-client-noeku usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x10 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x10 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x10 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+eku-set noeku ret=1 last=0xdead
+ prop none last=0x80092004
+eku-set ca ret=1 last=0x0
+ prop 12 300a06082b06010505070302
+prop-case ca-client-server usage=1 ret=1 last=0x80092004
+ chain cb=56 err=0x10 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x10 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x10 info=0x102 rev=null issuance=0 app=0 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x10 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+prop-case ca-client-noeku-nousage usage=0 ret=1 last=0x80092004
+ chain cb=56 err=0x0 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x0 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noeku.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x0 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+eku-set ca ret=1 last=0xdead
+ prop none last=0x80092004
+prop-root delete ret=1
+done
