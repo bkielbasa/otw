@@ -104,7 +104,7 @@ pub fn refusal(ctx: &ApiContext, handle: u32) -> Option<Refusal> {
     use crate::win32::kobj::Object as K;
     let kernel = crate::win32::kobj::with(|k| match k.get(pid, handle) {
         None => None,
-        Some(K::Section { .. } | K::ReservedSection { .. } | K::Token { .. } | K::ProcessToken { .. }) => Some(Some(Refusal::Denied)),
+        Some(K::Section { .. } | K::ReservedSection { .. } | K::FileMapping { .. } | K::Token { .. } | K::ProcessToken { .. }) => Some(Some(Refusal::Denied)),
         Some(_) => Some(None),
     });
     if let Some(answer) = kernel {

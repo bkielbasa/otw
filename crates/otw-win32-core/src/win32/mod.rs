@@ -504,7 +504,13 @@ const NT6_FOR_32_BIT: &[&str] = &[
 /// file) for 32-bit programs too: 7-Zip's File Manager hands 7zG.exe the
 /// files to compress that way. `ipc` answers for its own sections and
 /// handles; the rest goes on as before.
-const IPC_FOR_32_BIT: &[&str] = &["CreateFileMappingW", "OpenFileMappingW", "MapViewOfFile", "MapViewOfFileEx", "UnmapViewOfFile", "CloseHandle", "DuplicateHandle", "OpenProcess", "GetProcessId", "CreateFileW"];
+/// (The A forms too: a 32-bit CreateFileMappingA made a section of its
+/// process's own that no name reached, OpenFileMappingA found none, and
+/// CreateFileA of a pipe's name no pipe, #1506.)
+const IPC_FOR_32_BIT: &[&str] = &[
+    "CreateFileMappingW", "CreateFileMappingA", "OpenFileMappingW", "OpenFileMappingA", "MapViewOfFile", "MapViewOfFileEx", "UnmapViewOfFile",
+    "CloseHandle", "DuplicateHandle", "OpenProcess", "GetProcessId", "CreateFileW", "CreateFileA",
+];
 
 /// Anonymous pipes, process handles and handles other processes passed
 /// on, for 32-bit programs too (a program reading the output of one it
@@ -569,7 +575,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || dlls::registry::nt6_for_32_bit(text)) {
         return nt6::arg_count(text);
     }
-    if let Some(text) = name.as_str().filter(|&text| text == "OpenFileMappingW" || PIPES_FOR_32_BIT.contains(&text)) {
+    if let Some(text) = name.as_str().filter(|&text| text == "OpenFileMappingW" || text == "OpenFileMappingA" || PIPES_FOR_32_BIT.contains(&text)) {
         return ipc::arg_count(text);
     }
     let dll = api_set_host(dll).unwrap_or(dll);

@@ -268,11 +268,8 @@ fn read_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, wide: bool
     if at == 0 {
         return None;
     }
-    let name = if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at))
-    } else {
-        String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
-    };
+    // (An A call's in the ANSI code page, not UTF-8, #1506.)
+    let name = crate::win32::ipc::name_in(memory, at, wide);
     (!name.is_empty()).then(|| crate::win32::kobj::object_name_for(ctx, &name))
 }
 

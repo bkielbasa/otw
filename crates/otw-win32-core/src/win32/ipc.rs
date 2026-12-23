@@ -97,12 +97,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreatePipe" => 4,
         "DisconnectNamedPipe" | "CancelIo" | "CloseHandle" | "UnmapViewOfFile" | "GetFileType" | "GetProcessId" => 1,
         "ReadFile" | "WriteFile" | "MapViewOfFile" => 5,
-        "SetHandleInformation" | "OpenProcess" | "OpenFileMappingW" => 3,
+        "SetHandleInformation" | "OpenProcess" | "OpenFileMappingW" | "OpenFileMappingA" => 3,
         "GetOverlappedResult" | "CreateIoCompletionPort" | "SetNamedPipeHandleState" => 4,
         "GetOverlappedResultEx" => 5,
         "GetQueuedCompletionStatus" | "GetNamedPipeInfo" | "NtQueryObject" | "NtQuerySection" => 5,
         "GetQueuedCompletionStatusEx" | "PeekNamedPipe" | "CreateFileMappingW" | "CreateFileMappingA" | "MapViewOfFileEx" => 6,
-        "CreateFileW" | "DuplicateHandle" => 7,
+        "CreateFileW" | "CreateFileA" | "DuplicateHandle" => 7,
         _ => return None,
     })
 }
@@ -135,19 +135,33 @@ fn pipe_key(ctx: &ApiContext, name: &str) -> String {
     kobj::pipe_key_in(name, package(ctx).as_ref())
 }
 
-fn pipe_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<String> {
-    pipe_name_in(memory, va, true).map(|name| pipe_key(ctx, &name))
+fn pipe_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
+    pipe_name_in(memory, va, wide).map(|name| pipe_key(ctx, &name))
+}
+
+/// The name a call passes at `va`: UTF-16 for a W function, else in the
+/// ANSI code page. (Read as UTF-8, an A call's name with a character
+/// outside ASCII, "é" as 0xE9, named another object than the W call's,
+/// #1506.)
+pub(crate) fn name_in(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+    if wide {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+    } else {
+        crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, va))
+    }
+}
+
+/// Whether `object` is a section: of the paging file, reserved or a file's
+/// (#1507).
+fn is_section(object: Option<&Object>) -> bool {
+    matches!(object, Some(Object::Section { .. } | Object::ReservedSection { .. } | Object::FileMapping { .. }))
 }
 
 fn pipe_name_in(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
     if va == 0 {
         return None;
     }
-    let name = if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
-    } else {
-        String::from_utf8_lossy(&crate::win32::read_cstr(memory, va)).into_owned()
-    };
+    let name = name_in(memory, va, wide);
     let lower = name.to_ascii_lowercase();
     (lower.starts_with("\\\\.\\pipe\\") || lower.starts_with("\\\\?\\pipe\\")).then_some(lower)
 }
@@ -715,9 +729,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             set_error(ctx, 0);
             ok(handle as u64)
         }
-        "CreateFileW" => {
+        // (CreateFileA of a pipe's name went to the files and found none,
+        // #1506.)
+        "CreateFileW" | "CreateFileA" => {
             // (name, access, share, attributes, disposition, flags, template)
-            let pipe_name = pipe_name(ctx, memory, p(0))?;
+            let pipe_name = pipe_name(ctx, memory, p(0), name == "CreateFileW")?;
             // What the pipe's security gives the caller (#442): else a
             // sandboxed process's broker may open it for it (through its
             // interception of NtCreateFile), or it is ERROR_ACCESS_DENIED.
@@ -1105,23 +1121,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Sections ──
         "CreateFileMappingW" | "CreateFileMappingA" => {
             // (file, attributes, protect, size high, size low, name)
-            // Sections in the paging file (a file's go to `xp`).
-            if p(0) != u32::MAX {
+            // Sections in the paging file; a file's go to `xp`, but for a
+            // name: the session's section of that name, here (#1507). An
+            // executable's (SEC_IMAGE) stays `xp`'s.
+            let of_file = p(0) != u32::MAX;
+            if of_file && p(2) & crate::win32::xp::SEC_IMAGE != 0 {
                 return None;
             }
             let size = (arg(3) << 32) | arg(4) & 0xFFFF_FFFF;
-            let section_name = (p(5) != 0).then(|| {
-                let text = if name == "CreateFileMappingA" {
-                    String::from_utf8_lossy(&crate::win32::read_cstr(memory, p(5))).into_owned()
-                } else {
-                    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(5)))
-                };
-                kobj::object_name_for(ctx, &text)
-            });
+            // (An empty name is no name.)
+            let section_name = (p(5) != 0)
+                .then(|| name_in(memory, p(5), name == "CreateFileMappingW"))
+                .filter(|text| !text.is_empty())
+                .map(|text| kobj::object_name_for(ctx, &text));
+            if of_file && section_name.is_none() {
+                return None;
+            }
             if let Some(existing) = section_name.as_deref().and_then(|n| kobj::with(|k| k.named(me, n))) {
-                // (A name an event, mutex or job has: no section.)
+                // (A name an event, mutex or job has: no section. One a
+                // file's section has is given whether this call names a
+                // file or not, as on Windows: `sec1504-windows.txt`'s
+                // `file-second-handle`.)
                 let section = kobj::with(|k| {
-                    let section = matches!(k.get(me, existing), Some(Object::Section { .. } | Object::ReservedSection { .. }));
+                    let section = is_section(k.get(me, existing));
                     if !section {
                         k.close(me, existing);
                     }
@@ -1138,6 +1160,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if let Some(granted) = sync::access::on_create_mapping(p(2)) {
                     sync::access::set_of(ctx, sync::access::Kind::Section, existing, granted);
                 }
+                // (A file's, as this process's own mapping from now on.)
+                adopt_files(ctx, &[u64::from(existing)]);
                 set_error(ctx, ERROR_ALREADY_EXISTS);
                 return ok(existing as u64);
             }
@@ -1155,21 +1179,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (The page protection, for whom the section's protection
             // matters: CreateDIBSection, #1367.)
             let protect = p(2) & 0xFFFF;
-            let object = if p(2) & SEC_RESERVE != 0 {
-                Object::ReservedSection { pieces: Default::default(), size, protect }
-            } else {
-                let Some(shared_memory) = crate::kernel::memory::SharedMemory::new(size as usize) else {
-                    return fail(8, 0);
-                };
-                Object::Section { memory: shared_memory, size, protect }
-            };
-            let handle = kobj::with(|k| {
-                let handle = k.create(me, object)?;
-                if let Some(n) = &section_name {
-                    k.name(me, handle, n);
+            let handle = if of_file {
+                match named_file_mapping(ctx, memory, a, section_name.as_deref().unwrap_or_default()) {
+                    Ok(handle) => handle,
+                    // (The file's error: not open, not readable, empty...)
+                    Err(code) => return fail(code, 0),
                 }
-                Some(handle)
-            });
+            } else {
+                let object = if p(2) & SEC_RESERVE != 0 {
+                    Object::ReservedSection { pieces: Default::default(), size, protect }
+                } else {
+                    let Some(shared_memory) = crate::kernel::memory::SharedMemory::new(size as usize) else {
+                        return fail(8, 0);
+                    };
+                    Object::Section { memory: shared_memory, size, protect }
+                };
+                kobj::with(|k| {
+                    let handle = k.create(me, object)?;
+                    if let Some(n) = &section_name {
+                        k.name(me, handle, n);
+                    }
+                    Some(handle)
+                })
+            };
             let Some(handle) = handle else {
                 return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
             };
@@ -1191,11 +1223,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             set_error(ctx, 0);
             ok(handle as u64)
         }
-        "OpenFileMappingW" => {
+        // (OpenFileMappingA went to `misc`, which knows no section: every
+        // name was ERROR_FILE_NOT_FOUND, #1506.)
+        "OpenFileMappingW" | "OpenFileMappingA" => {
             // (access, inherit, name)
-            let section_name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(2)));
+            let section_name = name_in(memory, p(2), name == "OpenFileMappingW");
             let section_name = kobj::object_key_to_open(ctx, &section_name);
             match kobj::with(|k| k.named(me, &section_name)) {
+                // A name another kind of object has (an event's, a
+                // mutex's): ERROR_INVALID_HANDLE, as OpenEvent of a
+                // section's is (it gave the event's handle, #1506).
+                Some(handle) if !kobj::with(|k| is_section(k.get(me, handle))) => {
+                    kobj::with(|k| k.close(me, handle));
+                    fail(ERROR_INVALID_HANDLE, 0)
+                }
                 // (The access as KERNELBASE asks for it: FILE_MAP_EXECUTE is
                 // SECTION_MAP_EXECUTE, #1368.)
                 Some(handle) if !kobj::may_open(ctx, &section_name, handle, sync::access::file_map_open(p(0))) => {
@@ -1207,6 +1248,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Some(handle) => match sync::access::on_open(sync::access::Kind::Section, sync::access::file_map_open(p(0))) {
                     Some(granted) => {
                         sync::access::set_of(ctx, sync::access::Kind::Section, handle, granted);
+                        // (A file's, as this process's own mapping, #1507.)
+                        adopt_files(ctx, &[u64::from(handle)]);
                         ok(handle as u64)
                     }
                     None => {
@@ -1866,6 +1909,43 @@ pub fn pipe_read(ctx: &ApiContext, handle: u32, len: u32) -> Option<Result<Vec<u
         }
         crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
     }
+}
+
+/// CreateFileMapping (arguments `a`) of an open file with the name `key`
+/// (as `kobj::object_name_for` gives it), which no object has (#1507): the
+/// mapping as `xp` makes it, made the session's section of that name
+/// (`Object::FileMapping`, as a mapping one process gives another is), and
+/// this process's handle to it. Another CreateFileMapping of the name
+/// gives it (ERROR_ALREADY_EXISTS), OpenFileMapping opens it in any
+/// process, and the name goes with its last handle while views of it stay
+/// (`sec1504-windows.txt`'s `file-` lines); the views share the file's
+/// pages in whatever process (`mapped_file`, #1401). `xp` ignored the
+/// name: no other call found the mapping, and a second CreateFileMapping
+/// of the name made another. Ok(None): no handle value left; Err: the
+/// error `xp` gave.
+fn named_file_mapping(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], key: &str) -> Result<Option<u32>, u32> {
+    let me = pid(ctx);
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // (Unnamed: a mapping of the process's own for a moment.)
+    let made = crate::win32::xp::dispatch(ctx, memory, "CreateFileMappingW", &[arg(0), arg(1), arg(2), arg(3), arg(4), 0]).map_or(0, |outcome| outcome.value);
+    if made == 0 {
+        let error = ctx.shared.borrow().last_error;
+        return Err(if error == 0 { ERROR_INVALID_HANDLE } else { error });
+    }
+    let given = crate::win32::xp::give_mapping(ctx, made);
+    crate::win32::xp::forget_mapping(ctx, memory, made);
+    let Some(Object::FileMapping { file, path, size, protect }) = given else {
+        return Err(ERROR_INVALID_HANDLE);
+    };
+    let handle = kobj::with(|k| {
+        let handle = k.create(me, Object::FileMapping { file: file.clone(), path: path.clone(), size, protect })?;
+        k.name(me, handle, key);
+        Some(handle)
+    });
+    if let Some(handle) = handle {
+        crate::win32::xp::take_in_mapping(ctx, handle, &file, &path, size, protect);
+    }
+    Ok(handle)
 }
 
 /// Close this process's handle to a kernel object other processes may

@@ -382,11 +382,8 @@ fn name_arg(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String>
     if va == 0 {
         return None;
     }
-    let name = if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
-    } else {
-        String::from_utf8_lossy(&crate::win32::read_cstr(memory, va)).into_owned()
-    };
+    // (An A call's in the ANSI code page, not UTF-8, #1506.)
+    let name = crate::win32::ipc::name_in(memory, va, wide);
     // (An empty name is no name.)
     (!name.is_empty()).then_some(name)
 }
@@ -548,6 +545,8 @@ mod unique_tests;
 mod host_files_tests;
 #[cfg(test)]
 mod section_life_tests;
+#[cfg(test)]
+mod ab_names_tests;
 #[cfg(test)]
 mod reuse_tests;
 #[cfg(test)]

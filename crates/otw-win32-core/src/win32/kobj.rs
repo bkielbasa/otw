@@ -1733,7 +1733,7 @@ impl Object {
     pub fn all_access(&self) -> u32 {
         match self {
             Object::Mutex { .. } => 0x1F_0001,
-            Object::Section { .. } | Object::ReservedSection { .. } => 0xF_001F,
+            Object::Section { .. } | Object::ReservedSection { .. } | Object::FileMapping { .. } => 0xF_001F,
             _ => 0x1F_0003,
         }
     }
@@ -1746,7 +1746,8 @@ fn mapping_of(kernel: &Kernel, id: u64) -> crate::win32::security::object_acl::M
     match kernel.objects.get(&id) {
         Some(Object::Mutex { .. }) => object_acl::MUTANT_MAPPING,
         Some(Object::Semaphore { .. }) => object_acl::SEMAPHORE_MAPPING,
-        Some(Object::Section { .. } | Object::ReservedSection { .. }) => object_acl::SECTION_MAPPING,
+        // (A file's too: a named one's DACL is a section's, #1507.)
+        Some(Object::Section { .. } | Object::ReservedSection { .. } | Object::FileMapping { .. }) => object_acl::SECTION_MAPPING,
         _ => object_acl::EVENT_MAPPING,
     }
 }
