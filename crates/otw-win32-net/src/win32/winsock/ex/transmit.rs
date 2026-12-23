@@ -38,10 +38,11 @@
 //!
 //! The file is read through the process's file handles (`crt`), a piece
 //! at a time as the connection takes it; an overlapped call sends from the
-//! leaf's poll, as overlapped WSASend does, and ends as ConnectEx does.
-//! A socket shared with another process (#1551) sends the same way, its
-//! host socket left non-blocking (a blocking call waits in [`Host`]'s
-//! loop). TF_REUSE_SOCKET of one shuts the connection's sending side for
+//! leaf's poll, as overlapped WSASend does, and ends as ConnectEx does; a
+//! synchronous one sends what the connection takes and waits for room
+//! without the process's lock (`transmit_wait`, #1646). A socket shared
+//! with another process (#1551) sends the same way, its host socket left
+//! non-blocking. TF_REUSE_SOCKET of one shuts the connection's sending side for
 //! every process, waits for the peer to close as for any socket, then lets
 //! go of this process's hold only: here the socket is unconnected and may
 //! connect anew, there it is the connection both ends closed (recv 0, send
@@ -73,6 +74,10 @@ const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const STATUS_INVALID_HANDLE: u64 = 0xC000_0008;
 const STATUS_END_OF_FILE: u64 = 0xC000_0011;
+
+#[path = "transmit_wait.rs"]
+mod wait;
+pub(super) use wait::cancel as cancel_synchronous;
 
 /// What is sent, in order.
 enum Piece {
@@ -265,7 +270,7 @@ fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped
         // (What the connection takes now is sent in the call; it ends in
         // the poll all the same, as on Windows, where it always pends.)
         if transmit.ends.is_none() {
-            match pump(ctx, memory, socket, &mut transmit, false) {
+            match pump(ctx, memory, socket, &mut transmit) {
                 Pumped::Done => transmit.done = true,
                 Pumped::Waits => {}
                 Pumped::Failed(status, _) => transmit.ends = Some(status),
@@ -273,9 +278,8 @@ fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped
         }
         return pends(ctx, Op { socket, overlapped, kind: Kind::Transmit(transmit) }, 0, count);
     }
-    match pump(ctx, memory, socket, &mut transmit, true) {
-        Pumped::Failed(_, code) => return refuse(ctx, code, count),
-        Pumped::Done | Pumped::Waits => {}
+    if let Err(code) = wait::send_all(ctx, memory, socket, &mut transmit) {
+        return refuse(ctx, code, count);
     }
     // TF_REUSE_SOCKET: back once the peer closed, without the process's
     // lock meanwhile.
@@ -298,7 +302,7 @@ pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, 
         return Step::Ends(status, transmit.sent);
     }
     if !transmit.done {
-        match pump(ctx, memory, socket, transmit, false) {
+        match pump(ctx, memory, socket, transmit) {
             Pumped::Done => transmit.done = true,
             Pumped::Waits => return Step::Waits,
             Pumped::Failed(status, _) => return Step::Ends(status, transmit.sent),
@@ -420,8 +424,8 @@ fn next_chunk(ctx: &ApiContext, memory: &mut dyn GuestMemory, transmit: &mut Tra
     Some(Ok(()))
 }
 
-/// Send what is left, waiting for the connection (`blocking`) or not.
-fn pump(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, transmit: &mut Transmit, blocking: bool) -> Pumped {
+/// Send what is left as far as the connection takes it now.
+fn pump(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, transmit: &mut Transmit) -> Pumped {
     loop {
         match next_chunk(ctx, memory, transmit) {
             None => break,
@@ -435,24 +439,17 @@ fn pump(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, transmit: &
         // After what the socket's sends took that its host socket has not
         // yet (#1620).
         if !super::super::stream_send::flush(entry) {
-            if !blocking {
-                return Pumped::Waits;
-            }
-            drop(shared);
-            crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
-            continue;
+            return Pumped::Waits;
         }
-        // (Host's mode: a shared host socket stays non-blocking for the
-        // other processes, and its blocking write waits in Host's loop.)
         let written = match &mut entry.kind {
             GuestSocket::TcpStream(stream) => {
-                let _ = stream.set_nonblocking(!blocking);
+                let _ = stream.set_nonblocking(true);
                 let written = stream.write(&transmit.chunk);
                 let _ = stream.set_nonblocking(entry.nonblocking);
                 written
             }
             GuestSocket::Udp(udp) => {
-                let _ = udp.set_nonblocking(!blocking);
+                let _ = udp.set_nonblocking(true);
                 let written = udp.send(&transmit.chunk);
                 let _ = udp.set_nonblocking(entry.nonblocking);
                 written.map(|_| transmit.chunk.len())
@@ -463,11 +460,6 @@ fn pump(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, transmit: &
             Ok(n) => {
                 transmit.chunk.drain(..n);
                 transmit.sent += n as u32;
-            }
-            // (A shared UDP socket, non-blocking on the host, waits here.)
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock && blocking => {
-                drop(shared);
-                std::thread::sleep(Duration::from_millis(1));
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Pumped::Waits,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}

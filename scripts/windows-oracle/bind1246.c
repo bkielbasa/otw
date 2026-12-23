@@ -1656,6 +1656,7 @@ static void tf1547(void);
 static void dup1553(void);
 static void ev1594(void);
 static void sd1620(void);
+static void tf1646(void);
 
 int main(int argc, char **argv)
 {
@@ -1686,6 +1687,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "sd1620")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         sd1620();
+        return 0;
+    }
+    /* (`bind1246 tf1646`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "tf1646")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        tf1646();
         return 0;
     }
     if (argc > 1)
@@ -5512,4 +5519,233 @@ static void sd1620(void)
      * 51313416788: the watchdog ended it). */
     sd_nonblocking("zero-1m", 1024 * 1024, 4, 0);
     printf("sd-zero-done\n");
+}
+
+/* Round tf1646 (#1646, #1576): a synchronous TransmitFile of a 32 MB file
+ * (tf1646.bin, sd_byte's pattern) to a loopback peer that does not read
+ * yet. `bind1246 tf1646` runs this round alone. Each case: a pair of
+ * sd_pair's, the calls made by a thread of their own (`calls` of them, one
+ * after another, each from the file's start, until one fails), the main
+ * thread reading or not, closing or cancelling meanwhile.
+ *
+ * Lines "tf6-LABEL-call I ret= gle= when=" (when: early, the call returned
+ * before the peer began to read; late, after; none, not yet returned when
+ * the line was printed), "tf6-LABEL-read got= bad= eof= err=" (got as
+ * `want` for what all the calls that returned TRUE sent, else the count)
+ * and what else the case prints. */
+static LPFN_TRANSMITFILE tf6_fn;
+
+struct tf6_call {
+    SOCKET s;
+    HANDLE f;
+    TRANSMIT_FILE_BUFFERS *tb;
+    DWORD flags;
+    int calls;
+    volatile LONG made;
+    BOOL ret[4];
+    int gle[4];
+    volatile LONG late[4];
+    volatile LONG reading;
+};
+
+static DWORD WINAPI tf6_main(LPVOID p)
+{
+    struct tf6_call *c = (struct tf6_call *)p;
+    int i;
+    for (i = 0; i < c->calls; i++) {
+        SetFilePointer(c->f, 0, NULL, FILE_BEGIN);
+        c->ret[i] = tf6_fn(c->s, c->f, 0, 0, NULL, c->tb, c->flags);
+        c->gle[i] = c->ret[i] ? 0 : WSAGetLastError();
+        c->late[i] = c->reading;
+        InterlockedIncrement(&c->made);
+        if (!c->ret[i])
+            break;
+    }
+    return 0;
+}
+
+static HANDLE tf6_start(struct tf6_call *c, SOCKET s, HANDLE f, TRANSMIT_FILE_BUFFERS *tb, DWORD flags, int calls)
+{
+    ZeroMemory(c, sizeof *c);
+    c->s = s;
+    c->f = f;
+    c->tb = tb;
+    c->flags = flags;
+    c->calls = calls;
+    return CreateThread(NULL, 0, tf6_main, c, 0, NULL);
+}
+
+static void tf6_calls(const char *label, struct tf6_call *c)
+{
+    int i;
+    for (i = 0; i < c->calls && i < c->made + 1 && i < 4; i++) {
+        if (i < c->made)
+            printf("tf6-%s-call %d ret=%d gle=%d when=%s\n", label, i, c->ret[i], c->gle[i], c->late[i] ? "late" : "early");
+        else
+            printf("tf6-%s-call %d when=none\n", label, i);
+    }
+}
+
+/* Reads `a` until 2 s of nothing or the end: the pattern from 0 again
+ * every SD_BIG bytes (each call sends the file from its start). */
+static void tf6_read(const char *label, SOCKET a, ULONGLONG want)
+{
+    static char buf[65536];
+    DWORD t = 2000;
+    ULONGLONG got = 0;
+    int r, i, bad = 0, eof = 0, err = 0;
+    setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (char *)&t, sizeof t);
+    for (;;) {
+        r = recv(a, buf, sizeof buf, 0);
+        if (r == 0) {
+            eof = 1;
+            break;
+        }
+        if (r < 0) {
+            err = WSAGetLastError();
+            break;
+        }
+        for (i = 0; i < r; i++)
+            if ((unsigned char)buf[i] != sd_byte((got + i) % SD_BIG))
+                bad++;
+        got += r;
+    }
+    if (got == want)
+        printf("tf6-%s-read got=want bad=%d eof=%d err=%d\n", label, bad, eof, err);
+    else
+        printf("tf6-%s-read got=%llu want=%llu bad=%d eof=%d err=%d\n", label, got, want, bad, eof, err);
+}
+
+static ULONGLONG tf6_sent(struct tf6_call *c)
+{
+    ULONGLONG n = 0;
+    int i;
+    for (i = 0; i < c->made; i++)
+        if (c->ret[i])
+            n += SD_BIG;
+    return n;
+}
+
+static DWORD WINAPI tf6_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(200000);
+    printf("tf6-watchdog\n");
+    ExitProcess(7);
+    return 0;
+}
+
+/* A case where the main thread does `what` while the calls wait: 0 reads
+ * after 1.5 s, 1 closes `s`, 2 CancelIoEx(s, NULL), 3 CancelSynchronousIo
+ * of the calls' thread, 4 only waits (SO_SNDTIMEO set by the caller). */
+static void tf6_case(const char *label, SOCKET l, SOCKET s, SOCKET a, HANDLE f, TRANSMIT_FILE_BUFFERS *tb, DWORD flags, int calls, int what)
+{
+    struct tf6_call c;
+    HANDLE t = tf6_start(&c, s, f, tb, flags, calls);
+    BOOL ok;
+    int r;
+    DWORD w = WaitForSingleObject(t, 1500);
+    printf("tf6-%s-wait returned=%d made=%ld\n", label, w == WAIT_OBJECT_0, c.made);
+    switch (what) {
+    case 1:
+        r = closesocket(s);
+        printf("tf6-%s-close ret=%d gle=%d\n", label, r, r ? WSAGetLastError() : 0);
+        s = INVALID_SOCKET;
+        break;
+    case 2:
+        ok = CancelIoEx((HANDLE)s, NULL);
+        printf("tf6-%s-cancelex ret=%d gle=%lu\n", label, ok, ok ? 0 : GetLastError());
+        break;
+    case 3:
+        ok = CancelSynchronousIo(t);
+        printf("tf6-%s-cancelsync ret=%d gle=%lu\n", label, ok, ok ? 0 : GetLastError());
+        break;
+    case 4:
+        w = WaitForSingleObject(t, 3000);
+        printf("tf6-%s-wait2 returned=%d made=%ld\n", label, w == WAIT_OBJECT_0, c.made);
+        break;
+    }
+    if (what) {
+        w = WaitForSingleObject(t, 2000);
+        printf("tf6-%s-after returned=%d made=%ld\n", label, w == WAIT_OBJECT_0, c.made);
+    }
+    tf6_calls(label, &c);
+    c.reading = 1;
+    if (tb) {
+        char head[4] = {0}, tail[5] = {0};
+        DWORD to = 4000;
+        int got;
+        setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (char *)&to, sizeof to);
+        got = recv(a, head, 4, MSG_WAITALL);
+        printf("tf6-%s-head got=%d text=%.4s\n", label, got, head);
+        {
+            ULONGLONG at = 0;
+            int bad = sd_read(a, &at, SD_BIG);
+            printf("tf6-%s-file got=%s bad=%d\n", label, at == SD_BIG ? "want" : "less", bad);
+        }
+        got = recv(a, tail, 4, MSG_WAITALL);
+        printf("tf6-%s-tail got=%d text=%s\n", label, got, tail);
+        tf6_read(label, a, 0);
+    } else {
+        tf6_read(label, a, 0);
+    }
+    w = WaitForSingleObject(t, 10000);
+    CloseHandle(t);
+    printf("tf6-%s-end returned=%d made=%ld sent=%s\n", label, w == WAIT_OBJECT_0, c.made, tf6_sent(&c) ? "some" : "none");
+    tf6_calls(label, &c);
+    if (s != INVALID_SOCKET) {
+        r = send(s, "x", 1, 0);
+        printf("tf6-%s-send ret=%d gle=%d\n", label, r, r < 0 ? WSAGetLastError() : 0);
+        closesocket(s);
+    }
+    closesocket(a);
+    closesocket(l);
+}
+
+static void tf1646(void)
+{
+    GUID g_transmit = WSAID_TRANSMITFILE;
+    TRANSMIT_FILE_BUFFERS tb;
+    SOCKET l, s, a;
+    HANDLE f;
+    DWORD written, to = 300;
+    WSADATA wsa;
+
+    CloseHandle(CreateThread(NULL, 0, tf6_watchdog, NULL, 0, NULL));
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (!sd_big)
+        sd_big = (char *)VirtualAlloc(NULL, SD_BIG, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    sd_fill(sd_big, 0, SD_BIG);
+    f = CreateFileA("tf1646.bin", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    WriteFile(f, sd_big, SD_BIG, &written, NULL);
+    CloseHandle(f);
+    f = CreateFileA("tf1646.bin", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    tb.Head = "HEAD";
+    tb.HeadLength = 4;
+    tb.Tail = "TAIL";
+    tb.TailLength = 4;
+
+    sd_pair(&l, &s, &a);
+    tf6_fn = (LPFN_TRANSMITFILE)x_ptr("tf6-transmitfile", s, g_transmit, sizeof(void *));
+    /* One call, the peer reading 1.5 s later; then two. */
+    tf6_case("one", l, s, a, f, NULL, 0, 1, 0);
+    sd_pair(&l, &s, &a);
+    tf6_case("two", l, s, a, f, NULL, 0, 2, 0);
+    /* Head, tail and TF_DISCONNECT: the end after the tail. */
+    sd_pair(&l, &s, &a);
+    tf6_case("ht-disc", l, s, a, f, &tb, TF_DISCONNECT, 1, 0);
+    /* SO_SNDTIMEO 300 ms, three calls, the peer not reading for 4.5 s. */
+    sd_pair(&l, &s, &a);
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (char *)&to, sizeof to);
+    tf6_case("timeo", l, s, a, f, NULL, 0, 3, 4);
+    /* Three calls; closesocket, CancelIoEx, CancelSynchronousIo after 1.5 s. */
+    sd_pair(&l, &s, &a);
+    tf6_case("close", l, s, a, f, NULL, 0, 3, 1);
+    sd_pair(&l, &s, &a);
+    tf6_case("cancelex", l, s, a, f, NULL, 0, 3, 2);
+    sd_pair(&l, &s, &a);
+    tf6_case("cancelsync", l, s, a, f, NULL, 0, 3, 3);
+    CloseHandle(f);
+    DeleteFileA("tf1646.bin");
+    printf("tf6-done\n");
 }

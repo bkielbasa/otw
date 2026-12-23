@@ -333,7 +333,9 @@ fn cancel_where(ctx: &ApiContext, memory: &mut dyn GuestMemory, ours: impl Fn(&O
 /// CancelIo or CancelIoEx of `socket`: its operations (AcceptEx's are its
 /// listener's, not its accept socket's) end cancelled.
 pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: Option<u32>) -> bool {
-    cancel_where(ctx, memory, |op| op.socket == socket && overlapped.is_none_or(|o| o == op.overlapped))
+    // (A synchronous TransmitFile's or TransmitPackets' too, #1646.)
+    let synchronous = overlapped.is_none() && transmit::cancel_synchronous(ctx, socket);
+    synchronous | cancel_where(ctx, memory, |op| op.socket == socket && overlapped.is_none_or(|o| o == op.overlapped))
 }
 
 /// closesocket of `socket`: its operations, and the AcceptEx it is the

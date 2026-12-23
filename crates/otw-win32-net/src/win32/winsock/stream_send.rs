@@ -204,6 +204,14 @@ pub(super) fn take(entry: &mut SocketEntry, bytes: &[u8]) -> io::Result<usize> {
     Ok(bytes.len())
 }
 
+/// The connection aborted under the socket (a cancelled synchronous
+/// TransmitFile, #1646): nothing kept goes, the next send fails with
+/// WSAECONNABORTED.
+pub(super) fn abort(entry: &mut SocketEntry) {
+    entry.unsent.at = entry.unsent.bytes.len();
+    entry.unsent.failed = Some(io::ErrorKind::ConnectionAborted);
+}
+
 /// How much of a send of `length` bytes is read: a stream socket's whole
 /// (Windows took 32 MB in one call), up to 256 MB; else as before.
 pub(super) fn length(entry: &SocketEntry, length: u32) -> usize {

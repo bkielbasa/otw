@@ -1,0 +1,63 @@
+ex-ptr-tf6-transmitfile ret=0 gle=0 got=8 null=0
+tf6-one-wait returned=0 made=0
+tf6-one-call 0 when=none
+tf6-one-read got=33554432 want=0 bad=0 eof=0 err=10060
+tf6-one-end returned=1 made=1 sent=some
+tf6-one-call 0 ret=1 gle=0 when=late
+tf6-one-send ret=1 gle=0
+tf6-two-wait returned=0 made=0
+tf6-two-call 0 when=none
+tf6-two-read got=67108864 want=0 bad=0 eof=0 err=10060
+tf6-two-end returned=1 made=2 sent=some
+tf6-two-call 0 ret=1 gle=0 when=late
+tf6-two-call 1 ret=1 gle=0 when=late
+tf6-two-send ret=1 gle=0
+tf6-ht-disc-wait returned=0 made=0
+tf6-ht-disc-call 0 when=none
+tf6-ht-disc-head got=4 text=HEAD
+tf6-ht-disc-file got=want bad=0
+tf6-ht-disc-tail got=4 text=TAIL
+tf6-ht-disc-read got=want bad=0 eof=1 err=0
+tf6-ht-disc-end returned=1 made=1 sent=some
+tf6-ht-disc-call 0 ret=1 gle=0 when=late
+tf6-ht-disc-send ret=-1 gle=10058
+tf6-timeo-wait returned=0 made=0
+tf6-timeo-wait2 returned=0 made=0
+tf6-timeo-after returned=0 made=0
+tf6-timeo-call 0 when=none
+tf6-timeo-read got=100663296 want=0 bad=0 eof=0 err=10060
+tf6-timeo-end returned=1 made=3 sent=some
+tf6-timeo-call 0 ret=1 gle=0 when=late
+tf6-timeo-call 1 ret=1 gle=0 when=late
+tf6-timeo-call 2 ret=1 gle=0 when=late
+tf6-timeo-send ret=1 gle=0
+tf6-close-wait returned=0 made=0
+tf6-close-close ret=0 gle=0
+tf6-close-after returned=1 made=1
+tf6-close-call 0 ret=0 gle=10004 when=early
+tf6-close-call 1 when=none
+tf6-close-read got=want bad=0 eof=0 err=10054
+tf6-close-end returned=1 made=1 sent=none
+tf6-close-call 0 ret=0 gle=10004 when=early
+tf6-close-call 1 when=none
+tf6-cancelex-wait returned=0 made=0
+tf6-cancelex-cancelex ret=1 gle=0
+tf6-cancelex-after returned=1 made=1
+tf6-cancelex-call 0 ret=0 gle=10004 when=early
+tf6-cancelex-call 1 when=none
+tf6-cancelex-read got=want bad=0 eof=0 err=10054
+tf6-cancelex-end returned=1 made=1 sent=none
+tf6-cancelex-call 0 ret=0 gle=10004 when=early
+tf6-cancelex-call 1 when=none
+tf6-cancelex-send ret=-1 gle=10053
+tf6-cancelsync-wait returned=0 made=0
+tf6-cancelsync-cancelsync ret=0 gle=1168
+tf6-cancelsync-after returned=0 made=0
+tf6-cancelsync-call 0 when=none
+tf6-cancelsync-read got=100663296 want=0 bad=0 eof=0 err=10060
+tf6-cancelsync-end returned=1 made=3 sent=some
+tf6-cancelsync-call 0 ret=1 gle=0 when=late
+tf6-cancelsync-call 1 ret=1 gle=0 when=late
+tf6-cancelsync-call 2 ret=1 gle=0 when=late
+tf6-cancelsync-send ret=1 gle=0
+tf6-done
