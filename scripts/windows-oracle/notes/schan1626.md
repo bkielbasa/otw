@@ -5,6 +5,8 @@ prints: "SChannel's TLS client against openssl s_server on loopback: structure s
 kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/schan1626-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/schan1626-x86-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/certprops1625-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/certprops1625-x86-windows.txt
 ---
 
 # schan1626: `schan1626.c`
@@ -52,4 +54,21 @@ What it settled:
   then InitializeSecurityContext SEC_E_OK with EXTRA) and close_notify;
   EncryptMessage's checks; the shutdown token.
 
-The tests replaying it are in `crates/otw-win32-crypto/src/win32/nt6/schannel_tests.rs`.
+Round 1625 (#1625; runs 51322064620, a fault on a NULL context ended it;
+51323978331, the fault caught; 51324677641, round 1625c with the RSA
+certificate too, kept as `certprops1625-*.txt`, the properties sections
+only) reads every property id 1 to 130 of a new certificate context:
+
+- a new context has none; asking for 3, 4, 14, 15, 20, 25, 28, 29, 89, 92,
+  93, 107, 121, 124 or 129 computes it (the hashes of the certificate, of
+  the signed part, of the key, of the issuer and little-endian serial, of
+  the subject; the key's identifier, size and CNG names) and it is
+  enumerated after, newest first; any other id is CRYPT_E_NOT_FOUND;
+- a short buffer is ERROR_MORE_DATA with the size; a property set is read
+  back as set (any size, a hash too); one removed is FALSE with the last
+  error left as it was; a NULL context faults;
+- the 32-bit "get FRIENDLY_NAME ... size 4096" is the probe's: cl read the
+  size before the call there.
+
+The tests replaying it are in `crates/otw-win32-crypto/src/win32/nt6/schannel_tests.rs`
+and `certprops_tests.rs`.

@@ -744,15 +744,15 @@ static void enum_props(PCCERT_CONTEXT c, const char *label)
     printf("\n");
 }
 
-static void properties(const char *folder)
+static void properties(const char *folder, const char *file)
 {
     char path[MAX_PATH];
     BYTE data[4096], out[4096];
     DWORD size = 0, id;
     FILE *f;
     PCCERT_CONTEXT c;
-    printf("== properties\n");
-    sprintf(path, "%s\\server.der", folder);
+    printf("== properties %s\n", file);
+    sprintf(path, "%s\\%s", folder, file);
     f = fopen(path, "rb");
     if (!f) {
         printf("cannot read %s\n", path);
@@ -845,8 +845,12 @@ int main(int argc, char **argv)
         handshake(&runs[i]);
         fflush(stdout);
     }
-    if (argc > 1)
-        properties(argv[1]);
+    if (argc > 1) {
+        properties(argv[1], "server.der");
+        /* Round 1625c: an RSA certificate with a serial number that reads
+         * differently from each end. */
+        properties(argv[1], "rsa.der");
+    }
     printf("== done\n");
     return 0;
 }

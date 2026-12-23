@@ -496,3 +496,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 pub fn close(ctx: &ApiContext, store: u32) {
     ctx.shared.borrow_mut().ext.get_mut::<State>().stores.remove(&store);
 }
+
+/// The certificate behind one of this module's contexts (its links and
+/// copies made by a store share it), for its properties (`certprops`).
+pub fn object_of_context(ctx: &ApiContext, context: u32) -> Option<usize> {
+    ctx.shared.borrow().ext.get::<State>().contexts.get(&context).map(|&(_, object)| object)
+}
+
+/// CERT_SHA1_HASH_PROP_ID was computed for `object` (a serialized store
+/// keeps it).
+pub fn set_hashed(ctx: &ApiContext, object: usize) {
+    if let Some(o) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(object) {
+        o.hashed = true;
+    }
+}

@@ -1,0 +1,304 @@
+//! A certificate context's properties (#1625), as .NET's X509Certificate2
+//! reads them (Thumbprint is CERT_SHA1_HASH_PROP_ID, HasPrivateKey looks
+//! for a key's, FriendlyName is CERT_FRIENDLY_NAME_PROP_ID):
+//! CertGetCertificateContextProperty, CertSetCertificateContextProperty
+//! and CertEnumCertificateContextProperties. As measured on Windows
+//! (`scripts/windows-oracle/schan1626.c`, round 1625, kept in
+//! `testdata/schan1626-windows.txt`): a new context has none; asking for one
+//! Windows computes (the hashes, the key's identifier and size, the
+//! algorithms' names) makes it, and then it is enumerated, newest first
+//! (the access state, 14, is answered and not kept);
+//! one that is not there is CRYPT_E_NOT_FOUND, a short buffer
+//! ERROR_MORE_DATA with the size needed; a property set (any bytes, even
+//! for a hash) is what is read back; one removed is FALSE with the last
+//! error left as it was. A store's links and copies share a certificate's
+//! properties (`certstore`).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::{HashMap, HashSet};
+
+use super::fail;
+use super::wintrust::context_certificate;
+use crate::win32::trust::{der, pkcs7::{Certificate, Hash}};
+use crate::win32::{ApiContext, GuestMemory};
+
+const ERROR_MORE_DATA: u32 = 234;
+const E_INVALIDARG: u32 = 0x8007_0057;
+const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
+
+pub const SHA1_HASH: u32 = 3;
+pub const MD5_HASH: u32 = 4;
+pub const FRIENDLY_NAME: u32 = 11;
+pub const ACCESS_STATE: u32 = 14;
+pub const SIGNATURE_HASH: u32 = 15;
+pub const KEY_IDENTIFIER: u32 = 20;
+pub const SUBJECT_PUBLIC_KEY_MD5_HASH: u32 = 25;
+pub const ISSUER_SERIAL_NUMBER_MD5_HASH: u32 = 28;
+pub const SUBJECT_NAME_MD5_HASH: u32 = 29;
+pub const SIGN_HASH_CNG_ALG: u32 = 89;
+pub const SUBJECT_PUB_KEY_BIT_LENGTH: u32 = 92;
+pub const PUB_KEY_CNG_ALG_BIT_LENGTH: u32 = 93;
+pub const SHA256_HASH: u32 = 107;
+/// A byte Windows sets to 0 for a certificate of no store (id 121).
+const ID_121: u32 = 121;
+/// SHA-256 of the SubjectPublicKeyInfo (id 124).
+const ID_124: u32 = 124;
+/// The SHA-1 and SHA-256 hashes, one after the other (id 129).
+const ID_129: u32 = 129;
+
+/// Properties whose data is not a CRYPT_DATA_BLOB (a key's handle or
+/// information, a key spec, ...): OTW keeps no keys of certificates and
+/// fails these with E_INVALIDARG (not measured).
+const NOT_BLOBS: [u32; 5] = [1, 2, 5, 6, 78];
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "CertEnumCertificateContextProperties" => 2,
+        "CertGetCertificateContextProperty" | "CertSetCertificateContextProperty" => 4,
+        _ => return None,
+    })
+}
+
+/// Whose properties: a store's certificate (shared by its links), or a
+/// context of another module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Object(usize),
+    Context(u32),
+}
+
+#[derive(Debug, Default)]
+struct Properties {
+    /// Newest first.
+    present: Vec<(u32, Vec<u8>)>,
+    removed: HashSet<u32>,
+}
+
+#[derive(Debug, Default)]
+pub struct State {
+    properties: HashMap<Key, Properties>,
+}
+
+fn key(ctx: &ApiContext, context: u32) -> Key {
+    super::certstore::object_of_context(ctx, context).map_or(Key::Context(context), Key::Object)
+}
+
+fn utf16(text: &str) -> Vec<u8> {
+    text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+}
+
+/// The hash names of signature algorithms, by OID.
+fn signature_hash(oid: &[u8]) -> Option<(&'static str, &'static str, Hash)> {
+    const ECDSA: &[u8] = &[0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03];
+    const RSA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01];
+    let (family, last) = if let Some(rest) = oid.strip_prefix(ECDSA) {
+        ("ECDSA", match rest {
+            [2] => 256,
+            [3] => 384,
+            [4] => 512,
+            _ => return None,
+        })
+    } else if let Some(rest) = oid.strip_prefix(RSA) {
+        ("RSA", match rest {
+            [11] => 256,
+            [12] => 384,
+            [13] => 512,
+            _ => return None,
+        })
+    } else {
+        return None;
+    };
+    Some(match last {
+        256 => (family, "SHA256", Hash::Sha256),
+        384 => (family, "SHA384", Hash::Sha384),
+        _ => (family, "SHA512", Hash::Sha512),
+    })
+}
+
+/// The key's algorithm as CNG names it and its size in bits.
+fn key_size(certificate: &Certificate<'_>) -> Option<(&'static str, u32)> {
+    const EC_KEY: &[u8] = &[0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01];
+    const RSA_KEY: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01];
+    const P256: &[u8] = &[0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+    const P384: &[u8] = &[0x2B, 0x81, 0x04, 0x00, 0x22];
+    const P521: &[u8] = &[0x2B, 0x81, 0x04, 0x00, 0x23];
+    let spki = der::parse(certificate.public_key_info)?;
+    let mut parts = spki.children();
+    let algorithm = parts.next(der::SEQUENCE)?;
+    let bits = parts.next(der::BIT_STRING)?.value.get(1..)?;
+    let mut fields = algorithm.children();
+    let oid = fields.next(der::OID)?.value;
+    if oid == EC_KEY {
+        let curve = fields.next(der::OID)?.value;
+        let size = match curve {
+            c if c == P256 => 256,
+            c if c == P384 => 384,
+            c if c == P521 => 521,
+            _ => return None,
+        };
+        return Some(("ECDSA", size));
+    }
+    if oid == RSA_KEY {
+        let key = der::parse(bits)?;
+        let modulus = key.children().next(der::INTEGER)?.value;
+        let modulus = &modulus[modulus.iter().position(|&b| b != 0)?..];
+        let size = modulus.len() as u32 * 8 - modulus[0].leading_zeros();
+        return Some(("RSA", size));
+    }
+    None
+}
+
+/// A property Windows computes for a certificate.
+pub fn computed(der_bytes: &[u8], id: u32) -> Option<Vec<u8>> {
+    let certificate = Certificate::parse(der_bytes)?;
+    let key_bits = || -> Option<Vec<u8>> {
+        let spki = der::parse(certificate.public_key_info)?;
+        let mut parts = spki.children();
+        parts.next(der::SEQUENCE)?;
+        parts.next(der::BIT_STRING)?.value.get(1..).map(<[u8]>::to_vec)
+    };
+    let md5 = |data: &[u8]| {
+        let mut md5 = crate::win32::hash::Md5::default();
+        md5.update(data);
+        md5.finish().to_vec()
+    };
+    Some(match id {
+        SHA1_HASH => Hash::Sha1.digest(der_bytes),
+        MD5_HASH => md5(der_bytes),
+        SHA256_HASH => Hash::Sha256.digest(der_bytes),
+        ID_129 => [Hash::Sha1.digest(der_bytes), Hash::Sha256.digest(der_bytes)].concat(),
+        ACCESS_STATE => vec![0; 4],
+        ID_121 => vec![0],
+        // The signature's hash of the to-be-signed part.
+        SIGNATURE_HASH => {
+            let (_, _, hash) = signature_hash(certificate.signature_algorithm)?;
+            let tbs = der::parse(der_bytes)?.children().next(der::SEQUENCE)?.raw;
+            hash.digest(tbs)
+        }
+        // The subject key identifier, else the SHA-1 of the key.
+        KEY_IDENTIFIER => match certificate.key_id {
+            Some(id) => id.to_vec(),
+            None => Hash::Sha1.digest(&key_bits()?),
+        },
+        SUBJECT_PUBLIC_KEY_MD5_HASH => md5(&key_bits()?),
+        // The issuer's name and the serial number (little-endian, as
+        // CRYPT_INTEGER_BLOB holds it).
+        ISSUER_SERIAL_NUMBER_MD5_HASH => {
+            let serial: Vec<u8> = certificate.serial.iter().rev().copied().collect();
+            md5(&[certificate.issuer, &serial].concat())
+        }
+        SUBJECT_NAME_MD5_HASH => md5(certificate.subject),
+        ID_124 => Hash::Sha256.digest(certificate.public_key_info),
+        SIGN_HASH_CNG_ALG => {
+            let (family, hash, _) = signature_hash(certificate.signature_algorithm)?;
+            utf16(&format!("{family}/{hash}"))
+        }
+        SUBJECT_PUB_KEY_BIT_LENGTH => key_size(&certificate)?.1.to_le_bytes().to_vec(),
+        PUB_KEY_CNG_ALG_BIT_LENGTH => {
+            let (family, size) = key_size(&certificate)?;
+            utf16(&format!("{family}/{size}"))
+        }
+        _ => return None,
+    })
+}
+
+/// The property `id` of `context`: kept, else computed now (and kept).
+fn property(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u32) -> Result<Vec<u8>, Option<u32>> {
+    let key = key(ctx, context);
+    {
+        let shared = ctx.shared.borrow();
+        let state = shared.ext.get::<State>();
+        if let Some(props) = state.properties.get(&key) {
+            if let Some((_, data)) = props.present.iter().find(|(i, _)| *i == id) {
+                return Ok(data.clone());
+            }
+            if props.removed.contains(&id) {
+                return Err(None);
+            }
+        }
+    }
+    let der_bytes = context_certificate(memory, context);
+    let data = computed(&der_bytes, id).ok_or(Some(CRYPT_E_NOT_FOUND))?;
+    // The access state is answered each time and not kept.
+    if id == ACCESS_STATE {
+        return Ok(data);
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<State>().properties.entry(key).or_default().present.insert(0, (id, data.clone()));
+    if let (SHA1_HASH, Key::Object(object)) = (id, key) {
+        super::certstore::set_hashed(ctx, object);
+    }
+    Ok(data)
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
+    let a: Vec<u32> = args.iter().map(|&v| v as u32).collect();
+    Some(match name {
+        // (context, id, data, &size)
+        "CertGetCertificateContextProperty" => {
+            if a[0] == 0 || a[3] == 0 {
+                return Some(fail(ctx, E_INVALIDARG));
+            }
+            let data = match property(ctx, memory, a[0], a[1]) {
+                Ok(data) => data,
+                Err(Some(code)) => return Some(fail(ctx, code)),
+                Err(None) => return Some(0),
+            };
+            let room = memory.read_u32(a[3]).unwrap_or(0) as usize;
+            if a[2] == 0 {
+                let _ = memory.write_u32(a[3], data.len() as u32);
+                return Some(1);
+            }
+            if room < data.len() {
+                let _ = memory.write_u32(a[3], data.len() as u32);
+                return Some(fail(ctx, ERROR_MORE_DATA));
+            }
+            let _ = memory.write_bytes(a[2], &data);
+            let _ = memory.write_u32(a[3], data.len() as u32);
+            1
+        }
+        // (context, id, flags, data): a CRYPT_DATA_BLOB, NULL to remove.
+        "CertSetCertificateContextProperty" => {
+            if a[0] == 0 || NOT_BLOBS.contains(&a[1]) {
+                return Some(fail(ctx, E_INVALIDARG));
+            }
+            let data = if a[3] == 0 {
+                None
+            } else {
+                let size = memory.read_u32(a[3]).unwrap_or(0);
+                let at = memory.read_ptr(a[3] + memory.ptr_size()).unwrap_or(0) as u32;
+                Some(if size == 0 || at == 0 || size > 0x10_0000 { Vec::new() } else { memory.read_bytes(at, size as usize).unwrap_or_default() })
+            };
+            let key = key(ctx, a[0]);
+            let mut shared = ctx.shared.borrow_mut();
+            let props = shared.ext.get_mut::<State>().properties.entry(key).or_default();
+            props.present.retain(|(i, _)| *i != a[1]);
+            match data {
+                Some(data) => {
+                    props.removed.remove(&a[1]);
+                    props.present.insert(0, (a[1], data));
+                }
+                None => {
+                    props.removed.insert(a[1]);
+                }
+            }
+            1
+        }
+        // (context, previous id): the next one there, newest first.
+        "CertEnumCertificateContextProperties" => {
+            let key = key(ctx, a[0]);
+            let shared = ctx.shared.borrow();
+            let ids: Vec<u32> = shared.ext.get::<State>().properties.get(&key).map(|p| p.present.iter().map(|(i, _)| *i).collect()).unwrap_or_default();
+            let next = if a[1] == 0 { ids.first() } else { ids.iter().skip_while(|&&i| i != a[1]).nth(1) };
+            u64::from(next.copied().unwrap_or(0))
+        }
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+#[path = "certprops_tests.rs"]
+mod tests;
