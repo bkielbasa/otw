@@ -8,8 +8,8 @@
 //! the leaf's poll runs as a program's calls and waits run it.
 //!
 //! Where OTW cannot say what Windows said (a host connect that ends in the
-//! call: the test's, not the kernel's; a datagram longer than the buffer),
-//! the line OTW prints is pinned beside Windows' (`differs`). Round
+//! call: the test's, not the kernel's), the line OTW prints is pinned
+//! beside Windows' (`differs`). Round
 //! `rd1618` (`testdata/rd1618-windows.txt`, #1618): a peer's FIN behind
 //! unread data, datagrams queued behind an unread one, FD_WRITE's message
 //! after a send that would block.
@@ -1108,8 +1108,8 @@ fn wsaasyncselect_posts_a_fin_behind_unread_data_as_on_windows() {
 /// Round rd1618's datagrams: WSAEventSelect records FD_READ for each new
 /// one behind those unread, a recv that leaves some records it again, a
 /// peek does not; FIONREAD is every datagram's bytes; WSAAsyncSelect posts
-/// one FD_READ until a recv. (A datagram longer than the buffer: Windows
-/// fails the recv with WSAEMSGSIZE, OTW gives its start: `differs`.)
+/// one FD_READ until a recv. A datagram longer than the buffer fails the
+/// recv with WSAEMSGSIZE and is gone (#1665).
 #[test]
 fn datagrams_behind_an_unread_one_are_recorded_and_counted_as_on_windows() {
     if !outbound_sockets_permitted() {
@@ -1151,8 +1151,7 @@ fn datagrams_behind_an_unread_one_are_recorded_and_counted_as_on_windows() {
         p.wait_fionread(u, 10);
         p.settle();
         p.enumerate("rd-udp-short-pre", u, ev);
-        let line = rd_recv_line(&mut p, "udp-short", u, 2, 0);
-        p.differs(line, "ev-rd-udp-short ret=2 gle=0 data=he", "ev-rd-udp-short ret=-1 gle=10040");
+        rd_recv(&mut p, "udp-short", u, 2, 0);
         p.enumerate("rd-udp-short-enum", u, ev);
         rd_recv(&mut p, "udp-short-next", u, 64, 0);
         p.enumerate("rd-udp-short-next-enum", u, ev);

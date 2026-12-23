@@ -16,7 +16,12 @@
 //!   Internal 0 and InternalHigh the bytes, its event set. A reset
 //!   connection fails with ERROR_NETNAME_DELETED, then every call after.
 //! - Either way ReadFile and WriteFile write the count 0 first and leave
-//!   the last error alone when they succeed.
+//!   the last error alone when they succeed. A datagram longer than the
+//!   buffer (`bind1246.c ms1665`, #1665): of an overlapped socket the read
+//!   pends and ends STATUS_BUFFER_OVERFLOW (ERROR_MORE_DATA), as WSARecv's;
+//!   of one without overlapped I/O FALSE and ERROR_MORE_DATA at once, the
+//!   count the bytes (with an OVERLAPPED the count 0, the OVERLAPPED saying
+//!   them).
 //! - GetFileType is FILE_TYPE_PIPE, the last error left alone.
 //!   FlushFileBuffers, GetFileSize(Ex) fail with ERROR_INVALID_FUNCTION
 //!   (the outputs untouched), so does SetFilePointer of an overlapped
@@ -52,6 +57,8 @@ const ERROR_INVALID_FUNCTION: u32 = 1;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NETNAME_DELETED: u32 = 64;
 const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_MORE_DATA: u32 = 234;
+const STATUS_BUFFER_OVERFLOW: u64 = 0x8000_0005;
 pub(super) const WSA_FLAG_NO_HANDLE_INHERIT: u32 = 0x80;
 const FILE_TYPE_PIPE: u64 = 3;
 const HANDLE_FLAG_INHERIT: u32 = 1;
@@ -356,8 +363,21 @@ fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket
         let outcome = super::dispatch(ctx, memory, &ImportName::ByName(name.into()), &[socket, buffer, length, 0]);
         blocking(ctx, socket, was);
         let bytes = outcome.map(|outcome| outcome.value).unwrap_or(SOCKET_ERROR);
-        if bytes == SOCKET_ERROR && ctx.shared.borrow().ext.get::<WinSockState>().last_error == WSAECONNRESET {
+        let error = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
+        if bytes == SOCKET_ERROR && error == WSAECONNRESET {
             ctx.shared.borrow_mut().ext.get_mut::<Handles>().reset.insert(socket);
+        }
+        // A datagram longer than the buffer: ERROR_MORE_DATA, its start
+        // there; the count says it, or the OVERLAPPED does (STATUS_BUFFER_OVERFLOW,
+        // its event set) and the count stays 0 (`ms1665 sync-readfile`,
+        // `sync-readfile-ov`, #1665).
+        if read && bytes == SOCKET_ERROR && error == WSAEMSGSIZE {
+            if overlapped != 0 {
+                crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
+                crate::win32::kernel32::end_handle_io(ctx, memory, socket, overlapped, STATUS_BUFFER_OVERFLOW, length, true, false);
+            } else if count != 0 {
+                let _ = memory.write_u32(count, length);
+            }
         }
         if bytes != SOCKET_ERROR {
             if count != 0 {
@@ -459,6 +479,8 @@ fn blocking(ctx: &ApiContext, socket: u32, nonblocking: bool) -> bool {
 fn win32_error(error: u32) -> u32 {
     match error {
         WSAECONNRESET => ERROR_NETNAME_DELETED,
+        // (STATUS_BUFFER_OVERFLOW's, #1665.)
+        WSAEMSGSIZE => ERROR_MORE_DATA,
         _ => error,
     }
 }

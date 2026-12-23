@@ -12,8 +12,11 @@
 //! - Room for the sender short of 16 bytes, or a destination shorter than
 //!   16, is WSAEFAULT, Internal untouched.
 //! - Cancelled, or the socket closed under it: STATUS_CANCELLED.
-//! - WSARecvMsg writes the sender's length and the flags (0) into the
-//!   WSAMSG; of a TCP socket it is WSAEINVAL.
+//! - WSARecvMsg writes the sender's length and the flags (0; MSG_TRUNC of
+//!   a datagram longer than the buffers, `ms1665`, #1665) into the WSAMSG;
+//!   of a TCP socket it is WSAEINVAL. Without an OVERLAPPED a datagram
+//!   longer than the buffer fails with WSAEMSGSIZE, its start there and
+//!   the count said.
 //!
 //! Without an OVERLAPPED (or of a socket without overlapped I/O) they are
 //! recvfrom and sendto, a blocking receive waiting as recvfrom does; of a
@@ -31,6 +34,7 @@ const STATUS_BUFFER_OVERFLOW: u64 = 0x8000_0005;
 /// the host does not say so for an unconnected socket: #1546).
 const STATUS_PORT_UNREACHABLE: u64 = 0xC000_023F;
 const MSG_PEEK: u32 = 0x02;
+const MSG_TRUNC: u32 = 0x0100;
 
 /// A datagram receive under way.
 pub(in super::super) struct Receive {
@@ -41,6 +45,9 @@ pub(in super::super) struct Receive {
     from_length: u32,
     /// WSARecvMsg's WSAMSG (0: WSARecvFrom).
     message: u32,
+    /// Ended in the call with a datagram longer than the buffers (the
+    /// bytes put in them): it ends so at the next poll (#1665).
+    overflow: Option<u32>,
 }
 
 /// What a call was given: the socket, the buffers, the flags (WSARecvFrom:
@@ -170,6 +177,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         from: call.address,
         from_length: if call.address != 0 { call.address_length } else { 0 },
         message: call.message,
+        overflow: None,
     };
     let behind = ctx.shared.borrow().ext.find::<Ex>().is_some_and(|ex| ex.ops.iter().any(|op| op.socket == args[0] && matches!(op.kind, Kind::Receive(_))));
     if !behind {
@@ -184,10 +192,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 return error(ctx, 0, 0, count);
             }
             // Longer than the buffers: it pends all the same, and ends
-            // at once.
+            // at the next poll (after the call has unset the socket's
+            // file object, which an end without an hEvent sets, #1665).
             Tried::Done(bytes, true) => {
-                crate::win32::kernel32::end_handle_io(ctx, memory, args[0], call.overlapped, STATUS_BUFFER_OVERFLOW, bytes, false, true);
-                return error(ctx, WSA_IO_PENDING, SOCKET_ERROR, count);
+                let receive = Receive { overflow: Some(bytes), ..receive };
+                return pends(ctx, Op { socket: args[0], overlapped: call.overlapped, kind: Kind::Receive(receive) }, SOCKET_ERROR, count);
             }
         }
     }
@@ -223,7 +232,7 @@ fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, rece
         result
     };
     let (size, from) = match result {
-        Ok(got) => got,
+        Ok(got) => (got.length, got.from),
         Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Tried::Waits,
         Err(error) => return Tried::Failed(io_error_code(&error)),
     };
@@ -243,15 +252,19 @@ fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, rece
             let _ = memory.write_u32(receive.from_length, 16);
         }
     }
+    // (WSARecvMsg's flags say MSG_TRUNC of a datagram cut, #1665.)
     if receive.message != 0 {
         let (.., flags_at) = message(memory, receive.message);
-        let _ = memory.write_u32(flags_at, 0);
+        let _ = memory.write_u32(flags_at, if rest.is_empty() { 0 } else { MSG_TRUNC });
     }
     Tried::Done(bytes, !rest.is_empty())
 }
 
 /// A receive under way tried.
 pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, receive: &mut Receive) -> Step {
+    if let Some(bytes) = receive.overflow {
+        return Step::Ends(STATUS_BUFFER_OVERFLOW, bytes);
+    }
     match try_receive(ctx, memory, socket, receive) {
         Tried::Waits => Step::Waits,
         Tried::Done(bytes, longer) => Step::Ends(if longer { STATUS_BUFFER_OVERFLOW } else { 0 }, bytes),
@@ -268,6 +281,17 @@ fn receive_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, coun
     let outcome = waiting_call(ctx, memory, "recvfrom", &[call.socket, va, length, call.flags, from, from_length], 6);
     if outcome.value == SOCKET_ERROR {
         let code = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
+        // A datagram longer than the buffer: its start there and its bytes
+        // said; WSARecvMsg's flags MSG_TRUNC, WSARecvFrom's 0 (`ms1665
+        // wsarecvfrom`, `wsarecvmsg`, #1665).
+        if code == WSAEMSGSIZE {
+            if call.flags_at != 0 {
+                let _ = memory.write_u32(call.flags_at, if call.message != 0 { MSG_TRUNC } else { 0 });
+            }
+            if call.bytes != 0 {
+                let _ = memory.write_u32(call.bytes, length);
+            }
+        }
         return error(ctx, code, SOCKET_ERROR, count);
     }
     if call.flags_at != 0 {

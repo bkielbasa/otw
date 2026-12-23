@@ -26,6 +26,13 @@
 //! - WSAGetOverlappedResult of one under way: FALSE, WSA_IO_INCOMPLETE, the
 //!   count left; of one ended: the bytes, flags 0, TRUE or FALSE with the
 //!   WinSock error.
+//! - A datagram longer than the buffers (`bind1246.c ms1665`, #1665): the
+//!   receive pends even when it is there and ends STATUS_BUFFER_OVERFLOW,
+//!   its start in the buffers and their bytes in InternalHigh, the rest
+//!   gone (kept by MSG_PEEK; buffers of no room take nothing of it). The
+//!   packet says ERROR_MORE_DATA, WSAGetOverlappedResult WSAEMSGSIZE, the
+//!   flags left. Without an OVERLAPPED WSARecv fails with WSAEMSGSIZE, the
+//!   count the bytes put in.
 //!
 //! The receives under way are tried again in the leaf's poll, which every
 //! call and every wait of the process makes.
@@ -51,7 +58,6 @@ const STATUS_CONNECTION_ABORTED: u64 = 0xC000_0241;
 const STATUS_CONNECTION_REFUSED: u64 = 0xC000_0236;
 const STATUS_IO_TIMEOUT: u64 = 0xC000_00B5;
 const STATUS_BUFFER_OVERFLOW: u64 = 0x8000_0005;
-const WSAEMSGSIZE: u32 = 10040;
 
 /// A WSARecv under way.
 #[derive(Clone)]
@@ -62,6 +68,9 @@ struct Receive {
     buffers: Vec<(u32, u32)>,
     /// Its flags (MSG_PEEK).
     flags: u32,
+    /// Ended in the call with a datagram longer than its buffers (the
+    /// bytes put in them): it ends so at the next poll (#1665).
+    overflow: Option<u32>,
 }
 
 /// The process's receives under way, in the order they were made, and
@@ -77,6 +86,9 @@ enum Tried {
     Waits,
     /// Failed: the WinSock error.
     Failed(u32),
+    /// A datagram longer than the buffers: the bytes of its start put in
+    /// them (STATUS_BUFFER_OVERFLOW, #1665).
+    Overflow(u32),
 }
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
@@ -136,19 +148,52 @@ fn send_gathered(shared: &mut SharedState, memory: &mut dyn GuestMemory, socket:
     send_given(shared, socket, &bytes, count)
 }
 
+/// `bytes` put in the buffers in order (scatter): how many went.
+fn scatter(memory: &mut dyn GuestMemory, bytes: &[u8], buffers: &[(u32, u32)]) -> u32 {
+    let mut rest = bytes;
+    for &(va, length) in buffers {
+        let (piece, after) = rest.split_at((length as usize).min(rest.len()));
+        let _ = memory.write_bytes(va, piece);
+        rest = after;
+    }
+    (bytes.len() - rest.len()) as u32
+}
+
+/// The buffers' length together (16 MB at most, as `recv`'s).
+fn total(buffers: &[(u32, u32)]) -> u32 {
+    buffers.iter().map(|&(_, length)| length).fold(0, u32::saturating_add).min(16 * 1024 * 1024)
+}
+
+/// `recv` of up to `length` bytes into the buffers (scatter): its outcome,
+/// and the bytes put in them (a datagram cut, WSAEMSGSIZE: its start).
+fn recv_scattered(shared: &mut SharedState, memory: &mut dyn GuestMemory, socket: u32, buffers: &[(u32, u32)], length: u32, flags: u32, count: usize) -> (ApiOutcome, u32) {
+    let temp = shared.heap.alloc(length.max(1)).unwrap_or(0);
+    let outcome = recv(shared, memory, &[socket, temp, length, flags], count);
+    let cut = outcome.value == SOCKET_ERROR && shared.ext.get::<WinSockState>().last_error == WSAEMSGSIZE;
+    let got = if cut { length } else if outcome.value == SOCKET_ERROR { 0 } else { outcome.value };
+    let bytes = memory.read_bytes(temp, got as usize).unwrap_or_default();
+    shared.heap.free(temp);
+    (outcome, scatter(memory, &bytes, buffers))
+}
+
 /// WSASend/WSARecv(socket, WSABUF[], count, &bytes, flags (WSARecv:
 /// &flags), overlapped, routine) done at once, without overlapped I/O:
-/// `send` of the buffers together, `recv` into the first.
+/// `send` of the buffers together, `recv` into them in order. A datagram
+/// longer than them fails with WSAEMSGSIZE, its start in them and their
+/// bytes said, the flags 0 (`bind1246.c ms1665 wsarecv`, `wsarecv-two`,
+/// #1665).
 pub(super) fn gather_call(shared: &mut SharedState, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> ApiOutcome {
     let buffers = buffers(memory, args[1], args[2]);
     let outcome = if name == "WSASend" {
         send_gathered(shared, memory, args[0], &buffers, args[4], count)
     } else {
         let flags = if args[4] != 0 { memory.read_u32(args[4]).unwrap_or(0) } else { 0 };
-        let (va, length) = buffers.first().copied().unwrap_or((0, 0));
-        let outcome = recv(shared, memory, &[args[0], va, length, flags], count);
+        let (outcome, got) = recv_scattered(shared, memory, args[0], &buffers, total(&buffers), flags, count);
         if args[4] != 0 {
             let _ = memory.write_u32(args[4], 0);
+        }
+        if outcome.value == SOCKET_ERROR && shared.ext.get::<WinSockState>().last_error == WSAEMSGSIZE && args[3] != 0 {
+            let _ = memory.write_u32(args[3], got);
         }
         outcome
     };
@@ -193,11 +238,14 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
     if args[4] != 0 {
         let _ = memory.write_u32(args[4], 0);
     }
-    let receive = Receive { socket, overlapped, buffers, flags };
+    let mut receive = Receive { socket, overlapped, buffers, flags, overflow: None };
     // One made after another under way waits behind it.
     let behind = ctx.shared.borrow().ext.find::<Receives>().is_some_and(|receives| receives.0.iter().any(|r| r.socket == socket));
     if !behind {
         match try_receive(ctx, memory, &receive) {
+            // A datagram longer than the buffers: it pends all the same,
+            // and ends at the next poll (`ms1665 ov-wsarecv`, #1665).
+            Tried::Overflow(bytes) => receive.overflow = Some(bytes),
             Tried::Done(bytes) => {
                 if args[3] != 0 {
                     let _ = memory.write_u32(args[3], bytes);
@@ -219,24 +267,27 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
 }
 
 /// `recv` of what is there now, without waiting, into the receive's
-/// buffers in order. A receive of no bytes ends when there are some to
-/// read (or the connection ends).
+/// buffers in order. A stream's receive of no bytes ends when there are
+/// some to read (or the connection ends); a datagram socket's takes the
+/// next datagram, cut to nothing unless it is empty (`ms1665
+/// ov-wsarecv-zero`).
 fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, receive: &Receive) -> Tried {
     let mut shared = ctx.shared.borrow_mut();
     let Some(entry) = shared.ext.get::<WinSockState>().sockets.get(&receive.socket) else {
         return Tried::Failed(WSAENOTSOCK);
     };
     set_system_nonblocking(entry, true);
-    let total: u32 = receive.buffers.iter().map(|&(_, length)| length).fold(0, u32::saturating_add).min(16 * 1024 * 1024);
-    let (length, flags) = if total == 0 { (1, receive.flags | 0x02) } else { (total, receive.flags) }; // (MSG_PEEK)
-    let temp = shared.heap.alloc(length).unwrap_or(0);
-    let outcome = recv(&mut shared, memory, &[receive.socket, temp, length, flags], 0);
+    let datagram = matches!(entry.kind, GuestSocket::Udp(_));
+    let total = total(&receive.buffers);
+    let (length, flags) = if total == 0 && !datagram { (1, receive.flags | 0x02) } else { (total, receive.flags) }; // (MSG_PEEK)
+    let (outcome, got) = recv_scattered(&mut shared, memory, receive.socket, if total == 0 { &[] } else { &receive.buffers }, length, flags, 0);
     if let Some(entry) = shared.ext.get::<WinSockState>().sockets.get(&receive.socket) {
         set_system_nonblocking(entry, entry.nonblocking);
     }
-    let tried = if outcome.value == SOCKET_ERROR {
+    if outcome.value == SOCKET_ERROR {
         match shared.ext.get::<WinSockState>().last_error {
             WSAEWOULDBLOCK => Tried::Waits,
+            WSAEMSGSIZE => Tried::Overflow(got),
             error => {
                 if error == WSAECONNRESET {
                     shared.ext.get_mut::<Receives>().1.push(receive.socket);
@@ -244,20 +295,9 @@ fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, receive: &Receive
                 Tried::Failed(error)
             }
         }
-    } else if total == 0 {
-        Tried::Done(0)
     } else {
-        let bytes = memory.read_bytes(temp, outcome.value as usize).unwrap_or_default();
-        let mut rest = &bytes[..];
-        for &(va, length) in &receive.buffers {
-            let (piece, after) = rest.split_at((length as usize).min(rest.len()));
-            let _ = memory.write_bytes(va, piece);
-            rest = after;
-        }
-        Tried::Done(outcome.value)
-    };
-    shared.heap.free(temp);
-    tried
+        Tried::Done(got)
+    }
 }
 
 /// The NTSTATUS of a receive a WinSock error ended.
@@ -286,9 +326,14 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
             waiting.push_back(receive);
             continue;
         }
-        match try_receive(ctx, memory, &receive) {
+        let tried = match receive.overflow {
+            Some(bytes) => Tried::Overflow(bytes),
+            None => try_receive(ctx, memory, &receive),
+        };
+        match tried {
             Tried::Waits => waiting.push_back(receive),
             Tried::Done(bytes) => crate::win32::kernel32::end_handle_io(ctx, memory, receive.socket, receive.overlapped, 0, bytes, false, true),
+            Tried::Overflow(bytes) => crate::win32::kernel32::end_handle_io(ctx, memory, receive.socket, receive.overlapped, STATUS_BUFFER_OVERFLOW, bytes, false, true),
             Tried::Failed(error) => crate::win32::kernel32::end_handle_io(ctx, memory, receive.socket, receive.overlapped, status_of(error), 0, false, true),
         }
     }

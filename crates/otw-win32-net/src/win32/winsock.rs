@@ -51,6 +51,7 @@ const WSAEINVAL: u32 = 10022;
 const WSAEWOULDBLOCK: u32 = 10035;
 const WSAENOTSOCK: u32 = 10038;
 const WSAEDESTADDRREQ: u32 = 10039;
+const WSAEMSGSIZE: u32 = 10040;
 const WSAEPROTONOSUPPORT: u32 = 10043;
 const WSAEOPNOTSUPP: u32 = 10045;
 const WSAEAFNOSUPPORT: u32 = 10047;
@@ -222,30 +223,60 @@ fn accept_allowed(listener: &TcpListener, program: &str) -> io::Result<(TcpStrea
     }
 }
 
+/// A datagram received (or peeked at): the bytes put in the buffer, how
+/// long it was, and its sender.
+struct Datagram {
+    copied: usize,
+    length: usize,
+    from: SocketAddr,
+}
+
+impl Datagram {
+    /// Longer than the buffer: Windows fails the receive with WSAEMSGSIZE
+    /// (STATUS_BUFFER_OVERFLOW), the buffer holding its start, the rest
+    /// gone (`bind1246.c ms1665`, #1665).
+    fn truncated(&self) -> bool {
+        self.length > self.copied
+    }
+}
+
 /// Receive (or peek at) the next datagram the firewall lets in; others
-/// are dropped. Those held (`hold_datagrams`) come first.
-fn receive_allowed(socket: &Host<UdpSocket>, filter: &Filter, program: &str, buffer: &mut [u8], peek: bool) -> io::Result<(usize, SocketAddr)> {
+/// are dropped. Those held (`hold_datagrams`) come first. The host's
+/// sockets cut a datagram to the buffer without saying so: one shorter
+/// than the longest a datagram can be is received whole beside it.
+fn receive_allowed(socket: &Host<UdpSocket>, filter: &Filter, program: &str, buffer: &mut [u8], peek: bool) -> io::Result<Datagram> {
     {
         let mut held = socket.held();
         if let Some((data, from)) = held.front() {
-            let (n, from) = (data.len().min(buffer.len()), *from);
-            buffer[..n].copy_from_slice(&data[..n]);
+            let (copied, from) = (data.len().min(buffer.len()), *from);
+            buffer[..copied].copy_from_slice(&data[..copied]);
+            let length = data.len();
             if !peek {
                 held.pop_front();
             }
-            return Ok((n, from));
+            return Ok(Datagram { copied, length, from });
         }
     }
+    let mut whole = if buffer.len() < WHOLE { vec![0u8; WHOLE] } else { Vec::new() };
     loop {
-        let (size, from) = if peek { socket.peek_from(buffer)? } else { socket.recv_from(buffer)? };
+        let into: &mut [u8] = if whole.is_empty() { &mut *buffer } else { &mut whole };
+        let (length, from) = if peek { socket.peek_from(into)? } else { socket.recv_from(into)? };
         if datagram_allowed(program, filter, from) {
-            return Ok((size, from));
+            let copied = length.min(buffer.len());
+            if !whole.is_empty() {
+                buffer[..copied].copy_from_slice(&whole[..copied]);
+            }
+            return Ok(Datagram { copied, length, from });
         }
         if peek {
-            let _ = socket.recv_from(buffer);
+            let into: &mut [u8] = if whole.is_empty() { &mut *buffer } else { &mut whole };
+            let _ = socket.recv_from(into);
         }
     }
 }
+
+/// Room for any datagram (an IPv4 one carries at most 65,507 bytes).
+const WHOLE: usize = 65536;
 
 /// Take every datagram the host socket has now (the firewall's: others
 /// dropped) and hold it for the program, behind those held already: the
@@ -254,7 +285,7 @@ fn receive_allowed(socket: &Host<UdpSocket>, filter: &Filter, program: &str, buf
 /// must not wait (non-blocking on the host). The datagrams held, and their
 /// bytes.
 fn hold_datagrams(socket: &Host<UdpSocket>, filter: &Filter, program: &str) -> (usize, usize) {
-    let mut buffer = vec![0u8; 65536];
+    let mut buffer = vec![0u8; WHOLE];
     let mut held = socket.held();
     while let Ok((size, from)) = socket.recv_from(&mut buffer) {
         if datagram_allowed(program, filter, from) {
@@ -1592,14 +1623,19 @@ fn recv(
             } else {
                 stream.read(&mut buffer)
             }
+            .map(|read| (read, false))
         }
-        GuestSocket::Udp(socket) => receive_allowed(socket, &view, &state.program, &mut buffer, peek).map(|(size, _)| size),
+        GuestSocket::Udp(socket) => receive_allowed(socket, &view, &state.program, &mut buffer, peek).map(|got| (got.copied, got.truncated())),
         _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTCONN, count),
     };
     match result {
-        Ok(read) => {
+        Ok((read, truncated)) => {
             if memory.write_bytes(args[1], &buffer[..read]).is_none() {
                 return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
+            }
+            // (The buffer holds the datagram's start, #1665.)
+            if truncated {
+                return fail(shared.ext.get_mut::<WinSockState>(), WSAEMSGSIZE, count);
             }
             ok(shared.ext.get_mut::<WinSockState>(), read as u32, count)
         }
@@ -1695,11 +1731,11 @@ fn recvfrom(
     let view = entry_view(entry);
     let result = match &mut entry.kind {
         GuestSocket::Udp(socket) => receive_allowed(socket, &view, &state.program, &mut buffer, peek)
-            .map(|(size, address)| (size, Some(address))),
-        GuestSocket::TcpStream(stream) => stream.read(&mut buffer).map(|size| (size, None)),
+            .map(|got| (got.copied, Some(got.from), got.truncated())),
+        GuestSocket::TcpStream(stream) => stream.read(&mut buffer).map(|size| (size, None, false)),
         _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTCONN, count),
     };
-    let (read, address) = match result {
+    let (read, address, truncated) = match result {
         Ok(value) => value,
         Err(error) => return io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
     };
@@ -1711,6 +1747,10 @@ fn recvfrom(
             let _ = write_sockaddr(memory, args[4], address);
             let _ = memory.write_u32(args[5], 16);
         }
+    }
+    // (Its start and its sender written, #1665.)
+    if truncated {
+        return fail(shared.ext.get_mut::<WinSockState>(), WSAEMSGSIZE, count);
     }
     ok(shared.ext.get_mut::<WinSockState>(), read as u32, count)
 }
@@ -2005,6 +2045,9 @@ mod overlapped_tests;
 mod ports_tests;
 #[cfg(test)]
 mod bound_connect_tests;
+#[cfg(test)]
+#[path = "winsock/msgsize_tests.rs"]
+mod msgsize_tests;
 
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,133 @@
+ms-start recvmsg=1
+ms-recv ret=-1 gle=10040 n=0xdead fl=0x0 buf=he......
+ms-recv-next ret=5 gle=0 data=world
+ms-recv-nb ret=-1 gle=10040 n=0xdead fl=0x0 buf=he......
+ms-recv-nb-next ret=5 gle=0 data=world
+ms-recv-wait ret=-1 gle=10040 n=0xdead fl=0x0 buf=he......
+ms-recv-wait-next ret=5 gle=0 data=world
+ms-recv-peek ret=-1 gle=10040 n=0xdead fl=0x0 buf=he......
+ms-recv-peek2 ret=-1 gle=10040 n=0xdead fl=0x0 buf=he......
+ms-recv-peek-next ret=5 gle=0 data=hello
+ms-recv-zero ret=-1 gle=10040 n=0xdead fl=0x0 buf=........
+ms-recv-zero-next ret=5 gle=0 data=world
+ms-recv-empty-zero ret=0 gle=0 n=0xdead fl=0x0 buf=........
+ms-recv-empty-zero-next ret=5 gle=0 data=world
+ms-recv-empty ret=0 gle=0 n=0xdead fl=0x0 buf=........
+ms-recv-empty-next none
+ms-recv-big ret=-1 gle=10040 start=1
+ms-recv-big-next none
+ms-recvfrom ret=-1 gle=10040 n=0xdead fl=0x0 buf=he......
+ms-recvfrom-from family=0x2 port=set len=16
+ms-recvfrom-next ret=5 gle=0 data=world
+ms-wsarecv ret=-1 gle=10040 n=0x2 fl=0x0 buf=he......
+ms-wsarecv-next ret=5 gle=0 data=world
+ms-wsarecv-partial ret=-1 gle=10040 n=0x2 fl=0x0 buf=he......
+ms-wsarecv-partial-next ret=5 gle=0 data=world
+ms-wsarecv-peek ret=-1 gle=10040 n=0x2 fl=0x0 buf=he......
+ms-wsarecv-peek-next ret=5 gle=0 data=hello
+ms-wsarecv-two ret=-1 gle=10040 n=0x4 fl=0x0 buf=he..ll..
+ms-wsarecv-two-next ret=5 gle=0 data=world
+ms-wsarecvfrom ret=-1 gle=10040 n=0x2 fl=0x0 buf=he......
+ms-wsarecvfrom-from family=0x2 port=set len=16
+ms-wsarecvfrom-next ret=5 gle=0 data=world
+ms-wsarecvmsg ret=-1 gle=10040 n=0x2 fl=0x100 buf=he......
+ms-wsarecvmsg-from family=0x2 namelen=16
+ms-wsarecvmsg-next ret=5 gle=0 data=world
+ms-ov-wsarecv ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-ov-wsarecv-end event=0 internal=0x80000005 high=2 wait=258
+ms-ov-wsarecv-gor ret=0 gle=234 n=0x2
+ms-ov-wsarecv-wgor ret=0 gle=10040 n=0x2 fl=0x77
+ms-ov-wsarecv-next ret=5 gle=0 data=world
+ms-ov-wsarecv-later ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-ov-wsarecv-later-end event=0 internal=0x80000005 high=2 wait=258
+ms-ov-wsarecv-later-gor ret=0 gle=234 n=0x2
+ms-ov-wsarecv-later-wgor ret=0 gle=10040 n=0x2 fl=0x77
+ms-ov-wsarecv-later-next ret=5 gle=0 data=world
+ms-ov-wsarecv-noevent ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-ov-wsarecv-noevent-end event=999 internal=0x80000005 high=2 wait=0
+ms-ov-wsarecv-noevent-gor ret=0 gle=234 n=0x2
+ms-ov-wsarecv-noevent-wgor ret=0 gle=10040 n=0x2 fl=0x77
+ms-ov-wsarecv-noevent-next ret=5 gle=0 data=world
+ms-ov-wsarecv-peek ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-ov-wsarecv-peek-end event=0 internal=0x80000005 high=2 wait=258
+ms-ov-wsarecv-peek-gor ret=0 gle=234 n=0x2
+ms-ov-wsarecv-peek-wgor ret=0 gle=10040 n=0x2 fl=0x77
+ms-ov-wsarecv-peek-next ret=5 gle=0 data=hello
+ms-ov-wsarecv-zero ret=-1 gle=997 n=0xdead fl=0x0 buf=........
+ms-ov-wsarecv-zero-end event=0 internal=0x80000005 high=0 wait=258
+ms-ov-wsarecv-zero-gor ret=0 gle=234 n=0x0
+ms-ov-wsarecv-zero-wgor ret=0 gle=10040 n=0x0 fl=0x77
+ms-ov-wsarecv-zero-next ret=5 gle=0 data=world
+ms-ov-readfile-wait before=258 after=258
+ms-ov-readfile ret=0 gle=997 n=0x0 fl=0x0 buf=he......
+ms-ov-readfile-end event=0 internal=0x80000005 high=2 wait=258
+ms-ov-readfile-gor ret=0 gle=234 n=0x2
+ms-ov-readfile-wgor ret=0 gle=10040 n=0x2 fl=0x77
+ms-ov-readfile-next ret=5 gle=0 data=world
+ms-ov-readfile-later ret=0 gle=997 n=0x0 fl=0x0 buf=he......
+ms-ov-readfile-later-end event=0 internal=0x80000005 high=2 wait=258
+ms-ov-readfile-later-gor ret=0 gle=234 n=0x2
+ms-ov-readfile-later-wgor ret=0 gle=10040 n=0x2 fl=0x77
+ms-ov-readfile-later-next ret=5 gle=0 data=world
+ms-ov-readfile-noevent ret=0 gle=997 n=0x0 fl=0x0 buf=he......
+ms-ov-readfile-noevent-end event=999 internal=0x80000005 high=2 wait=0
+ms-ov-readfile-noevent-gor ret=0 gle=234 n=0x2
+ms-ov-readfile-noevent-wgor ret=0 gle=10040 n=0x2 fl=0x77
+ms-ov-readfile-noevent-next ret=5 gle=0 data=world
+ms-ov-wsarecvfrom ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-ov-wsarecvfrom-end event=0 internal=0x80000005 high=2 wait=258
+ms-ov-wsarecvfrom-gor ret=0 gle=234 n=0x2
+ms-ov-wsarecvfrom-wgor ret=0 gle=10040 n=0x2 fl=0x77
+ms-ov-wsarecvfrom-from family=0x2 len=16
+ms-ov-wsarecvfrom-next ret=5 gle=0 data=world
+ms-ov-wsarecvmsg ret=-1 gle=997 n=0xdead fl=0x100 buf=he......
+ms-ov-wsarecvmsg-end event=0 internal=0x80000005 high=2 wait=258
+ms-ov-wsarecvmsg-gor ret=0 gle=234 n=0x2
+ms-ov-wsarecvmsg-wgor ret=0 gle=10040 n=0x2 fl=0x77
+ms-ov-wsarecvmsg-msg flags=0x100 namelen=16
+ms-ov-wsarecvmsg-next ret=5 gle=0 data=world
+ms-ov-routine ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-ov-routine-ran calls=1 err=10040 bytes=2 flags=0x0 internal=0x80000005
+ms-ov-routine-next ret=5 gle=0 data=world
+ms-ov-routine-from-later ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-ov-routine-from-later-ran calls=1 err=10040 bytes=2 flags=0x0 internal=0x80000005
+ms-ov-routine-from-later-next ret=5 gle=0 data=world
+ms-port-wsarecv ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-port-wsarecv-port ret=0 gle=234 n=0x2 key=77 ov=same internal=0x80000005
+ms-port-wsarecv-port2 ret=0 gle=258
+ms-port-wsarecv-next ret=5 gle=0 data=world
+ms-port-wsarecvfrom ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-port-wsarecvfrom-port ret=0 gle=234 n=0x2 key=77 ov=same internal=0x80000005
+ms-port-wsarecvfrom-port2 ret=0 gle=258
+ms-port-wsarecvfrom-next ret=5 gle=0 data=world
+ms-port-readfile ret=-1 gle=997 n=0x0 fl=0x0 buf=he......
+ms-port-readfile-port ret=0 gle=234 n=0x2 key=77 ov=same internal=0x80000005
+ms-port-readfile-port2 ret=0 gle=258
+ms-port-readfile-next ret=5 gle=0 data=world
+ms-sync-readfile ret=0 gle=234 n=0x2 fl=0x0 buf=he......
+ms-sync-readfile-next ret=5 gle=0 data=world
+ms-sync-readfile-ov ret=0 gle=234 n=0x0 fl=0x0 buf=he......
+ms-sync-readfile-ov-end event=0 internal=0x80000005 high=2
+ms-sync-readfile-ov-next ret=5 gle=0 data=world
+ms-sync-wsarecv-ov ret=-1 gle=997 n=0xdead fl=0x0 buf=he......
+ms-sync-wsarecv-ov-end event=0 internal=0x80000005 high=2
+ms-sync-wsarecv-ov-next ret=5 gle=0 data=world
+ms-wf-fresh wait=258
+ms-wf-event-done-set before=0 ret=1 gle=0 after=258 n=2 internal=0x0 high=2
+ms-wf-noevent-done-set before=0 ret=1 gle=0 after=0 n=2 internal=0x0 high=2
+ms-wf-event-done-unset before=258 ret=1 gle=0 after=258 n=2 internal=0x0 high=2
+ms-wf-noevent-done-unset before=258 ret=1 gle=0 after=0 n=2 internal=0x0 high=2
+ms-wf-wsasend-noevent-done-unset before=258 ret=0 gle=0 after=258 n=2 internal=0x0 high=2
+ms-wf-pend-event first before=0 ret=1 gle=0 after=258 n=all second before=258 ret=0 gle=997 after=258 internal=0x103
+ms-wf-pend-event-later wait=258 internal=0x103
+ms-wf-pend-event-ended wait=258 internal=0x0 high=all event=0
+sd-ms-wf-read got=want bad=0
+ms-wf-pend-noevent first before=0 ret=1 gle=0 after=258 n=all second before=258 ret=0 gle=997 after=258 internal=0x103
+ms-wf-pend-noevent-later wait=258 internal=0x103
+ms-wf-pend-noevent-ended wait=0 internal=0x0 high=all event=999
+sd-ms-wf-read got=want bad=0
+ms-wf-wsasend-pend-noevent first before=0 ret=1 gle=0 after=258 n=all second before=258 ret=-1 gle=997 after=258 internal=0x103
+ms-wf-wsasend-pend-noevent-later wait=258 internal=0x103
+ms-wf-wsasend-pend-noevent-ended wait=0 internal=0x0 high=all event=999
+sd-ms-wf-read got=want bad=0
+ms-done

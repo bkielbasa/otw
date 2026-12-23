@@ -1658,6 +1658,7 @@ static void ev1594(void);
 static void sd1620(void);
 static void tf1646(void);
 static void rd1618(void);
+static void ms1665(void);
 
 int main(int argc, char **argv)
 {
@@ -1700,6 +1701,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "rd1618")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         rd1618();
+        return 0;
+    }
+    /* (`bind1246 ms1665`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "ms1665")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        ms1665();
         return 0;
     }
     if (argc > 1)
@@ -6221,4 +6228,696 @@ static void rd1618(void)
     rd_cancelled();
     DestroyWindow(g_evw);
     printf("ev-rd-done\n");
+}
+
+/* Round ms1665 (#1665, #1597): a datagram longer than the buffer, and
+ * WriteFile's effect on a socket's file object. `bind1246 ms1665` runs
+ * this round alone; it is not in the full run.
+ *
+ * Datagrams: UDP sockets of ev_udp's (`u` the receiver, made by `socket`,
+ * so overlapped; `v` the sender), "hello" then "world" sent before each
+ * call (5 bytes each) and a buffer of 2 asked. Lines "ms-LABEL ret= gle=
+ * n= fl= buf=" (n and fl as the call left them, 0xdead and the flags given
+ * otherwise; buf the 8 bytes of the buffer, '.' those not written), then
+ * "ms-LABEL-next ..." the datagram a recv of 64 gets next (or none).
+ * Overlapped ones: "ms-LABEL-end event= internal= high= wait=" (wait: the
+ * socket's handle), "ms-LABEL-gor" GetOverlappedResult, "ms-LABEL-wgor"
+ * WSAGetOverlappedResult (its flags given as 0x77), "ms-LABEL-port"
+ * GetQueuedCompletionStatus.
+ *
+ * WriteFile: a loopback TCP pair of sd_pair's (`s` made by `socket`),
+ * lines "ms-wf-LABEL before= ret= gle= after=" (the waits on `s` before
+ * and after the call: 0 set, 258 not). */
+static SOCKET ms_u, ms_v;
+static struct sockaddr_in ms_ua;
+static char ms_buf[8];
+static LPFN_WSARECVMSG ms_recvmsg;
+static DWORD ms_rt_err, ms_rt_bytes, ms_rt_flags;
+static int ms_rt_calls;
+
+static void ms_fill(void)
+{
+    memset(ms_buf, '.', sizeof ms_buf);
+}
+
+static void ms_send(struct sockaddr_in *to, const char *text)
+{
+    sendto(ms_v, text, (int)strlen(text), 0, (struct sockaddr *)to, sizeof *to);
+}
+
+static void ms_two(struct sockaddr_in *to)
+{
+    ms_send(to, "hello");
+    ms_send(to, "world");
+    Sleep(100);
+}
+
+static void ms_show(const char *label, int r, int gle, DWORD n, DWORD fl)
+{
+    printf("ms-%s ret=%d gle=%d n=0x%lx fl=0x%lx buf=%.8s\n", label, r, gle, (unsigned long)n, (unsigned long)fl, ms_buf);
+}
+
+/* The next datagram (within 300 ms), then drop any left. */
+static void ms_next(const char *label, SOCKET s)
+{
+    fd_set r;
+    struct timeval tv = {0, 300000}, none = {0, 0};
+    char buf[64];
+    int n;
+    FD_ZERO(&r);
+    FD_SET(s, &r);
+    if (select(0, &r, NULL, NULL, &tv) != 1) {
+        printf("ms-%s-next none\n", label);
+        return;
+    }
+    n = recv(s, buf, sizeof buf, 0);
+    printf("ms-%s-next ret=%d gle=%d data=%.*s\n", label, n, n < 0 ? WSAGetLastError() : 0, n > 0 ? n : 0, buf);
+    for (;;) {
+        FD_ZERO(&r);
+        FD_SET(s, &r);
+        if (select(0, &r, NULL, NULL, &none) != 1)
+            break;
+        recv(s, buf, sizeof buf, 0);
+    }
+}
+
+static void ms_end(const char *label, SOCKET s, OVERLAPPED *ov)
+{
+    DWORD n = 0xdead, fl = 0x77;
+    BOOL ok;
+    if (ov->hEvent)
+        WaitForSingleObject(ov->hEvent, 1000);
+    else
+        Sleep(300);
+    printf("ms-%s-end event=%lu internal=0x%lx high=%lu wait=%lu\n", label, ov->hEvent ? WaitForSingleObject(ov->hEvent, 0) : 999,
+           (unsigned long)ov->Internal, (unsigned long)ov->InternalHigh, d_w(s));
+    ok = GetOverlappedResult((HANDLE)s, ov, &n, FALSE);
+    printf("ms-%s-gor ret=%d gle=%lu n=0x%lx\n", label, ok, ok ? 0 : GetLastError(), (unsigned long)n);
+    n = 0xdead;
+    ok = WSAGetOverlappedResult(s, ov, &n, FALSE, &fl);
+    printf("ms-%s-wgor ret=%d gle=%d n=0x%lx fl=0x%lx\n", label, ok, ok ? 0 : WSAGetLastError(), (unsigned long)n, (unsigned long)fl);
+}
+
+static void CALLBACK ms_routine(DWORD err, DWORD bytes, LPWSAOVERLAPPED ov, DWORD flags)
+{
+    (void)ov;
+    ms_rt_err = err;
+    ms_rt_bytes = bytes;
+    ms_rt_flags = flags;
+    ms_rt_calls++;
+}
+
+static DWORD WINAPI ms_later(LPVOID p)
+{
+    Sleep(200);
+    ms_two((struct sockaddr_in *)p);
+    return 0;
+}
+
+/* recv, recvfrom, WSARecv, WSARecvFrom and WSARecvMsg without an
+ * OVERLAPPED. */
+static void ms_calls(void)
+{
+    SOCKET u = ms_u;
+    struct sockaddr_in from;
+    int r, flen;
+    u_long one = 1, zero = 0;
+    WSABUF wb[2];
+    DWORD n, fl;
+    WSAMSG m;
+    HANDLE t;
+    char big[2000], pat[1500];
+    int i, same;
+
+    ms_two(&ms_ua);
+    ms_fill();
+    r = recv(u, ms_buf, 2, 0);
+    ms_show("recv", r, r < 0 ? WSAGetLastError() : 0, 0xdead, 0);
+    ms_next("recv", u);
+
+    ioctlsocket(u, FIONBIO, &one);
+    ms_two(&ms_ua);
+    ms_fill();
+    r = recv(u, ms_buf, 2, 0);
+    ms_show("recv-nb", r, r < 0 ? WSAGetLastError() : 0, 0xdead, 0);
+    ms_next("recv-nb", u);
+    ioctlsocket(u, FIONBIO, &zero);
+
+    t = CreateThread(NULL, 0, ms_later, &ms_ua, 0, NULL);
+    ms_fill();
+    r = recv(u, ms_buf, 2, 0);
+    ms_show("recv-wait", r, r < 0 ? WSAGetLastError() : 0, 0xdead, 0);
+    WaitForSingleObject(t, 5000);
+    CloseHandle(t);
+    ms_next("recv-wait", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    r = recv(u, ms_buf, 2, MSG_PEEK);
+    ms_show("recv-peek", r, r < 0 ? WSAGetLastError() : 0, 0xdead, 0);
+    ms_fill();
+    r = recv(u, ms_buf, 2, MSG_PEEK);
+    ms_show("recv-peek2", r, r < 0 ? WSAGetLastError() : 0, 0xdead, 0);
+    ms_next("recv-peek", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    r = recv(u, ms_buf, 0, 0);
+    ms_show("recv-zero", r, r < 0 ? WSAGetLastError() : 0, 0xdead, 0);
+    ms_next("recv-zero", u);
+
+    ms_send(&ms_ua, "");
+    ms_send(&ms_ua, "world");
+    Sleep(100);
+    ms_fill();
+    r = recv(u, ms_buf, 0, 0);
+    ms_show("recv-empty-zero", r, r < 0 ? WSAGetLastError() : 0, 0xdead, 0);
+    ms_next("recv-empty-zero", u);
+
+    ms_send(&ms_ua, "");
+    Sleep(100);
+    ms_fill();
+    r = recv(u, ms_buf, 2, 0);
+    ms_show("recv-empty", r, r < 0 ? WSAGetLastError() : 0, 0xdead, 0);
+    ms_next("recv-empty", u);
+
+    for (i = 0; i < (int)sizeof pat; i++)
+        pat[i] = (char)(i * 7 + 1);
+    sendto(ms_v, pat, sizeof pat, 0, (struct sockaddr *)&ms_ua, sizeof ms_ua);
+    Sleep(100);
+    memset(big, 0, sizeof big);
+    r = recv(u, big, 1000, 0);
+    same = memcmp(big, pat, 1000) == 0 && big[1000] == 0;
+    printf("ms-recv-big ret=%d gle=%d start=%d\n", r, r < 0 ? WSAGetLastError() : 0, same);
+    ms_next("recv-big", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    memset(&from, 0x77, sizeof from);
+    flen = sizeof from;
+    r = recvfrom(u, ms_buf, 2, 0, (struct sockaddr *)&from, &flen);
+    ms_show("recvfrom", r, r < 0 ? WSAGetLastError() : 0, 0xdead, 0);
+    printf("ms-recvfrom-from family=0x%x port=%s len=%d\n", from.sin_family, from.sin_port == 0x7777 ? "left" : "set", flen);
+    ms_next("recvfrom", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    wb[0].buf = ms_buf;
+    wb[0].len = 2;
+    n = 0xdead;
+    fl = 0;
+    r = WSARecv(u, wb, 1, &n, &fl, NULL, NULL);
+    ms_show("wsarecv", r, r ? WSAGetLastError() : 0, n, fl);
+    ms_next("wsarecv", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    n = 0xdead;
+    fl = MSG_PARTIAL;
+    r = WSARecv(u, wb, 1, &n, &fl, NULL, NULL);
+    ms_show("wsarecv-partial", r, r ? WSAGetLastError() : 0, n, fl);
+    ms_next("wsarecv-partial", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    n = 0xdead;
+    fl = MSG_PEEK;
+    r = WSARecv(u, wb, 1, &n, &fl, NULL, NULL);
+    ms_show("wsarecv-peek", r, r ? WSAGetLastError() : 0, n, fl);
+    ms_next("wsarecv-peek", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    wb[1].buf = ms_buf + 4;
+    wb[1].len = 2;
+    n = 0xdead;
+    fl = 0;
+    r = WSARecv(u, wb, 2, &n, &fl, NULL, NULL);
+    ms_show("wsarecv-two", r, r ? WSAGetLastError() : 0, n, fl);
+    ms_next("wsarecv-two", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    n = 0xdead;
+    fl = 0;
+    memset(&from, 0x77, sizeof from);
+    flen = sizeof from;
+    r = WSARecvFrom(u, wb, 1, &n, &fl, (struct sockaddr *)&from, &flen, NULL, NULL);
+    ms_show("wsarecvfrom", r, r ? WSAGetLastError() : 0, n, fl);
+    printf("ms-wsarecvfrom-from family=0x%x port=%s len=%d\n", from.sin_family, from.sin_port == 0x7777 ? "left" : "set", flen);
+    ms_next("wsarecvfrom", u);
+
+    if (ms_recvmsg) {
+        ms_two(&ms_ua);
+        ms_fill();
+        memset(&from, 0x77, sizeof from);
+        ZeroMemory(&m, sizeof m);
+        m.name = (LPSOCKADDR)&from;
+        m.namelen = sizeof from;
+        m.lpBuffers = wb;
+        m.dwBufferCount = 1;
+        m.dwFlags = 0;
+        n = 0xdead;
+        r = ms_recvmsg(u, &m, &n, NULL, NULL);
+        ms_show("wsarecvmsg", r, r ? WSAGetLastError() : 0, n, m.dwFlags);
+        printf("ms-wsarecvmsg-from family=0x%x namelen=%d\n", from.sin_family, m.namelen);
+        ms_next("wsarecvmsg", u);
+    }
+}
+
+/* Overlapped WSARecv, ReadFile, WSARecvFrom and WSARecvMsg of `u`. */
+static void ms_overlapped(void)
+{
+    SOCKET u = ms_u;
+    OVERLAPPED ov;
+    HANDLE ev = CreateEventA(NULL, TRUE, FALSE, NULL);
+    WSABUF wb;
+    DWORD n, fl;
+    WSAMSG m;
+    struct sockaddr_in from;
+    int r, flen, gle;
+    BOOL ok;
+    DWORD before;
+
+    wb.buf = ms_buf;
+    wb.len = 2;
+
+    ms_two(&ms_ua);
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    n = 0xdead;
+    fl = 0;
+    r = WSARecv(u, &wb, 1, &n, &fl, &ov, NULL);
+    gle = r ? WSAGetLastError() : 0;
+    ms_show("ov-wsarecv", r, gle, n, fl);
+    ms_end("ov-wsarecv", u, &ov);
+    ms_next("ov-wsarecv", u);
+
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    n = 0xdead;
+    fl = 0;
+    r = WSARecv(u, &wb, 1, &n, &fl, &ov, NULL);
+    gle = r ? WSAGetLastError() : 0;
+    ms_two(&ms_ua);
+    ms_show("ov-wsarecv-later", r, gle, n, fl);
+    ms_end("ov-wsarecv-later", u, &ov);
+    ms_next("ov-wsarecv-later", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    n = 0xdead;
+    fl = 0;
+    r = WSARecv(u, &wb, 1, &n, &fl, &ov, NULL);
+    gle = r ? WSAGetLastError() : 0;
+    ms_show("ov-wsarecv-noevent", r, gle, n, fl);
+    ms_end("ov-wsarecv-noevent", u, &ov);
+    ms_next("ov-wsarecv-noevent", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    n = 0xdead;
+    fl = MSG_PEEK;
+    r = WSARecv(u, &wb, 1, &n, &fl, &ov, NULL);
+    gle = r ? WSAGetLastError() : 0;
+    ms_show("ov-wsarecv-peek", r, gle, n, fl);
+    ms_end("ov-wsarecv-peek", u, &ov);
+    ms_next("ov-wsarecv-peek", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    wb.len = 0;
+    n = 0xdead;
+    fl = 0;
+    r = WSARecv(u, &wb, 1, &n, &fl, &ov, NULL);
+    gle = r ? WSAGetLastError() : 0;
+    wb.len = 2;
+    ms_show("ov-wsarecv-zero", r, gle, n, fl);
+    ms_end("ov-wsarecv-zero", u, &ov);
+    ms_next("ov-wsarecv-zero", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    n = 0xdead;
+    before = d_w(u);
+    ok = ReadFile((HANDLE)u, ms_buf, 2, &n, &ov);
+    gle = ok ? 0 : (int)GetLastError();
+    printf("ms-ov-readfile-wait before=%lu after=%lu\n", before, d_w(u));
+    ms_show("ov-readfile", ok, gle, n, 0);
+    ms_end("ov-readfile", u, &ov);
+    ms_next("ov-readfile", u);
+
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    n = 0xdead;
+    ok = ReadFile((HANDLE)u, ms_buf, 2, &n, &ov);
+    gle = ok ? 0 : (int)GetLastError();
+    ms_two(&ms_ua);
+    ms_show("ov-readfile-later", ok, gle, n, 0);
+    ms_end("ov-readfile-later", u, &ov);
+    ms_next("ov-readfile-later", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    n = 0xdead;
+    ok = ReadFile((HANDLE)u, ms_buf, 2, &n, &ov);
+    gle = ok ? 0 : (int)GetLastError();
+    ms_show("ov-readfile-noevent", ok, gle, n, 0);
+    ms_end("ov-readfile-noevent", u, &ov);
+    ms_next("ov-readfile-noevent", u);
+
+    ms_two(&ms_ua);
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    n = 0xdead;
+    fl = 0;
+    memset(&from, 0x77, sizeof from);
+    flen = sizeof from;
+    r = WSARecvFrom(u, &wb, 1, &n, &fl, (struct sockaddr *)&from, &flen, &ov, NULL);
+    gle = r ? WSAGetLastError() : 0;
+    ms_show("ov-wsarecvfrom", r, gle, n, fl);
+    ms_end("ov-wsarecvfrom", u, &ov);
+    printf("ms-ov-wsarecvfrom-from family=0x%x len=%d\n", from.sin_family, flen);
+    ms_next("ov-wsarecvfrom", u);
+
+    if (ms_recvmsg) {
+        ms_two(&ms_ua);
+        ms_fill();
+        ZeroMemory(&ov, sizeof ov);
+        ov.hEvent = ev;
+        memset(&from, 0x77, sizeof from);
+        ZeroMemory(&m, sizeof m);
+        m.name = (LPSOCKADDR)&from;
+        m.namelen = sizeof from;
+        m.lpBuffers = &wb;
+        m.dwBufferCount = 1;
+        n = 0xdead;
+        r = ms_recvmsg(u, &m, &n, &ov, NULL);
+        gle = r ? WSAGetLastError() : 0;
+        ms_show("ov-wsarecvmsg", r, gle, n, m.dwFlags);
+        ms_end("ov-wsarecvmsg", u, &ov);
+        printf("ms-ov-wsarecvmsg-msg flags=0x%lx namelen=%d\n", (unsigned long)m.dwFlags, m.namelen);
+        ms_next("ov-wsarecvmsg", u);
+    }
+
+    /* With a completion routine. */
+    ms_two(&ms_ua);
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    n = 0xdead;
+    fl = 0;
+    ms_rt_calls = 0;
+    r = WSARecv(u, &wb, 1, &n, &fl, &ov, ms_routine);
+    gle = r ? WSAGetLastError() : 0;
+    ms_show("ov-routine", r, gle, n, fl);
+    SleepEx(500, TRUE);
+    printf("ms-ov-routine-ran calls=%d err=%lu bytes=%lu flags=0x%lx internal=0x%lx\n", ms_rt_calls, ms_rt_err, ms_rt_bytes, ms_rt_flags,
+           (unsigned long)ov.Internal);
+    ms_next("ov-routine", u);
+
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    n = 0xdead;
+    fl = 0;
+    ms_rt_calls = 0;
+    r = WSARecvFrom(u, &wb, 1, &n, &fl, NULL, NULL, &ov, ms_routine);
+    gle = r ? WSAGetLastError() : 0;
+    ms_two(&ms_ua);
+    ms_show("ov-routine-from-later", r, gle, n, fl);
+    SleepEx(500, TRUE);
+    printf("ms-ov-routine-from-later-ran calls=%d err=%lu bytes=%lu flags=0x%lx internal=0x%lx\n", ms_rt_calls, ms_rt_err, ms_rt_bytes,
+           ms_rt_flags, (unsigned long)ov.Internal);
+    ms_next("ov-routine-from-later", u);
+    CloseHandle(ev);
+}
+
+static void ms_port_one(const char *label, SOCKET p, struct sockaddr_in *pa, HANDLE port, int kind)
+{
+    OVERLAPPED ov, *got = NULL;
+    WSABUF wb;
+    DWORD n = 0xdead, fl = 0, pn = 0xdead;
+    ULONG_PTR key = 0;
+    BOOL ok;
+    int r, gle;
+    wb.buf = ms_buf;
+    wb.len = 2;
+    ms_two(pa);
+    ms_fill();
+    ZeroMemory(&ov, sizeof ov);
+    if (kind == 0)
+        r = WSARecv(p, &wb, 1, &n, &fl, &ov, NULL);
+    else if (kind == 1)
+        r = WSARecvFrom(p, &wb, 1, &n, &fl, NULL, NULL, &ov, NULL);
+    else
+        r = ReadFile((HANDLE)p, ms_buf, 2, &n, &ov) ? 0 : -1;
+    gle = r ? (kind == 2 ? (int)GetLastError() : WSAGetLastError()) : 0;
+    ms_show(label, r, gle, n, fl);
+    ok = GetQueuedCompletionStatus(port, &pn, &key, &got, 1000);
+    printf("ms-%s-port ret=%d gle=%lu n=0x%lx key=%lu ov=%s internal=0x%lx\n", label, ok, ok ? 0 : GetLastError(), (unsigned long)pn,
+           (unsigned long)key, got == &ov ? "same" : got ? "other" : "none", (unsigned long)ov.Internal);
+    ok = GetQueuedCompletionStatus(port, &pn, &key, &got, 0);
+    printf("ms-%s-port2 ret=%d gle=%lu\n", label, ok, ok ? 0 : GetLastError());
+    ms_next(label, p);
+}
+
+static void ms_ports(void)
+{
+    struct sockaddr_in pa;
+    SOCKET p = ev_udp(&pa);
+    HANDLE port = CreateIoCompletionPort((HANDLE)p, NULL, 77, 0);
+    ms_port_one("port-wsarecv", p, &pa, port, 0);
+    ms_port_one("port-wsarecvfrom", p, &pa, port, 1);
+    ms_port_one("port-readfile", p, &pa, port, 2);
+    closesocket(p);
+    CloseHandle(port);
+}
+
+/* A UDP socket made without overlapped I/O: ReadFile with and without an
+ * OVERLAPPED, WSARecv. */
+static void ms_synchronous(void)
+{
+    struct sockaddr_in wa;
+    SOCKET w = WSASocketA(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, 0);
+    int len = sizeof wa, r;
+    DWORD n, fl;
+    OVERLAPPED ov;
+    WSABUF wb;
+    BOOL ok;
+    HANDLE ev = CreateEventA(NULL, TRUE, FALSE, NULL);
+    ZeroMemory(&wa, sizeof wa);
+    wa.sin_family = AF_INET;
+    wa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(w, (struct sockaddr *)&wa, sizeof wa);
+    getsockname(w, (struct sockaddr *)&wa, &len);
+
+    ms_two(&wa);
+    ms_fill();
+    n = 0xdead;
+    ok = ReadFile((HANDLE)w, ms_buf, 2, &n, NULL);
+    ms_show("sync-readfile", ok, ok ? 0 : (int)GetLastError(), n, 0);
+    ms_next("sync-readfile", w);
+
+    ms_two(&wa);
+    ms_fill();
+    n = 0xdead;
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    ok = ReadFile((HANDLE)w, ms_buf, 2, &n, &ov);
+    ms_show("sync-readfile-ov", ok, ok ? 0 : (int)GetLastError(), n, 0);
+    printf("ms-sync-readfile-ov-end event=%lu internal=0x%lx high=%lu\n", WaitForSingleObject(ev, 0), (unsigned long)ov.Internal,
+           (unsigned long)ov.InternalHigh);
+    ms_next("sync-readfile-ov", w);
+
+    ms_two(&wa);
+    ms_fill();
+    n = 0xdead;
+    fl = 0;
+    wb.buf = ms_buf;
+    wb.len = 2;
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    r = WSARecv(w, &wb, 1, &n, &fl, &ov, NULL);
+    ms_show("sync-wsarecv-ov", r, r ? WSAGetLastError() : 0, n, fl);
+    printf("ms-sync-wsarecv-ov-end event=%lu internal=0x%lx high=%lu\n", WaitForSingleObject(ev, 0), (unsigned long)ov.Internal,
+           (unsigned long)ov.InternalHigh);
+    ms_next("sync-wsarecv-ov", w);
+    closesocket(w);
+    CloseHandle(ev);
+}
+
+/* Sets `s`'s file object: a ReadFile without an hEvent done in the call
+ * (dup1553's readfile-noevent). */
+static void ms_wf_set(SOCKET s, SOCKET a)
+{
+    OVERLAPPED ov;
+    char buf[64];
+    DWORD n;
+    send(a, "rn", 2, 0);
+    Sleep(100);
+    ZeroMemory(&ov, sizeof ov);
+    ReadFile((HANDLE)s, buf, sizeof buf, &n, &ov);
+}
+
+/* Unsets it: a WSARecv with an hEvent that pends, cancelled. */
+static void ms_wf_unset(SOCKET s, HANDLE ev)
+{
+    static OVERLAPPED ov;
+    static char buf[64];
+    WSABUF wb;
+    DWORD n, fl = 0;
+    wb.buf = buf;
+    wb.len = sizeof buf;
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    WSARecv(s, &wb, 1, &n, &fl, &ov, NULL);
+    CancelIoEx((HANDLE)s, &ov);
+    WaitForSingleObject(ev, 1000);
+    ResetEvent(ev);
+}
+
+static void ms_wf_step(const char *label, SOCKET s, HANDLE ev, int wsasend)
+{
+    OVERLAPPED ov;
+    DWORD before = d_w(s), n = 0xdead;
+    WSABUF wb;
+    int r, gle;
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    if (wsasend) {
+        wb.buf = (char *)"ws";
+        wb.len = 2;
+        r = WSASend(s, &wb, 1, &n, 0, &ov, NULL);
+        gle = r ? WSAGetLastError() : 0;
+    } else {
+        r = WriteFile((HANDLE)s, "wf", 2, &n, &ov);
+        gle = r ? 0 : (int)GetLastError();
+    }
+    printf("ms-wf-%s before=%lu ret=%d gle=%d after=%lu n=%lu internal=0x%lx high=%lu\n", label, before, r, gle, d_w(s), (unsigned long)n,
+           (unsigned long)ov.Internal, (unsigned long)ov.InternalHigh);
+    if (ev)
+        ResetEvent(ev);
+}
+
+/* WriteFile of SD_BIG (done in the call, as sd1620's WSASend was), then
+ * one of 1 MB that pends, the peer reading all 300 ms later. */
+static void ms_wf_pending(const char *label, HANDLE ev, int with_event, int wsasend)
+{
+    SOCKET l, s, a;
+    OVERLAPPED ov1, ov2;
+    DWORD n1 = 0xdead, n2 = 0xdead, b1, a1, b2, a2;
+    char *second = (char *)HeapAlloc(GetProcessHeap(), 0, 1024 * 1024);
+    struct sd_reader rd;
+    HANDLE t;
+    WSABUF wb;
+    int r1, g1, r2, g2;
+    ULONGLONG start;
+    sd_pair(&l, &s, &a);
+    sd_fill(sd_big, 0, SD_BIG);
+    sd_fill(second, SD_BIG, 1024 * 1024);
+    ms_wf_set(s, a);
+    ZeroMemory(&ov1, sizeof ov1);
+    ZeroMemory(&ov2, sizeof ov2);
+    ov1.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    ov2.hEvent = with_event ? ev : NULL;
+    b1 = d_w(s);
+    r1 = WriteFile((HANDLE)s, sd_big, SD_BIG, &n1, &ov1);
+    g1 = r1 ? 0 : (int)GetLastError();
+    a1 = d_w(s);
+    b2 = a1;
+    if (wsasend) {
+        wb.buf = second;
+        wb.len = 1024 * 1024;
+        r2 = WSASend(s, &wb, 1, &n2, 0, &ov2, NULL);
+        g2 = r2 ? WSAGetLastError() : 0;
+    } else {
+        r2 = WriteFile((HANDLE)s, second, 1024 * 1024, &n2, &ov2);
+        g2 = r2 ? 0 : (int)GetLastError();
+    }
+    a2 = d_w(s);
+    printf("ms-wf-%s first before=%lu ret=%d gle=%d after=%lu n=%s second before=%lu ret=%d gle=%d after=%lu internal=0x%lx\n", label, b1, r1, g1,
+           a1, n1 == SD_BIG ? "all" : n1 == 0xdead ? "left" : "other", b2, r2, g2, a2, (unsigned long)ov2.Internal);
+    Sleep(300);
+    printf("ms-wf-%s-later wait=%lu internal=0x%lx\n", label, d_w(s), (unsigned long)ov2.Internal);
+    t = sd_reader_start(&rd, a, 0, (ULONGLONG)SD_BIG + 1024 * 1024, 0);
+    start = GetTickCount64();
+    while (ov2.Internal == STATUS_PENDING && GetTickCount64() - start < 20000)
+        Sleep(10);
+    Sleep(100);
+    printf("ms-wf-%s-ended wait=%lu internal=0x%lx high=%s event=%lu\n", label, d_w(s), (unsigned long)ov2.Internal,
+           ov2.InternalHigh == 1024 * 1024 ? "all" : "other", with_event ? WaitForSingleObject(ev, 0) : 999);
+    if (with_event)
+        ResetEvent(ev);
+    sd_reader_line("ms-wf-read", t, &rd);
+    CloseHandle(ov1.hEvent);
+    HeapFree(GetProcessHeap(), 0, second);
+    sd_close(l, s, a);
+}
+
+static void ms_writefile(void)
+{
+    SOCKET l, s, a;
+    HANDLE ev = CreateEventA(NULL, TRUE, FALSE, NULL);
+    sd_pair(&l, &s, &a);
+    printf("ms-wf-fresh wait=%lu\n", d_w(s));
+    ms_wf_set(s, a);
+    ms_wf_step("event-done-set", s, ev, 0);
+    ms_wf_set(s, a);
+    ms_wf_step("noevent-done-set", s, NULL, 0);
+    ms_wf_unset(s, ev);
+    ms_wf_step("event-done-unset", s, ev, 0);
+    ms_wf_unset(s, ev);
+    ms_wf_step("noevent-done-unset", s, NULL, 0);
+    ms_wf_unset(s, ev);
+    ms_wf_step("wsasend-noevent-done-unset", s, NULL, 1);
+    sd_close(l, s, a);
+    ms_wf_pending("pend-event", ev, 1, 0);
+    ms_wf_pending("pend-noevent", ev, 0, 0);
+    ms_wf_pending("wsasend-pend-noevent", ev, 0, 1);
+    CloseHandle(ev);
+}
+
+static DWORD WINAPI ms_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(180000);
+    printf("ms-watchdog\n");
+    ExitProcess(8);
+    return 0;
+}
+
+static void ms1665(void)
+{
+    WSADATA wsa;
+    struct sockaddr_in va;
+    GUID g = WSAID_WSARECVMSG;
+    DWORD got = 0;
+    CloseHandle(CreateThread(NULL, 0, ms_watchdog, NULL, 0, NULL));
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (!sd_big)
+        sd_big = (char *)VirtualAlloc(NULL, SD_BIG, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    ms_u = ev_udp(&ms_ua);
+    ms_v = ev_udp(&va);
+    if (WSAIoctl(ms_u, SIO_GET_EXTENSION_FUNCTION_POINTER, &g, sizeof g, &ms_recvmsg, sizeof ms_recvmsg, &got, NULL, NULL))
+        ms_recvmsg = NULL;
+    printf("ms-start recvmsg=%d\n", ms_recvmsg != NULL);
+    ms_calls();
+    ms_overlapped();
+    ms_ports();
+    ms_synchronous();
+    closesocket(ms_u);
+    closesocket(ms_v);
+    ms_writefile();
+    printf("ms-done\n");
 }
