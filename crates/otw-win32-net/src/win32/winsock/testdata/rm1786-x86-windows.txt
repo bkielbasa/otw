@@ -1,0 +1,42 @@
+rm-start recvmsg=1
+rm-plain ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=0 data=hello ctl= next=cc
+rm-plain-noctl ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=0 data=hello ctl= next=cc
+rm-plain-short ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=0 data=hello ctl= next=cc
+rm-plain-empty ret=-1 gle=10035 bytes=57005 namelen=28 family=52428 flags=0x0 ctllen=128 data= ctl=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc next=cc
+rm-opt-pktinfo ret=0 gle=0
+rm-pktinfo ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=20 data=hello ctl=1400000000000000130000007f00000101000000 next=cc
+rm-pktinfo-noctl ret=-1 gle=10040 bytes=5 namelen=16 family=2 flags=0x200 ctllen=20 data=hello ctl=cccccccccccccccccccccccccccccccccccccccc next=cc
+rm-pktinfo-short ret=-1 gle=10040 bytes=5 namelen=16 family=2 flags=0x200 ctllen=20 data=hello ctl=cccccccccccccccccccccccccccccccccccccccc next=cc
+rm-pktinfo-exact ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=20 data=hello ctl=1400000000000000130000007f00000101000000 next=cc
+rm-pktinfo-empty ret=-1 gle=10035 bytes=57005 namelen=28 family=52428 flags=0x0 ctllen=128 data= ctl=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc next=cc
+rm-opt-recvecn ret=0 gle=0
+rm-pktinfo-ecn ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=36 data=hello ctl=1400000000000000130000007f0000010100000010000000000000003200000000000000 next=cc
+rm-opt-coalesced ret=0 gle=0
+rm-pktinfo-ecn-coalesced ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=36 data=hello ctl=1400000000000000130000007f0000010100000010000000000000003200000000000000 next=cc
+rm-opt-pktinfo-off ret=0 gle=0
+rm-ecn-coalesced ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=16 data=hello ctl=10000000000000003200000000000000 next=cc
+rm-opt-recvecn-off ret=0 gle=0
+rm-coalesced ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=0 data=hello ctl= next=cc
+rm-trunc ret=-1 gle=10040 bytes=2 namelen=16 family=2 flags=0x100 ctllen=0 data=he ctl= next=cc
+rm-opt-trunc-pktinfo ret=0 gle=0
+rm-trunc-pktinfo ret=-1 gle=10040 bytes=2 namelen=16 family=2 flags=0x100 ctllen=20 data=he ctl=1400000000000000130000007f00000101000000 next=cc
+rm-ov-plain ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=0 data=hello ctl= next=cc
+rm-ov-plain-result ok=1 bytes=5 flags=0x0 internal=0x0
+rm-ov-plain ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=0 data=hello ctl= next=cc
+rm-ov-plain-pend ret=-1 gle=997 bytes=57005 namelen=28 family=52428 flags=0x0 ctllen=128 data= ctl=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc next=cc
+rm-ov-plain-pend-result ok=1 bytes=5 flags=0x0 internal=0x0
+rm-ov-plain-pend ret=-1 gle=997 bytes=57005 namelen=16 family=2 flags=0x0 ctllen=0 data=hello ctl= next=cc
+rm-opt-ov-pktinfo ret=0 gle=0
+rm-ov-pktinfo ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=20 data=hello ctl=1400000000000000130000007f00000101000000 next=cc
+rm-ov-pktinfo-result ok=1 bytes=5 flags=0x0 internal=0x0
+rm-ov-pktinfo ret=0 gle=0 bytes=5 namelen=16 family=2 flags=0x0 ctllen=20 data=hello ctl=1400000000000000130000007f00000101000000 next=cc
+rm-ov-pktinfo-pend ret=-1 gle=997 bytes=57005 namelen=28 family=52428 flags=0x0 ctllen=128 data= ctl=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc next=cc
+rm-ov-pktinfo-pend-result ok=1 bytes=5 flags=0x0 internal=0x0
+rm-ov-pktinfo-pend ret=-1 gle=997 bytes=57005 namelen=16 family=2 flags=0x0 ctllen=20 data=hello ctl=1400000000000000130000007f00000101000000 next=cc
+rm-ov-trunc ret=-1 gle=997 bytes=57005 namelen=16 family=2 flags=0x100 ctllen=0 data=he ctl= next=cc
+rm-ov-trunc-result ok=0 bytes=2 flags=0x0 internal=0x80000005
+rm-ov-trunc ret=-1 gle=997 bytes=57005 namelen=16 family=2 flags=0x100 ctllen=0 data=he ctl= next=cc
+rm-ov-trunc-pend ret=-1 gle=997 bytes=57005 namelen=28 family=52428 flags=0x0 ctllen=128 data= ctl=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc next=cc
+rm-ov-trunc-pend-result ok=0 bytes=2 flags=0x0 internal=0x80000005
+rm-ov-trunc-pend ret=-1 gle=997 bytes=57005 namelen=16 family=2 flags=0x100 ctllen=0 data=he ctl= next=cc
+rm-done

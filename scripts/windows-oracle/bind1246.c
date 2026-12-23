@@ -1666,6 +1666,7 @@ static void cx1579(void);
 static void cl1715(void);
 static void sp1699(void);
 static void cm1785(void);
+static void rm1786(void);
 
 int main(int argc, char **argv)
 {
@@ -1746,6 +1747,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "sp1699")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         sp1699();
+        return 0;
+    }
+    /* (`bind1246 rm1786`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "rm1786")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        rm1786();
         return 0;
     }
     if (argc > 1)
@@ -8914,4 +8921,171 @@ static void cm1785(void)
     cm_case(recvmsg_, "dual-pktinfo", AF_INET6, 1, 1, 0, 64, 0);
     cm_case(recvmsg_, "dual-both", AF_INET6, 1, 1, 1, 64, 0);
     printf("cm-done\n");
+}
+
+/* Round rm1786 (#1786): what WSARecvMsg of a UDP socket writes into the
+ * WSAMSG's Control (its len and the control messages there) and its other
+ * fields: no options set, IP_PKTINFO, IP_RECVECN and
+ * UDP_RECV_MAX_COALESCED_SIZE set (as QUIC stacks set them), no control
+ * buffer, one too short for a message, nothing there (non-blocking), and
+ * overlapped (done in the call, and pending until a datagram comes). The
+ * control buffer is filled with 0xCC first, so bytes left alone show. */
+#ifndef IP_PKTINFO
+#define IP_PKTINFO 19
+#endif
+#ifndef IP_RECVECN
+#define IP_RECVECN 50
+#endif
+#ifndef UDP_RECV_MAX_COALESCED_SIZE
+#define UDP_RECV_MAX_COALESCED_SIZE 3
+#endif
+
+static LPFN_WSARECVMSG rm_recvmsg;
+static unsigned char rm_ctl[256];
+static unsigned char rm_name[28];
+static char rm_data[64];
+/* The data buffer's length (2: a datagram longer than it). */
+static ULONG rm_data_len = sizeof rm_data;
+
+static void rm_prep(WSAMSG *m, WSABUF *data, ULONG ctl_len, int ctl_null)
+{
+    memset(rm_ctl, 0xCC, sizeof rm_ctl);
+    memset(rm_name, 0xCC, sizeof rm_name);
+    memset(rm_data, 0, sizeof rm_data);
+    data->buf = rm_data;
+    data->len = rm_data_len;
+    ZeroMemory(m, sizeof *m);
+    m->name = (LPSOCKADDR)rm_name;
+    m->namelen = sizeof rm_name;
+    m->lpBuffers = data;
+    m->dwBufferCount = 1;
+    m->Control.buf = ctl_null ? NULL : (char *)rm_ctl;
+    m->Control.len = ctl_len;
+    m->dwFlags = 0;
+}
+
+/* The fields after the call, and the control bytes it says it wrote (or
+ * the first 24 when it said more than there is room for). */
+static void rm_show(const char *label, int r, int gle, DWORD n, WSAMSG *m)
+{
+    ULONG i, shown = m->Control.len <= sizeof rm_ctl ? m->Control.len : 24;
+    printf("rm-%s ret=%d gle=%d bytes=%lu namelen=%d family=%u flags=0x%lx ctllen=%lu data=%.5s ctl=", label, r, gle,
+           (unsigned long)n, m->namelen, (unsigned)*(USHORT *)rm_name, (unsigned long)m->dwFlags,
+           (unsigned long)m->Control.len, rm_data);
+    for (i = 0; i < shown; i++)
+        printf("%02x", rm_ctl[i]);
+    printf(" next=%02x\n", shown < sizeof rm_ctl ? rm_ctl[shown] : 0);
+}
+
+static void rm_send(SOCKET v, struct sockaddr_in *to)
+{
+    sendto(v, "hello", 5, 0, (struct sockaddr *)to, sizeof *to);
+    Sleep(50);
+}
+
+static void rm_case(const char *label, SOCKET u, SOCKET v, struct sockaddr_in *ua, ULONG ctl_len, int ctl_null, int send)
+{
+    WSAMSG m;
+    WSABUF data;
+    DWORD n = 0xdead;
+    int r, gle;
+    rm_prep(&m, &data, ctl_len, ctl_null);
+    if (send)
+        rm_send(v, ua);
+    r = rm_recvmsg(u, &m, &n, NULL, NULL);
+    gle = r ? WSAGetLastError() : 0;
+    rm_show(label, r, gle, n, &m);
+}
+
+static void rm_opt(const char *label, SOCKET u, int level, int name, DWORD value)
+{
+    int r = setsockopt(u, level, name, (const char *)&value, sizeof value);
+    printf("rm-opt-%s ret=%d gle=%d\n", label, r, r ? WSAGetLastError() : 0);
+}
+
+static void rm_overlapped(const char *label, SOCKET u, SOCKET v, struct sockaddr_in *ua, int pend)
+{
+    WSAMSG m;
+    WSABUF data;
+    WSAOVERLAPPED ov;
+    DWORD n = 0xdead, n2 = 0xdead, flags = 0;
+    int r, gle;
+    BOOL ok;
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = WSACreateEvent();
+    rm_prep(&m, &data, 128, 0);
+    if (!pend)
+        rm_send(v, ua);
+    r = rm_recvmsg(u, &m, &n, &ov, NULL);
+    gle = r ? WSAGetLastError() : 0;
+    rm_show(label, r, gle, n, &m);
+    if (pend)
+        rm_send(v, ua);
+    WaitForSingleObject(ov.hEvent, 2000);
+    ok = WSAGetOverlappedResult(u, &ov, &n2, FALSE, &flags);
+    printf("rm-%s-result ok=%d bytes=%lu flags=0x%lx internal=0x%lx\n", label, ok, (unsigned long)n2, (unsigned long)flags,
+           (unsigned long)ov.Internal);
+    rm_show(label, r, gle, n, &m);
+    WSACloseEvent(ov.hEvent);
+}
+
+static void rm1786(void)
+{
+    WSADATA wsa;
+    struct sockaddr_in ua, va;
+    GUID g = WSAID_WSARECVMSG;
+    DWORD got = 0;
+    u_long one = 1, zero = 0;
+    SOCKET u, v;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    u = ev_udp(&ua);
+    v = ev_udp(&va);
+    if (WSAIoctl(u, SIO_GET_EXTENSION_FUNCTION_POINTER, &g, sizeof g, &rm_recvmsg, sizeof rm_recvmsg, &got, NULL, NULL))
+        rm_recvmsg = NULL;
+    printf("rm-start recvmsg=%d\n", rm_recvmsg != NULL);
+    if (!rm_recvmsg)
+        return;
+    rm_case("plain", u, v, &ua, 128, 0, 1);
+    rm_case("plain-noctl", u, v, &ua, 0, 1, 1);
+    rm_case("plain-short", u, v, &ua, 8, 0, 1);
+    ioctlsocket(u, FIONBIO, &one);
+    rm_case("plain-empty", u, v, &ua, 128, 0, 0);
+    ioctlsocket(u, FIONBIO, &zero);
+    rm_opt("pktinfo", u, IPPROTO_IP, IP_PKTINFO, 1);
+    rm_case("pktinfo", u, v, &ua, 128, 0, 1);
+    rm_case("pktinfo-noctl", u, v, &ua, 0, 1, 1);
+    rm_case("pktinfo-short", u, v, &ua, 8, 0, 1);
+    rm_case("pktinfo-exact", u, v, &ua, 28, 0, 1);
+    ioctlsocket(u, FIONBIO, &one);
+    rm_case("pktinfo-empty", u, v, &ua, 128, 0, 0);
+    ioctlsocket(u, FIONBIO, &zero);
+    rm_opt("recvecn", u, IPPROTO_IP, IP_RECVECN, 1);
+    rm_case("pktinfo-ecn", u, v, &ua, 128, 0, 1);
+    rm_opt("coalesced", u, IPPROTO_UDP, UDP_RECV_MAX_COALESCED_SIZE, 65527);
+    rm_case("pktinfo-ecn-coalesced", u, v, &ua, 128, 0, 1);
+    rm_opt("pktinfo-off", u, IPPROTO_IP, IP_PKTINFO, 0);
+    rm_case("ecn-coalesced", u, v, &ua, 128, 0, 1);
+    rm_opt("recvecn-off", u, IPPROTO_IP, IP_RECVECN, 0);
+    rm_case("coalesced", u, v, &ua, 128, 0, 1);
+    rm_data_len = 2;
+    rm_case("trunc", u, v, &ua, 128, 0, 1);
+    rm_opt("trunc-pktinfo", u, IPPROTO_IP, IP_PKTINFO, 1);
+    rm_case("trunc-pktinfo", u, v, &ua, 128, 0, 1);
+    rm_data_len = sizeof rm_data;
+    closesocket(u);
+    u = ev_udp(&ua);
+    rm_overlapped("ov-plain", u, v, &ua, 0);
+    rm_overlapped("ov-plain-pend", u, v, &ua, 1);
+    rm_opt("ov-pktinfo", u, IPPROTO_IP, IP_PKTINFO, 1);
+    rm_overlapped("ov-pktinfo", u, v, &ua, 0);
+    rm_overlapped("ov-pktinfo-pend", u, v, &ua, 1);
+    closesocket(u);
+    u = ev_udp(&ua);
+    rm_data_len = 2;
+    rm_overlapped("ov-trunc", u, v, &ua, 0);
+    rm_overlapped("ov-trunc-pend", u, v, &ua, 1);
+    rm_data_len = sizeof rm_data;
+    closesocket(u);
+    closesocket(v);
+    printf("rm-done\n");
 }

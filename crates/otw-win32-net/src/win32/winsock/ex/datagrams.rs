@@ -371,3 +371,7 @@ fn send(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, count: usiz
     }
     error(ctx, 0, 0, count)
 }
+
+#[cfg(test)]
+#[path = "control_tests.rs"]
+mod control_tests;
