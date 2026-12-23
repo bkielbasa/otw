@@ -35,7 +35,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "ConvertInterfaceNameToLuidA" | "ConvertInterfaceAliasToLuid" | "if_indextoname" | "GetBestInterface"
         | "GetBestInterfaceEx" => 2,
         "ConvertInterfaceLuidToNameW" | "ConvertInterfaceLuidToNameA" | "ConvertInterfaceLuidToAlias" | "GetIpAddrTable" => 3,
-        _ => return None,
+        _ => return super::ipif::arg_count(name),
     })
 }
 
@@ -401,7 +401,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32(p(1), best.index);
             NO_ERROR
         }
-        _ => return None,
+        _ => return super::ipif::call(ctx, memory, name, a),
     })
 }
 

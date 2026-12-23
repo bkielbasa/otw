@@ -1,0 +1,62 @@
+# ipif1569.c on Windows Server 2025 and 2022, x64 and x86 alike (runs 51267425701, 51267516939, #1569).
+# The rows: the runner's IPv4 loopback interface and a card with an automatic metric; ReachableTime (random) left out.
+sizeof row=168 table=176
+off Family=0
+off InterfaceLuid=8
+off InterfaceIndex=16
+off MaxReassemblySize=20
+off InterfaceIdentifier=24
+off MinRouterAdvertisementInterval=32
+off MaxRouterAdvertisementInterval=36
+off AdvertisingEnabled=40
+off ForwardingEnabled=41
+off WeakHostSend=42
+off WeakHostReceive=43
+off UseAutomaticMetric=44
+off UseNeighborUnreachabilityDetection=45
+off ManagedAddressConfigurationSupported=46
+off OtherStatefulConfigurationSupported=47
+off AdvertiseDefaultRoute=48
+off RouterDiscoveryBehavior=52
+off DadTransmits=56
+off BaseReachableTime=60
+off RetransmitTime=64
+off PathMtuDiscoveryTimeout=68
+off LinkLocalAddressBehavior=72
+off LinkLocalAddressTimeout=76
+off ZoneIndices=80
+off SitePrefixLength=144
+off Metric=148
+off NlMtu=152
+off Connected=156
+off SupportsWakeUpPatterns=157
+off SupportsNeighborDiscovery=158
+off SupportsRouterDiscovery=159
+off ReachableTime=160
+off TransmitOffload=164
+off ReceiveOffload=165
+off DisableDefaultRoutes=166
+init 0000ffffffffffff 0000000000000000 00000000ffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffff00000000 0000000000000000 ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff 00000000ffffffff ffffffffffffffff
+init zones=4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295
+init family=0 iftype=0 loopback=0 maxreasm=4294967295 ident_nonzero=1 minra=4294967295 maxra=4294967295 adv=255 fwd=255 weaksend=255 weakrecv=255 automet=255 nud=255 managed=255 otherstateful=255 advdefault=255 rdb=-1 dad=4294967295 basereach=0 retrans=0 pmtutimeout=0 llbehavior=-1 lltimeout=4294967295 zones_nonzero=0xffff site=4294967295 metric=4294967295 mtu=0 connected=255 wake=255 nd=255 rd=255 reach=4294967295 txoff=0xff rxoff=0xff nodefault=255
+row loopback zones=i,i,i,i,i,i,i,i,i,i,i,i,i,i,0,i
+row loopback family=2 iftype=24 loopback=1 maxreasm=0 ident_nonzero=0 minra=200 maxra=600 adv=0 fwd=0 weaksend=0 weakrecv=0 automet=1 nud=0 managed=1 otherstateful=1 advdefault=0 rdb=2 dad=0 basereach=30000 retrans=1000 pmtutimeout=600000 llbehavior=1 lltimeout=6500 zones_nonzero=0xbfff site=64 metric=75 mtu=4294967295 connected=1 wake=0 nd=0 rd=0 txoff=0x1c rxoff=0x1c nodefault=0
+row card zones=i,i,i,i,1,1,1,1,1,1,1,1,1,1,0,1
+row card family=2 iftype=6 loopback=0 maxreasm=0 ident_nonzero=0 minra=200 maxra=600 adv=0 fwd=0 weaksend=0 weakrecv=0 automet=1 nud=1 managed=1 otherstateful=1 advdefault=0 rdb=2 dad=3 basereach=30000 retrans=1000 pmtutimeout=600000 llbehavior=1 lltimeout=6500 zones_nonzero=0xbfff site=64 metric=5 mtu=1500 connected=1 wake=0 nd=1 rd=1 txoff=0xbf rxoff=0x1f nodefault=0
+table family99 ret=87 ptr_changed=0
+table family1 ret=87 ptr_changed=0
+table null ret=87
+table null99 ret=87
+entry null ret=87
+entry v4loop luid ret=0 same=0
+entry v4loop index ret=0 same=0
+entry v4loop unspec ret=87
+entry v4loop family99 ret=87
+entry v4loop badindex ret=2
+entry v4loop neither ret=87
+GetUnicastIpAddressTable null ret=87
+GetUnicastIpAddressTable family99 ret=87
+GetIpForwardTable2 null ret=87
+GetIpForwardTable2 family99 ret=87
+unicast sizeof row=80 off_luid=32 off_index=40 off_prefixorigin=44 off_prefixlen=60 off_dad=64 off_scope=68 off_time=72 table_to_row0=8
+forward sizeof row=104 table_to_row0=8

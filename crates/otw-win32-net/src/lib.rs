@@ -56,6 +56,7 @@ pub mod win32 {
         pub mod dhcpcsvc;
         pub mod inet;
         pub mod iphlp;
+        pub mod ipif;
         pub mod net;
         pub mod urlmon;
 

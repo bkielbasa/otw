@@ -220,13 +220,29 @@ fn family(name: &str, prefix: &str) -> bool {
     name.strip_prefix(prefix).and_then(|rest| rest.bytes().next()).is_some_and(|b| b.is_ascii_uppercase())
 }
 
+/// Whether IP Helper's `name` returns a Win32 error code (DWORD, ULONG,
+/// NETIOAPI's NETIO_STATUS), as nearly all of it does: a bare 0 was
+/// NO_ERROR with its out pointer untouched, which Firefox then read
+/// (GetIpInterfaceTable, #1569). Not the ICMP functions (a handle, a
+/// count of replies, a BOOL), `if_*` (an index, a name), the BOOL
+/// CancelIPChangeNotify and GetRTTAndHopCount, nor the VOID FreeMibTable
+/// and Initialize*Entry (nor one by ordinal: not known).
+fn iphlpapi_returns_error(name: &str) -> bool {
+    !(name.starts_with("Icmp")
+        || name.starts_with("if_")
+        || name.starts_with("Initialize")
+        || name.starts_with('#')
+        || matches!(name, "FreeMibTable" | "CancelIPChangeNotify" | "GetRTTAndHopCount"))
+}
+
 /// What a stub of `dll!name` returns: the function's own kind when it is
 /// known ([`KNOWN`]), else its family's, else [`Fallback::Zero`].
 /// Families: NTDLL's `Nt*`, `Zw*` and `Ldr*` and BCrypt's `BCrypt*`
 /// return an NTSTATUS; the registry's `Reg*`, ETW's `Event*`/`Etw*`
 /// (registration and writing), `Net*` and `Wlan*` a Win32 error code;
 /// `Dll*` entry points (DllGetClassObject...), Windows Error Reporting's
-/// `Wer*` and DWM's `Dwm*` an HRESULT; cfgmgr32's `CM_*` a CONFIGRET.
+/// `Wer*` and DWM's `Dwm*` an HRESULT; cfgmgr32's `CM_*` a CONFIGRET;
+/// IPHLPAPI's (most: [`iphlpapi_returns_error`]) a Win32 error code.
 pub fn fallback(dll: &str, name: &str) -> Fallback {
     let base = base_name(name);
     if let Some(&(_, kind)) = KNOWN.iter().find(|(known, _)| *known == base || *known == name) {
@@ -248,6 +264,9 @@ pub fn fallback(dll: &str, name: &str) -> Fallback {
     }
     if name.starts_with("CM_") {
         return Fallback::ConfigRet;
+    }
+    if dll.starts_with("iphlpapi") && iphlpapi_returns_error(name) {
+        return Fallback::Win32Error;
     }
     // Direct2D's factory, which import libraries bind by ordinal 1: an
     // HRESULT, else S_OK with no factory (LibreOffice's text, #482).
@@ -423,6 +442,14 @@ mod tests {
         assert_eq!(fallback("d2d1.dll", "#1"), Fallback::HResult, "D2D1CreateFactory, by ordinal (#482)");
         assert_eq!(fallback("d2d1.dll", "D2D1CreateFactory"), Fallback::HResult);
         assert_eq!(fallback("d2d1.dll", "#2"), Fallback::Zero, "D2D1MakeRotateMatrix: void");
+        // IP Helper's tables and routes fail, not NO_ERROR with nothing
+        // given (#1569); its handles, BOOLs and VOIDs stay Zero.
+        for name in ["GetIpInterfaceTable", "GetIpForwardTable2", "GetBestRoute2", "GetIpNetTable2", "GetExtendedTcpTable", "NotifyRouteChange2"] {
+            assert_eq!(fallback("IPHLPAPI.DLL", name), Fallback::Win32Error, "{name}");
+        }
+        for name in ["IcmpCreateFile", "IcmpSendEcho2", "if_indextoname", "FreeMibTable", "InitializeUnicastIpAddressEntry", "CancelIPChangeNotify"] {
+            assert_eq!(fallback("IPHLPAPI.DLL", name), Fallback::Zero, "{name}");
+        }
     }
 
     #[test]
