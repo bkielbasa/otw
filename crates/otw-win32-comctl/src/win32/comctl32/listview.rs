@@ -450,6 +450,10 @@ pub struct ListView {
     /// Version 5's large icons so held keep the bars they had too
     /// (`hold_arrangement`, #1317).
     pub(super) bars_held: bool,
+    /// The window's size when they were so held: a WM_SIZE that leaves
+    /// it (the bars a change of view brings or takes) keeps them held
+    /// (`held_after_size`, #1509).
+    pub(super) held_window: Option<(i32, i32)>,
     /// Version 5's large and small icons under LVS_AUTOARRANGE stay
     /// where they were arranged as the view scrolls, until something
     /// arranges them again (`hold_while_scrolled`, #1207).

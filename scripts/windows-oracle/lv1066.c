@@ -93,6 +93,9 @@
  * `lv1271` (#1271, #1264, both versions): which cells version 5's large
  * icons with a state list take in other spacings, and where version 6's
  * small icons start across given state images over other small images.
+ * `lv1508` (#1508, #1509, both versions): large icons arranged after
+ * their large images are taken away, and large icons held when the view
+ * is set again, to itself or through another.
  * `lv1358` (#1358, both versions): where small icons' LVM_GETORIGIN x
  * of -2 goes after item 0 is put at points across a grid.
  * `lv1399` (#1399, both versions): DrawText's DT_CALCRECT of words
@@ -4799,6 +4802,7 @@ static void lv1259(void) {
 }
 
 static void lv1271(void);
+static void lv1508(void);
 
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
@@ -4995,6 +4999,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1271")) {
         lv1271();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1508")) {
+        lv1508();
         DestroyWindow(top);
         printf("done\n");
         return 0;
@@ -5207,4 +5217,27 @@ static const char *const runs1271[] = {
 static void lv1271(void) {
     parts1124 = 1;
     lv1125(runs1271, (int)(sizeof runs1271 / sizeof runs1271[0]), 0);
+}
+
+/* lv1508 (#1508, #1509, both versions): lv1125's runs, lv1124's lines.
+ * Large icons arranged again after their large images are taken away
+ * (L0), across a change of view and other images; and large icons held
+ * where they were (version 5: images given under LVS_AUTOARRANGE) when
+ * the view is set again, to itself or through another. */
+static const char *const runs1508[] = {
+    "Vicon L32 L0 T", "Vicon L48 L0 T", "Vicon L16 L0 T", "Vicon L48 L16 L0 T", "Vicon L32 L0 a", "Vicon L32 L0 P8",
+    "Vicon L32 L0 Vicon T", "Vicon L32 L0 Vreport Vicon T", "Vicon L32 L0 Vlist Vicon T", "Vicon L32 L0 Vsmall Vicon T",
+    "Vicon L32 L0 Mreport Micon T", "Vicon L32 L0 Msmall Micon T", "Vicon L32 Vsmall L0 Vicon T", "Vsmall L32 L0 Vicon T",
+    "Vicon L32 L0 S16 T", "Vicon L32 L0 X16 T", "Vicon L32 L0 H T", "Vicon L32 L0 Fa T",
+    "Vicon L32 Vicon", "Vicon L32 Vicon T", "Vicon L32 Vicon Vicon", "Vicon L32 Vicon a", "Vicon L32 Vreport Vicon",
+    "Vicon L32 Vreport Vicon T", "Vicon L32 Vlist Vicon", "Vicon L32 Vsmall Vicon", "Vicon L32 Mreport Vicon",
+    "Vicon L32 Vreport Micon", "Vicon L32 Mlist Micon", "Vicon L32 Msmall Micon", "Vicon L32 C1 Vicon", "Vicon L32 C1 Vreport Vicon",
+    "Vicon X16 Vicon", "Vicon L16 Vicon", "Vicon L32 Vreport Vlist Vicon", "Vicon L32 Vreport Vicon Vicon", "Vicon L32 Vicon Vreport Vicon",
+    "Vicon L32 Vicon P8", "Vsmall S16 Vsmall", "Vsmall S16 Vreport Vsmall", "Vsmall S16 Vlist Vsmall", "Vsmall S16 Msmall",
+    "Vsmall S16 Mreport Msmall",
+};
+
+static void lv1508(void) {
+    parts1124 = 1;
+    lv1125(runs1508, (int)(sizeof runs1508 / sizeof runs1508[0]), 0);
 }

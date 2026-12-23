@@ -1,7 +1,7 @@
 //! Every kept icon view line of `scripts/windows-oracle/lv1066.c`'s
 //! runs of steps (`run1125`) against OTW: items 0 to 4's
 //! LVM_GETITEMPOSITION after each step in the large or the small icon
-//! view (#1225, #1264, #1271).
+//! view (#1225, #1264, #1271, #1508, #1509).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -12,7 +12,7 @@ use super::list_icon_line::Bench;
 use super::*;
 
 /// The kept rounds with runs of steps, and whether each is version 6's.
-const KEPT: [(&str, &str, bool); 46] = [
+const KEPT: [(&str, &str, bool); 48] = [
     ("lv1124", include_str!("../../testdata/lv1124-windows.txt"), false),
     ("lv1124v6", include_str!("../../testdata/lv1124v6-windows.txt"), true),
     ("lv1125", include_str!("../../testdata/lv1125-windows.txt"), false),
@@ -59,6 +59,8 @@ const KEPT: [(&str, &str, bool); 46] = [
     ("lv1329v6", include_str!("../../testdata/lv1329v6-windows.txt"), true),
     ("lv1271", include_str!("../../testdata/lv1271-windows.txt"), false),
     ("lv1271v6", include_str!("../../testdata/lv1271v6-windows.txt"), true),
+    ("lv1508", include_str!("../../testdata/lv1508-windows.txt"), false),
+    ("lv1508v6", include_str!("../../testdata/lv1508v6-windows.txt"), true),
 ];
 
 /// The other fonts of lv1205's F steps.
@@ -160,24 +162,15 @@ fn the_icon_views_points_fit_the_kept_rounds() {
     }
     eprintln!("fit counts {counts:?}");
     eprintln!("fit misfits {misfits:?}");
-    // (The lines whose points are not Windows': version 5's large icons
-    // arranged again after their images were taken away (L0, 16 right of
-    // Windows'); held over the view set again and over report view (in
-    // a column where Windows arranges them in rows); version 6's small
-    // icons in fonts OTW has no Windows measure of (Verdana, Georgia,
+    // (The lines whose points are not Windows': version 6's small icons
+    // in fonts OTW has no Windows measure of (Verdana, Georgia,
     // Consolas).)
     assert_eq!(misfits, MISFITS);
     // (Rounds with icon view lines: those compared, those that fit.)
     assert_eq!(counts, COUNTS);
 }
 
-const MISFITS: [&str; 12] = [
-    "lv1124: version 6 false, Vicon L32 Vicon: Vicon",
-    "lv1125: version 6 false, Vicon L32 L0 T: T",
-    "lv1125: version 6 false, Vicon L32 L0 P R: P",
-    "lv1125: version 6 false, Vicon L32 L0 P R: R",
-    "lv1201: version 6 false, Vicon L32 G1 L0 G0 T: T",
-    "lv1205: version 6 false, Vicon L32 Vreport Vicon: Vicon",
+const MISFITS: [&str; 6] = [
     "lv1205v6: version 6 true, Vsmall Fv S16: S16",
     "lv1205v6: version 6 true, Vsmall Fg S16: S16",
     "lv1205v6: version 6 true, Vsmall Fn S16: S16",
@@ -186,16 +179,16 @@ const MISFITS: [&str; 12] = [
     "lv1205v6: version 6 true, Vsmall Fn Vlist Vsmall: Vsmall",
 ];
 
-const COUNTS: [(&str, usize, usize); 20] = [
-    ("lv1124", 222, 221),
+const COUNTS: [(&str, usize, usize); 22] = [
+    ("lv1124", 222, 222),
     ("lv1124v6", 220, 220),
-    ("lv1125", 735, 732),
+    ("lv1125", 735, 735),
     ("lv1125v6", 727, 727),
     ("lv1187", 24, 24),
     ("lv1187v6", 24, 24),
-    ("lv1201", 357, 356),
+    ("lv1201", 357, 357),
     ("lv1201v6", 354, 354),
-    ("lv1205", 575, 574),
+    ("lv1205", 575, 575),
     ("lv1205v6", 563, 557),
     ("lv1219", 48, 48),
     ("lv1219v6", 48, 48),
@@ -207,4 +200,6 @@ const COUNTS: [(&str, usize, usize); 20] = [
     ("lv1308v6", 211, 211),
     ("lv1271", 273, 273),
     ("lv1271v6", 273, 273),
+    ("lv1508", 177, 177),
+    ("lv1508v6", 172, 172),
 ];

@@ -1250,10 +1250,10 @@ impl IconLayout {
         // 54 with no large images; "Vicon X32 X0" icon 0 0 42 36 with no
         // state list, "Vicon X32 X16" 36 high; lv1201 "Vicon X32 C1 C0"
         // 17.)
+        // (Version 5's too, in any view: `kept_large_images`, #1508.)
         let rooms = with_list(ctx, hwnd, |list| list.image_rooms);
         let image = match view {
-            LVS_ICON if themed => list_image(ctx, list, -1).0.or(Some(rooms[0]).filter(|&size| size != (0, 0))),
-            LVS_ICON => list_image(ctx, list, -1).0,
+            LVS_ICON => cells::kept_large_images(list_image(ctx, list, -1).0, rooms[0]),
             _ => small_room(ctx, hwnd),
         };
         let kept_state = if view == LVS_ICON && themed { rooms[2].1 } else { 0 };
@@ -2193,24 +2193,29 @@ pub(super) fn hold_arrangement(ctx: &ApiContext, hwnd: u32, msg: u32, after: boo
             let placed = with_list(ctx, hwnd, |list| list.arrangement_held != Some(view) && !list.items.is_virtual() && list.items.len() > 0);
             if (v5 && held || !v5 && (msg, view) == (0x0030, LVS_SMALLICON)) && placed && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
                 settle_icons(ctx, hwnd);
-                with_list(ctx, hwnd, |list| (list.arrangement_held, list.bars_held) = (Some(view), true));
+                let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
+                with_list(ctx, hwnd, |list| (list.arrangement_held, list.bars_held, list.held_window) = (Some(view), true, window));
             }
         }
-        // (A change of view lets them go when it is to large icons, or
-        // takes LVS_AUTOARRANGE away; small icons held stay through the
-        // list and report views, and the sizes their bars give the client
-        // area on the way: a size of the window unmeasured, #1319.)
+        // (A change of view lets them go when it is to large icons and
+        // they were held in small icons, or takes LVS_AUTOARRANGE away;
+        // small icons held stay through the list and report views, and
+        // the sizes their bars give the client area on the way: a size of
+        // the window unmeasured, #1319; large icons held stay back in
+        // large icons, `held_through_view`, #1509.)
         0x007D | 0x108E if after => {
             with_list(ctx, hwnd, |list| list.scroll_held = false);
-            if view_of(ctx, hwnd) == LVS_ICON || list_style(ctx, hwnd) & LVS_AUTOARRANGE == 0 || ctx.shared.borrow().uxtheme.themed {
+            let held = with_list(ctx, hwnd, |list| list.arrangement_held);
+            if !cells::held_through_view(view_of(ctx, hwnd), held) || list_style(ctx, hwnd) & LVS_AUTOARRANGE == 0 || ctx.shared.borrow().uxtheme.themed {
                 with_list(ctx, hwnd, |list| list.arrangement_held = None);
             }
         }
         0x0005 if after => {
             let view = view_of(ctx, hwnd);
+            let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
             with_list(ctx, hwnd, |list| {
                 list.scroll_held = false;
-                list.arrangement_held = list.arrangement_held.filter(|&held| held != view || view != LVS_ICON);
+                list.arrangement_held = cells::held_after_size(list.arrangement_held, view, list.held_window, window);
             });
         }
         0x001A | 0x1007 | 0x1008 | 0x1009 | 0x100F | 0x1016 | 0x1030 | 0x1031 | 0x1035 | 0x104D | 0x106B if after => {

@@ -1,5 +1,7 @@
 //! Where in their cells and in which cells version 5's large icons go
-//! as they are arranged while an item shows a state image (#1271).
+//! as they are arranged while an item shows a state image (#1271), with
+//! the large images taken away (#1508) and held through a change of view
+//! (#1509).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -90,6 +92,54 @@ pub(super) fn stated_cell(at: Rect, state: i32) -> Rect {
     at.offset(state, 0)
 }
 
+/// The large images a large icon is laid out with: the large list's
+/// (`given`), else the size of the large list last given (`kept`, the
+/// list's `image_rooms[0]`, (0, 0) for none), in both versions. Taken
+/// away (LVSIL_NORMAL set to 0), the images' size stays for the points,
+/// the bounds and each arrangement after, through changes of view too.
+///
+/// Windows Server 2025 and 2022 (`scripts/windows-oracle/lv1066.c`
+/// rounds lv1125 and lv1508, runs 50810622124 and 51228686247,
+/// `testdata/lv1125-windows.txt` and `lv1508-windows.txt`), version 5:
+/// "Vicon L32 L0 T" at 21,2 21,152 (32 in cells of 75) with bounds 13 0
+/// 61 55, not 37; "Vicon L32 L0 P R" 14,2 74,2 in cells of 60 x 40;
+/// "Vicon L32 L0 P8" 5,2; "Vicon L48 L0 T" 21 in 91, "Vicon L48 L16 L0
+/// T" 21 in 59 (the last list's); "Vicon L32 L0 Vsmall Vicon T" and
+/// "Vsmall L32 L0 Vicon T" 21 (#1508). Version 6 the same (lv1124
+/// "Vicon L32 L0" bounds 0 0 74 54, #1208).
+pub(super) fn kept_large_images(given: Option<(i32, i32)>, kept: (i32, i32)) -> Option<(i32, i32)> {
+    given.or(Some(kept).filter(|&size| size != (0, 0)))
+}
+
+/// Whether version 5's large icons held where they were (`hold_arrangement`)
+/// stay held when the window's style sets the view `view` (WM_STYLECHANGED):
+/// to large icons only what was held in large icons (`held`), from the
+/// large icons themselves or through the list and report views; the
+/// other views keep what they hold. Through small icons the items take
+/// new places (`note_view`) and are arranged.
+///
+/// Windows Server 2025 and 2022 (`scripts/windows-oracle/lv1066.c`
+/// rounds lv1124, lv1205 and lv1508, runs 50814177245, 50827234073 and
+/// 51228686247), version 5: "Vicon L32 Vicon", "Vicon L32 Vreport
+/// Vicon", "Vicon L32 Vlist Vicon", "Vicon L32 Vreport Vlist Vicon" and
+/// "Vicon L32 C1 Vreport Vicon" stay in the cells of 43 (21,2 64,2 107,2
+/// 21,45 64,45) with a spacing of 75, until T or LVM_ARRANGE ("Vicon L32
+/// Vicon T" and "a" 21,2 21,152 21,302); "Vicon L32 Vsmall Vicon" at
+/// 21,2 21,152 21,302 (#1509).
+pub(super) fn held_through_view(view: u32, held: Option<u32>) -> bool {
+    view != LVS_ICON || held == Some(LVS_ICON)
+}
+
+/// What stays held (`held`, `hold_arrangement`) after WM_SIZE in view
+/// `view`: large icons held in large icons are let go by a size of the
+/// window (`window`) other than the one they were held at (`at`), not
+/// by the client area the bars of a change of view leave it ("Vicon L32
+/// Vreport Vicon", `held_through_view`, #1509); small icons held stay
+/// (#1319).
+pub(super) fn held_after_size(held: Option<u32>, view: u32, at: Option<(i32, i32)>, window: Option<(i32, i32)>) -> Option<u32> {
+    held.filter(|&held| held != view || view != LVS_ICON || at == window)
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -122,5 +172,38 @@ mod tests {
         assert_eq!(arranged(40, 32), [(40, 2), (100, 2), (40, 82), (100, 82), (40, 162)]);
         // lv1124 "Vicon L32 P": bounds 6 0 54 55 at 14,2.
         assert_eq!(arranged(14, 0), [(14, 2), (74, 2), (14, 42), (74, 42), (14, 82)]);
+    }
+
+    #[test]
+    fn large_images_taken_away_leave_their_size() {
+        // lv1508 "Vicon L32 L0 T": 32 in cells of 75, at 21.
+        assert_eq!(kept_large_images(None, (32, 32)), Some((32, 32)));
+        assert_eq!(kept_large_images(Some((16, 16)), (32, 32)), Some((16, 16)));
+        // A list never given any: none ("Vicon" at 21 in 43).
+        assert_eq!(kept_large_images(None, (0, 0)), None);
+    }
+
+    #[test]
+    fn large_icons_held_stay_held_back_in_large_icons() {
+        // lv1508 "Vicon L32 Vreport Vicon": held in large icons.
+        assert!(held_through_view(LVS_ICON, Some(LVS_ICON)));
+        // Small icons held, the view to large icons: arranged.
+        assert!(!held_through_view(LVS_ICON, Some(LVS_SMALLICON)));
+        assert!(!held_through_view(LVS_ICON, None));
+        // ("Vsmall S16 Vreport Vsmall" stays.)
+        assert!(held_through_view(LVS_REPORT, Some(LVS_SMALLICON)));
+        assert!(held_through_view(LVS_SMALLICON, Some(LVS_SMALLICON)));
+    }
+
+    #[test]
+    fn large_icons_held_go_with_a_size_of_the_window_not_of_the_client() {
+        let at = Some((150, 120));
+        // The bars of report view gone back in large icons: held.
+        assert_eq!(held_after_size(Some(LVS_ICON), LVS_ICON, at, at), Some(LVS_ICON));
+        // The window made another size: arranged.
+        assert_eq!(held_after_size(Some(LVS_ICON), LVS_ICON, at, Some((400, 300))), None);
+        // Small icons held stay through a size in large icons and their own.
+        assert_eq!(held_after_size(Some(LVS_SMALLICON), LVS_ICON, at, Some((400, 300))), Some(LVS_SMALLICON));
+        assert_eq!(held_after_size(Some(LVS_SMALLICON), LVS_SMALLICON, at, Some((400, 300))), Some(LVS_SMALLICON));
     }
 }
