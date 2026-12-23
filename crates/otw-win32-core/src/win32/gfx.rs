@@ -2066,6 +2066,8 @@ pub fn stretched_face(face: &'static FontFace, along: i32, up: i32, bold: Option
     stretched
 }
 
+pub mod default_glyph;
+
 static FONT_BLOB: &[u8] = include_bytes!("../../../../binaries/fonts/OTWSANS.FNT");
 
 /// The glyphs a face's font file has: bytes 32-255 of Windows-1252.
@@ -2079,6 +2081,7 @@ pub fn font_faces() -> &'static [FontFace] {
         for face in &mut faces {
             draw_symbols(face);
             draw_underscore(face);
+            default_glyph::draw_default(face);
         }
         faces
     })

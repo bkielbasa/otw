@@ -814,6 +814,8 @@ static void stock1425(HDC dc) {
     }
 }
 
+static void def1395(HDC dc);
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     if (argc > 1 && !strcmp(argv[1], "stock1425")) {
@@ -858,6 +860,10 @@ int main(int argc, char **argv) {
         enum1427(dc);
         return 0;
     }
+    if (argc > 1 && !strcmp(argv[1], "def1395")) {
+        def1395(dc);
+        return 0;
+    }
 
     for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++)
         for (int c = 0; c < (int)(sizeof CHARSETS / sizeof CHARSETS[0]); c++)
@@ -892,4 +898,80 @@ int main(int argc, char **argv) {
     DeleteDC(dc);
     ReleaseDC(NULL, screen);
     return 0;
+}
+
+/* Round def1395 (#1395), `raster1290.exe def1395`: each raster face's
+ * default character at cell heights 0 and 8 to 58 (lfHeight positive:
+ * the cell), MS Sans Serif regular and bold:
+ *   d "FACE" wt WEIGHT h H tm HEIGHT ASCENT AVE MAX OVERHANG
+ *       a FIRST LAST DEFAULT BREAK (TEXTMETRICA)
+ *       w FIRST LAST DEFAULT BREAK (TEXTMETRICW)
+ *       cwa W80 W81 W95 WDEF (GetCharWidthA of 0x80, 0x81, 0x95 and
+ *        TEXTMETRICA's tmDefaultChar)
+ *       cww W0081 W2022 W20AC W03B1 (GetCharWidth32W)
+ *       def box L T R B | none (TextOutA of tmDefaultChar alone, its ink
+ *        box from the origin), x95, x81, x80 the same of those bytes,
+ *       wa box (TextOutW of U+03B1 alone)
+ *       same FLAGS (bytes 0x7F to 0xA0: D where TextOutA of the byte
+ *        has the default character's width and pixels, . where not) */
+static void def1395(HDC dc) {
+    static const wchar_t *faces[] = {L"MS Sans Serif", L"MS Sans Serif", L"System", L"Courier", L"MS Serif", L"Fixedsys", L"Small Fonts", L"Terminal"};
+    static const int weights[] = {400, 700, 400, 400, 400, 400, 400, 400};
+    static const int heights[] = {0,  8,  10, 11, 12, 13, 15, 16, 18, 19, 20, 21, 23, 24, 25,
+                                  26, 27, 29, 32, 33, 35, 36, 37, 39, 40, 43, 46, 48, 52, 58};
+    for (int f = 0; f < (int)(sizeof faces / sizeof faces[0]); f++)
+        for (int h = 0; h < (int)(sizeof heights / sizeof heights[0]); h++) {
+            LOGFONTW lf = {0};
+            lf.lfHeight = heights[h];
+            lf.lfWeight = weights[f];
+            lf.lfCharSet = DEFAULT_CHARSET;
+            wcscpy(lf.lfFaceName, faces[f]);
+            HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+            TEXTMETRICW tm;
+            TEXTMETRICA tma;
+            GetTextMetricsW(dc, &tm);
+            GetTextMetricsA(dc, &tma);
+            cell_h = tm.tmHeight;
+            printf("d \"%ls\" wt %d h %d tm %ld %ld %ld %ld %ld a %d %d %d %d w %d %d %d %d", faces[f], weights[f], heights[h], tm.tmHeight,
+                   tm.tmAscent, tm.tmAveCharWidth, tm.tmMaxCharWidth, tm.tmOverhang, tma.tmFirstChar, tma.tmLastChar, tma.tmDefaultChar,
+                   tma.tmBreakChar, tm.tmFirstChar, tm.tmLastChar, tm.tmDefaultChar, tm.tmBreakChar);
+            INT cw = 0;
+            printf(" cwa");
+            const UINT bytes[] = {0x80, 0x81, 0x95, (BYTE)tma.tmDefaultChar};
+            for (int k = 0; k < 4; k++) {
+                GetCharWidthA(dc, bytes[k], bytes[k], &cw);
+                printf(" %d", cw);
+            }
+            printf(" cww");
+            const UINT units[] = {0x81, 0x2022, 0x20AC, 0x3B1};
+            for (int k = 0; k < 4; k++) {
+                GetCharWidth32W(dc, units[k], units[k], &cw);
+                printf(" %d", cw);
+            }
+            reference(dc, (BYTE)tma.tmDefaultChar, def_bits, &def_w);
+            const char *names[] = {"def", "x95", "x81", "x80"};
+            for (int k = 0; k < 4; k++) {
+                BYTE c = k == 0 ? (BYTE)tma.tmDefaultChar : (BYTE)bytes[k == 1 ? 2 : k == 2 ? 1 : 0];
+                clear();
+                TextOutA(dc, X0, Y0, (LPCSTR)&c, 1);
+                printf(" %s", names[k]);
+                box();
+            }
+            clear();
+            TextOutW(dc, X0, Y0, L"\x03B1", 1);
+            printf(" wa");
+            box();
+            printf(" same ");
+            for (int b = 0x7F; b <= 0xA0; b++) {
+                BYTE c = (BYTE)b;
+                SIZE size = {0};
+                clear();
+                TextOutA(dc, X0, Y0, (LPCSTR)&c, 1);
+                GdiFlush();
+                GetTextExtentPoint32A(dc, (LPCSTR)&c, 1, &size);
+                printf("%c", cell_is(def_bits, def_w, X0, size.cx) ? 'D' : '.');
+            }
+            printf("\n");
+            DeleteObject(SelectObject(dc, old));
+        }
 }

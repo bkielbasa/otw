@@ -91,20 +91,34 @@ pub fn terminal_strike(font: &LogFont) -> Option<i32> {
 /// it 128 and S_FALSE). Terminal's is its own at each strike (an OEM
 /// face, tmFirstChar 0, but 1 in the 12 and 24 pixel strikes): 96 at
 /// 8, 16 and 32 pixels, 31 at 18, and 288 (the space, 32, and 256) at
-/// 12 and 24 (#1423; GDI's default character is its low byte).
+/// 12 and 24 (#1423; GDI's default character is its low byte, TEXTMETRIC
+/// gives 32 there). Courier's strike of 25 has '@' (64: raster1290.c
+/// round def1395, #1395, at lfHeight 25; its 13, 16 and 20 have 128).
 pub fn bitmap_default(font: &LogFont) -> u16 {
     match terminal_strike(font) {
         Some(12 | 24) => 288,
         Some(18) => 31,
         Some(_) => 96,
         None if matches!(face_name(font).as_str(), "ms sans serif" | "helv") => 129,
+        None if face_name(font) == "courier" && font.stretch().is_some_and(|s| s.strike.cell == 25) => 64,
         None => 128,
+    }
+}
+
+/// TEXTMETRIC's tmBreakChar of a bitmap face: the space, but Terminal's
+/// 0 where its default character is 96 and 31 at 18 pixels (raster1290.c
+/// round def1395, #1395).
+pub(crate) fn bitmap_break(font: &LogFont) -> u8 {
+    match terminal_strike(font) {
+        Some(12 | 24) | None => 0x20,
+        Some(18) => 31,
+        Some(_) => 0,
     }
 }
 
 /// The first byte a bitmap face has (tmFirstChar): Terminal's 0, 1 in
 /// its 12 and 24 pixel strikes; the ANSI faces' the space.
-fn bitmap_first(font: &LogFont) -> u8 {
+pub(crate) fn bitmap_first(font: &LogFont) -> u8 {
     match terminal_strike(font) {
         Some(12 | 24) => 1,
         Some(_) => 0,

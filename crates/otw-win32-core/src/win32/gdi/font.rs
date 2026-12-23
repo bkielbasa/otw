@@ -64,6 +64,36 @@ pub(super) fn logfont_bytes(font: &LogFont) -> Vec<u8> {
 /// which draws as it does.
 const SYSTEM_MAX_WIDTH: i32 = 14;
 
+/// TEXTMETRICA's tmFirstChar, tmLastChar, tmDefaultChar and tmBreakChar
+/// of a raster font (`mixed::bitmap_first`, `bitmap_last`,
+/// `bitmap_default`'s low byte, `bitmap_break`; measured:
+/// scripts/windows-oracle/raster1290.c round def1395, #1395: MS Sans
+/// Serif 32 255 129 32, System, Courier, MS Serif, Fixedsys and Small
+/// Fonts 32 255 128 32, Terminal 0 255 96 0); 32 255 31 32 for a font
+/// OTW draws in its bitmap face that is no raster font.
+pub(crate) fn textmetric_chars(font: &LogFont) -> [u8; 4] {
+    if !font.raster() {
+        return [0x20, 0xFF, 0x1F, 0x20];
+    }
+    [mixed::bitmap_first(font), mixed::bitmap_last(font), mixed::bitmap_default(font) as u8, mixed::bitmap_break(font)]
+}
+
+/// TEXTMETRICW's four characters from TEXTMETRICA's (`textmetric_chars`):
+/// a raster font's each byte's character in the ANSI code page, its last
+/// the greatest character of its bytes from the space (OTW's controls
+/// are its symbols, `unicode::SYMBOLS`) (Windows: MS Sans Serif's 32 8482
+/// 129 32, System's 32 8482 8364 32, Terminal's 0 8482 96 0, at 12 and 24
+/// pixels 1 8482 32 32: round def1395, #1395); another font's bytes as
+/// they are.
+pub(crate) fn textmetric_wide_chars(font: &LogFont, chars: [u8; 4]) -> [u16; 4] {
+    if !font.raster() {
+        return chars.map(u16::from);
+    }
+    let wide = |byte: u8| crate::win32::unicode::ansi_to_wide(&[byte]).first().copied().unwrap_or(u16::from(byte));
+    let last = (chars[0].max(0x20)..=chars[1]).map(wide).max().unwrap_or(u16::from(chars[1]));
+    [wide(chars[0]), last, wide(chars[2]), wide(chars[3])]
+}
+
 pub(crate) fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
     textmetric_bytes_on(&DeviceFont { font: font.clone(), face: font.face(), across: 1.0, up: 1.0 })
 }
@@ -112,7 +142,7 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
     ] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    bytes.extend_from_slice(&[0x20, 0xFF, 0x1F, 0x20]);
+    bytes.extend_from_slice(&textmetric_chars(font));
     // (tmItalic, tmUnderlined and tmStruckOut are 255 where set: round
     // str1269 and ita1476, #1476.)
     let flag = |set: bool| if set { 0xFF } else { 0 };

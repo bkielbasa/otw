@@ -1,7 +1,7 @@
 ---
 program: raster1290.c
-issues: [1290, 1394, 1415, 1425, 1427]
-prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line; round map1394: the face the mapper gives each raster name at nineteen charsets, heights, weights, italic, output precisions and qualities; round out1415: the face each lfOutPrecision 0 to 10 gives raster, TrueType and vector names, GetObject's LOGFONT of an HFONT, the stock fonts', NONCLIENTMETRICS' and EnumFontFamiliesExW's LOGFONTs; round enum1427: EnumFontFamiliesExW, EnumFontFamiliesW and EnumFontsW callback by callback for 66 names and every family, and what the callback's return value does; round stock1425: each stock font's face, TEXTMETRIC and extents on a DC, and those of a font made of its own LOGFONT"
+issues: [1290, 1394, 1395, 1415, 1425, 1427]
+prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line; round map1394: the face the mapper gives each raster name at nineteen charsets, heights, weights, italic, output precisions and qualities; round out1415: the face each lfOutPrecision 0 to 10 gives raster, TrueType and vector names, GetObject's LOGFONT of an HFONT, the stock fonts', NONCLIENTMETRICS' and EnumFontFamiliesExW's LOGFONTs; round enum1427: EnumFontFamiliesExW, EnumFontFamiliesW and EnumFontsW callback by callback for 66 names and every family, and what the callback's return value does; round stock1425: each stock font's face, TEXTMETRIC and extents on a DC, and those of a font made of its own LOGFONT; round def1395: each raster face's default character at cells 8 to 58, TEXTMETRICA's and TEXTMETRICW's first, last, default and break characters, the widths and ink boxes of the default character, 0x95, 0x81 and 0x80"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-chars-windows.txt
@@ -10,6 +10,7 @@ kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/out1415-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/enum1427-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/stock1425-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/def1395-windows.txt
 ---
 
 # raster1290: `raster1290.c`
@@ -202,3 +203,40 @@ are the same line for line, and a memory DC's the screen DC's). Server
 - CreateFontIndirectW of a stock font's own LOGFONT (GetObjectW of the
   stock object) realizes to the same font as the stock object, every
   value the same.
+
+## Round def1395 (#1395)
+
+Run 51232253089 (2026-12-23, Server 2025 and 2022, the step
+`raster1290.exe def1395` alone on branch `ci-1395`; the two outputs are
+the same line for line). Server 2025's kept as
+`gdi/testdata/def1395-windows.txt`, replayed by
+`gdi/default_char_tests.rs`.
+
+- TEXTMETRICA's first, last, default and break characters: MS Sans
+  Serif 32 255 129 32 (bold too); System, Courier, MS Serif, Fixedsys
+  and Small Fonts 32 255 128 32, but Courier's strike of 25 32 255 64 32;
+  Terminal 0 255 96 0 (strikes 8 and 16 and their stretches), 1 254 32
+  32 (12 and 24), 0 255 31 31 (18 and its stretches). TEXTMETRICW's are
+  those bytes in code page 1252 (0x80 is 8364, 0x81 129) but the last,
+  8482 (U+2122, 0x99's, the greatest character of the bytes) in every
+  face, Terminal too.
+- MS Sans Serif draws a character it lacks (TextOutW of U+03B1) with the
+  pixels of its 0x95: GetCharWidth32W of U+03B1, U+2022 and U+0081 and
+  GetCharWidthA of 0x81 and 0x95 are the default width, 3 at the cell of
+  13, 4 at 16, 5 at 20, 6 at 24 and 25, 8 at 29 and 36, 11 at 37 and 46
+  (its strikes), and the strike's stretched (6 at 26, 8 at 32, 9 at 39,
+  10 at 40, 12 at 48 and 52, 16 at 58); bold a pixel more (GetCharWidthA
+  a pixel more again, the overhang). Its ink box, from the origin (left
+  top right bottom): 1 3 3 12 at 13, 1 3 3 13 at 16, 1 4 4 16 at 20, 1 5
+  5 19 at 24, a 2 by 2 dot (2 18 4 20) at 25, 2 6 6 23 at 29, a dot at
+  36 (3 26 6 29), 3 6 8 29 at 37, the strike's stretched with it; bold a
+  column wider at the right. TextOutA of 0x81 (its
+  tmDefaultChar) and of 0x8D, 0x8F, 0x90 and 0x9D draws nothing, the
+  default width.
+- The System font's default character (0x80) is 4 wide, ink 1 4 3 13;
+  TextOutA draws it for 0x7F and every byte of 0x80-0x9F but the five
+  undefined ones (which draw nothing) and 0x91 and 0x92. Its 32 and 48
+  are the 16 stretched.
+- MS Serif's and Small Fonts' cell of 11: the default character 2 wide,
+  ink 1 3 2 10, their 0x95 3 (1 5 3 7). Courier's and Fixedsys' default
+  character is the cell's width; Courier's at 25 is '@'.

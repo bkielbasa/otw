@@ -1,0 +1,116 @@
+//! The bitmap faces' default character (#1395): the glyph GDI draws a
+//! character a raster font lacks as (`gdi::mixed::DEFAULT_BYTE`, 0x81),
+//! at Windows' width and ink box for each cell height, drawn OTW's own
+//! way: the ink box filled.
+//!
+//! Measured on Windows (scripts/windows-oracle/raster1290.c round
+//! def1395, run 51232253089, Server 2025 and 2022 the same; kept as
+//! `gdi/testdata/def1395-windows.txt`): MS Sans Serif asked for each
+//! cell OTW has a face of (13, 16, 20, 24, 32, 40, 52; its 32, 40 and 52
+//! are Windows' 16, 20 and 13 stretched) draws a character it lacks as
+//! its 0x95, which has the default character's width (GetCharWidth32W
+//! of U+2022 and of U+03B1 alike) and ink box; bold, the regular one
+//! emboldened, a column more. OTW's 11 pixel face, which MS Sans Serif
+//! never takes (its smallest cell is 13), has MS Serif's and Small
+//! Fonts' of 11: the default character 2 wide, their 0x95 3. The System
+//! font draws every byte of 0x80-0x9F it lacks as its default character,
+//! 4 wide: all but the undefined five and the single quotes (0x91,
+//! 0x92), and 0x7F.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::{FontFace, Glyph};
+
+/// An advance and the ink box in it: columns `left..right`, rows
+/// `top..bottom` of the cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ink {
+    pub advance: i32,
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+const fn ink(advance: i32, left: i32, top: i32, right: i32, bottom: i32) -> Ink {
+    Ink { advance, left, top, right, bottom }
+}
+
+/// Each regular face's default character by its cell height (MS Sans
+/// Serif's at that cell on Windows, MS Serif's at 11).
+pub const DEFAULTS: [(i32, Ink); 8] = [
+    (11, ink(2, 1, 3, 2, 10)),
+    (13, ink(3, 1, 3, 3, 12)),
+    (16, ink(4, 1, 3, 3, 13)),
+    (20, ink(5, 1, 4, 4, 16)),
+    (24, ink(6, 1, 5, 5, 19)),
+    (32, ink(8, 2, 6, 6, 26)),
+    (40, ink(10, 2, 8, 8, 32)),
+    (52, ink(12, 4, 12, 12, 48)),
+];
+
+/// The 0x95 of the face of 11 (MS Serif's and Small Fonts' of 11); the
+/// other faces' 0x95 is their default character.
+pub const BULLET_11: Ink = ink(3, 1, 5, 3, 7);
+
+/// The System font's default character.
+pub const SYSTEM: Ink = ink(4, 1, 4, 3, 13);
+
+/// The bytes the System font draws as its default character (besides
+/// 0x81, OTW's default byte).
+pub const SYSTEM_LACKS: [u8; 26] = [
+    0x7F, 0x80, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x8B, 0x8C, 0x8E, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0x9B, 0x9C,
+    0x9E, 0x9F,
+];
+
+/// The default character of a regular face of this cell, None for a cell
+/// OTW has no face of.
+pub fn default_ink(cell: i32) -> Option<Ink> {
+    DEFAULTS.iter().find(|(c, _)| *c == cell).map(|(_, ink)| *ink)
+}
+
+/// `ink` drawn in a cell `height` rows high: the box filled; `bold`
+/// emboldened as GDI does a raster font (a column more, the advance one
+/// wider).
+pub fn filled(ink: Ink, height: i32, bold: bool) -> Glyph {
+    let extra = i32::from(bold);
+    let advance = ink.advance + extra;
+    let stride = (advance as usize).div_ceil(8);
+    let mut bits = vec![0u8; stride * height.max(0) as usize];
+    for y in ink.top.max(0)..ink.bottom.min(height) {
+        for x in ink.left.max(0)..(ink.right + extra).min(advance) {
+            bits[y as usize * stride + x as usize / 8] |= 0x80 >> (x % 8);
+        }
+    }
+    Glyph { advance, stride, bits }
+}
+
+/// Give `face` (as the font file has it) Windows' default character:
+/// its 0x81 (and the System font's bytes it lacks, the other faces'
+/// 0x95) the filled ink box.
+pub fn draw_default(face: &mut FontFace) {
+    let put = |face: &mut FontFace, byte: u8, glyph: &Glyph| {
+        if let Some(slot) = face.glyphs.get_mut(usize::from(byte - 32)) {
+            *slot = glyph.clone();
+        }
+    };
+    if face.system {
+        let glyph = filled(SYSTEM, face.height, false);
+        for byte in [0x81].into_iter().chain(SYSTEM_LACKS) {
+            put(face, byte, &glyph);
+        }
+        return;
+    }
+    let Some(ink) = default_ink(face.height) else { return };
+    let glyph = filled(ink, face.height, face.bold);
+    put(face, 0x81, &glyph);
+    let bullet = if face.height == 11 { filled(BULLET_11, face.height, face.bold) } else { glyph };
+    put(face, 0x95, &bullet);
+}
+
+#[cfg(test)]
+#[path = "default_glyph_tests.rs"]
+mod tests;

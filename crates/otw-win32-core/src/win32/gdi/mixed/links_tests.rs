@@ -273,8 +273,8 @@ fn char_widths(ctx: &ApiContext, memory: &mut Reads, dc: u32, text: &str) -> Vec
 }
 
 /// Where OTW's face has Windows' widths (System's cell of 16, at
-/// lfHeight 0 and -11, and MS Sans Serif's cell of 13 at -11; its
-/// default character 4 and 3 pixels wide as Windows'): each string
+/// lfHeight 0 and -11, and MS Sans Serif's cells of 16 and 13; their
+/// default character 4, 4 and 3 pixels wide as Windows', #1395): each string
 /// Windows does not link measures as Windows measures it, the default
 /// character's advance for each character the font lacks, and
 /// GetCharWidth32W of every code unit is Windows' (the default
@@ -289,19 +289,15 @@ fn unlinked_lines_measure_as_windows_measures_them() {
     }
     let (ctx, mut memory) = setup();
     let mut checked = 0;
-    for block in blocks().into_iter().filter(|b| b.charset == 0 && (b.face == "System" || (b.face == "MS Sans Serif" && b.height == -11))) {
+    for block in blocks().into_iter().filter(|b| b.charset == 0 && (b.face == "System" || b.face == "MS Sans Serif")) {
         let (dc, _) = dc_with(&ctx, &mut memory, &block.face, block.height);
         for (name, measured) in &block.strings {
             let text = text_of(name);
             let units = wide(text);
             let at = format!("{} h {} {name}", block.face, block.height);
-            // (The faces' own 0x95 and 0x80 are not Windows' widths:
-            // System's are its default character on Windows, a bullet and
-            // a euro in OTW's face; MS Sans Serif's bullet is 3 wide on
-            // Windows, 6 in OTW's 13 pixel face, #1395.)
-            if name == "bullet" {
-                continue;
-            }
+            // (The bullet, 0x95, and the euro, 0x80, too: the System
+            // font's both its default character, MS Sans Serif's bullet
+            // its, 3 wide in the cell of 13, #1395.)
             assert_eq!(char_widths(&ctx, &mut memory, dc, text), measured.cw, "{at}");
             let (exex, ext) = extents(&ctx, &mut memory, dc, text);
             let advances: Vec<i32> = exex.iter().scan(0, |at, &e| Some(e - core::mem::replace(at, e))).collect();
@@ -320,7 +316,7 @@ fn unlinked_lines_measure_as_windows_measures_them() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 3 * 18 - 3);
+    assert_eq!(checked, 4 * 18);
 }
 
 fn ink(memory: &mut Reads, bits: u32) -> Vec<u32> {

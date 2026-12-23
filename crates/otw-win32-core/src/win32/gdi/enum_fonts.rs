@@ -528,7 +528,8 @@ fn style_metrics(ctx: &ApiContext, family: &EnumFamily, style: &EnumStyle) -> St
         tm[36..40].copy_from_slice(&dpi.to_le_bytes());
         tm[40..44].copy_from_slice(&dpi.to_le_bytes());
         let mut tm_w = tm[..44].to_vec();
-        tm_w.extend(tm[44..48].iter().flat_map(|&b| [b, 0]));
+        let chars = super::font::textmetric_wide_chars(&lf, [tm[44], tm[45], tm[46], tm[47]]);
+        tm_w.extend(chars.iter().flat_map(|c| c.to_le_bytes()));
         tm_w.extend_from_slice(&tm[48..53]);
         tm_w.resize(60, 0);
         let mut tm_a = tm[..53].to_vec();

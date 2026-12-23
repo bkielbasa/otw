@@ -54,6 +54,8 @@ mod enum_fonts_tests;
 #[cfg(test)]
 mod raster_tests;
 #[cfg(test)]
+mod default_char_tests;
+#[cfg(test)]
 mod aspect_tests;
 #[cfg(test)]
 mod stretch_tests;

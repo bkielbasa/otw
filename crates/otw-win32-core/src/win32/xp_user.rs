@@ -857,9 +857,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let result = call(ctx, memory, "GDI32.dll", "GetTextMetricsA", &[args[0], temp]);
             let a = memory.read_bytes(temp, 56).unwrap_or_else(|| vec![0; 56]);
             free(ctx, temp);
+            // (A raster font's in the code page, its last the greatest:
+            // `gdi::textmetric_wide_chars`, #1395.)
+            let font = {
+                let shared = ctx.shared.borrow();
+                let attrs = shared.gdi.dcs.get(&args[0]).map(|dc| dc.attrs.clone()).unwrap_or_default();
+                shared.gdi.dc_raster(&attrs).font
+            };
             let mut w = a[..44].to_vec();
-            for &c in &a[44..48] {
-                w.extend_from_slice(&(c as u16).to_le_bytes());
+            for c in crate::win32::gdi::textmetric_wide_chars(&font, [a[44], a[45], a[46], a[47]]) {
+                w.extend_from_slice(&c.to_le_bytes());
             }
             w.extend_from_slice(&a[48..53]);
             w.resize(60, 0);
