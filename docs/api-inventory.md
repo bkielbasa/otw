@@ -1,0 +1,102 @@
+# The API inventory: what OTW implements, what programs want, what Windows has
+
+`scripts/api-inventory.py` (#1598) answers three questions without
+running anything (Python standard library only, any machine):
+
+1. **Does OTW implement `DLL!Name`?** Read from the sources.
+2. **What do these programs want that OTW lacks?** Read from their PE
+   files, ranked by how many programs want each function.
+3. **How much of each Windows DLL does OTW have?** Against Windows' own
+   export lists, measured on a Windows runner and kept in
+   `scripts/api-inventory/exports`.
+
+## Running it
+
+    scripts/api-inventory.py has KERNEL32.dll!CreateFileW ntdll.dll!NtQueryInformationFile
+    scripts/api-inventory.py implemented            # every implemented name
+    scripts/api-inventory.py implemented --doubtful # names with half the evidence
+    scripts/api-inventory.py scan DIR_OR_FILE... [--exclude FOLDER] [--top N] [--json]
+    scripts/api-inventory.py windows [DLL...] [--arch x64|x86] [--missing]
+    scripts/api-inventory.py --self-test
+
+`scan` takes folders (an installed drive, `Program Files`), single PE
+files and `.zip` files (read in place). A folder directly under the
+folder given is one program (one level deeper under `Program Files` and
+`Windows`); a zip is one program.
+
+### `scan`'s columns
+
+| column | meaning |
+|---|---|
+| `progs` | how many distinct programs want the function |
+| `how` | `import`: in an import table; `delay`: in a delay-load table only; `string`: only named as a string near the DLL's name (see below) |
+| `function` | `DLL!Name`, the DLL as OTW serves it (API sets resolved as `win32::api_set_host` does; `#N` an ordinal Windows' list does not name); a trailing `?`: a doubtful name (see below), which may be served after all |
+| `programs` | which ones |
+
+Only DLLs OTW serves are counted (`builtin-dlls`: those with a module
+handle in `kernel32::system_module_name`, and `WINDOWS_DLLS`, which load
+with few or no functions); a DLL that is among the scanned files is
+loaded from its file, as OTW does, unless only the subsystem provides it
+(`module::subsystem_only`).
+
+### `windows`' columns
+
+`windows` (Windows' export count for the DLL), `otw` (how many of those
+names OTW implements), `missing` (the difference; `--missing` lists
+them); `(loads only)` marks a DLL of `WINDOWS_DLLS`; `(all)` totals.
+
+## How "implemented" is decided
+
+A call reaches OTW only when an argument count is found for it (the CPU
+hook asks `arg_count`; `None` is "unimplemented import", or a stub, see
+`win32::stubs`); GetProcAddress asks the same (`kernel32::dynamic_thunk`).
+The count and the call are separate `match name { ... }` chains. The
+script reads both kinds of match arm from every `.rs` file under
+`crates/` and `src/` (tests left out) and tells them apart by the
+function they are in and what follows `=>` (the module docstring has the
+rules). A name is **implemented** when it is both counted and
+dispatched. A name with only one is **doubtful**
+(`implemented --doubtful`): counted with no arm is mostly a catch-all's
+answer (OLE32's `_ => E_NOTIMPL`) but sometimes a name rewritten before
+its arm (VERSION's `GetFileVersionInfoExW` becomes
+`GetFileVersionInfoW`), dispatched with no count mostly a family the
+script does not read (see Limits). Imports by ordinal are served when
+OTW's ordinal tables (`ordinal_name`, `comctl32_ordinal`,
+`oleaut32_ordinal_name`, ...) name an implemented function, or when
+`ole::oleaut32_args` counts the ordinal itself.
+
+## Windows' export lists
+
+`scripts/api-inventory/exports/x64/<dll>.txt` (System32) and
+`.../x86/<dll>.txt` (SysWOW64, only where it differs from x64): each
+export's ordinal and name, an ordinal alone for an export without a
+name. The names are those of Microsoft's DLLs' export tables, kept as
+generated data for this tool; each file's header says where it was
+measured. To regenerate, run the workflow
+`scripts/windows-oracle/exports1598.yml` on a throwaway `ci-1598` branch
+(it runs `dump-exports` on Windows Server 2025 and 2022), download the
+artifact, and
+
+    scripts/api-inventory.py import-exports --run RUN_ID ARTIFACT/exports1598-windows-2025
+
+## Limits
+
+- **Per name, not per DLL.** Most of the core's chains do not look at the
+  DLL (`nt::arg_count` answers `NtClose` from any DLL), and the script
+  does the same; only the C runtimes' names are kept to C runtime DLLs.
+  So `USER32.dll!NtClose` counts as implemented. This is also how OTW
+  answers GetProcAddress today.
+- **A static reading.** Names built at run time are missed unless the
+  script knows the family: OpenGL's `glColor3f` family is read from
+  `family_signature`; the C runtime's `_stat`/`_findfirst`/`_utime` width
+  families (`ucrt::stat`), the `_spawn*`/`_exec*` family and the `*_l`
+  printf variants are not (they show as missing or doubtful).
+- **32-bit and 64-bit together.** A function implemented for one only
+  counts for both.
+- **`string` evidence is weak.** A zero-ended ASCII identifier within
+  4 KiB of a DLL's name (ASCII or UTF-16) that the DLL exports is taken
+  for a `GetProcAddress` lookup. It finds the real ones (the C runtime's
+  `mscoree.dll!CorExitProcess`) but also names in tables that are not
+  looked up, and misses lookups whose DLL name is far away or built.
+- **`api_set_host` is copied**, not called; `--self-test` pins it against
+  the core's answers.

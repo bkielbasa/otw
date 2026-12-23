@@ -1,0 +1,38 @@
+# The export names of the system DLLs OTW serves (#1598), 64-bit
+# (System32) and 32-bit (SysWOW64), for scripts/api-inventory.py. The
+# list of DLLs is the script's (`builtin-dlls`, read from the sources).
+# Regenerate: copy to .github/workflows on a throwaway ci-1598 branch,
+# push, download the artifact, then
+#   scripts/api-inventory.py import-exports --run RUN_ID ARTIFACT_DIR
+name: exports1598
+on:
+  push:
+    branches: [ci-1598]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: exports
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          python scripts/api-inventory.py dump-exports --out out/x64 C:\Windows\System32
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/api-inventory.py dump-exports --out out/x86 C:\Windows\SysWOW64
+          if ($LASTEXITCODE) { exit 1 }
+          (Get-CimInstance Win32_OperatingSystem | Select-Object -ExpandProperty Caption) + " " + [System.Environment]::OSVersion.Version | Out-File -Encoding utf8 out/windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exports1598-${{ matrix.os }}
+          path: out
