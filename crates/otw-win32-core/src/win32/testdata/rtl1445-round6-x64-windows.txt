@@ -1,0 +1,15 @@
+ptr 64
+r6_kb64 veh: code 0xE0001445 flags 0x80 addr KERNELBASE.dll kb+0x8A rip KERNELBASE.dll same 1 rsp -488 entry 1 unwound rtl1445-x64.exe+0x63 rsp -232
+r6_kb64 returned
+r6_kb64 end
+r6_kb64 exit: 0x0
+r6_rtl64_0 veh: code 0xE0001445 flags 0x80 addr rtl1445-x64.exe rip rtl1445-x64.exe same 1 rsp -232 entry 1 unwound rtl1445-x64.exe rsp +8
+r6_rtl64_0 returned
+r6_rtl64_0 end
+r6_rtl64_0 exit: 0x0
+r6_rtl64_g veh: code 0xE0001445 flags 0x80 addr rtl1445-x64.exe rip rtl1445-x64.exe same 1 rsp -232 entry 1 unwound rtl1445-x64.exe rsp +8
+r6_rtl64_g returned
+r6_rtl64_g end
+r6_rtl64_g exit: 0x0
+r6_av64 veh: code 0xC0000005 flags 0x0 addr rtl1445-x64.exe rip rtl1445-x64.exe same 1 rsp -232 entry 1 unwound rtl1445-x64.exe rsp +8
+r6_av64 exit: 0xC0000005

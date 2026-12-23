@@ -561,8 +561,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RaiseException" => {
             // (code, flags, count, arguments): ULONG_PTR arguments.
             let arm64 = memory.is_arm64();
-            let regs = caller(memory);
+            // On x64 the record's address and the context are KERNELBASE's
+            // (`raised_in_kernelbase`, #1591).
+            let regs = if arm64 { caller(memory) } else { raised_in_kernelbase(memory) };
             let pc = reg_pc(arm64, &regs);
+            let from = reg_pc(arm64, &caller(memory));
             let params: Vec<u64> = (0..arg(2).min(15)).map(|i| memory.read_u64(arg(3) as u32 + i as u32 * 8).unwrap_or(0)).collect();
             // Of the flags only EXCEPTION_NONCONTINUABLE is kept (0xFFFFFFFF
             // gives 0x81); x64 adds EXCEPTION_SOFTWARE_ORIGINATE (#1431).
@@ -570,8 +573,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let record = context64::record(arg(0) as u32, flags, pc, &params);
             let (record, context) = place(ctx, memory, &record, &regs, true);
             if trace() {
-                let module = module_of(ctx, memory, pc).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
-                eprintln!("[eh64] RaiseException {:#010x} from {pc:#x} ({module}) {params:x?}", arg(0));
+                let module = module_of(ctx, memory, from).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
+                eprintln!("[eh64] RaiseException {:#010x} from {from:#x} ({module}) {params:x?}", arg(0));
                 if arg(0) == 0xE06D_7363 && params.len() >= 4 {
                     eprintln!("[eh64]   C++ exception: {}", thrown_types(memory, params[2], params[3]).join(", "));
                 }
@@ -584,10 +587,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RtlRaiseException" => {
             let regs = caller(memory);
             let mut bytes = memory.read_bytes(arg(0) as u32, context64::RECORD_SIZE as usize).unwrap_or_default();
-            // The record as given (its address and chained record too),
-            // EXCEPTION_SOFTWARE_ORIGINATE added on x64 (#1431).
-            if !memory.is_arm64() && bytes.len() >= 8 {
+            // The record as given (its chained record too),
+            // EXCEPTION_SOFTWARE_ORIGINATE added on x64 (#1431), its
+            // ExceptionAddress on x64 the context's Rip, the caller's
+            // return address, whatever it held (0 or 0x5678: `rtl1445.c`
+            // round 6, #1591).
+            if !memory.is_arm64() && bytes.len() >= 0x18 {
                 bytes[4] |= EH_SOFTWARE_ORIGINATE as u8;
+                bytes[0x10..0x18].copy_from_slice(&regs.rip.to_le_bytes());
             }
             let (record, context) = place(ctx, memory, &bytes, &regs, true);
             Some(dispatch_and_finish(ctx, memory, record, context, count))

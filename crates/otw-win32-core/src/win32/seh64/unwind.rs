@@ -346,8 +346,10 @@ pub(super) fn step(
         None => {
             // A leaf function (inside a module, or OTW's machine code
             // placed in the program: strlen, memcpy..., #262), or the end
-            // of the stack.
-            if !crate::win32::native::is_leaf(ctx, control_pc) {
+            // of the stack. (KERNELBASE's code RaiseException's context
+            // is at is a leaf too, #1591.)
+            let kernelbase_raise = !arm64 && control_pc == u64::from(crate::kernel::memory::RAISE_SITE64);
+            if !kernelbase_raise && !crate::win32::native::is_leaf(ctx, control_pc) {
                 module_of(ctx, memory, control_pc)?;
             }
             if arm64 {

@@ -925,6 +925,22 @@ pub(super) fn caller(memory: &mut dyn GuestMemory) -> FullRegisters {
     regs
 }
 
+/// The context of an x64 process's RaiseException, called from the
+/// program: as on Windows its Rip is an address in KERNELBASE (where
+/// RaiseException called RtlRaiseException, `rtl1445.c` rounds 5 and 6,
+/// #1591), the record's ExceptionAddress the same; KERNELBASE's code
+/// there is a `ret` with no function table entry
+/// ([`crate::kernel::memory::RAISE_SITE64`]), its Rsp the call's return
+/// address, so that a virtual unwind (a leaf's, Rip = [Rsp]) reaches the
+/// program's frame as Windows' does through RaiseException's own, and a
+/// handler continuing it returns to the call. The other registers are
+/// the call's.
+pub(super) fn raised_in_kernelbase(memory: &mut dyn GuestMemory) -> FullRegisters {
+    let mut regs = memory.full_registers().unwrap_or_default();
+    regs.rip = u64::from(crate::kernel::memory::RAISE_SITE64);
+    regs
+}
+
 /// Put a record and context below the current stack and move the stack
 /// pointer under them, so that calls into handlers leave them intact.
 pub(super) fn place(

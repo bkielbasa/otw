@@ -1,0 +1,1027 @@
+s2025 x86 r6_chain dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_chain chain main: [top-0x6C0 rtl1445.exe] [top-0x658 ntdll.dll] [top-0x640 ntdll.dll] end
+s2025 x86 r6_chain chain thread: [top-0x6DC ntdll.dll] [top-0x6C4 ntdll.dll] end
+s2025 x86 r6_chain end
+s2025 x86 r6_chain exit: 0x0
+s2025 x86 r6_ok dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_ok h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_ok h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_ok h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_ok uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_ok h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 x86 r6_ok h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 x86 r6_ok h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 x86 r6_ok exit: 0xE0001445
+s2025 x86 r6_asc dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_asc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_asc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_asc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_asc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_asc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_asc h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 x86 r6_asc h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 x86 r6_asc h4: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 x86 r6_asc h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 x86 r6_asc exit: 0xE0001445
+s2025 x86 r6_desc dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_desc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_desc exit: 0xE0001445
+s2025 x86 r6_end dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_end vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_end exit: 0xE0001445
+s2025 x86 r6_fakeend dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_fakeend h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_fakeend vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_fakeend exit: 0xE0001445
+s2025 x86 r6_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hheap h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hheap exit: 0xE0001445
+s2025 x86 r6_hrw dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hrw h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hrw vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hrw exit: 0xE0001445
+s2025 x86 r6_hheap_off dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hheap_off SetProcessDEPPolicy(0) 0 err 5
+s2025 x86 r6_hheap_off dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hheap_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hheap_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hheap_off exit: 0xE0001445
+s2025 x86 r6_hrw_off dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hrw_off SetProcessDEPPolicy(0) 0 err 5
+s2025 x86 r6_hrw_off dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hrw_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hrw_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hrw_off exit: 0xE0001445
+s2025 x86 r6_hheap_xde dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hheap_xde set exec 0x1D: 0xC0000022
+s2025 x86 r6_hheap_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hheap_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hheap_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hheap_xde exit: 0xE0001445
+s2025 x86 r6_hrw_xde dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hrw_xde set exec 0x1D: 0xC0000022
+s2025 x86 r6_hrw_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hrw_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hrw_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 x86 r6_hrw_xde exit: 0xE0001445
+s2025 x86 r6_uw_ok dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_uw_ok h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 x86 r6_uw_ok h2: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 x86 r6_uw_ok returned 0x77 head h1
+s2025 x86 r6_uw_ok end
+s2025 x86 r6_uw_ok exit: 0x0
+s2025 x86 r6_uw_heap dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_uw_heap h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 x86 r6_uw_heap veh: code 0xC0000029 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 x86 r6_uw_heap vch: code 0xC0000029 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 x86 r6_uw_heap exit: 0xC0000029
+s2025 x86 r6_uw_mis dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_uw_mis h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 x86 r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 x86 r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 x86 r6_uw_mis exit: 0xC0000028
+s2025 x86 r6_uw_hstack dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_uw_hstack h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 x86 r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 x86 r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 x86 r6_uw_hstack exit: 0xC0000028
+s2025 x86 r6_uw_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 x86 r6_uw_hheap h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 x86 r6_uw_hheap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 x86 r6_uw_hheap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 x86 r6_uw_hheap exit: 0xC0000028
+s2025 nosehop r6_chain dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_chain chain main: [top-0x7F8 rtl1445.exe] [top-0x790 ntdll.dll] end
+s2025 nosehop r6_chain chain thread: [top-0x32C ntdll.dll] end
+s2025 nosehop r6_chain end
+s2025 nosehop r6_chain exit: 0x0
+s2025 nosehop r6_ok dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_ok h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_ok h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_ok h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_ok uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_ok h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_ok h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_ok h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_ok exit: 0xE0001445
+s2025 nosehop r6_asc dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_asc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_asc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_asc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_asc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_asc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_asc h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_asc h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_asc h4: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_asc h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_asc exit: 0xE0001445
+s2025 nosehop r6_desc dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_desc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_desc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_desc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_desc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_desc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_desc h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_desc h4: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_desc h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_desc h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_desc exit: 0xE0001445
+s2025 nosehop r6_end dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_end h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_end vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_end exit: 0xE0001445
+s2025 nosehop r6_fakeend dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_fakeend h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_fakeend veh: code 0xC0000005 flags 0x0 addr ntdll.dll eip ntdll.dll same 1 esp -3280 ebp -3268 esp-first -3168 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend h3: code 0xC0000005 flags 0x10 addr ntdll.dll eip ntdll.dll same 1 esp -3280 ebp -3268 esp-first -3168 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend veh: code 0xC0000005 flags 0x0 addr ntdll.dll eip ntdll.dll same 1 esp -6448 ebp -6436 esp-first -6336 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend h3: code 0xC0000005 flags 0x10 addr ntdll.dll eip ntdll.dll same 1 esp -6448 ebp -6436 esp-first -6336 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend veh: code 0xC0000005 flags 0x0 addr ntdll.dll eip ntdll.dll same 1 esp -9616 ebp -9604 esp-first -9504 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend h3: code 0xC0000005 flags 0x10 addr ntdll.dll eip ntdll.dll same 1 esp -9616 ebp -9604 esp-first -9504 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend veh: code 0xC0000005 flags 0x0 addr ntdll.dll eip ntdll.dll same 1 esp -12784 ebp -12772 esp-first -12672 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend h3: code 0xC0000005 flags 0x10 addr ntdll.dll eip ntdll.dll same 1 esp -12784 ebp -12772 esp-first -12672 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend veh: code 0xC0000005 flags 0x0 addr ntdll.dll eip ntdll.dll same 1 esp -15952 ebp -15940 esp-first -15840 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend h3: code 0xC0000005 flags 0x10 addr ntdll.dll eip ntdll.dll same 1 esp -15952 ebp -15940 esp-first -15840 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nosehop r6_fakeend exit: 0xC0000005
+s2025 nosehop r6_hheap dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hheap h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hheap exit: 0xE0001445
+s2025 nosehop r6_hrw dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hrw h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hrw vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hrw exit: 0xE0001445
+s2025 nosehop r6_hheap_off dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hheap_off SetProcessDEPPolicy(0) 0 err 5
+s2025 nosehop r6_hheap_off dep now: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hheap_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hheap_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hheap_off exit: 0xE0001445
+s2025 nosehop r6_hrw_off dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hrw_off SetProcessDEPPolicy(0) 0 err 5
+s2025 nosehop r6_hrw_off dep now: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hrw_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hrw_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hrw_off exit: 0xE0001445
+s2025 nosehop r6_hheap_xde dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hheap_xde set exec 0x58: 0xC0000022
+s2025 nosehop r6_hheap_xde dep now: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hheap_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hheap_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hheap_xde exit: 0xE0001445
+s2025 nosehop r6_hrw_xde dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hrw_xde set exec 0x58: 0xC0000022
+s2025 nosehop r6_hrw_xde dep now: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hrw_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hrw_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nosehop r6_hrw_xde exit: 0xE0001445
+s2025 nosehop r6_uw_ok dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_uw_ok h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nosehop r6_uw_ok h2: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nosehop r6_uw_ok returned 0x77 head h1
+s2025 nosehop r6_uw_ok end
+s2025 nosehop r6_uw_ok exit: 0x0
+s2025 nosehop r6_uw_heap dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_uw_heap h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nosehop r6_uw_heap veh: code 0xC0000029 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nosehop r6_uw_heap vch: code 0xC0000029 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nosehop r6_uw_heap exit: 0xC0000029
+s2025 nosehop r6_uw_mis dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_uw_mis h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nosehop r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nosehop r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nosehop r6_uw_mis exit: 0xC0000028
+s2025 nosehop r6_uw_hstack dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_uw_hstack h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nosehop r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nosehop r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nosehop r6_uw_hstack exit: 0xC0000028
+s2025 nosehop r6_uw_hheap dep: flags 1 perm 1 exec 0x48 (0x0)
+s2025 nosehop r6_uw_hheap h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nosehop r6_uw_hheap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nosehop r6_uw_hheap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nosehop r6_uw_hheap exit: 0xC0000028
+s2025 nonx r6_chain dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_chain chain main: [top-0x2EC rtl1445.exe] [top-0x284 ntdll.dll] [top-0x26C ntdll.dll] end
+s2025 nonx r6_chain chain thread: [top-0x5C ntdll.dll] [top-0x44 ntdll.dll] end
+s2025 nonx r6_chain end
+s2025 nonx r6_chain exit: 0x0
+s2025 nonx r6_ok dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_ok h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_ok h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_ok h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_ok uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_ok h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_ok h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_ok h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_ok exit: 0xE0001445
+s2025 nonx r6_asc dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_asc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_asc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_asc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_asc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_asc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_asc h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_asc h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_asc h4: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_asc h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_asc exit: 0xE0001445
+s2025 nonx r6_desc dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_desc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_desc exit: 0xE0001445
+s2025 nonx r6_end dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_end vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_end exit: 0xE0001445
+s2025 nonx r6_fakeend dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_fakeend h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_fakeend vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_fakeend exit: 0xE0001445
+s2025 nonx r6_hheap dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap exit: 0xE0001445
+s2025 nonx r6_hrw dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw exit: 0xE0001445
+s2025 nonx r6_hheap_off dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_hheap_off SetProcessDEPPolicy(0) 1 err 0
+s2025 nonx r6_hheap_off dep now: flags 0 perm 0 exec 0x32 (0x0)
+s2025 nonx r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap_off h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap_off h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap_off uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap_off h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hheap_off h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hheap_off h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3272 ebp -3260 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hheap_off exit: 0xE0001445
+s2025 nonx r6_hrw_off dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_hrw_off SetProcessDEPPolicy(0) 1 err 0
+s2025 nonx r6_hrw_off dep now: flags 0 perm 0 exec 0x32 (0x0)
+s2025 nonx r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw_off h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw_off h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw_off uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw_off h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_off h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_off h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3268 ebp -3256 esp-first -3156 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_off exit: 0xE0001445
+s2025 nonx r6_hheap_xde dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_hheap_xde set exec 0x10: 0x0
+s2025 nonx r6_hheap_xde dep now: flags 1 perm 0 exec 0x10 (0x0)
+s2025 nonx r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hheap_xde exit: 0xE0001445
+s2025 nonx r6_hrw_xde dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_hrw_xde set exec 0x10: 0x0
+s2025 nonx r6_hrw_xde dep now: flags 1 perm 0 exec 0x10 (0x0)
+s2025 nonx r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 nonx r6_hrw_xde veh: code 0xC0000005 flags 0x0 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -3180 ebp -3148 esp-first -3064 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde h3: code 0xC0000005 flags 0x10 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -3180 ebp -3148 esp-first -3064 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde veh: code 0xC0000005 flags 0x0 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -6244 ebp -6212 esp-first -6128 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde h3: code 0xC0000005 flags 0x10 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -6244 ebp -6212 esp-first -6128 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde veh: code 0xC0000005 flags 0x0 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -9308 ebp -9276 esp-first -9192 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde h3: code 0xC0000005 flags 0x10 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -9308 ebp -9276 esp-first -9192 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde veh: code 0xC0000005 flags 0x0 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -12372 ebp -12340 esp-first -12256 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde h3: code 0xC0000005 flags 0x10 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -12372 ebp -12340 esp-first -12256 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde veh: code 0xC0000005 flags 0x0 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -15436 ebp -15404 esp-first -15320 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde h3: code 0xC0000005 flags 0x10 addr 0x115AFD0 eip 0x115AFD0 same 1 esp -15436 ebp -15404 esp-first -15320 [ebp] ptr [ebp+4] ntdll.dll
+s2025 nonx r6_hrw_xde exit: 0xC0000005
+s2025 nonx r6_uw_ok dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_uw_ok h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nonx r6_uw_ok h2: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nonx r6_uw_ok returned 0x77 head h1
+s2025 nonx r6_uw_ok end
+s2025 nonx r6_uw_ok exit: 0x0
+s2025 nonx r6_uw_heap dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_uw_heap h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nonx r6_uw_heap veh: code 0xC0000029 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nonx r6_uw_heap vch: code 0xC0000029 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nonx r6_uw_heap exit: 0xC0000029
+s2025 nonx r6_uw_mis dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_uw_mis h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nonx r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nonx r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nonx r6_uw_mis exit: 0xC0000028
+s2025 nonx r6_uw_hstack dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_uw_hstack h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nonx r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nonx r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nonx r6_uw_hstack exit: 0xC0000028
+s2025 nonx r6_uw_hheap dep: flags 1 perm 0 exec 0x0 (0x0)
+s2025 nonx r6_uw_hheap h3: code 0xC0000027 flags 0x2 addr caller+0x1C eip caller+0x1C same 1 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+s2025 nonx r6_uw_hheap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nonx r6_uw_hheap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 nonx r6_uw_hheap exit: 0xC0000028
+s2025 safeseh r6_chain dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_chain chain main: [top-0x710 rtl1445.exe] [top-0x6A8 ntdll.dll] [top-0x690 ntdll.dll] end
+s2025 safeseh r6_chain chain thread: [top-0x6BC ntdll.dll] [top-0x6A4 ntdll.dll] end
+s2025 safeseh r6_chain end
+s2025 safeseh r6_chain exit: 0x0
+s2025 safeseh r6_ok dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_ok vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_ok exit: 0xE0001445
+s2025 safeseh r6_asc dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_asc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_asc exit: 0xE0001445
+s2025 safeseh r6_desc dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_desc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_desc exit: 0xE0001445
+s2025 safeseh r6_end dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_end vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_end exit: 0xE0001445
+s2025 safeseh r6_fakeend dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_fakeend vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_fakeend exit: 0xE0001445
+s2025 safeseh r6_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hheap exit: 0xE0001445
+s2025 safeseh r6_hrw dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hrw vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hrw exit: 0xE0001445
+s2025 safeseh r6_hheap_off dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hheap_off SetProcessDEPPolicy(0) 0 err 5
+s2025 safeseh r6_hheap_off dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hheap_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hheap_off exit: 0xE0001445
+s2025 safeseh r6_hrw_off dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hrw_off SetProcessDEPPolicy(0) 0 err 5
+s2025 safeseh r6_hrw_off dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hrw_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hrw_off exit: 0xE0001445
+s2025 safeseh r6_hheap_xde dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hheap_xde set exec 0x1D: 0xC0000022
+s2025 safeseh r6_hheap_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hheap_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hheap_xde exit: 0xE0001445
+s2025 safeseh r6_hrw_xde dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hrw_xde set exec 0x1D: 0xC0000022
+s2025 safeseh r6_hrw_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hrw_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 safeseh r6_hrw_xde exit: 0xE0001445
+s2025 safeseh r6_uw_ok dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_uw_ok veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_ok vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_ok exit: 0xC0000028
+s2025 safeseh r6_uw_heap dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_uw_heap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_heap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_heap exit: 0xC0000028
+s2025 safeseh r6_uw_mis dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_mis exit: 0xC0000028
+s2025 safeseh r6_uw_hstack dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_hstack exit: 0xC0000028
+s2025 safeseh r6_uw_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 safeseh r6_uw_hheap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_hheap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 safeseh r6_uw_hheap exit: 0xC0000028
+s2025 noseh r6_chain dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_chain chain main: [top-0x728 rtl1445.exe] [top-0x6C0 ntdll.dll] [top-0x6A8 ntdll.dll] end
+s2025 noseh r6_chain chain thread: [top-0x7F0 ntdll.dll] [top-0x7D8 ntdll.dll] end
+s2025 noseh r6_chain end
+s2025 noseh r6_chain exit: 0x0
+s2025 noseh r6_ok dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_ok vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_ok exit: 0xE0001445
+s2025 noseh r6_asc dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_asc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_asc exit: 0xE0001445
+s2025 noseh r6_desc dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_desc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_desc exit: 0xE0001445
+s2025 noseh r6_end dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_end vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_end exit: 0xE0001445
+s2025 noseh r6_fakeend dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_fakeend vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_fakeend exit: 0xE0001445
+s2025 noseh r6_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hheap exit: 0xE0001445
+s2025 noseh r6_hrw dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hrw vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hrw exit: 0xE0001445
+s2025 noseh r6_hheap_off dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hheap_off SetProcessDEPPolicy(0) 0 err 5
+s2025 noseh r6_hheap_off dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hheap_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hheap_off exit: 0xE0001445
+s2025 noseh r6_hrw_off dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hrw_off SetProcessDEPPolicy(0) 0 err 5
+s2025 noseh r6_hrw_off dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hrw_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hrw_off exit: 0xE0001445
+s2025 noseh r6_hheap_xde dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hheap_xde set exec 0x1D: 0xC0000022
+s2025 noseh r6_hheap_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hheap_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hheap_xde exit: 0xE0001445
+s2025 noseh r6_hrw_xde dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hrw_xde set exec 0x1D: 0xC0000022
+s2025 noseh r6_hrw_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hrw_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+s2025 noseh r6_hrw_xde exit: 0xE0001445
+s2025 noseh r6_uw_ok dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_uw_ok veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_ok vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_ok exit: 0xC0000028
+s2025 noseh r6_uw_heap dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_uw_heap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_heap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_heap exit: 0xC0000028
+s2025 noseh r6_uw_mis dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -948 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_mis exit: 0xC0000028
+s2025 noseh r6_uw_hstack dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_hstack exit: 0xC0000028
+s2025 noseh r6_uw_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+s2025 noseh r6_uw_hheap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_hheap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -944 ebp -24 [ebp] ptr [ebp+4] caller+0x1C
+s2025 noseh r6_uw_hheap exit: 0xC0000028
+w11arm x86 r6_chain dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_chain chain main: [top-0x248 rtl1445.exe] [top-0x218 none] [top-0x150 ntdll.dll] end
+w11arm x86 r6_chain chain thread: [top-0x1E8 none] [top-0x120 ntdll.dll] end
+w11arm x86 r6_chain end
+w11arm x86 r6_chain exit: 0x0
+w11arm x86 r6_ok dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_ok h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_ok h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_ok h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_ok uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_ok h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_ok h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_ok h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_ok exit: 0xE0001445
+w11arm x86 r6_asc dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_asc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_asc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_asc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_asc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_asc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_asc h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_asc h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_asc h4: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_asc h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_asc exit: 0xE0001445
+w11arm x86 r6_desc dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_desc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_desc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_desc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_desc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_desc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_desc h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_desc h4: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_desc h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_desc h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_desc exit: 0xE0001445
+w11arm x86 r6_end dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_end h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_end vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_end exit: 0xE0001445
+w11arm x86 r6_fakeend dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_fakeend h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_fakeend vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_fakeend exit: 0xE0001445
+w11arm x86 r6_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hheap h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hheap exit: 0xE0001445
+w11arm x86 r6_hrw dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hrw h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hrw vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hrw exit: 0xE0001445
+w11arm x86 r6_hheap_off dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hheap_off SetProcessDEPPolicy(0) 0 err 5
+w11arm x86 r6_hheap_off dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hheap_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hheap_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hheap_off exit: 0xE0001445
+w11arm x86 r6_hrw_off dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hrw_off SetProcessDEPPolicy(0) 0 err 5
+w11arm x86 r6_hrw_off dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hrw_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hrw_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hrw_off exit: 0xE0001445
+w11arm x86 r6_hheap_xde dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hheap_xde set exec 0x1D: 0xC0000022
+w11arm x86 r6_hheap_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hheap_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hheap_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hheap_xde exit: 0xE0001445
+w11arm x86 r6_hrw_xde dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hrw_xde set exec 0x1D: 0xC0000022
+w11arm x86 r6_hrw_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hrw_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hrw_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm x86 r6_hrw_xde exit: 0xE0001445
+w11arm x86 r6_uw_ok dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_uw_ok h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm x86 r6_uw_ok h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm x86 r6_uw_ok returned 0x77 head h1
+w11arm x86 r6_uw_ok end
+w11arm x86 r6_uw_ok exit: 0x0
+w11arm x86 r6_uw_heap dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_uw_heap h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm x86 r6_uw_heap veh: code 0xC0000029 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_uw_heap vch: code 0xC0000029 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_uw_heap exit: 0xC0000029
+w11arm x86 r6_uw_mis dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_uw_mis h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm x86 r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_uw_mis exit: 0xC0000028
+w11arm x86 r6_uw_hstack dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_uw_hstack h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm x86 r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_uw_hstack exit: 0xC0000028
+w11arm x86 r6_uw_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm x86 r6_uw_hheap h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm x86 r6_uw_hheap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_uw_hheap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm x86 r6_uw_hheap exit: 0xC0000028
+w11arm nosehop r6_chain dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_chain chain main: [top-0x4B8 rtl1445.exe] [top-0x488 none] end
+w11arm nosehop r6_chain chain thread: [top-0x728 none] end
+w11arm nosehop r6_chain end
+w11arm nosehop r6_chain exit: 0x0
+w11arm nosehop r6_ok dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_ok h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_ok h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_ok h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_ok uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_ok h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_ok h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_ok h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_ok exit: 0xE0001445
+w11arm nosehop r6_asc dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_asc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_asc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_asc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_asc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_asc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_asc h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_asc h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_asc h4: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_asc h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_asc exit: 0xE0001445
+w11arm nosehop r6_desc dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_desc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_desc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_desc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_desc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_desc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_desc h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_desc h4: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_desc h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_desc h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_desc exit: 0xE0001445
+w11arm nosehop r6_end dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_end h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_end vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_end exit: 0xE0001445
+w11arm nosehop r6_fakeend dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_fakeend h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_fakeend vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_fakeend exit: 0xE0001445
+w11arm nosehop r6_hheap dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hheap h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hheap exit: 0xE0001445
+w11arm nosehop r6_hrw dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hrw h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hrw vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hrw exit: 0xE0001445
+w11arm nosehop r6_hheap_off dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hheap_off SetProcessDEPPolicy(0) 0 err 5
+w11arm nosehop r6_hheap_off dep now: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hheap_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hheap_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hheap_off exit: 0xE0001445
+w11arm nosehop r6_hrw_off dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hrw_off SetProcessDEPPolicy(0) 0 err 5
+w11arm nosehop r6_hrw_off dep now: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hrw_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hrw_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hrw_off exit: 0xE0001445
+w11arm nosehop r6_hheap_xde dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hheap_xde set exec 0x58: 0xC0000022
+w11arm nosehop r6_hheap_xde dep now: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hheap_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hheap_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hheap_xde exit: 0xE0001445
+w11arm nosehop r6_hrw_xde dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hrw_xde set exec 0x58: 0xC0000022
+w11arm nosehop r6_hrw_xde dep now: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hrw_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hrw_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nosehop r6_hrw_xde exit: 0xE0001445
+w11arm nosehop r6_uw_ok dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_uw_ok h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nosehop r6_uw_ok h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nosehop r6_uw_ok returned 0x77 head h1
+w11arm nosehop r6_uw_ok end
+w11arm nosehop r6_uw_ok exit: 0x0
+w11arm nosehop r6_uw_heap dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_uw_heap h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nosehop r6_uw_heap veh: code 0xC0000029 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_uw_heap vch: code 0xC0000029 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_uw_heap exit: 0xC0000029
+w11arm nosehop r6_uw_mis dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_uw_mis h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nosehop r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_uw_mis exit: 0xC0000028
+w11arm nosehop r6_uw_hstack dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_uw_hstack h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nosehop r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_uw_hstack exit: 0xC0000028
+w11arm nosehop r6_uw_hheap dep: flags 1 perm 1 exec 0x48 (0x0)
+w11arm nosehop r6_uw_hheap h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nosehop r6_uw_hheap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_uw_hheap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nosehop r6_uw_hheap exit: 0xC0000028
+w11arm nonx r6_chain dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_chain chain main: [top-0x928 rtl1445.exe] [top-0x8F8 none] [top-0x830 ntdll.dll] end
+w11arm nonx r6_chain chain thread: [top-0x2B8 none] [top-0x1F0 ntdll.dll] end
+w11arm nonx r6_chain end
+w11arm nonx r6_chain exit: 0x0
+w11arm nonx r6_ok dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_ok h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_ok h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_ok h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_ok uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_ok h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_ok h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_ok h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_ok exit: 0xE0001445
+w11arm nonx r6_asc dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_asc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_asc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_asc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_asc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_asc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_asc h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_asc h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_asc h4: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_asc h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_asc exit: 0xE0001445
+w11arm nonx r6_desc dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_desc h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_desc h4: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_desc h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_desc h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_desc uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_desc h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_desc h4: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_desc h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_desc h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_desc exit: 0xE0001445
+w11arm nonx r6_end dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_end h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_end vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_end exit: 0xE0001445
+w11arm nonx r6_fakeend dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_fakeend h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_fakeend vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_fakeend exit: 0xE0001445
+w11arm nonx r6_hheap dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hheap h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hheap h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hheap exit: 0xE0001445
+w11arm nonx r6_hrw dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hrw h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hrw h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hrw exit: 0xE0001445
+w11arm nonx r6_hheap_off dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hheap_off SetProcessDEPPolicy(0) 1 err 0
+w11arm nonx r6_hheap_off dep now: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_off h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_off h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_off uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_off h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hheap_off h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hheap_off h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hheap_off exit: 0xE0001445
+w11arm nonx r6_hrw_off dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hrw_off SetProcessDEPPolicy(0) 1 err 0
+w11arm nonx r6_hrw_off dep now: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_off h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_off h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_off h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_off uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_off h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hrw_off h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hrw_off h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hrw_off exit: 0xE0001445
+w11arm nonx r6_hheap_xde dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hheap_xde set exec 0x32: 0x0
+w11arm nonx r6_hheap_xde dep now: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_xde h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_xde h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_xde uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hheap_xde h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hheap_xde h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hheap_xde h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hheap_xde exit: 0xE0001445
+w11arm nonx r6_hrw_xde dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hrw_xde set exec 0x32: 0x0
+w11arm nonx r6_hrw_xde dep now: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_xde h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_xde h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_xde h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_xde uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm nonx r6_hrw_xde h3: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hrw_xde h2: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hrw_xde h1: code 0xE0001445 flags 0x2 addr KERNELBASE.dll eip ntdll.dll same 0 esp -3636 ebp -3636 esp-first -3528 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_hrw_xde exit: 0xE0001445
+w11arm nonx r6_uw_ok dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_uw_ok h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nonx r6_uw_ok h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nonx r6_uw_ok returned 0x77 head h1
+w11arm nonx r6_uw_ok end
+w11arm nonx r6_uw_ok exit: 0x0
+w11arm nonx r6_uw_heap dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_uw_heap h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nonx r6_uw_heap veh: code 0xC0000029 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_uw_heap vch: code 0xC0000029 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_uw_heap exit: 0xC0000029
+w11arm nonx r6_uw_mis dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_uw_mis h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nonx r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_uw_mis exit: 0xC0000028
+w11arm nonx r6_uw_hstack dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_uw_hstack h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nonx r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm nonx r6_uw_hstack exit: 0xC0000028
+w11arm nonx r6_uw_hheap dep: flags 0 perm 0 exec 0x32 (0x0)
+w11arm nonx r6_uw_hheap h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nonx r6_uw_hheap h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip caller+0x1C same 0 esp +0 ebp +44 [ebp] ptr [ebp+4] rtl1445.exe
+w11arm nonx r6_uw_hheap returned 0x77 head h1
+w11arm nonx r6_uw_hheap end
+w11arm nonx r6_uw_hheap exit: 0x0
+w11arm safeseh r6_chain dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_chain chain main: [top-0x908 rtl1445.exe] [top-0x8D8 none] [top-0x810 ntdll.dll] end
+w11arm safeseh r6_chain chain thread: [top-0x1F8 none] [top-0x130 ntdll.dll] end
+w11arm safeseh r6_chain end
+w11arm safeseh r6_chain exit: 0x0
+w11arm safeseh r6_ok dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_ok vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_ok exit: 0xE0001445
+w11arm safeseh r6_asc dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_asc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_asc exit: 0xE0001445
+w11arm safeseh r6_desc dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_desc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_desc exit: 0xE0001445
+w11arm safeseh r6_end dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_end vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_end exit: 0xE0001445
+w11arm safeseh r6_fakeend dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_fakeend vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_fakeend exit: 0xE0001445
+w11arm safeseh r6_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hheap exit: 0xE0001445
+w11arm safeseh r6_hrw dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hrw vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hrw exit: 0xE0001445
+w11arm safeseh r6_hheap_off dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hheap_off SetProcessDEPPolicy(0) 0 err 5
+w11arm safeseh r6_hheap_off dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hheap_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hheap_off exit: 0xE0001445
+w11arm safeseh r6_hrw_off dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hrw_off SetProcessDEPPolicy(0) 0 err 5
+w11arm safeseh r6_hrw_off dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hrw_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hrw_off exit: 0xE0001445
+w11arm safeseh r6_hheap_xde dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hheap_xde set exec 0x1D: 0xC0000022
+w11arm safeseh r6_hheap_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hheap_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hheap_xde exit: 0xE0001445
+w11arm safeseh r6_hrw_xde dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hrw_xde set exec 0x1D: 0xC0000022
+w11arm safeseh r6_hrw_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hrw_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm safeseh r6_hrw_xde exit: 0xE0001445
+w11arm safeseh r6_uw_ok dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_uw_ok veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_ok vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_ok exit: 0xC0000028
+w11arm safeseh r6_uw_heap dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_uw_heap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_heap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_heap exit: 0xC0000028
+w11arm safeseh r6_uw_mis dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_mis exit: 0xC0000028
+w11arm safeseh r6_uw_hstack dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_hstack exit: 0xC0000028
+w11arm safeseh r6_uw_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm safeseh r6_uw_hheap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_hheap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm safeseh r6_uw_hheap exit: 0xC0000028
+w11arm noseh r6_chain dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_chain chain main: [top-0x5D8 rtl1445.exe] [top-0x5A8 none] [top-0x4E0 ntdll.dll] end
+w11arm noseh r6_chain chain thread: [top-0x858 none] [top-0x790 ntdll.dll] end
+w11arm noseh r6_chain end
+w11arm noseh r6_chain exit: 0x0
+w11arm noseh r6_ok dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_ok vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_ok exit: 0xE0001445
+w11arm noseh r6_asc dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_asc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_asc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_asc exit: 0xE0001445
+w11arm noseh r6_desc dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_desc veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_desc vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_desc exit: 0xE0001445
+w11arm noseh r6_end dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_end veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_end vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_end exit: 0xE0001445
+w11arm noseh r6_fakeend dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_fakeend veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_fakeend vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_fakeend exit: 0xE0001445
+w11arm noseh r6_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hheap exit: 0xE0001445
+w11arm noseh r6_hrw dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hrw veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hrw vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hrw exit: 0xE0001445
+w11arm noseh r6_hheap_off dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hheap_off SetProcessDEPPolicy(0) 0 err 5
+w11arm noseh r6_hheap_off dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hheap_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hheap_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hheap_off exit: 0xE0001445
+w11arm noseh r6_hrw_off dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hrw_off SetProcessDEPPolicy(0) 0 err 5
+w11arm noseh r6_hrw_off dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hrw_off veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hrw_off vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hrw_off exit: 0xE0001445
+w11arm noseh r6_hheap_xde dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hheap_xde set exec 0x1D: 0xC0000022
+w11arm noseh r6_hheap_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hheap_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hheap_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hheap_xde exit: 0xE0001445
+w11arm noseh r6_hrw_xde dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hrw_xde set exec 0x1D: 0xC0000022
+w11arm noseh r6_hrw_xde dep now: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_hrw_xde veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hrw_xde vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -108 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+w11arm noseh r6_hrw_xde exit: 0xE0001445
+w11arm noseh r6_uw_ok dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_uw_ok veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_ok vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_ok exit: 0xC0000028
+w11arm noseh r6_uw_heap dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_uw_heap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_heap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_heap exit: 0xC0000028
+w11arm noseh r6_uw_mis dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_uw_mis veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_mis vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_mis exit: 0xC0000028
+w11arm noseh r6_uw_hstack dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_uw_hstack veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_hstack vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_hstack exit: 0xC0000028
+w11arm noseh r6_uw_hheap dep: flags 3 perm 1 exec 0xD (0x0)
+w11arm noseh r6_uw_hheap veh: code 0xC0000028 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_hheap vch: code 0xC0000028 flags 0x9 addr ntdll.dll eip ntdll.dll same 1 esp -988 ebp -788 [ebp] ptr [ebp+4] ntdll.dll
+w11arm noseh r6_uw_hheap exit: 0xC0000028

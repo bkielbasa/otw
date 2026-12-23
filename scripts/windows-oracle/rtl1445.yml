@@ -1,15 +1,87 @@
 # A 32-bit process's NTDLL exception calls (#1445); round 3 and the x64
 # build: EFlags, the trap flag and the unwind after the top-level filter
 # (#1562, #1561); round 4 (x64): the frames' language handlers after it
-# (#1573).
+# (#1573); round 6 (#1591, #1592, #1593): built on Server 2025, run there
+# and on Windows 11 (ARM64, the x86 and x64 builds emulated), each x86 case
+# as built, without SEHOP, linked /NXCOMPAT:NO, linked /SAFESEH and with
+# IMAGE_DLLCHARACTERISTICS_NO_SEH set.
 name: rtl1445
 on:
   push:
-    branches: [ci-1445, ci-1562, ci-1573, ci-1564]
+    branches: [ci-1445, ci-1562, ci-1573, ci-1564, ci-1591]
 permissions:
   contents: read
 jobs:
+  round6-build:
+    if: github.ref_name == 'ci-1591'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT rtl1445.c /Febin/rtl1445-x86.exe /link /SAFESEH:NO
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT rtl1445.c /Febin/rtl1445-nonx.exe /link /SAFESEH:NO /NXCOMPAT:NO
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT rtl1445.c /Febin/rtl1445-safeseh.exe /link /SAFESEH
+          if ($LASTEXITCODE) { exit 1 }
+          $b = [IO.File]::ReadAllBytes("bin\rtl1445-x86.exe")
+          $o = [BitConverter]::ToInt32($b, 0x3C) + 24 + 70
+          $b[$o + 1] = $b[$o + 1] -bor 0x04
+          [IO.File]::WriteAllBytes("bin\rtl1445-noseh.exe", $b)
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT rtl1445.c /Febin/rtl1445-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rtl1445-bins
+          path: scripts/windows-oracle/bin/*.exe
+  round6:
+    needs: round6-build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rtl1445-bins
+          path: bin
+      - name: run
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Get-ProcessMitigation -System | Out-String | Set-Content out\mitigation-system.txt
+          "dep support policy " + (Get-CimInstance Win32_OperatingSystem).DataExecutionPrevention_SupportPolicy | Set-Content out\dep-policy.txt
+          (Get-CimInstance Win32_OperatingSystem).Caption | Add-Content out\dep-policy.txt
+          Copy-Item bin\rtl1445-x86.exe bin\rtl1445-nosehop.exe
+          Set-ProcessMitigation -Name rtl1445-nosehop.exe -Disable SEHOP
+          foreach ($v in 'x86', 'nosehop', 'nonx', 'safeseh', 'noseh', 'x64') {
+            Get-ProcessMitigation -Name "rtl1445-$v.exe" | Out-String | Set-Content "out\mitigation-$v.txt"
+            cmd /c "bin\rtl1445-$v.exe round6 > out\rtl1445-round6-$v.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\rtl1445-round6-$v.txt"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rtl1445-round6-${{ matrix.os }}
+          path: out
   run:
+    if: github.ref_name != 'ci-1591'
     strategy:
       fail-fast: false
       matrix:

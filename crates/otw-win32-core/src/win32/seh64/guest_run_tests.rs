@@ -73,6 +73,23 @@ const THUNKS: u32 = 0x7F00_0000;
 const SP: u64 = 0x9_0000;
 const CALLER: u64 = 0x40_1234;
 
+/// Where an x64 RaiseException's record and context are (#1591).
+const RAISE_SITE: u64 = crate::kernel::memory::RAISE_SITE64 as u64;
+
+/// The thread going on at `at`, where KERNELBASE's code (as its image
+/// has it, `kernel::memory::system_images64`) is a `ret`: where that
+/// returns to, the stack popped.
+fn returned(mut memory: GuestRun, at: &FullRegisters) -> FullRegisters {
+    let images = crate::kernel::memory::system_images64();
+    let (base, size, bytes) = &images[2];
+    let offset = at.rip.checked_sub(u64::from(*base)).filter(|&o| o < u64::from(*size)).expect("in KERNELBASE's image") as usize;
+    assert_eq!(bytes.get(offset), Some(&0xC3), "a ret at {:#x}", at.rip);
+    let mut after = at.clone();
+    after.rip = memory.read_u64(at.gpr[4] as u32).unwrap();
+    after.gpr[4] += 8;
+    after
+}
+
 fn guest_ctx() -> ApiContext {
     let mut ctx = ApiContext::default();
     ctx.builtin = Rc::new(HashMap::from([("__dynamic_base".to_string(), THUNKS)]));
@@ -155,18 +172,20 @@ fn handlers_run_in_guest_code_and_return_into_the_next_step() {
         (called, end, memory)
     };
     // A vectored handler continues: the continue handlers until one
-    // continues, then on at the context: the caller of RaiseException.
-    let (called, end, _) = dispatched(&[0x5000, 0x6100]);
+    // continues, then on at the context: KERNELBASE's `ret` to the
+    // caller of RaiseException (#1591).
+    let (called, end, memory) = dispatched(&[0x5000, 0x6100]);
     assert_eq!(called.iter().map(|c| c.0).collect::<Vec<_>>(), [0x5000, 0x6000, 0x6100]);
     let end = end.expect("goes on");
-    assert_eq!((end.rip, end.gpr[4], end.gpr[3]), (CALLER, SP + 8, 0xB3));
+    assert_eq!((end.rip, end.gpr[4], end.gpr[3]), (RAISE_SITE, SP, 0xB3));
+    assert_eq!(returned(memory, &end).rip, CALLER);
     // Each saw the same EXCEPTION_POINTERS in RCX.
     let pointers = called[0].1[0];
     assert!(called.iter().all(|c| c.1[0] == pointers));
     // The filter continues.
-    let (called, end, _) = dispatched(&[0x8800]);
+    let (called, end, memory) = dispatched(&[0x8800]);
     assert_eq!(called.iter().map(|c| c.0).collect::<Vec<_>>(), [0x5000, 0x5100, 0x8800, 0x6000, 0x6100, 0x6200]);
-    assert_eq!(end.unwrap().rip, CALLER);
+    assert_eq!(returned(memory, &end.unwrap()).rip, CALLER);
     // The filter has the process end.
     let (called, end, memory) = dispatched(&[]);
     assert_eq!(called.iter().map(|c| c.0).collect::<Vec<_>>(), [0x5000, 0x5100, 0x8800]);
@@ -591,4 +610,92 @@ fn a_fault_at_0_inside_a_callback_reaches_and_unwinds_to_the_frame_above_it_in_g
     assert_eq!(called.len(), 1);
     let end = end.expect("on at the catch");
     assert_eq!((end.rip, end.gpr[4], end.gpr[0]), (BASE + 0x1080, API_CALL + 8, 0x77));
+}
+
+/// What a vectored handler sees of an x64 raise: the record's
+/// ExceptionAddress, the context's Rip and Rsp, and where a virtual
+/// unwind of the context goes (RtlLookupFunctionEntry, then
+/// RtlVirtualUnwind or a leaf's Rip = [Rsp]), as `rtl1445.c` round 6's
+/// handler does.
+fn seen_raising(name: &str, args: &[u64]) -> (u64, u64, u64, (u64, u64)) {
+    let ctx = guest_ctx();
+    ctx.shared.borrow_mut().nt.vectored = vec![(1, 0x5000)];
+    let mut memory = raising();
+    let outcome = call(&ctx, &mut memory, name, args).unwrap();
+    let mut seen = None;
+    let (called, end) = run_handlers(&ctx, &mut memory, outcome, &mut |ctx, memory, _, args| {
+        let (record, context) = (rd64(memory, args[0]) as u32, rd64(memory, args[0] + 8) as u32);
+        let at = ctx_read(memory, context);
+        let entry = call(ctx, memory, "RtlLookupFunctionEntry", &[at.rip, 0, 0]).unwrap().value;
+        assert_eq!(entry, 0, "no function table entry at {:#x}", at.rip);
+        let unwound = (rd64(memory, at.gpr[4]), at.gpr[4] + 8);
+        seen = Some((rd64(memory, u64::from(record) + 0x10), at.rip, at.gpr[4], unwound));
+        0xFFFF_FFFF
+    });
+    assert_eq!(called.len(), 1);
+    let (address, rip, rsp, unwound) = seen.unwrap();
+    // Continued, the call returns to its caller.
+    let end = end.expect("goes on");
+    let back = if end.rip == RAISE_SITE { returned(memory, &end) } else { end };
+    assert_eq!((back.rip, back.gpr[4], back.gpr[3]), (CALLER, SP + 8, 0xB3), "{name}");
+    (address, rip, rsp, unwound)
+}
+
+/// The module `rtl1445.c` names for an address: KERNELBASE.dll for
+/// KERNELBASE's image, the program's for the caller.
+fn module_named(address: u64) -> &'static str {
+    use crate::kernel::memory::{KERNELBASE_HANDLE64, KERNELBASE_SIZE64};
+    if (u64::from(KERNELBASE_HANDLE64)..u64::from(KERNELBASE_HANDLE64 + KERNELBASE_SIZE64)).contains(&address) {
+        "KERNELBASE.dll"
+    } else if address == CALLER {
+        "rtl1445-x64.exe"
+    } else {
+        "none"
+    }
+}
+
+/// #1591: an x64 RaiseException's ExceptionAddress and context Rip are
+/// one address in KERNELBASE.dll (`wait1382.c` round 4's `x64 dbg
+/// raise0`, `rtl1445.c` rounds 5 and 6), from where a virtual unwind
+/// reaches the program's call (Windows: RaiseException's frame, its
+/// unwound Rip the return address in the program); RtlRaiseException's
+/// and a fault's are the program's (`rtl1445.c` round 6: a record's
+/// ExceptionAddress of 0 or 0x5678 becomes the caller's return address).
+#[test]
+fn an_x64_raise_exceptions_address_and_context_are_kernelbases_and_unwind_to_the_call() {
+    let windows = include_str!("../testdata/rtl1445-round6-x64-windows.txt");
+    let line = |case: &str| windows.lines().find(|l| l.starts_with(&format!("{case} veh:"))).unwrap();
+    let word = |line: &str, key: &str| line.split(' ').skip_while(|w| *w != key).nth(1).unwrap().to_string();
+    let dbg = include_str!("../testdata/wait1382-windows.txt").lines().find(|l| l.starts_with("x64 dbg raise0 #1:")).unwrap();
+    assert!(dbg.ends_with("addr KERNELBASE.dll chain 0"), "{dbg}");
+
+    let (address, rip, rsp, (unwound, unwound_sp)) = seen_raising("RaiseException", &[0xE000_1445, 0, 0, 0]);
+    let kb = line("r6_kb64");
+    assert_eq!((module_named(address), module_named(rip), u8::from(address == rip)), (&*word(kb, "addr"), &*word(kb, "rip"), word(kb, "same").parse().unwrap()));
+    assert_eq!(rip, RAISE_SITE);
+    assert_eq!(rsp, SP, "the call's return address under it");
+    // Windows unwinds into the program; OTW's leaf to the call's return.
+    assert!(word(kb, "unwound").starts_with("rtl1445-x64.exe"), "{kb}");
+    assert_eq!((unwound, unwound_sp), (CALLER, SP + 8));
+
+    const RECORD: u32 = 0x7_0000;
+    for (case, given) in [("r6_rtl64_0", 0u64), ("r6_rtl64_g", 0x5678)] {
+        let mut record = crate::kernel::context64::record(0xE000_1445, 0, given, &[]);
+        record.resize(crate::kernel::context64::RECORD_SIZE as usize, 0);
+        let ctx = guest_ctx();
+        ctx.shared.borrow_mut().nt.vectored = vec![(1, 0x5000)];
+        let mut memory = raising();
+        memory.write_bytes(RECORD, &record).unwrap();
+        let outcome = call(&ctx, &mut memory, "RtlRaiseException", &[RECORD as u64]).unwrap();
+        let mut seen = None;
+        let (_, end) = run_handlers(&ctx, &mut memory, outcome, &mut |_, memory, _, args| {
+            let (record, context) = (rd64(memory, args[0]), rd64(memory, args[0] + 8) as u32);
+            seen = Some((rd64(memory, record + 0x10), ctx_read(memory, context).rip));
+            0xFFFF_FFFF
+        });
+        let (address, rip) = seen.unwrap();
+        let rtl = line(case);
+        assert_eq!((module_named(address), module_named(rip), u8::from(address == rip)), (&*word(rtl, "addr"), &*word(rtl, "rip"), word(rtl, "same").parse().unwrap()), "{case}");
+        assert_eq!(end.unwrap().rip, CALLER, "{case}");
+    }
 }

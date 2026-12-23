@@ -281,7 +281,12 @@ fn run64(who: &'static str, how: &str) -> (Vec<String>, Vec<u64>) {
     }
     .unwrap();
     if outcome.exit_code.is_none() {
-        let resumed = t.resumed.clone().expect("the thread goes on");
+        let mut resumed = t.resumed.clone().expect("the thread goes on");
+        // RaiseException's context is KERNELBASE's `ret` to the call (#1591).
+        if resumed.rip == u64::from(crate::kernel::memory::RAISE_SITE64) {
+            resumed.rip = t.read_u64(resumed.gpr[4] as u32).unwrap();
+            resumed.gpr[4] += 8;
+        }
         assert_eq!((resumed.rip, resumed.gpr[4]), (RAISER, SP64 + 8), "the call returns");
     }
     let sps = std::mem::take(&mut t.sps);

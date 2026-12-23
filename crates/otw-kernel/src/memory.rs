@@ -126,12 +126,29 @@ pub fn system_images64() -> [(u32, u32, Vec<u8>); 3] {
 /// from its start, each (base, size, headers): NTDLL's, KERNEL32's and
 /// KERNELBASE's.
 pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 3] {
+    let mut kernelbase = image_headers_for(machine, KERNELBASE_HANDLE64, KERNELBASE_SIZE64);
+    if machine == super::pe::IMAGE_FILE_MACHINE_AMD64 {
+        kernelbase.resize(RAISE_RETURN64 as usize, 0);
+        kernelbase.extend_from_slice(&RAISE_EXCEPTION_RETURN64);
+    }
     [
         (NTDLL_HANDLE, NTDLL_SIZE, ntdll_headers_for(machine)),
         (KERNEL32_HANDLE64, KERNEL32_SIZE64, kernel32_headers_for(machine)),
-        (KERNELBASE_HANDLE64, KERNELBASE_SIZE64, image_headers_for(machine, KERNELBASE_HANDLE64, KERNELBASE_SIZE64)),
+        (KERNELBASE_HANDLE64, KERNELBASE_SIZE64, kernelbase),
     ]
 }
+
+/// Where an x64 process's KERNELBASE image has the code RaiseException's
+/// record and context are at, as on Windows, where both are an address in
+/// KERNELBASE (`rtl1445.c` round 5 `r5_kb64`, #1591): `ret`, a leaf with
+/// no function table entry, so that a virtual unwind of the context (Rip =
+/// [Rsp]) reaches the program's call and a handler continuing it returns
+/// there.
+pub const RAISE_RETURN64: u32 = 0x7FE0;
+/// KERNELBASE's code there: `ret`.
+pub const RAISE_EXCEPTION_RETURN64: [u8; 1] = [0xC3];
+/// The address of that code ([`RAISE_RETURN64`]).
+pub const RAISE_SITE64: u32 = KERNELBASE_HANDLE64 + RAISE_RETURN64;
 
 /// KERNEL32's module handle in a 32-bit process (Windows 95's address).
 pub const KERNEL32_HANDLE32: u32 = 0xBFF7_0000;

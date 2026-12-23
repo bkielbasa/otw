@@ -66,6 +66,8 @@ extern const size_t round4_count;
 #endif
 static void round5_child(const char *c);
 static void round5_main(void);
+static void round6_child(const char *c);
+static void round6_main(void);
 
 #ifndef _WIN64
 static void where(const char *what, DWORD a, void *caller) {
@@ -506,6 +508,7 @@ static void child(const char *c) {
     if (!strncmp(c, "r4_", 3)) { round4_child(c); return; }
 #endif
     if (!strncmp(c, "r5_", 3)) { round5_child(c); return; }
+    if (!strncmp(c, "r6_", 3)) { round6_child(c); return; }
 #ifndef _WIN64
     AddVectoredExceptionHandler(1, veh);
     AddVectoredContinueHandler(1, vch);
@@ -723,6 +726,7 @@ int main(int argc, char **argv) {
         ExitProcess(0);
     }
     if (argc == 2 && !strcmp(argv[1], "round5")) { round5_main(); return 0; }
+    if (argc == 2 && !strcmp(argv[1], "round6")) { round6_main(); return 0; }
     GetModuleFileNameA(NULL, self, MAX_PATH);
     printf("ptr %u\n", (unsigned)(sizeof(void *) * 8));
     {
@@ -1143,12 +1147,13 @@ static const char *round5[] = {
 };
 #endif
 
-static void round5_main(void) {
+static void run_list(const char **list, size_t count) {
     char self[MAX_PATH], cmd[MAX_PATH + 64];
     size_t i;
+    const char **round5 = list;
     GetModuleFileNameA(NULL, self, MAX_PATH);
     printf("ptr %u\n", (unsigned)(sizeof(void *) * 8));
-    for (i = 0; i < sizeof round5 / sizeof round5[0]; i++) {
+    for (i = 0; i < count; i++) {
         STARTUPINFOA si;
         PROCESS_INFORMATION pi;
         DWORD code = 0;
@@ -1170,3 +1175,258 @@ static void round5_main(void) {
         CloseHandle(pi.hThread);
     }
 }
+
+static void round5_main(void) { run_list(round5, sizeof round5 / sizeof round5[0]); }
+
+/* ── round 6 (#1591, #1592, #1593): where a 64-bit raise's address and
+ * context are and what unwinds from it; what SEHOP checks of the chain;
+ * which handlers a 32-bit dispatch and RtlUnwind refuse, by DEP policy and
+ * image flags.
+ *
+ *   x64 r6_kb64 / r6_rtl64_0 / r6_rtl64_g / r6_av64: RaiseException,
+ *     RtlRaiseException of a record with ExceptionAddress 0 or 0x5678 (g)
+ *     and a write to address 0, from a function F. The vectored handler
+ *     prints "addr A [kb+0xN] rip R same S rsp D entry E unwound U+0xN
+ *     rsp D": modules (mod5), the address's offset from KERNELBASE's
+ *     RaiseException, the context's Rsp relative to F's return-address
+ *     slot, whether RtlLookupFunctionEntry found the Rip, where one
+ *     RtlVirtualUnwind (or a leaf's Rip = [Rsp]) goes (its offset from F)
+ *     and its Rsp, the same way.
+ *   x86, each child first prints its DEP policy ("dep: flags F perm P exec
+ *     X", GetProcessDEPPolicy and ProcessExecuteFlags):
+ *   r6_chain: the FS:[0] chain of the main thread and of a new thread,
+ *     each record as [top-0xN MODULE]: its distance below StackBase and
+ *     its handler's module.
+ *   r6_ok, r6_asc, r6_desc: frames h3 (head, a deeper function) and h1
+ *     (an outer function's), between them records of the middle
+ *     function: one (ok), two of one array linked to ascending addresses
+ *     (asc: lower -> higher) or descending (desc).
+ *   r6_end: h3 is the whole chain (its next 0xFFFFFFFF); r6_fakeend: h3 ->
+ *     a record of the middle function with next 0xFFFFFFFF and the chain's
+ *     real last handler.
+ *   r6_hheap, r6_hrw: record 2's handler a stub jumping to the handler in
+ *     VirtualAlloc'd PAGE_EXECUTE_READWRITE memory / in the heap; _off:
+ *     after SetProcessDEPPolicy(0); _xde: after ProcessExecuteFlags |=
+ *     MEM_EXECUTE_OPTION_EXECUTE_DISPATCH_ENABLE (0x10).
+ *   r6_uw_ok, r6_uw_heap, r6_uw_mis, r6_uw_hstack, r6_uw_hheap: h3 calls
+ *     RtlUnwind(&h1, ..., NULL, 0x77) over record 2 (a frame, in the heap,
+ *     misaligned, its handler on the stack, its handler in RWX memory):
+ *     "returned 0xV head H" if it returns.
+ * The workflow runs the x86 cases as built (/SAFESEH:NO), with SEHOP off,
+ * linked /NXCOMPAT:NO, linked /SAFESEH (frame5 not a registered handler)
+ * and with IMAGE_DLLCHARACTERISTICS_NO_SEH set in a copy.
+ */
+#ifdef _WIN64
+static DWORD_PTR ret_slot6;
+
+static LONG CALLBACK veh6_64(EXCEPTION_POINTERS *e);
+
+static __declspec(noinline) void raise6(int how) {
+    EXCEPTION_RECORD r;
+    ret_slot6 = (DWORD_PTR)_AddressOfReturnAddress();
+    memset(&r, 0, sizeof r);
+    r.ExceptionCode = CODE;
+    if (how == 0) RaiseException(CODE, 0, 0, NULL);
+    else if (how == 1 || how == 2) {
+        r.ExceptionAddress = how == 2 ? (void *)0x5678 : NULL;
+        p_rtl(&r);
+    } else {
+        *(volatile int *)0 = 1;
+    }
+    printf("%s returned\n", cname);
+}
+
+static LONG CALLBACK veh6_64(EXCEPTION_POINTERS *e) {
+    EXCEPTION_RECORD *r = e->ExceptionRecord;
+    CONTEXT *c = e->ContextRecord, u = *c;
+    DWORD_PTR kb = (DWORD_PTR)GetProcAddress(GetModuleHandleA("kernelbase.dll"), "RaiseException");
+    DWORD64 base = 0, frame = 0;
+    void *data = NULL;
+    PRUNTIME_FUNCTION f;
+    printf("%s veh: code 0x%08lX flags 0x%lX addr %s", cname, r->ExceptionCode, r->ExceptionFlags,
+           mod5((DWORD_PTR)r->ExceptionAddress));
+    if ((DWORD_PTR)r->ExceptionAddress == 0x5678) printf(" given");
+    if ((DWORD_PTR)r->ExceptionAddress - kb < 0x1000) printf(" kb+0x%llX", (unsigned long long)((DWORD_PTR)r->ExceptionAddress - kb));
+    printf(" rip %s same %d rsp %+lld", mod5(c->Rip), (DWORD_PTR)r->ExceptionAddress == c->Rip,
+           (long long)(c->Rsp - ret_slot6));
+    f = RtlLookupFunctionEntry(c->Rip, &base, NULL);
+    if (f) {
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c->Rip, f, &u, &data, &frame, NULL);
+    } else {
+        u.Rip = *(DWORD64 *)u.Rsp;
+        u.Rsp += 8;
+    }
+    printf(" entry %d unwound %s", f != NULL, mod5(u.Rip));
+    if (u.Rip - (DWORD64)raise6 < 0x200) printf("+0x%llX", (unsigned long long)(u.Rip - (DWORD64)raise6));
+    printf(" rsp %+lld\n", (long long)(u.Rsp - ret_slot6));
+    return r->ExceptionCode == CODE ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void round6_child(const char *c) {
+    SetErrorMode(SEM_NOGPFAULTERRORBOX);
+    AddVectoredExceptionHandler(1, veh6_64);
+    if (!strcmp(c, "r6_kb64")) raise6(0);
+    else if (!strcmp(c, "r6_rtl64_0")) raise6(1);
+    else if (!strcmp(c, "r6_rtl64_g")) raise6(2);
+    else if (!strcmp(c, "r6_av64")) raise6(3);
+    else printf("%s bad\n", cname);
+    printf("%s end\n", cname);
+}
+
+static const char *round6[] = { "r6_kb64", "r6_rtl64_0", "r6_rtl64_g", "r6_av64" };
+#else
+typedef LONG (NTAPI *ntqip_t)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+typedef LONG (NTAPI *ntsip_t)(HANDLE, ULONG, PVOID, ULONG);
+
+static void dep6(const char *when) {
+    DWORD flags = 0, exec = 0;
+    BOOL perm = 0;
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    ntqip_t q = (ntqip_t)GetProcAddress(nt, "NtQueryInformationProcess");
+    LONG st = q(GetCurrentProcess(), 34, &exec, sizeof exec, NULL);
+    GetProcessDEPPolicy(GetCurrentProcess(), &flags, &perm);
+    printf("%s dep%s: flags %lu perm %d exec 0x%lX (0x%lX)\n", cname, when, flags, perm, exec, (DWORD)st);
+}
+
+static void chain6(const char *who) {
+    NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+    reg_t *r = (reg_t *)__readfsdword(0);
+    int i = 0;
+    printf("%s chain %s:", cname, who);
+    while ((DWORD)r != 0xFFFFFFFF && i++ < 16) {
+        printf(" [top-0x%lX %s]", (DWORD)tib->StackBase - (DWORD)r, mod5((DWORD_PTR)r->handler));
+        r = r->next;
+    }
+    printf(" end\n");
+}
+
+static DWORD WINAPI thread6(void *p) {
+    (void)p;
+    chain6("thread");
+    return 0;
+}
+
+static reg_t *last6(void) {
+    reg_t *r = (reg_t *)__readfsdword(0), *last = NULL;
+    while ((DWORD)r != 0xFFFFFFFF) { last = r; r = r->next; }
+    return last;
+}
+
+static void *stub6(int heap) {
+    unsigned char *code = heap ? (unsigned char *)HeapAlloc(GetProcessHeap(), 0, 16)
+                               : (unsigned char *)VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    code[0] = 0xB8;
+    *(DWORD *)(code + 1) = (DWORD)frame5;
+    code[5] = 0xFF; code[6] = 0xE0;         /* mov eax, frame5; jmp eax */
+    return code;
+}
+
+static reg_t *h1_6;
+
+static __declspec(noinline) void inner6(const char *c, reg_t *end) {
+    reg_t h3;
+    push5(&h3, 3);
+    if (end) h3.next = end;
+    raiser = (void *)r5_raise;
+    if (!strncmp(c, "r6_uw_", 6)) {
+        DWORD ret;
+        raiser = (void *)unwind_via;
+        ret = unwind_via(h1_6, (PVOID)went_to_target, NULL, (PVOID)0x77);
+        printf("%s returned 0x%lX head %s\n", cname, ret,
+               __readfsdword(0) == (DWORD)h1_6 ? "h1" : __readfsdword(0) == (DWORD)&h3 ? "h3" : "other");
+    } else {
+        r5_raise(0);
+        report5();
+    }
+    __writefsdword(0, (DWORD)h1_6->next);
+}
+
+static __declspec(noinline) void mid6(const char *c) {
+    reg_t two[2], fake;
+    DWORD room[16];
+    reg_t *bad = &two[0];
+    memset(room, 0, sizeof room);
+    two[0].id = 2; two[0].handler = (void *)frame5;
+    two[1].id = 4; two[1].handler = (void *)frame5;
+    if (!strcmp(c, "r6_end")) { inner6(c, (reg_t *)0xFFFFFFFF); return; }
+    if (!strcmp(c, "r6_fakeend")) {
+        fake.id = 5;
+        fake.handler = last6()->handler;
+        fake.next = (reg_t *)0xFFFFFFFF;
+        inner6(c, &fake);
+        return;
+    }
+    if (!strcmp(c, "r6_asc")) {
+        two[1].next = (reg_t *)__readfsdword(0);
+        two[0].next = &two[1];
+        __writefsdword(0, (DWORD)&two[0]);
+        inner6(c, NULL);
+        return;
+    }
+    if (!strcmp(c, "r6_desc")) {
+        two[0].next = (reg_t *)__readfsdword(0);
+        two[1].next = &two[0];
+        __writefsdword(0, (DWORD)&two[1]);
+        inner6(c, NULL);
+        return;
+    }
+    if (!strcmp(c, "r6_uw_heap")) bad = (reg_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 64);
+    if (!strcmp(c, "r6_uw_mis")) bad = (reg_t *)((char *)room + 1);
+    bad->id = 2;
+    bad->handler = (void *)frame5;
+    if (!strcmp(c, "r6_uw_hstack")) { room[8] = 0xC3C3C3C3; bad->handler = (void *)&room[8]; }
+    if (!strcmp(c, "r6_uw_hheap") || !strncmp(c, "r6_hheap", 8)) bad->handler = stub6(0);
+    if (!strncmp(c, "r6_hrw", 6)) bad->handler = stub6(1);
+    bad->next = (reg_t *)__readfsdword(0);
+    __writefsdword(0, (DWORD)bad);
+    inner6(c, NULL);
+}
+
+static void round6_child(const char *c) {
+    reg_t h1;
+    size_t n = strlen(c);
+    p_raise_exc = (void *)RaiseException;
+    dep6("");
+    if (!strcmp(c, "r6_chain")) {
+        HANDLE t;
+        chain6("main");
+        t = CreateThread(NULL, 0, thread6, NULL, 0, NULL);
+        WaitForSingleObject(t, INFINITE);
+        printf("%s end\n", cname);
+        return;
+    }
+    if (n > 4 && !strcmp(c + n - 4, "_off")) {
+        BOOL ok = SetProcessDEPPolicy(0);
+        printf("%s SetProcessDEPPolicy(0) %d err %lu\n", cname, ok, ok ? 0 : GetLastError());
+        dep6(" now");
+    }
+    if (n > 4 && !strcmp(c + n - 4, "_xde")) {
+        HMODULE nt = GetModuleHandleA("ntdll.dll");
+        ntqip_t q = (ntqip_t)GetProcAddress(nt, "NtQueryInformationProcess");
+        ntsip_t s = (ntsip_t)GetProcAddress(nt, "NtSetInformationProcess");
+        DWORD exec = 0;
+        LONG st;
+        q(GetCurrentProcess(), 34, &exec, sizeof exec, NULL);
+        exec |= 0x10;
+        st = s(GetCurrentProcess(), 34, &exec, sizeof exec);
+        printf("%s set exec 0x%lX: 0x%lX\n", cname, exec, (DWORD)st);
+        dep6(" now");
+    }
+    AddVectoredExceptionHandler(1, veh5);
+    AddVectoredContinueHandler(1, vch5);
+    SetUnhandledExceptionFilter(uef5);
+    answer_exc[1] = answer_exc[2] = answer_exc[3] = 1;
+    push5(&h1, 1);
+    h1_6 = &h1;
+    mid6(c);
+    printf("%s end\n", cname);
+}
+
+static const char *round6[] = {
+    "r6_chain", "r6_ok", "r6_asc", "r6_desc", "r6_end", "r6_fakeend",
+    "r6_hheap", "r6_hrw", "r6_hheap_off", "r6_hrw_off", "r6_hheap_xde", "r6_hrw_xde",
+    "r6_uw_ok", "r6_uw_heap", "r6_uw_mis", "r6_uw_hstack", "r6_uw_hheap",
+};
+#endif
+
+static void round6_main(void) { run_list(round6, sizeof round6 / sizeof round6[0]); }
