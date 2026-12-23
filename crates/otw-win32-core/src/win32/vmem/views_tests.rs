@@ -645,7 +645,11 @@ fn lines(wide: bool, windows: &str) -> Vec<String> {
         shared.pid = pid;
     }
     let mut memory = Memory::new(if wide { 8 } else { 4 });
-    let dir = crate::win32::crt::TestDir::new(&format!("vq1378-{pid}-{wide}")).kept();
+    // The test thread's drive C: of its own, its files C:\vq1378\...: the
+    // name is the test's file alone (#1492, see `process`).
+    let drive = crate::win32::crt::TestDir::drive(&format!("vq1378-{pid}-{wide}")).kept();
+    let dir = drive.join("vq1378");
+    ::std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("vq1378.bin");
     ::std::fs::write(&path, vec![0u8; 0x30000]).unwrap();
     let file = ::std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
@@ -763,7 +767,13 @@ fn a_read_only_view_is_said_read_only_and_mapped() {
 }
 
 /// A process of `wide` bits with the file FILE (`size` bytes of 0x5A) open
-/// to read and write; its folder kept alive by the returned value.
+/// to read and write; its folder, the test thread's drive C: (the file is
+/// its C:\rights1408\rights.bin), kept alive by the returned value.
+///
+/// The name must be the test's own file (#1492): a file's cache of pages
+/// is found system-wide by the file its name resolves to, so with one
+/// drive C: for every test, two tests' C:\rights1408\rights.bin were one
+/// file to it, and a test running beside another saw the other's bytes.
 fn process(wide: bool, size: usize) -> (ApiContext, Memory, crate::win32::crt::TestDir) {
     let ctx = ApiContext::default();
     let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
@@ -772,8 +782,9 @@ fn process(wide: bool, size: usize) -> (ApiContext, Memory, crate::win32::crt::T
         shared.x64 = wide;
         shared.pid = pid;
     }
-    let dir = crate::win32::crt::TestDir::new(&format!("rights1408-{pid}-{wide}"));
-    let path = dir.join("rights.bin");
+    let dir = crate::win32::crt::TestDir::drive(&format!("rights1408-{pid}-{wide}"));
+    ::std::fs::create_dir_all(dir.join("rights1408")).unwrap();
+    let path = dir.join("rights1408").join("rights.bin");
     ::std::fs::write(&path, vec![0x5Au8; size]).unwrap();
     let file = ::std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
     {
@@ -785,6 +796,33 @@ fn process(wide: bool, size: usize) -> (ApiContext, Memory, crate::win32::crt::T
 }
 
 use crate::kernel::memory::PageAccess;
+
+/// #1492: two tests' fixtures are two files to the file caches: the file
+/// their FILE is keyed by (`nt::file_key`, what `mapped_file` finds a
+/// file's cache by) is each one's own, as two tests on two threads at once
+/// make them. (Keyed alike, one test's view joined the other's cache and
+/// read what the other had written.) Both fixtures live while their keys
+/// are taken: a key is the file's identity on its drive, which the host
+/// may give a new file once the old one is deleted.
+#[test]
+fn two_tests_fixtures_are_two_files_to_the_caches() {
+    let both = ::std::sync::Arc::new(::std::sync::Barrier::new(2));
+    let key = || {
+        let both = both.clone();
+        ::std::thread::spawn(move || {
+            let (ctx, _memory, dir) = process(true, 0x1000);
+            let key = crate::win32::nt::file_key(&ctx, FILE);
+            let own = crate::win32::crt::resolve(&ctx, b"C:\\rights1408\\rights.bin", crate::win32::security::FileOp::Read);
+            // (Before any assertion: a panic here must not leave the other waiting.)
+            both.wait();
+            let own = own.unwrap();
+            assert!(own.starts_with(&*dir), "{} in {}", own.display(), dir.display());
+            key.unwrap()
+        })
+    };
+    let (a, b) = (key(), key());
+    assert_ne!(a.join().unwrap(), b.join().unwrap());
+}
 
 /// #1408: a FILE_MAP_READ view, of a section in the paging file or of a
 /// file, is read-only in the page tables (the program's write is its
