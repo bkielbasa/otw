@@ -13,9 +13,8 @@
 //!   one are WSAEINVAL (Internal untouched); a socket not connected
 //!   WSAENOTCONN.
 //!
-//! The host makes the connection from a port of its own choosing, not the
-//! one the socket was bound to: getsockname says the one the peer sees
-//! (#1548).
+//! The connection is made from the port the socket was bound to: the one
+//! getsockname said before, and the peer sees (#1548).
 
 #[allow(unused_imports)]
 use crate::platform as std;

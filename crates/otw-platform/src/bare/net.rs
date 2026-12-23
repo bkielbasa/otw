@@ -185,6 +185,12 @@ impl TcpStream {
         let net = network()?;
         Ok(TcpStream(Socket::new(net.tcp_connect(*address).map_err(error)?)))
     }
+    /// `connect_started` from the local address `from` (OTW's own: std
+    /// has no such thing; see `bound_tcp`).
+    pub fn connect_started_from(from: &SocketAddr, address: &SocketAddr) -> io::Result<TcpStream> {
+        let net = network()?;
+        Ok(TcpStream(Socket::new(net.tcp_connect_from(*from, *address).map_err(error)?)))
+    }
     /// Whether the connection is made: `Ok(false)` while it is being made.
     pub fn connected(&self) -> io::Result<bool> {
         match network()?.tcp_connected(self.0.id) {

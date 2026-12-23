@@ -616,6 +616,56 @@ pub fn available() -> bool {
 
 pub struct Net;
 
+impl Net {
+    /// Start connecting a stream from local port `from_port` (0: one the
+    /// stack picks), #1548.
+    fn connect_port(&self, to: SocketAddr, from_port: u16) -> Result<SocketId, NetError> {
+        with(|stack| {
+            if is_local(to.ip()) {
+                // A pipe to a listener here.
+                let port = if from_port != 0 { from_port } else { stack.ephemeral() };
+                let local = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port));
+                let listener = stack.entries.values_mut().find_map(|e| match e {
+                    Entry::Listener { port: p, pending, .. } if *p == to.port() => Some(pending),
+                    _ => None,
+                });
+                let Some(pending) = listener else {
+                    return Err(NetError::Refused);
+                };
+                let (a, b) = (Arc::new(SpinLock::new(Pipe::default())), Arc::new(SpinLock::new(Pipe::default())));
+                pending.push_back((LocalStream { incoming: b.clone(), outgoing: a.clone(), local: to, peer: local }, local));
+                return Ok(stack.add(Entry::Local(LocalStream { incoming: a, outgoing: b, local, peer: to })));
+            }
+            if stack.address.is_none() {
+                return Err(NetError::WouldBlock);
+            }
+            let mut socket = tcp::Socket::new(
+                tcp::SocketBuffer::new(alloc::vec![0; TCP_RECEIVE]),
+                tcp::SocketBuffer::new(alloc::vec![0; TCP_SEND]),
+            );
+            socket.set_nagle_enabled(false);
+            let port = if from_port != 0 { from_port } else { stack.ephemeral() };
+            socket.connect(stack.iface.context(), endpoint(to)?, port).map_err(|_| NetError::Unreachable)?;
+            let handle = stack.sockets.add(socket);
+            Ok(stack.add(Entry::Tcp { handle, peer: to }))
+        })
+        .or_else(|e| {
+            // No address yet: wait for DHCP a little.
+            if e == NetError::WouldBlock {
+                let deadline = apic::now_us() + 10_000_000;
+                while apic::now_us() < deadline {
+                    sched::sleep_us(5000);
+                    if STACK.lock().as_ref().is_some_and(|s| s.address.is_some()) {
+                        return self.connect_port(to, from_port);
+                    }
+                }
+                return Err(NetError::Unreachable);
+            }
+            Err(e)
+        })
+    }
+}
+
 impl Network for Net {
     fn resolve(&self, host: &str) -> Result<Vec<IpAddr>, NetError> {
         if host.eq_ignore_ascii_case("localhost") {
@@ -658,50 +708,13 @@ impl Network for Net {
     }
 
     fn tcp_connect(&self, to: SocketAddr) -> Result<SocketId, NetError> {
-        with(|stack| {
-            if is_local(to.ip()) {
-                // A pipe to a listener here.
-                let port = stack.ephemeral();
-                let local = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port));
-                let listener = stack.entries.values_mut().find_map(|e| match e {
-                    Entry::Listener { port: p, pending, .. } if *p == to.port() => Some(pending),
-                    _ => None,
-                });
-                let Some(pending) = listener else {
-                    return Err(NetError::Refused);
-                };
-                let (a, b) = (Arc::new(SpinLock::new(Pipe::default())), Arc::new(SpinLock::new(Pipe::default())));
-                pending.push_back((LocalStream { incoming: b.clone(), outgoing: a.clone(), local: to, peer: local }, local));
-                return Ok(stack.add(Entry::Local(LocalStream { incoming: a, outgoing: b, local, peer: to })));
-            }
-            if stack.address.is_none() {
-                return Err(NetError::WouldBlock);
-            }
-            let mut socket = tcp::Socket::new(
-                tcp::SocketBuffer::new(alloc::vec![0; TCP_RECEIVE]),
-                tcp::SocketBuffer::new(alloc::vec![0; TCP_SEND]),
-            );
-            socket.set_nagle_enabled(false);
-            let port = stack.ephemeral();
-            socket.connect(stack.iface.context(), endpoint(to)?, port).map_err(|_| NetError::Unreachable)?;
-            let handle = stack.sockets.add(socket);
-            Ok(stack.add(Entry::Tcp { handle, peer: to }))
-        })
-        .or_else(|e| {
-            // No address yet: wait for DHCP a little.
-            if e == NetError::WouldBlock {
-                let deadline = apic::now_us() + 10_000_000;
-                while apic::now_us() < deadline {
-                    sched::sleep_us(5000);
-                    if STACK.lock().as_ref().is_some_and(|s| s.address.is_some()) {
-                        return self.tcp_connect(to);
-                    }
-                }
-                return Err(NetError::Unreachable);
-            }
-            Err(e)
-        })
+        self.connect_port(to, 0)
     }
+
+    fn tcp_connect_from(&self, from: SocketAddr, to: SocketAddr) -> Result<SocketId, NetError> {
+        self.connect_port(to, from.port())
+    }
+
 
     fn tcp_connected(&self, socket: SocketId) -> Result<(), NetError> {
         with(|stack| match stack.entries.get(&socket) {

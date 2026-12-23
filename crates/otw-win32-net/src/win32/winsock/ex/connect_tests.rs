@@ -63,14 +63,17 @@ fn connects(x64: bool) {
     p.x_line("connect-unbound", ov);
     p.check("connect-unbound");
     p.bind(s, ANY);
+    // The port bind gave (the probe's cport): the connection comes from it
+    // (#1548).
+    let own = p.name(s, false).unwrap().port();
+    assert_ne!(own, 0);
     let ov = p.fresh(0);
     connect_ex(&mut p, s, lsa, b"", ov);
     p.x_line("connect", ov);
     p.pkt(ov, 1000, true);
     p.check("connect");
     let mut c = accepted(&l);
-    // (The host connects from a port of its own: the one its peer sees.)
-    let own = c.peer_addr().unwrap().port();
+    assert_eq!(c.peer_addr().unwrap().port(), own);
     p.names("ex-connect-names before", s, lsa.port(), own);
     p.connect_time("time", s);
     let r = p.ws2("setsockopt", &[u64::from(s), 0xFFFF, 0x7010, 0, 0]);
@@ -108,6 +111,7 @@ fn connects(x64: bool) {
     drop(c);
     let s = p.socket(1, 0x53);
     p.bind(s, ANY);
+    let own = p.name(s, false).unwrap().port();
     let ov = p.fresh(0);
     disconnect_ex(&mut p, s, 0, ov);
     p.x_line("disconnect-not-connected", ov);
@@ -120,6 +124,7 @@ fn connects(x64: bool) {
     p.pkt(ov, 1000, true);
     p.check("connect-data");
     let mut c = accepted(&l);
+    assert_eq!(c.peer_addr().unwrap().port(), own);
     let mut got = [0; 64];
     let n = c.read(&mut got).unwrap();
     p.line = format!("ex-connect-data-peer got={}", String::from_utf8_lossy(&got[..n]));
@@ -146,7 +151,9 @@ fn connects(x64: bool) {
     p.x_line("connect-reused", ov);
     p.pkt(ov, 3000, false);
     p.check("connect-reused");
-    drop(accepted(&l));
+    // Still bound to its port: the connection comes from it again.
+    assert_eq!(p.name(s, false).unwrap().port(), own);
+    assert_eq!(accepted(&l).peer_addr().unwrap().port(), own);
     close(&mut p, s);
 
     // No one listens.

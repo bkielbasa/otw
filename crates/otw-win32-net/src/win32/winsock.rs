@@ -241,6 +241,18 @@ fn start_connect(address: SocketAddr) -> io::Result<(TcpStream, bool)> {
     TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map(|stream| (stream, false))
 }
 
+/// Where a stream socket bound before its connect connects from: the
+/// address bind gave it (#1548: Windows connects from the bound port, the
+/// one getsockname said). The host socket that held the port goes first,
+/// so the connection's socket can take it; the name stays if the connect
+/// fails. None for a socket never bound: the system picks, as before.
+fn connect_from(entry: &mut SocketEntry, kind: i32) -> Option<SocketAddrV4> {
+    let bound = matches!(entry.kind, GuestSocket::TcpListener { .. } | GuestSocket::Unbound { .. });
+    let from = entry.local_addr.filter(|_| kind == SOCK_STREAM && bound)?;
+    entry.kind = GuestSocket::Unbound { af: AF_INET as i32, kind: SOCK_STREAM, protocol: 6 };
+    Some(from)
+}
+
 /// Whether a socket's non-blocking connect is still under way (noting it
 /// when it finished, or failed).
 fn still_connecting(entry: &mut SocketEntry) -> bool {
@@ -1332,8 +1344,8 @@ fn connect(
             };
         }
         // A stream socket bound (WinINet binds to any address and port 0
-        // first) but not accepting yet connects like a fresh one; the host
-        // picks its local address.
+        // first) but not accepting yet connects from the address it was
+        // bound to (#1548: `connect_from`).
         GuestSocket::TcpListener { pending, .. } if pending.is_empty() => {
             (AF_INET as i32, SOCK_STREAM, 0, shared.ext.get_mut::<WinSockState>().sockets[&args[0]].nonblocking)
         }
@@ -1355,8 +1367,13 @@ fn connect(
     // writable once connected: the process (all of whose threads wait for
     // its lock meanwhile) is not held up for the network's round trip.
     let mut connecting = false;
+    let from = connect_from(shared.ext.get_mut::<WinSockState>().entry(args[0]).unwrap(), kind);
     let result = match kind {
-        SOCK_STREAM => start_connect(address.into()).map(|(stream, pending)| {
+        SOCK_STREAM => match from {
+            Some(from) => std::bound_tcp::connect(from.into(), address.into(), CONNECT_TIMEOUT),
+            None => start_connect(address.into()),
+        }
+        .map(|(stream, pending)| {
             connecting = pending;
             let _ = stream.set_nonblocking(nonblocking);
             GuestSocket::TcpStream(Host::new(stream))
@@ -1874,6 +1891,8 @@ pub(crate) mod ex;
 mod overlapped_tests;
 #[cfg(test)]
 mod ports_tests;
+#[cfg(test)]
+mod bound_connect_tests;
 
 #[cfg(test)]
 mod tests;

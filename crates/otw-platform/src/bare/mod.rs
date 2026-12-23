@@ -210,6 +210,12 @@ pub trait Network: Send + Sync {
     fn resolve(&self, host: &str) -> Result<Vec<core::net::IpAddr>, NetError>;
     /// Start connecting a stream; `connected` says when it is done.
     fn tcp_connect(&self, to: core::net::SocketAddr) -> Result<SocketId, NetError>;
+    /// Start connecting a stream from local port `from` (a socket bound
+    /// before it connects, #1548; port 0: one the system picks).
+    fn tcp_connect_from(&self, from: core::net::SocketAddr, to: core::net::SocketAddr) -> Result<SocketId, NetError> {
+        let _ = from;
+        self.tcp_connect(to)
+    }
     /// Whether a connecting stream got through (`WouldBlock` while it is
     /// still on its way).
     fn tcp_connected(&self, socket: SocketId) -> Result<(), NetError>;
