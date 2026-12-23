@@ -747,6 +747,351 @@ static void round2(void)
     CloseHandle(port);
 }
 
+/* Round q1542 (#1542, #1543): when a write larger than the room left in
+ * the reader's buffer returns, in what pieces the reader sees it, how it
+ * ends when the reader closes or it is cancelled, overlapped; and
+ * ConnectNamedPipe of a PIPE_NOWAIT server end. */
+static char bigbuf[200000];
+
+static void rdbig(const char *label, HANDLE h, DWORD len)
+{
+    DWORD n = 0xdead, gle;
+    BOOL ret;
+    SetLastError(0xdead);
+    ARM();
+    ret = ReadFile(h, bigbuf, len, &n, NULL);
+    gle = GetLastError();
+    DISARM();
+    res(label, ret, gle);
+    printf(" n=%lu\n", n);
+}
+
+static void avail(const char *label, HANDLE h)
+{
+    DWORD a = 0xdead;
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = PeekNamedPipe(h, NULL, 0, NULL, &a, NULL);
+    res(label, ret, GetLastError());
+    printf(" avail=%lu\n", a);
+}
+
+static HANDLE writer_start(struct writer *w, HANDLE h, DWORD len)
+{
+    w->h = h;
+    w->len = len;
+    w->ret = 0;
+    w->gle = 0xdead;
+    return CreateThread(NULL, 0, write_thread, w, 0, NULL);
+}
+
+static void still(const char *label, HANDLE t)
+{
+    Sleep(200);
+    printf("%s still-writing=%d\n", label, WaitForSingleObject(t, 0) == WAIT_TIMEOUT);
+}
+
+static void writer_end(const char *label, HANDLE t, struct writer *w)
+{
+    printf("%s ended=%d", label, WaitForSingleObject(t, 3000) == WAIT_OBJECT_0);
+    printf(" ret=%d gle=%lu n=%lu\n", w->ret ? 1 : 0, w->ret ? 0 : w->gle, w->n);
+    CloseHandle(t);
+}
+
+static void ovwrite(const char *label, HANDLE h, DWORD len, OVERLAPPED *ov)
+{
+    DWORD n = 0xdead;
+    BOOL ret;
+    HANDLE e = ov->hEvent;
+    memset(ov, 0, sizeof *ov);
+    ov->hEvent = e;
+    memset(bigbuf, 'o', len);
+    SetLastError(0xdead);
+    ret = WriteFile(h, bigbuf, len, &n, ov);
+    res(label, ret, GetLastError());
+    printf(" n=%lu internal=0x%llx\n", n, (unsigned long long)ov->Internal);
+}
+
+static void ovstate(const char *label, OVERLAPPED *ov)
+{
+    printf("%s internal=0x%llx high=%llu event=%d\n", label, (unsigned long long)ov->Internal, (unsigned long long)ov->InternalHigh,
+           WaitForSingleObject(ov->hEvent, 0) == WAIT_OBJECT_0);
+}
+
+/* GetOverlappedResult without waiting. */
+static void gor0(const char *label, HANDLE h, OVERLAPPED *ov)
+{
+    DWORD n = 0xdead;
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = GetOverlappedResult(h, ov, &n, FALSE);
+    res(label, ret, GetLastError());
+    printf(" n=%lu\n", n);
+}
+
+static void cn(const char *label, HANDLE s, OVERLAPPED *ov)
+{
+    BOOL ret;
+    DWORD gle;
+    if (ov) {
+        HANDLE e = ov->hEvent;
+        memset(ov, 0, sizeof *ov);
+        ov->hEvent = e;
+    }
+    SetLastError(0xdead);
+    ARM();
+    ret = ConnectNamedPipe(s, ov);
+    gle = GetLastError();
+    DISARM();
+    res(label, ret, gle);
+    if (ov)
+        printf(" internal=0x%llx", (unsigned long long)ov->Internal);
+    printf("\n");
+}
+
+/* A writer thread of `len` bytes into a pipe whose reader has `quota`:
+ * read so that the room left is one short, then exactly enough. */
+static void quota_steps(const char *p, HANDLE s, HANDLE c, DWORD len, DWORD quota)
+{
+    struct writer w;
+    HANDLE t;
+    char l[64];
+    t = writer_start(&w, c, len);
+    sprintf(l, "%s-start", p);
+    still(l, t);
+    sprintf(l, "%s-avail", p);
+    avail(l, s);
+    sprintf(l, "%s-read-short", p);
+    rdbig(l, s, len - quota - 1);
+    sprintf(l, "%s-after-short", p);
+    still(l, t);
+    sprintf(l, "%s-read1", p);
+    rdbig(l, s, 1);
+    sprintf(l, "%s-after-read1", p);
+    still(l, t);
+    sprintf(l, "%s-read-rest", p);
+    rdbig(l, s, sizeof bigbuf);
+    sprintf(l, "%s-write", p);
+    writer_end(l, t, &w);
+}
+
+static void round1542(void)
+{
+    HANDLE s, c, r, wh, t, t2, port;
+    struct writer w, w2;
+    OVERLAPPED ov, *got;
+    DWORD n;
+    ULONG_PTR key;
+    BOOL ret;
+    char nm[MAX_PATH];
+    memset(&ov, 0, sizeof ov);
+    ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+
+    /* Named, wait mode, 16 bytes: byte and message pipes. */
+    if (!pair(0, PIPE_TYPE_BYTE, 16, 0, &s, &c))
+        return;
+    quota_steps("q-byte16", s, c, 100, 16);
+    done(s, c);
+    if (!pair(0, MSG, 16, 0, &s, &c))
+        return;
+    mode("q-msg16-client-mode", c, PIPE_READMODE_MESSAGE);
+    quota_steps("q-msg16", s, c, 100, 16);
+    done(s, c);
+    /* Size 0. */
+    if (!pair(0, PIPE_TYPE_BYTE, 0, 0, &s, &c))
+        return;
+    wr("q-size0-write0", c, "", 0);
+    t = writer_start(&w, c, 5);
+    still("q-size0-start", t);
+    avail("q-size0-avail", s);
+    rdbig("q-size0-read2", s, 2);
+    still("q-size0-after-read2", t);
+    rdbig("q-size0-read3", s, 3);
+    still("q-size0-after-read3", t);
+    writer_end("q-size0-write", t, &w);
+    done(s, c);
+
+    /* Anonymous, CreatePipe(0): 4096. */
+    CreatePipe(&r, &wh, NULL, 0);
+    wr("q-anon-write4096", wh, bigbuf, 4096);
+    rdbig("q-anon-read4096", r, sizeof bigbuf);
+    wr("q-anon-write4097", wh, bigbuf, 4097);
+    avail("q-anon-avail-after-4097", r);
+    rdbig("q-anon-drain-4097", r, sizeof bigbuf);
+    quota_steps("q-anon10000", r, wh, 10000, 4096);
+    /* Room in use by a write done before. */
+    wr("q-anon-write4000", wh, bigbuf, 4000);
+    t = writer_start(&w, wh, 200);
+    still("q-anon-more200-start", t);
+    avail("q-anon-more200-avail", r);
+    rdbig("q-anon-more200-read103", r, 103);
+    still("q-anon-more200-after-103", t);
+    rdbig("q-anon-more200-read1", r, 1);
+    still("q-anon-more200-after-104", t);
+    rdbig("q-anon-more200-rest", r, sizeof bigbuf);
+    writer_end("q-anon-more200-write", t, &w);
+    /* In what pieces a big write is read. */
+    t = writer_start(&w, wh, 100000);
+    still("q-anon-100000-start", t);
+    avail("q-anon-100000-avail", r);
+    rdbig("q-anon-100000-read1", r, sizeof bigbuf);
+    rdbig("q-anon-100000-read2", r, sizeof bigbuf);
+    still("q-anon-100000-after", t);
+    writer_end("q-anon-100000-write", t, &w);
+    /* Two writers blocked. */
+    t = writer_start(&w, wh, 5000);
+    Sleep(100);
+    t2 = writer_start(&w2, wh, 5000);
+    still("q-anon-two-start", t2);
+    avail("q-anon-two-avail", r);
+    rdbig("q-anon-two-read5000", r, 5000);
+    still("q-anon-two-after-5000-first", t);
+    still("q-anon-two-after-5000-second", t2);
+    rdbig("q-anon-two-read-rest", r, sizeof bigbuf);
+    writer_end("q-anon-two-first", t, &w);
+    writer_end("q-anon-two-second", t2, &w2);
+    /* Cancelled after a part was read: CancelSynchronousIo, CancelIoEx,
+     * TerminateThread. */
+    t = writer_start(&w, wh, 10000);
+    Sleep(200);
+    rdbig("q-anon-cancel-read3000", r, 3000);
+    ret = CancelSynchronousIo(t);
+    printf("q-anon-cancel ret=%d gle=%lu\n", ret ? 1 : 0, ret ? 0 : GetLastError());
+    writer_end("q-anon-cancel-write", t, &w);
+    avail("q-anon-cancel-avail", r);
+    rdbig("q-anon-cancel-drain", r, sizeof bigbuf);
+    t = writer_start(&w, wh, 10000);
+    Sleep(200);
+    SetLastError(0xdead);
+    ret = CancelIoEx(wh, NULL);
+    printf("q-anon-cancelioex ret=%d gle=%lu\n", ret ? 1 : 0, ret ? 0 : GetLastError());
+    writer_end("q-anon-cancelioex-write", t, &w);
+    avail("q-anon-cancelioex-avail", r);
+    rdbig("q-anon-cancelioex-drain", r, sizeof bigbuf);
+    t = writer_start(&w, wh, 10000);
+    Sleep(200);
+    TerminateThread(t, 7);
+    WaitForSingleObject(t, 2000);
+    CloseHandle(t);
+    avail("q-anon-terminated-avail", r);
+    rdbig("q-anon-terminated-drain", r, sizeof bigbuf);
+    /* The reader closes. */
+    t = writer_start(&w, wh, 10000);
+    Sleep(200);
+    rdbig("q-anon-close-read100", r, 100);
+    CloseHandle(r);
+    writer_end("q-anon-close-write", t, &w);
+    CloseHandle(wh);
+
+    /* Named byte pipe, the reader closes. */
+    if (!pair(0, PIPE_TYPE_BYTE, 16, 0, &s, &c))
+        return;
+    t = writer_start(&w, c, 100);
+    Sleep(200);
+    CloseHandle(s);
+    writer_end("q-named-close-write", t, &w);
+    CloseHandle(c);
+
+    /* Overlapped writes, the server's end bound to a port. */
+    if (!pair(FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 16, 0, &s, &c))
+        return;
+    port = CreateIoCompletionPort(s, NULL, 9, 0);
+    ovwrite("q-ov-write100", s, 100, &ov);
+    ovstate("q-ov-write100-state", &ov);
+    avail("q-ov-avail", c);
+    rdbig("q-ov-read83", c, 83);
+    Sleep(100);
+    ovstate("q-ov-after-83", &ov);
+    rdbig("q-ov-read1", c, 1);
+    Sleep(100);
+    ovstate("q-ov-after-84", &ov);
+    rdbig("q-ov-read-rest", c, sizeof bigbuf);
+    got = NULL;
+    n = 0xdead;
+    SetLastError(0xdead);
+    ret = GetQueuedCompletionStatus(port, &n, &key, &got, 300);
+    printf("q-ov-packet ret=%d gle=%lu n=%lu key=%lu ov=%s\n", ret ? 1 : 0, ret ? 0 : GetLastError(), n, (unsigned long)key, got == &ov ? "same" : got ? "other" : "null");
+    ovwrite("q-ov-write10", s, 10, &ov);
+    ovwrite("q-ov-write10-again", s, 10, &ov);
+    rdbig("q-ov-read4", c, 4);
+    Sleep(100);
+    ovstate("q-ov-after-read4", &ov);
+    rdbig("q-ov-read-rest2", c, sizeof bigbuf);
+    while (GetQueuedCompletionStatus(port, &n, &key, &got, 100))
+        printf("q-ov-packet2 n=%lu\n", n);
+    /* Cancelled, the reader gone, the writer's own handle closed. */
+    ovwrite("q-ovc-write100", s, 100, &ov);
+    SetLastError(0xdead);
+    ret = CancelIoEx(s, &ov);
+    printf("q-ovc-cancel ret=%d gle=%lu\n", ret ? 1 : 0, ret ? 0 : GetLastError());
+    WaitForSingleObject(ov.hEvent, 1000);
+    ovstate("q-ovc-state", &ov);
+    gor0("q-ovc-result", s, &ov);
+    avail("q-ovc-avail", c);
+    got = NULL;
+    ret = GetQueuedCompletionStatus(port, &n, &key, &got, 300);
+    printf("q-ovc-packet ret=%d gle=%lu n=%lu ov=%s\n", ret ? 1 : 0, ret ? 0 : GetLastError(), n, got == &ov ? "same" : got ? "other" : "null");
+    ovwrite("q-ovr-write100", s, 100, &ov);
+    CloseHandle(c);
+    WaitForSingleObject(ov.hEvent, 1000);
+    ovstate("q-ovr-state", &ov);
+    gor0("q-ovr-result", s, &ov);
+    CloseHandle(s);
+    CloseHandle(port);
+    if (!pair(FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 16, 0, &s, &c))
+        return;
+    ovwrite("q-ovw-write100", s, 100, &ov);
+    CloseHandle(s);
+    WaitForSingleObject(ov.hEvent, 1000);
+    ovstate("q-ovw-state", &ov);
+    avail("q-ovw-avail", c);
+    rdbig("q-ovw-read", c, sizeof bigbuf);
+    CloseHandle(c);
+
+    /* ConnectNamedPipe of a PIPE_NOWAIT server end (#1543). */
+    name(nm);
+    s = CreateNamedPipeA(nm, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_NOWAIT, 2, 512, 512, 0, NULL);
+    cn("cn-nowait-none", s, NULL);
+    cn("cn-nowait-none-again", s, NULL);
+    rd("cn-nowait-none-read", s, 64);
+    wr("cn-nowait-none-write", s, "ab", 2);
+    pk("cn-nowait-none-peek", s, 64);
+    c = CreateFileA(nm, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    cn("cn-nowait-connected", s, NULL);
+    wr("cn-nowait-client-write", c, "xy", 2);
+    CloseHandle(c);
+    cn("cn-nowait-closed", s, NULL);
+    rd("cn-nowait-closed-read", s, 64);
+    rd("cn-nowait-closed-read2", s, 64);
+    cn("cn-nowait-closed-again", s, NULL);
+    SetLastError(0xdead);
+    ret = DisconnectNamedPipe(s);
+    res("cn-nowait-disconnect", ret, GetLastError());
+    printf("\n");
+    cn("cn-nowait-after-disconnect", s, NULL);
+    CloseHandle(s);
+    /* Made in wait mode, then set to PIPE_NOWAIT; and back. */
+    s = CreateNamedPipeA(nm, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 2, 512, 512, 0, NULL);
+    mode("cn-set-nowait", s, PIPE_NOWAIT);
+    cn("cn-set-nowait-none", s, NULL);
+    mode("cn-set-wait", s, PIPE_WAIT);
+    c = CreateFileA(nm, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    cn("cn-wait-connected", s, NULL);
+    CloseHandle(c);
+    cn("cn-wait-closed", s, NULL);
+    CloseHandle(s);
+    /* Overlapped. */
+    s = CreateNamedPipeA(nm, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE | PIPE_NOWAIT, 2, 512, 512, 0, NULL);
+    cn("cn-ov-nowait-none", s, &ov);
+    printf("cn-ov-nowait-none-event=%d\n", WaitForSingleObject(ov.hEvent, 0) == WAIT_OBJECT_0);
+    c = CreateFileA(nm, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    cn("cn-ov-nowait-connected", s, &ov);
+    CloseHandle(c);
+    cn("cn-ov-nowait-closed", s, &ov);
+    CloseHandle(s);
+    CloseHandle(ov.hEvent);
+}
+
 int main(void)
 {
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
@@ -762,6 +1107,7 @@ int main(void)
     overlapped();
     transactions();
     round2();
+    round1542();
     printf("end\n");
     return 0;
 }

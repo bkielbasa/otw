@@ -467,11 +467,59 @@ fn another_process_connecting_sets_the_event_of_an_overlapped_connect() {
     assert_eq!(sm.read_u64(overlapped), Some(STATUS_SUCCESS));
     assert!(signalled(&mut sm), "the event of the connect is set");
     assert_eq!(wide(call(&server, &mut sm, "GetOverlappedResult", &[pipe as u64, overlapped as u64, 0x380, 0])), 1);
-    // What the client writes, the server reads.
+    // What the client writes, overlapped as Qt's pipe writer does, the
+    // server reads. (The pipe's buffers are 0 bytes: the write is done
+    // once it was read, `pipe1518.c q-size0-*`, #1542.)
     cm.write_bytes(0x500, b"init").unwrap();
-    assert_eq!(wide(call(&client, &mut cm, "WriteFile", &[end as u64, 0x500, 4, 0x510, 0])), 1);
+    assert_eq!(wide(call(&client, &mut cm, "WriteFile", &[end as u64, 0x500, 4, 0x510, 0x520])), 0);
+    assert_eq!(client.shared.borrow().last_error, ERROR_IO_PENDING);
     assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe as u64, 0x600, 16, 0x610, 0])), 1);
     assert_eq!(sm.read_bytes(0x600, 4).unwrap(), b"init");
+    assert_eq!(wide(call(&client, &mut cm, "GetOverlappedResult", &[end as u64, 0x520, 0x580, 0])), 1);
+    assert_eq!(cm.read_u32(0x580), Some(4));
+}
+
+/// A client's blocking write into the server's 0-byte buffer: done once
+/// the server, here another process on another thread, has read it
+/// (`pipe1518.c q-size0-*`, #1542), its count all of it.
+fn blocking_client_write(name: &str, bytes: &'static [u8], close: bool) -> ::std::thread::JoinHandle<(u64, u32, u32)> {
+    let name: Vec<u8> = name.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+    ::std::thread::spawn(move || {
+        let (client, mut cm) = crate::win32::nt6::testing::x64();
+        client.shared.borrow_mut().pid = crate::win32::tid::next_id();
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        cm.write_bytes(0x100, &name).unwrap();
+        let end = wide(call(&client, &mut cm, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0, 0]));
+        assert_ne!(end as u32, u32::MAX);
+        cm.write_bytes(0x500, bytes).unwrap();
+        let ret = wide(call(&client, &mut cm, "WriteFile", &[end, 0x500, bytes.len() as u64, 0x510, 0]));
+        let result = (ret, client.shared.borrow().last_error, cm.read_u32(0x510).unwrap());
+        if close {
+            call(&client, &mut cm, "CloseHandle", &[end]);
+        }
+        result
+    })
+}
+
+#[test]
+fn a_blocking_client_write_is_done_once_the_server_reads_it() {
+    // The blocking form of the overlapped write above.
+    let (server, mut sm) = crate::win32::nt6::testing::x64();
+    server.shared.borrow_mut().pid = crate::win32::tid::next_id();
+    let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+    let name = format!("\\\\.\\pipe\\otw-test-35-blocking-{}", server.shared.borrow().pid);
+    let wname: Vec<u8> = name.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+    sm.write_bytes(0x100, &wname).unwrap();
+    let pipe = wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, 3, 0, 255, 0, 0, 3000, 0]));
+    let client = blocking_client_write(&name, b"init", true);
+    // (Done, or ERROR_PIPE_CONNECTED if the client came first.)
+    let connected = wide(call(&server, &mut sm, "ConnectNamedPipe", &[pipe, 0]));
+    assert!(connected == 1 || server.shared.borrow().last_error == ERROR_PIPE_CONNECTED);
+    assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe, 0x600, 16, 0x610, 0])), 1);
+    assert_eq!(sm.read_bytes(0x600, 4).unwrap(), b"init");
+    let (ret, _, n) = client.join().unwrap();
+    assert_eq!((ret, n), (1, 4));
+    call(&server, &mut sm, "CloseHandle", &[pipe]);
 }
 
 /// A process that is ending (its first thread called ExitProcess)
@@ -635,11 +683,15 @@ fn what_a_client_wrote_before_it_left_is_read_by_a_server_that_looks_later() {
     sm.write_u64(overlapped + 24, event as u64).unwrap();
     assert_eq!(wide(call(&server, &mut sm, "ConnectNamedPipe", &[pipe as u64, overlapped as u64])), 0);
     assert_eq!(server.shared.borrow().last_error, ERROR_IO_PENDING);
-    // The client comes, writes and goes before the server looks.
+    // The client comes, writes (overlapped, as Qt's pipe writer does:
+    // into the server's 0-byte buffer it pends, `pipe1518.c q-size0-*`,
+    // #1542) and goes, its write pending, before the server looks. (Its
+    // handle closed, a pending write's bytes are still read, `q-ovw-*`.)
     let end = wide(call(&client, &mut cm, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0])) as u32;
     assert_ne!(end, u32::MAX);
     cm.write_bytes(0x500, b"\x07\0\0\0\0\0\0\0init!!!").unwrap();
-    assert_eq!(wide(call(&client, &mut cm, "WriteFile", &[end as u64, 0x500, 15, 0x510, 0])), 1);
+    assert_eq!(wide(call(&client, &mut cm, "WriteFile", &[end as u64, 0x500, 15, 0x510, 0x520])), 0);
+    assert_eq!(client.shared.borrow().last_error, ERROR_IO_PENDING);
     assert!(call(&client, &mut cm, "CloseHandle", &[end as u64]).is_some());
     // The server's event loop runs: the connection is there...
     assert_eq!(wide(call(&server, &mut sm, "GetOverlappedResult", &[pipe as u64, overlapped as u64, 0x380, 0])), 1);
@@ -656,6 +708,35 @@ fn what_a_client_wrote_before_it_left_is_read_by_a_server_that_looks_later() {
     assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe as u64, 0x600, 0x1000, 0x610, read])), 0);
     assert_eq!(server.shared.borrow().last_error, ERROR_BROKEN_PIPE);
     assert!(call(&server, &mut sm, "CloseHandle", &[pipe as u64]).is_some());
+}
+
+#[test]
+fn a_client_whose_blocking_write_was_read_leaves_and_the_answer_finds_nobody() {
+    // The blocking form of the client above: its write into the 0-byte
+    // buffer is done once the server read it; then it goes, and the
+    // server's answer gets ERROR_NO_DATA, its next read ERROR_BROKEN_PIPE.
+    let (server, mut sm) = crate::win32::nt6::testing::x64();
+    server.shared.borrow_mut().pid = crate::win32::tid::next_id();
+    let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+    let event = crate::win32::sync::dispatch(&server, &mut sm, "CreateEventW", &[0, 1, 0, 0]).unwrap().value as u64;
+    let name = format!("\\\\.\\pipe\\otw-test-446-blocking-{}", server.shared.borrow().pid);
+    let wname: Vec<u8> = name.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+    sm.write_bytes(0x100, &wname).unwrap();
+    let pipe = wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, 3 | 0x4000_0000, 0, 255, 0, 0, 3000, 0]));
+    sm.write_u64(0x300 + 24, event).unwrap();
+    assert_eq!(wide(call(&server, &mut sm, "ConnectNamedPipe", &[pipe, 0x300])), 0);
+    let client = blocking_client_write(&name, b"\x07\0\0\0\0\0\0\0init!!!", true);
+    assert_eq!(wide(call(&server, &mut sm, "GetOverlappedResult", &[pipe, 0x300, 0x380, 1])), 1);
+    assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe, 0x600, 0x1000, 0x610, 0])), 1);
+    assert_eq!(sm.read_bytes(0x600, 15).unwrap(), b"\x07\0\0\0\0\0\0\0init!!!");
+    let (ret, _, n) = client.join().unwrap();
+    assert_eq!((ret, n), (1, 15));
+    sm.write_bytes(0x700, b"\x01").unwrap();
+    assert_eq!(wide(call(&server, &mut sm, "WriteFile", &[pipe, 0x700, 1, 0x710, 0])), 0);
+    assert_eq!(server.shared.borrow().last_error, ERROR_NO_DATA);
+    assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe, 0x600, 0x1000, 0x610, 0])), 0);
+    assert_eq!(server.shared.borrow().last_error, ERROR_BROKEN_PIPE);
+    call(&server, &mut sm, "CloseHandle", &[pipe]);
 }
 
 #[test]

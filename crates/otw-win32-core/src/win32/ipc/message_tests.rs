@@ -15,13 +15,13 @@ use crate::win32::nt6::testing::Sparse;
 /// 32-bit (the four the same), but its exit code.
 const WINDOWS: &str = include_str!("../testdata/pipe1518-windows.txt");
 
-/// Lines not replayed: a write larger than the pipe's buffer blocks on
-/// Windows until it is read (OTW's pipes take it whole at once), and the
-/// transactions answered by another thread of the probe's (here
-/// `a_transaction_is_answered_by_another_process`).
+/// Lines not replayed here: the transactions answered by another thread
+/// of the probe's (here `a_transaction_is_answered_by_another_process`).
+/// (The probe's writer threads are threads of the same process here too,
+/// #1542: contexts of its pid on threads of the test's.)
 fn skipped(line: &str) -> bool {
     let label = line.split([' ', '=']).next().unwrap_or("");
-    label.starts_with("big-thread-") || ["big-write100", "big-peek-after-blocked", "transact", "transact-short", "transact-short-rest", "call", "call-short"].contains(&label)
+    ["transact", "transact-short", "transact-short-rest", "call", "call-short"].contains(&label)
 }
 
 const NAME: u64 = 0x1_0000;
@@ -428,6 +428,18 @@ fn big_writes(me: &mut Me) {
     let (s, c) = me.pair(0, MSG, 16, 0);
     me.info("big-info", s);
     me.mode("big-client-mode", c, 2);
+    me.wr_at("big-write100", c, BIG, 100);
+    me.pk("big-peek-after-blocked", s, 64);
+    me.close(&[c, s]);
+
+    let (s, c) = me.pair(0, MSG, 16, 0);
+    let mut w = me.writer(c, 100);
+    me.lines.push(format!("big-thread-still-writing={}", u32::from(w.still())));
+    me.pk("big-thread-peek", s, 8);
+    me.rd("big-thread-read40", s, 40);
+    me.rd("big-thread-read-rest", s, 100);
+    let (ret, gle, n) = w.end();
+    me.lines.push(Me::res("big-thread-write", ret, gle) + &format!(" n={n}"));
     me.close(&[c, s]);
 
     let (s, c) = me.pair(0, MSG | NOWAIT, 16, 0);
@@ -616,6 +628,386 @@ fn round2(me: &mut Me) {
     me.close(&[c, s, port]);
 }
 
+/// The memory of another thread of the probe's process: its own thread
+/// id; `stop` ends what it is in (its thread ending, TerminateThread).
+struct ThreadMemory {
+    memory: Sparse,
+    thread: u32,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl GuestMemory for ThreadMemory {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.memory.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.memory.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.memory.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        self.memory.ptr_size()
+    }
+    fn current_thread(&self) -> u32 {
+        self.thread
+    }
+    fn stopping(&self) -> bool {
+        self.stop.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// The probe's write_thread: a blocking WriteFile of `len` 'w's on
+/// another thread of the same process (a context of the same pid on a
+/// thread of the test's), and what it returned once it did.
+struct Writer {
+    pid: u32,
+    thread: u32,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    done: Option<(u64, u32, u32)>,
+    rx: ::std::sync::mpsc::Receiver<(u64, u32, u32)>,
+}
+
+impl Writer {
+    fn poll(&mut self) {
+        if self.done.is_none() {
+            self.done = self.rx.try_recv().ok();
+        }
+    }
+
+    /// Whether its write waits (in the pipe or to go in), as the probe's
+    /// Sleep(200) and look: until it returned or waits for the reader.
+    fn still(&mut self) -> bool {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            self.poll();
+            if self.done.is_some() {
+                return false;
+            }
+            let (pid, thread) = (self.pid, self.thread);
+            let waits = kobj::with(|k| k.pipes.values().any(|p| (0..2).any(|to| p.stalled[to].iter().any(|s| s.pid == pid && s.thread == thread && !s.cancelled && !p.stall_done(to, s)))));
+            if waits {
+                return true;
+            }
+            assert!(std::time::Instant::now() < deadline, "the writer neither returned nor waits");
+            ::std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// What WriteFile returned: its value, last error, count.
+    fn end(&mut self) -> (u64, u32, u32) {
+        self.poll();
+        self.done.take().unwrap_or_else(|| self.rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the writer returns"))
+    }
+
+    fn stop(&self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        // (A thread ending wakes what it waits in.)
+        kobj::notify();
+    }
+}
+
+const BIGBUF: u64 = 0x40_0000;
+
+impl Me {
+    fn writer(&mut self, h: u64, len: u32) -> Writer {
+        let (pid, wide) = (self.ctx.shared.borrow().pid, self.wide);
+        let thread = crate::win32::tid::next_id();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = ::std::sync::mpsc::channel();
+        let theirs = stop.clone();
+        ::std::thread::spawn(move || {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = wide;
+            ctx.shared.borrow_mut().pid = pid;
+            let mut m = ThreadMemory { memory: Sparse::new(if wide { 8 } else { 4 }), thread, stop: theirs };
+            m.write_bytes(BIG as u32, &vec![b'w'; len as usize]).unwrap();
+            m.write_u32(N as u32, DEAD).unwrap();
+            ctx.shared.borrow_mut().last_error = DEAD;
+            let args = [h, BIG, u64::from(len), N, 0];
+            let args = if wide { Args::new(args.to_vec(), true) } else { Args::narrow(&args.iter().map(|&a| a as u32).collect::<Vec<_>>()) };
+            let import = crate::win32::ImportName::ByName("WriteFile".into());
+            let outcome = SystemCalls::call(&ctx, &mut m, "KERNEL32.dll", &import, &args, 0).expect("WriteFile");
+            let ret = if wide { outcome.wide.unwrap_or(outcome.value as u64) } else { u64::from(outcome.value) };
+            let gle = ctx.shared.borrow().last_error;
+            let _ = tx.send((ret, gle, m.read_u32(N as u32).unwrap()));
+        });
+        Writer { pid, thread, stop, done: None, rx }
+    }
+
+    fn still(&mut self, label: &str, w: &mut Writer) {
+        let still = w.still();
+        self.lines.push(format!("{label} still-writing={}", u32::from(still)));
+    }
+
+    fn writer_end(&mut self, label: &str, w: &mut Writer) {
+        let (ret, gle, n) = w.end();
+        self.lines.push(format!("{label} ended=1 ret={} gle={} n={n}", u32::from(ret != 0), if ret != 0 { 0 } else { gle }));
+    }
+
+    fn rdbig(&mut self, label: &str, h: u64, len: u64) {
+        self.m.write_u32(N as u32, DEAD).unwrap();
+        let (ret, gle) = self.checked("ReadFile", &[h, BIGBUF, len, N, 0], true);
+        let n = self.u32_at(N);
+        self.lines.push(Self::res(label, ret, gle) + &format!(" n={n}"));
+    }
+
+    fn avail(&mut self, label: &str, h: u64) {
+        self.m.write_u32(N2 as u32, DEAD).unwrap();
+        let (ret, gle) = self.checked("PeekNamedPipe", &[h, 0, 0, 0, N2, 0], false);
+        let avail = self.u32_at(N2);
+        self.lines.push(Self::res(label, ret, gle) + &format!(" avail={avail}"));
+    }
+
+    fn clear_overlapped(&mut self) {
+        let event = self.m.read_ptr(self.event_at()).unwrap();
+        self.m.write_bytes(O as u32, &[0; 32]).unwrap();
+        let at = self.event_at();
+        self.m.write_ptr(at, event).unwrap();
+    }
+
+    fn ovwrite(&mut self, label: &str, h: u64, len: u64) {
+        self.clear_overlapped();
+        self.m.write_bytes(BIGBUF as u32, &vec![b'o'; len as usize]).unwrap();
+        self.m.write_u32(N as u32, DEAD).unwrap();
+        let (ret, gle) = self.checked("WriteFile", &[h, BIGBUF, len, N, O], false);
+        let (n, internal) = (self.u32_at(N), self.m.read_ptr(O as u32).unwrap());
+        self.lines.push(Self::res(label, ret, gle) + &format!(" n={n} internal={internal:#x}"));
+    }
+
+    /// The OVERLAPPED after the probe's Sleep (or wait for its event):
+    /// what OTW finishes when a thread of the process waits.
+    fn ovstate(&mut self, label: &str) {
+        poll(&self.ctx, &mut self.m);
+        let (internal, high) = (self.m.read_ptr(O as u32).unwrap(), self.m.read_ptr(O as u32 + self.ptr()).unwrap());
+        let event = self.m.read_ptr(self.event_at()).unwrap();
+        let set = self.call("WaitForSingleObject", &[event, 0]) == 0;
+        self.lines.push(format!("{label} internal={internal:#x} high={high} event={}", u32::from(set)));
+    }
+
+    fn gor0(&mut self, label: &str, h: u64) {
+        self.m.write_u32(N as u32, DEAD).unwrap();
+        let (ret, gle) = self.checked("GetOverlappedResult", &[h, O, N, 0], false);
+        let n = self.u32_at(N);
+        self.lines.push(Self::res(label, ret, gle) + &format!(" n={n}"));
+    }
+
+    fn cn(&mut self, label: &str, s: u64, overlapped: bool) {
+        if overlapped {
+            self.clear_overlapped();
+        }
+        let (ret, gle) = self.checked("ConnectNamedPipe", &[s, if overlapped { O } else { 0 }], true);
+        let mut line = Self::res(label, ret, gle);
+        if overlapped {
+            line += &format!(" internal={:#x}", self.m.read_ptr(O as u32).unwrap());
+        }
+        self.lines.push(line);
+    }
+
+    /// The probe's quota_steps: a writer of `len` bytes into a pipe whose
+    /// reader has `quota`; reads leaving one byte too many, then enough.
+    fn quota_steps(&mut self, p: &str, s: u64, c: u64, len: u32, quota: u32) {
+        let mut w = self.writer(c, len);
+        self.still(&format!("{p}-start"), &mut w);
+        self.avail(&format!("{p}-avail"), s);
+        self.rdbig(&format!("{p}-read-short"), s, u64::from(len - quota - 1));
+        self.still(&format!("{p}-after-short"), &mut w);
+        self.rdbig(&format!("{p}-read1"), s, 1);
+        self.still(&format!("{p}-after-read1"), &mut w);
+        self.rdbig(&format!("{p}-read-rest"), s, 200_000);
+        self.writer_end(&format!("{p}-write"), &mut w);
+    }
+}
+
+/// Round q1542 (#1542, #1543): writes larger than the room in their
+/// reader's buffer, and ConnectNamedPipe of a PIPE_NOWAIT server end.
+fn round1542(me: &mut Me) {
+    let event = me.call("CreateEventA", &[0, 1, 0, 0]);
+    let at = me.event_at();
+    me.m.write_ptr(at, event).unwrap();
+
+    let (s, c) = me.pair(0, 0, 16, 0);
+    me.quota_steps("q-byte16", s, c, 100, 16);
+    me.close(&[c, s]);
+    let (s, c) = me.pair(0, MSG, 16, 0);
+    me.mode("q-msg16-client-mode", c, 2);
+    me.quota_steps("q-msg16", s, c, 100, 16);
+    me.close(&[c, s]);
+    let (s, c) = me.pair(0, 0, 0, 0);
+    me.wr("q-size0-write0", c, b"");
+    let mut w = me.writer(c, 5);
+    me.still("q-size0-start", &mut w);
+    me.avail("q-size0-avail", s);
+    me.rdbig("q-size0-read2", s, 2);
+    me.still("q-size0-after-read2", &mut w);
+    me.rdbig("q-size0-read3", s, 3);
+    me.still("q-size0-after-read3", &mut w);
+    me.writer_end("q-size0-write", &mut w);
+    me.close(&[c, s]);
+
+    assert_eq!(me.call("CreatePipe", &[HANDLES, HANDLES + 8, 0, 0]), 1);
+    let (r, wh) = (me.m.read_ptr(HANDLES as u32).unwrap(), me.m.read_ptr(HANDLES as u32 + 8).unwrap());
+    me.wr_at("q-anon-write4096", wh, BIG, 4096);
+    me.rdbig("q-anon-read4096", r, 200_000);
+    me.wr_at("q-anon-write4097", wh, BIG, 4097);
+    me.avail("q-anon-avail-after-4097", r);
+    me.rdbig("q-anon-drain-4097", r, 200_000);
+    me.quota_steps("q-anon10000", r, wh, 10000, 4096);
+    me.wr_at("q-anon-write4000", wh, BIG, 4000);
+    let mut w = me.writer(wh, 200);
+    me.still("q-anon-more200-start", &mut w);
+    me.avail("q-anon-more200-avail", r);
+    me.rdbig("q-anon-more200-read103", r, 103);
+    me.still("q-anon-more200-after-103", &mut w);
+    me.rdbig("q-anon-more200-read1", r, 1);
+    me.still("q-anon-more200-after-104", &mut w);
+    me.rdbig("q-anon-more200-rest", r, 200_000);
+    me.writer_end("q-anon-more200-write", &mut w);
+    let mut w = me.writer(wh, 100_000);
+    me.still("q-anon-100000-start", &mut w);
+    me.avail("q-anon-100000-avail", r);
+    me.rdbig("q-anon-100000-read1", r, 200_000);
+    me.rdbig("q-anon-100000-read2", r, 200_000);
+    me.still("q-anon-100000-after", &mut w);
+    me.writer_end("q-anon-100000-write", &mut w);
+    let mut w = me.writer(wh, 5000);
+    assert!(w.still());
+    let mut w2 = me.writer(wh, 5000);
+    me.still("q-anon-two-start", &mut w2);
+    me.avail("q-anon-two-avail", r);
+    me.rdbig("q-anon-two-read5000", r, 5000);
+    me.still("q-anon-two-after-5000-first", &mut w);
+    me.still("q-anon-two-after-5000-second", &mut w2);
+    me.rdbig("q-anon-two-read-rest", r, 200_000);
+    me.writer_end("q-anon-two-first", &mut w);
+    me.writer_end("q-anon-two-second", &mut w2);
+    // CancelSynchronousIo of the writer's thread (a handle to it).
+    let mut w = me.writer(wh, 10000);
+    assert!(w.still());
+    me.rdbig("q-anon-cancel-read3000", r, 3000);
+    let thread = 0x7_7770;
+    me.ctx.shared.borrow_mut().sync.objects.insert(thread, crate::win32::sync::Object::Thread { id: w.thread, exit: None });
+    let (ret, gle) = me.checked("CancelSynchronousIo", &[u64::from(thread)], false);
+    me.ctx.shared.borrow_mut().sync.objects.remove(&thread);
+    me.lines.push(format!("q-anon-cancel ret={} gle={}", u32::from(ret != 0), if ret != 0 { 0 } else { gle }));
+    me.writer_end("q-anon-cancel-write", &mut w);
+    me.avail("q-anon-cancel-avail", r);
+    me.rdbig("q-anon-cancel-drain", r, 200_000);
+    let mut w = me.writer(wh, 10000);
+    assert!(w.still());
+    let (ret, gle) = me.checked("CancelIoEx", &[wh, 0], false);
+    me.lines.push(format!("q-anon-cancelioex ret={} gle={}", u32::from(ret != 0), if ret != 0 { 0 } else { gle }));
+    me.writer_end("q-anon-cancelioex-write", &mut w);
+    me.avail("q-anon-cancelioex-avail", r);
+    me.rdbig("q-anon-cancelioex-drain", r, 200_000);
+    // TerminateThread: what it was in gives way.
+    let mut w = me.writer(wh, 10000);
+    assert!(w.still());
+    w.stop();
+    w.end();
+    me.avail("q-anon-terminated-avail", r);
+    me.rdbig("q-anon-terminated-drain", r, 200_000);
+    let mut w = me.writer(wh, 10000);
+    assert!(w.still());
+    me.rdbig("q-anon-close-read100", r, 100);
+    me.close(&[r]);
+    me.writer_end("q-anon-close-write", &mut w);
+    me.close(&[wh]);
+
+    let (s, c) = me.pair(0, 0, 16, 0);
+    let mut w = me.writer(c, 100);
+    assert!(w.still());
+    me.close(&[s]);
+    me.writer_end("q-named-close-write", &mut w);
+    me.close(&[c]);
+
+    let (s, c) = me.pair(0x4000_0000, 0, 16, 0);
+    let port = me.call("CreateIoCompletionPort", &[s, 0, 9, 0]);
+    me.ovwrite("q-ov-write100", s, 100);
+    me.ovstate("q-ov-write100-state");
+    me.avail("q-ov-avail", c);
+    me.rdbig("q-ov-read83", c, 83);
+    me.ovstate("q-ov-after-83");
+    me.rdbig("q-ov-read1", c, 1);
+    me.ovstate("q-ov-after-84");
+    me.rdbig("q-ov-read-rest", c, 200_000);
+    me.packet("q-ov-packet", port, 300, true);
+    me.ovwrite("q-ov-write10", s, 10);
+    me.ovwrite("q-ov-write10-again", s, 10);
+    me.rdbig("q-ov-read4", c, 4);
+    me.ovstate("q-ov-after-read4");
+    me.rdbig("q-ov-read-rest2", c, 200_000);
+    loop {
+        me.m.write_u32(N as u32, DEAD).unwrap();
+        if me.call("GetQueuedCompletionStatus", &[port, N, N2 + 0x10, N2 + 0x20, 100]) == 0 {
+            break;
+        }
+        let n = me.u32_at(N);
+        me.lines.push(format!("q-ov-packet2 n={n}"));
+    }
+    me.ovwrite("q-ovc-write100", s, 100);
+    let (ret, gle) = me.checked("CancelIoEx", &[s, O], false);
+    me.lines.push(format!("q-ovc-cancel ret={} gle={}", u32::from(ret != 0), if ret != 0 { 0 } else { gle }));
+    me.ovstate("q-ovc-state");
+    me.gor0("q-ovc-result", s);
+    me.avail("q-ovc-avail", c);
+    me.packet("q-ovc-packet", port, 300, false);
+    me.ovwrite("q-ovr-write100", s, 100);
+    me.close(&[c]);
+    me.ovstate("q-ovr-state");
+    me.gor0("q-ovr-result", s);
+    me.close(&[s, port]);
+    let (s, c) = me.pair(0x4000_0000, 0, 16, 0);
+    me.ovwrite("q-ovw-write100", s, 100);
+    me.close(&[s]);
+    me.ovstate("q-ovw-state");
+    me.avail("q-ovw-avail", c);
+    me.rdbig("q-ovw-read", c, 200_000);
+    // (Done once read, as Windows completes it then: not later, on the
+    // OVERLAPPED the connects below use.)
+    poll(&me.ctx, &mut me.m);
+    me.close(&[c]);
+
+    // ConnectNamedPipe of a PIPE_NOWAIT server end (#1543).
+    me.name();
+    let s = me.server(0, NOWAIT, 2, 512);
+    me.cn("cn-nowait-none", s, false);
+    me.cn("cn-nowait-none-again", s, false);
+    me.rd("cn-nowait-none-read", s, 64);
+    me.wr("cn-nowait-none-write", s, b"ab");
+    me.pk("cn-nowait-none-peek", s, 64);
+    let c = me.client(0);
+    me.cn("cn-nowait-connected", s, false);
+    me.wr("cn-nowait-client-write", c, b"xy");
+    me.close(&[c]);
+    me.cn("cn-nowait-closed", s, false);
+    me.rd("cn-nowait-closed-read", s, 64);
+    me.rd("cn-nowait-closed-read2", s, 64);
+    me.cn("cn-nowait-closed-again", s, false);
+    let (ret, gle) = me.checked("DisconnectNamedPipe", &[s], false);
+    me.lines.push(Me::res("cn-nowait-disconnect", ret, gle));
+    me.cn("cn-nowait-after-disconnect", s, false);
+    me.close(&[s]);
+    let s = me.server(0, 0, 2, 512);
+    me.mode("cn-set-nowait", s, 1);
+    me.cn("cn-set-nowait-none", s, false);
+    me.mode("cn-set-wait", s, 0);
+    let c = me.client(0);
+    me.cn("cn-wait-connected", s, false);
+    me.close(&[c]);
+    me.cn("cn-wait-closed", s, false);
+    me.close(&[s]);
+    let s = me.server(0x4000_0000, NOWAIT, 2, 512);
+    me.cn("cn-ov-nowait-none", s, true);
+    let set = me.call("WaitForSingleObject", &[event, 0]) == 0;
+    me.lines.push(format!("cn-ov-nowait-none-event={}", u32::from(set)));
+    let c = me.client(0);
+    me.cn("cn-ov-nowait-connected", s, true);
+    me.close(&[c]);
+    me.cn("cn-ov-nowait-closed", s, true);
+    me.close(&[s, event]);
+}
+
 fn replays(wide: bool) {
     let mut me = Me::new(wide);
     sync_messages(&mut me);
@@ -626,6 +1018,7 @@ fn replays(wide: bool) {
     overlapped(&mut me);
     transactions(&mut me);
     round2(&mut me);
+    round1542(&mut me);
     me.lines.push("end".into());
     let windows: Vec<&str> = WINDOWS.lines().filter(|line| !skipped(line)).collect();
     let ours: Vec<&str> = me.lines.iter().map(String::as_str).filter(|line| !skipped(line)).collect();

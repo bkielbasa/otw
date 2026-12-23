@@ -111,7 +111,10 @@ impl Pipe {
         if peek {
             self.inbound[side].iter().take(n).copied().collect()
         } else {
-            self.inbound[side].drain(..n).collect()
+            let bytes = self.inbound[side].drain(..n).collect();
+            // (The writes waiting for room are nearer their end, #1542.)
+            self.consumed(side, n);
+            bytes
         }
     }
 }

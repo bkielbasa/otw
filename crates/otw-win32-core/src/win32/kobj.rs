@@ -140,6 +140,37 @@ pub struct Pipe {
     pub sizes: [u32; 2],
     /// The instances its name may have (GetNamedPipeInfo).
     pub max_instances: u32,
+    /// Writes into each side larger than the room its buffer had: in the
+    /// pipe, their writers wait (`ipc::quota`, #1542).
+    pub stalled: [VecDeque<Stalled>; 2],
+    /// The processes whose waiting write a read just ended: the reader
+    /// wakes them (`wake_writers`) once it lets go of the objects.
+    pub wake: Vec<u32>,
+}
+
+/// A write that did not fit in its reader's buffer (`ipc::quota`): its
+/// bytes are in the pipe; it is done once no more of them are unread
+/// than the buffer holds.
+#[derive(Debug, Clone, Default)]
+pub struct Stalled {
+    pub id: u64,
+    /// The process, thread and handle that made it; whether it blocks its
+    /// thread (no OVERLAPPED).
+    pub pid: u32,
+    pub thread: u32,
+    pub handle: u32,
+    pub blocking: bool,
+    /// Its length.
+    pub len: usize,
+    /// The bytes waiting for the side up to its end (its own unread ones
+    /// and all written before), once it is in the pipe.
+    pub ahead: usize,
+    /// Its bytes while it waits behind another such write to go in.
+    pub queued: Option<Vec<u8>>,
+    /// Cancelled before it was done: its unread bytes were taken back.
+    pub cancelled: bool,
+    /// Its writer was woken for its end (`Pipe::wake`).
+    pub woken: bool,
 }
 
 /// How long pipe data waited to be read, for the profiler: reads, the
@@ -938,6 +969,11 @@ impl Kernel {
     /// too; the mutexes its threads held are abandoned first).
     pub fn close_all(&mut self, pid: u32) {
         self.abandon(|_, owner_pid| owner_pid == pid);
+        // Its writes still waiting to be read end first: what of them is
+        // unread goes (`ipc::quota`, #1542).
+        for pipe in self.pipes.values_mut() {
+            pipe.writer_gone(pid);
+        }
         let handles: Vec<u32> = self.handles.keys().filter(|(p, _)| *p == pid).map(|&(_, h)| h).collect();
         for handle in handles {
             self.close(pid, handle);
@@ -1973,6 +2009,25 @@ pub fn notify_pipe(pipe: u64, side: usize) {
     let parkers: Vec<Arc<Parker>> = {
         let registry = registry();
         readers.iter().filter_map(|&pid| registry.get(&(pid, KEY_SHARED)).and_then(|p| p.first().cloned())).collect()
+    };
+    count(1, parkers.len() as u64);
+    for parker in parkers {
+        parker.unpark();
+    }
+}
+
+/// Wake the processes whose write waiting for room a read just ended
+/// (`Pipe::wake`, #1542), as `notify_pipe` wakes a pipe's readers: the
+/// change count moves (a wait for a change ends) and one waiting thread of
+/// each looks again.
+pub fn wake_writers(pids: &[u32]) {
+    if pids.is_empty() {
+        return;
+    }
+    changed();
+    let parkers: Vec<Arc<Parker>> = {
+        let registry = registry();
+        pids.iter().filter_map(|&pid| registry.get(&(pid, KEY_SHARED)).and_then(|p| p.first().cloned())).collect()
     };
     count(1, parkers.len() as u64);
     for parker in parkers {

@@ -56,6 +56,9 @@ const STATUS_FILE_LOCK_CONFLICT: u64 = 0xC000_0054;
 enum Op {
     Read { buffer: u32, len: u32 },
     Connect,
+    /// A write waiting for room in its reader's buffer (`quota`, #1542):
+    /// write `id` into side `to` of `pipe`, `len` bytes.
+    Write { pipe: u64, to: usize, id: u64, len: u32 },
 }
 
 #[derive(Clone, Debug)]
@@ -84,6 +87,12 @@ pub struct State {
     transacting: HashSet<(u32, u32)>,
     /// Blocking CallNamedPipe calls under way: the end each thread opened.
     calling: HashMap<u32, u32>,
+    /// Blocking writes waiting for room in their reader's buffer, by
+    /// thread and handle (`quota`, #1542).
+    writing: HashMap<(u32, u32), u64>,
+    /// Blocking ConnectNamedPipe calls that came off the CPU to wait, by
+    /// thread and handle.
+    connecting: HashSet<(u32, u32)>,
 }
 
 fn trace(ctx: &ApiContext) -> bool {
@@ -105,7 +114,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ConnectNamedPipe" | "CancelIoEx" | "GetHandleInformation" | "SetFileCompletionNotificationModes" | "WaitNamedPipeW" | "WaitNamedPipeA" => 2,
         "TerminateProcess" | "UnmapViewOfFileEx" => 2,
         "CreatePipe" => 4,
-        "DisconnectNamedPipe" | "CancelIo" | "CloseHandle" | "UnmapViewOfFile" | "GetFileType" | "GetProcessId" => 1,
+        "DisconnectNamedPipe" | "CancelIo" | "CancelSynchronousIo" | "CloseHandle" | "UnmapViewOfFile" | "GetFileType" | "GetProcessId" => 1,
         "ReadFile" | "WriteFile" | "MapViewOfFile" => 5,
         "SetHandleInformation" | "OpenProcess" | "OpenFileMappingW" | "OpenFileMappingA" => 3,
         "GetOverlappedResult" | "CreateIoCompletionPort" | "SetNamedPipeHandleState" => 4,
@@ -188,6 +197,14 @@ fn overlapped_fields(memory: &dyn GuestMemory, overlapped: u32) -> (u32, u32, u3
 /// of the pipe (`Err`), or nothing yet: with PIPE_NOWAIT, ERROR_NO_DATA
 /// (`pipe1518.c msg-nowait-read-nothing`).
 fn take(pipe: u64, side: usize, len: u32, peek: bool) -> Option<Result<message::Taken, u32>> {
+    let mut wake = Vec::new();
+    let taken = take_locked(pipe, side, len, peek, &mut wake);
+    // (The writers whose write this read ended, #1542.)
+    kobj::wake_writers(&wake);
+    taken
+}
+
+fn take_locked(pipe: u64, side: usize, len: u32, peek: bool, wake: &mut Vec<u32>) -> Option<Result<message::Taken, u32>> {
     kobj::with(|k| {
         // (Gone with the last handle to either end, #1504: this one's
         // closed meanwhile by another thread.)
@@ -195,6 +212,7 @@ fn take(pipe: u64, side: usize, len: u32, peek: bool) -> Option<Result<message::
             return Some(Err(ERROR_BROKEN_PIPE));
         };
         if let Some(taken) = p.take_bytes(side, len as usize, peek) {
+            wake.append(&mut p.wake);
             if !peek {
                 if let Some(written) = p.written[side] {
                     kobj::note_pipe_wait(written);
@@ -207,7 +225,9 @@ fn take(pipe: u64, side: usize, len: u32, peek: bool) -> Option<Result<message::
             return Some(Err(ERROR_BROKEN_PIPE));
         }
         if !peek && p.mode[side] & message::PIPE_NOWAIT != 0 {
-            return Some(Err(ERROR_NO_DATA));
+            // (A server end no client came to: ERROR_PIPE_LISTENING,
+            // `pipe1518.c cn-nowait-none-read`, #1543.)
+            return Some(Err(if quota::listening(p, side) { quota::ERROR_PIPE_LISTENING } else { ERROR_NO_DATA }));
         }
         None
     })
@@ -382,6 +402,17 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let mut pending = std::mem::take(&mut ctx.shared.borrow_mut().ipc.pending);
     let mut done = Vec::new();
     pending.retain(|op| {
+        // (A write is the pipe's, its handle closed or not: `pipe1518.c
+        // q-ovw-*`, #1542; done, all its bytes are counted.)
+        if let Op::Write { pipe, to, id, len } = op.op {
+            return match quota::written(pipe, to, id) {
+                Some(status) => {
+                    done.push((op.clone(), status, Vec::new(), if status == STATUS_SUCCESS { len } else { 0 }));
+                    false
+                }
+                None => true,
+            };
+        }
         let finished = match pipe_end(ctx, op.handle) {
             None => Some((STATUS_CANCELLED, Vec::new())),
             Some((pipe, side)) => match op.op {
@@ -390,14 +421,16 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                 // with what fitted, `bind1246.c pipe-read-more`, #1518.)
                 Op::Read { len, .. } => match take(pipe, side, len, false) {
                     Some(Ok(taken)) => Some((if taken.left > 0 { STATUS_BUFFER_OVERFLOW } else { STATUS_SUCCESS }, taken.bytes)),
-                    Some(Err(ERROR_NO_DATA)) | None => None,
+                    Some(Err(ERROR_NO_DATA | quota::ERROR_PIPE_LISTENING)) | None => None,
                     Some(Err(_)) => Some((STATUS_PIPE_BROKEN, Vec::new())),
                 },
+                Op::Write { .. } => None, // (above)
             },
         };
         match finished {
             Some((status, bytes)) => {
-                done.push((op.clone(), status, bytes));
+                let n = bytes.len() as u32;
+                done.push((op.clone(), status, bytes, n));
                 false
             }
             None => true,
@@ -413,14 +446,14 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         }
     }
     let finished = !done.is_empty();
-    for (op, status, bytes) in done {
+    for (op, status, bytes, n) in done {
         if let Op::Read { buffer, .. } = op.op {
             let _ = memory.write_bytes(buffer, &bytes);
         }
         if trace(ctx) {
-            eprintln!("[ipc {}] {:?} on {:#x} done: {status:#x}, {} bytes", pid(ctx), op.op, op.handle, bytes.len());
+            eprintln!("[ipc {}] {:?} on {:#x} done: {status:#x}, {n} bytes", pid(ctx), op.op, op.handle);
         }
-        complete(ctx, &mut *memory, op.handle, op.overlapped, status, bytes.len() as u32, false);
+        complete(ctx, &mut *memory, op.handle, op.overlapped, status, n, false);
     }
     finished
 }
@@ -459,11 +492,17 @@ fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlappe
         let mut shared = ctx.shared.borrow_mut();
         let (gone, keep) = std::mem::take(&mut shared.ipc.pending)
             .into_iter()
-            .partition(|p| p.handle == handle && overlapped.is_none_or(|o| o == p.overlapped));
+            // (A write waiting for room goes on when its handle is closed,
+            // `pipe1518.c q-ovw-*`, #1542.)
+            .partition(|p| p.handle == handle && overlapped.is_none_or(|o| o == p.overlapped) && !(closed && matches!(p.op, Op::Write { .. })));
         shared.ipc.pending = keep;
         gone
     };
     for op in &cancelled {
+        // (What of a write is unread goes, `q-ovc-*`.)
+        if let Op::Write { pipe, to, id, .. } = op.op {
+            quota::cancel_write(pipe, to, id);
+        }
         let status = if closed && matches!(op.op, Op::Read { .. }) { STATUS_PIPE_BROKEN } else { STATUS_CANCELLED };
         complete(ctx, memory, op.handle, op.overlapped, status, 0, false);
     }
@@ -1002,11 +1041,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(handle as u64)
         }
         "ConnectNamedPipe" => {
-            let (pipe, _) = pipe_end(ctx, p(0))?;
+            let (pipe, side) = pipe_end(ctx, p(0))?;
             start(ctx, memory, p(1));
-            let connected = kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected));
-            if connected {
-                return fail(ERROR_PIPE_CONNECTED, 0);
+            // (A blocking one made again after it came off the CPU is done
+            // once a client came, whether or not it has closed since.)
+            let key = (memory.current_thread(), p(0));
+            let again = p(1) == 0 && ctx.shared.borrow_mut().ipc.connecting.remove(&key);
+            if again && kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected)) {
+                set_error(ctx, 0);
+                return ok(1);
+            }
+            if let Some(code) = quota::connect_now(pipe, side) {
+                return fail(code, 0);
             }
             if p(1) != 0 {
                 let (internal, _, _) = overlapped_fields(memory, p(1));
@@ -1018,6 +1064,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // Off the CPU while it waits, if it can (the call is made
                 // again).
                 if sync::nap_off_cpu(ctx, memory, 5) {
+                    ctx.shared.borrow_mut().ipc.connecting.insert(key);
                     return ok(0);
                 }
                 if !nap(ctx, memory) {
@@ -1027,7 +1074,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "DisconnectNamedPipe" => {
-            pipe_end(ctx, p(0))?;
+            // (A server end whose client closed listens again, #1543.)
+            let (pipe, _) = pipe_end(ctx, p(0))?;
+            quota::disconnect(pipe);
             ok(1)
         }
         "SetNamedPipeHandleState" => {
@@ -1106,6 +1155,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // pipe's first message, what is left of it past what was
             // copied (#1518).
             let (pipe, side) = pipe_end(ctx, p(0))?;
+            // (A PIPE_NOWAIT server end no client came to: ERROR_BAD_PIPE,
+            // its outputs untouched, `pipe1518.c cn-nowait-none-peek`.)
+            if kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.mode[side] & message::PIPE_NOWAIT != 0 && quota::listening(p, side))) {
+                return fail(ERROR_BAD_PIPE, 0);
+            }
             let (available, message) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.inbound[side].len() as u32, p.message))).unwrap_or((0, false));
             let taken = match take(pipe, side, p(2), true) {
                 Some(Ok(taken)) => taken,
@@ -1154,26 +1208,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "WriteFile" => {
             // (handle, buffer, length, &written, overlapped)
-            pipe_end(ctx, p(0))?;
+            let end = pipe_end(ctx, p(0))?;
             if is_pipe_read_end(ctx, p(0)) {
                 return fail(ERROR_ACCESS_DENIED, 0);
             }
             start(ctx, memory, p(4));
-            // 0 written if it fails (a broken pipe, #1258).
+            // 0 written if it fails (a broken pipe, #1258), or until it is
+            // done (one larger than the room in its reader's buffer
+            // waits, #1542).
             if p(3) != 0 {
                 let _ = memory.write_u32(p(3), 0);
             }
-            let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
-            let written = match pipe_write(ctx, p(0), &bytes)? {
-                Ok(written) => written as u32,
-                Err(code) => return fail(code, 0),
-            };
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), written);
+            match quota::write_end(ctx, memory, p(0), end, (p(1), p(2)), p(3), p(4)) {
+                Read::Done => {
+                    set_error(ctx, 0);
+                    ok(1)
+                }
+                Read::Failed(code) => fail(code, 0),
+                Read::Again => ok(0),
             }
-            complete(ctx, memory, p(0), p(4), STATUS_SUCCESS, written, true);
-            set_error(ctx, 0);
-            ok(1)
         }
         "GetOverlappedResult" | "GetOverlappedResultEx" => {
             // (handle, overlapped, &bytes, wait | timeout[, alertable]).
@@ -1237,6 +1290,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
         }
+        // (thread): its blocking pipe write waiting for room ends with
+        // ERROR_OPERATION_ABORTED, what of it is unread gone (`pipe1518.c
+        // q-anon-cancel`, #1542); nothing to cancel, ERROR_NOT_FOUND.
+        "CancelSynchronousIo" => {
+            let Some(thread) = sync::thread_id_of(ctx, memory, p(0)) else {
+                return fail(ERROR_INVALID_HANDLE, 0);
+            };
+            if quota::cancel_blocking(ctx, None, Some(thread)) {
+                ok(1)
+            } else {
+                fail(1168, 0) // ERROR_NOT_FOUND
+            }
+        }
         "CancelIo" | "CancelIoEx" => {
             let overlapped = (name == "CancelIoEx" && p(1) != 0).then_some(p(1));
             if pipe_end(ctx, p(0)).is_none() {
@@ -1245,7 +1311,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     .map(|cancelled| if cancelled || overlapped.is_none() { ok(1) } else { fail(1168, 0) }) // ERROR_NOT_FOUND
                     .flatten();
             }
-            if cancel(ctx, memory, p(0), overlapped, false) {
+            // (CancelIoEx with no OVERLAPPED also ends another thread's
+            // blocking write on the handle, `pipe1518.c
+            // q-anon-cancelioex`, #1542.)
+            let blocking = name == "CancelIoEx" && p(1) == 0 && quota::cancel_blocking(ctx, Some(p(0)), None);
+            if cancel(ctx, memory, p(0), overlapped, false) | blocking {
                 ok(1)
             } else {
                 fail(1168, 0) // ERROR_NOT_FOUND
@@ -2447,6 +2517,7 @@ pub fn export_all(ctx: &ApiContext) {
 }
 
 mod message;
+mod quota;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]

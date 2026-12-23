@@ -1,0 +1,393 @@
+//! Writes larger than the room in their reader's buffer (#1542). As
+//! measured on Windows (`scripts/windows-oracle/pipe1518.c`, round q1542),
+//! named and anonymous pipes alike, in wait mode:
+//!
+//! - A write goes into the pipe whole at once (a peek counts all of it, a
+//!   read takes all of it in one piece, 100000 bytes of a 4096-byte
+//!   pipe); it is done, and WriteFile returns, once no more of what waits
+//!   for the reader up to its end is unread than the reader's buffer
+//!   holds: CreatePipe(0)'s 4096 bytes take a write of 4096 at once and
+//!   hold one of 4097 until a byte of it was read; one of 200 after 4000
+//!   that were read of nothing waits for 104 to be read; a pipe of size 0
+//!   holds every write but an empty one until all of it was read.
+//! - A write made while such a one waits is not in the pipe until the one
+//!   before it is done: it waits behind it to go in.
+//! - Cancelled (CancelIoEx, CancelSynchronousIo, its thread or process
+//!   ending) before it was done, what of it is unread goes and WriteFile
+//!   says ERROR_OPERATION_ABORTED and 0 bytes, however much was read.
+//! - The reader closing ends it: ERROR_BROKEN_PIPE and 0 bytes (its
+//!   OVERLAPPED's status STATUS_PIPE_BROKEN). The writer's own handle
+//!   closing does not: its bytes are still read.
+//! - Overlapped: ERROR_IO_PENDING (its count 0, its status STATUS_PENDING),
+//!   then done as above with all its bytes counted, its event set and a
+//!   packet for its port; cancelled, STATUS_CANCELLED and a packet of 0.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+use crate::win32::kobj::{Pipe, Stalled};
+
+pub(super) const ERROR_PIPE_LISTENING: u32 = 536;
+
+/// How a waiting write stands.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Outcome {
+    Done,
+    Cancelled,
+    /// Its reader closed (or the pipe is gone).
+    Broken,
+}
+
+/// How long a blocking write of a thread that cannot come off the CPU
+/// waits for a change before it looks again on its own: what a pipe read
+/// waits (`pipe_read`). The read that makes room moves the change count
+/// at once; in the tests the fallback is long, so that a write found by
+/// it rather than woken fails them.
+const FALLBACK: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 10_000 } else { 50 });
+
+static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl Pipe {
+    /// What side `to`'s buffer holds: the server's in size for the
+    /// server's side, its out size for the client's.
+    fn quota(&self, to: usize) -> usize {
+        self.sizes[1 - to] as usize
+    }
+
+    /// Whether a write into `to` that is in the pipe is done.
+    pub fn stall_done(&self, to: usize, s: &Stalled) -> bool {
+        s.queued.is_none() && !s.cancelled && s.ahead <= self.quota(to)
+    }
+
+    /// A write into `to`: in the pipe if nothing waits before it. None
+    /// when it is done at once; else what to ask after it by.
+    pub fn write_into(&mut self, to: usize, bytes: &[u8], mut stalled: Stalled) -> Option<u64> {
+        let behind = self.stalled[to].iter().any(|s| !s.cancelled && !self.stall_done(to, s));
+        stalled.len = bytes.len();
+        if behind {
+            stalled.queued = Some(bytes.to_vec());
+        } else {
+            self.push(to, bytes);
+            stalled.ahead = self.inbound[to].len();
+            if stalled.ahead <= self.quota(to) {
+                return None;
+            }
+        }
+        stalled.id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = stalled.id;
+        self.stalled[to].push_back(stalled);
+        Some(id)
+    }
+
+    /// `n` bytes were read from side `side`: the waiting writes are
+    /// nearer their end, and those behind one now done go in.
+    pub fn consumed(&mut self, side: usize, n: usize) {
+        if self.stalled[side].is_empty() {
+            return;
+        }
+        for s in self.stalled[side].iter_mut().filter(|s| s.queued.is_none()) {
+            s.ahead = s.ahead.saturating_sub(n);
+        }
+        self.admit(side);
+        // The writers of those now done are woken by this read, not found
+        // by a nap of theirs.
+        let quota = self.quota(side);
+        for s in self.stalled[side].iter_mut() {
+            if !s.woken && !s.cancelled && s.queued.is_none() && s.ahead <= quota {
+                s.woken = true;
+                if !self.wake.contains(&s.pid) {
+                    self.wake.push(s.pid);
+                }
+            }
+        }
+    }
+
+    /// The writes waiting to go into `to` whose turn it is.
+    fn admit(&mut self, to: usize) {
+        loop {
+            let Some(at) = self.stalled[to].iter().position(|s| s.queued.is_some() && !s.cancelled) else { return };
+            if self.stalled[to].iter().take(at).any(|s| !s.cancelled && !self.stall_done(to, s)) {
+                return;
+            }
+            let bytes = self.stalled[to][at].queued.take().unwrap_or_default();
+            self.push(to, &bytes);
+            self.stalled[to][at].ahead = self.inbound[to].len();
+        }
+    }
+
+    /// How write `id` into `to` stands; once it is no longer waiting, it
+    /// is forgotten.
+    pub fn outcome(&mut self, to: usize, id: u64) -> Option<Outcome> {
+        let Some(at) = self.stalled[to].iter().position(|s| s.id == id) else {
+            return Some(Outcome::Broken);
+        };
+        let outcome = if self.stalled[to][at].cancelled {
+            Outcome::Cancelled
+        } else if self.stall_done(to, &self.stalled[to][at]) {
+            Outcome::Done
+        } else if self.closed[to] {
+            Outcome::Broken
+        } else {
+            return None;
+        };
+        self.stalled[to].remove(at);
+        Some(outcome)
+    }
+
+    /// Cancel the waiting writes into `to` that `which` picks: what of
+    /// each is unread goes. Whether any was.
+    pub fn cancel_writes(&mut self, to: usize, which: impl Fn(&Stalled) -> bool) -> bool {
+        let mut any = false;
+        let mut at = 0;
+        while at < self.stalled[to].len() {
+            let s = &self.stalled[to][at];
+            if !s.cancelled && !self.stall_done(to, s) && which(s) {
+                self.take_back(to, at);
+                self.stalled[to][at].cancelled = true;
+                any = true;
+            }
+            at += 1;
+        }
+        if any {
+            self.admit(to);
+        }
+        any
+    }
+
+    /// Process `pid` ended: its writes waiting are cancelled and forgotten.
+    pub fn writer_gone(&mut self, pid: u32) {
+        for to in 0..2 {
+            if self.stalled[to].iter().any(|s| s.pid == pid) {
+                self.cancel_writes(to, |s| s.pid == pid);
+                self.stalled[to].retain(|s| s.pid != pid);
+                self.admit(to);
+            }
+        }
+    }
+
+    /// Take the unread bytes of waiting write `at` into `to` out of the
+    /// pipe (and its message, of a message pipe); those after it are
+    /// nearer the reader.
+    fn take_back(&mut self, to: usize, at: usize) {
+        let s = &self.stalled[to][at];
+        if s.queued.is_some() {
+            self.stalled[to][at].queued = None;
+            return;
+        }
+        let (end, unread) = (s.ahead, s.len.min(s.ahead));
+        let start = end - unread;
+        self.inbound[to].drain(start..end);
+        if self.message {
+            let mut sum = 0;
+            let mut found = None;
+            for (i, &len) in self.messages[to].iter().enumerate() {
+                sum += len;
+                if sum == end && len == unread {
+                    found = Some(i);
+                }
+            }
+            if let Some(i) = found {
+                self.messages[to].remove(i);
+            }
+        }
+        for later in self.stalled[to].iter_mut().skip(at + 1).filter(|s| s.queued.is_none()) {
+            later.ahead = later.ahead.saturating_sub(unread);
+        }
+    }
+}
+
+/// WriteFile of pipe end `handle` (`end`) from `buffer` (address, size),
+/// its count at `done`, its OVERLAPPED at `overlapped`. A blocking one
+/// that comes off the CPU to wait is made again: its bytes are not
+/// written twice (`State::writing`).
+pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (pipe, side): (u64, usize), (buffer, len): (u32, u32), done: u32, overlapped: u32) -> Read {
+    let to = 1 - side;
+    let thread = memory.current_thread();
+    let again = if overlapped == 0 { ctx.shared.borrow().ipc.writing.get(&(thread, handle)).copied() } else { None };
+    let id = match again {
+        Some(id) => id,
+        None => {
+            let bytes = memory.read_bytes(buffer, len as usize).unwrap_or_default();
+            let me = pid(ctx);
+            let stalled = Stalled { pid: me, thread, handle, blocking: overlapped == 0, ..Stalled::default() };
+            let wrote = kobj::with(|k| {
+                let Some(p) = k.pipes.get_mut(&pipe) else { return Err(ERROR_NO_DATA) };
+                if p.closed[to] {
+                    return Err(ERROR_NO_DATA);
+                }
+                if p.mode[side] & message::PIPE_NOWAIT != 0 {
+                    // A server end no client has come to: ERROR_PIPE_LISTENING
+                    // (`pipe1518.c cn-nowait-none-write`, #1543).
+                    if listening(p, side) {
+                        return Err(ERROR_PIPE_LISTENING);
+                    }
+                    if !p.fits(to, bytes.len()) {
+                        return Ok(Err(0));
+                    }
+                }
+                if !p.waiting(to) {
+                    p.written[to] = Some(std::time::Instant::now());
+                }
+                Ok(p.write_into(to, &bytes, stalled).ok_or(bytes.len()))
+            });
+            match wrote {
+                Err(code) => return Read::Failed(code),
+                Ok(Err(written)) => {
+                    kobj::notify_pipe(pipe, to);
+                    if done != 0 {
+                        let _ = memory.write_u32(done, written as u32);
+                    }
+                    complete(ctx, memory, handle, overlapped, STATUS_SUCCESS, written as u32, true);
+                    return Read::Done;
+                }
+                Ok(Ok(id)) => {
+                    kobj::notify_pipe(pipe, to);
+                    if overlapped != 0 {
+                        let (internal, _, _) = overlapped_fields(memory, overlapped);
+                        let _ = memory.write_ptr(internal, STATUS_PENDING);
+                        ctx.shared.borrow_mut().ipc.pending.push(Pending { handle, overlapped, op: Op::Write { pipe, to, id, len } });
+                        return Read::Failed(ERROR_IO_PENDING);
+                    }
+                    ctx.shared.borrow_mut().ipc.writing.insert((thread, handle), id);
+                    id
+                }
+            }
+        }
+    };
+    loop {
+        // (Taken before the look: a read after it moves it, and the wait
+        // below ends at once.)
+        let generation = kobj::generation();
+        let outcome = kobj::with(|k| k.pipes.get_mut(&pipe).map_or(Some(Outcome::Broken), |p| p.outcome(to, id)));
+        let failed = match outcome {
+            Some(Outcome::Done) => None,
+            Some(Outcome::Cancelled) => Some(ERROR_OPERATION_ABORTED),
+            Some(Outcome::Broken) => Some(ERROR_BROKEN_PIPE),
+            None => {
+                // Off the CPU until the read that makes room wakes the
+                // process (`kobj::wake_writers`); 5 ms at most if that
+                // wake is missed, as a pipe read's.
+                if sync::nap_off_cpu(ctx, memory, 5) {
+                    return Read::Again;
+                }
+                // (A thread that cannot come off: it waits for the change
+                // the read makes, what other processes ask of this one
+                // served first, #1528.)
+                if !sync::ending(ctx, memory) {
+                    crate::win32::remote::serve(ctx, memory);
+                    crate::kernel::lock::unlocked(|| kobj::wait_change(generation, FALLBACK));
+                    if !sync::ending(ctx, memory) {
+                        continue;
+                    }
+                }
+                // Its process ends, or the call gives way: what of it is
+                // unread goes.
+                kobj::with(|k| {
+                    if let Some(p) = k.pipes.get_mut(&pipe) {
+                        p.cancel_writes(to, |s| s.id == id);
+                        p.outcome(to, id);
+                    }
+                });
+                Some(ERROR_OPERATION_ABORTED)
+            }
+        };
+        ctx.shared.borrow_mut().ipc.writing.remove(&(thread, handle));
+        return match failed {
+            None => {
+                if done != 0 {
+                    let _ = memory.write_u32(done, len);
+                }
+                Read::Done
+            }
+            Some(code) => Read::Failed(code),
+        };
+    }
+}
+
+/// How an overlapped write waiting stands (`poll`): its status, once it
+/// is no longer waiting.
+pub(super) fn written(pipe: u64, to: usize, id: u64) -> Option<u64> {
+    let outcome = kobj::with(|k| k.pipes.get_mut(&pipe).map_or(Some(Outcome::Broken), |p| p.outcome(to, id)))?;
+    Some(match outcome {
+        Outcome::Done => STATUS_SUCCESS,
+        Outcome::Cancelled => STATUS_CANCELLED,
+        Outcome::Broken => STATUS_PIPE_BROKEN,
+    })
+}
+
+/// Cancel overlapped write `id` into `to` (CancelIo, CancelIoEx): what of
+/// it is unread goes.
+pub(super) fn cancel_write(pipe: u64, to: usize, id: u64) {
+    kobj::with(|k| {
+        if let Some(p) = k.pipes.get_mut(&pipe) {
+            p.cancel_writes(to, |s| s.id == id);
+            p.outcome(to, id);
+        }
+    });
+}
+
+/// Cancel this process's blocking writes waiting, on `handle`
+/// (CancelIoEx with no OVERLAPPED, as measured: `pipe1518.c
+/// q-anon-cancelioex`) or of `thread` (CancelSynchronousIo,
+/// `q-anon-cancel`): their threads see ERROR_OPERATION_ABORTED. Whether
+/// any was.
+pub fn cancel_blocking(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32>) -> bool {
+    let me = pid(ctx);
+    let which = |s: &Stalled| s.blocking && s.pid == me && handle.is_none_or(|h| h == s.handle) && thread.is_none_or(|t| t == s.thread);
+    let any = kobj::with(|k| k.pipes.values_mut().fold(false, |any, p| p.cancel_writes(0, which) | p.cancel_writes(1, which) | any));
+    if any {
+        kobj::notify();
+    }
+    any
+}
+
+/// Whether `side` of `p` is a named pipe's server end no client has come
+/// to (ConnectNamedPipe, a PIPE_NOWAIT read or write: ERROR_PIPE_LISTENING).
+pub fn listening(p: &Pipe, side: usize) -> bool {
+    side == 0 && !p.name.is_empty() && !p.connected
+}
+
+/// ConnectNamedPipe's answer before it waits, as measured (`pipe1518.c
+/// cn-*`, #1543): a client there, ERROR_PIPE_CONNECTED; one that came and
+/// closed, ERROR_NO_DATA until DisconnectNamedPipe (wait mode too); none,
+/// in PIPE_NOWAIT, ERROR_PIPE_LISTENING at once (overlapped too, its
+/// status left pending, its event unset). None: it waits.
+pub fn connect_now(pipe: u64, side: usize) -> Option<u32> {
+    kobj::with(|k| {
+        let p = k.pipes.get(&pipe)?;
+        if p.connected {
+            return Some(if p.closed[1] { ERROR_NO_DATA } else { ERROR_PIPE_CONNECTED });
+        }
+        (p.mode[side] & message::PIPE_NOWAIT != 0).then_some(ERROR_PIPE_LISTENING)
+    })
+}
+
+/// DisconnectNamedPipe of a server end whose client has closed: it
+/// listens again, for a client of its own (`cn-nowait-after-disconnect`);
+/// what was left in it goes. (One whose client is still open is left as
+/// it was.)
+pub fn disconnect(pipe: u64) {
+    kobj::with(|k| {
+        let Some(p) = k.pipes.get_mut(&pipe) else { return };
+        if p.name.is_empty() || !p.connected || !p.closed[1] {
+            return;
+        }
+        p.connected = false;
+        p.closed[1] = false;
+        p.mode[1] = 0;
+        for side in 0..2 {
+            p.inbound[side].clear();
+            p.messages[side].clear();
+            p.stalled[side].clear();
+            p.written[side] = None;
+        }
+    });
+    kobj::notify();
+}
+
+#[cfg(test)]
+#[path = "quota_tests.rs"]
+mod tests;

@@ -207,4 +207,130 @@ skip-read4 ret=0 gle=997 n=0 internal=0x80000005
 skip-packet ret=0 gle=234 n=4 ov=same
 skip-read-rest ret=1 gle=0 n=6 internal=0x0
 skip-rest-packet ret=0 gle=258 n=57005 ov=null
+q-byte16-start still-writing=1
+q-byte16-avail ret=1 gle=0 avail=100
+q-byte16-read-short ret=1 gle=0 n=83
+q-byte16-after-short still-writing=1
+q-byte16-read1 ret=1 gle=0 n=1
+q-byte16-after-read1 still-writing=0
+q-byte16-read-rest ret=1 gle=0 n=16
+q-byte16-write ended=1 ret=1 gle=0 n=100
+q-msg16-client-mode ret=1 gle=0
+q-msg16-start still-writing=1
+q-msg16-avail ret=1 gle=0 avail=100
+q-msg16-read-short ret=0 gle=234 n=83
+q-msg16-after-short still-writing=1
+q-msg16-read1 ret=0 gle=234 n=1
+q-msg16-after-read1 still-writing=0
+q-msg16-read-rest ret=1 gle=0 n=16
+q-msg16-write ended=1 ret=1 gle=0 n=100
+q-size0-write0 ret=1 gle=0 n=0
+q-size0-start still-writing=1
+q-size0-avail ret=1 gle=0 avail=5
+q-size0-read2 ret=1 gle=0 n=2
+q-size0-after-read2 still-writing=1
+q-size0-read3 ret=1 gle=0 n=3
+q-size0-after-read3 still-writing=0
+q-size0-write ended=1 ret=1 gle=0 n=5
+q-anon-write4096 ret=1 gle=0 n=4096
+q-anon-read4096 ret=1 gle=0 n=4096
+q-anon-write4097 ret=0 gle=995 n=0
+q-anon-avail-after-4097 ret=1 gle=0 avail=0
+q-anon-drain-4097 ret=0 gle=995 n=0
+q-anon10000-start still-writing=1
+q-anon10000-avail ret=1 gle=0 avail=10000
+q-anon10000-read-short ret=1 gle=0 n=5903
+q-anon10000-after-short still-writing=1
+q-anon10000-read1 ret=1 gle=0 n=1
+q-anon10000-after-read1 still-writing=0
+q-anon10000-read-rest ret=1 gle=0 n=4096
+q-anon10000-write ended=1 ret=1 gle=0 n=10000
+q-anon-write4000 ret=1 gle=0 n=4000
+q-anon-more200-start still-writing=1
+q-anon-more200-avail ret=1 gle=0 avail=4200
+q-anon-more200-read103 ret=1 gle=0 n=103
+q-anon-more200-after-103 still-writing=1
+q-anon-more200-read1 ret=1 gle=0 n=1
+q-anon-more200-after-104 still-writing=0
+q-anon-more200-rest ret=1 gle=0 n=4096
+q-anon-more200-write ended=1 ret=1 gle=0 n=200
+q-anon-100000-start still-writing=1
+q-anon-100000-avail ret=1 gle=0 avail=100000
+q-anon-100000-read1 ret=1 gle=0 n=100000
+q-anon-100000-read2 ret=0 gle=995 n=0
+q-anon-100000-after still-writing=0
+q-anon-100000-write ended=1 ret=1 gle=0 n=100000
+q-anon-two-start still-writing=1
+q-anon-two-avail ret=1 gle=0 avail=5000
+q-anon-two-read5000 ret=1 gle=0 n=5000
+q-anon-two-after-5000-first still-writing=0
+q-anon-two-after-5000-second still-writing=1
+q-anon-two-read-rest ret=1 gle=0 n=5000
+q-anon-two-first ended=1 ret=1 gle=0 n=5000
+q-anon-two-second ended=1 ret=1 gle=0 n=5000
+q-anon-cancel-read3000 ret=1 gle=0 n=3000
+q-anon-cancel ret=1 gle=0
+q-anon-cancel-write ended=1 ret=0 gle=995 n=0
+q-anon-cancel-avail ret=1 gle=0 avail=0
+q-anon-cancel-drain ret=0 gle=995 n=0
+q-anon-cancelioex ret=1 gle=0
+q-anon-cancelioex-write ended=1 ret=0 gle=995 n=0
+q-anon-cancelioex-avail ret=1 gle=0 avail=0
+q-anon-cancelioex-drain ret=0 gle=995 n=0
+q-anon-terminated-avail ret=1 gle=0 avail=0
+q-anon-terminated-drain ret=0 gle=995 n=0
+q-anon-close-read100 ret=1 gle=0 n=100
+q-anon-close-write ended=1 ret=0 gle=109 n=0
+q-named-close-write ended=1 ret=0 gle=109 n=0
+q-ov-write100 ret=0 gle=997 n=0 internal=0x103
+q-ov-write100-state internal=0x103 high=0 event=0
+q-ov-avail ret=1 gle=0 avail=100
+q-ov-read83 ret=1 gle=0 n=83
+q-ov-after-83 internal=0x103 high=0 event=0
+q-ov-read1 ret=1 gle=0 n=1
+q-ov-after-84 internal=0x0 high=100 event=1
+q-ov-read-rest ret=1 gle=0 n=16
+q-ov-packet ret=1 gle=0 n=100 key=9 ov=same
+q-ov-write10 ret=1 gle=0 n=10 internal=0x0
+q-ov-write10-again ret=0 gle=997 n=0 internal=0x103
+q-ov-read4 ret=1 gle=0 n=4
+q-ov-after-read4 internal=0x0 high=10 event=1
+q-ov-read-rest2 ret=1 gle=0 n=16
+q-ov-packet2 n=10
+q-ov-packet2 n=10
+q-ovc-write100 ret=0 gle=997 n=0 internal=0x103
+q-ovc-cancel ret=1 gle=0
+q-ovc-state internal=0xc0000120 high=0 event=1
+q-ovc-result ret=0 gle=995 n=0
+q-ovc-avail ret=1 gle=0 avail=0
+q-ovc-packet ret=0 gle=995 n=0 ov=same
+q-ovr-write100 ret=0 gle=997 n=0 internal=0x103
+q-ovr-state internal=0xc000014b high=0 event=1
+q-ovr-result ret=0 gle=109 n=0
+q-ovw-write100 ret=0 gle=997 n=0 internal=0x103
+q-ovw-state internal=0x103 high=0 event=0
+q-ovw-avail ret=1 gle=0 avail=100
+q-ovw-read ret=1 gle=0 n=100
+cn-nowait-none ret=0 gle=536
+cn-nowait-none-again ret=0 gle=536
+cn-nowait-none-read ret=0 gle=536 n=0 data=""
+cn-nowait-none-write ret=0 gle=536 n=0
+cn-nowait-none-peek ret=0 gle=230 n=57005 avail=57005 left=57005
+cn-nowait-connected ret=0 gle=535
+cn-nowait-client-write ret=1 gle=0 n=2
+cn-nowait-closed ret=0 gle=232
+cn-nowait-closed-read ret=1 gle=0 n=2 data="xy"
+cn-nowait-closed-read2 ret=0 gle=109 n=0 data=""
+cn-nowait-closed-again ret=0 gle=232
+cn-nowait-disconnect ret=1 gle=0
+cn-nowait-after-disconnect ret=0 gle=536
+cn-set-nowait ret=1 gle=0
+cn-set-nowait-none ret=0 gle=536
+cn-set-wait ret=1 gle=0
+cn-wait-connected ret=0 gle=535
+cn-wait-closed ret=0 gle=232
+cn-ov-nowait-none ret=0 gle=536 internal=0x103
+cn-ov-nowait-none-event=0
+cn-ov-nowait-connected ret=0 gle=535 internal=0x103
+cn-ov-nowait-closed ret=0 gle=232 internal=0x103
 end
