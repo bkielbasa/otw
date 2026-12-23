@@ -75,15 +75,6 @@ pub(super) struct Handles {
     /// Sockets without overlapped I/O whose connection was reset under a
     /// ReadFile or WriteFile: each one after fails at once.
     reset: HashSet<u32>,
-    /// Sockets WSAAsyncSelect was asked of through a copy: the copy, which
-    /// its messages' wParam is (#1553).
-    asked_as: HashMap<u32, u32>,
-}
-
-/// The value WSAAsyncSelect's messages for `socket` name: the handle it
-/// was asked with.
-pub(super) fn asked_as(shared: &SharedState, socket: u32) -> u32 {
-    shared.ext.find::<Handles>().and_then(|handles| handles.asked_as.get(&socket).copied()).unwrap_or(socket)
 }
 
 /// WinSock's calls whose first argument is a socket.
@@ -137,18 +128,8 @@ pub(super) fn enter(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
     }
     // AcceptEx's second argument is a socket too: the one it connects.
     let sockets = if name == "AcceptEx" { 2 } else { 1 }.min(args.len());
+    // (WSAAsyncSelect's messages name the value it was asked with: `events`.)
     let own: Vec<u32> = args.iter().enumerate().map(|(at, &arg)| if at < sockets { socket_of(ctx, arg) } else { arg }).collect();
-    // WSAAsyncSelect's messages name the value it was asked with (`dup1553
-    // async-copy-msgs`, #1553).
-    if name == "WSAAsyncSelect" {
-        let mut shared = ctx.shared.borrow_mut();
-        let asked = &mut shared.ext.get_mut::<Handles>().asked_as;
-        if own[0] != args[0] {
-            asked.insert(own[0], args[0]);
-        } else {
-            asked.remove(&own[0]);
-        }
-    }
     Ok((own[..sockets] != args[..sockets]).then_some(own))
 }
 
@@ -161,7 +142,6 @@ pub(super) fn after(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
                 handles.private.remove(&args[0]);
                 handles.unrecorded.remove(&args[0]);
                 handles.reset.remove(&args[0]);
-                handles.asked_as.remove(&args[0]);
                 handles.kobj.remove(&args[0])
             });
             // Another process's gift: its handle there goes too (#1551).

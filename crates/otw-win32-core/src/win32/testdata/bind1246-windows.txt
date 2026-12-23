@@ -352,3 +352,134 @@ fobj-query-file-name status=0xc0000002 info=0xeeeeeeeeeeeeeeee length=0
 fobj-query-file-mode status=0x0 mode=0x0
 fobj-closed ret=-1 gle=6
 dup-done
+ev-sel ret=0 gle=0 signalled=0
+ev-sel-enum before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+ev-sel-enum-again before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-data signalled=0
+ev-data-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-more-data-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-recv-part ret=2 signalled=0
+ev-recv-part-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-recv-rest ret=2 signalled=258
+ev-recv-rest-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-recv-empty ret=-1 gle=10035
+ev-fionbio ret=-1 gle=10022
+ev-enum-null before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=0
+ev-enum-null-left signalled=0
+ev-enum-other before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=0
+ev-enum-other-e2 signalled=258
+ev-wait-later w=0 waited=1
+ev-wait-later-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-off-event ret=0 gle=0
+ev-off-event-fionbio ret=0 gle=0
+ev-off ret=0 gle=0
+ev-off-fionbio ret=0 gle=0
+ev-close-pre before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-close-data-enum before=0 ret=0 gle=0 events=0x21 errs=0:0,5:0 others=untouched after=258
+ev-close-recv ret=2
+ev-close-after-recv before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-close-recv-eof ret=0 gle=0
+ev-close-after-eof before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-close-reselect before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-reset-enum before=0 ret=0 gle=0 events=0x20 errs=5:10053 others=untouched after=258
+ev-reset-recv ret=-1 gle=10054
+ev-reset-after before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-before ret=0 signalled=0
+ev-before-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-before-reselect before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-before-close-select before=0 ret=0 gle=0 events=0x20 errs=5:0 others=untouched after=258
+ev-accept-pre before=0 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-accept-enum before=0 ret=0 gle=0 events=0x8 errs=3:0 others=untouched after=258
+ev-accept-second before=0 ret=0 gle=0 events=0x8 errs=3:0 others=untouched after=258
+ev-accepted valid=1 signalled=0
+ev-accept-again before=0 ret=0 gle=0 events=0x8 errs=3:0 others=untouched after=258
+ev-accepted-enum before=258 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+ev-accepted-fionbio ret=-1 gle=10022
+ev-accepted-data signalled=0
+ev-accepted-data-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=0
+ev-connect-pre before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-connect ret=-1 gle=10035
+ev-connect-wait w=0
+ev-connect-enum before=0 ret=0 gle=0 events=0x12 errs=1:0,4:0 others=untouched after=258
+ev-full gle=10035
+ev-full-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-drained all=1
+ev-drained-enum before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+ev-refused ret=-1 gle=10035 w=0
+ev-refused-enum before=0 ret=0 gle=0 events=0x10 errs=4:10061 others=untouched after=258
+ev-udp-pre before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+ev-udp-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-udp-more before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-udp-recv-part before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-copy ret=0 signalled=0
+ev-copy-enum-original before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-copy-enum-copy before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-copy-fionbio-original ret=0 gle=0
+ev-async ret=0
+ev-async-start got=0 msgs=
+ev-async-data got=2 msgs=0x2:0:s,0x1:0:s
+ev-async-more got=0 msgs=
+ev-async-recv-part got=0 msgs=
+ev-async-recv-rest got=1 msgs=0x1:0:s
+ev-async-fionbio ret=-1 gle=10022
+ev-async-then-event ret=0
+ev-async-then-event-msgs got=0 msgs=
+ev-async-then-event-signalled signalled=0
+ev-event-then-async ret=0
+ev-event-then-async-msgs got=1 msgs=0x1:0:s
+ev-event-then-async-signalled signalled=258
+ev-event-then-async-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-async-recv-after got=0 msgs=
+ev-async-close got=1 msgs=0x20:0:s
+ev-async-reset got=1 msgs=0x20:10053:s
+ev-async-accept got=1 msgs=0x8:0:s
+ev-async-accepted got=0 msgs=
+ev-async-accepted-data got=1 msgs=0x1:0:s
+ev-pollfd size=16
+ev-poll-idle ret=1 gle=0 revents=0x10 waited=0
+ev-poll-idle-rd ret=0 gle=0 revents=0x0 waited=0
+ev-poll-idle-rd-wait ret=0 gle=0 revents=0x0 waited=1
+ev-poll-data ret=1 gle=0 revents=0x110 waited=0
+ev-poll-in ret=1 gle=0 revents=0x100 waited=0
+ev-poll-out ret=1 gle=0 revents=0x10 waited=0
+ev-poll-rdband ret=0 gle=0 revents=0x0 waited=0
+ev-poll-pri ret=-1 gle=10022 revents=0x0 waited=0
+ev-poll-wrband ret=-1 gle=10022 revents=0x0 waited=0
+ev-poll-none ret=0 gle=0 revents=0x0 waited=0
+ev-poll-err-asked ret=-1 gle=10022 revents=0x0 waited=0
+ev-poll-later ret=1 gle=0 revents=0x100 waited=1
+ev-poll-mixed ret=1 gle=0 revents=0x4,0x10,0x4 waited=0
+ev-poll-only-negative ret=-1 gle=10038 revents=0x4 waited=0
+ev-poll-only-negative-wait ret=-1 gle=10038 revents=0x4 waited=0
+ev-poll-closed-value ret=-1 gle=10038 revents=0x4 waited=0
+ev-poll-zero ret=-1 gle=10022 revents= waited=0
+ev-poll-copy ret=1 gle=0 revents=0x100 waited=0
+ev-poll-closed ret=1 gle=0 revents=0x12 waited=0
+ev-poll-closed-wr ret=1 gle=0 revents=0x12 waited=0
+ev-poll-closed-data ret=1 gle=0 revents=0x112 waited=0
+ev-poll-reset ret=1 gle=0 revents=0x13 waited=0
+ev-poll-reset-none ret=1 gle=0 revents=0x3 waited=0
+ev-poll-shut-send ret=1 gle=0 revents=0x10 waited=0
+ev-poll-fresh ret=0 gle=0 revents=0x0 waited=0
+ev-poll-listen ret=0 gle=0 revents=0x0 waited=0
+ev-poll-listen-pending ret=1 gle=0 revents=0x100 waited=0
+ev-poll-listen-pending-in ret=1 gle=0 revents=0x100 waited=0
+ev-poll-connect ret=1 gle=0 revents=0x10 waited=0
+ev-poll-refused ret=1 gle=0 revents=0x13 waited=2
+ev-poll-refused-rd ret=1 gle=0 revents=0x13 waited=0
+ev-poll-refused-soerror error=10061
+ev-poll-udp ret=1 gle=0 revents=0x10 waited=0
+ev-poll-udp-data ret=1 gle=0 revents=0x110 waited=0
+ev-poll-udp-fresh ret=1 gle=0 revents=0x10 waited=0
+ev-poll-udp-unbound ret=1 gle=0 revents=0x10 waited=0
+ev-closed-selected signalled=258
+ev-closed-value-select ret=-1 gle=10038
+ev-listener-select signalled=258
+ev-zero-select-recv ret=-1 gle=10035 waited=0
+ev-udp-left before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-udp-left-again before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-more-async-data got=1 msgs=0x1:0:s
+ev-more-async-recv-part-later got=1 msgs=0x1:0:s
+ev-more-async-closed got=0 msgs=
+ev-enum-no-struct ret=-1 gle=10022
+ev-done

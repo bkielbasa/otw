@@ -39,53 +39,27 @@ pub(super) fn write_fd_set(memory: &mut dyn GuestMemory, va: u32, sockets: &[u32
     Some(())
 }
 
+/// Whether `select` sees `entry` readable (`events::ready`, which
+/// WSAPoll and the selections ask too, #1594).
 pub(super) fn is_readable(entry: &mut SocketEntry, program: &str) -> bool {
-    // Probes never block: the socket is non-blocking for the peek and then
-    // restored to the guest's mode.
-    let restore = !entry.nonblocking;
-    let mut probe = [0u8; 1];
-    let filter = entry_view(entry);
-    match &mut entry.kind {
-        GuestSocket::TcpStream(stream) => {
-            let _ = stream.set_nonblocking(true);
-            let ready = !matches!(stream.peek(&mut probe), Err(ref error) if error.kind() == io::ErrorKind::WouldBlock);
-            if restore {
-                let _ = stream.set_nonblocking(false);
-            }
-            ready
-        }
-        GuestSocket::Udp(socket) => {
-            let _ = socket.set_nonblocking(true);
-            // Datagrams the firewall drops do not count.
-            let ready = !matches!(receive_allowed(socket, &filter, program, &mut probe, true), Err(ref error) if error.kind() == io::ErrorKind::WouldBlock);
-            if restore {
-                let _ = socket.set_nonblocking(false);
-            }
-            ready
-        }
-        GuestSocket::TcpListener { listener, pending } => {
-            if !pending.is_empty() {
-                return true;
-            }
-            let _ = listener.set_nonblocking(true);
-            match accept_allowed(listener, program) {
-                Ok(accepted) => {
-                    pending.push_back(accepted);
-                    true
-                }
-                Err(error) => error.kind() != io::ErrorKind::WouldBlock,
-            }
-        }
-        GuestSocket::Unbound { .. } => false,
-    }
+    events::readable(entry, program)
 }
 
 /// A `select` waiting off the CPU: its deadline and the sockets it reads
 /// and writes.
 pub(super) struct PendingSelect {
-    deadline: Option<Instant>,
+    pub(super) deadline: Option<Instant>,
     read: Vec<u32>,
     write: Vec<u32>,
+    /// A WSAPoll's sockets and the events asked (#1594).
+    poll: Vec<(u32, u16)>,
+}
+
+impl PendingSelect {
+    /// A WSAPoll waiting off the CPU.
+    pub(super) fn poll(deadline: Option<Instant>, sockets: Vec<(u32, u16)>) -> Self {
+        Self { deadline, read: Vec::new(), write: Vec::new(), poll: sockets }
+    }
 }
 
 /// Whether a thread waiting in `select` can go on: `None` when it is not
@@ -95,6 +69,10 @@ pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
     let pending = state.selects.get(&thread)?;
     if pending.deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return Some(true);
+    }
+    if !pending.poll.is_empty() {
+        let sockets = pending.poll.clone();
+        return Some(super::poll::any_due(shared, &sockets));
     }
     let (read, write) = (pending.read.clone(), pending.write.clone());
     // (A socket's copy is the socket, #1553.)
@@ -132,7 +110,7 @@ pub(super) fn select_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         if suspended {
             let read = read_fd_set(memory, args[1]).unwrap_or_default();
             let write = read_fd_set(memory, args[2]).unwrap_or_default();
-            ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.insert(thread, PendingSelect { deadline, read, write });
+            ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.insert(thread, PendingSelect { deadline, read, write, poll: Vec::new() });
             return ApiOutcome::new(0, count);
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {

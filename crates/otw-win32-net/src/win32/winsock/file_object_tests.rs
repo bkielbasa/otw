@@ -200,8 +200,10 @@ impl Probe {
         check(self.x64, format!("dup-{label} ret={r} gle={gle} count={count} first={first} isset-copy={copy} isset-original={original}"));
     }
 
-    /// The probe's `d_async`: the messages posted, at most three.
+    /// The probe's `d_async`: the messages posted, at most three (its
+    /// PeekMessage runs the leaf's poll, which posts what came, #1595).
     fn async_messages(&mut self, label: &str, a: u32, d: u32) {
+        crate::win32::dlls::registry::poll(&self.ctx, &mut self.m);
         let messages: Vec<_> = self.ctx.shared.borrow_mut().gui.posted.drain(..).filter(|m| m.message == WM_USER + 7 || m.message == WM_USER + 8).collect();
         let which: Vec<String> = messages
             .iter()
@@ -271,8 +273,8 @@ fn a_copy_in_selects_sets_is_the_socket_as_on_windows() {
 }
 
 /// WSAAsyncSelect of a copy: its messages name the copy; asked again of
-/// the socket, the socket (#1553). (OTW posts FD_READ as a receive takes
-/// data: the probe's messages came as the data did.)
+/// the socket, the socket (#1553); FD_READ posted as the data comes, none
+/// after the receive that takes it (#1595).
 #[test]
 fn wsaasyncselect_of_a_copy_names_the_copy_as_on_windows() {
     if !outbound_sockets_permitted() {
@@ -285,12 +287,14 @@ fn wsaasyncselect_of_a_copy_names_the_copy_as_on_windows() {
         let window = 0x1_0040;
         check(p.x64, format!("dup-async-copy ret={}", p.ws2("WSAAsyncSelect", &[d, window, WM_USER + 7, 1])));
         send(&mut c, "as");
-        p.ws2("recv", &[d, BUF, 64, 0]);
         p.async_messages("async-copy-msgs", a, d);
+        p.ws2("recv", &[a, BUF, 64, 0]);
+        p.async_messages("async-copy-after-recv", a, d);
         check(p.x64, format!("dup-async-original ret={}", p.ws2("WSAAsyncSelect", &[a, window, WM_USER + 8, 1])));
         send(&mut c, "ao");
-        p.ws2("recv", &[a, BUF, 64, 0]);
         p.async_messages("async-original-msgs", a, d);
+        p.ws2("recv", &[d, BUF, 64, 0]);
+        p.async_messages("async-original-after-recv", a, d);
     }
 }
 

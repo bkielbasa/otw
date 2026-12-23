@@ -89,15 +89,16 @@ struct SocketEntry {
     nonblocking: bool,
     local_addr: Option<SocketAddrV4>,
     remote_addr: Option<SocketAddrV4>,
-    /// `WSAAsyncSelect` registration; zero disables notifications.
-    async_hwnd: u32,
-    async_msg: u32,
-    async_events: u32,
     /// A non-blocking `connect` under way: the socket becomes writable
     /// when it is made.
     connecting: bool,
     /// SO_ERROR: why the last non-blocking connect failed.
     error: u32,
+    /// Why the last connect failed (kept, unlike SO_ERROR): WSAPoll and
+    /// FD_CONNECT say it (#1594).
+    failed: u32,
+    /// The connection was reset (the host says so once): it stays so.
+    reset: bool,
     /// A UDP socket bound to a port of the program's choosing.
     listens: bool,
     /// Where the socket sent datagrams: what comes back from them are
@@ -279,6 +280,7 @@ fn still_connecting(entry: &mut SocketEntry) -> bool {
         Err(error) => {
             entry.connecting = false;
             entry.error = io_error_code(&error);
+            entry.failed = entry.error;
             false
         }
     }
@@ -352,11 +354,10 @@ impl WinSockState {
                 nonblocking,
                 local_addr: None,
                 remote_addr: None,
-                async_hwnd: 0,
-                async_msg: 0,
-                async_events: 0,
                 connecting: false,
                 error: 0,
+                failed: 0,
+                reset: false,
                 listens: false,
                 peers: Vec::new(),
                 receive_timeout: None,
@@ -422,24 +423,6 @@ fn program_identity(ctx: &ApiContext, shared: &SharedState) -> String {
         return crate::win32::unicode::ansi_to_string(&shared.program_path);
     }
     ctx.modules.borrow().first().map(|m| m.name.clone()).unwrap_or_default()
-}
-
-/// Deliver a `WSAAsyncSelect` notification through the guest message queue.
-fn post_async(shared: &mut SharedState, handle: u32, event: u16) {
-    let (hwnd, message) = match shared.ext.get_mut::<WinSockState>().sockets.get(&handle) {
-        Some(entry) if entry.async_hwnd != 0 && entry.async_events & event as u32 != 0 => {
-            (entry.async_hwnd, entry.async_msg)
-        }
-        _ => return,
-    };
-    let wparam = file_handle::asked_as(shared, handle); // (a copy's, #1553)
-    shared.gui.posted.push_back(GuestMessage {
-        hwnd,
-        message,
-        wparam,
-        // Low word: network event. High word: error code (success here).
-        lparam: event as u32,
-    });
 }
 
 /// The function a WSOCK32 (or 16-bit-era WINSOCK) export ordinal names;
@@ -531,7 +514,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "select" | "setsockopt" | "getsockopt" | "WSAAsyncGetHostByName" => 5,
         "sendto" | "recvfrom" => 6,
         "WSAAsyncGetHostByAddr" => 7,
-        _ => return super::ws2::arg_count(name).or_else(|| overlapped::arg_count(name)),
+        _ => return super::ws2::arg_count(name).or_else(|| overlapped::arg_count(name)).or_else(|| events::arg_count(name)),
     })
 }
 
@@ -548,6 +531,8 @@ pub fn dispatch(
     if args.len() < count {
         return None;
     }
+    // (The socket as the program named it: a copy's value, #1594.)
+    let asked = args.first().copied().unwrap_or(0);
     let own = match file_handle::enter(ctx, memory, name, args, count) { Ok(own) => own, Err(outcome) => return Some(outcome) };
     let args = own.as_deref().unwrap_or(args); // (a copy of a socket is the socket, #1529)
     // WSADuplicateSocket, and WSASocket of a WSAPROTOCOL_INFO (#1551).
@@ -561,7 +546,10 @@ pub fn dispatch(
     // as well (`share1551 inherit-changed`).
     let socket = file_handle::SOCKET_FIRST.contains(&name.as_str()).then(|| args[0]);
     let before = socket.and_then(|socket| share::before_call(ctx, socket));
-    let outcome = dispatch_socket(ctx, memory, name, args, count);
+    // WSAEventSelect, WSAAsyncSelect, WSAEnumNetworkEvents, WSAPoll, and
+    // the events a call re-enables (#1594, #1595).
+    let outcome = events::dispatch(ctx, memory, name, args, asked, count).or_else(|| dispatch_socket(ctx, memory, name, args, count));
+    let outcome = events::after_call(ctx, name, args, outcome);
     file_object::after_call(ctx, name, args, outcome.as_ref()); // (#1552)
     if let Some(socket) = socket {
         share::after_call(ctx, socket, before);
@@ -623,8 +611,6 @@ fn connect_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32],
                 if error != 0 {
                     return fail(shared.ext.get_mut::<WinSockState>(), error, count);
                 }
-                post_async(&mut shared, args[0], FD_CONNECT);
-                post_async(&mut shared, args[0], FD_WRITE);
                 return ok(shared.ext.get_mut::<WinSockState>(), 0, count);
             }
             if started.elapsed() >= CONNECT_TIMEOUT {
@@ -796,7 +782,6 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
         }
         "closesocket" => {
             if shared.ext.get_mut::<WinSockState>().sockets.contains_key(&args[0]) {
-                post_async(&mut shared, args[0], FD_CLOSE);
                 shared.ext.get_mut::<WinSockState>().sockets.remove(&args[0]);
                 shared.stand_ins.remove(&args[0]);
                 shared.pinned.remove(&args[0]);
@@ -1090,15 +1075,6 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
         "htons" | "ntohs" => {
             ApiOutcome::new(((args[0] & 0xffff) as u16).swap_bytes() as u32, count)
         }
-        "WSAAsyncSelect" => {
-            let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(args[0]) else {
-                return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
-            };
-            entry.async_hwnd = if args[3] == 0 { 0 } else { args[1] };
-            entry.async_msg = args[2];
-            entry.async_events = args[3];
-            ok(shared.ext.get_mut::<WinSockState>(), 0, count)
-        }
         "WSAAsyncGetHostByName" => {
             let name = read_cstr_limited(memory, args[2], 256);
             let name = String::from_utf8_lossy(&name).into_owned();
@@ -1307,7 +1283,7 @@ fn bind(
 }
 
 fn connect(
-    mut shared: &mut SharedState,
+    shared: &mut SharedState,
     memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
@@ -1399,11 +1375,11 @@ fn connect(
             entry.kind = kind;
             entry.connecting = connecting;
             entry.error = 0;
+            entry.failed = 0;
+            entry.reset = false;
             if connecting {
                 return fail(shared.ext.get_mut::<WinSockState>(), WSAEWOULDBLOCK, count);
             }
-            post_async(&mut shared, args[0], FD_CONNECT);
-            post_async(&mut shared, args[0], FD_WRITE);
             ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
         Err(error) => io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
@@ -1411,7 +1387,7 @@ fn connect(
 }
 
 fn accept(
-    mut shared: &mut SharedState,
+    shared: &mut SharedState,
     memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
@@ -1452,7 +1428,6 @@ fn accept(
             let _ = memory.write_u32(args[2], 16);
         }
     }
-    post_async(&mut shared, args[0], FD_ACCEPT);
     let Some(handle) = shared.pinned_stand_in("socket") else {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAENOBUFS, count);
     };
@@ -1493,7 +1468,6 @@ fn send(
     };
     match result {
         Ok(length) => {
-            post_async(shared, args[0], FD_WRITE);
             ok(shared.ext.get_mut::<WinSockState>(), length as u32, count)
         }
         Err(error) => io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
@@ -1512,6 +1486,10 @@ fn recv(
     };
     if still_connecting(entry) {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEWOULDBLOCK, count);
+    }
+    // (A reset a look at it saw, #1594.)
+    if entry.reset {
+        return fail(shared.ext.get_mut::<WinSockState>(), WSAECONNRESET, count);
     }
     let mut buffer = vec![0u8; bounded_length(args[2])];
     let peek = args[3] & 0x02 != 0; // MSG_PEEK
@@ -1532,7 +1510,6 @@ fn recv(
             if memory.write_bytes(args[1], &buffer[..read]).is_none() {
                 return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
             }
-            post_async(shared, args[0], FD_READ);
             ok(shared.ext.get_mut::<WinSockState>(), read as u32, count)
         }
         Err(error) => io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
@@ -1821,10 +1798,11 @@ impl crate::win32::dlls::Dll for Network {
     // Overlapped receives under way (#1517).
     fn poll(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         overlapped::poll(ctx, memory);
+        events::poll(ctx); // (selected sockets, #1594)
     }
 
     fn busy(&self, ctx: &ApiContext) -> bool {
-        overlapped::busy(ctx)
+        overlapped::busy(ctx) || events::busy(ctx)
     }
 
     fn io_pending(&self, ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
@@ -1877,6 +1855,7 @@ impl crate::win32::dlls::Dll for Network {
 
     fn reset_for_process(&self, shared: &mut SharedState) {
         shared.ext.reset::<WinSockState>();
+        shared.ext.reset::<events::Selections>();
         shared.ext.reset::<overlapped::Receives>();
         shared.ext.reset::<ex::Ex>();
         shared.ext.reset::<file_handle::Handles>();
@@ -1890,8 +1869,10 @@ impl crate::win32::dlls::Dll for Network {
     }
 }
 
+mod events;
 mod file_handle;
 mod file_object;
+mod poll;
 mod overlapped;
 mod share;
 use self::share::Host;

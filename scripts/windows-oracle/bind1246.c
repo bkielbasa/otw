@@ -1654,6 +1654,7 @@ static void share1551(void);
 static int share_child(int argc, char **argv);
 static void tf1547(void);
 static void dup1553(void);
+static void ev1594(void);
 
 int main(int argc, char **argv)
 {
@@ -1674,6 +1675,12 @@ int main(int argc, char **argv)
         apc1530();
         return 0;
     }
+    /* (`bind1246 ev1594`: that round alone.) */
+    if (argc > 1 && !strcmp(argv[1], "ev1594")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        ev1594();
+        return 0;
+    }
     if (argc > 1)
         return sock_child();
     printf("ptr=%u\n", (unsigned)sizeof(void *));
@@ -1688,6 +1695,7 @@ int main(int argc, char **argv)
     share1551();
     apc1530();
     dup1553();
+    ev1594();
     return 0;
 }
 
@@ -4328,4 +4336,675 @@ static void dup1553(void)
     dup_part();
     fobj_part();
     printf("dup-done\n");
+}
+
+/* Round ev1594 (#1594, #1595): WSAEventSelect and WSAEnumNetworkEvents
+ * (what each FD_ event records and what re-enables it, the event's state,
+ * the socket's non-blocking mode, an accepted socket's selection, a copy),
+ * WSAAsyncSelect's messages as data and connections come and as
+ * WSAEventSelect replaces it (and back), and WSAPoll (each events bit, a
+ * negative fd, a closed value, a copy, a peer's close and reset, listening,
+ * connecting, refused, UDP, the timeouts). Run last (`bind1246 ev1594`:
+ * this round alone), under a watchdog of its own (the others' suspended).
+ *
+ * Lines "ev-LABEL ..."; an enumeration "before=W ret= gle= events=0xE
+ * errs=BIT:CODE,.. others=zero|untouched|mixed after=W" (W: the event's
+ * WaitForSingleObject(0) before and after: 0 set, 258 not; errs the
+ * iErrorCode of each event recorded; others those of the rest, given
+ * 0xcccccccc); messages "got=N msgs=EVENT:ERROR:s|o,..." (s: wParam the
+ * socket); a poll "ret= gle= revents=0xR,.. waited=0|1|2" (1: 150 ms or
+ * more, 2: 1.5 s or more; revents given 0x7777). */
+#define EV_MSG (WM_USER + 20)
+static WSAEVENT g_ev;
+static HWND g_evw;
+
+static DWORD ev_w(WSAEVENT e)
+{
+    return WaitForSingleObject(e, 0);
+}
+
+static void ev_enum(const char *label, SOCKET s, WSAEVENT e)
+{
+    WSANETWORKEVENTS ne;
+    char errs[160] = "";
+    int r, i, zero = 0, untouched = 0;
+    DWORD before = ev_w(g_ev);
+    memset(&ne, 0xcc, sizeof ne);
+    r = WSAEnumNetworkEvents(s, e, &ne);
+    for (i = 0; r == 0 && i < FD_MAX_EVENTS; i++) {
+        if (ne.lNetworkEvents & (1 << i))
+            sprintf(errs + strlen(errs), "%s%d:%d", *errs ? "," : "", i, ne.iErrorCode[i]);
+        else if (ne.iErrorCode[i] == 0)
+            zero++;
+        else if (ne.iErrorCode[i] == (int)0xcccccccc)
+            untouched++;
+    }
+    printf("ev-%s before=%lu ret=%d gle=%d events=0x%lx errs=%s others=%s after=%lu\n", label, before, r, r ? WSAGetLastError() : 0,
+           r ? 0 : (unsigned long)ne.lNetworkEvents, errs, r ? "-" : untouched == 0 ? "zero" : zero == 0 ? "untouched" : "mixed", ev_w(g_ev));
+}
+
+static void ev_msgs(const char *label, SOCKET s)
+{
+    MSG m;
+    int got = 0;
+    char which[160] = "";
+    while (got < 6 && PeekMessageA(&m, g_evw, EV_MSG, EV_MSG, PM_REMOVE)) {
+        got++;
+        sprintf(which + strlen(which), "%s0x%x:%u:%s", got > 1 ? "," : "", (unsigned)WSAGETSELECTEVENT(m.lParam),
+                (unsigned)WSAGETSELECTERROR(m.lParam), m.wParam == s ? "s" : "o");
+    }
+    printf("ev-%s got=%d msgs=%s\n", label, got, which);
+}
+
+static void ev_poll(const char *label, WSAPOLLFD *fds, ULONG n, INT timeout)
+{
+    ULONGLONG start = GetTickCount64();
+    int r = WSAPoll(fds, n, timeout), i;
+    DWORD took = (DWORD)(GetTickCount64() - start);
+    char rev[128] = "";
+    for (i = 0; i < (int)n; i++)
+        sprintf(rev + strlen(rev), "%s0x%x", i ? "," : "", (unsigned)(unsigned short)fds[i].revents);
+    printf("ev-%s ret=%d gle=%d revents=%s waited=%d\n", label, r, r < 0 ? WSAGetLastError() : 0, rev, took >= 1500 ? 2 : took >= 150);
+}
+
+static void ev_poll1(const char *label, SOCKET s, SHORT events, INT timeout)
+{
+    WSAPOLLFD f;
+    f.fd = s;
+    f.events = events;
+    f.revents = 0x7777;
+    ev_poll(label, &f, 1, timeout);
+}
+
+static void ev_reset(SOCKET c)
+{
+    struct linger l = {1, 0};
+    setsockopt(c, SOL_SOCKET, SO_LINGER, (char *)&l, sizeof l);
+    closesocket(c);
+}
+
+static SOCKET ev_listener(struct sockaddr_in *sa)
+{
+    SOCKET l = socket(AF_INET, SOCK_STREAM, 0);
+    int len = sizeof *sa;
+    ZeroMemory(sa, sizeof *sa);
+    sa->sin_family = AF_INET;
+    sa->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(l, (struct sockaddr *)sa, sizeof *sa);
+    listen(l, 8);
+    getsockname(l, (struct sockaddr *)sa, &len);
+    return l;
+}
+
+static SOCKET ev_connected(struct sockaddr_in *sa)
+{
+    SOCKET c = socket(AF_INET, SOCK_STREAM, 0);
+    connect(c, (struct sockaddr *)sa, sizeof *sa);
+    return c;
+}
+
+/* A loopback port nothing listens on. */
+static void ev_refused_port(struct sockaddr_in *sa)
+{
+    SOCKET x = socket(AF_INET, SOCK_STREAM, 0);
+    int len = sizeof *sa;
+    ZeroMemory(sa, sizeof *sa);
+    sa->sin_family = AF_INET;
+    sa->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(x, (struct sockaddr *)sa, sizeof *sa);
+    getsockname(x, (struct sockaddr *)sa, &len);
+    closesocket(x);
+}
+
+static SOCKET ev_udp(struct sockaddr_in *sa)
+{
+    SOCKET u = socket(AF_INET, SOCK_DGRAM, 0);
+    int len = sizeof *sa;
+    ZeroMemory(sa, sizeof *sa);
+    sa->sin_family = AF_INET;
+    sa->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(u, (struct sockaddr *)sa, sizeof *sa);
+    getsockname(u, (struct sockaddr *)sa, &len);
+    return u;
+}
+
+static void ev_fionbio(const char *label, SOCKET s)
+{
+    u_long zero = 0;
+    int r = ioctlsocket(s, FIONBIO, &zero);
+    printf("ev-%s ret=%d gle=%d\n", label, r, r ? WSAGetLastError() : 0);
+}
+
+static void ev_select_part(void)
+{
+    SOCKET a, c, d, l, s, s2, x, u, v;
+    WSAEVENT e2 = WSACreateEvent();
+    struct sockaddr_in sa, la, ra, ua;
+    char buf[64], *big;
+    int r, len = sizeof sa, sndbuf = 4096, blocked = 0, i;
+    long sent = 0, got = 0;
+    DWORD w;
+    ULONGLONG start;
+    HANDLE t;
+
+    getsockname(g_listener, (struct sockaddr *)&sa, &len);
+
+    /* A connected socket: FD_READ as data comes, re-enabled by recv. */
+    pair(&a, &c, 0);
+    r = WSAEventSelect(a, g_ev, FD_READ | FD_WRITE | FD_CLOSE);
+    printf("ev-sel ret=%d gle=%d signalled=%lu\n", r, r ? WSAGetLastError() : 0, ev_w(g_ev));
+    ev_enum("sel-enum", a, g_ev);
+    ev_enum("sel-enum-again", a, g_ev);
+    d_data(c, "ab");
+    printf("ev-data signalled=%lu\n", ev_w(g_ev));
+    ev_enum("data-enum", a, g_ev);
+    d_data(c, "cd");
+    ev_enum("more-data-enum", a, g_ev);
+    r = recv(a, buf, 2, 0);
+    printf("ev-recv-part ret=%d signalled=%lu\n", r, ev_w(g_ev));
+    ev_enum("recv-part-enum", a, g_ev);
+    r = recv(a, buf, sizeof buf, 0);
+    printf("ev-recv-rest ret=%d signalled=%lu\n", r, ev_w(g_ev));
+    ev_enum("recv-rest-enum", a, g_ev);
+    r = recv(a, buf, sizeof buf, 0);
+    printf("ev-recv-empty ret=%d gle=%d\n", r, r < 0 ? WSAGetLastError() : 0);
+    ev_fionbio("fionbio", a);
+    /* WSAEnumNetworkEvents without an event, and with another. */
+    d_data(c, "gh");
+    ev_enum("enum-null", a, NULL);
+    printf("ev-enum-null-left signalled=%lu\n", ev_w(g_ev));
+    ResetEvent(g_ev);
+    recv(a, buf, sizeof buf, 0);
+    d_data(c, "ij");
+    SetEvent(e2);
+    ev_enum("enum-other", a, e2);
+    printf("ev-enum-other-e2 signalled=%lu\n", ev_w(e2));
+    ResetEvent(g_ev);
+    recv(a, buf, sizeof buf, 0);
+    /* A wait for data another thread sends. */
+    start = GetTickCount64();
+    t = later(c, "zz");
+    w = WSAWaitForMultipleEvents(1, &g_ev, FALSE, 3000, FALSE);
+    printf("ev-wait-later w=%lu waited=%d\n", w, GetTickCount64() - start >= 150);
+    joined(t);
+    ev_enum("wait-later-enum", a, g_ev);
+    recv(a, buf, sizeof buf, 0);
+    /* Off: with the event kept, then with none. */
+    r = WSAEventSelect(a, g_ev, 0);
+    printf("ev-off-event ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    ev_fionbio("off-event-fionbio", a);
+    WSAEventSelect(a, g_ev, FD_READ);
+    r = WSAEventSelect(a, NULL, 0);
+    printf("ev-off ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    ev_fionbio("off-fionbio", a);
+    /* The peer sends and closes. */
+    ResetEvent(g_ev);
+    WSAEventSelect(a, g_ev, FD_READ | FD_CLOSE);
+    ev_enum("close-pre", a, g_ev);
+    send(c, "kl", 2, 0);
+    closesocket(c);
+    Sleep(100);
+    ev_enum("close-data-enum", a, g_ev);
+    r = recv(a, buf, sizeof buf, 0);
+    printf("ev-close-recv ret=%d\n", r);
+    ev_enum("close-after-recv", a, g_ev);
+    r = recv(a, buf, sizeof buf, 0);
+    printf("ev-close-recv-eof ret=%d gle=%d\n", r, r < 0 ? WSAGetLastError() : 0);
+    ev_enum("close-after-eof", a, g_ev);
+    r = WSAEventSelect(a, g_ev, FD_READ | FD_CLOSE);
+    ev_enum("close-reselect", a, g_ev);
+    closesocket(a);
+
+    /* The peer resets. */
+    pair(&a, &c, 0);
+    ResetEvent(g_ev);
+    WSAEventSelect(a, g_ev, FD_READ | FD_CLOSE);
+    ev_reset(c);
+    Sleep(100);
+    ev_enum("reset-enum", a, g_ev);
+    r = recv(a, buf, sizeof buf, 0);
+    printf("ev-reset-recv ret=%d gle=%d\n", r, r < 0 ? WSAGetLastError() : 0);
+    ev_enum("reset-after", a, g_ev);
+    closesocket(a);
+
+    /* Data there before WSAEventSelect; selected again. */
+    pair(&a, &c, 0);
+    d_data(c, "mn");
+    ResetEvent(g_ev);
+    r = WSAEventSelect(a, g_ev, FD_READ);
+    printf("ev-before ret=%d signalled=%lu\n", r, ev_w(g_ev));
+    ev_enum("before-enum", a, g_ev);
+    WSAEventSelect(a, g_ev, FD_READ);
+    ev_enum("before-reselect", a, g_ev);
+    closesocket(c);
+    Sleep(100);
+    WSAEventSelect(a, g_ev, FD_READ | FD_CLOSE);
+    ev_enum("before-close-select", a, g_ev);
+    closesocket(a);
+
+    /* A listener: FD_ACCEPT, re-enabled by accept; the accepted socket
+     * selected as the listener is. */
+    l = ev_listener(&la);
+    r = WSAEventSelect(l, g_ev, FD_ACCEPT | FD_READ | FD_WRITE | FD_CLOSE);
+    ev_enum("accept-pre", l, g_ev);
+    c = ev_connected(&la);
+    Sleep(100);
+    ev_enum("accept-enum", l, g_ev);
+    x = ev_connected(&la);
+    Sleep(100);
+    ev_enum("accept-second", l, g_ev);
+    s = accept(l, NULL, NULL);
+    printf("ev-accepted valid=%d signalled=%lu\n", s != INVALID_SOCKET, ev_w(g_ev));
+    ev_enum("accept-again", l, g_ev);
+    ev_enum("accepted-enum", s, g_ev);
+    ev_fionbio("accepted-fionbio", s);
+    ResetEvent(g_ev);
+    d_data(c, "op");
+    printf("ev-accepted-data signalled=%lu\n", ev_w(g_ev));
+    ev_enum("accepted-data-enum", s, NULL);
+    s2 = accept(l, NULL, NULL);
+    closesocket(s2);
+    closesocket(x);
+    closesocket(s);
+    closesocket(c);
+    closesocket(l);
+
+    /* connect: FD_CONNECT and FD_WRITE; FD_WRITE again once a send that
+     * would block has room. */
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    ResetEvent(g_ev);
+    WSAEventSelect(s, g_ev, FD_CONNECT | FD_WRITE | FD_READ | FD_CLOSE);
+    ev_enum("connect-pre", s, g_ev);
+    r = connect(s, (struct sockaddr *)&sa, sizeof sa);
+    printf("ev-connect ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    w = WaitForSingleObject(g_ev, 2000);
+    printf("ev-connect-wait w=%lu\n", w);
+    a = accept(g_listener, NULL, NULL);
+    ev_enum("connect-enum", s, g_ev);
+    setsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *)&sndbuf, sizeof sndbuf);
+    setsockopt(a, SOL_SOCKET, SO_RCVBUF, (char *)&sndbuf, sizeof sndbuf);
+    big = (char *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 65536);
+    for (i = 0; i < 4096; i++) {
+        r = send(s, big, 65536, 0);
+        if (r < 0) {
+            blocked = WSAGetLastError();
+            break;
+        }
+        sent += r;
+    }
+    printf("ev-full gle=%d\n", blocked);
+    ev_enum("full-enum", s, g_ev);
+    while (got < sent && (r = recv(a, big, 65536, 0)) > 0)
+        got += r;
+    Sleep(100);
+    printf("ev-drained all=%d\n", got == sent);
+    ev_enum("drained-enum", s, g_ev);
+    HeapFree(GetProcessHeap(), 0, big);
+    closesocket(s);
+    closesocket(a);
+
+    ev_refused_port(&ra);
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    ResetEvent(g_ev);
+    WSAEventSelect(s, g_ev, FD_CONNECT | FD_WRITE | FD_READ | FD_CLOSE);
+    r = connect(s, (struct sockaddr *)&ra, sizeof ra);
+    w = WaitForSingleObject(g_ev, 5000);
+    printf("ev-refused ret=%d gle=%d w=%lu\n", r, r ? WSAGetLastError() : 0, w);
+    ev_enum("refused-enum", s, g_ev);
+    closesocket(s);
+
+    /* UDP. */
+    u = ev_udp(&ua);
+    v = socket(AF_INET, SOCK_DGRAM, 0);
+    ResetEvent(g_ev);
+    WSAEventSelect(u, g_ev, FD_READ | FD_WRITE);
+    ev_enum("udp-pre", u, g_ev);
+    sendto(v, "qr", 2, 0, (struct sockaddr *)&ua, sizeof ua);
+    Sleep(100);
+    ev_enum("udp-enum", u, g_ev);
+    sendto(v, "st", 2, 0, (struct sockaddr *)&ua, sizeof ua);
+    Sleep(100);
+    ev_enum("udp-more", u, g_ev);
+    r = recvfrom(u, buf, sizeof buf, 0, NULL, NULL);
+    ev_enum("udp-recv-part", u, g_ev);
+    closesocket(u);
+    closesocket(v);
+
+    /* Through a copy (#1553). */
+    pair(&a, &c, 0);
+    d = d_copy(a);
+    ResetEvent(g_ev);
+    r = WSAEventSelect(d, g_ev, FD_READ);
+    d_data(c, "uv");
+    printf("ev-copy ret=%d signalled=%lu\n", r, ev_w(g_ev));
+    ev_enum("copy-enum-original", a, g_ev);
+    recv(a, buf, 1, 0);
+    ev_enum("copy-enum-copy", d, g_ev);
+    ev_fionbio("copy-fionbio-original", a);
+    closesocket(d);
+    closesocket(a);
+    closesocket(c);
+}
+
+static void ev_async_part(void)
+{
+    SOCKET a, c, l, s;
+    WSAEVENT e = g_ev;
+    struct sockaddr_in la;
+    char buf[64];
+    int r;
+
+    g_evw = CreateWindowExA(0, "STATIC", "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    pair(&a, &c, 0);
+    r = WSAAsyncSelect(a, g_evw, EV_MSG, FD_READ | FD_WRITE | FD_CLOSE);
+    printf("ev-async ret=%d\n", r);
+    ev_msgs("async-start", a);
+    d_data(c, "uv");
+    ev_msgs("async-data", a);
+    d_data(c, "wx");
+    ev_msgs("async-more", a);
+    recv(a, buf, 1, 0);
+    ev_msgs("async-recv-part", a);
+    recv(a, buf, sizeof buf, 0);
+    ev_msgs("async-recv-rest", a);
+    ev_fionbio("async-fionbio", a);
+    /* WSAEventSelect replaces it, and back. */
+    ResetEvent(e);
+    r = WSAEventSelect(a, e, FD_READ);
+    printf("ev-async-then-event ret=%d\n", r);
+    d_data(c, "yz");
+    ev_msgs("async-then-event-msgs", a);
+    printf("ev-async-then-event-signalled signalled=%lu\n", ev_w(e));
+    recv(a, buf, sizeof buf, 0);
+    ResetEvent(e);
+    r = WSAAsyncSelect(a, g_evw, EV_MSG, FD_READ | FD_CLOSE);
+    printf("ev-event-then-async ret=%d\n", r);
+    d_data(c, "01");
+    ev_msgs("event-then-async-msgs", a);
+    printf("ev-event-then-async-signalled signalled=%lu\n", ev_w(e));
+    ev_enum("event-then-async-enum", a, NULL);
+    recv(a, buf, sizeof buf, 0);
+    ev_msgs("async-recv-after", a);
+    closesocket(c);
+    Sleep(100);
+    ev_msgs("async-close", a);
+    WSAAsyncSelect(a, g_evw, 0, 0);
+    closesocket(a);
+
+    /* A reset. */
+    pair(&a, &c, 0);
+    WSAAsyncSelect(a, g_evw, EV_MSG, FD_READ | FD_CLOSE);
+    ev_reset(c);
+    Sleep(100);
+    ev_msgs("async-reset", a);
+    WSAAsyncSelect(a, g_evw, 0, 0);
+    closesocket(a);
+
+    /* A listener's FD_ACCEPT; the accepted socket's messages. */
+    l = ev_listener(&la);
+    WSAAsyncSelect(l, g_evw, EV_MSG, FD_ACCEPT | FD_READ | FD_CLOSE);
+    c = ev_connected(&la);
+    Sleep(100);
+    ev_msgs("async-accept", l);
+    s = accept(l, NULL, NULL);
+    ev_msgs("async-accepted", s);
+    d_data(c, "23");
+    ev_msgs("async-accepted-data", s);
+    WSAAsyncSelect(s, g_evw, 0, 0);
+    WSAAsyncSelect(l, g_evw, 0, 0);
+    closesocket(s);
+    closesocket(c);
+    closesocket(l);
+    DestroyWindow(g_evw);
+}
+
+static void ev_poll_part(void)
+{
+    SOCKET a, c, d, l, s, x, u, v;
+    struct sockaddr_in sa, la, ra, ua;
+    WSAPOLLFD fds[3];
+    char buf[64];
+    u_long one = 1;
+    int len = sizeof sa, i, e = 0;
+    HANDLE t;
+
+    getsockname(g_listener, (struct sockaddr *)&sa, &len);
+    printf("ev-pollfd size=%u\n", (unsigned)sizeof(WSAPOLLFD));
+    pair(&a, &c, 0);
+    ev_poll1("poll-idle", a, POLLRDNORM | POLLWRNORM, 0);
+    ev_poll1("poll-idle-rd", a, POLLRDNORM, 0);
+    ev_poll1("poll-idle-rd-wait", a, POLLRDNORM, 200);
+    d_data(c, "pq");
+    ev_poll1("poll-data", a, POLLRDNORM | POLLWRNORM, 0);
+    ev_poll1("poll-in", a, POLLIN, 0);
+    ev_poll1("poll-out", a, POLLOUT, 0);
+    ev_poll1("poll-rdband", a, POLLRDBAND, 0);
+    ev_poll1("poll-pri", a, POLLPRI, 0);
+    ev_poll1("poll-wrband", a, POLLWRBAND, 0);
+    ev_poll1("poll-none", a, 0, 0);
+    ev_poll1("poll-err-asked", a, POLLRDNORM | POLLERR | POLLHUP, 0);
+    recv(a, buf, sizeof buf, 0);
+    t = later(c, "rs");
+    ev_poll1("poll-later", a, POLLRDNORM, -1);
+    joined(t);
+    recv(a, buf, sizeof buf, 0);
+    x = socket(AF_INET, SOCK_STREAM, 0);
+    closesocket(x);
+    for (i = 0; i < 3; i++)
+        fds[i].revents = 0x7777;
+    fds[0].fd = INVALID_SOCKET;
+    fds[0].events = POLLRDNORM;
+    fds[1].fd = a;
+    fds[1].events = POLLWRNORM;
+    fds[2].fd = x;
+    fds[2].events = POLLRDNORM;
+    ev_poll("poll-mixed", fds, 3, 0);
+    fds[0].revents = 0x7777;
+    ev_poll("poll-only-negative", fds, 1, 0);
+    ev_poll("poll-only-negative-wait", fds, 1, 200);
+    fds[2].revents = 0x7777;
+    ev_poll("poll-closed-value", fds + 2, 1, 0);
+    ev_poll("poll-zero", fds, 0, 0);
+    d = d_copy(a);
+    d_data(c, "tu");
+    ev_poll1("poll-copy", d, POLLRDNORM, 0);
+    recv(a, buf, sizeof buf, 0);
+    closesocket(d);
+    closesocket(c);
+    Sleep(100);
+    ev_poll1("poll-closed", a, POLLRDNORM | POLLWRNORM, 0);
+    ev_poll1("poll-closed-wr", a, POLLWRNORM, 0);
+    closesocket(a);
+    pair(&a, &c, 0);
+    d_data(c, "vw");
+    closesocket(c);
+    Sleep(100);
+    ev_poll1("poll-closed-data", a, POLLRDNORM | POLLWRNORM, 0);
+    closesocket(a);
+    pair(&a, &c, 0);
+    ev_reset(c);
+    Sleep(100);
+    ev_poll1("poll-reset", a, POLLRDNORM | POLLWRNORM, 0);
+    ev_poll1("poll-reset-none", a, 0, 0);
+    closesocket(a);
+    pair(&a, &c, 0);
+    shutdown(a, SD_SEND);
+    Sleep(50);
+    ev_poll1("poll-shut-send", a, POLLRDNORM | POLLWRNORM, 0);
+    closesocket(a);
+    closesocket(c);
+
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    ev_poll1("poll-fresh", s, POLLRDNORM | POLLWRNORM, 0);
+    closesocket(s);
+    l = ev_listener(&la);
+    ev_poll1("poll-listen", l, POLLRDNORM | POLLWRNORM, 0);
+    c = ev_connected(&la);
+    Sleep(100);
+    ev_poll1("poll-listen-pending", l, POLLRDNORM | POLLWRNORM, 0);
+    ev_poll1("poll-listen-pending-in", l, POLLIN, 0);
+    closesocket(c);
+    closesocket(l);
+
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    ioctlsocket(s, FIONBIO, &one);
+    connect(s, (struct sockaddr *)&sa, sizeof sa);
+    ev_poll1("poll-connect", s, POLLWRNORM, 1000);
+    a = accept(g_listener, NULL, NULL);
+    closesocket(a);
+    closesocket(s);
+    ev_refused_port(&ra);
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    ioctlsocket(s, FIONBIO, &one);
+    connect(s, (struct sockaddr *)&ra, sizeof ra);
+    ev_poll1("poll-refused", s, POLLWRNORM, 5000);
+    ev_poll1("poll-refused-rd", s, POLLRDNORM | POLLWRNORM, 0);
+    len = sizeof e;
+    getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&e, &len);
+    printf("ev-poll-refused-soerror error=%d\n", e);
+    closesocket(s);
+
+    u = ev_udp(&ua);
+    v = socket(AF_INET, SOCK_DGRAM, 0);
+    ev_poll1("poll-udp", u, POLLRDNORM | POLLWRNORM, 0);
+    sendto(v, "xy", 2, 0, (struct sockaddr *)&ua, sizeof ua);
+    Sleep(100);
+    ev_poll1("poll-udp-data", u, POLLRDNORM | POLLWRNORM, 0);
+    ev_poll1("poll-udp-fresh", v, POLLRDNORM | POLLWRNORM, 0);
+    x = socket(AF_INET, SOCK_DGRAM, 0);
+    ev_poll1("poll-udp-unbound", x, POLLRDNORM | POLLWRNORM, 0);
+    closesocket(x);
+    closesocket(u);
+    closesocket(v);
+}
+
+/* What the parts above left open: the event after closesocket of a
+ * selected socket and after selecting a listener; WSAEventSelect with no
+ * events and the socket's mode; a UDP datagram enumerated and left; an
+ * asynchronous recv that leaves data, a moment after; closesocket's
+ * messages; a closed value; no WSANETWORKEVENTS. */
+static void ev_more_part(void)
+{
+    SOCKET a, c, l, u, v;
+    struct sockaddr_in la, ua;
+    char buf[64];
+    int r;
+    ULONGLONG start;
+    HANDLE t;
+
+    pair(&a, &c, 0);
+    WSAEventSelect(a, g_ev, FD_READ);
+    ResetEvent(g_ev);
+    closesocket(a);
+    printf("ev-closed-selected signalled=%lu\n", ev_w(g_ev));
+    r = WSAEventSelect(a, g_ev, FD_READ);
+    printf("ev-closed-value-select ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    closesocket(c);
+    ResetEvent(g_ev);
+    l = ev_listener(&la);
+    WSAEventSelect(l, g_ev, FD_ACCEPT);
+    printf("ev-listener-select signalled=%lu\n", ev_w(g_ev));
+    closesocket(l);
+
+    pair(&a, &c, 0);
+    WSAEventSelect(a, g_ev, 0);
+    t = later(c, "nb");
+    start = GetTickCount64();
+    r = recv(a, buf, sizeof buf, 0);
+    printf("ev-zero-select-recv ret=%d gle=%d waited=%d\n", r, r < 0 ? WSAGetLastError() : 0, GetTickCount64() - start >= 150);
+    joined(t);
+    closesocket(a);
+    closesocket(c);
+
+    u = ev_udp(&ua);
+    v = socket(AF_INET, SOCK_DGRAM, 0);
+    ResetEvent(g_ev);
+    WSAEventSelect(u, g_ev, FD_READ);
+    sendto(v, "ab", 2, 0, (struct sockaddr *)&ua, sizeof ua);
+    Sleep(100);
+    ev_enum("udp-left", u, g_ev);
+    Sleep(100);
+    ev_enum("udp-left-again", u, g_ev);
+    closesocket(u);
+    closesocket(v);
+
+    g_evw = CreateWindowExA(0, "STATIC", "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    pair(&a, &c, 0);
+    WSAAsyncSelect(a, g_evw, EV_MSG, FD_READ | FD_CLOSE);
+    d_data(c, "abcd");
+    ev_msgs("more-async-data", a);
+    recv(a, buf, 1, 0);
+    Sleep(100);
+    ev_msgs("more-async-recv-part-later", a);
+    closesocket(a);
+    Sleep(100);
+    ev_msgs("more-async-closed", a);
+    closesocket(c);
+    DestroyWindow(g_evw);
+
+    pair(&a, &c, 0);
+    WSAEventSelect(a, g_ev, FD_READ);
+    __try {
+        r = WSAEnumNetworkEvents(a, NULL, NULL);
+        printf("ev-enum-no-struct ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        printf("ev-enum-no-struct fault=1\n");
+    }
+    closesocket(a);
+    closesocket(c);
+}
+
+static DWORD WINAPI ev_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(90000);
+    printf("ev-watchdog\n");
+    ExitProcess(5);
+    return 0;
+}
+
+/* The other rounds' watchdogs suspended, this round's own started. */
+static void ev_watch(void)
+{
+    query_thread_t query = (query_thread_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryInformationThread");
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0), t;
+    THREADENTRY32 e;
+    PVOID start;
+    e.dwSize = sizeof e;
+    if (snap != INVALID_HANDLE_VALUE && Thread32First(snap, &e)) {
+        do {
+            if (e.th32OwnerProcessID != GetCurrentProcessId() || !(t = OpenThread(THREAD_ALL_ACCESS, FALSE, e.th32ThreadID)))
+                continue;
+            start = NULL;
+            query(t, 9, &start, sizeof start, NULL);
+            if (start == (PVOID)watchdog || start == (PVOID)dup_watchdog)
+                SuspendThread(t);
+            CloseHandle(t);
+        } while (Thread32Next(snap, &e));
+    }
+    if (snap != INVALID_HANDLE_VALUE)
+        CloseHandle(snap);
+    CloseHandle(CreateThread(NULL, 0, ev_watchdog, NULL, 0, NULL));
+}
+
+static void ev1594(void)
+{
+    WSADATA wsa;
+    struct sockaddr_in sa;
+    ev_watch();
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (!g_listener) {
+        g_listener = socket(AF_INET, SOCK_STREAM, 0);
+        ZeroMemory(&sa, sizeof sa);
+        sa.sin_family = AF_INET;
+        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(g_listener, (struct sockaddr *)&sa, sizeof sa);
+        listen(g_listener, 8);
+    }
+    g_ev = WSACreateEvent();
+    ev_select_part();
+    ev_async_part();
+    ev_poll_part();
+    ev_more_part();
+    printf("ev-done\n");
 }

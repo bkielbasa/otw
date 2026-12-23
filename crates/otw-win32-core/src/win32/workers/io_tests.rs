@@ -22,7 +22,7 @@ const WINDOWS: &str = include_str!("../testdata/bind1246-windows.txt");
 /// iocp1517's, sock1529's, share1551's and dup1553's, #1517, #1529, #1551, #1553). (A
 /// message longer than the reader's buffer, `pipe-read-more`, is replayed
 /// since message pipes keep their messages, #1518.)
-const NOT_REPLAYED: &[&str] = &["socket-", "iocp-", "sock-", "share-", "dup-", "fobj-"];
+const NOT_REPLAYED: &[&str] = &["socket-", "iocp-", "sock-", "share-", "dup-", "fobj-", "ev-"];
 
 /// Where the pool's callback threads start (`OTW_ThreadpoolCallback`).
 const POOL_ENTRY: u32 = 0x7000_0410;
