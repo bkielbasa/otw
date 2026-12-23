@@ -335,3 +335,90 @@ fn a_window_keeps_the_context_it_was_made_in() {
     assert_eq!(dpi_for(window_context(&gui, 0x20)), 120);
     set_system_dpi(96);
 }
+
+const FONTS_1773: &str = include_str!("testdata/dpi1773-windows.txt");
+
+/// A line of `FONTS_1773` starting `start`, split at spaces.
+fn fonts_1773(start: &str) -> Vec<Vec<&'static str>> {
+    FONTS_1773.lines().filter(|l| l.starts_with(start)).map(|l| l.split(' ').collect()).collect()
+}
+
+/// The stock fonts, GetDialogBaseUnits and GetDpiFromDpiAwarenessContext
+/// (#1773): at 96 DPI, unaware or aware, what Windows gave (dpi23.c round
+/// fonts1773); at a system DPI of 144 an unaware program is told the same,
+/// a DPI aware one DEFAULT_GUI_FONT at 8 points of 144 DPI (-16) and the
+/// System, Fixedsys and Terminal fonts and base units of Windows' large
+/// set, as its FNT headers measured them.
+#[test]
+fn an_aware_program_is_told_the_stock_fonts_at_the_scale() {
+    use crate::win32::{GuestMemory, ImportName};
+    let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+    let nt = |memory: &mut dyn GuestMemory, name: &str, args: &[u64]| crate::win32::nt::call(&ctx, memory, name, args).unwrap().wide.unwrap();
+    let user = |memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(&ctx, memory, dll, &ImportName::ByName(name.into()), args, 0).unwrap().value
+    };
+    // GetObjectA's LOGFONT of stock object `index`: height, width,
+    // weight, charset, pitch and family, face.
+    let logfont = |memory: &mut dyn GuestMemory, index: u32| {
+        let font = user(memory, "GDI32.dll", "GetStockObject", &[index]);
+        assert_eq!(user(memory, "GDI32.dll", "GetObjectA", &[font, 60, 0x3000]), 60);
+        let bytes = memory.read_bytes(0x3000, 60).unwrap();
+        let at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+        let face: String = bytes[28..].iter().take_while(|&&b| b != 0).map(|&b| b as char).collect();
+        (at(0), at(4), at(16), bytes[23], bytes[27], face)
+    };
+    let windows: Vec<(u32, (i32, i32, i32, u8, u8, String))> = fonts_1773("stock ")
+        .iter()
+        .map(|p| (p[1].parse().unwrap(), (p[2].parse().unwrap(), p[3].parse().unwrap(), p[4].parse().unwrap(), p[5].parse().unwrap(), p[6].parse().unwrap(), p[7].trim_matches('"').to_string())))
+        .collect();
+    // (A face of two words: "MS Sans Serif", "MS Shell Dlg".)
+    let line_face = |index: u32| FONTS_1773.lines().find(|l| l.starts_with(&format!("stock {index} "))).unwrap().split('"').nth(1).unwrap().to_string();
+    let base = u32::from_str_radix(fonts_1773("base ")[0][1], 16).unwrap();
+    let at_96 = |memory: &mut dyn GuestMemory, what: &str| {
+        for (index, w) in &windows {
+            let ours = logfont(memory, *index);
+            assert_eq!(ours, (w.0, w.1, w.2, w.3, w.4, line_face(*index)), "{what}: stock font {index}");
+        }
+        assert_eq!(user(memory, "USER32.dll", "GetDialogBaseUnits", &[]), base, "{what}");
+    };
+    set_system_dpi(96);
+    at_96(&mut memory, "unaware at 96");
+    set_system_dpi(144);
+    at_96(&mut memory, "unaware at 144");
+    assert_eq!(nt(&mut memory, "GetDpiFromDpiAwarenessContext", &[-1i64 as u64]), 96);
+    assert_eq!(nt(&mut memory, "GetDpiFromDpiAwarenessContext", &[-2i64 as u64]), 144);
+    assert_eq!(nt(&mut memory, "GetDpiFromDpiAwarenessContext", &[-4i64 as u64]), 0);
+    assert_eq!(nt(&mut memory, "GetDpiFromDpiAwarenessContext", &[7]), 0, "no context");
+    assert_eq!(nt(&mut memory, "SetProcessDPIAware", &[]), 1);
+    // The large set's FNT headers: height, average width, base unit.
+    let fon = |file: &str| {
+        let p = fonts_1773(&format!("fon {file} "))[0].clone();
+        let field = |name: &str| p[p.iter().position(|w| *w == name).unwrap() + 1].parse::<i32>().unwrap();
+        (field("pixheight"), field("avg"), field("base"))
+    };
+    let (system, fixed, oem) = (fon("8514sys.fon"), fon("8514fix.fon"), fon("8514oem.fon"));
+    assert_eq!(logfont(&mut memory, 17), (-16, 0, 400, 0, 0, "MS Shell Dlg".into()), "DEFAULT_GUI_FONT at 144");
+    assert_eq!(logfont(&mut memory, 13), (system.0, system.1, 700, 0, 34, "System".into()));
+    assert_eq!(logfont(&mut memory, 14), (system.0, system.1, 700, 0, 34, "System".into()));
+    assert_eq!(logfont(&mut memory, 16), (fixed.0, fixed.1, 400, 0, 49, "Fixedsys".into()));
+    assert_eq!(logfont(&mut memory, 10), (oem.0, oem.1, 400, 255, 49, "Terminal".into()));
+    assert_eq!(logfont(&mut memory, 12), windows.iter().find(|w| w.0 == 12).map(|w| (w.1 .0, w.1 .1, w.1 .2, w.1 .3, w.1 .4, line_face(12))).unwrap(), "ANSI_VAR_FONT as at 96");
+    assert_eq!(user(&mut memory, "USER32.dll", "GetDialogBaseUnits", &[]), (system.0 as u32) << 16 | system.2 as u32, "10 x 20");
+    // A thread made unaware is told 96's base units again.
+    assert_eq!(nt(&mut memory, "SetThreadDpiAwarenessContext", &[-1i64 as u64]) as u32 as i32, SYSTEM_AWARE);
+    assert_eq!(user(&mut memory, "USER32.dll", "GetDialogBaseUnits", &[]), base);
+    set_system_dpi(96);
+}
+
+/// At 96 DPI the stock fonts `gdi::stock_font` gives are the ones GDI
+/// starts with, aware or not: nothing moves.
+#[test]
+fn the_stock_fonts_at_96_are_the_starting_ones() {
+    let start = crate::win32::gdi::GdiState::default();
+    let mut set = crate::win32::gdi::GdiState::default();
+    set.set_stock_dpi(96);
+    for index in [10u32, 13, 14, 16, 17] {
+        let handle = crate::win32::gdi::STOCK_BASE + index * 4;
+        assert_eq!(format!("{:?}", start.objects.get(&handle)), format!("{:?}", set.objects.get(&handle)), "stock font {index}");
+    }
+}

@@ -1,0 +1,26 @@
+# scripts/windows-oracle/dpi23.c round fonts1773 (#1773; Windows Server 2025, run 51446012072;
+# Server 2022 the same): at 96 DPI, unaware and after SetProcessDPIAware alike, each
+# stock font's GetObject LOGFONT (height width weight charset pitch face) and its
+# TEXTMETRIC (tm: height ascent average max weight pitch charset), "A-Za-z"'s extent,
+# GetDialogBaseUnits, a dialog's MapDialogRect of 4 x 8 (and 400 x 800) without DS_SETFONT,
+# with "MS Shell Dlg" 8 and with DS_SHELLFONT, and the FNT headers of the System, fixed
+# and OEM fonts of Windows' small (vga, 96 DPI) and large (8514, 120 DPI) sets (numbers
+# only: cell height, average and widest width, the letters' widths summed and their base
+# unit (sum + 26) / 52).
+stock 10 12 8 400 255 49 "Terminal" tm 12 10 8 8 400 48 255 letters 416
+stock 11 12 9 400 0 1 "Courier" tm 13 11 8 8 400 48 0 letters 416
+stock 12 12 9 400 0 2 "MS Sans Serif" tm 13 11 5 11 400 33 0 letters 323
+stock 13 16 7 700 0 34 "System" tm 16 13 7 14 700 33 0 letters 429
+stock 14 16 7 700 0 34 "System" tm 16 13 7 14 700 33 0 letters 429
+stock 16 15 8 400 0 49 "Fixedsys" tm 15 12 8 8 400 48 0 letters 416
+stock 17 -11 0 400 0 0 "MS Shell Dlg" tm 13 11 5 23 400 39 0 letters 323
+base 00100008
+dialog none units 8 16 big 800 1600 font 0 0 
+dialog shell8 units 6 13 big 600 1300 font 1 -11 MS Shell Dlg
+dialog fixedsys units 6 13 big 600 1300 font 1 -11 MS Shell Dlg
+fon vgasys.fon version 200 points 10 vres 96 hres 96 ascent 13 internal 3 external 0 weight 700 charset 0 pixwidth 0 pixheight 16 pitch 21 avg 7 max 14 first 32 last 255 letters 429 base 8
+fon 8514sys.fon version 200 points 10 vres 120 hres 120 ascent 16 internal 4 external 0 weight 700 charset 0 pixwidth 0 pixheight 20 pitch 21 avg 9 max 17 first 32 last 255 letters 525 base 10
+fon vgafix.fon version 200 points 12 vres 96 hres 96 ascent 12 internal 3 external 0 weight 400 charset 0 pixwidth 8 pixheight 15 pitch 30 avg 8 max 8 first 32 last 255 letters 416 base 8
+fon 8514fix.fon version 200 points 12 vres 96 hres 96 ascent 16 internal 2 external 0 weight 400 charset 0 pixwidth 10 pixheight 20 pitch 30 avg 10 max 10 first 32 last 255 letters 520 base 10
+fon vgaoem.fon version 200 points 12 vres 96 hres 96 ascent 10 internal 0 external 0 weight 400 charset 255 pixwidth 8 pixheight 12 pitch 30 avg 8 max 8 first 1 last 254 letters 416 base 8
+fon 8514oem.fon version 200 points 12 vres 96 hres 96 ascent 16 internal 2 external 0 weight 400 charset 255 pixwidth 10 pixheight 20 pitch 30 avg 10 max 10 first 1 last 254 letters 520 base 10

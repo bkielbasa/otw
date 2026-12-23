@@ -1329,7 +1329,51 @@ impl Default for GdiState {
     }
 }
 
+/// The System font's cell and average width above 96 DPI (#1773): the
+/// "large" set of Windows' system fonts, made for 120 DPI (8514sys.fon,
+/// 8514fix.fon, 8514oem.fon; measured: scripts/windows-oracle/dpi23.c
+/// round fonts1773, run 51446012072: System 20 high, its letters' average
+/// 10, so dialog base units of 10 x 20; Fixedsys and Terminal 20 by 10).
+/// At 96 DPI the "small" set: System 16 by 7 (base units 8 x 16),
+/// Fixedsys 15 by 8, Terminal 12 by 8.
+pub const LARGE_SYSTEM_FONT: (i32, i32) = (20, 9);
+/// The large set's System font's dialog base units (`LARGE_SYSTEM_FONT`).
+pub const LARGE_BASE_UNITS: (i32, i32) = (10, 20);
+
+/// The stock font `index` (OEM_FIXED_FONT 10, SYSTEM_FONT 13,
+/// DEVICE_DEFAULT_FONT 14, SYSTEM_FIXED_FONT 16, DEFAULT_GUI_FONT 17) as a
+/// program at `dpi` is told it (#1773): DEFAULT_GUI_FONT's "MS Shell Dlg"
+/// 8 points at the DPI (-11 at 96, -13 at 120, -16 at 144), as Microsoft
+/// documents it ("DEFAULT_GUI_FONT, which gets bigger as the DPI grows");
+/// the system fonts from the large set above 96 DPI (`LARGE_SYSTEM_FONT`).
+/// None: a stock font that stays as at 96 (ANSI_FIXED_FONT and
+/// ANSI_VAR_FONT, whose larger raster fonts were not measured).
+pub fn stock_font(index: u32, dpi: u32) -> Option<LogFont> {
+    let large = dpi > crate::win32::dpi::BASE_DPI;
+    let font = match index {
+        10 if large => LogFont { charset: 255, ..LogFont::stock(b"Terminal", 20, 10, 400, 1, 0x31) },
+        10 => LogFont { charset: 255, ..LogFont::stock(b"Terminal", 12, 8, 400, 1, 0x31) },
+        13 | 14 if large => LogFont::stock(b"System", LARGE_SYSTEM_FONT.0, LARGE_SYSTEM_FONT.1, 700, 1, 0x22),
+        13 | 14 => LogFont::stock(b"System", 16, 7, 700, 1, 0x22),
+        16 if large => LogFont::stock(b"Fixedsys", 20, 10, 400, 1, 0x31),
+        16 => LogFont::stock(b"Fixedsys", 15, 8, 400, 1, 0x31),
+        17 => LogFont { pitch: 0, ..LogFont::named(b"MS Shell Dlg", -((8 * dpi as i32 + 36) / 72), 400) },
+        _ => return None,
+    };
+    Some(font)
+}
+
 impl GdiState {
+    /// The stock fonts as a process at `dpi` is told them (`stock_font`):
+    /// its DPI when it becomes DPI aware, 96 while it is not.
+    pub fn set_stock_dpi(&mut self, dpi: u32) {
+        for index in [10, 13, 14, 16, 17] {
+            if let Some(font) = stock_font(index, dpi) {
+                self.objects.insert(STOCK_BASE + index * 4, GdiObject::Font(font));
+            }
+        }
+    }
+
     fn alloc(&mut self) -> u32 {
         self.next = self.next.wrapping_add(4);
         if self.next < DYNAMIC_BASE {

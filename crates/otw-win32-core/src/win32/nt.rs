@@ -284,7 +284,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetFinalPathNameByHandleW" | "GetFileInformationByHandleEx" => 4,
         "GetDpiForMonitor" => 4,
         "GetDpiForWindow" | "EnableNonClientDpiScaling" | "SetThreadDpiAwarenessContext" | "SetProcessDpiAwarenessContext"
-        | "IsValidDpiAwarenessContext" | "GetAwarenessFromDpiAwarenessContext" | "SetProcessDpiAwareness" | "GetWindowDpiAwarenessContext" => 1,
+        | "IsValidDpiAwarenessContext" | "GetAwarenessFromDpiAwarenessContext" | "SetProcessDpiAwareness" | "GetWindowDpiAwarenessContext"
+        | "GetDpiFromDpiAwarenessContext" => 1,
         "GetDpiForSystem" | "GetThreadDpiAwarenessContext" | "SetProcessDPIAware" | "IsProcessDPIAware" => 0,
         "AreDpiAwarenessContextsEqual" | "GetSystemMetricsForDpi" | "GetProcessDpiAwareness" => 2,
         "GetThreadDpiHostingBehavior" => 0,
@@ -411,6 +412,13 @@ fn create_file2_extended(memory: &mut dyn GuestMemory, params: u32) -> [u32; 3] 
 
 fn set_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().last_error = code;
+}
+
+/// The stock fonts at the process's DPI once its awareness is set (#1773,
+/// `gdi::stock_font`).
+pub(crate) fn stock_fonts_at_process_dpi(shared: &mut crate::win32::SharedState) {
+    let dpi = crate::win32::dpi::process(&shared.gui).dpi();
+    shared.gdi.set_stock_dpi(dpi);
 }
 
 /// A DPI_AWARENESS_CONTEXT pseudo-handle (-1 to -5), as a 32- or 64-bit
@@ -1743,6 +1751,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // TRUE always; system aware unless the awareness is fixed already.
         "SetProcessDPIAware" => {
             ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_aware();
+            stock_fonts_at_process_dpi(&mut ctx.shared.borrow_mut());
             ok(1)
         }
         // The calling thread's awareness, as Windows answers it.
@@ -1756,6 +1765,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(0);
             };
             let set = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_context(context);
+            stock_fonts_at_process_dpi(&mut ctx.shared.borrow_mut());
             match set {
                 Ok(()) => ok(1),
                 Err(code) => {
@@ -1803,7 +1813,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             None => u32::MAX as u64,
         }),
         // (value): S_OK, E_ACCESSDENIED once the awareness is fixed.
-        "SetProcessDpiAwareness" => ok(u64::from(ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_awareness(p(0) as u32))),
+        "SetProcessDpiAwareness" => {
+            let result = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_awareness(p(0) as u32);
+            stock_fonts_at_process_dpi(&mut ctx.shared.borrow_mut());
+            ok(u64::from(result))
+        }
+        // The DPI of a DPI_AWARENESS_CONTEXT (dpi23.c): 96 unaware, the
+        // system DPI system aware, 0 per monitor; 0 for no context.
+        "GetDpiFromDpiAwarenessContext" => ok(dpi_context(arg(0)).map_or(0, |context| u64::from(crate::win32::dpi::dpi_from_context(context)))),
         // (process, &value): the calling thread's awareness for this
         // process (NULL or its own handle), else the process's.
         "GetProcessDpiAwareness" => {

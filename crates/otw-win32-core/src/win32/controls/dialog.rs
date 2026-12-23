@@ -283,6 +283,16 @@ pub(super) fn base_units() -> (i32, i32) {
     face_base_units(gfx::system_face())
 }
 
+/// `base_units` as a program at `dpi` is told them (#1773): above 96 DPI
+/// the large System font's, 10 x 20 (`gdi::LARGE_BASE_UNITS`).
+pub(super) fn base_units_at(dpi: u32) -> (i32, i32) {
+    if dpi > crate::win32::dpi::BASE_DPI {
+        crate::win32::gdi::LARGE_BASE_UNITS
+    } else {
+        base_units()
+    }
+}
+
 /// A bitmap face's dialog base units, as GdiGetCharDimensions measures
 /// them.
 fn face_base_units(face: &gfx::FontFace) -> (i32, i32) {
@@ -647,7 +657,7 @@ pub fn create_dialog_from(
         })),
         (None, None) => 0,
     };
-    let units = if font != 0 { font_base_units(&ctx.shared.borrow(), font) } else { base_units() };
+    let units = if font != 0 { font_base_units(&ctx.shared.borrow(), font) } else { base_units_at(dpi) };
     let to_px = |x: i32, y: i32| map_dialog_units(x, y, units);
     let (width, height) = to_px(cx, cy);
     let (window_style, ex) = dialog_styles(style, ex_style);

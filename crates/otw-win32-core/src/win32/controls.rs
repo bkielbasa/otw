@@ -550,7 +550,9 @@ pub fn dispatch(
             ok(1)
         }
         "GetDialogBaseUnits" => {
-            let (bx, by) = base_units();
+            // (At the calling thread's DPI, #1773: 10 x 20 above 96.)
+            let dpi = crate::win32::dpi::thread_dpi(&ctx.shared.borrow(), memory.current_thread());
+            let (bx, by) = base_units_at(dpi);
             ok(make_long(bx, by))
         }
         "GetNextDlgTabItem" | "GetNextDlgGroupItem" => {

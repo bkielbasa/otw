@@ -150,6 +150,8 @@ impl ApiContext {
         shared.borrow_mut().uxtheme.themed = manifest.as_deref().is_some_and(uxtheme::manifest_uses_common_controls_6);
         // Its DPI awareness, as its manifest says (#23).
         *shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>() = crate::win32::dpi::ProcessDpi::from_manifest(manifest.as_deref());
+        // (Its stock fonts at its DPI, #1773.)
+        crate::win32::nt::stock_fonts_at_process_dpi(&mut shared.borrow_mut());
         {
             // UAC virtualization: an old 32-bit program, unelevated, that
             // does not say what it needs (no requestedExecutionLevel).
