@@ -7,7 +7,9 @@
  * (BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO, its layout, chained calls, a
  * wrong tag), BCryptExportKey/ImportKey, BCryptDuplicateKey, DES, 3DES,
  * RC2 and RC4, HMAC (BCryptHash/BCryptCreateHash with a secret) and the
- * KDFs (PBKDF2, HKDF, SP800-108 counter mode with HMAC).
+ * KDFs (PBKDF2, HKDF, SP800-108 counter mode with HMAC). Rounds i and j
+ * (#1638): AES-CMAC and AES-GMAC hash objects, the AES key wrap blob,
+ * DESX, XTS-AES and the TLS1_1/TLS1_2, SP800-56A concat and CAPI KDFs.
  *
  * Built 32- and 64-bit: cl /nologo /W3 bcrypt1611.c bcrypt.lib
  * Every line: a tag, st=NTSTATUS, cb=the ULONG written (0xdead: none),
@@ -1381,6 +1383,826 @@ static void round_h(void)
     if (k) BCryptDestroyKey(k);
 }
 
+/* Round i (#1638): AES-CMAC and AES-GMAC, the AES key wrap blob, DESX,
+ * XTS-AES and the TLS, SP 800-56A and CAPI KDFs. */
+static BCRYPT_HASH_HANDLE mkhash(const char *tag, BCRYPT_ALG_HANDLE a, const char *keyhex, ULONG flags)
+{
+    UCHAR key[128];
+    ULONG n = unhex(keyhex, key);
+    BCRYPT_HASH_HANDLE h = NULL;
+    NTSTATUS st;
+    __try {
+        st = BCryptCreateHash(a, &h, NULL, 0, n ? key : NULL, n, flags);
+    } __except (1) {
+        printf("hash %s fault\n", tag);
+        return NULL;
+    }
+    printf("hash %s len=%lu st=0x%08lx\n", tag, n, (unsigned long)st);
+    return NT_SUCCESS(st) ? h : NULL;
+}
+
+static void hdata(const char *tag, BCRYPT_HASH_HANDLE h, const char *datahex)
+{
+    UCHAR data[512];
+    ULONG n = unhex(datahex, data);
+    NTSTATUS st;
+    if (!h) {
+        printf("%s nohash\n", tag);
+        return;
+    }
+    __try {
+        st = BCryptHashData(h, n ? data : NULL, n, 0);
+    } __except (1) {
+        printf("%s fault\n", tag);
+        return;
+    }
+    printf("%s st=0x%08lx\n", tag, (unsigned long)st);
+}
+
+static void hfin(const char *tag, BCRYPT_HASH_HANDLE h, ULONG outn)
+{
+    UCHAR out[128];
+    NTSTATUS st;
+    if (!h) {
+        printf("%s nohash\n", tag);
+        return;
+    }
+    memset(out, 0xcc, sizeof out);
+    __try {
+        st = BCryptFinishHash(h, out, outn, 0);
+    } __except (1) {
+        printf("%s fault\n", tag);
+        return;
+    }
+    printf("%s st=0x%08lx out=", tag, (unsigned long)st);
+    hex(out, NT_SUCCESS(st) ? outn : 0);
+    printf("\n");
+}
+
+/* BCryptHash: a one-shot MAC. */
+static void hone(const char *tag, BCRYPT_ALG_HANDLE a, const char *keyhex, const char *datahex, ULONG outn)
+{
+    UCHAR key[128], data[512], out[128];
+    ULONG kn = unhex(keyhex, key), dn = unhex(datahex, data);
+    NTSTATUS st;
+    memset(out, 0xcc, sizeof out);
+    __try {
+        st = BCryptHash(a, kn ? key : NULL, kn, dn ? data : NULL, dn, out, outn);
+    } __except (1) {
+        printf("%s fault\n", tag);
+        return;
+    }
+    printf("%s st=0x%08lx out=", tag, (unsigned long)st);
+    hex(out, NT_SUCCESS(st) ? outn : 0);
+    printf("\n");
+}
+
+/* BCryptExportKey: cap -1 a NULL output. */
+static void exp1(const char *tag, BCRYPT_KEY_HANDLE k, BCRYPT_KEY_HANDLE ek, LPCWSTR type, long cap)
+{
+    UCHAR out[512];
+    ULONG cb = 0xdead;
+    NTSTATUS st;
+    if (!k) {
+        printf("%s nokey\n", tag);
+        return;
+    }
+    memset(out, 0xcc, sizeof out);
+    __try {
+        st = BCryptExportKey(k, ek, type, cap < 0 ? NULL : out, cap < 0 ? 0 : (ULONG)cap, &cb, 0);
+    } __except (1) {
+        printf("%s fault\n", tag);
+        return;
+    }
+    printf("%s st=0x%08lx cb=0x%lx", tag, (unsigned long)st, cb);
+    if (cap >= 0) {
+        printf(" out=");
+        hex(out, NT_SUCCESS(st) && cb <= (ULONG)cap ? cb : 0);
+    }
+    printf("\n");
+}
+
+/* BCryptImportKey; the key imported shown as a KeyDataBlob. */
+static BCRYPT_KEY_HANDLE imp1(const char *tag, BCRYPT_ALG_HANDLE a, BCRYPT_KEY_HANDLE ik, LPCWSTR type, const char *blobhex)
+{
+    UCHAR blob[512];
+    ULONG n = unhex(blobhex, blob);
+    BCRYPT_KEY_HANDLE k = NULL;
+    NTSTATUS st;
+    char t[64];
+    __try {
+        st = BCryptImportKey(a, ik, type, &k, NULL, 0, blob, n, 0);
+    } __except (1) {
+        printf("import %s fault\n", tag);
+        return NULL;
+    }
+    printf("import %s len=%lu st=0x%08lx\n", tag, n, (unsigned long)st);
+    if (!NT_SUCCESS(st))
+        return NULL;
+    sprintf(t, "import %s kdb", tag);
+    exp1(t, k, NULL, BCRYPT_KEY_DATA_BLOB, 512);
+    return k;
+}
+
+static void kbuf(BCryptBuffer *b, ULONG type, const void *p, ULONG n)
+{
+    b->BufferType = type;
+    b->pvBuffer = (PVOID)p;
+    b->cbBuffer = n;
+}
+
+static void kname(BCryptBuffer *b, LPCWSTR name)
+{
+    kbuf(b, KDF_HASH_ALGORITHM, name, (ULONG)(wcslen(name) + 1) * 2);
+}
+
+static void round_i_names(void)
+{
+    static const LPCWSTR names[] = {BCRYPT_AES_CMAC_ALGORITHM, BCRYPT_AES_GMAC_ALGORITHM, BCRYPT_TLS1_1_KDF_ALGORITHM,
+                                    BCRYPT_TLS1_2_KDF_ALGORITHM, BCRYPT_SP80056A_CONCAT_ALGORITHM, BCRYPT_CAPI_KDF_ALGORITHM,
+                                    L"aes-cmac", L"Aes-Gmac", L"tls1_2_kdf"};
+    BCRYPT_ALG_HANDLE a;
+    NTSTATUS st;
+    int i;
+    printf("round i\n");
+    for (i = 0; i < sizeof names / sizeof names[0]; i++) {
+        char who[40];
+        a = NULL;
+        st = BCryptOpenAlgorithmProvider(&a, names[i], NULL, 0);
+        printf("open %ls st=0x%08lx\n", names[i], (unsigned long)st);
+        sprintf(who, "%ls", names[i]);
+        if (NT_SUCCESS(st)) {
+            if (i < 6)
+                props(who, a);
+            BCryptCloseAlgorithmProvider(a, 0);
+        }
+    }
+    a = NULL;
+    st = BCryptOpenAlgorithmProvider(&a, BCRYPT_AES_CMAC_ALGORITHM, NULL, BCRYPT_ALG_HANDLE_HMAC_FLAG);
+    printf("open AES-CMAC hmacflag st=0x%08lx\n", (unsigned long)st);
+    if (NT_SUCCESS(st)) BCryptCloseAlgorithmProvider(a, 0);
+    props("CMAC_H", BCRYPT_AES_CMAC_ALG_HANDLE);
+    props("GMAC_H", BCRYPT_AES_GMAC_ALG_HANDLE);
+    props("CAPI_H", BCRYPT_CAPI_KDF_ALG_HANDLE);
+    props("CONCAT_H", BCRYPT_SP80056A_CONCAT_ALG_HANDLE);
+    props("TLS11_H", BCRYPT_TLS1_1_KDF_ALG_HANDLE);
+    props("TLS12_H", BCRYPT_TLS1_2_KDF_ALG_HANDLE);
+    props("XTS_H", BCRYPT_XTS_AES_ALG_HANDLE);
+    props("DESX_221", (BCRYPT_ALG_HANDLE)(ULONG_PTR)0x221);
+    props("DESX_231", (BCRYPT_ALG_HANDLE)(ULONG_PTR)0x231);
+    props("DESX_241", (BCRYPT_ALG_HANDLE)(ULONG_PTR)0x241);
+    props("UNK_2E1", (BCRYPT_ALG_HANDLE)(ULONG_PTR)0x2e1);
+    setp("i CMAC_H set", BCRYPT_AES_CMAC_ALG_HANDLE, BCRYPT_CHAINING_MODE, BCRYPT_CHAIN_MODE_ECB, 32);
+    st = BCryptCloseAlgorithmProvider(BCRYPT_AES_CMAC_ALG_HANDLE, 0);
+    printf("close CMAC_H st=0x%08lx\n", (unsigned long)st);
+}
+
+static void round_i_cmac(void)
+{
+    static const char *const K128 = "2b7e151628aed2a6abf7158809cf4f3c";
+    static const char *const K192 = "8e73b0f7da0e6452c810f32b809079e562f8ead2522c6b7b";
+    static const char *const K256 = "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4";
+    static const char *const M16 = "6bc1bee22e409f96e93d7e117393172a";
+    static const char *const M40 = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411";
+    static const char *const M64 = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710";
+    BCRYPT_HASH_HANDLE h, d;
+    BCRYPT_ALG_HANDLE a = NULL;
+    BCRYPT_KEY_HANDLE k;
+    NTSTATUS st;
+    hone("i cmac128 empty", BCRYPT_AES_CMAC_ALG_HANDLE, K128, "", 16);
+    hone("i cmac128 m16", BCRYPT_AES_CMAC_ALG_HANDLE, K128, M16, 16);
+    hone("i cmac128 m40", BCRYPT_AES_CMAC_ALG_HANDLE, K128, M40, 16);
+    hone("i cmac128 m64", BCRYPT_AES_CMAC_ALG_HANDLE, K128, M64, 16);
+    hone("i cmac192 empty", BCRYPT_AES_CMAC_ALG_HANDLE, K192, "", 16);
+    hone("i cmac192 m40", BCRYPT_AES_CMAC_ALG_HANDLE, K192, M40, 16);
+    hone("i cmac256 empty", BCRYPT_AES_CMAC_ALG_HANDLE, K256, "", 16);
+    hone("i cmac256 m64", BCRYPT_AES_CMAC_ALG_HANDLE, K256, M64, 16);
+    hone("i cmac out8", BCRYPT_AES_CMAC_ALG_HANDLE, K128, M16, 8);
+    hone("i cmac out17", BCRYPT_AES_CMAC_ALG_HANDLE, K128, M16, 17);
+    hone("i cmac key15", BCRYPT_AES_CMAC_ALG_HANDLE, "2b7e151628aed2a6abf7158809cf4f", M16, 16);
+    hone("i cmac key20", BCRYPT_AES_CMAC_ALG_HANDLE, "2b7e151628aed2a6abf7158809cf4f3c00000000", M16, 16);
+    hone("i cmac key33", BCRYPT_AES_CMAC_ALG_HANDLE, "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff400", "", 16);
+    hone("i cmac key40", BCRYPT_AES_CMAC_ALG_HANDLE, "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff400112233445566", "", 16);
+    hone("i cmac nokey", BCRYPT_AES_CMAC_ALG_HANDLE, "", M16, 16);
+    h = mkhash("i cmac", BCRYPT_AES_CMAC_ALG_HANDLE, K128, 0);
+    props("CMAChash", h);
+    hdata("i cmac d1", h, "6bc1bee22e");
+    hdata("i cmac d2", h, "409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51");
+    hdata("i cmac d0", h, "");
+    hdata("i cmac d3", h, "30c81c46a35ce411");
+    if (h) {
+        d = NULL;
+        st = BCryptDuplicateHash(h, &d, NULL, 0, 0);
+        printf("i cmac dup st=0x%08lx\n", (unsigned long)st);
+        hfin("i cmac dup fin", NT_SUCCESS(st) ? d : NULL, 16);
+        if (NT_SUCCESS(st)) BCryptDestroyHash(d);
+    }
+    hfin("i cmac fin15", h, 15);
+    hfin("i cmac fin", h, 16);
+    hdata("i cmac again", h, M16);
+    hfin("i cmac fin2", h, 16);
+    hfin("i cmac fin3", h, 16);
+    if (h) BCryptDestroyHash(h);
+    h = mkhash("i cmac reuse", BCRYPT_AES_CMAC_ALG_HANDLE, K128, BCRYPT_HASH_REUSABLE_FLAG);
+    hdata("i cmac reuse d", h, M16);
+    hfin("i cmac reuse fin", h, 16);
+    hdata("i cmac reuse d2", h, M16);
+    hfin("i cmac reuse fin2", h, 16);
+    if (h) BCryptDestroyHash(h);
+    h = mkhash("i cmac key24", BCRYPT_AES_CMAC_ALG_HANDLE, K192, 0);
+    prop1("i cmac key24", h, L"KeyLength");
+    if (h) BCryptDestroyHash(h);
+    h = mkhash("i cmac key15", BCRYPT_AES_CMAC_ALG_HANDLE, "2b7e151628aed2a6abf7158809cf4f", 0);
+    h = mkhash("i cmac nokey", BCRYPT_AES_CMAC_ALG_HANDLE, "", 0);
+    if (h) BCryptDestroyHash(h);
+    h = mkhash("i cmac badflag", BCRYPT_AES_CMAC_ALG_HANDLE, K128, 1);
+    if (h) BCryptDestroyHash(h);
+    BCryptOpenAlgorithmProvider(&a, BCRYPT_AES_CMAC_ALGORITHM, NULL, 0);
+    hone("i cmac named", a, K128, M16, 16);
+    h = mkhash("i cmac named", a, K128, 0);
+    hdata("i cmac named d", h, M40);
+    hfin("i cmac named fin", h, 16);
+    if (h) BCryptDestroyHash(h);
+    k = mk("i cmac genkey", a, K128);
+    if (k) BCryptDestroyKey(k);
+    if (a) BCryptCloseAlgorithmProvider(a, 0);
+}
+
+static void round_i_gmac(void)
+{
+    static const char *const K = "77be63708971c4e240d1cb79e8d77feb";
+    static const char *const AAD = "7a43ec1d9c0a5a78a0b16533a6213cab";
+    UCHAR iv[32];
+    ULONG n;
+    BCRYPT_HASH_HANDLE h;
+    hone("i gmac oneshot", BCRYPT_AES_GMAC_ALG_HANDLE, K, AAD, 16);
+    h = mkhash("i gmac", BCRYPT_AES_GMAC_ALG_HANDLE, K, 0);
+    props("GMAChash", h);
+    prop1("i gmac", h, L"IV");
+    hdata("i gmac noiv d", h, AAD);
+    hfin("i gmac noiv fin", h, 16);
+    n = unhex("e0e00f19fed7ba0136a797f3", iv);
+    setp("i gmac iv12", h, L"IV", iv, n);
+    prop1("i gmac after iv", h, L"IV");
+    hdata("i gmac d", h, AAD);
+    hfin("i gmac fin", h, 16);
+    hdata("i gmac d again", h, AAD);
+    hfin("i gmac fin again", h, 16);
+    setp("i gmac iv12b", h, L"IV", iv, n);
+    hdata("i gmac d split1", h, "7a43ec1d9c");
+    hdata("i gmac d split2", h, "0a5a78a0b16533a6213cab");
+    hfin("i gmac fin split", h, 16);
+    setp("i gmac iv12c", h, L"IV", iv, n);
+    hdata("i gmac d c", h, AAD);
+    hfin("i gmac fin12", h, 12);
+    hfin("i gmac fin17", h, 17);
+    hfin("i gmac fin16", h, 16);
+    setp("i gmac iv12d", h, L"IV", iv, n);
+    hdata("i gmac d d", h, AAD);
+    setp("i gmac iv mid", h, L"IV", iv, n);
+    hfin("i gmac fin mid", h, 16);
+    n = unhex("cafebabefacedbad", iv);
+    setp("i gmac iv8", h, L"IV", iv, n);
+    hdata("i gmac d8", h, AAD);
+    hfin("i gmac fin8", h, 16);
+    n = unhex("cafebabefacedbaddecaf88812345678", iv);
+    setp("i gmac iv16", h, L"IV", iv, n);
+    hdata("i gmac d16", h, AAD);
+    hfin("i gmac fin16b", h, 16);
+    n = unhex("cafebabefacedbaddecaf8", iv);
+    setp("i gmac iv11", h, L"IV", iv, n);
+    n = unhex("cafebabefacedbaddecaf88812345678aa", iv);
+    setp("i gmac iv17", h, L"IV", iv, n);
+    setp("i gmac iv0", h, L"IV", iv, 0);
+    if (h) BCryptDestroyHash(h);
+    /* GMAC of the GCM vector's data: key, nonce, AAD of test case 4, no plaintext. */
+    h = mkhash("i gmac tc4", BCRYPT_AES_GMAC_ALG_HANDLE, "feffe9928665731c6d6a8f9467308308", 0);
+    n = unhex("cafebabefacedbaddecaf888", iv);
+    setp("i gmac tc4 iv", h, L"IV", iv, n);
+    hdata("i gmac tc4 d", h, "feedfacedeadbeeffeedfacedeadbeefabaddad2");
+    hfin("i gmac tc4 fin", h, 16);
+    if (h) BCryptDestroyHash(h);
+    h = mkhash("i gmac key32", BCRYPT_AES_GMAC_ALG_HANDLE, "feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308", 0);
+    setp("i gmac key32 iv", h, L"IV", iv, 12);
+    hdata("i gmac key32 d", h, "feedfacedeadbeeffeedfacedeadbeefabaddad2");
+    hfin("i gmac key32 fin", h, 16);
+    if (h) BCryptDestroyHash(h);
+    h = mkhash("i gmac key15", BCRYPT_AES_GMAC_ALG_HANDLE, "feffe9928665731c6d6a8f94673083", 0);
+    h = mkhash("i gmac reuse", BCRYPT_AES_GMAC_ALG_HANDLE, K, BCRYPT_HASH_REUSABLE_FLAG);
+    n = unhex("e0e00f19fed7ba0136a797f3", iv);
+    setp("i gmac reuse iv", h, L"IV", iv, n);
+    hdata("i gmac reuse d", h, AAD);
+    hfin("i gmac reuse fin", h, 16);
+    hdata("i gmac reuse d2", h, AAD);
+    hfin("i gmac reuse fin2", h, 16);
+    if (h) BCryptDestroyHash(h);
+}
+
+static void round_i_wrap(void)
+{
+    BCRYPT_KEY_HANDLE kek, kek256, k, k24, k32, kd, k3, krc4, kcbc, kgcm, kdes3, w;
+    BCRYPT_ALG_HANDLE a = NULL;
+    /* RFC 3394 4.1 to 4.6. */
+    kek = mk("i kek128", BCRYPT_AES_ECB_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f");
+    kek256 = mk("i kek256", BCRYPT_AES_ECB_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    k = mk("i wk16", BCRYPT_AES_CBC_ALG_HANDLE, "00112233445566778899aabbccddeeff");
+    k24 = mk("i wk24", BCRYPT_AES_CBC_ALG_HANDLE, "00112233445566778899aabbccddeeff0001020304050607");
+    k32 = mk("i wk32", BCRYPT_AES_CBC_ALG_HANDLE, "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f");
+    exp1("i wrap q", k, kek, BCRYPT_AES_WRAP_KEY_BLOB, -1);
+    exp1("i wrap", k, kek, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("i wrap short", k, kek, BCRYPT_AES_WRAP_KEY_BLOB, 23);
+    exp1("i wrap 16by256", k, kek256, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("i wrap 24by256", k24, kek256, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("i wrap 32by256", k32, kek256, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("i wrap self", kek, kek, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("i wrap kdb withkey", k, kek, BCRYPT_KEY_DATA_BLOB, 512);
+    exp1("i wrap opaque withkey", k, kek, BCRYPT_OPAQUE_KEY_BLOB, 512);
+    kcbc = mk("i kekcbc", BCRYPT_AES_CBC_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f");
+    exp1("i wrap kekcbc", k, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    kgcm = mk("i kekgcm", BCRYPT_AES_GCM_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f");
+    exp1("i wrap kekgcm", k, kgcm, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    kdes3 = mk("i kek3des", BCRYPT_3DES_ECB_ALG_HANDLE, "0123456789abcdef23456789abcdef01456789abcdef0123");
+    exp1("i wrap kek3des", k, kdes3, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    kd = mk("i wkdes", BCRYPT_DES_CBC_ALG_HANDLE, "133457799bbcdff1");
+    exp1("i wrap des", kd, kek, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    k3 = mk("i wk3des", BCRYPT_3DES_CBC_ALG_HANDLE, "0123456789abcdef23456789abcdef01456789abcdef0123");
+    exp1("i wrap 3des", k3, kek, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    krc4 = mk("i wkrc4", BCRYPT_RC4_ALG_HANDLE, "4b65794b65");
+    exp1("i wrap rc4", krc4, kek, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("i wrap rc4 kdb", krc4, NULL, BCRYPT_KEY_DATA_BLOB, 512);
+    /* Import: the RFC's wrapped key, one with a byte changed, short ones. */
+    w = imp1("i unwrap", BCRYPT_AES_ECB_ALG_HANDLE, kek, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
+    if (w) {
+        props("i unwrapped", w);
+        BCryptDestroyKey(w);
+    }
+    w = imp1("i unwrap cbc", BCRYPT_AES_CBC_ALG_HANDLE, kek, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
+    if (w) BCryptDestroyKey(w);
+    w = imp1("i unwrap bad", BCRYPT_AES_ECB_ALG_HANDLE, kek, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe6");
+    w = imp1("i unwrap wrongkek", BCRYPT_AES_ECB_ALG_HANDLE, kek256, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
+    w = imp1("i unwrap nokek", BCRYPT_AES_ECB_ALG_HANDLE, NULL, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
+    w = imp1("i unwrap 16", BCRYPT_AES_ECB_ALG_HANDLE, kek, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b82");
+    w = imp1("i unwrap 23", BCRYPT_AES_ECB_ALG_HANDLE, kek, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cf");
+    w = imp1("i unwrap 8", BCRYPT_AES_ECB_ALG_HANDLE, kek, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447");
+    w = imp1("i unwrap 32", BCRYPT_AES_ECB_ALG_HANDLE, kek256, BCRYPT_AES_WRAP_KEY_BLOB,
+             "28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21");
+    if (w) BCryptDestroyKey(w);
+    w = imp1("i unwrap 24", BCRYPT_AES_ECB_ALG_HANDLE, kek256, BCRYPT_AES_WRAP_KEY_BLOB,
+             "a8f9bc1612c68b3ff6e6f4fbe30e71e4769c8b80a32cb8958cd5d17d6b254da1");
+    if (w) BCryptDestroyKey(w);
+    w = imp1("i unwrap into des", BCRYPT_DES_ECB_ALG_HANDLE, kek, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
+    if (w) BCryptDestroyKey(w);
+    w = imp1("i unwrap into 3des112", BCRYPT_3DES_112_ECB_ALG_HANDLE, kek, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
+    if (w) BCryptDestroyKey(w);
+    w = imp1("i unwrap kek3des", BCRYPT_AES_ECB_ALG_HANDLE, kdes3, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
+    w = imp1("i kdb withkey", BCRYPT_AES_ECB_ALG_HANDLE, kek, BCRYPT_KEY_DATA_BLOB, "4b44424d010000001000000000112233445566778899aabbccddeeff");
+    if (w) BCryptDestroyKey(w);
+    BCryptOpenAlgorithmProvider(&a, BCRYPT_AES_ALGORITHM, NULL, 0);
+    w = imp1("i unwrap named", a, kek, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
+    if (w) {
+        prop1("i unwrap named", w, L"ChainingMode");
+        BCryptDestroyKey(w);
+    }
+    if (a) BCryptCloseAlgorithmProvider(a, 0);
+    if (k) BCryptDestroyKey(k);
+    if (k24) BCryptDestroyKey(k24);
+    if (k32) BCryptDestroyKey(k32);
+    if (kd) BCryptDestroyKey(kd);
+    if (k3) BCryptDestroyKey(k3);
+    if (krc4) BCryptDestroyKey(krc4);
+    if (kcbc) BCryptDestroyKey(kcbc);
+    if (kgcm) BCryptDestroyKey(kgcm);
+    if (kdes3) BCryptDestroyKey(kdes3);
+    if (kek) BCryptDestroyKey(kek);
+    if (kek256) BCryptDestroyKey(kek256);
+}
+
+static void round_i_desx(void)
+{
+    BCRYPT_ALG_HANDLE a = NULL;
+    BCRYPT_KEY_HANDLE k;
+    static const char *const KX = "0123456789abcdeff1e0d3c2b5a49786fedcba9876543210";
+    /* OpenSSL's DESX-CBC vector. */
+    static const char *const PX = "37363534333231204e6f77206973207468652074696d6520666f722000000000";
+    BCryptOpenAlgorithmProvider(&a, BCRYPT_DESX_ALGORITHM, NULL, 0);
+    k = mk("i desx", a, KX);
+    props("DESXkey", k);
+    run("i desx cbc", BCryptEncrypt, k, PX, NULL, "fedcba9876543210", 512, 0);
+    run("i desx cbc dec", BCryptDecrypt, k, "846b2914851e9a2954732f8aa0a611c115cdc2d7951b1053a63c5e03b21aa3c4", NULL,
+        "fedcba9876543210", 512, 0);
+    run("i desx cbc pad", BCryptEncrypt, k, "3736353433323120", NULL, "fedcba9876543210", 512, BCRYPT_BLOCK_PADDING);
+    exp1("i desx kdb", k, NULL, BCRYPT_KEY_DATA_BLOB, 512);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i desx16", a, "0123456789abcdeff1e0d3c2b5a49786");
+    k = mk("i desx32", a, "0123456789abcdeff1e0d3c2b5a49786fedcba987654321000112233445566");
+    if (k) {
+        exp1("i desx32 kdb", k, NULL, BCRYPT_KEY_DATA_BLOB, 512);
+        BCryptDestroyKey(k);
+    }
+    setmode("i desx ECB", a, BCRYPT_CHAIN_MODE_ECB, 1);
+    /* The whitening keys' order: zeros, then all ones in one of them. */
+    k = mk("i desx w00", a, "133457799bbcdff100000000000000000000000000000000");
+    run("i desx w00 enc", BCryptEncrypt, k, "0123456789abcdef", NULL, NULL, 512, 0);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i desx wf0", a, "133457799bbcdff1ffffffffffffffff0000000000000000");
+    run("i desx wf0 enc", BCryptEncrypt, k, "0123456789abcdef", NULL, NULL, 512, 0);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i desx w0f", a, "133457799bbcdff10000000000000000ffffffffffffffff");
+    run("i desx w0f enc", BCryptEncrypt, k, "0123456789abcdef", NULL, NULL, 512, 0);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i desx ecb", a, KX);
+    run("i desx ecb enc", BCryptEncrypt, k, PX, NULL, NULL, 512, 0);
+    run("i desx ecb dec", BCryptDecrypt, k, PX, NULL, NULL, 512, 0);
+    if (k) BCryptDestroyKey(k);
+    setmode("i desx CFB", a, BCRYPT_CHAIN_MODE_CFB, 1);
+    k = mk("i desx cfb", a, KX);
+    run("i desx cfb enc", BCryptEncrypt, k, "373635343332312041", NULL, "fedcba9876543210", 512, 0);
+    if (k) BCryptDestroyKey(k);
+    setmode("i desx GCM", a, BCRYPT_CHAIN_MODE_GCM, 1);
+    if (a) BCryptCloseAlgorithmProvider(a, 0);
+    k = mk("i desx 221", (BCRYPT_ALG_HANDLE)(ULONG_PTR)0x221, KX);
+    if (k) BCryptDestroyKey(k);
+}
+
+static void round_i_xts(void)
+{
+    BCRYPT_ALG_HANDLE a = NULL;
+    BCRYPT_KEY_HANDLE k;
+    ULONG v;
+    /* IEEE 1619 vectors 1, 2 and 15 (ciphertext stealing). */
+    static const char *const Z32 = "0000000000000000000000000000000000000000000000000000000000000000";
+    static const char *const K2 = "1111111111111111111111111111111122222222222222222222222222222222";
+    static const char *const P2 = "4444444444444444444444444444444444444444444444444444444444444444";
+    BCryptOpenAlgorithmProvider(&a, BCRYPT_XTS_AES_ALGORITHM, NULL, 0);
+    k = mk("i xts", a, Z32);
+    props("XTSkey", k);
+    run("i xts enc nombl", BCryptEncrypt, k, Z32, NULL, "0000000000000000", 512, 0);
+    v = 32;
+    setp("i xts MBL32", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    prop1("i xts after MBL", k, L"MessageBlockLength");
+    run("i xts enc", BCryptEncrypt, k, Z32, NULL, "0000000000000000", 512, 0);
+    run("i xts enc iv16", BCryptEncrypt, k, Z32, NULL, "00000000000000000000000000000000", 512, 0);
+    run("i xts enc iv4", BCryptEncrypt, k, Z32, NULL, "00000000", 512, 0);
+    run("i xts enc noiv", BCryptEncrypt, k, Z32, NULL, NULL, 512, 0);
+    run("i xts enc two", BCryptEncrypt, k, "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", NULL, "0000000000000000", 512, 0);
+    run("i xts enc 16", BCryptEncrypt, k, "00000000000000000000000000000000", NULL, "0000000000000000", 512, 0);
+    run("i xts enc pad", BCryptEncrypt, k, Z32, NULL, "0000000000000000", 512, BCRYPT_BLOCK_PADDING);
+    run("i xts q", BCryptEncrypt, k, Z32, NULL, "0000000000000000", -1, 0);
+    run("i xts short", BCryptEncrypt, k, Z32, NULL, "0000000000000000", 16, 0);
+    run("i xts dec", BCryptDecrypt, k, "917cf69ebd68b2ec9b9fe9a3eadda692cd43d2f59598ed858c02c2652fbf922e", NULL, "0000000000000000", 512, 0);
+    v = 16;
+    setp("i xts MBL16", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    run("i xts mbl16 enc", BCryptEncrypt, k, Z32, NULL, "0000000000000000", 512, 0);
+    v = 17;
+    setp("i xts MBL17", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    prop1("i xts after MBL17", k, L"MessageBlockLength");
+    run("i xts mbl17 enc", BCryptEncrypt, k, "0000000000000000000000000000000000", NULL, "0000000000000000", 512, 0);
+    v = 0;
+    setp("i xts MBL0", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    v = 15;
+    setp("i xts MBL15", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    v = 4096;
+    setp("i xts MBL4096", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    v = 0x1000000;
+    setp("i xts MBLbig", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    setmode("i xts CBC", k, BCRYPT_CHAIN_MODE_CBC, 1);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i xts2", BCRYPT_XTS_AES_ALG_HANDLE, K2);
+    v = 32;
+    setp("i xts2 MBL32", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    run("i xts2 enc", BCryptEncrypt, k, P2, NULL, "3333333333000000", 512, 0);
+    run("i xts2 dec", BCryptDecrypt, k, "c454185e6a16936e39334038acef838bfb186fff7480adc4289382ecd6d394f0", NULL, "3333333333000000", 512, 0);
+    v = 16;
+    setp("i xts2 MBL16", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    run("i xts2 mbl16 enc", BCryptEncrypt, k, P2, NULL, "3333333333000000", 512, 0);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i xts15", BCRYPT_XTS_AES_ALG_HANDLE, "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0");
+    v = 17;
+    setp("i xts15 MBL17", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    run("i xts15 enc", BCryptEncrypt, k, "000102030405060708090a0b0c0d0e0f10", NULL, "9a78563412000000", 512, 0);
+    v = 20;
+    setp("i xts15 MBL20", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    run("i xts15 enc20", BCryptEncrypt, k, "000102030405060708090a0b0c0d0e0f10111213", NULL, "9a78563412000000", 512, 0);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i xts48", BCRYPT_XTS_AES_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f");
+    if (k) BCryptDestroyKey(k);
+    k = mk("i xts128b", BCRYPT_XTS_AES_ALG_HANDLE, "2718281828459045235360287471352662497757247093699959574966967627314159265358979323846264338327950288419716939937510582097494459230781640628620899862803482534211706798214808651328230664709384460955058223172535940812848111745028410270193852110555964462294895493038196");
+    k = mk("i xts64", BCRYPT_XTS_AES_ALG_HANDLE, "27182818284590452353602874713526624977572470936999595749669676273141592653589793238462643383279502884197169399375105820974944592");
+    if (k) {
+        props("XTSkey64", k);
+        v = 32;
+        setp("i xts64 MBL32", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+        run("i xts64 enc", BCryptEncrypt, k, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", NULL, "ff00000000000000", 512, 0);
+        BCryptDestroyKey(k);
+    }
+    k = mk("i xts16", BCRYPT_XTS_AES_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f");
+    k = mk("i xts33", BCRYPT_XTS_AES_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f00");
+    if (k) BCryptDestroyKey(k);
+    k = mk("i xts same", BCRYPT_XTS_AES_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f");
+    if (k) {
+        exp1("i xts same kdb", k, NULL, BCRYPT_KEY_DATA_BLOB, 512);
+        BCryptDestroyKey(k);
+    }
+    if (a) BCryptCloseAlgorithmProvider(a, 0);
+}
+
+static void round_i_kdfs(void)
+{
+    BCRYPT_KEY_HANDLE k;
+    BCryptBuffer b[8];
+    UCHAR seed[80], label[32], z[64], alg[32], u[16], v[16], pub[8];
+    ULONG sn, ln, zn, an, un, vn, pn;
+    static const char *const MS = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f";
+    ULONG proto = 0x0303;
+    sn = unhex("a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf", seed);
+    ln = unhex("6d617374657220736563726574", label); /* "master secret" */
+    /* TLS 1.0/1.1's PRF. */
+    k = mk("i tls11", BCRYPT_TLS1_1_KDF_ALG_HANDLE, MS);
+    props("TLS11key", k);
+    kbuf(&b[0], KDF_TLS_PRF_LABEL, label, ln);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, sn);
+    kdf_run("i tls11 48", k, b, 2, 48);
+    kdf_run("i tls11 100", k, b, 2, 100);
+    kdf_run("i tls11 nolabel", k, b + 1, 1, 48);
+    kdf_run("i tls11 noseed", k, b, 1, 48);
+    kdf_run("i tls11 noparams", k, b, (ULONG)-1, 48);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, 32);
+    kdf_run("i tls11 seed32", k, b, 2, 48);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, 65);
+    kdf_run("i tls11 seed65", k, b, 2, 48);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, sn);
+    kname(&b[2], BCRYPT_SHA256_ALGORITHM);
+    kdf_run("i tls11 hash", k, b, 3, 48);
+    kbuf(&b[2], KDF_TLS_PRF_PROTOCOL, &proto, 4);
+    kdf_run("i tls11 proto", k, b, 3, 48);
+    kbuf(&b[0], KDF_TLS_PRF_LABEL, label, 0);
+    kdf_run("i tls11 label0", k, b, 2, 48);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i tls11 odd", BCRYPT_TLS1_1_KDF_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f1011121314151617181920212223242526");
+    kbuf(&b[0], KDF_TLS_PRF_LABEL, label, ln);
+    kdf_run("i tls11 odd", k, b, 2, 48);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i tls11 0", BCRYPT_TLS1_1_KDF_ALG_HANDLE, "");
+    if (k) BCryptDestroyKey(k);
+    /* TLS 1.2's. */
+    k = mk("i tls12", BCRYPT_TLS1_2_KDF_ALG_HANDLE, MS);
+    kdf_run("i tls12 nohash", k, b, 2, 48);
+    kname(&b[2], BCRYPT_SHA256_ALGORITHM);
+    kdf_run("i tls12 sha256", k, b, 3, 48);
+    kdf_run("i tls12 sha256 100", k, b, 3, 100);
+    kname(&b[2], BCRYPT_SHA384_ALGORITHM);
+    kdf_run("i tls12 sha384", k, b, 3, 48);
+    kname(&b[2], BCRYPT_SHA512_ALGORITHM);
+    kdf_run("i tls12 sha512", k, b, 3, 48);
+    kname(&b[2], BCRYPT_SHA1_ALGORITHM);
+    kdf_run("i tls12 sha1", k, b, 3, 48);
+    kname(&b[2], BCRYPT_MD5_ALGORITHM);
+    kdf_run("i tls12 md5", k, b, 3, 48);
+    kname(&b[2], L"sha256");
+    kdf_run("i tls12 lower", k, b, 3, 48);
+    kname(&b[2], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, 32);
+    kdf_run("i tls12 seed32", k, b, 3, 48);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, sn);
+    kdf_run("i tls12 nolabel", k, b + 1, 2, 48);
+    if (k) BCryptDestroyKey(k);
+    /* The TLS 1.2 PRF vector posted to the TLS list (16-byte seed). */
+    k = mk("i tls12v", BCRYPT_TLS1_2_KDF_ALG_HANDLE, "9bbe436ba940f017b17652849a71db35");
+    sn = unhex("a0ba9f936cda311827a6f796ffd5198c", seed);
+    ln = unhex("74657374206c6162656c", label);
+    kbuf(&b[0], KDF_TLS_PRF_LABEL, label, ln);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, sn);
+    kname(&b[2], BCRYPT_SHA256_ALGORITHM);
+    kdf_run("i tls12v", k, b, 3, 100);
+    if (k) BCryptDestroyKey(k);
+    /* SP 800-56A's concatenation KDF: RFC 7518's ECDH-ES example. */
+    zn = unhex("9e56d91d817135d372834283bf84269cfb316ea3da806a48f6daa7798cfe90c4", z);
+    an = unhex("000000074131323847434d", alg);
+    un = unhex("00000005416c696365", u);
+    vn = unhex("00000003426f62", v);
+    pn = unhex("00000080", pub);
+    (void)zn;
+    k = mk("i concat", BCRYPT_SP80056A_CONCAT_ALG_HANDLE, "9e56d91d817135d372834283bf84269cfb316ea3da806a48f6daa7798cfe90c4");
+    props("CONCATkey", k);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_ALGORITHMID, alg, an);
+    kbuf(&b[2], KDF_PARTYUINFO, u, un);
+    kbuf(&b[3], KDF_PARTYVINFO, v, vn);
+    kbuf(&b[4], KDF_SUPPPUBINFO, pub, pn);
+    kdf_run("i concat", k, b, 5, 16);
+    kdf_run("i concat 80", k, b, 5, 80);
+    kdf_run("i concat nohash", k, b + 1, 4, 16);
+    kdf_run("i concat onlyhash", k, b, 1, 16);
+    kdf_run("i concat noparams", k, b, (ULONG)-1, 16);
+    kdf_run("i concat nopub", k, b, 4, 16);
+    kbuf(&b[5], KDF_SUPPPRIVINFO, "\x01\x02", 2);
+    kdf_run("i concat priv", k, b, 6, 16);
+    kname(&b[0], BCRYPT_SHA1_ALGORITHM);
+    kdf_run("i concat sha1", k, b, 5, 32);
+    kname(&b[0], BCRYPT_SHA512_ALGORITHM);
+    kdf_run("i concat sha512", k, b, 5, 16);
+    kname(&b[0], BCRYPT_MD5_ALGORITHM);
+    kdf_run("i concat md5", k, b, 5, 16);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_ALGORITHMID, alg, 0);
+    kdf_run("i concat alg0", k, b, 5, 16);
+    if (k) BCryptDestroyKey(k);
+    /* CAPI's CryptDeriveKey: the secret a hash value. */
+    k = mk("i capi", BCRYPT_CAPI_KDF_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f10111213");
+    props("CAPIkey", k);
+    kname(&b[0], BCRYPT_SHA1_ALGORITHM);
+    kdf_run("i capi sha1 16", k, b, 1, 16);
+    kdf_run("i capi sha1 20", k, b, 1, 20);
+    kdf_run("i capi sha1 21", k, b, 1, 21);
+    kdf_run("i capi sha1 32", k, b, 1, 32);
+    kdf_run("i capi sha1 40", k, b, 1, 40);
+    kdf_run("i capi sha1 41", k, b, 1, 41);
+    kdf_run("i capi nohash", k, b, (ULONG)-1, 16);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kdf_run("i capi sha256 32", k, b, 1, 32);
+    kdf_run("i capi sha256 48", k, b, 1, 48);
+    kname(&b[0], BCRYPT_MD5_ALGORITHM);
+    kdf_run("i capi md5 24", k, b, 1, 24);
+    kname(&b[0], BCRYPT_SHA512_ALGORITHM);
+    kdf_run("i capi sha512 64", k, b, 1, 64);
+    kdf_run("i capi sha512 100", k, b, 1, 100);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i capi 32", BCRYPT_CAPI_KDF_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    kname(&b[0], BCRYPT_SHA1_ALGORITHM);
+    kdf_run("i capi32 sha1 24", k, b, 1, 24);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kdf_run("i capi32 sha256 48", k, b, 1, 48);
+    if (k) BCryptDestroyKey(k);
+    k = mk("i capi 4", BCRYPT_CAPI_KDF_ALG_HANDLE, "00010203");
+    kname(&b[0], BCRYPT_SHA1_ALGORITHM);
+    kdf_run("i capi4 sha1 24", k, b, 1, 24);
+    if (k) BCryptDestroyKey(k);
+}
+
+static void round_i(void)
+{
+    round_i_names();
+    round_i_cmac();
+    round_i_gmac();
+    round_i_wrap();
+    round_i_desx();
+    round_i_xts();
+    round_i_kdfs();
+}
+
+/* Round j: round i's ECB key could not wrap; which modes can, the
+ * wraps and unwraps with one that can; XTS-AES's other key sizes. */
+static void round_j(void)
+{
+    static const char *const W = "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5";
+    BCRYPT_KEY_HANDLE kcbc, kcfb, knamed, kecbn, kcbc256, k, k24, k32, kd, k3, k2, kr2, kx, w;
+    BCRYPT_ALG_HANDLE a = NULL, b = NULL;
+    ULONG v;
+    printf("round j\n");
+    kcbc = mk("j kekcbc", BCRYPT_AES_CBC_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f");
+    kcfb = mk("j kekcfb", BCRYPT_AES_CFB_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f");
+    BCryptOpenAlgorithmProvider(&a, BCRYPT_AES_ALGORITHM, NULL, 0);
+    knamed = mk("j keknamed", a, "000102030405060708090a0b0c0d0e0f");
+    BCryptOpenAlgorithmProvider(&b, BCRYPT_AES_ALGORITHM, NULL, 0);
+    setmode("j named ECB", b, BCRYPT_CHAIN_MODE_ECB, 1);
+    kecbn = mk("j kekecbnamed", b, "000102030405060708090a0b0c0d0e0f");
+    kcbc256 = mk("j kekcbc256", BCRYPT_AES_CBC_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    k = mk("j wk16", BCRYPT_AES_ECB_ALG_HANDLE, "00112233445566778899aabbccddeeff");
+    k24 = mk("j wk24", BCRYPT_AES_CBC_ALG_HANDLE, "00112233445566778899aabbccddeeff0001020304050607");
+    k32 = mk("j wk32", BCRYPT_AES_GCM_ALG_HANDLE, "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f");
+    exp1("j wrap cfb", k, kcfb, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("j wrap named", k, knamed, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("j wrap ecbnamed", k, kecbn, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("j wrap q", k, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, -1);
+    exp1("j wrap", k, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("j wrap exact", k, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 24);
+    exp1("j wrap short", k, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 23);
+    exp1("j wrap 16by256", k, kcbc256, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("j wrap 24by256", k24, kcbc256, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("j wrap 32by256", k32, kcbc256, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("j wrap self", kcbc, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    prop1("j kekcbc after", kcbc, L"IV");
+    kd = mk("j wkdes", BCRYPT_DES_CBC_ALG_HANDLE, "133457799bbcdff1");
+    exp1("j wrap des", kd, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    k3 = mk("j wk3des", BCRYPT_3DES_CBC_ALG_HANDLE, "0123456789abcdef23456789abcdef01456789abcdef0123");
+    exp1("j wrap 3des", k3, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    k2 = mk("j wk3des112", BCRYPT_3DES_112_CBC_ALG_HANDLE, "0123456789abcdef23456789abcdef01");
+    exp1("j wrap 3des112", k2, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    kr2 = mk("j wkrc2", BCRYPT_RC2_CBC_ALG_HANDLE, "88bca90e90875a7f0f79c384627bafb2");
+    exp1("j wrap rc2", kr2, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    kx = mk("j wkxts", BCRYPT_XTS_AES_ALG_HANDLE, "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f");
+    exp1("j wrap xts", kx, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    exp1("j wrap by xts", k, kx, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    w = mk("j wkhkdf", BCRYPT_HKDF_ALG_HANDLE, "00112233445566778899aabbccddeeff");
+    exp1("j wrap hkdf", w, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    if (w) BCryptDestroyKey(w);
+    w = mk("j wkchacha", BCRYPT_CHACHA20_POLY1305_ALG_HANDLE, "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f");
+    exp1("j wrap chacha", w, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, 512);
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap", BCRYPT_AES_ECB_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) {
+        props("j unwrapped", w);
+        BCryptDestroyKey(w);
+    }
+    w = imp1("j unwrap cfb", BCRYPT_AES_CBC_ALG_HANDLE, kcfb, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap ecbnamed", BCRYPT_AES_CBC_ALG_HANDLE, kecbn, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap gcm", BCRYPT_AES_GCM_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) {
+        prop1("j unwrap gcm", w, L"ChainingMode");
+        BCryptDestroyKey(w);
+    }
+    w = imp1("j unwrap bad", BCRYPT_AES_ECB_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe6");
+    w = imp1("j unwrap badiv", BCRYPT_AES_ECB_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b448aef34bd8fb5a7b829d3e862371d2cfe5");
+    w = imp1("j unwrap wrongkek", BCRYPT_AES_ECB_ALG_HANDLE, kcbc256, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    w = imp1("j unwrap 16", BCRYPT_AES_ECB_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b82");
+    w = imp1("j unwrap 23", BCRYPT_AES_ECB_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cf");
+    w = imp1("j unwrap 25", BCRYPT_AES_ECB_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe500");
+    w = imp1("j unwrap 0", BCRYPT_AES_ECB_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, "");
+    w = imp1("j unwrap 32", BCRYPT_AES_ECB_ALG_HANDLE, kcbc256, BCRYPT_AES_WRAP_KEY_BLOB,
+             "28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21");
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap 24", BCRYPT_AES_ECB_ALG_HANDLE, kcbc256, BCRYPT_AES_WRAP_KEY_BLOB,
+             "a8f9bc1612c68b3ff6e6f4fbe30e71e4769c8b80a32cb8958cd5d17d6b254da1");
+    if (w) BCryptDestroyKey(w);
+    /* RFC 3394 4.3: 128 bits under a 256-bit KEK. */
+    w = imp1("j unwrap 16by256", BCRYPT_AES_ECB_ALG_HANDLE, kcbc256, BCRYPT_AES_WRAP_KEY_BLOB,
+             "64e8c3f9ce0f5ba263e9777905818a2a93c8191e7d6e8ae7");
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap into des", BCRYPT_DES_ECB_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap into 3des112", BCRYPT_3DES_112_ECB_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap into rc4", BCRYPT_RC4_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap into xts", BCRYPT_XTS_AES_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap into hkdf", BCRYPT_HKDF_ALG_HANDLE, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j unwrap named", a, kcbc, BCRYPT_AES_WRAP_KEY_BLOB, W);
+    if (w) BCryptDestroyKey(w);
+    w = imp1("j opaque withkey", BCRYPT_AES_ECB_ALG_HANDLE, kcbc, BCRYPT_OPAQUE_KEY_BLOB, "00");
+    prop1("j kekcbc after unwrap", kcbc, L"IV");
+    if (k) BCryptDestroyKey(k);
+    if (k24) BCryptDestroyKey(k24);
+    if (k32) BCryptDestroyKey(k32);
+    if (kd) BCryptDestroyKey(kd);
+    if (k3) BCryptDestroyKey(k3);
+    if (k2) BCryptDestroyKey(k2);
+    if (kr2) BCryptDestroyKey(kr2);
+    if (kx) BCryptDestroyKey(kx);
+    if (kcbc) BCryptDestroyKey(kcbc);
+    if (kcfb) BCryptDestroyKey(kcfb);
+    if (knamed) BCryptDestroyKey(knamed);
+    if (kecbn) BCryptDestroyKey(kecbn);
+    if (kcbc256) BCryptDestroyKey(kcbc256);
+    if (a) BCryptCloseAlgorithmProvider(a, 0);
+    if (b) BCryptCloseAlgorithmProvider(b, 0);
+    /* XTS-AES keys of 48 and 132 bytes: which bytes they keep. */
+    k = mk("j xts48", BCRYPT_XTS_AES_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f");
+    if (k) {
+        props("j XTSkey48", k);
+        exp1("j xts48 kdb", k, NULL, BCRYPT_KEY_DATA_BLOB, 512);
+        v = 32;
+        setp("j xts48 MBL32", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+        run("j xts48 enc", BCryptEncrypt, k, "0000000000000000000000000000000000000000000000000000000000000000", NULL, "0100000000000000", 512, 0);
+        BCryptDestroyKey(k);
+    }
+    k = mk("j xts65", BCRYPT_XTS_AES_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40");
+    if (k) {
+        prop1("j xts65", k, L"KeyLength");
+        exp1("j xts65 kdb", k, NULL, BCRYPT_KEY_DATA_BLOB, 512);
+        BCryptDestroyKey(k);
+    }
+    k = mk("j xts40", BCRYPT_XTS_AES_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627");
+    if (k) {
+        prop1("j xts40", k, L"KeyLength");
+        exp1("j xts40 kdb", k, NULL, BCRYPT_KEY_DATA_BLOB, 512);
+        BCryptDestroyKey(k);
+    }
+    k = mk("j xts", BCRYPT_XTS_AES_ALG_HANDLE, "1111111111111111111111111111111122222222222222222222222222222222");
+    prop1("j xts", k, L"IV");
+    v = 32;
+    setp("j xts MBL32", k, BCRYPT_MESSAGE_BLOCK_LENGTH, &v, 4);
+    run("j xts dec48", BCryptDecrypt, k, "c454185e6a16936e39334038acef838bfb186fff7480adc4289382ecd6d394f0c454185e6a16936e39334038acef838b", NULL, "3333333333000000", 512, 0);
+    run("j xts dec q", BCryptDecrypt, k, "c454185e6a16936e39334038acef838bfb186fff7480adc4289382ecd6d394f0", NULL, "3333333333000000", -1, 0);
+    run("j xts enc flags", BCryptEncrypt, k, "4444444444444444444444444444444444444444444444444444444444444444", NULL, "3333333333000000", 512, 2);
+    run("j xts enc ffff", BCryptEncrypt, k, "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444", NULL, "ffffffffffffffff", 512, 0);
+    run("j xts enc empty", BCryptEncrypt, k, "", NULL, "3333333333000000", 512, 0);
+    exp1("j xts opaque q", k, NULL, BCRYPT_OPAQUE_KEY_BLOB, -1);
+    if (k) BCryptDestroyKey(k);
+    /* 0xc000042a: GMAC's hash object given no IV, on its pseudo-handle and a provider. */
+    BCryptOpenAlgorithmProvider(&a, BCRYPT_AES_GMAC_ALGORITHM, NULL, 0);
+    hone("j gmac named oneshot", a, "77be63708971c4e240d1cb79e8d77feb", "7a43ec1d9c0a5a78a0b16533a6213cab", 16);
+    w = (BCRYPT_KEY_HANDLE)mkhash("j gmac named", a, "77be63708971c4e240d1cb79e8d77feb", 0);
+    setp("j gmac named iv", w, L"IV", "\xe0\xe0\x0f\x19\xfe\xd7\xba\x01\x36\xa7\x97\xf3", 12);
+    hfin("j gmac named empty", (BCRYPT_HASH_HANDLE)w, 16);
+    setp("j gmac named key", w, L"KeyLength", "\x80\x00\x00\x00", 4);
+    if (w) BCryptDestroyHash((BCRYPT_HASH_HANDLE)w);
+    if (a) BCryptCloseAlgorithmProvider(a, 0);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1395,6 +2217,8 @@ int main(int argc, char **argv)
     round_f();
     round_g();
     round_h();
+    round_i();
+    round_j();
     printf("done\n");
     return 0;
 }

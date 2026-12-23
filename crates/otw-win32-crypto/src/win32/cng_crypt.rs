@@ -3,7 +3,7 @@
 //! modes with BCRYPT_BLOCK_PADDING and the key's own IV, GCM and CCM with
 //! BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO (GCM's chained calls keep their
 //! GHASH in the caller's MAC context, the counter in its IV buffer, as
-//! Windows' do), ChaCha20-Poly1305 and RC4, with the statuses and sizes
+//! Windows' do), ChaCha20-Poly1305, RC4 and (#1638) XTS-AES, with the statuses and sizes
 //! Windows 11 gave (scripts/windows-oracle/bcrypt1611.c).
 
 #[allow(unused_imports)]
@@ -59,6 +59,7 @@ pub fn crypt(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], decry
     let status = match (key.cipher, key.mode) {
         (Cipher::Rc4, _) => rc4(memory, &mut key, &call),
         (Cipher::ChaCha, _) => chacha(memory, &key, &call),
+        (Cipher::Xts, _) => xts(memory, &key, &call),
         (c, Mode::Gcm | Mode::Ccm) if c == Cipher::Aes => aead(memory, &key, &call),
         (c, _) if c.is_block() => block(memory, &mut key, &call),
         _ => STATUS_NOT_SUPPORTED,
@@ -129,7 +130,7 @@ fn block(memory: &mut dyn GuestMemory, key: &mut Key, call: &Call) -> u32 {
     unpad(memory, call, &data, size)
 }
 
-fn run_mode(cipher: &Block, mode: Mode, segment: usize, data: &mut [u8], iv: &mut [u8], decrypt: bool) {
+pub fn run_mode(cipher: &Block, mode: Mode, segment: usize, data: &mut [u8], iv: &mut [u8], decrypt: bool) {
     match mode {
         Mode::Cbc => cng_cipher::cbc(cipher, data, iv, decrypt),
         Mode::Cfb => cng_cipher::cfb(cipher, data, iv, segment, decrypt),
@@ -363,6 +364,37 @@ fn chained(memory: &mut dyn GuestMemory, cipher: &Block, call: &Call, info: &Inf
     status
 }
 
+/// XTS-AES (#1638): whole data units of the key's MessageBlockLength (it
+/// must be set first), the IV the first unit's number (8 bytes,
+/// little-endian; each next unit the next number), no flags; any of those
+/// wrong STATUS_INVALID_PARAMETER with no size written. The IV buffer and
+/// the key's IV are left as they were.
+fn xts(memory: &mut dyn GuestMemory, key: &Key, call: &Call) -> u32 {
+    let unit = key.segment as usize;
+    if call.flags != 0 || unit == 0 || call.iv == 0 || call.iv_len != 8 || call.in_len == 0 || call.in_len as usize % unit != 0 {
+        return STATUS_INVALID_PARAMETER;
+    }
+    put_result(memory, call, call.in_len);
+    if call.output == 0 {
+        return STATUS_SUCCESS;
+    }
+    if call.out_len < call.in_len {
+        return STATUS_BUFFER_TOO_SMALL;
+    }
+    let (Some(data_key), Some(tweak_key)) = (key.block.as_ref(), key.tweak.as_ref()) else {
+        return STATUS_INVALID_HANDLE;
+    };
+    let first = u64::from_le_bytes(bytes(memory, call.iv, 8).try_into().unwrap_or([0; 8]));
+    let mut data = bytes(memory, call.input, call.in_len);
+    for (i, chunk) in data.chunks_mut(unit).enumerate() {
+        // Past 2^64 - 1 the number goes on into the tweak's high half
+        // (not measured).
+        cng_cipher::xts(data_key, tweak_key, chunk, u128::from(first) + i as u128, call.decrypt);
+    }
+    let _ = memory.write_bytes(call.output, &data);
+    STATUS_SUCCESS
+}
+
 /// ChaCha20-Poly1305 (RFC 8439): a 12-byte nonce, a 16-byte tag, one call.
 fn chacha(memory: &mut dyn GuestMemory, key: &Key, call: &Call) -> u32 {
     use chacha20poly1305::aead::{AeadInPlace, KeyInit};
@@ -403,3 +435,7 @@ fn chacha(memory: &mut dyn GuestMemory, key: &Key, call: &Call) -> u32 {
         Err(_) => STATUS_INVALID_PARAMETER,
     }
 }
+
+#[cfg(test)]
+#[path = "cng_crypt_tests.rs"]
+mod tests;

@@ -1,7 +1,8 @@
 //! HMAC (RFC 2104) on BCRYPT's hashes and the key derivations built on it:
 //! PBKDF2 (RFC 8018), HKDF (RFC 5869) and SP 800-108's counter mode
-//! (#1611). `cng_keys` serves them as BCRYPT's HMAC hash objects,
-//! BCryptKeyDerivation and BCryptDeriveKeyPBKDF2.
+//! (#1611); TLS 1.0's and 1.2's PRFs, SP 800-56A's concatenation KDF and
+//! CryptDeriveKey's (#1638). `cng_keys` serves them as BCRYPT's HMAC hash
+//! objects, BCryptKeyDerivation and BCryptDeriveKeyPBKDF2.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -210,6 +211,74 @@ pub fn sp800_108(alg: HashAlg, key: &[u8], label: &[u8], context: &[u8], length:
     }
     out.truncate(length);
     out
+}
+
+/// TLS's P_hash (RFC 5246 5): HMAC(secret, A(i) || seed), A(0) the seed,
+/// A(i) HMAC(secret, A(i-1)).
+pub fn p_hash(alg: HashAlg, secret: &[u8], seed: &[u8], length: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(length);
+    let mut a = Hmac::mac(alg, secret, &[seed]);
+    while out.len() < length {
+        out.extend_from_slice(&Hmac::mac(alg, secret, &[&a, seed]));
+        a = Hmac::mac(alg, secret, &[&a]);
+    }
+    out.truncate(length);
+    out
+}
+
+/// TLS 1.0 and 1.1's PRF (RFC 2246 5): P_MD5 of the secret's first half
+/// XOR P_SHA1 of its second (the halves share the middle byte of an odd
+/// secret), of label || seed.
+pub fn tls1_prf(secret: &[u8], label: &[u8], seed: &[u8], length: usize) -> Vec<u8> {
+    let half = secret.len().div_ceil(2);
+    let joined = [label, seed].concat();
+    let md5 = p_hash(HashAlg::Md5, &secret[..half], &joined, length);
+    let sha1 = p_hash(HashAlg::Sha1, &secret[secret.len() - half..], &joined, length);
+    md5.iter().zip(&sha1).map(|(a, b)| a ^ b).collect()
+}
+
+/// TLS 1.2's PRF (RFC 5246 5): P_hash of label || seed.
+pub fn tls12_prf(alg: HashAlg, secret: &[u8], label: &[u8], seed: &[u8], length: usize) -> Vec<u8> {
+    p_hash(alg, secret, &[label, seed].concat(), length)
+}
+
+/// SP 800-56A's concatenation KDF (5.8.1): each block the hash of
+/// [i]32 || Z || OtherInfo.
+pub fn concat_kdf(alg: HashAlg, z: &[u8], other: &[u8], length: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(length);
+    let mut i = 1u32;
+    while out.len() < length {
+        let mut d = Digest::new(alg);
+        d.update(&i.to_be_bytes());
+        d.update(z);
+        d.update(other);
+        out.extend_from_slice(&d.finish());
+        i += 1;
+    }
+    out.truncate(length);
+    out
+}
+
+/// CryptDeriveKey's derivation (CAPI_KDF): the hash of the secret, or for
+/// more bytes than a hash the hashes of it XORed into 64 bytes of 0x36
+/// and of 0x5C, one after the other; None past those two.
+pub fn capi_kdf(alg: HashAlg, secret: &[u8], length: usize) -> Option<Vec<u8>> {
+    let h = alg.digest(secret);
+    if length <= h.len() {
+        return Some(h[..length].to_vec());
+    }
+    if length > 2 * h.len() {
+        return None;
+    }
+    let pad = |byte: u8| -> Vec<u8> {
+        let mut buffer = vec![byte; 64];
+        buffer.iter_mut().zip(&h).for_each(|(b, x)| *b ^= x);
+        alg.digest(&buffer)
+    };
+    let mut out = pad(0x36);
+    out.extend_from_slice(&pad(0x5C));
+    out.truncate(length);
+    Some(out)
 }
 
 #[cfg(test)]

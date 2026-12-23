@@ -2,7 +2,9 @@
 //! crate rustls' provider already builds into OTW), DES and triple DES
 //! (FIPS 46-3), RC2 (RFC 2268) and RC4; the block modes ECB, CBC and CFB
 //! (a segment of one byte or of a block), GCM (SP 800-38D, also in
-//! chained calls) and CCM (SP 800-38C). `cng_keys` is the API over them.
+//! chained calls) and CCM (SP 800-38C); and (#1638) DESX, AES-CMAC (SP
+//! 800-38B), GMAC, AES key wrap (RFC 3394) and XTS-AES (IEEE 1619).
+//! `cng_keys` is the API over them.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -20,6 +22,9 @@ pub enum Block {
     Des(Des),
     /// Encrypt with the first, decrypt with the second, encrypt with the third.
     Des3(Box<[Des; 3]>),
+    /// DESX: the block XORed with the first whitening key, DES, XORed with
+    /// the second (the key's bytes 8..16 and 16..24, as Windows takes them).
+    Desx(Box<(Des, [u8; 8], [u8; 8])>),
     Rc2(Rc2),
 }
 
@@ -30,6 +35,12 @@ impl core::fmt::Debug for Block {
 }
 
 impl Block {
+    /// DESX of a 24-byte key: the DES key, then the two whitening keys.
+    pub fn desx(key: &[u8]) -> Self {
+        let part = |at: usize| key[at..at + 8].try_into().unwrap_or([0; 8]);
+        Block::Desx(Box::new((Des::new(&key[..8]), part(8), part(16))))
+    }
+
     pub fn aes(key: &[u8]) -> Option<Self> {
         Some(match key.len() {
             16 => Block::Aes128(aes::Aes128::new(GenericArray::from_slice(key))),
@@ -57,6 +68,11 @@ impl Block {
                 d[1].crypt(block, true);
                 d[2].crypt(block, false);
             }
+            Block::Desx(x) => {
+                block.iter_mut().zip(&x.1).for_each(|(b, w)| *b ^= w);
+                x.0.crypt(block, false);
+                block.iter_mut().zip(&x.2).for_each(|(b, w)| *b ^= w);
+            }
             Block::Rc2(r) => r.encrypt(block),
         }
     }
@@ -71,6 +87,11 @@ impl Block {
                 d[2].crypt(block, true);
                 d[1].crypt(block, false);
                 d[0].crypt(block, true);
+            }
+            Block::Desx(x) => {
+                block.iter_mut().zip(&x.2).for_each(|(b, w)| *b ^= w);
+                x.0.crypt(block, true);
+                block.iter_mut().zip(&x.1).for_each(|(b, w)| *b ^= w);
             }
             Block::Rc2(r) => r.decrypt(block),
         }
@@ -519,6 +540,191 @@ pub fn ccm_decrypt(cipher: &Block, nonce: &[u8], aad: &[u8], data: &mut [u8], ta
     let mut tag = ccm_mac(cipher, nonce, aad, data, tag_len);
     ccm_tag_mask(cipher, nonce, &mut tag);
     tag
+}
+
+// ---- CMAC (SP 800-38B, RFC 4493) and GMAC (SP 800-38D) ----
+
+/// One doubling in GF(2^128) as CMAC's subkeys are made (big-endian).
+fn dbl(block: &[u8; 16]) -> [u8; 16] {
+    let v = u128::from_be_bytes(*block);
+    ((v << 1) ^ if v >> 127 == 1 { 0x87 } else { 0 }).to_be_bytes()
+}
+
+/// An AES-CMAC being computed; it starts again after each finish.
+#[derive(Clone, Debug)]
+pub struct Cmac {
+    cipher: Block,
+    k1: [u8; 16],
+    k2: [u8; 16],
+    x: [u8; 16],
+    /// The last block seen, not yet chained (up to 16 bytes).
+    pending: Vec<u8>,
+}
+
+impl Cmac {
+    pub fn new(cipher: Block) -> Self {
+        let mut l = [0u8; 16];
+        cipher.encrypt(&mut l);
+        let k1 = dbl(&l);
+        let k2 = dbl(&k1);
+        Cmac { cipher, k1, k2, x: [0; 16], pending: Vec::new() }
+    }
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        while !data.is_empty() {
+            if self.pending.len() == 16 {
+                self.x.iter_mut().zip(&self.pending).for_each(|(a, b)| *a ^= b);
+                self.cipher.encrypt(&mut self.x);
+                self.pending.clear();
+            }
+            let take = (16 - self.pending.len()).min(data.len());
+            self.pending.extend_from_slice(&data[..take]);
+            data = &data[take..];
+        }
+    }
+
+    /// The 16-byte tag; the object starts again.
+    pub fn finish(&mut self) -> [u8; 16] {
+        let mut last = [0u8; 16];
+        let n = self.pending.len();
+        last[..n].copy_from_slice(&self.pending);
+        let sub = if n == 16 {
+            self.k1
+        } else {
+            last[n] = 0x80;
+            self.k2
+        };
+        let mut x = self.x;
+        x.iter_mut().zip(last.iter().zip(&sub)).for_each(|(a, (b, k))| *a ^= b ^ k);
+        self.cipher.encrypt(&mut x);
+        self.x = [0; 16];
+        self.pending.clear();
+        x
+    }
+}
+
+/// GMAC: GCM's tag of additional data alone, under a nonce.
+pub fn gmac(cipher: &Block, nonce: &[u8], data: &[u8]) -> [u8; 16] {
+    let mut state = Gcm::new(cipher, nonce);
+    state.aad(data);
+    state.tag(cipher)
+}
+
+// ---- AES key wrap (RFC 3394) ----
+
+const WRAP_IV: [u8; 8] = [0xA6; 8];
+
+/// The wrapping's state after a wrap or unwrap: the result and the last
+/// 16-byte block the cipher gave (wrap) or took (unwrap).
+pub struct Wrapped {
+    pub data: Vec<u8>,
+    pub last: [u8; 16],
+}
+
+/// A key of whole 8-byte blocks wrapped (8 bytes longer), each 16-byte
+/// step through `encrypt`: RFC 3394's AES-ECB, or as Windows does it the
+/// key-encryption key's own mode from a zero IV. One block (an 8-byte
+/// key) goes through the same six rounds.
+pub fn wrap(mut encrypt: impl FnMut(&mut [u8; 16]), key: &[u8]) -> Option<Wrapped> {
+    if key.len() % 8 != 0 || key.is_empty() {
+        return None;
+    }
+    let n = key.len() / 8;
+    let mut a = WRAP_IV;
+    let mut last = [0u8; 16];
+    let mut r: Vec<[u8; 8]> = key.chunks_exact(8).map(|c| c.try_into().unwrap_or([0; 8])).collect();
+    for j in 0..6 {
+        for (i, ri) in r.iter_mut().enumerate() {
+            let mut b = [0u8; 16];
+            b[..8].copy_from_slice(&a);
+            b[8..].copy_from_slice(ri);
+            encrypt(&mut b);
+            last = b;
+            let t = (n * j + i + 1) as u64;
+            a = (u64::from_be_bytes(b[..8].try_into().unwrap_or([0; 8])) ^ t).to_be_bytes();
+            ri.copy_from_slice(&b[8..]);
+        }
+    }
+    let mut data = a.to_vec();
+    r.iter().for_each(|ri| data.extend_from_slice(ri));
+    Some(Wrapped { data, last })
+}
+
+/// A wrapped key (16 bytes or more, whole 8-byte blocks) unwrapped;
+/// `data` empty unless its integrity check holds. None for a length that
+/// is no wrapped key's.
+pub fn unwrap(mut decrypt: impl FnMut(&mut [u8; 16]), blob: &[u8]) -> Option<Wrapped> {
+    if blob.len() % 8 != 0 || blob.len() < 16 {
+        return None;
+    }
+    let n = blob.len() / 8 - 1;
+    let mut a: [u8; 8] = blob[..8].try_into().ok()?;
+    let mut last = [0u8; 16];
+    let mut r: Vec<[u8; 8]> = blob[8..].chunks_exact(8).map(|c| c.try_into().unwrap_or([0; 8])).collect();
+    for j in (0..6).rev() {
+        for i in (0..n).rev() {
+            let t = (n * j + i + 1) as u64;
+            let mut b = [0u8; 16];
+            b[..8].copy_from_slice(&(u64::from_be_bytes(a) ^ t).to_be_bytes());
+            b[8..].copy_from_slice(&r[i]);
+            last = b;
+            decrypt(&mut b);
+            a.copy_from_slice(&b[..8]);
+            r[i].copy_from_slice(&b[8..]);
+        }
+    }
+    let data = if same(&a, &WRAP_IV) { r.concat() } else { Vec::new() };
+    Some(Wrapped { data, last })
+}
+
+// ---- XTS-AES (IEEE 1619, SP 800-38E) ----
+
+/// The tweak times x in GF(2^128), little-endian as IEEE 1619 has it.
+fn xts_next(t: &mut [u8; 16]) {
+    let v = u128::from_le_bytes(*t);
+    *t = ((v << 1) ^ if v >> 127 == 1 { 0x87 } else { 0 }).to_le_bytes();
+}
+
+fn xts_block(cipher: &Block, block: &mut [u8], t: &[u8; 16], decrypt: bool) {
+    block.iter_mut().zip(t).for_each(|(b, t)| *b ^= t);
+    if decrypt {
+        cipher.decrypt(block)
+    } else {
+        cipher.encrypt(block)
+    }
+    block.iter_mut().zip(t).for_each(|(b, t)| *b ^= t);
+}
+
+/// One data unit (16 bytes or more; a last partial block by ciphertext
+/// stealing) in place, `unit` its number.
+pub fn xts(data_key: &Block, tweak_key: &Block, data: &mut [u8], unit: u128, decrypt: bool) {
+    let mut t = unit.to_le_bytes();
+    tweak_key.encrypt(&mut t);
+    let full = data.len() / 16;
+    let rest = data.len() % 16;
+    // With stealing, the last whole block is done after the partial one.
+    let plain_blocks = if rest != 0 { full - 1 } else { full };
+    for block in data[..plain_blocks * 16].chunks_exact_mut(16) {
+        xts_block(data_key, block, &t, decrypt);
+        xts_next(&mut t);
+    }
+    if rest == 0 || full == 0 {
+        return;
+    }
+    let at = plain_blocks * 16;
+    let mut later = t;
+    xts_next(&mut later);
+    // Encryption: the whole block with this tweak, the partial with the
+    // next; decryption the other way round.
+    let (first, second) = if decrypt { (later, t) } else { (t, later) };
+    let mut cc: [u8; 16] = data[at..at + 16].try_into().unwrap_or([0; 16]);
+    xts_block(data_key, &mut cc, &first, decrypt);
+    let tail: Vec<u8> = data[at + 16..].to_vec();
+    let mut pp = cc;
+    pp[..rest].copy_from_slice(&tail);
+    data[at + 16..].copy_from_slice(&cc[..rest]);
+    xts_block(data_key, &mut pp, &second, decrypt);
+    data[at..at + 16].copy_from_slice(&pp);
 }
 
 /// Whether two tags are the same, in time that does not depend on where

@@ -1,7 +1,9 @@
 //! The ciphers against their published test vectors: FIPS 197, SP 800-38A
 //! (ECB, CBC, CFB8, CFB128), SP 800-38D's GCM test cases, SP 800-38C's CCM
 //! examples, DES's classic vector, SP 800-67's triple DES example, RFC
-//! 2268 (RC2) and RC4.
+//! 2268 (RC2) and RC4; RFC 4493 and SP 800-38B (CMAC), NIST's GCM vectors
+//! (GMAC), RFC 3394 (key wrap), IEEE 1619 (XTS-AES) and OpenSSL's DESX
+//! vector (which Windows gives too).
 
 use super::*;
 
@@ -176,4 +178,129 @@ fn rc4_goes_on_across_calls() {
     rc4.apply(&mut a);
     rc4.apply(&mut b);
     assert_eq!(hex(&a) + &hex(&b), "bbf316e8d940af0ad3");
+}
+
+// ---- #1638: CMAC, GMAC, key wrap, XTS-AES, DESX ----
+
+const M64: &str = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710";
+
+fn cmac_hex(key: &str, data: &[u8]) -> String {
+    let mut c = Cmac::new(Block::aes(&unhex(key)).unwrap());
+    c.update(data);
+    hex(&c.finish())
+}
+
+#[test]
+fn cmac_is_rfc_4493s_and_sp_800_38bs() {
+    let m = unhex(M64);
+    // RFC 4493 4 (AES-128), SP 800-38B D.2 and D.3 (AES-192, AES-256).
+    let k128 = "2b7e151628aed2a6abf7158809cf4f3c";
+    assert_eq!(cmac_hex(k128, &[]), "bb1d6929e95937287fa37d129b756746");
+    assert_eq!(cmac_hex(k128, &m[..16]), "070a16b46b4d4144f79bdd9dd04a287c");
+    assert_eq!(cmac_hex(k128, &m[..40]), "dfa66747de9ae63030ca32611497c827");
+    assert_eq!(cmac_hex(k128, &m), "51f0bebf7e3b9d92fc49741779363cfe");
+    let k192 = "8e73b0f7da0e6452c810f32b809079e562f8ead2522c6b7b";
+    assert_eq!(cmac_hex(k192, &[]), "d17ddf46adaacde531cac483de7a9367");
+    assert_eq!(cmac_hex(k192, &m[..40]), "8a1de5be2eb31aad089a82e6ee908b0e");
+    let k256 = "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4";
+    assert_eq!(cmac_hex(k256, &[]), "028962f61b7bf89efc6b551f4667d983");
+    assert_eq!(cmac_hex(k256, &m), "e1992190549f6ed5696a2c056c315410");
+    // In pieces (a whole block held back until more comes), and again
+    // after a finish.
+    let mut c = Cmac::new(Block::aes(&unhex(k128)).unwrap());
+    for piece in [&m[..5], &m[5..16], &m[16..16], &m[16..32], &m[32..40]] {
+        c.update(piece);
+    }
+    assert_eq!(hex(&c.finish()), "dfa66747de9ae63030ca32611497c827");
+    c.update(&m[..16]);
+    assert_eq!(hex(&c.finish()), "070a16b46b4d4144f79bdd9dd04a287c");
+    assert_eq!(hex(&c.finish()), "bb1d6929e95937287fa37d129b756746");
+}
+
+#[test]
+fn gmac_is_gcm_with_no_plaintext() {
+    // NIST's gcmEncryptExtIV128 (PTlen 0, AADlen 128, count 0).
+    let cipher = Block::aes(&unhex("77be63708971c4e240d1cb79e8d77feb")).unwrap();
+    let tag = gmac(&cipher, &unhex("e0e00f19fed7ba0136a797f3"), &unhex("7a43ec1d9c0a5a78a0b16533a6213cab"));
+    assert_eq!(hex(&tag), "209fcc8d3675ed938e9c7166709dd946");
+}
+
+fn ecb_wrap(kek: &str, key: &str) -> String {
+    let kek = Block::aes(&unhex(kek)).unwrap();
+    hex(&wrap(|b| kek.encrypt(b), &unhex(key)).unwrap().data)
+}
+
+#[test]
+fn key_wrap_is_rfc_3394s() {
+    let kek = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+    let key = "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f";
+    let cases = [
+        (32, 32, "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5"),
+        (48, 32, "96778b25ae6ca435f92b5b97c050aed2468ab8a17ad84e5d"),
+        (64, 32, "64e8c3f9ce0f5ba263e9777905818a2a93c8191e7d6e8ae7"),
+        (48, 48, "031d33264e15d33268f24ec260743edce1c6c7ddee725a936ba814915c6762d2"),
+        (64, 48, "a8f9bc1612c68b3ff6e6f4fbe30e71e4769c8b80a32cb8958cd5d17d6b254da1"),
+        (64, 64, "28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21"),
+    ];
+    for (kek_hex, key_hex, wrapped) in cases {
+        let (kek, key) = (&kek[..kek_hex], &key[..key_hex]);
+        assert_eq!(ecb_wrap(kek, key), wrapped, "{kek} {key}");
+        let block = Block::aes(&unhex(kek)).unwrap();
+        let back = unwrap(|b| block.decrypt(b), &unhex(wrapped)).unwrap();
+        assert_eq!(hex(&back.data), key);
+    }
+    // A changed byte: no key; lengths no wrapped key has: None.
+    let block = Block::aes(&unhex(&kek[..32])).unwrap();
+    let mut bad = unhex("1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe6");
+    assert!(unwrap(|b| block.decrypt(b), &bad).unwrap().data.is_empty());
+    bad.pop();
+    assert!(unwrap(|b| block.decrypt(b), &bad).is_none());
+    assert!(unwrap(|b| block.decrypt(b), &[0; 8]).is_none());
+    assert!(wrap(|b| block.encrypt(b), &[0; 5]).is_none());
+    // One block (a DES key) goes through the six rounds too, as Windows wraps it.
+    assert_eq!(ecb_wrap(&kek[..32], "133457799bbcdff1"), "f0d6079988bcf057af7fec57f155a13a");
+}
+
+fn xts_hex(key: &str, unit: u128, plain: &str) -> String {
+    let key = unhex(key);
+    let (k1, k2) = (Block::aes(&key[..key.len() / 2]).unwrap(), Block::aes(&key[key.len() / 2..]).unwrap());
+    let mut data = unhex(plain);
+    xts(&k1, &k2, &mut data, unit, false);
+    let out = hex(&data);
+    xts(&k1, &k2, &mut data, unit, true);
+    assert_eq!(hex(&data), plain);
+    out
+}
+
+#[test]
+fn xts_is_ieee_1619s() {
+    // Vectors 1 and 2, and 15 (ciphertext stealing, 17 bytes).
+    assert_eq!(xts_hex(&"00".repeat(32), 0, &"00".repeat(32)), "917cf69ebd68b2ec9b9fe9a3eadda692cd43d2f59598ed858c02c2652fbf922e");
+    assert_eq!(
+        xts_hex(&("11".repeat(16) + &"22".repeat(16)), 0x33_3333_3333, &"44".repeat(32)),
+        "c454185e6a16936e39334038acef838bfb186fff7480adc4289382ecd6d394f0"
+    );
+    let k15 = "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0";
+    assert_eq!(xts_hex(k15, 0x12_3456_789a, "000102030405060708090a0b0c0d0e0f10"), "6c1625db4671522d3d7599601de7ca09ed");
+    // Other partial lengths go back to their plaintext.
+    for n in [18, 31, 33, 47] {
+        let plain: String = (0..n).map(|i: u8| format!("{i:02x}")).collect();
+        xts_hex(k15, 7, &plain);
+    }
+}
+
+#[test]
+fn desx_whitens_around_des() {
+    // The DES key alone with zero whitening keys is DES.
+    let desx = |key: &str| Block::desx(&unhex(key));
+    assert_eq!(ecb_hex(&desx("133457799bbcdff100000000000000000000000000000000"), "0123456789abcdef"), "85e813540f0ab405");
+    // The second 8 bytes XOR the plaintext, the third the ciphertext.
+    assert_eq!(ecb_hex(&desx("133457799bbcdff10000000000000000ffffffffffffffff"), "0123456789abcdef"), "7a17ecabf0f54bfa");
+    assert_eq!(ecb_hex(&desx("133457799bbcdff1ffffffffffffffff0000000000000000"), "0123456789abcdef"), "4ab65b3d4b061518");
+    // OpenSSL's DESX-CBC vector (Windows' bytes too).
+    let cipher = desx("0123456789abcdeff1e0d3c2b5a49786fedcba9876543210");
+    let mut data = unhex("37363534333231204e6f77206973207468652074696d6520666f722000000000");
+    let mut iv = unhex("fedcba9876543210");
+    cbc(&cipher, &mut data, &mut iv, false);
+    assert_eq!(hex(&data), "846b2914851e9a2954732f8aa0a611c115cdc2d7951b1053a63c5e03b21aa3c4");
 }

@@ -6,9 +6,12 @@
 //! Aes, TripleDES, DES, RC2, AesGcm, AesCcm, Rfc2898DeriveBytes and
 //! SP800108HmacCounterKdf go through them. Encryption is `cng_crypt`,
 //! HMAC hash objects `cng_hmac`; the ciphers are `cng_cipher`, the KDFs
-//! `cng_kdf`. Every status, size and layout here is what Windows 11
-//! answered in scripts/windows-oracle/bcrypt1611.c (testdata
-//! bcrypt1611-windows-x86.txt and -x64.txt).
+//! `cng_kdf`. #1638 added DESX, XTS-AES, the AES-CMAC and AES-GMAC
+//! providers (their hash objects `cng_hmac`'s), BCRYPT_AES_WRAP_KEY_BLOB
+//! and the TLS1_1, TLS1_2, SP800_56A_CONCAT and CAPI KDFs. Every status,
+//! size and layout here is what Windows 11 answered in
+//! scripts/windows-oracle/bcrypt1611.c (testdata bcrypt1611-windows-x86.txt
+//! and -x64.txt).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -17,7 +20,7 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
-use crate::win32::cng_cipher::{Block, Des, Gcm, Rc2, Rc4};
+use crate::win32::cng_cipher::{self, Block, Des, Gcm, Rc2, Rc4};
 use crate::win32::cng_kdf::{self, HashAlg};
 use crate::win32::{ApiContext, GuestMemory};
 
@@ -56,6 +59,12 @@ pub enum Cipher {
     Pbkdf2,
     Hkdf,
     Sp800108,
+    Desx,
+    Xts,
+    Tls11,
+    Tls12,
+    Concat,
+    CapiKdf,
 }
 
 impl Cipher {
@@ -72,6 +81,12 @@ impl Cipher {
             "PBKDF2" => Cipher::Pbkdf2,
             "HKDF" => Cipher::Hkdf,
             "SP800_108_CTR_HMAC" => Cipher::Sp800108,
+            "DESX" => Cipher::Desx,
+            "XTS-AES" => Cipher::Xts,
+            "TLS1_1_KDF" => Cipher::Tls11,
+            "TLS1_2_KDF" => Cipher::Tls12,
+            "SP800_56A_CONCAT" => Cipher::Concat,
+            "CAPI_KDF" => Cipher::CapiKdf,
             _ => return None,
         })
     }
@@ -89,22 +104,28 @@ impl Cipher {
             Cipher::Pbkdf2 => "PBKDF2",
             Cipher::Hkdf => "HKDF",
             Cipher::Sp800108 => "SP800_108_CTR_HMAC",
+            Cipher::Desx => "DESX",
+            Cipher::Xts => "XTS-AES",
+            Cipher::Tls11 => "TLS1_1_KDF",
+            Cipher::Tls12 => "TLS1_2_KDF",
+            Cipher::Concat => "SP800_56A_CONCAT",
+            Cipher::CapiKdf => "CAPI_KDF",
         }
     }
 
     pub fn is_kdf(self) -> bool {
-        matches!(self, Cipher::Pbkdf2 | Cipher::Hkdf | Cipher::Sp800108)
+        matches!(self, Cipher::Pbkdf2 | Cipher::Hkdf | Cipher::Sp800108 | Cipher::Tls11 | Cipher::Tls12 | Cipher::Concat | Cipher::CapiKdf)
     }
 
     /// A block cipher (one with chaining modes).
     pub fn is_block(self) -> bool {
-        matches!(self, Cipher::Aes | Cipher::Des | Cipher::Des3 | Cipher::Des3_112 | Cipher::Rc2)
+        matches!(self, Cipher::Aes | Cipher::Des | Cipher::Des3 | Cipher::Des3_112 | Cipher::Desx | Cipher::Rc2)
     }
 
     pub fn block_length(self) -> u32 {
         match self {
-            Cipher::Aes => 16,
-            Cipher::Des | Cipher::Des3 | Cipher::Des3_112 | Cipher::Rc2 => 8,
+            Cipher::Aes | Cipher::Xts => 16,
+            Cipher::Des | Cipher::Des3 | Cipher::Des3_112 | Cipher::Desx | Cipher::Rc2 => 8,
             _ => 1,
         }
     }
@@ -114,7 +135,8 @@ impl Cipher {
         match self {
             Cipher::Aes => [128, 256, 64],
             Cipher::Des => [64, 64, 0],
-            Cipher::Des3 => [192, 192, 0],
+            Cipher::Des3 | Cipher::Desx => [192, 192, 0],
+            Cipher::Xts => [256, 512, 128],
             Cipher::Des3_112 => [128, 128, 0],
             Cipher::Rc2 => [16, 128, 8],
             Cipher::Rc4 => [8, 512, 8],
@@ -134,6 +156,8 @@ impl Cipher {
             Cipher::Rc2 => (0x17A, 0x19E),
             Cipher::Rc4 => (0x27A, 0x28E),
             Cipher::ChaCha => (0x9A, 0xA6),
+            Cipher::Desx => (0x222, 0x23E),
+            Cipher::Xts => (0x46A, 0x49E),
             _ => (0x26A, 0x2BE),
         };
         if x64 { x64v } else { x86 }
@@ -186,6 +210,41 @@ impl Mode {
 pub enum Alg {
     Cipher(Cipher, Mode),
     Hmac(HashAlg),
+    Mac(MacAlg),
+}
+
+/// The MACs on AES, hash providers keyed with an AES key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MacAlg {
+    Cmac,
+    Gmac,
+}
+
+impl MacAlg {
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "AES-CMAC" => Some(MacAlg::Cmac),
+            "AES-GMAC" => Some(MacAlg::Gmac),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MacAlg::Cmac => "AES-CMAC",
+            MacAlg::Gmac => "AES-GMAC",
+        }
+    }
+
+    /// ObjectLength in a 32- and a 64-bit process.
+    fn object_length(self, x64: bool) -> u32 {
+        match (self, x64) {
+            (MacAlg::Cmac, false) => 0x2D6,
+            (MacAlg::Cmac, true) => 0x326,
+            (MacAlg::Gmac, false) => 0xB46,
+            (MacAlg::Gmac, true) => 0xB66,
+        }
+    }
 }
 
 /// A provider handle's algorithm; pseudo-handles cannot be changed.
@@ -209,6 +268,8 @@ pub fn pseudo(handle: u32) -> Option<Alg> {
         0xB1 => Some(Alg::Hmac(HashAlg::Sha256)),
         0xC1 => Some(Alg::Hmac(HashAlg::Sha384)),
         0xD1 => Some(Alg::Hmac(HashAlg::Sha512)),
+        0x101 => Some(Alg::Mac(MacAlg::Cmac)),
+        0x111 => Some(Alg::Mac(MacAlg::Gmac)),
         0x141 => cipher(Des3, Mode::Cbc),
         0x151 => cipher(Des3, Mode::Ecb),
         0x161 => cipher(Des3, Mode::Cfb),
@@ -223,11 +284,19 @@ pub fn pseudo(handle: u32) -> Option<Alg> {
         0x1F1 => cipher(Des, Mode::Cbc),
         0x201 => cipher(Des, Mode::Ecb),
         0x211 => cipher(Des, Mode::Cfb),
+        0x221 => cipher(Desx, Mode::Cbc),
+        0x231 => cipher(Desx, Mode::Ecb),
+        0x241 => cipher(Desx, Mode::Cfb),
         0x251 => cipher(Rc2, Mode::Cbc),
         0x261 => cipher(Rc2, Mode::Ecb),
         0x271 => cipher(Rc2, Mode::Cfb),
+        0x321 => cipher(CapiKdf, Mode::None),
         0x331 => cipher(Pbkdf2, Mode::None),
         0x341 => cipher(Sp800108, Mode::None),
+        0x351 => cipher(Concat, Mode::None),
+        0x361 => cipher(Tls11, Mode::None),
+        0x371 => cipher(Tls12, Mode::None),
+        0x381 => cipher(Xts, Mode::None),
         0x391 => cipher(Hkdf, Mode::None),
         0x3A1 => cipher(ChaCha, Mode::None),
         _ => None,
@@ -257,7 +326,10 @@ pub struct Key {
     /// leaves it as a given one is left.
     pub iv: Vec<u8>,
     pub block: Option<Block>,
-    /// CFB's segment (MessageBlockLength): 1 or the block length.
+    /// XTS-AES's tweak key (the key's second half).
+    pub tweak: Option<Block>,
+    /// CFB's segment (MessageBlockLength): 1 or the block length; XTS-AES's
+    /// data unit (0 until set).
     pub segment: u32,
     /// RC2's effective key length, in bits.
     pub effective: u32,
@@ -278,6 +350,9 @@ impl Key {
             Cipher::Des if n >= 8 => secret[..8].to_vec(),
             Cipher::Des3 if n >= 24 => secret[..24].to_vec(),
             Cipher::Des3_112 if n >= 16 => secret[..16].to_vec(),
+            Cipher::Desx if n >= 24 => secret[..24].to_vec(),
+            // Two AES keys: 32 or 48 bytes, or the first 64 of more.
+            Cipher::Xts if n == 32 || n == 48 || n >= 64 => secret[..n.min(64)].to_vec(),
             Cipher::Rc2 if n >= 2 => secret[..n.min(16)].to_vec(),
             Cipher::Rc4 if n >= 1 => secret[..n.min(64)].to_vec(),
             Cipher::ChaCha if n >= 32 => secret[..32].to_vec(),
@@ -289,6 +364,7 @@ impl Key {
             mode,
             iv: vec![0; cipher.block_length() as usize],
             block: None,
+            tweak: None,
             segment: 1,
             effective,
             rc4: None,
@@ -296,7 +372,7 @@ impl Key {
             hkdf: Hkdf::default(),
             secret,
         };
-        key.segment = if matches!(mode, Mode::Ecb | Mode::Cbc) { cipher.block_length() } else { 1 };
+        key.segment = default_segment(cipher, mode);
         key.schedule();
         Some(key)
     }
@@ -310,9 +386,12 @@ impl Key {
             Cipher::Des => Some(Block::Des(Des::new(s))),
             Cipher::Des3 => Some(Block::Des3(Box::new([Des::new(&s[..8]), Des::new(&s[8..16]), Des::new(&s[16..24])]))),
             Cipher::Des3_112 => Some(Block::Des3(Box::new([Des::new(&s[..8]), Des::new(&s[8..16]), Des::new(&s[..8])]))),
+            Cipher::Desx => Some(Block::desx(s)),
             Cipher::Rc2 => Some(Block::Rc2(Rc2::new(s, self.effective))),
+            Cipher::Xts => Block::aes(&s[..s.len() / 2]),
             _ => None,
         };
+        self.tweak = if self.cipher == Cipher::Xts { Block::aes(&s[s.len() / 2..]) } else { None };
         self.rc4 = (self.cipher == Cipher::Rc4).then(|| Rc4::new(s));
     }
 
@@ -323,19 +402,50 @@ impl Key {
             Cipher::Des3 => 168,
             Cipher::Des3_112 => 112,
             Cipher::Des => 56,
+            // DES's 56 bits and the two whitening keys'.
+            Cipher::Desx => 184,
             Cipher::Rc2 => self.effective,
+            // One of the two AES keys.
+            Cipher::Xts => self.secret.len() as u32 * 4,
             _ => self.hkdf.prk.as_ref().unwrap_or(&self.secret).len() as u32 * 8,
         }
     }
 }
 
-/// A hash object made here: an HMAC, or a reusable plain hash.
+/// MessageBlockLength of a mode's keys at first: ECB's and CBC's the
+/// block, CFB's 1 byte, XTS-AES's 0 (none: it must be set).
+fn default_segment(cipher: Cipher, mode: Mode) -> u32 {
+    match (cipher, mode) {
+        (Cipher::Xts, _) => 0,
+        (_, Mode::Ecb | Mode::Cbc) => cipher.block_length(),
+        _ => 1,
+    }
+}
+
+/// A hash object made here: an HMAC, a reusable plain hash or an AES MAC.
 #[derive(Clone, Debug)]
 pub struct HashObject {
     pub alg: HashAlg,
     /// None: a plain hash (no key).
     pub hmac: Option<cng_kdf::Hmac>,
     pub plain: Option<cng_kdf::Digest>,
+    /// AES-CMAC's or AES-GMAC's state (`alg` unused).
+    pub mac: Option<crate::win32::cng_hmac::MacState>,
+}
+
+impl HashObject {
+    pub fn name(&self) -> &'static str {
+        self.mac.as_ref().map_or(self.alg.name(), |m| m.alg().name())
+    }
+
+    /// HashDigestLength: the MACs' 16 bytes.
+    pub fn size(&self) -> usize {
+        if self.mac.is_some() {
+            16
+        } else {
+            self.alg.size()
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -457,14 +567,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 /// hash with BCRYPT_ALG_HANDLE_HMAC_FLAG; other names are `cryptapi`'s.
 fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
     let name = wide_z(memory, args[1]);
-    // The names' case matters ("aes", "sha256": STATUS_NOT_SUPPORTED).
+    // The names' case matters ("aes", "sha256", "aes-cmac": STATUS_NOT_SUPPORTED).
     let upper = name.to_ascii_uppercase();
-    if upper != name && (Cipher::from_name(&upper).is_some() || HashAlg::from_name(&name).is_some()) {
+    if upper != name && (Cipher::from_name(&upper).is_some() || MacAlg::from_name(&upper).is_some() || HashAlg::from_name(&name).is_some()) {
         return Some(STATUS_NOT_SUPPORTED);
     }
-    let alg = match (Cipher::from_name(&name), HashAlg::from_name(&name)) {
-        (Some(c), _) => Alg::Cipher(c, if c.is_block() { Mode::Cbc } else { Mode::None }),
-        (None, Some(h)) if args[3] & HMAC_FLAG != 0 => Alg::Hmac(h),
+    let alg = match (Cipher::from_name(&name), MacAlg::from_name(&name), HashAlg::from_name(&name)) {
+        (Some(c), _, _) => Alg::Cipher(c, if c.is_block() { Mode::Cbc } else { Mode::None }),
+        // BCRYPT_ALG_HANDLE_HMAC_FLAG or not.
+        (None, Some(m), _) => Alg::Mac(m),
+        (None, None, Some(h)) if args[3] & HMAC_FLAG != 0 => Alg::Hmac(h),
         _ => return None,
     };
     if args[0] == 0 {
@@ -489,20 +601,26 @@ fn property(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32, name: &str)
             "KeyStrength" => dwords(&[key.strength()]),
             "MessageBlockLength" if !c.is_kdf() => dwords(&[key.segment]),
             "AlgorithmName" => wide_bytes(c.name()),
-            "IV" if c.is_block() => key.iv.clone(),
+            "IV" if c.is_block() || c == Cipher::Xts => key.iv.clone(),
             _ => return Some(Err(STATUS_NOT_SUPPORTED)),
         };
         return Some(Ok(value));
     }
     if let Some(hash) = ctx.shared.borrow().ext.get::<CngState>().hashes.get(&handle) {
         return Some(match name {
-            "AlgorithmName" => Ok(wide_bytes(hash.alg.name())),
-            "HashDigestLength" => Ok(dwords(&[hash.alg.size() as u32])),
+            "AlgorithmName" => Ok(wide_bytes(hash.name())),
+            "HashDigestLength" => Ok(dwords(&[hash.size() as u32])),
             _ => Err(STATUS_NOT_SUPPORTED),
         });
     }
     let p = provider(ctx, handle)?;
     Some(Ok(match p.alg {
+        Alg::Mac(m) => match name {
+            "ObjectLength" => dwords(&[m.object_length(x64)]),
+            "AlgorithmName" => wide_bytes(m.name()),
+            "HashDigestLength" | "HashBlockLength" => dwords(&[16]),
+            _ => return Some(Err(STATUS_NOT_SUPPORTED)),
+        },
         Alg::Hmac(h) => match name {
             "ObjectLength" => dwords(&[if x64 { 0x1A6 } else { 0x16E }]),
             "AlgorithmName" => wide_bytes(h.name()),
@@ -517,7 +635,7 @@ fn property(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32, name: &str)
             _ if c.is_kdf() => return Some(Err(STATUS_NOT_SUPPORTED)),
             "BlockLength" | "BlockSizeList" => dwords(&[c.block_length()]),
             "ChainingMode" => wide_bytes(mode.name()),
-            "MessageBlockLength" => dwords(&[if matches!(mode, Mode::Ecb | Mode::Cbc) { c.block_length() } else { 1 }]),
+            "MessageBlockLength" => dwords(&[default_segment(c, mode)]),
             "AuthTagLength" => match (c, mode) {
                 (Cipher::Aes, Mode::Gcm) => dwords(&[12, 16, 1]),
                 (Cipher::Aes, Mode::Ccm) => dwords(&[4, 16, 2]),
@@ -568,7 +686,7 @@ fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
                 Some(mode) if mode.is_aead() && k.cipher != Cipher::Aes => STATUS_NOT_SUPPORTED,
                 Some(mode) => {
                     k.mode = mode;
-                    k.segment = if matches!(mode, Mode::Ecb | Mode::Cbc) { k.cipher.block_length() } else { 1 };
+                    k.segment = default_segment(k.cipher, mode);
                     k.chain = None;
                     STATUS_SUCCESS
                 }
@@ -576,6 +694,15 @@ fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
             },
             "MessageBlockLength" if k.cipher.is_block() && k.mode == Mode::Cfb => match dword(memory) {
                 Some(v) if v == 1 || v == k.cipher.block_length() => {
+                    k.segment = v;
+                    STATUS_SUCCESS
+                }
+                _ => STATUS_INVALID_PARAMETER,
+            },
+            // XTS-AES's data unit: whole blocks (16, 32, 4096 and 16 MiB
+            // taken; 0, 15, 17 and 20 refused).
+            "MessageBlockLength" if k.cipher == Cipher::Xts => match dword(memory) {
+                Some(v) if v >= 16 && v % 16 == 0 => {
                     k.segment = v;
                     STATUS_SUCCESS
                 }
@@ -629,6 +756,9 @@ fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
         if status == STATUS_SUCCESS {
             with_key(ctx, args[0], |slot| *slot = k);
         }
+        return status;
+    }
+    if let Some(status) = crate::win32::cng_hmac::set_property(ctx, memory, args[0], &name, va, len) {
         return status;
     }
     let Some(p) = provider(ctx, args[0]) else {
@@ -694,6 +824,10 @@ fn object_fits(memory: &dyn GuestMemory, c: Cipher, m: Mode, object: u32, size: 
 /// (algorithm, &key, object, object size, secret, secret size, flags)
 fn generate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let Some((c, m, effective, _)) = cipher_of(ctx, args[0]) else {
+        // A MAC's key is its hash object's secret.
+        if let Some(Provider { alg: Alg::Mac(_), .. }) = provider(ctx, args[0]) {
+            return STATUS_NOT_SUPPORTED;
+        }
         return STATUS_INVALID_HANDLE;
     };
     if args[6] != 0 || args[1] == 0 {
@@ -719,7 +853,8 @@ fn opaque_blob(key: &Key) -> Vec<u8> {
     blob
 }
 
-const CIPHERS: [Cipher; 10] = [
+/// The ciphers in their order in `Cipher` (an opaque blob's numbers).
+const CIPHERS: [Cipher; 16] = [
     Cipher::Aes,
     Cipher::Des,
     Cipher::Des3,
@@ -730,7 +865,71 @@ const CIPHERS: [Cipher; 10] = [
     Cipher::Pbkdf2,
     Cipher::Hkdf,
     Cipher::Sp800108,
+    Cipher::Desx,
+    Cipher::Xts,
+    Cipher::Tls11,
+    Cipher::Tls12,
+    Cipher::Concat,
+    Cipher::CapiKdf,
 ];
+
+/// The key-encryption key of BCRYPT_AES_WRAP_KEY_BLOB: an AES or XTS-AES
+/// key (others STATUS_INVALID_HANDLE).
+fn kek(ctx: &ApiContext, handle: u32) -> Option<Key> {
+    key(ctx, handle).filter(|k| matches!(k.cipher, Cipher::Aes | Cipher::Xts))
+}
+
+/// Each of the wrap's 16-byte steps through the key-encryption key's own
+/// mode from a zero IV, as Windows does it: CBC (RFC 3394's AES) or CFB;
+/// ECB, GCM, CCM and XTS-AES keys STATUS_INVALID_PARAMETER.
+fn wrap_mode(kek: &Key) -> Option<(&Block, Mode, usize)> {
+    match (kek.cipher, kek.mode) {
+        (Cipher::Aes, m @ (Mode::Cbc | Mode::Cfb)) => Some((kek.block.as_ref()?, m, kek.segment.max(1) as usize)),
+        _ => None,
+    }
+}
+
+fn wrap_step(cipher: &Block, mode: Mode, segment: usize, block: &mut [u8; 16], decrypt: bool) {
+    let mut iv = [0u8; 16];
+    crate::win32::cng_crypt::run_mode(cipher, mode, segment, block, &mut iv, decrypt);
+}
+
+/// The key a BCRYPT_AES_WRAP_KEY_BLOB unwraps to; the DES ciphers take only
+/// their own size (DES refused 16 bytes).
+fn unwrapped_key(c: Cipher, m: Mode, secret: &[u8], effective: u32) -> Option<Key> {
+    let exact = match c {
+        Cipher::Des => Some(8),
+        Cipher::Des3 | Cipher::Desx => Some(24),
+        Cipher::Des3_112 => Some(16),
+        _ => None,
+    };
+    if exact.is_some_and(|n| n != secret.len()) {
+        return None;
+    }
+    Key::new(c, m, secret, effective)
+}
+
+/// BCryptImportKey of a BCRYPT_AES_WRAP_KEY_BLOB with (KEK handle, blob):
+/// the status, the key; the KEK left the IV its last step took.
+fn import_wrapped(ctx: &ApiContext, c: Cipher, m: Mode, effective: u32, kek_handle: u32, blob: &[u8]) -> Result<Key, u32> {
+    let Some(kek) = kek(ctx, kek_handle) else {
+        return Err(STATUS_INVALID_HANDLE);
+    };
+    if c.is_kdf() {
+        return Err(STATUS_NOT_SUPPORTED);
+    }
+    let Some((cipher, mode, segment)) = wrap_mode(&kek) else {
+        return Err(STATUS_INVALID_PARAMETER);
+    };
+    let Some(done) = cng_cipher::unwrap(|b| wrap_step(cipher, mode, segment, b, true), blob) else {
+        return Err(STATUS_INVALID_PARAMETER);
+    };
+    with_key(ctx, kek_handle, |k| k.iv = done.last.to_vec());
+    if done.data.is_empty() {
+        return Err(STATUS_AUTH_TAG_MISMATCH);
+    }
+    unwrapped_key(c, m, &done.data, effective).ok_or(STATUS_INVALID_PARAMETER)
+}
 const MODES: [Mode; 6] = [Mode::Ecb, Mode::Cbc, Mode::Cfb, Mode::Gcm, Mode::Ccm, Mode::None];
 
 /// (algorithm, import key, blob type, &key, object, object size, blob,
@@ -778,6 +977,10 @@ fn import(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
                 k
             })
         }
+        "Rfc3565KeyWrapBlob" => match import_wrapped(ctx, c, m, effective, args[1], &blob) {
+            Ok(key) => Some(key),
+            Err(status) => return status,
+        },
         _ => return STATUS_NOT_SUPPORTED,
     };
     match key {
@@ -792,6 +995,10 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
         return STATUS_INVALID_HANDLE;
     };
     let kind = wide_z(memory, args[2]);
+    if kind == "Rfc3565KeyWrapBlob" {
+        return export_wrapped(ctx, memory, &key, args);
+    }
+    // The other blobs take no export key (one given is not used).
     let blob = match kind.as_str() {
         "KeyDataBlob" => {
             let mut blob = dwords(&[KEY_DATA_BLOB_MAGIC, 1, key.secret.len() as u32]);
@@ -799,11 +1006,6 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
             blob
         }
         "OpaqueKeyBlob" => opaque_blob(&key),
-        // A key wrapped with another needs that key.
-        "Rfc3565KeyWrapBlob" if self::key(ctx, args[1]).is_none() => {
-            let _ = memory.write_u32(args[5], 0);
-            return STATUS_INVALID_HANDLE;
-        }
         _ => {
             let _ = memory.write_u32(args[5], 0);
             return STATUS_NOT_SUPPORTED;
@@ -823,6 +1025,47 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     STATUS_SUCCESS
 }
 
+/// BCRYPT_AES_WRAP_KEY_BLOB: the key wrapped by the export key (RFC 3394
+/// through the KEK's mode), its size written first; the KEK left the IV
+/// its last step gave.
+fn export_wrapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: &Key, args: &[u32]) -> u32 {
+    let fail = |memory: &mut dyn GuestMemory, status: u32| {
+        let _ = memory.write_u32(args[5], 0);
+        status
+    };
+    let Some(kek) = kek(ctx, args[1]) else {
+        return fail(memory, STATUS_INVALID_HANDLE);
+    };
+    if key.cipher.is_kdf() {
+        return fail(memory, STATUS_NOT_SUPPORTED);
+    }
+    // A 5-byte RC4 key: STATUS_INVALID_HANDLE (OTW: any key not whole
+    // 8-byte blocks).
+    if key.secret.len() % 8 != 0 {
+        return fail(memory, STATUS_INVALID_HANDLE);
+    }
+    if args[5] == 0 {
+        return STATUS_INVALID_PARAMETER;
+    }
+    let size = key.secret.len() as u32 + 8;
+    let _ = memory.write_u32(args[5], size);
+    if args[3] == 0 {
+        return STATUS_SUCCESS;
+    }
+    if args[4] < size {
+        return STATUS_BUFFER_TOO_SMALL;
+    }
+    let Some((cipher, mode, segment)) = wrap_mode(&kek) else {
+        return STATUS_INVALID_PARAMETER;
+    };
+    let Some(done) = cng_cipher::wrap(|b| wrap_step(cipher, mode, segment, b, false), &key.secret) else {
+        return STATUS_INVALID_PARAMETER;
+    };
+    with_key(ctx, args[1], |k| k.iv = done.last.to_vec());
+    let _ = memory.write_bytes(args[3], &done.data);
+    STATUS_SUCCESS
+}
+
 /// (key, &copy, object, object size, flags): its state too.
 fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let Some(key) = key(ctx, args[0]) else {
@@ -839,6 +1082,13 @@ fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u3
 
 /// KDF_* parameter types.
 const KDF_HASH_ALGORITHM: u32 = 0;
+const KDF_TLS_PRF_LABEL: u32 = 4;
+const KDF_TLS_PRF_SEED: u32 = 5;
+const KDF_ALGORITHMID: u32 = 8;
+const KDF_PARTYUINFO: u32 = 9;
+const KDF_PARTYVINFO: u32 = 10;
+const KDF_SUPPPUBINFO: u32 = 11;
+const KDF_SUPPPRIVINFO: u32 = 12;
 const KDF_LABEL: u32 = 13;
 const KDF_CONTEXT: u32 = 14;
 const KDF_SALT: u32 = 15;
@@ -918,6 +1168,53 @@ fn key_derivation(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) 
                 None => return STATUS_UNSUCCESSFUL,
             }
         }
+        // The TLS PRFs: label and seed required (either may be empty);
+        // TLS 1.2's hash too (SHA256, SHA384 or SHA512), TLS 1.0's is
+        // MD5 and SHA1 (a hash or KDF_TLS_PRF_PROTOCOL not used).
+        Cipher::Tls11 | Cipher::Tls12 => {
+            let (Some(label), Some(seed)) = (find(KDF_TLS_PRF_LABEL), find(KDF_TLS_PRF_SEED)) else {
+                return STATUS_INVALID_PARAMETER;
+            };
+            if key.cipher == Cipher::Tls11 {
+                cng_kdf::tls1_prf(&key.secret, &label, &seed, length)
+            } else {
+                let Some(name) = find(KDF_HASH_ALGORITHM) else {
+                    return STATUS_INVALID_PARAMETER;
+                };
+                match hash_named(&name) {
+                    Some(h @ (HashAlg::Sha256 | HashAlg::Sha384 | HashAlg::Sha512)) => cng_kdf::tls12_prf(h, &key.secret, &label, &seed, length),
+                    _ => return STATUS_NOT_SUPPORTED,
+                }
+            }
+        }
+        // SP 800-56A: the hash (any), AlgorithmID, PartyUInfo and PartyVInfo
+        // required (OTW: Windows refused the hash alone and the rest
+        // without the hash), SuppPubInfo and SuppPrivInfo optional; the
+        // OtherInfo their concatenation in that order.
+        Cipher::Concat => {
+            let (Some(name), Some(id), Some(u), Some(v)) = (find(KDF_HASH_ALGORITHM), find(KDF_ALGORITHMID), find(KDF_PARTYUINFO), find(KDF_PARTYVINFO)) else {
+                return STATUS_INVALID_PARAMETER;
+            };
+            let Some(hash) = hash_named(&name) else {
+                return STATUS_NOT_SUPPORTED;
+            };
+            let other = [id, u, v, find(KDF_SUPPPUBINFO).unwrap_or_default(), find(KDF_SUPPPRIVINFO).unwrap_or_default()].concat();
+            cng_kdf::concat_kdf(hash, &key.secret, &other, length)
+        }
+        // CryptDeriveKey's: the hash required; at most two hashes' bytes
+        // (more: STATUS_INVALID_PARAMETER, the size 0).
+        Cipher::CapiKdf => {
+            let Some(name) = find(KDF_HASH_ALGORITHM) else {
+                return STATUS_INVALID_PARAMETER;
+            };
+            let Some(hash) = hash_named(&name) else {
+                return STATUS_NOT_SUPPORTED;
+            };
+            match cng_kdf::capi_kdf(hash, &key.secret, length) {
+                Some(out) => out,
+                None => return fail(memory, STATUS_INVALID_PARAMETER),
+            }
+        }
         _ => {
             let hash = match find(KDF_HASH_ALGORITHM) {
                 None => HashAlg::Sha256,
@@ -954,4 +1251,4 @@ fn derive_pbkdf2(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -
 
 #[cfg(test)]
 #[path = "cng_keys_tests.rs"]
-mod tests;
+pub(crate) mod tests;

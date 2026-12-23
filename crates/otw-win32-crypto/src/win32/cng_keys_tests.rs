@@ -50,7 +50,7 @@ impl Probe {
         va
     }
 
-    fn fill(&mut self, n: u32, byte: u8) -> u32 {
+    pub fn fill(&mut self, n: u32, byte: u8) -> u32 {
         self.put(&vec![byte; n as usize])
     }
 
@@ -59,15 +59,15 @@ impl Probe {
         self.put(&bytes)
     }
 
-    fn dead(&mut self) -> u32 {
+    pub fn dead(&mut self) -> u32 {
         self.put(&0xDEADu32.to_le_bytes())
     }
 
-    fn read(&mut self, va: u32, n: u32) -> Vec<u8> {
+    pub fn read(&mut self, va: u32, n: u32) -> Vec<u8> {
         self.mem.read_bytes(va, n as usize).unwrap_or_default()
     }
 
-    fn u32_at(&mut self, va: u32) -> u32 {
+    pub fn u32_at(&mut self, va: u32) -> u32 {
         self.mem.read_u32(va).unwrap_or(0)
     }
 
@@ -75,7 +75,7 @@ impl Probe {
         dispatch_for(&self.ctx, &mut self.mem, "bcrypt.dll", name, args).unwrap().value
     }
 
-    fn emit(&mut self, line: String) {
+    pub fn emit(&mut self, line: String) {
         self.lines.push(line);
     }
 
@@ -330,7 +330,7 @@ impl Probe {
     }
 }
 
-fn both(test: impl Fn(&mut Probe), at_least: usize) {
+pub(crate) fn both(test: impl Fn(&mut Probe), at_least: usize) {
     for x64 in [false, true] {
         let mut p = Probe::new(x64);
         test(&mut p);
@@ -338,7 +338,7 @@ fn both(test: impl Fn(&mut Probe), at_least: usize) {
     }
 }
 
-fn wide_bytes(text: &str, nul: bool) -> Vec<u8> {
+pub(crate) fn wide_bytes(text: &str, nul: bool) -> Vec<u8> {
     let mut b: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
     if nul {
         b.extend_from_slice(&[0, 0]);
@@ -857,7 +857,7 @@ fn hmac_hash_objects_are_windows() {
     );
 }
 
-fn hash_param(name: &str, nul: bool) -> (u32, Vec<u8>) {
+pub(crate) fn hash_param(name: &str, nul: bool) -> (u32, Vec<u8>) {
     (0, wide_bytes(name, nul))
 }
 
@@ -1178,5 +1178,204 @@ fn a_keys_own_iv_is_windows() {
             p.prop1("h cfb after pad", k, "IV");
         },
         40,
+    );
+}
+
+// ---- #1638: the new providers' names and properties, the AES key wrap
+// blob (bcrypt1611.c rounds i and j, run 51344212567) ----
+
+impl Probe {
+    /// The probe's `exp1`: `cap` -1 for a NULL output.
+    pub fn exp1(&mut self, tag: &str, k: u32, ek: u32, kind: &str, cap: i64) {
+        if k == 0 {
+            self.emit(format!("{tag} nokey"));
+            return;
+        }
+        let n = self.wide(kind);
+        let out = self.fill(512, 0xCC);
+        let cb = self.dead();
+        let (o, olen) = if cap < 0 { (0, 0) } else { (out, cap as u32) };
+        let st = self.call("BCryptExportKey", &[k, ek, n, o, olen, cb, 0]);
+        let v = self.u32_at(cb);
+        let mut line = format!("{tag} st=0x{st:08x} cb=0x{v:x}");
+        if cap >= 0 {
+            let shown = if st == 0 && v <= cap as u32 { v } else { 0 };
+            line += &format!(" out={}", hex(&self.read(out, shown)));
+        }
+        self.emit(line);
+    }
+
+    /// The probe's `imp1`: the key imported, shown as a KeyDataBlob.
+    pub fn imp1(&mut self, tag: &str, alg: u32, ik: u32, kind: &str, blob: &str) -> u32 {
+        let blob = unhex(blob);
+        let n = self.wide(kind);
+        let bva = self.put(&blob);
+        let out = self.alloc(8);
+        let st = self.call("BCryptImportKey", &[alg, ik, n, out, 0, 0, bva, blob.len() as u32, 0]);
+        self.emit(format!("import {tag} len={} st=0x{st:08x}", blob.len()));
+        if st != 0 {
+            return 0;
+        }
+        let k = self.u32_at(out);
+        self.exp1(&format!("import {tag} kdb"), k, 0, "KeyDataBlob", 512);
+        k
+    }
+}
+
+#[test]
+fn the_new_pseudo_handles_are_windows() {
+    let handles: HashMap<&str, u32> = X64
+        .lines()
+        .filter_map(|l| l.strip_prefix("handle "))
+        .filter_map(|l| l.split_once(" 0x"))
+        .map(|(name, value)| (name, u32::from_str_radix(value, 16).unwrap()))
+        .collect();
+    use Cipher::*;
+    for (name, alg) in [
+        ("AES_CMAC", Alg::Mac(MacAlg::Cmac)),
+        ("AES_GMAC", Alg::Mac(MacAlg::Gmac)),
+        ("SP80056A_CONCAT", Alg::Cipher(Concat, Mode::None)),
+        ("CAPI_KDF", Alg::Cipher(CapiKdf, Mode::None)),
+        ("TLS1_1_KDF", Alg::Cipher(Tls11, Mode::None)),
+        ("TLS1_2_KDF", Alg::Cipher(Tls12, Mode::None)),
+        ("XTS_AES", Alg::Cipher(Xts, Mode::None)),
+    ] {
+        assert_eq!(pseudo(handles[name]), Some(alg), "{name}");
+    }
+    // DESX's (no BCRYPT_DESX_*_ALG_HANDLE in bcrypt.h): 0x221, 0x231, 0x241.
+    assert_eq!(pseudo(0x231), Some(Alg::Cipher(Desx, Mode::Ecb)));
+}
+
+#[test]
+fn the_new_providers_are_windows() {
+    both(
+        |p| {
+            for name in ["AES-CMAC", "AES-GMAC", "TLS1_1_KDF", "TLS1_2_KDF", "SP800_56A_CONCAT", "CAPI_KDF", "aes-cmac", "Aes-Gmac", "tls1_2_kdf"] {
+                let n = p.wide(name);
+                let out = p.alloc(8);
+                let st = p.call("BCryptOpenAlgorithmProvider", &[out, n, 0, 0]);
+                p.emit(format!("open {name} st=0x{st:08x}"));
+                if st == 0 && !name.chars().any(|c| c.is_ascii_lowercase()) {
+                    let a = p.u32_at(out);
+                    p.props(name, a);
+                }
+            }
+            let n = p.wide("AES-CMAC");
+            let out = p.alloc(8);
+            let st = p.call("BCryptOpenAlgorithmProvider", &[out, n, 0, HMAC_FLAG]);
+            p.emit(format!("open AES-CMAC hmacflag st=0x{st:08x}"));
+        },
+        100,
+    );
+}
+
+const WRAPPED: &str = "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5";
+
+#[test]
+fn an_ecb_key_cannot_wrap() {
+    // Round i: its key-encryption keys are ECB keys.
+    both(
+        |p| {
+            let kek = p.mk("i kek128", 0x1B1, "000102030405060708090a0b0c0d0e0f");
+            let kek256 = p.mk("i kek256", 0x1B1, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+            let k = p.mk("i wk16", 0x1A1, "00112233445566778899aabbccddeeff");
+            let k24 = p.mk("i wk24", 0x1A1, "00112233445566778899aabbccddeeff0001020304050607");
+            let k32 = p.mk("i wk32", 0x1A1, "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f");
+            p.exp1("i wrap q", k, kek, "Rfc3565KeyWrapBlob", -1);
+            p.exp1("i wrap", k, kek, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("i wrap short", k, kek, "Rfc3565KeyWrapBlob", 23);
+            p.exp1("i wrap 16by256", k, kek256, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("i wrap 24by256", k24, kek256, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("i wrap 32by256", k32, kek256, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("i wrap self", kek, kek, "Rfc3565KeyWrapBlob", 512);
+            // KeyDataBlob takes no export key: one given is not used.
+            p.exp1("i wrap kdb withkey", k, kek, "KeyDataBlob", 512);
+            let gcm = p.mk("i kekgcm", 0x1E1, "000102030405060708090a0b0c0d0e0f");
+            p.exp1("i wrap kekgcm", k, gcm, "Rfc3565KeyWrapBlob", 512);
+            let des3 = p.mk("i kek3des", 0x151, "0123456789abcdef23456789abcdef01456789abcdef0123");
+            p.exp1("i wrap kek3des", k, des3, "Rfc3565KeyWrapBlob", 512);
+            let des = p.mk("i wkdes", 0x1F1, "133457799bbcdff1");
+            p.exp1("i wrap des", des, kek, "Rfc3565KeyWrapBlob", 512);
+            let rc4 = p.mk("i wkrc4", 0x71, "4b65794b65");
+            p.exp1("i wrap rc4", rc4, kek, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("i wrap rc4 kdb", rc4, 0, "KeyDataBlob", 512);
+            p.imp1("i unwrap", 0x1B1, kek, "Rfc3565KeyWrapBlob", WRAPPED);
+            p.imp1("i unwrap nokek", 0x1B1, 0, "Rfc3565KeyWrapBlob", WRAPPED);
+            p.imp1("i unwrap kek3des", 0x1B1, des3, "Rfc3565KeyWrapBlob", WRAPPED);
+            p.imp1("i unwrap 23", 0x1B1, kek, "Rfc3565KeyWrapBlob", &WRAPPED[..46]);
+            p.imp1("i kdb withkey", 0x1B1, kek, "KeyDataBlob", "4b44424d010000001000000000112233445566778899aabbccddeeff");
+        },
+        25,
+    );
+}
+
+#[test]
+fn a_cbc_or_cfb_key_wraps_through_its_mode() {
+    // Round j: a CBC key wraps as RFC 3394 does (its steps' IV zeros),
+    // a CFB key through CFB8; the KEK is left the last step's IV.
+    both(
+        |p| {
+            let cbc = p.mk("j kekcbc", 0x1A1, "000102030405060708090a0b0c0d0e0f");
+            let cfb = p.mk("j kekcfb", 0x1C1, "000102030405060708090a0b0c0d0e0f");
+            let a = p.open("AES");
+            let named = p.mk("j keknamed", a, "000102030405060708090a0b0c0d0e0f");
+            let b = p.open("AES");
+            p.setmode("j named ECB", b, "ChainingModeECB", true);
+            let ecbn = p.mk("j kekecbnamed", b, "000102030405060708090a0b0c0d0e0f");
+            let cbc256 = p.mk("j kekcbc256", 0x1A1, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+            let k = p.mk("j wk16", 0x1B1, "00112233445566778899aabbccddeeff");
+            let k24 = p.mk("j wk24", 0x1A1, "00112233445566778899aabbccddeeff0001020304050607");
+            let k32 = p.mk("j wk32", 0x1E1, "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f");
+            p.exp1("j wrap cfb", k, cfb, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("j wrap named", k, named, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("j wrap ecbnamed", k, ecbn, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("j wrap q", k, cbc, "Rfc3565KeyWrapBlob", -1);
+            p.exp1("j wrap", k, cbc, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("j wrap exact", k, cbc, "Rfc3565KeyWrapBlob", 24);
+            p.exp1("j wrap short", k, cbc, "Rfc3565KeyWrapBlob", 23);
+            p.exp1("j wrap 16by256", k, cbc256, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("j wrap 24by256", k24, cbc256, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("j wrap 32by256", k32, cbc256, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("j wrap self", cbc, cbc, "Rfc3565KeyWrapBlob", 512);
+            p.prop1("j kekcbc after", cbc, "IV");
+            for (tag, alg, key) in [
+                ("j wkdes", 0x1F1, "133457799bbcdff1"),
+                ("j wk3des", 0x141, "0123456789abcdef23456789abcdef01456789abcdef0123"),
+                ("j wk3des112", 0x171, "0123456789abcdef23456789abcdef01"),
+                ("j wkrc2", 0x251, "88bca90e90875a7f0f79c384627bafb2"),
+                ("j wkchacha", 0x3A1, "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f"),
+                ("j wkhkdf", 0x391, "00112233445566778899aabbccddeeff"),
+            ] {
+                let w = p.mk(tag, alg, key);
+                let what = &tag[4..];
+                p.exp1(&format!("j wrap {what}"), w, cbc, "Rfc3565KeyWrapBlob", 512);
+            }
+            let xts = p.mk("j wkxts", 0x381, "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f");
+            p.exp1("j wrap xts", xts, cbc, "Rfc3565KeyWrapBlob", 512);
+            p.exp1("j wrap by xts", k, xts, "Rfc3565KeyWrapBlob", 512);
+            let w = p.imp1("j unwrap", 0x1B1, cbc, "Rfc3565KeyWrapBlob", WRAPPED);
+            p.props("j unwrapped", w);
+            p.imp1("j unwrap cfb", 0x1A1, cfb, "Rfc3565KeyWrapBlob", WRAPPED);
+            p.imp1("j unwrap ecbnamed", 0x1A1, ecbn, "Rfc3565KeyWrapBlob", WRAPPED);
+            let w = p.imp1("j unwrap gcm", 0x1E1, cbc, "Rfc3565KeyWrapBlob", WRAPPED);
+            p.prop1("j unwrap gcm", w, "ChainingMode");
+            p.imp1("j unwrap bad", 0x1B1, cbc, "Rfc3565KeyWrapBlob", "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe6");
+            p.imp1("j unwrap badiv", 0x1B1, cbc, "Rfc3565KeyWrapBlob", "1fa68b0a8112b448aef34bd8fb5a7b829d3e862371d2cfe5");
+            p.imp1("j unwrap wrongkek", 0x1B1, cbc256, "Rfc3565KeyWrapBlob", WRAPPED);
+            p.imp1("j unwrap 16", 0x1B1, cbc, "Rfc3565KeyWrapBlob", &WRAPPED[..32]);
+            p.imp1("j unwrap 23", 0x1B1, cbc, "Rfc3565KeyWrapBlob", &WRAPPED[..46]);
+            p.imp1("j unwrap 25", 0x1B1, cbc, "Rfc3565KeyWrapBlob", &format!("{WRAPPED}00"));
+            p.imp1("j unwrap 0", 0x1B1, cbc, "Rfc3565KeyWrapBlob", "");
+            p.imp1("j unwrap 32", 0x1B1, cbc256, "Rfc3565KeyWrapBlob", "28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21");
+            p.imp1("j unwrap 24", 0x1B1, cbc256, "Rfc3565KeyWrapBlob", "a8f9bc1612c68b3ff6e6f4fbe30e71e4769c8b80a32cb8958cd5d17d6b254da1");
+            p.imp1("j unwrap 16by256", 0x1B1, cbc256, "Rfc3565KeyWrapBlob", "64e8c3f9ce0f5ba263e9777905818a2a93c8191e7d6e8ae7");
+            for (what, alg) in [("des", 0x201), ("3des112", 0x181), ("rc4", 0x71), ("xts", 0x381), ("hkdf", 0x391)] {
+                p.imp1(&format!("j unwrap into {what}"), alg, cbc, "Rfc3565KeyWrapBlob", WRAPPED);
+            }
+            p.imp1("j unwrap named", a, cbc, "Rfc3565KeyWrapBlob", WRAPPED);
+            p.imp1("j opaque withkey", 0x1B1, cbc, "OpaqueKeyBlob", "00");
+            p.prop1("j kekcbc after unwrap", cbc, "IV");
+        },
+        70,
     );
 }
