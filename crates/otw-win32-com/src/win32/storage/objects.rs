@@ -85,8 +85,11 @@ pub(super) fn release_storage(ctx: &ApiContext, memory: &mut dyn GuestMemory, st
         object.root.borrow_mut().reverted = true;
         let medium = object.root.borrow().medium.clone();
         if let Medium::LockBytes(lockbytes) = medium {
-            if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().lockbytes.get_mut(&lockbytes) {
-                entry.storage = None;
+            // (OTW's own by their address; the program's, whole, are not.)
+            if let Some(own) = own_object(lockbytes) {
+                if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().lockbytes.get_mut(&own) {
+                    entry.storage = None;
+                }
             }
             hold_lockbytes(ctx, memory, lockbytes, false);
         }
@@ -103,8 +106,10 @@ pub(super) fn new_root(ctx: &ApiContext, memory: &mut dyn GuestMemory, node: Nod
     if storage != 0 {
         if let Medium::LockBytes(lockbytes) = medium {
             hold_lockbytes(ctx, memory, lockbytes, true);
-            if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().lockbytes.get_mut(&lockbytes) {
-                entry.storage = Some(Rc::downgrade(&root));
+            if let Some(own) = own_object(lockbytes) {
+                if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().lockbytes.get_mut(&own) {
+                    entry.storage = Some(Rc::downgrade(&root));
+                }
             }
         }
     }

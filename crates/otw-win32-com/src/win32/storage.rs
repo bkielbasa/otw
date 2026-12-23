@@ -47,6 +47,8 @@ mod element_tests;
 mod theirs_tests;
 #[cfg(test)]
 mod open_element_tests;
+#[cfg(test)]
+mod high_tests;
 
 pub use self::{store::*, medium::*, objects::*, stat::*, com::*};
 use self::{copy::*, mode::*};
@@ -206,8 +208,9 @@ pub enum Medium {
     /// Nowhere (StgCreateDocfile with no name: scratch space).
     Memory,
     /// An ILockBytes: one of OTW's, or the program's own (through its
-    /// ReadAt, WriteAt, SetSize, Stat).
-    LockBytes(u32),
+    /// ReadAt, WriteAt, SetSize, Stat), whole: a 64-bit program's may be
+    /// above 4 GiB (#1689).
+    LockBytes(u64),
     /// A file, by the program's path.
     File(Vec<u8>),
 }
@@ -362,14 +365,17 @@ pub fn method_args(name: &str) -> Option<usize> {
     })
 }
 
-fn read_wide(memory: &mut dyn GuestMemory, va: u32) -> String {
+/// An element name at the program's whole address (a 64-bit program's
+/// may be above 4 GiB, #1689).
+fn read_wide(memory: &mut dyn GuestMemory, va: u64) -> String {
     let mut out = String::new();
     if va == 0 {
         return out;
     }
-    for index in 0..256u32 {
+    for index in 0..256u64 {
         let unit = memory
-            .read_bytes(va + index * 2, 2)
+            .read_bytes_at(va + index * 2, 2)
+            .filter(|b| b.len() == 2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
             .unwrap_or(0);
         if unit == 0 {
@@ -486,9 +492,73 @@ fn add_ref(ctx: &ApiContext, object: u32, by: i32) -> u32 {
     *refs
 }
 
-/// The bytes of one of OTW's lock bytes.
-fn lockbytes_data(ctx: &ApiContext, object: u32) -> Option<Store> {
+/// The bytes of one of OTW's lock bytes (none for the program's, whose
+/// object a 64-bit program may have above 4 GiB: not one of OTW's by its
+/// low half, #1689).
+fn lockbytes_data(ctx: &ApiContext, object: u64) -> Option<Store> {
+    let object = u32::try_from(object).ok()?;
     ctx.shared.borrow().ext.find::<StorageState>()?.lockbytes.get(&object).map(|l| l.data.clone())
+}
+
+/// One of OTW's objects by the program's whole pointer: None for one above
+/// 4 GiB (the program's own, whatever its low half).
+fn own_object(whole: u64) -> Option<u32> {
+    u32::try_from(whole).ok()
+}
+
+/// A call's arguments whole (#1689), as `x64::whole_args` gives them. A
+/// method with a 64-bit value by value has it here as two halves but as
+/// one argument of the program's: its arguments but the high halves are
+/// the program's, one for one, and the high halves stay as they are.
+fn whole_args(ctx: &ApiContext, name: &str, args: &[u32], count: usize) -> Vec<u64> {
+    // The high halves' places (x64::split_args, one further on).
+    let halves: &[usize] = match name {
+        // Seek(this, move), SetSize(this, size), ReadAt/WriteAt(this,
+        // offset, ...).
+        "Stm_Seek" | "Stm_SetSize" | "Lkb_SetSize" | "Lkb_ReadAt" | "Lkb_WriteAt" => &[2],
+        // CopyTo(this, dest, count, &read, &written).
+        "Stm_CopyTo" => &[3],
+        // LockRegion(this, offset, count, type).
+        "Stm_LockRegion" | "Stm_UnlockRegion" | "Lkb_LockRegion" | "Lkb_UnlockRegion" => &[2, 4],
+        _ => &[],
+    };
+    let theirs: Vec<u32> = args.iter().enumerate().filter(|(index, _)| !halves.contains(index)).map(|(_, &value)| value).collect();
+    let mut whole = crate::win32::x64::whole_args(ctx, &theirs).into_iter();
+    let mut w: Vec<u64> = args
+        .iter()
+        .enumerate()
+        .map(|(index, &value)| if halves.contains(&index) { u64::from(value) } else { whole.next().unwrap_or(u64::from(value)) })
+        .collect();
+    w.resize(count.max(args.len()), 0);
+    w
+}
+
+/// A DWORD written at the program's whole address (none at NULL).
+fn put32(memory: &mut dyn GuestMemory, va: u64, value: u32) {
+    if va != 0 {
+        let _ = memory.write_bytes_at(va, &value.to_le_bytes());
+    }
+}
+
+/// A (U)LARGE_INTEGER written at the program's whole address (none at
+/// NULL).
+fn put64(memory: &mut dyn GuestMemory, va: u64, value: u64) {
+    if va != 0 {
+        let _ = memory.write_bytes_at(va, &value.to_le_bytes());
+    }
+}
+
+/// A pointer of the process's width written at the program's whole
+/// address (none at NULL).
+fn put_ptr(memory: &mut dyn GuestMemory, va: u64, value: u64) {
+    if va != 0 {
+        crate::win32::nt6::typeinfo::write_ptr(memory, va, value);
+    }
+}
+
+/// `len` bytes of the program's at its whole address.
+fn bytes_at(memory: &mut dyn GuestMemory, va: u64, len: usize) -> Option<Vec<u8>> {
+    memory.read_bytes_at(va, len).filter(|b| b.len() == len)
 }
 
 /// CreateStreamOnHGlobal's and CreateILockBytesOnHGlobal's HGLOBAL: the
@@ -635,17 +705,12 @@ pub fn dispatch(
     count: usize,
 ) -> Option<ApiOutcome> {
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
-    let out = |memory: &mut dyn GuestMemory, va: u32, value: u32| {
-        if va != 0 {
-            let _ = memory.write_u32(va, value);
-        }
-    };
+    // The program's names, buffers, structures, objects and out pointers
+    // whole: a 64-bit program's may be above 4 GiB (#1689). `args` stay
+    // for values and OTW's own objects (`this`).
+    let w = whole_args(ctx, name, args, count);
     // (A pointer: 8 bytes in a 64-bit program.)
-    let out_ptr = |memory: &mut dyn GuestMemory, va: u32, value: u32| {
-        if va != 0 {
-            let _ = memory.write_ptr(va, u64::from(value));
-        }
-    };
+    let out_ptr = |memory: &mut dyn GuestMemory, va: u64, value: u32| put_ptr(memory, va, u64::from(value));
     // A storage, a stream of one or an enumerator whose root storage had
     // its last Release: STG_E_REVERTED for all but counting (#684).
     let counting = name.ends_with("_AddRef") || name.ends_with("_Release") || name.ends_with("_QueryInterface");
@@ -656,17 +721,17 @@ pub fn dispatch(
         // CreateILockBytesOnHGlobal(hGlobal, fDeleteOnRelease, &lockbytes):
         // its bytes are the HGLOBAL's (#672).
         "CreateILockBytesOnHGlobal" => {
-            if args[2] == 0 {
+            if w[2] == 0 {
                 return ok(E_INVALIDARG);
             }
             let Some(data) = on_hglobal(ctx, memory, args[0], args[1] != 0, GMEM_MOVEABLE | GMEM_NODISCARD) else {
-                let _ = memory.write_ptr(args[2], 0);
+                out_ptr(memory, w[2], 0);
                 return ok(E_OUTOFMEMORY);
             };
             let object = object(ctx, memory, "Lkb_");
             if object == 0 {
                 data.release(ctx);
-                let _ = memory.write_ptr(args[2], 0);
+                out_ptr(memory, w[2], 0);
                 return ok(E_OUTOFMEMORY);
             }
             ctx.shared
@@ -675,18 +740,19 @@ pub fn dispatch(
                 .get_mut::<StorageState>()
                 .lockbytes
                 .insert(object, LockBytes { data, storage: None, refs: 1 });
-            let _ = memory.write_ptr(args[2], u64::from(object));
+            out_ptr(memory, w[2], object);
             ok(S_OK)
         }
         // StgCreateDocfileOnILockBytes(lockbytes, mode, reserved, &storage):
         // a new compound file in them, written at once (#674); the storage
         // holds them.
         "StgCreateDocfileOnILockBytes" => {
-            if args[0] == 0 || args[3] == 0 {
+            if w[0] == 0 || w[3] == 0 {
                 return ok(STG_E_INVALIDPOINTER);
             }
-            let storage = new_root(ctx, memory, Node::default(), Medium::LockBytes(args[0]), args[1], true, "Root Entry");
-            out(memory, args[3], storage);
+            // (The program's lock bytes kept whole, #1689.)
+            let storage = new_root(ctx, memory, Node::default(), Medium::LockBytes(w[0]), args[1], true, "Root Entry");
+            out_ptr(memory, w[3], storage);
             if storage == 0 {
                 return ok(E_OUTOFMEMORY);
             }
@@ -694,7 +760,7 @@ pub fn dispatch(
             let hr = root.map_or(S_OK, |root| save(ctx, memory, &root));
             if hr != S_OK {
                 release_storage(ctx, memory, storage);
-                out(memory, args[3], 0);
+                out_ptr(memory, w[3], 0);
             }
             ok(hr)
         }
@@ -703,17 +769,17 @@ pub fn dispatch(
         // file in them, read (#674). STG_E_FILEALREADYEXISTS for what is
         // not one, as Windows answers.
         "StgOpenStorageOnILockBytes" | "StgOpenStorage" => {
-            if args[0] == 0 || args[5] == 0 {
+            if w[0] == 0 || w[5] == 0 {
                 return ok(STG_E_INVALIDPOINTER);
             }
-            out(memory, args[5], 0);
+            out_ptr(memory, w[5], 0);
             // (A file's root storage is named by its path, as on Windows.)
-            let root_name = if name == "StgOpenStorage" { read_wide(memory, args[0]) } else { "Root Entry".to_owned() };
+            let root_name = if name == "StgOpenStorage" { read_wide(memory, w[0]) } else { "Root Entry".to_owned() };
             let medium = if name == "StgOpenStorage" {
-                Medium::File(wide_path(memory, args[0]))
+                Medium::File(wide_path(memory, w[0]))
             } else {
-                sync_lockbytes(ctx, memory, args[0]);
-                Medium::LockBytes(args[0])
+                sync_lockbytes(ctx, memory, w[0]);
+                Medium::LockBytes(w[0])
             };
             let Some(bytes) = read_medium(ctx, memory, &medium) else {
                 return ok(if name == "StgOpenStorage" { STG_E_FILENOTFOUND } else { STG_E_READFAULT });
@@ -723,28 +789,28 @@ pub fn dispatch(
             };
             let writable = args[2] & (STGM_WRITE | STGM_READWRITE) != 0;
             let storage = new_root(ctx, memory, node, medium, args[2], writable, &root_name);
-            out(memory, args[5], storage);
+            out_ptr(memory, w[5], storage);
             ok(if storage == 0 { E_OUTOFMEMORY } else { S_OK })
         }
         // StgCreateDocfile(name, mode, reserved, &storage): a compound file
         // on disk, written at once (#674); with no name, scratch space in
         // memory (Windows makes a temporary file).
         "StgCreateDocfile" => {
-            if args[3] == 0 {
+            if w[3] == 0 {
                 return ok(STG_E_INVALIDPOINTER);
             }
-            out(memory, args[3], 0);
-            let medium = if args[0] == 0 {
+            out_ptr(memory, w[3], 0);
+            let medium = if w[0] == 0 {
                 Medium::Memory
             } else {
-                let path = wide_path(memory, args[0]);
+                let path = wide_path(memory, w[0]);
                 let exists = crate::win32::crt::host_path_in(ctx, &path).is_some_and(|host| host.is_file());
                 if exists && args[1] & STGM_CREATE == 0 {
                     return ok(STG_E_FILEALREADYEXISTS);
                 }
                 Medium::File(path)
             };
-            let root_name = if args[0] == 0 { "Root Entry".to_owned() } else { read_wide(memory, args[0]) };
+            let root_name = if w[0] == 0 { "Root Entry".to_owned() } else { read_wide(memory, w[0]) };
             let storage = new_root(ctx, memory, Node::default(), medium, args[1], true, &root_name);
             if storage == 0 {
                 return ok(E_OUTOFMEMORY);
@@ -755,7 +821,7 @@ pub fn dispatch(
                 release_storage(ctx, memory, storage);
                 return ok(hr);
             }
-            out(memory, args[3], storage);
+            out_ptr(memory, w[3], storage);
             ok(S_OK)
         }
         // StgSetTimes(name, &creation, &access, &modification): as ole32
@@ -763,16 +829,18 @@ pub fn dispatch(
         // SHARE_DENY_WRITE) and its root's SetElementTimes(NULL): the
         // file's own times, which Stat and GetFileTime give (#738).
         "StgSetTimes" => {
-            fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
-                dispatch(ctx, memory, name, args, args.len()).map_or(E_OUTOFMEMORY, |o| o.value)
+            // (Its own calls given the program's pointers whole, #1689.)
+            fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, wide: &[u64]) -> u32 {
+                let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+                crate::win32::x64::with_whole(ctx, wide, || dispatch(ctx, memory, name, &narrow, narrow.len())).map_or(E_OUTOFMEMORY, |o| o.value)
             }
             let hr = with_scratch(ctx, 8, |slot| {
-                let hr = own(ctx, memory, "StgOpenStorage", &[args[0], 0, STGM_READWRITE | STGM_SHARE_DENY_WRITE, 0, 0, slot]);
+                let hr = own(ctx, memory, "StgOpenStorage", &[w[0], 0, u64::from(STGM_READWRITE | STGM_SHARE_DENY_WRITE), 0, 0, u64::from(slot)]);
                 if hr != S_OK {
                     return hr;
                 }
-                let storage = memory.read_ptr(slot).unwrap_or(0) as u32;
-                let hr = own(ctx, memory, "Stg_SetElementTimes", &[storage, 0, args[1], args[2], args[3]]);
+                let storage = memory.read_ptr(slot).unwrap_or(0);
+                let hr = own(ctx, memory, "Stg_SetElementTimes", &[storage, 0, w[1], w[2], w[3]]);
                 own(ctx, memory, "Stg_Release", &[storage]);
                 hr
             });
@@ -782,14 +850,14 @@ pub fn dispatch(
         // if they hold a compound file, else S_FALSE.
         "StgIsStorageILockBytes" | "StgIsStorageFile" => {
             let bytes = if name == "StgIsStorageFile" {
-                let path = wide_path(memory, args[0]);
+                let path = wide_path(memory, w[0]);
                 match crate::win32::crt::host_path_in(ctx, &path).map(std::fs::read) {
                     Some(Ok(bytes)) => bytes,
                     _ => return ok(STG_E_FILENOTFOUND),
                 }
             } else {
-                sync_lockbytes(ctx, memory, args[0]);
-                read_lockbytes(ctx, memory, args[0]).unwrap_or_default()
+                sync_lockbytes(ctx, memory, w[0]);
+                read_lockbytes(ctx, memory, w[0]).unwrap_or_default()
             };
             ok(if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) { S_OK } else { S_FALSE })
         }
@@ -798,18 +866,18 @@ pub fn dispatch(
         // writes go to it, growing GlobalReAllocs it, the last Release
         // frees it if asked (#672).
         "CreateStreamOnHGlobal" => {
-            if args[2] == 0 {
+            if w[2] == 0 {
                 return ok(E_INVALIDARG);
             }
             let Some(data) = on_hglobal(ctx, memory, args[0], args[1] != 0, GMEM_MOVEABLE | GMEM_NODISCARD | GMEM_SHARE) else {
-                let _ = memory.write_ptr(args[2], 0);
+                out_ptr(memory, w[2], 0);
                 return ok(E_OUTOFMEMORY);
             };
             let stream = new_stream(ctx, memory, data.clone(), "", None, None, 0);
             if stream == 0 {
                 data.release(ctx);
             }
-            let _ = memory.write_ptr(args[2], u64::from(stream));
+            out_ptr(memory, w[2], stream);
             ok(if stream == 0 { E_OUTOFMEMORY } else { S_OK })
         }
         // GetHGlobalFromStream(stream, &hglobal), GetHGlobalFromILockBytes:
@@ -819,7 +887,7 @@ pub fn dispatch(
             // (A storage open on them in direct mode: its document in
             // them first, #674.)
             if name == "GetHGlobalFromILockBytes" {
-                sync_lockbytes(ctx, memory, args[0]);
+                sync_lockbytes(ctx, memory, w[0]);
             }
             let handle = {
                 let shared = ctx.shared.borrow();
@@ -830,10 +898,10 @@ pub fn dispatch(
                     state.and_then(|state| state.lockbytes.get(&args[0])).and_then(|l| l.data.hglobal())
                 }
             };
-            if args[1] == 0 {
+            if w[1] == 0 {
                 return ok(E_INVALIDARG);
             }
-            let _ = memory.write_ptr(args[1], u64::from(handle.unwrap_or(0)));
+            out_ptr(memory, w[1], handle.unwrap_or(0));
             ok(if handle.is_some_and(|handle| handle != 0) { S_OK } else { E_INVALIDARG })
         }
         "WriteClassStg" | "ReadClassStg" => {
@@ -841,12 +909,12 @@ pub fn dispatch(
                 return ok(STG_E_INVALIDFUNCTION);
             };
             if name == "WriteClassStg" {
-                if let Some(clsid) = memory.read_bytes(args[1], 16) {
+                if let Some(clsid) = bytes_at(memory, w[1], 16) {
                     node.borrow_mut().clsid.copy_from_slice(&clsid);
                 }
             } else {
                 let clsid = node.borrow().clsid;
-                let _ = memory.write_bytes(args[1], &clsid);
+                let _ = memory.write_bytes_at(w[1], &clsid);
             }
             ok(S_OK)
         }
@@ -855,9 +923,7 @@ pub fn dispatch(
                 return ok(STG_E_INVALIDFUNCTION);
             };
             if name == "WriteClassStm" {
-                let clsid = memory
-                    .read_bytes(args[1], 16)
-                    .unwrap_or_else(|| vec![0; 16]);
+                let clsid = bytes_at(memory, w[1], 16).unwrap_or_else(|| vec![0; 16]);
                 if !data.write(ctx, memory, pos, &clsid) {
                     return ok(STG_E_MEDIUMFULL);
                 }
@@ -866,22 +932,24 @@ pub fn dispatch(
                 if clsid.len() < 16 {
                     return ok(0x8003_001E); // STG_E_READFAULT
                 }
-                let _ = memory.write_bytes(args[1], &clsid);
+                let _ = memory.write_bytes_at(w[1], &clsid);
             }
             set_stream_pos(ctx, args[0], pos + 16);
             ok(S_OK)
         }
         "WriteFmtUserTypeStg" => ok(S_OK),
+        // ReadFmtUserTypeStg(storage, &clipformat, &userType): no format
+        // (a CLIPFORMAT, as was written) and a NULL string pointer.
         "ReadFmtUserTypeStg" => {
-            out(memory, args[1], 0);
-            out(memory, args[2], 0);
+            put32(memory, w[1], 0);
+            put_ptr(memory, w[2], 0);
             ok(S_OK)
         }
 
         // ── ILockBytes ──
         // (Any interface: the object itself, counted as AddRef counts it.)
         "Lkb_QueryInterface" | "Stg_QueryInterface" | "Stm_QueryInterface" | "Sen_QueryInterface" => {
-            let _ = memory.write_ptr(args[2], u64::from(args[0]));
+            put_ptr(memory, w[2], u64::from(args[0]));
             add_ref(ctx, args[0], 1);
             ok(S_OK)
         }
@@ -896,31 +964,29 @@ pub fn dispatch(
         "Lkb_ReadAt" | "Lkb_WriteAt" => {
             let offset = u64::from(args[1]) | u64::from(args[2]) << 32;
             if name == "Lkb_ReadAt" {
-                sync_lockbytes(ctx, memory, args[0]);
+                sync_lockbytes(ctx, memory, w[0]);
             }
-            let Some(data) = lockbytes_data(ctx, args[0]) else {
+            let Some(data) = lockbytes_data(ctx, w[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             let done = if name == "Lkb_ReadAt" {
                 let chunk = data.read(ctx, memory, offset, args[4] as usize);
-                let _ = memory.write_bytes(args[3], &chunk);
+                let _ = memory.write_bytes_at(w[3], &chunk);
                 chunk.len()
             } else {
-                let chunk = memory
-                    .read_bytes(args[3], args[4] as usize)
-                    .unwrap_or_default();
+                let chunk = bytes_at(memory, w[3], args[4] as usize).unwrap_or_default();
                 if !data.write(ctx, memory, offset, &chunk) {
-                    out(memory, args[5], 0);
+                    put32(memory, w[5], 0);
                     return ok(STG_E_MEDIUMFULL);
                 }
                 chunk.len()
             };
-            out(memory, args[5], done as u32);
+            put32(memory, w[5], done as u32);
             ok(S_OK)
         }
         "Lkb_Flush" | "Lkb_LockRegion" | "Lkb_UnlockRegion" => ok(S_OK),
         "Lkb_SetSize" => {
-            if let Some(data) = lockbytes_data(ctx, args[0]) {
+            if let Some(data) = lockbytes_data(ctx, w[0]) {
                 if !data.set_size(ctx, memory, Some(u64::from(args[1]) | u64::from(args[2]) << 32)) {
                     return ok(STG_E_MEDIUMFULL);
                 }
@@ -928,9 +994,9 @@ pub fn dispatch(
             ok(S_OK)
         }
         "Lkb_Stat" => {
-            sync_lockbytes(ctx, memory, args[0]);
-            let size = lockbytes_data(ctx, args[0]).map_or(0, |data| data.len());
-            write_stat(ctx, memory, args[1], &Stat { name: Some(String::new()), kind: STGTY_LOCKBYTES, size: size as u64, ..Stat::default() }, args[2]);
+            sync_lockbytes(ctx, memory, w[0]);
+            let size = lockbytes_data(ctx, w[0]).map_or(0, |data| data.len());
+            write_stat(ctx, memory, w[1], &Stat { name: Some(String::new()), kind: STGTY_LOCKBYTES, size: size as u64, ..Stat::default() }, args[2]);
             ok(S_OK)
         }
 
@@ -940,14 +1006,14 @@ pub fn dispatch(
         // (#684); a stream made with STGM_CREATE takes the place of what
         // has its name (a storage too).
         "Stg_CreateStream" | "Stg_OpenStream" => {
-            let element = read_wide(memory, args[1]);
+            let element = read_wide(memory, w[1]);
             let create = name == "Stg_CreateStream";
             let mode = if create { args[2] } else { args[3] };
-            out_ptr(memory, args[5], 0);
+            out_ptr(memory, w[5], 0);
             let Some((node, root, _)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
-            if create && (args[3] != 0 || args[4] != 0) {
+            if create && (w[3] != 0 || w[4] != 0) {
                 return ok(STG_E_INVALIDPARAMETER);
             }
             if let Some(hr) = refused_mode(name, storage_mode(ctx, args[0]), mode) {
@@ -975,22 +1041,22 @@ pub fn dispatch(
                 revert_detached(ctx, &root);
             }
             let stream = new_stream(ctx, memory, Store::Bytes(data), &element, Some(root), Some(Rc::downgrade(&node)), args[0]);
-            out_ptr(memory, args[5], stream);
+            out_ptr(memory, w[5], stream);
             ok(if stream == 0 { E_OUTOFMEMORY } else { S_OK })
         }
         // CreateStorage(this, name, mode, 0, 0, &storage), OpenStorage(this,
         // name, 0, mode, 0, 0, &storage). A storage made is stamped now.
         "Stg_CreateStorage" | "Stg_OpenStorage" => {
-            let element = read_wide(memory, args[1]);
+            let element = read_wide(memory, w[1]);
             let create = name == "Stg_CreateStorage";
             let out_index = if create { 5 } else { 6 };
             let mode = if create { args[2] } else { args[3] };
-            out_ptr(memory, args[out_index], 0);
+            out_ptr(memory, w[out_index], 0);
             let Some((node, root, _)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             // (OpenStorage's SNB to leave out: none, as documented.)
-            if !create && args[4] != 0 {
+            if !create && w[4] != 0 {
                 return ok(STG_E_INVALIDPARAMETER);
             }
             let parent = storage_mode(ctx, args[0]);
@@ -1022,7 +1088,7 @@ pub fn dispatch(
                 revert_detached(ctx, &root);
             }
             let storage = new_storage(ctx, memory, child, &element, root, false, mode, args[0]);
-            out_ptr(memory, args[out_index], storage);
+            out_ptr(memory, w[out_index], storage);
             ok(if storage == 0 { E_OUTOFMEMORY } else { S_OK })
         }
         // CopyTo(this, ciidExclude, rgiidExclude, snbExclude, dest): this
@@ -1031,33 +1097,36 @@ pub fn dispatch(
         // through its methods (#687); STG_E_ACCESSDENIED into itself or a
         // storage inside it, unless the SNB leaves that one out.
         "Stg_CopyTo" => {
-            if args[4] == 0 {
+            if w[4] == 0 {
                 return ok(STG_E_INVALIDPOINTER);
             }
             let Some((from, _, _)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             let mut exclude = Exclude::default();
-            for i in 0..args[1].min(64) {
-                let iid = memory.read_bytes(args[2] + i * 16, 16).unwrap_or_default();
+            for i in 0..u64::from(args[1].min(64)) {
+                let iid = bytes_at(memory, w[2] + i * 16, 16).unwrap_or_default();
                 exclude.storages |= iid == IID_ISTORAGE;
                 exclude.streams |= iid == IID_ISTREAM;
             }
-            if args[3] != 0 {
-                let step = memory.ptr_size() as u32;
+            if w[3] != 0 {
+                // (An SNB: pointers of the process's width, each whole.)
+                let step = u64::from(memory.ptr_size());
                 for i in 0..256 {
-                    let name = memory.read_ptr(args[3] + i * step).unwrap_or(0) as u32;
+                    let name = crate::win32::nt6::typeinfo::read_ptr(memory, w[3] + i * step);
                     if name == 0 {
                         break;
                     }
                     exclude.names.push(read_wide(memory, name));
                 }
             }
-            let Some((to, to_root, _)) = storage_parts(ctx, args[4]) else {
+            // (A destination above 4 GiB is the program's, whatever its
+            // low half.)
+            let Some((to, to_root, _)) = own_object(w[4]).and_then(|dest| storage_parts(ctx, dest)) else {
                 // The program's: what it holds now, copied through its
                 // methods (which may call back into this storage).
                 let snapshot = deep_copy(&from.borrow());
-                return ok(copy_to_theirs(ctx, memory, &snapshot, args[4], &exclude, true));
+                return ok(copy_to_theirs(ctx, memory, &snapshot, w[4], &exclude, true));
             };
             if is_reverted(ctx, args[4]) {
                 return ok(STG_E_REVERTED);
@@ -1093,13 +1162,13 @@ pub fn dispatch(
             if flags != STGMOVE_MOVE && flags != STGMOVE_COPY {
                 return ok(STG_E_INVALIDFLAG);
             }
-            if args[1] == 0 || args[3] == 0 {
+            if w[1] == 0 || w[3] == 0 {
                 return ok(STG_E_INVALIDNAME);
             }
-            if args[2] == 0 {
+            if w[2] == 0 {
                 return ok(STG_E_INVALIDPOINTER);
             }
-            let (element, new_name) = (read_wide(memory, args[1]), read_wide(memory, args[3]));
+            let (element, new_name) = (read_wide(memory, w[1]), read_wide(memory, w[3]));
             let Some((from, from_root, _)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
@@ -1111,7 +1180,7 @@ pub fn dispatch(
             if is_open(ctx, args[0], &source) {
                 return ok(STG_E_ACCESSDENIED);
             }
-            let Some((to, to_root, _)) = storage_parts(ctx, args[2]) else {
+            let Some((to, to_root, _)) = own_object(w[2]).and_then(|dest| storage_parts(ctx, dest)) else {
                 // The program's storage: the name is its to judge.
                 if flags == STGMOVE_MOVE && from_root.borrow().read_only() {
                     return ok(STG_E_ACCESSDENIED);
@@ -1120,7 +1189,7 @@ pub fn dispatch(
                     Element::Stream(data) => Element::Stream(Rc::new(RefCell::new(data.borrow().clone()))),
                     Element::Storage(child) => Element::Storage(Rc::new(RefCell::new(deep_copy(&child.borrow())))),
                 };
-                let hr = move_to_theirs(ctx, memory, &snapshot, args[2], &new_name, flags);
+                let hr = move_to_theirs(ctx, memory, &snapshot, w[2], &new_name, flags);
                 if hr == S_OK && flags == STGMOVE_MOVE && from.borrow_mut().remove(&element).is_some() {
                     touch(&from);
                     revert_detached(ctx, &from_root);
@@ -1174,10 +1243,10 @@ pub fn dispatch(
         // EnumElements(this, 0, NULL, 0, &enum): an IEnumSTATSTG over its
         // elements (#684).
         "Stg_EnumElements" => {
-            if args[4] == 0 {
+            if w[4] == 0 {
                 return ok(E_INVALIDARG);
             }
-            out_ptr(memory, args[4], 0);
+            out_ptr(memory, w[4], 0);
             let Some((node, root, is_root)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
@@ -1188,7 +1257,7 @@ pub fn dispatch(
             if enumerator != 0 && holds != 0 {
                 add_ref(ctx, holds, 1);
             }
-            out_ptr(memory, args[4], enumerator);
+            out_ptr(memory, w[4], enumerator);
             ok(if enumerator == 0 { E_OUTOFMEMORY } else { S_OK })
         }
         // Commit: the root's tree written to its medium (a substorage's
@@ -1235,9 +1304,10 @@ pub fn dispatch(
                 return ok(STG_E_INVALIDFUNCTION);
             };
             let medium = root.borrow().medium.clone();
-            if let (0, true, Medium::File(path)) = (args[1], is_root, medium) {
-                let time = |memory: &mut dyn GuestMemory, va: u32| (va != 0).then(|| memory.read_bytes(va, 8)).flatten().map(|b| u64::from_le_bytes(b.try_into().unwrap()));
-                let times = [time(memory, args[2]), time(memory, args[3]), time(memory, args[4])];
+            // (FILETIMEs at the program's whole addresses, #1689.)
+            let time = |memory: &mut dyn GuestMemory, va: u64| (va != 0).then(|| bytes_at(memory, va, 8)).flatten().map(|b| u64::from_le_bytes(b.try_into().unwrap()));
+            if let (0, true, Medium::File(path)) = (w[1], is_root, medium) {
+                let times = [time(memory, w[2]), time(memory, w[3]), time(memory, w[4])];
                 // (Opened only to read: its file's times are not its to set.)
                 if !root.borrow().writable {
                     return ok(STG_E_ACCESSDENIED);
@@ -1255,18 +1325,17 @@ pub fn dispatch(
                 }
                 return ok(S_OK);
             }
-            let target = if args[1] == 0 {
+            let target = if w[1] == 0 {
                 Some(node)
             } else {
-                let element = read_wide(memory, args[1]);
+                let element = read_wide(memory, w[1]);
                 match node.borrow().get(&element) {
                     None => return ok(STG_E_FILENOTFOUND),
                     Some((_, Element::Storage(child))) => Some(child),
                     Some((_, Element::Stream(_))) => None,
                 }
             };
-            let time = |memory: &mut dyn GuestMemory, va: u32| (va != 0).then(|| memory.read_bytes(va, 8)).flatten().map(|b| u64::from_le_bytes(b.try_into().unwrap()));
-            let (ctime, mtime) = (time(memory, args[2]), time(memory, args[4]));
+            let (ctime, mtime) = (time(memory, w[2]), time(memory, w[4]));
             if let Some(target) = target {
                 let mut target = target.borrow_mut();
                 target.ctime = ctime.unwrap_or(target.ctime);
@@ -1277,10 +1346,10 @@ pub fn dispatch(
         // DestroyElement(this, name): a stream, or a storage and all it
         // holds.
         "Stg_DestroyElement" => {
-            if args[1] == 0 {
+            if w[1] == 0 {
                 return ok(STG_E_INVALIDPOINTER);
             }
-            let element = read_wide(memory, args[1]);
+            let element = read_wide(memory, w[1]);
             let Some((node, root, _)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
@@ -1299,7 +1368,7 @@ pub fn dispatch(
         // RenameElement(this, old, new): STG_E_FILEALREADYEXISTS if `new`
         // is taken (in any case).
         "Stg_RenameElement" => {
-            let (from, to) = (read_wide(memory, args[1]), read_wide(memory, args[2]));
+            let (from, to) = (read_wide(memory, w[1]), read_wide(memory, w[2]));
             let Some((node, root, _)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
@@ -1326,9 +1395,7 @@ pub fn dispatch(
             ok(S_OK)
         }
         "Stg_SetClass" => {
-            let clsid = memory
-                .read_bytes(args[1], 16)
-                .unwrap_or_else(|| vec![0; 16]);
+            let clsid = bytes_at(memory, w[1], 16).unwrap_or_else(|| vec![0; 16]);
             if let Some(node) = storage_node(ctx, args[0]) {
                 node.borrow_mut().clsid.copy_from_slice(&clsid);
             }
@@ -1346,7 +1413,7 @@ pub fn dispatch(
         // state bits, times (a file's root: the file's) and the mode it was
         // opened with.
         "Stg_Stat" => {
-            if args[1] == 0 {
+            if w[1] == 0 {
                 return ok(E_INVALIDARG);
             }
             let entry = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]).map(|s| {
@@ -1364,7 +1431,7 @@ pub fn dispatch(
                     (stat.ctime, stat.atime, stat.mtime) = crate::win32::kernel32::metadata_times(&metadata);
                 }
             }
-            write_stat(ctx, memory, args[1], &stat, args[2]);
+            write_stat(ctx, memory, w[1], &stat, args[2]);
             ok(S_OK)
         }
 
@@ -1384,22 +1451,22 @@ pub fn dispatch(
         // Windows' order; S_FALSE for fewer. `fetched` may be NULL only
         // for one.
         "Sen_Next" => {
-            let (count, stats, fetched) = (args[1], args[2], args[3]);
+            let (count, stats, fetched) = (args[1], w[2], w[3]);
             if stats == 0 || (count != 1 && fetched == 0) {
                 return ok(E_INVALIDARG);
             }
             let size = stat_size(memory);
             let mut done = 0;
             while done < count {
-                let at = stats + done * size;
+                let at = stats + u64::from(done) * u64::from(size);
                 let Some((name, element)) = enumerate(ctx, args[0]) else {
-                    let _ = memory.write_bytes(at, &vec![0; size as usize]);
+                    let _ = memory.write_bytes_at(at, &vec![0; size as usize]);
                     break;
                 };
                 write_stat(ctx, memory, at, &Stat::of_element(&name, &element), 0);
                 done += 1;
             }
-            out(memory, fetched, done);
+            put32(memory, fetched, done);
             ok(if done == count { S_OK } else { S_FALSE })
         }
         "Sen_Skip" => {
@@ -1416,7 +1483,7 @@ pub fn dispatch(
             ok(S_OK)
         }
         "Sen_Clone" => {
-            if args[1] == 0 {
+            if w[1] == 0 {
                 return ok(E_INVALIDARG);
             }
             let copy = ctx.shared.borrow().ext.get::<StorageState>().enums.get(&args[0]).map(|e| Enumerator { node: e.node.clone(), root: e.root.clone(), last: e.last.clone(), refs: 1, reverted: e.reverted, holds: e.holds });
@@ -1428,7 +1495,7 @@ pub fn dispatch(
             if clone != 0 && holds != 0 {
                 add_ref(ctx, holds, 1);
             }
-            out_ptr(memory, args[1], clone);
+            out_ptr(memory, w[1], clone);
             ok(if clone == 0 { E_OUTOFMEMORY } else { S_OK })
         }
 
@@ -1440,14 +1507,12 @@ pub fn dispatch(
             let on_global = data.hglobal().is_some();
             let done = if name == "Stm_Read" {
                 let chunk = data.read(ctx, memory, pos, args[2] as usize);
-                let _ = memory.write_bytes(args[1], &chunk);
+                let _ = memory.write_bytes_at(w[1], &chunk);
                 chunk.len()
             } else {
-                let chunk = memory
-                    .read_bytes(args[1], args[2] as usize)
-                    .unwrap_or_default();
+                let chunk = bytes_at(memory, w[1], args[2] as usize).unwrap_or_default();
                 if !data.write(ctx, memory, pos, &chunk) {
-                    out(memory, args[3], 0);
+                    put32(memory, w[3], 0);
                     // (A stream on an HGLOBAL that cannot grow:
                     // E_OUTOFMEMORY, as GlobalReAlloc's failure is.)
                     return ok(if on_global { E_OUTOFMEMORY } else { STG_E_MEDIUMFULL });
@@ -1458,7 +1523,7 @@ pub fn dispatch(
                 chunk.len()
             };
             set_stream_pos(ctx, args[0], pos + done as u64);
-            out(memory, args[3], done as u32);
+            put32(memory, w[3], done as u32);
             // (Short of what was asked: S_OK, as ole32's hglobalstream and
             // a compound file's streams answer; a program reads until it
             // gets 0 bytes, #674.)
@@ -1478,10 +1543,8 @@ pub fn dispatch(
             let next = (base + offset).max(0) as u64;
             stream.pos = next;
             drop(shared);
-            if args[4] != 0 {
-                let _ = memory.write_u32(args[4], next as u32);
-                let _ = memory.write_u32(args[4] + 4, (next >> 32) as u32);
-            }
+            // (The new position's ULARGE_INTEGER at its whole address.)
+            put64(memory, w[4], next);
             ok(S_OK)
         }
         // SetSize(this, size (two halves)): an HGLOBAL GlobalReAlloc'd to
@@ -1517,18 +1580,12 @@ pub fn dispatch(
                 .alloc(chunk.len().max(1) as u32 + 4)
                 .unwrap_or(0);
             let _ = memory.write_bytes(scratch, &chunk);
-            crate::win32::clipboard::com_call(
-                memory,
-                args[1],
-                4,
-                &[scratch, chunk.len() as u32, 0],
-            );
+            // (The destination called through its whole vtable, #1689.)
+            crate::win32::clipboard::com_call(memory, w[1], 4, &[scratch, chunk.len() as u32, 0]);
             ctx.shared.borrow_mut().heap.free(scratch);
-            for (index, value) in [(4usize, chunk.len()), (5, chunk.len())] {
-                if args[index] != 0 {
-                    let _ = memory.write_u32(args[index], value as u32);
-                    let _ = memory.write_u32(args[index] + 4, 0);
-                }
+            // (pcbRead and pcbWritten: ULARGE_INTEGERs, whole.)
+            for index in [4usize, 5] {
+                put64(memory, w[index], chunk.len() as u64);
             }
             ok(S_OK)
         }
@@ -1545,7 +1602,7 @@ pub fn dispatch(
             let Some((size, element)) = entry else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
-            write_stat(ctx, memory, args[1], &Stat { name: Some(element), kind: STGTY_STREAM, size: size as u64, ..Stat::default() }, args[2]);
+            write_stat(ctx, memory, w[1], &Stat { name: Some(element), kind: STGTY_STREAM, size: size as u64, ..Stat::default() }, args[2]);
             ok(S_OK)
         }
         "Stm_Clone" => {
@@ -1564,7 +1621,7 @@ pub fn dispatch(
             // its element open as ole32's does, #720.)
             let clone = new_stream(ctx, memory, data, &element, root, parent, from);
             set_stream_pos(ctx, clone, pos);
-            let _ = memory.write_ptr(args[1], u64::from(clone));
+            out_ptr(memory, w[1], clone);
             ok(if clone == 0 { E_OUTOFMEMORY } else { S_OK })
         }
         _ => None,

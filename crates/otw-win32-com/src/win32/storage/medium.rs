@@ -82,8 +82,9 @@ pub(super) fn with_scratch<T>(ctx: &ApiContext, size: u32, f: impl FnOnce(u32) -
 }
 
 /// What lock bytes hold: OTW's own, or the program's read through its
-/// Stat and ReadAt. None if they cannot be read.
-pub(super) fn read_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u32) -> Option<Vec<u8>> {
+/// Stat and ReadAt (called at its whole address, #1689). None if they
+/// cannot be read.
+pub(super) fn read_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u64) -> Option<Vec<u8>> {
     if let Some(data) = lockbytes_data(ctx, lockbytes) {
         return Some(data.bytes(ctx, memory));
     }
@@ -106,7 +107,7 @@ pub(super) fn read_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, loc
 }
 
 /// `bytes` made all that lock bytes hold: S_OK, or why not.
-fn write_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u32, bytes: &[u8]) -> u32 {
+fn write_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u64, bytes: &[u8]) -> u32 {
     if let Some(data) = lockbytes_data(ctx, lockbytes) {
         if !data.set_size(ctx, memory, Some(bytes.len() as u64)) || !data.write(ctx, memory, 0, bytes) {
             return STG_E_MEDIUMFULL;
@@ -131,9 +132,14 @@ fn write_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u3
     .unwrap_or(E_OUTOFMEMORY)
 }
 
-/// A program's path from its wide string (UTF-8, whole: #706).
-pub(super) fn wide_path(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
-    crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, va))
+/// A program's path from its wide string (UTF-8, whole: #706) at its
+/// whole address (#1689).
+pub(super) fn wide_path(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
+    let units: Vec<u16> = match u32::try_from(va) {
+        Ok(low) => crate::win32::unicode::read_wstr(memory, low),
+        Err(_) => crate::win32::nt6::typeinfo::wide_at(memory, va).encode_utf16().collect(),
+    };
+    crate::win32::crt::wide_path(&units)
 }
 
 /// What a root storage's medium holds: None for nothing (no file, no
@@ -178,7 +184,9 @@ pub(super) fn save(ctx: &ApiContext, memory: &mut dyn GuestMemory, root: &Rc<Ref
 
 /// Before lock bytes are read: a direct-mode storage open on them written
 /// into them, so they hold the document as it is.
-pub(super) fn sync_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u32) {
+pub(super) fn sync_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u64) {
+    // (Only OTW's own have a storage of OTW's on them to write first.)
+    let Some(lockbytes) = own_object(lockbytes) else { return };
     let root = ctx
         .shared
         .borrow()
@@ -196,12 +204,12 @@ pub(super) fn sync_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, loc
 
 /// A root storage's hold on its lock bytes taken (AddRef) or let go
 /// (Release): OTW's counted here, the program's through its methods.
-pub(super) fn hold_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u32, hold: bool) {
-    if lockbytes_data(ctx, lockbytes).is_some() {
+pub(super) fn hold_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u64, hold: bool) {
+    if let Some(own) = own_object(lockbytes).filter(|_| lockbytes_data(ctx, lockbytes).is_some()) {
         if hold {
-            add_ref(ctx, lockbytes, 1);
+            add_ref(ctx, own, 1);
         } else {
-            release_object(ctx, lockbytes, false);
+            release_object(ctx, own, false);
         }
     } else {
         let _ = crate::win32::clipboard::com_call(memory, lockbytes, if hold { LKB_ADDREF } else { LKB_RELEASE }, &[]);

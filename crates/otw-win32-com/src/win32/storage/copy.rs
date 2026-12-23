@@ -96,32 +96,34 @@ pub(super) const STGM_FAILIFTHERE: u32 = 0;
 const COPY_CHUNK: usize = 0x1000;
 
 /// One of the program's methods called with `name` as a wide string and
-/// a pointer for what it makes: (its HRESULT, what it made).
-fn call_making(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, slot: u32, name: &str, args: impl Fn(u32, u32) -> Vec<u32>) -> (u32, u32) {
+/// a pointer for what it makes: (its HRESULT, what it made). The
+/// program's objects whole: a 64-bit program's may be above 4 GiB, and
+/// so may what it makes (#1689).
+fn call_making(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, slot: u32, name: &str, args: impl Fn(u32, u32) -> Vec<u32>) -> (u32, u64) {
     let wide: Vec<u8> = name.encode_utf16().chain(std::iter::once(0)).flat_map(u16::to_le_bytes).collect();
     with_scratch(ctx, wide.len() as u32 + 16, |scratch| {
         let (text, made) = (scratch + 8, scratch);
         let _ = memory.write_bytes(text, &wide);
         let _ = memory.write_ptr(made, 0);
         let hr = crate::win32::clipboard::com_call(memory, object, slot, &args(text, made)).unwrap_or(STG_E_INVALIDFUNCTION);
-        (hr, memory.read_ptr(made).unwrap_or(0) as u32)
+        (hr, memory.read_ptr(made).unwrap_or(0))
     })
     .unwrap_or((E_OUTOFMEMORY, 0))
 }
 
 /// The program's IStorage::CreateStream(name, mode, 0, 0, &stream).
-fn their_create_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, storage: u32, name: &str, mode: u32) -> (u32, u32) {
+fn their_create_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, storage: u64, name: &str, mode: u32) -> (u32, u64) {
     call_making(ctx, memory, storage, STG_CREATESTREAM, name, |text, made| vec![text, mode, 0, 0, made])
 }
 
 /// The program's IStorage::CreateStorage(name, mode, 0, 0, &storage).
-fn their_create_storage(ctx: &ApiContext, memory: &mut dyn GuestMemory, storage: u32, name: &str, mode: u32) -> (u32, u32) {
+fn their_create_storage(ctx: &ApiContext, memory: &mut dyn GuestMemory, storage: u64, name: &str, mode: u32) -> (u32, u64) {
     call_making(ctx, memory, storage, STG_CREATESTORAGE, name, |text, made| vec![text, mode, 0, 0, made])
 }
 
 /// `bytes` written to the program's stream through its Write, a chunk at
 /// a time: S_OK, its failure, or STG_E_MEDIUMFULL if it took fewer.
-fn write_their_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, bytes: &[u8]) -> u32 {
+fn write_their_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, bytes: &[u8]) -> u32 {
     with_scratch(ctx, COPY_CHUNK as u32 + 8, |scratch| {
         let done = scratch + COPY_CHUNK as u32;
         for chunk in bytes.chunks(COPY_CHUNK) {
@@ -147,7 +149,7 @@ fn write_their_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u3
 /// OpenStorage) and copied into the same way, a stream made with
 /// CreateStream (STGM_CREATE), sized with SetSize and written with Write.
 /// Each is released after. The first failure stops it and is the answer.
-pub(super) fn copy_to_theirs(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: &Node, dest: u32, exclude: &Exclude, top: bool) -> u32 {
+pub(super) fn copy_to_theirs(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: &Node, dest: u64, exclude: &Exclude, top: bool) -> u32 {
     let hr = with_scratch(ctx, 16, |clsid| {
         let _ = memory.write_bytes(clsid, &from.clsid);
         crate::win32::clipboard::com_call(memory, dest, STG_SETCLASS, &[clsid]).unwrap_or(STG_E_INVALIDFUNCTION)
@@ -206,7 +208,7 @@ pub(super) fn copy_to_theirs(ctx: &ApiContext, memory: &mut dyn GuestMemory, fro
 /// with CreateStream and written; a storage with CreateStorage and
 /// copied into as CopyTo copies. Moved, it may not take the place of one
 /// of that name (STGM_FAILIFTHERE); copied, it does (STGM_CREATE).
-pub(super) fn move_to_theirs(ctx: &ApiContext, memory: &mut dyn GuestMemory, element: &Element, dest: u32, name: &str, flags: u32) -> u32 {
+pub(super) fn move_to_theirs(ctx: &ApiContext, memory: &mut dyn GuestMemory, element: &Element, dest: u64, name: &str, flags: u32) -> u32 {
     let mode = STGM_WRITE | STGM_SHARE_EXCLUSIVE | if flags == STGMOVE_MOVE { STGM_FAILIFTHERE } else { STGM_CREATE };
     let (hr, made) = match element {
         Element::Stream(_) => their_create_stream(ctx, memory, dest, name, mode),

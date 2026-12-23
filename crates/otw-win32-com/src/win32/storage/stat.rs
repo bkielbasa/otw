@@ -45,9 +45,10 @@ pub(super) fn stat_size(memory: &dyn GuestMemory) -> u32 {
     }
 }
 
-/// Write a STATSTG. Names are allocated with the task allocator (none
-/// with STATFLAG_NONAME).
-pub(super) fn write_stat(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, stat: &Stat, flag: u32) {
+/// Write a STATSTG at the program's whole address (a 64-bit program's may
+/// be above 4 GiB, #1689). Names are allocated with the task allocator
+/// (none with STATFLAG_NONAME).
+pub(super) fn write_stat(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, stat: &Stat, flag: u32) {
     // STATSTG: the name pointer, type, cbSize (8-aligned), mtime, ctime,
     // atime, grfMode, grfLocksSupported, clsid, grfStateBits, reserved.
     let wide_ptr = memory.ptr_size() == 8;
@@ -79,5 +80,5 @@ pub(super) fn write_stat(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u3
     bytes[at(40)..at(44)].copy_from_slice(&stat.mode.to_le_bytes());
     bytes[at(48)..at(64)].copy_from_slice(&stat.clsid);
     bytes[at(64)..at(68)].copy_from_slice(&stat.state_bits.to_le_bytes());
-    let _ = memory.write_bytes(out, &bytes);
+    let _ = memory.write_bytes_at(out, &bytes);
 }

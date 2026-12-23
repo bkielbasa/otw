@@ -60,7 +60,12 @@ impl crate::win32::dlls::Dll for Com {
             // CreateBindCtx(reserved, &out).
             "ole32.dll" if name == "CreateBindCtx" => {
                 let object = bindctx::create(ctx, memory);
-                let _ = memory.write_ptr(args[1], u64::from(object));
+                // (The out pointer whole: a 64-bit program's may be above
+                // 4 GiB, #1689.)
+                let out = crate::win32::x64::whole_args(ctx, &args[..2.min(args.len())]).get(1).copied().unwrap_or(0);
+                if out != 0 {
+                    crate::win32::nt6::typeinfo::write_ptr(memory, out, u64::from(object));
+                }
                 Some(Some(ApiOutcome::new(0, count)))
             }
             _ => None,
