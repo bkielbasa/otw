@@ -1,0 +1,17 @@
+fobj-accepted-name status=0x0 got=32 length=22 max=24 name=\Device\Afd
+fobj-accepted-type status=0x0 got=106 length=8 max=10 name=File
+fobj-copy-name status=0x0 got=32 length=22 max=24 name=\Device\Afd
+fobj-copy-type status=0x0 got=106 length=8 max=10 name=File
+fobj-listener-name status=0x0 got=32 length=22 max=24 name=\Device\Afd
+fobj-listener-type status=0x0 got=106 length=8 max=10 name=File
+fobj-udp-name status=0x0 got=32 length=22 max=24 name=\Device\Afd
+fobj-udp-type status=0x0 got=106 length=8 max=10 name=File
+fobj-unconnected-name status=0x0 got=32 length=22 max=24 name=\Device\Afd
+fobj-unconnected-type status=0x0 got=106 length=8 max=10 name=File
+fobj-sync-name status=0x0 got=32 length=22 max=24 name=\Device\Afd
+fobj-sync-type status=0x0 got=106 length=8 max=10 name=File
+fobj-small-name status=0x80000005 got=32
+fobj-zero-name status=0xc0000004 got=32
+fobj-small-type status=0xc0000004 got=112
+fobj-zero-type status=0xc0000004 got=112
+fobj-query-file-name status=0xc0000002 info=0xeeeeeeee length=0

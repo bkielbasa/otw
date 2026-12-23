@@ -264,6 +264,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     for &handle in &wait.handles {
         adopt(ctx, handle);
     }
+    // (A socket's handle is its file object's event, #1552.)
+    note_waited(ctx, &wait.handles);
     // A wait made again after the thread came off the CPU keeps its deadline.
     // (Only the same wait: a call that came back for another reason, such
     // as a step of a longer wait the subsystem makes, must not pass its

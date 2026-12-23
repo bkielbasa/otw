@@ -122,8 +122,9 @@ pub(crate) fn set_file_notification_modes(ctx: &ApiContext, handle: u32, modes: 
     Ok(())
 }
 
-/// `to` is a duplicate of `from`: the same open file.
-pub(crate) fn duplicate_file_port(ctx: &ApiContext, from: u32, to: u32) {
+/// `to` is a duplicate of `from`: the same open file (a socket's copy
+/// too, #1553: bound once for both, its I/O's packets to that port).
+pub fn duplicate_file_port(ctx: &ApiContext, from: u32, to: u32) {
     let mut shared = ctx.shared.borrow_mut();
     let ports = shared.ext.get_mut::<FilePorts>();
     let file = ports.open_file(from);
@@ -331,6 +332,11 @@ pub fn end_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
         let ports = shared.ext.get::<FilePorts>();
         ports.opened.get(&handle).is_some_and(|file| ports.skip.contains(file))
     };
+    // One that pended and has no event sets the file object's own (a
+    // wait on the handle ends, `bind1246.c dup1553`, #1552).
+    if !done_in_call && event == 0 {
+        crate::win32::sync::set_file_signalled(ctx, handle, true);
+    }
     let posts = event & 1 == 0 && !skipped && port_of(ctx, handle).is_some();
     if may_defer && posts && event == 0 {
         let _ = memory.write_ptr(overlapped, STATUS_PENDING);

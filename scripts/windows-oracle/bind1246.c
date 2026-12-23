@@ -1653,6 +1653,7 @@ static int sock_child(void);
 static void share1551(void);
 static int share_child(int argc, char **argv);
 static void tf1547(void);
+static void dup1553(void);
 
 int main(int argc, char **argv)
 {
@@ -1686,6 +1687,7 @@ int main(int argc, char **argv)
     sock1529();
     share1551();
     apc1530();
+    dup1553();
     return 0;
 }
 
@@ -3819,4 +3821,511 @@ static void apc1530(void)
     printf("\n");
     CloseHandle(f);
     printf("apc-end\n");
+}
+
+/* Round dup1553 (#1553, #1552), run last. A socket's copy made by
+ * DuplicateHandle in the process: in select's sets, WSAAsyncSelect of it,
+ * a completion port bound through it or through the socket (I/O on
+ * either, SetFileCompletionNotificationModes, the copy closed). Then
+ * waits on a socket's handle (the file object's event) before and after
+ * each kind of I/O, a copy's, timed, among others and with messages; and
+ * what NtQueryObject, GetFinalPathNameByHandleW, GetFileInformationByHandleEx
+ * and NtQueryInformationFile tell of sockets of each kind.
+ *
+ * Lines "dup-CASE ..." (#1553) and "fobj-CASE ..." (#1552); a wait's
+ * ret is WaitForSingleObject's with timeout 0 unless named; "before" and
+ * "after" a step's. Data from the peer is sent 100 ms before the call. */
+#pragma comment(lib, "user32.lib")
+#include <tlhelp32.h>
+
+static char g_dbuf[64];
+
+static int d_io(SOCKET s, int receive, OVERLAPPED *ov)
+{
+    WSABUF wb;
+    DWORD n = 0, fl = 0;
+    int r;
+    wb.len = receive ? sizeof g_dbuf : 2;
+    wb.buf = receive ? g_dbuf : (char *)"dw";
+    if (receive)
+        memset(g_dbuf, 0, sizeof g_dbuf);
+    r = receive ? WSARecv(s, &wb, 1, &n, &fl, ov, NULL) : WSASend(s, &wb, 1, &n, 0, ov, NULL);
+    return r == 0 ? 0 : WSAGetLastError();
+}
+
+static DWORD d_w(SOCKET s)
+{
+    return WaitForSingleObject((HANDLE)s, 0);
+}
+
+static void d_data(SOCKET c, const char *text)
+{
+    send(c, text, (int)strlen(text), 0);
+    Sleep(100);
+}
+
+static void d_pkt(const char *label, HANDLE port, OVERLAPPED *mine)
+{
+    DWORD n = 0xdead, e;
+    ULONG_PTR key = 0xdead;
+    OVERLAPPED *got = NULL;
+    BOOL r;
+    SetLastError(0);
+    r = GetQueuedCompletionStatus(port, &n, &key, &got, 500);
+    e = GetLastError();
+    printf("dup-%s ret=%d gle=%lu bytes=%lu key=%lu ov=%s\n", label, r, r ? 0 : e, n, (unsigned long)key,
+           got == NULL ? "null" : got == mine ? "same" : "other");
+}
+
+static void d_select(const char *label, SOCKET s1, SOCKET s2, int write, SOCKET a, SOCKET d)
+{
+    fd_set set;
+    struct timeval tv = {1, 0};
+    int r;
+    FD_ZERO(&set);
+    FD_SET(s1, &set);
+    if (s2 != INVALID_SOCKET)
+        FD_SET(s2, &set);
+    r = select(0, write ? NULL : &set, write ? &set : NULL, NULL, &tv);
+    printf("dup-%s ret=%d gle=%d count=%u first=%s isset-copy=%d isset-original=%d\n", label, r, r < 0 ? WSAGetLastError() : 0,
+           set.fd_count, set.fd_count == 0 ? "none" : set.fd_array[0] == d ? "copy" : set.fd_array[0] == a ? "original" : "other",
+           FD_ISSET(d, &set) != 0, FD_ISSET(a, &set) != 0);
+}
+
+static SOCKET d_copy(SOCKET s)
+{
+    HANDLE h = NULL;
+    DuplicateHandle(GetCurrentProcess(), (HANDLE)s, GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    return (SOCKET)h;
+}
+
+static void d_async(const char *label, HWND w, SOCKET a, SOCKET d)
+{
+    MSG m;
+    int got = 0;
+    char which[64] = "";
+    while (PeekMessageA(&m, w, WM_USER + 7, WM_USER + 8, PM_REMOVE)) {
+        got++;
+        sprintf(which + strlen(which), "%s%u:%s:0x%x", got > 1 ? "," : "", m.message - WM_USER, m.wParam == d ? "copy" : m.wParam == a ? "original" : "other",
+                (unsigned)WSAGETSELECTEVENT(m.lParam));
+        if (got >= 3)
+            break;
+    }
+    printf("dup-%s got=%d msgs=%s\n", label, got, which);
+}
+
+static void dup_part(void)
+{
+    SOCKET a, c, d, x;
+    HANDLE port, h;
+    OVERLAPPED ov1, ov2;
+    HWND w;
+    u_long zero = 0;
+    int r;
+    BOOL b;
+    char buf[64];
+
+    /* select of a copy. */
+    pair(&a, &c, 0);
+    d = d_copy(a);
+    d_data(c, "se");
+    d_select("select-copy", d, INVALID_SOCKET, 0, a, d);
+    d_select("select-both", a, d, 0, a, d);
+    d_select("select-write-copy", d, INVALID_SOCKET, 1, a, d);
+    recv(a, buf, sizeof buf, 0);
+    d_select("select-copy-empty", d, INVALID_SOCKET, 0, a, d);
+
+    /* WSAAsyncSelect of the copy, then of the socket. */
+    w = CreateWindowExA(0, "STATIC", "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    r = WSAAsyncSelect(d, w, WM_USER + 7, FD_READ);
+    d_data(c, "as");
+    printf("dup-async-copy ret=%d\n", r);
+    d_async("async-copy-msgs", w, a, d);
+    recv(a, buf, sizeof buf, 0);
+    d_async("async-copy-after-recv", w, a, d);
+    r = WSAAsyncSelect(a, w, WM_USER + 8, FD_READ);
+    d_data(c, "ao");
+    printf("dup-async-original ret=%d\n", r);
+    d_async("async-original-msgs", w, a, d);
+    recv(d, buf, sizeof buf, 0);
+    d_async("async-original-after-recv", w, a, d);
+    WSAAsyncSelect(a, w, 0, 0);
+    WSAAsyncSelect(d, w, 0, 0);
+    r = ioctlsocket(a, FIONBIO, &zero);
+    printf("dup-async-off ret=%d\n", r);
+    DestroyWindow(w);
+    closesocket(d);
+    closesocket(a);
+    closesocket(c);
+
+    /* A completion port bound through the copy. */
+    pair(&a, &c, 0);
+    d = d_copy(a);
+    port = CreateIoCompletionPort((HANDLE)d, NULL, 55, 0);
+    printf("dup-iocp-bind-copy valid=%d\n", port != NULL);
+    SetLastError(0);
+    h = CreateIoCompletionPort((HANDLE)a, port, 66, 0);
+    printf("dup-iocp-bind-original ret=%d gle=%lu\n", h != NULL, GetLastError());
+    SetLastError(0);
+    b = BindIoCompletionCallback((HANDLE)a, done, 0);
+    printf("dup-iocp-bind-pool ret=%d gle=%lu\n", b, GetLastError());
+    d_data(c, "ab");
+    ZeroMemory(&ov1, sizeof ov1);
+    printf("dup-iocp-recv-original ret=%d\n", d_io(a, 1, &ov1));
+    d_pkt("iocp-recv-original-packet", port, &ov1);
+    ZeroMemory(&ov2, sizeof ov2);
+    printf("dup-iocp-send-copy ret=%d\n", d_io(d, 0, &ov2));
+    d_pkt("iocp-send-copy-packet", port, &ov2);
+    ZeroMemory(&ov1, sizeof ov1);
+    printf("dup-iocp-pending-copy ret=%d\n", d_io(d, 1, &ov1));
+    d_data(c, "cd");
+    d_pkt("iocp-pending-copy-packet", port, &ov1);
+    printf("dup-iocp-close-copy ret=%d\n", closesocket(d));
+    ZeroMemory(&ov2, sizeof ov2);
+    printf("dup-iocp-send-after-close ret=%d\n", d_io(a, 0, &ov2));
+    d_pkt("iocp-send-after-close-packet", port, &ov2);
+    d_pkt("iocp-none", port, NULL);
+    closesocket(a);
+    closesocket(c);
+    CloseHandle(port);
+
+    /* Bound through the socket, then a copy made; the copy's notification
+     * mode. */
+    pair(&a, &c, 0);
+    port = CreateIoCompletionPort((HANDLE)a, NULL, 66, 0);
+    d = d_copy(a);
+    SetLastError(0);
+    h = CreateIoCompletionPort((HANDLE)d, port, 55, 0);
+    printf("dup-iocp2-bind-copy ret=%d gle=%lu\n", h != NULL, GetLastError());
+    ZeroMemory(&ov2, sizeof ov2);
+    printf("dup-iocp2-send-copy ret=%d\n", d_io(d, 0, &ov2));
+    d_pkt("iocp2-send-copy-packet", port, &ov2);
+    printf("dup-iocp2-skip-copy ret=%d\n", SetFileCompletionNotificationModes((HANDLE)d, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS));
+    ZeroMemory(&ov2, sizeof ov2);
+    printf("dup-iocp2-send-original ret=%d\n", d_io(a, 0, &ov2));
+    d_pkt("iocp2-send-original-packet", port, &ov2);
+    /* The socket's value closed, the copy's I/O. */
+    closesocket(a);
+    ZeroMemory(&ov1, sizeof ov1);
+    printf("dup-iocp2-pending-after-close ret=%d\n", d_io(d, 1, &ov1));
+    d_data(c, "ef");
+    d_pkt("iocp2-pending-after-close-packet", port, &ov1);
+    x = d;
+    closesocket(x);
+    closesocket(c);
+    CloseHandle(port);
+}
+
+typedef LONG(WINAPI *query_file_t)(HANDLE, PVOID, PVOID, ULONG, int);
+
+static void d_name(const char *label, SOCKET s)
+{
+    query_object_t query = (query_object_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryObject");
+    union {
+        char raw[1024];
+        struct {
+            USHORT Length, MaximumLength;
+            PWSTR Buffer;
+        } name;
+    } info;
+    ULONG got;
+    LONG status;
+    int k;
+    for (k = 1; k <= 2; k++) {
+        memset(&info, 0, sizeof info);
+        got = 0xdead;
+        status = query((HANDLE)s, k, &info, sizeof info, &got);
+        printf("fobj-%s-%s status=0x%lx got=%lu length=%u max=%u name=%.*ls\n", label, k == 1 ? "name" : "type", (unsigned long)status, got,
+               info.name.Length, info.name.MaximumLength, status ? 0 : info.name.Length / 2, info.name.Buffer ? info.name.Buffer : L"");
+    }
+}
+
+static void d_paths(SOCKET s)
+{
+    query_object_t query = (query_object_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryObject");
+    query_file_t file = (query_file_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryInformationFile");
+    WCHAR path[MAX_PATH];
+    union {
+        char raw[1024];
+        FILE_NAME_INFO name;
+    } info;
+    struct {
+        ULONG_PTR status;
+        ULONG_PTR information;
+    } iosb;
+    DWORD flags[] = {0, 1, 2, 4}, ret, e;
+    ULONG got;
+    LONG status;
+    int k;
+    BOOL b;
+    for (k = 0; k < 2; k++) {
+        got = 0xdead;
+        status = query((HANDLE)s, k + 1, info.raw, 8, &got);
+        printf("fobj-small-%s status=0x%lx got=%lu\n", k ? "type" : "name", (unsigned long)status, got);
+        got = 0xdead;
+        status = query((HANDLE)s, k + 1, NULL, 0, &got);
+        printf("fobj-zero-%s status=0x%lx got=%lu\n", k ? "type" : "name", (unsigned long)status, got);
+    }
+    for (k = 0; k < 4; k++) {
+        memset(path, 0, sizeof path);
+        SetLastError(0xbeef);
+        ret = GetFinalPathNameByHandleW((HANDLE)s, path, MAX_PATH, flags[k]);
+        e = GetLastError();
+        printf("fobj-final-path flags=%lu ret=%lu gle=%lu path=%ls\n", flags[k], ret, e, path);
+    }
+    memset(&info, 0, sizeof info);
+    SetLastError(0xbeef);
+    b = GetFileInformationByHandleEx((HANDLE)s, FileNameInfo, &info, sizeof info);
+    e = GetLastError();
+    printf("fobj-file-name-info ret=%d gle=%lu length=%lu name=%.*ls\n", b, e, b ? info.name.FileNameLength : 0,
+           b ? (int)(info.name.FileNameLength / 2) : 0, b ? info.name.FileName : L"");
+    memset(&info, 0, sizeof info);
+    memset(&iosb, 0xee, sizeof iosb);
+    status = file((HANDLE)s, &iosb, &info, sizeof info, 9);
+    printf("fobj-query-file-name status=0x%lx info=0x%llx length=%lu\n", (unsigned long)status, (unsigned long long)iosb.information,
+           status ? 0 : info.name.FileNameLength);
+    memset(&iosb, 0xee, sizeof iosb);
+    status = file((HANDLE)s, &iosb, &info, sizeof info, 16);
+    printf("fobj-query-file-mode status=0x%lx mode=0x%lx\n", (unsigned long)status, status ? 0 : *(ULONG *)info.raw);
+}
+
+/* Step `label` on `s`: its wait before, the step's return, the wait after. */
+#define D_STEP(label, s, call)                                                                                                                 \
+    do {                                                                                                                                       \
+        DWORD before_ = d_w(s);                                                                                                                \
+        int r_ = (call);                                                                                                                       \
+        printf("fobj-%s before=%lu ret=%d after=%lu\n", label, before_, r_, d_w(s));                                                         \
+    } while (0)
+
+static void fobj_part(void)
+{
+    SOCKET a, c, d, l, u, un, cl, s, p, x;
+    OVERLAPPED ov, ov2;
+    HANDLE ev = CreateEventA(NULL, TRUE, FALSE, NULL), t, port, two[2];
+    struct sockaddr_in sa;
+    int len = sizeof sa, r;
+    DWORD n, began, fl;
+    char buf[64];
+    OVERLAPPED *got;
+    ULONG_PTR key;
+
+    pair(&a, &c, 0);
+    d = d_copy(a);
+    printf("fobj-fresh ret=%lu copy=%lu peer=%lu\n", d_w(a), d_w(d), d_w(c));
+    l = socket(AF_INET, SOCK_STREAM, 0);
+    ZeroMemory(&sa, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(l, (struct sockaddr *)&sa, sizeof sa);
+    listen(l, 4);
+    getsockname(l, (struct sockaddr *)&sa, &len);
+    un = socket(AF_INET, SOCK_STREAM, 0);
+    u = socket(AF_INET, SOCK_DGRAM, 0);
+    printf("fobj-kinds listener=%lu unconnected=%lu udp=%lu\n", d_w(l), d_w(un), d_w(u));
+    cl = socket(AF_INET, SOCK_STREAM, 0);
+    r = connect(cl, (struct sockaddr *)&sa, sizeof sa);
+    printf("fobj-connected ret=%d wait=%lu listener=%lu\n", r, d_w(cl), d_w(l));
+    x = accept(l, NULL, NULL);
+    printf("fobj-accept wait=%lu listener=%lu accepted=%lu\n", d_w(x), d_w(l), d_w(x));
+    closesocket(x);
+    closesocket(cl);
+
+    /* Each kind of I/O on the accepted socket `a`. */
+    d_data(c, "e1");
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    D_STEP("recv-event-done", a, d_io(a, 1, &ov));
+    d_data(c, "n1");
+    ZeroMemory(&ov, sizeof ov);
+    D_STEP("recv-noevent-done", a, d_io(a, 1, &ov));
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    D_STEP("recv-event-pending", a, d_io(a, 1, &ov));
+    d_data(c, "e2");
+    printf("fobj-recv-event-ended event=%lu wait=%lu\n", WaitForSingleObject(ev, 0), d_w(a));
+    ZeroMemory(&ov, sizeof ov);
+    D_STEP("recv-noevent-pending", a, d_io(a, 1, &ov));
+    d_data(c, "n2");
+    printf("fobj-recv-noevent-ended wait=%lu\n", d_w(a));
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    D_STEP("recv-event-pending2", a, d_io(a, 1, &ov));
+    d_data(c, "e3");
+    printf("fobj-recv-event-ended2 event=%lu wait=%lu\n", WaitForSingleObject(ev, 0), d_w(a));
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    D_STEP("send-event", a, d_io(a, 0, &ov));
+    ZeroMemory(&ov, sizeof ov);
+    D_STEP("send-noevent", a, d_io(a, 0, &ov));
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    D_STEP("send-event2", a, d_io(a, 0, &ov));
+    d_data(c, "b1");
+    D_STEP("recv-blocking", a, recv(a, buf, sizeof buf, 0));
+    D_STEP("send-blocking", a, send(a, "sb", 2, 0));
+    ZeroMemory(&ov, sizeof ov);
+    D_STEP("recv-noevent-pending3", a, d_io(a, 1, &ov));
+    d_data(c, "n3");
+    printf("fobj-recv-noevent-ended3 wait=%lu\n", d_w(a));
+    d_data(c, "b2");
+    D_STEP("recv-blocking2", a, recv(a, buf, sizeof buf, 0));
+    d_data(c, "b3");
+    D_STEP("wsarecv-blocking", a, d_io(a, 1, NULL) == 0 ? 0 : -1);
+    d_data(c, "rf");
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    D_STEP("readfile-event", a, ReadFile((HANDLE)a, buf, sizeof buf, &n, &ov));
+    d_data(c, "rn");
+    ZeroMemory(&ov, sizeof ov);
+    D_STEP("readfile-noevent", a, ReadFile((HANDLE)a, buf, sizeof buf, &n, &ov));
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    D_STEP("recv-event-pending3", a, d_io(a, 1, &ov));
+    D_STEP("recv-event-cancel", a, CancelIoEx((HANDLE)a, &ov));
+    printf("fobj-recv-event-cancelled event=%lu internal=0x%llx\n", WaitForSingleObject(ev, 100), (unsigned long long)ov.Internal);
+    ZeroMemory(&ov, sizeof ov);
+    D_STEP("recv-noevent-pending4", a, d_io(a, 1, &ov));
+    D_STEP("recv-noevent-cancel", a, CancelIoEx((HANDLE)a, &ov));
+    Sleep(100);
+    printf("fobj-recv-noevent-cancelled wait=%lu internal=0x%llx\n", d_w(a), (unsigned long long)ov.Internal);
+
+    /* The copy is the same file object. */
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    d_io(a, 1, &ov);
+    d_data(c, "cz");
+    printf("fobj-copy-unset wait=%lu copy=%lu\n", d_w(a), d_w(d));
+    ZeroMemory(&ov, sizeof ov);
+    D_STEP("copy-pending", d, d_io(d, 1, &ov));
+    printf("fobj-copy-pending-original wait=%lu\n", d_w(a));
+    d_data(c, "cp");
+    printf("fobj-copy-ended wait=%lu copy=%lu\n", d_w(a), d_w(d));
+
+    /* A timed wait, ended by data 300 ms on. */
+    ZeroMemory(&ov, sizeof ov);
+    d_io(a, 1, &ov);
+    t = later(c, "tw");
+    began = GetTickCount();
+    r = (int)WaitForSingleObject((HANDLE)a, 3000);
+    printf("fobj-timed ret=%d waited=%d\n", r, GetTickCount() - began >= 150);
+    joined(t);
+    ZeroMemory(&ov, sizeof ov);
+    d_io(a, 1, &ov);
+    began = GetTickCount();
+    r = (int)WaitForSingleObject((HANDLE)a, 300);
+    printf("fobj-timed-out ret=%d waited=%d\n", r, GetTickCount() - began >= 150);
+
+    /* Among others (the receive above still pending: not signalled). */
+    ResetEvent(ev);
+    two[0] = ev;
+    two[1] = (HANDLE)a;
+    printf("fobj-multi-unset any=%lu msg=%lu\n", WaitForMultipleObjects(2, two, FALSE, 0), MsgWaitForMultipleObjects(1, &two[1], FALSE, 0, QS_ALLINPUT));
+    t = later(c, "mw");
+    began = GetTickCount();
+    r = (int)WaitForMultipleObjects(2, two, FALSE, 3000);
+    printf("fobj-multi-ended ret=%d waited=%d\n", r, GetTickCount() - began >= 150);
+    joined(t);
+    printf("fobj-multi-set any=%lu all=%lu msg=%lu\n", WaitForMultipleObjects(2, two, FALSE, 0), WaitForMultipleObjects(2, two, TRUE, 0),
+           MsgWaitForMultipleObjects(1, &two[1], FALSE, 0, QS_ALLINPUT));
+    two[0] = (HANDLE)d;
+    SetLastError(0);
+    r = (int)WaitForMultipleObjects(2, two, TRUE, 0);
+    printf("fobj-multi-copy-all ret=%d gle=%lu any=%lu\n", r, GetLastError(), WaitForMultipleObjects(2, two, FALSE, 0));
+
+    /* Bound to a completion port. */
+    port = CreateIoCompletionPort((HANDLE)a, NULL, 9, 0);
+    d_data(c, "p1");
+    ZeroMemory(&ov, sizeof ov);
+    D_STEP("port-recv-done", a, d_io(a, 1, &ov));
+    GetQueuedCompletionStatus(port, &n, &key, &got, 500);
+    ZeroMemory(&ov, sizeof ov);
+    D_STEP("port-recv-pending", a, d_io(a, 1, &ov));
+    d_data(c, "p2");
+    r = GetQueuedCompletionStatus(port, &n, &key, &got, 500);
+    printf("fobj-port-recv-ended packet=%d wait=%lu\n", r, d_w(a));
+    ZeroMemory(&ov2, sizeof ov2);
+    D_STEP("port-send", a, d_io(a, 0, &ov2));
+    GetQueuedCompletionStatus(port, &n, &key, &got, 500);
+
+    /* A socket made without WSA_FLAG_OVERLAPPED, during its blocking
+     * receive (another thread waits on it). */
+    sync_pair(&s, &p);
+    t = later(p, "sy");
+    Sleep(50);
+    {
+        DWORD before = d_w(s);
+        fl = 0;
+        n = (DWORD)recv(s, buf, sizeof buf, 0);
+        printf("fobj-sync-recv before=%lu ret=%ld after=%lu\n", before, (long)n, d_w(s));
+    }
+    joined(t);
+
+    /* Names. */
+    d_name("accepted", a);
+    d_name("copy", d);
+    d_name("listener", l);
+    d_name("udp", u);
+    d_name("unconnected", un);
+    d_name("sync", s);
+    d_paths(a);
+
+    /* A socket closed. */
+    closesocket(un);
+    SetLastError(0);
+    r = (int)WaitForSingleObject((HANDLE)un, 0);
+    printf("fobj-closed ret=%d gle=%lu\n", r, GetLastError());
+
+    closesocket(s);
+    closesocket(p);
+    closesocket(u);
+    closesocket(l);
+    closesocket(d);
+    closesocket(a);
+    closesocket(c);
+    CloseHandle(port);
+    CloseHandle(ev);
+}
+
+typedef LONG(WINAPI *query_thread_t)(HANDLE, int, PVOID, ULONG, PULONG);
+
+static DWORD WINAPI dup_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(60000);
+    printf("dup-watchdog\n");
+    ExitProcess(4);
+    return 0;
+}
+
+/* sock1529's watchdog suspended (found by its start address: the rounds
+ * before took most of its two minutes), this round's own started. */
+static void dup_watch(void)
+{
+    query_thread_t query = (query_thread_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryInformationThread");
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0), t;
+    THREADENTRY32 e;
+    PVOID start;
+    e.dwSize = sizeof e;
+    if (snap != INVALID_HANDLE_VALUE && Thread32First(snap, &e)) {
+        do {
+            if (e.th32OwnerProcessID != GetCurrentProcessId() || !(t = OpenThread(THREAD_ALL_ACCESS, FALSE, e.th32ThreadID)))
+                continue;
+            start = NULL;
+            query(t, 9, &start, sizeof start, NULL);
+            if (start == (PVOID)watchdog)
+                SuspendThread(t);
+            CloseHandle(t);
+        } while (Thread32Next(snap, &e));
+    }
+    if (snap != INVALID_HANDLE_VALUE)
+        CloseHandle(snap);
+    CloseHandle(CreateThread(NULL, 0, dup_watchdog, NULL, 0, NULL));
+}
+
+static void dup1553(void)
+{
+    dup_watch();
+    dup_part();
+    fobj_part();
+    printf("dup-done\n");
 }

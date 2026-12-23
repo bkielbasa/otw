@@ -33,7 +33,11 @@
 //!
 //! Handing a socket to another process (inheritance, DuplicateHandle into
 //! it, WSADuplicateSocket) is `share`'s (#1551). A wait on a socket's
-//! handle is not its file object's signal.
+//! handle, and its object's name, are `file_object`'s (#1552). A copy is
+//! the socket in select's sets (the set keeping the copy's value), in
+//! WSAAsyncSelect (whose messages name the value it was asked with) and
+//! bound to a completion port: one binding for both, the I/O of either
+//! posting there (`dup1553`, #1553).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -71,6 +75,15 @@ pub(super) struct Handles {
     /// Sockets without overlapped I/O whose connection was reset under a
     /// ReadFile or WriteFile: each one after fails at once.
     reset: HashSet<u32>,
+    /// Sockets WSAAsyncSelect was asked of through a copy: the copy, which
+    /// its messages' wParam is (#1553).
+    asked_as: HashMap<u32, u32>,
+}
+
+/// The value WSAAsyncSelect's messages for `socket` name: the handle it
+/// was asked with.
+pub(super) fn asked_as(shared: &SharedState, socket: u32) -> u32 {
+    shared.ext.find::<Handles>().and_then(|handles| handles.asked_as.get(&socket).copied()).unwrap_or(socket)
 }
 
 /// WinSock's calls whose first argument is a socket.
@@ -84,7 +97,12 @@ pub(super) const SOCKET_FIRST: &[&str] = &[
 /// The socket `handle` names: a copy's socket, a socket itself; a socket
 /// whose own value was closed none (0).
 pub(super) fn socket_of(ctx: &ApiContext, handle: u32) -> u32 {
-    match ctx.shared.borrow().ext.find::<Handles>() {
+    own(&ctx.shared.borrow(), handle)
+}
+
+/// [`socket_of`] in `shared` (select's sets, #1553).
+pub(super) fn own(shared: &SharedState, handle: u32) -> u32 {
+    match shared.ext.find::<Handles>() {
         Some(handles) if handles.gone.contains(&handle) => 0,
         Some(handles) => handles.copies.get(&handle).copied().unwrap_or(handle),
         None => handle,
@@ -120,6 +138,17 @@ pub(super) fn enter(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
     // AcceptEx's second argument is a socket too: the one it connects.
     let sockets = if name == "AcceptEx" { 2 } else { 1 }.min(args.len());
     let own: Vec<u32> = args.iter().enumerate().map(|(at, &arg)| if at < sockets { socket_of(ctx, arg) } else { arg }).collect();
+    // WSAAsyncSelect's messages name the value it was asked with (`dup1553
+    // async-copy-msgs`, #1553).
+    if name == "WSAAsyncSelect" {
+        let mut shared = ctx.shared.borrow_mut();
+        let asked = &mut shared.ext.get_mut::<Handles>().asked_as;
+        if own[0] != args[0] {
+            asked.insert(own[0], args[0]);
+        } else {
+            asked.remove(&own[0]);
+        }
+    }
     Ok((own[..sockets] != args[..sockets]).then_some(own))
 }
 
@@ -132,6 +161,7 @@ pub(super) fn after(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
                 handles.private.remove(&args[0]);
                 handles.unrecorded.remove(&args[0]);
                 handles.reset.remove(&args[0]);
+                handles.asked_as.remove(&args[0]);
                 handles.kobj.remove(&args[0])
             });
             // Another process's gift: its handle there goes too (#1551).
@@ -140,6 +170,9 @@ pub(super) fn after(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
                 crate::win32::kobj::with(|k| k.close(pid, args[0]));
             }
             overlapped::closed(ctx, memory, args[0]);
+            if outcome.is_some_and(|outcome| outcome.value == 0) {
+                file_object::closed(ctx, args[0]); // (#1552)
+            }
         }
         "WSASocketA" | "WSASocketW" if args[5] & WSA_FLAG_NO_HANDLE_INHERIT != 0 => {
             if let Some(socket) = outcome.map(|outcome| outcome.value).filter(|&value| value != INVALID_SOCKET) {
@@ -157,6 +190,8 @@ fn release(ctx: &ApiContext, handle: u32) {
         shared.stand_ins.remove(&handle);
         shared.pinned.remove(&handle);
     }
+    crate::win32::kernel32::forget_handle_port(ctx, handle);
+    crate::win32::sync::forget_file_handle(ctx, handle);
     crate::win32::handle_values::closed(ctx, handle);
 }
 
@@ -311,6 +346,8 @@ fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, socket
             handles.private.insert(copy);
         }
     }
+    // The same file object: one completion port binding (#1553).
+    crate::win32::kernel32::duplicate_file_port(ctx, socket, copy);
     if args[3] != 0 {
         let _ = memory.write_ptr(args[3] as u32, u64::from(copy));
     }
@@ -363,8 +400,19 @@ fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket
         let name = if read { "WSARecv" } else { "WSASend" };
         let flags = if read { temp + 16 } else { 0 };
         let args = [socket, temp, 1, count, flags, overlapped, 0];
+        // ReadFile is the I/O manager's: the file object's event unset as
+        // it starts, set as it ends without an hEvent, in the call too
+        // (`dup1553 readfile-event`, `readfile-noevent`, #1552).
+        if read {
+            file_object::pended(ctx, socket);
+        }
         let outcome = overlapped::dispatch(ctx, memory, name, &args, 7).map_or(SOCKET_ERROR, |outcome| outcome.value);
         ctx.shared.borrow_mut().heap.free(temp);
+        if outcome == SOCKET_ERROR && ctx.shared.borrow().ext.get::<WinSockState>().last_error == 997 {
+            file_object::pended(ctx, socket);
+        } else if read && outcome != SOCKET_ERROR && memory.read_ptr(overlapped + 2 * memory.ptr_size() + 8).unwrap_or(1) == 0 {
+            file_object::ended(ctx, socket);
+        }
         outcome
     };
     if outcome == SOCKET_ERROR {

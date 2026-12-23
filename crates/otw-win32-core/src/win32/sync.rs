@@ -30,7 +30,8 @@ pub mod access;
 pub mod refuse;
 pub mod native;
 mod remote_threads;
-pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*};
+mod files;
+pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*, files::*};
 pub(crate) use self::launch::*;
 
 const WAIT_OBJECT_0: u32 = 0;
@@ -151,6 +152,8 @@ pub fn wait_on_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: 
 #[derive(Debug, Default)]
 pub struct SyncState {
     pub objects: HashMap<u32, Object>,
+    /// Leaves' handles waited on as their file objects (a socket, #1552).
+    files: FileObjects,
     /// The handles of `objects` made as processes not known to have ended
     /// (what `refresh_processes` looks at: going through every object made
     /// each wait took a large part of Firefox's main-process lock, with

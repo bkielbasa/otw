@@ -351,6 +351,18 @@ pub trait Dll: Sync {
     fn stream_write(&self, _ctx: &ApiContext, _handle: u32, _bytes: &[u8]) -> Option<Option<usize>> {
         None
     }
+
+    /// The file object a wait on the leaf's `handle` waits for (a socket's,
+    /// #1552: `sync::set_file_signalled` keeps its event), with whether its
+    /// event is set while no I/O has said; `None`: not the leaf's.
+    fn file_object(&self, _ctx: &ApiContext, _handle: u32) -> Option<(u32, bool)> {
+        None
+    }
+}
+
+/// [`Dll::file_object`] of the leaf whose `handle` is.
+pub fn file_object(ctx: &ApiContext, handle: u32) -> Option<(u32, bool)> {
+    dlls().iter().find_map(|leaf| leaf.file_object(ctx, handle))
 }
 
 /// [`Dll::share`] of the leaf whose `handle` is.
@@ -427,7 +439,7 @@ pub fn io_pending(ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
 fn stand_in_arg(name: &str, args: &[u64]) -> Option<usize> {
     match name {
         "ReadFile" | "WriteFile" | "GetFileType" | "CloseHandle" | "FlushFileBuffers" | "GetFileSize" | "GetFileSizeEx" | "SetFilePointer" | "SetFilePointerEx"
-        | "GetHandleInformation" | "SetHandleInformation" => Some(0),
+        | "GetHandleInformation" | "SetHandleInformation" | "NtQueryObject" | "GetFinalPathNameByHandleW" | "GetFileInformationByHandleEx" => Some(0),
         "DuplicateHandle" if args.first().is_some_and(|&process| process as u32 == u32::MAX) => Some(1),
         _ => None,
     }

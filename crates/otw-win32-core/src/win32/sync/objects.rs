@@ -577,7 +577,8 @@ fn local_signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
         // The pseudo handles of the current process and thread: both are
         // running, so a wait on one is never over (#1363).
         None if handle == 0xFFFF_FFFF || handle == 0xFFFF_FFFE => false,
-        None => true,
+        // A leaf's handle waited on as its file object (a socket, #1552).
+        None => sync.files.signalled_of(handle).unwrap_or(true),
     }
 }
 

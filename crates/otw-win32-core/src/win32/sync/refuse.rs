@@ -158,9 +158,14 @@ pub fn names_twice(ctx: &ApiContext, handles: &[u32]) -> bool {
         // (A shared object by its kernel object, else by the handle.)
         adopt(ctx, h);
         let owner = ctx.shared.borrow().sync.shared.get(&h).copied();
+        // (A socket and its copy are one file object, #1552.)
+        let file = || ctx.shared.borrow().stand_ins.contains_key(&h).then(|| crate::win32::dlls::registry::file_object(ctx, h)).flatten();
         let key = match owner.and_then(|owner| crate::win32::kobj::with(|k| k.object_id(owner, h))) {
             Some(id) => (id, 1),
-            None => (u64::from(h), 0),
+            None => match file() {
+                Some((object, _)) => (u64::from(object), 2),
+                None => (u64::from(h), 0),
+            },
         };
         if seen.contains(&key) {
             return true;

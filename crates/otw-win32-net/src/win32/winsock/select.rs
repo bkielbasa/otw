@@ -97,6 +97,10 @@ pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
         return Some(true);
     }
     let (read, write) = (pending.read.clone(), pending.write.clone());
+    // (A socket's copy is the socket, #1553.)
+    let read: Vec<u32> = read.iter().map(|&h| file_handle::own(shared, h)).collect();
+    let write: Vec<u32> = write.iter().map(|&h| file_handle::own(shared, h)).collect();
+    let state = shared.ext.find_mut::<WinSockState>()?;
     let program = state.program.clone();
     let writable = write.iter().any(|h| state.sockets.get_mut(h).is_some_and(|e| !matches!(e.kind, GuestSocket::Unbound { .. } | GuestSocket::TcpListener { .. }) && !still_connecting(e)));
     Some(writable || read.iter().any(|h| state.entry(*h).is_some_and(|e| !still_connecting(e) && is_readable(e, &program))))
@@ -162,15 +166,20 @@ pub(super) fn select_poll(
     if read.is_empty() && write.is_empty() && except.is_empty() {
         return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEINVAL, count));
     }
+    // A socket's copy (DuplicateHandle's) is the socket, the set keeping
+    // the value given (#1553).
+    let own = |shared: &SharedState, handle: &u32| file_handle::own(shared, *handle);
     for handle in read.iter().chain(&write).chain(&except) {
-        if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(handle) {
+        let socket = own(shared, handle);
+        if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&socket) {
             return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
         }
     }
     let mut ready_read = Vec::new();
-    let state = shared.ext.get_mut::<WinSockState>();
     for handle in &read {
-        if let Some(entry) = state.sockets.get_mut(handle) {
+        let socket = own(shared, handle);
+        let state = shared.ext.get_mut::<WinSockState>();
+        if let Some(entry) = state.sockets.get_mut(&socket) {
             if !still_connecting(entry) && is_readable(entry, &state.program) {
                 ready_read.push(*handle);
             }
@@ -179,7 +188,10 @@ pub(super) fn select_poll(
     let ready_write: Vec<u32> = write
         .iter()
         .copied()
-        .filter(|handle| shared.ext.get_mut::<WinSockState>().sockets.get_mut(handle).is_some_and(|e| !matches!(e.kind, GuestSocket::Unbound { .. } | GuestSocket::TcpListener { .. }) && !still_connecting(e)))
+        .filter(|handle| {
+            let socket = own(shared, handle);
+            shared.ext.get_mut::<WinSockState>().sockets.get_mut(&socket).is_some_and(|e| !matches!(e.kind, GuestSocket::Unbound { .. } | GuestSocket::TcpListener { .. }) && !still_connecting(e))
+        })
         .collect();
     let ready_except: Vec<u32> = Vec::new();
     let total = ready_read.len() + ready_write.len() + ready_except.len();

@@ -432,10 +432,11 @@ fn post_async(shared: &mut SharedState, handle: u32, event: u16) {
         }
         _ => return,
     };
+    let wparam = file_handle::asked_as(shared, handle); // (a copy's, #1553)
     shared.gui.posted.push_back(GuestMessage {
         hwnd,
         message,
-        wparam: handle,
+        wparam,
         // Low word: network event. High word: error code (success here).
         lparam: event as u32,
     });
@@ -561,6 +562,7 @@ pub fn dispatch(
     let socket = file_handle::SOCKET_FIRST.contains(&name.as_str()).then(|| args[0]);
     let before = socket.and_then(|socket| share::before_call(ctx, socket));
     let outcome = dispatch_socket(ctx, memory, name, args, count);
+    file_object::after_call(ctx, name, args, outcome.as_ref()); // (#1552)
     if let Some(socket) = socket {
         share::after_call(ctx, socket, before);
     }
@@ -1774,9 +1776,10 @@ impl crate::win32::dlls::Dll for Network {
         // the port; then a port that is none ERROR_INVALID_HANDLE
         // (`eof1191.c bind1247`, #1251).
         // (Bound by another process that has it too: refused, `share1551
-        // iocp-bind`, #1551.)
+        // iocp-bind`, #1551.) A copy binds its socket (#1553).
+        let socket = file_handle::socket_of(ctx, handle);
         let mut shared = ctx.shared.borrow_mut();
-        let entry = shared.ext.get_mut::<WinSockState>().entry(handle)?;
+        let entry = shared.ext.get_mut::<WinSockState>().entry(socket)?;
         Some(if entry.synchronous || share::port_bound(entry, false) {
             Err(87)
         } else if !port_exists {
@@ -1833,7 +1836,8 @@ impl crate::win32::dlls::Dll for Network {
     }
 
     fn handle_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
-        file_handle::call(ctx, memory, name, args) // (a socket used as a file, #1529)
+        // (A socket used as a file, #1529; its object's name, #1552.)
+        file_object::call(ctx, memory, name, args).or_else(|| file_handle::call(ctx, memory, name, args))
     }
 
     // A socket handed to another process (#1551).
@@ -1857,8 +1861,13 @@ impl crate::win32::dlls::Dll for Network {
         file_handle::stream_write(ctx, handle, bytes)
     }
 
+    fn file_object(&self, ctx: &ApiContext, handle: u32) -> Option<(u32, bool)> {
+        file_object::of(ctx, handle) // (a wait on a socket, #1552)
+    }
+
     fn overlapped_handle(&self, ctx: &ApiContext, handle: u32) -> Option<bool> {
-        ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&handle).map(|entry| !entry.synchronous)
+        let socket = file_handle::socket_of(ctx, handle); // (a copy's, #1553)
+        ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&socket).map(|entry| !entry.synchronous)
     }
 
     fn dialog_command(&self, ctx: &ApiContext, _memory: &mut dyn GuestMemory, dialog: u32, id: u32, code: u32) -> bool {
@@ -1882,6 +1891,7 @@ impl crate::win32::dlls::Dll for Network {
 }
 
 mod file_handle;
+mod file_object;
 mod overlapped;
 mod share;
 use self::share::Host;
