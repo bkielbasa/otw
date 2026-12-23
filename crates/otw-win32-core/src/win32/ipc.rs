@@ -254,8 +254,12 @@ fn bind_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Optio
 }
 
 /// Queue a completion packet on a port of this process and wake a waiter.
-/// One for a port closed already is dropped, as on Windows (#1490).
-pub(crate) fn post(ctx: &ApiContext, port: u32, bytes: u32, key: u64, overlapped: u64) {
+/// One for a port closed already is dropped, as on Windows (#1490); one
+/// for BindIoCompletionCallback's port calls its callback (#1246).
+pub(crate) fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, port: u32, bytes: u32, key: u64, overlapped: u64) {
+    if crate::win32::workers::io_completion(ctx, memory, port, bytes, key, overlapped) {
+        return;
+    }
     let mut shared = ctx.shared.borrow_mut();
     if sync::closed_in(&shared.sync, port) {
         return;
@@ -317,7 +321,7 @@ fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlap
         return;
     }
     if owner == me {
-        post(ctx, port, bytes, key, u64::from(overlapped));
+        post(ctx, memory, port, bytes, key, u64::from(overlapped));
     } else {
         kobj::with(|k| k.post_packet(owner, (port, bytes, key, u64::from(overlapped))));
     }
@@ -332,7 +336,7 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         if trace(ctx) {
             eprintln!("[ipc {}] packet for port {port:#x}: {bytes} key {key:#x} overlapped {overlapped:#x}", pid(ctx));
         }
-        post(ctx, port, bytes, key, overlapped);
+        post(ctx, memory, port, bytes, key, overlapped);
     }
     if ctx.shared.borrow().ipc.pending.is_empty() {
         return posted;
@@ -409,7 +413,11 @@ fn process_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
     sync::process_id(ctx, handle)
 }
 
-fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> bool {
+/// CancelIo, CancelIoEx: the handle's operations (that one, if
+/// `overlapped`) end with STATUS_CANCELLED. `closed`: the handle is being
+/// closed: a read under way then ends with STATUS_PIPE_BROKEN, as measured
+/// (`bind1246.c pipe2-closed-pending`, #1246), its packet posted.
+fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>, closed: bool) -> bool {
     let cancelled: Vec<Pending> = {
         let mut shared = ctx.shared.borrow_mut();
         let (gone, keep) = std::mem::take(&mut shared.ipc.pending)
@@ -419,7 +427,8 @@ fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlappe
         gone
     };
     for op in &cancelled {
-        complete(ctx, memory, op.handle, op.overlapped, STATUS_CANCELLED, 0, false);
+        let status = if closed && matches!(op.op, Op::Read { .. }) { STATUS_PIPE_BROKEN } else { STATUS_CANCELLED };
+        complete(ctx, memory, op.handle, op.overlapped, status, 0, false);
     }
     !cancelled.is_empty()
 }
@@ -951,6 +960,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         STATUS_END_OF_FILE => fail(ERROR_HANDLE_EOF, 0),
                         // A read a lock refused (eof1191.c, #1206).
                         STATUS_FILE_LOCK_CONFLICT => fail(crate::win32::locks::ERROR_LOCK_VIOLATION, 0),
+                        // (Also a read its handle's closing ended, #1246.)
+                        STATUS_PIPE_BROKEN => fail(ERROR_BROKEN_PIPE, 0),
                         _ if pipe => fail(ERROR_BROKEN_PIPE, 0),
                         _ => fail(ERROR_GEN_FAILURE, 0),
                     };
@@ -980,7 +991,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return None;
             }
             let overlapped = (name == "CancelIoEx" && p(1) != 0).then_some(p(1));
-            if cancel(ctx, memory, p(0), overlapped) {
+            if cancel(ctx, memory, p(0), overlapped, false) {
                 ok(1)
             } else {
                 fail(1168, 0) // ERROR_NOT_FOUND
@@ -1384,7 +1395,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 return ok(1);
             }
-            cancel(ctx, memory, p(0), None);
+            cancel(ctx, memory, p(0), None, true);
             // The port of this process's it is bound to, let go once it
             // was closed and nothing else holds it (#1490).
             let port = kobj::with(|k| k.binding(me, p(0))).and_then(|((owner, port, _), _)| (owner == me).then_some(port));

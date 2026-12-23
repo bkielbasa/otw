@@ -1300,11 +1300,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             // (Closed ports nothing holds any more go first: #1490.)
             crate::win32::kernel32::let_go_closed_ports(ctx);
+            let before = ctx.shared.borrow().last_error;
             let port = win32(ctx, memory, "KERNEL32.dll", "CreateEventW", &[0, 1, 0, 0]);
             if port == 0 {
                 // Every handle value in use (#1466).
                 return ok(0);
             }
+            // A port made leaves the last error as it was (`bind1246.c
+            // file-port-before`, #1246), the event's 0 not.
+            set_error(ctx, before);
             ctx.shared.borrow_mut().nt.ports.insert(port, VecDeque::new());
             ok(port as u64)
         }

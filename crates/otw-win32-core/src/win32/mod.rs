@@ -525,7 +525,9 @@ const PIPES_FOR_32_BIT: &[&str] = &[
 ];
 /// The same that take a handle first: `ipc` answers only for its own
 /// (numbered from `kobj::FIRST_HANDLE`), the rest goes on as before.
-const HANDLES_FOR_32_BIT: &[&str] = &["ReadFile", "WriteFile", "GetFileType"];
+/// (CancelIo of a 32-bit program's pipe end was another module's TRUE
+/// that cancelled nothing, #1246.)
+const HANDLES_FOR_32_BIT: &[&str] = &["ReadFile", "WriteFile", "GetFileType", "CancelIo", "CancelIoEx"];
 
 /// Whether a 32-bit program's call goes to `ipc` (see `PIPES_FOR_32_BIT`).
 fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {

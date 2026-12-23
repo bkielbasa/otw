@@ -59,6 +59,33 @@ fn a_synchronous_or_bound_socket_is_refused_a_completion_port_as_on_windows() {
     close(&mut m, s);
 }
 
+/// BindIoCompletionCallback of sockets, as `bind1246.c` saw on Windows
+/// (#1246): a WSASocket with WSA_FLAG_OVERLAPPED binds, once; one without
+/// is refused with ERROR_INVALID_PARAMETER. (OTW's socket I/O is done in
+/// the call and posts no packets, so the callback is not called for it.)
+#[test]
+fn bind_io_completion_callback_binds_an_overlapped_socket_once_as_on_windows() {
+    use crate::win32::nt6::testing::{call32, x86, Sparse};
+    const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/bind1246-windows.txt");
+    let (ctx, mut m) = x86();
+    assert_eq!(call32(&ctx, &mut m, "ws2_32.dll", "WSAStartup", &[0x0202, 0x500]), 0);
+    let mut lines = Vec::new();
+    let mut bind = |m: &mut Sparse, label: &str, s: u32| {
+        ctx.shared.borrow_mut().last_error = 0xdead;
+        let ret = call32(&ctx, m, "KERNEL32.dll", "BindIoCompletionCallback", &[s, 0x0040_1000, 0]);
+        let error = if ret != 0 { 0 } else { ctx.shared.borrow().last_error };
+        lines.push(format!("{label} ret={ret} gle={error}"));
+    };
+    let s = call32(&ctx, &mut m, "ws2_32.dll", "WSASocketA", &[2, 1, 6, 0, 0, 1]) as u32;
+    bind(&mut m, "socket-bind", s);
+    bind(&mut m, "socket-bind-again", s);
+    call32(&ctx, &mut m, "ws2_32.dll", "closesocket", &[s]);
+    let t = call32(&ctx, &mut m, "ws2_32.dll", "WSASocketA", &[2, 1, 6, 0, 0, 0]) as u32;
+    bind(&mut m, "socket-bind-plain", t);
+    let windows: Vec<&str> = WINDOWS.lines().filter(|line| line.starts_with("socket-")).collect();
+    assert_eq!(lines, windows);
+}
+
 /// A socket accept() makes does overlapped I/O as its listener does,
 /// as `eof1191.c bind1247` saw on Windows (#1251): of a `socket()`
 /// listener it binds, of a WSASocket's without WSA_FLAG_OVERLAPPED it

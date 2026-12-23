@@ -38,6 +38,11 @@
 //! - A registered wait (`RegisterWaitForSingleObject`, `waits`) is the
 //!   same thread (`OTW_WaitThread`) waiting on its object, with its
 //!   timeout, calling `WAITORTIMERCALLBACK(context, timed out)` (#313).
+//! - BindIoCompletionCallback (#1246) binds a file, pipe end or socket to
+//!   one completion port of the process's, with the callback as the key.
+//!   No thread waits on that port: each packet posted to it is taken as it
+//!   comes (`ipc::post`) and its callback called on a thread of its own,
+//!   as a submitted callback's, with `(status, bytes, OVERLAPPED)`.
 //! - A queued APC waits in `apc` for the thread's next alertable wait.
 //! - Each call of a thread-pool callback gets an instance of its own
 //!   (`PTP_CALLBACK_INSTANCE`, #362): a block OTW allocates, which the
@@ -147,6 +152,9 @@ pub struct Queues {
     /// so that a program closing it under the wait leaves it closed, never
     /// another object's (#1480).
     pins: HashMap<u32, u32>,
+    /// The completion port BindIoCompletionCallback binds handles to (0:
+    /// none made yet), the key of each binding its callback.
+    io_port: u32,
 }
 
 /// The wait `block` waits on `value` from now on (0: none): its value is
@@ -227,6 +235,9 @@ struct Call {
     started: bool,
     /// Its instance, once started.
     instance: u32,
+    /// Called with its arguments as they are, no instance first (an I/O
+    /// completion's callback).
+    plain: bool,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -240,7 +251,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "ReleaseMutexWhenCallbackReturns" | "LeaveCriticalSectionWhenCallbackReturns" | "FreeLibraryWhenCallbackReturns" => 2,
         "QueueUserAPC" | "QueueUserWorkItem" | "DeleteTimerQueueTimer" | "CreateThreadpoolWork"
         | "TrySubmitThreadpoolCallback" | "CreateThreadpoolTimer" | "CreateThreadpoolWait" | "SetThreadpoolWait"
-        | "ReleaseSemaphoreWhenCallbackReturns" => 3,
+        | "ReleaseSemaphoreWhenCallbackReturns" | "BindIoCompletionCallback" => 3,
         "ChangeTimerQueueTimer" | "SetThreadpoolTimer" => 4,
         "CreateTimerQueueTimer" => 7,
         _ => return None,
@@ -294,6 +305,33 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             win32(ctx, memory, "CloseHandle", &[thread]);
             ok(1)
+        }
+        // (handle, function, flags): the handle bound to the pool's port,
+        // its function the key ([`io_completion`]). As measured
+        // (`bind1246.c`, #1246): flags other than 0 and a NULL handle are
+        // ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE is
+        // ERROR_INVALID_HANDLE, a NULL function binds; the rest is what
+        // CreateIoCompletionPort answers for the handle (a handle opened
+        // without overlapped I/O, or bound already, by either:
+        // ERROR_INVALID_PARAMETER; one that is no file, pipe or socket:
+        // ERROR_INVALID_HANDLE). Success leaves the last error alone.
+        "BindIoCompletionCallback" => {
+            if arg(2) != 0 || p(0) == 0 {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            if p(0) == u32::MAX {
+                return fail(ERROR_INVALID_HANDLE);
+            }
+            let before = ctx.shared.borrow().last_error;
+            let Some(port) = io_port(ctx, memory) else { return ok(0) };
+            let bind = [u64::from(p(0)), u64::from(port), arg(1), 0];
+            let bound = crate::win32::ipc::call(ctx, memory, "CreateIoCompletionPort", &bind)
+                .or_else(|| crate::win32::nt::call(ctx, memory, "CreateIoCompletionPort", &bind))
+                .is_some_and(|outcome| outcome.value != 0);
+            if bound {
+                set_error(ctx, before);
+            }
+            ok(u64::from(bound))
         }
         "CreateTimerQueue" => {
             let mut shared = ctx.shared.borrow_mut();
@@ -523,6 +561,45 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         _ => None,
     }
+}
+
+/// The completion port of BindIoCompletionCallback's handles, made the
+/// first time (`None`: it could not be, the last error says why).
+fn io_port(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<u32> {
+    let port = ctx.shared.borrow().timer_queues.io_port;
+    if port != 0 && !crate::win32::sync::was_closed(ctx, port) {
+        return Some(port);
+    }
+    let port = crate::win32::nt::call(ctx, memory, "CreateIoCompletionPort", &[u64::from(u32::MAX), 0, 0, 0])?.value as u32;
+    if port == 0 {
+        return None;
+    }
+    ctx.shared.borrow_mut().timer_queues.io_port = port;
+    Some(port)
+}
+
+/// A packet for `port` (`ipc::post`): if it is BindIoCompletionCallback's,
+/// no thread waits on the port for it; it is taken at once and its
+/// callback, the key, called on a thread of the pool's own (#1246) with
+/// `(dwErrorCode, dwNumberOfBytesTransfered, lpOverlapped)`. As measured
+/// (`bind1246.c`), the error is the OVERLAPPED's NTSTATUS as it is:
+/// STATUS_END_OF_FILE (0xC0000011) for a read at or past the end,
+/// STATUS_FILE_LOCK_CONFLICT for one a lock refuses, STATUS_CANCELLED for
+/// a cancelled read, STATUS_PIPE_BROKEN for a pipe's other end or this
+/// handle closed under a read; 0 for success. Whether it was this port's.
+pub(crate) fn io_completion(ctx: &ApiContext, memory: &mut dyn GuestMemory, port: u32, bytes: u32, key: u64, overlapped: u64) -> bool {
+    if port == 0 || ctx.shared.borrow().timer_queues.io_port != port || crate::win32::sync::was_closed(ctx, port) {
+        return false;
+    }
+    // A file's read waiting for its packet gets its status now (#1238).
+    let status = crate::win32::kernel32::packet_taken(ctx, memory, overlapped)
+        .unwrap_or_else(|| if overlapped == 0 { 0 } else { memory.read_ptr(overlapped as u32).unwrap_or(0) });
+    // (A NULL function binds, as on Windows, where a completion then
+    // calls address 0; here none is made.)
+    if key != 0 {
+        submit_as(ctx, memory, key, &[status & 0xFFFF_FFFF, u64::from(bytes), overlapped], 0, true);
+    }
+    true
 }
 
 /// Whether `timer` is a timer-queue timer of this process.
@@ -982,6 +1059,12 @@ pub fn submit_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: u64
 /// `callback(args)` on a thread of its own (`OTW_ThreadpoolCallback`),
 /// for `object` (0: none). False if no thread could be made.
 fn submit(ctx: &ApiContext, memory: &mut dyn GuestMemory, callback: u64, args: &[u64], object: u32) -> bool {
+    submit_as(ctx, memory, callback, args, object, false)
+}
+
+/// [`submit`]; `plain`: the callback gets `args` as they are, with no
+/// instance in the first.
+fn submit_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, callback: u64, args: &[u64], object: u32, plain: bool) -> bool {
     let entry = ctx.builtin_proc(POOL_CALL);
     if entry == 0 {
         return false;
@@ -993,7 +1076,7 @@ fn submit(ctx: &ApiContext, memory: &mut dyn GuestMemory, callback: u64, args: &
         let key = pool.next_call;
         let mut whole = [0; 3];
         whole[..args.len()].copy_from_slice(args);
-        pool.calls.insert(key, Call { callback, args: whole, count: args.len(), object, started: false, instance: 0 });
+        pool.calls.insert(key, Call { callback, args: whole, count: args.len(), object, started: false, instance: 0, plain });
         key
     };
     busy(ctx, memory, object);
@@ -1019,19 +1102,21 @@ pub fn pool_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> u3
         own_code::finish(memory, running.start, 0);
         return 0;
     }
-    let object = {
+    let (object, plain) = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(call) = shared.timer_queues.pool.calls.get_mut(&key) else { return 0 };
         call.started = true;
-        call.object
+        (call.object, call.plain)
     };
     // PTP_*_CALLBACK(instance, ...): an instance of its own.
-    let instance = new_instance(ctx, memory, object);
+    let instance = if plain { 0 } else { new_instance(ctx, memory, object) };
     let call = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(call) = shared.timer_queues.pool.calls.get_mut(&key) else { return 0 };
-        call.instance = instance;
-        call.args[0] = u64::from(instance);
+        if !plain {
+            call.instance = instance;
+            call.args[0] = u64::from(instance);
+        }
         *call
     };
     let args = &call.args[..call.count];
@@ -1094,3 +1179,5 @@ fn end_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> bool
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod io_tests;

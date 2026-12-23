@@ -263,7 +263,7 @@ pub(super) fn post_file_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         }
     }
     *ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().queued.entry(u64::from(overlapped)).or_default() += 1;
-    crate::win32::ipc::post(ctx, port, bytes, key, u64::from(overlapped));
+    crate::win32::ipc::post(ctx, memory, port, bytes, key, u64::from(overlapped));
 }
 
 /// A packet for `overlapped` has left a port: a read's OVERLAPPED that

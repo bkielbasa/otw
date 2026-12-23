@@ -1,0 +1,54 @@
+file-bind ret=1 gle=0
+file-write ret=1 gle=0 cb err=0x0 bytes=10 ov=same pool=1 internal=0x0
+file-read ret=0 gle=997 cb err=0x0 bytes=5 ov=same pool=1 internal=0x0
+file-read-short ret=0 gle=997 cb err=0x0 bytes=2 ov=same pool=1 internal=0x0
+file-read-eof ret=0 gle=997 cb err=0xc0000011 bytes=0 ov=same pool=1 internal=0xc0000011
+file-read-at-end ret=0 gle=997 cb err=0xc0000011 bytes=0 ov=same pool=1 internal=0xc0000011
+file-read-locked ret=0 gle=997 cb err=0xc0000054 bytes=0 ov=same pool=1 internal=0xc0000054
+file-write-locked ret=0 gle=33 cb none
+file-write-event-bit ret=1 gle=0 cb none
+file-skip-mode ret=1
+file-write-skip ret=1 gle=0 cb none
+file-read-skip ret=0 gle=997 cb err=0x0 bytes=2 ov=same pool=1 internal=0x0
+file-read-eof-skip ret=0 gle=997 cb err=0xc0000011 bytes=0 ov=same pool=1 internal=0xc0000011
+file-bind-again ret=0 gle=87
+file-port-after ret=0 gle=87
+file-bind-duplicate ret=0 gle=87
+file-write-duplicate ret=1 gle=0 cb none
+file-bind-plain ret=0 gle=87
+file-port-before ret=1 gle=57005
+file-bind-ported ret=0 gle=87
+file-bind-flags1 ret=0 gle=87
+file-bind-flags1-again ret=0 gle=87
+file-write-flags1 ret=1 gle=0 cb none
+file-bind-flags-high ret=0 gle=87
+bind-null ret=0 gle=87
+bind-invalid ret=0 gle=6
+bind-event ret=0 gle=6
+bind-port ret=0 gle=6
+bind-null-function ret=1 gle=57005
+pipe-bind ret=1 gle=0
+pipe-connect-call ret=0 gle=997
+pipe-connect ret=0 gle=997 cb err=0x0 bytes=0 ov=same pool=1 internal=0x0
+pipe-read ret=0 gle=997 cb err=0x0 bytes=4 ov=same pool=1 internal=0x0
+pipe-read-ready ret=1 gle=0 cb err=0x0 bytes=3 ov=same pool=1 internal=0x0
+pipe-read-more ret=0 gle=997 cb err=0x80000005 bytes=4 ov=same pool=1 internal=0x80000005
+pipe-read-rest ret=1 gle=0 cb err=0x0 bytes=6 ov=same pool=1 internal=0x0
+pipe-write ret=1 gle=0 cb err=0x0 bytes=2 ov=same pool=1 internal=0x0
+pipe-cancel-call ret=0 gle=997 cancel=1
+pipe-cancel ret=0 gle=997 cb err=0xc0000120 bytes=0 ov=same pool=1 internal=0xc0000120
+pipe-cancelio-call ret=0 gle=997 cancel=1
+pipe-cancelio ret=0 gle=997 cb err=0xc0000120 bytes=0 ov=same pool=1 internal=0xc0000120
+pipe-broken ret=0 gle=997 cb err=0xc000014b bytes=0 ov=same pool=1 internal=0xc000014b
+pipe-read-after-broken ret=0 gle=109 cb none
+pipe2-bind ret=1 gle=0
+pipe2-connect-there ret=0 gle=535 cb none
+pipe2-closed-pending ret=0 gle=997 cb err=0xc000014b bytes=0 ov=same pool=1 internal=0xc000014b
+pipe3-bind-plain-server ret=0 gle=87
+pipe3-bind-client ret=1 gle=0
+pipe3-client-read ret=0 gle=997 cb err=0x0 bytes=1 ov=same pool=1 internal=0x0
+anon-bind ret=0 gle=87
+socket-bind ret=1 gle=0
+socket-bind-again ret=0 gle=87
+socket-bind-plain ret=0 gle=87
+calls=19
