@@ -101,12 +101,12 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
 /// Measured: hfont1255.c round ovh1486, #1486: MS Sans Serif 13 italic's
 /// "Hello" with lpDx its widths 2 more, 34, is 38 (the 'o' placed at 26,
 /// 6 wide, sheared 6), 2 less, 14, is 22, the last 20 more, 44, is 44;
-/// bold's 40, 22 and 50. Windows does the same for an upright regular
-/// face (2 less: 16, not 14), which keeps its cell here (#1486's guard;
-/// followed up in #1495).
+/// bold's 40, 22 and 50; an upright regular face's 2 less, 14, is 16 (the
+/// 'o' at 10, 6 wide: #1495). lpDx at least as wide as each glyph keeps
+/// the cell.
 pub fn dx_reach(steps: &[i32], last: i32, cell: i32, (overhang, shear): (i32, i32)) -> i32 {
     let placed = steps.iter().rev().skip(1).sum::<i32>() + last + shear;
-    let reach = if overhang > 0 && !steps.is_empty() { cell.max(placed) } else { cell };
+    let reach = if steps.is_empty() { cell } else { cell.max(placed) };
     reach + overhang - shear
 }
 

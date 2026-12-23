@@ -209,3 +209,15 @@ italic and bold italic.
 - DT_END_ELLIPSIS and DT_PATH_ELLIPSIS with DT_MODIFYSTRING: the lengths
   printed cannot tell a shortened string from a whole one (not kept;
   OTW has no ellipses: #1496).
+- (#1498, from the same lines, no new run.) The tabbed functions'
+  default stop is 8 x ((letters / 26 + 1) / 2), the letters "A-Za-z"
+  measured as GetTextExtentPoint does, the overhang once: MS Sans Serif
+  26 italic 646 + 12 = 658 gives 13 (104), regular 646 gives 12 (96),
+  bold italic 698 + 13 gives 14 (112); at 13 italic 323 + 6 stays 6, and
+  the System font 32 italic's 858 + 15 stays 17. All 16 fit.
+- (#1495) The upright regular faces' "2 less" background (MS Sans Serif
+  13: 16 for lpDx summing 14) is the same rule as the bold and italic
+  faces': the last glyph's place plus its advance. The older lines of
+  cell1360.c round 1391 agree for TrueType on scaled DCs (DejaVu Sans on
+  3 by 2 with lpDx of 3s: the cell to the 'o's black box, 28, past the
+  sum, 23).

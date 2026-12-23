@@ -332,8 +332,17 @@ pub fn tab_stops(memory: &mut dyn GuestMemory, count: u32, va: u32) -> Vec<i32> 
 /// characters of the DC's font, the average being the dialog units'
 /// (the 52 letters' width by 52, rounded), not tmAveCharWidth. Windows,
 /// #890 (run 50469340782): DejaVu Sans 16 has a tmAveCharWidth of 8 and
-/// letters 508 wide, and its tabs are 80 apart.
+/// letters 508 wide, and its tabs are 80 apart. A raster font with an
+/// overhang measures the letters as GetTextExtentPoint does, the overhang
+/// counted once, and halves their sum by 26 rounded ((sum / 26 + 1) / 2):
+/// MS Sans Serif 26 italic's 646 and 12 are 13 apart, 104, where upright
+/// they are 12 (hfont1255.c round ovh1486, run 51212092545, #1498).
 pub fn tab_default(ctx: &ApiContext, hdc: u32) -> i32 {
+    let overhang = crate::win32::gdi::dc_overhang(ctx, hdc);
+    if overhang > 0 {
+        let letters = crate::win32::gdi::text_extent(ctx, hdc, b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz").0 + overhang;
+        return 8 * ((letters / 26 + 1) / 2).max(1);
+    }
     let shared = ctx.shared.borrow();
     let font = shared.gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.font);
     8 * crate::win32::controls::font_base_units(&shared, font).0

@@ -212,7 +212,7 @@ fn drawtext_counts_a_raster_fonts_overhang_once_a_line() {
 #[test]
 fn the_tabbed_functions_count_no_overhang() {
     let (ctx, mut memory) = setup();
-    let (mut checked, mut wrong, mut remainder) = (0, Vec::new(), Vec::new());
+    let (mut checked, mut wrong) = (0, Vec::new());
     for (face, height) in CASES {
         for style in STYLES {
             let tabs =&windows(face, height, style, "tabs")[0];
@@ -231,22 +231,44 @@ fn the_tabbed_functions_count_no_overhang() {
                 tabbed(&mut probe, "TabbedTextOutA", "Hello"),
             ]
             .map(|v| v as i32);
-            // A line with a tab: its stop is 8 dialog base units.
+            // A line with a tab: its stop is 8 base units, of the letters'
+            // GetTextExtentPoint, the overhang once (#1498).
             for (i, (o, t)) in ours.iter().zip(&theirs).enumerate() {
-                let at = format!("{face} {height} {style} [{i}]: ours {o} windows {t}");
-                match (o == t, i % 2 == 0) {
-                    (true, _) => checked += 1,
-                    (false, true) => remainder.push(at),
-                    (false, false) => wrong.push(at),
+                if o == t {
+                    checked += 1;
+                } else {
+                    wrong.push(format!("{face} {height} {style} [{i}]: ours {o} windows {t}"));
                 }
             }
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    // (MS Sans Serif 26 italic and bold italic stop at 104 on Windows,
-    // 13 base units, where OTW's are 12: #1498.)
-    assert!(remainder.iter().all(|r| r.starts_with("MS Sans Serif 26") && r.contains("italic")), "{remainder:?}");
-    assert_eq!((checked, remainder.len()), (60, 4), "{remainder:?}");
+    assert_eq!(checked, 64);
+}
+
+/// The default tab stops of a raster font with an overhang: 8 times the
+/// 52 letters' GetTextExtentPoint (the overhang once) by 26, plus 1,
+/// halved. MS Sans Serif 26's letters are 646 (12 upright: 96), italic
+/// 646 + 12 (13: 104), bold italic 698 + 13 (14: 112); at 13 italic 323 +
+/// 6 stays 6 (48); the System font 32 italic's 858 + 15 stays 17 (#1498).
+#[test]
+fn a_raster_fonts_default_tab_stops_count_its_overhang_once() {
+    let (ctx, mut memory) = setup();
+    for (face, height, style, letters, stop) in [
+        ("MS Sans Serif", 26, "regular", 646, 96),
+        ("MS Sans Serif", 26, "bold", 699, 104),
+        ("MS Sans Serif", 26, "italic", 658, 104),
+        ("MS Sans Serif", 26, "bolditalic", 711, 112),
+        ("MS Sans Serif", 13, "italic", 329, 48),
+        ("MS Sans Serif", 13, "bolditalic", 382, 56),
+        ("System", 32, "italic", 873, 136),
+    ] {
+        let mut probe = Probe::new(&ctx, &mut memory, face, height, style);
+        let (va, n) = probe.text("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+        gdi(&ctx, probe.memory, "GetTextExtentPointA", &[probe.dc, va, n, 0xB00]);
+        assert_eq!(words(probe.memory, 0xB00, 1)[0] as i32, letters, "{face} {height} {style}");
+        assert_eq!(crate::win32::user::tab_default(&ctx, probe.dc), stop, "{face} {height} {style}");
+    }
 }
 
 /// OTW's numbers of the "dx" line: the OPAQUE ExtTextOut of "Hello" at 8
@@ -295,41 +317,38 @@ fn dx_line(probe: &mut Probe<'_>) -> Vec<i32> {
     line
 }
 
-/// The OPAQUE background of ExtTextOut with lpDx in a bold or italic
-/// raster font is Windows': to the sum of lpDx or, further, to the last
-/// glyph's end from its place and the shear past it, and the emboldening's
-/// column; ETO_CLIPPED cuts the overhanging ink at the rectangle. An
-/// upright regular face (and the System font's bold, the same font) keeps
-/// its cell where lpDx is short of the last glyph: those 6 numbers (2
-/// less than its widths: 14 where Windows fills 16) are the remainder.
+/// The OPAQUE background of ExtTextOut with lpDx in a raster font is
+/// Windows': to the sum of lpDx or, further, to the last glyph's end from
+/// its place and the shear past it, and the emboldening's column, upright
+/// regular faces too (2 less than MS Sans Serif 13's widths: 16, #1495);
+/// ETO_CLIPPED cuts the overhanging ink at the rectangle.
 #[test]
 fn an_opaque_background_with_lpdx_reaches_as_on_windows() {
     let (ctx, mut memory) = setup();
-    let (mut checked, mut wrong, mut remainder) = (0, Vec::new(), Vec::new());
+    let (mut checked, mut wrong) = (0, Vec::new());
     for (face, height) in CASES {
         for style in STYLES {
             let theirs = windows(face, height, style, "dx").remove(0);
             let ours = dx_line(&mut Probe::new(&ctx, &mut memory, face, height, style));
             assert_eq!(ours.len(), theirs.len());
             for (i, (o, t)) in ours.iter().zip(&theirs).enumerate() {
-                let at = format!("{face} {height} {style} dx[{i}]: ours {o} windows {t}");
                 if o == t {
                     checked += 1;
-                } else if i == 13 && (style == "regular" || face == "System" && style == "bold") {
-                    remainder.push(at);
                 } else {
-                    wrong.push(at);
+                    wrong.push(format!("{face} {height} {style} dx[{i}]: ours {o} windows {t}"));
                 }
             }
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!((checked, remainder.len()), (16 * 16 - 6, 6), "{remainder:?}");
+    assert_eq!(checked, 16 * 16);
 }
 
 /// What an upright regular face draws is as before: no overhang, so
 /// DrawText places and breaks its lines by the extent, and lpDx's
-/// background is its cell (`text::dx_reach`), however short lpDx is.
+/// background is its cell (`text::dx_reach`) where lpDx is at least as
+/// wide as each glyph (and with no lpDx: the cell); a short lpDx reaches
+/// the last glyph's end (#1495).
 #[test]
 fn an_upright_regular_raster_font_changes_nothing() {
     for (face, height) in CASES {
@@ -337,9 +356,14 @@ fn an_upright_regular_raster_font_changes_nothing() {
         assert_eq!(font.face().overhang(), 0, "{face} {height}");
         assert_eq!(font.face().shear_overhang(), 0, "{face} {height}");
     }
-    for (steps, last, cell) in [(vec![6, 4, 0, 0, 4], 6, 14), (vec![8, 6, 2, 2, 26], 6, 44), (vec![], 0, 0), (vec![3], 9, 3)] {
+    // lpDx as wide as each glyph or wider, none, the last 20 wider.
+    // (MS Sans Serif 13's "Hello": 8 6 2 2 6.)
+    for (steps, last, cell) in [(vec![8, 6, 2, 2, 6], 6, 24), (vec![10, 8, 4, 4, 8], 6, 34), (vec![], 0, 0), (vec![9], 9, 9), (vec![8, 6, 2, 2, 26], 6, 44)] {
         assert_eq!(text::dx_reach(&steps, last, cell, (0, 0)), cell);
     }
+    // Short: its widths 2 less (14) to the 'o's end, at 10 6 wide: 16.
+    assert_eq!(text::dx_reach(&[6, 4, 0, 0, 4], 6, 14, (0, 0)), 16);
+    assert_eq!(text::dx_reach(&[3], 9, 3, (0, 0)), 9);
     // Bold: the last glyph's end and the column; italic: and the shear.
     assert_eq!(text::dx_reach(&[7, 5, 1, 1, 5], 7, 19, (1, 0)), 22);
     assert_eq!(text::dx_reach(&[6, 4, 0, 0, 4], 6, 14, (6, 6)), 22);
