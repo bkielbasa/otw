@@ -420,6 +420,35 @@ fn logical_advances_scale_places_back_over_the_single_precision_reciprocal() {
     assert_eq!(at(2.0, 9.0), [45, 36, 14, 13, 36]);
 }
 
+/// SetTextCharacterExtra's extra on a scaled DC: each running sum of it
+/// scaled to the device, halves up, the steps between (cell1360.c,
+/// `extra3`, #1499: MS Sans Serif's "Hello" with an extra of 3, the 'o'
+/// placed 4 extras on and the cell 5: MM_LOMETRIC's 5 and 6 pixels, a
+/// world scale of 1.5's 18 and 23, 1.25's 15 and 19, 2's 24 and 30).
+/// Where a unit is a pixel along the run, or with no extra, nothing
+/// moves.
+#[test]
+fn a_character_extra_on_a_scaled_dc_is_scaled_as_a_running_sum() {
+    let (ctx, mut memory) = setup();
+    let dc = dc_in(&ctx, &mut memory, Some(&MODES[0]), "MS Sans Serif", 0, 0);
+    let mut font = dc_font_raster(&ctx, dc);
+    let mut at = |across: f64, extra: i32| {
+        font.across = across;
+        let steps = font.extra_steps(extra, 5);
+        (steps[..4].iter().sum::<i32>(), steps.iter().sum::<i32>(), steps)
+    };
+    // MM_LOMETRIC on Windows' 96 dpi screen: 1.134 pixels a character.
+    assert_eq!(at(1024.0 / 2709.0, 3), (5, 6, vec![1, 1, 1, 2, 1]));
+    assert_eq!(at(1.5, 3).0..at(1.5, 3).1, 18..23);
+    assert_eq!(at(1.25, 3).0..at(1.25, 3).1, 15..19);
+    assert_eq!(at(2.0, 3), (24, 30, vec![6; 5]));
+    assert_eq!(at(1.0, 3).2, [3; 5]);
+    assert_eq!(at(1.0, -2).2, [-2; 5]);
+    for across in [1.0, 1024.0 / 2709.0, 1.5, 2.0] {
+        assert_eq!(at(across, 0).2, [0; 5]);
+    }
+}
+
 #[test]
 fn snapped_advances_are_scriptplaces_on_a_shrinking_dc() {
     let (ctx, mut memory) = setup();

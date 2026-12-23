@@ -654,12 +654,23 @@ fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32,
         Some(p) => Some(super::placed_steps(p)),
         None => dx.map(|dx| device_dx(&raster, dx, pdy)),
     };
-    let extra = device_extra(&raster, attrs.char_extra);
-    let (mixed, steps) = if gdi && unlinked(&raster, units, options, dir) {
+    // (Without lpDx the extra after each piece is its running sum
+    // scaled: `DeviceFont::extra_steps`, #1499.)
+    let running = dx.is_none() && raster.across != 1.0;
+    let extra = if running { 0 } else { device_extra(&raster, attrs.char_extra) };
+    let (mut mixed, mut steps) = if gdi && unlinked(&raster, units, options, dir) {
         with_dx(layout_unlinked(raster.face, extra, units), units, dx.as_deref(), pdy)
     } else {
         laid_with_dx(ctx, raster.face, &raster.font, extra, units, dir, dx.as_deref(), pdy)
     };
+    if running {
+        for (k, more) in raster.extra_steps(attrs.char_extra, steps.len()).into_iter().enumerate() {
+            steps[k] += more;
+            if let Some(advance) = mixed.advances.get_mut(k) {
+                *advance += more;
+            }
+        }
+    }
     draw_placed(ctx, memory, hdc, (x, y), options, rect, &mixed, raster.face, &steps, aligned, (places.as_ref(), given))
 }
 

@@ -322,8 +322,10 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // before #1269, when MS Sans Serif past 25 was OTW's nearest face, not
     // Windows' strike stretched; (2345, 3310) before #1467, when MS Sans
     // Serif's extent was measured of the text's UTF-16 bytes as ANSI
-    // text, "Hello" as "H\0e\0l": `WIDE_TEXT`.)
-    assert_eq!((same_text, cells_same), (2501, 3310));
+    // text, "Hello" as "H\0e\0l": `WIDE_TEXT`; (2501, 3310) before #1499,
+    // when MS Sans Serif's SetTextCharacterExtra on a scaled DC added its
+    // logical extra as device pixels: `DeviceFont::extra_steps`.)
+    assert_eq!((same_text, cells_same), (2509, 3318));
 }
 
 /// ETO_OPAQUE's rectangle (-3, -2, 50, 20) under a fractional world

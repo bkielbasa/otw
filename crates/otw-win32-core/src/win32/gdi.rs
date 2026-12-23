@@ -664,6 +664,28 @@ impl DeviceFont {
             })
             .collect()
     }
+
+    /// SetTextCharacterExtra's `extra` (logical) after each of `count`
+    /// characters, in device pixels: the extra builds up in logical
+    /// units and each running sum is scaled to the device in sixteenths
+    /// of a pixel (nearest) and rounded to the pixel, halves up, as
+    /// lpDx's places are (`dx_places`), so the error does not build up.
+    /// Measured (cell1360.c, #1499): MS Sans Serif's "Hello" with an
+    /// extra of 3 on MM_LOMETRIC (1.134 pixels a character) puts the 'o'
+    /// 5 pixels right (4.54) and ends its cell 6 right (5.67), not 4 and
+    /// 5; at a world scale of 1.5 the 'o' 18 and the cell 23 (22.5); at
+    /// 2, 6 a character. Where a unit is a pixel along the run, `extra`
+    /// each.
+    pub fn extra_steps(&self, extra: i32, count: usize) -> Vec<i32> {
+        if self.across == 1.0 || extra == 0 {
+            return vec![extra; count];
+        }
+        let at = |k: usize| {
+            let sixteenths = (k as f64 * f64::from(extra) * self.across * 16.0 + 0.5).floor() as i64;
+            (sixteenths + 8).div_euclid(16) as i32
+        };
+        (0..count).map(|k| at(k + 1) - at(k)).collect()
+    }
 }
 
 #[derive(Clone, Debug)]

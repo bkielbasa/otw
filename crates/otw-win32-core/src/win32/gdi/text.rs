@@ -51,7 +51,7 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
     let face = ctx.face;
     let width = match dx {
         Some(widths) => widths.iter().take(text.len()).sum(),
-        None => face.text_width(text) + ctx.attrs.char_extra * text.len() as i32,
+        None => run_width(ctx, text),
     };
     // (OPAQUE fills the cell with ETO_OPAQUE's rectangle too; an empty
     // run has none. One wider on a mirrored or flipping DC, as Windows:
@@ -72,6 +72,7 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
             ctx.mono,
         );
     }
+    let extras = ctx.raster.extra_steps(ctx.attrs.char_extra, text.len());
     let mut pen_x = x;
     let mut lift = 0;
     for (index, byte) in text.iter().enumerate() {
@@ -79,7 +80,7 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
         lift += rises.get(index).copied().unwrap_or(0);
         pen_x += match dx {
             Some(widths) => widths.get(index).copied().unwrap_or(face.advance(*byte)),
-            None => face.advance(*byte) + ctx.attrs.char_extra,
+            None => face.advance(*byte) + extras[index],
         };
     }
     let lines = [(ctx.font.underline, face.underline_rows()), (ctx.font.strike, face.strikeout_rows(ctx.font.stretch().map_or(0, |s| s.strike.internal)))];
@@ -91,6 +92,13 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
         }
     }
     width
+}
+
+/// A raster run's width on the device without lpDx: its advances and
+/// SetTextCharacterExtra's extra after each character, scaled to the
+/// device as a running sum (`DeviceFont::extra_steps`, #1499).
+pub fn run_width(ctx: &DrawCtx, text: &[u8]) -> i32 {
+    ctx.face.text_width(text) + ctx.raster.extra_steps(ctx.attrs.char_extra, text.len()).iter().sum::<i32>()
 }
 
 /// How far right of its start a raster run drawn with lpDx (`steps`, in
@@ -307,7 +315,7 @@ pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x
         let mut sub = Target { surface: target.surface, clip: &clip };
         // (On a mirrored DC the run ends at the mirrored point, as
         // ExtTextOut's, #811: from it, it ran off the DC's right edge.)
-        let width = dctx.face.text_width(&bytes) + dctx.attrs.char_extra * bytes.len() as i32;
+        let width = run_width(dctx, &bytes);
         let (sx, sy) = dctx.text_left(x, y, 0, width);
         text_run(&mut sub, dctx, sx, sy, &bytes, None);
     });

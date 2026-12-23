@@ -2197,7 +2197,7 @@ pub fn dispatch(
                 };
                 let width = match &dx {
                     Some(widths) => widths.iter().sum(),
-                    None => face.text_width(&text) + dctx.attrs.char_extra * text.len() as i32,
+                    None => run_width(dctx, &text),
                 };
                 // (Left to right where a mirrored DC's run lies, #805.)
                 let (sx, mut sy) = dctx.text_left(lx, ly, align, width);
