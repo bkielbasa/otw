@@ -174,3 +174,16 @@ pub(super) fn fill(ctx: &ApiContext, memory: &mut Reads, dc: u32, vertices: &[Ve
 pub(super) fn vertex(x: i32, y: i32, red: u16, green: u16, blue: u16, alpha: u16) -> Vertex {
     Vertex { x, y, red, green, blue, alpha }
 }
+
+/// How a run is drawn: by the A call (ExtTextOutA, TextOutA), the W call,
+/// or the way the W call draws text past a raster font's face
+/// (`mixed::gdi_text_out`), all of which draw a raster font's run alike
+/// (#1503).
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Call {
+    A,
+    W,
+    Wide,
+}
+
+pub(super) const CALLS: [Call; 3] = [Call::A, Call::W, Call::Wide];

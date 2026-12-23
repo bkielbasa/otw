@@ -47,6 +47,9 @@ const H: i32 = 128;
 const TEXT: u32 = 0x900;
 const RECT: u32 = 0xA80;
 const DX: u32 = 0xC00;
+/// A W call's text: at 0x10000 or above, as a program's (`WIDE_TEXT`,
+/// #1467), past the section's header.
+const WIDE: u32 = 0x1_0200;
 
 /// A DC of a `W` by `H` section with a case's font selected, black text
 /// on a white background, transparent.
@@ -57,6 +60,8 @@ struct Probe<'a> {
     bits: u32,
     height: i32,
     overhang: i32,
+    /// DrawText as DrawTextW (#1503).
+    wide_text: bool,
 }
 
 impl<'a> Probe<'a> {
@@ -68,7 +73,7 @@ impl<'a> Probe<'a> {
         gdi(ctx, memory, "SetBkMode", &[dc, 1]);
         gdi(ctx, memory, "GetTextMetricsA", &[dc, 0xA00]);
         let tm = words(memory, 0xA00, 9);
-        Probe { ctx, memory, dc, bits, height: tm[0] as i32, overhang: tm[8] as i32 }
+        Probe { ctx, memory, dc, bits, height: tm[0] as i32, overhang: tm[8] as i32, wide_text: false }
     }
 
     fn fill(&mut self, colour: u32) {
@@ -89,6 +94,38 @@ impl<'a> Probe<'a> {
         (TEXT, text.len() as u32)
     }
 
+    /// `text` as UTF-16 for a W call, at `WIDE`.
+    fn wide(&mut self, text: &str) -> (u32, u32) {
+        self.memory.write_bytes(WIDE, &text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+        (WIDE, text.encode_utf16().count() as u32)
+    }
+
+    /// ExtTextOut of `text` at (x, y) by `call` (the rectangle at
+    /// `rect_va`, 0 for none; lpDx `dx`, at `DX`).
+    #[allow(clippy::too_many_arguments)]
+    fn ext_text_out(&mut self, call: Call, (x, y): (i32, i32), options: u32, rect_va: u32, text: &str, dx: Option<&[i32]>) {
+        let dx_va = dx.map_or(0, |dx| {
+            self.memory.write_bytes(DX, &dx.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+            DX
+        });
+        let (ctx, dc) = (self.ctx, self.dc);
+        match call {
+            Call::A => {
+                let (va, n) = self.text(text);
+                gdi(ctx, self.memory, "ExtTextOutA", &[dc, x as u32, y as u32, options, rect_va, va, n, dx_va]);
+            }
+            Call::W => {
+                let (va, n) = self.wide(text);
+                gdi(ctx, self.memory, "ExtTextOutW", &[dc, x as u32, y as u32, options, rect_va, va, n, dx_va]);
+            }
+            Call::Wide => {
+                let rect = read_rect(self.memory, rect_va);
+                let units: Vec<u16> = text.encode_utf16().collect();
+                mixed::gdi_text_out(ctx, self.memory, dc, x, y, options, rect, &units, dx);
+            }
+        }
+    }
+
     fn extent(&mut self, text: &str) -> i32 {
         let (va, n) = self.text(text);
         gdi(self.ctx, self.memory, "GetTextExtentPoint32A", &[self.dc, va, n, 0xB00]);
@@ -99,13 +136,14 @@ impl<'a> Probe<'a> {
         crate::win32::dispatch_with_memory(self.ctx, self.memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}")).value
     }
 
-    /// DrawTextA of `text` in `rect` (left, top, right, bottom); the
-    /// rectangle as it is after.
+    /// DrawTextA (DrawTextW where `self.wide_text`) of `text` in `rect`
+    /// (left, top, right, bottom); the rectangle as it is after.
     fn draw_text(&mut self, text: &str, rect: [i32; 4], format: u32) -> [i32; 4] {
         let bytes: Vec<u8> = rect.iter().flat_map(|v| v.to_le_bytes()).collect();
         self.memory.write_bytes(RECT, &bytes);
-        let (va, n) = self.text(text);
-        self.user("DrawTextA", &[self.dc, va, n, RECT, format]);
+        let wide = self.wide_text;
+        let (va, n) = if wide { self.wide(text) } else { self.text(text) };
+        self.user(if wide { "DrawTextW" } else { "DrawTextA" }, &[self.dc, va, n, RECT, format]);
         let out = words(self.memory, RECT, 4);
         [out[0] as i32, out[1] as i32, out[2] as i32, out[3] as i32]
     }
@@ -184,26 +222,31 @@ fn drawtext_windows(face: &str, height: i32, style: &str) -> Vec<Vec<i32>> {
 /// counted once a line, as Windows does: every origin of "Hello" left,
 /// centred and right in three rectangles, of "Hello\nHi" centred and
 /// right, DT_CALCRECT of one, two and three lines, and where "Hello World"
-/// breaks, in all 16 cases (1116 numbers, all).
+/// breaks, in all 16 cases (1116 numbers, all), by DrawTextA and DrawTextW
+/// alike (#1503).
 #[test]
 fn drawtext_counts_a_raster_fonts_overhang_once_a_line() {
     let (ctx, mut memory) = setup();
     let (mut checked, mut wrong) = (0, Vec::new());
-    for (face, height) in CASES {
-        for style in STYLES {
-            let theirs = drawtext_windows(face, height, style);
-            let ours = drawtext_lines(&mut Probe::new(&ctx, &mut memory, face, height, style));
-            assert_eq!(ours.len(), theirs.len());
-            for ((name, ours), theirs) in ours.iter().zip(&theirs) {
-                if ours != theirs {
-                    wrong.push(format!("{face} {height} {style} {name}: ours {ours:?} windows {theirs:?}"));
+    for wide in [false, true] {
+        for (face, height) in CASES {
+            for style in STYLES {
+                let theirs = drawtext_windows(face, height, style);
+                let mut probe = Probe::new(&ctx, &mut memory, face, height, style);
+                probe.wide_text = wide;
+                let ours = drawtext_lines(&mut probe);
+                assert_eq!(ours.len(), theirs.len());
+                for ((name, ours), theirs) in ours.iter().zip(&theirs) {
+                    if ours != theirs {
+                        wrong.push(format!("{face} {height} {style} {name} wide {wide}: ours {ours:?} windows {theirs:?}"));
+                    }
+                    checked += ours.len();
                 }
-                checked += ours.len();
             }
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!(checked, 1116);
+    assert_eq!(checked, 2 * 1116);
 }
 
 /// GetTabbedTextExtent and TabbedTextOut count no overhang (MS Sans Serif
@@ -275,8 +318,8 @@ fn a_raster_fonts_default_tab_stops_count_its_overhang_once() {
 /// with lpDx its widths, 2 more and none (what changed on gray), clipped
 /// to its extent (the ink's right without and with lpDx, the background
 /// with ETO_OPAQUE), then the white background alone with lpDx 2 more, 2
-/// less and the last 20 more.
-fn dx_line(probe: &mut Probe<'_>) -> Vec<i32> {
+/// less and the last 20 more; each by `call`.
+fn dx_line(probe: &mut Probe<'_>, call: Call) -> Vec<i32> {
     let (ctx, dc) = (probe.ctx, probe.dc);
     let widths: Vec<i32> = b"Hello"
         .iter()
@@ -293,12 +336,7 @@ fn dx_line(probe: &mut Probe<'_>) -> Vec<i32> {
         gdi(ctx, probe.memory, "SetBkColor", &[dc, 0xFF_FFFF]);
         let rect: Vec<u8> = [8, 8, 8 + ext, 8 + probe.height].iter().flat_map(|v: &i32| v.to_le_bytes()).collect();
         probe.memory.write_bytes(RECT, &rect);
-        let dx_va = dx.map_or(0, |dx| {
-            probe.memory.write_bytes(DX, &dx.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
-            DX
-        });
-        let (va, n) = probe.text("Hello");
-        gdi(ctx, probe.memory, "ExtTextOutA", &[dc, 8, 8, options, if clip { RECT } else { 0 }, va, n, dx_va]);
+        probe.ext_text_out(call, (8, 8), options, if clip { RECT } else { 0 }, "Hello", dx.as_deref());
         let fill = if opaque { 0x80_8080 } else { 0xFF_FFFF };
         if white_only { probe.span(all.clone(), |p| p == 0xFF_FFFF) } else { probe.span(all.clone(), |p| p != fill) }
     };
@@ -321,27 +359,31 @@ fn dx_line(probe: &mut Probe<'_>) -> Vec<i32> {
 /// Windows': to the sum of lpDx or, further, to the last glyph's end from
 /// its place and the shear past it, and the emboldening's column, upright
 /// regular faces too (2 less than MS Sans Serif 13's widths: 16, #1495);
-/// ETO_CLIPPED cuts the overhanging ink at the rectangle.
+/// ETO_CLIPPED cuts the overhanging ink at the rectangle. ExtTextOutA,
+/// ExtTextOutW and ExtTextOutW's way for text past the face alike: one
+/// background (`text::raster_background`, #1503).
 #[test]
 fn an_opaque_background_with_lpdx_reaches_as_on_windows() {
     let (ctx, mut memory) = setup();
     let (mut checked, mut wrong) = (0, Vec::new());
-    for (face, height) in CASES {
-        for style in STYLES {
-            let theirs = windows(face, height, style, "dx").remove(0);
-            let ours = dx_line(&mut Probe::new(&ctx, &mut memory, face, height, style));
-            assert_eq!(ours.len(), theirs.len());
-            for (i, (o, t)) in ours.iter().zip(&theirs).enumerate() {
-                if o == t {
-                    checked += 1;
-                } else {
-                    wrong.push(format!("{face} {height} {style} dx[{i}]: ours {o} windows {t}"));
+    for call in CALLS {
+        for (face, height) in CASES {
+            for style in STYLES {
+                let theirs = windows(face, height, style, "dx").remove(0);
+                let ours = dx_line(&mut Probe::new(&ctx, &mut memory, face, height, style), call);
+                assert_eq!(ours.len(), theirs.len());
+                for (i, (o, t)) in ours.iter().zip(&theirs).enumerate() {
+                    if o == t {
+                        checked += 1;
+                    } else {
+                        wrong.push(format!("{call:?} {face} {height} {style} dx[{i}]: ours {o} windows {t}"));
+                    }
                 }
             }
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!(checked, 16 * 16);
+    assert_eq!(checked, 3 * 16 * 16);
 }
 
 /// What an upright regular face draws is as before: no overhang, so
@@ -368,4 +410,44 @@ fn an_upright_regular_raster_font_changes_nothing() {
     assert_eq!(text::dx_reach(&[7, 5, 1, 1, 5], 7, 19, (1, 0)), 22);
     assert_eq!(text::dx_reach(&[6, 4, 0, 0, 4], 6, 14, (6, 6)), 22);
     assert_eq!(text::dx_reach(&[8, 6, 2, 2, 26], 6, 44, (7, 6)), 45);
+}
+
+/// An upright regular raster font's run with no lpDx and no extra on an
+/// unscaled, unflipped DC draws what it drew before the A and W calls
+/// shared their background (#1503), by every call: its glyphs as the
+/// face draws them and, OPAQUE, its cell (the advances by the height)
+/// and nothing more.
+#[test]
+fn an_upright_regular_raster_run_draws_as_before() {
+    let (ctx, mut memory) = setup();
+    for (face, height) in CASES {
+        let glyphs = logfont(face, height, "regular").face();
+        for text in ["Hello", "Wf", "a b", "Il1|"] {
+            let mut surface = gfx::Surface::new(W, H, 32);
+            let clip = gfx::Region::from_rect(gfx::Rect::new(0, 0, W, H));
+            gfx::draw_text(&mut gfx::Target { surface: &mut surface, clip: &clip }, glyphs, 8, 8, text.as_bytes(), 0xFF, false);
+            let cell = gfx::Rect::new(8, 8, 8 + glyphs.text_width(text.as_bytes()), 8 + glyphs.height);
+            for call in CALLS {
+                for opaque in [false, true] {
+                    let mut probe = Probe::new(&ctx, &mut memory, face, height, "regular");
+                    probe.fill(0xFF_FFFF);
+                    gdi(&ctx, probe.memory, "SetBkMode", &[probe.dc, if opaque { 2 } else { 1 }]);
+                    gdi(&ctx, probe.memory, "SetBkColor", &[probe.dc, 0x0000_00FF]);
+                    probe.ext_text_out(call, (8, 8), 0, 0, text, None);
+                    let pixels = words(probe.memory, probe.bits, (W * H) as usize);
+                    for (i, &p) in pixels.iter().enumerate() {
+                        let (x, y) = (i as i32 % W, i as i32 / W);
+                        let want = if surface.get(x, y) == Some(0xFF) {
+                            0
+                        } else if opaque && cell.contains(x, y) {
+                            0xFF_0000
+                        } else {
+                            0xFF_FFFF
+                        };
+                        assert_eq!(p & 0xFF_FFFF, want, "{face} {height} {text:?} {call:?} opaque {opaque} at {x} {y}");
+                    }
+                }
+            }
+        }
+    }
 }

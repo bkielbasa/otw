@@ -766,25 +766,18 @@ fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y):
         if let Some(r) = opaque {
             target.fill_rect(dctx.rect_rounded(r.left, r.top, r.right, r.bottom), &gfx::Fill::Solid(dctx.bk_color()), gfx::R2_COPYPEN, (0, 0), dctx.mono);
         }
-        if dctx.attrs.bk_mode == 2 && width > 0 {
-            // (With ETO_OPAQUE's rectangle too; none for an empty run.
-            // One wider on a mirrored or flipping DC, as Windows: #828,
-            // #845, #1360.)
-            target.fill_rect(Rect::new(sx, sy, sx + cell + super::mirror::opaque_extra(&dctx.attrs), sy + face.height), &gfx::Fill::Solid(dctx.bk_color()), gfx::R2_COPYPEN, (0, 0), dctx.mono);
-        }
         let clip = match rect.filter(|_| options & ttfont::ETO_CLIPPED != 0) {
             Some(r) => target.clip.intersect_rect(&dctx.rect_rounded(r.left, r.top, r.right, r.bottom)),
             None => target.clip.clone(),
         };
         let mut sub = Target { surface: target.surface, clip: &clip };
-        let color = dctx.text_color();
-        draw(&mut sub, face, mixed, sx, sy, steps, color, dctx.font.quality != 3);
-        let lines = [(dctx.font.underline, face.underline_rows()), (dctx.font.strike, face.strikeout_rows(dctx.font.stretch().map_or(0, |s| s.strike.internal)))];
-        for row in lines.into_iter().filter(|line| line.0).flat_map(|line| line.1) {
-            for px in sx..sx + width {
-                sub.plot(px, sy + row, color, gfx::R2_COPYPEN);
-            }
-        }
+        // (ExtTextOutA's background and lines, #1503: clipped as its run,
+        // tmOverhang and a short lpDx's reach counted; `given`: the steps
+        // are lpDx's.)
+        let dx = given.map(|_| steps);
+        super::raster_background(&mut sub, dctx, face, (sx, sy), width, dx, last_advance(mixed, face), Some(cell));
+        draw(&mut sub, face, mixed, sx, sy, steps, dctx.text_color(), dctx.font.quality != 3);
+        super::raster_lines(&mut sub, dctx, face, (sx, sy), width);
         if align & 1 != 0 {
             // (The steps are device pixels; lpDx's `given` sum logical.)
             let along = given.map_or(gdi::cp::Along::Device(width), gdi::cp::Along::Logical);
@@ -798,6 +791,17 @@ fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y):
         }
     }
     1
+}
+
+/// The advance of a line's last piece as drawn (its own: a bitmap glyph
+/// the face's, without SetTextCharacterExtra's extra), where an OPAQUE
+/// background with lpDx reaches its end (`gdi::dx_reach`).
+fn last_advance(mixed: &Mixed, face: &FontFace) -> i32 {
+    match mixed.pieces.last() {
+        Some(Piece::Bitmap(byte)) => face.advance(*byte),
+        Some(_) => mixed.advances.last().copied().unwrap_or(0),
+        None => 0,
+    }
 }
 
 pub mod links;

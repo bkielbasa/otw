@@ -166,6 +166,8 @@ struct Measured {
 }
 
 const HELLO: u32 = 0x900;
+/// The W calls' text: at 0x10000 or above, as a program's (#1467).
+const WIDE: u32 = 0x1_0200;
 const RECT: u32 = 0xA80;
 const W: i32 = 400;
 const H: i32 = 80;
@@ -181,7 +183,7 @@ fn span(memory: &mut Reads, bits: u32, fill: u32) -> (i32, i32) {
 /// TA_UPDATECP for a case and style: OTW's against Windows', each as it
 /// differs from the extent (or the upright font's) where OTW's faces are
 /// not Windows' strikes.
-fn measured(ctx: &ApiContext, memory: &mut Reads, face: &str, height: i32, width: i32, style: &str) -> Measured {
+fn measured(ctx: &ApiContext, memory: &mut Reads, face: &str, height: i32, width: i32, style: &str, call: Call) -> Measured {
     let line = windows(face, height, width, style);
     let upright_style = if style.starts_with("bold") { "bold" } else { "regular" };
     let upright = windows(face, height, width, upright_style);
@@ -198,18 +200,33 @@ fn measured(ctx: &ApiContext, memory: &mut Reads, face: &str, height: i32, width
         tm
     };
     memory.write_bytes(HELLO, b"Hello");
-    let extent = |memory: &mut Reads, call: &str| {
-        gdi(ctx, memory, call, &[dc, HELLO, 5, 0xB00]);
+    memory.write_bytes(WIDE, &"Hello".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+    // (The A calls, or the W calls of the text as UTF-16, #1503.)
+    let (text, suffix) = match call {
+        Call::A => (HELLO, "A"),
+        _ => (WIDE, "W"),
+    };
+    let extent = |memory: &mut Reads, name: &str| {
+        gdi(ctx, memory, &format!("{name}{suffix}"), &[dc, text, 5, 0xB00]);
         words(memory, 0xB00, 1)[0] as i32
+    };
+    let text_out = |memory: &mut Reads, x: i32, y: i32| match call {
+        Call::Wide => {
+            let units: Vec<u16> = "Hello".encode_utf16().collect();
+            mixed::gdi_text_out(ctx, memory, dc, x, y, 0, None, &units, None);
+        }
+        _ => {
+            gdi(ctx, memory, &format!("TextOut{suffix}"), &[dc, x as u32, y as u32, text, 5]);
+        }
     };
     select(memory, &logfont(face, height, width, upright_style));
     let upright_tm = tm(memory);
     select(memory, &logfont(face, height, width, style));
     let ours_tm = tm(memory);
-    let ext = extent(memory, "GetTextExtentPoint32A");
-    let ext16 = extent(memory, "GetTextExtentPointA");
+    let ext = extent(memory, "GetTextExtentPoint32");
+    let ext16 = extent(memory, "GetTextExtentPoint");
     memory.write_bytes(RECT, &[0u8; 16]);
-    crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName("DrawTextA".into()), &[dc, HELLO, 5, RECT, 0x400 | 0x20 | 0x800], 0);
+    crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(format!("DrawText{suffix}")), &[dc, text, 5, RECT, 0x400 | 0x20 | 0x800], 0);
     let calc = words(memory, RECT + 8, 1)[0] as i32;
     gdi(ctx, memory, "GetCharWidth32A", &[dc, 'H' as u32, 'H' as u32, 0xB10]);
     let cw = words(memory, 0xB10, 1)[0] as i32;
@@ -217,15 +234,15 @@ fn measured(ctx: &ApiContext, memory: &mut Reads, face: &str, height: i32, width
     let abc: Vec<i32> = words(memory, 0xB20, 3).iter().map(|&v| v as i32).collect();
     gdi(ctx, memory, "SetBkMode", &[dc, 2]);
     gdi(ctx, memory, "SetBkColor", &[dc, 0x00FF_FFFF]);
-    gdi(ctx, memory, "TextOutA", &[dc, 8, 8, HELLO, 5]);
+    text_out(memory, 8, 8);
     let bg = span(memory, bits, 0x80_8080);
     memory.write_bytes(bits, &vec![0x80u8; (W * H * 4) as usize]);
     gdi(ctx, memory, "SetTextAlign", &[dc, 2]);
-    gdi(ctx, memory, "TextOutA", &[dc, 300, 8, HELLO, 5]);
+    text_out(memory, 300, 8);
     let rbg = span(memory, bits, 0x80_8080);
     gdi(ctx, memory, "SetTextAlign", &[dc, 1]);
     gdi(ctx, memory, "MoveToEx", &[dc, 8, 8, 0]);
-    gdi(ctx, memory, "TextOutA", &[dc, 0, 0, HELLO, 5]);
+    text_out(memory, 0, 0);
     gdi(ctx, memory, "GetCurrentPositionEx", &[dc, 0xB40]);
     let cp = words(memory, 0xB40, 1)[0] as i32 - 8;
     gdi(ctx, memory, "DeleteDC", &[dc]);
@@ -276,22 +293,25 @@ fn measured(ctx: &ApiContext, memory: &mut Reads, face: &str, height: i32, width
 /// DT_CALCRECT it once, GetCharABCWidths the shear in B and back in C;
 /// the OPAQUE background is the extent and the overhang wide, TA_RIGHT
 /// putting the extent's end at the anchor; TA_UPDATECP moves the pen by
-/// the extent.
+/// the extent. By the A calls, the W calls and the W calls' way for text
+/// past the face alike (#1503).
 #[test]
 fn a_raster_fonts_overhang_is_counted_as_on_windows() {
     let (ctx, mut memory) = setup();
     let (mut checked, mut wrong) = (0, Vec::new());
-    for (face, height, width) in CASES {
-        for style in STYLES {
-            let m = measured(&ctx, &mut memory, face, height, width, style);
-            if m.ours != m.theirs {
-                wrong.push(format!("{face} {height} {width} {style}: ours {:?} windows {:?}", m.ours, m.theirs));
+    for call in CALLS {
+        for (face, height, width) in CASES {
+            for style in STYLES {
+                let m = measured(&ctx, &mut memory, face, height, width, style, call);
+                if m.ours != m.theirs {
+                    wrong.push(format!("{call:?} {face} {height} {width} {style}: ours {:?} windows {:?}", m.ours, m.theirs));
+                }
+                checked += 1;
             }
-            checked += 1;
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!(checked, 56);
+    assert_eq!(checked, 3 * 56);
 }
 
 /// Italic, OTW's own faces are drawn as Windows shears its strikes: the

@@ -471,7 +471,10 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // (dc, text, length, &size)
         "GetTextExtentPoint32W" | "GetTextExtentPointW" | "GetTextExtentPoint32A" | "GetTextExtentPointA" if args.len() >= 4 => {
             let units = text_units(memory, args[1], args[2], wide);
-            let (advances, height) = gdi_wide_advances(ctx, args[0], &units, wide).map(|(a, h)| (a, if units.is_empty() { 0 } else { h }))?;
+            // (SetTextCharacterExtra's extra as these measure it:
+            // `extent_advances`, #1502.)
+            let measured = if is_truetype(ctx, args[0]) { extent_advances(ctx, args[0], &units) } else { gdi_wide_advances(ctx, args[0], &units, wide) };
+            let (advances, height) = measured.map(|(a, h)| (a, if units.is_empty() { 0 } else { h }))?;
             // (GetTextExtentPoint counts a raster font's tmOverhang once,
             // ...32 not: hfont1255.c round ita1476, #1476.)
             let overhang = if name.contains("32") || units.is_empty() { 0 } else { gdi::dc_overhang(ctx, args[0]) };

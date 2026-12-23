@@ -48,7 +48,7 @@ const fn cm(name: &'static str, advanced: bool, map: u32, window: (i32, i32), vi
     CellMode { name, advanced, map, window, viewport, world, rtl: false }
 }
 
-const CELL_MODES: [CellMode; 21] = [
+const CELL_MODES: [CellMode; 23] = [
     cm("comp", false, MM_TEXT, (1, 1), (1, 1), ID),
     cm("adv", true, MM_TEXT, (1, 1), (1, 1), ID),
     cm("w2y1", true, MM_TEXT, (1, 1), (1, 1), [2.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
@@ -71,6 +71,9 @@ const CELL_MODES: [CellMode; 21] = [
     cm("wneg1yneg1", true, MM_TEXT, (1, 1), (1, 1), [-1.0, 0.0, 0.0, -1.0, 0.0, 0.0]),
     CellMode { name: "rtl", advanced: false, map: MM_TEXT, window: (1, 1), viewport: (1, 1), world: ID, rtl: true },
     CellMode { name: "adv+rtl", advanced: true, map: MM_TEXT, window: (1, 1), viewport: (1, 1), world: ID, rtl: true },
+    // (Round 1502's.)
+    cm("adv+xneg1y1", true, MM_ANISOTROPIC, (1, 1), (-1, 1), ID),
+    cm("comp+xneg2y1", false, MM_ANISOTROPIC, (1, 1), (-2, 1), ID),
 ];
 
 /// cell1360.c's fonts kept: face, height, italic, lfQuality.
@@ -204,8 +207,16 @@ fn cell_box(canvas: &Canvas, memory: &mut Reads, hit: impl Fn(u32) -> bool) -> V
 /// OTW's line for a Windows line's case.
 fn ours_cell(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, windows: &CellLine) -> CellLine {
     let mode = CELL_MODES.iter().find(|m| m.name == windows.mode).unwrap();
-    let text = if windows.align.len() > 2 { "Hello" } else { windows.text.as_str() };
+    // (Round 1502's "eN", "eNR", "eNU": SetTextCharacterExtra(N) with
+    // TA_LEFT, TA_RIGHT, TA_UPDATECP, of the line's own text.)
+    let extra_case = windows.align.strip_prefix('e').filter(|_| windows.align != "extra3");
+    let text = if windows.align.len() > 2 && extra_case.is_none() { "Hello" } else { windows.text.as_str() };
     let (align, options, rect, dx, opaque, extra) = match windows.align.as_str() {
+        _ if extra_case.is_some() => {
+            let case = extra_case.unwrap();
+            let align = if case.ends_with('R') { 2 } else if case.ends_with('U') { 1 } else { 0 };
+            (align, 0, None, false, true, case.trim_end_matches(['R', 'U']).parse().unwrap())
+        }
         "L" => (0, 0, None, false, true, 0),
         "R" => (2, 0, None, false, true, 0),
         "C" => (6, 0, None, false, true, 0),
@@ -322,8 +333,14 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // when MS Sans Serif's SetTextCharacterExtra on a scaled DC added its
     // logical extra as device pixels: `DeviceFont::extra_steps`; (2509,
     // 3318) before #1407, when every glyph's overhang widened the
-    // background, a mirrored DC's oblique "f " for its 'f'.)
-    assert_eq!((same_text, cells_same), (2509, 3326));
+    // background, a mirrored DC's oblique "f " for its 'f'; (2509, 3326)
+    // before #1502, when GetTextExtentPoint32 added the extra where the
+    // transform flips x, which takes it off: `extent_steps`, the extra3
+    // lines of comp+xneg1y1 in MS Sans Serif and DejaVu Sans' four fonts
+    // and of wneg2y1 in DejaVu Sans NONANTIALIASED and its oblique. MS
+    // Sans Serif's other flipping modes' lines are its TrueType
+    // stand-in's on Windows, #1511.)
+    assert_eq!((same_text, cells_same), (2516, 3326));
 }
 
 /// Which glyphs' overhangs widen the background (#1407, `mirror::
@@ -479,3 +496,7 @@ mod dx_mappings;
 /// Where TA_UPDATECP leaves the position (#1388, #1438).
 #[path = "cp_tests.rs"]
 mod cp_tests;
+
+/// SetTextCharacterExtra where the transform flips (#1502).
+#[path = "cell_extra_tests.rs"]
+mod extra_tests;

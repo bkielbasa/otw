@@ -53,25 +53,8 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
         Some(widths) => widths.iter().take(text.len()).sum(),
         None => run_width(ctx, text),
     };
-    // (OPAQUE fills the cell with ETO_OPAQUE's rectangle too; an empty
-    // run has none. One wider on a mirrored or flipping DC, as Windows:
-    // #828, #1360; tmOverhang wider, past the right end of the extent
-    // TA_RIGHT puts at the anchor: hfont1255.c round ita1476, #1476; with
-    // lpDx `dx_reach`'s: round ovh1486, #1486.)
-    if ctx.attrs.bk_mode == 2 && width > 0 {
-        let (overhang, shear) = (ctx.raster.overhang_pixels(), ctx.raster.shear_pixels());
-        let reach = match dx {
-            Some(steps) => dx_reach(&steps[..steps.len().min(text.len())], text.last().map_or(0, |b| face.advance(*b)), cell.unwrap_or(width), (overhang, shear)),
-            None => cell.unwrap_or(width) + overhang,
-        };
-        target.fill_rect(
-            Rect::new(x, y, x + reach + mirror::opaque_extra(&ctx.attrs), y + face.height),
-            &Fill::Solid(ctx.bk_color()),
-            gfx::R2_COPYPEN,
-            (0, 0),
-            ctx.mono,
-        );
-    }
+    let steps = dx.map(|steps| &steps[..steps.len().min(text.len())]);
+    raster_background(target, ctx, face, (x, y), width, steps, text.last().map_or(0, |b| face.advance(*b)), cell);
     let extras = ctx.raster.extra_steps(ctx.attrs.char_extra, text.len());
     let mut pen_x = x;
     let mut lift = 0;
@@ -83,15 +66,47 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
             None => face.advance(*byte) + extras[index],
         };
     }
+    raster_lines(target, ctx, face, (x, y), width);
+    width
+}
+
+/// The OPAQUE background of a raster run in `face` drawn from device
+/// `(x, y)` (its cell's top left), `width` its steps' sum: ExtTextOutA's
+/// and ExtTextOutW's alike (`text_run_cell`, `mixed::draw_placed`, #1503).
+/// None but with OPAQUE and a width (an empty run has none; ETO_OPAQUE's
+/// rectangle is filled too). To its cell (`cell`: where lpDx's places
+/// size it, else `width`) and tmOverhang (hfont1255.c round ita1476,
+/// #1476: past the right end of the extent TA_RIGHT puts at the anchor);
+/// with lpDx (`steps`, on the device; `last`: the last glyph's own
+/// advance) `dx_reach`'s (round ovh1486, #1486, #1495). One wider on a
+/// mirrored or flipping DC, as Windows: #828, #1360.
+#[allow(clippy::too_many_arguments)]
+pub fn raster_background(target: &mut Target<'_>, ctx: &DrawCtx, face: &FontFace, (x, y): (i32, i32), width: i32, steps: Option<&[i32]>, last: i32, cell: Option<i32>) {
+    if ctx.attrs.bk_mode != 2 || width <= 0 {
+        return;
+    }
+    let raster = ctx.raster.font.raster();
+    let (overhang, shear) = if raster { (face.overhang(), face.shear_overhang()) } else { (0, 0) };
+    let cell = cell.unwrap_or(width);
+    let reach = match steps {
+        Some(steps) => dx_reach(steps, last, cell, (overhang, shear)),
+        None => cell + overhang,
+    };
+    target.fill_rect(Rect::new(x, y, x + reach + mirror::opaque_extra(&ctx.attrs), y + face.height), &Fill::Solid(ctx.bk_color()), gfx::R2_COPYPEN, (0, 0), ctx.mono);
+}
+
+/// A raster run's underline and strikeout, `width` long from device
+/// `(x, y)`, the DC's font's, in `face`: an italic face's strikeout
+/// sheared as its strike's row (#1476). ExtTextOutA's and ExtTextOutW's
+/// alike (#1503).
+pub fn raster_lines(target: &mut Target<'_>, ctx: &DrawCtx, face: &FontFace, (x, y): (i32, i32), width: i32) {
     let lines = [(ctx.font.underline, face.underline_rows()), (ctx.font.strike, face.strikeout_rows(ctx.font.stretch().map_or(0, |s| s.strike.internal)))];
     for row in lines.into_iter().filter(|line| line.0).flat_map(|line| line.1) {
-        // (An italic face's strikeout sheared as its strike's row: #1476.)
         let slant = face.line_slant(row);
         for px in x + slant..x + slant + width {
             target.plot(px, y + row, ctx.text_color(), gfx::R2_COPYPEN);
         }
     }
-    width
 }
 
 /// A raster run's width on the device without lpDx: its advances and
@@ -99,6 +114,38 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
 /// device as a running sum (`DeviceFont::extra_steps`, #1499).
 pub fn run_width(ctx: &DrawCtx, text: &[u8]) -> i32 {
     ctx.face.text_width(text) + ctx.raster.extra_steps(ctx.attrs.char_extra, text.len()).iter().sum::<i32>()
+}
+
+/// GetTextExtentPoint32's step of each character with
+/// SetTextCharacterExtra's extra (`extras`, on the device, as drawn), from
+/// its advance there (`advances`, in any unit the extras are in): the
+/// advance and the extra where that is more than nothing, else the
+/// advance alone; the extra taken off where the transform flips x
+/// (`against`, `extra_against`). Measured (cell1360.c round 1502, #1502):
+/// MS Sans Serif's "Hello" (8 6 2 2 6) with an extra of 3 under a world
+/// transform of (-1, 1) is 15 (5 3 2 2 3), with 5 9 (3 1 2 2 1), with
+/// -2 34; unflipped with -2 18 (6 4 2 2 4); DejaVu Sans' the same where a
+/// device pixel is two units, its sums halved (12 9 3 3 10 with 3: 6 3 3
+/// 3 4, 19, 10). ExtTextOut draws the extra whole, along the run.
+pub fn extent_steps(advances: &[i32], extras: &[i32], against: bool) -> Vec<i32> {
+    advances
+        .iter()
+        .zip(extras.iter().chain(core::iter::repeat(&0)))
+        .map(|(&advance, &extra)| {
+            let step = advance + if against { -extra } else { extra };
+            if step > 0 { step } else { advance }
+        })
+        .collect()
+}
+
+/// Whether GetTextExtentPoint32 takes SetTextCharacterExtra's extra off
+/// each character (`extent_steps`): the mapping or world transform flips
+/// x (a mapping of -1 by 1 in either graphics mode, a world transform of
+/// (-1, 1) or (-1, -1)), not a mirrored DC nor a flip of y alone
+/// (cell1360.c round 1502, #1502).
+pub fn extra_against(attrs: &DcAttrs) -> bool {
+    let [xx, ..] = crate::win32::gdipath::linear(attrs);
+    (if attrs.mirrored() { -xx } else { xx }) < 0.0
 }
 
 /// How far right of its start a raster run drawn with lpDx (`steps`, in
@@ -249,7 +296,17 @@ fn extent_of(ctx: &ApiContext, hdc: u32, text: &[u8], extent_height: bool) -> (i
     // MS Sans Serif's 74 of "Hello, World" 37 where two device pixels
     // are a logical unit, 25 at three; hfont1255.c, #1255.)
     let font = shared.gdi.dc_raster(&attrs);
-    (font.text_width(text) + attrs.char_extra * text.len() as i32, if extent_height { font.extent_height() } else { font.cell().0 })
+    let height = if extent_height { font.extent_height() } else { font.cell().0 };
+    // (Where SetTextCharacterExtra's extra is taken off or leaves a
+    // character nothing, each character's step on the device,
+    // `extent_steps`, the line scaled back as a whole: #1502.)
+    let advances: Vec<i32> = text.iter().map(|&b| font.face.advance(b)).collect();
+    let extras = font.extra_steps(attrs.char_extra, text.len());
+    let against = extra_against(&attrs);
+    if !against && advances.iter().zip(&extras).all(|(a, e)| *e == 0 || a + e > 0) {
+        return (font.text_width(text) + attrs.char_extra * text.len() as i32, height);
+    }
+    (font.logical_x(extent_steps(&advances, &extras, against).iter().sum()), height)
 }
 
 /// tmOverhang of the DC's font: its raster font's (`DeviceFont::overhang`),

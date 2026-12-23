@@ -246,6 +246,36 @@ pub fn linked_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec
     Some((unit_advances(&linked, &attrs, units), font.text_metrics().height))
 }
 
+/// `linked_advances` as GetTextExtentPoint32 measures them: where
+/// SetTextCharacterExtra's extra is taken off each character (the
+/// transform flips x) or leaves a glyph nothing, each glyph's device
+/// advance and the extra there as `gdi::extent_steps` takes them, the
+/// line scaled back as a whole (cell1360.c round 1502, #1502: DejaVu
+/// Sans' "Hello" with an extra of 3 under a world transform of (-1, 1)
+/// is 25, of 40).
+pub fn extent_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<i32>, i32)> {
+    let (font, attrs) = dc_font(ctx, hdc)?;
+    let linked = link_on_dc(ctx, &attrs, &font, units);
+    let plain = || Some((unit_advances(&linked, &attrs, units), font.text_metrics().height));
+    if attrs.char_extra == 0 || shaped_line(&linked, &attrs, units, 0, None).is_some() {
+        return plain();
+    }
+    let first = &linked.fonts[0];
+    let extra = (f64::from(attrs.char_extra) * f64::from(first.across.abs()) * 16.0).round() as i32;
+    let pixels: Vec<i32> = linked.glyphs.iter().map(|g| if g.visible { linked.fonts[g.font].device_sixteenths(g.glyph) } else { 0 }).collect();
+    let extras: Vec<i32> = linked.glyphs.iter().map(|g| if g.visible { extra } else { 0 }).collect();
+    let against = gdi::extra_against(&attrs);
+    if !against && pixels.iter().zip(&extras).all(|(p, e)| *e == 0 || p + e > 0) {
+        return plain();
+    }
+    let logical = first.logical_advances(&gdi::extent_steps(&pixels, &extras, against));
+    let mut advances = vec![0; units.len()];
+    for ((g, &start), advance) in linked.glyphs.iter().zip(&linked.starts).zip(logical) {
+        advances[start] = if g.visible { advance } else { 0 };
+    }
+    Some((advances, font.text_metrics().height))
+}
+
 /// Each code unit's advance and the cell height of text as TextOut
 /// draws it on the DC: in its TrueType font and the fonts linked to it,
 /// or (wide text past what the bitmap faces have) in its bitmap face with

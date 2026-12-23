@@ -269,6 +269,7 @@ static void round1391(HDC dc) {
 }
 
 static int round1388(HDC dc);
+static void round1502(HDC dc);
 
 /* Round 1407 (`cell1360.exe REPO\fonts 1407`): which glyph's overhang
  * widens the background, and on which side, where the DC mirrors or the
@@ -348,6 +349,12 @@ int main(int argc, char **argv) {
         SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &smoothing, 0);
         SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0);
         printf("smoothing %d type %u\n", smoothing, type);
+    }
+    if (argc > 2 && !strcmp(argv[2], "1502")) {
+        round1502(dc);
+        DeleteDC(dc);
+        ReleaseDC(NULL, screen);
+        return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "1391")) {
         round1391(dc);
@@ -477,4 +484,97 @@ static int round1388(HDC dc) {
         }
     }
     return 0;
+}
+
+/* Round 1502 (`cell1360.exe REPO\fonts 1502`): SetTextCharacterExtra on
+ * DCs whose transform flips x or y (and a few that do not), MS Sans
+ * Serif and DejaVu Sans NONANTIALIASED:
+ *
+ *   1502 MODE FONT |TEXT| extra E: ext CX CY exex FIT D1 .. Dn
+ *
+ * GetTextExtentPoint32W and GetTextExtentExPointW's partial extents with
+ * an extra of E; then for "Hi" and "Hello" with extras 3 and 5 the main
+ * round's lines ("1502 " before them) with ALIGN eE (TA_LEFT), eER
+ * (TA_RIGHT) and eEU (TA_LEFT | TA_UPDATECP). */
+static const MODE MODES1502[] = {
+    {"comp", 0, MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+    {"adv", 1, MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+    {"w2y1", 1, MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 1, 0, 0}},
+    {"wneg1y1", 1, MM_TEXT, 0, 0, 0, 0, {-1, 0, 0, 1, 0, 0}},
+    {"w1yneg1", 1, MM_TEXT, 0, 0, 0, 0, {1, 0, 0, -1, 0, 0}},
+    {"wneg2y1", 1, MM_TEXT, 0, 0, 0, 0, {-2, 0, 0, 1, 0, 0}},
+    {"w2yneg1", 1, MM_TEXT, 0, 0, 0, 0, {2, 0, 0, -1, 0, 0}},
+    {"wneg1yneg1", 1, MM_TEXT, 0, 0, 0, 0, {-1, 0, 0, -1, 0, 0}},
+    {"comp+xneg1y1", 0, MM_ANISOTROPIC, 1, 1, -1, 1, {1, 0, 0, 1, 0, 0}},
+    {"adv+xneg1y1", 1, MM_ANISOTROPIC, 1, 1, -1, 1, {1, 0, 0, 1, 0, 0}},
+    {"comp+xneg2y1", 0, MM_ANISOTROPIC, 1, 1, -2, 1, {1, 0, 0, 1, 0, 0}},
+    {"comp+x2y1", 0, MM_ANISOTROPIC, 1, 1, 2, 1, {1, 0, 0, 1, 0, 0}},
+    {"comp+x1yneg1", 0, MM_ANISOTROPIC, 1, 1, 1, -1, {1, 0, 0, 1, 0, 0}},
+    {"comp+lometric", 0, MM_LOMETRIC, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+    {"rtl", 0, MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+    {"adv+rtl", 1, MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+};
+
+static void round1502(HDC dc) {
+    static const int FONTS1502[] = {4, 5};
+    static const wchar_t *TEXTS1502[] = {L"H", L"Hi", L"Hel", L"Hello", L"Hello World"};
+    static const int EXTRAS[] = {0, 1, 2, 3, 5, -2};
+    for (int f = 0; f < 2; f++) {
+        const FONT *font = &FONTS[FONTS1502[f]];
+        for (int m = 0; m < (int)(sizeof MODES1502 / sizeof MODES1502[0]); m++) {
+            const MODE *mode = &MODES1502[m];
+            int saved = SaveDC(dc);
+            set_mode(dc, mode);
+            LOGFONTW lf = {0};
+            lf.lfHeight = font->height;
+            lf.lfWeight = 400;
+            lf.lfQuality = (BYTE)font->quality;
+            lf.lfCharSet = DEFAULT_CHARSET;
+            wcscpy(lf.lfFaceName, font->face);
+            HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+            {
+                TEXTMETRICW tm;
+                GetTextMetricsW(dc, &tm);
+                printf("1502 font %s %s height %ld pitch %u\n", mode->name, font->name, tm.tmHeight, tm.tmPitchAndFamily);
+            }
+            for (int e = 0; e < (int)(sizeof EXTRAS / sizeof EXTRAS[0]); e++) {
+                SetTextCharacterExtra(dc, EXTRAS[e]);
+                for (int t = 0; t < (int)(sizeof TEXTS1502 / sizeof TEXTS1502[0]); t++) {
+                    const wchar_t *text = TEXTS1502[t];
+                    int n = (int)wcslen(text), fit = 0;
+                    INT dx[16] = {0};
+                    SIZE ext = {0}, exex = {0};
+                    GetTextExtentPoint32W(dc, text, n, &ext);
+                    GetTextExtentExPointW(dc, text, n, 10000, &fit, dx, &exex);
+                    printf("1502 %s %s |", mode->name, font->name);
+                    for (const wchar_t *c = text; *c; c++)
+                        putchar(*c == ' ' ? '_' : (char)*c);
+                    printf("| extra %d: ext %ld %ld exex %ld %d", EXTRAS[e], ext.cx, ext.cy, exex.cx, fit);
+                    for (int k = 0; k < n; k++)
+                        printf(" %d", dx[k]);
+                    printf("\n");
+                }
+            }
+            static const int DRAWN[] = {3, 5};
+            static const wchar_t *DRAWN_TEXTS[] = {L"Hi", L"Hello"};
+            for (int e = 0; e < 2; e++)
+                for (int t = 0; t < 2; t++) {
+                    char name[16];
+                    SetTextCharacterExtra(dc, DRAWN[e]);
+                    snprintf(name, sizeof name, "e%d", DRAWN[e]);
+                    printf("1502 ");
+                    one(dc, mode->name, font->name, DRAWN_TEXTS[t], name, TA_LEFT, 0, 0, NULL, NULL, 1);
+                    snprintf(name, sizeof name, "e%dR", DRAWN[e]);
+                    printf("1502 ");
+                    one(dc, mode->name, font->name, DRAWN_TEXTS[t], name, TA_RIGHT, 0, 0, NULL, NULL, 1);
+                    snprintf(name, sizeof name, "e%dU", DRAWN[e]);
+                    printf("1502 ");
+                    one(dc, mode->name, font->name, DRAWN_TEXTS[t], name, TA_LEFT | TA_UPDATECP, 0, 0, NULL, NULL, 1);
+                }
+            SetTextCharacterExtra(dc, 0);
+            DeleteObject(SelectObject(dc, old));
+            RestoreDC(dc, saved);
+            SetLayout(dc, 0);
+        }
+    }
 }

@@ -1,0 +1,1380 @@
+file DejaVuSans.ttf added 1
+file DejaVuSans-Oblique.ttf added 1
+dpi 96 96
+smoothing 1 type 2
+1502 font comp mssans height 13 pitch 33
+1502 comp mssans |H| extra 0: ext 8 13 exex 8 1 8
+1502 comp mssans |Hi| extra 0: ext 10 13 exex 10 2 8 10
+1502 comp mssans |Hel| extra 0: ext 16 13 exex 16 3 8 14 16
+1502 comp mssans |Hello| extra 0: ext 24 13 exex 24 5 8 14 16 18 24
+1502 comp mssans |Hello_World| extra 0: ext 55 13 exex 55 11 8 14 16 18 24 27 38 44 47 49 55
+1502 comp mssans |H| extra 1: ext 9 13 exex 9 1 9
+1502 comp mssans |Hi| extra 1: ext 12 13 exex 12 2 9 12
+1502 comp mssans |Hel| extra 1: ext 19 13 exex 19 3 9 16 19
+1502 comp mssans |Hello| extra 1: ext 29 13 exex 29 5 9 16 19 22 29
+1502 comp mssans |Hello_World| extra 1: ext 66 13 exex 66 11 9 16 19 22 29 33 45 52 56 59 66
+1502 comp mssans |H| extra 2: ext 10 13 exex 10 1 10
+1502 comp mssans |Hi| extra 2: ext 14 13 exex 14 2 10 14
+1502 comp mssans |Hel| extra 2: ext 22 13 exex 22 3 10 18 22
+1502 comp mssans |Hello| extra 2: ext 34 13 exex 34 5 10 18 22 26 34
+1502 comp mssans |Hello_World| extra 2: ext 77 13 exex 77 11 10 18 22 26 34 39 52 60 65 69 77
+1502 comp mssans |H| extra 3: ext 11 13 exex 11 1 11
+1502 comp mssans |Hi| extra 3: ext 16 13 exex 16 2 11 16
+1502 comp mssans |Hel| extra 3: ext 25 13 exex 25 3 11 20 25
+1502 comp mssans |Hello| extra 3: ext 39 13 exex 39 5 11 20 25 30 39
+1502 comp mssans |Hello_World| extra 3: ext 88 13 exex 88 11 11 20 25 30 39 45 59 68 74 79 88
+1502 comp mssans |H| extra 5: ext 13 13 exex 13 1 13
+1502 comp mssans |Hi| extra 5: ext 20 13 exex 20 2 13 20
+1502 comp mssans |Hel| extra 5: ext 31 13 exex 31 3 13 24 31
+1502 comp mssans |Hello| extra 5: ext 49 13 exex 49 5 13 24 31 38 49
+1502 comp mssans |Hello_World| extra 5: ext 110 13 exex 110 11 13 24 31 38 49 57 73 84 92 99 110
+1502 comp mssans |H| extra -2: ext 6 13 exex 6 1 6
+1502 comp mssans |Hi| extra -2: ext 8 13 exex 8 2 6 8
+1502 comp mssans |Hel| extra -2: ext 12 13 exex 12 3 6 10 12
+1502 comp mssans |Hello| extra -2: ext 18 13 exex 18 5 6 10 12 14 18
+1502 comp mssans |Hello_World| extra -2: ext 39 13 exex 39 11 6 10 12 14 18 19 28 32 33 35 39
+1502 comp mssans |Hi| e3 at 0: ext 16 13 ink 401 402 413 411 cell 400 400 416 413 pos 0 0
+1502 comp mssans |Hi| e3R at 0: ext 16 13 ink 385 402 397 411 cell 384 400 400 413 pos 0 0
+1502 comp mssans |Hi| e3U at 0: ext 16 13 ink 401 402 413 411 cell 400 400 416 413 pos 16 0
+1502 comp mssans |Hello| e3 at 0: ext 39 13 ink 401 402 436 411 cell 400 400 439 413 pos 0 0
+1502 comp mssans |Hello| e3R at 0: ext 39 13 ink 362 402 397 411 cell 361 400 400 413 pos 0 0
+1502 comp mssans |Hello| e3U at 0: ext 39 13 ink 401 402 436 411 cell 400 400 439 413 pos 39 0
+1502 comp mssans |Hi| e5 at 0: ext 20 13 ink 401 402 415 411 cell 400 400 420 413 pos 0 0
+1502 comp mssans |Hi| e5R at 0: ext 20 13 ink 381 402 395 411 cell 380 400 400 413 pos 0 0
+1502 comp mssans |Hi| e5U at 0: ext 20 13 ink 401 402 415 411 cell 400 400 420 413 pos 20 0
+1502 comp mssans |Hello| e5 at 0: ext 49 13 ink 401 402 444 411 cell 400 400 449 413 pos 0 0
+1502 comp mssans |Hello| e5R at 0: ext 49 13 ink 352 402 395 411 cell 351 400 400 413 pos 0 0
+1502 comp mssans |Hello| e5U at 0: ext 49 13 ink 401 402 444 411 cell 400 400 449 413 pos 49 0
+1502 font adv mssans height 13 pitch 33
+1502 adv mssans |H| extra 0: ext 8 13 exex 8 1 8
+1502 adv mssans |Hi| extra 0: ext 10 13 exex 10 2 8 10
+1502 adv mssans |Hel| extra 0: ext 16 13 exex 16 3 8 14 16
+1502 adv mssans |Hello| extra 0: ext 24 13 exex 24 5 8 14 16 18 24
+1502 adv mssans |Hello_World| extra 0: ext 55 13 exex 55 11 8 14 16 18 24 27 38 44 47 49 55
+1502 adv mssans |H| extra 1: ext 9 13 exex 9 1 9
+1502 adv mssans |Hi| extra 1: ext 12 13 exex 12 2 9 12
+1502 adv mssans |Hel| extra 1: ext 19 13 exex 19 3 9 16 19
+1502 adv mssans |Hello| extra 1: ext 29 13 exex 29 5 9 16 19 22 29
+1502 adv mssans |Hello_World| extra 1: ext 66 13 exex 66 11 9 16 19 22 29 33 45 52 56 59 66
+1502 adv mssans |H| extra 2: ext 10 13 exex 10 1 10
+1502 adv mssans |Hi| extra 2: ext 14 13 exex 14 2 10 14
+1502 adv mssans |Hel| extra 2: ext 22 13 exex 22 3 10 18 22
+1502 adv mssans |Hello| extra 2: ext 34 13 exex 34 5 10 18 22 26 34
+1502 adv mssans |Hello_World| extra 2: ext 77 13 exex 77 11 10 18 22 26 34 39 52 60 65 69 77
+1502 adv mssans |H| extra 3: ext 11 13 exex 11 1 11
+1502 adv mssans |Hi| extra 3: ext 16 13 exex 16 2 11 16
+1502 adv mssans |Hel| extra 3: ext 25 13 exex 25 3 11 20 25
+1502 adv mssans |Hello| extra 3: ext 39 13 exex 39 5 11 20 25 30 39
+1502 adv mssans |Hello_World| extra 3: ext 88 13 exex 88 11 11 20 25 30 39 45 59 68 74 79 88
+1502 adv mssans |H| extra 5: ext 13 13 exex 13 1 13
+1502 adv mssans |Hi| extra 5: ext 20 13 exex 20 2 13 20
+1502 adv mssans |Hel| extra 5: ext 31 13 exex 31 3 13 24 31
+1502 adv mssans |Hello| extra 5: ext 49 13 exex 49 5 13 24 31 38 49
+1502 adv mssans |Hello_World| extra 5: ext 110 13 exex 110 11 13 24 31 38 49 57 73 84 92 99 110
+1502 adv mssans |H| extra -2: ext 6 13 exex 6 1 6
+1502 adv mssans |Hi| extra -2: ext 8 13 exex 8 2 6 8
+1502 adv mssans |Hel| extra -2: ext 12 13 exex 12 3 6 10 12
+1502 adv mssans |Hello| extra -2: ext 18 13 exex 18 5 6 10 12 14 18
+1502 adv mssans |Hello_World| extra -2: ext 39 13 exex 39 11 6 10 12 14 18 19 28 32 33 35 39
+1502 adv mssans |Hi| e3 at 0: ext 16 13 ink 401 402 413 411 cell 400 400 416 413 pos 0 0
+1502 adv mssans |Hi| e3R at 0: ext 16 13 ink 385 402 397 411 cell 384 400 400 413 pos 0 0
+1502 adv mssans |Hi| e3U at 0: ext 16 13 ink 401 402 413 411 cell 400 400 416 413 pos 16 0
+1502 adv mssans |Hello| e3 at 0: ext 39 13 ink 401 402 436 411 cell 400 400 439 413 pos 0 0
+1502 adv mssans |Hello| e3R at 0: ext 39 13 ink 362 402 397 411 cell 361 400 400 413 pos 0 0
+1502 adv mssans |Hello| e3U at 0: ext 39 13 ink 401 402 436 411 cell 400 400 439 413 pos 39 0
+1502 adv mssans |Hi| e5 at 0: ext 20 13 ink 401 402 415 411 cell 400 400 420 413 pos 0 0
+1502 adv mssans |Hi| e5R at 0: ext 20 13 ink 381 402 395 411 cell 380 400 400 413 pos 0 0
+1502 adv mssans |Hi| e5U at 0: ext 20 13 ink 401 402 415 411 cell 400 400 420 413 pos 20 0
+1502 adv mssans |Hello| e5 at 0: ext 49 13 ink 401 402 444 411 cell 400 400 449 413 pos 0 0
+1502 adv mssans |Hello| e5R at 0: ext 49 13 ink 352 402 395 411 cell 351 400 400 413 pos 0 0
+1502 adv mssans |Hello| e5U at 0: ext 49 13 ink 401 402 444 411 cell 400 400 449 413 pos 49 0
+1502 font w2y1 mssans height 13 pitch 33
+1502 w2y1 mssans |H| extra 0: ext 4 13 exex 4 1 4
+1502 w2y1 mssans |Hi| extra 0: ext 5 13 exex 5 2 4 5
+1502 w2y1 mssans |Hel| extra 0: ext 8 13 exex 8 3 4 7 8
+1502 w2y1 mssans |Hello| extra 0: ext 12 13 exex 12 5 4 7 8 9 12
+1502 w2y1 mssans |Hello_World| extra 0: ext 28 13 exex 28 11 4 7 8 9 12 14 19 22 24 25 28
+1502 w2y1 mssans |H| extra 1: ext 5 13 exex 5 1 5
+1502 w2y1 mssans |Hi| extra 1: ext 7 13 exex 7 2 5 7
+1502 w2y1 mssans |Hel| extra 1: ext 11 13 exex 11 3 5 9 11
+1502 w2y1 mssans |Hello| extra 1: ext 17 13 exex 17 5 5 9 11 13 17
+1502 w2y1 mssans |Hello_World| extra 1: ext 39 13 exex 39 11 5 9 11 13 17 20 26 30 33 35 39
+1502 w2y1 mssans |H| extra 2: ext 6 13 exex 6 1 6
+1502 w2y1 mssans |Hi| extra 2: ext 9 13 exex 9 2 6 9
+1502 w2y1 mssans |Hel| extra 2: ext 14 13 exex 14 3 6 11 14
+1502 w2y1 mssans |Hello| extra 2: ext 22 13 exex 22 5 6 11 14 17 22
+1502 w2y1 mssans |Hello_World| extra 2: ext 50 13 exex 50 11 6 11 14 17 22 26 33 38 42 45 50
+1502 w2y1 mssans |H| extra 3: ext 7 13 exex 7 1 7
+1502 w2y1 mssans |Hi| extra 3: ext 11 13 exex 11 2 7 11
+1502 w2y1 mssans |Hel| extra 3: ext 17 13 exex 17 3 7 13 17
+1502 w2y1 mssans |Hello| extra 3: ext 27 13 exex 27 5 7 13 17 21 27
+1502 w2y1 mssans |Hello_World| extra 3: ext 61 13 exex 61 11 7 13 17 21 27 32 40 46 51 55 61
+1502 w2y1 mssans |H| extra 5: ext 9 13 exex 9 1 9
+1502 w2y1 mssans |Hi| extra 5: ext 15 13 exex 15 2 9 15
+1502 w2y1 mssans |Hel| extra 5: ext 23 13 exex 23 3 9 17 23
+1502 w2y1 mssans |Hello| extra 5: ext 37 13 exex 37 5 9 17 23 29 37
+1502 w2y1 mssans |Hello_World| extra 5: ext 83 13 exex 83 11 9 17 23 29 37 44 54 62 69 75 83
+1502 w2y1 mssans |H| extra -2: ext 2 13 exex 2 1 2
+1502 w2y1 mssans |Hi| extra -2: ext 3 13 exex 3 2 2 3
+1502 w2y1 mssans |Hel| extra -2: ext 4 13 exex 4 3 2 3 4
+1502 w2y1 mssans |Hello| extra -2: ext 6 13 exex 6 5 2 3 4 5 6
+1502 w2y1 mssans |Hello_World| extra -2: ext 16 13 exex 16 11 2 3 4 5 6 8 11 12 14 15 16
+1502 w2y1 mssans |Hi| e3 at 0: ext 11 13 ink 401 402 416 411 cell 400 400 422 413 pos 0 0
+1502 w2y1 mssans |Hi| e3R at 0: ext 11 13 ink 379 402 394 411 cell 378 400 400 413 pos 0 0
+1502 w2y1 mssans |Hi| e3U at 0: ext 11 13 ink 401 402 416 411 cell 400 400 422 413 pos 11 0
+1502 w2y1 mssans |Hello| e3 at 0: ext 27 13 ink 401 402 448 411 cell 400 400 454 413 pos 0 0
+1502 w2y1 mssans |Hello| e3R at 0: ext 27 13 ink 347 402 394 411 cell 346 400 400 413 pos 0 0
+1502 w2y1 mssans |Hello| e3U at 0: ext 27 13 ink 401 402 448 411 cell 400 400 454 413 pos 27 0
+1502 w2y1 mssans |Hi| e5 at 0: ext 15 13 ink 401 402 420 411 cell 400 400 430 413 pos 0 0
+1502 w2y1 mssans |Hi| e5R at 0: ext 15 13 ink 371 402 390 411 cell 370 400 400 413 pos 0 0
+1502 w2y1 mssans |Hi| e5U at 0: ext 15 13 ink 401 402 420 411 cell 400 400 430 413 pos 15 0
+1502 w2y1 mssans |Hello| e5 at 0: ext 37 13 ink 401 402 464 411 cell 400 400 474 413 pos 0 0
+1502 w2y1 mssans |Hello| e5R at 0: ext 37 13 ink 327 402 390 411 cell 326 400 400 413 pos 0 0
+1502 w2y1 mssans |Hello| e5U at 0: ext 37 13 ink 401 402 464 411 cell 400 400 474 413 pos 37 0
+1502 font wneg1y1 mssans height 14 pitch 39
+1502 wneg1y1 mssans |H| extra 0: ext 8 14 exex 8 1 8
+1502 wneg1y1 mssans |Hi| extra 0: ext 10 14 exex 10 2 8 10
+1502 wneg1y1 mssans |Hel| extra 0: ext 16 14 exex 16 3 8 14 16
+1502 wneg1y1 mssans |Hello| extra 0: ext 24 14 exex 24 5 8 14 16 18 24
+1502 wneg1y1 mssans |Hello_World| extra 0: ext 55 14 exex 55 11 8 14 16 18 24 27 37 43 47 49 55
+1502 wneg1y1 mssans |H| extra 1: ext 7 14 exex 9 1 9
+1502 wneg1y1 mssans |Hi| extra 1: ext 8 14 exex 12 2 9 12
+1502 wneg1y1 mssans |Hel| extra 1: ext 13 14 exex 19 3 9 16 19
+1502 wneg1y1 mssans |Hello| extra 1: ext 19 14 exex 29 5 9 16 19 22 29
+1502 wneg1y1 mssans |Hello_World| extra 1: ext 44 14 exex 66 11 9 16 19 22 29 33 44 51 56 59 66
+1502 wneg1y1 mssans |H| extra 2: ext 6 14 exex 10 1 10
+1502 wneg1y1 mssans |Hi| extra 2: ext 8 14 exex 14 2 10 14
+1502 wneg1y1 mssans |Hel| extra 2: ext 12 14 exex 22 3 10 18 22
+1502 wneg1y1 mssans |Hello| extra 2: ext 18 14 exex 34 5 10 18 22 26 34
+1502 wneg1y1 mssans |Hello_World| extra 2: ext 39 14 exex 77 11 10 18 22 26 34 39 51 59 65 69 77
+1502 wneg1y1 mssans |H| extra 3: ext 5 14 exex 11 1 11
+1502 wneg1y1 mssans |Hi| extra 3: ext 7 14 exex 16 2 11 16
+1502 wneg1y1 mssans |Hel| extra 3: ext 10 14 exex 25 3 11 20 25
+1502 wneg1y1 mssans |Hello| extra 3: ext 15 14 exex 39 5 11 20 25 30 39
+1502 wneg1y1 mssans |Hello_World| extra 3: ext 34 14 exex 88 11 11 20 25 30 39 45 58 67 74 79 88
+1502 wneg1y1 mssans |H| extra 5: ext 3 14 exex 13 1 13
+1502 wneg1y1 mssans |Hi| extra 5: ext 5 14 exex 20 2 13 20
+1502 wneg1y1 mssans |Hel| extra 5: ext 6 14 exex 31 3 13 24 31
+1502 wneg1y1 mssans |Hello| extra 5: ext 9 14 exex 49 5 13 24 31 38 49
+1502 wneg1y1 mssans |Hello_World| extra 5: ext 25 14 exex 110 11 13 24 31 38 49 57 72 83 92 99 110
+1502 wneg1y1 mssans |H| extra -2: ext 10 14 exex 6 1 6
+1502 wneg1y1 mssans |Hi| extra -2: ext 14 14 exex 8 2 6 8
+1502 wneg1y1 mssans |Hel| extra -2: ext 22 14 exex 12 3 6 10 12
+1502 wneg1y1 mssans |Hello| extra -2: ext 34 14 exex 18 5 6 10 12 14 18
+1502 wneg1y1 mssans |Hello_World| extra -2: ext 77 14 exex 39 11 6 10 12 14 18 19 27 31 33 35 39
+1502 wneg1y1 mssans |Hi| e3 at 0: ext 7 14 ink 386 403 400 411 cell 383 400 402 414 pos 0 0
+1502 wneg1y1 mssans |Hi| e3R at 0: ext 7 14 ink 402 403 416 411 cell 399 400 418 414 pos 0 0
+1502 wneg1y1 mssans |Hi| e3U at 0: ext 7 14 ink 386 403 400 411 cell 383 400 402 414 pos 16 0
+1502 wneg1y1 mssans |Hello| e3 at 0: ext 15 14 ink 364 403 400 411 cell 360 400 402 414 pos 0 0
+1502 wneg1y1 mssans |Hello| e3R at 0: ext 15 14 ink 403 403 439 411 cell 399 400 441 414 pos 0 0
+1502 wneg1y1 mssans |Hello| e3U at 0: ext 15 14 ink 364 403 400 411 cell 360 400 402 414 pos 39 0
+1502 wneg1y1 mssans |Hi| e5 at 0: ext 5 14 ink 384 403 400 411 cell 379 400 402 414 pos 0 0
+1502 wneg1y1 mssans |Hi| e5R at 0: ext 5 14 ink 404 403 420 411 cell 399 400 422 414 pos 0 0
+1502 wneg1y1 mssans |Hi| e5U at 0: ext 5 14 ink 384 403 400 411 cell 379 400 402 414 pos 20 0
+1502 wneg1y1 mssans |Hello| e5 at 0: ext 9 14 ink 356 403 400 411 cell 350 400 402 414 pos 0 0
+1502 wneg1y1 mssans |Hello| e5R at 0: ext 9 14 ink 405 403 449 411 cell 399 400 451 414 pos 0 0
+1502 wneg1y1 mssans |Hello| e5U at 0: ext 9 14 ink 356 403 400 411 cell 350 400 402 414 pos 49 0
+1502 font w1yneg1 mssans height 12 pitch 39
+1502 w1yneg1 mssans |H| extra 0: ext 8 12 exex 8 1 8
+1502 w1yneg1 mssans |Hi| extra 0: ext 10 12 exex 10 2 8 10
+1502 w1yneg1 mssans |Hel| extra 0: ext 16 12 exex 16 3 8 14 16
+1502 w1yneg1 mssans |Hello| extra 0: ext 24 12 exex 24 5 8 14 16 18 24
+1502 w1yneg1 mssans |Hello_World| extra 0: ext 55 12 exex 55 11 8 14 16 18 24 27 37 43 47 49 55
+1502 w1yneg1 mssans |H| extra 1: ext 9 12 exex 9 1 9
+1502 w1yneg1 mssans |Hi| extra 1: ext 12 12 exex 12 2 9 12
+1502 w1yneg1 mssans |Hel| extra 1: ext 19 12 exex 19 3 9 16 19
+1502 w1yneg1 mssans |Hello| extra 1: ext 29 12 exex 29 5 9 16 19 22 29
+1502 w1yneg1 mssans |Hello_World| extra 1: ext 66 12 exex 66 11 9 16 19 22 29 33 44 51 56 59 66
+1502 w1yneg1 mssans |H| extra 2: ext 10 12 exex 10 1 10
+1502 w1yneg1 mssans |Hi| extra 2: ext 14 12 exex 14 2 10 14
+1502 w1yneg1 mssans |Hel| extra 2: ext 22 12 exex 22 3 10 18 22
+1502 w1yneg1 mssans |Hello| extra 2: ext 34 12 exex 34 5 10 18 22 26 34
+1502 w1yneg1 mssans |Hello_World| extra 2: ext 77 12 exex 77 11 10 18 22 26 34 39 51 59 65 69 77
+1502 w1yneg1 mssans |H| extra 3: ext 11 12 exex 11 1 11
+1502 w1yneg1 mssans |Hi| extra 3: ext 16 12 exex 16 2 11 16
+1502 w1yneg1 mssans |Hel| extra 3: ext 25 12 exex 25 3 11 20 25
+1502 w1yneg1 mssans |Hello| extra 3: ext 39 12 exex 39 5 11 20 25 30 39
+1502 w1yneg1 mssans |Hello_World| extra 3: ext 88 12 exex 88 11 11 20 25 30 39 45 58 67 74 79 88
+1502 w1yneg1 mssans |H| extra 5: ext 13 12 exex 13 1 13
+1502 w1yneg1 mssans |Hi| extra 5: ext 20 12 exex 20 2 13 20
+1502 w1yneg1 mssans |Hel| extra 5: ext 31 12 exex 31 3 13 24 31
+1502 w1yneg1 mssans |Hello| extra 5: ext 49 12 exex 49 5 13 24 31 38 49
+1502 w1yneg1 mssans |Hello_World| extra 5: ext 110 12 exex 110 11 13 24 31 38 49 57 72 83 92 99 110
+1502 w1yneg1 mssans |H| extra -2: ext 6 12 exex 6 1 6
+1502 w1yneg1 mssans |Hi| extra -2: ext 8 12 exex 8 2 6 8
+1502 w1yneg1 mssans |Hel| extra -2: ext 12 12 exex 12 3 6 10 12
+1502 w1yneg1 mssans |Hello| extra -2: ext 18 12 exex 18 5 6 10 12 14 18
+1502 w1yneg1 mssans |Hello_World| extra -2: ext 39 12 exex 39 11 6 10 12 14 18 19 27 31 33 35 39
+1502 w1yneg1 mssans |Hi| e3 at 0: ext 16 12 ink 400 390 413 398 cell 399 388 418 400 pos 0 0
+1502 w1yneg1 mssans |Hi| e3R at 0: ext 16 12 ink 384 390 397 398 cell 383 388 402 400 pos 0 0
+1502 w1yneg1 mssans |Hi| e3U at 0: ext 16 12 ink 400 390 413 398 cell 399 388 418 400 pos 16 0
+1502 w1yneg1 mssans |Hello| e3 at 0: ext 39 12 ink 400 390 436 398 cell 399 388 441 400 pos 0 0
+1502 w1yneg1 mssans |Hello| e3R at 0: ext 39 12 ink 361 390 397 398 cell 360 388 402 400 pos 0 0
+1502 w1yneg1 mssans |Hello| e3U at 0: ext 39 12 ink 400 390 436 398 cell 399 388 441 400 pos 39 0
+1502 w1yneg1 mssans |Hi| e5 at 0: ext 20 12 ink 400 390 415 398 cell 399 388 422 400 pos 0 0
+1502 w1yneg1 mssans |Hi| e5R at 0: ext 20 12 ink 380 390 395 398 cell 379 388 402 400 pos 0 0
+1502 w1yneg1 mssans |Hi| e5U at 0: ext 20 12 ink 400 390 415 398 cell 399 388 422 400 pos 20 0
+1502 w1yneg1 mssans |Hello| e5 at 0: ext 49 12 ink 400 390 444 398 cell 399 388 451 400 pos 0 0
+1502 w1yneg1 mssans |Hello| e5R at 0: ext 49 12 ink 351 390 395 398 cell 350 388 402 400 pos 0 0
+1502 w1yneg1 mssans |Hello| e5U at 0: ext 49 12 ink 400 390 444 398 cell 399 388 451 400 pos 49 0
+1502 font wneg2y1 mssans height 14 pitch 39
+1502 wneg2y1 mssans |H| extra 0: ext 8 14 exex 8 1 8
+1502 wneg2y1 mssans |Hi| extra 0: ext 11 14 exex 11 2 8 11
+1502 wneg2y1 mssans |Hel| extra 0: ext 17 14 exex 17 3 8 14 17
+1502 wneg2y1 mssans |Hello| extra 0: ext 25 14 exex 25 5 8 14 17 19 25
+1502 wneg2y1 mssans |Hello_World| extra 0: ext 57 14 exex 57 11 8 14 17 19 25 28 39 45 48 51 57
+1502 wneg2y1 mssans |H| extra 1: ext 7 14 exex 9 1 9
+1502 wneg2y1 mssans |Hi| extra 1: ext 9 14 exex 13 2 9 13
+1502 wneg2y1 mssans |Hel| extra 1: ext 14 14 exex 20 3 9 16 20
+1502 wneg2y1 mssans |Hello| extra 1: ext 20 14 exex 30 5 9 16 20 23 30
+1502 wneg2y1 mssans |Hello_World| extra 1: ext 46 14 exex 68 11 9 16 20 23 30 34 46 53 57 61 68
+1502 wneg2y1 mssans |H| extra 2: ext 6 14 exex 10 1 10
+1502 wneg2y1 mssans |Hi| extra 2: ext 7 14 exex 15 2 10 15
+1502 wneg2y1 mssans |Hel| extra 2: ext 11 14 exex 23 3 10 18 23
+1502 wneg2y1 mssans |Hello| extra 2: ext 15 14 exex 35 5 10 18 23 27 35
+1502 wneg2y1 mssans |Hello_World| extra 2: ext 35 14 exex 79 11 10 18 23 27 35 40 53 61 66 71 79
+1502 wneg2y1 mssans |H| extra 3: ext 5 14 exex 11 1 11
+1502 wneg2y1 mssans |Hi| extra 3: ext 8 14 exex 17 2 11 17
+1502 wneg2y1 mssans |Hel| extra 3: ext 11 14 exex 26 3 11 20 26
+1502 wneg2y1 mssans |Hello| extra 3: ext 16 14 exex 40 5 11 20 26 31 40
+1502 wneg2y1 mssans |Hello_World| extra 3: ext 36 14 exex 90 11 11 20 26 31 40 46 60 69 75 81 90
+1502 wneg2y1 mssans |H| extra 5: ext 3 14 exex 13 1 13
+1502 wneg2y1 mssans |Hi| extra 5: ext 6 14 exex 21 2 13 21
+1502 wneg2y1 mssans |Hel| extra 5: ext 7 14 exex 32 3 13 24 32
+1502 wneg2y1 mssans |Hello| extra 5: ext 10 14 exex 50 5 13 24 32 39 50
+1502 wneg2y1 mssans |Hello_World| extra 5: ext 27 14 exex 112 11 13 24 32 39 50 58 74 85 93 101 112
+1502 wneg2y1 mssans |H| extra -2: ext 10 14 exex 6 1 6
+1502 wneg2y1 mssans |Hi| extra -2: ext 15 14 exex 7 2 6 7
+1502 wneg2y1 mssans |Hel| extra -2: ext 23 14 exex 11 3 6 10 11
+1502 wneg2y1 mssans |Hello| extra -2: ext 35 14 exex 15 5 6 10 11 11 15
+1502 wneg2y1 mssans |Hello_World| extra -2: ext 79 14 exex 35 11 6 10 11 11 15 16 25 29 30 31 35
+1502 wneg2y1 mssans |Hi| e3 at 0: ext 8 14 ink 374 403 399 411 cell 366 400 402 414 pos 0 0
+1502 wneg2y1 mssans |Hi| e3R at 0: ext 8 14 ink 407 403 432 411 cell 399 400 435 414 pos 0 0
+1502 wneg2y1 mssans |Hi| e3U at 0: ext 8 14 ink 374 403 399 411 cell 366 400 402 414 pos 16 0
+1502 wneg2y1 mssans |Hello| e3 at 0: ext 16 14 ink 325 403 399 411 cell 319 400 402 414 pos 0 0
+1502 wneg2y1 mssans |Hello| e3R at 0: ext 16 14 ink 405 403 479 411 cell 399 400 482 414 pos 0 0
+1502 wneg2y1 mssans |Hello| e3U at 0: ext 16 14 ink 325 403 399 411 cell 319 400 402 414 pos 40 0
+1502 wneg2y1 mssans |Hi| e5 at 0: ext 6 14 ink 370 403 399 411 cell 358 400 402 414 pos 0 0
+1502 wneg2y1 mssans |Hi| e5R at 0: ext 6 14 ink 411 403 440 411 cell 399 400 443 414 pos 0 0
+1502 wneg2y1 mssans |Hi| e5U at 0: ext 6 14 ink 370 403 399 411 cell 358 400 402 414 pos 20 0
+1502 wneg2y1 mssans |Hello| e5 at 0: ext 10 14 ink 309 403 399 411 cell 299 400 402 414 pos 0 0
+1502 wneg2y1 mssans |Hello| e5R at 0: ext 10 14 ink 409 403 499 411 cell 399 400 502 414 pos 0 0
+1502 wneg2y1 mssans |Hello| e5U at 0: ext 10 14 ink 309 403 399 411 cell 299 400 402 414 pos 50 0
+1502 font w2yneg1 mssans height 12 pitch 39
+1502 w2yneg1 mssans |H| extra 0: ext 8 12 exex 8 1 8
+1502 w2yneg1 mssans |Hi| extra 0: ext 11 12 exex 11 2 8 11
+1502 w2yneg1 mssans |Hel| extra 0: ext 17 12 exex 17 3 8 14 17
+1502 w2yneg1 mssans |Hello| extra 0: ext 25 12 exex 25 5 8 14 17 19 25
+1502 w2yneg1 mssans |Hello_World| extra 0: ext 57 12 exex 57 11 8 14 17 19 25 28 39 45 48 51 57
+1502 w2yneg1 mssans |H| extra 1: ext 9 12 exex 9 1 9
+1502 w2yneg1 mssans |Hi| extra 1: ext 13 12 exex 13 2 9 13
+1502 w2yneg1 mssans |Hel| extra 1: ext 20 12 exex 20 3 9 16 20
+1502 w2yneg1 mssans |Hello| extra 1: ext 30 12 exex 30 5 9 16 20 23 30
+1502 w2yneg1 mssans |Hello_World| extra 1: ext 68 12 exex 68 11 9 16 20 23 30 34 46 53 57 61 68
+1502 w2yneg1 mssans |H| extra 2: ext 10 12 exex 10 1 10
+1502 w2yneg1 mssans |Hi| extra 2: ext 15 12 exex 15 2 10 15
+1502 w2yneg1 mssans |Hel| extra 2: ext 23 12 exex 23 3 10 18 23
+1502 w2yneg1 mssans |Hello| extra 2: ext 35 12 exex 35 5 10 18 23 27 35
+1502 w2yneg1 mssans |Hello_World| extra 2: ext 79 12 exex 79 11 10 18 23 27 35 40 53 61 66 71 79
+1502 w2yneg1 mssans |H| extra 3: ext 11 12 exex 11 1 11
+1502 w2yneg1 mssans |Hi| extra 3: ext 17 12 exex 17 2 11 17
+1502 w2yneg1 mssans |Hel| extra 3: ext 26 12 exex 26 3 11 20 26
+1502 w2yneg1 mssans |Hello| extra 3: ext 40 12 exex 40 5 11 20 26 31 40
+1502 w2yneg1 mssans |Hello_World| extra 3: ext 90 12 exex 90 11 11 20 26 31 40 46 60 69 75 81 90
+1502 w2yneg1 mssans |H| extra 5: ext 13 12 exex 13 1 13
+1502 w2yneg1 mssans |Hi| extra 5: ext 21 12 exex 21 2 13 21
+1502 w2yneg1 mssans |Hel| extra 5: ext 32 12 exex 32 3 13 24 32
+1502 w2yneg1 mssans |Hello| extra 5: ext 50 12 exex 50 5 13 24 32 39 50
+1502 w2yneg1 mssans |Hello_World| extra 5: ext 112 12 exex 112 11 13 24 32 39 50 58 74 85 93 101 112
+1502 w2yneg1 mssans |H| extra -2: ext 6 12 exex 6 1 6
+1502 w2yneg1 mssans |Hi| extra -2: ext 7 12 exex 7 2 6 7
+1502 w2yneg1 mssans |Hel| extra -2: ext 11 12 exex 11 3 6 10 11
+1502 w2yneg1 mssans |Hello| extra -2: ext 15 12 exex 15 5 6 10 11 11 15
+1502 w2yneg1 mssans |Hello_World| extra -2: ext 35 12 exex 35 11 6 10 11 11 15 16 25 29 30 31 35
+1502 w2yneg1 mssans |Hi| e3 at 0: ext 17 12 ink 401 390 426 398 cell 399 388 435 400 pos 0 0
+1502 w2yneg1 mssans |Hi| e3R at 0: ext 17 12 ink 368 390 393 398 cell 366 388 402 400 pos 0 0
+1502 w2yneg1 mssans |Hi| e3U at 0: ext 17 12 ink 401 390 426 398 cell 399 388 435 400 pos 17 0
+1502 w2yneg1 mssans |Hello| e3 at 0: ext 40 12 ink 401 390 474 398 cell 399 388 482 400 pos 0 0
+1502 w2yneg1 mssans |Hello| e3R at 0: ext 40 12 ink 321 390 394 398 cell 319 388 402 400 pos 0 0
+1502 w2yneg1 mssans |Hello| e3U at 0: ext 40 12 ink 401 390 474 398 cell 399 388 482 400 pos 40 0
+1502 w2yneg1 mssans |Hi| e5 at 0: ext 21 12 ink 401 390 430 398 cell 399 388 443 400 pos 0 0
+1502 w2yneg1 mssans |Hi| e5R at 0: ext 21 12 ink 360 390 389 398 cell 358 388 402 400 pos 0 0
+1502 w2yneg1 mssans |Hi| e5U at 0: ext 21 12 ink 401 390 430 398 cell 399 388 443 400 pos 21 0
+1502 w2yneg1 mssans |Hello| e5 at 0: ext 50 12 ink 401 390 490 398 cell 399 388 502 400 pos 0 0
+1502 w2yneg1 mssans |Hello| e5R at 0: ext 50 12 ink 301 390 390 398 cell 299 388 402 400 pos 0 0
+1502 w2yneg1 mssans |Hello| e5U at 0: ext 50 12 ink 401 390 490 398 cell 399 388 502 400 pos 50 0
+1502 font wneg1yneg1 mssans height 13 pitch 33
+1502 wneg1yneg1 mssans |H| extra 0: ext 8 13 exex 8 1 8
+1502 wneg1yneg1 mssans |Hi| extra 0: ext 10 13 exex 10 2 8 10
+1502 wneg1yneg1 mssans |Hel| extra 0: ext 16 13 exex 16 3 8 14 16
+1502 wneg1yneg1 mssans |Hello| extra 0: ext 24 13 exex 24 5 8 14 16 18 24
+1502 wneg1yneg1 mssans |Hello_World| extra 0: ext 55 13 exex 55 11 8 14 16 18 24 27 38 44 47 49 55
+1502 wneg1yneg1 mssans |H| extra 1: ext 7 13 exex 9 1 9
+1502 wneg1yneg1 mssans |Hi| extra 1: ext 8 13 exex 12 2 9 12
+1502 wneg1yneg1 mssans |Hel| extra 1: ext 13 13 exex 19 3 9 16 19
+1502 wneg1yneg1 mssans |Hello| extra 1: ext 19 13 exex 29 5 9 16 19 22 29
+1502 wneg1yneg1 mssans |Hello_World| extra 1: ext 44 13 exex 66 11 9 16 19 22 29 33 45 52 56 59 66
+1502 wneg1yneg1 mssans |H| extra 2: ext 6 13 exex 10 1 10
+1502 wneg1yneg1 mssans |Hi| extra 2: ext 8 13 exex 14 2 10 14
+1502 wneg1yneg1 mssans |Hel| extra 2: ext 12 13 exex 22 3 10 18 22
+1502 wneg1yneg1 mssans |Hello| extra 2: ext 18 13 exex 34 5 10 18 22 26 34
+1502 wneg1yneg1 mssans |Hello_World| extra 2: ext 39 13 exex 77 11 10 18 22 26 34 39 52 60 65 69 77
+1502 wneg1yneg1 mssans |H| extra 3: ext 5 13 exex 11 1 11
+1502 wneg1yneg1 mssans |Hi| extra 3: ext 7 13 exex 16 2 11 16
+1502 wneg1yneg1 mssans |Hel| extra 3: ext 10 13 exex 25 3 11 20 25
+1502 wneg1yneg1 mssans |Hello| extra 3: ext 15 13 exex 39 5 11 20 25 30 39
+1502 wneg1yneg1 mssans |Hello_World| extra 3: ext 37 13 exex 88 11 11 20 25 30 39 45 59 68 74 79 88
+1502 wneg1yneg1 mssans |H| extra 5: ext 3 13 exex 13 1 13
+1502 wneg1yneg1 mssans |Hi| extra 5: ext 5 13 exex 20 2 13 20
+1502 wneg1yneg1 mssans |Hel| extra 5: ext 6 13 exex 31 3 13 24 31
+1502 wneg1yneg1 mssans |Hello| extra 5: ext 9 13 exex 49 5 13 24 31 38 49
+1502 wneg1yneg1 mssans |Hello_World| extra 5: ext 25 13 exex 110 11 13 24 31 38 49 57 73 84 92 99 110
+1502 wneg1yneg1 mssans |H| extra -2: ext 10 13 exex 6 1 6
+1502 wneg1yneg1 mssans |Hi| extra -2: ext 14 13 exex 8 2 6 8
+1502 wneg1yneg1 mssans |Hel| extra -2: ext 22 13 exex 12 3 6 10 12
+1502 wneg1yneg1 mssans |Hello| extra -2: ext 34 13 exex 18 5 6 10 12 14 18
+1502 wneg1yneg1 mssans |Hello_World| extra -2: ext 77 13 exex 39 11 6 10 12 14 18 19 28 32 33 35 39
+1502 wneg1yneg1 mssans |Hi| e3 at 0: ext 7 13 ink 387 389 399 398 cell 384 387 401 400 pos 0 0
+1502 wneg1yneg1 mssans |Hi| e3R at 0: ext 7 13 ink 403 389 415 398 cell 400 387 417 400 pos 0 0
+1502 wneg1yneg1 mssans |Hi| e3U at 0: ext 7 13 ink 387 389 399 398 cell 384 387 401 400 pos 16 0
+1502 wneg1yneg1 mssans |Hello| e3 at 0: ext 15 13 ink 364 389 399 398 cell 361 387 401 400 pos 0 0
+1502 wneg1yneg1 mssans |Hello| e3R at 0: ext 15 13 ink 403 389 438 398 cell 400 387 440 400 pos 0 0
+1502 wneg1yneg1 mssans |Hello| e3U at 0: ext 15 13 ink 364 389 399 398 cell 361 387 401 400 pos 39 0
+1502 wneg1yneg1 mssans |Hi| e5 at 0: ext 5 13 ink 385 389 399 398 cell 380 387 401 400 pos 0 0
+1502 wneg1yneg1 mssans |Hi| e5R at 0: ext 5 13 ink 405 389 419 398 cell 400 387 421 400 pos 0 0
+1502 wneg1yneg1 mssans |Hi| e5U at 0: ext 5 13 ink 385 389 399 398 cell 380 387 401 400 pos 20 0
+1502 wneg1yneg1 mssans |Hello| e5 at 0: ext 9 13 ink 356 389 399 398 cell 351 387 401 400 pos 0 0
+1502 wneg1yneg1 mssans |Hello| e5R at 0: ext 9 13 ink 405 389 448 398 cell 400 387 450 400 pos 0 0
+1502 wneg1yneg1 mssans |Hello| e5U at 0: ext 9 13 ink 356 389 399 398 cell 351 387 401 400 pos 49 0
+1502 font comp+xneg1y1 mssans height 13 pitch 33
+1502 comp+xneg1y1 mssans |H| extra 0: ext 8 13 exex 8 1 8
+1502 comp+xneg1y1 mssans |Hi| extra 0: ext 10 13 exex 10 2 8 10
+1502 comp+xneg1y1 mssans |Hel| extra 0: ext 16 13 exex 16 3 8 14 16
+1502 comp+xneg1y1 mssans |Hello| extra 0: ext 24 13 exex 24 5 8 14 16 18 24
+1502 comp+xneg1y1 mssans |Hello_World| extra 0: ext 55 13 exex 55 11 8 14 16 18 24 27 38 44 47 49 55
+1502 comp+xneg1y1 mssans |H| extra 1: ext 7 13 exex 9 1 9
+1502 comp+xneg1y1 mssans |Hi| extra 1: ext 8 13 exex 12 2 9 12
+1502 comp+xneg1y1 mssans |Hel| extra 1: ext 13 13 exex 19 3 9 16 19
+1502 comp+xneg1y1 mssans |Hello| extra 1: ext 19 13 exex 29 5 9 16 19 22 29
+1502 comp+xneg1y1 mssans |Hello_World| extra 1: ext 44 13 exex 66 11 9 16 19 22 29 33 45 52 56 59 66
+1502 comp+xneg1y1 mssans |H| extra 2: ext 6 13 exex 10 1 10
+1502 comp+xneg1y1 mssans |Hi| extra 2: ext 8 13 exex 14 2 10 14
+1502 comp+xneg1y1 mssans |Hel| extra 2: ext 12 13 exex 22 3 10 18 22
+1502 comp+xneg1y1 mssans |Hello| extra 2: ext 18 13 exex 34 5 10 18 22 26 34
+1502 comp+xneg1y1 mssans |Hello_World| extra 2: ext 39 13 exex 77 11 10 18 22 26 34 39 52 60 65 69 77
+1502 comp+xneg1y1 mssans |H| extra 3: ext 5 13 exex 11 1 11
+1502 comp+xneg1y1 mssans |Hi| extra 3: ext 7 13 exex 16 2 11 16
+1502 comp+xneg1y1 mssans |Hel| extra 3: ext 10 13 exex 25 3 11 20 25
+1502 comp+xneg1y1 mssans |Hello| extra 3: ext 15 13 exex 39 5 11 20 25 30 39
+1502 comp+xneg1y1 mssans |Hello_World| extra 3: ext 37 13 exex 88 11 11 20 25 30 39 45 59 68 74 79 88
+1502 comp+xneg1y1 mssans |H| extra 5: ext 3 13 exex 13 1 13
+1502 comp+xneg1y1 mssans |Hi| extra 5: ext 5 13 exex 20 2 13 20
+1502 comp+xneg1y1 mssans |Hel| extra 5: ext 6 13 exex 31 3 13 24 31
+1502 comp+xneg1y1 mssans |Hello| extra 5: ext 9 13 exex 49 5 13 24 31 38 49
+1502 comp+xneg1y1 mssans |Hello_World| extra 5: ext 25 13 exex 110 11 13 24 31 38 49 57 73 84 92 99 110
+1502 comp+xneg1y1 mssans |H| extra -2: ext 10 13 exex 6 1 6
+1502 comp+xneg1y1 mssans |Hi| extra -2: ext 14 13 exex 8 2 6 8
+1502 comp+xneg1y1 mssans |Hel| extra -2: ext 22 13 exex 12 3 6 10 12
+1502 comp+xneg1y1 mssans |Hello| extra -2: ext 34 13 exex 18 5 6 10 12 14 18
+1502 comp+xneg1y1 mssans |Hello_World| extra -2: ext 77 13 exex 39 11 6 10 12 14 18 19 28 32 33 35 39
+1502 comp+xneg1y1 mssans |Hi| e3 at 0: ext 7 13 ink 401 402 413 411 cell 400 400 417 413 pos 0 0
+1502 comp+xneg1y1 mssans |Hi| e3R at 0: ext 7 13 ink 385 402 397 411 cell 384 400 401 413 pos 0 0
+1502 comp+xneg1y1 mssans |Hi| e3U at 0: ext 7 13 ink 401 402 413 411 cell 400 400 417 413 pos -16 0
+1502 comp+xneg1y1 mssans |Hello| e3 at 0: ext 15 13 ink 401 402 436 411 cell 400 400 440 413 pos 0 0
+1502 comp+xneg1y1 mssans |Hello| e3R at 0: ext 15 13 ink 362 402 397 411 cell 361 400 401 413 pos 0 0
+1502 comp+xneg1y1 mssans |Hello| e3U at 0: ext 15 13 ink 401 402 436 411 cell 400 400 440 413 pos -39 0
+1502 comp+xneg1y1 mssans |Hi| e5 at 0: ext 5 13 ink 401 402 415 411 cell 400 400 421 413 pos 0 0
+1502 comp+xneg1y1 mssans |Hi| e5R at 0: ext 5 13 ink 381 402 395 411 cell 380 400 401 413 pos 0 0
+1502 comp+xneg1y1 mssans |Hi| e5U at 0: ext 5 13 ink 401 402 415 411 cell 400 400 421 413 pos -20 0
+1502 comp+xneg1y1 mssans |Hello| e5 at 0: ext 9 13 ink 401 402 444 411 cell 400 400 450 413 pos 0 0
+1502 comp+xneg1y1 mssans |Hello| e5R at 0: ext 9 13 ink 352 402 395 411 cell 351 400 401 413 pos 0 0
+1502 comp+xneg1y1 mssans |Hello| e5U at 0: ext 9 13 ink 401 402 444 411 cell 400 400 450 413 pos -49 0
+1502 font adv+xneg1y1 mssans height 14 pitch 39
+1502 adv+xneg1y1 mssans |H| extra 0: ext 8 14 exex 8 1 8
+1502 adv+xneg1y1 mssans |Hi| extra 0: ext 10 14 exex 10 2 8 10
+1502 adv+xneg1y1 mssans |Hel| extra 0: ext 16 14 exex 16 3 8 14 16
+1502 adv+xneg1y1 mssans |Hello| extra 0: ext 24 14 exex 24 5 8 14 16 18 24
+1502 adv+xneg1y1 mssans |Hello_World| extra 0: ext 55 14 exex 55 11 8 14 16 18 24 27 37 43 47 49 55
+1502 adv+xneg1y1 mssans |H| extra 1: ext 7 14 exex 9 1 9
+1502 adv+xneg1y1 mssans |Hi| extra 1: ext 8 14 exex 12 2 9 12
+1502 adv+xneg1y1 mssans |Hel| extra 1: ext 13 14 exex 19 3 9 16 19
+1502 adv+xneg1y1 mssans |Hello| extra 1: ext 19 14 exex 29 5 9 16 19 22 29
+1502 adv+xneg1y1 mssans |Hello_World| extra 1: ext 44 14 exex 66 11 9 16 19 22 29 33 44 51 56 59 66
+1502 adv+xneg1y1 mssans |H| extra 2: ext 6 14 exex 10 1 10
+1502 adv+xneg1y1 mssans |Hi| extra 2: ext 8 14 exex 14 2 10 14
+1502 adv+xneg1y1 mssans |Hel| extra 2: ext 12 14 exex 22 3 10 18 22
+1502 adv+xneg1y1 mssans |Hello| extra 2: ext 18 14 exex 34 5 10 18 22 26 34
+1502 adv+xneg1y1 mssans |Hello_World| extra 2: ext 39 14 exex 77 11 10 18 22 26 34 39 51 59 65 69 77
+1502 adv+xneg1y1 mssans |H| extra 3: ext 5 14 exex 11 1 11
+1502 adv+xneg1y1 mssans |Hi| extra 3: ext 7 14 exex 16 2 11 16
+1502 adv+xneg1y1 mssans |Hel| extra 3: ext 10 14 exex 25 3 11 20 25
+1502 adv+xneg1y1 mssans |Hello| extra 3: ext 15 14 exex 39 5 11 20 25 30 39
+1502 adv+xneg1y1 mssans |Hello_World| extra 3: ext 34 14 exex 88 11 11 20 25 30 39 45 58 67 74 79 88
+1502 adv+xneg1y1 mssans |H| extra 5: ext 3 14 exex 13 1 13
+1502 adv+xneg1y1 mssans |Hi| extra 5: ext 5 14 exex 20 2 13 20
+1502 adv+xneg1y1 mssans |Hel| extra 5: ext 6 14 exex 31 3 13 24 31
+1502 adv+xneg1y1 mssans |Hello| extra 5: ext 9 14 exex 49 5 13 24 31 38 49
+1502 adv+xneg1y1 mssans |Hello_World| extra 5: ext 25 14 exex 110 11 13 24 31 38 49 57 72 83 92 99 110
+1502 adv+xneg1y1 mssans |H| extra -2: ext 10 14 exex 6 1 6
+1502 adv+xneg1y1 mssans |Hi| extra -2: ext 14 14 exex 8 2 6 8
+1502 adv+xneg1y1 mssans |Hel| extra -2: ext 22 14 exex 12 3 6 10 12
+1502 adv+xneg1y1 mssans |Hello| extra -2: ext 34 14 exex 18 5 6 10 12 14 18
+1502 adv+xneg1y1 mssans |Hello_World| extra -2: ext 77 14 exex 39 11 6 10 12 14 18 19 27 31 33 35 39
+1502 adv+xneg1y1 mssans |Hi| e3 at 0: ext 7 14 ink 386 403 400 411 cell 383 400 402 414 pos 0 0
+1502 adv+xneg1y1 mssans |Hi| e3R at 0: ext 7 14 ink 402 403 416 411 cell 399 400 418 414 pos 0 0
+1502 adv+xneg1y1 mssans |Hi| e3U at 0: ext 7 14 ink 386 403 400 411 cell 383 400 402 414 pos 16 0
+1502 adv+xneg1y1 mssans |Hello| e3 at 0: ext 15 14 ink 364 403 400 411 cell 360 400 402 414 pos 0 0
+1502 adv+xneg1y1 mssans |Hello| e3R at 0: ext 15 14 ink 403 403 439 411 cell 399 400 441 414 pos 0 0
+1502 adv+xneg1y1 mssans |Hello| e3U at 0: ext 15 14 ink 364 403 400 411 cell 360 400 402 414 pos 39 0
+1502 adv+xneg1y1 mssans |Hi| e5 at 0: ext 5 14 ink 384 403 400 411 cell 379 400 402 414 pos 0 0
+1502 adv+xneg1y1 mssans |Hi| e5R at 0: ext 5 14 ink 404 403 420 411 cell 399 400 422 414 pos 0 0
+1502 adv+xneg1y1 mssans |Hi| e5U at 0: ext 5 14 ink 384 403 400 411 cell 379 400 402 414 pos 20 0
+1502 adv+xneg1y1 mssans |Hello| e5 at 0: ext 9 14 ink 356 403 400 411 cell 350 400 402 414 pos 0 0
+1502 adv+xneg1y1 mssans |Hello| e5R at 0: ext 9 14 ink 405 403 449 411 cell 399 400 451 414 pos 0 0
+1502 adv+xneg1y1 mssans |Hello| e5U at 0: ext 9 14 ink 356 403 400 411 cell 350 400 402 414 pos 49 0
+1502 font comp+xneg2y1 mssans height 13 pitch 33
+1502 comp+xneg2y1 mssans |H| extra 0: ext 4 13 exex 4 1 4
+1502 comp+xneg2y1 mssans |Hi| extra 0: ext 5 13 exex 5 2 4 5
+1502 comp+xneg2y1 mssans |Hel| extra 0: ext 8 13 exex 8 3 4 7 8
+1502 comp+xneg2y1 mssans |Hello| extra 0: ext 12 13 exex 12 5 4 7 8 9 12
+1502 comp+xneg2y1 mssans |Hello_World| extra 0: ext 28 13 exex 28 11 4 7 8 9 12 14 19 22 24 25 28
+1502 comp+xneg2y1 mssans |H| extra 1: ext 3 13 exex 5 1 5
+1502 comp+xneg2y1 mssans |Hi| extra 1: ext 4 13 exex 7 2 5 7
+1502 comp+xneg2y1 mssans |Hel| extra 1: ext 6 13 exex 11 3 5 9 11
+1502 comp+xneg2y1 mssans |Hello| extra 1: ext 9 13 exex 17 5 5 9 11 13 17
+1502 comp+xneg2y1 mssans |Hello_World| extra 1: ext 20 13 exex 39 11 5 9 11 13 17 20 26 30 33 35 39
+1502 comp+xneg2y1 mssans |H| extra 2: ext 2 13 exex 6 1 6
+1502 comp+xneg2y1 mssans |Hi| extra 2: ext 3 13 exex 9 2 6 9
+1502 comp+xneg2y1 mssans |Hel| extra 2: ext 4 13 exex 14 3 6 11 14
+1502 comp+xneg2y1 mssans |Hello| extra 2: ext 6 13 exex 22 5 6 11 14 17 22
+1502 comp+xneg2y1 mssans |Hello_World| extra 2: ext 16 13 exex 50 11 6 11 14 17 22 26 33 38 42 45 50
+1502 comp+xneg2y1 mssans |H| extra 3: ext 1 13 exex 7 1 7
+1502 comp+xneg2y1 mssans |Hi| extra 3: ext 2 13 exex 11 2 7 11
+1502 comp+xneg2y1 mssans |Hel| extra 3: ext 5 13 exex 17 3 7 13 17
+1502 comp+xneg2y1 mssans |Hello| extra 3: ext 9 13 exex 27 5 7 13 17 21 27
+1502 comp+xneg2y1 mssans |Hello_World| extra 3: ext 22 13 exex 61 11 7 13 17 21 27 32 40 46 51 55 61
+1502 comp+xneg2y1 mssans |H| extra 5: ext 4 13 exex 9 1 9
+1502 comp+xneg2y1 mssans |Hi| extra 5: ext 5 13 exex 15 2 9 15
+1502 comp+xneg2y1 mssans |Hel| extra 5: ext 8 13 exex 23 3 9 17 23
+1502 comp+xneg2y1 mssans |Hello| extra 5: ext 12 13 exex 37 5 9 17 23 29 37
+1502 comp+xneg2y1 mssans |Hello_World| extra 5: ext 23 13 exex 83 11 9 17 23 29 37 44 54 62 69 75 83
+1502 comp+xneg2y1 mssans |H| extra -2: ext 6 13 exex 2 1 2
+1502 comp+xneg2y1 mssans |Hi| extra -2: ext 9 13 exex 3 2 2 3
+1502 comp+xneg2y1 mssans |Hel| extra -2: ext 14 13 exex 4 3 2 3 4
+1502 comp+xneg2y1 mssans |Hello| extra -2: ext 22 13 exex 6 5 2 3 4 5 6
+1502 comp+xneg2y1 mssans |Hello_World| extra -2: ext 50 13 exex 16 11 2 3 4 5 6 8 11 12 14 15 16
+1502 comp+xneg2y1 mssans |Hi| e3 at 0: ext 2 13 ink 401 402 416 411 cell 400 400 423 413 pos 0 0
+1502 comp+xneg2y1 mssans |Hi| e3R at 0: ext 2 13 ink 379 402 394 411 cell 378 400 401 413 pos 0 0
+1502 comp+xneg2y1 mssans |Hi| e3U at 0: ext 2 13 ink 401 402 416 411 cell 400 400 423 413 pos -11 0
+1502 comp+xneg2y1 mssans |Hello| e3 at 0: ext 9 13 ink 401 402 448 411 cell 400 400 455 413 pos 0 0
+1502 comp+xneg2y1 mssans |Hello| e3R at 0: ext 9 13 ink 347 402 394 411 cell 346 400 401 413 pos 0 0
+1502 comp+xneg2y1 mssans |Hello| e3U at 0: ext 9 13 ink 401 402 448 411 cell 400 400 455 413 pos -27 0
+1502 comp+xneg2y1 mssans |Hi| e5 at 0: ext 5 13 ink 401 402 420 411 cell 400 400 431 413 pos 0 0
+1502 comp+xneg2y1 mssans |Hi| e5R at 0: ext 5 13 ink 371 402 390 411 cell 370 400 401 413 pos 0 0
+1502 comp+xneg2y1 mssans |Hi| e5U at 0: ext 5 13 ink 401 402 420 411 cell 400 400 431 413 pos -15 0
+1502 comp+xneg2y1 mssans |Hello| e5 at 0: ext 12 13 ink 401 402 464 411 cell 400 400 475 413 pos 0 0
+1502 comp+xneg2y1 mssans |Hello| e5R at 0: ext 12 13 ink 327 402 390 411 cell 326 400 401 413 pos 0 0
+1502 comp+xneg2y1 mssans |Hello| e5U at 0: ext 12 13 ink 401 402 464 411 cell 400 400 475 413 pos -37 0
+1502 font comp+x2y1 mssans height 13 pitch 33
+1502 comp+x2y1 mssans |H| extra 0: ext 4 13 exex 4 1 4
+1502 comp+x2y1 mssans |Hi| extra 0: ext 5 13 exex 5 2 4 5
+1502 comp+x2y1 mssans |Hel| extra 0: ext 8 13 exex 8 3 4 7 8
+1502 comp+x2y1 mssans |Hello| extra 0: ext 12 13 exex 12 5 4 7 8 9 12
+1502 comp+x2y1 mssans |Hello_World| extra 0: ext 28 13 exex 28 11 4 7 8 9 12 14 19 22 24 25 28
+1502 comp+x2y1 mssans |H| extra 1: ext 5 13 exex 5 1 5
+1502 comp+x2y1 mssans |Hi| extra 1: ext 7 13 exex 7 2 5 7
+1502 comp+x2y1 mssans |Hel| extra 1: ext 11 13 exex 11 3 5 9 11
+1502 comp+x2y1 mssans |Hello| extra 1: ext 17 13 exex 17 5 5 9 11 13 17
+1502 comp+x2y1 mssans |Hello_World| extra 1: ext 39 13 exex 39 11 5 9 11 13 17 20 26 30 33 35 39
+1502 comp+x2y1 mssans |H| extra 2: ext 6 13 exex 6 1 6
+1502 comp+x2y1 mssans |Hi| extra 2: ext 9 13 exex 9 2 6 9
+1502 comp+x2y1 mssans |Hel| extra 2: ext 14 13 exex 14 3 6 11 14
+1502 comp+x2y1 mssans |Hello| extra 2: ext 22 13 exex 22 5 6 11 14 17 22
+1502 comp+x2y1 mssans |Hello_World| extra 2: ext 50 13 exex 50 11 6 11 14 17 22 26 33 38 42 45 50
+1502 comp+x2y1 mssans |H| extra 3: ext 7 13 exex 7 1 7
+1502 comp+x2y1 mssans |Hi| extra 3: ext 11 13 exex 11 2 7 11
+1502 comp+x2y1 mssans |Hel| extra 3: ext 17 13 exex 17 3 7 13 17
+1502 comp+x2y1 mssans |Hello| extra 3: ext 27 13 exex 27 5 7 13 17 21 27
+1502 comp+x2y1 mssans |Hello_World| extra 3: ext 61 13 exex 61 11 7 13 17 21 27 32 40 46 51 55 61
+1502 comp+x2y1 mssans |H| extra 5: ext 9 13 exex 9 1 9
+1502 comp+x2y1 mssans |Hi| extra 5: ext 15 13 exex 15 2 9 15
+1502 comp+x2y1 mssans |Hel| extra 5: ext 23 13 exex 23 3 9 17 23
+1502 comp+x2y1 mssans |Hello| extra 5: ext 37 13 exex 37 5 9 17 23 29 37
+1502 comp+x2y1 mssans |Hello_World| extra 5: ext 83 13 exex 83 11 9 17 23 29 37 44 54 62 69 75 83
+1502 comp+x2y1 mssans |H| extra -2: ext 2 13 exex 2 1 2
+1502 comp+x2y1 mssans |Hi| extra -2: ext 3 13 exex 3 2 2 3
+1502 comp+x2y1 mssans |Hel| extra -2: ext 4 13 exex 4 3 2 3 4
+1502 comp+x2y1 mssans |Hello| extra -2: ext 6 13 exex 6 5 2 3 4 5 6
+1502 comp+x2y1 mssans |Hello_World| extra -2: ext 16 13 exex 16 11 2 3 4 5 6 8 11 12 14 15 16
+1502 comp+x2y1 mssans |Hi| e3 at 0: ext 11 13 ink 401 402 416 411 cell 400 400 422 413 pos 0 0
+1502 comp+x2y1 mssans |Hi| e3R at 0: ext 11 13 ink 379 402 394 411 cell 378 400 400 413 pos 0 0
+1502 comp+x2y1 mssans |Hi| e3U at 0: ext 11 13 ink 401 402 416 411 cell 400 400 422 413 pos 11 0
+1502 comp+x2y1 mssans |Hello| e3 at 0: ext 27 13 ink 401 402 448 411 cell 400 400 454 413 pos 0 0
+1502 comp+x2y1 mssans |Hello| e3R at 0: ext 27 13 ink 347 402 394 411 cell 346 400 400 413 pos 0 0
+1502 comp+x2y1 mssans |Hello| e3U at 0: ext 27 13 ink 401 402 448 411 cell 400 400 454 413 pos 27 0
+1502 comp+x2y1 mssans |Hi| e5 at 0: ext 15 13 ink 401 402 420 411 cell 400 400 430 413 pos 0 0
+1502 comp+x2y1 mssans |Hi| e5R at 0: ext 15 13 ink 371 402 390 411 cell 370 400 400 413 pos 0 0
+1502 comp+x2y1 mssans |Hi| e5U at 0: ext 15 13 ink 401 402 420 411 cell 400 400 430 413 pos 15 0
+1502 comp+x2y1 mssans |Hello| e5 at 0: ext 37 13 ink 401 402 464 411 cell 400 400 474 413 pos 0 0
+1502 comp+x2y1 mssans |Hello| e5R at 0: ext 37 13 ink 327 402 390 411 cell 326 400 400 413 pos 0 0
+1502 comp+x2y1 mssans |Hello| e5U at 0: ext 37 13 ink 401 402 464 411 cell 400 400 474 413 pos 37 0
+1502 font comp+x1yneg1 mssans height 13 pitch 33
+1502 comp+x1yneg1 mssans |H| extra 0: ext 8 13 exex 8 1 8
+1502 comp+x1yneg1 mssans |Hi| extra 0: ext 10 13 exex 10 2 8 10
+1502 comp+x1yneg1 mssans |Hel| extra 0: ext 16 13 exex 16 3 8 14 16
+1502 comp+x1yneg1 mssans |Hello| extra 0: ext 24 13 exex 24 5 8 14 16 18 24
+1502 comp+x1yneg1 mssans |Hello_World| extra 0: ext 55 13 exex 55 11 8 14 16 18 24 27 38 44 47 49 55
+1502 comp+x1yneg1 mssans |H| extra 1: ext 9 13 exex 9 1 9
+1502 comp+x1yneg1 mssans |Hi| extra 1: ext 12 13 exex 12 2 9 12
+1502 comp+x1yneg1 mssans |Hel| extra 1: ext 19 13 exex 19 3 9 16 19
+1502 comp+x1yneg1 mssans |Hello| extra 1: ext 29 13 exex 29 5 9 16 19 22 29
+1502 comp+x1yneg1 mssans |Hello_World| extra 1: ext 66 13 exex 66 11 9 16 19 22 29 33 45 52 56 59 66
+1502 comp+x1yneg1 mssans |H| extra 2: ext 10 13 exex 10 1 10
+1502 comp+x1yneg1 mssans |Hi| extra 2: ext 14 13 exex 14 2 10 14
+1502 comp+x1yneg1 mssans |Hel| extra 2: ext 22 13 exex 22 3 10 18 22
+1502 comp+x1yneg1 mssans |Hello| extra 2: ext 34 13 exex 34 5 10 18 22 26 34
+1502 comp+x1yneg1 mssans |Hello_World| extra 2: ext 77 13 exex 77 11 10 18 22 26 34 39 52 60 65 69 77
+1502 comp+x1yneg1 mssans |H| extra 3: ext 11 13 exex 11 1 11
+1502 comp+x1yneg1 mssans |Hi| extra 3: ext 16 13 exex 16 2 11 16
+1502 comp+x1yneg1 mssans |Hel| extra 3: ext 25 13 exex 25 3 11 20 25
+1502 comp+x1yneg1 mssans |Hello| extra 3: ext 39 13 exex 39 5 11 20 25 30 39
+1502 comp+x1yneg1 mssans |Hello_World| extra 3: ext 88 13 exex 88 11 11 20 25 30 39 45 59 68 74 79 88
+1502 comp+x1yneg1 mssans |H| extra 5: ext 13 13 exex 13 1 13
+1502 comp+x1yneg1 mssans |Hi| extra 5: ext 20 13 exex 20 2 13 20
+1502 comp+x1yneg1 mssans |Hel| extra 5: ext 31 13 exex 31 3 13 24 31
+1502 comp+x1yneg1 mssans |Hello| extra 5: ext 49 13 exex 49 5 13 24 31 38 49
+1502 comp+x1yneg1 mssans |Hello_World| extra 5: ext 110 13 exex 110 11 13 24 31 38 49 57 73 84 92 99 110
+1502 comp+x1yneg1 mssans |H| extra -2: ext 6 13 exex 6 1 6
+1502 comp+x1yneg1 mssans |Hi| extra -2: ext 8 13 exex 8 2 6 8
+1502 comp+x1yneg1 mssans |Hel| extra -2: ext 12 13 exex 12 3 6 10 12
+1502 comp+x1yneg1 mssans |Hello| extra -2: ext 18 13 exex 18 5 6 10 12 14 18
+1502 comp+x1yneg1 mssans |Hello_World| extra -2: ext 39 13 exex 39 11 6 10 12 14 18 19 28 32 33 35 39
+1502 comp+x1yneg1 mssans |Hi| e3 at 0: ext 16 13 ink 401 402 413 411 cell 400 400 417 413 pos 0 0
+1502 comp+x1yneg1 mssans |Hi| e3R at 0: ext 16 13 ink 385 402 397 411 cell 384 400 401 413 pos 0 0
+1502 comp+x1yneg1 mssans |Hi| e3U at 0: ext 16 13 ink 401 402 413 411 cell 400 400 417 413 pos 16 0
+1502 comp+x1yneg1 mssans |Hello| e3 at 0: ext 39 13 ink 401 402 436 411 cell 400 400 440 413 pos 0 0
+1502 comp+x1yneg1 mssans |Hello| e3R at 0: ext 39 13 ink 362 402 397 411 cell 361 400 401 413 pos 0 0
+1502 comp+x1yneg1 mssans |Hello| e3U at 0: ext 39 13 ink 401 402 436 411 cell 400 400 440 413 pos 39 0
+1502 comp+x1yneg1 mssans |Hi| e5 at 0: ext 20 13 ink 401 402 415 411 cell 400 400 421 413 pos 0 0
+1502 comp+x1yneg1 mssans |Hi| e5R at 0: ext 20 13 ink 381 402 395 411 cell 380 400 401 413 pos 0 0
+1502 comp+x1yneg1 mssans |Hi| e5U at 0: ext 20 13 ink 401 402 415 411 cell 400 400 421 413 pos 20 0
+1502 comp+x1yneg1 mssans |Hello| e5 at 0: ext 49 13 ink 401 402 444 411 cell 400 400 450 413 pos 0 0
+1502 comp+x1yneg1 mssans |Hello| e5R at 0: ext 49 13 ink 352 402 395 411 cell 351 400 401 413 pos 0 0
+1502 comp+x1yneg1 mssans |Hello| e5U at 0: ext 49 13 ink 401 402 444 411 cell 400 400 450 413 pos 49 0
+1502 font comp+lometric mssans height 34 pitch 33
+1502 comp+lometric mssans |H| extra 0: ext 21 34 exex 21 1 21
+1502 comp+lometric mssans |Hi| extra 0: ext 26 34 exex 26 2 21 26
+1502 comp+lometric mssans |Hel| extra 0: ext 42 34 exex 42 3 21 37 42
+1502 comp+lometric mssans |Hello| extra 0: ext 63 34 exex 63 5 21 37 42 48 63
+1502 comp+lometric mssans |Hello_World| extra 0: ext 146 34 exex 146 11 21 37 42 48 63 71 101 116 124 130 146
+1502 comp+lometric mssans |H| extra 1: ext 22 34 exex 22 1 22
+1502 comp+lometric mssans |Hi| extra 1: ext 28 34 exex 28 2 22 28
+1502 comp+lometric mssans |Hel| extra 1: ext 45 34 exex 45 3 22 39 45
+1502 comp+lometric mssans |Hello| extra 1: ext 68 34 exex 68 5 22 39 45 52 68
+1502 comp+lometric mssans |Hello_World| extra 1: ext 156 34 exex 156 11 22 39 45 52 68 77 107 124 133 140 156
+1502 comp+lometric mssans |H| extra 2: ext 23 34 exex 23 1 23
+1502 comp+lometric mssans |Hi| extra 2: ext 30 34 exex 30 2 23 30
+1502 comp+lometric mssans |Hel| extra 2: ext 48 34 exex 48 3 23 41 48
+1502 comp+lometric mssans |Hello| extra 2: ext 73 34 exex 73 5 23 41 48 56 73
+1502 comp+lometric mssans |Hello_World| extra 2: ext 167 34 exex 167 11 23 41 48 56 73 83 114 132 142 149 167
+1502 comp+lometric mssans |H| extra 3: ext 24 34 exex 24 1 24
+1502 comp+lometric mssans |Hi| extra 3: ext 32 34 exex 32 2 24 32
+1502 comp+lometric mssans |Hel| extra 3: ext 51 34 exex 51 3 24 43 51
+1502 comp+lometric mssans |Hello| extra 3: ext 78 34 exex 78 5 24 43 51 60 78
+1502 comp+lometric mssans |Hello_World| extra 3: ext 178 34 exex 178 11 24 43 51 60 78 89 121 140 151 159 178
+1502 comp+lometric mssans |H| extra 5: ext 26 34 exex 26 1 26
+1502 comp+lometric mssans |Hi| extra 5: ext 36 34 exex 36 2 26 36
+1502 comp+lometric mssans |Hel| extra 5: ext 57 34 exex 57 3 26 47 57
+1502 comp+lometric mssans |Hello| extra 5: ext 88 34 exex 88 5 26 47 57 67 88
+1502 comp+lometric mssans |Hello_World| extra 5: ext 200 34 exex 200 11 26 47 57 67 88 101 135 156 169 179 200
+1502 comp+lometric mssans |H| extra -2: ext 19 34 exex 19 1 19
+1502 comp+lometric mssans |Hi| extra -2: ext 22 34 exex 22 2 19 22
+1502 comp+lometric mssans |Hel| extra -2: ext 36 34 exex 36 3 19 33 36
+1502 comp+lometric mssans |Hello| extra -2: ext 54 34 exex 54 5 19 33 36 40 54
+1502 comp+lometric mssans |Hello_World| extra -2: ext 124 34 exex 124 11 19 33 36 40 54 60 87 101 106 110 124
+1502 comp+lometric mssans |Hi| e3 at 0: ext 32 34 ink 401 402 411 411 cell 400 400 414 413 pos 0 0
+1502 comp+lometric mssans |Hi| e3R at 0: ext 32 34 ink 389 402 399 411 cell 388 400 402 413 pos 0 0
+1502 comp+lometric mssans |Hi| e3U at 0: ext 32 34 ink 401 402 411 411 cell 400 400 414 413 pos 32 0
+1502 comp+lometric mssans |Hello| e3 at 0: ext 78 34 ink 401 402 429 411 cell 400 400 431 413 pos 0 0
+1502 comp+lometric mssans |Hello| e3R at 0: ext 78 34 ink 371 402 399 411 cell 370 400 401 413 pos 0 0
+1502 comp+lometric mssans |Hello| e3U at 0: ext 78 34 ink 401 402 429 411 cell 400 400 431 413 pos 77 0
+1502 comp+lometric mssans |Hi| e5 at 0: ext 36 34 ink 401 402 412 411 cell 400 400 415 413 pos 0 0
+1502 comp+lometric mssans |Hi| e5R at 0: ext 36 34 ink 387 402 398 411 cell 386 400 401 413 pos 0 0
+1502 comp+lometric mssans |Hi| e5U at 0: ext 36 34 ink 401 402 412 411 cell 400 400 415 413 pos 35 0
+1502 comp+lometric mssans |Hello| e5 at 0: ext 88 34 ink 401 402 432 411 cell 400 400 435 413 pos 0 0
+1502 comp+lometric mssans |Hello| e5R at 0: ext 88 34 ink 368 402 398 411 cell 367 400 402 413 pos 0 0
+1502 comp+lometric mssans |Hello| e5U at 0: ext 88 34 ink 401 402 432 411 cell 400 400 435 413 pos 88 0
+1502 font rtl mssans height 13 pitch 33
+1502 rtl mssans |H| extra 0: ext 8 13 exex 8 1 8
+1502 rtl mssans |Hi| extra 0: ext 10 13 exex 10 2 8 10
+1502 rtl mssans |Hel| extra 0: ext 16 13 exex 16 3 8 14 16
+1502 rtl mssans |Hello| extra 0: ext 24 13 exex 24 5 8 14 16 18 24
+1502 rtl mssans |Hello_World| extra 0: ext 55 13 exex 55 11 8 14 16 18 24 27 38 44 47 49 55
+1502 rtl mssans |H| extra 1: ext 9 13 exex 9 1 9
+1502 rtl mssans |Hi| extra 1: ext 12 13 exex 12 2 9 12
+1502 rtl mssans |Hel| extra 1: ext 19 13 exex 19 3 9 16 19
+1502 rtl mssans |Hello| extra 1: ext 29 13 exex 29 5 9 16 19 22 29
+1502 rtl mssans |Hello_World| extra 1: ext 66 13 exex 66 11 9 16 19 22 29 33 45 52 56 59 66
+1502 rtl mssans |H| extra 2: ext 10 13 exex 10 1 10
+1502 rtl mssans |Hi| extra 2: ext 14 13 exex 14 2 10 14
+1502 rtl mssans |Hel| extra 2: ext 22 13 exex 22 3 10 18 22
+1502 rtl mssans |Hello| extra 2: ext 34 13 exex 34 5 10 18 22 26 34
+1502 rtl mssans |Hello_World| extra 2: ext 77 13 exex 77 11 10 18 22 26 34 39 52 60 65 69 77
+1502 rtl mssans |H| extra 3: ext 11 13 exex 11 1 11
+1502 rtl mssans |Hi| extra 3: ext 16 13 exex 16 2 11 16
+1502 rtl mssans |Hel| extra 3: ext 25 13 exex 25 3 11 20 25
+1502 rtl mssans |Hello| extra 3: ext 39 13 exex 39 5 11 20 25 30 39
+1502 rtl mssans |Hello_World| extra 3: ext 88 13 exex 88 11 11 20 25 30 39 45 59 68 74 79 88
+1502 rtl mssans |H| extra 5: ext 13 13 exex 13 1 13
+1502 rtl mssans |Hi| extra 5: ext 20 13 exex 20 2 13 20
+1502 rtl mssans |Hel| extra 5: ext 31 13 exex 31 3 13 24 31
+1502 rtl mssans |Hello| extra 5: ext 49 13 exex 49 5 13 24 31 38 49
+1502 rtl mssans |Hello_World| extra 5: ext 110 13 exex 110 11 13 24 31 38 49 57 73 84 92 99 110
+1502 rtl mssans |H| extra -2: ext 6 13 exex 6 1 6
+1502 rtl mssans |Hi| extra -2: ext 8 13 exex 8 2 6 8
+1502 rtl mssans |Hel| extra -2: ext 12 13 exex 12 3 6 10 12
+1502 rtl mssans |Hello| extra -2: ext 18 13 exex 18 5 6 10 12 14 18
+1502 rtl mssans |Hello_World| extra -2: ext 39 13 exex 39 11 6 10 12 14 18 19 28 32 33 35 39
+1502 rtl mssans |Hi| e3 at 0: ext 16 13 ink 385 402 397 411 cell 384 400 401 413 pos 0 0
+1502 rtl mssans |Hi| e3R at 0: ext 16 13 ink 401 402 413 411 cell 400 400 417 413 pos 0 0
+1502 rtl mssans |Hi| e3U at 0: ext 16 13 ink 385 402 397 411 cell 384 400 401 413 pos 16 0
+1502 rtl mssans |Hello| e3 at 0: ext 39 13 ink 362 402 397 411 cell 361 400 401 413 pos 0 0
+1502 rtl mssans |Hello| e3R at 0: ext 39 13 ink 401 402 436 411 cell 400 400 440 413 pos 0 0
+1502 rtl mssans |Hello| e3U at 0: ext 39 13 ink 362 402 397 411 cell 361 400 401 413 pos 39 0
+1502 rtl mssans |Hi| e5 at 0: ext 20 13 ink 381 402 395 411 cell 380 400 401 413 pos 0 0
+1502 rtl mssans |Hi| e5R at 0: ext 20 13 ink 401 402 415 411 cell 400 400 421 413 pos 0 0
+1502 rtl mssans |Hi| e5U at 0: ext 20 13 ink 381 402 395 411 cell 380 400 401 413 pos 20 0
+1502 rtl mssans |Hello| e5 at 0: ext 49 13 ink 352 402 395 411 cell 351 400 401 413 pos 0 0
+1502 rtl mssans |Hello| e5R at 0: ext 49 13 ink 401 402 444 411 cell 400 400 450 413 pos 0 0
+1502 rtl mssans |Hello| e5U at 0: ext 49 13 ink 352 402 395 411 cell 351 400 401 413 pos 49 0
+1502 font adv+rtl mssans height 14 pitch 39
+1502 adv+rtl mssans |H| extra 0: ext 8 14 exex 8 1 8
+1502 adv+rtl mssans |Hi| extra 0: ext 10 14 exex 10 2 8 10
+1502 adv+rtl mssans |Hel| extra 0: ext 16 14 exex 16 3 8 14 16
+1502 adv+rtl mssans |Hello| extra 0: ext 24 14 exex 24 5 8 14 16 18 24
+1502 adv+rtl mssans |Hello_World| extra 0: ext 55 14 exex 55 11 8 14 16 18 24 27 37 43 47 49 55
+1502 adv+rtl mssans |H| extra 1: ext 9 14 exex 9 1 9
+1502 adv+rtl mssans |Hi| extra 1: ext 12 14 exex 12 2 9 12
+1502 adv+rtl mssans |Hel| extra 1: ext 19 14 exex 19 3 9 16 19
+1502 adv+rtl mssans |Hello| extra 1: ext 29 14 exex 29 5 9 16 19 22 29
+1502 adv+rtl mssans |Hello_World| extra 1: ext 66 14 exex 66 11 9 16 19 22 29 33 44 51 56 59 66
+1502 adv+rtl mssans |H| extra 2: ext 10 14 exex 10 1 10
+1502 adv+rtl mssans |Hi| extra 2: ext 14 14 exex 14 2 10 14
+1502 adv+rtl mssans |Hel| extra 2: ext 22 14 exex 22 3 10 18 22
+1502 adv+rtl mssans |Hello| extra 2: ext 34 14 exex 34 5 10 18 22 26 34
+1502 adv+rtl mssans |Hello_World| extra 2: ext 77 14 exex 77 11 10 18 22 26 34 39 51 59 65 69 77
+1502 adv+rtl mssans |H| extra 3: ext 11 14 exex 11 1 11
+1502 adv+rtl mssans |Hi| extra 3: ext 16 14 exex 16 2 11 16
+1502 adv+rtl mssans |Hel| extra 3: ext 25 14 exex 25 3 11 20 25
+1502 adv+rtl mssans |Hello| extra 3: ext 39 14 exex 39 5 11 20 25 30 39
+1502 adv+rtl mssans |Hello_World| extra 3: ext 88 14 exex 88 11 11 20 25 30 39 45 58 67 74 79 88
+1502 adv+rtl mssans |H| extra 5: ext 13 14 exex 13 1 13
+1502 adv+rtl mssans |Hi| extra 5: ext 20 14 exex 20 2 13 20
+1502 adv+rtl mssans |Hel| extra 5: ext 31 14 exex 31 3 13 24 31
+1502 adv+rtl mssans |Hello| extra 5: ext 49 14 exex 49 5 13 24 31 38 49
+1502 adv+rtl mssans |Hello_World| extra 5: ext 110 14 exex 110 11 13 24 31 38 49 57 72 83 92 99 110
+1502 adv+rtl mssans |H| extra -2: ext 6 14 exex 6 1 6
+1502 adv+rtl mssans |Hi| extra -2: ext 8 14 exex 8 2 6 8
+1502 adv+rtl mssans |Hel| extra -2: ext 12 14 exex 12 3 6 10 12
+1502 adv+rtl mssans |Hello| extra -2: ext 18 14 exex 18 5 6 10 12 14 18
+1502 adv+rtl mssans |Hello_World| extra -2: ext 39 14 exex 39 11 6 10 12 14 18 19 27 31 33 35 39
+1502 adv+rtl mssans |Hi| e3 at 0: ext 16 14 ink 402 403 416 411 cell 399 400 418 414 pos 0 0
+1502 adv+rtl mssans |Hi| e3R at 0: ext 16 14 ink 386 403 400 411 cell 383 400 402 414 pos 0 0
+1502 adv+rtl mssans |Hi| e3U at 0: ext 16 14 ink 402 403 416 411 cell 399 400 418 414 pos -16 0
+1502 adv+rtl mssans |Hello| e3 at 0: ext 39 14 ink 403 403 439 411 cell 399 400 441 414 pos 0 0
+1502 adv+rtl mssans |Hello| e3R at 0: ext 39 14 ink 364 403 400 411 cell 360 400 402 414 pos 0 0
+1502 adv+rtl mssans |Hello| e3U at 0: ext 39 14 ink 403 403 439 411 cell 399 400 441 414 pos -39 0
+1502 adv+rtl mssans |Hi| e5 at 0: ext 20 14 ink 404 403 420 411 cell 399 400 422 414 pos 0 0
+1502 adv+rtl mssans |Hi| e5R at 0: ext 20 14 ink 384 403 400 411 cell 379 400 402 414 pos 0 0
+1502 adv+rtl mssans |Hi| e5U at 0: ext 20 14 ink 404 403 420 411 cell 399 400 422 414 pos -20 0
+1502 adv+rtl mssans |Hello| e5 at 0: ext 49 14 ink 405 403 449 411 cell 399 400 451 414 pos 0 0
+1502 adv+rtl mssans |Hello| e5R at 0: ext 49 14 ink 356 403 400 411 cell 350 400 402 414 pos 0 0
+1502 adv+rtl mssans |Hello| e5U at 0: ext 49 14 ink 405 403 449 411 cell 399 400 451 414 pos -49 0
+1502 font comp dejavuN height 19 pitch 39
+1502 comp dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 comp dejavuN |Hi| extra 0: ext 15 19 exex 15 2 12 15
+1502 comp dejavuN |Hel| extra 0: ext 24 19 exex 24 3 12 21 24
+1502 comp dejavuN |Hello| extra 0: ext 37 19 exex 37 5 12 21 24 27 37
+1502 comp dejavuN |Hello_World| extra 0: ext 89 19 exex 89 11 12 21 24 27 37 42 59 69 76 79 89
+1502 comp dejavuN |H| extra 1: ext 13 19 exex 13 1 13
+1502 comp dejavuN |Hi| extra 1: ext 17 19 exex 17 2 13 17
+1502 comp dejavuN |Hel| extra 1: ext 27 19 exex 27 3 13 23 27
+1502 comp dejavuN |Hello| extra 1: ext 42 19 exex 42 5 13 23 27 31 42
+1502 comp dejavuN |Hello_World| extra 1: ext 100 19 exex 100 11 13 23 27 31 42 48 66 77 85 89 100
+1502 comp dejavuN |H| extra 2: ext 14 19 exex 14 1 14
+1502 comp dejavuN |Hi| extra 2: ext 19 19 exex 19 2 14 19
+1502 comp dejavuN |Hel| extra 2: ext 30 19 exex 30 3 14 25 30
+1502 comp dejavuN |Hello| extra 2: ext 47 19 exex 47 5 14 25 30 35 47
+1502 comp dejavuN |Hello_World| extra 2: ext 111 19 exex 111 11 14 25 30 35 47 54 73 85 94 99 111
+1502 comp dejavuN |H| extra 3: ext 15 19 exex 15 1 15
+1502 comp dejavuN |Hi| extra 3: ext 21 19 exex 21 2 15 21
+1502 comp dejavuN |Hel| extra 3: ext 33 19 exex 33 3 15 27 33
+1502 comp dejavuN |Hello| extra 3: ext 52 19 exex 52 5 15 27 33 39 52
+1502 comp dejavuN |Hello_World| extra 3: ext 122 19 exex 122 11 15 27 33 39 52 60 80 93 103 109 122
+1502 comp dejavuN |H| extra 5: ext 17 19 exex 17 1 17
+1502 comp dejavuN |Hi| extra 5: ext 25 19 exex 25 2 17 25
+1502 comp dejavuN |Hel| extra 5: ext 39 19 exex 39 3 17 31 39
+1502 comp dejavuN |Hello| extra 5: ext 62 19 exex 62 5 17 31 39 47 62
+1502 comp dejavuN |Hello_World| extra 5: ext 144 19 exex 144 11 17 31 39 47 62 72 94 109 121 129 144
+1502 comp dejavuN |H| extra -2: ext 10 19 exex 10 1 10
+1502 comp dejavuN |Hi| extra -2: ext 11 19 exex 11 2 10 11
+1502 comp dejavuN |Hel| extra -2: ext 18 19 exex 18 3 10 17 18
+1502 comp dejavuN |Hello| extra -2: ext 27 19 exex 27 5 10 17 18 19 27
+1502 comp dejavuN |Hello_World| extra -2: ext 67 19 exex 67 11 10 17 18 19 27 30 45 53 58 59 67
+1502 comp dejavuN |Hi| e3 at 0: ext 21 19 ink 401 403 417 415 cell 400 400 421 419 pos 0 0
+1502 comp dejavuN |Hi| e3R at 0: ext 21 19 ink 380 403 396 415 cell 379 400 400 419 pos 0 0
+1502 comp dejavuN |Hi| e3U at 0: ext 21 19 ink 401 403 417 415 cell 400 400 421 419 pos 21 0
+1502 comp dejavuN |Hello| e3 at 0: ext 52 19 ink 401 403 448 415 cell 400 400 452 419 pos 0 0
+1502 comp dejavuN |Hello| e3R at 0: ext 52 19 ink 349 403 396 415 cell 348 400 400 419 pos 0 0
+1502 comp dejavuN |Hello| e3U at 0: ext 52 19 ink 401 403 448 415 cell 400 400 452 419 pos 52 0
+1502 comp dejavuN |Hi| e5 at 0: ext 25 19 ink 401 403 419 415 cell 400 400 425 419 pos 0 0
+1502 comp dejavuN |Hi| e5R at 0: ext 25 19 ink 376 403 394 415 cell 375 400 400 419 pos 0 0
+1502 comp dejavuN |Hi| e5U at 0: ext 25 19 ink 401 403 419 415 cell 400 400 425 419 pos 25 0
+1502 comp dejavuN |Hello| e5 at 0: ext 62 19 ink 401 403 456 415 cell 400 400 462 419 pos 0 0
+1502 comp dejavuN |Hello| e5R at 0: ext 62 19 ink 339 403 394 415 cell 338 400 400 419 pos 0 0
+1502 comp dejavuN |Hello| e5U at 0: ext 62 19 ink 401 403 456 415 cell 400 400 462 419 pos 62 0
+1502 font adv dejavuN height 19 pitch 39
+1502 adv dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 adv dejavuN |Hi| extra 0: ext 15 19 exex 15 2 12 15
+1502 adv dejavuN |Hel| extra 0: ext 24 19 exex 24 3 12 21 24
+1502 adv dejavuN |Hello| extra 0: ext 37 19 exex 37 5 12 21 24 27 37
+1502 adv dejavuN |Hello_World| extra 0: ext 89 19 exex 89 11 12 21 24 27 37 42 59 69 76 79 89
+1502 adv dejavuN |H| extra 1: ext 13 19 exex 13 1 13
+1502 adv dejavuN |Hi| extra 1: ext 17 19 exex 17 2 13 17
+1502 adv dejavuN |Hel| extra 1: ext 27 19 exex 27 3 13 23 27
+1502 adv dejavuN |Hello| extra 1: ext 42 19 exex 42 5 13 23 27 31 42
+1502 adv dejavuN |Hello_World| extra 1: ext 100 19 exex 100 11 13 23 27 31 42 48 66 77 85 89 100
+1502 adv dejavuN |H| extra 2: ext 14 19 exex 14 1 14
+1502 adv dejavuN |Hi| extra 2: ext 19 19 exex 19 2 14 19
+1502 adv dejavuN |Hel| extra 2: ext 30 19 exex 30 3 14 25 30
+1502 adv dejavuN |Hello| extra 2: ext 47 19 exex 47 5 14 25 30 35 47
+1502 adv dejavuN |Hello_World| extra 2: ext 111 19 exex 111 11 14 25 30 35 47 54 73 85 94 99 111
+1502 adv dejavuN |H| extra 3: ext 15 19 exex 15 1 15
+1502 adv dejavuN |Hi| extra 3: ext 21 19 exex 21 2 15 21
+1502 adv dejavuN |Hel| extra 3: ext 33 19 exex 33 3 15 27 33
+1502 adv dejavuN |Hello| extra 3: ext 52 19 exex 52 5 15 27 33 39 52
+1502 adv dejavuN |Hello_World| extra 3: ext 122 19 exex 122 11 15 27 33 39 52 60 80 93 103 109 122
+1502 adv dejavuN |H| extra 5: ext 17 19 exex 17 1 17
+1502 adv dejavuN |Hi| extra 5: ext 25 19 exex 25 2 17 25
+1502 adv dejavuN |Hel| extra 5: ext 39 19 exex 39 3 17 31 39
+1502 adv dejavuN |Hello| extra 5: ext 62 19 exex 62 5 17 31 39 47 62
+1502 adv dejavuN |Hello_World| extra 5: ext 144 19 exex 144 11 17 31 39 47 62 72 94 109 121 129 144
+1502 adv dejavuN |H| extra -2: ext 10 19 exex 10 1 10
+1502 adv dejavuN |Hi| extra -2: ext 11 19 exex 11 2 10 11
+1502 adv dejavuN |Hel| extra -2: ext 18 19 exex 18 3 10 17 18
+1502 adv dejavuN |Hello| extra -2: ext 27 19 exex 27 5 10 17 18 19 27
+1502 adv dejavuN |Hello_World| extra -2: ext 67 19 exex 67 11 10 17 18 19 27 30 45 53 58 59 67
+1502 adv dejavuN |Hi| e3 at 0: ext 21 19 ink 401 403 417 415 cell 400 400 421 419 pos 0 0
+1502 adv dejavuN |Hi| e3R at 0: ext 21 19 ink 380 403 396 415 cell 379 400 400 419 pos 0 0
+1502 adv dejavuN |Hi| e3U at 0: ext 21 19 ink 401 403 417 415 cell 400 400 421 419 pos 21 0
+1502 adv dejavuN |Hello| e3 at 0: ext 52 19 ink 401 403 448 415 cell 400 400 452 419 pos 0 0
+1502 adv dejavuN |Hello| e3R at 0: ext 52 19 ink 349 403 396 415 cell 348 400 400 419 pos 0 0
+1502 adv dejavuN |Hello| e3U at 0: ext 52 19 ink 401 403 448 415 cell 400 400 452 419 pos 52 0
+1502 adv dejavuN |Hi| e5 at 0: ext 25 19 ink 401 403 419 415 cell 400 400 425 419 pos 0 0
+1502 adv dejavuN |Hi| e5R at 0: ext 25 19 ink 376 403 394 415 cell 375 400 400 419 pos 0 0
+1502 adv dejavuN |Hi| e5U at 0: ext 25 19 ink 401 403 419 415 cell 400 400 425 419 pos 25 0
+1502 adv dejavuN |Hello| e5 at 0: ext 62 19 ink 401 403 456 415 cell 400 400 462 419 pos 0 0
+1502 adv dejavuN |Hello| e5R at 0: ext 62 19 ink 339 403 394 415 cell 338 400 400 419 pos 0 0
+1502 adv dejavuN |Hello| e5U at 0: ext 62 19 ink 401 403 456 415 cell 400 400 462 419 pos 62 0
+1502 font w2y1 dejavuN height 19 pitch 39
+1502 w2y1 dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 w2y1 dejavuN |Hi| extra 0: ext 17 19 exex 17 2 12 17
+1502 w2y1 dejavuN |Hel| extra 0: ext 27 19 exex 27 3 12 22 27
+1502 w2y1 dejavuN |Hello| extra 0: ext 41 19 exex 41 5 12 22 27 31 41
+1502 w2y1 dejavuN |Hello_World| extra 0: ext 93 19 exex 93 11 12 22 27 31 41 46 62 72 79 83 93
+1502 w2y1 dejavuN |H| extra 1: ext 13 19 exex 13 1 13
+1502 w2y1 dejavuN |Hi| extra 1: ext 19 19 exex 19 2 13 19
+1502 w2y1 dejavuN |Hel| extra 1: ext 30 19 exex 30 3 13 24 30
+1502 w2y1 dejavuN |Hello| extra 1: ext 46 19 exex 46 5 13 24 30 35 46
+1502 w2y1 dejavuN |Hello_World| extra 1: ext 104 19 exex 104 11 13 24 30 35 46 52 69 80 88 93 104
+1502 w2y1 dejavuN |H| extra 2: ext 14 19 exex 14 1 14
+1502 w2y1 dejavuN |Hi| extra 2: ext 21 19 exex 21 2 14 21
+1502 w2y1 dejavuN |Hel| extra 2: ext 33 19 exex 33 3 14 26 33
+1502 w2y1 dejavuN |Hello| extra 2: ext 51 19 exex 51 5 14 26 33 39 51
+1502 w2y1 dejavuN |Hello_World| extra 2: ext 115 19 exex 115 11 14 26 33 39 51 58 76 88 97 103 115
+1502 w2y1 dejavuN |H| extra 3: ext 15 19 exex 15 1 15
+1502 w2y1 dejavuN |Hi| extra 3: ext 23 19 exex 23 2 15 23
+1502 w2y1 dejavuN |Hel| extra 3: ext 36 19 exex 36 3 15 28 36
+1502 w2y1 dejavuN |Hello| extra 3: ext 56 19 exex 56 5 15 28 36 43 56
+1502 w2y1 dejavuN |Hello_World| extra 3: ext 126 19 exex 126 11 15 28 36 43 56 64 83 96 106 113 126
+1502 w2y1 dejavuN |H| extra 5: ext 17 19 exex 17 1 17
+1502 w2y1 dejavuN |Hi| extra 5: ext 27 19 exex 27 2 17 27
+1502 w2y1 dejavuN |Hel| extra 5: ext 42 19 exex 42 3 17 32 42
+1502 w2y1 dejavuN |Hello| extra 5: ext 66 19 exex 66 5 17 32 42 51 66
+1502 w2y1 dejavuN |Hello_World| extra 5: ext 148 19 exex 148 11 17 32 42 51 66 76 97 112 124 133 148
+1502 w2y1 dejavuN |H| extra -2: ext 10 19 exex 10 1 10
+1502 w2y1 dejavuN |Hi| extra -2: ext 13 19 exex 13 2 10 13
+1502 w2y1 dejavuN |Hel| extra -2: ext 21 19 exex 21 3 10 18 21
+1502 w2y1 dejavuN |Hello| extra -2: ext 31 19 exex 31 5 10 18 21 23 31
+1502 w2y1 dejavuN |Hello_World| extra -2: ext 71 19 exex 71 11 10 18 21 23 31 34 48 56 61 63 71
+1502 w2y1 dejavuN |Hi| e3 at 0: ext 23 19 ink 403 403 436 415 cell 400 400 445 419 pos 0 0
+1502 w2y1 dejavuN |Hi| e3R at 0: ext 23 19 ink 358 403 391 415 cell 355 400 400 419 pos 0 0
+1502 w2y1 dejavuN |Hi| e3U at 0: ext 23 19 ink 403 403 436 415 cell 400 400 445 419 pos 23 0
+1502 w2y1 dejavuN |Hello| e3 at 0: ext 56 19 ink 403 403 504 415 cell 400 400 512 419 pos 0 0
+1502 w2y1 dejavuN |Hello| e3R at 0: ext 56 19 ink 291 403 392 415 cell 288 400 400 419 pos 0 0
+1502 w2y1 dejavuN |Hello| e3U at 0: ext 56 19 ink 403 403 504 415 cell 400 400 512 419 pos 56 0
+1502 w2y1 dejavuN |Hi| e5 at 0: ext 27 19 ink 403 403 440 415 cell 400 400 453 419 pos 0 0
+1502 w2y1 dejavuN |Hi| e5R at 0: ext 27 19 ink 350 403 387 415 cell 347 400 400 419 pos 0 0
+1502 w2y1 dejavuN |Hi| e5U at 0: ext 27 19 ink 403 403 440 415 cell 400 400 453 419 pos 27 0
+1502 w2y1 dejavuN |Hello| e5 at 0: ext 66 19 ink 403 403 520 415 cell 400 400 532 419 pos 0 0
+1502 w2y1 dejavuN |Hello| e5R at 0: ext 66 19 ink 271 403 388 415 cell 268 400 400 419 pos 0 0
+1502 w2y1 dejavuN |Hello| e5U at 0: ext 66 19 ink 403 403 520 415 cell 400 400 532 419 pos 66 0
+1502 font wneg1y1 dejavuN height 19 pitch 39
+1502 wneg1y1 dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 wneg1y1 dejavuN |Hi| extra 0: ext 16 19 exex 16 2 12 16
+1502 wneg1y1 dejavuN |Hel| extra 0: ext 26 19 exex 26 3 12 22 26
+1502 wneg1y1 dejavuN |Hello| extra 0: ext 40 19 exex 40 5 12 22 26 30 40
+1502 wneg1y1 dejavuN |Hello_World| extra 0: ext 92 19 exex 92 11 12 22 26 30 40 45 61 71 78 82 92
+1502 wneg1y1 dejavuN |H| extra 1: ext 11 19 exex 13 1 13
+1502 wneg1y1 dejavuN |Hi| extra 1: ext 14 19 exex 18 2 13 18
+1502 wneg1y1 dejavuN |Hel| extra 1: ext 23 19 exex 29 3 13 24 29
+1502 wneg1y1 dejavuN |Hello| extra 1: ext 35 19 exex 45 5 13 24 29 34 45
+1502 wneg1y1 dejavuN |Hello_World| extra 1: ext 81 19 exex 103 11 13 24 29 34 45 51 68 79 87 92 103
+1502 wneg1y1 dejavuN |H| extra 2: ext 10 19 exex 14 1 14
+1502 wneg1y1 dejavuN |Hi| extra 2: ext 12 19 exex 20 2 14 20
+1502 wneg1y1 dejavuN |Hel| extra 2: ext 20 19 exex 32 3 14 26 32
+1502 wneg1y1 dejavuN |Hello| extra 2: ext 30 19 exex 50 5 14 26 32 38 50
+1502 wneg1y1 dejavuN |Hello_World| extra 2: ext 70 19 exex 114 11 14 26 32 38 50 57 75 87 96 102 114
+1502 wneg1y1 dejavuN |H| extra 3: ext 9 19 exex 15 1 15
+1502 wneg1y1 dejavuN |Hi| extra 3: ext 10 19 exex 22 2 15 22
+1502 wneg1y1 dejavuN |Hel| extra 3: ext 17 19 exex 35 3 15 28 35
+1502 wneg1y1 dejavuN |Hello| extra 3: ext 25 19 exex 55 5 15 28 35 42 55
+1502 wneg1y1 dejavuN |Hello_World| extra 3: ext 59 19 exex 125 11 15 28 35 42 55 63 82 95 105 112 125
+1502 wneg1y1 dejavuN |H| extra 5: ext 7 19 exex 17 1 17
+1502 wneg1y1 dejavuN |Hi| extra 5: ext 11 19 exex 26 2 17 26
+1502 wneg1y1 dejavuN |Hel| extra 5: ext 16 19 exex 41 3 17 32 41
+1502 wneg1y1 dejavuN |Hello| extra 5: ext 25 19 exex 65 5 17 32 41 50 65
+1502 wneg1y1 dejavuN |Hello_World| extra 5: ext 57 19 exex 147 11 17 32 41 50 65 75 96 111 123 132 147
+1502 wneg1y1 dejavuN |H| extra -2: ext 14 19 exex 10 1 10
+1502 wneg1y1 dejavuN |Hi| extra -2: ext 20 19 exex 12 2 10 12
+1502 wneg1y1 dejavuN |Hel| extra -2: ext 32 19 exex 20 3 10 18 20
+1502 wneg1y1 dejavuN |Hello| extra -2: ext 50 19 exex 30 5 10 18 20 22 30
+1502 wneg1y1 dejavuN |Hello_World| extra -2: ext 114 19 exex 70 11 10 18 20 22 30 33 47 55 60 62 70
+1502 wneg1y1 dejavuN |Hi| e3 at 0: ext 10 19 ink 383 403 399 415 cell 378 400 401 419 pos 0 0
+1502 wneg1y1 dejavuN |Hi| e3R at 0: ext 10 19 ink 405 403 421 415 cell 400 400 423 419 pos 0 0
+1502 wneg1y1 dejavuN |Hi| e3U at 0: ext 10 19 ink 383 403 399 415 cell 378 400 401 419 pos 22 0
+1502 wneg1y1 dejavuN |Hello| e3 at 0: ext 25 19 ink 349 403 399 415 cell 345 400 401 419 pos 0 0
+1502 wneg1y1 dejavuN |Hello| e3R at 0: ext 25 19 ink 404 403 454 415 cell 400 400 456 419 pos 0 0
+1502 wneg1y1 dejavuN |Hello| e3U at 0: ext 25 19 ink 349 403 399 415 cell 345 400 401 419 pos 55 0
+1502 wneg1y1 dejavuN |Hi| e5 at 0: ext 11 19 ink 381 403 399 415 cell 374 400 401 419 pos 0 0
+1502 wneg1y1 dejavuN |Hi| e5R at 0: ext 11 19 ink 407 403 425 415 cell 400 400 427 419 pos 0 0
+1502 wneg1y1 dejavuN |Hi| e5U at 0: ext 11 19 ink 381 403 399 415 cell 374 400 401 419 pos 26 0
+1502 wneg1y1 dejavuN |Hello| e5 at 0: ext 25 19 ink 341 403 399 415 cell 335 400 401 419 pos 0 0
+1502 wneg1y1 dejavuN |Hello| e5R at 0: ext 25 19 ink 406 403 464 415 cell 400 400 466 419 pos 0 0
+1502 wneg1y1 dejavuN |Hello| e5U at 0: ext 25 19 ink 341 403 399 415 cell 335 400 401 419 pos 65 0
+1502 font w1yneg1 dejavuN height 19 pitch 39
+1502 w1yneg1 dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 w1yneg1 dejavuN |Hi| extra 0: ext 16 19 exex 16 2 12 16
+1502 w1yneg1 dejavuN |Hel| extra 0: ext 26 19 exex 26 3 12 22 26
+1502 w1yneg1 dejavuN |Hello| extra 0: ext 40 19 exex 40 5 12 22 26 30 40
+1502 w1yneg1 dejavuN |Hello_World| extra 0: ext 92 19 exex 92 11 12 22 26 30 40 45 61 71 78 82 92
+1502 w1yneg1 dejavuN |H| extra 1: ext 13 19 exex 13 1 13
+1502 w1yneg1 dejavuN |Hi| extra 1: ext 18 19 exex 18 2 13 18
+1502 w1yneg1 dejavuN |Hel| extra 1: ext 29 19 exex 29 3 13 24 29
+1502 w1yneg1 dejavuN |Hello| extra 1: ext 45 19 exex 45 5 13 24 29 34 45
+1502 w1yneg1 dejavuN |Hello_World| extra 1: ext 103 19 exex 103 11 13 24 29 34 45 51 68 79 87 92 103
+1502 w1yneg1 dejavuN |H| extra 2: ext 14 19 exex 14 1 14
+1502 w1yneg1 dejavuN |Hi| extra 2: ext 20 19 exex 20 2 14 20
+1502 w1yneg1 dejavuN |Hel| extra 2: ext 32 19 exex 32 3 14 26 32
+1502 w1yneg1 dejavuN |Hello| extra 2: ext 50 19 exex 50 5 14 26 32 38 50
+1502 w1yneg1 dejavuN |Hello_World| extra 2: ext 114 19 exex 114 11 14 26 32 38 50 57 75 87 96 102 114
+1502 w1yneg1 dejavuN |H| extra 3: ext 15 19 exex 15 1 15
+1502 w1yneg1 dejavuN |Hi| extra 3: ext 22 19 exex 22 2 15 22
+1502 w1yneg1 dejavuN |Hel| extra 3: ext 35 19 exex 35 3 15 28 35
+1502 w1yneg1 dejavuN |Hello| extra 3: ext 55 19 exex 55 5 15 28 35 42 55
+1502 w1yneg1 dejavuN |Hello_World| extra 3: ext 125 19 exex 125 11 15 28 35 42 55 63 82 95 105 112 125
+1502 w1yneg1 dejavuN |H| extra 5: ext 17 19 exex 17 1 17
+1502 w1yneg1 dejavuN |Hi| extra 5: ext 26 19 exex 26 2 17 26
+1502 w1yneg1 dejavuN |Hel| extra 5: ext 41 19 exex 41 3 17 32 41
+1502 w1yneg1 dejavuN |Hello| extra 5: ext 65 19 exex 65 5 17 32 41 50 65
+1502 w1yneg1 dejavuN |Hello_World| extra 5: ext 147 19 exex 147 11 17 32 41 50 65 75 96 111 123 132 147
+1502 w1yneg1 dejavuN |H| extra -2: ext 10 19 exex 10 1 10
+1502 w1yneg1 dejavuN |Hi| extra -2: ext 12 19 exex 12 2 10 12
+1502 w1yneg1 dejavuN |Hel| extra -2: ext 20 19 exex 20 3 10 18 20
+1502 w1yneg1 dejavuN |Hello| extra -2: ext 30 19 exex 30 5 10 18 20 22 30
+1502 w1yneg1 dejavuN |Hello_World| extra -2: ext 70 19 exex 70 11 10 18 20 22 30 33 47 55 60 62 70
+1502 w1yneg1 dejavuN |Hi| e3 at 0: ext 22 19 ink 401 385 417 397 cell 400 381 423 400 pos 0 0
+1502 w1yneg1 dejavuN |Hi| e3R at 0: ext 22 19 ink 379 385 395 397 cell 378 381 401 400 pos 0 0
+1502 w1yneg1 dejavuN |Hi| e3U at 0: ext 22 19 ink 401 385 417 397 cell 400 381 423 400 pos 22 0
+1502 w1yneg1 dejavuN |Hello| e3 at 0: ext 55 19 ink 401 385 451 397 cell 400 381 456 400 pos 0 0
+1502 w1yneg1 dejavuN |Hello| e3R at 0: ext 55 19 ink 346 385 396 397 cell 345 381 401 400 pos 0 0
+1502 w1yneg1 dejavuN |Hello| e3U at 0: ext 55 19 ink 401 385 451 397 cell 400 381 456 400 pos 55 0
+1502 w1yneg1 dejavuN |Hi| e5 at 0: ext 26 19 ink 401 385 419 397 cell 400 381 427 400 pos 0 0
+1502 w1yneg1 dejavuN |Hi| e5R at 0: ext 26 19 ink 375 385 393 397 cell 374 381 401 400 pos 0 0
+1502 w1yneg1 dejavuN |Hi| e5U at 0: ext 26 19 ink 401 385 419 397 cell 400 381 427 400 pos 26 0
+1502 w1yneg1 dejavuN |Hello| e5 at 0: ext 65 19 ink 401 385 459 397 cell 400 381 466 400 pos 0 0
+1502 w1yneg1 dejavuN |Hello| e5R at 0: ext 65 19 ink 336 385 394 397 cell 335 381 401 400 pos 0 0
+1502 w1yneg1 dejavuN |Hello| e5U at 0: ext 65 19 ink 401 385 459 397 cell 400 381 466 400 pos 65 0
+1502 font wneg2y1 dejavuN height 19 pitch 39
+1502 wneg2y1 dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 wneg2y1 dejavuN |Hi| extra 0: ext 17 19 exex 17 2 12 17
+1502 wneg2y1 dejavuN |Hel| extra 0: ext 27 19 exex 27 3 12 22 27
+1502 wneg2y1 dejavuN |Hello| extra 0: ext 41 19 exex 41 5 12 22 27 31 41
+1502 wneg2y1 dejavuN |Hello_World| extra 0: ext 93 19 exex 93 11 12 22 27 31 41 46 62 72 79 83 93
+1502 wneg2y1 dejavuN |H| extra 1: ext 11 19 exex 13 1 13
+1502 wneg2y1 dejavuN |Hi| extra 1: ext 15 19 exex 19 2 13 19
+1502 wneg2y1 dejavuN |Hel| extra 1: ext 24 19 exex 30 3 13 24 30
+1502 wneg2y1 dejavuN |Hello| extra 1: ext 36 19 exex 46 5 13 24 30 35 46
+1502 wneg2y1 dejavuN |Hello_World| extra 1: ext 82 19 exex 104 11 13 24 30 35 46 52 69 80 88 93 104
+1502 wneg2y1 dejavuN |H| extra 2: ext 10 19 exex 14 1 14
+1502 wneg2y1 dejavuN |Hi| extra 2: ext 13 19 exex 21 2 14 21
+1502 wneg2y1 dejavuN |Hel| extra 2: ext 21 19 exex 33 3 14 26 33
+1502 wneg2y1 dejavuN |Hello| extra 2: ext 31 19 exex 51 5 14 26 33 39 51
+1502 wneg2y1 dejavuN |Hello_World| extra 2: ext 71 19 exex 115 11 14 26 33 39 51 58 76 88 97 103 115
+1502 wneg2y1 dejavuN |H| extra 3: ext 9 19 exex 15 1 15
+1502 wneg2y1 dejavuN |Hi| extra 3: ext 11 19 exex 23 2 15 23
+1502 wneg2y1 dejavuN |Hel| extra 3: ext 18 19 exex 36 3 15 28 36
+1502 wneg2y1 dejavuN |Hello| extra 3: ext 26 19 exex 56 5 15 28 36 43 56
+1502 wneg2y1 dejavuN |Hello_World| extra 3: ext 60 19 exex 126 11 15 28 36 43 56 64 83 96 106 113 126
+1502 wneg2y1 dejavuN |H| extra 5: ext 7 19 exex 17 1 17
+1502 wneg2y1 dejavuN |Hi| extra 5: ext 12 19 exex 27 2 17 27
+1502 wneg2y1 dejavuN |Hel| extra 5: ext 17 19 exex 42 3 17 32 42
+1502 wneg2y1 dejavuN |Hello| extra 5: ext 26 19 exex 66 5 17 32 42 51 66
+1502 wneg2y1 dejavuN |Hello_World| extra 5: ext 58 19 exex 148 11 17 32 42 51 66 76 97 112 124 133 148
+1502 wneg2y1 dejavuN |H| extra -2: ext 14 19 exex 10 1 10
+1502 wneg2y1 dejavuN |Hi| extra -2: ext 21 19 exex 13 2 10 13
+1502 wneg2y1 dejavuN |Hel| extra -2: ext 33 19 exex 21 3 10 18 21
+1502 wneg2y1 dejavuN |Hello| extra -2: ext 51 19 exex 31 5 10 18 21 23 31
+1502 wneg2y1 dejavuN |Hello_World| extra -2: ext 115 19 exex 71 11 10 18 21 23 31 34 48 56 61 63 71
+1502 wneg2y1 dejavuN |Hi| e3 at 0: ext 11 19 ink 364 403 397 415 cell 355 400 401 419 pos 0 0
+1502 wneg2y1 dejavuN |Hi| e3R at 0: ext 11 19 ink 409 403 442 415 cell 400 400 446 419 pos 0 0
+1502 wneg2y1 dejavuN |Hi| e3U at 0: ext 11 19 ink 364 403 397 415 cell 355 400 401 419 pos 22 0
+1502 wneg2y1 dejavuN |Hello| e3 at 0: ext 26 19 ink 296 403 397 415 cell 288 400 401 419 pos 0 0
+1502 wneg2y1 dejavuN |Hello| e3R at 0: ext 26 19 ink 408 403 509 415 cell 400 400 513 419 pos 0 0
+1502 wneg2y1 dejavuN |Hello| e3U at 0: ext 26 19 ink 296 403 397 415 cell 288 400 401 419 pos 56 0
+1502 wneg2y1 dejavuN |Hi| e5 at 0: ext 12 19 ink 360 403 397 415 cell 347 400 401 419 pos 0 0
+1502 wneg2y1 dejavuN |Hi| e5R at 0: ext 12 19 ink 413 403 450 415 cell 400 400 454 419 pos 0 0
+1502 wneg2y1 dejavuN |Hi| e5U at 0: ext 12 19 ink 360 403 397 415 cell 347 400 401 419 pos 26 0
+1502 wneg2y1 dejavuN |Hello| e5 at 0: ext 26 19 ink 280 403 397 415 cell 268 400 401 419 pos 0 0
+1502 wneg2y1 dejavuN |Hello| e5R at 0: ext 26 19 ink 412 403 529 415 cell 400 400 533 419 pos 0 0
+1502 wneg2y1 dejavuN |Hello| e5U at 0: ext 26 19 ink 280 403 397 415 cell 268 400 401 419 pos 66 0
+1502 font w2yneg1 dejavuN height 19 pitch 39
+1502 w2yneg1 dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 w2yneg1 dejavuN |Hi| extra 0: ext 17 19 exex 17 2 12 17
+1502 w2yneg1 dejavuN |Hel| extra 0: ext 27 19 exex 27 3 12 22 27
+1502 w2yneg1 dejavuN |Hello| extra 0: ext 41 19 exex 41 5 12 22 27 31 41
+1502 w2yneg1 dejavuN |Hello_World| extra 0: ext 93 19 exex 93 11 12 22 27 31 41 46 62 72 79 83 93
+1502 w2yneg1 dejavuN |H| extra 1: ext 13 19 exex 13 1 13
+1502 w2yneg1 dejavuN |Hi| extra 1: ext 19 19 exex 19 2 13 19
+1502 w2yneg1 dejavuN |Hel| extra 1: ext 30 19 exex 30 3 13 24 30
+1502 w2yneg1 dejavuN |Hello| extra 1: ext 46 19 exex 46 5 13 24 30 35 46
+1502 w2yneg1 dejavuN |Hello_World| extra 1: ext 104 19 exex 104 11 13 24 30 35 46 52 69 80 88 93 104
+1502 w2yneg1 dejavuN |H| extra 2: ext 14 19 exex 14 1 14
+1502 w2yneg1 dejavuN |Hi| extra 2: ext 21 19 exex 21 2 14 21
+1502 w2yneg1 dejavuN |Hel| extra 2: ext 33 19 exex 33 3 14 26 33
+1502 w2yneg1 dejavuN |Hello| extra 2: ext 51 19 exex 51 5 14 26 33 39 51
+1502 w2yneg1 dejavuN |Hello_World| extra 2: ext 115 19 exex 115 11 14 26 33 39 51 58 76 88 97 103 115
+1502 w2yneg1 dejavuN |H| extra 3: ext 15 19 exex 15 1 15
+1502 w2yneg1 dejavuN |Hi| extra 3: ext 23 19 exex 23 2 15 23
+1502 w2yneg1 dejavuN |Hel| extra 3: ext 36 19 exex 36 3 15 28 36
+1502 w2yneg1 dejavuN |Hello| extra 3: ext 56 19 exex 56 5 15 28 36 43 56
+1502 w2yneg1 dejavuN |Hello_World| extra 3: ext 126 19 exex 126 11 15 28 36 43 56 64 83 96 106 113 126
+1502 w2yneg1 dejavuN |H| extra 5: ext 17 19 exex 17 1 17
+1502 w2yneg1 dejavuN |Hi| extra 5: ext 27 19 exex 27 2 17 27
+1502 w2yneg1 dejavuN |Hel| extra 5: ext 42 19 exex 42 3 17 32 42
+1502 w2yneg1 dejavuN |Hello| extra 5: ext 66 19 exex 66 5 17 32 42 51 66
+1502 w2yneg1 dejavuN |Hello_World| extra 5: ext 148 19 exex 148 11 17 32 42 51 66 76 97 112 124 133 148
+1502 w2yneg1 dejavuN |H| extra -2: ext 10 19 exex 10 1 10
+1502 w2yneg1 dejavuN |Hi| extra -2: ext 13 19 exex 13 2 10 13
+1502 w2yneg1 dejavuN |Hel| extra -2: ext 21 19 exex 21 3 10 18 21
+1502 w2yneg1 dejavuN |Hello| extra -2: ext 31 19 exex 31 5 10 18 21 23 31
+1502 w2yneg1 dejavuN |Hello_World| extra -2: ext 71 19 exex 71 11 10 18 21 23 31 34 48 56 61 63 71
+1502 w2yneg1 dejavuN |Hi| e3 at 0: ext 23 19 ink 403 385 436 397 cell 400 381 446 400 pos 0 0
+1502 w2yneg1 dejavuN |Hi| e3R at 0: ext 23 19 ink 358 385 391 397 cell 355 381 401 400 pos 0 0
+1502 w2yneg1 dejavuN |Hi| e3U at 0: ext 23 19 ink 403 385 436 397 cell 400 381 446 400 pos 23 0
+1502 w2yneg1 dejavuN |Hello| e3 at 0: ext 56 19 ink 403 385 504 397 cell 400 381 513 400 pos 0 0
+1502 w2yneg1 dejavuN |Hello| e3R at 0: ext 56 19 ink 291 385 392 397 cell 288 381 401 400 pos 0 0
+1502 w2yneg1 dejavuN |Hello| e3U at 0: ext 56 19 ink 403 385 504 397 cell 400 381 513 400 pos 56 0
+1502 w2yneg1 dejavuN |Hi| e5 at 0: ext 27 19 ink 403 385 440 397 cell 400 381 454 400 pos 0 0
+1502 w2yneg1 dejavuN |Hi| e5R at 0: ext 27 19 ink 350 385 387 397 cell 347 381 401 400 pos 0 0
+1502 w2yneg1 dejavuN |Hi| e5U at 0: ext 27 19 ink 403 385 440 397 cell 400 381 454 400 pos 27 0
+1502 w2yneg1 dejavuN |Hello| e5 at 0: ext 66 19 ink 403 385 520 397 cell 400 381 533 400 pos 0 0
+1502 w2yneg1 dejavuN |Hello| e5R at 0: ext 66 19 ink 271 385 388 397 cell 268 381 401 400 pos 0 0
+1502 w2yneg1 dejavuN |Hello| e5U at 0: ext 66 19 ink 403 385 520 397 cell 400 381 533 400 pos 66 0
+1502 font wneg1yneg1 dejavuN height 19 pitch 39
+1502 wneg1yneg1 dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 wneg1yneg1 dejavuN |Hi| extra 0: ext 16 19 exex 16 2 12 16
+1502 wneg1yneg1 dejavuN |Hel| extra 0: ext 26 19 exex 26 3 12 22 26
+1502 wneg1yneg1 dejavuN |Hello| extra 0: ext 40 19 exex 40 5 12 22 26 30 40
+1502 wneg1yneg1 dejavuN |Hello_World| extra 0: ext 92 19 exex 92 11 12 22 26 30 40 45 61 71 78 82 92
+1502 wneg1yneg1 dejavuN |H| extra 1: ext 11 19 exex 13 1 13
+1502 wneg1yneg1 dejavuN |Hi| extra 1: ext 14 19 exex 18 2 13 18
+1502 wneg1yneg1 dejavuN |Hel| extra 1: ext 23 19 exex 29 3 13 24 29
+1502 wneg1yneg1 dejavuN |Hello| extra 1: ext 35 19 exex 45 5 13 24 29 34 45
+1502 wneg1yneg1 dejavuN |Hello_World| extra 1: ext 81 19 exex 103 11 13 24 29 34 45 51 68 79 87 92 103
+1502 wneg1yneg1 dejavuN |H| extra 2: ext 10 19 exex 14 1 14
+1502 wneg1yneg1 dejavuN |Hi| extra 2: ext 12 19 exex 20 2 14 20
+1502 wneg1yneg1 dejavuN |Hel| extra 2: ext 20 19 exex 32 3 14 26 32
+1502 wneg1yneg1 dejavuN |Hello| extra 2: ext 30 19 exex 50 5 14 26 32 38 50
+1502 wneg1yneg1 dejavuN |Hello_World| extra 2: ext 70 19 exex 114 11 14 26 32 38 50 57 75 87 96 102 114
+1502 wneg1yneg1 dejavuN |H| extra 3: ext 9 19 exex 15 1 15
+1502 wneg1yneg1 dejavuN |Hi| extra 3: ext 10 19 exex 22 2 15 22
+1502 wneg1yneg1 dejavuN |Hel| extra 3: ext 17 19 exex 35 3 15 28 35
+1502 wneg1yneg1 dejavuN |Hello| extra 3: ext 25 19 exex 55 5 15 28 35 42 55
+1502 wneg1yneg1 dejavuN |Hello_World| extra 3: ext 59 19 exex 125 11 15 28 35 42 55 63 82 95 105 112 125
+1502 wneg1yneg1 dejavuN |H| extra 5: ext 7 19 exex 17 1 17
+1502 wneg1yneg1 dejavuN |Hi| extra 5: ext 11 19 exex 26 2 17 26
+1502 wneg1yneg1 dejavuN |Hel| extra 5: ext 16 19 exex 41 3 17 32 41
+1502 wneg1yneg1 dejavuN |Hello| extra 5: ext 25 19 exex 65 5 17 32 41 50 65
+1502 wneg1yneg1 dejavuN |Hello_World| extra 5: ext 57 19 exex 147 11 17 32 41 50 65 75 96 111 123 132 147
+1502 wneg1yneg1 dejavuN |H| extra -2: ext 14 19 exex 10 1 10
+1502 wneg1yneg1 dejavuN |Hi| extra -2: ext 20 19 exex 12 2 10 12
+1502 wneg1yneg1 dejavuN |Hel| extra -2: ext 32 19 exex 20 3 10 18 20
+1502 wneg1yneg1 dejavuN |Hello| extra -2: ext 50 19 exex 30 5 10 18 20 22 30
+1502 wneg1yneg1 dejavuN |Hello_World| extra -2: ext 114 19 exex 70 11 10 18 20 22 30 33 47 55 60 62 70
+1502 wneg1yneg1 dejavuN |Hi| e3 at 0: ext 10 19 ink 383 385 399 397 cell 378 381 401 400 pos 0 0
+1502 wneg1yneg1 dejavuN |Hi| e3R at 0: ext 10 19 ink 405 385 421 397 cell 400 381 423 400 pos 0 0
+1502 wneg1yneg1 dejavuN |Hi| e3U at 0: ext 10 19 ink 383 385 399 397 cell 378 381 401 400 pos 22 0
+1502 wneg1yneg1 dejavuN |Hello| e3 at 0: ext 25 19 ink 349 385 399 397 cell 345 381 401 400 pos 0 0
+1502 wneg1yneg1 dejavuN |Hello| e3R at 0: ext 25 19 ink 404 385 454 397 cell 400 381 456 400 pos 0 0
+1502 wneg1yneg1 dejavuN |Hello| e3U at 0: ext 25 19 ink 349 385 399 397 cell 345 381 401 400 pos 55 0
+1502 wneg1yneg1 dejavuN |Hi| e5 at 0: ext 11 19 ink 381 385 399 397 cell 374 381 401 400 pos 0 0
+1502 wneg1yneg1 dejavuN |Hi| e5R at 0: ext 11 19 ink 407 385 425 397 cell 400 381 427 400 pos 0 0
+1502 wneg1yneg1 dejavuN |Hi| e5U at 0: ext 11 19 ink 381 385 399 397 cell 374 381 401 400 pos 26 0
+1502 wneg1yneg1 dejavuN |Hello| e5 at 0: ext 25 19 ink 341 385 399 397 cell 335 381 401 400 pos 0 0
+1502 wneg1yneg1 dejavuN |Hello| e5R at 0: ext 25 19 ink 406 385 464 397 cell 400 381 466 400 pos 0 0
+1502 wneg1yneg1 dejavuN |Hello| e5U at 0: ext 25 19 ink 341 385 399 397 cell 335 381 401 400 pos 65 0
+1502 font comp+xneg1y1 dejavuN height 19 pitch 39
+1502 comp+xneg1y1 dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 comp+xneg1y1 dejavuN |Hi| extra 0: ext 15 19 exex 15 2 12 15
+1502 comp+xneg1y1 dejavuN |Hel| extra 0: ext 24 19 exex 24 3 12 21 24
+1502 comp+xneg1y1 dejavuN |Hello| extra 0: ext 37 19 exex 37 5 12 21 24 27 37
+1502 comp+xneg1y1 dejavuN |Hello_World| extra 0: ext 89 19 exex 89 11 12 21 24 27 37 42 59 69 76 79 89
+1502 comp+xneg1y1 dejavuN |H| extra 1: ext 11 19 exex 13 1 13
+1502 comp+xneg1y1 dejavuN |Hi| extra 1: ext 13 19 exex 17 2 13 17
+1502 comp+xneg1y1 dejavuN |Hel| extra 1: ext 21 19 exex 27 3 13 23 27
+1502 comp+xneg1y1 dejavuN |Hello| extra 1: ext 32 19 exex 42 5 13 23 27 31 42
+1502 comp+xneg1y1 dejavuN |Hello_World| extra 1: ext 78 19 exex 100 11 13 23 27 31 42 48 66 77 85 89 100
+1502 comp+xneg1y1 dejavuN |H| extra 2: ext 10 19 exex 14 1 14
+1502 comp+xneg1y1 dejavuN |Hi| extra 2: ext 11 19 exex 19 2 14 19
+1502 comp+xneg1y1 dejavuN |Hel| extra 2: ext 18 19 exex 30 3 14 25 30
+1502 comp+xneg1y1 dejavuN |Hello| extra 2: ext 27 19 exex 47 5 14 25 30 35 47
+1502 comp+xneg1y1 dejavuN |Hello_World| extra 2: ext 67 19 exex 111 11 14 25 30 35 47 54 73 85 94 99 111
+1502 comp+xneg1y1 dejavuN |H| extra 3: ext 9 19 exex 15 1 15
+1502 comp+xneg1y1 dejavuN |Hi| extra 3: ext 12 19 exex 21 2 15 21
+1502 comp+xneg1y1 dejavuN |Hel| extra 3: ext 18 19 exex 33 3 15 27 33
+1502 comp+xneg1y1 dejavuN |Hello| extra 3: ext 28 19 exex 52 5 15 27 33 39 52
+1502 comp+xneg1y1 dejavuN |Hello_World| extra 3: ext 65 19 exex 122 11 15 27 33 39 52 60 80 93 103 109 122
+1502 comp+xneg1y1 dejavuN |H| extra 5: ext 7 19 exex 17 1 17
+1502 comp+xneg1y1 dejavuN |Hi| extra 5: ext 10 19 exex 25 2 17 25
+1502 comp+xneg1y1 dejavuN |Hel| extra 5: ext 14 19 exex 39 3 17 31 39
+1502 comp+xneg1y1 dejavuN |Hello| extra 5: ext 22 19 exex 62 5 17 31 39 47 62
+1502 comp+xneg1y1 dejavuN |Hello_World| extra 5: ext 54 19 exex 144 11 17 31 39 47 62 72 94 109 121 129 144
+1502 comp+xneg1y1 dejavuN |H| extra -2: ext 14 19 exex 10 1 10
+1502 comp+xneg1y1 dejavuN |Hi| extra -2: ext 19 19 exex 11 2 10 11
+1502 comp+xneg1y1 dejavuN |Hel| extra -2: ext 30 19 exex 18 3 10 17 18
+1502 comp+xneg1y1 dejavuN |Hello| extra -2: ext 47 19 exex 27 5 10 17 18 19 27
+1502 comp+xneg1y1 dejavuN |Hello_World| extra -2: ext 111 19 exex 67 11 10 17 18 19 27 30 45 53 58 59 67
+1502 comp+xneg1y1 dejavuN |Hi| e3 at 0: ext 12 19 ink 401 403 417 415 cell 400 400 422 419 pos 0 0
+1502 comp+xneg1y1 dejavuN |Hi| e3R at 0: ext 12 19 ink 380 403 396 415 cell 379 400 401 419 pos 0 0
+1502 comp+xneg1y1 dejavuN |Hi| e3U at 0: ext 12 19 ink 401 403 417 415 cell 400 400 422 419 pos -21 0
+1502 comp+xneg1y1 dejavuN |Hello| e3 at 0: ext 28 19 ink 401 403 448 415 cell 400 400 453 419 pos 0 0
+1502 comp+xneg1y1 dejavuN |Hello| e3R at 0: ext 28 19 ink 349 403 396 415 cell 348 400 401 419 pos 0 0
+1502 comp+xneg1y1 dejavuN |Hello| e3U at 0: ext 28 19 ink 401 403 448 415 cell 400 400 453 419 pos -52 0
+1502 comp+xneg1y1 dejavuN |Hi| e5 at 0: ext 10 19 ink 401 403 419 415 cell 400 400 426 419 pos 0 0
+1502 comp+xneg1y1 dejavuN |Hi| e5R at 0: ext 10 19 ink 376 403 394 415 cell 375 400 401 419 pos 0 0
+1502 comp+xneg1y1 dejavuN |Hi| e5U at 0: ext 10 19 ink 401 403 419 415 cell 400 400 426 419 pos -25 0
+1502 comp+xneg1y1 dejavuN |Hello| e5 at 0: ext 22 19 ink 401 403 456 415 cell 400 400 463 419 pos 0 0
+1502 comp+xneg1y1 dejavuN |Hello| e5R at 0: ext 22 19 ink 339 403 394 415 cell 338 400 401 419 pos 0 0
+1502 comp+xneg1y1 dejavuN |Hello| e5U at 0: ext 22 19 ink 401 403 456 415 cell 400 400 463 419 pos -62 0
+1502 font adv+xneg1y1 dejavuN height 19 pitch 39
+1502 adv+xneg1y1 dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 adv+xneg1y1 dejavuN |Hi| extra 0: ext 16 19 exex 16 2 12 16
+1502 adv+xneg1y1 dejavuN |Hel| extra 0: ext 26 19 exex 26 3 12 22 26
+1502 adv+xneg1y1 dejavuN |Hello| extra 0: ext 40 19 exex 40 5 12 22 26 30 40
+1502 adv+xneg1y1 dejavuN |Hello_World| extra 0: ext 92 19 exex 92 11 12 22 26 30 40 45 61 71 78 82 92
+1502 adv+xneg1y1 dejavuN |H| extra 1: ext 11 19 exex 13 1 13
+1502 adv+xneg1y1 dejavuN |Hi| extra 1: ext 14 19 exex 18 2 13 18
+1502 adv+xneg1y1 dejavuN |Hel| extra 1: ext 23 19 exex 29 3 13 24 29
+1502 adv+xneg1y1 dejavuN |Hello| extra 1: ext 35 19 exex 45 5 13 24 29 34 45
+1502 adv+xneg1y1 dejavuN |Hello_World| extra 1: ext 81 19 exex 103 11 13 24 29 34 45 51 68 79 87 92 103
+1502 adv+xneg1y1 dejavuN |H| extra 2: ext 10 19 exex 14 1 14
+1502 adv+xneg1y1 dejavuN |Hi| extra 2: ext 12 19 exex 20 2 14 20
+1502 adv+xneg1y1 dejavuN |Hel| extra 2: ext 20 19 exex 32 3 14 26 32
+1502 adv+xneg1y1 dejavuN |Hello| extra 2: ext 30 19 exex 50 5 14 26 32 38 50
+1502 adv+xneg1y1 dejavuN |Hello_World| extra 2: ext 70 19 exex 114 11 14 26 32 38 50 57 75 87 96 102 114
+1502 adv+xneg1y1 dejavuN |H| extra 3: ext 9 19 exex 15 1 15
+1502 adv+xneg1y1 dejavuN |Hi| extra 3: ext 10 19 exex 22 2 15 22
+1502 adv+xneg1y1 dejavuN |Hel| extra 3: ext 17 19 exex 35 3 15 28 35
+1502 adv+xneg1y1 dejavuN |Hello| extra 3: ext 25 19 exex 55 5 15 28 35 42 55
+1502 adv+xneg1y1 dejavuN |Hello_World| extra 3: ext 59 19 exex 125 11 15 28 35 42 55 63 82 95 105 112 125
+1502 adv+xneg1y1 dejavuN |H| extra 5: ext 7 19 exex 17 1 17
+1502 adv+xneg1y1 dejavuN |Hi| extra 5: ext 11 19 exex 26 2 17 26
+1502 adv+xneg1y1 dejavuN |Hel| extra 5: ext 16 19 exex 41 3 17 32 41
+1502 adv+xneg1y1 dejavuN |Hello| extra 5: ext 25 19 exex 65 5 17 32 41 50 65
+1502 adv+xneg1y1 dejavuN |Hello_World| extra 5: ext 57 19 exex 147 11 17 32 41 50 65 75 96 111 123 132 147
+1502 adv+xneg1y1 dejavuN |H| extra -2: ext 14 19 exex 10 1 10
+1502 adv+xneg1y1 dejavuN |Hi| extra -2: ext 20 19 exex 12 2 10 12
+1502 adv+xneg1y1 dejavuN |Hel| extra -2: ext 32 19 exex 20 3 10 18 20
+1502 adv+xneg1y1 dejavuN |Hello| extra -2: ext 50 19 exex 30 5 10 18 20 22 30
+1502 adv+xneg1y1 dejavuN |Hello_World| extra -2: ext 114 19 exex 70 11 10 18 20 22 30 33 47 55 60 62 70
+1502 adv+xneg1y1 dejavuN |Hi| e3 at 0: ext 10 19 ink 383 403 399 415 cell 378 400 401 419 pos 0 0
+1502 adv+xneg1y1 dejavuN |Hi| e3R at 0: ext 10 19 ink 405 403 421 415 cell 400 400 423 419 pos 0 0
+1502 adv+xneg1y1 dejavuN |Hi| e3U at 0: ext 10 19 ink 383 403 399 415 cell 378 400 401 419 pos 22 0
+1502 adv+xneg1y1 dejavuN |Hello| e3 at 0: ext 25 19 ink 349 403 399 415 cell 345 400 401 419 pos 0 0
+1502 adv+xneg1y1 dejavuN |Hello| e3R at 0: ext 25 19 ink 404 403 454 415 cell 400 400 456 419 pos 0 0
+1502 adv+xneg1y1 dejavuN |Hello| e3U at 0: ext 25 19 ink 349 403 399 415 cell 345 400 401 419 pos 55 0
+1502 adv+xneg1y1 dejavuN |Hi| e5 at 0: ext 11 19 ink 381 403 399 415 cell 374 400 401 419 pos 0 0
+1502 adv+xneg1y1 dejavuN |Hi| e5R at 0: ext 11 19 ink 407 403 425 415 cell 400 400 427 419 pos 0 0
+1502 adv+xneg1y1 dejavuN |Hi| e5U at 0: ext 11 19 ink 381 403 399 415 cell 374 400 401 419 pos 26 0
+1502 adv+xneg1y1 dejavuN |Hello| e5 at 0: ext 25 19 ink 341 403 399 415 cell 335 400 401 419 pos 0 0
+1502 adv+xneg1y1 dejavuN |Hello| e5R at 0: ext 25 19 ink 406 403 464 415 cell 400 400 466 419 pos 0 0
+1502 adv+xneg1y1 dejavuN |Hello| e5U at 0: ext 25 19 ink 341 403 399 415 cell 335 400 401 419 pos 65 0
+1502 font comp+xneg2y1 dejavuN height 19 pitch 39
+1502 comp+xneg2y1 dejavuN |H| extra 0: ext 6 19 exex 6 1 6
+1502 comp+xneg2y1 dejavuN |Hi| extra 0: ext 8 19 exex 8 2 6 8
+1502 comp+xneg2y1 dejavuN |Hel| extra 0: ext 12 19 exex 12 3 6 11 12
+1502 comp+xneg2y1 dejavuN |Hello| extra 0: ext 19 19 exex 19 5 6 11 12 14 19
+1502 comp+xneg2y1 dejavuN |Hello_World| extra 0: ext 45 19 exex 45 11 6 11 12 14 19 21 30 35 38 40 45
+1502 comp+xneg2y1 dejavuN |H| extra 1: ext 5 19 exex 7 1 7
+1502 comp+xneg2y1 dejavuN |Hi| extra 1: ext 6 19 exex 10 2 7 10
+1502 comp+xneg2y1 dejavuN |Hel| extra 1: ext 9 19 exex 15 3 7 13 15
+1502 comp+xneg2y1 dejavuN |Hello| extra 1: ext 14 19 exex 24 5 7 13 15 18 24
+1502 comp+xneg2y1 dejavuN |Hello_World| extra 1: ext 34 19 exex 56 11 7 13 15 18 24 27 37 43 47 50 56
+1502 comp+xneg2y1 dejavuN |H| extra 2: ext 4 19 exex 8 1 8
+1502 comp+xneg2y1 dejavuN |Hi| extra 2: ext 6 19 exex 12 2 8 12
+1502 comp+xneg2y1 dejavuN |Hel| extra 2: ext 8 19 exex 18 3 8 15 18
+1502 comp+xneg2y1 dejavuN |Hello| extra 2: ext 13 19 exex 29 5 8 15 18 22 29
+1502 comp+xneg2y1 dejavuN |Hello_World| extra 2: ext 29 19 exex 67 11 8 15 18 22 29 33 44 51 56 60 67
+1502 comp+xneg2y1 dejavuN |H| extra 3: ext 3 19 exex 9 1 9
+1502 comp+xneg2y1 dejavuN |Hi| extra 3: ext 5 19 exex 14 2 9 14
+1502 comp+xneg2y1 dejavuN |Hel| extra 3: ext 6 19 exex 21 3 9 17 21
+1502 comp+xneg2y1 dejavuN |Hello| extra 3: ext 10 19 exex 34 5 9 17 21 26 34
+1502 comp+xneg2y1 dejavuN |Hello_World| extra 3: ext 24 19 exex 78 11 9 17 21 26 34 39 51 59 65 70 78
+1502 comp+xneg2y1 dejavuN |H| extra 5: ext 1 19 exex 11 1 11
+1502 comp+xneg2y1 dejavuN |Hi| extra 5: ext 3 19 exex 18 2 11 18
+1502 comp+xneg2y1 dejavuN |Hel| extra 5: ext 7 19 exex 27 3 11 21 27
+1502 comp+xneg2y1 dejavuN |Hello| extra 5: ext 14 19 exex 44 5 11 21 27 34 44
+1502 comp+xneg2y1 dejavuN |Hello_World| extra 5: ext 35 19 exex 100 11 11 21 27 34 44 51 65 75 83 90 100
+1502 comp+xneg2y1 dejavuN |H| extra -2: ext 8 19 exex 4 1 4
+1502 comp+xneg2y1 dejavuN |Hi| extra -2: ext 12 19 exex 6 2 4 6
+1502 comp+xneg2y1 dejavuN |Hel| extra -2: ext 18 19 exex 8 3 4 7 8
+1502 comp+xneg2y1 dejavuN |Hello| extra -2: ext 29 19 exex 13 5 4 7 8 10 13
+1502 comp+xneg2y1 dejavuN |Hello_World| extra -2: ext 67 19 exex 29 11 4 7 8 10 13 13 20 23 24 26 29
+1502 comp+xneg2y1 dejavuN |Hi| e3 at 0: ext 5 19 ink 401 403 420 415 cell 400 400 428 419 pos 0 0
+1502 comp+xneg2y1 dejavuN |Hi| e3R at 0: ext 5 19 ink 374 403 393 415 cell 373 400 401 419 pos 0 0
+1502 comp+xneg2y1 dejavuN |Hi| e3U at 0: ext 5 19 ink 401 403 420 415 cell 400 400 428 419 pos -14 0
+1502 comp+xneg2y1 dejavuN |Hello| e3 at 0: ext 10 19 ink 401 403 460 415 cell 400 400 468 419 pos 0 0
+1502 comp+xneg2y1 dejavuN |Hello| e3R at 0: ext 10 19 ink 334 403 393 415 cell 333 400 401 419 pos 0 0
+1502 comp+xneg2y1 dejavuN |Hello| e3U at 0: ext 10 19 ink 401 403 460 415 cell 400 400 468 419 pos -34 0
+1502 comp+xneg2y1 dejavuN |Hi| e5 at 0: ext 3 19 ink 401 403 424 415 cell 400 400 436 419 pos 0 0
+1502 comp+xneg2y1 dejavuN |Hi| e5R at 0: ext 3 19 ink 366 403 389 415 cell 365 400 401 419 pos 0 0
+1502 comp+xneg2y1 dejavuN |Hi| e5U at 0: ext 3 19 ink 401 403 424 415 cell 400 400 436 419 pos -18 0
+1502 comp+xneg2y1 dejavuN |Hello| e5 at 0: ext 14 19 ink 401 403 476 415 cell 400 400 488 419 pos 0 0
+1502 comp+xneg2y1 dejavuN |Hello| e5R at 0: ext 14 19 ink 314 403 389 415 cell 313 400 401 419 pos 0 0
+1502 comp+xneg2y1 dejavuN |Hello| e5U at 0: ext 14 19 ink 401 403 476 415 cell 400 400 488 419 pos -44 0
+1502 font comp+x2y1 dejavuN height 19 pitch 39
+1502 comp+x2y1 dejavuN |H| extra 0: ext 6 19 exex 6 1 6
+1502 comp+x2y1 dejavuN |Hi| extra 0: ext 8 19 exex 8 2 6 8
+1502 comp+x2y1 dejavuN |Hel| extra 0: ext 12 19 exex 12 3 6 11 12
+1502 comp+x2y1 dejavuN |Hello| extra 0: ext 19 19 exex 19 5 6 11 12 14 19
+1502 comp+x2y1 dejavuN |Hello_World| extra 0: ext 45 19 exex 45 11 6 11 12 14 19 21 30 35 38 40 45
+1502 comp+x2y1 dejavuN |H| extra 1: ext 7 19 exex 7 1 7
+1502 comp+x2y1 dejavuN |Hi| extra 1: ext 10 19 exex 10 2 7 10
+1502 comp+x2y1 dejavuN |Hel| extra 1: ext 15 19 exex 15 3 7 13 15
+1502 comp+x2y1 dejavuN |Hello| extra 1: ext 24 19 exex 24 5 7 13 15 18 24
+1502 comp+x2y1 dejavuN |Hello_World| extra 1: ext 56 19 exex 56 11 7 13 15 18 24 27 37 43 47 50 56
+1502 comp+x2y1 dejavuN |H| extra 2: ext 8 19 exex 8 1 8
+1502 comp+x2y1 dejavuN |Hi| extra 2: ext 12 19 exex 12 2 8 12
+1502 comp+x2y1 dejavuN |Hel| extra 2: ext 18 19 exex 18 3 8 15 18
+1502 comp+x2y1 dejavuN |Hello| extra 2: ext 29 19 exex 29 5 8 15 18 22 29
+1502 comp+x2y1 dejavuN |Hello_World| extra 2: ext 67 19 exex 67 11 8 15 18 22 29 33 44 51 56 60 67
+1502 comp+x2y1 dejavuN |H| extra 3: ext 9 19 exex 9 1 9
+1502 comp+x2y1 dejavuN |Hi| extra 3: ext 14 19 exex 14 2 9 14
+1502 comp+x2y1 dejavuN |Hel| extra 3: ext 21 19 exex 21 3 9 17 21
+1502 comp+x2y1 dejavuN |Hello| extra 3: ext 34 19 exex 34 5 9 17 21 26 34
+1502 comp+x2y1 dejavuN |Hello_World| extra 3: ext 78 19 exex 78 11 9 17 21 26 34 39 51 59 65 70 78
+1502 comp+x2y1 dejavuN |H| extra 5: ext 11 19 exex 11 1 11
+1502 comp+x2y1 dejavuN |Hi| extra 5: ext 18 19 exex 18 2 11 18
+1502 comp+x2y1 dejavuN |Hel| extra 5: ext 27 19 exex 27 3 11 21 27
+1502 comp+x2y1 dejavuN |Hello| extra 5: ext 44 19 exex 44 5 11 21 27 34 44
+1502 comp+x2y1 dejavuN |Hello_World| extra 5: ext 100 19 exex 100 11 11 21 27 34 44 51 65 75 83 90 100
+1502 comp+x2y1 dejavuN |H| extra -2: ext 4 19 exex 4 1 4
+1502 comp+x2y1 dejavuN |Hi| extra -2: ext 6 19 exex 6 2 4 6
+1502 comp+x2y1 dejavuN |Hel| extra -2: ext 8 19 exex 8 3 4 7 8
+1502 comp+x2y1 dejavuN |Hello| extra -2: ext 13 19 exex 13 5 4 7 8 10 13
+1502 comp+x2y1 dejavuN |Hello_World| extra -2: ext 29 19 exex 29 11 4 7 8 10 13 13 20 23 24 26 29
+1502 comp+x2y1 dejavuN |Hi| e3 at 0: ext 14 19 ink 401 403 420 415 cell 400 400 427 419 pos 0 0
+1502 comp+x2y1 dejavuN |Hi| e3R at 0: ext 14 19 ink 374 403 393 415 cell 373 400 400 419 pos 0 0
+1502 comp+x2y1 dejavuN |Hi| e3U at 0: ext 14 19 ink 401 403 420 415 cell 400 400 427 419 pos 14 0
+1502 comp+x2y1 dejavuN |Hello| e3 at 0: ext 34 19 ink 401 403 460 415 cell 400 400 467 419 pos 0 0
+1502 comp+x2y1 dejavuN |Hello| e3R at 0: ext 34 19 ink 334 403 393 415 cell 333 400 400 419 pos 0 0
+1502 comp+x2y1 dejavuN |Hello| e3U at 0: ext 34 19 ink 401 403 460 415 cell 400 400 467 419 pos 34 0
+1502 comp+x2y1 dejavuN |Hi| e5 at 0: ext 18 19 ink 401 403 424 415 cell 400 400 435 419 pos 0 0
+1502 comp+x2y1 dejavuN |Hi| e5R at 0: ext 18 19 ink 366 403 389 415 cell 365 400 400 419 pos 0 0
+1502 comp+x2y1 dejavuN |Hi| e5U at 0: ext 18 19 ink 401 403 424 415 cell 400 400 435 419 pos 18 0
+1502 comp+x2y1 dejavuN |Hello| e5 at 0: ext 44 19 ink 401 403 476 415 cell 400 400 487 419 pos 0 0
+1502 comp+x2y1 dejavuN |Hello| e5R at 0: ext 44 19 ink 314 403 389 415 cell 313 400 400 419 pos 0 0
+1502 comp+x2y1 dejavuN |Hello| e5U at 0: ext 44 19 ink 401 403 476 415 cell 400 400 487 419 pos 44 0
+1502 font comp+x1yneg1 dejavuN height 19 pitch 39
+1502 comp+x1yneg1 dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 comp+x1yneg1 dejavuN |Hi| extra 0: ext 15 19 exex 15 2 12 15
+1502 comp+x1yneg1 dejavuN |Hel| extra 0: ext 24 19 exex 24 3 12 21 24
+1502 comp+x1yneg1 dejavuN |Hello| extra 0: ext 37 19 exex 37 5 12 21 24 27 37
+1502 comp+x1yneg1 dejavuN |Hello_World| extra 0: ext 89 19 exex 89 11 12 21 24 27 37 42 59 69 76 79 89
+1502 comp+x1yneg1 dejavuN |H| extra 1: ext 13 19 exex 13 1 13
+1502 comp+x1yneg1 dejavuN |Hi| extra 1: ext 17 19 exex 17 2 13 17
+1502 comp+x1yneg1 dejavuN |Hel| extra 1: ext 27 19 exex 27 3 13 23 27
+1502 comp+x1yneg1 dejavuN |Hello| extra 1: ext 42 19 exex 42 5 13 23 27 31 42
+1502 comp+x1yneg1 dejavuN |Hello_World| extra 1: ext 100 19 exex 100 11 13 23 27 31 42 48 66 77 85 89 100
+1502 comp+x1yneg1 dejavuN |H| extra 2: ext 14 19 exex 14 1 14
+1502 comp+x1yneg1 dejavuN |Hi| extra 2: ext 19 19 exex 19 2 14 19
+1502 comp+x1yneg1 dejavuN |Hel| extra 2: ext 30 19 exex 30 3 14 25 30
+1502 comp+x1yneg1 dejavuN |Hello| extra 2: ext 47 19 exex 47 5 14 25 30 35 47
+1502 comp+x1yneg1 dejavuN |Hello_World| extra 2: ext 111 19 exex 111 11 14 25 30 35 47 54 73 85 94 99 111
+1502 comp+x1yneg1 dejavuN |H| extra 3: ext 15 19 exex 15 1 15
+1502 comp+x1yneg1 dejavuN |Hi| extra 3: ext 21 19 exex 21 2 15 21
+1502 comp+x1yneg1 dejavuN |Hel| extra 3: ext 33 19 exex 33 3 15 27 33
+1502 comp+x1yneg1 dejavuN |Hello| extra 3: ext 52 19 exex 52 5 15 27 33 39 52
+1502 comp+x1yneg1 dejavuN |Hello_World| extra 3: ext 122 19 exex 122 11 15 27 33 39 52 60 80 93 103 109 122
+1502 comp+x1yneg1 dejavuN |H| extra 5: ext 17 19 exex 17 1 17
+1502 comp+x1yneg1 dejavuN |Hi| extra 5: ext 25 19 exex 25 2 17 25
+1502 comp+x1yneg1 dejavuN |Hel| extra 5: ext 39 19 exex 39 3 17 31 39
+1502 comp+x1yneg1 dejavuN |Hello| extra 5: ext 62 19 exex 62 5 17 31 39 47 62
+1502 comp+x1yneg1 dejavuN |Hello_World| extra 5: ext 144 19 exex 144 11 17 31 39 47 62 72 94 109 121 129 144
+1502 comp+x1yneg1 dejavuN |H| extra -2: ext 10 19 exex 10 1 10
+1502 comp+x1yneg1 dejavuN |Hi| extra -2: ext 11 19 exex 11 2 10 11
+1502 comp+x1yneg1 dejavuN |Hel| extra -2: ext 18 19 exex 18 3 10 17 18
+1502 comp+x1yneg1 dejavuN |Hello| extra -2: ext 27 19 exex 27 5 10 17 18 19 27
+1502 comp+x1yneg1 dejavuN |Hello_World| extra -2: ext 67 19 exex 67 11 10 17 18 19 27 30 45 53 58 59 67
+1502 comp+x1yneg1 dejavuN |Hi| e3 at 0: ext 21 19 ink 401 403 417 415 cell 400 400 422 419 pos 0 0
+1502 comp+x1yneg1 dejavuN |Hi| e3R at 0: ext 21 19 ink 380 403 396 415 cell 379 400 401 419 pos 0 0
+1502 comp+x1yneg1 dejavuN |Hi| e3U at 0: ext 21 19 ink 401 403 417 415 cell 400 400 422 419 pos 21 0
+1502 comp+x1yneg1 dejavuN |Hello| e3 at 0: ext 52 19 ink 401 403 448 415 cell 400 400 453 419 pos 0 0
+1502 comp+x1yneg1 dejavuN |Hello| e3R at 0: ext 52 19 ink 349 403 396 415 cell 348 400 401 419 pos 0 0
+1502 comp+x1yneg1 dejavuN |Hello| e3U at 0: ext 52 19 ink 401 403 448 415 cell 400 400 453 419 pos 52 0
+1502 comp+x1yneg1 dejavuN |Hi| e5 at 0: ext 25 19 ink 401 403 419 415 cell 400 400 426 419 pos 0 0
+1502 comp+x1yneg1 dejavuN |Hi| e5R at 0: ext 25 19 ink 376 403 394 415 cell 375 400 401 419 pos 0 0
+1502 comp+x1yneg1 dejavuN |Hi| e5U at 0: ext 25 19 ink 401 403 419 415 cell 400 400 426 419 pos 25 0
+1502 comp+x1yneg1 dejavuN |Hello| e5 at 0: ext 62 19 ink 401 403 456 415 cell 400 400 463 419 pos 0 0
+1502 comp+x1yneg1 dejavuN |Hello| e5R at 0: ext 62 19 ink 339 403 394 415 cell 338 400 401 419 pos 0 0
+1502 comp+x1yneg1 dejavuN |Hello| e5U at 0: ext 62 19 ink 401 403 456 415 cell 400 400 463 419 pos 62 0
+1502 font comp+lometric dejavuN height 19 pitch 39
+1502 comp+lometric dejavuN |H| extra 0: ext 13 19 exex 13 1 13
+1502 comp+lometric dejavuN |Hi| extra 0: ext 19 19 exex 19 2 13 19
+1502 comp+lometric dejavuN |Hel| extra 0: ext 29 19 exex 29 3 13 24 29
+1502 comp+lometric dejavuN |Hello| extra 0: ext 45 19 exex 45 5 13 24 29 34 45
+1502 comp+lometric dejavuN |Hello_World| extra 0: ext 98 19 exex 98 11 13 24 29 34 45 50 66 77 82 87 98
+1502 comp+lometric dejavuN |H| extra 1: ext 14 19 exex 14 1 14
+1502 comp+lometric dejavuN |Hi| extra 1: ext 21 19 exex 21 2 14 21
+1502 comp+lometric dejavuN |Hel| extra 1: ext 32 19 exex 32 3 14 26 32
+1502 comp+lometric dejavuN |Hello| extra 1: ext 50 19 exex 50 5 14 26 32 38 50
+1502 comp+lometric dejavuN |Hello_World| extra 1: ext 109 19 exex 109 11 14 26 32 38 50 56 73 85 91 97 109
+1502 comp+lometric dejavuN |H| extra 2: ext 15 19 exex 15 1 15
+1502 comp+lometric dejavuN |Hi| extra 2: ext 22 19 exex 22 2 15 22
+1502 comp+lometric dejavuN |Hel| extra 2: ext 35 19 exex 35 3 15 28 35
+1502 comp+lometric dejavuN |Hello| extra 2: ext 55 19 exex 55 5 15 28 35 42 55
+1502 comp+lometric dejavuN |Hello_World| extra 2: ext 120 19 exex 120 11 15 28 35 42 55 62 80 93 100 107 120
+1502 comp+lometric dejavuN |H| extra 3: ext 16 19 exex 16 1 16
+1502 comp+lometric dejavuN |Hi| extra 3: ext 24 19 exex 24 2 16 24
+1502 comp+lometric dejavuN |Hel| extra 3: ext 38 19 exex 38 3 16 30 38
+1502 comp+lometric dejavuN |Hello| extra 3: ext 60 19 exex 60 5 16 30 38 46 60
+1502 comp+lometric dejavuN |Hello_World| extra 3: ext 131 19 exex 131 11 16 30 38 46 60 68 87 101 109 117 131
+1502 comp+lometric dejavuN |H| extra 5: ext 18 19 exex 18 1 18
+1502 comp+lometric dejavuN |Hi| extra 5: ext 28 19 exex 28 2 18 28
+1502 comp+lometric dejavuN |Hel| extra 5: ext 44 19 exex 44 3 18 34 44
+1502 comp+lometric dejavuN |Hello| extra 5: ext 70 19 exex 70 5 18 34 44 54 70
+1502 comp+lometric dejavuN |Hello_World| extra 5: ext 152 19 exex 152 11 18 34 44 54 70 80 101 116 127 137 152
+1502 comp+lometric dejavuN |H| extra -2: ext 11 19 exex 11 1 11
+1502 comp+lometric dejavuN |Hi| extra -2: ext 15 19 exex 15 2 11 15
+1502 comp+lometric dejavuN |Hel| extra -2: ext 23 19 exex 23 3 11 20 23
+1502 comp+lometric dejavuN |Hello| extra -2: ext 35 19 exex 35 5 11 20 23 26 35
+1502 comp+lometric dejavuN |Hello_World| extra -2: ext 76 19 exex 76 11 11 20 23 26 35 38 52 61 64 67 76
+1502 comp+lometric dejavuN |Hi| e3 at 0: ext 24 19 ink 401 401 408 406 cell 400 400 411 407 pos 0 0
+1502 comp+lometric dejavuN |Hi| e3R at 0: ext 24 19 ink 392 401 399 406 cell 391 400 402 407 pos 0 0
+1502 comp+lometric dejavuN |Hi| e3U at 0: ext 24 19 ink 401 401 408 406 cell 400 400 411 407 pos 24 0
+1502 comp+lometric dejavuN |Hello| e3 at 0: ext 60 19 ink 401 401 422 406 cell 400 400 424 407 pos 0 0
+1502 comp+lometric dejavuN |Hello| e3R at 0: ext 60 19 ink 378 401 399 406 cell 377 400 401 407 pos 0 0
+1502 comp+lometric dejavuN |Hello| e3U at 0: ext 60 19 ink 401 401 422 406 cell 400 400 424 407 pos 58 0
+1502 comp+lometric dejavuN |Hi| e5 at 0: ext 28 19 ink 401 401 409 406 cell 400 400 412 407 pos 0 0
+1502 comp+lometric dejavuN |Hi| e5R at 0: ext 28 19 ink 390 401 398 406 cell 389 400 401 407 pos 0 0
+1502 comp+lometric dejavuN |Hi| e5U at 0: ext 28 19 ink 401 401 409 406 cell 400 400 412 407 pos 27 0
+1502 comp+lometric dejavuN |Hello| e5 at 0: ext 70 19 ink 401 401 425 406 cell 400 400 428 407 pos 0 0
+1502 comp+lometric dejavuN |Hello| e5R at 0: ext 70 19 ink 375 401 398 406 cell 374 400 402 407 pos 0 0
+1502 comp+lometric dejavuN |Hello| e5U at 0: ext 70 19 ink 401 401 425 406 cell 400 400 428 407 pos 69 0
+1502 font rtl dejavuN height 19 pitch 39
+1502 rtl dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 rtl dejavuN |Hi| extra 0: ext 15 19 exex 15 2 12 15
+1502 rtl dejavuN |Hel| extra 0: ext 24 19 exex 24 3 12 21 24
+1502 rtl dejavuN |Hello| extra 0: ext 37 19 exex 37 5 12 21 24 27 37
+1502 rtl dejavuN |Hello_World| extra 0: ext 88 19 exex 88 11 12 21 24 27 37 42 58 68 75 78 88
+1502 rtl dejavuN |H| extra 1: ext 13 19 exex 13 1 13
+1502 rtl dejavuN |Hi| extra 1: ext 17 19 exex 17 2 13 17
+1502 rtl dejavuN |Hel| extra 1: ext 27 19 exex 27 3 13 23 27
+1502 rtl dejavuN |Hello| extra 1: ext 42 19 exex 42 5 13 23 27 31 42
+1502 rtl dejavuN |Hello_World| extra 1: ext 100 19 exex 100 11 13 23 27 31 42 48 66 77 85 89 100
+1502 rtl dejavuN |H| extra 2: ext 14 19 exex 14 1 14
+1502 rtl dejavuN |Hi| extra 2: ext 19 19 exex 19 2 14 19
+1502 rtl dejavuN |Hel| extra 2: ext 30 19 exex 30 3 14 25 30
+1502 rtl dejavuN |Hello| extra 2: ext 47 19 exex 47 5 14 25 30 35 47
+1502 rtl dejavuN |Hello_World| extra 2: ext 111 19 exex 111 11 14 25 30 35 47 54 73 85 94 99 111
+1502 rtl dejavuN |H| extra 3: ext 15 19 exex 15 1 15
+1502 rtl dejavuN |Hi| extra 3: ext 21 19 exex 21 2 15 21
+1502 rtl dejavuN |Hel| extra 3: ext 33 19 exex 33 3 15 27 33
+1502 rtl dejavuN |Hello| extra 3: ext 52 19 exex 52 5 15 27 33 39 52
+1502 rtl dejavuN |Hello_World| extra 3: ext 122 19 exex 122 11 15 27 33 39 52 60 80 93 103 109 122
+1502 rtl dejavuN |H| extra 5: ext 17 19 exex 17 1 17
+1502 rtl dejavuN |Hi| extra 5: ext 25 19 exex 25 2 17 25
+1502 rtl dejavuN |Hel| extra 5: ext 39 19 exex 39 3 17 31 39
+1502 rtl dejavuN |Hello| extra 5: ext 62 19 exex 62 5 17 31 39 47 62
+1502 rtl dejavuN |Hello_World| extra 5: ext 144 19 exex 144 11 17 31 39 47 62 72 94 109 121 129 144
+1502 rtl dejavuN |H| extra -2: ext 10 19 exex 10 1 10
+1502 rtl dejavuN |Hi| extra -2: ext 11 19 exex 11 2 10 11
+1502 rtl dejavuN |Hel| extra -2: ext 18 19 exex 18 3 10 17 18
+1502 rtl dejavuN |Hello| extra -2: ext 27 19 exex 27 5 10 17 18 19 27
+1502 rtl dejavuN |Hello_World| extra -2: ext 67 19 exex 67 11 10 17 18 19 27 30 45 53 58 59 67
+1502 rtl dejavuN |Hi| e3 at 0: ext 21 19 ink 380 403 396 415 cell 379 400 401 419 pos 0 0
+1502 rtl dejavuN |Hi| e3R at 0: ext 21 19 ink 401 403 417 415 cell 400 400 422 419 pos 0 0
+1502 rtl dejavuN |Hi| e3U at 0: ext 21 19 ink 380 403 396 415 cell 379 400 401 419 pos 21 0
+1502 rtl dejavuN |Hello| e3 at 0: ext 52 19 ink 349 403 396 415 cell 348 400 401 419 pos 0 0
+1502 rtl dejavuN |Hello| e3R at 0: ext 52 19 ink 401 403 448 415 cell 400 400 453 419 pos 0 0
+1502 rtl dejavuN |Hello| e3U at 0: ext 52 19 ink 349 403 396 415 cell 348 400 401 419 pos 52 0
+1502 rtl dejavuN |Hi| e5 at 0: ext 25 19 ink 376 403 394 415 cell 375 400 401 419 pos 0 0
+1502 rtl dejavuN |Hi| e5R at 0: ext 25 19 ink 401 403 419 415 cell 400 400 426 419 pos 0 0
+1502 rtl dejavuN |Hi| e5U at 0: ext 25 19 ink 376 403 394 415 cell 375 400 401 419 pos 25 0
+1502 rtl dejavuN |Hello| e5 at 0: ext 62 19 ink 339 403 394 415 cell 338 400 401 419 pos 0 0
+1502 rtl dejavuN |Hello| e5R at 0: ext 62 19 ink 401 403 456 415 cell 400 400 463 419 pos 0 0
+1502 rtl dejavuN |Hello| e5U at 0: ext 62 19 ink 339 403 394 415 cell 338 400 401 419 pos 62 0
+1502 font adv+rtl dejavuN height 19 pitch 39
+1502 adv+rtl dejavuN |H| extra 0: ext 12 19 exex 12 1 12
+1502 adv+rtl dejavuN |Hi| extra 0: ext 16 19 exex 16 2 12 16
+1502 adv+rtl dejavuN |Hel| extra 0: ext 26 19 exex 26 3 12 22 26
+1502 adv+rtl dejavuN |Hello| extra 0: ext 40 19 exex 40 5 12 22 26 30 40
+1502 adv+rtl dejavuN |Hello_World| extra 0: ext 88 19 exex 88 11 12 21 24 27 37 42 58 68 75 78 88
+1502 adv+rtl dejavuN |H| extra 1: ext 13 19 exex 13 1 13
+1502 adv+rtl dejavuN |Hi| extra 1: ext 18 19 exex 18 2 13 18
+1502 adv+rtl dejavuN |Hel| extra 1: ext 29 19 exex 29 3 13 24 29
+1502 adv+rtl dejavuN |Hello| extra 1: ext 45 19 exex 45 5 13 24 29 34 45
+1502 adv+rtl dejavuN |Hello_World| extra 1: ext 103 19 exex 103 11 13 24 29 34 45 51 68 79 87 92 103
+1502 adv+rtl dejavuN |H| extra 2: ext 14 19 exex 14 1 14
+1502 adv+rtl dejavuN |Hi| extra 2: ext 20 19 exex 20 2 14 20
+1502 adv+rtl dejavuN |Hel| extra 2: ext 32 19 exex 32 3 14 26 32
+1502 adv+rtl dejavuN |Hello| extra 2: ext 50 19 exex 50 5 14 26 32 38 50
+1502 adv+rtl dejavuN |Hello_World| extra 2: ext 114 19 exex 114 11 14 26 32 38 50 57 75 87 96 102 114
+1502 adv+rtl dejavuN |H| extra 3: ext 15 19 exex 15 1 15
+1502 adv+rtl dejavuN |Hi| extra 3: ext 22 19 exex 22 2 15 22
+1502 adv+rtl dejavuN |Hel| extra 3: ext 35 19 exex 35 3 15 28 35
+1502 adv+rtl dejavuN |Hello| extra 3: ext 55 19 exex 55 5 15 28 35 42 55
+1502 adv+rtl dejavuN |Hello_World| extra 3: ext 125 19 exex 125 11 15 28 35 42 55 63 82 95 105 112 125
+1502 adv+rtl dejavuN |H| extra 5: ext 17 19 exex 17 1 17
+1502 adv+rtl dejavuN |Hi| extra 5: ext 26 19 exex 26 2 17 26
+1502 adv+rtl dejavuN |Hel| extra 5: ext 41 19 exex 41 3 17 32 41
+1502 adv+rtl dejavuN |Hello| extra 5: ext 65 19 exex 65 5 17 32 41 50 65
+1502 adv+rtl dejavuN |Hello_World| extra 5: ext 147 19 exex 147 11 17 32 41 50 65 75 96 111 123 132 147
+1502 adv+rtl dejavuN |H| extra -2: ext 10 19 exex 10 1 10
+1502 adv+rtl dejavuN |Hi| extra -2: ext 12 19 exex 12 2 10 12
+1502 adv+rtl dejavuN |Hel| extra -2: ext 20 19 exex 20 3 10 18 20
+1502 adv+rtl dejavuN |Hello| extra -2: ext 30 19 exex 30 5 10 18 20 22 30
+1502 adv+rtl dejavuN |Hello_World| extra -2: ext 70 19 exex 70 11 10 18 20 22 30 33 47 55 60 62 70
+1502 adv+rtl dejavuN |Hi| e3 at 0: ext 22 19 ink 405 403 421 415 cell 400 400 423 419 pos 0 0
+1502 adv+rtl dejavuN |Hi| e3R at 0: ext 22 19 ink 383 403 399 415 cell 378 400 401 419 pos 0 0
+1502 adv+rtl dejavuN |Hi| e3U at 0: ext 22 19 ink 405 403 421 415 cell 400 400 423 419 pos -22 0
+1502 adv+rtl dejavuN |Hello| e3 at 0: ext 55 19 ink 404 403 454 415 cell 400 400 456 419 pos 0 0
+1502 adv+rtl dejavuN |Hello| e3R at 0: ext 55 19 ink 349 403 399 415 cell 345 400 401 419 pos 0 0
+1502 adv+rtl dejavuN |Hello| e3U at 0: ext 55 19 ink 404 403 454 415 cell 400 400 456 419 pos -55 0
+1502 adv+rtl dejavuN |Hi| e5 at 0: ext 26 19 ink 407 403 425 415 cell 400 400 427 419 pos 0 0
+1502 adv+rtl dejavuN |Hi| e5R at 0: ext 26 19 ink 381 403 399 415 cell 374 400 401 419 pos 0 0
+1502 adv+rtl dejavuN |Hi| e5U at 0: ext 26 19 ink 407 403 425 415 cell 400 400 427 419 pos -26 0
+1502 adv+rtl dejavuN |Hello| e5 at 0: ext 65 19 ink 406 403 464 415 cell 400 400 466 419 pos 0 0
+1502 adv+rtl dejavuN |Hello| e5R at 0: ext 65 19 ink 341 403 399 415 cell 335 400 401 419 pos 0 0
+1502 adv+rtl dejavuN |Hello| e5U at 0: ext 65 19 ink 406 403 464 415 cell 400 400 466 419 pos -65 0
