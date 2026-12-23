@@ -1,0 +1,953 @@
+dpi 96 96
+enum "MS Sans Serif" type 1 tm 13 2 5 11 400 0 0 33 aspect 96 96
+enum "MS Sans Serif" type 1 tm 16 3 7 14 400 0 0 33 aspect 96 96
+enum "MS Sans Serif" type 1 tm 20 4 8 16 400 0 0 33 aspect 96 96
+enum "MS Sans Serif" type 1 tm 24 6 9 19 400 0 0 33 aspect 96 96
+enum "MS Sans Serif" type 1 tm 29 5 12 24 400 0 0 33 aspect 96 96
+enum "MS Sans Serif" type 1 tm 37 5 16 32 400 0 0 33 aspect 96 96
+enum "MS Sans Serif" type 1 tm 16 3 7 14 400 0 0 33 aspect 120 120
+enum "MS Sans Serif" type 1 tm 20 4 8 18 400 0 0 33 aspect 120 120
+enum "MS Sans Serif" type 1 tm 25 5 10 21 400 0 0 33 aspect 120 120
+enum "MS Sans Serif" type 1 tm 29 6 12 24 400 0 0 33 aspect 120 120
+enum "MS Sans Serif" type 1 tm 36 6 15 30 400 0 0 33 aspect 120 120
+enum "MS Sans Serif" type 1 tm 46 6 20 40 400 0 0 33 aspect 120 120
+enum "MS Serif" type 1 tm 13 2 5 11 400 0 0 17 aspect 96 96
+enum "MS Serif" type 1 tm 16 3 6 14 400 0 0 17 aspect 96 96
+enum "MS Serif" type 1 tm 19 3 8 18 400 0 0 17 aspect 96 96
+enum "MS Serif" type 1 tm 21 3 9 17 400 0 0 17 aspect 96 96
+enum "MS Serif" type 1 tm 27 3 12 23 400 0 0 17 aspect 96 96
+enum "MS Serif" type 1 tm 35 3 16 33 400 0 0 17 aspect 96 96
+enum "MS Serif" type 1 tm 16 3 6 14 400 0 0 17 aspect 120 120
+enum "MS Serif" type 1 tm 20 4 8 18 400 0 0 17 aspect 120 120
+enum "MS Serif" type 1 tm 23 3 10 21 400 0 0 17 aspect 120 120
+enum "MS Serif" type 1 tm 27 4 12 23 400 0 0 17 aspect 120 120
+enum "MS Serif" type 1 tm 33 3 14 30 400 0 0 17 aspect 120 120
+enum "MS Serif" type 1 tm 43 3 19 39 400 0 0 17 aspect 120 120
+enum "MS Serif" type 1 tm 10 2 4 8 400 0 0 17 aspect 96 96
+enum "MS Serif" type 1 tm 11 2 5 9 400 0 0 17 aspect 96 96
+enum "Courier" type 1 tm 13 0 8 8 400 0 0 48 aspect 96 96
+enum "Courier" type 1 tm 16 0 9 9 400 0 0 48 aspect 96 96
+enum "Courier" type 1 tm 20 0 12 12 400 0 0 48 aspect 96 96
+enum "Courier" type 1 tm 16 0 9 9 400 0 0 48 aspect 120 120
+enum "Courier" type 1 tm 20 0 12 12 400 0 0 48 aspect 120 120
+enum "Courier" type 1 tm 25 0 15 15 400 0 0 48 aspect 120 120
+enum "System" type 1 tm 16 3 7 14 700 0 0 33 aspect 96 96
+enum "Fixedsys" type 1 tm 15 3 8 8 400 0 0 48 aspect 96 96
+enum "Small Fonts" type 1 tm 3 0 1 2 400 0 0 33 aspect 96 96
+enum "Small Fonts" type 1 tm 5 1 3 4 400 0 0 33 aspect 96 96
+enum "Small Fonts" type 1 tm 6 1 3 13 400 0 0 33 aspect 96 96
+enum "Small Fonts" type 1 tm 8 1 4 7 400 0 0 33 aspect 96 96
+enum "Small Fonts" type 1 tm 10 2 4 8 400 0 0 33 aspect 96 96
+enum "Small Fonts" type 1 tm 11 2 5 9 400 0 0 33 aspect 96 96
+enum "Small Fonts" type 1 tm 3 0 1 2 400 0 0 33 aspect 120 120
+enum "Small Fonts" type 1 tm 6 1 3 5 400 0 0 33 aspect 120 120
+enum "Small Fonts" type 1 tm 8 1 4 7 400 0 0 33 aspect 120 120
+enum "Small Fonts" type 1 tm 10 2 5 9 400 0 0 33 aspect 120 120
+enum "Small Fonts" type 1 tm 12 2 5 10 400 0 0 33 aspect 120 120
+enum "Small Fonts" type 1 tm 13 2 6 12 400 0 0 33 aspect 120 120
+asp "MS Sans Serif" h -30 w 0 tm 36 6 15 aspect 120 120
+asp "MS Sans Serif" h -29 w 0 tm 32 6 14 aspect 192 192
+asp "MS Sans Serif" h -28 w 0 tm 32 6 14 aspect 192 192
+asp "MS Sans Serif" h -27 w 0 tm 32 6 14 aspect 192 192
+asp "MS Sans Serif" h -26 w 0 tm 32 6 14 aspect 192 192
+asp "MS Sans Serif" h -25 w 0 tm 29 5 12 aspect 96 96
+asp "MS Sans Serif" h -24 w 0 tm 29 5 12 aspect 96 96
+asp "MS Sans Serif" h -23 w 0 tm 29 6 12 aspect 120 120
+asp "MS Sans Serif" h -22 w 0 tm 26 4 10 aspect 192 192
+asp "MS Sans Serif" h -21 w 0 tm 25 5 10 aspect 120 120
+asp "MS Sans Serif" h -20 w 0 tm 25 5 10 aspect 120 120
+asp "MS Sans Serif" h -19 w 0 tm 24 6 9 aspect 96 96
+asp "MS Sans Serif" h -18 w 0 tm 24 6 9 aspect 96 96
+asp "MS Sans Serif" h -17 w 0 tm 20 4 8 aspect 96 96
+asp "MS Sans Serif" h -16 w 0 tm 20 4 8 aspect 96 96
+asp "MS Sans Serif" h -15 w 0 tm 16 3 7 aspect 96 96
+asp "MS Sans Serif" h -14 w 0 tm 16 3 7 aspect 96 96
+asp "MS Sans Serif" h -13 w 0 tm 16 3 7 aspect 96 96
+asp "MS Sans Serif" h -12 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -11 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -10 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -9 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -8 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -7 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -6 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -5 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -4 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -3 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -2 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h -1 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 0 w 0 tm 16 3 7 aspect 96 96
+asp "MS Sans Serif" h 1 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 2 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 3 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 4 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 5 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 6 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 7 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 8 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 9 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 10 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 11 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 12 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 13 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 14 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 15 w 0 tm 13 2 5 aspect 96 96
+asp "MS Sans Serif" h 16 w 0 tm 16 3 7 aspect 96 96
+asp "MS Sans Serif" h 17 w 0 tm 16 3 7 aspect 96 96
+asp "MS Sans Serif" h 18 w 0 tm 16 3 7 aspect 96 96
+asp "MS Sans Serif" h 19 w 0 tm 16 3 7 aspect 96 96
+asp "MS Sans Serif" h 20 w 0 tm 20 4 8 aspect 96 96
+asp "MS Sans Serif" h 21 w 0 tm 20 4 8 aspect 96 96
+asp "MS Sans Serif" h 22 w 0 tm 20 4 8 aspect 96 96
+asp "MS Sans Serif" h 23 w 0 tm 20 4 8 aspect 96 96
+asp "MS Sans Serif" h 24 w 0 tm 24 6 9 aspect 96 96
+asp "MS Sans Serif" h 25 w 0 tm 25 5 10 aspect 120 120
+asp "MS Sans Serif" h 26 w 0 tm 26 4 10 aspect 192 192
+asp "MS Sans Serif" h 27 w 0 tm 26 4 10 aspect 192 192
+asp "MS Sans Serif" h 28 w 0 tm 26 4 10 aspect 192 192
+asp "MS Sans Serif" h 29 w 0 tm 29 5 12 aspect 96 96
+asp "MS Sans Serif" h 30 w 0 tm 29 5 12 aspect 96 96
+asp "MS Sans Serif" h 31 w 0 tm 29 5 12 aspect 96 96
+asp "MS Sans Serif" h 32 w 0 tm 32 6 14 aspect 192 192
+asp "MS Sans Serif" h 33 w 0 tm 32 6 14 aspect 192 192
+asp "MS Sans Serif" h 34 w 0 tm 32 6 14 aspect 192 192
+asp "MS Sans Serif" h 35 w 0 tm 32 6 14 aspect 192 192
+asp "MS Sans Serif" h 36 w 0 tm 36 6 15 aspect 120 120
+asp "MS Sans Serif" h 37 w 0 tm 37 5 16 aspect 96 96
+asp "MS Sans Serif" h 38 w 0 tm 37 5 16 aspect 96 96
+asp "MS Sans Serif" h 39 w 0 tm 39 6 15 aspect 288 288
+asp "MS Sans Serif" h 40 w 0 tm 40 8 16 aspect 192 192
+asp "MS Sans Serif" h 41 w 0 tm 40 8 16 aspect 192 192
+asp "MS Sans Serif" h 42 w 0 tm 40 8 16 aspect 192 192
+asp "MS Sans Serif" h 43 w 0 tm 40 8 16 aspect 192 192
+asp "MS Sans Serif" h 44 w 0 tm 40 8 16 aspect 192 192
+asp "MS Sans Serif" h 45 w 0 tm 46 6 20 aspect 120 120
+asp "MS Sans Serif" h 46 w 0 tm 46 6 20 aspect 120 120
+asp "MS Sans Serif" h 47 w 0 tm 46 6 20 aspect 120 120
+asp "MS Sans Serif" h 48 w 0 tm 48 12 18 aspect 192 192
+asp "MS Sans Serif" h 49 w 0 tm 48 12 18 aspect 192 192
+asp "MS Sans Serif" h 50 w 0 tm 50 10 20 aspect 240 240
+asp "MS Sans Serif" h 51 w 0 tm 50 10 20 aspect 240 240
+asp "MS Sans Serif" h 52 w 0 tm 52 8 20 aspect 384 384
+asp "MS Sans Serif" h 53 w 0 tm 52 8 20 aspect 384 384
+asp "MS Sans Serif" h 54 w 0 tm 52 8 20 aspect 384 384
+asp "MS Sans Serif" h 55 w 0 tm 52 8 20 aspect 384 384
+asp "MS Sans Serif" h 56 w 0 tm 52 8 20 aspect 384 384
+asp "MS Sans Serif" h 57 w 0 tm 58 10 24 aspect 192 192
+asp "MS Sans Serif" h 58 w 0 tm 58 10 24 aspect 192 192
+asp "MS Sans Serif" h 59 w 0 tm 58 10 24 aspect 192 192
+asp "MS Sans Serif" h 60 w 0 tm 60 12 24 aspect 288 288
+asp "MS Serif" h -30 w 0 tm 33 3 14 aspect 120 120
+asp "MS Serif" h -29 w 0 tm 33 6 15 aspect 288 288
+asp "MS Serif" h -28 w 0 tm 33 6 15 aspect 288 288
+asp "MS Serif" h -27 w 0 tm 33 6 15 aspect 288 288
+asp "MS Serif" h -26 w 0 tm 32 6 12 aspect 192 192
+asp "MS Serif" h -25 w 0 tm 27 3 12 aspect 96 96
+asp "MS Serif" h -24 w 0 tm 27 3 12 aspect 96 96
+asp "MS Serif" h -23 w 0 tm 27 4 12 aspect 120 120
+asp "MS Serif" h -22 w 0 tm 26 4 10 aspect 192 192
+asp "MS Serif" h -21 w 0 tm 23 3 10 aspect 120 120
+asp "MS Serif" h -20 w 0 tm 23 3 10 aspect 120 120
+asp "MS Serif" h -19 w 0 tm 21 3 9 aspect 96 96
+asp "MS Serif" h -18 w 0 tm 21 3 9 aspect 96 96
+asp "MS Serif" h -17 w 0 tm 19 3 8 aspect 96 96
+asp "MS Serif" h -16 w 0 tm 19 3 8 aspect 96 96
+asp "MS Serif" h -15 w 0 tm 16 3 6 aspect 96 96
+asp "MS Serif" h -14 w 0 tm 16 3 6 aspect 96 96
+asp "MS Serif" h -13 w 0 tm 16 3 6 aspect 96 96
+asp "MS Serif" h -12 w 0 tm 13 2 5 aspect 96 96
+asp "MS Serif" h -11 w 0 tm 13 2 5 aspect 96 96
+asp "MS Serif" h -10 w 0 tm 11 2 5 aspect 96 96
+asp "MS Serif" h -9 w 0 tm 11 2 5 aspect 96 96
+asp "MS Serif" h -8 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h -7 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h -6 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h -5 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h -4 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h -3 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h -2 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h -1 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 0 w 0 tm 16 3 6 aspect 96 96
+asp "MS Serif" h 1 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 2 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 3 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 4 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 5 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 6 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 7 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 8 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 9 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 10 w 0 tm 10 2 4 aspect 96 96
+asp "MS Serif" h 11 w 0 tm 11 2 5 aspect 96 96
+asp "MS Serif" h 12 w 0 tm 11 2 5 aspect 96 96
+asp "MS Serif" h 13 w 0 tm 13 2 5 aspect 96 96
+asp "MS Serif" h 14 w 0 tm 13 2 5 aspect 96 96
+asp "MS Serif" h 15 w 0 tm 13 2 5 aspect 96 96
+asp "MS Serif" h 16 w 0 tm 16 3 6 aspect 96 96
+asp "MS Serif" h 17 w 0 tm 16 3 6 aspect 96 96
+asp "MS Serif" h 18 w 0 tm 16 3 6 aspect 96 96
+asp "MS Serif" h 19 w 0 tm 19 3 8 aspect 96 96
+asp "MS Serif" h 20 w 0 tm 20 4 8 aspect 120 120
+asp "MS Serif" h 21 w 0 tm 21 3 9 aspect 96 96
+asp "MS Serif" h 22 w 0 tm 22 4 10 aspect 192 192
+asp "MS Serif" h 23 w 0 tm 23 3 10 aspect 120 120
+asp "MS Serif" h 24 w 0 tm 23 3 10 aspect 120 120
+asp "MS Serif" h 25 w 0 tm 23 3 10 aspect 120 120
+asp "MS Serif" h 26 w 0 tm 26 4 10 aspect 192 192
+asp "MS Serif" h 27 w 0 tm 27 3 12 aspect 96 96
+asp "MS Serif" h 28 w 0 tm 27 3 12 aspect 96 96
+asp "MS Serif" h 29 w 0 tm 27 3 12 aspect 96 96
+asp "MS Serif" h 30 w 0 tm 30 6 12 aspect 288 288
+asp "MS Serif" h 31 w 0 tm 30 6 12 aspect 288 288
+asp "MS Serif" h 32 w 0 tm 32 6 12 aspect 192 192
+asp "MS Serif" h 33 w 0 tm 33 3 14 aspect 120 120
+asp "MS Serif" h 34 w 0 tm 33 3 14 aspect 120 120
+asp "MS Serif" h 35 w 0 tm 35 3 16 aspect 96 96
+asp "MS Serif" h 36 w 0 tm 35 3 16 aspect 96 96
+asp "MS Serif" h 37 w 0 tm 35 3 16 aspect 96 96
+asp "MS Serif" h 38 w 0 tm 38 6 16 aspect 192 192
+asp "MS Serif" h 39 w 0 tm 39 6 15 aspect 288 288
+asp "MS Serif" h 40 w 0 tm 40 8 16 aspect 240 240
+asp "MS Serif" h 41 w 0 tm 40 8 16 aspect 240 240
+asp "MS Serif" h 42 w 0 tm 42 6 18 aspect 192 192
+asp "MS Serif" h 43 w 0 tm 43 3 19 aspect 120 120
+asp "MS Serif" h 44 w 0 tm 43 3 19 aspect 120 120
+asp "MS Serif" h 45 w 0 tm 43 3 19 aspect 120 120
+asp "MS Serif" h 46 w 0 tm 46 6 20 aspect 240 240
+asp "MS Serif" h 47 w 0 tm 46 6 20 aspect 240 240
+asp "MS Serif" h 48 w 0 tm 48 9 18 aspect 288 288
+asp "MS Serif" h 49 w 0 tm 48 9 18 aspect 288 288
+asp "MS Serif" h 50 w 0 tm 50 10 20 aspect 480 480
+asp "MS Serif" h 51 w 0 tm 50 10 20 aspect 480 480
+asp "MS Serif" h 52 w 0 tm 52 8 20 aspect 384 384
+asp "MS Serif" h 53 w 0 tm 52 8 20 aspect 384 384
+asp "MS Serif" h 54 w 0 tm 54 6 24 aspect 192 192
+asp "MS Serif" h 55 w 0 tm 55 10 25 aspect 480 480
+asp "MS Serif" h 56 w 0 tm 55 10 25 aspect 480 480
+asp "MS Serif" h 57 w 0 tm 57 9 24 aspect 288 288
+asp "MS Serif" h 58 w 0 tm 57 9 24 aspect 288 288
+asp "MS Serif" h 59 w 0 tm 57 9 24 aspect 288 288
+asp "MS Serif" h 60 w 0 tm 60 12 24 aspect 360 360
+asp "Courier" h -30 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h -29 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h -28 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h -27 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h -26 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h -25 w 0 tm 25 0 15 aspect 120 120
+asp "Courier" h -24 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h -23 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h -22 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h -21 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h -20 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h -19 w 0 tm 16 0 9 aspect 96 96
+asp "Courier" h -18 w 0 tm 16 0 9 aspect 96 96
+asp "Courier" h -17 w 0 tm 16 0 9 aspect 96 96
+asp "Courier" h -16 w 0 tm 16 0 9 aspect 96 96
+asp "Courier" h -15 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -14 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -13 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -12 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -11 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -10 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -9 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -8 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -7 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -6 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -5 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -4 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -3 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -2 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h -1 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 0 w 0 tm 16 0 9 aspect 96 96
+asp "Courier" h 1 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 2 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 3 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 4 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 5 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 6 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 7 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 8 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 9 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 10 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 11 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 12 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 13 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 14 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 15 w 0 tm 13 0 8 aspect 96 96
+asp "Courier" h 16 w 0 tm 16 0 9 aspect 96 96
+asp "Courier" h 17 w 0 tm 16 0 9 aspect 96 96
+asp "Courier" h 18 w 0 tm 16 0 9 aspect 96 96
+asp "Courier" h 19 w 0 tm 16 0 9 aspect 96 96
+asp "Courier" h 20 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h 21 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h 22 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h 23 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h 24 w 0 tm 20 0 12 aspect 96 96
+asp "Courier" h 25 w 0 tm 25 0 15 aspect 120 120
+asp "Courier" h 26 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h 27 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h 28 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h 29 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h 30 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h 31 w 0 tm 26 0 16 aspect 192 192
+asp "Courier" h 32 w 0 tm 32 0 18 aspect 192 192
+asp "Courier" h 33 w 0 tm 32 0 18 aspect 192 192
+asp "Courier" h 34 w 0 tm 32 0 18 aspect 192 192
+asp "Courier" h 35 w 0 tm 32 0 18 aspect 192 192
+asp "Courier" h 36 w 0 tm 32 0 18 aspect 192 192
+asp "Courier" h 37 w 0 tm 32 0 18 aspect 192 192
+asp "Courier" h 38 w 0 tm 39 0 24 aspect 288 288
+asp "Courier" h 39 w 0 tm 39 0 24 aspect 288 288
+asp "Courier" h 40 w 0 tm 40 0 24 aspect 192 192
+asp "Courier" h 41 w 0 tm 40 0 24 aspect 192 192
+asp "Courier" h 42 w 0 tm 40 0 24 aspect 192 192
+asp "Courier" h 43 w 0 tm 40 0 24 aspect 192 192
+asp "Courier" h 44 w 0 tm 40 0 24 aspect 192 192
+asp "Courier" h 45 w 0 tm 40 0 24 aspect 192 192
+asp "Courier" h 46 w 0 tm 40 0 24 aspect 192 192
+asp "Courier" h 47 w 0 tm 48 0 27 aspect 288 288
+asp "Courier" h 48 w 0 tm 48 0 27 aspect 288 288
+asp "Courier" h 49 w 0 tm 48 0 27 aspect 288 288
+asp "Courier" h 50 w 0 tm 50 0 30 aspect 240 240
+asp "Courier" h 51 w 0 tm 50 0 30 aspect 240 240
+asp "Courier" h 52 w 0 tm 52 0 32 aspect 384 384
+asp "Courier" h 53 w 0 tm 52 0 32 aspect 384 384
+asp "Courier" h 54 w 0 tm 52 0 32 aspect 384 384
+asp "Courier" h 55 w 0 tm 52 0 32 aspect 384 384
+asp "Courier" h 56 w 0 tm 52 0 32 aspect 384 384
+asp "Courier" h 57 w 0 tm 52 0 32 aspect 384 384
+asp "Courier" h 58 w 0 tm 60 0 36 aspect 288 288
+asp "Courier" h 59 w 0 tm 60 0 36 aspect 288 288
+asp "Courier" h 60 w 0 tm 60 0 36 aspect 288 288
+asp "System" h -30 w 0 tm 32 6 14 aspect 192 192
+asp "System" h -29 w 0 tm 32 6 14 aspect 192 192
+asp "System" h -28 w 0 tm 32 6 14 aspect 192 192
+asp "System" h -27 w 0 tm 32 6 14 aspect 192 192
+asp "System" h -26 w 0 tm 32 6 14 aspect 192 192
+asp "System" h -25 w 0 tm 32 6 14 aspect 192 192
+asp "System" h -24 w 0 tm 32 6 14 aspect 192 192
+asp "System" h -23 w 0 tm 32 6 14 aspect 192 192
+asp "System" h -22 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -21 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -20 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -19 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -18 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -17 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -16 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -15 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -14 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -13 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -12 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -11 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -10 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -9 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -8 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -7 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -6 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -5 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -4 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -3 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -2 w 0 tm 16 3 7 aspect 96 96
+asp "System" h -1 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 0 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 1 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 2 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 3 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 4 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 5 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 6 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 7 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 8 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 9 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 10 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 11 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 12 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 13 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 14 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 15 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 16 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 17 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 18 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 19 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 20 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 21 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 22 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 23 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 24 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 25 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 26 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 27 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 28 w 0 tm 16 3 7 aspect 96 96
+asp "System" h 29 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 30 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 31 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 32 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 33 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 34 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 35 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 36 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 37 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 38 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 39 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 40 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 41 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 42 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 43 w 0 tm 32 6 14 aspect 192 192
+asp "System" h 44 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 45 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 46 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 47 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 48 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 49 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 50 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 51 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 52 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 53 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 54 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 55 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 56 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 57 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 58 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 59 w 0 tm 48 9 21 aspect 288 288
+asp "System" h 60 w 0 tm 64 12 28 aspect 384 384
+asp "Fixedsys" h -30 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h -29 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h -28 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h -27 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h -26 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h -25 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h -24 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h -23 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h -22 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h -21 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -20 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -19 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -18 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -17 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -16 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -15 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -14 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -13 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -12 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -11 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -10 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -9 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -8 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -7 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -6 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -5 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -4 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -3 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -2 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h -1 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 0 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 1 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 2 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 3 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 4 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 5 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 6 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 7 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 8 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 9 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 10 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 11 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 12 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 13 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 14 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 15 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 16 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 17 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 18 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 19 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 20 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 21 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 22 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 23 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 24 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 25 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 26 w 0 tm 15 3 8 aspect 96 96
+asp "Fixedsys" h 27 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 28 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 29 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 30 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 31 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 32 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 33 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 34 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 35 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 36 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 37 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 38 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 39 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 40 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 41 w 0 tm 30 6 16 aspect 192 192
+asp "Fixedsys" h 42 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 43 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 44 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 45 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 46 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 47 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 48 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 49 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 50 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 51 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 52 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 53 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 54 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 55 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 56 w 0 tm 45 9 24 aspect 288 288
+asp "Fixedsys" h 57 w 0 tm 60 12 32 aspect 384 384
+asp "Fixedsys" h 58 w 0 tm 60 12 32 aspect 384 384
+asp "Fixedsys" h 59 w 0 tm 60 12 32 aspect 384 384
+asp "Fixedsys" h 60 w 0 tm 60 12 32 aspect 384 384
+asp "Small Fonts" h -30 w 0 tm 36 6 15 aspect 360 360
+asp "Small Fonts" h -29 w 0 tm 32 4 16 aspect 384 384
+asp "Small Fonts" h -28 w 0 tm 32 4 16 aspect 384 384
+asp "Small Fonts" h -27 w 0 tm 33 6 15 aspect 288 288
+asp "Small Fonts" h -26 w 0 tm 30 6 12 aspect 288 288
+asp "Small Fonts" h -25 w 0 tm 30 6 12 aspect 288 288
+asp "Small Fonts" h -24 w 0 tm 30 6 12 aspect 288 288
+asp "Small Fonts" h -23 w 0 tm 26 4 12 aspect 240 240
+asp "Small Fonts" h -22 w 0 tm 26 4 12 aspect 240 240
+asp "Small Fonts" h -21 w 0 tm 24 3 12 aspect 288 288
+asp "Small Fonts" h -20 w 0 tm 24 4 10 aspect 240 240
+asp "Small Fonts" h -19 w 0 tm 22 4 10 aspect 192 192
+asp "Small Fonts" h -18 w 0 tm 22 4 10 aspect 192 192
+asp "Small Fonts" h -17 w 0 tm 20 4 8 aspect 192 192
+asp "Small Fonts" h -16 w 0 tm 20 4 8 aspect 192 192
+asp "Small Fonts" h -15 w 0 tm 16 2 8 aspect 192 192
+asp "Small Fonts" h -14 w 0 tm 16 2 8 aspect 192 192
+asp "Small Fonts" h -13 w 0 tm 13 2 6 aspect 120 120
+asp "Small Fonts" h -12 w 0 tm 13 2 6 aspect 120 120
+asp "Small Fonts" h -11 w 0 tm 13 2 6 aspect 120 120
+asp "Small Fonts" h -10 w 0 tm 12 2 5 aspect 120 120
+asp "Small Fonts" h -9 w 0 tm 11 2 5 aspect 96 96
+asp "Small Fonts" h -8 w 0 tm 10 2 4 aspect 96 96
+asp "Small Fonts" h -7 w 0 tm 8 1 4 aspect 96 96
+asp "Small Fonts" h -6 w 0 tm 6 1 3 aspect 96 96
+asp "Small Fonts" h -5 w 0 tm 6 1 3 aspect 96 96
+asp "Small Fonts" h -4 w 0 tm 5 1 3 aspect 96 96
+asp "Small Fonts" h -3 w 0 tm 3 0 1 aspect 96 96
+asp "Small Fonts" h -2 w 0 tm 3 0 1 aspect 96 96
+asp "Small Fonts" h -1 w 0 tm 3 0 1 aspect 96 96
+asp "Small Fonts" h 0 w 0 tm 16 2 8 aspect 192 192
+asp "Small Fonts" h 1 w 0 tm 3 0 1 aspect 96 96
+asp "Small Fonts" h 2 w 0 tm 3 0 1 aspect 96 96
+asp "Small Fonts" h 3 w 0 tm 3 0 1 aspect 96 96
+asp "Small Fonts" h 4 w 0 tm 3 0 1 aspect 96 96
+asp "Small Fonts" h 5 w 0 tm 5 1 3 aspect 96 96
+asp "Small Fonts" h 6 w 0 tm 6 1 3 aspect 96 96
+asp "Small Fonts" h 7 w 0 tm 6 1 3 aspect 96 96
+asp "Small Fonts" h 8 w 0 tm 8 1 4 aspect 96 96
+asp "Small Fonts" h 9 w 0 tm 8 1 4 aspect 96 96
+asp "Small Fonts" h 10 w 0 tm 10 2 4 aspect 96 96
+asp "Small Fonts" h 11 w 0 tm 11 2 5 aspect 96 96
+asp "Small Fonts" h 12 w 0 tm 12 2 5 aspect 120 120
+asp "Small Fonts" h 13 w 0 tm 13 2 6 aspect 120 120
+asp "Small Fonts" h 14 w 0 tm 13 2 6 aspect 120 120
+asp "Small Fonts" h 15 w 0 tm 13 2 6 aspect 120 120
+asp "Small Fonts" h 16 w 0 tm 16 2 8 aspect 192 192
+asp "Small Fonts" h 17 w 0 tm 16 2 8 aspect 192 192
+asp "Small Fonts" h 18 w 0 tm 18 3 9 aspect 288 288
+asp "Small Fonts" h 19 w 0 tm 18 3 9 aspect 288 288
+asp "Small Fonts" h 20 w 0 tm 20 4 8 aspect 192 192
+asp "Small Fonts" h 21 w 0 tm 20 4 8 aspect 192 192
+asp "Small Fonts" h 22 w 0 tm 22 4 10 aspect 192 192
+asp "Small Fonts" h 23 w 0 tm 22 4 10 aspect 192 192
+asp "Small Fonts" h 24 w 0 tm 24 4 10 aspect 240 240
+asp "Small Fonts" h 25 w 0 tm 24 4 10 aspect 240 240
+asp "Small Fonts" h 26 w 0 tm 26 4 12 aspect 240 240
+asp "Small Fonts" h 27 w 0 tm 26 4 12 aspect 240 240
+asp "Small Fonts" h 28 w 0 tm 26 4 12 aspect 240 240
+asp "Small Fonts" h 29 w 0 tm 26 4 12 aspect 240 240
+asp "Small Fonts" h 30 w 0 tm 30 6 12 aspect 288 288
+asp "Small Fonts" h 31 w 0 tm 30 6 12 aspect 288 288
+asp "Small Fonts" h 32 w 0 tm 32 4 16 aspect 384 384
+asp "Small Fonts" h 33 w 0 tm 33 6 15 aspect 288 288
+asp "Small Fonts" h 34 w 0 tm 33 6 15 aspect 288 288
+asp "Small Fonts" h 35 w 0 tm 33 6 15 aspect 288 288
+asp "Small Fonts" h 36 w 0 tm 36 6 15 aspect 360 360
+asp "Small Fonts" h 37 w 0 tm 36 6 15 aspect 360 360
+asp "Small Fonts" h 38 w 0 tm 36 6 15 aspect 360 360
+asp "Small Fonts" h 39 w 0 tm 39 6 18 aspect 360 360
+asp "Small Fonts" h 40 w 0 tm 40 8 16 aspect 384 384
+asp "Small Fonts" h 41 w 0 tm 40 8 16 aspect 384 384
+asp "Small Fonts" h 42 w 0 tm 40 8 16 aspect 384 384
+asp "Small Fonts" h 43 w 0 tm 40 8 16 aspect 384 384
+asp "Small Fonts" h 44 w 0 tm 44 8 20 aspect 384 384
+asp "Small Fonts" h 45 w 0 tm 44 8 20 aspect 384 384
+asp "Small Fonts" h 46 w 0 tm 44 8 20 aspect 384 384
+asp "Small Fonts" h 47 w 0 tm 44 8 20 aspect 384 384
+asp "Small Fonts" h 48 w 0 tm 48 8 20 aspect 480 480
+asp "Small Fonts" h 49 w 0 tm 48 8 20 aspect 480 480
+asp "Small Fonts" h 50 w 0 tm 50 10 20 aspect 480 480
+asp "Small Fonts" h 51 w 0 tm 50 10 20 aspect 480 480
+asp "Small Fonts" h 52 w 0 tm 52 8 24 aspect 480 480
+asp "Small Fonts" h 53 w 0 tm 52 8 24 aspect 480 480
+asp "Small Fonts" h 54 w 0 tm 52 8 24 aspect 480 480
+asp "Small Fonts" h 55 w 0 tm 55 10 25 aspect 480 480
+asp "Small Fonts" h 56 w 0 tm 55 10 25 aspect 480 480
+asp "Small Fonts" h 57 w 0 tm 55 10 25 aspect 480 480
+asp "Small Fonts" h 58 w 0 tm 55 10 25 aspect 480 480
+asp "Small Fonts" h 59 w 0 tm 55 10 25 aspect 480 480
+asp "Small Fonts" h 60 w 0 tm 60 10 25 aspect 600 600
+asp "Small Fonts" h 10 w 1 tm 10 2 4 aspect 96 96
+asp "Small Fonts" h 32 w 1 tm 30 6 4 aspect 288 96
+asp "Small Fonts" h 10 w 2 tm 10 2 4 aspect 96 96
+asp "Small Fonts" h 32 w 2 tm 30 6 4 aspect 288 96
+asp "Small Fonts" h 10 w 3 tm 10 2 4 aspect 96 96
+asp "Small Fonts" h 32 w 3 tm 30 6 4 aspect 288 96
+asp "Small Fonts" h 10 w 4 tm 10 2 4 aspect 96 96
+asp "Small Fonts" h 32 w 4 tm 30 6 4 aspect 288 96
+asp "Small Fonts" h 10 w 5 tm 10 2 5 aspect 120 120
+asp "Small Fonts" h 32 w 5 tm 30 6 5 aspect 360 120
+asp "Small Fonts" h 10 w 6 tm 10 2 5 aspect 120 120
+asp "Small Fonts" h 32 w 6 tm 32 4 8 aspect 384 192
+asp "Small Fonts" h 10 w 7 tm 10 2 5 aspect 120 120
+asp "Small Fonts" h 32 w 7 tm 32 4 8 aspect 384 192
+asp "Small Fonts" h 10 w 8 tm 10 2 9 aspect 192 288
+asp "Small Fonts" h 32 w 8 tm 32 4 8 aspect 384 192
+asp "Small Fonts" h 10 w 9 tm 10 2 9 aspect 192 288
+asp "Small Fonts" h 32 w 9 tm 32 4 8 aspect 384 192
+asp "Small Fonts" h 10 w 10 tm 10 2 9 aspect 192 288
+asp "Small Fonts" h 32 w 10 tm 30 6 12 aspect 288 288
+asp "Small Fonts" h 10 w 11 tm 10 2 10 aspect 120 240
+asp "Small Fonts" h 32 w 11 tm 30 6 12 aspect 288 288
+asp "Small Fonts" h 10 w 12 tm 10 2 12 aspect 192 384
+asp "Small Fonts" h 32 w 12 tm 30 6 12 aspect 288 288
+asp "Small Fonts" h 10 w 13 tm 10 2 12 aspect 192 384
+asp "Small Fonts" h 32 w 13 tm 30 6 12 aspect 288 288
+asp "Small Fonts" h 10 w 14 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 14 tm 32 4 16 aspect 384 384
+asp "Small Fonts" h 10 w 15 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 15 tm 32 4 16 aspect 384 384
+asp "Small Fonts" h 10 w 16 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 16 tm 32 4 16 aspect 384 384
+asp "Small Fonts" h 10 w 17 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 17 tm 32 4 16 aspect 384 384
+asp "Small Fonts" h 10 w 18 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 18 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 19 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 19 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 20 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 20 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 21 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 21 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 22 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 22 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 23 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 23 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 24 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 24 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 25 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 25 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 26 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 26 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 27 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 27 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 28 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 28 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 29 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 29 tm 32 4 20 aspect 384 480
+asp "Small Fonts" h 10 w 30 tm 10 2 15 aspect 192 480
+asp "Small Fonts" h 32 w 30 tm 32 4 20 aspect 384 480
+ansi "MS Sans Serif" h -13 w 1 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 2 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 3 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 4 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 5 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 6 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 7 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 8 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 9 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 10 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 11 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 12 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 13 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 14 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 15 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 16 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 17 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 18 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 19 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 20 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 21 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 22 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 23 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 24 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 25 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 26 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 27 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 28 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 29 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h -13 w 30 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 1 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 2 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 3 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 4 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 5 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 6 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 7 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 8 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 9 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 10 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 11 tm 13 2 10 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 12 tm 13 2 10 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 13 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 14 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 15 tm 13 2 15 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 16 tm 13 2 15 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 17 tm 13 2 15 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 18 tm 13 2 20 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 19 tm 13 2 20 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 20 tm 13 2 20 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 21 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 22 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 23 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 24 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 25 tm 13 2 25 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 26 tm 13 2 25 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 27 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 28 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 29 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h 10 w 30 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 1 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 2 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 3 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 4 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 5 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 6 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 7 tm 13 2 5 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 8 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 9 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 10 tm 16 3 7 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 11 tm 13 2 10 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 12 tm 13 2 10 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 13 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 14 tm 16 3 14 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 15 tm 13 2 15 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 16 tm 13 2 15 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 17 tm 13 2 15 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 18 tm 13 2 20 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 19 tm 13 2 20 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 20 tm 13 2 20 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 21 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 22 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 23 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 24 tm 16 3 21 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 25 tm 13 2 25 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 26 tm 13 2 25 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 27 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 28 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 29 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h 12 w 30 tm 16 3 28 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 1 tm 25 5 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 2 tm 25 5 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 3 tm 25 5 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 4 tm 25 5 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 5 tm 25 5 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 6 tm 25 5 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 7 tm 25 5 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 8 tm 26 4 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 9 tm 26 4 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 10 tm 26 4 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 11 tm 26 4 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 12 tm 26 4 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 13 tm 25 5 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 14 tm 25 5 10 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 15 tm 26 4 15 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 16 tm 26 4 15 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 17 tm 26 4 15 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 18 tm 26 4 20 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 19 tm 26 4 20 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 20 tm 26 4 20 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 21 tm 26 4 20 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 22 tm 26 4 20 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 23 tm 25 5 20 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 24 tm 25 5 20 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 25 tm 26 4 25 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 26 tm 26 4 25 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 27 tm 26 4 25 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 28 tm 26 4 25 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 29 tm 26 4 25 weight 400 charset 0
+ansi "MS Sans Serif" h 26 w 30 tm 26 4 25 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 1 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 2 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 3 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 4 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 5 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 6 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 7 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 8 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 9 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 10 tm 29 5 12 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 11 tm 32 6 14 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 12 tm 32 6 14 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 13 tm 32 6 14 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 14 tm 32 6 14 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 15 tm 32 6 14 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 16 tm 32 6 14 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 17 tm 32 6 14 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 18 tm 32 6 21 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 19 tm 32 6 21 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 20 tm 32 6 21 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 21 tm 32 6 21 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 22 tm 32 6 21 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 23 tm 32 6 21 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 24 tm 32 6 21 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 25 tm 32 6 28 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 26 tm 32 6 28 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 27 tm 32 6 28 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 28 tm 32 6 28 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 29 tm 32 6 28 weight 400 charset 0
+ansi "MS Sans Serif" h 32 w 30 tm 32 6 28 weight 400 charset 0
+ansi "Small Fonts" h -13 w 1 tm 13 2 6 weight 400 charset 0
+ansi "Small Fonts" h -13 w 2 tm 13 2 6 weight 400 charset 0
+ansi "Small Fonts" h -13 w 3 tm 13 2 6 weight 400 charset 0
+ansi "Small Fonts" h -13 w 4 tm 13 2 6 weight 400 charset 0
+ansi "Small Fonts" h -13 w 5 tm 13 2 6 weight 400 charset 0
+ansi "Small Fonts" h -13 w 6 tm 13 2 6 weight 400 charset 0
+ansi "Small Fonts" h -13 w 7 tm 13 2 6 weight 400 charset 0
+ansi "Small Fonts" h -13 w 8 tm 13 2 6 weight 400 charset 0
+ansi "Small Fonts" h -13 w 9 tm 16 2 8 weight 400 charset 0
+ansi "Small Fonts" h -13 w 10 tm 12 2 9 weight 400 charset 0
+ansi "Small Fonts" h -13 w 11 tm 13 2 12 weight 400 charset 0
+ansi "Small Fonts" h -13 w 12 tm 13 2 12 weight 400 charset 0
+ansi "Small Fonts" h -13 w 13 tm 13 2 12 weight 400 charset 0
+ansi "Small Fonts" h -13 w 14 tm 13 2 12 weight 400 charset 0
+ansi "Small Fonts" h -13 w 15 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h -13 w 16 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h -13 w 17 tm 13 2 18 weight 400 charset 0
+ansi "Small Fonts" h -13 w 18 tm 13 2 18 weight 400 charset 0
+ansi "Small Fonts" h -13 w 19 tm 13 2 18 weight 400 charset 0
+ansi "Small Fonts" h -13 w 20 tm 13 2 18 weight 400 charset 0
+ansi "Small Fonts" h -13 w 21 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h -13 w 22 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h -13 w 23 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h -13 w 24 tm 13 2 24 weight 400 charset 0
+ansi "Small Fonts" h -13 w 25 tm 13 2 24 weight 400 charset 0
+ansi "Small Fonts" h -13 w 26 tm 13 2 24 weight 400 charset 0
+ansi "Small Fonts" h -13 w 27 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h -13 w 28 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h -13 w 29 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h -13 w 30 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 1 tm 10 2 4 weight 400 charset 0
+ansi "Small Fonts" h 10 w 2 tm 10 2 4 weight 400 charset 0
+ansi "Small Fonts" h 10 w 3 tm 10 2 4 weight 400 charset 0
+ansi "Small Fonts" h 10 w 4 tm 10 2 4 weight 400 charset 0
+ansi "Small Fonts" h 10 w 5 tm 10 2 5 weight 400 charset 0
+ansi "Small Fonts" h 10 w 6 tm 10 2 5 weight 400 charset 0
+ansi "Small Fonts" h 10 w 7 tm 10 2 5 weight 400 charset 0
+ansi "Small Fonts" h 10 w 8 tm 10 2 9 weight 400 charset 0
+ansi "Small Fonts" h 10 w 9 tm 10 2 9 weight 400 charset 0
+ansi "Small Fonts" h 10 w 10 tm 10 2 9 weight 400 charset 0
+ansi "Small Fonts" h 10 w 11 tm 10 2 10 weight 400 charset 0
+ansi "Small Fonts" h 10 w 12 tm 10 2 12 weight 400 charset 0
+ansi "Small Fonts" h 10 w 13 tm 10 2 12 weight 400 charset 0
+ansi "Small Fonts" h 10 w 14 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 15 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 16 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 17 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 18 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 19 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 20 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 21 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 22 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 23 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 24 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 25 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 26 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 27 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 28 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 29 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 10 w 30 tm 10 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 1 tm 12 2 5 weight 400 charset 0
+ansi "Small Fonts" h 12 w 2 tm 12 2 5 weight 400 charset 0
+ansi "Small Fonts" h 12 w 3 tm 12 2 5 weight 400 charset 0
+ansi "Small Fonts" h 12 w 4 tm 12 2 5 weight 400 charset 0
+ansi "Small Fonts" h 12 w 5 tm 12 2 5 weight 400 charset 0
+ansi "Small Fonts" h 12 w 6 tm 12 2 5 weight 400 charset 0
+ansi "Small Fonts" h 12 w 7 tm 12 2 5 weight 400 charset 0
+ansi "Small Fonts" h 12 w 8 tm 12 2 9 weight 400 charset 0
+ansi "Small Fonts" h 12 w 9 tm 12 2 9 weight 400 charset 0
+ansi "Small Fonts" h 12 w 10 tm 12 2 9 weight 400 charset 0
+ansi "Small Fonts" h 12 w 11 tm 12 2 10 weight 400 charset 0
+ansi "Small Fonts" h 12 w 12 tm 12 2 12 weight 400 charset 0
+ansi "Small Fonts" h 12 w 13 tm 12 2 12 weight 400 charset 0
+ansi "Small Fonts" h 12 w 14 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 15 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 16 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 17 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 18 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 19 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 20 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 21 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 22 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 23 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 24 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 25 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 26 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 27 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 28 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 29 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 12 w 30 tm 12 2 15 weight 400 charset 0
+ansi "Small Fonts" h 26 w 1 tm 26 4 6 weight 400 charset 0
+ansi "Small Fonts" h 26 w 2 tm 26 4 6 weight 400 charset 0
+ansi "Small Fonts" h 26 w 3 tm 26 4 6 weight 400 charset 0
+ansi "Small Fonts" h 26 w 4 tm 26 4 6 weight 400 charset 0
+ansi "Small Fonts" h 26 w 5 tm 26 4 6 weight 400 charset 0
+ansi "Small Fonts" h 26 w 6 tm 26 4 6 weight 400 charset 0
+ansi "Small Fonts" h 26 w 7 tm 26 4 6 weight 400 charset 0
+ansi "Small Fonts" h 26 w 8 tm 24 4 10 weight 400 charset 0
+ansi "Small Fonts" h 26 w 9 tm 26 4 12 weight 400 charset 0
+ansi "Small Fonts" h 26 w 10 tm 26 4 12 weight 400 charset 0
+ansi "Small Fonts" h 26 w 11 tm 26 4 12 weight 400 charset 0
+ansi "Small Fonts" h 26 w 12 tm 26 4 12 weight 400 charset 0
+ansi "Small Fonts" h 26 w 13 tm 26 4 12 weight 400 charset 0
+ansi "Small Fonts" h 26 w 14 tm 26 4 12 weight 400 charset 0
+ansi "Small Fonts" h 26 w 15 tm 26 4 18 weight 400 charset 0
+ansi "Small Fonts" h 26 w 16 tm 26 4 18 weight 400 charset 0
+ansi "Small Fonts" h 26 w 17 tm 26 4 18 weight 400 charset 0
+ansi "Small Fonts" h 26 w 18 tm 26 4 18 weight 400 charset 0
+ansi "Small Fonts" h 26 w 19 tm 26 4 18 weight 400 charset 0
+ansi "Small Fonts" h 26 w 20 tm 26 4 18 weight 400 charset 0
+ansi "Small Fonts" h 26 w 21 tm 26 4 24 weight 400 charset 0
+ansi "Small Fonts" h 26 w 22 tm 26 4 24 weight 400 charset 0
+ansi "Small Fonts" h 26 w 23 tm 26 4 24 weight 400 charset 0
+ansi "Small Fonts" h 26 w 24 tm 26 4 24 weight 400 charset 0
+ansi "Small Fonts" h 26 w 25 tm 26 4 24 weight 400 charset 0
+ansi "Small Fonts" h 26 w 26 tm 26 4 24 weight 400 charset 0
+ansi "Small Fonts" h 26 w 27 tm 26 4 30 weight 400 charset 0
+ansi "Small Fonts" h 26 w 28 tm 26 4 30 weight 400 charset 0
+ansi "Small Fonts" h 26 w 29 tm 26 4 30 weight 400 charset 0
+ansi "Small Fonts" h 26 w 30 tm 26 4 30 weight 400 charset 0
+ansi "Small Fonts" h 32 w 1 tm 30 6 4 weight 400 charset 0
+ansi "Small Fonts" h 32 w 2 tm 30 6 4 weight 400 charset 0
+ansi "Small Fonts" h 32 w 3 tm 30 6 4 weight 400 charset 0
+ansi "Small Fonts" h 32 w 4 tm 30 6 4 weight 400 charset 0
+ansi "Small Fonts" h 32 w 5 tm 30 6 5 weight 400 charset 0
+ansi "Small Fonts" h 32 w 6 tm 32 4 8 weight 400 charset 0
+ansi "Small Fonts" h 32 w 7 tm 32 4 8 weight 400 charset 0
+ansi "Small Fonts" h 32 w 8 tm 32 4 8 weight 400 charset 0
+ansi "Small Fonts" h 32 w 9 tm 32 4 8 weight 400 charset 0
+ansi "Small Fonts" h 32 w 10 tm 30 6 12 weight 400 charset 0
+ansi "Small Fonts" h 32 w 11 tm 30 6 12 weight 400 charset 0
+ansi "Small Fonts" h 32 w 12 tm 30 6 12 weight 400 charset 0
+ansi "Small Fonts" h 32 w 13 tm 30 6 12 weight 400 charset 0
+ansi "Small Fonts" h 32 w 14 tm 32 4 16 weight 400 charset 0
+ansi "Small Fonts" h 32 w 15 tm 32 4 16 weight 400 charset 0
+ansi "Small Fonts" h 32 w 16 tm 32 4 16 weight 400 charset 0
+ansi "Small Fonts" h 32 w 17 tm 32 4 16 weight 400 charset 0
+ansi "Small Fonts" h 32 w 18 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 19 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 20 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 21 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 22 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 23 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 24 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 25 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 26 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 27 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 28 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 29 tm 32 4 20 weight 400 charset 0
+ansi "Small Fonts" h 32 w 30 tm 32 4 20 weight 400 charset 0

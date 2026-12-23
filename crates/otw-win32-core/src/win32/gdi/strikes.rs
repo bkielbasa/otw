@@ -22,15 +22,25 @@
 //! | with a width, each pixel the average is short of it | 5 |
 //! | with a width, an average over it | 6, and 4 each pixel |
 //! | with a width, a stretch along not the stretch up | 44, and 10 each time more or less |
+//! | with a width, a strike of fewer than 6 rows | 60 |
 //!
 //! and the cheapest is the font, the first of equals (strikes from the
 //! smallest, then the fewest times up). A negative height is an em: the
 //! height a candidate is held to is the em at its cell's proportion,
 //! em x cell / (cell - internal leading). This gives all but 24 of the
-//! 966 lines with no width of the six faces it covers and 2135 of the
+//! 966 lines with no width of the six faces it covers and 2166 of the
 //! 2430 with one (`raster_tests.rs`, #1473); Terminal's strikes are its
 //! own (#1455) and it is not here. PROOF_QUALITY is never stretched
 //! (`LogFont::stretch`).
+//!
+//! (#1473: Windows' own penalty weights for Windows 3.x, Microsoft's
+//! "Windows Font Mapping" (Ron Gery, 1992), Table 1, with the stretch
+//! along the nearest multiple, give 2281 of the 2430 but lose 84 these
+//! costs give, and refitted at most about 2385, still losing 15 or more;
+//! the cost of a strike under 6 rows is the one change found that gains
+//! lines and loses none. Each face's strikes are those EnumFontFamiliesEx
+//! gives, some of them in both a 96 and a 120 dpi file:
+//! `testdata/fon1473-windows.txt`.)
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -117,6 +127,10 @@ const WIDER: f64 = 6.0;
 const WIDER_EACH: f64 = 4.0;
 const UNEVEN_TO_WIDTH: f64 = 44.0;
 const UNEVEN_EACH: f64 = 10.0;
+/// With a width asked, what a strike of fewer than `TINY_ROWS` rows (Small
+/// Fonts' 3 and 5) costs more (#1473).
+const TINY: f64 = 60.0;
+const TINY_ROWS: i32 = 6;
 
 /// The most times Windows stretches a strike up the page and along it.
 const MOST_UP: i32 = 8;
@@ -148,6 +162,9 @@ pub fn pick(strikes: &[Strike], height: i32, width: i32) -> Stretch {
                 cost += if average <= width { NARROWER * f64::from(width - average) } else { WIDER + WIDER_EACH * f64::from(average - width) };
                 if along != up {
                     cost += UNEVEN_TO_WIDTH + UNEVEN_EACH * f64::from((along - up).abs());
+                }
+                if strike.cell < TINY_ROWS {
+                    cost += TINY;
                 }
             }
             if best.is_none_or(|(least, _)| cost < least - 1e-9) {

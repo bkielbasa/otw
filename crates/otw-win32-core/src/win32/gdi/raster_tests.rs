@@ -488,7 +488,7 @@ const WIDTHS: &str = include_str!("testdata/wid1269-windows.txt");
 /// along. With no width all but 24 of 966 (Courier past 57 and at -58,
 /// fixed pitch, #1455; MS Serif at 91 and -59, the System font at 92 and
 /// 13 of Small Fonts, whose strikes under 8 are its own); with a width
-/// 2135 of 2430, the rest counted (#1473).
+/// 2166 of 2430, the rest counted (#1473).
 #[test]
 fn the_mapper_stretches_the_strike_windows_stretches() {
     let (mut checked, mut wrong) = ([0; 2], [Vec::new(), Vec::new()]);
@@ -504,7 +504,7 @@ fn the_mapper_stretches_the_strike_windows_stretches() {
     assert_eq!(checked, [6 * 161, 6 * 80 + 5 * 390]);
     // (With a width most are Small Fonts', none the System font's or
     // Fixedsys'.)
-    assert_eq!([wrong[0].len(), wrong[1].len()], [24, 295], "{wrong:?}");
+    assert_eq!([wrong[0].len(), wrong[1].len()], [24, 264], "{wrong:?}");
     assert!(wrong[1].iter().all(|w| !w.starts_with("System") && !w.starts_with("Fixedsys")), "{wrong:?}");
     assert!(wrong[1].iter().filter(|w| w.starts_with("Small Fonts")).count() > 150);
     assert!(wrong[0].iter().all(|w| w.starts_with("Courier") || w.starts_with("Small Fonts") || w.starts_with("MS Serif") || w == "System 92 0"), "{wrong:?}");
@@ -527,6 +527,51 @@ fn the_mapper_stretches_the_strike_windows_stretches() {
     // at 91 the cell of 29 three times, not 13 seven times up (a `pick`
     // line: tmHeight 87, internal leading 15).
     assert_eq!([at(-104, 0), at(91, 0)], [(25, 5, 5), (29, 3, 3)]);
+}
+
+/// With a width, a Small Fonts strike of fewer than 6 rows (3 and 5) costs
+/// more (#1473): at 26 and widths 15 to 28 Windows gives the cell of 13
+/// twice up, not the cell of 5 five times, and with no height a width of
+/// 10 to 15 the cell of 8 twice up (wid1269-windows.txt, hfont1255-
+/// windows.txt). With no width nothing changes: 15 is still the cell of 5
+/// three times (one of the 30 lines counted above), 25 five times, 5 the
+/// cell of 5 and -6 the cell of 3 twice.
+#[test]
+fn a_width_passes_over_small_fonts_smallest_strikes() {
+    let small = strikes::strikes("Small Fonts").unwrap();
+    let at = |h, w| {
+        let s = strikes::pick(small, h, w);
+        (s.strike.cell, s.along, s.up)
+    };
+    assert_eq!([at(26, 15), at(26, 21), at(26, 28)], [(13, 3, 2), (13, 4, 2), (13, 5, 2)]);
+    assert_eq!([at(0, 10), at(0, 14), at(16, 15)], [(8, 3, 2), (8, 4, 2), (8, 4, 2)]);
+    assert_eq!([at(15, 0), at(25, 0), at(5, 0), at(-6, 0), at(3, 0)], [(5, 3, 3), (5, 5, 5), (5, 1, 1), (3, 2, 2), (3, 1, 1)]);
+}
+
+const ENUMERATED: &str = include_str!("testdata/fon1473-windows.txt");
+
+/// Each face's strikes in `strikes.rs` are the fonts EnumFontFamiliesExW
+/// gives for it on Windows (hfont1255.c round fon1473, run 51202673563,
+/// Server 2025 and 2022 the same): cell, internal leading and average
+/// width, those of the 96 and the 120 dpi file that are alike once.
+#[test]
+fn the_strikes_are_the_fonts_windows_enumerates() {
+    let mut enumerated: Vec<(String, strikes::Strike)> = Vec::new();
+    for line in ENUMERATED.lines().filter(|l| l.starts_with("enum \"")) {
+        let (face, rest) = line["enum \"".len()..].split_once('"').unwrap();
+        let n = numbers(&rest.replace("type", "").replace("tm", "").replace("aspect", ""));
+        let strike = strikes::Strike { cell: n[1], internal: n[2], average: n[3] };
+        if !enumerated.contains(&(face.to_string(), strike)) {
+            enumerated.push((face.to_string(), strike));
+        }
+    }
+    for face in ["MS Sans Serif", "MS Serif", "Courier", "System", "Fixedsys", "Small Fonts"] {
+        let mut windows: Vec<_> = enumerated.iter().filter(|(f, _)| f == face).map(|(_, s)| (s.cell, s.internal, s.average)).collect();
+        windows.sort();
+        let ours: Vec<_> = strikes::strikes(face).unwrap().iter().map(|s| (s.cell, s.internal, s.average)).collect();
+        assert_eq!(ours, windows, "{face}");
+    }
+    assert_eq!(enumerated.len(), 10 + 13 + 4 + 1 + 1 + 9);
 }
 
 /// OTW's MM_TEXT TEXTMETRIC is Windows' `pick` line wherever the mapper

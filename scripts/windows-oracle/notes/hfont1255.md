@@ -1,11 +1,12 @@
 ---
 program: hfont1255.c
-issues: [1255, 1269, 1476]
-prints: "for the seven raster fonts, the TEXTMETRIC each height and width selects in MM_TEXT (and, run as `hfont1255.exe str1269`, stretched fonts' styles and ink, #1269; as `hfont1255.exe ita1476`, bold and italic raster fonts' TEXTMETRIC, extents, ABC widths, backgrounds and glyph ink, #1476), then in fourteen mapping modes and world transforms TEXTMETRIC, the extent, GetCharWidth32, GetTextFace and the device ink of a drawn string"
+issues: [1255, 1269, 1476, 1473]
+prints: "for the seven raster fonts, the TEXTMETRIC each height and width selects in MM_TEXT (and, run as `hfont1255.exe str1269`, stretched fonts' styles and ink, #1269; as `hfont1255.exe ita1476`, bold and italic raster fonts' TEXTMETRIC, extents, ABC widths, backgrounds and glyph ink, #1476; as `hfont1255.exe fon1473`, the fonts each raster face enumerates with their digitized aspect and the aspect of the fonts heights select, #1473), then in fourteen mapping modes and world transforms TEXTMETRIC, the extent, GetCharWidth32, GetTextFace and the device ink of a drawn string"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1255-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/str1269-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/ita1476-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/fon1473-windows.txt
 ---
 
 # hfont1255: `hfont1255.c`
@@ -130,3 +131,38 @@ italic, italic underlined and italic struck out.
   as wide, moved right by half the strike's rows (before a stretch) from
   it to the ascent: MS Sans Serif 13's on row 8 one, 16's on row 9 two,
   Courier 13's on row 7 two, the same stretched.
+
+## Round `fon1473` (#1473)
+
+`hfont1255.exe fon1473` (`enum`, `asp` and `ansi` lines, described in the
+source), run 51202673563 (2026-12-23, Server 2025 and 2022 the same, a
+workflow with this step alone on branch `ci-1473`), kept as
+`fon1473-windows.txt` and replayed by `gdi/raster_tests.rs`.
+
+- EnumFontFamiliesExW gives each raster face's strikes from a 96 dpi and
+  a 120 dpi file (tmDigitizedAspectX and Y 96 or 120): MS Sans Serif 13
+  16 20 24 29 37 at 96, 16 20 25 29 36 46 at 120; MS Serif 13 16 19 21 27
+  35 (and 10, 11) at 96, 16 20 23 27 33 43 at 120; Courier 13 16 20 at
+  96, 16 20 25 at 120; System 16 (weight 700) and Fixedsys 15 at 96;
+  Small Fonts 3 5 6 8 10 11 at 96, 3 6 8 10 12 13 at 120 (its 10s are 4
+  and 5 wide, one in each file). Merged where alike they are exactly
+  `strikes.rs`'s table.
+- A stretched font's digitized aspect is its file's times the stretch
+  along (X) and up (Y): MS Sans Serif's 16 twice is 192 192, Small Fonts'
+  8 five times along and four up 480 384. OTW gives 96 96 always (#1494).
+- Asked ANSI_CHARSET instead of DEFAULT_CHARSET, MS Sans Serif and Small
+  Fonts at -13, 10, 12, 26 and 32 with widths 1 to 30 select what they
+  select in round wid1269, all 300.
+
+What the mapper does with a width (`strikes.rs`): the stretch along is
+always the multiple of the strike's average nearest the width (1 to 5),
+in all 2430 lines. Windows 3.x's penalty weights (Microsoft, "Windows
+Font Mapping", Ron Gery, 1992, Table 1: height over 600 and 150 a pixel,
+under 150 a pixel, width 50 a pixel, a stretch 50, 20 x (the multiples up
+and along), an uneven stretch 4 x 100 x the larger over the smaller
+multiple) give 2281 of the 2430 lines but lose 84 that OTW's fitted costs
+give; refitted (and with a cost for Small Fonts' strikes under 6 rows)
+they reach about 2385 and still lose 15 or more. A cost per strike, per
+file (96 or 120 dpi) or per direction of an uneven stretch did not do
+better. Kept: OTW's costs and 60 for a strike under 6 rows with a width,
+2166 of 2430 (264 left, #1473), none lost.

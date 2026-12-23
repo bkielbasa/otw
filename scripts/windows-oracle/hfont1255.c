@@ -117,6 +117,7 @@ static void line(HDC dc, const char *mode, const wchar_t *face, int height, int 
 static void str1269(HDC dc);
 static void wid1269(HDC dc);
 static void ita1476(HDC dc);
+static void fon1473(HDC dc);
 
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
@@ -142,6 +143,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && strcmp(argv[1], "ita1476") == 0) {
         ita1476(dc);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "fon1473") == 0) {
+        fon1473(dc);
         return 0;
     }
 
@@ -458,4 +463,69 @@ static void ita1476(HDC dc) {
             DeleteObject(f);
         }
     }
+}
+
+/* Round fon1473 (#1473): what the mapper may weigh besides the height and
+ * width, run as `hfont1255.exe fon1473`:
+ *
+ *   enum "FACE" type T tm HEIGHT INTERNAL AVERAGE MAX WEIGHT ITALIC
+ *        CHARSET PITCH aspect X Y
+ *       (each font EnumFontFamiliesExW gives for the face, DEFAULT_CHARSET;
+ *        T the FontType bits; aspect tmDigitizedAspectX and Y)
+ *   asp "FACE" h H w W tm HEIGHT INTERNAL AVERAGE aspect X Y
+ *       (the font a height selects, w 0, and for Small Fonts widths 1 to
+ *        30 at heights 10 and 32, with its TEXTMETRIC's aspect)
+ *   ansi "FACE" h H w W tm HEIGHT INTERNAL AVERAGE weight W charset C
+ *       (as `pick`, asked ANSI_CHARSET instead of DEFAULT_CHARSET)
+ */
+static int CALLBACK fon1473_enum(const LOGFONTW *lf, const TEXTMETRICW *tm, DWORD type, LPARAM face) {
+    (void)lf;
+    printf("enum \"%ls\" type %lu tm %ld %ld %ld %ld %ld %d %d %d aspect %ld %ld\n", (const wchar_t *)face, type, tm->tmHeight, tm->tmInternalLeading,
+           tm->tmAveCharWidth, tm->tmMaxCharWidth, tm->tmWeight, tm->tmItalic, tm->tmCharSet, tm->tmPitchAndFamily, tm->tmDigitizedAspectX,
+           tm->tmDigitizedAspectY);
+    return 1;
+}
+
+static void fon1473_asp(HDC dc, const wchar_t *face, int h, int w) {
+    HGDIOBJ old = SelectObject(dc, make(face, h, w));
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    printf("asp \"%ls\" h %d w %d tm %ld %ld %ld aspect %ld %ld\n", face, h, w, tm.tmHeight, tm.tmInternalLeading, tm.tmAveCharWidth,
+           tm.tmDigitizedAspectX, tm.tmDigitizedAspectY);
+    DeleteObject(SelectObject(dc, old));
+}
+
+static void fon1473(HDC dc) {
+    static const wchar_t *AFACES[] = {L"MS Sans Serif", L"MS Serif", L"Courier", L"System", L"Fixedsys", L"Small Fonts"};
+    static const int AHEIGHTS[] = {-13, 10, 12, 26, 32};
+    SetMapMode(dc, MM_TEXT);
+    for (int f = 0; f < (int)(sizeof AFACES / sizeof AFACES[0]); f++) {
+        LOGFONTW lf = {0};
+        lf.lfCharSet = DEFAULT_CHARSET;
+        wcscpy(lf.lfFaceName, AFACES[f]);
+        EnumFontFamiliesExW(dc, &lf, fon1473_enum, (LPARAM)AFACES[f], 0);
+    }
+    for (int f = 0; f < (int)(sizeof AFACES / sizeof AFACES[0]); f++)
+        for (int h = -30; h <= 60; h++)
+            fon1473_asp(dc, AFACES[f], h, 0);
+    for (int w = 1; w <= 30; w++) {
+        fon1473_asp(dc, L"Small Fonts", 10, w);
+        fon1473_asp(dc, L"Small Fonts", 32, w);
+    }
+    for (int f = 0; f < (int)(sizeof AFACES / sizeof AFACES[0]); f += 5)
+        for (int k = 0; k < (int)(sizeof AHEIGHTS / sizeof AHEIGHTS[0]); k++)
+            for (int w = 1; w <= 30; w++) {
+                LOGFONTW lf = {0};
+                lf.lfHeight = AHEIGHTS[k];
+                lf.lfWidth = w;
+                lf.lfWeight = 400;
+                lf.lfCharSet = ANSI_CHARSET;
+                wcscpy(lf.lfFaceName, AFACES[f]);
+                HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+                TEXTMETRICW tm;
+                GetTextMetricsW(dc, &tm);
+                printf("ansi \"%ls\" h %d w %d tm %ld %ld %ld weight %ld charset %d\n", AFACES[f], AHEIGHTS[k], w, tm.tmHeight, tm.tmInternalLeading,
+                       tm.tmAveCharWidth, tm.tmWeight, tm.tmCharSet);
+                DeleteObject(SelectObject(dc, old));
+            }
 }
