@@ -511,3 +511,54 @@ fn a_batch_files_and_a_paths_word_end_at_a_slash() {
         windows("slash-word-call").into_iter().chain(windows("slash-word-path")).filter(|l| !l.starts_with("el=")).collect();
     assert_eq!(printed, expected);
 }
+
+#[test]
+fn the_drives_folders_are_inherited_kept_and_handed_on() {
+    // #1619, drive-dirs: a cmd started with `=C:=C:\Windows` keeps it
+    // (`%=C:%`, `C:`, its own cmds), `cd C:\Users` on D: changes C:'s,
+    // a folder gone is its drive's root, a drive with none expands to
+    // nothing. Left out: `%=ExitCode%` (#1659).
+    let mut host = MemoryHost::new();
+    host.mkdir("C:\\Windows");
+    host.mkdir("C:\\Users");
+    host.env.push(("=C:".into(), "C:\\Windows".into()));
+    let lines = "cd /d \"%~dp0work1621\"
+if exist gone1619 rd gone1619
+echo [%=C:%] [%=Q:%]
+cd /d C:\\Windows
+cd /d \"%~dp0work1621\"
+echo [%=C:%] [%=D:%]
+cmd /c echo [%%=C:%%] [%%=D:%%]
+cmd /c \"C: & cd\"
+cd C:\\Users
+cd
+echo [%=C:%]
+cmd /c \"cd C:\"
+cmd /c cmd /c \"C: & cd\"
+C:
+cd
+D:
+cd
+md gone1619
+cd gone1619
+C:
+rd \"%~dp0work1621\\gone1619\"
+D:
+cd
+echo [%=D:%]
+cd /d \"%~dp0work1621\"
+C:
+md C:\\gone1619b
+cd C:\\gone1619b
+cd /d \"%~dp0work1621\"
+rd C:\\gone1619b
+cmd /c \"C: & cd\"
+cd /d \"%~dp0work1621\"
+Q:
+echo el=%errorlevel%
+set | findstr /b \"=\"";
+    let printed = batch_in_run(&mut host, lines);
+    let mut expected = windows("drive-dirs");
+    assert_eq!(expected.pop(), Some("[00000007] []"));
+    assert_eq!(printed, expected);
+}

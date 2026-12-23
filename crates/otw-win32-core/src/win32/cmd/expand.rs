@@ -178,6 +178,12 @@ impl Cmd<'_> {
         if let Some(value) = self.env.get(name) {
             return Some(value.to_string());
         }
+        // `%=C:%`: a drive's current directory, the hidden variable cmd
+        // keeps for each drive it has one for (inherited or visited), as
+        // on Windows (pipe1621.cmd round 4, #1619).
+        if let Some(letter) = name.strip_prefix('=').filter(|rest| rest.len() == 2).and_then(path::drive_of) {
+            return self.dirs.get(&letter).cloned();
+        }
         if !self.extensions {
             return None;
         }
