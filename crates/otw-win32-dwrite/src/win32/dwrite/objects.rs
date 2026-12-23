@@ -152,12 +152,12 @@ pub(super) fn axis_tag(tag: [u8; 4]) -> u32 {
 /// The axis values a program asks for (`count` DWRITE_FONT_AXIS_VALUEs:
 /// a tag and a FLOAT) over the font's defaults, each in its axis's
 /// range; tags of no axis are left out.
-pub(super) fn asked_values(memory: &mut dyn GuestMemory, at: u32, count: u32, axes: &[fonts::Axis]) -> Vec<f32> {
+pub(super) fn asked_values(memory: &mut dyn GuestMemory, at: u64, count: u32, axes: &[fonts::Axis]) -> Vec<f32> {
     let mut values: Vec<f32> = axes.iter().map(|a| a.default).collect();
     if at == 0 || axes.is_empty() {
         return values;
     }
-    let bytes = memory.read_bytes(at, count.min(256) as usize * 8).unwrap_or_default();
+    let bytes = memory.read_bytes_at(at, count.min(256) as usize * 8).unwrap_or_default();
     for pair in bytes.chunks_exact(8) {
         let tag = u32::from_le_bytes([pair[0], pair[1], pair[2], pair[3]]);
         let value = f32::from_le_bytes([pair[4], pair[5], pair[6], pair[7]]);
@@ -233,16 +233,31 @@ pub(super) fn object_in(ctx: &ApiContext, va: u64) -> Option<(Object, usize)> {
     ctx.shared.borrow().ext.get::<State>().objects.get(&va).map(|(o, _, set)| (o.clone(), *set))
 }
 
-pub(super) fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u32) {
+/// The program's out pointers and buffers at their whole addresses: a
+/// 64-bit program's heap and stack may be above 4 GiB (#1690). OTW's
+/// objects (`value`) are below 4 GiB.
+pub(super) fn put_ptr(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     if at != 0 {
-        let _ = memory.write_ptr(at, u64::from(value));
+        crate::win32::nt6::typeinfo::write_ptr(memory, at, u64::from(value));
     }
 }
 
-pub(super) fn put32(memory: &mut dyn GuestMemory, at: u32, value: u32) {
+pub(super) fn put32(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     if at != 0 {
-        let _ = memory.write_u32(at, value);
+        let _ = memory.write_bytes_at(at, &value.to_le_bytes());
     }
+}
+
+pub(super) fn put64(memory: &mut dyn GuestMemory, at: u64, value: u64) {
+    if at != 0 {
+        let _ = memory.write_bytes_at(at, &value.to_le_bytes());
+    }
+}
+
+/// `units` and a terminating NUL written at `at`.
+pub(super) fn put_wide(memory: &mut dyn GuestMemory, at: u64, units: &[u16]) {
+    let bytes: Vec<u8> = units.iter().chain(&[0]).flat_map(|u| u.to_le_bytes()).collect();
+    let _ = memory.write_bytes_at(at, &bytes);
 }
 
 pub(super) fn wide(text: &str) -> Vec<u16> {

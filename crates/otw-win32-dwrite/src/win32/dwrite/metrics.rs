@@ -279,19 +279,19 @@ pub(super) fn gdi_box(data: &fonts::FaceData, glyph: u16, whole: i32, advance: i
 /// (None after the last), a piece at a time (#350: its count, up to 4 Gi,
 /// sized nothing up front), its `width` bytes of answer written in turn
 /// at `out`.
-pub(super) fn per_glyph(memory: &mut dyn GuestMemory, indices: u32, count: u32, out: u32, width: u32, answer: impl Fn(u16, Option<u16>) -> Vec<u8>) {
+pub(super) fn per_glyph(memory: &mut dyn GuestMemory, indices: u64, count: u32, out: u64, width: u32, answer: impl Fn(u16, Option<u16>) -> Vec<u8>) {
     const PIECE: u32 = 4096;
     for first in (0..count).step_by(PIECE as usize) {
         let n = (count - first).min(PIECE);
         // One glyph more where there is one, for the last pair's right.
         let more = u32::from(first + n < count);
-        let Some(bytes) = memory.read_bytes(indices.wrapping_add(first * 2), (n + more) as usize * 2) else { break };
+        let Some(bytes) = memory.read_bytes_at(indices.wrapping_add(u64::from(first) * 2), (n + more) as usize * 2) else { break };
         let glyphs: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let mut written = Vec::with_capacity((n * width) as usize);
         for i in 0..n as usize {
             written.extend(answer(glyphs[i], glyphs.get(i + 1).copied()));
         }
-        if memory.write_bytes(out.wrapping_add(first * width), &written).is_none() {
+        if memory.write_bytes_at(out.wrapping_add(u64::from(first) * u64::from(width)), &written).is_none() {
             break;
         }
     }
@@ -318,7 +318,7 @@ pub(super) fn file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usi
 /// LOGFONTW for a face: height, width, escapement, orientation, weight,
 /// italic, underline, strike out, charset, precisions, quality, pitch,
 /// face name.
-pub(super) fn logfont(memory: &mut dyn GuestMemory, at: u32, face: &fonts::Face, family: &str) {
+pub(super) fn logfont(memory: &mut dyn GuestMemory, at: u64, face: &fonts::Face, family: &str) {
     let mut bytes = vec![0u8; 92];
     bytes[0..4].copy_from_slice(&(-16i32).to_le_bytes());
     bytes[16..20].copy_from_slice(&face.weight.to_le_bytes());
@@ -327,7 +327,7 @@ pub(super) fn logfont(memory: &mut dyn GuestMemory, at: u32, face: &fonts::Face,
     for (index, unit) in wide(family).into_iter().take(31).enumerate() {
         bytes[28 + index * 2..30 + index * 2].copy_from_slice(&unit.to_le_bytes());
     }
-    let _ = memory.write_bytes(at, &bytes);
+    let _ = memory.write_bytes_at(at, &bytes);
 }
 
 /// The family index a face belongs to (its first listing).

@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use super::*;
 use crate::win32::nt6::testing::Sparse;
+use crate::win32::unicode;
 
 // ── Custom font collections (#249) ──
 

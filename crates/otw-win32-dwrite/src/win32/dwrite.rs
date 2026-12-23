@@ -42,16 +42,19 @@ mod face_tests;
 mod colour_tests;
 #[cfg(test)]
 mod variable_tests;
+#[cfg(test)]
+mod high_tests;
 
 use crate::win32::{
     colr,
     fonts::{self, FontDb},
     ttfont::{outline_figures, Figure, Segment},
-    unicode, ApiContext, ApiOutcome, GuestMemory,
+    ApiContext, ApiOutcome, GuestMemory,
 };
 pub use self::{interfaces::*, abi::*};
 pub(crate) use self::runs::*;
 use self::{objects::*, metrics::*, loader::*};
+use crate::win32::nt6::typeinfo::{read_ptr, wide_at, write_ptr};
 
 const S_OK: u64 = 0;
 const E_NOTIMPL: u64 = 0x8000_4001;
@@ -255,7 +258,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if name == "DWriteCreateFactory" {
         // (type, iid, &factory)
         let factory = singleton(ctx, memory, SYSTEM, Object::Factory);
-        put_ptr(memory, p(2), factory);
+        put_ptr(memory, arg(2), factory);
         return ok(S_OK);
     }
     let rest = name.strip_prefix("DW_")?;
@@ -273,17 +276,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let kind = object_here.kind();
     match method {
         "QueryInterface" => {
-            let iid = memory.read_bytes(p(1), 16).unwrap_or_default();
+            let iid = memory.read_bytes_at(arg(1), 16).unwrap_or_default();
             let known = iid == guid_bytes("00000000-0000-0000-c000-000000000046")
                 || interfaces(kind).iter().any(|g| iid == guid_bytes(g));
             if known {
-                put_ptr(memory, p(2), this);
+                put_ptr(memory, arg(2), this);
                 return ok(S_OK);
             }
             if trace() {
                 eprintln!("[dwrite] {kind_name}.QueryInterface: no {iid:02x?}");
             }
-            put_ptr(memory, p(2), 0);
+            put_ptr(memory, arg(2), 0);
             return ok(E_NOINTERFACE);
         }
         "AddRef" | "Release" => {
@@ -312,18 +315,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Factory ──
         (Object::Factory, "GetSystemFontCollection") => {
             let collection = singleton(ctx, memory, set, Object::Collection);
-            put_ptr(memory, p(1), collection);
+            put_ptr(memory, arg(1), collection);
             ok(S_OK)
         }
         (Object::Factory, "CreateFontFileReference") => {
             // (path, &time, &file): a file of the fonts folder, else the
             // file at the path (a program's own fonts: Firefox's bundled
             // Twemoji Mozilla), read once into a set of its own.
-            let path = String::from_utf16_lossy(&unicode::read_wstr(memory, p(1)));
+            let path = wide_at(memory, arg(1));
             let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_uppercase();
             if let Some(file) = db.files.iter().position(|f| f.guest_name == name) {
                 let object = new_object(ctx, memory, SYSTEM, Object::File(file));
-                put_ptr(memory, p(3), object);
+                put_ptr(memory, arg(3), object);
                 return ok(S_OK);
             }
             // Firefox makes its bundled-fonts collection again and again
@@ -331,7 +334,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let known = ctx.shared.borrow().ext.get::<State>().paths.get(&path.to_uppercase()).copied();
             if let Some(known) = known {
                 let object = new_object(ctx, memory, known, Object::File(0));
-                put_ptr(memory, p(3), object);
+                put_ptr(memory, arg(3), object);
                 return ok(S_OK);
             }
             let bytes = crate::win32::crt::host_path_in(ctx, path.as_bytes())
@@ -342,11 +345,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let added = add_set(ctx, vec![(path, std::sync::Arc::new(bytes), Origin::Local)]);
                     ctx.shared.borrow_mut().ext.get_mut::<State>().paths.insert(key, added);
                     let object = new_object(ctx, memory, added, Object::File(0));
-                    put_ptr(memory, p(3), object);
+                    put_ptr(memory, arg(3), object);
                     ok(S_OK)
                 }
                 None => {
-                    put_ptr(memory, p(3), 0);
+                    put_ptr(memory, arg(3), 0);
                     ok(DWRITE_E_FILENOTFOUND)
                 }
             }
@@ -355,7 +358,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (key, key size, loader, &file): the program's loader must be
             // registered (or be OTW's local one). Its file is read through
             // it now, into a set of its own.
-            let (key, size, loader, out) = (arg(1), p(2).min(1 << 16), arg(3), p(4));
+            let (key, size, loader, out) = (arg(1), p(2).min(1 << 16), arg(3), arg(4));
             put_ptr(memory, out, 0);
             let key = if size == 0 { Vec::new() } else { memory.read_bytes_at(key, size as usize).unwrap_or_default() };
             if let Some((Object::Loader, _)) = object_in(ctx, loader) {
@@ -375,7 +378,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Factory, "CreateCustomFontCollection") => {
             // (loader, key, key size, &collection)
-            let (loader, key, size, out) = (arg(1), arg(2), p(3).min(1 << 16), p(4));
+            let (loader, key, size, out) = (arg(1), arg(2), p(3).min(1 << 16), arg(4));
             put_ptr(memory, out, 0);
             if loader == 0 || !ctx.shared.borrow().ext.get::<State>().collection_loaders.contains(&loader) {
                 return ok(E_INVALIDARG);
@@ -392,23 +395,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Factory, "CreateFontFace") => {
             // (type, file count, files, index, simulations, &face): the
             // face of the file's set.
-            let first = memory.read_ptr(p(3)).unwrap_or(0);
+            let first = if arg(3) == 0 { 0 } else { read_ptr(memory, arg(3)) };
             let Some((Object::File(file), of)) = object_in(ctx, first) else { return ok(E_INVALIDARG) };
             let fonts = db_of(ctx, of);
             match fonts.faces.iter().position(|f| f.file == file && f.index == p(4)) {
                 Some(face) => {
                     let object = face_object(ctx, memory, of, face, p(5));
-                    put_ptr(memory, p(6), object);
+                    put_ptr(memory, arg(6), object);
                     ok(S_OK)
                 }
                 None => {
-                    put_ptr(memory, p(6), 0);
+                    put_ptr(memory, arg(6), 0);
                     ok(DWRITE_E_FILEFORMAT)
                 }
             }
         }
         (Object::Factory, "CreateRenderingParams" | "CreateMonitorRenderingParams") => {
-            let out = if method == "CreateRenderingParams" { p(1) } else { p(2) };
+            let out = if method == "CreateRenderingParams" { arg(1) } else { arg(2) };
             let params = new_object(ctx, memory, set, Object::Params { gamma: 1.8, contrast: 0.5, cleartype: 1.0, geometry: 1, mode: 5 });
             put_ptr(memory, out, params);
             ok(S_OK)
@@ -417,7 +420,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (gamma, contrast, cleartype level: XMM1-3, S0-2 or stack
             // slots, geometry, mode, &params)
             let arm64 = memory.is_arm64();
-            let (geometry, mode, out) = if arm64 { (p(1), p(2), p(3)) } else { (p(4), p(5), p(6)) };
+            let (geometry, mode, out) = if arm64 { (p(1), p(2), arg(3)) } else { (p(4), p(5), arg(6)) };
             let params = Object::Params {
                 gamma: float_arg(memory, a, 1, 0),
                 contrast: float_arg(memory, a, 2, 1),
@@ -466,7 +469,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Factory, "GetGdiInterop") => {
             let interop = singleton(ctx, memory, SYSTEM, Object::Interop);
-            put_ptr(memory, p(1), interop);
+            put_ptr(memory, arg(1), interop);
             ok(S_OK)
         }
         (Object::Factory, "CreateGlyphRunAnalysis2") => {
@@ -479,7 +482,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 (f32_at(arg(7)), f32_at(arg(8)))
             };
-            let out = if arm64 { p(7) } else { p(9) };
+            let out = if arm64 { arg(7) } else { arg(9) };
             match analyse(ctx, memory, arg(1), 1.0, arg(2), p(3), origin) {
                 Some(Object::Analysis { rendered, aliased }) => {
                     let aliased = aliased || p(6) == 1;
@@ -493,19 +496,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Factory, "TranslateColorGlyphRun") => ok(translate_colour_run(ctx, memory, a)),
         (Object::Factory, "GetSystemFontFallback") => {
             let fallback = singleton(ctx, memory, SYSTEM, Object::Fallback);
-            put_ptr(memory, p(1), fallback);
+            put_ptr(memory, arg(1), fallback);
             ok(S_OK)
         }
         // ── System font fallback ──
         (Object::Fallback, "MapCharacters") => {
             // (source, position, length, base collection, base family,
             // weight, style, stretch, &mapped length, &font, &scale)
-            let family = if p(5) != 0 { String::from_utf16_lossy(&unicode::read_wstr(memory, p(5))) } else { String::new() };
+            let family = if arg(5) != 0 { wide_at(memory, arg(5)) } else { String::new() };
             let text = analysis_text(ctx, memory, arg(1), p(2), p(3));
             if text.is_empty() {
-                put32(memory, p(9), 0);
-                put_ptr(memory, p(10), 0);
-                put32(memory, p(11), 1.0f32.to_bits());
+                put32(memory, arg(9), 0);
+                put_ptr(memory, arg(10), 0);
+                put32(memory, arg(11), 1.0f32.to_bits());
                 return ok(if p(3) == 0 { S_OK } else { E_INVALIDARG });
             }
             let (mapped, face) = map_characters(db, &|face| face_data(ctx, db, face), &family, p(6), p(7), p(8), &text);
@@ -513,13 +516,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if trace() {
                 eprintln!("[dwrite] MapCharacters {family:?} {:?}: {mapped} to {:?}", String::from_utf16_lossy(&text), face.map(|f| &db.faces[f].full_name));
             }
-            put32(memory, p(9), mapped);
-            put_ptr(memory, p(10), font);
-            put32(memory, p(11), 1.0f32.to_bits());
+            put32(memory, arg(9), mapped);
+            put_ptr(memory, arg(10), font);
+            put32(memory, arg(11), 1.0f32.to_bits());
             ok(S_OK)
         }
         (Object::Factory, "GetEudcFontCollection" | "CreateFontFallbackBuilder") => {
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             ok(E_NOTIMPL)
         }
         (Object::Factory, "CreateGlyphRunAnalysis") => {
@@ -532,7 +535,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 (f32_at(arg(6)), f32_at(arg(7)))
             };
-            let (transform, mode, out) = if arm64 { (arg(2), p(3), p(5)) } else { (arg(3), p(4), p(8)) };
+            let (transform, mode, out) = if arm64 { (arg(2), p(3), arg(5)) } else { (arg(3), p(4), arg(8)) };
             match analyse(ctx, memory, arg(1), ppd, transform, mode, origin) {
                 Some(analysis) => {
                     let object = new_object(ctx, memory, set, analysis);
@@ -549,19 +552,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(E_INVALIDARG);
             }
             let family = new_object(ctx, memory, set, Object::Family(p(1) as usize));
-            put_ptr(memory, p(2), family);
+            put_ptr(memory, arg(2), family);
             ok(S_OK)
         }
         (Object::Collection, "FindFamilyName") => {
-            let name = String::from_utf16_lossy(&unicode::read_wstr(memory, p(1)));
+            let name = wide_at(memory, arg(1));
             match db.family_index(&name) {
                 Some(index) => {
-                    put32(memory, p(2), index as u32);
-                    put32(memory, p(3), 1);
+                    put32(memory, arg(2), index as u32);
+                    put32(memory, arg(3), 1);
                 }
                 None => {
-                    put32(memory, p(2), u32::MAX);
-                    put32(memory, p(3), 0);
+                    put32(memory, arg(2), u32::MAX);
+                    put32(memory, arg(3), 0);
                 }
             }
             ok(S_OK)
@@ -569,18 +572,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Collection, "GetFontFromFontFace") => match object_in(ctx, arg(1)) {
             Some((Object::Face(face, _), of)) if of == set => {
                 let font = new_object(ctx, memory, set, Object::Font(face));
-                put_ptr(memory, p(2), font);
+                put_ptr(memory, arg(2), font);
                 ok(S_OK)
             }
             _ => {
-                put_ptr(memory, p(2), 0);
+                put_ptr(memory, arg(2), 0);
                 ok(DWRITE_E_NOFONT)
             }
         },
         // ── Families and lists ──
         (Object::Family(_) | Object::FontList(_), "GetFontCollection") => {
             let collection = singleton(ctx, memory, set, Object::Collection);
-            put_ptr(memory, p(1), collection);
+            put_ptr(memory, arg(1), collection);
             ok(S_OK)
         }
         (Object::Family(family), "GetFontCount") => ok(db.families[family].faces.len() as u64),
@@ -588,7 +591,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Family(family), "GetFont") => match db.families[family].faces.get(p(1) as usize) {
             Some(&face) => {
                 let font = new_object(ctx, memory, set, Object::Font(face));
-                put_ptr(memory, p(2), font);
+                put_ptr(memory, arg(2), font);
                 ok(S_OK)
             }
             None => ok(E_INVALIDARG),
@@ -596,20 +599,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::FontList(faces), "GetFont") => match faces.get(p(1) as usize) {
             Some(&face) => {
                 let font = new_object(ctx, memory, set, Object::Font(face));
-                put_ptr(memory, p(2), font);
+                put_ptr(memory, arg(2), font);
                 ok(S_OK)
             }
             None => ok(E_INVALIDARG),
         },
         (Object::Family(family), "GetFamilyNames") => {
             let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), db.families[family].name.clone())]));
-            put_ptr(memory, p(1), strings);
+            put_ptr(memory, arg(1), strings);
             ok(S_OK)
         }
         (Object::Family(family), "GetFirstMatchingFont") => match db.best_match(family, p(1), p(2), p(3)) {
             Some(face) => {
                 let font = new_object(ctx, memory, set, Object::Font(face));
-                put_ptr(memory, p(4), font);
+                put_ptr(memory, arg(4), font);
                 ok(S_OK)
             }
             None => ok(DWRITE_E_NOFONT),
@@ -619,13 +622,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let best = db.best_match(family, p(1), p(2), p(3));
             faces.sort_by_key(|&f| Some(f) != best);
             let list = new_object(ctx, memory, set, Object::FontList(faces));
-            put_ptr(memory, p(4), list);
+            put_ptr(memory, arg(4), list);
             ok(S_OK)
         }
         // ── Fonts ──
         (Object::Font(face), "GetFontFamily") => {
             let family = new_object(ctx, memory, set, Object::Family(family_of(db, face)));
-            put_ptr(memory, p(1), family);
+            put_ptr(memory, arg(1), family);
             ok(S_OK)
         }
         // A variable font's instance: its weight and width axes' values.
@@ -647,7 +650,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Font(face) | Object::Face(face, _), "IsSymbolFont") => ok(u64::from(db.faces[face].symbol)),
         (Object::Font(face) | Object::Face(face, _), "GetFaceNames") => {
             let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), db.faces[face].face_name.clone())]));
-            put_ptr(memory, p(1), strings);
+            put_ptr(memory, arg(1), strings);
             ok(S_OK)
         }
         (Object::Font(face) | Object::Face(face, _), "GetInformationalStrings") => {
@@ -664,33 +667,33 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             match text {
                 Some(text) => {
                     let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), text)]));
-                    put_ptr(memory, p(2), strings);
-                    put32(memory, p(3), 1);
+                    put_ptr(memory, arg(2), strings);
+                    put32(memory, arg(3), 1);
                 }
                 None => {
-                    put_ptr(memory, p(2), 0);
-                    put32(memory, p(3), 0);
+                    put_ptr(memory, arg(2), 0);
+                    put32(memory, arg(3), 0);
                 }
             }
             ok(S_OK)
         }
         (Object::Font(_), "GetSimulations") => ok(0),
         (Object::Font(face), "GetMetrics") | (Object::Face(face, _), "GetMetrics") => {
-            let _ = memory.write_bytes(p(1), &font_metrics(&described(ctx, db, this, face)));
+            let _ = memory.write_bytes_at(arg(1), &font_metrics(&described(ctx, db, this, face)));
             ok(S_OK)
         }
         (Object::Font(face) | Object::Face(face, _), "GetMetrics1") => {
             let data = face_data(ctx, db, face);
             let coords = coords_of(ctx, this, &data);
             let bytes = font_metrics1(&described(ctx, db, this, face), data.table(b"head"), data.table(b"OS/2"), |tag| metric_delta(&data, &coords, tag));
-            let _ = memory.write_bytes(p(1), &bytes);
+            let _ = memory.write_bytes_at(arg(1), &bytes);
             ok(S_OK)
         }
         (Object::Font(face) | Object::Face(face, _), "GetPanose") => {
             // DWRITE_PANOSE: the OS/2 table's ten bytes.
             let data = face_data(ctx, db, face);
             let panose = data.table(b"OS/2").and_then(|t| t.get(32..42)).map(<[u8]>::to_vec).unwrap_or_else(|| vec![0; 10]);
-            let _ = memory.write_bytes(p(1), &panose);
+            let _ = memory.write_bytes_at(arg(1), &panose);
             ok(S_OK)
         }
         (Object::Font(face) | Object::Face(face, _), "GetUnicodeRanges") => {
@@ -698,12 +701,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // maps (first to last).
             let data = face_data(ctx, db, face);
             let (first, last) = mapped_range(&data);
-            put32(memory, p(3), 1);
+            put32(memory, arg(3), 1);
             if p(1) < 1 {
                 return ok(E_NOT_SUFFICIENT_BUFFER);
             }
-            put32(memory, p(2), first);
-            put32(memory, p(2) + 4, last);
+            put32(memory, arg(2), first);
+            put32(memory, arg(2) + 4, last);
             ok(S_OK)
         }
         (Object::Font(face) | Object::Face(face, _), "IsMonospacedFont") => {
@@ -714,26 +717,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Font(face), "HasCharacter") => {
             let data = face_data(ctx, db, face);
-            put32(memory, p(2), u32::from(data.glyph_index(p(1)) != 0));
+            put32(memory, arg(2), u32::from(data.glyph_index(p(1)) != 0));
             ok(S_OK)
         }
         (Object::Font(face), "CreateFontFace") => {
             let object = face_object(ctx, memory, set, face, 0);
-            put_ptr(memory, p(1), object);
+            put_ptr(memory, arg(1), object);
             ok(S_OK)
         }
         // ── Localized strings ──
         (Object::Strings(list), "GetCount") => ok(list.len() as u64),
         (Object::Strings(list), "FindLocaleName") => {
-            let wanted = String::from_utf16_lossy(&unicode::read_wstr(memory, p(1)));
+            let wanted = wide_at(memory, arg(1));
             match list.iter().position(|(l, _)| l.eq_ignore_ascii_case(&wanted)) {
                 Some(index) => {
-                    put32(memory, p(2), index as u32);
-                    put32(memory, p(3), 1);
+                    put32(memory, arg(2), index as u32);
+                    put32(memory, arg(3), 1);
                 }
                 None => {
-                    put32(memory, p(2), u32::MAX);
-                    put32(memory, p(3), 0);
+                    put32(memory, arg(2), u32::MAX);
+                    put32(memory, arg(3), 0);
                 }
             }
             ok(S_OK)
@@ -741,7 +744,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Strings(list), "GetLocaleNameLength" | "GetStringLength") => match list.get(p(1) as usize) {
             Some((locale, text)) => {
                 let length = if method == "GetLocaleNameLength" { wide(locale).len() } else { wide(text).len() };
-                put32(memory, p(2), length as u32);
+                put32(memory, arg(2), length as u32);
                 ok(S_OK)
             }
             None => ok(E_INVALIDARG),
@@ -751,11 +754,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let units = if method == "GetLocaleName" { wide(locale) } else { wide(text) };
                 if (p(3) as usize) <= units.len() {
                     if p(3) > 0 {
-                        let _ = memory.write_bytes(p(2), &[0, 0]);
+                        let _ = memory.write_bytes_at(arg(2), &[0, 0]);
                     }
                     return ok(E_NOT_SUFFICIENT_BUFFER);
                 }
-                unicode::write_wide(memory, p(2), &units, true);
+                put_wide(memory, arg(2), &units);
                 ok(S_OK)
             }
             None => ok(E_INVALIDARG),
@@ -763,10 +766,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Font faces ──
         (Object::Face(face, _), "GetType") => ok(if is_collection_file(db, db.faces[face].file) { 2 } else { 1 }),
         (Object::Face(face, _), "GetFiles") => {
-            put32(memory, p(1), 1);
-            if p(2) != 0 {
+            put32(memory, arg(1), 1);
+            if arg(2) != 0 {
                 let file = new_object(ctx, memory, set, Object::File(db.faces[face].file));
-                put_ptr(memory, p(2), file);
+                put_ptr(memory, arg(2), file);
             }
             ok(S_OK)
         }
@@ -777,11 +780,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (indices, count, metrics) — after the size arguments for the
             // GDI-compatible form.
             let (indices, count, out) = if method == "GetDesignGlyphMetrics" {
-                (p(1), p(2), p(3))
+                (arg(1), p(2), arg(3))
             } else if memory.is_arm64() {
-                (p(3), p(4), p(5))
+                (arg(3), p(4), arg(5))
             } else {
-                (p(5), p(6), p(7))
+                (arg(5), p(6), arg(7))
             };
             let data = face_data(ctx, db, face);
             let coords = coords_of(ctx, this, &data);
@@ -796,7 +799,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             const PIECE: u32 = 4096;
             for first in (0..count).step_by(PIECE as usize) {
                 let n = (count - first).min(PIECE);
-                let Some(glyphs) = memory.read_bytes(indices.wrapping_add(first * 2), n as usize * 2) else { break };
+                let Some(glyphs) = memory.read_bytes_at(indices.wrapping_add(u64::from(first) * 2), n as usize * 2) else { break };
                 let mut bytes = Vec::with_capacity(n as usize * 28);
                 for chunk in glyphs.chunks_exact(2) {
                     let glyph = u16::from_le_bytes([chunk[0], chunk[1]]);
@@ -816,7 +819,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         bytes.extend_from_slice(&value.to_le_bytes());
                     }
                 }
-                if memory.write_bytes(out.wrapping_add(first * 28), &bytes).is_none() {
+                if memory.write_bytes_at(out.wrapping_add(u64::from(first) * 28), &bytes).is_none() {
                     break;
                 }
             }
@@ -865,12 +868,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Face(face, _), "GetGlyphIndices") => {
             let data = face_data(ctx, db, face);
-            let codes = memory.read_bytes(p(1), p(2) as usize * 4).unwrap_or_default();
+            let codes = memory.read_bytes_at(arg(1), p(2) as usize * 4).unwrap_or_default();
             let glyphs: Vec<u8> = codes
                 .chunks_exact(4)
                 .flat_map(|c| data.glyph_index(u32::from_le_bytes([c[0], c[1], c[2], c[3]])).to_le_bytes())
                 .collect();
-            let _ = memory.write_bytes(p(3), &glyphs);
+            let _ = memory.write_bytes_at(arg(3), &glyphs);
             if trace() {
                 let codes: Vec<u32> = codes.chunks_exact(4).take(12).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
                 let out: Vec<u16> = glyphs.chunks_exact(2).take(12).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
@@ -883,16 +886,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let tag = p(1).to_le_bytes();
             match font_table(ctx, memory, set, db, face, &tag) {
                 Some((block, length)) => {
-                    put_ptr(memory, p(2), block);
-                    put32(memory, p(3), length);
-                    put_ptr(memory, p(4), block);
-                    put32(memory, p(5), 1);
+                    put_ptr(memory, arg(2), block);
+                    put32(memory, arg(3), length);
+                    put_ptr(memory, arg(4), block);
+                    put32(memory, arg(5), 1);
                 }
                 None => {
-                    put_ptr(memory, p(2), 0);
-                    put32(memory, p(3), 0);
-                    put_ptr(memory, p(4), 0);
-                    put32(memory, p(5), 0);
+                    put_ptr(memory, arg(2), 0);
+                    put32(memory, arg(3), 0);
+                    put_ptr(memory, arg(4), 0);
+                    put32(memory, arg(5), 0);
                 }
             }
             ok(S_OK)
@@ -902,23 +905,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(..), "ReleaseFontTable") => ok(0),
         (Object::Face(..), "GetRecommendedRenderingMode") => {
             // (em size, pixels per dip, measuring mode, params, &mode)
-            let out = if memory.is_arm64() { p(3) } else { p(5) };
+            let out = if memory.is_arm64() { arg(3) } else { arg(5) };
             put32(memory, out, 5); // NATURAL_SYMMETRIC
             ok(S_OK)
         }
         (Object::Face(face, _), "GetGdiCompatibleMetrics") => {
-            let out = if memory.is_arm64() { p(2) } else { p(4) };
-            let _ = memory.write_bytes(out, &font_metrics(&described(ctx, db, this, face)));
+            let out = if memory.is_arm64() { arg(2) } else { arg(4) };
+            let _ = memory.write_bytes_at(out, &font_metrics(&described(ctx, db, this, face)));
             ok(S_OK)
         }
         // ── IDWriteFontFace1 to IDWriteFontFace5 (#358) ──
         (Object::Face(face, _), "GetGdiCompatibleMetrics1") => {
             // (em size, pixels per dip, transform, &metrics1)
-            let out = p(int_at(memory, 4, 2));
+            let out = arg(int_at(memory, 4, 2));
             let data = face_data(ctx, db, face);
             let coords = coords_of(ctx, this, &data);
             let bytes = font_metrics1(&described(ctx, db, this, face), data.table(b"head"), data.table(b"OS/2"), |tag| metric_delta(&data, &coords, tag));
-            let _ = memory.write_bytes(out, &bytes);
+            let _ = memory.write_bytes_at(out, &bytes);
             ok(S_OK)
         }
         (Object::Face(face, _), "GetCaretMetrics") => {
@@ -931,7 +934,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
             let bytes: Vec<u8> = caret.iter().flat_map(|v| v.to_le_bytes()).collect();
-            let _ = memory.write_bytes(p(1), &bytes);
+            let _ = memory.write_bytes_at(arg(1), &bytes);
             ok(0)
         }
         (Object::Face(face, _), "GetDesignGlyphAdvances") => {
@@ -940,15 +943,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let data = face_data(ctx, db, face);
             let coords = coords_of(ctx, this, &data);
             let at = if p(4) != 0 { 4 } else { 1 };
-            per_glyph(memory, p(2), p(1), p(3), 4, |g, _| data.glyph_metrics_at(g, &coords)[at].to_le_bytes().to_vec());
+            per_glyph(memory, arg(2), p(1), arg(3), 4, |g, _| data.glyph_metrics_at(g, &coords)[at].to_le_bytes().to_vec());
             ok(S_OK)
         }
         (Object::Face(face, _), "GetGdiCompatibleGlyphAdvances") => {
             // (em size, pixels per dip, transform, natural, sideways,
             // count, indices, &advances)
             let (em, ppd) = (float_arg(memory, a, 1, 0), float_arg(memory, a, 2, 1));
-            let at = |position: usize| p(int_at(memory, position, 2));
-            let (natural, sideways, count, indices, out) = (at(4) != 0, at(5) != 0, at(6), at(7), at(8));
+            let at = |position: usize| arg(int_at(memory, position, 2));
+            let (natural, sideways, count, indices, out) = (at(4) as u32 != 0, at(5) as u32 != 0, at(6) as u32, at(7), at(8));
             let data = face_data(ctx, db, face);
             let coords = coords_of(ctx, this, &data);
             let (metric, ppem) = (if sideways { 4 } else { 1 }, em * if ppd > 0.0 { ppd } else { 1.0 });
@@ -963,7 +966,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // next; the last's 0.
             let data = face_data(ctx, db, face);
             let kern = data.table(b"kern").unwrap_or(&[]);
-            per_glyph(memory, p(2), p(1), p(3), 4, |g, next| next.map_or(0, |n| kern_adjustment(kern, g, n)).to_le_bytes().to_vec());
+            per_glyph(memory, arg(2), p(1), arg(3), 4, |g, next| next.map_or(0, |n| kern_adjustment(kern, g, n)).to_le_bytes().to_vec());
             ok(S_OK)
         }
         (Object::Face(face, _), "HasKerningPairs") => {
@@ -974,7 +977,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(..), "GetRecommendedRenderingMode1") => {
             // (em size, dpi x, dpi y, transform, sideways, threshold,
             // measuring mode, &mode)
-            let out = p(int_at(memory, 8, 3));
+            let out = arg(int_at(memory, 8, 3));
             put32(memory, out, 5); // NATURAL_SYMMETRIC
             ok(S_OK)
         }
@@ -982,8 +985,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (em size, dpi x, dpi y, transform, sideways, threshold,
             // measuring mode, params, &mode, &grid fit): grid fitting
             // for the GDI measuring modes only.
-            let at = |position: usize| p(int_at(memory, position, 3));
-            let (measuring, mode, grid) = (at(7), at(9), at(10));
+            let at = |position: usize| arg(int_at(memory, position, 3));
+            let (measuring, mode, grid) = (at(7) as u32, at(9), at(10));
             put32(memory, mode, 5); // NATURAL_SYMMETRIC
             put32(memory, grid, if measuring == 0 { 1 } else { 2 }); // DISABLED, ENABLED
             ok(S_OK)
@@ -991,7 +994,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(..), "GetVerticalGlyphVariants") => {
             // (count, nominal, &vertical): no vertical forms (no GSUB
             // 'vert' lookups are applied): each glyph is its own.
-            per_glyph(memory, p(2), p(1), p(3), 2, |g, _| g.to_le_bytes().to_vec());
+            per_glyph(memory, arg(2), p(1), arg(3), 2, |g, _| g.to_le_bytes().to_vec());
             ok(S_OK)
         }
         (Object::Face(..), "HasVerticalGlyphVariants") => ok(0),
@@ -1017,7 +1020,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 .flat_map(|e| colr::colour(cpal, p(1) as u16, e as u16).unwrap_or_default())
                 .flat_map(f32::to_le_bytes)
                 .collect();
-            let _ = memory.write_bytes(p(4), &bytes);
+            let _ = memory.write_bytes_at(arg(4), &bytes);
             ok(S_OK)
         }
         // A reference to the face (and its instance), and its font
@@ -1025,32 +1028,32 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(face, simulations), "GetFontFaceReference") => {
             let values = ctx.shared.borrow().ext.get::<State>().instances.get(&this).cloned().unwrap_or_default();
             let reference = reference_object(ctx, memory, set, face, simulations, values);
-            put_ptr(memory, p(1), reference);
+            put_ptr(memory, arg(1), reference);
             ok(S_OK)
         }
         (Object::Face(face, _), "GetFontResource") => {
             let resource = new_object(ctx, memory, set, Object::Resource(face));
-            put_ptr(memory, p(1), resource);
+            put_ptr(memory, arg(1), resource);
             ok(S_OK)
         }
         (Object::Face(face, _), "GetFamilyNames") => {
             let name = db.families.get(family_of(db, face)).map_or_else(|| db.faces[face].family.clone(), |f| f.name.clone());
             let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), name)]));
-            put_ptr(memory, p(1), strings);
+            put_ptr(memory, arg(1), strings);
             ok(S_OK)
         }
         (Object::Face(face, _), "HasCharacter") => ok(u64::from(face_data(ctx, db, face).glyph_index(p(1)) != 0)),
         // Every font is on the machine: nothing is downloaded.
         (Object::Face(..), "IsCharacterLocal" | "IsGlyphLocal") => ok(1),
         (Object::Face(..), "AreCharactersLocal" | "AreGlyphsLocal") => {
-            put32(memory, p(4), 1);
+            put32(memory, arg(4), 1);
             ok(S_OK)
         }
         (Object::Face(face, _), "GetGlyphImageFormats") => ok(u64::from(image_formats(&face_data(ctx, db, face)))),
         (Object::Face(face, _), "GetGlyphImageFormatsOfGlyph") => {
             // (glyph, first ppem, last ppem, &formats)
             let formats = glyph_image_formats(&face_data(ctx, db, face), p(1) as u16);
-            put32(memory, p(4), formats);
+            put32(memory, arg(4), formats);
             ok(S_OK)
         }
         (Object::Face(face, _), "GetGlyphImageData") => {
@@ -1060,26 +1063,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // DWRITE_GLYPH_IMAGE_DATA: a pointer, three UINT32s, a size
             // and four points.
             let size = if memory.ptr_size() == 8 { 64 } else { 56 };
-            if p(4) != 0 {
-                let _ = memory.write_bytes(p(4), &vec![0; size]);
+            if arg(4) != 0 {
+                let _ = memory.write_bytes_at(arg(4), &vec![0; size]);
             }
-            put_ptr(memory, p(5), 0);
+            put_ptr(memory, arg(5), 0);
             let format = p(3);
             if format.count_ones() != 1 || format & (FORMAT_TRUETYPE | FORMAT_CFF | FORMAT_COLR) != 0 {
                 return ok(E_INVALIDARG);
             }
             let data = face_data(ctx, db, face);
             let document = data.table(b"SVG ").and_then(|t| colr::svg_document(t, p(1) as u16));
-            if let (FORMAT_SVG, Some((offset, length, id)), true) = (format, document, p(4) != 0) {
+            if let (FORMAT_SVG, Some((offset, length, id)), true) = (format, document, arg(4) != 0) {
                 if let Some((table, _)) = font_table(ctx, memory, set, db, face, b"SVG ") {
                     // The document, in design units: its em is the font's.
-                    let ps = memory.ptr_size();
+                    let ps = u64::from(memory.ptr_size());
                     let upem = u32::from(data.units_per_em);
-                    put_ptr(memory, p(4), table + offset as u32);
+                    put_ptr(memory, arg(4), table + offset as u32);
                     for (at, value) in [(0, length as u32), (4, id as u32), (8, upem), (12, upem), (16, upem)] {
-                        put32(memory, p(4) + ps + at, value);
+                        put32(memory, arg(4) + ps + at, value);
                     }
-                    put_ptr(memory, p(5), table + offset as u32);
+                    put_ptr(memory, arg(5), table + offset as u32);
                 }
             }
             ok(S_OK)
@@ -1103,7 +1106,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let values = if kind == Kind::Resource { axes.iter().map(|a| a.default).collect() } else { axis_values(ctx, this, &data) };
             let bytes: Vec<u8> = axes.iter().zip(&values).flat_map(|(a, v)| [axis_tag(a.tag).to_le_bytes(), v.to_le_bytes()].concat()).collect();
-            let _ = memory.write_bytes(p(1), &bytes);
+            let _ = memory.write_bytes_at(arg(1), &bytes);
             ok(S_OK)
         }
         (Object::Resource(face), "GetFontAxisRanges") => {
@@ -1114,7 +1117,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(E_NOT_SUFFICIENT_BUFFER);
             }
             let bytes: Vec<u8> = axes.iter().flat_map(|a| [axis_tag(a.tag).to_le_bytes(), a.min.to_le_bytes(), a.max.to_le_bytes()].concat()).collect();
-            let _ = memory.write_bytes(p(1), &bytes);
+            let _ = memory.write_bytes_at(arg(1), &bytes);
             ok(S_OK)
         }
         (Object::Resource(face), "GetFontAxisAttributes") => {
@@ -1130,7 +1133,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let data = face_data(ctx, db, face);
             let axes = data.axes();
             let Some(axis) = axes.get(p(1) as usize) else {
-                put_ptr(memory, p(2), 0);
+                put_ptr(memory, arg(2), 0);
                 return ok(E_INVALIDARG);
             };
             let name = data
@@ -1139,7 +1142,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 .and_then(|&table| fonts::name_string(&data.data, table, axis.name_id))
                 .unwrap_or_else(|| String::from_utf8_lossy(&axis.tag).into_owned());
             let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), name)]));
-            put_ptr(memory, p(2), strings);
+            put_ptr(memory, arg(2), strings);
             ok(S_OK)
         }
         (Object::Resource(face), "GetAxisValueNames") => {
@@ -1148,25 +1151,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // the maximum; one value's from it to it) and its name.
             let data = face_data(ctx, db, face);
             let Some(value) = axis_value_names(&data, p(1)).into_iter().nth(p(2) as usize) else {
-                if p(3) != 0 {
-                    let _ = memory.write_bytes(p(3), &[0; 12]);
+                if arg(3) != 0 {
+                    let _ = memory.write_bytes_at(arg(3), &[0; 12]);
                 }
-                put_ptr(memory, p(4), 0);
+                put_ptr(memory, arg(4), 0);
                 return ok(E_INVALIDARG);
             };
-            if p(3) != 0 {
+            if arg(3) != 0 {
                 let range = [axis_tag(value.tag).to_le_bytes(), value.min.to_le_bytes(), value.max.to_le_bytes()].concat();
-                let _ = memory.write_bytes(p(3), &range);
+                let _ = memory.write_bytes_at(arg(3), &range);
             }
             let name = data.tables.get(b"name").and_then(|&table| fonts::name_string(&data.data, table, value.name_id)).unwrap_or_default();
             let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), name)]));
-            put_ptr(memory, p(4), strings);
+            put_ptr(memory, arg(4), strings);
             ok(S_OK)
         }
         // ── Font resources and face references (#369) ──
         (Object::Resource(face) | Object::Reference(face, _), "GetFontFile") => {
             let file = new_object(ctx, memory, set, Object::File(db.faces[face].file));
-            put_ptr(memory, p(1), file);
+            put_ptr(memory, arg(1), file);
             ok(S_OK)
         }
         (Object::Resource(face) | Object::Reference(face, _), "GetFontFaceIndex") => ok(db.faces[face].index as u64),
@@ -1174,25 +1177,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (simulations, axis values, count, &face or &reference): the
             // instance at the values asked for, the rest the defaults.
             let axes = face_data(ctx, db, face).axes();
-            let values = asked_values(memory, p(2), p(3), &axes);
+            let values = asked_values(memory, arg(2), p(3), &axes);
             let object = if method == "CreateFontFace" {
                 instance_object(ctx, memory, set, face, p(1), values)
             } else {
                 reference_object(ctx, memory, set, face, p(1), values)
             };
-            put_ptr(memory, p(4), object);
+            put_ptr(memory, arg(4), object);
             ok(S_OK)
         }
         (Object::Reference(face, simulations), "CreateFontFace" | "CreateFontFace1") => {
             let values = ctx.shared.borrow().ext.get::<State>().instances.get(&this).cloned().unwrap_or_default();
             let object = instance_object(ctx, memory, set, face, simulations, values);
-            put_ptr(memory, p(1), object);
+            put_ptr(memory, arg(1), object);
             ok(S_OK)
         }
         (Object::Reference(face, _), "CreateFontFaceWithSimulations") => {
             let values = ctx.shared.borrow().ext.get::<State>().instances.get(&this).cloned().unwrap_or_default();
             let object = instance_object(ctx, memory, set, face, p(1), values);
-            put_ptr(memory, p(2), object);
+            put_ptr(memory, arg(2), object);
             ok(S_OK)
         }
         (Object::Reference(face, simulations), "Equals") => {
@@ -1203,7 +1206,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Reference(_, simulations), "GetSimulations") => ok(u64::from(simulations)),
         (Object::Reference(face, _), "GetLocalFileSize" | "GetFileSize") => ok(db.files.get(db.faces[face].file).map_or(0, |f| f.size)),
         (Object::Reference(..), "GetFileTime") => {
-            let _ = memory.write_u64(p(1), 0x01D0_0000_0000_0000);
+            put64(memory, arg(1), 0x01D0_0000_0000_0000);
             ok(S_OK)
         }
         // Every font is on the machine: DWRITE_LOCALITY_LOCAL, nothing to
@@ -1222,16 +1225,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 _ => count,
             };
             drop(shared);
-            put32(memory, p(1), u32::from(next < count));
+            put32(memory, arg(1), u32::from(next < count));
             ok(S_OK)
         }
         (Object::ColorRuns { block, count, stride, current }, "GetCurrentRun" | "GetCurrentRun1") => match current {
             Some(index) if index < count => {
-                put_ptr(memory, p(1), block + index * stride);
+                put_ptr(memory, arg(1), block + index * stride);
                 ok(S_OK)
             }
             _ => {
-                put_ptr(memory, p(1), 0);
+                put_ptr(memory, arg(1), 0);
                 ok(E_NOT_VALID_STATE)
             }
         },
@@ -1250,8 +1253,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             let block = ctx.shared.borrow_mut().heap.alloc((key.len() as u32).max(1)).unwrap_or(0);
             let _ = memory.write_bytes(block, &key);
-            put_ptr(memory, p(1), block);
-            put32(memory, p(2), key.len() as u32);
+            put_ptr(memory, arg(1), block);
+            put32(memory, arg(2), key.len() as u32);
             ok(S_OK)
         }
         (Object::File(file), "GetLoader") => {
@@ -1262,46 +1265,48 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 Origin::Local => u64::from(singleton(ctx, memory, SYSTEM, Object::Loader)),
             };
-            let _ = memory.write_ptr(p(1), loader);
+            if arg(1) != 0 {
+                write_ptr(memory, arg(1), loader);
+            }
             ok(S_OK)
         }
         (Object::File(file), "Analyze") => {
             // Faces of the file, not its variable fonts' named instances.
             let faces = db.faces.iter().filter(|f| f.file == file && f.instance.is_empty()).count() as u32;
             let collection = is_collection_file(db, file);
-            put32(memory, p(1), u32::from(faces > 0));
-            put32(memory, p(2), if collection { 3 } else { 2 }); // TRUETYPE(_COLLECTION) file type
-            put32(memory, p(3), if collection { 2 } else { 1 });
-            put32(memory, p(4), faces);
+            put32(memory, arg(1), u32::from(faces > 0));
+            put32(memory, arg(2), if collection { 3 } else { 2 }); // TRUETYPE(_COLLECTION) file type
+            put32(memory, arg(3), if collection { 2 } else { 1 });
+            put32(memory, arg(4), faces);
             ok(S_OK)
         }
-        (Object::Loader, _) if p(1) == 0 => ok(E_INVALIDARG),
+        (Object::Loader, _) if arg(1) == 0 => ok(E_INVALIDARG),
         (Object::Loader, "CreateStreamFromKey") => {
-            let key = memory.read_bytes(p(1), p(2).min(8) as usize).unwrap_or_default();
+            let key = memory.read_bytes_at(arg(1), p(2).min(8) as usize).unwrap_or_default();
             let (file, of) = local_key(&key);
             let stream = new_object(ctx, memory, of, Object::Stream(file));
-            put_ptr(memory, p(3), stream);
+            put_ptr(memory, arg(3), stream);
             ok(S_OK)
         }
         (Object::Loader, "GetFilePathLengthFromKey" | "GetFilePathFromKey") => {
-            let key = memory.read_bytes(p(1), p(2).min(8) as usize).unwrap_or_default();
+            let key = memory.read_bytes_at(arg(1), p(2).min(8) as usize).unwrap_or_default();
             let (file, of) = local_key(&key);
             let fonts = db_of(ctx, of);
             let Some(info) = fonts.files.get(file) else { return ok(E_INVALIDARG) };
             // A file of a path the program named has that path.
             let path = if of == SYSTEM { wide(&format!("C:\\WINDOWS\\FONTS\\{}", info.guest_name)) } else { wide(&info.guest_name) };
             if method == "GetFilePathLengthFromKey" {
-                put32(memory, p(3), path.len() as u32);
+                put32(memory, arg(3), path.len() as u32);
                 return ok(S_OK);
             }
             if (p(4) as usize) <= path.len() {
                 return ok(E_NOT_SUFFICIENT_BUFFER);
             }
-            unicode::write_wide(memory, p(3), &path, true);
+            put_wide(memory, arg(3), &path);
             ok(S_OK)
         }
         (Object::Loader, "GetLastWriteTimeFromKey") => {
-            let _ = memory.write_u64(p(3), 0x01D0_0000_0000_0000);
+            put64(memory, arg(3), 0x01D0_0000_0000_0000);
             ok(S_OK)
         }
         (Object::Stream(file), "ReadFileFragment") => {
@@ -1311,17 +1316,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if base == 0 || arg(2).saturating_add(arg(3)) > size {
                 return ok(E_FAIL);
             }
-            put_ptr(memory, p(1), base + arg(2) as u32);
-            put_ptr(memory, p(4), 0);
+            put_ptr(memory, arg(1), base + arg(2) as u32);
+            put_ptr(memory, arg(4), 0);
             ok(S_OK)
         }
         (Object::Stream(_), "ReleaseFileFragment") => ok(0),
         (Object::Stream(file), "GetFileSize") => {
-            let _ = memory.write_u64(p(1), db.files.get(file).map(|f| f.size).unwrap_or(0));
+            put64(memory, arg(1), db.files.get(file).map(|f| f.size).unwrap_or(0));
             ok(S_OK)
         }
         (Object::Stream(_), "GetLastWriteTime") => {
-            let _ = memory.write_u64(p(1), 0x01D0_0000_0000_0000);
+            put64(memory, arg(1), 0x01D0_0000_0000_0000);
             ok(S_OK)
         }
         // ── Rendering parameters ──
@@ -1353,12 +1358,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 [0; 4]
             };
             let bytes: Vec<u8> = rect.iter().flat_map(|v| v.to_le_bytes()).collect();
-            let _ = memory.write_bytes(p(2), &bytes);
+            let _ = memory.write_bytes_at(arg(2), &bytes);
             ok(S_OK)
         }
         (Object::Analysis { rendered, aliased }, "CreateAlphaTexture") => {
             // (type, bounds, buffer, size)
-            let bounds = memory.read_bytes(p(2), 16).unwrap_or_else(|| vec![0; 16]);
+            let bounds = memory.read_bytes_at(arg(2), 16).unwrap_or_else(|| vec![0; 16]);
             let field = |i: usize| i32::from_le_bytes(bounds[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4]));
             let (left, top, right, bottom) = (field(0), field(1), field(2), field(3));
             let channels = if p(1) == 0 { 1 } else { 3 };
@@ -1372,7 +1377,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // The program's buffer zeroed in place, then the rendered
             // rows written into it one at a time: the bounds are the
             // program's, up to its buffer of 4 GiB (#350).
-            if memory.fill_bytes(p(3), 0, w * h * channels).is_none() {
+            if memory.fill_bytes_at(arg(3), 0, w * h * channels).is_none() {
                 return ok(E_INVALIDARG);
             }
             if wanted {
@@ -1396,22 +1401,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         row.extend(core::iter::repeat_n(value, channels));
                     }
                     let at = (y as usize * w + x_from as usize) * channels;
-                    let _ = memory.write_bytes(p(3).wrapping_add(at as u32), &row);
+                    let _ = memory.write_bytes_at(arg(3).wrapping_add(at as u64), &row);
                 }
             }
             ok(S_OK)
         }
         (Object::Analysis { .. }, "GetAlphaBlendParams") => {
             for (index, value) in [(2usize, 1.8f32), (3, 0.5), (4, 1.0)] {
-                put32(memory, p(index), value.to_bits());
+                put32(memory, arg(index), value.to_bits());
             }
             ok(S_OK)
         }
         // ── GDI interop ──
-        (Object::Interop, "CreateFontFromLOGFONT") => match face_for_logfont(memory, p(1)) {
+        (Object::Interop, "CreateFontFromLOGFONT") => match face_for_logfont(memory, arg(1)) {
             Some(face) => {
                 let font = new_object(ctx, memory, set, Object::Font(face));
-                put_ptr(memory, p(2), font);
+                put_ptr(memory, arg(2), font);
                 ok(S_OK)
             }
             None => ok(DWRITE_E_NOFONT),
@@ -1422,16 +1427,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let font = crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &crate::kernel::pe::ImportName::ByName("GetCurrentObject".into()), &[p(1), 6], 0).map_or(0, |o| o.value);
             let block = ctx.shared.borrow_mut().heap.alloc(LOGFONTW_SIZE).unwrap_or(0);
             let got = crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &crate::kernel::pe::ImportName::ByName("GetObjectW".into()), &[font, LOGFONTW_SIZE, block], 0).map_or(0, |o| o.value);
-            let face = if got == 0 { None } else { face_for_logfont(memory, block) };
+            let face = if got == 0 { None } else { face_for_logfont(memory, u64::from(block)) };
             ctx.shared.borrow_mut().heap.free(block);
             match face {
                 Some(face) => {
                     let object = face_object(ctx, memory, set, face, 0);
-                    put_ptr(memory, p(2), object);
+                    put_ptr(memory, arg(2), object);
                     ok(S_OK)
                 }
                 None => {
-                    put_ptr(memory, p(2), 0);
+                    put_ptr(memory, arg(2), 0);
                     ok(E_FAIL)
                 }
             }
@@ -1440,8 +1445,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             Some((Object::Font(face), of)) => {
                 let db = db_of(ctx, of);
                 let family = db.families[family_of(&db, face)].name.clone();
-                logfont(memory, p(2), &db.faces[face], &family);
-                put32(memory, p(3), 1);
+                logfont(memory, arg(2), &db.faces[face], &family);
+                put32(memory, arg(3), 1);
                 ok(S_OK)
             }
             _ => ok(E_INVALIDARG),
@@ -1450,7 +1455,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             Some((Object::Face(face, _), of)) => {
                 let db = db_of(ctx, of);
                 let family = db.families[family_of(&db, face)].name.clone();
-                logfont(memory, p(2), &db.faces[face], &family);
+                logfont(memory, arg(2), &db.faces[face], &family);
                 ok(S_OK)
             }
             _ => ok(E_INVALIDARG),
@@ -1458,17 +1463,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Text analysis (#439) ──
         (Object::Factory, "CreateTextAnalyzer") => {
             let analyzer = singleton(ctx, memory, SYSTEM, Object::Analyzer);
-            put_ptr(memory, p(1), analyzer);
+            put_ptr(memory, arg(1), analyzer);
             ok(S_OK)
         }
         (Object::Factory, "CreateNumberSubstitution") => {
             // (method, locale, ignore user override, &substitution)
-            if p(1) > 4 || p(2) == 0 {
-                put_ptr(memory, p(4), 0);
+            if p(1) > 4 || arg(2) == 0 {
+                put_ptr(memory, arg(4), 0);
                 return ok(E_INVALIDARG);
             }
             let substitution = new_object(ctx, memory, SYSTEM, Object::NumberSubstitution { method: p(1) });
-            put_ptr(memory, p(4), substitution);
+            put_ptr(memory, arg(4), substitution);
             ok(S_OK)
         }
         (Object::Analyzer, method) if analyzer::implemented(method) => ok(analyzer::call(ctx, memory, method, a)),
@@ -1477,7 +1482,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 eprintln!("[dwrite] {kind_name}.{method} is not implemented");
             }
             if matches!(method, "CreateTextAnalyzer" | "CreateTextFormat" | "CreateTextLayout") {
-                put_ptr(memory, p(if method == "CreateTextAnalyzer" { 1 } else { 2 }), 0);
+                put_ptr(memory, arg(if method == "CreateTextAnalyzer" { 1 } else { 2 }), 0);
             }
             ok(E_NOTIMPL)
         }

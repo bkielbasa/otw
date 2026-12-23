@@ -132,12 +132,12 @@ pub(super) const LOGFONTW_SIZE: u32 = 92;
 
 /// The face that best matches the LOGFONTW at `at` (its face name, else
 /// Arial, else any; its weight and italic).
-pub(super) fn face_for_logfont(memory: &mut dyn GuestMemory, at: u32) -> Option<usize> {
+pub(super) fn face_for_logfont(memory: &mut dyn GuestMemory, at: u64) -> Option<usize> {
     let db = fonts::db();
-    let name: Vec<u16> = memory.read_bytes(at + 28, 64).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+    let name: Vec<u16> = memory.read_bytes_at(at + 28, 64).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
     let name = String::from_utf16_lossy(&name);
-    let weight = memory.read_u32(at + 16).unwrap_or(400);
-    let italic = memory.read_bytes(at + 20, 1).and_then(|b| b.first().copied()).unwrap_or(0) != 0;
+    let weight = u32_at(memory, at + 16).unwrap_or(400);
+    let italic = memory.read_bytes_at(at + 20, 1).and_then(|b| b.first().copied()).unwrap_or(0) != 0;
     let family = db.family_index(&name).or_else(|| db.family_index("Arial")).or(if db.families.is_empty() { None } else { Some(0) });
     family.and_then(|f| db.best_match(f, if weight == 0 { 400 } else { weight }, 5, if italic { 2 } else { 0 }))
 }
