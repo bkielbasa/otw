@@ -31,6 +31,8 @@ mod cpu_acks;
 mod desktop;
 mod dhcp_hold;
 mod disk;
+mod display_mode;
+mod edid;
 mod hda;
 #[cfg(target_arch = "x86_64")]
 #[path = "arch/x86_64/index_source.rs"]
@@ -687,8 +689,15 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     let wanted = uefi::read_boot_file(image, system, "\\EFI\\OTW\\DISPLAY.TXT", &mut saved)
         .and_then(|n| core::str::from_utf8(&saved[..n]).ok())
         .and_then(otw_vm::win32::adapter::Mode::parse);
+    // The display's own idea of its mode (#1764).
+    let mut raw_edid = [0u8; 256];
+    let edid_len = gop.map_or(0, |gop| uefi::gop_edid(system, gop as *mut c_void, &mut raw_edid));
+    let edid = edid::parse(&raw_edid[..edid_len]);
+    if let Some(edid) = edid {
+        log!("OTW kernel: display EDID: preferred mode {:?}, size {:?} mm", edid.preferred, edid.size_mm);
+    }
     let (modes, mode_count) = match gop {
-        Some(gop) => choose_mode(gop, wanted),
+        Some(gop) => choose_mode(gop, wanted, edid.and_then(|e| e.preferred)),
         None => ([(0u16, 0u16); 64], 0),
     };
     let (boot_partition, boot_usb) = uefi::boot_partition(image, system);
@@ -782,13 +791,19 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     (info, regions, count)
 }
 
-/// The mode chosen in Settings (`wanted`) when the firmware has it, else
-/// the largest mode up to 1920x1080 with a linear framebuffer (the
-/// firmware's own if none). Returns the modes with a framebuffer.
-unsafe fn choose_mode(gop: *mut uefi::GraphicsOutput, wanted: Option<otw_vm::win32::adapter::Mode>) -> ([(u16, u16); 64], usize) {
+/// Set the mode `display_mode::choose` picks of those the firmware lists
+/// with a framebuffer the desktop can draw: the one chosen in Settings
+/// (`wanted`), the display's native one (`native`, from its EDID), the
+/// one the firmware booted in when it is the largest, ... (#1764).
+/// Returns the modes with a framebuffer.
+unsafe fn choose_mode(
+    gop: *mut uefi::GraphicsOutput,
+    wanted: Option<otw_vm::win32::adapter::Mode>,
+    native: Option<(u32, u32)>,
+) -> ([(u16, u16); 64], usize) {
     let mode = &*(*gop).mode;
-    let mut best: Option<(u32, u32)> = None;
-    let mut chosen = None;
+    let mut listed = [display_mode::Listed { number: 0, width: 0, height: 0 }; 256];
+    let mut listed_count = 0;
     let mut modes = [(0u16, 0u16); 64];
     let mut count = 0;
     for number in 0..mode.max_mode {
@@ -799,25 +814,20 @@ unsafe fn choose_mode(gop: *mut uefi::GraphicsOutput, wanted: Option<otw_vm::win
         }
         let info = &*info;
         let (width, height) = (info.horizontal_resolution, info.vertical_resolution);
-        if info.pixel_format > 1 || width > 4096 || height > 4096 {
+        if !display_mode::usable(info.pixel_format, width, height) {
             continue;
         }
         if count < modes.len() && !modes[..count].contains(&(width as u16, height as u16)) {
             modes[count] = (width as u16, height as u16);
             count += 1;
         }
-        if wanted.is_some_and(|m| (m.width, m.height) == (width, height)) {
-            chosen = Some(number);
-        }
-        if width > 1920 || height > 1080 {
-            continue;
-        }
-        let pixels = width * height;
-        if best.is_none_or(|(_, area)| pixels > area) {
-            best = Some((number, pixels));
+        if listed_count < listed.len() {
+            listed[listed_count] = display_mode::Listed { number, width, height };
+            listed_count += 1;
         }
     }
-    if let Some(number) = chosen.or(best.map(|(number, _)| number)) {
+    let wanted = wanted.map(|m| (m.width, m.height));
+    if let Some(number) = display_mode::choose(&listed[..listed_count], wanted, native, mode.mode) {
         if number != mode.mode {
             ((*gop).set_mode)(gop, number);
         }

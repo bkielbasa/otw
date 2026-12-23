@@ -48,6 +48,8 @@ pub struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
 pub const GRAPHICS_OUTPUT_GUID: Guid = Guid(0x9042a9de, 0x23dc, 0x4a38, [0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a]);
 pub const PCI_ROOT_BRIDGE_IO_GUID: Guid = Guid(0x2f707ebb, 0x4a1a, 0x11d4, [0x9a, 0x38, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d]);
+pub const EDID_ACTIVE_GUID: Guid = Guid(0xbd8c1056, 0x9f36, 0x44ec, [0x92, 0xa8, 0xa6, 0x33, 0x7f, 0x81, 0x79, 0x86]);
+pub const EDID_DISCOVERED_GUID: Guid = Guid(0x1c0c34f6, 0xd380, 0x41fa, [0xa0, 0x49, 0x8a, 0xd0, 0x6c, 0x1a, 0x66, 0xaa]);
 
 #[repr(C)]
 pub struct Time {
@@ -570,6 +572,54 @@ pub unsafe fn connect_pci_controllers(system: *mut SystemTable) {
         let _ = ((*boot).connect_controller)(handle, core::ptr::null(), core::ptr::null(), true);
     }
     let _ = ((*boot).free_pool)(handles as *mut c_void);
+}
+
+/// The EDID protocols' interface (the UEFI specification's EDID Active and
+/// EDID Discovered protocols, beside the Graphics Output Protocol): the
+/// size and the bytes.
+#[repr(C)]
+struct EdidProtocol {
+    size: u32,
+    edid: *const u8,
+}
+
+/// The EDID of the display `gop` drives (#1764): the firmware's EDID
+/// Active protocol on the GOP's handle (what it uses, after any override),
+/// else its EDID Discovered one (what the display sent), copied into
+/// `out` (the base block and the first extension): the bytes copied, 0
+/// for none.
+pub unsafe fn gop_edid(system: *mut SystemTable, gop: *mut c_void, out: &mut [u8; 256]) -> usize {
+    const BY_PROTOCOL: u32 = 2;
+    let boot = (*system).boot_services;
+    let mut count = 0usize;
+    let mut handles: *mut Handle = core::ptr::null_mut();
+    if ((*boot).locate_handle_buffer)(BY_PROTOCOL, &GRAPHICS_OUTPUT_GUID, core::ptr::null_mut(), &mut count, &mut handles) != SUCCESS || handles.is_null() {
+        return 0;
+    }
+    let mut copied = 0;
+    for i in 0..count {
+        let handle = *handles.add(i);
+        let mut interface: *mut c_void = core::ptr::null_mut();
+        if ((*boot).handle_protocol)(handle, &GRAPHICS_OUTPUT_GUID, &mut interface) != SUCCESS || interface != gop {
+            continue;
+        }
+        for guid in [&EDID_ACTIVE_GUID, &EDID_DISCOVERED_GUID] {
+            let mut edid: *mut c_void = core::ptr::null_mut();
+            if ((*boot).handle_protocol)(handle, guid, &mut edid) != SUCCESS || edid.is_null() {
+                continue;
+            }
+            let edid = &*(edid as *const EdidProtocol);
+            if edid.size == 0 || edid.edid.is_null() {
+                continue;
+            }
+            copied = (edid.size as usize).min(out.len());
+            core::ptr::copy_nonoverlapping(edid.edid, out.as_mut_ptr(), copied);
+            break;
+        }
+        break;
+    }
+    let _ = ((*boot).free_pool)(handles as *mut c_void);
+    copied
 }
 
 #[cfg(test)]
