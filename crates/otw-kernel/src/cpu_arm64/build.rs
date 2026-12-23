@@ -172,6 +172,8 @@ pub(super) fn build<'a>(
             state.borrow_mut().exit_code = Some(code);
         }
     }
+    // (Changed meanwhile by another process's SetThreadContext, #1108.)
+    let first_entry = syscalls.first_entry(u64::from(image.entry_va())) as u32;
 
     for module in crate::loader::init_order(&process.modules)
         .into_iter()
@@ -227,7 +229,7 @@ pub(super) fn build<'a>(
     // kernel32!BaseThreadInitThunk(TRUE, entry point, PEB) (#140): its
     // ARM64 code calls the entry point and ends the thread with what it
     // returns.
-    let mut entry = image.entry_va();
+    let mut entry = first_entry;
     let thunk = {
         let mut memory = Arm64GuestMemory { uc: &mut uc, run: Some(&state) };
         syscalls.thread_start(&mut memory)

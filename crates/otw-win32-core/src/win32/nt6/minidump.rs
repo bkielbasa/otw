@@ -493,15 +493,32 @@ pub fn thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, a
         crate::win32::sync::stopped_registers(ctx, memory, id)
     };
     let Some(full) = full else { return false };
+    write_context(memory, &full, at, x64, arm64)
+}
+
+/// `full` into the CONTEXT at `at` (AMD64's, ARM64's or x86's as `x64`
+/// and `arm64` say): only the parts its ContextFlags name, and
+/// ContextFlags gets the processor's bit, as GetThreadContext does
+/// (another process's thread too, #1108; WOW64's from a 64-bit caller).
+pub fn write_context(memory: &mut dyn GuestMemory, full: &FullRegisters, at: u32, x64: bool, arm64: bool) -> bool {
     let flags_at = context_flags_at(x64, arm64);
     let Some(flags) = memory.read_u32(at + flags_at) else { return false };
-    let bytes = full_context(&full, x64, arm64);
+    let bytes = full_context(full, x64, arm64);
     for (from, to) in context_parts(flags, x64, arm64) {
         if memory.write_bytes(at + from as u32, &bytes[from..to]).is_none() {
             return false;
         }
     }
     memory.write_u32(at + flags_at, flags | context_kind(x64, arm64)).is_some()
+}
+
+/// The CONTEXT at `at` SetThreadContext is given (laid out as `x64` and
+/// `arm64` say) and the byte ranges of it that it changes
+/// ([`settable_parts`]), for another process's thread (#1108).
+pub fn given_context(memory: &mut dyn GuestMemory, at: u32, x64: bool, arm64: bool) -> Option<(Vec<u8>, Vec<(usize, usize)>)> {
+    let given = memory.read_bytes(at, context_size(x64, arm64))?;
+    let flags = u32::from_le_bytes(given[context_flags_at(x64, arm64) as usize..][..4].try_into().unwrap_or([0; 4]));
+    Some((given, settable_parts(flags, x64, arm64)))
 }
 
 /// SetThreadContext (#642): thread `id`, not the caller, goes on from the
@@ -525,7 +542,7 @@ pub fn set_thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u3
 }
 
 /// `registers` with the byte ranges `parts` of the CONTEXT `given` put in.
-fn merged_context(registers: &FullRegisters, given: &[u8], parts: &[(usize, usize)], x64: bool, arm64: bool) -> FullRegisters {
+pub fn merged_context(registers: &FullRegisters, given: &[u8], parts: &[(usize, usize)], x64: bool, arm64: bool) -> FullRegisters {
     let mut bytes = full_context(registers, x64, arm64);
     for &(from, to) in parts {
         bytes[from..to].copy_from_slice(&given[from..to]);

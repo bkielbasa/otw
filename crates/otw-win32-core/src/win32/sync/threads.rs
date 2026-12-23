@@ -268,8 +268,15 @@ pub(super) fn wake_thread(ctx: &ApiContext, id: u32) {
 /// Thread `id`, whose suspend count was raised, is asked to stop (#642):
 /// brought back to the kernel from its own code on a CPU of its own (the
 /// runner's kick), and woken from a wait it is in (which then holds it).
+/// A thread of another process (#1108): that process's CPUs are stopped
+/// for it to look (the headless runner's interrupt; the bare-metal
+/// kernel's CPUs look at each timer tick).
 pub fn ask_to_stop(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) {
-    memory.kick_thread(id);
+    let me = ctx.shared.borrow().pid;
+    match crate::win32::tid::process_of(id) {
+        Some(owner) if owner != me => crate::kernel::memory::interrupt_process(owner),
+        _ => memory.kick_thread(id),
+    }
     wake_thread(ctx, id);
 }
 

@@ -313,6 +313,8 @@ pub(super) fn build<'a>(
             state.borrow_mut().exit_code = Some(code);
         }
     }
+    // (Changed meanwhile by another process's SetThreadContext, #1108.)
+    let first_entry = syscalls.first_entry(image.start_va());
 
     // Real MFC DLLs initialise their global state in DllMain. Call it with
     // DLL_PROCESS_ATTACH before handing control to the executable. DllMain is
@@ -392,7 +394,7 @@ pub(super) fn build<'a>(
     // subsystem has it (#115): it calls the entry point and ends the
     // thread with what it returns.
     // (A program mapped at its preferred base above 4 GiB starts there.)
-    let mut entry = image.start_va();
+    let mut entry = first_entry;
     let thunk = {
         let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
         syscalls.thread_start(&mut memory)

@@ -29,7 +29,8 @@ mod dispatch;
 pub mod access;
 pub mod refuse;
 pub mod native;
-pub use self::{objects::*, locks::*, threads::*, schedule::*, wait::*, trace::*, dispatch::*};
+mod remote_threads;
+pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*};
 pub(crate) use self::launch::*;
 
 const WAIT_OBJECT_0: u32 = 0;
@@ -252,6 +253,10 @@ pub struct SyncState {
     /// maps through MapViewOfFileEx, until that takes it
     /// (`access::pass_protect`).
     pub(crate) view_protect: Option<u32>,
+    /// The first thread's initial context while the process waits to be
+    /// resumed, not yet run, as another process reads and changes it
+    /// (#1108: `remote_threads`).
+    pub(crate) first_start: Option<FirstStart>,
 }
 
 impl SyncState {
@@ -358,7 +363,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetCurrentThreadId" => 0,
         "SetEvent" | "ResetEvent" | "PulseEvent" | "ReleaseMutex" | "Sleep" | "ExitThread"
-        | "ResumeThread" | "SuspendThread" | "EnterCriticalSection" | "LeaveCriticalSection"
+        | "ResumeThread" | "SuspendThread" | "Wow64SuspendThread" | "EnterCriticalSection" | "LeaveCriticalSection"
         | "TryEnterCriticalSection" | "InitializeCriticalSection" | "DeleteCriticalSection"
         | "ReinitializeCriticalSection" | "OTW_ThreadStart" | "TlsGetValue"
         | "DisableThreadLibraryCalls" => 1,
@@ -555,6 +560,8 @@ mod reuse_tests;
 mod shared_reuse_tests;
 #[cfg(test)]
 mod native_tests;
+#[cfg(all(test, feature = "std"))]
+mod remote_thread_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,

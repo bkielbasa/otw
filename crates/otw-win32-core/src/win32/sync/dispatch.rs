@@ -733,7 +733,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             inheritable(create(ctx, None, Object::RemoteThread { id, pid: owner }))
         }
-        "ResumeThread" | "SuspendThread" => {
+        // (Wow64SuspendThread: SuspendThread, a 64-bit process's thread
+        // too, as measured: ctx1108.c.)
+        "ResumeThread" | "SuspendThread" | "Wow64SuspendThread" => {
             // (thread) (#642): the thread's suspend count before. Up to
             // MAXIMUM_SUSPEND_COUNT, as on Windows; one more fails with
             // ERROR_SIGNAL_REFUSED. ResumeThread of a thread not suspended:
@@ -745,7 +747,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if refuse_closed(ctx, args[0]) {
                 return ok(u32::MAX);
             }
-            let suspend = name == "SuspendThread";
+            let suspend = name != "ResumeThread";
             let handle = args[0];
             let id = if handle == 0xFFFF_FFFE {
                 thread
@@ -754,8 +756,23 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 match object.as_ref() {
                     Some(Object::Thread { exit: Some(_), .. }) => return thread_gone(ctx, suspend, count),
                     Some(Object::Thread { id, .. }) => *id,
-                    Some(Object::RemoteThread { id, .. }) if !crate::win32::tid::alive(*id) => return thread_gone(ctx, suspend, count),
-                    Some(Object::RemoteThread { id, .. }) => *id,
+                    // Another process's thread, and the first thread of a
+                    // program this one started (#1108): before that one
+                    // first runs, its wait to be resumed counts 1;
+                    // afterwards it is another process's thread like any.
+                    Some(&Object::RemoteThread { id, pid }) | Some(&Object::Process { pid, thread: Some(id), exit: None }) => {
+                        if super::first_unstarted(pid, id) {
+                            return match super::suspend_unstarted(pid, id, suspend) {
+                                Some(before) => ok(before),
+                                None => suspend_refused(ctx, count),
+                            };
+                        }
+                        if !crate::win32::tid::alive(id) {
+                            return thread_gone(ctx, suspend, count);
+                        }
+                        id
+                    }
+                    Some(Object::Process { thread: Some(_), .. }) => return thread_gone(ctx, suspend, count),
                     Some(Object::Process { pid, .. }) => {
                         // The main thread of a process started alongside this one.
                         let pid = *pid;

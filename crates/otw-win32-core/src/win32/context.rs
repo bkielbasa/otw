@@ -585,6 +585,9 @@ impl SystemCalls for ApiContext {
             crate::win32::vmem::images::give_rights(self, memory, base);
         }
         let pid = self.shared.borrow().pid;
+        // Its first thread's initial context, for another process to read
+        // and change until it runs (#1108).
+        sync::note_first_start(self, memory);
         remote::open(pid);
         // Created suspended: it waits here to be resumed, doing what
         // others ask of its memory meanwhile.
@@ -665,6 +668,10 @@ impl SystemCalls for ApiContext {
 
     fn serve_requests(&self, memory: &mut dyn GuestMemory) {
         remote::serve(self, memory);
+    }
+
+    fn first_entry(&self, entry: u64) -> u64 {
+        sync::first_entry(self, entry)
     }
 
     fn process_id(&self) -> u32 {

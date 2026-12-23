@@ -77,6 +77,17 @@ pub enum Request {
     /// (MemoryMappedFilenameInformation, GetMappedFileName: #1410): the
     /// answer is the name in UTF-8, or the status.
     MappedName { address: u64 },
+    /// The registers of thread `id` of it, suspended (GetThreadContext,
+    /// #1108): the answer is `Reply::Registers`. Its first thread before
+    /// it first runs: its initial context (`sync::note_first_start`).
+    /// `wow64`: for Wow64GetThreadContext, which a 64-bit process's thread
+    /// refuses (ERROR_INVALID_PARAMETER).
+    Context { id: u32, wow64: bool },
+    /// SetThreadContext of thread `id` of it, suspended (#1108): the byte
+    /// ranges `parts` of the CONTEXT `context` (AMD64's, ARM64's or x86's
+    /// as `x64` and `arm64` say) put in its registers; `wow64` as for
+    /// `Context`.
+    SetContext { id: u32, context: Vec<u8>, parts: Vec<(usize, usize)>, x64: bool, arm64: bool, wow64: bool },
 }
 
 /// The answer.
@@ -84,6 +95,8 @@ pub enum Request {
 pub enum Reply {
     Bytes(Vec<u8>),
     Value(u64),
+    /// A thread's registers (`Request::Context`).
+    Registers(Box<crate::kernel::memory::FullRegisters>),
     /// It could not be done (ERROR_PARTIAL_COPY, ERROR_INVALID_ADDRESS…).
     Failed(u32),
 }
@@ -420,6 +433,17 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
             Ok(name) => Reply::Bytes(name.into_bytes()),
             Err(status) => Reply::Failed(status),
         },
+        Request::Context { wow64: true, .. } | Request::SetContext { wow64: true, .. } if memory.ptr_size() == 8 => Reply::Failed(87),
+        Request::Context { id, .. } => match crate::win32::sync::registers_here(ctx, memory, id) {
+            Some(full) => Reply::Registers(Box::new(full)),
+            None => Reply::Failed(50), // ERROR_NOT_SUPPORTED
+        },
+        Request::SetContext { id, context, parts, x64, arm64, .. } => {
+            let set = crate::win32::sync::set_registers_here(ctx, memory, id, |registers| {
+                *registers = crate::win32::nt6::merged_context(registers, &context, &parts, x64, arm64);
+            });
+            if set { Reply::Value(1) } else { Reply::Failed(50) }
+        }
     }
 }
 

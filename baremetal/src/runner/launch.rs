@@ -301,6 +301,18 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         }
         runner.syscalls.thread_start(&mut memory)
     };
+    // (Changed meanwhile by another process's SetThreadContext, #1108.)
+    let given = runner.syscalls.first_entry(entry);
+    if given != entry && thread_start.is_none() {
+        let mut full = Arch::to_full_registers(&regs);
+        if runner.arm64() {
+            full.arm64_pc = given;
+        } else {
+            full.rip = given;
+        }
+        Arch::from_full_registers(&mut regs, &full, tib, true);
+    }
+    let entry = given;
     if let Some(thunk) = thread_start {
         // As on Windows, the first thread starts in
         // kernel32!BaseThreadInitThunk(TRUE, entry point, PEB) (#115).

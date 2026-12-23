@@ -44,6 +44,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtWaitForMultipleObjects" | "ZwWaitForMultipleObjects" => 5,
         "NtDelayExecution" => 2,
         "NtAlertThread" => 1,
+        "NtSuspendProcess" | "NtResumeProcess" => 1,
         "NtTestAlert" => 0,
         "NtQueueApcThread" => 5,
         "RtlCreateHeap" => 6,
@@ -388,6 +389,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (thread).
         "NtAlertThread" => done(crate::win32::sync::native::alert_thread(ctx, memory, p(0))),
         "NtTestAlert" => done(crate::win32::sync::native::test_alert(ctx, memory)),
+        // (process): every thread of another process suspended or resumed
+        // once (#1108).
+        "NtSuspendProcess" | "NtResumeProcess" => done(crate::win32::sync::nt_suspend_process(ctx, memory, p(0), name == "NtSuspendProcess")),
         // (thread, routine, first, second, third): `routine(first, second,
         // third)` on its next alertable wait.
         "NtQueueApcThread" => done(crate::win32::sync::native::queue_apc(ctx, memory, p(0), arg(1), [arg(2), arg(3), arg(4)])),

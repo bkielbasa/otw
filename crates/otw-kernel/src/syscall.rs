@@ -121,6 +121,15 @@ pub trait SystemCalls {
         None
     }
 
+    /// Where the first thread's program code starts, asked right after
+    /// [`starting`](Self::starting) with the image's entry point: another
+    /// process may have changed it with SetThreadContext while the
+    /// process waited there to be resumed (a launcher's or packer's
+    /// loader: the initial context's Rcx, Eax or X0, or its PC; #1108).
+    fn first_entry(&self, entry: u64) -> u64 {
+        entry
+    }
+
     /// Where the process's threads start, as on Windows (where
     /// ntdll!RtlUserThreadStart calls it): the address of
     /// kernel32!BaseThreadInitThunk's code in the process, called as

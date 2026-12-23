@@ -107,7 +107,7 @@ fn handle_args(name: &str) -> &'static [usize] {
         | "GetFileSizeEx" | "FlushFileBuffers" | "SetFilePointer" | "SetFilePointerEx" | "SetEndOfFile" | "GetFileTime" | "SetFileTime"
         | "GetFileInformationByHandle" | "GetFileInformationByHandleEx" | "SetFileInformationByHandle" | "GetOverlappedResult" | "CancelIo" | "CancelIoEx"
         | "LockFile" | "LockFileEx" | "UnlockFile" | "UnlockFileEx" | "GetExitCodeProcess" | "GetExitCodeThread" | "TerminateProcess" | "TerminateThread"
-        | "ResumeThread" | "SuspendThread" | "GetProcessId" | "GetThreadId" | "SetWaitableTimer" | "SetWaitableTimerEx" | "CancelWaitableTimer"
+        | "ResumeThread" | "SuspendThread" | "Wow64SuspendThread" | "GetProcessId" | "GetThreadId" | "SetWaitableTimer" | "SetWaitableTimerEx" | "CancelWaitableTimer"
         | "MapViewOfFile" | "MapViewOfFileEx" | "ConnectNamedPipe" | "DisconnectNamedPipe" | "PeekNamedPipe" | "GetQueuedCompletionStatus"
         | "PostQueuedCompletionStatus" => &[0],
         "SignalObjectAndWait" | "NtSignalAndWaitForSingleObject" => &[0, 1],

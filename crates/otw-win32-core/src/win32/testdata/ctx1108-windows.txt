@@ -1,0 +1,74 @@
+arch x64
+suspended child: entry in image 1, teb 1, stack 1
+get ALL -> 1 error 0
+initial: flags 0x10001f pc RtlUserThreadStart sp stack base-sp 0x608 sp&15 8 rax 0 rbx 0 rcx entry rdx peb rsi 0 rdi 0 rbp 0 r8 0 r9 0 r10 0 r11 0 r12 0 r15 0
+initial: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x200 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+stack words: 0 0 0 0
+get CONTROL -> 1 flags 0x100001 pc RtlUserThreadStart sp stack
+get INTEGER -> 1 flags 0x100002 pc other sp other
+get SEGMENTS -> 1 flags 0x100004 pc other sp other
+get FLOATING_POINT -> 1 flags 0x100008 pc other sp other
+get DEBUG_REGISTERS -> 1 flags 0x100010 pc other sp other
+get FULL -> 1 flags 0x10000b pc RtlUserThreadStart sp stack
+get ALL -> 1 flags 0x10001f pc RtlUserThreadStart sp stack
+get 0 -> 1 error 0 flags 0x100000
+created suspended: suspend -> 1
+created suspended: resume -> 2
+set INTEGER entry -> 1 error 0
+read back: pc RtlUserThreadStart rcx is alt 1
+resume -> 1 exit 42
+set FULL entry -> 1
+resume -> 1 exit 44
+set CONTROL pc -> 1
+resume -> 1 exit 43
+spinning 1
+spin: suspend -> 0, again -> 1, frozen 1
+spin: get -> 1 flags 0x10001f pc image sp stack
+spin: resume -> 2, frozen 1
+spin: resume -> 1, frozen 0
+spin: resume not suspended -> 0
+spin running: get -> 1 pc image
+NtSuspendProcess -> 0x0 frozen 1
+after NtSuspendProcess: suspend -> 1
+after NtSuspendProcess: resume -> 2 frozen 1
+NtSuspendProcess again -> 0x0
+NtResumeProcess -> 0x0 frozen 1
+NtResumeProcess -> 0x0 frozen 0
+NtResumeProcess not suspended -> 0x0
+then suspend -> 0
+NtResumeProcess of a suspended thread -> 0x0 frozen 0
+then resume -> 0
+spin: set CONTROL pc -> 1
+spin: resume -> 1 exit 3221225477
+sleep: suspend -> 0
+sleep: get -> 1 pc-NtDelayExecution 0x14
+sleep: flags 0x10001f pc ntdll sp stack base-sp 0x458 sp&15 8 rax 0x34 rbx stack rcx 0 rdx stack rsi teb rdi 0 rbp 0 r8 other r9 teb r10 0 r11 0 r12 0 r15 0
+sleep: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+sleep: set CONTROL pc -> 1 error 0
+sleep: resume -> 1 exit 4294967295
+access QUERY_INFORMATION: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
+access QUERY_LIMITED: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
+access GET_CONTEXT: open 1 get 1/0 set 0/5 suspend -1/5 resume -1/5
+access SET_CONTEXT: open 1 get 0/5 set 1/0 suspend -1/5 resume -1/5
+access SUSPEND_RESUME: open 1 get 0/5 set 0/5 suspend 1/0 resume 2/0
+access GET_CONTEXT|SUSPEND_RESUME: open 1 get 1/0 set 0/5 suspend 1/0 resume 2/0
+access SET_INFORMATION: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
+wow64 get ALL -> 1 error 0 flags 0x1003f pc RtlUserThreadStart sp stack base-sp 0x750 eax entry ebx peb ecx 0 edx 0 esi 0 edi 0 ebp 0
+wow64: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f extmx 0x1f80 teb32 is teb64+0x2000 1
+wow64 get CONTROL -> 1 flags 0x10001 eax untouched 1
+native get of a wow64 child -> 1 flags 0x10000b cs 0x33
+wow64 created suspended: suspend -> 1
+wow64 created suspended: resume -> 2
+wow64 set INTEGER entry -> 1
+wow64 resume -> 1 exit 42
+wow64 spin: suspend -> 0
+wow64 spin: again -> 1
+wow64 spin: get -> 1 pc image
+wow64 spin: resume -> 2
+wow64 spin: resume -> 1
+wow64 get of a 64-bit thread -> 0 error 87 flags 0x10007
+wow64 set of a 64-bit thread -> 0 error 87
+wow64 suspend of a 64-bit thread -> 1 error 0
+then resume -> 2
+done
+exit=0

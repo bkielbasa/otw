@@ -1,0 +1,57 @@
+arch x86
+suspended child: entry in image 1, teb 1, stack 1
+get ALL -> 1 error 0
+initial: flags 0x1003f pc RtlUserThreadStart sp stack base-sp 0x14c sp&15 4 eax entry ebx peb ecx 0 edx 0 esi 0 edi 0 ebp 0
+initial: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+stack words: 0 0 0 0
+get CONTROL -> 1 flags 0x10001 pc RtlUserThreadStart sp stack
+get INTEGER -> 1 flags 0x10002 pc other sp other
+get SEGMENTS -> 1 flags 0x10004 pc other sp other
+get FLOATING_POINT -> 1 flags 0x10008 pc other sp other
+get DEBUG_REGISTERS -> 1 flags 0x10010 pc other sp other
+get FULL -> 1 flags 0x10007 pc RtlUserThreadStart sp stack
+get ALL -> 1 flags 0x1003f pc RtlUserThreadStart sp stack
+get 0 -> 1 error 0 flags 0x10000
+created suspended: suspend -> 1
+created suspended: resume -> 2
+set INTEGER entry -> 1 error 0
+read back: pc RtlUserThreadStart eax is alt 1
+resume -> 1 exit 42
+set FULL entry -> 1
+resume -> 1 exit 44
+set CONTROL pc -> 1
+resume -> 1 exit 43
+spinning 1
+spin: suspend -> 0, again -> 1, frozen 1
+spin: get -> 1 flags 0x1003f pc image sp stack
+spin: resume -> 2, frozen 1
+spin: resume -> 1, frozen 0
+spin: resume not suspended -> 0
+spin running: get -> 1 pc image
+NtSuspendProcess -> 0x0 frozen 1
+after NtSuspendProcess: suspend -> 1
+after NtSuspendProcess: resume -> 2 frozen 1
+NtSuspendProcess again -> 0x0
+NtResumeProcess -> 0x0 frozen 1
+NtResumeProcess -> 0x0 frozen 0
+NtResumeProcess not suspended -> 0x0
+then suspend -> 0
+NtResumeProcess of a suspended thread -> 0x0 frozen 0
+then resume -> 0
+spin: set CONTROL pc -> 1
+spin: resume -> 1 exit 45
+sleep: suspend -> 0
+sleep: get -> 1 pc-NtDelayExecution 0xc
+sleep: flags 0x1003f pc ntdll sp stack base-sp 0x97c sp&15 4 eax 0 ebx stack ecx 0 edx 0 esi teb edi stack ebp stack
+sleep: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x206 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+sleep: set CONTROL pc -> 1 error 0
+sleep: resume -> 1 exit 4294967295
+access QUERY_INFORMATION: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
+access QUERY_LIMITED: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
+access GET_CONTEXT: open 1 get 1/0 set 0/5 suspend -1/5 resume -1/5
+access SET_CONTEXT: open 1 get 0/5 set 1/0 suspend -1/5 resume -1/5
+access SUSPEND_RESUME: open 1 get 0/5 set 0/5 suspend 1/0 resume 2/0
+access GET_CONTEXT|SUSPEND_RESUME: open 1 get 1/0 set 0/5 suspend 1/0 resume 2/0
+access SET_INFORMATION: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
+done
+exit=0

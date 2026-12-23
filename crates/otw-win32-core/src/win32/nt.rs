@@ -244,7 +244,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "InterlockedPushEntrySList" | "RtlInitUnicodeString" | "RtlInitAnsiString" | "GetProcessHandleCount"
         | "GetProcessHeaps" | "IsWow64Process" | "SetThreadAffinityMask" | "GetCurrentApplicationUserModelId"
         | "GetCurrentPackageFullName" | "GetUserDefaultLocaleName"
-        | "UnregisterWaitEx" | "GetThreadContext" | "SetThreadContext" | "GetFileInformationByHandle"
+        | "UnregisterWaitEx" | "GetThreadContext" | "SetThreadContext" | "Wow64GetThreadContext" | "Wow64SetThreadContext"
+        | "GetFileInformationByHandle"
         | "WindowsGetStringRawBuffer" | "RoInitialize" | "WerRegisterRuntimeExceptionModule"
         | "WerUnregisterRuntimeExceptionModule" | "GetProcessId" | "GetThreadIOPendingFlag" => 2,
         "FlushInstructionCache" | "NtFlushInstructionCache" | "ZwFlushInstructionCache"
@@ -654,9 +655,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // returns (#508); one on a CPU of its own once it has stopped
         // (suspended, or stopped for the read and let go on, as on
         // Windows: #642). Only the parts ContextFlags names are written.
-        // Another process's thread cannot be read: ERROR_NOT_SUPPORTED.
-        "GetThreadContext" | "SetThreadContext" => {
-            let get = name == "GetThreadContext";
+        // Another process's thread (#1108): asked of that process, the
+        // thread suspended meanwhile; the first thread of a program
+        // created suspended has its initial context. The WOW64 forms give
+        // and take a 32-bit thread's x86 CONTEXT; of a 64-bit process's
+        // thread they fail with ERROR_INVALID_PARAMETER (ctx1108.c).
+        "GetThreadContext" | "SetThreadContext" | "Wow64GetThreadContext" | "Wow64SetThreadContext" => {
+            let get = name.ends_with("GetThreadContext");
+            let wow64 = name.starts_with("Wow64");
             let Some(id) = crate::win32::sync::thread_id_of(ctx, memory, p(0)) else {
                 set_error(ctx, 6); // ERROR_INVALID_HANDLE
                 return ok(0);
@@ -668,19 +674,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, if !get && size == 4 { 5 } else { 31 });
                 return ok(0);
             }
-            let own = crate::win32::sync::remote_thread_process(ctx, p(0)).is_none();
-            // (SetThreadContext on the calling thread itself: not done.)
-            let done = own
-                && if get {
-                    crate::win32::nt6::thread_context(ctx, memory, id, p(1))
-                } else {
-                    id != memory.current_thread() && crate::win32::nt6::set_thread_context(ctx, memory, id, p(1))
-                };
-            if done {
-                ok(1)
-            } else {
-                set_error(ctx, 50); // ERROR_NOT_SUPPORTED
-                ok(0)
+            let other = crate::win32::sync::remote_thread_process(ctx, p(0));
+            // (The CONTEXT's layout: the caller's, x86's for WOW64's.)
+            let (x64, arm64) = if wow64 { (false, false) } else { (size == 8, memory.is_arm64()) };
+            let done = match other {
+                Some(pid) if get => crate::win32::sync::other_registers(ctx, memory, pid, id, wow64)
+                    .and_then(|full| if crate::win32::nt6::write_context(memory, &full, p(1), x64, arm64) { Ok(()) } else { Err(998) }),
+                Some(pid) => match crate::win32::nt6::given_context(memory, p(1), x64, arm64) {
+                    Some((context, parts)) => crate::win32::sync::set_other_registers(ctx, memory, pid, id, context, parts, x64, arm64, wow64),
+                    None => Err(998), // ERROR_NOACCESS
+                },
+                // (WOW64's of its own 64-bit thread.)
+                None if wow64 && size == 8 => Err(87), // ERROR_INVALID_PARAMETER
+                None if get => crate::win32::nt6::thread_context(ctx, memory, id, p(1)).then_some(()).ok_or(50),
+                // (SetThreadContext on the calling thread itself: not done.)
+                None => (id != memory.current_thread() && crate::win32::nt6::set_thread_context(ctx, memory, id, p(1))).then_some(()).ok_or(50),
+            };
+            match done {
+                Ok(()) => ok(1),
+                Err(error) => {
+                    set_error(ctx, error); // ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER
+                    ok(0)
+                }
             }
         }
         "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"

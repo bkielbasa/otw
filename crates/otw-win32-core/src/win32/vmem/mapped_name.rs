@@ -84,7 +84,7 @@ pub fn of_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, process: u64, 
     match ask(ctx, memory, pid, Request::MappedName { address }) {
         Some(Reply::Bytes(bytes)) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
         Some(Reply::Failed(status)) if status >> 30 != 0 => Err(status),
-        Some(Reply::Value(_)) => Err(STATUS_INVALID_ADDRESS),
+        Some(Reply::Value(_) | Reply::Registers(_)) => Err(STATUS_INVALID_ADDRESS),
         Some(Reply::Failed(_)) | None => Err(STATUS_PROCESS_IS_TERMINATING),
     }
 }
