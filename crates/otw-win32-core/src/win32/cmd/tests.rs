@@ -546,7 +546,7 @@ fn batch_arguments_and_modifiers() {
 fn batch_echo_shows_the_commands() {
     let mut host = MemoryHost::new();
     batch(&mut host, "echo hi\n@echo quiet", "");
-    assert_eq!(host.out(), "\r\nC:\\>echo hi\r\nhi\r\nquiet\r\n");
+    assert_eq!(host.out(), "\r\nC:\\>echo hi \r\nhi\r\nquiet\r\n");
 }
 
 #[test]

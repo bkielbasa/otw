@@ -284,6 +284,11 @@ impl Cmd<'_> {
                 let var = char::from_u32(node.var as u32 + i as u32).unwrap_or(node.var);
                 self.for_vars.push((var, value));
             }
+            // With echo on, each round's body after the prompt, unless
+            // it starts with `@` (pipe1621.cmd round 4, #1658).
+            if self.echo && !super::echoed::is_quiet(&node.body) {
+                self.echo_command(&node.body, io, true);
+            }
             let result = self.run_node(&node.body, io);
             self.for_vars.truncate(bound);
             code = result?;

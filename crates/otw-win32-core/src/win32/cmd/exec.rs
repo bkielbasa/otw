@@ -89,7 +89,7 @@ impl Cmd<'_> {
             Node::Block(body, redirects) => self.with_redirects(redirects, io, |me, io| me.run_node(body, io)),
             Node::If(node) => self.run_if(node, io),
             Node::For(node) => self.run_for(node, io),
-            Node::Seq(first, second) => {
+            Node::Seq(first, second) | Node::Lines(first, second) => {
                 self.run_node(first, io)?;
                 self.run_node(second, io)
             }

@@ -152,9 +152,8 @@ impl Cmd<'_> {
             }
             let quiet = text.trim_start_matches([' ', '\t']).starts_with('@');
             if self.echo && !quiet {
-                let prompt = self.prompt_text();
-                let line = text.trim().replace('\n', "\r\n");
-                self.out(io, &format!("\r\n{prompt}{line}\r\n"));
+                // The line written out as Windows echoes it (echoed.rs).
+                self.echo_command(&node, io, false);
             }
             match self.run_node(&node, io) {
                 Ok(_) => {}

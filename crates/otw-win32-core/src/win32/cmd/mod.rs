@@ -26,6 +26,7 @@ mod batch;
 mod child;
 mod builtins;
 mod control;
+mod echoed;
 mod env;
 mod exec;
 mod expand;

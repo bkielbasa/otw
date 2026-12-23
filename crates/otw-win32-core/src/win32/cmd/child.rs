@@ -199,7 +199,7 @@ pub(super) fn unparse(node: &Node, fix: &mut dyn FnMut(&str) -> String) -> Strin
             text.push_str(" )");
             text
         }
-        Node::Seq(left, right) => join(left, "&", right, fix),
+        Node::Seq(left, right) | Node::Lines(left, right) => join(left, "&", right, fix),
         Node::And(left, right) => join(left, "&&", right, fix),
         Node::Or(left, right) => join(left, "||", right, fix),
         Node::Pipe(left, right) => join(left, "|", right, fix),
