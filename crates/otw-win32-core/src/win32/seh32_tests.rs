@@ -1144,6 +1144,20 @@ fn compare6(os: &str, variant: &str, dep: bool, image: Image6, cases: &[&str]) {
 }
 
 #[test]
+fn a_32_bit_dispatch_calls_the_frames_of_a_chain_in_any_order_as_windows_without_sehop_does() {
+    // Windows with SEHOP (Server's default) refuses a descending chain and
+    // one that does not end at NTDLL's final record before any frame is
+    // called (`s2025 x86 r6_desc`, `r6_end`); without SEHOP, and on
+    // Windows 11 (whose chain has the final record but whose dispatch did
+    // not refuse either), every frame is called: OTW does that (#1592).
+    let cases = ["r6_ok", "r6_asc", "r6_desc"];
+    compare6("s2025", "nosehop", true, PLAIN, &cases);
+    compare6("w11arm", "x86", true, PLAIN, &cases);
+    assert_eq!(windows6("s2025", "x86", "r6_desc"), ["veh 0xE0001445/0x0", "vch 0xE0001445/0x8", "exit: 0xE0001445"]);
+    assert_eq!(windows6("w11arm", "x86", "r6_end"), windows6("s2025", "nosehop", "r6_end"));
+}
+
+#[test]
 fn a_frame_handler_outside_every_image_is_called_only_with_dep_off() {
     // DEP on (NX_COMPAT, or Server's OptOut): h3, then record 2's handler
     // outside every image (VirtualAlloc'd PAGE_EXECUTE_READWRITE memory,
