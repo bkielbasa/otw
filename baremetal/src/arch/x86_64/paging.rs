@@ -278,6 +278,23 @@ pub fn map_framebuffer(physical: u64, size: u64) -> u64 {
     address
 }
 
+/// The kernel's page entry for `address` and whether it is a large page
+/// (what decides its memory type with IA32_PAT: the About page, #1770).
+pub fn kernel_entry(address: u64) -> Option<(u64, bool)> {
+    let mut current = ROOT.load(Ordering::SeqCst);
+    for shift in [39u64, 30, 21, 12] {
+        let entry = unsafe { *table(current).add((address >> shift & 511) as usize) };
+        if entry & PRESENT == 0 {
+            return None;
+        }
+        if shift == 12 || (shift != 39 && entry & HUGE != 0) {
+            return Some((entry, shift != 12));
+        }
+        current = entry & ADDRESS;
+    }
+    None
+}
+
 /// Make device registers at physical [address, address + size) reachable,
 /// uncached; returns where.
 pub fn map_device(physical: u64, size: u64) -> u64 {

@@ -23,7 +23,41 @@ use crate::io::{self, Input};
 use crate::{apic, log, System};
 
 mod ending;
+mod frames;
 mod tray;
+
+/// What the frames cost, for the About page (#1770).
+static FRAMES: otw_vm::platform::sync::Mutex<frames::Counters> = otw_vm::platform::sync::Mutex::new(frames::Counters::new());
+
+/// How the framebuffer is mapped, as the page tables and IA32_PAT say now.
+#[cfg(target_arch = "x86_64")]
+fn framebuffer_mapping(address: u64) -> String {
+    match crate::paging::kernel_entry(address) {
+        Some((entry, large)) => frames::x86_mapping(crate::arch::read_msr(0x277), entry, large),
+        None => String::from("not mapped"),
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+fn framebuffer_mapping(_address: u64) -> String {
+    String::from("normal non-cacheable (MAIR index 1, write-combining)")
+}
+
+/// Settings' About page's "Display" row: the screen's mode, its
+/// framebuffer's mapping, the last second's frames by phase.
+fn display_summary() -> String {
+    let (size, framebuffer) = {
+        let shown = SHOWN.lock().unwrap();
+        ((shown.width, shown.height), shown.framebuffer)
+    };
+    let mapping = framebuffer_mapping(framebuffer as u64);
+    let now = apic::now_us();
+    let (second, busiest) = {
+        let mut counters = FRAMES.lock().unwrap();
+        (counters.last_second(now), counters.busiest(now))
+    };
+    frames::describe(size, &mapping, &second, busiest)
+}
 
 struct Input8042 {
     pointer: (i32, i32),
@@ -340,6 +374,9 @@ pub struct Desktop {
     /// last step, and the program it goes back to after a dialog (#654).
     activation: otw_vm::shell::activation::Activation,
     last_frame: u64,
+    /// When the pointer last moved (frames at the display's rate after it,
+    /// #1770).
+    pointer_moved_at: u64,
     /// When a program's caret shown in the last frame next blinks
     /// (`otw_vm::win32::caret::now_us`'s clock, #630): a frame is due then.
     caret_due: Option<u64>,
@@ -479,6 +516,7 @@ pub fn run(system: &System) -> ! {
         had_programs: false,
         activation: Default::default(),
         last_frame: 0,
+        pointer_moved_at: 0,
         caret_due: None,
         shell_caret: None,
         mode_generation: otw_vm::win32::adapter::generation(),
@@ -604,6 +642,7 @@ fn facts(disks: &[String]) -> Vec<(String, String)> {
         (String::from("Memory"), format!("{} ({} free)", size(total), size(free))),
         (String::from("Disks"), if disks.is_empty() { String::from("none") } else { disks.join("\n") }),
         (String::from("Network"), crate::net::summary().unwrap_or_else(|| String::from("no network card this kernel drives"))),
+        (String::from("Display"), display_summary()),
     ];
     rows.push((String::from("Kernel"), String::from("OTW's own, on bare metal (UEFI)")));
     rows
@@ -1011,12 +1050,18 @@ impl Desktop {
             self.background_stale = true;
         }
         // Programs draw into their windows at any time: with any running,
-        // the screen follows when one changed what it shows (at most 30
-        // times a second; only changed rows reach it), and once a second in
-        // any case.
+        // the screen follows when one changed what it shows (at the
+        // display's rate while the user moves the pointer or holds a
+        // button: a window dragged follows the pointer, #1770; else at most
+        // 30 times a second; only the changed part of each row reaches it),
+        // and once a second in any case.
         let now = apic::now_us();
+        if self.input.pointer != pointer_before {
+            self.pointer_moved_at = now;
+        }
+        let interactive = self.input.buttons != 0 || now.saturating_sub(self.pointer_moved_at) < frames::INTERACTIVE_AFTER_US;
         let caret_due = self.caret_due.is_some_and(|due| otw_vm::win32::caret::now_us() >= due);
-        if running && now - self.last_frame >= 33_000 && (programs_changed() || caret_due || now - self.last_frame >= 1_000_000) {
+        if running && frames::program_frame_due(now, self.last_frame, interactive, || programs_changed() || caret_due) {
             self.dirty = true;
         }
         let programs_drawn = self.dirty && running;
@@ -1480,11 +1525,15 @@ impl Desktop {
         // The pointer as the programs just drawn ask for it (a click that
         // brought one to the front shows its pointer in the same frame).
         let shape = self.pointer_shape();
-        let rows = self.screen.show(&self.frame, self.input.pointer, shape);
+        let (rows, pixels) = self.screen.show(&self.frame, self.input.pointer, shape);
         if self.stats.frames == 0 {
             log!("OTW kernel: desktop on the screen ({} ms since start)", crate::ms_since_start());
         }
-        self.stats.add(painted - started, apic::now_us() - painted, rows);
+        let shown = apic::now_us();
+        self.stats.add(painted - started, shown - painted, rows);
+        // (Input: from the step's start, what it did before drawing.)
+        let phases = [started.saturating_sub(self.last_step), t1 - started, t_locks - t1, t2 - t_locks, t3 - t2, painted - t3, shown - painted];
+        FRAMES.lock().unwrap().frame(shown, phases, pixels);
         self.dirty = false;
     }
 
@@ -1838,6 +1887,7 @@ impl Desktop {
     /// and placed when its turn comes: one a hook refused does not move
     /// the ones after it (#832).
     fn mouse_report(&mut self, to: Result<(i32, i32), (i32, i32)>, flags: u8, wheel: i32, pan: i32) -> bool {
+        FRAMES.lock().unwrap().pointer_report(apic::now_us());
         let flags = flags & 7;
         let (width, height) = (self.width, self.height);
         let clamp = move |x: i32, y: i32| (x.clamp(0, width - 1), y.clamp(0, height - 1));
@@ -2630,9 +2680,12 @@ struct Shown {
     height: usize,
     bgr: bool,
     pixels: Vec<u32>,
+    /// Where the framebuffer is mapped (the About page reads its
+    /// mapping's memory type, #1770).
+    framebuffer: usize,
 }
 
-static SHOWN: otw_vm::platform::sync::Mutex<Shown> = otw_vm::platform::sync::Mutex::new(Shown { width: 0, height: 0, bgr: true, pixels: Vec::new() });
+static SHOWN: otw_vm::platform::sync::Mutex<Shown> = otw_vm::platform::sync::Mutex::new(Shown { width: 0, height: 0, bgr: true, pixels: Vec::new(), framebuffer: 0 });
 
 /// The screen as shown, for a program's reads from the screen DC
 /// (`GdiState::shown`): `surface` becomes the screen's size and gets its
@@ -2663,7 +2716,7 @@ struct ScreenCopy {
 impl ScreenCopy {
     fn new(info: &crate::vga::Screen) -> Self {
         // Nothing matches: the first frame is written whole.
-        *SHOWN.lock().unwrap() = Shown { width: info.width, height: info.height, bgr: info.bgr, pixels: vec![0xFF00_0000; info.width * info.height] };
+        *SHOWN.lock().unwrap() = Shown { width: info.width, height: info.height, bgr: info.bgr, pixels: vec![0xFF00_0000; info.width * info.height], framebuffer: info.framebuffer as usize };
         Self {
             framebuffer: info.framebuffer,
             width: info.width,
@@ -2697,37 +2750,35 @@ impl ScreenCopy {
         self.move_pointer_over(&shown.pixels, pointer, shape);
     }
 
-    /// Show `frame`; returns how many rows changed.
-    fn show(&mut self, frame: &Surface, pointer: (i32, i32), shape: Pointer) -> usize {
+    /// Show `frame`; returns how many rows and pixels changed.
+    fn show(&mut self, frame: &Surface, pointer: (i32, i32), shape: Pointer) -> (usize, usize) {
         let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[desktop show]")));
         let width = self.width.min(frame.width as usize);
-        let mut changed = 0;
+        let (mut changed, mut pixels) = (0, 0);
         let mut shown = SHOWN.lock().unwrap();
         for y in 0..self.height.min(frame.height as usize) {
             let source = &frame.pixels[y * frame.width as usize..][..width];
             // The frame is 0x00RRGGBB: as it is for a BGR screen, swapped
             // for RGB.
             let copy = &mut shown.pixels[y * self.width..][..width];
-            if self.bgr {
-                if copy[..] == source[..] {
-                    continue;
-                }
-                copy.copy_from_slice(source);
-            } else {
+            if !self.bgr {
                 for (target, &p) in self.row.iter_mut().zip(source) {
                     *target = (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);
                 }
-                if copy[..] == self.row[..width] {
-                    continue;
-                }
-                copy.copy_from_slice(&self.row[..width]);
             }
-            self.write_row(&shown.pixels, y, 0, width);
+            let new = if self.bgr { source } else { &self.row[..width] };
+            // Only the part of the row that changed goes to the
+            // framebuffer (a window dragged: its width, not the screen's,
+            // #1770).
+            let Some((x0, x1)) = frames::changed_span(new, copy) else { continue };
+            copy[x0..x1].copy_from_slice(&new[x0..x1]);
+            self.write_row(&shown.pixels, y, x0, x1);
             changed += 1;
+            pixels += x1 - x0;
         }
         // The rows under the old pointer may not have changed: restore them.
         self.move_pointer_over(&shown.pixels, pointer, shape);
-        changed
+        (changed, pixels)
     }
 
     /// Show only `rect` of `frame` (a caret's blink, #647), and the

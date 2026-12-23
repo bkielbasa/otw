@@ -227,6 +227,21 @@ impl Gui {
         }
     }
 
+    /// Only `r` drawn again (the caret's blink is the search box's: a
+    /// whole paint every 530 ms froze a drag of the window, #1770).
+    fn invalidate_rect(&self, r: Rect) {
+        let r = RECT {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        };
+        // SAFETY: plain call on our window with a RECT that outlives it.
+        unsafe {
+            InvalidateRect(self.hwnd, &r, 0);
+        }
+    }
+
     fn resize(&mut self) {
         let mut r = RECT {
             left: 0,
@@ -736,7 +751,7 @@ impl Gui {
                     }
                     TIMER_CARET => {
                         self.caret_on = !self.caret_on;
-                        self.invalidate();
+                        self.invalidate_rect(self.layout.search);
                     }
                     TIMER_ANIM => {
                         self.phase = self.phase.wrapping_add(1);
@@ -820,10 +835,33 @@ impl Gui {
             if w > 0 && h > 0 {
                 let mem = CreateCompatibleDC(dc);
                 let bmp = CreateCompatibleBitmap(dc, w, h);
+                // Only the header to draw again (the caret's blink): only
+                // it is painted and copied (#1770).
+                let r = ps.rcPaint;
+                let header = self.layout.header;
+                let header_only = r.left >= header.left
+                    && r.top >= header.top
+                    && r.right <= header.right
+                    && r.bottom <= header.bottom;
                 if mem != 0 && bmp != 0 {
                     let old = SelectObject(mem, bmp);
-                    self.paint(mem);
-                    BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+                    if header_only {
+                        self.paint_header(mem);
+                        BitBlt(
+                            dc,
+                            header.left,
+                            header.top,
+                            header.width(),
+                            header.height(),
+                            mem,
+                            header.left,
+                            header.top,
+                            SRCCOPY,
+                        );
+                    } else {
+                        self.paint(mem);
+                        BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+                    }
                     SelectObject(mem, old);
                 } else {
                     self.paint(dc);
@@ -892,6 +930,46 @@ impl Gui {
         c.header(app, *focused && !paged, *caret_on, search_start);
         c.status(app);
         *focus_rect = c.focus_rect;
+    }
+
+    /// [`paint`](Self::paint)'s header alone (what the caret's blink
+    /// changes), its clickable areas as the last whole paint left them.
+    fn paint_header(&mut self, dc: isize) {
+        let Gui {
+            app,
+            fonts,
+            layout,
+            hover,
+            pressed,
+            caret_on,
+            focused,
+            phase,
+            search_start,
+            wraps,
+            icons,
+            ..
+        } = self;
+        let p = Painter::new(dc, fonts);
+        let mut hits = HitMap::new();
+        let paged = app.page() != Page::Discover;
+        let mut c = Canvas {
+            p: &p,
+            l: *layout,
+            hits: &mut hits,
+            hover: hover.clone(),
+            pressed: pressed.clone(),
+            phase: *phase,
+            wraps,
+            clip: layout.client,
+            focus: match app.page() {
+                Page::Updates => app.updates.focus.clone(),
+                Page::Installed => app.installed.focus.clone(),
+                Page::Discover => None,
+            },
+            focus_rect: None,
+            icons,
+        };
+        c.header(app, *focused && !paged, *caret_on, search_start);
     }
 
     /// After a paint: scrolls the keyboard's control into view when it
