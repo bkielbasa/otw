@@ -807,11 +807,12 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             invalidate(ctx, hwnd);
             0
         }
-        // WM_MOUSEWHEEL: three rows a notch.
+        // WM_MOUSEWHEEL: the rows the wheel setting says a notch (three).
         0x020A => {
-            let delta = (wparam >> 16) as i16 as i64;
+            let delta = (wparam >> 16) as i16 as i32;
             let top = with_tree(ctx, hwnd, |tree| tree.top as i64);
-            scroll_to(ctx, memory, hwnd, top - delta / 120 * 3);
+            let page = rows_that_fit(ctx, hwnd) as i32;
+            scroll_to(ctx, memory, hwnd, top - i64::from(user::wheel_lines(ctx, hwnd, delta, page)));
             0
         }
         user::WM_LBUTTONDOWN | user::WM_LBUTTONDBLCLK => {

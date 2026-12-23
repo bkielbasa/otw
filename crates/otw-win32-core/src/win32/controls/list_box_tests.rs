@@ -239,3 +239,47 @@ fn a_sorted_list_box_sorts_as_compare_string() {
     let expected: [&[u8]; 11] = [b"_a", b"a", b"A", b"B", b"coop", b"co-op", b"Ecole", b"\xC9cole", b"egg", b"file10", b"file2"];
     assert_eq!(items, expected.map(<[u8]>::to_vec));
 }
+
+/// #1539: a notch of the wheel over a list box scrolls the lines
+/// SPI_GETWHEELSCROLLLINES says (three), a page for WHEEL_PAGESCROLL,
+/// none for 0, never more than the rows shown; a combo box's list is
+/// left to its combo.
+#[test]
+fn the_wheel_scrolls_a_list_box_the_lines_the_setting_says() {
+    let ctx = ApiContext::default();
+    let mut program = DrawItems::default();
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+        hwnd: 0x30,
+        class: "ListBox".into(),
+        style: WS_CHILD | 0x40 | 0x0010_0000, // LBS_HASSTRINGS
+        width: 150,
+        height: 6 * 16 + 2,
+        visible: true,
+        ..Default::default()
+    });
+    listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+    program.memory.write_bytes(0x1000, b"item\0").unwrap();
+    for _ in 0..50 {
+        listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, 0x1000);
+    }
+    let shown = ctx.shared.borrow().gui.window(0x30).map(|w| super::list_box::lb_rows_shown(w)).unwrap();
+    assert!(shown >= 5, "{shown} rows");
+    let set = |value: Option<u32>| ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::user::KeptParameters>().wheel_lines = value;
+    let top_after = |program: &mut DrawItems, delta: i16| {
+        listbox_proc(&ctx, program, 0x30, 0x0197, 20, 0);
+        listbox_proc(&ctx, program, 0x30, 0x020A, u32::from(delta as u16) << 16, 0);
+        listbox_proc(&ctx, program, 0x30, 0x018E, 0, 0) as i32
+    };
+    for (setting, down, up) in [(None, 23, 17), (Some(1), 21, 19), (Some(5), 25, 15), (Some(u32::MAX), 20 + shown, 20 - shown), (Some(1000), 20 + shown, 20 - shown), (Some(0), 20, 20)] {
+        set(setting);
+        assert_eq!(top_after(&mut program, -120), down, "{setting:?} down");
+        assert_eq!(top_after(&mut program, 120), up, "{setting:?} up");
+    }
+    // Half notches add up.
+    set(None);
+    listbox_proc(&ctx, &mut program, 0x30, 0x0197, 20, 0);
+    for expect in [20, 21, 21, 22] {
+        listbox_proc(&ctx, &mut program, 0x30, 0x020A, u32::from((-20i16) as u16) << 16, 0);
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x018E, 0, 0), expect);
+    }
+}

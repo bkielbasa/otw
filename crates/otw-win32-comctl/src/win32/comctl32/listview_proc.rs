@@ -1494,16 +1494,26 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             match view_of(ctx, hwnd) {
                 LVS_REPORT => {
                     let rows = visible_rows(ctx, hwnd);
+                    let step = user::wheel_lines(ctx, hwnd, delta, rows as i32);
                     with_list(ctx, hwnd, |list| {
                         let max = list.items.len().saturating_sub(rows) as i32;
-                        list.top = (list.top as i32 - delta / 40).clamp(0, max) as usize;
+                        list.top = (list.top as i32 - step).clamp(0, max) as usize;
                     });
                 }
-                LVS_LIST => move_list(ctx, hwnd, false, -delta / 120),
+                LVS_LIST => {
+                    // A column a notch, as measured (#898); none when the
+                    // setting is 0.
+                    let step = user::wheel_lines(ctx, hwnd, delta, 1);
+                    move_list(ctx, hwnd, false, -step.signum());
+                }
                 _ => {
                     let page = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.scroll[1].3 as i32);
                     let line = icon_line(ctx, hwnd).1;
-                    move_list(ctx, hwnd, true, -delta / 120 * (page / line.max(1) - 1).clamp(1, 3) * line);
+                    // Lines a notch, as many as the setting says, but a line of
+                    // the page stays in sight.
+                    let page_lines = (page / line.max(1) - 1).max(1);
+                    let step = user::wheel_lines(ctx, hwnd, delta, page_lines);
+                    move_list(ctx, hwnd, true, -step * line);
                 }
             }
             invalidate_control(ctx, hwnd);

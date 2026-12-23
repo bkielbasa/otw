@@ -731,3 +731,37 @@ fn a_rows_parts_lie_and_hit_test_as_on_windows() {
     }
     assert_eq!(trees, 11 + 12 + 2);
 }
+
+/// #1539: a notch of the wheel over a tree scrolls the rows
+/// SPI_GETWHEELSCROLLLINES says (three), a page for WHEEL_PAGESCROLL,
+/// none for 0, never more than a page; half notches add up.
+#[test]
+fn the_wheel_scrolls_a_tree_the_rows_the_setting_says() {
+    let ctx = ApiContext::default();
+    let mut program = Program::new(&ctx, 4);
+    let hwnd = program.hwnd;
+    let fit = 300 / program.send(0x111C, 0, 0) as i32;
+    for i in 0..200 {
+        program.insert(TVI_ROOT, TVI_LAST, &format!("item {i}"), 0);
+    }
+    let top = || ctx.shared.borrow().gui.window(hwnd).unwrap().scroll[1].2;
+    let set = |value: Option<u32>| ctx.shared.borrow_mut().gui.ext.get_mut::<user::KeptParameters>().wheel_lines = value;
+    let wheel = |program: &mut Program, delta: i16| program.send(0x020A, u32::from(delta as u16) << 16, 0);
+    for (setting, down, up) in [(None, 3, 3), (Some(1), 1, 1), (Some(5), 5, 5), (Some(u32::MAX), fit, fit), (Some(1000), fit, fit), (Some(0), 0, 0)] {
+        set(setting);
+        program.send(user::WM_VSCROLL, 6, 0); // SB_TOP
+        wheel(&mut program, -120);
+        assert_eq!(top(), down, "{setting:?} a notch down");
+        program.send(user::WM_VSCROLL, 6, 0);
+        program.send(user::WM_VSCROLL, 3, 0); // a page down
+        let at = top();
+        wheel(&mut program, 120);
+        assert_eq!(at - top(), up, "{setting:?} a notch up");
+    }
+    set(None);
+    program.send(user::WM_VSCROLL, 6, 0);
+    for expect in [0, 1, 1, 2] {
+        wheel(&mut program, -20);
+        assert_eq!(top(), expect);
+    }
+}

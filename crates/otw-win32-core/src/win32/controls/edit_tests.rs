@@ -864,3 +864,48 @@ fn an_edit_measures_its_font_once_not_on_every_message() {
     assert_eq!(positions(&mut memory), small_at);
     assert_eq!(measured(), 4);
 }
+
+/// #1539: a notch of the wheel over a multiline edit scrolls the lines
+/// SPI_GETWHEELSCROLLLINES says (three), a page for WHEEL_PAGESCROLL,
+/// none for 0, never more than a page; turns of less than a notch add up.
+#[test]
+fn the_wheel_scrolls_an_edit_the_lines_the_setting_says() {
+    let lines: Vec<String> = (0..60).map(|i| format!("line {i}")).collect();
+    let text = lines.join("\r\n");
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::default();
+    let height = edit_font(&ctx.shared.borrow(), &crate::win32::GuestWindow::default()).height;
+    let hwnd = edit_with_font(&ctx, &mut memory, 0x4, 300, 5 * height, 0, text.as_bytes());
+    let top = |ctx: &ApiContext| ctx.shared.borrow().gui.window(hwnd).unwrap().control.scroll_line;
+    let wheel = |ctx: &ApiContext, memory: &mut Sparse, delta: i16| {
+        edit_proc(ctx, memory, hwnd, 0x020A, u32::from(delta as u16) << 16, 0);
+    };
+    let from = |ctx: &ApiContext, line: i32| {
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().control.scroll_line = line;
+    };
+    let set = |ctx: &ApiContext, value: Option<u32>| {
+        ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::user::KeptParameters>().wheel_lines = value;
+    };
+    for (setting, down, up) in [(None, 33, 27), (Some(1), 31, 29), (Some(5), 35, 25), (Some(1000), 35, 25), (Some(u32::MAX), 35, 25), (Some(0), 30, 30)] {
+        set(&ctx, setting);
+        from(&ctx, 30);
+        wheel(&ctx, &mut memory, -120);
+        assert_eq!(top(&ctx), down, "{setting:?} a notch down");
+        from(&ctx, 30);
+        wheel(&ctx, &mut memory, 120);
+        assert_eq!(top(&ctx), up, "{setting:?} a notch up");
+    }
+    // Half notches add up to a line's worth (3 lines: 40 a line).
+    set(&ctx, None);
+    from(&ctx, 30);
+    for expect in [30, 31, 31, 32, 32, 33] {
+        wheel(&ctx, &mut memory, -20);
+        assert_eq!(top(&ctx), expect);
+    }
+    // The other direction starts again.
+    wheel(&ctx, &mut memory, -20);
+    wheel(&ctx, &mut memory, 20);
+    assert_eq!(top(&ctx), 33);
+    wheel(&ctx, &mut memory, 20);
+    assert_eq!(top(&ctx), 32);
+}

@@ -884,7 +884,8 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         WM_MOUSEWHEEL => {
             let delta = (wparam >> 16) as i16 as i32;
-            scroll(ctx, hwnd, -(delta / 40));
+            let page = with_view(ctx, hwnd, |v| (v.console, v.top)).and_then(|(c, t)| snapshot(c, t)).map_or(25, |s| s.lines);
+            scroll(ctx, hwnd, -crate::win32::user::wheel_lines(ctx, hwnd, delta, page));
             paint(ctx, memory, hwnd, true);
             update_scroll_bar(ctx, memory, hwnd);
             0

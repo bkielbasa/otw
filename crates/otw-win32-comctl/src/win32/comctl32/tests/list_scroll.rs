@@ -560,3 +560,37 @@ fn small_icons_scroll_under_their_windows_own_bar() {
         assert_eq!((list_bars(&ctx, plain), client_size(&ctx, plain)), (0, (146, 96)));
     }
 }
+
+/// #1539: a notch of the wheel over a report list scrolls the rows
+/// SPI_GETWHEELSCROLLLINES says (three), a page for WHEEL_PAGESCROLL,
+/// none for 0, never more than a page; half notches add up.
+#[test]
+fn the_wheel_scrolls_a_report_list_the_rows_the_setting_says() {
+    let (ctx, mut program, list) = program_list(4, LVS_REPORT);
+    let names: Vec<String> = (0..100).map(|i| format!("Item {i}")).collect();
+    let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+    fill(&ctx, &mut program, list, &[("Name", 100)], &names);
+    let rows = visible_rows(&ctx, list) as i32;
+    assert!(rows > 3);
+    let set = |value: Option<u32>| ctx.shared.borrow_mut().gui.ext.get_mut::<user::KeptParameters>().wheel_lines = value;
+    let top = |program: &mut Program| listview_proc(&ctx, program, list, 0x1027, 0, 0) as i32;
+    let at = |program: &mut Program, row: usize| {
+        with_list(&ctx, list, |l| l.top = row);
+        let _ = program;
+    };
+    for (setting, down, up) in [(None, 3, 3), (Some(1), 1, 1), (Some(5), 5, 5), (Some(u32::MAX), rows, rows), (Some(1000), rows, rows), (Some(0), 0, 0)] {
+        set(setting);
+        at(&mut program, 40);
+        wheel(&ctx, &mut program, list, -1);
+        assert_eq!(top(&mut program), 40 + down, "{setting:?} down");
+        at(&mut program, 40);
+        wheel(&ctx, &mut program, list, 1);
+        assert_eq!(top(&mut program), 40 - up, "{setting:?} up");
+    }
+    set(None);
+    at(&mut program, 40);
+    for expect in [40, 41, 41, 42] {
+        listview_proc(&ctx, &mut program, list, 0x020A, u32::from((-20i16) as u16) << 16, 0);
+        assert_eq!(top(&mut program), expect);
+    }
+}

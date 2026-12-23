@@ -1056,7 +1056,7 @@ fn edit_window_proc(
                 (w.control.scroll_line, visible)
             };
             let target = if msg == 0x020A {
-                line - (wparam >> 16) as i16 as i32 / 120 * 3
+                line - user::wheel_lines(ctx, hwnd, (wparam >> 16) as i16 as i32, page)
             } else {
                 match wparam & 0xFFFF {
                     0 => line - 1,

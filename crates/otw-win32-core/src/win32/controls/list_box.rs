@@ -63,7 +63,7 @@ fn lb_row_top(window: &crate::win32::GuestWindow, index: i32) -> i32 {
 
 /// How many rows a list box shows whole from its top item (at least
 /// one).
-fn lb_rows_shown(window: &crate::win32::GuestWindow) -> i32 {
+pub(super) fn lb_rows_shown(window: &crate::win32::GuestWindow) -> i32 {
     let (_, ch) = client_size(window);
     if !lb_variable(window) {
         return (ch / lb_item_height(window).max(1)).max(1);
@@ -878,6 +878,19 @@ pub(super) fn listbox_proc(
         // the wheel, which its combo hands it while it is dropped, #941.)
         user::WM_MOUSEACTIVATE if combo_of(ctx, hwnd) != 0 => 3, // MA_NOACTIVATE
         0x020A if combo_of(ctx, hwnd) != 0 => 0,
+        // The wheel over a list box: the lines the wheel setting says a
+        // notch (three), never more than the rows shown, #1539.
+        0x020A if window_style(ctx, hwnd) & 0x0200 == 0 => {
+            let delta = (wparam >> 16) as i16 as i32;
+            let page = ctx.shared.borrow().gui.window(hwnd).map_or(1, lb_rows_shown);
+            let step = user::wheel_lines(ctx, hwnd, delta, page);
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.top = (w.control.top - step).min(lb_last_top(w)).max(0);
+            }
+            fit_list_scroll_bar(ctx, memory, hwnd);
+            redraw(ctx, hwnd);
+            0
+        }
         // What Windows' combo sends its list (#861, runs 50367855888 and
         // 50479193008). 0x01AE: follow the pointer, which the list
         // captures (wParam: its button is down). 0x01AF: stop; a drop
