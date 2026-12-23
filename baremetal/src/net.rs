@@ -132,10 +132,13 @@ struct LocalStream {
 enum Entry {
     Tcp { handle: SocketHandle, peer: SocketAddr },
     Local(LocalStream),
-    /// Listening: connections from the machine itself (`pending`) and,
-    /// unless it listens on 127.0.0.1 only, from other computers (stack
-    /// sockets waiting for one in `waiting`, made ones in `made`).
-    Listener { port: u16, everywhere: bool, pending: VecDeque<(LocalStream, SocketAddr)>, waiting: Vec<SocketHandle>, made: VecDeque<(SocketHandle, SocketAddr)> },
+    /// Listening at `at` (its port chosen): connections from the machine
+    /// itself (`pending`) and, unless it listens on 127.0.0.0/8 only, from
+    /// other computers (made ones in `made`: the port's stack sockets wait
+    /// for them, `tcp_waiting`), with the firewall's `filter` for those.
+    /// Several may listen on one port (#1699), each connection going to
+    /// the one Windows would give it to (`net_demux::receiver`).
+    Listener { at: SocketAddrV4, pending: VecDeque<(LocalStream, SocketAddr)>, made: VecDeque<(SocketHandle, SocketAddr)>, filter: Option<Filter> },
     /// A datagram socket bound to `at` (its port chosen): its datagrams
     /// from the machine itself and from other computers (through its
     /// port's stack socket, `udp_ports`) and its reports, as they came.
@@ -188,6 +191,11 @@ struct Stack {
     /// 127.0.0.0/8): the stack gives each datagram to its socket
     /// (`receive_datagrams`), whichever sockets share the port.
     udp_ports: BTreeMap<u16, SocketHandle>,
+    /// Each port's stack sockets listening for connections from other
+    /// computers, while a listener of the port takes them (one set,
+    /// whichever listeners share the port: `take_connections` gives each
+    /// connection made to its listener).
+    tcp_waiting: BTreeMap<u16, Vec<SocketHandle>>,
 }
 
 static STACK: SpinLock<Option<Stack>> = SpinLock::new(None);
@@ -286,7 +294,7 @@ impl Stack {
             let port = self.ephemeral();
             let used = self.entries.values().any(|entry| match entry {
                 Entry::Udp { at, .. } => udp && at.port() == port,
-                Entry::Listener { port: p, .. } => !udp && *p == port,
+                Entry::Listener { at, .. } => !udp && at.port() == port,
                 _ => false,
             });
             if !used {
@@ -605,44 +613,111 @@ impl Stack {
         Ok(self.sockets.add(socket))
     }
 
-    /// Connections made to listeners: ready to be taken; each listener
-    /// listens again with a new socket in the place of one that got one.
+    /// Connections made to the ports' listening stack sockets: each to
+    /// the listener of its port Windows would give it to (the one of the
+    /// address it came to over the wildcard's, else the first: #1699),
+    /// ready to be taken; reset when that one has its backlog full. Each
+    /// port listens again in the place of a socket that got one.
     fn take_connections(&mut self) {
+        let own = self.local_ip();
         let mut renew = Vec::new();
-        for (&id, entry) in self.entries.iter_mut() {
-            let Entry::Listener { waiting, made, .. } = entry else {
-                continue;
-            };
-            let sockets = &mut self.sockets;
+        let (sockets, entries, closing) = (&mut self.sockets, &mut self.entries, &mut self.closing);
+        for (&port, waiting) in self.tcp_waiting.iter_mut() {
             waiting.retain(|&handle| {
                 let socket = sockets.get::<tcp::Socket>(handle);
                 match socket.state() {
-                    tcp::State::Listen | tcp::State::SynReceived => true,
+                    tcp::State::Listen | tcp::State::SynReceived => return true,
                     tcp::State::Closed => {
                         sockets.remove(handle);
-                        renew.push(id);
-                        false
                     }
                     _ => {
                         let from = socket.remote_endpoint().map(from_endpoint).unwrap_or(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)));
-                        made.push_back((handle, from));
-                        renew.push(id);
-                        false
+                        let to = match socket.local_endpoint().map(from_endpoint) {
+                            Some(SocketAddr::V4(to)) => to,
+                            _ => SocketAddrV4::new(own, port),
+                        };
+                        let listeners = entries.iter().filter_map(|(&id, entry)| match entry {
+                            Entry::Listener { at, .. } if !is_local(IpAddr::V4(*at.ip())) => Some((id, *at)),
+                            _ => None,
+                        });
+                        match net_demux::receiver(listeners, to).and_then(|id| entries.get_mut(&id)) {
+                            Some(Entry::Listener { made, .. }) if made.len() < BACKLOG => made.push_back((handle, from)),
+                            _ => {
+                                sockets.get_mut::<tcp::Socket>(handle).abort();
+                                closing.push(handle);
+                            }
+                        }
                     }
                 }
+                renew.push(port);
+                false
             });
         }
-        for id in renew {
-            let port = match self.entries.get(&id) {
-                Some(Entry::Listener { port, waiting, made, .. }) if waiting.len() + made.len() < BACKLOG => *port,
-                _ => continue,
-            };
-            if let Ok(handle) = self.listening_socket(port) {
-                if let Some(Entry::Listener { waiting, .. }) = self.entries.get_mut(&id) {
-                    waiting.push(handle);
-                }
+        for port in renew {
+            self.refill(port);
+        }
+    }
+
+    /// Whether a listener takes connections from other computers on
+    /// `port` (`room`: one with room in its backlog).
+    fn listened(&self, port: u16, room: bool) -> bool {
+        self.entries.values().any(|entry| {
+            matches!(entry, Entry::Listener { at, made, .. }
+                if at.port() == port && !is_local(IpAddr::V4(*at.ip())) && (!room || made.len() < BACKLOG))
+        })
+    }
+
+    /// `port`'s listening stack sockets: as many as the backlog takes on
+    /// the way at once while a listener of it has room; none once no
+    /// listener takes connections from other computers (those waiting
+    /// refused, reset).
+    fn refill(&mut self, port: u16) {
+        if !self.listened(port, false) {
+            for handle in self.tcp_waiting.remove(&port).unwrap_or_default() {
+                self.sockets.get_mut::<tcp::Socket>(handle).abort();
+                self.closing.push(handle);
+            }
+            return;
+        }
+        if !self.listened(port, true) {
+            return;
+        }
+        while self.tcp_waiting.get(&port).map_or(0, Vec::len) < BACKLOG / 2 {
+            match self.listening_socket(port) {
+                Ok(handle) => self.tcp_waiting.entry(port).or_default().push(handle),
+                Err(_) => break,
             }
         }
+    }
+
+    /// The firewall's filter of `port`: the one of the listener a
+    /// connection from another computer goes to (the one of this
+    /// computer's address, else the first of the wildcard); none listens:
+    /// the port is closed to them.
+    fn refilter(&mut self, port: u16) {
+        let to = SocketAddrV4::new(self.local_ip(), port);
+        let listeners = self.entries.iter().filter_map(|(&id, entry)| match entry {
+            Entry::Listener { at, .. } if !is_local(IpAddr::V4(*at.ip())) => Some((id, *at)),
+            _ => None,
+        });
+        match net_demux::receiver(listeners, to).and_then(|id| self.entries.get(&id)) {
+            Some(Entry::Listener { filter, .. }) => {
+                let filter = filter.clone();
+                self.card.filter.set_filter(port, filter);
+            }
+            _ => self.card.filter.closed(port),
+        }
+    }
+
+    /// Whether a bind of `at` that does not share its port overlaps
+    /// another socket of the kind (`udp`: datagram sockets, else
+    /// listeners).
+    fn taken(&self, at: SocketAddrV4, udp: bool) -> bool {
+        self.entries.values().any(|entry| match entry {
+            Entry::Udp { at: other, .. } => udp && net_demux::overlap(*other, at),
+            Entry::Listener { at: other, .. } => !udp && net_demux::overlap(*other, at),
+            _ => false,
+        })
     }
 
     fn add(&mut self, entry: Entry) -> SocketId {
@@ -712,6 +787,7 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
         closing: Vec::new(),
         reported: 0,
         udp_ports: BTreeMap::new(),
+        tcp_waiting: BTreeMap::new(),
     });
     sched::spawn(|| loop {
         let _tag = crate::profile::on().then(|| sched::tagged(crate::profile::tag("[network]")));
@@ -804,11 +880,15 @@ impl Net {
                 // A pipe to a listener here.
                 let port = if from_port != 0 { from_port } else { stack.ephemeral() };
                 let local = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port));
-                let listener = stack.entries.values_mut().find_map(|e| match e {
-                    Entry::Listener { port: p, pending, .. } if *p == to.port() => Some(pending),
+                let SocketAddr::V4(to4) = to else {
+                    return Err(NetError::Refused);
+                };
+                // The listener of the port Windows gives it to (#1699).
+                let listeners = stack.entries.iter().filter_map(|(&id, entry)| match entry {
+                    Entry::Listener { at, .. } => Some((id, *at)),
                     _ => None,
                 });
-                let Some(pending) = listener else {
+                let Some(Entry::Listener { pending, .. }) = net_demux::receiver(listeners, to4).and_then(|id| stack.entries.get_mut(&id)) else {
                     return Err(NetError::Refused);
                 };
                 let (a, b) = (Arc::new(SpinLock::new(Pipe::default())), Arc::new(SpinLock::new(Pipe::default())));
@@ -898,29 +978,35 @@ impl Network for Net {
     }
 
     fn tcp_listen(&self, at: SocketAddr) -> Result<SocketId, NetError> {
+        self.tcp_listen_shared(at, false)
+    }
+
+    fn tcp_listen_shared(&self, at: SocketAddr, share: bool) -> Result<SocketId, NetError> {
         with(|stack| {
-            let port = if at.port() == 0 { stack.ephemeral() } else { at.port() };
-            if stack.entries.values().any(|e| matches!(e, Entry::Listener { port: p, .. } if *p == port)) {
+            let SocketAddr::V4(at) = at else {
+                return Err(NetError::Invalid);
+            };
+            let port = if at.port() == 0 { stack.free_port(false) } else { at.port() };
+            let at = SocketAddrV4::new(*at.ip(), port);
+            if !share && stack.taken(at, false) {
                 return Err(NetError::AddrInUse);
             }
-            // On 127.0.0.1 only the machine itself connects.
-            let mut waiting = Vec::new();
-            if !is_local(at.ip()) {
-                for _ in 0..BACKLOG / 2 {
-                    waiting.push(stack.listening_socket(port)?);
-                }
-                stack.card.filter.listen(port);
+            let id = stack.add(Entry::Listener { at, pending: VecDeque::new(), made: VecDeque::new(), filter: None });
+            // On 127.0.0.0/8 only the machine itself connects.
+            if !is_local(IpAddr::V4(*at.ip())) {
+                stack.refill(port);
+                stack.refilter(port);
             }
-            Ok(stack.add(Entry::Listener { port, everywhere: !is_local(at.ip()), pending: VecDeque::new(), waiting, made: VecDeque::new() }))
+            Ok(id)
         })
     }
 
     fn tcp_accept(&self, listener: SocketId) -> Result<(SocketId, SocketAddr), NetError> {
         with(|stack| {
-            let (local, remote) = match stack.entries.get_mut(&listener) {
-                Some(Entry::Listener { pending, made, .. }) => match pending.pop_front() {
-                    Some(local) => (Some(local), None),
-                    None => (None, Some(made.pop_front().ok_or(NetError::WouldBlock)?)),
+            let (local, remote, port) = match stack.entries.get_mut(&listener) {
+                Some(Entry::Listener { pending, made, at, .. }) => match pending.pop_front() {
+                    Some(local) => (Some(local), None, at.port()),
+                    None => (None, Some(made.pop_front().ok_or(NetError::WouldBlock)?), at.port()),
                 },
                 _ => return Err(NetError::Invalid),
             };
@@ -928,27 +1014,39 @@ impl Network for Net {
                 return Ok((stack.add(Entry::Local(stream)), from));
             }
             let (handle, from) = remote.ok_or(NetError::WouldBlock)?;
-            stack.take_connections();
+            stack.refill(port);
             Ok((stack.add(Entry::Tcp { handle, peer: from }), from))
         })
     }
 
     fn tcp_filter(&self, listener: SocketId, filter: Option<Filter>) {
         let _ = with(|stack| {
-            let Some(Entry::Listener { port, everywhere: true, .. }) = stack.entries.get(&listener) else {
+            let Some(Entry::Listener { at, filter: kept, .. }) = stack.entries.get_mut(&listener) else {
                 return Err(NetError::Invalid);
             };
-            stack.card.filter.set_filter(*port, filter);
+            if is_local(IpAddr::V4(*at.ip())) {
+                return Err(NetError::Invalid);
+            }
+            *kept = filter;
+            let port = at.port();
+            stack.refilter(port);
             Ok(())
         });
     }
 
     fn udp_bind(&self, at: SocketAddr) -> Result<SocketId, NetError> {
+        self.udp_bind_shared(at, false)
+    }
+
+    fn udp_bind_shared(&self, at: SocketAddr, share: bool) -> Result<SocketId, NetError> {
         with(|stack| {
             let SocketAddr::V4(at) = at else {
                 return Err(NetError::Invalid);
             };
             let port = if at.port() == 0 { stack.free_port(true) } else { at.port() };
+            if !share && stack.taken(SocketAddrV4::new(*at.ip(), port), true) {
+                return Err(NetError::AddrInUse);
+            }
             if !is_local(IpAddr::V4(*at.ip())) {
                 stack.open_udp_port(port)?;
             }
@@ -1097,14 +1195,17 @@ impl Network for Net {
                     .local_endpoint()
                     .map(from_endpoint)
                     .ok_or(NetError::NotConnected),
-                Some(Entry::Listener { port, everywhere, .. }) => {
-                    let ip = if *everywhere { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
-                    Ok(SocketAddr::V4(SocketAddrV4::new(ip, *port)))
-                }
-                Some(Entry::Udp { at, .. }) => {
-                    let ip = if is_local(IpAddr::V4(*at.ip())) { Ipv4Addr::LOCALHOST } else { ip };
-                    Ok(SocketAddr::V4(SocketAddrV4::new(ip, at.port())))
-                }
+                Some(Entry::Listener { at, .. }) => Ok(SocketAddr::V4(*at)),
+                // The address bound (the wildcard stays the wildcard, as
+                // getsockname says on Windows and WinSock's table of binds
+                // needs, #1699); connected from the wildcard, the address
+                // its datagrams go from.
+                Some(Entry::Udp { at, peer, .. }) => Ok(SocketAddr::V4(match peer {
+                    Some(peer) if at.ip().is_unspecified() => {
+                        SocketAddrV4::new(if is_local(peer.ip()) { Ipv4Addr::LOCALHOST } else { ip }, at.port())
+                    }
+                    _ => *at,
+                })),
                 None => Err(NetError::Invalid),
             }
         })
@@ -1224,13 +1325,18 @@ impl Network for Net {
                     stack.closing.push(handle);
                 }
                 Some(Entry::Udp { at, .. }) => stack.close_udp_port(at.port()),
-                Some(Entry::Listener { port, waiting, made, .. }) => {
-                    stack.card.filter.closed(port);
+                Some(Entry::Listener { at, made, .. }) => {
                     // Connections not taken are refused (reset), as
-                    // Windows does when a listening socket is closed.
-                    for handle in waiting.into_iter().chain(made.into_iter().map(|(handle, _)| handle)) {
+                    // Windows does when a listening socket is closed; the
+                    // port's other listeners go on (its waiting sockets
+                    // and the firewall's filter theirs, else gone).
+                    for (handle, _) in made {
                         stack.sockets.get_mut::<tcp::Socket>(handle).abort();
                         stack.closing.push(handle);
+                    }
+                    if !is_local(IpAddr::V4(*at.ip())) {
+                        stack.refill(at.port());
+                        stack.refilter(at.port());
                     }
                 }
                 _ => {}

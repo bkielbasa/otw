@@ -51,6 +51,14 @@ fn no_socket_has_a_port_at_an_address_it_is_not_bound_to() {
     assert_eq!(receiver([(1, address("lo", 5000)), (2, address("any", 5000))], own), Some(2));
 }
 
+#[test]
+fn binds_overlap_at_one_address_or_beside_the_wildcard() {
+    assert!(overlap(address("any", 1), address("lo", 1)));
+    assert!(overlap(address("lo", 1), address("lo", 1)));
+    assert!(!overlap(address("lo", 1), address("lo2", 1)));
+    assert!(!overlap(address("any", 1), address("any", 2)));
+}
+
 /// `bind1246.c sp1699` (run 51389575045, Server 2025 and 2022, x64 and
 /// x86 alike): two SO_REUSEADDR UDP sockets of a port, one of them (or
 /// both) sending to a loopback port no one has; the report goes to the

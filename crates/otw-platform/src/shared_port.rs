@@ -5,8 +5,9 @@
 //! the system only to let the binds it allows through. On a Unix host
 //! that is SO_REUSEADDR (a port with a connection in TIME_WAIT) and
 //! SO_REUSEPORT (a port another socket has bound: every socket of the
-//! port must have it); on bare metal the kernel's stack decides as it
-//! does.
+//! port must have it); on bare metal the kernel's stack lets a shared
+//! port's binds through and gives each datagram and connection to the
+//! socket Windows would (`net_demux::receiver`, #1699).
 
 use crate::io;
 use crate::net::{SocketAddr, TcpListener, UdpSocket};
@@ -23,8 +24,13 @@ pub fn tcp_listener(address: SocketAddr, share: bool) -> io::Result<TcpListener>
             unsafe { TcpListener::from_raw_fd(fd) }
         });
     }
-    let _ = share;
-    TcpListener::bind(address)
+    #[cfg(not(feature = "std"))]
+    return TcpListener::bind_shared(address, share);
+    #[cfg(feature = "std")]
+    {
+        let _ = share;
+        TcpListener::bind(address)
+    }
 }
 
 /// A UDP socket bound to `address`; `share` as for [`tcp_listener`].
@@ -38,8 +44,13 @@ pub fn udp(address: SocketAddr, share: bool) -> io::Result<UdpSocket> {
             unsafe { UdpSocket::from_raw_fd(fd) }
         });
     }
-    let _ = share;
-    UdpSocket::bind(address)
+    #[cfg(not(feature = "std"))]
+    return UdpSocket::bind_shared(address, share);
+    #[cfg(feature = "std")]
+    {
+        let _ = share;
+        UdpSocket::bind(address)
+    }
 }
 
 #[cfg(all(feature = "std", unix))]

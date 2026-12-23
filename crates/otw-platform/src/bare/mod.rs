@@ -234,6 +234,18 @@ pub trait Network: Send + Sync {
     /// datagrams nobody takes go unanswered (the firewall is on).
     fn stealth(&self, _on: bool) {}
     fn udp_bind(&self, at: core::net::SocketAddr) -> Result<SocketId, NetError>;
+    /// `tcp_listen`, `share`: other sockets may have the port too, at the
+    /// same address or beside it (#1699: WinSock's table of binds let it
+    /// through); without, a bind overlapping another is `AddrInUse`.
+    fn tcp_listen_shared(&self, at: core::net::SocketAddr, share: bool) -> Result<SocketId, NetError> {
+        let _ = share;
+        self.tcp_listen(at)
+    }
+    /// `udp_bind`, `share` as for `tcp_listen_shared`.
+    fn udp_bind_shared(&self, at: core::net::SocketAddr, share: bool) -> Result<SocketId, NetError> {
+        let _ = share;
+        self.udp_bind(at)
+    }
     /// Send (to `to`, for a datagram socket not connected).
     fn send(&self, socket: SocketId, data: &[u8], to: Option<core::net::SocketAddr>) -> Result<usize, NetError>;
     /// Receive (0 bytes from a stream: the other end closed it); with

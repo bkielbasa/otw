@@ -25,12 +25,14 @@
 //!
 //! The table is OTW's, one for every process (`REGISTRY`): the host is
 //! asked only to let the binds through (`std::shared_port`), so its own
-//! meaning of SO_REUSEADDR never decides. Not done: which of two sockets
-//! of one port gets a connection or a datagram (Windows: the one of the
-//! more specific address, else the first) is the host's choice; a
-//! socket handed to another process gives up the port with its first
-//! holder's closesocket; on bare metal the kernel's stack decides as it
-//! does (#1699).
+//! meaning of SO_REUSEADDR never decides. On bare metal the kernel's
+//! stack lets the binds through and gives a shared port's datagrams,
+//! reports and connections to the socket Windows would (the one of the
+//! address they came to over the wildcard's, else the first bound:
+//! `otw-platform`'s `net_demux`, #1699). Not done: on a Unix host that
+//! choice is the host's (Linux balances SO_REUSEPORT sockets); a socket
+//! handed to another process gives up the port with its first holder's
+//! closesocket.
 
 #[allow(unused_imports)]
 use crate::platform as std;

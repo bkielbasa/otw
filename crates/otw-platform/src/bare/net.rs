@@ -289,6 +289,11 @@ impl TcpListener {
         let at = first(address)?;
         Ok(TcpListener(Socket::new(network()?.tcp_listen(at).map_err(error)?)))
     }
+    /// `bind` of a port other sockets may have too (OTW's own: std has no
+    /// such thing; see `shared_port`).
+    pub fn bind_shared(at: SocketAddr, share: bool) -> io::Result<TcpListener> {
+        Ok(TcpListener(Socket::new(network()?.tcp_listen_shared(at, share).map_err(error)?)))
+    }
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
         network()?.local_addr(self.0.id).map_err(error)
     }
@@ -313,6 +318,11 @@ impl UdpSocket {
     pub fn bind(address: impl ToSocketAddrs) -> io::Result<UdpSocket> {
         let at = first(address)?;
         Ok(UdpSocket(Socket::new(network()?.udp_bind(at).map_err(error)?)))
+    }
+    /// `bind` of a port other sockets may have too (OTW's own; see
+    /// `shared_port`).
+    pub fn bind_shared(at: SocketAddr, share: bool) -> io::Result<UdpSocket> {
+        Ok(UdpSocket(Socket::new(network()?.udp_bind_shared(at, share).map_err(error)?)))
     }
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
         network()?.local_addr(self.0.id).map_err(error)

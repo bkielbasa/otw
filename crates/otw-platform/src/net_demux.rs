@@ -43,6 +43,13 @@ pub fn receiver<I>(sockets: impl IntoIterator<Item = (I, SocketAddrV4)>, to: Soc
     wildcard
 }
 
+/// Whether two binds of one port would take the same datagrams or
+/// connections (the same address, or one of them the wildcard): what a
+/// bind that does not share its port is refused for.
+pub fn overlap(a: SocketAddrV4, b: SocketAddrV4) -> bool {
+    a.port() == b.port() && (a.ip() == b.ip() || a.ip().is_unspecified() || b.ip().is_unspecified())
+}
+
 /// The datagram an Ethernet frame's ICMP port unreachable (type 3, code
 /// 3) is about, when it was a UDP one: where it went from (an address and
 /// port of this computer's) and where to; None for any other frame.
