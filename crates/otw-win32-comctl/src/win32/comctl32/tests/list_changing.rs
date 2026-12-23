@@ -21,11 +21,25 @@ const REFUSALS: [fn(i32, u32, u32) -> bool; 4] = [
 
 /// Windows' line of a notification, as compared: LVN_ITEMCHANGING
 /// ("ING item new/old"), LVN_ITEMCHANGED ("ED ..."), LVN_ODSTATECHANGED,
-/// NM_RELEASEDCAPTURE, NM_CLICK, LVN_KEYDOWN. Not NM_SETFOCUS, nor the
-/// codes the probe does not know (LVN_DELETEITEM, LVN_DELETEALLITEMS,
-/// version 6's -189).
-fn told_of(line: &str) -> Option<String> {
+/// NM_RELEASEDCAPTURE, NM_CLICK, LVN_KEYDOWN; LVN_DELETEITEM ("DEL
+/// item") and LVN_DELETEALLITEMS ("ALL"), which the probe prints as codes
+/// it does not know, the DWORDs after their header (`unknown`: the code
+/// last printed, iItem first, #1524). Not NM_SETFOCUS, nor version 6's
+/// -189.
+fn told_of(line: &str, unknown: &mut i32) -> Option<String> {
     let w: Vec<&str> = line.split_whitespace().collect();
+    if let Some(code) = line.strip_prefix("(code ") {
+        *unknown = code.trim_end_matches(')').parse().unwrap();
+        return None;
+    }
+    if line.starts_with("(after the header:") {
+        let item = u32::from_str_radix(w[3], 16).unwrap() as i32;
+        return match core::mem::take(unknown) {
+            -103 => Some(format!("DEL {item}")),
+            -104 => Some("ALL".into()),
+            _ => None,
+        };
+    }
     Some(match w[0] {
         "LVN_ITEMCHANGING" | "LVN_ITEMCHANGED" => {
             let what = if w[0] == "LVN_ITEMCHANGING" { "ING" } else { "ED" };
@@ -59,6 +73,8 @@ fn told_by_otw(program: &mut Program) -> Vec<String> {
                 -16 => "RC".into(),
                 -2 => format!("CLICK {}", s.1),
                 -155 => format!("KEY {:x}", s.1),
+                -103 => format!("DEL {}", s.1),
+                -104 => "ALL".into(),
                 _ => return None,
             })
         })
@@ -235,10 +251,11 @@ fn step(ctx: &ApiContext, program: &mut Program, lv: u32, step: &str) -> bool {
 /// LVM_SETITEM, LVM_DELETEITEM, LVS_SINGLESEL and LVS_OWNERDATA lists,
 /// a parent refusing some; after each step items 0 to 5's selection,
 /// focus and check box, the selection mark and the selected count.
-/// Left out: clicks Windows made on no item (round lv1243's report and
-/// list clicks right of the labels' text: round b makes them again),
-/// LVN_DELETEITEM and LVN_DELETEALLITEMS (#1243's follow-up), version
-/// 6's code -189, and the steps `UNLIKE` names.
+/// LVM_DELETEITEM's and LVM_DELETEALLITEMS' LVN_DELETEITEM and
+/// LVN_DELETEALLITEMS too (#1524). Left out: clicks Windows made on no
+/// item (round lv1243's report and list clicks right of the labels' text:
+/// round b makes them again), version 6's code -189, and the steps
+/// `UNLIKE` names.
 #[test]
 fn item_changes_are_asked_and_told_in_windows_order() {
     let mut wrong = Vec::new();
@@ -258,6 +275,7 @@ fn item_changes_are_asked_and_told_in_windows_order() {
         // OTW's; whether OTW made it.
         let mut pending: Option<(String, Vec<String>, Vec<String>)> = None;
         let (mut steps, mut told, mut lines, mut unlike) = (0, 0, 0, 0);
+        let mut unknown = 0;
         let finish = |pending: &mut Option<(String, Vec<String>, Vec<String>)>, name: &str, wrong: &mut Vec<String>, told: &mut usize| {
             if let Some((step, theirs, ours)) = pending.take() {
                 if ours != theirs {
@@ -285,7 +303,7 @@ fn item_changes_are_asked_and_told_in_windows_order() {
                 continue;
             }
             if let Some(told_line) = line.strip_prefix("    ") {
-                if let (Some((_, theirs, _)), Some(t)) = (pending.as_mut(), told_of(told_line)) {
+                if let (Some((_, theirs, _)), Some(t)) = (pending.as_mut(), told_of(told_line, &mut unknown)) {
                     theirs.push(t);
                 }
                 continue;
@@ -362,7 +380,7 @@ fn item_changes_are_asked_and_told_in_windows_order() {
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Steps compared; Windows' notifications in them; items lines;
     // steps of `UNLIKE`.)
-    assert_eq!(counts, [(99, 613, 99, 2), (100, 625, 100, 2), (77, 421, 77, 1), (77, 417, 77, 1)]);
+    assert_eq!(counts, [(99, 647, 99, 2), (100, 659, 100, 2), (77, 421, 77, 1), (77, 417, 77, 1)]);
 }
 
 /// The steps OTW does not make as Windows' (run, step), in both versions:

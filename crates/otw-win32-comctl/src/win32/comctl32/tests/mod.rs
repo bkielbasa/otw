@@ -39,6 +39,7 @@ mod list_icon_bar_across;
 mod list_origin_bar;
 mod list_checks;
 mod list_changing;
+mod list_deleting;
 mod list_report_labels;
 mod list_focus_rect;
 mod list_hit_outside;
@@ -226,6 +227,11 @@ struct Program {
     /// LVN_ITEMCHANGING answered by its iItem, uNewState and uOldState
     /// (#1243; else by `answers`).
     refuse_changing: Option<fn(i32, u32, u32) -> bool>,
+    /// LVN_INSERTITEM, LVN_DELETEITEM and LVN_DELETEALLITEMS: the parent
+    /// asks the list (through this context) for its LVM_GETITEMCOUNT and
+    /// LVM_GETITEMW's answer and lParam of the item named, as lv1066.c's
+    /// round lv1524 (#1524; none: not asked).
+    asks_list: Option<ApiContext>,
 }
 
 /// `draw_colours`' clrText that leaves the structure's own.
@@ -236,7 +242,7 @@ const COMPARE_PROC: u32 = 0x40_9800;
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
-        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None }
+        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None }
     }
 
     /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -245,10 +251,12 @@ impl Program {
     }
 
     /// The notifications seen but LVN_ITEMCHANGING and LVN_ITEMCHANGED
-    /// (the selection's, pinned by list_changing.rs), and forget them.
+    /// (the selection's, pinned by list_changing.rs) and LVN_INSERTITEM,
+    /// LVN_DELETEITEM and LVN_DELETEALLITEMS (list_deleting.rs), and
+    /// forget them.
     fn take(&mut self) -> Vec<Seen> {
         let seen = core::mem::take(&mut self.seen);
-        seen.into_iter().filter(|s| s.0 != LVN_ITEMCHANGED as i32 && s.0 != -100).collect()
+        seen.into_iter().filter(|s| s.0 != LVN_ITEMCHANGED as i32 && !(-104..=-100).contains(&s.0)).collect()
     }
 }
 
@@ -490,6 +498,25 @@ impl GuestMemory for Program {
                     return Some(u32::from(refused));
                 }
                 seen
+            }
+            // LVN_INSERTITEM, LVN_DELETEITEM, LVN_DELETEALLITEMS (#1524):
+            // the rest of NMLISTVIEW, and what the list answers then.
+            -104..=-102 => {
+                let view = View::new(&self.memory, &NMLISTVIEW, lparam);
+                let f: Vec<u32> = (4..=11).map(|i| view.get32(self, i)).collect();
+                let (item, list) = (f[0] as i32, View::new(&self.memory, &NMHDR, lparam).get32(self, 0));
+                let mut more = format!("changed {:x} new {:x} old {:x} at {},{} param {:x}", f[4], f[2], f[3], f[5] as i32, f[6] as i32, f[7]);
+                if let Some(ctx) = self.asks_list.clone() {
+                    let count = listview_proc(&ctx, self, list, 0x1004, 0, 0) as i32;
+                    let asked = 0x5_9000;
+                    let lvitem = View::new(&self.memory, &LVITEM, asked);
+                    for (field, value) in [(0, 4), (1, item as u32), (8, 0xEEEE)] {
+                        lvitem.set(self, field, value);
+                    }
+                    let got = if item >= 0 { listview_proc(&ctx, self, list, 0x104B, 0, asked) as i32 } else { -1 };
+                    more += &format!(" count {count} get {got} {:x}", lvitem.get32(self, 8));
+                }
+                Seen(code, item, f[1] as i32, Some(more))
             }
             _ => {
                 let view = View::new(&self.memory, &NMLISTVIEW, lparam);

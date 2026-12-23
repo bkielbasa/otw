@@ -199,6 +199,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // #1213.)
             retake_small_left(ctx, hwnd, Retake::Added);
             invalidate_control(ctx, hwnd);
+            told_inserted(ctx, memory, hwnd, at);
             at as u32
         }
         // LVM_SETITEMA/W, LVM_GETITEMA/W
@@ -271,23 +272,17 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if with_list(ctx, hwnd, |list| list.edit.is_some_and(|e| e.item == wparam as usize)) {
                 end_label_edit(ctx, memory, hwnd, false);
             }
-            if with_list(ctx, hwnd, |list| list.items.state(wparam as usize).is_some()) {
-                deselect_deleted(ctx, memory, hwnd, wparam as usize);
-            }
-            let removed = with_list(ctx, hwnd, |list| {
-                let removed = list.items.remove(wparam as usize);
-                if removed {
-                    list.free_slot = 0;
-                    let gone = wparam as usize;
-                    list.mark = list.mark.and_then(|m| if m == gone { None } else if m > gone { Some(m - 1) } else { Some(m) });
-                }
-                removed
-            });
+            // (Its notifications: `delete_item`, #1524.)
+            let removed = delete_item(ctx, memory, hwnd, wparam as usize);
             invalidate_control(ctx, hwnd);
             u32::from(removed)
         }
         0x1009 => {
             end_label_edit(ctx, memory, hwnd, false);
+            delete_all_told(ctx, memory, hwnd, false);
+            if !user::is_window(ctx, hwnd) {
+                return 1;
+            }
             with_list(ctx, hwnd, |list| {
                 list.items.clear();
                 list.top = 0;
@@ -1590,6 +1585,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         0x0129 => u32::from(with_list(ctx, hwnd, |list| list.hide_focus)),
         0x0002 => {
             edit_timer(ctx, memory, hwnd, false);
+            // (Its items told gone first, even with the parent being
+            // destroyed: `delete_all_told`, #1524.)
+            delete_all_told(ctx, memory, hwnd, true);
             drop_own_font(ctx, hwnd);
             drop_check_boxes(ctx, hwnd);
             ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().list_views.remove(&hwnd);

@@ -1,0 +1,284 @@
+lv1066: comctl32 version 5
+lv1524: r F S2 d2
+  F:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 1 get 1 100 window 1 answers 0
+  inserted at 0 answers 0
+    LVN_INSERTITEM item 1 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 2 get 1 101 window 1 answers 0
+  inserted at 1 answers 1
+    LVN_INSERTITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 3 get 1 102 window 1 answers 0
+  inserted at 2 answers 2
+    LVN_INSERTITEM item 3 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 4 get 1 103 window 1 answers 0
+  inserted at 3 answers 3
+    LVN_INSERTITEM item 4 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 5 get 1 104 window 1 answers 0
+  inserted at 4 answers 4
+    LVN_INSERTITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 105 window 1 answers 0
+  inserted at 5 answers 5
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105 mark -1
+  S2:
+  items: count 6 0:100 1:101 2:102sf 3:103 4:104 5:105 mark 2
+  d2:
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 258
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 258
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 259
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 258
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 258
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 259
+    LVN_DELETEITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 102 count 6 get 1 102 window 1 answers 0
+  d2 answers 1
+  items: count 5 0:100 1:101 2:103f 3:104 4:105 mark 2
+lv1524: r F F2 d2
+  F:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 1 get 1 100 window 1 answers 0
+  inserted at 0 answers 0
+    LVN_INSERTITEM item 1 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 2 get 1 101 window 1 answers 0
+  inserted at 1 answers 1
+    LVN_INSERTITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 3 get 1 102 window 1 answers 0
+  inserted at 2 answers 2
+    LVN_INSERTITEM item 3 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 4 get 1 103 window 1 answers 0
+  inserted at 3 answers 3
+    LVN_INSERTITEM item 4 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 5 get 1 104 window 1 answers 0
+  inserted at 4 answers 4
+    LVN_INSERTITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 105 window 1 answers 0
+  inserted at 5 answers 5
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105 mark -1
+  F2:
+  items: count 6 0:100 1:101 2:102f 3:103 4:104 5:105 mark 2
+  d2:
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 0 at 0,0 param 258
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 259
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 258
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 258
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 259
+    LVN_DELETEITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 102 count 6 get 1 102 window 1 answers 0
+  d2 answers 1
+  items: count 5 0:100 1:101 2:103f 3:104 4:105 mark 2
+lv1524: r F S5 d5
+  F:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 1 get 1 100 window 1 answers 0
+  inserted at 0 answers 0
+    LVN_INSERTITEM item 1 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 2 get 1 101 window 1 answers 0
+  inserted at 1 answers 1
+    LVN_INSERTITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 3 get 1 102 window 1 answers 0
+  inserted at 2 answers 2
+    LVN_INSERTITEM item 3 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 4 get 1 103 window 1 answers 0
+  inserted at 3 answers 3
+    LVN_INSERTITEM item 4 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 5 get 1 104 window 1 answers 0
+  inserted at 4 answers 4
+    LVN_INSERTITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 105 window 1 answers 0
+  inserted at 5 answers 5
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105 mark -1
+  S5:
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105sf mark 5
+  d5:
+    LVN_ITEMCHANGING item 5 sub 0 changed 8 new 0 old 2 at 0,0 param 261
+    LVN_ITEMCHANGED item 5 sub 0 changed 8 new 0 old 2 at 0,0 param 261
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 1 old 0 at 0,0 param 260
+    LVN_ITEMCHANGING item 5 sub 0 changed 8 new 0 old 1 at 0,0 param 261
+    LVN_ITEMCHANGED item 5 sub 0 changed 8 new 0 old 1 at 0,0 param 261
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 1 old 0 at 0,0 param 260
+    LVN_DELETEITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 105 count 6 get 1 105 window 1 answers 0
+  d5 answers 1
+  items: count 5 0:100 1:101 2:102 3:103 4:104f mark 4
+lv1524: r F F5 d5
+  F:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 1 get 1 100 window 1 answers 0
+  inserted at 0 answers 0
+    LVN_INSERTITEM item 1 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 2 get 1 101 window 1 answers 0
+  inserted at 1 answers 1
+    LVN_INSERTITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 3 get 1 102 window 1 answers 0
+  inserted at 2 answers 2
+    LVN_INSERTITEM item 3 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 4 get 1 103 window 1 answers 0
+  inserted at 3 answers 3
+    LVN_INSERTITEM item 4 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 5 get 1 104 window 1 answers 0
+  inserted at 4 answers 4
+    LVN_INSERTITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 105 window 1 answers 0
+  inserted at 5 answers 5
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105 mark -1
+  F5:
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105f mark 5
+  d5:
+    LVN_ITEMCHANGING item 5 sub 0 changed 8 new 0 old 0 at 0,0 param 261
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 1 old 0 at 0,0 param 260
+    LVN_ITEMCHANGING item 5 sub 0 changed 8 new 0 old 1 at 0,0 param 261
+    LVN_ITEMCHANGED item 5 sub 0 changed 8 new 0 old 1 at 0,0 param 261
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 1 old 0 at 0,0 param 260
+    LVN_DELETEITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 105 count 6 get 1 105 window 1 answers 0
+  d5 answers 1
+  items: count 5 0:100 1:101 2:102 3:103 4:104f mark 4
+lv1524: r F S0 d0
+  F:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 1 get 1 100 window 1 answers 0
+  inserted at 0 answers 0
+    LVN_INSERTITEM item 1 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 2 get 1 101 window 1 answers 0
+  inserted at 1 answers 1
+    LVN_INSERTITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 3 get 1 102 window 1 answers 0
+  inserted at 2 answers 2
+    LVN_INSERTITEM item 3 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 4 get 1 103 window 1 answers 0
+  inserted at 3 answers 3
+    LVN_INSERTITEM item 4 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 5 get 1 104 window 1 answers 0
+  inserted at 4 answers 4
+    LVN_INSERTITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 105 window 1 answers 0
+  inserted at 5 answers 5
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105 mark -1
+  S0:
+  items: count 6 0:100sf 1:101 2:102 3:103 4:104 5:105 mark 0
+  d0:
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 256
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 256
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 1 old 0 at 0,0 param 257
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 256
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 256
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 1 old 0 at 0,0 param 257
+    LVN_DELETEITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 100 count 6 get 1 100 window 1 answers 0
+  d0 answers 1
+  items: count 5 0:101f 1:102 2:103 3:104 4:105 mark 0
+lv1524: r F S5 d4
+  F:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 1 get 1 100 window 1 answers 0
+  inserted at 0 answers 0
+    LVN_INSERTITEM item 1 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 2 get 1 101 window 1 answers 0
+  inserted at 1 answers 1
+    LVN_INSERTITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 3 get 1 102 window 1 answers 0
+  inserted at 2 answers 2
+    LVN_INSERTITEM item 3 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 4 get 1 103 window 1 answers 0
+  inserted at 3 answers 3
+    LVN_INSERTITEM item 4 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 5 get 1 104 window 1 answers 0
+  inserted at 4 answers 4
+    LVN_INSERTITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 105 window 1 answers 0
+  inserted at 5 answers 5
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105 mark -1
+  S5:
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105sf mark 5
+  d4:
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 0 old 0 at 0,0 param 260
+    LVN_DELETEITEM item 4 sub 0 changed 0 new 0 old 0 at 0,0 param 104 count 6 get 1 104 window 1 answers 0
+  d4 answers 1
+  items: count 5 0:100 1:101 2:102 3:103 4:105sf mark 4
+lv1524: r i0 S0 d0
+  i0:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 1 get 1 200 window 1 answers 0
+  inserted at 0 answers 0
+  items: count 1 0:200 mark -1
+  S0:
+  items: count 1 0:200sf mark 0
+  d0:
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 512
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 512
+    LVN_DELETEITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 200 count 1 get 1 200 window 1 answers 0
+  d0 answers 1
+  items: count 0 mark -1
+lv1524: r F S2 d2 d2 d2 d2
+  F:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 1 get 1 100 window 1 answers 0
+  inserted at 0 answers 0
+    LVN_INSERTITEM item 1 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 2 get 1 101 window 1 answers 0
+  inserted at 1 answers 1
+    LVN_INSERTITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 3 get 1 102 window 1 answers 0
+  inserted at 2 answers 2
+    LVN_INSERTITEM item 3 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 4 get 1 103 window 1 answers 0
+  inserted at 3 answers 3
+    LVN_INSERTITEM item 4 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 5 get 1 104 window 1 answers 0
+  inserted at 4 answers 4
+    LVN_INSERTITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 105 window 1 answers 0
+  inserted at 5 answers 5
+  items: count 6 0:100 1:101 2:102 3:103 4:104 5:105 mark -1
+  S2:
+  items: count 6 0:100 1:101 2:102sf 3:103 4:104 5:105 mark 2
+  d2:
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 258
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 258
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 259
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 258
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 258
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 259
+    LVN_DELETEITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 102 count 6 get 1 102 window 1 answers 0
+  d2 answers 1
+  items: count 5 0:100 1:101 2:103f 3:104 4:105 mark 2
+  d2:
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 0 at 0,0 param 259
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 260
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 259
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 259
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 260
+    LVN_DELETEITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 103 count 5 get 1 103 window 1 answers 0
+  d2 answers 1
+  items: count 4 0:100 1:101 2:104f 3:105 mark 2
+  d2:
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 0 at 0,0 param 260
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 261
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 260
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 260
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 261
+    LVN_DELETEITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 104 count 4 get 1 104 window 1 answers 0
+  d2 answers 1
+  items: count 3 0:100 1:101 2:105f mark 2
+  d2:
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 0 at 0,0 param 261
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 1 old 0 at 0,0 param 257
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 261
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 261
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 1 old 0 at 0,0 param 257
+    LVN_DELETEITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 105 count 3 get 1 105 window 1 answers 0
+  d2 answers 1
+  items: count 2 0:100 1:101f mark 1
+lv1524: rW c6 S2 d2
+  c6:
+  c6 answers 1
+  items: count 6 0:0 1:0 2:0 3:0 4:0 5:0 mark -1
+  S2:
+  items: count 6 0:0 1:0 2:0sf 3:0 4:0 5:0 mark 2
+  d2:
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_DELETEITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 0 window 1 answers 0
+  d2 answers 1
+  items: count 5 0:0 1:0 2:0f 3:0 4:0 mark 2
+lv1524: rW c6 S5 d5
+  c6:
+  c6 answers 1
+  items: count 6 0:0 1:0 2:0 3:0 4:0 5:0 mark -1
+  S5:
+  items: count 6 0:0 1:0 2:0 3:0 4:0 5:0sf mark 5
+  d5:
+    LVN_ITEMCHANGED item 5 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 5 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_DELETEITEM item 5 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 0 window 1 answers 0
+  d5 answers 1
+  items: count 5 0:0 1:0 2:0 3:0 4:0f mark 4
+lv1524: rW c6 F2 d2
+  c6:
+  c6 answers 1
+  items: count 6 0:0 1:0 2:0 3:0 4:0 5:0 mark -1
+  F2:
+  items: count 6 0:0 1:0 2:0f 3:0 4:0 5:0 mark 2
+  d2:
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_DELETEITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 6 get 1 0 window 1 answers 0
+  d2 answers 1
+  items: count 5 0:0 1:0 2:0f 3:0 4:0 mark 2
+lv1524: rW c6 i2
+  c6:
+  c6 answers 1
+  items: count 6 0:0 1:0 2:0 3:0 4:0 5:0 mark -1
+  i2:
+    LVN_INSERTITEM item 2 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 7 get 1 0 window 1 answers 0
+  inserted at 2 answers 2
+  items: count 7 0:0 1:0 2:0 3:0 4:0 5:0 6:0 mark -1
+lv1524: rO i5 i0 i3
+  i5:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 1 get 1 205 window 1 answers 0
+  inserted at 5 answers 0
+  items: count 1 0:205 mark -1
+  i0:
+    LVN_INSERTITEM item 0 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 2 get 1 200 window 1 answers 0
+  inserted at 0 answers 0
+  items: count 2 0:200 1:205 mark -1
+  i3:
+    LVN_INSERTITEM item 1 sub 0 changed 0 new 0 old 0 at 0,0 param 0 count 3 get 1 203 window 1 answers 0
+  inserted at 3 answers 1
+  items: count 3 0:200 1:203 2:205 mark -1
+done
+exit=0

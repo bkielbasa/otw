@@ -101,6 +101,11 @@
  * Ctrl and Shift, keys, LVM_SETITEMSTATE (of one item and of -1),
  * LVM_SETITEM, LVM_DELETEITEM, LVS_SINGLESEL and LVS_OWNERDATA lists,
  * with the parent refusing some.
+ * `lv1524` (#1524, both versions): LVN_INSERTITEM, LVN_DELETEITEM and
+ * LVN_DELETEALLITEMS (and the LVN_ITEMCHANGING and LVN_ITEMCHANGED
+ * around them) of LVM_INSERTITEM, LVM_DELETEITEM, LVM_DELETEALLITEMS
+ * answered 0 and TRUE, DestroyWindow of the list and of its parent,
+ * LVM_SETITEMCOUNT, LVM_SORTITEMS, of LVS_OWNERDATA lists too.
  * `lv1358` (#1358, both versions): where small icons' LVM_GETORIGIN x
  * of -2 goes after item 0 is put at points across a grid.
  * `lv1399` (#1399, both versions): DrawText's DT_CALCRECT of words
@@ -1154,8 +1159,22 @@ static int listening1237;
  * (`refused1243`); an LVS_OWNERDATA list's texts given.) */
 static int round1243, refuse1243;
 static int refused1243(NMLISTVIEW *n);
+/* (lv1524: the round's on; the window holding the list; the parent's
+ * answer to LVN_DELETEALLITEMS.) */
+static int round1524, answer1524;
+static HWND host1524;
+static void told1524(NMHDR *h);
 
 static LRESULT CALLBACK parent1237(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (round1524 && listening1237 && hwnd == host1524 && (msg == WM_DESTROY || msg == WM_NCDESTROY))
+        printf("    parent %s\n", msg == WM_DESTROY ? "WM_DESTROY" : "WM_NCDESTROY");
+    if (msg == WM_NOTIFY && round1524 && listening1237) {
+        int code = (int)((NMHDR *)lparam)->code;
+        if (code == LVN_INSERTITEM || code == LVN_DELETEITEM || code == LVN_DELETEALLITEMS) {
+            told1524((NMHDR *)lparam);
+            return code == LVN_DELETEALLITEMS ? answer1524 : 0;
+        }
+    }
     if (msg == WM_NOTIFY && round1243 && ((NMHDR *)lparam)->code == LVN_GETDISPINFOW) {
         NMLVDISPINFOW *d = (NMLVDISPINFOW *)lparam;
         if (d->item.mask & LVIF_TEXT)
@@ -4841,6 +4860,7 @@ static void lv1259(void) {
 static void lv1271(void);
 static void lv1508(void);
 static void lv1243(int b);
+static void lv1524(int b);
 
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
@@ -4855,7 +4875,7 @@ int main(int argc, char **argv) {
     HINSTANCE inst = GetModuleHandleW(0);
     WNDCLASSW wc;
     memset(&wc, 0, sizeof wc);
-    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243")) ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
+    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1524")) ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
     wc.hInstance = inst;
     wc.lpszClassName = L"Lv1066Plain";
     wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
@@ -5046,6 +5066,12 @@ int main(int argc, char **argv) {
         spin(100);
         printf("lv1243: double-click time %u, foreground %d\n", GetDoubleClickTime(), GetForegroundWindow() == top);
         lv1243(argc > 2 && !strcmp(argv[2], "b"));
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1524")) {
+        lv1524(argc > 2 && !strcmp(argv[2], "b"));
         DestroyWindow(top);
         printf("done\n");
         return 0;
@@ -5573,4 +5599,205 @@ static void lv1243(int b) {
         spin(20);
     }
     round1243 = 0;
+}
+
+/* lv1524 (#1524, both versions): what a list view (report view with a
+ * column of 100, or i large icons; W LVS_OWNERDATA), 300 x 200 in a
+ * window of its own (`host1524`), tells its parent as its items come and
+ * go: every WM_NOTIFY in order, LVN_INSERTITEM, LVN_DELETEITEM and
+ * LVN_DELETEALLITEMS with their NMLISTVIEW's fields, the list's
+ * LVM_GETITEMCOUNT then, LVM_GETITEMW's answer and lParam of the item
+ * named, and whether the list is still a window, and the parent's answer.
+ * Steps: F six items inserted (lParam 100 + index, hexadecimal); iN one
+ * inserted at N (lParam 200 + N); A (unheard) items 1 and 2 selected, 2
+ * focused; Pn the parent answers n to LVN_DELETEALLITEMS; dN
+ * LVM_DELETEITEM; x LVM_DELETEALLITEMS; cN LVM_SETITEMCOUNT; o
+ * LVM_SORTITEMS by lParam from the highest; D DestroyWindow of the list,
+ * Q of its window (with the list's and the window's WM_DESTROY and
+ * WM_NCDESTROY, as they start and end). After each step but D and Q the
+ * list's count and its first eight items' lParam, selection and focus. */
+static const char *const runs1524[] = {
+    "r F", "r F i0 i3", "r F A d1 d0 d9", "r F A x", "r F A P1 x",
+    "r F A x F", "r F A d2 x F", "r F o", "r F A D", "r F A P1 D",
+    "r F A Q", "r F P1 Q", "r D", "r x", "r Q", "i F A d1 x", "i F A D",
+    "rW c6 A d1 x", "rW c6 c3 c0 c5", "rW c6 P1 x", "rW c6 A D", "rW c6 Q",
+    "rW c6 o",
+};
+
+/* lv1524 b: the focused item deleted (Sn: item n alone selected and
+ * focused, unheard; Fn item n alone focused), the first, the last, the
+ * only one, of LVS_OWNERDATA lists too; items inserted into an
+ * LVS_OWNERDATA list and into an LVS_SORTASCENDING one (O). */
+static const char *const runs1524b[] = {
+    "r F S2 d2", "r F F2 d2", "r F S5 d5", "r F F5 d5", "r F S0 d0", "r F S5 d4",
+    "r i0 S0 d0", "r F S2 d2 d2 d2 d2", "rW c6 S2 d2", "rW c6 S5 d5", "rW c6 F2 d2",
+    "rW c6 i2", "rO i5 i0 i3",
+};
+
+static WNDPROC proc1524;
+
+static LRESULT CALLBACK list1524(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    const char *name = msg == WM_DESTROY ? "WM_DESTROY" : msg == WM_NCDESTROY ? "WM_NCDESTROY" : 0;
+    WNDPROC proc = proc1524;
+    if (name && listening1237)
+        printf("    list %s\n", name);
+    LRESULT r = CallWindowProcW(proc, hwnd, msg, wparam, lparam);
+    if (name && listening1237)
+        printf("    list %s done\n", name);
+    return r;
+}
+
+static void told1524(NMHDR *h) {
+    NMLISTVIEW *n = (NMLISTVIEW *)h;
+    int code = (int)h->code;
+    int window = IsWindow(h->hwndFrom) != 0;
+    int count = window ? (int)SendMessageW(h->hwndFrom, LVM_GETITEMCOUNT, 0, 0) : -1;
+    LVITEMW it;
+    memset(&it, 0, sizeof it);
+    it.mask = LVIF_PARAM;
+    it.iItem = n->iItem;
+    it.lParam = 0xEEEE;
+    int got = window && n->iItem >= 0 ? (int)SendMessageW(h->hwndFrom, LVM_GETITEMW, 0, (LPARAM)&it) : -1;
+    printf("    %s item %d sub %d changed %x new %x old %x at %ld,%ld param %Ix count %d get %d %Ix window %d answers %d\n",
+           code == LVN_INSERTITEM ? "LVN_INSERTITEM" : code == LVN_DELETEITEM ? "LVN_DELETEITEM" : "LVN_DELETEALLITEMS",
+           n->iItem, n->iSubItem, n->uChanged, n->uNewState, n->uOldState, n->ptAction.x, n->ptAction.y, n->lParam,
+           count, got, it.lParam, window, code == LVN_DELETEALLITEMS ? answer1524 : 0);
+}
+
+static void items1524(HWND lv) {
+    int count = (int)SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0);
+    printf("  items: count %d", count);
+    for (int i = 0; i < count && i < 8; i++) {
+        LVITEMW it;
+        memset(&it, 0, sizeof it);
+        it.mask = LVIF_PARAM | LVIF_STATE;
+        it.iItem = i;
+        it.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        SendMessageW(lv, LVM_GETITEMW, 0, (LPARAM)&it);
+        printf(" %d:%Ix%s%s", i, it.lParam, it.state & LVIS_SELECTED ? "s" : "", it.state & LVIS_FOCUSED ? "f" : "");
+    }
+    printf(" mark %d\n", (int)SendMessageW(lv, LVM_GETSELECTIONMARK, 0, 0));
+}
+
+static int CALLBACK compare1524(LPARAM a, LPARAM b, LPARAM sort) {
+    (void)sort;
+    return a < b ? 1 : a > b ? -1 : 0;
+}
+
+static void insert1524(HWND lv, int at, LPARAM param) {
+    WCHAR text[16];
+    wsprintfW(text, L"Item %x", (int)param);
+    LVITEMW it;
+    memset(&it, 0, sizeof it);
+    it.mask = LVIF_TEXT | LVIF_PARAM;
+    it.iItem = at;
+    it.lParam = param;
+    it.pszText = text;
+    LRESULT r = SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+    printf("  inserted at %d answers %Id\n", at, r);
+}
+
+/* A step; whether the list is still there. */
+static int step1524(HWND lv, const char *s) {
+    printf("  %s:\n", s);
+    listening1237 = 1;
+    switch (s[0]) {
+    case 'F':
+    case 'S':
+        if (s[0] == 'F' && !s[1]) {
+            for (int i = 0; i < 6; i++)
+                insert1524(lv, i, 0x100 + i);
+            break;
+        }
+        {
+            listening1237 = 0;
+            LVITEMW item;
+            memset(&item, 0, sizeof item);
+            item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+            SendMessageW(lv, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&item);
+            item.stateMask = s[0] == 'S' ? LVIS_SELECTED | LVIS_FOCUSED : LVIS_FOCUSED;
+            item.state = item.stateMask;
+            SendMessageW(lv, LVM_SETITEMSTATE, atoi(s + 1), (LPARAM)&item);
+            SendMessageW(lv, LVM_SETSELECTIONMARK, 0, atoi(s + 1));
+        }
+        break;
+    case 'i':
+        insert1524(lv, atoi(s + 1), 0x200 + atoi(s + 1));
+        break;
+    case 'A': {
+        listening1237 = 0;
+        LVITEMW item;
+        memset(&item, 0, sizeof item);
+        item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        SendMessageW(lv, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&item);
+        item.state = item.stateMask = LVIS_SELECTED;
+        SendMessageW(lv, LVM_SETITEMSTATE, 1, (LPARAM)&item);
+        item.state = item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        SendMessageW(lv, LVM_SETITEMSTATE, 2, (LPARAM)&item);
+        break;
+    }
+    case 'P':
+        answer1524 = atoi(s + 1);
+        break;
+    case 'd':
+    case 'x':
+    case 'c':
+    case 'o': {
+        LRESULT r = s[0] == 'd' ? SendMessageW(lv, LVM_DELETEITEM, atoi(s + 1), 0)
+                  : s[0] == 'x' ? SendMessageW(lv, LVM_DELETEALLITEMS, 0, 0)
+                  : s[0] == 'c' ? SendMessageW(lv, LVM_SETITEMCOUNT, atoi(s + 1), 0)
+                  : SendMessageW(lv, LVM_SORTITEMS, 0, (LPARAM)compare1524);
+        printf("  %s answers %Id\n", s, r);
+        break;
+    }
+    case 'D':
+    case 'Q':
+        DestroyWindow(s[0] == 'D' ? lv : host1524);
+        listening1237 = 0;
+        printf("  %s: list a window %d, its window %d\n", s, IsWindow(lv) != 0, IsWindow(host1524) != 0);
+        return 0;
+    default:
+        printf("  %s: not a step\n", s);
+    }
+    listening1237 = 0;
+    items1524(lv);
+    return 1;
+}
+
+static void lv1524(int b) {
+    round1524 = round1243 = 1;
+    refuse1243 = 0;
+    const char *const *runs = b ? runs1524b : runs1524;
+    int count = b ? (int)(sizeof runs1524b / sizeof runs1524b[0]) : (int)(sizeof runs1524 / sizeof runs1524[0]);
+    for (int r = 0; r < count; r++) {
+        char run[256];
+        strcpy(run, runs[r]);
+        printf("lv1524: %s\n", run);
+        answer1524 = 0;
+        char *step = strtok(run, " ");
+        DWORD style = step[0] == 'i' ? LVS_ICON : LVS_REPORT;
+        if (strchr(step, 'W'))
+            style |= LVS_OWNERDATA;
+        if (strchr(step, 'O'))
+            style |= LVS_SORTASCENDING;
+        host1524 = CreateWindowExW(0, L"Lv1066Plain", L"host", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 400, 300, top, 0, GetModuleHandleW(0), 0);
+        HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | style, 10, 10, 300, 200, host1524, 0, GetModuleHandleW(0), 0);
+        proc1524 = (WNDPROC)SetWindowLongPtrW(lv, GWLP_WNDPROC, (LONG_PTR)list1524);
+        if (step[0] == 'r') {
+            LVCOLUMNW c;
+            memset(&c, 0, sizeof c);
+            c.mask = LVCF_WIDTH | LVCF_TEXT;
+            c.cx = 100;
+            c.pszText = L"Name";
+            SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&c);
+        }
+        spin(20);
+        int alive = 1;
+        for (step = strtok(0, " "); step && alive; step = strtok(0, " "))
+            alive = step1524(lv, step);
+        if (IsWindow(host1524))
+            DestroyWindow(host1524);
+        spin(20);
+    }
+    round1524 = round1243 = 0;
 }

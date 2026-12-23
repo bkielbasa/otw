@@ -259,13 +259,15 @@ impl Rows {
     }
 
     /// Insert a row at `at` (at the end if past it); where it went. A
-    /// virtual list's new row is its last, as on Windows.
+    /// virtual list counts one row more, which Windows answers as at
+    /// `at` (lv1066.c round lv1524 b, "rW c6 i2": 2) or past the end the
+    /// last.
     pub(super) fn insert(&mut self, at: usize, item: ListItem) -> usize {
         self.generation += 1;
         match &mut self.virtual_rows {
             Some(rows) => {
                 rows.count += 1;
-                rows.count - 1
+                at.min(rows.count - 1)
             }
             None => {
                 let at = at.min(self.kept.len());
@@ -851,7 +853,7 @@ pub(super) fn notify_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
     } else {
         0
     };
-    notify_list_at(ctx, memory, hwnd, code, item, sub as u32, 0, 0, at)
+    notify_list_at(ctx, memory, hwnd, code, item, sub as u32, 0, 0, at, None)
 }
 
 /// NM_CLICK's iSubItem (NM_DBLCLK's and NM_RCLICK's too): in report
@@ -915,11 +917,17 @@ pub(super) fn full_row(ctx: &ApiContext, hwnd: u32) -> bool {
 /// parent's answer.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn notify_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32) -> u32 {
-    notify_list_at(ctx, memory, hwnd, code, item, sub, new_state, old_state, (0, 0))
+    notify_list_at(ctx, memory, hwnd, code, item, sub, new_state, old_state, (0, 0), None)
+}
+
+/// WM_NOTIFY with an NMLISTVIEW of item `item` whose lParam is `lparam`
+/// (LVN_INSERTITEM's is 0, #1524), the rest 0; the parent's answer.
+pub(super) fn notify_item_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, lparam: u32) -> u32 {
+    notify_list_at(ctx, memory, hwnd, code, item, 0, 0, 0, (0, 0), Some(lparam))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn notify_list_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32, at: (i32, i32)) -> u32 {
+fn notify_list_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32, at: (i32, i32), lparam: Option<u32>) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) => (window.parent, window.id),
         None => return 0,
@@ -927,7 +935,11 @@ fn notify_list_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cod
     if parent == 0 {
         return 0;
     }
-    let lparam = if item < 0 { 0 } else { with_list(ctx, hwnd, |list| list.items.get(item as usize).map(|i| i.lparam).unwrap_or(0)) };
+    let lparam = if let Some(lparam) = lparam {
+        lparam
+    } else if item < 0 {
+        0
+    } else { with_list(ctx, hwnd, |list| list.items.get(item as usize).map(|i| i.lparam).unwrap_or(0)) };
     let x64 = memory.ptr_size() == 8;
     let size = crate::win32::x64::NMLISTVIEW.size(x64);
     let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);

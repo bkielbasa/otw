@@ -182,13 +182,15 @@ fn a_virtual_list_of_100_million_rows_keeps_only_its_count_and_states() {
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102B, 7, item), 1);
     assert_eq!(with_list(&ctx, hwnd, |list| list.items.states()), vec![(7, LVIS_SELECTED | LVIS_FOCUSED)], "the focus kept a row");
     assert_eq!(selected_ranges(&ctx, hwnd), [(7, 8), (99_999_998, 99_999_999)], "the selection in ranges (#765)");
-    // A row deleted above them moves them up; one inserted is the last.
+    // A row deleted above them moves them up; one inserted at row 0 is
+    // counted, answered as at 0 (lv1066.c round lv1524 b, "rW c6 i2" 2,
+    // #1524).
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1008, 3, 0), 1); // LVM_DELETEITEM
     assert_eq!(with_list(&ctx, hwnd, |list| list.items.states()), vec![(6, LVIS_SELECTED | LVIS_FOCUSED)]);
     assert_eq!(selected_ranges(&ctx, hwnd), [(6, 7), (99_999_997, 99_999_998)]);
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 99_999_999);
     let blank = state_item(&mut memory, 0, 0);
-    assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1007, 0, blank), 99_999_999); // LVM_INSERTITEMA
+    assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1007, 0, blank), 0); // LVM_INSERTITEMA
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 100_000_000);
     // Every row (-1) selected: one range of them all (#765); the
     // focus on every row is FALSE; clearing is done to the rows that
