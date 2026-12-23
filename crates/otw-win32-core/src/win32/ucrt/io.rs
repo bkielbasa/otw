@@ -105,7 +105,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if mode != textmode::Mode::Text {
                 let mut units = Vec::new();
                 while (units.len() as u64) + 1 < capacity {
-                    let Some(unit) = wide_unit(ctx, file, mode) else { break };
+                    let Some(unit) = wide_unit(ctx, memory, file, mode) else { break };
                     units.push(unit);
                     if unit == 0x0A {
                         break;
@@ -117,7 +117,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 put_w(memory, buffer, &units);
                 return ok(buffer as u64);
             }
-            let line = read_line(ctx, file, capacity.saturating_sub(1) as usize);
+            let line = read_line(ctx, memory, file, capacity.saturating_sub(1) as usize);
             if line.is_empty() || capacity == 0 {
                 return ok(0);
             }
@@ -376,10 +376,10 @@ pub(crate) fn msvcrt_iob(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 
 }
 
 /// A line of at most `limit` bytes from a stream, its newline kept.
-fn read_line(ctx: &ApiContext, file: u64, limit: usize) -> Vec<u8> {
+fn read_line(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, limit: usize) -> Vec<u8> {
     let mut line = Vec::new();
     while line.len() < limit {
-        let byte = stream_read(ctx, file, 1);
+        let byte = stream_read(ctx, memory, file, 1);
         let Some(&b) = byte.first() else { break };
         line.push(b);
         if b == b'\n' {

@@ -152,6 +152,8 @@ pub(super) fn ask_source(ctx: &ApiContext, memory: &mut dyn GuestMemory, session
         }
         // (What is sent to this program meanwhile is answered.)
         crate::win32::user::deliver_sent(ctx, memory);
+        // (And what another process asked of its memory, #1533.)
+        crate::win32::remote::serve(ctx, memory);
         memory.pump(true);
     }
 }

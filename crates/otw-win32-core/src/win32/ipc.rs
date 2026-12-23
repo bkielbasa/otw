@@ -1749,7 +1749,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 && !kobj::with(|k| k.owns(source, p(1)))
                 && !kobj::exported::has(source, p(1))
             {
-                if let Err(error) = crate::win32::remote::share_out(ctx, source, p(1), ERROR_ACCESS_DENIED) {
+                if let Err(error) = crate::win32::remote::share_out(ctx, memory, source, p(1), ERROR_ACCESS_DENIED) {
                     return fail(error, 0);
                 }
             }
@@ -2185,15 +2185,18 @@ pub fn pipe_write(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<Result<
 
 /// Read up to `len` bytes from a pipe end of this process, waiting for
 /// some (the C library's standard input): None when `handle` is not one,
-/// `ERROR_BROKEN_PIPE` once the writers are gone and it is empty.
-pub fn pipe_read(ctx: &ApiContext, handle: u32, len: u32) -> Option<Result<Vec<u8>, u32>> {
+/// `ERROR_BROKEN_PIPE` once the writers are gone and it is empty. While
+/// it waits it serves what other processes ask of this one (`memory`: its
+/// own; a helper blocked reading its standard input is read and mapped
+/// into by its parent, #1533).
+pub fn pipe_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, len: u32) -> Option<Result<Vec<u8>, u32>> {
     let (pipe, side) = pipe_end(ctx, handle)?;
     loop {
         let generation = kobj::generation();
         if let Some(result) = take(pipe, side, len, false) {
             return Some(result.map(|taken| taken.bytes));
         }
-        crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
+        crate::win32::remote::wait_change(ctx, memory, generation, std::time::Duration::from_millis(50));
     }
 }
 

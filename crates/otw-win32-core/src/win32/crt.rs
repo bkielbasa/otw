@@ -868,7 +868,7 @@ pub fn dispatch(
         "fread" => {
             let handle = file_handle(memory, args[3]);
             let size = args[1].max(1) as usize;
-            let bytes = read_file(ctx, handle, size * args[2] as usize).unwrap_or_default();
+            let bytes = read_file(ctx, memory, handle, size * args[2] as usize).unwrap_or_default();
             let _ = memory.write_bytes(args[0], &bytes);
             let items = bytes.len() / size;
             if items < args[2] as usize {
@@ -909,7 +909,7 @@ pub fn dispatch(
             let handle = file_handle(memory, args[2]);
             let mut line = Vec::new();
             while line.len() + 1 < args[1] as usize {
-                let Some(byte) = read_file(ctx, handle, 1) else {
+                let Some(byte) = read_file(ctx, memory, handle, 1) else {
                     break;
                 };
                 let Some(&byte) = byte.first() else { break };
@@ -927,7 +927,7 @@ pub fn dispatch(
         "fgetc" => {
             let handle = file_handle(memory, args[0]);
             cdecl(
-                read_file(ctx, handle, 1)
+                read_file(ctx, memory, handle, 1)
                     .and_then(|b| b.first().copied())
                     .map(|b| b as u32)
                     .unwrap_or(u32::MAX),
@@ -949,7 +949,7 @@ pub fn dispatch(
             cdecl(0)
         }
         "_read" => {
-            let bytes = read_file(ctx, args[0], args[2] as usize).unwrap_or_default();
+            let bytes = read_file(ctx, memory, args[0], args[2] as usize).unwrap_or_default();
             let _ = memory.write_bytes(args[1], &bytes);
             cdecl(bytes.len() as u32)
         }

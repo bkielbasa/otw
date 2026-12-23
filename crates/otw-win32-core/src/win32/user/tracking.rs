@@ -546,6 +546,8 @@ pub(super) fn scroll_track(
                             return;
                         }
                         flush_paints(ctx, memory);
+                        // (What another process asked of this one, #1533.)
+                        crate::win32::remote::serve(ctx, memory);
                         memory.pump(true);
                     }
                 }

@@ -901,7 +901,7 @@ fn dispatch_call(
                 // What a view of the file wrote there is read (#1369).
                 crate::win32::mapped_file::before_io(ctx, memory, args[0], at, u64::from(args[2]));
             }
-            let bytes = crt::read_file(ctx, args[0], args[2] as usize);
+            let bytes = crt::read_file(ctx, memory, args[0], args[2] as usize);
             trace_io(ctx, args[0], format_args!("read {} at {at:?}: {:?}", args[2], bytes.as_ref().map(Vec::len)));
             // An OVERLAPPED read of some bytes that starts at or past the
             // end of a file fails with ERROR_HANDLE_EOF, and the OVERLAPPED

@@ -42,25 +42,35 @@ const PATIENCE: Duration = Duration::from_secs(20);
 struct Proc {
     ctx: ApiContext,
     m: Views,
+    /// A 64-bit process (else a 32-bit one).
+    wide: bool,
 }
 
 impl Proc {
     /// A new process (`suspended`: created suspended, not yet run), which
     /// can be asked (`remote::open`) unless it is to start (`starting`).
     fn new(suspended: bool) -> Proc {
+        Proc::of(suspended, true)
+    }
+
+    /// `new`, 64-bit (`wide`) or 32-bit.
+    fn of(suspended: bool, wide: bool) -> Proc {
         let ctx = ApiContext::default();
         let pid = kobj::with(|k| k.new_pid(0, suspended));
         {
             let mut shared = ctx.shared.borrow_mut();
-            shared.x64 = true;
+            shared.x64 = wide;
+            // (A 32-bit NT program: its ReadProcessMemory and kin are
+            // NTDLL's, not Windows 95's.)
+            shared.needs_nt = !wide;
             shared.pid = pid;
         }
-        let mut m = Views::new(8);
+        let mut m = Views::new(if wide { 8 } else { 4 });
         m.thread = crate::win32::tid::new_thread(pid);
         if !suspended {
             crate::win32::remote::open(pid);
         }
-        Proc { ctx, m }
+        Proc { ctx, m, wide }
     }
 
     fn pid(&self) -> u32 {
@@ -71,7 +81,7 @@ impl Proc {
     fn call_in(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
         self.ctx.shared.borrow_mut().last_error = 0;
         let import = ImportName::ByName(name.into());
-        let outcome = SystemCalls::call(&self.ctx, &mut self.m, dll, &import, &Args::from_wide(args, true), 0).unwrap_or_else(|| panic!("{name}"));
+        let outcome = SystemCalls::call(&self.ctx, &mut self.m, dll, &import, &Args::from_wide(args, self.wide), 0).unwrap_or_else(|| panic!("{name}"));
         (outcome.wide.unwrap_or(u64::from(outcome.value)), self.ctx.shared.borrow().last_error)
     }
 
@@ -162,11 +172,16 @@ impl Target {
     }
 
     fn made(suspended: bool) -> Target {
+        Target::of(suspended, true)
+    }
+
+    /// A process created suspended or not, 64-bit (`wide`) or 32-bit.
+    fn of(suspended: bool, wide: bool) -> Target {
         let (jobs, take) = channel::<Job>();
         let (give, done) = channel();
         let (ids, said) = channel();
         let host = ::std::thread::spawn(move || {
-            let mut p = Proc::new(suspended);
+            let mut p = Proc::of(suspended, wide);
             let pid = p.pid();
             ids.send((pid, p.m.thread)).unwrap();
             while let Ok(job) = take.recv() {
@@ -501,4 +516,244 @@ fn a_process_that_ended_is_given_up_on_at_once_with_error_partial_copy() {
     assert_eq!(at_once("ReadProcessMemory", || asker.read(process, at, 8)), Err(ERROR_PARTIAL_COPY));
     assert_eq!(at_once("WriteProcessMemory", || asker.write(process, at, b"too late")), Err(ERROR_PARTIAL_COPY));
     end(&asker);
+}
+
+// ── #1533: a thread waiting for an answer, the C runtime's reads, a
+// process not yet started ──
+
+/// What `target` says itself of its own address `at`
+/// (GetMappedFileNameW): the asker must be told the same.
+fn own_mapped_name(target: &Target, at: u64) -> (u64, u32) {
+    let name = target.run(move |p| {
+        let (value, error) = p.mapped_name(u64::MAX, at);
+        value << 32 | u64::from(error)
+    });
+    (name >> 32, name as u32)
+}
+
+/// A process whose one thread waits in its own ReadProcessMemory of a
+/// third that does not answer yet (`waiting_on`, between its calls) is
+/// read, written and asked of by another meanwhile, at once: the wait for
+/// an answer serves every request, not only shares (#1533). Then the
+/// third answers, and its read ends with what it read.
+fn a_process_waiting_for_an_answer_serves_every_request(wide: bool) {
+    let target = Target::of(false, wide);
+    let waiting_on = Target::of(false, wide);
+    let at = target.alloc_with(b"asking..");
+    let theirs = waiting_on.alloc_with(b"answer!!");
+    let name = own_mapped_name(&target, at);
+    let event = target.run(|p| p.value("CreateEventW", &[0, 0, 0, 0]));
+    let third = waiting_on.pid;
+    target.start(move |p| {
+        let process = p.value("OpenProcess", &[ASKER_RIGHTS, 0, u64::from(third)]);
+        u64::from_le_bytes(p.read(process, theirs, 8).expect("the third's answer").try_into().unwrap())
+    });
+    // (Its request is posted: it waits in its ReadProcessMemory now, and
+    // the third, between its calls, does not answer it yet.)
+    let started = Instant::now();
+    while crate::win32::remote::asked_of(third) == 0 {
+        assert!(started.elapsed() < PATIENCE, "the target asked the third");
+        ::std::thread::yield_now();
+    }
+    let mut asker = Proc::of(false, wide);
+    let process = asker.value("OpenProcess", &[ASKER_RIGHTS, 0, u64::from(target.pid)]);
+    assert_ne!(process, 0);
+    assert_eq!(at_once("ReadProcessMemory", || asker.read(process, at, 8)), Ok(b"asking..".to_vec()));
+    assert_eq!(at_once("WriteProcessMemory", || asker.write(process, at, b"written!")), Ok(()));
+    assert_eq!(at_once("ReadProcessMemory", || asker.read(process, at, 8)), Ok(b"written!".to_vec()));
+    assert_eq!(at_once("GetMappedFileNameW", || asker.mapped_name(process, at)), name);
+    let allocated = at_once("VirtualAllocEx", || asker.value("VirtualAllocEx", &[process, 0, 0x1000, 0x3000, 4]));
+    assert_ne!(allocated, 0, "VirtualAllocEx there");
+    if wide {
+        assert_eq!(at_once("VirtualQueryEx", || asker.query(process, at + 0x10)), (at, 0x1000, 4));
+        let set = at_once("DuplicateHandle", || asker.pull(process, event));
+        assert_ne!(asker.value("SetEvent", &[set]), 0);
+    }
+    assert!(target.still_waiting(), "its ReadProcessMemory ended before the third answered");
+    // The third's next call answers; the target's read ends with it.
+    waiting_on.run(|p| p.value("GetCurrentProcessId", &[]));
+    assert_eq!(target.result(), u64::from_le_bytes(*b"answer!!"));
+    assert_eq!(target.own_word(at), u64::from_le_bytes(*b"written!"));
+    if wide {
+        assert_eq!(target.run(move |p| p.value("WaitForSingleObject", &[event, 0])), 0, "the event the asker set");
+    }
+    end(&asker);
+}
+
+#[test]
+fn a_64_bit_process_waiting_for_another_s_answer_serves_every_request_meanwhile() {
+    a_process_waiting_for_an_answer_serves_every_request(true);
+}
+
+#[test]
+fn a_32_bit_process_waiting_for_another_s_answer_serves_every_request_meanwhile() {
+    a_process_waiting_for_an_answer_serves_every_request(false);
+}
+
+/// Two processes, one thread each, read each other's memory at the same
+/// moment, again and again (a broker and its target, a crash handler and
+/// the process it watches): each answers the other while it waits, so
+/// neither waits out the 10 s limit, whichever comes first (#1533).
+fn two_processes_reading_each_other_at_once(wide: bool) {
+    let one = Target::of(false, wide);
+    let other = Target::of(false, wide);
+    let one_at = one.alloc_with(b"one.....");
+    let other_at = other.alloc_with(b"other...");
+    let (one_pid, other_pid) = (one.pid, other.pid);
+    let of_other = one.run(move |p| p.value("OpenProcess", &[ASKER_RIGHTS, 0, u64::from(other_pid)]));
+    let of_one = other.run(move |p| p.value("OpenProcess", &[ASKER_RIGHTS, 0, u64::from(one_pid)]));
+    assert!(of_other != 0 && of_one != 0);
+    for round in 0..20 {
+        use ::std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let go = ::std::sync::Arc::new(::std::sync::Barrier::new(2));
+        let (go_one, go_other) = (go.clone(), go);
+        let done = ::std::sync::Arc::new(AtomicUsize::new(0));
+        let (done_one, done_other) = (done.clone(), done);
+        // Each reads the other, then goes on with its calls (as a program
+        // does, here naps until the other read too): a request that came
+        // as its read ended is served there. (A thread of the harness
+        // idle between jobs makes no call, and would answer nothing.)
+        one.start(move |p| {
+            go_one.wait();
+            let read = p.read(of_other, other_at, 8);
+            done_one.fetch_add(1, SeqCst);
+            while done_one.load(SeqCst) < 2 {
+                p.value("Sleep", &[1]);
+            }
+            u64::from(read == Ok(b"other...".to_vec()))
+        });
+        other.start(move |p| {
+            go_other.wait();
+            let read = p.read(of_one, one_at, 8);
+            done_other.fetch_add(1, SeqCst);
+            while done_other.load(SeqCst) < 2 {
+                p.value("Sleep", &[1]);
+            }
+            u64::from(read == Ok(b"one.....".to_vec()))
+        });
+        let (first, second) = at_once("both reads", || (one.result(), other.result()));
+        assert_eq!((first, second), (1, 1), "round {round}: what each read");
+    }
+}
+
+#[test]
+fn two_64_bit_processes_reading_each_other_at_once_answer_each_other() {
+    two_processes_reading_each_other_at_once(true);
+}
+
+#[test]
+fn two_32_bit_processes_reading_each_other_at_once_answer_each_other() {
+    two_processes_reading_each_other_at_once(false);
+}
+
+/// A pipe of `pid`'s: its read end, and the write end in `writer`.
+fn pipe_between(pid: u32, writer: u32) -> (u32, u32) {
+    kobj::with(|k| {
+        let pipe = k.new_pipe("");
+        k.pipes.get_mut(&pipe).unwrap().connected = true;
+        let read = k.create(pid, kobj::Object::PipeEnd { pipe, side: 0 }).unwrap();
+        let write = k.create(writer, kobj::Object::PipeEnd { pipe, side: 1 }).unwrap();
+        (read, write)
+    })
+}
+
+/// A helper blocked reading its standard input, a pipe, in the C
+/// runtime's read (`ipc::pipe_read`: `_read`, `fread`, `fgets`), the
+/// usual state of a child its parent talks to, is read, written and
+/// queried by its parent at once; the read goes on and ends with what the
+/// parent writes to the pipe (#1533).
+fn a_child_blocked_reading_its_pipe_answers(wide: bool) {
+    let child = Target::of(false, wide);
+    let at = child.alloc_with(b"reading.");
+    let mut parent = Proc::of(false, wide);
+    let (read, write) = pipe_between(child.pid, parent.pid());
+    child.start_asleep(move |p| {
+        let bytes = crate::win32::ipc::pipe_read(&p.ctx, &mut p.m, read, 64).expect("a pipe").expect("bytes");
+        u64::from_le_bytes(bytes.try_into().expect("8 bytes"))
+    });
+    let process = parent.value("OpenProcess", &[ASKER_RIGHTS, 0, u64::from(child.pid)]);
+    assert_eq!(at_once("ReadProcessMemory", || parent.read(process, at, 8)), Ok(b"reading.".to_vec()));
+    assert_eq!(at_once("WriteProcessMemory", || parent.write(process, at, b"was read")), Ok(()));
+    if wide {
+        assert_eq!(at_once("VirtualQueryEx", || parent.query(process, at)), (at, 0x1000, 4));
+    }
+    assert!(child.still_waiting(), "the pipe read ended with nothing written");
+    assert_eq!(crate::win32::ipc::pipe_write(&parent.ctx, write, b"the line"), Some(Ok(8)));
+    assert_eq!(child.result(), u64::from_le_bytes(*b"the line"));
+    assert_eq!(child.own_word(at), u64::from_le_bytes(*b"was read"));
+    end(&parent);
+}
+
+#[test]
+fn a_64_bit_child_blocked_reading_its_pipe_answers_its_parent_at_once() {
+    a_child_blocked_reading_its_pipe_answers(true);
+}
+
+#[test]
+fn a_32_bit_child_blocked_reading_its_pipe_answers_its_parent_at_once() {
+    a_child_blocked_reading_its_pipe_answers(false);
+}
+
+#[test]
+fn a_process_blocked_reading_its_console_answers_at_once_and_reads_its_line() {
+    // The C runtime's read of a console's standard input
+    // (`console::read_std`: `_read(0)`, `fgets(stdin)`), nothing typed.
+    let target = Target::new();
+    let at = target.alloc_with(b"console.");
+    let pid = target.pid;
+    let console = crate::win32::console::with(|s| {
+        let id = s.create("remote");
+        s.attach(pid, id);
+        id
+    });
+    target.start_asleep(|p| {
+        let line = crate::win32::console::read_std(&p.ctx, &mut p.m, 64).expect("a console");
+        u64::from(line == b"typed\r\n")
+    });
+    let (mut asker, process) = asker_of(&target);
+    assert_eq!(at_once("ReadProcessMemory", || asker.read(process, at, 8)), Ok(b"console.".to_vec()));
+    assert_eq!(at_once("WriteProcessMemory", || asker.write(process, at, b"answered")), Ok(()));
+    assert_eq!(at_once("VirtualQueryEx", || asker.query(process, at)), (at, 0x1000, 4));
+    assert!(target.still_waiting(), "the console read ended with nothing typed");
+    let units: Vec<u16> = "typed\r".encode_utf16().collect();
+    crate::win32::console::with(|s| s.consoles.get_mut(&console).unwrap().type_text(&units));
+    kobj::notify();
+    assert_eq!(target.result(), 1, "the line typed");
+    assert_eq!(target.own_word(at), u64::from_le_bytes(*b"answered"));
+    end(&asker);
+}
+
+/// A process created suspended that has not yet come to wait for its
+/// resume (CreateProcess returned; a launcher or a sandbox's broker reads
+/// and patches it at once) is asked GetMappedFileName and DuplicateHandle
+/// as ReadProcessMemory asks it: answered once it is there, not refused
+/// at once (#1533).
+#[test]
+fn a_process_created_suspended_is_asked_its_mapped_names_and_shares_before_it_first_serves() {
+    let target = Target::made(true);
+    let at = target.alloc_with(b"unborn..");
+    let name = own_mapped_name(&target, at);
+    let event = target.run(|p| p.value("CreateEventW", &[0, 0, 0, 0]));
+    let pid = target.pid;
+    assert!(!crate::win32::remote::serving(pid), "not yet asked of");
+    let asker = Target::new();
+    asker.start(move |p| {
+        let process = p.value("OpenProcess", &[ASKER_RIGHTS, 0, u64::from(pid)]);
+        let (value, error) = p.mapped_name(process, at);
+        let pulled = p.pull(process, event);
+        assert_ne!(pulled, 0);
+        value << 32 | u64::from(error)
+    });
+    let started = Instant::now();
+    while crate::win32::remote::asked_of(pid) == 0 {
+        assert!(started.elapsed() < PATIENCE, "the asker asked");
+        ::std::thread::yield_now();
+    }
+    // It comes to wait for its resume, and answers there.
+    target.start(|p| u64::from(SystemCalls::starting(&p.ctx, &mut p.m).is_some()));
+    let told = at_once("GetMappedFileNameW and DuplicateHandle", || asker.result());
+    assert_eq!((told >> 32, told as u32), name);
+    kobj::with(|k| k.processes.get_mut(&pid).unwrap().suspended = false);
+    kobj::notify();
+    assert_eq!(target.result(), 0, "it was not ended meanwhile");
 }

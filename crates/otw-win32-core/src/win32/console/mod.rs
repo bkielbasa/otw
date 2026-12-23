@@ -1102,8 +1102,10 @@ fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &
 }
 
 /// Read standard input from the console (the C library's `read` of
-/// descriptor 0): `None` when the process has no console to read.
-pub fn read_std(ctx: &ApiContext, len: usize) -> Option<Vec<u8>> {
+/// descriptor 0): `None` when the process has no console to read. While
+/// it waits it serves what other processes ask of this one (`memory`: its
+/// own, #1533).
+pub fn read_std(ctx: &ApiContext, memory: &mut dyn GuestMemory, len: usize) -> Option<Vec<u8>> {
     if !reads_console(ctx) {
         return None;
     }
@@ -1114,7 +1116,7 @@ pub fn read_std(ctx: &ApiContext, len: usize) -> Option<Vec<u8>> {
             return false;
         }
         let generation = crate::win32::kobj::generation();
-        crate::kernel::lock::unlocked(|| crate::win32::kobj::wait_change(generation, std::time::Duration::from_millis(20)));
+        crate::win32::remote::wait_change(ctx, memory, generation, std::time::Duration::from_millis(20));
         true
     });
     Some(bytes.unwrap_or_default())

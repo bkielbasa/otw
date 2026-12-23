@@ -182,18 +182,21 @@ impl Space for Local<'_> {
     }
 }
 
-/// Another process's, asked of it.
-struct Remote {
+/// Another process's, asked of it (the caller's `ctx` and `memory`: it
+/// serves what is asked of its own process meanwhile, #1533).
+struct Remote<'a> {
+    ctx: &'a ApiContext,
+    memory: &'a mut dyn GuestMemory,
     pid: u32,
     size: u64,
     kind: u32,
     protect: u32,
 }
 
-impl Space for Remote {
+impl Space for Remote<'_> {
     fn query(&mut self, address: u64) -> Option<(u64, u64, bool)> {
         use crate::win32::remote::{ask, Reply, Request};
-        match ask(self.pid, Request::Query { address })? {
+        match ask(self.ctx, self.memory, self.pid, Request::Query { address })? {
             // MEMORY_BASIC_INFORMATION of a 64- or 32-bit process.
             Reply::Bytes(b) if b.len() >= 48 => {
                 let at = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
@@ -210,7 +213,7 @@ impl Space for Remote {
 
     fn reserve(&mut self, address: u64) -> Result<u64, u32> {
         use crate::win32::remote::{ask, Reply, Request};
-        match ask(self.pid, Request::Alloc { address, size: self.size, kind: self.kind, protect: self.protect }) {
+        match ask(self.ctx, self.memory, self.pid, Request::Alloc { address, size: self.size, kind: self.kind, protect: self.protect }) {
             Some(Reply::Value(base)) => Ok(base),
             Some(Reply::Failed(code)) => Err(code),
             _ => Err(ERROR_NOT_ENOUGH_MEMORY),
@@ -284,7 +287,7 @@ pub fn virtual_alloc2(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
     let wanted = Requirements { highest: if wanted.highest == 0 { top } else { wanted.highest }, ..wanted };
     let found = match remote {
         None => search(wanted, size, &mut Local { ctx, memory, size, kind, protect }),
-        Some(pid) => search(wanted, size, &mut Remote { pid, size, kind, protect }),
+        Some(pid) => search(wanted, size, &mut Remote { ctx, memory, pid, size, kind, protect }),
     };
     if std::env::var_os("OTW_TRACE_VMEM").is_some() {
         eprintln!(

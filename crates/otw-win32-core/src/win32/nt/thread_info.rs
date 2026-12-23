@@ -130,7 +130,7 @@ fn facts(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: crate::win32::s
     let (teb, start) = if thread.pid == me {
         crate::win32::sync::thread_facts(ctx, memory, thread.id)
     } else if thread.exit.is_none() && crate::win32::tid::alive(thread.id) {
-        match crate::win32::remote::ask(thread.pid, crate::win32::remote::Request::Thread { id: thread.id }) {
+        match crate::win32::remote::ask(ctx, memory, thread.pid,crate::win32::remote::Request::Thread { id: thread.id }) {
             Some(crate::win32::remote::Reply::Bytes(bytes)) if bytes.len() == 16 => {
                 (u64::from_le_bytes(bytes[..8].try_into().unwrap()), u64::from_le_bytes(bytes[8..].try_into().unwrap()))
             }

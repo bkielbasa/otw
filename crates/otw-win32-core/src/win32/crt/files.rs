@@ -177,14 +177,16 @@ pub fn drop_file(ctx: &ApiContext, file: impl Send) {
     crate::win32::slow::io(ctx, move || drop(file));
 }
 
-pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>> {
+/// Read up to `length` bytes of `handle` (`memory`: the process's own,
+/// for what other processes ask of it while a pipe read waits, #1533).
+pub fn read_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, length: usize) -> Option<Vec<u8>> {
     if is_null_handle(ctx, handle) {
         return Some(Vec::new());
     }
     if !ctx.shared.borrow().files.contains_key(&handle) {
         // A pipe (a standard handle its parent gave it): what there is,
         // nothing at its end.
-        if let Some(read) = crate::win32::ipc::pipe_read(ctx, handle, length.min(u32::MAX as usize) as u32) {
+        if let Some(read) = crate::win32::ipc::pipe_read(ctx, memory, handle, length.min(u32::MAX as usize) as u32) {
             return Some(read.unwrap_or_default());
         }
         crate::win32::ipc::adopt_files(ctx, &[handle as u64]);

@@ -13,6 +13,8 @@
 //!
 //! A process is asked the same way to share an event, mutex, semaphore or
 //! waitable timer of its own another duplicates out of it (#1450).
+//! (A process created suspended answers before it first came to be asked,
+//! `can_ask`.)
 //!
 //! On Windows the target's state does not matter: the kernel reads and
 //! writes its memory whatever its threads do. Here a process answers
@@ -22,7 +24,10 @@
 //! the message waits), suspended in such a wait, created suspended
 //! (`ApiContext::starting`), and, on a CPU of its own, held suspended in
 //! its own code or created suspended (the runners' holds:
-//! `SystemCalls::serve_requests`). Asked, every thread of it asleep in a
+//! `SystemCalls::serve_requests`). Since #1533 too while it waits for
+//! another's answer (`ask`: two processes asking each other at once), in
+//! the C runtime's blocking pipe and console reads (`wait_change`) and in
+//! the modal loops' waits for input. Asked, every thread of it asleep in a
 //! wait is woken to look (`ask_with`); a wait that served one looks at
 //! what it waits for again and goes on waiting, its deadline the same.
 
@@ -64,8 +69,9 @@ pub enum Request {
     UnmapView { address: u64 },
     /// Share its own event, mutex, semaphore or waitable timer `handle`
     /// (`sync::share`), for another process to duplicate it out (#1450).
-    /// Served at its next call and by its waits (`serve`), and by a
-    /// thread of it waiting for another's share (`serve_shares`).
+    /// Served at its next call and by its waits (`serve`), as every
+    /// request is, and by a thread of it waiting for another's answer
+    /// (`ask`).
     Share { handle: u32 },
     /// The name of the file mapped at `address` there
     /// (MemoryMappedFilenameInformation, GetMappedFileName: #1410): the
@@ -132,9 +138,50 @@ pub fn close(pid: u32) {
 }
 
 /// Ask process `pid` to do `request` and wait for its answer (`None`: it
-/// does not answer — not running, ended, or too busy).
-pub fn ask(pid: u32, request: Request) -> Option<Reply> {
-    ask_with(pid, request, || {})
+/// does not answer — not running, ended, or too busy). Meanwhile the
+/// caller (`ctx` and `memory`: its process and thread) serves whatever is
+/// asked of its own process (#1533): two processes asking each other at
+/// the same moment, each with one thread (a debugger or crash handler and
+/// its target, a sandbox's broker reading its target while the target
+/// duplicates a handle into it or reads its PEB), answer each other at
+/// once rather than both waiting out `PATIENCE`.
+pub fn ask(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, request: Request) -> Option<Reply> {
+    ask_with(pid, request, || {
+        serve_synced(ctx, memory);
+    })
+}
+
+/// Whether any process is asked anything now: one look at a counter, all
+/// a wait costs while none is.
+pub fn asked() -> bool {
+    WAITING.load(Ordering::Relaxed) != 0
+}
+
+/// `serve`, from a thread that waited without the lock (other CPUs of its
+/// process may have changed its address space meanwhile: `sync_memory`
+/// first, as the waits do). While nothing is asked anywhere it costs one
+/// look at a counter.
+fn serve_synced(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    if !asked() {
+        return false;
+    }
+    memory.sync_memory();
+    serve(ctx, memory)
+}
+
+/// Wait (without the lock) for a change after `generation`, or `timeout`,
+/// serving first what other processes asked of this one: the wait of a
+/// loop that looks again after each change (the C runtime's blocking pipe
+/// and console reads, #1533). Served, it returns at once, for the loop to
+/// look again. While nothing is asked anywhere it costs one look at a
+/// counter more than `kobj::wait_change`; a request posted after that look
+/// changes the generation (`ask_with` notifies), so the wait does not
+/// sleep past it.
+pub fn wait_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, generation: u64, timeout: std::time::Duration) {
+    if serve_synced(ctx, memory) {
+        return;
+    }
+    crate::kernel::lock::unlocked(|| kobj::wait_change(generation, timeout));
 }
 
 /// `ask`, doing `meanwhile` (with the caller's process's lock) each time
@@ -249,39 +296,6 @@ pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     }
 }
 
-/// Serve the shares other processes asked of this one (`Request::Share`,
-/// #1450), and nothing else: what a thread of it that has no memory at
-/// hand does while it waits for another's answer (`share_out`: two
-/// processes duplicating out of each other at once). Whether it served
-/// one. While none is asked anywhere it costs one look at a counter.
-pub fn serve_shares(ctx: &ApiContext) -> bool {
-    if WAITING.load(Ordering::Relaxed) == 0 {
-        return false;
-    }
-    let pid = ctx.shared.borrow().pid;
-    let mut served = false;
-    loop {
-        let next = {
-            let mut board = board();
-            let next = board.channels.get_mut(&pid).and_then(|c| {
-                let at = c.requests.iter().position(|(_, r)| matches!(r, Request::Share { .. }))?;
-                Some(c.requests.remove(at))
-            });
-            if next.is_some() {
-                WAITING.fetch_sub(1, Ordering::Relaxed);
-            }
-            next
-        };
-        let Some((id, Request::Share { handle })) = next else {
-            return served;
-        };
-        let reply = share(ctx, handle);
-        board().channels.entry(pid).or_default().replies.insert(id, reply);
-        kobj::notify();
-        served = true;
-    }
-}
-
 /// Share this process's `handle` for another (`Request::Share`).
 fn share(ctx: &ApiContext, handle: u32) -> Reply {
     if crate::win32::sync::share(ctx, handle) {
@@ -295,18 +309,19 @@ fn share(ctx: &ApiContext, handle: u32) -> Reply {
 /// timer `handle` (one it never shared: its state is its own, #102), for
 /// the caller to duplicate it out of it as it was shared (#1450): asked,
 /// it does so at its next call, or one of its threads asleep in a wait is
-/// woken to; the caller serves meanwhile the shares asked of its own
-/// process (two processes duplicating out of each other at once). Whether
+/// woken to; the caller serves meanwhile what is asked of its own process
+/// (`ask`: two processes duplicating out of each other at once, or one
+/// reading the other's memory as that one duplicates out of it). Whether
 /// it is shared now: false when it is no such handle there, or `source`
 /// does not answer (`PATIENCE`); `Err(ended)` when `source` ended before it
 /// answered (`ended`: the error the caller gives for an ended source).
-pub fn share_out(ctx: &ApiContext, source: u32, handle: u32, ended: u32) -> Result<bool, u32> {
-    if !serving(source) {
+/// One created suspended that has not yet come to be asked (`starting`)
+/// is asked all the same, as for its memory (`can_ask`, #1533).
+pub fn share_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, handle: u32, ended: u32) -> Result<bool, u32> {
+    if !can_ask(source) {
         return if kobj::exit_code(source).is_some() { Err(ended) } else { Ok(false) };
     }
-    match ask_with(source, Request::Share { handle }, || {
-        serve_shares(ctx);
-    }) {
+    match ask(ctx, memory, source, Request::Share { handle }) {
         Some(Reply::Value(_)) => Ok(true),
         // (`close`: it ended with the request unanswered.)
         Some(Reply::Failed(299)) => Err(ended),
@@ -414,7 +429,7 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
 /// takes to map it (the view keeps the section's memory, as on Windows),
 /// and maps it as NtMapViewOfSection would there. (The view's address and
 /// size), or the Win32 error.
-pub fn map_view(ctx: &ApiContext, section: u32, pid: u32, protect: u32, offset: u64, size: u64, address: u64) -> Result<(u64, u64), u32> {
+pub fn map_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, section: u32, pid: u32, protect: u32, offset: u64, size: u64, address: u64) -> Result<(u64, u64), u32> {
     let me = ctx.shared.borrow().pid;
     // Only the sections processes share (`ipc`'s, in the paging file)
     // can be mapped in another.
@@ -423,7 +438,7 @@ pub fn map_view(ctx: &ApiContext, section: u32, pid: u32, protect: u32, offset: 
         return Err(6); // ERROR_INVALID_HANDLE
     }
     let theirs = kobj::with(|k| k.duplicate(me, section, pid, None)).ok_or(6u32)?;
-    let reply = ask(pid, Request::MapView { section: theirs, protect, offset, size, address });
+    let reply = ask(ctx, memory, pid, Request::MapView { section: theirs, protect, offset, size, address });
     kobj::with(|k| k.close(pid, theirs));
     if std::env::var_os("OTW_TRACE_REMOTE").is_some() {
         eprintln!("[remote] NtMapViewOfSection {section:#x} in {pid:#x} at {address:#x}: {reply:x?}");
@@ -439,8 +454,8 @@ pub fn map_view(ctx: &ApiContext, section: u32, pid: u32, protect: u32, offset: 
 }
 
 /// Unmap the view at `address` in process `pid`.
-pub fn unmap_view(pid: u32, address: u64) -> bool {
-    let reply = ask(pid, Request::UnmapView { address });
+pub fn unmap_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, address: u64) -> bool {
+    let reply = ask(ctx, memory, pid, Request::UnmapView { address });
     if std::env::var_os("OTW_TRACE_REMOTE").is_some() {
         eprintln!("[remote] NtUnmapViewOfSection in {pid:#x} at {address:#x}: {reply:x?}");
     }
@@ -450,6 +465,14 @@ pub fn unmap_view(pid: u32, address: u64) -> bool {
 /// Whether `pid` can be asked now.
 pub fn serving(pid: u32) -> bool {
     board().serving.contains(&pid)
+}
+
+/// Whether `pid` answers when asked: it serves now, or it was created
+/// suspended and is about to (CreateProcess returned before the child
+/// came to wait for its resume in `starting`; a sandbox or a launcher
+/// reads and patches it right away), as ReadProcessMemory finds (#1533).
+pub fn can_ask(pid: u32) -> bool {
+    serving(pid) || crate::win32::spawn::suspended(pid)
 }
 
 #[cfg(all(test, feature = "std"))]

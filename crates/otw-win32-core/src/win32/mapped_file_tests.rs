@@ -738,7 +738,7 @@ fn the_c_runtimes_own_reads_and_writes_meet_the_views() {
     p.poke(v, 0x10, b'C');
     p.seek(h, 0x10);
     // `_read` and `_write` go to these, not to ReadFile and WriteFile.
-    assert_eq!(crate::win32::crt::read_file(&p.ctx, h as u32, 1), Some(b"C".to_vec()));
+    assert_eq!(crate::win32::crt::read_file(&p.ctx, &mut p.m, h as u32, 1), Some(b"C".to_vec()));
     p.seek(h, 0x30);
     assert_eq!(crate::win32::crt::write_file(&p.ctx, h as u32, b"D"), Some(1));
     assert_eq!(p.byte(v, 0x30), "44");

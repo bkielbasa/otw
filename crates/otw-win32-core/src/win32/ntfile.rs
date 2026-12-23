@@ -580,7 +580,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let wanted = memory.read_ptr(p(2)).unwrap_or(0);
             let mapped = match target {
                 None => map_here(ctx, memory, p(0), p(9), offset, size, wanted),
-                Some(pid) => crate::win32::remote::map_view(ctx, p(0), pid, p(9), offset, size, wanted),
+                Some(pid) => crate::win32::remote::map_view(ctx, memory, p(0), pid, p(9), offset, size, wanted),
             };
             match mapped {
                 Ok((view, length)) => {
@@ -601,7 +601,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             let unmapped = match target {
                 None => unmap_here(ctx, memory, p(1)),
-                Some(pid) => crate::win32::remote::unmap_view(pid, arg(1)),
+                Some(pid) => crate::win32::remote::unmap_view(ctx, memory, pid, arg(1)),
             };
             done(if unmapped { 0 } else { STATUS_NOT_MAPPED_VIEW })
         }
@@ -622,7 +622,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let mapped = match target {
                 None => map_here(ctx, memory, p(0), p(6), arg(2), arg(4), arg(3)),
-                Some(pid) => crate::win32::remote::map_view(ctx, p(0), pid, p(6), arg(2), arg(4), arg(3)),
+                Some(pid) => crate::win32::remote::map_view(ctx, memory, p(0), pid, p(6), arg(2), arg(4), arg(3)),
             };
             match mapped {
                 Ok((view, _)) => {
@@ -636,7 +636,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "UnmapViewOfFile2" => {
             let unmapped = match view_process(ctx, p(0)) {
                 Ok(None) => unmap_here(ctx, memory, p(1)),
-                Ok(Some(pid)) => crate::win32::remote::unmap_view(pid, arg(1)),
+                Ok(Some(pid)) => crate::win32::remote::unmap_view(ctx, memory, pid, arg(1)),
                 Err(_) => false,
             };
             if !unmapped {

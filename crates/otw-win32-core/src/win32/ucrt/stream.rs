@@ -205,13 +205,13 @@ pub(super) fn stream_write(ctx: &ApiContext, file: u64, bytes: &[u8]) -> Option<
 /// read past it all the same); the next fill goes on from there unless
 /// the descriptor stopped there for good (a read that begins with one,
 /// or one after the Ctrl+Z before the descriptor is positioned).
-fn fill_buffer(ctx: &ApiContext, file: u64, fd: i32) -> bool {
+fn fill_buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, fd: i32) -> bool {
     let size = with_buffer(ctx, file, |b| b.fill_size());
     let translated = fd_mode(ctx, fd) == textmode::Mode::Text;
     let (text, raw) = if translated {
-        fd_read_text(ctx, fd, size).unwrap_or_default()
+        fd_read_text(ctx, memory, fd, size).unwrap_or_default()
     } else {
-        let raw = fd_read_raw(ctx, fd, size).unwrap_or_default();
+        let raw = fd_read_raw(ctx, memory, fd, size).unwrap_or_default();
         (raw.clone(), raw)
     };
     let ended = translated && state(ctx, |s| s.fd_text.get(&fd).is_some_and(|t| t.ended));
@@ -223,7 +223,7 @@ fn fill_buffer(ctx: &ApiContext, file: u64, fd: i32) -> bool {
 /// A read from a stream with a buffer (#999), as Windows' fread: what is
 /// left of the last fill, then as many whole buffers as are asked
 /// straight from the descriptor, then from a fill.
-fn buffered_read(ctx: &ApiContext, file: u64, fd: i32, out: &mut Vec<u8>, length: usize) -> bool {
+fn buffered_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, fd: i32, out: &mut Vec<u8>, length: usize) -> bool {
     flush_stream(ctx, file);
     while out.len() < length {
         let need = length - out.len();
@@ -233,21 +233,21 @@ fn buffered_read(ctx: &ApiContext, file: u64, fd: i32, out: &mut Vec<u8>, length
             continue;
         }
         if need >= size {
-            let more = fd_read(ctx, fd, need - need % size).unwrap_or_default();
+            let more = fd_read(ctx, memory, fd, need - need % size).unwrap_or_default();
             if more.is_empty() {
                 return false;
             }
             out.extend_from_slice(&more);
             continue;
         }
-        if !fill_buffer(ctx, file, fd) {
+        if !fill_buffer(ctx, memory, file, fd) {
             return false;
         }
     }
     true
 }
 
-pub(super) fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8> {
+pub(super) fn stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, length: usize) -> Vec<u8> {
     let Some(stream) = stream(ctx, file) else { return Vec::new() };
     if buffered(ctx, file, &stream) {
         let mut pushed = stream.pushed.clone();
@@ -258,7 +258,7 @@ pub(super) fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8>
                 None => break,
             }
         }
-        let whole = buffered_read(ctx, file, stream.fd, &mut out, length);
+        let whole = buffered_read(ctx, memory, file, stream.fd, &mut out, length);
         let refused = lock_refused(ctx);
         update_stream(ctx, file, |s| {
             s.pushed = pushed;
@@ -282,7 +282,7 @@ pub(super) fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8>
         }
     }
     if out.len() < length {
-        let more = fd_read(ctx, stream.fd, length - out.len()).unwrap_or_default();
+        let more = fd_read(ctx, memory, stream.fd, length - out.len()).unwrap_or_default();
         let mut more_came = !more.is_empty();
         out.extend_from_slice(&more);
         // A pipe gives what its writer has written so far: a short read of
@@ -291,7 +291,7 @@ pub(super) fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8>
         // made shorter by its CR LFs (#942).
         let text = fd_mode(ctx, stream.fd) == textmode::Mode::Text && matches!(fd_of(ctx, stream.fd), Some(Fd::File(_)));
         while more_came && out.len() < length && (text || is_pipe(ctx, stream.fd)) {
-            let more = fd_read(ctx, stream.fd, length - out.len()).unwrap_or_default();
+            let more = fd_read(ctx, memory, stream.fd, length - out.len()).unwrap_or_default();
             more_came = !more.is_empty();
             out.extend_from_slice(&more);
         }

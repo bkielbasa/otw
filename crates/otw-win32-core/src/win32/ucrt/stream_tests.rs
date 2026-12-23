@@ -65,11 +65,11 @@ fn standard_output_goes_to_the_pipe_a_parent_gave() {
     });
     ctx.shared.borrow_mut().std_handles = [input, output, output];
     assert_eq!(fd_write(&ctx, 1, b"printed"), Some(7));
-    assert_eq!(crate::win32::ipc::pipe_read(&ctx, reader, 64), Some(Ok(b"printed".to_vec())));
+    assert_eq!(crate::win32::ipc::pipe_read(&ctx, &mut crate::win32::heap::NoGuestMemory, reader, 64), Some(Ok(b"printed".to_vec())));
     assert_eq!(crate::win32::ipc::pipe_write(&ctx, writer, b"typed"), Some(Ok(5)));
     kobj::with(|k| k.close(pid, writer));
-    assert_eq!(fd_read(&ctx, 0, 64), Some(b"typed".to_vec()));
-    assert_eq!(fd_read(&ctx, 0, 64), Some(Vec::new()), "the end of the input");
+    assert_eq!(fd_read(&ctx, &mut crate::win32::heap::NoGuestMemory, 0, 64), Some(b"typed".to_vec()));
+    assert_eq!(fd_read(&ctx, &mut crate::win32::heap::NoGuestMemory, 0, 64), Some(Vec::new()), "the end of the input");
 }
 
 #[test]

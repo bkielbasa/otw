@@ -52,7 +52,7 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
         "NtQueryVirtualMemory" => Request::Query { address: arg(1) },
         _ => return None,
     };
-    let reply = ask(target, request);
+    let reply = ask(ctx, memory, target, request);
     if std::env::var_os("OTW_TRACE_REMOTE").is_some() {
         eprintln!("[remote] {name} in {target:#x} at {:#x}: {reply:x?}", arg(1));
     }

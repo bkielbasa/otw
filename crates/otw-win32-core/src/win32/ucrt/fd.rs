@@ -191,21 +191,21 @@ pub(crate) fn flush_stderr() {
 
 /// Read up to `length` bytes from descriptor `fd`, as its mode says: a
 /// text-mode one's CR LF a line feed, its Ctrl+Z the end (#942).
-pub(super) fn fd_read(ctx: &ApiContext, fd: i32, length: usize) -> Option<Vec<u8>> {
+pub(super) fn fd_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, length: usize) -> Option<Vec<u8>> {
     match fd_mode(ctx, fd) {
-        textmode::Mode::Text => fd_read_text(ctx, fd, length).map(|(text, _)| text),
-        _ => fd_read_raw(ctx, fd, length),
+        textmode::Mode::Text => fd_read_text(ctx, memory, fd, length).map(|(text, _)| text),
+        _ => fd_read_raw(ctx, memory, fd, length),
     }
 }
 
 /// A text-mode read: the text and the bytes it was made of (`_read`
 /// leaves those past the text in the buffer, as Windows' does).
-pub(super) fn fd_read_text(ctx: &ApiContext, fd: i32, length: usize) -> Option<(Vec<u8>, Vec<u8>)> {
+pub(super) fn fd_read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, length: usize) -> Option<(Vec<u8>, Vec<u8>)> {
     if state(ctx, |s| s.fd_text.get(&fd).is_some_and(|t| t.ended)) {
         return Some((Vec::new(), Vec::new()));
     }
-    let raw = fd_read_raw(ctx, fd, length)?;
-    let next = || fd_read_raw(ctx, fd, 1).and_then(|b| b.first().copied());
+    let raw = fd_read_raw(ctx, memory, fd, length)?;
+    let next = || fd_read_raw(ctx, memory, fd, 1).and_then(|b| b.first().copied());
     let unread = |byte: u8| {
         let back = match fd_of(ctx, fd) {
             Some(Fd::File(handle)) if !is_pipe(ctx, fd) => crt::seek_file(ctx, handle, -1, 1).is_some(),
@@ -223,7 +223,7 @@ pub(super) fn fd_read_text(ctx: &ApiContext, fd: i32, length: usize) -> Option<(
 }
 
 /// Read up to `length` bytes from descriptor `fd` as they are.
-pub(super) fn fd_read_raw(ctx: &ApiContext, fd: i32, length: usize) -> Option<Vec<u8>> {
+pub(super) fn fd_read_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, length: usize) -> Option<Vec<u8>> {
     if std_lost(ctx, fd) {
         return None;
     }
@@ -231,15 +231,15 @@ pub(super) fn fd_read_raw(ctx: &ApiContext, fd: i32, length: usize) -> Option<Ve
     if let Some(byte) = ahead {
         let mut out = vec![byte];
         if length > 1 {
-            out.extend(fd_read_raw(ctx, fd, length - 1).unwrap_or_default());
+            out.extend(fd_read_raw(ctx, memory, fd, length - 1).unwrap_or_default());
         }
         return Some(out);
     }
     match fd_of(ctx, fd)? {
-        Fd::Std(0) => Some(crate::win32::console::read_std(ctx, length).unwrap_or_default()),
+        Fd::Std(0) => Some(crate::win32::console::read_std(ctx, memory, length).unwrap_or_default()),
         Fd::Std(_) => Some(Vec::new()),
         Fd::File(handle) if lock_refuses(ctx, handle, length, false) => None,
-        Fd::File(handle) => crt::read_file(ctx, handle, length),
+        Fd::File(handle) => crt::read_file(ctx, memory, handle, length),
     }
 }
 
@@ -304,7 +304,7 @@ pub(super) fn open_path(ctx: &ApiContext, path: &[u8], flags: u32, mode: textmod
 /// empty file begins it with the byte order mark; one for reading takes
 /// its mode from the mark the file begins with (and skips it), or from
 /// the name when there is none (`textmode::Ccs::reading`).
-pub(super) fn unicode_start(ctx: &ApiContext, fd: i32, flags: u32, ccs: textmode::Ccs) {
+pub(super) fn unicode_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, flags: u32, ccs: textmode::Ccs) {
     let Some(Fd::File(handle)) = fd_of(ctx, fd) else { return };
     let size = crt::file_size(ctx, handle).unwrap_or(0);
     if flags & 3 != 0 && size == 0 {
@@ -312,7 +312,7 @@ pub(super) fn unicode_start(ctx: &ApiContext, fd: i32, flags: u32, ccs: textmode
         return;
     }
     if flags & 3 != 1 {
-        let start = crt::read_file(ctx, handle, 3).unwrap_or_default();
+        let start = crt::read_file(ctx, memory, handle, 3).unwrap_or_default();
         let (mode, skip) = ccs.reading(&start);
         crt::seek_file(ctx, handle, skip as i64, 0);
         set_fd_mode(ctx, fd, mode);
@@ -323,9 +323,9 @@ pub(super) fn unicode_start(ctx: &ApiContext, fd: i32, flags: u32, ccs: textmode
 /// binary, two bytes as they are; UTF-16, a unit with CR LF a line
 /// feed; UTF-8, a character's bytes as its unit, CR LF a line feed.
 /// None at the end (a byte short of a unit is the end too).
-pub(super) fn wide_unit(ctx: &ApiContext, file: u64, mode: textmode::Mode) -> Option<u16> {
-    let unit = |ctx: &ApiContext| -> Option<u16> {
-        let bytes = stream_read(ctx, file, 2);
+pub(super) fn wide_unit(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, mode: textmode::Mode) -> Option<u16> {
+    let unit = |ctx: &ApiContext, memory: &mut dyn GuestMemory| -> Option<u16> {
+        let bytes = stream_read(ctx, memory, file, 2);
         (bytes.len() == 2).then(|| u16::from_le_bytes([bytes[0], bytes[1]]))
     };
     let unread = |ctx: &ApiContext, bytes: &[u8]| {
@@ -335,9 +335,9 @@ pub(super) fn wide_unit(ctx: &ApiContext, file: u64, mode: textmode::Mode) -> Op
         })
     };
     match mode {
-        textmode::Mode::Text | textmode::Mode::Binary => unit(ctx),
-        textmode::Mode::Utf16 => match unit(ctx)? {
-            0x0D => match unit(ctx) {
+        textmode::Mode::Text | textmode::Mode::Binary => unit(ctx, memory),
+        textmode::Mode::Utf16 => match unit(ctx, memory)? {
+            0x0D => match unit(ctx, memory) {
                 Some(0x0A) => Some(0x0A),
                 Some(other) => {
                     unread(ctx, &other.to_le_bytes());
@@ -348,7 +348,7 @@ pub(super) fn wide_unit(ctx: &ApiContext, file: u64, mode: textmode::Mode) -> Op
             other => Some(other),
         },
         textmode::Mode::Utf8 => {
-            let first = *stream_read(ctx, file, 1).first()?;
+            let first = *stream_read(ctx, memory, file, 1).first()?;
             let more = match first {
                 0xC2..=0xDF => 1,
                 0xE0..=0xEF => 2,
@@ -357,10 +357,10 @@ pub(super) fn wide_unit(ctx: &ApiContext, file: u64, mode: textmode::Mode) -> Op
             };
             let mut bytes = vec![first];
             if more > 0 {
-                bytes.extend(stream_read(ctx, file, more));
+                bytes.extend(stream_read(ctx, memory, file, more));
             }
             if bytes == [b'\r'] {
-                match stream_read(ctx, file, 1).first() {
+                match stream_read(ctx, memory, file, 1).first() {
                     Some(b'\n') => return Some(0x0A),
                     Some(&other) => unread(ctx, &[other]),
                     None => {}

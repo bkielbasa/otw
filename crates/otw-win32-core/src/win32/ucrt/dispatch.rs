@@ -1119,8 +1119,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // A text-mode read leaves what it read past its text in the
             // buffer, as Windows' does (it translates in place, #942).
             let read = match fd_mode(ctx, fd) {
-                textmode::Mode::Text => fd_read_text(ctx, fd, length),
-                _ => fd_read_raw(ctx, fd, length).map(|raw| (raw.clone(), raw)),
+                textmode::Mode::Text => fd_read_text(ctx, memory, fd, length),
+                _ => fd_read_raw(ctx, memory, fd, length).map(|raw| (raw.clone(), raw)),
             };
             match read {
                 Some((text, raw)) => {
@@ -1372,7 +1372,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             match open_path(ctx, &path, flags, translation) {
                 Ok(fd) => {
                     if let Some(ccs) = asked.ccs {
-                        unicode_start(ctx, fd, flags, ccs);
+                        unicode_start(ctx, memory, fd, flags, ccs);
                     }
                     let file = if name.ends_with("freopen") {
                         update_stream(ctx, arg(2), |s| *s = Stream { fd, ..Stream::default() });
@@ -1474,7 +1474,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             if unit == 0 || items == 0 {
                 return ok(0);
             }
-            let bytes = stream_read(ctx, arg(3), (unit * items) as usize);
+            let bytes = stream_read(ctx, memory, arg(3), (unit * items) as usize);
             let _ = memory.write_bytes(p(0), &bytes);
             ok(bytes.len() as u64 / unit)
         }
@@ -1482,13 +1482,13 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // A stream in another mode than text: its units (#942).
             let mode = stream_mode(ctx, arg(0));
             if mode != textmode::Mode::Text {
-                return ok(wide_unit(ctx, arg(0), mode).map_or(0xFFFF, u64::from));
+                return ok(wide_unit(ctx, memory, arg(0), mode).map_or(0xFFFF, u64::from));
             }
             // A character of a narrow stream in the C locale (#785): a
             // UTF-8 one's bytes all read; what is no character is WEOF
             // and EILSEQ.
             let ctype = crt_ctype(ctx);
-            let mut bytes = stream_read(ctx, arg(0), 1);
+            let mut bytes = stream_read(ctx, memory, arg(0), 1);
             let Some(&first) = bytes.first() else { return ok(0xFFFF) };
             let more = match (ctype, first) {
                 (locale::Ctype::Utf8, 0xC2..=0xDF) => 1,
@@ -1497,7 +1497,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 _ => 0,
             };
             if more > 0 {
-                bytes.extend(stream_read(ctx, arg(0), more));
+                bytes.extend(stream_read(ctx, memory, arg(0), more));
             }
             // In a double-byte locale a lead byte and the byte after it,
             // whatever it is: two that are no character are the code
@@ -1506,7 +1506,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // (testdata/crtlocale-dbcs-*.txt, #963).
             if let locale::Ctype::CodePage(cp) = ctype {
                 if let Some(table) = crate::win32::unicode::dbcs(cp).filter(|table| table.is_lead(first)) {
-                    bytes.extend(stream_read(ctx, arg(0), 1));
+                    bytes.extend(stream_read(ctx, memory, arg(0), 1));
                     if bytes.len() < 2 {
                         return ok(0xFFFF);
                     }
@@ -1523,7 +1523,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
         }
         "fgetc" => {
-            let bytes = stream_read(ctx, arg(0), 1);
+            let bytes = stream_read(ctx, memory, arg(0), 1);
             match bytes.first() {
                 Some(&b) => ok(b as u64),
                 None => {
@@ -1536,7 +1536,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // fgets(buffer, size, stream)
             let mut line = Vec::new();
             while (line.len() as u64) + 1 < arg(1) {
-                let byte = stream_read(ctx, arg(2), 1);
+                let byte = stream_read(ctx, memory, arg(2), 1);
                 let Some(&b) = byte.first() else { break };
                 line.push(b);
                 if b == b'\n' {
@@ -1828,7 +1828,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // Scan what is left of the stream, then give back the rest.
             let wide = name.contains("vfw");
             let Some(stream_state) = stream(ctx, arg(1)) else { return signed(-1) };
-            let rest = stream_read(ctx, arg(1), 1 << 20);
+            let rest = stream_read(ctx, memory, arg(1), 1 << 20);
             let input: Vec<u16> = rest.iter().map(|&b| b as u16).collect();
             let fmt = read_format(memory, arg(2), wide);
             let (assigned, used) = scan(memory, &input, &fmt, p(4), wide);

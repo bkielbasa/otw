@@ -1140,7 +1140,7 @@ mod tests {
     fn popen_write_feeds_the_childs_input_until_pclose() {
         fn counts(_: &[u8], ctx: &ApiContext) -> u32 {
             let mut total = 0;
-            while let Some(bytes) = fd_read(ctx, 0, 64).filter(|b| !b.is_empty()) {
+            while let Some(bytes) = fd_read(ctx, &mut crate::win32::heap::NoGuestMemory, 0, 64).filter(|b| !b.is_empty()) {
                 total += bytes.len() as u32;
             }
             total

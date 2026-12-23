@@ -778,7 +778,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // Another process's basic information: its PEB, as it says.
         "NtQueryInformationProcess" if arg(1) == 0 && other_process(ctx, p(0)).is_some() => {
             let target = other_process(ctx, p(0)).expect("checked");
-            let Some(crate::win32::remote::Reply::Value(peb)) = crate::win32::remote::ask(target, crate::win32::remote::Request::Peb) else {
+            let Some(crate::win32::remote::Reply::Value(peb)) = crate::win32::remote::ask(ctx, memory, target, crate::win32::remote::Request::Peb) else {
                 return ok(0xC000_010A); // STATUS_PROCESS_IS_TERMINATING
             };
             // ExitStatus (STATUS_PENDING while it runs), PebBaseAddress,

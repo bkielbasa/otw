@@ -73,13 +73,15 @@ pub fn of_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, process: u64, 
     if pid == me {
         return here(ctx, memory, address);
     }
-    use crate::win32::remote::{ask, serving, Reply, Request};
+    use crate::win32::remote::{ask, can_ask, Reply, Request};
     // (Ended, or ending as it was asked: its request failed with
-    // ERROR_PARTIAL_COPY, `remote::close`.)
-    if !serving(pid) {
+    // ERROR_PARTIAL_COPY, `remote::close`. One created suspended that has
+    // not come to wait for its resume yet is asked all the same, as
+    // ReadProcessMemory asks it, #1533.)
+    if !can_ask(pid) {
         return Err(STATUS_PROCESS_IS_TERMINATING);
     }
-    match ask(pid, Request::MappedName { address }) {
+    match ask(ctx, memory, pid, Request::MappedName { address }) {
         Some(Reply::Bytes(bytes)) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
         Some(Reply::Failed(status)) if status >> 30 != 0 => Err(status),
         Some(Reply::Value(_)) => Err(STATUS_INVALID_ADDRESS),

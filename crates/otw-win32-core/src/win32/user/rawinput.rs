@@ -257,6 +257,12 @@ fn next_raw_input_by(
         if until_us.is_some_and(|until| crate::win32::clock::uptime_us() >= until) {
             return None;
         }
+        // What another process asked of this one while a menu, a drag or
+        // a window being moved waits for input (#1533): served, it looks
+        // for input again.
+        if crate::win32::remote::serve(ctx, memory) {
+            continue;
+        }
         memory.pump(true);
     }
 }

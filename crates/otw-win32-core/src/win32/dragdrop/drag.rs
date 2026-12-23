@@ -355,6 +355,8 @@ pub(super) fn wait_for_shell(ctx: &ApiContext, memory: &mut dyn GuestMemory, id:
             return;
         }
         crate::win32::user::deliver_sent(ctx, memory);
+        // (What another process asked of this one, #1533.)
+        crate::win32::remote::serve(ctx, memory);
         memory.pump(true);
     }
 }
@@ -475,6 +477,9 @@ fn send_remote(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, hwnd: u
             abandon(pid, id);
             return None;
         }
+        // (What the target, or another, asked of this process's memory
+        // meanwhile, #1533.)
+        crate::win32::remote::serve(ctx, memory);
         memory.pump(true);
     }
 }

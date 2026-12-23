@@ -594,6 +594,8 @@ fn connect_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32],
         if crate::win32::sync::run_ready_threads(ctx, memory) {
             continue;
         }
+        // (What another process asked of this one meanwhile, #1533.)
+        if crate::win32::remote::serve(ctx, memory) { continue; }
         crate::win32::slow::blocking(ctx, || std::thread::sleep(Duration::from_millis(1)));
     }
 }
@@ -645,6 +647,11 @@ fn waiting_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count);
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {
+            continue;
+        }
+        // (What another process asked of this one meanwhile: a helper
+        // blocked in its recv or accept is read by its parent, #1533.)
+        if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
         crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
@@ -1858,6 +1865,8 @@ fn select_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], 
         if memory.stopping() {
             return select_poll(&mut ctx.shared.borrow_mut(), memory, args, count, true).expect("expired");
         }
+        // (What another process asked of this one meanwhile, #1533.)
+        if crate::win32::remote::serve(ctx, memory) { continue; }
         crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(2)));
     }
 }
