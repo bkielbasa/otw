@@ -95,6 +95,8 @@ impl Device for Card {
 struct Pipe {
     data: VecDeque<u8>,
     closed: bool,
+    /// The connection was reset (an abortive close): reads fail.
+    reset: bool,
 }
 
 /// A connection to the machine itself: what it reads, what it writes.
@@ -856,6 +858,9 @@ impl Network for Net {
         with(|stack| match stack.entries.get_mut(&socket) {
             Some(Entry::Local(stream)) => {
                 let mut pipe = stream.incoming.lock();
+                if pipe.reset {
+                    return Err(NetError::Reset);
+                }
                 if pipe.data.is_empty() {
                     return if pipe.closed { Ok((0, None)) } else { Err(NetError::WouldBlock) };
                 }
@@ -1010,6 +1015,33 @@ impl Network for Net {
             })
         })
         .unwrap_or(false)
+    }
+
+    fn abort(&self, socket: SocketId) {
+        let stream = with(|stack| Ok(matches!(stack.entries.get(&socket), Some(Entry::Local(_) | Entry::Tcp { .. })))).unwrap_or(false);
+        if !stream {
+            return self.close(socket);
+        }
+        let _ = with(|stack| {
+            match stack.entries.remove(&socket) {
+                Some(Entry::Local(stream)) => {
+                    // What the peer had not read of it is gone; its reads
+                    // and sends fail with a reset.
+                    for pipe in [&stream.outgoing, &stream.incoming] {
+                        let mut pipe = pipe.lock();
+                        pipe.data.clear();
+                        pipe.closed = true;
+                        pipe.reset = true;
+                    }
+                }
+                Some(Entry::Tcp { handle, .. }) => {
+                    stack.sockets.get_mut::<tcp::Socket>(handle).abort();
+                    stack.closing.push(handle);
+                }
+                _ => {}
+            }
+            Ok(())
+        });
     }
 
     fn close(&self, socket: SocketId) {

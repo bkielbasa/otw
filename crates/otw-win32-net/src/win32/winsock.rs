@@ -115,6 +115,8 @@ struct SocketEntry {
     /// What a stream socket's sends took that its host socket has not yet
     /// (#1620).
     unsent: stream_send::Unsent,
+    /// How its connection is to end (SO_LINGER) and how it did (#1649).
+    end: stream_end::End,
 }
 
 /// How many peers a socket remembers.
@@ -395,6 +397,7 @@ impl WinSockState {
                 synchronous: false,
                 port_bound: false,
                 unsent: stream_send::Unsent::default(),
+                end: stream_end::End::default(),
             },
         );
     }
@@ -867,6 +870,13 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
             }
             let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
+            // (Reset under it: shutdown succeeds, `rd-cancel-shutdown`.)
+            if entry.end.aborted {
+                return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
+            }
+            if matches!(args[1], 1 | 2) {
+                entry.end.shut_sending = true;
+            }
             // After what its sends took and its host socket not yet (#1620).
             let later = match args[1] {
                 1 => stream_send::shut_after(entry, std::net::Shutdown::Write),
@@ -895,6 +905,15 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             let Some(entry) = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]) else {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
             };
+            // SO_LINGER and SO_DONTLINGER (#1649).
+            if args[1] == 0xFFFF {
+                if let Some(set) = stream_end::set_option(entry, memory, args[2], args[3], args[4]) {
+                    return Some(match set {
+                        Ok(()) => ok(shared.ext.get_mut::<WinSockState>(), 0, count),
+                        Err(code) => fail(shared.ext.get_mut::<WinSockState>(), code, count),
+                    });
+                }
+            }
             // SO_RCVTIMEO (level SOL_SOCKET): milliseconds, 0 for ever.
             // Other options are taken and change nothing.
             if args[1] == 0xFFFF && args[2] == SO_RCVTIMEO && args[4] >= 4 {
@@ -929,6 +948,7 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
                     _ => SOCK_STREAM as u32,
                 },
                 (0xFFFF, SO_RCVTIMEO) => entry.receive_timeout.map_or(0, |timeout| timeout.as_millis() as u32),
+                (0xFFFF, option) if stream_end::get_option(entry, option).is_some() => stream_end::get_option(entry, option).unwrap_or(0),
                 _ => 0,
             };
             if args[4] != 0 {
@@ -1516,6 +1536,10 @@ fn send_given(shared: &mut SharedState, socket: u32, bytes: &[u8], count: usize)
     if still_connecting(entry) {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEWOULDBLOCK, count);
     }
+    // A connection reset under it, or by the peer (#1649).
+    if let Some(code) = stream_end::failed(entry) {
+        return fail(shared.ext.get_mut::<WinSockState>(), code, count);
+    }
     if let (GuestSocket::Udp(_), Some(remote)) = (&entry.kind, entry.remote_addr) {
         let local = entry.local_addr.unwrap_or(ANY);
         if !firewall::check_outbound(&shared.ext.get_mut::<WinSockState>().program, Transport::Udp, local, remote) {
@@ -1554,9 +1578,9 @@ fn recv(
     if still_connecting(entry) {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEWOULDBLOCK, count);
     }
-    // (A reset a look at it saw, #1594.)
-    if entry.reset {
-        return fail(shared.ext.get_mut::<WinSockState>(), WSAECONNRESET, count);
+    // (A reset a look at it saw, #1594; one under it, #1649.)
+    if let Some(code) = stream_end::failed(entry) {
+        return fail(shared.ext.get_mut::<WinSockState>(), code, count);
     }
     let mut buffer = vec![0u8; bounded_length(args[2])];
     let peek = args[3] & 0x02 != 0; // MSG_PEEK
@@ -1612,6 +1636,9 @@ fn sendto(
         }
     }
     let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
+    if let Some(code) = stream_end::failed(entry) {
+        return fail(shared.ext.get_mut::<WinSockState>(), code, count);
+    }
     // A datagram socket sending before it is bound gets any local port,
     // as on Windows.
     if matches!(entry.kind, GuestSocket::Unbound { kind: SOCK_DGRAM, .. }) && address.is_some() {
@@ -1662,6 +1689,9 @@ fn recvfrom(
     let peek = args[3] & 0x02 != 0; // MSG_PEEK
     let state = shared.ext.get_mut::<WinSockState>();
     let entry = state.sockets.get_mut(&args[0]).unwrap();
+    if let Some(code) = stream_end::failed(entry) {
+        return fail(shared.ext.get_mut::<WinSockState>(), code, count);
+    }
     let view = entry_view(entry);
     let result = match &mut entry.kind {
         GuestSocket::Udp(socket) => receive_allowed(socket, &view, &state.program, &mut buffer, peek)
@@ -1961,6 +1991,7 @@ mod poll;
 mod overlapped;
 mod share;
 mod stream_send; // (#1620)
+mod stream_end; // (#1649)
 mod loopback; // (#1645)
 use self::share::Host;
 pub(crate) mod ex;

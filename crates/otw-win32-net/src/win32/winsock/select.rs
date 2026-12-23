@@ -88,7 +88,8 @@ pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
 /// stream's sends would take more: nothing they took is kept (#1620;
 /// `rd-fdw-full-select`, #1618).
 fn writable(entry: &mut SocketEntry) -> bool {
-    !matches!(entry.kind, GuestSocket::Unbound { .. } | GuestSocket::TcpListener { .. }) && !still_connecting(entry) && !(matches!(entry.kind, GuestSocket::TcpStream(_)) && entry.unsent.waiting())
+    // (Reset under it: writable, `rd-cancel-select`, #1649.)
+    entry.end.aborted || !matches!(entry.kind, GuestSocket::Unbound { .. } | GuestSocket::TcpListener { .. }) && !still_connecting(entry) && !(matches!(entry.kind, GuestSocket::TcpStream(_)) && entry.unsent.waiting())
 }
 
 /// `select`: sockets are polled; while none is ready and the timeout has

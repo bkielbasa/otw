@@ -13,14 +13,15 @@
 //!   what the buffers held, then the end (2022).
 //! - CancelIoEx(socket, NULL) by another thread: TRUE, the call FALSE with
 //!   WSAEINTR at once, the connection reset (the peer's recv
-//!   WSAECONNRESET), a send after it WSAECONNABORTED.
+//!   WSAECONNRESET), every send and recv after it WSAECONNABORTED
+//!   (`rd1618`: `stream_end`).
 //! - CancelSynchronousIo of its thread: FALSE, ERROR_NOT_FOUND; it goes on.
 //!
 //! Here the call sends what the host's socket takes now (`pump`), then
 //! waits for room without the process's lock, as a blocking send does
 //! (`stream_send::wait_room`): the process's other threads go on, a peer
-//! in the same process among them. (OTW resets no connection: a cancelled
-//! call shuts it both ways instead, so the peer reads its end.)
+//! in the same process among them. A cancelled call resets the connection
+//! (`stream_end::abort`, #1649).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -101,15 +102,12 @@ pub(in super::super) fn cancel(ctx: &ApiContext, socket: u32) -> bool {
     any
 }
 
-/// A cancelled call's connection: shut both ways, the next send
-/// WSAECONNABORTED.
+/// A cancelled call's connection: reset, the socket aborted (its sends
+/// and receives WSAECONNABORTED, #1649).
 fn abort(ctx: &ApiContext, socket: u32) {
     let mut shared = ctx.shared.borrow_mut();
     if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) {
-        if let GuestSocket::TcpStream(stream) = &entry.kind {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
-        }
-        super::super::super::stream_send::abort(entry);
+        super::super::super::stream_end::abort(entry);
     }
 }
 

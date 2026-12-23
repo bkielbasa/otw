@@ -240,6 +240,11 @@ pub trait Network: Send + Sync {
     /// No more sending.
     fn shutdown(&self, socket: SocketId);
     fn close(&self, socket: SocketId);
+    /// Close a stream abortively: what it did not send yet is dropped and
+    /// the peer gets a reset (#1649).
+    fn abort(&self, socket: SocketId) {
+        self.close(socket)
+    }
     /// Whether a stream's peer has closed its end (its FIN came), whatever
     /// data before it is still to be read (#1618).
     fn tcp_peer_closed(&self, _socket: SocketId) -> bool {

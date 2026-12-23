@@ -127,11 +127,13 @@ struct Socket {
     nonblocking: AtomicBool,
     /// Microseconds (0: none).
     read_timeout: AtomicU64,
+    /// Closed abortively (a reset, `reset_on_close`).
+    reset: AtomicBool,
 }
 
 impl Socket {
     fn new(id: SocketId) -> Self {
-        Self { id, nonblocking: AtomicBool::new(false), read_timeout: AtomicU64::new(0) }
+        Self { id, nonblocking: AtomicBool::new(false), read_timeout: AtomicU64::new(0), reset: AtomicBool::new(false) }
     }
     fn nonblocking(&self) -> bool {
         self.nonblocking.load(Ordering::Relaxed)
@@ -152,7 +154,11 @@ impl Socket {
 impl Drop for Socket {
     fn drop(&mut self) {
         if let Some(net) = system().network() {
-            net.close(self.id);
+            if self.reset.load(Ordering::Relaxed) {
+                net.abort(self.id);
+            } else {
+                net.close(self.id);
+            }
         }
     }
 }
@@ -235,6 +241,10 @@ impl TcpStream {
     /// own: std has no such thing; see `tcp_end`).
     pub fn peer_closed(&self) -> bool {
         network().is_ok_and(|net| net.tcp_peer_closed(self.0.id))
+    }
+    /// Closing it resets the connection (OTW's own; see `tcp_end`).
+    pub fn reset_on_close(&self) {
+        self.0.reset.store(true, Ordering::Relaxed);
     }
 }
 

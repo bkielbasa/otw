@@ -95,6 +95,13 @@ pub(super) fn ready(entry: &mut SocketEntry, program: &str, deep: bool) -> Ready
     if still_connecting(entry) {
         return r;
     }
+    // Reset under it (a cancelled synchronous TransmitFile, #1649:
+    // `rd-cancel-poll` 0x13).
+    if entry.end.aborted {
+        return Ready { write: true, hup: true, error: true, ..Ready::default() };
+    }
+    // A reset the host says came behind data (#1649).
+    super::stream_end::reset_seen(entry);
     // A connect that failed (the host's, or one that failed in the call).
     if entry.failed != 0 && !matches!(entry.kind, GuestSocket::TcpListener { .. } | GuestSocket::Udp(_)) {
         return Ready { write: true, hup: true, error: true, ..Ready::default() };
@@ -261,7 +268,7 @@ fn check(shared: &mut SharedState, socket: u32, polled: bool) -> Vec<Notice> {
     let connected = was_connecting && !entry.connecting;
     let failed = entry.failed;
     let connect_error = if connected { failed } else { 0 };
-    let stream = matches!(entry.kind, GuestSocket::TcpStream(_));
+    let stream = matches!(entry.kind, GuestSocket::TcpStream(_)) || entry.end.aborted;
     let listener = matches!(entry.kind, GuestSocket::TcpListener { .. });
     let sel = shared.ext.get_mut::<Selections>().sockets.get_mut(&socket).expect("selected");
     let level = |event: u16| -> bool {

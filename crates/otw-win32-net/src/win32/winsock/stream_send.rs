@@ -33,7 +33,8 @@
 //! and before anything else is written to it (TransmitFile's too); a
 //! shutdown asked meanwhile comes after them, and so does the close
 //! (closesocket: they still go, as Windows' graceful close sends what it
-//! took; overlapped sends still queued end aborted). The socket is
+//! took; overlapped sends still queued end aborted; a close that resets
+//! the connection, `stream_end`, drops them). The socket is
 //! writable (`select`, WSAPoll, FD_WRITE) once nothing is kept.
 
 #[allow(unused_imports)]
@@ -205,11 +206,10 @@ pub(super) fn take(entry: &mut SocketEntry, bytes: &[u8]) -> io::Result<usize> {
 }
 
 /// The connection aborted under the socket (a cancelled synchronous
-/// TransmitFile, #1646): nothing kept goes, the next send fails with
-/// WSAECONNABORTED.
+/// TransmitFile, #1646): nothing kept goes (its sends fail from now on:
+/// `stream_end::abort`).
 pub(super) fn abort(entry: &mut SocketEntry) {
     entry.unsent.at = entry.unsent.bytes.len();
-    entry.unsent.failed = Some(io::ErrorKind::ConnectionAborted);
 }
 
 /// How much of a send of `length` bytes is read: a stream socket's whole
@@ -445,6 +445,21 @@ fn closing(
 ) -> ApiOutcome {
     let socket = args[0];
     poll(ctx, memory);
+    // A close that resets the connection (SO_LINGER on, data unread,
+    // #1649): what was kept is dropped, its overlapped sends end aborted.
+    let dropped: Vec<u32> = {
+        let mut shared = ctx.shared.borrow_mut();
+        match shared.ext.find_mut::<WinSockState>().and_then(|state| state.entry(socket)) {
+            Some(entry) => {
+                if super::stream_end::close_resets(entry) {
+                    std::mem::take(&mut entry.unsent).queued.into_iter().map(|(o, _)| o).collect()
+                } else {
+                    Vec::new()
+                }
+            }
+            None => Vec::new(),
+        }
+    };
     let kept = {
         let mut shared = ctx.shared.borrow_mut();
         shared.ext.find_mut::<WinSockState>().and_then(|state| state.entry(socket)).and_then(|entry| {
@@ -457,6 +472,9 @@ fn closing(
         })
     };
     let outcome = call(ctx, memory, name, args, count).unwrap_or_else(|| ApiOutcome::new(SOCKET_ERROR, count));
+    for overlapped in dropped {
+        crate::win32::kernel32::end_handle_io(ctx, memory, socket, overlapped, STATUS_CONNECTION_ABORTED, 0, false, true);
+    }
     let Some((copy, unsent)) = kept else { return outcome };
     let aborted = {
         let mut shared = ctx.shared.borrow_mut();

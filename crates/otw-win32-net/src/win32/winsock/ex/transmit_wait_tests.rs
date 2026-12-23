@@ -24,6 +24,10 @@ use crate::win32::nt6::testing::{call32, Sparse};
 use crate::win32::{ApiContext, GuestMemory};
 
 const WINDOWS: &str = include_str!("../testdata/tf1646-windows.txt");
+/// Round rd1618: what the socket and its peer do after the cancel (#1649).
+const RD: &str = include_str!("../testdata/rd1618-windows.txt");
+const FDS: u32 = 0x6D00;
+const NE: u32 = 0x6E00;
 
 const SIZE: usize = 32 << 20;
 const PATH: u32 = 0x6C00;
@@ -156,6 +160,25 @@ impl Case {
         self.hold = None;
     }
 
+    /// `name`'s ret and gle, holding the process's lock.
+    fn ret_gle(&mut self, name: &str, args: &[u64]) -> String {
+        let _hold = Hold::new(&self.lock);
+        let r = self.p.ws2(name, args) as i32;
+        let gle = if r < 0 { self.p.ws2("WSAGetLastError", &[]) } else { 0 };
+        format!("ret={r} gle={gle}")
+    }
+
+    /// WSAPoll of `s` for POLLRDNORM | POLLWRNORM, no wait: its line.
+    fn poll(&mut self, s: u32) -> String {
+        let _hold = Hold::new(&self.lock);
+        let size = self.p.ptr();
+        self.p.m.write_ptr(FDS, u64::from(s)).unwrap();
+        self.p.m.write_bytes(FDS + size, &0x0110u16.to_le_bytes()).unwrap();
+        let r = self.p.ws2("WSAPoll", &[u64::from(FDS), 1, 0]);
+        let revents = self.p.m.read_bytes(FDS + size + 2, 2).unwrap();
+        format!("ret={r} gle=0 revents={:#x} waited=0", u16::from_le_bytes([revents[0], revents[1]]))
+    }
+
     fn send_one(&mut self) -> String {
         let _hold = Hold::new(&self.lock);
         self.p.m.write_bytes(ARG, b"x").unwrap();
@@ -279,7 +302,7 @@ fn a_synchronous_transmitfile_ignores_so_sndtimeo() {
 
 /// Another thread closes the socket, or CancelIoEx(s, NULL) of it, while
 /// the call waits (the peer not reading): the call ends FALSE with
-/// WSAEINTR; after the cancel a send is WSAECONNABORTED.
+/// WSAEINTR; after the cancel the connection is reset (`after_the_cancel`).
 #[test]
 fn closesocket_and_cancelioex_end_a_synchronous_transmitfile_as_on_windows() {
     if !outbound_sockets_permitted() {
@@ -308,7 +331,52 @@ fn closesocket_and_cancelioex_end_a_synchronous_transmitfile_as_on_windows() {
             assert_eq!(said, format!("ret={} gle={}", windows(&format!("{label}-{what}"), "ret"), windows(&format!("{label}-{what}"), "gle")), "{label}");
             if label == "cancelex" {
                 assert_eq!(case.send_one(), format!("ret={} gle={}", windows("cancelex-send", "ret"), windows("cancelex-send", "gle")));
+                after_the_cancel(&mut case);
             }
         }
     }
+}
+
+/// What Windows printed for `label` in round rd1618.
+fn rd(label: &str) -> &'static str {
+    RD.lines().find(|line| line.split(' ').next() == Some(label)).unwrap_or_else(|| panic!("{label}"))
+}
+
+/// `bind1246.c rd1618`'s `rd_cancelled` after the cancel (#1649): every
+/// send and recv of `s` WSAECONNABORTED, WSAPoll POLLHUP|POLLERR|POLLWRNORM,
+/// getpeername and shutdown 0, FD_WRITE and FD_CLOSE (WSAECONNABORTED)
+/// recorded; the peer reset (its recv WSAECONNRESET); closesocket 0.
+fn after_the_cancel(case: &mut Case) {
+    let (s, a) = (u64::from(case.s), u64::from(case.a));
+    assert_eq!(format!("ev-rd-cancel-send2 {}", case.send_one()), rd("ev-rd-cancel-send2"));
+    let line = format!("ev-rd-cancel-recv {}", case.ret_gle("recv", &[s, u64::from(BUF), 64, 0]));
+    assert_eq!(line, rd("ev-rd-cancel-recv"));
+    assert_eq!(format!("ev-rd-cancel-poll {}", case.poll(case.s)), rd("ev-rd-cancel-poll"));
+    case.p.m.write_u32(ARG + 0x40, 16).unwrap();
+    let line = format!("ev-rd-cancel-peername {}", case.ret_gle("getpeername", &[s, u64::from(ARG + 0x20), u64::from(ARG + 0x40)]));
+    assert_eq!(line, rd("ev-rd-cancel-peername"));
+    assert_eq!(format!("ev-rd-cancel-shutdown {}", case.ret_gle("shutdown", &[s, 1])), rd("ev-rd-cancel-shutdown"));
+    assert_eq!(format!("ev-rd-cancel-send3 {}", case.send_one()), rd("ev-rd-cancel-send3"));
+    {
+        let _hold = Hold::new(&case.lock);
+        let ev = case.p.ws2("WSACreateEvent", &[]);
+        assert_eq!(case.p.ws2("WSAEventSelect", &[s, u64::from(ev), 0x23]), 0);
+        case.p.m.write_bytes(NE, &[0xcc; 44]).unwrap();
+        assert_eq!(case.p.ws2("WSAEnumNetworkEvents", &[s, u64::from(ev), u64::from(NE)]), 0);
+        let events = case.p.m.read_u32(NE).unwrap();
+        let errs = format!("1:{},5:{}", case.p.m.read_u32(NE + 8).unwrap(), case.p.m.read_u32(NE + 24).unwrap());
+        let windows = rd("ev-rd-cancel-enum");
+        assert!(windows.contains(&format!("events={events:#x} errs={errs} ")), "{windows}: events={events:#x} errs={errs}");
+        case.p.ws2("WSAEventSelect", &[s, 0, 0]);
+    }
+    // The peer: reset once its loopback has carried the RST.
+    let started = Instant::now();
+    while !case.poll(case.a).contains("revents=0x13") {
+        assert!(started.elapsed() < Duration::from_secs(5), "the peer's reset");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(format!("ev-rd-cancel-peer-poll {}", case.poll(case.a)), rd("ev-rd-cancel-peer-poll"));
+    let read = case.ret_gle("recv", &[a, u64::from(BUF), 256, 0]).replace("ret=", "").replace(" gle=", ":");
+    assert_eq!(format!("ev-rd-cancel-peer reads={read}"), rd("ev-rd-cancel-peer"));
+    assert_eq!(format!("ev-rd-cancel-close {}", case.ret_gle("closesocket", &[s])), rd("ev-rd-cancel-close"));
 }
