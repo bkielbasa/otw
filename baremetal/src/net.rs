@@ -24,6 +24,7 @@ use smoltcp::wire::{DhcpOption, EthernetAddress, HardwareAddress, IpAddress, IpC
 use crate::dhcp_hold::DhcpHold;
 use crate::sync::SpinLock;
 use crate::nic::Nic;
+use crate::tcp_window::{Connection, ReceiveWindows};
 use crate::{apic, sched};
 
 const TCP_RECEIVE: usize = 256 * 1024;
@@ -40,10 +41,14 @@ struct Card {
     filter: FrameFilter,
     /// Where it is on the PCI bus (`nic::place`).
     place: alloc::string::String,
+    /// The receive window smoltcp last advertised on each connection:
+    /// data past it is dropped before smoltcp sees it, as smoltcp 0.12
+    /// panics on it (#1755).
+    windows: ReceiveWindows,
 }
 
 struct Rx(Vec<u8>);
-struct Tx<'a>(&'a mut dyn Nic, &'a FrameFilter);
+struct Tx<'a>(&'a mut dyn Nic, &'a FrameFilter, &'a mut ReceiveWindows);
 
 impl RxToken for Rx {
     fn consume<R, F: FnOnce(&[u8]) -> R>(self, f: F) -> R {
@@ -55,6 +60,8 @@ impl TxToken for Tx<'_> {
     fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, length: usize, f: F) -> R {
         let mut frame = alloc::vec![0u8; length];
         let result = f(&mut frame);
+        // What smoltcp sent is what it reckons with, sent out or not.
+        self.2.sent(&frame);
         // The firewall's stealth: no "port unreachable" goes out.
         if self.1.sends(&frame) {
             self.0.send(&frame);
@@ -73,15 +80,15 @@ impl Device for Card {
         }
         let frame = loop {
             let frame = self.nic.receive()?;
-            if self.filter.admits(&frame) {
+            if self.filter.admits(&frame) && self.windows.admits(&frame) {
                 break frame;
             }
         };
-        Some((Rx(frame), Tx(&mut *self.nic, &self.filter)))
+        Some((Rx(frame), Tx(&mut *self.nic, &self.filter, &mut self.windows)))
     }
 
     fn transmit(&mut self, _: Instant) -> Option<Tx<'_>> {
-        self.nic.can_send().then(|| Tx(&mut *self.nic, &self.filter))
+        self.nic.can_send().then(|| Tx(&mut *self.nic, &self.filter, &mut self.windows))
     }
 
     fn capabilities(&self) -> DeviceCapabilities {
@@ -245,6 +252,29 @@ impl Stack {
                 true
             }
         });
+        self.forget_windows();
+    }
+
+    /// Forget the receive windows of connections smoltcp no longer has
+    /// (#1755); looked at only when more are known than it has streams.
+    fn forget_windows(&mut self) {
+        let streams = self.sockets.iter().filter(|(_, s)| matches!(s, Socket::Tcp(_))).count();
+        if self.card.windows.len() <= streams {
+            return;
+        }
+        let live: Vec<Connection> = self
+            .sockets
+            .iter()
+            .filter_map(|(_, socket)| match socket {
+                Socket::Tcp(s) => Some((s.local_endpoint()?, s.remote_endpoint()?)),
+                _ => None,
+            })
+            .map(|(local, remote)| {
+                let (IpAddress::Ipv4(here), IpAddress::Ipv4(there)) = (local.addr, remote.addr);
+                (u32::from(here), local.port, u32::from(there), remote.port)
+            })
+            .collect();
+        self.card.windows.retain(|c| live.contains(c));
     }
 
     /// The domain name (15) and WPAD's script (252) among a server's
@@ -522,7 +552,7 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
     };
     let mac = card.mac();
     let name = card.name();
-    let mut card = Card { nic: card, filter: FrameFilter::new(), place };
+    let mut card = Card { nic: card, filter: FrameFilter::new(), place, windows: ReceiveWindows::new() };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
     config.random_seed = apic::now_us() ^ crate::arch::rdtsc();
     let iface = Interface::new(config, &mut card, now());
