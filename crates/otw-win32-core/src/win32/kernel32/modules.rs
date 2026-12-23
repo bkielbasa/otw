@@ -308,6 +308,11 @@ pub fn exports(dll: &str, name: &str) -> bool {
     if crate::win32::mscoree::is_mscoree(dll) {
         return crate::win32::mscoree::exports(name);
     }
+    // The extension functions WSAIoctl hands out that mswsock.dll does not
+    // export by name (`bind1246.c ex1531`, #1531).
+    if dll.eq_ignore_ascii_case("mswsock.dll") && matches!(name, "ConnectEx" | "DisconnectEx" | "WSARecvMsg") {
+        return false;
+    }
     !(dll.eq_ignore_ascii_case("KERNEL32.dll") && KERNELBASE_ONLY.contains(&name))
 }
 

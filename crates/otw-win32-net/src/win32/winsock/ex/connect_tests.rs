@@ -1,0 +1,217 @@
+//! ConnectEx and DisconnectEx (#1531): `bind1246.c ex1531`'s connect
+//! cases replayed in a 32-bit and a 64-bit process, the listener a host
+//! socket on loopback.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::io::Read;
+use std::net::{SocketAddrV4, TcpListener, TcpStream};
+use std::time::Duration;
+
+use super::tests::{host_listener, outbound_sockets_permitted, P, ADDRESS, DEAD, FLAGS, N, TEXT, VALUE};
+use crate::win32::GuestMemory;
+
+const ANY: SocketAddrV4 = SocketAddrV4::new(std::net::Ipv4Addr::UNSPECIFIED, 0);
+
+/// ConnectEx(s, to, 16, data, &n, ov).
+fn connect_ex(p: &mut P, s: u32, to: SocketAddrV4, data: &[u8], ov: u32) {
+    p.put_address(ADDRESS, to);
+    p.m.write_bytes(TEXT, data).unwrap();
+    p.m.write_u32(N, DEAD).unwrap();
+    let ret = p.ms("ConnectEx", &[u64::from(s), u64::from(ADDRESS), 16, u64::from(TEXT), data.len() as u64, u64::from(N), u64::from(ov)]);
+    p.x_bool(ret);
+}
+
+fn disconnect_ex(p: &mut P, s: u32, flags: u64, ov: u32) {
+    let ret = p.ms("DisconnectEx", &[u64::from(s), u64::from(ov), flags, 0]);
+    p.x_bool(ret);
+}
+
+/// The host side of the connection the guest made.
+fn accepted(l: &TcpListener) -> TcpStream {
+    let c = l.accept().unwrap().0;
+    c.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    c
+}
+
+fn peer_read(c: &mut TcpStream) -> i32 {
+    std::thread::sleep(Duration::from_millis(50));
+    let mut buffer = [0; 64];
+    c.read(&mut buffer).map_or(-2, |n| n as i32)
+}
+
+/// A port on loopback no one listens on.
+fn closed_port() -> SocketAddrV4 {
+    let (l, address) = host_listener();
+    drop(l);
+    address
+}
+
+fn close(p: &mut P, s: u32) {
+    p.ws2("closesocket", &[u64::from(s)]);
+}
+
+fn connects(x64: bool) {
+    let mut p = P::new(x64);
+    let (l, lsa) = host_listener();
+    let s = p.socket(1, 0x53);
+    let ov = p.fresh(0);
+    connect_ex(&mut p, s, lsa, b"", ov);
+    p.x_line("connect-unbound", ov);
+    p.check("connect-unbound");
+    p.bind(s, ANY);
+    let ov = p.fresh(0);
+    connect_ex(&mut p, s, lsa, b"", ov);
+    p.x_line("connect", ov);
+    p.pkt(ov, 1000, true);
+    p.check("connect");
+    let mut c = accepted(&l);
+    // (The host connects from a port of its own: the one its peer sees.)
+    let own = c.peer_addr().unwrap().port();
+    p.names("ex-connect-names before", s, lsa.port(), own);
+    p.connect_time("time", s);
+    let r = p.ws2("setsockopt", &[u64::from(s), 0xFFFF, 0x7010, 0, 0]);
+    p.say(&format!("update={}/0 ", r as i32));
+    p.names("after", s, lsa.port(), own);
+    p.m.write_bytes(VALUE, b"y").unwrap();
+    assert_eq!(p.ws2("send", &[u64::from(s), u64::from(VALUE), 1, 0]), 1);
+    let r = peer_read(&mut c);
+    p.say(&format!("peer={r}"));
+    p.check("connect-names");
+    let ov = p.fresh(0);
+    connect_ex(&mut p, s, lsa, b"", ov);
+    p.x_line("connect-connected", ov);
+    p.check("connect-connected");
+
+    // DisconnectEx of it, then of one not connected.
+    let ov = p.fresh(0);
+    disconnect_ex(&mut p, s, 0, ov);
+    p.x_line("disconnect", ov);
+    p.pkt(ov, 1000, true);
+    p.check("disconnect");
+    let r = peer_read(&mut c);
+    p.line = format!("ex-disconnect-after peer={r} ");
+    p.m.write_bytes(VALUE, b"w").unwrap();
+    let r = p.ws2("send", &[u64::from(s), u64::from(VALUE), 1, 0]) as i32;
+    let error = if r < 0 { p.ws2("WSAGetLastError", &[]) } else { 0 };
+    p.say(&format!("send={r}/{error} "));
+    let ov = p.fresh(0);
+    disconnect_ex(&mut p, s, 0, ov);
+    let (ret, gle) = (p.ret, p.gle);
+    p.say(&format!("again={ret}/{gle} "));
+    p.pkt(ov, 1000, true);
+    p.check("disconnect-after");
+    close(&mut p, s);
+    drop(c);
+    let s = p.socket(1, 0x53);
+    p.bind(s, ANY);
+    let ov = p.fresh(0);
+    disconnect_ex(&mut p, s, 0, ov);
+    p.x_line("disconnect-not-connected", ov);
+    p.check("disconnect-not-connected");
+
+    // With first data.
+    let ov = p.fresh(0);
+    connect_ex(&mut p, s, lsa, b"hi", ov);
+    p.x_line("connect-data", ov);
+    p.pkt(ov, 1000, true);
+    p.check("connect-data");
+    let mut c = accepted(&l);
+    let mut got = [0; 64];
+    let n = c.read(&mut got).unwrap();
+    p.line = format!("ex-connect-data-peer got={}", String::from_utf8_lossy(&got[..n]));
+    p.check("connect-data-peer");
+
+    // DisconnectEx with TF_REUSE_SOCKET (the peer closed first), then
+    // ConnectEx again, bound no more.
+    drop(c);
+    std::thread::sleep(Duration::from_millis(100));
+    let ov = p.fresh(0);
+    disconnect_ex(&mut p, s, 0x123, ov);
+    p.x_line("disconnect-bad-flags", ov);
+    p.check("disconnect-bad-flags");
+    let ov = p.fresh(0);
+    p.m.write_u32(N, DEAD).unwrap();
+    disconnect_ex(&mut p, s, 2, ov);
+    p.x_line("disconnect-reuse", ov);
+    p.pkt(ov, 3000, false);
+    p.check("disconnect-reuse");
+    p.names("ex-reuse-names", s, 0, 0);
+    p.check("reuse-names-peer");
+    let ov = p.fresh(0);
+    connect_ex(&mut p, s, lsa, b"", ov);
+    p.x_line("connect-reused", ov);
+    p.pkt(ov, 3000, false);
+    p.check("connect-reused");
+    drop(accepted(&l));
+    close(&mut p, s);
+
+    // No one listens.
+    let dead = closed_port();
+    let s = p.socket(1, 0x53);
+    p.bind(s, ANY);
+    let ov = p.fresh(0);
+    connect_ex(&mut p, s, dead, b"", ov);
+    p.x_line("connect-refused", ov);
+    p.pkt(ov, 5000, false);
+    p.check("connect-refused");
+    p.m.write_u32(N, DEAD).unwrap();
+    let ret = p.ws2("WSAGetOverlappedResult", &[u64::from(s), u64::from(ov), u64::from(N), 0, u64::from(FLAGS)]);
+    let error = if ret != 0 { 0 } else { p.ws2("WSAGetLastError", &[]) };
+    let n = p.m.read_u32(N).unwrap();
+    p.line = format!("ex-connect-refused-result ret={ret} gle={error} n={n} ");
+    p.names("names", s, 0, 0);
+    p.connect_time("time", s);
+    let ov = p.fresh(0);
+    connect_ex(&mut p, s, lsa, b"", ov);
+    let (ret, gle) = (p.ret, p.gle);
+    p.say(&format!("again={ret}/{gle} "));
+    p.pkt(ov, 3000, false);
+    p.check("connect-refused-result");
+    drop(accepted(&l));
+    close(&mut p, s);
+
+    // Cancelled, and the socket closed under it.
+    let s = p.socket(1, 0x53);
+    p.bind(s, ANY);
+    let ov = p.fresh(0);
+    connect_ex(&mut p, s, dead, b"", ov);
+    p.x_line("connect-cancel", ov);
+    let cancel = p.k32("CancelIoEx", &[u64::from(s), u64::from(ov)]);
+    p.say(&format!("cancel={cancel} "));
+    p.pkt(ov, 3000, false);
+    p.check("connect-cancel");
+    close(&mut p, s);
+    let s = p.socket(1, 0x53);
+    p.bind(s, ANY);
+    let ov = p.fresh(0);
+    connect_ex(&mut p, s, dead, b"", ov);
+    p.x_line("connect-close", ov);
+    close(&mut p, s);
+    p.pkt(ov, 3000, false);
+    p.check("connect-close");
+    let u = p.socket(2, 0);
+    p.bind(u, SocketAddrV4::new([127, 0, 0, 1].into(), 0));
+    let ov = p.fresh(0);
+    connect_ex(&mut p, u, lsa, b"", ov);
+    p.x_line("connect-udp", ov);
+    p.check("connect-udp");
+    close(&mut p, u);
+}
+
+#[test]
+fn connectex_and_disconnectex_end_as_on_windows_32() {
+    if outbound_sockets_permitted() {
+        connects(false);
+    }
+}
+
+#[test]
+fn connectex_and_disconnectex_end_as_on_windows_64() {
+    if outbound_sockets_permitted() {
+        connects(true);
+    }
+}

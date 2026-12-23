@@ -1,0 +1,110 @@
+ex-guid-acceptex bytes=f17d36b5accbcf1195ca00805f48a192
+ex-guid-connectex bytes=b907a225f3dd60468ee976e58c74063e
+ex-guid-getacceptexsockaddrs bytes=f27d36b5accbcf1195ca00805f48a192
+ex-guid-disconnectex bytes=112eda7f30866f43a031f536a6eec157
+ex-guid-transmitfile bytes=f07d36b5accbcf1195ca00805f48a192
+ex-guid-transmitpackets bytes=a09d68d9901fd311997100c04f68c876
+ex-guid-wsarecvmsg bytes=c8d789f61f6f6b438a53e54fe351c322
+ex-guid-wsasendmsg bytes=12e741a44f75ca4384a70dee44cf606d
+ex-ptr-acceptex ret=0 gle=0 got=8 null=0
+ex-ptr-connectex ret=0 gle=0 got=8 null=0
+ex-ptr-getacceptexsockaddrs ret=0 gle=0 got=8 null=0
+ex-ptr-disconnectex ret=0 gle=0 got=8 null=0
+ex-ptr-transmitfile ret=0 gle=0 got=8 null=0
+ex-ptr-transmitpackets ret=0 gle=0 got=8 null=0
+ex-ptr-wsarecvmsg ret=0 gle=0 got=8 null=0
+ex-ptr-wsasendmsg ret=0 gle=0 got=8 null=0
+ex-ptr-unknown ret=-1 gle=10022 got=57005 null=1
+ex-ptr-short ret=-1 gle=10014 got=57005 null=1
+ex-ptr-udp-acceptex ret=0 gle=0 got=8 null=0
+ex-ptr-udp-connectex ret=0 gle=0 got=8 null=0
+ex-ptr-udp-wsarecvmsg ret=0 gle=0 got=8 null=0
+ex-ptr-no-guid ret=-1 gle=10014 got=57005
+ex-exports acceptex=other getacceptexsockaddrs=other transmitfile=some connectex=none disconnectex=none wsarecvmsg=none
+ex-time-fresh=0/0/0xffffffff/4
+ex-accept-ready ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x51 ov=same internal=0x0 high=0
+ex-accept-names before-peer=-1/10057 ex-accept-names before-name=-1/10022 time=0/0/0x0/4
+ex-accept-addrs local-at=0 local-len=16 local-port=1 remote-at=32 remote-len=16 remote-port=1 bytes=0200LLLL7f0000010000000000000000cccccccccccccccccccccccccccc10000200RRRR7f0000010000000000000000cccccccccccccccccccccccccccc1000cccccccc
+ex-accept-io-before-update recv=1 update=0/0 after-peer=0/0/1 after-name=0/0/1 update-short=-1/10014
+ex-accept-pending ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x51 ov=same internal=0x0 high=0
+ex-accept-data-ready ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=5 key=0x51 ov=same internal=0x0 high=5
+ex-accept-data-addrs data=hello local-at=64 local-len=16 local-port=1 remote-at=96 remote-len=16 remote-port=1 bytes=0200LLLL7f0000010000000000000000cccccccccccccccccccccccccccc10000200RRRR7f0000010000000000000000cccccccccccccccccccccccccccc1000
+ex-accept-data-pending ret=0 gle=997 n=57005 internal=0x103 internal=0x103 time=0/0/0x0/4 names-peer=-1/10057 names-name=-1/10022 before=0x103 pkt ok=1 gle=0 bytes=2 key=0x51 ov=same internal=0x0 high=2
+ex-accept-data-closed ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x51 ov=same internal=0x0 high=0
+ex-accept-event ret=0 gle=997 n=57005 internal=0x103 event-at-call=258 internal=0x0 high=0 event=0 result=1 gle=0 n=0 flags=0 by-accept=1 gle=0 n=0
+ex-accept-cancel ret=0 gle=997 n=57005 internal=0x103 cancel=1 before=0x103 pkt ok=0 gle=995 bytes=0 key=0x51 ov=same internal=0xc0000120 high=0
+ex-accept-cancel-by-accept ret=0 gle=997 n=57005 internal=0x103 cancel=0 gle=1168 before=0x103 pkt none
+ex-accept-cancelio cancel=1 before=0x103 pkt ok=0 gle=995 bytes=0 key=0x51 ov=same internal=0xc0000120 high=0
+ex-accept-close-accept ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=0 gle=995 bytes=0 key=0x51 ov=same internal=0xc0000120 high=0
+ex-accept-after-close-accept ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x51 ov=same internal=0x0 high=0
+ex-accept-not-listening ret=0 gle=10022 n=57005 internal=0x103
+ex-accept-bound-accept ret=0 gle=10022 n=57005 internal=0x103
+ex-accept-connected-accept ret=0 gle=10022 n=57005 internal=0x103
+ex-accept-udp-accept ret=0 gle=10022 n=57005 internal=0x103
+ex-accept-leftover ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x51 ov=same internal=0x0 high=0
+ex-accept-short-local ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=0 gle=122 bytes=0 key=0x51 ov=same internal=0xc0000023 high=0
+ex-accept-short-names-peer=-1/10057 ex-accept-short-names-name=-1/10022
+ex-accept-after-short ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x51 ov=same internal=0x0 high=0
+ex-accept-lengths ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x51 ov=same internal=0x0 high=0
+ex-accept-lengths-addrs local-at=0 local-len=16 local-port=1 remote-at=40 remote-len=16 remote-port=1 bytes=0200LLLL7f0000010000000000000000cccccccccccccccccccccccccccccccccccccccccccc10000200RRRR7f0000010000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc1000cccccccc
+ex-accept-lengths-other local-at=0 local-len=52428 remote-at=32 remote-len=52428
+ex-accept-skip-mode ret=1
+ex-accept-ready-skip ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x54 ov=same internal=0x0 high=0
+ex-accept-close-listener ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=0 gle=995 bytes=0 key=0x51 ov=same internal=0xc0000120 high=0
+ex-connect-unbound ret=0 gle=10022 n=57005 internal=0x103
+ex-connect ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x53 ov=same internal=0x0 high=0
+ex-connect-names before-peer=-1/10057 ex-connect-names before-name=0/0/1 time=0/0/0x0/4 update=0/0 after-peer=0/0/1 after-name=0/0/1 peer=1
+ex-connect-connected ret=0 gle=10056 n=57005 internal=0x103
+ex-disconnect ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x53 ov=same internal=0x0 high=0
+ex-disconnect-after peer=0 send=-1/10058 again=0/997 before=0x103 pkt ok=1 gle=0 bytes=0 key=0x53 ov=same internal=0x0 high=0
+ex-disconnect-not-connected ret=0 gle=10057 n=57005 internal=0x103
+ex-connect-data ret=0 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=2 key=0x53 ov=same internal=0x0 high=2
+ex-connect-data-peer got=hi
+ex-disconnect-bad-flags ret=0 gle=10022 n=57005 internal=0x0
+ex-disconnect-reuse ret=0 gle=997 n=57005 internal=0x103 pkt ok=1 gle=0 bytes=0 key=0x53 ov=same internal=0x0 high=0
+ex-reuse-names-peer=-1/10057 ex-reuse-names-name=0/0/1
+ex-connect-reused ret=0 gle=997 n=57005 internal=0x103 pkt ok=1 gle=0 bytes=0 key=0x53 ov=same internal=0x0 high=0
+ex-connect-refused ret=0 gle=997 n=57005 internal=0x103 pkt ok=0 gle=1225 bytes=0 key=0x53 ov=same internal=0xc0000236 high=0
+ex-connect-refused-result ret=0 gle=10061 n=0 names-peer=-1/10057 names-name=0/0/1 time=0/0/0xffffffff/4 again=0/997 pkt ok=1 gle=0 bytes=0 key=0x53 ov=same internal=0x0 high=0
+ex-connect-cancel ret=0 gle=997 n=57005 internal=0x103 cancel=1 pkt ok=0 gle=995 bytes=0 key=0x53 ov=same internal=0xc0000120 high=0
+ex-connect-close ret=0 gle=997 n=57005 internal=0x103 pkt ok=0 gle=995 bytes=0 key=0x53 ov=same internal=0xc0000120 high=0
+ex-connect-udp ret=0 gle=10022 n=57005 internal=0x103
+ex-udp-recv-pending ret=-1 gle=997 n=57005 internal=0x103 flags=0x0 fromlen=32 before=0x103 pkt ok=1 gle=0 bytes=5 key=0x61 ov=same internal=0x0 high=5
+ex-udp-from fromlen=16 port=1 family=2 data=dgram
+ex-udp-recv-ready ret=0 gle=0 n=5 internal=0x0 flags=0x0 fromlen=16 before=0x0 pkt ok=1 gle=0 bytes=5 key=0x61 ov=same internal=0x0 high=5
+ex-udp-from fromlen=16 port=1 family=2 data=ready
+ex-udp-big-ready ret=-1 gle=997 n=57005 internal=0x103 flags=0x0 fromlen=16 before=0x103 pkt ok=0 gle=234 bytes=4 key=0x61 ov=same internal=0x80000005 high=4
+ex-udp-from fromlen=16 port=1 family=2 data=0123
+ex-udp-big-pending ret=-1 gle=997 n=57005 internal=0x103 flags=0x0 fromlen=32 before=0x103 pkt ok=0 gle=234 bytes=4 key=0x61 ov=same internal=0x80000005 high=4
+ex-udp-big-result ret=0 gle=10040 n=4 flags=0xdead
+ex-udp-recv-no-from ret=-1 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=2 key=0x61 ov=same internal=0x0 high=2
+ex-udp-recv-short-from ret=-1 gle=10014 n=57005 internal=0x0 fromlen=8
+ex-udp-send ret=0 gle=0 n=2 internal=0x0 before=0x0 pkt ok=1 gle=0 bytes=2 key=0x61 ov=same internal=0x0 high=2
+ex-udp-send-peer got=dg port=1
+ex-udp-send-short-to ret=-1 gle=10014 n=57005 internal=0x0
+ex-udp-reset-ready ret=-1 gle=10054 n=57005 internal=0x103 flags=0x0 fromlen=16
+ex-udp-reset-pending ret=-1 gle=997 n=57005 internal=0x103 flags=0x0 fromlen=32 before=0x103 pkt ok=0 gle=1234 bytes=0 key=0x61 ov=same internal=0xc000023f high=0
+ex-udp-cancel ret=-1 gle=997 n=57005 internal=0x103 flags=0x0 fromlen=32 cancel=1 before=0x103 pkt ok=0 gle=995 bytes=0 key=0x61 ov=same internal=0xc0000120 high=0
+ex-recvmsg-ready ret=0 gle=0 n=3 internal=0x0 namelen=16 flags=0x0 control=0 port=1 before=0x0 pkt ok=1 gle=0 bytes=3 key=0x61 ov=same internal=0x0 high=3
+ex-recvmsg-pending ret=-1 gle=997 n=57005 internal=0x103 before=0x103 pkt ok=1 gle=0 bytes=4 key=0x61 ov=same internal=0x0 high=4
+ex-recvmsg-pending-after namelen=16 flags=0x0 data=msg2
+ex-recvmsg-tcp ret=-1 gle=10022 n=57005 internal=0x103
+ex-sendmsg ret=0 gle=0 n=3 internal=0x0 before=0x0 pkt ok=1 gle=0 bytes=3 key=0x61 ov=same internal=0x0 high=3
+ex-sendmsg-peer got=smg
+ex-udp-closed ret=-1 gle=997 n=57005 internal=0x103 flags=0x0 fromlen=32 before=0x103 pkt ok=0 gle=995 bytes=0 key=0x61 ov=same internal=0xc0000120 high=0
+ex-end
+x86:ex-ptr-acceptex ret=0 gle=0 got=4 null=0
+x86:ex-ptr-connectex ret=0 gle=0 got=4 null=0
+x86:ex-ptr-getacceptexsockaddrs ret=0 gle=0 got=4 null=0
+x86:ex-ptr-disconnectex ret=0 gle=0 got=4 null=0
+x86:ex-ptr-transmitfile ret=0 gle=0 got=4 null=0
+x86:ex-ptr-transmitpackets ret=0 gle=0 got=4 null=0
+x86:ex-ptr-wsarecvmsg ret=0 gle=0 got=4 null=0
+x86:ex-ptr-wsasendmsg ret=0 gle=0 got=4 null=0
+x86:ex-ptr-udp-acceptex ret=0 gle=0 got=4 null=0
+x86:ex-ptr-udp-connectex ret=0 gle=0 got=4 null=0
+x86:ex-ptr-udp-wsarecvmsg ret=0 gle=0 got=4 null=0
+x86:ex-accept-addrs local-at=10 local-len=16 local-port=1 remote-at=38 remote-len=16 remote-port=1 bytes=00000000010000000e000200LLLL7f0000010000000000000000cccccccccccc010000000e000200RRRR7f0000010000000000000000cccccccccccccccccccccccccccc
+x86:ex-accept-data-addrs data=hello local-at=74 local-len=16 local-port=1 remote-at=102 remote-len=16 remote-port=1 bytes=00000000010000000e000200LLLL7f0000010000000000000000cccccccccccc010000000e000200RRRR7f0000010000000000000000cccccccccccccccccccc
+x86:ex-accept-lengths-addrs local-at=10 local-len=16 local-port=1 remote-at=46 remote-len=16 remote-port=1 bytes=00000000010000000e000200LLLL7f0000010000000000000000cccccccccccccccccccccccccccc010000000e000200RRRR7f0000010000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+x86:ex-accept-lengths-other local-at=10 local-len=16 remote-at=38 remote-len=52430

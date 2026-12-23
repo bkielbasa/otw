@@ -1322,7 +1322,7 @@ fn peer_name(
         entry.local_addr
     };
     let Some(address) = address else {
-        return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTCONN, count);
+        return fail(shared.ext.get_mut::<WinSockState>(), if remote { WSAENOTCONN } else { WSAEINVAL }, count); // (bind1246.c ex1531)
     };
     if args[1] != 0 {
         let _ = write_sockaddr(memory, args[1], address);
@@ -2119,7 +2119,7 @@ pub struct Network;
 pub static DLL: Network = Network;
 
 fn is_winsock(dll: &str) -> bool {
-    dll.eq_ignore_ascii_case("wsock32.dll") || dll.eq_ignore_ascii_case("winsock.dll") || dll.eq_ignore_ascii_case("ws2_32.dll")
+    ["wsock32.dll", "winsock.dll", "ws2_32.dll", "mswsock.dll"].iter().any(|known| dll.eq_ignore_ascii_case(known)) // (mswsock: #1531)
 }
 
 impl crate::win32::dlls::Dll for Network {
@@ -2246,6 +2246,7 @@ impl crate::win32::dlls::Dll for Network {
     fn reset_for_process(&self, shared: &mut SharedState) {
         shared.ext.reset::<WinSockState>();
         shared.ext.reset::<overlapped::Receives>();
+        shared.ext.reset::<ex::Ex>();
         shared.ext.reset::<crate::win32::nt6::net::AddrWaits>();
         shared.ext.reset::<crate::win32::nt6::winhttp_requests::Handles>();
     }
@@ -2257,6 +2258,7 @@ impl crate::win32::dlls::Dll for Network {
 }
 
 mod overlapped;
+pub(crate) mod ex;
 
 #[cfg(test)]
 mod overlapped_tests;

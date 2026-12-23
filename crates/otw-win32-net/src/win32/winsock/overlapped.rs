@@ -44,6 +44,10 @@ const STATUS_PENDING: u64 = 0x103;
 const STATUS_CANCELLED: u64 = 0xC000_0120;
 const STATUS_CONNECTION_RESET: u64 = 0xC000_020D;
 const STATUS_CONNECTION_ABORTED: u64 = 0xC000_0241;
+const STATUS_CONNECTION_REFUSED: u64 = 0xC000_0236;
+const STATUS_IO_TIMEOUT: u64 = 0xC000_00B5;
+const STATUS_BUFFER_OVERFLOW: u64 = 0x8000_0005;
+const WSAEMSGSIZE: u32 = 10040;
 
 /// A WSARecv under way.
 #[derive(Clone)]
@@ -72,14 +76,17 @@ enum Tried {
 }
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
-    (name == "WSAGetOverlappedResult").then_some(5)
+    (name == "WSAGetOverlappedResult").then_some(5).or_else(|| super::ex::arg_count(name))
 }
 
 /// WSASend and WSARecv with an OVERLAPPED of a socket made with
-/// overlapped I/O, and WSAGetOverlappedResult; `None` for the rest (a
-/// call without one, of a socket without overlapped I/O, is done at once
-/// as before: [`gather_call`]).
+/// overlapped I/O, and WSAGetOverlappedResult; the extension functions
+/// (`ex`, #1531); `None` for the rest (a call without one, of a socket
+/// without overlapped I/O, is done at once as before: [`gather_call`]).
 pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Option<ApiOutcome> {
+    if let Some(outcome) = super::ex::dispatch(ctx, memory, name, args, count) {
+        return Some(outcome);
+    }
     match name {
         "WSAGetOverlappedResult" => Some(result(ctx, memory, args, count)),
         "WSASend" | "WSARecv" if args[5] != 0 => {
@@ -91,7 +98,7 @@ pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
 }
 
 /// The WSABUFs (address, length) of an array of `count`.
-fn buffers(memory: &mut dyn GuestMemory, array: u32, count: u32) -> Vec<(u32, u32)> {
+pub(super) fn buffers(memory: &mut dyn GuestMemory, array: u32, count: u32) -> Vec<(u32, u32)> {
     let x64 = memory.ptr_size() == 8;
     let stride = if x64 { 16 } else { 8 };
     (0..count.min(64))
@@ -247,6 +254,7 @@ fn status_of(error: u32) -> u64 {
 /// The receives under way tried again: those that end get their status,
 /// bytes, event and packet.
 pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    super::ex::poll(ctx, memory);
     if ctx.shared.borrow().ext.find::<Receives>().is_none_or(|receives| receives.0.is_empty()) {
         return;
     }
@@ -277,12 +285,13 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 /// Whether receives are under way (the process's waits come back for
 /// them).
 pub(super) fn busy(ctx: &ApiContext) -> bool {
-    ctx.shared.borrow().ext.find::<Receives>().is_some_and(|receives| !receives.0.is_empty())
+    ctx.shared.borrow().ext.find::<Receives>().is_some_and(|receives| !receives.0.is_empty()) || super::ex::busy(ctx)
 }
 
 /// Whether `socket`'s receive of `overlapped` is under way.
 pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u32) -> bool {
     ctx.shared.borrow().ext.find::<Receives>().is_some_and(|receives| receives.0.iter().any(|r| r.socket == socket && r.overlapped == overlapped))
+        || super::ex::pending(ctx, socket, overlapped)
 }
 
 /// End `socket`'s receives under way (of `overlapped` only, if given)
@@ -307,13 +316,15 @@ pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32
     if !ctx.shared.borrow().ext.get::<WinSockState>().sockets.contains_key(&socket) {
         return None;
     }
-    Some(end_receives(ctx, memory, socket, overlapped, STATUS_CANCELLED))
+    let received = end_receives(ctx, memory, socket, overlapped, STATUS_CANCELLED);
+    Some(super::ex::cancel(ctx, memory, socket, overlapped) || received)
 }
 
 /// closesocket of `socket` (its entry gone): its receives end aborted,
 /// then its binding to a port goes, and its value (#1466).
 pub(super) fn closed(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) {
     end_receives(ctx, memory, socket, None, STATUS_CONNECTION_ABORTED);
+    super::ex::closed(ctx, memory, socket);
     if let Some(receives) = ctx.shared.borrow_mut().ext.find_mut::<Receives>() {
         receives.1.retain(|&reset| reset != socket);
     }
@@ -336,13 +347,18 @@ fn result(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: u
             if args[2] != 0 {
                 let _ = memory.write_u32(args[2], bytes);
             }
-            if args[4] != 0 {
+            // (A datagram longer than the buffers leaves the flags: #1531.)
+            if args[4] != 0 && status != STATUS_BUFFER_OVERFLOW {
                 let _ = memory.write_u32(args[4], 0);
             }
             let error = match status {
                 0 => 0,
                 STATUS_CANCELLED => WSA_OPERATION_ABORTED,
                 STATUS_CONNECTION_ABORTED => WSAECONNABORTED,
+                // ConnectEx's (#1531; a time-out not measured).
+                STATUS_CONNECTION_REFUSED => WSAECONNREFUSED,
+                STATUS_IO_TIMEOUT => WSAETIMEDOUT,
+                STATUS_BUFFER_OVERFLOW => WSAEMSGSIZE,
                 _ => WSAECONNRESET,
             };
             set_last_error(ctx, error);

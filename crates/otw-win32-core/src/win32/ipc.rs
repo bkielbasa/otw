@@ -317,11 +317,23 @@ pub(crate) fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, port: u32, by
 /// with for a socket's receive that ended with `status`, as measured
 /// (`bind1246.c iocp1517`, #1517): a reset connection (STATUS_CONNECTION_RESET)
 /// ERROR_NETNAME_DELETED, the socket closed under it
-/// (STATUS_CONNECTION_ABORTED) ERROR_CONNECTION_ABORTED.
+/// (STATUS_CONNECTION_ABORTED) ERROR_CONNECTION_ABORTED; and for the
+/// extension functions (`bind1246.c ex1531`, #1531) a ConnectEx refused
+/// (STATUS_CONNECTION_REFUSED) ERROR_CONNECTION_REFUSED, an AcceptEx with
+/// too little room for the addresses (STATUS_BUFFER_TOO_SMALL)
+/// ERROR_INSUFFICIENT_BUFFER, a datagram longer than the buffers
+/// (STATUS_BUFFER_OVERFLOW) ERROR_MORE_DATA, one an ICMP port unreachable
+/// ended (STATUS_PORT_UNREACHABLE) ERROR_PORT_UNREACHABLE; a ConnectEx that
+/// timed out (STATUS_IO_TIMEOUT, not measured) ERROR_SEM_TIMEOUT.
 fn socket_error(status: u64) -> Option<u32> {
     match status {
         0xC000_020D => Some(64),
         0xC000_0241 => Some(1236),
+        0xC000_0236 => Some(1225),
+        0xC000_0023 => Some(122),
+        0x8000_0005 => Some(234),
+        0xC000_023F => Some(1234),
+        0xC000_00B5 => Some(121),
         _ => None,
     }
 }

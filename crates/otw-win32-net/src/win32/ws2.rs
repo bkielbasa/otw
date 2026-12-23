@@ -4,10 +4,8 @@
 //!
 //! OTW's sockets are the host's TCP and UDP over IPv4, through one
 //! provider with no layered ones above it. The Microsoft extension
-//! functions (ConnectEx, AcceptEx, ...) are not there (of overlapped
-//! socket I/O OTW has WSASend and WSARecv: `winsock::overlapped`): asking
-//! for them fails as for a provider without them, and programs use
-//! connect and accept.
+//! functions (AcceptEx, ConnectEx, ...) SIO_GET_EXTENSION_FUNCTION_POINTER
+//! hands out are `winsock::ex`'s (#1531).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -71,6 +69,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 set_error(WSAENOTSOCK);
                 return Some(ApiOutcome::new(SOCKET_ERROR, count));
             };
+            // (Its failures leave the count returned as it was.)
+            if args[1] == SIO_GET_EXTENSION_FUNCTION_POINTER {
+                return Some(crate::win32::winsock::ex::lookup(ctx, memory, args));
+            }
             match ioctl(ctx, memory, args, &socket) {
                 Ok(returned) => {
                     if args[6] != 0 {
@@ -327,14 +329,6 @@ fn ioctl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], socket: &
                 return Err((code, 0));
             }
             Ok(if args[1] == FIONREAD { 4 } else { 0 })
-        }
-        // The extension functions need overlapped I/O: this provider has
-        // none of them.
-        SIO_GET_EXTENSION_FUNCTION_POINTER => {
-            if input == 0 || input_length < 16 || output == 0 || output_length < size {
-                return Err((WSAEFAULT, 0));
-            }
-            Err((WSAEINVAL, 0))
         }
         // No layered providers: the socket is its own base.
         SIO_BASE_HANDLE | SIO_BSP_HANDLE | SIO_BSP_HANDLE_SELECT | SIO_BSP_HANDLE_POLL => {

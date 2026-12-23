@@ -100,3 +100,16 @@ fn a_loaded_module_is_found_by_its_full_path() {
     assert_eq!(found.unwrap().value, 1);
     assert_eq!(memory.read_u32(0x200), Some(0x5001_0000));
 }
+
+#[test]
+fn mswsock_exports_acceptex_by_name_not_the_extension_functions_wsaioctl_alone_hands_out() {
+    // `bind1246.c ex1531` (#1531): GetProcAddress(mswsock.dll, ...) finds
+    // AcceptEx, GetAcceptExSockaddrs and TransmitFile, not ConnectEx,
+    // DisconnectEx or WSARecvMsg.
+    for name in ["AcceptEx", "GetAcceptExSockaddrs", "TransmitFile"] {
+        assert!(exports("mswsock.dll", name), "{name}");
+    }
+    for name in ["ConnectEx", "DisconnectEx", "WSARecvMsg"] {
+        assert!(!exports("MSWSOCK.dll", name), "{name}");
+    }
+}

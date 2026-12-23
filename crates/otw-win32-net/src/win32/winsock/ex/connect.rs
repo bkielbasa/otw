@@ -1,0 +1,172 @@
+//! ConnectEx and DisconnectEx (#1531), as `bind1246.c ex1531` saw them:
+//!
+//! - ConnectEx of a bound TCP socket pends, then ends when the connection
+//!   is made (its first data sent: the bytes) or refused
+//!   (STATUS_CONNECTION_REFUSED, ERROR_CONNECTION_REFUSED; WSAECONNREFUSED
+//!   by WSAGetOverlappedResult). The socket keeps its name and may
+//!   ConnectEx again. A socket not bound, or of UDP, is WSAEINVAL; one
+//!   connected WSAEISCONN.
+//! - DisconnectEx of a connected socket sends its FIN and pends, ending at
+//!   once with success; sends after are WSAESHUTDOWN, a second DisconnectEx
+//!   pends and succeeds again. With TF_REUSE_SOCKET the socket is bound and
+//!   not connected after, and ConnectEx connects it again. Flags but that
+//!   one are WSAEINVAL (Internal untouched); a socket not connected
+//!   WSAENOTCONN.
+//!
+//! The host makes the connection from a port of its own choosing, not the
+//! one the socket was bound to: getsockname says the one the peer sees
+//! (#1548).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+const STATUS_CONNECTION_REFUSED: u64 = 0xC000_0236;
+/// Not measured (a connection that times out cannot be made on loopback:
+/// #1549).
+const STATUS_IO_TIMEOUT: u64 = 0xC000_00B5;
+const TF_REUSE_SOCKET: u32 = 0x02;
+
+/// How long a connection the platform refused in the call (one whose
+/// connect waits, `start_connect`) is under way all the same: the
+/// network's answer takes a round trip, and a CancelIoEx or closesocket
+/// made right after the call ends it first, as on Windows (whose refusal
+/// on loopback takes seconds).
+const ANSWER: Duration = Duration::from_millis(20);
+
+/// A ConnectEx under way.
+pub(in super::super) struct Connect {
+    /// Refused in the call: the error, and when.
+    failed: Option<(u32, Instant)>,
+    /// The data to send first (address, length).
+    data: (u32, u32),
+}
+
+/// The NTSTATUS of a connection that failed with a WinSock error.
+fn connect_status(error: u32) -> u64 {
+    match error {
+        WSAETIMEDOUT => STATUS_IO_TIMEOUT,
+        WSAECONNRESET => STATUS_CONNECTION_RESET,
+        _ => STATUS_CONNECTION_REFUSED,
+    }
+}
+
+/// ConnectEx(socket, name, its length, data, its length, &sent,
+/// overlapped): FALSE.
+pub(super) fn connect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
+    let (socket, overlapped) = (args[0], args[6]);
+    let bound = {
+        let shared = ctx.shared.borrow();
+        let state = shared.ext.get::<WinSockState>();
+        let Some(entry) = state.sockets.get(&socket) else {
+            drop(shared);
+            return error(ctx, WSAENOTSOCK, 0, count);
+        };
+        match entry.kind {
+            GuestSocket::TcpStream(_) => Err(WSAEISCONN),
+            GuestSocket::TcpListener { .. } if !shared.ext.find::<Ex>().is_some_and(|ex| ex.listening.contains(&socket)) => Ok(()),
+            // (Bound once, and DisconnectEx(TF_REUSE_SOCKET) made it free.)
+            GuestSocket::Unbound { kind: SOCK_STREAM, .. } if entry.local_addr.is_some() => Ok(()),
+            _ => Err(WSAEINVAL),
+        }
+    };
+    crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
+    if let Err(code) = bound {
+        return error(ctx, code, 0, count);
+    }
+    if args[2] < 16 || read_sockaddr(memory, args[1]).is_none() {
+        return error(ctx, WSAEFAULT, 0, count);
+    }
+    // Started without waiting, the socket's own blocking mode kept.
+    let failed = {
+        let mut shared = ctx.shared.borrow_mut();
+        let entry = shared.ext.get_mut::<WinSockState>().entry(socket).unwrap();
+        let nonblocking = std::mem::replace(&mut entry.nonblocking, true);
+        let outcome = super::super::connect(&mut shared, memory, &args[..3], 0);
+        let state = shared.ext.get_mut::<WinSockState>();
+        let code = state.last_error;
+        if let Some(entry) = state.entry(socket) {
+            entry.nonblocking = nonblocking;
+            set_system_nonblocking(entry, nonblocking);
+        }
+        (outcome.value == SOCKET_ERROR && code != WSAEWOULDBLOCK).then_some((code, Instant::now()))
+    };
+    let connect = Connect { failed, data: (args[3], args[4]) };
+    pends(ctx, Op { socket, overlapped, kind: Kind::Connect(connect) }, 0, count)
+}
+
+/// A ConnectEx tried: made, refused, or still under way.
+pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, connect: &mut Connect) -> Step {
+    if let Some((code, when)) = connect.failed {
+        return if when.elapsed() < ANSWER { Step::Waits } else { Step::Ends(connect_status(code), 0) };
+    }
+    let data = memory.read_bytes(connect.data.0, connect.data.1.min(16 * 1024 * 1024) as usize).unwrap_or_default();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) else {
+            return Step::Ends(STATUS_CANCELLED, 0);
+        };
+        if still_connecting(entry) {
+            return Step::Waits;
+        }
+        let code = std::mem::take(&mut entry.error);
+        if code != 0 {
+            return Step::Ends(connect_status(code), 0);
+        }
+        if let GuestSocket::TcpStream(stream) = &mut entry.kind {
+            if !data.is_empty() {
+                let _ = stream.set_nonblocking(false);
+                let sent = stream.write_all(&data);
+                let _ = stream.set_nonblocking(entry.nonblocking);
+                if let Err(error) = sent {
+                    return Step::Ends(status_of(io_error_code(&error)), 0);
+                }
+            }
+        }
+    }
+    connected(ctx, socket, false);
+    Step::Ends(0, data.len() as u32)
+}
+
+/// DisconnectEx(socket, overlapped, flags, reserved): FALSE.
+pub(super) fn disconnect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
+    let (socket, overlapped, flags) = (args[0], args[1], args[2]);
+    if !ctx.shared.borrow().ext.get::<WinSockState>().sockets.contains_key(&socket) {
+        return error(ctx, WSAENOTSOCK, 0, count);
+    }
+    if flags & !TF_REUSE_SOCKET != 0 {
+        return error(ctx, WSAEINVAL, 0, count);
+    }
+    crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
+    let shut = match &ctx.shared.borrow().ext.get::<WinSockState>().sockets[&socket].kind {
+        GuestSocket::TcpStream(stream) => {
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            true
+        }
+        _ => false,
+    };
+    if !shut {
+        return error(ctx, WSAENOTCONN, 0, count);
+    }
+    pends(ctx, Op { socket, overlapped, kind: Kind::Disconnect(flags & TF_REUSE_SOCKET != 0) }, 0, count)
+}
+
+/// A DisconnectEx ends: with TF_REUSE_SOCKET the connection goes, the
+/// socket's name stays.
+pub(super) fn disconnected(ctx: &ApiContext, socket: u32, reuse: bool) -> Step {
+    if reuse {
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) {
+            entry.kind = GuestSocket::Unbound { af: AF_INET as i32, kind: SOCK_STREAM, protocol: 6 };
+            entry.remote_addr = None;
+            entry.connecting = false;
+        }
+        let ex = shared.ext.get_mut::<Ex>();
+        ex.unupdated.retain(|&(s, _)| s != socket);
+        ex.connected_at.remove(&socket);
+    }
+    Step::Ends(0, 0)
+}
