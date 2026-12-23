@@ -19,6 +19,7 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 use crate::win32::{
+    nt6::typeinfo::write_ptr,
     unicode,
     xml::{Document, Kind, ParseError},
     ApiContext, ApiOutcome, GuestMemory,
@@ -256,9 +257,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "get_baseName" | "get_doctype" | "get_implementation" | "get_documentElement" | "putref_documentElement"
         | "get_readyState" | "get_parseError" | "get_url" | "get_async" | "put_async" | "get_validateOnParse"
         | "put_validateOnParse" | "get_resolveExternals" | "put_resolveExternals" | "get_preserveWhiteSpace"
-        | "put_preserveWhiteSpace" | "put_onreadystatechange" | "put_ondataavailable" | "put_ontransformnode"
+        | "put_preserveWhiteSpace"
         | "get_namespaces" | "get_schemas" | "get_tagName" | "removeAttribute" | "get_name" | "get_data"
-        | "put_data" | "get_length" | "get_target" | "get_value" | "put_value" | "nextNode" | "get__newEnum"
+        | "put_data" | "get_length" | "get_target" | "get_value" | "nextNode" | "get__newEnum"
         | "get_errorCode" | "get_reason" | "get_srcText" | "get_line" | "get_linepos" | "get_filepos"
         | "validate" => 2,
         "QueryInterface" | "removeChild" | "appendChild" | "cloneNode" | "transformNode" | "selectNodes"
@@ -275,6 +276,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
             "transformNodeToObject" => 6,
             _ => 3,
         },
+        // (VARIANT): an attribute's value, the document's event sinks.
+        "put_value" | "put_onreadystatechange" | "put_ondataavailable" | "put_ontransformnode" => 5,
         "insertData" | "deleteData" => 3,
         "GetTypeInfo" | "replaceChild" | "createProcessingInstruction" | "substringData" | "replaceData"
         | "getQualifiedItem" | "removeQualifiedItem" => 4,
@@ -418,7 +421,7 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u
     if object == 0 {
         return 0x8007_000E; // E_OUTOFMEMORY
     }
-    let status = query_interface(ctx, memory, object, iid, out);
+    let status = query_interface(ctx, memory, object, iid, u64::from(out));
     release(ctx, object);
     status
 }
@@ -456,11 +459,12 @@ fn release(ctx: &ApiContext, object: u32) -> u32 {
     left
 }
 
-fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
+/// `out` the program's whole address (#1689).
+fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    let _ = memory.write_ptr(out, 0);
+    write_ptr(memory, out, 0);
     let Some(entry) = ctx.shared.borrow().ext.get::<XmlState>().objects.get(&object).cloned() else {
         return E_FAIL;
     };
@@ -496,7 +500,7 @@ fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, 
     if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&object) {
         entry.refs += 1;
     }
-    let _ = memory.write_ptr(out, u64::from(object));
+    write_ptr(memory, out, u64::from(object));
     S_OK
 }
 
@@ -514,20 +518,78 @@ fn bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     block + 4
 }
 
-fn read_text(memory: &mut dyn GuestMemory, va: u32) -> String {
-    if va == 0 {
-        return String::new();
+/// A string of the program's (a BSTR) at its whole address: a 64-bit
+/// program's may be above 4 GiB (#1689).
+fn read_text(memory: &mut dyn GuestMemory, va: u64) -> String {
+    match u32::try_from(va) {
+        Ok(0) => String::new(),
+        Ok(low) => String::from_utf16_lossy(&unicode::read_wstr(memory, low)),
+        Err(_) => {
+            // (As long as it is: a document given to loadXML is.)
+            let mut units = Vec::new();
+            'read: while units.len() < 1 << 26 {
+                let Some(chunk) = memory.read_bytes_at(va + 2 * units.len() as u64, 256).filter(|b| b.len() == 256) else { break };
+                for pair in chunk.chunks(2) {
+                    match u16::from_le_bytes([pair[0], pair[1]]) {
+                        0 => break 'read,
+                        unit => units.push(unit),
+                    }
+                }
+            }
+            String::from_utf16_lossy(&units)
+        }
     }
-    String::from_utf16_lossy(&unicode::read_wstr(memory, va))
 }
 
-/// A VARIANT's value as text (strings, numbers, booleans), from the stack
-/// slots it was passed in (type in the first, value in the third).
-fn variant_text(memory: &mut dyn GuestMemory, slots: &[u32]) -> Option<String> {
+/// Where a method's VARIANT passed by value is, `this` counted (#1689):
+/// four stack slots of a 32-bit program's; in a 64-bit call, as one
+/// larger than 8 bytes is, a pointer to the program's copy of it.
+fn variant_at(method: &str) -> Option<usize> {
+    match method {
+        "put_nodeValue" | "put_nodeTypedValue" | "putref_schemas" | "put_value" | "load" | "save" | "createNode"
+        | "put_onreadystatechange" | "put_ondataavailable" | "put_ontransformnode" => Some(1),
+        "setAttribute" | "setProperty" | "transformNodeToObject" | "insertBefore" => Some(2),
+        _ => None,
+    }
+}
+
+/// A call's arguments whole (#1689), as a 32-bit program's stack has
+/// them: a VARIANT passed by value as its four DWORDs (type, reserved,
+/// the value's halves), read in a 64-bit call from where the program's
+/// pointer to it points, and the arguments after it one for one.
+fn arguments(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, args: &[u32], count: usize) -> Vec<u64> {
+    let whole = crate::win32::x64::whole_args(ctx, &args[..count]);
+    let Some(at) = variant_at(method).filter(|_| memory.ptr_size() == 8) else {
+        return whole;
+    };
+    let bytes = memory.read_bytes_at(whole[at], 16).filter(|b| b.len() == 16).unwrap_or_else(|| vec![0; 16]);
+    let mut shaped = whole[..at].to_vec();
+    shaped.extend(bytes.chunks(4).map(|d| u64::from(u32::from_le_bytes([d[0], d[1], d[2], d[3]]))));
+    shaped.extend_from_slice(&whole[at + 1..]);
+    shaped.truncate(count);
+    shaped
+}
+
+/// A VARIANT's value, from its four DWORDs (`slots`): a pointer whole in
+/// a 64-bit process (the low half alone in a 32-bit one's).
+fn variant_value(memory: &dyn GuestMemory, slots: &[u64]) -> u64 {
+    if memory.ptr_size() == 8 {
+        slots[2] | slots[3] << 32
+    } else {
+        slots[2]
+    }
+}
+
+/// A VARIANT's value as text (strings, numbers, booleans), from the
+/// DWORDs it was passed in (type in the first, value from the third).
+fn variant_text(memory: &mut dyn GuestMemory, slots: &[u64]) -> Option<String> {
     let vt = slots[0] as u16;
-    let value = slots[2];
+    let value = slots[2] as u32;
     Some(match vt {
-        VT_BSTR => read_text(memory, value),
+        VT_BSTR => {
+            let text = variant_value(memory, slots);
+            read_text(memory, text)
+        }
         VT_I4 | VT_INT => (value as i32).to_string(),
         VT_UI4 | VT_UINT => value.to_string(),
         VT_I2 => (value as u16 as i16).to_string(),
@@ -536,76 +598,79 @@ fn variant_text(memory: &mut dyn GuestMemory, slots: &[u32]) -> Option<String> {
     })
 }
 
-/// Write a VARIANT: a string, or VT_NULL.
-fn write_variant(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, text: Option<&str>) {
+/// Write a VARIANT at the program's whole address: a string, or VT_NULL.
+fn write_variant(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, text: Option<&str>) {
     if va == 0 {
         return;
     }
-    let _ = memory.write_bytes(va, &[0; 16]);
+    let _ = memory.write_bytes_at(va, &[0; 16]);
     match text {
         Some(text) => {
             let string = bstr(ctx, memory, text);
-            let _ = memory.write_bytes(va, &VT_BSTR.to_le_bytes());
-            let _ = memory.write_ptr(va + 8, u64::from(string));
+            let _ = memory.write_bytes_at(va, &VT_BSTR.to_le_bytes());
+            write_ptr(memory, va + 8, u64::from(string));
         }
         None => {
-            let _ = memory.write_bytes(va, &VT_NULL.to_le_bytes());
+            let _ = memory.write_bytes_at(va, &VT_NULL.to_le_bytes());
         }
     }
 }
 
-fn write_bool(memory: &mut dyn GuestMemory, va: u32, value: bool) {
+fn write_bool(memory: &mut dyn GuestMemory, va: u64, value: bool) {
     if va != 0 {
-        let _ = memory.write_bytes(va, &(if value { VARIANT_TRUE } else { 0 }).to_le_bytes());
+        let _ = memory.write_bytes_at(va, &(if value { VARIANT_TRUE } else { 0 }).to_le_bytes());
     }
 }
 
-/// Hand out a node object (or NULL with S_FALSE).
-fn give_node(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, node: Option<usize>, out: u32) -> u32 {
+/// Hand out a node object (or NULL with S_FALSE) at the program's whole
+/// out pointer.
+fn give_node(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, node: Option<usize>, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
     match node {
         Some(node) => {
             let object = new_object(ctx, memory, doc, Target::Node(node));
-            let _ = memory.write_ptr(out, u64::from(object));
+            write_ptr(memory, out, u64::from(object));
             S_OK
         }
         None => {
-            let _ = memory.write_ptr(out, 0);
+            write_ptr(memory, out, 0);
             S_FALSE
         }
     }
 }
 
-fn give_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, nodes: Vec<usize>, out: u32) -> u32 {
+fn give_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, nodes: Vec<usize>, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
     let object = new_object(ctx, memory, doc, Target::List(nodes, 0));
-    let _ = memory.write_ptr(out, u64::from(object));
+    write_ptr(memory, out, u64::from(object));
     S_OK
 }
 
-fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, out: u32) -> u32 {
+fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
     let string = bstr(ctx, memory, text);
-    let _ = memory.write_ptr(out, u64::from(string));
+    write_ptr(memory, out, u64::from(string));
     S_OK
 }
 
-fn give_u32(memory: &mut dyn GuestMemory, value: u32, out: u32) -> u32 {
+fn give_u32(memory: &mut dyn GuestMemory, value: u32, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    let _ = memory.write_u32(out, value);
+    let _ = memory.write_bytes_at(out, &value.to_le_bytes());
     S_OK
 }
 
-/// The node an interface pointer argument stands for, in document `doc`.
-fn node_argument(ctx: &ApiContext, doc: u32, object: u32) -> Option<usize> {
+/// The node an interface pointer argument stands for, in document `doc`
+/// (none for one above 4 GiB: the program's own, whatever its low half).
+fn node_argument(ctx: &ApiContext, doc: u32, object: u64) -> Option<usize> {
+    let object = u32::try_from(object).ok()?;
     let shared = ctx.shared.borrow();
     match shared.ext.get::<XmlState>().objects.get(&object) {
         Some(Object { doc: d, target: Target::Node(node), .. }) if *d == doc => Some(*node),
@@ -672,10 +737,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     };
     let doc = entry.doc;
     let (interface, method) = name.split_once('_')?;
+    // The program's strings, out pointers and VARIANTs whole, as a 32-bit
+    // program's stack has them (#1689).
+    let a = arguments(ctx, memory, method, args, count);
+    let a = a.as_slice();
     match method {
         "QueryInterface" => {
-            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
-            return ok(query_interface(ctx, memory, this, &iid, args[2]));
+            let iid = memory.read_bytes_at(a[1], 16).filter(|b| b.len() == 16).unwrap_or_default();
+            return ok(query_interface(ctx, memory, this, &iid, a[2]));
         }
         "AddRef" => {
             let mut shared = ctx.shared.borrow_mut();
@@ -684,7 +753,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             return ok(entry.refs);
         }
         "Release" => return ok(release(ctx, this)),
-        "GetTypeInfoCount" => return ok(give_u32(memory, 0, args[1])),
+        "GetTypeInfoCount" => return ok(give_u32(memory, 0, a[1])),
         "GetTypeInfo" | "GetIDsOfNames" | "Invoke" => return ok(E_NOTIMPL),
         _ => {}
     }
@@ -692,13 +761,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         ("XmlList", Target::List(nodes, position)) => {
             let (nodes, position) = (nodes.clone(), *position);
             match method {
-                "get_item" => give_node(ctx, memory, doc, nodes.get(args[1] as usize).copied(), args[2]),
-                "get_length" => give_u32(memory, nodes.len() as u32, args[1]),
+                "get_item" => give_node(ctx, memory, doc, nodes.get(a[1] as usize).copied(), a[2]),
+                "get_length" => give_u32(memory, nodes.len() as u32, a[1]),
                 "nextNode" => {
                     if let Some(Object { target: Target::List(_, at), .. }) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&this) {
                         *at += 1;
                     }
-                    give_node(ctx, memory, doc, nodes.get(position).copied(), args[1])
+                    give_node(ctx, memory, doc, nodes.get(position).copied(), a[1])
                 }
                 "reset" => {
                     if let Some(Object { target: Target::List(_, at), .. }) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&this) {
@@ -714,14 +783,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let attributes = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.tree.nodes[element].attributes.clone()).unwrap_or_default();
             match method {
                 "getNamedItem" | "getQualifiedItem" => {
-                    let wanted = read_text(memory, args[1]);
+                    let wanted = read_text(memory, a[1]);
                     let found = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.attribute_node(element, &wanted));
-                    let out = if method == "getNamedItem" { args[2] } else { args[3] };
+                    let out = if method == "getNamedItem" { a[2] } else { a[3] };
                     give_node(ctx, memory, doc, found, out)
                 }
                 "removeNamedItem" | "removeQualifiedItem" => {
-                    let wanted = read_text(memory, args[1]);
-                    let out = if method == "removeNamedItem" { args[2] } else { args[3] };
+                    let wanted = read_text(memory, a[1]);
+                    let out = if method == "removeNamedItem" { a[2] } else { a[3] };
                     let found = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.attribute_node(element, &wanted));
                     if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
                         d.tree.remove_attribute(element, &wanted);
@@ -732,13 +801,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         S_OK
                     }
                 }
-                "get_item" => give_node(ctx, memory, doc, attributes.get(args[1] as usize).copied(), args[2]),
-                "get_length" => give_u32(memory, attributes.len() as u32, args[1]),
+                "get_item" => give_node(ctx, memory, doc, attributes.get(a[1] as usize).copied(), a[2]),
+                "get_length" => give_u32(memory, attributes.len() as u32, a[1]),
                 "nextNode" => {
                     if let Some(Object { target: Target::Map(_, at), .. }) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&this) {
                         *at += 1;
                     }
-                    give_node(ctx, memory, doc, attributes.get(position).copied(), args[1])
+                    give_node(ctx, memory, doc, attributes.get(position).copied(), a[1])
                 }
                 "reset" => {
                     if let Some(Object { target: Target::Map(_, at), .. }) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&this) {
@@ -756,17 +825,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 (d.and_then(|d| d.error.clone()), d.map(|d| d.url.clone()).unwrap_or_default())
             };
             match method {
-                "get_errorCode" => give_u32(memory, if error.is_some() { XML_E_PARSE } else { 0 }, args[1]),
-                "get_url" => give_text(ctx, memory, &url, args[1]),
-                "get_reason" => give_text(ctx, memory, &error.as_ref().map(|e| format!("{}\r\n", e.reason)).unwrap_or_default(), args[1]),
-                "get_srcText" => give_text(ctx, memory, "", args[1]),
-                "get_line" => give_u32(memory, error.as_ref().map_or(0, |e| e.line), args[1]),
-                "get_linepos" => give_u32(memory, error.as_ref().map_or(0, |e| e.column), args[1]),
-                "get_filepos" => give_u32(memory, 0, args[1]),
+                "get_errorCode" => give_u32(memory, if error.is_some() { XML_E_PARSE } else { 0 }, a[1]),
+                "get_url" => give_text(ctx, memory, &url, a[1]),
+                "get_reason" => give_text(ctx, memory, &error.as_ref().map(|e| format!("{}\r\n", e.reason)).unwrap_or_default(), a[1]),
+                "get_srcText" => give_text(ctx, memory, "", a[1]),
+                "get_line" => give_u32(memory, error.as_ref().map_or(0, |e| e.line), a[1]),
+                "get_linepos" => give_u32(memory, error.as_ref().map_or(0, |e| e.column), a[1]),
+                "get_filepos" => give_u32(memory, 0, a[1]),
                 _ => E_NOTIMPL,
             }
         }
-        (_, Target::Node(node)) => node_method(ctx, memory, doc, *node, interface, method, args),
+        (_, Target::Node(node)) => node_method(ctx, memory, doc, *node, interface, method, a),
         _ => E_FAIL,
     };
     ok(value)
@@ -779,7 +848,8 @@ fn node_method(
     node: usize,
     interface: &str,
     method: &str,
-    args: &[u32],
+    // The call's arguments whole, shaped as [`arguments`] gives them.
+    a: &[u64],
 ) -> u32 {
     let tree = |f: &dyn Fn(&Document) -> u32| ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map_or(E_FAIL, |d| f(&d.tree));
     let read = |ctx: &ApiContext| -> Option<Document> { ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.tree.clone()) };
@@ -801,11 +871,11 @@ fn node_method(
     };
     let _ = tree;
     match (interface, method) {
-        ("XmlNode", "get_nodeName") => give_text(ctx, memory, &name, args[1]),
-        ("XmlNode", "get_baseName") => give_text(ctx, memory, crate::win32::xml::local(&name), args[1]),
+        ("XmlNode", "get_nodeName") => give_text(ctx, memory, &name, a[1]),
+        ("XmlNode", "get_baseName") => give_text(ctx, memory, crate::win32::xml::local(&name), a[1]),
         ("XmlNode", "get_prefix") => {
             let prefix = name.rsplit_once(':').map(|(p, _)| p).unwrap_or("");
-            give_text(ctx, memory, prefix, args[1])
+            give_text(ctx, memory, prefix, a[1])
         }
         ("XmlNode", "get_namespaceURI") => {
             // The nearest declaration of the node's prefix (or the default).
@@ -829,12 +899,12 @@ fn node_method(
             if kind != Kind::Element {
                 uri.clear();
             }
-            give_text(ctx, memory, &uri, args[1])
+            give_text(ctx, memory, &uri, a[1])
         }
         ("XmlNode", "get_nodeValue") | ("XmlNode", "get_nodeTypedValue") => {
             let Some(tree) = read(ctx) else { return E_FAIL };
             let value = if method == "get_nodeTypedValue" && kind == Kind::Element { Some(text.clone()) } else { node_value(&tree, node) };
-            write_variant(ctx, memory, args[1], value.as_deref());
+            write_variant(ctx, memory, a[1], value.as_deref());
             if value.is_some() {
                 S_OK
             } else {
@@ -842,18 +912,18 @@ fn node_method(
             }
         }
         ("XmlNode", "put_nodeValue") | ("XmlNode", "put_nodeTypedValue") => {
-            let Some(value) = variant_text(memory, &args[1..5]) else {
+            let Some(value) = variant_text(memory, &a[1..5]) else {
                 return E_INVALIDARG;
             };
             edit(&mut |t| t.set_text(node, &value));
             S_OK
         }
-        ("XmlNode", "get_nodeType") => give_u32(memory, kind as u32, args[1]),
-        ("XmlNode", "get_nodeTypeString") => give_text(ctx, memory, type_string(kind), args[1]),
-        ("XmlNode", "get_parentNode") => give_node(ctx, memory, doc, if kind == Kind::Attribute { None } else { parent }, args[1]),
-        ("XmlNode", "get_childNodes") => give_list(ctx, memory, doc, children, args[1]),
-        ("XmlNode", "get_firstChild") => give_node(ctx, memory, doc, children.first().copied(), args[1]),
-        ("XmlNode", "get_lastChild") => give_node(ctx, memory, doc, children.last().copied(), args[1]),
+        ("XmlNode", "get_nodeType") => give_u32(memory, kind as u32, a[1]),
+        ("XmlNode", "get_nodeTypeString") => give_text(ctx, memory, type_string(kind), a[1]),
+        ("XmlNode", "get_parentNode") => give_node(ctx, memory, doc, if kind == Kind::Attribute { None } else { parent }, a[1]),
+        ("XmlNode", "get_childNodes") => give_list(ctx, memory, doc, children, a[1]),
+        ("XmlNode", "get_firstChild") => give_node(ctx, memory, doc, children.first().copied(), a[1]),
+        ("XmlNode", "get_lastChild") => give_node(ctx, memory, doc, children.last().copied(), a[1]),
         ("XmlNode", "get_previousSibling") | ("XmlNode", "get_nextSibling") => {
             let Some(tree) = read(ctx) else { return E_FAIL };
             let sibling = parent.filter(|_| kind != Kind::Attribute).and_then(|p| {
@@ -865,25 +935,25 @@ fn node_method(
                     at.checked_sub(1).map(|i| siblings[i])
                 }
             });
-            give_node(ctx, memory, doc, sibling, args[1])
+            give_node(ctx, memory, doc, sibling, a[1])
         }
         ("XmlNode", "get_attributes") => {
             if kind != Kind::Element {
-                let _ = memory.write_ptr(args[1], 0);
+                write_ptr(memory, a[1], 0);
                 return S_FALSE;
             }
             let object = new_object(ctx, memory, doc, Target::Map(node, 0));
-            let _ = memory.write_ptr(args[1], u64::from(object));
+            write_ptr(memory, a[1], u64::from(object));
             S_OK
         }
         ("XmlNode", "appendChild") | ("XmlNode", "insertBefore") => {
-            let Some(child) = node_argument(ctx, doc, args[1]) else {
+            let Some(child) = node_argument(ctx, doc, a[1]) else {
                 return E_INVALIDARG;
             };
-            let out = if method == "appendChild" { args[2] } else { args[6] };
+            let out = if method == "appendChild" { a[2] } else { a[6] };
             // insertBefore's reference child: a VARIANT holding a node, or
             // empty for the end.
-            let before = if method == "insertBefore" && matches!(args[2] as u16, 9 | 13) { node_argument(ctx, doc, args[4]) } else { None };
+            let before = if method == "insertBefore" && matches!(a[2] as u16, 9 | 13) { node_argument(ctx, doc, variant_value(memory, &a[2..6])) } else { None };
             if !matches!(kind, Kind::Element | Kind::Document) {
                 return E_FAIL;
             }
@@ -898,63 +968,63 @@ fn node_method(
             }
         }
         ("XmlNode", "removeChild") => {
-            let Some(child) = node_argument(ctx, doc, args[1]).filter(|c| children.contains(c)) else {
+            let Some(child) = node_argument(ctx, doc, a[1]).filter(|c| children.contains(c)) else {
                 return E_INVALIDARG;
             };
             edit(&mut |t| t.detach(child));
-            if args[2] != 0 {
-                give_node(ctx, memory, doc, Some(child), args[2])
+            if a[2] != 0 {
+                give_node(ctx, memory, doc, Some(child), a[2])
             } else {
                 S_OK
             }
         }
         ("XmlNode", "replaceChild") => {
-            let (Some(new), Some(old)) = (node_argument(ctx, doc, args[1]), node_argument(ctx, doc, args[2]).filter(|c| children.contains(c))) else {
+            let (Some(new), Some(old)) = (node_argument(ctx, doc, a[1]), node_argument(ctx, doc, a[2]).filter(|c| children.contains(c))) else {
                 return E_INVALIDARG;
             };
             edit(&mut |t| {
                 t.insert_before(node, new, old);
                 t.detach(old);
             });
-            if args[3] != 0 {
-                give_node(ctx, memory, doc, Some(old), args[3])
+            if a[3] != 0 {
+                give_node(ctx, memory, doc, Some(old), a[3])
             } else {
                 S_OK
             }
         }
         ("XmlNode", "hasChildNodes") => {
-            write_bool(memory, args[1], !children.is_empty());
+            write_bool(memory, a[1], !children.is_empty());
             if children.is_empty() {
                 S_FALSE
             } else {
                 S_OK
             }
         }
-        ("XmlNode", "get_ownerDocument") => give_node(ctx, memory, doc, if kind == Kind::Document { None } else { Some(0) }, args[1]),
-        ("XmlNode", "get_text") => give_text(ctx, memory, &text, args[1]),
+        ("XmlNode", "get_ownerDocument") => give_node(ctx, memory, doc, if kind == Kind::Document { None } else { Some(0) }, a[1]),
+        ("XmlNode", "get_text") => give_text(ctx, memory, &text, a[1]),
         ("XmlNode", "put_text") => {
-            let value = read_text(memory, args[1]);
+            let value = read_text(memory, a[1]);
             edit(&mut |t| t.set_text(node, &value));
             S_OK
         }
         ("XmlNode", "get_specified") => {
-            write_bool(memory, args[1], true);
+            write_bool(memory, a[1], true);
             S_OK
         }
         ("XmlNode", "get_parsed") => {
-            write_bool(memory, args[1], true);
+            write_bool(memory, a[1], true);
             S_OK
         }
         ("XmlNode", "get_xml") => {
             let Some(tree) = read(ctx) else { return E_FAIL };
-            give_text(ctx, memory, &tree.xml(node), args[1])
+            give_text(ctx, memory, &tree.xml(node), a[1])
         }
         ("XmlNode", "get_dataType") => {
-            write_variant(ctx, memory, args[1], None);
+            write_variant(ctx, memory, a[1], None);
             S_FALSE
         }
         ("XmlNode", "selectNodes") | ("XmlNode", "selectSingleNode") => {
-            let path = read_text(memory, args[1]);
+            let path = read_text(memory, a[1]);
             let Some(tree) = read(ctx) else { return E_FAIL };
             let found = match tree.select(node, &path) {
                 Ok(found) => found,
@@ -962,7 +1032,7 @@ fn node_method(
                     if std::env::var_os("OTW_TRACE_XML").is_some() {
                         eprintln!("[xml] '{path}': {why}");
                     }
-                    let _ = memory.write_ptr(args[2], 0);
+                    write_ptr(memory, a[2], 0);
                     return E_FAIL;
                 }
             };
@@ -970,25 +1040,25 @@ fn node_method(
                 eprintln!("[xml] {method} '{path}' from {name}: {} found", found.len());
             }
             if method == "selectNodes" {
-                give_list(ctx, memory, doc, found, args[2])
+                give_list(ctx, memory, doc, found, a[2])
             } else {
-                give_node(ctx, memory, doc, found.first().copied(), args[2])
+                give_node(ctx, memory, doc, found.first().copied(), a[2])
             }
         }
         ("XmlNode", "cloneNode") => {
             // A copy of the node (and its subtree when deep), not in the tree.
-            let deep = args[1] as u16 != 0;
+            let deep = a[1] as u16 != 0;
             let mut copy = None;
             edit(&mut |t| copy = Some(clone_node(t, node, deep)));
-            give_node(ctx, memory, doc, copy, args[2])
+            give_node(ctx, memory, doc, copy, a[2])
         }
         ("XmlNode", _) => E_NOTIMPL,
-        ("XmlDoc", _) => document_method(ctx, memory, doc, method, args),
-        ("XmlElem", "get_tagName") => give_text(ctx, memory, &name, args[1]),
+        ("XmlDoc", _) => document_method(ctx, memory, doc, method, a),
+        ("XmlElem", "get_tagName") => give_text(ctx, memory, &name, a[1]),
         ("XmlElem", "getAttribute") => {
-            let wanted = read_text(memory, args[1]);
+            let wanted = read_text(memory, a[1]);
             let value = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.attribute(node, &wanted).map(str::to_owned));
-            write_variant(ctx, memory, args[2], value.as_deref());
+            write_variant(ctx, memory, a[2], value.as_deref());
             if value.is_some() {
                 S_OK
             } else {
@@ -996,68 +1066,68 @@ fn node_method(
             }
         }
         ("XmlElem", "setAttribute") => {
-            let attribute = read_text(memory, args[1]);
-            let Some(value) = variant_text(memory, &args[2..6]) else {
+            let attribute = read_text(memory, a[1]);
+            let Some(value) = variant_text(memory, &a[2..6]) else {
                 return E_INVALIDARG;
             };
             edit(&mut |t| t.set_attribute(node, &attribute, &value));
             S_OK
         }
         ("XmlElem", "removeAttribute") => {
-            let attribute = read_text(memory, args[1]);
+            let attribute = read_text(memory, a[1]);
             edit(&mut |t| t.remove_attribute(node, &attribute));
             S_OK
         }
         ("XmlElem", "getAttributeNode") => {
-            let wanted = read_text(memory, args[1]);
+            let wanted = read_text(memory, a[1]);
             let found = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.attribute_node(node, &wanted));
-            give_node(ctx, memory, doc, found, args[2])
+            give_node(ctx, memory, doc, found, a[2])
         }
         ("XmlElem", "setAttributeNode") => {
-            let Some(attribute) = node_argument(ctx, doc, args[1]) else {
+            let Some(attribute) = node_argument(ctx, doc, a[1]) else {
                 return E_INVALIDARG;
             };
             edit(&mut |t| {
                 let (name, value) = (t.nodes[attribute].name.clone(), t.nodes[attribute].value.clone());
                 t.set_attribute(node, &name, &value);
             });
-            if args[2] != 0 {
-                let _ = memory.write_ptr(args[2], 0);
+            if a[2] != 0 {
+                write_ptr(memory, a[2], 0);
             }
             S_OK
         }
         ("XmlElem", "getElementsByTagName") => {
-            let wanted = read_text(memory, args[1]);
+            let wanted = read_text(memory, a[1]);
             let Some(tree) = read(ctx) else { return E_FAIL };
             let found = elements_named(&tree, node, &wanted);
-            give_list(ctx, memory, doc, found, args[2])
+            give_list(ctx, memory, doc, found, a[2])
         }
         ("XmlElem", "normalize") => S_OK,
-        ("XmlAttr", "get_name") => give_text(ctx, memory, &name, args[1]),
+        ("XmlAttr", "get_name") => give_text(ctx, memory, &name, a[1]),
         ("XmlAttr", "get_value") => {
-            write_variant(ctx, memory, args[1], Some(&text));
+            write_variant(ctx, memory, a[1], Some(&text));
             S_OK
         }
         ("XmlAttr", "put_value") => {
-            let Some(value) = variant_text(memory, &args[1..5]) else {
+            let Some(value) = variant_text(memory, &a[1..5]) else {
                 return E_INVALIDARG;
             };
             edit(&mut |t| t.set_text(node, &value));
             S_OK
         }
-        ("XmlChars", "get_data") | ("XmlPi", "get_data") => give_text(ctx, memory, &text, args[1]),
+        ("XmlChars", "get_data") | ("XmlPi", "get_data") => give_text(ctx, memory, &text, a[1]),
         ("XmlChars", "put_data") | ("XmlPi", "put_data") => {
-            let value = read_text(memory, args[1]);
+            let value = read_text(memory, a[1]);
             edit(&mut |t| t.set_text(node, &value));
             S_OK
         }
-        ("XmlChars", "get_length") => give_u32(memory, text.encode_utf16().count() as u32, args[1]),
+        ("XmlChars", "get_length") => give_u32(memory, text.encode_utf16().count() as u32, a[1]),
         ("XmlChars", "appendData") => {
-            let more = read_text(memory, args[1]);
+            let more = read_text(memory, a[1]);
             edit(&mut |t| t.nodes[node].value.push_str(&more));
             S_OK
         }
-        ("XmlPi", "get_target") => give_text(ctx, memory, &name, args[1]),
+        ("XmlPi", "get_target") => give_text(ctx, memory, &name, a[1]),
         _ => E_NOTIMPL,
     }
 }
@@ -1093,8 +1163,9 @@ fn clone_node(tree: &mut Document, node: usize, deep: bool) -> usize {
     copy
 }
 
-fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, method: &str, args: &[u32]) -> u32 {
-    let create = |ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, name: &str, value: &str, out: u32| -> u32 {
+/// `a` the call's arguments whole, shaped as [`arguments`] gives them.
+fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, method: &str, a: &[u64]) -> u32 {
+    let create = |ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, name: &str, value: &str, out: u64| -> u32 {
         let mut node = None;
         if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
             node = Some(d.tree.add(kind, name, value));
@@ -1104,10 +1175,10 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
     match method {
         "get_documentElement" => {
             let root = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.root());
-            give_node(ctx, memory, doc, root, args[1])
+            give_node(ctx, memory, doc, root, a[1])
         }
         "putref_documentElement" => {
-            let Some(element) = node_argument(ctx, doc, args[1]) else {
+            let Some(element) = node_argument(ctx, doc, a[1]) else {
                 return E_INVALIDARG;
             };
             if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
@@ -1119,32 +1190,32 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
             S_OK
         }
         "createElement" => {
-            let name = read_text(memory, args[1]);
-            create(ctx, memory, Kind::Element, &name, "", args[2])
+            let name = read_text(memory, a[1]);
+            create(ctx, memory, Kind::Element, &name, "", a[2])
         }
         "createTextNode" => {
-            let text = read_text(memory, args[1]);
-            create(ctx, memory, Kind::Text, "#text", &text, args[2])
+            let text = read_text(memory, a[1]);
+            create(ctx, memory, Kind::Text, "#text", &text, a[2])
         }
         "createComment" => {
-            let text = read_text(memory, args[1]);
-            create(ctx, memory, Kind::Comment, "#comment", &text, args[2])
+            let text = read_text(memory, a[1]);
+            create(ctx, memory, Kind::Comment, "#comment", &text, a[2])
         }
         "createCDATASection" => {
-            let text = read_text(memory, args[1]);
-            create(ctx, memory, Kind::CData, "#cdata-section", &text, args[2])
+            let text = read_text(memory, a[1]);
+            create(ctx, memory, Kind::CData, "#cdata-section", &text, a[2])
         }
         "createProcessingInstruction" => {
-            let (target, data) = (read_text(memory, args[1]), read_text(memory, args[2]));
-            create(ctx, memory, Kind::Pi, &target, &data, args[3])
+            let (target, data) = (read_text(memory, a[1]), read_text(memory, a[2]));
+            create(ctx, memory, Kind::Pi, &target, &data, a[3])
         }
         "createAttribute" => {
-            let name = read_text(memory, args[1]);
-            create(ctx, memory, Kind::Attribute, &name, "", args[2])
+            let name = read_text(memory, a[1]);
+            create(ctx, memory, Kind::Attribute, &name, "", a[2])
         }
         // (VARIANT type, name, namespace, &node)
         "createNode" => {
-            let kind = match variant_text(memory, &args[1..5]).as_deref() {
+            let kind = match variant_text(memory, &a[1..5]).as_deref() {
                 Some("1" | "element") => Kind::Element,
                 Some("2" | "attribute") => Kind::Attribute,
                 Some("3" | "text") => Kind::Text,
@@ -1153,24 +1224,27 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
                 Some("8" | "comment") => Kind::Comment,
                 _ => return E_INVALIDARG,
             };
-            let name = read_text(memory, args[5]);
-            create(ctx, memory, kind, &name, "", args[7])
+            let name = read_text(memory, a[5]);
+            create(ctx, memory, kind, &name, "", a[7])
         }
         "getElementsByTagName" => {
-            let wanted = read_text(memory, args[1]);
+            let wanted = read_text(memory, a[1]);
             let found = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| elements_named(&d.tree, 0, &wanted)).unwrap_or_default();
-            give_list(ctx, memory, doc, found, args[2])
+            give_list(ctx, memory, doc, found, a[2])
         }
         // (VARIANT source: a file name, &success)
         "load" => {
-            let source = if args[1] as u16 == VT_BSTR { read_text(memory, args[3]) } else { String::new() };
-            let bytes = if args[1] as u16 == VT_ARRAY | VT_UI1 {
-                // A SAFEARRAY of bytes: the data pointer at +12, the
-                // element count at +16.
-                let array = args[3];
-                let data = memory.read_u32(array + 12).unwrap_or(0);
-                let length = memory.read_u32(array + 16).unwrap_or(0);
-                memory.read_bytes(data, length as usize)
+            let value = variant_value(memory, &a[1..5]);
+            let source = if a[1] as u16 == VT_BSTR { read_text(memory, value) } else { String::new() };
+            let bytes = if a[1] as u16 == VT_ARRAY | VT_UI1 {
+                // A SAFEARRAY of bytes: the data pointer after cDims,
+                // fFeatures, cbElements and cLocks (+12, in a 64-bit
+                // process +16), then the element count (+16, +24), all at
+                // the program's whole addresses (#1689).
+                let wide = memory.ptr_size() == 8;
+                let data = crate::win32::nt6::typeinfo::read_ptr(memory, value + if wide { 16 } else { 12 });
+                let length = memory.read_bytes_at(value + if wide { 24 } else { 16 }, 4).filter(|b| b.len() == 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+                memory.read_bytes_at(data, length as usize)
             } else if source.is_empty() {
                 None
             } else {
@@ -1191,7 +1265,7 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
             if std::env::var_os("OTW_TRACE_XML").is_some() {
                 eprintln!("[xml] load '{source}': {parsed}");
             }
-            write_bool(memory, args[5], parsed);
+            write_bool(memory, a[5], parsed);
             if parsed {
                 S_OK
             } else {
@@ -1199,12 +1273,12 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
             }
         }
         "loadXML" => {
-            let text = read_text(memory, args[1]);
+            let text = read_text(memory, a[1]);
             let parsed = load_text(ctx, doc, text.as_bytes(), "");
             if std::env::var_os("OTW_TRACE_XML").is_some() {
                 eprintln!("[xml] loadXML of {} characters: {parsed}", text.len());
             }
-            write_bool(memory, args[2], parsed);
+            write_bool(memory, a[2], parsed);
             if parsed {
                 S_OK
             } else {
@@ -1213,10 +1287,11 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
         }
         // (VARIANT destination: a file name)
         "save" => {
-            if args[1] as u16 != VT_BSTR {
+            if a[1] as u16 != VT_BSTR {
                 return E_INVALIDARG;
             }
-            let target = read_text(memory, args[3]);
+            let target = variant_value(memory, &a[1..5]);
+            let target = read_text(memory, target);
             let text = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.tree.xml(0)).unwrap_or_default();
             let path = target.as_bytes().to_vec();
             match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) {
@@ -1224,29 +1299,29 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
                 _ => E_FAIL,
             }
         }
-        "get_readyState" => give_u32(memory, 4, args[1]),
+        "get_readyState" => give_u32(memory, 4, a[1]),
         "get_parseError" => {
             let object = new_object(ctx, memory, doc, Target::Error);
-            let _ = memory.write_ptr(args[1], u64::from(object));
+            write_ptr(memory, a[1], u64::from(object));
             S_OK
         }
         "get_url" => {
             let url = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.url.clone()).unwrap_or_default();
-            give_text(ctx, memory, &url, args[1])
+            give_text(ctx, memory, &url, a[1])
         }
         // Loading is done before load returns.
         "get_async" | "get_validateOnParse" | "get_resolveExternals" => {
-            write_bool(memory, args[1], false);
+            write_bool(memory, a[1], false);
             S_OK
         }
         "get_preserveWhiteSpace" => {
             let preserve = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).is_some_and(|d| d.preserve_space);
-            write_bool(memory, args[1], preserve);
+            write_bool(memory, a[1], preserve);
             S_OK
         }
         "put_preserveWhiteSpace" => {
             if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
-                d.preserve_space = args[1] as u16 != 0;
+                d.preserve_space = a[1] as u16 != 0;
             }
             S_OK
         }
@@ -1256,12 +1331,16 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
         // the XPath here is what every one of them gives.
         "setProperty" => S_OK,
         "getProperty" => {
-            write_variant(ctx, memory, args[2], Some(""));
+            write_variant(ctx, memory, a[2], Some(""));
             S_OK
         }
         _ => E_NOTIMPL,
     }
 }
+
+#[cfg(test)]
+#[path = "msxml_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
