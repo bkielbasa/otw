@@ -27,6 +27,10 @@ pub mod clr;
 mod com;
 pub mod display;
 mod geo;
+mod guidstr;
+pub mod marshal;
+mod mkparse;
+mod oledata;
 mod kernel;
 mod locale_names;
 mod nls;
@@ -103,6 +107,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| sspi::arg_count(name))
         .or_else(|| kernel::arg_count(name))
         .or_else(|| objctx::arg_count(name))
+        .or_else(|| guidstr::arg_count(name))
+        .or_else(|| marshal::arg_count(name))
+        .or_else(|| oledata::arg_count(name))
+        .or_else(|| mkparse::arg_count(name))
         .or_else(|| typelib::arg_count(name))
         .or_else(|| clr::arg_count(name))
         .or_else(|| netfx::arg_count(name))
@@ -134,6 +142,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| sspi::call(ctx, memory, name, &a))
         .or_else(|| kernel::call(ctx, memory, name, &a))
         .or_else(|| objctx::call(ctx, memory, name, &a))
+        .or_else(|| guidstr::call(ctx, memory, name, &a))
+        .or_else(|| marshal::call(ctx, memory, name, &a))
+        .or_else(|| oledata::call(ctx, memory, name, &a))
+        .or_else(|| mkparse::call(ctx, memory, name, &a))
         .or_else(|| typelib::call(ctx, memory, name, &a))
         .or_else(|| clr::call(ctx, memory, name, &a))
         .or_else(|| netfx::call(ctx, memory, name, &a))

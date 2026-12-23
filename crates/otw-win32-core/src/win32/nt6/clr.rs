@@ -22,16 +22,15 @@ const CONTEXT_FLAGS: u32 = 0x30;
 /// XSTATE_MASK_LEGACY (x87 and SSE): no AVX.
 const XSTATE_LEGACY: u64 = 3;
 
-const E_NOTIMPL: u64 = 0x8000_4001;
 const S_OK: u64 = 0;
 const RPC_S_CALLPENDING: u64 = 0x8001_0115;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetEnabledXStateFeatures" | "RoUninitialize" => 0,
-        "CoRevokeInitializeSpy" | "CoReleaseMarshalData" => 1,
+        "CoRevokeInitializeSpy" => 1,
         "GetThreadGroupAffinity" | "GetThreadIdealProcessorEx" | "GetNumaProcessorNodeEx" | "SetThreadErrorMode"
-        | "SetXStateFeaturesMask" | "CoRegisterInitializeSpy" | "CoCreateFreeThreadedMarshaler"
+        | "SetXStateFeaturesMask" | "CoRegisterInitializeSpy"
         | "QueryThreadCycleTime" | "QueryProcessCycleTime" | "VirtualUnlock" => 2,
         "GetProcessGroupAffinity" | "SetThreadGroupAffinity" | "SetThreadIdealProcessorEx" | "LocateXStateFeature"
         | "CopyContext" | "RaiseFailFastException" => 3,
@@ -177,11 +176,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u64(p(1), 1);
             S_OK
         }
-        "CoRevokeInitializeSpy" | "CoReleaseMarshalData" => S_OK,
-        "CoCreateFreeThreadedMarshaler" => {
-            let _ = memory.write_ptr(p(1), 0);
-            E_NOTIMPL
-        }
+        "CoRevokeInitializeSpy" => S_OK,
         "CoWaitForMultipleHandles" => {
             // (flags, timeout, count, handles, &index): COWAIT_WAITALL 1,
             // COWAIT_ALERTABLE 2.

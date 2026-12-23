@@ -80,7 +80,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "DebugBreak" | "GetThreadLocale" => 0,
         "GlobalMemoryStatus" | "SetThreadLocale" => 1,
         "IsDBCSLeadByteEx" | "UnhookWindowsHook" | "WaitForInputIdle" => 2,
-        "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" | "CoGetInterfaceAndReleaseStream" => 3,
+        "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" => 3,
         "FormatMessageA" => 7,
         "CharPrevExA" => 4,
         "QueryDosDeviceA" | "QueryDosDeviceW" => 3,
@@ -115,13 +115,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "VerFindFileA" => 8,
         "GetQueueStatus" | "WindowFromDC" | "CoFileTimeNow" => 1,
         "GetExitCodeThread" | "ValidateRgn" => 2,
-        "OpenFileMappingA" | "OpenFileMappingW" | "OpenFile"
-        | "CoMarshalInterThreadInterfaceInStream" => 3,
+        "OpenFileMappingA" | "OpenFileMappingW" | "OpenFile" => 3,
         "EnumFontsW" | "EnumObjects" | "GetCharABCWidthsA" | "GetCharABCWidthsW" => 4,
         "ToAscii" => 5,
         "ToUnicode" | "ToAsciiEx" => 6,
         "ToUnicodeEx" => 7,
-        "CoGetMarshalSizeMax" => 6,
         "ScrollDC" => 7,
         "RegisterClipboardFormatW" | "IsWindowUnicode"
         | "VkKeyScanA" | "VkKeyScanW" | "MessageBoxIndirectA" | "MessageBoxIndirectW" => 1,
@@ -524,14 +522,6 @@ pub fn dispatch(
             }
         }
         "CoFileTimeNow" => call(ctx, memory, "KERNEL32.dll", "GetSystemTimeAsFileTime", &args[..1]),
-        "CoGetMarshalSizeMax" => {
-            let _ = memory.write_u32(args[0], 0);
-            0x8000_4001
-        }
-        "CoMarshalInterThreadInterfaceInStream" => {
-            let _ = memory.write_u32(args[2], 0);
-            0x8000_4001
-        }
         "ExpandEnvironmentStringsA" | "ExpandEnvironmentStringsW" => {
             let wide = name.ends_with('W');
             // (A W caller's text whole: a path under a user's folder
@@ -862,10 +852,6 @@ pub fn dispatch(
             handle
         }
         "WaitForInputIdle" => 0,
-        "CoGetInterfaceAndReleaseStream" => {
-            let _ = memory.write_u32(args[2], 0);
-            0x8000_4001 // E_NOTIMPL: nothing is marshalled
-        }
         "DdeInitializeA" | "DdeInitializeW" => {
             let _ = memory.write_u32(args[0], 1);
             0 // DMLERR_NO_ERROR

@@ -1,0 +1,514 @@
+str noinit CLSIDFromString 0 hr=00000000 out=0000000000000000c000000000000046
+str noinit CLSIDFromString 1 hr=00000000 out=0004020000000000c000000000000046
+str noinit CLSIDFromString 2 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromString 3 hr=800401f3 out=0000000000000000c000000000000046
+str noinit CLSIDFromString 4 hr=800401f3 out=0000000000000000c000000000000046
+str noinit CLSIDFromString 5 hr=800401f3 out=0000000000000000c0000000000000aa
+str noinit CLSIDFromString 6 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit CLSIDFromString 7 hr=800401f3 out=0000000000000000c0000000000000aa
+str noinit CLSIDFromString 8 hr=800401f3 out=0000000000000000c000000000000046
+str noinit CLSIDFromString 9 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit CLSIDFromString 10 hr=800401f3 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit CLSIDFromString 11 hr=00000000 out=00000000000000000000000000000000
+str noinit CLSIDFromString 12 hr=00000000 out=03b109eee097cf11978f00a02463e06f
+str noinit CLSIDFromString 13 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromString 14 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit CLSIDFromString 15 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromString 16 hr=00000000 out=78563412bc9af0de123456789abcdef0
+str noinit CLSIDFromString 17 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit CLSIDFromString 18 hr=00000000 out=ffffffffffffffffffffffffffffffff
+str noinit CLSIDFromString 19 hr=800401f3 out=0000000000000000c000000000000046
+str noinit CLSIDFromString 20 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit CLSIDFromString 21 hr=00000000 out=03b109eee097cf11978f00a02463e06f
+str noinit CLSIDFromString 22 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit CLSIDFromString 23 hr=800401f3 out=0000000000000000c000000000000046
+str noinit CLSIDFromString 24 hr=800401f3 out=0000000000000000c000000000000046
+str noinit CLSIDFromString 25 hr=800401f3 out=0000000000000000c0000000000004aa
+str noinit CLSIDFromString 26 hr=800401f3 out=0000000000000000c0aaaaaaaaaaaaaa
+str noinit CLSIDFromString 27 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromString 28 hr=00000000 out=78563412bc9af0de123456789abcdef0
+str noinit CLSIDFromString 29 hr=800401f3 out=0000000000000000c000000000000046
+str noinit CLSIDFromString nullout-good hr=80070057
+str noinit CLSIDFromString nullout-bad hr=80070057
+str noinit CLSIDFromString nullout-progid hr=80070057
+str noinit IIDFromString 0 hr=00000000 out=0000000000000000c000000000000046
+str noinit IIDFromString 1 hr=00000000 out=0004020000000000c000000000000046
+str noinit IIDFromString 2 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 3 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 4 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 5 hr=800401f4 out=0000000000000000c0000000000000aa
+str noinit IIDFromString 6 hr=800401f4 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 7 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 8 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 9 hr=800401f4 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 10 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 11 hr=00000000 out=00000000000000000000000000000000
+str noinit IIDFromString 12 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 13 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 14 hr=800401f4 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 15 hr=800401f4 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 16 hr=00000000 out=78563412bc9af0de123456789abcdef0
+str noinit IIDFromString 17 hr=800401f4 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 18 hr=00000000 out=ffffffffffffffffffffffffffffffff
+str noinit IIDFromString 19 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 20 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 21 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 22 hr=800401f4 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 23 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 24 hr=800401f4 out=0000000000000000c000000000000046
+str noinit IIDFromString 25 hr=800401f4 out=0000000000000000c0000000000004aa
+str noinit IIDFromString 26 hr=800401f4 out=0000000000000000c0aaaaaaaaaaaaaa
+str noinit IIDFromString 27 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString 28 hr=00000000 out=78563412bc9af0de123456789abcdef0
+str noinit IIDFromString 29 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit IIDFromString nullout-good hr=80070057
+str noinit IIDFromString nullout-bad hr=80070057
+str noinit IIDFromString nullout-progid hr=80070057
+str noinit CLSIDFromProgID 0 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 1 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 2 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 3 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 4 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 5 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 6 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 7 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 8 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 9 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 10 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 11 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit CLSIDFromProgID 12 hr=00000000 out=03b109eee097cf11978f00a02463e06f
+str noinit CLSIDFromProgID 13 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 14 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 15 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 16 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 17 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 18 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 19 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 20 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 21 hr=00000000 out=03b109eee097cf11978f00a02463e06f
+str noinit CLSIDFromProgID 22 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 23 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 24 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 25 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 26 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 27 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 28 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID 29 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgID nullout-good hr=80070057
+str noinit CLSIDFromProgID nullout-bad hr=80070057
+str noinit CLSIDFromProgID nullout-progid hr=80070057
+str noinit CLSIDFromProgIDEx 0 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 1 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 2 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 3 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 4 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 5 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 6 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 7 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 8 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 9 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 10 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 11 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+str noinit CLSIDFromProgIDEx 12 hr=00000000 out=03b109eee097cf11978f00a02463e06f
+str noinit CLSIDFromProgIDEx 13 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 14 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 15 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 16 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 17 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 18 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 19 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 20 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 21 hr=00000000 out=03b109eee097cf11978f00a02463e06f
+str noinit CLSIDFromProgIDEx 22 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 23 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 24 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 25 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 26 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 27 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 28 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx 29 hr=800401f3 out=00000000000000000000000000000000
+str noinit CLSIDFromProgIDEx nullout-good hr=80070057
+str noinit CLSIDFromProgIDEx nullout-bad hr=80070057
+str noinit CLSIDFromProgIDEx nullout-progid hr=80070057
+pos CLSIDFromString spoil 0 hr=800401f3 out=00000000000000000000000000000000
+pos CLSIDFromString spoil 1 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 2 hr=800401f3 out=01000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 3 hr=800401f3 out=12000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 4 hr=800401f3 out=23010000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 5 hr=800401f3 out=34120000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 6 hr=800401f3 out=45230100aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 7 hr=800401f3 out=56341200aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 8 hr=800401f3 out=67452301aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 9 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 10 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 11 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 12 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 13 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 14 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 15 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 16 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 17 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 18 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 19 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 20 hr=800401f3 out=78563412bc9af0deaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 21 hr=800401f3 out=78563412bc9af0deaaaaaaaaaaaaaaaa
+pos CLSIDFromString spoil 22 hr=800401f3 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos CLSIDFromString spoil 23 hr=800401f3 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos CLSIDFromString spoil 24 hr=800401f3 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos CLSIDFromString spoil 25 hr=800401f3 out=78563412bc9af0de1234aaaaaaaaaaaa
+pos CLSIDFromString spoil 26 hr=800401f3 out=78563412bc9af0de1234aaaaaaaaaaaa
+pos CLSIDFromString spoil 27 hr=800401f3 out=78563412bc9af0de123456aaaaaaaaaa
+pos CLSIDFromString spoil 28 hr=800401f3 out=78563412bc9af0de123456aaaaaaaaaa
+pos CLSIDFromString spoil 29 hr=800401f3 out=78563412bc9af0de12345678aaaaaaaa
+pos CLSIDFromString spoil 30 hr=800401f3 out=78563412bc9af0de12345678aaaaaaaa
+pos CLSIDFromString spoil 31 hr=800401f3 out=78563412bc9af0de123456789aaaaaaa
+pos CLSIDFromString spoil 32 hr=800401f3 out=78563412bc9af0de123456789aaaaaaa
+pos CLSIDFromString spoil 33 hr=800401f3 out=78563412bc9af0de123456789abcaaaa
+pos CLSIDFromString spoil 34 hr=800401f3 out=78563412bc9af0de123456789abcaaaa
+pos CLSIDFromString spoil 35 hr=800401f3 out=78563412bc9af0de123456789abcdeaa
+pos CLSIDFromString spoil 36 hr=800401f3 out=78563412bc9af0de123456789abcdeaa
+pos CLSIDFromString spoil 37 hr=800401f3 out=78563412bc9af0de123456789abcdef0
+pos CLSIDFromString prefix 1 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 2 hr=800401f3 out=01000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 3 hr=800401f3 out=12000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 4 hr=800401f3 out=23010000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 5 hr=800401f3 out=34120000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 6 hr=800401f3 out=45230100aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 7 hr=800401f3 out=56341200aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 8 hr=800401f3 out=67452301aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 9 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 10 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 11 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 12 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 13 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 14 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 15 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 16 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 17 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 18 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 19 hr=800401f3 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 20 hr=800401f3 out=78563412bc9af0deaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 21 hr=800401f3 out=78563412bc9af0deaaaaaaaaaaaaaaaa
+pos CLSIDFromString prefix 22 hr=800401f3 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos CLSIDFromString prefix 23 hr=800401f3 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos CLSIDFromString prefix 24 hr=800401f3 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos CLSIDFromString prefix 25 hr=800401f3 out=78563412bc9af0de1234aaaaaaaaaaaa
+pos CLSIDFromString prefix 26 hr=800401f3 out=78563412bc9af0de1234aaaaaaaaaaaa
+pos CLSIDFromString prefix 27 hr=800401f3 out=78563412bc9af0de123456aaaaaaaaaa
+pos CLSIDFromString prefix 28 hr=800401f3 out=78563412bc9af0de123456aaaaaaaaaa
+pos CLSIDFromString prefix 29 hr=800401f3 out=78563412bc9af0de12345678aaaaaaaa
+pos CLSIDFromString prefix 30 hr=800401f3 out=78563412bc9af0de12345678aaaaaaaa
+pos CLSIDFromString prefix 31 hr=800401f3 out=78563412bc9af0de123456789aaaaaaa
+pos CLSIDFromString prefix 32 hr=800401f3 out=78563412bc9af0de123456789aaaaaaa
+pos CLSIDFromString prefix 33 hr=800401f3 out=78563412bc9af0de123456789abcaaaa
+pos CLSIDFromString prefix 34 hr=800401f3 out=78563412bc9af0de123456789abcaaaa
+pos CLSIDFromString prefix 35 hr=800401f3 out=78563412bc9af0de123456789abcdeaa
+pos CLSIDFromString prefix 36 hr=800401f3 out=78563412bc9af0de123456789abcdeaa
+pos CLSIDFromString prefix 37 hr=800401f3 out=78563412bc9af0de123456789abcdef0
+pos CLSIDFromString prefix 38 hr=00000000 out=78563412bc9af0de123456789abcdef0
+pos CLSIDFromString more 0 hr=800401f3 out=78563412bc9af0de123456789abcdef0
+pos CLSIDFromString more 1 hr=800401f3 out=78563412bc9af0de123456789abcdef0
+pos CLSIDFromString more 2 hr=800401f3 out=67452301aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString more 3 hr=800401f3 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos CLSIDFromString more 4 hr=800401f3 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos CLSIDFromString more 5 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString more 6 hr=800401f3 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString more 7 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString more 8 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString more 9 hr=800401f3 out=67452301aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString more 10 hr=800401f3 out=78563412bc9af0de123456789abcdef0
+pos CLSIDFromString more 11 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos CLSIDFromString more 12 hr=800401f3 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 0 hr=800401f4 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 1 hr=800401f4 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 2 hr=800401f4 out=01000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 3 hr=800401f4 out=12000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 4 hr=800401f4 out=23010000aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 5 hr=800401f4 out=34120000aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 6 hr=800401f4 out=45230100aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 7 hr=800401f4 out=56341200aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 8 hr=800401f4 out=67452301aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 9 hr=800401f4 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 10 hr=800401f4 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 11 hr=800401f4 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 12 hr=800401f4 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 13 hr=800401f4 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 14 hr=800401f4 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 15 hr=800401f4 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 16 hr=800401f4 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 17 hr=800401f4 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 18 hr=800401f4 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 19 hr=800401f4 out=78563412bc9aaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 20 hr=800401f4 out=78563412bc9af0deaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 21 hr=800401f4 out=78563412bc9af0deaaaaaaaaaaaaaaaa
+pos IIDFromString spoil 22 hr=800401f4 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos IIDFromString spoil 23 hr=800401f4 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos IIDFromString spoil 24 hr=800401f4 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos IIDFromString spoil 25 hr=800401f4 out=78563412bc9af0de1234aaaaaaaaaaaa
+pos IIDFromString spoil 26 hr=800401f4 out=78563412bc9af0de1234aaaaaaaaaaaa
+pos IIDFromString spoil 27 hr=800401f4 out=78563412bc9af0de123456aaaaaaaaaa
+pos IIDFromString spoil 28 hr=800401f4 out=78563412bc9af0de123456aaaaaaaaaa
+pos IIDFromString spoil 29 hr=800401f4 out=78563412bc9af0de12345678aaaaaaaa
+pos IIDFromString spoil 30 hr=800401f4 out=78563412bc9af0de12345678aaaaaaaa
+pos IIDFromString spoil 31 hr=800401f4 out=78563412bc9af0de123456789aaaaaaa
+pos IIDFromString spoil 32 hr=800401f4 out=78563412bc9af0de123456789aaaaaaa
+pos IIDFromString spoil 33 hr=800401f4 out=78563412bc9af0de123456789abcaaaa
+pos IIDFromString spoil 34 hr=800401f4 out=78563412bc9af0de123456789abcaaaa
+pos IIDFromString spoil 35 hr=800401f4 out=78563412bc9af0de123456789abcdeaa
+pos IIDFromString spoil 36 hr=800401f4 out=78563412bc9af0de123456789abcdeaa
+pos IIDFromString spoil 37 hr=800401f4 out=78563412bc9af0de123456789abcdef0
+pos IIDFromString prefix 1 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 2 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 3 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 4 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 5 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 6 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 7 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 8 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 9 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 10 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 11 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 12 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 13 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 14 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 15 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 16 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 17 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 18 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 19 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 20 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 21 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 22 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 23 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 24 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 25 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 26 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 27 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 28 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 29 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 30 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 31 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 32 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 33 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 34 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 35 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 36 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 37 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString prefix 38 hr=00000000 out=78563412bc9af0de123456789abcdef0
+pos IIDFromString more 0 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString more 1 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString more 2 hr=800401f4 out=67452301aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString more 3 hr=800401f4 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos IIDFromString more 4 hr=800401f4 out=78563412bc9af0de12aaaaaaaaaaaaaa
+pos IIDFromString more 5 hr=800401f4 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString more 6 hr=800401f4 out=78563412aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString more 7 hr=800401f4 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString more 8 hr=800401f4 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString more 9 hr=800401f4 out=67452301aaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString more 10 hr=800401f4 out=78563412bc9af0de123456789abcdef0
+pos IIDFromString more 11 hr=80070057 out=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pos IIDFromString more 12 hr=800401f4 out=00000000aaaaaaaaaaaaaaaaaaaaaaaa
+sfg2 size=0 r=0 buf=#############################################
+sfg2 size=1 r=0 buf=#############################################
+sfg2 size=38 r=0 buf=#############################################
+sfg2 size=39 r=39 buf={12345678-9ABC-DEF0-1234-56789ABCDEF0}
+sfg2 size=40 r=39 buf={12345678-9ABC-DEF0-1234-56789ABCDEF0}
+sfg2 size=64 r=39 buf={12345678-9ABC-DEF0-1234-56789ABCDEF0}
+sfc hr=00000000 s={12345678-9ABC-DEF0-1234-56789ABCDEF0}
+sfi hr=00000000 s={12345678-9ABC-DEF0-1234-56789ABCDEF0}
+pfc unregistered hr=80040154 s=0000000000000000
+pfc dictionary hr=00000000 s=Scripting.Dictionary
+dup text-moveable-0 nonnull=1 same=0 size=10 flags=0000 fixed=0 equal=1
+dup text-fixed-0 nonnull=1 same=0 size=10 flags=0000 fixed=0 equal=1
+dup text-moveable-moveable nonnull=1 same=0 size=10 flags=0000 fixed=0 equal=1
+dup text-moveable-ddeshare nonnull=1 same=0 size=10 flags=2000 fixed=0 equal=1
+dup text-moveable-zeroinit nonnull=1 same=0 size=10 flags=0000 fixed=1 equal=1
+dup custom-moveable-0 nonnull=1 same=0 size=10 flags=0000 fixed=0 equal=1
+dup cf0-moveable-0 nonnull=1 same=0 size=10 flags=0000 fixed=0 equal=1
+dup hdrop-moveable-0 nonnull=1 same=0 size=10 flags=0000 fixed=0 equal=1
+dup bitmap nonnull=1 same=0 type=7 w=4 h=3 bpp=32 planes=1 equal=1
+dup palette nonnull=1 same=0 type=5 n=3 equal=1
+dup emf nonnull=1 same=0 type=13 size=152/152
+dup mfp nonnull=1 same=0 size=24 flags=0000 mm=8 x=100 y=200 samemf=0 mftype=9 mfsize=38/38
+cls missing-txt hr=800401ea out=00000000000000000000000000000000
+cls missing-xyz hr=800401ea out=00000000000000000000000000000000
+cls plain-txt hr=800401e6 out=00000000000000000000000000000000
+cls empty-txt hr=800401e6 out=00000000000000000000000000000000
+cls plain-xyz1607 hr=800401e6 out=00000000000000000000000000000000
+cls empty-xyz1607 hr=800401e6 out=00000000000000000000000000000000
+cls plain-bmp hr=00000000 out=214be3d3759d1a108c3d00aa001a1652
+cls empty-bmp hr=00000000 out=214be3d3759d1a108c3d00aa001a1652
+cls plain-html hr=00000000 out=20693325f903cf118fd000aa00686f13
+cls empty-html hr=00000000 out=20693325f903cf118fd000aa00686f13
+cls plain-xml hr=800401e6 out=00000000000000000000000000000000
+cls empty-xml hr=800401e6 out=00000000000000000000000000000000
+cls plain-doc hr=800401e6 out=00000000000000000000000000000000
+cls empty-doc hr=800401e6 out=00000000000000000000000000000000
+cls plain-lnk hr=00000000 out=0114020000000000c000000000000046
+cls empty-lnk hr=00000000 out=0114020000000000c000000000000046
+cls plain-zip hr=00000000 out=e0cc8de8b3b7d111a9f000aa0060fa31
+cls empty-zip hr=00000000 out=e0cc8de8b3b7d111a9f000aa0060fa31
+cls plain-rtf hr=800401e6 out=00000000000000000000000000000000
+cls empty-rtf hr=800401e6 out=00000000000000000000000000000000
+cls plain-wav hr=800401e6 out=00000000000000000000000000000000
+cls empty-wav hr=800401e6 out=00000000000000000000000000000000
+cls plain-avi hr=800401e6 out=00000000000000000000000000000000
+cls empty-avi hr=800401e6 out=00000000000000000000000000000000
+cls plain-htm hr=00000000 out=20693325f903cf118fd000aa00686f13
+cls empty-htm hr=00000000 out=20693325f903cf118fd000aa00686f13
+cls plain-noext hr=800401e6 out=00000000000000000000000000000000
+cls make-classed hr=00000000
+cls compound-classed-xyz hr=00000000 out=07160716071607161607160716071607
+cls compound-classed-txt hr=00000000 out=07160716071607161607160716071607
+cls compound-unclassed-xyz hr=800401e6 out=00000000000000000000000000000000
+cls compound-unclassed-bmp hr=00000000 out=214be3d3759d1a108c3d00aa001a1652
+cls compound-classed-locked hr=800401e6 out=00000000000000000000000000000000
+cls dir hr=800401ea out=00000000000000000000000000000000
+cls null hr=800401ea out=00000000000000000000000000000000
+cls empty hr=800401ea out=00000000000000000000000000000000
+cls nullout hr=80070057
+cls relative-missing hr=800401ea out=00000000000000000000000000000000
+mkparse existing hr=00000000 eaten=22 mksys=2 dn-hr=00000000 dn=C:\Windows\notepad.exe
+mkparse existing-lower hr=00000000 eaten=22 mksys=2 dn-hr=00000000 dn=c:\windows\notepad.exe
+mkparse missing hr=800401ea eaten=0 mk=null
+mkparse missing-file-existing-dir hr=800401ea eaten=0 mk=null
+mkparse relative hr=800401e4 eaten=0 mk=null
+mkparse relative-missing hr=800401e4 eaten=0 mk=null
+mkparse scheme hr=800401e4 eaten=0 mk=null
+mkparse empty hr=80070057 eaten=43690 mk=untouched
+mkparse clsid hr=00000000 eaten=43 mksys=7 dn-hr=00000000 dn=clsid:00000000-0000-0000-C000-000000000046:
+mkparse progid-at hr=80004002 eaten=0 mk=null
+mkparse existing-bang-item hr=800401e6 eaten=22 mksys=2 dn-hr=00000000 dn=C:\Windows\notepad.exe
+mkparse unc hr=800401ea eaten=0 mk=null
+mkparse nullbc hr=80070057 eaten=43690 mk=untouched
+mkparse nulltext hr=80070057 eaten=0
+mkparse nulleaten hr=80070057
+mkparse nullout hr=80070057
+mkrel sibling-dirs hr=000401e5 mksys=2 dn-hr=00000000 dn=C:\a\d\e.txt | prefix hr=800401ee mk=null | method hr=00000000 mksys=2 dn-hr=00000000 dn=..\..\d\e.txt
+mkrel same-dir hr=000401e5 mksys=2 dn-hr=00000000 dn=C:\a\b\f.txt | prefix hr=800401ee mk=null | method hr=00000000 mksys=2 dn-hr=00000000 dn=..\f.txt
+mkrel same hr=000401e5 mksys=2 dn-hr=00000000 dn=C:\a\b\c.txt | prefix hr=800401ee mk=null | method hr=00000000 mksys=2 dn-hr=00000000 dn=
+mkrel deeper hr=000401e5 mksys=2 dn-hr=00000000 dn=C:\a\b\d\e.txt | prefix hr=800401ee mk=null | method hr=00000000 mksys=2 dn-hr=00000000 dn=..\b\d\e.txt
+mkrel shallower hr=000401e5 mksys=2 dn-hr=00000000 dn=C:\a\c.txt | prefix hr=800401ee mk=null | method hr=00000000 mksys=2 dn-hr=00000000 dn=..\..\..\c.txt
+mkrel drives hr=000401e5 mksys=2 dn-hr=00000000 dn=D:\x\y.txt | prefix hr=800401ee mk=null | method hr=000401e5 mksys=2 dn-hr=00000000 dn=D:\x\y.txt
+mkrel case hr=000401e5 mksys=2 dn-hr=00000000 dn=c:\a\d\e.txt | prefix hr=800401ee mk=null | method hr=00000000 mksys=2 dn-hr=00000000 dn=..\..\d\e.txt
+mkrel root hr=000401e5 mksys=2 dn-hr=00000000 dn=C:\d.txt | prefix hr=800401ee mk=null | method hr=00000000 mksys=2 dn-hr=00000000 dn=..\d.txt
+mkrel relative-src hr=000401e5 mksys=2 dn-hr=00000000 dn=a\c.txt | prefix hr=800401ee mk=null | method hr=00000000 mksys=2 dn-hr=00000000 dn=..\c.txt
+mkrel item hr=000401e5 mksys=4 dn-hr=00000000 dn=!item | prefix hr=800401ee mk=null | method hr=000401e5 mksys=4 dn-hr=00000000 dn=!item
+mkrel reserved-false hr=80070057 mk=null | prefix hr=800401ee mk=null | method hr=00000000 mksys=2 dn-hr=00000000 dn=..\..\d\e.txt
+mkrel nullout hr=80070057
+msh noinit marshal ctx=3 flags=0 hr=800401f0 pos=0->0 refs=1 bytes(0)=
+msh noinit sizemax ctx=3 flags=0 hr=800401f0 size=0 refs=1
+msh init hr=00000000
+msh unk-inproc sizemax ctx=3 flags=0 hr=00000000 size=216 refs=1
+msh unk-local sizemax ctx=0 flags=0 hr=00000000 size=291 refs=1
+msh unk-nosharedmem sizemax ctx=1 flags=0 hr=00000000 size=291 refs=1
+msh unk-machine sizemax ctx=2 flags=0 hr=00000000 size=216 refs=1
+msh persist-inproc sizemax ctx=3 flags=0 hr=00000000 size=216 refs=1
+msh custom-iid-inproc sizemax ctx=3 flags=0 hr=00000000 size=216 refs=1
+msh dispatch-inproc sizemax ctx=3 flags=0 hr=00000000 size=216 refs=1
+msh unk-tablestrong sizemax ctx=3 flags=1 hr=00000000 size=216 refs=1
+msh null-unk sizemax ctx=3 flags=0 hr=80070057 size=43690 refs=-1
+msh bad-ctx sizemax ctx=7 flags=0 hr=80070057 size=43690 refs=1
+msh null-size sizemax hr=80070057
+msh normal marshal ctx=3 flags=0 hr=00000000 pos=0->68 refs=4 bytes(68)=4d454f57010000000c01000000000000c0000000000000460000000005000000
+msh normal-1 unmarshal hr=00000000 p=obj pos=68 refs=2 refs-after-release=1
+msh normal-2 unmarshal hr=800401fd p=null pos=68 refs=1
+msh normal refs-end=1
+msh as-unk marshal ctx=3 flags=0 hr=00000000 pos=0->68 refs=2 bytes(68)=4d454f57010000000000000000000000c0000000000000460000000005000000
+msh as-unk-to-persist unmarshal hr=00000000 p=obj pos=68 refs=2 refs-after-release=1
+msh as-unk marshal ctx=3 flags=0 hr=00000000 pos=0->68 refs=2 bytes(68)=4d454f57010000000000000000000000c0000000000000460000000005000000
+msh as-unk-to-dispatch unmarshal hr=80004002 p=null pos=68 refs=1
+msh as-unk-to-dispatch-again unmarshal hr=800401fd p=null pos=68 refs=1
+msh as-persist marshal ctx=3 flags=0 hr=00000000 pos=0->68 refs=4 bytes(68)=4d454f57010000000c01000000000000c0000000000000460000000005000000
+msh as-persist-to-null unmarshal hr=00000000 p=obj pos=68 refs=2 refs-after-release=1
+msh local marshal ctx=0 flags=0 hr=00000000 pos=0->68 refs=4 bytes(68)=4d454f57010000000c01000000000000c0000000000000460000000005000000
+msh local unmarshal hr=00000000 p=obj pos=68 refs=2 refs-after-release=1
+msh custom-iid marshal ctx=3 flags=0 hr=80040155 pos=0->0 refs=1 bytes(0)=
+msh custom-iid unmarshal hr=8003001e p=null pos=0 refs=1
+msh after-as refs=1
+msh release marshal ctx=3 flags=0 hr=00000000 pos=0->68 refs=4 bytes(68)=4d454f57010000000c01000000000000c0000000000000460000000005000000
+msh release releasedata hr=00000000 pos=68 refs=1
+msh release-after unmarshal hr=800401fd p=null pos=68 refs=1
+msh release releasedata-again hr=00000000 refs=1
+msh strong marshal ctx=3 flags=1 hr=00000000 pos=0->68 refs=4 bytes(68)=4d454f57010000000c01000000000000c0000000000000460000000000000000
+msh strong-1 unmarshal hr=00000000 p=obj pos=68 refs=5 refs-after-release=4
+msh strong-2 unmarshal hr=00000000 p=obj pos=68 refs=5 refs-after-release=4
+msh strong releasedata hr=00000000 pos=68 refs=1
+msh strong-after unmarshal hr=800401fd p=null pos=68 refs=1
+msh weak marshal ctx=3 flags=2 hr=00000000 pos=0->68 refs=4 bytes(68)=4d454f57010000000c01000000000000c0000000000000460100000000000000
+msh weak-1 unmarshal hr=00000000 p=obj pos=68 refs=5 refs-after-release=4
+msh weak-2 unmarshal hr=00000000 p=obj pos=68 refs=5 refs-after-release=4
+msh weak releasedata hr=00000000 refs=1
+msh weak-after unmarshal hr=800401fd p=null pos=68 refs=1
+msh table refs-end=1
+msh noiface marshal ctx=3 flags=0 hr=80004002 pos=0->0 refs=1 bytes(0)=
+msh badflags marshal ctx=3 flags=256 hr=80070057 pos=0->0 refs=1 bytes(0)=
+msh badctx marshal ctx=9 flags=0 hr=80070057 pos=0->0 refs=1 bytes(0)=
+msh nullstream marshal ctx=3 flags=0 hr=80070057 pos=0->0 refs=1
+msh nullobject marshal hr=80070057
+msh nullstream unmarshal hr=80070057
+msh nullppv marshal ctx=3 flags=0 hr=00000000 pos=0->68 refs=2 bytes(68)=4d454f57010000000000000000000000c0000000000000460000000005000000
+msh nullppv unmarshal hr=80070057 pos=0 refs=2
+msh empty unmarshal hr=8003001e p=null pos=0 refs=1
+msh zeros unmarshal hr=8001011d p=null pos=24 refs=1
+msh meow-flags9 unmarshal hr=8001011d p=null pos=24 refs=1
+msh meow-short unmarshal hr=8003001e p=null pos=24 refs=1
+msh meow-short releasedata hr=8003001e
+msh empty releasedata hr=8003001e
+msh mta inthread hr=00000000 stream=1 pos=0 refs=4 bytes(256)=4d454f57010000000c01000000000000c0000000000000460000000005000000
+msh thread init=1 (00000000) getrelease hr=00000000 p=other call=00000000 ran_on=owner
+msh mta after-thread refs=1
+msh sta inthread hr=00000000 stream=1 pos=0 refs=4 bytes(256)=4d454f57010000000c01000000000000c0000000000000460000000005000000
+msh thread init=2 (00000000) getrelease hr=00000000 p=other call=00000000 ran_on=owner
+msh sta after-thread refs=1
+msh noinit-mta-gone inthread hr=00000000 stream=1 pos=0 refs=4 bytes(256)=4d454f57010000000c01000000000000c0000000000000460000000005000000
+msh thread init=0 (00000001) getrelease hr=800401f0 p=null
+msh noinit-mta-gone after-thread refs=4
+msh custom-iid-mta inthread hr=80040155 stream=0 pos=0 refs=4
+msh samethread-direct getrelease hr=00000000 p=obj refs=5
+msh inthread-noiface hr=80004002 stream=0000000000000000
+msh inthread-nullout hr=80070057
+msh getrelease-null hr=80070057
+msh threads refs-end=4
+msh ftm create hr=00000000 refs=1
+msh ftm-inproc sizemax ctx=3 flags=0 hr=00000000 size=116 refs=1
+msh ftm-local sizemax ctx=0 flags=0 hr=00000000 size=304 refs=1
+msh ftm marshal ctx=3 flags=0 hr=00000000 pos=0->76 refs=2 bytes(76)=4d454f57040000000c01000000000000c0000000000000463a03000000000000c000000000000046000000001c00000000000000
+msh ftm-1 unmarshal hr=00000000 p=obj pos=76 refs=2 refs-after-release=1
+msh ftm-2 unmarshal hr=00000000 p=obj pos=76 refs=1 refs-after-release=0
+msh ftm-release marshal ctx=3 flags=0 hr=00000000 pos=0->76 refs=1 bytes(76)=4d454f57040000000c01000000000000c0000000000000463a03000000000000c000000000000046000000001c00000000000000
+msh ftm-release releasedata hr=00000000 pos=76 refs=0
+msh ftm-strong marshal ctx=3 flags=1 hr=00000000 pos=0->76 refs=1 bytes(76)=4d454f57040000000c01000000000000c0000000000000463a03000000000000c000000000000046000000001c00000001000000
+msh ftm-strong-1 unmarshal hr=00000000 p=obj pos=76 refs=2 refs-after-release=1
+msh ftm-strong-2 unmarshal hr=00000000 p=obj pos=76 refs=2 refs-after-release=1
+msh ftm-strong releasedata hr=00000000 refs=0
+msh ftm-local marshal ctx=0 flags=0 hr=00000000 pos=0->68 refs=3 bytes(68)=4d454f57010000000c01000000000000c0000000000000468002000005000000
+msh ftm-local unmarshal hr=00000000 p=obj pos=68 refs=1 refs-after-release=0
+msh ftm-mta inthread hr=00000000 stream=1 pos=0 refs=1 bytes(256)=4d454f57040000000c01000000000000c0000000000000463a03000000000000c000000000000046000000001c00000000000000
+msh thread init=1 (00000000) getrelease hr=00000000 p=obj call=00000000 ran_on=worker
+msh ftm-mta after-thread refs=0
+msh ftm unmarshalclass-inproc hr=00000000 clsid=3a03000000000000c000000000000046 local hr=00000000 clsid=5903000000000000c000000000000046
+msh ftm refs-end=0
+msh ftm-nullouter hr=00000000 nonnull=1
+msh ftm-nullout hr=80070057
+cm register hr=00000000
+cm  GetMarshalSizeMax ctx=3 flags=0
+cm sizemax hr=00000000 size=108
+cm  GetUnmarshalClass iid=0c01000000000000c000000000000046 ctx=3 flags=0
+cm  GetMarshalSizeMax ctx=3 flags=0
+cm  MarshalInterface pv-is-obj=1 ctx=3 flags=0 pos=48
+cm marshal hr=00000000 pos=56 refs=1 bytes(56)=4d454f57040000000c01000000000000c0000000000000460716071607160716160716071607aa0200000000140000004f54573136303721
+cm  factory CreateInstance iid=0300000000000000c000000000000046
+cm  UnmarshalInterface read=OTW1607! iid=0c01000000000000c000000000000046
+cm unmarshal hr=00000000 p=target pos=56 target-refs=2
+cm  factory CreateInstance iid=0300000000000000c000000000000046
+cm  ReleaseMarshalData read=OTW1607!
+cm releasedata hr=00000000 pos=56
+cm  GetUnmarshalClass iid=0c01000000000000c000000000000046 ctx=0 flags=1
+cm  GetMarshalSizeMax ctx=0 flags=1
+cm  MarshalInterface pv-is-obj=1 ctx=0 flags=1 pos=48
+cm marshal-local-strong hr=00000000 pos=56
+cm  GetUnmarshalClass iid=0c01000000000000c000000000000046 ctx=3 flags=0
+cm  GetMarshalSizeMax ctx=3 flags=0
+cm  MarshalInterface pv-is-obj=1 ctx=3 flags=0 pos=48
+cm unmarshal-unregistered hr=80040154 p=null pos=68

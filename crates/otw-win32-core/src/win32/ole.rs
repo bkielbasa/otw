@@ -44,7 +44,6 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "Moniker_Save"
         | "Moniker_Enum"
         | "Moniker_CommonPrefixWith"
-        | "Moniker_RelativePathTo"
         | "Rot_QueryInterface"
         | "Rot_GetObject"
         | "Rot_NoteChangeTime"
@@ -98,9 +97,7 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "StgIsStorageFile"
         | "StgIsStorageILockBytes"
         | "CoInitialize" => 1,
-        "CLSIDFromProgID"
-        | "CLSIDFromString"
-        | "CoDisconnectObject"
+        "CoDisconnectObject"
         | "CoGetMalloc"
         | "CoLoadLibrary"
         | "CoRegisterMessageFilter"
@@ -108,11 +105,9 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "CreateBindCtx"
         | "CreateFileMoniker"
         | "CreatePointerMoniker"
-        | "GetClassFile"
         | "GetHGlobalFromILockBytes"
         | "GetHGlobalFromStream"
         | "GetRunningObjectTable"
-        | "IIDFromString"
         | "OleConvertIStorageToOLESTREAM"
         | "OleCreateMenuDescriptor"
         | "OleDoAutoConvert"
@@ -131,14 +126,11 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "WriteClassStg"
         | "WriteClassStm" => 2,
         "CoLockObjectExternal"
-        | "CoUnmarshalInterface"
         | "CreateGenericComposite"
         | "CreateILockBytesOnHGlobal"
         | "CreateItemMoniker"
         | "CreateStreamOnHGlobal"
-        | "MonikerCommonPrefixWith"
         | "OleConvertOLESTREAMToIStorage"
-        | "OleDuplicateData"
         | "OleGetIconOfClass"
         | "OleLoadFromStream"
         | "OleLockRunning"
@@ -154,8 +146,6 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "CreateDataCache"
         | "DoDragDrop"
         | "IsAccelerator"
-        | "MkParseDisplayName"
-        | "MonikerRelativePathTo"
         | "OleCreateDefaultHandler"
         | "OleDraw"
         | "OleLoad"
@@ -167,7 +157,7 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "CoGetClassObject"
         | "CoRegisterClassObject"
         | "OleSetMenuDescriptor" => 5,
-        "CoMarshalInterface" | "StgOpenStorage" | "StgOpenStorageOnILockBytes" => 6,
+        "StgOpenStorage" | "StgOpenStorageOnILockBytes" => 6,
         "OleCreate"
         | "OleCreateFromData"
         | "OleCreateLink"
@@ -873,7 +863,6 @@ pub fn dispatch(
                 | "Moniker_GetTimeOfLastChange"
                 | "Moniker_Inverse"
                 | "Moniker_CommonPrefixWith"
-                | "Moniker_RelativePathTo"
                 | "Moniker_ParseDisplayName"
                 | "Rot_EnumRunning" => ok(E_NOTIMPL),
                 "Rot_Register" => {

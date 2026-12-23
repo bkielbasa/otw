@@ -111,7 +111,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// The calling thread's apartment: its own thread ID for a
 /// single-threaded one, [`MTA`] for the multithreaded one (joined, or
 /// implicitly once another thread made it); None outside any.
-fn apartment(ctx: &ApiContext, thread: u32) -> Option<u32> {
+pub(crate) fn apartment(ctx: &ApiContext, thread: u32) -> Option<u32> {
     let shared = ctx.shared.borrow();
     match shared.nt.apartments.get(&thread) {
         Some(0) => Some(thread),

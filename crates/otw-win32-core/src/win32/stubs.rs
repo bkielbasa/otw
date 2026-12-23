@@ -150,8 +150,6 @@ const KNOWN: &[(&str, Fallback)] = &[
     ("CoGetApartmentType", Fallback::HResult),
     ("CoGetObjectContext", Fallback::HResult),
     ("CoCreateGuid", Fallback::HResult),
-    ("CoMarshalInterface", Fallback::HResult),
-    ("CoUnmarshalInterface", Fallback::HResult),
     ("OleInitialize", Fallback::HResult),
     ("RegisterDragDrop", Fallback::HResult),
     ("RevokeDragDrop", Fallback::HResult),

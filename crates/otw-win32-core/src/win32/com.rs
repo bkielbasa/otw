@@ -26,7 +26,6 @@ const E_NOINTERFACE: u32 = 0x8000_4002;
 const REGDB_E_CLASSNOTREG: u32 = 0x8004_0154;
 const CO_E_DLLNOTFOUND: u32 = 0x8004_01F8;
 const CO_E_ERRORINDLL: u32 = 0x8004_01F9;
-const CO_E_CLASSSTRING: u32 = 0x8004_01F3;
 
 /// IID_IClassFactory {00000001-0000-0000-C000-000000000046}.
 const IID_ICLASSFACTORY: [u8; 16] = [1, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
@@ -46,10 +45,20 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CoRevokeClassObject" | "CoGetState" | "CoSetState" | "PropVariantClear" | "OleRun" => 1,
         "CoTaskMemRealloc" | "PropVariantCopy" | "FreePropVariantArray"
         | "StringFromCLSID" | "StringFromIID" => 2,
-        "CLSIDFromProgID" | "ProgIDFromCLSID" | "OleGetAutoConvert" => 2,
+        "ProgIDFromCLSID" | "OleGetAutoConvert" => 2,
         "CoCreateInstance" | "CoGetClassObject" | "CoRegisterClassObject" => 5,
         _ => return None,
     })
+}
+
+/// The class a ProgID names (`HKCR\ProgID\CLSID`), or one of the leaves'
+/// built-in classes, registered or not (MSXML's documents):
+/// `CLSIDFromProgID`'s and `CLSIDFromString`'s (`nt6::guidstr`).
+pub fn class_of_progid(progid: &str) -> Option<[u8; 16]> {
+    let key = format!("HKEY_CLASSES_ROOT\\{progid}\\CLSID");
+    registry::query(&key, "")
+        .and_then(|(_, text)| shell::parse_guid(String::from_utf8_lossy(&text).trim_end_matches('\0')))
+        .or_else(|| crate::win32::dlls::registry::class_of_progid(progid))
 }
 
 /// E_ACCESSDENIED.
@@ -428,21 +437,6 @@ pub fn dispatch(
                 S_OK
             }
         }
-        "CLSIDFromProgID" => {
-            // (wide ProgID, &clsid): HKCR\ProgID\CLSID.
-            let progid = crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, args[0]));
-            let key = format!("HKEY_CLASSES_ROOT\\{}\\CLSID", String::from_utf8_lossy(&progid));
-            // The leaves' classes (MSXML's documents) are built in,
-            // registered or not.
-            let builtin = crate::win32::dlls::registry::class_of_progid(&String::from_utf8_lossy(&progid));
-            match registry::query(&key, "").and_then(|(_, text)| shell::parse_guid(&String::from_utf8_lossy(&text))).or(builtin) {
-                Some(guid) => {
-                    let _ = memory.write_bytes(args[1], &guid);
-                    S_OK
-                }
-                None => CO_E_CLASSSTRING,
-            }
-        }
         "ProgIDFromCLSID" => {
             let clsid = read_guid(memory, args[0]);
             let key = format!("HKEY_CLASSES_ROOT\\CLSID\\{}\\ProgID", shell::guid_text(&clsid));
@@ -454,7 +448,11 @@ pub fn dispatch(
                     let _ = memory.write_ptr(args[1], u64::from(block));
                     S_OK
                 }
-                None => REGDB_E_CLASSNOTREG,
+                None => {
+                    // (The out pointer cleared, as on Windows: #1607.)
+                    let _ = memory.write_ptr(args[1], 0);
+                    REGDB_E_CLASSNOTREG
+                }
             }
         }
         _ => return None,
