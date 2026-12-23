@@ -159,7 +159,7 @@ fn is_no_file(ctx: &ApiContext, handle: u32) -> bool {
 
 /// A handle argument as OTW numbers handles: a 64-bit program's -1 is
 /// all ones too; a value above 32 bits is none of OTW's (None).
-fn narrow(value: u64) -> Option<u32> {
+pub(crate) fn narrow(value: u64) -> Option<u32> {
     match value >> 32 {
         0 => Some(value as u32),
         0xFFFF_FFFF if value as u32 >= 0x8000_0000 => Some(value as u32),

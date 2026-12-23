@@ -37,6 +37,12 @@ pub fn take_in_thread(ctx: &ApiContext, handle: u32, id: u32, owner: u32) {
         Object::RemoteThread { id, pid: owner }
     };
     shared.sync.objects.insert(handle, object);
+    let pid = shared.pid;
+    drop(shared);
+    // (One given without THREAD_TERMINATE ends no thread, #1364.)
+    if super::access::denies(ctx, handle, super::access::THREAD_TERMINATE) {
+        crate::kernel::terminate::forget_handle(pid, handle);
+    }
 }
 
 /// A thread handle `handle` of this process names (not the pseudo

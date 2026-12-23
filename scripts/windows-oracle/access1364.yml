@@ -1,0 +1,44 @@
+# Which right each call needs of a process or thread handle put into another
+# process or inherited (#1364). Built x64 and x86, run on Server 2025 and 2022.
+name: access1364
+on:
+  push:
+    branches: [ci-1364]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT access1364.c /Febin/access1364-x86.exe user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\access1364-x86.exe > out\access1364-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\access1364-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT access1364.c /Febin/access1364-x64.exe user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\access1364-x64.exe > out\access1364-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\access1364-x64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: access1364-${{ matrix.os }}
+          path: scripts/windows-oracle/out

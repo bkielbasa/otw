@@ -66,6 +66,19 @@
 //! need EVENT_MODIFY_STATE and SEMAPHORE_MODIFY_STATE (ERROR_ACCESS_DENIED),
 //! ReleaseMutex no right at all.
 //!
+//! What the other calls on a process or thread handle need (#1364), as
+//! measured on Windows with a handle put into another process or
+//! inherited (`scripts/windows-oracle/access1364.c`, the same on Server
+//! 2025 and 2022, 64-bit and 32-bit; kept as
+//! `testdata/access1364-windows.txt`): see `CALLS`. Each fails with
+//! ERROR_ACCESS_DENIED, returning what it returns on any failure (0;
+//! SuspendThread and ResumeThread -1; GetThreadPriority
+//! THREAD_PRIORITY_ERROR_RETURN). ResumeThread needs THREAD_RESUME alone,
+//! which THREAD_SUSPEND_RESUME brings; PROCESS_SET_INFORMATION brings
+//! PROCESS_SET_LIMITED_INFORMATION, PROCESS_VM_WRITE with
+//! PROCESS_VM_OPERATION PROCESS_QUERY_LIMITED_INFORMATION. The three
+//! waits need SYNCHRONIZE (`refuse`).
+//!
 //! A handle to an object of `kobj` (a paging-file section, a process
 //! another process was given, a shared event, mutex, semaphore or timer)
 //! keeps its mask there (`kobj::Kernel::access`), where another process
@@ -138,8 +151,11 @@ fn mapped(kind: Kind, desired: u32) -> u32 {
         // THREAD_SUSPEND_RESUME bring THREAD_QUERY_LIMITED_INFORMATION,
         // THREAD_SET_LIMITED_INFORMATION and THREAD_RESUME.
         Kind::Thread => (0x0002_0848, 0x0002_1437, 0x0012_1800, &[(0x40, 0x800), (0x20, 0x400), (0x2, 0x1000)]),
-        // PROCESS_QUERY_INFORMATION brings PROCESS_QUERY_LIMITED_INFORMATION.
-        Kind::Process => (0x0002_1410, 0x0002_3BEA, 0x0012_1001, &[(0x400, 0x1000)]),
+        // PROCESS_QUERY_INFORMATION brings PROCESS_QUERY_LIMITED_INFORMATION,
+        // PROCESS_SET_INFORMATION PROCESS_SET_LIMITED_INFORMATION, and
+        // PROCESS_VM_WRITE with PROCESS_VM_OPERATION (both)
+        // PROCESS_QUERY_LIMITED_INFORMATION too (#1364).
+        Kind::Process => (0x0002_1410, 0x0002_3BEA, 0x0012_1001, &[(0x400, 0x1000), (0x200, 0x2000), (0x28, 0x1000)]),
         // Standard read with the QUERY_STATE right (#1380); generic write
         // and execute were not measured: every right.
         Kind::Object => (0x0002_0001, ALL_ACCESS, ALL_ACCESS, &[]),
@@ -150,8 +166,8 @@ fn mapped(kind: Kind, desired: u32) -> u32 {
             granted |= rights;
         }
     }
-    for &(right, brings) in implied {
-        if granted & right != 0 {
+    for &(rights, brings) in implied {
+        if granted & rights == rights {
             granted |= brings;
         }
     }
@@ -449,6 +465,11 @@ pub fn pass_protect(ctx: &ApiContext, protect: Option<u32>) {
 
 /// Keep `granted` as the access of this process's handle `handle`.
 pub fn set(ctx: &ApiContext, handle: u32, granted: u32) {
+    if granted & THREAD_TERMINATE == 0 {
+        // A thread handle without THREAD_TERMINATE ends no thread of this
+        // process's before the call is checked (#595, #1364).
+        crate::kernel::terminate::forget_handle(ctx.shared.borrow().pid, handle);
+    }
     let every = granted & ALL_ACCESS == ALL_ACCESS;
     if set_kept(ctx, handle, (!every).then_some((false, granted))) {
         ctx.shared.borrow_mut().sync.access.remove(&handle);
@@ -479,6 +500,70 @@ pub fn of(ctx: &ApiContext, handle: u32) -> u32 {
 /// Whether `handle` lacks `right` (any of its bits gives it).
 pub fn denies(ctx: &ApiContext, handle: u32, right: u32) -> bool {
     of(ctx, handle) & right == 0
+}
+
+/// THREAD_TERMINATE (and PROCESS_TERMINATE).
+pub const THREAD_TERMINATE: u32 = 0x1;
+
+/// A KERNEL32 call on a process or thread handle and what it needs of it
+/// (#1364, `access1364.c`).
+pub struct CallRight {
+    pub name: &'static str,
+    /// Which argument the handle is.
+    pub handle: usize,
+    pub kind: Kind,
+    /// The rights it needs, all of them.
+    pub rights: u32,
+    /// What it returns refused.
+    pub refused: u32,
+    /// Its number of arguments.
+    pub args: usize,
+}
+
+const fn right(name: &'static str, handle: usize, kind: Kind, rights: u32, refused: u32, args: usize) -> CallRight {
+    CallRight { name, handle, kind, rights, refused, args }
+}
+
+/// The calls whose rights `refused_call` checks, as measured on Windows
+/// (`access1364.c`). (GetProcessId, GetExitCodeProcess, GetThreadId,
+/// GetProcessIdOfThread, GetExitCodeThread and the waits are checked
+/// where they are made, #1336, #1373.)
+pub const CALLS: &[CallRight] = &[
+    right("GetProcessTimes", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 5),
+    right("GetPriorityClass", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 1),
+    right("SetPriorityClass", 0, Kind::Process, 0x200, 0, 2), // PROCESS_SET_INFORMATION
+    right("IsWow64Process", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 2),
+    right("QueryFullProcessImageNameW", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 4),
+    right("ReadProcessMemory", 0, Kind::Process, 0x10, 0, 5), // PROCESS_VM_READ
+    // PROCESS_VM_WRITE and PROCESS_VM_OPERATION.
+    right("WriteProcessMemory", 0, Kind::Process, 0x28, 0, 5),
+    right("VirtualQueryEx", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 4),
+    right("VirtualProtectEx", 0, Kind::Process, 0x8, 0, 5), // PROCESS_VM_OPERATION
+    right("VirtualAllocEx", 0, Kind::Process, 0x8, 0, 5),
+    right("TerminateProcess", 0, Kind::Process, THREAD_TERMINATE, 0, 2),
+    right("GetThreadTimes", 0, Kind::Thread, THREAD_QUERY_LIMITED_INFORMATION, 0, 5),
+    right("GetThreadPriority", 0, Kind::Thread, THREAD_QUERY_LIMITED_INFORMATION, 0x7FFF_FFFF, 1),
+    right("SetThreadPriority", 0, Kind::Thread, 0x400, 0, 2), // THREAD_SET_LIMITED_INFORMATION
+    right("SuspendThread", 0, Kind::Thread, 0x2, u32::MAX, 1), // THREAD_SUSPEND_RESUME
+    right("ResumeThread", 0, Kind::Thread, 0x1000, u32::MAX, 1), // THREAD_RESUME
+    right("GetThreadContext", 0, Kind::Thread, 0x8, 0, 2), // THREAD_GET_CONTEXT
+    right("SetThreadContext", 0, Kind::Thread, 0x10, 0, 2), // THREAD_SET_CONTEXT
+    right("QueueUserAPC", 1, Kind::Thread, 0x10, 0, 3),
+    right("TerminateThread", 0, Kind::Thread, THREAD_TERMINATE, 0, 2),
+];
+
+/// Whether KERNEL32's `name` is refused for its process or thread handle
+/// (of `args`, as `ApiContext::call` has them) for want of a right
+/// (`CALLS`): what it returns then and its number of arguments; its error
+/// is ERROR_ACCESS_DENIED. A handle of another kind is left to the call.
+pub fn refused_call(ctx: &ApiContext, name: &str, args: &[u64]) -> Option<(u32, usize)> {
+    let call = CALLS.iter().find(|call| call.name == name)?;
+    let handle = crate::win32::no_handle::narrow(args.get(call.handle).copied().unwrap_or(0))?;
+    // (The pseudo handles have every right.)
+    if handle >= 0xFFFF_FFFE || kind_of(ctx, handle) != Some(call.kind) {
+        return None;
+    }
+    (of(ctx, handle) & call.rights != call.rights).then_some((call.refused, call.args))
 }
 
 /// A file handle's rights (#1400).

@@ -409,6 +409,15 @@ impl ApiContext {
             }
             return Some(ApiOutcome::new(0, count));
         }
+        // A process or thread handle without the right the call needs
+        // (#1364).
+        if let Some((value, count)) = name.as_str().and_then(|text| sync::access::refused_call(self, text, args.all_wide())) {
+            self.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
+            if args.x64() {
+                let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, 5);
+            }
+            return Some(ApiOutcome::new(value, count));
+        }
         // A stand-in closed is no handle from now on (#1383).
         if matches!(name.as_str(), Some("CloseHandle" | "NtClose")) {
             if let Some(handle) = u32::try_from(args.wide(0)).ok() {
