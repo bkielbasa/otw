@@ -772,7 +772,11 @@ pub fn dispatch(
         "SetMenuItemInfoA" | "SetMenuItemInfoW" => ok(set_menu_item_info(ctx, memory, args, name.ends_with('W'))),
         "GetMenuItemInfoA" | "GetMenuItemInfoW" => ok(get_menu_item_info(ctx, memory, args, name.ends_with('W'))),
         "SetMenuItemBitmaps" => ok(1),
-        "GetMenuCheckMarkDimensions" => ok(make_long(user::MENU_CHECK, user::MENU_CHECK)),
+        "GetMenuCheckMarkDimensions" => {
+            // (The menu font's, #1580.)
+            let check = user::frame_metrics(&ctx.shared.borrow().gui).menu_check();
+            ok(make_long(check, check))
+        }
         "TrackPopupMenu" | "TrackPopupMenuEx" => {
             let (menu, flags, x, y, owner) = if name == "TrackPopupMenu" {
                 (args[0], args[1], args[2] as i32, args[3] as i32, args[5])

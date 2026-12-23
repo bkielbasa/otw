@@ -27,9 +27,9 @@
 //!   times the iCaptionWidth the program gave (before it was held), the
 //!   caption's height, two frames and 32 (178 with Windows' own metrics
 //!   set again).
-//! - The fonts raise the heights (each at least its font's height and 2)
-//!   and SM_CXMENUCHECK follows the menu font; OTW does not measure the
-//!   fonts for that (#1580).
+//! - The fonts raise the heights (each at least its font's height and 2),
+//!   SM_CXMIN takes the caption font's letters' width and SM_CXMENUCHECK
+//!   follows the menu font (#1580, `fontmetrics`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -58,6 +58,8 @@ pub struct FrameMetrics {
     /// The iCaptionWidth the program gave, before it was held; None: no
     /// SET yet (SM_CXMIN).
     pub asked_caption_width: Option<i32>,
+    /// The caption, small caption and menu fonts as measured (#1580).
+    pub fonts: [FontMeasure; 3],
 }
 
 impl Default for FrameMetrics {
@@ -70,14 +72,16 @@ impl Default for FrameMetrics {
             menu_button: (MENU_BUTTON, MENU_BUTTON),
             padded: PADDED_BORDER,
             asked_caption_width: None,
+            fonts: [SYSTEM_FONT_MEASURE; 3],
         }
     }
 }
 
 impl FrameMetrics {
     /// The sizes of a NONCLIENTMETRICSA as SPI_SETNONCLIENTMETRICS held
-    /// it (344 bytes), the caption width given `asked`.
-    pub fn from_nonclient(ansi: &[u8], asked: i32) -> Self {
+    /// it (344 bytes), the caption width given `asked`, its caption, small
+    /// caption and menu fonts measured `fonts`.
+    pub fn from_nonclient(ansi: &[u8], asked: i32, fonts: [FontMeasure; 3]) -> Self {
         let at = |i: usize| ansi.get(i..i + 4).map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
         Self {
             border: at(4),
@@ -87,7 +91,24 @@ impl FrameMetrics {
             menu_button: (at(152), at(156)),
             padded: at(340),
             asked_caption_width: Some(asked),
+            fonts,
         }
+    }
+
+    /// The face OTW draws a caption's title in, a tool window's in the
+    /// small caption font's (#1580).
+    pub fn caption_face(&self, ex_style: u32) -> &'static crate::win32::gfx::FontFace {
+        face_for(self.fonts[if ex_style & WS_EX_TOOLWINDOW != 0 { 1 } else { 0 }])
+    }
+
+    /// The face OTW draws the menu bar in: the menu font's (#1580).
+    pub fn menu_face(&self) -> &'static crate::win32::gfx::FontFace {
+        face_for(self.fonts[2])
+    }
+
+    /// SM_CXMENUCHECK and SM_CYMENUCHECK: the menu font's (#1580).
+    pub fn menu_check(&self) -> i32 {
+        menu_check_of(self.fonts[2])
     }
 
     /// SM_CYCAPTION.
@@ -174,12 +195,13 @@ impl FrameMetrics {
     /// SM_CXMIN and SM_CYMIN (SM_CXMINTRACK, SM_CYMINTRACK): a caption
     /// over a client area 120 wide and nothing high, 136 x 39; after a
     /// SET the width is three times the caption width given, the
-    /// caption's height, two frames and 32 (above).
+    /// caption's height, two frames and four times the caption font's
+    /// letters' average width and 4 (32 for Segoe UI 9; #1580).
     pub fn min_track(&self) -> (i32, i32) {
         let frames = 2 * self.system_frame();
         let width = match self.asked_caption_width {
             None => 120 + frames,
-            Some(asked) => 3 * asked + self.caption_button.1 + frames + 32,
+            Some(asked) => 3 * asked + self.caption_button.1 + frames + 4 * self.fonts[0].letter_width + 4,
         };
         (width, self.caption() + frames)
     }
@@ -222,7 +244,9 @@ impl FrameMetrics {
             38 | 39 => 75,
             43 => 3,
             45 | 46 => 2,
-            49 | 50 => CAPTION_ICON,
+            // (14 with the least caption, 17 high: spi1590.c round
+            // `fonts`, #1580.)
+            49 | 50 => if self.caption_button.1 <= 17 { 14 } else { CAPTION_ICON },
             51 => self.small_caption(),
             52 | 53 => self.small_height,
             54 => self.menu_button.0,
@@ -240,7 +264,7 @@ impl FrameMetrics {
             62 => work.height() + 2 * frame,
             68 => DRAG_WIDTH,
             69 => DRAG_HEIGHT,
-            71 | 72 => MENU_CHECK,
+            71 | 72 => self.menu_check(),
             // The virtual screen (all monitors: the one): Firefox takes the
             // part of it no window covers for where its windows show, and with
             // none stops drawing them as hidden.

@@ -303,5 +303,5 @@ fn the_default_metrics_are_the_frames_constants() {
     let runner = states().into_iter().find(|s| s.tag == "default").unwrap().ncm();
     let at = |i: usize| i32::from_le_bytes([ansi[i], ansi[i + 1], ansi[i + 2], ansi[i + 3]]);
     assert_eq!([4, 8, 12, 16, 20, 84, 88, 152, 156, 340].map(at).to_vec(), runner[..10].to_vec());
-    assert_eq!(FrameMetrics::from_nonclient(&ansi, 36), FrameMetrics { asked_caption_width: Some(36), ..own });
+    assert_eq!(FrameMetrics::from_nonclient(&ansi, 36, [SYSTEM_FONT_MEASURE; 3]), FrameMetrics { asked_caption_width: Some(36), ..own });
 }

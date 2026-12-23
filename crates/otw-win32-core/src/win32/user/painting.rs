@@ -334,7 +334,9 @@ pub fn caption_title(shared: &SharedState, window: &GuestWindow) -> Option<crate
     if !crate::win32::ttfont::beyond_bitmap(&units) {
         return None;
     }
-    let face = gfx::pick_face(13, false);
+    // (In the caption font's face, a tool window's in the small caption
+    // font's, #1580.)
+    let face = window.metrics.caption_face(window.ex_style);
     let frame = window.metrics.frame_width(window.style, window.ex_style);
     let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
     let text_x = if window.style & WS_SYSMENU != 0 && !tool { frame + 20 } else { frame + 3 };
@@ -408,6 +410,9 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     }
     let themed_edge = shared.uxtheme.window_themed(hwnd).then(|| client_edge_colours(shared, hwnd));
     let caption_line = (window.style & WS_CAPTION == WS_CAPTION).then(|| caption_title(shared, &window)).flatten();
+    // (The menu bar in the menu font's face, as its items were measured,
+    // #1580.)
+    let bar_face = frame_metrics(&shared.gui).menu_face();
     with_painter(shared, hwnd, false, |p| {
         let (w, h) = (window.width, window.height);
         let frame = window.metrics.frame_width(window.style, window.ex_style);
@@ -470,7 +475,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 .or(close)
                 .map(|r| r.left - 2)
                 .unwrap_or(w - frame);
-            let face = gfx::pick_face(13, false);
+            let face = window.metrics.caption_face(window.ex_style);
             let text_y = y + (caption - face.height) / 2;
             match caption_line {
                 Some(line) => {
@@ -488,7 +493,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                         shown.extend_from_slice(b"...");
                     }
                     // (Right-aligned beside a mirrored window's icon.)
-                    p.text(near(text_x, face.text_width(&shown)), text_y, &shown, text_color, false);
+                    p.text_in(face, near(text_x, face.text_width(&shown)), text_y, &shown, text_color);
                 }
             }
             let (close, max, min) = caption_buttons(&window);
@@ -511,7 +516,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             // (A window too low for them: as far as its bottom frame.)
             let bar = Rect::new(frame, y, w - frame, (y + height).min(h - frame));
             p.fill(bar, sys_color(4));
-            let face = crate::win32::menu::menu_face();
+            let face = bar_face;
             for (index, ((item, label), item_rect)) in menu_items.iter().zip(&menu_lines).zip(&menu_rects).enumerate() {
                 // (Items changed since the bar was laid out, in a row it
                 // does not have yet: at DrawMenuBar.)
@@ -550,7 +555,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 } else {
                     sys_color(7)
                 };
-                crate::win32::menu::draw_menu_line(p, face, x, item_rect.top + 3, label, color);
+                crate::win32::menu::draw_menu_line(p, face, x, item_rect.top + (item_rect.height() - face.height) / 2, label, color);
             }
             if y + height <= h - frame {
                 p.hline(frame, w - frame, y + height - 1, crate::win32::theme::border());

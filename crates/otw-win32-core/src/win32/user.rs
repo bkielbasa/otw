@@ -50,6 +50,7 @@ mod sysparams;
 mod appbar;
 mod sessionparams;
 mod framemetrics;
+mod fontmetrics;
 mod wheel;
 mod send;
 mod hooks;
@@ -81,7 +82,7 @@ mod arrange;
 mod arrange_tests;
 #[cfg(test)]
 mod mdi_tests;
-pub use self::{geometry::*, painting::*, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
+pub use self::{geometry::*, painting::*, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
 use self::dispatch::*;
 #[cfg(test)]
 mod message_tests;

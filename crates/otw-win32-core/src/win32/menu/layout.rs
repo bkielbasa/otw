@@ -22,6 +22,12 @@ pub fn menu_face() -> &'static crate::win32::gfx::FontFace {
     crate::win32::gfx::pick_face(13, false)
 }
 
+/// The face the menu bar is drawn in: the menu font's (#1580; Segoe UI
+/// 9's is `menu_face`).
+pub fn bar_face(shared: &crate::win32::SharedState) -> &'static crate::win32::gfx::FontFace {
+    user::frame_metrics(&shared.gui).menu_face()
+}
+
 /// `label` (text with `&` mnemonics) laid out in `face`.
 pub fn menu_line(shared: &crate::win32::SharedState, face: &crate::win32::gfx::FontFace, label: &[u16]) -> MenuLine {
     use crate::win32::ttfont::FaceLine;
@@ -63,13 +69,13 @@ pub const BAR_ITEM_PAD: i32 = 14;
 
 /// The width of each menu bar item: its label's and a margin.
 fn bar_widths(shared: &crate::win32::SharedState, items: &[MenuItem]) -> Vec<i32> {
-    let face = menu_face();
+    let face = bar_face(shared);
     items.iter().map(|item| menu_line(shared, face, split_tab(&item.text).0).width + BAR_ITEM_PAD).collect()
 }
 
 /// The menu bar items' labels laid out to draw, and their widths.
 pub fn bar_lines(shared: &crate::win32::SharedState, items: &[MenuItem]) -> Vec<MenuLine> {
-    let face = menu_face();
+    let face = bar_face(shared);
     items.iter().map(|item| menu_line(shared, face, split_tab(&item.text).0)).collect()
 }
 

@@ -330,7 +330,7 @@ pub fn held_nonclient_sizes(ansi: &mut [u8]) {
     put(156, &|v| v.max(17));
     put(340, &|v| v.max(0));
     let height = i32::from_le_bytes([ansi[20], ansi[21], ansi[22], ansi[23]]);
-    ansi[16..20].copy_from_slice(&((height * 165 + 49) / 100).to_le_bytes());
+    ansi[16..20].copy_from_slice(&caption_width_of(height).to_le_bytes());
 }
 
 /// SPI_SETNONCLIENTMETRICS of the NONCLIENTMETRICSA at `data`: kept for
@@ -348,7 +348,10 @@ fn set_nonclient_metrics(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u
     ansi[..4].copy_from_slice(&344u32.to_le_bytes());
     let asked = i32::from_le_bytes([ansi[16], ansi[17], ansi[18], ansi[19]]);
     held_nonclient_sizes(&mut ansi);
-    let frame = FrameMetrics::from_nonclient(&ansi, asked);
+    // (Each height at least its font's, #1580.)
+    let fonts = nonclient_fonts(&ctx.shared.borrow(), &ansi);
+    raised_by_fonts(&mut ansi, fonts);
+    let frame = FrameMetrics::from_nonclient(&ansi, asked, fonts);
     let old = keep(ctx, |kept| {
         kept.nonclient = Some(ansi);
         kept.frame = frame;
