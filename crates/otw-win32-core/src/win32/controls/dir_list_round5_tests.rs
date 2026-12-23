@@ -342,19 +342,12 @@ fn kept_round5() -> Vec<String> {
 
 /// A line as compared: X: is a mapped folder on the runner, whose root
 /// lists `.` and `..`; OTW's X: is a drive, whose root has none. The names
-/// FindFirstFileW lists are compared in any order (#1587).
+/// FindFirstFileW lists are compared in their order (NTFS's, #1587).
 fn compared(line: &str) -> String {
-    if !line.starts_with("drf ") {
-        return line.to_string();
-    }
-    // drf TAG "PATH" ok|fail err=E "NAME" ...
-    let toks = tokens(line);
-    let mut names: Vec<Vec<u16>> = toks.iter().skip(5).filter_map(|t| if let Tok::Text(t) = t { Some(t.clone()) } else { None }).collect();
     if line.starts_with("drf gone ") {
-        names.retain(|n| *n != units(".") && *n != units(".."));
+        return line.replace(" \".\" \"..\"", "");
     }
-    names.sort();
-    format!("{:?} {:?}", &toks[..toks.len().min(5)], names)
+    line.to_string()
 }
 
 fn replay_round5(x64: bool) {
@@ -410,4 +403,35 @@ fn a_child_inherits_the_drives_directories() {
     assert_eq!(crate::win32::env::get(&w.ctx, "=X:").as_deref(), Some("X:\\SubDir"));
     let name = w.wide(1, &units("=X:"));
     assert_eq!(w.call("ucrtbase.dll", "_wgetenv", &[name]), 0, "the C runtime's getenv");
+}
+
+/// The order NTFS lists names in (#1587): the probe's `ord` line, the
+/// names it made in a folder as FindFirstFileW listed them, is the order
+/// `name_order` gives them (the host's file system cannot hold them all:
+/// a case-insensitive one takes `K`, the Kelvin sign, for `k`).
+#[test]
+fn names_list_in_ntfs_order() {
+    let line = DATA.lines().find(|l| l.starts_with("ord ")).unwrap();
+    let windows: Vec<String> = tokens(line).into_iter().filter_map(|t| if let Tok::Text(t) = t { Some(String::from_utf16(&t).unwrap()) } else { None }).collect();
+    let (dots, names) = windows.split_at(2);
+    assert_eq!(dots, [".", ".."]);
+    let mut sorted = names.to_vec();
+    sorted.reverse();
+    sorted.sort_by(|a, b| otw_fs::filesystem::name_order(a, b));
+    assert_eq!(sorted, names);
+}
+
+/// Which names NTFS takes for one (#1587): the probe's `mk` lines after
+/// its `ord` line, two names a pair, the second refused (80,
+/// ERROR_FILE_EXISTS) when it is the first upcased.
+#[test]
+fn names_are_one_as_ntfs_upcases_them() {
+    let lines: Vec<&str> = DATA.lines().skip_while(|l| !l.starts_with("ord ")).filter(|l| l.starts_with("mk ")).collect();
+    assert_eq!(lines.len() % 2, 0);
+    for pair in lines.chunks(2) {
+        let name = |l: &str| String::from_utf16(&text_at(&tokens(l), 1)).unwrap();
+        let (a, b) = (name(pair[0]), name(pair[1]));
+        let one = pair[1].ends_with("fail err=80");
+        assert_eq!(otw_fs::filesystem::same_name(&a, &b), one, "{a:?} {b:?}");
+    }
 }

@@ -13,8 +13,8 @@ use crate::ntfs::{NtfsError, NtfsFileSystem};
 
 /// Whether two file names are one name to Windows, which compares them in
 /// any case: of every letter, not only ASCII ("ŻÓŁW.TXT" names
-/// "żółw.txt"), a character at a time as NTFS's upcase table does (a
-/// letter whose capital is more than one character, like ß, is itself).
+/// "żółw.txt"), a UTF-16 unit at a time as NTFS's upcase table does
+/// ([`upcase_unit`]: `ı` and `I`, `ß` and `ẞ` are two names).
 pub fn same_name(a: &str, b: &str) -> bool {
     if a.eq_ignore_ascii_case(b) {
         return true;
@@ -22,14 +22,40 @@ pub fn same_name(a: &str, b: &str) -> bool {
     if a.is_ascii() && b.is_ascii() {
         return false;
     }
-    fn upper(c: char) -> char {
-        let mut upper = c.to_uppercase();
-        match (upper.next(), upper.next()) {
-            (Some(one), None) => one,
-            _ => c,
-        }
+    a.encode_utf16().map(upcase_unit).eq(b.encode_utf16().map(upcase_unit))
+}
+
+/// A UTF-16 unit as NTFS's upcase table has it, as measured on Windows
+/// (#1587, lbdir1566.c round 5, the `mk` lines: a name whose upcased form
+/// is one there already is refused): its capital when that is one unit
+/// whose small letter is the unit again (`ÿ` is `Ÿ`, `ａ` `Ａ`, `ⓐ` `Ⓐ`;
+/// `ı`, `ſ`, `µ`, `ς`, `ǅ` are their own, and `ß`, whose capital is two
+/// letters), but for Georgian's and Cherokee's small letters, whose
+/// capitals came to Unicode after the table (`ა`, `ᏸ` are their own). A
+/// surrogate is itself: no letter outside the BMP has a capital there.
+pub fn upcase_unit(unit: u16) -> u16 {
+    if matches!(unit, 0x10D0..=0x10FF | 0x13F8..=0x13FD | 0xAB70..=0xABBF) {
+        return unit;
     }
-    a.chars().map(upper).eq(b.chars().map(upper))
+    let Some(c) = char::from_u32(u32::from(unit)) else { return unit };
+    let mut upper = c.to_uppercase();
+    let (Some(capital), None) = (upper.next(), upper.next()) else { return unit };
+    let mut lower = capital.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(back), None) if back == c && (capital as u32) < 0x1_0000 => capital as u16,
+        _ => unit,
+    }
+}
+
+/// The order NTFS lists a folder's names in, as FindFirstFile and
+/// NtQueryDirectoryFile give them: the names' UTF-16 units compared a unit
+/// at a time, each upcased ([`upcase_unit`]); no locale's collation, so
+/// `_` (0x5F) comes after the letters and `B` before `_a` (#1587). Names
+/// one to NTFS but not to the host (`a`, `A` on a case-sensitive host)
+/// go by their units as they are.
+pub fn name_order(a: &str, b: &str) -> core::cmp::Ordering {
+    let upper = |s: &str| s.encode_utf16().map(upcase_unit).collect::<alloc::vec::Vec<u16>>();
+    upper(a).cmp(&upper(b)).then_with(|| a.encode_utf16().cmp(b.encode_utf16()))
 }
 
 /// The characters an 8.3 name may hold besides letters and digits.
@@ -501,6 +527,21 @@ mod tests {
     use super::*;
     use crate::fat32::MemoryVolume;
     use alloc::sync::Arc;
+
+    /// NTFS's order and upcase table, as measured on Windows (#1587,
+    /// lbdir1566.c round 5; the whole of its lines is replayed by
+    /// otw-win32-core's `controls/dir_list_round5_tests.rs`).
+    #[test]
+    fn names_order_by_their_upcased_units() {
+        let mut names = ["_a", "b.dat", "Plain.txt", "a_", "aZ", "[a", "B", "\u{e9}", "\u{c8}", "\u{1f600}", "\u{e000}", "\u{ff41}", "0", " a"];
+        names.sort_by(|a, b| name_order(a, b));
+        assert_eq!(names, [" a", "0", "aZ", "a_", "B", "b.dat", "Plain.txt", "[a", "_a", "\u{c8}", "\u{e9}", "\u{1f600}", "\u{e000}", "\u{ff41}"]);
+        for (unit, upper) in [(0xFF, 0x178), (0xFF41, 0xFF21), (0x24D0, 0x24B6), (0x1C6, 0x1C4), (0x61, 0x41), (0x131, 0x131), (0x17F, 0x17F), (0xB5, 0xB5), (0x3C2, 0x3C2), (0x1C5, 0x1C5), (0xDF, 0xDF), (0x10D0, 0x10D0), (0x13F8, 0x13F8), (0x212A, 0x212A), (0xD801, 0xD801)] {
+            assert_eq!(upcase_unit(unit), upper, "{unit:04x}");
+        }
+        assert!(same_name("\u{17c}\u{f3}\u{142}w.dat", "\u{17b}\u{d3}\u{141}W.DAT"));
+        assert!(!same_name("\u{131}x", "Ix") && !same_name("\u{10428}", "\u{10400}") && !same_name("\u{df}", "\u{1e9e}"));
+    }
 
     /// A drive that keeps 8.3 names (FAT's, NTFS's DOS names) has them
     /// taken as they are (#772); the names it keeps none for are made

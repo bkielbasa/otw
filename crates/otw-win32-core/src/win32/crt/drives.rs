@@ -263,6 +263,17 @@ pub fn entry_metadata(entry: &std::fs::DirEntry) -> std::io::Result<std::fs::Met
     entry.metadata()
 }
 
+/// A folder's entries put in the order Windows lists them on NTFS
+/// (FindFirstFile, NtQueryDirectoryFile and all on them), whatever order
+/// the host or the volume gave: by the names' upcased UTF-16 units
+/// (`otw_fs::filesystem::name_order`), as measured on Windows (#1587,
+/// lbdir1566.c rounds 1 and 5). Every OTW drive lists so, the FAT32 ones
+/// too (Windows lists a FAT volume in its directory's own order, which a
+/// host folder does not have; the programs were tried on NTFS).
+pub fn in_listing_order(entries: &mut [(Vec<u8>, std::fs::Metadata)]) {
+    entries.sort_by(|a, b| otw_fs::filesystem::name_order(&String::from_utf8_lossy(&a.0), &String::from_utf8_lossy(&b.0)));
+}
+
 /// The drives there are, as GetLogicalDrives says: bit 0 for A:, 2 for C:.
 pub fn drive_letters() -> u32 {
     // (And the letters mapped to shares, #479.)

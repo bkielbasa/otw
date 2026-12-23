@@ -306,12 +306,11 @@ fn replay(w: &mut World, line: &str, next: Option<&str>) -> Option<String> {
     match first {
         "find" => {
             // The probe's folder as FindFirstFileW lists it: the same
-            // names and attributes (in OTW's order, `in_find_order`).
+            // names, attributes and order (NTFS's, #1587).
             let found = dir_list::find(&w.ctx, &mut w.m, &units(&format!("{ROOT}\\*"))).unwrap();
-            let name = text_at(&toks, 2);
-            let attributes = found.iter().find(|f| f.name == name).map(|f| f.attributes);
-            want = word(&toks, 1).to_string();
-            got = attributes.map_or("none".into(), |a| format!("{a:04x}"));
+            let index = DATA.lines().filter(|l| l.starts_with("find ")).position(|l| core::ptr::eq(l, line)).unwrap();
+            want = format!("{} {}", word(&toks, 1), show(&text_at(&toks, 2)));
+            got = found.get(index).map_or("none".into(), |f| format!("{:04x} {}", f.attributes, show(&f.name)));
         }
         "lb" | "cb" | "add" => {
             let wide = word(&toks, 1) == "W";
@@ -332,20 +331,9 @@ fn replay(w: &mut World, line: &str, next: Option<&str>) -> Option<String> {
             let err = w.error();
             let items = w.items(hwnd, wide, combo);
             w.user("DestroyWindow", &[hwnd]);
-            if add && path.contains(&u16::from(b'*')) {
-                // LB_ADDFILE of a pattern: the first name found (in OTW's
-                // order), where it sorts or after the box's own item.
-                let first = dir_list::find(&w.ctx, &mut w.m, &units(&format!("{ROOT}\\{}", String::from_utf16_lossy(&path)))).unwrap().remove(0).name;
-                let first: Vec<u16> = if wide { first } else { crate::win32::unicode::fit_per_unit(&first).into_iter().map(u16::from).collect() };
-                let at = items.iter().position(|i| *i == first);
-                let placed = items.len() == 2 && items.contains(&units("existing")) && (style.starts_with('s') || at == Some(1));
-                want = format!("ret={:?} err={} the first name found", at.map(|a| a as i32), expect.num("err"));
-                got = if placed { format!("ret={:?} err={err} the first name found", Some(ret)) } else { format!("ret={ret} err={err} {}", shown(&items)) };
-            } else {
-                let want_items = if style.starts_with('u') { in_find_order(w, &expect.items, false) } else { expect.items.clone() };
-                want = format!("ret={} err={} {}", expect.num("ret"), expect.num("err"), shown(&want_items));
-                got = format!("ret={ret} err={err} {}", shown(&items));
-            }
+            // (Unsorted: in the folder's order, NTFS's, #1587.)
+            want = format!("ret={} err={} {}", expect.num("ret"), expect.num("err"), shown(&expect.items));
+            got = format!("ret={ret} err={err} {}", shown(&items));
         }
         "held" => {
             let wide = word(&toks, 2) == "W";
@@ -427,7 +415,6 @@ fn replay(w: &mut World, line: &str, next: Option<&str>) -> Option<String> {
                 Some(next) if next.starts_with("  pumped") => Expect::of(&tokens(next)).items,
                 _ => expect.items.clone(),
             };
-            let want_items = if style.starts_with('u') { in_find_order(w, &want_items, true) } else { want_items };
             // (Server 2025 and 2022's x86 build keep the case of the
             // path given for a folder that is current already, 2022's
             // x64 build the old: the letters' case is not compared.)
@@ -452,7 +439,7 @@ fn replay(w: &mut World, line: &str, next: Option<&str>) -> Option<String> {
             w.at_root();
             let va = w.wide(2, &path);
             w.send(true, hwnd, if combo { 0x0145 } else { 0x018D }, attr, va);
-            // (The item Windows selected, where OTW's order put it.)
+            // (The item Windows selected, found by its text.)
             let item = match &toks[5] {
                 Tok::Text(text) => w.items(hwnd, true, combo).iter().position(|i| i == text).map_or(-2, |p| p as i32),
                 _ => item,
@@ -543,10 +530,8 @@ fn replay(w: &mut World, line: &str, next: Option<&str>) -> Option<String> {
                 w.call("KERNEL32.dll", "FindClose", &[found]);
             }
             if !line.contains("chdir=") {
-                // `X:*.txt`: what FindFirstFileW finds first, alone (the
-                // first in OTW's order, #1587).
-                let first = dir_list::find(&w.ctx, &mut w.m, &units(&format!("{ROOT}\\*.txt"))).unwrap().remove(0).name;
-                want = format!("{} {} {}", word(&toks, 2), word(&toks, 3), show(&first));
+                // `X:*.txt`: what FindFirstFileW finds first, alone.
+                want = format!("{} {} {}", word(&toks, 2), word(&toks, 3), show(&text_at(&toks, 4)));
                 got = format!("find={} err={find_err} {}", if found == u32::MAX { "fail" } else { "ok" }, show(&found_name));
                 return (got != want).then(|| format!("{line}\n   want {want}\n    got {got}"));
             }
@@ -574,34 +559,6 @@ fn replay(w: &mut World, line: &str, next: Option<&str>) -> Option<String> {
         _ => return None,
     }
     (got != want).then(|| format!("{line}\n   want {want}\n    got {got}"))
-}
-
-/// Windows listed the folder in NTFS's order, OTW lists its drive in its
-/// own (by bytes, #1587): an unsorted list's items are compared in the order
-/// OTW's FindFirstFileW gives, in Windows' groups: the box's own item
-/// first, then (`passes`: DlgDirList's) the files, then the folders, then
-/// the drives.
-fn in_find_order(w: &mut World, items: &[Vec<u16>], passes: bool) -> Vec<Vec<u16>> {
-    let mut listing: Vec<Vec<u16>> = Vec::new();
-    for folder in [ROOT.to_string(), format!("{ROOT}\\SubDir")] {
-        listing.extend(dir_list::find(&w.ctx, &mut w.m, &units(&format!("{folder}\\*"))).unwrap().into_iter().map(|f| f.name));
-    }
-    // (An ANSI list's names: their best fit.)
-    let listing: Vec<(Vec<u16>, Vec<u16>)> = listing.into_iter().map(|n| (crate::win32::unicode::fit_per_unit(&n).into_iter().map(u16::from).collect(), n)).collect();
-    let key = |text: &Vec<u16>| -> (u32, usize) {
-        let bracketed = text.first() == Some(&u16::from(b'[')) && text.last() == Some(&u16::from(b']'));
-        if bracketed && text.len() == 5 && text[1] == u16::from(b'-') {
-            return (4, text[2] as usize);
-        }
-        let name = if bracketed { &text[1..text.len() - 1] } else { &text[..] };
-        match listing.iter().position(|(a, n)| n == name || a == name) {
-            None => (0, 0),
-            Some(at) => (if passes && bracketed { 3 } else { 2 }, at),
-        }
-    };
-    let mut sorted = items.to_vec();
-    sorted.sort_by_key(key);
-    sorted
 }
 
 fn cased_alike(a: &[u16], b: &[u16]) -> bool {

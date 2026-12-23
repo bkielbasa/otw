@@ -1619,7 +1619,8 @@ fn dispatch_call(
                     }
                 }
             }
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            // In NTFS's order (#1587).
+            crt::in_listing_order(&mut entries);
             // "." and ".." first, as Windows lists them in any folder but a
             // drive's root: an empty folder is still found. LibreOffice
             // opens its folders with FindFirstFile(folder\*.*) and takes

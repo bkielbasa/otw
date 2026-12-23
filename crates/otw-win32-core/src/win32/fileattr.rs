@@ -783,7 +783,8 @@ mod attrib_guest {
         "short open-short 1",
         "short open-short-folder 1",
         "pattern htm index.htm,page.html",
-        "pattern tilde Program Files,Readme first.txt,page.html",
+        // (In NTFS's order, not by the names' bytes, #1587.)
+        "pattern tilde page.html,Program Files,Readme first.txt",
         "pattern readme Readme first.txt",
         "pattern exact Program Files",
         "pattern none 10002",

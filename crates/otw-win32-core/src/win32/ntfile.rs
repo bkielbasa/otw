@@ -373,7 +373,8 @@ fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
             let mut entries: Vec<(Vec<u8>, std::fs::Metadata)> = std::fs::read_dir(&host)
                 .map(|it| it.filter_map(Result::ok).filter_map(|e| Some((e.file_name().to_string_lossy().as_bytes().to_vec(), crate::win32::crt::entry_metadata(&e).ok()?))).collect())
                 .unwrap_or_default();
-            entries.sort_by_key(|(name, _)| name.to_ascii_uppercase());
+            // In NTFS's order, as FindFirstFile lists (#1587).
+            crate::win32::crt::in_listing_order(&mut entries);
             if !root {
                 let parent = host.parent().and_then(|parent| std::fs::metadata(parent).ok());
                 if let Ok(own) = std::fs::metadata(&host) {
