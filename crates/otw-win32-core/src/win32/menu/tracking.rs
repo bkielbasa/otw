@@ -32,6 +32,16 @@ pub(super) struct Tracker {
     /// The popups are mirrored (WS_EX_LAYOUTRTL): the owner is, or
     /// TrackPopupMenu was given TPM_LAYOUTRTL (#821).
     pub(super) rtl: bool,
+    /// The selection follows the mouse (the last input was the
+    /// pointer's): WM_MENUSELECT says MF_MOUSESELECT (#1615, run
+    /// 51315190811: "0 8090 bar" for File pressed, "65 8080 file" for
+    /// Open under the pointer, "65 80" for it by Down).
+    pub(super) mouse: bool,
+    /// The bar's popups are down: the arrow keys open the next item's,
+    /// across an item that has none (File, Go, the system menu: Right
+    /// from Go opens the system menu, #1615, run 51315190811). Escape
+    /// closing the bar's popup ends it.
+    pub(super) dropped: bool,
 }
 
 /// The open popups as the rest of USER sees them (`GuiState::
@@ -269,6 +279,15 @@ fn set_bar_hot(ctx: &ApiContext, tracker: &mut Tracker, index: i32) {
     user::paint_nc(&mut shared, tracker.bar_hwnd);
 }
 
+/// WM_MENUSELECT's MF_MOUSESELECT for a selection the pointer made.
+fn mouse_select(tracker: &Tracker) -> u32 {
+    if tracker.mouse {
+        MF_MOUSESELECT
+    } else {
+        0
+    }
+}
+
 fn menu_select(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -294,7 +313,7 @@ fn menu_select(
                 item.id
             };
             let system = if tracker.sys_menu != 0 && menu == tracker.sys_menu { MF_SYSMENU } else { 0 };
-            let flags = (item.flags & 0xFFFF) | MF_HILITE | system;
+            let flags = (item.flags & 0xFFFF) | MF_HILITE | system | mouse_select(tracker);
             send(
                 ctx,
                 memory,
@@ -407,16 +426,56 @@ fn open_popup(
     publish(ctx, tracker);
 }
 
-fn close_to(ctx: &ApiContext, tracker: &mut Tracker, depth: usize) {
+/// WM_UNINITMENUPOPUP's lParam for `menu`: MF_SYSMENU in the high word
+/// for the system menu (0x20000000), else 0.
+pub(super) fn uninit_lparam(tracker: &Tracker, menu: u32) -> u32 {
+    if tracker.sys_menu != 0 && menu == tracker.sys_menu {
+        MF_SYSMENU << 16
+    } else {
+        0
+    }
+}
+
+/// The popups above `depth` closed, the innermost first, the owner told
+/// of each as it goes (WM_UNINITMENUPOPUP, the popup's menu; #1615:
+/// Windows tells a submenu, then the popup it came from, for Escape,
+/// Alt, an item chosen, a click elsewhere, a move along the bar;
+/// ncmouse1600.c round r1615, run 51314453484).
+fn close_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker, depth: usize) {
     while tracker.stack.len() > depth {
         let popup = tracker.stack.pop().unwrap();
-        let mut shared = ctx.shared.borrow_mut();
-        shared.gui.windows.retain(|w| w.hwnd != popup.hwnd);
-        crate::win32::kobj::remove_window(popup.hwnd);
-        shared.gdi.surfaces.remove(&popup.hwnd);
-        shared.gui.mark_dirty();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.retain(|w| w.hwnd != popup.hwnd);
+            crate::win32::kobj::remove_window(popup.hwnd);
+            shared.gdi.surfaces.remove(&popup.hwnd);
+            shared.gui.mark_dirty();
+        }
+        publish(ctx, tracker);
+        if tracker.notify {
+            let lparam = uninit_lparam(tracker, popup.menu);
+            send(ctx, memory, tracker.owner, WM_UNINITMENUPOPUP, popup.menu, lparam);
+        }
     }
     publish(ctx, tracker);
+}
+
+/// The bar's popup closed with the loop going on (Escape, or the keys
+/// or the pointer moving along the bar): the owner is told its bar item
+/// is the one selected again, after WM_UNINITMENUPOPUP (#1615: "0 90
+/// bar" for File, "0 2090" for the system menu's place; run
+/// 51314453484). Nothing without a popup open.
+fn close_bar_popup(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker) {
+    if tracker.stack.is_empty() {
+        return;
+    }
+    close_to(ctx, memory, tracker, 0);
+    let hot = tracker.bar_hot;
+    if hot == SYS_HOT {
+        select_bar_item(ctx, memory, tracker, SYS_HOT);
+    } else if hot >= 0 {
+        menu_select(ctx, memory, tracker, tracker.bar_menu, hot);
+    }
 }
 
 /// The item after (`delta` 1) or before (-1) `current` in a menu bar's
@@ -493,7 +552,7 @@ fn next_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &Tracker, 
 /// owner from here on; its system menu is selected, or its bar's first
 /// item (Right) or last (Left), opened when a popup was (`reopen`).
 fn switch_owner(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker, menu: u32, hwnd: u32, forward: bool, reopen: bool) {
-    close_to(ctx, tracker, 0);
+    close_to(ctx, memory, tracker, 0);
     set_bar_hot(ctx, tracker, -1);
     let system = is_sys_menu(ctx, hwnd, menu);
     tracker.owner = hwnd;
@@ -530,7 +589,7 @@ fn select_bar_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut
     set_bar_hot(ctx, tracker, index);
     if index == SYS_HOT {
         if tracker.notify {
-            send(ctx, memory, tracker.owner, WM_MENUSELECT, make_long(0, (MF_SYSMENU | MF_POPUP | MF_HILITE) as i32), tracker.sys_menu);
+            send(ctx, memory, tracker.owner, WM_MENUSELECT, make_long(0, (MF_SYSMENU | MF_POPUP | MF_HILITE | mouse_select(tracker)) as i32), tracker.sys_menu);
         }
     } else {
         menu_select(ctx, memory, tracker, tracker.bar_menu, index);
@@ -541,7 +600,7 @@ fn select_bar_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut
 /// icon, where Alt+Space opens it (a mirrored window's ending at the
 /// icon's right).
 fn open_sys_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker) {
-    close_to(ctx, tracker, 0);
+    close_bar_popup(ctx, memory, tracker);
     select_bar_item(ctx, memory, tracker, SYS_HOT);
     let Some((menu, (x, y))) = prepare_sys_menu(ctx, tracker.bar_hwnd) else { return };
     tracker.rtl = ctx.shared.borrow().gui.window(tracker.bar_hwnd).is_some_and(user::rtl::mirrored);
@@ -552,6 +611,7 @@ fn open_sys_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut T
         x
     };
     open_popup(ctx, memory, tracker, menu, left, y, 0, None);
+    tracker.dropped = true;
 }
 
 fn open_bar_item(
@@ -563,7 +623,7 @@ fn open_bar_item(
     if index == SYS_HOT {
         return open_sys_item(ctx, memory, tracker);
     }
-    close_to(ctx, tracker, 0);
+    close_bar_popup(ctx, memory, tracker);
     set_bar_hot(ctx, tracker, index);
     let rects = bar_rects(&ctx.shared.borrow(), tracker.bar_hwnd);
     let item = ctx
@@ -606,6 +666,7 @@ fn open_bar_item(
                 index,
                 Some(*rect),
             );
+            tracker.dropped = true;
         }
     }
 }
@@ -647,7 +708,7 @@ fn set_popup_hot_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mu
     if tracker.stack.get(level).map(|p| p.hot) == Some(index) {
         return;
     }
-    close_to(ctx, tracker, level + 1);
+    close_to(ctx, memory, tracker, level + 1);
     let menu = {
         let popup = &mut tracker.stack[level];
         popup.hot = index;
@@ -861,8 +922,7 @@ fn run_loop(
     // #821).
     enter_idle(ctx, memory, tracker);
     let result = if ended(ctx) || !user::interactive(ctx, memory) {
-        close_to(ctx, tracker, 0);
-        let_capture_go(ctx, memory, tracker.owner);
+        close_all(ctx, memory, tracker);
         (0, false)
     } else {
         // Meanwhile the desktop gives this program every click (`published`).
@@ -923,6 +983,11 @@ fn menu_loop(
             continue;
         }
         match event {
+            RawInput::Move { .. } | RawInput::Button { .. } => tracker.mouse = true,
+            RawInput::Key { .. } => tracker.mouse = false,
+            _ => {}
+        }
+        match event {
             RawInput::Move { x, y } => {
                 let mut handled = false;
                 for level in (0..tracker.stack.len()).rev() {
@@ -969,6 +1034,15 @@ fn menu_loop(
                         continue;
                     }
                 }
+                // (Off the menu: it ends, and the press goes on to where
+                // it was, as on Windows: the client area hears
+                // WM_LBUTTONDOWN, a caption WM_NCLBUTTONDOWN and its
+                // WM_SYSCOMMAND, #1615, run 51315190811.)
+                let mut shared = ctx.shared.borrow_mut();
+                if shared.gui.input.is_empty() {
+                    shared.gui.input_since = Some(std::time::Instant::now());
+                }
+                shared.gui.input.push_front(event);
                 break;
             }
             RawInput::Button {
@@ -1013,19 +1087,19 @@ fn menu_loop(
                 let depth = tracker.stack.len();
                 match vk {
                     0x1B => {
-                        if depth > 1 || (depth == 1 && tracker.bar_hwnd == 0) {
-                            close_to(ctx, tracker, depth - 1);
-                            if tracker.stack.is_empty() {
-                                break;
-                            }
+                        if depth > 1 {
+                            close_to(ctx, memory, tracker, depth - 1);
                             // (The item it came from is the one selected
                             // again, as on Windows.)
                             let parent = &tracker.stack[depth - 2];
                             let (menu, hot) = (parent.menu, parent.hot);
                             menu_select(ctx, memory, tracker, menu, hot);
-                        } else if depth == 1 {
-                            close_to(ctx, tracker, 0);
+                        } else if depth == 1 && tracker.bar_hwnd != 0 {
+                            close_bar_popup(ctx, memory, tracker);
+                            tracker.dropped = false;
                         } else {
+                            // (A tracked popup's own: closed at the end,
+                            // after the capture goes, #1615.)
                             break;
                         }
                     }
@@ -1070,7 +1144,7 @@ fn menu_loop(
                         } else if vk == 0x25 && depth > 1 {
                             // Back to the popup it came from, whose item
                             // is the one selected again.
-                            close_to(ctx, tracker, depth - 1);
+                            close_to(ctx, memory, tracker, depth - 1);
                             let parent = &tracker.stack[depth - 2];
                             let (menu, hot) = (parent.menu, parent.hot);
                             menu_select(ctx, memory, tracker, menu, hot);
@@ -1084,7 +1158,7 @@ fn menu_loop(
                                 switch_owner(ctx, memory, tracker, menu, hwnd, vk == 0x27, depth > 0);
                             } else if count > 0 || sys {
                                 let next = ring_step(count, sys, tracker.bar_hot, if vk == 0x25 { -1 } else { 1 });
-                                let reopen = depth > 0;
+                                let reopen = depth > 0 || tracker.dropped;
                                 if reopen {
                                     open_bar_item(ctx, memory, tracker, next);
                                     if !tracker.stack.is_empty() {
@@ -1147,14 +1221,25 @@ fn menu_loop(
         }
     }
     let chose_sys = result != 0 && tracker.bar_hot == SYS_HOT;
-    close_to(ctx, tracker, 0);
+    close_all(ctx, memory, tracker);
     set_bar_hot(ctx, tracker, -1);
-    let_capture_go(ctx, memory, tracker.owner);
+    // (WM_MENUSELECT's end also with TPM_NONOTIFY; WM_EXITMENULOOP's
+    // wParam 1 for TrackPopupMenu's, #1615, run 51314453484.)
+    send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
     if tracker.notify {
-        send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
-        send(ctx, memory, tracker.owner, WM_EXITMENULOOP, 0, 0);
+        send(ctx, memory, tracker.owner, WM_EXITMENULOOP, u32::from(tracker.bar_hwnd == 0), 0);
     }
     (result, chose_sys)
+}
+
+/// The loop's end: every popup closed and the owner's capture let go.
+/// A bar's popups all close first; TrackPopupMenu's own popup only after
+/// the capture went, its submenus before (#1615, Windows: "UNINIT
+/// ctxsub, CAPTURECHANGED, UNINIT ctx", run 51314453484).
+fn close_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker) {
+    close_to(ctx, memory, tracker, usize::from(tracker.bar_hwnd == 0));
+    let_capture_go(ctx, memory, tracker.owner);
+    close_to(ctx, memory, tracker, 0);
 }
 
 /// Whether a press at `x`, `y` (screen) is on `hwnd`'s caption icon and
@@ -1221,6 +1306,8 @@ pub fn track_menu_bar(
         stack: Vec::new(),
         notify: true,
         rtl: false,
+        mouse: true,
+        dropped: false,
     };
     open_bar_item(ctx, memory, &mut tracker, index as i32);
     let (command, chose_sys) = run_loop(ctx, memory, &mut tracker, true);
@@ -1332,6 +1419,8 @@ fn menu_loop_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sta
         stack: Vec::new(),
         notify: true,
         rtl: false,
+        mouse,
+        dropped: false,
     };
     // The character of Alt+letter: UTF-16 from a Unicode window's
     // WM_SYSCHAR, the code page's from an ANSI one's.
@@ -1446,6 +1535,8 @@ pub(super) fn track_popup(
         stack: Vec::new(),
         notify,
         rtl: owner_mirrored || flags & TPM_LAYOUTRTL != 0,
+        mouse: false,
+        dropped: false,
     };
     if notify {
         send(ctx, memory, owner, WM_ENTERMENULOOP, 1, 0);

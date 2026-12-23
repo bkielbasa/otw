@@ -20,10 +20,17 @@ use crate::kernel::pe::ImportName;
 use crate::win32::{nt6::testing::Sparse, ApiContext, GuestClass};
 
 const KEPT: &str = include_str!("../testdata/ncmouse1600-windows.txt");
+/// The probe's round r1615 (#1615, #1616, #1617; run 51315190811,
+/// Server 2025, Server 2022 the same): menus closing, with WM_MENUSELECT,
+/// WM_COMMAND and WM_UNINITMENUPOPUP's lParam logged too; the caption
+/// pressed and moved a little or held; SC_MOUSEMENU sent with the
+/// button held or up.
+const KEPT_R1615: &str = include_str!("../testdata/ncmouse1600-r1615-windows.txt");
 const PROC: u32 = 0x40_9000;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const WM_UNINITMENUPOPUP: u32 = 0x0125;
 const WM_CONTEXTMENU: u32 = 0x007B;
+const WM_NCMOUSEMOVE: u32 = 0x00A0;
 
 /// The probe's program.
 struct Probe<'a> {
@@ -40,6 +47,22 @@ struct Probe<'a> {
     /// `trick_nc` (2: WM_NCLBUTTONDOWN HTCAPTION sent), both lParam 0.
     trick: u32,
     strings: u32,
+    /// Round r1615: its logging and menus (File's popup, its submenu
+    /// More, the tracked popup and its submenu Beta).
+    round: bool,
+    file: u32,
+    sub: u32,
+    ctx_menu: u32,
+    ctx_sub: u32,
+    /// Its `press_wp` (WM_SYSCOMMAND sent from WM_LBUTTONDOWN, lParam
+    /// `press_lp`) and `hover_wp` (from WM_NCMOUSEMOVE over the bar), once.
+    press_wp: u32,
+    press_lp: u32,
+    hover_wp: u32,
+    /// A press held: the milliseconds the button stays down (a host is
+    /// attached meanwhile and the clock passes), then the input that
+    /// follows.
+    hold: Option<(u64, Vec<RawInput>)>,
 }
 
 fn msg_name(m: u32) -> Option<&'static str> {
@@ -64,6 +87,8 @@ fn msg_name(m: u32) -> Option<&'static str> {
         WM_CONTEXTMENU => "WM_CONTEXTMENU",
         WM_UNINITMENUPOPUP => "WM_UNINITMENUPOPUP",
         WM_CANCELMODE => "WM_CANCELMODE",
+        WM_MENUSELECT => "WM_MENUSELECT",
+        WM_COMMAND => "WM_COMMAND",
         _ => return None,
     })
 }
@@ -75,6 +100,10 @@ impl Probe<'_> {
             0 => "0",
             m if m == self.bar => "bar",
             m if m == sys => "sys",
+            m if self.round && m == self.file => "file",
+            m if self.round && m == self.sub => "sub",
+            m if self.round && m == self.ctx_menu => "ctx",
+            m if self.round && m == self.ctx_sub => "ctxsub",
             _ => "other",
         }
     }
@@ -82,7 +111,12 @@ impl Probe<'_> {
     /// The probe's `log_msg` (without the (+x,+y) of a point).
     fn log(&mut self, msg: u32, wparam: u32, lparam: u32) {
         let Some(name) = msg_name(msg).filter(|_| self.logging) else { return };
+        if !self.round && (msg == WM_MENUSELECT || msg == WM_COMMAND) {
+            return;
+        }
         let rest = match msg {
+            WM_UNINITMENUPOPUP if self.round => format!(" {} {lparam:x}", self.menu_name(wparam)),
+            WM_MENUSELECT => format!(" {:x} {:x} {}", wparam & 0xFFFF, wparam >> 16, self.menu_name(lparam)),
             WM_INITMENU | WM_UNINITMENUPOPUP => format!(" {}", self.menu_name(wparam)),
             WM_INITMENUPOPUP => format!(" {} {} {}", self.menu_name(wparam), lparam & 0xFFFF, lparam >> 16),
             WM_MOVING | WM_SIZING => {
@@ -115,6 +149,23 @@ impl GuestMemory for Probe<'_> {
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
         self.memory.write_u32(va, value)
     }
+    fn has_host(&self) -> bool {
+        self.hold.is_some()
+    }
+    /// A held press: 10 ms go by each time a loop waits, then the input
+    /// after the hold comes.
+    fn pump(&mut self, _block: bool) {
+        let Some((left, _)) = self.hold.as_mut() else { return };
+        let step = (*left).min(10);
+        crate::win32::clock::pass(step);
+        *left -= step;
+        if *left == 0 {
+            let (_, rest) = self.hold.take().unwrap();
+            for event in rest {
+                self.ctx.shared.borrow_mut().gui.push_input(event);
+            }
+        }
+    }
     fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
         assert_eq!(func, PROC);
         let ctx = self.ctx;
@@ -133,6 +184,22 @@ impl GuestMemory for Probe<'_> {
             } else {
                 send(ctx, self, hwnd, WM_NCLBUTTONDOWN, HTCAPTION as u32, 0);
             }
+            self.depth -= 1;
+            0
+        } else if msg == WM_LBUTTONDOWN && self.press_wp != 0 {
+            let (w, l) = (core::mem::take(&mut self.press_wp), self.press_lp);
+            self.depth += 1;
+            send(ctx, self, hwnd, WM_SYSCOMMAND, w, l);
+            self.depth -= 1;
+            0
+        } else if msg == WM_NCMOUSEMOVE && self.hover_wp != 0 && wparam == HTMENU as u32 {
+            let w = core::mem::take(&mut self.hover_wp);
+            if self.logging {
+                let held = ctx.shared.borrow().gui.keys[0x01] & 0x80 != 0;
+                self.lines.push(format!("hover {} WM_NCMOUSEMOVE HTMENU, button {}", self.depth, if held { "held" } else { "up" }));
+            }
+            self.depth += 1;
+            send(ctx, self, hwnd, WM_SYSCOMMAND, w, lparam);
             self.depth -= 1;
             0
         } else {
@@ -160,11 +227,12 @@ fn context() -> ApiContext {
 }
 
 fn probe(ctx: &ApiContext) -> Probe<'_> {
-    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000 };
+    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000, round: false, file: 0, sub: 0, ctx_menu: 0, ctx_sub: 0, press_wp: 0, press_lp: 0, hover_wp: 0, hold: None };
     let call = |p: &mut Probe, name: &str, args: &[u32]| crate::win32::menu::dispatch(ctx, p, name, args, args.len()).unwrap().value;
     let bar = call(&mut p, "CreateMenu", &[]);
     p.bar = bar;
     let file = call(&mut p, "CreatePopupMenu", &[]);
+    p.file = file;
     let open = p.cstr("&Open");
     call(&mut p, "AppendMenuA", &[file, 0, 101, open]);
     let label = p.cstr("&File");
@@ -193,10 +261,12 @@ fn point_of(line: &str) -> Option<&str> {
     line[..at].rsplit(' ').next()
 }
 
-fn kept_steps() -> Vec<Step> {
+/// The steps of a kept output. (TrackPopupMenu's answer is not compared:
+/// Windows says 1 for a menu cancelled too, OTW 0, #1639.)
+fn kept_steps(kept: &str) -> Vec<Step> {
     let mut out: Vec<Step> = Vec::new();
     let (mut press, mut release) = (None::<String>, None::<String>);
-    for line in KEPT.lines() {
+    for line in kept.lines() {
         if let Some(name) = line.strip_prefix("step ") {
             out.push(Step { name: name.to_string(), lines: Vec::new() });
             (press, release) = (None, None);
@@ -204,7 +274,7 @@ fn kept_steps() -> Vec<Step> {
         }
         let Some(step) = out.last_mut() else { continue };
         let Some(rest) = line.strip_prefix("  ") else { continue };
-        if rest.starts_with("rect ") || rest.starts_with("SendMessage returned") {
+        if rest.starts_with("rect ") || rest.starts_with("SendMessage returned") || rest.starts_with("TrackPopupMenu returned") {
             continue;
         }
         let mut text = rest.to_string();
@@ -403,6 +473,14 @@ fn do_step(p: &mut Probe, name: &str) -> Vec<String> {
     }
     p.logging = false;
     p.trick = 0;
+    finish(p, press, release, true)
+}
+
+/// The lines the step logged, its points named as the kept ones (the
+/// press "P", the release or other point "R"), then the window's place
+/// (`after`).
+fn finish(p: &mut Probe, press: (i32, i32), release: Option<(i32, i32)>, after: bool) -> Vec<String> {
+    let ctx = p.ctx;
     let (x, y, w, h, zoomed, iconic) = ctx.shared.borrow().gui.window(p.win).map(|w| (w.x, w.y, w.width, w.height, w.maximized, w.minimized)).unwrap();
     let (press, release) = (hex(press.0, press.1), release.map(|(x, y)| hex(x, y)));
     let mut lines: Vec<String> = core::mem::take(&mut p.lines)
@@ -426,27 +504,22 @@ fn do_step(p: &mut Probe, name: &str) -> Vec<String> {
             format!("{} {named}", words[..4].join(" "))
         })
         .collect();
-    lines.push(normal(&format!("after: {},{},{},{} zoomed {} iconic {}", x, y, x + w, y + h, zoomed as u32, iconic as u32)));
+    if after {
+        lines.push(normal(&format!("after: {},{},{},{} zoomed {} iconic {}", x, y, x + w, y + h, zoomed as u32, iconic as u32)));
+    }
     lines
-}
-
-/// A line compared: not WM_UNINITMENUPOPUP, which OTW does not send
-/// (#1615).
-fn compared(line: &String) -> bool {
-    !line.contains("WM_UNINITMENUPOPUP")
 }
 
 #[test]
 fn frame_clicks_are_windows() {
     let ctx = context();
     let mut p = probe(&ctx);
-    let all = kept_steps();
+    let all = kept_steps(KEPT);
     let mut differ = Vec::new();
     for step in &all {
-        let ours: Vec<String> = do_step(&mut p, &step.name).into_iter().filter(compared).collect();
-        let kept: Vec<String> = step.lines.iter().filter(|l| compared(l)).cloned().collect();
-        if ours != kept {
-            differ.push(format!("step {}:\n  Windows:\n    {}\n  OTW:\n    {}", step.name, kept.join("\n    "), ours.join("\n    ")));
+        let ours = do_step(&mut p, &step.name);
+        if ours != step.lines {
+            differ.push(format!("step {}:\n  Windows:\n    {}\n  OTW:\n    {}", step.name, step.lines.join("\n    "), ours.join("\n    ")));
         }
     }
     assert!(differ.is_empty(), "{} of {} steps differ:\n{}", differ.len(), all.len(), differ.join("\n"));
@@ -478,4 +551,202 @@ fn sc_move_sent_with_lparam_0_moves_by_the_pointer() {
     let lines = do_step(&mut p, "client pressed: SC_MOVE | HTCAPTION sent, lParam 0, dragged +30,+20");
     assert!(lines.contains(&"msg 2 WM_ENTERSIZEMOVE 0 0".to_string()), "{lines:?}");
     assert_eq!(lines.last().unwrap(), "after: 130,120,530,420 zoomed 0 iconic 0");
+}
+
+// ── Round r1615 (#1615, #1616, #1617) ───────────────────────────────────
+
+/// The round's menus: File gets "&More" with "&Deep" (103) under it; the
+/// tracked popup is "&Alpha" (201) and "&Beta" with "&Gamma" (203).
+fn round(p: &mut Probe) {
+    let ctx = p.ctx;
+    p.round = true;
+    let call = |p: &mut Probe, name: &str, args: &[u32]| crate::win32::menu::dispatch(ctx, p, name, args, args.len()).unwrap().value;
+    let sub = call(p, "CreatePopupMenu", &[]);
+    let deep = p.cstr("&Deep");
+    call(p, "AppendMenuA", &[sub, 0, 103, deep]);
+    let more = p.cstr("&More");
+    let file = p.file;
+    call(p, "AppendMenuA", &[file, 0x10, sub, more]);
+    let ctx_menu = call(p, "CreatePopupMenu", &[]);
+    let ctx_sub = call(p, "CreatePopupMenu", &[]);
+    let gamma = p.cstr("&Gamma");
+    call(p, "AppendMenuA", &[ctx_sub, 0, 203, gamma]);
+    let alpha = p.cstr("&Alpha");
+    call(p, "AppendMenuA", &[ctx_menu, 0, 201, alpha]);
+    let beta = p.cstr("&Beta");
+    call(p, "AppendMenuA", &[ctx_menu, 0x10, ctx_sub, beta]);
+    (p.sub, p.ctx_menu, p.ctx_sub) = (sub, ctx_menu, ctx_sub);
+}
+
+const VK_RETURN: u32 = 0x0D;
+const VK_MENU: u32 = 0x12;
+const VK_ESCAPE: u32 = 0x1B;
+const VK_LEFT: u32 = 0x25;
+const VK_RIGHT: u32 = 0x27;
+const VK_DOWN: u32 = 0x28;
+
+fn keys(vks: &[u32]) -> Vec<RawInput> {
+    vks.iter().flat_map(|&vk| [true, false].map(|down| RawInput::Key { vk, down, ch: None, origin: None, given: None })).collect()
+}
+
+fn press_release(x: i32, y: i32) -> Vec<RawInput> {
+    vec![RawInput::Move { x, y }, RawInput::Button { x, y, button: 0, down: true }, RawInput::Button { x, y, button: 0, down: false }]
+}
+
+/// "+1,+0, +2,+0" as moves.
+fn moves_of(text: &str) -> Vec<(i32, i32)> {
+    text.split(", ").map(|pair| pair.split_once(',').map(|(x, y)| (x.parse().unwrap(), y.parse().unwrap())).unwrap()).collect()
+}
+
+/// Do a step of the round; OTW's lines.
+fn do_round_step(p: &mut Probe, name: &str) -> Vec<String> {
+    let ctx = p.ctx;
+    p.eat = false;
+    begin(p, false);
+    let at = parts(p);
+    let item = crate::win32::menu::bar_rects(&ctx.shared.borrow(), p.win)[0];
+    let (wx, wy, ww, wh) = ctx.shared.borrow().gui.window(p.win).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
+    let part = name.split_once(": ").unwrap().1;
+    let file = || press_release(at.item0.0, at.item0.1);
+    let with = |mut a: Vec<RawInput>, b: Vec<RawInput>| {
+        a.extend(b);
+        a
+    };
+    let (mut press, mut release) = (at.item0, None);
+    let mut tracked = None;
+    let mut sent = None;
+    let mut hold = None;
+    let events = match part {
+        "File clicked, Escape twice" => with(file(), keys(&[VK_ESCAPE, VK_ESCAPE])),
+        // (Open: the popup's first item, just under the bar's.)
+        "File clicked, Open clicked" => with(with(file(), press_release(item.left + 20, item.bottom + 10)), keys(&[VK_ESCAPE])),
+        "File clicked, More opened by keys, Escape three times" => with(file(), keys(&[VK_DOWN, VK_DOWN, VK_RIGHT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE])),
+        "File clicked, More opened by keys, Left, Escape twice" => with(file(), keys(&[VK_DOWN, VK_DOWN, VK_RIGHT, VK_LEFT, VK_ESCAPE, VK_ESCAPE])),
+        "File clicked, More opened by keys, Alt" => with(file(), keys(&[VK_DOWN, VK_DOWN, VK_RIGHT, VK_MENU])),
+        "File clicked, More opened by keys, Deep chosen by Enter" => with(file(), keys(&[VK_DOWN, VK_DOWN, VK_RIGHT, VK_RETURN])),
+        "File clicked, Right three times, Escape three times" => with(file(), keys(&[VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE])),
+        "File clicked, then the client area clicked" => with(with(file(), press_release(wx + ww - 40, wy + wh - 40)), keys(&[VK_ESCAPE])),
+        "TrackPopupMenu, the caption clicked" => {
+            tracked = Some(0);
+            press = (wx + 60, wy + 15);
+            with(press_release(press.0, press.1), keys(&[VK_ESCAPE]))
+        }
+        t if t.starts_with("TrackPopupMenu") => {
+            let flags = if t.contains("TPM_RETURNCMD") { 0x100 } else if t.contains("TPM_NONOTIFY") { 0x80 } else { 0 };
+            tracked = Some(flags);
+            match t.split_once(", ").unwrap().1 {
+                "Escape" => keys(&[VK_ESCAPE]),
+                "Beta opened by keys, Escape twice" => keys(&[VK_DOWN, VK_DOWN, VK_RIGHT, VK_ESCAPE, VK_ESCAPE]),
+                "Beta opened by keys, Gamma chosen by Enter" => keys(&[VK_DOWN, VK_DOWN, VK_RIGHT, VK_RETURN]),
+                "Alpha chosen by Enter" => keys(&[VK_DOWN, VK_RETURN]),
+                other => panic!("a step not done here: {other}"),
+            }
+        }
+        c if c.starts_with("caption ") => {
+            let rest = &c["caption ".len()..];
+            let (held, moved) = match rest.strip_prefix("held ") {
+                Some(held) => {
+                    let (ms, moved) = held.split_once(" ms").unwrap();
+                    (Some(ms.parse::<u64>().unwrap()), moved.strip_prefix(", moved ").map(moves_of).unwrap_or_default())
+                }
+                None => (None, moves_of(rest.strip_prefix("moved ").unwrap())),
+            };
+            let (x, y) = at.caption;
+            press = at.caption;
+            let mut after: Vec<RawInput> = moved.iter().map(|&(dx, dy)| RawInput::Move { x: x + dx, y: y + dy }).collect();
+            let (ux, uy) = moved.last().map_or((x, y), |&(dx, dy)| (x + dx, y + dy));
+            after.push(RawInput::Button { x: ux, y: uy, button: 0, down: false });
+            let start = vec![RawInput::Move { x, y }, RawInput::Button { x, y, button: 0, down: true }];
+            match held {
+                // (The probe's press lasts 150 ms more: the helper's
+                // pause after it.)
+                Some(ms) => {
+                    hold = Some((ms + 150, after));
+                    start
+                }
+                None => with(start, after),
+            }
+        }
+        c if c.starts_with("client pressed: ") => {
+            let wparam = u32::from_str_radix(&c["client pressed: F".len()..][..3], 16).unwrap() | 0xF000;
+            p.press_wp = wparam;
+            release = c.ends_with("item 0").then_some(at.item0);
+            p.press_lp = release.map_or(0, |(x, y)| make_long(x, y));
+            press = at.client;
+            let (x, y) = at.client;
+            with(vec![RawInput::Move { x, y }, RawInput::Button { x, y, button: 0, down: true }, RawInput::Button { x, y, button: 0, down: false }], keys(&[VK_ESCAPE, VK_ESCAPE]))
+        }
+        c if c.starts_with("bar hovered, ") => {
+            p.hover_wp = u32::from_str_radix(&c[c.find(": F").unwrap() + 3..][..3], 16).unwrap() | 0xF000;
+            release = Some(at.item0);
+            press = at.client;
+            let (x, y) = at.client;
+            let (ix, iy) = at.item0;
+            let mut events = vec![RawInput::Move { x, y }];
+            if c.contains("button held") {
+                events.extend([RawInput::Button { x, y, button: 0, down: true }, RawInput::Move { x: ix, y: iy }, RawInput::Button { x: ix, y: iy, button: 0, down: false }]);
+            } else {
+                events.push(RawInput::Move { x: ix, y: iy });
+            }
+            with(events, keys(&[VK_ESCAPE, VK_ESCAPE]))
+        }
+        c if c.starts_with("button up, ") => {
+            let wparam = u32::from_str_radix(&c[c.find(": F").unwrap() + 3..][..3], 16).unwrap() | 0xF000;
+            let pointer = if c.contains("in the client") { at.client } else if c.contains("on item 0") { at.item0 } else { at.icon };
+            ctx.shared.borrow_mut().gui.cursor = pointer;
+            press = (0, 0);
+            release = c.ends_with("item 0").then_some(at.item0);
+            sent = Some((wparam, release.map_or(0, |(x, y)| make_long(x, y))));
+            keys(&[VK_ESCAPE, VK_ESCAPE])
+        }
+        other => panic!("a step not done here: {other}"),
+    };
+    p.lines.clear();
+    p.logging = true;
+    let win = p.win;
+    if tracked.is_some() || sent.is_some() {
+        for event in events {
+            ctx.shared.borrow_mut().gui.push_input(event);
+        }
+        p.depth = 1;
+        if let Some(flags) = tracked {
+            let (x, y) = at.client;
+            let menu = p.ctx_menu;
+            crate::win32::menu::dispatch(ctx, p, "TrackPopupMenu", &[menu, flags, x as u32, y as u32, 0, win, 0], 7);
+        } else if let Some((wparam, lparam)) = sent {
+            send(ctx, p, win, WM_SYSCOMMAND, wparam, lparam);
+        }
+        p.depth = 0;
+        deliver(p, Vec::new());
+    } else {
+        p.hold = hold;
+        deliver(p, events);
+        assert!(p.hold.is_none(), "{name}: the hold not over");
+    }
+    p.logging = false;
+    (p.press_wp, p.hover_wp) = (0, 0);
+    // (The system menu's place in the bar: Windows names a menu of its
+    // own in WM_MENUSELECT, not GetSystemMenu's, which OTW names,
+    // #1640.)
+    finish(p, press, release, tracked.is_none()).into_iter().map(|line| line.replace("WM_MENUSELECT 0 2090 sys", "WM_MENUSELECT 0 2090 other")).collect()
+}
+
+/// Round r1615 replayed: menus closing (#1615), the caption pressed and
+/// moved a little or held (#1616), SC_MOUSEMENU sent with the button
+/// held or up (#1617), each step as Windows.
+#[test]
+fn round_r1615_is_windows() {
+    let ctx = context();
+    let mut p = probe(&ctx);
+    round(&mut p);
+    let all = kept_steps(KEPT_R1615);
+    let mut differ = Vec::new();
+    for step in &all {
+        let ours = do_round_step(&mut p, &step.name);
+        if ours != step.lines {
+            differ.push(format!("step {}:\n  Windows:\n    {}\n  OTW:\n    {}", step.name, step.lines.join("\n    "), ours.join("\n    ")));
+        }
+    }
+    assert!(differ.is_empty(), "{} of {} steps differ:\n{}", differ.len(), all.len(), differ.join("\n"));
+    assert_eq!(all.len(), 59);
 }

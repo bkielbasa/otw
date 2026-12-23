@@ -1,9 +1,10 @@
 ---
 program: ncmouse1600.c
-issues: [1600]
-prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle"
+issues: [1600, 1615, 1616, 1617]
+prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1615-windows.txt
 ---
 
 # ncmouse1600: `ncmouse1600.c`
@@ -43,6 +44,45 @@ and 51301121610 (kept), 2026-12-23. What it settled:
   run the move loop from where the pointer is: dragged +30,+20, the
   window moves +30,+20.
 - Sent by the program with the button up, SC_MOUSEMENU (F090, F093,
-  F095, with lParam 0 or a point on the bar) gives WM_ENTERMENULOOP,
-  WM_EXITMENULOOP, WM_EXITMENULOOP and opens nothing; SC_KEYMENU 0
-  selects the bar; SC_CLOSE | 3 is WM_CLOSE, SC_MAXIMIZE | 2 maximizes.
+  F095, with lParam 0 or a point +54,+60 from the window's corner, in
+  the client area: the probe found "item 0" before the window was put
+  back) gives WM_ENTERMENULOOP, WM_EXITMENULOOP, WM_EXITMENULOOP and
+  opens nothing; SC_KEYMENU 0 selects the bar; SC_CLOSE | 3 is WM_CLOSE,
+  SC_MAXIMIZE | 2 maximizes.
+
+## Round r1615 (#1615, #1616, #1617)
+
+`ncmouse1600.exe r1615` (workflow copy with that argument on branch
+`ci-1615`): the File popup gets a submenu (More > Deep), a tracked popup
+(Alpha, Beta > Gamma); WM_MENUSELECT, WM_COMMAND and
+WM_UNINITMENUPOPUP's lParam are logged too. Runs 51314453484 (its
+#1617 points were in the client area, found before the window was put
+back) and 51315190811 (kept), 2026-12-23, Server 2025 and 2022 the
+same. What it settled:
+
+- WM_UNINITMENUPOPUP (wParam the menu, lParam 0, the system menu
+  0x20000000: MF_SYSMENU in the high word) as each popup closes, the
+  innermost first: a submenu by Escape or Left, then WM_MENUSELECT of
+  its item in the popup it came from; a bar's popup by Escape or a move
+  along the bar, then WM_MENUSELECT of its bar item again ("0 90 bar",
+  "0 2090" for the system menu's place); at the loop's end (Alt, an item
+  chosen, a click elsewhere) all of them with nothing between, then
+  WM_CAPTURECHANGED, WM_MENUSELECT 0 FFFF 0, WM_EXITMENULOOP, then the
+  posted WM_COMMAND. TrackPopupMenu's own popup is told after
+  WM_CAPTURECHANGED (its submenus before); WM_EXITMENULOOP has wParam
+  1; with TPM_NONOTIFY only WM_CAPTURECHANGED and the closing
+  WM_MENUSELECT. TrackPopupMenu returns 1 for a cancelled menu too.
+- A caption press is a move only once the pointer goes 4 pixels
+  (SM_CXDRAG, SM_CYDRAG) either way: 1 to 3, -3,-3 and +2,+2 start
+  nothing (WM_CAPTURECHANGED alone), 4 to 6 do, the first WM_MOVING by
+  all of it; or once it is held still 550 ms (450 ms is a click): then
+  WM_ENTERSIZEMOVE, no WM_MOVING, and at the release WM_CAPTURECHANGED
+  and WM_EXITSIZEMOVE.
+- SC_MOUSEMENU (F090, F093, F095) with the button up, wherever the
+  pointer is (client area, bar item, icon) and whatever lParam:
+  WM_ENTERMENULOOP, WM_EXITMENULOOP, WM_MENUSELECT 0 FFFF 0,
+  WM_EXITMENULOOP. With the button held: lParam's point on a bar item
+  tracks the bar from it (F090 as F095), the pointer in the client area
+  aside; lParam 0 (or off the bar) WM_ENTERMENULOOP, WM_INITMENU of the
+  bar, WM_CAPTURECHANGED, WM_MENUSELECT 0 FFFF 0, WM_EXITMENULOOP, the
+  release then the window's WM_LBUTTONUP.

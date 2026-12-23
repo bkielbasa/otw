@@ -15,7 +15,16 @@
  * No manifest. Each step prints `step NAME`, the window's rectangle,
  * then the window's messages ("msg DEPTH MESSAGE wParam lParam", screen
  * points also as +x,+y from the window's top-left corner; `ret DEPTH
- * WM_SYSCOMMAND result`), then `after: RECT zoomed iconic`. */
+ * WM_SYSCOMMAND result`), then `after: RECT zoomed iconic`.
+ *
+ *   ncmouse1600.exe r1615 > ncmouse1600-r1615.txt
+ *
+ * Round r1615 (#1615, #1616, #1617) instead: menus closing (the bar's
+ * File popup with a submenu, the system menu, TrackPopupMenu), with
+ * WM_MENUSELECT, WM_COMMAND and WM_UNINITMENUPOPUP's lParam logged too;
+ * the caption pressed and moved by 1 to 6 pixels, or held; SC_MOUSEMENU
+ * sent with the button held (from WM_LBUTTONDOWN) and from
+ * WM_NCMOUSEMOVE over the bar, the button up or held. */
 #define _CRT_SECURE_NO_WARNINGS
 #define UNICODE
 #define _UNICODE
@@ -29,6 +38,12 @@ static HWND win;
 static HMENU bar, sysm;
 static int depth, logging, eat, trick, trick_nc, maxed;
 static RECT start;
+/* Round r1615: its menus; WM_SYSCOMMAND sent from WM_LBUTTONDOWN
+ * (press_wp) or from WM_NCMOUSEMOVE over the bar (hover_wp), once. */
+static int r1615;
+static HMENU filem, subm, ctxm, ctxsub;
+static WPARAM press_wp, hover_wp;
+static LPARAM press_lp;
 
 static void spin(int ms) {
     DWORD end = GetTickCount() + ms;
@@ -52,7 +67,7 @@ static const char *msg_name(UINT m) {
     N(WM_LBUTTONDBLCLK) N(WM_SYSCOMMAND) N(WM_ENTERMENULOOP) N(WM_EXITMENULOOP) N(WM_INITMENU)
     N(WM_INITMENUPOPUP) N(WM_ENTERSIZEMOVE) N(WM_EXITSIZEMOVE) N(WM_CLOSE) N(WM_CAPTURECHANGED)
     N(WM_MOVING) N(WM_SIZING) N(WM_CONTEXTMENU) N(WM_NCRBUTTONDOWN) N(WM_NCRBUTTONUP)
-    N(WM_MENUSELECT) N(WM_UNINITMENUPOPUP) N(WM_CANCELMODE)
+    N(WM_MENUSELECT) N(WM_UNINITMENUPOPUP) N(WM_CANCELMODE) N(WM_COMMAND)
 #undef N
     }
     sprintf(buf, "%04X", m);
@@ -67,6 +82,8 @@ static int logged(UINT m) {
     case WM_EXITSIZEMOVE: case WM_CLOSE: case WM_CAPTURECHANGED: case WM_MOVING: case WM_SIZING:
     case WM_CONTEXTMENU: case WM_UNINITMENUPOPUP: case WM_CANCELMODE:
         return 1;
+    case WM_MENUSELECT: case WM_COMMAND:
+        return r1615;
     }
     return 0;
 }
@@ -78,6 +95,14 @@ static const char *menu_name(HMENU m) {
         return "bar";
     if (m == sysm)
         return "sys";
+    if (r1615 && m == filem)
+        return "file";
+    if (r1615 && m == subm)
+        return "sub";
+    if (r1615 && m == ctxm)
+        return "ctx";
+    if (r1615 && m == ctxsub)
+        return "ctxsub";
     return "other";
 }
 
@@ -86,8 +111,16 @@ static void log_msg(UINT m, WPARAM wp, LPARAM lp) {
         return;
     printf("  msg %d %s", depth, msg_name(m));
     switch (m) {
-    case WM_INITMENU: case WM_UNINITMENUPOPUP:
+    case WM_UNINITMENUPOPUP:
         printf(" %s", menu_name((HMENU)wp));
+        if (r1615)
+            printf(" %Ix", (size_t)lp);
+        break;
+    case WM_INITMENU:
+        printf(" %s", menu_name((HMENU)wp));
+        break;
+    case WM_MENUSELECT:
+        printf(" %x %x %s", LOWORD(wp), HIWORD(wp), menu_name((HMENU)lp));
         break;
     case WM_INITMENUPOPUP:
         printf(" %s %d %d", menu_name((HMENU)wp), LOWORD(lp), HIWORD(lp));
@@ -127,6 +160,22 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             r = SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
         depth--;
         r = 0;
+    } else if (msg == WM_LBUTTONDOWN && press_wp) {
+        WPARAM w = press_wp;
+        press_wp = 0;
+        depth++;
+        SendMessageW(hwnd, WM_SYSCOMMAND, w, press_lp);
+        depth--;
+        r = 0;
+    } else if (msg == WM_NCMOUSEMOVE && hover_wp && wp == HTMENU) {
+        WPARAM w = hover_wp;
+        hover_wp = 0;
+        if (logging)
+            printf("  hover %d WM_NCMOUSEMOVE HTMENU, button %s\n", depth, GetKeyState(VK_LBUTTON) < 0 ? "held" : "up");
+        depth++;
+        SendMessageW(hwnd, WM_SYSCOMMAND, w, lp);
+        depth--;
+        r = 0;
     } else {
         depth++;
         r = DefWindowProcW(hwnd, msg, wp, lp);
@@ -142,7 +191,7 @@ enum { OP_MOVE, OP_DOWN, OP_UP, OP_KEY, OP_WAIT };
 typedef struct {
     int op, x, y;
 } Op;
-static Op ops[16];
+static Op ops[32];
 static int nops;
 
 static void add(int op, int x, int y) {
@@ -275,7 +324,7 @@ static void sent(const char *name, WPARAM wp, int x, int y) {
 
 static DWORD WINAPI watchdog(void *unused) {
     (void)unused;
-    Sleep(150000);
+    Sleep(300000);
     printf("watchdog\n");
     fflush(stdout);
     ExitProcess(3);
@@ -339,7 +388,279 @@ static void parts(const char *pass) {
 #undef BTN
 }
 
-int main(void) {
+/* Round r1615: TrackPopupMenu(ctx) at a point while the helper's script
+ * runs (the steps begin() and add() first). */
+static void tracked(UINT flags, int x, int y) {
+    logging = 1;
+    HANDLE t = CreateThread(0, 0, helper, 0, 0, 0);
+    depth++;
+    BOOL r = TrackPopupMenu(ctxm, flags, x, y, 0, win, 0);
+    depth--;
+    printf("  TrackPopupMenu returned %d\n", r);
+    while (WaitForSingleObject(t, 0) != WAIT_OBJECT_0)
+        spin(20);
+    CloseHandle(t);
+    spin(300);
+    logging = 0;
+}
+
+/* Round r1615: the File popup clicked open, then keys. */
+static void file_then(const char *name, const int *keys, int n) {
+    RECT item;
+    begin(name);
+    GetMenuItemRect(win, bar, 0, &item);
+    add(OP_MOVE, (item.left + item.right) / 2, (item.top + item.bottom) / 2);
+    add(OP_DOWN, 0, 0);
+    add(OP_UP, 0, 0);
+    for (int i = 0; i < n; i++)
+        add(OP_KEY, keys[i], 0);
+    run();
+}
+
+/* Round r1615: a press on the caption, moves by (dx, dy) each (none:
+ * held `hold` ms), a release. */
+static void caption_moves(const char *name, int x, int y, const int *d, int n, int hold) {
+    begin(name);
+    add(OP_MOVE, x, y);
+    add(OP_DOWN, 0, 0);
+    if (hold)
+        add(OP_WAIT, hold, 0);
+    for (int i = 0; i < n; i++)
+        add(OP_MOVE, x + d[2 * i], y + d[2 * i + 1]);
+    add(OP_UP, 0, 0);
+    run();
+}
+
+static void round1615(void) {
+    char s[96];
+    r1615 = 1;
+    printf("SM_CXDRAG %d SM_CYDRAG %d\n", GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG));
+    /* File: Open, More > (Deep). */
+    subm = CreatePopupMenu();
+    AppendMenuW(subm, MF_STRING, 103, L"&Deep");
+    AppendMenuW(filem, MF_POPUP, (UINT_PTR)subm, L"&More");
+    DrawMenuBar(win);
+    ctxm = CreatePopupMenu();
+    ctxsub = CreatePopupMenu();
+    AppendMenuW(ctxsub, MF_STRING, 203, L"&Gamma");
+    AppendMenuW(ctxm, MF_STRING, 201, L"&Alpha");
+    AppendMenuW(ctxm, MF_POPUP, (UINT_PTR)ctxsub, L"&Beta");
+
+    /* #1615: menus closing. */
+    {
+        int k[] = {VK_ESCAPE, VK_ESCAPE};
+        file_then("1615: File clicked, Escape twice", k, 2);
+    }
+    {
+        RECT open;
+        begin("1615: File clicked, Open clicked");
+        RECT item;
+        GetMenuItemRect(win, bar, 0, &item);
+        add(OP_MOVE, (item.left + item.right) / 2, (item.top + item.bottom) / 2);
+        add(OP_DOWN, 0, 0);
+        add(OP_UP, 0, 0);
+        /* Open is the popup's first item, just under the bar item. */
+        open.left = item.left + 20;
+        open.top = item.bottom + 10;
+        add(OP_MOVE, open.left, open.top);
+        add(OP_DOWN, 0, 0);
+        add(OP_UP, 0, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        run();
+    }
+    {
+        int k[] = {VK_DOWN, VK_DOWN, VK_RIGHT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE};
+        file_then("1615: File clicked, More opened by keys, Escape three times", k, 6);
+    }
+    {
+        int k[] = {VK_DOWN, VK_DOWN, VK_RIGHT, VK_LEFT, VK_ESCAPE, VK_ESCAPE};
+        file_then("1615: File clicked, More opened by keys, Left, Escape twice", k, 6);
+    }
+    {
+        int k[] = {VK_DOWN, VK_DOWN, VK_RIGHT, VK_MENU};
+        file_then("1615: File clicked, More opened by keys, Alt", k, 4);
+    }
+    {
+        int k[] = {VK_DOWN, VK_DOWN, VK_RIGHT, VK_RETURN};
+        file_then("1615: File clicked, More opened by keys, Deep chosen by Enter", k, 4);
+    }
+    {
+        int k[] = {VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE};
+        file_then("1615: File clicked, Right three times, Escape three times", k, 6);
+    }
+    {
+        RECT cr;
+        GetClientRect(win, &cr);
+        POINT p = {cr.right / 2, cr.bottom / 2};
+        ClientToScreen(win, &p);
+        RECT wr;
+        GetWindowRect(win, &wr);
+        begin("1615: File clicked, then the client area clicked");
+        RECT item;
+        GetMenuItemRect(win, bar, 0, &item);
+        add(OP_MOVE, (item.left + item.right) / 2, (item.top + item.bottom) / 2);
+        add(OP_DOWN, 0, 0);
+        add(OP_UP, 0, 0);
+        add(OP_MOVE, wr.right - 40, wr.bottom - 40);
+        add(OP_DOWN, 0, 0);
+        add(OP_UP, 0, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        run();
+
+        begin("1615: TrackPopupMenu, Escape");
+        add(OP_WAIT, 300, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        tracked(0, p.x, p.y);
+        begin("1615: TrackPopupMenu, Beta opened by keys, Escape twice");
+        add(OP_WAIT, 300, 0);
+        add(OP_KEY, VK_DOWN, 0);
+        add(OP_KEY, VK_DOWN, 0);
+        add(OP_KEY, VK_RIGHT, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        tracked(0, p.x, p.y);
+        begin("1615: TrackPopupMenu, Beta opened by keys, Gamma chosen by Enter");
+        add(OP_WAIT, 300, 0);
+        add(OP_KEY, VK_DOWN, 0);
+        add(OP_KEY, VK_DOWN, 0);
+        add(OP_KEY, VK_RIGHT, 0);
+        add(OP_KEY, VK_RETURN, 0);
+        tracked(0, p.x, p.y);
+        begin("1615: TrackPopupMenu TPM_RETURNCMD, Alpha chosen by Enter");
+        add(OP_WAIT, 300, 0);
+        add(OP_KEY, VK_DOWN, 0);
+        add(OP_KEY, VK_RETURN, 0);
+        tracked(TPM_RETURNCMD, p.x, p.y);
+        begin("1615: TrackPopupMenu TPM_NONOTIFY, Escape");
+        add(OP_WAIT, 300, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        tracked(TPM_NONOTIFY, p.x, p.y);
+        begin("1615: TrackPopupMenu, the caption clicked");
+        add(OP_WAIT, 300, 0);
+        add(OP_MOVE, wr.left + 60, wr.top + 15);
+        add(OP_DOWN, 0, 0);
+        add(OP_UP, 0, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        tracked(0, p.x, p.y);
+    }
+
+    /* #1616: the caption pressed and moved a little, or held. */
+    TITLEBARINFOEX tb = {sizeof tb};
+    SendMessageW(win, WM_GETTITLEBARINFOEX, 0, (LPARAM)&tb);
+    int cy = (tb.rcTitleBar.top + tb.rcTitleBar.bottom) / 2;
+    int cap_x = (tb.rcTitleBar.left + tb.rcTitleBar.right) / 2 - 40;
+    for (int i = 1; i <= 6; i++) {
+        int d[2] = {i, 0};
+        sprintf(s, "1616: caption moved +%d,+0", i);
+        caption_moves(s, cap_x, cy, d, 1, 0);
+    }
+    for (int i = 1; i <= 6; i++) {
+        int d[2] = {0, i};
+        sprintf(s, "1616: caption moved +0,+%d", i);
+        caption_moves(s, cap_x, cy, d, 1, 0);
+    }
+    {
+        int d[2] = {-3, -3};
+        caption_moves("1616: caption moved -3,-3", cap_x, cy, d, 1, 0);
+    }
+    {
+        int d[2] = {2, 2};
+        caption_moves("1616: caption moved +2,+2", cap_x, cy, d, 1, 0);
+    }
+    {
+        int d[] = {1, 0, 2, 0, 3, 0, 30, 20};
+        caption_moves("1616: caption moved +1,+0, +2,+0, +3,+0, +30,+20", cap_x, cy, d, 4, 0);
+    }
+    caption_moves("1616: caption held 1500 ms", cap_x, cy, 0, 0, 1500);
+    {
+        int d[2] = {30, 20};
+        caption_moves("1616: caption held 1500 ms, moved +30,+20", cap_x, cy, d, 1, 1500);
+    }
+
+    /* The time a still press on the caption takes to begin the loop (the
+     * press is 150 ms longer: the helper's pause after it). */
+    for (int ms = 200; ms <= 1400; ms += 100) {
+        sprintf(s, "1616: caption held %d ms", ms);
+        caption_moves(s, cap_x, cy, 0, 0, ms);
+    }
+
+    /* #1617: SC_MOUSEMENU sent with the button held. (The points of the
+     * window where each step begins: the caption steps moved it.) */
+    SetWindowPos(win, 0, 100, 100, 400, 300, SWP_NOZORDER | SWP_NOACTIVATE);
+    spin(200);
+    RECT cr, item;
+    GetClientRect(win, &cr);
+    POINT p = {cr.right / 2, cr.bottom / 2};
+    ClientToScreen(win, &p);
+    GetMenuItemRect(win, bar, 0, &item);
+    int ix = (item.left + item.right) / 2, iy = (item.top + item.bottom) / 2;
+    static const struct {
+        const char *name;
+        WPARAM wp;
+        int item;
+    } held[] = {
+        {"1617: client pressed: F090 sent, lParam 0", 0xF090, 0},
+        {"1617: client pressed: F093 sent, lParam 0", 0xF093, 0},
+        {"1617: client pressed: F095 sent, lParam item 0", 0xF095, 1},
+        {"1617: client pressed: F095 sent, lParam 0", 0xF095, 0},
+        {"1617: client pressed: F090 sent, lParam item 0", 0xF090, 1},
+    };
+    for (int i = 0; i < (int)(sizeof held / sizeof held[0]); i++) {
+        begin(held[i].name);
+        press_wp = held[i].wp;
+        press_lp = held[i].item ? MAKELPARAM(ix, iy) : 0;
+        add(OP_MOVE, p.x, p.y);
+        add(OP_DOWN, 0, 0);
+        add(OP_WAIT, 300, 0);
+        add(OP_UP, 0, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        run();
+        press_wp = 0;
+    }
+    static const struct {
+        const char *name;
+        WPARAM wp;
+        int down;
+    } hover[] = {
+        {"1617: bar hovered, button up: F095 sent, lParam the point", 0xF095, 0},
+        {"1617: bar hovered, button held from the client: F095 sent, lParam the point", 0xF095, 1},
+        {"1617: bar hovered, button up: F090 sent, lParam the point", 0xF090, 0},
+        {"1617: bar hovered, button held from the client: F090 sent, lParam the point", 0xF090, 1},
+    };
+    for (int i = 0; i < (int)(sizeof hover / sizeof hover[0]); i++) {
+        begin(hover[i].name);
+        hover_wp = hover[i].wp;
+        add(OP_MOVE, p.x, p.y);
+        if (hover[i].down)
+            add(OP_DOWN, 0, 0);
+        add(OP_MOVE, ix, iy);
+        add(OP_WAIT, 300, 0);
+        if (hover[i].down)
+            add(OP_UP, 0, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        run();
+        hover_wp = 0;
+    }
+    /* Sent with the button up, the pointer in the client area or on the
+     * bar's item 0 or the caption's icon. */
+    SendMessageW(win, WM_GETTITLEBARINFOEX, 0, (LPARAM)&tb);
+    int icon_x = tb.rcTitleBar.left - 8;
+    cy = (tb.rcTitleBar.top + tb.rcTitleBar.bottom) / 2;
+    SetCursorPos(p.x, p.y);
+    sent("1617: button up, pointer in the client: F095 sent, lParam item 0", 0xF095, ix, iy);
+    sent("1617: button up, pointer in the client: F090 sent, lParam 0", 0xF090, 0, 0);
+    SetCursorPos(ix, iy);
+    sent("1617: button up, pointer on item 0: F095 sent, lParam item 0", 0xF095, ix, iy);
+    sent("1617: button up, pointer on item 0: F095 sent, lParam 0", 0xF095, 0, 0);
+    sent("1617: button up, pointer on item 0: F090 sent, lParam 0", 0xF090, 0, 0);
+    SetCursorPos(icon_x, cy);
+    sent("1617: button up, pointer on the icon: F093 sent, lParam 0", 0xF093, 0, 0);
+    printf("done\n");
+}
+
+int main(int argc, char **argv) {
     CreateThread(0, 0, watchdog, 0, 0, 0);
     HINSTANCE inst = GetModuleHandleW(0);
     WNDCLASSW wc = {0};
@@ -350,9 +671,9 @@ int main(void) {
     wc.lpszClassName = L"ncmouse1600";
     RegisterClassW(&wc);
     bar = CreateMenu();
-    HMENU file = CreatePopupMenu();
-    AppendMenuW(file, MF_STRING, 101, L"&Open");
-    AppendMenuW(bar, MF_POPUP, (UINT_PTR)file, L"&File");
+    filem = CreatePopupMenu();
+    AppendMenuW(filem, MF_STRING, 101, L"&Open");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)filem, L"&File");
     AppendMenuW(bar, MF_STRING, 102, L"&Go");
     win = CreateWindowExW(0, L"ncmouse1600", L"N", WS_OVERLAPPEDWINDOW, 100, 100, 400, 300, 0, bar, inst, 0);
     sysm = GetSystemMenu(win, FALSE);
@@ -360,6 +681,10 @@ int main(void) {
     SetForegroundWindow(win);
     spin(300);
     printf("SM_CXDOUBLECLK %d GetDoubleClickTime %u\n", GetSystemMetrics(SM_CXDOUBLECLK), GetDoubleClickTime());
+    if (argc > 1 && !strcmp(argv[1], "r1615")) {
+        round1615();
+        return 0;
+    }
 
     parts("passed");
     eat = 1;

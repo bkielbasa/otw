@@ -38,12 +38,16 @@ const MF_SEPARATOR: u32 = 0x800;
 const MF_HILITE: u32 = 0x80;
 /// WM_MENUSELECT's flag for an item of the window menu (the system menu).
 const MF_SYSMENU: u32 = 0x2000;
+/// WM_MENUSELECT's flag for a selection the pointer made.
+const MF_MOUSESELECT: u32 = 0x8000;
 
 const WM_INITMENU: u32 = 0x0116;
 const WM_INITMENUPOPUP: u32 = 0x0117;
 const WM_MENUSELECT: u32 = 0x011F;
 const WM_ENTERMENULOOP: u32 = 0x0211;
 const WM_EXITMENULOOP: u32 = 0x0212;
+/// A popup closed (#1615): wParam its menu, lParam `uninit_lparam`.
+const WM_UNINITMENUPOPUP: u32 = 0x0125;
 
 const ITEM_HEIGHT: i32 = 18;
 const SEPARATOR_HEIGHT: i32 = 9;
