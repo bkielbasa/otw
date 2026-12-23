@@ -30,6 +30,7 @@ mod font;
 mod enum_fonts;
 mod shapes;
 pub mod strikes;
+mod aspect;
 mod text;
 mod api;
 mod objects;
@@ -49,6 +50,8 @@ mod out_precision_tests;
 mod enum_fonts_tests;
 #[cfg(test)]
 mod raster_tests;
+#[cfg(test)]
+mod aspect_tests;
 #[cfg(test)]
 mod stretch_tests;
 #[cfg(test)]

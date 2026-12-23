@@ -521,7 +521,12 @@ fn style_metrics(ctx: &ApiContext, family: &EnumFamily, style: &EnumStyle) -> St
         // A raster font's size: OTW's bitmap face of that cell.
         let mut lf = enum_logfont(&family.lookup, height, width, style.weight, false, style.charsets[0]);
         lf.out_precision = 1;
-        let tm = super::font::textmetric_bytes(&lf);
+        let mut tm = super::font::textmetric_bytes(&lf);
+        // The size's own file's aspect, 96 or 120 (#1494).
+        let index = family.styles.iter().position(|s| core::ptr::eq(s, style)).unwrap_or(0);
+        let dpi = super::aspect::enum_dpi(&family.lookup, index);
+        tm[36..40].copy_from_slice(&dpi.to_le_bytes());
+        tm[40..44].copy_from_slice(&dpi.to_le_bytes());
         let mut tm_w = tm[..44].to_vec();
         tm_w.extend(tm[44..48].iter().flat_map(|&b| [b, 0]));
         tm_w.extend_from_slice(&tm[48..53]);

@@ -90,6 +90,12 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
     // each stretched: 8 and 15 of 7 and 14, twice 16 and 30; no other
     // face's widths change: hfont1255.c round ita1476, #1476.)
     let wider = if face.system && face.italic.is_some() { along } else { 0 };
+    // (tmDigitizedAspectX and Y: the strike's file's 96 or 120 times the
+    // stretch along and up; TrueType and unknown faces 96 96: #1494.)
+    let (aspect_x, aspect_y) = match font.stretch() {
+        Some(stretch) => super::aspect::digitized(&crate::win32::unicode::ansi_to_string(&font.face), stretch),
+        None => (96, 96),
+    };
     let mut bytes = Vec::with_capacity(56);
     for value in [
         height,
@@ -101,8 +107,8 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         device.metric_x(if face.system { SYSTEM_MAX_WIDTH * along } else { face.max_width() } + wider),
         if face.bold { 700 } else { 400 },
         device.overhang(),
-        96,
-        96,
+        aspect_x,
+        aspect_y,
     ] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
