@@ -216,6 +216,22 @@ fn connects(x64: bool) {
     close(&mut p, u);
 }
 
+/// A reused socket's connect the host found in use is tried again for a
+/// while (its old connection to the same peer still closing, #1677); any
+/// other failure, or a socket not reused, ends the ConnectEx at once.
+#[test]
+fn a_reused_sockets_connect_is_tried_again_while_its_old_connection_closes() {
+    use super::connect::{again, REUSED_WAIT};
+    const WSAEADDRINUSE: u32 = 10048;
+    const WSAECONNREFUSED: u32 = 10061;
+    assert!(again(true, Some(WSAEADDRINUSE), Duration::ZERO));
+    assert!(again(true, Some(WSAEADDRINUSE), REUSED_WAIT - Duration::from_millis(1)));
+    assert!(!again(true, Some(WSAEADDRINUSE), REUSED_WAIT));
+    assert!(!again(false, Some(WSAEADDRINUSE), Duration::ZERO));
+    assert!(!again(true, Some(WSAECONNREFUSED), Duration::ZERO));
+    assert!(!again(true, None, Duration::ZERO));
+}
+
 #[test]
 fn connectex_and_disconnectex_end_as_on_windows_32() {
     if outbound_sockets_permitted() {

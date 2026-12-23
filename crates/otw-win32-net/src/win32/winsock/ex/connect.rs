@@ -36,6 +36,21 @@ const TF_REUSE_SOCKET: u32 = 0x02;
 /// on loopback takes seconds).
 const ANSWER: Duration = Duration::from_millis(20);
 
+/// How long a ConnectEx of a socket DisconnectEx(TF_REUSE_SOCKET) let go
+/// tries its connection again while the host says its address is in use,
+/// and how often (#1677): the host lets go of the old connection from the
+/// same port to the same peer only once the peer has acknowledged its
+/// FIN, which can come after DisconnectEx ended (macOS: the old connection
+/// still in LAST_ACK, connect EADDRINUSE). Windows connects it.
+pub(super) const REUSED_WAIT: Duration = Duration::from_millis(1000);
+const AGAIN: Duration = Duration::from_millis(2);
+
+/// Whether a ConnectEx's connection is tried again: the socket's (the
+/// connect's error, if it failed) after `waited`.
+pub(super) fn again(reused: bool, failed: Option<u32>, waited: Duration) -> bool {
+    reused && failed == Some(WSAEADDRINUSE) && waited < REUSED_WAIT
+}
+
 /// A ConnectEx under way.
 pub(in super::super) struct Connect {
     /// Refused in the call: the error, and when.
@@ -66,32 +81,40 @@ pub(super) fn connect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &
         };
         match entry.kind {
             GuestSocket::TcpStream(_) => Err(WSAEISCONN),
-            GuestSocket::TcpListener { .. } if !shared.ext.find::<Ex>().is_some_and(|ex| ex.listening.contains(&socket)) => Ok(()),
+            GuestSocket::TcpListener { .. } if !shared.ext.find::<Ex>().is_some_and(|ex| ex.listening.contains(&socket)) => Ok(false),
             // (Bound once, and DisconnectEx(TF_REUSE_SOCKET) made it free.)
-            GuestSocket::Unbound { kind: SOCK_STREAM, .. } if entry.local_addr.is_some() => Ok(()),
+            GuestSocket::Unbound { kind: SOCK_STREAM, .. } if entry.local_addr.is_some() => Ok(true),
             _ => Err(WSAEINVAL),
         }
     };
     crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
-    if let Err(code) = bound {
-        return error(ctx, code, 0, count);
-    }
+    let reused = match bound {
+        Ok(reused) => reused,
+        Err(code) => return error(ctx, code, 0, count),
+    };
     if args[2] < 16 || read_sockaddr(memory, args[1]).is_none() {
         return error(ctx, WSAEFAULT, 0, count);
     }
     // Started without waiting, the socket's own blocking mode kept.
-    let failed = {
-        let mut shared = ctx.shared.borrow_mut();
-        let entry = shared.ext.get_mut::<WinSockState>().entry(socket).unwrap();
-        let nonblocking = std::mem::replace(&mut entry.nonblocking, true);
-        let outcome = super::super::connect(&mut shared, memory, &args[..3], 0);
-        let state = shared.ext.get_mut::<WinSockState>();
-        let code = state.last_error;
-        if let Some(entry) = state.entry(socket) {
-            entry.nonblocking = nonblocking;
-            set_system_nonblocking(entry, nonblocking);
+    let since = Instant::now();
+    let failed = loop {
+        let code = {
+            let mut shared = ctx.shared.borrow_mut();
+            let entry = shared.ext.get_mut::<WinSockState>().entry(socket).unwrap();
+            let nonblocking = std::mem::replace(&mut entry.nonblocking, true);
+            let outcome = super::super::connect(&mut shared, memory, &args[..3], 0);
+            let state = shared.ext.get_mut::<WinSockState>();
+            let code = state.last_error;
+            if let Some(entry) = state.entry(socket) {
+                entry.nonblocking = nonblocking;
+                set_system_nonblocking(entry, nonblocking);
+            }
+            (outcome.value == SOCKET_ERROR && code != WSAEWOULDBLOCK).then_some(code)
+        };
+        if !again(reused, code, since.elapsed()) {
+            break code.map(|code| (code, Instant::now()));
         }
-        (outcome.value == SOCKET_ERROR && code != WSAEWOULDBLOCK).then_some((code, Instant::now()))
+        std::thread::sleep(AGAIN);
     };
     let connect = Connect { failed, data: (args[3], args[4]) };
     pends(ctx, Op { socket, overlapped, kind: Kind::Connect(connect) }, 0, count)
