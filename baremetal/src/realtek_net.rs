@@ -8,7 +8,8 @@ use alloc::vec::Vec;
 
 use crate::nic::{wait_for, Buffers, Nic, Registers};
 use crate::pci;
-use crate::realtek_ring::{self as ring, RxRing, RxSlots, Tally, BUFFER, RX_RING};
+use crate::realtek_ring::{self as ring, ChipStatus, Tally, BUFFER};
+use crate::rx_ring::{RxRing, RxSlots, RX_RING};
 
 const TX_RING: usize = 64;
 
@@ -86,11 +87,11 @@ struct Slots<'a> {
 }
 
 impl RxSlots for Slots<'_> {
-    fn opts(&self, i: usize) -> u32 {
+    fn done(&self, i: usize) -> Option<usize> {
         let opts = u32::from_le_bytes(self.ring.get(i)[0..4].try_into().unwrap());
         // The frame is read only after its descriptor said it is there.
         crate::arch::dma_rmb();
-        opts
+        ring::rx_status(opts)
     }
 
     fn frame(&self, i: usize, length: usize) -> Vec<u8> {
@@ -111,6 +112,8 @@ pub struct RealtekNet {
     send: Buffers,
     send_ring: Buffers,
     rx: RxRing,
+    /// The chip's interrupt status bits seen.
+    status: ChipStatus,
     tx_next: usize,
     tx_clean: usize,
     sent: u64,
@@ -203,6 +206,7 @@ impl RealtekNet {
             send: Buffers::new(TX_RING, BUFFER),
             send_ring: Buffers::new(TX_RING, 16),
             rx: RxRing::default(),
+            status: ChipStatus::default(),
             tx_next: 0,
             tx_clean: 0,
             sent: 0,
@@ -259,13 +263,13 @@ impl RealtekNet {
         if self.chip == Chip::Rtl8125 {
             let bits = self.regs.r32(INTR_STATUS_8125);
             if bits != 0 {
-                self.rx.stats.status(bits as u16);
+                self.status.status(bits as u16);
                 self.regs.w32(INTR_STATUS_8125, bits);
             }
         } else {
             let bits = self.regs.r16(INTR_STATUS);
             if bits != 0 && bits != 0xFFFF {
-                let clear = self.rx.stats.status(bits);
+                let clear = self.status.status(bits);
                 self.regs.w16(INTR_STATUS, clear);
             }
         }
@@ -300,7 +304,7 @@ impl Nic for RealtekNet {
 
     fn receive(&mut self) -> Option<Vec<u8>> {
         let mut slots = Slots { ring: &self.receive_ring, buffers: &self.receive };
-        let frame = self.rx.take(&mut slots, RX_RING);
+        let frame = self.rx.take(&mut slots, RX_RING, BUFFER);
         if frame.is_none() {
             // The ring drained: what the chip saw meanwhile.
             self.check_status();
@@ -350,6 +354,6 @@ impl Nic for RealtekNet {
     fn diagnostics(&mut self) -> Option<alloc::string::String> {
         self.check_status();
         let tally = self.read_tally();
-        Some(ring::describe(&self.rx.stats, tally.as_ref(), RX_RING, self.aspm))
+        Some(ring::describe(&self.rx.stats, &self.status, tally.as_ref(), RX_RING, self.aspm))
     }
 }

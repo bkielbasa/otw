@@ -3,15 +3,15 @@
 //! I217/I218/I219 in chipsets, what most Intel PCs have) and igb/igc
 //! (82575/82576, I350, I210/I211, I225/I226). One receive and one send
 //! ring of descriptors, polled; the first two take the old (legacy)
-//! descriptors, igb and igc the advanced ones.
+//! descriptors, igb and igc the advanced ones. The descriptors and the
+//! counters are in `intel_ring`, the receive ring's drain in `rx_ring`.
 
 use alloc::vec::Vec;
 
+use crate::intel_ring::{self as ring, Missed, BUFFER, DESCRIPTOR, TX_RING};
 use crate::nic::{wait_for, Buffers, Nic, Registers};
 use crate::pci;
-
-const RING: usize = 64;
-const BUFFER: usize = 2048;
+use crate::rx_ring::{RxRing, RxSlots, RX_RING};
 
 const CTRL: u32 = 0x0000;
 const STATUS: u32 = 0x0008;
@@ -104,76 +104,49 @@ pub struct IntelNet {
     receive_ring: Buffers,
     send: Buffers,
     send_ring: Buffers,
-    /// The next receive descriptor the card fills.
-    rx_next: usize,
+    rx: RxRing,
     /// The next send descriptor to fill; the oldest not yet sent.
     tx_next: usize,
     tx_clean: usize,
     rx_tail: u32,
     tx_tail: u32,
-    received: u64,
     sent: u64,
+    missed: Missed,
 }
 
 unsafe impl Send for IntelNet {}
 
-fn put64(bytes: &mut [u8], at: usize, value: u64) {
-    bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
+/// The receive ring in DMA memory, as `RxRing` drains it.
+struct Slots<'a> {
+    ring: &'a Buffers,
+    buffers: &'a Buffers,
+    regs: Registers,
+    tail: u32,
+    advanced: bool,
 }
 
-/// A legacy receive descriptor: where the frame goes.
-pub fn legacy_rx(descriptor: &mut [u8], buffer: u64) {
-    descriptor.fill(0);
-    put64(descriptor, 0, buffer);
-}
-
-/// An advanced (one buffer) receive descriptor.
-pub fn advanced_rx(descriptor: &mut [u8], buffer: u64) {
-    descriptor.fill(0);
-    put64(descriptor, 0, buffer);
-}
-
-/// A received descriptor's frame length, if the card is done with it
-/// (and it holds a whole frame without errors; Some(0) otherwise).
-pub fn rx_done(descriptor: &[u8], advanced: bool) -> Option<usize> {
-    if advanced {
-        let status = u32::from_le_bytes(descriptor[8..12].try_into().unwrap());
-        if status & 1 == 0 {
-            return None;
-        }
+impl RxSlots for Slots<'_> {
+    fn done(&self, i: usize) -> Option<usize> {
+        let length = ring::rx_length(self.ring.get(i), self.advanced)?;
+        // The frame is read only after its descriptor said it is there.
         crate::arch::dma_rmb();
-        // End of packet; errors in the top byte.
-        let good = status & 2 != 0 && status >> 20 == 0;
-        Some(if good { u16::from_le_bytes([descriptor[12], descriptor[13]]) as usize } else { 0 })
-    } else {
-        let status = descriptor[12];
-        if status & 1 == 0 {
-            return None;
-        }
-        crate::arch::dma_rmb();
-        let good = status & 2 != 0 && descriptor[13] == 0;
-        Some(if good { u16::from_le_bytes([descriptor[8], descriptor[9]]) as usize } else { 0 })
+        Some(length)
     }
-}
 
-/// A send descriptor for one whole frame, reported back when sent.
-pub fn tx_descriptor(descriptor: &mut [u8], buffer: u64, length: usize, advanced: bool) {
-    descriptor.fill(0);
-    put64(descriptor, 0, buffer);
-    if advanced {
-        // Data descriptor (3), extended; end of packet, insert checksum,
-        // report status.
-        let command = length as u32 | 3 << 20 | 1 << 29 | 1 << 24 | 1 << 25 | 1 << 27;
-        descriptor[8..12].copy_from_slice(&command.to_le_bytes());
-        descriptor[12..16].copy_from_slice(&((length as u32) << 14).to_le_bytes());
-    } else {
-        descriptor[8..10].copy_from_slice(&(length as u16).to_le_bytes());
-        descriptor[11] = 1 | 2 | 8; // end of packet, insert checksum, report status
+    fn frame(&self, i: usize, length: usize) -> Vec<u8> {
+        self.buffers.get(i)[..length].to_vec()
+    }
+
+    fn refill(&mut self, i: usize, _last: bool) {
+        ring::rx_descriptor(self.ring.get(i), self.buffers.address(i));
+        crate::arch::dma_wmb();
+        // Hand it back: the tail is the last descriptor the card may use.
+        self.regs.w32(self.tail, i as u32);
     }
 }
 
 /// Whether the card has sent what a send descriptor holds.
-pub fn tx_done(descriptor: &[u8]) -> bool {
+fn tx_done(descriptor: &[u8]) -> bool {
     if descriptor[12] & 1 != 0 {
         crate::arch::dma_rmb();
         true
@@ -245,32 +218,28 @@ impl IntelNet {
             family,
             regs,
             mac,
-            receive: Buffers::new(RING, BUFFER),
-            receive_ring: Buffers::new(RING, 16),
-            send: Buffers::new(RING, BUFFER),
-            send_ring: Buffers::new(RING, 16),
-            rx_next: 0,
+            receive: Buffers::new(RX_RING, BUFFER),
+            receive_ring: Buffers::new(RX_RING, DESCRIPTOR),
+            send: Buffers::new(TX_RING, BUFFER),
+            send_ring: Buffers::new(TX_RING, DESCRIPTOR),
+            // The card stops one short of the tail: 255 filled is full.
+            rx: RxRing::holding(RX_RING - 1),
             tx_next: 0,
             tx_clean: 0,
             rx_tail: family.queues().0 + 0x18,
             tx_tail: family.queues().1 + 0x18,
-            received: 0,
             sent: 0,
+            missed: Missed::default(),
         };
         let advanced = family.advanced();
-        for i in 0..RING {
-            let address = card.receive.address(i);
-            if advanced {
-                advanced_rx(card.receive_ring.get(i), address);
-            } else {
-                legacy_rx(card.receive_ring.get(i), address);
-            }
+        for i in 0..RX_RING {
+            ring::rx_descriptor(card.receive_ring.get(i), card.receive.address(i));
         }
         let (rx, tx) = family.queues();
         let ring = card.receive_ring.address(0);
         regs.w32(rx, ring as u32);
         regs.w32(rx + 4, (ring >> 32) as u32);
-        regs.w32(rx + 8, (RING * 16) as u32);
+        regs.w32(rx + 8, ring::RX_RING_BYTES);
         regs.w32(rx + 0x10, 0);
         regs.w32(rx + 0x18, 0);
         if advanced {
@@ -283,12 +252,12 @@ impl IntelNet {
         // 2 KiB buffers.
         crate::arch::dma_wmb();
         regs.w32(RCTL, 1 << 1 | 1 << 4 | 1 << 15 | 1 << 26);
-        regs.w32(card.rx_tail, (RING - 1) as u32);
+        regs.w32(card.rx_tail, (RX_RING - 1) as u32);
 
         let ring = card.send_ring.address(0);
         regs.w32(tx, ring as u32);
         regs.w32(tx + 4, (ring >> 32) as u32);
-        regs.w32(tx + 8, (RING * 16) as u32);
+        regs.w32(tx + 8, (TX_RING * DESCRIPTOR) as u32);
         regs.w32(tx + 0x10, 0);
         regs.w32(tx + 0x18, 0);
         if advanced {
@@ -360,8 +329,13 @@ impl IntelNet {
 
     fn reclaim(&mut self) {
         while self.tx_clean != self.tx_next && tx_done(self.send_ring.get(self.tx_clean)) {
-            self.tx_clean = (self.tx_clean + 1) % RING;
+            self.tx_clean = (self.tx_clean + 1) % TX_RING;
         }
+    }
+
+    /// The card's missed-frame counters (cleared by reading), added up.
+    fn read_missed(&mut self) {
+        self.missed.add(self.regs.r32(ring::MPC), self.regs.r32(ring::RNBC));
     }
 }
 
@@ -375,30 +349,13 @@ impl Nic for IntelNet {
     }
 
     fn receive(&mut self) -> Option<Vec<u8>> {
-        loop {
-            let i = self.rx_next;
-            let length = rx_done(self.receive_ring.get(i), self.family.advanced())?;
-            let frame = (length > 0).then(|| self.receive.get(i)[..length.min(BUFFER)].to_vec());
-            let address = self.receive.address(i);
-            if self.family.advanced() {
-                advanced_rx(self.receive_ring.get(i), address);
-            } else {
-                legacy_rx(self.receive_ring.get(i), address);
-            }
-            crate::arch::dma_wmb();
-            // Hand it back: the tail is the last descriptor the card may use.
-            self.regs.w32(self.rx_tail, i as u32);
-            self.rx_next = (i + 1) % RING;
-            if let Some(frame) = frame {
-                self.received += 1;
-                return Some(frame);
-            }
-        }
+        let mut slots = Slots { ring: &self.receive_ring, buffers: &self.receive, regs: self.regs, tail: self.rx_tail, advanced: self.family.advanced() };
+        self.rx.take(&mut slots, RX_RING, BUFFER)
     }
 
     fn can_send(&mut self) -> bool {
         self.reclaim();
-        (self.tx_next + 1) % RING != self.tx_clean
+        (self.tx_next + 1) % TX_RING != self.tx_clean
     }
 
     fn send(&mut self, frame: &[u8]) {
@@ -409,8 +366,8 @@ impl Nic for IntelNet {
         let length = frame.len().min(BUFFER);
         self.send.get(i)[..length].copy_from_slice(&frame[..length]);
         let address = self.send.address(i);
-        tx_descriptor(self.send_ring.get(i), address, length, self.family.advanced());
-        self.tx_next = (i + 1) % RING;
+        ring::tx_descriptor(self.send_ring.get(i), address, length, self.family.advanced());
+        self.tx_next = (i + 1) % TX_RING;
         crate::arch::dma_wmb();
         self.regs.w32(self.tx_tail, self.tx_next as u32);
         self.sent += 1;
@@ -421,6 +378,11 @@ impl Nic for IntelNet {
     }
 
     fn counters(&self) -> (u64, u64) {
-        (self.received, self.sent)
+        (self.rx.stats.frames, self.sent)
+    }
+
+    fn diagnostics(&mut self) -> Option<alloc::string::String> {
+        self.read_missed();
+        Some(ring::describe(&self.rx.stats, &self.missed))
     }
 }

@@ -45,6 +45,7 @@ mod lazy_flush;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod load;
 mod intel_net;
+mod intel_ring;
 mod net;
 mod net_stats;
 mod nic;
@@ -67,6 +68,7 @@ mod pace;
 mod realtek_net;
 mod realtek_ring;
 mod runner;
+mod rx_ring;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod report;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]

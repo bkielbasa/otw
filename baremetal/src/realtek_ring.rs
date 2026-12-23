@@ -1,5 +1,5 @@
 //! The pure part of the Realtek driver (`realtek_net`): its receive ring's
-//! descriptors and how a poll drains them, the chip's latched interrupt
+//! descriptors (the drain is `rx_ring`'s), the chip's latched interrupt
 //! status and tally counters read back as diagnostics, and the settings
 //! that depend on the chip's version (#1757). No registers or DMA here:
 //! the driver passes the ring in as `RxSlots`, so the host tests run it on
@@ -11,13 +11,9 @@
 //! Linux r8169 driver (`drivers/net/ethernet/realtek/r8169_main.c`).
 
 use alloc::string::String;
-use alloc::vec::Vec;
 
-/// Receive descriptors: Linux uses 256 (`NUM_RX_DESC`). A whole 256 KiB
-/// TCP receive window is about 180 full frames, so a window sent back to
-/// back at line rate fits in the ring between two polls; 64 did not, and
-/// the frames past it were dropped (#1757).
-pub const RX_RING: usize = 256;
+use crate::rx_ring::RingStats;
+
 pub const BUFFER: usize = 2048;
 
 pub const OWN: u32 = 1 << 31;
@@ -58,36 +54,10 @@ pub fn rx_status(opts: u32) -> Option<usize> {
     Some(if whole && length > 4 { length - 4 } else { 0 })
 }
 
-/// The receive ring as the drain sees it.
-pub trait RxSlots {
-    /// Descriptor `i`'s first word (read after the card wrote it).
-    fn opts(&self, i: usize) -> u32;
-    /// Buffer `i`'s first `length` bytes.
-    fn frame(&self, i: usize, length: usize) -> Vec<u8>;
-    /// Give descriptor `i` back to the card (`last`: the ring's end).
-    fn refill(&mut self, i: usize, last: bool);
-}
-
-/// Where the drain is in the ring, and what it saw.
-#[derive(Default)]
-pub struct RxRing {
-    pub next: usize,
-    /// Descriptors taken since the last one still the card's.
-    run: usize,
-    pub stats: RxStats,
-}
-
+/// Status checks that found each of the chip's interrupt status bits set
+/// (one per drain at most).
 #[derive(Default, Debug, Clone, PartialEq)]
-pub struct RxStats {
-    pub frames: u64,
-    /// Descriptors with an error or a frame in pieces (given back).
-    pub bad: u64,
-    /// Drains that found every descriptor filled: the card had nowhere
-    /// to put what came next (dropped, unless its FIFO held it).
-    pub ring_full: u64,
-    /// The most descriptors one drain took in a row.
-    pub longest_run: usize,
-    /// Status checks that found each bit set (one per drain at most).
+pub struct ChipStatus {
     pub rx_overflow: u64,
     pub fifo_over: u64,
     pub rx_err: u64,
@@ -97,37 +67,7 @@ pub struct RxStats {
     pub link_change: u64,
 }
 
-impl RxRing {
-    /// The next whole frame, each descriptor taken given straight back
-    /// (frames in error skipped). None once the card owns the next one:
-    /// one call per frame drains the ring.
-    pub fn take(&mut self, slots: &mut impl RxSlots, ring: usize) -> Option<Vec<u8>> {
-        loop {
-            let i = self.next;
-            let Some(length) = rx_status(slots.opts(i)) else {
-                self.run = 0;
-                return None;
-            };
-            let frame = (length > 0).then(|| slots.frame(i, length.min(BUFFER)));
-            slots.refill(i, i == ring - 1);
-            self.next = (i + 1) % ring;
-            self.run += 1;
-            if self.run == ring {
-                self.stats.ring_full += 1;
-            }
-            self.stats.longest_run = self.stats.longest_run.max(self.run);
-            match frame {
-                Some(frame) => {
-                    self.stats.frames += 1;
-                    return Some(frame);
-                }
-                None => self.stats.bad += 1,
-            }
-        }
-    }
-}
-
-impl RxStats {
+impl ChipStatus {
     /// The interrupt status read back; returns the bits to write back
     /// (all those set: clearing them).
     pub fn status(&mut self, bits: u16) -> u16 {
@@ -222,11 +162,8 @@ pub fn without_l1(link_control: u16) -> u16 {
 
 /// What the About page shows of the driver's counters: one line for the
 /// ring, one for the chip's status bits, one for its tally.
-pub fn describe(stats: &RxStats, tally: Option<&Tally>, ring: usize, aspm: Option<(u16, u16)>) -> String {
-    let mut text = alloc::format!(
-        "rx ring {ring}: full {} times, longest drain {}, bad {}",
-        stats.ring_full, stats.longest_run, stats.bad
-    );
+pub fn describe(ring_stats: &RingStats, stats: &ChipStatus, tally: Option<&Tally>, ring: usize, aspm: Option<(u16, u16)>) -> String {
+    let mut text = crate::rx_ring::describe(ring_stats, ring);
     text.push_str(&alloc::format!(
         "\nchip status: rx no descriptor {}, rx FIFO overflow {}, rx error {}, tx error {}, tx no descriptor {}, system error {}, link changes {}",
         stats.rx_overflow, stats.fifo_over, stats.rx_err, stats.tx_err, stats.tx_unavail, stats.sys_err, stats.link_change
@@ -247,6 +184,8 @@ pub fn describe(stats: &RxStats, tally: Option<&Tally>, ring: usize, aspm: Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rx_ring::{RxRing, RxSlots};
+    use alloc::vec::Vec;
 
     /// A ring in memory: each descriptor's word and buffer.
     struct Mock {
@@ -267,8 +206,8 @@ mod tests {
     }
 
     impl RxSlots for Mock {
-        fn opts(&self, i: usize) -> u32 {
-            self.opts[i]
+        fn done(&self, i: usize) -> Option<usize> {
+            rx_status(self.opts[i])
         }
         fn frame(&self, i: usize, length: usize) -> Vec<u8> {
             self.data[i][..length].to_vec()
@@ -287,7 +226,7 @@ mod tests {
         }
         let mut rx = RxRing::default();
         let mut got = Vec::new();
-        while let Some(frame) = rx.take(&mut ring, 8) {
+        while let Some(frame) = rx.take(&mut ring, 8, BUFFER) {
             got.push(frame);
         }
         assert_eq!(got.len(), 5);
@@ -304,11 +243,12 @@ mod tests {
     #[test]
     fn the_last_descriptor_goes_back_with_the_end_of_ring_mark_and_the_drain_wraps() {
         let mut ring = Mock::new(4);
-        let mut rx = RxRing { next: 2, ..Default::default() };
+        let mut rx = RxRing::default();
+        rx.next = 2;
         for i in [2, 3, 0] {
             ring.fill(i, 100, FIRST | LAST);
         }
-        assert_eq!(core::iter::from_fn(|| rx.take(&mut ring, 4)).count(), 3);
+        assert_eq!(core::iter::from_fn(|| rx.take(&mut ring, 4, BUFFER)).count(), 3);
         assert_eq!(ring.opts[3], OWN | END_OF_RING | BUFFER as u32);
         assert_eq!(ring.opts[2], OWN | BUFFER as u32);
         assert_eq!(rx.next, 1);
@@ -321,46 +261,16 @@ mod tests {
         ring.fill(1, 64, FIRST);
         ring.fill(2, 70, FIRST | LAST);
         let mut rx = RxRing::default();
-        assert_eq!(rx.take(&mut ring, 8).map(|f| f.len()), Some(66));
-        assert_eq!(rx.take(&mut ring, 8), None);
+        assert_eq!(rx.take(&mut ring, 8, BUFFER).map(|f| f.len()), Some(66));
+        assert_eq!(rx.take(&mut ring, 8, BUFFER), None);
         assert_eq!(ring.refilled, [0, 1, 2]);
         assert_eq!(rx.stats.bad, 2);
         assert_eq!(rx.stats.frames, 1);
     }
 
     #[test]
-    fn a_ring_found_all_filled_is_counted_once_per_drain() {
-        let mut ring = Mock::new(4);
-        let mut rx = RxRing::default();
-        for round in 0..2 {
-            for i in 0..4 {
-                ring.fill(i, 64, FIRST | LAST);
-            }
-            // The card fills one more behind the drain, in the one it
-            // just got back.
-            assert!(rx.take(&mut ring, 4).is_some());
-            ring.fill((rx.next + 3) % 4, 64, FIRST | LAST);
-            assert_eq!(core::iter::from_fn(|| rx.take(&mut ring, 4)).count(), 4);
-            assert_eq!(rx.stats.ring_full, round + 1);
-        }
-        assert_eq!(rx.stats.longest_run, 5);
-    }
-
-    #[test]
-    fn an_empty_ring_gives_nothing_and_ends_the_run() {
-        let mut ring = Mock::new(4);
-        let mut rx = RxRing::default();
-        ring.fill(0, 64, FIRST | LAST);
-        assert!(rx.take(&mut ring, 4).is_some());
-        assert!(rx.take(&mut ring, 4).is_none());
-        ring.fill(1, 64, FIRST | LAST);
-        assert!(rx.take(&mut ring, 4).is_some());
-        assert_eq!(rx.stats.longest_run, 1);
-    }
-
-    #[test]
     fn status_bits_are_counted_and_all_written_back() {
-        let mut stats = RxStats::default();
+        let mut stats = ChipStatus::default();
         // Receive and send done (bits 0 and 2) are written back too.
         assert_eq!(stats.status(0x0001 | RX_OVERFLOW | RX_FIFO_OVER | 0x0004), 0x0005 | RX_OVERFLOW | RX_FIFO_OVER);
         stats.status(RX_OVERFLOW | SYS_ERR | LINK_CHANGE | TX_DESC_UNAVAIL | TX_ERR | RX_ERR);
@@ -412,14 +322,15 @@ mod tests {
 
     #[test]
     fn the_description_names_each_counter() {
-        let stats = RxStats { ring_full: 3, longest_run: 256, rx_overflow: 12, fifo_over: 1, ..Default::default() };
+        let ring = RingStats { ring_full: 3, longest_run: 256, ..Default::default() };
+        let stats = ChipStatus { rx_overflow: 12, fifo_over: 1, ..Default::default() };
         let tally = Tally { rx_missed: 77, rx_packets: 1000, ..Default::default() };
-        let text = describe(&stats, Some(&tally), 256, Some((2, 0)));
+        let text = describe(&ring, &stats, Some(&tally), 256, Some((2, 0)));
         assert_eq!(text.lines().count(), 4);
         assert!(text.contains("rx ring 256: full 3 times, longest drain 256"), "{text}");
         assert!(text.contains("rx no descriptor 12, rx FIFO overflow 1"), "{text}");
         assert!(text.contains("rx 1000 missed 77"), "{text}");
         assert!(text.ends_with("ASPM: L1 as found, off now"), "{text}");
-        assert!(describe(&stats, None, 256, None).ends_with("chip tally: not read"));
+        assert!(describe(&ring, &stats, None, 256, None).ends_with("chip tally: not read"));
     }
 }
