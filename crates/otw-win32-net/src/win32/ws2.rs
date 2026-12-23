@@ -79,6 +79,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if args[1] == SIO_GET_EXTENSION_FUNCTION_POINTER {
                 return Some(crate::win32::winsock::ex::lookup(ctx, memory, args));
             }
+            // (Nothing written to the count of bytes returned, #1546.)
+            if args[1] == crate::win32::winsock::unreachable::SIO_UDP_CONNRESET {
+                let code = crate::win32::winsock::unreachable::control(ctx, memory, args[0], args[2], args[3]).err().unwrap_or(0);
+                set_error(code);
+                return Some(ApiOutcome::new(if code == 0 { 0 } else { SOCKET_ERROR }, count));
+            }
             match ioctl(ctx, memory, args, &socket) {
                 Ok(returned) => {
                     if args[6] != 0 {

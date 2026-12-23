@@ -129,6 +129,8 @@ struct SocketEntry {
     /// make. A port the host picked has its pairs checked by the host
     /// (#1575).
     host_shared: bool,
+    /// SIO_UDP_CONNRESET FALSE (#1546).
+    reports_off: bool,
 }
 
 /// How many peers a socket remembers.
@@ -256,6 +258,10 @@ impl Datagram {
 /// sockets cut a datagram to the buffer without saying so: one shorter
 /// than the longest a datagram can be is received whole beside it.
 fn receive_allowed(socket: &Host<UdpSocket>, filter: &Filter, program: &str, buffer: &mut [u8], peek: bool) -> io::Result<Datagram> {
+    // A datagram that found no one: this receive fails (#1546).
+    if socket.reports().take(peek).is_some() {
+        return Err(unreachable::error());
+    }
     {
         let mut held = socket.held();
         if let Some((data, from)) = held.front() {
@@ -271,7 +277,18 @@ fn receive_allowed(socket: &Host<UdpSocket>, filter: &Filter, program: &str, buf
     let mut whole = if buffer.len() < WHOLE { vec![0u8; WHOLE] } else { Vec::new() };
     loop {
         let into: &mut [u8] = if whole.is_empty() { &mut *buffer } else { &mut whole };
-        let (length, from) = if peek { socket.peek_from(into)? } else { socket.recv_from(into)? };
+        let (length, from) = match if peek { socket.peek_from(into) } else { socket.recv_from(into) } {
+            Ok(got) => got,
+            // (Dropped with SIO_UDP_CONNRESET FALSE: the next one, #1546.)
+            Err(error) if unreachable::is_report(&error) => {
+                socket.reports().came(report_address(filter));
+                match socket.reports().take(peek) {
+                    Some(_) => return Err(unreachable::error()),
+                    None => continue,
+                }
+            }
+            Err(error) => return Err(error),
+        };
         if datagram_allowed(program, filter, from) {
             let copied = length.min(buffer.len());
             if !whole.is_empty() {
@@ -298,12 +315,25 @@ const WHOLE: usize = 65536;
 fn hold_datagrams(socket: &Host<UdpSocket>, filter: &Filter, program: &str) -> (usize, usize) {
     let mut buffer = vec![0u8; WHOLE];
     let mut held = socket.held();
-    while let Ok((size, from)) = socket.recv_from(&mut buffer) {
-        if datagram_allowed(program, filter, from) {
-            held.push_back((buffer[..size].to_vec(), from));
+    loop {
+        match socket.recv_from(&mut buffer) {
+            Ok((size, from)) => {
+                if datagram_allowed(program, filter, from) {
+                    held.push_back((buffer[..size].to_vec(), from));
+                }
+            }
+            // (Kept for the receive it fails, #1546.)
+            Err(error) if unreachable::is_report(&error) => socket.reports().came(report_address(filter)),
+            Err(_) => break,
         }
     }
     (held.len(), held.iter().map(|(data, _)| data.len()).sum())
+}
+
+/// Where the datagram went that the host says found no one: the peer of a
+/// connected socket (the host says no more).
+fn report_address(filter: &Filter) -> SocketAddr {
+    SocketAddr::V4(filter.remote.unwrap_or(ANY))
 }
 
 /// Start a TCP connection: at once where the platform can (the second
@@ -513,6 +543,7 @@ impl WinSockState {
                 reuse: binds::Reuse::Default,
                 claim: None,
                 host_shared: false,
+                reports_off: false,
             },
         );
     }
@@ -1511,6 +1542,7 @@ fn bind(
             entry.listens = listens;
             entry.claim = Some(binds::hold(udp, actual.unwrap_or(address), reuse));
             entry.host_shared = share;
+            unreachable::adopt(entry);
             ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
         Err(error) => io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
@@ -1625,6 +1657,7 @@ fn connect(
             entry.remote_addr = Some(address);
             note_connected(entry, matches!(kind, GuestSocket::Udp(_)));
             entry.kind = kind;
+            unreachable::adopt(entry);
             entry.connecting = connecting;
             entry.error = 0;
             entry.failed = 0;
@@ -1834,6 +1867,7 @@ fn sendto(
                 entry.local_addr = socket.local_addr().ok().and_then(ipv4);
                 entry.claim = entry.local_addr.map(|local| binds::hold(true, local, entry.reuse));
                 entry.kind = GuestSocket::Udp(Host::new(socket));
+                unreachable::adopt(entry);
             }
             Err(error) => return io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
         }
@@ -1845,11 +1879,24 @@ fn sendto(
     let result = if stream {
         stream_send::take(entry, &bytes)
     } else {
+        let remote = entry.remote_addr;
         match &mut entry.kind {
-            GuestSocket::Udp(socket) => match address {
-                Some(address) => socket.send_to(&bytes, address),
-                None => socket.send(&bytes),
-            },
+            GuestSocket::Udp(socket) => {
+                let send = |socket: &Host<UdpSocket>| match address {
+                    Some(address) => socket.send_to(&bytes, address),
+                    None => socket.send(&bytes),
+                };
+                // The host's report of an earlier datagram that found no
+                // one: kept for a receive, the send made (`ra-udp
+                // connected`: send=1/0, #1546).
+                match send(socket) {
+                    Err(error) if unreachable::is_report(&error) => {
+                        socket.reports().came(SocketAddr::V4(remote.unwrap_or(ANY)));
+                        send(socket)
+                    }
+                    other => other,
+                }
+            }
             _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAEDESTADDRREQ, count),
         }
     };
@@ -1880,15 +1927,29 @@ fn recvfrom(
         return fail(shared.ext.get_mut::<WinSockState>(), code, count);
     }
     let view = entry_view(entry);
+    let mut reported = None;
     let result = match &mut entry.kind {
         GuestSocket::Udp(socket) => receive_allowed(socket, &view, &state.program, &mut buffer, peek)
-            .map(|got| (got.copied, Some(got.from), got.truncated())),
+            .map(|got| (got.copied, Some(got.from), got.truncated()))
+            .inspect_err(|error| {
+                if error.kind() == io::ErrorKind::ConnectionReset {
+                    reported = socket.reports().last();
+                }
+            }),
         GuestSocket::TcpStream(stream) => stream.read(&mut buffer).map(|size| (size, None, false)),
         _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTCONN, count),
     };
     let (read, address, truncated) = match result {
         Ok(value) => value,
-        Err(error) => return io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
+        Err(error) => {
+            // A datagram that found no one: its address is the sender's
+            // (`ra-udp unconnected`: from=nobody/16, #1546).
+            if let (Some(SocketAddr::V4(to)), true) = (reported, args[4] != 0 && args[5] != 0) {
+                let _ = write_sockaddr(memory, args[4], to);
+                let _ = memory.write_u32(args[5], 16);
+            }
+            return io_failure(shared.ext.get_mut::<WinSockState>(), &error, count);
+        }
     };
     if memory.write_bytes(args[1], &buffer[..read]).is_none() {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
@@ -1949,7 +2010,9 @@ fn ioctlsocket(
                     let _ = socket.set_nonblocking(true);
                     let (_, bytes) = hold_datagrams(socket, &view, &state.program);
                     let _ = socket.set_nonblocking(nonblocking);
-                    bytes
+                    // A report and no datagram: 1 (`ra-udp unconnected`,
+                    // #1546).
+                    if bytes == 0 && socket.reports().pending() { 1 } else { bytes }
                 }
                 _ => 0,
             };
@@ -2188,6 +2251,7 @@ mod stream_send; // (#1620)
 mod stream_end; // (#1649)
 mod loopback; // (#1645)
 mod binds; // (#1575)
+pub(crate) mod unreachable; // (#1546)
 use self::share::Host;
 pub(crate) mod ex;
 

@@ -61,6 +61,8 @@ pub(super) struct Live {
     /// A UDP socket's datagrams taken off the host socket and not yet read
     /// (`hold_datagrams`, #1618), in order, with where each came from.
     held: std::sync::Mutex<VecDeque<(Vec<u8>, SocketAddr)>>,
+    /// A UDP socket's ICMP port unreachable reports (#1546).
+    reports: super::unreachable::Reports,
 }
 
 impl Host<UdpSocket> {
@@ -68,6 +70,11 @@ impl Host<UdpSocket> {
     /// socket sees the same).
     pub(super) fn held(&self) -> std::sync::MutexGuard<'_, VecDeque<(Vec<u8>, SocketAddr)>> {
         self.inner.live.held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Its reports of datagrams that found no one (#1546).
+    pub(super) fn reports(&self) -> &super::unreachable::Reports {
+        &self.inner.live.reports
     }
 }
 
