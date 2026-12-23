@@ -1,0 +1,11 @@
+sp-report any-any-first first=1 second=0
+sp-report any-any-second first=1 second=0
+sp-report any-any-both first=2 second=0
+sp-report any-any-both-rev first=2 second=0
+sp-report any-lo-first first=0 second=1
+sp-report any-lo-second first=0 second=1
+sp-report lo-any-first first=1 second=0
+sp-report lo-any-second first=1 second=0
+sp-report lo-lo-first first=1 second=0
+sp-report lo-lo-second first=1 second=0
+sp-done

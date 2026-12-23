@@ -1664,6 +1664,7 @@ static void ra1575(void);
 static int ra_child(int argc, char **argv);
 static void cx1579(void);
 static void cl1715(void);
+static void sp1699(void);
 
 int main(int argc, char **argv)
 {
@@ -1732,6 +1733,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "cl1715")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         cl1715();
+        return 0;
+    }
+    /* (`bind1246 sp1699`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "sp1699")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        sp1699();
         return 0;
     }
     if (argc > 1)
@@ -8712,4 +8719,75 @@ static void cl1715(void)
     for (kind = 0; kind <= CL_WSARECVFROM; kind++)
         cl_case(kind, 1, CL_HANDLE);
     printf("cl-done\n");
+}
+
+/* Round sp1699 (#1699, #1697): two UDP sockets of one port (SO_REUSEADDR
+ * on both) and a datagram one of them sends to a loopback port no one has
+ * (UDP port 1): which socket's receives fail with WSAECONNRESET for the
+ * ICMP port unreachable, and how often. `first`/`second`: the sockets in
+ * bind order; `sp-report CASE first=N second=M`, N and M the receives
+ * that failed so before one would block. `bind1246 sp1699` runs it. */
+static int sp_resets(SOCKET s)
+{
+    char buf[8];
+    struct sockaddr_in from;
+    int n = 0, len, r;
+    for (;;) {
+        len = sizeof from;
+        r = recvfrom(s, buf, sizeof buf, 0, (struct sockaddr *)&from, &len);
+        if (r != SOCKET_ERROR || WSAGetLastError() != WSAECONNRESET || n > 8)
+            return n;
+        n++;
+    }
+}
+
+static void sp_send(SOCKET s, USHORT port)
+{
+    struct sockaddr_in to = ra_sa(1, port);
+    sendto(s, "u", 1, 0, (struct sockaddr *)&to, sizeof to);
+}
+
+/* `a1`, `a2`: the addresses (ra_addrs); `who`: 1 the first sends, 2 the
+ * second, 3 the first then the second (to the same port), 4 the second
+ * then the first. */
+static void sp_case(const char *label, int a1, int a2, int who)
+{
+    SOCKET one = ra_socket(SOCK_DGRAM, 1), two = ra_socket(SOCK_DGRAM, 1);
+    u_long nb = 1;
+    USHORT port;
+    int r1, r2;
+    ra_bind(one, a1, 0);
+    port = ra_port(one);
+    r2 = ra_bind(two, a2, port);
+    ioctlsocket(one, FIONBIO, &nb);
+    ioctlsocket(two, FIONBIO, &nb);
+    if (who == 1 || who == 3)
+        sp_send(one, 1);
+    if (who >= 2)
+        sp_send(two, 1);
+    if (who == 4)
+        sp_send(one, 1);
+    Sleep(200);
+    r1 = sp_resets(one);
+    r2 = r2 ? -r2 : sp_resets(two);
+    printf("sp-report %s first=%d second=%d\n", label, r1, r2);
+    closesocket(one);
+    closesocket(two);
+}
+
+static void sp1699(void)
+{
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    sp_case("any-any-first", 0, 0, 1);
+    sp_case("any-any-second", 0, 0, 2);
+    sp_case("any-any-both", 0, 0, 3);
+    sp_case("any-any-both-rev", 0, 0, 4);
+    sp_case("any-lo-first", 0, 1, 1);
+    sp_case("any-lo-second", 0, 1, 2);
+    sp_case("lo-any-first", 1, 0, 1);
+    sp_case("lo-any-second", 1, 0, 2);
+    sp_case("lo-lo-first", 1, 1, 1);
+    sp_case("lo-lo-second", 1, 1, 2);
+    printf("sp-done\n");
 }

@@ -241,6 +241,13 @@ pub trait Network: Send + Sync {
     fn recv(&self, socket: SocketId, buffer: &mut [u8], peek: bool) -> Result<(usize, Option<core::net::SocketAddr>), NetError>;
     fn local_addr(&self, socket: SocketId) -> Result<core::net::SocketAddr, NetError>;
     fn peer_addr(&self, socket: SocketId) -> Result<core::net::SocketAddr, NetError>;
+    /// A datagram socket's reports of datagrams it sent that found no one
+    /// (an ICMP port unreachable, #1697): where each went, oldest first,
+    /// those its receives have come to (a receive at one fails with
+    /// `Refused`), taken.
+    fn udp_reports(&self, _socket: SocketId) -> Vec<core::net::SocketAddr> {
+        Vec::new()
+    }
     /// Set a datagram socket's peer.
     fn udp_connect(&self, socket: SocketId, to: core::net::SocketAddr) -> Result<(), NetError>;
     /// No more sending.

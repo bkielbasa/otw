@@ -214,3 +214,44 @@ fn a_connected_sockets_datagram_to_a_closed_port_fails_its_next_receive() {
     assert_eq!(last_error(&ctx), WSAEWOULDBLOCK);
     assert_eq!(invoke(&ctx, &mut memory, "send", &[s, BUF, 1, 0]).value, 1, "{}", last_error(&ctx));
 }
+
+/// An unconnected socket's two datagrams to loopback ports no one has
+/// (UDP port 1 of 127.0.0.1 and 127.0.0.2): on a Linux host (its error
+/// queue, #1697) the next two recvfrom fail with WSAECONNRESET, each
+/// writing where its datagram went, then one would block, sends going on
+/// (`unconnected`, `two-sends`). macOS tells an unconnected socket
+/// nothing.
+#[test]
+fn an_unconnected_sockets_datagrams_to_closed_ports_fail_a_recvfrom_each_on_linux() {
+    if !cfg!(target_os = "linux") || !outbound_sockets_permitted() {
+        return;
+    }
+    assert!(windows("two-sends").starts_with("ra-udp two-sends recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10035"));
+    let (ctx, mut memory) = started();
+    let s = udp_socket(&ctx, &mut memory);
+    bind_loopback(&ctx, &mut memory, s);
+    memory.write_bytes(BUF, b"x");
+    for to in ["127.0.0.1:1", "127.0.0.2:1"] {
+        put_sockaddr(&mut memory, TO, to);
+        assert_eq!(invoke(&ctx, &mut memory, "sendto", &[s, BUF, 1, 0, TO, 16]).value, 1, "{}", last_error(&ctx));
+    }
+    let mut got = Vec::new();
+    // (The system's answers come when they come.)
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while got.len() < 2 && Instant::now() < deadline {
+        memory.write_bytes(FROM, &[0xcc; 16]);
+        memory.write_u32(FROM_LEN, 16);
+        let r = invoke(&ctx, &mut memory, "recvfrom", &[s, BUF, 16, 0, FROM, FROM_LEN]).value;
+        let code = last_error(&ctx);
+        if r == u32::MAX && code == WSAEWOULDBLOCK {
+            std::thread::yield_now();
+            continue;
+        }
+        let from = memory.read_bytes(FROM, 8).unwrap();
+        got.push(format!("{}/{code}/{}.{}.{}.{}:{}", r as i32, from[4], from[5], from[6], from[7], u16::from_be_bytes([from[2], from[3]])));
+    }
+    assert_eq!(got, ["-1/10054/127.0.0.1:1", "-1/10054/127.0.0.2:1"]);
+    assert_eq!(invoke(&ctx, &mut memory, "recvfrom", &[s, BUF, 16, 0, FROM, FROM_LEN]).value, u32::MAX);
+    assert_eq!(last_error(&ctx), WSAEWOULDBLOCK);
+    assert_eq!(invoke(&ctx, &mut memory, "sendto", &[s, BUF, 1, 0, TO, 16]).value, 1, "{}", last_error(&ctx));
+}

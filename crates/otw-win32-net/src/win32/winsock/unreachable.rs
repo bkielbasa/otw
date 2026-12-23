@@ -18,9 +18,10 @@
 //!   length of 1 or 8 is taken; nothing is written to the count of bytes
 //!   returned. Of a TCP socket WSAEINVAL.
 //!
-//! The host says so as an error of a receive (or of a send) of its socket
-//! (a connected one on any Unix host; an unconnected one never on macOS,
-//! not on Linux without IP_RECVERR, not on bare metal: #1697). Here the
+//! The host says so as an error of a receive (or of a send) of its socket,
+//! the reports and their addresses in its queue (`std::udp_reports`,
+//! #1697: Linux's IP_RECVERR error queue, the bare-metal kernel's own;
+//! macOS tells a connected socket only, its peer the address). Here the
 //! report goes behind the datagrams held already (`hold_datagrams`) only
 //! when it was seen after them; one the host says while datagrams are
 //! still in its socket comes first, as the host gives it.
@@ -93,10 +94,24 @@ pub(super) fn error() -> std::io::Error {
     std::io::Error::from(std::io::ErrorKind::ConnectionReset)
 }
 
-/// Whether a host socket's error is its system's report of a datagram
-/// that found no one (a UDP socket's ECONNREFUSED).
+/// Whether a host socket's error is its system's sign of reports of
+/// datagrams that found no one (a UDP socket's ECONNREFUSED; on Linux the
+/// errno of any ICMP error, its queue read for the reports by
+/// [`host_said`]).
 pub(super) fn is_report(error: &std::io::Error) -> bool {
-    error.kind() == std::io::ErrorKind::ConnectionRefused
+    std::udp_reports::is_icmp_error(error)
+}
+
+/// The host socket's error said it has reports: each is kept, with where
+/// its datagram went (Linux, bare metal: the system's queue of them, none
+/// when the error was the leftover of reports taken already); where the
+/// system keeps none (macOS) the error is one report, of `peer` (a
+/// connected socket's).
+pub(super) fn host_said(socket: &super::Host<super::UdpSocket>, peer: SocketAddr) {
+    match std::udp_reports::take(socket) {
+        Some(reports) => reports.into_iter().for_each(|to| socket.reports().came(to)),
+        None => socket.reports().came(peer),
+    }
 }
 
 /// What WSAIoctl(SIO_UDP_CONNRESET) asks, from its input (the BOOL's
@@ -124,9 +139,11 @@ pub(crate) fn control(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u3
     Ok(())
 }
 
-/// A UDP socket's host socket reports as SIO_UDP_CONNRESET asked.
+/// A UDP socket's host socket reports as SIO_UDP_CONNRESET asked, the
+/// host keeping its reports (`udp_reports::watch`, #1697).
 pub(super) fn adopt(entry: &SocketEntry) {
     if let GuestSocket::Udp(socket) = &entry.kind {
+        std::udp_reports::watch(socket);
         socket.reports().set_reporting(!entry.reports_off);
     }
 }

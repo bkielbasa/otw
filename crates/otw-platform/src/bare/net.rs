@@ -346,6 +346,11 @@ impl UdpSocket {
         self.0.nonblocking.store(on, Ordering::Relaxed);
         Ok(())
     }
+    /// Where the datagrams went whose reports (an ICMP port unreachable)
+    /// its receives failed for, taken (OTW's own; see `udp_reports`).
+    pub fn take_reports(&self) -> Vec<SocketAddr> {
+        network().map(|net| net.udp_reports(self.0.id)).unwrap_or_default()
+    }
     pub fn set_broadcast(&self, _on: bool) -> io::Result<()> {
         Ok(())
     }

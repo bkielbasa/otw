@@ -281,7 +281,7 @@ fn receive_allowed(socket: &Host<UdpSocket>, filter: &Filter, program: &str, buf
             Ok(got) => got,
             // (Dropped with SIO_UDP_CONNRESET FALSE: the next one, #1546.)
             Err(error) if unreachable::is_report(&error) => {
-                socket.reports().came(report_address(filter));
+                unreachable::host_said(socket, report_address(filter));
                 match socket.reports().take(peek) {
                     Some(_) => return Err(unreachable::error()),
                     None => continue,
@@ -323,15 +323,16 @@ fn hold_datagrams(socket: &Host<UdpSocket>, filter: &Filter, program: &str) -> (
                 }
             }
             // (Kept for the receive it fails, #1546.)
-            Err(error) if unreachable::is_report(&error) => socket.reports().came(report_address(filter)),
+            Err(error) if unreachable::is_report(&error) => unreachable::host_said(socket, report_address(filter)),
             Err(_) => break,
         }
     }
     (held.len(), held.iter().map(|(data, _)| data.len()).sum())
 }
 
-/// Where the datagram went that the host says found no one: the peer of a
-/// connected socket (the host says no more).
+/// Where the datagram went that the host says found no one, where it
+/// keeps no queue of its reports (macOS): the peer of a connected socket
+/// (the host says no more).
 fn report_address(filter: &Filter) -> SocketAddr {
     SocketAddr::V4(filter.remote.unwrap_or(ANY))
 }
@@ -1939,7 +1940,7 @@ fn sendto(
                 // connected`: send=1/0, #1546).
                 match send(socket) {
                     Err(error) if unreachable::is_report(&error) => {
-                        socket.reports().came(SocketAddr::V4(remote.unwrap_or(ANY)));
+                        unreachable::host_said(socket, SocketAddr::V4(remote.unwrap_or(ANY)));
                         send(socket)
                     }
                     other => other,

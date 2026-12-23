@@ -12,6 +12,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 
+use otw_vm::platform::net_demux::{self, Inbox, Received};
 use otw_vm::platform::netcard::{self, CardConfig, CardStatus, InformStep, Informer};
 use otw_vm::platform::{NetError, NetFilter as Filter, Network, SocketId};
 use otw_vm::win32::firewall::frames::FrameFilter;
@@ -45,6 +46,9 @@ struct Card {
     /// data past it is dropped before smoltcp sees it, as smoltcp 0.12
     /// panics on it (#1755).
     windows: ReceiveWindows,
+    /// ICMP port unreachables of our datagrams that came, not yet given
+    /// to their sockets (`net_demux::port_unreachable`: from, to).
+    reports: Vec<(SocketAddrV4, SocketAddrV4)>,
 }
 
 struct Rx(Vec<u8>);
@@ -80,9 +84,18 @@ impl Device for Card {
         }
         let frame = loop {
             let frame = self.nic.receive()?;
-            if self.filter.admits(&frame) && self.windows.admits(&frame) {
-                break frame;
+            if !self.filter.admits(&frame) || !self.windows.admits(&frame) {
+                continue;
             }
+            // A datagram of ours found no one (smoltcp tells no UDP socket,
+            // #1697): kept for its socket, and the frames behind it wait for
+            // the next round, the datagrams before it given to the sockets
+            // first (`Stack::exchange`), as they came.
+            if let Some(report) = net_demux::port_unreachable(&frame) {
+                self.reports.push(report);
+                return None;
+            }
+            break frame;
         };
         Some((Rx(frame), Tx(&mut *self.nic, &self.filter, &mut self.windows)))
     }
@@ -123,7 +136,10 @@ enum Entry {
     /// unless it listens on 127.0.0.1 only, from other computers (stack
     /// sockets waiting for one in `waiting`, made ones in `made`).
     Listener { port: u16, everywhere: bool, pending: VecDeque<(LocalStream, SocketAddr)>, waiting: Vec<SocketHandle>, made: VecDeque<(SocketHandle, SocketAddr)> },
-    Udp { handle: Option<SocketHandle>, port: u16, peer: Option<SocketAddr>, local: VecDeque<(Vec<u8>, SocketAddr)> },
+    /// A datagram socket bound to `at` (its port chosen): its datagrams
+    /// from the machine itself and from other computers (through its
+    /// port's stack socket, `udp_ports`) and its reports, as they came.
+    Udp { at: SocketAddrV4, peer: Option<SocketAddr>, inbox: Inbox },
 }
 
 struct Stack {
@@ -167,6 +183,11 @@ struct Stack {
     /// Streams closed by the program, kept until they finish closing.
     closing: Vec<SocketHandle>,
     reported: u64,
+    /// Each port's one stack socket for datagrams from other computers,
+    /// while a socket of the port takes them (bound to other than
+    /// 127.0.0.0/8): the stack gives each datagram to its socket
+    /// (`receive_datagrams`), whichever sockets share the port.
+    udp_ports: BTreeMap<u16, SocketHandle>,
 }
 
 static STACK: SpinLock<Option<Stack>> = SpinLock::new(None);
@@ -180,8 +201,103 @@ fn is_local(ip: IpAddr) -> bool {
 }
 
 impl Stack {
+    /// The stack's rounds with the card: each datagram that came is given
+    /// to its socket, and each report behind the datagrams that came
+    /// before it (a round ends at a report, `Card::receive`).
+    fn exchange(&mut self) {
+        for _ in 0..16 {
+            self.iface.poll(now(), &mut self.card, &mut self.sockets);
+            self.receive_datagrams();
+            if self.card.reports.is_empty() {
+                break;
+            }
+            for (from, to) in core::mem::take(&mut self.card.reports) {
+                self.report(from, SocketAddr::V4(to));
+            }
+        }
+    }
+
+    /// The datagrams the ports' stack sockets got, each to the socket of
+    /// its port Windows would give it to (`net_demux::receiver`); dropped
+    /// when there is none (bound to another address) or it has no room.
+    fn receive_datagrams(&mut self) {
+        let own = self.local_ip();
+        for (&port, &handle) in &self.udp_ports {
+            let socket = self.sockets.get_mut::<udp::Socket>(handle);
+            while let Ok((data, meta)) = socket.recv() {
+                let to = match meta.local_address {
+                    Some(IpAddress::Ipv4(ip)) => ip,
+                    None => own,
+                };
+                let sockets = self.entries.iter().filter_map(|(&id, entry)| match entry {
+                    Entry::Udp { at, .. } => Some((id, *at)),
+                    _ => None,
+                });
+                if let Some(Entry::Udp { inbox, .. }) = net_demux::receiver(sockets, SocketAddrV4::new(to, port)).and_then(|id| self.entries.get_mut(&id)) {
+                    inbox.datagram(data, from_endpoint(meta.endpoint));
+                }
+            }
+        }
+    }
+
+    /// A report of a datagram from `from` to `to`, for the socket a
+    /// datagram to `from` would go to (Windows' choice of a shared port's
+    /// socket, whichever sent it: `bind1246.c sp1699`).
+    fn report(&mut self, from: SocketAddrV4, to: SocketAddr) {
+        let sockets = self.entries.iter().filter_map(|(&id, entry)| match entry {
+            Entry::Udp { at, .. } => Some((id, *at)),
+            _ => None,
+        });
+        if let Some(Entry::Udp { inbox, .. }) = net_demux::receiver(sockets, from).and_then(|id| self.entries.get_mut(&id)) {
+            inbox.unreachable(to);
+        }
+    }
+
+    /// The stack socket of `port` for datagrams from other computers.
+    fn open_udp_port(&mut self, port: u16) -> Result<SocketHandle, NetError> {
+        if let Some(&handle) = self.udp_ports.get(&port) {
+            return Ok(handle);
+        }
+        let mut socket = udp::Socket::new(
+            udp::PacketBuffer::new(alloc::vec![udp::PacketMetadata::EMPTY; 64], alloc::vec![0; 64 * 1024]),
+            udp::PacketBuffer::new(alloc::vec![udp::PacketMetadata::EMPTY; 64], alloc::vec![0; 64 * 1024]),
+        );
+        socket.bind(IpListenEndpoint { addr: None, port }).map_err(|_| NetError::AddrInUse)?;
+        let handle = self.sockets.add(socket);
+        self.udp_ports.insert(port, handle);
+        Ok(handle)
+    }
+
+    /// The stack socket of `port` goes once no socket of the port takes
+    /// datagrams from other computers.
+    fn close_udp_port(&mut self, port: u16) {
+        let used = self.entries.values().any(|entry| matches!(entry, Entry::Udp { at, .. } if at.port() == port && !is_local(IpAddr::V4(*at.ip()))));
+        if !used {
+            if let Some(handle) = self.udp_ports.remove(&port) {
+                self.sockets.remove(handle);
+            }
+        }
+    }
+
+    /// A port no socket of the kind has (`udp`: datagram sockets, else
+    /// listeners), for a bind of port 0.
+    fn free_port(&mut self, udp: bool) -> u16 {
+        for _ in 0..16384 {
+            let port = self.ephemeral();
+            let used = self.entries.values().any(|entry| match entry {
+                Entry::Udp { at, .. } => udp && at.port() == port,
+                Entry::Listener { port: p, .. } => !udp && *p == port,
+                _ => false,
+            });
+            if !used {
+                return port;
+            }
+        }
+        self.ephemeral()
+    }
+
     fn poll(&mut self) {
-        self.iface.poll(now(), &mut self.card, &mut self.sockets);
+        self.exchange();
         let polled = self.dhcp.and_then(|handle| self.sockets.get_mut::<dhcpv4::Socket>(handle).poll());
         let event = match polled {
             Some(dhcpv4::Event::Configured(config)) => {
@@ -552,7 +668,7 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
     };
     let mac = card.mac();
     let name = card.name();
-    let mut card = Card { nic: card, filter: FrameFilter::new(), place, windows: ReceiveWindows::new() };
+    let mut card = Card { nic: card, filter: FrameFilter::new(), place, windows: ReceiveWindows::new(), reports: Vec::new() };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
     config.random_seed = apic::now_us() ^ crate::arch::rdtsc();
     let iface = Interface::new(config, &mut card, now());
@@ -595,6 +711,7 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
         next_port: 49152 + (apic::now_us() % 10000) as u16,
         closing: Vec::new(),
         reported: 0,
+        udp_ports: BTreeMap::new(),
     });
     sched::spawn(|| loop {
         let _tag = crate::profile::on().then(|| sched::tagged(crate::profile::tag("[network]")));
@@ -828,19 +945,23 @@ impl Network for Net {
 
     fn udp_bind(&self, at: SocketAddr) -> Result<SocketId, NetError> {
         with(|stack| {
-            let port = if at.port() == 0 { stack.ephemeral() } else { at.port() };
-            let handle = if is_local(at.ip()) {
-                None
-            } else {
-                let mut socket = udp::Socket::new(
-                    udp::PacketBuffer::new(alloc::vec![udp::PacketMetadata::EMPTY; 64], alloc::vec![0; 64 * 1024]),
-                    udp::PacketBuffer::new(alloc::vec![udp::PacketMetadata::EMPTY; 64], alloc::vec![0; 64 * 1024]),
-                );
-                socket.bind(IpListenEndpoint { addr: None, port }).map_err(|_| NetError::AddrInUse)?;
-                Some(stack.sockets.add(socket))
+            let SocketAddr::V4(at) = at else {
+                return Err(NetError::Invalid);
             };
-            Ok(stack.add(Entry::Udp { handle, port, peer: None, local: VecDeque::new() }))
+            let port = if at.port() == 0 { stack.free_port(true) } else { at.port() };
+            if !is_local(IpAddr::V4(*at.ip())) {
+                stack.open_udp_port(port)?;
+            }
+            Ok(stack.add(Entry::Udp { at: SocketAddrV4::new(*at.ip(), port), peer: None, inbox: Inbox::default() }))
         })
+    }
+
+    fn udp_reports(&self, socket: SocketId) -> Vec<SocketAddr> {
+        with(|stack| match stack.entries.get_mut(&socket) {
+            Some(Entry::Udp { inbox, .. }) => Ok(inbox.reports()),
+            _ => Err(NetError::Invalid),
+        })
+        .unwrap_or_default()
     }
 
     fn udp_connect(&self, socket: SocketId, to: SocketAddr) -> Result<(), NetError> {
@@ -881,20 +1002,38 @@ impl Network for Net {
                         Err(_) => Err(NetError::Reset),
                     }
                 }
-                Some(Entry::Udp { handle, port, peer, .. }) => {
+                Some(Entry::Udp { at, peer, .. }) => {
                     let to = to.or(*peer).ok_or(NetError::NotConnected)?;
-                    let from_port = *port;
+                    let at = *at;
                     if is_local(to.ip()) {
-                        let from = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, from_port));
-                        if let Some(Entry::Udp { local, .. }) =
-                            stack.entries.values_mut().find(|e| matches!(e, Entry::Udp { port, .. } if *port == to.port()))
-                        {
-                            local.push_back((data.to_vec(), from));
+                        let SocketAddr::V4(to) = to else {
+                            return Err(NetError::Unreachable);
+                        };
+                        let from_ip = if is_local(IpAddr::V4(*at.ip())) { *at.ip() } else { Ipv4Addr::LOCALHOST };
+                        let from = SocketAddrV4::new(from_ip, at.port());
+                        let sockets = stack.entries.iter().filter_map(|(&id, entry)| match entry {
+                            Entry::Udp { at, .. } => Some((id, *at)),
+                            _ => None,
+                        });
+                        // The machine's own socket of the port, else none
+                        // has it: a report, as Windows' loopback ICMP port
+                        // unreachable is (#1697), for the socket a datagram
+                        // to the sender's address goes to.
+                        match net_demux::receiver(sockets, to) {
+                            Some(id) => {
+                                if let Some(Entry::Udp { inbox, .. }) = stack.entries.get_mut(&id) {
+                                    inbox.datagram(data, SocketAddr::V4(from));
+                                }
+                            }
+                            None => stack.report(from, SocketAddr::V4(to)),
                         }
                         return Ok(data.len());
                     }
                     let _ = local_ip;
-                    let handle = handle.ok_or(NetError::Unreachable)?;
+                    if is_local(IpAddr::V4(*at.ip())) {
+                        return Err(NetError::Unreachable);
+                    }
+                    let handle = stack.open_udp_port(at.port())?;
                     let s = stack.sockets.get_mut::<udp::Socket>(handle);
                     s.send_slice(data, endpoint(to)?).map_err(|_| NetError::WouldBlock)?;
                     Ok(data.len())
@@ -936,34 +1075,13 @@ impl Network for Net {
                     _ => Err(NetError::WouldBlock),
                 }
             }
-            Some(Entry::Udp { handle, local, .. }) => {
-                if let Some((data, from)) = local.front() {
-                    let n = buffer.len().min(data.len());
-                    buffer[..n].copy_from_slice(&data[..n]);
-                    let from = *from;
-                    if !peek {
-                        local.pop_front();
-                    }
-                    return Ok((n, Some(from)));
-                }
-                let Some(handle) = *handle else {
-                    return Err(NetError::WouldBlock);
-                };
-                let s = stack.sockets.get_mut::<udp::Socket>(handle);
-                let received = if peek {
-                    s.peek().map(|(data, meta)| {
-                        let n = buffer.len().min(data.len());
-                        buffer[..n].copy_from_slice(&data[..n]);
-                        (n, meta.endpoint)
-                    })
-                } else {
-                    s.recv_slice(buffer).map(|(n, meta)| (n, meta.endpoint))
-                };
-                match received {
-                    Ok((n, from)) => Ok((n, Some(from_endpoint(from)))),
-                    Err(_) => Err(NetError::WouldBlock),
-                }
-            }
+            // (A report: the receive fails, its address kept for
+            // `udp_reports`, #1697.)
+            Some(Entry::Udp { inbox, .. }) => match inbox.receive(buffer, peek) {
+                Received::Datagram { copied, from } => Ok((copied, Some(from))),
+                Received::Unreachable => Err(NetError::Refused),
+                Received::Empty => Err(NetError::WouldBlock),
+            },
             _ => Err(NetError::Invalid),
         })
     }
@@ -983,9 +1101,9 @@ impl Network for Net {
                     let ip = if *everywhere { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
                     Ok(SocketAddr::V4(SocketAddrV4::new(ip, *port)))
                 }
-                Some(Entry::Udp { handle, port, .. }) => {
-                    let ip = if handle.is_some() { ip } else { Ipv4Addr::LOCALHOST };
-                    Ok(SocketAddr::V4(SocketAddrV4::new(ip, *port)))
+                Some(Entry::Udp { at, .. }) => {
+                    let ip = if is_local(IpAddr::V4(*at.ip())) { Ipv4Addr::LOCALHOST } else { ip };
+                    Ok(SocketAddr::V4(SocketAddrV4::new(ip, at.port())))
                 }
                 None => Err(NetError::Invalid),
             }
@@ -1105,9 +1223,7 @@ impl Network for Net {
                     stack.sockets.get_mut::<tcp::Socket>(handle).close();
                     stack.closing.push(handle);
                 }
-                Some(Entry::Udp { handle: Some(handle), .. }) => {
-                    stack.sockets.remove(handle);
-                }
+                Some(Entry::Udp { at, .. }) => stack.close_udp_port(at.port()),
                 Some(Entry::Listener { port, waiting, made, .. }) => {
                     stack.card.filter.closed(port);
                     // Connections not taken are refused (reset), as

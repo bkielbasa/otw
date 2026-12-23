@@ -162,11 +162,13 @@ pub mod filetime;
 pub mod int_float;
 pub mod lines;
 pub mod load;
+pub mod net_demux;
 pub mod netcard;
 pub mod open_files;
 pub mod parallel;
 pub mod shared_port;
 pub mod tcp_end;
+pub mod udp_reports;
 pub mod wifi;
 #[cfg(test)]
 mod kernel_target;
