@@ -63,7 +63,12 @@ impl Me {
         let mut m = Noting::new(wide);
         m.thread = ctx.new_thread_id(1);
         m.write_bytes(NAME as u32, b"C:\\Bind1246\\bind1246.bin\0").unwrap();
-        m.write_bytes(PIPE as u32, b"\\\\.\\pipe\\bind1246\0").unwrap();
+        // A pipe name of each test's own: pipe names are the machine's,
+        // and with one name the 32-bit and the 64-bit test, side by side,
+        // opened each other's server ends, one test's reads taking the
+        // other's writes and its callbacks (#1534).
+        let pipe: &[u8] = if wide { b"\\\\.\\pipe\\bind1246w\0" } else { b"\\\\.\\pipe\\bind1246n\0" };
+        m.write_bytes(PIPE as u32, pipe).unwrap();
         let main = m.thread;
         let done = if wide { 0x1_2345_6780 } else { 0x0040_1000 };
         Self { ctx, m, drive: drive, wide, main, done, seen: HashSet::new(), calls: 0, lines: Vec::new() }
