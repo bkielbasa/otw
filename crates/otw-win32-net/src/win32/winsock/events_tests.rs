@@ -1182,16 +1182,22 @@ fn fd_write_is_posted_again_only_once_there_is_room_as_on_windows() {
     if !outbound_sockets_permitted() {
         return;
     }
-    const MB: usize = 1 << 20;
+    // A send takes all, the host's socket some and OTW keeps the rest:
+    // the socket is writable again once the host has taken that. A send
+    // must be more than the host's buffers can grow to with the peer not
+    // reading, or room comes before the peer reads: macOS auto-tunes both
+    // to 4 MB (autosndbufmax, autorcvbufmax) on its own and took all of a
+    // 1 MB send's rest within 30 ms (#1708). 32 MB, as sd1620's.
+    const CHUNK: usize = 32 << 20;
     for x64 in [false, true] {
         let mut p = Probe::new(x64);
         let (s, mut c) = p.pair();
         p.ws2("WSAAsyncSelect", &[s, WINDOW, EV_MSG, FD_WRITE | FD_READ]);
         p.msgs("rd-fdw-start", s);
-        p.m.write_bytes(BUF, &vec![b'z'; MB]).unwrap();
+        p.m.write_bytes(BUF, &vec![b'z'; CHUNK]).unwrap();
         let (mut took, mut blocked) = (0, 0);
         for _ in 0..200 {
-            let (r, gle) = p.ret_gle("send", &[s, BUF, MB as u32, 0]);
+            let (r, gle) = p.ret_gle("send", &[s, BUF, CHUNK as u32, 0]);
             if r < 0 {
                 blocked = gle;
                 break;
@@ -1204,9 +1210,9 @@ fn fd_write_is_posted_again_only_once_there_is_room_as_on_windows() {
         rd_select(&mut p, "fdw-full-select", s);
         // The peer reads all; the leaf's poll writes what was kept.
         c.set_nonblocking(true).unwrap();
-        let (mut got, mut buffer, started) = (0, vec![0u8; MB], Instant::now());
-        while got < took * MB {
-            assert!(started.elapsed() < Duration::from_secs(20), "{got} of {}", took * MB);
+        let (mut got, mut buffer, started) = (0, vec![0u8; 1 << 20], Instant::now());
+        while got < took * CHUNK {
+            assert!(started.elapsed() < Duration::from_secs(20), "{got} of {}", took * CHUNK);
             match c.read(&mut buffer) {
                 Ok(n) => got += n,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
