@@ -13,6 +13,15 @@ third-party, and no key was kept. All RSA-2048, SHA-256, `O=OTW Test`:
 * `self.der`: a self-signed leaf, "self.otw.test" (no CA);
 * `badsig.der`: `server.der` with its signature's last byte changed.
 
+A chain with two ways up (#1655), by `mkcross.sh`:
+
+* `xroot.der`: "OTW Test Cross Root 1655" and `xold.der`: "OTW Test Old
+  Root 1655", self-signed CAs, 2020-2045;
+* `xca.der`: "OTW Test Cross CA 1655" under xroot, and `xcross.der`: the
+  same CA (name and key) under xold, 2020-2040;
+* `xserver.der`: "xserver.otw.test" under that CA (serverAuth, 2025-2035).
+
 Windows' answers for chains of these (`scripts/windows-oracle/chain1610.c`,
-at 2026-07-01 00:00 UTC) are kept in `../chain1610-windows.txt`, which the
+at 2026-07-01 00:00 UTC) are kept in `../chain1610-windows.txt` (and round r1655's in
+`../chain1610-r1655-windows.txt`), which the
 tests in `nt6/chain_tests.rs` replay.

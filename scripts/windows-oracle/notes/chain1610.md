@@ -1,10 +1,11 @@
 ---
 program: chain1610.c
-issues: [1610]
-prints: "CertGetCertificateChain's chain contexts (sizes, offsets, each element's TrustStatus, revocation info, usages, which store its context is in) for good, untrusted, partial, expired, not yet valid, self-signed, badly signed, wrong-usage and differently identified chains, with revocation flags, through the default engine, LocalMachine\\Root and an exclusive root store; CertVerifyCertificateChainPolicy BASE and SSL with their flags and checks; bad arguments; CertSaveStore, CertAddCertificateLinkToStore, CertCreateCertificateContext, CryptHashPublicKeyInfo; the CryptCATAdmin functions"
+issues: [1610, 1627, 1655]
+prints: "CertGetCertificateChain's chain contexts (sizes, offsets, each element's TrustStatus, revocation info, usages, which store its context is in) for good, untrusted, partial, expired, not yet valid, self-signed, badly signed, wrong-usage and differently identified chains, with revocation flags, through the default engine, LocalMachine\\Root and an exclusive root store; CertVerifyCertificateChainPolicy BASE and SSL with their flags and checks; bad arguments; CertSaveStore, CertAddCertificateLinkToStore, CertCreateCertificateContext, CryptHashPublicKeyInfo; the CryptCATAdmin functions; round r1655: live public servers' chains to their roots, the ROOT store opened each way and searched, a root's own chain, and a CA cross-signed by an untrusted root"
 kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-x86-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1655-windows.txt
 ---
 
 # chain1610: `chain1610.c`
@@ -65,3 +66,37 @@ Kept as `crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-windows.txt`
 (64-bit, run 51311815319) and `chain1610-x86-windows.txt` (32-bit), which
 `crates/otw-win32-crypto/src/win32/nt6/chain_tests.rs` replays line by
 line.
+
+## Round r1655 (#1627, #1655)
+
+Added at the end of the probe (`public_roots`, `cross_cases`; the probe
+links winhttp.lib now). Runs on branch `ci-1655` (deleted after):
+51337919983 (the public chains and the ROOT store) and 51340554685 (the
+same, and the cross-signed CA of `testdata/chain1610/mkcross.sh`); what
+came before in the output is the same as run 51311815319's. The 32-bit
+probe still stops before it. What it settled:
+
+- a public server's chain (letsencrypt.org, github.com, www.digicert.com,
+  www.google.com, built now with the certificates the server sent) ends at
+  a self-signed root that the ROOT store holds: 3 to 5 elements, the root
+  0x10c (no authority key identifier) or 0x10a, error 0, the chain's info
+  0x100; BASE and SSL (with the host's name) OK. Windows follows the
+  cross-signed intermediates the server sent (Let's Encrypt's to ISRG Root
+  X1; Google's and DigiCert's to GlobalSign Root CA and DigiCert Global
+  Root CA, roots Mozilla's list no longer has);
+- the elements' application usages are narrowed by the root's own usages
+  (a property of each root in Windows' ROOT store, #1685) and their
+  issuance usages are the certificates' policies (#1686); neither is OTW's;
+- the ROOT store holds the same certificates (554 on the runner) for
+  CurrentUser and LocalMachine, CertOpenSystemStore("ROOT") and an ANSI
+  "ROOT"; CA is another store (3); a root found by subject name and by its
+  SHA-1 is in the store it was found in; ISRG Root X1 alone is a chain of
+  one element 0x10c, trusted;
+- a CA given both under a trusted root and cross-signed by an untrusted
+  one, in either order: the chain ends at the trusted root; with neither
+  root trusted, at the untrusted root that was given rather than short of
+  the one that was not; the cross-signed CA alone stops short (partial).
+
+Kept as `crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1655-windows.txt`
+(64-bit, run 51340554685, from `roots user` on; no certificate of the
+servers is kept, only what Windows printed).

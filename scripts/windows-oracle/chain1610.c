@@ -11,9 +11,10 @@
  * CertAddCertificateLinkToStore, CertSaveStore (serialized and PKCS #7, to
  * memory and to a file), CertCreateCertificateContext,
  * CryptHashPublicKeyInfo; the CryptCATAdmin functions on files no catalog
- * holds.
+ * holds. Round r1655 (#1655): chains to public roots (live servers' chains,
+ * built now), the ROOT store's size, a root found in it and its own chain.
  *
- * Built 32- and 64-bit: cl /nologo /W3 chain1610.c crypt32.lib wintrust.lib
+ * Built 32- and 64-bit: cl /nologo /W3 chain1610.c crypt32.lib wintrust.lib winhttp.lib
  * Run from scripts/windows-oracle: chain1610.exe CERTFOLDER SIGNEDPE
  */
 #define _WIN32_WINNT 0x0A00
@@ -24,6 +25,7 @@
 #include <wincrypt.h>
 #include <wintrust.h>
 #include <mscat.h>
+#include <winhttp.h>
 #include <stdio.h>
 #include <stddef.h>
 #include <string.h>
@@ -627,9 +629,161 @@ static void catalogs(const char *pe)
     DeleteFileA(files[0]);
 }
 
+/* Round r1655 (#1655, #1627): chains to public roots. The certificate a
+ * live server sends (WinHTTP, its intermediates in the context's store),
+ * built now: each element's name, bits, whether the ROOT store holds it;
+ * the policies. Then the ROOT store itself: its size through each way of
+ * opening it, a root found by name and by SHA-1, and a root's own chain. */
+static int in_store(HCERTSTORE store, PCCERT_CONTEXT ctx)
+{
+    PCCERT_CONTEXT found = CertFindCertificateInStore(store, X509_ASN_ENCODING, 0, CERT_FIND_EXISTING, ctx, NULL);
+    if (found)
+        CertFreeCertificateContext(found);
+    return found != NULL;
+}
+
+static int count(HCERTSTORE store)
+{
+    PCCERT_CONTEXT c = NULL;
+    int n = 0;
+    if (!store)
+        return -1;
+    while ((c = CertEnumCertificatesInStore(store, c)) != NULL)
+        n++;
+    return n;
+}
+
+static void public_chain(HCERTSTORE roots, PCCERT_CONTEXT ctx, const wchar_t *host)
+{
+    CERT_CHAIN_PARA para;
+    LPSTR oid = szOID_PKIX_KP_SERVER_AUTH;
+    PCCERT_CHAIN_CONTEXT chain = NULL;
+    BOOL ok;
+    DWORD i;
+    memset(&para, 0, sizeof para);
+    para.cbSize = sizeof para;
+    para.RequestedUsage.dwType = USAGE_MATCH_TYPE_AND;
+    para.RequestedUsage.Usage.cUsageIdentifier = 1;
+    para.RequestedUsage.Usage.rgpszUsageIdentifier = &oid;
+    SetLastError(0xdead);
+    ok = CertGetCertificateChain(NULL, ctx, NULL, ctx->hCertStore, &para, 0, NULL, &chain);
+    printf(" chain ret=%d last=0x%lx sent=%d\n", ok, GetLastError(), count(ctx->hCertStore));
+    if (!ok || !chain)
+        return;
+    show_chain(chain);
+    for (i = 0; i < chain->rgpChain[0]->cElement; i++) {
+        PCCERT_CONTEXT e = chain->rgpChain[0]->rgpElement[i]->pCertContext;
+        printf(" element %lu inroot=%d end-same=%d selfnamed=%d\n", i, in_store(roots, e), e == ctx,
+               CertCompareCertificateName(X509_ASN_ENCODING, &e->pCertInfo->Subject, &e->pCertInfo->Issuer));
+    }
+    policy("base", chain, CERT_CHAIN_POLICY_BASE, 0, NULL);
+    ssl(chain, host, AUTHTYPE_SERVER, 0, 0);
+    ssl(chain, L"wrong.otw.test", AUTHTYPE_SERVER, 0, 0);
+    CertFreeCertificateChain(chain);
+}
+
+static void public_site(HCERTSTORE roots, const wchar_t *host)
+{
+    HINTERNET session, connection = NULL, request = NULL;
+    PCCERT_CONTEXT ctx = NULL;
+    DWORD size = sizeof ctx;
+    BOOL ok = FALSE;
+    session = WinHttpOpen(L"chain1610", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, NULL, NULL, 0);
+    if (session)
+        connection = WinHttpConnect(session, host, 443, 0);
+    if (connection)
+        request = WinHttpOpenRequest(connection, L"HEAD", L"/", NULL, NULL, NULL, WINHTTP_FLAG_SECURE);
+    if (request)
+        ok = WinHttpSendRequest(request, NULL, 0, NULL, 0, 0, 0) && WinHttpReceiveResponse(request, NULL);
+    if (ok)
+        ok = WinHttpQueryOption(request, WINHTTP_OPTION_SERVER_CERT_CONTEXT, &ctx, &size);
+    printf("public %ls ret=%d last=0x%lx\n", host, ok, ok ? 0 : GetLastError());
+    if (ok && ctx) {
+        public_chain(roots, ctx, host);
+        CertFreeCertificateContext(ctx);
+    }
+    if (request)
+        WinHttpCloseHandle(request);
+    if (connection)
+        WinHttpCloseHandle(connection);
+    if (session)
+        WinHttpCloseHandle(session);
+}
+
+static void public_roots(void)
+{
+    HCERTSTORE user = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, CERT_SYSTEM_STORE_CURRENT_USER, L"Root");
+    HCERTSTORE machine = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Root");
+    HCERTSTORE system = CertOpenSystemStoreW(0, L"ROOT");
+    HCERTSTORE upper = CertOpenStore(CERT_STORE_PROV_SYSTEM_A, 0, 0, CERT_SYSTEM_STORE_CURRENT_USER, "ROOT");
+    HCERTSTORE ca = CertOpenSystemStoreW(0, L"CA");
+    PCCERT_CONTEXT root;
+    printf("roots user=%d machine=%d system=%d upper=%d ca=%d\n", count(user), count(machine), count(system), count(upper), count(ca));
+    root = CertFindCertificateInStore(system, X509_ASN_ENCODING, 0, CERT_FIND_SUBJECT_STR_W, L"ISRG Root X1", NULL);
+    printf("roots find-subject ret=%d last=0x%lx\n", root != NULL, root ? 0 : GetLastError());
+    if (root) {
+        BYTE hash[20];
+        DWORD size = sizeof hash;
+        CRYPT_HASH_BLOB blob;
+        PCCERT_CONTEXT again;
+        char name[128] = "";
+        CertGetNameStringA(root, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, NULL, name, sizeof name);
+        CertGetCertificateContextProperty(root, CERT_SHA1_HASH_PROP_ID, hash, &size);
+        blob.cbData = size;
+        blob.pbData = hash;
+        again = CertFindCertificateInStore(system, X509_ASN_ENCODING, 0, CERT_FIND_SHA1_HASH, &blob, NULL);
+        printf("roots found cn=%s by-sha1=%d same=%d store-is-system=%d\n", name, again != NULL, again == root, root->hCertStore == system);
+        if (again)
+            CertFreeCertificateContext(again);
+        printf("root-alone\n");
+        public_chain(system, root, L"isrg.otw.test");
+        CertFreeCertificateContext(root);
+    }
+    public_site(system, L"letsencrypt.org");
+    public_site(system, L"github.com");
+    public_site(system, L"www.digicert.com");
+    public_site(system, L"www.google.com");
+    printf("roots after user=%d machine=%d system=%d\n", count(user), count(machine), count(system));
+    CertCloseStore(user, 0);
+    CertCloseStore(machine, 0);
+    CertCloseStore(system, 0);
+    CertCloseStore(upper, 0);
+    CertCloseStore(ca, 0);
+}
+
 static HCERTSTORE machine_root(void)
 {
     return CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Root");
+}
+
+/* Round r1655: a CA given twice, under a trusted root (xca) and
+ * cross-signed by a root nobody trusts (xcross under xold), in either
+ * order, with and without the other root; xroot in LocalMachine\Root for
+ * the run, then none trusted. */
+static void cross_cases(void)
+{
+    HCERTSTORE store = machine_root();
+    PCCERT_CONTEXT root = load("xroot");
+    BOOL ok = store && CertAddCertificateContextToStore(store, root, CERT_STORE_ADD_REPLACE_EXISTING, NULL);
+    printf("cross-root add ret=%d last=0x%lx\n", ok, ok ? 0 : GetLastError());
+    if (ok) {
+        chain_case("cross-both", NULL, "xserver", "xcross,xca", USAGE_SERVER, 0, 0, L"xserver.otw.test");
+        chain_case("cross-both2", NULL, "xserver", "xca,xcross", USAGE_SERVER, 0, 0, L"xserver.otw.test");
+        chain_case("cross-only", NULL, "xserver", "xcross", USAGE_SERVER, 0, 0, L"xserver.otw.test");
+        chain_case("cross-old", NULL, "xserver", "xcross,xold", USAGE_SERVER, 0, 0, L"xserver.otw.test");
+        chain_case("cross-all", NULL, "xserver", "xcross,xold,xca", USAGE_SERVER, 0, 0, L"xserver.otw.test");
+        chain_case("cross-all2", NULL, "xserver", "xca,xold,xcross", USAGE_SERVER, 0, 0, L"xserver.otw.test");
+        {
+            PCCERT_CONTEXT found = CertFindCertificateInStore(store, X509_ASN_ENCODING, 0, CERT_FIND_EXISTING, root, NULL);
+            if (found)
+                printf("cross-root delete ret=%d\n", CertDeleteCertificateFromStore(found));
+        }
+    }
+    chain_case("untrusted-cross-all", NULL, "xserver", "xcross,xold,xca", USAGE_SERVER, 0, 0, L"xserver.otw.test");
+    chain_case("untrusted-cross-all2", NULL, "xserver", "xca,xold,xcross", USAGE_SERVER, 0, 0, L"xserver.otw.test");
+    if (store)
+        CertCloseStore(store, 0);
+    CertFreeCertificateContext(root);
 }
 
 static void trusted_cases(const char *prefix, HCERTCHAINENGINE engine)
@@ -731,6 +885,8 @@ int main(int argc, char **argv)
         CertCloseStore(root_store, 0);
     CertFreeCertificateContext(root);
     CertCloseStore(exclusive, 0);
+    public_roots();
+    cross_cases();
     printf("done\n");
     return 0;
 }

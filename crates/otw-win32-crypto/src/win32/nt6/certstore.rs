@@ -68,12 +68,38 @@ pub struct State {
     contexts: HashMap<u32, (u32, usize)>,
     /// The context of a store's certificate.
     made: HashMap<(u32, usize), u32>,
+    /// The roots' objects, shared by every ROOT store opened.
+    roots: Vec<usize>,
 }
 
 /// Open a store of the process's own (as `crypt` opens a memory store).
 pub fn new_store(ctx: &ApiContext) -> u32 {
     let store = super::alloc(ctx, 16);
     ctx.shared.borrow_mut().nt6.stores.insert(store);
+    store
+}
+
+/// Open a ROOT system store (#1655): the roots OTW's chains end at
+/// (Mozilla's, the code-signing ones, the extra files'), as Windows' ROOT
+/// store holds the roots its chains end at (chain1610 round r1655).
+pub fn open_roots(ctx: &ApiContext) -> u32 {
+    let store = new_store(ctx);
+    let roots = crate::win32::trust::chain::Roots::system().certificates;
+    let mut shared = ctx.shared.borrow_mut();
+    let state = shared.ext.get_mut::<State>();
+    let mut list = Vec::with_capacity(roots.len());
+    for der in roots {
+        let object = match state.roots.iter().copied().find(|&o| state.objects[o].der == der) {
+            Some(object) => object,
+            None => {
+                state.objects.push(Object { der, hashed: false });
+                state.roots.push(state.objects.len() - 1);
+                state.objects.len() - 1
+            }
+        };
+        list.push(object);
+    }
+    state.stores.insert(store, list);
     store
 }
 

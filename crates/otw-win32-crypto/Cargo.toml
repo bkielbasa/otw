@@ -29,6 +29,7 @@ p256 = { version = "0.13", default-features = false, features = ["arithmetic", "
 p384 = { version = "0.13", default-features = false, features = ["arithmetic", "ecdh"] }
 p521 = { version = "0.13", default-features = false, features = ["arithmetic", "ecdh"] }
 otw-win32-net = { path = "../otw-win32-net", default-features = false }
+webpki-root-certs = "1.0.12"
 
 [dev-dependencies]
 # The test helpers of the crates below.

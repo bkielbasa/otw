@@ -1,5 +1,6 @@
-//! CRYPT32's certificate stores. The system's stores (ROOT, CA, MY, ...)
-//! open, in every location, empty, as do memory and collection stores; a
+//! CRYPT32's certificate stores. The system's stores (CA, MY, ...) open,
+//! in every location, empty, as do memory and collection stores, but ROOT,
+//! which holds the roots OTW trusts (#1655, `certstore::open_roots`); a
 //! program may add certificates to them (`certstore`, which also has the
 //! chains, `chain`, and WINTRUST's catalog functions, `catadmin`, behind
 //! it, #1610). Stores read from files or messages are not opened here.
@@ -59,6 +60,39 @@ pub fn provider(number: Option<u32>, name: &str) -> Provider {
     }
 }
 
+/// CERT_SYSTEM_STORE_RELOCATE_FLAG: the parameter is a structure, not a
+/// store's name.
+const RELOCATE: u32 = 0x8000_0000;
+
+/// The name of the system store CertOpenStore's provider opens, if it is
+/// one: SYSTEM_A (9) and SYSTEM_REGISTRY_A (12) take an ANSI name, the
+/// others (SYSTEM_W, SYSTEM_REGISTRY_W, "System", "SystemRegistry") a
+/// wide one.
+fn system_store_name(memory: &mut dyn GuestMemory, number: Option<u32>, name: &str, flags: u32, parameter: u32) -> Option<String> {
+    let wide = match number {
+        Some(9 | 12) => false,
+        Some(10 | 13) => true,
+        Some(_) => return None,
+        None => match name.to_ascii_lowercase().as_str() {
+            "system" | "systemregistry" => true,
+            _ => return None,
+        },
+    };
+    if flags & RELOCATE != 0 || parameter == 0 {
+        return None;
+    }
+    Some(super::read_text(memory, parameter, wide))
+}
+
+/// Open a system store by name: ROOT lists the roots, the others are empty.
+fn open_system(ctx: &ApiContext, name: &str) -> u64 {
+    if name.eq_ignore_ascii_case("root") {
+        u64::from(super::certstore::open_roots(ctx))
+    } else {
+        open_empty(ctx)
+    }
+}
+
 fn open_empty(ctx: &ApiContext) -> u64 {
     // HCERTSTORE: a pointer to the store.
     let store = super::alloc(ctx, 16);
@@ -78,17 +112,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     set_error(ctx, 0);
                     0
                 }
-                Provider::Empty => open_empty(ctx),
+                Provider::Empty => match system_store_name(memory, number, &text, p(3), p(4)) {
+                    Some(store) => open_system(ctx, &store),
+                    None => open_empty(ctx),
+                },
                 Provider::Decoded => fail(ctx, ERROR_CALL_NOT_IMPLEMENTED),
                 Provider::Unknown => fail(ctx, ERROR_FILE_NOT_FOUND),
             }
         }
         // (provider handle, name)
         "CertOpenSystemStoreW" | "CertOpenSystemStoreA" => {
-            if super::read_text(memory, p(1), name.ends_with('W')).is_empty() {
+            let store = super::read_text(memory, p(1), name.ends_with('W'));
+            if store.is_empty() {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            open_empty(ctx)
+            open_system(ctx, &store)
         }
         "CertDuplicateStore" => a[0],
         // (function id, flags, text, data, size, &out, &out size): the
@@ -143,7 +181,7 @@ mod tests {
     #[test]
     fn system_stores_open_empty() {
         let (ctx, mut memory) = x64();
-        let _ = memory.write_bytes(0x100, &super::super::testing::wide("ROOT"));
+        let _ = memory.write_bytes(0x100, &super::super::testing::wide("MY"));
         let store = call(&ctx, &mut memory, "CertOpenStore", &[13, 0, 0, 0x2_0000 | 0x4000 | 0x8000, 0x100]);
         assert_ne!(store, 0);
         assert_eq!(call(&ctx, &mut memory, "CertEnumCertificatesInStore", &[store, 0]), 0);

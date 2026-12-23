@@ -5,7 +5,9 @@
 //! `testdata/chain1610-windows.txt` (64-bit) and
 //! `testdata/chain1610-x86-windows.txt` (32-bit, the untrusted cases and the
 //! stores). The tests make the probe's calls through OTW and print what it
-//! printed, line by line.
+//! printed, line by line. Round r1655 (#1655, runs 51337919983 and
+//! 51340554685, `testdata/chain1610-r1655-windows.txt`): chains to Mozilla's
+//! roots, the ROOT store, a cross-signed CA.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -34,6 +36,11 @@ fn certificate(name: &str) -> &'static [u8] {
         "exactaki" => include_bytes!("testdata/chain1610/exactaki.der"),
         "self" => include_bytes!("testdata/chain1610/self.der"),
         "badsig" => include_bytes!("testdata/chain1610/badsig.der"),
+        "xroot" => include_bytes!("testdata/chain1610/xroot.der"),
+        "xold" => include_bytes!("testdata/chain1610/xold.der"),
+        "xca" => include_bytes!("testdata/chain1610/xca.der"),
+        "xcross" => include_bytes!("testdata/chain1610/xcross.der"),
+        "xserver" => include_bytes!("testdata/chain1610/xserver.der"),
         _ => panic!("no test certificate {name}"),
     }
 }
@@ -111,10 +118,13 @@ impl Probe {
     }
 
     fn load(&mut self, name: &str) -> u32 {
-        let der = certificate(name);
+        self.load_der(certificate(name))
+    }
+
+    fn load_der(&mut self, der: &[u8]) -> u32 {
         let at = self.put(der);
         let context = self.call("CertCreateCertificateContext", &[1, u64::from(at), der.len() as u64]) as u32;
-        assert_ne!(context, 0, "{name}");
+        assert_ne!(context, 0);
         context
     }
 
@@ -416,6 +426,235 @@ fn a_chain_to_a_compiled_in_anchor_is_trusted_without_a_root_element() {
     let other = Certificate::parse(certificate("server")).unwrap();
     let roots = chain::Roots { anchors: vec![(contents(root.subject), contents(other.public_key_info))], ..Default::default() };
     assert!(chain::build(certificate("server"), &[certificate("ca").to_vec()], &roots, &request).partial());
+}
+
+#[test]
+fn a_chain_to_an_anchor_with_its_certificate_ends_at_the_root() {
+    // #1655: a TLS anchor's certificate (Mozilla's, public_roots) is the
+    // chain's root element, as the test root in LocalMachine\Root was on
+    // Windows (case server: 0x102, 0x102, a self-signed root 0x10a).
+    use crate::win32::trust::{chain, public_roots};
+    let anchors = vec![public_roots::anchor_of(certificate("root")).unwrap()];
+    let (certificates, anchors) = public_roots::split(&anchors, &[certificate("root")]);
+    let roots = chain::Roots { certificates, anchors, exclusive: false };
+    let request = chain::Request { time: 1_782_864_000, ..Default::default() };
+    let built = chain::build(certificate("server"), &[certificate("ca").to_vec()], &roots, &request);
+    assert_eq!(built.elements.iter().map(|e| (e.error, e.info)).collect::<Vec<_>>(), [(0, 0x102), (0, 0x102), (0, 0x10a)]);
+    assert_eq!(built.elements[2].certificate, certificate("root"));
+    assert_eq!((built.error, built.info), (0, 0x100));
+    assert_eq!(chain::ssl(&built, 0, Some("server.otw.test")), chain::Status::OK);
+    assert_eq!(chain::base(&built, 0), chain::Status::OK);
+}
+
+#[test]
+fn the_system_roots_are_the_tls_anchors_certificates() {
+    // One source of truth: the chains' roots are the anchors TLS checks
+    // servers against, each as its certificate, in the same order; none is
+    // left an anchor alone.
+    use crate::win32::trust::{chain, public_roots};
+    let tls = crate::win32::inet::tls::roots();
+    let roots = chain::Roots::system();
+    assert!(roots.anchors.is_empty());
+    assert!(tls.roots.len() >= 100, "Mozilla's roots: {}", tls.roots.len());
+    for (anchor, certificate) in tls.roots.iter().zip(&roots.certificates) {
+        let ours = public_roots::anchor_of(certificate).unwrap();
+        assert_eq!((ours.0.as_slice(), ours.1.as_slice()), (anchor.subject.as_ref(), anchor.subject_public_key_info.as_ref()));
+    }
+    // The code-signing roots follow, each certificate once.
+    for (index, certificate) in roots.certificates.iter().enumerate() {
+        assert!(!roots.certificates[index + 1..].contains(certificate));
+    }
+    assert!(crate::win32::trust::roots().iter().all(|c| roots.certificates.contains(c)));
+}
+
+const R1655: &str = include_str!("testdata/chain1610-r1655-windows.txt");
+
+/// Mozilla's root whose simple display name is `name`.
+fn mozilla_root(name: &str) -> &'static [u8] {
+    use crate::win32::trust::{pkcs7, public_roots};
+    public_roots::mozilla()
+        .into_iter()
+        .find(|c| pkcs7::Certificate::parse(c).is_some_and(|c| pkcs7::simple_display(c.subject) == name))
+        .unwrap_or_else(|| panic!("{name} is one of Mozilla's roots"))
+}
+
+/// The probe's public_chain of a root alone (no store sent along), at the
+/// probe's time: its show_chain lines and policies.
+fn root_alone(p: &mut Probe, root: u32, host: &str) -> Vec<String> {
+    let oid = p.text("1.3.6.1.5.5.7.3.1");
+    let list = if p.wide() { p.put(&u64::from(oid).to_le_bytes()) } else { p.put(&oid.to_le_bytes()) };
+    let size = layout(CHAIN_PARA, p.wide()).1 as u64;
+    let para = p.structure(CHAIN_PARA, &[(0, size), (1, 0), (2, 1), (3, u64::from(list))]);
+    let time = p.put(&AT.to_le_bytes());
+    let out = p.room(8);
+    let ok = p.call("CertGetCertificateChain", &[0, u64::from(root), u64::from(time), 0, u64::from(para), 0, 0, u64::from(out)]);
+    assert_eq!((ok, p.error()), (1, 0x8009_2004));
+    let chain = p.u32_at(out);
+    let mut lines = show_chain(p, chain);
+    lines.push(policy(p, "base", chain, 1, 0, 0));
+    lines.push(ssl(p, chain, Some(host), 2, 0));
+    lines.push(ssl(p, chain, Some("wrong.otw.test"), 2, 0));
+    p.call("CertFreeCertificateChain", &[u64::from(chain)]);
+    lines
+}
+
+/// A kept line as OTW answers it: without a policy's last error, and
+/// without the elements' application usages (Windows' come from its ROOT
+/// store's per-root properties, which OTW does not have, #1685).
+fn comparable(line: &str) -> String {
+    let line = if line.starts_with(" policy") { line.rsplit_once(" last=").map_or(line, |(l, _)| l) } else { line };
+    match line.split_once(" app=") {
+        Some((head, tail)) => format!("{head}{}", tail.split_once(' ').map_or(String::new(), |(_, rest)| format!(" {rest}"))),
+        None => line.to_string(),
+    }
+}
+
+#[test]
+fn a_public_root_alone_is_a_trusted_chain_of_one_as_on_windows() {
+    // chain1610 round r1655, root-alone: ISRG Root X1 from Windows' ROOT
+    // store, one self-signed element 0x10c (named, no key identifier of its
+    // issuer), trusted; the SSL policy finds no name in it.
+    let kept: Vec<String> = R1655
+        .lines()
+        .skip_while(|l| *l != "root-alone")
+        .skip(2)
+        .take_while(|l| l.starts_with(' '))
+        .filter(|l| !l.contains(" inroot="))
+        .map(comparable)
+        .collect();
+    assert_eq!(kept.len(), 6);
+    let mut p = Probe::new(true);
+    let root = p.load_der(mozilla_root("ISRG Root X1"));
+    let ours: Vec<String> = root_alone(&mut p, root, "isrg.otw.test").iter().map(|l| comparable(l)).collect();
+    assert_eq!(ours, kept);
+}
+
+#[test]
+fn chains_to_public_servers_end_at_a_root_of_the_root_store() {
+    // chain1610 round r1655: four live servers' chains (not kept: only what
+    // Windows printed) each end at a self-signed root that the ROOT store
+    // holds, trusted. Where that root is one of Mozilla's, OTW's has the
+    // bits Windows gave it. Two are roots Mozilla no longer has (GlobalSign
+    // Root CA, DigiCert Global Root CA), reached through a cross-signed
+    // copy of one Mozilla has (GTS Root R1, DigiCert TLS RSA4096 Root G5):
+    // OTW's chain ends at that one's own certificate instead (the cross-
+    // signed copy passed by, as a_cross_signed_ca_is_passed_by... pins).
+    let mut p = Probe::new(true);
+    let name = p.wide_text("ROOT");
+    let store = p.call("CertOpenSystemStoreW", &[0, u64::from(name)]) as u32;
+    assert_ne!(store, 0);
+    let mozilla = |cn: &str| {
+        use crate::win32::trust::{pkcs7, public_roots};
+        public_roots::mozilla().into_iter().any(|c| pkcs7::Certificate::parse(c).is_some_and(|c| pkcs7::simple_display(c.subject) == cn))
+    };
+    let mut sites = 0;
+    let mut gone = Vec::new();
+    let mut lines = R1655.lines().peekable();
+    while let Some(line) = lines.next() {
+        if !line.starts_with("public ") {
+            continue;
+        }
+        let block: Vec<&str> = core::iter::from_fn(|| lines.next_if(|l| l.starts_with(' '))).collect();
+        let shown: Vec<&str> = block.iter().copied().filter(|l| l.starts_with(" element ") && l.contains(" cb=")).collect();
+        let top = shown.last().unwrap();
+        assert!(shown.len() >= 3, "{line}: leaf, intermediates, root");
+        let value = |key: &str| top.split(' ').find_map(|p| p.strip_prefix(key)).unwrap().to_string();
+        let cn_of = |l: &str| l.split(" cn=").nth(1).unwrap().split(" err=").next().unwrap().to_string();
+        let count = shown.len() - 1;
+        assert!(block.iter().any(|l| *l == format!(" element {count} inroot=1 end-same=0 selfnamed=1")), "{line}");
+        assert!(block.iter().any(|l| l.starts_with(" chain cb=72 err=0x0 info=0x100 ")), "{line}: trusted");
+        let mut cn = cn_of(top);
+        if !mozilla(&cn) {
+            gone.push(cn.clone());
+            cn = cn_of(shown[count - 1]);
+            assert!(mozilla(&cn), "{line}: {cn} under {}", gone.last().unwrap());
+            let der = mozilla_root(&cn);
+            let root = p.load_der(der);
+            let ours = root_alone(&mut p, root, "root.otw.test");
+            assert!(ours[0].contains(" err=0x0 info=0x100 "), "{cn} trusted");
+            assert_ne!(p.call("CertFindCertificateInStore", &[u64::from(store), 1, 0, 0xD_0000, u64::from(root), 0]), 0, "{cn} in ROOT");
+            sites += 1;
+            continue;
+        }
+        let der = mozilla_root(&cn);
+        let root = p.load_der(der);
+        let ours = root_alone(&mut p, root, "root.otw.test");
+        let element = ours.iter().find(|l| l.starts_with(" element 0 ")).unwrap();
+        assert!(ours[1].contains(" elements=1 "), "{cn}");
+        assert!(element.contains(&format!(" err={} info={} ", value("err="), value("info="))), "{cn}: {element} as {top}");
+        assert_eq!(comparable(&ours[ours.len() - 3]), " policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1");
+        assert_ne!(p.call("CertFindCertificateInStore", &[u64::from(store), 1, 0, 0xD_0000, u64::from(root), 0]), 0, "{cn} in ROOT");
+        sites += 1;
+    }
+    assert_eq!(sites, 4);
+    assert_eq!(gone, ["DigiCert Global Root CA", "GlobalSign Root CA"]);
+}
+
+#[test]
+fn a_cross_signed_ca_is_passed_by_for_the_way_to_a_trusted_root() {
+    // chain1610 round r1655: the CA under a trusted root and cross-signed
+    // by an untrusted one, in either order: Windows ends at the trusted
+    // root; with none trusted, at the untrusted root rather than short of
+    // the root it was not given; the cross-signed CA alone stops short.
+    let mut p = Probe::new(true);
+    let mut replayed = 0;
+    for line in R1655.lines().filter(|l| l.starts_with("case ")) {
+        let name = parse_case(line).0;
+        let roots = if name.starts_with("untrusted-") { Vec::new() } else { vec![certificate("xroot").to_vec()] };
+        crate::win32::trust::TEST_ROOTS.with(|r| *r.borrow_mut() = roots);
+        assert_eq!(chain_case(&mut p, line, 0), kept_case(R1655, &name), "case {name}");
+        replayed += 1;
+    }
+    crate::win32::trust::TEST_ROOTS.with(|r| r.borrow_mut().clear());
+    assert_eq!(replayed, 8);
+}
+
+#[test]
+fn the_root_store_lists_the_roots_chains_end_at() {
+    // r1655: ROOT holds the same certificates however it is opened (the
+    // user's, the machine's, CertOpenSystemStore, an ANSI name), finds a
+    // root by name and by SHA-1, its context in that store; CA is another.
+    let mut p = Probe::new(true);
+    let count = |p: &mut Probe, store: u32| {
+        let mut n = 0;
+        let mut previous = 0;
+        loop {
+            previous = p.call("CertEnumCertificatesInStore", &[u64::from(store), previous]);
+            if previous == 0 {
+                break n;
+            }
+            n += 1;
+        }
+    };
+    let wide = p.wide_text("Root");
+    let ansi = p.text("ROOT");
+    let system = p.wide_text("ROOT");
+    let ca = p.wide_text("CA");
+    let user = p.call("CertOpenStore", &[10, 0, 0, 0x1_0000, u64::from(wide)]) as u32;
+    let machine = p.call("CertOpenStore", &[10, 0, 0, 0x2_0000, u64::from(wide)]) as u32;
+    let upper = p.call("CertOpenStore", &[9, 0, 0, 0x1_0000, u64::from(ansi)]) as u32;
+    let registry = p.call("CertOpenStore", &[13, 0, 0, 0x2_0000, u64::from(wide)]) as u32;
+    let opened = p.call("CertOpenSystemStoreW", &[0, u64::from(system)]) as u32;
+    let other = p.call("CertOpenSystemStoreW", &[0, u64::from(ca)]) as u32;
+    let roots = crate::win32::trust::chain::Roots::system().certificates.len();
+    for store in [user, machine, upper, registry, opened] {
+        assert_eq!(count(&mut p, store), roots);
+    }
+    assert_eq!(count(&mut p, other), 0);
+    let isrg = p.wide_text("ISRG Root X1");
+    let found = p.call("CertFindCertificateInStore", &[u64::from(opened), 1, 0, 0x8_0007, u64::from(isrg), 0]) as u32;
+    assert_ne!(found, 0);
+    assert_eq!(p.name(found), "ISRG Root X1");
+    assert_eq!(p.store_of(found), opened);
+    let hash = crate::win32::hash::sha1(mozilla_root("ISRG Root X1"));
+    let bytes = p.put(&hash);
+    let blob = p.structure(&[F::D, F::P], &[(0, 20), (1, u64::from(bytes))]);
+    let again = p.call("CertFindCertificateInStore", &[u64::from(opened), 1, 0, 0x1_0000, u64::from(blob), 0]) as u32;
+    assert_ne!(again, 0);
+    assert_eq!(p.name(again), "ISRG Root X1");
+    // Closing one leaves the others.
+    assert_eq!(p.call("CertCloseStore", &[u64::from(user), 0]), 1);
+    assert_eq!(count(&mut p, machine), roots);
 }
 
 #[test]

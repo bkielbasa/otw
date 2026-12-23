@@ -12,6 +12,8 @@
 //! - [`x509`]: certificates' extensions and signatures, as chains read them;
 //! - [`chain`]: CertGetCertificateChain's chains and the BASE and SSL
 //!   policies (#1610);
+//! - [`public_roots`]: Mozilla's roots as certificates, the TLS anchors'
+//!   own (#1655);
 //! - the roots trusted for code signing: [`roots`].
 //!
 //! The APIs (WINTRUST's `WinVerifyTrust`, CRYPT32's `CryptQueryObject`,
@@ -32,6 +34,7 @@ pub mod authenticode;
 pub mod chain;
 pub mod der;
 pub mod pkcs7;
+pub mod public_roots;
 pub mod x509;
 
 /// The public roots trusted for code signing, as data (PEM): see the

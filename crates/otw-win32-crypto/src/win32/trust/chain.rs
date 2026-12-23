@@ -9,9 +9,14 @@
 //! The roots trusted are the ones OTW's TLS trusts (`inet::tls::roots`:
 //! Mozilla's, and `C:\ProgramData\OTW\ca-certificates.crt`) and the
 //! code-signing roots (`trust::roots`), or a chain engine's exclusive root
-//! store. Mozilla's roots are compiled in as trust anchors (a name and a
-//! key, no certificate): a chain that ends at one is trusted but has no
-//! root element, its top element being the certificate the anchor signed.
+//! store. TLS keeps Mozilla's roots as trust anchors (a name and a key);
+//! each one's certificate (`public_roots`, #1655) is the chain's root
+//! element, as Windows' ROOT store gives it (`scripts/windows-oracle/
+//! chain1610.c` round r1655: a public server's chain ends at the root, a
+//! self-signed element 0x10c or 0x10a, as the test root's). An anchor
+//! without its certificate (none of Mozilla's) is still trusted: the chain
+//! then has no root element, its top element being the certificate the
+//! anchor signed.
 //!
 //! Revocation is answered as Windows answers it offline for certificates
 //! that name no CRL or OCSP responder: no check could be made
@@ -72,14 +77,21 @@ pub struct Roots {
 }
 
 impl Roots {
-    /// What OTW trusts: the TLS roots and the code-signing roots.
+    /// What OTW trusts: the TLS roots (Mozilla's as their certificates) and
+    /// the code-signing roots, each certificate once.
     pub fn system() -> Self {
         let tls = crate::win32::inet::tls::roots();
-        let anchors = tls.roots.iter().map(|a| (a.subject.as_ref().to_vec(), a.subject_public_key_info.as_ref().to_vec())).collect();
-        let mut certificates = super::roots();
+        let anchors: Vec<_> = tls.roots.iter().map(|a| (a.subject.as_ref().to_vec(), a.subject_public_key_info.as_ref().to_vec())).collect();
+        let (mut certificates, anchors) = super::public_roots::split(&anchors, &super::public_roots::mozilla());
+        let mut more = super::roots();
         let text = crate::win32::crt::host_path(crate::win32::inet::tls::EXTRA_ROOTS.as_bytes()).and_then(|path| std::fs::read(path).ok());
         if let Some(text) = text {
-            certificates.extend(crate::win32::inet::tls::pem_certificates(&String::from_utf8_lossy(&text)));
+            more.extend(crate::win32::inet::tls::pem_certificates(&String::from_utf8_lossy(&text)));
+        }
+        for certificate in more {
+            if !certificates.contains(&certificate) {
+                certificates.push(certificate);
+            }
         }
         Self { certificates, anchors, exclusive: false }
     }
@@ -188,6 +200,36 @@ fn issuer<'a>(certificate: &Certificate<'_>, candidates: &'a [Vec<u8>], chain: &
     named.first().map(|c| (c.as_slice(), false))
 }
 
+/// A way up from the last of `chain` to a trusted root (any self-signed
+/// one with `any_root`), or to a certificate an anchor signed, through
+/// issuers whose keys signed: the first one, trying each issuer in
+/// `candidates`' order. `chain` holds it when there is one.
+fn path_up(chain: &mut Vec<Vec<u8>>, candidates: &[Vec<u8>], roots: &Roots, any_root: bool) -> Option<Top> {
+    let current = chain.last()?.clone();
+    let parsed = Certificate::parse(&current)?;
+    if parsed.issuer == parsed.subject && x509::signed_by(&current, parsed.public_key_info) {
+        return (any_root || roots.trusts(&current)).then_some(Top::SelfSigned);
+    }
+    if chain.len() >= 16 {
+        return None;
+    }
+    let issuers: Vec<&Vec<u8>> = candidates
+        .iter()
+        .filter(|c| !chain.contains(c))
+        .filter(|c| Certificate::parse(c).is_some_and(|c| c.subject == parsed.issuer))
+        .filter(|c| x509::issued(&current, c))
+        .collect();
+    for issuer in issuers {
+        chain.push(issuer.clone());
+        if let Some(top) = path_up(chain, candidates, roots, any_root) {
+            return Some(top);
+        }
+        chain.pop();
+    }
+    let name = contents(parsed.issuer);
+    roots.anchors.iter().any(|(subject, key)| subject.as_slice() == name && x509::signed_by(&current, &der::encode(der::SEQUENCE, key))).then_some(Top::Anchor)
+}
+
 /// Build the chain of `end` through `pool` to one of `roots`.
 pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> Chain {
     let mut candidates: Vec<Vec<u8>> = pool.to_vec();
@@ -199,7 +241,7 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
     let mut certificates = vec![end.to_vec()];
     let mut preferred = Vec::new();
     let mut bad_signature = Vec::new();
-    let top = loop {
+    let mut top = loop {
         let current = certificates.last().cloned().unwrap_or_default();
         let Some(parsed) = Certificate::parse(&current) else { break Top::Partial };
         if parsed.issuer == parsed.subject && x509::signed_by(&current, parsed.public_key_info) {
@@ -227,12 +269,33 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
             }
         }
     };
-    let last = certificates.len() - 1;
-    let trusted = match top {
-        Top::SelfSigned => roots.trusts(&certificates[last]),
+    let mut trusted = match top {
+        Top::SelfSigned => roots.trusts(&certificates[certificates.len() - 1]),
         Top::Anchor => true,
         Top::Partial => false,
     };
+    if !trusted {
+        // The first issuers found lead nowhere trusted (a cross-signed
+        // intermediate sent along, its root not trusted): another way up
+        // that ends at a trusted root wins, else, for a chain that stopped
+        // short, one that ends at a root nobody trusts, as Windows chose
+        // (chain1610 round r1655, the cross- cases).
+        for any_root in [false, true] {
+            if any_root && !matches!(top, Top::Partial) {
+                break;
+            }
+            let mut path = vec![end.to_vec()];
+            if let Some(found) = path_up(&mut path, &candidates, roots, any_root) {
+                preferred = vec![true; path.len()];
+                bad_signature = vec![false; path.len()];
+                certificates = path;
+                top = found;
+                trusted = !any_root || matches!(top, Top::Anchor) || roots.trusts(&certificates[certificates.len() - 1]);
+                break;
+            }
+        }
+    }
+    let last = certificates.len() - 1;
     // The usages, from the top down.
     let mut application = vec![None; certificates.len()];
     let mut above: Option<Vec<Vec<u8>>> = None;
