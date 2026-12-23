@@ -73,6 +73,8 @@ pub mod mdi;
 mod mdi_keys;
 #[cfg(test)]
 mod mdi_keys_tests;
+#[cfg(test)]
+mod ncmouse_tests;
 mod arrange;
 #[cfg(test)]
 mod arrange_tests;

@@ -72,6 +72,9 @@ pub(super) fn track_caption_button(
                 down: false,
             } => {
                 draw(ctx, false);
+                // (Let go: the window hears it lost the mouse before
+                // its WM_SYSCOMMAND, ncmouse1600.c, #1600.)
+                loop_lost_capture(ctx, memory, hwnd);
                 return screen.contains(x, y);
             }
             _ => {}
@@ -80,6 +83,10 @@ pub(super) fn track_caption_button(
     draw(ctx, false);
     false
 }
+
+/// WM_MOVING's wParam while the caption is dragged on Windows (no WMSZ
+/// edge: 9; the keyboard's Move is not measured and says 0).
+const MOVING_DRAG: u32 = 9;
 
 /// Modal move/size loop started from a caption or border press.
 /// Whether a screen point is on a top-level window's caption or icon.
@@ -107,19 +114,21 @@ pub(super) fn sizing_edge(hit: i32) -> u32 {
     (hit - HTLEFT + 1).clamp(1, 8) as u32
 }
 
-/// WM_MOVING (`edge` None) or WM_SIZING (the WMSZ edge) with the
-/// rectangle the window is to have, in screen coordinates: what the
-/// window's procedure left there, which the loop goes on with (#994).
-fn ask_moving_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, edge: Option<u32>, rect: Rect) -> Rect {
+/// WM_MOVING (`moving`, wParam `edge` or 0) or WM_SIZING (the WMSZ
+/// edge) with the rectangle the window is to have, in screen
+/// coordinates: what the window's procedure left there, which the loop
+/// goes on with (#994).
+fn ask_moving_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, moving: bool, edge: Option<u32>, rect: Rect) -> Rect {
     let at = scratch(ctx, 16);
     if at == 0 {
         return rect;
     }
     let _ = crate::win32::gdi::write_rect(memory, at, rect);
-    match edge {
-        Some(edge) => send(ctx, memory, hwnd, WM_SIZING, edge, at),
-        None => send(ctx, memory, hwnd, WM_MOVING, 0, at),
-    };
+    if moving {
+        send(ctx, memory, hwnd, WM_MOVING, edge.unwrap_or(0), at);
+    } else {
+        send(ctx, memory, hwnd, WM_SIZING, edge.unwrap_or(0), at);
+    }
     let left = crate::win32::gdi::read_rect(memory, at).unwrap_or(rect);
     free_scratch(ctx, at);
     left
@@ -204,7 +213,7 @@ impl MoveSize {
     /// differs from where the window is, then taken off where it was and
     /// drawn anew each time it changes (Windows, probe999.c `outline`).
     pub(super) fn step(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, edge: Option<u32>, rect: Rect) -> Rect {
-        let left = ask_moving_rect(ctx, memory, self.hwnd, if self.moving { None } else { edge }, rect);
+        let left = ask_moving_rect(ctx, memory, self.hwnd, self.moving, edge, rect);
         if !self.outline && left != self.current {
             set_window_pos(ctx, memory, self.hwnd, 0, left.left, left.top, left.width(), left.height(), 0x4 | 0x10 | 0x200);
             flush_paints(ctx, memory);
@@ -386,6 +395,18 @@ pub(crate) fn move_size_loop(
     }) else {
         return;
     };
+    // (A maximized window's caption pressed: it hears it lost the mouse,
+    // and the press is followed to its release, which is no message,
+    // the window staying where it is: ncmouse1600.c, #1600.)
+    if maximized && !child && hit == HTCAPTION && interactive(ctx, memory) {
+        loop_lost_capture(ctx, memory, hwnd);
+        while let Some(event) = next_raw_input_held(ctx, memory) {
+            if matches!(event, RawInput::Button { button: 0, down: false, .. }) {
+                break;
+            }
+        }
+        return;
+    }
     if maximized || child || !interactive(ctx, memory) {
         return;
     }
@@ -413,7 +434,9 @@ pub(crate) fn move_size_loop(
                     last = (x, y);
                     // Keep the caption reachable.
                     let held = Rect::sized(free.left.clamp(-free.width() + 40, screen_w - 40), free.top.clamp(0, (screen_h - TASKBAR_HEIGHT - 20).max(0)), free.width(), free.height());
-                    let left = loop_.step(ctx, memory, None, held);
+                    // (WM_MOVING's wParam of a drag: 9, ncmouse1600.c,
+                    // #1600.)
+                    let left = loop_.step(ctx, memory, Some(MOVING_DRAG), held);
                     base = if left == held { free } else { left };
                 } else {
                     // (Between its track sizes, #925, #954.)

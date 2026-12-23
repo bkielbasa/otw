@@ -77,7 +77,7 @@ pub(super) fn has_sys_menu(window: &GuestWindow) -> bool {
 /// window's right (#864, run 50333635996: 8 8 30 30 of a window 300
 /// wide whose frame is 8 and caption 22, 270 8 292 30 of a mirrored
 /// one): a caption button's height, the caption's without its last row.
-pub(super) fn sys_icon_rect(window: &GuestWindow) -> Rect {
+pub(crate) fn sys_icon_rect(window: &GuestWindow) -> Rect {
     let frame = window.metrics.frame_width(window.style, window.ex_style);
     let side = window.metrics.caption_button.1;
     let left = if user::rtl::mirrored(window) { window.width - frame - side } else { frame };

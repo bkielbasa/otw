@@ -952,6 +952,13 @@ fn menu_loop(
                 if in_popup {
                     continue;
                 }
+                // (The caption's icon pressed again as a double-click
+                // while its system menu is up: the loop ends and
+                // SC_CLOSE is posted, lParam 0, ncmouse1600.c, #1600.)
+                if tracker.bar_hot == SYS_HOT && icon_double_click(ctx, tracker.owner, x, y) {
+                    user::post(ctx, tracker.owner, user::WM_SYSCOMMAND, user::SC_CLOSE, 0);
+                    break;
+                }
                 if tracker.bar_hwnd != 0 {
                     let rects = bar_rects(&ctx.shared.borrow(), tracker.bar_hwnd);
                     if let Some(index) = rects.iter().position(|r| r.contains(x, y)) {
@@ -1141,6 +1148,19 @@ fn menu_loop(
     (result, chose_sys)
 }
 
+/// Whether a press at `x`, `y` (screen) is on `hwnd`'s caption icon and
+/// makes a double-click with the press that opened its system menu (the
+/// rule the input's WM_NCLBUTTONDBLCLK follows: the same window, within
+/// 4 pixels and 500 ms).
+fn icon_double_click(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> bool {
+    let shared = ctx.shared.borrow();
+    let Some(window) = shared.gui.window(hwnd).filter(|w| has_sys_menu(w)) else { return false };
+    let (wx, wy) = user::window_screen_origin(&shared.gui, hwnd);
+    let on_icon = sys_icon_rect(window).offset(wx, wy).contains(x, y);
+    let (last, message, lx, ly, time) = shared.gui.last_click;
+    on_icon && last == hwnd && message == user::WM_NCLBUTTONDOWN && (x - lx).abs() <= 4 && (y - ly).abs() <= 4 && shared.ticks().saturating_sub(time) <= 500
+}
+
 /// The system menu a window's menu bar leads to (0: it has none).
 fn bar_sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
     let has = ctx.shared.borrow().gui.window(hwnd).is_some_and(has_sys_menu);
@@ -1212,6 +1232,19 @@ pub enum KeyStart {
 
 /// The keyboard's menu loop of `hwnd`, started at `start`.
 pub fn key_menu_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, start: KeyStart) {
+    menu_loop_from(ctx, memory, hwnd, start, false);
+}
+
+/// DefWindowProc's SC_MOUSEMENU | HTSYSMENU (a press on the caption's
+/// icon, #1600): the window's system menu opened in its bar's ring (the
+/// window told WM_ENTERMENULOOP, WM_INITMENU of its bar, then the system
+/// menu's WM_INITMENUPOPUP), tracked by the mouse with no item selected,
+/// as on Windows (ncmouse1600.c, run 51300657435).
+pub fn mouse_system_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    menu_loop_from(ctx, memory, hwnd, KeyStart::System, true);
+}
+
+fn menu_loop_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, start: KeyStart, mouse: bool) {
     let menu = ctx
         .shared
         .borrow()
@@ -1261,7 +1294,7 @@ pub fn key_menu_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     match start {
         Some(index) => {
             open_bar_item(ctx, memory, &mut tracker, index);
-            if !tracker.stack.is_empty() {
+            if !tracker.stack.is_empty() && !mouse {
                 let menu = tracker.stack[0].menu;
                 let hot = step_hot(ctx, menu, -1, 1);
                 set_popup_hot(ctx, memory, &mut tracker, 0, hot);
@@ -1271,7 +1304,7 @@ pub fn key_menu_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // owner is told, #864.)
         None => select_bar_item(ctx, memory, &mut tracker, 0),
     }
-    let (command, chose_sys) = run_loop(ctx, memory, &mut tracker, false);
+    let (command, chose_sys) = run_loop(ctx, memory, &mut tracker, mouse);
     post_command(ctx, &tracker, command, chose_sys);
 }
 

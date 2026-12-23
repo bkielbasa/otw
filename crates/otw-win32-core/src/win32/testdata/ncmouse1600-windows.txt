@@ -1,0 +1,349 @@
+SM_CXDOUBLECLK 4 GetDoubleClickTime 500
+parts passed: title 124,103,492,131 min 353,101,400,131 max 400,101,446,131 close 446,101,493,131 item0 108,131,140,150
+step passed: menu bar item 0
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 5 8c007c (+24,+40)
+  msg 1 WM_SYSCOMMAND f095 8c007c (+24,+40)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_INITMENUPOPUP other 0 0
+  msg 2 WM_UNINITMENUPOPUP other
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step passed: system menu icon
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 3 750074 (+16,+17)
+  msg 1 WM_SYSCOMMAND f093 750074 (+16,+17)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_INITMENUPOPUP sys 0 1
+  msg 2 WM_UNINITMENUPOPUP sys
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step passed: system menu icon double-clicked
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 3 750074 (+16,+17)
+  msg 1 WM_SYSCOMMAND f093 750074 (+16,+17)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_INITMENUPOPUP sys 0 1
+  msg 2 WM_UNINITMENUPOPUP sys
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_SYSCOMMAND f060 0 (-100,-100)
+  msg 1 WM_CLOSE 0 0
+  ret 0 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 3 750074 (+16,+17)
+  after: 100,100,500,400 zoomed 0 iconic 0
+step passed: caption dragged +30,+20
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 2 75010c (+168,+17)
+  msg 1 WM_SYSCOMMAND f012 75010c (+168,+17)
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_ENTERSIZEMOVE 0 0
+  msg 2 WM_MOVING 9 115,110,515,410
+  msg 2 WM_MOVING 9 130,120,530,420
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_EXITSIZEMOVE 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 130,120,530,420 zoomed 0 iconic 0
+step passed: caption clicked
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 2 75010c (+168,+17)
+  msg 1 WM_SYSCOMMAND f012 75010c (+168,+17)
+  msg 2 WM_CAPTURECHANGED 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step passed: caption double-clicked
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 2 75010c (+168,+17)
+  msg 1 WM_SYSCOMMAND f012 75010c (+168,+17)
+  msg 2 WM_CAPTURECHANGED 0
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONDBLCLK 2 75010c (+168,+17)
+  msg 1 WM_SYSCOMMAND f032 75010c (+168,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_LBUTTONUP 0 4a010c
+  after: -8,-8,1032,728 zoomed 1 iconic 0
+step passed: right edge dragged +30
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN b fa01f2 (+398,+150)
+  msg 1 WM_SYSCOMMAND f002 fa01f2 (+398,+150)
+  msg 2 WM_ENTERSIZEMOVE 0 0
+  msg 2 WM_SIZING 2 100,100,515,400
+  msg 2 WM_SIZING 2 100,100,530,400
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_EXITSIZEMOVE 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,530,400 zoomed 0 iconic 0
+step passed: bottom-right corner dragged +30,+20
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 11 18e01f2 (+398,+298)
+  msg 1 WM_SYSCOMMAND f008 18e01f2 (+398,+298)
+  msg 2 WM_ENTERSIZEMOVE 0 0
+  msg 2 WM_SIZING 8 100,100,515,410
+  msg 2 WM_SIZING 8 100,100,530,420
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_EXITSIZEMOVE 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,530,420 zoomed 0 iconic 0
+step passed: minimize button
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 8 740178 (+276,+16)
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_SYSCOMMAND f020 740178 (+276,+16)
+  ret 1 WM_SYSCOMMAND 0
+  after: -32000,-32000,-31840,-31972 zoomed 0 iconic 1
+step passed: maximize button
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 9 7401a7 (+323,+16)
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_SYSCOMMAND f030 7401a7 (+323,+16)
+  ret 1 WM_SYSCOMMAND 0
+  after: -8,-8,1032,728 zoomed 1 iconic 0
+step passed: close button
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 14 7401d5 (+369,+16)
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_SYSCOMMAND f060 7401d5 (+369,+16)
+  msg 2 WM_CLOSE 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step passed: maximized, caption double-clicked
+  rect -8,-8,1032,728
+  msg 0 WM_NCLBUTTONDOWN 2 901e0 (+488,+17)
+  msg 1 WM_SYSCOMMAND f012 901e0 (+488,+17)
+  msg 2 WM_CAPTURECHANGED 0
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONDBLCLK 2 901e0 (+488,+17)
+  msg 1 WM_SYSCOMMAND f122 901e0 (+488,+17)
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step passed: maximized, restore button
+  rect -8,-8,1032,728
+  msg 0 WM_NCLBUTTONDOWN 9 b03b9 (+961,+19)
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_SYSCOMMAND f120 b03b9 (+961,+19)
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step passed: maximized, system menu icon
+  rect -8,-8,1032,728
+  msg 0 WM_NCLBUTTONDOWN 3 90008 (+16,+17)
+  msg 1 WM_SYSCOMMAND f093 90008 (+16,+17)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_INITMENUPOPUP sys 0 1
+  msg 2 WM_UNINITMENUPOPUP sys
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: -8,-8,1032,728 zoomed 1 iconic 0
+parts eaten: title 124,103,492,131 min 353,101,400,131 max 400,101,446,131 close 446,101,493,131 item0 108,131,140,150
+step eaten: menu bar item 0
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 5 8c007c (+24,+40)
+  msg 1 WM_SYSCOMMAND f095 8c007c (+24,+40)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 5 8c007c (+24,+40)
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: system menu icon
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 3 750074 (+16,+17)
+  msg 1 WM_SYSCOMMAND f093 750074 (+16,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 3 750074 (+16,+17)
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: system menu icon double-clicked
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 3 750074 (+16,+17)
+  msg 1 WM_SYSCOMMAND f093 750074 (+16,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 3 750074 (+16,+17)
+  msg 0 WM_NCLBUTTONDBLCLK 3 750074 (+16,+17)
+  msg 1 WM_SYSCOMMAND f063 750074 (+16,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 3 750074 (+16,+17)
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: caption dragged +30,+20
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 2 75010c (+168,+17)
+  msg 1 WM_SYSCOMMAND f012 75010c (+168,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 5 89012a (+198,+37)
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: caption clicked
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 2 75010c (+168,+17)
+  msg 1 WM_SYSCOMMAND f012 75010c (+168,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 2 75010c (+168,+17)
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: caption double-clicked
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 2 75010c (+168,+17)
+  msg 1 WM_SYSCOMMAND f012 75010c (+168,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 2 75010c (+168,+17)
+  msg 0 WM_NCLBUTTONDBLCLK 2 75010c (+168,+17)
+  msg 1 WM_SYSCOMMAND f032 75010c (+168,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 2 75010c (+168,+17)
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: right edge dragged +30
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN b fa01f2 (+398,+150)
+  msg 1 WM_SYSCOMMAND f002 fa01f2 (+398,+150)
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: bottom-right corner dragged +30,+20
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 11 18e01f2 (+398,+298)
+  msg 1 WM_SYSCOMMAND f008 18e01f2 (+398,+298)
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: minimize button
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 8 740178 (+276,+16)
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_SYSCOMMAND f020 740178 (+276,+16)
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: maximize button
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 9 7401a7 (+323,+16)
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_SYSCOMMAND f030 7401a7 (+323,+16)
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: close button
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 14 7401d5 (+369,+16)
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_SYSCOMMAND f060 7401d5 (+369,+16)
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step eaten: maximized, caption double-clicked
+  rect -8,-8,1032,728
+  msg 0 WM_NCLBUTTONDOWN 2 901e0 (+488,+17)
+  msg 1 WM_SYSCOMMAND f012 901e0 (+488,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 2 901e0 (+488,+17)
+  msg 0 WM_NCLBUTTONDBLCLK 2 901e0 (+488,+17)
+  msg 1 WM_SYSCOMMAND f122 901e0 (+488,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 2 901e0 (+488,+17)
+  after: -8,-8,1032,728 zoomed 1 iconic 0
+step eaten: maximized, restore button
+  rect -8,-8,1032,728
+  msg 0 WM_NCLBUTTONDOWN 9 b03b9 (+961,+19)
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_SYSCOMMAND f120 b03b9 (+961,+19)
+  ret 1 WM_SYSCOMMAND 0
+  after: -8,-8,1032,728 zoomed 1 iconic 0
+step eaten: maximized, system menu icon
+  rect -8,-8,1032,728
+  msg 0 WM_NCLBUTTONDOWN 3 90008 (+16,+17)
+  msg 1 WM_SYSCOMMAND f093 90008 (+16,+17)
+  ret 1 WM_SYSCOMMAND 0
+  msg 0 WM_NCLBUTTONUP 3 90008 (+16,+17)
+  after: -8,-8,1032,728 zoomed 1 iconic 0
+step client pressed: SC_MOVE | HTCAPTION sent, lParam 0, dragged +30,+20
+  rect 100,100,500,400
+  msg 0 WM_LBUTTONDOWN 1 7800c0
+  msg 1 WM_SYSCOMMAND f012 0 (-100,-100)
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_ENTERSIZEMOVE 0 0
+  msg 2 WM_MOVING 9 115,110,515,410
+  msg 2 WM_MOVING 9 130,120,530,420
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_EXITSIZEMOVE 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 130,120,530,420 zoomed 0 iconic 0
+step client pressed: WM_NCLBUTTONDOWN HTCAPTION sent, lParam 0, dragged +30,+20
+  rect 100,100,500,400
+  msg 0 WM_LBUTTONDOWN 1 7800c0
+  msg 1 WM_NCLBUTTONDOWN 2 0 (-100,-100)
+  msg 2 WM_SYSCOMMAND f012 0 (-100,-100)
+  msg 3 WM_CAPTURECHANGED 0
+  msg 3 WM_ENTERSIZEMOVE 0 0
+  msg 3 WM_MOVING 9 115,110,515,410
+  msg 3 WM_MOVING 9 130,120,530,420
+  msg 3 WM_CAPTURECHANGED 0
+  msg 3 WM_EXITSIZEMOVE 0 0
+  ret 2 WM_SYSCOMMAND 0
+  after: 130,120,530,420 zoomed 0 iconic 0
+step sent SC_MOUSEMENU (F090), lParam 0
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f090 0 (-100,-100)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  SendMessage returned 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step sent SC_MOUSEMENU | HTSYSMENU (F093), lParam 0
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f093 0 (-100,-100)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  SendMessage returned 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step sent SC_MOUSEMENU | HTMENU (F095), lParam item 0
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f095 a0009a (+54,+60)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  SendMessage returned 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step sent SC_MOUSEMENU | HTMENU (F095), lParam 0
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f095 0 (-100,-100)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  SendMessage returned 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step sent SC_MOUSEMENU (F090), lParam item 0
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f090 a0009a (+54,+60)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  SendMessage returned 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step sent SC_KEYMENU (F100), lParam 0
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f100 0 (-100,-100)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  SendMessage returned 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step sent SC_CLOSE | 3 (F063)
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f063 0 (-100,-100)
+  msg 2 WM_CLOSE 0 0
+  ret 1 WM_SYSCOMMAND 0
+  SendMessage returned 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step sent SC_MAXIMIZE | 2 (F032)
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f032 0 (-100,-100)
+  ret 1 WM_SYSCOMMAND 0
+  SendMessage returned 0
+  after: -8,-8,1032,728 zoomed 1 iconic 0
+done
+exit=0

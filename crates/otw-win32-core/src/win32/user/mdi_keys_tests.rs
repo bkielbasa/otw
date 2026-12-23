@@ -167,10 +167,7 @@ fn steps(kept: &str) -> Vec<Step> {
                 continue;
             }
         }
-        // (A click on the bar: Windows' SC_MOUSEMENU on the way, which OTW
-        // goes without.)
-        let mouse_menu = name == "WM_SYSCOMMAND" && rest.split(' ').nth(2).is_some_and(|w| w.starts_with("f09"));
-        if !COMPARED.contains(&name) || (name == "WM_COMMAND" && who != "frame") || mouse_menu {
+        if !COMPARED.contains(&name) || (name == "WM_COMMAND" && who != "frame") {
             continue;
         }
         if ret {

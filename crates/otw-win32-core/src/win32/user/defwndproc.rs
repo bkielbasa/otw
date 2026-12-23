@@ -341,16 +341,23 @@ pub fn def_window_proc(
                     // SC_KEYMENU: Alt+letter or F10 opens the menu bar.
                     crate::win32::menu::key_menu(ctx, memory, hwnd, lparam);
                 }
-                0xF090 => {
-                    // SC_MOUSEMENU: the window menu from the caption icon.
-                    crate::win32::menu::track_system_menu(ctx, memory, hwnd, None);
-                }
+                // SC_MOUSEMENU with the part pressed in the low bits
+                // (#1600): HTMENU the bar's loop at lParam's point, else
+                // (HTSYSMENU) the system menu in the bar's ring.
+                0xF090 if wparam & 0xF == HTMENU as u32 => crate::win32::menu::track_menu_bar(ctx, memory, hwnd, lo(lparam), hi(lparam)),
+                0xF090 => crate::win32::menu::mouse_system_menu(ctx, memory, hwnd),
                 // SC_MOVE and SC_SIZE: from the keyboard; with the frame
                 // part pressed in the low bits (HTCAPTION, WMSZ_LEFT to
                 // WMSZ_BOTTOMRIGHT), the press's loop at lParam's point,
-                // as WM_NCLBUTTONDOWN starts it (#994).
-                0xF010 if wparam & 0xF != 0 => move_size_loop(ctx, memory, hwnd, HTCAPTION, lo(lparam), hi(lparam)),
-                0xF000 if wparam & 0xF != 0 => move_size_loop(ctx, memory, hwnd, HTLEFT + (wparam & 0xF) as i32 - 1, lo(lparam), hi(lparam)),
+                // as WM_NCLBUTTONDOWN starts it (#994); lParam 0 (a
+                // program's SendMessage(WM_SYSCOMMAND, SC_MOVE | HTCAPTION,
+                // 0) from WM_LBUTTONDOWN) at the pointer, the window moved
+                // only as far as it goes on (#1600).
+                0xF010 | 0xF000 if wparam & 0xF != 0 => {
+                    let (x, y) = if lparam == 0 { ctx.shared.borrow().gui.cursor } else { (lo(lparam), hi(lparam)) };
+                    let hit = if wparam & 0xFFF0 == 0xF010 { HTCAPTION } else { HTLEFT + (wparam & 0xF) as i32 - 1 };
+                    move_size_loop(ctx, memory, hwnd, hit, x, y)
+                }
                 0xF010 => keyboard_move_size(ctx, memory, hwnd, false),
                 0xF000 => keyboard_move_size(ctx, memory, hwnd, true),
                 _ => {}
@@ -359,8 +366,12 @@ pub fn def_window_proc(
         }
         WM_NCLBUTTONDOWN => {
             match wparam as i32 {
+                // The bar and the caption's icon: WM_SYSCOMMAND
+                // SC_MOUSEMENU with the part in the low bits, whose
+                // DefWindowProc opens the menu (#1600: a window that eats
+                // it gets none).
                 HTMENU => {
-                    crate::win32::menu::track_menu_bar(ctx, memory, hwnd, lo(lparam), hi(lparam))
+                    send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF090 | HTMENU as u32, lparam);
                 }
                 HTCLOSE => {
                     if track_caption_button(ctx, memory, hwnd, HTCLOSE) {
@@ -392,7 +403,7 @@ pub fn def_window_proc(
                     }
                 }
                 HTSYSMENU => {
-                    send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF090, lparam);
+                    send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF090 | HTSYSMENU as u32, lparam);
                 }
                 // The caption or the frame: WM_SYSCOMMAND SC_MOVE |
                 // HTCAPTION or SC_SIZE | the WMSZ edge, whose
@@ -417,8 +428,10 @@ pub fn def_window_proc(
             0
         }
         WM_NCLBUTTONDBLCLK => {
+            // (The part in the low bits: SC_CLOSE | HTSYSMENU,
+            // SC_MAXIMIZE | HTCAPTION, #1600.)
             if wparam as i32 == HTSYSMENU {
-                send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF060, lparam);
+                send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF060 | HTSYSMENU as u32, lparam);
             }
             if wparam as i32 == HTCAPTION {
                 let (style, maximized) = ctx
@@ -434,7 +447,7 @@ pub fn def_window_proc(
                         memory,
                         hwnd,
                         WM_SYSCOMMAND,
-                        if maximized { 0xF120 } else { 0xF030 },
+                        (if maximized { 0xF120 } else { 0xF030 }) | HTCAPTION as u32,
                         lparam,
                     );
                 }
