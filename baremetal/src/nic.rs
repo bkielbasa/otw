@@ -30,6 +30,11 @@ pub trait Nic: Send {
     fn detail(&self) -> Option<String> {
         None
     }
+    /// The driver's own counters (rings found full, the chip's error and
+    /// missed counts), for Settings' About page (#1757).
+    fn diagnostics(&mut self) -> Option<String> {
+        None
+    }
 }
 
 /// Where a card is on the PCI bus ("PCI 10ec:8168 at 39:00.1").

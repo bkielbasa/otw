@@ -24,6 +24,7 @@ use smoltcp::wire::{DhcpOption, EthernetAddress, HardwareAddress, IpAddress, IpC
 
 use crate::dhcp_hold::DhcpHold;
 use crate::sync::SpinLock;
+use crate::net_stats::PollStats;
 use crate::nic::Nic;
 use crate::tcp_window::{Connection, ReceiveWindows};
 use crate::{apic, sched};
@@ -49,6 +50,10 @@ struct Card {
     /// ICMP port unreachables of our datagrams that came, not yet given
     /// to their sockets (`net_demux::port_unreachable`: from, to).
     reports: Vec<(SocketAddrV4, SocketAddrV4)>,
+    /// Frames taken from the card, and times receiving stopped for want
+    /// of room to send, since the last poll (`net_stats`, #1757).
+    taken: u64,
+    send_full: u64,
 }
 
 struct Rx(Vec<u8>);
@@ -80,10 +85,12 @@ impl Device for Card {
 
     fn receive(&mut self, _: Instant) -> Option<(Rx, Tx<'_>)> {
         if !self.nic.can_send() {
+            self.send_full += 1;
             return None;
         }
         let frame = loop {
             let frame = self.nic.receive()?;
+            self.taken += 1;
             if !self.filter.admits(&frame) || !self.windows.admits(&frame) {
                 continue;
             }
@@ -196,6 +203,8 @@ struct Stack {
     /// whichever listeners share the port: `take_connections` gives each
     /// connection made to its listener).
     tcp_waiting: BTreeMap<u16, Vec<SocketHandle>>,
+    /// How often the card is polled and what each poll finds (#1757).
+    stats: PollStats,
 }
 
 static STACK: SpinLock<Option<Stack>> = SpinLock::new(None);
@@ -223,6 +232,8 @@ impl Stack {
                 self.report(from, SocketAddr::V4(to));
             }
         }
+        let (taken, send_full) = (core::mem::take(&mut self.card.taken), core::mem::take(&mut self.card.send_full));
+        self.stats.polled(apic::now_us(), taken, send_full);
     }
 
     /// The datagrams the ports' stack sockets got, each to the socket of
@@ -743,7 +754,7 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
     };
     let mac = card.mac();
     let name = card.name();
-    let mut card = Card { nic: card, filter: FrameFilter::new(), place, windows: ReceiveWindows::new(), reports: Vec::new() };
+    let mut card = Card { nic: card, filter: FrameFilter::new(), place, windows: ReceiveWindows::new(), reports: Vec::new(), taken: 0, send_full: 0 };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
     config.random_seed = apic::now_us() ^ crate::arch::rdtsc();
     let iface = Interface::new(config, &mut card, now());
@@ -788,6 +799,7 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
         reported: 0,
         udp_ports: BTreeMap::new(),
         tcp_waiting: BTreeMap::new(),
+        stats: PollStats::default(),
     });
     sched::spawn(|| loop {
         let _tag = crate::profile::on().then(|| sched::tagged(crate::profile::tag("[network]")));
@@ -851,7 +863,11 @@ pub fn summary() -> Option<alloc::string::String> {
             let gateway = stack.gateway.map(|g| alloc::format!("{g}")).unwrap_or_else(|| "none".into());
             let _ = writeln!(text, "router {gateway}, name servers {}", if servers.is_empty() { "none".into() } else { servers.join(", ") });
             let (received, sent) = stack.card.nic.counters();
-            let _ = write!(text, "frames: {received} received, {sent} sent");
+            let _ = writeln!(text, "frames: {received} received, {sent} sent");
+            let _ = write!(text, "{}", stack.stats.describe());
+            if let Some(more) = stack.card.nic.diagnostics() {
+                let _ = write!(text, "\n{more}");
+            }
         }
         None if notes.is_empty() => return None,
         None => text.push_str("no network card this kernel drives"),

@@ -1,16 +1,18 @@
 //! Realtek's PCI Express network cards: RTL8169, RTL8168/8111 (most
 //! desktop boards with a Realtek port), RTL8101/8102 (fast Ethernet) and
 //! RTL8125 (2.5 Gb/s). One receive and one send ring of descriptors,
-//! polled. The PHY is left as the firmware set it up.
+//! polled. The PHY is left as the firmware set it up. The ring's logic,
+//! the counters and the settings by chip version are in `realtek_ring`.
 
 use alloc::vec::Vec;
 
 use crate::nic::{wait_for, Buffers, Nic, Registers};
 use crate::pci;
+use crate::realtek_ring::{self as ring, RxRing, RxSlots, Tally, BUFFER, RX_RING};
 
-const RING: usize = 64;
-const BUFFER: usize = 2048;
+const TX_RING: usize = 64;
 
+const COUNTER_ADDR: u32 = 0x10;
 const TNPDS: u32 = 0x20;
 const CHIP_CMD: u32 = 0x37;
 const TX_POLL: u32 = 0x38;
@@ -21,6 +23,7 @@ const RX_CONFIG: u32 = 0x44;
 const CFG9346: u32 = 0x50;
 const PHY_STATUS: u32 = 0x6C;
 const RX_MAX_SIZE: u32 = 0xDA;
+const INTR_MITIGATE: u32 = 0xE2;
 const RDSAR: u32 = 0xE4;
 const MAX_TX_PACKET: u32 = 0xEC;
 const MISC: u32 = 0xF0;
@@ -28,12 +31,8 @@ const MISC: u32 = 0xF0;
 const INTR_MASK_8125: u32 = 0x38;
 const INTR_STATUS_8125: u32 = 0x3C;
 const TX_POLL_8125: u32 = 0x90;
-
-const OWN: u32 = 1 << 31;
-const END_OF_RING: u32 = 1 << 30;
-const FIRST: u32 = 1 << 29;
-const LAST: u32 = 1 << 28;
-const RX_ERROR: u32 = 1 << 21;
+/// CounterAddrLow's "dump the tally now" bit (clear again when done).
+const COUNTER_DUMP: u32 = 0x8;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Chip {
@@ -56,42 +55,50 @@ pub fn chip(vendor: u16, device: u16) -> Option<Chip> {
 }
 
 /// A receive descriptor the card may fill.
-pub fn rx_descriptor(descriptor: &mut [u8], buffer: u64, last: bool) {
+fn rx_descriptor(descriptor: &mut [u8], buffer: u64, last: bool) {
     descriptor[4..8].fill(0);
     descriptor[8..16].copy_from_slice(&buffer.to_le_bytes());
     crate::arch::dma_wmb();
-    let opts = OWN | if last { END_OF_RING } else { 0 } | BUFFER as u32;
-    descriptor[0..4].copy_from_slice(&opts.to_le_bytes());
-}
-
-/// A filled receive descriptor's frame length without its checksum, if
-/// the card is done with it (Some(0) for a frame in error or in pieces).
-pub fn rx_done(descriptor: &[u8]) -> Option<usize> {
-    let opts = u32::from_le_bytes(descriptor[0..4].try_into().unwrap());
-    if opts & OWN != 0 {
-        return None;
-    }
-    crate::arch::dma_rmb();
-    let whole = opts & (FIRST | LAST) == FIRST | LAST && opts & RX_ERROR == 0;
-    let length = (opts & 0x3FFF) as usize;
-    Some(if whole && length > 4 { length - 4 } else { 0 })
+    descriptor[0..4].copy_from_slice(&ring::rx_opts(last).to_le_bytes());
 }
 
 /// A send descriptor for one whole frame.
-pub fn tx_descriptor(descriptor: &mut [u8], buffer: u64, length: usize, last: bool) {
+fn tx_descriptor(descriptor: &mut [u8], buffer: u64, length: usize, last: bool) {
     descriptor[4..8].fill(0);
     descriptor[8..16].copy_from_slice(&buffer.to_le_bytes());
-    let opts = OWN | FIRST | LAST | if last { END_OF_RING } else { 0 } | length as u32;
     crate::arch::dma_wmb();
-    descriptor[0..4].copy_from_slice(&opts.to_le_bytes());
+    descriptor[0..4].copy_from_slice(&ring::tx_opts(length, last).to_le_bytes());
 }
 
-pub fn tx_done(descriptor: &[u8]) -> bool {
-    if u32::from_le_bytes(descriptor[0..4].try_into().unwrap()) & OWN == 0 {
+fn tx_done(descriptor: &[u8]) -> bool {
+    if u32::from_le_bytes(descriptor[0..4].try_into().unwrap()) & ring::OWN == 0 {
         crate::arch::dma_rmb();
         true
     } else {
         false
+    }
+}
+
+/// The receive ring in DMA memory, as `RxRing` drains it.
+struct Slots<'a> {
+    ring: &'a Buffers,
+    buffers: &'a Buffers,
+}
+
+impl RxSlots for Slots<'_> {
+    fn opts(&self, i: usize) -> u32 {
+        let opts = u32::from_le_bytes(self.ring.get(i)[0..4].try_into().unwrap());
+        // The frame is read only after its descriptor said it is there.
+        crate::arch::dma_rmb();
+        opts
+    }
+
+    fn frame(&self, i: usize, length: usize) -> Vec<u8> {
+        self.buffers.get(i)[..length].to_vec()
+    }
+
+    fn refill(&mut self, i: usize, last: bool) {
+        rx_descriptor(self.ring.get(i), self.buffers.address(i), last);
     }
 }
 
@@ -103,13 +110,17 @@ pub struct RealtekNet {
     receive_ring: Buffers,
     send: Buffers,
     send_ring: Buffers,
-    rx_next: usize,
+    rx: RxRing,
     tx_next: usize,
     tx_clean: usize,
-    received: u64,
     sent: u64,
     /// The chip's version (TxConfig's XID bits).
     version: u32,
+    /// Where the chip dumps its tally counters.
+    tally: crate::disk::DmaBuffer,
+    /// PCI Express Link Control's ASPM bits as the firmware left them and
+    /// as set here.
+    aspm: Option<(u16, u16)>,
 }
 
 unsafe impl Send for RealtekNet {}
@@ -118,8 +129,9 @@ pub fn probe(device: &pci::Device) -> Option<RealtekNet> {
     let chip = chip(device.vendor, device.device)?;
     let regs = Registers::of(device)?;
     device.enable();
+    let aspm = aspm_l1_off(device);
     let mut card = RealtekNet::start(chip, regs);
-    card.version = regs.r32(TX_CONFIG) >> 20 & 0x7CF;
+    card.aspm = aspm;
     crate::nic::note(
         alloc::format!(
             "Realtek network card {} ({:?}, version {:#x}), link {}",
@@ -133,6 +145,35 @@ pub fn probe(device: &pci::Device) -> Option<RealtekNet> {
     Some(card)
 }
 
+/// Turn ASPM L1 off on the card's PCI Express link, as Linux's r8169
+/// does for these chips (their L1 exits stall DMA, and some hang): the
+/// Link Control bits as found and as left. None: no PCI Express
+/// capability.
+fn aspm_l1_off(device: &pci::Device) -> Option<(u16, u16)> {
+    if device.read(0x04) >> 16 & 0x10 == 0 {
+        return None;
+    }
+    let mut at = (device.read(0x34) & 0xFC) as u8;
+    for _ in 0..48 {
+        if at == 0 {
+            return None;
+        }
+        let header = device.read(at);
+        if header & 0xFF == 0x10 {
+            let control = device.read(at + 0x10) as u16;
+            let wanted = ring::without_l1(control);
+            if wanted != control {
+                // The upper half (Link Status) is written as 0: its
+                // write-one-to-clear bits stay.
+                device.write(at + 0x10, wanted as u32);
+            }
+            return Some((control, device.read(at + 0x10) as u16));
+        }
+        at = (header >> 8 & 0xFC) as u8;
+    }
+    None
+}
+
 impl RealtekNet {
     fn start(chip: Chip, regs: Registers) -> Self {
         let mask_all = || {
@@ -144,6 +185,7 @@ impl RealtekNet {
                 regs.w16(INTR_STATUS, 0xFFFF);
             }
         };
+        let version = regs.r32(TX_CONFIG) >> 20 & 0x7CF;
         mask_all();
         regs.w8(CHIP_CMD, 0x10);
         wait_for(100_000, || regs.r8(CHIP_CMD) & 0x10 == 0);
@@ -156,20 +198,22 @@ impl RealtekNet {
             chip,
             regs,
             mac,
-            receive: Buffers::new(RING, BUFFER),
-            receive_ring: Buffers::new(RING, 16),
-            send: Buffers::new(RING, BUFFER),
-            send_ring: Buffers::new(RING, 16),
-            rx_next: 0,
+            receive: Buffers::new(RX_RING, BUFFER),
+            receive_ring: Buffers::new(RX_RING, 16),
+            send: Buffers::new(TX_RING, BUFFER),
+            send_ring: Buffers::new(TX_RING, 16),
+            rx: RxRing::default(),
             tx_next: 0,
             tx_clean: 0,
-            received: 0,
             sent: 0,
-            version: 0,
+            version,
+            tally: crate::disk::DmaBuffer::new(ring::TALLY_SIZE),
+            aspm: None,
         };
-        for i in 0..RING {
-            let address = card.receive.address(i);
-            rx_descriptor(card.receive_ring.get(i), address, i == RING - 1);
+        for i in 0..RX_RING {
+            rx_descriptor(card.receive_ring.get(i), card.receive.address(i), i == RX_RING - 1);
+        }
+        for i in 0..TX_RING {
             card.send_ring.get(i).fill(0);
         }
         regs.w8(CFG9346, 0xC0); // configuration writable
@@ -179,6 +223,10 @@ impl RealtekNet {
         }
         regs.w16(RX_MAX_SIZE, BUFFER as u16);
         regs.w8(MAX_TX_PACKET, 0x3F);
+        if chip == Chip::Rtl8168 {
+            // No interrupt coalescing (Linux's choice; polled here anyway).
+            regs.w16(INTR_MITIGATE, 0);
+        }
         let ring = card.send_ring.address(0);
         regs.w32(TNPDS, ring as u32);
         regs.w32(TNPDS + 4, (ring >> 32) as u32);
@@ -189,10 +237,9 @@ impl RealtekNet {
         regs.w8(CHIP_CMD, 0x0C); // receive and send
         // Gap between frames (96 bits), any size of DMA burst.
         regs.w32(TX_CONFIG, 3 << 24 | 7 << 8);
-        // No early threshold, any DMA burst; broadcasts, multicasts and
-        // frames for this address.
-        let fetch = if chip == Chip::Rtl8125 { 8 << 27 } else { 0 };
-        regs.w32(RX_CONFIG, fetch | 7 << 13 | 7 << 8 | 0x0E);
+        // The receive settings the chip's version wants; broadcasts,
+        // multicasts and frames for this address.
+        regs.w32(RX_CONFIG, ring::rx_config(chip == Chip::Rtl8125, version) | 0x0E);
         regs.w32(0x08, u32::MAX);
         regs.w32(0x0C, u32::MAX);
         regs.w8(CFG9346, 0);
@@ -202,8 +249,43 @@ impl RealtekNet {
 
     fn reclaim(&mut self) {
         while self.tx_clean != self.tx_next && tx_done(self.send_ring.get(self.tx_clean)) {
-            self.tx_clean = (self.tx_clean + 1) % RING;
+            self.tx_clean = (self.tx_clean + 1) % TX_RING;
         }
+    }
+
+    /// The interrupt status the chip latched (masked, so only read here):
+    /// counted, and cleared.
+    fn check_status(&mut self) {
+        if self.chip == Chip::Rtl8125 {
+            let bits = self.regs.r32(INTR_STATUS_8125);
+            if bits != 0 {
+                self.rx.stats.status(bits as u16);
+                self.regs.w32(INTR_STATUS_8125, bits);
+            }
+        } else {
+            let bits = self.regs.r16(INTR_STATUS);
+            if bits != 0 && bits != 0xFFFF {
+                let clear = self.rx.stats.status(bits);
+                self.regs.w16(INTR_STATUS, clear);
+            }
+        }
+    }
+
+    /// The chip's tally counters, dumped into memory (while receiving
+    /// is on: some chips cannot otherwise).
+    fn read_tally(&mut self) -> Option<Tally> {
+        if self.regs.r8(CHIP_CMD) & 0x08 == 0 {
+            return None;
+        }
+        let address = self.tally.address();
+        self.regs.w32(COUNTER_ADDR + 4, (address >> 32) as u32);
+        self.regs.w32(COUNTER_ADDR, address as u32);
+        self.regs.w32(COUNTER_ADDR, address as u32 | COUNTER_DUMP);
+        if !wait_for(10_000, || self.regs.r32(COUNTER_ADDR) & COUNTER_DUMP == 0) {
+            return None;
+        }
+        crate::arch::dma_rmb();
+        Tally::parse(self.tally.slice())
     }
 }
 
@@ -217,23 +299,18 @@ impl Nic for RealtekNet {
     }
 
     fn receive(&mut self) -> Option<Vec<u8>> {
-        loop {
-            let i = self.rx_next;
-            let length = rx_done(self.receive_ring.get(i))?;
-            let frame = (length > 0).then(|| self.receive.get(i)[..length.min(BUFFER)].to_vec());
-            let address = self.receive.address(i);
-            rx_descriptor(self.receive_ring.get(i), address, i == RING - 1);
-            self.rx_next = (i + 1) % RING;
-            if let Some(frame) = frame {
-                self.received += 1;
-                return Some(frame);
-            }
+        let mut slots = Slots { ring: &self.receive_ring, buffers: &self.receive };
+        let frame = self.rx.take(&mut slots, RX_RING);
+        if frame.is_none() {
+            // The ring drained: what the chip saw meanwhile.
+            self.check_status();
         }
+        frame
     }
 
     fn can_send(&mut self) -> bool {
         self.reclaim();
-        (self.tx_next + 1) % RING != self.tx_clean
+        (self.tx_next + 1) % TX_RING != self.tx_clean
     }
 
     fn send(&mut self, frame: &[u8]) {
@@ -247,8 +324,8 @@ impl Nic for RealtekNet {
         buffer[..frame.len().min(BUFFER)].copy_from_slice(&frame[..frame.len().min(BUFFER)]);
         buffer[frame.len().min(length)..length].fill(0);
         let address = self.send.address(i);
-        tx_descriptor(self.send_ring.get(i), address, length, i == RING - 1);
-        self.tx_next = (i + 1) % RING;
+        tx_descriptor(self.send_ring.get(i), address, length, i == TX_RING - 1);
+        self.tx_next = (i + 1) % TX_RING;
         crate::arch::dma_wmb();
         if self.chip == Chip::Rtl8125 {
             self.regs.w16(TX_POLL_8125, 1);
@@ -263,10 +340,16 @@ impl Nic for RealtekNet {
     }
 
     fn counters(&self) -> (u64, u64) {
-        (self.received, self.sent)
+        (self.rx.stats.frames, self.sent)
     }
 
     fn detail(&self) -> Option<alloc::string::String> {
         Some(alloc::format!("{:?}, chip version {:#x}", self.chip, self.version))
+    }
+
+    fn diagnostics(&mut self) -> Option<alloc::string::String> {
+        self.check_status();
+        let tally = self.read_tally();
+        Some(ring::describe(&self.rx.stats, tally.as_ref(), RX_RING, self.aspm))
     }
 }

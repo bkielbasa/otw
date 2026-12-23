@@ -46,6 +46,7 @@ mod lazy_flush;
 mod load;
 mod intel_net;
 mod net;
+mod net_stats;
 mod nic;
 mod nvme;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/paging.rs")]
@@ -64,6 +65,7 @@ mod protection;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod pace;
 mod realtek_net;
+mod realtek_ring;
 mod runner;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod report;
