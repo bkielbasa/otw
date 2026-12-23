@@ -651,9 +651,7 @@ fn waiting_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (What another process asked of this one meanwhile: a helper
         // blocked in its recv or accept is read by its parent, #1533.)
-        if crate::win32::remote::serve(ctx, memory) {
-            continue;
-        }
+        if crate::win32::remote::serve(ctx, memory) { continue; }
         crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
     }
 }
