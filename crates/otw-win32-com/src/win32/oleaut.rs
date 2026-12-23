@@ -25,9 +25,13 @@ pub mod convert;
 pub mod date;
 pub mod errorinfo;
 pub mod fromdisp;
+pub mod hash;
+mod hashtables;
+pub mod misc;
 pub mod number;
 pub mod ops;
 pub mod ordinals;
+pub mod pinning;
 pub mod recordinfo;
 pub mod recordtype;
 pub mod safearray;
@@ -110,7 +114,7 @@ pub fn signature(name: &str) -> Option<String> {
         s.push('p');
         return Some(s);
     }
-    if let Some(sig) = errorinfo::signature(name).or_else(|| recordinfo::signature(name)).or_else(|| ops::signature(name)).or_else(|| fromdisp::signature(name)) {
+    if let Some(sig) = errorinfo::signature(name).or_else(|| recordinfo::signature(name)).or_else(|| pinning::signature(name)).or_else(|| misc::signature(name)).or_else(|| ops::signature(name)).or_else(|| fromdisp::signature(name)) {
         return Some(sig.into());
     }
     Some(
@@ -139,18 +143,24 @@ pub fn signature(name: &str) -> Option<String> {
     )
 }
 
-/// The name of an OLEAUT32 export here by its ordinal.
+/// The name of an OLEAUT32 export here by its ordinal (the same in 32-
+/// and 64-bit oleaut32.dll).
 pub fn ordinal_name(ordinal: u16) -> Option<&'static str> {
     ordinals::ORDINALS.iter().find(|(o, _)| *o == ordinal).map(|&(_, n)| n)
 }
 
+/// The name of an export by its ordinal in the 32- or 64-bit DLL.
+pub fn ordinal_name_for(ordinal: u16, wide: bool) -> Option<&'static str> {
+    ordinal_name(ordinal).or_else(|| ordinals::BY_WIDTH.iter().find(|&&(o32, o64, _)| if wide { o64 } else { o32 } == ordinal).map(|&(_, _, n)| n))
+}
+
 /// The function an import of OLEAUT32 names, if it is one of these.
-fn named<'a>(dll: &str, name: &'a ImportName) -> Option<&'a str> {
+fn named<'a>(dll: &str, name: &'a ImportName, wide: bool) -> Option<&'a str> {
     if !dll.eq_ignore_ascii_case("oleaut32.dll") {
         return None;
     }
     let text = match name {
-        ImportName::Ordinal(ordinal) => ordinal_name(*ordinal)?,
+        ImportName::Ordinal(ordinal) => ordinal_name_for(*ordinal, wide)?,
         ImportName::ByName(text) => text.as_str(),
     };
     signature(text).map(|_| text)
@@ -174,6 +184,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, raw: Raw
         return Some(result);
     }
     if let Some(result) = recordinfo::call(&mut mem, name, &a) {
+        return Some(result);
+    }
+    if let Some(result) = pinning::call(&mut mem, name, &a).or_else(|| misc::call(&mut mem, name, &a)) {
         return Some(result);
     }
     if let Some(result) = safearray::call(&mut mem, name, &a) {
@@ -202,23 +215,23 @@ impl crate::win32::dlls::Dll for OleAut {
     }
 
     fn late32_arg_count(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
-        let text = named(dll, name)?;
+        let text = named(dll, name, false)?;
         Some(signature(text).map(|sig| abi::slots32(&sig)))
     }
 
     fn late32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
-        let text = named(dll, name)?;
+        let text = named(dll, name, false)?;
         let count = abi::slots32(&signature(text)?);
         Some(call(ctx, memory, text, Raw::Slots(args)).map(|value| ApiOutcome::new(value as u32, count)))
     }
 
     fn arg_count64(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
-        let text = named(dll, name)?;
+        let text = named(dll, name, true)?;
         Some(signature(text).map(|sig| sig.len()))
     }
 
     fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
-        let text = named(dll, name)?;
+        let text = named(dll, name, true)?;
         let count = signature(text)?.len();
         Some(call(ctx, memory, text, Raw::Wide(args)).map(|value| ApiOutcome::wide(value, count)))
     }
@@ -226,5 +239,6 @@ impl crate::win32::dlls::Dll for OleAut {
     fn reset_for_process(&self, shared: &mut crate::win32::SharedState) {
         shared.ext.reset::<errorinfo::State>();
         shared.ext.reset::<recordinfo::State>();
+        shared.ext.reset::<pinning::State>();
     }
 }

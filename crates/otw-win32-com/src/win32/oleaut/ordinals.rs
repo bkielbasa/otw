@@ -1,6 +1,6 @@
 //! The ordinals of the OLEAUT32 exports here, in Windows' oleaut32.dll
-//! (the same for 32- and 64-bit programs): programs import them by
-//! number as often as by name.
+//! (the same for 32- and 64-bit programs, but for `BY_WIDTH`'s): programs
+//! import them by number as often as by name.
 
 // Generated from sa1609.c round ord (oleaut32.dll's export table on Windows Server 2025 and 2022, 32- and 64-bit alike).
 pub const ORDINALS: &[(u16, &str)] = &[
@@ -118,9 +118,13 @@ pub const ORDINALS: &[(u16, &str)] = &[
     (138, "VarUI1FromBool"),
     (147, "VariantChangeTypeEx"),
     (148, "SafeArrayPtrOfIndex"),
+    (160, "CreateTypeLib"),
+    (165, "LHashValOfNameSys"),
+    (166, "LHashValOfNameSysA"),
     (177, "VarDecAdd"),
     (178, "VarDecDiv"),
     (179, "VarDecMul"),
+    (180, "CreateTypeLib2"),
     (181, "VarDecSub"),
     (182, "VarDecAbs"),
     (187, "VarDecFix"),
@@ -238,6 +242,7 @@ pub const ORDINALS: &[(u16, &str)] = &[
     (317, "VarR8Round"),
     (322, "GetRecordInfoFromGuids"),
     (323, "GetRecordInfoFromTypeInfo"),
+    (327, "SetOaNoCache"),
     (329, "VarCyMulI8"),
     (333, "VarI8FromUI1"),
     (334, "VarI8FromI2"),
@@ -278,6 +283,8 @@ pub const ORDINALS: &[(u16, &str)] = &[
     (379, "VarUI2FromUI8"),
     (411, "SafeArrayCreateVector"),
     (412, "SafeArrayCopyData"),
+    (416, "OleCreatePropertyFrameIndirect"),
+    (417, "OleCreatePropertyFrame"),
     (425, "VarUI4FromI8"),
     (426, "VarUI4FromUI8"),
     (427, "VarI8FromUI8"),
@@ -295,4 +302,14 @@ pub const ORDINALS: &[(u16, &str)] = &[
     (439, "VarUI8FromUI2"),
     (440, "VarUI8FromUI4"),
     (441, "VarUI8FromDec"),
+];
+
+/// The exports whose ordinals differ between 32-bit oleaut32.dll and the
+/// 64-bit one (sa1609.c round ord, run 51309562041): (32-bit, 64-bit).
+pub const BY_WIDTH: &[(u16, u16, &str)] = &[
+    (302, 353, "SafeArrayAddRef"),
+    (320, 354, "SafeArrayReleaseData"),
+    (321, 355, "SafeArrayReleaseDescriptor"),
+    (324, 356, "SysAddRefString"),
+    (328, 357, "SysReleaseString"),
 ];

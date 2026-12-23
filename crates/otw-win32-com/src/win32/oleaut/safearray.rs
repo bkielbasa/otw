@@ -11,6 +11,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::abi::Mem;
+use super::pinning;
 use super::value::*;
 use super::variant;
 
@@ -90,6 +91,11 @@ fn locks(mem: &mut Mem, sa: u64) -> u32 {
 fn data(mem: &mut Mem, sa: u64) -> u64 {
     let at = sa + Layout::of(mem).data();
     mem.ptr_at(at)
+}
+
+/// The descriptor's pvData.
+pub fn data_of(mem: &mut Mem, sa: u64) -> u64 {
+    data(mem, sa)
 }
 
 fn set_data(mem: &mut Mem, sa: u64, value: u64) {
@@ -292,6 +298,28 @@ pub fn destroy_data(mem: &mut Mem, sa: u64) -> u32 {
     }
     let n = count(mem, sa).unwrap_or(0);
     clear_elements(mem, sa, at, n);
+    if pinning::descriptor_pinned(mem, sa) {
+        // SafeArrayAddRef's array (`pinning`): its data zeroed and kept
+        // for the pins' last release.
+        let size = n.saturating_mul(u64::from(elem_size(mem, sa))).min(1 << 31);
+        mem.write(at, &vec![0; size as usize]);
+        let features = features(mem, sa);
+        if features & (FADF_STATIC | FADF_AUTO | FADF_EMBEDDED) == 0 {
+            if features & FADF_CREATEVECTOR != 0 || pinning::freed_with_descriptor(mem, sa, at) {
+                // A vector's data, kept where it is (SafeArrayDestroy
+                // leaves pvData and the features as they were).
+                pinning::free_with_descriptor(mem, sa, at);
+            } else {
+                set_data(mem, sa, 0);
+                if pinning::data_pinned(mem, at) {
+                    pinning::data_destroyed(mem, at);
+                } else {
+                    mem.free(at);
+                }
+            }
+        }
+        return S_OK;
+    }
     if features(mem, sa) & (FADF_STATIC | FADF_AUTO | FADF_EMBEDDED) == 0 {
         mem.free(at);
         set_data(mem, sa, 0);
@@ -306,12 +334,17 @@ pub fn destroy_descriptor(mem: &mut Mem, sa: u64) -> u32 {
     if locks(mem, sa) != 0 {
         return DISP_E_ARRAYISLOCKED;
     }
-    if features(mem, sa) & FADF_RECORD != 0 {
+    let dead = pinning::freed_with_descriptor(mem, sa, sa - HIDDEN);
+    if features(mem, sa) & FADF_RECORD != 0 && !dead {
         let info = record_info(mem, sa);
         mem.release(info);
     }
     if features(mem, sa) & (FADF_AUTO | FADF_EMBEDDED) == 0 {
-        mem.free(sa - HIDDEN);
+        if pinning::descriptor_pinned(mem, sa) {
+            pinning::descriptor_destroyed(mem, sa, vec![sa - HIDDEN]);
+        } else {
+            mem.free(sa - HIDDEN);
+        }
     }
     S_OK
 }
@@ -508,7 +541,8 @@ fn element_at(mem: &mut Mem, sa: u64, indices: u64) -> Result<u64, u32> {
 }
 
 pub fn get_element(mem: &mut Mem, sa: u64, indices: u64, out: u64) -> u32 {
-    if out == 0 {
+    if out == 0 || sa != 0 && data(mem, sa) == 0 {
+        // No data (a pinned array destroyed: sa1609.c ms1636 a2).
         return E_INVALIDARG;
     }
     let element = match element_at(mem, sa, indices) {
@@ -631,7 +665,16 @@ pub fn call(mem: &mut Mem, name: &str, a: &[u64]) -> Option<u64> {
         "SafeArrayAllocDescriptorEx" => ok(alloc_descriptor_ex(mem, a[0] as u16, a[1] as u32, a[2])),
         "SafeArrayAllocData" => ok(alloc_data(mem, a[0])),
         "SafeArrayDestroy" => ok(destroy(mem, a[0])),
-        "SafeArrayDestroyData" => ok(destroy_data(mem, a[0])),
+        "SafeArrayDestroyData" => {
+            let hr = destroy_data(mem, a[0]);
+            if hr == S_OK && a[0] != 0 && pinning::descriptor_pinned(mem, a[0]) {
+                // A pinned vector's data let go of by itself: no longer
+                // the descriptor's (sa1609.c ms1636 s4: 2080 -> 0080).
+                let f = features(mem, a[0]);
+                set_features(mem, a[0], f & !FADF_CREATEVECTOR);
+            }
+            ok(hr)
+        }
         "SafeArrayDestroyDescriptor" => ok(destroy_descriptor(mem, a[0])),
         "SafeArrayCopy" => ok(copy(mem, a[0], a[1])),
         "SafeArrayCopyData" => ok(copy_data(mem, a[0], a[1])),
