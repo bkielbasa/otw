@@ -25,9 +25,61 @@ fn name(ctx: &ApiContext, memory: &mut TestMemory, s: u32) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
 }
 
-/// A port of loopback no one has.
-fn free_port() -> u16 {
+/// A port of loopback no one listens on (for a connect to be refused).
+fn unused_port() -> u16 {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+/// A port of loopback for a guest socket to bind, and the host socket
+/// holding it meanwhile (SO_REUSEADDR and SO_REUSEPORT, as OTW's binds of
+/// a chosen port: the guest's shares it, and no other socket of the host
+/// gets it before or after). It is free in Windows' table of the sockets
+/// too, where a socket of a test running beside this one may hold
+/// 0.0.0.0 and the port while the host gives it out for 127.0.0.1 (#1734):
+/// one whose connect from its bound port failed keeps the port there with
+/// no host socket (as on Windows, its name kept: `ex`'s
+/// `connect-refused`), and macOS lets a socket with SO_REUSEADDR (std's
+/// listeners, this holder) have 127.0.0.1 and a port another socket has
+/// bound to 0.0.0.0.
+fn free_port() -> (u16, TcpListener) {
+    free_port_from(|| std::shared_port::tcp_listener("127.0.0.1:0".parse().unwrap(), true).unwrap())
+}
+
+/// `free_port` of the host sockets `pick` gives.
+fn free_port_from(mut pick: impl FnMut() -> TcpListener) -> (u16, TcpListener) {
+    loop {
+        let holder = pick();
+        let port = holder.local_addr().unwrap().port();
+        if binds::check(false, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port), binds::Reuse::Default).is_ok() {
+            return (port, holder);
+        }
+    }
+}
+
+/// The cause of #1734: a socket bound to 0.0.0.0 whose connect from its
+/// port was refused keeps the port in Windows' table, its host socket
+/// gone; the host has it free, another socket's bind of 0.0.0.0 and it is
+/// WSAEADDRINUSE. `free_port` passes over such a port.
+#[test]
+fn free_port_passes_over_a_port_a_socket_keeps_after_its_connect_failed() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let (ctx, mut memory) = started();
+    let s = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
+    bind(&ctx, &mut memory, s, "0.0.0.0:0");
+    let kept = name(&ctx, &mut memory, s);
+    let dead: SocketAddr = format!("127.0.0.1:{}", unused_port()).parse().unwrap();
+    assert_eq!(connect(&ctx, &mut memory, s, dead), SOCKET_ERROR);
+    // Free on the host, not to another socket of the process.
+    let offered = std::shared_port::tcp_listener(format!("127.0.0.1:{kept}").parse().unwrap(), true).unwrap();
+    let t = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
+    put_sockaddr(&mut memory, TO, &format!("0.0.0.0:{kept}"));
+    assert_eq!(invoke(&ctx, &mut memory, "bind", &[t, TO, 16]).value, SOCKET_ERROR);
+    assert_eq!(last_error(&ctx), WSAEADDRINUSE);
+    let mut picks = vec![offered];
+    let (port, _holder) = free_port_from(|| picks.pop().unwrap_or_else(|| std::shared_port::tcp_listener("127.0.0.1:0".parse().unwrap(), true).unwrap()));
+    assert_ne!(port, kept);
 }
 
 fn bind(ctx: &ApiContext, memory: &mut TestMemory, s: u32, address: &str) {
@@ -48,7 +100,7 @@ fn a_tcp_socket_bound_to_a_chosen_port_connects_from_it() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let (ctx, mut memory) = started();
     let s = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
-    let port = free_port();
+    let (port, _holder) = free_port();
     bind(&ctx, &mut memory, s, &format!("0.0.0.0:{port}"));
     assert_eq!(name(&ctx, &mut memory, s), port);
     assert_eq!(connect(&ctx, &mut memory, s, listener.local_addr().unwrap()), 0);
@@ -96,7 +148,7 @@ fn a_bound_socket_whose_connect_is_refused_keeps_its_port() {
     let s = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
     bind(&ctx, &mut memory, s, "127.0.0.1:0");
     let port = name(&ctx, &mut memory, s);
-    let dead: SocketAddr = format!("127.0.0.1:{}", free_port()).parse().unwrap();
+    let dead: SocketAddr = format!("127.0.0.1:{}", unused_port()).parse().unwrap();
     assert_eq!(connect(&ctx, &mut memory, s, dead), SOCKET_ERROR);
     assert_eq!(last_error(&ctx), WSAECONNREFUSED);
     assert_eq!(name(&ctx, &mut memory, s), port);
