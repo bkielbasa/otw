@@ -266,9 +266,13 @@ fn redraw_popup(ctx: &ApiContext, popup: &OpenPopup) {
 }
 
 fn set_bar_hot(ctx: &ApiContext, tracker: &mut Tracker, index: i32) {
+    let was_sys = tracker.bar_hot == SYS_HOT;
     tracker.bar_hot = index;
     if tracker.bar_hwnd == 0 {
         return;
+    }
+    if was_sys && index != SYS_HOT {
+        sys_place(ctx, tracker.bar_hwnd, tracker.sys_menu, false);
     }
     let mut shared = ctx.shared.borrow_mut();
     shared.gui.menu_bar_hot = if index >= 0 {
@@ -587,8 +591,10 @@ fn switch_owner(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tr
 fn select_bar_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker, index: i32) {
     set_bar_hot(ctx, tracker, index);
     if index == SYS_HOT {
+        // (The place's own menu, not the system menu, #1640.)
+        let place = sys_place(ctx, tracker.bar_hwnd, tracker.sys_menu, true);
         if tracker.notify {
-            send(ctx, memory, tracker.owner, WM_MENUSELECT, make_long(0, (MF_SYSMENU | MF_POPUP | MF_HILITE | mouse_select(tracker)) as i32), tracker.sys_menu);
+            send(ctx, memory, tracker.owner, WM_MENUSELECT, make_long(0, (MF_SYSMENU | MF_POPUP | MF_HILITE | mouse_select(tracker)) as i32), place);
         }
     } else {
         menu_select(ctx, memory, tracker, tracker.bar_menu, index);
@@ -1391,8 +1397,13 @@ pub fn mouse_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lpa
         return mouse_system_menu(ctx, memory, hwnd);
     }
     let menu = ctx.shared.borrow().gui.window(hwnd).filter(|w| has_menu_bar(w)).map_or(0, |w| w.menu);
-    // (A window without a bar: its system menu, as `menu_loop_from` says.)
-    let menu = if menu != 0 { menu } else { bar_sys_menu(ctx, hwnd) };
+    // (A window without a bar: the menu holding its system menu, as
+    // `menu_loop_from` tells it, #1640.)
+    let menu = match (menu, bar_sys_menu(ctx, hwnd)) {
+        (0, 0) => 0,
+        (0, sys) => sys_place(ctx, hwnd, sys, false),
+        (menu, _) => menu,
+    };
     send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
     send(ctx, memory, hwnd, WM_INITMENU, menu, 0);
     take_capture(ctx, memory, hwnd);
@@ -1446,9 +1457,10 @@ fn menu_loop_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sta
         KeyStart::System => Some(SYS_HOT),
     };
     send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
-    // (Windows tells a window without a bar a menu of its own holding the
-    // system menu; here the system menu.)
-    send(ctx, memory, hwnd, WM_INITMENU, if menu != 0 { menu } else { sys_menu }, 0);
+    // (A window without a bar is told the menu of its own that holds
+    // its system menu, #1640, run 51320944469.)
+    let init = if menu != 0 { menu } else { sys_place(ctx, hwnd, sys_menu, false) };
+    send(ctx, memory, hwnd, WM_INITMENU, init, 0);
     take_capture(ctx, memory, hwnd);
     match start {
         Some(index) => {

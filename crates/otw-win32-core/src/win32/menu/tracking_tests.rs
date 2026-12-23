@@ -251,6 +251,9 @@ fn framed(rtl: bool) -> ApiContext {
 /// selected, its menu and the flags; and the popups' places then.
 type Walk = Vec<(Vec<u32>, u32, u32, u32)>;
 
+/// A walk's menu for the system menu's place in the bar.
+const SYS_PLACE: u32 = 0xF1AC_E000;
+
 /// The framed window's menu bar entered with SC_KEYMENU and `ch`
 /// ('f': File opened; 0: the bar alone), then these keys. The first
 /// entry is the menu as it opened. Also the system menu's handle.
@@ -263,7 +266,11 @@ fn walk_bar(ctx: ApiContext, ch: u32, keys: &[u32]) -> (Walk, Vec<Vec<(i32, i32,
     let pending = keys.iter().flat_map(|&vk| [true, false].map(|down| RawInput::Key { vk, down, ch: None, origin: None, given: None })).collect();
     let mut owner = Owner { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), selected: (0, 0), idles: Vec::new(), flags: 0, seen: Vec::new(), end_at: Some(2 * keys.len() + 1), pending };
     key_menu(&ctx, &mut owner, 0x10, ch);
-    let at = |i: usize| (owner.idles[i].0.clone(), owner.idles[i].1 .0, owner.idles[i].1 .1, owner.seen[i].0);
+    // (The menu that stands for the system menu's place in the bar, as
+    // `SYS_PLACE`, #1640.)
+    let place = ctx.shared.borrow().gui.window(0x10).and_then(|w| w.props.iter().find(|(k, _)| k == "otw_sysplace").map(|(_, v)| *v));
+    let named = |menu: u32| if Some(menu) == place { SYS_PLACE } else { menu };
+    let at = |i: usize| (owner.idles[i].0.clone(), owner.idles[i].1 .0, named(owner.idles[i].1 .1), owner.seen[i].0);
     let walk = core::iter::once(0).chain((0..keys.len()).map(|key| 2 * key + 1)).map(at).collect();
     let places = core::iter::once(0).chain((0..keys.len()).map(|key| 2 * key + 1)).map(|i| owner.seen[i].1.clone()).collect();
     (walk, places, sys_menu(&ctx, 0x10))
@@ -336,11 +343,11 @@ fn the_bar_alone_is_selected_and_walked_without_a_popup() {
     assert_eq!(walk[0], (vec![], 0, BAR, 0x90), "opened");
     assert_eq!(walk[1], (vec![], 1, BAR, 0x90));
     assert_eq!(walk[2], (vec![], 0, BAR, 0x90));
-    assert_eq!(walk[3], (vec![], 0, sys, 0x2090), "the system menu, not opened");
+    assert_eq!(walk[3], (vec![], 0, SYS_PLACE, 0x2090), "the system menu, not opened");
     assert_eq!(walk[4], (vec![sys], RESTORE, sys, 0x2083), "Down opens it");
     let (walk, _, sys) = bar_walk(true, 0, &[RIGHT, LEFT, LEFT, DOWN]);
     assert_eq!(walk[0], (vec![], 0, BAR, 0x90));
-    assert_eq!(walk[1], (vec![], 0, sys, 0x2090));
+    assert_eq!(walk[1], (vec![], 0, SYS_PLACE, 0x2090));
     assert_eq!(walk[2], (vec![], 0, BAR, 0x90));
     assert_eq!(walk[3], (vec![], 1, BAR, 0x90));
     assert_eq!(walk[4], (vec![EDIT], 703, EDIT, 0x80));
@@ -454,7 +461,7 @@ fn a_window_too_narrow_for_its_menu_bar_has_it_in_rows() {
     // menu, File; and back.
     let (walk, _, sys) = walk_bar(ctx, 0, &[RIGHT, RIGHT, RIGHT, RIGHT, LEFT, LEFT]);
     let seen: Vec<(u32, u32)> = walk.iter().map(|step| (step.1, step.2)).collect();
-    assert_eq!(seen, [(0, BAR), (1, BAR), (2, BAR), (0, sys), (0, BAR), (0, sys), (2, BAR)]);
+    assert_eq!(seen, [(0, BAR), (1, BAR), (2, BAR), (0, SYS_PLACE), (0, BAR), (0, SYS_PLACE), (2, BAR)]);
     // View's popup: under the second row, at View's left.
     let (ctx, ..) = narrow(false);
     let (walk, places, _) = walk_bar(ctx, 'v' as u32, &[]);

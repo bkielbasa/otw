@@ -23,9 +23,6 @@ use crate::win32::x64::{Layout, View, F};
 
 const KEPT: &str = include_str!("../testdata/mdi1057c-windows.txt");
 const MDINEXTMENU: Layout = Layout::new(&[F::P, F::P, F::P]);
-/// Windows' WM_INITMENU of a window without a bar names a menu of one
-/// item holding the system menu; OTW names the system menu.
-const ONE_ITEM: &str = "?menu1/FFFFFFFF";
 
 fn message_name(msg: u32) -> Option<&'static str> {
     Some(match msg {
@@ -69,7 +66,17 @@ fn menu_name(p: &Program, menu: u32) -> String {
     if let Some(i) = p.children.iter().position(|&c| sys_of(p, c) == menu) {
         return format!("sys{}", (b'A' + i as u8) as char);
     }
-    "?menu".into()
+    // (Another menu: its item count and its first item's id, as the
+    // probe says; "?menu1/FFFFFFFF" for the menu of one item holding the
+    // system menu a window without a bar is told of, #1640.)
+    let shared = p.ctx.shared.borrow();
+    match shared.gui.menus.get(&menu) {
+        Some(m) => {
+            let id = m.items.first().map_or(u32::MAX, |i| if i.flags & 0x10 != 0 { u32::MAX } else { i.id });
+            format!("?menu{}/{id:X}", m.items.len())
+        }
+        None => "?menu".into(),
+    }
 }
 
 /// The probe's words for the messages compared.
@@ -91,10 +98,7 @@ fn words(p: &mut Program, after: bool, hwnd: u32, msg: u32, wparam: u32, lparam:
         };
     }
     let rest = match msg {
-        WM_INITMENU => {
-            let bar = p.ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.menu);
-            if bar == 0 && wparam == sys_of(p, hwnd) { format!(" {ONE_ITEM}") } else { format!(" {}", menu_name(p, wparam)) }
-        }
+        WM_INITMENU => format!(" {}", menu_name(p, wparam)),
         WM_INITMENUPOPUP => format!(" {} {} {}", menu_name(p, wparam), lparam & 0xFFFF, lparam >> 16),
         WM_MENUCHAR => format!(" {:04X} {:04X} {}", wparam & 0xFFFF, wparam >> 16, menu_name(p, lparam)),
         WM_NEXTMENU => {

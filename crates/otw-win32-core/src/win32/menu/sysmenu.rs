@@ -98,6 +98,34 @@ pub(super) fn is_sys_menu(ctx: &ApiContext, hwnd: u32, menu: u32) -> bool {
     ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.props.iter().any(|(k, v)| k == "otw_sysmenu" && *v == menu))
 }
 
+/// The menu of `hwnd`'s own that stands for its system menu's place in
+/// its menu bar, made the first time: one item, a popup of `sys` (the
+/// window menu now), MF_HILITE while `hilite` (the place selected). It
+/// is WM_MENUSELECT's menu for the place (wParam 0, MF_SYSMENU |
+/// MF_POPUP | MF_HILITE) and WM_INITMENU's for a window without a bar;
+/// GetSystemMenu goes on naming `sys`. The same menu each time, one per
+/// window, as Windows Server 2025 and 2022 (#1640, ncmouse1600.c round
+/// r1639, run 51320944469: GetMenuItemCount 1, GetSubMenu(m, 0) the
+/// system menu, GetMenuItemID -1, GetMenuState 790).
+pub(super) fn sys_place(ctx: &ApiContext, hwnd: u32, sys: u32, hilite: bool) -> u32 {
+    let existing = ctx.shared.borrow().gui.window(hwnd).and_then(|w| w.props.iter().find(|(k, _)| k == "otw_sysplace").map(|(_, v)| *v));
+    let menu = match existing {
+        Some(menu) => menu,
+        None => {
+            let menu = new_menu(ctx, true);
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                window.props.push(("otw_sysplace".into(), menu));
+            }
+            menu
+        }
+    };
+    let flags = MF_POPUP | if hilite { MF_HILITE } else { 0 };
+    if let Some(record) = ctx.shared.borrow_mut().gui.menus.get_mut(&menu) {
+        record.items = vec![MenuItem { flags, id: 0, text: Vec::new(), submenu: sys }];
+    }
+    menu
+}
+
 /// The window menu of `hwnd`, made if it has none yet. An MDI child's
 /// closes with Ctrl+F4 and has Next (Ctrl+F6, SC_NEXTWINDOW) after a
 /// separator (#1556, mdi1057 round c).

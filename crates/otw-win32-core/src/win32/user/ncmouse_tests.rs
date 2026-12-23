@@ -73,6 +73,10 @@ struct Probe<'a> {
     empty: u32,
     w2: u32,
     app: u32,
+    /// Round r1639's window without a bar, and the menu WM_MENUSELECT
+    /// last named for the system menu's place ("other", #1640).
+    w3: u32,
+    last_other: u32,
 }
 
 fn msg_name(m: u32) -> Option<&'static str> {
@@ -105,11 +109,13 @@ fn msg_name(m: u32) -> Option<&'static str> {
 
 impl Probe<'_> {
     fn menu_name(&self, menu: u32) -> &'static str {
-        let sys = self.ctx.shared.borrow().gui.window(self.win).and_then(|w| w.props.iter().find(|(k, _)| k == "otw_sysmenu").map(|(_, v)| *v)).unwrap_or(0);
+        let sys_of = |hwnd: u32| self.ctx.shared.borrow().gui.window(hwnd).and_then(|w| w.props.iter().find(|(k, _)| k == "otw_sysmenu").map(|(_, v)| *v)).unwrap_or(0);
+        let (sys, sys3) = (sys_of(self.win), if self.w3 != 0 { sys_of(self.w3) } else { 0 });
         match menu {
             0 => "0",
             m if m == self.bar => "bar",
             m if m == sys => "sys",
+            m if self.r1639 && m == sys3 => "sys3",
             m if self.round && m == self.file => "file",
             m if self.round && m == self.sub => "sub",
             m if self.round && m == self.ctx_menu => "ctx",
@@ -128,6 +134,7 @@ impl Probe<'_> {
         }
         let rest = match msg {
             WM_UNINITMENUPOPUP if self.round => format!(" {} {lparam:x}", self.menu_name(wparam)),
+            WM_MENUSELECT if self.r1639 && lparam != 0 && self.menu_name(lparam) == "other" => format!(" {:x} {:x} other{}", wparam & 0xFFFF, wparam >> 16, r1639::other_menu(self, lparam)),
             WM_MENUSELECT => format!(" {:x} {:x} {}", wparam & 0xFFFF, wparam >> 16, self.menu_name(lparam)),
             WM_INITMENU | WM_UNINITMENUPOPUP => format!(" {}", self.menu_name(wparam)),
             WM_INITMENUPOPUP => format!(" {} {} {}", self.menu_name(wparam), lparam & 0xFFFF, lparam >> 16),
@@ -247,7 +254,7 @@ fn context() -> ApiContext {
 }
 
 fn probe(ctx: &ApiContext) -> Probe<'_> {
-    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000, round: false, file: 0, sub: 0, ctx_menu: 0, ctx_sub: 0, press_wp: 0, press_lp: 0, hover_wp: 0, hold: None, r1639: false, dis: 0, empty: 0, w2: 0, app: 0 };
+    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000, round: false, file: 0, sub: 0, ctx_menu: 0, ctx_sub: 0, press_wp: 0, press_lp: 0, hover_wp: 0, hold: None, r1639: false, dis: 0, empty: 0, w2: 0, app: 0, w3: 0, last_other: 0 };
     let call = |p: &mut Probe, name: &str, args: &[u32]| crate::win32::menu::dispatch(ctx, p, name, args, args.len()).unwrap().value;
     let bar = call(&mut p, "CreateMenu", &[]);
     p.bar = bar;
@@ -745,10 +752,7 @@ fn do_round_step(p: &mut Probe, name: &str) -> Vec<String> {
     }
     p.logging = false;
     (p.press_wp, p.hover_wp) = (0, 0);
-    // (The system menu's place in the bar: Windows names a menu of its
-    // own in WM_MENUSELECT, not GetSystemMenu's, which OTW names,
-    // #1640.)
-    finish(p, press, release, tracked.is_none()).into_iter().map(|line| line.replace("WM_MENUSELECT 0 2090 sys", "WM_MENUSELECT 0 2090 other")).collect()
+    finish(p, press, release, tracked.is_none())
 }
 
 /// Round r1615 replayed: menus closing (#1615), the caption pressed and

@@ -315,3 +315,131 @@ fn an_empty_popup_answers_zero() {
         assert!(!ctx.shared.borrow().gui.windows.iter().any(|w| w.class == "#32768"));
     }
 }
+
+// ── #1640: the system menu's place in the bar ───────────────────────────
+
+/// The probe's `other_menu`: what the menu WM_MENUSELECT names for the
+/// system menu's place is.
+pub(super) fn other_menu(p: &mut Probe, menu: u32) -> String {
+    let count = call(p, "GetMenuItemCount", &[menu]);
+    let sub = call(p, "GetSubMenu", &[menu, 0]);
+    let id = call(p, "GetMenuItemID", &[menu, 0]);
+    let state = call(p, "GetMenuState", &[menu, 0, 0x400]);
+    let seen = match p.last_other {
+        0 => "first",
+        m if m == menu => "same",
+        _ => "new",
+    };
+    p.last_other = menu;
+    format!(" [count {count} sub0 {} id0 {id:x} state {state:x} {seen}]", p.menu_name(sub))
+}
+
+/// The round's window without a bar (made the first time).
+fn w3(p: &mut Probe) -> u32 {
+    if p.w3 == 0 {
+        let ctx = p.ctx;
+        let class_va = p.cstr("ncmouse1600");
+        let title_va = p.cstr("W3");
+        let w3 = create_window(ctx, p, CreateParams { class: "ncmouse1600".into(), class_va, title: b"W3".to_vec(), title_va, style: WS_OVERLAPPEDWINDOW, x: 560, y: 100, width: 300, height: 200, ..Default::default() });
+        crate::win32::menu::sys_menu(ctx, w3);
+        show_window(ctx, p, w3, 5);
+        p.w3 = w3;
+    }
+    p.w3
+}
+
+/// Do a #1640 step of the round; OTW's lines.
+fn do_place_step(p: &mut Probe, name: &str) -> Vec<String> {
+    let ctx = p.ctx;
+    p.eat = false;
+    begin(p, false);
+    let at = parts(p);
+    let part = name.split_once(": ").unwrap().1;
+    let file = |keys_typed: &[u32]| {
+        let mut events = press_release(at.item0.0, at.item0.1);
+        events.extend(keys(keys_typed));
+        events
+    };
+    let (mut press, mut release) = (at.item0, None);
+    let mut alt_space = false;
+    let events = match part {
+        "File clicked, Right twice, Escape twice" => file(&[VK_RIGHT, VK_RIGHT, VK_ESCAPE, VK_ESCAPE]),
+        "File clicked, Left, Escape twice" => file(&[VK_LEFT, VK_ESCAPE, VK_ESCAPE]),
+        "F10, Left, Right, Escape" => {
+            press = (0, 0);
+            keys(&[0x79, VK_LEFT, VK_RIGHT, VK_ESCAPE])
+        }
+        "Alt+Space, Escape twice" | "no bar, Alt+Space, Escape twice" => {
+            press = (0, 0);
+            release = Some((0x20, 0));
+            alt_space = true;
+            keys(&[VK_ESCAPE, VK_ESCAPE])
+        }
+        "the icon clicked, Escape twice" | "no bar, the icon clicked, Escape twice" => {
+            if part.starts_with("no bar") {
+                let w3 = w3(p);
+                let shared = ctx.shared.borrow();
+                let w = shared.gui.window(w3).unwrap();
+                let r = crate::win32::menu::sys_icon_rect(w);
+                press = (w.x + (r.left + r.right) / 2, w.y + (r.top + r.bottom) / 2);
+            } else {
+                press = at.icon;
+            }
+            let mut events = press_release(press.0, press.1);
+            events.extend(keys(&[VK_ESCAPE, VK_ESCAPE]));
+            events
+        }
+        other => panic!("a step not done here: {other}"),
+    };
+    if part.starts_with("no bar") {
+        let w3 = w3(p);
+        set_foreground_window(ctx, p, w3);
+        deliver(p, Vec::new());
+        ctx.shared.borrow_mut().gui.last_click = (0, 0, 0, 0, 0);
+    }
+    p.lines.clear();
+    p.logging = true;
+    if alt_space {
+        // (Alt+Space as TranslateMessage makes it: WM_SYSCHAR to the
+        // focus, the Escapes for the loop it starts.)
+        for event in events {
+            ctx.shared.borrow_mut().gui.push_input(event);
+        }
+        let focus = ctx.shared.borrow().gui.focus_hwnd;
+        send(ctx, p, focus, WM_SYSCHAR, 0x20, 0x2000_0001);
+        deliver(p, Vec::new());
+    } else {
+        deliver(p, events);
+    }
+    p.logging = false;
+    finish(p, press, release, true)
+}
+
+/// Round r1639's #1640 steps replayed: WM_MENUSELECT of the system
+/// menu's place in the bar (and WM_INITMENU of a window without a bar)
+/// names a menu of the window's own, the same one each time, holding
+/// the system menu as its one item; GetSystemMenu goes on naming the
+/// system menu.
+#[test]
+fn round_r1639_the_system_menus_place_is_a_menu_of_its_own() {
+    let ctx = context();
+    let mut p = probe(&ctx);
+    round(&mut p);
+    let all: Vec<Step> = kept_steps(KEPT_R1639).into_iter().filter(|s| s.name.starts_with("1640: ")).collect();
+    let mut differ = Vec::new();
+    for step in &all {
+        let ours = do_place_step(&mut p, &step.name);
+        if ours != step.lines {
+            differ.push(format!("step {}:\n  Windows:\n    {}\n  OTW:\n    {}", step.name, step.lines.join("\n    "), ours.join("\n    ")));
+        }
+    }
+    assert!(differ.is_empty(), "{} of {} steps differ:\n{}", differ.len(), all.len(), differ.join("\n"));
+    assert_eq!(all.len(), 7);
+    let (win, w3) = (p.win, p.w3);
+    for hwnd in [win, w3] {
+        let sys = crate::win32::menu::sys_menu(&ctx, hwnd);
+        assert_eq!(call(&mut p, "GetSystemMenu", &[hwnd, 0]), sys, "GetSystemMenu names the system menu still");
+    }
+    let place = p.last_other;
+    assert_eq!(call(&mut p, "IsMenu", &[place]), 1, "the place's menu lives on");
+}

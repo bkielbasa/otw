@@ -334,8 +334,11 @@ pub fn def_window_proc(
                     show_window(ctx, memory, hwnd, 9);
                 }
                 0xF100 if lparam == 0x20 => {
-                    // SC_KEYMENU with a space (Alt+Space): the window menu.
-                    crate::win32::menu::track_system_menu(ctx, memory, hwnd, None);
+                    // SC_KEYMENU with a space (Alt+Space): the window menu
+                    // opened in the bar's ring, its first item selected
+                    // (with a bar or without, #1640, ncmouse1600.c round
+                    // r1639, run 51320944469).
+                    crate::win32::menu::key_menu_from(ctx, memory, hwnd, crate::win32::menu::KeyStart::System);
                 }
                 0xF100 => {
                     // SC_KEYMENU: Alt+letter or F10 opens the menu bar.
