@@ -484,7 +484,8 @@ pub fn crash_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, c
 /// False when they cannot be read.
 pub fn thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, at: u32) -> bool {
     let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
-    let full = if id == memory.current_thread() {
+    let current = id == memory.current_thread();
+    let full = if current {
         current_registers(memory, x64, arm64).map(|mut full| {
             crate::kernel::memory::at_call_return(&mut full, x64 || arm64, arm64, &mut |va| u32::try_from(va).ok().and_then(|va| memory.read_ptr(va)));
             full
@@ -493,14 +494,18 @@ pub fn thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, a
         crate::win32::sync::stopped_registers(ctx, memory, id)
     };
     let Some(full) = full else { return false };
-    write_context(memory, &full, at, x64, arm64)
+    // (In a system call: the caller itself, a thread in a wait, #1105.)
+    let in_call = current || crate::kernel::suspend::parked(id).is_some_and(|p| p.in_call) || ctx.shared.borrow().sync.waits.contains_key(&id);
+    write_context(memory, &full, at, x64, arm64, in_call)
 }
 
 /// `full` into the CONTEXT at `at` (AMD64's, ARM64's or x86's as `x64`
 /// and `arm64` say): only the parts its ContextFlags name, and
 /// ContextFlags gets the processor's bit, as GetThreadContext does
-/// (another process's thread too, #1108; WOW64's from a 64-bit caller).
-pub fn write_context(memory: &mut dyn GuestMemory, full: &FullRegisters, at: u32, x64: bool, arm64: bool) -> bool {
+/// (another process's thread too, #1108; WOW64's from a 64-bit caller),
+/// the bits it does not know dropped and CONTEXT_EXCEPTION_REQUEST
+/// answered (`in_call`: the thread is in a system call, #1105).
+pub fn write_context(memory: &mut dyn GuestMemory, full: &FullRegisters, at: u32, x64: bool, arm64: bool, in_call: bool) -> bool {
     let flags_at = context_flags_at(x64, arm64);
     let Some(flags) = memory.read_u32(at + flags_at) else { return false };
     let bytes = full_context(full, x64, arm64);
@@ -509,7 +514,11 @@ pub fn write_context(memory: &mut dyn GuestMemory, full: &FullRegisters, at: u32
             return false;
         }
     }
-    memory.write_u32(at + flags_at, flags | context_kind(x64, arm64)).is_some()
+    if flags & super::thread_ctx::CONTEXT_XSTATE != 0 {
+        super::thread_ctx::write_xstate(memory, at, x64, arm64);
+    }
+    let answer = super::thread_ctx::answered_flags(flags, context_kind(x64, arm64), x64, arm64, in_call);
+    memory.write_u32(at + flags_at, answer).is_some()
 }
 
 /// The CONTEXT at `at` SetThreadContext is given (laid out as `x64` and
@@ -558,6 +567,11 @@ pub fn merged_context(registers: &FullRegisters, given: &[u8], parts: &[(usize, 
     if !x64 && !arm64 {
         merged.mxcsr = registers.mxcsr;
         merged.xmm = registers.xmm;
+    }
+    // EFlags set are kept as Windows keeps them (#1105).
+    let eflags_at = if x64 { 0x44 } else { 0xC0 };
+    if !arm64 && parts.iter().any(|&(from, to)| (from..to).contains(&eflags_at)) {
+        merged.eflags = super::thread_ctx::kept_eflags(merged.eflags);
     }
     merged
 }

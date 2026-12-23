@@ -116,15 +116,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "InitializeContext" => {
             // (buffer, flags, &context, &length): a CONTEXT aligned to 16
             // bytes in the buffer; asked with no buffer, the length needed.
-            let needed = CONTEXT_SIZE + 15;
+            // After it the CONTEXT_EX Windows lays out, with CONTEXT_XSTATE
+            // the XSAVE area of the legacy state (#1105).
+            let x64 = memory.ptr_size() == 8;
+            let (size, flags_at) = if x64 { (CONTEXT_SIZE, CONTEXT_FLAGS) } else { (0x2CC, 0) };
+            let needed = super::thread_ctx::init_length(p(1), x64);
             let room = memory.read_u32(p(3)).unwrap_or(0);
             let _ = memory.write_u32(p(3), needed);
             if p(0) == 0 || room < needed {
                 return Some(fail(ctx, 122));
             }
             let context = (p(0) + 15) & !15;
-            let _ = memory.write_bytes(context, &vec![0u8; CONTEXT_SIZE as usize]);
-            let _ = memory.write_u32(context + CONTEXT_FLAGS, p(1));
+            let _ = memory.write_bytes(context, &vec![0u8; size as usize]);
+            let _ = memory.write_u32(context + flags_at, p(1));
+            let ex = super::thread_ctx::init_context_ex(context, p(1), x64);
+            let _ = memory.write_bytes(context + size, &ex);
+            if p(1) & super::thread_ctx::CONTEXT_XSTATE != 0 {
+                let xstate = (context + size).wrapping_add(u32::from_le_bytes(ex[16..20].try_into().unwrap_or([0; 4])));
+                let _ = memory.write_bytes(xstate, &[0u8; 64]);
+            }
             let _ = memory.write_ptr(p(2), context as u64);
             1
         }

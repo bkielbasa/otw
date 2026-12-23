@@ -1,7 +1,7 @@
 arch x86
 suspended child: entry in image 1, teb 1, stack 1
 get ALL -> 1 error 0
-initial: flags 0x1003f pc RtlUserThreadStart sp stack base-sp 0x690 sp&15 0 eax entry ebx peb ecx 0 edx 0 esi 0 edi 0 ebp 0
+initial: flags 0x1003f pc RtlUserThreadStart sp stack base-sp 0x24 sp&15 12 eax entry ebx peb ecx 0 edx 0 esi 0 edi 0 ebp 0
 initial: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
 stack words: 0 0 0 0
 get CONTROL -> 1 flags 0x10001 pc RtlUserThreadStart sp stack
@@ -42,7 +42,7 @@ spin: set CONTROL pc -> 1
 spin: resume -> 1 exit 45
 sleep: suspend -> 0
 sleep: get -> 1 pc-NtDelayExecution 0xc
-sleep: flags 0x1003f pc ntdll sp stack base-sp 0x614 sp&15 12 eax 0 ebx stack ecx 0 edx 0 esi teb edi stack ebp stack
+sleep: flags 0x1003f pc ntdll sp stack base-sp 0x6ac sp&15 4 eax 0 ebx stack ecx 0 edx 0 esi teb edi stack ebp stack
 sleep: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
 sleep: set CONTROL pc -> 1 error 0
 sleep: resume -> 1 exit 4294967295
@@ -54,19 +54,19 @@ access SUSPEND_RESUME: open 1 get 0/5 set 0/5 suspend 1/0 resume 2/0
 access GET_CONTEXT|SUSPEND_RESUME: open 1 get 1/0 set 0/5 suspend 1/0 resume 2/0
 access SET_INFORMATION: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
 kind event: suspend -> 0 get -> 1 pc ntdll NtWaitForSingleObject+0xc [sp] KERNELBASE
-kind event: flags 0x1003f pc ntdll sp stack base-sp 0x99c sp&15 4 eax 0 ebx 0 ecx 0 edx 0 esi other edi 0x124 ebp stack
-kind event: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind event: flags 0x1003f pc ntdll sp stack base-sp 0x3bc sp&15 4 eax 0 ebx 0 ecx 0 edx 0 esi other edi 0x124 ebp stack
+kind event: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x206 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
 kind multi: suspend -> 0 get -> 1 pc ntdll NtWaitForMultipleObjects+0xc [sp] KERNELBASE
-kind multi: flags 0x1003f pc ntdll sp stack base-sp 0x88c sp&15 4 eax 0 ebx 0 ecx 0 edx 0 esi 0x2 edi other ebp stack
-kind multi: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x206 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind multi: flags 0x1003f pc ntdll sp stack base-sp 0x7b4 sp&15 12 eax 0 ebx 0 ecx 0 edx 0 esi 0x2 edi other ebp stack
+kind multi: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
 kind alert: suspend -> 0 get -> 1 pc ntdll NtDelayExecution+0xc [sp] ntdll
-kind alert: flags 0x1003f pc ntdll sp stack base-sp 0x63c sp&15 4 eax 0 ebx stack ecx 0 edx 0 esi teb edi stack ebp stack
-kind alert: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind alert: flags 0x1003f pc ntdll sp stack base-sp 0x994 sp&15 12 eax 0 ebx stack ecx 0 edx 0 esi teb edi stack ebp stack
+kind alert: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x206 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
 kind message: suspend -> 0 get -> 1 pc win32u NtUserGetMessage+0xc [sp] USER32
-kind message: flags 0x1003f pc other sp stack base-sp 0xb10 sp&15 0 eax 0 ebx peb ecx 0 edx 0 esi stack edi entry ebp stack
-kind message: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x216 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind message: flags 0x1003f pc other sp stack base-sp 0xab4 sp&15 12 eax 0 ebx peb ecx 0 edx 0 esi stack edi entry ebp stack
+kind message: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
 kind read: suspend -> 0 get -> 1 pc ntdll NtReadFile+0xc [sp] KERNELBASE
-kind read: flags 0x1003f pc ntdll sp stack base-sp 0x584 sp&15 12 eax 0 ebx 0x128 ecx 0 edx 0 esi stack edi 0 ebp stack
+kind read: flags 0x1003f pc ntdll sp stack base-sp 0x4d4 sp&15 12 eax 0 ebx 0x128 ecx 0 edx 0 esi stack edi 0 ebp stack
 kind read: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
 set control: suspend -> 0 set -> 1 error 0 resume -> 1
 set control: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0 rdx 0 event consumed exit 4294967295
@@ -88,5 +88,76 @@ own integer: suspend -> 0 set -> 1 error 0 resume -> 1
 own integer: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0x3333 rdx 0 event consumed exit 7
 own unchanged: suspend -> 0 set -> 1 error 0 resume -> 1
 own unchanged: early 0 landed 0 event consumed exit 100
+self control: get 1 returned 0 error 0 state 1 eax 0 ecx 0 edx 0 ebx peb sp stack-reserve sp-same 1 ebp 0x5555 esi other edi entry exit 4294967295
+self control+integer: get 1 returned 0 error 0 state 1 eax 0 ecx 0x1111 edx 0x4444 ebx 0x3333 sp stack-reserve sp-same 1 ebp 0x5555 esi 0x6666 edi 0x7777 exit 4294967295
+self integer: get 1 returned 0 error 0 state 1 eax 0x1 ecx 0x1111 edx 0x4444 ebx 0x3333 sp stack sp-same 0 ebp 0x2 esi 0x6666 edi 0x7777 exit 4294967295
+self again control: passes 1 get 101 0 0 error 0 0 set 101 error 0 pc ntdll NtGetContextThread+0xc sp stack exit 4294967295
+self again full: passes 1 get 101 0 0 error 0 0 set 101 error 0 pc ntdll NtGetContextThread+0xc sp stack exit 4294967295
+flags spin 0x1: get 1 error 0 flags 0x10001
+flags spin 0x2: get 1 error 0 flags 0x10002
+flags spin 0x10040: get 0 error 87 flags 0x10040
+flags spin 0x10041: get 0 error 87 flags 0x10041
+flags spin 0x40010001: get 1 error 0 flags 0xc0010001
+flags spin 0x10081: get 1 error 0 flags 0x10001
+flags spin 0x1010001: get 1 error 0 flags 0x10001
+flags self 0x40010001: get 1 error 0 flags 0xd0010001
+flags self 0x1: get 1 error 0 flags 0x10001
+flags waiting 0x40010001: get 1 error 0 flags 0xd0010001
+flags set 0x1: set 1 error 0
+flags set 0x10040: set 0 error 87
+flags set 0x10041: set 0 error 87
+flags set self 0x10000: set 1 error 0
+xstate init: ok 1 len-nonzero 1 get 1 error 0 flags 0x1007f mask-legacy 0x3 set 1 error 0
+segments set 1: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x210fd5
+dr all-ones set 1: dr0 0x1001 dr1-same 1 dr2 0x80001000 dr3 0x7ffe0000 dr6 0x0 dr7 0xffff0155
+dr set dr6 0x0 dr7 0x55 -> 1: dr0 0x1000 dr3 0x4000 dr6 0x0 dr7 0x55
+dr set dr6 0xf dr7 0xaa -> 1: dr0 0x1000 dr3 0x4000 dr6 0x0 dr7 0x100
+dr set dr6 0x4000 dr7 0x300 -> 1: dr0 0x1000 dr3 0x4000 dr6 0x0 dr7 0x100
+dr set dr6 0x2000 dr7 0x2000 -> 1: dr0 0x1000 dr3 0x4000 dr6 0x0 dr7 0x100
+dr set dr6 0xffff0ff0 dr7 0xffff0000 -> 1: dr0 0x1000 dr3 0x4000 dr6 0x0 dr7 0xffff0100
+dr set dr6 0x0 dr7 0xd0001 -> 1: dr0 0x1000 dr3 0x4000 dr6 0x0 dr7 0xd0001
+dr set dr6 0x0 dr7 0x400 -> 1: dr0 0x1000 dr3 0x4000 dr6 0x0 dr7 0x100
+dr after a CONTROL set: dr0 0x1000 dr7 0x100
+dr after running: dr0-same 1 dr6 0xffff0ff0 dr7 0x55
+hw exec other: set 1 dr0-same 1 dr7 0x1 dr6 0x0 exit 14 : hits 3 [addr +0x0 pc +0x0 dr6 0xffff0ff1 dr7 0x1 rf 0 tf 0 params 0 flags 0x1007f] [addr +0x0 pc +0x0 dr6 0xffff0ff1 dr7 0x1 rf 0 tf 0 params 0 flags 0x1007f] [addr +0x0 pc +0x0 dr6 0xffff0ff1 dr7 0x1 rf 0 tf 0 params 0 flags 0x1007f]
+hw exec self rf: wait 0 set 1 back dr7 0x1 same 1 : hits 2 [addr +0x0 pc +0x0 dr6 0xffff0ff1 dr7 0x1 rf 0 tf 0 params 0 flags 0x1007f] [addr +0x0 pc +0x0 dr6 0xffff0ff1 dr7 0x1 rf 0 tf 0 params 0 flags 0x1007f]
+hw exec self clear: wait 0 set 1 back dr7 0x1 same 1 : hits 1 [addr +0x0 pc +0x0 dr6 0xffff0ff1 dr7 0x1 rf 0 tf 0 params 0 flags 0x1007f]
+hw exec self global: wait 0 set 1 back dr7 0x100 same 1 : hits 0
+hw exec self off-start: wait 0 set 1 back dr7 0x1 same 1 : hits 1 [addr +0x5 pc +0x5 dr6 0xffff0ff1 dr7 0x1 rf 0 tf 0 params 0 flags 0x1007f]
+hw write: wait 0 set 1 back dr7 0xd00004 same 1 : hits 1 [addr +0xa pc +0xa dr6 0xffff0ff2 dr7 0xd00004 rf 0 tf 0 params 0 flags 0x1007f]
+hw write keep: wait 0 set 1 back dr7 0xd00004 same 1 : hits 2 [addr +0xa pc +0xa dr6 0xffff0ff2 dr7 0xd00004 rf 0 tf 0 params 0 flags 0x1007f] [addr +0xa pc +0xa dr6 0xffff0ff2 dr7 0xd00004 rf 0 tf 0 params 0 flags 0x1007f]
+hw read: wait 0 set 1 back dr7 0xf000010 same 1 : hits 1 [addr +0x5 pc +0x5 dr6 0xffff0ff4 dr7 0xf000010 rf 0 tf 0 params 0 flags 0x1007f]
+hw read on write-only: wait 0 set 1 back dr7 0xd000010 same 1 : hits 0
+hw write on rw: wait 0 set 1 back dr7 0xf000010 same 1 : hits 1 [addr +0xa pc +0xa dr6 0xffff0ff4 dr7 0xf000010 rf 0 tf 0 params 0 flags 0x1007f]
+x87 get 1 flags 0x1003f
+x87: float cw 0x37f sw 0x2800 tw 0x7ff eoff stub+0xfe8f0000 esel 0x0 doff 0x0 dsel 0x0 cr0npx 0x0 area 00 00 00 00 00 00 00 00 00 00 35 c2 68 21 a2 da 0f c9 00 40 00 00 00 00 00 00 00 80 ff 3f
+x87: ext 7f 03 00 28 e0 00 00 00 fip stub+0xfe8f0000 fcs 0x0 00 00 00 00 00 00 00 00 00 00 80 1f 00 00 ff ff 02 00 st0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 xmm0 12345678
+x87 set float 1
+x87 after float: float cw 0xe7f sw 0x2800 tw 0x7ff eoff stub+0xfe8f0000 esel 0x0 doff 0x0 dsel 0x0 cr0npx 0x0 area 00 00 00 00 00 00 00 00 00 00 35 c2 68 21 a2 da 0f c9 00 40 00 00 00 00 00 00 00 80 ff 3f
+x87 after float: ext 7f 0e 00 28 e0 00 00 00 fip stub+0xfe8f0000 fcs 0x0 00 00 00 00 00 00 00 00 00 00 80 1f 00 00 ff ff 02 00 st0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 xmm0 12345678
+x87 set ext 1
+x87 after ext: float cw 0xc7f sw 0x2800 tw 0x7ff eoff stub+0xfe8f0000 esel 0x0 doff 0x0 dsel 0x0 cr0npx 0x0 area 00 00 00 00 00 00 00 00 00 00 35 c2 68 21 a2 da 0f c9 00 40 00 00 00 00 00 00 00 80 ff 3f
+x87 after ext: ext 7f 0c 00 28 e0 00 00 00 fip stub+0xfe8f0000 fcs 0x0 00 00 00 00 00 00 00 00 00 00 c0 1f 00 00 ff ff 02 00 st0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 xmm0 12345678
+x87 set both 1
+x87 after both: float cw 0xa7f sw 0x2800 tw 0x7ff eoff stub+0xfe8f0000 esel 0x0 doff 0x0 dsel 0x0 cr0npx 0x0 area 00 00 00 00 00 00 00 00 00 00 35 c2 68 21 a2 da 0f c9 00 40 00 00 00 00 00 00 00 80 ff 3f
+x87 after both: ext 7f 0a 00 28 e0 00 00 00 fip stub+0xfe8f0000 fcs 0x0 00 00 00 00 00 00 00 00 00 00 c0 1f 00 00 ff ff 02 00 st0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 xmm0 12345678
+x87 set tags 1
+x87 after tags: float cw 0xa7f sw 0x1 tw 0xffff eoff stub+0xfe8f0000 esel 0x0 doff 0x0 dsel 0x0 cr0npx 0x0 area 11 11 11 11 11 11 11 11 11 11 35 c2 68 21 a2 da 0f c9 00 40 00 00 00 00 00 00 00 80 ff 3f
+x87 after tags: ext 7f 0a 01 00 00 00 00 00 fip stub+0xfe8f0000 fcs 0x0 00 00 00 00 00 00 00 00 00 00 c0 1f 00 00 ff ff 02 00 st0 11 11 11 11 11 11 11 11 11 11 00 00 00 00 00 00 xmm0 12345678
+x87 set tags valid 1
+x87 after tags valid: float cw 0xa7f sw 0x1 tw 0x5542 eoff stub+0xfe8f0000 esel 0x0 doff 0x0 dsel 0x0 cr0npx 0x0 area 11 11 11 11 11 11 11 11 11 11 35 c2 68 21 a2 da 0f c9 00 40 00 00 00 00 00 00 00 80 ff 3f
+x87 after tags valid: ext 7f 0a 01 00 ff 00 00 00 fip stub+0xfe8f0000 fcs 0x0 00 00 00 00 00 00 00 00 00 00 c0 1f 00 00 ff ff 02 00 st0 11 11 11 11 11 11 11 11 11 11 00 00 00 00 00 00 xmm0 12345678
+x87 fresh: float cw 0x27f sw 0x0 tw 0xffff eoff stub+0x0 esel 0x0 doff 0x0 dsel 0x0 cr0npx 0x0 area 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+x87 fresh: ext 7f 02 00 00 00 00 00 00 fip stub+0x0 fcs 0x0 00 00 00 00 00 00 00 00 00 00 80 1f 00 00 ff ff 02 00 st0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 xmm0 00000000
+self control regs: state 1 eax 0 ecx 0 edx 0 exit 4294967295
+self control+integer regs: state 1 eax 0 ecx 0x1111 edx 0x4444 exit 4294967295
+context_ex 0x1007f: ok 1 len 0xabb at +0x0 flags 0x1007f ex -716 0xa98 -716 0x2cc 60 0x790
+context_ex legacy 0x1007f: ok 1 len 0x36b at +0x0 flags 0x1007f ex -716 0x348 -716 0x2cc 60 0x40
+context_ex legacy get 1 error 0 flags 0x1007f mask 0x3 header 00 00 00 00 00 00 00 00 03 00 00 00 00 00 00 80 00 00 00 00 00 00 00 00
+context_ex 0x1003f: ok 1 len 0x2ef at +0x0 flags 0x1003f ex -716 0x2ec -716 0x2cc 33 0x0
+context_ex legacy 0x1003f: ok 1 len 0x2ef at +0x0 flags 0x1003f ex -716 0x2ec -716 0x2cc 33 0x0
+context_ex 0x10041: ok 1 len 0xabb at +0x0 flags 0x10041 ex -716 0xa98 -716 0xcc 60 0x790
+context_ex legacy 0x10041: ok 1 len 0x36b at +0x0 flags 0x10041 ex -716 0x348 -716 0xcc 60 0x40
+context_ex legacy get 1 error 0 flags 0x10041 mask 0x0 header 00 00 00 00 00 00 00 00 03 00 00 00 00 00 00 80 00 00 00 00 00 00 00 00
 done
 exit=0

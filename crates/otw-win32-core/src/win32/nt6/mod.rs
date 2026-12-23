@@ -43,6 +43,7 @@ mod process;
 mod sspi;
 mod minidump;
 pub use minidump::{crash_dump, current_registers, given_context, merged_context, set_thread_context, thread_context, write_context};
+pub mod thread_ctx;
 mod netfx;
 pub mod objctx;
 pub mod proxy;

@@ -715,10 +715,726 @@ static void asleep(const wchar_t *exe) {
     set_own(UNCHANGED_FULL);
 }
 
+/* Round 1105 (#1105, #1106): SetThreadContext of the calling thread (a
+ * child of the probe does it to itself and a recording stub, or its own
+ * code, stores the registers it then has: CONTEXT_CONTROL, with
+ * CONTEXT_INTEGER, CONTEXT_INTEGER alone, and the context GetThreadContext
+ * gave the thread itself set back); ContextFlags without the processor's
+ * bit, CONTEXT_XSTATE in a plain CONTEXT and from InitializeContext,
+ * CONTEXT_EXCEPTION_REQUEST, segment selectors, EFlags and the debug
+ * registers set and read back on a suspended thread; hardware breakpoints
+ * (execute, write, read/write) set through Dr7 on a thread created
+ * suspended and by a thread on itself, what the exception says and
+ * whether it comes back; a thread's x87 and SSE state after
+ * fninit/fld1/fldpi/fldz (FloatSave and ExtendedRegisters for x86,
+ * FltSave for x64) and set through each view. */
+static volatile ULONG_PTR rec[16], rec2[4];
+static volatile LONG passes, hw_var;
+static CONTEXT *gc;
+
+static int mov_rax_from(unsigned char *code, int n, int reg) {
+#ifdef _WIN64
+    code[n++] = reg >= 8 ? 0x4C : 0x48;
+#endif
+    code[n++] = 0x89;
+    code[n++] = (unsigned char)(0xC0 | ((reg & 7) << 3));
+    return n;
+}
+
+/* mov [at], rax (x86: eax) */
+static int store_at(unsigned char *code, int n, ULONG_PTR at) {
+#ifdef _WIN64
+    code[n++] = 0x48;
+#endif
+    code[n++] = 0xA3;
+    return put(code, n, &at, sizeof at);
+}
+
+/* mov reg, imm (pointer-sized) */
+static int mov_imm(unsigned char *code, int n, int reg, ULONG_PTR v) {
+#ifdef _WIN64
+    code[n++] = reg >= 8 ? 0x49 : 0x48;
+#endif
+    code[n++] = (unsigned char)(0xB8 + (reg & 7));
+    return put(code, n, &v, sizeof v);
+}
+
+#ifdef _WIN64
+static const int rec_regs[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 12};
+#else
+static const int rec_regs[] = {0, 1, 2, 3, 4, 5, 6, 7};
+#endif
+#define NREC ((int)(sizeof rec_regs / sizeof rec_regs[0]))
+
+/* Stores the registers into rec[0..] (rax first). */
+static int record(unsigned char *code, int n) {
+    int i;
+    n = store_at(code, n, (ULONG_PTR)&rec[0]);
+    for (i = 1; i < NREC; i++) {
+        n = mov_rax_from(code, n, rec_regs[i]);
+        n = store_at(code, n, (ULONG_PTR)&rec[i]);
+    }
+#ifdef _WIN64
+    /* (Round 1105b: r9, r10, r11.) */
+    for (i = 0; i < 3; i++) {
+        n = mov_rax_from(code, n, 9 + i);
+        n = store_at(code, n, (ULONG_PTR)&rec2[i]);
+    }
+#endif
+    return n;
+}
+
+static void set_integers(CONTEXT *c) {
+#ifdef _WIN64
+    c->Rax = 0x55, c->Rcx = 0x1111, c->Rdx = 0x4444, c->Rbx = 0x3333, c->Rbp = 0x5555, c->Rsi = 0x6666, c->Rdi = 0x7777, c->R8 = 0x8888, c->R12 = 0xCCCC;
+#else
+    c->Eax = 0x55, c->Ecx = 0x1111, c->Edx = 0x4444, c->Ebx = 0x3333, c->Ebp = 0x5555, c->Esi = 0x6666, c->Edi = 0x7777;
+#endif
+}
+
+/* The child's side of round 1105: `how` 1 CONTEXT_CONTROL to a recording
+ * stub, 2 CONTROL|INTEGER to it, 3 INTEGER alone from a stub that calls
+ * SetThreadContext and records what it has after, 4 and 5 the context
+ * GetThreadContext gave the thread set back (CONTROL; FULL). */
+static int self_child(int how) {
+    unsigned char *code = (unsigned char *)VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    int n = 0;
+    BOOL ok;
+    gc = (CONTEXT *)_aligned_malloc(sizeof(CONTEXT), 16);
+    memset(gc, 0, sizeof *gc);
+    if (how == 1 || how == 2) {
+        n = record(code, n);
+        n = mov_imm(code, n, 0, 1);
+        n = store_at(code, n, (ULONG_PTR)&rec[15]);
+        n = put(code, n, "\xEB\xFE", 2);
+        gc->ContextFlags = CONTEXT_FULL;
+        rec[12] = GetThreadContext(GetCurrentThread(), gc);
+        PC(gc) = (ULONG_PTR)code;
+#ifdef _WIN64
+        SP(gc) = ((SP(gc) - 0x1000) & ~(ULONG_PTR)15) - 8;
+#else
+        SP(gc) = (SP(gc) - 0x1000) & ~(ULONG_PTR)15;
+#endif
+        rec[11] = SP(gc);
+        rec[10] = (ULONG_PTR)code;
+        /* (Round 1105c: R11 against the EFlags set, 0x2C7 here.) */
+        gc->EFlags = 0x2C7;
+        rec2[3] = gc->EFlags;
+        set_integers(gc);
+        gc->ContextFlags = how == 1 ? CONTEXT_CONTROL : CONTEXT_CONTROL | CONTEXT_INTEGER;
+        ok = SetThreadContext(GetCurrentThread(), gc);
+        rec[13] = 0x100 + ok;
+        rec[14] = ok ? 0 : GetLastError();
+        rec[15] = 2;
+        Sleep(INFINITE);
+    }
+    if (how == 3) {
+#ifdef _WIN64
+        /* push rbx rbp rsi rdi r12 r13 r14 r15; sub rsp, 0x28 */
+        n = put(code, n, "\x53\x55\x56\x57\x41\x54\x41\x55\x41\x56\x41\x57\x48\x83\xEC\x28", 16);
+        n = mov_imm(code, n, 3, 1), n = mov_imm(code, n, 5, 2), n = mov_imm(code, n, 6, 3), n = mov_imm(code, n, 7, 4), n = mov_imm(code, n, 12, 5);
+        n = mov_imm(code, n, 1, (ULONG_PTR)-2);
+        n = mov_imm(code, n, 2, (ULONG_PTR)gc);
+        n = mov_imm(code, n, 0, (ULONG_PTR)SetThreadContext);
+        n = put(code, n, "\xFF\xD0", 2);
+        n = record(code, n);
+        n = put(code, n, "\x48\x83\xC4\x28\x41\x5F\x41\x5E\x41\x5D\x41\x5C\x5F\x5E\x5D\x5B\xC3", 17);
+#else
+        n = put(code, n, "\x53\x55\x56\x57", 4);
+        n = mov_imm(code, n, 3, 1), n = mov_imm(code, n, 5, 2), n = mov_imm(code, n, 6, 3), n = mov_imm(code, n, 7, 4);
+        code[n++] = 0x68;
+        n = put(code, n, &gc, 4);
+        n = put(code, n, "\x68\xFE\xFF\xFF\xFF", 5);
+        n = mov_imm(code, n, 0, (ULONG_PTR)SetThreadContext);
+        n = put(code, n, "\xFF\xD0", 2);
+        n = record(code, n);
+        n = put(code, n, "\x5F\x5E\x5D\x5B\xC3", 5);
+#endif
+        gc->ContextFlags = CONTEXT_FULL;
+        rec[12] = GetThreadContext(GetCurrentThread(), gc);
+        set_integers(gc);
+        gc->ContextFlags = CONTEXT_INTEGER;
+        ((void (*)(void))code)();
+        rec[15] = 1;
+        Sleep(INFINITE);
+    }
+    if (how == 4 || how == 5) {
+        LONG p;
+        gc->ContextFlags = CONTEXT_FULL;
+        ok = GetThreadContext(GetCurrentThread(), gc);
+        p = ++passes;
+        if (p > 3) ExitProcess(9);
+        rec[p] = 0x100 + ok;
+        rec[5 + p] = ok ? 0 : GetLastError();
+        if (p == 1) {
+            rec[9] = PC(gc);
+            rec[10] = SP(gc);
+            gc->ContextFlags = how == 4 ? CONTEXT_CONTROL : CONTEXT_FULL;
+            ok = SetThreadContext(GetCurrentThread(), gc);
+            rec[13] = 0x100 + ok;
+            rec[14] = ok ? 0 : GetLastError();
+        }
+        rec[0] = passes;
+        rec[15] = 1;
+        Sleep(INFINITE);
+    }
+    return 1;
+}
+
+static void self_round(const wchar_t *exe, const char *tag, int how) {
+    wchar_t m[32];
+    PROCESS_INFORMATION pi;
+    ULONG_PTR r[16];
+    char b[12][24];
+    int t;
+    swprintf(m, 32, L"self1105 %d", how);
+    pi = start(exe, m, 0);
+    learn(pi.hProcess, pi.hThread);
+    for (t = 0; t < 150; t++) {
+        memset(r, 0, sizeof r);
+        ReadProcessMemory(pi.hProcess, (LPCVOID)theirs(rec), r, sizeof r, NULL);
+        if (r[15] || WaitForSingleObject(pi.hProcess, 20) == WAIT_OBJECT_0) break;
+    }
+    if (how <= 3) {
+        printf("%s: get %lu returned %lx error %lu state %lu", tag, (unsigned long)r[12], (unsigned long)r[13], (unsigned long)r[14], (unsigned long)r[15]);
+        if (r[15] == 1) {
+#ifdef _WIN64
+            printf(" rax %s rcx %s rdx %s rbx %s sp %s sp-same %d rbp %s rsi %s rdi %s r8 %s r12 %s", cls(r[0], b[0]), cls(r[1], b[1]), cls(r[2], b[2]), cls(r[3], b[3]),
+                   cls(r[4], b[4]), r[4] == r[11], cls(r[5], b[5]), cls(r[6], b[6]), cls(r[7], b[7]), cls(r[8], b[8]), cls(r[9], b[9]));
+#else
+            printf(" eax %s ecx %s edx %s ebx %s sp %s sp-same %d ebp %s esi %s edi %s", cls(r[0], b[0]), cls(r[1], b[1]), cls(r[2], b[2]), cls(r[3], b[3]), cls(r[4], b[4]),
+                   r[4] == r[11], cls(r[5], b[5]), cls(r[6], b[6]), cls(r[7], b[7]));
+#endif
+        }
+    } else {
+        ULONG_PTR f = (ULONG_PTR)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtGetContextThread");
+        printf("%s: passes %lu get %lx %lx %lx error %lu %lu set %lx error %lu pc %s", tag, (unsigned long)r[0], (unsigned long)r[1], (unsigned long)r[2], (unsigned long)r[3],
+               (unsigned long)r[6], (unsigned long)r[7], (unsigned long)r[13], (unsigned long)r[14], module_of(r[9]));
+        if (r[9] - f < 0x40) printf(" NtGetContextThread+0x%lx", (unsigned long)(r[9] - f));
+        printf(" sp %s", cls(r[10], b[0]));
+    }
+    printf(" exit %lu\n", finish(&pi, 0));
+}
+
+static CONTEXT *buf1105(DWORD flags) {
+    static CONTEXT *c;
+    if (!c) c = (CONTEXT *)_aligned_malloc(0x4000, 64);
+    memset(c, 0, 0x4000);
+    memset(c, 0xCC, sizeof *c);
+    c->ContextFlags = flags;
+    return c;
+}
+
+static DWORD WINAPI spinner(LPVOID p) {
+    (void)p;
+    for (;;) InterlockedIncrement(&spins);
+}
+
+static HANDLE own_spinner(void) {
+    LONG before = spins;
+    HANDLE t = CreateThread(NULL, 0, spinner, NULL, 0, NULL);
+    int i;
+    for (i = 0; i < 200 && spins == before; i++) Sleep(10);
+    SuspendThread(t);
+    return t;
+}
+
+static void say_get(const char *tag, HANDLE t, DWORD flags) {
+    CONTEXT *c = buf1105(flags);
+    BOOL ok = GetThreadContext(t, c);
+    printf("%s 0x%lx: get %d error %lu flags 0x%lx\n", tag, flags, ok, ok ? 0 : GetLastError(), c->ContextFlags);
+}
+
+#ifdef _WIN64
+#define ARCHBIT CONTEXT_AMD64
+#define DR_HIGH 0xFFFF800000001000ull
+#else
+#define ARCHBIT CONTEXT_i386
+#define DR_HIGH 0x80001000ul
+#endif
+
+static void flags_round(void) {
+    HANDLE t = own_spinner(), ev = CreateEventW(NULL, FALSE, FALSE, NULL), w;
+    CONTEXT *c;
+    BOOL ok;
+    DWORD len = 0;
+    void *xbuf;
+    CONTEXT *xc = NULL;
+    say_get("flags spin", t, CONTEXT_CONTROL & ~ARCHBIT);
+    say_get("flags spin", t, CONTEXT_INTEGER & ~ARCHBIT);
+    say_get("flags spin", t, ARCHBIT | 0x40);
+    say_get("flags spin", t, CONTEXT_CONTROL | 0x40);
+    say_get("flags spin", t, CONTEXT_CONTROL | CONTEXT_EXCEPTION_REQUEST);
+    say_get("flags spin", t, CONTEXT_CONTROL | 0x80);
+    say_get("flags spin", t, CONTEXT_CONTROL | 0x01000000);
+    say_get("flags self", GetCurrentThread(), CONTEXT_CONTROL | CONTEXT_EXCEPTION_REQUEST);
+    say_get("flags self", GetCurrentThread(), CONTEXT_CONTROL & ~ARCHBIT);
+    w = CreateThread(NULL, 0, own_waiter, ev, 0, NULL);
+    Sleep(300);
+    SuspendThread(w);
+    say_get("flags waiting", w, CONTEXT_CONTROL | CONTEXT_EXCEPTION_REQUEST);
+    ResumeThread(w);
+    SetEvent(ev);
+    WaitForSingleObject(w, 2000);
+    CloseHandle(w);
+    /* SetThreadContext of the suspended spinner. */
+    c = buf1105(CONTEXT_FULL);
+    GetThreadContext(t, c);
+    c->ContextFlags = CONTEXT_CONTROL & ~ARCHBIT;
+    ok = SetThreadContext(t, c);
+    printf("flags set 0x%lx: set %d error %lu\n", c->ContextFlags, ok, ok ? 0 : GetLastError());
+    c->ContextFlags = ARCHBIT | 0x40;
+    ok = SetThreadContext(t, c);
+    printf("flags set 0x%lx: set %d error %lu\n", (unsigned long)(ARCHBIT | 0x40), ok, ok ? 0 : GetLastError());
+    c->ContextFlags = CONTEXT_CONTROL | 0x40;
+    ok = SetThreadContext(t, c);
+    printf("flags set 0x%lx: set %d error %lu\n", (unsigned long)(CONTEXT_CONTROL | 0x40), ok, ok ? 0 : GetLastError());
+    c->ContextFlags = ARCHBIT;
+    ok = SetThreadContext(GetCurrentThread(), c);
+    printf("flags set self 0x%lx: set %d error %lu\n", (unsigned long)ARCHBIT, ok, ok ? 0 : GetLastError());
+    /* InitializeContext with CONTEXT_XSTATE. */
+    InitializeContext(NULL, CONTEXT_ALL | CONTEXT_XSTATE, NULL, &len);
+    xbuf = malloc(len);
+    ok = InitializeContext(xbuf, CONTEXT_ALL | CONTEXT_XSTATE, &xc, &len);
+    printf("xstate init: ok %d len-nonzero %d", ok, len != 0);
+    if (ok) {
+        DWORD64 mask = 0;
+        ok = GetThreadContext(t, xc);
+        GetXStateFeaturesMask(xc, &mask);
+        printf(" get %d error %lu flags 0x%lx mask-legacy 0x%llx", ok, ok ? 0 : GetLastError(), xc->ContextFlags, (unsigned long long)(mask & 3));
+        xc->ContextFlags = CONTEXT_CONTROL | CONTEXT_XSTATE;
+        ok = SetThreadContext(t, xc);
+        printf(" set %d error %lu", ok, ok ? 0 : GetLastError());
+    }
+    printf("\n");
+    free(xbuf);
+    /* Segments, EFlags (the thread is never resumed after these). */
+    c = buf1105(CONTEXT_FULL | CONTEXT_SEGMENTS);
+    GetThreadContext(t, c);
+#ifdef _WIN64
+    c->SegDs = 0x23, c->SegEs = 0, c->SegFs = 0x2B, c->SegGs = 0x53, c->SegCs = 0x23, c->SegSs = 0x23;
+#else
+    c->SegDs = 0x53, c->SegEs = 0, c->SegFs = 0x2B, c->SegGs = 0x23, c->SegCs = 0x1B, c->SegSs = 0x53;
+#endif
+    c->EFlags = 0xFFFFFFFF;
+    c->ContextFlags = CONTEXT_CONTROL | CONTEXT_SEGMENTS;
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_CONTROL | CONTEXT_SEGMENTS);
+    GetThreadContext(t, c);
+    printf("segments set %d: cs 0x%x ds 0x%x es 0x%x fs 0x%x gs 0x%x ss 0x%x eflags 0x%lx\n", ok, (unsigned)c->SegCs, (unsigned)c->SegDs, (unsigned)c->SegEs, (unsigned)c->SegFs,
+           (unsigned)c->SegGs, (unsigned)c->SegSs, (unsigned long)c->EFlags);
+    TerminateThread(t, 0);
+    CloseHandle(t);
+    CloseHandle(ev);
+}
+
+static void dr_round(void) {
+    static const ULONG_PTR pairs[][2] = {
+        {0, 0x55}, {0xF, 0xAA}, {0x4000, 0x300}, {0x2000, 0x2000}, {0xFFFF0FF0, 0xFFFF0000}, {0, 0xD0001}, {0, 0x400},
+#ifdef _WIN64
+        {0, 0xFFFFFFFF00000001ull},
+#endif
+    };
+    HANDLE t = own_spinner();
+    CONTEXT *c = buf1105(CONTEXT_DEBUG_REGISTERS);
+    BOOL ok;
+    int i;
+    c->Dr0 = 0x1001, c->Dr1 = (ULONG_PTR)&spins, c->Dr2 = DR_HIGH, c->Dr3 = 0x7FFE0000, c->Dr6 = (ULONG_PTR)-1, c->Dr7 = (ULONG_PTR)-1;
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_DEBUG_REGISTERS);
+    GetThreadContext(t, c);
+    printf("dr all-ones set %d: dr0 0x%llx dr1-same %d dr2 0x%llx dr3 0x%llx dr6 0x%llx dr7 0x%llx\n", ok, (unsigned long long)c->Dr0, c->Dr1 == (ULONG_PTR)&spins,
+           (unsigned long long)c->Dr2, (unsigned long long)c->Dr3, (unsigned long long)c->Dr6, (unsigned long long)c->Dr7);
+    for (i = 0; i < (int)(sizeof pairs / sizeof pairs[0]); i++) {
+        c = buf1105(CONTEXT_DEBUG_REGISTERS);
+        c->Dr0 = 0x1000, c->Dr1 = 0x2000, c->Dr2 = 0x3000, c->Dr3 = 0x4000, c->Dr6 = pairs[i][0], c->Dr7 = pairs[i][1];
+        ok = SetThreadContext(t, c);
+        c = buf1105(CONTEXT_DEBUG_REGISTERS);
+        GetThreadContext(t, c);
+        printf("dr set dr6 0x%llx dr7 0x%llx -> %d: dr0 0x%llx dr3 0x%llx dr6 0x%llx dr7 0x%llx\n", (unsigned long long)pairs[i][0], (unsigned long long)pairs[i][1], ok,
+               (unsigned long long)c->Dr0, (unsigned long long)c->Dr3, (unsigned long long)c->Dr6, (unsigned long long)c->Dr7);
+    }
+    /* CONTEXT_CONTROL alone leaves them. */
+    c = buf1105(CONTEXT_CONTROL);
+    GetThreadContext(t, c);
+    c->Dr7 = 0;
+    SetThreadContext(t, c);
+    c = buf1105(CONTEXT_DEBUG_REGISTERS);
+    GetThreadContext(t, c);
+    printf("dr after a CONTROL set: dr0 0x%llx dr7 0x%llx\n", (unsigned long long)c->Dr0, (unsigned long long)c->Dr7);
+    /* (Round 1105b.) Set, then the thread runs a while and is read again. */
+    c = buf1105(CONTEXT_DEBUG_REGISTERS);
+    c->Dr0 = (ULONG_PTR)&spins, c->Dr1 = c->Dr2 = c->Dr3 = c->Dr6 = 0, c->Dr7 = 0x55;
+    SetThreadContext(t, c);
+    ResumeThread(t);
+    Sleep(100);
+    SuspendThread(t);
+    c = buf1105(CONTEXT_DEBUG_REGISTERS);
+    GetThreadContext(t, c);
+    printf("dr after running: dr0-same %d dr6 0x%llx dr7 0x%llx\n", c->Dr0 == (ULONG_PTR)&spins, (unsigned long long)c->Dr6, (unsigned long long)c->Dr7);
+    TerminateThread(t, 0);
+    CloseHandle(t);
+}
+
+/* Hardware breakpoints. */
+static unsigned char *hw_code;
+static volatile LONG hw_hits, hw_mode;
+static ULONG_PTR hw_addr[4], hw_dr6[4], hw_dr7[4], hw_ef[4], hw_pc[4];
+static DWORD hw_np[4], hw_cf[4];
+enum { HW_KEEP, HW_RF, HW_CLEAR };
+
+static LONG CALLBACK hw_veh(EXCEPTION_POINTERS *e) {
+    LONG i;
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
+    i = InterlockedIncrement(&hw_hits) - 1;
+    if (i < 4) {
+        hw_addr[i] = (ULONG_PTR)e->ExceptionRecord->ExceptionAddress;
+        hw_pc[i] = PC(e->ContextRecord);
+        hw_dr6[i] = e->ContextRecord->Dr6;
+        hw_dr7[i] = e->ContextRecord->Dr7;
+        hw_ef[i] = e->ContextRecord->EFlags;
+        hw_np[i] = e->ExceptionRecord->NumberParameters;
+        hw_cf[i] = e->ContextRecord->ContextFlags;
+    }
+    if (i >= 2 || hw_mode == HW_CLEAR) {
+        e->ContextRecord->Dr7 = 0;
+        e->ContextRecord->EFlags |= 0x10000;
+    } else if (hw_mode == HW_RF) {
+        e->ContextRecord->EFlags |= 0x10000;
+    }
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static void say_hits(const char *tag, ULONG_PTR base) {
+    LONG i;
+    printf("%s: hits %ld", tag, hw_hits);
+    for (i = 0; i < hw_hits && i < 4; i++)
+        printf(" [addr +0x%lx pc +0x%lx dr6 0x%llx dr7 0x%llx rf %d tf %d params %lu flags 0x%lx]", (unsigned long)(hw_addr[i] - base), (unsigned long)(hw_pc[i] - base),
+               (unsigned long long)hw_dr6[i], (unsigned long long)hw_dr7[i], (hw_ef[i] & 0x10000) != 0, (hw_ef[i] & 0x100) != 0, hw_np[i], hw_cf[i]);
+    printf("\n");
+}
+
+static DWORD WINAPI hw_caller(LPVOID p) {
+    int (*f)(void) = (int (*)(void))hw_code;
+    (void)p;
+    return f() + f();
+}
+
+/* The thread sets its own debug registers (dr0..dr3 at `which`, Dr7
+ * `dr7`) and calls the stub at `off` twice. */
+static ULONG_PTR self_which, self_at, self_dr7, self_off;
+static DWORD self_set, self_back7, self_back_same;
+static DWORD WINAPI hw_self(LPVOID p) {
+    CONTEXT *c = (CONTEXT *)_aligned_malloc(sizeof(CONTEXT), 16);
+    void (*f)(void) = (void (*)(void))(hw_code + self_off);
+    (void)p;
+    memset(c, 0, sizeof *c);
+    c->ContextFlags = CONTEXT_DEBUG_REGISTERS;
+    (&c->Dr0)[self_which] = self_at;
+    c->Dr7 = self_dr7;
+    self_set = SetThreadContext(GetCurrentThread(), c);
+    memset(c, 0, sizeof *c);
+    c->ContextFlags = CONTEXT_DEBUG_REGISTERS;
+    GetThreadContext(GetCurrentThread(), c);
+    self_back7 = (DWORD)c->Dr7;
+    self_back_same = (&c->Dr0)[self_which] == self_at;
+    f();
+    f();
+    return 0;
+}
+
+static void hw_self_run(const char *tag, int mode, int which, ULONG_PTR at, ULONG_PTR dr7, ULONG_PTR off) {
+    HANDLE t;
+    DWORD w;
+    hw_hits = 0, hw_mode = mode;
+    self_which = which, self_at = at, self_dr7 = dr7, self_off = off;
+    t = CreateThread(NULL, 0, hw_self, NULL, 0, NULL);
+    w = WaitForSingleObject(t, 5000);
+    printf("%s: wait %lu set %lu back dr7 0x%lx same %lu ", tag, w, self_set, self_back7, self_back_same);
+    say_hits("", (ULONG_PTR)hw_code + off);
+    CloseHandle(t);
+}
+
+static void hw_round(void) {
+    HANDLE t;
+    CONTEXT *c;
+    BOOL ok;
+    DWORD code;
+    int n;
+    PVOID veh = AddVectoredExceptionHandler(1, hw_veh);
+    hw_code = (unsigned char *)VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    /* +0: mov eax, 7; nop; ret.  +0x40: write hw_var.  +0x80: read it. */
+    put(hw_code, 0, "\xB8\x07\x00\x00\x00\x90\xC3", 7);
+#ifdef _WIN64
+    n = mov_imm(hw_code, 0x40, 0, (ULONG_PTR)&hw_var);
+    put(hw_code, n, "\xC7\x00\x05\x00\x00\x00\x90\xC3", 8);
+    n = mov_imm(hw_code, 0x80, 0, (ULONG_PTR)&hw_var);
+    put(hw_code, n, "\x8B\x00\x90\xC3", 4);
+#else
+    {
+        ULONG_PTR at = (ULONG_PTR)&hw_var;
+        n = put(hw_code, 0x40, "\xC7\x05", 2);
+        n = put(hw_code, n, &at, 4);
+        put(hw_code, n, "\x05\x00\x00\x00\x90\xC3", 6);
+        n = put(hw_code, 0x80, "\xA1", 1);
+        n = put(hw_code, n, &at, 4);
+        put(hw_code, n, "\x90\xC3", 2);
+    }
+#endif
+    FlushInstructionCache(GetCurrentProcess(), hw_code, 0x100);
+    /* Set on a thread created suspended; the exception left as it is. */
+    hw_hits = 0, hw_mode = HW_KEEP;
+    t = CreateThread(NULL, 0, hw_caller, NULL, CREATE_SUSPENDED, NULL);
+    c = buf1105(CONTEXT_DEBUG_REGISTERS);
+    c->Dr0 = (ULONG_PTR)hw_code, c->Dr1 = c->Dr2 = c->Dr3 = c->Dr6 = 0, c->Dr7 = 1;
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_DEBUG_REGISTERS);
+    GetThreadContext(t, c);
+    printf("hw exec other: set %d dr0-same %d dr7 0x%llx dr6 0x%llx", ok, c->Dr0 == (ULONG_PTR)hw_code, (unsigned long long)c->Dr7, (unsigned long long)c->Dr6);
+    ResumeThread(t);
+    WaitForSingleObject(t, 5000);
+    GetExitCodeThread(t, &code);
+    printf(" exit %lu ", code);
+    say_hits("", (ULONG_PTR)hw_code);
+    CloseHandle(t);
+    /* RF set by the handler; then Dr7 cleared by it. */
+    hw_self_run("hw exec self rf", HW_RF, 0, (ULONG_PTR)hw_code, 1, 0);
+    hw_self_run("hw exec self clear", HW_CLEAR, 0, (ULONG_PTR)hw_code, 1, 0);
+    hw_self_run("hw exec self global", HW_CLEAR, 3, (ULONG_PTR)hw_code, 0x80, 0);
+    hw_self_run("hw exec self off-start", HW_CLEAR, 0, (ULONG_PTR)hw_code + 5, 1, 0);
+    hw_self_run("hw write", HW_CLEAR, 1, (ULONG_PTR)&hw_var, 0x4 | (1 << 20) | (3 << 22), 0x40);
+    hw_self_run("hw write keep", HW_KEEP, 1, (ULONG_PTR)&hw_var, 0x4 | (1 << 20) | (3 << 22), 0x40);
+    hw_self_run("hw read", HW_CLEAR, 2, (ULONG_PTR)&hw_var, 0x10 | (3 << 24) | (3 << 26), 0x80);
+    hw_self_run("hw read on write-only", HW_CLEAR, 2, (ULONG_PTR)&hw_var, 0x10 | (1 << 24) | (3 << 26), 0x80);
+    hw_self_run("hw write on rw", HW_CLEAR, 2, (ULONG_PTR)&hw_var, 0x10 | (3 << 24) | (3 << 26), 0x40);
+    RemoveVectoredExceptionHandler(veh);
+}
+
+/* x87 and SSE. */
+static void say_x87(const char *tag, CONTEXT *c, ULONG_PTR stub) {
+    int i;
+#ifdef _WIN64
+    XMM_SAVE_AREA32 *f = &c->FltSave;
+    printf("%s: fcw 0x%x fsw 0x%x ftw 0x%x fop 0x%x fip-lo stub+0x%lx fip-sel 0x%x fdp 0x%lx fds 0x%x mxcsr 0x%lx mask 0x%lx ctx-mxcsr 0x%lx st0", tag, f->ControlWord,
+           f->StatusWord, f->TagWord, f->ErrorOpcode, (unsigned long)(f->ErrorOffset - (DWORD)stub), f->ErrorSelector, (unsigned long)f->DataOffset, f->DataSelector,
+           (unsigned long)f->MxCsr, (unsigned long)f->MxCsr_Mask, (unsigned long)c->MxCsr);
+    for (i = 0; i < 16; i++) printf(" %02x", ((unsigned char *)&f->FloatRegisters[0])[i]);
+    printf(" st1");
+    for (i = 0; i < 10; i++) printf(" %02x", ((unsigned char *)&f->FloatRegisters[1])[i]);
+    printf(" xmm0 %08lx\n", (unsigned long)c->Xmm0.Low);
+#else
+    FLOATING_SAVE_AREA *f = &c->FloatSave;
+    unsigned char *x = c->ExtendedRegisters;
+    printf("%s: float cw 0x%lx sw 0x%lx tw 0x%lx eoff stub+0x%lx esel 0x%lx doff 0x%lx dsel 0x%lx cr0npx 0x%lx area", tag, f->ControlWord, f->StatusWord, f->TagWord,
+           (unsigned long)(f->ErrorOffset - stub), f->ErrorSelector, f->DataOffset, f->DataSelector, *(DWORD *)((BYTE *)f + 108));
+    for (i = 0; i < 30; i++) printf(" %02x", f->RegisterArea[i]);
+    printf("\n%s: ext", tag);
+    for (i = 0; i < 8; i++) printf(" %02x", x[i]);
+    printf(" fip stub+0x%lx fcs 0x%x", (unsigned long)(*(DWORD *)(x + 8) - stub), *(WORD *)(x + 12));
+    for (i = 14; i < 32; i++) printf(" %02x", x[i]);
+    printf(" st0");
+    for (i = 32; i < 48; i++) printf(" %02x", x[i]);
+    printf(" xmm0 %08lx\n", *(DWORD *)(x + 160));
+#endif
+}
+
+static void x87_round(void) {
+    unsigned char *code = (unsigned char *)VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    LONG before = spins;
+    HANDLE t;
+    CONTEXT *c;
+    BOOL ok;
+    int n, i;
+    /* mov eax, 0x12345678; movd xmm0, eax; fninit; fld1; fldpi; fldz; then spins++ forever */
+    n = put(code, 0, "\xB8\x78\x56\x34\x12\x66\x0F\x6E\xC0\xDB\xE3\xD9\xE8\xD9\xEB\xD9\xEE", 17);
+    n = mov_imm(code, n, 1, (ULONG_PTR)&spins);
+    /* lock inc dword [rcx/ecx]; jmp back to it */
+    n = put(code, n, "\xF0\xFF\x01\xEB\xFB", 5);
+    FlushInstructionCache(GetCurrentProcess(), code, n);
+    t = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)code, NULL, 0, NULL);
+    for (i = 0; i < 200 && spins == before; i++) Sleep(10);
+    SuspendThread(t);
+    c = buf1105(CONTEXT_ALL);
+    ok = GetThreadContext(t, c);
+    printf("x87 get %d flags 0x%lx\n", ok, c->ContextFlags);
+    say_x87("x87", c, (ULONG_PTR)code);
+#ifdef _WIN64
+    c->ContextFlags = CONTEXT_FLOATING_POINT;
+    c->FltSave.ControlWord = 0x0E7F, c->FltSave.MxCsr = 0x1FC0, c->MxCsr = 0x1F81;
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_ALL);
+    GetThreadContext(t, c);
+    printf("x87 set float %d\n", ok);
+    say_x87("x87 after float", c, (ULONG_PTR)code);
+    c->ContextFlags = CONTEXT_FLOATING_POINT;
+    c->FltSave.TagWord = 0, c->FltSave.StatusWord = 0x0001;
+    memset(&c->FltSave.FloatRegisters[0], 0x11, 16);
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_ALL);
+    GetThreadContext(t, c);
+    printf("x87 set tags %d\n", ok);
+    say_x87("x87 after tags", c, (ULONG_PTR)code);
+#else
+    c->ContextFlags = CONTEXT_FLOATING_POINT;
+    c->FloatSave.ControlWord = 0x0E7F;
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_ALL);
+    GetThreadContext(t, c);
+    printf("x87 set float %d\n", ok);
+    say_x87("x87 after float", c, (ULONG_PTR)code);
+    c->ContextFlags = CONTEXT_EXTENDED_REGISTERS;
+    *(WORD *)c->ExtendedRegisters = 0x0C7F;
+    *(DWORD *)(c->ExtendedRegisters + 24) = 0x1FC0;
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_ALL);
+    GetThreadContext(t, c);
+    printf("x87 set ext %d\n", ok);
+    say_x87("x87 after ext", c, (ULONG_PTR)code);
+    c->ContextFlags = CONTEXT_FLOATING_POINT | CONTEXT_EXTENDED_REGISTERS;
+    c->FloatSave.ControlWord = 0x0A7F;
+    *(WORD *)c->ExtendedRegisters = 0x067F;
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_ALL);
+    GetThreadContext(t, c);
+    printf("x87 set both %d\n", ok);
+    say_x87("x87 after both", c, (ULONG_PTR)code);
+    c->ContextFlags = CONTEXT_FLOATING_POINT;
+    c->FloatSave.TagWord = 0xFFFF, c->FloatSave.StatusWord = 0x0001;
+    memset(c->FloatSave.RegisterArea, 0x11, 10);
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_ALL);
+    GetThreadContext(t, c);
+    printf("x87 set tags %d\n", ok);
+    say_x87("x87 after tags", c, (ULONG_PTR)code);
+    c->ContextFlags = CONTEXT_FLOATING_POINT;
+    c->FloatSave.TagWord = 0x0000;
+    ok = SetThreadContext(t, c);
+    c = buf1105(CONTEXT_ALL);
+    GetThreadContext(t, c);
+    printf("x87 set tags valid %d\n", ok);
+    say_x87("x87 after tags valid", c, (ULONG_PTR)code);
+#endif
+    TerminateThread(t, 0);
+    CloseHandle(t);
+    /* A thread that never ran (no x87 used). */
+    t = CreateThread(NULL, 0, spinner, NULL, CREATE_SUSPENDED, NULL);
+    c = buf1105(CONTEXT_ALL);
+    GetThreadContext(t, c);
+    say_x87("x87 fresh", c, 0);
+    TerminateThread(t, 0);
+    CloseHandle(t);
+}
+
+/* Round 1105b: the registers the calling thread has where SetThreadContext
+ * of CONTROL sent it, against the PC and stack pointer set; CONTEXT_EX as
+ * InitializeContext and InitializeContext2 (legacy state only) lay it out,
+ * and the XSAVE header GetThreadContext writes. */
+static const char *rel(ULONG_PTR v, ULONG_PTR pc, ULONG_PTR sp, char *buf) {
+    if (v == pc) return "pc";
+    if (v == sp) return "sp";
+    return cls(v, buf);
+}
+
+static void self_regs(const wchar_t *exe, const char *tag, int how) {
+    wchar_t m[32];
+    PROCESS_INFORMATION pi;
+    ULONG_PTR r[16], r2[4];
+    char b[8][24];
+    int t;
+    swprintf(m, 32, L"self1105 %d", how);
+    pi = start(exe, m, 0);
+    learn(pi.hProcess, pi.hThread);
+    for (t = 0; t < 150; t++) {
+        memset(r, 0, sizeof r);
+        memset(r2, 0, sizeof r2);
+        ReadProcessMemory(pi.hProcess, (LPCVOID)theirs(rec), r, sizeof r, NULL);
+        ReadProcessMemory(pi.hProcess, (LPCVOID)theirs(rec2), r2, sizeof r2, NULL);
+        if (r[15] || WaitForSingleObject(pi.hProcess, 20) == WAIT_OBJECT_0) break;
+    }
+#ifdef _WIN64
+    printf("%s regs: state %lu rax %s rcx %s rdx %s r8 %s r9 %s r10 %s r11 %s", tag, (unsigned long)r[15], rel(r[0], r[10], r[11], b[0]), rel(r[1], r[10], r[11], b[1]),
+           rel(r[2], r[10], r[11], b[2]), rel(r[8], r[10], r[11], b[3]), rel(r2[0], r[10], r[11], b[4]), rel(r2[1], r[10], r[11], b[5]), rel(r2[2], r[10], r[11], b[6]));
+    printf(" (1105c: r11 0x%llx eflags set 0x%llx)", (unsigned long long)r2[2], (unsigned long long)r2[3]);
+#else
+    printf("%s regs: state %lu eax %s ecx %s edx %s", tag, (unsigned long)r[15], rel(r[0], r[10], r[11], b[0]), rel(r[1], r[10], r[11], b[1]), rel(r[2], r[10], r[11], b[2]));
+#endif
+    printf(" exit %lu\n", finish(&pi, 0));
+}
+
+typedef BOOL(WINAPI *INIT2)(PVOID, DWORD, PCONTEXT *, PDWORD, ULONG64);
+
+static void say_ex(const char *tag, DWORD flags, BOOL ok, DWORD len, char *buffer, CONTEXT *c) {
+    LONG *ex;
+    printf("%s 0x%lx: ok %d len 0x%lx", tag, flags, ok, len);
+    if (!ok || !c) {
+        printf(" error %lu\n", GetLastError());
+        return;
+    }
+    ex = (LONG *)((char *)c + sizeof(CONTEXT));
+    printf(" at +0x%lx flags 0x%lx ex %ld 0x%lx %ld 0x%lx %ld 0x%lx\n", (unsigned long)((char *)c - buffer), c->ContextFlags, ex[0], (unsigned long)ex[1], ex[2],
+           (unsigned long)ex[3], ex[4], (unsigned long)ex[5]);
+}
+
+static void context_ex(void) {
+    static const DWORD sets[] = {CONTEXT_ALL | CONTEXT_XSTATE, CONTEXT_ALL, CONTEXT_CONTROL | CONTEXT_XSTATE};
+    INIT2 init2 = (INIT2)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "InitializeContext2");
+    HANDLE t = own_spinner();
+    int i, j;
+    for (i = 0; i < 3; i++) {
+        DWORD len = 0;
+        char *buffer;
+        CONTEXT *c = NULL;
+        BOOL ok;
+        InitializeContext(NULL, sets[i], NULL, &len);
+        buffer = (char *)malloc(len);
+        memset(buffer, 0xEE, len);
+        ok = InitializeContext(buffer, sets[i], &c, &len);
+        say_ex("context_ex", sets[i], ok, len, buffer, c);
+        free(buffer);
+        if (!init2) continue;
+        len = 0;
+        init2(NULL, sets[i], NULL, &len, 3);
+        buffer = (char *)malloc(len);
+        memset(buffer, 0xEE, len);
+        c = NULL;
+        ok = init2(buffer, sets[i], &c, &len, 3);
+        say_ex("context_ex legacy", sets[i], ok, len, buffer, c);
+        if (ok && (sets[i] & 0x40) == 0x40) {
+            LONG *ex = (LONG *)((char *)c + sizeof(CONTEXT));
+            unsigned char *x = (unsigned char *)ex + ex[4];
+            DWORD64 mask = 0;
+            BOOL got = GetThreadContext(t, c);
+            GetXStateFeaturesMask(c, &mask);
+            printf("context_ex legacy get %d error %lu flags 0x%lx mask 0x%llx header", got, got ? 0 : GetLastError(), c->ContextFlags, (unsigned long long)mask);
+            for (j = 0; j < 24 && j < (int)ex[5]; j++) printf(" %02x", x[j]);
+            printf("\n");
+        }
+        free(buffer);
+    }
+    TerminateThread(t, 0);
+    CloseHandle(t);
+}
+
+static void round1105(const wchar_t *exe) {
+    self_round(exe, "self control", 1);
+    self_round(exe, "self control+integer", 2);
+    self_round(exe, "self integer", 3);
+    self_round(exe, "self again control", 4);
+    self_round(exe, "self again full", 5);
+    flags_round();
+    dr_round();
+    hw_round();
+    x87_round();
+    self_regs(exe, "self control", 1);
+    self_regs(exe, "self control+integer", 2);
+    context_ex();
+}
+
 int wmain(int argc, wchar_t **argv) {
     wchar_t exe[MAX_PATH];
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
     if (argc > 1 && !wcscmp(argv[1], L"child")) return 0;
+    if (argc > 2 && !wcscmp(argv[1], L"self1105")) return self_child(_wtoi(argv[2]));
     if (argc > 1 && !wcscmp(argv[1], L"spin")) {
         for (;;) InterlockedIncrement(&spins);
     }
@@ -769,6 +1485,7 @@ int wmain(int argc, wchar_t **argv) {
     wow64(exe);
 #endif
     asleep(exe);
+    round1105(exe);
     printf("done\n");
     return 0;
 }

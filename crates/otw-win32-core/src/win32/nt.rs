@@ -681,9 +681,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let other = crate::win32::sync::remote_thread_process(ctx, p(0));
             // (The CONTEXT's layout: the caller's, x86's for WOW64's.)
             let (x64, arm64) = if wow64 { (false, false) } else { (size == 8, memory.is_arm64()) };
+            // (ContextFlags it refuses: CONTEXT_XSTATE with no CONTEXT_EX,
+            // x64's CONTEXT_KERNEL_CET, #1105.)
+            let flags = memory.read_u32(p(1) + if x64 && !arm64 { 0x30 } else { 0 }).unwrap_or(0);
+            if let Err(error) = crate::win32::nt6::thread_ctx::check_flags(memory, p(1), flags, x64, arm64, get) {
+                set_error(ctx, error);
+                return ok(0);
+            }
             let done = match other {
                 Some(pid) if get => crate::win32::sync::other_registers(ctx, memory, pid, id, wow64)
-                    .and_then(|full| if crate::win32::nt6::write_context(memory, &full, p(1), x64, arm64) { Ok(()) } else { Err(998) }),
+                    .and_then(|full| if crate::win32::nt6::write_context(memory, &full, p(1), x64, arm64, false) { Ok(()) } else { Err(998) }),
                 Some(pid) => match crate::win32::nt6::given_context(memory, p(1), x64, arm64) {
                     Some((context, parts)) => crate::win32::sync::set_other_registers(ctx, memory, pid, id, context, parts, x64, arm64, wow64),
                     None => Err(998), // ERROR_NOACCESS
@@ -691,8 +698,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // (WOW64's of its own 64-bit thread.)
                 None if wow64 && size == 8 => Err(87), // ERROR_INVALID_PARAMETER
                 None if get => crate::win32::nt6::thread_context(ctx, memory, id, p(1)).then_some(()).ok_or(50),
-                // (SetThreadContext on the calling thread itself: not done.)
-                None => (id != memory.current_thread() && crate::win32::nt6::set_thread_context(ctx, memory, id, p(1))).then_some(()).ok_or(50),
+                // The calling thread itself goes on from the context as
+                // Windows has it (#1105).
+                None if id == memory.current_thread() => crate::win32::nt6::thread_ctx::set_own(ctx, memory, p(1)),
+                None => crate::win32::nt6::set_thread_context(ctx, memory, id, p(1)).then_some(()).ok_or(50),
             };
             match done {
                 Ok(()) => ok(1),
