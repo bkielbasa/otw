@@ -542,6 +542,447 @@ operable program or batch file.
 el=1
 [p1656 /c echo [%cmdcmdline%] ] 
 el=0
+== call-slash
+-- call c1660.cmd/x y
+c [c1660.cmd] [/x] [/x y]
+c-second
+back-o el=0
+-- call c1660/x y
+c [c1660] [/x] [/x y]
+c-second
+back-o el=0
+-- call d1660.bat/x y
+d [d1660.bat] [/x] [/x y]
+d-second
+back-o el=0
+-- call d1660/x y
+d [d1660] [/x] [/x y]
+d-second
+back-o el=0
+-- call .\c1660.cmd/x y
+c [.\c1660.cmd] [/x] [/x y]
+c-second
+back-o el=0
+-- call s1660\c1660/x
+s [s1660\c1660] [/x]
+back-o el=0
+-- call c1660.cmd/
+c [c1660.cmd] [/] [/]
+c-second
+back-o el=0
+-- call c1660.cmd /x y
+c [c1660.cmd] [/x] [/x y]
+c-second
+after-w el=0
+back-o el=0
+-- call c1660.cmd,x y
+c [c1660.cmd] [x] [,x y]
+c-second
+after-w el=0
+back-o el=0
+-- c1660.cmd/x y
+c [c1660.cmd] [/x] [/x y]
+c-second
+back-o el=0
+-- c1660.cmd /x y
+c [c1660.cmd] [/x] [/x y]
+c-second
+back-o el=0
+-- call e1660/x
+back-o el=5
+-- call echo/x
+x
+after-w el=0
+back-o el=0
+-- call findstr/b @exit e1660.cmd
+@exit /b 5
+after-w el=0
+back-o el=0
+-- quoted
+c ["c1660.cmd"] [/x] [/x y]
+c-second
+back-o el=0
+-- setlocal
+c [c1660] [/x] [/x]
+c-second
+back-o V=out
+-- label
+c [c1660] [/x] [/x]
+c-second
+after-sub
+back-o
+-- twice
+c [c1660] [/x] [/x]
+c-second
+back-o
+c [c1660] [/x] [/x]
+c-second
+back-o2
+-- nested
+c [c1660] [/x] [/x]
+c-second
+back-o
+back-p
+-- for
+c [c1660] [/x1] [/x1]
+c-second
+c [c1660] [/x2] [/x2]
+c-second
+-- same-line
+c [c1660] [/x] [/x]
+c-second
+same-line
+back-o
+== cmd-switches
+The syntax of the command is incorrect.
+exit=1
+hi1 [x/c echo hi1 [%cmdcmdline%]]
+exit=0
+hi2
+exit=0
+hi3
+exit=0
+hi4
+exit=0
+hi5
+exit=0
+hi6
+exit=0
+hi7
+exit=0
+'/d' is not recognized as an internal or external command,
+operable program or batch file.
+exit=1
+hi9
+exit=0
+hi10
+exit=0
+hi11
+exit=0
+hi12
+exit=0
+hi13
+exit=0
+hi14
+exit=0
+hi15
+exit=0
+hi16
+exit=0
+Microsoft Windows [Version 10.0.26100.34034]
+(c) Microsoft Corporation. All rights reserved.
+
+D:\run\work1621>exit=0
+hi18
+exit=0
+hi19 /c x
+exit=0
+exit=0
+hi20
+exit=0
+hi21
+exit=0
+hi22
+exit=0
+hi23
+exit=0
+"hi24" x
+exit=0
+"hi25" x
+exit=0
+[1] hi26
+exit=0
+[1] hi27
+exit=0
+[1] hi28
+exit=0
+[!A!] hi29
+exit=0
+[1] hi30
+exit=0
+[1] hi31
+exit=0
+[1] hi32
+exit=0
+PATH was unexpected at this time.
+exit=1
+ext hi34
+exit=0
+ext hi35
+exit=0
+ext hi36
+exit=0
+PATH was unexpected at this time.
+exit=1
+hi38
+exit=0
+exit=0
+size 12
+hi40
+exit=0
+hi41
+exit=0
+hi42
+exit=0
+hi43 
+
+D:\run\work1621>exit=0
+hi44 
+
+D:\run\work1621>exit=0
+Microsoft Windows [Version 10.0.26100.34034]
+(c) Microsoft Corporation. All rights reserved.
+
+D:\run\work1621>exit=0
+Microsoft Windows [Version 10.0.26100.34034]
+(c) Microsoft Corporation. All rights reserved.
+
+D:\run\work1621>exit=0
+c [c1660.cmd] [/x] [/x y]
+c-second
+exit=0
+c [c1660.cmd] [] []
+c-second
+exit=0
+'/q' is not recognized as an internal or external command,
+operable program or batch file.
+exit=1
+The syntax of the command is incorrect.
+exit=1
+hi48 ["C:\Windows\system32\cmd.exe" /d /c echo hi48 [%cmdcmdline%]]
+exit=0
+hi49
+exit=0
+hi50
+exit=0
+hi51
+exit=0
+hi52
+exit=0
+hi53 
+
+D:\run\work1621>exit=0
+hi54 
+hi54b
+exit=0
+== exit-code
+env [=ExitCode=00000000]
+[00000007] []
+[00000041] [A]
+after-ver [00000041] [A]
+after-dir el=1 [00000041] [A]
+after-exitb el=5 [00000041] [A]
+after-label el=9 [00000041] [A]
+env [=ExitCode=00000041]
+env [=ExitCodeAscii=A]
+child [00000041] [A]
+after-child [00000000] []
+[00000061] [a]
+[00000020] [ ]
+[0000007E] [~]
+[0000007F] []
+[00000080] []
+[000000FF] []
+[00000141] []
+[FFFFFFFF] []
+[0000BEEF] []
+[00000000] []
+[0000000A] []
+[00000009] []
+'nofound1659' is not recognized as an internal or external command,
+operable program or batch file.
+after-notfound el=9009 [00000009] []
+after-findstr el=1 [00000001] []
+after-pipe el=1 [00000001] []
+after-forf el=1 [00000001] []
+same-line [00000044] [D]
+delayed [00000045] [E]
+The syntax of the command is incorrect.
+after-set el=1 [00000044]
+The syntax of the command is incorrect.
+[44] [zzzzzz44]
+== echo-forms
+
+D:\run\work1621>if /I a == A echo ia 
+ia
+
+D:\run\work1621>if /I not a == b echo nb 
+nb
+
+D:\run\work1621>if exist c1660.cmd echo ex 
+ex
+
+D:\run\work1621>if not exist nofile1662 echo nex 
+nex
+
+D:\run\work1621>if defined PATH echo def 
+def
+
+D:\run\work1621>if not defined NOPE1662 echo ndef 
+ndef
+
+D:\run\work1621>if errorlevel 0 echo el0 
+el0
+
+D:\run\work1621>if not errorlevel 1 echo nel1 
+
+D:\run\work1621>if cmdextversion 2 echo cev 
+cev
+
+D:\run\work1621>if 1 EQU 1 echo equ 
+equ
+
+D:\run\work1621>if 1 NEQ 2 echo neq 
+neq
+
+D:\run\work1621>if 1 LSS 2 echo lss 
+lss
+
+D:\run\work1621>if /I a GEQ A echo geq 
+geq
+
+D:\run\work1621>if not 1 GTR 2 echo ngtr 
+ngtr
+
+D:\run\work1621>if "a b" == "a b" echo q 
+q
+
+D:\run\work1621>if exist c1660.cmd (echo ex2 )  else echo no 
+ex2
+
+D:\run\work1621>for / %d in (s16*) do echo %d 
+
+D:\run\work1621>echo s1660 
+s1660
+
+D:\run\work1621>for /R s1660 %f in (*.cmd) do echo %~nxf 
+
+D:\run\work1621>echo c1660.cmd 
+c1660.cmd
+
+D:\run\work1621>for /F "tokens=1,2 delims=," %a in ("x,y") do echo %a %b 
+
+D:\run\work1621>echo x y 
+x y
+
+D:\run\work1621>for /F "usebackq delims=" %a in (`echo z`) do echo %a 
+
+D:\run\work1621>echo z 
+z
+
+D:\run\work1621>for /F %a in ('echo w') do echo %a 
+
+D:\run\work1621>echo w 
+w
+
+D:\run\work1621>for /F "eol=; tokens=2*" %a in ("p q r s") do echo %a %b 
+
+D:\run\work1621>echo q r s 
+q r s
+
+D:\run\work1621>(echo blk ) 1>nul 
+
+D:\run\work1621>(echo blk2 ) 2>nul 1>nul 
+
+D:\run\work1621>(
+echo blk3  
+ echo blk4 
+) 1>nul 
+
+D:\run\work1621>(
+echo l1  
+ echo l2 
+) 
+l1
+l2
+
+D:\run\work1621>ver
+
+Microsoft Windows [Version 10.0.26100.34034]
+
+D:\run\work1621>echo
+ECHO is on.
+
+D:\run\work1621>rem
+
+D:\run\work1621>rem   spaced 
+
+D:\run\work1621>setlocal
+
+D:\run\work1621>endlocal
+
+D:\run\work1621>cd
+D:\run\work1621
+
+D:\run\work1621>verify
+VERIFY is off.
+
+D:\run\work1621>set X1662=1 
+
+D:\run\work1621>call echo c 
+c
+
+D:\run\work1621>echo   lead 
+  lead
+
+D:\run\work1621>echo x 1>nul 
+== md-switches
+The syntax of the command is incorrect.
+el=1
+The syntax of the command is incorrect.
+el=1
+The syntax of the command is incorrect.
+el=1
+The syntax of the command is incorrect.
+el=1
+The system cannot find the path specified.
+el=1
+The system cannot find the path specified.
+el=1
+The system cannot find the path specified.
+el=1
+el=0
+The syntax of the command is incorrect.
+el=1
+el=0
+D:\run\work1621\m1661\-c
+D:\run\work1621\m1661\.exe
+D:\run\work1621\m1661\a6
+D:\run\work1621\m1661\x4
+D:\run\work1621\m1661\x6
+D:\run\work1621\m1661\x8
+D:\run\work1621\m1661\a6\b6
+== not-found-exit
+'nofound1662' is not recognized as an internal or external command,
+operable program or batch file.
+el=1
+'/d' is not recognized as an internal or external command,
+operable program or batch file.
+el=1
+'nofound1662' is not recognized as an internal or external command,
+operable program or batch file.
+el=1
+The system cannot find the path specified.
+el=1
+'nofound1662' is not recognized as an internal or external command,
+operable program or batch file.
+after 
+el=0
+'/d' is not recognized as an internal or external command,
+operable program or batch file.
+el=1
+'/d' is not recognized as an internal or external command,
+operable program or batch file.
+el=9009
+'nofound1662' is not recognized as an internal or external command,
+operable program or batch file.
+el=9009
+== verify
+VERIFY is off.
+VERIFY is on.
+An incorrect parameter was
+entered for the command.
+el=1
 == end
 [b1656.cmd] [/x] [/x y]
 exit=0

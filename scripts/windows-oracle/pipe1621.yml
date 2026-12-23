@@ -14,13 +14,17 @@ jobs:
       matrix:
         os: [windows-2025, windows-2022]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
       - name: Run
         shell: pwsh
         working-directory: scripts/windows-oracle
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 run1661.c /Fe:out\run1661.exe
+          if ($LASTEXITCODE) { exit 1 }
           (Get-Content pipe1621.cmd) | Set-Content -Encoding ascii out\pipe1621.cmd
           cmd /d /c "out\pipe1621.cmd > out\pipe1621.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\pipe1621.txt

@@ -432,8 +432,276 @@ cmd /d /c "p1656/c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
 cmd /d /c "x1656\nofound1656/x" & call echo el=%%^errorlevel%%
 set "PATH=%PATH%;%CD%\x1656"
 cmd /d /c "p1656/c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+rem Round 5 (#1660, #1661, #1659, #1662).
+cd /d "%~dp0work1621"
+> c1660.cmd (echo @echo c [%%0] [%%1] [%%*]& echo @echo c-second)
+> d1660.bat (echo @echo d [%%0] [%%1] [%%*]& echo @echo d-second)
+> e1660.cmd echo @exit /b 5
+if not exist s1660 md s1660
+> s1660\c1660.cmd echo @echo s [%%0] [%%1]
+echo == call-slash
+call :w1660 "call c1660.cmd/x y"
+call :w1660 "call c1660/x y"
+call :w1660 "call d1660.bat/x y"
+call :w1660 "call d1660/x y"
+call :w1660 "call .\c1660.cmd/x y"
+call :w1660 "call s1660\c1660/x"
+call :w1660 "call c1660.cmd/"
+call :w1660 "call c1660.cmd /x y"
+call :w1660 "call c1660.cmd,x y"
+call :w1660 "c1660.cmd/x y"
+call :w1660 "c1660.cmd /x y"
+call :w1660 "call e1660/x"
+call :w1660 "call echo/x"
+call :w1660 "call findstr/b @exit e1660.cmd"
+> w1660.cmd (echo @call "c1660.cmd"/x y& echo @echo after-w)
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o el=%%errorlevel%%)
+echo -- quoted
+cmd /d /c o1660.cmd
+> w1660.cmd (echo @setlocal& echo @set V1660=in& echo @call c1660/x& echo @echo after-w)
+> o1660.cmd (echo @set V1660=out& echo @call w1660.cmd& echo @echo back-o V=%%V1660%%)
+echo -- setlocal
+cmd /d /c o1660.cmd
+> w1660.cmd (echo @call :sub& echo @echo after-sub& echo @goto :eof& echo :sub& echo @call c1660/x& echo @echo after-in-sub)
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o)
+echo -- label
+cmd /d /c o1660.cmd
+> w1660.cmd (echo @call c1660/x& echo @echo after-w)
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o& echo @call w1660.cmd& echo @echo back-o2)
+echo -- twice
+cmd /d /c o1660.cmd
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o)
+> p1660.cmd (echo @call o1660.cmd& echo @echo back-p)
+echo -- nested
+cmd /d /c p1660.cmd
+> w1660.cmd (echo @for %%%%i in (1 2^) do @call c1660/x%%%%i& echo @echo after-w)
+echo -- for
+cmd /d /c o1660.cmd
+> w1660.cmd (echo @call c1660/x ^& echo same-line& echo @echo after-w)
+echo -- same-line
+cmd /d /c o1660.cmd
+echo == cmd-switches
+set "R1661=%~dp0run1661.exe"
+"%R1661%" #C:/Windows/system32/cmd.exe /c echo [%%cmdcmdline%%]
+"%R1661%" #x/c echo hi1 [%%cmdcmdline%%]
+"%R1661%" #"x/c" echo hi2
+"%R1661%" #x /c echo hi3
+"%R1661%" #cmd.exe/c echo hi4
+"%R1661%" #x/d/c echo hi5
+"%R1661%" #cmd /d/c echo hi6
+"%R1661%" #cmd /cecho hi7
+"%R1661%" #cmd /c/d echo hi8
+"%R1661%" #cmd /x /c echo hi9
+"%R1661%" #cmd /xyz /c echo hi10
+"%R1661%" #cmd foo /c echo hi11
+"%R1661%" #cmd /d foo /c echo hi12
+"%R1661%" #cmd foo/c echo hi13
+"%R1661%" #cmd "/c" echo hi14
+"%R1661%" #cmd "foo /c" echo hi15
+"%R1661%" #cmd /C echo hi16
+"%R1661%" #cmd -c echo hi17 <nul
+"%R1661%" #cmd    /c   echo hi18
+"%R1661%" #cmd /c echo hi19 /c x
+"%R1661%" #cmd /c
+"%R1661%" #cmd /c "echo hi20"
+"%R1661%" #cmd /s /c "echo hi21"
+"%R1661%" #cmd /s/c "echo hi22"
+"%R1661%" #cmd /c ""echo" hi23"
+"%R1661%" #cmd /c "echo "hi24" x"
+"%R1661%" #cmd /s /c "echo "hi25" x"
+"%R1661%" #cmd /v /c "set A=1& echo [!A!] hi26"
+"%R1661%" #cmd /v:on /c "set A=1& echo [!A!] hi27"
+"%R1661%" #cmd /von /c "set A=1& echo [!A!] hi28"
+"%R1661%" #cmd /v:off /c "set A=1& echo [!A!] hi29"
+"%R1661%" #cmd /v:x /c "set A=1& echo [!A!] hi30"
+"%R1661%" #cmd /v:on/c "set A=1& echo [!A!] hi31"
+"%R1661%" #cmd /q/v:on/c "set A=1& echo [!A!] hi32"
+"%R1661%" #cmd /e:off /c "if defined PATH (echo ext hi33) else echo noext hi33"
+"%R1661%" #cmd /e:on /c "if defined PATH (echo ext hi34) else echo noext hi34"
+"%R1661%" #cmd /eoff /c "if defined PATH (echo ext hi35) else echo noext hi35"
+"%R1661%" #cmd /x:off /c "if defined PATH (echo ext hi36) else echo noext hi36"
+"%R1661%" #cmd /y /c "if defined PATH (echo ext hi37) else echo noext hi37"
+"%R1661%" #cmd /a /c echo hi38
+"%R1661%" #cmd /u /c echo hi39^>u1661.txt
+for %%f in (u1661.txt) do echo size %%~zf
+"%R1661%" #cmd /t:1f /c echo hi40
+"%R1661%" #cmd /f:on /c echo hi41
+"%R1661%" #cmd /q /c echo hi42
+"%R1661%" #cmd /k echo hi43 <nul
+"%R1661%" #cmd /d/k echo hi44 <nul
+"%R1661%" #cmd echo hi45 <nul
+"%R1661%" #cmd /q <nul
+"%R1661%" #cmd /c c1660.cmd/x y
+"%R1661%" #cmd /q /c c1660.cmd
+"%R1661%" #cmd /c /q echo hi46
+"%R1661%" #C:\Windows/system32/cmd.exe /d /c echo hi47
+"%R1661%" #"C:\Windows\system32\cmd.exe" /d /c echo hi48 [%%cmdcmdline%%]
+"%R1661%" #"a b/c" echo hi49
+"%R1661%" #a"b/c" echo hi50
+"%R1661%" #/c echo hi51
+"%R1661%" #/d /c echo hi52
+"%R1661%" #cmd/k echo hi53 <nul
+"%R1661%" #cmd /c echo hi54 ^& echo hi54b
+echo == exit-code
+"%R1661%" env | findstr /v "=[A-Z]:="
+cmd /c exit 7
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 65
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+ver >nul
+echo after-ver [%=ExitCode%] [%=ExitCodeAscii%]
+dir nofile1659 >nul 2>&1
+echo after-dir el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+call e1660.cmd
+echo after-exitb el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+call :exit1659 9
+echo after-label el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+"%R1661%" env | findstr /v "=[A-Z]:="
+cmd /d /c echo child [%%=ExitCode%%] [%%=ExitCodeAscii%%]
+echo after-child [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 97
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 32
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 126
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 127
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 128
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 255
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 321
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit -1
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 48879
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 0
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 10
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 9
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+nofound1659
+echo after-notfound el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+findstr x1659 e1660.cmd
+echo after-findstr el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 66 | findstr x
+echo after-pipe el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+for /f %%a in ('cmd /c exit 67') do rem
+echo after-forf el=%errorlevel% [%=ExitCode%] [%=ExitCodeAscii%]
+cmd /c exit 68 & call echo same-line [%%=ExitCode%%] [%%=ExitCodeAscii%%]
+setlocal enabledelayedexpansion
+cmd /c exit 69 & echo delayed [!=ExitCode!] [!=ExitCodeAscii!]
+endlocal
+set "=ExitCode=x" 2>&1
+echo after-set el=%errorlevel% [%=ExitCode%]
+set =ExitCode 2>&1
+echo [%=ExitCode:~-2%] [%=ExitCode:0=z%]
+echo == echo-forms
+echo on
+if /I a==A echo ia
+if /i not a==b echo nb
+if exist c1660.cmd echo ex
+if not exist nofile1662 echo nex
+if defined PATH echo def
+if not defined NOPE1662 echo ndef
+if errorlevel 0 echo el0
+if not errorlevel 1 echo nel1
+if cmdextversion 2 echo cev
+if 1 EQU 1 echo equ
+if 1 neq 2 echo neq
+if 1 LSS 2 echo lss
+if /i a GEQ A echo geq
+if not 1 GTR 2 echo ngtr
+if "a b"=="a b" echo q
+if exist c1660.cmd (echo ex2) else echo no
+for /D %%d in (s16*) do echo %%d
+for /R s1660 %%f in (*.cmd) do echo %%~nxf
+for /F "tokens=1,2 delims=," %%a in ("x,y") do echo %%a %%b
+for /F "usebackq delims=" %%a in (`echo z`) do echo %%a
+for /f %%a in ('echo w') do echo %%a
+for /f "eol=; tokens=2*" %%a in ("p q r s") do echo %%a %%b
+(echo blk) >nul
+(echo blk2) 2>nul >nul
+(echo blk3
+echo blk4) >nul
+(echo l1
+echo l2
+)
+ver
+echo
+rem
+rem   spaced
+setlocal
+endlocal
+cd
+verify
+set X1662=1
+call echo c
+   echo   lead
+echo x>nul
+@echo off
+rem Round 6 (#1661, #1662).
+echo == md-switches
+cd /d "%~dp0work1621"
+if not exist m1661 md m1661
+cd m1661
+md.exe /c x1
+echo el=%errorlevel%
+md /c
+echo el=%errorlevel%
+md /x x2
+echo el=%errorlevel%
+md x3 /c
+echo el=%errorlevel%
+md "x4 /c"
+echo el=%errorlevel%
+md .exe" /c echo x5
+echo el=%errorlevel%
+md x6" /c
+echo el=%errorlevel%
+md "a6/b6"
+echo el=%errorlevel%
+md x7/c
+echo el=%errorlevel%
+md x8 -c
+echo el=%errorlevel%
+dir /b /s /ad
+cd ..
+echo == not-found-exit
+cmd /d /c nofound1662 & call echo el=%%^errorlevel%%
+cmd /d /c /d echo x & call echo el=%%^errorlevel%%
+cmd /d /c nofound1662/x & call echo el=%%^errorlevel%%
+cmd /d /c sub1662\nofound & call echo el=%%^errorlevel%%
+cmd /d /c "nofound1662 & echo after" & call echo el=%%^errorlevel%%
+cmd /d /c "/d" & call echo el=%%^errorlevel%%
+/d
+echo el=%errorlevel%
+nofound1662/x
+echo el=%errorlevel%
+echo == verify
+verify
+verify on
+verify
+verify off
+verify x
+echo el=%errorlevel%
 echo == end
 rem A batch file called with its name cut at a / does not come back
 rem (run 51330440715): the last line this file runs.
 call b1656.cmd/x y
 echo after-call-ext
+goto :eof
+
+:w1660
+rem Writes w1660.cmd running %1 then "echo after-w", runs it from o1660.cmd.
+> w1660.cmd (echo @%~1& echo @echo after-w el=%%errorlevel%%)
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o el=%%errorlevel%%)
+echo -- %~1
+cmd /d /c o1660.cmd
+goto :eof
+
+:exit1659
+exit /b %1

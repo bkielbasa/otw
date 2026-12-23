@@ -314,8 +314,22 @@ impl Cmd<'_> {
         let called = core::mem::replace(&mut self.calling, false);
         if let Some(program) = self.find_program(&name) {
             if is_batch(&program) {
+                // `call b.cmd/x y` (the name cut at its `/`) runs b.cmd and
+                // returns, but the batch file (or `call :label`) that called
+                // it ends after this line, as one started without `call`
+                // (its setlocal undone, the caller's caller going on); the
+                // rest of the line and a `for`'s other rounds still run
+                // (pipe1621.cmd round 5, call-slash, run 51343220558).
+                // Two such calls in a line (a `for`'s two rounds) end two
+                // files: the caller and the one that called it.
+                let cut = called && rest.starts_with('/') && !self.frames.is_empty();
                 let called = called || self.frames.is_empty();
                 let code = self.run_batch_file(&program, word, rest, io, called)?;
+                if cut {
+                    if let Some(frame) = self.frames.last_mut() {
+                        frame.ends += 1;
+                    }
+                }
                 return Ok(Outcome::Done(code));
             }
             // The word, one blank, then the rest as typed: `cmd /c x`

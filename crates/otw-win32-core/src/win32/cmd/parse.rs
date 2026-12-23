@@ -340,6 +340,29 @@ impl Parser {
                 _ => break,
             }
         }
+        // Redirections before a block are the block's: `> f (echo a& echo
+        // b)` writes both lines to f (pipe1621.cmd round 5, run
+        // 51343220558: its batch files are made so).
+        let save = self.pos;
+        let mut leading = Vec::new();
+        while let Some(fd) = self.next_redirect() {
+            leading.push(self.redirect(fd)?);
+        }
+        if !leading.is_empty() {
+            self.skip_blanks();
+            if self.peek() == Some('(') {
+                let mut block = self.block()?;
+                if let Node::Block(_, redirects) = &mut block {
+                    leading.append(redirects);
+                    *redirects = leading;
+                }
+                if quiet {
+                    mark_quiet(&mut block);
+                }
+                return Ok(block);
+            }
+            self.pos = save;
+        }
         let Some(c) = self.peek() else { return Ok(Node::Nothing) };
         match c {
             // `@(...)`: the block is not echoed (its first command is

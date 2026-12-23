@@ -29,6 +29,10 @@ pub(super) struct Frame {
     /// How many `setlocal`s were in force when it started: the ones it
     /// leaves open end with it.
     pub locals: usize,
+    /// How many batch files end after the line running now, this one
+    /// first: it called batch files by names cut at a `/` (exec.rs,
+    /// #1660).
+    pub ends: usize,
 }
 
 /// The lines of a batch file.
@@ -71,8 +75,10 @@ impl Cmd<'_> {
         words.extend(split_words(args));
         // `%*` without the blanks after it either: `call b1656/x y ` gives
         // `/x y` (pipe1621.cmd round 4, slash-word-call, #1656).
-        let args_text = args.trim_start_matches(is_delimiter).trim_end_matches([' ', '\t']).to_string();
-        Frame { path: path.to_string(), lines, pos: 0, args: words, args_text, locals: self.locals.len() }
+        // A `,` before them stays: `call c.cmd,x y` gives `,x y` (round 5,
+        // call-slash, #1660).
+        let args_text = args.trim_start_matches([' ', '\t']).trim_end_matches([' ', '\t']).to_string();
+        Frame { path: path.to_string(), lines, pos: 0, args: words, args_text, locals: self.locals.len(), ends: 0 }
     }
 
     fn run_frame(&mut self, frame: Frame, io: Io) -> Run {
@@ -81,6 +87,10 @@ impl Cmd<'_> {
         self.frames.push(frame);
         let result = self.batch_loop(io);
         if let Some(frame) = self.frames.pop() {
+            // The ends left over are its callers'.
+            if let Some(caller) = self.frames.last_mut() {
+                caller.ends += frame.ends.saturating_sub(1);
+            }
             while self.locals.len() > frame.locals {
                 if let Some(saved) = self.locals.pop() {
                     self.restore(saved);
@@ -156,6 +166,9 @@ impl Cmd<'_> {
                 self.echo_command(&node, io, false);
             }
             match self.run_node(&node, io) {
+                // A batch file called by a name cut at its `/` ends this
+                // one after the line (exec.rs, #1660).
+                Ok(_) if self.frames.last().is_some_and(|frame| frame.ends > 0) => return Ok(self.errorlevel),
                 Ok(_) => {}
                 Err(Flow::Goto(label)) => {
                     if !self.goto(&label, io) {

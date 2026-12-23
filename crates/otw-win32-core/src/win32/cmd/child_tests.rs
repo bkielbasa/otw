@@ -562,3 +562,80 @@ set | findstr /b \"=\"";
     assert_eq!(expected.pop(), Some("[00000007] []"));
     assert_eq!(printed, expected);
 }
+
+/// pipe1621.cmd round 5's batch files (run 51343220558).
+const R1660: &str = "> c1660.cmd (echo @echo c [%%0] [%%1] [%%*]& echo @echo c-second)
+> d1660.bat (echo @echo d [%%0] [%%1] [%%*]& echo @echo d-second)
+> e1660.cmd echo @exit /b 5
+if not exist s1660 md s1660
+> s1660\\c1660.cmd echo @echo s [%%0] [%%1]
+";
+
+#[test]
+fn a_batch_file_called_by_a_name_cut_at_a_slash_ends_its_caller() {
+    // #1660, call-slash: `call c1660.cmd/x y` runs c1660.cmd and comes
+    // back, but the file (or `call :label`) that called it ends after the
+    // line: the rest of the line and a for's rounds run, its setlocal is
+    // undone, its caller goes on, the callee's exit code stays.
+    let mut host = MemoryHost::new();
+    let mut text = String::from(R1660);
+    text.push_str("echo == call-slash\n");
+    for case in [
+        "call c1660.cmd/x y",
+        "call c1660/x y",
+        "call d1660.bat/x y",
+        "call d1660/x y",
+        "call .\\c1660.cmd/x y",
+        "call s1660\\c1660/x",
+        "call c1660.cmd/",
+        "call c1660.cmd /x y",
+        "call c1660.cmd,x y",
+        "c1660.cmd/x y",
+        "c1660.cmd /x y",
+        "call e1660/x",
+        "call echo/x",
+        "call findstr/b @exit e1660.cmd",
+    ] {
+        text.push_str(&format!("call :w1660 \"{case}\"\n"));
+    }
+    text.push_str(
+        "> w1660.cmd (echo @call \"c1660.cmd\"/x y& echo @echo after-w)
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o el=%%errorlevel%%)
+echo -- quoted
+cmd /d /c o1660.cmd
+> w1660.cmd (echo @setlocal& echo @set V1660=in& echo @call c1660/x& echo @echo after-w)
+> o1660.cmd (echo @set V1660=out& echo @call w1660.cmd& echo @echo back-o V=%%V1660%%)
+echo -- setlocal
+cmd /d /c o1660.cmd
+> w1660.cmd (echo @call :sub& echo @echo after-sub& echo @goto :eof& echo :sub& echo @call c1660/x& echo @echo after-in-sub)
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o)
+echo -- label
+cmd /d /c o1660.cmd
+> w1660.cmd (echo @call c1660/x& echo @echo after-w)
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o& echo @call w1660.cmd& echo @echo back-o2)
+echo -- twice
+cmd /d /c o1660.cmd
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o)
+> p1660.cmd (echo @call o1660.cmd& echo @echo back-p)
+echo -- nested
+cmd /d /c p1660.cmd
+> w1660.cmd (echo @for %%%%i in (1 2^) do @call c1660/x%%%%i& echo @echo after-w)
+echo -- for
+cmd /d /c o1660.cmd
+> w1660.cmd (echo @call c1660/x ^& echo same-line& echo @echo after-w)
+echo -- same-line
+cmd /d /c o1660.cmd
+goto :eof
+
+:w1660
+> w1660.cmd (echo @%~1& echo @echo after-w el=%%errorlevel%%)
+> o1660.cmd (echo @call w1660.cmd& echo @echo back-o el=%%errorlevel%%)
+echo -- %~1
+cmd /d /c o1660.cmd
+goto :eof",
+    );
+    let printed = batch_in_run(&mut host, &text);
+    let mut expected = vec!["== call-slash"];
+    expected.extend(windows("call-slash"));
+    assert_eq!(printed, expected);
+}
