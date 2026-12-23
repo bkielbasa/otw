@@ -48,6 +48,20 @@ pub(super) fn fault_pc(uc: &Unicorn<'_, ()>) -> u64 {
     uc.pc_read().unwrap_or(0)
 }
 
+/// EXCEPTION_SINGLE_STEP: the trap flag's step done, EIP after it.
+pub(super) const STATUS_SINGLE_STEP: u32 = 0x8000_0004;
+
+/// The exception a CPU interrupt Unicorn reports is raised as: #DE's
+/// divide by zero, #DB's single step (the trap flag on); None for the
+/// others (a fatal error).
+pub(super) fn interrupt_exception(intno: u32) -> Option<u32> {
+    match intno {
+        0 => Some(crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO),
+        1 => Some(STATUS_SINGLE_STEP),
+        _ => None,
+    }
+}
+
 /// A 64-bit fault's frame below the faulting one: the return address (the
 /// faulting instruction), the EXCEPTION_RECORD and the CONTEXT, all with
 /// the fault's full address, and where each is.
@@ -90,6 +104,14 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
             None => return false,
         }
     };
+    // The dispatcher runs without the trap flag, and the context says it
+    // was off, as Windows reports a single step (`rtl1445.c` round 3,
+    // #1562). (Unicorn leaves it on where a CPU's delivery clears it.)
+    if let Ok(eflags) = uc.reg_read(Reg::EFLAGS) {
+        if eflags & u64::from(memory::EFLAGS_TF) != 0 {
+            let _ = uc.reg_write(Reg::EFLAGS, eflags & !u64::from(memory::EFLAGS_TF));
+        }
+    }
     {
         let rsp = stack_pointer(uc);
         let mut ret = [0u8; 8];

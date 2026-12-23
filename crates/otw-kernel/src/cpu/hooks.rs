@@ -649,13 +649,11 @@ pub(super) fn install_hooks<'a>(
     uc.add_intr_hook(move |uc, intno| {
         let _entry = HookEntry::new(uc, &intr_state, &intr_lock);
         let pc = fault_pc(uc);
-        if intno == 0 {
-            intr_state.borrow_mut().fault = Some(Fault {
-                code: crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO,
-                pc,
-                params: [0, 0],
-                param_count: 0,
-            });
+        // #DE, and #DB: the trap flag's single step (a context NtContinue
+        // or a handler went on at, popf), EIP after the instruction, as
+        // EXCEPTION_SINGLE_STEP (#1562).
+        if let Some(code) = interrupt_exception(intno) {
+            intr_state.borrow_mut().fault = Some(Fault { code, pc, params: [0, 0], param_count: 0 });
             if deliver_fault(uc, &intr_state) {
                 return;
             }

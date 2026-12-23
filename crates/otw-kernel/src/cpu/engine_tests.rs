@@ -159,6 +159,38 @@ fn every_divide_error_is_interrupt_0() {
 /// was installed, and for every page code may run in: OTW has a fault
 /// hook over the whole address space and, DEP off, maps memory for
 /// every use. 7-Zip's LZMA decoder in Firefox's installer crawled so.
+/// #1562: the trap flag a resume sets (NtContinue, a handler's continue)
+/// makes Unicorn stop after one instruction with interrupt 1, EIP after
+/// it, raised as EXCEPTION_SINGLE_STEP; the delivery clears the flag, so
+/// the code after runs on as the handler left it (`rtl1445.c` round 3,
+/// r3_step_ntc: steps after +1 and +6).
+#[test]
+fn the_trap_flag_stops_after_one_instruction_with_interrupt_1() {
+    let mut uc = engine32(false);
+    // nop; mov eax, 1; add eax, eax; nop
+    let code = [0x90, 0xB8, 1, 0, 0, 0, 0x01, 0xC0, 0x90];
+    uc.mem_write(0x1000, &code).unwrap();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let noted = seen.clone();
+    uc.add_intr_hook(move |uc, intno| {
+        noted.borrow_mut().push((intno, fault_pc(uc), interrupt_exception(intno)));
+        // The handler keeps the flag for the first step only.
+        if noted.borrow().len() > 1 {
+            let eflags = uc.reg_read(Reg::EFLAGS).unwrap();
+            uc.reg_write(Reg::EFLAGS, eflags & !u64::from(memory::EFLAGS_TF)).unwrap();
+        }
+    })
+    .unwrap();
+    let eflags = uc.reg_read(Reg::EFLAGS).unwrap();
+    uc.reg_write(Reg::EFLAGS, eflags | u64::from(memory::EFLAGS_TF)).unwrap();
+    uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
+    let step = Some(STATUS_SINGLE_STEP);
+    assert_eq!(*seen.borrow(), [(1, 0x1001, step), (1, 0x1006, step)]);
+    assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 2);
+    assert_eq!(interrupt_exception(0), Some(crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO));
+    assert_eq!(interrupt_exception(3), None);
+}
+
 #[test]
 fn stores_to_a_page_without_code_take_the_fast_path() {
     for dep in [false, true] {

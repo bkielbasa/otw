@@ -302,7 +302,7 @@ pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
         let thread = s.running.last().copied().unwrap_or_else(|| s.process.first_thread());
         eprintln!("[thread] {thread} left its callback levels {:x?} at sp {sp:#x} (#459): they end, the call at {thunk:#x} is made again", s.levels);
     }
-    s.resume = Some(memory::Resume { eip: thunk as u32, esp: sp as u32, ebp: full.arm64_x[29] as u32, regs: None });
+    s.resume = Some(memory::Resume { eip: thunk as u32, esp: sp as u32, ebp: full.arm64_x[29] as u32, regs: None, eflags: None });
     s.resume_full = Some(full);
     drop(s);
     // Finish just this level, as for a resume that belongs further out.

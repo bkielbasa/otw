@@ -64,7 +64,7 @@ fn raise_exception(memory: &mut dyn GuestMemory, record: u32) -> ApiOutcome {
         return eh::raise(memory, STATUS_ACCESS_VIOLATION, 0, &[0, record], 1);
     };
     let at = RaisedAt { eip: back, esp: registers.esp + 8, eax: registers.eax };
-    let context = eh::context_at(&registers, at);
+    let context = eh::context_at(&registers, at, eh::thread_eflags(memory));
     eh::deliver(memory, &bytes, &context, registers.esp, 1)
 }
 
@@ -155,7 +155,8 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, given: u3
         bytes[12..16].copy_from_slice(&back.to_le_bytes());
         let _ = memory.write_bytes(own, &bytes);
     }
-    let _ = memory.write_bytes(context, &eh::context_at(&registers, at));
+    let eflags = eh::thread_eflags(memory);
+    let _ = memory.write_bytes(context, &eh::context_at(&registers, at, eflags));
     let outcome = match eh::unwind(memory, target, record, context) {
         eh::Unwound::Reached => {
             let shared = ctx.shared.borrow_mut();
@@ -181,3 +182,7 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, given: u3
 #[cfg(test)]
 #[path = "seh32_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "seh32_step_tests.rs"]
+mod step_tests;

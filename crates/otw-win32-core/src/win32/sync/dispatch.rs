@@ -364,6 +364,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         ebp: 0,
                         eip: thunk,
                         regs: Some([0, 0, 0, start, 0, 0]),
+                        eflags: None,
                     });
                 }
                 return ok(0);
@@ -400,6 +401,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ebp: 0,
                 eip: start,
                 regs,
+                eflags: None,
             });
             ok(0)
         }

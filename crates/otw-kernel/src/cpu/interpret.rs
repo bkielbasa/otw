@@ -298,6 +298,11 @@ fn store(uc: &mut Unicorn<'_, ()>, cpu: &Cpu) {
     let _ = uc.reg_write(if long { Reg::RIP } else { Reg::EIP }, cpu.rip & width);
 }
 
+/// The trap flag is on: the next instruction is single-stepped.
+fn stepping(cpu: &Cpu) -> bool {
+    cpu.eflags & crate::memory::EFLAGS_TF != 0
+}
+
 /// Where a trap the interpreter stopped after began (traps leave EIP
 /// after the instruction; Unicorn runs it again).
 fn trap_start(uc: &Unicorn<'_, ()>, exit: Exit, eip: u64) -> Option<u64> {
@@ -354,7 +359,9 @@ pub(super) fn run_guest(
         let stopped = {
             let mut memory = Guest::new(uc, space.clone());
             loop {
-                if cpu.rip == until || interpreter.hooked(cpu.rip) || !interpreter.tick() {
+                // (An instruction under the trap flag runs in Unicorn,
+                // whose single step raises EXCEPTION_SINGLE_STEP, #1562.)
+                if cpu.rip == until || interpreter.hooked(cpu.rip) || stepping(&cpu) || !interpreter.tick() {
                     break None;
                 }
                 steps += 1;
@@ -373,7 +380,7 @@ pub(super) fn run_guest(
             }
         }
         store(uc, &cpu);
-        if cpu.rip == until || (stopped.is_none() && !interpreter.hooked(cpu.rip)) {
+        if cpu.rip == until || (stopped.is_none() && !interpreter.hooked(cpu.rip) && !stepping(&cpu)) {
             // At the end, its time slice over, or stopped by another
             // thread.
             return Some(Ok(()));

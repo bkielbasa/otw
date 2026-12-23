@@ -590,7 +590,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let registers = memory.registers()?;
             if memory.is_arm64() {
                 // X0, X1; the return address stays in LR.
-                memory.request_resume(crate::win32::Resume { esp: registers.esp, ebp: 0, eip: main, regs: Some([argc, 0, argv, 0, 0, 0]) });
+                memory.request_resume(crate::win32::Resume { esp: registers.esp, ebp: 0, eip: main, regs: Some([argc, 0, argv, 0, 0, 0]), eflags: None });
             } else if ptr64 {
                 let mut full = memory.full_registers()?;
                 full.rip = u64::from(main);
@@ -607,7 +607,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let _ = memory.write_u32(esp, ret);
                 let _ = memory.write_u32(esp + 4, argc);
                 let _ = memory.write_u32(esp + 8, argv);
-                memory.request_resume(crate::win32::Resume { esp, ebp: registers.ebp, eip: main, regs: None });
+                memory.request_resume(crate::win32::Resume { esp, ebp: registers.ebp, eip: main, regs: None, eflags: None });
             }
             0
         }

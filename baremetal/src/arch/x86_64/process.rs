@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use otw_vm::kernel::abi32::{self, exception_name};
 use otw_vm::kernel::abi64;
 use otw_vm::kernel::eh;
-use otw_vm::kernel::memory::{ApiOutcome, FullRegisters, Registers, Resume};
+use otw_vm::kernel::memory::{self, ApiOutcome, FullRegisters, Registers, Resume};
 use otw_vm::kernel::pe::PeImage;
 
 use crate::arch::{self, write_msr};
@@ -245,6 +245,7 @@ impl ArchProcess for Arch {
             esp: regs.rsp as u32,
             ebp: regs.rbp as u32,
             regs: Some([regs.rax, regs.rbx, regs.rcx, regs.rdx, regs.rsi, regs.rdi].map(|r| r as u32)),
+            eflags: None,
         }
     }
 
@@ -311,6 +312,7 @@ impl ArchProcess for Arch {
             esp: registers.gpr[4] as u32,
             ebp: registers.gpr[5] as u32,
             regs: None,
+            eflags: None,
         }
     }
 
@@ -325,6 +327,9 @@ impl ArchProcess for Arch {
                     regs.rdx = edx as u64;
                     regs.rsi = esi as u64;
                     regs.rdi = edi as u64;
+                }
+                if let Some(eflags) = resume.eflags {
+                    regs.rflags = memory::merge_eflags(regs.rflags as u32, eflags, memory::USER_EFLAGS_32) as u64;
                 }
                 regs.rsp = resume.esp as u64;
                 regs.rbp = resume.ebp as u64;
@@ -372,8 +377,9 @@ fn set_full_registers(regs: &mut UserRegs, full: &FullRegisters, with_rip: bool)
     regs.r15 = g[15];
     if with_rip {
         regs.rip = full.rip;
-        // Arithmetic flags from the context; interrupts stay on.
-        regs.rflags = (full.eflags & 0xCD5) | 0x202;
+        // The flags an x64 context sets on Windows (the arithmetic ones,
+        // DF, TF and ID, #1562); interrupts stay on.
+        regs.rflags = (full.eflags & memory::USER_EFLAGS_64 as u64) | 0x202;
     }
     // Only MXCSR's defined bits: a reserved one set by the program
     // (NtContinue, SetThreadContext) would make the kernel's fxrstor fault.
@@ -462,6 +468,10 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
         return UserStep::Ended;
     }
     let (code, params) = abi32::exception_for(vector, regs.error, regs.fault_address);
+    // The trap flag's single step (#DB after the instruction): the
+    // dispatcher runs without it, and the context says it was off, as on
+    // Windows (`rtl1445.c` round 3, #1562).
+    regs.rflags &= !(memory::EFLAGS_TF as u64);
     // A breakpoint reports the int3 itself.
     let at = if vector == 3 { regs.rip - 1 } else { regs.rip };
     log!("OTW kernel: {} at {at:#x} ({:#x})", exception_name(vector), regs.fault_address);

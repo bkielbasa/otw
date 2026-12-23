@@ -91,7 +91,13 @@ pub(super) fn write_full(uc: &mut Unicorn<'_, ()>, full: &memory::FullRegisters)
 pub(super) fn apply_resume_full(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, resume: &memory::Resume) -> Result<(), uc_error> {
     let full = state.borrow_mut().resume_full.take();
     match full {
-        Some(full) => write_full(uc, &full),
+        // The flags a context sets on Windows (an x64 one's: not NT or
+        // AC; #1562), the others as they are.
+        Some(mut full) => {
+            let current = uc.reg_read(Reg::EFLAGS).unwrap_or(0x202) as u32;
+            full.eflags = memory::merge_eflags(current, full.eflags as u32, memory::USER_EFLAGS_64).into();
+            write_full(uc, &full)
+        }
         None => apply_resume(uc, resume),
     }
 }
@@ -107,6 +113,13 @@ fn apply_resume(uc: &mut Unicorn<'_, ()>, resume: &memory::Resume) -> Result<(),
             (Reg::EDI, edi),
         ] {
             uc.reg_write(register, value as u64)?;
+        }
+    }
+    if let Some(eflags) = resume.eflags {
+        let current = uc.reg_read(Reg::EFLAGS)? as u32;
+        let merged = memory::merge_eflags(current, eflags, memory::USER_EFLAGS_32);
+        if merged != current {
+            uc.reg_write(Reg::EFLAGS, merged as u64)?;
         }
     }
     uc.reg_write(Reg::ESP, resume.esp as u64)?;

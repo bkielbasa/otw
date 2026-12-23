@@ -103,7 +103,7 @@ pub fn enter(memory: &mut dyn GuestMemory, start: Start, function: u64, args: &[
         for (i, &value) in args.iter().enumerate().take(8) {
             let _ = memory.write_u32(esp + 4 + 4 * i as u32, value as u32);
         }
-        memory.request_resume(crate::win32::Resume { esp, ebp: 0, eip: function as u32, regs: None });
+        memory.request_resume(crate::win32::Resume { esp, ebp: 0, eip: function as u32, regs: None, eflags: None });
     }
     true
 }
@@ -142,6 +142,7 @@ pub fn finish(memory: &mut dyn GuestMemory, start: Start, code: u32) {
             ebp: 0,
             eip: start.end as u32,
             regs: Some([code, 0, 0, 0, 0, 0]),
+            eflags: None,
         });
     }
 }
@@ -323,7 +324,7 @@ mod tests {
         memory.returned(1);
         assert_eq!(returned(&mut memory), 1);
         finish(&mut memory, start, 0);
-        assert_eq!(memory.resumed, Some(crate::win32::Resume { eip: 0x7000_0010, esp: 0x1000_fff4, ebp: 0, regs: Some([0; 6]) }));
+        assert_eq!(memory.resumed, Some(crate::win32::Resume { eip: 0x7000_0010, esp: 0x1000_fff4, ebp: 0, regs: Some([0; 6]), eflags: None }));
     }
 
     #[test]

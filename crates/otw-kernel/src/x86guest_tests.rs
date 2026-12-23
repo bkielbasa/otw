@@ -577,7 +577,8 @@ fn a_thread_s_registers_are_the_interpreter_s_own_x86_or_x64_ones() {
         given.eflags = 0xFFFF_FFFF;
         crate::x86guest::set_cpu_registers(&mut again, &given, true);
         assert_eq!(again.gpr[reg::EBX], 0xFFFF_FFFF_1234_5678 & mask);
-        assert_eq!((again.rip, again.eflags), (full.rip, 0xCD5 | 0x202));
+        // (The arithmetic flags, TF, DF and ID, #1562.)
+        assert_eq!((again.rip, again.eflags), (full.rip, 0x20_0DD5 | 0x202));
         assert_eq!((again.ext.mxcsr, again.ext.xmm[3]), (0x1FA0, cpu.ext.xmm[3]));
         let mut kept = Cpu::new();
         kept.rip = 0x40_1000;

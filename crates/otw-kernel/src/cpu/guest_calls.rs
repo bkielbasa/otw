@@ -43,7 +43,7 @@ pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     let resume = if x64 {
         let mut full = read_full(uc);
         full.rip = thunk;
-        let resume = memory::Resume { eip: thunk as u32, esp: full.gpr[4] as u32, ebp: full.gpr[5] as u32, regs: None };
+        let resume = memory::Resume { eip: thunk as u32, esp: full.gpr[4] as u32, ebp: full.gpr[5] as u32, regs: None, eflags: None };
         state.borrow_mut().resume_full = Some(full);
         resume
     } else {
@@ -53,6 +53,7 @@ pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
             esp: sp,
             ebp: reg(Reg::EBP),
             regs: Some([reg(Reg::EAX), reg(Reg::EBX), reg(Reg::ECX), reg(Reg::EDX), reg(Reg::ESI), reg(Reg::EDI)]),
+            eflags: None,
         }
     };
     {
@@ -82,7 +83,7 @@ pub(super) fn resume_belongs_here(state: &RunState<'_>, resume: &memory::Resume)
 pub(super) fn left_callback64(uc: &Unicorn<'_, ()>, rsp: u32) -> Option<(memory::Resume, Option<memory::FullRegisters>)> {
     let full = read_full(uc);
     (full.gpr[4] > rsp as u64).then(|| {
-        let resume = memory::Resume { eip: SENTINEL_BASE, esp: full.gpr[4] as u32, ebp: full.gpr[5] as u32, regs: None };
+        let resume = memory::Resume { eip: SENTINEL_BASE, esp: full.gpr[4] as u32, ebp: full.gpr[5] as u32, regs: None, eflags: None };
         (resume, Some(full))
     })
 }
@@ -140,6 +141,7 @@ pub(super) fn left_callback(uc: &Unicorn<'_, ()>, esp: u32) -> Option<memory::Re
         esp: now,
         ebp: reg(Reg::EBP),
         regs: Some([reg(Reg::EAX), reg(Reg::EBX), reg(Reg::ECX), reg(Reg::EDX), reg(Reg::ESI), reg(Reg::EDI)]),
+        eflags: None,
     })
 }
 

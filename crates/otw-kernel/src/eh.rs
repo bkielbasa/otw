@@ -258,17 +258,20 @@ pub fn raise_at(
         put(20 + index * 4, *value);
     }
     let registers = memory.registers().unwrap_or_default();
-    let context = context_at(&registers, at);
+    let context = context_at(&registers, at, thread_eflags(memory));
     deliver(memory, &record, &context, registers.esp, arg_count)
 }
 
 /// A CONTEXT (CONTEXT_FULL, its integer and control registers) of the
-/// thread at a call into the system, as it goes on at `at`.
-pub fn context_at(registers: &crate::memory::Registers, at: RaisedAt) -> Vec<u8> {
+/// thread at a call into the system, as it goes on at `at`, with its
+/// `eflags` ([`thread_eflags`]): a handler continuing it gives the thread
+/// back the flags it had.
+pub fn context_at(registers: &crate::memory::Registers, at: RaisedAt, eflags: u32) -> Vec<u8> {
     let mut context = vec![0u8; CONTEXT_SIZE as usize];
     let mut put = |offset: u32, value: u32| context[offset as usize..offset as usize + 4].copy_from_slice(&value.to_le_bytes());
     put(0, 0x0001_0007); // CONTEXT_FULL
     for (offset, value) in [
+        (CTX_EFLAGS, eflags),
         (CTX_EDI, registers.edi),
         (CTX_ESI, registers.esi),
         (CTX_EBX, registers.ebx),
@@ -282,6 +285,11 @@ pub fn context_at(registers: &crate::memory::Registers, at: RaisedAt) -> Vec<u8>
         put(offset, value);
     }
     context
+}
+
+/// The running thread's EFlags (0x202 when the runner cannot say).
+pub fn thread_eflags(memory: &mut dyn GuestMemory) -> u32 {
+    memory.full_registers().map_or(0x202, |full| full.eflags as u32)
 }
 
 /// The thread goes on in the dispatcher with a copy of `record`
@@ -317,6 +325,7 @@ pub fn deliver(memory: &mut dyn GuestMemory, record: &[u8], context: &[u8], belo
         esp: base,
         ebp: registers.ebp,
         regs: None,
+        eflags: None,
     });
     ApiOutcome::new(0, arg_count)
 }
@@ -341,10 +350,9 @@ pub fn chain_readable(memory: &mut dyn GuestMemory, record: u32) -> bool {
 }
 
 /// NtContinue in a 32-bit process: the thread goes on at the CONTEXT at
-/// `context`: its instruction, stack and frame pointers, and its integer
-/// registers when its ContextFlags have CONTEXT_INTEGER (the others as
-/// they are), as on Windows (`rtl1445.c`, #1445). (EFlags are not set: a
-/// 32-bit resume does not carry them.)
+/// `context`: its instruction, stack and frame pointers and EFlags, and
+/// its integer registers when its ContextFlags have CONTEXT_INTEGER (the
+/// others as they are), as on Windows (`rtl1445.c`, #1445, #1562).
 pub fn continue_at(memory: &mut dyn GuestMemory, context: u32) -> ApiOutcome {
     let mut resume = resume_from_context(memory, context);
     if rd(memory, context) & 0x2 == 0 {
@@ -357,7 +365,12 @@ pub fn continue_at(memory: &mut dyn GuestMemory, context: u32) -> ApiOutcome {
     ApiOutcome::new(0, 2)
 }
 
+/// Where the CONTEXT at `context` goes on: with CONTEXT_CONTROL in its
+/// ContextFlags its EFlags too, the bits a program may set
+/// ([`crate::memory::USER_EFLAGS_32`]; the trap flag among them: one
+/// instruction, then EXCEPTION_SINGLE_STEP, #1562).
 pub fn resume_from_context(memory: &mut dyn GuestMemory, context: u32) -> Resume {
+    let control = rd(memory, context) & CONTEXT_CONTROL != 0;
     Resume {
         eip: rd(memory, context + CTX_EIP),
         esp: rd(memory, context + CTX_ESP),
@@ -370,8 +383,12 @@ pub fn resume_from_context(memory: &mut dyn GuestMemory, context: u32) -> Resume
             rd(memory, context + CTX_ESI),
             rd(memory, context + CTX_EDI),
         ]),
+        eflags: control.then(|| rd(memory, context + CTX_EFLAGS)),
     }
 }
+
+/// CONTEXT_CONTROL's bit of ContextFlags (with CONTEXT_i386's or not).
+pub const CONTEXT_CONTROL: u32 = 0x1;
 
 /// What a process's exception dispatch calls besides its frame handlers:
 /// NTDLL's lists (AddVectoredExceptionHandler's and
@@ -563,8 +580,39 @@ pub fn dispatcher_reporting(
             if !filter_took {
                 crashed(memory);
             }
+            if let Some(outcome) = unwind_before_exit(memory, record, context) {
+                return outcome;
+            }
             terminate(code)
         }
+    }
+}
+
+/// The top-level filter had its say (EXCEPTION_EXECUTE_HANDLER, or
+/// kernel32's own filter deciding so with none set): as the `__except`
+/// around the thread's start does on Windows, every frame of the chain is
+/// unwound (RtlUnwind to that frame: each handler called with a
+/// STATUS_UNWIND record of NTDLL's, flags EXCEPTION_UNWINDING, no
+/// parameters), so `__finally` blocks and the destructors of C++ frames
+/// run before the process ends with the exception's code (`rtl1445.c`,
+/// the frames' lines after each `uef:` one, and round 3's r3_uef and
+/// r3_uef_default, #1561). The record is written over the exception's
+/// own (the filter is done with it). None when the walk reached the end;
+/// otherwise how the thread goes on: a handler answering wrongly gets
+/// STATUS_INVALID_DISPOSITION raised (chaining the unwind's record, a
+/// round further down the stack: Windows' process goes on so until its
+/// stack is used up), or a handler took over.
+fn unwind_before_exit(memory: &mut dyn GuestMemory, record: u32, context: u32) -> Option<ApiOutcome> {
+    let dispatcher = memory.exception_dispatcher()?;
+    let mut bytes = vec![0u8; RECORD_SIZE as usize];
+    bytes[..4].copy_from_slice(&STATUS_UNWIND.to_le_bytes());
+    bytes[12..16].copy_from_slice(&dispatcher.to_le_bytes());
+    memory.write_bytes(record, &bytes)?;
+    // (The start frame is the chain's end: the target no frame is.)
+    match unwind(memory, u32::MAX, record, context) {
+        Unwound::Reached | Unwound::End => None,
+        Unwound::Raise(status) => Some(raise_status(memory, status, record, context)),
+        Unwound::Stopped => Some(ApiOutcome::new(0, 2)),
     }
 }
 
@@ -635,7 +683,7 @@ pub fn raise_status(memory: &mut dyn GuestMemory, code: u32, record: u32, contex
     if trace() {
         eprintln!("[eh] {code:#010x} raised about {:#010x} at esp {base:#010x}", rd(memory, record));
     }
-    memory.request_resume(Resume { eip: dispatcher, esp: base, ebp: registers.ebp, regs: None });
+    memory.request_resume(Resume { eip: dispatcher, esp: base, ebp: registers.ebp, regs: None, eflags: None });
     ApiOutcome::new(0, 2)
 }
 
@@ -904,7 +952,7 @@ mod tests {
             let head = rd(self, TIB_BASE);
             let next = rd(self, head);
             wr(self, TIB_BASE, next);
-            self.resume = Some(Resume { eip: 0x0040_5000, esp: frame - 0x20, ebp: frame + 12, regs: None });
+            self.resume = Some(Resume { eip: 0x0040_5000, esp: frame - 0x20, ebp: frame + 12, regs: None, eflags: None });
         }
     }
 
@@ -1154,7 +1202,8 @@ mod tests {
         let mut thread = Thread::new(&[(frame, PASSES)]);
         wr(&mut thread, RECORD, STATUS_ACCESS_VIOLATION);
         let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[], &[LOOKS_TOO], EXECUTES));
-        assert_eq!(called(&thread), [(PASSES, frame), (EXECUTES, 0)]);
+        // (Then the frame is unwound before the process ends, #1561.)
+        assert_eq!(called(&thread), [(PASSES, frame), (EXECUTES, 0), (PASSES, frame)]);
         assert_eq!(outcome.exit_code, Some(STATUS_ACCESS_VIOLATION));
     }
 
@@ -1164,7 +1213,10 @@ mod tests {
         let mut thread = Thread::new(&[(frame, PASSES)]);
         wr(&mut thread, RECORD, STATUS_INTEGER_DIVIDE_BY_ZERO);
         let outcome = dispatcher(&mut thread, RECORD, CONTEXT);
-        assert_eq!(called(&thread), [(PASSES, frame)]);
+        // Asked, then unwound before the process ends (#1561).
+        assert_eq!(called(&thread), [(PASSES, frame), (PASSES, frame)]);
+        assert_eq!(rd(&mut thread, RECORD), STATUS_UNWIND, "the unwind's record");
+        assert_eq!(rd(&mut thread, RECORD + 4), EH_UNWINDING);
         assert_eq!(outcome.exit_code, Some(STATUS_INTEGER_DIVIDE_BY_ZERO));
     }
 }

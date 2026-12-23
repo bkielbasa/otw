@@ -343,6 +343,7 @@ impl ArchProcess for Arch {
             esp: regs.sp as u32,
             ebp: regs.x[29] as u32,
             regs: None,
+            eflags: None,
         }
     }
 
@@ -444,6 +445,7 @@ impl ArchProcess for Arch {
             esp: registers.arm64_sp as u32,
             ebp: registers.arm64_x[29] as u32,
             regs: None,
+            eflags: None,
         }
     }
 

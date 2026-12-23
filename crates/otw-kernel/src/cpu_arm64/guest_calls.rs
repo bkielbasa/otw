@@ -158,7 +158,7 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
         if let Some(mut full) = left {
             full.arm64_pc = SENTINEL_BASE as u64;
             let mut state = run.borrow_mut();
-            state.resume = Some(memory::Resume { eip: SENTINEL_BASE, esp: full.arm64_sp as u32, ebp: full.arm64_x[29] as u32, regs: None });
+            state.resume = Some(memory::Resume { eip: SENTINEL_BASE, esp: full.arm64_sp as u32, ebp: full.arm64_x[29] as u32, regs: None, eflags: None });
             state.resume_full = Some(full);
             return None;
         }

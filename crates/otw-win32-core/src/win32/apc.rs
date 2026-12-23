@@ -358,7 +358,7 @@ fn way_back(memory: &mut dyn GuestMemory, value: u64, slots: usize) -> Option<(u
     let r = memory.registers()?;
     let eip = memory.read_u32(r.esp)?;
     let esp = r.esp + 4 + 4 * slots as u32;
-    let resume = Resume { eip, esp, ebp: r.ebp, regs: Some([value as u32, r.ebx, r.ecx, r.edx, r.esi, r.edi]) };
+    let resume = Resume { eip, esp, ebp: r.ebp, regs: Some([value as u32, r.ebx, r.ecx, r.edx, r.esi, r.edi]), eflags: None };
     Some((u64::from(r.esp), Back::Narrow(resume)))
 }
 

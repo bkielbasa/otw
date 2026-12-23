@@ -58,6 +58,9 @@ static DWORD answer_code; /* answer_exc only for this code (0: any) */
 static int nest_in;       /* frame whose first call raises a nested exception */
 static int nested_raised;
 
+static void round3_child(const char *c);
+
+#ifndef _WIN64
 static void where(const char *what, DWORD a, void *caller) {
     HMODULE m = NULL;
     char name[MAX_PATH], *base;
@@ -481,6 +484,7 @@ static void case_disp(const char *spec) {
     disp_level2(spec);
     pop_frame(&h1);
 }
+#endif
 
 static void child(const char *c) {
     HMODULE nt = GetModuleHandleA("ntdll.dll");
@@ -490,6 +494,8 @@ static void child(const char *c) {
     p_capture = (capture_t)GetProcAddress(nt, "RtlCaptureContext");
     p_unwind = (unwind_t)GetProcAddress(nt, "RtlUnwind");
     cname = c;
+    if (!strncmp(c, "r3_", 3)) { round3_child(c); return; }
+#ifndef _WIN64
     AddVectoredExceptionHandler(1, veh);
     AddVectoredContinueHandler(1, vch);
     SetUnhandledExceptionFilter(uef);
@@ -502,8 +508,186 @@ static void child(const char *c) {
     else if (!strcmp(c, "ntcontinue_int")) case_ntcontinue(CONTEXT_CONTROL | CONTEXT_INTEGER);
     else if (!strncmp(c, "unwind", 6)) case_unwind(c);
     else case_disp(c);
+#endif
     printf("%s end\n", cname);
 }
+
+/* ── round 3 (#1562, #1561), plain C, x86 and x64: EFlags through
+ * NtContinue (CONTEXT_CONTROL) and through a vectored handler's continue,
+ * the trap flag (set by NtContinue, by a handler's continue and by popf),
+ * and what follows the unhandled-exception filter's
+ * EXCEPTION_EXECUTE_HANDLER (__finally blocks).
+ *
+ *   r3_fl_HEX: NtContinue to LAND with EFlags HEX; prints
+ *     "landed eflags F" (pushf at LAND, raw) or "returned STATUS".
+ *   r3_veh_fl: ud2, the handler skips it and ORs 0xCD5|0x40000 in.
+ *   r3_step_ntc / r3_step_ud2 / r3_step_popf: TF set by NtContinue, by the
+ *     handler continuing past ud2, by popf; each single step prints
+ *     "step N: ..." (addr/ip as +offset in the code buffer); the handler
+ *     keeps TF for steps 1 and 2 and clears it at 3.
+ *   r3_uef / r3_uef_default: RaiseException in two nested __try/__finally,
+ *     a filter answering EXCEPTION_EXECUTE_HANDLER / no filter
+ *     (SEM_NOGPFAULTERRORBOX).
+ */
+static unsigned char *code3;
+static volatile LONG step_n;
+static DWORD veh_or;
+
+#define OFF3(a) ((DWORD_PTR)(a) >= (DWORD_PTR)code3 && (DWORD_PTR)(a) < (DWORD_PTR)code3 + 0x100 \
+                 ? (unsigned long)((DWORD_PTR)(a) - (DWORD_PTR)code3) : 0xFFFFFFFFul)
+#ifdef _WIN64
+#define IP3(c) ((c)->Rip)
+#define SP3(c) ((c)->Rsp)
+#else
+#define IP3(c) ((c)->Eip)
+#define SP3(c) ((c)->Esp)
+#endif
+
+static void __cdecl landing3(DWORD_PTR flags) {
+    __writeeflags(0x202);
+    printf("%s landed eflags 0x%lX steps %ld\n", cname, (unsigned long)flags, step_n);
+    fflush(stdout);
+    ExitProcess(0);
+}
+
+/* pushf; pop ax; then landing3(flags) as if called. */
+static size_t put_land(unsigned char *p) {
+    size_t n = 0;
+    DWORD_PTR to = (DWORD_PTR)landing3;
+    p[n++] = 0x9C;
+    p[n++] = 0x58;
+#ifdef _WIN64
+    p[n++] = 0x48; p[n++] = 0x89; p[n++] = 0xC1;  /* mov rcx, rax */
+    p[n++] = 0x48; p[n++] = 0xB8;                 /* mov rax, imm64 */
+#else
+    p[n++] = 0x50; p[n++] = 0x50;                 /* push eax (arg); push eax (return) */
+    p[n++] = 0xB8;                                /* mov eax, imm32 */
+#endif
+    memcpy(p + n, &to, sizeof to);
+    n += sizeof to;
+    p[n++] = 0xFF; p[n++] = 0xE0;                 /* jmp ax */
+    return n;
+}
+
+static LONG CALLBACK veh3(EXCEPTION_POINTERS *e) {
+    EXCEPTION_RECORD *r = e->ExceptionRecord;
+    CONTEXT *c = e->ContextRecord;
+    if (r->ExceptionCode == STATUS_ILLEGAL_INSTRUCTION) {
+        printf("%s veh: code 0x%08lX addr +0x%lX ip +0x%lX eflags 0x%lX\n", cname, r->ExceptionCode,
+               OFF3(r->ExceptionAddress), OFF3(IP3(c)), c->EFlags);
+        IP3(c) += 2;
+        c->EFlags |= veh_or;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (r->ExceptionCode == EXCEPTION_SINGLE_STEP) {
+        LONG n = ++step_n;
+        printf("%s step %ld: code 0x%08lX flags 0x%lX n %lu addr +0x%lX ip +0x%lX eflags 0x%lX cflags 0x%lX dr6 0x%lX\n",
+               cname, n, r->ExceptionCode, r->ExceptionFlags, r->NumberParameters, OFF3(r->ExceptionAddress),
+               OFF3(IP3(c)), c->EFlags, c->ContextFlags, (unsigned long)c->Dr6);
+        if (n > 10) ExitProcess(0x5555);
+        if (n < 3) c->EFlags |= 0x100;
+        else c->EFlags &= ~0x100;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    printf("%s veh: code 0x%08lX flags 0x%lX\n", cname, r->ExceptionCode, r->ExceptionFlags);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static LONG CALLBACK vch3(EXCEPTION_POINTERS *e) {
+    printf("%s vch: code 0x%08lX flags 0x%lX\n", cname, e->ExceptionRecord->ExceptionCode,
+           e->ExceptionRecord->ExceptionFlags);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static LONG WINAPI uef3(EXCEPTION_POINTERS *e) {
+    printf("%s uef: code 0x%08lX flags 0x%lX\n", cname, e->ExceptionRecord->ExceptionCode,
+           e->ExceptionRecord->ExceptionFlags);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static __declspec(align(16)) CONTEXT ctx3;
+
+static void continue3(DWORD eflags, size_t at) {
+    char room[64];
+    memset(&ctx3, 0, sizeof ctx3);
+    ctx3.ContextFlags = CONTEXT_FULL;
+    RtlCaptureContext(&ctx3);
+    ctx3.ContextFlags = CONTEXT_CONTROL;
+    IP3(&ctx3) = (DWORD_PTR)(code3 + at);
+    SP3(&ctx3) = ((((DWORD_PTR)room) - 0x1000) & ~(DWORD_PTR)15) - 8;
+    ctx3.EFlags = eflags;
+    g_status = (DWORD)p_ntcontinue(&ctx3, FALSE);
+    printf("%s returned 0x%08lX\n", cname, g_status);
+}
+
+static void uef_inner3(void) {
+    __try {
+        RaiseException(CODE + 2, 0, 0, NULL);
+        printf("%s raise returned\n", cname);
+    } __finally {
+        printf("%s inner finally abnormal %d\n", cname, AbnormalTermination());
+    }
+}
+
+static void case_uef3(void) {
+    __try {
+        uef_inner3();
+    } __finally {
+        printf("%s outer finally abnormal %d\n", cname, AbnormalTermination());
+    }
+}
+
+static void round3_child(const char *c) {
+    size_t n = 0;
+    code3 = (unsigned char *)VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    AddVectoredExceptionHandler(1, veh3);
+    AddVectoredContinueHandler(1, vch3);
+    if (!strncmp(c, "r3_fl_", 6)) {
+        put_land(code3);
+        continue3(strtoul(c + 6, NULL, 16), 0);
+    } else if (!strcmp(c, "r3_veh_fl")) {
+        code3[n++] = 0x0F; code3[n++] = 0x0B;          /* ud2 */
+        put_land(code3 + n);
+        veh_or = 0xCD5 | 0x40000;
+        ((void (*)(void))code3)();
+    } else if (!strcmp(c, "r3_step_ntc")) {
+        code3[n++] = 0x90;                                /* +0 nop */
+        code3[n++] = 0xB8; code3[n++] = 1; code3[n++] = 0; code3[n++] = 0; code3[n++] = 0; /* +1 mov eax, 1 */
+        code3[n++] = 0x01; code3[n++] = 0xC0;             /* +6 add eax, eax */
+        code3[n++] = 0x90;                                /* +8 nop */
+        put_land(code3 + n);                              /* +9 */
+        continue3(0x302, 0);
+    } else if (!strcmp(c, "r3_step_ud2")) {
+        code3[n++] = 0x0F; code3[n++] = 0x0B;             /* +0 ud2 */
+        code3[n++] = 0x90; code3[n++] = 0x90; code3[n++] = 0x90; code3[n++] = 0x90; /* +2..+5 nop */
+        put_land(code3 + n);                              /* +6 */
+        veh_or = 0x100;
+        ((void (*)(void))code3)();
+    } else if (!strcmp(c, "r3_step_popf")) {
+        code3[n++] = 0x9C;                                /* +0 pushf */
+        code3[n++] = 0x81; code3[n++] = 0x0C; code3[n++] = 0x24;
+        code3[n++] = 0x00; code3[n++] = 0x01; code3[n++] = 0x00; code3[n++] = 0x00; /* +1 or dword [sp], 0x100 */
+        code3[n++] = 0x9D;                                /* +8 popf */
+        code3[n++] = 0x90; code3[n++] = 0x90; code3[n++] = 0x90; code3[n++] = 0x90; /* +9..+0xC nop */
+        put_land(code3 + n);                              /* +0xD */
+        ((void (*)(void))code3)();
+    } else if (!strcmp(c, "r3_uef")) {
+        SetUnhandledExceptionFilter(uef3);
+        case_uef3();
+    } else if (!strcmp(c, "r3_uef_default")) {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        case_uef3();
+    } else {
+        printf("%s bad\n", cname);
+    }
+    printf("%s end\n", cname);
+}
+
+static const char *round3[] = {
+    "r3_fl_ed7", "r3_fl_40202", "r3_fl_200202", "r3_fl_4202", "r3_fl_3202", "r3_fl_10202", "r3_fl_20202",
+    "r3_fl_180202", "r3_fl_3", "r3_fl_0", "r3_fl_fffffeff", "r3_veh_fl", "r3_step_ntc", "r3_step_ud2",
+    "r3_step_popf", "r3_uef", "r3_uef_default",
+};
 
 static const char *round2[] = { "capture", "rtl_0_0_c", "rtl_1_0_c", "rtl_0_0_g", "rtl_0_0_r", "ntraise1f" };
 
@@ -529,8 +713,18 @@ int main(int argc, char **argv) {
     }
     GetModuleFileNameA(NULL, self, MAX_PATH);
     printf("ptr %u\n", (unsigned)(sizeof(void *) * 8));
-    for (i = 0; i < (argc == 2 ? sizeof round2 / sizeof round2[0] : sizeof cases / sizeof cases[0]); i++) {
-        const char *name = argc == 2 ? round2[i] : cases[i];
+    {
+#ifdef _WIN64
+    const char **list = round3;
+    size_t count = sizeof round3 / sizeof round3[0];
+#else
+    int r3 = argc == 2 && !strcmp(argv[1], "round3");
+    const char **list = r3 ? round3 : argc == 2 ? round2 : cases;
+    size_t count = r3 ? sizeof round3 / sizeof round3[0]
+                 : argc == 2 ? sizeof round2 / sizeof round2[0] : sizeof cases / sizeof cases[0];
+#endif
+    for (i = 0; i < count; i++) {
+        const char *name = list[i];
         STARTUPINFOA si;
         PROCESS_INFORMATION pi;
         DWORD code = 0;
@@ -550,6 +744,7 @@ int main(int argc, char **argv) {
         }
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
+    }
     }
     return 0;
 }

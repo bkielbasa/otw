@@ -97,6 +97,12 @@ impl Cpu {
         match result {
             Ok(()) => {
                 self.retired += 1;
+                // The trap flag on as the instruction began (set by popf
+                // only from the instruction after it): the single step's
+                // #DB once it is done, as `int1`'s (#1562).
+                if saved_flags & flags::TF != 0 {
+                    return Err(Exit::Interrupt(1));
+                }
                 Ok(())
             }
             Err(exit @ (Exit::Interrupt(_) | Exit::Breakpoint | Exit::Sysenter | Exit::Syscall)) => {

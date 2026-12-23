@@ -396,15 +396,15 @@ pub fn cpu_registers(cpu: &Cpu) -> FullRegisters {
 
 /// The thread goes on from `full` (SetThreadContext, a resume after a
 /// suspension): its general registers, and with `with_pc` its
-/// instruction pointer and the arithmetic flags and DF (interrupts stay
-/// on); MXCSR and the XMM registers. A 32-bit thread's upper halves stay
-/// zero.
+/// instruction pointer and the flags an x64 context sets on Windows (the
+/// arithmetic flags, DF, TF and ID, #1562; interrupts stay on); MXCSR and
+/// the XMM registers. A 32-bit thread's upper halves stay zero.
 pub fn set_cpu_registers(cpu: &mut Cpu, full: &FullRegisters, with_pc: bool) {
     let mask = width(cpu);
     cpu.gpr = full.gpr.map(|value| value & mask);
     if with_pc {
         cpu.rip = full.rip & mask;
-        cpu.eflags = ((full.eflags as u32) & 0xCD5) | 0x202;
+        cpu.eflags = ((full.eflags as u32) & crate::memory::USER_EFLAGS_64) | 0x202;
     }
     cpu.ext.mxcsr = full.mxcsr & 0xFFFF;
     cpu.ext.xmm = full.xmm.map(u128::from_le_bytes);

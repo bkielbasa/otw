@@ -440,6 +440,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
                 esp: registers.arm64_sp as u32,
                 ebp: registers.arm64_x[29] as u32,
                 regs: None,
+                eflags: None,
             });
             state.resume_full = Some(registers);
         }

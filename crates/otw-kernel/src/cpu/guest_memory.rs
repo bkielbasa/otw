@@ -563,6 +563,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
                 esp: registers.gpr[4] as u32,
                 ebp: registers.gpr[5] as u32,
                 regs: None,
+                eflags: None,
             });
             state.resume_full = Some(registers);
         }

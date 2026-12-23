@@ -1,0 +1,63 @@
+ptr 32
+r3_fl_ed7 landed eflags 0xED7 steps 0
+r3_fl_ed7 exit: 0x0
+r3_fl_40202 landed eflags 0x40202 steps 0
+r3_fl_40202 exit: 0x0
+r3_fl_200202 landed eflags 0x200202 steps 0
+r3_fl_200202 exit: 0x0
+r3_fl_4202 landed eflags 0x4202 steps 0
+r3_fl_4202 exit: 0x0
+r3_fl_3202 landed eflags 0x202 steps 0
+r3_fl_3202 exit: 0x0
+r3_fl_10202 landed eflags 0x202 steps 0
+r3_fl_10202 exit: 0x0
+r3_fl_20202 landed eflags 0x202 steps 0
+r3_fl_20202 exit: 0x0
+r3_fl_180202 landed eflags 0x202 steps 0
+r3_fl_180202 exit: 0x0
+r3_fl_3 landed eflags 0x203 steps 0
+r3_fl_3 exit: 0x0
+r3_fl_0 landed eflags 0x202 steps 0
+r3_fl_0 exit: 0x0
+r3_fl_fffffeff landed eflags 0x244ED7 steps 0
+r3_fl_fffffeff exit: 0x0
+r3_veh_fl veh: code 0xC000001D addr +0x0 ip +0x0 eflags 0x10212
+r3_veh_fl vch: code 0xC000001D flags 0x0
+r3_veh_fl landed eflags 0x40ED7 steps 0
+r3_veh_fl exit: 0x0
+r3_step_ntc step 1: code 0x80000004 flags 0x0 n 0 addr +0x1 ip +0x1 eflags 0x202 cflags 0x1007F dr6 0x0
+r3_step_ntc vch: code 0x80000004 flags 0x0
+r3_step_ntc step 2: code 0x80000004 flags 0x0 n 0 addr +0x6 ip +0x6 eflags 0x202 cflags 0x1007F dr6 0x0
+r3_step_ntc vch: code 0x80000004 flags 0x0
+r3_step_ntc step 3: code 0x80000004 flags 0x0 n 0 addr +0x8 ip +0x8 eflags 0x202 cflags 0x1007F dr6 0x0
+r3_step_ntc vch: code 0x80000004 flags 0x0
+r3_step_ntc landed eflags 0x202 steps 3
+r3_step_ntc exit: 0x0
+r3_step_ud2 veh: code 0xC000001D addr +0x0 ip +0x0 eflags 0x10206
+r3_step_ud2 vch: code 0xC000001D flags 0x0
+r3_step_ud2 step 1: code 0x80000004 flags 0x0 n 0 addr +0x3 ip +0x3 eflags 0x206 cflags 0x1007F dr6 0x0
+r3_step_ud2 vch: code 0x80000004 flags 0x0
+r3_step_ud2 step 2: code 0x80000004 flags 0x0 n 0 addr +0x4 ip +0x4 eflags 0x206 cflags 0x1007F dr6 0x0
+r3_step_ud2 vch: code 0x80000004 flags 0x0
+r3_step_ud2 step 3: code 0x80000004 flags 0x0 n 0 addr +0x5 ip +0x5 eflags 0x206 cflags 0x1007F dr6 0x0
+r3_step_ud2 vch: code 0x80000004 flags 0x0
+r3_step_ud2 landed eflags 0x206 steps 3
+r3_step_ud2 exit: 0x0
+r3_step_popf step 1: code 0x80000004 flags 0x0 n 0 addr +0xA ip +0xA eflags 0x212 cflags 0x1007F dr6 0x0
+r3_step_popf vch: code 0x80000004 flags 0x0
+r3_step_popf step 2: code 0x80000004 flags 0x0 n 0 addr +0xB ip +0xB eflags 0x212 cflags 0x1007F dr6 0x0
+r3_step_popf vch: code 0x80000004 flags 0x0
+r3_step_popf step 3: code 0x80000004 flags 0x0 n 0 addr +0xC ip +0xC eflags 0x212 cflags 0x1007F dr6 0x0
+r3_step_popf vch: code 0x80000004 flags 0x0
+r3_step_popf landed eflags 0x212 steps 3
+r3_step_popf exit: 0x0
+r3_uef veh: code 0xE0001447 flags 0x0
+r3_uef uef: code 0xE0001447 flags 0x0
+r3_uef inner finally abnormal 1
+r3_uef outer finally abnormal 1
+r3_uef exit: 0xE0001447
+r3_uef_default veh: code 0xE0001447 flags 0x0
+r3_uef_default inner finally abnormal 1
+r3_uef_default outer finally abnormal 1
+r3_uef_default exit: 0xE0001447
+exit=0

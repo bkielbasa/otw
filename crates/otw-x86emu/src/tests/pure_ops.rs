@@ -195,6 +195,32 @@ fn flags_to_and_from_the_stack() {
 }
 
 #[test]
+fn the_trap_flag_stops_after_each_instruction_and_popf_s_after_the_next() {
+    // nop; mov eax, 1 with TF on: each done, then the single step's #DB
+    // (as `int1`'s), EIP after it (#1562).
+    let (mut cpu, mut mem) = machine(&[0x90, 0xB8, 1, 0, 0, 0]);
+    cpu.eflags |= TF;
+    assert_eq!(cpu.step(&mut mem), Err(Exit::Interrupt(1)));
+    assert_eq!(cpu.rip, CODE + 1);
+    assert_eq!(cpu.step(&mut mem), Err(Exit::Interrupt(1)));
+    assert_eq!((cpu.rip, cpu.r32(reg::EAX)), (CODE + 6, 1));
+    // pushf; or dword [esp], 0x100; popf; nop; nop: popf's TF stops after
+    // the instruction after it, not after popf (`rtl1445.c` r3_step_popf).
+    let (mut cpu, mut mem) = machine(&[0x9C, 0x81, 0x0C, 0x24, 0x00, 0x01, 0x00, 0x00, 0x9D, 0x90, 0x90]);
+    for _ in 0..3 {
+        cpu.step(&mut mem).unwrap();
+    }
+    assert_ne!(cpu.eflags & TF, 0);
+    assert_eq!(cpu.step(&mut mem), Err(Exit::Interrupt(1)));
+    assert_eq!(cpu.rip, CODE + 10);
+    // A fault under TF is the fault, EIP at it.
+    let (mut cpu, mut mem) = machine(&[0x0F, 0x0B]);
+    cpu.eflags |= TF;
+    assert_eq!(cpu.step(&mut mem), Err(Exit::InvalidOpcode));
+    assert_eq!(cpu.rip, CODE);
+}
+
+#[test]
 fn decimal_adjustments() {
     // daa after 0x79 + 0x35 = 0xAE: 0x14, CF
     let cpu = run(&[0x27], [0xAE, 0, 0, 0, SP, 0, 0, 0], 0);

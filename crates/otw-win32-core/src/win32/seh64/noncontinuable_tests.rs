@@ -377,6 +377,11 @@ impl GuestMemory for Thread32 {
             _ => panic!("{func:#x}"),
         };
         let r = if what == "exc" { args[0] as u32 } else { self.read_u32(args[0] as u32).unwrap() };
+        // The probe's `__except`: MSVC's frame handler asks no filter when
+        // it is unwound (after the top-level filter, #1561).
+        if what == "exc" && self.read_u32(r + 4).unwrap() & 6 != 0 {
+            return Some(1);
+        }
         let n = self.read_u32(r + 16).unwrap();
         let chain = self.read_u32(r + 8).unwrap();
         let record = Record {

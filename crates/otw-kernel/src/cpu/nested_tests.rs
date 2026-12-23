@@ -33,7 +33,7 @@ fn a_callback_ending_above_where_it_started_is_an_outer_ones_return() {
     // In an outer frame: that callback returns, with these registers.
     uc.reg_write(Reg::RSP, u64::from(started) + 0x230).unwrap();
     let (resume, full) = left_callback64(&uc, started).expect("left");
-    assert_eq!(resume, memory::Resume { eip: SENTINEL_BASE, esp: started + 0x230, ebp: 0x0080_0400, regs: None });
+    assert_eq!(resume, memory::Resume { eip: SENTINEL_BASE, esp: started + 0x230, ebp: 0x0080_0400, regs: None, eflags: None });
     let full = full.expect("a 64-bit thread's every register");
     assert_eq!((full.gpr[3], full.gpr[4], full.gpr[5], full.gpr[12], full.gpr[15], full.gpr[0]), (0x1111_2222_3333_4444, u64::from(started) + 0x230, 0x0080_0400, 0xCCCC, 0xFFFF_0000_0000_000F, 7));
 
@@ -45,7 +45,7 @@ fn a_callback_ending_above_where_it_started_is_an_outer_ones_return() {
     uc.reg_write(Reg::ESP, u64::from(started)).unwrap();
     assert!(left_callback(&uc, started).is_none());
     uc.reg_write(Reg::ESP, u64::from(started) + 0x40).unwrap();
-    assert_eq!(left_callback(&uc, started), Some(memory::Resume { eip: SENTINEL_BASE, esp: started + 0x40, ebp: 0x0080_0100, regs: Some([1, 2, 3, 4, 5, 6]) }));
+    assert_eq!(left_callback(&uc, started), Some(memory::Resume { eip: SENTINEL_BASE, esp: started + 0x40, ebp: 0x0080_0100, regs: Some([1, 2, 3, 4, 5, 6]), eflags: None }));
 }
 
 /// An engine with code at 0x1000: `add rax, 1` four times, `nop`

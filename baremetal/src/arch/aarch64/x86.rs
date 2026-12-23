@@ -32,7 +32,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use otw_vm::kernel::abi32::{self, vector, Context32, Stop};
 use otw_vm::kernel::abi64;
 use otw_vm::kernel::eh;
-use otw_vm::kernel::memory::{ApiOutcome, FullRegisters, Registers, Resume};
+use otw_vm::kernel::memory::{self, ApiOutcome, FullRegisters, Registers, Resume};
 use otw_vm::kernel::x86emu::{reg, Access, Config, Cpu, Exit, Fault, Mode, Seg};
 use otw_vm::kernel::x86guest::{self, user_address};
 
@@ -346,6 +346,9 @@ fn page_fault(runner: &Runner, regs: &mut UserRegs, fault: Fault) -> UserStep {
 /// `abi64::dispatch_frame` with RCX and RDX at them).
 fn raise(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_address: u64) -> UserStep {
     let (code, params) = abi32::exception_for(vector, error, fault_address);
+    // The dispatcher runs without the trap flag, and the context says it
+    // was off, as Windows reports a single step (`rtl1445.c` round 3, #1562).
+    thread_mut(regs).cpu.eflags &= !memory::EFLAGS_TF;
     let cpu = &thread(regs).cpu;
     let long = long(cpu);
     let r = |index: usize| cpu.gpr[index] & width(cpu);
@@ -530,6 +533,7 @@ pub(crate) fn longjmp_resume(regs: &UserRegs) -> Resume {
         esp: g(reg::ESP),
         ebp: g(reg::EBP),
         regs: Some([g(reg::EAX), g(reg::EBX), g(reg::ECX), g(reg::EDX), g(reg::ESI), g(reg::EDI)]),
+        eflags: None,
     }
 }
 
@@ -590,7 +594,7 @@ pub(crate) fn from_full_registers(regs: &mut UserRegs, full: &FullRegisters, teb
 }
 
 pub(crate) fn resume_from_full(full: &FullRegisters) -> Resume {
-    Resume { eip: full.rip as u32, esp: full.gpr[reg::ESP] as u32, ebp: full.gpr[reg::EBP] as u32, regs: None }
+    Resume { eip: full.rip as u32, esp: full.gpr[reg::ESP] as u32, ebp: full.gpr[reg::EBP] as u32, regs: None, eflags: None }
 }
 
 pub(crate) fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: Option<FullRegisters>) {
@@ -602,6 +606,9 @@ pub(crate) fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: 
         for (index, value) in [(reg::EAX, eax), (reg::EBX, ebx), (reg::ECX, ecx), (reg::EDX, edx), (reg::ESI, esi), (reg::EDI, edi)] {
             cpu.gpr[index] = value as u64;
         }
+    }
+    if let Some(eflags) = resume.eflags {
+        cpu.eflags = memory::merge_eflags(cpu.eflags, eflags, memory::USER_EFLAGS_32);
     }
     cpu.gpr[reg::ESP] = resume.esp as u64;
     cpu.gpr[reg::EBP] = resume.ebp as u64;

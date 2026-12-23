@@ -9,10 +9,10 @@
 //! (EXCEPTION_EXECUTE_HANDLER), and prints what each sees as the probe
 //! does.
 //!
-//! Left out of the comparison, each said where: after the filter's
-//! EXCEPTION_EXECUTE_HANDLER Windows unwinds the frames from the thread's
-//! start frame (their `h1: code 0xC0000027 flags 0x2 ... addr ntdll.dll`
-//! lines), OTW ends the process there; an exception NTDLL raises
+//! After the filter's EXCEPTION_EXECUTE_HANDLER the frames are unwound
+//! from the thread's start frame (their `h1: code 0xC0000027 flags 0x2
+//! ... addr ntdll.dll` lines, #1561). Left out of the comparison, each
+//! said where: an exception NTDLL raises or an unwind's record of NTDLL's
 //! (`addr ntdll.dll`) has NTDLL's context on Windows, in OTW the one of
 //! the exception it is about; RaiseException's address is KERNELBASE's
 //! on Windows, the program's call in OTW (shown as Windows' here).
@@ -331,21 +331,10 @@ enum Ended {
     At(Resume),
 }
 
-/// Windows' lines of a case, those of the unwind from the thread's start
-/// frame after the filter's EXCEPTION_EXECUTE_HANDLER left out.
+/// Windows' lines of a case.
 fn windows(name: &str) -> Vec<String> {
     let prefix = format!("{name} ");
-    let mut filtered = false;
-    WINDOWS
-        .lines()
-        .filter(|l| l.starts_with(&prefix))
-        .filter(|l| {
-            let start_unwind = filtered && l.contains("code 0xC0000027 flags 0x2 n 0 addr ntdll.dll");
-            filtered |= l.contains(" uef: ");
-            !start_unwind
-        })
-        .map(str::to_string)
-        .collect()
+    WINDOWS.lines().filter(|l| l.starts_with(&prefix)).map(str::to_string).collect()
 }
 
 /// Ours against Windows', an NTDLL-raised exception's context aside.
@@ -554,6 +543,8 @@ fn run_ntcontinue(flags: u32) -> Resume {
         (eh::CTX_EBP, 0xE2),
         (eh::CTX_EIP, LANDING),
         (eh::CTX_ESP, ESP - 0x200),
+        // IF, CF, ZF, DF
+        (eh::CTX_EFLAGS, 0x202 | 0x1 | 0x40 | 0x400),
     ] {
         context[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
     }
@@ -565,22 +556,46 @@ fn run_ntcontinue(flags: u32) -> Resume {
     resume
 }
 
+/// The thread's flags once a runner applied `resume` (the probe prints
+/// them `& 0xCD5`).
+fn landed_flags(t_eflags: u32, resume: &Resume) -> u32 {
+    let eflags = resume.eflags.expect("CONTEXT_CONTROL: the flags too");
+    crate::kernel::memory::merge_eflags(t_eflags, eflags, crate::kernel::memory::USER_EFLAGS_32) & 0xCD5
+}
+
 #[test]
 fn nt_continue_goes_on_at_the_context_with_its_integer_registers_when_it_names_them() {
     for (name, flags) in [("ntcontinue", 0x0001_0007), ("ntcontinue_int", 0x0001_0003)] {
-        let regs = run_ntcontinue(flags).regs.expect("CONTEXT_INTEGER");
+        let resume = run_ntcontinue(flags);
+        let regs = resume.regs.expect("CONTEXT_INTEGER");
         let ours = format!(
-            "{name} landed eax 0x{:X} ebx 0x{:X} ecx 0x{:X} edx 0x{:X} esi 0x{:X} edi 0x{:X} ebp 0xE2 esp ok",
-            regs[0], regs[1], regs[2], regs[3], regs[4], regs[5]
+            "{name} landed eax 0x{:X} ebx 0x{:X} ecx 0x{:X} edx 0x{:X} esi 0x{:X} edi 0x{:X} ebp 0xE2 esp ok eflags 0x{:X}",
+            regs[0], regs[1], regs[2], regs[3], regs[4], regs[5], landed_flags(0x202, &resume)
         );
-        let theirs = windows(name);
-        // (EFlags: Windows sets them too; OTW's 32-bit resume does not.)
-        assert!(theirs[0].starts_with(&format!("{ours} eflags ")), "{ours} / {}", theirs[0]);
+        assert_eq!(ours, windows(name)[0]);
     }
-    // CONTEXT_CONTROL alone: the instruction, stack and frame pointers
-    // (Windows' other registers are left as they happen to be).
-    assert!(run_ntcontinue(0x0001_0001).regs.is_none());
-    assert!(windows("ntcontinue_ctl")[0].contains(" ebp 0xE2 esp ok "));
+    // CONTEXT_CONTROL alone: the instruction, stack and frame pointers and
+    // the flags (Windows' other registers are left as they happen to be).
+    let resume = run_ntcontinue(0x0001_0001);
+    assert!(resume.regs.is_none());
+    let theirs = &windows("ntcontinue_ctl")[0];
+    assert!(theirs.ends_with(&format!(" ebp 0xE2 esp ok eflags 0x{:X}", landed_flags(0x246, &resume))), "{theirs}");
+}
+
+#[test]
+fn a_handler_continuing_with_the_flags_it_was_given_leaves_the_thread_s_flags() {
+    // RaiseException continued by the vectored handler: the context's
+    // EFlags are the thread's at the call, so it goes on with them (the
+    // C++ exceptions' and every SEH continue's path, #1562).
+    let mut t = Thread::new("rtl_0_0_0");
+    t.eflags = 0x0000_0A97;
+    t.veh_cont = true;
+    t.write_u32(ESP, RAISE_SITE).unwrap();
+    let mut outcome = eh::raise(&mut t, CODE, 0, &[], 4);
+    let Ended::At(resume) = t.run(&mut outcome) else { panic!("it goes on") };
+    assert_eq!(resume.eip, RAISE_SITE);
+    let eflags = resume.eflags.expect("CONTEXT_FULL");
+    assert_eq!(crate::kernel::memory::merge_eflags(0x0000_0A97, eflags, crate::kernel::memory::USER_EFLAGS_32), 0x0000_0A97);
 }
 
 // ── RtlUnwind ──────────────────────────────────────────────────────────
@@ -647,12 +662,15 @@ fn an_unwind_to_a_frame_below_the_chain_raises_status_invalid_unwind_target() {
 fn a_handler_answering_wrongly_in_an_unwind_gets_status_invalid_disposition_raised() {
     for name in ["unwind_ret0", "unwind_ret5"] {
         let (ours, theirs) = (run_unwind(name), windows(name));
-        // Windows' process goes on unwinding from the thread's start
-        // frame, the handler answers wrongly again and again, until the
-        // stack is used up (0xC0000005); OTW's ends at the filter.
-        compare(&ours[..ours.len() - 1], &theirs[..theirs.len() - 1]);
-        assert_eq!(ours.last().unwrap(), &format!("{name} exit: 0xC0000026"));
+        // The process goes on unwinding from the thread's start frame
+        // after the filter, the handler answers wrongly again and again,
+        // until the stack is used up (0xC0000005; the kept lines have the
+        // first round of it, #1561).
+        compare(&ours[..theirs.len() - 1], &theirs[..theirs.len() - 1]);
+        assert_eq!(ours.last().unwrap(), &format!("{name} exit: 0xC0000005"));
         assert_eq!(theirs.last().unwrap(), &format!("{name} exit: 0xC0000005"));
+        let rounds = ours.iter().filter(|l| l.contains(" uef: ")).count();
+        assert!(rounds > 100, "a round each {} bytes down the stack: {rounds}", eh::NONCONTINUABLE_ROUND_32);
     }
 }
 

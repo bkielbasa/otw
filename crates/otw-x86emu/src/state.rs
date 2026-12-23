@@ -116,8 +116,9 @@ pub enum Seg {
 /// after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
-    /// `int n` (`CD n`), `into` with OF set (4), `int1` (`F1`, 1). EIP
-    /// after the instruction. OTW's import thunks are `int 0x80`, its
+    /// `int n` (`CD n`), `into` with OF set (4), `int1` (`F1`, 1), and 1
+    /// after an instruction that began with the trap flag on (its single
+    /// step). EIP after the instruction. OTW's import thunks are `int 0x80`, its
     /// callback return `int 0x81` (see the crate's documentation).
     Interrupt(u8),
     /// `int3` (`CC`); EIP after it (Windows reports EIP - 1).

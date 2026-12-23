@@ -1641,13 +1641,35 @@ pub fn at_call_return(full: &mut FullRegisters, x64: bool, arm64: bool, read: &m
 }
 
 /// A non-local transfer of control requested by exception handling.
-/// `regs` restores eax, ebx, ecx, edx, esi, edi when present.
+/// `regs` restores eax, ebx, ecx, edx, esi, edi when present; `eflags`
+/// the flags a 32-bit program may set ([`USER_EFLAGS_32`], the others as
+/// they are) when present: NtContinue of a CONTEXT_CONTROL context, a
+/// handler's EXCEPTION_CONTINUE_EXECUTION (#1562).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Resume {
     pub eip: u32,
     pub esp: u32,
     pub ebp: u32,
     pub regs: Option<[u32; 6]>,
+    pub eflags: Option<u32>,
+}
+
+/// EFlags a 32-bit (WOW64) thread's context sets on Windows: CF, PF, AF,
+/// ZF, SF, TF, DF, OF, NT, AC and ID; not IOPL, RF, VM, VIF, VIP, and IF
+/// stays set (`rtl1445.c` round 3, Server 2025, #1562).
+pub const USER_EFLAGS_32: u32 = 0x0024_4DD5;
+
+/// The same for an x64 thread: CF, PF, AF, ZF, SF, TF, DF, OF and ID; not
+/// NT or AC either (`rtl1445.c` round 3, x64, #1562).
+pub const USER_EFLAGS_64: u32 = 0x0020_0DD5;
+
+/// The trap flag: one instruction runs, then EXCEPTION_SINGLE_STEP.
+pub const EFLAGS_TF: u32 = 0x100;
+
+/// `current` with a context's `eflags` for the bits of `mask`
+/// ([`USER_EFLAGS_32`], [`USER_EFLAGS_64`]); IF and the rest as they are.
+pub fn merge_eflags(current: u32, eflags: u32, mask: u32) -> u32 {
+    (current & !mask) | (eflags & mask)
 }
 
 /// Result of one emulated API call.

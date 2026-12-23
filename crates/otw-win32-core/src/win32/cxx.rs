@@ -254,6 +254,7 @@ pub fn cxx_frame_handler(
                 esp: rd(memory, frame - 4),
                 ebp: frame_ebp,
                 regs: None,
+                eflags: None,
             };
             if trace() {
                 eprintln!(
@@ -386,6 +387,7 @@ pub fn except_handler3(
                     esp,
                     ebp,
                     regs: None,
+                    eflags: None,
                 });
                 break;
             }
