@@ -231,6 +231,11 @@ impl TcpStream {
     pub fn try_clone(&self) -> io::Result<TcpStream> {
         Err(unavailable())
     }
+    /// Whether the peer's FIN came, data before it read or not (OTW's
+    /// own: std has no such thing; see `tcp_end`).
+    pub fn peer_closed(&self) -> bool {
+        network().is_ok_and(|net| net.tcp_peer_closed(self.0.id))
+    }
 }
 
 impl Read for TcpStream {

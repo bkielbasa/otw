@@ -33,17 +33,27 @@
 //!   after) to its window, wParam the handle it was asked with, lParam the
 //!   event and the error in the high word.
 //!
+//! - (Round rd1618, #1618.) A peer's FIN is recorded as it comes, the data
+//!   before it read or not: FD_CLOSE then (with FD_READ if that is new
+//!   too), WSAPoll POLLHUP with POLLRDNORM while data is left. Each
+//!   datagram that comes records FD_READ again with WSAEventSelect, those
+//!   before it unread; a recv that leaves datagrams records it again, a
+//!   peek of one does not. FIONREAD of a UDP socket is every datagram's
+//!   bytes. FD_WRITE is posted again once the peer has read after a send
+//!   that would block, the socket not writable for WSAPoll and select
+//!   meanwhile.
+//!
 //! The host's sockets say only what is there now (`peek`, `accept`,
-//! `connected`: the platform's sockets and the bare-metal stack alike
-//! have no readiness of their own and no FIN behind data), so the
-//! selected sockets are looked at in the leaf's poll, which every call
+//! `connected`; the platform's `tcp_end` whether the peer's FIN came), so
+//! the selected sockets are looked at in the leaf's poll, which every call
 //! and every wait of the process makes (a wait comes back for them every
 //! few milliseconds while there are any, `busy`): new data is more bytes
-//! than were there, a new connection one more taken in; a peer's close is
-//! seen once its data is read; a stream socket has room once nothing its
-//! sends took is kept (`stream_send`, #1620: a send fails with
-//! WSAEWOULDBLOCK only while bytes are kept); a second datagram behind an
-//! unread one is not seen.
+//! than were there, a new connection one more taken in, a new datagram
+//! more held (a selected UDP socket's datagrams are taken off its host
+//! socket and held, `hold_datagrams`, as the host says only what the
+//! first one is); a stream socket has room once nothing its sends took is
+//! kept (`stream_send`, #1620: a send fails with WSAEWOULDBLOCK only while
+//! bytes are kept).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -112,6 +122,8 @@ pub(super) fn ready(entry: &mut SocketEntry, program: &str, deep: bool) -> Ready
                 Ok(n) => {
                     r.read = true;
                     r.bytes = n;
+                    // The peer's FIN behind the data (#1618).
+                    r.hup = std::tcp_end::peer_closed(stream);
                 }
                 Err(ref error) if error.kind() == io::ErrorKind::WouldBlock => {}
                 Err(ref error) if matches!(error.kind(), io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted) => {
@@ -126,14 +138,19 @@ pub(super) fn ready(entry: &mut SocketEntry, program: &str, deep: bool) -> Ready
         GuestSocket::Udp(socket) => {
             r.write = true;
             let _ = socket.set_nonblocking(true);
-            // Datagrams the firewall drops do not count.
-            match receive_allowed(socket, &filter, program, look, true) {
-                Ok((n, _)) => {
-                    r.read = true;
-                    r.bytes = n + 1;
+            if deep {
+                // Every datagram there held, so that each new one counts
+                // (`bytes`: theirs and one each; the firewall's only).
+                let (datagrams, bytes) = hold_datagrams(socket, &filter, program);
+                r.read = datagrams > 0;
+                r.bytes = bytes + datagrams;
+            }
+            if !r.read {
+                match receive_allowed(socket, &filter, program, look, true) {
+                    Ok(_) => r.read = true,
+                    Err(ref error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                    Err(_) => r.read = true,
                 }
-                Err(ref error) if error.kind() == io::ErrorKind::WouldBlock => {}
-                Err(_) => r.read = true,
             }
             if restore {
                 let _ = socket.set_nonblocking(false);
@@ -462,8 +479,12 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, args: &[u32], outcome: Op
             sel.armed |= u32::from(event);
         }
     };
+    // (A datagram peeked at re-enables nothing: `rd-udp-peek-enum`.)
+    let peeked_datagram = matches!(name, "recv" | "recvfrom")
+        && args.get(3).is_some_and(|&flags| flags & 0x02 != 0)
+        && shared.ext.get::<WinSockState>().sockets.get(&socket).is_some_and(|entry| matches!(entry.kind, GuestSocket::Udp(_)));
     match name {
-        _ if RECEIVES.contains(&name) => rearm(&mut shared, socket, FD_READ),
+        _ if RECEIVES.contains(&name) && !peeked_datagram => rearm(&mut shared, socket, FD_READ),
         _ if SENDS.contains(&name) => {
             if failed && error == WSAEWOULDBLOCK {
                 rearm(&mut shared, socket, FD_WRITE);

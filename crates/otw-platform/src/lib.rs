@@ -164,6 +164,7 @@ pub mod load;
 pub mod netcard;
 pub mod open_files;
 pub mod parallel;
+pub mod tcp_end;
 pub mod wifi;
 #[cfg(test)]
 mod kernel_target;

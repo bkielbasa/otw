@@ -80,8 +80,15 @@ pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
     let write: Vec<u32> = write.iter().map(|&h| file_handle::own(shared, h)).collect();
     let state = shared.ext.find_mut::<WinSockState>()?;
     let program = state.program.clone();
-    let writable = write.iter().any(|h| state.sockets.get_mut(h).is_some_and(|e| !matches!(e.kind, GuestSocket::Unbound { .. } | GuestSocket::TcpListener { .. }) && !still_connecting(e)));
+    let writable = write.iter().any(|h| state.sockets.get_mut(h).is_some_and(writable));
     Some(writable || read.iter().any(|h| state.entry(*h).is_some_and(|e| !still_connecting(e) && is_readable(e, &program))))
+}
+
+/// Whether `select` sees `entry` writable: connected (or UDP), and a
+/// stream's sends would take more: nothing they took is kept (#1620;
+/// `rd-fdw-full-select`, #1618).
+fn writable(entry: &mut SocketEntry) -> bool {
+    !matches!(entry.kind, GuestSocket::Unbound { .. } | GuestSocket::TcpListener { .. }) && !still_connecting(entry) && !(matches!(entry.kind, GuestSocket::TcpStream(_)) && entry.unsent.waiting())
 }
 
 /// `select`: sockets are polled; while none is ready and the timeout has
@@ -168,7 +175,7 @@ pub(super) fn select_poll(
         .copied()
         .filter(|handle| {
             let socket = own(shared, handle);
-            shared.ext.get_mut::<WinSockState>().sockets.get_mut(&socket).is_some_and(|e| !matches!(e.kind, GuestSocket::Unbound { .. } | GuestSocket::TcpListener { .. }) && !still_connecting(e))
+            shared.ext.get_mut::<WinSockState>().sockets.get_mut(&socket).is_some_and(writable)
         })
         .collect();
     let ready_except: Vec<u32> = Vec::new();

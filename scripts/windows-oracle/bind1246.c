@@ -1657,6 +1657,7 @@ static void dup1553(void);
 static void ev1594(void);
 static void sd1620(void);
 static void tf1646(void);
+static void rd1618(void);
 
 int main(int argc, char **argv)
 {
@@ -1693,6 +1694,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "tf1646")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         tf1646();
+        return 0;
+    }
+    /* (`bind1246 rd1618`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "rd1618")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        rd1618();
         return 0;
     }
     if (argc > 1)
@@ -5748,4 +5755,470 @@ static void tf1646(void)
     CloseHandle(f);
     DeleteFileA("tf1646.bin");
     printf("tf6-done\n");
+}
+
+/* Round rd1618 (#1618, #1649): readiness behind unread data and resets.
+ * `bind1246 rd1618` runs this round alone (it is not in the full run).
+ * A peer's FIN that comes after FD_READ was recorded (data still unread)
+ * and a send-and-close, for WSAEventSelect, WSAAsyncSelect, WSAPoll,
+ * select and FIONREAD as the data is read in parts; UDP datagrams queued
+ * behind an unread one (WSAEventSelect, WSAAsyncSelect, FIONREAD, a short
+ * buffer, MSG_PEEK); FD_WRITE's message and POLLWRNORM after a send that
+ * would block; SO_LINGER and SO_DONTLINGER (defaults, what each sets,
+ * what the peer sees after closesocket) and a close with data unread; and
+ * a socket whose synchronous TransmitFile CancelIoEx ended: its sends,
+ * recv, WSAPoll, getpeername, shutdown and its peer.
+ *
+ * Lines "ev-rd-LABEL ..." as ev1594's (enumerations, messages, polls),
+ * and "ev-rd-LABEL ret= gle= ..." for the other calls. */
+static void rd_select(const char *label, SOCKET s)
+{
+    fd_set r, w, e;
+    struct timeval tv = {0, 0};
+    int n;
+    FD_ZERO(&r);
+    FD_ZERO(&w);
+    FD_ZERO(&e);
+    FD_SET(s, &r);
+    FD_SET(s, &w);
+    FD_SET(s, &e);
+    n = select(0, &r, &w, &e, &tv);
+    printf("ev-rd-%s ret=%d gle=%d r=%d w=%d e=%d\n", label, n, n < 0 ? WSAGetLastError() : 0, FD_ISSET(s, &r) != 0, FD_ISSET(s, &w) != 0,
+           FD_ISSET(s, &e) != 0);
+}
+
+static void rd_fionread(const char *label, SOCKET s)
+{
+    u_long n = 0xdead;
+    int r = ioctlsocket(s, FIONREAD, &n);
+    printf("ev-rd-%s ret=%d gle=%d n=%lu\n", label, r, r ? WSAGetLastError() : 0, n);
+}
+
+static void rd_recv(const char *label, SOCKET s, int len, int flags)
+{
+    char buf[256];
+    int r = recv(s, buf, len, flags);
+    if (r > 0)
+        printf("ev-rd-%s ret=%d gle=0 data=%.*s\n", label, r, r, buf);
+    else
+        printf("ev-rd-%s ret=%d gle=%d\n", label, r, r < 0 ? WSAGetLastError() : 0);
+}
+
+static void rd_send(const char *label, SOCKET s, const char *text)
+{
+    int r = send(s, text, (int)strlen(text), 0);
+    printf("ev-rd-%s ret=%d gle=%d\n", label, r, r < 0 ? WSAGetLastError() : 0);
+}
+
+static void rd_linger(const char *label, SOCKET s)
+{
+    struct linger l;
+    int len = sizeof l, r;
+    BOOL dont = 7;
+    int dlen = sizeof dont, r2;
+    memset(&l, 0x77, sizeof l);
+    r = getsockopt(s, SOL_SOCKET, SO_LINGER, (char *)&l, &len);
+    r2 = getsockopt(s, SOL_SOCKET, SO_DONTLINGER, (char *)&dont, &dlen);
+    printf("ev-rd-%s ret=%d gle=%d onoff=%u linger=%u len=%d dont-ret=%d dont=%d dont-len=%d\n", label, r, r ? WSAGetLastError() : 0, l.l_onoff,
+           l.l_linger, len, r2, dont, dlen);
+}
+
+/* What the peer `a` of a closed socket reads: each recv until the end or
+ * an error (at most four), with SO_RCVTIMEO 1 s. */
+static void rd_peer(const char *label, SOCKET a)
+{
+    char buf[256], line[400] = "";
+    DWORD t = 1000;
+    int r, i;
+    setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (char *)&t, sizeof t);
+    for (i = 0; i < 4; i++) {
+        r = recv(a, buf, sizeof buf, 0);
+        if (r > 0)
+            sprintf(line + strlen(line), "%s%d:%.*s", i ? "," : "", r, r > 32 ? 32 : r, buf);
+        else
+            sprintf(line + strlen(line), "%s%d:%d", i ? "," : "", r, r < 0 ? WSAGetLastError() : 0);
+        if (r <= 0)
+            break;
+    }
+    printf("ev-rd-%s reads=%s\n", label, line);
+}
+
+static void rd_stream_events(void)
+{
+    SOCKET l, s, a;
+    /* Data recorded, then the FIN behind it while it is unread. */
+    sd_pair(&l, &s, &a);
+    WSAEventSelect(a, g_ev, FD_READ | FD_CLOSE);
+    ev_enum("rd-sel", a, g_ev);
+    send(s, "abcd", 4, 0);
+    Sleep(100);
+    ev_enum("rd-late-data", a, g_ev);
+    closesocket(s);
+    Sleep(100);
+    ev_enum("rd-late-fin", a, g_ev);
+    ev_poll1("rd-late-poll", a, POLLRDNORM | POLLWRNORM, 0);
+    rd_select("late-select", a);
+    rd_fionread("late-fionread", a);
+    rd_recv("late-recv-part", a, 2, 0);
+    ev_enum("rd-late-part-enum", a, g_ev);
+    ev_poll1("rd-late-part-poll", a, POLLRDNORM, 0);
+    rd_recv("late-recv-rest", a, 64, 0);
+    ev_enum("rd-late-rest-enum", a, g_ev);
+    ev_poll1("rd-late-rest-poll", a, POLLRDNORM, 0);
+    rd_select("late-rest-select", a);
+    rd_recv("late-recv-eof", a, 64, 0);
+    ev_enum("rd-late-eof-enum", a, g_ev);
+    ev_poll1("rd-late-eof-poll", a, POLLRDNORM | POLLWRNORM, 0);
+    rd_fionread("late-eof-fionread", a);
+    closesocket(a);
+    closesocket(l);
+
+    /* Sent and closed together, read in parts. */
+    sd_pair(&l, &s, &a);
+    WSAEventSelect(a, g_ev, FD_READ | FD_CLOSE);
+    send(s, "efgh", 4, 0);
+    closesocket(s);
+    Sleep(100);
+    ev_enum("rd-both-enum", a, g_ev);
+    rd_select("both-select", a);
+    rd_fionread("both-fionread", a);
+    rd_recv("both-recv-part", a, 1, 0);
+    ev_enum("rd-both-part-enum", a, g_ev);
+    rd_recv("both-recv-peek", a, 64, MSG_PEEK);
+    ev_enum("rd-both-peek-enum", a, g_ev);
+    rd_recv("both-recv-rest", a, 64, 0);
+    ev_enum("rd-both-rest-enum", a, g_ev);
+    ev_poll1("rd-both-rest-poll", a, POLLRDNORM, 0);
+    rd_recv("both-recv-eof", a, 64, 0);
+    ev_enum("rd-both-eof-enum", a, g_ev);
+    closesocket(a);
+    closesocket(l);
+
+    /* WSAAsyncSelect: sent and closed together, read in parts. */
+    sd_pair(&l, &s, &a);
+    WSAAsyncSelect(a, g_evw, EV_MSG, FD_READ | FD_CLOSE);
+    Sleep(100);
+    ev_msgs("rd-async-start", a);
+    send(s, "ijkl", 4, 0);
+    closesocket(s);
+    Sleep(100);
+    ev_msgs("rd-async-both", a);
+    rd_recv("async-both-part", a, 2, 0);
+    Sleep(100);
+    ev_msgs("rd-async-both-part", a);
+    rd_recv("async-both-rest", a, 64, 0);
+    Sleep(100);
+    ev_msgs("rd-async-both-rest", a);
+    rd_recv("async-both-eof", a, 64, 0);
+    Sleep(100);
+    ev_msgs("rd-async-both-eof", a);
+    WSAAsyncSelect(a, g_evw, 0, 0);
+    closesocket(a);
+    closesocket(l);
+
+    /* WSAAsyncSelect: data posted, the FIN later while it is unread. */
+    sd_pair(&l, &s, &a);
+    WSAAsyncSelect(a, g_evw, EV_MSG, FD_READ | FD_CLOSE);
+    send(s, "mn", 2, 0);
+    Sleep(100);
+    ev_msgs("rd-async-late-data", a);
+    closesocket(s);
+    Sleep(100);
+    ev_msgs("rd-async-late-fin", a);
+    rd_recv("async-late-recv", a, 64, 0);
+    Sleep(100);
+    ev_msgs("rd-async-late-recv", a);
+    WSAAsyncSelect(a, g_evw, 0, 0);
+    closesocket(a);
+    closesocket(l);
+}
+
+static void rd_sendto(SOCKET v, struct sockaddr_in *to, const char *text)
+{
+    sendto(v, text, (int)strlen(text), 0, (struct sockaddr *)to, sizeof *to);
+}
+
+static void rd_udp(void)
+{
+    struct sockaddr_in ua, va;
+    SOCKET u = ev_udp(&ua), v = ev_udp(&va);
+    rd_sendto(v, &ua, "one");
+    rd_sendto(v, &ua, "two2");
+    Sleep(100);
+    WSAEventSelect(u, g_ev, FD_READ);
+    ev_enum("rd-udp-sel-enum", u, g_ev);
+    ev_enum("rd-udp-again", u, g_ev);
+    rd_fionread("udp-fionread", u);
+    ev_poll1("rd-udp-poll", u, POLLRDNORM, 0);
+    rd_select("udp-select", u);
+    rd_sendto(v, &ua, "three");
+    Sleep(100);
+    ev_enum("rd-udp-third", u, g_ev);
+    rd_recv("udp-peek", u, 64, MSG_PEEK);
+    ev_enum("rd-udp-peek-enum", u, g_ev);
+    rd_recv("udp-recv1", u, 64, 0);
+    ev_enum("rd-udp-recv1-enum", u, g_ev);
+    rd_fionread("udp-recv1-fionread", u);
+    rd_recv("udp-recv2", u, 64, 0);
+    ev_enum("rd-udp-recv2-enum", u, g_ev);
+    rd_recv("udp-recv3", u, 64, 0);
+    ev_enum("rd-udp-recv3-enum", u, g_ev);
+    rd_recv("udp-recv-empty", u, 64, 0);
+    ev_enum("rd-udp-empty-enum", u, g_ev);
+    rd_fionread("udp-empty-fionread", u);
+    /* A short buffer: the datagram's start, WSAEMSGSIZE; then the next. */
+    rd_sendto(v, &ua, "hello");
+    rd_sendto(v, &ua, "world");
+    Sleep(100);
+    ev_enum("rd-udp-short-pre", u, g_ev);
+    rd_recv("udp-short", u, 2, 0);
+    ev_enum("rd-udp-short-enum", u, g_ev);
+    rd_recv("udp-short-next", u, 64, 0);
+    ev_enum("rd-udp-short-next-enum", u, g_ev);
+    /* WSAAsyncSelect: two datagrams, then each read. */
+    WSAAsyncSelect(u, g_evw, EV_MSG, FD_READ);
+    Sleep(100);
+    ev_msgs("rd-udp-async-start", u);
+    rd_sendto(v, &ua, "four");
+    Sleep(100);
+    rd_sendto(v, &ua, "five");
+    Sleep(100);
+    ev_msgs("rd-udp-async-two", u);
+    rd_recv("udp-async-recv1", u, 64, 0);
+    Sleep(100);
+    ev_msgs("rd-udp-async-recv1", u);
+    rd_recv("udp-async-recv2", u, 64, 0);
+    Sleep(100);
+    ev_msgs("rd-udp-async-recv2", u);
+    WSAAsyncSelect(u, g_evw, 0, 0);
+    closesocket(u);
+    closesocket(v);
+}
+
+static void rd_fdwrite(void)
+{
+    SOCKET l, s, a;
+    char *buf = sd_big;
+    int i, r = 0, blocked = 0, took = 0;
+    DWORD t = 1000;
+    sd_pair(&l, &s, &a);
+    WSAAsyncSelect(s, g_evw, EV_MSG, FD_WRITE | FD_READ);
+    Sleep(100);
+    ev_msgs("rd-fdw-start", s);
+    for (i = 0; i < 200; i++) {
+        r = send(s, buf, 1 << 20, 0);
+        if (r < 0) {
+            blocked = WSAGetLastError();
+            break;
+        }
+        took++;
+    }
+    printf("ev-rd-fdw-sends blocked=%d some=%d\n", blocked, took > 0);
+    Sleep(300);
+    ev_msgs("rd-fdw-full", s);
+    ev_poll1("rd-fdw-full-poll", s, POLLWRNORM, 0);
+    rd_select("fdw-full-select", s);
+    setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (char *)&t, sizeof t);
+    while (recv(a, buf, 1 << 20, 0) > 0)
+        ;
+    Sleep(300);
+    ev_msgs("rd-fdw-drained", s);
+    ev_poll1("rd-fdw-drained-poll", s, POLLWRNORM, 0);
+    rd_select("fdw-drained-select", s);
+    rd_send("fdw-again", s, "x");
+    Sleep(100);
+    ev_msgs("rd-fdw-again", s);
+    WSAAsyncSelect(s, g_evw, 0, 0);
+    sd_close(l, s, a);
+}
+
+static void rd_lingers(void)
+{
+    SOCKET l, s, a, x = socket(AF_INET, SOCK_STREAM, 0);
+    struct linger lg;
+    BOOL b;
+    int r;
+    rd_linger("default", x);
+    closesocket(x);
+
+    /* SO_LINGER {1, 0}: data sent, the peer not reading yet. */
+    sd_pair(&l, &s, &a);
+    rd_linger("pair-default", s);
+    lg.l_onoff = 1;
+    lg.l_linger = 0;
+    r = setsockopt(s, SOL_SOCKET, SO_LINGER, (char *)&lg, sizeof lg);
+    printf("ev-rd-linger0-set ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    rd_linger("linger0-get", s);
+    send(s, "abcd", 4, 0);
+    Sleep(100);
+    r = closesocket(s);
+    printf("ev-rd-linger0-close ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    Sleep(100);
+    ev_poll1("rd-linger0-poll", a, POLLRDNORM | POLLWRNORM, 0);
+    rd_peer("linger0-peer", a);
+    rd_send("linger0-peer-send", a, "y");
+    closesocket(a);
+    closesocket(l);
+
+    /* SO_DONTLINGER FALSE alone, then closesocket. */
+    sd_pair(&l, &s, &a);
+    b = FALSE;
+    r = setsockopt(s, SOL_SOCKET, SO_DONTLINGER, (char *)&b, sizeof b);
+    printf("ev-rd-dont0-set ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    rd_linger("dont0-get", s);
+    send(s, "efgh", 4, 0);
+    Sleep(100);
+    closesocket(s);
+    Sleep(100);
+    rd_peer("dont0-peer", a);
+    closesocket(a);
+    closesocket(l);
+
+    /* SO_LINGER {1, 0}, then SO_DONTLINGER TRUE. */
+    sd_pair(&l, &s, &a);
+    setsockopt(s, SOL_SOCKET, SO_LINGER, (char *)&lg, sizeof lg);
+    b = TRUE;
+    r = setsockopt(s, SOL_SOCKET, SO_DONTLINGER, (char *)&b, sizeof b);
+    printf("ev-rd-dont1-set ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    rd_linger("dont1-get", s);
+    send(s, "ijkl", 4, 0);
+    Sleep(100);
+    closesocket(s);
+    Sleep(100);
+    rd_peer("dont1-peer", a);
+    closesocket(a);
+    closesocket(l);
+
+    /* SO_LINGER {1, 1}: a graceful close that may wait. */
+    sd_pair(&l, &s, &a);
+    lg.l_linger = 1;
+    setsockopt(s, SOL_SOCKET, SO_LINGER, (char *)&lg, sizeof lg);
+    rd_linger("linger1-get", s);
+    send(s, "mnop", 4, 0);
+    Sleep(100);
+    r = closesocket(s);
+    printf("ev-rd-linger1-close ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    Sleep(100);
+    rd_peer("linger1-peer", a);
+    closesocket(a);
+    closesocket(l);
+
+    /* SO_LINGER with a short length. */
+    x = socket(AF_INET, SOCK_STREAM, 0);
+    lg.l_onoff = 1;
+    lg.l_linger = 0;
+    r = setsockopt(x, SOL_SOCKET, SO_LINGER, (char *)&lg, 2);
+    printf("ev-rd-linger-short ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    closesocket(x);
+
+    /* A close with data received and not read (no SO_LINGER). */
+    sd_pair(&l, &s, &a);
+    send(a, "wxyz", 4, 0);
+    Sleep(100);
+    r = closesocket(s);
+    printf("ev-rd-unread-close ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    Sleep(100);
+    ev_poll1("rd-unread-poll", a, POLLRDNORM | POLLWRNORM, 0);
+    rd_peer("unread-peer", a);
+    rd_send("unread-peer-send", a, "y");
+    closesocket(a);
+    closesocket(l);
+
+    /* The same, read first: a graceful close. */
+    sd_pair(&l, &s, &a);
+    send(a, "wxyz", 4, 0);
+    Sleep(100);
+    rd_recv("read-first-recv", s, 64, 0);
+    closesocket(s);
+    Sleep(100);
+    rd_peer("read-first-peer", a);
+    closesocket(a);
+    closesocket(l);
+
+    /* shutdown(SD_SEND) first, then SO_LINGER {1, 0} and closesocket. */
+    sd_pair(&l, &s, &a);
+    send(s, "qrst", 4, 0);
+    shutdown(s, SD_SEND);
+    Sleep(100);
+    setsockopt(s, SOL_SOCKET, SO_LINGER, (char *)&lg, sizeof lg);
+    closesocket(s);
+    Sleep(100);
+    rd_peer("shut-linger0-peer", a);
+    closesocket(a);
+    closesocket(l);
+}
+
+/* A synchronous TransmitFile CancelIoEx ended: what the socket does next. */
+static void rd_cancelled(void)
+{
+    GUID g_transmit = WSAID_TRANSMITFILE;
+    struct tf6_call c;
+    SOCKET l, s, a;
+    HANDLE f, t;
+    DWORD written;
+    BOOL ok;
+    struct sockaddr_in sa;
+    int len = sizeof sa, r;
+
+    f = CreateFileA("rd1618.bin", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    WriteFile(f, sd_big, SD_BIG, &written, NULL);
+    CloseHandle(f);
+    f = CreateFileA("rd1618.bin", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    sd_pair(&l, &s, &a);
+    tf6_fn = (LPFN_TRANSMITFILE)x_ptr("rd-transmitfile", s, g_transmit, sizeof(void *));
+    t = tf6_start(&c, s, f, NULL, 0, 1);
+    WaitForSingleObject(t, 1500);
+    ok = CancelIoEx((HANDLE)s, NULL);
+    WaitForSingleObject(t, 2000);
+    printf("ev-rd-cancel ret=%d call=%d gle=%d made=%ld\n", ok, c.ret[0], c.gle[0], c.made);
+    CloseHandle(t);
+    rd_send("cancel-send1", s, "x");
+    rd_send("cancel-send2", s, "x");
+    rd_recv("cancel-recv", s, 64, 0);
+    ev_poll1("rd-cancel-poll", s, POLLRDNORM | POLLWRNORM, 0);
+    rd_select("cancel-select", s);
+    r = getpeername(s, (struct sockaddr *)&sa, &len);
+    printf("ev-rd-cancel-peername ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    r = shutdown(s, SD_SEND);
+    printf("ev-rd-cancel-shutdown ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    rd_send("cancel-send3", s, "x");
+    WSAEventSelect(s, g_ev, FD_READ | FD_WRITE | FD_CLOSE);
+    ev_enum("rd-cancel-enum", s, g_ev);
+    WSAEventSelect(s, NULL, 0);
+    ev_poll1("rd-cancel-peer-poll", a, POLLRDNORM | POLLWRNORM, 0);
+    rd_peer("cancel-peer", a);
+    r = closesocket(s);
+    printf("ev-rd-cancel-close ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    closesocket(a);
+    closesocket(l);
+    CloseHandle(f);
+    DeleteFileA("rd1618.bin");
+}
+
+static DWORD WINAPI rd_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(120000);
+    printf("ev-rd-watchdog\n");
+    ExitProcess(8);
+    return 0;
+}
+
+static void rd1618(void)
+{
+    WSADATA wsa;
+    CloseHandle(CreateThread(NULL, 0, rd_watchdog, NULL, 0, NULL));
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (!sd_big)
+        sd_big = (char *)VirtualAlloc(NULL, SD_BIG, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    sd_fill(sd_big, 0, SD_BIG);
+    g_ev = WSACreateEvent();
+    g_evw = CreateWindowExA(0, "STATIC", "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    rd_stream_events();
+    rd_udp();
+    rd_fdwrite();
+    rd_lingers();
+    rd_cancelled();
+    DestroyWindow(g_evw);
+    printf("ev-rd-done\n");
 }

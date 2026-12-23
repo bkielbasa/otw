@@ -221,8 +221,19 @@ fn accept_allowed(listener: &TcpListener, program: &str) -> io::Result<(TcpStrea
 }
 
 /// Receive (or peek at) the next datagram the firewall lets in; others
-/// are dropped.
-fn receive_allowed(socket: &UdpSocket, filter: &Filter, program: &str, buffer: &mut [u8], peek: bool) -> io::Result<(usize, SocketAddr)> {
+/// are dropped. Those held (`hold_datagrams`) come first.
+fn receive_allowed(socket: &Host<UdpSocket>, filter: &Filter, program: &str, buffer: &mut [u8], peek: bool) -> io::Result<(usize, SocketAddr)> {
+    {
+        let mut held = socket.held();
+        if let Some((data, from)) = held.front() {
+            let (n, from) = (data.len().min(buffer.len()), *from);
+            buffer[..n].copy_from_slice(&data[..n]);
+            if !peek {
+                held.pop_front();
+            }
+            return Ok((n, from));
+        }
+    }
     loop {
         let (size, from) = if peek { socket.peek_from(buffer)? } else { socket.recv_from(buffer)? };
         if datagram_allowed(program, filter, from) {
@@ -232,6 +243,23 @@ fn receive_allowed(socket: &UdpSocket, filter: &Filter, program: &str, buffer: &
             let _ = socket.recv_from(buffer);
         }
     }
+}
+
+/// Take every datagram the host socket has now (the firewall's: others
+/// dropped) and hold it for the program, behind those held already: the
+/// host's sockets say only what the first one is, Windows records FD_READ
+/// for each that comes and FIONREAD counts them all (#1618). The socket
+/// must not wait (non-blocking on the host). The datagrams held, and their
+/// bytes.
+fn hold_datagrams(socket: &Host<UdpSocket>, filter: &Filter, program: &str) -> (usize, usize) {
+    let mut buffer = vec![0u8; 65536];
+    let mut held = socket.held();
+    while let Ok((size, from)) = socket.recv_from(&mut buffer) {
+        if datagram_allowed(program, filter, from) {
+            held.push_back((buffer[..size].to_vec(), from));
+        }
+    }
+    (held.len(), held.iter().map(|(data, _)| data.len()).sum())
 }
 
 /// Start a TCP connection: at once where the platform can (the second
@@ -1690,9 +1718,18 @@ fn ioctlsocket(
         }
         FIONREAD => {
             let mut probe = [0u8; 4096];
-            let available = match &mut shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap().kind {
+            let state = shared.ext.get_mut::<WinSockState>();
+            let entry = state.sockets.get_mut(&args[0]).unwrap();
+            let (view, nonblocking) = (entry_view(entry), entry.nonblocking);
+            let available = match &mut entry.kind {
                 GuestSocket::TcpStream(stream) => stream.peek(&mut probe).unwrap_or(0),
-                GuestSocket::Udp(socket) => socket.peek(&mut probe).unwrap_or(0),
+                // Every datagram's bytes (`rd-udp-fionread`: 3 and 4, 7).
+                GuestSocket::Udp(socket) => {
+                    let _ = socket.set_nonblocking(true);
+                    let (_, bytes) = hold_datagrams(socket, &view, &state.program);
+                    let _ = socket.set_nonblocking(nonblocking);
+                    bytes
+                }
                 _ => 0,
             };
             match memory.write_u32(args[2], available as u32) {

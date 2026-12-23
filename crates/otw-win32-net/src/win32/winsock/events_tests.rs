@@ -7,10 +7,12 @@
 //! has (#1551). The socket's peer is a host socket of a loopback pair;
 //! the leaf's poll runs as a program's calls and waits run it.
 //!
-//! Where the host's sockets cannot say what Windows said (a peer's close
-//! behind unread data, a second datagram behind an unread one; a host
-//! connect that ends in the call: the test's, not the kernel's), the line
-//! OTW prints is pinned beside Windows' (`differs`).
+//! Where OTW cannot say what Windows said (a host connect that ends in the
+//! call: the test's, not the kernel's; a datagram longer than the buffer),
+//! the line OTW prints is pinned beside Windows' (`differs`). Round
+//! `rd1618` (`testdata/rd1618-windows.txt`, #1618): a peer's FIN behind
+//! unread data, datagrams queued behind an unread one, FD_WRITE's message
+//! after a send that would block.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -28,6 +30,7 @@ use crate::win32::{kobj, ApiContext, GuestMemory, ImportName, LaunchOptions};
 
 const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/bind1246-windows.txt");
 const WINDOWS_X86: &str = include_str!("testdata/ev1594-x86-windows.txt");
+const RD: &str = include_str!("testdata/rd1618-windows.txt");
 
 const OUT: u32 = 0x6300;
 const NE: u32 = 0x6400;
@@ -38,6 +41,7 @@ const TEXT: u32 = 0x7200;
 const WINDOW: u32 = 0x1_0040;
 const EV_MSG: u32 = 0x400 + 20;
 const FIONBIO: u32 = 0x8004_667E;
+const FIONREAD: u32 = 0x4004_667F;
 
 const FD_READ: u32 = 0x01;
 const FD_WRITE: u32 = 0x02;
@@ -57,7 +61,7 @@ const POLLIN: u32 = POLLRDNORM | POLLRDBAND;
 fn windows(x64: bool, label: &str) -> &'static str {
     let prefix = format!("{label} ");
     let find = |text: &'static str| text.lines().find(|line| line.starts_with(&prefix));
-    (if x64 { None } else { find(WINDOWS_X86) }).or_else(|| find(WINDOWS)).unwrap_or_else(|| panic!("{label}"))
+    (if x64 { None } else { find(WINDOWS_X86) }).or_else(|| find(WINDOWS)).or_else(|| find(RD)).unwrap_or_else(|| panic!("{label}"))
 }
 
 fn label_of(line: &str) -> String {
@@ -90,7 +94,11 @@ impl Probe {
     /// `line` is what Windows printed for its label.
     fn check(&self, line: String) {
         let label = label_of(&line);
-        assert_eq!(line, windows(self.x64, &label), "{label} ({})", if self.x64 { "x64" } else { "x86" });
+        // (rd1618 prints some labels twice, a call's line and the
+        // messages after it: the one with this line's first field.)
+        let key = line.split(' ').nth(1).and_then(|field| field.split('=').next()).unwrap_or("");
+        let windows_line = RD.lines().find(|l| label_of(l) == label && l.split(' ').nth(1).is_some_and(|f| f.split('=').next() == Some(key))).unwrap_or_else(|| windows(self.x64, &label));
+        assert_eq!(line, windows_line, "{label} ({})", if self.x64 { "x64" } else { "x86" });
     }
 
     /// `line` is `otw`, what OTW prints where Windows printed `windows_line`
@@ -283,6 +291,42 @@ impl Probe {
         self.check(line);
     }
 
+    /// WSAPoll of `s` for `events` until its revents has `want` (the
+    /// host's loopback carries what was sent when it does), five seconds
+    /// at most.
+    fn wait_poll(&mut self, s: u32, events: u32, want: u32) {
+        let started = Instant::now();
+        let size = self.m.ptr_size();
+        loop {
+            self.m.write_ptr(FDS, u64::from(s)).unwrap();
+            self.m.write_bytes(FDS + size, &(events as u16).to_le_bytes()).unwrap();
+            self.ws2("WSAPoll", &[FDS, 1, 0]);
+            let revents = self.m.read_bytes(FDS + size + 2, 2).unwrap();
+            if u32::from(u16::from_le_bytes([revents[0], revents[1]])) & want == want {
+                return;
+            }
+            assert!(started.elapsed() < Duration::from_secs(5), "revents {want:#x} of {s}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// FIONREAD of `s`.
+    fn fionread(&mut self, s: u32) -> (i32, u32, u32) {
+        self.m.write_u32(OUT, 0xdead).unwrap();
+        let (r, gle) = self.ret_gle("ioctlsocket", &[s, FIONREAD, OUT]);
+        (r, gle, self.m.read_u32(OUT).unwrap())
+    }
+
+    /// FIONREAD of `s` until it is `bytes` (the datagrams sent have come),
+    /// five seconds at most.
+    fn wait_fionread(&mut self, s: u32, bytes: u32) {
+        let started = Instant::now();
+        while self.fionread(s).2 != bytes {
+            assert!(started.elapsed() < Duration::from_secs(5), "FIONREAD {bytes} of {s}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn invalid(&self) -> u64 {
         if self.x64 { u64::MAX } else { u64::from(u32::MAX) }
     }
@@ -388,8 +432,8 @@ fn wsaeventselect_records_a_streams_events_as_on_windows() {
     }
 }
 
-/// The peer's close (seen once its data is read: `differs`) and reset;
-/// data there before the selection, selected again.
+/// The peer's close behind its data (recorded with it) and reset; data
+/// there before the selection, selected again.
 #[test]
 fn wsaeventselect_records_a_close_and_a_reset_as_on_windows() {
     if !outbound_sockets_permitted() {
@@ -403,19 +447,12 @@ fn wsaeventselect_records_a_close_and_a_reset_as_on_windows() {
         p.enumerate("close-pre", a, ev);
         send(&mut c, "kl");
         drop(c);
+        p.wait_poll(a, POLLRDNORM, POLLHUP);
         p.settle();
-        // The host's socket shows the data, not the FIN behind it.
-        p.k32("ResetEvent", &[u64::from(ev)]);
-        p.m.write_bytes(NE, &[0xcc; 44]).unwrap();
-        p.ws2("WSAEnumNetworkEvents", &[a, ev, NE]);
-        let line = format!("ev-close-data-enum events={:#x}", p.m.read_u32(NE).unwrap());
-        p.differs(line, "ev-close-data-enum events=0x1", "ev-close-data-enum before=0 ret=0 gle=0 events=0x21 errs=0:0,5:0 others=untouched after=258");
+        p.enumerate("close-data-enum", a, ev);
         let r = p.recv(a, 64);
         p.check(format!("ev-close-recv ret={r}"));
-        p.m.write_bytes(NE, &[0xcc; 44]).unwrap();
-        p.ws2("WSAEnumNetworkEvents", &[a, ev, NE]);
-        let line = format!("ev-close-after-recv events={:#x} close={}", p.m.read_u32(NE).unwrap(), p.m.read_u32(NE + 4 + 20).unwrap());
-        p.differs(line, "ev-close-after-recv events=0x20 close=0", "ev-close-after-recv before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258");
+        p.enumerate("close-after-recv", a, ev);
         let (r, gle) = p.ret_gle("recv", &[a, BUF, 64, 0]);
         p.check(format!("ev-close-recv-eof ret={r} gle={gle}"));
         p.enumerate("close-after-eof", a, ev);
@@ -571,8 +608,8 @@ fn wsaeventselect_records_connects_and_room_to_send_as_on_windows() {
     }
 }
 
-/// UDP's FD_WRITE and FD_READ (a second datagram behind an unread one:
-/// `differs`); a selection through a socket's copy is the socket's, FIONBIO
+/// UDP's FD_WRITE and FD_READ (again for a second datagram behind an
+/// unread one); a selection through a socket's copy is the socket's, FIONBIO
 /// refused through the handle it was asked with only (#1553).
 #[test]
 fn wsaeventselect_of_udp_and_of_a_copy_as_on_windows() {
@@ -590,11 +627,9 @@ fn wsaeventselect_of_udp_and_of_a_copy_as_on_windows() {
         p.settle();
         p.enumerate("udp-enum", u, ev);
         p.sendto(v, "st", port);
+        p.wait_fionread(u, 4);
         p.settle();
-        p.m.write_bytes(NE, &[0xcc; 44]).unwrap();
-        p.ws2("WSAEnumNetworkEvents", &[u, ev, NE]);
-        let line = format!("ev-udp-more events={:#x}", p.m.read_u32(NE).unwrap());
-        p.differs(line, "ev-udp-more events=0x0", "ev-udp-more before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258");
+        p.enumerate("udp-more", u, ev);
         p.ws2("recvfrom", &[u, BUF, 64, 0, 0, 0]);
         p.enumerate("udp-recv-part", u, ev);
 
@@ -681,7 +716,7 @@ fn wsaasyncselect_posts_as_data_and_connections_come_as_on_windows() {
 }
 
 /// WSAPoll's revents for each events bit, refused bits, values that are no
-/// socket, a copy, a close (with data: `differs`), a reset, a shutdown, a
+/// socket, a copy, a close (with data too), a reset, a shutdown, a
 /// fresh socket, a listener, a connect, a refused one, UDP; its timeouts.
 #[test]
 fn wsapoll_answers_as_on_windows() {
@@ -736,9 +771,8 @@ fn wsapoll_answers_as_on_windows() {
         let (a, mut c) = p.pair();
         send(&mut c, "vw");
         drop(c);
-        std::thread::sleep(Duration::from_millis(30));
-        let line = p.poll_line("poll-closed-data", &[(u64::from(a), POLLRDNORM | POLLWRNORM)], 0);
-        p.differs(line, "ev-poll-closed-data ret=1 gle=0 revents=0x110 waited=0", "ev-poll-closed-data ret=1 gle=0 revents=0x112 waited=0");
+        p.wait_poll(a, POLLRDNORM, POLLHUP);
+        p.poll("poll-closed-data", a, POLLRDNORM | POLLWRNORM, 0);
         p.ws2("closesocket", &[a]);
         let (a, c) = p.pair();
         reset(&mut p, a, c);
@@ -925,5 +959,271 @@ fn what_the_selections_leave_as_on_windows() {
         p.ws2("WSAEventSelect", &[a, ev, FD_READ]);
         let (r, gle) = p.ret_gle("WSAEnumNetworkEvents", &[a, 0, 0]);
         p.check(format!("ev-enum-no-struct ret={r} gle={gle}"));
+    }
+}
+
+/// The fd_sets and timeval of `rd_select`.
+const SETS: [u32; 3] = [0x9000, 0x9400, 0x9800];
+const TIMEVAL: u32 = 0x9C00;
+
+/// The probe's `rd_select`: `s` in all three sets, no wait.
+fn rd_select(p: &mut Probe, label: &str, s: u32) {
+    let size = p.m.ptr_size();
+    for set in SETS {
+        p.m.write_u32(set, 1).unwrap();
+        p.m.write_ptr(set + size, u64::from(s)).unwrap();
+    }
+    p.m.write_bytes(TIMEVAL, &[0; 8]).unwrap();
+    let (r, gle) = p.ret_gle("select", &[0, SETS[0], SETS[1], SETS[2], TIMEVAL]);
+    let is_set = |p: &mut Probe, set: u32| p.ws2("__WSAFDIsSet", &[s, set]);
+    let (rd, wr, ex) = (is_set(p, SETS[0]), is_set(p, SETS[1]), is_set(p, SETS[2]));
+    p.check(format!("ev-rd-{label} ret={r} gle={gle} r={rd} w={wr} e={ex}"));
+}
+
+fn rd_fionread(p: &mut Probe, label: &str, s: u32) {
+    let (r, gle, n) = p.fionread(s);
+    p.check(format!("ev-rd-{label} ret={r} gle={gle} n={n}"));
+}
+
+/// The probe's `rd_recv`: its line.
+fn rd_recv_line(p: &mut Probe, label: &str, s: u32, length: u32, flags: u32) -> String {
+    let (r, gle) = p.ret_gle("recv", &[s, BUF, length, flags]);
+    if r > 0 {
+        let data = p.m.read_bytes(BUF, r as usize).unwrap();
+        format!("ev-rd-{label} ret={r} gle=0 data={}", String::from_utf8_lossy(&data))
+    } else {
+        format!("ev-rd-{label} ret={r} gle={gle}")
+    }
+}
+
+fn rd_recv(p: &mut Probe, label: &str, s: u32, length: u32, flags: u32) {
+    let line = rd_recv_line(p, label, s, length, flags);
+    p.check(line);
+}
+
+/// Round rd1618, a peer's FIN that comes while its data is unread, after
+/// FD_READ was recorded: FD_CLOSE alone at once (not once the data is
+/// read), WSAPoll POLLHUP with POLLRDNORM while data is left, select
+/// readable, FIONREAD the bytes; a recv of part records FD_READ again.
+/// Then data and FIN together: FD_READ and FD_CLOSE together, a peek
+/// re-enables FD_READ too.
+#[test]
+fn a_fin_behind_unread_data_is_recorded_as_it_comes_as_on_windows() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    const MSG_PEEK: u32 = 2;
+    for x64 in [false, true] {
+        let mut p = Probe::new(x64);
+        let ev = p.ev;
+        let (a, mut c) = p.pair();
+        p.ws2("WSAEventSelect", &[a, ev, FD_READ | FD_CLOSE]);
+        p.enumerate("rd-sel", a, ev);
+        send(&mut c, "abcd");
+        p.wait_poll(a, POLLRDNORM, POLLRDNORM);
+        p.settle();
+        p.enumerate("rd-late-data", a, ev);
+        drop(c);
+        p.wait_poll(a, POLLRDNORM, POLLHUP);
+        p.settle();
+        p.enumerate("rd-late-fin", a, ev);
+        p.poll("rd-late-poll", a, POLLRDNORM | POLLWRNORM, 0);
+        rd_select(&mut p, "late-select", a);
+        rd_fionread(&mut p, "late-fionread", a);
+        rd_recv(&mut p, "late-recv-part", a, 2, 0);
+        p.enumerate("rd-late-part-enum", a, ev);
+        p.poll("rd-late-part-poll", a, POLLRDNORM, 0);
+        rd_recv(&mut p, "late-recv-rest", a, 64, 0);
+        p.enumerate("rd-late-rest-enum", a, ev);
+        p.poll("rd-late-rest-poll", a, POLLRDNORM, 0);
+        rd_select(&mut p, "late-rest-select", a);
+        rd_recv(&mut p, "late-recv-eof", a, 64, 0);
+        p.enumerate("rd-late-eof-enum", a, ev);
+        p.poll("rd-late-eof-poll", a, POLLRDNORM | POLLWRNORM, 0);
+        rd_fionread(&mut p, "late-eof-fionread", a);
+        p.ws2("closesocket", &[a]);
+
+        let (a, mut c) = p.pair();
+        p.ws2("WSAEventSelect", &[a, ev, FD_READ | FD_CLOSE]);
+        send(&mut c, "efgh");
+        drop(c);
+        p.wait_poll(a, POLLRDNORM, POLLRDNORM | POLLHUP);
+        p.settle();
+        p.enumerate("rd-both-enum", a, ev);
+        rd_select(&mut p, "both-select", a);
+        rd_fionread(&mut p, "both-fionread", a);
+        rd_recv(&mut p, "both-recv-part", a, 1, 0);
+        p.enumerate("rd-both-part-enum", a, ev);
+        rd_recv(&mut p, "both-recv-peek", a, 64, MSG_PEEK);
+        p.enumerate("rd-both-peek-enum", a, ev);
+        rd_recv(&mut p, "both-recv-rest", a, 64, 0);
+        p.enumerate("rd-both-rest-enum", a, ev);
+        p.poll("rd-both-rest-poll", a, POLLRDNORM, 0);
+        rd_recv(&mut p, "both-recv-eof", a, 64, 0);
+        p.enumerate("rd-both-eof-enum", a, ev);
+        p.ws2("closesocket", &[a]);
+    }
+}
+
+/// Round rd1618 with WSAAsyncSelect: data and FIN together post FD_READ
+/// then FD_CLOSE; a recv of part posts FD_READ again, of the rest
+/// nothing. A FIN that comes after FD_READ was posted, the data unread,
+/// posts FD_CLOSE then.
+#[test]
+fn wsaasyncselect_posts_a_fin_behind_unread_data_as_on_windows() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    for x64 in [false, true] {
+        let mut p = Probe::new(x64);
+        let (a, mut c) = p.pair();
+        p.ws2("WSAAsyncSelect", &[a, WINDOW, EV_MSG, FD_READ | FD_CLOSE]);
+        p.msgs("rd-async-start", a);
+        send(&mut c, "ijkl");
+        drop(c);
+        p.wait_poll(a, POLLRDNORM, POLLRDNORM | POLLHUP);
+        p.msgs("rd-async-both", a);
+        rd_recv(&mut p, "async-both-part", a, 2, 0);
+        p.msgs("rd-async-both-part", a);
+        rd_recv(&mut p, "async-both-rest", a, 64, 0);
+        p.msgs("rd-async-both-rest", a);
+        rd_recv(&mut p, "async-both-eof", a, 64, 0);
+        p.msgs("rd-async-both-eof", a);
+        p.ws2("closesocket", &[a]);
+
+        let (a, mut c) = p.pair();
+        p.ws2("WSAAsyncSelect", &[a, WINDOW, EV_MSG, FD_READ | FD_CLOSE]);
+        send(&mut c, "mn");
+        p.wait_poll(a, POLLRDNORM, POLLRDNORM);
+        p.msgs("rd-async-late-data", a);
+        drop(c);
+        p.wait_poll(a, POLLRDNORM, POLLHUP);
+        p.msgs("rd-async-late-fin", a);
+        rd_recv(&mut p, "async-late-recv", a, 64, 0);
+        p.msgs("rd-async-late-recv", a);
+        p.ws2("closesocket", &[a]);
+    }
+}
+
+/// Round rd1618's datagrams: WSAEventSelect records FD_READ for each new
+/// one behind those unread, a recv that leaves some records it again, a
+/// peek does not; FIONREAD is every datagram's bytes; WSAAsyncSelect posts
+/// one FD_READ until a recv. (A datagram longer than the buffer: Windows
+/// fails the recv with WSAEMSGSIZE, OTW gives its start: `differs`.)
+#[test]
+fn datagrams_behind_an_unread_one_are_recorded_and_counted_as_on_windows() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    const MSG_PEEK: u32 = 2;
+    for x64 in [false, true] {
+        let mut p = Probe::new(x64);
+        let ev = p.ev;
+        let (u, port) = p.udp();
+        let v = p.ws2("socket", &[2, 2, 17]);
+        p.sendto(v, "one", port);
+        p.sendto(v, "two2", port);
+        p.wait_fionread(u, 7);
+        p.ws2("WSAEventSelect", &[u, ev, FD_READ]);
+        p.enumerate("rd-udp-sel-enum", u, ev);
+        p.enumerate("rd-udp-again", u, ev);
+        rd_fionread(&mut p, "udp-fionread", u);
+        p.poll("rd-udp-poll", u, POLLRDNORM, 0);
+        rd_select(&mut p, "udp-select", u);
+        p.sendto(v, "three", port);
+        p.wait_fionread(u, 12);
+        p.settle();
+        p.enumerate("rd-udp-third", u, ev);
+        rd_recv(&mut p, "udp-peek", u, 64, MSG_PEEK);
+        p.enumerate("rd-udp-peek-enum", u, ev);
+        rd_recv(&mut p, "udp-recv1", u, 64, 0);
+        p.enumerate("rd-udp-recv1-enum", u, ev);
+        rd_fionread(&mut p, "udp-recv1-fionread", u);
+        rd_recv(&mut p, "udp-recv2", u, 64, 0);
+        p.enumerate("rd-udp-recv2-enum", u, ev);
+        rd_recv(&mut p, "udp-recv3", u, 64, 0);
+        p.enumerate("rd-udp-recv3-enum", u, ev);
+        rd_recv(&mut p, "udp-recv-empty", u, 64, 0);
+        p.enumerate("rd-udp-empty-enum", u, ev);
+        rd_fionread(&mut p, "udp-empty-fionread", u);
+        p.sendto(v, "hello", port);
+        p.sendto(v, "world", port);
+        p.wait_fionread(u, 10);
+        p.settle();
+        p.enumerate("rd-udp-short-pre", u, ev);
+        let line = rd_recv_line(&mut p, "udp-short", u, 2, 0);
+        p.differs(line, "ev-rd-udp-short ret=2 gle=0 data=he", "ev-rd-udp-short ret=-1 gle=10040");
+        p.enumerate("rd-udp-short-enum", u, ev);
+        rd_recv(&mut p, "udp-short-next", u, 64, 0);
+        p.enumerate("rd-udp-short-next-enum", u, ev);
+
+        p.ws2("WSAAsyncSelect", &[u, WINDOW, EV_MSG, FD_READ]);
+        p.msgs("rd-udp-async-start", u);
+        p.sendto(v, "four", port);
+        p.wait_fionread(u, 4);
+        p.settle();
+        p.sendto(v, "five", port);
+        p.wait_fionread(u, 8);
+        p.msgs("rd-udp-async-two", u);
+        rd_recv(&mut p, "udp-async-recv1", u, 64, 0);
+        p.msgs("rd-udp-async-recv1", u);
+        rd_recv(&mut p, "udp-async-recv2", u, 64, 0);
+        p.msgs("rd-udp-async-recv2", u);
+        p.ws2("closesocket", &[u]);
+        p.ws2("closesocket", &[v]);
+    }
+}
+
+/// Round rd1618's FD_WRITE with WSAAsyncSelect: posted once selected; a
+/// send that would block posts nothing, the socket not writable for
+/// WSAPoll or select, until the peer has read what was taken: then
+/// FD_WRITE once, writable; a send then posts nothing.
+#[test]
+fn fd_write_is_posted_again_only_once_there_is_room_as_on_windows() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    const MB: usize = 1 << 20;
+    for x64 in [false, true] {
+        let mut p = Probe::new(x64);
+        let (s, mut c) = p.pair();
+        p.ws2("WSAAsyncSelect", &[s, WINDOW, EV_MSG, FD_WRITE | FD_READ]);
+        p.msgs("rd-fdw-start", s);
+        p.m.write_bytes(BUF, &vec![b'z'; MB]).unwrap();
+        let (mut took, mut blocked) = (0, 0);
+        for _ in 0..200 {
+            let (r, gle) = p.ret_gle("send", &[s, BUF, MB as u32, 0]);
+            if r < 0 {
+                blocked = gle;
+                break;
+            }
+            took += 1;
+        }
+        p.check(format!("ev-rd-fdw-sends blocked={blocked} some={}", u8::from(took > 0)));
+        p.msgs("rd-fdw-full", s);
+        p.poll("rd-fdw-full-poll", s, POLLWRNORM, 0);
+        rd_select(&mut p, "fdw-full-select", s);
+        // The peer reads all; the leaf's poll writes what was kept.
+        c.set_nonblocking(true).unwrap();
+        let (mut got, mut buffer, started) = (0, vec![0u8; MB], Instant::now());
+        while got < took * MB {
+            assert!(started.elapsed() < Duration::from_secs(20), "{got} of {}", took * MB);
+            match c.read(&mut buffer) {
+                Ok(n) => got += n,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    crate::win32::dlls::registry::poll(&p.ctx, &mut p.m);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        }
+        p.msgs("rd-fdw-drained", s);
+        p.poll("rd-fdw-drained-poll", s, POLLWRNORM, 0);
+        rd_select(&mut p, "fdw-drained-select", s);
+        p.m.write_bytes(TEXT, b"x").unwrap();
+        let (r, gle) = p.ret_gle("send", &[s, TEXT, 1, 0]);
+        p.check(format!("ev-rd-fdw-again ret={r} gle={gle}"));
+        p.msgs("rd-fdw-again", s);
+        p.ws2("closesocket", &[s]);
     }
 }

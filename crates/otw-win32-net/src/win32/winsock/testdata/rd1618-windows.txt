@@ -1,0 +1,120 @@
+ev-rd-sel before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-late-data before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-late-fin before=0 ret=0 gle=0 events=0x20 errs=5:0 others=untouched after=258
+ev-rd-late-poll ret=1 gle=0 revents=0x112 waited=0
+ev-rd-late-select ret=2 gle=0 r=1 w=1 e=0
+ev-rd-late-fionread ret=0 gle=0 n=4
+ev-rd-late-recv-part ret=2 gle=0 data=ab
+ev-rd-late-part-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-late-part-poll ret=1 gle=0 revents=0x102 waited=0
+ev-rd-late-recv-rest ret=2 gle=0 data=cd
+ev-rd-late-rest-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-late-rest-poll ret=1 gle=0 revents=0x2 waited=0
+ev-rd-late-rest-select ret=2 gle=0 r=1 w=1 e=0
+ev-rd-late-recv-eof ret=0 gle=0
+ev-rd-late-eof-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-late-eof-poll ret=1 gle=0 revents=0x12 waited=0
+ev-rd-late-eof-fionread ret=0 gle=0 n=0
+ev-rd-both-enum before=0 ret=0 gle=0 events=0x21 errs=0:0,5:0 others=untouched after=258
+ev-rd-both-select ret=2 gle=0 r=1 w=1 e=0
+ev-rd-both-fionread ret=0 gle=0 n=4
+ev-rd-both-recv-part ret=1 gle=0 data=e
+ev-rd-both-part-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-both-recv-peek ret=3 gle=0 data=fgh
+ev-rd-both-peek-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-both-recv-rest ret=3 gle=0 data=fgh
+ev-rd-both-rest-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-both-rest-poll ret=1 gle=0 revents=0x2 waited=0
+ev-rd-both-recv-eof ret=0 gle=0
+ev-rd-both-eof-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-async-start got=0 msgs=
+ev-rd-async-both got=2 msgs=0x1:0:s,0x20:0:s
+ev-rd-async-both-part ret=2 gle=0 data=ij
+ev-rd-async-both-part got=1 msgs=0x1:0:s
+ev-rd-async-both-rest ret=2 gle=0 data=kl
+ev-rd-async-both-rest got=0 msgs=
+ev-rd-async-both-eof ret=0 gle=0
+ev-rd-async-both-eof got=0 msgs=
+ev-rd-async-late-data got=1 msgs=0x1:0:s
+ev-rd-async-late-fin got=1 msgs=0x20:0:s
+ev-rd-async-late-recv ret=2 gle=0 data=mn
+ev-rd-async-late-recv got=0 msgs=
+ev-rd-udp-sel-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-udp-again before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-udp-fionread ret=0 gle=0 n=7
+ev-rd-udp-poll ret=1 gle=0 revents=0x100 waited=0
+ev-rd-udp-select ret=2 gle=0 r=1 w=1 e=0
+ev-rd-udp-third before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-udp-peek ret=3 gle=0 data=one
+ev-rd-udp-peek-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-udp-recv1 ret=3 gle=0 data=one
+ev-rd-udp-recv1-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-udp-recv1-fionread ret=0 gle=0 n=9
+ev-rd-udp-recv2 ret=4 gle=0 data=two2
+ev-rd-udp-recv2-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-udp-recv3 ret=5 gle=0 data=three
+ev-rd-udp-recv3-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-udp-recv-empty ret=-1 gle=10035
+ev-rd-udp-empty-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-udp-empty-fionread ret=0 gle=0 n=0
+ev-rd-udp-short-pre before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-udp-short ret=-1 gle=10040
+ev-rd-udp-short-enum before=0 ret=0 gle=0 events=0x1 errs=0:0 others=untouched after=258
+ev-rd-udp-short-next ret=5 gle=0 data=world
+ev-rd-udp-short-next-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+ev-rd-udp-async-start got=0 msgs=
+ev-rd-udp-async-two got=1 msgs=0x1:0:s
+ev-rd-udp-async-recv1 ret=4 gle=0 data=four
+ev-rd-udp-async-recv1 got=1 msgs=0x1:0:s
+ev-rd-udp-async-recv2 ret=4 gle=0 data=five
+ev-rd-udp-async-recv2 got=0 msgs=
+ev-rd-fdw-start got=1 msgs=0x2:0:s
+ev-rd-fdw-sends blocked=10035 some=1
+ev-rd-fdw-full got=0 msgs=
+ev-rd-fdw-full-poll ret=0 gle=0 revents=0x0 waited=0
+ev-rd-fdw-full-select ret=0 gle=0 r=0 w=0 e=0
+ev-rd-fdw-drained got=1 msgs=0x2:0:s
+ev-rd-fdw-drained-poll ret=1 gle=0 revents=0x10 waited=0
+ev-rd-fdw-drained-select ret=1 gle=0 r=0 w=1 e=0
+ev-rd-fdw-again ret=1 gle=0
+ev-rd-fdw-again got=0 msgs=
+ev-rd-default ret=0 gle=0 onoff=0 linger=0 len=4 dont-ret=0 dont=1 dont-len=4
+ev-rd-pair-default ret=0 gle=0 onoff=0 linger=0 len=4 dont-ret=0 dont=1 dont-len=4
+ev-rd-linger0-set ret=0 gle=0
+ev-rd-linger0-get ret=0 gle=0 onoff=1 linger=0 len=4 dont-ret=0 dont=0 dont-len=4
+ev-rd-linger0-close ret=0 gle=0
+ev-rd-linger0-poll ret=1 gle=0 revents=0x13 waited=0
+ev-rd-linger0-peer reads=-1:10054
+ev-rd-linger0-peer-send ret=-1 gle=10054
+ev-rd-dont0-set ret=0 gle=0
+ev-rd-dont0-get ret=0 gle=0 onoff=1 linger=0 len=4 dont-ret=0 dont=0 dont-len=4
+ev-rd-dont0-peer reads=-1:10054
+ev-rd-dont1-set ret=0 gle=0
+ev-rd-dont1-get ret=0 gle=0 onoff=0 linger=0 len=4 dont-ret=0 dont=1 dont-len=4
+ev-rd-dont1-peer reads=4:ijkl,0:0
+ev-rd-linger1-get ret=0 gle=0 onoff=1 linger=1 len=4 dont-ret=0 dont=0 dont-len=4
+ev-rd-linger1-close ret=0 gle=0
+ev-rd-linger1-peer reads=-1:10054
+ev-rd-linger-short ret=-1 gle=10014
+ev-rd-unread-close ret=0 gle=0
+ev-rd-unread-poll ret=1 gle=0 revents=0x13 waited=0
+ev-rd-unread-peer reads=-1:10054
+ev-rd-unread-peer-send ret=-1 gle=10054
+ev-rd-read-first-recv ret=4 gle=0 data=wxyz
+ev-rd-read-first-peer reads=0:0
+ev-rd-shut-linger0-peer reads=4:qrst,0:0
+ex-ptr-rd-transmitfile ret=0 gle=0 got=8 null=0
+ev-rd-cancel ret=1 call=0 gle=10004 made=1
+ev-rd-cancel-send1 ret=-1 gle=10053
+ev-rd-cancel-send2 ret=-1 gle=10053
+ev-rd-cancel-recv ret=-1 gle=10053
+ev-rd-cancel-poll ret=1 gle=0 revents=0x13 waited=0
+ev-rd-cancel-select ret=2 gle=0 r=1 w=1 e=0
+ev-rd-cancel-peername ret=0 gle=0
+ev-rd-cancel-shutdown ret=0 gle=0
+ev-rd-cancel-send3 ret=-1 gle=10053
+ev-rd-cancel-enum before=0 ret=0 gle=0 events=0x22 errs=1:0,5:10053 others=untouched after=258
+ev-rd-cancel-peer-poll ret=1 gle=0 revents=0x13 waited=0
+ev-rd-cancel-peer reads=-1:10054
+ev-rd-cancel-close ret=0 gle=0
+ev-rd-done

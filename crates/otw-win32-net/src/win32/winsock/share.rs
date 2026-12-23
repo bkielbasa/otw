@@ -58,6 +58,17 @@ pub(super) struct Live {
     nonblocking: AtomicBool,
     /// Bound to a completion port (by any process).
     port_bound: AtomicBool,
+    /// A UDP socket's datagrams taken off the host socket and not yet read
+    /// (`hold_datagrams`, #1618), in order, with where each came from.
+    held: std::sync::Mutex<VecDeque<(Vec<u8>, SocketAddr)>>,
+}
+
+impl Host<UdpSocket> {
+    /// The datagrams held for the program (every process's hold of the
+    /// socket sees the same).
+    pub(super) fn held(&self) -> std::sync::MutexGuard<'_, VecDeque<(Vec<u8>, SocketAddr)>> {
+        self.inner.live.held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 /// A host socket and its shared state.

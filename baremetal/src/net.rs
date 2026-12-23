@@ -996,6 +996,22 @@ impl Network for Net {
         }
     }
 
+    fn tcp_peer_closed(&self, socket: SocketId) -> bool {
+        with(|stack| {
+            Ok(match stack.entries.get(&socket) {
+                Some(Entry::Local(stream)) => stream.incoming.lock().closed,
+                // The FIN came (CLOSE_WAIT and after), data before it read
+                // or not.
+                Some(Entry::Tcp { handle, .. }) => matches!(
+                    stack.sockets.get::<tcp::Socket>(*handle).state(),
+                    tcp::State::CloseWait | tcp::State::LastAck | tcp::State::Closing | tcp::State::TimeWait
+                ),
+                _ => false,
+            })
+        })
+        .unwrap_or(false)
+    }
+
     fn close(&self, socket: SocketId) {
         let _ = with(|stack| {
             match stack.entries.remove(&socket) {
