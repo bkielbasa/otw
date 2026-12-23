@@ -81,8 +81,11 @@ mod host {
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
         set(fd, libc::SO_NOSIGPIPE)?;
         // The port may have a connection of a socket bound to it before in
-        // TIME_WAIT (POSIX SO_REUSEADDR: no more than that).
+        // TIME_WAIT (POSIX SO_REUSEADDR: no more than that), or be bound
+        // by a socket Windows' rules let have it too (SO_REUSEPORT: a
+        // listener of the port's, `shared_port`, #1575).
         set(fd, libc::SO_REUSEADDR)?;
+        set(fd, libc::SO_REUSEPORT)?;
         let local = sockaddr(from);
         // SAFETY: binding the socket to a sockaddr_in of the right length.
         check(unsafe { libc::bind(fd, &local as *const libc::sockaddr_in as *const libc::sockaddr, LENGTH) })?;

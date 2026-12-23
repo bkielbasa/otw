@@ -120,6 +120,15 @@ struct SocketEntry {
     unsent: stream_send::Unsent,
     /// How its connection is to end (SO_LINGER) and how it did (#1649).
     end: stream_end::End,
+    /// SO_REUSEADDR or SO_EXCLUSIVEADDRUSE (#1575).
+    reuse: binds::Reuse,
+    /// Its hold of its port in Windows' table of binds (#1575).
+    claim: Option<binds::Claim>,
+    /// Bound with the host's checks let through (a port the program chose,
+    /// or SO_REUSEADDR): Windows' refusals of its connections are OTW's to
+    /// make. A port the host picked has its pairs checked by the host
+    /// (#1575).
+    host_shared: bool,
 }
 
 /// How many peers a socket remembers.
@@ -308,6 +317,24 @@ fn start_connect(address: SocketAddr) -> io::Result<(TcpStream, bool)> {
     TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map(|stream| (stream, false))
 }
 
+/// A connection from a bound port. Windows' refusals of the pair are made
+/// before (`binds::pair_in_use`, #1575); one the host still has from the
+/// port's last connection (closing, the peer's ACK of its end not yet
+/// taken, as after DisconnectEx(TF_REUSE_SOCKET) on a loaded host) is
+/// waited out a little.
+fn connect_bound(from: SocketAddrV4, to: SocketAddrV4) -> io::Result<(TcpStream, bool)> {
+    const CLOSING: Duration = Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + CLOSING;
+    loop {
+        match std::bound_tcp::connect(from.into(), to.into(), CONNECT_TIMEOUT) {
+            Err(error) if error.kind() == io::ErrorKind::AddrInUse && std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Where a stream socket bound before its connect connects from: the
 /// address bind gave it (#1548: Windows connects from the bound port, the
 /// one getsockname said). The host socket that held the port goes first,
@@ -332,6 +359,43 @@ fn unroutable(ip: Ipv4Addr) -> Option<u32> {
         Some(WSAENETUNREACH)
     } else {
         None
+    }
+}
+
+/// A socket connected (its `local_addr` and `remote_addr` set): its port
+/// is held in Windows' table of binds, a stream socket's with its peer
+/// (#1575). One the system gave a port holds it as one bound to it.
+fn note_connected(entry: &mut SocketEntry, udp: bool) {
+    let Some(local) = entry.local_addr else { return };
+    let reuse = entry.reuse;
+    let claim = entry.claim.get_or_insert_with(|| binds::hold(udp, local, reuse));
+    if let (false, Some(remote)) = (udp, entry.remote_addr) {
+        claim.connected(Some(remote));
+    }
+}
+
+/// This side ends its TCP connection (sends its FIN): if the peer's has
+/// not come, the connection stays in TIME_WAIT here, and a connection from
+/// its port to the same peer is refused meanwhile (#1575).
+fn fin_sent(entry: &SocketEntry) {
+    let GuestSocket::TcpStream(stream) = &entry.kind else { return };
+    if entry.end.aborted || stream.shared() || std::tcp_end::peer_closed(stream) {
+        return;
+    }
+    // The peer's end (or a reset) there to read, the system's state not
+    // saying so yet: the peer closed first too.
+    let mut byte = [0u8; 1];
+    let _ = stream.set_nonblocking(true);
+    let ended = match stream.peek(&mut byte) {
+        Ok(n) => n == 0,
+        Err(error) => error.kind() != io::ErrorKind::WouldBlock,
+    };
+    let _ = stream.set_nonblocking(entry.nonblocking);
+    if ended {
+        return;
+    }
+    if let (Some(local), Some(remote)) = (entry.local_addr, entry.remote_addr) {
+        binds::closed_first(local, remote);
     }
 }
 
@@ -446,6 +510,9 @@ impl WinSockState {
                 port_bound: false,
                 unsent: stream_send::Unsent::default(),
                 end: stream_end::End::default(),
+                reuse: binds::Reuse::Default,
+                claim: None,
+                host_shared: false,
             },
         );
     }
@@ -927,6 +994,9 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
                 return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
             }
             if matches!(args[1], 1 | 2) {
+                if !entry.end.shut_sending {
+                    fin_sent(entry);
+                }
                 entry.end.shut_sending = true;
             }
             // After what its sends took and its host socket not yet (#1620).
@@ -966,6 +1036,27 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
                     });
                 }
             }
+            // SO_REUSEADDR and SO_EXCLUSIVEADDRUSE (#1575): a value of up
+            // to 4 bytes, any but 0 TRUE; none (a length of 0) changes
+            // nothing, no buffer is WSAEFAULT.
+            if args[1] == 0xFFFF && matches!(args[2], binds::SO_REUSEADDR | binds::SO_EXCLUSIVEADDRUSE) {
+                if args[3] == 0 && args[4] != 0 {
+                    return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count));
+                }
+                let bytes = memory.read_bytes(args[3], args[4].min(4) as usize).unwrap_or_default();
+                if bytes.is_empty() {
+                    return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
+                }
+                let on = bytes.iter().any(|&b| b != 0);
+                let entry = shared.ext.get_mut::<WinSockState>().entry(args[0]).unwrap();
+                return Some(match binds::set_option(entry.reuse, args[2], on) {
+                    Ok(reuse) => {
+                        entry.reuse = reuse;
+                        ok(shared.ext.get_mut::<WinSockState>(), 0, count)
+                    }
+                    Err(code) => fail(shared.ext.get_mut::<WinSockState>(), code, count),
+                });
+            }
             // SO_RCVTIMEO (level SOL_SOCKET): milliseconds, 0 for ever.
             // Other options are taken and change nothing.
             if args[1] == 0xFFFF && args[2] == SO_RCVTIMEO && args[4] >= 4 {
@@ -989,6 +1080,17 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             // another process gave this one: as they were then, #1551);
             // other options read as 0.
             let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
+            // SO_REUSEADDR and SO_EXCLUSIVEADDRUSE: 0 or 1, in as many of
+            // 4 bytes as there is room for, the length that many (#1575).
+            if args[1] == 0xFFFF && matches!(args[2], binds::SO_REUSEADDR | binds::SO_EXCLUSIVEADDRUSE) {
+                let value = binds::get_option(entry.reuse, args[2]);
+                if args[4] != 0 {
+                    let room = memory.read_u32(args[4]).unwrap_or(4).min(4);
+                    let _ = memory.write_bytes(args[3], &value.to_le_bytes()[..room as usize]);
+                    let _ = memory.write_u32(args[4], room);
+                }
+                return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
+            }
             let value = match (args[1], args[2]) {
                 (0xFFFF, 0x1007) => {
                     still_connecting(entry);
@@ -1377,13 +1479,21 @@ fn bind(
     if listens {
         firewall::check_listen(&shared.ext.get_mut::<WinSockState>().program, Transport::Udp, address);
     }
+    // Windows' table decides whether the port may be had (#1575); the
+    // host is only asked to let through what it lets through.
+    let reuse = shared.ext.get::<WinSockState>().sockets[&args[0]].reuse;
+    if let Err(code) = binds::check(kind == SOCK_DGRAM, address, reuse) {
+        return fail(shared.ext.get_mut::<WinSockState>(), code, count);
+    }
+    let share = binds::host_shares(address, reuse);
+    let udp = kind == SOCK_DGRAM;
     let bound = match kind {
-        SOCK_STREAM => TcpListener::bind(address).map(|listener| {
+        SOCK_STREAM => std::shared_port::tcp_listener(address.into(), share).map(|listener| {
             // Not listening yet: no connection from elsewhere is made.
             guard_listener(&listener, Arc::new(|_| false));
             GuestSocket::TcpListener { listener: Host::new(listener), pending: VecDeque::new() }
         }),
-        SOCK_DGRAM => UdpSocket::bind(address).map(|socket| GuestSocket::Udp(Host::new(socket))),
+        SOCK_DGRAM => std::shared_port::udp(address.into(), share).map(|socket| GuestSocket::Udp(Host::new(socket))),
         _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAEPROTONOSUPPORT, count),
     };
     match bound {
@@ -1399,6 +1509,8 @@ fn bind(
             entry.nonblocking = nonblocking;
             entry.local_addr = Some(actual.unwrap_or(address));
             entry.listens = listens;
+            entry.claim = Some(binds::hold(udp, actual.unwrap_or(address), reuse));
+            entry.host_shared = share;
             ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
         Err(error) => io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
@@ -1471,10 +1583,23 @@ fn connect(
         return fail(shared.ext.get_mut::<WinSockState>(), code, count);
     }
     let mut connecting = false;
+    // A connection from the port to a peer it has one with already (live,
+    // or in TIME_WAIT): refused, as on Windows (#1575). Only for a port
+    // whose bind got past the host's checks: one the host picked it
+    // checks itself, and OTW's record of who closed first is not exact
+    // (a reset ends a TIME_WAIT), so it would refuse pairs the host
+    // gave out again.
+    let entry = &shared.ext.get::<WinSockState>().sockets[&args[0]];
+    let bound_from = entry.local_addr.filter(|_| entry.host_shared);
+    if let (SOCK_STREAM, Some(from)) = (kind, bound_from) {
+        if binds::pair_in_use(from, address) {
+            return fail(shared.ext.get_mut::<WinSockState>(), WSAEADDRINUSE, count);
+        }
+    }
     let from = connect_from(shared.ext.get_mut::<WinSockState>().entry(args[0]).unwrap(), kind);
     let result = match kind {
         SOCK_STREAM => match from {
-            Some(from) => std::bound_tcp::connect(from.into(), address.into(), CONNECT_TIMEOUT),
+            Some(from) => connect_bound(from, address),
             None => start_connect(address.into()),
         }
         .map(|(stream, pending)| {
@@ -1498,6 +1623,7 @@ fn connect(
                 _ => None,
             };
             entry.remote_addr = Some(address);
+            note_connected(entry, matches!(kind, GuestSocket::Udp(_)));
             entry.kind = kind;
             entry.connecting = connecting;
             entry.error = 0;
@@ -1706,6 +1832,7 @@ fn sendto(
             Ok(socket) => {
                 let _ = socket.set_nonblocking(entry.nonblocking);
                 entry.local_addr = socket.local_addr().ok().and_then(ipv4);
+                entry.claim = entry.local_addr.map(|local| binds::hold(true, local, entry.reuse));
                 entry.kind = GuestSocket::Udp(Host::new(socket));
             }
             Err(error) => return io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
@@ -2060,6 +2187,7 @@ mod share;
 mod stream_send; // (#1620)
 mod stream_end; // (#1649)
 mod loopback; // (#1645)
+mod binds; // (#1575)
 use self::share::Host;
 pub(crate) mod ex;
 

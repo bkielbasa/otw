@@ -331,6 +331,11 @@ fn reused(ctx: &ApiContext, socket: u32, stream: Host<TcpStream>, name: Option<S
     let mut shared = ctx.shared.borrow_mut();
     if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) {
         entry.local_addr = name;
+        // (Its connection no longer holds the pair; this side closed
+        // first, TIME_WAIT does: #1575.)
+        if let Some(claim) = &entry.claim {
+            claim.connected(None);
+        }
     }
     let ex = shared.ext.get_mut::<Ex>();
     ex.unupdated.retain(|&(s, _)| s != socket);
@@ -482,6 +487,7 @@ fn disconnect(ctx: &ApiContext, socket: u32, transmit: &mut Transmit) {
     let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) else {
         return;
     };
+    super::super::fin_sent(entry);
     let GuestSocket::TcpStream(stream) = &entry.kind else {
         return;
     };

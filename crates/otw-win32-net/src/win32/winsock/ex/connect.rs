@@ -179,12 +179,18 @@ pub(super) fn disconnect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args
         return error(ctx, WSAEINVAL, 0, count);
     }
     crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
-    let shut = match &ctx.shared.borrow().ext.get::<WinSockState>().sockets[&socket].kind {
-        GuestSocket::TcpStream(stream) => {
-            let _ = stream.shutdown(std::net::Shutdown::Write);
-            true
+    let shut = {
+        let shared = ctx.shared.borrow();
+        let entry = &shared.ext.get::<WinSockState>().sockets[&socket];
+        match &entry.kind {
+            GuestSocket::TcpStream(stream) => {
+                // (A connection it ends first stays in TIME_WAIT: #1575.)
+                super::super::fin_sent(entry);
+                let _ = stream.shutdown(std::net::Shutdown::Write);
+                true
+            }
+            _ => false,
         }
-        _ => false,
     };
     if !shut {
         return error(ctx, WSAENOTCONN, 0, count);
@@ -201,6 +207,10 @@ pub(super) fn disconnected(ctx: &ApiContext, socket: u32, reuse: bool) -> Step {
             entry.kind = GuestSocket::Unbound { af: AF_INET as i32, kind: SOCK_STREAM, protocol: 6 };
             entry.remote_addr = None;
             entry.connecting = false;
+            // (Its connection no longer holds the pair: #1575.)
+            if let Some(claim) = &entry.claim {
+                claim.connected(None);
+            }
         }
         let ex = shared.ext.get_mut::<Ex>();
         ex.unupdated.retain(|&(s, _)| s != socket);

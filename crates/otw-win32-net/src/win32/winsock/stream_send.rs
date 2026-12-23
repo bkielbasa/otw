@@ -454,6 +454,10 @@ fn closing(
                 if super::stream_end::close_resets(entry) {
                     std::mem::take(&mut entry.unsent).queued.into_iter().map(|(o, _)| o).collect()
                 } else {
+                    // (Its FIN goes now, unless shutdown sent it: #1575.)
+                    if !entry.end.shut_sending {
+                        super::fin_sent(entry);
+                    }
                     Vec::new()
                 }
             }
