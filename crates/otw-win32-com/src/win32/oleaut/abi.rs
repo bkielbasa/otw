@@ -109,9 +109,12 @@ impl<'a> Mem<'a> {
         Some(data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
     }
 
-    /// SysFreeString of the BSTR at `at`.
+    /// SysFreeString of the BSTR at `at`: one reference let go, the string
+    /// freed with the last (SysAddRefString's references honoured, as by
+    /// VariantClear, SafeArrayDestroy and SysReleaseString on Windows,
+    /// #1683).
     pub fn free_bstr(&mut self, at: u64) {
-        if at >= 4 {
+        if at >= 4 && crate::win32::ole::bstr_release(self.ctx, at) {
             self.free(at - 4);
         }
     }

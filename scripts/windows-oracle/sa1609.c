@@ -22,6 +22,9 @@
  *   ms1636  LHashValOfNameSys(A), SetOaNoCache, SafeArrayAddRef and
  *         its Release functions, SysAddRefString and SysReleaseString,
  *         OleCreatePropertyFrame(Indirect), CreateTypeLib(2) (#1636).
+ *   bs1683  (`sa1609 bs1683`) SysFreeString, VariantClear, SysReAllocString
+ *         and SafeArrayDestroy of a BSTR SysAddRefString added a
+ *         reference to: whether the string stays (#1683).
  *
  * Values print typed: I4:5, R8:x<bits>, S:"text" (\uXXXX escapes),
  * DEC:sign:scale:hi32:lo64, CY:int64, DATE:x<bits>, BOOL:-1.
@@ -1119,6 +1122,7 @@ static void arith(void);
 static void fromdisp(void);
 static void records(void);
 static void misc1636(void);
+static void bstrs1683(void);
 
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : "";
@@ -1138,6 +1142,7 @@ int main(int argc, char **argv) {
     if (!strcmp(only, "dp1634")) fromdisp();
     if (!strcmp(only, "rc1635")) records();
     if (!strcmp(only, "ms1636")) misc1636();
+    if (!strcmp(only, "bs1683")) bstrs1683();
     fflush(stdout);
     return 0;
 }
@@ -3047,4 +3052,110 @@ static void misc1636(void) {
     ms_frames();
     hashes();
     hash_groups();
+}
+
+/* ---- round bs1683: what lets go of a BSTR that SysAddRefString added a
+ * reference to (#1683). Big strings (2 MiB: their own pages, unreadable
+ * once freed). Each line: the steps, `r=` whether the string is
+ * readable after each. ------------------------------------------------- */
+
+static BSTR bs_big(void) {
+    BSTR b = SysAllocStringLen(NULL, 2 * 1024 * 1024);
+    if (b) b[0] = L'x';
+    return b;
+}
+
+static void bstrs1683(void) {
+    HMODULE m = GetModuleHandleA("oleaut32.dll");
+    bstradd_fn add = (bstradd_fn)GetProcAddress(m, "SysAddRefString");
+    bstrrel_fn rel = (bstrrel_fn)GetProcAddress(m, "SysReleaseString");
+    BSTR b, c;
+    VARIANT v;
+    HRESULT hr;
+    printf("bs exports addref=%d release=%d\n", add != NULL, rel != NULL);
+    if (!add || !rel) return;
+    /* f1: one reference added; SysFreeString twice. */
+    b = bs_big();
+    add(b);
+    SysFreeString(b);
+    printf("bs f1 add free r=%d", readable((BYTE *)b));
+    if (readable((BYTE *)b)) printf(" len=%u c=%04x", SysStringLen(b), b[0]);
+    SysFreeString(b);
+    printf(" free r=%d\n", readable((BYTE *)b));
+    /* f2: two added; three SysFreeString. */
+    b = bs_big();
+    add(b);
+    add(b);
+    SysFreeString(b);
+    printf("bs f2 add add free r=%d", readable((BYTE *)b));
+    SysFreeString(b);
+    printf(" free r=%d", readable((BYTE *)b));
+    if (readable((BYTE *)b)) SysFreeString(b);
+    printf(" free r=%d\n", readable((BYTE *)b));
+    /* f3: added, then freed, then added again, released, freed. */
+    b = bs_big();
+    add(b);
+    SysFreeString(b);
+    hr = add(b);
+    printf("bs f3 add free add=%08lx r=%d", hr, readable((BYTE *)b));
+    rel(b);
+    printf(" rel r=%d", readable((BYTE *)b));
+    if (readable((BYTE *)b)) SysFreeString(b);
+    printf(" free r=%d\n", readable((BYTE *)b));
+    /* f4: VariantClear of a VT_BSTR holding it. */
+    b = bs_big();
+    add(b);
+    VariantInit(&v);
+    V_VT(&v) = VT_BSTR;
+    V_BSTR(&v) = b;
+    hr = VariantClear(&v);
+    printf("bs f4 add variantclear=%08lx vt=%u r=%d", hr, V_VT(&v), readable((BYTE *)b));
+    if (readable((BYTE *)b)) rel(b);
+    printf(" rel r=%d\n", readable((BYTE *)b));
+    /* f5: SysReAllocString over it. */
+    b = bs_big();
+    c = b;
+    add(b);
+    hr = SysReAllocString(&c, L"new");
+    printf("bs f5 add realloc=%ld same=%d r=%d new=%u", (long)hr, c == b, readable((BYTE *)b), SysStringLen(c));
+    if (readable((BYTE *)b)) rel(b);
+    printf(" rel r=%d\n", readable((BYTE *)b));
+    if (c != b) SysFreeString(c);
+    /* f6: SafeArrayDestroy of a BSTR array holding it. */
+    {
+        SAFEARRAY *sa = SafeArrayCreateVector(VT_BSTR, 0, 1);
+        LONG i = 0;
+        b = bs_big();
+        if (sa) {
+            BSTR *data = NULL;
+            SafeArrayAccessData(sa, (void **)&data);
+            data[0] = b;
+            SafeArrayUnaccessData(sa);
+            add(b);
+            hr = SafeArrayDestroy(sa);
+            printf("bs f6 add destroy=%08lx r=%d", hr, readable((BYTE *)b));
+            if (readable((BYTE *)b)) rel(b);
+            printf(" rel r=%d\n", readable((BYTE *)b));
+        }
+        (void)i;
+    }
+    /* f7: a small string (the cache's) added and freed: a string of its
+     * size allocated next, whether it is the same and the first intact. */
+    b = SysAllocString(L"hello");
+    add(b);
+    SysFreeString(b);
+    c = SysAllocString(L"world");
+    printf("bs f7 add free next-same=%d text=%04x%04x len=%u", c == b, b[0], b[1], SysStringLen(b));
+    rel(b);
+    SysFreeString(c);
+    c = SysAllocString(L"other");
+    printf(" rel next-same=%d\n", c == b);
+    SysFreeString(c);
+    /* f8: SysReleaseString of a string never added to, then the same
+     * size allocated: whether release puts it in the cache as free does. */
+    b = SysAllocString(L"hello");
+    rel(b);
+    c = SysAllocString(L"world");
+    printf("bs f8 rel next-same=%d\n", c == b);
+    SysFreeString(c);
 }

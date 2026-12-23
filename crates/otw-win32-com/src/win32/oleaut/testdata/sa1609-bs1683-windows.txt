@@ -1,0 +1,7 @@
+bs f1 add free r=1 len=2097152 c=0078 free r=0
+bs f2 add add free r=1 free r=1 free r=0
+bs f3 add free add=00000000 r=1 rel r=1 free r=0
+bs f4 add variantclear=00000000 vt=0 r=1 rel r=0
+bs f5 add realloc=1 same=0 r=1 new=3 rel r=0
+bs f6 add destroy=00000000 r=1 rel r=0
+bs f7 add free next-same=0 text=00680065 len=5 rel next-same=1

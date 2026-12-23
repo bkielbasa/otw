@@ -143,6 +143,47 @@ pub fn bstr_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> 
     bstr
 }
 
+/// The references SysAddRefString added to each BSTR (beyond the one its
+/// allocation is) and no free took away yet (#1636, #1683).
+#[derive(Default)]
+pub struct BstrReferences(std::collections::BTreeMap<u64, u32>);
+
+/// SysAddRefString(bstr): one more reference (NULL: none kept).
+pub fn bstr_add_ref(ctx: &ApiContext, bstr: u64) {
+    if bstr != 0 {
+        *ctx.shared.borrow_mut().ext.get_mut::<BstrReferences>().0.entry(bstr).or_insert(0) += 1;
+    }
+}
+
+/// One reference of `bstr` let go: whether it was the last, the string to
+/// be freed now. Every way a BSTR is let go of takes one reference away
+/// on Windows, freeing it with the last (sa1609.c round bs1683, run
+/// 51372467743: SysFreeString and SysReleaseString alike, a string with
+/// two added references freed by the third SysFreeString, one added again
+/// after a free kept; VariantClear, SysReAllocString's old string and
+/// SafeArrayDestroy's elements too; the string's length and text left as
+/// they were).
+pub fn bstr_release(ctx: &ApiContext, bstr: u64) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(refs) = shared.ext.find_mut::<BstrReferences>() else { return true };
+    match refs.0.get_mut(&bstr) {
+        Some(n) if *n > 1 => *n -= 1,
+        Some(_) => {
+            refs.0.remove(&bstr);
+        }
+        None => return true,
+    }
+    false
+}
+
+/// SysFreeString(bstr) and the frees like it: one reference let go, the
+/// string freed with the last.
+fn free_bstr(ctx: &ApiContext, bstr: u64) {
+    if bstr >= 4 && bstr < 1 << 32 && bstr_release(ctx, bstr) {
+        ctx.shared.borrow_mut().heap.free(bstr as u32 - 4);
+    }
+}
+
 /// The length in characters of a NUL-terminated UTF-16 string.
 fn wide_length(memory: &mut dyn GuestMemory, va: u32) -> usize {
     if va == 0 {
@@ -659,10 +700,9 @@ pub fn dispatch(
                 let _ = memory.write_bytes(block + 4 + length as u32 * 2, &[0, 0]);
                 ok(block + 4)
             }
+            // SysFreeString: one reference let go (#1683).
             6 => {
-                if args[0] != 0 {
-                    ctx.shared.borrow_mut().heap.free(args[0] - 4);
-                }
+                free_bstr(ctx, w[0]);
                 ok(0)
             }
             7 => ok(if args[0] == 0 {
@@ -685,9 +725,7 @@ pub fn dispatch(
                 // (The BSTR's pointer of the process's width, at the whole
                 // address: a 64-bit program's may be above 4 GiB, #1653.)
                 let old = crate::win32::nt6::typeinfo::read_ptr(memory, w[0]);
-                if old >= 4 && old < 1 << 32 {
-                    ctx.shared.borrow_mut().heap.free(old as u32 - 4);
-                }
+                free_bstr(ctx, old);
                 crate::win32::nt6::typeinfo::write_ptr(memory, w[0], u64::from(new));
                 ok(1)
             }
@@ -702,9 +740,7 @@ pub fn dispatch(
                 let kind = memory.read_bytes_at(w[0], 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
                 let value = crate::win32::nt6::typeinfo::read_ptr(memory, w[0] + 8);
                 match kind {
-                    8 if value >= 4 && value < 1 << 32 => {
-                        ctx.shared.borrow_mut().heap.free(value as u32 - 4);
-                    }
+                    8 => free_bstr(ctx, value),
                     9 | 13 if value != 0 => {
                         let _ = crate::win32::clipboard::com_call_wide(memory, value, 2, &[]);
                     }

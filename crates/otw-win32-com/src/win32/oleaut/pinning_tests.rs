@@ -174,6 +174,147 @@ fn string_references() {
     call(&mut p, "SysReleaseString", &[0]);
 }
 
+/// sa1609.c round bs1683 (run 51372467743, Windows Server 2025 and 2022,
+/// 32- and 64-bit alike): what lets go of a string SysAddRefString added
+/// a reference to.
+const BS1683: &str = include_str!("testdata/sa1609-bs1683-windows.txt");
+
+fn windows_bs(case: &str) -> &'static str {
+    BS1683.lines().find(|l| l.starts_with(&format!("bs {case} "))).unwrap_or_else(|| panic!("{case}"))
+}
+
+/// OLE32's OLEAUT32 entry points (`ole.rs`): SysAllocStringLen,
+/// SysFreeString, SysReAllocString, SysStringLen.
+fn ole(p: &mut Probe, name: &str, args: &[u64]) -> u64 {
+    let ctx = p.ctx;
+    let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+    let name = ImportName::ByName(name.into());
+    u64::from(crate::win32::ole::dispatch(ctx, p, "OLEAUT32.dll", &name, &narrow).unwrap().value)
+}
+
+/// The probe's big string: SysAllocStringLen(NULL, 2 MiB), 'x' first.
+fn big(p: &mut Probe) -> u64 {
+    let s = ole(p, "SysAllocStringLen", &[0, 2 * 1024 * 1024]);
+    assert_ne!(s, 0);
+    p.mem().put_u16(s, 0x78);
+    s
+}
+
+fn r(p: &Probe, s: u64) -> u8 {
+    u8::from(live(p, s - 4))
+}
+
+/// bs f1-f3: SysFreeString takes one reference away as SysReleaseString
+/// does: a string with one added stays (its length and text too), the
+/// next free frees it; with two added, the third free; one added again
+/// after a free is kept.
+#[test]
+fn sys_free_string_takes_one_reference_away() {
+    for ptr in [4, 8] {
+        let ctx = context(ptr);
+        let mut p = Probe::new(&ctx, ptr);
+        let b = big(&mut p);
+        call(&mut p, "SysAddRefString", &[b]);
+        ole(&mut p, "SysFreeString", &[b]);
+        let mut line = format!("bs f1 add free r={}", r(&p, b));
+        line += &format!(" len={} c={:04x}", ole(&mut p, "SysStringLen", &[b]), p.mem().u16(b));
+        ole(&mut p, "SysFreeString", &[b]);
+        line += &format!(" free r={}", r(&p, b));
+        assert_eq!(line, windows_bs("f1"), "{ptr}");
+
+        let b = big(&mut p);
+        call(&mut p, "SysAddRefString", &[b]);
+        call(&mut p, "SysAddRefString", &[b]);
+        let mut line = String::from("bs f2 add add");
+        for _ in 0..3 {
+            ole(&mut p, "SysFreeString", &[b]);
+            line += &format!(" free r={}", r(&p, b));
+        }
+        assert_eq!(line, windows_bs("f2"), "{ptr}");
+
+        let b = big(&mut p);
+        call(&mut p, "SysAddRefString", &[b]);
+        ole(&mut p, "SysFreeString", &[b]);
+        let hr = call(&mut p, "SysAddRefString", &[b]);
+        let mut line = format!("bs f3 add free add={hr:08x} r={}", r(&p, b));
+        call(&mut p, "SysReleaseString", &[b]);
+        line += &format!(" rel r={}", r(&p, b));
+        ole(&mut p, "SysFreeString", &[b]);
+        line += &format!(" free r={}", r(&p, b));
+        assert_eq!(line, windows_bs("f3"), "{ptr}");
+    }
+}
+
+/// bs f4-f6: VariantClear of a VT_BSTR, SysReAllocString over the string
+/// and SafeArrayDestroy of a BSTR array holding it each take one
+/// reference away: the string stays until SysReleaseString.
+#[test]
+fn variant_clear_realloc_and_destroy_take_one_reference_away() {
+    for ptr in [4, 8] {
+        let ctx = context(ptr);
+        let mut p = Probe::new(&ctx, ptr);
+        let b = big(&mut p);
+        call(&mut p, "SysAddRefString", &[b]);
+        let v = p.mem().alloc(24);
+        p.mem().put_u16(v, VT_BSTR);
+        p.mem().put_ptr(v + 8, b);
+        let hr = call(&mut p, "VariantClear", &[v]);
+        let mut line = format!("bs f4 add variantclear={hr:08x} vt={} r={}", p.mem().u16(v), r(&p, b));
+        call(&mut p, "SysReleaseString", &[b]);
+        line += &format!(" rel r={}", r(&p, b));
+        assert_eq!(line, windows_bs("f4"), "{ptr}");
+
+        let b = big(&mut p);
+        let c = p.mem().alloc(8);
+        p.mem().put_ptr(c, b);
+        let text = p.mem().alloc(8);
+        for (i, unit) in [0x6E, 0x65, 0x77, 0].into_iter().enumerate() {
+            p.mem().put_u16(text + 2 * i as u64, unit);
+        }
+        call(&mut p, "SysAddRefString", &[b]);
+        let ok = ole(&mut p, "SysReAllocString", &[c, text]);
+        let new = p.mem().ptr_at(c);
+        let mut line = format!("bs f5 add realloc={ok} same={} r={} new={}", u8::from(new == b), r(&p, b), ole(&mut p, "SysStringLen", &[new]));
+        call(&mut p, "SysReleaseString", &[b]);
+        line += &format!(" rel r={}", r(&p, b));
+        assert_eq!(line, windows_bs("f5"), "{ptr}");
+
+        let sa = call(&mut p, "SafeArrayCreateVector", &[u64::from(VT_BSTR), 0, 1]);
+        let b = big(&mut p);
+        let data = pv(&mut p, sa);
+        p.mem().put_ptr(data, b);
+        call(&mut p, "SysAddRefString", &[b]);
+        let hr = call(&mut p, "SafeArrayDestroy", &[sa]);
+        let mut line = format!("bs f6 add destroy={hr:08x} r={}", r(&p, b));
+        call(&mut p, "SysReleaseString", &[b]);
+        line += &format!(" rel r={}", r(&p, b));
+        assert_eq!(line, windows_bs("f6"), "{ptr}");
+    }
+}
+
+/// bs f7 (its first half; OTW keeps no cache of freed strings): a small
+/// string with a reference added and freed is not handed out again by the
+/// next SysAllocString, its text and length intact.
+#[test]
+fn a_freed_string_with_a_reference_is_not_handed_out_again() {
+    for ptr in [4, 8] {
+        let ctx = context(ptr);
+        let mut p = Probe::new(&ctx, ptr);
+        let hello = p.mem().alloc(12);
+        let world = p.mem().alloc(12);
+        for (i, (h, w)) in "hello\0".encode_utf16().zip("world\0".encode_utf16()).enumerate() {
+            p.mem().put_u16(hello + 2 * i as u64, h);
+            p.mem().put_u16(world + 2 * i as u64, w);
+        }
+        let b = ole(&mut p, "SysAllocString", &[hello]);
+        call(&mut p, "SysAddRefString", &[b]);
+        ole(&mut p, "SysFreeString", &[b]);
+        let c = ole(&mut p, "SysAllocString", &[world]);
+        let line = format!("bs f7 add free next-same={} text={:04x}{:04x} len={}", u8::from(c == b), p.mem().u16(b), p.mem().u16(b + 2), ole(&mut p, "SysStringLen", &[b]));
+        assert!(windows_bs("f7").starts_with(&format!("{line} ")), "{ptr}: {line}");
+    }
+}
+
 /// The ordinals that differ: 32-bit 302/320/321/324/328, 64-bit
 /// 353/354/355/356/357 (both DLLs' export tables, sa1609.c round ord).
 #[test]

@@ -14,7 +14,10 @@
 //!   array is destroyed as any other. Both Release functions are void.
 //! - SysAddRefString(bstr) adds a reference (S_OK, also for NULL);
 //!   SysReleaseString takes one away and frees the string with the last
-//!   (a string never added to is freed at once).
+//!   (a string never added to is freed at once). SysFreeString,
+//!   VariantClear, SysReAllocString's old string and SafeArrayDestroy's
+//!   elements take a reference away the same way (round bs1683, run
+//!   51372467743, #1683): the count is OLE32's (`ole::BstrReferences`).
 //!
 //! Windows keeps the counts out of the descriptor's and string's hidden
 //! bytes (they do not change); OTW keeps them here. A NULL array, or a
@@ -41,7 +44,6 @@ struct Pin {
 pub struct State {
     descriptors: HashMap<u64, Pin>,
     data: HashMap<u64, Pin>,
-    strings: HashMap<u64, u32>,
 }
 
 pub fn signature(name: &str) -> Option<&'static str> {
@@ -145,27 +147,15 @@ pub fn call(mem: &mut Mem, name: &str, a: &[u64]) -> Option<u64> {
             free_all(mem, blocks);
             0
         }
+        // (The count is OLE32's, `ole::BstrReferences`: SysFreeString,
+        // VariantClear and the rest take a reference away as
+        // SysReleaseString does, #1683.)
         "SysAddRefString" => {
-            if a[0] != 0 {
-                with(mem, |s| *s.strings.entry(a[0]).or_default() += 1);
-            }
+            crate::win32::ole::bstr_add_ref(mem.ctx, a[0]);
             u64::from(S_OK)
         }
         "SysReleaseString" => {
-            let added = with(mem, |s| match s.strings.get_mut(&a[0]) {
-                Some(n) if *n > 1 => {
-                    *n -= 1;
-                    true
-                }
-                Some(_) => {
-                    s.strings.remove(&a[0]);
-                    true
-                }
-                None => false,
-            });
-            if !added {
-                mem.free_bstr(a[0]);
-            }
+            mem.free_bstr(a[0]);
             0
         }
         _ => return None,
