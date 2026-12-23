@@ -341,3 +341,31 @@ fn wic_is_a_system_dll_with_a_module_handle() {
     assert!(crate::win32::kernel32::system_module_handle("windowscodecs").is_some());
     assert!(crate::win32::dlls::builtin_dll("WindowsCodecs.dll"));
 }
+
+/// A 64-bit program's own bitmap source and IStream on its heap above
+/// 4 GiB, their vtables too (#1666): their methods called through the
+/// whole objects.
+#[test]
+fn a_64_bit_programs_source_and_stream_above_4_gib_are_called_whole() {
+    use crate::win32::nt6::{testing::High, typeinfo::read_ptr};
+    const SOURCE: u64 = 0x2_0000_1000;
+    const STREAM: u64 = 0x2_0000_2000;
+    const GET_SIZE: u64 = 0x3_0000_0030;
+    const READ: u64 = 0x3_0000_0130;
+    const SEEK: u64 = 0x3_0000_0150;
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let wic = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, name, args).unwrap_or_else(|| panic!("{name} not handled")).wide.unwrap();
+    m.object(SOURCE, 0x2_0000_1100, &[0x3_0000_0000, 0x3_0000_0010, 0x3_0000_0020, GET_SIZE]);
+    assert_eq!(wic(&mut m, "IWICBitmapSource_GetSize_Proxy", &[SOURCE, OUT.into(), (OUT + 4).into()]), S_OK);
+    assert_eq!(m.take_calls(), [(GET_SIZE, vec![SOURCE, OUT.into(), (OUT + 4).into()])]);
+    // A decoder from the program's stream reads it from its start.
+    m.object(STREAM, 0x2_0000_2100, &[0x3_0000_0100, 0x3_0000_0110, 0x3_0000_0120, READ, 0x3_0000_0140, SEEK]);
+    assert_eq!(wic(&mut m, "WICCreateImagingFactory_Proxy", &[0x237, OUT.into()]), S_OK);
+    let factory = read_ptr(&mut m, OUT.into());
+    m.take_calls();
+    assert_ne!(wic(&mut m, "IWICImagingFactory_CreateDecoderFromStream_Proxy", &[factory, STREAM, 0, 0, OUT.into()]), S_OK, "nothing in it");
+    let calls: Vec<(u64, u64)> = m.take_calls().iter().map(|c| (c.0, c.1[0])).collect();
+    assert_eq!(calls[..2], [(SEEK, STREAM), (READ, STREAM)]);
+}

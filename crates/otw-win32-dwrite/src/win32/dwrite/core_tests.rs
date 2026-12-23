@@ -159,7 +159,7 @@ fn a_geometry_sink_hears_each_figure_with_runs_of_lines_and_beziers() {
         start: (1.0, 2.0),
         segments: vec![Segment::Line((3.0, 4.0)), Segment::Line((5.0, 6.0)), Segment::Bezier((7.0, 8.0), (9.0, 10.0), (1.0, 2.0))],
     };
-    feed_sink(&ctx, &mut sink, object, &[figure]);
+    feed_sink(&ctx, &mut sink, object.into(), &[figure]);
     let slots: Vec<u32> = sink.calls.iter().map(|c| c.0).collect();
     // SetFillMode, BeginFigure, AddLines (two), AddBeziers (one), EndFigure.
     assert_eq!(slots, [3, 5, 6, 7, 8]);

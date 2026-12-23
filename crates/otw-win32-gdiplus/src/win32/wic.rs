@@ -873,14 +873,17 @@ fn release_scratch(ctx: &ApiContext, va: u32) {
     ctx.shared.borrow_mut().heap.free(va);
 }
 
-/// Method `slot` (IUnknown's included) of the program's object `this`.
+/// Method `slot` (IUnknown's included) of the program's object `this`:
+/// the object, its vtable and the method at their whole addresses (a
+/// 64-bit program's may be above 4 GiB, #1666); None with none there.
 fn call_method(memory: &mut dyn GuestMemory, this: u64, slot: u32, args: &[u64]) -> Option<u64> {
-    let size = memory.ptr_size();
-    let table = memory.read_ptr(this as u32)?;
-    let method = memory.read_ptr(table as u32 + slot * size)?;
-    let mut all = vec![this];
-    all.extend_from_slice(args);
-    memory.call_guest_at(method, &all)
+    use crate::win32::nt6::typeinfo::{call_method, read_ptr};
+    let size = u64::from(memory.ptr_size());
+    let table = if this == 0 { 0 } else { read_ptr(memory, this) };
+    if table == 0 || read_ptr(memory, table + u64::from(slot) * size) == 0 {
+        return None;
+    }
+    call_method(memory, this, slot, args)
 }
 
 /// The pixels of a source that is not OTW's, through its vtable.

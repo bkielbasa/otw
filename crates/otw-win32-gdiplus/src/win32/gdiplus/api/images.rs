@@ -310,10 +310,10 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             }
         }
         "GdipLoadImageFromStream" | "GdipLoadImageFromStreamICM" | "GdipCreateBitmapFromStream" | "GdipCreateBitmapFromStreamICM" => {
-            if a.u(0) == 0 || a.u(1) == 0 {
+            if a.p(0) == 0 || a.u(1) == 0 {
                 return Some(INVALID_PARAMETER);
             }
-            match read_stream(ctx, memory, a.u(0)) {
+            match read_stream(ctx, memory, a.p(0)) {
                 None => INVALID_PARAMETER,
                 Some(bytes) => new_image(ctx, memory, a.u(1), decode_as(&bytes, name), UNKNOWN_IMAGE_FORMAT),
             }
@@ -787,7 +787,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             let clsid = memory.read_bytes(a.u(2), 16).unwrap_or_default();
             let params = read_params(memory, a.u(3));
             let sink = if name == "GdipSaveImageToStream" {
-                metafile::Sink::Stream(a.u(1))
+                metafile::Sink::Stream(a.p(1))
             } else {
                 match write_path(ctx, memory, a.u(1)) {
                     Some(host) => metafile::Sink::File(host),
@@ -871,7 +871,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // Metafiles. (file name or stream, &metafile)
         "GdipCreateMetafileFromFile" | "GdipCreateMetafileFromStream" => {
-            let bytes = if name.ends_with("File") { read_file(ctx, memory, a.u(0)) } else { read_stream(ctx, memory, a.u(0)) };
+            let bytes = if name.ends_with("File") { read_file(ctx, memory, a.u(0)) } else { read_stream(ctx, memory, a.p(0)) };
             let Some(bytes) = bytes else { return Some(if name.ends_with("File") { FILE_NOT_FOUND } else { INVALID_PARAMETER }) };
             match metafile::decode(&bytes) {
                 Some(b) => {
@@ -891,10 +891,10 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
                     None => return Some(GENERIC_ERROR),
                 }
             } else if name.contains("Stream") {
-                if a.u(0) == 0 {
+                if a.p(0) == 0 {
                     return Some(INVALID_PARAMETER);
                 }
-                metafile::Sink::Stream(a.u(0))
+                metafile::Sink::Stream(a.p(0))
             } else {
                 metafile::Sink::Memory
             };
@@ -928,7 +928,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             OK
         }
         "GdipGetMetafileHeaderFromFile" | "GdipGetMetafileHeaderFromStream" => {
-            let bytes = if name.ends_with("File") { read_file(ctx, memory, a.u(0)) } else { read_stream(ctx, memory, a.u(0)) };
+            let bytes = if name.ends_with("File") { read_file(ctx, memory, a.u(0)) } else { read_stream(ctx, memory, a.p(0)) };
             let Some(mf) = bytes.as_deref().and_then(metafile::header) else { return Some(GENERIC_ERROR) };
             let _ = memory.write_bytes(a.u(1), &metafile::header_bytes(&mf));
             OK

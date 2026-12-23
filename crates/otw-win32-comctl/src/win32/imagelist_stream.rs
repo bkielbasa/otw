@@ -413,20 +413,15 @@ pub const E_NOINTERFACE: u32 = 0x8000_4002;
 pub const IID_IIMAGELIST: [u8; 16] = [0x26, 0x59, 0xEB, 0x46, 0x2E, 0x58, 0x17, 0x40, 0x9F, 0xDF, 0xE8, 0x99, 0x8D, 0xAA, 0x09, 0x50];
 pub const IID_IIMAGELIST2: [u8; 16] = [0x83, 0x9D, 0x2B, 0x19, 0xFC, 0x50, 0x7B, 0x45, 0x90, 0xA0, 0x2B, 0x82, 0xA8, 0xB5, 0xDA, 0xE1];
 
-/// Call IStream method `slot` (Read 3, Write 4) with a buffer and a count.
-fn stream_call(memory: &mut dyn GuestMemory, stream: u32, slot: u32, buffer: u32, count: u32, done: u32) -> Option<u32> {
-    let size = memory.ptr_size();
-    let vtable = memory.read_ptr(stream)? as u32;
-    let method = memory.read_ptr(vtable + slot * size)?;
-    if size == 8 {
-        memory.call_guest_at(method, &[u64::from(stream), u64::from(buffer), u64::from(count), u64::from(done)]).map(|s| s as u32)
-    } else {
-        memory.call_guest(method as u32, &[stream, buffer, count, done])
-    }
+/// Call IStream method `slot` (Read 3, Write 4) with a buffer and a count:
+/// the stream, its vtable and the method whole (a 64-bit program's may be
+/// above 4 GiB, #1666).
+fn stream_call(memory: &mut dyn GuestMemory, stream: u64, slot: u32, buffer: u32, count: u32, done: u32) -> Option<u32> {
+    crate::win32::clipboard::com_call_wide(memory, stream, slot, &[u64::from(buffer), u64::from(count), u64::from(done)])
 }
 
-/// Write `bytes` to the program's IStream.
-pub fn write_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, bytes: &[u8]) -> bool {
+/// Write `bytes` to the program's IStream (its whole address).
+pub fn write_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, bytes: &[u8]) -> bool {
     if stream == 0 {
         return false;
     }
@@ -442,7 +437,7 @@ pub fn write_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, byt
 
 /// The program's IStream's next `n` bytes (fewer at its end), read a
 /// piece at a time.
-pub fn read_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, n: usize) -> Option<Vec<u8>> {
+pub fn read_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, n: usize) -> Option<Vec<u8>> {
     const PIECE: u32 = 0x1_0000;
     if stream == 0 {
         return None;
@@ -469,46 +464,58 @@ pub fn read_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, n:
 /// reads.
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
     use crate::win32::commctrl::{add_image_list, ImageLists};
-    let write = |memory: &mut dyn GuestMemory, handle: u32, version: u16, stream: u32| -> Option<bool> {
+    use crate::win32::nt6::typeinfo::write_ptr;
+    let count = match name {
+        "ImageList_Read" => 1,
+        "ImageList_Write" => 2,
+        "ImageList_WriteEx" => 3,
+        "ImageList_ReadEx" => 4,
+        _ => return None,
+    };
+    // The program's stream, IID and out pointer whole: a 64-bit
+    // program's may be above 4 GiB (#1666).
+    let mut w = crate::win32::x64::whole_args(ctx, &args[..count.min(args.len())]);
+    w.resize(count, 0);
+    let write = |memory: &mut dyn GuestMemory, handle: u32, version: u16, stream: u64| -> Option<bool> {
         let list = ctx.shared.borrow().ext.get::<ImageLists>().get(&handle).cloned()?;
         let bytes = encode(&list, version)?;
         Some(write_to(ctx, memory, stream, &bytes))
     };
-    let read = |memory: &mut dyn GuestMemory, stream: u32| -> u32 {
+    let read = |memory: &mut dyn GuestMemory, stream: u64| -> u32 {
         let mut next = |n: usize| read_from(ctx, memory, stream, n).filter(|bytes| bytes.len() == n);
         decode(&mut next).map_or(0, |list| add_image_list(ctx, list))
     };
     Some(match name {
-        "ImageList_Write" => u32::from(write(memory, args[0], VERSION_DOWNLEVEL, args[1]).unwrap_or(false)),
+        "ImageList_Write" => u32::from(write(memory, args[0], VERSION_DOWNLEVEL, w[1]).unwrap_or(false)),
         "ImageList_WriteEx" => {
             let version = match args[1] {
                 ILP_NORMAL => VERSION_NORMAL,
                 ILP_DOWNLEVEL => VERSION_DOWNLEVEL,
                 _ => return Some(E_INVALIDARG),
             };
-            match write(memory, args[0], version, args[2]) {
+            match write(memory, args[0], version, w[2]) {
                 None => E_INVALIDARG,
                 Some(true) => S_OK,
                 Some(false) => E_FAIL,
             }
         }
-        "ImageList_Read" => read(memory, args[0]),
+        "ImageList_Read" => read(memory, w[0]),
         "ImageList_ReadEx" => {
             // ReadEx(flags, stream, riid, ppv): the list is the interface
             // (an HIMAGELIST is an IImageList in comctl32 6).
-            let (stream, riid, out) = (args[1], args[2], args[3]);
+            let (stream, riid, out) = (w[1], w[2], w[3]);
             if out == 0 {
                 return Some(E_POINTER);
             }
-            let _ = memory.write_ptr(out, 0);
-            let iid = memory.read_bytes(riid, 16).unwrap_or_default();
+            write_ptr(memory, out, 0);
+            let iid = memory.read_bytes_at(riid, 16).unwrap_or_default();
             if iid != IID_IIMAGELIST && iid != IID_IIMAGELIST2 {
                 return Some(E_NOINTERFACE);
             }
             match read(memory, stream) {
                 0 => E_FAIL,
                 handle => {
-                    let _ = memory.write_ptr(out, u64::from(handle));
+                    write_ptr(memory, out, u64::from(handle));
                     S_OK
                 }
             }
@@ -803,5 +810,46 @@ mod tests {
         let mut later = encode(&list(24, &[1, 2]), VERSION_NORMAL).unwrap();
         later[2] = 0x20;
         assert_eq!(decode(&mut reader(&later)).unwrap().images.len(), 2);
+    }
+
+    /// A 64-bit program's IStream, its vtable and methods, IID and out
+    /// pointer on its heap above 4 GiB (#1666): Write and Read called
+    /// through the whole object, ReadEx's out pointer written whole.
+    #[test]
+    fn a_64_bit_programs_stream_above_4_gib_is_called_whole() {
+        use crate::win32::commctrl::{dispatch as comctl, ImageLists};
+        use crate::win32::nt6::testing::High;
+        const STREAM: u64 = 0x2_0000_1000;
+        const READ: u64 = 0x3_0000_0030;
+        const WRITE: u64 = 0x3_0000_0040;
+        const IID_AT: u64 = 0x2_0000_2000;
+        const OUT: u64 = 0x2_0000_3000;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        m.object(STREAM, 0x2_0000_1100, &[0x3_0000_0000, 0x3_0000_0010, 0x3_0000_0020, READ, WRITE]);
+        let call = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || comctl(&ctx, m, name, &narrow)).unwrap().value
+        };
+        let list = call(&mut m, "ImageList_Create", &[16, 16, u64::from(32 | ILC_MASK), 1, 1]);
+        assert_eq!(call(&mut m, "ImageList_SetImageCount", &[list.into(), 3]), 1);
+        let bytes = encode(&ctx.shared.borrow().ext.get::<ImageLists>()[&list], VERSION_DOWNLEVEL).unwrap();
+        // Write says it wrote them all (at its fourth argument, `done`).
+        m.answers.push((WRITE, 3, bytes.len() as u64));
+        assert_eq!(call(&mut m, "ImageList_WriteEx", &[list.into(), ILP_DOWNLEVEL.into(), STREAM]), S_OK);
+        let calls = m.take_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!((calls[0].0, calls[0].1[0], calls[0].1[2]), (WRITE, STREAM, bytes.len() as u64));
+        let _ = m.write_bytes_at(IID_AT, &IID_IIMAGELIST);
+        let _ = m.write_bytes_at(OUT, &[0xAA; 8]);
+        // The stream gives nothing: no list, the out pointer cleared whole.
+        assert_eq!(call(&mut m, "ImageList_ReadEx", &[ILP_DOWNLEVEL.into(), STREAM, IID_AT, OUT]), E_FAIL);
+        assert_eq!(m.take_calls().iter().map(|c| (c.0, c.1[0])).collect::<Vec<_>>(), [(READ, STREAM)]);
+        assert_eq!(m.read_bytes_at(OUT, 8), Some(vec![0; 8]));
+        let _ = m.write_bytes_at(IID_AT, &[0x11; 16]);
+        assert_eq!(call(&mut m, "ImageList_ReadEx", &[ILP_DOWNLEVEL.into(), STREAM, IID_AT, OUT]), E_NOINTERFACE, "the IID read whole");
+        assert_eq!(call(&mut m, "ImageList_Read", &[STREAM]), 0);
+        assert_eq!(m.take_calls().iter().map(|c| (c.0, c.1[0])).collect::<Vec<_>>(), [(READ, STREAM)]);
     }
 }

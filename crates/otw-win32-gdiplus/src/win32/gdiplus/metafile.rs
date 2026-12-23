@@ -51,7 +51,8 @@ const PLUS_VERSION: u32 = 0xDBC0_1002;
 pub enum Sink {
     Memory,
     File(std::path::PathBuf),
-    Stream(u32),
+    /// The program's IStream, whole (#1666).
+    Stream(u64),
 }
 
 #[derive(Clone, Debug, PartialEq)]

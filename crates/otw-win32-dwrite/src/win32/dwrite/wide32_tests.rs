@@ -257,11 +257,53 @@ fn a_64_bit_programs_sink_and_source_above_4_gib_are_called_at_their_whole_addre
         memory.write_u64(table + slot * 8, HIGH + u64::from(slot) * 0x10).unwrap();
     }
     // SetFillMode (3) of a sink given no figures.
-    feed_sink(&ctx, &mut memory, object, &[]);
+    feed_sink(&ctx, &mut memory, object.into(), &[]);
     assert_eq!(memory.calls, vec![(HIGH + 0x30, vec![0x100, 1])]);
     // GetTextAtPosition (3) of a source: no text.
     memory.calls.clear();
-    assert!(analysis_text(&ctx, &mut memory, object, 0, 10).is_empty());
+    assert!(analysis_text(&ctx, &mut memory, object.into(), 0, 10).is_empty());
     assert_eq!(memory.calls.len(), 1);
     assert_eq!(memory.calls[0].0, HIGH + 0x30);
+}
+
+/// A 64-bit program's geometry sink, text analysis source and glyph run
+/// on its heap above 4 GiB, their vtables too (#1666): called and read
+/// at their whole addresses, the text the source points to read whole.
+#[test]
+fn a_64_bit_programs_objects_and_glyph_run_above_4_gib_are_used_whole() {
+    use crate::win32::nt6::testing::High;
+    const SINK: u64 = 0x2_0000_1000;
+    const SOURCE: u64 = 0x2_0000_2000;
+    const TEXT: u64 = 0x2_0000_3000;
+    const RUN: u64 = 0x2_0000_4000;
+    const SET_FILL_MODE: u64 = 0x3_0000_0030;
+    const GET_TEXT: u64 = 0x3_0000_0130;
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    m.object(SINK, 0x2_0000_1100, &[0x3_0000_0000, 0x3_0000_0010, 0x3_0000_0020, SET_FILL_MODE]);
+    feed_sink(&ctx, &mut m, SINK, &[]);
+    assert_eq!(m.take_calls(), [(SET_FILL_MODE, vec![SINK, 1])]);
+    // GetTextAtPosition(this, position, &text, &length): the text pointer
+    // it gives is above 4 GiB too.
+    m.object(SOURCE, 0x2_0000_2100, &[0x3_0000_0100, 0x3_0000_0110, 0x3_0000_0120, GET_TEXT]);
+    m.answers.push((GET_TEXT, 2, TEXT));
+    m.answers.push((GET_TEXT, 3, 2));
+    let _ = m.write_bytes_at(TEXT, &[b'a', 0, b'b', 0]);
+    assert_eq!(analysis_text(&ctx, &mut m, SOURCE, 0, 2), "ab".encode_utf16().collect::<Vec<_>>());
+    let calls = m.take_calls();
+    assert_eq!(calls.iter().map(|c| (c.0, c.1[0])).collect::<Vec<_>>(), [(GET_TEXT, SOURCE)]);
+    // A DWRITE_GLYPH_RUN above 4 GiB: its face (OTW's) and indices read
+    // whole.
+    let db = fonts::db();
+    let face_index = (0..db.faces.len()).find(|&f| db.face_data(f).glyph_index(u32::from('H')) != 0).expect("a font with an H");
+    let face = face_object(&ctx, &mut m, SYSTEM, face_index, 0);
+    let glyph = db.face_data(face_index).glyph_index(u32::from('H'));
+    let _ = m.write_bytes_at(RUN, &u64::from(face).to_le_bytes());
+    let _ = m.write_bytes_at(RUN + 8, &32.0f32.to_bits().to_le_bytes());
+    let _ = m.write_bytes_at(RUN + 12, &1u32.to_le_bytes());
+    let _ = m.write_bytes_at(RUN + 16, &(RUN + 0x40).to_le_bytes());
+    let _ = m.write_bytes_at(RUN + 0x40, &glyph.to_le_bytes());
+    let Some(Object::Analysis { rendered, .. }) = analyse(&ctx, &mut m, RUN, 1.0, 0, 5, (0.0, 0.0)) else { panic!("no analysis") };
+    assert!(rendered.right > rendered.left, "an H 32 DIPs high has ink");
 }

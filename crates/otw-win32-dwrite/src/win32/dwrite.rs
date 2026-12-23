@@ -480,7 +480,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (f32_at(arg(7)), f32_at(arg(8)))
             };
             let out = if arm64 { p(7) } else { p(9) };
-            match analyse(ctx, memory, p(1), 1.0, p(2), p(3), origin) {
+            match analyse(ctx, memory, arg(1), 1.0, arg(2), p(3), origin) {
                 Some(Object::Analysis { rendered, aliased }) => {
                     let aliased = aliased || p(6) == 1;
                     let object = new_object(ctx, memory, set, Object::Analysis { rendered, aliased });
@@ -501,7 +501,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (source, position, length, base collection, base family,
             // weight, style, stretch, &mapped length, &font, &scale)
             let family = if p(5) != 0 { String::from_utf16_lossy(&unicode::read_wstr(memory, p(5))) } else { String::new() };
-            let text = analysis_text(ctx, memory, p(1), p(2), p(3));
+            let text = analysis_text(ctx, memory, arg(1), p(2), p(3));
             if text.is_empty() {
                 put32(memory, p(9), 0);
                 put_ptr(memory, p(10), 0);
@@ -532,8 +532,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 (f32_at(arg(6)), f32_at(arg(7)))
             };
-            let (transform, mode, out) = if arm64 { (p(2), p(3), p(5)) } else { (p(3), p(4), p(8)) };
-            match analyse(ctx, memory, p(1), ppd, transform, mode, origin) {
+            let (transform, mode, out) = if arm64 { (arg(2), p(3), p(5)) } else { (arg(3), p(4), p(8)) };
+            match analyse(ctx, memory, arg(1), ppd, transform, mode, origin) {
                 Some(analysis) => {
                     let object = new_object(ctx, memory, set, analysis);
                     put_ptr(memory, out, object);
@@ -827,10 +827,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // right to left, sink)
             let arm64 = memory.is_arm64();
             let em = float_arg(memory, a, 1, 0);
+            // The arrays and the sink whole (#1666).
             let (indices, advances, offsets, count, rtl, sink) = if arm64 {
-                (p(1), p(2), p(3), p(4).min(4096), p(6) != 0, p(7))
+                (arg(1), arg(2), arg(3), p(4).min(4096), p(6) != 0, arg(7))
             } else {
-                (p(2), p(3), p(4), p(5).min(4096), p(7) != 0, p(8))
+                (arg(2), arg(3), arg(4), p(5).min(4096), p(7) != 0, arg(8))
             };
             if sink == 0 || indices == 0 {
                 return ok(E_INVALIDARG);
@@ -841,14 +842,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let mut figures = Vec::new();
             let mut pen = 0.0f32;
             for i in 0..count {
-                let glyph = memory.read_bytes(indices + i * 2, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+                let i = u64::from(i);
+                let glyph = memory.read_bytes_at(indices + i * 2, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
                 let advance = if advances != 0 {
-                    f32::from_bits(memory.read_u32(advances + i * 4).unwrap_or(0))
+                    f32::from_bits(u32_at(memory, advances + i * 4).unwrap_or(0))
                 } else {
                     data.advance_at(glyph, &coords) as f32 * scale
                 };
                 let (dx, dy) = if offsets != 0 {
-                    (f32::from_bits(memory.read_u32(offsets + i * 8).unwrap_or(0)), f32::from_bits(memory.read_u32(offsets + i * 8 + 4).unwrap_or(0)))
+                    (f32::from_bits(u32_at(memory, offsets + i * 8).unwrap_or(0)), f32::from_bits(u32_at(memory, offsets + i * 8 + 4).unwrap_or(0)))
                 } else {
                     (0.0, 0.0)
                 };

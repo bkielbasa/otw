@@ -28,7 +28,10 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{
+        nt6::typeinfo::{read_ptr, wide_at, write_ptr},
+        unicode, ApiContext, ApiOutcome, GuestMemory,
+    },
 };
 
 const S_OK: u32 = 0;
@@ -248,8 +251,9 @@ pub struct Dialog {
     checks: Vec<(u32, u32)>,
     selections: Vec<(u32, u32)>,
     states: Vec<(u32, u32)>,
-    /// The program's IFileDialogEvents sinks (`Advise`): (cookie, sink).
-    events: Vec<(u32, u32)>,
+    /// The program's IFileDialogEvents sinks (`Advise`): (cookie, sink),
+    /// the sink whole (a 64-bit program's may be above 4 GiB, #1666).
+    events: Vec<(u32, u64)>,
     /// The classic dialog's window while `Show` has it up (0: none).
     hwnd: u32,
     /// `Close`'s HRESULT, for `Show` to return.
@@ -267,14 +271,16 @@ const ON_SHARE_VIOLATION: u32 = 7;
 const ON_TYPE_CHANGE: u32 = 8;
 const ON_OVERWRITE: u32 = 9;
 
-/// The calls of method `slot` of each sink: (function, sink).
-fn sink_calls(memory: &mut dyn GuestMemory, events: &[(u32, u32)], slot: u32) -> Vec<(u32, u32)> {
-    let ptr = memory.ptr_size();
+/// The calls of method `slot` of each sink: (function, sink), the sink,
+/// its vtable and the method whole.
+fn sink_calls(memory: &mut dyn GuestMemory, events: &[(u32, u64)], slot: u32) -> Vec<(u64, u64)> {
+    use crate::win32::nt6::typeinfo::read_ptr;
+    let ptr = u64::from(memory.ptr_size());
     events
         .iter()
         .filter_map(|&(_, sink)| {
-            let vtable = memory.read_ptr(sink)? as u32;
-            let function = memory.read_ptr(vtable + slot * ptr)? as u32;
+            let vtable = read_ptr(memory, sink);
+            let function = if vtable == 0 { 0 } else { read_ptr(memory, vtable + u64::from(slot) * ptr) };
             (function != 0).then_some((function, sink))
         })
         .collect()
@@ -283,11 +289,11 @@ fn sink_calls(memory: &mut dyn GuestMemory, events: &[(u32, u32)], slot: u32) ->
 /// Call method `slot` of each sink with (sink, dialog, `more`...), as
 /// Wine's itemdlg.c does: in turn until one fails (E_NOTIMPL aside);
 /// the last answer, E_NOTIMPL as S_OK.
-fn call_sinks(memory: &mut dyn GuestMemory, events: &[(u32, u32)], slot: u32, dialog: u32, more: &[u32]) -> u32 {
+fn call_sinks(memory: &mut dyn GuestMemory, events: &[(u32, u64)], slot: u32, dialog: u32, more: &[u32]) -> u32 {
     let mut answer = S_OK;
     for (function, sink) in sink_calls(memory, events, slot) {
-        let args: Vec<u32> = [sink, dialog].iter().chain(more).copied().collect();
-        answer = memory.call_guest(function, &args).unwrap_or(S_OK);
+        let args: Vec<u64> = [sink, u64::from(dialog)].into_iter().chain(more.iter().map(|&value| u64::from(value))).collect();
+        answer = memory.call_guest_at(function, &args).map_or(S_OK, |value| value as u32);
         if answer & 0x8000_0000 != 0 && answer != E_NOTIMPL {
             break;
         }
@@ -453,7 +459,7 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, save: bool, iid: &
     let Some(object) = new_object(ctx, memory, &names, Object::Dialog(dialog, 0)) else {
         return E_OUTOFMEMORY;
     };
-    let result = query_interface(ctx, memory, object, iid, out);
+    let result = query_interface(ctx, memory, object, iid, out.into());
     if result != S_OK {
         destroy(ctx, object);
     }
@@ -491,7 +497,7 @@ fn destroy(ctx: &ApiContext, object: u32) {
     shared.heap.free(object);
 }
 
-fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
+fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u64) -> u32 {
     let is_dialog = matches!(ctx.shared.borrow().ext.get::<Objects>().get(&object), Some(Object::Dialog(..)));
     let customize = iid == IID_IFILE_DIALOG_CUSTOMIZE && is_dialog;
     let window = iid == IID_IOLE_WINDOW && is_dialog;
@@ -508,7 +514,7 @@ fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, 
         None => false,
     };
     if !supported {
-        let _ = memory.write_ptr(out, 0);
+        write_ptr(memory, out, 0);
         return E_NOINTERFACE;
     }
     if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<Objects>().get_mut(&object) {
@@ -521,7 +527,7 @@ fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, 
     } else {
         object
     };
-    let _ = memory.write_ptr(out, u64::from(interface));
+    write_ptr(memory, out, u64::from(interface));
     S_OK
 }
 
@@ -530,6 +536,19 @@ fn read_string(memory: &mut dyn GuestMemory, va: u32) -> String {
         return String::new();
     }
     String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+}
+
+/// The program's string at its whole address.
+fn read_string_at(memory: &mut dyn GuestMemory, va: u64) -> String {
+    match u32::try_from(va) {
+        Ok(low) => read_string(memory, low),
+        Err(_) => wide_at(memory, va),
+    }
+}
+
+/// A DWORD at the program's whole address.
+fn put32(memory: &mut dyn GuestMemory, at: u64, value: u32) {
+    let _ = memory.write_bytes_at(at, &value.to_le_bytes());
 }
 
 /// A `CoTaskMemAlloc`ed copy of `text`, as the caller frees it.
@@ -702,6 +721,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    // The program's pointers whole: its out pointers, strings, IIDs and
+    // sinks may be above 4 GiB in a 64-bit process (#1666, #1667).
+    let w = crate::win32::x64::whole_args(ctx, &args[..count]);
     let (interface, method) = name.split_once('_')?;
     let object = match interface {
         "FileDialogCustomize" => args[0].wrapping_sub(memory.ptr_size()),
@@ -714,8 +736,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let ptr_size = memory.ptr_size();
     match method {
         "QueryInterface" => {
-            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
-            return ok(query_interface(ctx, memory, object, &iid, args[2]));
+            let iid = memory.read_bytes_at(w[1], 16).unwrap_or_default();
+            return ok(query_interface(ctx, memory, object, &iid, w[2]));
         }
         "AddRef" | "Release" => {
             let mut shared = ctx.shared.borrow_mut();
@@ -742,7 +764,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         };
         return match method {
             "GetWindow" => {
-                let _ = memory.write_ptr(args[1], u64::from(dialog.hwnd));
+                write_ptr(memory, w[1], u64::from(dialog.hwnd));
                 ok(if dialog.hwnd != 0 { S_OK } else { E_FAIL })
             }
             _ => ok(S_OK),
@@ -762,7 +784,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         None => return ok(E_FAIL),
                     },
                 };
-                let _ = memory.write_u32(args[2], value);
+                put32(memory, w[2], value);
                 ok(S_OK)
             }
             "AddCheckButton" | "SetCheckButtonState" | "SetControlState" | "SetSelectedControlItem" => {
@@ -776,11 +798,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             "GetEditBoxText" => {
                 let block = task_string(ctx, memory, "");
-                let _ = memory.write_ptr(args[2], u64::from(block));
+                write_ptr(memory, w[2], u64::from(block));
                 ok(S_OK)
             }
             "GetControlItemState" => {
-                let _ = memory.write_u32(args[3], 3);
+                put32(memory, w[3], 3);
                 ok(S_OK)
             }
             _ => ok(S_OK),
@@ -793,10 +815,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // (count, COMDLG_FILTERSPEC array: name, patterns)
                 let types: Vec<(String, String)> = (0..args[1].min(256))
                     .map(|i| {
-                        let spec = args[2] + i * 2 * ptr_size;
-                        let name = memory.read_ptr(spec).unwrap_or(0) as u32;
-                        let patterns = memory.read_ptr(spec + ptr_size).unwrap_or(0) as u32;
-                        (read_string(memory, name), read_string(memory, patterns))
+                        let spec = w[2] + u64::from(i * 2 * ptr_size);
+                        let name = read_ptr(memory, spec);
+                        let patterns = read_ptr(memory, spec + u64::from(ptr_size));
+                        (read_string_at(memory, name), read_string_at(memory, patterns))
                     })
                     .collect();
                 edit(&|d| d.types = types.clone());
@@ -809,14 +831,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             "GetFileTypeIndex" => {
                 let live = (dialog.hwnd != 0).then(|| crate::win32::filedlg::type_index(ctx, dialog.hwnd)).flatten().filter(|&i| i != 0);
-                let _ = memory.write_u32(args[1], live.unwrap_or(dialog.type_index));
+                put32(memory, w[1], live.unwrap_or(dialog.type_index));
                 ok(S_OK)
             }
             "Advise" => {
                 let cookie = dialog.events.iter().map(|&(c, _)| c).max().unwrap_or(0) + 1;
-                let sink = args[1];
+                let sink = w[1];
                 edit(&|d| d.events.push((cookie, sink)));
-                let _ = memory.write_u32(args[2], cookie);
+                put32(memory, w[2], cookie);
                 ok(S_OK)
             }
             "Unadvise" => {
@@ -830,7 +852,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ok(S_OK)
             }
             "GetOptions" => {
-                let _ = memory.write_u32(args[1], dialog.options);
+                put32(memory, w[1], dialog.options);
                 ok(S_OK)
             }
             "SetFolder" | "SetDefaultFolder" => {
@@ -851,11 +873,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 match folder {
                     Some(folder) => {
                         let item = create_item(ctx, memory, &folder);
-                        let _ = memory.write_ptr(args[1], u64::from(item));
+                        write_ptr(memory, w[1], u64::from(item));
                         ok(S_OK)
                     }
                     None => {
-                        let _ = memory.write_ptr(args[1], 0);
+                        write_ptr(memory, w[1], 0);
                         ok(E_FAIL)
                     }
                 }
@@ -867,11 +889,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 match crate::win32::filedlg::folder(ctx, dialog.hwnd).filter(|_| !name.is_empty()) {
                     Some(folder) => {
                         let item = create_item(ctx, memory, &crate::win32::filedlg::join(&folder, name));
-                        let _ = memory.write_ptr(args[1], u64::from(item));
+                        write_ptr(memory, w[1], u64::from(item));
                         ok(S_OK)
                     }
                     None => {
-                        let _ = memory.write_ptr(args[1], 0);
+                        write_ptr(memory, w[1], 0);
                         ok(E_FAIL)
                     }
                 }
@@ -879,11 +901,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             "GetResult" | "GetCurrentSelection" => match dialog.result {
                 Some(path) => {
                     let item = create_item(ctx, memory, &path);
-                    let _ = memory.write_ptr(args[1], u64::from(item));
+                    write_ptr(memory, w[1], u64::from(item));
                     ok(S_OK)
                 }
                 None => {
-                    let _ = memory.write_ptr(args[1], 0);
+                    write_ptr(memory, w[1], 0);
                     ok(if method == "GetResult" { E_UNEXPECTED } else { E_FAIL })
                 }
             },
@@ -891,16 +913,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 Some(path) => {
                     let paths = if dialog.results.is_empty() { vec![path] } else { dialog.results.clone() };
                     let array = new_object(ctx, memory, ARRAY_METHODS, Object::Items(paths, 1)).unwrap_or(0);
-                    let _ = memory.write_ptr(args[1], u64::from(array));
+                    write_ptr(memory, w[1], u64::from(array));
                     ok(S_OK)
                 }
                 None => {
-                    let _ = memory.write_ptr(args[1], 0);
+                    write_ptr(memory, w[1], 0);
                     ok(E_UNEXPECTED)
                 }
             },
             "SetFileName" | "SetTitle" | "SetDefaultExtension" => {
-                let text = read_string(memory, args[1]);
+                let text = read_string_at(memory, w[1]);
                 if method == "SetFileName" && dialog.hwnd != 0 {
                     crate::win32::filedlg::name_file(ctx, memory, dialog.hwnd, &text);
                 }
@@ -914,7 +936,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             "GetFileName" => {
                 let live = (dialog.hwnd != 0).then(|| crate::win32::filedlg::file_name(ctx, dialog.hwnd));
                 let block = task_string(ctx, memory, live.as_deref().unwrap_or(&dialog.file_name));
-                let _ = memory.write_ptr(args[1], u64::from(block));
+                write_ptr(memory, w[1], u64::from(block));
                 ok(S_OK)
             }
             // Close while it is up: the dialog ends, Show returning `hr`.
@@ -930,7 +952,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             | "ClearClientData" | "SetFilter" | "SetSaveAsItem" | "SetProperties" | "SetCollectedProperties"
             | "ApplyProperties" => ok(S_OK),
             "GetProperties" => {
-                let _ = memory.write_ptr(args[1], 0);
+                write_ptr(memory, w[1], 0);
                 ok(E_NOTIMPL)
             }
             _ => None,
@@ -943,17 +965,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     _ => file_part(&path).to_owned(),
                 };
                 let block = task_string(ctx, memory, &text);
-                let _ = memory.write_ptr(args[2], u64::from(block));
+                write_ptr(memory, w[2], u64::from(block));
                 ok(S_OK)
             }
             "GetParent" => match parent_of(&path) {
                 Some(parent) => {
                     let item = create_item(ctx, memory, &parent);
-                    let _ = memory.write_ptr(args[1], u64::from(item));
+                    write_ptr(memory, w[1], u64::from(item));
                     ok(S_OK)
                 }
                 None => {
-                    let _ = memory.write_ptr(args[1], 0);
+                    write_ptr(memory, w[1], 0);
                     ok(NO_OBJECT)
                 }
             },
@@ -961,43 +983,42 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let folder = crate::win32::crt::host_path_in(ctx, path.as_bytes()).is_some_and(|p| p.is_dir());
                 let attributes = SFGAO_FILESYSTEM | if folder { SFGAO_FOLDER } else { SFGAO_STREAM };
                 let wanted = attributes & args[1];
-                let _ = memory.write_u32(args[2], wanted);
+                put32(memory, w[2], wanted);
                 ok(if wanted == args[1] { S_OK } else { S_FALSE })
             }
             "Compare" => {
                 let same = item_path(ctx, args[1]).is_some_and(|other| other.eq_ignore_ascii_case(&path));
-                let _ = memory.write_u32(args[3], u32::from(!same));
+                put32(memory, w[3], u32::from(!same));
                 ok(if same { S_OK } else { S_FALSE })
             }
             "BindToHandler" => {
-                let _ = memory.write_ptr(args[4], 0);
+                write_ptr(memory, w[4], 0);
                 ok(E_NOTIMPL)
             }
             _ => None,
         },
         Object::Items(paths, _) => match method {
             "GetCount" => {
-                let _ = memory.write_u32(args[1], paths.len() as u32);
+                put32(memory, w[1], paths.len() as u32);
                 ok(S_OK)
             }
             "GetItemAt" => match paths.get(args[1] as usize) {
                 Some(path) => {
                     let item = create_item(ctx, memory, path);
-                    let _ = memory.write_ptr(args[2], u64::from(item));
+                    write_ptr(memory, w[2], u64::from(item));
                     ok(S_OK)
                 }
                 None => {
-                    let _ = memory.write_ptr(args[2], 0);
+                    write_ptr(memory, w[2], 0);
                     ok(E_INVALIDARG)
                 }
             },
             "BindToHandler" | "GetPropertyStore" | "GetPropertyDescriptionList" | "EnumItems" => {
-                let out = args[count - 1];
-                let _ = memory.write_ptr(out, 0);
+                write_ptr(memory, w[count - 1], 0);
                 ok(E_NOTIMPL)
             }
             "GetAttributes" => {
-                let _ = memory.write_u32(args[3], 0);
+                put32(memory, w[3], 0);
                 ok(E_NOTIMPL)
             }
             _ => None,
@@ -1389,5 +1410,58 @@ mod tests {
     #[test]
     fn sharing_and_read_only_options_carry_over() {
         assert_eq!(ofn_flags(0x4000 | 0x8000), 0x4000 | 0x8000 | OFN_EXPLORER | OFN_HIDEREADONLY);
+    }
+
+    /// A 64-bit program's event sink, IID, strings and out pointers on its
+    /// heap above 4 GiB (#1666, #1667): Advise keeps the whole sink and
+    /// the events call it whole; QueryInterface, SetFileTypes, GetOptions,
+    /// GetResult and the item's GetDisplayName read and write whole.
+    #[test]
+    fn a_64_bit_programs_sink_and_out_pointers_above_4_gib_are_used_whole() {
+        use crate::win32::filedlg::{Choice, Event};
+        use crate::win32::nt6::testing::High;
+        const SINK: u64 = 0x2_0000_1000;
+        const ON_OK: u64 = 0x3_0000_0030;
+        const IID_AT: u64 = 0x2_0000_2000;
+        const SPEC: u64 = 0x2_0000_2100;
+        const TEXT: u64 = 0x2_0000_2200;
+        const OUT: u64 = 0x2_0000_3000;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        assert_eq!(create(&ctx, &mut m, true, &IID_IFILE_DIALOG, 0x500), S_OK);
+        let dialog = read_ptr(&mut m, 0x500);
+        let call = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || dispatch(&ctx, m, name, &narrow)).unwrap().value
+        };
+        let _ = m.write_bytes_at(IID_AT, &IID_IFILE_DIALOG_CUSTOMIZE);
+        assert_eq!(call(&mut m, "FileDialog_QueryInterface", &[dialog, IID_AT, OUT]), S_OK);
+        assert_eq!(read_ptr(&mut m, OUT), dialog + 8);
+        // One COMDLG_FILTERSPEC { name, patterns }, its strings high too.
+        let units: Vec<u8> = "Text\0*.txt\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = m.write_bytes_at(TEXT, &units);
+        let _ = m.write_bytes_at(SPEC, &TEXT.to_le_bytes());
+        let _ = m.write_bytes_at(SPEC + 8, &(TEXT + 10).to_le_bytes());
+        assert_eq!(call(&mut m, "FileDialog_SetFileTypes", &[dialog, 1, SPEC]), S_OK);
+        match ctx.shared.borrow().ext.get::<Objects>().get(&(dialog as u32)) {
+            Some(Object::Dialog(d, _)) => assert_eq!(d.types, [("Text".to_owned(), "*.txt".to_owned())]),
+            _ => panic!("no dialog"),
+        }
+        m.object(SINK, 0x2_0000_1100, &[0x3_0000_0000, 0x3_0000_0010, 0x3_0000_0020, ON_OK]);
+        assert_eq!(call(&mut m, "FileDialog_Advise", &[dialog, SINK, OUT]), S_OK);
+        assert_eq!(m.read_bytes_at(OUT, 4), Some(vec![1, 0, 0, 0]), "the cookie at the whole address");
+        assert_eq!(call(&mut m, "FileDialog_GetOptions", &[dialog, OUT + 8]), S_OK);
+        assert_eq!(m.read_bytes_at(OUT + 8, 4), Some(SAVE_OPTIONS.to_le_bytes().to_vec()));
+        let choice = Choice::one("C:\\Docs\\a.txt", Some(1));
+        assert_eq!(item_event(&ctx, &mut m, dialog as u32, 0x1234, &Event::FileOk(&choice)), 0);
+        assert_eq!(m.take_calls(), [(ON_OK, vec![SINK, dialog])], "OnFileOk of the whole sink");
+        assert_eq!(call(&mut m, "FileDialog_GetResult", &[dialog, OUT + 16]), S_OK);
+        let item = read_ptr(&mut m, OUT + 16);
+        assert_ne!(item, 0);
+        assert_eq!(call(&mut m, "ShellItem_GetDisplayName", &[item, SIGDN_FILESYSPATH.into(), OUT + 24]), S_OK);
+        let text = read_ptr(&mut m, OUT + 24);
+        assert_eq!(read_string_at(&mut m, text), "C:\\Docs\\a.txt");
+        assert_eq!(m.read_bytes(OUT as u32, 32), Some(vec![0; 32]), "nothing at the low halves");
     }
 }

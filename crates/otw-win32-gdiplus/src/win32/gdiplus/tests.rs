@@ -1565,12 +1565,40 @@ fn a_64_bit_streams_methods_above_4_gib_are_called_at_their_whole_address() {
     for (slot, method) in [(3, HIGH), (4, HIGH + 0x10), (5, HIGH + 0x20)] {
         memory.write_u64(vtable + slot * 8, method).unwrap();
     }
-    assert_eq!(read_stream(&ctx, &mut memory, stream), Some(Vec::new()));
-    assert!(seek_stream(&ctx, &mut memory, stream, 0, 0).is_some());
-    assert!(write_stream(&ctx, &mut memory, stream, b"abc"));
+    assert_eq!(read_stream(&ctx, &mut memory, stream.into()), Some(Vec::new()));
+    assert!(seek_stream(&ctx, &mut memory, stream.into(), 0, 0).is_some());
+    assert!(write_stream(&ctx, &mut memory, stream.into(), b"abc"));
     let called: Vec<u64> = memory.calls.iter().map(|(function, _)| *function).collect();
     assert_eq!(called, vec![HIGH, HIGH + 0x20, HIGH + 0x10]);
     assert!(memory.calls.iter().all(|(_, args)| args[0] == stream as u64), "the stream first");
+}
+
+/// A 64-bit program's IStream itself and its vtable above 4 GiB
+/// (#1666): Read, Seek and Write called through the whole object, and
+/// GdipCreateBitmapFromStream and GdipSaveImageToStream take it whole.
+#[test]
+fn a_64_bit_programs_stream_above_4_gib_is_called_through_its_whole_address() {
+    use crate::win32::nt6::testing::High;
+    const STREAM: u64 = 0x2_0000_1000;
+    const READ: u64 = 0x3_0000_0030;
+    const WRITE: u64 = 0x3_0000_0040;
+    const SEEK: u64 = 0x3_0000_0050;
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    m.object(STREAM, 0x2_0000_1100, &[0x3_0000_0000, 0x3_0000_0010, 0x3_0000_0020, READ, WRITE, SEEK]);
+    assert_eq!(read_stream(&ctx, &mut m, STREAM), Some(Vec::new()));
+    assert!(seek_stream(&ctx, &mut m, STREAM, 5, 1).is_some());
+    assert!(write_stream(&ctx, &mut m, STREAM, b"abc"));
+    let calls = m.take_calls();
+    assert_eq!(calls.iter().map(|c| (c.0, c.1[0])).collect::<Vec<_>>(), [(READ, STREAM), (SEEK, STREAM), (WRITE, STREAM)]);
+    assert_eq!((calls[1].1[1], calls[1].1[2]), (5, 1), "the offset in one register");
+    assert_eq!(calls[2].1[2], 3);
+    // The flat API: a stream with nothing in it is no image, but it was
+    // read through its whole address.
+    let a = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, name, args).map(|o| o.value);
+    assert_eq!(a(&mut m, "GdipCreateBitmapFromStream", &[STREAM, 0x900]), Some(UNKNOWN_IMAGE_FORMAT));
+    assert_eq!(m.take_calls().iter().map(|c| (c.0, c.1[0])).collect::<Vec<_>>(), [(READ, STREAM)]);
 }
 
 #[test]

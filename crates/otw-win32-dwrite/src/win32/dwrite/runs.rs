@@ -6,32 +6,38 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::nt6::typeinfo::read_ptr;
+
+/// A DWORD of the program's at its whole address.
+pub(super) fn u32_at(memory: &mut dyn GuestMemory, at: u64) -> Option<u32> {
+    memory.read_bytes_at(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
 
 /// A glyph run analysis: the run's glyphs drawn into coverage.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn analyse(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
-    run: u32,
+    run: u64,
     pixels_per_dip: f32,
-    transform: u32,
+    transform: u64,
     mode: u32,
     origin: (f32, f32),
 ) -> Option<Object> {
     // DWRITE_GLYPH_RUN: face, em size, count, indices, advances, offsets
-    // (pointers of the process's size).
-    let size = memory.ptr_size();
-    let face_va = memory.read_ptr(run)? as u32;
-    let em = f32::from_bits(memory.read_u32(run + size)?);
-    let count = memory.read_u32(run + size + 4)? as usize;
-    let (indices, advances, offsets) =
-        (memory.read_ptr(run + size + 8)? as u32, memory.read_ptr(run + 2 * size + 8)? as u32, memory.read_ptr(run + 3 * size + 8)? as u32);
-    let Some((Object::Face(face, _), set)) = object_in(ctx, face_va.into()) else { return None };
+    // (pointers of the process's size), the run and its arrays at their
+    // whole addresses (a 64-bit program's may be above 4 GiB, #1666).
+    let size = u64::from(memory.ptr_size());
+    let face_va = read_ptr(memory, run);
+    let em = f32::from_bits(u32_at(memory, run + size)?);
+    let count = u32_at(memory, run + size + 4)? as usize;
+    let (indices, advances, offsets) = (read_ptr(memory, run + size + 8), read_ptr(memory, run + 2 * size + 8), read_ptr(memory, run + 3 * size + 8));
+    let Some((Object::Face(face, _), set)) = object_in(ctx, face_va) else { return None };
     let db = db_of(ctx, set);
     let data = face_data(ctx, &db, face);
-    let coords = coords_of(ctx, face_va, &data);
+    let coords = coords_of(ctx, face_va as u32, &data);
     let m: [f32; 6] = if transform != 0 {
-        let bytes = memory.read_bytes(transform, 24)?;
+        let bytes = memory.read_bytes_at(transform, 24)?;
         std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4])))
     } else {
         [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
@@ -41,14 +47,15 @@ pub(super) fn analyse(
     let mut glyphs = Vec::with_capacity(count.min(4096));
     let mut pen = 0.0f32;
     for i in 0..count.min(4096) {
-        let glyph = memory.read_bytes(indices + i as u32 * 2, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+        let i = i as u64;
+        let glyph = memory.read_bytes_at(indices + i * 2, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
         let advance = if advances != 0 {
-            f32::from_bits(memory.read_u32(advances + i as u32 * 4).unwrap_or(0))
+            f32::from_bits(u32_at(memory, advances + i * 4).unwrap_or(0))
         } else {
             data.advance_at(glyph, &coords) as f32 * em / data.units_per_em as f32
         };
         let (dx, dy) = if offsets != 0 {
-            (f32::from_bits(memory.read_u32(offsets + i as u32 * 8).unwrap_or(0)), f32::from_bits(memory.read_u32(offsets + i as u32 * 8 + 4).unwrap_or(0)))
+            (f32::from_bits(u32_at(memory, offsets + i * 8).unwrap_or(0)), f32::from_bits(u32_at(memory, offsets + i * 8 + 4).unwrap_or(0)))
         } else {
             (0.0, 0.0)
         };
@@ -67,15 +74,14 @@ pub(super) fn analyse(
 
 /// Hand figures to a program's ID2D1SimplifiedGeometrySink: SetFillMode,
 /// then for each figure BeginFigure, runs of AddLines and AddBeziers, and
-/// EndFigure (closed).
-pub(super) fn feed_sink(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: u32, figures: &[Figure]) {
+/// EndFigure (closed). The sink, its vtable and methods whole (#1666).
+pub(super) fn feed_sink(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: u64, figures: &[Figure]) {
     const SET_FILL_MODE: u32 = 3;
     const BEGIN_FIGURE: u32 = 5;
     const ADD_LINES: u32 = 6;
     const ADD_BEZIERS: u32 = 7;
     const END_FIGURE: u32 = 8;
-    let table = memory.read_ptr(sink).unwrap_or(0) as u32;
-    if table == 0 {
+    if sink == 0 || read_ptr(memory, sink) == 0 {
         return;
     }
     let size = memory.ptr_size();
@@ -87,12 +93,7 @@ pub(super) fn feed_sink(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: u3
         return;
     }
     let call = |memory: &mut dyn GuestMemory, slot: u32, args: &[u64]| {
-        let method = memory.read_ptr(table + slot * size).unwrap_or(0);
-        if method != 0 {
-            let mut with_this = vec![sink as u64];
-            with_this.extend_from_slice(args);
-            memory.call_guest_at(method, &with_this);
-        }
+        let _ = crate::win32::clipboard::com_call_wide(memory, sink, slot, args);
     };
     call(memory, SET_FILL_MODE, &[1]); // D2D1_FILL_MODE_WINDING
     for figure in figures {
@@ -144,11 +145,12 @@ pub(super) fn face_for_logfont(memory: &mut dyn GuestMemory, at: u32) -> Option<
 /// Up to `length` code units of a program's IDWriteTextAnalysisSource
 /// from `position` on: GetTextAtPosition (slot 3) as many times as it
 /// takes, each giving a pointer to its text and how many units there are.
-pub(super) fn analysis_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, position: u32, length: u32) -> Vec<u16> {
+pub(super) fn analysis_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, position: u32, length: u32) -> Vec<u16> {
     const GET_TEXT_AT_POSITION: u32 = 3;
-    let size = memory.ptr_size();
-    let table = if source == 0 { 0 } else { memory.read_ptr(source).unwrap_or(0) as u32 };
-    let method = if table == 0 { 0 } else { memory.read_ptr(table + GET_TEXT_AT_POSITION * size).unwrap_or(0) };
+    // The source, its vtable and method whole (#1666).
+    let size = u64::from(memory.ptr_size());
+    let table = if source == 0 { 0 } else { read_ptr(memory, source) };
+    let method = if table == 0 { 0 } else { read_ptr(memory, table + u64::from(GET_TEXT_AT_POSITION) * size) };
     if method == 0 {
         return Vec::new();
     }
@@ -161,13 +163,13 @@ pub(super) fn analysis_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, sour
     while (text.len() as u32) < length {
         let at = position + text.len() as u32;
         let _ = memory.write_bytes(out, &[0; 16]);
-        memory.call_guest_at(method, &[source as u64, at as u64, out as u64, out as u64 + 8]);
-        let (va, count) = (memory.read_ptr(out).unwrap_or(0) as u32, memory.read_u32(out + 8).unwrap_or(0));
+        memory.call_guest_at(method, &[source, at as u64, out as u64, out as u64 + 8]);
+        let (va, count) = (read_ptr(memory, out.into()), memory.read_u32(out + 8).unwrap_or(0));
         let count = count.min(length - text.len() as u32);
         if va == 0 || count == 0 {
             break;
         }
-        let units: Vec<u16> = memory.read_bytes(va, count as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = memory.read_bytes_at(va, count as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         if units.is_empty() {
             break;
         }
@@ -260,15 +262,21 @@ pub(super) fn glyph_run_size(ps: u32) -> u32 {
 pub(super) fn translate_colour_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
     let origin = (float_arg(memory, a, 1, 0), float_arg(memory, a, 2, 1));
     let arm64 = memory.is_arm64();
-    let at = |position: usize| a.get(if arm64 { position - 2 } else { position }).copied().unwrap_or(0) as u32;
-    let (run, measuring, palette, out) = (at(3), at(5), at(7), at(8));
-    put_ptr(memory, out, 0);
+    // The run, its arrays and the out pointer whole (#1666).
+    let at = |position: usize| a.get(if arm64 { position - 2 } else { position }).copied().unwrap_or(0);
+    let (run, measuring, palette, out) = (at(3), at(5) as u32, at(7) as u32, at(8));
+    let put_out = |memory: &mut dyn GuestMemory, value: u32| {
+        if out != 0 {
+            crate::win32::nt6::typeinfo::write_ptr(memory, out, u64::from(value));
+        }
+    };
+    put_out(memory, 0);
     let ps = memory.ptr_size();
-    let field = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(run.wrapping_add(offset)).unwrap_or(0);
-    let face_va = memory.read_ptr(run).unwrap_or(0);
+    let field = |memory: &mut dyn GuestMemory, offset: u32| u32_at(memory, run.wrapping_add(u64::from(offset))).unwrap_or(0);
+    let face_va = if run == 0 { 0 } else { read_ptr(memory, run) };
     let em = f32::from_bits(field(memory, ps));
     let count = field(memory, ps + 4).min(1 << 16);
-    let pointer = |memory: &mut dyn GuestMemory, offset: u32| memory.read_ptr(run.wrapping_add(offset)).unwrap_or(0) as u32;
+    let pointer = |memory: &mut dyn GuestMemory, offset: u32| read_ptr(memory, run.wrapping_add(u64::from(offset)));
     let (indices, advances_at, offsets_at) = (pointer(memory, ps + 8), pointer(memory, 2 * ps + 8), pointer(memory, 3 * ps + 8));
     let (sideways, bidi) = (field(memory, 4 * ps + 8), field(memory, 4 * ps + 12));
     let Some((Object::Face(face, _), set)) = object_in(ctx, face_va) else { return E_INVALIDARG };
@@ -284,10 +292,10 @@ pub(super) fn translate_colour_run(ctx: &ApiContext, memory: &mut dyn GuestMemor
     if palette >= u32::from(colr::palettes(cpal).map_or(0, |p| p.0)) {
         return E_INVALIDARG;
     }
-    let bytes = memory.read_bytes(indices, count as usize * 2).unwrap_or_default();
+    let bytes = memory.read_bytes_at(indices, count as usize * 2).unwrap_or_default();
     let glyphs: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-    let floats = |memory: &mut dyn GuestMemory, at: u32, n: usize| -> Vec<f32> {
-        memory.read_bytes(at, n * 4).unwrap_or_default().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    let floats = |memory: &mut dyn GuestMemory, at: u64, n: usize| -> Vec<f32> {
+        memory.read_bytes_at(at, n * 4).unwrap_or_default().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
     };
     let advances: Vec<f32> = if advances_at != 0 {
         floats(memory, advances_at, glyphs.len())
@@ -358,7 +366,7 @@ pub(super) fn translate_colour_run(ctx: &ApiContext, memory: &mut dyn GuestMemor
         eprintln!("[dwrite] TranslateColorGlyphRun {} glyphs: {} colour runs", glyphs.len(), runs.len());
     }
     let enumerator = new_object(ctx, memory, set, Object::ColorRuns { block, count: runs.len() as u32, stride, current: None });
-    put_ptr(memory, out, enumerator);
+    put_out(memory, enumerator);
     S_OK
 }
 
