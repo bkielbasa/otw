@@ -776,31 +776,41 @@ fn edit_window_proc(
             make_long(start as i32, end as i32)
         }
         0x00B1 => {
-            // EM_SETSEL
+            // EM_SETSEL, as on Windows (edit1606.c, run 51319473936,
+            // #1606): a start of -1 (the low 32 bits, also in a 64-bit
+            // process) leaves no selection, the caret where it is;
+            // other positions are unsigned, cut at the text's end (-2,
+            // -100 and 0x80000000 the end); the selection from the
+            // lower to the higher, the caret at the end asked in a
+            // multiline edit and at the higher in a single-line one.
+            // Answers 1 either way.
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 let len = w.text.len();
-                let start = if wparam as i32 == -1 {
-                    w.control.caret
+                if wparam as i32 == -1 {
+                    w.control.anchor = w.control.caret.min(len);
+                    w.control.caret = w.control.anchor;
                 } else {
-                    (wparam as usize).min(len)
-                };
-                let end = if lparam as i32 == -1 {
-                    len
-                } else {
-                    (lparam as usize).min(len)
-                };
-                w.control.anchor = start;
-                w.control.caret = end;
+                    let start = (wparam as usize).min(len);
+                    let end = (lparam as usize).min(len);
+                    let (anchor, caret) = if multiline || start <= end { (start, end) } else { (end, start) };
+                    w.control.anchor = anchor;
+                    w.control.caret = caret;
+                }
             }
-            // (A single-line edit scrolls its caret into view, #965.)
+            // (A single-line edit scrolls its caret into view, #965; a
+            // multiline one stays until EM_SCROLLCARET, #1606.)
             if !multiline {
                 edit_scroll_to_caret(ctx, hwnd);
             }
             redraw(ctx, hwnd);
-            0
+            1
         }
         0x00B7 => {
-            edit_scroll_to_caret(ctx, hwnd);
+            // EM_SCROLLCARET (a multiline edit without ES_AUTOVSCROLL
+            // keeps its lines where they are, Windows, #1606).
+            if !multiline || style & 0x40 != 0 {
+                edit_scroll_to_caret(ctx, hwnd);
+            }
             redraw(ctx, hwnd);
             1
         }

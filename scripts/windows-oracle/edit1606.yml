@@ -1,0 +1,36 @@
+# What EM_SETSEL selects, answers, and where it leaves the caret and the
+# scroll position (#1606): edit1606.c built x86 and x64, run on Server
+# 2025 and 2022 (branch ci-1606).
+name: edit1606
+on:
+  push:
+    branches: [ci-1606]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, amd64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT edit1606.c user32.lib gdi32.lib /Febin/edit1606.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\edit1606.exe > out\edit1606-${{ matrix.arch }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\edit1606-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edit1606-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -909,3 +909,63 @@ fn the_wheel_scrolls_an_edit_the_lines_the_setting_says() {
     wheel(&ctx, &mut memory, 20);
     assert_eq!(top(&ctx), 32);
 }
+
+/// #1606: what EM_SETSEL selects and answers, measured on Windows
+/// Server 2025 and 2022 alike (edit1606.c, run 51319473936): after a
+/// selection set before, the one asked; then where a further
+/// EM_SETSEL(-1, 0) leaves the caret, and the first line shown after
+/// EM_SETSEL (a multiline edit does not scroll) and after EM_SCROLLCARET
+/// (one without ES_AUTOVSCROLL does not either). Windows had 3 lines
+/// showing.
+#[test]
+fn em_setsel_selects_answers_and_leaves_the_caret_as_on_windows() {
+    const ROUND: &str = include_str!("../testdata/edit1606-windows.txt");
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::default();
+    let height = edit_font(&ctx.shared.borrow(), &crate::win32::GuestWindow::default()).height;
+    let single: String = "abcdefghijklmnopqrstuvwxyz0123456789".repeat(2);
+    let multi = (0..30).map(|i| format!("line {i:02}")).collect::<Vec<_>>().join("\r\n");
+    let kinds = [("single", 0x80, single), ("multi", 0xC4, multi.clone()), ("multinoscroll", 0x4, multi)];
+    let edits: Vec<(&str, u32)> = kinds.iter().map(|(kind, style, text)| (*kind, edit_with_font(&ctx, &mut memory, *style, 116, 3 * height, 0, text.as_bytes()))).collect();
+    let number = |text: &str| text.parse::<i64>().unwrap() as u32;
+    let pair = |text: &str, by: char| {
+        let (a, b) = text.split_once(by).unwrap();
+        (number(a), number(b))
+    };
+    let field = |line: &str, key: &str| line.split_whitespace().find_map(|w| w.strip_prefix(key)).unwrap().to_owned();
+    let mut replayed = 0;
+    for line in ROUND.lines().filter(|l| l.contains(" f=1 ")) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let hwnd = edits.iter().find(|e| e.0 == words[0]).unwrap().1;
+        let (before, asked) = (pair(&field(line, "pre="), ','), pair(words[3].trim_end_matches(':'), ','));
+        let send = |memory: &mut Sparse, message: u32, (wparam, lparam): (u32, u32)| edit_proc(&ctx, memory, hwnd, message, wparam, lparam);
+        let top = || ctx.shared.borrow().gui.window(hwnd).unwrap().control.scroll_line;
+        let selection = |memory: &mut Sparse| {
+            let got = send(memory, 0x00B0, (0, 0));
+            format!("{}..{}", got & 0xFFFF, got >> 16)
+        };
+        send(&mut memory, 0x00B1, (0, 0));
+        send(&mut memory, 0x00B7, (0, 0));
+        send(&mut memory, 0x00B1, before);
+        let first = top();
+        let res = send(&mut memory, 0x00B1, asked);
+        assert_eq!(format!("res={res}"), words[4], "{line}");
+        assert_eq!(selection(&mut memory), field(line, "sel="), "{line}");
+        let (f0, f1, f2) = {
+            let shown = field(line, "first=");
+            let v: Vec<i32> = shown.split('>').map(|n| n.parse().unwrap()).collect();
+            (v[0], v[1], v[2])
+        };
+        if words[0] != "single" {
+            // (A single-line edit's first visible line is always 0.)
+            assert_eq!(f0, f1, "{line}");
+            assert_eq!(top(), first, "EM_SETSEL does not scroll: {line}");
+            send(&mut memory, 0x00B7, (0, 0));
+            assert_eq!(top(), f2, "after EM_SCROLLCARET: {line}");
+        }
+        send(&mut memory, 0x00B1, (u32::MAX, 0));
+        assert_eq!(selection(&mut memory), field(line, "dsel="), "the caret: {line}");
+        replayed += 1;
+    }
+    assert_eq!(replayed, 3 * 6 * 18);
+}

@@ -708,18 +708,13 @@ fn an_edit_asked_through_the_other_form_selects_as_on_windows() {
         let (wparam, lparam) = (value("wp="), value("lp="));
         let mut selected = |sender: bool| {
             sent_in(&ctx, &mut memory, own, hwnd, EM_SETSEL, 2, 5);
-            // (Windows' multiline EDIT answers 1, OTW's 0: #1606.)
-            sent_in(&ctx, &mut memory, sender, hwnd, EM_SETSEL, wparam, lparam);
+            let res = sent_in(&ctx, &mut memory, sender, hwnd, EM_SETSEL, wparam, lparam);
             sent_in(&ctx, &mut memory, own, hwnd, EM_GETSEL, PAIR, PAIR + 4);
-            format!("sel={}..{}", memory.read_u32(PAIR).unwrap(), memory.read_u32(PAIR + 4).unwrap())
+            format!("res={res} sel={}..{}", memory.read_u32(PAIR).unwrap(), memory.read_u32(PAIR + 4).unwrap())
         };
         let (theirs, ours) = (selected(wide), selected(own));
         assert_eq!(theirs, ours, "the other form as the edit's own: {line}");
-        // (OTW's EDIT takes a start below 0 as 0, Windows' leaves the
-        // selection: #1606.)
-        if wparam as i32 >= 0 {
-            assert_eq!(theirs, words[6], "{line}");
-        }
+        assert_eq!(theirs, format!("{} {}", words[5], words[6]), "{line}");
         replayed += 1;
     }
     assert_eq!(replayed, 2 * 2 * 33 * 3);
