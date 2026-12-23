@@ -171,10 +171,16 @@ impl Builder {
         offsets.into_iter().map(|o| start + o).collect()
     }
 
-    /// Room for `count` structures; the offsets of each one's fields.
+    /// Room for `count` structures back to back, as a C array has them
+    /// (element `i` at `i * sizeof`: a 32-bit CRYPT_ATTRIBUTE is 12 bytes,
+    /// a CRYPT_PROVIDER_CERT 60, with no gap between them, #1629); the
+    /// offsets of each one's fields.
     pub(crate) fn array(&mut self, fields: &[F], count: usize) -> Vec<Vec<usize>> {
         self.align();
-        (0..count).map(|_| self.structure(fields)).collect()
+        let start = self.bytes.len();
+        let (offsets, size) = layout(fields, self.wide);
+        self.bytes.resize(start + count * size, 0);
+        (0..count).map(|i| offsets.iter().map(|o| start + i * size + o).collect()).collect()
     }
 
     /// Data; its address.
@@ -529,7 +535,9 @@ fn verify_trust(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u32, dat
     code
 }
 
-/// CRYPT_PROVIDER_DATA's fields, up to the signers.
+/// CRYPT_PROVIDER_DATA's fields, all of them: its cbStruct is Windows'
+/// size (136 and 240 bytes, wintrust1629.c, #1629), which programs check
+/// before reading a later field.
 const PROVIDER_DATA: &[F] = &[
     F::D, // cbStruct
     F::P, // pWintrustData
@@ -559,6 +567,11 @@ const PROVIDER_DATA: &[F] = &[
     F::P, // pszCTLSignerUsageOID
     F::D, // dwProvFlags
     F::D, // dwFinalError
+    F::P, // pRequestUsage
+    F::D, // dwTrustPubSettings
+    F::D, // dwUIStateFlags
+    F::P, // pSigState
+    F::P, // pSigSettings
 ];
 /// CRYPT_PROVIDER_SGNR.
 const PROVIDER_SIGNER: &[F] = &[
@@ -1226,5 +1239,157 @@ mod tests {
         assert_eq!(give_text(&mut memory, "Mozilla Corporation", 0, 0, true), 20);
         assert_eq!(give_text(&mut memory, "Mozilla Corporation", OUT, 8, true), 8);
         assert_eq!(read_wide(&mut memory, OUT), "Mozilla");
+    }
+
+    /// What wintrust1629.c printed on Windows Server 2025 (run 51326036877,
+    /// #1629), 64- and 32-bit: the structures' sizes and offsets, the
+    /// signer info of signed32.exe and WinVerifyTrust's kept chain.
+    const MEASURED64: &str = include_str!("testdata/wintrust1629-windows.txt");
+    const MEASURED32: &str = include_str!("testdata/wintrust1629-x86-windows.txt");
+
+    /// A measured structure's fields as OTW lays it out; a field's index
+    /// among them. None: a structure OTW builds no copy of.
+    fn measured_structure(name: &str) -> Option<(&'static [F], &'static [(&'static str, usize)])> {
+        Some(match name {
+            "CRYPT_ATTR_BLOB" => (&[F::D, F::P], &[]),
+            "CRYPT_ATTRIBUTE" => (&[F::P, F::D, F::P], &[("cValue", 1), ("rgValue", 2)]),
+            "CRYPT_ATTRIBUTES" => (&[F::D, F::P], &[("rgAttr", 1)]),
+            "CMSG_SIGNER_INFO" => (SIGNER_INFO, &[("Issuer", 1), ("SerialNumber", 3), ("HashAlgorithm", 5), ("HashEncryptionAlgorithm", 8), ("EncryptedHash", 11), ("AuthAttrs", 13), ("UnauthAttrs", 15)]),
+            "CERT_INFO" => (
+                CERT_INFO,
+                &[("SerialNumber", 1), ("SignatureAlgorithm", 3), ("Issuer", 6), ("NotBefore", 8), ("NotAfter", 9), ("Subject", 10), ("SubjectPublicKeyInfo", 12), ("IssuerUniqueId", 18), ("SubjectUniqueId", 21), ("cExtension", 24), ("rgExtension", 25)],
+            ),
+            "CERT_CONTEXT" => (CERT_CONTEXT, &[("pbCertEncoded", 1), ("cbCertEncoded", 2), ("pCertInfo", 3), ("hCertStore", 4)]),
+            "CRYPT_PROVIDER_DATA" => (PROVIDER_DATA, &[("dwEncoding", 14), ("csSigners", 16), ("pasSigners", 17), ("sftSystemTime", 24), ("dwFinalError", 27)]),
+            "CRYPT_PROVIDER_SGNR" => (
+                PROVIDER_SIGNER,
+                &[("sftVerifyAsOf", 1), ("csCertChain", 2), ("pasCertChain", 3), ("dwSignerType", 4), ("psSigner", 5), ("dwError", 6), ("csCounterSigners", 7), ("pasCounterSigners", 8), ("pChainContext", 9)],
+            ),
+            "CRYPT_PROVIDER_CERT" => (
+                PROVIDER_CERT,
+                &[("pCert", 1), ("fTrustedRoot", 3), ("dwError", 8), ("pTrustListContext", 9), ("fTrustListSignerCert", 10), ("pCtlContext", 11), ("dwCtlError", 12), ("fIsCyclic", 13), ("pChainElement", 14)],
+            ),
+            "WINTRUST_DATA" => (WINTRUST_DATA, &[]),
+            "WINTRUST_FILE_INFO" => (FILE_INFO, &[]),
+            "WINTRUST_BLOB_INFO" => (BLOB_INFO, &[]),
+            _ => return None,
+        })
+    }
+
+    #[test]
+    fn every_structure_built_has_windows_measured_size_and_offsets() {
+        for (measured, wide) in [(MEASURED64, true), (MEASURED32, false)] {
+            let mut checked = 0;
+            for line in measured.lines() {
+                let words: Vec<&str> = line.split(' ').collect();
+                let (what, value) = match words[..] {
+                    [kind @ ("size" | "off"), what, value] => ((kind, what), value.parse::<usize>().unwrap()),
+                    _ => continue,
+                };
+                let (name, field) = what.1.split_once('.').map_or((what.1, None), |(n, f)| (n, Some(f)));
+                let Some((fields, named)) = measured_structure(name) else {
+                    assert!(matches!(name, "CRYPT_ALGORITHM_IDENTIFIER" | "CRYPT_BIT_BLOB" | "CERT_PUBLIC_KEY_INFO" | "CERT_EXTENSION"), "{line}: not built, inside others");
+                    continue;
+                };
+                let (offsets, size) = layout(fields, wide);
+                match field {
+                    None => assert_eq!(size, value, "{line} (wide {wide})"),
+                    Some(field) => {
+                        let index = named.iter().find(|(n, _)| *n == field).unwrap_or_else(|| panic!("{line}: field unknown")).1;
+                        assert_eq!(offsets[index], value, "{line} (wide {wide})");
+                    }
+                }
+                checked += 1;
+            }
+            assert_eq!(checked, 60, "wide {wide}");
+        }
+    }
+
+    /// A terminated ANSI text at `at`.
+    fn text_at(memory: &mut Sparse, at: u32) -> String {
+        let mut out = Vec::new();
+        loop {
+            let byte = memory.read_bytes(at + out.len() as u32, 1).unwrap()[0];
+            if byte == 0 {
+                return String::from_utf8(out).unwrap();
+            }
+            out.push(byte);
+        }
+    }
+
+    #[test]
+    fn a_signers_attributes_are_an_array_without_gaps_in_both_bitnesses() {
+        let both: [(fn() -> (ApiContext, Sparse), &str); 2] = [(x86, MEASURED32), (x64, MEASURED64)];
+        for (make, measured) in both {
+            let (ctx, mut memory) = make();
+            let memory = &mut memory;
+            let wide = pointer_size(memory) == 8;
+            let read_pointer = |memory: &mut Sparse, at: u32| u32_at(memory, at);
+            let object = blob(memory, DATA, SIGNED32);
+            let outs = OUT;
+            let args = [2, u64::from(object), 1 << 10, 2, 0, u64::from(outs), u64::from(outs + 8), u64::from(outs + 16), u64::from(outs + 24), u64::from(outs + 32), 0];
+            assert_eq!(call(&ctx, memory, "CryptQueryObject", &args), 1);
+            let message = u32_at(memory, outs + 32);
+            let size = OUT + 0x100;
+            assert_eq!(call(&ctx, memory, "CryptMsgGetParam", &[u64::from(message), 6, 0, 0, u64::from(size)]), 1);
+            let info = OUT + 0x1000;
+            assert_eq!(call(&ctx, memory, "CryptMsgGetParam", &[u64::from(message), 6, 0, u64::from(info), u64::from(size)]), 1);
+            let signer = layout(SIGNER_INFO, wide).0;
+            let (attribute, stride) = layout(&[F::P, F::D, F::P], wide);
+            assert_eq!(stride, if wide { 24 } else { 12 });
+            // Windows' attributes, in its order: their OIDs, counts and
+            // first values' sizes.
+            let windows: Vec<(String, u32, u32)> = measured
+                .lines()
+                .filter(|l| l.starts_with("  auth["))
+                .map(|l| {
+                    let word = |key: &str| l.split(' ').find_map(|w| w.strip_prefix(key)).unwrap().to_string();
+                    (word("oid="), word("values=").parse().unwrap(), word("v0=").split('@').next().unwrap().parse().unwrap())
+                })
+                .collect();
+            assert_eq!(windows.len(), 5);
+            assert_eq!(u32_at(memory, info + signer[13] as u32), windows.len() as u32);
+            let array = read_pointer(memory, info + signer[14] as u32);
+            for (i, (oid, values, first)) in windows.iter().enumerate() {
+                // rgAttr[i] at rgAttr + i * sizeof(CRYPT_ATTRIBUTE).
+                let item = array + (i * stride) as u32;
+                let name = read_pointer(memory, item + attribute[0] as u32);
+                assert_eq!(&text_at(memory, name), oid, "attribute {i} (wide {wide})");
+                assert_eq!(u32_at(memory, item + attribute[1] as u32), *values, "attribute {i}");
+                let value = read_pointer(memory, item + attribute[2] as u32);
+                assert_eq!(u32_at(memory, value), *first, "attribute {i}'s value");
+            }
+            assert_eq!(u32_at(memory, info + signer[15] as u32), 0, "no unsigned attributes");
+        }
+    }
+
+    #[test]
+    fn the_kept_chain_is_an_array_of_windows_sized_provider_certs() {
+        crate::win32::trust::trust_test_root();
+        let both: [(fn() -> (ApiContext, Sparse), &[u8], &str); 2] = [(x86, SIGNED32, MEASURED32), (x64, SIGNED64, MEASURED64)];
+        for (make, file, measured) in both {
+            let (ctx, mut memory) = make();
+            let wide = pointer_size(&memory) == 8;
+            let word = |prefix: &str, key: &str| -> u32 {
+                let line = measured.lines().find(|l| l.starts_with(prefix)).unwrap();
+                line.split(' ').find_map(|w| w.strip_prefix(key)).unwrap().parse().unwrap()
+            };
+            let (_, state) = verify(&ctx, &mut memory, file, WTD_STATEACTION_VERIFY);
+            let data = call(&ctx, &mut memory, "WTHelperProvDataFromStateData", &[u64::from(state)]) as u32;
+            assert_eq!(u32_at(&mut memory, data), word("provdata ", "cb="), "CRYPT_PROVIDER_DATA's cbStruct (wide {wide})");
+            let signer = call(&ctx, &mut memory, "WTHelperGetProvSignerFromChain", &[u64::from(data), 0, 0, 0]) as u32;
+            assert_eq!(u32_at(&mut memory, signer), word("signer cb", "cb="), "CRYPT_PROVIDER_SGNR's cbStruct");
+            let s = layout(PROVIDER_SIGNER, wide).0;
+            assert_eq!(u32_at(&mut memory, signer + s[2] as u32), word("signer cb", "certs="));
+            let first = u32_at(&mut memory, signer + s[3] as u32);
+            for i in 0..2u32 {
+                let line = format!("  cert[{i}] ");
+                let cert = call(&ctx, &mut memory, "WTHelperGetProvCertFromChain", &[u64::from(signer), u64::from(i)]) as u32;
+                assert_eq!(cert - first, word(&line, "at="), "cert {i}: element i at i * sizeof (wide {wide})");
+                assert_eq!(u32_at(&mut memory, cert), word(&line, "cb="), "cert {i}'s cbStruct");
+                assert_ne!(u32_at(&mut memory, cert + layout(PROVIDER_CERT, wide).0[1] as u32), 0, "cert {i}'s context");
+            }
+        }
+        crate::win32::trust::TEST_ROOTS.with(|r| r.borrow_mut().clear());
     }
 }

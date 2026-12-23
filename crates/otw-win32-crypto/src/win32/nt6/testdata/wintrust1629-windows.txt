@@ -1,0 +1,82 @@
+ptr 8
+size CRYPT_ATTR_BLOB 16
+size CRYPT_ATTRIBUTE 24
+off CRYPT_ATTRIBUTE.cValue 8
+off CRYPT_ATTRIBUTE.rgValue 16
+size CRYPT_ATTRIBUTES 16
+off CRYPT_ATTRIBUTES.rgAttr 8
+size CRYPT_ALGORITHM_IDENTIFIER 24
+size CRYPT_BIT_BLOB 24
+size CERT_PUBLIC_KEY_INFO 48
+size CERT_EXTENSION 32
+size CMSG_SIGNER_INFO 136
+off CMSG_SIGNER_INFO.Issuer 8
+off CMSG_SIGNER_INFO.SerialNumber 24
+off CMSG_SIGNER_INFO.HashAlgorithm 40
+off CMSG_SIGNER_INFO.HashEncryptionAlgorithm 64
+off CMSG_SIGNER_INFO.EncryptedHash 88
+off CMSG_SIGNER_INFO.AuthAttrs 104
+off CMSG_SIGNER_INFO.UnauthAttrs 120
+size CERT_INFO 208
+off CERT_INFO.SerialNumber 8
+off CERT_INFO.SignatureAlgorithm 24
+off CERT_INFO.Issuer 48
+off CERT_INFO.NotBefore 64
+off CERT_INFO.NotAfter 72
+off CERT_INFO.Subject 80
+off CERT_INFO.SubjectPublicKeyInfo 96
+off CERT_INFO.IssuerUniqueId 144
+off CERT_INFO.SubjectUniqueId 168
+off CERT_INFO.cExtension 192
+off CERT_INFO.rgExtension 200
+size CERT_CONTEXT 40
+off CERT_CONTEXT.pbCertEncoded 8
+off CERT_CONTEXT.cbCertEncoded 16
+off CERT_CONTEXT.pCertInfo 24
+off CERT_CONTEXT.hCertStore 32
+size CRYPT_PROVIDER_DATA 240
+off CRYPT_PROVIDER_DATA.dwEncoding 104
+off CRYPT_PROVIDER_DATA.csSigners 120
+off CRYPT_PROVIDER_DATA.pasSigners 128
+off CRYPT_PROVIDER_DATA.sftSystemTime 180
+off CRYPT_PROVIDER_DATA.dwFinalError 204
+size CRYPT_PROVIDER_SGNR 64
+off CRYPT_PROVIDER_SGNR.sftVerifyAsOf 4
+off CRYPT_PROVIDER_SGNR.csCertChain 12
+off CRYPT_PROVIDER_SGNR.pasCertChain 16
+off CRYPT_PROVIDER_SGNR.dwSignerType 24
+off CRYPT_PROVIDER_SGNR.psSigner 32
+off CRYPT_PROVIDER_SGNR.dwError 40
+off CRYPT_PROVIDER_SGNR.csCounterSigners 44
+off CRYPT_PROVIDER_SGNR.pasCounterSigners 48
+off CRYPT_PROVIDER_SGNR.pChainContext 56
+size CRYPT_PROVIDER_CERT 88
+off CRYPT_PROVIDER_CERT.pCert 8
+off CRYPT_PROVIDER_CERT.fTrustedRoot 20
+off CRYPT_PROVIDER_CERT.dwError 40
+off CRYPT_PROVIDER_CERT.pTrustListContext 48
+off CRYPT_PROVIDER_CERT.fTrustListSignerCert 56
+off CRYPT_PROVIDER_CERT.pCtlContext 64
+off CRYPT_PROVIDER_CERT.dwCtlError 72
+off CRYPT_PROVIDER_CERT.fIsCyclic 76
+off CRYPT_PROVIDER_CERT.pChainElement 80
+size WINTRUST_DATA 88
+size WINTRUST_FILE_INFO 32
+size WINTRUST_BLOB_INFO 64
+query ok=1 content=10 last=0x0
+signer size ok=1 cb=928
+signer ok=1 cb=928 version=1 issuer=56@144 serial=2@136 hashoid=2.16.840.1.101.3.4.2.1@200 enchash=256@248
+auth count=5 rgAttr=504
+  auth[0] at=504 oid=1.2.840.113549.1.9.3 oidat=624 values=1 rgValue=648 v0=12@664
+  auth[1] at=528 oid=1.2.840.113549.1.9.5 oidat=680 values=1 rgValue=704 v0=15@720
+  auth[2] at=552 oid=1.3.6.1.4.1.311.2.1.11 oidat=736 values=1 rgValue=760 v0=14@776
+  auth[3] at=576 oid=1.3.6.1.4.1.311.2.1.12 oidat=792 values=1 rgValue=816 v0=14@832
+  auth[4] at=600 oid=1.2.840.113549.1.9.4 oidat=848 values=1 rgValue=872 v0=34@888
+unauth count=0 rgAttr=-1
+certinfo size ok=1 cb=272
+verify r=0x800b010a state=1
+provdata cb=240 signers=1 signer=1
+signer cb=64 certs=2
+  cert[0] cb=88 at=0
+  cert[1] cb=88 at=88
+done
