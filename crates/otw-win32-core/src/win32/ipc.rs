@@ -298,6 +298,21 @@ fn bind_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Optio
     }
 }
 
+/// The Internal of the OVERLAPPED_ENTRY GetQueuedCompletionStatusEx gives
+/// for the packet taken last, of `overlapped`: the operation's NTSTATUS
+/// (a file's, eof1191.c, #1238; a pipe's: STATUS_BUFFER_OVERFLOW for a
+/// message longer than the buffer, STATUS_CANCELLED, STATUS_PIPE_BROKEN,
+/// STATUS_PIPE_DISCONNECTED, 0 for a connect, a read and a write done,
+/// what the OVERLAPPED's Internal says then); 0 for a packet
+/// PostQueuedCompletionStatus posted, its OVERLAPPED left as the program
+/// had it (`pipe1518.c x-port-*`, Server 2025 and 2022, x64 and x86, #1544).
+fn entry_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64) -> u64 {
+    if ctx.shared.borrow().nt.taken_posted || overlapped == 0 {
+        return 0;
+    }
+    crate::win32::kernel32::packet_taken(ctx, memory, overlapped).unwrap_or_else(|| memory.read_ptr(overlapped as u32).unwrap_or(0))
+}
+
 /// Queue a completion packet on a port of this process and wake a waiter.
 /// One for a port closed already is dropped, as on Windows (#1490); one
 /// for BindIoCompletionCallback's port calls its callback (#1246).
@@ -310,7 +325,7 @@ pub(crate) fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, port: u32, by
         return;
     }
     if let Some(queue) = shared.nt.ports.get_mut(&port) {
-        queue.push_back((bytes, key, overlapped, std::time::Instant::now()));
+        queue.push_back((bytes, key, overlapped, std::time::Instant::now(), false));
     }
     drop(shared);
     sync::signal(ctx, port);
@@ -1499,7 +1514,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             poll(ctx, memory);
             let outcome = crate::win32::nt::call(ctx, memory, "GetQueuedCompletionStatus", a)?;
             let overlapped = memory.read_ptr(p(3)).unwrap_or(0) as u32;
-            if outcome.value != 0 && overlapped != 0 {
+            // (A packet PostQueuedCompletionStatus posted says 0, whatever
+            // its OVERLAPPED holds: `pipe1518.c x-port-post`, #1544.)
+            let posted = ctx.shared.borrow().nt.taken_posted;
+            if outcome.value != 0 && overlapped != 0 && !posted {
                 // A file's read that waited for its packet (#1238).
                 crate::win32::kernel32::packet_taken(ctx, memory, u64::from(overlapped));
                 // A finished operation that failed.
@@ -1544,9 +1562,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 let bytes = memory.read_u32(scratch).unwrap_or(0);
                 let key = memory.read_ptr(scratch + 8).unwrap_or(0);
                 let overlapped = memory.read_ptr(scratch + 16).unwrap_or(0);
-                // A file's packet: its OVERLAPPED's status is the entry's
-                // Internal (eof1191.c, #1238).
-                let status = crate::win32::kernel32::packet_taken(ctx, memory, overlapped).unwrap_or(0);
+                let status = entry_status(ctx, memory, overlapped);
                 let _ = memory.write_ptr(entry, key);
                 let _ = memory.write_ptr(entry + size, overlapped);
                 let _ = memory.write_ptr(entry + 2 * size, status);

@@ -176,7 +176,7 @@ pub(crate) fn close_port(ctx: &ApiContext, port: u32) {
     if !dropped.is_empty() {
         let mut shared = ctx.shared.borrow_mut();
         let ports = shared.ext.get_mut::<FilePorts>();
-        for &(_, _, overlapped, _) in &dropped {
+        for &(_, _, overlapped, _, _) in &dropped {
             if let Some(count) = ports.queued.get_mut(&overlapped) {
                 *count -= 1;
                 if *count == 0 {

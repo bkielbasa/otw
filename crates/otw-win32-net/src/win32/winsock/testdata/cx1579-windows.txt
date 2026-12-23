@@ -1,0 +1,268 @@
+cx-idle-cix ret=0 gle=57005
+cx-idle-cix-peer ret=0 gle=57005
+cx-idle-cix-sync ret=0 gle=57005
+cx-recv-ov-csi-waits waits=1
+cx-recv-ov-csi ret=0 gle=1168
+cx-recv-ov-csi-end ended=0
+cx-recv-ov-csi-cleanup ret=0 err=0
+cx-recv-ov-csi-then ended=1 ret=-1 err=10004
+cx-recv-ov-cix-waits waits=1
+cx-recv-ov-cix ret=1 gle=0
+cx-recv-ov-cix-end ended=1 ret=-1 err=10004
+cx-recv-ov-cix-after-soerror ret=0 so_error=0
+cx-recv-ov-cix-after-recv ret=2 err=0 data="go"
+cx-recv-ov-cix-after-send ret=2 err=0
+cx-recv-ov-cix-after-peer ret=2 err=0 data="up"
+cx-recv-ov-close-waits waits=1
+cx-recv-ov-close ret=0 err=0
+cx-recv-ov-close-end ended=1 ret=-1 err=10053
+cx-recv-sync-csi-waits waits=1
+cx-recv-sync-csi ret=1 gle=0
+cx-recv-sync-csi-end ended=1 ret=-1 err=10004
+cx-recv-sync-csi-after-soerror ret=0 so_error=0
+cx-recv-sync-csi-after-recv ret=2 err=0 data="go"
+cx-recv-sync-csi-after-send ret=2 err=0
+cx-recv-sync-csi-after-peer ret=2 err=0 data="up"
+cx-recv-sync-cix-waits waits=1
+cx-recv-sync-cix ret=1 gle=0
+cx-recv-sync-cix-end ended=1 ret=-1 err=10004
+cx-recv-sync-cix-after-soerror ret=0 so_error=0
+cx-recv-sync-cix-after-recv ret=2 err=0 data="go"
+cx-recv-sync-cix-after-send ret=2 err=0
+cx-recv-sync-cix-after-peer ret=2 err=0 data="up"
+cx-recv-sync-close-waits waits=1
+cx-recv-sync-close close-waits=1
+cx-recv-sync-close-end ended=0
+cx-recv-sync-close-then ended=0
+cx-wsarecv-ov-csi-waits waits=1
+cx-wsarecv-ov-csi ret=0 gle=1168
+cx-wsarecv-ov-csi-end ended=0
+cx-wsarecv-ov-csi-cleanup ret=0 err=0
+cx-wsarecv-ov-csi-then ended=1 ret=-1 err=10004 n=57005
+cx-wsarecv-ov-cix-waits waits=1
+cx-wsarecv-ov-cix ret=1 gle=0
+cx-wsarecv-ov-cix-end ended=1 ret=-1 err=10004 n=57005
+cx-wsarecv-ov-cix-after-soerror ret=0 so_error=0
+cx-wsarecv-ov-cix-after-recv ret=2 err=0 data="go"
+cx-wsarecv-ov-cix-after-send ret=2 err=0
+cx-wsarecv-ov-cix-after-peer ret=2 err=0 data="up"
+cx-wsarecv-ov-close-waits waits=1
+cx-wsarecv-ov-close ret=0 err=0
+cx-wsarecv-ov-close-end ended=1 ret=-1 err=10053 n=57005
+cx-wsarecv-sync-csi-waits waits=1
+cx-wsarecv-sync-csi ret=1 gle=0
+cx-wsarecv-sync-csi-end ended=1 ret=-1 err=10004 n=57005
+cx-wsarecv-sync-csi-after-soerror ret=0 so_error=0
+cx-wsarecv-sync-csi-after-recv ret=2 err=0 data="go"
+cx-wsarecv-sync-csi-after-send ret=2 err=0
+cx-wsarecv-sync-csi-after-peer ret=2 err=0 data="up"
+cx-wsarecv-sync-cix-waits waits=1
+cx-wsarecv-sync-cix ret=1 gle=0
+cx-wsarecv-sync-cix-end ended=1 ret=-1 err=10004 n=57005
+cx-wsarecv-sync-cix-after-soerror ret=0 so_error=0
+cx-wsarecv-sync-cix-after-recv ret=2 err=0 data="go"
+cx-wsarecv-sync-cix-after-send ret=2 err=0
+cx-wsarecv-sync-cix-after-peer ret=2 err=0 data="up"
+cx-wsarecv-sync-close-waits waits=1
+cx-wsarecv-sync-close close-waits=1
+cx-wsarecv-sync-close-end ended=0
+cx-wsarecv-sync-close-then ended=0
+cx-readfile-sync-csi-waits waits=1
+cx-readfile-sync-csi ret=1 gle=0
+cx-readfile-sync-csi-end ended=1 ret=-1 err=995 n=0
+cx-readfile-sync-csi-after-soerror ret=0 so_error=0
+cx-readfile-sync-csi-after-recv ret=2 err=0 data="go"
+cx-readfile-sync-csi-after-send ret=2 err=0
+cx-readfile-sync-csi-after-peer ret=2 err=0 data="up"
+cx-readfile-sync-cix-waits waits=1
+cx-readfile-sync-cix ret=1 gle=0
+cx-readfile-sync-cix-end ended=1 ret=-1 err=995 n=0
+cx-readfile-sync-cix-after-soerror ret=0 so_error=0
+cx-readfile-sync-cix-after-recv ret=2 err=0 data="go"
+cx-readfile-sync-cix-after-send ret=2 err=0
+cx-readfile-sync-cix-after-peer ret=2 err=0 data="up"
+cx-readfile-sync-close-waits waits=1
+cx-readfile-sync-close close-waits=1
+cx-readfile-sync-close-end ended=0
+cx-readfile-sync-close-then ended=0
+cx-recvfrom-ov-csi-waits waits=1
+cx-recvfrom-ov-csi ret=0 gle=1168
+cx-recvfrom-ov-csi-end ended=0
+cx-recvfrom-ov-csi-cleanup ret=0 err=0
+cx-recvfrom-ov-csi-then ended=1 ret=-1 err=10004
+cx-recvfrom-ov-cix-waits waits=1
+cx-recvfrom-ov-cix ret=1 gle=0
+cx-recvfrom-ov-cix-end ended=1 ret=-1 err=10004
+cx-recvfrom-ov-cix-after-soerror ret=0 so_error=0
+cx-recvfrom-ov-cix-after-recv ret=2 err=0 data="go"
+cx-recvfrom-ov-close-waits waits=1
+cx-recvfrom-ov-close ret=0 err=0
+cx-recvfrom-ov-close-end ended=1 ret=-1 err=10004
+cx-recvfrom-sync-csi-waits waits=1
+cx-recvfrom-sync-csi ret=1 gle=0
+cx-recvfrom-sync-csi-end ended=1 ret=-1 err=10004
+cx-recvfrom-sync-csi-after-soerror ret=0 so_error=0
+cx-recvfrom-sync-csi-after-recv ret=2 err=0 data="go"
+cx-recvfrom-sync-cix-waits waits=1
+cx-recvfrom-sync-cix ret=1 gle=0
+cx-recvfrom-sync-cix-end ended=1 ret=-1 err=10004
+cx-recvfrom-sync-cix-after-soerror ret=0 so_error=0
+cx-recvfrom-sync-cix-after-recv ret=2 err=0 data="go"
+cx-recvfrom-sync-close-waits waits=1
+cx-recvfrom-sync-close close-waits=1
+cx-recvfrom-sync-close-end ended=0
+cx-recvfrom-sync-close-then ended=0
+cx-accept-ov-csi-waits waits=1
+cx-accept-ov-csi ret=0 gle=1168
+cx-accept-ov-csi-end ended=0
+cx-accept-ov-csi-cleanup ret=0 err=0
+cx-accept-ov-csi-then ended=1 ret=-1 err=10004
+cx-accept-ov-cix-waits waits=1
+cx-accept-ov-cix ret=1 gle=0
+cx-accept-ov-cix-end ended=1 ret=-1 err=10004
+cx-accept-ov-cix-after-soerror ret=0 so_error=0
+cx-accept-ov-cix-after-accept ret=1 err=0
+cx-accept-ov-close-waits waits=1
+cx-accept-ov-close ret=0 err=0
+cx-accept-ov-close-end ended=1 ret=-1 err=10004
+cx-accept-sync-csi-waits waits=1
+cx-accept-sync-csi ret=1 gle=0
+cx-accept-sync-csi-end ended=1 ret=-1 err=10004
+cx-accept-sync-csi-after-soerror ret=0 so_error=0
+cx-accept-sync-csi-after-accept ret=1 err=0
+cx-accept-sync-cix-waits waits=1
+cx-accept-sync-cix ret=1 gle=0
+cx-accept-sync-cix-end ended=1 ret=-1 err=10004
+cx-accept-sync-cix-after-soerror ret=0 so_error=0
+cx-accept-sync-cix-after-accept ret=1 err=0
+cx-accept-sync-close-waits waits=1
+cx-accept-sync-close close-waits=1
+cx-accept-sync-close-end ended=0
+cx-accept-sync-close-then ended=1 ret=-1 err=10004
+cx-connect-ov-csi-waits waits=1
+cx-connect-ov-csi ret=0 gle=1168
+cx-connect-ov-csi-end ended=0
+cx-connect-ov-csi-cleanup ret=0 err=0
+cx-connect-ov-csi-then ended=1 ret=-1 err=10004
+cx-connect-ov-cix-waits waits=1
+cx-connect-ov-cix ret=1 gle=0
+cx-connect-ov-cix-end ended=1 ret=-1 err=10004
+cx-connect-ov-cix-after-soerror ret=0 so_error=0
+cx-connect-ov-cix-after-connect ret=0 err=0
+cx-connect-ov-cix-after-connect-send ret=2 err=0
+cx-connect-ov-close-waits waits=1
+cx-connect-ov-close ret=0 err=0
+cx-connect-ov-close-end ended=1 ret=-1 err=10038
+cx-connect-sync-csi-waits waits=1
+cx-connect-sync-csi ret=1 gle=0
+cx-connect-sync-csi-end ended=1 ret=-1 err=10004
+cx-connect-sync-csi-after-soerror ret=0 so_error=0
+cx-connect-sync-csi-after-connect ret=0 err=0
+cx-connect-sync-csi-after-connect-send ret=2 err=0
+cx-connect-sync-cix-waits waits=1
+cx-connect-sync-cix ret=1 gle=0
+cx-connect-sync-cix-end ended=1 ret=-1 err=10004
+cx-connect-sync-cix-after-soerror ret=0 so_error=0
+cx-connect-sync-cix-after-connect ret=0 err=0
+cx-connect-sync-cix-after-connect-send ret=2 err=0
+cx-connect-sync-close-waits waits=1
+cx-connect-sync-close close-waits=1
+cx-connect-sync-close-end ended=1 ret=-1 err=10061
+cx-connectfar-ov-csi-waits waits=1
+cx-connectfar-ov-csi ret=0 gle=1168
+cx-connectfar-ov-csi-end ended=0
+cx-connectfar-ov-csi-cleanup ret=0 err=0
+cx-connectfar-ov-csi-then ended=1 ret=-1 err=10004
+cx-connectfar-ov-cix-waits waits=1
+cx-connectfar-ov-cix ret=1 gle=0
+cx-connectfar-ov-cix-end ended=1 ret=-1 err=10004
+cx-connectfar-ov-cix-after-soerror ret=0 so_error=0
+cx-connectfar-ov-cix-after-connect ret=0 err=0
+cx-connectfar-ov-cix-after-connect-send ret=2 err=0
+cx-connectfar-ov-close-waits waits=1
+cx-connectfar-ov-close ret=0 err=0
+cx-connectfar-ov-close-end ended=1 ret=-1 err=10038
+cx-send-ov-csi-fill ret=33554432 err=0
+cx-send-ov-csi-waits waits=1
+cx-send-ov-csi ret=0 gle=1168
+cx-send-ov-csi-end ended=0
+cx-send-ov-csi-cleanup ret=0 err=0
+cx-send-ov-csi-then ended=1 ret=-1 err=10004
+cx-send-ov-cix-fill ret=33554432 err=0
+cx-send-ov-cix-waits waits=1
+cx-send-ov-cix ret=1 gle=0
+cx-send-ov-cix-end ended=1 ret=-1 err=10004
+cx-send-ov-cix-after-soerror ret=0 so_error=0
+cx-send-ov-cix-after-peer got=33554433
+cx-send-ov-cix-after-send ret=1 err=0
+cx-send-ov-close-fill ret=33554432 err=0
+cx-send-ov-close-waits waits=1
+cx-send-ov-close ret=0 err=0
+cx-send-ov-close-end ended=1 ret=-1 err=10053
+cx-send-sync-csi-fill ret=33554432 err=0
+cx-send-sync-csi-waits waits=1
+cx-send-sync-csi ret=1 gle=0
+cx-send-sync-csi-end ended=1 ret=-1 err=10004
+cx-send-sync-csi-after-soerror ret=0 so_error=0
+cx-send-sync-csi-after-peer got=33554433
+cx-send-sync-csi-after-send ret=1 err=0
+cx-send-sync-cix-fill ret=33554432 err=0
+cx-send-sync-cix-waits waits=1
+cx-send-sync-cix ret=1 gle=0
+cx-send-sync-cix-end ended=1 ret=-1 err=10004
+cx-send-sync-cix-after-soerror ret=0 so_error=0
+cx-send-sync-cix-after-peer got=33554433
+cx-send-sync-cix-after-send ret=1 err=0
+cx-send-sync-close-fill ret=33554432 err=0
+cx-send-sync-close-waits waits=1
+cx-send-sync-close close-waits=1
+cx-send-sync-close-end ended=0
+cx-send-sync-close-then ended=0
+cx-select-ov-csi-waits waits=1
+cx-select-ov-csi ret=0 gle=1168
+cx-select-ov-csi-end ended=0
+cx-select-ov-csi-cleanup ret=0 err=0
+cx-select-ov-csi-then ended=1 ret=-1 err=10004
+cx-select-ov-cix-waits waits=1
+cx-select-ov-cix ret=1 gle=0
+cx-select-ov-cix-end ended=1 ret=-1 err=10004
+cx-select-ov-cix-after-soerror ret=0 so_error=0
+cx-select-ov-cix-after-select ret=0 err=0
+cx-select-ov-cix-after-select-data ret=1 err=0
+cx-select-ov-cix-after-recv ret=2 err=0 data="go"
+cx-select-ov-close-waits waits=1
+cx-select-ov-close ret=0 err=0
+cx-select-ov-close-end ended=1 ret=1 err=0
+cx-apc-recv ret=-1 err=997 n=57005
+cx-apc-recv-pending internal=0x103 high=8738 event=0x3330
+cx-apc-recv-later internal=0x103 high=8738 event=0x3330
+cx-apc-recv-ended internal=0 high=2 event=0x3330
+cx-apc-recv-alert routine err=0 n=2 flags=0 internal=0 high=2 event=0x3330 sleep=192
+cx-apc-recv-after internal=0 high=2 event=0x3330
+cx-apc-send-first ret=0 err=0 n=33554432
+cx-apc-send-first-alert routine err=0 n=33554432 flags=0 internal=0 high=33554432 event=0x3330 sleep=192
+cx-apc-send ret=-1 err=997 n=57005
+cx-apc-send-pending internal=0x103 high=8738 event=0x3330
+cx-apc-send-later internal=0x103 high=8738 event=0x3330
+cx-apc-send-ended internal=0 high=1048576 event=0x3330
+cx-apc-send-alert routine err=0 n=1048576 flags=0 internal=0 high=1048576 event=0x3330 sleep=192
+cx-apc-send-after internal=0 high=1048576 event=0x3330
+cx-apc-recvfrom ret=-1 err=997 n=57005
+cx-apc-recvfrom-pending internal=0x103 high=8738 event=0x3330
+cx-apc-recvfrom-later internal=0x103 high=8738 event=0x3330
+cx-apc-recvfrom-ended internal=0 high=2 event=0x3330
+cx-apc-recvfrom-alert routine err=0 n=2 flags=0 internal=0 high=2 event=0x3330 sleep=192
+cx-apc-recvfrom-after internal=0 high=2 event=0x3330
+cx-apc-recv-there ret=0 err=0 n=5
+cx-apc-recv-there-pending internal=0 high=5 event=0x3330
+cx-apc-recv-there-later internal=0 high=5 event=0x3330
+cx-apc-recv-there-ended internal=0 high=5 event=0x3330
+cx-apc-recv-there-alert routine err=0 n=5 flags=0 internal=0 high=5 event=0x3330 sleep=192
+cx-apc-recv-there-after internal=0 high=5 event=0x3330
+cx-apc-recv-cancel ret=-1 err=997 n=57005
+cx-apc-recv-cancel-pending internal=0x103 high=8738 event=0x3330
+cx-apc-recv-cancel-later internal=0x103 high=8738 event=0x3330
+cx-apc-recv-cancel-ended internal=0xc0000120 high=0 event=0x3330
+cx-apc-recv-cancel-alert routine err=995 n=0 flags=0 internal=0xc0000120 high=0 event=0x3330 sleep=192
+cx-apc-recv-cancel-after internal=0xc0000120 high=0 event=0x3330
+cx-done

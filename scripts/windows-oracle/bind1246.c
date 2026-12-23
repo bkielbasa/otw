@@ -14,6 +14,7 @@
 #include <mswsock.h>
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -1661,6 +1662,7 @@ static void rd1618(void);
 static void ms1665(void);
 static void ra1575(void);
 static int ra_child(int argc, char **argv);
+static void cx1579(void);
 
 int main(int argc, char **argv)
 {
@@ -1717,6 +1719,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "ra1575")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         ra1575();
+        return 0;
+    }
+    /* (`bind1246 cx1579`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "cx1579")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        cx1579();
         return 0;
     }
     if (argc > 1)
@@ -7928,4 +7936,486 @@ static void ra1575(void)
     ra_udp_cases();
     ra_unreachable();
     printf("ra-done\n");
+}
+
+/* Round cx1579 (#1579, #1584), only as `bind1246.exe cx1579`: a thread
+ * blocked in recv, WSARecv, ReadFile, recvfrom (UDP), accept, connect (to
+ * a loopback port nothing listens on, and to 10.255.255.1), send (after a
+ * send of 32 MB the peer does not read) or select of a socket made by
+ * socket() (`ov`) or by WSASocket without WSA_FLAG_OVERLAPPED (`sync`),
+ * then CancelSynchronousIo of its thread (`csi`), CancelIoEx(s, NULL)
+ * (`cix`) or closesocket (`close`) from the main thread; whether the call
+ * ended within a second and with what (`-end`; else the socket is closed
+ * and `-then` says how it ended), then what the socket does after it
+ * (`-after-*`). Then (#1584) the WSAOVERLAPPED of WSARecv, WSASend and
+ * WSARecvFrom with a completion routine while under way, its Internal,
+ * InternalHigh and hEvent set to 0x1111, 0x2222 and 0x3330 before. */
+enum { CX_RECV, CX_WSARECV, CX_READFILE, CX_RECVFROM, CX_ACCEPT, CX_CONNECT, CX_CONNECT_FAR, CX_SEND, CX_SELECT };
+static const char *const cx_names[] = { "recv", "wsarecv", "readfile", "recvfrom", "accept", "connect", "connectfar", "send", "select" };
+enum { CX_CSI, CX_CIX, CX_CLOSE };
+static const char *const cx_hows[] = { "csi", "cix", "close" };
+
+struct cx {
+    int kind;
+    SOCKET s;
+    struct sockaddr_in to;
+    int ret;
+    DWORD err, n;
+    char got[64];
+};
+
+static DWORD WINAPI cx_thread(void *p)
+{
+    struct cx *o = p;
+    WSABUF b;
+    DWORD flags = 0;
+    fd_set r;
+    SOCKET x;
+    o->n = 0xdead;
+    WSASetLastError(0xdead);
+    switch (o->kind) {
+    case CX_RECV:
+        o->ret = recv(o->s, o->got, sizeof o->got, 0);
+        break;
+    case CX_WSARECV:
+        b.len = sizeof o->got;
+        b.buf = o->got;
+        o->ret = WSARecv(o->s, &b, 1, &o->n, &flags, NULL, NULL);
+        break;
+    case CX_READFILE:
+        SetLastError(0xdead);
+        o->ret = ReadFile((HANDLE)o->s, o->got, sizeof o->got, &o->n, NULL) ? 1 : -1;
+        o->err = GetLastError();
+        return 0;
+    case CX_RECVFROM:
+        o->ret = recvfrom(o->s, o->got, sizeof o->got, 0, NULL, NULL);
+        break;
+    case CX_ACCEPT:
+        x = accept(o->s, NULL, NULL);
+        o->ret = x == INVALID_SOCKET ? -1 : 1;
+        if (x != INVALID_SOCKET)
+            closesocket(x);
+        break;
+    case CX_CONNECT:
+    case CX_CONNECT_FAR:
+        o->ret = connect(o->s, (struct sockaddr *)&o->to, sizeof o->to);
+        break;
+    case CX_SEND:
+        o->ret = send(o->s, "x", 1, 0);
+        break;
+    default:
+        FD_ZERO(&r);
+        FD_SET(o->s, &r);
+        o->ret = select(0, &r, NULL, NULL, NULL);
+        break;
+    }
+    o->err = WSAGetLastError();
+    return 0;
+}
+
+static void cx_res(const char *label, BOOL ret, DWORD gle)
+{
+    printf("%s ret=%d gle=%lu", label, ret ? 1 : 0, ret ? 0 : gle);
+}
+
+static void cx_result(struct cx *o)
+{
+    printf(" ret=%d err=%lu", o->ret, o->ret < 0 ? o->err : 0);
+    if (o->kind == CX_WSARECV || o->kind == CX_READFILE)
+        printf(" n=%lu", o->n);
+}
+
+static void cx_last(const char *label, int ret)
+{
+    printf("%s ret=%d err=%d\n", label, ret, ret < 0 ? WSAGetLastError() : 0);
+}
+
+static void cx_recv_after(const char *label, SOCKET s)
+{
+    char b[64];
+    DWORD t = 1000;
+    int r;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char *)&t, sizeof t);
+    WSASetLastError(0xdead);
+    r = recv(s, b, sizeof b, 0);
+    printf("%s ret=%d err=%d", label, r, r < 0 ? WSAGetLastError() : 0);
+    if (r > 0)
+        printf(" data=\"%.*s\"", r, b);
+    printf("\n");
+}
+
+static SOCKET cx_tcp(int sync)
+{
+    return sync ? WSASocketA(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, 0) : socket(AF_INET, SOCK_STREAM, 0);
+}
+
+static DWORD WINAPI cx_close_thread(void *p)
+{
+    int *r = p;
+    WSASetLastError(0xdead);
+    r[1] = closesocket((SOCKET)(ULONG_PTR)*(ULONG_PTR *)(r + 2));
+    r[0] = WSAGetLastError();
+    return 0;
+}
+
+/* closesocket on a thread of its own (it may wait for a call under way). */
+static void cx_close(const char *label, SOCKET s)
+{
+    int *r = calloc(8, sizeof(int));
+    HANDLE t;
+    DWORD w;
+    *(ULONG_PTR *)(r + 2) = (ULONG_PTR)s;
+    t = CreateThread(NULL, 0, cx_close_thread, r, 0, NULL);
+    w = WaitForSingleObject(t, 1500);
+    if (w != WAIT_OBJECT_0) {
+        printf("%s close-waits=1", label);
+        return;
+    }
+    printf("%s ret=%d err=%d", label, r[1], r[1] < 0 ? r[0] : 0);
+    CloseHandle(t);
+}
+
+static void cx_soerror(const char *label, SOCKET s)
+{
+    int e = 0xdead, len = sizeof e;
+    int r = getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&e, &len);
+    printf("%s ret=%d so_error=%d\n", label, r, e);
+}
+
+static void cx_case(int kind, int sync, int how)
+{
+    char p[96], l[128];
+    struct sockaddr_in sa, ua;
+    SOCKET lst = INVALID_SOCKET, s = INVALID_SOCKET, a = INVALID_SOCKET, u = INVALID_SOCKET, x;
+    struct cx *o = calloc(1, sizeof *o);
+    HANDLE t;
+    DWORD w, n;
+    BOOL ret;
+    int len = sizeof sa, r;
+    fd_set rs;
+    struct timeval zero = { 0, 0 };
+    sprintf(p, "cx-%s-%s-%s", cx_names[kind], sync ? "sync" : "ov", cx_hows[how]);
+    o->kind = kind;
+    lst = ev_listener(&sa);
+    switch (kind) {
+    case CX_RECVFROM:
+        s = sync ? WSASocketA(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, 0) : socket(AF_INET, SOCK_DGRAM, 0);
+        ZeroMemory(&ua, sizeof ua);
+        ua.sin_family = AF_INET;
+        ua.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(s, (struct sockaddr *)&ua, sizeof ua);
+        len = sizeof ua;
+        getsockname(s, (struct sockaddr *)&ua, &len);
+        u = socket(AF_INET, SOCK_DGRAM, 0);
+        break;
+    case CX_ACCEPT:
+        closesocket(lst);
+        lst = INVALID_SOCKET;
+        s = cx_tcp(sync);
+        ZeroMemory(&sa, sizeof sa);
+        sa.sin_family = AF_INET;
+        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(s, (struct sockaddr *)&sa, sizeof sa);
+        listen(s, 8);
+        len = sizeof sa;
+        getsockname(s, (struct sockaddr *)&sa, &len);
+        break;
+    case CX_CONNECT:
+        s = cx_tcp(sync);
+        ev_refused_port(&o->to);
+        break;
+    case CX_CONNECT_FAR:
+        s = cx_tcp(sync);
+        ZeroMemory(&o->to, sizeof o->to);
+        o->to.sin_family = AF_INET;
+        o->to.sin_port = htons(80);
+        o->to.sin_addr.s_addr = inet_addr("10.255.255.1");
+        break;
+    default:
+        s = cx_tcp(sync);
+        connect(s, (struct sockaddr *)&sa, sizeof sa);
+        a = accept(lst, NULL, NULL);
+        break;
+    }
+    if (kind == CX_SEND) {
+        DWORD tmo = 3000;
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (char *)&tmo, sizeof tmo);
+        WSASetLastError(0xdead);
+        r = send(s, sd_big, SD_BIG, 0);
+        sprintf(l, "%s-fill", p);
+        cx_last(l, r);
+        tmo = 0;
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (char *)&tmo, sizeof tmo);
+    }
+    o->s = s;
+    t = CreateThread(NULL, 0, cx_thread, o, 0, NULL);
+    w = WaitForSingleObject(t, 300);
+    printf("%s-waits waits=%d\n", p, w == WAIT_TIMEOUT);
+    SetLastError(0xdead);
+    switch (how) {
+    case CX_CSI:
+        ret = CancelSynchronousIo(t);
+        cx_res(p, ret, GetLastError());
+        break;
+    case CX_CIX:
+        ret = CancelIoEx((HANDLE)s, NULL);
+        cx_res(p, ret, GetLastError());
+        break;
+    default:
+        cx_close(p, s);
+        break;
+    }
+    printf("\n");
+    w = WaitForSingleObject(t, 1000);
+    printf("%s-end ended=%d", p, w == WAIT_OBJECT_0);
+    if (w == WAIT_OBJECT_0)
+        cx_result(o);
+    printf("\n");
+    if (w != WAIT_OBJECT_0) {
+        CancelIoEx((HANDLE)s, NULL);
+        if (how != CX_CLOSE) {
+            sprintf(l, "%s-cleanup", p);
+            cx_close(l, s);
+            printf("\n");
+        }
+        how = CX_CLOSE;
+        w = WaitForSingleObject(t, 3000);
+        printf("%s-then ended=%d", p, w == WAIT_OBJECT_0);
+        if (w == WAIT_OBJECT_0)
+            cx_result(o);
+        printf("\n");
+    }
+    if (how != CX_CLOSE) {
+        sprintf(l, "%s-after-soerror", p);
+        cx_soerror(l, s);
+        switch (kind) {
+        case CX_RECVFROM:
+            sendto(u, "go", 2, 0, (struct sockaddr *)&ua, sizeof ua);
+            sprintf(l, "%s-after-recv", p);
+            cx_recv_after(l, s);
+            break;
+        case CX_ACCEPT:
+            x = ev_connected(&sa);
+            sprintf(l, "%s-after-accept", p);
+            a = accept(s, NULL, NULL);
+            cx_last(l, a == INVALID_SOCKET ? -1 : 1);
+            closesocket(x);
+            break;
+        case CX_CONNECT:
+        case CX_CONNECT_FAR:
+            sprintf(l, "%s-after-connect", p);
+            WSASetLastError(0xdead);
+            cx_last(l, connect(s, (struct sockaddr *)&sa, sizeof sa));
+            a = accept(lst, NULL, NULL);
+            sprintf(l, "%s-after-connect-send", p);
+            cx_last(l, send(s, "up", 2, 0));
+            break;
+        case CX_SEND:
+            n = 0;
+            {
+                ULONGLONG at = 0;
+                sd_read(a, &at, SD_BIG + 2);
+                printf("%s-after-peer got=%llu\n", p, at);
+            }
+            sprintf(l, "%s-after-send", p);
+            cx_last(l, send(s, "z", 1, 0));
+            break;
+        case CX_SELECT:
+            FD_ZERO(&rs);
+            FD_SET(s, &rs);
+            sprintf(l, "%s-after-select", p);
+            cx_last(l, select(0, &rs, NULL, NULL, &zero));
+            send(a, "go", 2, 0);
+            Sleep(100);
+            FD_ZERO(&rs);
+            FD_SET(s, &rs);
+            sprintf(l, "%s-after-select-data", p);
+            cx_last(l, select(0, &rs, NULL, NULL, &zero));
+            sprintf(l, "%s-after-recv", p);
+            cx_recv_after(l, s);
+            break;
+        default:
+            send(a, "go", 2, 0);
+            sprintf(l, "%s-after-recv", p);
+            cx_recv_after(l, s);
+            sprintf(l, "%s-after-send", p);
+            cx_last(l, send(s, "up", 2, 0));
+            sprintf(l, "%s-after-peer", p);
+            cx_recv_after(l, a);
+            break;
+        }
+        closesocket(s);
+    }
+    if (w == WAIT_OBJECT_0) {
+        CloseHandle(t);
+        free(o);
+    }
+    if (a != INVALID_SOCKET)
+        closesocket(a);
+    if (u != INVALID_SOCKET)
+        closesocket(u);
+    if (lst != INVALID_SOCKET)
+        closesocket(lst);
+}
+
+static void CALLBACK cx_routine(DWORD err, DWORD n, LPWSAOVERLAPPED ov, DWORD flags)
+{
+    printf(" routine err=%lu n=%lu flags=%lu internal=%#lx high=%lu event=%#lx", err, n, flags, (unsigned long)ov->Internal, (unsigned long)ov->InternalHigh, (unsigned long)(ULONG_PTR)ov->hEvent);
+}
+
+static void cx_preset(WSAOVERLAPPED *ov)
+{
+    ZeroMemory(ov, sizeof *ov);
+    ov->Internal = 0x1111;
+    ov->InternalHigh = 0x2222;
+    ov->hEvent = (HANDLE)(ULONG_PTR)0x3330;
+}
+
+static void cx_fields(const char *label, WSAOVERLAPPED *ov)
+{
+    printf("%s internal=%#lx high=%lu event=%#lx\n", label, (unsigned long)ov->Internal, (unsigned long)ov->InternalHigh, (unsigned long)(ULONG_PTR)ov->hEvent);
+}
+
+static void cx_alert(const char *label)
+{
+    DWORD r;
+    printf("%s", label);
+    r = SleepEx(1000, TRUE);
+    printf(" sleep=%lu\n", r);
+}
+
+/* `call` (0 WSARecv, 1 WSASend of 1 MB after one of 32 MB, 2 WSARecvFrom,
+ * 3 WSARecv of data there already, 4 WSARecv then CancelIoEx of it). */
+static void cx_apc(const char *p, int call)
+{
+    char l[96];
+    static char rb[64];
+    struct sockaddr_in sa, ua;
+    SOCKET lst = INVALID_SOCKET, s, a = INVALID_SOCKET, u = INVALID_SOCKET;
+    WSAOVERLAPPED ov, first;
+    WSABUF b;
+    DWORD n = 0xdead, flags = 0;
+    int r, from = sizeof ua;
+    ULONGLONG at = 0;
+    if (call == 2) {
+        s = socket(AF_INET, SOCK_DGRAM, 0);
+        ZeroMemory(&ua, sizeof ua);
+        ua.sin_family = AF_INET;
+        ua.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(s, (struct sockaddr *)&ua, sizeof ua);
+        getsockname(s, (struct sockaddr *)&ua, &from);
+        u = socket(AF_INET, SOCK_DGRAM, 0);
+    } else {
+        sd_pair(&lst, &s, &a);
+    }
+    if (call == 1) {
+        cx_preset(&first);
+        b.len = SD_BIG;
+        b.buf = sd_big;
+        r = WSASend(s, &b, 1, &n, 0, &first, cx_routine);
+        sprintf(l, "%s-first", p);
+        printf("%s ret=%d err=%d n=%lu\n", l, r, r < 0 ? WSAGetLastError() : 0, n);
+        sprintf(l, "%s-first-alert", p);
+        cx_alert(l);
+    }
+    if (call == 3) {
+        send(a, "there", 5, 0);
+        Sleep(100);
+    }
+    cx_preset(&ov);
+    n = 0xdead;
+    WSASetLastError(0xdead);
+    if (call == 1) {
+        b.len = 1024 * 1024;
+        b.buf = sd_big;
+        r = WSASend(s, &b, 1, &n, 0, &ov, cx_routine);
+    } else {
+        b.len = sizeof rb;
+        b.buf = rb;
+        from = sizeof ua;
+        r = call == 2 ? WSARecvFrom(s, &b, 1, &n, &flags, (struct sockaddr *)&ua, &from, &ov, cx_routine) : WSARecv(s, &b, 1, &n, &flags, &ov, cx_routine);
+    }
+    printf("%s ret=%d err=%d n=%lu\n", p, r, r < 0 ? WSAGetLastError() : 0, n);
+    sprintf(l, "%s-pending", p);
+    cx_fields(l, &ov);
+    Sleep(100);
+    sprintf(l, "%s-later", p);
+    cx_fields(l, &ov);
+    switch (call) {
+    case 0:
+        send(a, "hi", 2, 0);
+        break;
+    case 1:
+        sd_read(a, &at, SD_BIG + 1024 * 1024);
+        break;
+    case 2:
+        sendto(u, "dg", 2, 0, (struct sockaddr *)&ua, sizeof ua);
+        break;
+    case 4:
+        CancelIoEx((HANDLE)s, &ov);
+        break;
+    }
+    Sleep(200);
+    sprintf(l, "%s-ended", p);
+    cx_fields(l, &ov);
+    sprintf(l, "%s-alert", p);
+    cx_alert(l);
+    sprintf(l, "%s-after", p);
+    cx_fields(l, &ov);
+    closesocket(s);
+    if (a != INVALID_SOCKET)
+        closesocket(a);
+    if (u != INVALID_SOCKET)
+        closesocket(u);
+    if (lst != INVALID_SOCKET)
+        closesocket(lst);
+}
+
+static DWORD WINAPI cx_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(300000);
+    printf("cx-watchdog\n");
+    ExitProcess(8);
+    return 0;
+}
+
+static void cx1579(void)
+{
+    static const int kinds[][2] = {
+        { CX_RECV, 0 }, { CX_RECV, 1 }, { CX_WSARECV, 0 }, { CX_WSARECV, 1 }, { CX_READFILE, 1 }, { CX_RECVFROM, 0 }, { CX_RECVFROM, 1 },
+        { CX_ACCEPT, 0 }, { CX_ACCEPT, 1 }, { CX_CONNECT, 0 }, { CX_CONNECT, 1 }, { CX_CONNECT_FAR, 0 }, { CX_SEND, 0 }, { CX_SEND, 1 }, { CX_SELECT, 0 },
+    };
+    WSADATA wsa;
+    struct sockaddr_in sa;
+    SOCKET lst, s, a;
+    int i, how;
+    CloseHandle(CreateThread(NULL, 0, cx_watchdog, NULL, 0, NULL));
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (!sd_big)
+        sd_big = (char *)VirtualAlloc(NULL, SD_BIG, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    sd_fill(sd_big, 0, SD_BIG);
+    (void)sa;
+    sd_pair(&lst, &s, &a);
+    SetLastError(0xdead);
+    cx_res("cx-idle-cix", CancelIoEx((HANDLE)s, NULL), GetLastError());
+    printf("\n");
+    SetLastError(0xdead);
+    cx_res("cx-idle-cix-peer", CancelIoEx((HANDLE)a, NULL), GetLastError());
+    printf("\n");
+    sd_close(lst, s, a);
+    s = cx_tcp(1);
+    SetLastError(0xdead);
+    cx_res("cx-idle-cix-sync", CancelIoEx((HANDLE)s, NULL), GetLastError());
+    printf("\n");
+    closesocket(s);
+    for (i = 0; i < (int)(sizeof kinds / sizeof kinds[0]); i++)
+        for (how = 0; how < 3; how++)
+            cx_case(kinds[i][0], kinds[i][1], how);
+    cx_apc("cx-apc-recv", 0);
+    cx_apc("cx-apc-send", 1);
+    cx_apc("cx-apc-recvfrom", 2);
+    cx_apc("cx-apc-recv-there", 3);
+    cx_apc("cx-apc-recv-cancel", 4);
+    printf("cx-done\n");
 }

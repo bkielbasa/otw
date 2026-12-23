@@ -69,9 +69,13 @@ pub struct State {
     /// A call made as a system service (a `syscall`) is under way: what
     /// OTW does then is the kernel's part, not to be intercepted again.
     pub in_service: bool,
-    /// Completion ports: queued (bytes, key, overlapped) packets.
-    /// Completion ports' packets (bytes, key, overlapped, when queued).
-    pub ports: HashMap<u32, VecDeque<(u32, u64, u64, std::time::Instant)>>,
+    /// Completion ports' packets (bytes, key, overlapped, when queued,
+    /// whether PostQueuedCompletionStatus posted it).
+    pub ports: HashMap<u32, VecDeque<(u32, u64, u64, std::time::Instant, bool)>>,
+    /// Whether the packet GetQueuedCompletionStatus took last was posted
+    /// by PostQueuedCompletionStatus (its status is 0, its OVERLAPPED
+    /// the program's: `pipe1518.c x-port-post`, #1544).
+    pub taken_posted: bool,
     /// Vectored exception handlers, first to call first.
     pub vectored: Vec<(u32, u64)>,
     /// Vectored continue handlers (AddVectoredContinueHandler), first to
@@ -1378,7 +1382,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let closed = crate::win32::sync::closed_in(&shared.sync, p(0));
                 match shared.nt.ports.get_mut(&p(0)).filter(|_| !closed) {
                     Some(queue) => {
-                        queue.push_back((p(1), arg(2), arg(3), std::time::Instant::now()));
+                        queue.push_back((p(1), arg(2), arg(3), std::time::Instant::now(), true));
                         true
                     }
                     None => {
@@ -1415,8 +1419,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let packet = ctx.shared.borrow_mut().nt.ports.get_mut(&port).and_then(VecDeque::pop_front);
             match packet {
-                Some((bytes, key, overlapped, queued)) => {
+                Some((bytes, key, overlapped, queued, posted)) => {
                     crate::win32::kobj::note_port_wait(queued);
+                    ctx.shared.borrow_mut().nt.taken_posted = posted;
                     let _ = memory.write_u32(p(1), bytes);
                     let _ = memory.write_ptr(p(2), key);
                     let _ = memory.write_ptr(p(3), overlapped);

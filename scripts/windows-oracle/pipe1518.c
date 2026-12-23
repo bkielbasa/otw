@@ -17,6 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#pragma comment(lib, "user32.lib")
+
 static HANDLE g_main, g_arm, g_disarm;
 static int g_serial;
 static char buf[256];
@@ -1155,7 +1157,7 @@ static HANDLE op_start(struct op *o, int kind, HANDLE h, DWORD len)
 static void op_end(const char *label, HANDLE t, struct op *o)
 {
     printf("%s ended=%d", label, WaitForSingleObject(t, 3000) == WAIT_OBJECT_0);
-    printf(" ret=%d gle=%lu n=%lu", o->ret ? 1 : 0, o->ret ? 0 : o->gle, o->n);
+    printf(" ret=%d gle=%lu n=%lu", o->ret ? 1 : 0, o->gle, o->n);
     if ((o->kind == OP_READ || o->kind == OP_TRANSACT) && o->n != 0xdead)
         data(o->got, o->n);
     printf("\n");
@@ -1919,13 +1921,509 @@ static void round1604(void)
     k_case(H_WRITE, Q_READ, K_CIX);
 }
 
-int main(void)
+/* Round x1579 (#1579, #1544, #1584): CancelSynchronousIo and
+ * CancelIoEx(handle, NULL) of a blocking console read (ReadFile,
+ * ReadConsoleW, ReadConsoleA, ReadConsoleInputW of CONIN$, line and raw
+ * mode, with half a line typed) and of a WaitNamedPipe; the
+ * OVERLAPPED_ENTRY GetQueuedCompletionStatusEx gives for pipe operations
+ * (connect, a message longer than the buffer, its rest, two at once, a
+ * pending read, a write, a cancel, a disconnect, a broken pipe), a file
+ * read at its end and PostQueuedCompletionStatus packets; and the
+ * OVERLAPPED of ReadFileEx and WriteFileEx while under way (Internal,
+ * InternalHigh and hEvent set to 0x1111, 0x2222, 0x3330 before).
+ * Each blocking call runs on a thread of its own (`x_start`, 200 ms);
+ * `-end ended=0` when it did not end within a second of the cancel, then
+ * it is ended (a line typed, an instance made) and `-then` says how. */
+enum { X_READFILE, X_READCONSOLEW, X_READCONSOLEA, X_READINPUT, X_WAIT };
+static const char *const x_names[] = { "readfile", "readconsolew", "readconsolea", "readinput", "wait" };
+
+struct x {
+    int kind;
+    HANDLE h;
+    const char *nm;
+    DWORD len, ms;
+    BOOL ret;
+    DWORD gle, n;
+    WCHAR wgot[64];
+    char got[128];
+};
+
+static HANDLE g_xin = INVALID_HANDLE_VALUE;
+
+static DWORD WINAPI x_thread(void *p)
+{
+    struct x *o = p;
+    INPUT_RECORD r;
+    o->n = 0xdead;
+    SetLastError(0xdead);
+    switch (o->kind) {
+    case X_READFILE:
+        o->ret = ReadFile(o->h, o->got, o->len, &o->n, NULL);
+        break;
+    case X_READCONSOLEW:
+        o->ret = ReadConsoleW(o->h, o->wgot, o->len, &o->n, NULL);
+        break;
+    case X_READCONSOLEA:
+        o->ret = ReadConsoleA(o->h, o->got, o->len, &o->n, NULL);
+        break;
+    case X_READINPUT:
+        o->ret = ReadConsoleInputW(o->h, &r, 1, &o->n);
+        break;
+    default:
+        o->ret = WaitNamedPipeA(o->nm, o->ms);
+        break;
+    }
+    o->gle = GetLastError();
+    return 0;
+}
+
+static HANDLE x_start(struct x **out, int kind, HANDLE h, const char *nm, DWORD len)
+{
+    struct x *o = calloc(1, sizeof *o);
+    HANDLE t;
+    o->kind = kind;
+    o->h = h;
+    o->nm = nm;
+    o->len = len;
+    o->ms = len;
+    o->gle = 0xdead;
+    t = CreateThread(NULL, 0, x_thread, o, 0, NULL);
+    Sleep(200);
+    *out = o;
+    return t;
+}
+
+/* Key presses of `s` ('\r' is Enter) into console input `in`. */
+static void x_type(HANDLE in, const char *s)
+{
+    INPUT_RECORD r[64];
+    DWORD n = 0, w;
+    ZeroMemory(r, sizeof r);
+    for (; *s && n < 62; s++) {
+        r[n].EventType = KEY_EVENT;
+        r[n].Event.KeyEvent.bKeyDown = TRUE;
+        r[n].Event.KeyEvent.wRepeatCount = 1;
+        r[n].Event.KeyEvent.wVirtualKeyCode = *s == '\r' ? VK_RETURN : (WORD)(VkKeyScanA(*s) & 0xff);
+        r[n].Event.KeyEvent.uChar.UnicodeChar = (WCHAR)(unsigned char)*s;
+        r[n + 1] = r[n];
+        r[n + 1].Event.KeyEvent.bKeyDown = FALSE;
+        n += 2;
+    }
+    WriteConsoleInputW(in, r, n, &w);
+}
+
+static void x_result(struct x *o)
+{
+    DWORD i;
+    printf(" ret=%d gle=%lu n=%lu", o->ret ? 1 : 0, o->gle, o->n);
+    if ((o->kind == X_READFILE || o->kind == X_READCONSOLEA) && o->n <= sizeof o->got)
+        data(o->got, o->n);
+    if (o->kind == X_READCONSOLEW && o->n <= 64) {
+        printf(" data=\"");
+        for (i = 0; i < o->n; i++)
+            putchar(o->wgot[i] >= 32 && o->wgot[i] < 127 ? (char)o->wgot[i] : '.');
+        printf("\"");
+    }
+}
+
+static void x_end(const char *label, HANDLE t, struct x *o)
+{
+    DWORD w = WaitForSingleObject(t, 1000);
+    HANDLE extra = INVALID_HANDLE_VALUE;
+    printf("%s ended=%d", label, w == WAIT_OBJECT_0);
+    if (w == WAIT_OBJECT_0) {
+        x_result(o);
+        printf("\n");
+        CloseHandle(t);
+        free(o);
+        return;
+    }
+    printf("\n");
+    if (o->kind == X_WAIT)
+        extra = CreateNamedPipeA(o->nm, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 4, 512, 512, 0, NULL);
+    else
+        x_type(g_xin, "z\r");
+    w = WaitForSingleObject(t, 2000);
+    printf("%s-then ended=%d", label, w == WAIT_OBJECT_0);
+    if (w == WAIT_OBJECT_0)
+        x_result(o);
+    printf("\n");
+    if (extra != INVALID_HANDLE_VALUE)
+        CloseHandle(extra);
+    if (w == WAIT_OBJECT_0) {
+        CloseHandle(t);
+        free(o);
+    }
+}
+
+static void x_events(const char *label, HANDLE in)
+{
+    DWORD n = 0xdead;
+    BOOL ret = GetNumberOfConsoleInputEvents(in, &n);
+    printf("%s ret=%d events=%lu\n", label, ret ? 1 : 0, n);
+}
+
+/* One console case in a child of its own with a console of its own
+ * (`pipe1518 xcon RAW KIND HOW`: a read the console host still holds for
+ * a cancelled call would take the next case's keys): HOW `control` (a
+ * line typed), `csi`, `cix` or `half` ("ab" typed, then CancelSynchronousIo);
+ * then a line typed ("next" or "c") and a ReadFile of it. */
+static int x_console_child(int raw, int kind, const char *how)
+{
+    char p[96], l[128];
+    HANDLE t;
+    struct x *o;
+    g_xin = CreateFileA("CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    sprintf(p, "x-con-%s-%s-%s", raw ? "raw" : "line", x_names[kind], how);
+    if (g_xin == INVALID_HANDLE_VALUE) {
+        printf("%s open=0 gle=%lu\n", p, GetLastError());
+        return 1;
+    }
+    SetConsoleMode(g_xin, raw ? 0 : ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT);
+    FlushConsoleInputBuffer(g_xin);
+    if (!strcmp(how, "control") && kind == X_READFILE) {
+        sprintf(l, "%s-cix-idle", p);
+        cix(l, g_xin);
+    }
+    t = x_start(&o, kind, g_xin, NULL, 64);
+    sprintf(l, "%s-waits", p);
+    q_still(l, t);
+    if (!strcmp(how, "control")) {
+        x_type(g_xin, raw ? "o" : "ok\r");
+    } else if (!strcmp(how, "cix")) {
+        cix(p, g_xin);
+    } else {
+        if (!strcmp(how, "half")) {
+            x_type(g_xin, "ab");
+            Sleep(200);
+            sprintf(l, "%s-typed", p);
+            q_still(l, t);
+        }
+        csi(p, t);
+    }
+    sprintf(l, "%s-end", p);
+    x_end(l, t, o);
+    sprintf(l, "%s-events", p);
+    x_events(l, g_xin);
+    x_type(g_xin, strcmp(how, "half") ? (raw ? "n" : "next\r") : (raw ? "c" : "c\r"));
+    sprintf(l, "%s-next", p);
+    t = x_start(&o, X_READFILE, g_xin, NULL, 64);
+    x_end(l, t, o);
+    sprintf(l, "%s-next-events", p);
+    x_events(l, g_xin);
+    ExitProcess(0);
+    return 0;
+}
+
+static void x_console(void)
+{
+    static const int kinds[] = { X_READFILE, X_READCONSOLEW, X_READCONSOLEA, X_READINPUT };
+    static const char *const hows[] = { "control", "csi", "cix", "half" };
+    char cmd[MAX_PATH + 64], self[MAX_PATH];
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    int raw, k, i;
+    GetModuleFileNameA(NULL, self, sizeof self);
+    SetHandleInformation(GetStdHandle(STD_OUTPUT_HANDLE), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    for (raw = 0; raw < 2; raw++)
+        for (k = 0; k < 4; k++)
+            for (i = 0; i < 4; i++) {
+                if (kinds[k] == X_READINPUT && i == 3)
+                    continue;
+                sprintf(cmd, "\"%s\" xcon %d %d %s", self, raw, kinds[k], hows[i]);
+                ZeroMemory(&si, sizeof si);
+                si.cb = sizeof si;
+                si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+                si.wShowWindow = SW_HIDE;
+                si.hStdInput = NULL;
+                si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+                si.hStdError = GetStdHandle(STD_OUTPUT_HANDLE);
+                if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi)) {
+                    printf("x-con-spawn gle=%lu\n", GetLastError());
+                    return;
+                }
+                if (WaitForSingleObject(pi.hProcess, 20000) != WAIT_OBJECT_0) {
+                    printf("x-con-child-hung\n");
+                    TerminateProcess(pi.hProcess, 9);
+                }
+                CloseHandle(pi.hProcess);
+                CloseHandle(pi.hThread);
+            }
+}
+
+static void x_waits(void)
+{
+    char nm[MAX_PATH];
+    HANDLE s, c, t;
+    struct x *o;
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    c = client("x-wait-open", nm, 0);
+    t = x_start(&o, X_WAIT, NULL, nm, NMPWAIT_WAIT_FOREVER);
+    q_still("x-wait-forever-csi-waits", t);
+    csi("x-wait-forever-csi", t);
+    x_end("x-wait-forever-csi-end", t, o);
+    t = x_start(&o, X_WAIT, NULL, nm, 5000);
+    q_still("x-wait-5000-csi-waits", t);
+    csi("x-wait-5000-csi", t);
+    x_end("x-wait-5000-csi-end", t, o);
+    t = x_start(&o, X_WAIT, NULL, nm, NMPWAIT_WAIT_FOREVER);
+    cix("x-wait-forever-cixserver", s);
+    cix("x-wait-forever-cixclient", c);
+    x_end("x-wait-forever-cix-end", t, o);
+    wnp("x-wait-after", nm, 100);
+    CloseHandle(c);
+    CloseHandle(s);
+}
+
+static void x_ov(OVERLAPPED *ov)
+{
+    ZeroMemory(ov, sizeof *ov);
+}
+
+static void x_rd(const char *label, HANDLE h, DWORD len, OVERLAPPED *ov)
+{
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = ReadFile(h, buf, len, NULL, ov);
+    res(label, ret, GetLastError());
+    printf(" internal=%#lx high=%lu\n", (unsigned long)ov->Internal, (unsigned long)ov->InternalHigh);
+}
+
+/* GetQueuedCompletionStatusEx of up to four entries within a second. */
+static void x_entries(const char *label, HANDLE port, OVERLAPPED *one, OVERLAPPED *two)
+{
+    OVERLAPPED_ENTRY e[4];
+    ULONG n = 0xdead, i;
+    BOOL ret;
+    memset(e, 0xcc, sizeof e);
+    SetLastError(0xdead);
+    ret = GetQueuedCompletionStatusEx(port, e, 4, &n, 1000, FALSE);
+    res(label, ret, GetLastError());
+    printf(" count=%lu", ret ? n : 0);
+    for (i = 0; ret && i < n && i < 4; i++) {
+        printf(" [key=%lu ov=%s internal=%#lx bytes=%lu", (unsigned long)e[i].lpCompletionKey,
+               e[i].lpOverlapped == one ? "one" : e[i].lpOverlapped == two && two ? "two" : e[i].lpOverlapped ? "other" : "null",
+               (unsigned long)e[i].Internal, e[i].dwNumberOfBytesTransferred);
+        if (e[i].lpOverlapped)
+            printf(" ov.internal=%#lx ov.high=%lu", (unsigned long)e[i].lpOverlapped->Internal, (unsigned long)e[i].lpOverlapped->InternalHigh);
+        printf("]");
+    }
+    printf("\n");
+}
+
+static void x_ports(void)
+{
+    char nm[MAX_PATH];
+    HANDLE s, c, port, f;
+    OVERLAPPED ov, ov2;
+    DWORD n;
+    BOOL ret;
+    s = server(nm, FILE_FLAG_OVERLAPPED, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE, 512);
+    port = CreateIoCompletionPort(s, NULL, 5, 0);
+    x_ov(&ov);
+    SetLastError(0xdead);
+    ret = ConnectNamedPipe(s, &ov);
+    res("x-port-connect-call", ret, GetLastError());
+    printf("\n");
+    c = client("x-port-open", nm, 0);
+    x_entries("x-port-connect", port, &ov, NULL);
+    WriteFile(c, "0123456789", 10, &n, NULL);
+    x_ov(&ov);
+    x_rd("x-port-more-read", s, 4, &ov);
+    x_entries("x-port-more", port, &ov, NULL);
+    x_ov(&ov);
+    x_rd("x-port-rest-read", s, 64, &ov);
+    x_entries("x-port-rest", port, &ov, NULL);
+    WriteFile(c, "abcdef", 6, &n, NULL);
+    WriteFile(c, "xy", 2, &n, NULL);
+    x_ov(&ov);
+    x_rd("x-port-two-a-read", s, 3, &ov);
+    x_ov(&ov2);
+    x_rd("x-port-two-b-read", s, 64, &ov2);
+    x_entries("x-port-two", port, &ov, &ov2);
+    x_ov(&ov);
+    x_rd("x-port-two-c-read", s, 64, &ov);
+    x_entries("x-port-two-c", port, &ov, NULL);
+    x_ov(&ov);
+    x_rd("x-port-pend-read", s, 64, &ov);
+    WriteFile(c, "late", 4, &n, NULL);
+    x_entries("x-port-pend", port, &ov, NULL);
+    x_ov(&ov);
+    SetLastError(0xdead);
+    ret = WriteFile(s, "back", 4, NULL, &ov);
+    res("x-port-write-call", ret, GetLastError());
+    printf("\n");
+    x_entries("x-port-write", port, &ov, NULL);
+    ReadFile(c, buf, 64, &n, NULL);
+    x_ov(&ov);
+    x_rd("x-port-cancel-read", s, 64, &ov);
+    CancelIoEx(s, &ov);
+    x_entries("x-port-cancel", port, &ov, NULL);
+    x_ov(&ov);
+    x_rd("x-port-broken-read", s, 64, &ov);
+    CloseHandle(c);
+    x_entries("x-port-broken", port, &ov, NULL);
+    x_ov(&ov);
+    x_rd("x-port-after-read", s, 64, &ov);
+    x_entries("x-port-after", port, &ov, NULL);
+    DisconnectNamedPipe(s);
+    x_ov(&ov);
+    SetLastError(0xdead);
+    ret = ConnectNamedPipe(s, &ov);
+    res("x-port-reconnect-call", ret, GetLastError());
+    printf("\n");
+    c = client("x-port-reopen", nm, 0);
+    x_entries("x-port-reconnect", port, &ov, NULL);
+    x_ov(&ov);
+    x_rd("x-port-disc-read", s, 64, &ov);
+    disc("x-port-disc", s);
+    x_entries("x-port-disc", port, &ov, NULL);
+    CloseHandle(c);
+    x_ov(&ov);
+    ov.Internal = 0x1111;
+    ov.InternalHigh = 0x2222;
+    SetLastError(0xdead);
+    ret = PostQueuedCompletionStatus(port, 7, 9, &ov);
+    res("x-port-post-call", ret, GetLastError());
+    printf("\n");
+    x_entries("x-port-post", port, &ov, NULL);
+    PostQueuedCompletionStatus(port, 0, 0, NULL);
+    x_entries("x-port-post-null", port, &ov, NULL);
+    CloseHandle(s);
+    f = CreateFileA("x1579.bin", GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_OVERLAPPED | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    CreateIoCompletionPort(f, port, 6, 0);
+    x_ov(&ov);
+    SetLastError(0xdead);
+    ret = WriteFile(f, "file", 4, NULL, &ov);
+    res("x-port-file-write-call", ret, GetLastError());
+    printf("\n");
+    x_entries("x-port-file-write", port, &ov, NULL);
+    x_ov(&ov);
+    ov.Offset = 4;
+    x_rd("x-port-file-eof-read", f, 64, &ov);
+    x_entries("x-port-file-eof", port, &ov, NULL);
+    x_ov(&ov);
+    x_rd("x-port-file-read", f, 64, &ov);
+    x_entries("x-port-file", port, &ov, NULL);
+    CloseHandle(f);
+    CloseHandle(port);
+}
+
+static void CALLBACK x_routine(DWORD err, DWORD n, OVERLAPPED *ov)
+{
+    printf(" routine err=%lu n=%lu internal=%#lx high=%lu event=%#lx", err, n, (unsigned long)ov->Internal, (unsigned long)ov->InternalHigh, (unsigned long)(ULONG_PTR)ov->hEvent);
+}
+
+static void x_preset(OVERLAPPED *ov)
+{
+    ZeroMemory(ov, sizeof *ov);
+    ov->Internal = 0x1111;
+    ov->InternalHigh = 0x2222;
+    ov->hEvent = (HANDLE)(ULONG_PTR)0x3330;
+}
+
+static void x_fields(const char *label, OVERLAPPED *ov)
+{
+    printf("%s internal=%#lx high=%lu event=%#lx\n", label, (unsigned long)ov->Internal, (unsigned long)ov->InternalHigh, (unsigned long)(ULONG_PTR)ov->hEvent);
+}
+
+static void x_alert(const char *label)
+{
+    DWORD r;
+    printf("%s", label);
+    r = SleepEx(1000, TRUE);
+    printf(" sleep=%lu\n", r);
+}
+
+/* ReadFileEx or WriteFileEx of `h` (`write`: `len` bytes), the OVERLAPPED
+ * looked at under way, after `then` ended it, after the routine ran. */
+static void x_ex(const char *p, HANDLE h, BOOL write, DWORD len, int then, HANDLE other)
+{
+    static char big[200];
+    OVERLAPPED ov;
+    char l[96];
+    DWORD n;
+    BOOL ret;
+    x_preset(&ov);
+    SetLastError(0xdead);
+    ret = write ? WriteFileEx(h, big, len, &ov, x_routine) : ReadFileEx(h, buf, len, &ov, x_routine);
+    res(p, ret, GetLastError());
+    printf("\n");
+    sprintf(l, "%s-pending", p);
+    x_fields(l, &ov);
+    Sleep(100);
+    sprintf(l, "%s-later", p);
+    x_fields(l, &ov);
+    switch (then) {
+    case 0:
+        if (write)
+            ReadFile(other, big, sizeof big, &n, NULL);
+        else
+            WriteFile(other, "hello", 5, &n, NULL);
+        break;
+    case 1:
+        CancelIoEx(h, &ov);
+        break;
+    default:
+        CloseHandle(other);
+        break;
+    }
+    Sleep(200);
+    sprintf(l, "%s-ended", p);
+    x_fields(l, &ov);
+    sprintf(l, "%s-alert", p);
+    x_alert(l);
+    sprintf(l, "%s-after", p);
+    x_fields(l, &ov);
+}
+
+static void x_routines(void)
+{
+    char nm[MAX_PATH];
+    HANDLE s, c;
+    s = server(nm, FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 16);
+    c = client("x-ex-open", nm, 0);
+    x_ex("x-ex-read", s, FALSE, 64, 0, c);
+    x_ex("x-ex-read-cancel", s, FALSE, 64, 1, c);
+    x_ex("x-ex-write", s, TRUE, 100, 0, c);
+    x_ex("x-ex-read-broken", s, FALSE, 64, 2, c);
+    CloseHandle(s);
+}
+
+static DWORD WINAPI x_watchdog(void *unused)
+{
+    (void)unused;
+    Sleep(180000);
+    printf("x-watchdog\n");
+    ExitProcess(8);
+    return 0;
+}
+
+static void round1579(void)
+{
+    CloseHandle(CreateThread(NULL, 0, x_watchdog, NULL, 0, NULL));
+    x_console();
+    x_waits();
+    x_ports();
+    x_routines();
+    printf("x-done\n");
+}
+
+int main(int argc, char **argv)
 {
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
     g_arm = CreateEventA(NULL, FALSE, FALSE, NULL);
     g_disarm = CreateEventA(NULL, FALSE, FALSE, NULL);
     CloseHandle(CreateThread(NULL, 0, watchdog, NULL, 0, NULL));
     setvbuf(stdout, NULL, _IONBF, 0);
+    /* (`pipe1518 x1579`: that round alone.) */
+    if (argc > 4 && !strcmp(argv[1], "xcon"))
+        return x_console_child(atoi(argv[2]), atoi(argv[3]), argv[4]);
+    if (argc > 1 && !strcmp(argv[1], "x1579")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        round1579();
+        return 0;
+    }
     sync_messages();
     byte_pipes();
     anonymous();
@@ -1938,6 +2436,7 @@ int main(void)
     round1571();
     round1577();
     round1604();
+    round1579();
     printf("end\n");
     return 0;
 }

@@ -28,6 +28,8 @@ fn skipped(line: &str) -> bool {
 mod round1571;
 #[path = "round1577_tests.rs"]
 mod round1577;
+#[path = "round1579_tests.rs"]
+mod round1579;
 
 const NAME: u64 = 0x1_0000;
 const BUF: u64 = 0x8000;

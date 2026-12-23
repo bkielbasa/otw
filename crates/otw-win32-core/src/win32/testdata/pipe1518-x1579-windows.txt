@@ -1,0 +1,272 @@
+x-con-line-readfile-control-cix-idle ret=0 gle=1168
+x-con-line-readfile-control-waits waits=1
+x-con-line-readfile-control-end ended=1 ret=1 gle=57005 n=4 data="ok.."
+x-con-line-readfile-control-events ret=1 events=1
+x-con-line-readfile-control-next ended=1 ret=1 gle=57005 n=6 data="next.."
+x-con-line-readfile-control-next-events ret=1 events=1
+x-con-line-readfile-csi-waits waits=1
+x-con-line-readfile-csi ret=1 gle=0
+x-con-line-readfile-csi-end ended=1 ret=0 gle=995 n=0 data=""
+x-con-line-readfile-csi-events ret=1 events=0
+x-con-line-readfile-csi-next ended=0
+x-con-line-readfile-csi-next-then ended=1 ret=1 gle=57005 n=3 data="z.."
+x-con-line-readfile-csi-next-events ret=1 events=1
+x-con-line-readfile-cix-waits waits=1
+x-con-line-readfile-cix ret=1 gle=0
+x-con-line-readfile-cix-end ended=1 ret=0 gle=995 n=0 data=""
+x-con-line-readfile-cix-events ret=1 events=0
+x-con-line-readfile-cix-next ended=0
+x-con-line-readfile-cix-next-then ended=1 ret=1 gle=57005 n=3 data="z.."
+x-con-line-readfile-cix-next-events ret=1 events=1
+x-con-line-readfile-half-waits waits=1
+x-con-line-readfile-half-typed waits=1
+x-con-line-readfile-half ret=1 gle=0
+x-con-line-readfile-half-end ended=1 ret=0 gle=995 n=0 data=""
+x-con-line-readfile-half-events ret=1 events=0
+x-con-line-readfile-half-next ended=0
+x-con-line-readfile-half-next-then ended=1 ret=1 gle=57005 n=3 data="z.."
+x-con-line-readfile-half-next-events ret=1 events=1
+x-con-line-readconsolew-control-waits waits=1
+x-con-line-readconsolew-control-end ended=1 ret=1 gle=57005 n=4 data="ok.."
+x-con-line-readconsolew-control-events ret=1 events=1
+x-con-line-readconsolew-control-next ended=1 ret=1 gle=57005 n=6 data="next.."
+x-con-line-readconsolew-control-next-events ret=1 events=1
+x-con-line-readconsolew-csi-waits waits=1
+x-con-line-readconsolew-csi ret=1 gle=0
+x-con-line-readconsolew-csi-end ended=1 ret=1 gle=995 n=57005
+x-con-line-readconsolew-csi-events ret=1 events=0
+x-con-line-readconsolew-csi-next ended=0
+x-con-line-readconsolew-csi-next-then ended=1 ret=1 gle=57005 n=3 data="z.."
+x-con-line-readconsolew-csi-next-events ret=1 events=1
+x-con-line-readconsolew-cix-waits waits=1
+x-con-line-readconsolew-cix ret=1 gle=0
+x-con-line-readconsolew-cix-end ended=1 ret=1 gle=995 n=57005
+x-con-line-readconsolew-cix-events ret=1 events=0
+x-con-line-readconsolew-cix-next ended=0
+x-con-line-readconsolew-cix-next-then ended=1 ret=1 gle=57005 n=3 data="z.."
+x-con-line-readconsolew-cix-next-events ret=1 events=1
+x-con-line-readconsolew-half-waits waits=1
+x-con-line-readconsolew-half-typed waits=1
+x-con-line-readconsolew-half ret=1 gle=0
+x-con-line-readconsolew-half-end ended=1 ret=1 gle=995 n=57005
+x-con-line-readconsolew-half-events ret=1 events=0
+x-con-line-readconsolew-half-next ended=0
+x-con-line-readconsolew-half-next-then ended=1 ret=1 gle=57005 n=3 data="z.."
+x-con-line-readconsolew-half-next-events ret=1 events=1
+x-con-line-readconsolea-control-waits waits=1
+x-con-line-readconsolea-control-end ended=1 ret=1 gle=57005 n=4 data="ok.."
+x-con-line-readconsolea-control-events ret=1 events=1
+x-con-line-readconsolea-control-next ended=1 ret=1 gle=57005 n=6 data="next.."
+x-con-line-readconsolea-control-next-events ret=1 events=1
+x-con-line-readconsolea-csi-waits waits=1
+x-con-line-readconsolea-csi ret=1 gle=0
+x-con-line-readconsolea-csi-end ended=1 ret=1 gle=995 n=57005
+x-con-line-readconsolea-csi-events ret=1 events=0
+x-con-line-readconsolea-csi-next ended=0
+x-con-line-readconsolea-csi-next-then ended=1 ret=1 gle=57005 n=3 data="z.."
+x-con-line-readconsolea-csi-next-events ret=1 events=1
+x-con-line-readconsolea-cix-waits waits=1
+x-con-line-readconsolea-cix ret=1 gle=0
+x-con-line-readconsolea-cix-end ended=1 ret=1 gle=995 n=57005
+x-con-line-readconsolea-cix-events ret=1 events=0
+x-con-line-readconsolea-cix-next ended=0
+x-con-line-readconsolea-cix-next-then ended=1 ret=1 gle=57005 n=3 data="z.."
+x-con-line-readconsolea-cix-next-events ret=1 events=1
+x-con-line-readconsolea-half-waits waits=1
+x-con-line-readconsolea-half-typed waits=1
+x-con-line-readconsolea-half ret=1 gle=0
+x-con-line-readconsolea-half-end ended=1 ret=1 gle=995 n=57005
+x-con-line-readconsolea-half-events ret=1 events=0
+x-con-line-readconsolea-half-next ended=0
+x-con-line-readconsolea-half-next-then ended=1 ret=1 gle=57005 n=3 data="z.."
+x-con-line-readconsolea-half-next-events ret=1 events=1
+x-con-line-readinput-control-waits waits=1
+x-con-line-readinput-control-end ended=1 ret=1 gle=57005 n=1
+x-con-line-readinput-control-events ret=1 events=5
+x-con-line-readinput-control-next ended=1 ret=1 gle=57005 n=3 data="k.."
+x-con-line-readinput-control-next-events ret=1 events=11
+x-con-line-readinput-csi-waits waits=1
+x-con-line-readinput-csi ret=1 gle=0
+x-con-line-readinput-csi-end ended=1 ret=0 gle=995 n=0
+x-con-line-readinput-csi-events ret=1 events=0
+x-con-line-readinput-csi-next ended=1 ret=1 gle=57005 n=5 data="ext.."
+x-con-line-readinput-csi-next-events ret=1 events=1
+x-con-line-readinput-cix-waits waits=1
+x-con-line-readinput-cix ret=1 gle=0
+x-con-line-readinput-cix-end ended=1 ret=0 gle=995 n=0
+x-con-line-readinput-cix-events ret=1 events=0
+x-con-line-readinput-cix-next ended=1 ret=1 gle=57005 n=5 data="ext.."
+x-con-line-readinput-cix-next-events ret=1 events=1
+x-con-raw-readfile-control-cix-idle ret=0 gle=1168
+x-con-raw-readfile-control-waits waits=1
+x-con-raw-readfile-control-end ended=1 ret=1 gle=57005 n=1 data="o"
+x-con-raw-readfile-control-events ret=1 events=0
+x-con-raw-readfile-control-next ended=1 ret=1 gle=57005 n=1 data="n"
+x-con-raw-readfile-control-next-events ret=1 events=0
+x-con-raw-readfile-csi-waits waits=1
+x-con-raw-readfile-csi ret=1 gle=0
+x-con-raw-readfile-csi-end ended=1 ret=0 gle=995 n=0 data=""
+x-con-raw-readfile-csi-events ret=1 events=0
+x-con-raw-readfile-csi-next ended=0
+x-con-raw-readfile-csi-next-then ended=1 ret=1 gle=57005 n=2 data="z."
+x-con-raw-readfile-csi-next-events ret=1 events=0
+x-con-raw-readfile-cix-waits waits=1
+x-con-raw-readfile-cix ret=1 gle=0
+x-con-raw-readfile-cix-end ended=1 ret=0 gle=995 n=0 data=""
+x-con-raw-readfile-cix-events ret=1 events=0
+x-con-raw-readfile-cix-next ended=0
+x-con-raw-readfile-cix-next-then ended=1 ret=1 gle=57005 n=2 data="z."
+x-con-raw-readfile-cix-next-events ret=1 events=0
+x-con-raw-readfile-half-waits waits=1
+x-con-raw-readfile-half-typed waits=0
+x-con-raw-readfile-half ret=0 gle=1168
+x-con-raw-readfile-half-end ended=1 ret=1 gle=57005 n=2 data="ab"
+x-con-raw-readfile-half-events ret=1 events=0
+x-con-raw-readfile-half-next ended=1 ret=1 gle=57005 n=1 data="c"
+x-con-raw-readfile-half-next-events ret=1 events=0
+x-con-raw-readconsolew-control-waits waits=1
+x-con-raw-readconsolew-control-end ended=1 ret=1 gle=57005 n=1 data="o"
+x-con-raw-readconsolew-control-events ret=1 events=0
+x-con-raw-readconsolew-control-next ended=1 ret=1 gle=57005 n=1 data="n"
+x-con-raw-readconsolew-control-next-events ret=1 events=0
+x-con-raw-readconsolew-csi-waits waits=1
+x-con-raw-readconsolew-csi ret=1 gle=0
+x-con-raw-readconsolew-csi-end ended=1 ret=1 gle=995 n=57005
+x-con-raw-readconsolew-csi-events ret=1 events=0
+x-con-raw-readconsolew-csi-next ended=0
+x-con-raw-readconsolew-csi-next-then ended=1 ret=1 gle=57005 n=2 data="z."
+x-con-raw-readconsolew-csi-next-events ret=1 events=0
+x-con-raw-readconsolew-cix-waits waits=1
+x-con-raw-readconsolew-cix ret=1 gle=0
+x-con-raw-readconsolew-cix-end ended=1 ret=1 gle=995 n=57005
+x-con-raw-readconsolew-cix-events ret=1 events=0
+x-con-raw-readconsolew-cix-next ended=0
+x-con-raw-readconsolew-cix-next-then ended=1 ret=1 gle=57005 n=2 data="z."
+x-con-raw-readconsolew-cix-next-events ret=1 events=0
+x-con-raw-readconsolew-half-waits waits=1
+x-con-raw-readconsolew-half-typed waits=0
+x-con-raw-readconsolew-half ret=0 gle=1168
+x-con-raw-readconsolew-half-end ended=1 ret=1 gle=57005 n=2 data="ab"
+x-con-raw-readconsolew-half-events ret=1 events=0
+x-con-raw-readconsolew-half-next ended=1 ret=1 gle=57005 n=1 data="c"
+x-con-raw-readconsolew-half-next-events ret=1 events=0
+x-con-raw-readconsolea-control-waits waits=1
+x-con-raw-readconsolea-control-end ended=1 ret=1 gle=57005 n=1 data="o"
+x-con-raw-readconsolea-control-events ret=1 events=0
+x-con-raw-readconsolea-control-next ended=1 ret=1 gle=57005 n=1 data="n"
+x-con-raw-readconsolea-control-next-events ret=1 events=0
+x-con-raw-readconsolea-csi-waits waits=1
+x-con-raw-readconsolea-csi ret=1 gle=0
+x-con-raw-readconsolea-csi-end ended=1 ret=1 gle=995 n=57005
+x-con-raw-readconsolea-csi-events ret=1 events=0
+x-con-raw-readconsolea-csi-next ended=0
+x-con-raw-readconsolea-csi-next-then ended=1 ret=1 gle=57005 n=2 data="z."
+x-con-raw-readconsolea-csi-next-events ret=1 events=0
+x-con-raw-readconsolea-cix-waits waits=1
+x-con-raw-readconsolea-cix ret=1 gle=0
+x-con-raw-readconsolea-cix-end ended=1 ret=1 gle=995 n=57005
+x-con-raw-readconsolea-cix-events ret=1 events=0
+x-con-raw-readconsolea-cix-next ended=0
+x-con-raw-readconsolea-cix-next-then ended=1 ret=1 gle=57005 n=2 data="z."
+x-con-raw-readconsolea-cix-next-events ret=1 events=0
+x-con-raw-readconsolea-half-waits waits=1
+x-con-raw-readconsolea-half-typed waits=0
+x-con-raw-readconsolea-half ret=0 gle=1168
+x-con-raw-readconsolea-half-end ended=1 ret=1 gle=57005 n=2 data="ab"
+x-con-raw-readconsolea-half-events ret=1 events=0
+x-con-raw-readconsolea-half-next ended=1 ret=1 gle=57005 n=1 data="c"
+x-con-raw-readconsolea-half-next-events ret=1 events=0
+x-con-raw-readinput-control-waits waits=1
+x-con-raw-readinput-control-end ended=1 ret=1 gle=57005 n=1
+x-con-raw-readinput-control-events ret=1 events=1
+x-con-raw-readinput-control-next ended=1 ret=1 gle=57005 n=1 data="n"
+x-con-raw-readinput-control-next-events ret=1 events=0
+x-con-raw-readinput-csi-waits waits=1
+x-con-raw-readinput-csi ret=1 gle=0
+x-con-raw-readinput-csi-end ended=1 ret=0 gle=995 n=0
+x-con-raw-readinput-csi-events ret=1 events=0
+x-con-raw-readinput-csi-next ended=0
+x-con-raw-readinput-csi-next-then ended=1 ret=1 gle=57005 n=2 data="z."
+x-con-raw-readinput-csi-next-events ret=1 events=0
+x-con-raw-readinput-cix-waits waits=1
+x-con-raw-readinput-cix ret=1 gle=0
+x-con-raw-readinput-cix-end ended=1 ret=0 gle=995 n=0
+x-con-raw-readinput-cix-events ret=1 events=0
+x-con-raw-readinput-cix-next ended=0
+x-con-raw-readinput-cix-next-then ended=1 ret=1 gle=57005 n=2 data="z."
+x-con-raw-readinput-cix-next-events ret=1 events=0
+x-wait-open ret=1 gle=0
+x-wait-forever-csi-waits waits=1
+x-wait-forever-csi ret=1 gle=0
+x-wait-forever-csi-end ended=1 ret=0 gle=995 n=57005
+x-wait-5000-csi-waits waits=1
+x-wait-5000-csi ret=1 gle=0
+x-wait-5000-csi-end ended=1 ret=0 gle=995 n=57005
+x-wait-forever-cixserver ret=0 gle=1168
+x-wait-forever-cixclient ret=0 gle=1168
+x-wait-forever-cix-end ended=0
+x-wait-forever-cix-end-then ended=1 ret=1 gle=57005 n=57005
+x-wait-after ret=0 gle=121
+x-port-connect-call ret=0 gle=997
+x-port-open ret=1 gle=0
+x-port-connect ret=1 gle=0 count=1 [key=5 ov=one internal=0 bytes=0 ov.internal=0 ov.high=0]
+x-port-more-read ret=0 gle=997 internal=0x80000005 high=4
+x-port-more ret=1 gle=0 count=1 [key=5 ov=one internal=0x80000005 bytes=4 ov.internal=0x80000005 ov.high=4]
+x-port-rest-read ret=1 gle=0 internal=0 high=6
+x-port-rest ret=1 gle=0 count=1 [key=5 ov=one internal=0 bytes=6 ov.internal=0 ov.high=6]
+x-port-two-a-read ret=0 gle=997 internal=0x80000005 high=3
+x-port-two-b-read ret=1 gle=0 internal=0 high=3
+x-port-two ret=1 gle=0 count=2 [key=5 ov=one internal=0x80000005 bytes=3 ov.internal=0x80000005 ov.high=3] [key=5 ov=two internal=0 bytes=3 ov.internal=0 ov.high=3]
+x-port-two-c-read ret=1 gle=0 internal=0 high=2
+x-port-two-c ret=1 gle=0 count=1 [key=5 ov=one internal=0 bytes=2 ov.internal=0 ov.high=2]
+x-port-pend-read ret=0 gle=997 internal=0x103 high=0
+x-port-pend ret=1 gle=0 count=1 [key=5 ov=one internal=0 bytes=4 ov.internal=0 ov.high=4]
+x-port-write-call ret=1 gle=0
+x-port-write ret=1 gle=0 count=1 [key=5 ov=one internal=0 bytes=4 ov.internal=0 ov.high=4]
+x-port-cancel-read ret=0 gle=997 internal=0x103 high=0
+x-port-cancel ret=1 gle=0 count=1 [key=5 ov=one internal=0xc0000120 bytes=0 ov.internal=0xc0000120 ov.high=0]
+x-port-broken-read ret=0 gle=997 internal=0x103 high=0
+x-port-broken ret=1 gle=0 count=1 [key=5 ov=one internal=0xc000014b bytes=0 ov.internal=0xc000014b ov.high=0]
+x-port-after-read ret=0 gle=109 internal=0x103 high=0
+x-port-after ret=0 gle=258 count=0
+x-port-reconnect-call ret=0 gle=997
+x-port-reopen ret=1 gle=0
+x-port-reconnect ret=1 gle=0 count=1 [key=5 ov=one internal=0 bytes=0 ov.internal=0 ov.high=0]
+x-port-disc-read ret=0 gle=997 internal=0x103 high=0
+x-port-disc ret=1 gle=0
+x-port-disc ret=1 gle=0 count=1 [key=5 ov=one internal=0xc00000b0 bytes=0 ov.internal=0xc00000b0 ov.high=0]
+x-port-post-call ret=1 gle=0
+x-port-post ret=1 gle=0 count=1 [key=9 ov=one internal=0 bytes=7 ov.internal=0x1111 ov.high=8738]
+x-port-post-null ret=1 gle=0 count=1 [key=0 ov=null internal=0 bytes=0]
+x-port-file-write-call ret=1 gle=0
+x-port-file-write ret=1 gle=0 count=1 [key=6 ov=one internal=0 bytes=4 ov.internal=0 ov.high=4]
+x-port-file-eof-read ret=0 gle=997 internal=0x103 high=0
+x-port-file-eof ret=1 gle=0 count=1 [key=6 ov=one internal=0xc0000011 bytes=0 ov.internal=0xc0000011 ov.high=0]
+x-port-file-read ret=0 gle=997 internal=0x103 high=0
+x-port-file ret=1 gle=0 count=1 [key=6 ov=one internal=0 bytes=4 ov.internal=0 ov.high=4]
+x-ex-open ret=1 gle=0
+x-ex-read ret=1 gle=0
+x-ex-read-pending internal=0x1111 high=8738 event=0x3330
+x-ex-read-later internal=0x1111 high=8738 event=0x3330
+x-ex-read-ended internal=0 high=5 event=0x3330
+x-ex-read-alert routine err=0 n=5 internal=0 high=5 event=0x3330 sleep=192
+x-ex-read-after internal=0 high=5 event=0x3330
+x-ex-read-cancel ret=1 gle=0
+x-ex-read-cancel-pending internal=0x1111 high=8738 event=0x3330
+x-ex-read-cancel-later internal=0x1111 high=8738 event=0x3330
+x-ex-read-cancel-ended internal=0xc0000120 high=0 event=0x3330
+x-ex-read-cancel-alert routine err=995 n=0 internal=0xc0000120 high=0 event=0x3330 sleep=192
+x-ex-read-cancel-after internal=0xc0000120 high=0 event=0x3330
+x-ex-write ret=1 gle=0
+x-ex-write-pending internal=0x1111 high=8738 event=0x3330
+x-ex-write-later internal=0x1111 high=8738 event=0x3330
+x-ex-write-ended internal=0 high=100 event=0x3330
+x-ex-write-alert routine err=0 n=100 internal=0 high=100 event=0x3330 sleep=192
+x-ex-write-after internal=0 high=100 event=0x3330
+x-ex-read-broken ret=1 gle=0
+x-ex-read-broken-pending internal=0x1111 high=8738 event=0x3330
+x-ex-read-broken-later internal=0x1111 high=8738 event=0x3330
+x-ex-read-broken-ended internal=0xc000014b high=0 event=0x3330
+x-ex-read-broken-alert routine err=109 n=0 internal=0xc000014b high=0 event=0x3330 sleep=192
+x-ex-read-broken-after internal=0xc000014b high=0 event=0x3330
+x-done
