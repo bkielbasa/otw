@@ -258,29 +258,25 @@ fn one(pair: &str, printed: &Printed, sender: &mut Program, child: &mut Program)
         let bytes = global_bytes(&child.ctx, &mut child.memory, drop).unwrap();
         assert_eq!(hex(&bytes[..bytes.len().min(40)]), word(first, "head"), "{pair} {first}");
         assert_eq!(hex(&bytes[bytes.len().saturating_sub(24)..]), word(first, "tail"), "{pair} {first}");
-        // (A wide list past a header of another size: DragQueryFile reads
-        // it as ANSI on Windows, #1585; its copy is what this is about.)
-        if !name.starts_with("pfiles2") || name == "pfiles28ansi" {
-            let count = drag_query_file(&child.ctx, &mut child.memory, drop, u32::MAX, 0, 0, true);
-            assert_eq!(format!("{count}/{count}"), word(first, "files"), "{pair} {first}");
-            let ctx = child.ctx.clone();
-            let client = drag_query_point(&ctx, &mut child.memory, drop, OUT);
-            let (x, y) = (child.memory.read_u32(OUT).unwrap() as i32, child.memory.read_u32(OUT + 4).unwrap() as i32);
-            let point = word(first, "point");
-            let (px, py) = point.split_once(',').unwrap();
-            assert_eq!(x.to_string(), px, "{pair} {first}");
-            if py != "~" {
-                assert_eq!(y.to_string(), py, "{pair} {first}");
-            }
-            assert_eq!(client.to_string(), word(first, "client"), "{pair} {first}");
-            for file in printed.child.iter().filter(|l| l.starts_with("    file ")) {
-                let index: u32 = file.split(' ').nth(5).unwrap().parse().unwrap();
-                let quoted: Vec<&str> = file.split('"').collect();
-                for (wide, key, text) in [(true, "w", quoted[1]), (false, "a", quoted[3])] {
-                    let (asked, copied, read) = child.file(drop, index, wide);
-                    assert_eq!(format!("{asked}/{copied}"), word(file, key), "{pair} {file}");
-                    assert_eq!(read, text, "{pair} {file}");
-                }
+        let count = drag_query_file(&child.ctx, &mut child.memory, drop, u32::MAX, 0, 0, true);
+        assert_eq!(format!("{count}/{count}"), word(first, "files"), "{pair} {first}");
+        let ctx = child.ctx.clone();
+        let client = drag_query_point(&ctx, &mut child.memory, drop, OUT);
+        let (x, y) = (child.memory.read_u32(OUT).unwrap() as i32, child.memory.read_u32(OUT + 4).unwrap() as i32);
+        let point = word(first, "point");
+        let (px, py) = point.split_once(',').unwrap();
+        assert_eq!(x.to_string(), px, "{pair} {first}");
+        if py != "~" {
+            assert_eq!(y.to_string(), py, "{pair} {first}");
+        }
+        assert_eq!(client.to_string(), word(first, "client"), "{pair} {first}");
+        for file in printed.child.iter().filter(|l| l.starts_with("    file ")) {
+            let index: u32 = file.split(' ').nth(5).unwrap().parse().unwrap();
+            let quoted: Vec<&str> = file.split('"').collect();
+            for (wide, key, text) in [(true, "w", quoted[1]), (false, "a", quoted[3])] {
+                let (asked, copied, read) = child.file(drop, index, wide);
+                assert_eq!(format!("{asked}/{copied}"), word(file, key), "{pair} {file}");
+                assert_eq!(read, text, "{pair} {file}");
             }
         }
         // DragFinish: the child's block gone.

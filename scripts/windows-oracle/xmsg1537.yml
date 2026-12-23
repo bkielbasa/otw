@@ -5,10 +5,13 @@
 # `xmsg1537.exe CHILD 1567` (lengths and selections only) in pairings of
 # the code pages. Round 1589 (#1589, branch ci-1589): `xmsg1537.exe CHILD
 # 1589` (EM_SETSEL only) x64/x64, UTF-8/UTF-8, UTF-8/x64, x64/UTF-8.
+# Round 1585 (#1585, branch ci-1585): `xmsg1537.exe CHILD 1585`
+# (DragQueryFile's reading of DROPFILES blocks, in one process) x64, x86,
+# UTF-8, ja-JP.
 name: xmsg1537
 on:
   push:
-    branches: [ci-1537, ci-1567, ci-1589]
+    branches: [ci-1537, ci-1567, ci-1589, ci-1585]
 permissions:
   contents: read
 jobs:
@@ -61,7 +64,13 @@ jobs:
             cmd /c "bin\xmsg1537-$p.exe bin\xmsg1537-$c.exe 1589 > $f 2>&1"
             "exit=$LASTEXITCODE" | Add-Content $f
           }
-          foreach ($pair in $(if ("${{ github.ref_name }}" -eq "ci-1589") { @() } else { @("x64 x64", "x86 x64", "UTF-8 x64", "x64 UTF-8", "UTF-8 UTF-8", "ja-JP x64", "x64 ja-JP", "ja-JP ja-JP") })) {
+          foreach ($pair in $(if ("${{ github.ref_name }}" -eq "ci-1585") { @("x64 x64", "x86 x86", "UTF-8 UTF-8", "ja-JP ja-JP") } else { @() })) {
+            $p, $c = $pair.Split(" ")
+            $f = "out\r1585-$p.txt"
+            cmd /c "bin\xmsg1537-$p.exe bin\xmsg1537-$c.exe 1585 > $f 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $f
+          }
+          foreach ($pair in $(if ("${{ github.ref_name }}" -in @("ci-1589", "ci-1585")) { @() } else { @("x64 x64", "x86 x64", "UTF-8 x64", "x64 UTF-8", "UTF-8 UTF-8", "ja-JP x64", "x64 ja-JP", "ja-JP ja-JP") })) {
             $p, $c = $pair.Split(" ")
             $f = "out\r1567-$p-$c.txt"
             cmd /c "bin\xmsg1537-$p.exe bin\xmsg1537-$c.exe 1567 > $f 2>&1"

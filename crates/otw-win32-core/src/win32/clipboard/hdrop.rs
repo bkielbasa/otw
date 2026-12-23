@@ -30,11 +30,33 @@ pub fn dropfiles(paths: &[&str], point: (i32, i32), wide: bool) -> Vec<u8> {
     out
 }
 
+/// Where a DROPFILES block says the files were dropped, and whether that
+/// was outside the client area (fNC). A block whose pFiles' low word is 8
+/// has the Win16-era header { WORD pFiles; POINTS pt; WORD fNC } (its
+/// list still at the whole DWORD pFiles); else the point is the DWORDs at
+/// 4 and 8 and fNC the DWORD at 12, as measured on Windows (xmsg1537.c
+/// round 1585, runs 51324763615 and 51325287451, #1585).
+pub fn drop_point(bytes: &[u8]) -> ((i32, i32), bool) {
+    let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
+    let i16_at = |i: usize| bytes.get(i..i + 2).map(|b| i16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+    // (An fNC past a short block's end: Windows read the heap after it,
+    // not 0, in round 1565's 8-byte block: outside, as it answered.)
+    let set = |at: usize, size: usize| bytes.get(at..at + size).map_or(true, |b| b.iter().any(|&x| x != 0));
+    if u32_at(0) & 0xFFFF == 8 {
+        return ((i32::from(i16_at(2)), i32::from(i16_at(4))), set(6, 2));
+    }
+    ((u32_at(4) as i32, u32_at(8) as i32), set(12, 4))
+}
+
 /// The file names in a DROPFILES block, as UTF-16, and where it was
-/// dropped.
+/// dropped. The list starts at pFiles; it is UTF-16 only when pFiles is 20
+/// (the header's size) and fWide is not 0: Windows reads every other list
+/// as ANSI, a wide one with filler before it too, in any process (#1585,
+/// #1565). A list at or past the block's end has no names.
 pub fn dropped_files(bytes: &[u8]) -> (Vec<Vec<u16>>, (i32, i32)) {
     let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
-    let (offset, x, y, wide) = (u32_at(0) as usize, u32_at(4) as i32, u32_at(8) as i32, u32_at(16) != 0);
+    let (offset, wide) = (u32_at(0) as usize, u32_at(0) == 20 && u32_at(16) != 0);
+    let ((x, y), _) = drop_point(bytes);
     let mut names = Vec::new();
     let mut at = offset;
     while at < bytes.len() {
@@ -53,10 +75,12 @@ pub fn dropped_files(bytes: &[u8]) -> (Vec<Vec<u16>>, (i32, i32)) {
 }
 
 /// DragQueryFile(drop, index, buffer, size): with index 0xFFFFFFFF the
-/// number of files; with no buffer the length of name `index`; else that
-/// name copied (cut to fit), and its length. DragQueryFileA gives it in
-/// the ANSI code page, a character it lacks as its best fit (ż as 'z' in
-/// 1252) or '?', as Windows converts it (#716).
+/// number of files; with no buffer or a room of 0 the length of name
+/// `index` (in the form asked, nothing written); else as much of it as
+/// fits with its zero, and the count copied (a room of 1: only the zero,
+/// 0). A name past the last: 0, nothing written. DragQueryFileA gives it
+/// in the ANSI code page, a character it lacks as its best fit (ż as 'z'
+/// in 1252) or '?', as Windows converts it (#716; round 1585, #1585).
 pub fn drag_query_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32, index: u32, buffer: u32, size: u32, wide: bool) -> u32 {
     let Some(bytes) = global_bytes(ctx, memory, drop) else { return 0 };
     let (names, _) = dropped_files(&bytes);
@@ -66,11 +90,8 @@ pub fn drag_query_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32
     let Some(name) = names.get(index as usize) else { return 0 };
     let text: Vec<u8> = if wide { Vec::new() } else { crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, name) };
     let length = if wide { name.len() } else { text.len() };
-    if buffer == 0 {
+    if buffer == 0 || size == 0 {
         return length as u32;
-    }
-    if size == 0 {
-        return 0;
     }
     let copied = length.min(size as usize - 1);
     if wide {
@@ -82,13 +103,13 @@ pub fn drag_query_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32
 }
 
 /// DragQueryPoint(drop, &point): where the files were dropped, in the
-/// window's client area; whether that was in it.
+/// window's client area; whether that was in it (fNC 0).
 pub fn drag_query_point(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32, point: u32) -> u32 {
     let Some(bytes) = global_bytes(ctx, memory, drop) else { return 0 };
-    let (_, (x, y)) = dropped_files(&bytes);
+    let ((x, y), outside) = drop_point(&bytes);
     let _ = memory.write_u32(point, x as u32);
     let _ = memory.write_u32(point + 4, y as u32);
-    (bytes.get(12..16) == Some(&[0, 0, 0, 0])) as u32
+    u32::from(!outside)
 }
 
 /// DragAcceptFiles(window, accept): its WS_EX_ACCEPTFILES.

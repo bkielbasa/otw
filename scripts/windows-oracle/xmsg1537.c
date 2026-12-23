@@ -442,6 +442,7 @@ static void dump(int i)
 static void r67_make(int in_child);
 static void r67_round(void);
 static void r89_round(void);
+static void r85_round(void);
 
 static int child(void)
 {
@@ -1020,6 +1021,10 @@ int main(int argc, char **argv)
     }
     if (argc > 2 && !strcmp(argv[2], "1589")) {
         r89_round();
+        goto finish;
+    }
+    if (argc > 2 && !strcmp(argv[2], "1585")) {
+        r85_round();
         goto finish;
     }
 
@@ -1618,4 +1623,219 @@ static void r89_round(void)
                 r89_window(place, wins[i]);
         }
     r67->armed = 0;
+}
+
+/* ---------------- round 1585: how DragQueryFile reads a DROPFILES block ----------------
+ *
+ *   xmsg1537.exe CHILD_EXE 1585
+ *
+ * runs only this round (#1585), in the parent's own process (round 1565
+ * found a posted block read as in the sender): GlobalAlloc'd blocks with a
+ * 20-byte header { pFiles, pt, fNC, fWide } and a list, for pFiles below 20
+ * (the list then at 20, the header's bytes as they are), 20, and above it
+ * (filler 0xA0 + k between), fWide 0, 1, 2, 0x100, 0x80000000 and
+ * 0xFFFFFFFF, a wide list marked ANSI and the other way round, lists whose
+ * first name is empty, fNC 2, pFiles at and past the block's end. For each:
+ * DragQueryFileW/A's counts, DragQueryPoint, and for each name: its length
+ * asked with a NULL buffer (and with a NULL buffer and a room of 5), its
+ * whole copy, and copies into rooms of 0, 1, 2, 3, the length and the
+ * length and one (the buffer filled with 7777 / 77 first: what is written,
+ * in hex units, the room and two more), and a name past the last.
+ */
+
+static void r85_units(char *buf, size_t size, const void *p, BOOL wide, int n)
+{
+    size_t at = 0;
+    buf[0] = 0;
+    for (int i = 0; i < n && at + 6 < size; i++)
+        at += (size_t)_snprintf_s(buf + at, size - at, _TRUNCATE, wide ? "%04x" : "%02x", wide ? ((const unsigned short *)p)[i] : ((const unsigned char *)p)[i]);
+}
+
+static void r85_name(HDROP hd, UINT i, BOOL wide)
+{
+    static unsigned short bw[420];
+    static unsigned char ba[840];
+    char t[3000], line[3600];
+    UINT len, len5, whole;
+    SetLastError(0);
+    if (wide) {
+        len = DragQueryFileW(hd, i, NULL, 0);
+        len5 = DragQueryFileW(hd, i, NULL, 5);
+        memset(bw, 0x77, sizeof bw);
+        whole = DragQueryFileW(hd, i, (LPWSTR)bw, 400);
+        units(t, sizeof t, bw, TRUE, 330, FALSE);
+    } else {
+        len = DragQueryFileA(hd, i, NULL, 0);
+        len5 = DragQueryFileA(hd, i, NULL, 5);
+        memset(ba, 0x77, sizeof ba);
+        whole = DragQueryFileA(hd, i, (LPSTR)ba, 800);
+        units(t, sizeof t, ba, FALSE, 330, FALSE);
+    }
+    _snprintf_s(line, sizeof line, _TRUNCATE, "    %c %u len=%u len5=%u whole=%u \"%s\" err=%lu", wide ? 'w' : 'a', i, len, len5, whole, t, GetLastError());
+    UINT rooms[6] = {0, 1, 2, 3, len, len + 1};
+    for (int k = 0; k < 6; k++) {
+        UINT room = rooms[k], r;
+        char u[1800], piece[1900];
+        int show = (int)room + 2 > 40 ? 40 : (int)room + 2;
+        if (wide) {
+            memset(bw, 0x77, sizeof bw);
+            r = DragQueryFileW(hd, i, (LPWSTR)bw, room);
+            r85_units(u, sizeof u, bw, TRUE, show);
+        } else {
+            memset(ba, 0x77, sizeof ba);
+            r = DragQueryFileA(hd, i, (LPSTR)ba, room);
+            r85_units(u, sizeof u, ba, FALSE, show);
+        }
+        _snprintf_s(piece, sizeof piece, _TRUNCATE, " room%u=%u:%s", room, r, u);
+        strcat_s(line, sizeof line, piece);
+    }
+    say("%s\n", line);
+}
+
+static void r85_case(const char *what, DWORD pfiles, LONG x, LONG y, DWORD nc, DWORD wide, const void *list, size_t bytes, size_t size)
+{
+    DWORD at = pfiles < 20 ? 20 : pfiles;
+    if (!size)
+        size = at + bytes;
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size);
+    BYTE *p = (BYTE *)GlobalLock(g);
+    DWORD head[5] = {pfiles, (DWORD)x, (DWORD)y, nc, wide};
+    memcpy(p, head, 20);
+    for (DWORD k = 20; k < at && k < size; k++)
+        p[k] = (BYTE)(0xA0 + k);
+    if (at + bytes <= size)
+        memcpy(p + at, list, bytes);
+    GlobalUnlock(g);
+    HDROP hd = (HDROP)g;
+    UINT nw = 0, na = 0;
+    POINT pt = {0x7777, 0x7777};
+    BOOL in = -1;
+    __try {
+        nw = DragQueryFileW(hd, 0xFFFFFFFF, NULL, 0);
+        na = DragQueryFileA(hd, 0xFFFFFFFF, NULL, 0);
+        in = DragQueryPoint(hd, &pt);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        say("r85 %s pfiles=%lu fwide=%lx size=%Iu fault=%lx\n", what, pfiles, wide, size, GetExceptionCode());
+        GlobalFree(g);
+        return;
+    }
+    say("r85 %s pfiles=%lu fwide=%lx fnc=%lu size=%Iu files=%u/%u point=%ld,%ld client=%d\n", what, pfiles, wide, nc, size, nw, na, pt.x, pt.y, in);
+    __try {
+        for (UINT i = 0; i < nw && i < 4; i++) {
+            r85_name(hd, i, TRUE);
+            r85_name(hd, i, FALSE);
+        }
+        static unsigned short bw[16];
+        static unsigned char ba[16];
+        memset(bw, 0x77, sizeof bw);
+        memset(ba, 0x77, sizeof ba);
+        SetLastError(0);
+        UINT pw = DragQueryFileW(hd, nw, (LPWSTR)bw, 10), pwn = DragQueryFileW(hd, nw, NULL, 0);
+        UINT pa = DragQueryFileA(hd, na, (LPSTR)ba, 10), pan = DragQueryFileA(hd, na, NULL, 0);
+        say("    past w=%u/%u first=%04x a=%u/%u first=%02x err=%lu\n", pw, pwn, bw[0], pa, pan, ba[0], GetLastError());
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        say("    fault=%lx\n", GetExceptionCode());
+    }
+    GlobalFree(g);
+}
+
+/* A 64-byte block: `head` (its first 20 bytes), the rest zero, and
+ * `list` (`bytes` of it) at 8, for the 8-byte Win16-era header. */
+static void r85_raw(const char *what, const BYTE *head, const char *list, size_t bytes)
+{
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 64);
+    BYTE *p = (BYTE *)GlobalLock(g);
+    memcpy(p, head, 20);
+    if (list)
+        memcpy(p + 8, list, bytes);
+    char h[60];
+    r85_units(h, sizeof h, p, FALSE, 20);
+    GlobalUnlock(g);
+    HDROP hd = (HDROP)g;
+    POINT pt = {0x7777, 0x7777};
+    __try {
+        UINT nw = DragQueryFileW(hd, 0xFFFFFFFF, NULL, 0), na = DragQueryFileA(hd, 0xFFFFFFFF, NULL, 0);
+        BOOL in = DragQueryPoint(hd, &pt);
+        say("r85 %s head=%s files=%u/%u point=%ld,%ld client=%d\n", what, h, nw, na, pt.x, pt.y, in);
+        for (UINT i = 0; i < nw && i < 2; i++) {
+            r85_name(hd, i, TRUE);
+            r85_name(hd, i, FALSE);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        say("r85 %s head=%s fault=%lx\n", what, h, GetExceptionCode());
+    }
+    GlobalFree(g);
+}
+
+/* Round 1585, second run: the 8-byte header { WORD pFiles; POINTS pt;
+ * WORD fNC } (run 51324763615 read a pFiles of 8 so: pt 0,3 from the
+ * bytes at 2..6). The list, where there is one, at 8. */
+static void r85_old(void)
+{
+    static const BYTE heads[][20] = {
+        /* old1: pt 0,-16 at 2..6, WORD fNC 1 at 6, the DWORD fNC at 12 0, no list */
+        {8, 0, 0, 0, 0xF0, 0xFF, 1, 0},
+        /* old2: pt 0,0x7FFE, WORD fNC 0, the DWORD fNC at 12 1, no list */
+        {8, 0, 0, 0, 0xFE, 0x7F, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0},
+        /* old3: pt 0,5, WORD fNC 2, a list */
+        {8, 0, 0, 0, 5, 0, 2, 0},
+        /* old4: pFiles 0x10008 (its WORD 8), pt 1,1 as WORDs, a list */
+        {8, 0, 1, 0, 1, 0, 0, 0},
+        /* p6, p7, p9, p10: other small pFiles, no list */
+        {6, 0, 1, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0},
+        {7, 0, 1, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0},
+        {9, 0, 1, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0},
+        {10, 0, 1, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0},
+    };
+    static const char *names[] = {"old1", "old2", "old3", "old4", "p6", "p7", "p9", "p10"};
+    static const char list[] = "C:\\old.txt\0E:\\b\0";
+    for (int k = 0; k < 8; k++) {
+        BYTE h[20];
+        memcpy(h, heads[k], 20);
+        r85_raw(names[k], h, k >= 2 && k < 4 ? list : NULL, sizeof list);
+    }
+}
+
+static void r85_round(void)
+{
+    say("-- round 1585: DragQueryFile's reading of a DROPFILES block (acp=%u)\n", GetACP());
+    static const wchar_t wl[] = L"C:\\dir\\a.txt\0C:\\Za\x017C\x00F3\x0142\x0107\\g\x0119\x015Bl\x0105.txt\0D:\\\x65E5\x672C\\\x00E9t\x00E9.doc\0";
+    static const char al[] = "C:\\caf\xe9.txt\0D:\\b c\\d.txt\0";
+    static const wchar_t two[] = L"E:\\one.txt\0E:\\two.txt\0";
+    static const wchar_t wempty[] = L"\0E:\\x.txt\0";
+    static const char aempty[] = "\0E:\\x.txt\0";
+    static const DWORD below[] = {0, 4, 8, 12, 14, 16, 18, 19};
+    static const DWORD above[] = {21, 22, 24, 32, 40};
+    static const DWORD flags[] = {2, 0x100, 0x80000000, 0xFFFFFFFF};
+    char what[40];
+    r85_case("w20", 20, 11, 22, 0, 1, wl, sizeof wl, 0);
+    r85_case("a20", 20, 11, 22, 0, 0, al, sizeof al, 0);
+    for (int k = 0; k < 8; k++) {
+        _snprintf_s(what, sizeof what, _TRUNCATE, "w%lu", below[k]);
+        r85_case(what, below[k], 3, 4, 0, 1, two, sizeof two, 0);
+        _snprintf_s(what, sizeof what, _TRUNCATE, "a%lu", below[k]);
+        r85_case(what, below[k], 3, 4, 0, 0, al, sizeof al, 0);
+    }
+    for (int k = 0; k < 5; k++) {
+        _snprintf_s(what, sizeof what, _TRUNCATE, "w%lu", above[k]);
+        r85_case(what, above[k], 3, 4, 0, 1, two, sizeof two, 0);
+        _snprintf_s(what, sizeof what, _TRUNCATE, "a%lu", above[k]);
+        r85_case(what, above[k], 3, 4, 0, 0, al, sizeof al, 0);
+    }
+    for (int k = 0; k < 4; k++) {
+        _snprintf_s(what, sizeof what, _TRUNCATE, "wflag%lx", flags[k]);
+        r85_case(what, 20, 3, 4, 0, flags[k], two, sizeof two, 0);
+    }
+    r85_case("widemarkedansi", 20, 3, 4, 0, 0, two, sizeof two, 0);
+    r85_case("ansimarkedwide", 20, 3, 4, 0, 1, al, sizeof al, 0);
+    r85_case("wemptyfirst", 20, 3, 4, 0, 1, wempty, sizeof wempty, 0);
+    r85_case("aemptyfirst", 20, 3, 4, 0, 0, aempty, sizeof aempty, 0);
+    r85_case("nc2", 20, -7, 9, 2, 1, two, sizeof two, 0);
+    r85_case("nc1", 20, -7, 9, 1, 0, al, sizeof al, 0);
+    r85_case("wslack", 20, 3, 4, 0, 1, two, sizeof two, 20 + sizeof two + 16);
+    r85_old();
+    /* Last: the list at and past the block's end. */
+    r85_case("atend", 20, 3, 4, 0, 1, two, 0, 20);
+    r85_case("pastend", 64, 3, 4, 0, 1, two, 0, 40);
+    r85_case("faraway", 0x10000000, 3, 4, 0, 1, two, 0, 40);
 }
