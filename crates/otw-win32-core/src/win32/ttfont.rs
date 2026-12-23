@@ -90,12 +90,22 @@ const OBLIQUE: f32 = 0.25;
 pub struct State {
     private: Vec<Private>,
     next: u32,
+    /// Counts the fonts added and removed (`generation`).
+    changes: u32,
 }
 
 impl State {
     /// Add faces as AddFontResourceEx does (a file's, by its name).
     pub fn add_file_faces(&mut self, name: &str, enumerable: bool, faces: Vec<(Face, Arc<FaceData>)>) {
         self.private.push(Private { handle: 0, name: Some(name.to_string()), enumerable, faces });
+        self.changes += 1;
+    }
+
+    /// Which set of added fonts this is: it is different after a font was
+    /// added or removed, when a LOGFONT may select another face. What a
+    /// font measured once is kept for (`EditFont::of`, #1117).
+    pub fn generation(&self) -> (u32, usize) {
+        (self.changes, self.private.len())
     }
 }
 

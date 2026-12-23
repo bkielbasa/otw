@@ -790,3 +790,77 @@ fn an_edit_controls_buffer_is_a_moveable_local_block() {
     let (text, _) = heap.global_data(got).unwrap();
     assert_eq!(crate::kernel::memory::read_long_cstr(&mut memory, text), b"from a handle".to_vec());
 }
+
+/// #1117: an edit measures its font once, when it is given it, not on
+/// every message: typing, painting, moving the caret and asking where
+/// characters are reuse the font measured, which places and draws its
+/// text as the font measured afresh does. A font is measured again when
+/// its handle names another (WM_SETFONT, a handle deleted and handed out
+/// again, #1466) or the program adds or removes a font.
+#[test]
+fn an_edit_measures_its_font_once_not_on_every_message() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::default();
+    let Some((handle, _)) = dejavu(&ctx) else { return };
+    let hwnd = edit_with_font(&ctx, &mut memory, 0x4, 300, 60, handle, b"");
+    ctx.shared.borrow_mut().gui.focus_hwnd = hwnd;
+    let send = |memory: &mut Sparse, msg: u32, wparam: u32, lparam: u32| edit_proc(&ctx, memory, hwnd, msg, wparam, lparam);
+    let measured = || ctx.shared.borrow().edit_fonts.measured();
+    let call = |memory: &mut Sparse, name: &str, args: &[u32]| gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
+    let painted = |memory: &mut Sparse| {
+        let target = ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(304, 64, 24), dib: None }));
+        let hdc = call(memory, "CreateCompatibleDC", &[0]);
+        call(memory, "SelectObject", &[hdc, target]);
+        edit_paint(&ctx, memory, hwnd, hdc);
+        let shared = ctx.shared.borrow();
+        let s = shared.gdi.bitmap_surface(target).unwrap();
+        (0..64).flat_map(|y| (0..304).map(move |x| (x, y))).map(|(x, y)| s.get(x, y)).collect::<Vec<_>>()
+    };
+    let positions = |memory: &mut Sparse| (0..=24).map(|index| send(memory, 0x00D6, index, 0)).collect::<Vec<u32>>();
+    let start = measured();
+    // Typed: letters, a tab, digits, punctuation and a code page letter.
+    for &byte in b"Wil\tmm AVA 1/2, \xE9t\xE9!" {
+        send(&mut memory, 0x0100, 0x41, 1);
+        send(&mut memory, 0x0102, u32::from(byte), 1);
+        send(&mut memory, 0x0101, 0x41, 0xC000_0001);
+    }
+    send(&mut memory, 0x0100, 0x25, 1); // VK_LEFT
+    send(&mut memory, 0x00B0, 0, 0); // EM_GETSEL
+    send(&mut memory, 0x00B1, 1, 4); // EM_SETSEL
+    let at = positions(&mut memory);
+    let pixels = painted(&mut memory);
+    edit_place_caret(&ctx, hwnd);
+    assert_eq!(measured(), start, "nothing measured the font again");
+    // The font measured afresh places and draws the text the same.
+    {
+        let shared = ctx.shared.borrow();
+        let (kept, fresh) = (EditFont::of(&shared, handle), EditFont::measure(&shared, handle));
+        assert_eq!((kept.advances, kept.height, kept.average, kept.bearings), (fresh.advances, fresh.height, fresh.average, fresh.bearings));
+    }
+    ctx.shared.borrow_mut().edit_fonts = Default::default();
+    assert_eq!(positions(&mut memory), at);
+    assert!(painted(&mut memory) == pixels, "drawn as by the font measured afresh");
+    assert_eq!(measured(), 1, "measured once more, after it was forgotten");
+    // Another font: measured once, however many messages follow; the
+    // first one again is measured no more.
+    let mono = font_handle(&ctx, "DejaVu Sans Mono", -16);
+    send(&mut memory, WM_SETFONT, mono, 0);
+    let mono_at = positions(&mut memory);
+    painted(&mut memory);
+    assert_eq!(measured(), 2, "WM_SETFONT measures the new font once");
+    assert_ne!(mono_at, at, "in the new font's advances");
+    send(&mut memory, WM_SETFONT, handle, 0);
+    assert_eq!(positions(&mut memory), at);
+    assert_eq!(measured(), 2);
+    // The handle names another font (deleted and handed out again):
+    // measured afresh, at its size.
+    let small = crate::win32::gdi::LogFont { height: -10, ..ctx.shared.borrow().gdi.font(handle) };
+    ctx.shared.borrow_mut().gdi.objects.insert(handle, GdiObject::Font(small));
+    let small_at = positions(&mut memory);
+    assert_eq!(measured(), 3);
+    assert_ne!(small_at, at);
+    // A font the program adds may be the one a LOGFONT selects.
+    ctx.shared.borrow_mut().ttfont.add_file_faces("added.ttf", false, Vec::new());
+    assert_eq!(positions(&mut memory), small_at);
+    assert_eq!(measured(), 4);
+}

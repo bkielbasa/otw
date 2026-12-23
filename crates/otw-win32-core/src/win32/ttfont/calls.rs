@@ -121,6 +121,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let mut shared = ctx.shared.borrow_mut();
             let before = shared.ttfont.private.len();
             shared.ttfont.private.retain(|p| !p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&file)));
+            shared.ttfont.changes += 1;
             u32::from(shared.ttfont.private.len() < before)
         }
         "AddFontMemResourceEx" => {
@@ -136,6 +137,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let handle = 0x7F00_0000 | shared.ttfont.next;
                 // Not enumerable, as on Windows.
                 shared.ttfont.private.push(Private { handle, name: None, enumerable: false, faces });
+                shared.ttfont.changes += 1;
                 handle
             }
         }
@@ -143,6 +145,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let mut shared = ctx.shared.borrow_mut();
             let before = shared.ttfont.private.len();
             shared.ttfont.private.retain(|p| args[0] == 0 || p.handle != args[0]);
+            shared.ttfont.changes += 1;
             u32::from(args[0] != 0 && shared.ttfont.private.len() < before)
         }
         "GetFontLanguageInfo" => match dc_font(ctx, args[0]).filter(|_| is_truetype(ctx, args[0])) {

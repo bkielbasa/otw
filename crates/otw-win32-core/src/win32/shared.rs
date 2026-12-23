@@ -164,6 +164,8 @@ pub struct SharedState {
     pub seh: seh64::State,
     /// Fonts the program added (AddFontResourceEx, AddFontMemResourceEx).
     pub ttfont: ttfont::State,
+    /// The fonts edit controls measured (#1117).
+    pub edit_fonts: crate::win32::controls::EditFonts,
     /// Each DC's path (BeginPath).
     pub gdipath: gdipath::State,
     pub vmem: vmem::State,
@@ -455,6 +457,7 @@ impl Default for SharedState {
             nt6: nt6::State::default(),
             seh: seh64::State::default(),
             ttfont: ttfont::State::default(),
+            edit_fonts: Default::default(),
             gdipath: gdipath::State::default(),
             vmem: vmem::State::default(),
             env: env::State::default(),

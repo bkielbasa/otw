@@ -69,6 +69,7 @@ fn wrap_lines(text: &[u8], width: Option<i32>, advance: impl Fn(usize) -> i32) -
 /// WM_SETFONT font names (`ttfont::names_truetype`), with the advances
 /// GDI's GetTextExtentPoint32 gives that font, or else (no font, a
 /// raster name such as MS Sans Serif) with OTW's bitmap face.
+#[derive(Clone)]
 pub(crate) struct EditFont {
     /// Each byte's advance (the process's code page).
     pub(super) advances: [i32; 256],
@@ -87,9 +88,23 @@ pub(crate) struct EditFont {
 }
 
 impl EditFont {
-    /// The font of a GDI font handle (0: the System font, #549).
+    /// The font of a GDI font handle (0: the System font, #549): measured
+    /// once for the font the handle names now, then kept (`EditFonts`).
     pub(crate) fn of(shared: &crate::win32::SharedState, handle: u32) -> Self {
         let handle = font_or_system(handle);
+        let key = (shared.gdi.font(handle), shared.ttfont.generation());
+        if let Some(font) = shared.edit_fonts.get(&key) {
+            return font;
+        }
+        let font = Self::measure(shared, handle);
+        shared.edit_fonts.keep(key, font.clone());
+        font
+    }
+
+    /// Measure the font of a GDI font handle: its 256 advances, cell,
+    /// average width and bearings, all of them from the LOGFONT the handle
+    /// names and the fonts the program added.
+    pub(super) fn measure(shared: &crate::win32::SharedState, handle: u32) -> Self {
         let face = shared.gdi.font(handle).face();
         let truetype = crate::win32::ttfont::handle_font(shared, handle);
         let mut advances = [0; 256];
@@ -780,5 +795,54 @@ impl EditLayout {
             pen += advance;
         }
         (end, row)
+    }
+}
+
+/// What a font is measured by: the LOGFONT its handle names (a handle
+/// deleted and handed out again, #1466, names another; WM_SETFONT gives
+/// another handle) and the fonts the program added.
+type EditFontKey = (crate::win32::gdi::LogFont, (u32, usize));
+
+/// The fonts edit controls measured (#1117): an edit measures its text on
+/// nearly every message (a key, a paint, EM_SETSEL scrolling the caret
+/// into view, EM_POSFROMCHAR), and measuring a TrueType font's 256
+/// advances took 148 us of each. A font is measured again only when its
+/// key changes; the few kept are the latest.
+#[derive(Default)]
+pub struct EditFonts {
+    fonts: core::cell::RefCell<Vec<(EditFontKey, EditFont)>>,
+    /// How many fonts were measured (what the tests count).
+    measured: core::cell::Cell<u32>,
+}
+
+/// How many measured fonts are kept.
+const EDIT_FONTS_KEPT: usize = 16;
+
+impl EditFonts {
+    fn get(&self, key: &EditFontKey) -> Option<EditFont> {
+        self.fonts.borrow().iter().find(|(k, _)| k == key).map(|(_, font)| font.clone())
+    }
+
+    fn keep(&self, key: EditFontKey, font: EditFont) {
+        self.measured.set(self.measured.get() + 1);
+        let mut fonts = self.fonts.borrow_mut();
+        // (Those of another set of added fonts are never asked for again.)
+        fonts.retain(|(k, _)| k.1 == key.1);
+        if fonts.len() >= EDIT_FONTS_KEPT {
+            fonts.remove(0);
+        }
+        fonts.push((key, font));
+    }
+
+    /// How many fonts were measured so far.
+    #[cfg(test)]
+    pub(crate) fn measured(&self) -> u32 {
+        self.measured.get()
+    }
+}
+
+impl core::fmt::Debug for EditFonts {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("EditFonts").field("kept", &self.fonts.borrow().len()).field("measured", &self.measured.get()).finish()
     }
 }
