@@ -5,7 +5,8 @@
 //! VariantCopyInd, VariantChangeType(Ex) and the Var*From* functions, by
 //! name and by ordinal (`ordinals`), for 32- and 64-bit programs (#1609);
 //! DECIMAL, CURRENCY and DOUBLE arithmetic with VarBstrCat and VarBstrCmp
-//! (`arith`, `ops`, #1633).
+//! (`arith`, `ops`, #1633) and an object's value for Var*FromDisp and
+//! VariantChangeType (`fromdisp`, #1634).
 //!
 //! What each does is Windows' as `scripts/windows-oracle/sa1609.c`
 //! measured it; its kept output is replayed by `replay_tests`.
@@ -23,6 +24,7 @@ pub mod arith;
 pub mod convert;
 pub mod date;
 pub mod errorinfo;
+pub mod fromdisp;
 pub mod number;
 pub mod ops;
 pub mod ordinals;
@@ -33,6 +35,8 @@ pub mod wide;
 
 #[cfg(test)]
 mod arith_replay_tests;
+#[cfg(test)]
+mod fromdisp_tests;
 #[cfg(test)]
 mod replay_tests;
 #[cfg(test)]
@@ -104,7 +108,7 @@ pub fn signature(name: &str) -> Option<String> {
         s.push('p');
         return Some(s);
     }
-    if let Some(sig) = errorinfo::signature(name).or_else(|| ops::signature(name)) {
+    if let Some(sig) = errorinfo::signature(name).or_else(|| ops::signature(name)).or_else(|| fromdisp::signature(name)) {
         return Some(sig.into());
     }
     Some(
@@ -159,6 +163,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, raw: Raw
     let mut mem = Mem::new(ctx, memory);
     if let Some((to, from)) = conversion(name) {
         return Some(u64::from(variant::var_from(&mut mem, to, from, &a)));
+    }
+    if let Some(to) = fromdisp::target(name) {
+        return Some(u64::from(fromdisp::var_from_disp(&mut mem, to, &a)));
     }
     if let Some(result) = ops::call(&mut mem, name, &a) {
         return Some(result);

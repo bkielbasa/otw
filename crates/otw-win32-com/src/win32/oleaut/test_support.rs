@@ -36,13 +36,19 @@ pub struct Probe<'a> {
     pub unk_refs: i64,
     pub rec_refs: i64,
     pub log: Vec<&'static str>,
+    /// More guest code a test brings (its objects' methods): asked first,
+    /// with the call's address and arguments.
+    pub hook: Option<Hook<'a>>,
     names: HashMap<u32, String>,
 }
+
+/// A test's guest code: an answer for the methods it knows.
+pub type Hook<'a> = Box<dyn FnMut(&ApiContext, &mut Sparse, u64, &[u64]) -> Option<u64> + 'a>;
 
 impl<'a> Probe<'a> {
     pub fn new(ctx: &'a ApiContext, ptr: u32) -> Probe<'a> {
         let names: HashMap<u32, String> = ctx.builtin.iter().map(|(name, &at)| (at, name.clone())).collect();
-        let mut probe = Probe { memory: Sparse::new(ptr), ctx, xmm: [0; 4], thread: 1, unk_refs: 1, rec_refs: 1, log: Vec::new(), names };
+        let mut probe = Probe { memory: Sparse::new(ptr), ctx, xmm: [0; 4], thread: 1, unk_refs: 1, rec_refs: 1, log: Vec::new(), hook: None, names };
         let p = u64::from(ptr);
         let mut mem = Mem::new(ctx, &mut probe.memory);
         mem.put_ptr(UNK, UNK_VTBL);
@@ -69,6 +75,11 @@ impl<'a> Probe<'a> {
     }
 
     fn guest(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        if let Some(hook) = self.hook.as_mut() {
+            if let Some(answer) = hook(self.ctx, &mut self.memory, func, args) {
+                return Some(answer);
+            }
+        }
         let ptr = u64::from(self.memory.ptr_size());
         match func {
             f if f == UNK_CODE => {

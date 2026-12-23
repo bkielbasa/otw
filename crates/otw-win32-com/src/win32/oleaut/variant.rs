@@ -237,22 +237,33 @@ pub fn change_type(mem: &mut Mem, dst: u64, src: u64, lcid: u32, flags: u16, to:
         return DISP_E_TYPEMISMATCH;
     }
     let size = variant_size(mem.ptr) as u32;
-    // The value a reference points to.
-    let source = if vt & VT_BYREF != 0 {
+    let base = vt & !VT_BYREF;
+    // The value a reference points to: a copy, an object's pointer as it
+    // is (not counted: sa1609.c round dp1634).
+    let (source, owned) = if vt & VT_BYREF != 0 && matches!(base, VT_DISPATCH | VT_UNKNOWN) {
+        let temp = mem.alloc(size);
+        let target = mem.ptr_at(src + 8);
+        let object = mem.ptr_at(target);
+        mem.put_u16(temp, base);
+        mem.put_ptr(temp + 8, object);
+        (temp, false)
+    } else if vt & VT_BYREF != 0 {
         let temp = mem.alloc(size);
         let hr = copy_ind(mem, temp, src);
         if hr != S_OK {
             mem.free(temp);
             return hr;
         }
-        temp
+        (temp, true)
     } else {
-        src
+        (src, false)
     };
     let svt = mem.u16(source);
     let done = |mem: &mut Mem, hr: u32| {
         if source != src {
-            clear(mem, source);
+            if owned {
+                clear(mem, source);
+            }
             mem.free(source);
         }
         hr
@@ -265,8 +276,9 @@ pub fn change_type(mem: &mut Mem, dst: u64, src: u64, lcid: u32, flags: u16, to:
     let Some(value) = value.filter(|_| svt & VT_ARRAY == 0) else {
         return done(mem, DISP_E_TYPEMISMATCH);
     };
-    if matches!(value, Value::Object(..)) {
-        return done(mem, DISP_E_TYPEMISMATCH);
+    if let Value::Object(vt, object) = value {
+        let hr = super::fromdisp::change(mem, dst, vt, object, lcid, flags, to);
+        return done(mem, hr);
     }
     let locale = locale(mem, lcid);
     let year = if matches!(value, Value::Str(_)) && to == VT_DATE { current_year(mem) } else { 2026 };
@@ -326,11 +338,16 @@ pub fn var_from(mem: &mut Mem, to: u16, from: u16, a: &[u64]) -> u32 {
     let year = if to == VT_DATE && from == VT_BSTR { current_year(mem) } else { 2026 };
     // VarBstrFromBool writes words; VAR_LOCALBOOL (0x10) the locale's.
     let ctx = Ctx { locale: &locale, flags: (flags & 0xFFFF) as u16, wide: mem.ptr == 8, year, var_flags: flags, bool_words: to == VT_BSTR && from == VT_BOOL };
-    let result = match convert::change(&value, to, &ctx) {
-        Ok(result) => result,
-        Err(hr) => return hr,
-    };
-    match &result {
+    match convert::change(&value, to, &ctx) {
+        Ok(result) => put_result(mem, out, &result),
+        Err(hr) => hr,
+    }
+}
+
+/// A Var* function's `result` written where `out` points: a DECIMAL's 16
+/// bytes, a new BSTR's pointer, a scalar's bytes.
+pub fn put_result(mem: &mut Mem, out: u64, result: &Value) -> u32 {
+    match result {
         Value::Dec(d) => {
             let mut bytes = [0u8; 16];
             bytes[2..].copy_from_slice(&d.to_bytes());
