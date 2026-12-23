@@ -47,13 +47,22 @@ pub(super) fn code_point(code: u32, wide: bool) -> u32 {
     }
 }
 
-fn text_arg(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+/// A file name argument at its whole address (a 64-bit program's may be
+/// above 4 GiB, #1710).
+fn text_arg(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
     if va == 0 {
         String::new()
     } else if wide {
-        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+        crate::win32::nt6::typeinfo::wide_at(memory, va)
     } else {
-        unicode::ansi_to_string(&crate::win32::read_ansi(memory, va, 520))
+        let mut bytes = Vec::new();
+        while bytes.len() < 520 {
+            match memory.read_bytes_at(va + bytes.len() as u64, 1) {
+                Some(b) if b[0] != 0 => bytes.push(b[0]),
+                _ => break,
+            }
+        }
+        unicode::ansi_to_string(&bytes)
     }
 }
 
@@ -110,14 +119,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let wide = !name.ends_with('A');
+    // The font functions' pointers whole (#1710).
+    let resource = name.contains("FontResource") || name.contains("FontMemResource");
+    let whole = if resource { crate::win32::x64::whole_args(ctx, &args[..count]) } else { Vec::new() };
     let value = match name {
         "AddFontResourceA" | "AddFontResourceW" | "AddFontResourceExA" | "AddFontResourceExW" => {
-            let file = text_arg(memory, args[0], wide);
+            let file = text_arg(memory, whole[0], wide);
             let flags = if name.contains("Ex") { args[1] } else { 0 };
             add_file(ctx, &file, flags)
         }
         "RemoveFontResourceA" | "RemoveFontResourceW" | "RemoveFontResourceExA" | "RemoveFontResourceExW" => {
-            let file = text_arg(memory, args[0], wide);
+            let file = text_arg(memory, whole[0], wide);
             let mut shared = ctx.shared.borrow_mut();
             let before = shared.ttfont.private.len();
             shared.ttfont.private.retain(|p| !p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&file)));
@@ -125,13 +137,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             u32::from(shared.ttfont.private.len() < before)
         }
         "AddFontMemResourceEx" => {
-            let (va, size, installed) = (args[0], args[1], args[3]);
-            let bytes = if va == 0 || size == 0 || size > 64 << 20 { None } else { memory.read_bytes(va, size as usize) };
+            let (va, size, installed) = (whole[0], args[1], whole[3]);
+            let bytes = if va == 0 || size == 0 || size > 64 << 20 { None } else { memory.read_bytes_at(va, size as usize) };
             let faces = bytes.map(parse_faces).unwrap_or_default();
             if faces.is_empty() || installed == 0 {
                 0
             } else {
-                let _ = memory.write_u32(installed, faces.len() as u32);
+                let _ = memory.write_bytes_at(installed, &(faces.len() as u32).to_le_bytes());
                 let mut shared = ctx.shared.borrow_mut();
                 shared.ttfont.next += 1;
                 let handle = 0x7F00_0000 | shared.ttfont.next;

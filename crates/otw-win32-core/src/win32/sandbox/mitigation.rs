@@ -304,14 +304,23 @@ fn system_font(path: &str) -> bool {
     path.replace('/', "\\").to_ascii_lowercase().contains("\\windows\\fonts\\")
 }
 
-fn read_text(memory: &mut dyn GuestMemory, at: u32, wide: bool) -> String {
+/// A path argument at its whole address (a 64-bit program's may be above
+/// 4 GiB, #1710).
+fn read_text(memory: &mut dyn GuestMemory, at: u64, wide: bool) -> String {
     if at == 0 {
         return String::new();
     }
     if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at))
+        crate::win32::nt6::typeinfo::wide_at(memory, at)
     } else {
-        String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
+        let mut bytes = Vec::new();
+        while bytes.len() < 4096 {
+            match memory.read_bytes_at(at + bytes.len() as u64, 1) {
+                Some(b) if b[0] != 0 => bytes.push(b[0]),
+                _ => break,
+            }
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
     }
 }
 
@@ -382,10 +391,10 @@ pub fn gate(ctx: &ApiContext, memory: &mut dyn GuestMemory, policy: Policy, dll:
     }
     if enforced & (ENFORCE_NO_REMOTE_IMAGES | ENFORCE_NO_LOW_LABEL_IMAGES) != 0 {
         let path = match name {
-            "LoadLibraryA" | "LoadLibraryW" => Some(read_text(memory, arg(0) as u32, name.ends_with('W'))),
+            "LoadLibraryA" | "LoadLibraryW" => Some(read_text(memory, arg(0), name.ends_with('W'))),
             // LOAD_LIBRARY_AS_DATAFILE(_EXCLUSIVE), AS_IMAGE_RESOURCE: no
             // code is loaded.
-            "LoadLibraryExA" | "LoadLibraryExW" if arg(2) & 0x62 == 0 => Some(read_text(memory, arg(0) as u32, name.ends_with('W'))),
+            "LoadLibraryExA" | "LoadLibraryExW" if arg(2) & 0x62 == 0 => Some(read_text(memory, arg(0), name.ends_with('W'))),
             "LdrLoadDll" => Some(read_unicode_string(memory, arg(2) as u32)),
             _ => None,
         };
@@ -399,7 +408,7 @@ pub fn gate(ctx: &ApiContext, memory: &mut dyn GuestMemory, policy: Policy, dll:
     if enforced & ENFORCE_FONTS != 0 {
         match name {
             "AddFontResourceA" | "AddFontResourceW" | "AddFontResourceExA" | "AddFontResourceExW" => {
-                let files = read_text(memory, arg(0) as u32, name.ends_with('W'));
+                let files = read_text(memory, arg(0), name.ends_with('W'));
                 if !files.split('|').all(system_font) {
                     return denied(0);
                 }

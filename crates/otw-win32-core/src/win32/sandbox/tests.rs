@@ -769,3 +769,18 @@ fn get_kernel_object_security_on_a_file_gives_its_dacl_as_windows_shows_it() {
     let object = crate::win32::security::object_acl::file("C:\\Otw452K.txt").unwrap();
     crate::win32::security::object_acl::forget_tree(&object);
 }
+
+/// A 64-bit program's font path above 4 GiB is read whole (#1710): the
+/// low half holds the other kind of path, which a cut read would see.
+#[test]
+fn a_64_bit_programs_font_path_above_4_gib_is_checked_whole() {
+    let (ctx, _) = mitigated([FONT_DISABLE, 0], 0);
+    let mut m = crate::win32::nt6::testing::High::new();
+    let at = 0x2_0000_1000u64;
+    let _ = m.write_bytes_at(at, &wide("C:\\Users\\ann\\Downloads\\odd.ttf"));
+    let _ = m.write_bytes(0x1000, &wide("C:\\Windows\\Fonts\\arial.ttf"));
+    assert_eq!(super::call(&ctx, &mut m, "GDI32.dll", "AddFontResourceW", &[at]).map(|o| o.value), Some(0));
+    let _ = m.write_bytes_at(at, &wide("C:\\Windows\\Fonts\\arial.ttf"));
+    let _ = m.write_bytes(0x1000, &wide("C:\\Users\\ann\\Downloads\\odd.ttf"));
+    assert!(super::call(&ctx, &mut m, "GDI32.dll", "AddFontResourceExW", &[at, 0x10, 0]).is_none());
+}

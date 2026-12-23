@@ -1328,3 +1328,36 @@ fn the_fonts_guests_linked_characters_draw_and_not_as_the_missing_glyph() {
         assert_ne!(ink, notdef, "{character} is not the missing glyph");
     }
 }
+
+/// A 64-bit program's font memory, count out and file name above 4 GiB
+/// are read and written whole (#1710).
+#[test]
+fn a_64_bit_programs_font_memory_and_names_above_4_gib_are_used_whole() {
+    use crate::win32::nt6::testing::High;
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let call = |m: &mut High, name: &str, wide: &[u64]| {
+        let narrow: Vec<u32> = wide.iter().map(|&v| v as u32).collect();
+        crate::win32::x64::with_whole(&ctx, wide, || crate::win32::dispatch_with_memory(&ctx, m, "GDI32.dll", &ImportName::ByName(name.into()), &narrow, 0))
+            .unwrap_or_else(|| panic!("{name} not handled"))
+            .value
+    };
+    let caption = include_bytes!("../../../../../binaries/fonts/OTWCAPTION.TTF");
+    let (font, count) = (0x2_0001_0000u64, 0x2_0000_0100u64);
+    let _ = m.write_bytes_at(font, caption);
+    let handle = call(&mut m, "AddFontMemResourceEx", &[font, caption.len() as u64, 0, count]);
+    assert_ne!(handle, 0);
+    assert_eq!(m.read_bytes_at(count, 4), Some(1u32.to_le_bytes().to_vec()), "the count written whole");
+    assert_eq!(m.low.read_bytes(0x100, 4), Some(vec![0; 4]), "not at its low half");
+    assert_eq!(call(&mut m, "RemoveFontMemResourceEx", &[u64::from(handle)]), 1);
+    // A file's fonts removed by the name at a whole address.
+    assert!(ctx.shared.borrow().ttfont.private.is_empty());
+    let _ = call(&mut m, "AddFontMemResourceEx", &[font, caption.len() as u64, 0, count]);
+    ctx.shared.borrow_mut().ttfont.private[0].name = Some("C:\\apps\\box.ttf".into());
+    let name = 0x2_0000_0200u64;
+    let units: Vec<u8> = "C:\\apps\\box.ttf\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let _ = m.write_bytes_at(name, &units);
+    assert_eq!(call(&mut m, "RemoveFontResourceExW", &[name, 0x10, 0]), 1);
+    assert!(ctx.shared.borrow().ttfont.private.is_empty());
+}

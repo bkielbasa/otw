@@ -171,7 +171,8 @@ pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
         }
         // (collection, file name): the file's fonts for the program.
         "GdipPrivateAddFontFile" => {
-            let added = gdi(ctx, memory, "GDI32.dll", "AddFontResourceExW", &[a.u(1), 0x10, 0]);
+            // The path whole (#1710).
+            let added = crate::win32::x64::with_whole(ctx, &[a.p(1), 0x10, 0], || gdi(ctx, memory, "GDI32.dll", "AddFontResourceExW", &[a.u(1), 0x10, 0]));
             if added == 0 {
                 FILE_NOT_FOUND
             } else {
@@ -181,7 +182,9 @@ pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
         // (collection, memory, length)
         "GdipPrivateAddMemoryFont" => {
             let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(4) else { return Some(OUT_OF_MEMORY) };
-            let handle = gdi(ctx, memory, "GDI32.dll", "AddFontMemResourceEx", &[a.u(1), a.u(2), 0, scratch]);
+            // The memory whole (#1710).
+            let whole = [a.p(1), u64::from(a.u(2)), 0, u64::from(scratch)];
+            let handle = crate::win32::x64::with_whole(ctx, &whole, || gdi(ctx, memory, "GDI32.dll", "AddFontMemResourceEx", &[a.u(1), a.u(2), 0, scratch]));
             ctx.shared.borrow_mut().heap.free(scratch);
             if handle == 0 {
                 GENERIC_ERROR

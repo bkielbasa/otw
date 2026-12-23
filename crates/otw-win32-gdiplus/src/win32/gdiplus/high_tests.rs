@@ -123,3 +123,19 @@ fn a_64_bit_programs_pixels_above_4_gib_are_read_and_locked_whole() {
     assert_eq!(dword(&mut m, HEAP + 0x300), 0xFF44_5566);
     assert_eq!(gdip(&ctx, &mut m, "GdipBitmapUnlockBits", &[bitmap, data]), OK);
 }
+
+/// A private collection's font memory above 4 GiB goes to GDI32 whole
+/// (#1710).
+#[test]
+fn a_64_bit_programs_private_font_memory_above_4_gib_is_added_whole() {
+    let (ctx, mut m) = (x64(), High::new());
+    let _ = m.write_bytes_at(HEAP + 0x100, &1u32.to_le_bytes());
+    assert_eq!(gdip(&ctx, &mut m, "GdiplusStartup", &[HEAP, HEAP + 0x100, 0]), OK);
+    assert_eq!(gdip(&ctx, &mut m, "GdipNewPrivateFontCollection", &[HEAP + 8]), OK);
+    let collection = read_pointer(&mut m, HEAP + 8);
+    let caption = include_bytes!("../../../../../binaries/fonts/OTWCAPTION.TTF");
+    let font = HEAP + 0x1_0000;
+    let _ = m.write_bytes_at(font, caption);
+    // Its low half holds no font: a cut address fails (GenericError).
+    assert_eq!(gdip(&ctx, &mut m, "GdipPrivateAddMemoryFont", &[collection, font, caption.len() as u64]), OK);
+}
