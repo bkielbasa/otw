@@ -187,6 +187,9 @@ const ETO_CLIPPED: u32 = 4;
 struct Cache {
     font: Font,
     raster: Option<gdi::DeviceFont>,
+    /// A raster face's default glyph as this cache gives it
+    /// (`fonts::shared_default`, #1457).
+    default: Option<u16>,
 }
 
 /// A run of a string analysis: an item's glyphs, clusters, visual
@@ -355,6 +358,10 @@ pub struct State {
     strings: HashMap<u32, StringAnalysis>,
     /// ScriptGetProperties' table, made once.
     properties: u32,
+    /// The raster faces (`fonts::face_key`) ScriptStringAnalyse has
+    /// analysed a string in, with the default glyph Uniscribe keeps for
+    /// each from then on (`fonts::shared_default`, #1457).
+    kept_defaults: Vec<((String, bool), u16)>,
 }
 
 // ── Guest memory ─────────────────────────────────────────────────────────
@@ -597,11 +604,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             match cache_font(ctx, memory, a[0] as u32, a[1]) {
                 Ok(_) if read_u32(memory, a[2]) != 16 => u64::from(E_INVALIDARG),
                 Ok(font) => {
-                    let raster = cache_raster(ctx, memory, a[0] as u32, a[1]);
-                    write_u16s(memory, a[2] + 4, &match raster {
-                        Some(raster) => raster_font_properties(&raster.font),
+                    let properties = match cache_raster(ctx, memory, a[0] as u32, a[1]) {
+                        Some(raster) => raster_font_properties(cache_default(ctx, memory, a[1], &raster.font)),
                         None => font_properties(&font),
-                    });
+                    };
+                    write_u16s(memory, a[2] + 4, &properties);
                     write_u32(memory, a[2] + 12, 0);
                     u64::from(S_OK)
                 }
@@ -619,14 +626,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 // A raster face's glyphs are its bytes; one it lacks is
                 // its default glyph (#1423), S_FALSE as for any
                 // (`raster_cmap`, #1442).
-                let raster = cache_raster(ctx, memory, a[0] as u32, a[1]);
+                // The default glyph as the cache gives it (#1457).
+                let raster = cache_raster(ctx, memory, a[0] as u32, a[1]).map(|face| (cache_default(ctx, memory, a[1], &face.font), face));
                 for (at, code, units) in analyzer::code_points(&text) {
                     let code = if rtl { analyzer::mirrored(code) } else { code };
                     let glyph = match &raster {
-                        Some(face) => {
-                            let (glyph, default) = raster_cmap(&face.font, code);
+                        Some((default, face)) => {
+                            let (glyph, defaulted) = raster_cmap(&face.font, code, *default);
                             glyphs[at..at + units].fill(glyph);
-                            missing |= default;
+                            missing |= defaulted;
                             continue;
                         }
                         None => font.glyph(code),
@@ -955,6 +963,8 @@ mod raster_props_tests;
 mod raster_missing_tests;
 #[cfg(test)]
 mod raster_bytes_tests;
+#[cfg(test)]
+mod kept_default_tests;
 #[cfg(test)]
 mod usp_guest_tests;
 #[cfg(test)]

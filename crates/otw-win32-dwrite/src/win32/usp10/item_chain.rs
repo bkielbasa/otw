@@ -115,6 +115,7 @@ pub(super) fn shape_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u3
         return Err(E_OUTOFMEMORY);
     }
     if let Some(face) = &raster {
+        let default = cache_default(ctx, memory, psc, &face.font);
         for (glyph, attr) in shaped.glyphs.iter_mut().zip(&mut shaped.visattrs) {
             // A C1 control character outside the OEM faces is the blank
             // glyph, of no width: fZeroWidth (U+0081, U+008D: 0x54; in
@@ -122,7 +123,7 @@ pub(super) fn shape_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u3
             if (0x80..=0x9F).contains(&glyph.glyph) && !gdi::mixed::bitmap_oem(&face.font) {
                 *attr |= ZERO_WIDTH;
             }
-            glyph.glyph = raster_glyph(&face.font, glyph.glyph, *attr & ZERO_WIDTH != 0);
+            glyph.glyph = raster_glyph(&face.font, glyph.glyph, *attr & ZERO_WIDTH != 0, default);
         }
     }
     // Windows' fShapeReserved low bit, on every glyph but a control

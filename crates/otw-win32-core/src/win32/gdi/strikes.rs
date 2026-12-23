@@ -18,7 +18,7 @@
 //! | each pixel the cell is short of the height | 10 |
 //! | a cell over the height | 30, and 20 each pixel |
 //! | a stretch `up` times (2 and more) | 6 + 2 `up` |
-//! | with no width, a stretch along not the stretch up | 25 |
+//! | with no width, a stretch along not the stretch up | 15, and 10 each time more or less |
 //! | with a width, each pixel the average is short of it | 5 |
 //! | with a width, an average over it | 6, and 4 each pixel |
 //! | with a width, a stretch along not the stretch up | 44, and 10 each time more or less |
@@ -26,7 +26,7 @@
 //! and the cheapest is the font, the first of equals (strikes from the
 //! smallest, then the fewest times up). A negative height is an em: the
 //! height a candidate is held to is the em at its cell's proportion,
-//! em x cell / (cell - internal leading). This gives all but 30 of the
+//! em x cell / (cell - internal leading). This gives all but 24 of the
 //! 966 lines with no width of the six faces it covers and 2135 of the
 //! 2430 with one (`raster_tests.rs`, #1473); Terminal's strikes are its
 //! own (#1455) and it is not here. PROOF_QUALITY is never stretched
@@ -102,8 +102,13 @@ pub struct Stretch {
 }
 
 /// What a stretch along not the stretch up costs with no width asked (the
-/// stretch up past the most along).
-const UNEVEN: f64 = 25.0;
+/// stretch up past the most along), and each time more or less: so a
+/// strike stretched as many times both ways is taken over a smaller one
+/// stretched more up the page than along it, as Windows takes MS Sans
+/// Serif's cell of 25 five times both ways for an em of 104 pixels, not
+/// its 16 eight times up and five along (ext1454.c round 1441b, #1489).
+const UNEVEN: f64 = 15.0;
+const UNEVEN_STEP: f64 = 10.0;
 /// With a width asked: each pixel the average is short of it, over it
 /// (and each pixel), and a stretch along not the one up (and each time
 /// more or less).
@@ -136,7 +141,7 @@ pub fn pick(strikes: &[Strike], height: i32, width: i32) -> Stretch {
                 cost += f64::from(6 + 2 * up);
             }
             if width == 0 {
-                cost += if along != up { UNEVEN } else { 0.0 };
+                cost += if along != up { UNEVEN + UNEVEN_STEP * f64::from((along - up).abs()) } else { 0.0 };
             } else {
                 let average = strike.average * along;
                 let width = width.abs();

@@ -1636,6 +1636,11 @@ int main(int argc, char **argv) {
         round14(dc, atoi(argv[2]));
         return 0;
     }
+    if (argc > 1 && strcmp(argv[1], "1457") == 0) {
+        void round57(HDC dc, int argc, char **argv);
+        round57(dc, argc, argv);
+        return 0;
+    }
     if (argc > 1 && strcmp(argv[1], "1456") == 0) {
         void round56(HDC dc);
         round56(dc);
@@ -2416,4 +2421,75 @@ void round37(HDC dc) {
         RestoreDC(dc, saved);
     }
     DeleteObject(font);
+}
+
+/* `usp1289.exe 1457 STEP..` (#1457): what Uniscribe keeps of a raster
+ * face across SCRIPT_CACHEs. Each STEP is FACE,HEIGHT[,FLAGS], FACE T
+ * (Terminal), S (MS Sans Serif) or E (MS Serif); FLAGS any of k (keep
+ * the font: no DeleteObject), l (leak the cache: no ScriptFreeCache), p
+ * (ScriptShape, ScriptPlace and ScriptTextOut of "A" and of glyph 300
+ * with that cache, as round 1442 does), s (ScriptStringAnalyse of
+ * "A\x2022\xe9" with no cache, ScriptStringOut and ScriptStringFree,
+ * as round 1442 does), a (the same without ScriptStringOut). Each step,
+ * in the order given,
+ * in one process:
+ *   s1457 FACE HEIGHT FLAGS hfont HANDLE tm def D first F height H
+ *     wg W cmap HR G gi G
+ *       (GetTextMetricsW; ScriptGetFontProperties' wgDefault with a
+ *        fresh cache, ScriptGetCMap of U+4E00 with it, GetGlyphIndicesW's
+ *        of U+4E00)
+ */
+void round57(HDC dc, int argc, char **argv) {
+    for (int i = 2; i < argc; i++) {
+        char face = argv[i][0], flags[16] = {0};
+        int height = 0;
+        if (sscanf(argv[i] + 1, ",%d,%15s", &height, flags) < 1)
+            continue;
+        const wchar_t *name = face == 'S' ? L"MS Sans Serif" : face == 'E' ? L"MS Serif" : L"Terminal";
+        HFONT font = make(name, height);
+        HGDIOBJ old = SelectObject(dc, font);
+        TEXTMETRICW tm;
+        GetTextMetricsW(dc, &tm);
+        SCRIPT_CACHE sc = NULL;
+        SCRIPT_FONTPROPERTIES fp;
+        memset(&fp, 0, sizeof fp);
+        fp.cBytes = sizeof fp;
+        ScriptGetFontProperties(dc, &sc, &fp);
+        WCHAR ch[2] = {0x4E00, 0};
+        WORD g = 0xEEEE, gi = 0xEEEE;
+        HRESULT hr = ScriptGetCMap(dc, &sc, ch, 1, 0, &g);
+        GetGlyphIndicesW(dc, ch, 1, &gi, 0);
+        printf("s1457 %c %d %s hfont %08lx tm def %u first %u height %ld wg %u cmap %08lx %u gi %u\n", face, height, flags[0] ? flags : "-",
+               (unsigned long)(ULONG_PTR)font, (unsigned)tm.tmDefaultChar, (unsigned)tm.tmFirstChar, (long)tm.tmHeight,
+               (unsigned)fp.wgDefault, (unsigned long)hr, (unsigned)g, (unsigned)gi);
+        if (strchr(flags, 'p')) {
+            WCHAR a[2] = {L'A', 0};
+            SCRIPT_ITEM items[4];
+            int count = 0, ng = 0, adv[8];
+            WORD glyphs[8], clusters[8];
+            SCRIPT_VISATTR va[8];
+            GOFFSET off[8];
+            ABC abc;
+            if (ScriptItemize(a, 1, 4, NULL, NULL, items, &count) == S_OK &&
+                ScriptShape(dc, &sc, a, 1, 8, &items[0].a, glyphs, clusters, va, &ng) == S_OK) {
+                ScriptPlace(dc, &sc, glyphs, ng, va, &items[0].a, adv, off, &abc);
+                ScriptTextOut(dc, &sc, 8, 8, 0, NULL, &items[0].a, NULL, 0, glyphs, ng, adv, NULL, off);
+                WORD other = 300;
+                ScriptPlace(dc, &sc, &other, 1, va, &items[0].a, adv, off, &abc);
+                ScriptTextOut(dc, &sc, 8, 8, 0, NULL, &items[0].a, NULL, 0, &other, 1, adv, NULL, off);
+            }
+        }
+        if (strchr(flags, 's') || strchr(flags, 'a')) {
+            SCRIPT_STRING_ANALYSIS ssa = NULL;
+            HRESULT hs = ScriptStringAnalyse(dc, L"A\x2022\xe9", 3, 0, -1, SSA_GLYPHS, 0, NULL, NULL, NULL, NULL, NULL, &ssa);
+            if (hs == S_OK && strchr(flags, 's'))
+                ScriptStringOut(ssa, 8, 8, 0, NULL, 0, 0, FALSE);
+            ScriptStringFree(&ssa);
+        }
+        if (!strchr(flags, 'l'))
+            ScriptFreeCache(&sc);
+        SelectObject(dc, old);
+        if (!strchr(flags, 'k'))
+            DeleteObject(font);
+    }
 }

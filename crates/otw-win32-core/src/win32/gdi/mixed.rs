@@ -80,7 +80,7 @@ fn face_name(font: &LogFont) -> String {
 
 /// Terminal's strike for the LOGFONT's height, the one Windows would
 /// pick (OTW's strikes are not Windows', #1395); None for another face.
-fn terminal_strike(font: &LogFont) -> Option<i32> {
+pub fn terminal_strike(font: &LogFont) -> Option<i32> {
     (face_name(font) == "terminal").then(|| [8, 12, 16, 18, 24, 32].into_iter().rev().find(|&h| h <= if font.height == 0 { 16 } else { font.height.abs() }).unwrap_or(8))
 }
 

@@ -229,3 +229,61 @@ fn ordinary_raster_sizes_are_not_stretched() {
     assert_eq!(small.stretch().map(|s| (s.strike.cell, s.up)), Some((8, 2)));
     assert!(std::ptr::eq(small.face(), before(&small)));
 }
+
+/// What a DC where a logical unit is `up` pixels up the page (window 1
+/// by `wy` to viewport 1 by `vy`) answers for `font`: TEXTMETRIC's height,
+/// ascent and overhang, "X"'s extent.
+fn up_the_page(ctx: &ApiContext, memory: &mut Reads, font: &LogFont, (wy, vy): (i32, i32)) -> Vec<i32> {
+    let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+    gdi(ctx, memory, "SetMapMode", &[hdc, 8]);
+    gdi(ctx, memory, "SetWindowExtEx", &[hdc, 1, wy as u32, 0]);
+    gdi(ctx, memory, "SetViewportExtEx", &[hdc, 1, vy as u32, 0]);
+    select(ctx, memory, hdc, font);
+    gdi(ctx, memory, "GetTextMetricsW", &[hdc, 0xA00]);
+    let tm = words(memory, 0xA00, 7);
+    memory.write_bytes(TEXT, b"X");
+    gdi(ctx, memory, "GetTextExtentPoint32A", &[hdc, TEXT, 1, 0xB00]);
+    let ext = words(memory, 0xB00, 2);
+    gdi(ctx, memory, "DeleteDC", &[hdc]);
+    [tm[0], tm[1], tm[6], ext[0], ext[1]].map(|v| v as i32).to_vec()
+}
+
+/// A raster font's answers on a scaled DC are the same whatever DCs and
+/// fonts the context made before (#1489: MS Sans Serif -13 where a unit
+/// is 8 pixels up the page was reported as another stretch after other
+/// DCs): the faces stretched (`gfx::stretched_face`) and sheared
+/// (`gfx::italic_face`) for one DC are made once each by everything
+/// that makes them differ, the face, how many times along and up, bold,
+/// the shear. MS Sans Serif, Courier and the System font, plain, bold
+/// and italic, at window 1 to 12 over viewport 1 to 12 up the page, each
+/// in a context of its own, then all in one context forwards and
+/// backwards.
+#[test]
+fn a_raster_fonts_answers_do_not_depend_on_what_came_before() {
+    let mut cases = Vec::new();
+    for face in ["MS Sans Serif", "Courier", "System"] {
+        for (weight, italic) in [(400, false), (700, false), (400, true), (700, true)] {
+            let mut font = logfont(face, -13, 0, weight, false);
+            font.italic = italic;
+            for scale in [(1, 8), (3, 7), (5, 8), (1, 6), (1, 11), (1, 2), (2, 3), (1, 12), (7, 10), (1, 1)] {
+                cases.push((font.clone(), scale));
+            }
+        }
+    }
+    let alone: Vec<Vec<i32>> = cases
+        .iter()
+        .map(|(font, scale)| {
+            let (ctx, mut memory) = setup();
+            up_the_page(&ctx, &mut memory, font, *scale)
+        })
+        .collect();
+    let (ctx, mut memory) = setup();
+    for pass in [false, true] {
+        let order: Vec<usize> = if pass { (0..cases.len()).rev().collect() } else { (0..cases.len()).collect() };
+        for i in order {
+            let (font, scale) = &cases[i];
+            let at = format!("{} {} italic {} at {scale:?}", String::from_utf8_lossy(&font.face), font.weight, font.italic);
+            assert_eq!(up_the_page(&ctx, &mut memory, font, *scale), alone[i], "{at}");
+        }
+    }
+}

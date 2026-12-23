@@ -89,13 +89,6 @@ fn faces() -> Vec<Face> {
     out
 }
 
-/// Windows' wgDefault and cmap default at Terminal's 12 and 18 pixel
-/// strikes were 96 in this round, where #1423's (fresh faces in another
-/// order) were 288 and 31, which OTW keeps (`raster_default`).
-fn uniscribe_default_kept(face: &Face) -> bool {
-    !(face.name == "Terminal" && face.height != 0)
-}
-
 #[test]
 fn the_kept_lines_are_whole() {
     assert_eq!(WINDOWS.lines().next(), Some("cp acp 1252 oemcp 437"));
@@ -122,7 +115,10 @@ fn the_bytes_are_the_ansi_code_pages_in_terminal_too() {
 
 /// ScriptGetCMap's and ScriptShape's glyph of each character, and
 /// GetGlyphIndicesW's without and with GGI_MARK_NONEXISTING_GLYPHS:
-/// U+2022 is 149 in every face, U+0192 131, U+20AC 128.
+/// U+2022 is 149 in every face, U+0192 131, U+20AC 128. Each face ends
+/// with a ScriptStringAnalyse, as the round's did, so Terminal's 12 and
+/// 18 pixel strikes give the default glyph of its 16, 96, there
+/// (`fonts::shared_default`, #1457), GetGlyphIndicesW their own.
 #[test]
 fn a_characters_glyph_is_its_byte_in_cmap_shape_and_glyph_indices() {
     let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
@@ -131,24 +127,22 @@ fn a_characters_glyph_is_its_byte_in_cmap_shape_and_glyph_indices() {
         for ch in &face.chars {
             let what = format!("{} at {} U+{:04X}", face.name, face.height, ch.code);
             let _ = memory.write_bytes(0x1000, &ch.code.to_le_bytes());
-            let defaulted = ch.cmap_hr == 1 && !uniscribe_default_kept(&face);
             let _ = memory.write_u32(0x2200, 0);
             assert_eq!(usp(&ctx, &mut memory, "ScriptGetCMap", &[hdc, 0x2200, 0x1000, 1, 0, 0x2700]), ch.cmap_hr, "{what}: ScriptGetCMap hr");
-            if !defaulted {
-                assert_eq!(u16s(&mut memory, 0x2700, 1), [ch.cmap], "{what}: ScriptGetCMap glyph");
-            }
+            assert_eq!(u16s(&mut memory, 0x2700, 1), [ch.cmap], "{what}: ScriptGetCMap glyph");
             usp(&ctx, &mut memory, "ScriptFreeCache", &[0x2200]);
             assert_eq!(usp(&ctx, &mut memory, "ScriptItemize", &[0x1000, 1, 8, 0, 0, 0x2000, 0x2100]), S_OK);
             let _ = memory.write_u32(0x2200, 0);
             assert_eq!(usp(&ctx, &mut memory, "ScriptShape", &[hdc, 0x2200, 0x1000, 1, 64, 0x2004, 0x2300, 0x2400, 0x2500, 0x2600]), S_OK, "{what}");
-            if !defaulted {
-                assert_eq!(u16s(&mut memory, 0x2300, 1), [ch.shape], "{what}: ScriptShape glyph");
-            }
+            assert_eq!(u16s(&mut memory, 0x2300, 1), [ch.shape], "{what}: ScriptShape glyph");
             usp(&ctx, &mut memory, "ScriptFreeCache", &[0x2200]);
             gdi(&ctx, &mut memory, "GetGlyphIndicesW", &[hdc, 0x1000, 1, 0x2700, 0]);
             gdi(&ctx, &mut memory, "GetGlyphIndicesW", &[hdc, 0x1000, 1, 0x2702, 1]);
             assert_eq!(u16s(&mut memory, 0x2700, 2), [ch.indices.0, ch.indices.1], "{what}: GetGlyphIndicesW");
         }
+        let len = put(&mut memory, 0x1000, "A\u{2022}\u{e9}");
+        analysed(&ctx, &mut memory, hdc, len, 0);
+        usp(&ctx, &mut memory, "ScriptStringFree", &[0x800]);
     }
 }
 

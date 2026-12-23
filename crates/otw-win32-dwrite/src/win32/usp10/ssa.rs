@@ -171,6 +171,8 @@ pub(super) fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, co
         if let Some((_, face)) = gdi::mixed::layout_on_dc(ctx, hdc, &[]) {
             analysis.size.1 = face.cell().0;
             analysis.raster = Some(face.cell().1);
+            // (Uniscribe keeps the face's default glyph from now on, #1457.)
+            super::fonts::keep_default(ctx, &face.font);
         }
     }
     Ok(analysis)

@@ -35,7 +35,11 @@ pub(super) fn cache_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u3
     let (font, _) = dc_font(ctx, hdc).ok_or(E_INVALIDARG)?;
     let raster = if ttfont::is_truetype(ctx, hdc) { None } else { gdi::mixed::raster_on_dc(ctx, hdc) };
     let token = alloc(ctx, 16);
-    ctx.shared.borrow_mut().ext.get_mut::<State>().caches.insert(token, Cache { font: font.clone(), raster });
+    let mut shared = ctx.shared.borrow_mut();
+    let state = shared.ext.get_mut::<State>();
+    let default = raster.as_ref().map(|face| shared_default(state, &face.font));
+    state.caches.insert(token, Cache { font: font.clone(), raster, default });
+    drop(shared);
     write_ptr(memory, psc, u64::from(token));
     Ok(font)
 }
@@ -79,13 +83,62 @@ pub(super) fn analysis_with(memory: &mut dyn GuestMemory, psa: u64, raster: bool
     analysis
 }
 
+/// What a raster face's default glyph is kept by (`shared_default`): the
+/// face's name (lower case), Terminal's 8 pixel strike apart from its
+/// others (usp1289.exe 1457 runs 200 to 207, #1457: its cache kept
+/// changes no other strike's, nor theirs it).
+fn face_key(font: &gdi::LogFont) -> (String, bool) {
+    let name = crate::win32::unicode::ansi_to_string(&font.face).trim().to_ascii_lowercase();
+    (name, gdi::mixed::terminal_strike(font) == Some(8))
+}
+
+/// The default glyph a SCRIPT_CACHE made now for the raster font `font`
+/// gives (wgDefault, ScriptGetCMap's and ScriptShape's glyph of a
+/// character the face lacks): Uniscribe keeps one per face name, the
+/// one of the strike first realized while another cache of that face
+/// lives or for good once ScriptStringAnalyse has analysed a string in
+/// it (measured: usp1289.exe 1457, #1457, runs 51200127147, 51201046040
+/// and 51202013905, Server 2025 and 2022 alike: Terminal at 0 with a
+/// SCRIPT_CACHE not freed, or a ScriptStringAnalyse even freed, makes
+/// -12, -18, -24 and -32 give 96, its own; -12's kept makes the others
+/// give 288, -18's 31; but for the 8 pixel strike, `face_key`; another
+/// face's has no effect, nor a freed cache, nor ScriptPlace and
+/// ScriptTextOut; GetGlyphIndicesW and TEXTMETRIC keep the strike's
+/// own). Else the face's own (`raster_default`).
+pub(super) fn shared_default(state: &State, font: &gdi::LogFont) -> u16 {
+    let key = face_key(font);
+    let live = state.caches.values().find_map(|cache| cache.raster.as_ref().zip(cache.default).filter(|(face, _)| face_key(&face.font) == key).map(|(_, default)| default));
+    live.or_else(|| state.kept_defaults.iter().find(|(name, _)| *name == key).map(|&(_, default)| default)).unwrap_or_else(|| raster_default(font))
+}
+
+/// The default glyph of the raster font `font` as the SCRIPT_CACHE at
+/// `psc` gives it (`shared_default`; with no cache, as one made now).
+pub(super) fn cache_default(ctx: &ApiContext, memory: &mut dyn GuestMemory, psc: u64, font: &gdi::LogFont) -> u16 {
+    let token = if psc != 0 { read_ptr(memory, psc) as u32 } else { 0 };
+    let shared = ctx.shared.borrow();
+    let state = shared.ext.get::<State>();
+    state.caches.get(&token).and_then(|cache| cache.default).unwrap_or_else(|| shared_default(state, font))
+}
+
+/// ScriptStringAnalyse on a DC with the raster font `font`: Uniscribe
+/// keeps the face's default glyph from then on (`shared_default`).
+pub(super) fn keep_default(ctx: &ApiContext, font: &gdi::LogFont) {
+    let mut shared = ctx.shared.borrow_mut();
+    let state = shared.ext.get_mut::<State>();
+    let key = face_key(font);
+    if !state.kept_defaults.iter().any(|(name, _)| *name == key) {
+        let default = shared_default(state, font);
+        state.kept_defaults.push((key, default));
+    }
+}
+
 /// A raster font's SCRIPT_FONTPROPERTIES (usp1289.exe 1397, #1397, run
 /// 51117631924: the same on Server 2025 and 2022, each bitmap face at
 /// lfHeight 0, -8 to -32): wgBlank and wgInvalid the space, no kashida,
 /// wgDefault the glyph ScriptGetCMap gives the face's default character
-/// (`raster_default`).
-pub fn raster_font_properties(font: &gdi::LogFont) -> [u16; 4] {
-    [0x20, raster_default(font), 0x20, 0xFFFF]
+/// (`default`: `cache_default`).
+pub fn raster_font_properties(default: u16) -> [u16; 4] {
+    [0x20, default, 0x20, 0xFFFF]
 }
 
 /// The glyph a bitmap face draws a character it lacks as
@@ -96,12 +149,13 @@ pub fn raster_default(font: &gdi::LogFont) -> u16 {
 
 /// ScriptGetCMap's glyph of a character in a bitmap face and whether it
 /// is the default glyph (S_FALSE): its byte (`gdi::mixed::bitmap_glyph`,
-/// U+2022 149), the default glyph for one the face lacks. A character
-/// whose byte is the default glyph is S_FALSE too (on Windows, #1442:
-/// U+0081 in MS Sans Serif, 129, where the other faces give it S_OK).
-pub(super) fn raster_cmap(font: &gdi::LogFont, code: u32) -> (u16, bool) {
-    let glyph = gdi::mixed::bitmap_glyph(font, code).unwrap_or_else(|| raster_default(font));
-    (glyph, glyph == raster_default(font))
+/// U+2022 149), the default glyph (`default`: `cache_default`) for one
+/// the face lacks. A character whose byte is the default glyph is
+/// S_FALSE too (on Windows, #1442: U+0081 in MS Sans Serif, 129, where
+/// the other faces give it S_OK).
+pub(super) fn raster_cmap(font: &gdi::LogFont, code: u32, default: u16) -> (u16, bool) {
+    let glyph = gdi::mixed::bitmap_glyph(font, code).unwrap_or(default);
+    (glyph, glyph == default)
 }
 
 /// The character a bitmap face's glyph advances as in ScriptPlace and
@@ -129,11 +183,11 @@ pub(super) fn raster_lacks_script(s: u16) -> bool {
 /// embedding code) and, in a face other than Terminal, for a C1 control
 /// character (on Windows, #1442: U+0081 and U+008D are 32 there and
 /// their bytes in Terminal, where U+0007 is the default glyph or 7).
-pub(super) fn raster_glyph(font: &gdi::LogFont, code: u16, zero_width: bool) -> u16 {
+pub(super) fn raster_glyph(font: &gdi::LogFont, code: u16, zero_width: bool, default: u16) -> u16 {
     if zero_width || ((0x80..=0x9F).contains(&code) && !gdi::mixed::bitmap_oem(font)) {
         0x20
     } else {
-        raster_cmap(font, u32::from(code)).0
+        raster_cmap(font, u32::from(code), default).0
     }
 }
 

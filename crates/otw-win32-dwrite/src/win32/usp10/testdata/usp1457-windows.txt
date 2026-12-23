@@ -1,0 +1,152 @@
+run 0 : T,0
+s1457 T 0 - tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+run 1 : T,-8
+s1457 T -8 - tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+run 2 : T,-12
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+run 3 : T,-18
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+run 4 : T,-24
+s1457 T -24 - tm def 32 first 1 height 24 wg 288 cmap 00000001 288 gi 32
+run 5 : T,0 T,-12 T,-18
+s1457 T 0 - tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+run 6 : T,0 T,-8 T,-12 T,-18
+s1457 T 0 - tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -8 - tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+run 7 : T,-18 T,-12 T,0
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T 0 - tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+run 8 : T,-12 T,-12 T,-18 T,-18
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+run 9 : T,0,p T,-12,p T,-18,p
+s1457 T 0 p tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 p tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 p tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+run 10 : T,0,l T,-12 T,-18
+s1457 T 0 l tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 96 cmap 00000001 96 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 96 cmap 00000001 96 gi 31
+run 11 : T,0,k T,-12 T,-18
+s1457 T 0 k tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+run 12 : T,0,kl T,-12 T,-18
+s1457 T 0 kl tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 96 cmap 00000001 96 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 96 cmap 00000001 96 gi 31
+run 13 : T,0,pl T,-12,pl T,-18,pl
+s1457 T 0 pl tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 pl tm def 32 first 1 height 12 wg 96 cmap 00000001 96 gi 32
+s1457 T -18 pl tm def 31 first 0 height 18 wg 96 cmap 00000001 96 gi 31
+run 14 : T,0,pk T,-12,pk T,-18,pk
+s1457 T 0 pk tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 pk tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 pk tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+run 15 : T,-8,l T,-12 T,-18
+s1457 T -8 l tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+run 16 : S,0,l T,-12 T,-18
+s1457 S 0 l tm def 129 first 32 height 16 wg 129 cmap 00000001 129 gi 129
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+run 17 : E,-18,l T,-18 T,-12
+s1457 E -18 l tm def 8364 first 32 height 21 wg 128 cmap 00000001 128 gi 128
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+run 18 : T,-12,l T,0 T,-18
+s1457 T -12 l tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T 0 - tm def 96 first 0 height 16 wg 288 cmap 00000001 288 gi 96
+s1457 T -18 - tm def 31 first 0 height 18 wg 288 cmap 00000001 288 gi 31
+run 19 : T,-18,l T,0 T,-12
+s1457 T -18 l tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+s1457 T 0 - tm def 96 first 0 height 16 wg 31 cmap 00000001 31 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 31 cmap 00000001 31 gi 32
+run 100 : T,0,s T,-12 T,-18
+s1457 T 0 s tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 96 cmap 00000001 96 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 96 cmap 00000001 96 gi 31
+run 101 : T,0,a T,-12 T,-18
+s1457 T 0 a tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 96 cmap 00000001 96 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 96 cmap 00000001 96 gi 31
+run 102 : T,-12,s T,0 T,-18
+s1457 T -12 s tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T 0 - tm def 96 first 0 height 16 wg 288 cmap 00000001 288 gi 96
+s1457 T -18 - tm def 31 first 0 height 18 wg 288 cmap 00000001 288 gi 31
+run 103 : T,0,s S,0 T,-12
+s1457 T 0 s tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 S 0 - tm def 129 first 32 height 16 wg 129 cmap 00000001 129 gi 129
+s1457 T -12 - tm def 32 first 1 height 12 wg 96 cmap 00000001 96 gi 32
+run 104 : T,0,sp T,-12,sp T,-18,sp
+s1457 T 0 sp tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 sp tm def 32 first 1 height 12 wg 96 cmap 00000001 96 gi 32
+s1457 T -18 sp tm def 31 first 0 height 18 wg 96 cmap 00000001 96 gi 31
+run 200 : T,0,l T,0 T,-8 T,-12 T,-18 T,-24 T,-32
+s1457 T 0 l tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T 0 - tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -8 - tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 96 cmap 00000001 96 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 96 cmap 00000001 96 gi 31
+s1457 T -24 - tm def 32 first 1 height 24 wg 96 cmap 00000001 96 gi 32
+s1457 T -32 - tm def 96 first 0 height 32 wg 96 cmap 00000001 96 gi 96
+run 201 : T,-8,l T,0 T,-8 T,-12 T,-18 T,-24 T,-32
+s1457 T -8 l tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T 0 - tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -8 - tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+s1457 T -24 - tm def 32 first 1 height 24 wg 288 cmap 00000001 288 gi 32
+s1457 T -32 - tm def 96 first 0 height 32 wg 96 cmap 00000001 96 gi 96
+run 202 : T,-12,l T,0 T,-8 T,-12 T,-18 T,-24 T,-32
+s1457 T -12 l tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T 0 - tm def 96 first 0 height 16 wg 288 cmap 00000001 288 gi 96
+s1457 T -8 - tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 288 cmap 00000001 288 gi 31
+s1457 T -24 - tm def 32 first 1 height 24 wg 288 cmap 00000001 288 gi 32
+s1457 T -32 - tm def 96 first 0 height 32 wg 288 cmap 00000001 288 gi 96
+run 203 : T,-18,l T,0 T,-8 T,-12 T,-18 T,-24 T,-32
+s1457 T -18 l tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+s1457 T 0 - tm def 96 first 0 height 16 wg 31 cmap 00000001 31 gi 96
+s1457 T -8 - tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 31 cmap 00000001 31 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+s1457 T -24 - tm def 32 first 1 height 24 wg 31 cmap 00000001 31 gi 32
+s1457 T -32 - tm def 96 first 0 height 32 wg 31 cmap 00000001 31 gi 96
+run 204 : T,-24,l T,0 T,-8 T,-12 T,-18 T,-24 T,-32
+s1457 T -24 l tm def 32 first 1 height 24 wg 288 cmap 00000001 288 gi 32
+s1457 T 0 - tm def 96 first 0 height 16 wg 288 cmap 00000001 288 gi 96
+s1457 T -8 - tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 288 cmap 00000001 288 gi 31
+s1457 T -24 - tm def 32 first 1 height 24 wg 288 cmap 00000001 288 gi 32
+s1457 T -32 - tm def 96 first 0 height 32 wg 288 cmap 00000001 288 gi 96
+run 205 : T,-32,l T,0 T,-8 T,-12 T,-18 T,-24 T,-32
+s1457 T -32 l tm def 96 first 0 height 32 wg 96 cmap 00000001 96 gi 96
+s1457 T 0 - tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -8 - tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 96 cmap 00000001 96 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 96 cmap 00000001 96 gi 31
+s1457 T -24 - tm def 32 first 1 height 24 wg 96 cmap 00000001 96 gi 32
+s1457 T -32 - tm def 96 first 0 height 32 wg 96 cmap 00000001 96 gi 96
+run 206 : T,-8,s T,0 T,-12 T,-18 T,-24
+s1457 T -8 s tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T 0 - tm def 96 first 0 height 16 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 31 cmap 00000001 31 gi 31
+s1457 T -24 - tm def 32 first 1 height 24 wg 288 cmap 00000001 288 gi 32
+run 207 : T,-24,s T,0 T,-8 T,-12 T,-18
+s1457 T -24 s tm def 32 first 1 height 24 wg 288 cmap 00000001 288 gi 32
+s1457 T 0 - tm def 96 first 0 height 16 wg 288 cmap 00000001 288 gi 96
+s1457 T -8 - tm def 96 first 0 height 8 wg 96 cmap 00000001 96 gi 96
+s1457 T -12 - tm def 32 first 1 height 12 wg 288 cmap 00000001 288 gi 32
+s1457 T -18 - tm def 31 first 0 height 18 wg 288 cmap 00000001 288 gi 31

@@ -485,10 +485,10 @@ const WIDTHS: &str = include_str!("testdata/wid1269-windows.txt");
 /// thirteen heights (`testdata/wid1269-windows.txt`, run 51176785123,
 /// Server 2025 and 2022 the same). Each is the strike's cell and internal
 /// leading times the stretch up, its average width times the stretch
-/// along. With no width all but 30 of 966 (Courier past 57 and at -58,
-/// fixed pitch, #1455; MS Serif and MS Sans Serif at 91, MS Serif at -59,
-/// the System font at 92 and 18 of Small Fonts, whose strikes under 8 are
-/// its own); with a width 2135 of 2430, the rest counted (#1473).
+/// along. With no width all but 24 of 966 (Courier past 57 and at -58,
+/// fixed pitch, #1455; MS Serif at 91 and -59, the System font at 92 and
+/// 13 of Small Fonts, whose strikes under 8 are its own); with a width
+/// 2135 of 2430, the rest counted (#1473).
 #[test]
 fn the_mapper_stretches_the_strike_windows_stretches() {
     let (mut checked, mut wrong) = ([0; 2], [Vec::new(), Vec::new()]);
@@ -504,10 +504,10 @@ fn the_mapper_stretches_the_strike_windows_stretches() {
     assert_eq!(checked, [6 * 161, 6 * 80 + 5 * 390]);
     // (With a width most are Small Fonts', none the System font's or
     // Fixedsys'.)
-    assert_eq!([wrong[0].len(), wrong[1].len()], [30, 295], "{wrong:?}");
+    assert_eq!([wrong[0].len(), wrong[1].len()], [24, 295], "{wrong:?}");
     assert!(wrong[1].iter().all(|w| !w.starts_with("System") && !w.starts_with("Fixedsys")), "{wrong:?}");
     assert!(wrong[1].iter().filter(|w| w.starts_with("Small Fonts")).count() > 150);
-    assert!(wrong[0].iter().all(|w| w.starts_with("Courier") || w.starts_with("Small Fonts") || w.starts_with("MS Serif") || ["MS Sans Serif 91 0", "System 92 0"].contains(&w.as_str())), "{wrong:?}");
+    assert!(wrong[0].iter().all(|w| w.starts_with("Courier") || w.starts_with("Small Fonts") || w.starts_with("MS Serif") || w == "System 92 0"), "{wrong:?}");
     // The headline cases: MS Sans Serif at 32 is its cell of 16 twice, at
     // 26 and 39 the cell of 13 two and three times, at 40 the cell of 20
     // twice; with no height a width of 11 to 17 is the cell of 16 twice
@@ -519,6 +519,14 @@ fn the_mapper_stretches_the_strike_windows_stretches() {
     };
     assert_eq!([at(32, 0), at(26, 0), at(39, 0), at(40, 0)], [(16, 2, 2), (13, 2, 2), (13, 3, 3), (20, 2, 2)]);
     assert_eq!([at(0, 10), at(0, 11), at(0, 17), at(0, 18), at(0, 24)], [(16, 1, 1), (16, 2, 1), (16, 2, 1), (16, 3, 1), (16, 3, 1)]);
+    // Past five times up the page a strike stretched as many times both
+    // ways is taken over one stretched more up than along: MS Sans Serif
+    // -13 where a logical unit is 8 pixels up the page (an em of 104) is
+    // the cell of 25 five times on Windows (tmHeight 16, "X" 70: ext1454.c
+    // round 1441b, #1489), not the cell of 16 eight times up, five along;
+    // at 91 the cell of 29 three times, not 13 seven times up (a `pick`
+    // line: tmHeight 87, internal leading 15).
+    assert_eq!([at(-104, 0), at(91, 0)], [(25, 5, 5), (29, 3, 3)]);
 }
 
 /// OTW's MM_TEXT TEXTMETRIC is Windows' `pick` line wherever the mapper
