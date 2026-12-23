@@ -24,7 +24,7 @@ fn ink_box(face: &FontFace, byte: u8) -> Option<(i32, i32, i32, i32)> {
     found
 }
 
-/// Every face's 0x81 is the default character at its cell's width and
+/// Every face's default glyph (`FontFace::default_glyph`, OTW's own slot) is the default character at its cell's width and
 /// ink box (Windows' MS Sans Serif at that cell, round def1395), bold a
 /// column wider; its 0x95 the same but in the face of 11, the System
 /// font's the 4 wide one in every byte it lacks.
@@ -35,7 +35,11 @@ fn every_face_has_windows_default_character() {
         let bold = i32::from(face.bold && !face.system);
         let ink = if face.system { SYSTEM } else { default_ink(face.height).expect("a face of a cell in DEFAULTS") };
         let want = Some((ink.left, ink.top, ink.right + bold, ink.bottom));
-        assert_eq!((face.advance(0x81), ink_box(face, 0x81)), (ink.advance + bold, want), "the {} face's 0x81", face.height);
+        assert_eq!((face.default_glyph().advance, ink_box(&face.as_default(), 0x81)), (ink.advance + bold, want), "the {} face's default glyph", face.height);
+        // (The five undefined bytes draw nothing, at its width: #1513.)
+        for byte in UNDEFINED {
+            assert_eq!((face.advance(byte), ink_box(face, byte)), (ink.advance + bold, None), "the {} face's {byte:#x}", face.height);
+        }
         let bullets: Vec<u8> = if face.system { SYSTEM_LACKS.to_vec() } else { vec![0x95] };
         for byte in bullets {
             let ink = if face.height == 11 && !face.system { BULLET_11 } else { ink };
@@ -61,10 +65,11 @@ fn the_faces_other_glyphs_are_the_font_files() {
     for (file, face) in raw.iter_mut().zip(faces) {
         draw_symbols(file);
         draw_underscore(file);
-        assert_eq!(file.glyphs.len(), face.glyphs.len());
+        // (The face has the default glyph after the symbols.)
+        assert_eq!(file.glyphs.len() + 1, face.glyphs.len());
         for (index, (a, b)) in file.glyphs.iter().zip(&face.glyphs).enumerate() {
             let byte = index + 32;
-            let changed = byte == 0x81 || (!face.system && byte == 0x95) || (face.system && SYSTEM_LACKS.contains(&(byte as u8)));
+            let changed = UNDEFINED.contains(&(byte as u8)) || (!face.system && byte == 0x95) || (face.system && SYSTEM_LACKS.contains(&(byte as u8)));
             if changed && byte < 256 {
                 continue;
             }
@@ -72,8 +77,9 @@ fn the_faces_other_glyphs_are_the_font_files() {
             compared += 1;
         }
     }
-    // (17 faces of 224 bytes and OTW's symbols; 16 change 2, System 27.)
-    assert_eq!(compared, faces.iter().map(|f| f.glyphs.len()).sum::<usize>() - 16 * 2 - 27);
+    // (17 faces of 224 bytes and OTW's symbols and the default glyph; 16
+    // change 6, System 31.)
+    assert_eq!(compared, faces.iter().map(|f| f.glyphs.len()).sum::<usize>() - 17 - 16 * 6 - 31);
 }
 
 #[test]

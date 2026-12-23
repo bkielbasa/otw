@@ -579,6 +579,11 @@ impl DeviceFont {
         self.logical_x(self.face.advance(byte))
     }
 
+    /// The default glyph's advance in logical units (`FontFace::default_glyph`).
+    pub fn default_advance(&self) -> i32 {
+        self.logical_x(self.face.default_glyph().advance)
+    }
+
     /// The cell's height and ascent in logical units, as TEXTMETRIC's.
     pub fn cell(&self) -> (i32, i32) {
         (self.metric_y(self.face.height), self.metric_y(self.face.ascent))

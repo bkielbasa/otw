@@ -1872,6 +1872,23 @@ impl FontFace {
         self.glyph(byte).advance
     }
 
+    /// The face's default glyph, what Windows draws a character the font
+    /// lacks as (`default_glyph`): after the symbols, where no byte
+    /// reaches it (the bytes Windows leaves blank, 0x81 and four more,
+    /// draw nothing, #1513). The font file's 0x81 for a face without one.
+    pub fn default_glyph(&self) -> &Glyph {
+        self.glyphs.get(GLYPHS + crate::win32::unicode::SYMBOLS.len()).unwrap_or_else(|| self.glyph(0x81))
+    }
+
+    /// The face with its default glyph as the glyph of byte 0x81, to
+    /// draw it with the byte-wise calls (`draw_text`, `inked`).
+    pub fn as_default(&self) -> FontFace {
+        let mut glyphs = self.glyphs.clone();
+        let default = self.default_glyph().clone();
+        glyphs[0x81 - 32] = default;
+        FontFace { bold: self.bold, system: self.system, height: self.height, ascent: self.ascent, average: self.average, glyphs, stretch: self.stretch, widest: self.widest, italic: self.italic }
+    }
+
     pub fn text_width(&self, text: &[u8]) -> i32 {
         text.iter().map(|byte| self.advance(*byte)).sum()
     }

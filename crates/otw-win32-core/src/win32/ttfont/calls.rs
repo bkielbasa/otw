@@ -597,7 +597,7 @@ fn bitmap_char_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
         Some(byte) => face.advance(byte),
         None => match linked.binary_search_by_key(&code, |&(c, _)| c) {
             Ok(k) => advances.get(linked[k].1).copied().unwrap_or(0),
-            Err(_) => face.advance(gdi::mixed::DEFAULT_BYTE),
+            Err(_) => face.default_advance(),
         },
     };
     let out: Vec<u8> = (first..=last).flat_map(|code| width(code).to_le_bytes()).collect();

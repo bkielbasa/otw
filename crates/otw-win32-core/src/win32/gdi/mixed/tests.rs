@@ -116,7 +116,7 @@ fn a_line_keeps_the_face_for_what_it_has_and_links_the_rest_character_by_charact
     let units: Vec<u16> = "Żółw ąę 😀 漢字".encode_utf16().collect();
     let mixed = layout(&ctx, face, &lf, 0, &units);
     let family = |p: &Piece| match p {
-        Piece::Bitmap(_) => "bitmap".to_string(),
+        Piece::Bitmap(_) | Piece::Default => "bitmap".to_string(),
         Piece::Outline { font, .. } => mixed.fonts[*font].face.family.clone(),
         Piece::Nothing => "nothing".to_string(),
     };

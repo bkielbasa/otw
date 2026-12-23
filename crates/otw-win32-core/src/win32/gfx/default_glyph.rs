@@ -1,6 +1,7 @@
 //! The bitmap faces' default character (#1395): the glyph GDI draws a
-//! character a raster font lacks as (`gdi::mixed::DEFAULT_BYTE`, 0x81),
-//! at Windows' width and ink box for each cell height, drawn OTW's own
+//! character a raster font lacks as (`FontFace::default_glyph`, a slot of
+//! its own: the bytes 0x81, 0x8D, 0x8F, 0x90 and 0x9D draw nothing at its
+//! width, #1513), at Windows' width and ink box for each cell height, drawn OTW's own
 //! way: the ink box filled.
 //!
 //! Measured on Windows (scripts/windows-oracle/raster1290.c round
@@ -88,27 +89,43 @@ pub fn filled(ink: Ink, height: i32, bold: bool) -> Glyph {
     Glyph { advance, stride, bits }
 }
 
+/// The bytes of Windows-1252 left undefined: TextOutA of one in a
+/// raster font draws nothing, at the default character's width (raster1290.c
+/// round def1395, #1513).
+pub const UNDEFINED: [u8; 5] = [0x81, 0x8D, 0x8F, 0x90, 0x9D];
+
 /// Give `face` (as the font file has it) Windows' default character:
-/// its 0x81 (and the System font's bytes it lacks, the other faces'
-/// 0x95) the filled ink box.
+/// kept as the glyph after its symbols (`FontFace::default_glyph`), the
+/// System font's bytes it lacks and the other faces' 0x95 the filled ink
+/// box too; the five undefined bytes (`UNDEFINED`) blank at its width.
 pub fn draw_default(face: &mut FontFace) {
     let put = |face: &mut FontFace, byte: u8, glyph: &Glyph| {
         if let Some(slot) = face.glyphs.get_mut(usize::from(byte - 32)) {
             *slot = glyph.clone();
         }
     };
-    if face.system {
-        let glyph = filled(SYSTEM, face.height, false);
-        for byte in [0x81].into_iter().chain(SYSTEM_LACKS) {
-            put(face, byte, &glyph);
-        }
-        return;
+    let ink = default_ink(face.height);
+    let default = if face.system {
+        filled(SYSTEM, face.height, false)
+    } else if let Some(ink) = ink {
+        filled(ink, face.height, face.bold)
+    } else {
+        face.glyph(0x81).clone()
+    };
+    let blank = Glyph { advance: default.advance, stride: default.stride, bits: vec![0u8; default.bits.len()] };
+    for byte in UNDEFINED {
+        put(face, byte, &blank);
     }
-    let Some(ink) = default_ink(face.height) else { return };
-    let glyph = filled(ink, face.height, face.bold);
-    put(face, 0x81, &glyph);
-    let bullet = if face.height == 11 { filled(BULLET_11, face.height, face.bold) } else { glyph };
-    put(face, 0x95, &bullet);
+    if face.system {
+        for byte in SYSTEM_LACKS {
+            put(face, byte, &default);
+        }
+    } else if ink.is_some() {
+        let bullet = if face.height == 11 { filled(BULLET_11, face.height, face.bold) } else { default.clone() };
+        put(face, 0x95, &bullet);
+    }
+    debug_assert_eq!(face.glyphs.len(), 224 + crate::win32::unicode::SYMBOLS.len());
+    face.glyphs.push(default);
 }
 
 #[cfg(test)]

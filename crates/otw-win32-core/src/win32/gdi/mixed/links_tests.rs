@@ -358,8 +358,9 @@ fn drawn_wide(ctx: &ApiContext, memory: &mut Reads, face: &str, height: i32, tex
 
 /// TextOutW and ExtTextOutW draw a line GDI does not link with the face's
 /// default character for each character it lacks: "Ab αβγ cd" in System
-/// is the pixels of "Ab \x81\x81\x81 cd" (Windows: the cells D, the
-/// default character's pixels); ETO_IGNORELANGUAGE does so to a line it
+/// is the pixels of "Ab \x80\x80\x80 cd" (Windows: the cells D, the
+/// default character's pixels; the System font's 0x80, for its 0x81 draws
+/// nothing, #1513); ETO_IGNORELANGUAGE does so to a line it
 /// would link ("Ab 漢字 cd"), and lpDx places the default characters;
 /// without it that line links, and "Ab α 漢 cd" links its alpha too.
 #[test]
@@ -369,7 +370,7 @@ fn an_unlinked_line_is_drawn_with_the_default_character() {
         return;
     }
     let (ctx, mut memory) = setup();
-    let default = drawn_bytes(&ctx, &mut memory, "System", 0, b"Ab \x81\x81\x81 cd", None);
+    let default = drawn_bytes(&ctx, &mut memory, "System", 0, b"Ab \x80\x80\x80 cd", None);
     assert_eq!(drawn_wide(&ctx, &mut memory, "System", 0, "Ab \u{3B1}\u{3B2}\u{3B3} cd", 0, None), default);
     let (dc, bits) = dc_with(&ctx, &mut memory, "System", 0);
     let n = put(&mut memory, "Ab \u{3B1}\u{3B2}\u{3B3} cd");
@@ -377,11 +378,11 @@ fn an_unlinked_line_is_drawn_with_the_default_character() {
     assert_eq!(ink(&mut memory, bits), default);
 
     let cjk = "Ab \u{6F22}\u{5B57} cd";
-    let both = drawn_bytes(&ctx, &mut memory, "System", 0, b"Ab \x81\x81 cd", None);
+    let both = drawn_bytes(&ctx, &mut memory, "System", 0, b"Ab \x80\x80 cd", None);
     assert_eq!(drawn_wide(&ctx, &mut memory, "System", 0, cjk, lpk::ETO_IGNORELANGUAGE, None), both);
     assert_ne!(drawn_wide(&ctx, &mut memory, "System", 0, cjk, 0, None), both);
     let dx = [9, 9, 5, 12, 12, 5, 9, 9];
-    assert_eq!(drawn_wide(&ctx, &mut memory, "System", 0, cjk, lpk::ETO_IGNORELANGUAGE, Some(&dx)), drawn_bytes(&ctx, &mut memory, "System", 0, b"Ab \x81\x81 cd", Some(&dx)));
+    assert_eq!(drawn_wide(&ctx, &mut memory, "System", 0, cjk, lpk::ETO_IGNORELANGUAGE, Some(&dx)), drawn_bytes(&ctx, &mut memory, "System", 0, b"Ab \x80\x80 cd", Some(&dx)));
 
     let (dc, _) = dc_with(&ctx, &mut memory, "System", 0);
     let default_width = char_widths(&ctx, &mut memory, dc, "\u{3B1}")[0];
@@ -390,6 +391,42 @@ fn an_unlinked_line_is_drawn_with_the_default_character() {
     assert_ne!(exex[3] - exex[2], default_width, "the alpha linked");
     let (exex, _) = extents(&ctx, &mut memory, dc, "Ab \u{3B1}\u{FFFD} cd");
     assert_eq!((exex[3] - exex[2], exex[4] - exex[3]), (4, 4));
+}
+
+/// The five bytes Windows-1252 leaves undefined (0x81, 0x8D, 0x8F, 0x90,
+/// 0x9D) draw nothing in a raster font, at the default character's
+/// width, whichever A call draws them (TextOutA, ExtTextOutA with and
+/// without lpDx), while a character the face lacks is drawn as the
+/// default glyph (#1513; raster1290.c round def1395: TextOutA of them
+/// draws nothing, the default width).
+#[test]
+fn the_undefined_bytes_draw_nothing_at_the_default_width() {
+    if crate::win32::fonts::db().family_index(FIRST).is_none() {
+        eprintln!("skipping: no DejaVu Sans");
+        return;
+    }
+    let (ctx, mut memory) = setup();
+    let mut checked = 0;
+    for (face, height) in [("System", 0), ("MS Sans Serif", 0), ("MS Sans Serif", -11), ("MS Serif", 0), ("Courier", 0), ("Fixedsys", 0), ("Small Fonts", 0)] {
+        let blank = drawn_bytes(&ctx, &mut memory, face, height, b"", None);
+        let (dc, _) = dc_with(&ctx, &mut memory, face, height);
+        let default_width = char_widths(&ctx, &mut memory, dc, "\u{3B1}")[0];
+        let lacking = drawn_wide(&ctx, &mut memory, face, height, "\u{3B1}", 0, None);
+        for byte in [0x81u8, 0x8D, 0x8F, 0x90, 0x9D] {
+            let at = format!("{face} h {height} {byte:#x}");
+            assert_eq!(drawn_bytes(&ctx, &mut memory, face, height, &[byte], None), blank, "{at}");
+            assert_eq!(drawn_bytes(&ctx, &mut memory, face, height, &[byte], Some(&[7])), blank, "{at}");
+            let widths = char_widths(&ctx, &mut memory, dc, &char::from(byte).to_string());
+            assert_eq!(widths, [default_width], "{at}");
+            let (a, _) = extents(&ctx, &mut memory, dc, "aa");
+            memory.write_bytes(0xA00, &[b'a', byte, b'a']);
+            assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[dc, 0xA00, 3, 0xB00]), 1);
+            assert_eq!(words(&mut memory, 0xB00, 1)[0] as i32, a[1] + default_width, "{at}");
+            checked += 1;
+        }
+        assert_ne!(lacking, blank, "{face}: a lacking character is drawn");
+    }
+    assert_eq!(checked, 35);
 }
 
 /// Where Windows links whatever the line: DrawTextW (USER's) of

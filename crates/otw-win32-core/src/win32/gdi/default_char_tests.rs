@@ -40,6 +40,8 @@ struct Line {
     /// Ink boxes: of 0x95 and of U+03B1 drawn alone.
     x95: Option<[i32; 4]>,
     alpha: Option<[i32; 4]>,
+    /// The ink box of TextOutA of 0x81 alone.
+    x81: Option<[i32; 4]>,
     /// Bytes 0x7F to 0xA0: drawn as the default character.
     same: Vec<bool>,
 }
@@ -79,6 +81,7 @@ fn lines() -> Vec<Line> {
                 cww: after(&words, "cww"),
                 x95: ink_after(&words, "x95"),
                 alpha: ink_after(&words, "wa"),
+                x81: ink_after(&words, "x81"),
                 same: words[words.iter().position(|w| *w == "same").unwrap() + 1].chars().map(|c| c == 'D').collect(),
             }
         })
@@ -199,13 +202,13 @@ fn a_lacking_character_has_windows_default_width_and_ink() {
         }
         let at = format!("{} wt {} h {}", line.face, line.weight, line.height);
         assert_eq!([0x3B1, 0x2022].map(|u| char_width(&ctx, &mut memory, dc, u)), [line.cww[3], line.cww[1]], "{at}");
-        assert_eq!(ink_box(face, mixed::DEFAULT_BYTE), line.alpha, "{at}");
+        assert_eq!(ink_box(&face.as_default(), mixed::DEFAULT_BYTE), line.alpha, "{at}");
         assert_eq!(ink_box(face, 0x95), line.x95, "{at}");
         if line.face == "System" {
             for (k, &same) in line.same.iter().enumerate() {
                 let byte = 0x7F + k as u8;
                 if same {
-                    let (a, b) = (face.glyph(byte), face.glyph(mixed::DEFAULT_BYTE));
+                    let (a, b) = (face.glyph(byte), face.default_glyph());
                     assert_eq!((a.advance, &a.bits), (b.advance, &b.bits), "{at} {byte:#x}");
                 }
             }
@@ -249,4 +252,42 @@ fn hfont1270s_lacking_characters_are_the_default_width() {
         checked += 1;
     }
     assert_eq!(checked, 35);
+}
+
+/// TextOutA of the five bytes Windows-1252 leaves undefined (0x81, 0x8D,
+/// 0x8F, 0x90, 0x9D) draws nothing in every raster family but Terminal
+/// (OEM, they are its characters), at the default character's width
+/// (round def1395's `x81` ink box and GetCharWidth32W of U+03B1); MS Sans
+/// Serif's `same` bytes (those drawn as its 0x81) are those five, and
+/// OTW's default glyph is not any byte's (#1513): it draws as the default
+/// where `a_lacking_character_has_windows_default_width_and_ink` has it.
+#[test]
+fn the_five_undefined_bytes_draw_nothing_at_the_default_width() {
+    let (ctx, mut memory) = setup();
+    let mut checked = 0;
+    for line in lines().into_iter().filter(|l| l.face != "Terminal") {
+        let dc = dc_with(&ctx, &mut memory, &line.face, line.height, line.weight);
+        let face = face_of(&ctx, dc);
+        if face.height != line.cell {
+            continue;
+        }
+        let at = format!("{} wt {} h {}", line.face, line.weight, line.height);
+        assert_eq!(line.x81, None, "{at}: Windows draws nothing");
+        // (OTW's Courier and Fixedsys are not Windows' widths.)
+        if !(matches!(line.face.as_str(), "MS Sans Serif" | "System") || matches!(line.face.as_str(), "MS Serif" | "Small Fonts") && line.cell == 11) {
+            continue;
+        }
+        for byte in gfx::default_glyph::UNDEFINED {
+            assert_eq!(ink_box(face, byte), None, "{at} {byte:#x}");
+            assert_eq!(face.advance(byte), line.cww[3], "{at} {byte:#x}");
+            assert_eq!(char_width(&ctx, &mut memory, dc, u32::from(crate::win32::unicode::ansi_to_wide(&[byte])[0])), line.cww[3], "{at} {byte:#x}");
+        }
+        assert_eq!(face.default_glyph().advance, line.cww[3], "{at}");
+        if line.face == "MS Sans Serif" {
+            let drawn: Vec<u8> = (0x7F..=0xA0u8).enumerate().filter(|&(k, _)| line.same[k]).map(|(_, b)| b).collect();
+            assert_eq!(drawn, gfx::default_glyph::UNDEFINED, "{at}");
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 75);
 }

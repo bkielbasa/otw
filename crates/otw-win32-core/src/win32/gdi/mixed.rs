@@ -164,6 +164,9 @@ pub fn bitmap_glyph_char(font: &LogFont, glyph: u16) -> Option<u16> {
     let byte = u8::try_from(glyph).ok()?;
     let lacks = byte < bitmap_first(font) || byte > bitmap_last(font) || (!bitmap_oem(font) && matches!(byte, 0x81 | 0x8D | 0x8F | 0x90 | 0x9D));
     let byte = if lacks { bitmap_default(font) as u8 } else { byte };
+    // (MS Sans Serif's default glyph is drawn as its 0x95, the same
+    // pixels: its byte 0x81 draws nothing, #1513.)
+    let byte = if byte == DEFAULT_BYTE && !bitmap_oem(font) { 0x95 } else { byte };
     unicode::ansi_to_wide(&[byte]).first().copied()
 }
 
@@ -187,7 +190,9 @@ pub fn lacks(units: &[u16]) -> bool {
 /// the 13 pixel face and 4 in the System font's, as Windows' MS Sans
 /// Serif and System draw theirs (raster1290.c, #1290; Windows' MS Sans
 /// Serif's is its 0x81, System's, Courier's, MS Serif's and Fixedsys'
-/// their 0x80).
+/// their 0x80). The byte the glyph is drawn at in `FontFace::as_default`;
+/// in the face itself it is `FontFace::default_glyph`, the byte 0x81
+/// drawing nothing as on Windows (#1513).
 pub const DEFAULT_BYTE: u8 = 0x81;
 
 /// Whether TextOutW, ExtTextOutW (with `options`) and the text extents
@@ -220,10 +225,17 @@ pub fn gdi_links(lf: &LogFont, units: &[u16], options: u32) -> bool {
 pub fn layout_unlinked(face: &FontFace, char_extra: i32, units: &[u16]) -> Mixed {
     let mut mixed = Mixed { fonts: Vec::new(), pieces: Vec::new(), starts: Vec::new(), advances: Vec::new(), units: units.len(), shaped: None, rises: Vec::new() };
     for (start, code) in fontlink::code_points(units) {
-        let byte = bitmap_byte(code).unwrap_or(DEFAULT_BYTE);
         mixed.starts.push(start);
-        mixed.pieces.push(Piece::Bitmap(byte));
-        mixed.advances.push(face.advance(byte) + char_extra);
+        match bitmap_byte(code) {
+            Some(byte) => {
+                mixed.pieces.push(Piece::Bitmap(byte));
+                mixed.advances.push(face.advance(byte) + char_extra);
+            }
+            None => {
+                mixed.pieces.push(Piece::Default);
+                mixed.advances.push(face.default_glyph().advance + char_extra);
+            }
+        }
     }
     mixed
 }
@@ -233,6 +245,10 @@ pub fn layout_unlinked(face: &FontFace, char_extra: i32, units: &[u16]) -> Mixed
 pub enum Piece {
     /// The bitmap face's glyph of this byte.
     Bitmap(u8),
+    /// The bitmap face's default glyph (`FontFace::default_glyph`), what a
+    /// character it lacks is drawn as: not any byte's, for the bytes
+    /// Windows leaves undefined draw nothing (#1513).
+    Default,
     /// A TrueType glyph: of `Mixed::fonts[font]`.
     Outline { font: usize, glyph: u16 },
     /// Nothing (a joiner or selector no font draws).
@@ -580,11 +596,15 @@ pub fn draw(target: &mut Target<'_>, face: &FontFace, mixed: &Mixed, x: i32, y: 
     let mut pen = x;
     // ETO_PDY: the pen moved up after a piece (`Mixed::rises`).
     let mut lift = 0;
+    let mut as_default = None;
     for (k, (piece, &step)) in mixed.pieces.iter().zip(steps).enumerate() {
         let (y, baseline) = (y - lift, (y - lift + face.ascent) as f32);
         match *piece {
             Piece::Bitmap(byte) => {
                 gfx::draw_text(target, face, pen, y, &[byte], color, false);
+            }
+            Piece::Default => {
+                gfx::draw_text(target, as_default.get_or_insert_with(|| face.as_default()), pen, y, &[DEFAULT_BYTE], color, false);
             }
             Piece::Outline { font, glyph } => {
                 // A shaped glyph's GOFFSET moves it (dv up).
@@ -813,6 +833,7 @@ fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y):
 fn last_advance(mixed: &Mixed, face: &FontFace) -> i32 {
     match mixed.pieces.last() {
         Some(Piece::Bitmap(byte)) => face.advance(*byte),
+        Some(Piece::Default) => face.default_glyph().advance,
         Some(_) => mixed.advances.last().copied().unwrap_or(0),
         None => 0,
     }
