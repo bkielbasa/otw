@@ -354,7 +354,7 @@ mod tests {
             class: CLASS_HUB,
             subclass: 0,
             protocol: 1,
-            endpoints: vec![Endpoint { address: 0x81, attributes: 3, max_packet: 1, interval: 12 }],
+            endpoints: vec![Endpoint { address: 0x81, attributes: 3, max_packet: 1, interval: 12, ..Default::default() }],
             hid_report_length: None,
         }
     }

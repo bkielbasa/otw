@@ -3,7 +3,11 @@
 # QEMU with UEFI, as a real machine would. The kernel logs to the serial port
 # (VM_SERIAL).
 # Settings: ARCH (this machine's by default: x86_64 or aarch64), OS_IMAGE, VM_CPUS (8), VM_MEMORY (8G),
-# VM_DISK (nvme; sata; usb: a USB stick on xHCI, the only disk), VM_DISPLAY (cocoa on macOS, gtk on Linux; none),
+# VM_DISK (nvme; sata; usb: a USB stick on xHCI, the only disk; uas: that stick,
+# which the firmware starts from (OVMF's USB disk driver speaks bulk-only and
+# CBI only), and VM_UAS, an image, as a UAS disk beside it: SuperSpeed, with
+# streams, or with VM_UAS_SPEED=high on a second xHCI without USB 3 ports),
+# VM_DISPLAY (cocoa on macOS, gtk on Linux; none),
 # VM_NIC (virtio-net-pci; e1000, e1000e, igb), VM_MONITOR, VM_QMP, VM_SERIAL,
 # VM_DISK2 (VM_DISK2_FORMAT, raw by default), VM_HOSTFWD, VM_GUESTFWD (an
 # address in the NAT served from the host, e.g.
@@ -50,6 +54,14 @@ if [[ -z "$display" ]]; then
 fi
 display_args=(-display "$display")
 args=()
+# VM_DISK=uas: the stick the firmware starts from, and the UAS disk.
+uas_args=()
+if [[ "${VM_DISK:-nvme}" == uas ]]; then
+  uas_bus=xhci
+  [[ "${VM_UAS_SPEED:-super}" == high ]] && uas_bus=xhci2 && uas_args+=(-device qemu-xhci,id=xhci2,p3=0)
+  uas_args+=(-drive "file=${VM_UAS:?VM_DISK=uas needs VM_UAS, an image for the UAS disk},if=none,id=uasdisk,format=raw"
+             -device "usb-uas,id=uas,bus=$uas_bus.0" -device scsi-hd,bus=uas.0,scsi-id=0,lun=0,drive=uasdisk)
+fi
 
 case "$ARCH" in
   x86_64)
@@ -87,6 +99,7 @@ case "$ARCH" in
     case "${VM_DISK:-nvme}" in
       sata) disk_args=(-device ide-hd,drive=disk,bus=ide.0,bootindex=0) ;;
       usb) disk_args=(-device qemu-xhci,id=xhci -device usb-storage,drive=disk,bus=xhci.0,bootindex=0) ;;
+      uas) disk_args=(-device qemu-xhci,id=xhci -device usb-storage,drive=disk,bus=xhci.0,bootindex=0 "${uas_args[@]}") ;;
       *) disk_args=(-device nvme,drive=disk,serial=OTW0001,bootindex=0) ;;
     esac
     if [[ "$(uname -m)" == x86_64 && -r /dev/kvm && -w /dev/kvm ]]; then
@@ -161,6 +174,7 @@ os.chmod(dst, 0o644)' "$AAVMF_VARS" "$VARS"
     case "${VM_DISK:-nvme}" in
       sata) disk_args=(-device ich9-ahci,id=ahci -device ide-hd,drive=disk,bus=ahci.0,bootindex=0) ;;
       usb) disk_args=(-device qemu-xhci,id=xhci -device usb-storage,drive=disk,bus=xhci.0,bootindex=0) ;;
+      uas) disk_args=(-device qemu-xhci,id=xhci -device usb-storage,drive=disk,bus=xhci.0,bootindex=0 "${uas_args[@]}") ;;
       *) disk_args=(-device nvme,drive=disk,serial=OTW0001,bootindex=0) ;;
     esac
     if [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]]; then
@@ -243,7 +257,7 @@ fi
 # QMP's input-send-event can name.
 if [[ -n "$usb_spec" ]]; then
   # (VM_DISK=usb has made the controller already.)
-  [[ "${VM_DISK:-nvme}" == usb ]] || args+=(-device qemu-xhci,id=xhci)
+  [[ "${VM_DISK:-nvme}" == usb || "${VM_DISK:-nvme}" == uas ]] || args+=(-device qemu-xhci,id=xhci)
   IFS=, read -ra usb_devices <<< "$usb_spec"
   for device in ${usb_devices[@]+"${usb_devices[@]}"}; do
     if [[ "$device" == *@* ]]; then

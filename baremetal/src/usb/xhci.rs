@@ -105,26 +105,32 @@ impl Drop for Page {
 
 unsafe impl Send for Page {}
 
-/// The most a bulk transfer on request moves (`Xhci::bulk`): one TRB's
-/// worth.
+/// The most a bulk transfer on request moves below SuperSpeed
+/// (`Xhci::bulk`): one TRB's worth.
 const BIG: usize = 64 * 1024;
+/// The most one moves at SuperSpeed: chained TRBs of 64 KiB each (Linux
+/// gives USB 3 disks up to 1 MiB a command, drivers/usb/storage/
+/// scsiglue.c; this is a quarter of that).
+const SUPER_BIG: usize = 256 * 1024;
+/// The most TRBs one transfer takes (`SUPER_BIG`, aligned to 64 KiB).
+const MAX_PIECES: usize = SUPER_BIG / BIG;
 
-/// Memory for a transfer of up to `BIG` bytes: zeroed, and aligned to its
-/// size, so it does not cross the 64 KiB boundaries a TRB's buffer must
-/// not cross.
+/// Memory for a transfer of more than a page: zeroed, aligned to 64 KiB
+/// (its pieces then are whole TRBs).
 struct Big {
     pointer: *mut u8,
+    size: usize,
 }
 
 impl Big {
-    fn layout() -> core::alloc::Layout {
-        core::alloc::Layout::from_size_align(BIG, BIG).unwrap()
+    fn layout(size: usize) -> core::alloc::Layout {
+        core::alloc::Layout::from_size_align(size, BIG).unwrap()
     }
 
-    fn new() -> Self {
-        let pointer = unsafe { alloc::alloc::alloc_zeroed(Self::layout()) };
+    fn new(size: usize) -> Self {
+        let pointer = unsafe { alloc::alloc::alloc_zeroed(Self::layout(size)) };
         assert!(!pointer.is_null(), "out of memory for USB");
-        Self { pointer }
+        Self { pointer, size }
     }
 
     fn address(&self) -> u64 {
@@ -134,7 +140,27 @@ impl Big {
 
 impl Drop for Big {
     fn drop(&mut self) {
-        unsafe { alloc::alloc::dealloc(self.pointer, Self::layout()) };
+        unsafe { alloc::alloc::dealloc(self.pointer, Self::layout(self.size)) };
+    }
+}
+
+/// A transfer submitted on an endpoint read or written on request: its
+/// TRBs (address, offset in the transfer, length), and how it ended once
+/// its event came (bytes moved, or the completion code).
+struct Queued {
+    stream: u16,
+    pieces: [(u64, usize, usize); MAX_PIECES],
+    count: usize,
+    length: usize,
+    done: Option<Result<usize, u8>>,
+}
+
+impl Queued {
+    /// The event for `trb` with `code` and `remaining`, if it is one of
+    /// this transfer's: how it ended.
+    fn ended(&self, trb: u64, code: u8, remaining: u32) -> Option<Result<usize, u8>> {
+        let &(_, offset, length) = self.pieces[..self.count].iter().find(|piece| piece.0 == trb)?;
+        Some(if code == trb::SUCCESS || code == trb::SHORT_PACKET { Ok((offset + length.saturating_sub(remaining as usize)).min(self.length)) } else { Err(code) })
     }
 }
 
@@ -193,6 +219,52 @@ struct Pipe {
     /// Nothing went over it since the controller last reset it (its data
     /// toggle is at its start).
     fresh: bool,
+    /// A bulk endpoint with streams: its stream context array, and each
+    /// stream's ring (stream 1 first); `ring` is then not used.
+    stream_array: Option<Page>,
+    streams: Vec<(Page, ProducerRing)>,
+    /// What was submitted on it and not yet collected (on request).
+    queued: Option<Queued>,
+}
+
+/// Streams opened on a bulk endpoint that has them: MaxPStreams 1, an
+/// array of 4 (the first is not a stream), streams 1 to 3.
+const MAX_STREAMS: u8 = 1;
+const STREAMS: usize = 3;
+
+impl Pipe {
+    /// The ring of `stream` (0: its one ring, on an endpoint without).
+    fn ring_of(&mut self, stream: u16) -> Option<(&mut Page, &mut ProducerRing)> {
+        if stream == 0 {
+            return match self.stream_array {
+                None => Some((&mut self.ring_page, &mut self.ring)),
+                Some(_) => None,
+            };
+        }
+        self.streams.get_mut(stream as usize - 1).map(|(page, ring)| (page, ring))
+    }
+
+    /// Where each stream's next transfer goes, in the stream context
+    /// array (before the endpoint is added again).
+    fn write_stream_array(&self) {
+        let Some(array) = &self.stream_array else { return };
+        array.zero();
+        for (index, (page, ring)) in self.streams.iter().enumerate() {
+            for (word, value) in context::stream_context(ring.dequeue_pointer(page.address())).iter().enumerate() {
+                array.write32((index + 1) * 16 + word * 4, *value);
+            }
+        }
+    }
+
+    /// Each stream's next place (stream, dequeue pointer), for Set TR
+    /// Dequeue after a halt (no allocation).
+    fn stream_places(&self) -> [(u16, u64); STREAMS] {
+        let mut places = [(0, 0); STREAMS];
+        for (index, (page, ring)) in self.streams.iter().enumerate().take(STREAMS) {
+            places[index] = (index as u16 + 1, ring.dequeue_pointer(page.address()));
+        }
+        places
+    }
 }
 
 struct Device {
@@ -228,6 +300,8 @@ pub struct Xhci {
     doorbells: u64,
     /// Contexts are 32 bytes, or 64.
     context_size: usize,
+    /// Its largest stream context array, as MaxPStreams (0: no streams).
+    max_psa: u8,
     max_slots: u8,
     ports: u8,
     dcbaa: Page,
@@ -351,6 +425,8 @@ impl Xhci {
         let ports = (structural1 >> 24) as u8;
         let scratchpads = ((structural2 >> 21) & 0x1F) << 5 | (structural2 >> 27) & 0x1F;
         let context_size = if capabilities1 & (1 << 2) != 0 { 64 } else { 32 };
+        // The largest stream context array it takes (2^(n+1); 0: none).
+        let max_psa = ((capabilities1 >> 12) & 0xF) as u8;
         let op = base + capability_length as u64;
         let doorbells = base + (read32(base + 0x14) & !3) as u64;
         let runtime = base + (read32(base + 0x18) & !0x1F) as u64;
@@ -438,6 +514,7 @@ impl Xhci {
             runtime,
             doorbells,
             context_size,
+            max_psa,
             max_slots,
             ports,
             dcbaa,
@@ -575,8 +652,14 @@ impl Xhci {
         Some(Event::decode(&trb))
     }
 
-    /// An event nobody waits for (dropped once the kernel has stopped).
+    /// An event nobody waits for (dropped once the kernel has stopped),
+    /// or the end of a transfer submitted on request (kept for `collect`).
     fn dispatch(&mut self, event: Event) {
+        if let Event::Transfer { trb, code, remaining, slot, dci } = event {
+            if self.record(slot, dci, trb, code, remaining) {
+                return;
+            }
+        }
         if kernel_stopped() {
             return;
         }
@@ -588,6 +671,20 @@ impl Xhci {
             }
             Event::Transfer { trb, code, remaining, slot, dci } if dci > 1 => self.transfer_done(slot, dci, trb, code, remaining),
             _ => {}
+        }
+    }
+
+    /// A transfer submitted on request ended (`trb` is one of its): noted.
+    fn record(&mut self, slot: u8, dci: u8, trb: u64, code: u8, remaining: u32) -> bool {
+        let Some(queued) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).and_then(|d| d.pipes.iter_mut().find(|p| p.dci == dci)).and_then(|p| p.queued.as_mut()) else {
+            return false;
+        };
+        match queued.ended(trb, code, remaining) {
+            Some(done) if queued.done.is_none() => {
+                queued.done = Some(done);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -730,6 +827,15 @@ impl Xhci {
         } else {
             let pipe = device.pipes.iter_mut().find(|p| p.dci == dci).ok_or(UsbError::Gone)?;
             pipe.fresh = true;
+            pipe.queued = None;
+            if pipe.stream_array.is_some() {
+                // Each stream past what it had.
+                let places = pipe.stream_places();
+                for (stream, dequeue) in places.into_iter().filter(|&(stream, _)| stream != 0) {
+                    self.command(Trb::set_tr_dequeue_stream(dequeue, slot, dci, stream))?;
+                }
+                return Ok(());
+            }
             pipe.ring.dequeue_pointer(pipe.ring_page.address())
         };
         self.command(Trb::set_tr_dequeue(dequeue, slot, dci)).map(|_| ())
@@ -1066,17 +1172,38 @@ impl Xhci {
             (_, true) => context::EP_BULK_IN,
             (_, false) => context::EP_BULK_OUT,
         };
+        let bulk = endpoint.transfer_type() == descriptor::BULK;
+        let superspeed = speed >= context::SUPER_SPEED;
         // High speed interrupt endpoints may move up to 3 packets each
-        // interval.
-        let burst = if speed == context::HIGH_SPEED && interrupt { ((endpoint.max_packet >> 11) & 3) as u8 } else { 0 };
+        // interval; SuperSpeed bulk ones a burst of up to 16 packets (their
+        // companion descriptor says).
+        let burst = match () {
+            _ if speed == context::HIGH_SPEED && interrupt => ((endpoint.max_packet >> 11) & 3) as u8,
+            _ if superspeed && bulk => endpoint.burst,
+            _ => 0,
+        };
+        // Streams, where the endpoint and the controller have them (a UAS
+        // disk's status and data pipes).
+        let streaming = superspeed && bulk && endpoint.streams > 0 && self.max_psa >= MAX_STREAMS;
+        let (stream_array, streams) = if streaming {
+            let count = STREAMS.min(1 << endpoint.streams);
+            debug_assert!(count < context::stream_array_entries(MAX_STREAMS));
+            (Some(Page::new()), (0..count).map(|_| (Page::new(), ProducerRing::new())).collect())
+        } else {
+            (None, Vec::new())
+        };
         let context = EndpointContext {
             kind,
             max_packet,
             max_burst: burst,
             interval: if interrupt { context::interrupt_interval(speed, endpoint.interval) } else { 0 },
-            dequeue: ring.dequeue_pointer(ring_page.address()),
-            average_trb_length: if endpoint.transfer_type() == descriptor::BULK { 3 * 1024 } else { max_packet },
+            dequeue: match &stream_array {
+                Some(array) => array.address(),
+                None => ring.dequeue_pointer(ring_page.address()),
+            },
+            average_trb_length: if bulk { 3 * 1024 } else { max_packet },
             max_esit_payload: if interrupt { max_packet as u32 * (burst as u32 + 1) } else { 0 },
+            max_streams: if streaming { MAX_STREAMS } else { 0 },
         };
         let words = context.words();
         // A bulk transfer going in may span packets (it ends at a short
@@ -1096,7 +1223,11 @@ impl Xhci {
             big: None,
             context,
             fresh: true,
+            stream_array,
+            streams,
+            queued: None,
         };
+        pipe.write_stream_array();
         (pipe, words)
     }
 
@@ -1147,46 +1278,97 @@ impl Xhci {
     /// endpoint read on request. How many bytes moved (in: fewer when the
     /// device ended with a short packet).
     fn bulk(&mut self, slot: u8, address: u8, data: &[u8], into: &mut [u8], timeout_us: u64) -> Result<usize, UsbError> {
+        let length = if address & 0x80 != 0 { into.len() } else { data.len() };
+        self.submit(slot, address, 0, data, length)?;
+        self.collect(slot, address, into, timeout_us)
+    }
+
+    /// The most one transfer moves on the device in `slot`.
+    fn max_transfer(&self, slot: u8) -> usize {
+        match self.device(slot) {
+            Some(device) if device.place.speed >= context::SUPER_SPEED => SUPER_BIG,
+            _ => BIG,
+        }
+    }
+
+    /// Start a transfer on the device's endpoint `address` (stream
+    /// `stream`, or 0): `data` out, or up to `length` bytes in on an
+    /// endpoint read on request; not waited for (`collect`). One at a time
+    /// on each endpoint. Past a page it goes through the pipe's big buffer
+    /// in chained TRBs (made the first time: never once the kernel has
+    /// stopped, whose transfers are a page at most).
+    fn submit(&mut self, slot: u8, address: u8, stream: u16, data: &[u8], length: usize) -> Result<(), UsbError> {
         let data_in = address & 0x80 != 0;
-        let length = if data_in { into.len() } else { data.len() };
+        let length = if data_in { length } else { data.len() };
+        let most = self.max_transfer(slot);
         let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
         let pipe = device.pipes.iter_mut().find(|p| p.address == address && (!data_in || p.on_request)).ok_or(UsbError::Unsupported)?;
-        if length > BIG {
+        if length > most || pipe.queued.is_some() {
             return Err(UsbError::Unsupported);
         }
-        let dci = pipe.dci;
         let (pointer, physical) = if length <= PAGE {
             (pipe.buffer.pointer, pipe.buffer.address())
         } else {
-            let big = pipe.big.get_or_insert_with(Big::new);
+            let big = pipe.big.get_or_insert_with(|| Big::new(most));
             (big.pointer, big.address())
         };
         if !data_in {
-            // SAFETY: the buffer holds `length` bytes (a page, or `BIG`).
+            // SAFETY: the buffer holds `length` bytes (a page, or `most`).
             unsafe { core::ptr::copy_nonoverlapping(data.as_ptr(), pointer, length) };
         }
-        let at = pipe.ring.push(&mut pipe.ring_page, Trb::normal(physical, length as u32));
+        let max_packet = pipe.context.max_packet as usize;
+        let dci = pipe.dci;
+        let (ring_page, ring) = pipe.ring_of(stream).ok_or(UsbError::Unsupported)?;
+        let mut queued = Queued { stream, pieces: [(0, 0, 0); MAX_PIECES], count: 0, length, done: None };
+        if length <= trb::TRB_MOST as usize && physical % trb::TRB_MOST + length as u64 <= trb::TRB_MOST {
+            // One TRB (an empty transfer too).
+            queued.pieces[0] = (ring.push(ring_page, Trb::normal(physical, length as u32)), 0, length);
+            queued.count = 1;
+        } else {
+            let mut offset = 0;
+            for (at, n, still) in trb::pieces(physical, length, max_packet) {
+                let last = offset + n as usize == length;
+                queued.pieces[queued.count] = (ring.push(ring_page, Trb::normal_piece(at, n, last, still)), offset, n as usize);
+                queued.count += 1;
+                offset += n as usize;
+            }
+        }
+        pipe.queued = Some(queued);
         pipe.fresh = false;
-        self.ring_doorbell(slot, dci);
-        let mut result = None;
+        arch::dma_wmb();
+        write32(self.doorbells + slot as u64 * 4, dci as u32 | (stream as u32) << 16);
+        Ok(())
+    }
+
+    /// Wait (up to `timeout_us`) for the transfer submitted on endpoint
+    /// `address`: how many bytes moved (in: copied to `into`). Other
+    /// events are seen to meanwhile (another endpoint's submitted transfer
+    /// ending is kept for its own `collect`). On a timeout it is still
+    /// there (`cancel` or `clear_halt` take it away).
+    fn collect(&mut self, slot: u8, address: u8, into: &mut [u8], timeout_us: u64) -> Result<usize, UsbError> {
         // A disk answers within a few hundred microseconds or a few
         // milliseconds: looked for more often than a millisecond apart at
         // first (other tasks run meanwhile, if any wait).
         let start = apic::now_us();
         let stopped = kernel_stopped();
         let timeout_us = if stopped { timeout_us.min(STOPPED_TIMEOUT_US) } else { timeout_us };
-        loop {
+        let result = loop {
+            let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
+            let pipe = device.pipes.iter_mut().find(|p| p.address == address && p.queued.is_some()).ok_or(UsbError::Unsupported)?;
+            if let Some(done) = pipe.queued.as_ref().and_then(|q| q.done) {
+                let queued = pipe.queued.take();
+                let pointer = match (&pipe.big, queued.as_ref().map_or(0, |q| q.length)) {
+                    (Some(big), length) if length > PAGE => big.pointer,
+                    _ => pipe.buffer.pointer,
+                };
+                break (done, pipe.dci, pointer);
+            }
             while let Some(event) = self.next_event() {
-                match event {
-                    Event::Transfer { trb, code, remaining, slot: s, dci: d } if s == slot && d == dci && trb == at => {
-                        result = Some(if code == trb::SUCCESS || code == trb::SHORT_PACKET { Ok(length.saturating_sub(remaining as usize)) } else { Err(code) });
-                    }
-                    other => self.dispatch(other),
-                }
+                self.dispatch(event);
             }
             let waited = apic::now_us() - start;
-            if result.is_some() || waited > timeout_us {
-                break;
+            if waited > timeout_us {
+                return Err(UsbError::Timeout);
             }
             if waited < 100 || stopped {
                 core::hint::spin_loop();
@@ -1195,24 +1377,41 @@ impl Xhci {
             } else {
                 sched::sleep_us(1000);
             }
-        }
+        };
         match result {
-            Some(Ok(moved)) => {
-                if data_in {
-                    // SAFETY: as above; `moved` is at most `length`.
+            (Ok(moved), _, pointer) => {
+                if address & 0x80 != 0 {
+                    let moved = moved.min(into.len());
+                    // SAFETY: the buffer the transfer used; `moved` is at
+                    // most its length.
                     unsafe { core::ptr::copy_nonoverlapping(pointer, into.as_mut_ptr(), moved) };
                 }
                 Ok(moved)
             }
-            Some(Err(code)) => {
+            (Err(code), dci, _) => {
                 // The endpoint halted: the controller's side of it back to
                 // running (the device's: `clear_halt`).
                 let _ = self.reset_endpoint(slot, dci);
                 Err(if code == trb::STALL { UsbError::Stall } else { UsbError::Failed(code) })
             }
-            // (The transfer is still there: `clear_halt` takes it away.)
-            None => Err(UsbError::Timeout),
         }
+    }
+
+    /// Give up the transfer submitted on endpoint `address`: the endpoint
+    /// stopped, its ring (or the stream's) moved past it.
+    fn cancel(&mut self, slot: u8, address: u8) {
+        let Some(pipe) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).and_then(|d| d.pipes.iter_mut().find(|p| p.address == address)) else {
+            return;
+        };
+        let Some(queued) = pipe.queued.take() else { return };
+        let dci = pipe.dci;
+        let Some((page, ring)) = pipe.ring_of(queued.stream) else { return };
+        let dequeue = ring.dequeue_pointer(page.address());
+        let _ = self.command(Trb::stop_endpoint(slot, dci));
+        let _ = self.command(match queued.stream {
+            0 => Trb::set_tr_dequeue(dequeue, slot, dci),
+            stream => Trb::set_tr_dequeue_stream(dequeue, slot, dci, stream),
+        });
     }
 
     /// Endpoint `address` back to its start on both sides: the transfer
@@ -1226,11 +1425,17 @@ impl Xhci {
         let dci = pipe.dci;
         if !pipe.fresh {
             // Stopped (refused if it is already), then dropped and added
-            // again, its ring from where the next transfer goes.
-            pipe.context.dequeue = pipe.ring.dequeue_pointer(pipe.ring_page.address());
-            let words = pipe.context.words();
+            // again, its ring (each stream's) from where the next transfer
+            // goes.
             pipe.fresh = true;
+            pipe.queued = None;
             let _ = self.command(Trb::stop_endpoint(slot, dci));
+            let pipe = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).and_then(|d| d.pipes.iter_mut().find(|p| p.address == address)).ok_or(UsbError::Gone)?;
+            match &pipe.stream_array {
+                Some(_) => pipe.write_stream_array(),
+                None => pipe.context.dequeue = pipe.ring.dequeue_pointer(pipe.ring_page.address()),
+            }
+            let words = pipe.context.words();
             self.input_context(slot).ok_or(UsbError::Gone)?.zero();
             self.write_context(slot, 0, &[1 << dci, 1 << dci | 1]);
             self.write_context(slot, 1, &place.words());
@@ -1315,6 +1520,27 @@ impl Control for Requests<'_> {
 
     fn clear_halt(&mut self, endpoint: u8) -> Result<(), UsbError> {
         self.controller.clear_halt(self.slot, endpoint)
+    }
+
+    fn streams(&self, endpoint: u8) -> u16 {
+        let pipe = self.controller.device(self.slot).and_then(|d| d.pipes.iter().find(|p| p.address == endpoint));
+        pipe.map_or(0, |p| p.streams.len() as u16)
+    }
+
+    fn submit(&mut self, endpoint: u8, stream: u16, data: &[u8], length: usize) -> Result<(), UsbError> {
+        self.controller.submit(self.slot, endpoint, stream, data, length)
+    }
+
+    fn collect(&mut self, endpoint: u8, into: &mut [u8], timeout_ms: u32) -> Result<usize, UsbError> {
+        self.controller.collect(self.slot, endpoint, into, timeout_ms as u64 * 1000)
+    }
+
+    fn cancel(&mut self, endpoint: u8) {
+        self.controller.cancel(self.slot, endpoint)
+    }
+
+    fn max_transfer(&self) -> usize {
+        self.controller.max_transfer(self.slot)
     }
 
     fn child_attached(&mut self, port: u8, speed: u8) {

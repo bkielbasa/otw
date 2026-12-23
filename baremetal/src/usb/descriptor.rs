@@ -10,6 +10,12 @@ pub const INTERFACE: u8 = 4;
 pub const ENDPOINT: u8 = 5;
 pub const HID: u8 = 0x21;
 pub const HID_REPORT: u8 = 0x22;
+/// A UAS pipe's use, after its endpoint's descriptor.
+pub const PIPE_USAGE: u8 = 0x24;
+/// A SuperSpeed endpoint's bursts and streams, after its descriptor.
+pub const SUPERSPEED_COMPANION: u8 = 0x30;
+/// The mass storage interface class.
+const MASS_STORAGE: u8 = 0x08;
 
 /// A control request: the 8-byte setup packet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,7 +110,7 @@ impl DeviceDescriptor {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Endpoint {
     /// Bit 7: in (to the host); bits 0-3: the number.
     pub address: u8,
@@ -113,6 +119,15 @@ pub struct Endpoint {
     /// Bits 0-10 the size; bits 11-12 more transactions per microframe.
     pub max_packet: u16,
     pub interval: u8,
+    /// From its SuperSpeed companion descriptor: packets it moves in a
+    /// burst, less one (0-15).
+    pub burst: u8,
+    /// From the same: a bulk endpoint's streams, as a power of two (0:
+    /// none; 4: 16 streams).
+    pub streams: u8,
+    /// A UAS pipe's use (its pipe usage descriptor: `uas::COMMAND_PIPE`...;
+    /// 0: none said).
+    pub pipe: u8,
 }
 
 pub const CONTROL: u8 = 0;
@@ -200,7 +215,25 @@ impl Configuration {
                             attributes: d[3],
                             max_packet: u16::from_le_bytes([d[4], d[5]]),
                             interval: d[6],
+                            ..Endpoint::default()
                         });
+                    }
+                }
+                // What follows an endpoint's descriptor: its SuperSpeed
+                // companion, a UAS pipe's use.
+                SUPERSPEED_COMPANION if length >= 6 => {
+                    if let Some(endpoint) = configuration.interfaces.last_mut().and_then(|i| i.endpoints.last_mut()) {
+                        endpoint.burst = d[2].min(15);
+                        if endpoint.transfer_type() == BULK {
+                            endpoint.streams = (d[3] & 0x1F).min(16);
+                        }
+                    }
+                }
+                // (Other classes give this type other meanings: CDC's and
+                // audio's interface descriptors.)
+                PIPE_USAGE if length >= 3 => {
+                    if let Some(endpoint) = configuration.interfaces.last_mut().filter(|i| i.class == MASS_STORAGE).and_then(|i| i.endpoints.last_mut()) {
+                        endpoint.pipe = d[2];
                     }
                 }
                 HID if length >= 9 => {
@@ -250,7 +283,7 @@ mod tests {
                 class: 3,
                 subclass: 1,
                 protocol: 1,
-                endpoints: vec![Endpoint { address: 0x81, attributes: 3, max_packet: 8, interval: 10 }],
+                endpoints: vec![Endpoint { address: 0x81, attributes: 3, max_packet: 8, interval: 10, ..Default::default() }],
                 hid_report_length: Some(63),
             }]
         );
@@ -262,7 +295,7 @@ mod tests {
     #[test]
     fn a_superspeed_sticks_configuration() {
         // Mass storage, SCSI, bulk-only; each endpoint followed by its
-        // SuperSpeed companion descriptor (type 0x30), which is passed over.
+        // SuperSpeed companion descriptor (type 0x30): bursts, no streams.
         let stick = [
             9, 2, 44, 0, 1, 1, 0, 0x80, 0x70, // configuration
             9, 4, 0, 0, 2, 0x08, 0x06, 0x50, 0, // interface 0
@@ -275,6 +308,37 @@ mod tests {
         let interface = &configuration.interfaces[0];
         assert_eq!((interface.class, interface.subclass, interface.protocol), (0x08, 0x06, 0x50));
         assert_eq!(interface.endpoints.iter().map(|e| (e.address, e.transfer_type(), e.packet_size(), e.dci())).collect::<Vec<_>>(), [(0x81, BULK, 1024, 3), (0x02, BULK, 1024, 4)]);
+        assert!(interface.endpoints.iter().all(|e| (e.burst, e.streams, e.pipe) == (15, 0, 0)));
+    }
+
+    #[test]
+    fn a_uas_disks_pipes_bursts_and_streams() {
+        // A UAS-only disk case at SuperSpeed: four bulk endpoints, each
+        // with its companion (streams on all but the command pipe) and its
+        // pipe usage descriptor (type 0x24).
+        let case = [
+            9, 2, 86, 0, 1, 1, 0, 0x80, 0x70, // configuration
+            9, 4, 0, 0, 4, 0x08, 0x06, 0x62, 0, // interface 0: SCSI over UAS
+            7, 5, 0x01, 2, 0x00, 0x04, 0, // endpoint 1 out
+            6, 0x30, 0, 0, 0, 0, // no burst, no streams
+            4, 0x24, 1, 0, // command pipe
+            7, 5, 0x82, 2, 0x00, 0x04, 0, // endpoint 2 in
+            6, 0x30, 0, 5, 0, 0, // 32 streams
+            4, 0x24, 2, 0, // status pipe
+            7, 5, 0x83, 2, 0x00, 0x04, 0,
+            6, 0x30, 15, 5, 0, 0, // bursts of 16, 32 streams
+            4, 0x24, 3, 0, // data in
+            7, 5, 0x04, 2, 0x00, 0x04, 0,
+            6, 0x30, 15, 5, 0, 0,
+            4, 0x24, 4, 0, // data out
+        ];
+        let configuration = Configuration::parse(&case).unwrap();
+        let endpoints: Vec<(u8, u8, u8, u8)> = configuration.interfaces[0].endpoints.iter().map(|e| (e.address, e.burst, e.streams, e.pipe)).collect();
+        assert_eq!(endpoints, [(0x01, 0, 0, 1), (0x82, 0, 5, 2), (0x83, 15, 5, 3), (0x04, 15, 5, 4)]);
+        // Another class's 0x24 (a CDC functional descriptor) is not a pipe.
+        let mut other = case;
+        other[14] = 0x02;
+        assert!(Configuration::parse(&other).unwrap().interfaces[0].endpoints.iter().all(|e| e.pipe == 0));
     }
 
     #[test]

@@ -128,12 +128,16 @@ pub struct EndpointContext {
     pub dequeue: u64,
     pub average_trb_length: u16,
     pub max_esit_payload: u32,
+    /// A bulk endpoint's streams (MaxPStreams: an array of 2^(n+1) stream
+    /// contexts, linear, `dequeue` its address; 0: one ring, no streams).
+    pub max_streams: u8,
 }
 
 impl EndpointContext {
     pub fn words(&self) -> [u32; 8] {
         let mut c = [0u32; 8];
-        c[0] = (self.interval as u32) << 16 | (self.max_esit_payload >> 16) << 24;
+        let streams = if self.max_streams > 0 { (self.max_streams as u32 & 0x1F) << 10 | 1 << 15 } else { 0 };
+        c[0] = streams | (self.interval as u32) << 16 | (self.max_esit_payload >> 16) << 24;
         // Three tries on errors; isochronous endpoints get none.
         let errors = if matches!(self.kind, 1 | 5) { 0 } else { 3 };
         c[1] = errors << 1 | (self.kind as u32) << 3 | (self.max_burst as u32) << 8 | (self.max_packet as u32) << 16;
@@ -144,9 +148,22 @@ impl EndpointContext {
     }
 }
 
+/// Streams a stream context array of `max_streams` (MaxPStreams) has: 2^(n+1)
+/// entries, the first not a stream.
+pub fn stream_array_entries(max_streams: u8) -> usize {
+    2 << max_streams
+}
+
+/// One entry of a stream context array: the stream's ring (its cycle bit
+/// in bit 0), a primary transfer ring.
+pub fn stream_context(dequeue: u64) -> [u32; 4] {
+    const PRIMARY_RING: u32 = 1 << 1;
+    [(dequeue as u32 & !0xE) | PRIMARY_RING, (dequeue >> 32) as u32, 0, 0]
+}
+
 /// The control endpoint's context.
 pub fn control_endpoint(max_packet: u16, dequeue: u64) -> [u32; 8] {
-    EndpointContext { kind: EP_CONTROL, max_packet, max_burst: 0, interval: 0, dequeue, average_trb_length: 8, max_esit_payload: 0 }.words()
+    EndpointContext { kind: EP_CONTROL, max_packet, max_burst: 0, interval: 0, dequeue, average_trb_length: 8, max_esit_payload: 0, max_streams: 0 }.words()
 }
 
 // ── PORTSC ──
@@ -253,11 +270,31 @@ mod tests {
             dequeue: 0x5001,
             average_trb_length: 8,
             max_esit_payload: 0x1_0008,
+            max_streams: 0,
         }
         .words();
         assert_eq!(interrupt[0], 6 << 16 | 1 << 24);
         assert_eq!(interrupt[1], 3 << 1 | 7 << 3 | 8 << 16);
         assert_eq!(interrupt[4], 8 | 8 << 16);
+        // A bulk endpoint with streams: MaxPStreams and LSA in the first
+        // word, the burst in the second, the stream array's address.
+        let streams = EndpointContext {
+            kind: EP_BULK_IN,
+            max_packet: 1024,
+            max_burst: 15,
+            interval: 0,
+            dequeue: 0x7000,
+            average_trb_length: 3072,
+            max_esit_payload: 0,
+            max_streams: 1,
+        }
+        .words();
+        assert_eq!(streams[0], 1 << 10 | 1 << 15);
+        assert_eq!(streams[1], 3 << 1 | 6 << 3 | 15 << 8 | 1024 << 16);
+        assert_eq!((streams[2], streams[3]), (0x7000, 0));
+        assert_eq!(stream_array_entries(1), 4);
+        assert_eq!(stream_context(0x1_2345_6001), [0x2345_6003, 1, 0, 0]);
+        assert_eq!(stream_context(0x8000), [0x8002, 0, 0, 0]);
         assert_eq!(default_max_packet0(HIGH_SPEED), 64);
         assert_eq!(default_max_packet0(SUPER_SPEED), 512);
         assert_eq!(default_max_packet0(LOW_SPEED), 8);

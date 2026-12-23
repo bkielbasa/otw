@@ -79,6 +79,30 @@ pub trait Control {
         Err(UsbError::Unsupported)
     }
 
+    /// The streams open on bulk endpoint `endpoint` (numbered 1 to this;
+    /// 0: none, one ring).
+    fn streams(&self, _endpoint: u8) -> u16 {
+        0
+    }
+    /// Start a transfer on bulk endpoint `endpoint` (stream `stream`, or
+    /// 0) and not wait for it: out, `data`; in, up to `length` bytes. One
+    /// at a time on each endpoint; `collect` waits for it.
+    fn submit(&mut self, _endpoint: u8, _stream: u16, _data: &[u8], _length: usize) -> Result<(), UsbError> {
+        Err(UsbError::Unsupported)
+    }
+    /// Wait up to `timeout_ms` for the transfer submitted on `endpoint`:
+    /// how many bytes moved (in: copied to `into`). On a timeout it is
+    /// still there (`cancel` gives it up).
+    fn collect(&mut self, _endpoint: u8, _into: &mut [u8], _timeout_ms: u32) -> Result<usize, UsbError> {
+        Err(UsbError::Unsupported)
+    }
+    /// Give up the transfer submitted on `endpoint`, if any.
+    fn cancel(&mut self, _endpoint: u8) {}
+    /// The most one transfer may move on this device's bulk endpoints.
+    fn max_transfer(&self) -> usize {
+        64 * 1024
+    }
+
     /// Where the device is (None: a controller that cannot reach it once
     /// the kernel has stopped).
     fn place(&self) -> Option<DevicePlace> {

@@ -44,6 +44,8 @@ const CYCLE: u32 = 1 << 0;
 const TOGGLE_CYCLE: u32 = 1 << 1;
 /// Interrupt (an event) on a short packet.
 const ISP: u32 = 1 << 2;
+/// Chained: the transfer goes on in the next TRB.
+const CHAIN: u32 = 1 << 4;
 /// Interrupt (an event) on completion.
 const IOC: u32 = 1 << 5;
 /// Immediate data: the parameter holds the data itself (setup packets).
@@ -160,6 +162,46 @@ impl Trb {
     pub fn normal(buffer: u64, length: u32) -> Self {
         Self { parameter: buffer, status: length & 0x1_FFFF, control: (NORMAL as u32) << 10 | IOC | ISP }
     }
+
+    /// A piece of a transfer over several TRBs (more than one takes):
+    /// chained to the next but the last, which gives the event; a short
+    /// packet ends the transfer in any piece, with an event naming it.
+    /// `td_size`: the packets still to come after this piece.
+    pub fn normal_piece(buffer: u64, length: u32, last: bool, td_size: u32) -> Self {
+        let ends = if last { IOC } else { CHAIN };
+        Self { parameter: buffer, status: length & 0x1_FFFF | td_size.min(31) << 17, control: (NORMAL as u32) << 10 | ISP | ends }
+    }
+
+    /// Point a stopped endpoint's stream `stream` at `dequeue` (its cycle
+    /// bit in bit 0), a primary ring.
+    pub fn set_tr_dequeue_stream(dequeue: u64, slot: u8, dci: u8, stream: u16) -> Self {
+        const PRIMARY_RING: u64 = 1 << 1;
+        let mut trb = Self::set_tr_dequeue(dequeue & !0xE | PRIMARY_RING, slot, dci);
+        trb.status = (stream as u32) << 16;
+        trb
+    }
+}
+
+/// The most one TRB's buffer holds without crossing a 64 KiB boundary.
+pub const TRB_MOST: u64 = 64 * 1024;
+
+/// The pieces of a transfer of `length` bytes from `buffer`: each up to
+/// the next 64 KiB boundary (which a TRB's buffer must not cross), as
+/// (address, length, packets still to come after it) for packets of
+/// `max_packet` bytes. Allocates nothing.
+pub fn pieces(buffer: u64, length: usize, max_packet: usize) -> impl Iterator<Item = (u64, u32, u32)> {
+    let end = buffer + length as u64;
+    let packets = length.div_ceil(max_packet.max(1)) as u64;
+    let mut at = buffer;
+    core::iter::from_fn(move || {
+        if at >= end {
+            return None;
+        }
+        let next = ((at / TRB_MOST + 1) * TRB_MOST).min(end);
+        let piece = (at, (next - at) as u32, if next == end { 0 } else { (packets - (next - buffer) / max_packet.max(1) as u64) as u32 });
+        at = next;
+        Some(piece)
+    })
 }
 
 /// What an event TRB says.
@@ -230,7 +272,10 @@ impl ProducerRing {
         memory.write(index, trb.with_cycle(self.cycle));
         self.enqueue += 1;
         if self.enqueue == memory.len() - 1 {
-            memory.write(self.enqueue, Trb::link(memory.base()).with_cycle(self.cycle));
+            // A transfer that goes on past the link goes on through it.
+            let mut link = Trb::link(memory.base());
+            link.control |= trb.control & CHAIN;
+            memory.write(self.enqueue, link.with_cycle(self.cycle));
             self.enqueue = 0;
             self.cycle = !self.cycle;
         }
@@ -324,6 +369,12 @@ mod tests {
         assert_eq!(ring.push(&mut memory, Trb::no_op_command()), 0x1000);
         assert!(!memory.0[0].cycle());
         assert!(memory.0[1].cycle(), "the old entry stays as it was");
+        assert_eq!(link.control & CHAIN, 0);
+        // A chained piece before the link: the link is chained too (the
+        // transfer goes on through it).
+        ring.push(&mut memory, Trb::no_op_command());
+        ring.push(&mut memory, Trb::normal_piece(0x8000, 512, false, 1));
+        assert_ne!(memory.0[3].control & CHAIN, 0);
     }
 
     #[test]
@@ -368,6 +419,23 @@ mod tests {
     }
 
     #[test]
+    fn a_transfer_past_64_kib_is_chained_pieces_none_across_a_boundary() {
+        // 192 KiB from a 64 KiB boundary, packets of 1024: three pieces.
+        let all: Vec<(u64, u32, u32)> = pieces(0x10_0000, 192 * 1024, 1024).collect();
+        assert_eq!(all, [(0x10_0000, 0x1_0000, 128), (0x11_0000, 0x1_0000, 64), (0x12_0000, 0x1_0000, 0)]);
+        // Not from a boundary: cut at each.
+        let all: Vec<(u64, u32, u32)> = pieces(0x1_F000, 0x2000, 512).collect();
+        assert_eq!(all, [(0x1_F000, 0x1000, 8), (0x2_0000, 0x1000, 0)]);
+        // One page: one piece, as `normal` makes it.
+        assert_eq!(pieces(0x5000, 4096, 512).collect::<Vec<_>>(), [(0x5000, 4096, 0)]);
+        assert_eq!(pieces(0x5000, 0, 512).count(), 0);
+        let first = Trb::normal_piece(0x10_0000, 0x1_0000, false, 128);
+        assert_eq!((first.kind(), first.status, first.control & (CHAIN | IOC | ISP)), (NORMAL, 0x1_0000 | 31 << 17, CHAIN | ISP));
+        let last = Trb::normal_piece(0x12_0000, 0x1_0000, true, 0);
+        assert_eq!((last.status, last.control & (CHAIN | IOC | ISP)), (0x1_0000, IOC | ISP));
+    }
+
+    #[test]
     fn commands_name_their_slot_and_endpoint() {
         let trb = Trb::address_device(0x7000, 3);
         assert_eq!((trb.kind(), trb.parameter, trb.control >> 24), (ADDRESS_DEVICE, 0x7000, 3));
@@ -375,6 +443,9 @@ mod tests {
         assert_eq!((trb.kind(), trb.control >> 24, trb.control >> 16 & 0x1F), (RESET_ENDPOINT, 2, 3));
         let trb = Trb::set_tr_dequeue(0x9001, 2, 3);
         assert_eq!((trb.kind(), trb.parameter, trb.control >> 16 & 0x1F), (SET_TR_DEQUEUE, 0x9001, 3));
+        // A stream's: a primary ring (SCT 1), the stream in the status.
+        let trb = Trb::set_tr_dequeue_stream(0x9001, 2, 3, 2);
+        assert_eq!((trb.kind(), trb.parameter, trb.status, trb.control >> 16 & 0x1F), (SET_TR_DEQUEUE, 0x9003, 2 << 16, 3));
         let trb = Trb::stop_endpoint(4, 5);
         assert_eq!((trb.kind(), trb.control >> 24, trb.control >> 16 & 0x1F), (STOP_ENDPOINT, 4, 5));
         assert_eq!(Trb::disable_slot(5).control >> 24, 5);

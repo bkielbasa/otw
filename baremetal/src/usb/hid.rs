@@ -703,7 +703,7 @@ mod tests {
             class: 3,
             subclass,
             protocol,
-            endpoints: vec![Endpoint { address: 0x81, attributes: 3, max_packet: 8, interval: 10 }],
+            endpoints: vec![Endpoint { address: 0x81, attributes: 3, max_packet: 8, interval: 10, ..Default::default() }],
             hid_report_length: report_length,
         }
     }

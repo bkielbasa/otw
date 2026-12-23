@@ -21,3 +21,5 @@ mod hub;
 mod storage;
 #[path = "../baremetal/src/usb/trb.rs"]
 mod trb;
+#[path = "../baremetal/src/usb/uas.rs"]
+mod uas;

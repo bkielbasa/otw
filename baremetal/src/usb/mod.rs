@@ -21,6 +21,7 @@ pub mod hid;
 pub mod hub;
 pub mod storage;
 pub mod trb;
+pub mod uas;
 mod xhci;
 
 use alloc::collections::VecDeque;

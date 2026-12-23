@@ -16,9 +16,10 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use super::class::{Control, DevicePlace, Function, InputEvent, UsbError};
+use super::context;
 use super::descriptor::{DeviceDescriptor, Endpoint, Interface};
 use super::storage::{self, Ready, Unit};
 use crate::disk::Disk;
@@ -38,6 +39,7 @@ const ANSWER_WITHIN_US: u64 = 300_000_000;
 const JOBS_AT_ONCE: usize = 16;
 
 const UNPLUGGED: &str = "the USB disk was unplugged";
+const WRITE_PROTECTED: &str = "the USB disk is write-protected";
 
 enum Work {
     Read { lba: u64, length: usize },
@@ -66,6 +68,8 @@ impl Job {
 /// the device is gone).
 struct Shared {
     queue: SpinLock<Option<VecDeque<Arc<Job>>>>,
+    /// Write-protected (a locked card or stick): offered read-only.
+    read_only: AtomicBool,
 }
 
 pub struct UsbDisk {
@@ -122,12 +126,15 @@ impl Disk for UsbDisk {
     }
 
     fn writable(&self) -> bool {
-        true
+        !self.shared.read_only.load(Ordering::SeqCst)
     }
 
     fn write(&self, lba: u64, data: &[u8]) -> Result<(), &'static str> {
         if data.len() % self.sector_size != 0 {
             return Err("a write of part of a sector");
+        }
+        if !self.writable() {
+            return Err(WRITE_PROTECTED);
         }
         self.run(Work::Write { lba, data: data.to_vec() }).map(|_| ())
     }
@@ -188,10 +195,12 @@ struct Stick {
 }
 
 /// The interfaces this driver takes: mass storage with SCSI commands over
-/// the bulk-only transport.
+/// the bulk-only transport or UAS. (Only first settings are offered: a
+/// device with bulk-only there and UAS as its second is driven bulk-only.)
 pub fn probe(_device: &DeviceDescriptor, interface: &Interface) -> Option<Box<dyn Function>> {
     let unit = Unit::of(interface)?;
-    Some(Box::new(Stick { unit, shared: Arc::new(Shared { queue: SpinLock::new(Some(VecDeque::new())) }), state: State::Failed, offered: None }))
+    let shared = Arc::new(Shared { queue: SpinLock::new(Some(VecDeque::new())), read_only: AtomicBool::new(false) });
+    Some(Box::new(Stick { unit, shared, state: State::Failed, offered: None }))
 }
 
 impl Stick {
@@ -217,33 +226,51 @@ impl Stick {
         match self.unit.make_ready(control) {
             Ok(Ready::Yes) => {
                 let stop = control.place().map(|place| (place, self.unit.target()));
-                let disk: Arc<dyn Disk> = Arc::new(UsbDisk { name: self.label(), sector_size: self.unit.block_size, sectors: self.unit.blocks, shared: self.shared.clone(), stop });
+                self.shared.read_only.store(self.unit.read_only, Ordering::SeqCst);
+                // How it is reached, in its name: the log, the crash
+                // screen and Settings' About page show it (a photo of the
+                // screen tells which transport and speed a machine got).
+                let name = alloc::format!("{} ({}, {})", self.label(), self.unit.transport.name(), context::speed_name(control.speed()));
+                let disk: Arc<dyn Disk> = Arc::new(UsbDisk { name, sector_size: self.unit.block_size, sectors: self.unit.blocks, shared: self.shared.clone(), stop });
                 log!(
-                    "OTW kernel: USB: {}: {} MiB in sectors of {} bytes{}",
+                    "OTW kernel: USB: {}: {} MiB in sectors of {} bytes, up to {} KiB a command{}{}{}",
                     disk.name(),
                     self.unit.blocks * self.unit.block_size as u64 >> 20,
                     self.unit.block_size,
-                    if self.unit.units > 1 { alloc::format!(" (the first of its {} units)", self.unit.units) } else { String::new() }
+                    self.unit.max_transfer / 1024,
+                    if self.unit.units > 1 { alloc::format!(" (the first of its {} units)", self.unit.units) } else { String::new() },
+                    if self.unit.read_only { "; write-protected (a lock switch?): read-only" } else { "" },
+                    if disk.writes_when_stopped() { "" } else { "; a crash report cannot be written to it" }
                 );
                 // A kernel built to try the recovery on a real controller
                 // (OTW_TEST_USB_RESET=1, never for releases): a transfer
-                // that never ends (a status asked for when none is due),
-                // the reset recovery, and the disk read as before.
+                // that never ends (a status asked for when none is due,
+                // bulk-only), the reset recovery, and the disk read as
+                // before; a sector written back as it was; the speed.
                 if option_env!("OTW_TEST_USB_RESET").is_some_and(|v| v != "0") {
                     let mut before = vec![0u8; self.unit.block_size];
                     let mut after = before.clone();
                     let read = self.unit.read(control, 0, &mut before);
-                    let stuck = control.receive(self.unit.endpoints()[0].address, &mut [0u8; storage::CSW_LENGTH], 200);
+                    let stuck = match self.unit.transport {
+                        storage::Transport::BulkOnly { bulk_in, .. } => Some(control.receive(bulk_in.address, &mut [0u8; storage::CSW_LENGTH], 200)),
+                        storage::Transport::Uas(_) => None,
+                    };
                     self.unit.reset_recovery(control);
                     let again = self.unit.read(control, 0, &mut after);
+                    let last = self.unit.blocks - 1;
+                    let mut sector = vec![0u8; self.unit.block_size];
+                    let mut back = sector.clone();
+                    let written = self.unit.read(control, last, &mut sector).and_then(|()| self.unit.write(control, last, &sector)).and_then(|()| self.unit.read(control, last, &mut back));
                     // And how fast it reads: 32 MiB from its start.
-                    let mut block = vec![0u8; storage::MAX_TRANSFER];
-                    let blocks = (32 << 20) / storage::MAX_TRANSFER as u64;
-                    let step = (storage::MAX_TRANSFER / self.unit.block_size) as u64;
+                    let most = self.unit.max_transfer;
+                    let mut block = vec![0u8; most];
+                    let blocks = (32 << 20) / most as u64;
+                    let step = (most / self.unit.block_size) as u64;
                     let start = apic::now_us();
                     let ok = (0..blocks.min(self.unit.blocks / step)).all(|i| self.unit.read(control, i * step, &mut block).is_ok());
                     log!("OTW kernel: USB: {}: speed test: 32 MiB read in {} ms ({})", disk.name(), (apic::now_us() - start) / 1000, if ok { "all read" } else { "a read failed" });
                     log!("OTW kernel: USB: {}: recovery test: read {read:?}, a status not due {stuck:?}, read after the recovery {again:?}, the same bytes: {}", disk.name(), before == after);
+                    log!("OTW kernel: USB: {}: write test: the last sector written back {written:?}, the same bytes: {}", disk.name(), sector == back);
                 }
                 FOUND.lock().push(disk.clone());
                 self.offered = Some(disk);
@@ -275,6 +302,9 @@ impl Stick {
             if let Err(error) = &result {
                 log!("OTW kernel: USB: {}: {}", self.label(), error.text());
             }
+            if self.unit.read_only && !self.shared.read_only.swap(true, Ordering::SeqCst) {
+                log!("OTW kernel: USB: {}: it refused a write as write-protected (a lock switch?): read-only from now on", self.label());
+            }
             job.finish(result.map_err(|e| e.text()));
         }
         // More waiting: the controller comes back at once.
@@ -290,7 +320,7 @@ impl Function for Stick {
     }
 
     fn endpoints(&self) -> Vec<Endpoint> {
-        self.unit.endpoints().to_vec()
+        self.unit.endpoints()
     }
 
     fn on_request(&self) -> bool {
@@ -324,6 +354,11 @@ impl Function for Stick {
     }
 
     fn removed(&mut self, _input: &mut Vec<InputEvent>) {
+        let taken = self.offered.as_ref().is_some_and(|disk| !FOUND.lock().iter().any(|found| Arc::ptr_eq(found, disk)));
+        if matches!(self.state, State::Ready) && taken {
+            // Taken (its partitions mounted): what is open on it fails.
+            log!("OTW kernel: USB: {}: unplugged while in use: its reads and writes fail from now on (what was not written yet is lost)", self.label());
+        }
         self.started(State::Failed);
         // Nothing more is queued; what waits fails.
         let waiting = self.shared.queue.lock().take();

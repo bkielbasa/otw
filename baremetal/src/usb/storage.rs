@@ -2,24 +2,33 @@
 //! as their bytes: the bulk-only transport (a command block wrapper out, the
 //! data, a status wrapper in, and the reset recovery when that goes wrong)
 //! carrying SCSI commands (INQUIRY, TEST UNIT READY, REQUEST SENSE, READ
-//! CAPACITY, READ, WRITE, SYNCHRONIZE CACHE). Pure: it sees the device only
-//! through `class::Control`, so the tests run it against a pretend stick.
-//! What makes a unit a disk of the kernel's is `super::disk`.
+//! CAPACITY, MODE SENSE, READ, WRITE, SYNCHRONIZE CACHE), or the same
+//! commands over UAS (`super::uas`, disk cases that offer only that). Pure:
+//! it sees the device only through `class::Control`, so the tests run it
+//! against a pretend stick. What makes a unit a disk of the kernel's is
+//! `super::disk`.
 
 use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use super::class::{Control, UsbError};
 use super::descriptor::{self, Endpoint, Interface, Setup};
+use super::uas::{self, Uas};
 
 pub const CLASS_STORAGE: u8 = 0x08;
 /// SCSI commands, as they are (not the floppy or ATAPI wrappings).
-const SUBCLASS_SCSI: u8 = 0x06;
+pub const SUBCLASS_SCSI: u8 = 0x06;
 /// Bulk-only transport.
 const PROTOCOL_BULK_ONLY: u8 = 0x50;
 
-/// The most one command moves: what the controller driver takes in one
-/// transfer.
+/// The most one command moves unless the controller driver takes more in
+/// one transfer (`Control::max_transfer`: more at SuperSpeed).
 pub const MAX_TRANSFER: usize = 64 * 1024;
+/// MODE SENSE(6) of all pages asks for this much: what Windows asks, and
+/// so what many USB disks take (Linux's usb-storage does the same:
+/// `use_192_bytes_for_3f`, drivers/usb/storage/scsiglue.c).
+const MODE_SENSE_LENGTH: u8 = 192;
 
 /// How long a command block may take to go out.
 const COMMAND_MS: u32 = 5_000;
@@ -38,6 +47,7 @@ pub const CSW_LENGTH: usize = 13;
 pub const TEST_UNIT_READY: u8 = 0x00;
 pub const REQUEST_SENSE: u8 = 0x03;
 pub const INQUIRY: u8 = 0x12;
+pub const MODE_SENSE_6: u8 = 0x1A;
 pub const START_STOP_UNIT: u8 = 0x1B;
 pub const READ_CAPACITY_10: u8 = 0x25;
 pub const READ_10: u8 = 0x28;
@@ -53,6 +63,7 @@ pub const READ_CAPACITY_16: u8 = 0x10;
 pub const NOT_READY: u8 = 0x2;
 pub const MEDIUM_ERROR: u8 = 0x3;
 pub const ILLEGAL_REQUEST: u8 = 0x5;
+pub const UNIT_ATTENTION: u8 = 0x6;
 pub const DATA_PROTECT: u8 = 0x7;
 
 /// Why a command failed, as the device tells it (REQUEST SENSE).
@@ -200,10 +211,29 @@ pub const STOPPED_TRANSFER: usize = 4096;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
     pub interface: u8,
-    pub bulk_in: Endpoint,
-    pub bulk_out: Endpoint,
+    pub transport: Transport,
     pub block_size: usize,
     pub blocks: u64,
+}
+
+/// How SCSI commands reach the unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transport {
+    /// Bulk-only: a command block, the data and a status, over a bulk
+    /// endpoint each way.
+    BulkOnly { bulk_in: Endpoint, bulk_out: Endpoint },
+    /// USB Attached SCSI: four pipes, streams at SuperSpeed.
+    Uas(Uas),
+}
+
+impl Transport {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Transport::BulkOnly { .. } => "bulk-only",
+            Transport::Uas(Uas { streams: 0, .. }) => "UAS",
+            Transport::Uas(_) => "UAS with streams",
+        }
+    }
 }
 
 /// Write `data` (whole sectors) from sector `lba` once the kernel has
@@ -229,8 +259,7 @@ pub fn flush_stopped(target: &Target, control: &mut dyn Control) -> Result<(), E
 /// A mass storage interface's first logical unit.
 pub struct Unit {
     interface: u8,
-    bulk_in: Endpoint,
-    bulk_out: Endpoint,
+    pub transport: Transport,
     tag: u32,
     /// Logical units the device has (this driver takes the first).
     pub units: u8,
@@ -239,22 +268,34 @@ pub struct Unit {
     pub removable: bool,
     pub block_size: usize,
     pub blocks: u64,
+    /// Write-protected (a locked card or stick): MODE SENSE said so, or a
+    /// write was refused for it.
+    pub read_only: bool,
+    /// The most one command moves.
+    pub max_transfer: usize,
     /// Reset recoveries done (for the log and the tests).
     pub recoveries: u32,
 }
 
 impl Unit {
     /// The unit behind `interface`, if it is one this driver takes: SCSI
-    /// commands over the bulk-only transport, a bulk endpoint each way.
+    /// commands over the bulk-only transport (a bulk endpoint each way) or
+    /// UAS (its four pipes).
     pub fn of(interface: &Interface) -> Option<Self> {
-        if interface.class != CLASS_STORAGE || interface.subclass != SUBCLASS_SCSI || interface.protocol != PROTOCOL_BULK_ONLY {
+        if interface.class != CLASS_STORAGE || interface.subclass != SUBCLASS_SCSI {
             return None;
         }
-        let bulk = |data_in: bool| interface.endpoints.iter().find(|e| e.transfer_type() == descriptor::BULK && e.is_in() == data_in).copied();
+        let transport = match interface.protocol {
+            PROTOCOL_BULK_ONLY => {
+                let bulk = |data_in: bool| interface.endpoints.iter().find(|e| e.transfer_type() == descriptor::BULK && e.is_in() == data_in).copied();
+                Transport::BulkOnly { bulk_in: bulk(true)?, bulk_out: bulk(false)? }
+            }
+            uas::PROTOCOL_UAS => Transport::Uas(Uas::new(uas::Pipes::of(interface)?)),
+            _ => return None,
+        };
         Some(Self {
             interface: interface.number,
-            bulk_in: bulk(true)?,
-            bulk_out: bulk(false)?,
+            transport,
             tag: 0,
             units: 1,
             vendor: String::new(),
@@ -262,6 +303,8 @@ impl Unit {
             removable: false,
             block_size: 0,
             blocks: 0,
+            read_only: false,
+            max_transfer: MAX_TRANSFER,
             recoveries: 0,
         })
     }
@@ -271,8 +314,7 @@ impl Unit {
     fn stopped(target: &Target) -> Self {
         Self {
             interface: target.interface,
-            bulk_in: target.bulk_in,
-            bulk_out: target.bulk_out,
+            transport: target.transport,
             // (Any tag: the device gives it back.)
             tag: 0x5354_4F50,
             units: 1,
@@ -281,28 +323,50 @@ impl Unit {
             removable: false,
             block_size: target.block_size,
             blocks: target.blocks,
+            read_only: false,
+            max_transfer: STOPPED_TRANSFER,
             recoveries: 0,
         }
     }
 
     /// What its writes need once the kernel has stopped.
     pub fn target(&self) -> Target {
-        Target { interface: self.interface, bulk_in: self.bulk_in, bulk_out: self.bulk_out, block_size: self.block_size, blocks: self.blocks }
+        Target { interface: self.interface, transport: self.transport, block_size: self.block_size, blocks: self.blocks }
     }
 
-    pub fn endpoints(&self) -> [Endpoint; 2] {
-        [self.bulk_in, self.bulk_out]
+    /// The endpoints its transport uses: two, or UAS's four.
+    pub fn endpoints(&self) -> Vec<Endpoint> {
+        match self.transport {
+            Transport::BulkOnly { bulk_in, bulk_out } => vec![bulk_in, bulk_out],
+            Transport::Uas(uas) => uas.pipes.endpoints().to_vec(),
+        }
     }
 
-    /// The reset recovery of the bulk-only transport: the class reset, then
-    /// both endpoints out of their halt. The device then waits for a
-    /// command block again.
+    /// The reset recovery: bulk-only's class reset, then both endpoints
+    /// out of their halt (the device then waits for a command block
+    /// again); UAS's pipes cleared and its unit reset.
     pub fn reset_recovery(&mut self, control: &mut dyn Control) {
         self.recoveries += 1;
-        let reset = Setup { request_type: 0x21, request: 0xFF, value: 0, index: self.interface as u16, length: 0 };
-        let _ = control.control_out(reset, &[]);
-        let _ = control.clear_halt(self.bulk_in.address);
-        let _ = control.clear_halt(self.bulk_out.address);
+        match &mut self.transport {
+            Transport::BulkOnly { bulk_in, bulk_out } => {
+                let (bulk_in, bulk_out) = (bulk_in.address, bulk_out.address);
+                let reset = Setup { request_type: 0x21, request: 0xFF, value: 0, index: self.interface as u16, length: 0 };
+                let _ = control.control_out(reset, &[]);
+                let _ = control.clear_halt(bulk_in);
+                let _ = control.clear_halt(bulk_out);
+            }
+            Transport::Uas(uas) => {
+                uas.reset(control);
+            }
+        }
+    }
+
+    /// Bulk-only's endpoints (in, out).
+    fn bulk_only(&self) -> Option<(u8, u8)> {
+        match self.transport {
+            Transport::BulkOnly { bulk_in, bulk_out } => Some((bulk_in.address, bulk_out.address)),
+            Transport::Uas(_) => None,
+        }
     }
 
     /// A transfer failed where the transport has no other way on.
@@ -330,7 +394,7 @@ impl Unit {
             Data::In(buffer) => (buffer.len(), true),
             Data::Out(bytes) => (bytes.len(), false),
         };
-        let (bulk_in, bulk_out) = (self.bulk_in.address, self.bulk_out.address);
+        let Some((bulk_in, bulk_out)) = self.bulk_only() else { return Err(Error::Unsupported("not a bulk-only unit")) };
         let block = command_block(tag, length as u32, data_in, 0, command);
         if let Err(error) = control.send_within(bulk_out, &block, COMMAND_MS) {
             return Err(self.failed(control, error));
@@ -380,6 +444,15 @@ impl Unit {
     /// Run a SCSI command: how much data it moved. A command the device
     /// fails is asked about (REQUEST SENSE).
     pub fn command(&mut self, control: &mut dyn Control, command: &[u8], data: Data, timeout_ms: u32) -> Result<usize, Error> {
+        if let Transport::Uas(uas) = &mut self.transport {
+            // The sense data comes with the status.
+            return match uas.run(control, command, data, timeout_ms)? {
+                uas::Done { moved, status: uas::GOOD, .. } => Ok(moved),
+                uas::Done { status: uas::CHECK_CONDITION, sense, .. } => Err(Error::Sense(sense)),
+                // Busy, its task set full: as a unit becoming ready.
+                _ => Err(Error::Sense(Sense { key: NOT_READY, code: 0x04, qualifier: 0 })),
+            };
+        }
         match self.transfer(control, command, data, timeout_ms)? {
             (moved, 0) => Ok(moved),
             (_, 1) => Err(Error::Sense(self.request_sense(control)?)),
@@ -434,12 +507,21 @@ impl Unit {
     /// What the device is: how many units, and the first one's INQUIRY
     /// data (only disks are taken: not CD drives, not tapes).
     pub fn identify(&mut self, control: &mut dyn Control) -> Result<(), Error> {
-        // Get Max LUN; a device with one unit may stall it.
+        self.max_transfer = control.max_transfer().clamp(STOPPED_TRANSFER, 1 << 20);
+        if let Transport::Uas(uas) = &mut self.transport {
+            // Streams at SuperSpeed: as many as all three pipes have.
+            let pipes = uas.pipes;
+            uas.streams = [pipes.status, pipes.data_in, pipes.data_out].iter().map(|e| control.streams(e.address)).min().unwrap_or(0);
+            if uas.streams == 0 && control.speed() >= super::context::SUPER_SPEED {
+                return Err(Error::Unsupported("a UAS disk at SuperSpeed needs streams, which this USB controller does not give"));
+            }
+        }
+        // Get Max LUN (bulk-only); a device with one unit may stall it.
         let mut last = [0u8; 1];
         let get_max_lun = Setup { request_type: 0xA1, request: 0xFE, value: 0, index: self.interface as u16, length: 1 };
-        self.units = match control.control_in(get_max_lun, &mut last) {
-            Ok(1) if last[0] < 16 => last[0] + 1,
-            Err(UsbError::Gone) => return Err(Error::Gone),
+        self.units = match self.bulk_only().map(|_| control.control_in(get_max_lun, &mut last)) {
+            Some(Ok(1)) if last[0] < 16 => last[0] + 1,
+            Some(Err(UsbError::Gone)) => return Err(Error::Gone),
             _ => 1,
         };
         let mut data = [0u8; 36];
@@ -474,7 +556,26 @@ impl Unit {
             Err(_) => return Ok(Ready::NotYet),
         }
         self.read_capacity(control)?;
+        self.read_only = self.write_protected(control)?;
         Ok(Ready::Yes)
+    }
+
+    /// Whether the medium is write-protected: MODE SENSE(6), all pages, 192
+    /// bytes, its header's write-protect bit. A unit that refuses or fails
+    /// it (some do) is taken as writable, until a write is refused.
+    fn write_protected(&mut self, control: &mut dyn Control) -> Result<bool, Error> {
+        let mut data = [0u8; MODE_SENSE_LENGTH as usize];
+        for _ in 0..2 {
+            match self.command(control, &[MODE_SENSE_6, 0, 0x3F, 0, MODE_SENSE_LENGTH, 0], Data::In(&mut data), COMMAND_MS) {
+                // The device-specific byte of the header: bit 7 for disks.
+                Ok(moved) if moved >= 4 => return Ok(data[2] & 0x80 != 0),
+                Err(Error::Gone) => return Err(Error::Gone),
+                // (A unit that says it changed is asked again.)
+                Err(Error::Sense(Sense { key: UNIT_ATTENTION, .. })) => continue,
+                _ => return Ok(false),
+            }
+        }
+        Ok(false)
     }
 
     /// The unit's size: READ CAPACITY(10), and (16) where that one's 32
@@ -523,7 +624,7 @@ impl Unit {
         if lba.checked_add(blocks).is_none_or(|end| end > self.blocks) {
             return Err(Error::Unsupported("past the end of the disk"));
         }
-        let step = MAX_TRANSFER / self.block_size * self.block_size;
+        let step = (self.max_transfer / self.block_size).max(1) * self.block_size;
         let mut done = 0;
         while done < length {
             let n = (length - done).min(step);
@@ -547,12 +648,20 @@ impl Unit {
         })
     }
 
-    /// Write `data` (whole sectors) from sector `lba`.
+    /// Write `data` (whole sectors) from sector `lba`. A write-protected
+    /// unit is not asked (it refused once: from then on it is read-only).
     pub fn write(&mut self, control: &mut dyn Control, lba: u64, data: &[u8]) -> Result<(), Error> {
-        self.move_blocks(control, lba, data.len(), |unit, control, first, done, n| {
+        if self.read_only {
+            return Err(Error::Sense(Sense { key: DATA_PROTECT, code: 0x27, qualifier: 0 }));
+        }
+        let result = self.move_blocks(control, lba, data.len(), |unit, control, first, done, n| {
             let (command, size) = transfer_command(true, first, (n / unit.block_size) as u32);
             unit.command(control, &command[..size], Data::Out(&data[done..done + n]), DATA_MS)
-        })
+        });
+        if let Err(Error::Sense(Sense { key: DATA_PROTECT, .. })) = result {
+            self.read_only = true;
+        }
+        result
     }
 
     /// Have what was written reach the medium. A device without a cache to
@@ -615,6 +724,10 @@ mod tests {
         fail_transfer: Option<Sense>,
         no_cache: bool,
         gone: bool,
+        /// What MODE SENSE says: write-protected or not (None: refused).
+        mode_sense: Option<bool>,
+        /// What its controller takes in one transfer.
+        max_transfer: usize,
         // What it was asked.
         commands: Vec<Vec<u8>>,
         units_asked: Vec<u8>,
@@ -651,6 +764,8 @@ mod tests {
                 fail_transfer: None,
                 no_cache: false,
                 gone: false,
+                mode_sense: Some(false),
+                max_transfer: MAX_TRANSFER,
                 commands: Vec::new(),
                 units_asked: Vec::new(),
                 resets: 0,
@@ -735,6 +850,14 @@ mod tests {
                     data
                 }
                 READ_CAPACITY_10 => [((self.blocks - 1).min(0xFFFF_FFFF) as u32).to_be_bytes(), (BLOCK as u32).to_be_bytes()].concat(),
+                MODE_SENSE_6 => {
+                    assert_eq!((command[2], command[4]), (0x3F, 192), "all pages, 192 bytes");
+                    match self.mode_sense {
+                        // The header only: no block descriptors, no pages.
+                        Some(protected) => vec![3, 0, if protected { 0x80 } else { 0 }, 0],
+                        None => return fail(self, Sense { key: ILLEGAL_REQUEST, code: 0x24, qualifier: 0 }),
+                    }
+                }
                 SERVICE_ACTION_IN_16 if command[1] == READ_CAPACITY_16 => {
                     let mut data = vec![0u8; 32];
                     data[0..8].copy_from_slice(&(self.blocks - 1).to_be_bytes());
@@ -899,6 +1022,10 @@ mod tests {
         fn sleep_ms(&mut self, ms: u32) {
             self.slept_ms += ms;
         }
+
+        fn max_transfer(&self) -> usize {
+            self.max_transfer
+        }
     }
 
     fn interface() -> Interface {
@@ -908,7 +1035,7 @@ mod tests {
             class: 0x08,
             subclass: 0x06,
             protocol: 0x50,
-            endpoints: vec![Endpoint { address: IN, attributes: 2, max_packet: 512, interval: 0 }, Endpoint { address: OUT, attributes: 2, max_packet: 512, interval: 0 }],
+            endpoints: vec![Endpoint { address: IN, attributes: 2, max_packet: 512, interval: 0, ..Default::default() }, Endpoint { address: OUT, attributes: 2, max_packet: 512, interval: 0, ..Default::default() }],
             hid_report_length: None,
         }
     }
@@ -992,9 +1119,9 @@ mod tests {
         assert!(Unit::of(&one_way).is_none());
         // An interrupt endpoint beside them is left alone.
         let mut more = interface();
-        more.endpoints.insert(0, Endpoint { address: 0x83, attributes: 3, max_packet: 2, interval: 8 });
+        more.endpoints.insert(0, Endpoint { address: 0x83, attributes: 3, max_packet: 2, interval: 8, ..Default::default() });
         let unit = Unit::of(&more).unwrap();
-        assert_eq!(unit.endpoints().map(|e| e.address), [IN, OUT]);
+        assert_eq!(unit.endpoints().iter().map(|e| e.address).collect::<Vec<_>>(), [IN, OUT]);
     }
 
     #[test]
@@ -1005,7 +1132,8 @@ mod tests {
         assert_eq!((unit.vendor.as_str(), unit.product.as_str(), unit.removable, unit.units), ("Pretend", "Stick 3.0", true, 1));
         assert_eq!(unit.make_ready(&mut stick), Ok(Ready::Yes));
         assert_eq!((unit.block_size, unit.blocks), (512, 2048));
-        assert_eq!(opcodes(&stick), [INQUIRY, TEST_UNIT_READY, READ_CAPACITY_10]);
+        assert_eq!(opcodes(&stick), [INQUIRY, TEST_UNIT_READY, READ_CAPACITY_10, MODE_SENSE_6]);
+        assert!(!unit.read_only);
 
         let mut sectors = vec![0u8; 3 * BLOCK];
         unit.read(&mut stick, 5, &mut sectors).unwrap();
@@ -1230,6 +1358,74 @@ mod tests {
         let error = unit.write(&mut stick, 4, &[0u8; BLOCK]).unwrap_err();
         assert_eq!(error.text(), "the USB disk is write-protected");
         assert_eq!(opcodes(&stick), [WRITE_10, REQUEST_SENSE], "not tried again");
+        // From then on it is read-only: the next write is not sent.
+        assert!(unit.read_only);
+        stick.commands.clear();
+        assert_eq!(unit.write(&mut stick, 4, &[0u8; BLOCK]).unwrap_err().text(), "the USB disk is write-protected");
+        assert!(stick.commands.is_empty());
+    }
+
+    #[test]
+    fn a_locked_card_is_read_only_from_the_start() {
+        let mut stick = PretendStick::new(64);
+        stick.mode_sense = Some(true);
+        let mut unit = Unit::of(&interface()).unwrap();
+        unit.identify(&mut stick).unwrap();
+        assert_eq!(unit.make_ready(&mut stick), Ok(Ready::Yes));
+        assert!(unit.read_only);
+        stick.commands.clear();
+        assert!(matches!(unit.write(&mut stick, 0, &[0u8; BLOCK]), Err(Error::Sense(Sense { key: DATA_PROTECT, .. }))));
+        assert!(stick.commands.is_empty(), "not asked");
+        // It still reads.
+        unit.read(&mut stick, 0, &mut [0u8; BLOCK]).unwrap();
+    }
+
+    #[test]
+    fn a_unit_that_refuses_mode_sense_is_writable() {
+        let mut stick = PretendStick::new(64);
+        stick.mode_sense = None;
+        let mut unit = Unit::of(&interface()).unwrap();
+        unit.identify(&mut stick).unwrap();
+        assert_eq!(unit.make_ready(&mut stick), Ok(Ready::Yes));
+        assert!(!unit.read_only);
+        assert_eq!(opcodes(&stick)[3..], [MODE_SENSE_6, REQUEST_SENSE], "asked once");
+        unit.write(&mut stick, 0, &[1u8; BLOCK]).unwrap();
+        // One that chokes on it (no answer: the transport recovered) too.
+        let mut stick = PretendStick::new(64);
+        let mut unit = Unit::of(&interface()).unwrap();
+        unit.identify(&mut stick).unwrap();
+        stick.commands.clear();
+        unit.make_ready(&mut stick).unwrap();
+        stick.timeout_data = 1;
+        assert_eq!(unit.write_protected(&mut stick), Ok(false));
+        assert_eq!(unit.recoveries, 1);
+        unit.write(&mut stick, 0, &[1u8; BLOCK]).unwrap();
+    }
+
+    #[test]
+    fn a_controller_that_takes_more_at_once_gets_bigger_commands() {
+        let mut stick = PretendStick::new(2048);
+        stick.max_transfer = 256 * 1024;
+        let mut unit = Unit::of(&interface()).unwrap();
+        unit.identify(&mut stick).unwrap();
+        assert_eq!(unit.max_transfer, 256 * 1024);
+        unit.make_ready(&mut stick).unwrap();
+        stick.commands.clear();
+        let mut sectors = vec![0u8; 1024 * BLOCK];
+        unit.read(&mut stick, 0, &mut sectors).unwrap();
+        assert_eq!(stick.commands.iter().map(|c| u16::from_be_bytes([c[7], c[8]])).collect::<Vec<_>>(), [512, 512]);
+        assert_eq!(sectors, stick.sectors(0, 1024));
+    }
+
+    #[test]
+    fn a_uas_interface_is_taken_with_its_four_pipes() {
+        let pipe = |address: u8, id: u8| Endpoint { address, attributes: 2, max_packet: 512, pipe: id, ..Default::default() };
+        let case = Interface { protocol: uas::PROTOCOL_UAS, endpoints: vec![pipe(0x01, 1), pipe(0x82, 2), pipe(0x83, 3), pipe(0x04, 4)], ..interface() };
+        let unit = Unit::of(&case).unwrap();
+        assert!(matches!(unit.transport, Transport::Uas(_)));
+        assert_eq!(unit.transport.name(), "UAS");
+        assert_eq!(unit.endpoints().iter().map(|e| e.address).collect::<Vec<_>>(), [0x01, 0x82, 0x83, 0x04]);
+        assert_eq!(Unit::of(&interface()).unwrap().transport.name(), "bulk-only");
     }
 
     #[test]
@@ -1257,7 +1453,7 @@ mod tests {
         let mut unit = Unit::of(&interface()).unwrap();
         unit.identify(&mut stick).unwrap();
         assert_eq!(unit.make_ready(&mut stick), Ok(Ready::Yes));
-        assert_eq!(opcodes(&stick), [INQUIRY, TEST_UNIT_READY, READ_CAPACITY_10, SERVICE_ACTION_IN_16]);
+        assert_eq!(opcodes(&stick), [INQUIRY, TEST_UNIT_READY, READ_CAPACITY_10, SERVICE_ACTION_IN_16, MODE_SENSE_6]);
         assert_eq!(unit.blocks, 3 << 31);
         let mut sector = [0xFFu8; BLOCK];
         unit.read(&mut stick, 5 << 30, &mut sector).unwrap();
