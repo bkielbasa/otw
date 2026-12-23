@@ -30,7 +30,7 @@ mod names;
 mod select;
 
 use self::names::*;
-pub(crate) use self::names::{lookup_host, resolve_host, service_name};
+pub(crate) use self::names::{lookup_host, resolve_host, service_name, service_port};
 use self::select::*;
 pub use self::select::select_ready;
 

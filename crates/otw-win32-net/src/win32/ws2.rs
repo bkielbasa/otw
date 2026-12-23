@@ -45,9 +45,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WSAEnumProtocolsW" | "WSAEnumProtocolsA" => 3,
         "WSCGetProviderInfo" => 6,
         "getnameinfo" | "GetNameInfoW" => 7,
-        _ => return None,
+        _ => return addrinfo_ex::arg_count(name),
     })
 }
+
+/// GetAddrInfoExW and its kin (#1643).
+pub mod addrinfo_ex;
 
 /// What `winsock` knows of a socket: whether it is one, and its type
 /// (SOCK_STREAM 1, SOCK_DGRAM 2).
@@ -56,6 +59,9 @@ pub struct Socket {
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    if addrinfo_ex::arg_count(name).is_some() {
+        return addrinfo_ex::dispatch(ctx, memory, name, args);
+    }
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

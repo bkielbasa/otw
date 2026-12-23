@@ -427,6 +427,7 @@ pub fn code_args(name: &str, args: &[u64]) -> &'static [usize] {
         "WSARecv" | "WSASend" => &[6],
         "WSARecvFrom" | "WSASendTo" | "WSAIoctl" => &[8],
         "WSASendMsg" => &[5],
+        "GetAddrInfoExW" | "GetAddrInfoExA" => &[8],
         "NtQueueApcThread" => &[1],
         // ── Resources and locales ──
         "EnumResourceNamesA" | "EnumResourceNamesW" | "EnumResourceNamesExA" | "EnumResourceNamesExW" => &[2],

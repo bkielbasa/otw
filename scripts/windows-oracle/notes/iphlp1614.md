@@ -5,6 +5,7 @@ prints: "the layouts of MIB_IPFORWARD_ROW2, MIB_IPNET_ROW2 and SOCKADDR_INET, Ge
 kept_as:
   - crates/otw-win32-net/src/win32/nt6/testdata/iphlp1614-windows.txt
   - crates/otw-win32-net/src/win32/nt6/testdata/iphlp1642-windows.txt
+  - crates/otw-win32-net/src/win32/ws2/testdata/addrinfoex1643-windows.txt
 ---
 
 # iphlp1614: `iphlp1614.c`

@@ -32,7 +32,7 @@ pub(super) fn protocol_name(number: u16) -> Option<&'static str> {
     })
 }
 
-pub(super) fn service_port(name: &[u8], protocol: &[u8]) -> Option<(u16, &'static str)> {
+pub(crate) fn service_port(name: &[u8], protocol: &[u8]) -> Option<(u16, &'static str)> {
     let name = std::str::from_utf8(name).ok()?.to_ascii_lowercase();
     let protocol = std::str::from_utf8(protocol).ok()?.to_ascii_lowercase();
     let (port, canonical) = match name.as_str() {
@@ -178,8 +178,8 @@ pub(super) fn write_hostent_into_buffer(
 pub(super) fn looked_up(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<String> {
     let host = match name {
         "gethostbyname" => String::from_utf8_lossy(&read_cstr_limited(memory, args[0], 256)).into_owned(),
-        "getaddrinfo" if args[0] != 0 => String::from_utf8_lossy(&read_cstr_limited(memory, args[0], 256)).into_owned(),
-        "GetAddrInfoW" if args[0] != 0 => String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, args[0])),
+        "getaddrinfo" | "GetAddrInfoExA" if args[0] != 0 => String::from_utf8_lossy(&read_cstr_limited(memory, args[0], 256)).into_owned(),
+        "GetAddrInfoW" | "GetAddrInfoExW" if args[0] != 0 => String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, args[0])),
         "WSAAsyncGetHostByName" => String::from_utf8_lossy(&read_cstr_limited(memory, args[2], 256)).into_owned(),
         _ => return None,
     };

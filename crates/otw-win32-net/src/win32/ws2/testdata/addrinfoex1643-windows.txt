@@ -1,0 +1,115 @@
+# iphlp1614.c r1642, GetAddrInfoExW and GetAddrInfoExCancel, on Windows Server 2025 x64 (run 51329895686, #1643); x86 and Server 2022 the same but where noted.
+# Differences: a family there is none of (99) gave 8 on Server 2025 and 10047 on 2022; cancel_done_localhost is a race (on x86 and on 2022 the lookup of localhost was still under way and was cancelled: ret=0 lasterr=10111, internal 0x277f).
+# The exasync cancel_routine and cancel_event lookups are of names that had to be asked of the name servers; routine thread same/other is the thread that called GetAddrInfoExW.
+exsizeof addrinfoexw=72 overlapped=32 flags=0 family=4 socktype=8 protocol=12 addrlen=16 canonname=24 addr=32 blob=40 bloblen=48 provider=56 next=64
+exsync localhost4 ret=0 lasterr=0 result=set handle=unchanged
+exsync localhost4[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exsync localhost ret=0 lasterr=0 result=set handle=unchanged
+exsync localhost[0] flags=0x0 family=23 socktype=0 protocol=0 addrlen=28 canon=null blob=null bloblen=0 provider=null addr=v6:00000000000000000000000000000001:0:scope?:flow0:scopeval0:scope0
+exsync localhost[1] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exsync localhost_nohints ret=0 lasterr=0 result=set handle=unchanged
+exsync localhost_nohints[0] flags=0x0 family=23 socktype=0 protocol=0 addrlen=28 canon=null blob=null bloblen=0 provider=null addr=v6:00000000000000000000000000000001:0:scope?:flow0:scopeval0:scope0
+exsync localhost_nohints[1] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exsync localhost_dns ret=0 lasterr=0 result=set handle=unchanged
+exsync localhost_dns[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exsync localhost_ns99 ret=10108 lasterr=10108 result=null handle=unchanged
+exsync localhost_canon ret=0 lasterr=0 result=set handle=unchanged
+exsync localhost_canon[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=other blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exsync localhost_stream ret=0 lasterr=0 result=set handle=unchanged
+exsync localhost_stream[0] flags=0x0 family=2 socktype=1 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:80
+exsync localhost_http ret=0 lasterr=0 result=set handle=unchanged
+exsync localhost_http[0] flags=0x0 family=2 socktype=1 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:80
+exsync localhost_badservice ret=0 lasterr=0 result=set handle=unchanged
+exsync localhost_badservice[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exsync localhost_v6 ret=0 lasterr=0 result=set handle=unchanged
+exsync localhost_v6[0] flags=0x0 family=23 socktype=0 protocol=0 addrlen=28 canon=null blob=null bloblen=0 provider=null addr=v6:00000000000000000000000000000001:0:scope?:flow0:scopeval0:scope0
+exsync localhost_f99 ret=8 lasterr=8 result=null handle=unchanged
+exsync numeric ret=0 lasterr=0 result=set handle=unchanged
+exsync numeric[0] flags=0x4 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:443
+exsync numeric_canon ret=0 lasterr=0 result=set handle=unchanged
+exsync numeric_canon[0] flags=0x4 family=2 socktype=0 protocol=0 addrlen=16 canon=asked blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exsync numeric_v6 ret=0 lasterr=0 result=set handle=unchanged
+exsync numeric_v6[0] flags=0x4 family=23 socktype=0 protocol=0 addrlen=28 canon=null blob=null bloblen=0 provider=null addr=v6:00000000000000000000000000000001:0:scope?:flow0:scopeval0:scope0
+exsync nullname ret=0 lasterr=0 result=set handle=unchanged
+exsync nullname[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:80
+exsync nullname_passive ret=0 lasterr=0 result=set handle=unchanged
+exsync nullname_passive[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:0.0.0.0:80
+exsync nullboth ret=11001 lasterr=11001 result=null handle=unchanged
+exsync nosuch ret=11001 lasterr=11001 result=null handle=unchanged
+exsync noresult fault=0xc0000005
+exsync timeout_sync ret=10022 lasterr=10022 result=null handle=unchanged
+exsync handle_sync ret=10022 lasterr=10022 result=null handle=null
+excancel null ret=6 lasterr=48879
+excancel zero ret=6 lasterr=48879
+excancel bogus ret=6 lasterr=48879
+exasync event_localhost ret=997 lasterr=997 result=null handle=set internal=0x2734 high=0x0 event=unset
+exasync event_localhost event_wait=0x0
+exasync event_localhost overlapped_result=0 lasterr=48879 internal=0x0 high=0x0 result=set
+exasync event_localhost[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exasync event_localhost cancel_after ret=6 lasterr=48879
+exasync event_numeric ret=0 lasterr=0 result=set handle=null internal=0x2734 high=0x0 event=unset
+exasync event_numeric event_wait=0x102
+exasync event_numeric overlapped_result=10036 lasterr=48879 internal=0x2734 high=0x0 result=set
+exasync event_numeric cancel_after ret=6 lasterr=48879
+exasync event_nosuch ret=997 lasterr=997 result=null handle=set internal=0x2734 high=0x0 event=unset
+exasync event_nosuch event_wait=0x0
+exasync event_nosuch overlapped_result=11001 lasterr=48879 internal=0x2af9 high=0x0 result=null
+exasync event_nosuch cancel_after ret=6 lasterr=48879
+exasync noevent_localhost ret=10022 lasterr=10022 result=null handle=null internal=0x2734 high=0x0 event=none
+exasync noevent_localhost overlapped_result=10036 lasterr=48879 internal=0x2734 high=0x0 result=null
+exasync noevent_localhost cancel_after ret=6 lasterr=48879
+exasync routine_localhost ret=997 lasterr=997 result=null handle=set internal=0x2734 high=0x0 event=none
+exasync routine_localhost after_plain_sleep calls=1
+routine_localhost routine calls=1 thread=other before_return=0 err=0 bytes=0 ov=same internal=0x0 high=0x0
+exasync routine_localhost overlapped_result=0 lasterr=48879 internal=0x0 high=0x0 result=set
+exasync routine_localhost[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exasync routine_localhost cancel_after ret=6 lasterr=48879
+exasync routine_event_localhost ret=10022 lasterr=10022 result=null handle=null internal=0x2734 high=0x0 event=unset
+routine_event_localhost routine=none
+exasync routine_event_localhost event_wait=0x102
+exasync routine_event_localhost overlapped_result=10036 lasterr=48879 internal=0x2734 high=0x0 result=null
+exasync routine_event_localhost cancel_after ret=6 lasterr=48879
+exasync routine_nosuch ret=997 lasterr=997 result=null handle=set internal=0x2734 high=0x0 event=none
+routine_nosuch routine calls=1 thread=other before_return=0 err=11001 bytes=0 ov=same internal=0x2af9 high=0x0
+exasync routine_nosuch overlapped_result=11001 lasterr=48879 internal=0x2af9 high=0x0 result=null
+exasync routine_nosuch cancel_after ret=6 lasterr=48879
+exasync routine_nohandle ret=997 lasterr=997 result=null handle=unchanged internal=0x2734 high=0x0 event=none
+routine_nohandle routine calls=1 thread=other before_return=0 err=0 bytes=0 ov=same internal=0x0 high=0x0
+exasync routine_nohandle overlapped_result=0 lasterr=48879 internal=0x0 high=0x0 result=set
+exasync routine_nohandle[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exasync routine_noresult fault=0xc0000005
+exasync cancel_routine ret=997 lasterr=997 result=null handle=set internal=0x2734 high=0x0 event=none
+exasync cancel_routine cancel ret=0 lasterr=10111 raced=0 internal=0x277f
+cancel_routine routine calls=1 thread=same before_return=0 err=10111 bytes=0 ov=same internal=0x277f high=0x0
+exasync cancel_routine overlapped_result=10111 lasterr=48879 internal=0x277f high=0x0 result=null
+exasync cancel_routine cancel_after ret=6 lasterr=48879
+exasync cancel_routine_event ret=10022 lasterr=10022 result=null handle=null internal=0x2734 high=0x0 event=unset
+exasync cancel_routine_event cancel ret=6 lasterr=48879 raced=0 internal=0x2734
+cancel_routine_event routine=none
+exasync cancel_routine_event event_wait=0x102
+exasync cancel_routine_event overlapped_result=10036 lasterr=48879 internal=0x2734 high=0x0 result=null
+exasync cancel_routine_event cancel_after ret=6 lasterr=48879
+exasync cancel_event ret=997 lasterr=997 result=null handle=set internal=0x2734 high=0x0 event=unset
+exasync cancel_event cancel ret=0 lasterr=10111 raced=0 internal=0x277f
+exasync cancel_event event_wait=0x0
+exasync cancel_event overlapped_result=10111 lasterr=48879 internal=0x277f high=0x0 result=null
+exasync cancel_event cancel_after ret=6 lasterr=48879
+exasync cancel_noevent ret=10022 lasterr=10022 result=null handle=null internal=0x2734 high=0x0 event=none
+exasync cancel_noevent cancel ret=6 lasterr=48879 raced=0 internal=0x2734
+exasync cancel_noevent overlapped_result=10036 lasterr=48879 internal=0x2734 high=0x0 result=null
+exasync cancel_noevent cancel_after ret=6 lasterr=48879
+exasync cancel_done_localhost ret=997 lasterr=997 result=null handle=set internal=0x2734 high=0x0 event=unset
+exasync cancel_done_localhost cancel ret=6 lasterr=0 raced=0 internal=0x0
+exasync cancel_done_localhost event_wait=0x0
+exasync cancel_done_localhost overlapped_result=0 lasterr=48879 internal=0x0 high=0x0 result=set
+exasync cancel_done_localhost[0] flags=0x0 family=2 socktype=0 protocol=0 addrlen=16 canon=null blob=null bloblen=0 provider=null addr=v4:127.0.0.1:0
+exasync cancel_done_localhost cancel_after ret=6 lasterr=48879
+exmisc routine_no_overlapped ret=10022 lasterr=10022 result=null
+exmisc timeout_overlapped ret=997 lasterr=997
+exmisc timeout_overlapped result=0
+exmisc overlapped_result_null ret=10022 lasterr=48879
+exmisc overlapped_result_pending ret=259
+exmisc overlapped_result_cancelled_status ret=-1073741536
+exmisc overlapped_result_11001 ret=11001
+exit=0
+x86 exsizeof addrinfoexw=44 overlapped=20 flags=0 family=4 socktype=8 protocol=12 addrlen=16 canonname=20 addr=24 blob=28 bloblen=32 provider=36 next=40
