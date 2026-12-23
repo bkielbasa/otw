@@ -514,3 +514,24 @@ fn a_stop_asked_for_between_the_check_and_the_start_is_not_lost() {
     assert!(flags.interrupt.load(Ordering::SeqCst) && flags.stop.load(Ordering::SeqCst));
     space.detach(cursor);
 }
+
+/// #1572, as `cpu::hold_tests` for x86: a thread held suspended touches
+/// the subsystem's `Rc` (shared by the process's host threads, its count
+/// not atomic) only with the process's lock, and serves with it.
+#[test]
+fn a_held_thread_touches_the_shared_subsystem_only_with_the_lock() {
+    use crate::syscall::held::{count_while_waiting_for_the_lock, Serves};
+    let process = ProcessShared::new(true);
+    let lock = process.lock.clone();
+    let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
+    let state = Rc::new(RefCell::new(RunState::new(process.clone())));
+    let serves = Rc::new(Serves::default());
+    let calls: Rc<dyn SystemCalls> = serves.clone();
+    state.borrow_mut().subsystem = Some(calls.clone());
+    // (This test's two, the state's one: no clone of the held thread's.)
+    let seen = count_while_waiting_for_the_lock(&lock, &calls, || emulate::serve_while_held(&mut uc, &state));
+    assert_eq!(seen, 3, "the held thread changed the subsystem's count without the lock");
+    assert_eq!(serves.served_with_lock.get(), Some(true), "served with the lock");
+    assert_eq!(Rc::strong_count(&calls), 3, "its clone is dropped");
+    assert!(!lock.held(), "the lock is given back");
+}

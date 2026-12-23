@@ -113,13 +113,19 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
 /// memory, with the process's lock (taken again if it has it: at a call's
 /// return), so that a process whose threads are all suspended answers, as
 /// on Windows (#1528).
+///
+/// The subsystem is one `Rc` shared by all of the process's host threads
+/// (`SendBox`): its count is not atomic, so it is cloned and dropped only
+/// with the lock. Cloned before the lock was taken (and dropped after it
+/// was given up), a held thread's count changes raced the other threads'
+/// clones and drops (every call clones it): a lost one freed the
+/// subsystem while in use, and glibc aborted on its heap (#1572). The
+/// thread's own `uc` and `state` are its alone.
 pub(super) fn serve_while_held(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
-    let (calls, lock) = {
-        let s = state.borrow();
-        (s.subsystem.clone(), s.process.lock.clone())
-    };
-    let Some(calls) = calls else { return };
+    let lock = state.borrow().process.lock.clone();
     let _hold = super::lock::Hold::new(&lock);
+    // (Dropped before `_hold` gives the lock up.)
+    let Some(calls) = state.borrow().subsystem.clone() else { return };
     let mut memory = UnicornGuestMemory { uc, run: Some(state) };
     calls.serve_requests(&mut memory);
 }
@@ -184,8 +190,11 @@ pub(super) fn emulate(
             if let Some((rip, target)) = target {
                 lock.reacquire(depth);
                 let again = last_grant == Some((target, space_generation(state)));
-                let syscalls = state.borrow().subsystem.clone();
-                let allowed = !again && syscalls.is_some_and(|calls| allow_code(uc, state, &*calls, target));
+                // (The shared subsystem's `Rc` is cloned and dropped only
+                // with the lock: not left to drop after `release_all`,
+                // #1572.)
+                let syscalls = if again { None } else { state.borrow().subsystem.clone() };
+                let allowed = syscalls.is_some_and(|calls| allow_code(uc, state, &*calls, target));
                 depth = lock.release_all();
                 if allowed {
                     last_grant = Some((target, space_generation(state)));

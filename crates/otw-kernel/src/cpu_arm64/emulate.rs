@@ -46,14 +46,13 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
 }
 
 /// A thread held suspended serves what other processes asked of its
-/// process's memory, as `cpu::serve_while_held` (#1528).
+/// process's memory, as `cpu::serve_while_held` (#1528), touching the
+/// shared subsystem's `Rc` only with the lock (#1572).
 pub(super) fn serve_while_held(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
-    let (calls, lock) = {
-        let s = state.borrow();
-        (s.subsystem.clone(), s.process.lock.clone())
-    };
-    let Some(calls) = calls else { return };
+    let lock = state.borrow().process.lock.clone();
     let _hold = super::lock::Hold::new(&lock);
+    // (Dropped before `_hold` gives the lock up.)
+    let Some(calls) = state.borrow().subsystem.clone() else { return };
     let mut memory = Arm64GuestMemory { uc, run: Some(state) };
     calls.serve_requests(&mut memory);
 }
@@ -100,8 +99,9 @@ pub(super) fn emulate(
             if let Some((cur_pc, target)) = target {
                 lock.reacquire(depth);
                 let again = last_grant == Some((target, space_generation(state)));
-                let syscalls = state.borrow().subsystem.clone();
-                let allowed = !again && syscalls.is_some_and(|calls| allow_code(uc, state, &*calls, target));
+                // (Cloned and dropped with the lock, #1572.)
+                let syscalls = if again { None } else { state.borrow().subsystem.clone() };
+                let allowed = syscalls.is_some_and(|calls| allow_code(uc, state, &*calls, target));
                 depth = lock.release_all();
                 if allowed {
                     last_grant = Some((target, space_generation(state)));

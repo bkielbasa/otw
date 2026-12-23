@@ -549,6 +549,13 @@ impl BigLock {
         holds
     }
 
+    /// How many times a thread began to spin for it (a test seeing that
+    /// another thread now waits for it).
+    #[cfg(test)]
+    pub(crate) fn times_spun(&self) -> u64 {
+        self.spun.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// What the lock went through since the last call (for the profiler).
     pub fn take_stats(&self) -> LockStats {
         let take = |i: usize| self.stats[i].swap(0, std::sync::atomic::Ordering::Relaxed);

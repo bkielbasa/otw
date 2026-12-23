@@ -541,3 +541,72 @@ mod tests {
         assert!(first.stack.is_empty());
     }
 }
+
+/// For the runners' tests of a thread held suspended (#1572): the
+/// subsystem's `Rc` is shared by all of a process's host threads, its
+/// count not atomic, so a thread touches it only with the process's lock.
+#[cfg(test)]
+pub(crate) mod held {
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use super::*;
+
+    /// A subsystem that notes whether it was asked to serve requests with
+    /// the lock.
+    #[derive(Default)]
+    pub(crate) struct Serves {
+        pub(crate) served_with_lock: std::cell::Cell<Option<bool>>,
+    }
+
+    impl SystemCalls for Serves {
+        fn arg_count(&self, _dll: &str, _name: &ImportName) -> Option<usize> {
+            None
+        }
+
+        fn call(&self, _memory: &mut dyn GuestMemory, _dll: &str, _name: &ImportName, _args: &Args, _caller: u32) -> Option<ApiOutcome> {
+            None
+        }
+
+        fn serve_requests(&self, _memory: &mut dyn GuestMemory) {
+            self.served_with_lock.set(Some(crate::lock::holding()));
+        }
+    }
+
+    /// The count of `calls` another thread sees while `serve` (a held
+    /// thread's serving, on this thread) waits for `lock`, which that other
+    /// thread holds meanwhile: the held thread must not have touched it
+    /// yet. Driven by order, not time: the other thread looks once this
+    /// one spins for the lock, and gives it up after.
+    pub(crate) fn count_while_waiting_for_the_lock(lock: &std::sync::Arc<crate::lock::BigLock>, calls: &std::rc::Rc<dyn SystemCalls>, serve: impl FnOnce()) -> usize {
+        /// The `Rc`, looked at from the other thread only while this one
+        /// waits for the lock (its count changes are ordered before the
+        /// spin's SeqCst count, which the other thread waited for).
+        struct Peek(*const std::rc::Rc<dyn SystemCalls>);
+        // SAFETY: see above.
+        unsafe impl Send for Peek {}
+        let peek = Peek(calls);
+        let spun = lock.times_spun();
+        let taken = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let other = scope.spawn(|| {
+                let peek = peek;
+                lock.acquire();
+                taken.wait();
+                let started = std::time::Instant::now();
+                while lock.times_spun() == spun {
+                    assert!(started.elapsed() < std::time::Duration::from_secs(10), "the held thread never waited for the lock");
+                    std::thread::yield_now();
+                }
+                // SAFETY: the `Rc` outlives this scope, and its owner
+                // waits for the lock this thread holds.
+                let count = std::rc::Rc::strong_count(unsafe { &*peek.0 });
+                lock.release();
+                count
+            });
+            taken.wait();
+            serve();
+            other.join().unwrap()
+        })
+    }
+}

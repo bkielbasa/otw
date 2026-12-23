@@ -58,6 +58,8 @@ mod parallel_tests;
 #[cfg(test)]
 mod stop_tests;
 #[cfg(test)]
+mod hold_tests;
+#[cfg(test)]
 mod call_tests;
 #[cfg(test)]
 mod engine_tests;
