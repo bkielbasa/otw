@@ -174,7 +174,7 @@ fn the_administrator_is_told_what_changes() {
     list.apply(&Change::Add { name: "Dev PC".into(), base: LAN.into(), key: key() }).unwrap();
     assert_eq!(describe(&Change::Switch(repos::BUILTIN.into(), false), &list), "Switches the update repository OTW releases off");
     assert_eq!(describe(&Change::Remove(LAN.into()), &list), "Removes the update repository Dev PC");
-    assert_eq!(describe(&Change::Add { name: "Mac".into(), base: "http://mac/r".into(), key: key() }, &list), "Adds the update repository Mac (http://mac/r), key 0011 2233 4455 6677");
+    assert_eq!(describe(&Change::Add { name: "Mac".into(), base: "http://mac/r".into(), key: key() }, &list), "Adds the update repository Mac, key 0011 2233 4455 6677 (http://mac/r)");
 }
 
 #[test]

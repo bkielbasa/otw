@@ -66,7 +66,9 @@ pub fn rows(updates: &Updates) -> Vec<RepoRow> {
 pub fn describe(change: &Change, list: &Repositories) -> String {
     let name = |id: &str| list.find(id).map(|at| list.list[at].name.clone()).unwrap_or_else(|| id.to_string());
     match change {
-        Change::Add { name, base, key } => format!("Adds the update repository {name} ({base}), key {}", repos::fingerprint(key)),
+        // The key's fingerprint before the address, which can be long
+        // (#1782).
+        Change::Add { name, base, key } => format!("Adds the update repository {name}, key {} ({base})", repos::fingerprint(key)),
         Change::Remove(id) => format!("Removes the update repository {}", name(id)),
         Change::Switch(id, on) => format!("Switches the update repository {} {}", name(id), if *on { "on" } else { "off" }),
     }

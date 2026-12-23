@@ -333,7 +333,7 @@ fn changing_the_update_repositories_needs_an_administrator_and_works_from_the_ke
     // Enter in a field: Add; the administrator sees the fingerprint.
     press(&mut f.shell, Key::Enter);
     let asked = f.shell.elevation_shown().expect("asked").app_path.clone();
-    assert_eq!(asked, "Adds the update repository Dev PC (http://192.168.1.3:8765/releases), key 0011 2233 4455 6677");
+    assert_eq!(asked, "Adds the update repository Dev PC, key 0011 2233 4455 6677 (http://192.168.1.3:8765/releases)");
     press(&mut f.shell, Key::Char('y'));
     let list = &f.shell.updates().repos.list;
     assert_eq!((list.len(), list[1].name.as_str(), list[1].base.as_str()), (2, "Dev PC", "http://192.168.1.3:8765/releases"));

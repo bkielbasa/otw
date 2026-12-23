@@ -117,7 +117,11 @@ impl Screen {
         lines.push((fit(&self.app_name, width), theme::text(), true));
         lines.push((format!("Verified publisher: {}", if self.publisher.is_empty() { "Unknown" } else { &self.publisher }), theme::text_dim(), false));
         lines.push(("File origin: Hard drive on this computer".into(), theme::text_dim(), false));
-        lines.push((fit(&format!("Program location: {}", self.app_path), width), theme::text_dim(), false));
+        // Wrapped, not cut: what is asked can be long (an update
+        // repository's address and key fingerprint, #1782).
+        for line in wrap(&format!("Program location: {}", self.app_path), width) {
+            lines.push((line, theme::text_dim(), false));
+        }
         if self.mode == Mode::Credentials {
             lines.push((String::new(), theme::text(), false));
             lines.push(("To continue, enter an admin user name and password.".into(), theme::text(), false));
@@ -313,6 +317,21 @@ mod tests {
         assert_eq!(screen.click(layout.yes.left + 2, layout.yes.top + 2, (1024, 768)), Request::Yes);
         assert_eq!(screen.click(layout.no.left + 2, layout.no.top + 2, (1024, 768)), Request::No);
         assert_eq!(screen.click(0, 0, (1024, 768)), Request::Nothing);
+    }
+
+    #[test]
+    fn a_long_request_wraps_and_none_of_it_is_cut_off() {
+        // #1782: adding an update repository names its address and key.
+        let mut long = request(true);
+        long.app_path = String::from("Adds the update repository Dev PC, key 82e0 ada2 8b11 c098 (http://192.168.1.3:8765/releases)");
+        let screen = Screen::new(&long, Vec::new());
+        let lines: Vec<String> = screen.lines().into_iter().map(|(text, _, _)| text).collect();
+        let shown = lines.join(" ");
+        assert!(shown.contains("82e0 ada2 8b11 c098") && shown.contains("8765/releases)"), "{lines:?}");
+        let width = CARD_WIDTH - 48;
+        assert!(lines.iter().all(|l| glyphs::width(l) <= width), "{lines:?}");
+        // The card grows by the lines.
+        assert!(screen.layout((1024, 768)).card.height() > Screen::new(&request(true), Vec::new()).layout((1024, 768)).card.height());
     }
 
     #[test]
