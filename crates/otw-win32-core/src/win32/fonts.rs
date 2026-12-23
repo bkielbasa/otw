@@ -816,6 +816,9 @@ pub struct FaceData {
     /// The font's programs run for a size, with the glyphs its glyph
     /// programs fitted so far (`hinted_outline`).
     hints: Mutex<HashMap<(i32, crate::win32::tthint::Mode), (Arc<crate::win32::tthint::Size>, HashMap<u16, Option<Arc<crate::win32::tthint::Outline>>>)>>,
+    /// The outlines OTW fits itself, of a face without programs that
+    /// stands in for a hinted one (`ttfont::autofit`).
+    pub(crate) fits: Mutex<crate::win32::ttfont::autofit::FitCache>,
 }
 
 impl FaceData {
@@ -873,6 +876,7 @@ impl FaceData {
             advance_height: (ascent - descent).max(1) as u32,
             coords: Vec::new(),
             hints: Mutex::new(HashMap::new()),
+            fits: Mutex::new(Default::default()),
         }
     }
 

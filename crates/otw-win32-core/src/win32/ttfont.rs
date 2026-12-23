@@ -215,6 +215,13 @@ pub struct Font {
     /// Windows' own widths and cell where it stands in for Segoe UI,
     /// Tahoma or Arial (`measured`, #1377).
     pub measured: Option<measured::Measured>,
+    /// Drawn fitted by OTW (`autofit`): a face without programs standing
+    /// in for a hinted one (Selawik for Segoe UI), at UI sizes.
+    pub fit: bool,
+    /// Drawn by its subpixels (`subpixel`): DEFAULT_QUALITY or
+    /// CLEARTYPE_QUALITY in Selawik, as Windows draws it (a face with
+    /// programs keeps standard smoothing here).
+    pub subpixel: bool,
 }
 
 /// Fonts that are TrueType on Windows but that OTW keeps on its bitmap
@@ -454,7 +461,14 @@ impl Font {
             stretched: false,
             turn: Turn::Upright,
             measured: None,
+            fit: false,
+            subpixel: false,
         };
+        let unhinted = [b"fpgm", b"prep"].iter().all(|tag| font.data.table(tag).map_or(true, |t| t.is_empty()));
+        font.fit = unhinted && segoe_ui::stands_in(fonts::substitute(name.trim()), &font.face);
+        // (Measured with Selawik; OTW's other faces without programs,
+        // Tahoma's stand-in and the symbol fonts, keep standard smoothing.)
+        font.subpixel = unhinted && font.face.family == "Selawik" && matches!(lf.quality, 0 | 5);
         font.oblique = lf.italic && font.face.style == 0;
         // Made bold two hundred or more lighter than asked, but a bold
         // face (700) never: Selawik at 600 and Selawik Light at 500,
@@ -815,6 +829,22 @@ impl Font {
     /// descent (`cell`), as Windows cuts it. None: the font is turned
     /// here, or the glyph has no outline.
     pub fn pixels(&self, glyph: u16, parts: i32, cell: (i32, i32)) -> Option<crate::win32::ttscan::Levels> {
+        self.pixels_as(glyph, parts, cell, false)
+    }
+
+    /// `pixels` as text draws them: OTW's fit of a face it fits
+    /// (`autofit`), which GetGlyphOutline's boxes and bitmaps are not of.
+    pub fn drawn_pixels(&self, glyph: u16, parts: i32, cell: (i32, i32)) -> Option<crate::win32::ttscan::Levels> {
+        self.pixels_as(glyph, parts, cell, true)
+    }
+
+    /// The em OTW fits a glyph at (`autofit`), where it does.
+    fn fit_em(&self) -> Option<i32> {
+        let ppem = (self.ppem + 0.5).floor() as i32;
+        (self.fit && autofit::SIZES.contains(&ppem)).then_some(ppem)
+    }
+
+    fn pixels_as(&self, glyph: u16, parts: i32, cell: (i32, i32), fit: bool) -> Option<crate::win32::ttscan::Levels> {
         if self.angle != 0.0 {
             return None;
         }
@@ -824,6 +854,13 @@ impl Font {
                 // A font without programs' dropout rule.
                 let rule = Some(0);
                 if let Some(contours) = self.whole_em_outline(glyph) {
+                    let contours = match self.fit_em().filter(|_| fit) {
+                        Some(ppem) => {
+                            let unit = |v: f64| (v * 64.0).round() as i32;
+                            autofit::fitted(&self.data, glyph, ppem, false, &contours).iter().map(|c| c.iter().map(|&(x, y, on)| (unit(x), unit(y), on)).collect()).collect()
+                        }
+                        None => contours,
+                    };
                     let levels = crate::win32::ttscan::smooth(&contours, rule, parts)?;
                     let levels = if self.bold { levels.bolder() } else { levels };
                     return Some(levels.clipped(-cell.1, cell.0));
@@ -847,6 +884,29 @@ impl Font {
         };
         let levels = crate::win32::ttscan::smooth(&contours, rule, parts)?;
         let levels = if self.bold { levels.bolder() } else { levels };
+        Some(levels.clipped(-cell.1, cell.0))
+    }
+
+    /// ClearType's levels of an upright glyph as text draws it
+    /// (`subpixel`): subpixel columns from the glyph's origin, three a
+    /// pixel; cut off at `cell` as `pixels`. None: not drawn by subpixels.
+    pub fn subpixels(&self, glyph: u16, cell: (i32, i32)) -> Option<crate::win32::ttscan::Levels> {
+        self.subpixels_as(glyph, cell, subpixel::ROWS, subpixel::BIAS)
+    }
+
+    /// `subpixels` sampling `rows` times a row.
+    pub(crate) fn subpixels_as(&self, glyph: u16, cell: (i32, i32), rows: i32, bias: i32) -> Option<crate::win32::ttscan::Levels> {
+        if !self.subpixel || self.angle != 0.0 {
+            return None;
+        }
+        let contours = self.whole_em_outline(glyph)?;
+        // x in 64ths of a sixth of a pixel, a sample column.
+        let contours: Vec<Vec<(i32, i32, bool)>> = match self.fit_em() {
+            Some(ppem) => autofit::fitted(&self.data, glyph, ppem, true, &contours).iter().map(|c| c.iter().map(|&(x, y, on)| ((x * 384.0).round() as i32, (y * 64.0).round() as i32, on)).collect()).collect(),
+            None => contours.iter().map(|c| c.iter().map(|&(x, y, on)| (x * 6, y, on)).collect()).collect(),
+        };
+        let levels = subpixel::levels_rounded(&contours, Some(0), rows, bias)?;
+        let levels = if self.bold { subpixel::bolder(&levels) } else { levels };
         Some(levels.clipped(-cell.1, cell.0))
     }
 
@@ -1459,6 +1519,7 @@ pub fn text_alpha(coverage: u8, lighter: bool) -> u8 {
     }
 }
 
+pub(crate) mod autofit;
 mod bold;
 mod calls;
 pub use calls::*;
@@ -1473,6 +1534,7 @@ mod measured;
 mod segoe_ui;
 mod small;
 use small::cell_em;
+pub mod subpixel;
 mod turned;
 pub use turned::Turn;
 

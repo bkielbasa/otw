@@ -1,6 +1,6 @@
 ---
 program: fontink.c dwgdi.cpp
-issues: [904, 903, 905, 884, 1763]
+issues: [904, 903, 905, 884, 1763, 1766]
 prints: "where GDI puts the ink of the same fonts (#904), loaded from fonts/: for 17 faces and 16 LOGFONT heights ..."
 kept_as:
   - crates/otw-win32-core/src/win32/ttfont/testdata/fontnatural-windows.txt
@@ -8,6 +8,7 @@ kept_as:
   - crates/otw-win32-core/src/win32/ttfont/testdata/fontink-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/fontoutline-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/bold1763-windows.txt
+  - crates/otw-win32-core/src/win32/ttfont/testdata/cleartype1766-windows.txt
 ---
 
 # fontink: `fontink.c`, `dwgdi.cpp`
@@ -33,4 +34,14 @@ weight takes the nearest face not heavier than asked ("Selawik" at 600
 is the regular face made bold, at 700 Selawik Bold), and a face two
 hundred or more lighter than asked is made bold unless it is a bold one.
 Kept as `ttfont/testdata/bold1763-windows.txt`, replayed by
-`ttfont/bold_tests.rs`.
+`ttfont/bold_tests.rs`. ClearType (SPI_GETFONTSMOOTHINGTYPE 2, contrast
+1200, orientation 1: RGB): DEFAULT_QUALITY draws as CLEARTYPE_QUALITY;
+across, six samples a pixel, a subpixel taking the share of the six
+samples of the pixel's width centred on it ('l' at -16: 2 4 6 | 5 3 1
+sixths); up the page smoothed too; each channel blended with gamma 1.2
+(every channel of smooth1756's seven colour pairs within 1); into a
+32-bit DIB whose alpha is 0, 0x80 or 0xFF the same colours, the drawn
+pixels' alpha left 0 (standard smoothing alike): no fall back to grey.
+Selawik's ClearType pixels (`t`, `c`) and smooth1756's lfQuality 5 lines
+kept as `ttfont/testdata/cleartype1766-windows.txt`, replayed by
+`ttfont/subpixel_tests.rs` (#1766).

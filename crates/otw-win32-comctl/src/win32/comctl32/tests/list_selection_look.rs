@@ -157,8 +157,10 @@ fn a_selected_items_colours_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Pictures compared; pixels: more since OTW's fonts measure as
     // Windows', #1377; and #1399's
-    // long labels broken without the blank after their first line.)
-    assert_eq!(counts, [(17, 2230), (17, 7444), (21, 13198), (21, 26292), (79, 44939), (79, 112250)]);
+    // long labels broken without the blank after their first line; fewer
+    // since Segoe UI's letters are ClearType's and fitted, #1766: their
+    // ink (left out with 2 pixels round it) a pixel wider each side.)
+    assert_eq!(counts, [(17, 2230), (17, 7414), (21, 13198), (21, 26193), (79, 44939), (79, 111800)]);
 }
 
 /// A flat colour of lv1298's pictures (not a text's ink), or its dot of
@@ -309,8 +311,11 @@ fn a_labels_background_as_on_windows() {
     // (Pictures compared, pixels, pictures OTW lays out otherwise. Version
     // 6's "Vsmall o1 Fa q" has its items held 19 apart over Arial -20 as
     // Windows has them, #1279. None laid out otherwise since OTW's fonts
-    // measure as Windows' (#1377) and labels break as on Windows (#1399).)
-    assert_eq!(counts, [(57, 214252, 0), (57, 250437, 0), (2, 19173, 0), (2, 20257, 0), (25, 38751, 0), (25, 41377, 0)], "{skipped:?}");
+    // measure as Windows' (#1377) and labels break as on Windows (#1399).
+    // Pixels moved when Segoe UI's letters became ClearType's and fitted,
+    // #1766: which pixels are a text's ink (not black, white or a fill)
+    // and so left out, its letters' places unchanged.)
+    assert_eq!(counts, [(57, 214411, 0), (57, 250650, 0), (2, 19157, 0), (2, 20270, 0), (25, 38909, 0), (25, 41491, 0)], "{skipped:?}");
 }
 
 /// #1298: the order of an icon view's NM_CUSTOMDRAW notifications and

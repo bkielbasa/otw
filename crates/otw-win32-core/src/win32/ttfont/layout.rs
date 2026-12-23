@@ -24,6 +24,9 @@ pub struct Run {
     /// `text_alpha`): each glyph's as Windows' rasteriser makes them
     /// (`Font::pixels`), at its place.
     pub pixels: Option<Vec<(i32, i32, u8)>>,
+    /// The glyphs drawn by their subpixels (`Font::subpixels`): each
+    /// pixel's red, green and blue shares of `subpixel::ACROSS * ROWS`.
+    pub subpixels: Vec<(i32, i32, [u8; 3])>,
     /// Drawn upside down (`device_flip`): the cell's underline and
     /// strikeout lie above its baseline.
     pub flipped: bool,
@@ -343,6 +346,7 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
     let matrices: Vec<[f32; 4]> = fonts.iter().map(|f| f.matrix(true)).collect();
     let mut contours = Vec::new();
     let mut pixels = plain.then(Vec::new);
+    let mut subpixels: Vec<(i32, i32, [u8; 3])> = Vec::new();
     let (mut black, ends): ((Option<i32>, Option<i32>), _) = ((None, None), gdi::mirror::overhangs(dc_attrs, glyphs.len()));
     let cells: Vec<(i32, i32)> = fonts.iter().map(Font::device_cell).collect();
     let (mut pen_x, mut pen_y) = (0.0f32, 0.0f32);
@@ -380,9 +384,37 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
                 })
                 .collect(),
         };
-        if let Some(pixels) = pixels.as_mut() {
-            let font = &fonts[g.font];
-            if let Some(levels) = font.pixels(g.glyph, font.parts(), cells[g.font]) {
+        // ClearType's glyphs by their subpixels (not where the run is
+        // drawn flipped or mirrored).
+        let font = &fonts[g.font];
+        if let Some(sub) = pixels.as_ref().filter(|_| !flips).and_then(|_| font.subpixels(g.glyph, cells[g.font])) {
+            if sub.width > 0 {
+                let (l, r) = (gx as i32 + sub.left.div_euclid(3), gx as i32 + (sub.left + sub.width as i32 + 2).div_euclid(3) + places.as_ref().and_then(|p| p.lifts.get(i)).copied().unwrap_or(0));
+                black = (if i == ends.0 { Some(l) } else { black.0 }, if i == ends.1 { Some(r) } else { black.1 });
+            }
+            for row in 0..sub.height {
+                for column in 0..sub.width {
+                    let level = sub.levels[row * sub.width + column];
+                    if level == 0 {
+                        continue;
+                    }
+                    let j = sub.left + column as i32;
+                    let (px, py) = (gx as i32 + j.div_euclid(3), gy as i32 + row as i32 - sub.top);
+                    let channel = j.rem_euclid(3) as usize;
+                    // (A glyph's subpixels come column by column: a pixel's
+                    // are together, or start a new one.)
+                    match subpixels.last_mut() {
+                        Some((x, y, shares)) if (*x, *y) == (px, py) && shares[channel] == 0 => shares[channel] = level,
+                        _ => {
+                            let mut shares = [0u8; 3];
+                            shares[channel] = level;
+                            subpixels.push((px, py, shares));
+                        }
+                    }
+                }
+            }
+        } else if let Some(pixels) = pixels.as_mut() {
+            if let Some(levels) = font.drawn_pixels(g.glyph, font.parts(), cells[g.font]) {
                 if levels.width > 0 {
                     let (l, r) = (gx as i32 + levels.left, gx as i32 + levels.left + levels.width as i32 + places.as_ref().and_then(|p| p.lifts.get(i)).copied().unwrap_or(0));
                     black = (if i == ends.0 { Some(l) } else { black.0 }, if i == ends.1 { Some(r) } else { black.1 });
@@ -430,7 +462,7 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
     });
     let cell = cell.map(|c| places.as_ref().map_or(c, |p| (point + p.start, c.1, point + p.end, c.3, c.4)));
     let black = cell.filter(|_| black != (None, None)).map(|(l, _, r, _, _)| (black.0.unwrap_or(l), black.1.unwrap_or(r)));
-    Run { contours, end, cell, font: font.clone(), pixels, flipped: false, black }
+    Run { contours, end, cell, font: font.clone(), pixels, subpixels, flipped: false, black }
 }
 
 /// ExtTextOut (or TextOut) with the DC's TrueType font: glyph indices
@@ -513,7 +545,21 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
         // `tabled`: a rasterised glyph's pixel, blended as Windows'
         // standard smoothing does (`text_alpha`); else (turned text's
         // coverage) by its share.
-        let mut blend = |x: i32, y: i32, alpha: u8, tabled: bool| {
+        // `sub`: ClearType's shares of red, green and blue
+        // (`subpixel::cleartype_blend`).
+        let full = subpixel::ACROSS as u8;
+        let mut blend = |x: i32, y: i32, alpha: u8, tabled: bool, sub: Option<[u8; 3]>| {
+            if let Some(shares) = sub {
+                if !clip.contains(x, y) {
+                    return;
+                }
+                let Some(under) = target.surface.get(x, y) else { return };
+                let mix = |shift: u32, share: u8| {
+                    u32::from(subpixel::cleartype_blend((color >> shift) as u8, (under >> shift) as u8, share, full)) << shift
+                };
+                target.surface.put(x, y, mix(16, shares[0]) | mix(8, shares[1]) | mix(0, shares[2]));
+                return;
+            }
             if alpha == 0 || !clip.contains(x, y) {
                 return;
             }
@@ -536,9 +582,10 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
         // The glyphs, from the surface's corner: their pixels, or what
         // their outlines cover.
         match &run.pixels {
-            Some(pixels) => pixels.iter().for_each(|&(x, y, alpha)| blend(x + ox, y + oy, alpha, true)),
-            None => each_coverage(&run.contours, |x, y, alpha| blend(x + ox, y + oy, alpha, false)),
+            Some(pixels) => pixels.iter().for_each(|&(x, y, alpha)| blend(x + ox, y + oy, alpha, true, None)),
+            None => each_coverage(&run.contours, |x, y, alpha| blend(x + ox, y + oy, alpha, false, None)),
         }
+        run.subpixels.iter().for_each(|&(x, y, shares)| blend(x + ox, y + oy, 0, true, Some(shares)));
         // Underline and strikeout, along an upright run.
         if let Some((l, _, r, _, baseline)) = run.cell {
             let font = &run.font;
@@ -560,7 +607,7 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
                 let top = if run.flipped { baseline - offset - size } else { baseline + offset };
                 for y in top..top + size {
                     for x in l..r {
-                        blend(x + ox, y + oy, 255, false);
+                        blend(x + ox, y + oy, 255, false, None);
                     }
                 }
             }

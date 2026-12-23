@@ -476,7 +476,11 @@ fn theme_text_goes_through_gdi_in_the_parts_colour() {
     // DT_CENTER | DT_VCENTER | DT_SINGLELINE
     assert_eq!(ux(&ctx, &mut memory, "DrawThemeText", &[tab, dc, 1, 1, text, u32::MAX, 0x25, 0, 0x300]), S_OK);
     let colours: Vec<u32> = (0..30).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| pixel(&mut memory, bits, x, y)).collect();
-    assert!(colours.iter().any(|&c| c == theme::text()), "the tooltip's text colour");
+    // (ClearType, #1766: a stroke thinner than a pixel and a half covers
+    // no pixel's three subpixels whole, so the darkest pixels are the
+    // text colour blended per channel; each within half the way of it.)
+    let off = |c: u32, t: u32| (0..3).map(|i| ((c >> (8 * i)) & 0xFF).abs_diff((t >> (8 * i)) & 0xFF)).max().unwrap();
+    assert!(colours.iter().any(|&c| off(c, theme::text()) < 0x80), "the tooltip's text colour");
     assert!(!colours.contains(&0xFF0000), "not the DC's");
     assert_eq!(api(&ctx, &mut memory, "GDI32.dll", "GetTextColor", &[dc]), 0x0000FF, "the DC's colour is back");
     // Measuring.

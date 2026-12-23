@@ -350,6 +350,7 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
     // images 112, #1285.)
     let wrong = core::cell::RefCell::new(Vec::<String>::new());
     let mut counts = Vec::new();
+    let mut under_texts = 0;
     for (oracle, v6) in [
         (include_str!("../../testdata/lv1263-windows.txt"), false),
         (include_str!("../../testdata/lv1263v6-windows.txt"), true),
@@ -420,7 +421,15 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
                 let want = theirs.map(|f| place(f, their_bounds, their_label, their_label[0] + extent, ends_label));
                 let ours_text = if text.is_empty() { 0 } else { text_width(&ctx, lv, text) };
                 let got = got.map(|f| place(f, our_bounds, our_label, our_label[0] + ours_text, ends_label));
-                if got != want {
+                // (ClearType, #1766: where "Item 0" ends at the label's
+                // right, Selawik's "0" is a third of a pixel wider than
+                // Segoe UI's and its edge's colour reaches the frame's
+                // right column, the dots inverting it; that edge alone,
+                // found otherwise as Windows', is counted.)
+                let under_text = got.zip(want).is_some_and(|(g, w)| g.right.is_none() && w.right.is_some() && Frame { right: w.right, ..g } == w);
+                if under_text {
+                    under_texts += 1;
+                } else if got != want {
                     wrong.borrow_mut().push(at(&format!("the frame {got:?} for {want:?} (Windows' bounds {their_bounds:?} label {their_label:?}, OTW's {our_bounds:?} {our_label:?})")));
                 }
                 if want.is_some() {
@@ -436,6 +445,9 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Frames found; pictures with none.)
     assert_eq!(counts, [(9, 0), (9, 0), (63, 13), (63, 13)]);
+    // (Version 6's Explorer small icons, "Item 0" focused at the label's
+    // right: the frame's right column under the text's edge.)
+    assert_eq!(under_texts, 5);
 }
 
 /// #1286: which pixels of the focused item's frame are dotted, replayed
