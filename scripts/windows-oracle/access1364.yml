@@ -3,7 +3,7 @@
 name: access1364
 on:
   push:
-    branches: [ci-1364]
+    branches: [ci-1364, ci-1521]
 permissions:
   contents: read
 jobs:

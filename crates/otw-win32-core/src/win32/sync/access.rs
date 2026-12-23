@@ -505,7 +505,7 @@ pub fn denies(ctx: &ApiContext, handle: u32, right: u32) -> bool {
 /// THREAD_TERMINATE (and PROCESS_TERMINATE).
 pub const THREAD_TERMINATE: u32 = 0x1;
 
-/// A KERNEL32 call on a process or thread handle and what it needs of it
+/// A KERNEL32 or NTDLL call on a process or thread handle and what it needs of it
 /// (#1364, `access1364.c`).
 pub struct CallRight {
     pub name: &'static str,
@@ -518,10 +518,22 @@ pub struct CallRight {
     pub refused: u32,
     /// Its number of arguments.
     pub args: usize,
+    /// For a call of many information classes, which argument is the class
+    /// and the classes measured to need the right (the others are left to
+    /// the call).
+    pub classes: Option<(usize, &'static [u32])>,
 }
 
 const fn right(name: &'static str, handle: usize, kind: Kind, rights: u32, refused: u32, args: usize) -> CallRight {
-    CallRight { name, handle, kind, rights, refused, args }
+    CallRight { name, handle, kind, rights, refused, args, classes: None }
+}
+
+const fn right_for(name: &'static str, handle: usize, kind: Kind, rights: u32, args: usize, class: usize, classes: &'static [u32]) -> CallRight {
+    CallRight { name, handle, kind, rights, refused: STATUS_ACCESS_DENIED, args, classes: Some((class, classes)) }
+}
+
+const fn nt(name: &'static str, handle: usize, kind: Kind, rights: u32, args: usize) -> CallRight {
+    right(name, handle, kind, rights, STATUS_ACCESS_DENIED, args)
 }
 
 /// The calls whose rights `refused_call` checks, as measured on Windows
@@ -550,6 +562,40 @@ pub const CALLS: &[CallRight] = &[
     right("SetThreadContext", 0, Kind::Thread, 0x10, 0, 2), // THREAD_SET_CONTEXT
     right("QueueUserAPC", 1, Kind::Thread, 0x10, 0, 3),
     right("TerminateThread", 0, Kind::Thread, THREAD_TERMINATE, 0, 2),
+    // The NTDLL forms, refused with STATUS_ACCESS_DENIED, and VirtualFreeEx
+    // (#1521, `access1364.c`'s second round). NtWriteVirtualMemory needs
+    // PROCESS_VM_WRITE alone, not the pair WriteProcessMemory does.
+    nt("NtReadVirtualMemory", 0, Kind::Process, 0x10, 5),
+    nt("NtWriteVirtualMemory", 0, Kind::Process, 0x20, 5), // PROCESS_VM_WRITE
+    // (MemoryBasicInformation; the mapped file name, class 2, is refused
+    // where it is made, and sets its returned length, #1336.)
+    right_for("NtQueryVirtualMemory", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 6, 2, &[0]),
+    nt("NtAllocateVirtualMemory", 0, Kind::Process, 0x8, 6),
+    nt("NtProtectVirtualMemory", 0, Kind::Process, 0x8, 5),
+    nt("NtFreeVirtualMemory", 0, Kind::Process, 0x8, 4),
+    right("VirtualFreeEx", 0, Kind::Process, 0x8, 0, 4),
+    nt("NtTerminateProcess", 0, Kind::Process, THREAD_TERMINATE, 2),
+    // (ProcessBasicInformation, ProcessTimes, ProcessWow64Information,
+    // ProcessImageFileName.)
+    right_for("NtQueryInformationProcess", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 5, 1, &[0, 4, 26, 27]),
+    // The source process's handle and the target's each need
+    // PROCESS_DUP_HANDLE.
+    nt("NtDuplicateObject", 0, Kind::Process, 0x40, 7),
+    nt("NtDuplicateObject", 2, Kind::Process, 0x40, 7),
+    nt("NtSuspendThread", 0, Kind::Thread, 0x2, 2),
+    nt("NtResumeThread", 0, Kind::Thread, 0x1000, 2),
+    nt("NtGetContextThread", 0, Kind::Thread, 0x8, 2),
+    nt("NtSetContextThread", 0, Kind::Thread, 0x10, 2),
+    nt("NtQueueApcThread", 0, Kind::Thread, 0x10, 5),
+    nt("NtTerminateThread", 0, Kind::Thread, THREAD_TERMINATE, 2),
+    // (NtQueryInformationThread's other classes are refused where they are
+    // made, which sets the returned length, `thread_info`; ThreadTimes is
+    // not made there.)
+    right_for("NtQueryInformationThread", 0, Kind::Thread, THREAD_QUERY_LIMITED_INFORMATION, 5, 1, &[1]),
+    // (ThreadPriority, ThreadBasePriority; ThreadHideFromDebugger needs
+    // THREAD_SET_INFORMATION.)
+    right_for("NtSetInformationThread", 0, Kind::Thread, 0x400, 4, 1, &[2, 3]),
+    right_for("NtSetInformationThread", 0, Kind::Thread, 0x20, 4, 1, &[17]),
 ];
 
 /// Whether KERNEL32's `name` is refused for its process or thread handle
@@ -557,13 +603,19 @@ pub const CALLS: &[CallRight] = &[
 /// (`CALLS`): what it returns then and its number of arguments; its error
 /// is ERROR_ACCESS_DENIED. A handle of another kind is left to the call.
 pub fn refused_call(ctx: &ApiContext, name: &str, args: &[u64]) -> Option<(u32, usize)> {
-    let call = CALLS.iter().find(|call| call.name == name)?;
-    let handle = crate::win32::no_handle::narrow(args.get(call.handle).copied().unwrap_or(0))?;
-    // (The pseudo handles have every right.)
-    if handle >= 0xFFFF_FFFE || kind_of(ctx, handle) != Some(call.kind) {
-        return None;
-    }
-    (of(ctx, handle) & call.rights != call.rights).then_some((call.refused, call.args))
+    CALLS.iter().filter(|call| call.name == name).find_map(|call| {
+        let handle = crate::win32::no_handle::narrow(args.get(call.handle).copied().unwrap_or(0))?;
+        // (The pseudo handles have every right.)
+        if handle >= 0xFFFF_FFFE || kind_of(ctx, handle) != Some(call.kind) {
+            return None;
+        }
+        if let Some((at, classes)) = call.classes {
+            if !classes.contains(&(args.get(at).copied().unwrap_or(0) as u32)) {
+                return None;
+            }
+        }
+        (of(ctx, handle) & call.rights != call.rights).then_some((call.refused, call.args))
+    })
 }
 
 /// A file handle's rights (#1400).

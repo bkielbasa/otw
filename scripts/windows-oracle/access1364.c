@@ -21,6 +21,11 @@
  * end the victim (TerminateProcess, TerminateThread) come last; each case
  * has a fresh victim.
  *
+ * Round 2 (#1521): the same cases with KIND ntprocess / ntthread, the NTDLL
+ * forms of those calls and VirtualFreeEx, printed `LABEL 0xSTATUS` (the
+ * NTSTATUS; VirtualFreeEx as `name VALUE err N`). The victim has a second
+ * page the parent allocated, for VirtualFreeEx.
+ *
  * cl /nologo /W3 /MT access1364.c user32.lib */
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
@@ -127,12 +132,86 @@ static void thread_calls(HANDLE h) {
     CALL("terminate", TerminateThread(h, 7));
 }
 
+
+/* Round 2 (#1521): the NTDLL calls. */
+typedef LONG (NTAPI *nt2_t)(ULONG_PTR, ULONG_PTR);
+typedef LONG (NTAPI *nt4_t)(ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR);
+typedef LONG (NTAPI *nt5_t)(ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR);
+typedef LONG (NTAPI *nt6_t)(ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR);
+typedef LONG (NTAPI *nt7_t)(ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR);
+#define U(x) ((ULONG_PTR)(x))
+#define NT(label, n, name, ...) do { \
+    void *f_ = (void *)GetProcAddress(GetModuleHandleA("ntdll.dll"), name); \
+    if (!f_) fprintf(out, "; %s missing", label); \
+    else fprintf(out, "; %s 0x%08lX", label, (unsigned long)((nt##n##_t)f_)(__VA_ARGS__)); \
+} while (0)
+
+static void nt_process_calls(HANDLE h, void *page, void *page2) {
+    char buffer[64] = {0};
+    SIZE_T done = 0, size;
+    ULONG ret = 0, old = 0;
+    MEMORY_BASIC_INFORMATION info;
+    PVOID base;
+    LONG other = 0;
+    HANDLE copy = NULL;
+    NT("read", 5, "NtReadVirtualMemory", U(h), U(page), U(buffer), 4, U(&done));
+    NT("write", 5, "NtWriteVirtualMemory", U(h), U(page), U("otw"), 4, U(&done));
+    NT("query", 6, "NtQueryVirtualMemory", U(h), U(page), 0, U(&info), sizeof info, U(&done));
+    base = page; size = 4096;
+    NT("protect", 5, "NtProtectVirtualMemory", U(h), U(&base), U(&size), PAGE_READWRITE, U(&old));
+    base = NULL; size = 4096;
+    NT("alloc", 6, "NtAllocateVirtualMemory", U(h), U(&base), 0, U(&size), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    NT("qipbasic", 5, "NtQueryInformationProcess", U(h), 0, U(buffer), 6 * sizeof(void *), U(&ret));
+    NT("qiptimes", 5, "NtQueryInformationProcess", U(h), 4, U(buffer), 32, U(&ret));
+    NT("qipwow64", 5, "NtQueryInformationProcess", U(h), 26, U(buffer), sizeof(void *), U(&ret));
+    NT("qipimage", 5, "NtQueryInformationProcess", U(h), 27, U(buffer), 64, U(&ret));
+    NT("dupfrom", 7, "NtDuplicateObject", U(h), 4, U(GetCurrentProcess()), U(&copy), 0, 0, 2);
+    NT("dupto", 7, "NtDuplicateObject", U(GetCurrentProcess()), U(GetCurrentProcess()), U(h), U(&copy), 0, 0, 2);
+    (void)other;
+    base = page; size = 0;
+    NT("free", 4, "NtFreeVirtualMemory", U(h), U(&base), U(&size), MEM_RELEASE);
+    {
+        DWORD v_;
+        SetLastError(0);
+        v_ = (DWORD)VirtualFreeEx(h, page2, 0, MEM_RELEASE);
+        show("virtualfreeex", v_);
+    }
+    NT("terminate", 2, "NtTerminateProcess", U(h), 7);
+}
+
+static void nt_thread_calls(HANDLE h) {
+    char buffer[64] = {0};
+    ULONG ret = 0, previous = 0;
+    LONG priority = 8;
+    CONTEXT context;
+    NT("suspend", 2, "NtSuspendThread", U(h), U(&previous));
+    NT("resume", 2, "NtResumeThread", U(h), U(&previous));
+    memset(&context, 0, sizeof context);
+    context.ContextFlags = CONTEXT_CONTROL;
+    NT("getcontext", 2, "NtGetContextThread", U(h), U(&context));
+    memset(&context, 0, sizeof context);
+#ifdef _WIN64
+    context.ContextFlags = CONTEXT_AMD64;
+#else
+    context.ContextFlags = CONTEXT_i386;
+#endif
+    NT("setcontext", 2, "NtSetContextThread", U(h), U(&context));
+    NT("apc", 5, "NtQueueApcThread", U(h), U(nothing), 0, 0, 0);
+    NT("qitbasic", 5, "NtQueryInformationThread", U(h), 0, U(buffer), sizeof(void *) == 8 ? 48 : 28, U(&ret));
+    NT("qittimes", 5, "NtQueryInformationThread", U(h), 1, U(buffer), 32, U(&ret));
+    NT("qitquerystart", 5, "NtQueryInformationThread", U(h), 9, U(buffer), sizeof(void *), U(&ret));
+    NT("sitpriority", 4, "NtSetInformationThread", U(h), 2, U(&priority), sizeof priority);
+    NT("sitbase", 4, "NtSetInformationThread", U(h), 3, U(&priority), sizeof priority);
+    NT("sithide", 4, "NtSetInformationThread", U(h), 17, 0, 0);
+    NT("terminate", 2, "NtTerminateThread", U(h), 7);
+}
+
 static int child(const char *kind, const char *mode) {
-    unsigned long long value = 0, page = 0;
+    unsigned long long value = 0, page = 0, page2 = 0;
     FILE *f = fopen("access1364-h.txt", "r");
     HANDLE h;
     if (!f) return 2;
-    if (fscanf(f, "%llx %llx", &value, &page) != 2) value = 0;
+    if (fscanf(f, "%llx %llx %llx", &value, &page, &page2) < 2) value = 0;
     fclose(f);
     out = fopen("access1364-o.txt", "w");
     if (!out) return 2;
@@ -140,7 +219,9 @@ static int child(const char *kind, const char *mode) {
     fprintf(out, "%s | %s: ", kind, mode);
     granted(h);
     if (!strcmp(kind, "process")) process_calls(h, (void *)(ULONG_PTR)page);
-    else thread_calls(h);
+    else if (!strcmp(kind, "thread")) thread_calls(h);
+    else if (!strcmp(kind, "ntprocess")) nt_process_calls(h, (void *)(ULONG_PTR)page, (void *)(ULONG_PTR)page2);
+    else nt_thread_calls(h);
     fprintf(out, "\n");
     fclose(out);
     return 0;
@@ -159,7 +240,7 @@ static void one(const char *self, const char *kind, BOOL inherit, BOOL same, DWO
     PROCESS_INFORMATION victim, kid;
     HANDLE source, put = NULL;
     char mode[64], args[128], text[4096];
-    void *page;
+    void *page, *page2;
     FILE *f;
     if (same) strcpy(mode, "push same");
     else sprintf(mode, "%s 0x%lX", inherit ? "inherit" : "push", mask);
@@ -168,7 +249,8 @@ static void one(const char *self, const char *kind, BOOL inherit, BOOL same, DWO
         return;
     }
     page = VirtualAllocEx(victim.hProcess, NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    source = !strcmp(kind, "process") ? victim.hProcess : victim.hThread;
+    page2 = VirtualAllocEx(victim.hProcess, NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    source = strstr(kind, "process") ? victim.hProcess : victim.hThread;
     if (inherit) DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &put, mask, TRUE, 0);
     sprintf(args, "child %s \"%s\"", kind, mode);
     if (!start(self, args, inherit, CREATE_SUSPENDED, &kid)) {
@@ -183,7 +265,7 @@ static void one(const char *self, const char *kind, BOOL inherit, BOOL same, DWO
         return;
     }
     f = fopen("access1364-h.txt", "w");
-    fprintf(f, "%llx %llx\n", (unsigned long long)(ULONG_PTR)put, (unsigned long long)(ULONG_PTR)page);
+    fprintf(f, "%llx %llx %llx\n", (unsigned long long)(ULONG_PTR)put, (unsigned long long)(ULONG_PTR)page, (unsigned long long)(ULONG_PTR)page2);
     fclose(f);
     remove("access1364-o.txt");
     ResumeThread(kid.hThread);
@@ -223,6 +305,15 @@ int main(int argc, char **argv) {
     for (i = 0; i < sizeof inherit_masks / sizeof inherit_masks[0]; i++) {
         if (inherit_masks[i] != 0x800 && inherit_masks[i] != 2) one(self, "process", TRUE, FALSE, inherit_masks[i]);
         if (inherit_masks[i] != 0x1000) one(self, "thread", TRUE, FALSE, inherit_masks[i]);
+    }
+    /* Round 2 (#1521): the NTDLL calls. */
+    for (i = 0; i < sizeof process_masks / sizeof process_masks[0]; i++) one(self, "ntprocess", FALSE, FALSE, process_masks[i]);
+    one(self, "ntprocess", FALSE, TRUE, 0);
+    for (i = 0; i < sizeof thread_masks / sizeof thread_masks[0]; i++) one(self, "ntthread", FALSE, FALSE, thread_masks[i]);
+    one(self, "ntthread", FALSE, TRUE, 0);
+    for (i = 0; i < sizeof inherit_masks / sizeof inherit_masks[0]; i++) {
+        if (inherit_masks[i] != 0x800 && inherit_masks[i] != 2) one(self, "ntprocess", TRUE, FALSE, inherit_masks[i]);
+        if (inherit_masks[i] != 0x1000) one(self, "ntthread", TRUE, FALSE, inherit_masks[i]);
     }
     return 0;
 }

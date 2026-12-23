@@ -29,6 +29,9 @@ use crate::win32::gdi::dib_view_tests::Views;
 use crate::win32::{kobj, ApiContext, LaunchOptions};
 
 const WINDOWS: &str = include_str!("../testdata/access1364-windows.txt");
+/// The second round (#1521): the NTDLL forms and VirtualFreeEx, each
+/// printed `LABEL 0xSTATUS` (VirtualFreeEx `LABEL VALUE err N`).
+const NT_WINDOWS: &str = include_str!("../testdata/access1364-nt-windows.txt");
 const OUT: u32 = 0x2000;
 const INFO: u32 = 0x2400;
 const SCRATCH: u32 = 0x2600;
@@ -61,6 +64,75 @@ const THREAD_CALLS: &[(&str, &str)] = &[
     ("apc", "QueueUserAPC"),
     ("terminate", "TerminateThread"),
 ];
+
+const NT_PROCESS_CALLS: &[(&str, &str)] = &[
+    ("read", "NtReadVirtualMemory"),
+    ("write", "NtWriteVirtualMemory"),
+    ("query", "NtQueryVirtualMemory"),
+    ("protect", "NtProtectVirtualMemory"),
+    ("alloc", "NtAllocateVirtualMemory"),
+    ("qipbasic", "NtQueryInformationProcess"),
+    ("qiptimes", "NtQueryInformationProcess"),
+    ("qipwow64", "NtQueryInformationProcess"),
+    ("qipimage", "NtQueryInformationProcess"),
+    ("dupfrom", "NtDuplicateObject"),
+    ("dupto", "NtDuplicateObject"),
+    ("free", "NtFreeVirtualMemory"),
+    ("virtualfreeex", "VirtualFreeEx"),
+    ("terminate", "NtTerminateProcess"),
+];
+
+const NT_THREAD_CALLS: &[(&str, &str)] = &[
+    ("suspend", "NtSuspendThread"),
+    ("resume", "NtResumeThread"),
+    ("getcontext", "NtGetContextThread"),
+    ("setcontext", "NtSetContextThread"),
+    ("apc", "NtQueueApcThread"),
+    ("qitbasic", "NtQueryInformationThread"),
+    ("qittimes", "NtQueryInformationThread"),
+    ("qitquerystart", "NtQueryInformationThread"),
+    ("sitpriority", "NtSetInformationThread"),
+    ("sitbase", "NtSetInformationThread"),
+    ("sithide", "NtSetInformationThread"),
+    ("terminate", "NtTerminateThread"),
+];
+
+/// The arguments of a round-2 call: the handle, the information class
+/// the label names, scratch pointers elsewhere.
+fn nt_args(label: &str, handle: u64, me: u64, out: u64, wide: bool) -> Vec<u64> {
+    let pointer = if wide { 8 } else { 4 };
+    let class = match label {
+        "qipbasic" | "qitbasic" => Some(0),
+        "qiptimes" | "qittimes" => Some(if label == "qiptimes" { 4 } else { 1 }),
+        "qipwow64" => Some(26),
+        "qipimage" => Some(27),
+        "qitquerystart" => Some(9),
+        "sitpriority" => Some(2),
+        "sitbase" => Some(3),
+        "sithide" => Some(17),
+        _ => None,
+    };
+    match (label, class) {
+        ("query", _) => vec![handle, out, 0, out + 8, 0x30, out + 16, 0],
+        ("dupfrom", _) => vec![handle, 4, me, out, 0, 0, 2],
+        ("dupto", _) => vec![me, me, handle, out, 0, 0, 2],
+        (_, Some(class)) => {
+            // (The buffer and its length as the probe made them; the
+            // returned length after them.)
+            let length = match label {
+                "qipbasic" => 6 * pointer,
+                "qiptimes" | "qittimes" => 32,
+                "qipimage" => 64,
+                "qitbasic" => if wide { 48 } else { 28 },
+                "sitpriority" | "sitbase" => 4,
+                "sithide" => 0,
+                _ => pointer,
+            };
+            vec![handle, class, out + 8, length, out + 100, 0, 0]
+        }
+        _ => vec![handle, out, out + 8, out + 16, out + 24, out + 32, 0],
+    }
+}
 
 struct Proc {
     ctx: ApiContext,
@@ -113,8 +185,38 @@ impl Proc {
         format!("; {label} {value} err {error}")
     }
 
+    /// The second round's child: its line, the calls Windows let through
+    /// `ok`, the others made.
+    fn nt_line(&mut self, kind: &str, handle: u64, windows: &[(String, bool)]) -> String {
+        let out = u64::from(OUT);
+        let me = self.me();
+        let mut line = self.granted(handle);
+        let calls = if kind == "ntprocess" { NT_PROCESS_CALLS } else { NT_THREAD_CALLS };
+        for &(label, name) in calls {
+            let args = nt_args(label, handle, me, out, self.wide);
+            let allowed = windows.iter().find(|(l, _)| l == label).map(|&(_, ok)| ok).unwrap_or_else(|| panic!("{label}"));
+            if allowed {
+                let wide: Vec<u64> = args.iter().map(|&a| if self.wide { a } else { a & 0xFFFF_FFFF }).collect();
+                match super::access::refused_call(&self.ctx, name, &wide) {
+                    None => line += &format!("; {label} ok"),
+                    Some((value, _)) => line += &format!("; {label} refused {value}"),
+                }
+            } else if name == "VirtualFreeEx" {
+                let (value, error) = self.kernel32(name, &args);
+                line += &format!("; {label} {value} err {error}");
+            } else {
+                let (value, _) = self.call("ntdll.dll", name, &args);
+                line += &format!("; {label} 0x{:08X}", value as u32);
+            }
+        }
+        line
+    }
+
     /// The child's part: its line, the calls Windows let through `ok`.
     fn line(&mut self, kind: &str, handle: u64, windows: &[(String, bool)]) -> String {
+        if kind.starts_with("nt") {
+            return self.nt_line(kind, handle, windows);
+        }
         let out = u64::from(OUT);
         let mut line = self.granted(handle);
         // (WaitForMultipleObjects' array of the one handle.)
@@ -161,7 +263,7 @@ fn normalized(windows: &str, calls: &[(&str, &str)]) -> (String, Vec<(String, bo
         .map(|part| {
             let label = part.split(' ').next().unwrap_or("");
             if calls.iter().any(|&(l, _)| l == label) {
-                let ok = !part.ends_with(" err 5");
+                let ok = !part.ends_with(" err 5") && !part.ends_with(" 0xC0000022");
                 allowed.push((label.to_string(), ok));
                 if ok {
                     return format!("{label} ok");
@@ -176,7 +278,7 @@ fn normalized(windows: &str, calls: &[(&str, &str)]) -> (String, Vec<(String, bo
 /// One of the probe's cases (`KIND | MODE`), OTW's line of it.
 fn case(parent: &mut Proc, thread: u32, kind: &str, mode: &str, windows: &[(String, bool)]) -> String {
     let me = parent.me();
-    let full = if kind == "process" { parent.dup(me, me, me, 0, false, 2) } else { u64::from(super::new_thread_handle(&parent.ctx, thread)) };
+    let full = if kind.ends_with("process") { parent.dup(me, me, me, 0, false, 2) } else { u64::from(super::new_thread_handle(&parent.ctx, thread)) };
     let inherit = mode.starts_with("inherit");
     let same = mode == "push same";
     let mask = mode.rsplit(' ').next().and_then(|m| u32::from_str_radix(m.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
@@ -218,10 +320,16 @@ fn replay(wide: bool) {
     let mut parent = Proc { ctx, m: Views::new(if wide { 8 } else { 4 }), wide };
     parent.m.thread = thread;
     let mut differ = Vec::new();
-    for windows in WINDOWS.lines() {
+    for windows in WINDOWS.lines().chain(NT_WINDOWS.lines()) {
         let (head, _) = windows.split_once(": ").unwrap();
         let (kind, mode) = head.split_once(" | ").unwrap();
-        let (expected, allowed) = normalized(windows, if kind == "process" { PROCESS_CALLS } else { THREAD_CALLS });
+        let calls = match kind {
+            "process" => PROCESS_CALLS,
+            "thread" => THREAD_CALLS,
+            "ntprocess" => NT_PROCESS_CALLS,
+            _ => NT_THREAD_CALLS,
+        };
+        let (expected, allowed) = normalized(windows, calls);
         let ours = case(&mut parent, thread, kind, mode, &allowed);
         if ours != expected {
             differ.push(format!("\n ours:    {ours}\n Windows: {expected}"));
@@ -247,7 +355,7 @@ fn a_32_bit_programs_process_and_thread_calls_need_the_rights_windows_needs_of_a
 #[test]
 fn every_call_the_table_checks_is_in_the_measured_lines() {
     for call in super::access::CALLS {
-        let listed = PROCESS_CALLS.iter().chain(THREAD_CALLS).any(|&(_, name)| name == call.name);
+        let listed = PROCESS_CALLS.iter().chain(THREAD_CALLS).chain(NT_PROCESS_CALLS).chain(NT_THREAD_CALLS).any(|&(_, name)| name == call.name);
         assert!(listed, "{} is not replayed", call.name);
     }
 }
@@ -274,6 +382,31 @@ fn a_thread_handle_given_without_terminate_ends_no_thread_before_the_call_is_che
     let terminating = p.dup(me, narrow, me, 1, false, 0);
     assert_eq!(crate::kernel::terminate::thread_of_handle(pid, terminating as u32), Some(other));
     for handle in [terminating, narrow, full] {
+        p.kernel32("CloseHandle", &[handle]);
+    }
+    kobj::with(|k| k.close_all(pid));
+}
+
+#[test]
+fn a_pseudo_handle_and_an_information_class_not_measured_are_not_refused() {
+    let ctx = ApiContext::default();
+    let pid = kobj::with(|k| k.new_pid(0, false));
+    ctx.shared.borrow_mut().pid = pid;
+    let thread = crate::win32::tid::new_thread(pid);
+    let mut p = Proc { ctx, m: Views::new(4), wide: false };
+    p.m.thread = thread;
+    let me = p.me();
+    let full = p.dup(me, me, me, 0, false, 2);
+    let narrow = p.dup(me, full, me, 0x0010_0000, false, 0);
+    // (Class 0 is measured, class 3 is not.)
+    assert!(super::access::refused_call(&p.ctx, "NtQueryInformationProcess", &[narrow, 0, 0, 0, 0]).is_some());
+    assert!(super::access::refused_call(&p.ctx, "NtQueryInformationProcess", &[narrow, 3, 0, 0, 0]).is_none());
+    assert!(super::access::refused_call(&p.ctx, "NtReadVirtualMemory", &[me, 0, 0, 0, 0]).is_none());
+    assert!(super::access::refused_call(&p.ctx, "NtReadVirtualMemory", &[narrow, 0, 0, 0, 0]).is_some());
+    // (The target of NtDuplicateObject is checked as well as the source.)
+    assert!(super::access::refused_call(&p.ctx, "NtDuplicateObject", &[me, me, narrow, 0, 0, 0, 2]).is_some());
+    assert!(super::access::refused_call(&p.ctx, "NtDuplicateObject", &[me, me, me, 0, 0, 0, 2]).is_none());
+    for handle in [narrow, full] {
         p.kernel32("CloseHandle", &[handle]);
     }
     kobj::with(|k| k.close_all(pid));
