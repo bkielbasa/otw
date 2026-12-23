@@ -80,10 +80,21 @@ fn sockaddr_text(tag: &str, s: &[u8]) -> String {
     match family {
         AF_INET => format!(" {tag}=v4:{}:{port}", role(Ipv4Addr::new(s[4], s[5], s[6], s[7]))),
         AF_INET6 => {
-            let hex: String = s[8..24].iter().map(|b| format!("{b:02x}")).collect();
-            let scope = u32_at(s, 24);
-            let scope = if scope == CARD { "c".to_string() } else { format!("?:flow{}:scopeval{scope}", u32_at(s, 4)) };
-            format!(" {tag}=v6:{hex}:{port}:scope{scope}")
+            // By role too: a v4-mapped address's IPv4 part, a link-local
+            // address's interface identifier.
+            let b = &s[8..24];
+            let mapped = b[..10].iter().all(|&x| x == 0) && b[10..12] == [0xFF, 0xFF];
+            let iid = b[8..15].iter().any(|&x| x != 0) || b[15] > 1;
+            let text = if mapped {
+                format!("::ffff:{}", role(Ipv4Addr::new(b[12], b[13], b[14], b[15])))
+            } else if b[0] == 0xFE && b[1] & 0xC0 == 0x80 && iid {
+                "fe80::iid".to_string()
+            } else {
+                b.iter().map(|b| format!("{b:02x}")).collect()
+            };
+            let (scope, flow) = (u32_at(s, 24), u32_at(s, 4));
+            let scope = if scope == CARD { format!("c:flow{flow}") } else { format!("?:flow{flow}:scopeval{scope}") };
+            format!(" {tag}=v6:{text}:{port}:scope{scope}")
         }
         _ => format!(" {tag}=fam{family}{}", if s.iter().all(|&b| b == 0) { "(zero)" } else { "" }),
     }
@@ -94,7 +105,13 @@ fn sockaddr_text(tag: &str, s: &[u8]) -> String {
 fn route_text(r: &[u8]) -> String {
     let luid = u64::from_le_bytes(r[..8].try_into().unwrap());
     let dest = sockaddr_text("dest", &r[12..40]);
-    let prefix = if dest.ends_with("v4:N:0") { "P".to_string() } else { r[40].to_string() };
+    let prefix = if dest.ends_with("v4:N:0") {
+        "P".to_string()
+    } else if dest.ends_with("v6:::ffff:N:0:scope?:flow0:scopeval0") {
+        "P+96".to_string()
+    } else {
+        r[40].to_string()
+    };
     format!(
         "iftype={} if={}{dest}/{prefix}{} site={} valid={:#x} pref={:#x} metric={} proto={} loop={} autoconf={} publish={} immortal={} age_nonzero={} origin={}",
         luid >> 48,
@@ -118,8 +135,8 @@ fn route_text(r: &[u8]) -> String {
 /// `/P`, its other addresses all `X`, and the default route's metric 0
 /// (Server 2022's; 2025's is 1).
 fn windows_route(text: &str) -> String {
-    let mut out = text.replace("v4:N:0/20", "v4:N:0/P");
-    if out.contains("dest=v4:0.0.0.0:0/0 next=v4:G") {
+    let mut out = text.replace("v4:N:0/20", "v4:N:0/P").replace("v6:::ffff:N:0:scope?:flow0:scopeval0/116", "v6:::ffff:N:0:scope?:flow0:scopeval0/P+96");
+    if out.contains("dest=v4:0.0.0.0:0/0 next=v4:G") || out.contains("/96 next=v6:::ffff:G:") {
         out = out.replace("metric=1 ", "metric=0 ");
     }
     let mut chars = out.chars().peekable();
@@ -319,6 +336,20 @@ fn the_best_route_is_windows_choice() {
     let list = adapters_of(&[qemu()], &|_| String::new());
     let (card, lo) = (list[0].luid(), list[1].luid());
     for case in best_cases(card, lo) {
+        check_best(&ctx, &mut m, &case, WINDOWS, "best ");
+    }
+}
+
+/// Windows' line of `text` that starts with `prefix`.
+fn line_in(text: &'static str, prefix: &str) -> &'static str {
+    text.lines().find_map(|l| l.strip_prefix(prefix)).unwrap_or_else(|| panic!("{prefix} measured"))
+}
+
+/// GetBestRoute2 of `case` against Windows' lines (`{prefix}{name} ...`
+/// of `text`).
+fn check_best(ctx: &ApiContext, m: &mut Sparse, case: &Best, text: &'static str, prefix: &str) {
+    {
+        let line = |key: &str| line_in(text, &format!("{prefix}{key}"));
         let _ = m.write_bytes(0x1000, &[0xCC; FORWARD_ROW]);
         let _ = m.write_bytes(0x1100, &[0xCC; SOCKADDR_INET]);
         if let Some(luid) = case.luid {
@@ -339,17 +370,62 @@ fn the_best_route_is_windows_choice() {
             if case.no_row { 0 } else { 0x1000 },
             if case.no_source { 0 } else { 0x1100 },
         ];
-        let status = call(&ctx, &mut m, "GetBestRoute2", &args);
+        let status = call(ctx, m, "GetBestRoute2", &args);
         let row = m.read_bytes(0x1000, FORWARD_ROW).unwrap();
         let source = m.read_bytes(0x1100, SOCKADDR_INET).unwrap();
         let name = case.name;
         let head = format!("ret={status} row_touched={} source_touched={}", u8::from(row[0] != 0xCC || row[8] != 0xCC), u8::from(source[0] != 0xCC));
-        assert_eq!(head, format!("ret={}", line(&format!("best {name} ret="))), "{name}");
+        assert_eq!(head, format!("ret={}", line(&format!("{name} ret="))), "{name}");
         if status == NO_ERROR || row[8] != 0xCC {
-            assert_eq!(route_text(&row), windows_route(line(&format!("best {name} row "))), "{name}: the route");
-            assert_eq!(sockaddr_text("source", &source), format!(" source={}", line(&format!("best {name} source="))), "{name}: the source");
+            assert_eq!(route_text(&row), windows_route(line(&format!("{name} row "))), "{name}: the route");
+            // (A v4-mapped multicast group's source was another
+            // interface's address on the runner: OTW's is its card's.)
+            if name != "mapped_mcast" {
+                assert_eq!(sockaddr_text("source", &source), format!(" source={}", line(&format!("{name} source="))), "{name}: the source");
+            }
         }
     }
+}
+
+/// GetBestRoute2 of a v4-mapped IPv6 destination is the IPv4 route made
+/// IPv6, through whichever interface is named, from an IPv4 or v4-mapped
+/// source (another IPv6 one: ERROR_INVALID_PARAMETER); `::` has none
+/// (ERROR_NOT_FOUND), nor a v4-compatible address (#1644). OTW's IPv6
+/// table is empty: it has no IPv6 addresses (Windows' has the loopback
+/// interface's and the card's link-local routes).
+#[test]
+fn v4_mapped_destinations_take_the_ipv4_route_made_ipv6() {
+    const R6: &str = include_str!("testdata/iphlp1642-windows.txt");
+    let (_drive, ctx, mut m) = setup("route-mapped");
+    let mapped = |a: Ipv4Addr| Some(v6(&format!("00000000000000000000ffff{:08x}", u32::from(a))));
+    let case = |name, destination| Best { name, luid: None, index: 0, source: None, destination, options: 0, no_row: false, no_source: false };
+    let public = mapped(Ipv4Addr::new(8, 8, 8, 8));
+    let mut port = public.clone().unwrap();
+    port[2..4].copy_from_slice(&443u16.to_be_bytes());
+    let cases = [
+        case("mapped_loopback", mapped(Ipv4Addr::LOCALHOST)),
+        case("mapped_own", mapped(A)),
+        case("mapped_gateway", mapped(G)),
+        case("mapped_bcast", mapped(Ipv4Addr::BROADCAST)),
+        case("mapped_mcast", mapped(Ipv4Addr::new(224, 0, 0, 1))),
+        case("mapped_any", mapped(Ipv4Addr::UNSPECIFIED)),
+        case("mapped_port", Some(port)),
+        Best { index: CARD, ..case("mapped_cardindex", public.clone()) },
+        Best { index: LOOP, ..case("mapped_loopindex", public.clone()) },
+        Best { source: mapped(A), ..case("mapped_src_mapped_own", public.clone()) },
+        Best { source: Some(v4(A, 0)), ..case("mapped_src_v4_own", public.clone()) },
+        Best { source: Some(v6("00000000000000000000000000000001")), ..case("mapped_src_v6loop", public.clone()) },
+        case("compat", Some(v6("00000000000000000000000008080808"))),
+        case("unspecified", Some(v6("00000000000000000000000000000000"))),
+    ];
+    for case in &cases {
+        check_best(&ctx, &mut m, case, R6, "best r6 ");
+    }
+    // The IPv6 table: none of Windows' rows, which are all of IPv6
+    // addresses (the loopback one's and the cards' link-local ones).
+    assert!(R6.lines().filter(|l| l.starts_with("fwd6[")).all(|l| l.contains("dest=v6:0000") || l.contains("dest=v6:fe80") || l.contains("dest=v6:ff00")));
+    assert_eq!(call(&ctx, &mut m, "GetIpForwardTable2", &[23, 0x100]), NO_ERROR);
+    assert_eq!(rows_in(&mut m), Some(0));
 }
 
 /// GetIpNetTable2 lists the permanent neighbours Windows lists for an

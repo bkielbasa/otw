@@ -17,7 +17,16 @@
 //! its own address, its subnet's broadcast address, 224.0.0.0/4 and
 //! 255.255.255.255; the loopback interface 127.0.0.0/8, 127.0.0.1,
 //! 127.255.255.255, 224.0.0.0/4 and 255.255.255.255; sorted by
-//! destination, then interface. The neighbours are the permanent ones
+//! destination, then interface. GetBestRoute2 of a v4-mapped IPv6
+//! destination (::ffff:a.b.c.d) is the IPv4 route to its address made
+//! IPv6 (`iphlp1614.c r1642`, run 51329895686, #1644): the destination
+//! ::ffff:d/(96 + its prefix), the next hop and the source ::ffff: theirs,
+//! the rest of the row as it was; the interface named is not asked; `::`
+//! is ERROR_NOT_FOUND. Windows' IPv6 table has ::1/128 and ff00::/8 on the
+//! loopback interface and fe80::/64, the link-local address /128 and
+//! ff00::/8 on a card; OTW has no IPv6 addresses or sockets, so its IPv6
+//! table is empty and other IPv6 destinations have no route. The
+//! neighbours are the permanent ones
 //! Windows lists for such an interface (its broadcast addresses and the
 //! multicast groups 224.0.0.22 and 224.0.0.252; 224.0.0.22 on the loopback
 //! interface). The kernel's own ARP cache is not reachable from here, so
@@ -317,21 +326,80 @@ fn get_best_route(memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
         // ERROR_FILE_NOT_FOUND.
         Err(code) => return if luid != 0 { ERROR_NOT_FOUND } else { code },
     };
-    // A source address names the interface that has it.
+    // An IPv6 destination: `::` is ERROR_NOT_FOUND; a v4-mapped one
+    // (::ffff:a.b.c.d) takes the IPv4 route to its address, made IPv6
+    // below, whichever interface is named (measured with the loopback
+    // one's index: the card's route). OTW has no IPv6 of its own (#1644):
+    // the other IPv6 destinations have no route.
+    let mapped = family(memory, destination) == AF_INET6;
+    let to = if mapped {
+        let v6 = read_v6(memory, destination);
+        if v6 == [0; 16] {
+            return ERROR_NOT_FOUND;
+        }
+        let Some(to) = v4_mapped(&v6) else { return ERROR_NETWORK_UNREACHABLE };
+        only = None;
+        to
+    } else {
+        read_v4(memory, destination)
+    };
+    // A source address names the interface that has it (to a v4-mapped
+    // destination, an IPv4 or v4-mapped one; another IPv6 one is
+    // ERROR_INVALID_PARAMETER).
     let source_family = if p(2) == 0 { AF_UNSPEC } else { family(memory, p(2)) };
     if source_family != AF_UNSPEC {
-        let source = read_v4(memory, p(2));
-        let owner = list.iter().find(|a| source_family == AF_INET && address_of(a).is_some_and(|(own, _)| own == source));
+        let source = match source_family {
+            AF_INET => Some(read_v4(memory, p(2))),
+            AF_INET6 if mapped => match v4_mapped(&read_v6(memory, p(2))) {
+                Some(source) => Some(source),
+                None => return ERROR_INVALID_PARAMETER,
+            },
+            _ => None,
+        };
+        let owner = source.and_then(|source| list.iter().find(|a| address_of(a).is_some_and(|(own, _)| own == source)));
         match owner {
             Some(owner) if only.is_none_or(|index| index == owner.index) => only = Some(owner.index),
             Some(_) => return ERROR_NETWORK_UNREACHABLE,
             None => return ERROR_NOT_FOUND,
         }
     }
-    if family(memory, destination) == AF_INET6 {
-        return ERROR_NETWORK_UNREACHABLE;
+    let status = best_v4(memory, &list, only, to, row_out, source_out);
+    if mapped && status == NO_ERROR {
+        // The route made IPv6: its destination ::ffff:d/(96 + prefix),
+        // its next hop and the source ::ffff: theirs.
+        let prefix = memory.read_bytes(row_out + 40, 1).map_or(0, |b| b[0]);
+        let _ = memory.write_bytes(row_out + 40, &[prefix.saturating_add(96)]);
+        for at in [row_out + 12, row_out + 44, source_out] {
+            make_mapped(memory, at);
+        }
     }
-    let to = read_v4(memory, destination);
+    status
+}
+
+/// The IPv4 address of a v4-mapped IPv6 address (::ffff:a.b.c.d).
+fn v4_mapped(v6: &[u8; 16]) -> Option<Ipv4Addr> {
+    (v6[..10] == [0; 10] && v6[10..12] == [0xFF, 0xFF]).then(|| Ipv4Addr::new(v6[12], v6[13], v6[14], v6[15]))
+}
+
+fn read_v6(memory: &mut dyn GuestMemory, sockaddr: u32) -> [u8; 16] {
+    memory.read_bytes(sockaddr + 8, 16).and_then(|b| b.try_into().ok()).unwrap_or([0; 16])
+}
+
+/// The IPv4 SOCKADDR_INET at `at` made its v4-mapped IPv6 one (the port
+/// kept).
+fn make_mapped(memory: &mut dyn GuestMemory, at: u32) {
+    let Some(v4) = memory.read_bytes(at, 8) else { return };
+    let mut bytes = [0u8; SOCKADDR_INET];
+    bytes[..2].copy_from_slice(&AF_INET6.to_le_bytes());
+    bytes[2..4].copy_from_slice(&v4[2..4]);
+    bytes[18..20].copy_from_slice(&[0xFF, 0xFF]);
+    bytes[20..24].copy_from_slice(&v4[4..8]);
+    let _ = memory.write_bytes(at, &bytes);
+}
+
+/// GetBestRoute2's answer for the IPv4 destination `to` through `only`
+/// (when it names an interface), written to the row and the source.
+fn best_v4(memory: &mut dyn GuestMemory, list: &[Adapter], only: Option<u32>, to: Ipv4Addr, row_out: u32, source_out: u32) -> u64 {
     let interface = |index: u32| list.iter().find(|a| a.index == index);
     // A loopback address by another interface: ERROR_INVALID_PARAMETER.
     if to.is_loopback() && only.and_then(interface).is_some_and(|a| !a.loopback()) {
@@ -352,7 +420,7 @@ fn get_best_route(memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
         source(memory, from);
         return NO_ERROR;
     }
-    let Some(route) = best_route(&list, only, to) else {
+    let Some(route) = best_route(list, only, to) else {
         return ERROR_NETWORK_UNREACHABLE;
     };
     let _ = memory.write_bytes(row_out, &route_row(&route));
