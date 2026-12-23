@@ -2,10 +2,18 @@
 
 use super::*;
 
-/// A process ended: if an exception nobody handled ended it, say so on
-/// the desktop as Windows Error Reporting does (#28). Whether it did.
-pub(super) fn show_crash(pid: u32) -> bool {
-    let Some(crash) = otw_vm::win32::werfault::take(pid) else { return false };
+/// A process ended (`exited`: by itself, with that exit code): if an
+/// exception nobody handled ended it, say so on the desktop as Windows
+/// Error Reporting does (#28). Whether it did. One that exited by itself
+/// with another code than the exception's went on after the report and
+/// was not ended by it (#1434: DBGSTR.EXE's UnhandledExceptionFilter,
+/// then exit 0, was "ended (0x0)" with a crash dialog).
+pub(super) fn show_crash(pid: u32, exited: Option<u32>) -> bool {
+    let crash = match exited {
+        Some(code) => otw_vm::win32::werfault::take_ended_by(pid, code),
+        None => otw_vm::win32::werfault::take(pid),
+    };
+    let Some(crash) = crash else { return false };
     let (title, text) = otw_vm::win32::werfault::dialog(&crash);
     log!("OTW kernel: process {pid:#x}: {}", text.lines().next().unwrap_or(""));
     // WER's DontShowUI, Disabled or the program's WER_FAULT_REPORTING_NO_UI:

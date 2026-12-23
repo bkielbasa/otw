@@ -184,6 +184,18 @@ pub fn take(pid: u32) -> Option<Crash> {
     Some(crashes.remove(index).1)
 }
 
+/// The crash of process `pid` once it has ended with `exit_code`, if
+/// the crash is what ended it: its exception's code is the exit code (as
+/// the process's start-up frame ends it). A process that went on after
+/// the report and ended itself otherwise, as DBGSTR.EXE does after
+/// UnhandledExceptionFilter answered its C runtime's frame (#1434: it
+/// exits 0, and Windows' DBGSTR32.EXE ran on to its end too, rtl1445.c
+/// round 7, run 51360992826), was not ended by it: no crash (forgotten
+/// all the same).
+pub fn take_ended_by(pid: u32, exit_code: u32) -> Option<Crash> {
+    take(pid).filter(|crash| crash.code == exit_code)
+}
+
 /// The dialog's title and text, as Windows words it.
 pub fn dialog(crash: &Crash) -> (String, String) {
     let mut text = format!(
@@ -315,6 +327,23 @@ mod tests {
         let (_, text) = dialog(&bare);
         assert!(text.contains("Exception code: 0xe0000001\nFault address: 0x401234"), "{text}");
         assert!(!text.contains("dump"), "{text}");
+    }
+
+    /// #1434: a process that went on after its crash was reported (its
+    /// C runtime's frame ran its `__except`) and ended with another code
+    /// was not ended by the crash; one ending with the exception's code
+    /// was.
+    #[test]
+    fn a_crash_ended_the_process_only_when_it_ends_with_its_code() {
+        // (Two test processes' own ids.)
+        let (one, two) = (crate::win32::nt6::testing::x64().0, crate::win32::nt6::testing::x64().0);
+        let (went_on, ended) = (one.shared.borrow().pid, two.shared.borrow().pid);
+        assert_ne!(went_on, ended);
+        CRASHES.lock().unwrap().push((went_on, crash()));
+        CRASHES.lock().unwrap().push((ended, crash()));
+        assert_eq!(take_ended_by(went_on, 0), None);
+        assert_eq!(take(went_on), None, "forgotten all the same");
+        assert_eq!(take_ended_by(ended, 0xC000_0005), Some(crash()));
     }
 
     #[test]

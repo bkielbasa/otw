@@ -59,7 +59,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
                 log!("OTW kernel: process {pid:#x} failed: {why}");
             }
             log!("OTW kernel: process {pid:#x} is gone, its memory freed (at {} ms)", apic::now_us() / 1000);
-            show_crash(pid);
+            show_crash(pid, if let Ended::Exited(code) = ended { Some(code) } else { None });
             spawn::ended(&shared, exit_code(&path, &ended));
             crate::sched::current().pid = 0;
             crate::load::forget(pid);

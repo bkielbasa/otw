@@ -1292,7 +1292,7 @@ pub fn run(path: &str, command_line: &str, token: Option<otw_vm::win32::security
     let (ended, _) = run_process(shared, path, command_line, b"");
     finish_process(pid, path, &ended);
     match ended {
-        Ended::Exited(code) if show_crash(pid) => Ended::Crashed(code),
+        Ended::Exited(code) if show_crash(pid, Some(code)) => Ended::Crashed(code),
         ended => ended,
     }
 }
