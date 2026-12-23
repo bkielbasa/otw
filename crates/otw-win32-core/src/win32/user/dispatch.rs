@@ -1901,7 +1901,7 @@ pub(super) fn dispatch_call(
             ok(match args[0] {
                 38 => icon_metrics(&shared.gui).spacing.0,
                 39 => icon_metrics(&shared.gui).spacing.1,
-                index => frame_metrics(&shared.gui).system_metric(index, sw, sh),
+                index => frame_metrics(&shared.gui).system_metric_in(index, (sw, sh), work_area(&shared.gui)),
             } as u32)
         }
         "GetSysColor" => ok(gfx::rgb_to_colorref(sys_color(args[0]))),

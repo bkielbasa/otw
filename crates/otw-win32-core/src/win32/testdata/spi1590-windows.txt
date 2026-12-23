@@ -1,0 +1,478 @@
+# spi1590.c on Windows Server 2022, x64 (run 51343604689): 'wa', 'appbar', 'display'
+== spi1590 wa screen 1024 x 768 work 0 0 1024 728
+  made msgs: ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(300,100 300x200 f=0x10001843) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(50,50 300x200 f=0x10001847) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(-8,-8 1040x744 f=0x8024) own:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788)
+  pre work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+  pre max rect=-8,-8 1040x744 zoomed=1
+  pre default rect=120,78 768x525 zoomed=0
+  pre default2 rect=160,104 768x525 zoomed=0
+  pre made msgs: ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788)
+== menus pre
+  track plain mid at 100,200 flags=0 -> popup=100,200 123x182
+  track plain 400 at 100,400 flags=0 -> popup=100,400 123x182
+  track plain 480 at 100,480 flags=0 -> popup=100,480 123x182
+  track plain 560 at 100,560 flags=0 -> popup=100,378 123x182
+  track plain 640 at 100,640 flags=0 -> popup=100,458 123x182
+  track plain bottom at 100,758 flags=0 -> popup=100,576 123x182
+  track plain right at 994,200 flags=0 -> popup=901,200 123x182
+  track plain left of 200 at 50,200 flags=0 -> popup=50,200 123x182
+  track plain top 20 at 100,20 flags=0 -> popup=100,20 123x182
+  track plain bottomalign 100 at 100,100 flags=0x20 -> popup=100,0 123x182
+  track plain bottomalign 230 at 100,230 flags=0x20 -> popup=100,48 123x182
+  track plain rightalign 120 at 120,200 flags=0x8 -> popup=0,200 123x182
+  track deep 150 at 100,150 flags=0 -> popup=214,150 152x314 popup=100,150 120x72
+  track deep 300 at 100,300 flags=0 -> popup=214,300 152x314 popup=100,300 120x72
+  track deep right at 824,150 flags=0 -> popup=675,150 152x314 popup=824,150 120x72
+  track deep at 230 right at 764,230 flags=0 -> popup=615,230 152x314 popup=764,230 120x72
+  bar 150 rect=100,150 400x200 zoomed=0
+  bar bar 150 window at 150 -> popup=140,200 120x72
+  bar 380 rect=100,380 400x200 zoomed=0
+  bar bar 380 window at 380 -> popup=140,430 120x72
+  bar 500 rect=100,500 400x200 zoomed=0
+  bar bar 500 window at 500 -> popup=140,550 120x72
+  pre menus msgs: own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,150 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,150 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,380 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,380 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,500 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,500 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803)
+== low set 0 0 1024 500 r=1 err=0
+  set msgs:
+  set work=0 0 1024 500 monitor=0 0 1024 768 rcwork=0 0 1024 500 sm 0=1024 1=768 16=1024 17=477 59=1044 60=788 61=1040 62=516 4=23 32=4 92=4
+  set max rect=-8,-8 1040x744 zoomed=1
+  set remax rect=-8,-8 1040x516 zoomed=1
+  set remax msgs: max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(50,50 300x200 f=0x8020) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(-8,-8 1040x516 f=0x8024)
+  set default rect=40,26 768x354 zoomed=0
+  set default2 rect=40,26 768x354 zoomed=0
+  set made msgs: ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788)
+== menus low
+  track plain mid at 100,200 flags=0 -> popup=100,200 123x182
+  track plain 400 at 100,400 flags=0 -> popup=100,218 123x182
+  track plain 480 at 100,480 flags=0 -> popup=100,298 123x182
+  track plain 560 at 100,560 flags=0 -> popup=100,560 123x182
+  track plain 640 at 100,640 flags=0 -> popup=100,458 123x182
+  track plain bottom at 100,758 flags=0 -> popup=100,576 123x182
+  track plain right at 994,200 flags=0 -> popup=901,200 123x182
+  track plain left of 200 at 50,200 flags=0 -> popup=50,200 123x182
+  track plain top 20 at 100,20 flags=0 -> popup=100,20 123x182
+  track plain bottomalign 100 at 100,100 flags=0x20 -> popup=100,0 123x182
+  track plain bottomalign 230 at 100,230 flags=0x20 -> popup=100,48 123x182
+  track plain rightalign 120 at 120,200 flags=0x8 -> popup=0,200 123x182
+  track deep 150 at 100,150 flags=0 -> popup=214,150 152x314 popup=100,150 120x72
+  track deep 300 at 100,300 flags=0 -> popup=214,300 152x314 popup=100,300 120x72
+  track deep right at 824,150 flags=0 -> popup=675,150 152x314 popup=824,150 120x72
+  track deep at 230 right at 764,230 flags=0 -> popup=615,230 152x314 popup=764,230 120x72
+  bar 150 rect=100,150 400x200 zoomed=0
+  bar bar 150 window at 150 -> popup=140,200 120x72
+  bar 380 rect=100,380 400x200 zoomed=0
+  bar bar 380 window at 380 -> popup=140,430 120x72
+  bar 500 rect=100,500 400x200 zoomed=0
+  bar bar 500 window at 500 -> popup=140,550 120x72
+  set menus msgs: own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,150 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,150 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,380 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,380 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,500 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,500 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803)
+== inset set 200 100 924 600 r=1 err=0
+  set msgs:
+  set work=200 100 924 600 monitor=0 0 1024 768 rcwork=200 100 924 600 sm 0=1024 1=768 16=724 17=477 59=1044 60=788 61=740 62=516 4=23 32=4 92=4
+  set max rect=-8,-8 1040x516 zoomed=1
+  set remax rect=192,92 740x516 zoomed=1
+  set remax msgs: max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(50,50 300x200 f=0x8020) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(192,92 740x516 f=0x8024)
+  set default rect=280,152 543x354 zoomed=0
+  set default2 rect=320,178 543x354 zoomed=0
+  set made msgs: ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788)
+== menus inset
+  track plain mid at 100,200 flags=0 -> popup=100,200 123x182
+  track plain 400 at 100,400 flags=0 -> popup=100,400 123x182
+  track plain 480 at 100,480 flags=0 -> popup=100,480 123x182
+  track plain 560 at 100,560 flags=0 -> popup=100,560 123x182
+  track plain 640 at 100,640 flags=0 -> popup=100,458 123x182
+  track plain bottom at 100,758 flags=0 -> popup=100,576 123x182
+  track plain right at 994,200 flags=0 -> popup=901,200 123x182
+  track plain left of 200 at 50,200 flags=0 -> popup=50,200 123x182
+  track plain top 20 at 100,20 flags=0 -> popup=100,20 123x182
+  track plain bottomalign 100 at 100,100 flags=0x20 -> popup=100,0 123x182
+  track plain bottomalign 230 at 100,230 flags=0x20 -> popup=100,48 123x182
+  track plain rightalign 120 at 120,200 flags=0x8 -> popup=0,200 123x182
+  track deep 150 at 100,150 flags=0 -> popup=214,150 152x314 popup=100,150 120x72
+  track deep 300 at 100,300 flags=0 -> popup=214,300 152x314 popup=100,300 120x72
+  track deep right at 824,150 flags=0 -> popup=655,150 152x314 popup=804,150 120x72
+  track deep at 230 right at 764,230 flags=0 -> popup=615,230 152x314 popup=764,230 120x72
+  bar 150 rect=100,150 400x200 zoomed=0
+  bar bar 150 window at 150 -> popup=140,200 120x72
+  bar 380 rect=100,380 400x200 zoomed=0
+  bar bar 380 window at 380 -> popup=140,430 120x72
+  bar 500 rect=100,500 400x200 zoomed=0
+  bar bar 500 window at 500 -> popup=140,550 120x72
+  set menus msgs: own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,150 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,150 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,380 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,380 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,500 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,500 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803)
+== half set 0 0 512 768 r=1 err=0
+  set msgs:
+  set work=0 0 512 768 monitor=0 0 1024 768 rcwork=0 0 512 768 sm 0=1024 1=768 16=512 17=745 59=1044 60=788 61=528 62=784 4=23 32=4 92=4
+  set max rect=192,92 740x516 zoomed=1
+  set remax rect=-8,-8 528x784 zoomed=1
+  set remax msgs: max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(50,50 300x200 f=0x8020) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(-8,-8 528x784 f=0x8024)
+  set default rect=40,26 384x555 zoomed=0
+  set default2 rect=40,26 384x555 zoomed=0
+  set made msgs: ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788)
+== menus half
+  track plain mid at 100,200 flags=0 -> popup=100,200 123x182
+  track plain 400 at 100,400 flags=0 -> popup=100,400 123x182
+  track plain 480 at 100,480 flags=0 -> popup=100,480 123x182
+  track plain 560 at 100,560 flags=0 -> popup=100,560 123x182
+  track plain 640 at 100,640 flags=0 -> popup=100,458 123x182
+  track plain bottom at 100,758 flags=0 -> popup=100,576 123x182
+  track plain right at 994,200 flags=0 -> popup=901,200 123x182
+  track plain left of 200 at 50,200 flags=0 -> popup=50,200 123x182
+  track plain top 20 at 100,20 flags=0 -> popup=100,20 123x182
+  track plain bottomalign 100 at 100,100 flags=0x20 -> popup=100,0 123x182
+  track plain bottomalign 230 at 100,230 flags=0x20 -> popup=100,48 123x182
+  track plain rightalign 120 at 120,200 flags=0x8 -> popup=0,200 123x182
+  track deep 150 at 100,150 flags=0 -> popup=214,150 152x314 popup=100,150 120x72
+  track deep 300 at 100,300 flags=0 -> popup=214,300 152x314 popup=100,300 120x72
+  track deep right at 824,150 flags=0 -> popup=675,150 152x314 popup=824,150 120x72
+  track deep at 230 right at 764,230 flags=0 -> popup=615,230 152x314 popup=764,230 120x72
+  bar 150 rect=100,150 400x200 zoomed=0
+  bar bar 150 window at 150 -> popup=140,200 120x72
+  bar 380 rect=100,380 400x200 zoomed=0
+  bar bar 380 window at 380 -> popup=140,430 120x72
+  bar 500 rect=100,500 400x200 zoomed=0
+  bar bar 500 window at 500 -> popup=140,550 120x72
+  set menus msgs: own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,150 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,150 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,380 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,380 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803) ?:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) ?:POSCHANGED(100,500 400x200 f=0x10001847) barw:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) barw:POSCHANGED(100,500 400x200 f=0x20001897) own:POSCHANGED(300,100 300x200 f=0x1803)
+  back work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+done
+exit=0
+== spi1590 appbar screen 1024 x 768 work 0 0 1024 728
+  start taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  start work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+  start max rect=-8,-8 1040x744 zoomed=1
+== unregistered
+  querypos unregistered r=1 err=0 rc=0 0 1024 60 edge=1
+  setpos unregistered r=1 err=0 rc=0 0 1024 60 edge=1
+  remove unregistered r=1 err=0 rc=0 0 0 0 edge=0
+  new null hwnd r=1 err=0 rc=0 0 0 0 edge=0
+  new cb 8 r=1 err=0 rc=0 0 0 0 edge=0
+  activate unregistered r=1 err=0 rc=0 0 0 0 edge=0
+  windowposchanged unregistered r=1 err=0 rc=0 0 0 0 edge=0
+  unregistered msgs:
+== new
+  new r=0 err=0 rc=0 0 0 0 edge=0
+  new again r=0 err=0 rc=0 0 0 0 edge=0
+  new msgs:
+  new taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  new work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+== querypos
+  querypos top r=1 err=0 rc=0 0 1024 60 edge=1
+  querypos top inset r=1 err=0 rc=100 20 500 80 edge=1
+  querypos bottom r=1 err=0 rc=0 708 1024 728 edge=3
+  querypos left r=1 err=0 rc=0 0 80 728 edge=0
+  querypos right r=1 err=0 rc=944 0 1024 728 edge=2
+  querypos edge 7 r=1 err=0 rc=0 0 1024 60 edge=7
+  querypos msgs:
+  querypos taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  querypos work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+== setpos top
+  setpos top r=1 err=0 rc=0 0 1024 60 edge=1
+  setpos top msgs: max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) plain:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(-8,52 1040x684 f=0x14) bar1:SETTINGCHANGE(0x2f 0) bar0:SETTINGCHANGE(0x2f 0) max:SETTINGCHANGE(0x2f 0) plain:SETTINGCHANGE(0x2f 0)
+  setpos top taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  setpos top work=0 60 1024 728 monitor=0 0 1024 768 rcwork=0 60 1024 728 sm 0=1024 1=768 16=1024 17=645 59=1044 60=788 61=1040 62=684 4=23 32=4 92=4
+  setpos top max rect=-8,52 1040x684 zoomed=1
+  setpos top bar0 rect=0,0 1024x60 zoomed=0
+== second bar
+  new 1 r=1 err=0 rc=0 0 0 0 edge=0
+  querypos 1 top r=1 err=0 rc=0 60 1024 40 edge=1
+  querypos 1 left r=1 err=0 rc=0 60 80 728 edge=0
+  setpos 1 left r=1 err=0 rc=0 60 80 728 edge=0
+  setpos 1 left msgs: bar0:CALLBACK(1 0) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) plain:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(72,52 960x684 f=0x14) bar1:SETTINGCHANGE(0x2f 0) bar0:SETTINGCHANGE(0x2f 0) max:SETTINGCHANGE(0x2f 0) plain:SETTINGCHANGE(0x2f 0)
+  setpos 1 left taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  setpos 1 left work=80 60 1024 728 monitor=0 0 1024 768 rcwork=80 60 1024 728 sm 0=1024 1=768 16=944 17=645 59=1044 60=788 61=960 62=684 4=23 32=4 92=4
+  setpos 1 left max rect=72,52 960x684 zoomed=1
+  querypos 0 top again r=1 err=0 rc=0 0 1024 60 edge=1
+  activate 0 r=1 err=0 rc=0 0 0 0 edge=0
+  windowposchanged 0 r=1 err=0 rc=0 0 0 0 edge=0
+  activate msgs:
+  remove 1 r=1 err=0 rc=0 0 0 0 edge=0
+  remove 1 msgs: bar0:CALLBACK(1 0) max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) plain:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(-8,52 1040x684 f=0x14) bar1:SETTINGCHANGE(0x2f 0) bar0:SETTINGCHANGE(0x2f 0) max:SETTINGCHANGE(0x2f 0) plain:SETTINGCHANGE(0x2f 0)
+  remove 1 taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  remove 1 work=0 60 1024 728 monitor=0 0 1024 768 rcwork=0 60 1024 728 sm 0=1024 1=768 16=1024 17=645 59=1044 60=788 61=1040 62=684 4=23 32=4 92=4
+== setpos 0 bottom
+  setpos 0 bottom r=1 err=0 rc=0 708 1024 728 edge=3
+  setpos 0 bottom msgs: max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) plain:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(-8,-8 1040x724 f=0x14) bar1:SETTINGCHANGE(0x2f 0) bar0:SETTINGCHANGE(0x2f 0) max:SETTINGCHANGE(0x2f 0) plain:SETTINGCHANGE(0x2f 0)
+  setpos 0 bottom taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  setpos 0 bottom work=0 0 1024 708 monitor=0 0 1024 768 rcwork=0 0 1024 708 sm 0=1024 1=768 16=1024 17=685 59=1044 60=788 61=1040 62=724 4=23 32=4 92=4
+== setpos 0 right thin
+  setpos 0 right r=1 err=0 rc=974 0 1024 728 edge=2
+  setpos 0 right msgs: max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) plain:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(-8,-8 990x744 f=0x1016) bar1:SETTINGCHANGE(0x2f 0) bar0:SETTINGCHANGE(0x2f 0) max:SETTINGCHANGE(0x2f 0) plain:SETTINGCHANGE(0x2f 0)
+  setpos 0 right taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  setpos 0 right work=0 0 974 728 monitor=0 0 1024 768 rcwork=0 0 974 728 sm 0=1024 1=768 16=974 17=705 59=1044 60=788 61=990 62=744 4=23 32=4 92=4
+== work area set over a bar
+== over bar set 0 0 1024 600 r=1 err=0
+  work over bar msgs:
+  work over bar taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  work over bar work=0 0 1024 600 monitor=0 0 1024 768 rcwork=0 0 1024 600 sm 0=1024 1=768 16=1024 17=577 59=1044 60=788 61=1040 62=616 4=23 32=4 92=4
+== remove
+  remove 0 r=1 err=0 rc=0 0 0 0 edge=0
+  remove 0 msgs: max:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) plain:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) max:POSCHANGED(-8,-8 1040x744 f=0x1016) bar1:SETTINGCHANGE(0x2f 0) bar0:SETTINGCHANGE(0x2f 0) max:SETTINGCHANGE(0x2f 0) plain:SETTINGCHANGE(0x2f 0)
+  remove 0 taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  remove 0 work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+  remove 0 max rect=-8,-8 1040x744 zoomed=1
+  remove 0 again r=1 err=0 rc=0 0 0 0 edge=0
+  end msgs:
+  end taskbarpos r=1 edge=3 rc=0 728 1024 768 state=0 autohide0=0 autohide1=0 autohide2=0 autohide3=0
+  end work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+done
+exit=0
+== spi1590 display screen 1024 x 768 work 0 0 1024 728
+  start work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+== display set 0 0 1024 668 r=1 err=0
+  set msgs:
+  set work=0 0 1024 668 monitor=0 0 1024 768 rcwork=0 0 1024 668 sm 0=1024 1=768 16=1024 17=645 59=1044 60=788 61=1040 62=684 4=23 32=4 92=4
+== change 800x600 r=0
+  change msgs: plain:DISPLAYCHANGE(32 800x600) plain:SETTINGCHANGE(0x2f 0) plain:MINMAX(max -8,-8 816x616 track 178x39..820x620) plain:POSCHANGED(79,79 300x200 f=0x815)
+  changed work=0 0 800 560 monitor=0 0 800 600 rcwork=0 0 800 560 sm 0=800 1=600 16=800 17=537 59=820 60=620 61=816 62=576 4=23 32=4 92=4
+== back r=0
+  back msgs: plain:DISPLAYCHANGE(32 1024x768) plain:MINMAX(max -8,-8 1040x784 track 178x39..1044x788) plain:POSCHANGED(101,101 300x200 f=0x815)
+  back work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+  end work=0 0 1024 728 monitor=0 0 1024 768 rcwork=0 0 1024 728 sm 0=1024 1=768 16=1024 17=705 59=1044 60=788 61=1040 62=744 4=23 32=4 92=4
+done
+exit=0
+# spi1590.c on Windows Server 2025, x64 (run 51343604689): 'fonts', each font's character widths left out
+== spi1590 fonts screen 1024 x 768 work 0 0 1024 720
+== same r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg6,max31 dots9
+== cap Segoe UI -9 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=170 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a10,il3,avg5,max23 dots6
+== cap Segoe UI -9 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=170 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a10,il3,avg5,max23 dots6
+== cap Segoe UI -11 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=174 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h13,a11,il2,avg6,max28 dots9
+== cap Segoe UI -11 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h13,a11,il2,avg6,max28 dots9
+== cap Segoe UI -12 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg6,max31 dots9
+== cap Segoe UI -12 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg7,max31 dots9
+== cap Segoe UI -13 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a14,il4,avg7,max33 dots9
+== cap Segoe UI -13 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a14,il4,avg8,max33 dots12
+== cap Segoe UI -15 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h20,a16,il5,avg8,max39 dots9
+== cap Segoe UI -15 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h20,a16,il5,avg9,max39 dots12
+== cap Segoe UI -16 400 r=1 ncm caption=38 x 23 sm=22 x 22 menu=19 x 19 sm 4=24 15=20 28=187 29=40 30=38 31=23 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h21,a17,il5,avg9,max41 dots9
+== cap Segoe UI -16 700 r=1 ncm caption=38 x 23 sm=22 x 22 menu=19 x 19 sm 4=24 15=20 28=191 29=40 30=38 31=23 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h21,a17,il5,avg9,max41 dots12
+== cap Segoe UI -20 400 r=1 ncm caption=49 x 30 sm=22 x 22 menu=19 x 19 sm 4=31 15=20 28=202 29=47 30=49 31=30 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h28,a23,il8,avg11,max51 dots12
+== cap Segoe UI -20 700 r=1 ncm caption=49 x 30 sm=22 x 22 menu=19 x 19 sm 4=31 15=20 28=206 29=47 30=49 31=30 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h28,a23,il8,avg12,max51 dots15
+== cap Segoe UI -24 400 r=1 ncm caption=56 x 34 sm=22 x 22 menu=19 x 19 sm 4=35 15=20 28=214 29=51 30=56 31=34 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h32,a26,il8,avg13,max62 dots15
+== cap Segoe UI -24 700 r=1 ncm caption=56 x 34 sm=22 x 22 menu=19 x 19 sm 4=35 15=20 28=218 29=51 30=56 31=34 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h32,a26,il8,avg14,max62 dots21
+== cap Segoe UI -32 400 r=1 ncm caption=77 x 47 sm=22 x 22 menu=19 x 19 sm 4=48 15=20 28=247 29=64 30=77 31=47 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h45,a36,il13,avg17,max82 dots21
+== cap Segoe UI -32 700 r=1 ncm caption=77 x 47 sm=22 x 22 menu=19 x 19 sm 4=48 15=20 28=251 29=64 30=77 31=47 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h45,a36,il13,avg19,max82 dots27
+== cap Segoe UI 16 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg6,max31 dots9
+== cap Segoe UI 16 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg7,max31 dots9
+== cap Tahoma -9 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=170 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h11,a9,il2,avg4,max22 dots9
+== cap Tahoma -9 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=174 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h11,a9,il2,avg5,max26 dots9
+== cap Tahoma -11 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=174 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h13,a11,il2,avg5,max27 dots12
+== cap Tahoma -11 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h13,a11,il2,avg6,max32 dots9
+== cap Tahoma -12 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a12,il2,avg5,max29 dots12
+== cap Tahoma -12 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a12,il2,avg6,max35 dots12
+== cap Tahoma -13 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max32 dots12
+== cap Tahoma -13 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg7,max38 dots12
+== cap Tahoma -15 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h18,a15,il3,avg7,max37 dots15
+== cap Tahoma -15 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h18,a15,il3,avg8,max43 dots15
+== cap Tahoma -16 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h19,a16,il3,avg7,max39 dots15
+== cap Tahoma -16 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=190 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h19,a16,il3,avg8,max46 dots15
+== cap Tahoma -20 400 r=1 ncm caption=43 x 26 sm=22 x 22 menu=19 x 19 sm 4=27 15=20 28=198 29=43 30=43 31=26 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h24,a20,il4,avg9,max49 dots18
+== cap Tahoma -20 700 r=1 ncm caption=43 x 26 sm=22 x 22 menu=19 x 19 sm 4=27 15=20 28=206 29=43 30=43 31=26 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h24,a20,il4,avg10,max58 dots18
+== cap Tahoma -24 400 r=1 ncm caption=51 x 31 sm=22 x 22 menu=19 x 19 sm 4=32 15=20 28=211 29=48 30=51 31=31 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h29,a24,il5,avg11,max59 dots21
+== cap Tahoma -24 700 r=1 ncm caption=51 x 31 sm=22 x 22 menu=19 x 19 sm 4=32 15=20 28=219 29=48 30=51 31=31 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h29,a24,il5,avg12,max69 dots24
+== cap Tahoma -32 400 r=1 ncm caption=68 x 41 sm=22 x 22 menu=19 x 19 sm 4=42 15=20 28=241 29=58 30=68 31=41 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h39,a32,il7,avg14,max78 dots30
+== cap Tahoma -32 700 r=1 ncm caption=68 x 41 sm=22 x 22 menu=19 x 19 sm 4=42 15=20 28=249 29=58 30=68 31=41 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h39,a32,il7,avg16,max93 dots30
+== cap Tahoma 16 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max32 dots12
+== cap Tahoma 16 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg7,max38 dots12
+== cap Arial -9 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=170 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a9,il3,avg4,max24 dots9
+== cap Arial -9 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=174 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h11,a9,il2,avg4,max24 dots9
+== cap Arial -11 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=174 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg5,max29 dots9
+== cap Arial -11 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg5,max29 dots9
+== cap Arial -12 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg5,max32 dots9
+== cap Arial -12 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg6,max32 dots9
+== cap Arial -13 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max35 dots12
+== cap Arial -13 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max34 dots12
+== cap Arial -15 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a14,il2,avg7,max40 dots12
+== cap Arial -15 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h18,a14,il3,avg7,max39 dots12
+== cap Arial -16 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h18,a15,il2,avg7,max43 dots12
+== cap Arial -16 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=190 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h19,a15,il3,avg8,max42 dots12
+== cap Arial -20 400 r=1 ncm caption=41 x 25 sm=22 x 22 menu=19 x 19 sm 4=26 15=20 28=197 29=42 30=41 31=25 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h23,a19,il3,avg9,max53 dots18
+== cap Arial -20 700 r=1 ncm caption=43 x 26 sm=22 x 22 menu=19 x 19 sm 4=27 15=20 28=202 29=43 30=43 31=26 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h24,a19,il4,avg10,max53 dots18
+== cap Arial -24 400 r=1 ncm caption=48 x 29 sm=22 x 22 menu=19 x 19 sm 4=30 15=20 28=213 29=46 30=48 31=29 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h27,a21,il3,avg11,max64 dots21
+== cap Arial -24 700 r=1 ncm caption=51 x 31 sm=22 x 22 menu=19 x 19 sm 4=32 15=20 28=219 29=48 30=51 31=31 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h29,a23,il5,avg11,max63 dots21
+== cap Arial -32 400 r=1 ncm caption=63 x 38 sm=22 x 22 menu=19 x 19 sm 4=39 15=20 28=238 29=55 30=63 31=38 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h36,a29,il4,avg14,max85 dots27
+== cap Arial -32 700 r=1 ncm caption=64 x 39 sm=22 x 22 menu=19 x 19 sm 4=40 15=20 28=243 29=56 30=64 31=39 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h37,a30,il5,avg15,max84 dots27
+== cap Arial 16 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max35 dots12
+== cap Arial 16 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max34 dots12
+== cap Courier New -9 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=170 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a9,il3,avg5,max7 dots15
+== cap Courier New -9 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=170 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a9,il3,avg5,max8 dots15
+== cap Courier New -11 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg7,max8 dots21
+== cap Courier New -11 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg7,max10 dots21
+== cap Courier New -12 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg7,max9 dots21
+== cap Courier New -12 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a12,il4,avg7,max11 dots21
+== cap Courier New -13 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a12,il3,avg8,max10 dots24
+== cap Courier New -13 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a12,il3,avg8,max12 dots24
+== cap Courier New -15 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a13,il2,avg9,max11 dots27
+== cap Courier New -15 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a12,il2,avg9,max13 dots27
+== cap Courier New -16 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=190 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h18,a14,il2,avg10,max12 dots30
+== cap Courier New -16 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=190 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h18,a13,il2,avg10,max14 dots30
+== cap Courier New -20 400 r=1 ncm caption=40 x 24 sm=22 x 22 menu=19 x 19 sm 4=25 15=20 28=200 29=41 30=40 31=24 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h22,a17,il2,avg12,max15 dots36
+== cap Courier New -20 700 r=1 ncm caption=41 x 25 sm=22 x 22 menu=19 x 19 sm 4=26 15=20 28=201 29=42 30=41 31=25 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h23,a17,il3,avg12,max18 dots36
+== cap Courier New -24 400 r=1 ncm caption=48 x 29 sm=22 x 22 menu=19 x 19 sm 4=30 15=20 28=213 29=46 30=48 31=29 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h27,a20,il3,avg14,max18 dots42
+== cap Courier New -24 700 r=1 ncm caption=48 x 29 sm=22 x 22 menu=19 x 19 sm 4=30 15=20 28=213 29=46 30=48 31=29 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h27,a20,il3,avg14,max21 dots42
+== cap Courier New -32 400 r=1 ncm caption=63 x 38 sm=22 x 22 menu=19 x 19 sm 4=39 15=20 28=242 29=55 30=63 31=38 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h36,a27,il4,avg19,max24 dots57
+== cap Courier New -32 700 r=1 ncm caption=63 x 38 sm=22 x 22 menu=19 x 19 sm 4=39 15=20 28=242 29=55 30=63 31=38 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h36,a26,il4,avg19,max29 dots57
+== cap Courier New 16 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a12,il3,avg8,max10 dots24
+== cap Courier New 16 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a12,il4,avg7,max11 dots21
+== cap Times New Roman -9 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=170 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a10,il3,avg4,max24 dots6
+== cap Times New Roman -9 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=170 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a10,il3,avg4,max23 dots6
+== cap Times New Roman -11 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=174 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg4,max29 dots9
+== cap Times New Roman -11 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h13,a11,il2,avg5,max28 dots9
+== cap Times New Roman -12 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg5,max31 dots9
+== cap Times New Roman -12 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg5,max31 dots9
+== cap Times New Roman -13 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il2,avg5,max34 dots9
+== cap Times New Roman -13 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il2,avg6,max33 dots9
+== cap Times New Roman -15 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a13,il2,avg6,max39 dots12
+== cap Times New Roman -15 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a14,il2,avg6,max38 dots12
+== cap Times New Roman -16 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h19,a15,il3,avg6,max42 dots12
+== cap Times New Roman -16 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=186 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h19,a15,il3,avg7,max41 dots12
+== cap Times New Roman -20 400 r=1 ncm caption=40 x 24 sm=22 x 22 menu=19 x 19 sm 4=25 15=20 28=196 29=41 30=40 31=24 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h22,a17,il2,avg8,max52 dots15
+== cap Times New Roman -20 700 r=1 ncm caption=41 x 25 sm=22 x 22 menu=19 x 19 sm 4=26 15=20 28=201 29=42 30=41 31=25 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h23,a18,il3,avg9,max51 dots15
+== cap Times New Roman -24 400 r=1 ncm caption=48 x 29 sm=22 x 22 menu=19 x 19 sm 4=30 15=20 28=209 29=46 30=48 31=29 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h27,a21,il3,avg10,max63 dots18
+== cap Times New Roman -24 700 r=1 ncm caption=46 x 28 sm=22 x 22 menu=19 x 19 sm 4=29 15=20 28=212 29=45 30=46 31=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h26,a21,il2,avg10,max61 dots18
+== cap Times New Roman -32 400 r=1 ncm caption=63 x 38 sm=22 x 22 menu=19 x 19 sm 4=39 15=20 28=238 29=55 30=63 31=38 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h36,a28,il4,avg13,max84 dots24
+== cap Times New Roman -32 700 r=1 ncm caption=63 x 38 sm=22 x 22 menu=19 x 19 sm 4=39 15=20 28=242 29=55 30=63 31=38 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h36,a29,il4,avg14,max82 dots24
+== cap Times New Roman 16 400 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=182 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il2,avg6,max37 dots12
+== cap Times New Roman 16 700 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il2,avg6,max33 dots9
+== cap size 20 x 22, Segoe UI -16 r=1 ncm caption=38 x 23 sm=22 x 22 menu=19 x 19 sm 4=24 15=20 28=139 29=40 30=38 31=23 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h21,a17,il5,avg9,max41 dots9
+== cap size 50 x 22, Segoe UI -16 r=1 ncm caption=38 x 23 sm=22 x 22 menu=19 x 19 sm 4=24 15=20 28=229 29=40 30=38 31=23 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h21,a17,il5,avg9,max41 dots9
+== cap size 36 x 40, Segoe UI -16 r=1 ncm caption=66 x 40 sm=22 x 22 menu=19 x 19 sm 4=41 15=20 28=204 29=57 30=66 31=40 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h21,a17,il5,avg9,max41 dots9
+== cap size 36 x 17, Segoe UI -16 r=1 ncm caption=38 x 23 sm=22 x 22 menu=19 x 19 sm 4=24 15=20 28=187 29=40 30=38 31=23 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h21,a17,il5,avg9,max41 dots9
+== menu Segoe UI -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=11 72=11 11=32 12=32 32=4 92=4 tm=h12,a10,il3,avg5,max23 dots6
+== small Segoe UI -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a10,il3,avg5,max23 dots6
+== menu Segoe UI -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=13 72=13 11=32 12=32 32=4 92=4 tm=h13,a11,il2,avg6,max28 dots9
+== small Segoe UI -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h13,a11,il2,avg6,max28 dots9
+== menu Segoe UI -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg6,max31 dots9
+== small Segoe UI -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg6,max31 dots9
+== menu Segoe UI -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=17 72=17 11=32 12=32 32=4 92=4 tm=h17,a14,il4,avg7,max33 dots9
+== small Segoe UI -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a14,il4,avg7,max33 dots9
+== menu Segoe UI -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 22 sm 4=23 15=23 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=22 71=19 72=19 11=32 12=32 32=4 92=4 tm=h20,a16,il5,avg8,max39 dots9
+== small Segoe UI -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h20,a16,il5,avg8,max39 dots9
+== menu Segoe UI -16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 23 sm 4=23 15=24 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=23 71=21 72=21 11=32 12=32 32=4 92=4 tm=h21,a17,il5,avg9,max41 dots9
+== small Segoe UI -16 r=1 ncm caption=36 x 22 sm=22 x 23 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=24 52=23 53=23 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h21,a17,il5,avg9,max41 dots9
+== menu Segoe UI -20 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 30 sm 4=23 15=31 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=30 71=27 72=27 11=32 12=32 32=4 92=4 tm=h28,a23,il8,avg11,max51 dots12
+== small Segoe UI -20 r=1 ncm caption=36 x 22 sm=22 x 30 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=31 52=30 53=30 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h28,a23,il8,avg11,max51 dots12
+== menu Segoe UI -24 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 34 sm 4=23 15=35 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=34 71=31 72=31 11=32 12=32 32=4 92=4 tm=h32,a26,il8,avg13,max62 dots15
+== small Segoe UI -24 r=1 ncm caption=36 x 22 sm=22 x 34 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=35 52=34 53=34 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h32,a26,il8,avg13,max62 dots15
+== menu Segoe UI -32 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 47 sm 4=23 15=48 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=47 71=45 72=45 11=32 12=32 32=4 92=4 tm=h45,a36,il13,avg17,max82 dots21
+== small Segoe UI -32 r=1 ncm caption=36 x 22 sm=22 x 47 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=48 52=47 53=47 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h45,a36,il13,avg17,max82 dots21
+== menu Segoe UI 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg6,max31 dots9
+== small Segoe UI 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg6,max31 dots9
+== menu Tahoma -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=11 72=11 11=32 12=32 32=4 92=4 tm=h11,a9,il2,avg4,max22 dots9
+== small Tahoma -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h11,a9,il2,avg4,max22 dots9
+== menu Tahoma -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=13 72=13 11=32 12=32 32=4 92=4 tm=h13,a11,il2,avg5,max27 dots12
+== small Tahoma -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h13,a11,il2,avg5,max27 dots12
+== menu Tahoma -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=13 72=13 11=32 12=32 32=4 92=4 tm=h14,a12,il2,avg5,max29 dots12
+== small Tahoma -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a12,il2,avg5,max29 dots12
+== menu Tahoma -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max32 dots12
+== small Tahoma -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max32 dots12
+== menu Tahoma -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 20 sm 4=23 15=21 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=20 71=17 72=17 11=32 12=32 32=4 92=4 tm=h18,a15,il3,avg7,max37 dots15
+== small Tahoma -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h18,a15,il3,avg7,max37 dots15
+== menu Tahoma -16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 21 sm 4=23 15=22 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=21 71=19 72=19 11=32 12=32 32=4 92=4 tm=h19,a16,il3,avg7,max39 dots15
+== small Tahoma -16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h19,a16,il3,avg7,max39 dots15
+== menu Tahoma -20 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 26 sm 4=23 15=27 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=26 71=23 72=23 11=32 12=32 32=4 92=4 tm=h24,a20,il4,avg9,max49 dots18
+== small Tahoma -20 r=1 ncm caption=36 x 22 sm=22 x 26 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=27 52=26 53=26 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h24,a20,il4,avg9,max49 dots18
+== menu Tahoma -24 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 31 sm 4=23 15=32 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=31 71=29 72=29 11=32 12=32 32=4 92=4 tm=h29,a24,il5,avg11,max59 dots21
+== small Tahoma -24 r=1 ncm caption=36 x 22 sm=22 x 31 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=32 52=31 53=31 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h29,a24,il5,avg11,max59 dots21
+== menu Tahoma -32 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 41 sm 4=23 15=42 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=41 71=39 72=39 11=32 12=32 32=4 92=4 tm=h39,a32,il7,avg14,max78 dots30
+== small Tahoma -32 r=1 ncm caption=36 x 22 sm=22 x 41 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=42 52=41 53=41 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h39,a32,il7,avg14,max78 dots30
+== menu Tahoma 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max32 dots12
+== small Tahoma 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max32 dots12
+== menu Arial -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=11 72=11 11=32 12=32 32=4 92=4 tm=h12,a9,il3,avg4,max24 dots9
+== small Arial -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a9,il3,avg4,max24 dots9
+== menu Arial -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=13 72=13 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg5,max29 dots9
+== small Arial -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg5,max29 dots9
+== menu Arial -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg5,max32 dots9
+== small Arial -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg5,max32 dots9
+== menu Arial -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max35 dots12
+== small Arial -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max35 dots12
+== menu Arial -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=17 72=17 11=32 12=32 32=4 92=4 tm=h17,a14,il2,avg7,max40 dots12
+== small Arial -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a14,il2,avg7,max40 dots12
+== menu Arial -16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 21 sm 4=23 15=22 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=21 71=19 72=19 11=32 12=32 32=4 92=4 tm=h18,a15,il2,avg7,max43 dots12
+== small Arial -16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h18,a15,il2,avg7,max43 dots12
+== menu Arial -20 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 26 sm 4=23 15=27 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=26 71=23 72=23 11=32 12=32 32=4 92=4 tm=h23,a19,il3,avg9,max53 dots18
+== small Arial -20 r=1 ncm caption=36 x 22 sm=22 x 25 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=26 52=25 53=25 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h23,a19,il3,avg9,max53 dots18
+== menu Arial -24 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 30 sm 4=23 15=31 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=30 71=27 72=27 11=32 12=32 32=4 92=4 tm=h27,a21,il3,avg11,max64 dots21
+== small Arial -24 r=1 ncm caption=36 x 22 sm=22 x 29 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=30 52=29 53=29 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h27,a21,il3,avg11,max64 dots21
+== menu Arial -32 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 39 sm 4=23 15=40 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=39 71=37 72=37 11=32 12=32 32=4 92=4 tm=h36,a29,il4,avg14,max85 dots27
+== small Arial -32 r=1 ncm caption=36 x 22 sm=22 x 38 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=39 52=38 53=38 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h36,a29,il4,avg14,max85 dots27
+== menu Arial 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max35 dots12
+== small Arial 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il3,avg6,max35 dots12
+== menu Courier New -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=11 72=11 11=32 12=32 32=4 92=4 tm=h12,a9,il3,avg5,max7 dots15
+== small Courier New -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a9,il3,avg5,max7 dots15
+== menu Courier New -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=13 72=13 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg7,max8 dots21
+== small Courier New -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg7,max8 dots21
+== menu Courier New -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg7,max9 dots21
+== small Courier New -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg7,max9 dots21
+== menu Courier New -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a12,il3,avg8,max10 dots24
+== small Courier New -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a12,il3,avg8,max10 dots24
+== menu Courier New -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=17 72=17 11=32 12=32 32=4 92=4 tm=h17,a13,il2,avg9,max11 dots27
+== small Courier New -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a13,il2,avg9,max11 dots27
+== menu Courier New -16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 20 sm 4=23 15=21 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=20 71=17 72=17 11=32 12=32 32=4 92=4 tm=h18,a14,il2,avg10,max12 dots30
+== small Courier New -16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h18,a14,il2,avg10,max12 dots30
+== menu Courier New -20 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 24 sm 4=23 15=25 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=24 71=21 72=21 11=32 12=32 32=4 92=4 tm=h22,a17,il2,avg12,max15 dots36
+== small Courier New -20 r=1 ncm caption=36 x 22 sm=22 x 24 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=25 52=24 53=24 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h22,a17,il2,avg12,max15 dots36
+== menu Courier New -24 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 29 sm 4=23 15=30 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=29 71=27 72=27 11=32 12=32 32=4 92=4 tm=h27,a20,il3,avg14,max18 dots42
+== small Courier New -24 r=1 ncm caption=36 x 22 sm=22 x 29 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=30 52=29 53=29 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h27,a20,il3,avg14,max18 dots42
+== menu Courier New -32 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 38 sm 4=23 15=39 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=38 71=35 72=35 11=32 12=32 32=4 92=4 tm=h36,a27,il4,avg19,max24 dots57
+== small Courier New -32 r=1 ncm caption=36 x 22 sm=22 x 38 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=39 52=38 53=38 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h36,a27,il4,avg19,max24 dots57
+== menu Courier New 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a12,il3,avg8,max10 dots24
+== small Courier New 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a12,il3,avg8,max10 dots24
+== menu Times New Roman -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=11 72=11 11=32 12=32 32=4 92=4 tm=h12,a10,il3,avg4,max24 dots6
+== small Times New Roman -9 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h12,a10,il3,avg4,max24 dots6
+== menu Times New Roman -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=13 72=13 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg4,max29 dots9
+== small Times New Roman -11 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h14,a11,il3,avg4,max29 dots9
+== menu Times New Roman -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg5,max31 dots9
+== small Times New Roman -12 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il3,avg5,max31 dots9
+== menu Times New Roman -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il2,avg5,max34 dots9
+== small Times New Roman -13 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h15,a12,il2,avg5,max34 dots9
+== menu Times New Roman -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 20 sm 4=23 15=21 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=20 71=17 72=17 11=32 12=32 32=4 92=4 tm=h17,a13,il2,avg6,max39 dots12
+== small Times New Roman -15 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h17,a13,il2,avg6,max39 dots12
+== menu Times New Roman -16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 22 sm 4=23 15=23 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=22 71=19 72=19 11=32 12=32 32=4 92=4 tm=h19,a15,il3,avg6,max42 dots12
+== small Times New Roman -16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h19,a15,il3,avg6,max42 dots12
+== menu Times New Roman -20 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 25 sm 4=23 15=26 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=25 71=23 72=23 11=32 12=32 32=4 92=4 tm=h22,a17,il2,avg8,max52 dots15
+== small Times New Roman -20 r=1 ncm caption=36 x 22 sm=22 x 24 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=25 52=24 53=24 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h22,a17,il2,avg8,max52 dots15
+== menu Times New Roman -24 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 30 sm 4=23 15=31 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=30 71=27 72=27 11=32 12=32 32=4 92=4 tm=h27,a21,il3,avg10,max63 dots18
+== small Times New Roman -24 r=1 ncm caption=36 x 22 sm=22 x 29 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=30 52=29 53=29 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h27,a21,il3,avg10,max63 dots18
+== menu Times New Roman -32 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 39 sm 4=23 15=40 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=39 71=37 72=37 11=32 12=32 32=4 92=4 tm=h36,a28,il4,avg13,max84 dots24
+== small Times New Roman -32 r=1 ncm caption=36 x 22 sm=22 x 38 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=39 52=38 53=38 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h36,a28,il4,avg13,max84 dots24
+== menu Times New Roman 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=17 72=17 11=32 12=32 32=4 92=4 tm=h16,a13,il2,avg6,max37 dots12
+== small Times New Roman 16 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4 tm=h16,a13,il2,avg6,max37 dots12
+== icon caption 17 r=1 ncm caption=28 x 17 sm=22 x 22 menu=19 x 19 sm 4=18 15=20 28=173 29=34 30=28 31=17 49=14 50=14 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 17 r=1 ncm caption=36 x 22 sm=22 x 17 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=18 52=17 53=17 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 17 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 17 sm 4=23 15=18 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=17 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 17 r=1 ncm caption=28 x 17 sm=22 x 17 menu=19 x 17 sm 4=18 15=18 28=173 29=34 30=28 31=17 49=14 50=14 51=18 52=17 53=17 54=19 55=17 71=15 72=15 11=32 12=32 32=4 92=4
+== icon caption 18 r=1 ncm caption=30 x 18 sm=22 x 22 menu=19 x 19 sm 4=19 15=20 28=174 29=35 30=30 31=18 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 18 r=1 ncm caption=36 x 22 sm=22 x 18 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=19 52=18 53=18 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 18 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 18 sm 4=23 15=19 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=18 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 18 r=1 ncm caption=30 x 18 sm=22 x 18 menu=19 x 18 sm 4=19 15=19 28=174 29=35 30=30 31=18 49=16 50=16 51=19 52=18 53=18 54=19 55=18 71=15 72=15 11=32 12=32 32=4 92=4
+== icon caption 19 r=1 ncm caption=31 x 19 sm=22 x 22 menu=19 x 19 sm 4=20 15=20 28=175 29=36 30=31 31=19 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 19 r=1 ncm caption=36 x 22 sm=22 x 19 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=20 52=19 53=19 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 19 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 19 r=1 ncm caption=31 x 19 sm=22 x 19 menu=19 x 19 sm 4=20 15=20 28=175 29=36 30=31 31=19 49=16 50=16 51=20 52=19 53=19 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon caption 20 r=1 ncm caption=33 x 20 sm=22 x 22 menu=19 x 19 sm 4=21 15=20 28=176 29=37 30=33 31=20 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 20 r=1 ncm caption=36 x 22 sm=22 x 20 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=21 52=20 53=20 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 20 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 20 sm 4=23 15=21 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=20 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 20 r=1 ncm caption=33 x 20 sm=22 x 20 menu=19 x 20 sm 4=21 15=21 28=176 29=37 30=33 31=20 49=16 50=16 51=21 52=20 53=20 54=19 55=20 71=15 72=15 11=32 12=32 32=4 92=4
+== icon caption 21 r=1 ncm caption=35 x 21 sm=22 x 22 menu=19 x 19 sm 4=22 15=20 28=177 29=38 30=35 31=21 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 21 r=1 ncm caption=36 x 22 sm=22 x 21 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=22 52=21 53=21 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 21 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 21 sm 4=23 15=22 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=21 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 21 r=1 ncm caption=35 x 21 sm=22 x 21 menu=19 x 21 sm 4=22 15=22 28=177 29=38 30=35 31=21 49=16 50=16 51=22 52=21 53=21 54=19 55=21 71=15 72=15 11=32 12=32 32=4 92=4
+== icon caption 22 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 22 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 22 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 22 sm 4=23 15=23 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=22 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 22 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 22 sm 4=23 15=23 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=22 71=15 72=15 11=32 12=32 32=4 92=4
+== icon caption 24 r=1 ncm caption=40 x 24 sm=22 x 22 menu=19 x 19 sm 4=25 15=20 28=180 29=41 30=40 31=24 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 24 r=1 ncm caption=36 x 22 sm=22 x 24 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=25 52=24 53=24 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 24 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 24 sm 4=23 15=25 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=24 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 24 r=1 ncm caption=40 x 24 sm=22 x 24 menu=19 x 24 sm 4=25 15=25 28=180 29=41 30=40 31=24 49=16 50=16 51=25 52=24 53=24 54=19 55=24 71=15 72=15 11=32 12=32 32=4 92=4
+== icon caption 26 r=1 ncm caption=43 x 26 sm=22 x 22 menu=19 x 19 sm 4=27 15=20 28=182 29=43 30=43 31=26 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 26 r=1 ncm caption=36 x 22 sm=22 x 26 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=27 52=26 53=26 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 26 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 26 sm 4=23 15=27 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=26 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 26 r=1 ncm caption=43 x 26 sm=22 x 26 menu=19 x 26 sm 4=27 15=27 28=182 29=43 30=43 31=26 49=16 50=16 51=27 52=26 53=26 54=19 55=26 71=15 72=15 11=32 12=32 32=4 92=4
+== icon caption 30 r=1 ncm caption=49 x 30 sm=22 x 22 menu=19 x 19 sm 4=31 15=20 28=186 29=47 30=49 31=30 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 30 r=1 ncm caption=36 x 22 sm=22 x 30 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=31 52=30 53=30 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 30 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 30 sm 4=23 15=31 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=30 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 30 r=1 ncm caption=49 x 30 sm=22 x 30 menu=19 x 30 sm 4=31 15=31 28=186 29=47 30=49 31=30 49=16 50=16 51=31 52=30 53=30 54=19 55=30 71=15 72=15 11=32 12=32 32=4 92=4
+== icon caption 40 r=1 ncm caption=66 x 40 sm=22 x 22 menu=19 x 19 sm 4=41 15=20 28=196 29=57 30=66 31=40 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon small 40 r=1 ncm caption=36 x 22 sm=22 x 40 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=41 52=40 53=40 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+== icon menu 40 r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 40 sm 4=23 15=41 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=40 71=15 72=15 11=32 12=32 32=4 92=4
+== icon all 40 r=1 ncm caption=66 x 40 sm=22 x 40 menu=19 x 40 sm 4=41 15=41 28=196 29=57 30=66 31=40 49=16 50=16 51=41 52=40 53=40 54=19 55=40 71=15 72=15 11=32 12=32 32=4 92=4
+== restored r=1 ncm caption=36 x 22 sm=22 x 22 menu=19 x 19 sm 4=23 15=20 28=178 29=39 30=36 31=22 49=16 50=16 51=23 52=22 53=22 54=19 55=19 71=15 72=15 11=32 12=32 32=4 92=4
+done
+exit=0

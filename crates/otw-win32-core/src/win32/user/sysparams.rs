@@ -42,6 +42,10 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+#[cfg(test)]
+#[path = "workarea_tests.rs"]
+pub(super) mod workarea_tests;
+
 const SPIF_UPDATEINIFILE: u32 = 1;
 const SPIF_SENDCHANGE: u32 = 2;
 const SPI_SETNONCLIENTMETRICS: u32 = 0x2A;

@@ -1,0 +1,42 @@
+# What follows the work area and the fonts of SPI_SETNONCLIENTMETRICS
+# (#1590, #1540, #1580): x64, on Server 2025 and 2022. The probe sets the
+# runner's work area, metrics and display mode back at the end.
+name: spi1590
+on:
+  push:
+    branches: [ci-1590]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT spi1590.c user32.lib gdi32.lib shell32.lib /Febin/spi1590.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($r in @("fonts", "wa", "appbar", "display")) {
+            $f = "out\spi1590-$r.txt"
+            cmd /c "bin\spi1590.exe $r > $f 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $f
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spi1590-${{ matrix.os }}
+          path: scripts/windows-oracle/out

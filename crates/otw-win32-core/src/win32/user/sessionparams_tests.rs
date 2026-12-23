@@ -69,7 +69,9 @@ fn values(ctx: &ApiContext, memory: &mut Calls) -> String {
     let work = [0, 4, 8, 12].map(|o| at(&mut *memory, o));
     assert_eq!(call(ctx, memory, "SystemParametersInfoA", &[SPI_GETWHEELSCROLLLINES, 0, DATA, 0]), 1);
     let wheel = at(&mut *memory, 0);
-    let sm = [4, 32, 2, 15, 30].map(|i| call(ctx, memory, "GetSystemMetrics", &[i]) as i32);
+    // (SM_CXMAXIMIZED, SM_CYMAXIMIZED and SM_CYFULLSCREEN follow the work
+    // area, #1590.)
+    let sm = [4, 32, 2, 15, 30, 61, 62, 17].map(|i| call(ctx, memory, "GetSystemMetrics", &[i]) as i32);
     format!("{ncm:?} {work:?} {wheel} {sm:?}")
 }
 
@@ -79,7 +81,7 @@ fn values_said(line: &str) -> String {
     let ncm: [i32; 8] = ncm.try_into().unwrap();
     let work: [i32; 4] = value(line, "work").try_into().unwrap();
     let wheel = value(line, "wheel")[0];
-    let sm = ["cycaption", "cxframe", "cxvscroll", "cymenu", "cxsize"].map(|k| value(line, k)[0]);
+    let sm = ["cycaption", "cxframe", "cxvscroll", "cymenu", "cxsize", "cxmaximized", "cymaximized", "cyfullscreen"].map(|k| value(line, k)[0]);
     format!("{ncm:?} {work:?} {wheel} {sm:?}")
 }
 

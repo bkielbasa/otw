@@ -184,8 +184,20 @@ impl FrameMetrics {
         (width, self.caption() + frames)
     }
 
-    /// GetSystemMetrics(`index`) on a screen `sw` x `sh`.
+    /// GetSystemMetrics(`index`) on a screen `sw` x `sh` whose work area
+    /// is the screen above OTW's taskbar.
     pub fn system_metric(&self, index: u32, sw: i32, sh: i32) -> i32 {
+        self.system_metric_in(index, (sw, sh), Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT))
+    }
+
+    /// GetSystemMetrics(`index`) on a screen `sw` x `sh` with the work
+    /// area `work` (`work_area`). SM_CXFULLSCREEN, SM_CYFULLSCREEN,
+    /// SM_CXMAXIMIZED and SM_CYMAXIMIZED follow it, as Windows has them
+    /// after SPI_SETWORKAREA or an app bar (ncm1538.c round r1583, #1590:
+    /// 10 0 1024 680 on a screen of 1024 x 768 gives 1030 x 696 and 657):
+    /// a maximized window's size is the work area's and two frames, the
+    /// full-screen client the work area's less SM_CYCAPTION.
+    pub fn system_metric_in(&self, index: u32, (sw, sh): (i32, i32), work: Rect) -> i32 {
         let frame = self.system_frame();
         match index {
             0 => sw,
@@ -197,8 +209,8 @@ impl FrameMetrics {
             7 | 8 => FIXED_FRAME,
             11 | 12 | 13 | 14 => 32,
             15 => self.menu(),
-            16 => sw,
-            17 => sh - TASKBAR_HEIGHT - self.caption(),
+            16 => work.width(),
+            17 => work.height() - self.caption(),
             19 => 1,
             // The least a window is (#925).
             28 | 34 => self.min_track().0,
@@ -224,8 +236,8 @@ impl FrameMetrics {
             60 => max_track_metric((sw, sh), frame).1,
             // A maximized window: the work area and its frames (1040 x 736
             // of Windows' 1024 x 768 with a taskbar 48 high).
-            61 => sw + 2 * frame,
-            62 => sh - TASKBAR_HEIGHT + 2 * frame,
+            61 => work.width() + 2 * frame,
+            62 => work.height() + 2 * frame,
             68 => DRAG_WIDTH,
             69 => DRAG_HEIGHT,
             71 | 72 => MENU_CHECK,
