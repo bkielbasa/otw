@@ -22,6 +22,63 @@ pub struct FindSearch {
     pub details: Vec<(u32, String)>,
 }
 
+/// An open file of a process's handle table (`SharedState::files`): one
+/// host file, shared (not copied) with what else holds the same Windows
+/// file object: the entry published for another process to duplicate the
+/// handle out of this one (`ipc::export`, #1429), and that process's copy
+/// (`kobj::Object::File`). A host file per open guest file, not two
+/// (#1500); and the copies share one position, as DuplicateHandle's do
+/// on Windows (one file object).
+#[derive(Clone, Debug)]
+pub struct SharedFile(std::sync::Arc<std::fs::File>);
+
+impl SharedFile {
+    /// The host file itself, for another holder of the same file object.
+    pub fn shared(&self) -> std::sync::Arc<std::fs::File> {
+        self.0.clone()
+    }
+}
+
+impl From<std::fs::File> for SharedFile {
+    fn from(file: std::fs::File) -> SharedFile {
+        SharedFile(std::sync::Arc::new(file))
+    }
+}
+
+impl From<std::sync::Arc<std::fs::File>> for SharedFile {
+    fn from(file: std::sync::Arc<std::fs::File>) -> SharedFile {
+        SharedFile(file)
+    }
+}
+
+impl std::ops::Deref for SharedFile {
+    type Target = std::fs::File;
+    fn deref(&self) -> &std::fs::File {
+        &self.0
+    }
+}
+
+impl std::io::Read for SharedFile {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        std::io::Read::read(&mut &*self.0, buffer)
+    }
+}
+
+impl std::io::Write for SharedFile {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        std::io::Write::write(&mut &*self.0, buffer)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        std::io::Write::flush(&mut &*self.0)
+    }
+}
+
+impl std::io::Seek for SharedFile {
+    fn seek(&mut self, from: std::io::SeekFrom) -> std::io::Result<u64> {
+        std::io::Seek::seek(&mut &*self.0, from)
+    }
+}
+
 /// State shared between API handlers, the CPU backend and the host GUI.
 #[derive(Debug)]
 pub struct SharedState {
@@ -89,7 +146,7 @@ pub struct SharedState {
     pub heap: GuestHeap,
     pub gdi: crate::win32::gdi::GdiState,
     /// Host files opened by CreateFileA/_lopen/fopen, keyed by guest handle.
-    pub files: HashMap<u32, std::fs::File>,
+    pub files: HashMap<u32, SharedFile>,
     /// This process's own handles (files, processes, threads: not `kobj`'s,
     /// whose marks `kobj` keeps) marked inheritable: by SECURITY_ATTRIBUTES,
     /// an Open call's or DuplicateHandle's bInheritHandle, or

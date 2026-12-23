@@ -157,7 +157,7 @@ pub fn open_host_with(
 pub fn register_file(ctx: &ApiContext, file: std::fs::File) -> Result<u32, u32> {
     let mut shared = ctx.shared.borrow_mut();
     let handle = shared.alloc_kernel_handle().ok_or(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES)?;
-    shared.files.insert(handle, file);
+    shared.files.insert(handle, file.into());
     Ok(handle)
 }
 
@@ -171,8 +171,9 @@ pub fn register_null_device(ctx: &ApiContext) -> Result<u32, u32> {
 
 /// Let go of a file a handle had: what its handles changed is written
 /// back (the whole file, on the bare-metal kernel) without the process's
-/// lock, once the handle is out of the process's tables.
-pub fn drop_file(ctx: &ApiContext, file: std::fs::File) {
+/// lock, once the handle is out of the process's tables (a table's file:
+/// once the last holder of its host file let go, #1500).
+pub fn drop_file(ctx: &ApiContext, file: impl Send) {
     crate::win32::slow::io(ctx, move || drop(file));
 }
 
@@ -275,20 +276,20 @@ pub fn file_size(ctx: &ApiContext, handle: u32) -> Option<u64> {
 /// `_O_APPEND` or by fopen's "a" (the host's own append mode, #580,
 /// which its copies share).
 pub fn appends(ctx: &ApiContext, handle: u32) -> bool {
-    ctx.shared.borrow().files.get(&handle).is_some_and(host_appends)
+    ctx.shared.borrow().files.get(&handle).is_some_and(|f| host_appends(f))
 }
 
 /// Whether the open file `handle` was opened to write: a writable mapping
 /// of it needs that (CreateFileMapping's ERROR_ACCESS_DENIED, #1369).
 pub fn opened_to_write(ctx: &ApiContext, handle: u32) -> bool {
-    ctx.shared.borrow().files.get(&handle).is_some_and(host_writable)
+    ctx.shared.borrow().files.get(&handle).is_some_and(|f| host_writable(f))
 }
 
 /// Whether the open file `handle` was opened to read: any mapping of it
 /// needs that (CreateFileMapping's ERROR_ACCESS_DENIED, #1402). A handle
 /// with no record of its access counts as readable.
 pub fn opened_to_read(ctx: &ApiContext, handle: u32) -> bool {
-    ctx.shared.borrow().files.get(&handle).is_none_or(host_readable)
+    ctx.shared.borrow().files.get(&handle).is_none_or(|f| host_readable(f))
 }
 
 #[cfg(all(feature = "std", unix))]

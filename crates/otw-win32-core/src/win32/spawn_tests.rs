@@ -315,11 +315,11 @@ fn a_child_that_inherits_has_its_parents_open_files_by_number() {
     let parent = ApiContext::default();
     {
         let mut shared = parent.shared.borrow_mut();
-        shared.files.insert(0x234, std::fs::File::open(&path).unwrap());
+        shared.files.insert(0x234, std::fs::File::open(&path).unwrap().into());
         shared.file_paths.insert(0x234, b"C:\\BUNDLE.EXE".to_vec());
         shared.own_inheritable.insert(0x234);
         // One not marked inheritable stays the parent's (#298).
-        shared.files.insert(0x238, std::fs::File::open(&path).unwrap());
+        shared.files.insert(0x238, std::fs::File::open(&path).unwrap().into());
         shared.kernel_handles.reserve_through(0x240);
     }
     for inherit in [true, false] {

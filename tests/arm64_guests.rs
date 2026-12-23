@@ -136,7 +136,7 @@ fn capture_stdout_file(tag: &str, shared: &Rc<RefCell<SharedState>>) -> PathBuf 
     let file = fs::File::create(&path).expect("create stdout capture file");
     let mut state = shared.borrow_mut();
     let handle = 0x540;
-    state.files.insert(handle, file);
+    state.files.insert(handle, file.into());
     state.std_handles[1] = handle;
     path
 }

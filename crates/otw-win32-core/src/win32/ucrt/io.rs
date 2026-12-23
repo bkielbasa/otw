@@ -424,7 +424,8 @@ fn duplicate(ctx: &ApiContext, fd: Fd) -> Fd {
         return crt::open_file(ctx, b"NUL", true, true, false, false, false).map_or(fd, Fd::File);
     }
     let mut shared = ctx.shared.borrow_mut();
-    match shared.files.get(&handle).and_then(|f| f.try_clone().ok()) {
+    // The same host file (#1500), as DuplicateHandle's copy.
+    match shared.files.get(&handle).cloned() {
         Some(file) => {
             // (Every handle value in use, #1466: the same handle.)
             let Some(copy) = shared.alloc_kernel_handle() else { return fd };

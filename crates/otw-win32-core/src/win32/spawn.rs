@@ -219,7 +219,7 @@ pub struct Child {
     /// listed), kept by number (WiX's Burn passes its own file, opened
     /// inheritable, to the copy of itself it starts as
     /// `-burn.filehandle.*`), and the parent's next handle number.
-    files: Vec<(u32, std::fs::File, Vec<u8>)>,
+    files: Vec<(u32, crate::win32::SharedFile, Vec<u8>)>,
     /// The access of those of them given one (#1400).
     file_access: Vec<(u32, u32)>,
     /// Its parent's files' mappings it gets, by number, with their access
@@ -607,7 +607,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
             .filter(|&(handle, _)| own.contains(handle) || kobj::with(|k| k.owns(pid, *handle)))
             .filter_map(|(&handle, file)| {
                 let path = state.file_paths.get(&handle).cloned().unwrap_or_default();
-                file.try_clone().ok().map(|file| (handle, file, path))
+                Some((handle, file.clone(), path))
             })
             .collect()
     } else {

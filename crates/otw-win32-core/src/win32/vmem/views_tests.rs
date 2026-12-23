@@ -658,9 +658,9 @@ fn lines(wide: bool, windows: &str) -> Vec<String> {
     ::std::fs::write(&program, image_file(wide, &sections, size_of_image)).unwrap();
     {
         let mut shared = ctx.shared.borrow_mut();
-        shared.files.insert(FILE, file);
+        shared.files.insert(FILE, file.into());
         shared.file_paths.insert(FILE, b"C:\\vq1378\\vq1378.bin".to_vec());
-        shared.files.insert(IMAGE_FILE, ::std::fs::File::open(&program).unwrap());
+        shared.files.insert(IMAGE_FILE, ::std::fs::File::open(&program).unwrap().into());
         shared.file_paths.insert(IMAGE_FILE, b"C:\\vq1378\\vq1378.exe".to_vec());
     }
     let mut out = Vec::new();
@@ -789,7 +789,7 @@ fn process(wide: bool, size: usize) -> (ApiContext, Memory, crate::win32::crt::T
     let file = ::std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
     {
         let mut shared = ctx.shared.borrow_mut();
-        shared.files.insert(FILE, file);
+        shared.files.insert(FILE, file.into());
         shared.file_paths.insert(FILE, b"C:\\rights1408\\rights.bin".to_vec());
     }
     (ctx, Memory::new(if wide { 8 } else { 4 }), dir)

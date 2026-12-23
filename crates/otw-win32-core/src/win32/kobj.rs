@@ -681,6 +681,11 @@ impl Kernel {
                     self.timer_sets.remove(&id);
                     self.names.retain(|_, named| *named != id);
                 }
+                // A file another process gave: its host file goes with its
+                // last handle here (it was kept for good, #1500).
+                Some(Object::File { .. }) => {
+                    self.objects.remove(&id);
+                }
                 _ => {}
             }
         }

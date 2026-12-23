@@ -230,7 +230,7 @@ fn lines(wide: bool) -> Vec<String> {
     let path = crate::win32::crt::TestDir::new(&format!("map1368-{pid}-{wide}")).kept().join("map1368.bin");
     ::std::fs::write(&path, vec![0u8; SIZE as usize]).unwrap();
     let file = ::std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
-    ctx.shared.borrow_mut().files.insert(FILE, file);
+    ctx.shared.borrow_mut().files.insert(FILE, file.into());
     let mut p = Probe { ctx: &ctx, m: &mut memory, wide, out: Vec::new() };
     let paging = p.me();
     for (index, &(protect_name, protect)) in PROTECTS.iter().enumerate() {

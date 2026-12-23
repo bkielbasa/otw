@@ -1650,11 +1650,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 };
                 let file = {
                     let shared = ctx.shared.borrow();
-                    shared.files.get(&p(1)).and_then(|f| f.try_clone().ok()).map(|f| (f, shared.file_paths.get(&p(1)).cloned().unwrap_or_default()))
+                    // The same host file, not a copy (#1500).
+                    shared.files.get(&p(1)).map(|f| (f.shared(), shared.file_paths.get(&p(1)).cloned().unwrap_or_default()))
                 };
                 if let Some((file, path)) = file {
                     let new = kobj::with(|k| {
-                        let new = k.create(target, Object::File { file: std::sync::Arc::new(file), path })?;
+                        let new = k.create(target, Object::File { file, path })?;
                         k.set_file_access(target, new, file_rights);
                         Some(new)
                     });
@@ -1910,12 +1911,13 @@ pub fn adopt_files(ctx: &ApiContext, args: &[u64]) {
         }
         let me = pid(ctx);
         enum Given {
-            File(std::fs::File, Vec<u8>),
+            File(std::sync::Arc<std::fs::File>, Vec<u8>),
             Thread(u32, u32),
             Mapping(std::sync::Arc<std::fs::File>, Vec<u8>, u32, u32),
         }
         let given = kobj::with(|k| match k.get(me, handle) {
-            Some(Object::File { file, path }) => file.try_clone().ok().map(|f| Given::File(f, path.clone())),
+            // The object's own host file (#1500).
+            Some(Object::File { file, path }) => Some(Given::File(file.clone(), path.clone())),
             Some(&Object::Thread { id, pid }) => Some(Given::Thread(id, pid)),
             Some(Object::FileMapping { file, path, size, protect }) => Some(Given::Mapping(file.clone(), path.clone(), *size, *protect)),
             _ => None,
@@ -1923,7 +1925,7 @@ pub fn adopt_files(ctx: &ApiContext, args: &[u64]) {
         match given {
             Some(Given::File(file, path)) => {
                 let mut shared = ctx.shared.borrow_mut();
-                shared.files.insert(handle, file);
+                shared.files.insert(handle, file.into());
                 shared.file_paths.insert(handle, path);
             }
             // A thread or a file's mapping another process gave this one
@@ -1984,8 +1986,9 @@ pub fn export(ctx: &ApiContext, handle: u32) {
         },
         Found::File => {
             let shared = ctx.shared.borrow();
-            let Some(file) = shared.files.get(&handle).and_then(|f| f.try_clone().ok()) else { return };
-            Exported::File { file: std::sync::Arc::new(file), path: shared.file_paths.get(&handle).cloned().unwrap_or_default() }
+            // The table's own host file, not a copy of it (#1500).
+            let Some(file) = shared.files.get(&handle).map(|f| f.shared()) else { return };
+            Exported::File { file, path: shared.file_paths.get(&handle).cloned().unwrap_or_default() }
         }
     };
     exported::publish(me, handle, object, granted);

@@ -733,7 +733,7 @@ pub fn take_in_mapping(ctx: &ApiContext, handle: u32, file: &std::fs::File, path
     let inner = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(inner) = shared.alloc_kernel_handle() else { return };
-        shared.files.insert(inner, clone);
+        shared.files.insert(inner, clone.into());
         shared.file_paths.insert(inner, path.to_vec());
         shared.file_mappings.insert(handle, (inner, size));
         shared.file_mapping_protect.insert(handle, protect);
@@ -1019,7 +1019,7 @@ mod tests {
         let ctx = ApiContext::default();
         let mut shared = ctx.shared.borrow_mut();
         shared.x64 = true;
-        shared.files.insert(0x500, std::fs::File::open(path).unwrap());
+        shared.files.insert(0x500, std::fs::File::open(path).unwrap().into());
         shared.file_paths.insert(0x500, format!("C:\\{}", path.file_name().unwrap().to_string_lossy()).into_bytes());
         drop(shared);
         ctx

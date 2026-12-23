@@ -1232,7 +1232,9 @@ fn dispatch_call(
                     _ => None,
                 };
                 let mut shared = ctx.shared.borrow_mut();
-                let clone = shared.files.get(&args[1]).and_then(|f| f.try_clone().ok());
+                // The same host file, not a copy (#1500): the same file
+                // object, its position shared.
+                let clone = shared.files.get(&args[1]).cloned();
                 match clone {
                     Some(file) => {
                         let Some(handle) = shared.alloc_kernel_handle() else { return ok(0) };

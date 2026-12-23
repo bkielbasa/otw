@@ -441,7 +441,7 @@ fn a_files_mapping_gives_the_section_the_files_bytes_and_its_protection() {
     contents[0x1000..0x1003].copy_from_slice(&[0x10, 0x20, 0x30]);
     ::std::fs::write(&path, &contents).unwrap();
     let (ctx, mut m) = process(16, 16);
-    ctx.shared.borrow_mut().files.insert(0x500, ::std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap());
+    ctx.shared.borrow_mut().files.insert(0x500, ::std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap().into());
     let read_only = kernel32(&ctx, &mut m, "CreateFileMappingW", &[0x500, 0, PAGE_READONLY, 0, 0, 0]);
     assert_ne!(read_only, 0);
     assert_eq!(failed(section(&ctx, &mut m, read_only, 0x1000)), ERROR_INVALID_PARAMETER);
