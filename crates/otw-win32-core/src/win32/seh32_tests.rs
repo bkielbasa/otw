@@ -1,0 +1,745 @@
+//! A 32-bit process's NTDLL exception calls replayed against what
+//! Windows printed for `rtl1445.c` (`testdata/rtl1445-windows.txt`,
+//! Server 2025 under WOW64, the same on 2022; #1445): RtlRaiseException,
+//! NtRaiseException, RtlCaptureContext, NtContinue, RtlUnwind, an
+//! exception raised in a handler and a frame handler's wrong answers. The
+//! thread here has the probe's raw frames (h1 outermost, each a
+//! registration record of its own on the stack), a vectored handler, a
+//! vectored continue handler and the unhandled-exception filter
+//! (EXCEPTION_EXECUTE_HANDLER), and prints what each sees as the probe
+//! does.
+//!
+//! Left out of the comparison, each said where: after the filter's
+//! EXCEPTION_EXECUTE_HANDLER Windows unwinds the frames from the thread's
+//! start frame (their `h1: code 0xC0000027 flags 0x2 ... addr ntdll.dll`
+//! lines), OTW ends the process there; an exception NTDLL raises
+//! (`addr ntdll.dll`) has NTDLL's context on Windows, in OTW the one of
+//! the exception it is about; RaiseException's address is KERNELBASE's
+//! on Windows, the program's call in OTW (shown as Windows' here).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+use crate::kernel::eh;
+use crate::kernel::memory::{FullRegisters, Registers, Resume};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+const WINDOWS: &str = include_str!("testdata/rtl1445-windows.txt");
+const CODE: u32 = 0xE000_1445;
+const TIB: u32 = 0x7FFD_E000;
+const TOP: u32 = 0x0E00_0000;
+const BOTTOM: u32 = TOP - 0x10_0000;
+const DISPATCHER: u32 = 0x7000_0000;
+const VEH: u64 = 0x0041_5000;
+const VCH: u64 = 0x0041_6000;
+const UEF: u64 = 0x0041_7000;
+/// The frames' registration records (h1 outermost) and handlers.
+const FRAMES: [u32; 4] = [0, TOP - 0x100, TOP - 0x200, TOP - 0x300];
+const HANDLERS: [u32; 4] = [0, 0x0040_1810, 0x0040_1820, 0x0040_1830];
+/// The thread's stack pointer at the call (its return address there).
+const ESP: u32 = TOP - 0x1000;
+/// The probe's naked function making the call: RtlRaiseException's
+/// return address is CALLER+0x11, RtlUnwind's CALLER+0x1C.
+const CALLER: u32 = 0x0040_2000;
+/// Where RaiseException is called from, and from a handler.
+const RAISE_SITE: u32 = 0x0040_2400;
+const NESTED_SITE: u32 = 0x0040_2500;
+/// Where a context NtContinue or NtRaiseException is given goes on.
+const LANDING: u32 = 0x0040_2800;
+const RECORD: u32 = ESP + 0x200;
+const OTHER: u32 = ESP + 0x300;
+const CONTEXT: u32 = ESP + 0x400;
+/// A real code address given as a record's ExceptionAddress (`r`).
+const REAL: u32 = 0x0040_3000;
+
+#[derive(Default)]
+struct Thread {
+    bytes: std::collections::BTreeMap<u32, u8>,
+    regs: Registers,
+    eflags: u64,
+    resume: Option<Resume>,
+    handlers: eh::Vectored,
+    name: String,
+    lines: Vec<String>,
+    veh_cont: bool,
+    answer_exc: [i32; 4],
+    answer_unw: [i32; 4],
+    answer_code: u32,
+    nest_in: usize,
+    nested_raised: bool,
+    given_rec: u32,
+    given_addr: u32,
+    given_chain: u32,
+    first_seen: u32,
+    expect_eip: u32,
+    expect_esp: u32,
+    esp_before: u32,
+}
+
+impl GuestMemory for Thread {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        // (Nothing is mapped under 64 KiB.)
+        if va < 0x1_0000 {
+            return None;
+        }
+        Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        if va < 0x1_0000 {
+            return None;
+        }
+        for (i, &b) in bytes.iter().enumerate() {
+            self.bytes.insert(va + i as u32, b);
+        }
+        Some(())
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.write_bytes(va, &value.to_le_bytes())
+    }
+    fn current_tib(&self) -> u32 {
+        TIB
+    }
+    fn registers(&mut self) -> Option<Registers> {
+        Some(self.regs)
+    }
+    fn full_registers(&mut self) -> Option<FullRegisters> {
+        Some(FullRegisters { eflags: self.eflags, ..Default::default() })
+    }
+    fn exception_dispatcher(&self) -> Option<u32> {
+        Some(DISPATCHER)
+    }
+    fn resume_pending(&self) -> bool {
+        self.resume.is_some()
+    }
+    fn request_resume(&mut self, resume: Resume) {
+        self.resume = Some(resume);
+    }
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        let (who, record, context) = match func {
+            VEH | VCH | UEF => {
+                let pointers = args[0] as u32;
+                let who = match func {
+                    VEH => "veh".to_string(),
+                    VCH => "vch".to_string(),
+                    _ => "uef".to_string(),
+                };
+                (who, self.read_u32(pointers).unwrap(), self.read_u32(pointers + 4).unwrap())
+            }
+            _ => {
+                let id = HANDLERS.iter().position(|&h| u64::from(h) == func).unwrap_or_else(|| panic!("{func:#x}"));
+                (format!("h{id}"), args[0] as u32, args[2] as u32)
+            }
+        };
+        self.show(&who, record, context);
+        let flags = self.read_u32(record + 4).unwrap();
+        let answer = match func {
+            VEH => if self.veh_cont { -1 } else { 0 },
+            VCH => 0,
+            UEF => 1,
+            _ => {
+                let id = who[1..].parse::<usize>().unwrap();
+                self.frame_answer(id, record, flags)
+            }
+        };
+        Some(answer as u32 as u64)
+    }
+    fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+        let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+        self.call_guest_at(func.into(), &wide).map(|v| v as u32)
+    }
+}
+
+/// A value as the kept lines show it: an address of the process's as
+/// `ptr`.
+fn value(v: u32) -> String {
+    if (0x1_0000..0x7000_0000).contains(&v) {
+        "ptr".to_string()
+    } else {
+        format!("0x{v:X}")
+    }
+}
+
+impl Thread {
+    fn new(name: &str) -> Self {
+        let mut t = Thread {
+            name: name.to_string(),
+            handlers: eh::Vectored { exception: vec![VEH], continue_: vec![VCH], filter: UEF },
+            answer_exc: [-1; 4],
+            answer_unw: [-1; 4],
+            eflags: 0x202,
+            ..Default::default()
+        };
+        t.regs.esp = ESP;
+        for (at, value) in [(TIB, u32::MAX), (TIB + 4, TOP), (TIB + 8, BOTTOM)] {
+            t.write_u32(at, value).unwrap();
+        }
+        t
+    }
+
+    /// The probe's frames 1 to `n` on the chain, `n` its head.
+    fn frames(&mut self, n: usize) {
+        let mut next = u32::MAX;
+        for id in 1..=n {
+            self.write_u32(FRAMES[id], next).unwrap();
+            self.write_u32(FRAMES[id] + 4, HANDLERS[id]).unwrap();
+            next = FRAMES[id];
+        }
+        self.write_u32(TIB, next).unwrap();
+    }
+
+    fn head(&mut self) -> String {
+        let head = self.read_u32(TIB).unwrap();
+        match FRAMES.iter().position(|&f| f == head && f != 0) {
+            Some(id) => format!("h{id}"),
+            None if head == u32::MAX => "end".to_string(),
+            None => "other".to_string(),
+        }
+    }
+
+    fn place(&self, a: u32) -> String {
+        if a == 0 {
+            "0".to_string()
+        } else if self.given_addr != 0 && a == self.given_addr {
+            "given".to_string()
+        } else if (CALLER..CALLER + 0x40).contains(&a) {
+            format!("caller+0x{:X}", a - CALLER)
+        } else if a == DISPATCHER {
+            "ntdll.dll".to_string()
+        } else if a == RAISE_SITE || a == NESTED_SITE {
+            "KERNELBASE.dll".to_string()
+        } else {
+            format!("0x{a:X}")
+        }
+    }
+
+    /// The probe's `show`.
+    fn show(&mut self, who: &str, r: u32, c: u32) {
+        let rd = |t: &mut Thread, va: u32| t.read_u32(va).unwrap();
+        let (code, flags, chain, address, n) = (rd(self, r), rd(self, r + 4), rd(self, r + 8), rd(self, r + 12), rd(self, r + 16));
+        let mut line = format!("{} {who}: code 0x{code:08X} flags 0x{flags:X} n {n}", self.name);
+        for i in 0..n.min(3) {
+            line += &format!(" p{i} 0x{:X}", rd(self, r + 20 + 4 * i));
+        }
+        line += &format!(" addr {}", self.place(address));
+        line += &match chain {
+            0 => " chain 0".to_string(),
+            c if c == self.given_chain => " chain given".to_string(),
+            c if c == self.first_seen => " chain first".to_string(),
+            c => format!(" chain {}", value(c)),
+        };
+        if chain > 0x1_0000 {
+            if let Some(bytes) = self.read_bytes(chain, 8) {
+                let word = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+                line += &format!(" 0x{:08X}/0x{:X}", word(0), word(4));
+            }
+        }
+        line += if r == self.given_rec { " rec same" } else { " rec other" };
+        let (eip, esp) = (rd(self, c + eh::CTX_EIP), rd(self, c + eh::CTX_ESP));
+        if self.expect_eip != 0 && eip == self.expect_eip {
+            line += " eip ok";
+        } else {
+            line += &format!(" eip {}", self.place(eip));
+        }
+        let expected = if self.expect_esp != 0 { self.expect_esp } else { self.esp_before };
+        if expected != 0 {
+            line += &match esp.cmp(&expected) {
+                core::cmp::Ordering::Equal => " esp ok".to_string(),
+                core::cmp::Ordering::Less => " esp below".to_string(),
+                core::cmp::Ordering::Greater => format!(" esp +{}", esp - expected),
+            };
+        }
+        self.lines.push(line);
+        if self.first_seen == 0 {
+            self.first_seen = r;
+        }
+    }
+
+    /// The probe's `frame_handler`'s answer; frame 2 raising in its
+    /// first call when it is to nest.
+    fn frame_answer(&mut self, id: usize, record: u32, flags: u32) -> i32 {
+        if flags & 6 != 0 {
+            let a = self.answer_unw[id];
+            return if a < 0 { 1 } else { a };
+        }
+        if self.nest_in == id && !self.nested_raised {
+            self.nested_raised = true;
+            self.lines.push(format!("{} h{id} raises", self.name));
+            self.raise_nested();
+            self.lines.push(format!("{} h{id} nested returned", self.name));
+            return 1;
+        }
+        let code = self.read_u32(record).unwrap();
+        let a = if self.answer_code != 0 && code != self.answer_code { -1 } else { self.answer_exc[id] };
+        if a >= 0 {
+            a
+        } else if flags & 1 != 0 {
+            1
+        } else {
+            0
+        }
+    }
+
+    /// RaiseException(CODE + 1) in a handler: a dispatch of its own,
+    /// nested in the one running the handler, until it goes on after the
+    /// call.
+    fn raise_nested(&mut self) {
+        let saved = self.regs.esp;
+        self.regs.esp = saved - 0x400;
+        self.write_u32(self.regs.esp, NESTED_SITE).unwrap();
+        let mut outcome = eh::raise(self, CODE + 1, 0, &[], 4);
+        let ended = self.run(&mut outcome);
+        assert!(matches!(ended, Ended::At(r) if r.eip == NESTED_SITE), "{ended:?}");
+        self.regs.esp = saved;
+    }
+
+    /// The thread in the dispatcher (each entry with the record and
+    /// context on its stack) until it goes on elsewhere or the process
+    /// ends.
+    fn run(&mut self, outcome: &mut ApiOutcome) -> Ended {
+        for _ in 0..1000 {
+            if let Some(code) = outcome.exit_code {
+                return Ended::Exit(code);
+            }
+            let Some(resume) = self.resume.take() else { return Ended::Returned(outcome.value) };
+            if resume.eip != DISPATCHER {
+                return Ended::At(resume);
+            }
+            self.regs.esp = resume.esp;
+            let (record, context) = (self.read_u32(resume.esp + 4).unwrap(), self.read_u32(resume.esp + 8).unwrap());
+            let handlers = self.handlers.clone();
+            *outcome = eh::dispatcher_with(self, record, context, &handlers);
+        }
+        panic!("the dispatch goes on and on");
+    }
+
+    fn exit_line(&mut self, code: u32) {
+        self.lines.push(format!("{} exit: 0x{code:X}", self.name));
+    }
+
+    fn end_lines(&mut self) {
+        let name = self.name.clone();
+        self.lines.push(format!("{name} end"));
+        self.lines.push(format!("{name} exit: 0x0"));
+    }
+}
+
+#[derive(Debug)]
+enum Ended {
+    Exit(u32),
+    Returned(u32),
+    At(Resume),
+}
+
+/// Windows' lines of a case, those of the unwind from the thread's start
+/// frame after the filter's EXCEPTION_EXECUTE_HANDLER left out.
+fn windows(name: &str) -> Vec<String> {
+    let prefix = format!("{name} ");
+    let mut filtered = false;
+    WINDOWS
+        .lines()
+        .filter(|l| l.starts_with(&prefix))
+        .filter(|l| {
+            let start_unwind = filtered && l.contains("code 0xC0000027 flags 0x2 n 0 addr ntdll.dll");
+            filtered |= l.contains(" uef: ");
+            !start_unwind
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// Ours against Windows', an NTDLL-raised exception's context aside.
+fn compare(ours: &[String], theirs: &[String]) {
+    let strip = |l: &str, ntdll: bool| if ntdll { l.split(" eip ").next().unwrap().to_string() } else { l.to_string() };
+    let ours: Vec<String> = ours.iter().zip(theirs.iter().chain(std::iter::repeat(&String::new()))).map(|(o, t)| strip(o, t.contains("addr ntdll.dll"))).collect();
+    let theirs: Vec<String> = theirs.iter().map(|t| strip(t, t.contains("addr ntdll.dll"))).collect();
+    assert_eq!(ours, theirs);
+}
+
+fn record_bytes(flags: u32, address: u32, chain: u32) -> Vec<u8> {
+    let mut bytes = vec![0u8; eh::RECORD_SIZE as usize];
+    for (at, v) in [(0usize, CODE), (4, flags), (8, chain), (12, address), (16, 2), (20, 0x11), (24, 0x22)] {
+        bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    bytes
+}
+
+// ── RtlRaiseException ──────────────────────────────────────────────────
+
+/// The probe's `rtl_F_A_C[_s]`.
+fn run_rtl(name: &str) -> Vec<String> {
+    let ctx = ApiContext::default();
+    let mut t = Thread::new(name);
+    let parts: Vec<&str> = name.split('_').collect();
+    let flags = u32::from_str_radix(parts[1], 16).unwrap();
+    t.given_addr = match parts[2] {
+        "g" => 0x5678,
+        "r" => REAL,
+        _ => 0,
+    };
+    let mut other = vec![0u8; eh::RECORD_SIZE as usize];
+    other[..4].copy_from_slice(&0xE000_0001u32.to_le_bytes());
+    if parts[3] == "c" {
+        other[8..12].copy_from_slice(&0x9ABCu32.to_le_bytes());
+    }
+    t.write_bytes(OTHER, &other).unwrap();
+    t.given_chain = match parts[3] {
+        "g" => 0x9ABC,
+        "r" | "c" => OTHER,
+        _ => 0,
+    };
+    t.given_rec = RECORD;
+    t.write_bytes(RECORD, &record_bytes(flags, t.given_addr, t.given_chain)).unwrap();
+    t.frames(1);
+    t.write_u32(ESP, CALLER + 0x11).unwrap();
+    t.regs.eax = RECORD;
+    t.esp_before = ESP + 8;
+    let mut outcome = super::dispatch(&ctx, &mut t, "RtlRaiseException", &[RECORD]).unwrap();
+    let eax = match t.run(&mut outcome) {
+        Ended::Exit(code) => {
+            t.exit_line(code);
+            return t.lines;
+        }
+        Ended::Returned(value) => value,
+        Ended::At(resume) => {
+            assert_eq!((resume.eip, resume.esp), (CALLER + 0x11, ESP + 8), "it goes on after the call");
+            resume.regs.unwrap()[0]
+        }
+    };
+    let (f, a, c) = (t.read_u32(RECORD + 4).unwrap(), t.read_u32(RECORD + 12).unwrap(), t.read_u32(RECORD + 8).unwrap());
+    let eax = if eax == eh::STATUS_ACCESS_VIOLATION { "0xC0000005".to_string() } else { value(eax) };
+    let line = format!("{name} returned flags 0x{f:X} addr at {} chain {} eax {eax}", t.place(a), value(c));
+    t.lines.push(line);
+    t.end_lines();
+    t.lines
+}
+
+const RTL_CASES: [&str; 27] = [
+    "rtl_0_0_0", "rtl_1_0_0", "rtl_0_g_0", "rtl_1_g_0", "rtl_0_r_0", "rtl_1_r_0", "rtl_0_0_g", "rtl_1_0_g", "rtl_0_g_g",
+    "rtl_1_g_g", "rtl_0_r_g", "rtl_1_r_g", "rtl_0_0_r", "rtl_1_0_r", "rtl_0_g_r", "rtl_1_g_r", "rtl_0_r_r", "rtl_1_r_r",
+    "rtl_ff_g_g", "rtl_ff_0_0", "rtl_2_0_0", "rtl_10_0_0", "rtl_80_0_0", "rtl_1_g_g_s", "rtl_0_0_0_s", "rtl_0_0_c", "rtl_1_0_c",
+];
+
+#[test]
+fn a_32_bit_rtl_raise_exception_dispatches_a_copy_at_its_return_address_or_returns_at_once_for_a_chain_it_cannot_read() {
+    for name in RTL_CASES {
+        let theirs = windows(name);
+        assert!(!theirs.is_empty(), "{name}");
+        compare(&run_rtl(name), &theirs);
+    }
+}
+
+#[test]
+fn the_returned_at_once_of_wait1382_was_its_unreadable_exception_record() {
+    // `wait1382.c` round 3's 32-bit rtl1/rtlff: flags 1 or 0xFF, address
+    // 0x5678, ExceptionRecord 0x9ABC: no handler, the call returns.
+    let lines = run_rtl("rtl_1_g_g");
+    assert_eq!(lines[0], "rtl_1_g_g returned flags 0x1 addr at caller+0x11 chain 0x9ABC eax 0xC0000005");
+    assert!(lines.iter().all(|l| !l.contains(": code")));
+}
+
+// ── NtRaiseException ───────────────────────────────────────────────────
+
+fn run_ntraise(name: &str, first: u32) -> Vec<String> {
+    let ctx = ApiContext::default();
+    let mut t = Thread::new(name);
+    t.given_addr = 0x5678;
+    t.given_rec = RECORD;
+    t.write_bytes(RECORD, &record_bytes(0, 0x5678, 0)).unwrap();
+    t.frames(1);
+    let below = ESP - 0x400;
+    let mut context = vec![0u8; eh::CONTEXT_SIZE as usize];
+    for (at, v) in [(0u32, 0x0001_0007u32), (eh::CTX_EAX, 0xA3), (eh::CTX_EIP, LANDING), (eh::CTX_ESP, below)] {
+        context[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    t.write_bytes(CONTEXT, &context).unwrap();
+    t.expect_eip = LANDING;
+    t.expect_esp = below;
+    t.write_u32(ESP, CALLER).unwrap();
+    let mut outcome = super::dispatch(&ctx, &mut t, "NtRaiseException", &[RECORD, CONTEXT, first]).unwrap();
+    match t.run(&mut outcome) {
+        Ended::Exit(code) => t.exit_line(code),
+        Ended::Returned(value) => panic!("returned {value:#x}"),
+        Ended::At(resume) => {
+            assert_eq!(resume.esp, below);
+            let line = format!("{name} landed eax 0x{:X} esp ok", resume.regs.unwrap()[0]);
+            t.lines.push(line);
+            t.end_lines();
+        }
+    }
+    t.lines
+}
+
+#[test]
+fn nt_raise_exception_first_chance_dispatches_copies_of_the_record_and_context_and_goes_on_at_the_context() {
+    compare(&run_ntraise("ntraise1f", 1), &windows("ntraise1f"));
+}
+
+#[test]
+fn nt_raise_exception_without_first_chance_calls_no_handler_and_ends_the_process() {
+    for name in ["ntraise0", "ntraise0v"] {
+        compare(&run_ntraise(name, 0), &windows(name));
+    }
+}
+
+// ── RtlCaptureContext, NtContinue ──────────────────────────────────────
+
+#[test]
+fn a_32_bit_rtl_capture_context_describes_the_caller_returned_through_ebp() {
+    let ctx = ApiContext::default();
+    let mut t = Thread::new("capture");
+    // The probe: a frame (saved EBP 0x0BADF00D, return address
+    // 0x12345678) at EBP, the context's address pushed and called.
+    let ebp = ESP - 0x100;
+    t.write_u32(ebp, 0x0BAD_F00D).unwrap();
+    t.write_u32(ebp + 4, 0x1234_5678).unwrap();
+    t.regs = Registers { eax: 0xA1, ebx: 0xB1, ecx: 0xC1, edx: 0xD1, esi: 0x51, edi: 0xD7, ebp, esp: ebp - 8 };
+    t.eflags = 0x216;
+    t.write_bytes(CONTEXT, &[0xCC; 0xCC]).unwrap();
+    t.write_u32(CONTEXT, 0).unwrap();
+    let outcome = super::dispatch(&ctx, &mut t, "RtlCaptureContext", &[CONTEXT]).unwrap();
+    assert!(t.resume.is_none() && outcome.exit_code.is_none());
+    let r = |t: &mut Thread, at: u32| t.read_u32(CONTEXT + at).unwrap();
+    let after = ebp; // the stack pointer once the call returned
+    let (eip, cebp, esp) = (r(&mut t, eh::CTX_EIP), r(&mut t, eh::CTX_EBP), r(&mut t, eh::CTX_ESP));
+    let lines = vec![
+        format!(
+            "capture flags 0x{:X} eax 0x{:X} ebx 0x{:X} ecx 0x{:X} edx 0x{:X} esi 0x{:X} edi 0x{:X} ebp 0x{cebp:X}",
+            r(&mut t, 0), r(&mut t, eh::CTX_EAX), r(&mut t, eh::CTX_EBX), r(&mut t, eh::CTX_ECX), r(&mut t, eh::CTX_EDX),
+            r(&mut t, eh::CTX_ESI), r(&mut t, eh::CTX_EDI)
+        ),
+        format!(
+            "capture eip {} ebp {} esp ebp{:+} after{:+} eflags 0x{:X} cs 0x{:X} ss 0x{:X} ds 0x{:X} es 0x{:X} fs 0x{:X} gs 0x{:X} dr7 0x{:X}",
+            if eip == 0x1234_5678 { "[ebp+4]" } else { "other" },
+            if cebp == 0x0BAD_F00D { "[ebp]" } else if cebp == ebp { "ebp" } else { "other" },
+            esp as i64 - ebp as i64, esp as i64 - after as i64, r(&mut t, eh::CTX_EFLAGS), r(&mut t, 0xBC), r(&mut t, 0xC8),
+            r(&mut t, 0x98), r(&mut t, 0x94), r(&mut t, 0x90), r(&mut t, 0x8C), r(&mut t, 0x18)
+        ),
+        format!("capture after the call: eax {} ecx 0x{:X} edx 0x{:X}", value(outcome.value), t.regs.ecx, t.regs.edx),
+        "capture end".to_string(),
+        "capture exit: 0x0".to_string(),
+    ];
+    assert_eq!(lines, windows("capture"));
+}
+
+#[test]
+fn a_32_bit_rtl_capture_context_with_an_ebp_it_cannot_read_is_an_access_violation() {
+    // (The probe's first round, EBP 0xE1: an access violation reading
+    // 0xE5.)
+    let ctx = ApiContext::default();
+    let mut t = Thread::new("capture");
+    t.regs.ebp = 0xE1;
+    t.write_u32(ESP, CALLER).unwrap();
+    let mut outcome = super::dispatch(&ctx, &mut t, "RtlCaptureContext", &[CONTEXT]).unwrap();
+    let resume = t.resume.clone().expect("raised");
+    assert_eq!(resume.eip, DISPATCHER);
+    let record = t.read_u32(resume.esp + 4).unwrap();
+    assert_eq!(t.read_bytes(record, 28).unwrap()[..4], eh::STATUS_ACCESS_VIOLATION.to_le_bytes());
+    assert_eq!((t.read_u32(record + 16), t.read_u32(record + 20), t.read_u32(record + 24)), (Some(2), Some(0), Some(0xE5)));
+    assert!(matches!(t.run(&mut outcome), Ended::Exit(eh::STATUS_ACCESS_VIOLATION)));
+}
+
+fn run_ntcontinue(flags: u32) -> Resume {
+    let ctx = ApiContext::default();
+    let mut t = Thread::new("ntcontinue");
+    let mut context = vec![0u8; eh::CONTEXT_SIZE as usize];
+    for (at, v) in [
+        (0u32, flags),
+        (eh::CTX_EAX, 0xA2),
+        (eh::CTX_EBX, 0xB2),
+        (eh::CTX_ECX, 0xC2),
+        (eh::CTX_EDX, 0xD2),
+        (eh::CTX_ESI, 0x52),
+        (eh::CTX_EDI, 0xD8),
+        (eh::CTX_EBP, 0xE2),
+        (eh::CTX_EIP, LANDING),
+        (eh::CTX_ESP, ESP - 0x200),
+    ] {
+        context[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    t.write_bytes(CONTEXT, &context).unwrap();
+    let outcome = super::dispatch(&ctx, &mut t, "NtContinue", &[CONTEXT, 0]).unwrap();
+    assert!(outcome.exit_code.is_none());
+    let resume = t.resume.take().expect("it goes on at the context");
+    assert_eq!((resume.eip, resume.esp, resume.ebp), (LANDING, ESP - 0x200, 0xE2));
+    resume
+}
+
+#[test]
+fn nt_continue_goes_on_at_the_context_with_its_integer_registers_when_it_names_them() {
+    for (name, flags) in [("ntcontinue", 0x0001_0007), ("ntcontinue_int", 0x0001_0003)] {
+        let regs = run_ntcontinue(flags).regs.expect("CONTEXT_INTEGER");
+        let ours = format!(
+            "{name} landed eax 0x{:X} ebx 0x{:X} ecx 0x{:X} edx 0x{:X} esi 0x{:X} edi 0x{:X} ebp 0xE2 esp ok",
+            regs[0], regs[1], regs[2], regs[3], regs[4], regs[5]
+        );
+        let theirs = windows(name);
+        // (EFlags: Windows sets them too; OTW's 32-bit resume does not.)
+        assert!(theirs[0].starts_with(&format!("{ours} eflags ")), "{ours} / {}", theirs[0]);
+    }
+    // CONTEXT_CONTROL alone: the instruction, stack and frame pointers
+    // (Windows' other registers are left as they happen to be).
+    assert!(run_ntcontinue(0x0001_0001).regs.is_none());
+    assert!(windows("ntcontinue_ctl")[0].contains(" ebp 0xE2 esp ok "));
+}
+
+// ── RtlUnwind ──────────────────────────────────────────────────────────
+
+fn run_unwind(name: &str) -> Vec<String> {
+    let ctx = ApiContext::default();
+    let mut t = Thread::new(name);
+    t.frames(3);
+    let mut target = FRAMES[1];
+    let mut record = 0;
+    match name {
+        "unwind_h2" => target = FRAMES[2],
+        "unwind_null" => target = 0,
+        "unwind_bad" => target = (FRAMES[3] - 0x40) & !3,
+        "unwind_ret0" => t.answer_unw[3] = 0,
+        "unwind_ret5" => t.answer_unw[3] = 5,
+        "unwind_rec" => {
+            t.given_addr = 0x5678;
+            t.given_rec = RECORD;
+            t.write_bytes(RECORD, &record_bytes(0, 0x5678, 0)).unwrap();
+            record = RECORD;
+        }
+        _ => {}
+    }
+    t.write_u32(ESP, CALLER + 0x1C).unwrap();
+    t.esp_before = ESP + 20;
+    let mut outcome = super::dispatch(&ctx, &mut t, "RtlUnwind", &[target, LANDING, record, 0x77]).unwrap();
+    match t.run(&mut outcome) {
+        Ended::Exit(code) => t.exit_line(code),
+        Ended::At(resume) => panic!("went on at {:#x}", resume.eip),
+        Ended::Returned(value) => {
+            let mut line = format!("{name} returned 0x{value:X} head {}", t.head());
+            if record != 0 {
+                line += &format!(" rec flags 0x{:X}", t.read_u32(record + 4).unwrap());
+            }
+            t.lines.push(line);
+            // (The probe's innermost function and its child each say
+            // "end".)
+            t.lines.push(format!("{name} end"));
+            t.end_lines();
+        }
+    }
+    t.lines
+}
+
+#[test]
+fn a_32_bit_rtl_unwind_calls_the_handlers_above_the_target_and_returns_the_value() {
+    for name in ["unwind_h1", "unwind_h2", "unwind_rec"] {
+        compare(&run_unwind(name), &windows(name));
+    }
+}
+
+#[test]
+fn an_exit_unwind_runs_to_the_end_of_the_chain_and_ends_the_process_with_status_unwind() {
+    compare(&run_unwind("unwind_null"), &windows("unwind_null"));
+}
+
+#[test]
+fn an_unwind_to_a_frame_below_the_chain_raises_status_invalid_unwind_target() {
+    compare(&run_unwind("unwind_bad"), &windows("unwind_bad"));
+}
+
+#[test]
+fn a_handler_answering_wrongly_in_an_unwind_gets_status_invalid_disposition_raised() {
+    for name in ["unwind_ret0", "unwind_ret5"] {
+        let (ours, theirs) = (run_unwind(name), windows(name));
+        // Windows' process goes on unwinding from the thread's start
+        // frame, the handler answers wrongly again and again, until the
+        // stack is used up (0xC0000005); OTW's ends at the filter.
+        compare(&ours[..ours.len() - 1], &theirs[..theirs.len() - 1]);
+        assert_eq!(ours.last().unwrap(), &format!("{name} exit: 0xC0000026"));
+        assert_eq!(theirs.last().unwrap(), &format!("{name} exit: 0xC0000005"));
+    }
+}
+
+// ── A handler raising, a handler's answers ─────────────────────────────
+
+fn run_disp(name: &str) -> Vec<String> {
+    let mut t = Thread::new(name);
+    t.frames(2);
+    let mut flags = 0;
+    match name {
+        "nested" => {
+            t.nest_in = 2;
+            t.answer_exc[2] = 1;
+            t.answer_exc[1] = 0;
+        }
+        _ => {
+            t.answer_code = CODE;
+            t.answer_exc[1] = 1;
+            t.answer_exc[2] = match name {
+                "disp2" => 2,
+                "disp3" => 3,
+                "disp5" => 5,
+                _ => 0,
+            };
+            if name == "contnc" {
+                flags = 1;
+            }
+        }
+    }
+    t.write_u32(ESP, RAISE_SITE).unwrap();
+    let mut outcome = eh::raise(&mut t, CODE, flags, &[], 4);
+    match t.run(&mut outcome) {
+        Ended::Exit(code) => t.exit_line(code),
+        Ended::Returned(value) => panic!("returned {value:#x}"),
+        Ended::At(resume) => {
+            assert_eq!(resume.eip, RAISE_SITE);
+            t.lines.push(format!("{name} returned"));
+            t.end_lines();
+        }
+    }
+    t.lines
+}
+
+#[test]
+fn an_exception_raised_in_a_handler_is_nested_for_that_frame_and_not_past_it() {
+    compare(&run_disp("nested"), &windows("nested"));
+}
+
+#[test]
+fn a_frame_handler_answering_exception_nested_exception_on_its_own_nests_the_record_past_every_frame() {
+    compare(&run_disp("disp2"), &windows("disp2"));
+}
+
+#[test]
+fn a_frame_handler_answering_collided_unwind_or_nonsense_gets_status_invalid_disposition_raised() {
+    for name in ["disp3", "disp5"] {
+        compare(&run_disp(name), &windows(name));
+    }
+}
+
+#[test]
+fn a_raw_frame_handler_continuing_a_noncontinuable_exception_gets_status_noncontinuable_exception_raised() {
+    compare(&run_disp("contnc"), &windows("contnc"));
+}
+
+#[test]
+fn the_calls_are_a_32_bit_processs_only() {
+    // (A 64-bit process's RtlRaiseException, RtlCaptureContext and
+    // RtlUnwind are `seh64`'s.)
+    struct Wide;
+    impl GuestMemory for Wide {
+        fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
+            Some(vec![0; len])
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            Some(())
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            Some(())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+    }
+    let ctx = ApiContext::default();
+    for name in ["RtlRaiseException", "NtRaiseException", "NtContinue", "RtlCaptureContext", "RtlUnwind"] {
+        assert!(super::arg_count(name).is_some());
+        assert!(super::dispatch(&ctx, &mut Wide, name, &[0; 4]).is_none(), "{name}");
+    }
+}

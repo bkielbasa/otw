@@ -33,7 +33,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "IsValidCodePage" | "EncodePointer" | "DecodePointer" | "GetFileType" => 1,
         "GetCPInfo" | "GetConsoleMode" | "SetStdHandle" | "TerminateProcess" | "InitializeCriticalSectionAndSpinCount" => 2,
         "DosDateTimeToFileTime" => 3,
-        "RtlUnwind" | "VirtualProtect" => 4,
+        "VirtualProtect" => 4,
         "HeapQueryInformation" | "ReadConsoleW" | "WriteConsoleW" | "SetFilePointerEx" => 5,
         _ => return None,
     })
@@ -640,27 +640,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let _ = crate::win32::write_cstr(memory, args[4], &value);
             }
             ok(needed)
-        }
-        "RtlUnwind" => {
-            // RtlUnwind(target frame, target IP, record, return value): run
-            // the handlers above the target frame, then return.
-            let record = if args[2] != 0 {
-                args[2]
-            } else {
-                let block = ctx.shared.borrow_mut().heap.alloc(eh::RECORD_SIZE).unwrap_or(0);
-                let _ = memory.write_bytes(block, &vec![0u8; eh::RECORD_SIZE as usize]);
-                let _ = memory.write_u32(block, 0xC000_0027); // STATUS_UNWIND
-                block
-            };
-            let context = ctx.shared.borrow_mut().heap.alloc(eh::CONTEXT_SIZE).unwrap_or(0);
-            let _ = memory.write_bytes(context, &vec![0u8; eh::CONTEXT_SIZE as usize]);
-            eh::global_unwind(memory, args[0], record, context);
-            let shared = ctx.shared.borrow_mut();
-            shared.heap.free(context);
-            if args[2] == 0 {
-                shared.heap.free(record);
-            }
-            ok(args[3])
         }
         _ => None,
     }

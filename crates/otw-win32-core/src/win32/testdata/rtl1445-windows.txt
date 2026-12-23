@@ -1,0 +1,245 @@
+rtl_0_0_0 veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_0_0 h1: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_0_0 vch: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_0_0 returned flags 0x0 addr at caller+0x11 chain 0x0 eax ptr
+rtl_0_0_0 end
+rtl_0_0_0 exit: 0x0
+rtl_1_0_0 veh: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_1_0_0 h1: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_1_0_0 uef: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_1_0_0 h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+rtl_1_0_0 exit: 0xE0001445
+rtl_0_g_0 veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_g_0 h1: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_g_0 vch: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_g_0 returned flags 0x0 addr at caller+0x11 chain 0x0 eax ptr
+rtl_0_g_0 end
+rtl_0_g_0 exit: 0x0
+rtl_1_g_0 veh: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_1_g_0 h1: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_1_g_0 uef: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_1_g_0 h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+rtl_1_g_0 exit: 0xE0001445
+rtl_0_r_0 veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_r_0 h1: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_r_0 vch: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_r_0 returned flags 0x0 addr at caller+0x11 chain 0x0 eax ptr
+rtl_0_r_0 end
+rtl_0_r_0 exit: 0x0
+rtl_1_r_0 veh: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_1_r_0 h1: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_1_r_0 uef: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_1_r_0 h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+rtl_1_r_0 exit: 0xE0001445
+rtl_0_0_g returned flags 0x0 addr at caller+0x11 chain 0x9ABC eax 0xC0000005
+rtl_0_0_g end
+rtl_0_0_g exit: 0x0
+rtl_1_0_g returned flags 0x1 addr at caller+0x11 chain 0x9ABC eax 0xC0000005
+rtl_1_0_g end
+rtl_1_0_g exit: 0x0
+rtl_0_g_g returned flags 0x0 addr at caller+0x11 chain 0x9ABC eax 0xC0000005
+rtl_0_g_g end
+rtl_0_g_g exit: 0x0
+rtl_1_g_g returned flags 0x1 addr at caller+0x11 chain 0x9ABC eax 0xC0000005
+rtl_1_g_g end
+rtl_1_g_g exit: 0x0
+rtl_0_r_g returned flags 0x0 addr at caller+0x11 chain 0x9ABC eax 0xC0000005
+rtl_0_r_g end
+rtl_0_r_g exit: 0x0
+rtl_1_r_g returned flags 0x1 addr at caller+0x11 chain 0x9ABC eax 0xC0000005
+rtl_1_r_g end
+rtl_1_r_g exit: 0x0
+rtl_0_0_r veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_0_0_r h1: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_0_0_r vch: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_0_0_r returned flags 0x0 addr at caller+0x11 chain ptr eax ptr
+rtl_0_0_r end
+rtl_0_0_r exit: 0x0
+rtl_1_0_r veh: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_1_0_r h1: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_1_0_r uef: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_1_0_r h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+rtl_1_0_r exit: 0xE0001445
+rtl_0_g_r veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_0_g_r h1: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_0_g_r vch: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_0_g_r returned flags 0x0 addr at caller+0x11 chain ptr eax ptr
+rtl_0_g_r end
+rtl_0_g_r exit: 0x0
+rtl_1_g_r veh: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_1_g_r h1: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_1_g_r uef: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_1_g_r h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+rtl_1_g_r exit: 0xE0001445
+rtl_0_r_r veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_0_r_r h1: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_0_r_r vch: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_0_r_r returned flags 0x0 addr at caller+0x11 chain ptr eax ptr
+rtl_0_r_r end
+rtl_0_r_r exit: 0x0
+rtl_1_r_r veh: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_1_r_r h1: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_1_r_r uef: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain given 0xE0000001/0x0 rec other eip caller+0x11 esp ok
+rtl_1_r_r h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+rtl_1_r_r exit: 0xE0001445
+rtl_ff_g_g returned flags 0xFF addr at caller+0x11 chain 0x9ABC eax 0xC0000005
+rtl_ff_g_g end
+rtl_ff_g_g exit: 0x0
+rtl_ff_0_0 veh: code 0xE0001445 flags 0xFF n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_ff_0_0 h1: code 0xE0001445 flags 0xFF n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_ff_0_0 vch: code 0xE0001445 flags 0xFF n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_ff_0_0 exit: 0xE0001445
+rtl_2_0_0 veh: code 0xE0001445 flags 0x2 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_2_0_0 h1: code 0xE0001445 flags 0x2 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_2_0_0 vch: code 0xE0001445 flags 0x2 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_2_0_0 exit: 0xE0001445
+rtl_10_0_0 veh: code 0xE0001445 flags 0x10 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_10_0_0 h1: code 0xE0001445 flags 0x10 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_10_0_0 vch: code 0xE0001445 flags 0x10 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_10_0_0 returned flags 0x10 addr at caller+0x11 chain 0x0 eax ptr
+rtl_10_0_0 end
+rtl_10_0_0 exit: 0x0
+rtl_80_0_0 veh: code 0xE0001445 flags 0x80 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_80_0_0 h1: code 0xE0001445 flags 0x80 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_80_0_0 vch: code 0xE0001445 flags 0x80 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_80_0_0 returned flags 0x80 addr at caller+0x11 chain 0x0 eax ptr
+rtl_80_0_0 end
+rtl_80_0_0 exit: 0x0
+rtl_1_g_g_s returned flags 0x1 addr at caller+0x11 chain 0x9ABC eax 0xC0000005
+rtl_1_g_g_s end
+rtl_1_g_g_s exit: 0x0
+rtl_0_0_0_s veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_0_0_s h1: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_0_0_s vch: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr caller+0x11 chain 0 rec other eip caller+0x11 esp ok
+rtl_0_0_0_s returned flags 0x0 addr at caller+0x11 chain 0x0 eax ptr
+rtl_0_0_0_s end
+rtl_0_0_0_s exit: 0x0
+ntraise1 veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr given chain 0 rec other eip ok esp ok
+ntraise1 vch: code 0xE0001445 flags 0x8 n 2 p0 0x11 p1 0x22 addr given chain 0 rec other eip ok esp ok
+ntraise1 exit: 0xE0001445
+ntraise1v veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr given chain 0 rec other eip ok esp ok
+ntraise1v vch: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr given chain 0 rec other eip ok esp ok
+ntraise1v end
+ntraise1v exit: 0x0
+ntraise1nc veh: code 0xE0001445 flags 0x1 n 2 p0 0x11 p1 0x22 addr given chain 0 rec other eip ok esp ok
+ntraise1nc vch: code 0xE0001445 flags 0x9 n 2 p0 0x11 p1 0x22 addr given chain 0 rec other eip ok esp ok
+ntraise1nc exit: 0xE0001445
+ntraise0 exit: 0xE0001445
+ntraise0v exit: 0xE0001445
+capture flags 0x10007 eax 0xA1 ebx 0xB1 ecx 0xC1 edx 0xD1 esi 0x51 edi 0xD7 ebp 0xBADF00D
+capture eip [ebp+4] ebp [ebp] esp ebp+8 after+8 eflags 0x216 cs 0xCCCC0023 ss 0xCCCC002B ds 0xCCCC002B es 0xCCCC002B fs 0xCCCC0053 gs 0xCCCC002B dr7 0xCCCCCCCC
+capture after the call: eax ptr ecx 0xC1 edx 0xD1
+capture end
+capture exit: 0x0
+ntcontinue landed eax 0xA2 ebx 0xB2 ecx 0xC2 edx 0xD2 esi 0x52 edi 0xD8 ebp 0xE2 esp ok eflags 0x441
+ntcontinue end
+ntcontinue exit: 0x0
+ntcontinue_ctl landed eax 0xA2 ebx ptr ecx 0x0 edx 0x0 esi ptr edi ptr ebp 0xE2 esp ok eflags 0x441
+ntcontinue_ctl end
+ntcontinue_ctl exit: 0x0
+ntcontinue_int landed eax 0xA2 ebx 0xB2 ecx 0xC2 edx 0xD2 esi 0x52 edi 0xD8 ebp 0xE2 esp ok eflags 0x441
+ntcontinue_int end
+ntcontinue_int exit: 0x0
+unwind_h1 h3: code 0xC0000027 flags 0x2 n 0 addr caller+0x1C chain 0 rec other eip caller+0x1C esp ok
+unwind_h1 h2: code 0xC0000027 flags 0x2 n 0 addr caller+0x1C chain 0 rec other eip caller+0x1C esp ok
+unwind_h1 returned 0x77 head h1
+unwind_h1 end
+unwind_h1 end
+unwind_h1 exit: 0x0
+unwind_h2 h3: code 0xC0000027 flags 0x2 n 0 addr caller+0x1C chain 0 rec other eip caller+0x1C esp ok
+unwind_h2 returned 0x77 head h2
+unwind_h2 end
+unwind_h2 end
+unwind_h2 exit: 0x0
+unwind_rec h3: code 0xE0001445 flags 0x2 n 2 p0 0x11 p1 0x22 addr given chain 0 rec same eip caller+0x1C esp ok
+unwind_rec h2: code 0xE0001445 flags 0x2 n 2 p0 0x11 p1 0x22 addr given chain 0 rec same eip caller+0x1C esp ok
+unwind_rec returned 0x77 head h1 rec flags 0x2
+unwind_rec end
+unwind_rec end
+unwind_rec exit: 0x0
+unwind_null h3: code 0xC0000027 flags 0x6 n 0 addr caller+0x1C chain 0 rec other eip caller+0x1C esp ok
+unwind_null h2: code 0xC0000027 flags 0x6 n 0 addr caller+0x1C chain 0 rec other eip caller+0x1C esp ok
+unwind_null h1: code 0xC0000027 flags 0x6 n 0 addr caller+0x1C chain 0 rec other eip caller+0x1C esp ok
+unwind_null exit: 0xC0000027
+unwind_bad veh: code 0xC0000029 flags 0x1 n 0 addr ntdll.dll chain ptr 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_bad h3: code 0xC0000029 flags 0x1 n 0 addr ntdll.dll chain ptr 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_bad h2: code 0xC0000029 flags 0x1 n 0 addr ntdll.dll chain ptr 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_bad h1: code 0xC0000029 flags 0x1 n 0 addr ntdll.dll chain ptr 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_bad uef: code 0xC0000029 flags 0x1 n 0 addr ntdll.dll chain ptr 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_bad h3: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+unwind_bad h2: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+unwind_bad h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+unwind_bad exit: 0xC0000029
+unwind_ret0 h3: code 0xC0000027 flags 0x2 n 0 addr caller+0x1C chain 0 rec other eip caller+0x1C esp ok
+unwind_ret0 veh: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret0 h3: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret0 h2: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret0 h1: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret0 uef: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret0 h3: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+unwind_ret0 exit: 0xC0000005
+unwind_ret5 h3: code 0xC0000027 flags 0x2 n 0 addr caller+0x1C chain 0 rec other eip caller+0x1C esp ok
+unwind_ret5 veh: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret5 h3: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret5 h2: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret5 h1: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret5 uef: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xC0000027/0x2 rec other eip ntdll.dll esp below
+unwind_ret5 h3: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll esp below
+unwind_ret5 exit: 0xC0000005
+nested veh: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+nested h2: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+nested h2 raises
+nested veh: code 0xE0001446 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+nested h2: code 0xE0001446 flags 0x10 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+nested h1: code 0xE0001446 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+nested vch: code 0xE0001446 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+nested h2 nested returned
+nested h1: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+nested vch: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+nested returned
+nested end
+nested exit: 0x0
+disp2 veh: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+disp2 h2: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+disp2 h1: code 0xE0001445 flags 0x10 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+disp2 vch: code 0xE0001445 flags 0x10 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+disp2 exit: 0xE0001445
+disp3 veh: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+disp3 h2: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+disp3 veh: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x0 rec other eip ntdll.dll
+disp3 h2: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x0 rec other eip ntdll.dll
+disp3 h1: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x0 rec other eip ntdll.dll
+disp3 uef: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x0 rec other eip ntdll.dll
+disp3 h2: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll
+disp3 h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll
+disp3 exit: 0xC0000026
+disp5 veh: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+disp5 h2: code 0xE0001445 flags 0x0 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+disp5 veh: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x0 rec other eip ntdll.dll
+disp5 h2: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x0 rec other eip ntdll.dll
+disp5 h1: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x0 rec other eip ntdll.dll
+disp5 uef: code 0xC0000026 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x0 rec other eip ntdll.dll
+disp5 h2: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll
+disp5 h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll
+disp5 exit: 0xC0000026
+contnc veh: code 0xE0001445 flags 0x1 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+contnc h2: code 0xE0001445 flags 0x1 n 0 addr KERNELBASE.dll chain 0 rec other eip KERNELBASE.dll
+contnc veh: code 0xC0000025 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x1 rec other eip ntdll.dll
+contnc h2: code 0xC0000025 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x1 rec other eip ntdll.dll
+contnc h1: code 0xC0000025 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x1 rec other eip ntdll.dll
+contnc uef: code 0xC0000025 flags 0x1 n 0 addr ntdll.dll chain first 0xE0001445/0x1 rec other eip ntdll.dll
+contnc h2: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll
+contnc h1: code 0xC0000027 flags 0x2 n 0 addr ntdll.dll chain 0 rec other eip ntdll.dll
+contnc exit: 0xC0000025
+rtl_0_0_c returned flags 0x0 addr at caller+0x11 chain ptr eax 0xC0000005
+rtl_0_0_c end
+rtl_0_0_c exit: 0x0
+rtl_1_0_c returned flags 0x1 addr at caller+0x11 chain ptr eax 0xC0000005
+rtl_1_0_c end
+rtl_1_0_c exit: 0x0
+ntraise1f veh: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr given chain 0 rec other eip ok esp ok
+ntraise1f h1: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr given chain 0 rec other eip ok esp ok
+ntraise1f vch: code 0xE0001445 flags 0x0 n 2 p0 0x11 p1 0x22 addr given chain 0 rec other eip ok esp ok
+ntraise1f landed eax 0xA3 esp ok
+ntraise1f end
+ntraise1f exit: 0x0

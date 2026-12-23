@@ -1,0 +1,36 @@
+# A 32-bit process's NTDLL exception calls (#1445).
+name: rtl1445
+on:
+  push:
+    branches: [ci-1445]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT rtl1445.c /Febin/rtl1445-x86.exe /link /SAFESEH:NO
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\rtl1445-x86.exe > out\rtl1445-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\rtl1445-x86.txt
+          cmd /c "bin\rtl1445-x86.exe round2 > out\rtl1445-round2-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round2-x86.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rtl1445-${{ matrix.os }}
+          path: scripts/windows-oracle/out

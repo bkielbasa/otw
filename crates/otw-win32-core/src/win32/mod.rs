@@ -24,6 +24,7 @@ pub mod fonts;
 pub mod fontvar;
 pub mod explorer;
 pub mod foreground;
+pub mod seh32;
 pub mod seh64;
 pub mod env;
 pub mod vmem;
@@ -690,6 +691,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         .or_else(|| xp_user::arg_count(name))
         .or_else(|| profile::arg_count(name))
         .or_else(|| unicode::arg_count(dll, name))
+        .or_else(|| seh32::arg_count(name))
         .or_else(|| xp::arg_count(name))
         .or_else(|| misc::arg_count(name))
         .or_else(|| uxtheme::arg_count(name))
@@ -1141,6 +1143,11 @@ pub fn dispatch_forwarded(
         }
         if unicode::arg_count(dll, text).is_some() {
             return unicode::dispatch(ctx, memory, dll, text, args, caller);
+        }
+        if seh32::arg_count(text).is_some() {
+            if let Some(outcome) = seh32::dispatch(ctx, memory, text, args) {
+                return Some(outcome);
+            }
         }
         if xp::arg_count(text).is_some() {
             return xp::dispatch(ctx, memory, text, args);

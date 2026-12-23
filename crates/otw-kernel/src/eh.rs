@@ -27,6 +27,12 @@ pub const EH_EXIT_UNWIND: u32 = 0x4;
 /// through the frames the outer dispatch is still working on.
 pub const EH_NESTED_CALL: u32 = 0x10;
 pub const STATUS_NONCONTINUABLE_EXCEPTION: u32 = 0xC000_0025;
+/// A frame handler's answer the dispatch or the unwind does not take.
+pub const STATUS_INVALID_DISPOSITION: u32 = 0xC000_0026;
+/// The record RtlUnwind makes when it is given none.
+pub const STATUS_UNWIND: u32 = 0xC000_0027;
+/// RtlUnwind to a frame below the head of the chain.
+pub const STATUS_INVALID_UNWIND_TARGET: u32 = 0xC000_0029;
 /// Exception codes the CPU raises for hardware faults.
 pub const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
 pub const STATUS_INTEGER_DIVIDE_BY_ZERO: u32 = 0xC000_0094;
@@ -88,6 +94,11 @@ pub fn fast_fail_message(code: u64, at: u64) -> String {
 /// Frame handler results.
 pub const CONTINUE_EXECUTION: u32 = 0;
 pub const CONTINUE_SEARCH: u32 = 1;
+/// ExceptionNestedException: what NTDLL's own frame answers for an
+/// exception raised in a handler it is running.
+pub const NESTED_EXCEPTION: u32 = 2;
+/// ExceptionCollidedUnwind.
+pub const COLLIDED_UNWIND: u32 = 3;
 
 pub const RECORD_SIZE: u32 = 80;
 pub const CONTEXT_SIZE: u32 = 0xCC;
@@ -185,6 +196,11 @@ enum Dispatch {
     /// A handler asked to continue at the faulting context.
     ContinueExecution,
     Unhandled,
+    /// Nobody took it, and the thread's start frame never sees it as an
+    /// exception (its filter, the top-level one, is not asked).
+    Unfiltered,
+    /// A handler answered what a dispatch does not take.
+    Invalid,
 }
 // ── Raising and dispatch ─────────────────────────────────────────────────
 
@@ -228,39 +244,30 @@ pub fn raise_at(
     at: RaisedAt,
     arg_count: usize,
 ) -> ApiOutcome {
-    let registers = memory.registers().unwrap_or_default();
-    let return_address = at.eip;
-    let Some(dispatcher) = memory.exception_dispatcher() else {
-        eprintln!("[eh] exception {code:#010x} with no dispatcher; terminating");
-        return ApiOutcome {
-            wide: None,
-            value: 0,
-            arg_count,
-            exit_code: Some(code),
-        };
-    };
     if trace() {
-        eprintln!("[eh] raise {code:#010x} flags={flags:#x} params={params:08x?} at {return_address:#010x}");
+        eprintln!("[eh] raise {code:#010x} flags={flags:#x} params={params:08x?} at {:#010x}", at.eip);
     }
-    // Below the caller's frame: return address, &record, &context, record, context.
-    let base = registers
-        .esp
-        .wrapping_sub(0x40 + 12 + RECORD_SIZE + CONTEXT_SIZE)
-        & !0xF;
-    let (record, context) = (base + 12, base + 12 + RECORD_SIZE);
-    let _ = memory.write_bytes(base, &vec![0u8; (12 + RECORD_SIZE + CONTEXT_SIZE) as usize]);
-    wr(memory, base, return_address);
-    wr(memory, base + 4, record);
-    wr(memory, base + 8, context);
-    wr(memory, record, code);
-    wr(memory, record + 4, flags);
-    wr(memory, record + 12, return_address);
+    let mut record = vec![0u8; RECORD_SIZE as usize];
+    let mut put = |offset: usize, value: u32| record[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    put(0, code);
+    put(4, flags);
+    put(12, at.eip);
     let count = params.len().min(15);
-    wr(memory, record + 16, count as u32);
+    put(16, count as u32);
     for (index, value) in params.iter().take(count).enumerate() {
-        wr(memory, record + 20 + index as u32 * 4, *value);
+        put(20 + index * 4, *value);
     }
-    wr(memory, context, 0x0001_0007); // CONTEXT_FULL
+    let registers = memory.registers().unwrap_or_default();
+    let context = context_at(&registers, at);
+    deliver(memory, &record, &context, registers.esp, arg_count)
+}
+
+/// A CONTEXT (CONTEXT_FULL, its integer and control registers) of the
+/// thread at a call into the system, as it goes on at `at`.
+pub fn context_at(registers: &crate::memory::Registers, at: RaisedAt) -> Vec<u8> {
+    let mut context = vec![0u8; CONTEXT_SIZE as usize];
+    let mut put = |offset: u32, value: u32| context[offset as usize..offset as usize + 4].copy_from_slice(&value.to_le_bytes());
+    put(0, 0x0001_0007); // CONTEXT_FULL
     for (offset, value) in [
         (CTX_EDI, registers.edi),
         (CTX_ESI, registers.esi),
@@ -269,11 +276,42 @@ pub fn raise_at(
         (CTX_ECX, registers.ecx),
         (CTX_EAX, at.eax),
         (CTX_EBP, registers.ebp),
-        (CTX_EIP, return_address),
+        (CTX_EIP, at.eip),
         (CTX_ESP, at.esp),
     ] {
-        wr(memory, context + offset, value);
+        put(offset, value);
     }
+    context
+}
+
+/// The thread goes on in the dispatcher with a copy of `record`
+/// (RECORD_SIZE bytes) and of `context` (CONTEXT_SIZE bytes), written
+/// under `below` (the stack pointer of the call, or the stack pointer of
+/// the context NtRaiseException is given, as Windows' kernel does): the
+/// dispatcher's return address (the context's instruction), &record,
+/// &context, the record, the context. The process ends with the
+/// record's code when it has no dispatcher.
+pub fn deliver(memory: &mut dyn GuestMemory, record: &[u8], context: &[u8], below: u32, arg_count: usize) -> ApiOutcome {
+    let code = u32::from_le_bytes(record[..4].try_into().unwrap_or([0; 4]));
+    let Some(dispatcher) = memory.exception_dispatcher() else {
+        eprintln!("[eh] exception {code:#010x} with no dispatcher; terminating");
+        return ApiOutcome { wide: None, value: 0, arg_count, exit_code: Some(code) };
+    };
+    let registers = memory.registers().unwrap_or_default();
+    // Below the caller's frame: return address, &record, &context, record, context.
+    let base = below.wrapping_sub(0x40 + 12 + RECORD_SIZE + CONTEXT_SIZE) & !0xF;
+    let (at_record, at_context) = (base + 12, base + 12 + RECORD_SIZE);
+    let mut frame = vec![0u8; (12 + RECORD_SIZE + CONTEXT_SIZE) as usize];
+    let eip = context.get(CTX_EIP as usize..CTX_EIP as usize + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap_or([0; 4])));
+    for (offset, value) in [(0usize, eip), (4, at_record), (8, at_context)] {
+        frame[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let record_len = record.len().min(RECORD_SIZE as usize);
+    frame[12..12 + record_len].copy_from_slice(&record[..record_len]);
+    let context_len = context.len().min(CONTEXT_SIZE as usize);
+    let from = 12 + RECORD_SIZE as usize;
+    frame[from..from + context_len].copy_from_slice(&context[..context_len]);
+    let _ = memory.write_bytes(base, &frame);
     memory.request_resume(Resume {
         eip: dispatcher,
         esp: base,
@@ -283,7 +321,43 @@ pub fn raise_at(
     ApiOutcome::new(0, arg_count)
 }
 
-fn resume_from_context(memory: &mut dyn GuestMemory, context: u32) -> Resume {
+/// Every record of `record`'s chain (its ExceptionRecord, that one's, and
+/// so on) can be read. Windows' 32-bit RtlRaiseException returns
+/// STATUS_ACCESS_VIOLATION at once, no handler called, when one cannot
+/// (WOW64 reads the chain before the kernel dispatches; `rtl1445.c`,
+/// #1445).
+pub fn chain_readable(memory: &mut dyn GuestMemory, record: u32) -> bool {
+    let mut next = rd(memory, record + 8);
+    for _ in 0..64 {
+        if next == 0 {
+            return true;
+        }
+        if memory.read_bytes(next, RECORD_SIZE as usize).is_none() {
+            return false;
+        }
+        next = rd(memory, next + 8);
+    }
+    true
+}
+
+/// NtContinue in a 32-bit process: the thread goes on at the CONTEXT at
+/// `context`: its instruction, stack and frame pointers, and its integer
+/// registers when its ContextFlags have CONTEXT_INTEGER (the others as
+/// they are), as on Windows (`rtl1445.c`, #1445). (EFlags are not set: a
+/// 32-bit resume does not carry them.)
+pub fn continue_at(memory: &mut dyn GuestMemory, context: u32) -> ApiOutcome {
+    let mut resume = resume_from_context(memory, context);
+    if rd(memory, context) & 0x2 == 0 {
+        resume.regs = None;
+    }
+    if trace() {
+        eprintln!("[eh] NtContinue at {:#010x}", resume.eip);
+    }
+    memory.request_resume(resume);
+    ApiOutcome::new(0, 2)
+}
+
+pub fn resume_from_context(memory: &mut dyn GuestMemory, context: u32) -> Resume {
     Resume {
         eip: rd(memory, context + CTX_EIP),
         esp: rd(memory, context + CTX_ESP),
@@ -410,6 +484,18 @@ pub fn dispatcher_reporting(
             Dispatch::ContinueExecution if flags & EH_NONCONTINUABLE != 0 => {
                 return raise_noncontinuable(memory, record, context);
             }
+            // A frame handler's answer other than ExceptionContinueExecution,
+            // ExceptionContinueSearch and ExceptionNestedException (an
+            // ExceptionCollidedUnwind among them): Windows raises
+            // STATUS_INVALID_DISPOSITION, noncontinuable, chaining the
+            // exception, from the head of the chain (`rtl1445.c` disp3,
+            // disp5, #1445).
+            Dispatch::Invalid => return raise_status(memory, STATUS_INVALID_DISPOSITION, record, context),
+            // A record raised with EXCEPTION_UNWINDING or
+            // EXCEPTION_EXIT_UNWIND: the thread's start frame takes the
+            // call for an unwind, so its filter (the top-level one) is not
+            // asked (`rtl1445.c` rtl_2_0_0, rtl_ff_0_0).
+            Dispatch::Unhandled if flags & (EH_UNWINDING | EH_EXIT_UNWIND) != 0 => Dispatch::Unfiltered,
             other => other,
         },
     };
@@ -453,7 +539,23 @@ pub fn dispatcher_reporting(
             memory.request_resume(resume);
             ApiOutcome::new(0, 2)
         }
-        Dispatch::Unhandled => {
+        // (Windows: the dispatch ends unhandled, the continue handlers
+        // see it, the kernel ends the process with its code.)
+        Dispatch::Unfiltered => {
+            if let Some(pointers) = pointers.filter(|_| !handlers.continue_.is_empty()) {
+                if call_vectored(memory, &handlers.continue_, pointers).is_none() {
+                    return ApiOutcome::new(0, 2);
+                }
+            }
+            eprintln!(
+                "[eh] unhandled exception {code:#010x} at {:#010x} (flags {:#x}, no top-level filter); the process ends",
+                rd(memory, record + 12),
+                rd(memory, record + 4)
+            );
+            crashed(memory);
+            terminate(code)
+        }
+        Dispatch::Unhandled | Dispatch::Invalid => {
             eprintln!(
                 "[eh] unhandled exception {code:#010x} at {:#010x}; this program has performed an illegal operation and will be shut down",
                 rd(memory, record + 12)
@@ -489,17 +591,27 @@ const STACK_RESERVE_32: u32 = 0x1000;
 /// with STATUS_ACCESS_VIOLATION, as it mostly did on Windows after the
 /// stack overflow its handlers saw.
 fn raise_noncontinuable(memory: &mut dyn GuestMemory, record: u32, context: u32) -> ApiOutcome {
+    raise_status(memory, STATUS_NONCONTINUABLE_EXCEPTION, record, context)
+}
+
+/// NTDLL raising `code` about `record` (its dispatch or an unwind gone
+/// wrong): as [`raise_noncontinuable`] does for
+/// STATUS_NONCONTINUABLE_EXCEPTION, a noncontinuable exception chaining
+/// `record`, at the dispatcher's address, with a copy of `context`, a
+/// round further down the stack (STATUS_INVALID_DISPOSITION,
+/// STATUS_INVALID_UNWIND_TARGET, `rtl1445.c`, #1445).
+pub fn raise_status(memory: &mut dyn GuestMemory, code: u32, record: u32, context: u32) -> ApiOutcome {
     let registers = memory.registers().unwrap_or_default();
     let Some(dispatcher) = memory.exception_dispatcher() else {
-        eprintln!("[eh] a handler continued a noncontinuable exception {:#010x}; terminating", rd(memory, record));
-        return terminate(STATUS_NONCONTINUABLE_EXCEPTION);
+        eprintln!("[eh] {code:#010x} about the exception {:#010x}; terminating", rd(memory, record));
+        return terminate(code);
     };
     let base = registers.esp.wrapping_sub(NONCONTINUABLE_ROUND_32) & !3;
     let tib = memory.current_tib();
     let bottom = if tib == TIB_BASE { STACK_BASE } else { rd(memory, tib + 8) };
     if base > registers.esp || base < bottom.saturating_add(STACK_RESERVE_32).max(0x1_0000) {
         eprintln!(
-            "[eh] the noncontinuable exception {:#010x} continued again and again: the stack is used up; terminating",
+            "[eh] {code:#010x} raised again and again about {:#010x}: the stack is used up; terminating",
             rd(memory, record)
         );
         return terminate(STATUS_ACCESS_VIOLATION);
@@ -510,7 +622,7 @@ fn raise_noncontinuable(memory: &mut dyn GuestMemory, record: u32, context: u32)
         (0, dispatcher),
         (4, new_record),
         (8, new_context),
-        (12, STATUS_NONCONTINUABLE_EXCEPTION),
+        (12, code),
         (16, EH_NONCONTINUABLE),
         (20, record),
         (24, dispatcher),
@@ -521,7 +633,7 @@ fn raise_noncontinuable(memory: &mut dyn GuestMemory, record: u32, context: u32)
     let continued = memory.read_bytes(context, CONTEXT_SIZE as usize).unwrap_or_else(|| vec![0; CONTEXT_SIZE as usize]);
     let _ = memory.write_bytes(new_context, &continued);
     if trace() {
-        eprintln!("[eh] a noncontinuable exception continued: {STATUS_NONCONTINUABLE_EXCEPTION:#010x} at esp {base:#010x}");
+        eprintln!("[eh] {code:#010x} raised about {:#010x} at esp {base:#010x}", rd(memory, record));
     }
     memory.request_resume(Resume { eip: dispatcher, esp: base, ebp: registers.ebp, regs: None });
     ApiOutcome::new(0, 2)
@@ -543,12 +655,14 @@ fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32) -> Dispatch
     let mut frame = rd(memory, tib);
     // The frame whose handler raised this exception, while it is nested.
     let mut nested_frame = 0;
+    // A program's handler answered ExceptionNestedException.
+    let mut answered_nested = false;
     for _ in 0..4096 {
         if memory.resume_pending() || memory.stopping() {
             return Dispatch::Handled;
         }
         if frame == u32::MAX || !on_stack(memory, frame) {
-            return Dispatch::Unhandled;
+            return if answered_nested { Dispatch::Unfiltered } else { Dispatch::Unhandled };
         }
         let handler = rd(memory, frame + 4);
         if trace() {
@@ -569,7 +683,21 @@ fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32) -> Dispatch
         }
         match result {
             Some(CONTINUE_EXECUTION) => return Dispatch::ContinueExecution,
-            Some(_) => {}
+            Some(CONTINUE_SEARCH) => {}
+            // ExceptionNestedException from a handler of the program's,
+            // not raised in a handler: Windows takes the frame to go on
+            // nesting to from the handler's DispatcherContext, which it
+            // did not fill in. The record is nested from there on, past
+            // every frame, and nobody else taking it the thread's start
+            // frame does not ask the top-level filter (`rtl1445.c` disp2,
+            // #1445).
+            Some(NESTED_EXCEPTION) => {
+                let flags = rd(memory, record + 4);
+                wr(memory, record + 4, flags | EH_NESTED_CALL);
+                nested_frame = u32::MAX;
+                answered_nested = true;
+            }
+            Some(_) => return Dispatch::Invalid,
             None => return Dispatch::Handled,
         }
         if frame == nested_frame {
@@ -612,6 +740,73 @@ pub fn global_unwind(
         frame = next;
     }
     wr(memory, record + 4, flags);
+}
+
+/// How [`unwind`] ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unwound {
+    /// The target frame is the head of the chain (or a frame off the
+    /// thread's stack was met): RtlUnwind returns.
+    Reached,
+    /// The end of the chain, the target not on it (or 0, an exit
+    /// unwind): Windows raises the record again as a second chance, and
+    /// with no debugger the process ends with its code.
+    End,
+    /// Windows raises this status, chaining the unwind's record:
+    /// STATUS_INVALID_UNWIND_TARGET or STATUS_INVALID_DISPOSITION.
+    Raise(u32),
+    /// A handler took over (resumed elsewhere), or the process is ending.
+    Stopped,
+}
+
+/// A 32-bit RtlUnwind's walk, as on Windows (`rtl1445.c`, #1445): the
+/// record gets EXCEPTION_UNWINDING (and EXCEPTION_EXIT_UNWIND when
+/// `target` is 0), kept once it is done; each frame from the head of the
+/// chain down to `target` has its handler called (NTDLL's own records
+/// just come off) and is unlinked. A target below a frame still on the
+/// chain is STATUS_INVALID_UNWIND_TARGET, before that frame's handler is
+/// called; a handler answering other than ExceptionContinueSearch (or
+/// ExceptionCollidedUnwind) is STATUS_INVALID_DISPOSITION.
+pub fn unwind(memory: &mut dyn GuestMemory, target: u32, record: u32, context: u32) -> Unwound {
+    let mut flags = rd(memory, record + 4) | EH_UNWINDING;
+    if target == 0 {
+        flags |= EH_EXIT_UNWIND;
+    }
+    wr(memory, record + 4, flags);
+    let tib = memory.current_tib();
+    let own_handler = dispatcher_frame_handler(memory);
+    for _ in 0..4096 {
+        let frame = rd(memory, tib);
+        if frame == target {
+            return Unwound::Reached;
+        }
+        if frame == u32::MAX {
+            return Unwound::End;
+        }
+        if target != 0 && target < frame {
+            return Unwound::Raise(STATUS_INVALID_UNWIND_TARGET);
+        }
+        if !on_stack(memory, frame) {
+            return Unwound::Reached;
+        }
+        let handler = rd(memory, frame + 4);
+        if trace() {
+            eprintln!("[eh] unwind frame {frame:#010x} handler {handler:#010x}");
+        }
+        if handler != own_handler {
+            let result = call_handler(memory, handler, record, frame, context);
+            if memory.resume_pending() || memory.stopping() {
+                return Unwound::Stopped;
+            }
+            match result {
+                Some(CONTINUE_SEARCH | COLLIDED_UNWIND) | None => {}
+                Some(_) => return Unwound::Raise(STATUS_INVALID_DISPOSITION),
+            }
+        }
+        let next = rd(memory, frame);
+        wr(memory, tib, next);
+    }
+    Unwound::Reached
 }
 
 #[cfg(test)]
