@@ -157,7 +157,11 @@ impl Bench<'_> {
             ("C", on) => send(0x1036, 4, if on == "1" { 4 } else { 0 }),
             ("E", "") => self.explorer(program, lv),
             ("E", "0") => assert_eq!(crate::win32::uxtheme::set_window_theme(ctx, program, lv, None, None), 0),
-            ("P", _) => send(0x1035, 0, at(60, 40)),
+            // (lv1271's P1..P9: lv1066.c's `spacings1271`.)
+            ("P", n) => {
+                let (x, y) = [(60, 40), (50, 50), (59, 59), (70, 60), (90, 90), (100, 40), (45, 80), (80, 30), (43, 43), (120, 120)][n.parse::<usize>().unwrap_or(0)];
+                send(0x1035, 0, at(x, y));
+            }
             ("R", _) => send(0x1035, 0, u32::MAX),
             ("H", _) => send(0x031A, 0, 0),
             ("Y", _) => send(0x0015, 0, 0),
@@ -403,8 +407,9 @@ fn view_named(name: &str) -> u32 {
 /// (`Bench::system_is`), lists made after a change, and check boxes
 /// over a state list.
 /// Compared after each step: LVM_GETITEMSPACING's large spacing and, in
-/// the icon views, the line of the bar (but where the spacing is 0 x 0,
-/// after the system's of 32 x 32: Windows' line is then 0, OTW's 1).
+/// the icon views, the line of the bar (where the spacing is 0 x 0, after
+/// the system's of 32 x 32, a line of 0 that SB_LINEDOWN does not move,
+/// #1225).
 #[test]
 fn wm_settingchange_takes_the_large_spacing_from_the_sizes_the_list_keeps_as_on_windows() {
     let mut counts = Vec::new();
@@ -454,7 +459,7 @@ fn wm_settingchange_takes_the_large_spacing_from_the_sizes_the_list_keeps_as_on_
             steps += 1;
             assert_eq!(bench.large(program, lv), (n[0], n[1]), "version 6 {v6}, {name}: {line}");
             changed += usize::from(step.starts_with('T') && was != (n[0], n[1]));
-            if let (true, Some(at)) = (matches!(view_of(&ctx, lv), LVS_ICON | LVS_SMALLICON) && n[1] != 0, rest.find(" line ")) {
+            if let (true, Some(at)) = (matches!(view_of(&ctx, lv), LVS_ICON | LVS_SMALLICON), rest.find(" line ")) {
                 let want = numbers(&rest[at..])[0];
                 assert_eq!(want, n[1] / 2, "{line}");
                 let ours = bench.lines(program, lv, false).1;
@@ -852,8 +857,11 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
                 name = run;
                 lv = bench.start(program, run);
                 // (A list made while the system's icon title font is
-                // Arial -20 has that font.)
-                fonted = run.starts_with("G2");
+                // Arial -20 has that font, and counts sixteen of its
+                // characters, which OTW's Arial has as Windows' since #1377:
+                // "G2 Vsmall" 176 x 24 in version 5, 144 x 27 in version 6,
+                // kept after the font goes back, #1225.)
+                fonted = false;
                 let font = ListFont::of(&ctx, lv);
                 let widest = (0..30).map(|index| font.width(&format!("Item {index}").encode_utf16().collect::<Vec<_>>())).max().unwrap();
                 narrower = 39 - widest;
@@ -899,15 +907,12 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
             }
             steps += 1;
             // (#1213: where version 6's small icons start across, at their
-            // points or 2 right of them: item 0's bounds' left. But "Vsmall
-            // S32 X48", where Windows' state images of 48 put them at their
-            // points and no other state images given do, #1213's
-            // follow-up.)
+            // points or 2 right of them: item 0's bounds' left; "Vsmall
+            // S32 X48" at their points, placed again 120 wide, #1264,
+            // `wide_small_flush`.)
             if let (true, LVS_SMALLICON, Some(at)) = (v6, view, rest.find(" bounds ")) {
-                if !(name == "Vsmall S32 X48" && step == "X48") {
-                    check("bounds' left", lv_rect(&ctx, program, lv, 0, 0).0, numbers(&rest[at..])[0]);
-                    lefts += 1;
-                }
+                check("bounds' left", lv_rect(&ctx, program, lv, 0, 0).0, numbers(&rest[at..])[0]);
+                lefts += 1;
             }
             if let (true, Some(at)) = (parts && view != LVS_ICON, rest.find(" icon ")) {
                 let want = numbers(&rest[at..rest.find(" label ").unwrap()]);
@@ -922,13 +927,14 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
         lefts_counted.push(lefts);
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
-    // (Version 6's small icons' bounds' left compared, #1213.)
-    assert_eq!(lefts_counted, [0, 558, 0, 97, 0, 475, 0, 243]);
+    // (Version 6's small icons' bounds' left compared, #1213; "Vsmall S32
+    // X48" too, #1264.)
+    assert_eq!(lefts_counted, [0, 558, 0, 97, 0, 476, 0, 243]);
     // (Steps; widths the same and a label's pixel under; heights, icon
     // rectangles and a list view's columns compared.)
     assert_eq!(
         counts,
-        [(787, 747, 0, 787, 0, 0), (787, 747, 0, 787, 0, 0), (255, 252, 0, 255, 131, 0), (255, 252, 0, 255, 132, 0), (743, 630, 0, 723, 654, 99), (743, 630, 0, 723, 656, 100), (382, 314, 0, 382, 271, 16), (382, 314, 0, 382, 271, 19)]
+        [(787, 747, 0, 787, 0, 0), (787, 747, 0, 787, 0, 0), (255, 252, 0, 255, 131, 0), (255, 252, 0, 255, 132, 0), (743, 630, 0, 723, 654, 99), (743, 630, 0, 723, 656, 100), (382, 325, 0, 382, 271, 16), (382, 325, 0, 382, 271, 19)]
     );
 }
 

@@ -7,6 +7,9 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+#[path = "listview_cells.rs"]
+mod cells;
+
 /// LVM_GETITEMRECT's parts.
 pub(super) const LVIR_BOUNDS: u32 = 0;
 pub(super) const LVIR_ICON: u32 = 1;
@@ -1080,7 +1083,9 @@ pub(super) fn measure_small_in_icons(ctx: &ApiContext, hwnd: u32) {
     }
     let cell = ListFont::of(ctx, hwnd).text_height();
     with_list(ctx, hwnd, |list| {
-        let width = list.small_in_icons.map_or(LIST_COLUMN, |kept| kept.0);
+        // (As made: sixteen of the characters of the font it was made in,
+        // #1225: "G2 Vicon" 144 with Arial -20 the system's.)
+        let width = list.small_in_icons.map_or(list.column_base.unwrap_or(LIST_COLUMN), |kept| kept.0);
         let height = cell.max(list.image_rooms[0].1).max(list.image_rooms[2].1) + 1;
         list.small_in_icons = Some((width, height));
     });
@@ -1104,7 +1109,7 @@ pub(super) fn small_answer(ctx: &ApiContext, hwnd: u32, view: u32) -> (i32, i32)
         return small(&font);
     }
     match view {
-        LVS_ICON => with_list(ctx, hwnd, |list| list.small_in_icons).unwrap_or_else(|| (LIST_COLUMN, font.text_height() + 1)),
+        LVS_ICON => with_list(ctx, hwnd, |list| list.small_in_icons.unwrap_or((list.column_base.unwrap_or(LIST_COLUMN), font.text_height() + 1))),
         LVS_LIST => IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[icon_widest(ctx, hwnd, LVS_LIST, &font)]).cell,
         LVS_REPORT => {
             let width = with_list(ctx, hwnd, |list| list.report_width).unwrap_or_else(|| small(&font).0);
@@ -1321,13 +1326,9 @@ impl IconLayout {
     }
 
     /// Where item `index` goes when arranged into cell `at`: its
-    /// `point_in`, but version 5's large icons with a state image with
-    /// their bounds (`with_state`) in the middle of the cell, from its left
-    /// where they are wider (#1253; lv1066.c rounds lv1125 and lv1245,
-    /// runs 50810622124 and 50863640659: "Vicon L16 C1 Vsmall Vicon" at
-    /// 29,2 with bounds 3 0 56 39 in cells of 59; "Vicon L32 C1 T" 40,2,
-    /// bounds 0 0 80 55 in cells of 75; "Vicon L32 C1 P" 40,2 100,2 in
-    /// cells of 60).
+    /// `point_in`, but version 5's large icons no further left than
+    /// `lead` right of the cell's left while an item shows a state image
+    /// (`stated_lead`, #1253, #1271).
     ///
     /// Version 5's small icons with a state image go as far right of the
     /// cell's left as the state images are wide, their bounds from it
@@ -1335,18 +1336,16 @@ impl IconLayout {
     /// 50810622124, 50833985995 and 50827234073: "Vsmall C1 T" at 16,0
     /// 16,17 16,34 with bounds 0 0 53 17, "Vicon L32 C1 Vsmall" 32,0 with
     /// check boxes of 32; "Vsmall X16 T", whose items show none, at 0,0).
-    fn arranged_point(&self, index: usize, at: crate::win32::gfx::Rect, text_width: i32) -> (i32, i32) {
+    fn arranged_point(&self, index: usize, at: crate::win32::gfx::Rect, lead: Option<i32>) -> (i32, i32) {
         let point = self.point_in(at);
         let stated = self.stated.get(index).copied().unwrap_or(false);
         if let (LVS_SMALLICON, false, Some((width, _)), true) = (self.view, self.themed, self.state, stated) {
             return (point.0 + width, point.1);
         }
-        if self.view != LVS_ICON || self.themed || self.large_state.is_none() || !stated {
-            return point;
+        match lead {
+            Some(lead) => (point.0.max(at.left + lead), point.1),
+            None => point,
         }
-        let bounds = self.item_at(index, point, text_width).bounds;
-        let left = at.left + (self.cell.0 - bounds.width()).max(0) / 2;
-        (point.0 + left - bounds.left, point.1)
     }
 
     /// Item `index`'s point in the items' coordinates (before the view
@@ -2290,7 +2289,11 @@ fn icon_order(layout: &IconLayout) -> Vec<usize> {
 /// -50,-30 go every third row down; a label of 111 at -34, LVS_NOLABELWRAP,
 /// sends the next item to the second row). (Under LVS_AUTOARRANGE an
 /// item LVM_SETITEMPOSITION moves to 3,4 goes first, one moved to
-/// -20,300 last.)
+/// -20,300 last.) Version 5's large icons with a state image skip a
+/// cell, as far right of where it is as the state images are wide, that
+/// the bounds of the one before with its state image overlap (#1271,
+/// `stated_cell`: "Vicon L32 C1 P" at 40,2 100,2 40,82, the next cell
+/// across taken, rows every other one).
 ///
 /// Version 6 (#1308; Windows Server 2025 and 2022, `scripts/windows-
 /// oracle/lv1066.c` round lv1308, runs 50909408575 and 50909783438,
@@ -2322,6 +2325,7 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
     let small = layout.small_v6() && auto;
     if small && with_list(ctx, hwnd, |list| core::mem::take(&mut list.small_again)) {
         place_small_again(ctx, hwnd, Before::Places(&layout.places), by_index);
+        cells::wide_small_flush(ctx, hwnd, &layout, &widths);
     }
     let from = if small { with_list(ctx, hwnd, |list| list.small_from.clone()) } else { Vec::new() };
     let mut points = Vec::new();
@@ -2341,14 +2345,21 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
         _ if carried.len() == layout.places.len() => carried,
         _ => icon_order(&layout),
     };
+    // (Version 5's large icons while an item shows a state image: each
+    // one where the widest leaves room for it, the one before with its
+    // state image against the cell as far right as the state images are
+    // wide, #1271, `stated_lead`, `stated_cell`.)
+    let (lead, state) = layout.stated_lead(&widths);
     for (nth, index) in order.into_iter().enumerate() {
         let cell = |slot: usize| icon_cell(slot, layout.per_line, layout.down, layout.cell);
+        let width = widths.get(index).copied().unwrap_or(0);
         slot = slot.max(from.get(nth).copied().unwrap_or(0));
-        while overlap && before.is_some_and(|shown| !cell(slot).intersect(&shown).is_empty()) {
+        while overlap && before.is_some_and(|shown| !cells::stated_cell(cell(slot), state).intersect(&shown).is_empty()) {
             slot += 1;
         }
-        let point = layout.arranged_point(index, cell(slot), widths.get(index).copied().unwrap_or(0));
-        before = Some(layout.place_bounds(index, point, widths.get(index).copied().unwrap_or(0)).offset(dx, dy));
+        let point = layout.arranged_point(index, cell(slot), lead);
+        let stated = lead.is_some() && layout.stated.get(index).copied().unwrap_or(false);
+        before = Some(if stated { layout.item_at(index, point, width).bounds } else { layout.place_bounds(index, point, width) }.offset(dx, dy));
         points.push((index, point));
         slot += 1;
     }

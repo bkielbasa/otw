@@ -1450,7 +1450,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 _ => {
                     let page = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.scroll[1].3 as i32);
                     let line = icon_line(ctx, hwnd).1;
-                    move_list(ctx, hwnd, true, -delta / 120 * (page / line - 1).clamp(1, 3) * line);
+                    move_list(ctx, hwnd, true, -delta / 120 * (page / line.max(1) - 1).clamp(1, 3) * line);
                 }
             }
             invalidate_control(ctx, hwnd);
@@ -1561,6 +1561,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // (The list's own font, before the header takes it; #1123.
             // And what the system's icon spacing is then, #1201.)
             own_font(ctx, hwnd);
+            // (Sixteen of that font's characters, which a list made while
+            // the system's icon title font is Arial -20 keeps after it goes
+            // back: #1225, lv1066.c round lv1201, run 50833985995, "G2
+            // Vsmall" 176 x 24 in version 5 ('0' 11 wide), 144 x 27 in
+            // version 6 (average 9), "G2 Vsmall G0 T" 176 x 16, 144 x 19.)
+            count_column(ctx, hwnd);
             take_icon_gap(ctx, hwnd);
             let made = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
             with_list(ctx, hwnd, |list| list.made_size = made);

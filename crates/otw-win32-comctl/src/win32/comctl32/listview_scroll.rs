@@ -823,11 +823,14 @@ pub(super) fn piece_lines(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32
 /// by 20 after LVM_SETICONSPACING 60 x 40; runs 50468784227 and
 /// 50481418143). The spacing is the one the list keeps
 /// (`measure_icon_spacing`), which in version 6's small icon view is
-/// not the large images': 21 there with images of 16 (#1084).
+/// not the large images': 21 there with images of 16 (#1084). A spacing
+/// of 0 x 0 (the system's icon spacing the icons' 32 x 32 at
+/// WM_SETTINGCHANGE) makes a line of 0, which SB_LINEDOWN does not move
+/// (#1225; lv1066.c round lv1201, run 50833985995: "Vsmall G3 T" line 0).
 pub(super) fn icon_line(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
     note_view(ctx, hwnd);
     let cell = large_cell_of(ctx, hwnd);
-    ((cell.0 / 2).max(1), (cell.1 / 2).max(1))
+    (cell.0 / 2, cell.1 / 2)
 }
 
 /// WM_VSCROLL and WM_HSCROLL (#881, #898): the bar's arrows, track and

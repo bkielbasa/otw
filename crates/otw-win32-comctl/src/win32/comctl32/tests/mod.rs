@@ -49,6 +49,7 @@ mod list_custom_colours;
 mod list_view_rect;
 mod list_view_column;
 mod list_icon_bounds;
+mod list_icon_fit;
 mod list_sort;
 mod propsheet;
 mod labels_guest;

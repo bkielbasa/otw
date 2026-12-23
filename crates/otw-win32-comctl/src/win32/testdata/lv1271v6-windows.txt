@@ -1,0 +1,356 @@
+lv1066: comctl32 version 6
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vicon C1 P8
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P8: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+lv1125: Vicon C1 P1
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P1: icon large 50 x 50 small 96 x 16 font 15 at 25,2 25,52 25,102 25,152 25,202 bounds 0 0 66 35 icon 0 0 66 17 label 14 18 51 35 SB_VERT 0..1486 line 25
+lv1125: Vicon C1 P2
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P2: icon large 59 x 59 small 96 x 16 font 15 at 29,2 29,61 29,120 29,179 29,238 bounds 0 0 74 35 icon 0 0 74 17 label 18 18 55 35 SB_VERT 0..1747 line 29
+lv1125: Vicon C1 P3
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P3: icon large 70 x 60 small 96 x 16 font 15 at 35,2 35,62 35,122 35,182 35,242 bounds 0 0 86 35 icon 0 0 86 17 label 24 18 61 35 SB_VERT 0..1776 line 30
+lv1125: Vicon C1 P4
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P4: icon large 90 x 90 small 96 x 16 font 15 at 45,2 45,92 45,182 45,272 45,362 bounds 0 0 106 35 icon 0 0 106 17 label 34 18 71 35 SB_VERT 0..2646 line 45
+lv1125: Vicon C1 P5
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P5: icon large 100 x 40 small 96 x 16 font 15 at 50,2 50,42 50,82 50,122 50,162 bounds 0 0 116 35 icon 0 0 116 17 label 39 18 76 35 SB_VERT 0..1196 line 20
+lv1125: Vicon C1 P6
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P6: icon large 45 x 80 small 96 x 16 font 15 at 22,2 83,2 22,82 83,82 22,162 bounds 0 0 60 35 icon 0 0 60 17 label 11 18 48 35 SB_VERT 0..1156 line 40
+lv1125: Vicon C1 P7
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P7: icon large 80 x 30 small 96 x 16 font 15 at 40,2 40,32 40,62 40,92 40,122 bounds 0 0 96 35 icon 0 0 96 17 label 29 18 66 35 SB_VERT 0..906 line 15
+lv1125: Vicon C1 P
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 30,42 30,82 30,122 30,162 bounds 0 0 76 35 icon 0 0 76 17 label 19 18 56 35 SB_VERT 0..1196 line 20
+lv1125: Vicon L16 C1 P8
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  P8: icon large 43 x 43 small 96 x 17 font 15 at 13,2 72,2 13,45 72,45 13,88 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..641 line 21
+lv1125: Vicon L16 C1 P1
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  P1: icon large 50 x 50 small 96 x 17 font 15 at 17,2 17,52 17,102 17,152 17,202 bounds 0 0 66 38 icon 0 0 66 20 label 14 21 51 38 SB_VERT 0..1489 line 25
+lv1125: Vicon L16 C1 P2
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  P2: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+lv1125: Vicon L16 C1 P3
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  P3: icon large 70 x 60 small 96 x 17 font 15 at 27,2 27,62 27,122 27,182 27,242 bounds 0 0 86 38 icon 0 0 86 20 label 24 21 61 38 SB_VERT 0..1779 line 30
+lv1125: Vicon L16 C1 P4
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  P4: icon large 90 x 90 small 96 x 17 font 15 at 37,2 37,92 37,182 37,272 37,362 bounds 0 0 106 38 icon 0 0 106 20 label 34 21 71 38 SB_VERT 0..2649 line 45
+lv1125: Vicon L16 C1 P5
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  P5: icon large 100 x 40 small 96 x 17 font 15 at 42,2 42,42 42,82 42,122 42,162 bounds 0 0 116 38 icon 0 0 116 20 label 39 21 76 38 SB_VERT 0..1199 line 20
+lv1125: Vicon L16 C1 P6
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  P6: icon large 45 x 80 small 96 x 17 font 15 at 14,2 75,2 14,82 75,82 14,162 bounds 0 0 60 38 icon 0 0 60 20 label 11 21 48 38 SB_VERT 0..1159 line 40
+lv1125: Vicon L16 C1 P7
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  P7: icon large 80 x 30 small 96 x 17 font 15 at 32,2 32,32 32,62 32,92 32,122 bounds 0 0 96 38 icon 0 0 96 20 label 29 21 66 38 SB_VERT 0..909 line 15
+lv1125: Vicon L16 C1 P
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  P: icon large 60 x 40 small 96 x 17 font 15 at 22,2 22,42 22,82 22,122 22,162 bounds 0 0 76 38 icon 0 0 76 20 label 19 21 56 38 SB_VERT 0..1199 line 20
+lv1125: Vicon L16 C1 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  T: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+lv1125: Vicon L32 C1 P8
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  P8: icon large 43 x 43 small 96 x 33 font 15 at 5,2 64,2 5,45 64,45 5,88 bounds 0 0 58 54 icon 0 0 58 36 label 10 37 47 54 SB_VERT 0..657 line 21
+lv1125: Vicon L32 C1 P1
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  P1: icon large 50 x 50 small 96 x 33 font 15 at 9,2 9,52 9,102 9,152 9,202 bounds 0 0 66 54 icon 0 0 66 36 label 14 37 51 54 SB_VERT 0..1505 line 25
+lv1125: Vicon L32 C1 P2
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  P2: icon large 59 x 59 small 96 x 33 font 15 at 13,2 13,61 13,120 13,179 13,238 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..1766 line 29
+lv1125: Vicon L32 C1 P3
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  P3: icon large 70 x 60 small 96 x 33 font 15 at 19,2 19,62 19,122 19,182 19,242 bounds 0 0 86 54 icon 0 0 86 36 label 24 37 61 54 SB_VERT 0..1795 line 30
+lv1125: Vicon L32 C1 P4
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  P4: icon large 90 x 90 small 96 x 33 font 15 at 29,2 29,92 29,182 29,272 29,362 bounds 0 0 106 54 icon 0 0 106 36 label 34 37 71 54 SB_VERT 0..2665 line 45
+lv1125: Vicon L32 C1 P5
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  P5: icon large 100 x 40 small 96 x 33 font 15 at 34,2 34,42 34,82 34,122 34,162 bounds 0 0 116 54 icon 0 0 116 36 label 39 37 76 54 SB_VERT 0..1215 line 20
+lv1125: Vicon L32 C1 P6
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  P6: icon large 45 x 80 small 96 x 33 font 15 at 6,2 67,2 6,82 67,82 6,162 bounds 0 0 60 54 icon 0 0 60 36 label 11 37 48 54 SB_VERT 0..1175 line 40
+lv1125: Vicon L32 C1 P7
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  P7: icon large 80 x 30 small 96 x 33 font 15 at 24,2 24,32 24,62 24,92 24,122 bounds 0 0 96 54 icon 0 0 96 36 label 29 37 66 54 SB_VERT 0..925 line 15
+lv1125: Vicon L32 C1 P9
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  P9: icon large 120 x 120 small 96 x 33 font 15 at 44,2 44,122 44,242 44,362 44,482 bounds 0 0 136 54 icon 0 0 136 36 label 49 37 86 54 SB_VERT 0..3535 line 60
+lv1125: Vicon L48 C1 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L48: icon large 91 x 91 small 96 x 16 font 15 at 21,2 21,93 21,184 21,275 21,366 bounds 0 0 90 70 icon 0 0 90 52 label 26 53 63 70 SB_VERT 0..2710 line 45
+  C1: icon large 91 x 91 small 96 x 49 font 15 at 21,2 21,93 21,184 21,275 21,366 bounds 0 0 106 70 icon 0 0 106 52 label 34 53 71 70 SB_VERT 0..2710 line 45
+  T: icon large 91 x 91 small 96 x 49 font 15 at 21,2 21,93 21,184 21,275 21,366 bounds 0 0 106 70 icon 0 0 106 52 label 34 53 71 70 SB_VERT 0..2710 line 45
+lv1125: Vicon L48 C1 P4
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L48: icon large 91 x 91 small 96 x 16 font 15 at 21,2 21,93 21,184 21,275 21,366 bounds 0 0 90 70 icon 0 0 90 52 label 26 53 63 70 SB_VERT 0..2710 line 45
+  C1: icon large 91 x 91 small 96 x 49 font 15 at 21,2 21,93 21,184 21,275 21,366 bounds 0 0 106 70 icon 0 0 106 52 label 34 53 71 70 SB_VERT 0..2710 line 45
+  P4: icon large 90 x 90 small 96 x 49 font 15 at 21,2 21,92 21,182 21,272 21,362 bounds 0 0 106 70 icon 0 0 106 52 label 34 53 71 70 SB_VERT 0..2681 line 45
+lv1125: Vicon L32 P8
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  P8: icon large 43 x 43 small 96 x 16 font 15 at 5,2 48,2 91,2 5,45 48,45 bounds 0 0 42 54 icon 0 0 42 36 label 2 37 39 54 SB_VERT 0..442 line 21
+lv1125: Vicon L32 P1
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  P1: icon large 50 x 50 small 96 x 16 font 15 at 9,2 59,2 9,52 59,52 9,102 bounds 0 0 50 54 icon 0 0 50 36 label 6 37 43 54 SB_VERT 0..755 line 25
+lv1125: Vicon L32 P6
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  P6: icon large 45 x 80 small 96 x 16 font 15 at 6,2 51,2 6,82 51,82 6,162 bounds 2 0 46 54 icon 2 0 46 36 label 5 37 42 54 SB_VERT 0..1175 line 40
+lv1125: Vicon L32 P7
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  P7: icon large 80 x 30 small 96 x 16 font 15 at 24,2 24,32 24,62 24,92 24,122 bounds 0 0 80 54 icon 0 0 80 36 label 21 37 58 54 SB_VERT 0..925 line 15
+lv1125: Vicon P8
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  P8: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+lv1125: Vicon P7
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  P7: icon large 80 x 30 small 96 x 16 font 15 at 40,2 40,32 40,62 40,92 40,122 bounds 0 0 80 22 icon 0 0 80 4 label 21 5 58 22 SB_VERT 0..893 line 15
+lv1125: Vicon L16 P6
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  P6: icon large 45 x 80 small 96 x 16 font 15 at 14,2 59,2 14,82 59,82 14,162 bounds 2 0 46 38 icon 2 0 46 20 label 5 21 42 38 SB_VERT 0..1159 line 40
+lv1125: Vicon L32 X48 I1 P
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  X48: icon large 75 x 75 small 96 x 49 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 125 70 icon 0 0 125 52 label 44 53 81 70 SB_VERT 0..2246 line 37
+  I1: icon large 75 x 75 small 96 x 49 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 125 70 icon 0 0 125 52 label 44 53 81 70 SB_VERT 0..2246 line 37
+  P: icon large 60 x 40 small 96 x 49 font 15 at 14,2 14,42 14,82 14,122 14,162 bounds 0 0 111 70 icon 0 0 111 52 label 37 53 74 70 SB_VERT 0..1231 line 20
+lv1125: Vicon L32 X48 I1 P4
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  X48: icon large 75 x 75 small 96 x 49 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 125 70 icon 0 0 125 52 label 44 53 81 70 SB_VERT 0..2246 line 37
+  I1: icon large 75 x 75 small 96 x 49 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 125 70 icon 0 0 125 52 label 44 53 81 70 SB_VERT 0..2246 line 37
+  P4: icon large 90 x 90 small 96 x 49 font 15 at 29,2 29,92 29,182 29,272 29,362 bounds 0 0 141 70 icon 0 0 141 52 label 52 53 89 70 SB_VERT 0..2681 line 45
+lv1125: Vicon X48 I1 P4
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  X48: icon large 43 x 43 small 96 x 49 font 15 at 21,2 21,45 21,88 21,131 21,174 bounds 0 0 93 70 icon 0 0 93 52 label 28 53 65 70 SB_VERT 0..1318 line 21
+  I1: icon large 43 x 43 small 96 x 49 font 15 at 21,2 21,45 21,88 21,131 21,174 bounds 0 0 93 70 icon 0 0 93 52 label 28 53 65 70 SB_VERT 0..1318 line 21
+  P4: icon large 90 x 90 small 96 x 49 font 15 at 45,2 45,92 45,182 45,272 45,362 bounds 0 0 141 70 icon 0 0 141 52 label 52 53 89 70 SB_VERT 0..2681 line 45
+lv1125: Vicon X48 I1 P8
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  X48: icon large 43 x 43 small 96 x 49 font 15 at 21,2 21,45 21,88 21,131 21,174 bounds 0 0 93 70 icon 0 0 93 52 label 28 53 65 70 SB_VERT 0..1318 line 21
+  I1: icon large 43 x 43 small 96 x 49 font 15 at 21,2 21,45 21,88 21,131 21,174 bounds 0 0 93 70 icon 0 0 93 52 label 28 53 65 70 SB_VERT 0..1318 line 21
+  P8: icon large 43 x 43 small 96 x 49 font 15 at 21,2 21,45 21,88 21,131 21,174 bounds 0 0 93 70 icon 0 0 93 52 label 28 53 65 70 SB_VERT 0..1318 line 21
+lv1125: Vicon L16 X32 I1 P3
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  X32: icon large 59 x 59 small 96 x 33 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 93 54 icon 0 0 93 36 label 28 37 65 54 SB_VERT 0..1766 line 29
+  I1: icon large 59 x 59 small 96 x 33 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 93 54 icon 0 0 93 36 label 28 37 65 54 SB_VERT 0..1766 line 29
+  P3: icon large 70 x 60 small 96 x 33 font 15 at 27,2 27,62 27,122 27,182 27,242 bounds 0 0 105 54 icon 0 0 105 36 label 34 37 71 54 SB_VERT 0..1795 line 30
+lv1125: Vicon X32 I1 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  X32: icon large 43 x 43 small 96 x 33 font 15 at 21,2 21,45 21,88 21,131 21,174 bounds 0 0 77 54 icon 0 0 77 36 label 20 37 57 54 SB_VERT 0..1302 line 21
+  I1: icon large 43 x 43 small 96 x 33 font 15 at 21,2 21,45 21,88 21,131 21,174 bounds 0 0 77 54 icon 0 0 77 36 label 20 37 57 54 SB_VERT 0..1302 line 21
+  T: icon large 43 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 77 54 icon 0 0 77 36 label 20 37 57 54 SB_VERT 0..2230 line 37
+lv1125: Vicon L32 X16 I1 P1
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  X16: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 93 54 icon 0 0 93 36 label 28 37 65 54 SB_VERT 0..2230 line 37
+  I1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 93 54 icon 0 0 93 36 label 28 37 65 54 SB_VERT 0..2230 line 37
+  P1: icon large 50 x 50 small 96 x 33 font 15 at 9,2 9,52 9,102 9,152 9,202 bounds 0 0 69 54 icon 0 0 69 36 label 16 37 53 54 SB_VERT 0..1505 line 25
+lv1125: Vicon X16 I1 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  X16: icon large 43 x 43 small 96 x 17 font 15 at 21,2 83,2 21,45 83,45 21,88 bounds 0 0 61 38 icon 0 0 61 20 label 12 21 49 38 SB_VERT 0..641 line 21
+  I1: icon large 43 x 43 small 96 x 17 font 15 at 21,2 83,2 21,45 83,45 21,88 bounds 0 0 61 38 icon 0 0 61 20 label 12 21 49 38 SB_VERT 0..641 line 21
+  T: icon large 43 x 59 small 96 x 17 font 15 at 21,2 83,2 21,61 83,61 21,120 bounds 0 0 61 38 icon 0 0 61 20 label 12 21 49 38 SB_VERT 0..865 line 29
+lv1125: Vicon C1 n P4
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  n: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 50 icon 0 0 58 17 label 7 18 50 50 SB_VERT 0..638 line 21
+  P4: icon large 90 x 90 small 96 x 16 font 15 at 45,2 45,92 45,182 45,272 45,362 bounds 0 0 106 50 icon 0 0 106 17 label 14 18 91 50 SB_VERT 0..2646 line 45
+lv1125: Vicon L32 C1 n P
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 74 54 icon 0 0 74 36 label 18 37 55 54 SB_VERT 0..2230 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 54 icon 0 0 90 36 label 26 37 63 54 SB_VERT 0..2230 line 37
+  n: icon large 75 x 75 small 96 x 33 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 0 0 90 69 icon 0 0 90 36 label 10 37 80 69 SB_VERT 0..2230 line 37
+  P: icon large 60 x 40 small 96 x 33 font 15 at 14,2 14,42 14,82 14,122 14,162 bounds 0 0 76 69 icon 0 0 76 36 label 13 37 62 69 SB_VERT 0..1215 line 20
+lv1125: Vicon C1 a
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  a: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+lv1125: Vicon L16 C1 a
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 0 0 58 38 icon 0 0 58 20 label 10 21 47 38 SB_VERT 0..865 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+  a: icon large 59 x 59 small 96 x 17 font 15 at 21,2 21,61 21,120 21,179 21,238 bounds 0 0 74 38 icon 0 0 74 20 label 18 21 55 38 SB_VERT 0..1750 line 29
+lv1125: Vicon C1 P8 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 SB_VERT 0..410 line 21
+  C1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  P8: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 80,2 21,45 80,45 21,88 bounds 0 0 58 35 icon 0 0 58 17 label 10 18 47 35 SB_VERT 0..638 line 21
+lv1125: Vsmall S32 X48
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X48: small large 43 x 43 small 128 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -592 120 -543 icon 0 -592 83 -543 label 83 -592 120 -543 SB_VERT 0..1475 line 21
+lv1125: Vsmall S16 X48
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 SB_VERT 0..575 line 21
+  X48: small large 43 x 43 small 112 x 49 font 15 at 0,637 0,686 0,735 0,784 0,833 bounds 2 2 106 51 icon 2 2 69 51 label 69 2 106 51 SB_VERT 0..1475 line 21
+lv1125: Vsmall X48
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  X48: small large 43 x 43 small 96 x 49 font 15 at 0,637 0,686 0,735 0,784 0,833 bounds 2 2 90 51 icon 2 2 53 51 label 53 2 90 51 SB_VERT 0..1475 line 21
+lv1125: Vsmall S24 X48
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S24: small large 43 x 43 small 120 x 25 font 15 at 0,600 0,625 0,650 0,675 0,700 bounds 2 2 63 27 icon 2 2 26 27 label 26 2 63 27 SB_VERT 0..755 line 21
+  X48: small large 43 x 43 small 120 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 2 -598 114 -549 icon 2 -598 77 -549 label 77 -598 114 -549 SB_VERT 0..1671 line 21
+lv1125: Vsmall S48 X48
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S48: small large 43 x 43 small 144 x 49 font 15 at 0,637 0,686 0,735 0,784 0,833 bounds 2 2 87 51 icon 2 2 50 51 label 50 2 87 51 SB_VERT 0..1475 line 21
+  X48: small large 43 x 43 small 144 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -635 136 -586 icon 0 -635 99 -586 label 99 -635 136 -586 SB_VERT 0..1475 line 21
+lv1125: Vsmall S32 X32
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X32: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 2 -592 106 -559 icon 2 -592 69 -559 label 69 -592 106 -559 SB_VERT 0..995 line 21
+lv1125: Vsmall S48 X32
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S48: small large 43 x 43 small 144 x 49 font 15 at 0,637 0,686 0,735 0,784 0,833 bounds 2 2 87 51 icon 2 2 50 51 label 50 2 87 51 SB_VERT 0..1475 line 21
+  X32: small large 43 x 43 small 144 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -635 120 -586 icon 0 -635 83 -586 label 83 -635 120 -586 SB_VERT 0..1475 line 21
+lv1125: Vsmall S16 X32
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 SB_VERT 0..575 line 21
+  X32: small large 43 x 43 small 112 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 90 35 icon 2 2 53 35 label 53 2 90 35 SB_VERT 0..995 line 21
+lv1125: Vsmall S24 X32
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S24: small large 43 x 43 small 120 x 25 font 15 at 0,600 0,625 0,650 0,675 0,700 bounds 2 2 63 27 icon 2 2 26 27 label 26 2 63 27 SB_VERT 0..755 line 21
+  X32: small large 43 x 43 small 120 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 2 -598 98 -565 icon 2 -598 61 -565 label 61 -598 98 -565 SB_VERT 0..995 line 21
+lv1125: Vsmall S32 X64
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X64: small large 43 x 43 small 128 x 65 font 15 at 0,0 0,65 0,130 0,195 0,260 bounds 0 -592 136 -527 icon 0 -592 99 -527 label 99 -592 136 -527 SB_VERT 0..2410 line 21
+lv1125: Vsmall S16 X64
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 SB_VERT 0..575 line 21
+  X64: small large 43 x 43 small 112 x 65 font 15 at 0,650 0,715 0,780 0,845 0,910 bounds 0 2 120 67 icon 0 2 83 67 label 83 2 120 67 SB_VERT 0..1955 line 21
+lv1125: Vsmall S32 X40
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X40: small large 43 x 43 small 128 x 41 font 15 at 0,0 0,41 0,82 0,123 0,164 bounds 2 -592 114 -551 icon 2 -592 77 -551 label 77 -592 114 -551 SB_VERT 0..1235 line 21
+lv1125: Vsmall S32 X36
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X36: small large 43 x 43 small 128 x 37 font 15 at 0,0 0,37 0,74 0,111 0,148 bounds 2 -592 110 -555 icon 2 -592 73 -555 label 73 -592 110 -555 SB_VERT 0..1115 line 21
+lv1125: Vsmall S32 X34
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X34: small large 43 x 43 small 128 x 35 font 15 at 0,0 0,35 0,70 0,105 0,140 bounds 2 -592 108 -557 icon 2 -592 71 -557 label 71 -592 108 -557 SB_VERT 0..1055 line 21
+lv1125: Vsmall S32 X33
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X33: small large 43 x 43 small 128 x 34 font 15 at 0,0 0,34 0,68 0,102 0,136 bounds 2 -592 107 -558 icon 2 -592 70 -558 label 70 -592 107 -558 SB_VERT 0..1025 line 21
+lv1125: Vsmall S32 X48 T
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X48: small large 43 x 43 small 128 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -592 120 -543 icon 0 -592 83 -543 label 83 -592 120 -543 SB_VERT 0..1475 line 21
+  T: small large 75 x 91 small 128 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 2 120 51 icon 0 2 83 51 label 83 2 120 51 SB_VERT 0..1475 line 45
+lv1125: Vsmall S32 T X48
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  T: small large 75 x 75 small 128 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 -592 69 -559 icon 0 -592 32 -559 label 32 -592 69 -559 SB_VERT 0..995 line 37
+  X48: small large 75 x 75 small 128 x 49 font 15 at 0,1029 0,1078 0,1127 0,1176 0,1225 bounds 0 2 120 51 icon 0 2 83 51 label 83 2 120 51 SB_VERT 0..1475 line 37
+lv1125: Vsmall X48 S32
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  X48: small large 43 x 43 small 96 x 49 font 15 at 0,637 0,686 0,735 0,784 0,833 bounds 2 2 90 51 icon 2 2 53 51 label 53 2 90 51 SB_VERT 0..1475 line 21
+  S32: small large 43 x 43 small 179 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -635 120 -586 icon 0 -635 83 -586 label 83 -635 120 -586 SB_VERT 0..1475 line 21
+lv1125: Vsmall S32 X48 X0
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X48: small large 43 x 43 small 128 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -592 120 -543 icon 0 -592 83 -543 label 83 -592 120 -543 SB_VERT 0..1475 line 21
+  X0: small large 43 x 43 small 128 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 2 69 51 icon 0 2 32 51 label 32 2 69 51 SB_VERT 0..1475 line 21
+lv1125: Vsmall S32 X48 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X48: small large 43 x 43 small 128 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -592 120 -543 icon 0 -592 83 -543 label 83 -592 120 -543 SB_VERT 0..1475 line 21
+  Vlist: list large 75 x 91 small 134 x 49 font 15 at 51,0 51,49 185,0 185,49 319,0 bounds 0 0 134 49 icon 51 0 83 49 label 83 0 134 49
+  Vsmall: small large 75 x 91 small 179 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 0 120 49 icon 0 0 83 49 label 83 0 120 49 SB_VERT 0..1475 line 45
+lv1125: Vsmall S32 C1
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  C1: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 2 -592 87 -559 icon 2 -592 50 -559 label 50 -592 87 -559 SB_VERT 0..995 line 21
+lv1125: Vsmall S48 C1
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S48: small large 43 x 43 small 144 x 49 font 15 at 0,637 0,686 0,735 0,784 0,833 bounds 2 2 87 51 icon 2 2 50 51 label 50 2 87 51 SB_VERT 0..1475 line 21
+  C1: small large 43 x 43 small 144 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 2 -635 103 -586 icon 2 -635 66 -586 label 66 -635 103 -586 SB_VERT 0..1475 line 21
+lv1125: Vsmall S32 X16
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X16: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 2 -592 90 -559 icon 2 -592 53 -559 label 53 -592 90 -559 SB_VERT 0..995 line 21
+lv1125: Vsmall S16 X16
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 SB_VERT 0..575 line 21
+  X16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 74 21 icon 2 2 37 21 label 37 2 74 21 SB_VERT 0..575 line 21
+lv1125: Vsmall L32 S32 X48
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  L32: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X48: small large 43 x 43 small 128 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -592 120 -543 icon 0 -592 83 -543 label 83 -592 120 -543 SB_VERT 0..1475 line 21
+lv1125: Vsmall S32 X48 S16
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X48: small large 43 x 43 small 128 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -592 120 -543 icon 0 -592 83 -543 label 83 -592 120 -543 SB_VERT 0..1475 line 21
+  S16: small large 43 x 43 small 163 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 2 104 51 icon 0 2 67 51 label 67 2 104 51 SB_VERT 0..1475 line 21
+lv1125: Vsmall S16 S32 X48
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 SB_VERT 0..575 line 21
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 71 35 icon 2 2 34 35 label 34 2 71 35 SB_VERT 0..995 line 21
+  X48: small large 43 x 43 small 128 x 49 font 15 at 0,0 0,49 0,98 0,147 0,196 bounds 0 -592 120 -543 icon 0 -592 83 -543 label 83 -592 120 -543 SB_VERT 0..1475 line 21
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done

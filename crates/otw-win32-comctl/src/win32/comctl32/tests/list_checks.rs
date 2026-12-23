@@ -777,12 +777,10 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
             check("spacing", format!("icon large {} x {}", spacing & 0xFFFF, spacing >> 16), large.to_string());
             let at = &what[what.find(" at ").unwrap() + 4..what.find(" bounds ").unwrap()];
             let ours: Vec<String> = (0..5).map(|i| super::list_icons::lv_position(&ctx, program, lv, i).1).map(|(x, y)| format!("{x},{y}")).collect();
-            // (Not yet: version 5's rows of items whose state images
-            // reach into the next cell, a spacing of 60 x 40 every other
-            // row, #1271.)
-            if v6 || !(name.ends_with(" C1 P k g") && matches!(named, "P" | "k" | "g")) {
-                check("positions", ours.join(" "), at.to_string());
-            }
+            // (Version 5's "Vicon L32 C1 P" in cells of 60 x 40 at 40,2
+            // 100,2 40,82: the next cell across taken, rows every other
+            // one, #1271.)
+            check("positions", ours.join(" "), at.to_string());
             for (part, key) in [(2, " label "), (0, " bounds "), (1, " icon ")] {
                 let r = lv_rect(&ctx, program, lv, 0, part);
                 let mut theirs = four_after(what, key).unwrap();

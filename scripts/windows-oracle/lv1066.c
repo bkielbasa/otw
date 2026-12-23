@@ -90,6 +90,9 @@
  * `lv1332` (#1332, both versions): when large icons' bar across comes,
  * for client widths a pixel apart around three cells, and how far
  * SB_RIGHT and LVM_SCROLL move it.
+ * `lv1271` (#1271, #1264, both versions): which cells version 5's large
+ * icons with a state list take in other spacings, and where version 6's
+ * small icons start across given state images over other small images.
  * `lv1358` (#1358, both versions): where small icons' LVM_GETORIGIN x
  * of -2 goes after item 0 is put at points across a grid.
  * `lv1399` (#1399, both versions): DrawText's DT_CALCRECT of words
@@ -1422,6 +1425,9 @@ static void gradient1298(HWND lv) {
     SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)lists[1]);
 }
 
+/* (lv1271's spacings of P1..P9, cx and cy.) */
+static const int spacings1271[10][2] = {{60, 40}, {50, 50}, {59, 59}, {70, 60}, {90, 90}, {100, 40}, {45, 80}, {80, 30}, {43, 43}, {120, 120}};
+
 static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
     static const DWORD styles[] = {LVS_ICON, LVS_SMALLICON, LVS_LIST, LVS_REPORT};
     static const DWORD views[] = {LV_VIEW_ICON, LV_VIEW_SMALLICON, LV_VIEW_LIST, LV_VIEW_DETAILS};
@@ -1565,7 +1571,8 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         else
             SetWindowTheme(lv, L"Explorer", 0);
         break;
-    case 'P': SendMessageW(lv, LVM_SETICONSPACING, 0, MAKELPARAM(60, 40)); break;
+    /* (lv1271: P1..P9 other spacings, `spacings1271`.) */
+    case 'P': SendMessageW(lv, LVM_SETICONSPACING, 0, n ? MAKELPARAM(spacings1271[n][0], spacings1271[n][1]) : MAKELPARAM(60, 40)); break;
     /* (lv1308: o moves item 4 with LVM_SETITEMPOSITION32 to 3,4, -20,300,
      * 100,50, 64,2 or 21,150; a is LVM_ARRANGE(LVA_DEFAULT); z0 takes
      * LVS_AUTOARRANGE away and z1 gives it back. Other rounds: lv1298's
@@ -4791,6 +4798,8 @@ static void lv1259(void) {
     }
 }
 
+static void lv1271(void);
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     if (argc > 1 && !strcmp(argv[1], "lv1313"))
@@ -4984,6 +4993,12 @@ int main(int argc, char **argv) {
         printf("done\n");
         return 0;
     }
+    if (argc > 1 && !strcmp(argv[1], "lv1271")) {
+        lv1271();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "lv1358")) {
         lv1358();
         DestroyWindow(top);
@@ -5166,4 +5181,30 @@ int main(int argc, char **argv) {
     DestroyWindow(top);
     printf("done\n");
     return 0;
+}
+
+/* lv1271 (#1271, #1264, both versions): lv1125's runs, lv1124's lines.
+ * Version 5's large icons with a state list (check boxes, or a state list
+ * of three images with item 0's index set) arranged into cells of other
+ * spacings (P1..P9, `spacings1271`), with images of 16, 32, 48 or none,
+ * which cell each item takes; the same spacings with no state list; and
+ * version 6's small icons given state images over small images of other
+ * sizes, where they start across (item 0's bounds' left). */
+static const char *const runs1271[] = {
+    "Vicon C1 P8", "Vicon C1 P1", "Vicon C1 P2", "Vicon C1 P3", "Vicon C1 P4", "Vicon C1 P5", "Vicon C1 P6", "Vicon C1 P7", "Vicon C1 P",
+    "Vicon L16 C1 P8", "Vicon L16 C1 P1", "Vicon L16 C1 P2", "Vicon L16 C1 P3", "Vicon L16 C1 P4", "Vicon L16 C1 P5", "Vicon L16 C1 P6",
+    "Vicon L16 C1 P7", "Vicon L16 C1 P", "Vicon L16 C1 T", "Vicon L32 C1 P8", "Vicon L32 C1 P1", "Vicon L32 C1 P2", "Vicon L32 C1 P3",
+    "Vicon L32 C1 P4", "Vicon L32 C1 P5", "Vicon L32 C1 P6", "Vicon L32 C1 P7", "Vicon L32 C1 P9", "Vicon L48 C1 T", "Vicon L48 C1 P4",
+    "Vicon L32 P8", "Vicon L32 P1", "Vicon L32 P6", "Vicon L32 P7", "Vicon P8", "Vicon P7", "Vicon L16 P6",
+    "Vicon L32 X48 I1 P", "Vicon L32 X48 I1 P4", "Vicon X48 I1 P4", "Vicon X48 I1 P8", "Vicon L16 X32 I1 P3", "Vicon X32 I1 T",
+    "Vicon L32 X16 I1 P1", "Vicon X16 I1 T", "Vicon C1 n P4", "Vicon L32 C1 n P", "Vicon C1 a", "Vicon L16 C1 a", "Vicon C1 P8 T",
+    "Vsmall S32 X48", "Vsmall S16 X48", "Vsmall X48", "Vsmall S24 X48", "Vsmall S48 X48", "Vsmall S32 X32", "Vsmall S48 X32",
+    "Vsmall S16 X32", "Vsmall S24 X32", "Vsmall S32 X64", "Vsmall S16 X64", "Vsmall S32 X40", "Vsmall S32 X36", "Vsmall S32 X34",
+    "Vsmall S32 X33", "Vsmall S32 X48 T", "Vsmall S32 T X48", "Vsmall X48 S32", "Vsmall S32 X48 X0", "Vsmall S32 X48 Vlist Vsmall",
+    "Vsmall S32 C1", "Vsmall S48 C1", "Vsmall S32 X16", "Vsmall S16 X16", "Vsmall L32 S32 X48", "Vsmall S32 X48 S16", "Vsmall S16 S32 X48",
+};
+
+static void lv1271(void) {
+    parts1124 = 1;
+    lv1125(runs1271, (int)(sizeof runs1271 / sizeof runs1271[0]), 0);
 }
