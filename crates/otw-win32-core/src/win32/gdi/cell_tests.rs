@@ -217,7 +217,7 @@ fn ours_cell(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, windows:
         "null" => (0, 2, None, false, true, 0),
         other => panic!("{other}"),
     };
-    let n = utf16(memory, 0x900, text);
+    let n = utf16(memory, WIDE_TEXT, text);
     if let Some(r) = rect {
         let bytes: Vec<u8> = r.iter().flat_map(|v: &i32| v.to_le_bytes()).collect();
         memory.write_bytes(0x980, &bytes);
@@ -231,12 +231,12 @@ fn ours_cell(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, windows:
         gdi(ctx, memory, "SetTextAlign", &[dc, align]);
         gdi(ctx, memory, "SetBkMode", &[dc, if bk { 2 } else { 1 }]);
         gdi(ctx, memory, "MoveToEx", &[dc, 0, 0, 0]);
-        gdi(ctx, memory, "ExtTextOutW", &[dc, 0, 0, options, if rect.is_some() { 0x980 } else { 0 }, 0x900, n, if dx { 0x9C0 } else { 0 }]);
+        gdi(ctx, memory, "ExtTextOutW", &[dc, 0, 0, options, if rect.is_some() { 0x980 } else { 0 }, WIDE_TEXT, n, if dx { 0x9C0 } else { 0 }]);
         dc
     };
     let dc = draw(memory, canvas, false, options & !2);
     let ink = cell_box(canvas, memory, |p| p != GREEN);
-    gdi(ctx, memory, "GetTextExtentPoint32W", &[dc, 0x900, n, 0xB00]);
+    gdi(ctx, memory, "GetTextExtentPoint32W", &[dc, WIDE_TEXT, n, 0xB00]);
     let ext = ints(memory, 0xB00, 2);
     let dc = draw(memory, canvas, opaque, options);
     let cell = cell_box(canvas, memory, |p| p >> 16 != 0);
@@ -320,8 +320,10 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // (2282, 3210) before #1391; (2285, 3226) before #1425, when MS Sans Serif
     // under the cell of 13 was drawn in the cell of 11; (2325, 3282)
     // before #1269, when MS Sans Serif past 25 was OTW's nearest face, not
-    // Windows' strike stretched.)
-    assert_eq!((same_text, cells_same), (2345, 3310));
+    // Windows' strike stretched; (2345, 3310) before #1467, when MS Sans
+    // Serif's extent was measured of the text's UTF-16 bytes as ANSI
+    // text, "Hello" as "H\0e\0l": `WIDE_TEXT`.)
+    assert_eq!((same_text, cells_same), (2501, 3310));
 }
 
 /// ETO_OPAQUE's rectangle (-3, -2, 50, 20) under a fractional world

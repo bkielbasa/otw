@@ -192,6 +192,14 @@ fn select_font(ctx: &ApiContext, memory: &mut Reads, hdc: u32, face: &str, weigh
 const TEXT: &str = "Hello, World";
 const LONG: &str = "The quick brown fox jumps over the lazy dog 0123456789 WAVE iiii";
 
+/// Where a line's UTF-16 text goes when a W function OTW serves through
+/// its A function (GetTextExtentPoint32W in a raster font) reads it: at
+/// 0x10000 or above, as a program's text is; below, the W to A wrapper
+/// takes the value for an atom and passes the UTF-16 bytes on as they
+/// are (at 0x900 "Hello" measured "H\0e\0l", 58 for Windows' 63 on
+/// MM_LOMETRIC, #1467).
+const WIDE_TEXT: u32 = 0x1_0200;
+
 fn utf16(memory: &mut Reads, at: u32, text: &str) -> u32 {
     let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
     memory.write_bytes(at, &units);

@@ -89,13 +89,13 @@ fn ours_cp(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, line: &CpL
             memory.write_bytes(0x900, b"Hello");
             ("ExtTextOutA", 0x900, 0)
         }
-        "dx7" | "dx35" | "pdy" => ("ExtTextOutW", 0x900, if line.case == "pdy" { crate::win32::ttfont::ETO_PDY } else { 0 }),
-        _ => ("ExtTextOutW", 0x900, 0),
+        "dx7" | "dx35" | "pdy" => ("ExtTextOutW", WIDE_TEXT, if line.case == "pdy" { crate::win32::ttfont::ETO_PDY } else { 0 }),
+        _ => ("ExtTextOutW", WIDE_TEXT, 0),
     };
     // (A cell1360 line's case is its text, spaces as '_'.)
     let text_of = line.case.trim_matches('|').replace('_', " ");
     let n = if name == "ExtTextOutW" {
-        utf16(memory, 0x900, if line.case.starts_with("dx") || line.case == "pdy" { "Hello" } else { &text_of })
+        utf16(memory, WIDE_TEXT, if line.case.starts_with("dx") || line.case == "pdy" { "Hello" } else { &text_of })
     } else {
         5
     };
@@ -118,10 +118,9 @@ fn ours_cp(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, line: &CpL
 /// TA_RIGHT, 0 with TA_CENTER); an empty string not at all; MM_LOMETRIC
 /// at Windows' extents of 2709 by 1024 (`mapping`, #1454: from 7
 /// TA_CENTER's position is 5, where 254 by 96 made it 6, #1462). Of the
-/// 6480 kept lines 6225 are checked, all Windows'; 255 are left out where
-/// OTW's text is not Windows' width (MS Sans Serif under world transforms,
-/// #1392, and its "Hello" on MM_LOMETRIC, 58 for Windows' 63: 12 lines,
-/// #1467, whose positions are Windows' all the same).
+/// 6480 kept lines 6372 are checked, all Windows'; 108 are left out where
+/// OTW's text is not Windows' width (MS Sans Serif under world transforms
+/// and on adv+rtl, #1392).
 #[test]
 fn ta_updatecp_leaves_the_position_where_windows_does() {
     let dejavu = ours("DejaVu Sans");
@@ -151,8 +150,10 @@ fn ta_updatecp_leaves_the_position_where_windows_does() {
     if dejavu {
         // ((5637, 243) before #1454 gave MM_LOMETRIC Windows' extents and
         // its 600 lines were left out, #1462; (6225, 255) before a raster
-        // font was Windows' strike stretched, #1269.)
-        assert_eq!((checked, other_width), (6258, 222));
+        // font was Windows' strike stretched, #1269; (6258, 222) before
+        // #1467, when the extent of an ExtTextOutW line in MS Sans Serif
+        // was measured of its UTF-16 bytes as ANSI text: `WIDE_TEXT`.)
+        assert_eq!((checked, other_width), (6372, 108));
     }
 }
 
