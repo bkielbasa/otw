@@ -36,7 +36,11 @@ use crate::platform::prelude::*;
 
 use crate::{
     audio::{format::Format, mixer},
-    win32::{com::guid, unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{
+        com::guid,
+        nt6::typeinfo::{read_ptr, write_ptr},
+        unicode, ApiContext, ApiOutcome, GuestMemory,
+    },
 };
 
 const S_OK: u32 = 0;
@@ -549,12 +553,13 @@ fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> u32 {
     count
 }
 
-/// Hand out an object as `out`, or say why not.
-fn give(memory: &mut dyn GuestMemory, out: u32, object: u32) -> u32 {
+/// Hand out an object as `out` (the program's whole address: a 64-bit
+/// program's may be above 4 GiB, #1689), or say why not.
+fn give(memory: &mut dyn GuestMemory, out: u64, object: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    let _ = memory.write_ptr(out, u64::from(object));
+    write_ptr(memory, out, u64::from(object));
     if object == 0 {
         E_OUTOFMEMORY
     } else {
@@ -565,12 +570,12 @@ fn give(memory: &mut dyn GuestMemory, out: u32, object: u32) -> u32 {
 /// `CoCreateInstance` of the device enumerator.
 pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
     let object = new_object(ctx, memory, Object::Enumerator);
-    let result = query_interface(ctx, memory, object, iid, out);
+    let result = query_interface(ctx, memory, object, iid, u64::from(out));
     release(ctx, memory, object);
     result
 }
 
-fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
+fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u64) -> u32 {
     let Some(kind) = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&object).map(Object::kind) else {
         return E_NOINTERFACE;
     };
@@ -583,7 +588,7 @@ fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, 
     let known = [IID_IUNKNOWN, IID_IAGILE_OBJECT].iter().chain(interfaces(kind)).any(|text| guid(text) == iid);
     if !known {
         if out != 0 {
-            let _ = memory.write_ptr(out, 0);
+            write_ptr(memory, out, 0);
         }
         return E_NOINTERFACE;
     }
@@ -613,14 +618,33 @@ pub fn mix_format() -> Format {
     Format::float(mixer::RATE, 2)
 }
 
-/// A WAVEFORMATEX the program gave.
-fn read_format(memory: &mut dyn GuestMemory, at: u32) -> Option<Format> {
+/// A WAVEFORMATEX the program gave, at its whole address.
+fn read_format(memory: &mut dyn GuestMemory, at: u64) -> Option<Format> {
     if at == 0 {
         return None;
     }
-    let extra = memory.read_u32(at + 16).map_or(0, |v| v & 0xFFFF).min(64);
-    let bytes = memory.read_bytes(at, 18 + extra as usize)?;
+    let extra = bytes_at(memory, at + 16, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]])).min(64);
+    let bytes = bytes_at(memory, at, 18 + extra as usize)?;
     Format::parse(&bytes).filter(Format::supported)
+}
+
+/// `len` bytes of the program's at its whole address.
+fn bytes_at(memory: &mut dyn GuestMemory, at: u64, len: usize) -> Option<Vec<u8>> {
+    memory.read_bytes_at(at, len).filter(|b| b.len() == len)
+}
+
+/// A method's arguments whole (#1689), as `x64::whole_args` gives them.
+/// IAudioClient::Initialize's two REFERENCE_TIMEs are two halves each
+/// here but one argument each of the program's: its arguments but the
+/// high halves are the program's, one for one.
+fn whole_args(ctx: &ApiContext, name: &str, args: &[u32]) -> Vec<u64> {
+    let halves: &[usize] = if name == "WASAPI_Client_Initialize" { &[4, 6] } else { &[] };
+    let theirs: Vec<u32> = args.iter().enumerate().filter(|(index, _)| !halves.contains(index)).map(|(_, &value)| value).collect();
+    let mut whole = crate::win32::x64::whole_args(ctx, &theirs).into_iter();
+    args.iter()
+        .enumerate()
+        .map(|(index, &value)| if halves.contains(&index) { u64::from(value) } else { whole.next().unwrap_or(u64::from(value)) })
+        .collect()
 }
 
 fn client(ctx: &ApiContext, object: u32) -> Option<Client> {
@@ -654,25 +678,24 @@ fn float_arg(memory: &mut dyn GuestMemory, args: &[u32], index: usize) -> f32 {
     }
 }
 
-fn put_f32(memory: &mut dyn GuestMemory, at: u32, value: f32) -> u32 {
+/// A float out at the program's whole address.
+fn put_f32(memory: &mut dyn GuestMemory, at: u64, value: f32) -> u32 {
+    put_u32(memory, at, value.to_bits())
+}
+
+/// A DWORD out at the program's whole address.
+fn put_u32(memory: &mut dyn GuestMemory, at: u64, value: u32) -> u32 {
     if at == 0 {
         return E_POINTER;
     }
-    let _ = memory.write_u32(at, value.to_bits());
+    let _ = memory.write_bytes_at(at, &value.to_le_bytes());
     S_OK
 }
 
-fn put_u32(memory: &mut dyn GuestMemory, at: u32, value: u32) -> u32 {
-    if at == 0 {
-        return E_POINTER;
-    }
-    let _ = memory.write_u32(at, value);
-    S_OK
-}
-
-fn put_u64(memory: &mut dyn GuestMemory, at: u32, value: u64) {
+/// A 64-bit value out at the program's whole address.
+fn put_u64(memory: &mut dyn GuestMemory, at: u64, value: u64) {
     if at != 0 {
-        let _ = memory.write_u64(at, value);
+        let _ = memory.write_bytes_at(at, &value.to_le_bytes());
     }
 }
 
@@ -715,6 +738,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let count = arg_count(name)?;
     let (kind, method) = split(name)?;
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    // The program's IIDs, strings, formats, objects and out pointers
+    // whole: a 64-bit program's may be above 4 GiB (#1689). `arg` stays
+    // for values and OTW's own objects.
+    let w = whole_args(ctx, name, &args[..count.min(args.len())]);
+    let at = |i: usize| w.get(i).copied().unwrap_or(0);
     let this = arg(0);
     // A client whose endpoint went away, and its services (#501).
     let methods_that_fail = matches!(
@@ -734,8 +762,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let value = match (kind, method) {
         (_, "QueryInterface") => {
-            let iid = memory.read_bytes(arg(1), 16).unwrap_or_default();
-            query_interface(ctx, memory, this, &iid, arg(2))
+            let iid = bytes_at(memory, at(1), 16).unwrap_or_default();
+            query_interface(ctx, memory, this, &iid, at(2))
         }
         (_, "AddRef") => add_ref(memory, this),
         (_, "Release") => release(ctx, memory, this),
@@ -754,7 +782,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 list.push(Ep::Capture);
             }
             let object = new_object(ctx, memory, Object::Collection(list));
-            give(memory, arg(3), object)
+            give(memory, at(3), object)
         }
         (Kind::Enumerator, "GetDefaultAudioEndpoint") => {
             // (flow, role, &device): the output playing; none while every
@@ -767,11 +795,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             match ep {
                 Some(ep) => {
                     let object = new_object(ctx, memory, Object::Device(ep));
-                    give(memory, arg(3), object)
+                    give(memory, at(3), object)
                 }
                 None => {
-                    if arg(3) != 0 {
-                        let _ = memory.write_ptr(arg(3), 0);
+                    if at(3) != 0 {
+                        write_ptr(memory, at(3), 0);
                     }
                     if arg(1) > 1 {
                         E_INVALIDARG
@@ -782,33 +810,37 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         (Kind::Enumerator, "GetDevice") => {
-            let id = String::from_utf16_lossy(&unicode::read_wstr(memory, arg(1)));
+            let id = match u32::try_from(at(1)) {
+                Ok(low) => String::from_utf16_lossy(&unicode::read_wstr(memory, low)),
+                Err(_) => crate::win32::nt6::typeinfo::wide_at(memory, at(1)),
+            };
             if super::tracing() {
                 eprintln!("[audio] GetDevice {id:?}");
             }
             match Ep::of_id(&id) {
                 Some(ep) => {
                     let object = new_object(ctx, memory, Object::Device(ep));
-                    give(memory, arg(2), object)
+                    give(memory, at(2), object)
                 }
                 None => E_NOTFOUND,
             }
         }
-        (Kind::Enumerator, "RegisterEndpointNotificationCallback") => listen(ctx, arg(1)),
-        (Kind::Enumerator, "UnregisterEndpointNotificationCallback") => unlisten(ctx, arg(1)),
+        // (The program's IMMNotificationClient kept whole, #1689.)
+        (Kind::Enumerator, "RegisterEndpointNotificationCallback") => listen(ctx, at(1)),
+        (Kind::Enumerator, "UnregisterEndpointNotificationCallback") => unlisten(ctx, at(1)),
         (Kind::Enumerator, _) => S_OK,
 
         // ── IMMDeviceCollection ──
         (Kind::Collection, "GetCount") => {
             let listed = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this).map(Object::listed).unwrap_or_default();
-            put_u32(memory, arg(1), listed.len() as u32)
+            put_u32(memory, at(1), listed.len() as u32)
         }
         (Kind::Collection, "Item") => {
             let listed = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this).map(Object::listed).unwrap_or_default();
             match listed.get(arg(1) as usize) {
                 Some(ep) => {
                     let object = new_object(ctx, memory, Object::Device(ep.clone()));
-                    give(memory, arg(2), object)
+                    give(memory, at(2), object)
                 }
                 None => E_INVALIDARG,
             }
@@ -817,7 +849,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // ── IMMDevice ──
         (Kind::Device, "Activate") => {
             // (iid, context, parameters, &interface)
-            let iid = memory.read_bytes(arg(1), 16).unwrap_or_default();
+            let iid = bytes_at(memory, at(1), 16).unwrap_or_default();
             let is = |text: &str| guid(text) == iid.as_slice();
             let ep = endpoint_of(ctx, this);
             let output = match &ep {
@@ -836,11 +868,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             match object {
                 Some(object) => {
                     let object = new_object(ctx, memory, object);
-                    give(memory, arg(4), object)
+                    give(memory, at(4), object)
                 }
                 None => {
-                    if arg(4) != 0 {
-                        let _ = memory.write_ptr(arg(4), 0);
+                    if at(4) != 0 {
+                        write_ptr(memory, at(4), 0);
                     }
                     E_NOINTERFACE
                 }
@@ -849,32 +881,32 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         (Kind::Device, "OpenPropertyStore") => {
             let ep = endpoint_of(ctx, this);
             let object = new_object(ctx, memory, Object::Properties(ep));
-            give(memory, arg(2), object)
+            give(memory, at(2), object)
         }
         (Kind::Device, "GetId") => {
             let text = task_string(ctx, memory, &endpoint_of(ctx, this).id());
-            give(memory, arg(1), text)
+            give(memory, at(1), text)
         }
 
         // ── IMMEndpoint ──
-        (Kind::Endpoint, "GetDataFlow") => put_u32(memory, arg(1), u32::from(endpoint_of(ctx, this).is_capture())),
-        (Kind::Device, "GetState") => put_u32(memory, arg(1), endpoint_of(ctx, this).state()),
+        (Kind::Endpoint, "GetDataFlow") => put_u32(memory, at(1), u32::from(endpoint_of(ctx, this).is_capture())),
+        (Kind::Device, "GetState") => put_u32(memory, at(1), endpoint_of(ctx, this).state()),
 
         // ── IPropertyStore ──
-        (Kind::Properties, "GetCount") => put_u32(memory, arg(1), 3),
+        (Kind::Properties, "GetCount") => put_u32(memory, at(1), 3),
         (Kind::Properties, "GetAt") => {
             let keys = [(FRIENDLY_NAME, 14), (FRIENDLY_NAME, 2), (INTERFACE_NAME, 2)];
             match keys.get(arg(1) as usize) {
                 Some((fmtid, pid)) => {
-                    let _ = memory.write_bytes(arg(2), &guid(fmtid));
-                    put_u32(memory, arg(2) + 16, *pid)
+                    let _ = memory.write_bytes_at(at(2), &guid(fmtid));
+                    put_u32(memory, at(2) + 16, *pid)
                 }
                 None => E_INVALIDARG,
             }
         }
         (Kind::Properties, "GetValue") => {
             let ep = endpoint_of(ctx, this);
-            get_property(ctx, memory, &ep, arg(1), arg(2))
+            get_property(ctx, memory, &ep, at(1), at(2))
         }
         (Kind::Properties, "SetValue") => 0x8003_0005, // STG_E_ACCESSDENIED
         (Kind::Properties, _) => S_OK,
@@ -886,21 +918,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // (two stack slots) and from 64-bit code alike (`x64` splits
             // them), so the format is the eighth argument either way.
             let duration = u64::from(arg(3)) | u64::from(arg(4)) << 32;
-            initialize(ctx, memory, this, arg(2), duration, arg(7))
+            initialize(ctx, memory, this, arg(2), duration, at(7))
         }
         (Kind::Client, "InitializeSharedAudioStream") => {
             // (flags, period in frames, format, session)
-            let rate = read_format(memory, arg(3)).map_or(mixer::RATE, |f| f.rate);
+            let rate = read_format(memory, at(3)).map_or(mixer::RATE, |f| f.rate);
             let period = u64::from(arg(2).max(1)) * 10_000_000 / u64::from(rate.max(1));
-            initialize(ctx, memory, this, arg(1), 2 * period, arg(3))
+            initialize(ctx, memory, this, arg(1), 2 * period, at(3))
         }
         (Kind::Client, "GetBufferSize") => match client(ctx, this) {
-            Some(c) if c.format.is_some() => put_u32(memory, arg(1), c.buffer_frames),
+            Some(c) if c.format.is_some() => put_u32(memory, at(1), c.buffer_frames),
             _ => AUDCLNT_E_NOT_INITIALIZED,
         },
         (Kind::Client, "GetStreamLatency") => match client(ctx, this) {
             Some(c) if c.format.is_some() => {
-                put_u64(memory, arg(1), DEFAULT_PERIOD);
+                put_u64(memory, at(1), DEFAULT_PERIOD);
                 S_OK
             }
             _ => AUDCLNT_E_NOT_INITIALIZED,
@@ -915,7 +947,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 } else {
                     mixer::with(|m| m.queued(c.stream)) as u32
                 };
-                put_u32(memory, arg(1), queued.min(c.buffer_frames))
+                put_u32(memory, at(1), queued.min(c.buffer_frames))
             }
             _ => AUDCLNT_E_NOT_INITIALIZED,
         },
@@ -923,22 +955,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // (share mode, format, &closest): any PCM or float format the
             // mixer takes (it converts as Windows does for clients asking
             // AUTOCONVERTPCM).
-            if arg(3) != 0 {
-                let _ = memory.write_ptr(arg(3), 0);
+            if at(3) != 0 {
+                write_ptr(memory, at(3), 0);
             }
-            match read_format(memory, arg(2)) {
+            match read_format(memory, at(2)) {
                 Some(_) => S_OK,
-                None if arg(2) == 0 => E_POINTER,
+                None if at(2) == 0 => E_POINTER,
                 None => AUDCLNT_E_UNSUPPORTED_FORMAT,
             }
         }
         (Kind::Client, "GetMixFormat") => {
             let format = task_format(ctx, memory, &mix_format());
-            give(memory, arg(1), format)
+            give(memory, at(1), format)
         }
         (Kind::Client, "GetDevicePeriod") => {
-            put_u64(memory, arg(1), DEFAULT_PERIOD);
-            put_u64(memory, arg(2), MINIMUM_PERIOD);
+            put_u64(memory, at(1), DEFAULT_PERIOD);
+            put_u64(memory, at(2), MINIMUM_PERIOD);
             S_OK
         }
         (Kind::Client, "Start") => match client(ctx, this) {
@@ -990,10 +1022,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             None => E_INVALIDARG,
         },
         (Kind::Client, "GetService") => {
-            let iid = memory.read_bytes(arg(1), 16).unwrap_or_default();
+            let iid = bytes_at(memory, at(1), 16).unwrap_or_default();
             let is = |text: &str| guid(text) == iid.as_slice();
-            if arg(2) != 0 {
-                let _ = memory.write_ptr(arg(2), 0);
+            if at(2) != 0 {
+                write_ptr(memory, at(2), 0);
             }
             let capture = client(ctx, this).is_some_and(|c| c.capture);
             if client(ctx, this).is_none_or(|c| c.format.is_none()) {
@@ -1019,32 +1051,32 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 match object {
                     Some(object) => {
                         let object = new_object(ctx, memory, object);
-                        give(memory, arg(2), object)
+                        give(memory, at(2), object)
                     }
                     None => E_NOINTERFACE,
                 }
             }
         }
-        (Kind::Client, "IsOffloadCapable") => put_u32(memory, arg(2), 0),
+        (Kind::Client, "IsOffloadCapable") => put_u32(memory, at(2), 0),
         (Kind::Client, "SetClientProperties") => S_OK,
         (Kind::Client, "GetBufferSizeLimits") => {
-            put_u64(memory, arg(3), MINIMUM_PERIOD);
-            put_u64(memory, arg(4), 20_000_000);
+            put_u64(memory, at(3), MINIMUM_PERIOD);
+            put_u64(memory, at(4), 20_000_000);
             S_OK
         }
         (Kind::Client, "GetSharedModeEnginePeriod") => {
             // (format, &default, &fundamental, &minimum, &maximum), frames.
-            let rate = read_format(memory, arg(1)).map_or(mixer::RATE, |f| f.rate);
+            let rate = read_format(memory, at(1)).map_or(mixer::RATE, |f| f.rate);
             let period = rate / 100;
-            for at in [arg(2), arg(3), arg(4), arg(5)] {
-                put_u32(memory, at, period);
+            for out in [at(2), at(3), at(4), at(5)] {
+                put_u32(memory, out, period);
             }
             S_OK
         }
         (Kind::Client, "GetCurrentSharedModeEnginePeriod") => {
             let format = task_format(ctx, memory, &mix_format());
-            let result = give(memory, arg(1), format);
-            put_u32(memory, arg(2), mixer::RATE / 100);
+            let result = give(memory, at(1), format);
+            put_u32(memory, at(2), mixer::RATE / 100);
             result
         }
 
@@ -1069,7 +1101,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         AUDCLNT_E_BUFFER_TOO_LARGE
                     } else {
                         with_client(ctx, owner, |c| c.pending = Some(arg(1)));
-                        give(memory, arg(2), c.buffer)
+                        give(memory, at(2), c.buffer)
                     }
                 }
                 _ => AUDCLNT_E_NOT_INITIALIZED,
@@ -1099,7 +1131,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
 
         // ── IAudioCaptureClient ──
-        (Kind::Capture, method) => capture_call(ctx, memory, method, served(ctx, this), args),
+        (Kind::Capture, method) => capture_call(ctx, memory, method, served(ctx, this), args, &w),
 
         // ── ISimpleAudioVolume (a client's, or the session's) ──
         (Kind::SimpleVolume, "SetMasterVolume") => {
@@ -1119,7 +1151,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let streams = streams_of(ctx, served(ctx, this));
             let fallback = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().session_volume.unwrap_or(1.0);
             let level = mixer::with(|m| streams.first().and_then(|&s| m.stream(s)).map_or(fallback, |s| s.volume[0].max(s.volume[1])));
-            put_f32(memory, arg(1), level)
+            put_f32(memory, at(1), level)
         }
         (Kind::SimpleVolume, "SetMute") => {
             let streams = streams_of(ctx, served(ctx, this));
@@ -1129,68 +1161,68 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         (Kind::SimpleVolume, "GetMute") => {
             let streams = streams_of(ctx, served(ctx, this));
             let muted = mixer::with(|m| streams.first().and_then(|&s| m.stream(s)).is_some_and(|s| s.muted));
-            put_u32(memory, arg(1), u32::from(muted))
+            put_u32(memory, at(1), u32::from(muted))
         }
 
         // ── IAudioClock ──
         (Kind::Clock, "GetFrequency") => {
             let block = client(ctx, served(ctx, this)).and_then(|c| c.format).map_or(8, |f| f.block_align() as u64);
             let rate = client(ctx, served(ctx, this)).and_then(|c| c.format).map_or(mixer::RATE, |f| f.rate) as u64;
-            put_u64(memory, arg(1), rate * block);
+            put_u64(memory, at(1), rate * block);
             S_OK
         }
         (Kind::Clock, "GetPosition") => match client(ctx, served(ctx, this)) {
             Some(Client { format: Some(format), stream, capture, .. }) => {
                 super::poll(ctx, memory);
                 let played = if capture { crate::audio::input::with(|r| r.recorded(stream)) } else { mixer::with(|m| m.played(stream)) };
-                put_u64(memory, arg(1), played * format.block_align() as u64);
-                put_u64(memory, arg(2), qpc_position());
+                put_u64(memory, at(1), played * format.block_align() as u64);
+                put_u64(memory, at(2), qpc_position());
                 S_OK
             }
             _ => AUDCLNT_E_NOT_INITIALIZED,
         },
-        (Kind::Clock, "GetCharacteristics") => put_u32(memory, arg(1), 0),
+        (Kind::Clock, "GetCharacteristics") => put_u32(memory, at(1), 0),
 
         // ── IAudioStreamVolume ──
-        (Kind::StreamVolume, _) => stream_volume(ctx, memory, method, served(ctx, this), args),
+        (Kind::StreamVolume, _) => stream_volume(ctx, memory, method, served(ctx, this), args, &w),
 
         // ── IAudioSessionControl(2) ──
         (Kind::Session, "GetState") => {
             let running = client(ctx, served(ctx, this)).is_some_and(|c| c.running);
-            put_u32(memory, arg(1), u32::from(running))
+            put_u32(memory, at(1), u32::from(running))
         }
         (Kind::Session, "GetDisplayName" | "GetIconPath") => {
             let text = task_string(ctx, memory, "");
-            give(memory, arg(1), text)
+            give(memory, at(1), text)
         }
         (Kind::Session, "GetGroupingParam") => {
-            let _ = memory.write_bytes(arg(1), &[0u8; 16]);
+            let _ = memory.write_bytes_at(at(1), &[0u8; 16]);
             S_OK
         }
         (Kind::Session, "GetSessionIdentifier" | "GetSessionInstanceIdentifier") => {
             let ep = client(ctx, served(ctx, this)).map_or(Ep::Render(None), |c| if c.capture { Ep::Capture } else { Ep::Render(c.output) });
             let id = format!("{}|{}", ep.id(), super::stream_name(ctx));
             let text = task_string(ctx, memory, &id);
-            give(memory, arg(1), text)
+            give(memory, at(1), text)
         }
-        (Kind::Session, "GetProcessId") => put_u32(memory, arg(1), super::pid(ctx)),
+        (Kind::Session, "GetProcessId") => put_u32(memory, at(1), super::pid(ctx)),
         (Kind::Session, "IsSystemSoundsSession") => S_FALSE,
         (Kind::Session, _) => S_OK,
 
         // ── IAudioEndpointVolume: the master volume ──
         (Kind::EndpointVolume, method) => {
             let ep = endpoint_of(ctx, this);
-            endpoint_volume(memory, &ep, method, args)
+            endpoint_volume(memory, &ep, method, args, &w)
         }
 
         // ── IAudioSessionManager(2) ──
         (Kind::SessionManager, "GetAudioSessionControl") => {
             let object = new_object(ctx, memory, Object::Session(0));
-            give(memory, arg(3), object)
+            give(memory, at(3), object)
         }
         (Kind::SessionManager, "GetSimpleAudioVolume") => {
             let object = new_object(ctx, memory, Object::SimpleVolume(0));
-            give(memory, arg(3), object)
+            give(memory, at(3), object)
         }
         (Kind::SessionManager, "GetSessionEnumerator") => E_NOTIMPL,
         (Kind::SessionManager, _) => S_OK,
@@ -1213,15 +1245,16 @@ const ENDPOINT: &str = "1da5d803-d492-4edd-8c23-e0c0ffee7f0e";
 const ENGINE_FORMAT: &str = "f19f064d-082c-4e27-bc73-6882a1bb8e4c";
 
 /// IPropertyStore::GetValue(key, &PROPVARIANT) of the speakers' or the
-/// line in's store.
-fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, ep: &Ep, key: u32, out: u32) -> u32 {
+/// line in's store; the key and the PROPVARIANT at the program's whole
+/// addresses (#1689).
+fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, ep: &Ep, key: u64, out: u64) -> u32 {
     if out == 0 || key == 0 {
         return E_POINTER;
     }
-    let fmtid = memory.read_bytes(key, 16).unwrap_or_default();
-    let pid = memory.read_u32(key + 16).unwrap_or(0);
+    let fmtid = bytes_at(memory, key, 16).unwrap_or_default();
+    let pid = bytes_at(memory, key + 16, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let is = |text: &str, id: u32| guid(text) == fmtid.as_slice() && pid == id;
-    let _ = memory.write_bytes(out, &[0u8; 24]);
+    let _ = memory.write_bytes_at(out, &[0u8; 24]);
     let (full, own, device, form) = ep.names();
     let id = ep.id();
     let text = if is(FRIENDLY_NAME, 14) {
@@ -1237,28 +1270,29 @@ fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, ep: &Ep, key: u3
     };
     if let Some(text) = text {
         let string = task_string(ctx, memory, text);
-        let _ = memory.write_bytes(out, &31u16.to_le_bytes()); // VT_LPWSTR
-        let _ = memory.write_ptr(out + 8, u64::from(string));
+        let _ = memory.write_bytes_at(out, &31u16.to_le_bytes()); // VT_LPWSTR
+        write_ptr(memory, out + 8, u64::from(string));
     } else if is(ENDPOINT, 0) {
         // VT_UI4: the form factor (Speakers 1, LineLevel 2, Headphones 3,
         // DigitalAudioDisplayDevice 9).
-        let _ = memory.write_bytes(out, &19u16.to_le_bytes());
-        let _ = memory.write_u32(out + 8, form);
+        let _ = memory.write_bytes_at(out, &19u16.to_le_bytes());
+        put_u32(memory, out + 8, form);
     } else if is(ENGINE_FORMAT, 0) {
         // VT_BLOB: the size, then the pointer.
         let bytes = mix_format().extensible();
         let Some(blob) = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32) else { return E_OUTOFMEMORY };
         let _ = memory.write_bytes(blob, &bytes);
-        let _ = memory.write_bytes(out, &65u16.to_le_bytes());
-        let _ = memory.write_u32(out + 8, bytes.len() as u32);
-        let _ = memory.write_ptr(out + 8 + memory.ptr_size(), u64::from(blob));
+        let _ = memory.write_bytes_at(out, &65u16.to_le_bytes());
+        put_u32(memory, out + 8, bytes.len() as u32);
+        let data_at = out + 8 + u64::from(memory.ptr_size());
+        write_ptr(memory, data_at, u64::from(blob));
     }
     S_OK
 }
 
 /// IAudioClient::Initialize for `object`: (flags, buffer duration in 100
-/// ns units, format).
-fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, flags: u32, duration: u64, format: u32) -> u32 {
+/// ns units, format at the program's whole address).
+fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, flags: u32, duration: u64, format: u64) -> u32 {
     let Some(existing) = client(ctx, object) else { return E_INVALIDARG };
     if existing.format.is_some() {
         return AUDCLNT_E_ALREADY_INITIALIZED;
@@ -1332,8 +1366,10 @@ fn invalidated(ctx: &ApiContext, object: u32) -> bool {
 
 /// IAudioStreamVolume's methods for a client: its channels' volumes (the
 /// mixer's left takes the first channel's, its right the second's).
-fn stream_volume(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, owner: u32, args: &[u32]) -> u32 {
+/// `args` the call's arguments as they are, `w` the same whole.
+fn stream_volume(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, owner: u32, args: &[u32], w: &[u64]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    let at = |i: usize| w.get(i).copied().unwrap_or(0);
     let Some(c) = client(ctx, owner) else { return AUDCLNT_E_NOT_INITIALIZED };
     let count = c.channels.len() as u32;
     let apply = |channels: &[f32]| {
@@ -1349,7 +1385,7 @@ fn stream_volume(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, o
         });
     };
     match method {
-        "GetChannelCount" => put_u32(memory, arg(1), count),
+        "GetChannelCount" => put_u32(memory, at(1), count),
         "SetChannelVolume" => {
             let level = float_arg(memory, args, 2);
             if arg(1) >= count || !(0.0..=1.0).contains(&level) {
@@ -1364,14 +1400,15 @@ fn stream_volume(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, o
             S_OK
         }
         "GetChannelVolume" => match c.channels.get(arg(1) as usize) {
-            Some(&level) => put_f32(memory, arg(2), level),
+            Some(&level) => put_f32(memory, at(2), level),
             None => E_INVALIDARG,
         },
         "SetAllVolumes" => {
             if arg(1) != count {
                 return E_INVALIDARG;
             }
-            let levels: Vec<f32> = (0..count).map(|i| f32::from_bits(memory.read_u32(arg(2) + 4 * i).unwrap_or(0)).clamp(0.0, 1.0)).collect();
+            let level = |memory: &mut dyn GuestMemory, i: u32| bytes_at(memory, at(2) + 4 * u64::from(i), 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            let levels: Vec<f32> = (0..count).map(|i| f32::from_bits(level(memory, i)).clamp(0.0, 1.0)).collect();
             with_client(ctx, owner, |c| c.channels = levels.clone());
             apply(&levels);
             S_OK
@@ -1381,7 +1418,7 @@ fn stream_volume(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, o
                 return E_INVALIDARG;
             }
             for (i, level) in c.channels.iter().enumerate() {
-                let _ = memory.write_u32(arg(2) + 4 * i as u32, level.to_bits());
+                put_f32(memory, at(2) + 4 * i as u64, *level);
             }
             S_OK
         }
@@ -1423,14 +1460,16 @@ fn set_endpoint_level(ep: &Ep, volume: f32, muted: bool) {
 }
 
 /// IAudioEndpointVolume's methods: the system's master volume, or the
-/// line in's level.
-fn endpoint_volume(memory: &mut dyn GuestMemory, ep: &Ep, method: &str, args: &[u32]) -> u32 {
+/// line in's level. `args` the call's arguments as they are, `w` the
+/// same whole.
+fn endpoint_volume(memory: &mut dyn GuestMemory, ep: &Ep, method: &str, args: &[u32], w: &[u64]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    let at = |i: usize| w.get(i).copied().unwrap_or(0);
     let (volume, muted) = endpoint_level(ep);
     let set = |volume: f32| set_endpoint_level(ep, volume, muted);
     match method {
         "RegisterControlChangeNotify" | "UnregisterControlChangeNotify" => S_OK,
-        "GetChannelCount" => put_u32(memory, arg(1), 2),
+        "GetChannelCount" => put_u32(memory, at(1), 2),
         "SetMasterVolumeLevel" => {
             set(from_db(float_arg(memory, args, 1)));
             S_OK
@@ -1443,8 +1482,8 @@ fn endpoint_volume(memory: &mut dyn GuestMemory, ep: &Ep, method: &str, args: &[
             set(level);
             S_OK
         }
-        "GetMasterVolumeLevel" => put_f32(memory, arg(1), to_db(volume)),
-        "GetMasterVolumeLevelScalar" => put_f32(memory, arg(1), volume),
+        "GetMasterVolumeLevel" => put_f32(memory, at(1), to_db(volume)),
+        "GetMasterVolumeLevelScalar" => put_f32(memory, at(1), volume),
         "SetChannelVolumeLevel" | "SetChannelVolumeLevelScalar" => {
             if arg(1) >= 2 {
                 return E_INVALIDARG;
@@ -1457,22 +1496,22 @@ fn endpoint_volume(memory: &mut dyn GuestMemory, ep: &Ep, method: &str, args: &[
             if arg(1) >= 2 {
                 return E_INVALIDARG;
             }
-            put_f32(memory, arg(2), to_db(volume))
+            put_f32(memory, at(2), to_db(volume))
         }
         "GetChannelVolumeLevelScalar" => {
             if arg(1) >= 2 {
                 return E_INVALIDARG;
             }
-            put_f32(memory, arg(2), volume)
+            put_f32(memory, at(2), volume)
         }
         "SetMute" => {
             set_endpoint_level(ep, volume, arg(1) != 0);
             S_OK
         }
-        "GetMute" => put_u32(memory, arg(1), u32::from(muted)),
+        "GetMute" => put_u32(memory, at(1), u32::from(muted)),
         "GetVolumeStepInfo" => {
-            put_u32(memory, arg(1), (volume * 100.0 + 0.5) as u32);
-            put_u32(memory, arg(2), 101);
+            put_u32(memory, at(1), (volume * 100.0 + 0.5) as u32);
+            put_u32(memory, at(2), 101);
             S_OK
         }
         "VolumeStepUp" => {
@@ -1483,11 +1522,11 @@ fn endpoint_volume(memory: &mut dyn GuestMemory, ep: &Ep, method: &str, args: &[
             set((volume - 0.01).max(0.0));
             S_OK
         }
-        "QueryHardwareSupport" => put_u32(memory, arg(1), 0),
+        "QueryHardwareSupport" => put_u32(memory, at(1), 0),
         "GetVolumeRange" => {
-            put_f32(memory, arg(1), -65.25);
-            put_f32(memory, arg(2), 0.0);
-            put_f32(memory, arg(3), 0.75)
+            put_f32(memory, at(1), -65.25);
+            put_f32(memory, at(2), 0.0);
+            put_f32(memory, at(3), 0.75)
         }
         _ => E_NOTIMPL,
     }
@@ -1499,39 +1538,41 @@ fn packet_frames(format: &Format) -> u32 {
 }
 
 /// IAudioCaptureClient's methods for the client `owner`: packets of a
-/// device period each, from the recorder.
-fn capture_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, owner: u32, args: &[u32]) -> u32 {
+/// device period each, from the recorder. `args` the call's arguments as
+/// they are, `w` the same whole.
+fn capture_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, owner: u32, args: &[u32], w: &[u64]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    let at = |i: usize| w.get(i).copied().unwrap_or(0);
     let Some(c) = client(ctx, owner) else { return AUDCLNT_E_NOT_INITIALIZED };
     let Some(format) = c.format else { return AUDCLNT_E_NOT_INITIALIZED };
     super::poll(ctx, memory);
     let packet = packet_frames(&format).min(c.buffer_frames.max(1));
     let available = crate::audio::input::with(|r| r.available(c.stream)) as u32;
     match method {
-        "GetNextPacketSize" => put_u32(memory, arg(1), if available >= packet { packet } else { 0 }),
+        "GetNextPacketSize" => put_u32(memory, at(1), if available >= packet { packet } else { 0 }),
         "GetBuffer" => {
             // (&data, &frames, &flags, &device position, &QPC position)
-            if arg(1) == 0 || arg(2) == 0 || arg(3) == 0 {
+            if at(1) == 0 || at(2) == 0 || at(3) == 0 {
                 return E_POINTER;
             }
             if c.pending.is_some() {
                 return AUDCLNT_E_OUT_OF_ORDER;
             }
             if available < packet {
-                let _ = memory.write_ptr(arg(1), 0);
-                put_u32(memory, arg(2), 0);
-                put_u32(memory, arg(3), 0);
+                write_ptr(memory, at(1), 0);
+                put_u32(memory, at(2), 0);
+                put_u32(memory, at(3), 0);
                 return AUDCLNT_S_BUFFER_EMPTY;
             }
             let (frames, recorded) = crate::audio::input::with(|r| (r.peek(c.stream, packet as usize), r.recorded(c.stream)));
             let bytes = crate::audio::format::encode(&frames, &format);
             let _ = memory.write_bytes(c.buffer, &bytes);
-            let _ = memory.write_ptr(arg(1), u64::from(c.buffer));
-            put_u32(memory, arg(2), packet);
-            put_u32(memory, arg(3), 0);
+            write_ptr(memory, at(1), u64::from(c.buffer));
+            put_u32(memory, at(2), packet);
+            put_u32(memory, at(3), 0);
             // The packet's first frame, counted from the stream's start.
-            put_u64(memory, arg(4), recorded - u64::from(available));
-            put_u64(memory, arg(5), qpc_position());
+            put_u64(memory, at(4), recorded - u64::from(available));
+            put_u64(memory, at(5), qpc_position());
             with_client(ctx, owner, |c| c.pending = Some(packet));
             S_OK
         }
@@ -1574,7 +1615,9 @@ fn due(signalled: u64, now: u64) -> bool {
 /// outputs' events (`crate::audio::outputs`) they have been told.
 #[derive(Debug, Default)]
 pub struct Listeners {
-    pub clients: Vec<u32>,
+    /// The program's IMMNotificationClients, whole: a 64-bit program's
+    /// may be above 4 GiB (#1689).
+    pub clients: Vec<u64>,
     /// The next event of the mixer's outputs to tell.
     pub heard: u64,
     /// `outputs::changes()` when last looked.
@@ -1626,7 +1669,7 @@ pub fn calls_for(event: &crate::audio::outputs::Event, mut id: impl FnMut(&str) 
 
 /// `RegisterEndpointNotificationCallback(client)`: told of what changes
 /// from now on.
-fn listen(ctx: &ApiContext, client: u32) -> u32 {
+fn listen(ctx: &ApiContext, client: u64) -> u32 {
     if client == 0 {
         return E_POINTER;
     }
@@ -1643,7 +1686,7 @@ fn listen(ctx: &ApiContext, client: u32) -> u32 {
     S_OK
 }
 
-fn unlisten(ctx: &ApiContext, client: u32) -> u32 {
+fn unlisten(ctx: &ApiContext, client: u64) -> u32 {
     if client == 0 {
         return E_POINTER;
     }
@@ -1677,14 +1720,17 @@ pub fn tell_listeners(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     for event in &events {
         let made = calls_for(event, |text| u64::from(id_string(ctx, memory, text)));
         for &client in &clients {
-            let vtable = memory.read_ptr(client).unwrap_or(0) as u32;
+            // (Its vtable and methods read whole: the client, its vtable
+            // and its code may be above 4 GiB, #1689.)
+            let vtable = read_ptr(memory, client);
+            let width = u64::from(memory.ptr_size());
             for (method, args) in &made {
-                let function = memory.read_ptr(vtable + method * memory.ptr_size()).unwrap_or(0);
+                let function = if vtable == 0 { 0 } else { read_ptr(memory, vtable + u64::from(*method) * width) };
                 if vtable == 0 || function == 0 {
                     continue;
                 }
                 let mut args = args.clone();
-                args.insert(0, u64::from(client));
+                args.insert(0, client);
                 calls.push((function, args));
             }
         }
@@ -1778,6 +1824,10 @@ pub fn avrt_call(_ctx: &ApiContext, name: &str, args: &[u64], count: usize) -> O
     };
     Some(ApiOutcome::wide(value, count))
 }
+
+#[cfg(test)]
+#[path = "wasapi_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
