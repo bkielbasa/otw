@@ -325,6 +325,10 @@ fn wait_stopped(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> Opti
 /// goes on, as on Windows (where the read is a kernel APC to it). Not
 /// the running thread's.
 pub fn stopped_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> Option<crate::kernel::memory::FullRegisters> {
+    // In a wait, where Windows has it (#1570).
+    if let Some(full) = super::asleep::registers(ctx, memory, id) {
+        return Some(full);
+    }
     if let Some(full) = memory.thread_registers(id) {
         return Some(full);
     }
@@ -341,14 +345,29 @@ pub fn stopped_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32
     full
 }
 
+/// Thread `id`, asked to stop and read in a call on a CPU of its own
+/// (the bare-metal kernel reads a thread in its call at once), once it
+/// has stopped in its wait (#1570), within [`STOP_WAIT`].
+fn wait_parked(id: u32) -> Option<crate::kernel::suspend::Parked> {
+    let began = std::time::Instant::now();
+    while crate::kernel::suspend::asked(id) && began.elapsed() < STOP_WAIT {
+        if let Some(parked) = crate::kernel::suspend::parked(id) {
+            return Some(parked);
+        }
+        crate::kernel::lock::unlocked(|| crate::win32::kobj::park(std::time::Duration::from_millis(1)));
+    }
+    None
+}
+
 /// SetThreadContext on thread `id` (#642): `change` makes its registers
 /// from those it stopped with, and it goes on from them once resumed. A
 /// thread running its own code on a CPU of its own is stopped for it
 /// and goes on at once, from them (Windows does the same through an APC;
-/// where it was is unknown to the caller, as Windows documents). False
-/// when the thread is not stopped in its own code: in a call (a wait, or
-/// off the CPU taking turns, to make a call again), where the registers
-/// it would go on from are the call's to give. Not the running thread.
+/// where it was is unknown to the caller, as Windows documents). A thread
+/// in a wait (stopped there, or off the CPU in it taking turns) finishes
+/// the wait first, then goes on from them (#1570, `asleep`). False when
+/// the thread is in another call, where the registers it would go on
+/// from are the call's to give. Not the running thread.
 pub fn set_stopped_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, change: impl FnOnce(&mut crate::kernel::memory::FullRegisters)) -> bool {
     let temporary = !crate::kernel::suspend::asked(id) && memory.others_running();
     if temporary {
@@ -357,14 +376,15 @@ pub fn set_stopped_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id:
         }
         ask_to_stop(ctx, memory, id);
     }
-    let _ = wait_stopped(ctx, memory, id);
-    let set = match crate::kernel::suspend::parked(id) {
-        Some(parked) if !parked.in_call => {
+    let read = wait_stopped(ctx, memory, id).is_some();
+    let in_call = read && memory.others_running() && !ctx.shared.borrow().sync.waits.contains_key(&id);
+    let set = match crate::kernel::suspend::parked(id).or_else(|| in_call.then(|| wait_parked(id)).flatten()) {
+        Some(parked) => {
             let mut registers = parked.registers;
             change(&mut registers);
             crate::kernel::suspend::set_parked(id, registers)
         }
-        _ => false,
+        None => super::asleep::set_off_cpu(ctx, memory, id, change).unwrap_or(false),
     };
     if temporary {
         let_go(ctx, id);

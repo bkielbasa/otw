@@ -481,6 +481,240 @@ static void wow64(const wchar_t *exe64) {
 }
 #endif
 
+/* Round 1570 (#1570): a thread asleep in a wait. Which module its PC is
+ * in for each kind of wait (the function the PC is in, the module of the
+ * return address at its stack pointer), and SetThreadContext of its PC to
+ * a stub planted in its process (which stores Rax, Rcx, Rsp, Rbx, Rdx and
+ * a flag, then spins): whether the thread runs the stub at once or when
+ * the wait ends, with what in Rax, and whether the object the abandoned
+ * wait waited on is taken (an auto-reset event); CONTEXT_CONTROL alone
+ * against CONTEXT_INTEGER too, the context set unchanged, and the same of
+ * a thread in the probe's own process. */
+#pragma comment(lib, "user32.lib")
+
+static VOID CALLBACK apc_nop(ULONG_PTR p) { (void)p; }
+
+static ULONG_PTR m_lo[5], m_hi[5];
+static const char *m_name[5] = {"ntdll", "win32u", "KERNELBASE", "KERNEL32", "USER32"};
+
+static void learn_modules(void) {
+    static const wchar_t *names[5] = {L"ntdll.dll", L"win32u.dll", L"kernelbase.dll", L"kernel32.dll", L"user32.dll"};
+    int i;
+    LoadLibraryW(L"user32.dll");
+    for (i = 0; i < 5; i++) {
+        HMODULE h = GetModuleHandleW(names[i]);
+        if (!h) continue;
+        m_lo[i] = (ULONG_PTR)h;
+        m_hi[i] = m_lo[i] + ((IMAGE_NT_HEADERS *)(m_lo[i] + ((IMAGE_DOS_HEADER *)h)->e_lfanew))->OptionalHeader.SizeOfImage;
+    }
+}
+
+static const char *module_of(ULONG_PTR v) {
+    int i;
+    for (i = 0; i < 5; i++)
+        if (v >= m_lo[i] && v < m_hi[i]) return m_name[i];
+    if (v >= c_base && v < c_base + c_size) return "image";
+    return v ? "other" : "0";
+}
+
+#define SLOTS 6
+static ULONG_PTR stub_at, data_at;
+
+static int put(unsigned char *code, int n, const void *bytes, int len) {
+    memcpy(code + n, bytes, len);
+    return n + len;
+}
+
+/* mov [data_at + slot], rax (x86: eax) */
+static int store(unsigned char *code, int n, int slot) {
+    ULONG_PTR at = data_at + slot * sizeof(ULONG_PTR);
+#ifdef _WIN64
+    code[n++] = 0x48;
+#endif
+    code[n++] = 0xA3;
+    return put(code, n, &at, sizeof at);
+}
+
+static void plant(HANDLE process) {
+    /* mov rax, rcx / rsp / rbx / rdx (x86 without the 0x48) */
+    static const unsigned char from[4][3] = {{0x48, 0x89, 0xC8}, {0x48, 0x89, 0xE0}, {0x48, 0x89, 0xD8}, {0x48, 0x89, 0xD0}};
+    unsigned char code[160];
+    ULONG_PTR zero[SLOTS] = {0};
+    int n = 0, i, w = sizeof(ULONG_PTR) == 8 ? 0 : 1;
+    stub_at = (ULONG_PTR)VirtualAllocEx(process, NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    data_at = stub_at + 0x800;
+    n = store(code, n, 0);
+    for (i = 0; i < 4; i++) {
+        n = put(code, n, from[i] + w, 3 - w);
+        n = store(code, n, i + 1);
+    }
+#ifdef _WIN64
+    n = put(code, n, "\x48\xC7\xC0\x01\x00\x00\x00", 7);
+#else
+    n = put(code, n, "\xB8\x01\x00\x00\x00", 5);
+#endif
+    n = store(code, n, 5);
+    n = put(code, n, "\xEB\xFE", 2);
+    WriteProcessMemory(process, (LPVOID)stub_at, code, n, NULL);
+    WriteProcessMemory(process, (LPVOID)data_at, zero, sizeof zero, NULL);
+    FlushInstructionCache(process, (LPCVOID)stub_at, n);
+}
+
+static int landed(HANDLE process, DWORD ms, ULONG_PTR *seen) {
+    DWORD t;
+    for (t = 0;; t += 20) {
+        memset(seen, 0, SLOTS * sizeof(ULONG_PTR));
+        ReadProcessMemory(process, (LPCVOID)data_at, seen, SLOTS * sizeof(ULONG_PTR), NULL);
+        if (seen[5] == 1) return 1;
+        if (t >= ms) return 0;
+        Sleep(20);
+    }
+}
+
+static const wchar_t *ev_name(void) {
+    static wchar_t b[64];
+    static int k;
+    swprintf(b, 64, L"Local\\ctx1570-%lu-%d", GetCurrentProcessId(), ++k);
+    return b;
+}
+
+static PROCESS_INFORMATION start_waiting(const wchar_t *exe, const wchar_t *mode, const wchar_t *name) {
+    wchar_t m[96];
+    PROCESS_INFORMATION pi;
+    swprintf(m, 96, L"%s %s", mode, name ? name : L"-");
+    pi = start(exe, m, 0);
+    learn(pi.hProcess, pi.hThread);
+    Sleep(500);
+    return pi;
+}
+
+static void wait_kind(const wchar_t *exe, const char *tag, const wchar_t *mode, const char *dll, const char *fn) {
+    const wchar_t *name = ev_name();
+    HANDLE ev = CreateEventW(NULL, FALSE, FALSE, name);
+    PROCESS_INFORMATION pi = start_waiting(exe, mode, name);
+    ULONG_PTR f = (ULONG_PTR)GetProcAddress(GetModuleHandleA(dll), fn), off;
+    CONTEXT *c = fresh(CONTEXT_ALL);
+    DWORD r = SuspendThread(pi.hThread);
+    BOOL ok = GetThreadContext(pi.hThread, c);
+    off = PC(c) - f;
+    printf("%s: suspend -> %ld get -> %d pc %s", tag, (long)r, ok, module_of(PC(c)));
+    if (f && off < 0x40)
+        printf(" %s+0x%lx", fn, (unsigned long)off);
+    else
+        printf(" not-in-%s", fn);
+    printf(" [sp] %s\n", module_of(rd(pi.hProcess, SP(c), sizeof(ULONG_PTR))));
+    say_context(tag, c);
+    finish(&pi, 0);
+    CloseHandle(ev);
+}
+
+/* How SetThreadContext is made: */
+enum { PC_CONTROL = 1, PC_INTEGER, PC_SUSPENDED_SIGNAL, UNCHANGED_FULL, RAX_ONLY, PC_SLEEP, PC_ALERT };
+
+static void say_seen(const char *tag, CONTEXT *c, int early, int l, ULONG_PTR *seen) {
+    char b[4][24];
+    printf("%s: early %d landed %d", tag, early, l);
+    if (l)
+        printf(" rax %s rcx %s sp-same %d rbx-same %d rbx %s rdx %s", cls(seen[0], b[0]), cls(seen[1], b[1]), seen[2] == SP(c),
+#ifdef _WIN64
+               seen[3] == c->Rbx,
+#else
+               seen[3] == c->Ebx,
+#endif
+               cls(seen[3], b[2]), cls(seen[4], b[3]));
+}
+
+/* SetThreadContext of a thread of `process` waiting on `ev` (or asleep). */
+static void set_waiting(const char *tag, HANDLE process, HANDLE thread, HANDLE ev, int how) {
+    CONTEXT *c = fresh(CONTEXT_FULL);
+    ULONG_PTR seen[SLOTS] = {0};
+    BOOL ok;
+    DWORD r;
+    int early = 0, l;
+    plant(process);
+    r = SuspendThread(thread);
+    GetThreadContext(thread, c);
+    c->ContextFlags = CONTEXT_CONTROL;
+    if (how != UNCHANGED_FULL && how != RAX_ONLY) PC(c) = stub_at;
+    if (how == UNCHANGED_FULL) c->ContextFlags = CONTEXT_FULL;
+    if (how == PC_INTEGER || how == RAX_ONLY) {
+        c->ContextFlags = how == RAX_ONLY ? CONTEXT_INTEGER : CONTEXT_CONTROL | CONTEXT_INTEGER;
+#ifdef _WIN64
+        c->Rax = 0x55;
+        if (how == PC_INTEGER) c->Rcx = 0x1111, c->Rbx = 0x3333, c->Rdx = 0x4444;
+#else
+        c->Eax = 0x55;
+        if (how == PC_INTEGER) c->Ecx = 0x1111, c->Ebx = 0x3333, c->Edx = 0x4444;
+#endif
+    }
+    ok = SetThreadContext(thread, c);
+    printf("%s: suspend -> %ld set -> %d error %lu", tag, (long)r, ok, ok ? 0 : GetLastError());
+    if (how == PC_SUSPENDED_SIGNAL) {
+        SetEvent(ev);
+        Sleep(300);
+        printf(" landed while suspended %d", landed(process, 0, seen));
+    }
+    r = ResumeThread(thread);
+    printf(" resume -> %ld\n", (long)r);
+    if (how == PC_ALERT) {
+        early = landed(process, 500, seen);
+        /* (The routine at its place in the thread's process.) */
+        QueueUserAPC((PAPCFUNC)theirs(apc_nop), thread, 0);
+    } else if (how != PC_SUSPENDED_SIGNAL && how != PC_SLEEP) {
+        early = landed(process, 500, seen);
+        SetEvent(ev);
+    }
+    l = landed(process, how == PC_SLEEP ? 1000 : 3000, seen);
+    say_seen(tag, c, early, l, seen);
+    if (ev) printf(" event %s", WaitForSingleObject(ev, 0) == WAIT_OBJECT_0 ? "unconsumed" : "consumed");
+}
+
+static void set_child(const wchar_t *exe, const char *tag, const wchar_t *mode, int how) {
+    const wchar_t *name = ev_name();
+    HANDLE ev = how == PC_SLEEP || how == PC_ALERT ? NULL : CreateEventW(NULL, FALSE, FALSE, name);
+    PROCESS_INFORMATION pi = start_waiting(exe, mode, name);
+    set_waiting(tag, pi.hProcess, pi.hThread, ev, how);
+    printf(" exit %lu\n", finish(&pi, 2000));
+    if (ev) CloseHandle(ev);
+}
+
+static DWORD WINAPI own_waiter(LPVOID ev) { return 100 + WaitForSingleObject((HANDLE)ev, INFINITE); }
+
+static void set_own(int how) {
+    HANDLE ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    HANDLE t = CreateThread(NULL, 0, own_waiter, ev, 0, NULL);
+    DWORD code = 0;
+    learn(GetCurrentProcess(), t);
+    c_base = (ULONG_PTR)GetModuleHandleW(NULL);
+    Sleep(500);
+    set_waiting(how == PC_CONTROL ? "own control" : how == PC_INTEGER ? "own integer" : "own unchanged", GetCurrentProcess(), t, ev, how);
+    if (WaitForSingleObject(t, 1000) != WAIT_OBJECT_0) TerminateThread(t, 7);
+    WaitForSingleObject(t, 1000);
+    GetExitCodeThread(t, &code);
+    printf(" exit %lu\n", code);
+    CloseHandle(t);
+    CloseHandle(ev);
+}
+
+static void asleep(const wchar_t *exe) {
+    learn_modules();
+    wait_kind(exe, "kind event", L"event", "ntdll.dll", "NtWaitForSingleObject");
+    wait_kind(exe, "kind multi", L"multi", "ntdll.dll", "NtWaitForMultipleObjects");
+    wait_kind(exe, "kind alert", L"alert", "ntdll.dll", "NtDelayExecution");
+    wait_kind(exe, "kind message", L"message", "win32u.dll", "NtUserGetMessage");
+    wait_kind(exe, "kind read", L"read", "ntdll.dll", "NtReadFile");
+    set_child(exe, "set control", L"event", PC_CONTROL);
+    set_child(exe, "set integer", L"event", PC_INTEGER);
+    set_child(exe, "set suspended-signal", L"event", PC_SUSPENDED_SIGNAL);
+    set_child(exe, "set unchanged", L"event", UNCHANGED_FULL);
+    set_child(exe, "set rax-only", L"event", RAX_ONLY);
+    set_child(exe, "set sleep", L"sleep", PC_SLEEP);
+    set_child(exe, "set alert", L"alert", PC_ALERT);
+    set_own(PC_CONTROL);
+    set_own(PC_INTEGER);
+    set_own(UNCHANGED_FULL);
+}
+
 int wmain(int argc, wchar_t **argv) {
     wchar_t exe[MAX_PATH];
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
@@ -491,6 +725,28 @@ int wmain(int argc, wchar_t **argv) {
     if (argc > 1 && !wcscmp(argv[1], L"sleep")) {
         Sleep(INFINITE);
         return 0;
+    }
+    /* Round 1570's waits: the result + 100 (200, 300, 400) as the exit code. */
+    if (argc > 2 && !wcscmp(argv[1], L"event")) return 100 + WaitForSingleObject(OpenEventW(SYNCHRONIZE, FALSE, argv[2]), INFINITE);
+    if (argc > 2 && !wcscmp(argv[1], L"multi")) {
+        HANDLE two[2];
+        two[0] = OpenEventW(SYNCHRONIZE, FALSE, argv[2]);
+        two[1] = CreateEventW(NULL, FALSE, FALSE, NULL);
+        return 100 + WaitForMultipleObjects(2, two, FALSE, INFINITE);
+    }
+    if (argc > 1 && !wcscmp(argv[1], L"alert")) return 200 + SleepEx(INFINITE, TRUE);
+    if (argc > 1 && !wcscmp(argv[1], L"message")) {
+        MSG m;
+        GetMessageW(&m, NULL, 0, 0);
+        return 300;
+    }
+    if (argc > 1 && !wcscmp(argv[1], L"read")) {
+        HANDLE r, w;
+        char b[4];
+        DWORD n;
+        CreatePipe(&r, &w, NULL, 0);
+        ReadFile(r, b, 1, &n, NULL);
+        return 400;
     }
     if (argc > 1 && !wcscmp(argv[1], L"tell")) return (int)(ULONG_PTR)GetProcAddress(ntdll, "RtlUserThreadStart");
     if (argc > 1 && !wcscmp(argv[1], L"rva")) return (int)((ULONG_PTR)alt42 - (ULONG_PTR)GetModuleHandleW(NULL));
@@ -512,6 +768,7 @@ int wmain(int argc, wchar_t **argv) {
 #ifdef _WIN64
     wow64(exe);
 #endif
+    asleep(exe);
     printf("done\n");
     return 0;
 }

@@ -1,7 +1,7 @@
 arch x86
 suspended child: entry in image 1, teb 1, stack 1
 get ALL -> 1 error 0
-initial: flags 0x1003f pc RtlUserThreadStart sp stack base-sp 0x14c sp&15 4 eax entry ebx peb ecx 0 edx 0 esi 0 edi 0 ebp 0
+initial: flags 0x1003f pc RtlUserThreadStart sp stack base-sp 0x690 sp&15 0 eax entry ebx peb ecx 0 edx 0 esi 0 edi 0 ebp 0
 initial: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
 stack words: 0 0 0 0
 get CONTROL -> 1 flags 0x10001 pc RtlUserThreadStart sp stack
@@ -42,8 +42,8 @@ spin: set CONTROL pc -> 1
 spin: resume -> 1 exit 45
 sleep: suspend -> 0
 sleep: get -> 1 pc-NtDelayExecution 0xc
-sleep: flags 0x1003f pc ntdll sp stack base-sp 0x97c sp&15 4 eax 0 ebx stack ecx 0 edx 0 esi teb edi stack ebp stack
-sleep: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x206 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+sleep: flags 0x1003f pc ntdll sp stack base-sp 0x614 sp&15 12 eax 0 ebx stack ecx 0 edx 0 esi teb edi stack ebp stack
+sleep: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
 sleep: set CONTROL pc -> 1 error 0
 sleep: resume -> 1 exit 4294967295
 access QUERY_INFORMATION: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
@@ -53,5 +53,40 @@ access SET_CONTEXT: open 1 get 0/5 set 1/0 suspend -1/5 resume -1/5
 access SUSPEND_RESUME: open 1 get 0/5 set 0/5 suspend 1/0 resume 2/0
 access GET_CONTEXT|SUSPEND_RESUME: open 1 get 1/0 set 0/5 suspend 1/0 resume 2/0
 access SET_INFORMATION: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
+kind event: suspend -> 0 get -> 1 pc ntdll NtWaitForSingleObject+0xc [sp] KERNELBASE
+kind event: flags 0x1003f pc ntdll sp stack base-sp 0x99c sp&15 4 eax 0 ebx 0 ecx 0 edx 0 esi other edi 0x124 ebp stack
+kind event: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind multi: suspend -> 0 get -> 1 pc ntdll NtWaitForMultipleObjects+0xc [sp] KERNELBASE
+kind multi: flags 0x1003f pc ntdll sp stack base-sp 0x88c sp&15 4 eax 0 ebx 0 ecx 0 edx 0 esi 0x2 edi other ebp stack
+kind multi: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x206 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind alert: suspend -> 0 get -> 1 pc ntdll NtDelayExecution+0xc [sp] ntdll
+kind alert: flags 0x1003f pc ntdll sp stack base-sp 0x63c sp&15 4 eax 0 ebx stack ecx 0 edx 0 esi teb edi stack ebp stack
+kind alert: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind message: suspend -> 0 get -> 1 pc win32u NtUserGetMessage+0xc [sp] USER32
+kind message: flags 0x1003f pc other sp stack base-sp 0xb10 sp&15 0 eax 0 ebx peb ecx 0 edx 0 esi stack edi entry ebp stack
+kind message: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x216 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind read: suspend -> 0 get -> 1 pc ntdll NtReadFile+0xc [sp] KERNELBASE
+kind read: flags 0x1003f pc ntdll sp stack base-sp 0x584 sp&15 12 eax 0 ebx 0x128 ecx 0 edx 0 esi stack edi 0 ebp stack
+kind read: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+set control: suspend -> 0 set -> 1 error 0 resume -> 1
+set control: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0 rdx 0 event consumed exit 4294967295
+set integer: suspend -> 0 set -> 1 error 0 resume -> 1
+set integer: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0x3333 rdx 0 event consumed exit 4294967295
+set suspended-signal: suspend -> 0 set -> 1 error 0 landed while suspended 0 resume -> 1
+set suspended-signal: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0 rdx 0 event consumed exit 4294967295
+set unchanged: suspend -> 0 set -> 1 error 0 resume -> 1
+set unchanged: early 0 landed 0 event consumed exit 100
+set rax-only: suspend -> 0 set -> 1 error 0 resume -> 1
+set rax-only: early 0 landed 0 event consumed exit 100
+set sleep: suspend -> 0 set -> 1 error 0 resume -> 1
+set sleep: early 0 landed 0 exit 4294967295
+set alert: suspend -> 0 set -> 1 error 0 resume -> 1
+set alert: early 0 landed 1 rax 0xc0 rcx 0 sp-same 1 rbx-same 1 rbx stack rdx 0 exit 4294967295
+own control: suspend -> 0 set -> 1 error 0 resume -> 1
+own control: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0 rdx 0 event consumed exit 7
+own integer: suspend -> 0 set -> 1 error 0 resume -> 1
+own integer: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0x3333 rdx 0 event consumed exit 7
+own unchanged: suspend -> 0 set -> 1 error 0 resume -> 1
+own unchanged: early 0 landed 0 event consumed exit 100
 done
 exit=0

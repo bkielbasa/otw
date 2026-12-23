@@ -148,7 +148,9 @@ fn find_dump(dir: &std::path::Path) -> Option<std::path::PathBuf> {
 /// Every thread in the dump's thread list has a context of its
 /// processor's size and a stack that starts at its stack pointer; each
 /// one's instruction pointer is in the program (the faulting one's at the
-/// fault, the waiting ones' after their call to WaitForSingleObject).
+/// fault) or, waiting in WaitForSingleObject, in NTDLL's system call stub
+/// of the wait, as on Windows (#1570; its stack pointer at the return
+/// address into the program).
 fn check_threads(bytes: &[u8], architecture: u16, count: usize) {
     let (streams, directory) = (u32_at(bytes, 8) as usize, u32_at(bytes, 12) as usize);
     let stream = |kind: u32| {
@@ -172,7 +174,14 @@ fn check_threads(bytes: &[u8], architecture: u16, count: usize) {
         assert!(stack_size >= 0x20, "thread {i}'s stack: {stack_size:#x}");
         assert_eq!(stack_start, value(context + sp_at), "thread {i}'s stack starts at its stack pointer");
         let ip = value(context + ip_at);
-        assert!(ip >= base && ip < base + size, "thread {i} at {ip:#x}, not in the program ({base:#x}+{size:#x})");
+        let in_program = |at: u64| at >= base && at < base + size;
+        let ntdll = u64::from(otw_vm::kernel::memory::NTDLL_HANDLE)..u64::from(otw_vm::kernel::memory::NTDLL_HANDLE) + u64::from(otw_vm::kernel::memory::NTDLL_SIZE);
+        let back = || {
+            let sp = (value(context + sp_at) - stack_start) as usize;
+            let stack = u32_at(entry, 36) as usize + sp;
+            if wide { u64::from_le_bytes(bytes[stack..stack + 8].try_into().unwrap()) } else { u32_at(bytes, stack) as u64 }
+        };
+        assert!(in_program(ip) || (ntdll.contains(&ip) && in_program(back())), "thread {i} at {ip:#x}, not in the program ({base:#x}+{size:#x}) nor waiting in NTDLL");
     }
     ids.sort();
     ids.dedup();

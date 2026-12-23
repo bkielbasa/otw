@@ -58,7 +58,7 @@ fn kept(file: &str, start: &str) -> String {
 
 /// `line` with the value after each of `words` left out (what differs
 /// from run to run: where in its stack a thread starts).
-fn without(line: &str, words: &[&str]) -> String {
+pub(super) fn without(line: &str, words: &[&str]) -> String {
     let mut out = Vec::new();
     let mut skip = false;
     for token in line.split(' ') {
@@ -691,4 +691,166 @@ fn each_call_on_another_processs_thread_needs_its_right() {
     }
     assert_eq!(a.call("ResumeThread", &[full]).0, 1);
     assert_eq!(child.result(), spinning(true).rip);
+}
+
+// ── A thread asleep in a wait (#1570: ctx1108.c round 1570) ──
+
+/// Where SetThreadContext moves a waiting thread: code of no module (the
+/// probe's planted stub).
+const PLANTED: u64 = 0x60_0000;
+/// Where the waiting thread's call returns.
+const RETURN: u64 = (IMAGE + 0x1800) as u64;
+/// Its stack pointer at the call's thunk: at the return address.
+const WAIT_SP: u64 = (STACK_BASE - 0x400) as u64;
+const NAME: u32 = 0x6000;
+
+fn put_name(m: &mut Views, name: &str) {
+    let bytes: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    m.write_bytes(NAME, &bytes).unwrap();
+}
+
+/// The child's first thread waits on the event named `name`
+/// (WaitForSingleObject, INFINITE), at the call's thunk with the return
+/// address at its stack pointer and Rbx 0xDC, its CPU of its own; the
+/// job's result is 100 + the call's (the probe's exit code), and
+/// `landed` gets the registers it went on from if it was moved.
+fn wait_on(child: &Target, wide: bool, name: &'static str, landed: ::std::sync::Arc<::std::sync::Mutex<Option<FullRegisters>>>) {
+    child.start(move |p| {
+        crate::win32::nt::ntdll_exports(&p.ctx, &mut p.m);
+        put_name(&mut p.m, name);
+        let event = p.call("OpenEventW", &[0x10_0002, 0, u64::from(NAME)]).0;
+        assert_ne!(event, 0, "the event {name}");
+        let mut at = FullRegisters { rip: 0x7000_0040, eflags: 0x246, ..FullRegisters::default() };
+        at.gpr[4] = WAIT_SP;
+        at.gpr[3] = 0xDC;
+        if wide {
+            p.m.write_u64(WAIT_SP as u32, RETURN).unwrap();
+        } else {
+            p.m.write_u32(WAIT_SP as u32, RETURN as u32).unwrap();
+        }
+        let mut w = super::asleep_tests::Waiter::new(&mut p.m, at, true);
+        let import = ImportName::ByName("WaitForSingleObject".into());
+        let outcome = SystemCalls::call(&p.ctx, &mut w, "kernel32.dll", &import, &Args::from_wide(&[event, 0xFFFF_FFFF], wide), 0).unwrap();
+        *landed.lock().unwrap() = w.resumed.take();
+        100 + u64::from(outcome.value)
+    });
+}
+
+/// How the round sets the waiting thread's context.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum How {
+    Control,
+    Integer,
+    SuspendedSignal,
+    Unchanged,
+    RaxOnly,
+}
+
+/// A child's thread waiting on an event, suspended, read, its context
+/// set as `how` says, resumed, the event set: the round's lines for
+/// `tag`.
+fn a_waiting_thread_is_set(wide: bool, how: How, tag: &str) {
+    let kept_file = if wide { KEPT64 } else { KEPT32 };
+    // CONTEXT's Rax, Rcx, Rdx and Rbx (x86: Eax, Ecx, Edx, Ebx).
+    let (kind, rax_at, rcx_at, rdx_at, rbx_at) = if wide { (CONTEXT_AMD64, 0x78, 0x80, 0x88, 0x90) } else { (CONTEXT_I386, 0xB0, 0xAC, 0xA8, 0xA4) };
+    let name: &'static str = Box::leak(format!("Local\\ctx1570-{tag}-{wide}").into_boxed_str());
+    let child = Target::new(wide, false);
+    let mut a = Proc::new(wide, false);
+    crate::win32::nt::ntdll_exports(&a.ctx, &mut a.m);
+    put_name(&mut a.m, name);
+    let event = a.call("CreateEventW", &[0, 0, 0, u64::from(NAME)]).0;
+    let thread = a.open_thread(&child, THREAD_ALL_ACCESS);
+    let landed = ::std::sync::Arc::new(::std::sync::Mutex::new(None));
+    wait_on(&child, wide, name, landed.clone());
+    let c = Context { wide };
+    let suspend = a.call("SuspendThread", &[thread]).0;
+    c.fresh(&mut a, kind | CONTROL | INTEGER);
+    let (got, error) = a.call("GetThreadContext", &[thread, u64::from(BUFFER)]);
+    assert_eq!(got, 1, "error {error}, parked {:?}", crate::kernel::suspend::parked(child.thread));
+    let (pc, sp) = (c.word(&mut a, c.pc_at()), c.word(&mut a, c.sp_at()));
+    if how == How::Control {
+        let line = format!("kind event: suspend -> {suspend} get -> 1 pc {}", super::asleep_tests::stub_of(&a.ctx, pc));
+        assert_eq!(line, format!("kind event: suspend -> 0 get -> 1 pc {}", super::asleep_tests::kept_pc(kept_file, "kind event:")));
+        assert_eq!(sp, WAIT_SP, "at the return address (KERNELBASE's on Windows, the program's here)");
+    }
+    let flags = match how {
+        How::Control | How::SuspendedSignal => CONTROL,
+        How::Integer | How::Unchanged => CONTROL | INTEGER,
+        How::RaxOnly => INTEGER,
+    };
+    if !matches!(how, How::Unchanged | How::RaxOnly) {
+        c.set(&mut a, c.pc_at(), PLANTED);
+    }
+    if matches!(how, How::Integer | How::RaxOnly) {
+        c.set(&mut a, rax_at, 0x55);
+    }
+    if how == How::Integer {
+        c.set(&mut a, rcx_at, 0x1111);
+        c.set(&mut a, rbx_at, 0x3333);
+        c.set(&mut a, rdx_at, 0x4444);
+    }
+    let rbx = c.word(&mut a, rbx_at);
+    a.m.write_u32(BUFFER + c.flags_at(), (kind | flags) as u32).unwrap();
+    let (set, error) = a.call("SetThreadContext", &[thread, u64::from(BUFFER)]);
+    let mut first = format!("{tag}: suspend -> {suspend} set -> {set} error {}", if set == 1 { 0 } else { error });
+    if how == How::SuspendedSignal {
+        // Set while it is suspended: its wait takes nothing yet.
+        a.call("SetEvent", &[event]);
+        first += &format!(" landed while suspended {}", u8::from(!child.still_running()));
+    }
+    let resume = a.call("ResumeThread", &[thread]).0;
+    first += &format!(" resume -> {resume}");
+    assert_eq!(first, kept(kept_file, &format!("{tag}: suspend")));
+    // Not moved at once: it waits on until the event comes.
+    let early = if how == How::SuspendedSignal {
+        0
+    } else {
+        let early = !child.still_running();
+        a.call("SetEvent", &[event]);
+        u8::from(early)
+    };
+    let exit = child.result();
+    let landed = landed.lock().unwrap().take();
+    let consumed = if a.call("WaitForSingleObject", &[event, 0]).0 == 0x102 { "consumed" } else { "unconsumed" };
+    let names = Names { start: 1 };
+    let (line, kept_line) = match &landed {
+        Some(r) => (
+            format!(
+                "{tag}: early {early} landed 1 rax {} rcx {} sp-same {} rbx-same {} rbx * rdx {} event {consumed} exit *",
+                names.of(r.gpr[0]),
+                names.of(r.gpr[1]),
+                u8::from(r.gpr[4] == sp),
+                u8::from(r.gpr[3] == rbx),
+                names.of(r.gpr[2])
+            ),
+            without(&kept(kept_file, &format!("{tag}: early")), &["rbx", "exit"]),
+        ),
+        None => (format!("{tag}: early {early} landed 0 event {consumed} exit {exit}"), kept(kept_file, &format!("{tag}: early"))),
+    };
+    assert_eq!(line, kept_line, "{how:?} wide {wide}");
+    if let Some(r) = landed {
+        assert_eq!(r.rip, PLANTED, "it went on where SetThreadContext put it");
+    }
+}
+
+fn each_way_a_waiting_thread_is_set(wide: bool) {
+    for (how, tag) in [
+        (How::Control, "set control"),
+        (How::Integer, "set integer"),
+        (How::SuspendedSignal, "set suspended-signal"),
+        (How::Unchanged, "set unchanged"),
+        (How::RaxOnly, "set rax-only"),
+    ] {
+        a_waiting_thread_is_set(wide, how, tag);
+    }
+}
+
+#[test]
+fn a_64_bit_childs_thread_asleep_in_a_wait_is_read_in_ntdll_and_moved_as_its_wait_ends() {
+    each_way_a_waiting_thread_is_set(true);
+}
+
+#[test]
+fn a_32_bit_childs_thread_asleep_in_a_wait_is_read_in_ntdll_and_moved_as_its_wait_ends() {
+    each_way_a_waiting_thread_is_set(false);
 }

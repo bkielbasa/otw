@@ -1,7 +1,7 @@
 arch x64
 suspended child: entry in image 1, teb 1, stack 1
 get ALL -> 1 error 0
-initial: flags 0x10001f pc RtlUserThreadStart sp stack base-sp 0x608 sp&15 8 rax 0 rbx 0 rcx entry rdx peb rsi 0 rdi 0 rbp 0 r8 0 r9 0 r10 0 r11 0 r12 0 r15 0
+initial: flags 0x10001f pc RtlUserThreadStart sp stack base-sp 0x638 sp&15 8 rax 0 rbx 0 rcx entry rdx peb rsi 0 rdi 0 rbp 0 r8 0 r9 0 r10 0 r11 0 r12 0 r15 0
 initial: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x200 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
 stack words: 0 0 0 0
 get CONTROL -> 1 flags 0x100001 pc RtlUserThreadStart sp stack
@@ -42,7 +42,7 @@ spin: set CONTROL pc -> 1
 spin: resume -> 1 exit 3221225477
 sleep: suspend -> 0
 sleep: get -> 1 pc-NtDelayExecution 0x14
-sleep: flags 0x10001f pc ntdll sp stack base-sp 0x458 sp&15 8 rax 0x34 rbx stack rcx 0 rdx stack rsi teb rdi 0 rbp 0 r8 other r9 teb r10 0 r11 0 r12 0 r15 0
+sleep: flags 0x10001f pc ntdll sp stack base-sp 0xb28 sp&15 8 rax 0x34 rbx stack rcx 0 rdx stack rsi teb rdi 0 rbp 0 r8 other r9 teb r10 0 r11 0 r12 0 r15 0
 sleep: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
 sleep: set CONTROL pc -> 1 error 0
 sleep: resume -> 1 exit 4294967295
@@ -53,7 +53,7 @@ access SET_CONTEXT: open 1 get 0/5 set 1/0 suspend -1/5 resume -1/5
 access SUSPEND_RESUME: open 1 get 0/5 set 0/5 suspend 1/0 resume 2/0
 access GET_CONTEXT|SUSPEND_RESUME: open 1 get 1/0 set 0/5 suspend 1/0 resume 2/0
 access SET_INFORMATION: open 1 get 0/5 set 0/5 suspend -1/5 resume -1/5
-wow64 get ALL -> 1 error 0 flags 0x1003f pc RtlUserThreadStart sp stack base-sp 0x750 eax entry ebx peb ecx 0 edx 0 esi 0 edi 0 ebp 0
+wow64 get ALL -> 1 error 0 flags 0x1003f pc RtlUserThreadStart sp stack base-sp 0x4f8 eax entry ebx peb ecx 0 edx 0 esi 0 edi 0 ebp 0
 wow64: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f extmx 0x1f80 teb32 is teb64+0x2000 1
 wow64 get CONTROL -> 1 flags 0x10001 eax untouched 1
 native get of a wow64 child -> 1 flags 0x10000b cs 0x33
@@ -70,5 +70,40 @@ wow64 get of a 64-bit thread -> 0 error 87 flags 0x10007
 wow64 set of a 64-bit thread -> 0 error 87
 wow64 suspend of a 64-bit thread -> 1 error 0
 then resume -> 2
+kind event: suspend -> 0 get -> 1 pc ntdll NtWaitForSingleObject+0x14 [sp] KERNELBASE
+kind event: flags 0x10001f pc ntdll sp stack base-sp 0xa28 sp&15 8 rax 0x4 rbx 0xdc rcx 0xdc rdx 0 rsi other rdi 0 rbp 0 r8 0 r9 0 r10 0xdc r11 0xdc r12 0 r15 0
+kind event: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind multi: suspend -> 0 get -> 1 pc ntdll NtWaitForMultipleObjects+0x14 [sp] KERNELBASE
+kind multi: flags 0x10001f pc ntdll sp stack base-sp 0xea8 sp&15 8 rax 0x5b rbx 0x2 rcx 0x2 rdx stack rsi 0 rdi 0x2 rbp 0 r8 0x1 r9 0 r10 0x2 r11 0x2 r12 stack r15 0
+kind multi: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind alert: suspend -> 0 get -> 1 pc ntdll NtDelayExecution+0x14 [sp] ntdll
+kind alert: flags 0x10001f pc ntdll sp stack base-sp 0x7e8 sp&15 8 rax 0x34 rbx stack rcx 0x1 rdx stack rsi teb rdi 0x1 rbp 0 r8 0 r9 other r10 0x1 r11 0x1 r12 0 r15 0
+kind alert: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind message: suspend -> 0 get -> 1 pc win32u NtUserGetMessage+0x14 [sp] USER32
+kind message: flags 0x10001f pc other sp stack base-sp 0x6e8 sp&15 8 rax 0x1004 rbx stack rcx stack rdx 0 rsi 0 rdi other rbp 0 r8 0 r9 0 r10 stack r11 stack r12 0 r15 0
+kind message: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+kind read: suspend -> 0 get -> 1 pc ntdll NtReadFile+0x14 [sp] KERNELBASE
+kind read: flags 0x10001f pc ntdll sp stack base-sp 0xb48 sp&15 8 rax 0x6 rbx stack rcx 0xe0 rdx 0 rsi 0 rdi 0xe0 rbp 0 r8 0 r9 0 r10 0xe0 r11 0xe0 r12 0 r15 0
+kind read: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+set control: suspend -> 0 set -> 1 error 0 resume -> 1
+set control: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0xdc rdx 0 event consumed exit 4294967295
+set integer: suspend -> 0 set -> 1 error 0 resume -> 1
+set integer: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0x3333 rdx 0 event consumed exit 4294967295
+set suspended-signal: suspend -> 0 set -> 1 error 0 landed while suspended 0 resume -> 1
+set suspended-signal: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0xf0 rdx 0 event consumed exit 4294967295
+set unchanged: suspend -> 0 set -> 1 error 0 resume -> 1
+set unchanged: early 0 landed 0 event consumed exit 100
+set rax-only: suspend -> 0 set -> 1 error 0 resume -> 1
+set rax-only: early 0 landed 0 event consumed exit 100
+set sleep: suspend -> 0 set -> 1 error 0 resume -> 1
+set sleep: early 0 landed 0 exit 4294967295
+set alert: suspend -> 0 set -> 1 error 0 resume -> 1
+set alert: early 0 landed 1 rax 0xc0 rcx 0 sp-same 1 rbx-same 1 rbx stack rdx 0 exit 4294967295
+own control: suspend -> 0 set -> 1 error 0 resume -> 1
+own control: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0xfc rdx 0 event consumed exit 7
+own integer: suspend -> 0 set -> 1 error 0 resume -> 1
+own integer: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0x3333 rdx 0 event consumed exit 7
+own unchanged: suspend -> 0 set -> 1 error 0 resume -> 1
+own unchanged: early 0 landed 0 event consumed exit 100
 done
 exit=0

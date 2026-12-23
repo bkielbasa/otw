@@ -31,6 +31,7 @@ pub mod refuse;
 pub mod native;
 mod remote_threads;
 mod files;
+pub mod asleep;
 pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*, files::*};
 pub(crate) use self::launch::*;
 
@@ -594,6 +595,8 @@ mod shared_reuse_tests;
 mod native_tests;
 #[cfg(all(test, feature = "std"))]
 mod remote_thread_tests;
+#[cfg(all(test, feature = "std"))]
+mod asleep_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,

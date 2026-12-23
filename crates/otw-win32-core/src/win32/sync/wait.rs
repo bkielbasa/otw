@@ -217,6 +217,11 @@ pub(super) fn wait_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait:
         ctx.shared.borrow_mut().sync.active.insert(thread, wait.handles.clone());
     }
     let outcome = wait_holding(ctx, memory, wait, timeout);
+    // (Moved by SetThreadContext meanwhile, it goes on there as the call
+    // returns, #1570.)
+    if !matches!(outcome, Outcome::Suspended) {
+        super::asleep::wait_ended(&*memory, thread);
+    }
     let zombies = {
         let mut shared = ctx.shared.borrow_mut();
         shared.sync.active.remove(&thread);
@@ -381,6 +386,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 return give_way();
             }
             memory.park_in_call();
+            // (Where Windows has it: in NTDLL's stub of the wait, #1570.)
+            super::asleep::note_parked(ctx, memory, thread, &wait);
             if memory.suspend_thread() {
                 ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
                 return Outcome::Suspended;
@@ -542,6 +549,11 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // Served, the wait looks again at what it waits for, its deadline
         // the same: a request does not end it. (Only here, about to sleep:
         // a wait that ends at its first look never comes this far.)
+        // Suspended since its look, it parks first (above): a request for
+        // its own registers comes after its suspension (#1570).
+        if crate::kernel::suspend::asked(thread) {
+            continue;
+        }
         if crate::win32::remote::serve(ctx, memory) {
             continue;
         }

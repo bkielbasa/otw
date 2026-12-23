@@ -43,11 +43,22 @@ pub const MAXIMUM_SUSPEND_COUNT: u32 = 127;
 pub struct Parked {
     pub registers: FullRegisters,
     /// Stopped inside one of its calls (a wait): the registers are where
-    /// the call returns (`memory::at_call_return`), and they cannot be
-    /// changed (the call's result is still to come).
+    /// the call returns (`memory::at_call_return`), or where the
+    /// subsystem says Windows has them ([`reshape`]: in NTDLL's system
+    /// call stub, #1570). Changed, they are taken up as the call ends
+    /// ([`call_ends`], [`take_landing`]), not before: on Windows the
+    /// thread finishes its wait first.
     pub in_call: bool,
     /// SetThreadContext changed them: the thread goes on from these.
     pub changed: bool,
+    /// The registers of a thread in a call as GetThreadContext first gave
+    /// them (to tell a context set back unchanged from a moved one).
+    pub reported: FullRegisters,
+    /// The subsystem has put them in Windows' shape ([`reshape`]).
+    pub reshaped: bool,
+    /// The call they were changed in has ended: the thread goes on from
+    /// them as it returns at this depth of callbacks ([`take_landing`]).
+    pub due: Option<usize>,
 }
 
 struct Entry {
@@ -134,7 +145,7 @@ pub fn any_parked() -> bool {
 /// change anyway.
 pub fn park(thread: u32, registers: FullRegisters, in_call: bool) {
     let mut list = list();
-    let parked = Parked { registers, in_call, changed: false };
+    let parked = Parked { reported: registers.clone(), registers, in_call, changed: false, reshaped: false, due: None };
     match list.iter_mut().find(|e| e.thread == thread) {
         Some(entry) => entry.parked = Some(parked),
         None => list.push(Entry { thread, count: 0, parked: Some(parked) }),
@@ -150,31 +161,86 @@ pub fn parked(thread: u32) -> Option<Parked> {
     list().iter().find(|e| e.thread == thread).and_then(|e| e.parked.clone())
 }
 
-/// SetThreadContext on a stopped thread: it goes on from `registers`.
-/// False when it has not stopped, or stopped in a call (see
-/// [`Parked::in_call`]).
+/// SetThreadContext on a stopped thread: it goes on from `registers`
+/// (stopped in a call: once the call ends, see [`Parked::in_call`]).
+/// False when it has not stopped.
 pub fn set_parked(thread: u32, registers: FullRegisters) -> bool {
     let mut list = list();
     let Some(parked) = list.iter_mut().find(|e| e.thread == thread).and_then(|e| e.parked.as_mut()) else { return false };
-    if parked.in_call {
-        return false;
-    }
     parked.registers = registers;
     parked.changed = true;
     true
 }
 
+/// Thread `thread`, stopped in a call, has its registers put in
+/// Windows' shape by `shape` (once: a thread noted again keeps them),
+/// as GetThreadContext then gives them.
+pub fn reshape(thread: u32, shape: impl FnOnce(&mut FullRegisters)) {
+    let mut list = list();
+    let Some(parked) = list.iter_mut().find(|e| e.thread == thread).and_then(|e| e.parked.as_mut()) else { return };
+    if !parked.in_call || parked.reshaped || parked.changed {
+        return;
+    }
+    shape(&mut parked.registers);
+    parked.reported = parked.registers.clone();
+    parked.reshaped = true;
+}
+
 /// Thread `thread` goes on: its registers are no longer kept. The ones
-/// SetThreadContext gave it, if it did.
+/// SetThreadContext gave it, if it did. (Those changed in a call it is
+/// still in stay, for the call's end: it went on inside it, in a
+/// callback.)
 pub fn unpark(thread: u32) -> Option<FullRegisters> {
     if PARKED.load(Ordering::SeqCst) == 0 {
         return None;
     }
     let mut list = list();
     let entry = list.iter_mut().find(|e| e.thread == thread)?;
+    if entry.parked.as_ref().is_some_and(|p| p.in_call && p.changed) {
+        return None;
+    }
     let parked = entry.parked.take();
     recount(&mut list);
     parked.filter(|p| p.changed).map(|p| p.registers)
+}
+
+/// The wait thread `thread` was stopped in has ended, `level` callbacks
+/// deep: registers SetThreadContext gave it meanwhile are due as that
+/// call returns ([`take_landing`]); unchanged ones are no longer kept.
+pub fn call_ends(thread: u32, level: impl FnOnce() -> usize) {
+    if PARKED.load(Ordering::SeqCst) == 0 {
+        return;
+    }
+    let mut list = list();
+    let Some(entry) = list.iter_mut().find(|e| e.thread == thread) else { return };
+    match entry.parked.as_mut() {
+        Some(parked) if parked.in_call && parked.changed => {
+            parked.due.get_or_insert_with(level);
+        }
+        Some(parked) if parked.in_call => {
+            entry.parked = None;
+            recount(&mut list);
+        }
+        _ => {}
+    }
+}
+
+/// As thread `thread`'s call returns, `level` callbacks deep: the
+/// registers it was given in the call that has ended there, and those
+/// first reported, which are no longer kept.
+pub fn take_landing(thread: u32, level: impl FnOnce() -> usize) -> Option<(FullRegisters, FullRegisters)> {
+    if PARKED.load(Ordering::SeqCst) == 0 {
+        return None;
+    }
+    let mut list = list();
+    let entry = list.iter_mut().find(|e| e.thread == thread)?;
+    let due = entry.parked.as_ref()?.due?;
+    if due != level() {
+        return None;
+    }
+    let parked = entry.parked.take()?;
+    recount(&mut list);
+    Some((parked.registers, parked.reported))
 }
 
 /// Thread `thread` has ended: its count and registers go (a later thread
@@ -255,14 +321,37 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_stopped_in_a_call_cannot_have_its_registers_set() {
+    fn registers_set_in_a_call_wait_for_the_call_to_end_at_its_depth() {
+        // ctx1108.c round 1570: a thread asleep in a wait whose PC is
+        // moved finishes the wait first ("early 0 landed 1").
         let t = 0x6420_0004;
         suspend(t);
         park(t, FullRegisters { rip: 0x40_1000, ..FullRegisters::default() }, true);
         assert!(parked(t).unwrap().in_call);
-        assert!(!set_parked(t, FullRegisters::default()));
+        reshape(t, |r| r.rip = 0xFFF0_800A);
+        reshape(t, |r| r.rip = 1);
+        assert_eq!(parked(t).unwrap().registers.rip, 0xFFF0_800A, "shaped once");
+        assert!(set_parked(t, FullRegisters { rip: 0x50_0000, ..FullRegisters::default() }));
         resume(t);
+        // Resumed, still waiting: going on in a callback leaves them.
         assert_eq!(unpark(t), None);
+        assert_eq!(take_landing(t, || 0), None, "the wait has not ended");
+        call_ends(t, || 1);
+        assert_eq!(take_landing(t, || 2), None, "a call made in a callback of the wait");
+        let (set, reported) = take_landing(t, || 1).unwrap();
+        assert_eq!((set.rip, reported.rip), (0x50_0000, 0xFFF0_800A));
+        assert_eq!(parked(t), None);
+    }
+
+    #[test]
+    fn registers_of_a_call_left_unchanged_go_as_it_ends() {
+        let t = 0x6420_0008;
+        suspend(t);
+        park(t, FullRegisters { rip: 0x40_1000, ..FullRegisters::default() }, true);
+        resume(t);
+        call_ends(t, || 0);
+        assert_eq!(parked(t), None);
+        assert_eq!(take_landing(t, || 0), None);
     }
 
     #[test]

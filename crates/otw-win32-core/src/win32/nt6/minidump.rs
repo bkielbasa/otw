@@ -709,7 +709,7 @@ fn own_thread_ids(ctx: &ApiContext, current: u32) -> Vec<u32> {
 /// The running thread's registers at its call (to be moved to where it
 /// returns): a 32-bit thread's from `registers` (the CPU back ends give
 /// `full_registers` for 64-bit processes).
-fn current_registers(memory: &mut dyn GuestMemory, x64: bool, arm64: bool) -> Option<FullRegisters> {
+pub fn current_registers(memory: &mut dyn GuestMemory, x64: bool, arm64: bool) -> Option<FullRegisters> {
     if x64 || arm64 {
         return memory.full_registers();
     }

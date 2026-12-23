@@ -650,6 +650,9 @@ impl SystemCalls for ApiContext {
         // out (#314).
         if let Some(outcome) = &outcome {
             apc::deliver(self, memory, outcome);
+            // Moved by SetThreadContext while it waited in the call: it
+            // goes on there now (#1570).
+            sync::asleep::land(self, memory, outcome);
         }
         if let Some(thread) = own {
             let mut shared = self.shared.borrow_mut();

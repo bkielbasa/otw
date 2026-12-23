@@ -286,11 +286,18 @@ pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     }
     let pid = ctx.shared.borrow().pid;
     let last_error = ctx.shared.borrow().last_error;
+    let me = memory.current_thread();
+    // (The first thread not yet run answers from its initial context.)
+    let me = if ctx.shared.borrow().sync.first_start.as_ref().is_some_and(|s| s.thread == me) { 0 } else { me };
+    // (Its own registers it gives once it has stopped, in its wait or
+    // held at its call's return: not at the start of a call, where it has
+    // not yet, #1570. Another of its threads, or it then, answers.)
+    let later = |request: &Request| matches!(request, Request::Context { id, .. } | Request::SetContext { id, .. } if *id == me && crate::kernel::suspend::parked(me).is_none());
     let mut served = false;
     loop {
         let next = {
             let mut board = board();
-            let next = board.channels.get_mut(&pid).and_then(|c| (!c.requests.is_empty()).then(|| c.requests.remove(0)));
+            let next = board.channels.get_mut(&pid).and_then(|c| c.requests.iter().position(|(_, r)| !later(r)).map(|at| c.requests.remove(at)));
             if next.is_some() {
                 WAITING.fetch_sub(1, Ordering::Relaxed);
             }

@@ -167,17 +167,14 @@ pub fn registers_here(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -
 /// SetThreadContext of thread `id` here, for another process
 /// (`Request::SetContext`): `change` makes its registers from those it
 /// has. The first thread not yet run starts from them; a thread stopped
-/// in its own code goes on from them. False for one stopped in a call (a
-/// wait), as in its own process.
+/// in its own code goes on from them; one stopped in a wait finishes it
+/// first (#1570), as in its own process.
 pub fn set_registers_here(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, change: impl FnOnce(&mut FullRegisters)) -> bool {
     if let Some(start) = ctx.shared.borrow_mut().sync.first_start.as_mut().filter(|s| s.thread == id) {
         change(&mut start.current);
         return true;
     }
     if let Some(parked) = crate::kernel::suspend::parked(id) {
-        if parked.in_call {
-            return false;
-        }
         let mut registers = parked.registers;
         change(&mut registers);
         return crate::kernel::suspend::set_parked(id, registers);

@@ -74,6 +74,21 @@ pub fn export_stub_for(machine: u16, name: &str, index: u32, thunk: u32) -> Vec<
     code
 }
 
+/// Where in NTDLL's image the system call stub of `name` (an `Nt…`
+/// export) has its `ret`, just past its `syscall` (x64; a 32-bit
+/// process's `call edx`), and its service number: where a thread waiting
+/// in it is (#1570). None before the exports are written, for a name not
+/// exported, and in an ARM64 process (whose stubs jump to the thunk).
+pub fn service_stub_return(ctx: &ApiContext, name: &str) -> Option<(u32, u32)> {
+    let shared = ctx.shared.borrow();
+    if shared.arm64 {
+        return None;
+    }
+    let index = shared.nt.services.iter().position(|&n| n == name)? as u32;
+    let (stride, ret) = if shared.x64 { (STUB_SIZE, 0x0A) } else { (STUB_SIZE32, 0x0C) };
+    Some((crate::kernel::memory::NTDLL_HANDLE + 0x8000 + index * stride + ret, index))
+}
+
 /// The thunk a `syscall` with service number `service` goes to: that
 /// export's function, called as a system service (so that what OTW does
 /// on a sandbox's behalf does not call the sandbox's interception again).
