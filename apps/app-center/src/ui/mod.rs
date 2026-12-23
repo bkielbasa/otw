@@ -9,6 +9,7 @@ pub mod geom;
 pub mod installed;
 pub mod layout;
 pub mod scroll;
+pub mod shape;
 pub mod text_input;
 pub mod theme;
 pub mod updates;

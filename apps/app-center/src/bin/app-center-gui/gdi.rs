@@ -4,15 +4,18 @@
 //! `app_center::ui::format`, so DrawText's fancier flags are not needed.
 
 use app_center::ui::geom::Rect;
+use app_center::ui::shape;
 use app_center::ui::theme::{self, Font};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use windows_sys::Win32::Foundation::{RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, Ellipse, FillRect, GetStockObject,
-    GetTextExtentPoint32W, GetTextMetricsW, RoundRect, SelectObject, SetBkMode, SetTextColor,
-    TextOutW, CLEARTYPE_QUALITY, DEFAULT_CHARSET, HDC, HFONT, HGDIOBJ, NULL_BRUSH, NULL_PEN,
-    PS_SOLID, TEXTMETRICW, TRANSPARENT,
+    AlphaBlend, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreatePen, CreateSolidBrush,
+    DeleteDC, DeleteObject, Ellipse, FillRect, GetStockObject, GetTextExtentPoint32W,
+    GetTextMetricsW, RoundRect, SelectObject, SetBkMode, SetTextColor, TextOutW, AC_SRC_ALPHA,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CLEARTYPE_QUALITY, DEFAULT_CHARSET,
+    DIB_RGB_COLORS, HBITMAP, HDC, HFONT, HGDIOBJ, NULL_BRUSH, NULL_PEN, PS_SOLID, TEXTMETRICW,
+    TRANSPARENT,
 };
 
 /// The fonts of [`Font`], created once.
@@ -68,6 +71,78 @@ impl Drop for Fonts {
             unsafe {
                 DeleteObject(*h);
             }
+        }
+    }
+}
+
+/// A smoothed disc in one colour (`shape::disc_coverage`), a premultiplied
+/// 32-bit DIB selected into a memory DC, for AlphaBlend.
+struct Disc {
+    dc: HDC,
+    bitmap: HBITMAP,
+    old: HGDIOBJ,
+}
+
+impl Disc {
+    fn new(target: HDC, diameter: i32, color: u32) -> Option<Disc> {
+        if diameter <= 0 {
+            return None;
+        }
+        // SAFETY: a memory DC and a DIB section of diameter x diameter
+        // 32-bit pixels, written within its size, kept and freed by Disc.
+        unsafe {
+            let dc = CreateCompatibleDC(target);
+            if dc == 0 {
+                return None;
+            }
+            let mut info: BITMAPINFO = std::mem::zeroed();
+            info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = diameter;
+            info.bmiHeader.biHeight = -diameter;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, 0, 0);
+            if bitmap == 0 || bits.is_null() {
+                if bitmap != 0 {
+                    DeleteObject(bitmap);
+                }
+                DeleteDC(dc);
+                return None;
+            }
+            let count = (diameter * diameter) as usize;
+            let pixels = std::slice::from_raw_parts_mut(bits as *mut u32, count);
+            for (p, a) in pixels.iter_mut().zip(shape::disc_coverage(diameter)) {
+                *p = shape::premultiplied(color, a);
+            }
+            let old = SelectObject(dc, bitmap);
+            Some(Disc { dc, bitmap, old })
+        }
+    }
+
+    /// The `size` x `size` part of the disc from (`sx`, `sy`) blended
+    /// onto `target` at (`x`, `y`).
+    fn blend(&self, target: HDC, x: i32, y: i32, sx: i32, sy: i32, size: i32) {
+        let how = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        // SAFETY: both DCs are valid; the source part lies in the disc.
+        unsafe {
+            AlphaBlend(target, x, y, size, size, self.dc, sx, sy, size, size, how);
+        }
+    }
+}
+
+impl Drop for Disc {
+    fn drop(&mut self) {
+        // SAFETY: undoes what Disc::new did.
+        unsafe {
+            SelectObject(self.dc, self.old);
+            DeleteObject(self.bitmap);
+            DeleteDC(self.dc);
         }
     }
 }
@@ -135,11 +210,56 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// A filled rounded rectangle, optionally with a 1-pixel border.
+    /// A filled rounded rectangle, optionally with a 1-pixel border, its
+    /// corners smoothed (#1756): the border's shape, then the fill's a
+    /// pixel inside it.
     pub fn round_rect(&self, r: Rect, radius: i32, fill: u32, border: Option<u32>) {
         if r.is_empty() {
             return;
         }
+        let drawn = match border {
+            Some(c) => {
+                self.smooth_round_rect(r, radius, c)
+                    && self.smooth_round_rect(
+                        Rect::new(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1),
+                        radius - 1,
+                        fill,
+                    )
+            }
+            None => self.smooth_round_rect(r, radius, fill),
+        };
+        if !drawn {
+            self.hard_round_rect(r, radius, fill, border);
+        }
+    }
+
+    /// `r` filled in `color` with corners of `radius`: the straight parts
+    /// by FillRect, the corners the quarters of a smoothed disc. False:
+    /// the disc could not be made.
+    fn smooth_round_rect(&self, r: Rect, radius: i32, color: u32) -> bool {
+        if r.is_empty() {
+            return true;
+        }
+        let rad = radius.min(r.width() / 2).min(r.height() / 2);
+        if rad <= 0 {
+            self.fill(r, color);
+            return true;
+        }
+        let Some(disc) = Disc::new(self.dc, rad * 2, color) else {
+            return false;
+        };
+        self.fill(Rect::new(r.left, r.top + rad, r.right, r.bottom - rad), color);
+        self.fill(Rect::new(r.left + rad, r.top, r.right - rad, r.top + rad), color);
+        self.fill(Rect::new(r.left + rad, r.bottom - rad, r.right - rad, r.bottom), color);
+        disc.blend(self.dc, r.left, r.top, 0, 0, rad);
+        disc.blend(self.dc, r.right - rad, r.top, rad, 0, rad);
+        disc.blend(self.dc, r.left, r.bottom - rad, 0, rad, rad);
+        disc.blend(self.dc, r.right - rad, r.bottom - rad, rad, rad, rad);
+        true
+    }
+
+    /// GDI's own RoundRect, stair-stepped corners and all.
+    fn hard_round_rect(&self, r: Rect, radius: i32, fill: u32, border: Option<u32>) {
         // SAFETY: pen and brush are created, selected, restored and deleted
         // here.
         unsafe {
@@ -178,6 +298,13 @@ impl<'a> Painter<'a> {
     }
 
     pub fn ellipse(&self, r: Rect, fill: u32) {
+        // A round dot: the smoothed disc (#1756).
+        if r.width() == r.height() && r.width() > 0 {
+            if let Some(disc) = Disc::new(self.dc, r.width(), fill) {
+                disc.blend(self.dc, r.left, r.top, 0, 0, r.width());
+                return;
+            }
+        }
         // SAFETY: as in round_rect.
         unsafe {
             let brush = CreateSolidBrush(fill);
