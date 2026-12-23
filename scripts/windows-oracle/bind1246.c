@@ -1647,8 +1647,13 @@ static void ex1531(void)
     printf("ex-end\n");
 }
 
-int main(void)
+static void sock1529(void);
+static int sock_child(void);
+
+int main(int argc, char **argv)
 {
+    if (argc > 1)
+        return sock_child();
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("ptr=%u\n", (unsigned)sizeof(void *));
     g_main = GetCurrentThreadId();
@@ -1659,5 +1664,561 @@ int main(void)
     printf("calls=%ld\n", g_calls);
     iocp1517();
     ex1531();
+    sock1529();
     return 0;
+}
+
+/* Round sock1529 (#1529): a socket as a file handle. ReadFile and
+ * WriteFile of a loopback TCP pair's accepted socket (overlapped, as
+ * accept makes it) without an OVERLAPPED (data there, data to come, a
+ * short read, the peer's shutdown, a reset), with one (an event, no port),
+ * of a non-blocking socket, and of a socket made without
+ * WSA_FLAG_OVERLAPPED; GetFileType, Get/SetHandleInformation,
+ * FlushFileBuffers, GetFileSize(Ex), SetFilePointer, WaitForSingleObject,
+ * NtQueryObject; DuplicateHandle in the process (the copy used, either
+ * closed), CloseHandle beside closesocket; a child given the socket as
+ * its standard input and output with bInheritHandles.
+ *
+ * Lines "sock-CASE ret= gle= n= got= waited=" (waited=1: the call took
+ * 150 ms or more), with an OVERLAPPED " internal= high= event=". Data
+ * "to come" is sent by a thread 300 ms after the call starts. */
+static char g_rbuf[64];
+static struct {
+    SOCKET s;
+    const char *text;
+} g_later;
+
+static DWORD WINAPI later_main(LPVOID unused)
+{
+    (void)unused;
+    Sleep(300);
+    if (g_later.text)
+        send(g_later.s, g_later.text, (int)strlen(g_later.text), 0);
+    else
+        shutdown(g_later.s, SD_SEND);
+    return 0;
+}
+
+/* `text` sent to `s` (NULL: its sending shut down) 300 ms from now. */
+static HANDLE later(SOCKET s, const char *text)
+{
+    g_later.s = s;
+    g_later.text = text;
+    return CreateThread(NULL, 0, later_main, NULL, 0, NULL);
+}
+
+static void joined(HANDLE t)
+{
+    WaitForSingleObject(t, 5000);
+    CloseHandle(t);
+}
+
+static DWORD WINAPI watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(120000);
+    printf("sock-watchdog\n");
+    ExitProcess(3);
+    return 0;
+}
+
+static void ov_tail(OVERLAPPED *ov)
+{
+    if (ov)
+        printf(" internal=0x%llx high=%llu event=%lu", (unsigned long long)ov->Internal, (unsigned long long)ov->InternalHigh,
+               ov->hEvent ? WaitForSingleObject(ov->hEvent, 0) : 999);
+    printf("\n");
+}
+
+static void rf(const char *label, SOCKET s, DWORD len, OVERLAPPED *ov)
+{
+    DWORD n = 0xdead, t = GetTickCount(), e;
+    BOOL ret;
+    memset(g_rbuf, 0, sizeof g_rbuf);
+    SetLastError(0xbeef);
+    ret = ReadFile((HANDLE)s, g_rbuf, len, &n, ov);
+    e = GetLastError();
+    printf("sock-%s ret=%d gle=%lu n=%lu got=%s waited=%d", label, ret, e, n, ret ? g_rbuf : "", GetTickCount() - t >= 150);
+    ov_tail(ov);
+}
+
+static void wf(const char *label, SOCKET s, const char *text, OVERLAPPED *ov)
+{
+    DWORD n = 0xdead, e;
+    BOOL ret;
+    SetLastError(0xbeef);
+    ret = WriteFile((HANDLE)s, text, (DWORD)strlen(text), &n, ov);
+    e = GetLastError();
+    printf("sock-%s ret=%d gle=%lu n=%lu", label, ret, e, n);
+    ov_tail(ov);
+}
+
+/* What the peer `c` receives within a second. */
+static void peer(const char *label, SOCKET c)
+{
+    char b[128];
+    int r;
+    DWORD ms = 1000;
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
+    memset(b, 0, sizeof b);
+    r = recv(c, b, sizeof b - 1, 0);
+    printf("sock-%s ret=%d gle=%d got=%s\n", label, r, r < 0 ? WSAGetLastError() : 0, r > 0 ? b : "");
+}
+
+static void result(const char *label, SOCKET s, OVERLAPPED *ov)
+{
+    DWORD n = 0xdead;
+    BOOL ret;
+    SetLastError(0xbeef);
+    ret = GetOverlappedResult((HANDLE)s, ov, &n, FALSE);
+    printf("sock-%s ret=%d gle=%lu n=%lu got=%s", label, ret, ret ? 0 : GetLastError(), n, ret ? g_rbuf : "");
+    ov_tail(ov);
+}
+
+static void handle_calls(const char *label, SOCKET s)
+{
+    DWORD type, e, flags = 0xdead, high = 0xdead, low;
+    BOOL ret;
+    LARGE_INTEGER size;
+    SetLastError(0xbeef);
+    type = GetFileType((HANDLE)s);
+    e = GetLastError();
+    ret = GetHandleInformation((HANDLE)s, &flags);
+    printf("sock-%s type=%lu gle=%lu info=%d flags=%lu\n", label, type, e, ret, flags);
+    SetLastError(0xbeef);
+    ret = FlushFileBuffers((HANDLE)s);
+    printf("sock-%s-flush ret=%d gle=%lu\n", label, ret, GetLastError());
+    SetLastError(0xbeef);
+    low = GetFileSize((HANDLE)s, &high);
+    printf("sock-%s-size ret=0x%lx gle=%lu high=0x%lx", label, low, GetLastError(), high);
+    size.QuadPart = 0x1234;
+    SetLastError(0xbeef);
+    ret = GetFileSizeEx((HANDLE)s, &size);
+    printf(" ex=%d gle=%lu size=0x%llx\n", ret, GetLastError(), (unsigned long long)size.QuadPart);
+    SetLastError(0xbeef);
+    low = SetFilePointer((HANDLE)s, 0, NULL, FILE_CURRENT);
+    printf("sock-%s-seek ret=0x%lx gle=%lu\n", label, low, GetLastError());
+}
+
+typedef LONG(WINAPI *query_object_t)(HANDLE, int, PVOID, ULONG, PULONG);
+
+static void object(SOCKET s)
+{
+    query_object_t query = (query_object_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryObject");
+    union {
+        char raw[1024];
+        struct {
+            USHORT Length, MaximumLength;
+            PWSTR Buffer;
+        } name;
+    } info;
+    ULONG got = 0;
+    LONG status;
+    int k;
+    for (k = 1; k <= 2; k++) {
+        memset(&info, 0, sizeof info);
+        status = query((HANDLE)s, k, &info, sizeof info, &got);
+        printf("sock-object-%s status=0x%lx name=%.*ls\n", k == 1 ? "name" : "type", (unsigned long)status,
+               status ? 0 : info.name.Length / 2, info.name.Buffer ? info.name.Buffer : L"");
+    }
+}
+
+/* The child (`bind1246 sock-child`): its standard input and output are
+ * its parent's socket; it says what it saw on it. */
+static int sock_child(void)
+{
+    WSADATA w;
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE), out = GetStdHandle(STD_OUTPUT_HANDLE);
+    char buf[16], line[160];
+    DWORD n = 0, type, written, flags = 0xdead;
+    BOOL r;
+    int s;
+    WSAStartup(MAKEWORD(2, 2), &w);
+    type = GetFileType(in);
+    GetHandleInformation(in, &flags);
+    memset(buf, 0, sizeof buf);
+    r = ReadFile(in, buf, 2, &n, NULL);
+    s = send((SOCKET)in, "sd", 2, 0);
+    sprintf(line, "type=%lu flags=%lu read=%d:%s send=%d gle=%d same=%d|", type, flags, r, r ? buf : "", s,
+            s < 0 ? WSAGetLastError() : 0, in == out);
+    WriteFile(out, line, (DWORD)strlen(line), &written, NULL);
+    return 0;
+}
+
+/* A socket made without WSA_FLAG_OVERLAPPED (`s`) and its accepted peer. */
+static void sync_pair(SOCKET *s, SOCKET *p)
+{
+    struct sockaddr_in sa;
+    int len = sizeof sa;
+    getsockname(g_listener, (struct sockaddr *)&sa, &len);
+    *s = WSASocketA(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, 0);
+    connect(*s, (struct sockaddr *)&sa, sizeof sa);
+    *p = accept(g_listener, NULL, NULL);
+}
+
+/* What the peer `p` received until a '|' or a second went by. */
+static void child_line(const char *label, SOCKET p, BOOL ret)
+{
+    char got[256];
+    int len = 0, r;
+    DWORD ms = 1000;
+    memset(got, 0, sizeof got);
+    setsockopt(p, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
+    while (len < (int)sizeof got - 1 && !strchr(got, '|')) {
+        r = recv(p, got + len, (int)sizeof got - 1 - len, 0);
+        if (r <= 0)
+            break;
+        len += r;
+    }
+    printf("sock-%s ret=%d got=%s\n", label, ret, got);
+}
+
+/* Round sock1529, part two: the socket made without WSA_FLAG_OVERLAPPED,
+ * whose ReadFile and WriteFile wait (part one: an overlapped socket's
+ * fail without an OVERLAPPED). */
+static void sock1529b(void)
+{
+    SOCKET s, p;
+    OVERLAPPED ov;
+    HANDLE ev = CreateEventA(NULL, TRUE, FALSE, NULL), t;
+    u_long one = 1, zero = 0;
+    char b[64], path[MAX_PATH], cmd[MAX_PATH + 32];
+    BOOL ret;
+    int r;
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+
+    sync_pair(&s, &p);
+    printf("sock-sync-wait-fresh ret=%lu\n", WaitForSingleObject((HANDLE)s, 0));
+    t = later(p, "lw");
+    rf("sync-read-wait", s, sizeof g_rbuf, NULL);
+    joined(t);
+    printf("sock-sync-wait-after-read ret=%lu\n", WaitForSingleObject((HANDLE)s, 0));
+    send(p, "abcdef", 6, 0);
+    Sleep(100);
+    rf("sync-read-short", s, 4, NULL);
+    rf("sync-read-rest", s, sizeof g_rbuf, NULL);
+    send(p, "z", 1, 0);
+    Sleep(100);
+    rf("sync-read-zero", s, 0, NULL);
+    rf("sync-read-after-zero", s, sizeof g_rbuf, NULL);
+    wf("sync-write", s, "wy", NULL);
+    peer("sync-write-peer", p);
+    wf("sync-write-zero", s, "", NULL);
+    ioctlsocket(s, FIONBIO, &one);
+    t = later(p, "x");
+    rf("sync-nb-read", s, sizeof g_rbuf, NULL);
+    joined(t);
+    Sleep(100);
+    while (recv(s, b, sizeof b, 0) > 0)
+        ;
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    t = later(p, "y");
+    rf("sync-nb-ov-read", s, sizeof g_rbuf, &ov);
+    joined(t);
+    Sleep(100);
+    while (recv(s, b, sizeof b, 0) > 0)
+        ;
+    wf("sync-nb-write", s, "nv", NULL);
+    peer("sync-nb-write-peer", p);
+    ioctlsocket(s, FIONBIO, &zero);
+    t = later(p, NULL);
+    rf("sync-read-graceful", s, sizeof g_rbuf, NULL);
+    joined(t);
+    rf("sync-read-after-graceful", s, sizeof g_rbuf, NULL);
+    wf("sync-write-after-graceful", s, "g", NULL);
+    peer("sync-write-after-graceful-peer", p);
+    closesocket(s);
+    closesocket(p);
+
+    sync_pair(&s, &p);
+    reset_socket(p);
+    Sleep(100);
+    rf("sync-read-reset", s, sizeof g_rbuf, NULL);
+    rf("sync-read-after-reset", s, sizeof g_rbuf, NULL);
+    wf("sync-write-after-reset", s, "r", NULL);
+    closesocket(s);
+
+    /* CloseHandle of a socket with nothing unread; closesocket after it,
+     * twice. */
+    sync_pair(&s, &p);
+    SetLastError(0xbeef);
+    ret = CloseHandle((HANDLE)s);
+    printf("sock-sync-closehandle ret=%d gle=%lu\n", ret, GetLastError());
+    peer("sync-closehandle-peer", p);
+    r = closesocket(s);
+    printf("sock-sync-closesocket-after ret=%d gle=%d", r, r ? WSAGetLastError() : 0);
+    r = closesocket(s);
+    printf(" again=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    closesocket(p);
+
+    /* A child given it as its standard input and output. */
+    sync_pair(&s, &p);
+    GetModuleFileNameA(NULL, path, MAX_PATH);
+    sprintf(cmd, "\"%s\" sock-child", path);
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = si.hStdOutput = (HANDLE)s;
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    send(p, "in", 2, 0);
+    ret = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    if (ret) {
+        WaitForSingleObject(pi.hProcess, 10000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+    child_line("sync-child", p, ret);
+    closesocket(s);
+    closesocket(p);
+}
+
+static void sock1529(void)
+{
+    SOCKET a, c, s, p, d;
+    OVERLAPPED ov;
+    HANDLE ev = CreateEventA(NULL, TRUE, FALSE, NULL), t, dup;
+    u_long one = 1, zero = 0;
+    BOOL ret;
+    int r, len;
+    DWORD flags;
+    char b[64], path[MAX_PATH], cmd[MAX_PATH + 32], got[256];
+    struct sockaddr_in sa, sb;
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+
+    CloseHandle(CreateThread(NULL, 0, watchdog, NULL, 0, NULL));
+
+    /* The handle calls, of an accepted socket, one WSASocket made with
+     * WSA_FLAG_OVERLAPPED, one without, one with
+     * WSA_FLAG_NO_HANDLE_INHERIT, and the listener. */
+    pair(&a, &c, 0);
+    handle_calls("accepted", a);
+    handle_calls("made", c);
+    s = WSASocketA(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, 0);
+    handle_calls("sync", s);
+    closesocket(s);
+    s = WSASocketA(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, WSA_FLAG_OVERLAPPED | 0x80);
+    handle_calls("noinherit", s);
+    closesocket(s);
+    handle_calls("listener", g_listener);
+    printf("sock-set-info ret=%d", SetHandleInformation((HANDLE)a, HANDLE_FLAG_INHERIT, 0));
+    flags = 0xdead;
+    GetHandleInformation((HANDLE)a, &flags);
+    printf(" flags=%lu", flags);
+    SetHandleInformation((HANDLE)a, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    flags = 0xdead;
+    GetHandleInformation((HANDLE)a, &flags);
+    printf(" back=%lu\n", flags);
+    object(a);
+    printf("sock-wait-fresh ret=%lu\n", WaitForSingleObject((HANDLE)a, 0));
+
+    /* Without an OVERLAPPED. */
+    send(c, "abc", 3, 0);
+    Sleep(100);
+    rf("read-ready", a, sizeof g_rbuf, NULL);
+    t = later(c, "late");
+    rf("read-wait", a, sizeof g_rbuf, NULL);
+    joined(t);
+    send(c, "abcdef", 6, 0);
+    Sleep(100);
+    rf("read-short", a, 4, NULL);
+    rf("read-rest", a, sizeof g_rbuf, NULL);
+    send(c, "z", 1, 0);
+    Sleep(100);
+    rf("read-zero", a, 0, NULL);
+    rf("read-after-zero", a, sizeof g_rbuf, NULL);
+    wf("write", a, "wx", NULL);
+    peer("write-peer", c);
+    wf("write-zero", a, "", NULL);
+    printf("sock-wait-after-sync ret=%lu\n", WaitForSingleObject((HANDLE)a, 0));
+
+    /* With an OVERLAPPED and an event, bound to no port. */
+    send(c, "ov", 2, 0);
+    Sleep(100);
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    SetEvent(ev);
+    rf("ov-read-ready", a, sizeof g_rbuf, &ov);
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    rf("ov-read-pending", a, sizeof g_rbuf, &ov);
+    send(c, "pq", 2, 0);
+    Sleep(100);
+    result("ov-read-result", a, &ov);
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    wf("ov-write", a, "ow", &ov);
+    peer("ov-write-peer", c);
+    ZeroMemory(&ov, sizeof ov);
+    rf("ov-read-noevent", a, sizeof g_rbuf, &ov);
+    printf("sock-wait-pending ret=%lu\n", WaitForSingleObject((HANDLE)a, 0));
+    send(c, "w", 1, 0);
+    printf("sock-wait-ended ret=%lu internal=0x%llx\n", WaitForSingleObject((HANDLE)a, 1000), (unsigned long long)ov.Internal);
+    Sleep(100);
+
+    /* Non-blocking (a thread sends 300 ms on, should a call wait). */
+    ioctlsocket(a, FIONBIO, &one);
+    t = later(c, "x");
+    rf("nb-read", a, sizeof g_rbuf, NULL);
+    joined(t);
+    Sleep(100);
+    while (recv(a, b, sizeof b, 0) > 0)
+        ;
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    rf("nb-ov-read", a, sizeof g_rbuf, &ov);
+    send(c, "nb", 2, 0);
+    Sleep(100);
+    result("nb-ov-result", a, &ov);
+    while (recv(a, b, sizeof b, 0) > 0)
+        ;
+    wf("nb-write", a, "nw", NULL);
+    peer("nb-write-peer", c);
+    ioctlsocket(a, FIONBIO, &zero);
+
+    /* The peer's shutdown, then a reset. */
+    t = later(c, NULL);
+    rf("read-graceful", a, sizeof g_rbuf, NULL);
+    joined(t);
+    rf("read-after-graceful", a, sizeof g_rbuf, NULL);
+    wf("write-after-graceful", a, "g", NULL);
+    peer("write-after-graceful-peer", c);
+    closesocket(a);
+    closesocket(c);
+    pair(&a, &c, 0);
+    reset_socket(c);
+    Sleep(100);
+    rf("read-reset", a, sizeof g_rbuf, NULL);
+    rf("read-after-reset", a, sizeof g_rbuf, NULL);
+    wf("write-after-reset", a, "r", NULL);
+    closesocket(a);
+    pair(&a, &c, 0);
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    rf("ov-read-to-reset", a, sizeof g_rbuf, &ov);
+    reset_socket(c);
+    Sleep(100);
+    result("ov-read-reset-result", a, &ov);
+    closesocket(a);
+
+    /* A socket made without WSA_FLAG_OVERLAPPED. */
+    len = sizeof sa;
+    getsockname(g_listener, (struct sockaddr *)&sa, &len);
+    s = WSASocketA(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, 0);
+    connect(s, (struct sockaddr *)&sa, sizeof sa);
+    p = accept(g_listener, NULL, NULL);
+    send(p, "sy", 2, 0);
+    Sleep(100);
+    rf("sync-read", s, sizeof g_rbuf, NULL);
+    send(p, "so", 2, 0);
+    Sleep(100);
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    rf("sync-ov-read-ready", s, sizeof g_rbuf, &ov);
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    t = later(p, "sl");
+    rf("sync-ov-read-wait", s, sizeof g_rbuf, &ov);
+    joined(t);
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = ev;
+    wf("sync-ov-write", s, "sw", &ov);
+    peer("sync-ov-write-peer", p);
+    closesocket(s);
+    closesocket(p);
+
+    /* DuplicateHandle in the process, CloseHandle. */
+    pair(&a, &c, 0);
+    dup = NULL;
+    ret = DuplicateHandle(GetCurrentProcess(), (HANDLE)a, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    d = (SOCKET)dup;
+    flags = 0xdead;
+    GetHandleInformation(dup, &flags);
+    printf("sock-dup ret=%d other=%d type=%lu flags=%lu\n", ret, dup != (HANDLE)a, GetFileType(dup), flags);
+    r = send(d, "dd", 2, 0);
+    printf("sock-dup-send ret=%d gle=%d\n", r, r < 0 ? WSAGetLastError() : 0);
+    peer("dup-send-peer", c);
+    send(c, "dr", 2, 0);
+    Sleep(100);
+    memset(b, 0, sizeof b);
+    r = recv(d, b, sizeof b - 1, 0);
+    printf("sock-dup-recv ret=%d got=%s\n", r, r > 0 ? b : "");
+    len = sizeof sa;
+    r = getsockname(d, (struct sockaddr *)&sa, &len);
+    len = sizeof sb;
+    getsockname(a, (struct sockaddr *)&sb, &len);
+    printf("sock-dup-name ret=%d same=%d\n", r, sa.sin_port == sb.sin_port);
+    send(c, "rf", 2, 0);
+    Sleep(100);
+    rf("dup-readfile", d, sizeof g_rbuf, NULL);
+    printf("sock-dup-closesocket-original ret=%d\n", closesocket(a));
+    r = send(d, "da", 2, 0);
+    printf("sock-dup-after-original ret=%d gle=%d\n", r, r < 0 ? WSAGetLastError() : 0);
+    peer("dup-after-original-peer", c);
+    r = send(a, "x", 1, 0);
+    printf("sock-original-after-close ret=%d gle=%d\n", r, r < 0 ? WSAGetLastError() : 0);
+    SetLastError(0xbeef);
+    ret = CloseHandle(dup);
+    printf("sock-dup-closehandle ret=%d gle=%lu\n", ret, GetLastError());
+    r = send(d, "x", 1, 0);
+    printf("sock-after-closehandle ret=%d gle=%d\n", r, r < 0 ? WSAGetLastError() : 0);
+    peer("closehandle-peer", c);
+    r = closesocket(d);
+    printf("sock-closesocket-after-closehandle ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    closesocket(c);
+    pair(&a, &c, 0);
+    closesocket(a);
+    SetLastError(0xbeef);
+    ret = CloseHandle((HANDLE)a);
+    printf("sock-closehandle-after-closesocket ret=%d gle=%lu\n", ret, ret ? 0 : GetLastError());
+    closesocket(c);
+    /* A copy that is inherited; then the original closed by CloseHandle
+     * while the copy stays. */
+    pair(&a, &c, 0);
+    dup = NULL;
+    ret = DuplicateHandle(GetCurrentProcess(), (HANDLE)a, GetCurrentProcess(), &dup, 0, TRUE, DUPLICATE_SAME_ACCESS);
+    flags = 0xdead;
+    GetHandleInformation(dup, &flags);
+    printf("sock-dup-inherit ret=%d flags=%lu\n", ret, flags);
+    printf("sock-closehandle-original ret=%d\n", CloseHandle((HANDLE)a));
+    r = send((SOCKET)dup, "ci", 2, 0);
+    printf("sock-dup-after-closehandle ret=%d gle=%d\n", r, r < 0 ? WSAGetLastError() : 0);
+    peer("dup-after-closehandle-peer", c);
+    closesocket((SOCKET)dup);
+    peer("dup-closed-peer", c);
+    closesocket(c);
+
+    /* A child given the socket as its standard input and output. */
+    pair(&a, &c, 0);
+    GetModuleFileNameA(NULL, path, MAX_PATH);
+    sprintf(cmd, "\"%s\" sock-child", path);
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = si.hStdOutput = (HANDLE)a;
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    send(c, "in", 2, 0);
+    ret = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    if (ret) {
+        WaitForSingleObject(pi.hProcess, 10000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+    memset(got, 0, sizeof got);
+    len = 0;
+    flags = 1000;
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, (char *)&flags, sizeof flags);
+    while (len < (int)sizeof got - 1 && !strchr(got, '|')) {
+        r = recv(c, got + len, (int)sizeof got - 1 - len, 0);
+        if (r <= 0)
+            break;
+        len += r;
+    }
+    printf("sock-child ret=%d got=%s\n", ret, got);
+    closesocket(a);
+    closesocket(c);
+    sock1529b();
+    printf("sock-done\n");
 }

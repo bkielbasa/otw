@@ -309,6 +309,14 @@ pub trait Dll: Sync {
     fn io_pending(&self, _ctx: &ApiContext, _handle: u32, _overlapped: u32) -> bool {
         false
     }
+
+    /// KERNEL32's `name` ([`handle_call`]'s) of a handle of the leaf's
+    /// that stands in for its own object (a socket used as a file:
+    /// ReadFile, WriteFile, GetFileType, CloseHandle, DuplicateHandle,
+    /// #1529): its outcome, the last error set. `None`: not the leaf's.
+    fn handle_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u64]) -> Option<ApiOutcome> {
+        None
+    }
 }
 
 static DLLS: OnceLock<Vec<&'static dyn Dll>> = OnceLock::new();
@@ -353,6 +361,33 @@ pub fn cancel_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, ov
 /// Whether a leaf has `handle`'s I/O of `overlapped` under way.
 pub fn io_pending(ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
     dlls().iter().any(|leaf| leaf.io_pending(ctx, handle, overlapped))
+}
+
+/// KERNEL32's handle calls a leaf's stand-in may answer, and the place
+/// of their handle (DuplicateHandle's only from this process).
+fn stand_in_arg(name: &str, args: &[u64]) -> Option<usize> {
+    match name {
+        "ReadFile" | "WriteFile" | "GetFileType" | "CloseHandle" | "FlushFileBuffers" | "GetFileSize" | "GetFileSizeEx" | "SetFilePointer" | "SetFilePointerEx"
+        | "GetHandleInformation" | "SetHandleInformation" => Some(0),
+        "DuplicateHandle" if args.first().is_some_and(|&process| process as u32 == u32::MAX) => Some(1),
+        _ => None,
+    }
+}
+
+/// Whether KERNEL32's `name` is a handle call of a stand-in
+/// (`SharedState::stand_ins`), one a leaf may answer ([`handle_call`]);
+/// false at once for every other handle (a file's, a pipe's: one look in
+/// the stand-ins).
+pub fn is_stand_in_call(ctx: &ApiContext, name: &str, args: &[u64]) -> bool {
+    stand_in_arg(name, args)
+        .and_then(|at| args.get(at))
+        .is_some_and(|&handle| handle <= u64::from(u32::MAX) && ctx.shared.borrow().stand_ins.contains_key(&(handle as u32)))
+}
+
+/// [`Dll::handle_call`] of the leaf whose stand-in the call's handle is
+/// ([`is_stand_in_call`] first).
+pub fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.handle_call(ctx, memory, name, args))
 }
 
 /// The first leaf's answer at [`Dll::wide32_arg_count`].

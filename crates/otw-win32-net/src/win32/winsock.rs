@@ -533,6 +533,8 @@ pub fn dispatch(
     if args.len() < count {
         return None;
     }
+    let own = match file_handle::enter(ctx, memory, name, args, count) { Ok(own) => own, Err(outcome) => return Some(outcome) };
+    let args = own.as_deref().unwrap_or(args); // (a copy of a socket is the socket, #1529)
     // A name lookup waits for the name servers: asked here, without the
     // process's lock (#90), and the call below finds the answer kept.
     if let Some(host) = looked_up(memory, name, args) {
@@ -558,7 +560,7 @@ pub fn dispatch(
         return Some(connect_waiting(ctx, memory, args, count, outcome));
     }
     let outcome = dispatch_once(ctx, memory, name, args, count);
-    (name == "closesocket").then(|| overlapped::closed(ctx, memory, args[0])); // (its receives, port, value: #1517, #1466)
+    file_handle::after(ctx, memory, name, args, outcome.as_ref()); // (closesocket's receives, port, value: #1517, #1466)
     outcome
 }
 
@@ -1774,11 +1776,15 @@ impl crate::win32::dlls::Dll for Network {
     }
 
     fn io_pending(&self, ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
-        overlapped::pending(ctx, handle, overlapped)
+        overlapped::pending(ctx, file_handle::socket_of(ctx, handle), overlapped)
     }
 
     fn cancel_io(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> Option<bool> {
-        overlapped::cancel(ctx, memory, handle, overlapped)
+        overlapped::cancel(ctx, memory, file_handle::socket_of(ctx, handle), overlapped)
+    }
+
+    fn handle_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+        file_handle::call(ctx, memory, name, args) // (a socket used as a file, #1529)
     }
 
     fn overlapped_handle(&self, ctx: &ApiContext, handle: u32) -> Option<bool> {
@@ -1794,6 +1800,7 @@ impl crate::win32::dlls::Dll for Network {
         shared.ext.reset::<WinSockState>();
         shared.ext.reset::<overlapped::Receives>();
         shared.ext.reset::<ex::Ex>();
+        shared.ext.reset::<file_handle::Handles>();
         shared.ext.reset::<crate::win32::nt6::net::AddrWaits>();
         shared.ext.reset::<crate::win32::nt6::winhttp_requests::Handles>();
     }
@@ -1804,6 +1811,7 @@ impl crate::win32::dlls::Dll for Network {
     }
 }
 
+mod file_handle;
 mod overlapped;
 pub(crate) mod ex;
 

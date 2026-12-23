@@ -421,6 +421,22 @@ impl ApiContext {
             }
             return Some(ApiOutcome::new(value, count));
         }
+        // A leaf's stand-in used as a file (a socket's ReadFile, WriteFile,
+        // GetFileType, CloseHandle, DuplicateHandle, #1529), its last error
+        // in the TEB of a 64-bit thread.
+        if let Some(text) = name.as_str().filter(|text| dlls::registry::is_stand_in_call(self, text, args.all_wide())) {
+            if args.x64() {
+                let own = memory.read_u32(memory.current_tib() + native::TEB_LAST_ERROR).unwrap_or(0);
+                self.shared.borrow_mut().last_error = own;
+            }
+            if let Some(outcome) = dlls::registry::handle_call(self, memory, text, args.all_wide()) {
+                if args.x64() {
+                    let error = self.shared.borrow().last_error;
+                    let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
+                }
+                return Some(outcome);
+            }
+        }
         // A stand-in closed is no handle from now on (#1383).
         if matches!(name.as_str(), Some("CloseHandle" | "NtClose")) {
             if let Some(handle) = u32::try_from(args.wide(0)).ok() {

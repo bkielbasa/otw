@@ -95,3 +95,111 @@ iocp-pool-after-reset ret=0 gle=10054 cb none
 iocp-pool-bind3 ret=1 gle=0
 iocp-pool-closed-pending ret=0 gle=997 cb err=0xc0000241 bytes=0 ov=same pool=1 internal=0xc0000241
 iocp-calls=25
+sock-accepted type=3 gle=48879 info=1 flags=1
+sock-accepted-flush ret=0 gle=1
+sock-accepted-size ret=0xffffffff gle=1 high=0xdead ex=0 gle=1 size=0x1234
+sock-accepted-seek ret=0xffffffff gle=1
+sock-made type=3 gle=48879 info=1 flags=1
+sock-made-flush ret=0 gle=1
+sock-made-size ret=0xffffffff gle=1 high=0xdead ex=0 gle=1 size=0x1234
+sock-made-seek ret=0xffffffff gle=1
+sock-sync type=3 gle=48879 info=1 flags=1
+sock-sync-flush ret=0 gle=1
+sock-sync-size ret=0xffffffff gle=1 high=0xdead ex=0 gle=1 size=0x1234
+sock-sync-seek ret=0x0 gle=48879
+sock-noinherit type=3 gle=48879 info=1 flags=0
+sock-noinherit-flush ret=0 gle=1
+sock-noinherit-size ret=0xffffffff gle=1 high=0xdead ex=0 gle=1 size=0x1234
+sock-noinherit-seek ret=0xffffffff gle=1
+sock-listener type=3 gle=48879 info=1 flags=1
+sock-listener-flush ret=0 gle=1
+sock-listener-size ret=0xffffffff gle=1 high=0xdead ex=0 gle=1 size=0x1234
+sock-listener-seek ret=0xffffffff gle=1
+sock-set-info ret=1 flags=0 back=1
+sock-object-name status=0x0 name=\Device\Afd
+sock-object-type status=0x0 name=File
+sock-wait-fresh ret=258
+sock-read-ready ret=0 gle=87 n=0 got= waited=0
+sock-read-wait ret=0 gle=87 n=0 got= waited=0
+sock-read-short ret=0 gle=87 n=0 got= waited=0
+sock-read-rest ret=0 gle=87 n=0 got= waited=0
+sock-read-zero ret=0 gle=87 n=0 got= waited=0
+sock-read-after-zero ret=0 gle=87 n=0 got= waited=0
+sock-write ret=0 gle=87 n=0
+sock-write-peer ret=-1 gle=10060 got=
+sock-write-zero ret=0 gle=87 n=0
+sock-wait-after-sync ret=258
+sock-ov-read-ready ret=1 gle=48879 n=16 got=abclateabcdefzov waited=0 internal=0x0 high=16 event=0
+sock-ov-read-pending ret=0 gle=997 n=0 got= waited=0 internal=0x103 high=0 event=258
+sock-ov-read-result ret=1 gle=0 n=2 got=pq internal=0x0 high=2 event=0
+sock-ov-write ret=1 gle=48879 n=2 internal=0x0 high=2 event=0
+sock-ov-write-peer ret=2 gle=0 got=ow
+sock-ov-read-noevent ret=0 gle=997 n=0 got= waited=0 internal=0x103 high=0 event=999
+sock-wait-pending ret=258
+sock-wait-ended ret=0 internal=0x0
+sock-nb-read ret=0 gle=87 n=0 got= waited=0
+sock-nb-ov-read ret=0 gle=997 n=0 got= waited=0 internal=0x103 high=0 event=258
+sock-nb-ov-result ret=1 gle=0 n=2 got=nb internal=0x0 high=2 event=0
+sock-nb-write ret=0 gle=87 n=0
+sock-nb-write-peer ret=-1 gle=10060 got=
+sock-read-graceful ret=0 gle=87 n=0 got= waited=0
+sock-read-after-graceful ret=0 gle=87 n=0 got= waited=0
+sock-write-after-graceful ret=0 gle=87 n=0
+sock-write-after-graceful-peer ret=-1 gle=10060 got=
+sock-read-reset ret=0 gle=87 n=0 got= waited=0
+sock-read-after-reset ret=0 gle=87 n=0 got= waited=0
+sock-write-after-reset ret=0 gle=87 n=0
+sock-ov-read-to-reset ret=0 gle=997 n=0 got= waited=0 internal=0x103 high=0 event=258
+sock-ov-read-reset-result ret=0 gle=64 n=0 got= internal=0xc000020d high=0 event=0
+sock-sync-read ret=1 gle=48879 n=2 got=sy waited=0
+sock-sync-ov-read-ready ret=1 gle=48879 n=2 got=so waited=0 internal=0x0 high=2 event=0
+sock-sync-ov-read-wait ret=1 gle=48879 n=2 got=sl waited=1 internal=0x0 high=2 event=0
+sock-sync-ov-write ret=1 gle=48879 n=2 internal=0x0 high=2 event=0
+sock-sync-ov-write-peer ret=2 gle=0 got=sw
+sock-dup ret=1 other=1 type=3 flags=0
+sock-dup-send ret=2 gle=0
+sock-dup-send-peer ret=2 gle=0 got=dd
+sock-dup-recv ret=2 got=dr
+sock-dup-name ret=0 same=1
+sock-dup-readfile ret=0 gle=87 n=0 got= waited=0
+sock-dup-closesocket-original ret=0
+sock-dup-after-original ret=2 gle=0
+sock-dup-after-original-peer ret=2 gle=0 got=da
+sock-original-after-close ret=-1 gle=10038
+sock-dup-closehandle ret=1 gle=48879
+sock-after-closehandle ret=-1 gle=10038
+sock-closehandle-peer ret=-1 gle=10054 got=
+sock-closesocket-after-closehandle ret=0 gle=0
+sock-closehandle-after-closesocket ret=0 gle=6
+sock-dup-inherit ret=1 flags=1
+sock-closehandle-original ret=1
+sock-dup-after-closehandle ret=2 gle=0
+sock-dup-after-closehandle-peer ret=2 gle=0 got=ci
+sock-dup-closed-peer ret=0 gle=0 got=
+sock-child ret=1 got=sd
+sock-sync-wait-fresh ret=0
+sock-sync-read-wait ret=1 gle=48879 n=2 got=lw waited=1
+sock-sync-wait-after-read ret=0
+sock-sync-read-short ret=1 gle=48879 n=4 got=abcd waited=0
+sock-sync-read-rest ret=1 gle=48879 n=2 got=ef waited=0
+sock-sync-read-zero ret=1 gle=48879 n=0 got= waited=0
+sock-sync-read-after-zero ret=1 gle=48879 n=1 got=z waited=0
+sock-sync-write ret=1 gle=48879 n=2
+sock-sync-write-peer ret=2 gle=0 got=wy
+sock-sync-write-zero ret=1 gle=48879 n=0
+sock-sync-nb-read ret=1 gle=48879 n=1 got=x waited=1
+sock-sync-nb-ov-read ret=1 gle=48879 n=1 got=y waited=1 internal=0x0 high=1 event=0
+sock-sync-nb-write ret=1 gle=48879 n=2
+sock-sync-nb-write-peer ret=2 gle=0 got=nv
+sock-sync-read-graceful ret=1 gle=48879 n=0 got= waited=1
+sock-sync-read-after-graceful ret=1 gle=48879 n=0 got= waited=0
+sock-sync-write-after-graceful ret=1 gle=48879 n=1
+sock-sync-write-after-graceful-peer ret=1 gle=0 got=g
+sock-sync-read-reset ret=0 gle=64 n=0 got= waited=0
+sock-sync-read-after-reset ret=0 gle=64 n=0 got= waited=0
+sock-sync-write-after-reset ret=0 gle=64 n=0
+sock-sync-closehandle ret=1 gle=48879
+sock-sync-closehandle-peer ret=0 gle=0 got=
+sock-sync-closesocket-after ret=0 gle=0 again=-1 gle=10038
+sock-sync-child ret=1 got=sdtype=3 flags=1 read=1:in send=2 gle=0 same=1|
+sock-done
