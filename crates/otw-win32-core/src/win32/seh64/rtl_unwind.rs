@@ -91,8 +91,8 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
 /// target, then resume at `target_ip` in it.
 pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, target_ip: u64, record: u32, value: u64) {
     let arm64 = memory.is_arm64();
-    let mut regs = caller(memory);
-    let mut unwound = arm64;
+    let regs = caller(memory);
+    let unwound = arm64;
     let record = if record != 0 {
         record
     } else {
@@ -102,6 +102,48 @@ pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_fram
     };
     let flags = memory.read_u32(record + 4).unwrap_or(0);
     let _ = memory.write_u32(record + 4, flags | EH_UNWINDING | if target_frame == 0 { EH_EXIT_UNWIND } else { 0 });
+    let Walked::Done(mut regs, unwound, reached) = walk_unwinding(ctx, memory, regs, unwound, target_frame, target_ip, record, false) else {
+        return;
+    };
+    if !reached && target_frame != 0 {
+        eprintln!("[eh64] unwind did not reach its target frame {target_frame:#x}");
+    }
+    set_reg_ret(arm64, &mut regs, value);
+    set_reg_pc(arm64, &mut regs, target_ip);
+    restore(ctx, memory, regs, unwound, record);
+}
+
+/// How [`walk_unwinding`] ended.
+pub(super) enum Walked {
+    /// Past the last frame it unwound (the target's, or the stack's end):
+    /// its registers, whether unwound to a call, whether it reached the
+    /// target.
+    Done(FullRegisters, bool, bool),
+    /// A handler took over (went on elsewhere, or the process ends).
+    TookOver,
+    /// A handler answered this instead of ExceptionContinueSearch (looked
+    /// at only when asked, by the exit unwind after the top-level filter).
+    Disposition(u32),
+}
+
+/// The second walk of RtlUnwindEx from `regs`: each frame's language
+/// handler with UNW_FLAG_UHANDLER called with `record` (whose flags the
+/// caller set), up to and with `target_frame` (0: to the stack's end).
+/// With `dispositions`, a handler answering other than
+/// ExceptionContinueSearch ends the walk (Windows raises
+/// STATUS_INVALID_DISPOSITION then, `rtl1445.c` round 4, #1573).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn walk_unwinding(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    mut regs: FullRegisters,
+    mut unwound: bool,
+    target_frame: u64,
+    target_ip: u64,
+    record: u32,
+    dispositions: bool,
+) -> Walked {
+    let arm64 = memory.is_arm64();
     let mut levels = memory.callback_levels();
     let (work, dc) = (alloc(ctx, ctx_size(arm64)), alloc(ctx, dc_alloc_size(arm64)));
     let mut reached = false;
@@ -148,7 +190,7 @@ pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_fram
             let at = memory.full_registers().map(|r| reg_sp(arm64, &r) as u32).unwrap_or(0);
             let unwinding = Collided { context: work, unwound, levels: levels_here, dc };
             ctx.shared.borrow_mut().seh.collided.push((at, unwinding));
-            memory.call_guest_at(step.handler, &[record as u64, step.frame, work as u64, dc as u64]);
+            let answer = memory.call_guest_at(step.handler, &[record as u64, step.frame, work as u64, dc as u64]);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 if let Some(index) = shared.seh.collided.iter().rposition(|(a, _)| *a == at) {
@@ -158,10 +200,19 @@ pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_fram
             if memory.resume_pending() || memory.stopping() {
                 release(ctx, work);
                 release(ctx, dc);
-                return;
+                return Walked::TookOver;
             }
             let flags = memory.read_u32(record + 4).unwrap_or(0);
             let _ = memory.write_u32(record + 4, flags & !EH_COLLIDED_UNWIND);
+            // (ExceptionContinueSearch is 1; a call not made answers nothing.)
+            match answer.map(|answer| answer as u32) {
+                Some(answer) if dispositions && answer != 1 => {
+                    release(ctx, work);
+                    release(ctx, dc);
+                    return Walked::Disposition(answer);
+                }
+                _ => {}
+            }
         }
         if at_target {
             reached = true;
@@ -172,10 +223,5 @@ pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_fram
     }
     release(ctx, work);
     release(ctx, dc);
-    if !reached && target_frame != 0 {
-        eprintln!("[eh64] unwind did not reach its target frame {target_frame:#x}");
-    }
-    set_reg_ret(arm64, &mut regs, value);
-    set_reg_pc(arm64, &mut regs, target_ip);
-    restore(ctx, memory, regs, unwound, record);
+    Walked::Done(regs, unwound, reached)
 }

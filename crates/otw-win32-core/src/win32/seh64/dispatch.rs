@@ -225,6 +225,16 @@ struct Dispatch {
     /// noncontinuable exception (`reraise`): the lowest stack pointer its
     /// rounds may take before the stack is used up.
     floor: Option<u32>,
+    /// The process ends after the top-level filter (its
+    /// EXCEPTION_EXECUTE_HANDLER, or none set): the frames are unwound
+    /// first ([`exit_unwind`]).
+    exits: bool,
+    /// STATUS_INVALID_DISPOSITION raised by that unwind
+    /// ([`invalid_disposition`]): the frames see EXCEPTION_NESTED_CALL, no
+    /// filter is asked, and after the continue handlers the process ends.
+    nested: bool,
+    /// The continue handlers run before the process ends (`nested`).
+    ends: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -294,6 +304,9 @@ impl Dispatch {
             filter_took: false,
             vectored_only: None,
             floor: None,
+            exits: false,
+            nested: false,
+            ends: false,
         }
     }
 
@@ -334,7 +347,7 @@ impl Dispatch {
                 // The handler could not be called: no frame takes it.
                 None => {
                     self.end_walk(ctx);
-                    self.unhandled(ctx)
+                    self.unhandled(ctx, memory)
                 }
             },
             Stage::Filter => {
@@ -349,6 +362,7 @@ impl Dispatch {
                     self.continuing(0, None)
                 } else {
                     release(ctx, self.pointers);
+                    self.exits = true;
                     Next::Terminate(self.code)
                 }
             }
@@ -415,6 +429,10 @@ impl Dispatch {
                 // While dispatching, Windows' DispatcherContext.ContextRecord
                 // is the caller's context (the frame virtually unwound), as
                 // CoreCLR's first pass takes it; while unwinding, the frame's own.
+                if self.nested {
+                    let flags = memory.read_u32(self.record + 4).unwrap_or(0);
+                    let _ = memory.write_u32(self.record + 4, flags | EH_NESTED_CALL);
+                }
                 ctx_write(memory, self.work, &step.next, step.next_unwound);
                 fill_dispatcher_context(memory, self.dc, &self.regs, &step, 0, self.work);
                 let _ = memory.write_u32(self.dc + DC_SCOPE_INDEX, scope_index);
@@ -426,18 +444,27 @@ impl Dispatch {
             self.unwound = step.next_unwound;
         }
         self.end_walk(ctx);
-        self.unhandled(ctx)
+        self.unhandled(ctx, memory)
     }
 
     /// No frame took it: the top-level filter (SetUnhandledExceptionFilter)
     /// has its say, as UnhandledExceptionFilter gives it on Windows (the
     /// .NET runtime reports the exception there).
-    fn unhandled(&mut self, ctx: &ApiContext) -> Next {
+    fn unhandled(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Next {
+        if self.nested {
+            // The continue handlers see it without EXCEPTION_NESTED_CALL,
+            // then the process ends (`rtl1445.c` round 4, r4_hret0, #1573).
+            let flags = memory.read_u32(self.record + 4).unwrap_or(0);
+            let _ = memory.write_u32(self.record + 4, flags & !EH_NESTED_CALL);
+            self.ends = true;
+            return self.continuing(0, None);
+        }
         if self.handlers.filter != 0 {
             self.stage = Stage::Filter;
             return Next::Call(self.handlers.filter, vec![self.pointers as u64]);
         }
         release(ctx, self.pointers);
+        self.exits = true;
         Next::Terminate(self.code)
     }
 
@@ -449,6 +476,9 @@ impl Dispatch {
                 self.stage = Stage::Continuing(n);
                 return Next::Call(handler, vec![self.pointers as u64]);
             }
+        }
+        if self.ends {
+            return Next::Terminate(self.code);
         }
         Next::Resume
     }
@@ -736,10 +766,15 @@ fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, n
             if code == dispatch.code {
                 // "<program> has stopped working" (#28), unless the filter
                 // reported it itself.
-                if !dispatch.filter_took {
+                if !dispatch.filter_took && !dispatch.nested {
                     super::super::werfault::report(ctx, memory, dispatch.record as u64, dispatch.context as u64);
                 }
                 report_unhandled(ctx, memory, dispatch.record, dispatch.context, code);
+            }
+            if dispatch.exits {
+                if let Some(outcome) = exit_unwind(ctx, memory, dispatch, count) {
+                    return outcome;
+                }
             }
             ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }
         }
@@ -769,6 +804,63 @@ fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, n
             ApiOutcome::new(0, count)
         }
     }
+}
+
+/// The top-level filter had its say (EXCEPTION_EXECUTE_HANDLER, or none
+/// set): as the `__except` round the thread's start does on Windows, the
+/// frames are unwound before the process ends, so `__finally` blocks and
+/// the destructors of C++ frames run (`rtl1445.c` round 3's r3_uef and
+/// r3_uef_default, round 4, #1573). Each frame's language handler with
+/// UNW_FLAG_UHANDLER is called, innermost first, with the exception's own
+/// record, its flags EXCEPTION_UNWINDING alone (Windows' 0x2, whatever
+/// they were), the frame's own context and a TargetIp in NTDLL (the
+/// thread start's `__except` block): an unwind to that frame, no exit
+/// unwind. None when it reached the stack's end: the process ends with
+/// the code. Otherwise how the thread goes on: an exception raised in a
+/// handler is dispatched from there (it collides with this unwind; the
+/// filter is asked again, and the process ends with that exception's
+/// code after its own unwind, or a frame takes it), and a handler
+/// answering other than ExceptionContinueSearch gets
+/// STATUS_INVALID_DISPOSITION raised ([`invalid_disposition`]). A handler
+/// that never returns keeps the thread, as on Windows (another thread's
+/// ExitProcess ends the process, r4_hloop).
+fn exit_unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, count: usize) -> Option<ApiOutcome> {
+    let _ = memory.write_u32(dispatch.record + 4, EH_UNWINDING);
+    let target = super::super::kernel32::import_thunk(ctx, "ntdll.dll", "RtlUserThreadStart").map(u64::from).unwrap_or(0);
+    let (regs, unwound) = dispatch.beyond.clone();
+    if trace() {
+        eprintln!("[eh64] {:#010x}: the frames are unwound before the process ends", dispatch.code);
+    }
+    match walk_unwinding(ctx, memory, regs, unwound, 0, target, dispatch.record, true) {
+        Walked::Done(..) => None,
+        Walked::TookOver => Some(ApiOutcome::new(0, count)),
+        Walked::Disposition(answer) => {
+            if trace() {
+                eprintln!("[eh64] a handler answered {answer:#x} unwinding: {STATUS_INVALID_DISPOSITION:#010x}");
+            }
+            Some(invalid_disposition(ctx, memory, dispatch, count))
+        }
+    }
+}
+
+/// A handler answered the exit unwind other than ExceptionContinueSearch:
+/// STATUS_INVALID_DISPOSITION, raised from NTDLL (flags noncontinuable
+/// and, on x64, EXCEPTION_SOFTWARE_ORIGINATE, no parameters, no chained
+/// record) at the exception's context, is dispatched as an exception
+/// raised inside the thread start's handler: the vectored handlers, the
+/// frames (from the exception's again) with EXCEPTION_NESTED_CALL, no
+/// filter, the continue handlers, then the process ends with it (no
+/// second unwind), as on Windows (`rtl1445.c` round 4, r4_hret0, #1573).
+fn invalid_disposition(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, count: usize) -> ApiOutcome {
+    let arm64 = memory.is_arm64();
+    let address = super::super::kernel32::import_thunk(ctx, "ntdll.dll", "RtlUnwindEx").map(u64::from).unwrap_or(0);
+    let flags = EH_NONCONTINUABLE | if arm64 { 0 } else { EH_SOFTWARE_ORIGINATE };
+    let bytes = context64::record(STATUS_INVALID_DISPOSITION, flags, address, &[]);
+    let (regs, unwound) = dispatch.beyond.clone();
+    let (record, context) = place(ctx, memory, &bytes, &regs, unwound);
+    let mut raised = Dispatch::new(ctx, memory, record, context);
+    raised.nested = true;
+    run_nested(ctx, memory, raised, count)
 }
 
 fn report_unhandled(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context: u32, code: u32) {

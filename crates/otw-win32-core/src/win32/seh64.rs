@@ -45,6 +45,8 @@ mod c_handler_tests;
 #[cfg(test)]
 mod collided_tests;
 #[cfg(test)]
+mod exit_unwind_tests;
+#[cfg(test)]
 mod guest_run_tests;
 #[cfg(test)]
 mod high_base_tests;
@@ -67,6 +69,9 @@ const UNW_FLAG_CHAININFO: u32 = 4;
 const EH_NONCONTINUABLE: u32 = 0x1;
 const EH_UNWINDING: u32 = 0x2;
 const EH_EXIT_UNWIND: u32 = 0x4;
+/// EXCEPTION_NESTED_CALL: the frames of an exception raised inside a
+/// handler's call see it.
+const EH_NESTED_CALL: u32 = 0x10;
 const EH_TARGET_UNWIND: u32 = 0x20;
 const EH_COLLIDED_UNWIND: u32 = 0x40;
 /// EXCEPTION_SOFTWARE_ORIGINATE: an x64 process's RaiseException and

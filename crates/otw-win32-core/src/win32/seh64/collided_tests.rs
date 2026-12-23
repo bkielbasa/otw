@@ -12,29 +12,46 @@ use super::test_support::*;
 /// callee entered with the sentinel as its return address. The
 /// language handler runs as `__C_specific_handler`; termination
 /// handlers and filters note what ran; the first call of `raiser`
-/// raises E2 from inside it (#437).
+/// raises E2 (or `raise`) from inside it (#437).
 #[derive(Default)]
-struct Nested {
-    bytes: std::collections::BTreeMap<u32, u8>,
-    regs: FullRegisters,
-    resumed: Option<FullRegisters>,
-    levels: Vec<u32>,
+pub(super) struct Nested {
+    pub(super) bytes: std::collections::BTreeMap<u32, u8>,
+    pub(super) regs: FullRegisters,
+    pub(super) resumed: Option<FullRegisters>,
+    pub(super) levels: Vec<u32>,
     /// What ran: a filter (with the code it saw), a termination handler.
-    ran: Vec<(u64, u32)>,
+    pub(super) ran: Vec<(u64, u32)>,
     /// Each language handler call: (frame, record flags, scope index).
-    handled: Vec<(u64, u32, u32)>,
+    pub(super) handled: Vec<(u64, u32, u32)>,
     /// The stack pointer of each call's DispatcherContext.ContextRecord.
-    contexts: Vec<u64>,
-    raiser: u64,
-    raised: bool,
-    filters: Vec<u64>,
+    pub(super) contexts: Vec<u64>,
+    pub(super) raiser: u64,
+    pub(super) raised: bool,
+    /// What `raiser` raises (E2 when None).
+    pub(super) raise: Option<u32>,
+    pub(super) filters: Vec<u64>,
     /// A filter's answer is EXCEPTION_CONTINUE_SEARCH for this code.
-    declines: Vec<(u64, u32)>,
+    pub(super) declines: Vec<(u64, u32)>,
+    /// Vectored (continue) handlers: they note the exception, search on.
+    pub(super) watchers: Vec<u64>,
+    /// A language handler of its own (not `__C_specific_handler`): it
+    /// notes each call and answers ExceptionContinueSearch, or
+    /// `raw_unwinding` while unwinding.
+    pub(super) raw: u64,
+    pub(super) raw_unwinding: Option<u64>,
+    /// Each of its calls: (record, DispatcherContext.TargetIp, the
+    /// context record's Rip).
+    pub(super) raw_calls: Vec<(u32, u64, u64)>,
+    /// In order: each filter, vectored handler and raw handler call with
+    /// the code and flags it saw, each termination handler's (0, 0).
+    pub(super) log: Vec<(u64, u32, u32)>,
+    /// The process ended inside a call (a nested exception's code).
+    pub(super) exit: Option<u32>,
 }
 
-const NESTED_HANDLER: u64 = BASE + 0x8000;
-const E1: u32 = 0xE000_0001;
-const E2: u32 = 0xE000_0002;
+pub(super) const NESTED_HANDLER: u64 = BASE + 0x8000;
+pub(super) const E1: u32 = 0xE000_0001;
+pub(super) const E2: u32 = 0xE000_0002;
 
 impl GuestMemory for Nested {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
@@ -67,6 +84,9 @@ impl GuestMemory for Nested {
     fn callback_levels(&self) -> Vec<u32> {
         self.levels.clone()
     }
+    fn stopping(&self) -> bool {
+        self.exit.is_some()
+    }
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         let saved = self.regs.clone();
         let level = self.regs.gpr[4] as u32;
@@ -83,13 +103,29 @@ impl GuestMemory for Nested {
             let rsp = self.read_u64(context + 0x98).unwrap();
             self.contexts.push(rsp);
             c_specific_handler(&ctx, self, args[0] as u32, args[1], args[2] as u32, args[3] as u32)
-        } else if self.filters.contains(&func) {
+        } else if func == self.raw && func != 0 {
+            let record = args[0] as u32;
+            let (code, flags) = (self.read_u32(record).unwrap(), self.read_u32(record + 4).unwrap());
+            self.log.push((func, code, flags));
+            let target = self.read_u64(args[3] as u32 + 0x20).unwrap();
+            let context = self.read_u64(args[3] as u32 + 0x28).unwrap() as u32;
+            let rip = self.read_u64(context + 0xF8).unwrap();
+            self.raw_calls.push((record, target, rip));
+            if flags & EH_UNWINDING != 0 { self.raw_unwinding.unwrap_or(1) } else { 1 }
+        } else if self.filters.contains(&func) || self.watchers.contains(&func) {
             let record = self.read_u64(args[0] as u32).unwrap() as u32;
             let code = self.read_u32(record).unwrap();
-            self.ran.push((func, code));
-            u64::from(!self.declines.contains(&(func, code)))
+            let flags = self.read_u32(record + 4).unwrap();
+            self.log.push((func, code, flags));
+            if self.watchers.contains(&func) {
+                0
+            } else {
+                self.ran.push((func, code));
+                u64::from(!self.declines.contains(&(func, code)))
+            }
         } else {
             self.ran.push((func, 0));
+            self.log.push((func, 0, 0));
             if func == self.raiser && !self.raised {
                 // RaiseException(E2) from inside the termination
                 // handler: its caller is the sentinel.
@@ -97,13 +133,15 @@ impl GuestMemory for Nested {
                 let at = self.regs.gpr[4] as u32 - 8;
                 self.write_u64(at, SENTINEL_BASE as u64).unwrap();
                 self.regs.gpr[4] = at as u64;
-                call(&ctx, self, "RaiseException", &[E2 as u64, 0, 0, 0]).unwrap();
+                let code = self.raise.unwrap_or(E2);
+                let outcome = call(&ctx, self, "RaiseException", &[code as u64, 0, 0, 0]).unwrap();
+                self.exit = self.exit.or(outcome.exit_code);
             }
             0
         };
         self.levels.pop();
         self.regs = saved;
-        if self.resumed.is_some() {
+        if self.resumed.is_some() || self.exit.is_some() {
             return None;
         }
         Some(result)
@@ -114,6 +152,12 @@ impl GuestMemory for Nested {
 /// `sub rsp, 0x28` as its prolog and `__C_specific_handler` (at
 /// NESTED_HANDLER) as its language handler.
 fn x64_image(memory: &mut Nested, functions: &[(u32, u32, &[CScope])]) {
+    let functions: Vec<_> = functions.iter().map(|&(begin, end, scopes)| (begin, end, NESTED_HANDLER, scopes)).collect();
+    x64_image_with(memory, &functions);
+}
+
+/// `x64_image` with each function's language handler given.
+pub(super) fn x64_image_with(memory: &mut Nested, functions: &[(u32, u32, u64, &[CScope])]) {
     let base = BASE as u32;
     memory.write_bytes(base, b"MZ").unwrap();
     memory.write_u32(base + 0x3C, 0x80).unwrap();
@@ -127,7 +171,7 @@ fn x64_image(memory: &mut Nested, functions: &[(u32, u32, &[CScope])]) {
     memory.write_u32(opt + 108, 16).unwrap();
     memory.write_u32(opt + 112 + 3 * 8, 0x5000).unwrap();
     memory.write_u32(opt + 112 + 3 * 8 + 4, functions.len() as u32 * 12).unwrap();
-    for (i, &(begin, end, scopes)) in functions.iter().enumerate() {
+    for (i, &(begin, end, handler, scopes)) in functions.iter().enumerate() {
         let info = 0x6000 + i as u32 * 0x100;
         let entry = base + 0x5000 + i as u32 * 12;
         memory.write_u32(entry, begin).unwrap();
@@ -136,7 +180,7 @@ fn x64_image(memory: &mut Nested, functions: &[(u32, u32, &[CScope])]) {
         // Version 1, UNW_FLAG_EHANDLER | UNW_FLAG_UHANDLER, a 4-byte
         // prolog, one code: UWOP_ALLOC_SMALL 0x28 at offset 4.
         memory.write_bytes(base + info, &[1 | (3 << 3), 4, 1, 0, 4, 0x42, 0, 0]).unwrap();
-        memory.write_u32(base + info + 8, (NESTED_HANDLER - BASE) as u32).unwrap();
+        memory.write_u32(base + info + 8, (handler - BASE) as u32).unwrap();
         memory.write_u32(base + info + 12, scopes.len() as u32).unwrap();
         for (j, scope) in scopes.iter().enumerate() {
             for (k, value) in [scope.begin, scope.end, scope.handler, scope.jump].into_iter().enumerate() {
@@ -227,7 +271,7 @@ fn an_exception_raised_in_a_finally_while_unwinding_collides_with_that_unwind() 
 /// The stack of `collided_program`: `outer` called `middle` at RVA
 /// 0x1015, which called `inner` at 0x2015, which is in RaiseException
 /// (E1), called at 0x3015. The stack pointers of the three.
-fn collided_stack(memory: &mut Nested) -> (u64, u64, u64) {
+pub(super) fn collided_stack(memory: &mut Nested) -> (u64, u64, u64) {
     let inner = 0x0080_0000u64;
     let (middle, outer) = (inner + 0x30, inner + 0x60);
     memory.write_u64(inner as u32 + 0x28, BASE + 0x2015).unwrap();

@@ -59,6 +59,11 @@ static int nest_in;       /* frame whose first call raises a nested exception */
 static int nested_raised;
 
 static void round3_child(const char *c);
+#ifdef _WIN64
+static void round4_child(const char *c);
+extern const char *round4[];
+extern const size_t round4_count;
+#endif
 
 #ifndef _WIN64
 static void where(const char *what, DWORD a, void *caller) {
@@ -495,6 +500,9 @@ static void child(const char *c) {
     p_unwind = (unwind_t)GetProcAddress(nt, "RtlUnwind");
     cname = c;
     if (!strncmp(c, "r3_", 3)) { round3_child(c); return; }
+#ifdef _WIN64
+    if (!strncmp(c, "r4_", 3)) { round4_child(c); return; }
+#endif
 #ifndef _WIN64
     AddVectoredExceptionHandler(1, veh);
     AddVectoredContinueHandler(1, vch);
@@ -715,8 +723,9 @@ int main(int argc, char **argv) {
     printf("ptr %u\n", (unsigned)(sizeof(void *) * 8));
     {
 #ifdef _WIN64
-    const char **list = round3;
-    size_t count = sizeof round3 / sizeof round3[0];
+    int r4 = argc == 2 && !strcmp(argv[1], "round4");
+    const char **list = r4 ? round4 : round3;
+    size_t count = r4 ? round4_count : sizeof round3 / sizeof round3[0];
 #else
     int r3 = argc == 2 && !strcmp(argv[1], "round3");
     const char **list = r3 ? round3 : argc == 2 ? round2 : cases;
@@ -748,3 +757,159 @@ int main(int argc, char **argv) {
     }
     return 0;
 }
+
+#ifdef _WIN64
+/* ── round 4 (#1573), x64 only (`rtl1445 round4`): what a 64-bit
+ * process's frames see after the unhandled-exception filter's
+ * EXCEPTION_EXECUTE_HANDLER. A generated function F (sub rsp,28h; call
+ * rcx; nop; add rsp,28h; ret) with a function table entry whose
+ * UNWIND_INFO has UNW_FLAG_EHANDLER|UNW_FLAG_UHANDLER and a language
+ * handler H (a thunk to h4) that prints each call:
+ *   CASE h: code C flags F n N rec first|other chain C target T ip I addr A
+ * (target: the DispatcherContext's TargetIp; ip: the context's Rip;
+ * addr: the record's ExceptionAddress; each 0, +off in F's buffer, or the
+ * module it is in) and answers ExceptionContinueSearch. The stack:
+ * case -> outer __try/__finally -> F -> inner __try/__finally ->
+ * RaiseException(0xE0001449).
+ *
+ *   r4_lang / r4_lang_default: a filter answering EXCEPTION_EXECUTE_HANDLER
+ *     / no filter (SEM_NOGPFAULTERRORBOX).
+ *   r4_raise / r4_raise_default: the inner __finally raises 0xE000144A
+ *     (once) when run abnormally.
+ *   r4_av: the inner __finally writes to address 0 (once).
+ *   r4_hret0: H answers ExceptionContinueExecution (0) while unwinding.
+ *   r4_hloop: H never returns while unwinding (a 3 s sleep, then
+ *     ExitProcess(0x4444) from another thread).
+ */
+static unsigned char *code4;
+static EXCEPTION_RECORD *first4;
+static volatile LONG h4_n, uef4_n, fin4_n;
+static int mode4;
+
+static void where4(char *out, size_t size, DWORD64 a) {
+    HMODULE m = NULL;
+    char path[MAX_PATH], *base;
+    if (!a) { _snprintf(out, size, "0"); return; }
+    if (a >= (DWORD64)code4 && a < (DWORD64)code4 + 0x1000) {
+        _snprintf(out, size, "+0x%llX", a - (DWORD64)code4);
+        return;
+    }
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)a, &m) && m && GetModuleFileNameA(m, path, MAX_PATH)) {
+        base = strrchr(path, '\\');
+        _snprintf(out, size, "%s", base ? base + 1 : path);
+        return;
+    }
+    _snprintf(out, size, "other");
+}
+
+static EXCEPTION_DISPOSITION h4(EXCEPTION_RECORD *r, void *frame, CONTEXT *c, DISPATCHER_CONTEXT *dc) {
+    char target[64], ip[64], addr[64];
+    LONG n = InterlockedIncrement(&h4_n);
+    (void)frame;
+    if (!first4) first4 = r;
+    where4(target, sizeof target, dc->TargetIp);
+    where4(ip, sizeof ip, c->Rip);
+    where4(addr, sizeof addr, (DWORD64)r->ExceptionAddress);
+    printf("%s h: code 0x%08lX flags 0x%lX n %lu rec %s chain 0x%08lX target %s ip %s addr %s\n", cname,
+           r->ExceptionCode, r->ExceptionFlags, r->NumberParameters, r == first4 ? "first" : "other",
+           r->ExceptionRecord ? r->ExceptionRecord->ExceptionCode : 0ul, target, ip, addr);
+    if (n > 12) ExitProcess(0x6666);
+    if (r->ExceptionFlags & EXCEPTION_UNWINDING) {
+        if (mode4 == 5) return ExceptionContinueExecution;
+        if (mode4 == 6) for (;;) Sleep(1000);
+    }
+    return ExceptionContinueSearch;
+}
+
+static LONG CALLBACK veh4(EXCEPTION_POINTERS *e) {
+    printf("%s veh: code 0x%08lX flags 0x%lX\n", cname, e->ExceptionRecord->ExceptionCode,
+           e->ExceptionRecord->ExceptionFlags);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static LONG CALLBACK vch4(EXCEPTION_POINTERS *e) {
+    printf("%s vch: code 0x%08lX flags 0x%lX\n", cname, e->ExceptionRecord->ExceptionCode,
+           e->ExceptionRecord->ExceptionFlags);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static LONG WINAPI uef4(EXCEPTION_POINTERS *e) {
+    LONG n = InterlockedIncrement(&uef4_n);
+    printf("%s uef %ld: code 0x%08lX flags 0x%lX chain 0x%08lX\n", cname, n, e->ExceptionRecord->ExceptionCode,
+           e->ExceptionRecord->ExceptionFlags,
+           e->ExceptionRecord->ExceptionRecord ? e->ExceptionRecord->ExceptionRecord->ExceptionCode : 0ul);
+    if (n > 4) ExitProcess(0x7777);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static DWORD WINAPI killer4(void *p) {
+    (void)p;
+    Sleep(3000);
+    printf("%s still unwinding after 3 s\n", cname);
+    ExitProcess(0x4444);
+    return 0;
+}
+
+static void __cdecl inner4(void) {
+    __try {
+        RaiseException(CODE + 4, 0, 0, NULL);
+        printf("%s raise returned\n", cname);
+    } __finally {
+        LONG n = InterlockedIncrement(&fin4_n);
+        printf("%s inner finally abnormal %d\n", cname, AbnormalTermination());
+        if (n == 1 && AbnormalTermination() && mode4 == 2) RaiseException(CODE + 5, 0, 0, NULL);
+        if (n == 1 && AbnormalTermination() && mode4 == 3) *(volatile int *)0 = 1;
+        printf("%s inner finally done\n", cname);
+    }
+}
+
+static void case4(void) {
+    __try {
+        ((void (*)(void (__cdecl *)(void)))code4)(inner4);
+        printf("%s F returned\n", cname);
+    } __finally {
+        printf("%s outer finally abnormal %d\n", cname, AbnormalTermination());
+    }
+}
+
+static void round4_child(const char *c) {
+    unsigned char *p;
+    DWORD64 to = (DWORD64)h4;
+    RUNTIME_FUNCTION *rf;
+    code4 = (unsigned char *)VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    p = code4;
+    /* +0 F */
+    memcpy(p, "\x48\x83\xEC\x28" "\xFF\xD1" "\x90" "\x48\x83\xC4\x28" "\xC3", 12);
+    /* +0x20 H: mov rax, h4; jmp rax */
+    p[0x20] = 0x48; p[0x21] = 0xB8; memcpy(p + 0x22, &to, 8); p[0x2A] = 0xFF; p[0x2B] = 0xE0;
+    /* +0x40 UNWIND_INFO: version 1, EHANDLER|UHANDLER, prolog 4, one code
+       (at 4: UWOP_ALLOC_SMALL 0x28), the handler's RVA, no data. */
+    p[0x40] = 0x01 | (UNW_FLAG_EHANDLER | UNW_FLAG_UHANDLER) << 3; p[0x41] = 4; p[0x42] = 1; p[0x43] = 0;
+    p[0x44] = 4; p[0x45] = 0x42; p[0x46] = 0; p[0x47] = 0;
+    *(DWORD *)(p + 0x48) = 0x20;
+    rf = (RUNTIME_FUNCTION *)(p + 0x60);
+    rf->BeginAddress = 0; rf->EndAddress = 12; rf->UnwindData = 0x40;
+    if (!RtlAddFunctionTable(rf, 1, (DWORD64)code4)) { printf("%s no table\n", c); return; }
+    AddVectoredExceptionHandler(1, veh4);
+    AddVectoredContinueHandler(1, vch4);
+    if (!strcmp(c, "r4_lang")) mode4 = 1;
+    else if (!strcmp(c, "r4_lang_default")) mode4 = -1;
+    else if (!strcmp(c, "r4_raise")) mode4 = 2;
+    else if (!strcmp(c, "r4_raise_default")) mode4 = -2;
+    else if (!strcmp(c, "r4_av")) mode4 = 3;
+    else if (!strcmp(c, "r4_hret0")) mode4 = 5;
+    else if (!strcmp(c, "r4_hloop")) mode4 = 6;
+    else { printf("%s bad\n", c); return; }
+    if (mode4 > 0) SetUnhandledExceptionFilter(uef4);
+    else { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); mode4 = -mode4; }
+    if (mode4 == 6) CloseHandle(CreateThread(NULL, 0, killer4, NULL, 0, NULL));
+    case4();
+    printf("%s end\n", c);
+}
+
+const char *round4[] = {
+    "r4_lang", "r4_lang_default", "r4_raise", "r4_raise_default", "r4_av", "r4_hret0", "r4_hloop",
+};
+const size_t round4_count = sizeof round4 / sizeof round4[0];
+#endif

@@ -34,6 +34,9 @@ const EXCEPTION: u32 = 0xC000_070A;
 struct Thread {
     inner: Noting,
     answer: u64,
+    /// The record's flags as each handler saw them (the process's exit
+    /// unwind changes them afterwards, #1573).
+    flags: Vec<u32>,
 }
 
 impl GuestMemory for Thread {
@@ -54,6 +57,10 @@ impl GuestMemory for Thread {
     }
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         self.inner.calls.push((func as u32, args.to_vec()));
+        let wide = self.inner.ptr_size() == 8;
+        let record = args.first().and_then(|&pointers| if wide { self.inner.read_u64(pointers as u32) } else { self.inner.read_u32(pointers as u32).map(u64::from) }).unwrap_or(0) as u32;
+        let flags = self.inner.read_u32(record + 4).unwrap_or(0);
+        self.flags.push(flags);
         Some(if func == VEH { self.answer } else { 0 })
     }
     fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
@@ -98,7 +105,7 @@ impl Probe {
             shared.x64 = wide;
             shared.pid = pid;
         }
-        let mut m = Thread { inner: Noting::new(wide), answer: 0 };
+        let mut m = Thread { inner: Noting::new(wide), answer: 0, flags: Vec::new() };
         m.inner.thread = 1;
         let mut p = Probe { ctx, m, wide };
         p.at_call();
@@ -200,6 +207,7 @@ impl Probe {
     fn register(&mut self, h: u64) -> ApiOutcome {
         self.m.write_bytes(OUT, &[0; 8]).unwrap();
         self.m.inner.calls.clear();
+        self.m.flags.clear();
         self.outcome("KERNEL32.dll", "RegisterWaitForSingleObject", &[u64::from(OUT), h, CALLBACK, 0, 0, 8])
     }
 
@@ -208,14 +216,15 @@ impl Probe {
     fn handler_lines(&mut self, scen: &str, kind: &str, h: u64, wait: u64) -> Vec<String> {
         let calls = self.m.inner.calls.clone();
         let mut lines = Vec::new();
-        for (func, args) in calls {
+        let seen = self.m.flags.clone();
+        for ((func, args), seen) in calls.into_iter().zip(seen) {
             let what = match u64::from(func) {
                 VEH => "veh",
                 UEF => "uef",
                 _ => continue,
             };
             let record = self.m.read_u64(args[0] as u32).unwrap() as u32;
-            let (code, flags, n) = (self.m.read_u32(record).unwrap(), self.m.read_u32(record + 4).unwrap(), self.m.read_u32(record + 0x18).unwrap());
+            let (code, flags, n) = (self.m.read_u32(record).unwrap(), seen, self.m.read_u32(record + 0x18).unwrap());
             let p: Vec<u64> = (0..n).map(|i| self.m.read_u64(record + 0x20 + 8 * i).unwrap()).collect();
             let name = |v: u64| {
                 if v == h {
@@ -331,6 +340,7 @@ fn set_threadpool_wait_raises_for_its_wait_and_leaves_it_unset() {
         assert_ne!(wait, 0);
         let h = p.make(kind);
         p.m.inner.calls.clear();
+        p.m.flags.clear();
         let outcome = p.outcome("KERNEL32.dll", "SetThreadpoolWait", &[wait, h, 0]);
         let mut ours = p.handler_lines("tpplain", kind, h, wait);
         ours.push(format!("tpplain {kind} exit: 0x{:X}", outcome.exit_code.unwrap_or(0)));
@@ -341,6 +351,7 @@ fn set_threadpool_wait_raises_for_its_wait_and_leaves_it_unset() {
     let wait = p.k32("CreateThreadpoolWait", &[CALLBACK, 0, 0]);
     let h = p.make("event-set");
     p.m.inner.calls.clear();
+    p.m.flags.clear();
     let outcome = p.outcome("KERNEL32.dll", "SetThreadpoolWait", &[wait, h, 0]);
     assert_eq!(outcome.exit_code, None);
     assert!(p.handler_lines("tp", "event-set", h, wait).is_empty());

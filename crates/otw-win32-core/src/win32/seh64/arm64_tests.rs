@@ -166,15 +166,17 @@ fn arm64_capture_lookup_and_virtual_unwind_roundtrip() {
     assert_eq!(unwound.arm64_pc, BASE + 0x1024);
 }
 
-#[test]
-fn arm64_raise_exception_runs_finally_with_fp_and_resumes_at_except_via_rtl_unwind_ex() {
+/// `main_fn`'s __try (its filter answering EXCEPTION_EXECUTE_HANDLER when
+/// `local` is 17) round a call of `inner_fn`, whose __finally round its
+/// call of RaiseException; the thread at that call. The context, the
+/// memory, and main's SP and FP and inner's FP.
+fn arm64_finally_program(local: u32) -> (ApiContext, Arm64Recorded, u64, u64, u64) {
     let mut ctx = ApiContext::default();
     ctx.image_base = BASE as u32;
 
     let mut mem = Arm64Recorded::default();
     mem.handler_fn = (BASE + 0x8000) as u32;
     mem.filter_fn = (BASE + 0x8100) as u32;
-    let dtor_fn = (BASE + 0x8200) as u32;
     write_arm64_pe_header(&mut mem, BASE as u32, 0x10000, 0x5000, 16);
 
     // Outer function `main_fn` at RVA 0x1000..0x1080 (32 insns):
@@ -229,7 +231,7 @@ fn arm64_raise_exception_runs_finally_with_fp_and_resumes_at_except_via_rtl_unwi
 
     mem.write_u64(main_sp as u32 + 16, 0x0070_F900).unwrap(); // caller FP
     mem.write_u64(main_sp as u32 + 24, BASE + 0x0900).unwrap(); // caller LR
-    mem.write_u32((main_fp - 4) as u32, 17).unwrap(); // local_var == 17 so filter returns 1!
+    mem.write_u32((main_fp - 4) as u32, local).unwrap(); // local_var == 17 so filter returns 1!
 
     mem.write_u64(inner_sp as u32, 0x7777_1919).unwrap(); // saved main X19
     mem.write_u64(inner_sp as u32 + 8, 0x7777_2020).unwrap(); // saved main X20
@@ -242,7 +244,13 @@ fn arm64_raise_exception_runs_finally_with_fp_and_resumes_at_except_via_rtl_unwi
     mem.regs.arm64_x[29] = inner_fp;
     mem.regs.arm64_x[30] = BASE + 0x2030; // LR == LabelEnd!
     mem.regs.arm64_x[19] = 0xDEAD; // clobbered in inner_fn
+    (ctx, mem, main_sp, main_fp, inner_fp)
+}
 
+#[test]
+fn arm64_raise_exception_runs_finally_with_fp_and_resumes_at_except_via_rtl_unwind_ex() {
+    let (ctx, mut mem, main_sp, main_fp, inner_fp) = arm64_finally_program(17);
+    let dtor_fn = (BASE + 0x8200) as u32;
     SHARED_TEST_CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
     let outcome = call(&ctx, &mut mem, "RaiseException", &[0xE000_0001, 0, 0, 0]).unwrap();
     SHARED_TEST_CTX.with(|c| *c.borrow_mut() = None);
@@ -387,4 +395,23 @@ fn an_arm64_fault_at_0_inside_a_callback_reaches_and_unwinds_to_the_frame_above_
         (resumed.arm64_pc, resumed.arm64_sp, resumed.arm64_x[29], resumed.arm64_x[0], resumed.arm64_x[19]),
         (BASE + 0x1060, ARM64_MAIN_SP, ARM64_MAIN_FP, 0xC000_0005, 0x1919)
     );
+}
+
+#[test]
+fn an_arm64_exception_no_frame_takes_runs_the_finally_before_the_process_ends() {
+    // The same dispatch as x64's (#1573): the filter declines, no
+    // top-level filter, so the frames are unwound before the process
+    // ends: inner's __finally runs (abnormally, with its FP), once.
+    let (ctx, mut mem, _, _, inner_fp) = arm64_finally_program(0);
+    let dtor_fn = (BASE + 0x8200) as u32;
+    SHARED_TEST_CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
+    let outcome = call(&ctx, &mut mem, "RaiseException", &[0xE000_0001, 0, 0, 0]).unwrap();
+    SHARED_TEST_CTX.with(|c| *c.borrow_mut() = None);
+    assert_eq!(outcome.exit_code, Some(0xE000_0001));
+    assert!(mem.resumed.is_none());
+    let filter = mem.calls.iter().position(|(f, _)| *f == mem.filter_fn).expect("the filter is asked");
+    let dtor: Vec<usize> = mem.calls.iter().enumerate().filter(|(_, (f, _))| *f == dtor_fn).map(|(i, _)| i).collect();
+    assert_eq!(dtor.len(), 1);
+    assert!(dtor[0] > filter, "after the dispatch");
+    assert_eq!(mem.calls[dtor[0]].1, vec![1, inner_fp]);
 }

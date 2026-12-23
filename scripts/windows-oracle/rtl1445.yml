@@ -1,10 +1,11 @@
 # A 32-bit process's NTDLL exception calls (#1445); round 3 and the x64
 # build: EFlags, the trap flag and the unwind after the top-level filter
-# (#1562, #1561).
+# (#1562, #1561); round 4 (x64): the frames' language handlers after it
+# (#1573).
 name: rtl1445
 on:
   push:
-    branches: [ci-1445, ci-1562]
+    branches: [ci-1445, ci-1562, ci-1573]
 permissions:
   contents: read
 jobs:
@@ -45,6 +46,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\rtl1445-x64.exe > out\rtl1445-round3-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round3-x64.txt
+          cmd /c "bin\rtl1445-x64.exe round4 > out\rtl1445-round4-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round4-x64.txt
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()

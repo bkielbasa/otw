@@ -1,0 +1,63 @@
+ptr 64
+r4_lang veh: code 0xE0001449 flags 0x80
+r4_lang h: code 0xE0001449 flags 0x80 n 0 rec first chain 0x00000000 target 0 ip KERNELBASE.dll addr KERNELBASE.dll
+r4_lang uef 1: code 0xE0001449 flags 0x80 chain 0x00000000
+r4_lang inner finally abnormal 1
+r4_lang inner finally done
+r4_lang h: code 0xE0001449 flags 0x2 n 0 rec first chain 0x00000000 target ntdll.dll ip +0x6 addr KERNELBASE.dll
+r4_lang outer finally abnormal 1
+r4_lang exit: 0xE0001449
+r4_lang_default veh: code 0xE0001449 flags 0x80
+r4_lang_default h: code 0xE0001449 flags 0x80 n 0 rec first chain 0x00000000 target 0 ip KERNELBASE.dll addr KERNELBASE.dll
+r4_lang_default inner finally abnormal 1
+r4_lang_default inner finally done
+r4_lang_default h: code 0xE0001449 flags 0x2 n 0 rec first chain 0x00000000 target ntdll.dll ip +0x6 addr KERNELBASE.dll
+r4_lang_default outer finally abnormal 1
+r4_lang_default exit: 0xE0001449
+r4_raise veh: code 0xE0001449 flags 0x80
+r4_raise h: code 0xE0001449 flags 0x80 n 0 rec first chain 0x00000000 target 0 ip KERNELBASE.dll addr KERNELBASE.dll
+r4_raise uef 1: code 0xE0001449 flags 0x80 chain 0x00000000
+r4_raise inner finally abnormal 1
+r4_raise veh: code 0xE000144A flags 0x80
+r4_raise h: code 0xE000144A flags 0x80 n 0 rec other chain 0x00000000 target 0 ip KERNELBASE.dll addr KERNELBASE.dll
+r4_raise uef 2: code 0xE000144A flags 0x80 chain 0x00000000
+r4_raise h: code 0xE000144A flags 0x2 n 0 rec other chain 0x00000000 target ntdll.dll ip +0x6 addr KERNELBASE.dll
+r4_raise outer finally abnormal 1
+r4_raise exit: 0xE000144A
+r4_raise_default veh: code 0xE0001449 flags 0x80
+r4_raise_default h: code 0xE0001449 flags 0x80 n 0 rec first chain 0x00000000 target 0 ip KERNELBASE.dll addr KERNELBASE.dll
+r4_raise_default inner finally abnormal 1
+r4_raise_default veh: code 0xE000144A flags 0x80
+r4_raise_default h: code 0xE000144A flags 0x80 n 0 rec other chain 0x00000000 target 0 ip KERNELBASE.dll addr KERNELBASE.dll
+r4_raise_default h: code 0xE000144A flags 0x2 n 0 rec other chain 0x00000000 target ntdll.dll ip +0x6 addr KERNELBASE.dll
+r4_raise_default outer finally abnormal 1
+r4_raise_default exit: 0xE000144A
+r4_av veh: code 0xE0001449 flags 0x80
+r4_av h: code 0xE0001449 flags 0x80 n 0 rec first chain 0x00000000 target 0 ip KERNELBASE.dll addr KERNELBASE.dll
+r4_av uef 1: code 0xE0001449 flags 0x80 chain 0x00000000
+r4_av inner finally abnormal 1
+r4_av veh: code 0xC0000005 flags 0x0
+r4_av h: code 0xC0000005 flags 0x0 n 2 rec other chain 0x00000000 target 0 ip rtl1445-x64.exe addr rtl1445-x64.exe
+r4_av uef 2: code 0xC0000005 flags 0x0 chain 0x00000000
+r4_av h: code 0xC0000005 flags 0x2 n 2 rec other chain 0x00000000 target ntdll.dll ip +0x6 addr rtl1445-x64.exe
+r4_av outer finally abnormal 1
+r4_av exit: 0xC0000005
+r4_hret0 veh: code 0xE0001449 flags 0x80
+r4_hret0 h: code 0xE0001449 flags 0x80 n 0 rec first chain 0x00000000 target 0 ip KERNELBASE.dll addr KERNELBASE.dll
+r4_hret0 uef 1: code 0xE0001449 flags 0x80 chain 0x00000000
+r4_hret0 inner finally abnormal 1
+r4_hret0 inner finally done
+r4_hret0 h: code 0xE0001449 flags 0x2 n 0 rec first chain 0x00000000 target ntdll.dll ip +0x6 addr KERNELBASE.dll
+r4_hret0 veh: code 0xC0000026 flags 0x81
+r4_hret0 h: code 0xC0000026 flags 0x91 n 0 rec other chain 0x00000000 target 0 ip ntdll.dll addr ntdll.dll
+r4_hret0 vch: code 0xC0000026 flags 0x81
+r4_hret0 exit: 0xC0000026
+r4_hloop veh: code 0xE0001449 flags 0x80
+r4_hloop h: code 0xE0001449 flags 0x80 n 0 rec first chain 0x00000000 target 0 ip KERNELBASE.dll addr KERNELBASE.dll
+r4_hloop uef 1: code 0xE0001449 flags 0x80 chain 0x00000000
+r4_hloop inner finally abnormal 1
+r4_hloop inner finally done
+r4_hloop h: code 0xE0001449 flags 0x2 n 0 rec first chain 0x00000000 target ntdll.dll ip +0x6 addr KERNELBASE.dll
+r4_hloop still unwinding after 3 s
+r4_hloop exit: 0x4444
+exit=0
