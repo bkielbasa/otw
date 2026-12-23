@@ -101,6 +101,18 @@ pub fn next_raw_input_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, time
     }
 }
 
+/// The next raw input event while the left button is held, waiting
+/// until `until_us` (`clock::uptime_us`): Tick when that time came with
+/// the button still held (a host attached), Stopped once it is up, the
+/// process stops or (no host) the input ran out.
+pub(super) fn next_raw_input_held_until(ctx: &ApiContext, memory: &mut dyn GuestMemory, until_us: u64) -> Waited {
+    match next_raw_input_by(ctx, memory, left_button_up, Some(until_us)) {
+        Some(event) => Waited::Input(event),
+        None if !memory.stopping() && memory.has_host() && !left_button_up(&ctx.shared.borrow().gui) && crate::win32::clock::uptime_us() >= until_us => Waited::Tick,
+        None => Waited::Stopped,
+    }
+}
+
 fn right_button_up(gui: &GuiState) -> bool {
     gui.keys[0x02] & 0x80 == 0
 }

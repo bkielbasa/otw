@@ -412,8 +412,13 @@ pub(crate) fn move_size_loop(
     }
     // (A press on the caption first says the window lost the mouse,
     // #940: Windows looks for a drag before it moves the window.)
+    let mut pending = None;
     if hit == HTCAPTION {
         loop_lost_capture(ctx, memory, hwnd);
+        match caption_drag(ctx, memory, hwnd, sx, sy) {
+            Some(first) => pending = first,
+            None => return,
+        }
     }
     let moving = hit == HTCAPTION;
     let (mut loop_, min, max) = MoveSize::begin(ctx, memory, hwnd, start, moving);
@@ -423,8 +428,9 @@ pub(crate) fn move_size_loop(
     let mut base = start;
     let mut last = (sx, sy);
     let mut cancelled = false;
-    while let Some(event) = next_raw_input_held(ctx, memory) {
-        if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
+    // (The move that made the press a drag first, past the hooks already.)
+    while let Some((event, fresh)) = pending.take().map(|e| (e, false)).or_else(|| next_raw_input_held(ctx, memory).map(|e| (e, true))) {
+        if fresh && crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
             continue;
         }
         match event {
@@ -462,6 +468,38 @@ pub(crate) fn move_size_loop(
     }
     let rect = if cancelled { start } else { loop_.current };
     loop_.end(ctx, memory, rect);
+}
+
+/// How long a caption is held still before its press is a move.
+pub(super) const CAPTION_HOLD_US: u64 = 500_000;
+
+/// A press on the caption is a move only once the pointer goes SM_CXDRAG
+/// or SM_CYDRAG (4) from where it was pressed, either way, or once the
+/// button is held `CAPTION_HOLD_US`; let go before, it was a click and
+/// the window hears nothing more than its WM_CAPTURECHANGED (#1616,
+/// ncmouse1600.c round r1615, runs 51314453484 and 51315190811: moves of
+/// 1 to 3 pixels or -3,-3 start nothing, of 4 they do and the first
+/// WM_MOVING is by all of it; a still press of 450 ms ends as a click,
+/// of 550 ms begins the loop, WM_ENTERSIZEMOVE with no WM_MOVING).
+/// Some(the move that made it a drag, None for the time) or None (let
+/// go). Keys meanwhile do nothing.
+fn caption_drag(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sx: i32, sy: i32) -> Option<Option<RawInput>> {
+    let until = crate::win32::clock::uptime_us().saturating_add(CAPTION_HOLD_US);
+    loop {
+        let event = match next_raw_input_held_until(ctx, memory, until) {
+            Waited::Input(event) => event,
+            Waited::Tick => return Some(None),
+            Waited::Stopped => return None,
+        };
+        if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
+            continue;
+        }
+        match event {
+            RawInput::Move { x, y } if (x - sx).abs() >= DRAG_WIDTH || (y - sy).abs() >= DRAG_HEIGHT => return Some(Some(event)),
+            RawInput::Button { button: 0, down: false, .. } => return None,
+            _ => {}
+        }
+    }
 }
 
 /// The end of a move/size loop: the window hears WM_CAPTURECHANGED

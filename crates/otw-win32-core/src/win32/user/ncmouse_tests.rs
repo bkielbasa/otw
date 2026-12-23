@@ -429,11 +429,8 @@ fn do_step(p: &mut Probe, name: &str) -> Vec<String> {
 /// which on Windows enter the menu loop and leave it at once
 /// (WM_ENTERMENULOOP, WM_EXITMENULOOP twice, no WM_INITMENU): OTW opens
 /// the menu or nothing (#1617).
-///
-/// And a caption pressed and let go without a move, where Windows only
-/// says WM_CAPTURECHANGED and OTW's move loop begins at once (#1616).
 fn left_out(name: &str) -> bool {
-    name.starts_with("sent SC_MOUSEMENU") || name == "passed: caption clicked" || name == "passed: caption double-clicked"
+    name.starts_with("sent SC_MOUSEMENU")
 }
 
 /// A line compared: not WM_UNINITMENUPOPUP, which OTW does not send
