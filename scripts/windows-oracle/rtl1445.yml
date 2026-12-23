@@ -8,7 +8,7 @@
 name: rtl1445
 on:
   push:
-    branches: [ci-1445, ci-1562, ci-1573, ci-1564, ci-1591]
+    branches: [ci-1445, ci-1562, ci-1573, ci-1564, ci-1591, ci-1593b]
 permissions:
   contents: read
 jobs:
@@ -80,8 +80,82 @@ jobs:
         with:
           name: rtl1445-round6-${{ matrix.os }}
           path: out
+  # Round 7 (#1593): round 6's r6_ok and r6_hheap of the x86 build with its
+  # load configuration's directory entry zeroed (nolc), and so and marked
+  # NO_SEH (nolcnoseh, as lld-link marks an image without a C runtime);
+  # the guests NULLCB32.EXE and DBGSTR32.EXE as lld-link had linked them
+  # (0x8540) and with NO_SEH cleared (-seh). Run on branch ci-1593b (the
+  # guests as they were before #1593's fix).
+  round7-build:
+    if: github.ref_name == 'ci-1593b'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT scripts/windows-oracle/rtl1445.c /Febin/rtl1445-x86.exe /link /SAFESEH:NO
+          if ($LASTEXITCODE) { exit 1 }
+          function Patch($src, $dst, $setNoSeh, $clearNoSeh, $dropLc) {
+            $b = [IO.File]::ReadAllBytes($src)
+            $opt = [BitConverter]::ToInt32($b, 0x3C) + 24
+            if ($setNoSeh) { $b[$opt + 71] = $b[$opt + 71] -bor 0x04 }
+            if ($clearNoSeh) { $b[$opt + 71] = $b[$opt + 71] -band 0xFB }
+            if ($dropLc) { for ($i = 0; $i -lt 8; $i++) { $b[$opt + 96 + 80 + $i] = 0 } }
+            [IO.File]::WriteAllBytes($dst, $b)
+          }
+          Patch bin\rtl1445-x86.exe bin\rtl1445-nolc.exe $false $false $true
+          Patch bin\rtl1445-x86.exe bin\rtl1445-nolcnoseh.exe $true $false $true
+          Patch bin\rtl1445-x86.exe bin\rtl1445-noseh.exe $true $false $false
+          Copy-Item binaries\guests\NULLCB32.EXE bin\nullcb32.exe
+          Copy-Item binaries\guests\DBGSTR32.EXE bin\dbgstr32.exe
+          Patch binaries\guests\NULLCB32.EXE bin\nullcb32-seh.exe $false $true $false
+          Patch binaries\guests\DBGSTR32.EXE bin\dbgstr32-seh.exe $false $true $false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bins7
+          path: bin/*.exe
+  round7:
+    needs: round7-build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bins7
+          path: bin
+      - name: run
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $log = "out\r7.txt"
+          foreach ($v in 'x86', 'noseh', 'nolc', 'nolcnoseh') {
+            foreach ($c in 'r6_ok', 'r6_hheap') {
+              "== $v $c" | Add-Content $log
+              cmd /c "bin\rtl1445-$v.exe case $c 2>&1" | Add-Content $log
+              "exit=0x{0:X}" -f $LASTEXITCODE | Add-Content $log
+            }
+          }
+          foreach ($g in 'nullcb32', 'nullcb32-seh', 'dbgstr32', 'dbgstr32-seh') {
+            "== $g" | Add-Content $log
+            cmd /c "bin\$g.exe 2>&1" | Add-Content $log
+            "exit=0x{0:X}" -f $LASTEXITCODE | Add-Content $log
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rtl1445-round7-${{ matrix.os }}
+          path: out
   run:
-    if: github.ref_name != 'ci-1591'
+    if: github.ref_name != 'ci-1591' && github.ref_name != 'ci-1593b'
     strategy:
       fail-fast: false
       matrix:

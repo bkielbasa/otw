@@ -65,6 +65,11 @@ build() {
   # A 64-bit image low in memory, as OTW maps it (it may have no relocations).
   local base=()
   [[ "$machine" == x64 ]] && base=(/base:0x400000)
+  # 32-bit: no SafeSEH. lld-link's default /SAFESEH, with no load
+  # configuration (_load_config_used, the C runtime's) to hold the table,
+  # marks the image IMAGE_DLLCHARACTERISTICS_NO_SEH, and Windows then calls
+  # none of its frame handlers: the __try frames would not catch (#1593).
+  [[ "$machine" == x86 ]] && base=(/safeseh:no)
   lld-link /nologo /entry:start /subsystem:console /nodefaultlib /machine:"$machine" ${base[@]+"${base[@]}"} /out:"$output" \
     "$object" "$work/$machine"/*.lib
 }

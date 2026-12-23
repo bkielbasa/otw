@@ -1007,6 +1007,13 @@ fn a_record_off_the_stack_misaligned_or_with_its_handler_on_the_stack_stops_the_
 /// under Server's OptOut), `safeseh` (a SafeSEH table without the probe's
 /// handlers), `noseh` (IMAGE_DLLCHARACTERISTICS_NO_SEH).
 const WINDOWS6: &str = include_str!("testdata/rtl1445-round6-x86-windows.txt");
+/// More of them (`testdata/rtl1445-round7-x86-windows.txt`, run
+/// 51360992826): the `x86` build with its load configuration's directory
+/// entry zeroed, `nolc`, and so and marked NO_SEH too, `nolcnoseh`: the
+/// header fields lld-link gives a 32-bit image without a C runtime
+/// (DllCharacteristics 0x8540, no load configuration), as the guests
+/// NULLCB32.EXE and DBGSTR32.EXE were linked (#1593).
+const WINDOWS7: &str = include_str!("testdata/rtl1445-round7-x86-windows.txt");
 
 /// The probe's image, where its handlers are.
 const IMAGE6: u32 = 0x0040_0000;
@@ -1030,20 +1037,23 @@ fn brief6(line: &str) -> Option<String> {
 /// Windows' lines of `case` on `os` for `variant`, in brief.
 fn windows6(os: &str, variant: &str, case: &str) -> Vec<String> {
     let prefix = format!("{os} {variant} {case} ");
-    let lines: Vec<String> = WINDOWS6.lines().filter_map(|l| l.strip_prefix(&prefix)).filter_map(|l| brief6(&format!("{case} {l}"))).collect();
+    let lines: Vec<String> = WINDOWS6.lines().chain(WINDOWS7.lines()).filter_map(|l| l.strip_prefix(&prefix)).filter_map(|l| brief6(&format!("{case} {l}"))).collect();
     assert!(!lines.is_empty(), "{prefix}");
     lines
 }
 
-/// How the probe's image is built: its SafeSEH table (None: none) and
-/// IMAGE_DLLCHARACTERISTICS_NO_SEH.
+/// How the probe's image is built: its SafeSEH table (None: none),
+/// IMAGE_DLLCHARACTERISTICS_NO_SEH and whether it has a load
+/// configuration at all (its data directory entry; MSVC's C runtime gives
+/// one, an image linked without a C runtime has none).
 #[derive(Clone, Copy)]
 struct Image6 {
     table: Option<&'static [u32]>,
     no_seh: bool,
+    config: bool,
 }
 
-const PLAIN: Image6 = Image6 { table: None, no_seh: false };
+const PLAIN: Image6 = Image6 { table: None, no_seh: false, config: true };
 
 /// The probe's image at IMAGE6 (a PE32's headers, a load configuration
 /// with the SafeSEH table, if any) and its module.
@@ -1056,9 +1066,12 @@ fn image6(ctx: &ApiContext, t: &mut Thread, image: Image6) {
     let characteristics: u16 = 0x0100 | if image.no_seh { 0x0400 } else { 0 };
     t.write_bytes(optional + 70, &characteristics.to_le_bytes()).unwrap();
     t.write_u32(optional + 92, 16).unwrap();
-    // The load configuration (Size 0x48 and up: its SafeSEH fields).
-    t.write_u32(optional + 96 + 10 * 8, 0x2000).unwrap();
-    t.write_u32(optional + 96 + 10 * 8 + 4, 0x48).unwrap();
+    // The load configuration (Size 0x48 and up: its SafeSEH fields), or
+    // its directory entry zeroed.
+    if image.config {
+        t.write_u32(optional + 96 + 10 * 8, 0x2000).unwrap();
+        t.write_u32(optional + 96 + 10 * 8 + 4, 0x48).unwrap();
+    }
     t.write_u32(IMAGE6 + 0x2000, 0x48).unwrap();
     if let Some(table) = image.table {
         t.write_u32(IMAGE6 + 0x2040, IMAGE6 + 0x2100).unwrap();
@@ -1181,12 +1194,70 @@ fn an_image_marked_no_seh_or_with_a_safeseh_table_has_only_its_listed_handlers_c
     // RtlUnwind meets it first: STATUS_BAD_STACK (#1593).
     let cases = ["r6_ok", "r6_asc", "r6_hheap", "r6_uw_ok", "r6_uw_heap", "r6_uw_mis"];
     let listed: &'static [u32] = &[0x1000, 0x1900];
-    compare6("s2025", "safeseh", true, Image6 { table: Some(listed), no_seh: false }, &cases);
-    compare6("s2025", "noseh", true, Image6 { table: None, no_seh: true }, &cases);
-    compare6("w11arm", "safeseh", true, Image6 { table: Some(listed), no_seh: false }, &cases);
+    compare6("s2025", "safeseh", true, Image6 { table: Some(listed), no_seh: false, config: true }, &cases);
+    compare6("s2025", "noseh", true, Image6 { table: None, no_seh: true, config: true }, &cases);
+    compare6("w11arm", "safeseh", true, Image6 { table: Some(listed), no_seh: false, config: true }, &cases);
     // Listed, they are called as without a table.
     let all: &'static [u32] = &[0x1810, 0x1820, 0x1830, 0x1840];
-    compare6("s2025", "nosehop", true, Image6 { table: Some(all), no_seh: false }, &["r6_ok", "r6_asc"]);
+    compare6("s2025", "nosehop", true, Image6 { table: Some(all), no_seh: false, config: true }, &["r6_ok", "r6_asc"]);
+}
+
+#[test]
+fn an_image_without_a_load_configuration_has_every_handler_called_unless_marked_no_seh() {
+    // No load configuration at all (its directory entry zeroed): every
+    // frame is called as with one that has no SafeSEH table; marked
+    // IMAGE_DLLCHARACTERISTICS_NO_SEH as well (what lld-link's default
+    // /SAFESEH gives an image without a C runtime): none, the walk stops at
+    // the first frame (run 51360992826, #1593).
+    let none = Image6 { table: None, no_seh: false, config: false };
+    let no_seh = Image6 { table: None, no_seh: true, config: false };
+    for os in ["s2025", "w11arm"] {
+        compare6(os, "nolc", true, none, &["r6_ok", "r6_hheap"]);
+        compare6(os, "nolcnoseh", true, no_seh, &["r6_ok", "r6_hheap"]);
+    }
+    assert_eq!(windows6("s2025", "nolcnoseh", "r6_ok"), ["veh 0xE0001445/0x0", "vch 0xE0001445/0x8", "exit: 0xE0001445"]);
+}
+
+/// A 32-bit image at IMAGE6 with the headers lld-link gave the guests
+/// NULLCB32.EXE and DBGSTR32.EXE (no C runtime, so no load configuration:
+/// 16 data directories, the load configuration's zero), DllCharacteristics
+/// `characteristics`, `size` bytes long.
+fn guest_image(ctx: &ApiContext, t: &mut Thread, characteristics: u16, size: u32) {
+    let optional = IMAGE6 + 0x98;
+    t.write_bytes(IMAGE6, b"MZ").unwrap();
+    t.write_u32(IMAGE6 + 0x3C, 0x80).unwrap();
+    t.write_bytes(IMAGE6 + 0x80, b"PE\0\0\x4C\x01").unwrap();
+    t.write_bytes(optional, &0x10Bu16.to_le_bytes()).unwrap();
+    t.write_bytes(optional + 70, &characteristics.to_le_bytes()).unwrap();
+    t.write_u32(optional + 92, 16).unwrap();
+    ctx.modules.borrow_mut().clear();
+    ctx.modules.borrow_mut().push(crate::win32::LoadedModule {
+        name: "guest.exe".into(),
+        image_base: IMAGE6,
+        size,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn a_guest_linked_by_lld_without_a_c_runtime_has_its_handler_refused_only_while_marked_no_seh() {
+    // NULLCB32.EXE's and DBGSTR32.EXE's __try frames name msvcrt's
+    // `_except_handler3` through the import thunk lld-link put in their
+    // .text (`jmp [IAT]` at RVA 0x1992 and 0x27E7). Linked with lld-link's
+    // default /SAFESEH and no `_load_config_used`, their DllCharacteristics
+    // were 0x8540 (NO_SEH): on Server 2025 and Windows 11 they ended with
+    // the fault (0xC0000005, 0xC0000094), no frame called, and so did
+    // OTW's dispatch; with NO_SEH cleared (0x8140, /safeseh:no) Windows
+    // called their handlers (run 51360992826, #1593).
+    let ctx = ApiContext::default();
+    let mut t = Thread::new("guest");
+    ctx.shared.borrow_mut().nt6.dep = Some(crate::win32::nt6::win10::Dep { enabled: true, atl_thunks_off: true, permanent: true });
+    for (size, thunk) in [(0x5000, 0x1992), (0x6000, 0x27E7)] {
+        guest_image(&ctx, &mut t, 0x8540, size);
+        assert!(!super::takes_handler(&ctx, &mut t, IMAGE6 + thunk), "{thunk:#x} NO_SEH");
+        guest_image(&ctx, &mut t, 0x8140, size);
+        assert!(super::takes_handler(&ctx, &mut t, IMAGE6 + thunk), "{thunk:#x}");
+    }
 }
 
 #[test]
