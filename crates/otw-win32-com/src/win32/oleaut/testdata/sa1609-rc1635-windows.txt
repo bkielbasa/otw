@@ -1,0 +1,162 @@
+rc createtypelib2 -> 00000000
+rc lib setguid=00000000 setname=00000000 setversion=00000000 setlcid=00000000
+rc create Inner kind=1 -> 00000000 00000000
+rc create RcEnum kind=0 -> 00000000 00000000
+rc enum add=00000000 name=8002802b
+rc create Rec kind=1 -> 00000000 00000000
+rc addref inner=00000000 enum=00000000
+rc create IRc kind=3 -> 00000000 00000000
+rc iface base -> 00000000
+rc create RecAlias kind=6 -> 00000000 00000000
+rc alias -> 00000000 00000000
+rc create NoGuid kind=1 -> 00000000 00000000
+rc create PtrRec kind=1 -> 00000000 00000000
+rc layouts inner=00000000 enum=00000000 rec=00000000 iface=00000000 alias=00000000 none=00000000 ptr=00000000
+rc layout created-Rec kind=1 size=100 align=4 vars=15 flags=0000 offs=0,4,8,24,28,32,40,48,52,56,60,76,84,88,92
+rc save -> 00000000
+rc load -> 00000000
+rc layout Rec kind=1 size=100 align=4 vars=15 flags=0000 offs=0,4,8,24,28,32,40,48,52,56,60,76,84,88,92
+rc layout Inner kind=1 size=8 align=4 vars=2 flags=0000 offs=0,4
+rc layout RcEnum kind=0 size=4 align=4 vars=1 flags=0000 offs=4294967295
+rc layout IRc kind=3 size=4 align=4 vars=0 flags=0000 offs=
+rc layout RecAlias kind=6 size=100 align=4 vars=0 flags=0000 offs=
+rc layout NoGuid kind=1 size=4 align=4 vars=1 flags=0000 offs=0
+rc layout PtrRec kind=1 size=8 align=4 vars=2 flags=0000 offs=0,4
+rc from null -> 80070057 ri=null tirefs=0:0
+rc from outnull -> 80070057 ri=null tirefs=4:4
+rc from enum -> 80070057 ri=null tirefs=3:3
+rc from iface -> 80070057 ri=null tirefs=2:2
+rc from alias -> 00000000 ri=set tirefs=2:2 rirefs=2
+rc from noguid -> 80070057 ri=null tirefs=2:2
+rc from inner -> 00000000 ri=set tirefs=3:4 rirefs=2
+rc from ptr -> 80028019 ri=null tirefs=2:2
+rc from created -> 00000000 ri=set tirefs=4:5 rirefs=2
+rc from rec -> 00000000 ri=set tirefs=4:5 rirefs=2
+rc twice same=1 rirefs=4 tirefs=5
+rc qi 00000000 -> 00000000 same=1
+rc qi 0000002f -> 00000000 same=1
+rc qi 00020400 -> 80004002 same=0
+rc qi 00020401 -> 80004002 same=0
+rc addref=4 release=3
+rc getguid -> 00000000 16350001-1635-1635-1635-000000000001 null=80070057
+rc getname -> 00000000 S:"Rec" null=80070057
+rc getsize -> 00000000 100 null=80070057
+rc gettypeinfo -> 00000000 same=1 tirefs=6 null=80070057
+rc fieldnames null -> 00000000 n=15
+rc fieldnames 0 -> 00000000 n=0
+rc fieldnames 3 -> 00000000 n=3 0:S:"l" 1:S:"b" 2:S:"v"
+rc fieldnames 15 -> 00000000 n=15 0:S:"l" 1:S:"b" 2:S:"v" 3:S:"u" 4:S:"i2" 5:S:"d" 6:S:"in" 7:S:"sa" 8:S:"c" 9:S:"disp" 10:S:"dec" 11:S:"cy" 12:S:"bo" 13:S:"e" 14:S:"i8"
+rc fieldnames 100 -> 00000000 n=15 0:S:"l" 1:S:"b" 2:S:"v" 3:S:"u" 4:S:"i2" 5:S:"d" 6:S:"in" 7:S:"sa" 8:S:"c" 9:S:"disp" 10:S:"dec" 11:S:"cy" 12:S:"bo" 13:S:"e" 14:S:"i8"
+rc fieldnames nullcount -> 80070057
+rc init -> 00000000 hex=00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rc init null -> 80070057
+rc filled unk=2 l=5 b=new:S:"hi" v=8:new:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=new:S:"in"} sa=new:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7
+rc copy -> 00000000 unk=3 l=5 b=new:S:"hi" v=8:new:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=new:S:"in"} sa=new:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7
+rc copy again -> 00000000 unk=3 l=5 b=same:S:"hi" v=8:same:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7
+rc copy nullsrc -> 80070057 nulldst -> 80070057
+rc clear -> 00000000 unk=2 l=5 b=0 v=0:EMPTY u=0 i2=-2 d=R8:x3ff8000000000000 in={a=9 s=0} sa=0 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7
+rc clear again -> 00000000 unk=2 null -> 80070057
+rc create -> set taskmem=1 hex=00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rc destroy -> 00000000
+rc createcopy -> 00000000 unk=3 taskmem=1 l=5 b=new:S:"hi" v=8:new:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=new:S:"in"} sa=new:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7
+rc destroy copy -> 00000000 unk=3
+rc createcopy nullsrc -> 80070057 out=kept nullout -> 80070057 destroy null -> 80070057
+rc get l -> 00000000 vt=3 I4:5 unk=2 clear=00000000 unk=2
+rc get b -> 00000000 vt=8 new:S:"hi" unk=2 clear=00000000 unk=2
+rc get v -> 00000000 vt=8 new:S:"vx" unk=2 clear=00000000 unk=2
+rc get u -> 00000000 vt=13 obj unk=3 clear=00000000 unk=2
+rc get i2 -> 00000000 vt=2 I2:-2 unk=2 clear=00000000 unk=2
+rc get d -> 00000000 vt=5 R8:x3ff8000000000000 unk=2 clear=00000000 unk=2
+rc get in -> 00000000 vt=36 rec=new info=inner match=1 a=9 s=new:S:"in" unk=2 clear=00000000 unk=2
+rc get sa -> 00000000 vt=8195 new:33 unk=2 clear=00000000 unk=2
+rc get c -> 00000000 vt=17 UI1:200 unk=2 clear=00000000 unk=2
+rc get disp -> 00000000 vt=9 0 unk=2 clear=00000000 unk=2
+rc get dec -> 00000000 vt=0 EMPTY unk=2 clear=00000000 unk=2
+rc get cy -> 00000000 vt=6 CY:12345 unk=2 clear=00000000 unk=2
+rc get bo -> 00000000 vt=11 BOOL:-1 unk=2 clear=00000000 unk=2
+rc get e -> 00000000 vt=3 I4:2 unk=2 clear=00000000 unk=2
+rc get i8 -> 00000000 vt=20 I8:-7 unk=2 clear=00000000 unk=2
+rc getnocopy l -> 00000000 vt=16387 ref=field pv=-1 off=0 unk=2
+rc getnocopy b -> 00000000 vt=16392 ref=field pv=-1 off=4 unk=2
+rc getnocopy v -> 00000000 vt=16396 ref=field pv=-1 off=8 unk=2
+rc getnocopy u -> 00000000 vt=16397 ref=field pv=-1 off=24 unk=2
+rc getnocopy i2 -> 00000000 vt=16386 ref=field pv=-1 off=28 unk=2
+rc getnocopy d -> 00000000 vt=16389 ref=field pv=-1 off=32 unk=2
+rc getnocopy in -> 00000000 vt=16420 ref=field pv=-1 off=40 unk=2
+rc getnocopy sa -> 00000000 vt=24579 ref=field pv=-1 off=48 unk=2
+rc getnocopy c -> 00000000 vt=16401 ref=field pv=-1 off=52 unk=2
+rc getnocopy disp -> 00000000 vt=16393 ref=field pv=-1 off=56 unk=2
+rc getnocopy dec -> 00000000 vt=16398 ref=field pv=-1 off=60 unk=2
+rc getnocopy cy -> 00000000 vt=16390 ref=field pv=-1 off=76 unk=2
+rc getnocopy bo -> 00000000 vt=16395 ref=field pv=-1 off=84 unk=2
+rc getnocopy e -> 00000000 vt=16387 ref=field pv=-1 off=88 unk=2
+rc getnocopy i8 -> 00000000 vt=16404 ref=field pv=-1 off=92 unk=2
+rc get L -> 00000000 vt=3 I4:5 unk=2 clear=00000000 unk=2
+rc getnocopy IN -> 00000000 vt=16420 ref=field pv=-1 off=40 unk=2
+rc get nope -> 80028017 unk=2
+rc getnocopy nope -> 80028017 unk=2
+rc get (null) -> 80070057 unk=2
+rc get l -> 80070057 unk=2
+rc getnocopy l -> 80070057 unk=2
+rc get l -> 80070057 unk=2
+rc getnocopy l -> 80070057 unk=2
+rc get into held -> 00000000 vt=3 unk=2
+rc put i4 4 l -> 00000000 invt=3 l=7 b=same:S:"hi" v=8:same:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7 unk=2
+rc put i4 8 l -> 80070057 invt=3 l=7 b=same:S:"hi" v=8:same:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7 unk=2
+rc put i4 0 l -> 80070057 invt=3 l=7 b=same:S:"hi" v=8:same:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7 unk=2
+rc put i4 3 l -> 80070057 invt=3 l=7 b=same:S:"hi" v=8:same:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7 unk=2
+rc put i4 4 L -> 00000000 invt=3 l=7 b=same:S:"hi" v=8:same:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7 unk=2
+rc put i4 4 nope -> 80028017 invt=3 l=7 b=same:S:"hi" v=8:same:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7 unk=2
+rc put i4 4 (null) -> 80070057 invt=3 l=7 b=same:S:"hi" v=8:same:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7 unk=2
+rc put null 4 l -> 80070057 l=7 b=same:S:"hi" v=8:same:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7 unk=2
+rc put i4 4 v -> 00000000 invt=3 l=7 b=same:S:"hi" v=3:I4:7 u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7 unk=2
+rc put i4 4 e -> 00000000 invt=3 l=7 b=same:S:"hi" v=3:I4:7 u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put i4 4 c -> 00000000 invt=3 l=7 b=same:S:"hi" v=3:I4:7 u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put i4 4 d -> 00000000 invt=3 l=7 b=same:S:"hi" v=3:I4:7 u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put i4 4 b -> 00000000 invt=3 l=7 b=same:S:"7" v=3:I4:7 u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put i4big 4 c -> 8002000a invt=3 l=7 b=same:S:"7" v=3:I4:7 u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put r8 4 l -> 00000000 invt=5 l=2 b=same:S:"7" v=3:I4:7 u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put bstr 4 l -> 00000000 invt=8 l=12 b=same:S:"7" v=3:I4:7 u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put bstr 4 b -> 00000000 invt=8 field=copy l=12 b=new:S:"12" v=3:I4:7 u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put bstr 4 v -> 00000000 invt=8 l=12 b=same:S:"12" v=8:new:S:"12" u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put bstr 4 u -> 80020005 invt=8 l=12 b=same:S:"12" v=8:same:S:"12" u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc putnocopy bstr 4 b -> 00000000 invt=8 field=input l=12 b=new:S:"xy" v=8:same:S:"12" u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc putnocopy bstr 4 v -> 00000000 invt=8 l=12 b=same:S:"xy" v=8:new:S:"vv" u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put unk 4 u -> 00000000 invt=13 l=12 b=same:S:"xy" v=8:same:S:"vv" u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put unk 8 u -> 00000000 invt=13 l=12 b=same:S:"xy" v=8:same:S:"vv" u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc putnocopy unk 4 u -> 00000000 invt=13 l=12 b=same:S:"xy" v=8:same:S:"vv" u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=1
+rc put unk 4 v -> 00000000 invt=13 l=12 b=same:S:"xy" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put i4ref 4 l -> 00000000 invt=16387 l=2 b=same:S:"xy" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc putnocopy i4 4 l -> 00000000 invt=3 l=8 b=same:S:"xy" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc putnocopy i4 4 b -> 80020005 invt=3 l=8 b=same:S:"xy" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put null 4 l -> 80020005 invt=1 l=8 b=same:S:"xy" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put empty 4 b -> 00000000 invt=0 l=8 b=same:S:"" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=9 s=same:S:"in"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put record 4 in -> 00000000 invt=36 l=8 b=same:S:"" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=41 s=same:S:"pi"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put record inner s=copy
+rc put record-wrong 4 in -> 80070057 invt=36 l=8 b=same:S:"" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=41 s=same:S:"pi"} sa=same:3:33 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put array 4 sa -> 00000000 invt=8195 l=8 b=same:S:"" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=41 s=same:S:"pi"} sa=new:2:66 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc put array field=copy
+rc put array-bstr 4 sa -> 80070057 invt=8200 l=8 b=same:S:"" v=13:obj u=obj i2=-2 d=R8:x401c000000000000 in={a=41 s=same:S:"pi"} sa=same:2:66 c=7 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=7 i8=-7 unk=2
+rc matching same=1 twice=1 inner=0 created=1 noguid=-1 fake=0 log=- null=0
+rc register -> 00000000
+rc guids -> 00000000 same=1 match=1 tisame=1
+rc guids 0409 -> 00000000
+rc guids 1.5 -> 00000000
+rc guids 2.0 -> 00000000
+rc guids unknown -> 8002802b
+rc guids enum -> 80070057
+rc guids alias -> 00000000
+rc guids inner -> 00000000 match=1
+rc guids nullguid -> c0000005
+rc guids nullout -> 80070057
+rc guids nulllib -> c0000005
+rc unregister -> 00000000
+rc guids after -> 00000000
+rc variantcopy -> 00000000 rec=new info=same rirefs=4:5 unk=4 l=5 b=new:S:"hi" v=8:new:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=new:S:"in"} sa=new:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7
+rc variantclear -> 00000000 rirefs=4 unk=3
+rc vector -> set cb=100 feat=2020 rirefs=5 hex=00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+rc vector put -> 00000000 unk=4 l=5 b=new:S:"hi" v=8:new:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=new:S:"in"} sa=new:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7
+rc vector get -> 00000000 unk=5 l=5 b=new:S:"hi" v=8:new:S:"vx" u=obj i2=-2 d=R8:x3ff8000000000000 in={a=9 s=new:S:"in"} sa=new:3:33 c=200 disp=0 dec=DEC:0:1:0:15 cy=12345 bo=-1 e=2 i8=-7
+rc vector destroy -> 00000000 rirefs=4 unk=3
+rc cleared unk=2
+rc release ri=2 ri2=3 tirefs=5

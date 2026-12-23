@@ -3,8 +3,7 @@
 //! one count of references for both, ISupportErrorInfo not; the fields
 //! not set are NULL strings, 0 and GUID_NULL; a NULL out pointer
 //! E_INVALIDARG. SetErrorInfo and GetErrorInfo keep each thread's error
-//! object (`nt6::com`); GetRecordInfoFromTypeInfo and
-//! GetRecordInfoFromGuids have no records to give.
+//! object (`nt6::com`). (GetRecordInfoFrom*: `recordinfo`.)
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -214,29 +213,12 @@ fn method(mem: &mut Mem, name: &str, a: &[u64]) -> Option<u32> {
     })
 }
 
-/// CreateErrorInfo, SetErrorInfo, GetErrorInfo, GetRecordInfoFrom* and
-/// the object's methods.
+/// CreateErrorInfo, SetErrorInfo, GetErrorInfo and the object's methods.
 pub fn call(mem: &mut Mem, name: &str, a: &[u64]) -> Option<u64> {
     match name {
         "CreateErrorInfo" => Some(u64::from(create(mem, a[0]))),
         // The thread's error object (`nt6::com`): handed over once.
         "SetErrorInfo" | "GetErrorInfo" => crate::win32::nt6::call(mem.ctx, &mut *mem.memory, name, a).map(|outcome| outcome.wide.unwrap_or(u64::from(outcome.value))),
-        // No IRecordInfo from type information here.
-        "GetRecordInfoFromTypeInfo" => Some(u64::from(if a[0] == 0 || a[1] == 0 { E_INVALIDARG } else { 0x8000_4001 })),
-        "GetRecordInfoFromGuids" => {
-            if a[0] == 0 || a[4] == 0 || a[5] == 0 {
-                return Some(u64::from(E_INVALIDARG));
-            }
-            let out = mem.alloc(8);
-            let hr = crate::win32::nt6::call(mem.ctx, &mut *mem.memory, "LoadRegTypeLib", &[a[0], a[1], a[2], a[3], out]).map_or(TYPE_E_LIBNOTREGISTERED, |o| o.value);
-            let library = mem.ptr_at(out);
-            mem.free(out);
-            if hr != S_OK {
-                return Some(u64::from(hr));
-            }
-            mem.release(library);
-            Some(0x8000_4001)
-        }
         _ => method(mem, name, a).map(u64::from),
     }
 }

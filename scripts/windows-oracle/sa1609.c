@@ -15,7 +15,13 @@
  *   ar1633  DECIMAL and CURRENCY arithmetic, VarR8Round, VarR8Pow,
  *         VarR4CmpR8, VarBstrCat and VarBstrCmp (#1633);
  *   dp1634  Var*FromDisp and VariantChangeTypeEx of a counted IDispatch
- *         (#1634).
+ *         (#1634);
+ *   rc1635  IRecordInfo from GetRecordInfoFromTypeInfo and
+ *         GetRecordInfoFromGuids over a library CreateTypeLib2 made, and
+ *         records in VARIANTs and SAFEARRAYs (#1635);
+ *   ms1636  LHashValOfNameSys(A), SetOaNoCache, SafeArrayAddRef and
+ *         its Release functions, SysAddRefString and SysReleaseString,
+ *         OleCreatePropertyFrame(Indirect), CreateTypeLib(2) (#1636).
  *
  * Values print typed: I4:5, R8:x<bits>, S:"text" (\uXXXX escapes),
  * DEC:sign:scale:hi32:lo64, CY:int64, DATE:x<bits>, BOOL:-1.
@@ -1111,6 +1117,8 @@ static void ordinals(void) {
 
 static void arith(void);
 static void fromdisp(void);
+static void records(void);
+static void misc1636(void);
 
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : "";
@@ -1128,6 +1136,8 @@ int main(int argc, char **argv) {
     if (!strcmp(only, "r4")) more4();
     if (!strcmp(only, "ar1633")) arith();
     if (!strcmp(only, "dp1634")) fromdisp();
+    if (!strcmp(only, "rc1635")) records();
+    if (!strcmp(only, "ms1636")) misc1636();
     fflush(stdout);
     return 0;
 }
@@ -1619,4 +1629,1422 @@ static void fromdisp(void) {
         __try { hr = VarI4FromDisp((IDispatch *)&dp_obj, 0x409, NULL); printf(" -> %08lx", hr); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash"); }
         dp_tail();
     }
+}
+
+/* ---- round rc1635: IRecordInfo over a record's type information (#1635).
+ * A library made with CreateTypeLib2 (saved, loaded back with LoadTypeLibEx)
+ * holds the record Rec (the fields of rc_fields), Inner {LONG a; BSTR s},
+ * an enum, an interface, an alias of Rec, a record without a GUID and
+ * PtrRec {LONG *p; LONG x}. Each line starts "rc". A record is shown field
+ * by field: plain values as numbers, pointers as 0, cc (0xCC.. as RecordInit
+ * found them), same (the pointer of the record compared with), new (another
+ * one) and a BSTR's text after them; obj is the counted IUnknown. ------- */
+
+#pragma comment(lib, "user32.lib")
+#include <olectl.h>
+#include <stdlib.h>
+static const GUID rc_stdole = {0x00020430, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+
+typedef struct { const WCHAR *name; VARTYPE vt; int ud; VARTYPE inner; } RcField;
+static const RcField rc_fields[] = {
+    {L"l", VT_I4}, {L"b", VT_BSTR}, {L"v", VT_VARIANT}, {L"u", VT_UNKNOWN}, {L"i2", VT_I2}, {L"d", VT_R8},
+    {L"in", VT_USERDEFINED, 1}, {L"sa", VT_SAFEARRAY, 0, VT_I4}, {L"c", VT_UI1}, {L"disp", VT_DISPATCH},
+    {L"dec", VT_DECIMAL}, {L"cy", VT_CY}, {L"bo", VT_BOOL}, {L"e", VT_USERDEFINED, 2}, {L"i8", VT_I8},
+};
+#define RC_N (sizeof rc_fields / sizeof *rc_fields)
+static ULONG rc_off[RC_N], rc_size, rc_in_off[2], rc_in_size, rc_ptr_off[2], rc_ptr_size;
+static const GUID rc_libid = {0x16350000, 0x1635, 0x1635, {0x16, 0x35, 0, 0, 0, 0, 0, 0}};
+static const GUID rc_g_rec = {0x16350001, 0x1635, 0x1635, {0x16, 0x35, 0, 0, 0, 0, 0, 1}};
+static const GUID rc_g_inner = {0x16350002, 0x1635, 0x1635, {0x16, 0x35, 0, 0, 0, 0, 0, 2}};
+static const GUID rc_g_enum = {0x16350003, 0x1635, 0x1635, {0x16, 0x35, 0, 0, 0, 0, 0, 3}};
+static const GUID rc_g_iface = {0x16350004, 0x1635, 0x1635, {0x16, 0x35, 0, 0, 0, 0, 0, 4}};
+static const GUID rc_g_alias = {0x16350005, 0x1635, 0x1635, {0x16, 0x35, 0, 0, 0, 0, 0, 5}};
+static const GUID rc_g_ptr = {0x16350006, 0x1635, 0x1635, {0x16, 0x35, 0, 0, 0, 0, 0, 6}};
+static const GUID rc_g_none = {0x16350007, 0x1635, 0x1635, {0x16, 0x35, 0, 0, 0, 0, 0, 7}};
+static WCHAR rc_path[MAX_PATH];
+static ITypeLib *rc_lib;
+static ITypeInfo *rc_t_rec, *rc_t_inner, *rc_t_enum, *rc_t_iface, *rc_t_alias, *rc_t_noguid, *rc_t_ptr, *rc_t_created;
+static IRecordInfo *rc_ri, *rc_ri_inner, *rc_ri_ptr;
+#define RC_CC ((void *)(ULONG_PTR)0xCCCCCCCCCCCCCCCCull)
+
+static ULONG refs_of(IUnknown *p) { ULONG n; if (!p) return 0; n = IUnknown_AddRef(p); IUnknown_Release(p); return n - 1; }
+
+static ICreateTypeInfo *rc_new(ICreateTypeLib2 *lib, const WCHAR *name, TYPEKIND kind, const GUID *g) {
+    ICreateTypeInfo *ct = NULL;
+    HRESULT hr = ICreateTypeLib2_CreateTypeInfo(lib, (LPOLESTR)name, kind, &ct);
+    HRESULT hg = (hr == S_OK && g) ? ICreateTypeInfo_SetGuid(ct, g) : S_OK;
+    printf("rc create %ls kind=%d -> %08lx %08lx\n", name, kind, hr, hg);
+    return ct;
+}
+
+static void rc_var(ICreateTypeInfo *ct, UINT i, const WCHAR *name, VARTYPE vt, HREFTYPE href, VARTYPE inner) {
+    VARDESC vd;
+    TYPEDESC in;
+    HRESULT h1, h2;
+    memset(&vd, 0, sizeof vd);
+    memset(&in, 0, sizeof in);
+    vd.memid = 0x40000000 + i;
+    vd.varkind = VAR_PERINSTANCE;
+    vd.elemdescVar.tdesc.vt = vt;
+    if (vt == VT_USERDEFINED) vd.elemdescVar.tdesc.hreftype = href;
+    if (vt == VT_SAFEARRAY || vt == VT_PTR) { in.vt = inner; vd.elemdescVar.tdesc.lptdesc = &in; }
+    h1 = ICreateTypeInfo_AddVarDesc(ct, i, &vd);
+    h2 = ICreateTypeInfo_SetVarName(ct, i, (LPOLESTR)name);
+    if (h1 || h2) printf("rc var %ls -> %08lx %08lx\n", name, h1, h2);
+}
+
+static ITypeInfo *rc_ti(ICreateTypeInfo *ct) {
+    ITypeInfo *t = NULL;
+    if (ct) ICreateTypeInfo_QueryInterface(ct, &IID_ITypeInfo, (void **)&t);
+    return t;
+}
+
+/* A type's layout as the loaded library has it: offsets into `off`. */
+static void rc_layout(const char *name, ITypeInfo *t, ULONG *off, ULONG n, ULONG *size) {
+    TYPEATTR *ta = NULL;
+    HRESULT hr;
+    UINT i;
+    printf("rc layout %s", name);
+    if (!t) { printf(" none\n"); return; }
+    hr = ITypeInfo_GetTypeAttr(t, &ta);
+    if (hr) { printf(" -> %08lx\n", hr); return; }
+    printf(" kind=%d size=%lu align=%u vars=%u flags=%04x offs=", ta->typekind, ta->cbSizeInstance, ta->cbAlignment, ta->cVars, ta->wTypeFlags);
+    if (size) *size = ta->cbSizeInstance;
+    for (i = 0; i < ta->cVars; i++) {
+        VARDESC *vd = NULL;
+        if (ITypeInfo_GetVarDesc(t, i, &vd) == S_OK) {
+            printf("%s%lu", i ? "," : "", vd->varkind == VAR_PERINSTANCE ? vd->oInst : 0xFFFFFFFF);
+            if (off && i < n) off[i] = vd->oInst;
+            ITypeInfo_ReleaseVarDesc(t, vd);
+        }
+    }
+    printf("\n");
+    ITypeInfo_ReleaseTypeAttr(t, ta);
+}
+
+static void rc_build(void) {
+    ICreateTypeLib2 *lib = NULL;
+    ICreateTypeInfo *c_inner, *c_rec, *c_enum, *c_iface, *c_alias, *c_none, *c_ptr;
+    ITypeLib *std = NULL;
+    ITypeInfo *unk = NULL;
+    HREFTYPE h_inner = 0, h_enum = 0, h_unk = 0, h_rec = 0;
+    HRESULT hr;
+    UINT i;
+    WCHAR dir[MAX_PATH];
+    GetTempPathW(MAX_PATH, dir);
+    swprintf(rc_path, MAX_PATH, L"%lsrc1635-%u.tlb", dir, (unsigned)sizeof(void *));
+    hr = CreateTypeLib2(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, rc_path, &lib);
+    printf("rc createtypelib2 -> %08lx\n", hr);
+    if (hr) return;
+    printf("rc lib setguid=%08lx setname=%08lx setversion=%08lx setlcid=%08lx\n", ICreateTypeLib2_SetGuid(lib, &rc_libid),
+           ICreateTypeLib2_SetName(lib, L"RcLib"), ICreateTypeLib2_SetVersion(lib, 1, 0), ICreateTypeLib2_SetLcid(lib, 0));
+    c_inner = rc_new(lib, L"Inner", TKIND_RECORD, &rc_g_inner);
+    rc_var(c_inner, 0, L"a", VT_I4, 0, 0);
+    rc_var(c_inner, 1, L"s", VT_BSTR, 0, 0);
+    c_enum = rc_new(lib, L"RcEnum", TKIND_ENUM, &rc_g_enum);
+    {
+        VARDESC vd;
+        VARIANT val;
+        memset(&vd, 0, sizeof vd);
+        VariantInit(&val);
+        V_VT(&val) = VT_I4;
+        V_I4(&val) = 2;
+        vd.memid = 0x40000000;
+        vd.varkind = VAR_CONST;
+        vd.lpvarValue = &val;
+        vd.elemdescVar.tdesc.vt = VT_I4;
+        printf("rc enum add=%08lx name=%08lx\n", ICreateTypeInfo_AddVarDesc(c_enum, 0, &vd), ICreateTypeInfo_SetVarName(c_enum, 0, L"RcTwo"));
+    }
+    c_rec = rc_new(lib, L"Rec", TKIND_RECORD, &rc_g_rec);
+    printf("rc addref inner=%08lx enum=%08lx\n", ICreateTypeInfo_AddRefTypeInfo(c_rec, rc_ti(c_inner), &h_inner),
+           ICreateTypeInfo_AddRefTypeInfo(c_rec, rc_ti(c_enum), &h_enum));
+    for (i = 0; i < RC_N; i++)
+        rc_var(c_rec, i, rc_fields[i].name, rc_fields[i].vt, rc_fields[i].ud == 1 ? h_inner : h_enum, rc_fields[i].inner);
+    c_iface = rc_new(lib, L"IRc", TKIND_INTERFACE, &rc_g_iface);
+    hr = LoadRegTypeLib(&rc_stdole, 2, 0, 0, &std);
+    if (hr == S_OK) hr = ITypeLib_GetTypeInfoOfGuid(std, &IID_IUnknown, &unk);
+    if (hr == S_OK) hr = ICreateTypeInfo_AddRefTypeInfo(c_iface, unk, &h_unk);
+    if (hr == S_OK) hr = ICreateTypeInfo_AddImplType(c_iface, 0, h_unk);
+    printf("rc iface base -> %08lx\n", hr);
+    c_alias = rc_new(lib, L"RecAlias", TKIND_ALIAS, &rc_g_alias);
+    {
+        TYPEDESC td;
+        hr = ICreateTypeInfo_AddRefTypeInfo(c_alias, rc_ti(c_rec), &h_rec);
+        td.vt = VT_USERDEFINED;
+        td.hreftype = h_rec;
+        printf("rc alias -> %08lx %08lx\n", hr, ICreateTypeInfo_SetTypeDescAlias(c_alias, &td));
+    }
+    c_none = rc_new(lib, L"NoGuid", TKIND_RECORD, NULL);
+    rc_var(c_none, 0, L"x", VT_I4, 0, 0);
+    c_ptr = rc_new(lib, L"PtrRec", TKIND_RECORD, &rc_g_ptr);
+    rc_var(c_ptr, 0, L"p", VT_PTR, 0, VT_I4);
+    rc_var(c_ptr, 1, L"x", VT_I4, 0, 0);
+    printf("rc layouts inner=%08lx enum=%08lx rec=%08lx iface=%08lx alias=%08lx none=%08lx ptr=%08lx\n", ICreateTypeInfo_LayOut(c_inner),
+           ICreateTypeInfo_LayOut(c_enum), ICreateTypeInfo_LayOut(c_rec), ICreateTypeInfo_LayOut(c_iface), ICreateTypeInfo_LayOut(c_alias),
+           ICreateTypeInfo_LayOut(c_none), ICreateTypeInfo_LayOut(c_ptr));
+    rc_t_created = rc_ti(c_rec);
+    rc_layout("created-Rec", rc_t_created, NULL, 0, NULL);
+    printf("rc save -> %08lx\n", ICreateTypeLib2_SaveAllChanges(lib));
+    hr = LoadTypeLibEx(rc_path, REGKIND_NONE, &rc_lib);
+    printf("rc load -> %08lx\n", hr);
+    if (hr) return;
+    ITypeLib_GetTypeInfoOfGuid(rc_lib, &rc_g_rec, &rc_t_rec);
+    ITypeLib_GetTypeInfoOfGuid(rc_lib, &rc_g_inner, &rc_t_inner);
+    ITypeLib_GetTypeInfoOfGuid(rc_lib, &rc_g_enum, &rc_t_enum);
+    ITypeLib_GetTypeInfoOfGuid(rc_lib, &rc_g_iface, &rc_t_iface);
+    ITypeLib_GetTypeInfoOfGuid(rc_lib, &rc_g_alias, &rc_t_alias);
+    ITypeLib_GetTypeInfoOfGuid(rc_lib, &rc_g_ptr, &rc_t_ptr);
+    ITypeLib_GetTypeInfo(rc_lib, 5, &rc_t_noguid);
+    rc_layout("Rec", rc_t_rec, rc_off, RC_N, &rc_size);
+    rc_layout("Inner", rc_t_inner, rc_in_off, 2, &rc_in_size);
+    rc_layout("RcEnum", rc_t_enum, NULL, 0, NULL);
+    rc_layout("IRc", rc_t_iface, NULL, 0, NULL);
+    rc_layout("RecAlias", rc_t_alias, NULL, 0, NULL);
+    rc_layout("NoGuid", rc_t_noguid, NULL, 0, NULL);
+    rc_layout("PtrRec", rc_t_ptr, rc_ptr_off, 2, &rc_ptr_size);
+}
+
+static void rc_ptrword(void *p, void *was) {
+    if (!p) printf("0");
+    else if (p == RC_CC) printf("cc");
+    else if (p == was) printf("same");
+    else printf("new");
+}
+
+static void rc_bstr_field(BYTE *f, BYTE *g) {
+    BSTR b = *(BSTR *)f;
+    rc_ptrword(b, g ? *(void **)g : NULL);
+    if (b && (void *)b != RC_CC) { putchar(':'); put_bstr(b); }
+}
+
+static void rc_show(BYTE *rec, BYTE *ref) {
+    UINT i;
+    if (!rec) { printf(" rec=null"); return; }
+    for (i = 0; i < RC_N; i++) {
+        BYTE *f = rec + rc_off[i], *g = ref ? ref + rc_off[i] : NULL;
+        printf(" %ls=", rc_fields[i].name);
+        switch (rc_fields[i].vt) {
+        case VT_I4: printf("%ld", *(LONG *)f); break;
+        case VT_I2: printf("%d", *(SHORT *)f); break;
+        case VT_UI1: printf("%u", *f); break;
+        case VT_R8: put_r8(*(double *)f); break;
+        case VT_CY: printf("%lld", *(LONGLONG *)f); break;
+        case VT_BOOL: printf("%d", *(SHORT *)f); break;
+        case VT_I8: printf("%lld", *(LONGLONG *)f); break;
+        case VT_DECIMAL: put_dec((DECIMAL *)f); break;
+        case VT_BSTR: rc_bstr_field(f, g); break;
+        case VT_UNKNOWN:
+        case VT_DISPATCH: {
+            void *p = *(void **)f;
+            if (p == (void *)FAKE_UNK) printf("obj"); else rc_ptrword(p, g ? *(void **)g : NULL);
+            break;
+        }
+        case VT_VARIANT: {
+            VARIANT *v = (VARIANT *)f;
+            if (V_VT(v) == 0xCCCC) { printf("cc"); break; }
+            printf("%u:", V_VT(v));
+            if (V_VT(v) == VT_BSTR) { rc_bstr_field((BYTE *)&V_BSTR(v), g ? (BYTE *)&V_BSTR((VARIANT *)g) : NULL); }
+            else if (V_VT(v) == VT_UNKNOWN) { if (V_UNKNOWN(v) == FAKE_UNK) printf("obj"); else rc_ptrword(V_UNKNOWN(v), NULL); }
+            else if (V_VT(v) < VT_ARRAY) put_value(v);
+            break;
+        }
+        case VT_SAFEARRAY: {
+            SAFEARRAY *s = *(SAFEARRAY **)f;
+            rc_ptrword(s, g ? *(void **)g : NULL);
+            if (s && (void *)s != RC_CC) printf(":%lu:%ld", s->rgsabound[0].cElements, ((LONG *)s->pvData)[0]);
+            break;
+        }
+        case VT_USERDEFINED:
+            if (rc_fields[i].ud == 2) { printf("%ld", *(LONG *)f); break; }
+            printf("{a=%ld s=", *(LONG *)(f + rc_in_off[0]));
+            rc_bstr_field(f + rc_in_off[1], g ? g + rc_in_off[1] : NULL);
+            printf("}");
+            break;
+        }
+    }
+}
+
+static void rc_hex(BYTE *p, ULONG n) {
+    ULONG i;
+    printf(" hex=");
+    for (i = 0; i < n; i++) printf("%02x", p[i]);
+}
+
+static BYTE *rc_alloc(void) {
+    BYTE *p = (BYTE *)CoTaskMemAlloc(rc_size + 64);
+    memset(p, 0, rc_size + 64);
+    return p;
+}
+
+/* A record with every field set; the counted object's reference is the
+ * record's own. */
+static void rc_fill(BYTE *rec) {
+    SAFEARRAY *s;
+    memset(rec, 0, rc_size);
+    *(LONG *)(rec + rc_off[0]) = 5;
+    *(BSTR *)(rec + rc_off[1]) = SysAllocString(L"hi");
+    V_VT((VARIANT *)(rec + rc_off[2])) = VT_BSTR;
+    V_BSTR((VARIANT *)(rec + rc_off[2])) = SysAllocString(L"vx");
+    *(IUnknown **)(rec + rc_off[3]) = FAKE_UNK;
+    InterlockedIncrement(&unk_refs);
+    *(SHORT *)(rec + rc_off[4]) = -2;
+    *(double *)(rec + rc_off[5]) = 1.5;
+    *(LONG *)(rec + rc_off[6] + rc_in_off[0]) = 9;
+    *(BSTR *)(rec + rc_off[6] + rc_in_off[1]) = SysAllocString(L"in");
+    s = SafeArrayCreateVector(VT_I4, 0, 3);
+    ((LONG *)s->pvData)[0] = 33;
+    *(SAFEARRAY **)(rec + rc_off[7]) = s;
+    rec[rc_off[8]] = 200;
+    VarDecFromR8(1.5, (DECIMAL *)(rec + rc_off[10]));
+    *(LONGLONG *)(rec + rc_off[11]) = 12345;
+    *(SHORT *)(rec + rc_off[12]) = VARIANT_TRUE;
+    *(LONG *)(rec + rc_off[13]) = 2;
+    *(LONGLONG *)(rec + rc_off[14]) = -7;
+}
+
+static void rc_from(const char *what, ITypeInfo *t, int out) {
+    IRecordInfo *ri = NULL;
+    HRESULT hr;
+    ULONG before = refs_of((IUnknown *)t);
+    __try { hr = GetRecordInfoFromTypeInfo(t, out ? &ri : NULL); } __except (EXCEPTION_EXECUTE_HANDLER) { hr = 0xC0000005; }
+    printf("rc from %s -> %08lx ri=%s tirefs=%lu:%lu", what, hr, ri ? "set" : "null", before, refs_of((IUnknown *)t));
+    if (ri) printf(" rirefs=%lu", refs_of((IUnknown *)ri));
+    printf("\n");
+    if (ri) IRecordInfo_Release(ri);
+}
+
+static void rc_field_value(VARIANT *v, BYTE *rec, UINT i) {
+    BYTE *f = rec + rc_off[i];
+    printf(" vt=%u", V_VT(v));
+    switch (V_VT(v)) {
+    case VT_BSTR: printf(" "); rc_ptrword(V_BSTR(v), *(void **)f); printf(":"); put_bstr(V_BSTR(v)); break;
+    case VT_UNKNOWN: case VT_DISPATCH: printf(" %s", V_UNKNOWN(v) == FAKE_UNK ? "obj" : V_UNKNOWN(v) ? "other" : "0"); break;
+    case VT_RECORD: {
+        IRecordInfo *r = V_RECORDINFO(v);
+        printf(" rec=%s info=%s match=%d", V_RECORD(v) == (void *)f ? "field" : V_RECORD(v) ? "new" : "0", r == rc_ri_inner ? "inner" : r ? "other" : "0",
+               r && rc_ri_inner ? IRecordInfo_IsMatchingType(r, rc_ri_inner) : -1);
+        if (V_RECORD(v)) { printf(" a=%ld s=", *(LONG *)((BYTE *)V_RECORD(v) + rc_in_off[0])); rc_bstr_field((BYTE *)V_RECORD(v) + rc_in_off[1], f + rc_in_off[1]); }
+        break;
+    }
+    case VT_ARRAY | VT_I4: printf(" "); rc_ptrword(V_ARRAY(v), *(void **)f); if (V_ARRAY(v)) printf(":%ld", ((LONG *)V_ARRAY(v)->pvData)[0]); break;
+    case VT_VARIANT | VT_BYREF: printf(" ref=%s", V_BYREF(v) == (void *)f ? "field" : "other"); break;
+    default:
+        if (V_VT(v) & VT_BYREF) printf(" ref=%s", V_BYREF(v) == (void *)f ? "field" : V_BYREF(v) ? "other" : "0");
+        else { printf(" "); put_value(v); }
+    }
+}
+
+static int rc_index(const WCHAR *name) {
+    UINT i;
+    for (i = 0; i < RC_N; i++) if (name && !_wcsicmp(name, rc_fields[i].name)) return i;
+    return 0;
+}
+
+static void rc_get(BYTE *rec, const WCHAR *name, int nocopy, int nullvar) {
+    VARIANT v;
+    void *pv = NULL;
+    HRESULT hr;
+    VariantInit(&v);
+    __try {
+        if (nocopy) hr = IRecordInfo_GetFieldNoCopy(rc_ri, rec, name, nullvar ? NULL : &v, &pv);
+        else hr = IRecordInfo_GetField(rc_ri, rec, name, nullvar ? NULL : &v);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { hr = 0xC0000005; }
+    printf("rc %s %ls -> %08lx", nocopy ? "getnocopy" : "get", name ? name : L"(null)", hr);
+    if (hr == S_OK) rc_field_value(&v, rec, rc_index(name));
+    if (nocopy && hr == S_OK) printf(" pv=%ld", pv ? (long)((BYTE *)pv - rec) : -1L);
+    if (nocopy && hr == S_OK && (V_VT(&v) & VT_BYREF)) printf(" off=%ld", (long)((BYTE *)V_BYREF(&v) - rec));
+    if (nocopy && hr == S_OK && V_VT(&v) == VT_RECORD) printf(" off=%ld", (long)((BYTE *)V_RECORD(&v) - rec));
+    printf(" unk=%ld", unk_refs);
+    if (!nocopy && hr == S_OK) { HRESULT c = VariantClear(&v); printf(" clear=%08lx unk=%ld", c, unk_refs); }
+    printf("\n");
+}
+
+static void rc_put(const char *what, BYTE *rec, ULONG flags, const WCHAR *name, VARIANT *v, int nocopy) {
+    HRESULT hr;
+    BYTE *old = rc_alloc();
+    memcpy(old, rec, rc_size);
+    __try {
+        if (nocopy) hr = IRecordInfo_PutFieldNoCopy(rc_ri, flags, rec, name, v);
+        else hr = IRecordInfo_PutField(rc_ri, flags, rec, name, v);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { hr = 0xC0000005; }
+    printf("rc %s %s %lu %ls -> %08lx", nocopy ? "putnocopy" : "put", what, flags, name ? name : L"(null)", hr);
+    if (v) printf(" invt=%u", V_VT(v));
+    if (v && V_VT(v) == VT_BSTR && name && rc_fields[rc_index(name)].vt == VT_BSTR) printf(" field=%s", *(BSTR *)(rec + rc_off[rc_index(name)]) == V_BSTR(v) ? "input" : "copy");
+    rc_show(rec, old);
+    printf(" unk=%ld\n", unk_refs);
+}
+
+static IUnknown *po_unk;
+static char po_log[1024];
+static HRESULT STDMETHODCALLTYPE po_qi(IUnknown *This, REFIID iid, void **out) {
+    char b[32];
+    sprintf(b, "QI:%08lx,", iid->Data1);
+    if (strlen(po_log) < 1000) strcat(po_log, b);
+    if (IsEqualIID(iid, &IID_IUnknown)) { *out = This; return S_OK; }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE po_addref(IUnknown *This) { return 2; }
+static ULONG STDMETHODCALLTYPE po_release(IUnknown *This) { return 1; }
+static void *po_vtbl[] = {(void *)po_qi, (void *)po_addref, (void *)po_release};
+static struct { void **vtbl; } po_obj = {po_vtbl};
+
+static void records(void) {
+    IRecordInfo *ri2 = NULL, *rcreated = NULL, *rnone = NULL;
+    BYTE *src, *dst, *old, *p;
+    HRESULT hr;
+    UINT i;
+    rc_build();
+    if (!rc_lib) return;
+    rc_from("null", NULL, 1);
+    rc_from("outnull", rc_t_rec, 0);
+    rc_from("enum", rc_t_enum, 1);
+    rc_from("iface", rc_t_iface, 1);
+    rc_from("alias", rc_t_alias, 1);
+    rc_from("noguid", rc_t_noguid, 1);
+    rc_from("inner", rc_t_inner, 1);
+    rc_from("ptr", rc_t_ptr, 1);
+    rc_from("created", rc_t_created, 1);
+    rc_from("rec", rc_t_rec, 1);
+    GetRecordInfoFromTypeInfo(rc_t_rec, &rc_ri);
+    GetRecordInfoFromTypeInfo(rc_t_rec, &ri2);
+    GetRecordInfoFromTypeInfo(rc_t_inner, &rc_ri_inner);
+    GetRecordInfoFromTypeInfo(rc_t_ptr, &rc_ri_ptr);
+    GetRecordInfoFromTypeInfo(rc_t_created, &rcreated);
+    GetRecordInfoFromTypeInfo(rc_t_noguid, &rnone);
+    if (!rc_ri) return;
+    printf("rc twice same=%d rirefs=%lu tirefs=%lu\n", rc_ri == ri2, refs_of((IUnknown *)rc_ri), refs_of((IUnknown *)rc_t_rec));
+    {
+        static const IID *iids[] = {&IID_IUnknown, &IID_IRecordInfo, &IID_IDispatch, &IID_ITypeInfo};
+        for (i = 0; i < 4; i++) {
+            void *q = NULL;
+            hr = IRecordInfo_QueryInterface(rc_ri, iids[i], &q);
+            printf("rc qi %08lx -> %08lx same=%d\n", iids[i]->Data1, hr, q == (void *)rc_ri);
+            if (q) IUnknown_Release((IUnknown *)q);
+        }
+        printf("rc addref=%lu release=%lu\n", IRecordInfo_AddRef(rc_ri), IRecordInfo_Release(rc_ri));
+    }
+    {
+        GUID g;
+        BSTR name = NULL;
+        ULONG n = 0;
+        ITypeInfo *t = NULL;
+        memset(&g, 0, sizeof g);
+        hr = IRecordInfo_GetGuid(rc_ri, &g);
+        printf("rc getguid -> %08lx ", hr);
+        put_guid(&g);
+        GUARDED(hr, IRecordInfo_GetGuid(rc_ri, NULL));
+        printf(" null=%08lx\n", hr);
+        hr = IRecordInfo_GetName(rc_ri, &name);
+        printf("rc getname -> %08lx ", hr);
+        put_bstr(name);
+        SysFreeString(name);
+        GUARDED(hr, IRecordInfo_GetName(rc_ri, NULL));
+        printf(" null=%08lx\n", hr);
+        hr = IRecordInfo_GetSize(rc_ri, &n);
+        printf("rc getsize -> %08lx %lu", hr, n);
+        GUARDED(hr, IRecordInfo_GetSize(rc_ri, NULL));
+        printf(" null=%08lx\n", hr);
+        hr = IRecordInfo_GetTypeInfo(rc_ri, &t);
+        printf("rc gettypeinfo -> %08lx same=%d tirefs=%lu", hr, t == rc_t_rec, refs_of((IUnknown *)rc_t_rec));
+        if (t) ITypeInfo_Release(t);
+        GUARDED(hr, IRecordInfo_GetTypeInfo(rc_ri, NULL));
+        printf(" null=%08lx\n", hr);
+        if (rnone) {
+            memset(&g, 0x55, sizeof g);
+            hr = IRecordInfo_GetGuid(rnone, &g);
+            printf("rc noguid getguid -> %08lx ", hr);
+            put_guid(&g);
+            name = NULL;
+            hr = IRecordInfo_GetName(rnone, &name);
+            printf(" getname -> %08lx ", hr);
+            put_bstr(name);
+            SysFreeString(name);
+            n = 0;
+            hr = IRecordInfo_GetSize(rnone, &n);
+            printf(" getsize -> %08lx %lu\n", hr, n);
+        }
+    }
+    {
+        BSTR names[100];
+        ULONG n, j;
+        static const ULONG asks[] = {0, 3, 15, 100};
+        n = 77;
+        hr = IRecordInfo_GetFieldNames(rc_ri, &n, NULL);
+        printf("rc fieldnames null -> %08lx n=%lu\n", hr, n);
+        for (i = 0; i < 4; i++) {
+            memset(names, 0, sizeof names);
+            n = asks[i];
+            hr = IRecordInfo_GetFieldNames(rc_ri, &n, names);
+            printf("rc fieldnames %lu -> %08lx n=%lu", asks[i], hr, n);
+            for (j = 0; j < 100; j++) if (names[j]) { printf(" %lu:", j); put_bstr(names[j]); SysFreeString(names[j]); }
+            printf("\n");
+        }
+        GUARDED(hr, IRecordInfo_GetFieldNames(rc_ri, NULL, names));
+        printf("rc fieldnames nullcount -> %08lx\n", hr);
+    }
+    /* RecordInit, RecordCopy, RecordClear */
+    src = rc_alloc();
+    dst = rc_alloc();
+    old = rc_alloc();
+    memset(dst, 0xCC, rc_size);
+    hr = IRecordInfo_RecordInit(rc_ri, dst);
+    printf("rc init -> %08lx", hr);
+    rc_hex(dst, rc_size);
+    printf("\n");
+    GUARDED(hr, IRecordInfo_RecordInit(rc_ri, NULL));
+    printf("rc init null -> %08lx\n", hr);
+    rc_fill(src);
+    printf("rc filled unk=%ld", unk_refs);
+    rc_show(src, NULL);
+    printf("\n");
+    memset(dst, 0, rc_size);
+    hr = IRecordInfo_RecordCopy(rc_ri, src, dst);
+    printf("rc copy -> %08lx unk=%ld", hr, unk_refs);
+    rc_show(dst, src);
+    printf("\n");
+    memcpy(old, dst, rc_size);
+    hr = IRecordInfo_RecordCopy(rc_ri, src, dst);
+    printf("rc copy again -> %08lx unk=%ld", hr, unk_refs);
+    rc_show(dst, old);
+    printf("\n");
+    /* (RecordCopy clears the destination first: one of 0xCC bytes crashes
+     * it, run 51330809049) */
+    memset(old, 0, rc_size);
+    GUARDED(hr, IRecordInfo_RecordCopy(rc_ri, NULL, dst));
+    printf("rc copy nullsrc -> %08lx", hr);
+    GUARDED(hr, IRecordInfo_RecordCopy(rc_ri, src, NULL));
+    printf(" nulldst -> %08lx\n", hr);
+    hr = IRecordInfo_RecordClear(rc_ri, dst);
+    printf("rc clear -> %08lx unk=%ld", hr, unk_refs);
+    rc_show(dst, NULL);
+    printf("\n");
+    hr = IRecordInfo_RecordClear(rc_ri, old);
+    printf("rc clear again -> %08lx unk=%ld", hr, unk_refs);
+    GUARDED(hr, IRecordInfo_RecordClear(rc_ri, NULL));
+    printf(" null -> %08lx\n", hr);
+    /* RecordCreate, RecordCreateCopy, RecordDestroy */
+    {
+        IMalloc *m = NULL;
+        CoGetMalloc(1, &m);
+        p = (BYTE *)IRecordInfo_RecordCreate(rc_ri);
+        printf("rc create -> %s taskmem=%d", p ? "set" : "null", p && m ? IMalloc_DidAlloc(m, p) : -2);
+        if (p) rc_hex(p, rc_size);
+        printf("\n");
+        printf("rc destroy -> %08lx\n", IRecordInfo_RecordDestroy(rc_ri, p));
+        p = NULL;
+        hr = IRecordInfo_RecordCreateCopy(rc_ri, src, (PVOID *)&p);
+        printf("rc createcopy -> %08lx unk=%ld taskmem=%d", hr, unk_refs, p && m ? IMalloc_DidAlloc(m, p) : -2);
+        rc_show(p, src);
+        printf("\n");
+        printf("rc destroy copy -> %08lx unk=%ld\n", IRecordInfo_RecordDestroy(rc_ri, p), unk_refs);
+        p = (BYTE *)1;
+        GUARDED(hr, IRecordInfo_RecordCreateCopy(rc_ri, NULL, (PVOID *)&p));
+        printf("rc createcopy nullsrc -> %08lx out=%s", hr, p == NULL ? "null" : p == (BYTE *)1 ? "kept" : "set");
+        GUARDED(hr, IRecordInfo_RecordCreateCopy(rc_ri, src, NULL));
+        printf(" nullout -> %08lx", hr);
+        GUARDED(hr, IRecordInfo_RecordDestroy(rc_ri, NULL));
+        printf(" destroy null -> %08lx\n", hr);
+        if (m) IMalloc_Release(m);
+    }
+    /* GetField, GetFieldNoCopy */
+    for (i = 0; i < RC_N; i++) rc_get(src, rc_fields[i].name, 0, 0);
+    for (i = 0; i < RC_N; i++) rc_get(src, rc_fields[i].name, 1, 0);
+    rc_get(src, L"L", 0, 0);
+    rc_get(src, L"IN", 1, 0);
+    rc_get(src, L"nope", 0, 0);
+    rc_get(src, L"nope", 1, 0);
+    rc_get(src, NULL, 0, 0);
+    rc_get(src, L"l", 0, 1);
+    rc_get(src, L"l", 1, 1);
+    rc_get(NULL, L"l", 0, 0);
+    rc_get(NULL, L"l", 1, 0);
+    {
+        VARIANT v;
+        VariantInit(&v);
+        V_VT(&v) = VT_UNKNOWN;
+        V_UNKNOWN(&v) = FAKE_UNK;
+        InterlockedIncrement(&unk_refs);
+        hr = IRecordInfo_GetField(rc_ri, src, L"l", &v);
+        printf("rc get into held -> %08lx vt=%u unk=%ld\n", hr, V_VT(&v), unk_refs);
+        VariantClear(&v);
+    }
+    /* PutField, PutFieldNoCopy */
+    {
+        VARIANT v;
+        BYTE inner[64];
+        VariantInit(&v);
+        V_VT(&v) = VT_I4; V_I4(&v) = 7;
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"l", &v, 0);
+        rc_put("i4", src, INVOKE_PROPERTYPUTREF, L"l", &v, 0);
+        rc_put("i4", src, 0, L"l", &v, 0);
+        rc_put("i4", src, 3, L"l", &v, 0);
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"L", &v, 0);
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"nope", &v, 0);
+        rc_put("i4", src, INVOKE_PROPERTYPUT, NULL, &v, 0);
+        rc_put("null", src, INVOKE_PROPERTYPUT, L"l", NULL, 0);
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"v", &v, 0);
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"e", &v, 0);
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"c", &v, 0);
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"d", &v, 0);
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"b", &v, 0);
+        V_I4(&v) = 300;
+        rc_put("i4big", src, INVOKE_PROPERTYPUT, L"c", &v, 0);
+        V_VT(&v) = VT_R8; V_R8(&v) = 2.5;
+        rc_put("r8", src, INVOKE_PROPERTYPUT, L"l", &v, 0);
+        V_VT(&v) = VT_BSTR; V_BSTR(&v) = SysAllocString(L"12");
+        rc_put("bstr", src, INVOKE_PROPERTYPUT, L"l", &v, 0);
+        rc_put("bstr", src, INVOKE_PROPERTYPUT, L"b", &v, 0);
+        rc_put("bstr", src, INVOKE_PROPERTYPUT, L"v", &v, 0);
+        rc_put("bstr", src, INVOKE_PROPERTYPUT, L"u", &v, 0);
+        VariantClear(&v);
+        V_VT(&v) = VT_BSTR; V_BSTR(&v) = SysAllocString(L"xy");
+        rc_put("bstr", src, INVOKE_PROPERTYPUT, L"b", &v, 1);
+        VariantInit(&v);
+        V_VT(&v) = VT_BSTR; V_BSTR(&v) = SysAllocString(L"vv");
+        rc_put("bstr", src, INVOKE_PROPERTYPUT, L"v", &v, 1);
+        VariantInit(&v);
+        V_VT(&v) = VT_UNKNOWN; V_UNKNOWN(&v) = FAKE_UNK;
+        rc_put("unk", src, INVOKE_PROPERTYPUT, L"u", &v, 0);
+        rc_put("unk", src, INVOKE_PROPERTYPUTREF, L"u", &v, 0);
+        rc_put("unk", src, INVOKE_PROPERTYPUT, L"u", &v, 1);
+        rc_put("unk", src, INVOKE_PROPERTYPUT, L"v", &v, 0);
+        V_VT(&v) = VT_I4 | VT_BYREF; V_I4REF(&v) = (LONG *)&unk_refs;
+        rc_put("i4ref", src, INVOKE_PROPERTYPUT, L"l", &v, 0);
+        V_VT(&v) = VT_I4; V_I4(&v) = 8;
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"l", &v, 1);
+        rc_put("i4", src, INVOKE_PROPERTYPUT, L"b", &v, 1);
+        V_VT(&v) = VT_NULL;
+        rc_put("null", src, INVOKE_PROPERTYPUT, L"l", &v, 0);
+        V_VT(&v) = VT_EMPTY;
+        rc_put("empty", src, INVOKE_PROPERTYPUT, L"b", &v, 0);
+        memset(inner, 0, sizeof inner);
+        *(LONG *)(inner + rc_in_off[0]) = 41;
+        *(BSTR *)(inner + rc_in_off[1]) = SysAllocString(L"pi");
+        V_VT(&v) = VT_RECORD; V_RECORD(&v) = inner; V_RECORDINFO(&v) = rc_ri_inner;
+        rc_put("record", src, INVOKE_PROPERTYPUT, L"in", &v, 0);
+        printf("rc put record inner s=%s\n", *(BSTR *)(src + rc_off[6] + rc_in_off[1]) == *(BSTR *)(inner + rc_in_off[1]) ? "input" : "copy");
+        V_RECORDINFO(&v) = rc_ri;
+        rc_put("record-wrong", src, INVOKE_PROPERTYPUT, L"in", &v, 0);
+        V_VT(&v) = VT_ARRAY | VT_I4; V_ARRAY(&v) = SafeArrayCreateVector(VT_I4, 0, 2);
+        ((LONG *)V_ARRAY(&v)->pvData)[0] = 66;
+        rc_put("array", src, INVOKE_PROPERTYPUT, L"sa", &v, 0);
+        printf("rc put array field=%s\n", *(SAFEARRAY **)(src + rc_off[7]) == V_ARRAY(&v) ? "input" : "copy");
+        V_VT(&v) = VT_ARRAY | VT_BSTR;
+        rc_put("array-bstr", src, INVOKE_PROPERTYPUT, L"sa", &v, 0);
+    }
+    /* IsMatchingType */
+    printf("rc matching same=%d twice=%d inner=%d created=%d noguid=%d", IRecordInfo_IsMatchingType(rc_ri, rc_ri), IRecordInfo_IsMatchingType(rc_ri, ri2),
+           IRecordInfo_IsMatchingType(rc_ri, rc_ri_inner), rcreated ? IRecordInfo_IsMatchingType(rc_ri, rcreated) : -1,
+           rnone ? IRecordInfo_IsMatchingType(rc_ri, rnone) : -1);
+    rec_log[0] = 0;
+    printf(" fake=%d", IRecordInfo_IsMatchingType(rc_ri, FAKE_REC));
+    show_log();
+    {
+        BOOL b;
+        __try { b = IRecordInfo_IsMatchingType(rc_ri, NULL); printf(" null=%d\n", b); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" null=crash\n"); }
+    }
+    /* GetRecordInfoFromGuids */
+    {
+        SYSKIND sys = sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32;
+        IRecordInfo *g = NULL;
+        ITypeInfo *t = NULL;
+        static const GUID unknown = {0x16359999, 0, 0, {0, 0, 0, 0, 0, 0, 0, 0}};
+        hr = RegisterTypeLibForUser(rc_lib, rc_path, NULL);
+        printf("rc register -> %08lx\n", hr);
+        hr = GetRecordInfoFromGuids(&rc_libid, 1, 0, 0, &rc_g_rec, &g);
+        printf("rc guids -> %08lx same=%d match=%d", hr, g == rc_ri, g ? IRecordInfo_IsMatchingType(g, rc_ri) : -1);
+        if (g) { IRecordInfo_GetTypeInfo(g, &t); printf(" tisame=%d", t == rc_t_rec); if (t) ITypeInfo_Release(t); IRecordInfo_Release(g); g = NULL; }
+        printf("\n");
+        hr = GetRecordInfoFromGuids(&rc_libid, 1, 0, 0x409, &rc_g_rec, &g); printf("rc guids 0409 -> %08lx\n", hr); if (g) { IRecordInfo_Release(g); g = NULL; }
+        hr = GetRecordInfoFromGuids(&rc_libid, 1, 5, 0, &rc_g_rec, &g); printf("rc guids 1.5 -> %08lx\n", hr); if (g) { IRecordInfo_Release(g); g = NULL; }
+        hr = GetRecordInfoFromGuids(&rc_libid, 2, 0, 0, &rc_g_rec, &g); printf("rc guids 2.0 -> %08lx\n", hr); if (g) { IRecordInfo_Release(g); g = NULL; }
+        hr = GetRecordInfoFromGuids(&rc_libid, 1, 0, 0, &unknown, &g); printf("rc guids unknown -> %08lx\n", hr); if (g) { IRecordInfo_Release(g); g = NULL; }
+        hr = GetRecordInfoFromGuids(&rc_libid, 1, 0, 0, &rc_g_enum, &g); printf("rc guids enum -> %08lx\n", hr); if (g) { IRecordInfo_Release(g); g = NULL; }
+        hr = GetRecordInfoFromGuids(&rc_libid, 1, 0, 0, &rc_g_alias, &g); printf("rc guids alias -> %08lx\n", hr); if (g) { IRecordInfo_Release(g); g = NULL; }
+        hr = GetRecordInfoFromGuids(&rc_libid, 1, 0, 0, &rc_g_inner, &g); printf("rc guids inner -> %08lx match=%d\n", hr, g ? IRecordInfo_IsMatchingType(g, rc_ri_inner) : -1); if (g) { IRecordInfo_Release(g); g = NULL; }
+        GUARDED(hr, GetRecordInfoFromGuids(&rc_libid, 1, 0, 0, NULL, &g)); printf("rc guids nullguid -> %08lx\n", hr);
+        GUARDED(hr, GetRecordInfoFromGuids(&rc_libid, 1, 0, 0, &rc_g_rec, NULL)); printf("rc guids nullout -> %08lx\n", hr);
+        GUARDED(hr, GetRecordInfoFromGuids(NULL, 1, 0, 0, &rc_g_rec, &g)); printf("rc guids nulllib -> %08lx\n", hr);
+        printf("rc unregister -> %08lx\n", UnRegisterTypeLibForUser(&rc_libid, 1, 0, 0, sys));
+        hr = GetRecordInfoFromGuids(&rc_libid, 1, 0, 0, &rc_g_rec, &g); printf("rc guids after -> %08lx\n", hr); if (g) { IRecordInfo_Release(g); g = NULL; }
+        (void)rc_g_none;
+    }
+    /* VARIANTs and SAFEARRAYs of the record */
+    {
+        VARIANT a, b;
+        SAFEARRAY *s;
+        LONG ix = 0;
+        ULONG before = refs_of((IUnknown *)rc_ri);
+        rc_fill(src);
+        VariantInit(&a); VariantInit(&b);
+        V_VT(&a) = VT_RECORD; V_RECORD(&a) = src; V_RECORDINFO(&a) = rc_ri;
+        hr = VariantCopy(&b, &a);
+        printf("rc variantcopy -> %08lx rec=%s info=%s rirefs=%lu:%lu unk=%ld", hr, V_RECORD(&b) == src ? "same" : V_RECORD(&b) ? "new" : "0",
+               V_RECORDINFO(&b) == rc_ri ? "same" : "other", before, refs_of((IUnknown *)rc_ri), unk_refs);
+        rc_show((BYTE *)V_RECORD(&b), src);
+        printf("\n");
+        hr = VariantClear(&b);
+        printf("rc variantclear -> %08lx rirefs=%lu unk=%ld\n", hr, refs_of((IUnknown *)rc_ri), unk_refs);
+        s = SafeArrayCreateVectorEx(VT_RECORD, 0, 2, rc_ri);
+        printf("rc vector -> %s cb=%lu feat=%04x rirefs=%lu", s ? "set" : "null", s ? s->cbElements : 0, s ? s->fFeatures : 0, refs_of((IUnknown *)rc_ri));
+        if (s) rc_hex((BYTE *)s->pvData, rc_size);
+        printf("\n");
+        if (s) {
+            hr = SafeArrayPutElement(s, &ix, src);
+            printf("rc vector put -> %08lx unk=%ld", hr, unk_refs);
+            rc_show((BYTE *)s->pvData, src);
+            printf("\n");
+            memset(dst, 0, rc_size);
+            hr = SafeArrayGetElement(s, &ix, dst);
+            printf("rc vector get -> %08lx unk=%ld", hr, unk_refs);
+            rc_show(dst, (BYTE *)s->pvData);
+            printf("\n");
+            IRecordInfo_RecordClear(rc_ri, dst);
+            hr = SafeArrayDestroy(s);
+            printf("rc vector destroy -> %08lx rirefs=%lu unk=%ld\n", hr, refs_of((IUnknown *)rc_ri), unk_refs);
+        }
+        IRecordInfo_RecordClear(rc_ri, src);
+        printf("rc cleared unk=%ld\n", unk_refs);
+    }
+    /* PtrRec: a pointer field */
+    if (rc_ri_ptr) {
+        BYTE pr[32], pc[32];
+        LONG target = 3;
+        memset(pr, 0xCC, sizeof pr);
+        GUARDED(hr, IRecordInfo_RecordInit(rc_ri_ptr, pr));
+        printf("rc ptr init -> %08lx", hr);
+        rc_hex(pr, rc_ptr_size);
+        *(LONG **)(pr + rc_ptr_off[0]) = &target;
+        *(LONG *)(pr + rc_ptr_off[1]) = 4;
+        memset(pc, 0, sizeof pc);
+        GUARDED(hr, IRecordInfo_RecordCopy(rc_ri_ptr, pr, pc));
+        printf(" copy -> %08lx p=%s x=%ld", hr, *(LONG **)(pc + rc_ptr_off[0]) == &target ? "same" : *(void **)(pc + rc_ptr_off[0]) ? "new" : "0", *(LONG *)(pc + rc_ptr_off[1]));
+        GUARDED(hr, IRecordInfo_RecordClear(rc_ri_ptr, pr));
+        printf(" clear -> %08lx p=%s x=%ld\n", hr, *(LONG **)(pr + rc_ptr_off[0]) == &target ? "same" : *(void **)(pr + rc_ptr_off[0]) ? "new" : "0", *(LONG *)(pr + rc_ptr_off[1]));
+        {
+            VARIANT v;
+            void *pv = NULL;
+            VariantInit(&v);
+            GUARDED(hr, IRecordInfo_GetField(rc_ri_ptr, pc, L"p", &v));
+            printf("rc ptr get -> %08lx vt=%u", hr, V_VT(&v));
+            VariantInit(&v);
+            GUARDED(hr, IRecordInfo_GetFieldNoCopy(rc_ri_ptr, pc, L"p", &v, &pv));
+            printf(" nocopy -> %08lx vt=%u pv=%ld\n", hr, V_VT(&v), pv ? (long)((BYTE *)pv - pc) : -1L);
+        }
+    }
+    printf("rc release ri=%lu ri2=%lu tirefs=%lu\n", IRecordInfo_Release(ri2), IRecordInfo_Release(rc_ri), refs_of((IUnknown *)rc_t_rec));
+    DeleteFileW(rc_path);
+}
+
+/* ---- round ms1636: the other exports of #1636. Each line starts "ms" or,
+ * for the name hashes, "hs" (LHashValOfNameSysA of bytes: syskind, LCID,
+ * string, hash) and "hw" (LHashValOfNameSys of UTF-16, with the hash
+ * of its ANSI form in the locale's code page). ----------------------- */
+
+static void hs_text(const unsigned char *s) {
+    putchar('"');
+    for (; *s; s++) {
+        if (*s >= 0x20 && *s < 0x7f && *s != '"' && *s != '\\') putchar(*s);
+        else printf("\\x%02X", *s);
+    }
+    putchar('"');
+}
+
+static void hs_one(SYSKIND sys, LCID lcid, const char *s) {
+    ULONG h;
+    printf("hs str %d %04lx ", sys, lcid);
+    if (s) hs_text((const unsigned char *)s); else printf("NULL");
+    __try { h = LHashValOfNameSysA(sys, lcid, s); printf(" -> %08lx\n", h); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); }
+}
+
+/* Every byte alone ("single"), after "a" ("after-a") and before it
+ * ("before-a"): 255 hashes on one line. */
+static void hs_table(const char *what, SYSKIND sys, LCID lcid) {
+    int c;
+    printf("hs %s %d %04lx", what, sys, lcid);
+    for (c = 1; c < 256; c++) {
+        char s[4] = {0};
+        if (!strcmp(what, "single")) s[0] = (char)c;
+        else if (!strcmp(what, "after-a")) { s[0] = 'a'; s[1] = (char)c; }
+        else { s[0] = (char)c; s[1] = 'a'; }
+        printf(" %lx", LHashValOfNameSysA(sys, lcid, s));
+    }
+    printf("\n");
+}
+
+static const char *hs_strings[] = {
+    "", "a", "A", "z", "Z", "ab", "ba", "AB", "abc", "Hello", "HELLO", "hello", "IUnknown", "QueryInterface", "_NewEnum", "x1", "1x",
+    "abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789", "a_b_c", "\xE9t\xE9", "\xC9T\xC9", "\xC4\xD6\xDC\xE4\xF6\xFC\xDF",
+    "\x80\x9F", "\xFF\xFE", "\x8A\x9A", "\xE0\xE1\xE2\xC0\xC1\xC2",
+    "The quick brown fox jumps over the lazy dog and keeps running far away from here, 0123456789 times",
+    "aexa", "aexb", "aexz",
+};
+
+static void hs_lengths(SYSKIND sys, LCID lcid) {
+    char s[64];
+    int n;
+    printf("hs zs %d %04lx", sys, lcid);
+    for (n = 1; n <= 40; n++) {
+        memset(s, 'z', n);
+        s[n] = 0;
+        printf(" %lx", LHashValOfNameSysA(sys, lcid, s));
+    }
+    printf("\n");
+}
+
+static void hw_one(SYSKIND sys, LCID lcid, const WCHAR *w) {
+    char a[64], cps[16];
+    UINT cp = CP_ACP, i;
+    ULONG h, ha;
+    if (GetLocaleInfoA(lcid, LOCALE_IDEFAULTANSICODEPAGE, cps, sizeof cps)) cp = atoi(cps);
+    memset(a, 0, sizeof a);
+    WideCharToMultiByte(cp, 0, w, -1, a, sizeof a - 1, NULL, NULL);
+    printf("hw %d %04lx cp=%u ", sys, lcid, cp);
+    put_wide(w, (UINT)wcslen(w));
+    __try { h = LHashValOfNameSys(sys, lcid, w); printf(" -> %08lx", h); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash"); }
+    ha = LHashValOfNameSysA(sys, lcid, a);
+    printf(" ansi=");
+    for (i = 0; a[i]; i++) printf("%02x", (unsigned char)a[i]);
+    printf(" A=%08lx\n", ha);
+}
+
+static void hashes(void) {
+    static const LCID lcids[] = {0x409, 0x407, 0x40C, 0x410, 0x41D, 0x406, 0x413, 0x416, 0x40B, 0x809, 0xC0A, 0x419, 0x422, 0x408, 0x411, 0x804, 0x404,
+                                 0x412, 0x40D, 0x401, 0x41F, 0x405, 0x415, 0x40E, 0x41E, 0x42A, 0x0, 0x400, 0x800, 0x7F, 0x1, 0x10409, 0x40411};
+    static const WCHAR *wides[] = {L"abc", L"Hello", L"\x00E9t\x00E9", L"\x0436\x0443\x043A", L"\x4E00\x4E8C", L"\x20AC", L"\x0101", L"\x03B1\x03B2", L"\xFF21", L"\x00DF", L"\x3042"};
+    UINT i, j;
+    SYSKIND s;
+    for (i = 0; i < sizeof lcids / sizeof *lcids; i++) {
+        hs_table("single", SYS_WIN32, lcids[i]);
+        for (j = 0; j < sizeof hs_strings / sizeof *hs_strings; j++) hs_one(SYS_WIN32, lcids[i], hs_strings[j]);
+        hs_lengths(SYS_WIN32, lcids[i]);
+        for (j = 0; j < sizeof wides / sizeof *wides; j++) hw_one(SYS_WIN32, lcids[i], wides[j]);
+    }
+    hs_table("after-a", SYS_WIN32, 0x409);
+    hs_table("before-a", SYS_WIN32, 0x409);
+    hs_table("after-a", SYS_WIN32, 0x419);
+    hs_table("after-a", SYS_WIN32, 0x411);
+    for (s = SYS_WIN16; s <= 5; s = (SYSKIND)(s + 1)) {
+        if (s == SYS_WIN32) continue;
+        hs_table("single", s, 0x409);
+        hs_table("single", s, 0x419);
+        hs_table("single", s, 0x411);
+        for (j = 0; j < sizeof hs_strings / sizeof *hs_strings; j++) hs_one(s, 0x409, hs_strings[j]);
+        hs_lengths(s, 0x409);
+        hw_one(s, 0x409, L"\x00E9t\x00E9");
+    }
+    hs_one(SYS_WIN32, 0x409, NULL);
+    printf("hw null");
+    __try { printf(" -> %08lx\n", LHashValOfNameSys(SYS_WIN32, 0x409, NULL)); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); }
+}
+
+typedef void(WINAPI *void_fn)(void);
+typedef HRESULT(WINAPI *addref_fn)(SAFEARRAY *, PVOID *);
+typedef ULONG(WINAPI *reldata_fn)(PVOID);
+typedef void(WINAPI *reldesc_fn)(SAFEARRAY *);
+typedef HRESULT(WINAPI *bstradd_fn)(BSTR);
+typedef void(WINAPI *bstrrel_fn)(BSTR);
+
+static int readable(volatile BYTE *p) {
+    __try { BYTE b = *p; (void)b; return 1; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+static void ms_hidden(const char *what, SAFEARRAY *sa) {
+    int i;
+    printf(" %s=", what);
+    __try { for (i = 0; i < 16; i++) printf("%02x", ((BYTE *)sa)[i - 16]); printf(" feat=%04x locks=%lu", sa->fFeatures, sa->cLocks); } __except (EXCEPTION_EXECUTE_HANDLER) { printf("crash"); }
+}
+
+static void ms_arrays(void) {
+    HMODULE m = GetModuleHandleA("oleaut32.dll");
+    addref_fn addref = (addref_fn)GetProcAddress(m, "SafeArrayAddRef");
+    reldata_fn reldata = (reldata_fn)GetProcAddress(m, "SafeArrayReleaseData");
+    reldesc_fn reldesc = (reldesc_fn)GetProcAddress(m, "SafeArrayReleaseDescriptor");
+    SAFEARRAY *sa;
+    PVOID pv = NULL, pv2 = NULL;
+    HRESULT hr;
+    BYTE *data;
+    const ULONG big = 4 * 1024 * 1024;
+    printf("ms safearray exports addref=%d reldata=%d reldesc=%d\n", addref != NULL, reldata != NULL, reldesc != NULL);
+    if (!addref || !reldata || !reldesc) return;
+    /* S1: a vector: AddRef twice, ReleaseData twice, ReleaseDescriptor, Destroy */
+    sa = SafeArrayCreateVector(VT_I4, 0, 4);
+    ((LONG *)sa->pvData)[0] = 7;
+    printf("ms s1");
+    ms_hidden("before", sa);
+    hr = addref(sa, &pv);
+    printf(" addref=%08lx pv=%s", hr, pv == sa->pvData ? "data" : pv ? "other" : "0");
+    ms_hidden("after", sa);
+    hr = addref(sa, &pv2);
+    printf(" addref2=%08lx", hr);
+    ms_hidden("after2", sa);
+    printf(" reldata=%lu", reldata(pv));
+    ms_hidden("r1", sa);
+    printf(" reldata=%lu", reldata(pv2));
+    ms_hidden("r2", sa);
+    reldesc(sa);
+    ms_hidden("d1", sa);
+    printf(" destroy=%08lx\n", SafeArrayDestroy(sa));
+    /* S2: AddRef, Destroy, then the Release functions; a big array tells
+     * whether its data is still there (it is decommitted when freed) */
+    sa = SafeArrayCreateVector(VT_UI1, 0, big);
+    data = (BYTE *)sa->pvData;
+    data[0] = 5;
+    pv = NULL;
+    hr = addref(sa, &pv);
+    printf("ms s2 addref=%08lx", hr);
+    hr = SafeArrayDestroy(sa);
+    printf(" destroy=%08lx readable=%d", hr, readable(data));
+    if (readable(data)) printf(" value=%u", data[0]);
+    ms_hidden("desc", sa);
+    printf(" reldata=%lu readable=%d", reldata(pv), readable(data));
+    ms_hidden("desc", sa);
+    reldesc(sa);
+    printf(" after reldesc readable=%d\n", readable(data));
+    /* S3: AddRef, ReleaseData, Destroy */
+    sa = SafeArrayCreateVector(VT_UI1, 0, big);
+    data = (BYTE *)sa->pvData;
+    pv = NULL;
+    hr = addref(sa, &pv);
+    printf("ms s3 addref=%08lx reldata=%lu readable=%d", hr, reldata(pv), readable(data));
+    reldesc(sa);
+    printf(" reldesc readable=%d", readable(data));
+    hr = SafeArrayDestroy(sa);
+    printf(" destroy=%08lx readable=%d\n", hr, readable(data));
+    /* S4: AddRef, DestroyData, DestroyDescriptor, ReleaseData, ReleaseDescriptor */
+    sa = SafeArrayCreateVector(VT_UI1, 0, big);
+    data = (BYTE *)sa->pvData;
+    pv = NULL;
+    hr = addref(sa, &pv);
+    printf("ms s4 addref=%08lx", hr);
+    hr = SafeArrayDestroyData(sa);
+    printf(" destroydata=%08lx readable=%d", hr, readable(data));
+    ms_hidden("desc", sa);
+    hr = SafeArrayDestroyDescriptor(sa);
+    printf(" destroydesc=%08lx", hr);
+    ms_hidden("desc", sa);
+    printf(" reldata=%lu readable=%d", reldata(pv), readable(data));
+    reldesc(sa);
+    printf(" reldesc\n");
+    /* S5: a locked array; a static one; NULL */
+    sa = SafeArrayCreateVector(VT_I4, 0, 2);
+    SafeArrayLock(sa);
+    pv = NULL;
+    hr = addref(sa, &pv);
+    printf("ms s5 locked addref=%08lx pv=%s", hr, pv ? "set" : "0");
+    hr = SafeArrayDestroy(sa);
+    printf(" destroy=%08lx", hr);
+    if (pv) printf(" reldata=%lu", reldata(pv));
+    ms_hidden("desc", sa);
+    SafeArrayUnlock(sa);
+    if (pv) reldesc(sa);
+    printf(" destroy=%08lx\n", SafeArrayDestroy(sa));
+    {
+        SAFEARRAY *st = NULL;
+        LONG buf[4];
+        SafeArrayAllocDescriptor(1, &st);
+        st->cbElements = 4;
+        st->rgsabound[0].cElements = 4;
+        st->pvData = buf;
+        st->fFeatures = FADF_STATIC;
+        pv = NULL;
+        GUARDED(hr, addref(st, &pv));
+        printf("ms s6 static addref=%08lx pv=%s", hr, pv == buf ? "data" : pv ? "other" : "0");
+        st->fFeatures = FADF_AUTO;
+        pv = NULL;
+        GUARDED(hr, addref(st, &pv));
+        printf(" auto=%08lx pv=%s", hr, pv == buf ? "data" : pv ? "other" : "0");
+        st->fFeatures = FADF_EMBEDDED;
+        pv = NULL;
+        GUARDED(hr, addref(st, &pv));
+        printf(" embedded=%08lx pv=%s", hr, pv == buf ? "data" : pv ? "other" : "0");
+        st->fFeatures = FADF_FIXEDSIZE;
+        pv = NULL;
+        GUARDED(hr, addref(st, &pv));
+        printf(" fixed=%08lx pv=%s", hr, pv == buf ? "data" : pv ? "other" : "0");
+        ms_hidden("desc", st);
+        printf("\n");
+    }
+    pv = (PVOID)1;
+    GUARDED(hr, addref(NULL, &pv));
+    printf("ms s7 null addref=%08lx pv=%s", hr, pv == (PVOID)1 ? "kept" : pv ? "set" : "0");
+    sa = SafeArrayCreateVector(VT_I4, 0, 2);
+    GUARDED(hr, addref(sa, NULL));
+    printf(" nullout=%08lx", hr);
+    ms_hidden("desc", sa);
+    {
+        SAFEARRAY *e = NULL;
+        SafeArrayAllocDescriptor(1, &e);
+        pv = (PVOID)1;
+        GUARDED(hr, addref(e, &pv));
+        printf(" nodata addref=%08lx pv=%s", hr, pv == (PVOID)1 ? "kept" : pv ? "set" : "0");
+    }
+    __try { printf(" reldata(null)=%lu", reldata(NULL)); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" reldata(null)=crash"); }
+    __try { reldesc(NULL); printf(" reldesc(null)=ok\n"); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" reldesc(null)=crash\n"); }
+    /* S8: an array of BSTRs: AddRef, Destroy, ReleaseData, is the string freed? */
+    {
+        BSTR b;
+        LONG ix = 0;
+        sa = SafeArrayCreateVector(VT_BSTR, 0, 1);
+        b = SysAllocStringLen(NULL, big);
+        b[0] = L'q';
+        SafeArrayPutElement(sa, &ix, b);
+        SysFreeString(b);
+        b = ((BSTR *)sa->pvData)[0];
+        pv = NULL;
+        hr = addref(sa, &pv);
+        printf("ms s8 bstrs addref=%08lx", hr);
+        hr = SafeArrayDestroy(sa);
+        printf(" destroy=%08lx str=%d", hr, readable((BYTE *)b));
+        printf(" reldata=%lu str=%d", reldata(pv), readable((BYTE *)b));
+        reldesc(sa);
+        printf("\n");
+    }
+}
+
+static void ms_bstr_bytes(const char *what, BSTR b) {
+    int i;
+    printf(" %s=", what);
+    __try { for (i = -8; i < 0; i++) printf("%02x", ((BYTE *)b)[i]); } __except (EXCEPTION_EXECUTE_HANDLER) { printf("crash"); }
+}
+
+static void ms_bstrs(void) {
+    HMODULE m = GetModuleHandleA("oleaut32.dll");
+    bstradd_fn add = (bstradd_fn)GetProcAddress(m, "SysAddRefString");
+    bstrrel_fn rel = (bstrrel_fn)GetProcAddress(m, "SysReleaseString");
+    const UINT big = 2 * 1024 * 1024;
+    BSTR b;
+    HRESULT hr;
+    printf("ms bstr exports addref=%d release=%d\n", add != NULL, rel != NULL);
+    if (!add || !rel) return;
+    b = SysAllocString(L"hello");
+    printf("ms b1");
+    ms_bstr_bytes("before", b);
+    hr = add(b);
+    printf(" addref=%08lx", hr);
+    ms_bstr_bytes("after", b);
+    hr = add(b);
+    printf(" addref2=%08lx", hr);
+    ms_bstr_bytes("after2", b);
+    rel(b);
+    ms_bstr_bytes("rel", b);
+    printf(" len=%u", SysStringLen(b));
+    rel(b);
+    ms_bstr_bytes("rel2", b);
+    SysFreeString(b);
+    printf("\n");
+    b = SysAllocStringLen(NULL, big);
+    b[0] = L'x';
+    hr = add(b);
+    printf("ms b2 addref=%08lx", hr);
+    SysFreeString(b);
+    printf(" free readable=%d", readable((BYTE *)b));
+    if (readable((BYTE *)b)) printf(" len=%u c=%04x", SysStringLen(b), b[0]);
+    rel(b);
+    printf(" release readable=%d\n", readable((BYTE *)b));
+    b = SysAllocStringLen(NULL, big);
+    hr = add(b);
+    printf("ms b3 addref=%08lx", hr);
+    rel(b);
+    printf(" release readable=%d", readable((BYTE *)b));
+    SysFreeString(b);
+    printf(" free readable=%d\n", readable((BYTE *)b));
+    b = SysAllocStringLen(NULL, big);
+    rel(b);
+    printf("ms b4 release-only readable=%d", readable((BYTE *)b));
+    if (readable((BYTE *)b)) SysFreeString(b);
+    b = SysAllocStringLen(NULL, big);
+    add(b);
+    add(b);
+    SysFreeString(b);
+    printf(" twice free=%d", readable((BYTE *)b));
+    rel(b);
+    printf(" rel=%d", readable((BYTE *)b));
+    rel(b);
+    printf(" rel=%d\n", readable((BYTE *)b));
+    GUARDED(hr, add(NULL));
+    printf("ms b5 addref(null)=%08lx", hr);
+    __try { rel(NULL); printf(" release(null)=ok"); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" release(null)=crash"); }
+    b = SysAllocStringLen(NULL, 0);
+    hr = add(b);
+    printf(" empty addref=%08lx", hr);
+    ms_bstr_bytes("bytes", b);
+    rel(b);
+    SysFreeString(b);
+    printf("\n");
+}
+
+/* OleCreatePropertyFrame(Indirect): a watchdog cancels any window the
+ * call shows, after noting its class, title, size and children. */
+static volatile LONG pf_stop, pf_seen_any;
+static char pf_seen[2048];
+static void pf_add(const char *s) { if (strlen(pf_seen) + strlen(s) < 2000) strcat(pf_seen, s); }
+static BOOL CALLBACK pf_child(HWND h, LPARAM l) {
+    char cls[64], txt[64], b[200];
+    RECT r;
+    GetClassNameA(h, cls, sizeof cls);
+    GetWindowTextA(h, txt, sizeof txt);
+    GetWindowRect(h, &r);
+    sprintf(b, "[%s:\"%s\":%ld,%ld:%lx]", cls, txt, r.right - r.left, r.bottom - r.top, (long)GetDlgCtrlID(h));
+    pf_add(b);
+    return TRUE;
+}
+static BOOL CALLBACK pf_top(HWND h, LPARAM l) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid == GetCurrentProcessId() && IsWindowVisible(h)) {
+        if (!pf_seen_any) {
+            char cls[64], txt[128], b[300];
+            RECT r;
+            GetClassNameA(h, cls, sizeof cls);
+            GetWindowTextA(h, txt, sizeof txt);
+            GetWindowRect(h, &r);
+            sprintf(b, "%s:\"%s\":%ld,%ld:style=%08lx:ex=%08lx:", cls, txt, r.right - r.left, r.bottom - r.top, (long)GetWindowLongA(h, GWL_STYLE), (long)GetWindowLongA(h, GWL_EXSTYLE));
+            pf_add(b);
+            EnumChildWindows(h, pf_child, 0);
+            pf_seen_any = 1;
+        }
+        PostMessageA(h, WM_COMMAND, IDCANCEL, 0);
+        PostMessageA(h, WM_CLOSE, 0, 0);
+    }
+    return TRUE;
+}
+static DWORD WINAPI pf_watch(LPVOID u) {
+    int n = 0;
+    while (!pf_stop) {
+        Sleep(400);
+        EnumWindows(pf_top, 0);
+        if (++n > 100) { printf("ms pf hang\n"); fflush(stdout); TerminateProcess(GetCurrentProcess(), 3); }
+    }
+    return 0;
+}
+
+static void pf_case(const char *what, OCPFIPARAMS *p, int plain) {
+    HRESULT hr;
+    HANDLE t;
+    pf_seen[0] = 0;
+    po_log[0] = 0;
+    pf_seen_any = 0;
+    pf_stop = 0;
+    t = CreateThread(NULL, 0, pf_watch, NULL, 0, NULL);
+    __try {
+        if (plain && p) hr = OleCreatePropertyFrame(p->hWndOwner, p->x, p->y, p->lpszCaption, p->cObjects, p->lplpUnk, p->cPages, p->lpPages, p->lcid, 0, NULL);
+        else hr = OleCreatePropertyFrameIndirect(p);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { hr = 0xC0000005; }
+    pf_stop = 1;
+    WaitForSingleObject(t, INFINITE);
+    CloseHandle(t);
+    printf("ms pf %s %s -> %08lx shown=%s log=%s\n", plain ? "frame" : "indirect", what, hr, pf_seen[0] ? pf_seen : "-", po_log[0] ? po_log : "-");
+}
+
+static void ms_frames(void) {
+    OCPFIPARAMS p;
+    IUnknown *objs[1];
+    CLSID pages[2];
+    static const CLSID font_page = {0x7EBDAAE0, 0x8120, 0x11CF, {0x89, 0x9F, 0x00, 0xAA, 0x00, 0x68, 0x8B, 0x10}};
+    static const CLSID color_page = {0x7EBDAAE1, 0x8120, 0x11CF, {0x89, 0x9F, 0x00, 0xAA, 0x00, 0x68, 0x8B, 0x10}};
+    static const CLSID none_page = {0x16369999, 0, 0, {0, 0, 0, 0, 0, 0, 0, 1}};
+    objs[0] = (IUnknown *)&po_obj;
+    pf_case("null", NULL, 0);
+    memset(&p, 0, sizeof p);
+    pf_case("size0", &p, 0);
+    p.cbStructSize = sizeof p + 4;
+    pf_case("sizebig", &p, 0);
+    p.cbStructSize = sizeof p;
+    pf_case("empty", &p, 0);
+    p.lpszCaption = L"Cap";
+    p.cObjects = 1;
+    p.lplpUnk = objs;
+    pf_case("obj-nopages", &p, 0);
+    pages[0] = none_page;
+    p.cPages = 1;
+    p.lpPages = pages;
+    pf_case("unregistered", &p, 0);
+    pages[0] = font_page;
+    pf_case("font", &p, 0);
+    pages[1] = color_page;
+    p.cPages = 2;
+    pf_case("font-color", &p, 0);
+    p.cObjects = 0;
+    p.lplpUnk = NULL;
+    pf_case("noobj-font", &p, 0);
+    p.cObjects = 1;
+    p.lplpUnk = NULL;
+    pf_case("nullobjs", &p, 0);
+    p.lplpUnk = objs;
+    p.cPages = 1;
+    p.lpPages = NULL;
+    pf_case("nullpages", &p, 0);
+    p.lpPages = pages;
+    p.lpszCaption = NULL;
+    pf_case("nocaption", &p, 0);
+    p.lpszCaption = L"Cap";
+    p.dispidInitialProperty = 5;
+    pf_case("dispid", &p, 0);
+    p.dispidInitialProperty = 0;
+    p.hWndOwner = (HWND)(ULONG_PTR)0x1234;
+    pf_case("badowner", &p, 0);
+    p.hWndOwner = NULL;
+    pf_case("font", &p, 1);
+    p.cPages = 0;
+    pf_case("nopages", &p, 1);
+    p.cObjects = 0;
+    p.lplpUnk = NULL;
+    pf_case("empty", &p, 1);
+    {
+        FONTDESC fd;
+        IUnknown *font = NULL;
+        HRESULT hr;
+        memset(&fd, 0, sizeof fd);
+        fd.cbSizeofstruct = sizeof fd;
+        fd.lpstrName = L"Arial";
+        fd.cySize.int64 = 120000;
+        fd.sWeight = FW_NORMAL;
+        hr = OleCreateFontIndirect(&fd, &IID_IUnknown, (void **)&font);
+        printf("ms pf font object -> %08lx\n", hr);
+        if (font) {
+            objs[0] = font;
+            p.cObjects = 1;
+            p.lplpUnk = objs;
+            p.cPages = 1;
+            pages[0] = font_page;
+            pf_case("realfont-font", &p, 0);
+            pf_case("realfont-font", &p, 1);
+            p.cPages = 0;
+            pf_case("realfont-nopages", &p, 0);
+            pages[0] = none_page;
+            p.cPages = 1;
+            pf_case("realfont-unregistered", &p, 0);
+            IUnknown_Release(font);
+        }
+    }
+}
+
+static void ms_typelibs(void) {
+    WCHAR dir[MAX_PATH], path[MAX_PATH];
+    ICreateTypeLib *old = NULL;
+    ICreateTypeLib2 *lib = NULL;
+    void *q = NULL;
+    HRESULT hr;
+    GetTempPathW(MAX_PATH, dir);
+    swprintf(path, MAX_PATH, L"%lsms1636-%u.tlb", dir, (unsigned)sizeof(void *));
+    hr = CreateTypeLib(SYS_WIN32, path, &old);
+    printf("ms createtypelib -> %08lx", hr);
+    if (old) {
+        hr = ICreateTypeLib_QueryInterface(old, &IID_ICreateTypeLib2, &q);
+        printf(" qi2=%08lx", hr);
+        if (q) IUnknown_Release((IUnknown *)q);
+        q = NULL;
+        hr = ICreateTypeLib_QueryInterface(old, &IID_ITypeLib, &q);
+        printf(" qilib=%08lx", hr);
+        if (q) IUnknown_Release((IUnknown *)q);
+        q = NULL;
+        hr = ICreateTypeLib_QueryInterface(old, &IID_ITypeLib2, &q);
+        printf(" qilib2=%08lx", hr);
+        if (q) IUnknown_Release((IUnknown *)q);
+        printf(" release=%lu", ICreateTypeLib_Release(old));
+    }
+    printf("\n");
+    GUARDED(hr, CreateTypeLib2(SYS_WIN32, NULL, &lib));
+    printf("ms createtypelib2 nullpath -> %08lx lib=%s\n", hr, lib ? "set" : "null");
+    if (lib) { ICreateTypeLib2_Release(lib); lib = NULL; }
+    GUARDED(hr, CreateTypeLib2(SYS_WIN32, path, NULL));
+    printf("ms createtypelib2 nullout -> %08lx\n", hr);
+    GUARDED(hr, CreateTypeLib2((SYSKIND)7, path, &lib));
+    printf("ms createtypelib2 syskind7 -> %08lx\n", hr);
+    if (lib) { ICreateTypeLib2_Release(lib); lib = NULL; }
+    hr = CreateTypeLib2(SYS_WIN32, L"Z:\\no\\such\\dir\\x.tlb", &lib);
+    printf("ms createtypelib2 baddir -> %08lx", hr);
+    if (lib) { printf(" save=%08lx", ICreateTypeLib2_SaveAllChanges(lib)); ICreateTypeLib2_Release(lib); lib = NULL; }
+    printf("\n");
+    hr = CreateTypeLib2(SYS_WIN32, path, &lib);
+    printf("ms createtypelib2 -> %08lx", hr);
+    if (lib) {
+        ITypeLib *tl = NULL;
+        TLIBATTR *la = NULL;
+        BSTR name = NULL;
+        ICreateTypeInfo *ct = NULL;
+        hr = ICreateTypeLib2_QueryInterface(lib, &IID_ITypeLib, (void **)&tl);
+        printf(" qilib=%08lx same=%d", hr, (void *)tl == (void *)lib);
+        if (tl) {
+            hr = ITypeLib_GetLibAttr(tl, &la);
+            if (la) { printf(" attr=%08lx guid=", hr); put_guid(&la->guid); printf(" lcid=%lx sys=%d ver=%u.%u flags=%x", la->lcid, la->syskind, la->wMajorVerNum, la->wMinorVerNum, la->wLibFlags); ITypeLib_ReleaseTLibAttr(tl, la); }
+            hr = ITypeLib_GetDocumentation(tl, -1, &name, NULL, NULL, NULL);
+            printf(" doc=%08lx ", hr);
+            put_bstr(name);
+            SysFreeString(name);
+            printf(" count=%u", ITypeLib_GetTypeInfoCount(tl));
+        }
+        printf(" save-empty=%08lx", ICreateTypeLib2_SaveAllChanges(lib));
+        hr = ICreateTypeLib2_CreateTypeInfo(lib, L"T1", TKIND_RECORD, &ct);
+        printf(" create=%08lx", hr);
+        if (tl) printf(" count=%u", ITypeLib_GetTypeInfoCount(tl));
+        hr = ICreateTypeLib2_CreateTypeInfo(lib, L"T1", TKIND_RECORD, &ct);
+        printf(" again=%08lx", hr);
+        hr = ICreateTypeLib2_CreateTypeInfo(lib, L"t1", TKIND_ENUM, &ct);
+        printf(" case=%08lx", hr);
+        printf(" setname=%08lx save=%08lx", ICreateTypeLib2_SetName(lib, L"MsLib"), ICreateTypeLib2_SaveAllChanges(lib));
+        {
+            ITypeLib *loaded = NULL;
+            hr = LoadTypeLibEx(path, REGKIND_NONE, &loaded);
+            printf(" load=%08lx", hr);
+            if (loaded) { printf(" count=%u", ITypeLib_GetTypeInfoCount(loaded)); ITypeLib_Release(loaded); }
+        }
+        if (tl) ITypeLib_Release(tl);
+        printf(" release=%lu", ICreateTypeLib2_Release(lib));
+    }
+    printf("\n");
+    DeleteFileW(path);
+}
+
+/* Which hash group (the hash's bits 20-23) each locale is in: every
+ * locale Windows lists ("hl LCID:GROUP ..."), then every primary language
+ * with sublanguages 0-5 whose group is not 1 ("hp ..."); the bytes' table
+ * of each group's first locale, for SYS_WIN32 and SYS_MAC. */
+static LCID hl_list[2048];
+static int hl_n;
+static BOOL CALLBACK hl_add(LPSTR s) { if (hl_n < 2048) hl_list[hl_n++] = strtoul(s, NULL, 16); return TRUE; }
+
+static void hash_groups(void) {
+    int i, seen[16] = {0}, col = 0;
+    UINT p, sub;
+    EnumSystemLocalesA(hl_add, LCID_SUPPORTED);
+    EnumSystemLocalesA(hl_add, LCID_ALTERNATE_SORTS);
+    printf("hl");
+    for (i = 0; i < hl_n; i++) {
+        ULONG h = LHashValOfNameSysA(SYS_WIN32, hl_list[i], "");
+        printf(" %lx:%lx", hl_list[i], (h >> 20) & 0xF);
+        if (++col == 32 && i + 1 < hl_n) { printf("\nhl"); col = 0; }
+    }
+    printf("\nhp");
+    for (p = 0; p < 0x400; p++)
+        for (sub = 0; sub < 6; sub++) {
+            LCID l = (sub << 10) | p;
+            ULONG g = (LHashValOfNameSysA(SYS_WIN32, l, "") >> 20) & 0xF;
+            if (g != 1) printf(" %lx:%lx", l, g);
+        }
+    printf("\n");
+    for (i = 0; i < hl_n; i++) {
+        ULONG g = (LHashValOfNameSysA(SYS_WIN32, hl_list[i], "") >> 20) & 0xF;
+        if (!seen[g]) {
+            seen[g] = 1;
+            hs_table("single", SYS_WIN32, hl_list[i]);
+            hs_table("single", SYS_MAC, hl_list[i]);
+        }
+    }
+}
+
+/* Pinned arrays, more of them: SafeArrayCreate's data apart from the
+ * descriptor, what Destroy leaves of a pinned array. */
+static void ms_arrays2(void) {
+    HMODULE m = GetModuleHandleA("oleaut32.dll");
+    addref_fn addref = (addref_fn)GetProcAddress(m, "SafeArrayAddRef");
+    reldata_fn reldata = (reldata_fn)GetProcAddress(m, "SafeArrayReleaseData");
+    reldesc_fn reldesc = (reldesc_fn)GetProcAddress(m, "SafeArrayReleaseDescriptor");
+    SAFEARRAYBOUND b;
+    SAFEARRAY *sa;
+    PVOID pv;
+    BYTE *data;
+    LONG *v;
+    HRESULT hr;
+    const ULONG big = 4 * 1024 * 1024;
+    if (!addref) return;
+    b.cElements = big;
+    b.lLbound = 0;
+    sa = SafeArrayCreate(VT_UI1, 1, &b);
+    data = (BYTE *)sa->pvData;
+    data[0] = 5;
+    pv = NULL;
+    hr = addref(sa, &pv);
+    printf("ms a1 create addref=%08lx pv=%s", hr, pv == data ? "data" : pv ? "other" : "0");
+    hr = SafeArrayDestroy(sa);
+    printf(" destroy=%08lx readable=%d", hr, readable(data));
+    if (readable(data)) printf(" value=%u", data[0]);
+    printf(" pvdata=%s dims=%u cb=%lu n=%lu", sa->pvData == data ? "data" : sa->pvData ? "other" : "0", sa->cDims, sa->cbElements, sa->rgsabound[0].cElements);
+    ms_hidden("desc", sa);
+    if (pv) reldata(pv);
+    printf(" reldata readable=%d", readable(data));
+    reldesc(sa);
+    printf(" reldesc readable=%d\n", readable(data));
+    b.cElements = 4;
+    sa = SafeArrayCreate(VT_I4, 1, &b);
+    v = (LONG *)sa->pvData;
+    v[0] = 7; v[1] = 8; v[2] = 9; v[3] = 10;
+    pv = NULL;
+    hr = addref(sa, &pv);
+    printf("ms a2 create-i4 addref=%08lx pv=%s", hr, pv == v ? "data" : pv ? "other" : "0");
+    hr = SafeArrayDestroy(sa);
+    printf(" destroy=%08lx values=%ld,%ld,%ld,%ld pvdata=%s", hr, v[0], v[1], v[2], v[3], sa->pvData == v ? "data" : sa->pvData ? "other" : "0");
+    ms_hidden("desc", sa);
+    GUARDED(hr, SafeArrayDestroy(sa));
+    printf(" destroy2=%08lx", hr);
+    GUARDED(hr, SafeArrayLock(sa));
+    printf(" lock=%08lx", hr);
+    if (hr == S_OK) SafeArrayUnlock(sa);
+    {
+        LONG ix = 1, out = -1;
+        GUARDED(hr, SafeArrayGetElement(sa, &ix, &out));
+        printf(" get=%08lx:%ld", hr, out);
+    }
+    /* (ReleaseData and ReleaseDescriptor after the second Destroy
+     * corrupt the heap, run 51331993793: left out) */
+    printf("\n");
+    sa = SafeArrayCreateVector(VT_I4, 0, 4);
+    v = (LONG *)sa->pvData;
+    v[0] = 7; v[1] = 8; v[2] = 9; v[3] = 10;
+    pv = NULL;
+    hr = addref(sa, &pv);
+    hr = SafeArrayDestroy(sa);
+    printf("ms a3 vector destroy=%08lx values=%ld,%ld,%ld,%ld pvdata=%s", hr, v[0], v[1], v[2], v[3], sa->pvData == v ? "data" : sa->pvData ? "other" : "0");
+    ms_hidden("desc", sa);
+    reldesc(sa);
+    printf("\n");
+    {
+        BSTR s;
+        LONG ix = 0;
+        b.cElements = 1;
+        sa = SafeArrayCreate(VT_BSTR, 1, &b);
+        s = SysAllocStringLen(NULL, big);
+        ((BSTR *)sa->pvData)[0] = s;
+        pv = NULL;
+        hr = addref(sa, &pv);
+        data = (BYTE *)sa->pvData;
+        hr = SafeArrayDestroy(sa);
+        printf("ms a4 bstr destroy=%08lx str=%d element=%s", hr, readable((BYTE *)s), readable(data) ? (*(BSTR *)data == s ? "same" : *(BSTR *)data ? "other" : "0") : "gone");
+        if (pv) reldata(pv);
+        printf(" reldata data=%d", readable(data));
+        reldesc(sa);
+        printf("\n");
+        (void)ix;
+    }
+    b.cElements = big;
+    sa = SafeArrayCreate(VT_UI1, 1, &b);
+    data = (BYTE *)sa->pvData;
+    pv = NULL;
+    hr = addref(sa, &pv);
+    reldesc(sa);
+    if (pv) reldata(pv);
+    printf("ms a5 released readable=%d", readable(data));
+    hr = SafeArrayDestroy(sa);
+    printf(" destroy=%08lx readable=%d\n", hr, readable(data));
+}
+
+static void misc1636(void) {
+    HMODULE m = GetModuleHandleA("oleaut32.dll");
+    void_fn nocache = (void_fn)GetProcAddress(m, "SetOaNoCache");
+    printf("ms setoanocache export=%d", nocache != NULL);
+    if (nocache) { nocache(); printf(" called"); }
+    {
+        BSTR b = SysAllocString(L"after");
+        printf(" alloc=%s len=%u\n", b ? "set" : "null", SysStringLen(b));
+        SysFreeString(b);
+    }
+    ms_arrays();
+    ms_arrays2();
+    ms_bstrs();
+    ms_typelibs();
+    ms_frames();
+    hashes();
+    hash_groups();
 }

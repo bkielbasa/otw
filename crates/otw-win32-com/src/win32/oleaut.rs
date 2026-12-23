@@ -28,6 +28,8 @@ pub mod fromdisp;
 pub mod number;
 pub mod ops;
 pub mod ordinals;
+pub mod recordinfo;
+pub mod recordtype;
 pub mod safearray;
 pub mod value;
 pub mod variant;
@@ -108,7 +110,7 @@ pub fn signature(name: &str) -> Option<String> {
         s.push('p');
         return Some(s);
     }
-    if let Some(sig) = errorinfo::signature(name).or_else(|| ops::signature(name)).or_else(|| fromdisp::signature(name)) {
+    if let Some(sig) = errorinfo::signature(name).or_else(|| recordinfo::signature(name)).or_else(|| ops::signature(name)).or_else(|| fromdisp::signature(name)) {
         return Some(sig.into());
     }
     Some(
@@ -127,8 +129,6 @@ pub fn signature(name: &str) -> Option<String> {
             "SafeArrayGetElement" | "SafeArrayPutElement" | "SafeArrayPtrOfIndex" => "ppp",
             "CreateErrorInfo" => "p",
             "GetErrorInfo" | "SetErrorInfo" => "up",
-            "GetRecordInfoFromTypeInfo" => "pp",
-            "GetRecordInfoFromGuids" => "puuupp",
             "VariantInit" | "VariantClear" => "p",
             "VariantCopy" | "VariantCopyInd" => "pp",
             "VariantChangeType" => "ppuu",
@@ -173,6 +173,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, raw: Raw
     if let Some(result) = errorinfo::call(&mut mem, name, &a) {
         return Some(result);
     }
+    if let Some(result) = recordinfo::call(&mut mem, name, &a) {
+        return Some(result);
+    }
     if let Some(result) = safearray::call(&mut mem, name, &a) {
         return Some(result);
     }
@@ -195,7 +198,7 @@ impl crate::win32::dlls::Dll for OleAut {
     }
 
     fn entry_points(&self, entries: &mut Vec<(String, String)>) {
-        entries.extend(errorinfo::methods().map(|name| ("OLEAUT32.dll".to_owned(), name.to_owned())));
+        entries.extend(errorinfo::methods().chain(recordinfo::methods()).map(|name| ("OLEAUT32.dll".to_owned(), name.to_owned())));
     }
 
     fn late32_arg_count(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
@@ -222,5 +225,6 @@ impl crate::win32::dlls::Dll for OleAut {
 
     fn reset_for_process(&self, shared: &mut crate::win32::SharedState) {
         shared.ext.reset::<errorinfo::State>();
+        shared.ext.reset::<recordinfo::State>();
     }
 }
