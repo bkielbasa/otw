@@ -1651,11 +1651,18 @@ static void sock1529(void);
 static int sock_child(void);
 static void share1551(void);
 static int share_child(int argc, char **argv);
+static void tf1547(void);
 
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strncmp(argv[1], "share-", 6))
         return share_child(argc, argv);
+    if (argc > 1 && strcmp(argv[1], "tf1547") == 0) {
+        setvbuf(stdout, NULL, _IONBF, 0);
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        tf1547();
+        return 0;
+    }
     if (argc > 1)
         return sock_child();
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1668,6 +1675,7 @@ int main(int argc, char **argv)
     printf("calls=%ld\n", g_calls);
     iocp1517();
     ex1531();
+    tf1547();
     sock1529();
     share1551();
     return 0;
@@ -2581,4 +2589,440 @@ static void share1551(void)
     UnmapViewOfFile(b);
     CloseHandle(h);
     printf("share-done\n");
+}
+
+/* Round tf1547 (#1547): TransmitFile and TransmitPackets (their pointers
+ * from WSAIoctl) of a loopback TCP pair: the socket made by WSASocket with
+ * WSA_FLAG_OVERLAPPED, bound to the port with key 0x61, connected to a
+ * listener here; the file 100 bytes "ABC...Z" repeated (tf1547.bin), opened
+ * without FILE_FLAG_OVERLAPPED unless the case says so.
+ *
+ * Lines "tf-CASE ret= gle= pos=" (pos: the file's position after the call,
+ * from SetFilePointer), with an OVERLAPPED " internal=" and x_pkt's packet;
+ * then "tf-CASE-peer got=N text=... eof=E" (what the peer received within
+ * 300 ms of quiet, and whether its recv said the end). `bind1246.exe
+ * tf1547` runs this round alone. */
+static char g_tfdata[100];
+static LPFN_TRANSMITFILE g_tf;
+static LPFN_TRANSMITPACKETS g_tp;
+static LPFN_CONNECTEX g_tfconnect;
+static SOCKET g_tfl;
+static struct sockaddr_in g_tfsa;
+
+static int tf_ready(SOCKET s, int ms)
+{
+    fd_set set;
+    struct timeval tv;
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    FD_ZERO(&set);
+    FD_SET(s, &set);
+    return select(0, &set, NULL, NULL, &tv) == 1;
+}
+
+static void tf_peer(const char *label, SOCKET c)
+{
+    char b[512], text[128];
+    int total = 0, r, eof = 0, err = 0, i;
+    text[0] = 0;
+    while (tf_ready(c, 300)) {
+        r = recv(c, b, sizeof b, 0);
+        if (r == 0) {
+            eof = 1;
+            break;
+        }
+        if (r < 0) {
+            err = WSAGetLastError();
+            break;
+        }
+        for (i = 0; i < r && total + i < (int)sizeof text - 1; i++)
+            text[total + i] = b[i];
+        total += r;
+        text[total < (int)sizeof text - 1 ? total : (int)sizeof text - 1] = 0;
+    }
+    printf("tf-%s-peer got=%d text=%s eof=%d err=%d\n", label, total, text, eof, err);
+}
+
+static long tf_pos(HANDLE f)
+{
+    return f && f != INVALID_HANDLE_VALUE ? (long)SetFilePointer(f, 0, NULL, FILE_CURRENT) : -1;
+}
+
+static void tf_line(const char *label, BOOL ret, HANDLE f)
+{
+    int gle = ret ? 0 : WSAGetLastError();
+    printf("tf-%s ret=%d gle=%d pos=%ld ", label, ret, gle, tf_pos(f));
+}
+
+static void tf_pair(SOCKET *s, SOCKET *c)
+{
+    *s = x_socket(SOCK_STREAM, 0x61);
+    connect(*s, (struct sockaddr *)&g_tfsa, sizeof g_tfsa);
+    *c = accept(g_tfl, NULL, NULL);
+}
+
+static HANDLE tf_open(DWORD access, DWORD flags)
+{
+    return CreateFileA("tf1547.bin", access, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, flags, NULL);
+}
+
+/* A synchronous TransmitFile of `f` from `pos` (-1: where it is). */
+static void tf_sync(const char *label, SOCKET s, SOCKET c, HANDLE f, long pos, DWORD count, DWORD per_send,
+                    TRANSMIT_FILE_BUFFERS *tb, DWORD flags)
+{
+    BOOL ret;
+    if (pos >= 0)
+        SetFilePointer(f, pos, NULL, FILE_BEGIN);
+    ret = g_tf(s, f, count, per_send, NULL, tb, flags);
+    tf_line(label, ret, f);
+    printf("\n");
+    tf_peer(label, c);
+}
+
+/* An overlapped TransmitFile: the OVERLAPPED's Offset `offset`. */
+static void tf_ov(const char *label, SOCKET s, SOCKET c, HANDLE f, long pos, DWORD offset, DWORD count,
+                  TRANSMIT_FILE_BUFFERS *tb, DWORD flags)
+{
+    BOOL ret;
+    OVERLAPPED *ov = fresh();
+    if (pos >= 0)
+        SetFilePointer(f, pos, NULL, FILE_BEGIN);
+    ov->Offset = offset;
+    ret = g_tf(s, f, count, 0, ov, tb, flags);
+    tf_line(label, ret, f);
+    printf("internal=0x%llx ", (unsigned long long)ov->Internal);
+    x_pkt(ov, 2000, 0);
+    printf("tf-%s-after pos=%ld\n", label, tf_pos(f));
+    tf_peer(label, c);
+}
+
+static void tp_call(const char *label, SOCKET s, SOCKET c, HANDLE f, TRANSMIT_PACKETS_ELEMENT *els, DWORD n,
+                    DWORD flags, int overlapped)
+{
+    BOOL ret;
+    OVERLAPPED *ov = overlapped ? fresh() : NULL;
+    ret = g_tp(s, els, n, 0, ov, flags);
+    tf_line(label, ret, f);
+    if (ov) {
+        printf("internal=0x%llx ", (unsigned long long)ov->Internal);
+        x_pkt(ov, 2000, 0);
+    } else {
+        printf("\n");
+    }
+    if (c != INVALID_SOCKET)
+        tf_peer(label, c);
+}
+
+static void tf_after(const char *label, SOCKET s)
+{
+    int r = send(s, "x", 1, 0);
+    printf("tf-%s send=%d/%d ", label, r, r < 0 ? WSAGetLastError() : 0);
+    names("names", s, 0, 0);
+    printf("\n");
+}
+
+static DWORD WINAPI tf_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(90000);
+    printf("tf-watchdog\n");
+    ExitProcess(3);
+    return 0;
+}
+
+static void tf1547(void)
+{
+    GUID g_transmit = WSAID_TRANSMITFILE, g_packets = WSAID_TRANSMITPACKETS, g_connect = WSAID_CONNECTEX;
+    TRANSMIT_FILE_BUFFERS tb, head_only;
+    TRANSMIT_PACKETS_ELEMENT els[3];
+    SOCKET s, c, u;
+    HANDLE f, fo, fw, big;
+    OVERLAPPED *ov;
+    DWORD written, i, size = 3 * 1024 * 1024 + 123, hash = 2166136261u, got_hash = 2166136261u, total = 0;
+    unsigned char *data;
+    char b[4096];
+    BOOL ret;
+    int r;
+    struct sockaddr_in usa;
+    WSADATA wsa;
+
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    CloseHandle(CreateThread(NULL, 0, tf_watchdog, NULL, 0, NULL));
+    if (!g_port)
+        g_port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);
+    for (i = 0; i < sizeof g_tfdata; i++)
+        g_tfdata[i] = (char)('A' + i % 26);
+    f = CreateFileA("tf1547.bin", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    WriteFile(f, g_tfdata, sizeof g_tfdata, &written, NULL);
+    CloseHandle(f);
+    g_tfl = x_listener(0, &g_tfsa);
+    tf_pair(&s, &c);
+    g_tf = (LPFN_TRANSMITFILE)x_ptr("tf-transmitfile", s, g_transmit, sizeof(void *));
+    g_tp = (LPFN_TRANSMITPACKETS)x_ptr("tf-transmitpackets", s, g_packets, sizeof(void *));
+    g_tfconnect = (LPFN_CONNECTEX)x_ptr("tf-connectex", s, g_connect, sizeof(void *));
+    f = tf_open(GENERIC_READ, 0);
+    tb.Head = "HEAD";
+    tb.HeadLength = 4;
+    tb.Tail = "TAIL";
+    tb.TailLength = 4;
+    head_only = tb;
+    head_only.Tail = NULL;
+    head_only.TailLength = 0;
+
+    /* Synchronous: the whole file, from where it is, a count, past the end,
+     * at the end, head and tail, no file, nothing, a size per send. */
+    tf_sync("sync-whole", s, c, f, 0, 0, 0, NULL, 0);
+    tf_sync("sync-again", s, c, f, -1, 0, 0, NULL, 0);
+    tf_sync("sync-from-30", s, c, f, 30, 0, 0, NULL, 0);
+    tf_sync("sync-count", s, c, f, 10, 20, 0, NULL, 0);
+    tf_sync("sync-past-end", s, c, f, 90, 1000, 0, NULL, 0);
+    tf_sync("sync-at-end", s, c, f, 100, 0, 0, NULL, 0);
+    tf_sync("sync-buffers", s, c, f, 0, 5, 0, &tb, 0);
+    tf_sync("sync-no-file", s, c, NULL, -1, 0, 0, &tb, 0);
+    tf_sync("sync-no-file-count", s, c, NULL, -1, 7, 0, &tb, 0);
+    tf_sync("sync-nothing", s, c, NULL, -1, 0, 0, NULL, 0);
+    tf_sync("sync-per-send", s, c, f, 0, 30, 7, NULL, 0);
+    tf_sync("sync-write-behind", s, c, f, 0, 3, 0, NULL, TF_WRITE_BEHIND);
+    tf_sync("sync-system-thread", s, c, f, 0, 3, 0, NULL, TF_USE_SYSTEM_THREAD);
+    tf_sync("sync-kernel-apc", s, c, f, 0, 3, 0, NULL, TF_USE_KERNEL_APC);
+    tf_sync("sync-bad-flags", s, c, f, 0, 3, 0, NULL, 0x1000);
+    tf_sync("sync-bad-handle", s, c, (HANDLE)(ULONG_PTR)0x1234, -1, 0, 0, &head_only, 0);
+    fw = tf_open(GENERIC_WRITE, 0);
+    tf_sync("sync-write-only", s, c, fw, 0, 0, 0, &head_only, 0);
+    CloseHandle(fw);
+    fo = tf_open(GENERIC_READ, FILE_FLAG_OVERLAPPED);
+    tf_sync("sync-ov-file", s, c, fo, -1, 0, 0, NULL, 0);
+
+    /* Overlapped: the OVERLAPPED's Offset and the file's position, head and
+     * tail, a file opened for overlapped I/O, no file. */
+    tf_ov("ov-offset", s, c, f, 7, 40, 0, NULL, 0);
+    tf_ov("ov-zero", s, c, f, 30, 0, 0, NULL, 0);
+    tf_ov("ov-count", s, c, f, 0, 10, 5, &tb, 0);
+    tf_ov("ov-file", s, c, fo, -1, 50, 0, NULL, 0);
+    tf_ov("ov-file-count", s, c, fo, -1, 95, 20, NULL, 0);
+    tf_ov("ov-no-file", s, c, NULL, -1, 0, 0, &tb, 0);
+    tf_ov("ov-bad-flags", s, c, f, 0, 0, 3, NULL, 0x1000);
+    tf_ov("ov-past-end", s, c, f, 0, 90, 1000, NULL, 0);
+    tf_sync("sync-ov-file-past-end", s, c, fo, -1, 1000, 0, NULL, 0);
+
+    /* TransmitPackets: memory, a file piece, the whole file, from where it
+     * is (offset -1), overlapped, end of packet, bad elements. */
+    ZeroMemory(els, sizeof els);
+    els[0].dwElFlags = TP_ELEMENT_MEMORY;
+    els[0].cLength = 2;
+    els[0].pBuffer = "ab";
+    els[1].dwElFlags = TP_ELEMENT_MEMORY;
+    els[1].cLength = 2;
+    els[1].pBuffer = "cd";
+    tp_call("tp-mem", s, c, f, els, 2, 0, 0);
+    SetFilePointer(f, 3, NULL, FILE_BEGIN);
+    els[0].dwElFlags = TP_ELEMENT_FILE;
+    els[0].cLength = 5;
+    els[0].nFileOffset.QuadPart = 10;
+    els[0].hFile = f;
+    els[1].dwElFlags = TP_ELEMENT_MEMORY;
+    els[1].cLength = 1;
+    els[1].pBuffer = "!";
+    tp_call("tp-file", s, c, f, els, 2, 0, 0);
+    els[0].cLength = 0;
+    els[0].nFileOffset.QuadPart = 0;
+    tp_call("tp-file-whole", s, c, f, els, 1, 0, 0);
+    SetFilePointer(f, 20, NULL, FILE_BEGIN);
+    els[0].cLength = 10;
+    els[0].nFileOffset.QuadPart = -1;
+    tp_call("tp-file-current", s, c, f, els, 1, 0, 0);
+    els[0].cLength = 0;
+    els[0].nFileOffset.QuadPart = -1;
+    tp_call("tp-file-current-whole", s, c, f, els, 1, 0, 0);
+    els[0].cLength = 5;
+    els[0].nFileOffset.QuadPart = 200;
+    tp_call("tp-file-past-end", s, c, f, els, 1, 0, 0);
+    els[0].cLength = 3;
+    els[0].nFileOffset.QuadPart = 0;
+    els[1].dwElFlags = TP_ELEMENT_MEMORY | TP_ELEMENT_EOP;
+    els[1].cLength = 2;
+    els[1].pBuffer = "ov";
+    tp_call("tp-ov", s, c, f, els, 2, 0, 1);
+    els[0].hFile = fo;
+    els[0].nFileOffset.QuadPart = 60;
+    tp_call("tp-ov-file", s, c, fo, els, 1, 0, 1);
+    els[0].hFile = f;
+    els[0].nFileOffset.QuadPart = 200;
+    els[0].cLength = 5;
+    tp_call("tp-ov-past-end", s, c, f, els, 1, 0, 1);
+    els[0].hFile = f;
+    els[0].dwElFlags = 0;
+    tp_call("tp-no-kind", s, c, f, els, 1, 0, 0);
+    els[0].dwElFlags = TP_ELEMENT_MEMORY | TP_ELEMENT_FILE;
+    els[0].pBuffer = "zz";
+    els[0].cLength = 2;
+    tp_call("tp-both-kinds", s, c, f, els, 1, 0, 0);
+    els[0].dwElFlags = TP_ELEMENT_MEMORY;
+    els[0].cLength = 0;
+    tp_call("tp-mem-empty", s, c, f, els, 1, 0, 0);
+    tp_call("tp-none", s, c, f, NULL, 0, 0, 0);
+    els[0].cLength = 2;
+    tp_call("tp-bad-flags", s, c, f, els, 1, 0x1000, 0);
+    els[0].hFile = (HANDLE)(ULONG_PTR)0x1234;
+    els[0].dwElFlags = TP_ELEMENT_FILE;
+    els[0].nFileOffset.QuadPart = 0;
+    tp_call("tp-bad-handle", s, c, f, els, 1, 0, 0);
+
+    /* A large file, overlapped, read by the peer as it comes. */
+    data = (unsigned char *)HeapAlloc(GetProcessHeap(), 0, size);
+    for (i = 0; i < size; i++) {
+        data[i] = (unsigned char)(i * 7 + i / 251);
+        hash = (hash ^ data[i]) * 16777619u;
+    }
+    big = CreateFileA("tf1547big.bin", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    WriteFile(big, data, size, &written, NULL);
+    CloseHandle(big);
+    HeapFree(GetProcessHeap(), 0, data);
+    big = CreateFileA("tf1547big.bin", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    ov = fresh();
+    ret = g_tf(s, big, 0, 0, ov, NULL, 0);
+    tf_line("big", ret, big);
+    while (total < size && tf_ready(c, 2000)) {
+        r = recv(c, b, sizeof b, 0);
+        if (r <= 0)
+            break;
+        for (i = 0; i < (DWORD)r; i++)
+            got_hash = (got_hash ^ (unsigned char)b[i]) * 16777619u;
+        total += r;
+    }
+    printf("got=%lu same=%d ", total, total == size && got_hash == hash);
+    x_pkt(ov, 3000, 0);
+    printf("tf-big-after pos=%ld\n", tf_pos(big));
+    CloseHandle(big);
+
+    /* TF_DISCONNECT, then TF_DISCONNECT | TF_REUSE_SOCKET (overlapped and
+     * not: it ends once the peer has closed too) and ConnectEx again;
+     * TP_DISCONNECT. */
+    tf_sync("disconnect", s, c, f, 0, 4, 0, NULL, TF_DISCONNECT);
+    tf_after("disconnect-after", s);
+    tf_sync("disconnect-again", s, c, f, 0, 4, 0, NULL, 0);
+    closesocket(s);
+    closesocket(c);
+    tf_pair(&s, &c);
+    ov = fresh();
+    ret = g_tf(s, f, 4, 0, ov, &tb, TF_DISCONNECT | TF_REUSE_SOCKET);
+    tf_line("reuse", ret, f);
+    x_pkt(ov, 500, 0);
+    tf_peer("reuse", c);
+    tf_after("reuse-open", s);
+    closesocket(c);
+    printf("tf-reuse-closed ");
+    x_pkt(ov, 3000, 0);
+    tf_after("reuse-after", s);
+    ov = fresh();
+    x_n = 0xdead;
+    x_bool(g_tfconnect(s, (struct sockaddr *)&g_tfsa, sizeof g_tfsa, NULL, 0, &x_n, ov));
+    x_line("tf-reuse-connect", ov);
+    x_pkt(ov, 3000, 0);
+    c = tf_ready(g_tfl, 1000) ? accept(g_tfl, NULL, NULL) : INVALID_SOCKET;
+    tf_sync("reused", s, c, f, 0, 4, 0, NULL, 0);
+    {
+        HANDLE t = later(c, NULL);
+        tf_sync("reuse-sync", s, c, f, 0, 4, 0, NULL, TF_DISCONNECT | TF_REUSE_SOCKET);
+        joined(t);
+    }
+    tf_after("reuse-sync-after", s);
+    closesocket(s);
+    closesocket(c);
+    tf_pair(&s, &c);
+    els[0].dwElFlags = TP_ELEMENT_MEMORY;
+    els[0].cLength = 2;
+    els[0].pBuffer = "tp";
+    tp_call("tp-disconnect", s, c, f, els, 1, TP_DISCONNECT, 0);
+    tf_after("tp-disconnect-after", s);
+    closesocket(s);
+    closesocket(c);
+    tf_pair(&s, &c);
+    ov = fresh();
+    ret = g_tp(s, els, 1, 0, ov, TP_DISCONNECT | TP_REUSE_SOCKET);
+    tf_line("tp-reuse", ret, f);
+    x_pkt(ov, 500, 0);
+    tf_peer("tp-reuse", c);
+    closesocket(c);
+    printf("tf-tp-reuse-closed ");
+    x_pkt(ov, 3000, 0);
+    tf_after("tp-reuse-after", s);
+    closesocket(s);
+
+    /* TF_REUSE_SOCKET without TF_DISCONNECT (a synchronous call of it does
+     * not return): overlapped, its packet before and after the peer
+     * closes. */
+    tf_pair(&s, &c);
+    ov = fresh();
+    ret = g_tf(s, f, 3, 0, ov, NULL, TF_REUSE_SOCKET);
+    tf_line("reuse-alone", ret, f);
+    x_pkt(ov, 500, 0);
+    tf_peer("reuse-alone", c);
+    closesocket(c);
+    printf("tf-reuse-alone-closed ");
+    x_pkt(ov, 2000, 0);
+    tf_after("reuse-alone-after", s);
+    closesocket(s);
+    tf_pair(&s, &c);
+    ov = fresh();
+    ret = g_tp(s, els, 1, 0, ov, TP_REUSE_SOCKET);
+    tf_line("tp-reuse-alone", ret, f);
+    x_pkt(ov, 500, 0);
+    tf_peer("tp-reuse-alone", c);
+    closesocket(c);
+    printf("tf-tp-reuse-alone-closed ");
+    x_pkt(ov, 2000, 0);
+    tf_after("tp-reuse-alone-after", s);
+    closesocket(s);
+
+    /* Sockets not connected: a TCP one bound and not, a UDP one connected. */
+    s = x_socket(SOCK_STREAM, 0);
+    tf_sync("unconnected", s, INVALID_SOCKET, f, 0, 4, 0, NULL, 0);
+    tp_call("tp-unconnected", s, INVALID_SOCKET, f, els, 1, 0, 0);
+    bind_any(s, INADDR_LOOPBACK);
+    tf_sync("bound", s, INVALID_SOCKET, f, 0, 4, 0, NULL, 0);
+    closesocket(s);
+    /* UDP: the datagrams TransmitPackets makes (one per element? EOP?). */
+    {
+        SOCKET v = x_socket(SOCK_DGRAM, 0);
+        int len = sizeof usa;
+        ZeroMemory(&usa, sizeof usa);
+        usa.sin_family = AF_INET;
+        usa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(v, (struct sockaddr *)&usa, sizeof usa);
+        getsockname(v, (struct sockaddr *)&usa, &len);
+        u = x_socket(SOCK_DGRAM, 0);
+        connect(u, (struct sockaddr *)&usa, sizeof usa);
+        tf_sync("udp", u, INVALID_SOCKET, f, 0, 4, 0, NULL, 0);
+        ZeroMemory(els, sizeof els);
+        els[0].dwElFlags = TP_ELEMENT_MEMORY;
+        els[0].cLength = 2;
+        els[0].pBuffer = "ab";
+        els[1].dwElFlags = TP_ELEMENT_MEMORY | TP_ELEMENT_EOP;
+        els[1].cLength = 2;
+        els[1].pBuffer = "cd";
+        els[2].dwElFlags = TP_ELEMENT_FILE;
+        els[2].cLength = 3;
+        els[2].nFileOffset.QuadPart = 1;
+        els[2].hFile = f;
+        tp_call("tp-udp", u, INVALID_SOCKET, f, els, 3, 0, 0);
+        printf("tf-tp-udp-peer");
+        while (tf_ready(v, 300)) {
+            r = recv(v, b, sizeof b - 1, 0);
+            if (r < 0)
+                break;
+            b[r] = 0;
+            printf(" %s", b);
+        }
+        printf("\n");
+        closesocket(u);
+        closesocket(v);
+    }
+    x_drain("tf");
+    CloseHandle(f);
+    CloseHandle(fo);
+    closesocket(g_tfl);
+    DeleteFileA("tf1547.bin");
+    DeleteFileA("tf1547big.bin");
+    printf("tf-end\n");
 }

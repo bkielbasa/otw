@@ -1,0 +1,141 @@
+ex-ptr-tf-transmitfile ret=0 gle=0 got=8 null=0
+ex-ptr-tf-transmitpackets ret=0 gle=0 got=8 null=0
+ex-ptr-tf-connectex ret=0 gle=0 got=8 null=0
+tf-sync-whole ret=1 gle=0 pos=100
+tf-sync-whole-peer got=100 text=ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUV eof=0 err=0
+tf-sync-again ret=1 gle=0 pos=100
+tf-sync-again-peer got=0 text= eof=0 err=0
+tf-sync-from-30 ret=1 gle=0 pos=30
+tf-sync-from-30-peer got=70 text=EFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUV eof=0 err=0
+tf-sync-count ret=1 gle=0 pos=10
+tf-sync-count-peer got=20 text=KLMNOPQRSTUVWXYZABCD eof=0 err=0
+tf-sync-past-end ret=0 gle=10022 pos=90
+tf-sync-past-end-peer got=0 text= eof=0 err=0
+tf-sync-at-end ret=1 gle=0 pos=100
+tf-sync-at-end-peer got=0 text= eof=0 err=0
+tf-sync-buffers ret=1 gle=0 pos=0
+tf-sync-buffers-peer got=13 text=HEADABCDETAIL eof=0 err=0
+tf-sync-no-file ret=1 gle=0 pos=-1
+tf-sync-no-file-peer got=8 text=HEADTAIL eof=0 err=0
+tf-sync-no-file-count ret=1 gle=0 pos=-1
+tf-sync-no-file-count-peer got=8 text=HEADTAIL eof=0 err=0
+tf-sync-nothing ret=1 gle=0 pos=-1
+tf-sync-nothing-peer got=0 text= eof=0 err=0
+tf-sync-per-send ret=1 gle=0 pos=0
+tf-sync-per-send-peer got=30 text=ABCDEFGHIJKLMNOPQRSTUVWXYZABCD eof=0 err=0
+tf-sync-write-behind ret=1 gle=0 pos=3
+tf-sync-write-behind-peer got=3 text=ABC eof=0 err=0
+tf-sync-system-thread ret=1 gle=0 pos=0
+tf-sync-system-thread-peer got=3 text=ABC eof=0 err=0
+tf-sync-kernel-apc ret=1 gle=0 pos=0
+tf-sync-kernel-apc-peer got=3 text=ABC eof=0 err=0
+tf-sync-bad-flags ret=0 gle=10022 pos=0
+tf-sync-bad-flags-peer got=0 text= eof=0 err=0
+tf-sync-bad-handle ret=0 gle=6 pos=-1
+tf-sync-bad-handle-peer got=0 text= eof=0 err=0
+tf-sync-write-only ret=0 gle=5 pos=0
+tf-sync-write-only-peer got=0 text= eof=0 err=0
+tf-sync-ov-file ret=1 gle=0 pos=0
+tf-sync-ov-file-peer got=100 text=ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUV eof=0 err=0
+tf-ov-offset ret=0 gle=997 pos=7 internal=0x103 pkt ok=1 gle=0 bytes=60 key=0x61 ov=same internal=0x0 high=60
+tf-ov-offset-after pos=7
+tf-ov-offset-peer got=60 text=OPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUV eof=0 err=0
+tf-ov-zero ret=0 gle=997 pos=30 internal=0x103 pkt ok=1 gle=0 bytes=70 key=0x61 ov=same internal=0x0 high=70
+tf-ov-zero-after pos=30
+tf-ov-zero-peer got=70 text=EFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUV eof=0 err=0
+tf-ov-count ret=0 gle=997 pos=0 internal=0x103 pkt ok=1 gle=0 bytes=13 key=0x61 ov=same internal=0x0 high=13
+tf-ov-count-after pos=0
+tf-ov-count-peer got=13 text=HEADKLMNOTAIL eof=0 err=0
+tf-ov-file ret=0 gle=997 pos=0 internal=0x103 pkt ok=1 gle=0 bytes=50 key=0x61 ov=same internal=0x0 high=50
+tf-ov-file-after pos=0
+tf-ov-file-peer got=50 text=YZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUV eof=0 err=0
+tf-ov-file-count ret=0 gle=997 pos=0 internal=0x103 pkt ok=0 gle=38 bytes=0 key=0x61 ov=same internal=0xc0000011 high=0
+tf-ov-file-count-after pos=0
+tf-ov-file-count-peer got=0 text= eof=0 err=0
+tf-ov-no-file ret=0 gle=997 pos=-1 internal=0x103 pkt ok=1 gle=0 bytes=8 key=0x61 ov=same internal=0x0 high=8
+tf-ov-no-file-after pos=-1
+tf-ov-no-file-peer got=8 text=HEADTAIL eof=0 err=0
+tf-ov-bad-flags ret=0 gle=10022 pos=0 internal=0x103 pkt none
+tf-ov-bad-flags-after pos=0
+tf-ov-bad-flags-peer got=0 text= eof=0 err=0
+tf-ov-past-end ret=0 gle=997 pos=0 internal=0x103 pkt ok=0 gle=38 bytes=0 key=0x61 ov=same internal=0xc0000011 high=0
+tf-ov-past-end-after pos=0
+tf-ov-past-end-peer got=0 text= eof=0 err=0
+tf-sync-ov-file-past-end ret=0 gle=10022 pos=0
+tf-sync-ov-file-past-end-peer got=0 text= eof=0 err=0
+tf-tp-mem ret=1 gle=0 pos=0
+tf-tp-mem-peer got=4 text=abcd eof=0 err=0
+tf-tp-file ret=1 gle=0 pos=3
+tf-tp-file-peer got=6 text=KLMNO! eof=0 err=0
+tf-tp-file-whole ret=1 gle=0 pos=3
+tf-tp-file-whole-peer got=97 text=DEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUV eof=0 err=0
+tf-tp-file-current ret=0 gle=87 pos=20
+tf-tp-file-current-peer got=0 text= eof=0 err=0
+tf-tp-file-current-whole ret=0 gle=87 pos=20
+tf-tp-file-current-whole-peer got=0 text= eof=0 err=0
+tf-tp-file-past-end ret=0 gle=10022 pos=20
+tf-tp-file-past-end-peer got=0 text= eof=0 err=0
+tf-tp-ov ret=0 gle=997 pos=20 internal=0x103 pkt ok=1 gle=0 bytes=5 key=0x61 ov=same internal=0x0 high=5
+tf-tp-ov-peer got=5 text=UVWov eof=0 err=0
+tf-tp-ov-file ret=0 gle=997 pos=0 internal=0x103 pkt ok=1 gle=0 bytes=3 key=0x61 ov=same internal=0x0 high=3
+tf-tp-ov-file-peer got=3 text=IJK eof=0 err=0
+tf-tp-ov-past-end ret=0 gle=997 pos=20 internal=0x103 pkt ok=0 gle=38 bytes=0 key=0x61 ov=same internal=0xc0000011 high=0
+tf-tp-ov-past-end-peer got=0 text= eof=0 err=0
+tf-tp-no-kind ret=0 gle=10022 pos=20
+tf-tp-no-kind-peer got=0 text= eof=0 err=0
+tf-tp-both-kinds ret=0 gle=10022 pos=20
+tf-tp-both-kinds-peer got=0 text= eof=0 err=0
+tf-tp-mem-empty ret=1 gle=0 pos=20
+tf-tp-mem-empty-peer got=0 text= eof=0 err=0
+tf-tp-none ret=0 gle=10022 pos=20
+tf-tp-none-peer got=0 text= eof=0 err=0
+tf-tp-bad-flags ret=0 gle=10022 pos=20
+tf-tp-bad-flags-peer got=0 text= eof=0 err=0
+tf-tp-bad-handle ret=0 gle=6 pos=20
+tf-tp-bad-handle-peer got=0 text= eof=0 err=0
+tf-big ret=0 gle=997 pos=65536 got=3145851 same=1 pkt ok=1 gle=0 bytes=3145851 key=0x61 ov=same internal=0x0 high=3145851
+tf-big-after pos=65536
+tf-disconnect ret=1 gle=0 pos=0
+tf-disconnect-peer got=4 text=ABCD eof=1 err=0
+tf-disconnect-after send=-1/10058 names-peer=0/0/0 names-name=0/0/1
+tf-disconnect-again ret=0 gle=10022 pos=0
+tf-disconnect-again-peer got=0 text= eof=1 err=0
+tf-reuse ret=0 gle=997 pos=0 pkt none
+tf-reuse-peer got=12 text=HEADABCDTAIL eof=1 err=0
+tf-reuse-open send=-1/10057 names-peer=0/0/0 names-name=-1/10022
+tf-reuse-closed pkt ok=1 gle=0 bytes=12 key=0x61 ov=same internal=0x0 high=12
+tf-reuse-after send=-1/10057 names-peer=0/0/0 names-name=0/0/1
+ex-tf-reuse-connect ret=0 gle=997 n=57005 internal=0x103 pkt ok=0 gle=52 bytes=0 key=0x61 ov=same internal=0xc000020a high=0
+tf-reused ret=0 gle=10057 pos=0
+tf-reused-peer got=0 text= eof=0 err=0
+tf-reuse-sync ret=0 gle=10057 pos=0
+tf-reuse-sync-peer got=0 text= eof=0 err=0
+tf-reuse-sync-after send=-1/10057 names-peer=0/0/0 names-name=0/0/1
+tf-tp-disconnect ret=1 gle=0 pos=0
+tf-tp-disconnect-peer got=2 text=tp eof=1 err=0
+tf-tp-disconnect-after send=-1/10058 names-peer=0/0/0 names-name=0/0/1
+tf-tp-reuse ret=0 gle=997 pos=0 pkt none
+tf-tp-reuse-peer got=2 text=tp eof=1 err=0
+tf-tp-reuse-closed pkt ok=1 gle=0 bytes=2 key=0x61 ov=same internal=0x0 high=2
+tf-tp-reuse-after send=-1/10057 names-peer=0/0/0 names-name=0/0/1
+tf-reuse-alone ret=0 gle=997 pos=0 pkt none
+tf-reuse-alone-peer got=3 text=ABC eof=1 err=0
+tf-reuse-alone-closed pkt ok=1 gle=0 bytes=3 key=0x61 ov=same internal=0x0 high=3
+tf-reuse-alone-after send=-1/10057 names-peer=0/0/0 names-name=0/0/1
+tf-tp-reuse-alone ret=0 gle=997 pos=0 pkt none
+tf-tp-reuse-alone-peer got=2 text=tp eof=1 err=0
+tf-tp-reuse-alone-closed pkt ok=1 gle=0 bytes=2 key=0x61 ov=same internal=0x0 high=2
+tf-tp-reuse-alone-after send=-1/10057 names-peer=0/0/0 names-name=0/0/1
+tf-unconnected ret=0 gle=10057 pos=0
+tf-unconnected-peer got=0 text= eof=0 err=0
+tf-tp-unconnected ret=0 gle=10057 pos=0
+tf-bound ret=0 gle=10057 pos=0
+tf-bound-peer got=0 text= eof=0 err=0
+tf-udp ret=0 gle=10057 pos=0
+tf-udp-peer got=0 text= eof=0 err=0
+tf-tp-udp ret=1 gle=0 pos=0
+tf-tp-udp-peer abcd BCD
+tf-end
+x86:ex-ptr-tf-transmitfile ret=0 gle=0 got=4 null=0
+x86:ex-ptr-tf-transmitpackets ret=0 gle=0 got=4 null=0
+x86:ex-ptr-tf-connectex ret=0 gle=0 got=4 null=0

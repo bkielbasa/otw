@@ -78,7 +78,7 @@ pub(super) const SOCKET_FIRST: &[&str] = &[
     "closesocket", "connect", "bind", "accept", "ioctlsocket", "getpeername", "getsockname", "listen", "shutdown", "send", "recv", "WSARecvEx", "WSAAsyncSelect",
     "setsockopt", "getsockopt", "sendto", "recvfrom", "WSASend", "WSARecv", "WSAIoctl", "WSAEventSelect", "WSAEnumNetworkEvents", "WSAGetOverlappedResult",
     "WSASendTo", "WSARecvFrom", "WSAConnect", "WSAAccept", "WSADuplicateSocketA", "WSADuplicateSocketW", "WSASendMsg", "WSARecvMsg", "AcceptEx", "ConnectEx",
-    "TransmitFile", "DisconnectEx",
+    "TransmitFile", "TransmitPackets", "DisconnectEx",
 ];
 
 /// The socket `handle` names: a copy's socket, a socket itself; a socket

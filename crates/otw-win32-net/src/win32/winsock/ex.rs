@@ -40,6 +40,9 @@ use super::*;
 mod accept;
 mod connect;
 mod datagrams;
+mod transmit;
+#[cfg(test)]
+mod transmit_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -60,9 +63,7 @@ const SO_UPDATE_CONNECT_CONTEXT: u32 = 0x7010;
 
 /// What SIO_GET_EXTENSION_FUNCTION_POINTER hands out: each GUID (its 16
 /// bytes as the SDK's header has them, printed by `bind1246.c ex1531`)
-/// and the function its pointer calls, in that DLL. TransmitFile and
-/// TransmitPackets are handed out too, as on Windows: OTW has neither
-/// (#1547), and calling one stops the program with its name.
+/// and the function its pointer calls, in that DLL.
 const FUNCTIONS: [([u8; 16], &str, &str); 8] = [
     (guid(0xb536_7df1, 0xcbac, 0x11cf, [0x95, 0xca, 0x00, 0x80, 0x5f, 0x48, 0xa1, 0x92]), "mswsock.dll", "AcceptEx"),
     (guid(0x25a2_07b9, 0xddf3, 0x4660, [0x8e, 0xe9, 0x76, 0xe5, 0x8c, 0x74, 0x06, 0x3e]), "mswsock.dll", "ConnectEx"),
@@ -108,6 +109,8 @@ enum Kind {
     /// DisconnectEx (TF_REUSE_SOCKET: the socket can connect again).
     Disconnect(bool),
     Receive(datagrams::Receive),
+    /// TransmitFile and TransmitPackets (#1547).
+    Transmit(transmit::Transmit),
 }
 
 /// How an operation tried went.
@@ -125,6 +128,8 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
         "WSARecvFrom" | "WSASendTo" => 9,
         "WSARecvMsg" => 5,
         "WSASendMsg" => 6,
+        "TransmitFile" => 7,
+        "TransmitPackets" => 6,
         _ => return None,
     })
 }
@@ -140,6 +145,8 @@ pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
         "ConnectEx" => Some(connect::connect_ex(ctx, memory, args, count)),
         "DisconnectEx" => Some(connect::disconnect_ex(ctx, memory, args, count)),
         "WSARecvFrom" | "WSASendTo" | "WSARecvMsg" | "WSASendMsg" => Some(datagrams::call(ctx, memory, name, args, count)),
+        "TransmitFile" => Some(transmit::transmit_file(ctx, memory, args, count)),
+        "TransmitPackets" => Some(transmit::transmit_packets(ctx, memory, args, count)),
         "listen" => {
             let outcome = dispatch_once(ctx, memory, &name.to_owned(), args, count)?;
             if outcome.value == 0 {
@@ -190,12 +197,7 @@ pub(crate) fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32
     let Some(&(_, dll, function)) = FUNCTIONS.iter().find(|(id, ..)| id[..] == wanted[..]) else {
         return error(ctx, WSAEINVAL, SOCKET_ERROR, 9);
     };
-    let thunk = if matches!(function, "TransmitFile" | "TransmitPackets") {
-        crate::win32::kernel32::import_thunk(ctx, dll, function)
-    } else {
-        crate::win32::kernel32::dynamic_thunk(ctx, dll, function)
-    };
-    let Some(thunk) = thunk else {
+    let Some(thunk) = crate::win32::kernel32::dynamic_thunk(ctx, dll, function) else {
         return error(ctx, WSAEINVAL, SOCKET_ERROR, 9);
     };
     let _ = memory.write_ptr(output, u64::from(thunk));
@@ -283,6 +285,7 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
                 Kind::Connect(connect) => connect::step(ctx, memory, op.socket, connect),
                 Kind::Disconnect(reuse) => connect::disconnected(ctx, op.socket, *reuse),
                 Kind::Receive(receive) => datagrams::step(ctx, memory, op.socket, receive),
+                Kind::Transmit(transmit) => transmit::step(ctx, memory, op.socket, transmit),
             }
         };
         match step {
@@ -338,6 +341,7 @@ pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32
 /// remembers goes.
 pub(super) fn closed(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) {
     cancel_where(ctx, memory, |op| op.socket == socket || accept::of(&op.kind) == Some(socket));
+    transmit::closed(ctx, socket);
     if let Some(ex) = ctx.shared.borrow_mut().ext.find_mut::<Ex>() {
         ex.listening.retain(|&s| s != socket);
         ex.unupdated.retain(|&(s, _)| s != socket);

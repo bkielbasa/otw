@@ -179,7 +179,7 @@ pub(crate) fn forget_moved_bytes(ctx: &ApiContext, handle: u32) {
 pub struct OverlappedFiles(std::collections::HashSet<u32>);
 
 /// Whether `handle` is a file opened with FILE_FLAG_OVERLAPPED.
-pub(crate) fn is_overlapped_file(ctx: &ApiContext, handle: u32) -> bool {
+pub fn is_overlapped_file(ctx: &ApiContext, handle: u32) -> bool {
     ctx.shared.borrow().ext.get::<OverlappedFiles>().0.contains(&handle)
 }
 
