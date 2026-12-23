@@ -235,7 +235,7 @@ impl Rows {
     }
 
     /// A virtual list's selected rows, to change in ranges (#765).
-    fn selection_mut(&mut self) -> Option<(&mut crate::win32::listselect::Ranges, usize)> {
+    pub(super) fn selection_mut(&mut self) -> Option<(&mut crate::win32::listselect::Ranges, usize)> {
         self.virtual_rows.as_mut().map(|rows| (&mut rows.selected, rows.count))
     }
 
@@ -967,147 +967,9 @@ pub(super) fn list_key_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
     ctx.shared.borrow_mut().heap.free(block);
 }
 
-/// Change rows' state bits, notifying the parent of each row that
-/// changed, in order: (row, state, mask).
-pub(super) fn set_states(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, wanted: &[(usize, u32, u32)]) {
-    let changes = with_list(ctx, hwnd, |list| {
-        let mut changes = Vec::new();
-        for &(index, state, mask) in wanted {
-            if let Some(old) = list.items.state(index) {
-                let new = (old & !mask) | (state & mask);
-                // (The parent is told the states under the mask, as
-                // Windows' uNewState and uOldState: a selected item's
-                // check box toggled is "new 2000 old 1000", #1237.)
-                if new != old {
-                    list.items.set_state(index, new);
-                    changes.push((index, new & mask, old & mask));
-                }
-            }
-        }
-        changes
-    });
-    for (index, new, old) in changes {
-        list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, index as i32, new, old);
-    }
-    invalidate_control(ctx, hwnd);
-}
-
-/// The rows other than `keep` with any of the `bits`, those bits cleared
-/// (a virtual list's selection is in ranges: `clear_selection`).
-fn others_cleared(list: &ListView, keep: impl Fn(usize) -> bool, bits: u32) -> Vec<(usize, u32, u32)> {
-    let bits = if list.items.is_virtual() { bits & !LVIS_SELECTED } else { bits };
-    list.items.states().into_iter().filter(|&(i, s)| !keep(i) && s & bits != 0).map(|(i, _)| (i, 0, bits)).collect()
-}
-
-pub(super) fn single_selection(ctx: &ApiContext, hwnd: u32) -> bool {
-    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SINGLESEL != 0)
-}
-
-/// The selection taken from the rows but `keep`. A virtual list's goes
-/// whole, `keep` included, in one LVN_ITEMCHANGED of row -1 (none when
-/// nothing was selected), as Windows' (Wine's test_ownerdata_multiselect,
-/// #765); another list's row by row.
-fn clear_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, keep: impl Fn(usize) -> bool) {
-    let cleared = with_list(ctx, hwnd, |list| match list.items.selection_mut() {
-        Some((selected, _)) => {
-            let any = !selected.is_empty();
-            selected.clear();
-            Some(any)
-        }
-        None => None,
-    });
-    match cleared {
-        Some(true) => {
-            list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, -1, 0, LVIS_SELECTED);
-            invalidate_control(ctx, hwnd);
-        }
-        Some(false) => {}
-        None => {
-            let wanted = with_list(ctx, hwnd, |list| others_cleared(list, keep, LVIS_SELECTED));
-            set_states(ctx, memory, hwnd, &wanted);
-        }
-    }
-}
-
-/// Change an item's state bits (LVM_SETITEMSTATE's), notifying the
-/// parent. Only that item changes, as on Windows (#744): selecting it
-/// adds it to the selection, but for an LVS_SINGLESEL list's; focusing it
-/// takes the focus from the item that had it (one item has the focus),
-/// and the first item focused is the selection mark when there is none.
-pub(super) fn set_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, state: u32, mask: u32) {
-    let single = single_selection(ctx, hwnd);
-    let Some(virtual_list) = with_list(ctx, hwnd, |list| list.items.state(index).map(|_| list.items.is_virtual())) else { return };
-    let set = state & mask;
-    let clear = (if set & LVIS_SELECTED != 0 && single { LVIS_SELECTED } else { 0 }) | (set & LVIS_FOCUSED);
-    // A virtual list's selection goes whole (#765).
-    if clear & LVIS_SELECTED != 0 && virtual_list {
-        clear_selection(ctx, memory, hwnd, |i| i == index);
-    }
-    let wanted = with_list(ctx, hwnd, |list| {
-        if set & LVIS_FOCUSED != 0 && list.mark.is_none() && list.items.next(0, LVIS_FOCUSED).is_none() {
-            list.mark = Some(index);
-        }
-        let mut wanted = if clear != 0 { others_cleared(list, |i| i == index, clear) } else { Vec::new() };
-        wanted.push((index, state, mask));
-        wanted
-    });
-    set_states(ctx, memory, hwnd, &wanted);
-}
-
-/// The state image index after `index` in a state list of `count`
-/// images: the next, the first (1) past the last; 0 (none) is followed
-/// by 1. Check boxes go 1, 2, 1; a program's list of three 1, 2, 3, 1
-/// (#1237, lv1066.c round lv1237).
-pub(super) fn next_check(index: u32, count: u32) -> u32 {
-    if index + 1 > count.max(1) { 1 } else { index + 1 }
-}
-
-/// LVS_EX_CHECKBOXES: item `index`'s check box toggled, by a click on
-/// its state image or by Space, as Windows' list (#1237): its state image
-/// index the next (`next_check`) of the state list's, the parent asked
-/// first (LVN_ITEMCHANGING, uChanged LVIF_STATE; a nonzero answer leaves
-/// it) and then told (LVN_ITEMCHANGED). The selection and the focus stay.
-pub(super) fn toggle_check(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) {
-    let Some((old, states)) = with_list(ctx, hwnd, |list| list.items.state(index).map(|state| (state, list.images[2]))) else { return };
-    let count = {
-        let shared = ctx.shared.borrow();
-        let lists = shared.ext.find::<crate::win32::commctrl::ImageLists>();
-        lists.and_then(|lists| lists.get(&states)).map_or(2, |list| list.images.len() as u32)
-    };
-    let next = next_check((old & LVIS_STATEIMAGEMASK) >> 12, count) << 12;
-    if notify_list(ctx, memory, hwnd, LVN_ITEMCHANGING, index as i32, 0, next, old & LVIS_STATEIMAGEMASK) != 0 || !is_window(ctx, hwnd) {
-        return;
-    }
-    set_state(ctx, memory, hwnd, index, next, LVIS_STATEIMAGEMASK);
-}
-
-/// Item `index` selected and focused alone, the selection mark (a click,
-/// an arrow key without Shift or Ctrl).
-pub(super) fn set_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) {
-    if with_list(ctx, hwnd, |list| list.items.state(index).is_none()) {
-        return;
-    }
-    let virtual_list = with_list(ctx, hwnd, |list| list.items.is_virtual());
-    if virtual_list {
-        clear_selection(ctx, memory, hwnd, |i| i == index);
-    }
-    let wanted = with_list(ctx, hwnd, |list| {
-        list.mark = Some(index);
-        let mut wanted = others_cleared(list, |i| i == index, LVIS_SELECTED | LVIS_FOCUSED);
-        wanted.push((index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED));
-        wanted
-    });
-    set_states(ctx, memory, hwnd, &wanted);
-}
-
-/// Every item deselected (a click on no item).
-pub(super) fn deselect_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    clear_selection(ctx, memory, hwnd, |_| false);
-}
-
 /// LVN_ODSTATECHANGED (NMLVODSTATECHANGE: NMHDR, iFrom, iTo, uNewState,
 /// uOldState): a virtual list's rows `from` to `to` changed state (#765).
-fn notify_od_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (from, to): (usize, usize), new_state: u32, old_state: u32) {
+pub(super) fn notify_od_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (from, to): (usize, usize), new_state: u32, old_state: u32) {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) if window.parent != 0 => (window.parent, window.id),
         _ => return,
@@ -1150,121 +1012,12 @@ pub(super) fn notify_hdr(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     result
 }
 
-/// Rows `runs` (half-open ranges, in order) selected. A virtual list
-/// keeps them as ranges and tells its parent once, LVN_ODSTATECHANGED
-/// from the first row to the last, as Windows does for more than one row
-/// (one row: LVN_ITEMCHANGED, #765); another list row by row.
-fn select_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, runs: &[(usize, usize)]) {
-    let (Some(&(first, _)), Some(&(_, end))) = (runs.first(), runs.last()) else { return };
-    let virtual_list = with_list(ctx, hwnd, |list| list.items.is_virtual());
-    if virtual_list && end - first > 1 {
-        with_list(ctx, hwnd, |list| {
-            if let Some((selected, count)) = list.items.selection_mut() {
-                for &(start, stop) in runs {
-                    selected.add(start, stop.min(count));
-                }
-            }
-        });
-        notify_od_state(ctx, memory, hwnd, (first, end - 1), LVIS_SELECTED, 0);
-        invalidate_control(ctx, hwnd);
-        return;
-    }
-    let wanted: Vec<_> = runs.iter().flat_map(|&(start, stop)| start..stop).map(|i| (i, LVIS_SELECTED, LVIS_SELECTED)).collect();
-    set_states(ctx, memory, hwnd, &wanted);
-}
-
-/// The items Shift selects from the selection mark `mark` to `index`:
-/// those between them in the report and list views, and in every view of
-/// comctl32 version 6; in version 5's icon views those whose place is in
-/// the rectangle the two items' cells span (#764, Wine's
-/// LISTVIEW_SetGroupSelection). (#1058; Windows, lv1058.c, run
-/// 50529942212: in rows of two, mark 1 and Shift+End or Shift+click on
-/// the last of six selects 1 3 5 in version 5, 1 to 5 in version 6.)
-/// Half-open runs, in order.
-fn group_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, mark: usize, index: usize) -> Vec<(usize, usize)> {
-    let view = view_of(ctx, hwnd);
-    let count = with_list(ctx, hwnd, |list| list.items.len());
-    let (low, high) = (mark.min(index), mark.max(index).min(count.saturating_sub(1)));
-    let version_6 = ctx.shared.borrow().uxtheme.themed;
-    if view == LVS_REPORT || view == LVS_LIST || version_6 || low > high {
-        return vec![(low, high + 1)];
-    }
-    let grid = grid_of(ctx, memory, hwnd);
-    crate::win32::listselect::rectangle_runs(grid.per_row, count, mark, index)
-}
-
-/// Shift with a click or an arrow: the items from the selection mark to
-/// `index` selected (the mark is `index` without one), the others
-/// deselected unless `add` (Ctrl too); `index` takes the focus.
-fn select_range(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, add: bool) {
-    let Some(mark) = with_list(ctx, hwnd, |list| list.items.state(index).map(|_| *list.mark.get_or_insert(index))) else { return };
-    let runs = group_runs(ctx, memory, hwnd, mark, index);
-    if !add {
-        clear_selection(ctx, memory, hwnd, |i| runs.iter().any(|&(s, e)| (s..e).contains(&i)));
-    }
-    select_runs(ctx, memory, hwnd, &runs);
-    set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
-}
-
-/// Item `index` pressed with the left button and the keys of the
-/// message's wParam (MK_CONTROL, MK_SHIFT), as Windows' list selects
-/// (#743): Ctrl toggles it, Shift selects the range from the selection
-/// mark, both add that range; without them it is selected alone, unless
-/// it is selected already: then the selection stays until the button is
-/// let go without a drag (true), so all of it can be dragged. An
-/// LVS_SINGLESEL list selects the one item.
-pub(super) fn click_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, keys: u32) -> bool {
-    let selected = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED != 0);
-    let (ctrl, shift) = (keys & MK_CONTROL != 0, keys & MK_SHIFT != 0);
-    if single_selection(ctx, hwnd) || !(ctrl || shift) {
-        if selected {
-            set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
-            return !single_selection(ctx, hwnd);
-        }
-        set_selection(ctx, memory, hwnd, index);
-    } else if ctrl && shift {
-        select_range(ctx, memory, hwnd, index, true);
-    } else if ctrl {
-        set_state(ctx, memory, hwnd, index, if selected { 0 } else { LVIS_SELECTED } | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-        with_list(ctx, hwnd, |list| list.mark = Some(index));
-    } else {
-        select_range(ctx, memory, hwnd, index, false);
-    }
-    false
-}
-
-/// A key moved to item `index` (Space: on it), as Windows' list selects
-/// (#743): alone without Shift or Ctrl (and in an LVS_SINGLESEL list);
-/// Shift selects the range from the selection mark; Ctrl moves only the
-/// focus, and Ctrl+Space toggles the item.
-pub(super) fn key_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, space: bool) {
-    let (shift, ctrl) = {
-        let shared = ctx.shared.borrow();
-        (shared.gui.keys[0x10] & 0x80 != 0, shared.gui.keys[0x11] & 0x80 != 0)
-    };
-    if single_selection(ctx, hwnd) || !(shift || ctrl) {
-        set_selection(ctx, memory, hwnd, index);
-    } else if shift {
-        select_range(ctx, memory, hwnd, index, false);
-    } else {
-        if space {
-            let selected = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED != 0);
-            set_state(ctx, memory, hwnd, index, if selected { 0 } else { LVIS_SELECTED }, LVIS_SELECTED);
-            if !selected {
-                with_list(ctx, hwnd, |list| list.mark = Some(index));
-            }
-        }
-        set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
-    }
-    ensure_visible(ctx, hwnd, index);
-}
-
 /// LVM_SETITEMSTATE of every row (-1) of a virtual list, as Windows'
 /// (Wine's test_ownerdata): selecting them all keeps one range of all
 /// the rows (#765); clearing a state clears it from the rows that have
 /// it. The parent hears of it once, of row -1 (uNewState the state set,
 /// uOldState LVIS_SELECTED when a deselection took some, LVIS_FOCUSED
-/// when the focus went); deselecting with nothing selected is TRUE and
+/// when the focus went, the row that had it told first, #1243); deselecting with nothing selected is TRUE and
 /// silent. The focus on every row, or a selection of every row of an
 /// LVS_SINGLESEL list, is FALSE; other states on every row too, as a
 /// virtual list keeps them only for the rows that have one.
@@ -1273,15 +1026,17 @@ pub(super) fn set_virtual_states(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     if set & LVIS_FOCUSED != 0 || (set & LVIS_SELECTED != 0 && single_selection(ctx, hwnd)) || set & !LVIS_SELECTED != 0 {
         return 0;
     }
-    let (old, notify) = with_list(ctx, hwnd, |list| {
+    let (old, notify, rows) = with_list(ctx, hwnd, |list| {
         let had_selection = list.items.selected_count() > 0;
         let mut old = 0;
+        let mut rows = Vec::new();
         for (i, s) in list.items.states() {
             let rest = s & !LVIS_SELECTED & mask;
             old |= rest;
             if rest != 0 {
                 let selected = s & LVIS_SELECTED;
                 list.items.set_state(i, (s & !mask) | selected);
+                rows.push((i, rest));
             }
         }
         if let Some((selected, count)) = list.items.selection_mut() {
@@ -1297,8 +1052,13 @@ pub(super) fn set_virtual_states(ctx: &ApiContext, memory: &mut dyn GuestMemory,
                 }
             }
         }
-        (old, set != 0 || old != 0)
+        (old, set != 0 || old != 0, rows)
     });
+    // (Each row that lost a state but the selection told first: lv1243
+    // "rW s-1=0/1" "1 0/1", then "-1 0/1".)
+    for (row, lost) in rows {
+        list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, row as i32, 0, lost);
+    }
     if notify {
         list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, -1, set, old);
     }

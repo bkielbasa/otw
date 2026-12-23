@@ -96,6 +96,11 @@
  * `lv1508` (#1508, #1509, both versions): large icons arranged after
  * their large images are taken away, and large icons held when the view
  * is set again, to itself or through another.
+ * `lv1243` (#1243, both versions): every LVN_ITEMCHANGING and
+ * LVN_ITEMCHANGED a list sends, in order, for clicks with and without
+ * Ctrl and Shift, keys, LVM_SETITEMSTATE (of one item and of -1),
+ * LVM_SETITEM, LVM_DELETEITEM, LVS_SINGLESEL and LVS_OWNERDATA lists,
+ * with the parent refusing some.
  * `lv1358` (#1358, both versions): where small icons' LVM_GETORIGIN x
  * of -2 goes after item 0 is put at points across a grid.
  * `lv1399` (#1399, both versions): DrawText's DT_CALCRECT of words
@@ -1145,13 +1150,36 @@ static void text1249(HWND lv, HFONT font) {
 static int parts1237;
 static int refuse1237;
 static int listening1237;
+/* (lv1243: the round's on; which LVN_ITEMCHANGING the parent refuses
+ * (`refused1243`); an LVS_OWNERDATA list's texts given.) */
+static int round1243, refuse1243;
+static int refused1243(NMLISTVIEW *n);
 
 static LRESULT CALLBACK parent1237(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (msg == WM_NOTIFY && round1243 && ((NMHDR *)lparam)->code == LVN_GETDISPINFOW) {
+        NMLVDISPINFOW *d = (NMLVDISPINFOW *)lparam;
+        if (d->item.mask & LVIF_TEXT)
+            wsprintfW(d->item.pszText, L"Item %d", d->item.iItem);
+        return 0;
+    }
+    if (msg == WM_NOTIFY && round1243 && (((NMHDR *)lparam)->code == LVN_ODCACHEHINT || ((NMHDR *)lparam)->code == LVN_GETDISPINFOA))
+        return 0;
     if (msg == WM_NOTIFY && listening1237) {
         NMHDR *h = (NMHDR *)lparam;
         int code = (int)h->code;
         if (code == NM_CUSTOMDRAW || code == LVN_HOTTRACK || code == NM_HOVER || code == LVN_GETINFOTIPW || code == LVN_GETINFOTIPA)
             return DefWindowProcW(hwnd, msg, wparam, lparam);
+        if (round1243 && code == LVN_ODSTATECHANGED) {
+            NMLVODSTATECHANGE *o = (NMLVODSTATECHANGE *)lparam;
+            printf("    LVN_ODSTATECHANGED from %d to %d new %x old %x\n", o->iFrom, o->iTo, o->uNewState, o->uOldState);
+            return 0;
+        }
+        if (round1243 && (code == LVN_ITEMCHANGING || code == LVN_ITEMCHANGED)) {
+            NMLISTVIEW *n = (NMLISTVIEW *)lparam;
+            int refused = code == LVN_ITEMCHANGING && refused1243(n);
+            printf("    %s item %d sub %d changed %x new %x old %x at %ld,%ld param %Id%s\n", code == LVN_ITEMCHANGING ? "LVN_ITEMCHANGING" : "LVN_ITEMCHANGED", n->iItem, n->iSubItem, n->uChanged, n->uNewState, n->uOldState, n->ptAction.x, n->ptAction.y, n->lParam, refused ? " refused" : "");
+            return refused;
+        }
         if (code == LVN_ITEMCHANGING || code == LVN_ITEMCHANGED) {
             NMLISTVIEW *n = (NMLISTVIEW *)lparam;
             int refused = code == LVN_ITEMCHANGING && refuse1237 && (n->uChanged & LVIF_STATE) && ((n->uNewState ^ n->uOldState) & LVIS_STATEIMAGEMASK);
@@ -1174,6 +1202,15 @@ static LRESULT CALLBACK parent1237(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
         printf("    %s\n", code == NM_SETFOCUS ? "NM_SETFOCUS" : code == NM_KILLFOCUS ? "NM_KILLFOCUS" : code == NM_RELEASEDCAPTURE ? "NM_RELEASEDCAPTURE" : code == LVN_MARQUEEBEGIN ? "LVN_MARQUEEBEGIN" : "another");
         if (code != NM_SETFOCUS && code != NM_KILLFOCUS && code != NM_RELEASEDCAPTURE && code != LVN_MARQUEEBEGIN)
             printf("    (code %d)\n", code);
+        /* (lv1243: what follows the NMHDR of a code not known, as
+         * DWORDs.) */
+        if (round1243 && code != NM_SETFOCUS && code != NM_KILLFOCUS && code != NM_RELEASEDCAPTURE && code != LVN_MARQUEEBEGIN) {
+            const DWORD *after = (const DWORD *)(h + 1);
+            printf("    (after the header:");
+            for (int k = 0; k < 12; k++)
+                printf(" %lx", after[k]);
+            printf(")\n");
+        }
     }
     return DefWindowProcW(hwnd, msg, wparam, lparam);
 }
@@ -4803,6 +4840,7 @@ static void lv1259(void) {
 
 static void lv1271(void);
 static void lv1508(void);
+static void lv1243(int b);
 
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
@@ -4811,13 +4849,13 @@ int main(int argc, char **argv) {
     if (argc > 1 && (!strcmp(argv[1], "lv1275") || !strcmp(argv[1], "lv1300")))
         watch_ms = 900000;
     /* (lv1237's clicks wait out the double-click time.) */
-    if (argc > 1 && !strcmp(argv[1], "lv1237"))
-        watch_ms = 600000;
+    if (argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243")))
+        watch_ms = 900000;
     CreateThread(0, 0, watchdog, 0, 0, 0);
     HINSTANCE inst = GetModuleHandleW(0);
     WNDCLASSW wc;
     memset(&wc, 0, sizeof wc);
-    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && !strcmp(argv[1], "lv1237") ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
+    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243")) ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
     wc.hInstance = inst;
     wc.lpszClassName = L"Lv1066Plain";
     wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
@@ -4999,6 +5037,15 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1271")) {
         lv1271();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1243")) {
+        SetForegroundWindow(top);
+        spin(100);
+        printf("lv1243: double-click time %u, foreground %d\n", GetDoubleClickTime(), GetForegroundWindow() == top);
+        lv1243(argc > 2 && !strcmp(argv[2], "b"));
         DestroyWindow(top);
         printf("done\n");
         return 0;
@@ -5240,4 +5287,290 @@ static const char *const runs1508[] = {
 static void lv1508(void) {
     parts1124 = 1;
     lv1125(runs1508, (int)(sizeof runs1508 / sizeof runs1508[0]), 0);
+}
+
+/* lv1243 (#1243, both versions): every LVN_ITEMCHANGING and
+ * LVN_ITEMCHANGED (and LVN_ODSTATECHANGED, NM_RELEASEDCAPTURE, NM_CLICK)
+ * a list view of 30 items, 300 x 200, sends its parent, in order, for
+ * real clicks (SendInput, the double-click time waited out after each),
+ * keys and messages. A run's first word: the view (r report with a
+ * column of 100, s small icons, l list, i large icons) and S
+ * LVS_SINGLESEL, W LVS_OWNERDATA, C LVS_EX_CHECKBOXES. Steps: A (unheard)
+ * items 1 and 2 selected, 2 focused; Rn the parent refuses LVN_ITEMCHANGING
+ * (1 every one, 2 those that select, 3 those of item 1, 4 those that
+ * focus); cN a click on item N's label (made visible first), ^ before it
+ * with Ctrl, + with Shift; b0 a click on item 0's state image; e a click
+ * right of item 0's row; kNAME a key (down up left right home end space),
+ * ^ and + as for clicks; sN=STATE/MASK LVM_SETITEMSTATE (N -1: every
+ * item), tN=STATE/MASK LVM_SETITEMW with LVIF_STATE, dN LVM_DELETEITEM,
+ * x LVM_DELETEALLITEMS. After each step items 0 to 5 (s selected, f
+ * focused, the state image index), the selection mark and the selected
+ * count. A code the probe does not know is printed with the 12 DWORDs
+ * after its NMHDR. */
+static const char *const runs1243[] = {
+    "r c0 c2 ^c4 ^c2 +c3 ^+c0 c1 c1 e",
+    "r A c0",
+    "r A ^c0",
+    "r A +c4",
+    "r A e",
+    "r c2 kdown +kdown +kdown kup ^kdown ^kspace kspace khome",
+    "r A kdown",
+    "r A kspace",
+    "r s0=3/3 s0=3/3 s1=2/2 s1=1/1 s-1=2/2 s-1=2/2 s-1=0/2 s-1=0/2 s-1=1/1 s-1=0/3 s2=0/0 s3=1000/f000",
+    "r t1=3/3 t1=3/3 t1=0/2 t-1=2/2",
+    "r A d1 d2 d0",
+    "r A x",
+    "rS c0 c2 ^c3 +c4 s3=2/2 s-1=2/2 kdown",
+    "r R1 c0 kdown s1=3/3 s-1=2/2 s-1=0/2",
+    "r A R1 c0 kdown e",
+    "r A R2 c0 ^c3 +c4 kdown",
+    "r A R3 c0 s-1=0/2 s-1=2/2",
+    "r A R4 c0 kdown",
+    "rC b0 b0 c0 kspace ^kspace",
+    "rC R1 b0 kspace",
+    "rW c0 c2 ^c4 ^c2 +c3 c1 c1 kdown +kdown s-1=2/2 s-1=0/2 s1=3/3 s1=2/2 s-1=0/1 e",
+    "rW A c0",
+    "rW R1 c0 +c3 kdown s1=2/2 s-1=2/2 s-1=0/2",
+    "rW R2 c0 c3",
+    "rWS c0 c2 s-1=2/2",
+    "s c0 c0 c1 ^c2 +c4",
+    "l c0 c0 c1 ^c2 +c4",
+    "i c0 c0 c1 ^c2 +c4",
+    "s A kdown kright",
+    "i A kright +kright",
+};
+
+/* lv1243 b: clicks 3 into the label's text where LVM_HITTEST finds it
+ * (round a's report and list clicks were right of the text: no item),
+ * with other items selected first. */
+static int b1243;
+static const char *const runs1243b[] = {
+    "r c0 c2 ^c4 ^c2 +c3 ^+c0 c1 c1 e",
+    "r A c0", "r A c2", "r A c1", "r A ^c0", "r A ^c1", "r A +c4", "r A ^+c4", "r A e", "r A ^e",
+    "r A +kdown", "r A +kup", "r A ^kdown ^kspace",
+    "rS A c0", "rS c0 c2 ^c3 +c4",
+    "r A R1 c0", "r A R2 c0 ^c3 +c4", "r A R3 c0 +c4", "r A R4 c0 c1",
+    "rW c0 c2 ^c4 ^c2 +c3 c1 c1 e", "rW A c0", "rW R1 c0",
+    "l c0 c0 c1 ^c2 +c4", "l A +kdown",
+    "i A c2 +c4",
+};
+
+static int refused1243(NMLISTVIEW *n) {
+    switch (refuse1243) {
+    case 1: return 1;
+    case 2: return (n->uNewState & LVIS_SELECTED) && !(n->uOldState & LVIS_SELECTED);
+    case 3: return n->iItem == 1;
+    case 4: return (n->uNewState & LVIS_FOCUSED) && !(n->uOldState & LVIS_FOCUSED);
+    }
+    return 0;
+}
+
+static void items1243(HWND lv, int boxes) {
+    printf("  items:");
+    for (int i = 0; i < 6; i++) {
+        UINT st = (UINT)SendMessageW(lv, LVM_GETITEMSTATE, i, LVIS_SELECTED | LVIS_FOCUSED | (boxes ? LVIS_STATEIMAGEMASK : 0));
+        printf(" %d:%s%s", i, st & LVIS_SELECTED ? "s" : "", st & LVIS_FOCUSED ? "f" : "");
+        if (boxes)
+            printf("%u", st >> 12);
+    }
+    printf(" mark %d count %d\n", (int)SendMessageW(lv, LVM_GETSELECTIONMARK, 0, 0), (int)SendMessageW(lv, LVM_GETSELECTEDCOUNT, 0, 0));
+}
+
+/* A click at client point `at`, or a key `vk`, with Ctrl and Shift held
+ * as `mods` (1 Ctrl, 2 Shift). */
+static void input1243(HWND lv, POINT at, WORD vk, int mods) {
+    INPUT in[8];
+    int n = 0;
+    memset(in, 0, sizeof in);
+    WORD keys[2] = {VK_CONTROL, VK_SHIFT};
+    for (int k = 0; k < 2; k++)
+        if (mods & (1 << k)) {
+            in[n].type = INPUT_KEYBOARD;
+            in[n++].ki.wVk = keys[k];
+        }
+    if (vk) {
+        in[n].type = INPUT_KEYBOARD;
+        in[n++].ki.wVk = vk;
+        in[n].type = INPUT_KEYBOARD;
+        in[n].ki.wVk = vk;
+        in[n++].ki.dwFlags = KEYEVENTF_KEYUP;
+    } else {
+        POINT screen = at;
+        ClientToScreen(lv, &screen);
+        SetCursorPos(screen.x, screen.y);
+        spin(30);
+        in[n].type = INPUT_MOUSE;
+        in[n++].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+        in[n].type = INPUT_MOUSE;
+        in[n++].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    }
+    for (int k = 1; k >= 0; k--)
+        if (mods & (1 << k)) {
+            in[n].type = INPUT_KEYBOARD;
+            in[n].ki.wVk = keys[k];
+            in[n++].ki.dwFlags = KEYEVENTF_KEYUP;
+        }
+    listening1237 = 1;
+    SendInput(n, in, sizeof in[0]);
+    spin(vk ? 200 : (int)GetDoubleClickTime() + 150);
+    listening1237 = 0;
+    if (!vk) {
+        SetCursorPos(5, 5);
+        spin(20);
+    }
+}
+
+static void step1243(HWND lv, const char *step, int boxes) {
+    const char *s = step;
+    int mods = 0;
+    for (; *s == '^' || *s == '+'; s++)
+        mods |= *s == '^' ? 1 : 2;
+    switch (s[0]) {
+    case 'A': {
+        LVITEMW item;
+        memset(&item, 0, sizeof item);
+        item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        SendMessageW(lv, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&item);
+        item.state = item.stateMask = LVIS_SELECTED;
+        SendMessageW(lv, LVM_SETITEMSTATE, 1, (LPARAM)&item);
+        item.state = item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        SendMessageW(lv, LVM_SETITEMSTATE, 2, (LPARAM)&item);
+        printf("  %s:\n", step);
+        break;
+    }
+    case 'R':
+        refuse1243 = atoi(s + 1);
+        printf("  %s:\n", step);
+        break;
+    case 'c':
+    case 'b':
+    case 'e': {
+        POINT at = {0, 0};
+        RECT r;
+        if (s[0] == 'b') {
+            if (!part_of1237(lv, LVHT_ONITEMSTATEICON, &at)) {
+                printf("  %s: no such part\n", step);
+                break;
+            }
+        } else if (s[0] == 'e') {
+            rect_of(lv, 0, LVIR_BOUNDS, &r);
+            at.x = r.right + 10;
+            at.y = (r.top + r.bottom) / 2;
+        } else {
+            int i = atoi(s + 1);
+            SendMessageW(lv, LVM_ENSUREVISIBLE, i, FALSE);
+            spin(20);
+            rect_of(lv, i, LVIR_LABEL, &r);
+            at.x = (r.left + r.right) / 2;
+            at.y = (r.top + r.bottom) / 2;
+            /* (Round b: 3 into the first run of the label LVM_HITTEST
+             * finds on that row.) */
+            if (b1243)
+                for (int x = r.left; x < r.right; x++) {
+                    LVHITTESTINFO h;
+                    memset(&h, 0, sizeof h);
+                    h.pt.x = x;
+                    h.pt.y = at.y;
+                    if ((int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h) == i && (h.flags & LVHT_ONITEM) == LVHT_ONITEMLABEL) {
+                        at.x = x + 3;
+                        break;
+                    }
+                }
+        }
+        LVHITTESTINFO h;
+        memset(&h, 0, sizeof h);
+        h.pt = at;
+        int item = (int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h);
+        printf("  %s: at %ld,%ld hit %d/%x\n", step, at.x, at.y, item, h.flags);
+        input1243(lv, at, 0, mods);
+        break;
+    }
+    case 'k': {
+        static const struct { const char *name; WORD vk; } keys[] = {{"down", VK_DOWN}, {"up", VK_UP}, {"left", VK_LEFT}, {"right", VK_RIGHT}, {"home", VK_HOME}, {"end", VK_END}, {"space", VK_SPACE}};
+        WORD vk = 0;
+        for (int k = 0; k < 7; k++)
+            if (!strcmp(s + 1, keys[k].name))
+                vk = keys[k].vk;
+        SetFocus(lv);
+        spin(20);
+        printf("  %s: focus at %d\n", step, GetFocus() == lv);
+        POINT none = {0, 0};
+        input1243(lv, none, vk, mods);
+        break;
+    }
+    case 's':
+    case 't': {
+        int i = atoi(s + 1);
+        UINT state = 0, mask = 0;
+        const char *eq = strchr(s, '=');
+        sscanf(eq + 1, "%x/%x", &state, &mask);
+        LVITEMW item;
+        memset(&item, 0, sizeof item);
+        item.mask = LVIF_STATE;
+        item.iItem = i;
+        item.state = state;
+        item.stateMask = mask;
+        printf("  %s:\n", step);
+        listening1237 = 1;
+        LRESULT ret = s[0] == 's' ? SendMessageW(lv, LVM_SETITEMSTATE, (WPARAM)i, (LPARAM)&item) : SendMessageW(lv, LVM_SETITEMW, 0, (LPARAM)&item);
+        listening1237 = 0;
+        printf("  %s answers %Id\n", step, ret);
+        break;
+    }
+    case 'd':
+    case 'x': {
+        printf("  %s:\n", step);
+        listening1237 = 1;
+        LRESULT ret = s[0] == 'd' ? SendMessageW(lv, LVM_DELETEITEM, atoi(s + 1), 0) : SendMessageW(lv, LVM_DELETEALLITEMS, 0, 0);
+        listening1237 = 0;
+        printf("  %s answers %Id\n", step, ret);
+        break;
+    }
+    default:
+        printf("  %s: not a step\n", step);
+        return;
+    }
+    items1243(lv, boxes);
+}
+
+static void lv1243(int b) {
+    round1243 = 1;
+    b1243 = b;
+    const char *const *runs = b ? runs1243b : runs1243;
+    int count = b ? (int)(sizeof runs1243b / sizeof runs1243b[0]) : (int)(sizeof runs1243 / sizeof runs1243[0]);
+    for (int r = 0; r < count; r++) {
+        char run[256];
+        strcpy(run, runs[r]);
+        printf("lv1243: %s\n", run);
+        refuse1243 = 0;
+        char *step = strtok(run, " ");
+        DWORD style = step[0] == 'i' ? LVS_ICON : step[0] == 's' ? LVS_SMALLICON : step[0] == 'l' ? LVS_LIST : LVS_REPORT;
+        if (strchr(step, 'S'))
+            style |= LVS_SINGLESEL;
+        if (strchr(step, 'W'))
+            style |= LVS_OWNERDATA;
+        int boxes = strchr(step, 'C') != 0;
+        HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | style, 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+        if (step[0] == 'r') {
+            LVCOLUMNW c;
+            memset(&c, 0, sizeof c);
+            c.mask = LVCF_WIDTH | LVCF_TEXT;
+            c.cx = 100;
+            c.pszText = L"Name";
+            SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&c);
+        }
+        if (style & LVS_OWNERDATA)
+            SendMessageW(lv, LVM_SETITEMCOUNT, 30, 0);
+        else
+            fill1084(lv, 30);
+        if (boxes)
+            SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES);
+        spin(50);
+        items1243(lv, boxes);
+        for (step = strtok(0, " "); step; step = strtok(0, " "))
+            step1243(lv, step, boxes);
+        DestroyWindow(lv);
+        spin(20);
+    }
+    round1243 = 0;
 }

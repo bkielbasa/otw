@@ -27,6 +27,7 @@ mod listview_layout;
 mod listview_paint;
 mod listview_header;
 mod listview_drag;
+mod listview_change;
 mod listview_proc;
 mod listview_scroll;
 
@@ -37,6 +38,7 @@ pub(crate) use self::listview_layout::*;
 pub(crate) use self::listview_paint::*;
 pub use self::listview_header::*;
 use self::listview_drag::*;
+use self::listview_change::*;
 pub use self::listview_proc::*;
 use self::listview_scroll::*;
 

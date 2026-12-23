@@ -12,6 +12,7 @@ use super::list_icons::lv_rect;
 use super::list_report_labels::{text_width, WINDOWS_ITEM_0};
 use super::*;
 
+const NM_RELEASEDCAPTURE_CODE: i32 = -16;
 const NM_CLICK_CODE: i32 = -2;
 const NM_DBLCLK_CODE: i32 = -3;
 const LVN_ITEMCHANGING_CODE: i32 = -100;
@@ -48,14 +49,16 @@ fn part_of(ctx: &ApiContext, program: &mut Program, lv: u32, flags: u32) -> Opti
     best.1
 }
 
-/// Windows' line of a notification, if it is one compared: NM_CLICK,
-/// NM_DBLCLK, LVN_ITEMACTIVATE and LVN_KEYDOWN; LVN_ITEMCHANGING of the
-/// state image index; and LVN_ITEMCHANGED of it, or of anything after a
-/// key (`all_changes`).
-fn told_of(line: &str, all_changes: bool) -> Option<Told> {
+/// Windows' line of a notification, if it is one compared:
+/// NM_RELEASEDCAPTURE, NM_CLICK, NM_DBLCLK, LVN_ITEMACTIVATE, LVN_KEYDOWN,
+/// LVN_ITEMCHANGING and LVN_ITEMCHANGED (#1243: all of them, the
+/// selection's too). Not NM_SETFOCUS, nor the codes the probe does not
+/// know (version 6's -189 after a click on a check box, -163).
+fn told_of(line: &str) -> Option<Told> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let hex = |at: usize| u32::from_str_radix(words[at], 16).unwrap();
-    let told = match words[0] {
+    Some(match words[0] {
+        "NM_RELEASEDCAPTURE" => (NM_RELEASEDCAPTURE_CODE, 0, 0, 0),
         "NM_CLICK" => (NM_CLICK_CODE, words[2].parse().unwrap(), 0, 0),
         "NM_DBLCLK" => (NM_DBLCLK_CODE, words[2].parse().unwrap(), 0, 0),
         "LVN_ITEMACTIVATE" => (LVN_ITEMACTIVATE_CODE, words[2].parse().unwrap(), 0, 0),
@@ -63,20 +66,11 @@ fn told_of(line: &str, all_changes: bool) -> Option<Told> {
         "LVN_ITEMCHANGING" => (LVN_ITEMCHANGING_CODE, words[2].parse().unwrap(), hex(6), hex(8)),
         "LVN_ITEMCHANGED" => (LVN_ITEMCHANGED_CODE, words[2].parse().unwrap(), hex(6), hex(8)),
         _ => return None,
-    };
-    kept(told, all_changes).then_some(told)
-}
-
-fn kept((code, _, new, old): Told, all_changes: bool) -> bool {
-    match code {
-        LVN_ITEMCHANGING_CODE => (new ^ old) & 0xF000 != 0,
-        LVN_ITEMCHANGED_CODE => all_changes || (new ^ old) & 0xF000 != 0,
-        _ => true,
-    }
+    })
 }
 
 /// What OTW's list told its parent, kept as `told_of` keeps Windows'.
-fn told_by_otw(program: &mut Program, all_changes: bool) -> Vec<Told> {
+fn told_by_otw(program: &mut Program) -> Vec<Told> {
     let seen = core::mem::take(&mut program.seen);
     seen.into_iter()
         .filter_map(|s| {
@@ -85,17 +79,23 @@ fn told_by_otw(program: &mut Program, all_changes: bool) -> Vec<Told> {
                 let (new, old) = text.split_once(' ').unwrap_or(("0", "0"));
                 (u32::from_str_radix(new, 16).unwrap(), u32::from_str_radix(old, 16).unwrap())
             };
-            let told = match s.0 {
+            Some(match s.0 {
+                NM_RELEASEDCAPTURE_CODE => (s.0, 0, 0, 0),
                 NM_CLICK_CODE | NM_DBLCLK_CODE | LVN_ITEMACTIVATE_CODE | LVN_KEYDOWN_CODE => (s.0, s.1, 0, 0),
                 LVN_ITEMCHANGING_CODE | LVN_ITEMCHANGED_CODE => {
                     let (new, old) = states(&s);
                     (s.0, s.1, new, old)
                 }
                 _ => return None,
-            };
-            kept(told, all_changes).then_some(told)
+            })
         })
         .collect()
+}
+
+/// lv1066.c's Z1 parent: it refuses an LVN_ITEMCHANGING of the state
+/// image index.
+fn refuses_a_box(_: i32, new: u32, old: u32) -> bool {
+    (new ^ old) & 0xF000 != 0
 }
 
 /// Items 0 to 2 as lv1066.c's "items:" line has them: the state image
@@ -117,14 +117,14 @@ fn items_line(ctx: &ApiContext, program: &mut Program, lv: u32) -> String {
 /// is made where OTW's LVM_HITTEST finds the part Windows' found under
 /// Windows' click (its state image, image or label), in each view, with
 /// check boxes and with a state list of the program's; then the
-/// notifications (NM_CLICK, NM_DBLCLK, LVN_ITEMACTIVATE, LVN_KEYDOWN and
-/// the LVN_ITEMCHANGING and LVN_ITEMCHANGED of the state image index, or
-/// after a key every LVN_ITEMCHANGED) are compared in order, and items 0
-/// to 2's state image index, selection and focus after every step. The
-/// parent refuses LVN_ITEMCHANGING after Z1. Windows' NM_RELEASEDCAPTURE,
-/// version 6's undocumented code -189 after each click and the
-/// LVN_ITEMCHANGING of selections OTW does not send (#1243) are left
-/// out, as are clicks Windows made on no item. Round lv1237b (run
+/// notifications (NM_RELEASEDCAPTURE, NM_CLICK, NM_DBLCLK,
+/// LVN_ITEMACTIVATE, LVN_KEYDOWN, every LVN_ITEMCHANGING and
+/// LVN_ITEMCHANGED, #1243) are compared in order, and items 0 to 2's
+/// state image index, selection and focus after every step. After Z1 the
+/// parent refuses an LVN_ITEMCHANGING of the state image index
+/// (`refuses_a_box`). NM_SETFOCUS, version 6's undocumented code -189
+/// after a click on a check box and -163 are left out, as are clicks
+/// Windows made on no item. Round lv1237b (run
 /// 50851880483, `testdata/lv1237b-windows.txt` and
 /// `lv1237bv6-windows.txt`): where LVM_HITTEST finds item 0's state image
 /// and image on each row of its bounds, from its icon rectangle's top
@@ -150,14 +150,13 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
         // The click or key being replayed: its step, Windows' and OTW's
         // notifications; whether it was made.
         let mut pending: Option<(String, Vec<Told>, Vec<Told>)> = None;
-        let mut all_changes = false;
         let (mut clicks, mut keys, mut lines, mut rows) = (0, 0, 0, 0);
         // Windows' icon rectangle of item 0 at a g step.
         let mut grid: Option<[i32; 4]> = None;
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1125: ") {
                 (name, lv) = (run, bench.start(program, run));
-                program.answers.remove(&LVN_ITEMCHANGING_CODE);
+                program.refuse_changing = None;
                 program.seen.clear();
                 continue;
             }
@@ -201,7 +200,7 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
             }
             grid = None;
             if let Some(told) = line.strip_prefix("    ") {
-                if let (Some((_, theirs, _)), Some(told)) = (pending.as_mut(), told_of(told, all_changes)) {
+                if let (Some((_, theirs, _)), Some(told)) = (pending.as_mut(), told_of(told)) {
                     theirs.push(told);
                 }
                 continue;
@@ -234,7 +233,6 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
                     continue;
                 };
                 program.seen.clear();
-                all_changes = false;
                 let point = (x as u32 & 0xFFFF) | (y as u32) << 16;
                 listview_proc(&ctx, program, lv, 0x0201, 1, point);
                 listview_proc(&ctx, program, lv, 0x0202, 0, point);
@@ -242,7 +240,7 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
                     listview_proc(&ctx, program, lv, 0x0203, 1, point);
                     listview_proc(&ctx, program, lv, 0x0202, 0, point);
                 }
-                pending = Some((step.to_string(), Vec::new(), told_by_otw(program, false)));
+                pending = Some((step.to_string(), Vec::new(), told_by_otw(program)));
                 clicks += 1;
                 continue;
             }
@@ -254,7 +252,6 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
                 // Space (Ctrl+Space), the list having the keyboard focus.
                 user::set_focus(&ctx, program, lv);
                 program.seen.clear();
-                all_changes = true;
                 let ctrl = step == "Wc";
                 if ctrl {
                     ctx.shared.borrow_mut().gui.keys[0x11] = 0x80;
@@ -262,7 +259,7 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
                 }
                 listview_proc(&ctx, program, lv, 0x0100, 0x20, 0);
                 ctx.shared.borrow_mut().gui.keys[0x11] = 0;
-                pending = Some((step.to_string(), Vec::new(), told_by_otw(program, true)));
+                pending = Some((step.to_string(), Vec::new(), told_by_otw(program)));
                 keys += 1;
                 continue;
             }
@@ -278,11 +275,7 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
             }
             match step.split_at(1) {
                 ("Z", on) => {
-                    if on == "1" {
-                        program.answers.insert(LVN_ITEMCHANGING_CODE, 1);
-                    } else {
-                        program.answers.remove(&LVN_ITEMCHANGING_CODE);
-                    }
+                    program.refuse_changing = (on == "1").then_some(refuses_a_box as fn(i32, u32, u32) -> bool);
                 }
                 ("g", _) => {}
                 ("O", _) => fill(&ctx, program, lv, &[("Name", 100)], &[]),
@@ -570,9 +563,9 @@ fn a_report_views_check_box_toggles_where_the_hit_test_finds_it() {
     let point = (x as u32 & 0xFFFF) | (y as u32) << 16;
     program.seen.clear();
     listview_proc(&ctx, program, lv, 0x0201, 1, point);
-    assert_eq!(told_by_otw(program, true), [(NM_CLICK_CODE, 0, 0, 0), (LVN_ITEMCHANGING_CODE, 0, 0x2000, 0x1000), (LVN_ITEMCHANGED_CODE, 0, 0x2000, 0x1000)]);
+    assert_eq!(told_by_otw(program), [(NM_RELEASEDCAPTURE_CODE, 0, 0, 0), (NM_CLICK_CODE, 0, 0, 0), (LVN_ITEMCHANGING_CODE, 0, 0x2000, 0x1000), (LVN_ITEMCHANGED_CODE, 0, 0x2000, 0x1000)]);
     assert_eq!(items_line(&ctx, program, lv), "0:2 1:1 2:0");
-    program.answers.insert(LVN_ITEMCHANGING_CODE, 1);
+    program.refuse_changing = Some(refuses_a_box);
     listview_proc(&ctx, program, lv, 0x0201, 1, point);
     assert_eq!(items_line(&ctx, program, lv), "0:2 1:1 2:0");
     // Its label: selected, the box as it was.

@@ -38,6 +38,7 @@ mod list_icon_rows;
 mod list_icon_bar_across;
 mod list_origin_bar;
 mod list_checks;
+mod list_changing;
 mod list_report_labels;
 mod list_focus_rect;
 mod list_hit_outside;
@@ -222,6 +223,9 @@ struct Program {
     waits: u32,
     /// The WM_CONTEXTMENUs the parent was sent: wParam, lParam.
     context_menus: Vec<(u32, u32)>,
+    /// LVN_ITEMCHANGING answered by its iItem, uNewState and uOldState
+    /// (#1243; else by `answers`).
+    refuse_changing: Option<fn(i32, u32, u32) -> bool>,
 }
 
 /// `draw_colours`' clrText that leaves the structure's own.
@@ -232,7 +236,7 @@ const COMPARE_PROC: u32 = 0x40_9800;
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
-        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new() }
+        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None }
     }
 
     /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -240,11 +244,11 @@ impl Program {
         self.take().into_iter().filter(|s| s.0 == -12).collect()
     }
 
-    /// The notifications seen but LVN_ITEMCHANGED (selection), and
-    /// forget them.
+    /// The notifications seen but LVN_ITEMCHANGING and LVN_ITEMCHANGED
+    /// (the selection's, pinned by list_changing.rs), and forget them.
     fn take(&mut self) -> Vec<Seen> {
         let seen = core::mem::take(&mut self.seen);
-        seen.into_iter().filter(|s| s.0 != LVN_ITEMCHANGED as i32).collect()
+        seen.into_iter().filter(|s| s.0 != LVN_ITEMCHANGED as i32 && s.0 != -100).collect()
     }
 }
 
@@ -478,8 +482,14 @@ impl GuestMemory for Program {
             // (#765).
             -100 | -101 | -115 => {
                 let view = View::new(&self.memory, &NMLISTVIEW, lparam);
-                let states = format!("{:x} {:x}", view.get32(self, 6), view.get32(self, 7));
-                Seen(code, view.get32(self, 4) as i32, view.get32(self, 5) as i32, Some(states))
+                let (new, old) = (view.get32(self, 6), view.get32(self, 7));
+                let seen = Seen(code, view.get32(self, 4) as i32, view.get32(self, 5) as i32, Some(format!("{new:x} {old:x}")));
+                if let (-100, Some(refuse)) = (code, self.refuse_changing) {
+                    let refused = refuse(seen.1, new, old);
+                    self.seen.push(seen);
+                    return Some(u32::from(refused));
+                }
+                seen
             }
             _ => {
                 let view = View::new(&self.memory, &NMLISTVIEW, lparam);

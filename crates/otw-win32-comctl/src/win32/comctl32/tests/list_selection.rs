@@ -22,6 +22,10 @@ pub(super) fn set_item_state(ctx: &ApiContext, program: &mut Program, list: u32,
     listview_proc(ctx, program, list, 0x102B, index, item)
 }
 
+/// NM_RELEASEDCAPTURE, with which every press of the left button in a
+/// list starts (#1243).
+const RC: Seen = Seen(-16, 0, 0, None);
+
 /// The items LVN_ITEMCHANGED told the parent of, and forget them.
 fn changed(program: &mut Program) -> Vec<i32> {
     let seen = core::mem::take(&mut program.seen);
@@ -95,7 +99,7 @@ fn ctrl_and_shift_clicks_select_several_items() {
     program.take();
     press(&ctx, &mut program, list, 1, 0);
     assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)));
-    assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, 1, 0, None)]);
+    assert_eq!(program.take(), vec![RC, Seen(NM_CLICK as i32, 1, 0, None)]);
     press(&ctx, &mut program, list, 3, MK_CONTROL);
     assert_eq!(selection(&ctx, &mut program, list), (vec![1, 3], Some(3)));
     press(&ctx, &mut program, list, 1, MK_CONTROL);
@@ -116,7 +120,7 @@ fn ctrl_and_shift_clicks_select_several_items() {
     // On no item: none.
     send(&ctx, &mut program, list, 0x0201, 1, at(50, 190));
     assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new());
-    assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, 1, 0, None), Seen(NM_CLICK as i32, -1, 0, None)]);
+    assert_eq!(program.take(), vec![RC, Seen(NM_CLICK as i32, 1, 0, None), RC, Seen(NM_CLICK as i32, -1, 0, None)]);
 
     // The icon views alike.
     listview_proc(&ctx, &mut program, list, 0x108E, LVS_SMALLICON, 0);
@@ -202,13 +206,13 @@ fn dragging_an_item_is_lvn_begindrag() {
         // Pressed on a selected item, dragged: the selection stays.
         input(&ctx, 0, &[RawInput::Move { x: sx + 2, y: sy }, RawInput::Move { x: sx + 4, y: sy }, up(0)]);
         send(&ctx, &mut program, list, 0x0201, 1, at(x, y));
-        assert_eq!(program.take(), vec![Seen(LVN_BEGINDRAG as i32, 1, 0, Some(format!("{x} {y}")))]);
+        assert_eq!(program.take(), vec![RC, Seen(LVN_BEGINDRAG as i32, 1, 0, Some(format!("{x} {y}")))]);
         assert_eq!(selection(&ctx, &mut program, list), (vec![1, 3], Some(1)));
         assert_eq!(ctx.shared.borrow_mut().gui.input.drain(..).collect::<Vec<_>>(), vec![up(0)], "the release is the drag's");
         // Let go in the rectangle: a click; it alone.
         input(&ctx, 0, &[RawInput::Move { x: sx + 3, y: sy - 3 }, up(0)]);
         send(&ctx, &mut program, list, 0x0201, 1, at(x, y));
-        assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, 1, 0, None)]);
+        assert_eq!(program.take(), vec![RC, Seen(NM_CLICK as i32, 1, 0, None)]);
         assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)));
         // The right button, on another item: it is selected; dragged.
         let third = item_rects(&ctx, &mut program, list, 2).unwrap().text;
@@ -385,11 +389,11 @@ fn a_drag_on_no_item_selects_with_a_marquee() {
             // From under the rows up into row 1: rows 1 to 4.
             drag(&ctx, &mut program, (50, 190), &[(50, 180), (60, r1.top + 3)], 0);
             if single {
-                assert_eq!(program.take(), vec![], "{ptr_size}: no marquee in an LVS_SINGLESEL list");
+                assert_eq!(program.take(), vec![RC], "{ptr_size}: no marquee in an LVS_SINGLESEL list");
                 assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new());
                 continue;
             }
-            assert_eq!(program.take(), vec![Seen(MARQUEEBEGIN, 0, 0, None)], "{ptr_size}: no NM_CLICK");
+            assert_eq!(program.take(), vec![RC, Seen(MARQUEEBEGIN, 0, 0, None)], "{ptr_size}: no NM_CLICK");
             assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2, 3, 4], "{ptr_size}");
             assert_eq!(with_list(&ctx, list, |l| l.marquee), None, "the frame goes with the button");
             // Back down to row 3: rows 1 and 2 go back.
@@ -411,7 +415,7 @@ fn a_drag_on_no_item_selects_with_a_marquee() {
             // Pressed and let go there: a click on no item.
             program.take();
             drag(&ctx, &mut program, (50, 190), &[(51, 191)], 0);
-            assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, -1, 0, None)], "{ptr_size}");
+            assert_eq!(program.take(), vec![RC, Seen(NM_CLICK as i32, -1, 0, None)], "{ptr_size}");
             assert_eq!(program.waits, 0, "never waited");
             // (#844: iSubItem is the column clicked, with no item
             // too; -1 past the last column.)
@@ -464,7 +468,7 @@ fn a_press_right_of_a_report_label_is_on_no_item() {
         assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new(), "{ptr_size}");
         // (#844: iSubItem is the column clicked all the same, as
         // Windows' "item -1, subitem 1" there, run 50333635996.)
-        assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, -1, 0, None), Seen(NM_CLICK as i32, -1, 1, None)], "{ptr_size}");
+        assert_eq!(program.take(), vec![RC, Seen(NM_CLICK as i32, -1, 0, None), RC, Seen(NM_CLICK as i32, -1, 1, None)], "{ptr_size}");
         // The right button too: NM_RCLICK of no item.
         program.host = true;
         ctx.shared.borrow_mut().gui.push_input(RawInput::Button { x: 0, y: 0, button: 1, down: false });
@@ -484,7 +488,7 @@ fn a_press_right_of_a_report_label_is_on_no_item() {
         }
         send(&ctx, &mut program, list, 0x0201, 1, at(right, y));
         ctx.shared.borrow_mut().gui.keys[1] = 0;
-        assert_eq!(program.take().iter().map(|s| s.0).collect::<Vec<_>>(), vec![MARQUEEBEGIN], "{ptr_size}: no LVN_BEGINDRAG");
+        assert_eq!(program.take().iter().map(|s| s.0).collect::<Vec<_>>(), vec![-16, MARQUEEBEGIN], "{ptr_size}: no LVN_BEGINDRAG");
         assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2, 3], "{ptr_size}");
         program.host = false;
 

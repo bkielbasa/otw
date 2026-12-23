@@ -502,8 +502,9 @@ fn lvdrag_list(ptr_size: u32, style: u32) -> (ApiContext, Program, u32) {
 
 /// A button pressed at the list's (x, y) with `keys` held, the
 /// pointer then moved through `moves` and the button let go at the
-/// last: what the parent was told (but selection changes), by code
-/// and item.
+/// last: what the parent was told (but selection changes and
+/// NM_RELEASEDCAPTURE, which LVDRAG.EXE does not print), by code and
+/// item.
 fn lvdrag_drag(ctx: &ApiContext, program: &mut Program, list: u32, right: bool, (x, y): (i32, i32), moves: &[(i32, i32)], keys: u32) -> Vec<(i32, i32)> {
     use crate::win32::RawInput;
     program.host = true;
@@ -524,7 +525,7 @@ fn lvdrag_drag(ctx: &ApiContext, program: &mut Program, list: u32, right: bool, 
     shared.gui.keys[1 + usize::from(right)] = 0;
     shared.gui.keys[0x11] = 0;
     drop(shared);
-    program.take().into_iter().map(|s| (s.0, s.1)).collect()
+    program.take().into_iter().filter(|s| s.0 != -16).map(|s| (s.0, s.1)).collect()
 }
 
 /// What `LVDRAG.EXE begindrag` (lvdrag.c until #1048, #741, #743)
@@ -569,7 +570,7 @@ fn lvdrags_clicks_and_drags_are_told_as_on_windows() {
             shared.gui.push_input(RawInput::Button { x: sx + 70, y: sy + y + 10, button: 0, down: false });
         }
         send(&ctx, &mut program, list, 0x0201, 1, at(x, y));
-        assert_eq!(program.take(), vec![Seen(LVN_BEGINDRAG as i32, 2, 0, Some(format!("{x} {y}")))], "{ptr_size}: ptAction where it was pressed");
+        assert_eq!(program.take(), vec![Seen(-16, 0, 0, None), Seen(LVN_BEGINDRAG as i32, 2, 0, Some(format!("{x} {y}")))], "{ptr_size}: ptAction where it was pressed");
         assert_eq!(selection(&ctx, &mut program, list).0, vec![0, 2, 3], "{ptr_size}: every selected item kept");
         ctx.shared.borrow_mut().gui.input.clear();
         ctx.shared.borrow_mut().gui.keys[1] = 0;

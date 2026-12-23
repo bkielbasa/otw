@@ -1,0 +1,679 @@
+lv1066: comctl32 version 6
+lv1243: double-click time 500, foreground 1
+lv1243: r c0 c2 ^c4 ^c2 +c3 ^+c0 c1 c1 e
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0:sf 1: 2: 3: 4: 5: mark 0 count 1
+  c2: at 7,71 hit 2/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_CLICK item 2 sub 0 at 7,71 keys 0
+  items: 0: 1: 2:sf 3: 4: 5: mark 2 count 1
+  ^c4: at 7,109 hit 4/4
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    another
+    (code -189)
+    (after the header: 2 0 7 6d 4 4 0 0 0 0 0 0)
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    NM_CLICK item 4 sub 0 at 7,109 keys 2
+  items: 0: 1: 2:s 3: 4:sf 5: mark 4 count 2
+  ^c2: at 7,71 hit 2/4
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    another
+    (code -189)
+    (after the header: 2 0 7 47 4 2 0 0 0 0 0 0)
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    NM_CLICK item 2 sub 0 at 7,71 keys 2
+  items: 0: 1: 2:f 3: 4:s 5: mark 2 count 1
+  +c3: at 7,90 hit 3/4
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    NM_CLICK item 3 sub 0 at 7,90 keys 4
+  items: 0: 1: 2:s 3:sf 4: 5: mark 2 count 2
+  ^+c0: at 7,33 hit 0/4
+    LVN_KEYDOWN 11
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 1 old 1 at 0,0 param 0
+    NM_CLICK item 0 sub 0 at 7,33 keys 6
+  items: 0:sf 1:s 2:s 3:s 4: 5: mark 2 count 4
+  c1: at 7,52 hit 1/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    NM_CLICK item 1 sub 0 at 7,52 keys 0
+  items: 0: 1:sf 2: 3: 4: 5: mark 1 count 1
+  c1: at 7,52 hit 1/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 3 old 3 at 0,0 param 0
+    NM_CLICK item 1 sub 0 at 7,52 keys 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 3 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 3 old 1 at 0,0 param 0
+  items: 0: 1:sf 2: 3: 4: 5: mark 1 count 1
+  e: at 110,33 hit -1/1
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    NM_CLICK item -1 sub 0 at 110,33 keys 0
+  items: 0: 1:f 2: 3: 4: 5: mark 1 count 0
+lv1243: r A c0
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0:sf 1: 2: 3: 4: 5: mark 0 count 1
+lv1243: r A c2
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  c2: at 7,71 hit 2/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 3 old 3 at 0,0 param 0
+    NM_SETFOCUS
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    NM_CLICK item 2 sub 0 at 7,71 keys 0
+  items: 0: 1: 2:sf 3: 4: 5: mark 2 count 1
+lv1243: r A c1
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  c1: at 7,52 hit 1/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    NM_SETFOCUS
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    NM_CLICK item 1 sub 0 at 7,52 keys 0
+  items: 0: 1:sf 2: 3: 4: 5: mark 1 count 1
+lv1243: r A ^c0
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  ^c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    another
+    (code -189)
+    (after the header: 2 0 7 21 4 0 0 0 0 0 0 0)
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 2
+  items: 0:sf 1:s 2:s 3: 4: 5: mark 0 count 3
+lv1243: r A ^c1
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  ^c1: at 7,52 hit 1/4
+    NM_RELEASEDCAPTURE
+    another
+    (code -189)
+    (after the header: 2 0 7 34 4 1 0 0 0 0 0 0)
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 1 sub 0 at 7,52 keys 2
+  items: 0: 1:f 2:s 3: 4: 5: mark 1 count 1
+lv1243: r A +c4
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  +c4: at 7,109 hit 4/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 4 sub 0 at 7,109 keys 4
+  items: 0: 1: 2:s 3:s 4:sf 5: mark 2 count 3
+lv1243: r A ^+c4
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  ^+c4: at 7,109 hit 4/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 1 old 1 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 4 sub 0 at 7,109 keys 6
+  items: 0: 1:s 2:s 3:s 4:sf 5: mark 2 count 4
+lv1243: r A e
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  e: at 110,33 hit -1/1
+    NM_RELEASEDCAPTURE
+    NM_SETFOCUS
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+lv1243: r A ^e
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  ^e: at 110,33 hit -1/1
+    NM_RELEASEDCAPTURE
+    NM_SETFOCUS
+    NM_CLICK item -1 sub 0 at 110,33 keys 2
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+lv1243: r A +kdown
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  +kdown: focus at 1
+    LVN_KEYDOWN 10
+    LVN_KEYDOWN 28
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+  items: 0: 1: 2:s 3:sf 4: 5: mark 2 count 2
+lv1243: r A +kup
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  +kup: focus at 1
+    LVN_KEYDOWN 10
+    LVN_KEYDOWN 26
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+  items: 0: 1:sf 2:s 3: 4: 5: mark 2 count 2
+lv1243: r A ^kdown ^kspace
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  ^kdown: focus at 1
+    LVN_KEYDOWN 11
+    LVN_KEYDOWN 28
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+  items: 0: 1:s 2:s 3:f 4: 5: mark 2 count 2
+  ^kspace: focus at 1
+    LVN_KEYDOWN 11
+    LVN_KEYDOWN 20
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+  items: 0: 1:s 2:s 3:sf 4: 5: mark 3 count 3
+lv1243: rS A c0
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1: 2:sf 3: 4: 5: mark 2 count 1
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0:sf 1: 2: 3: 4: 5: mark 0 count 1
+lv1243: rS c0 c2 ^c3 +c4
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0:sf 1: 2: 3: 4: 5: mark 0 count 1
+  c2: at 7,71 hit 2/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_CLICK item 2 sub 0 at 7,71 keys 0
+  items: 0: 1: 2:sf 3: 4: 5: mark 2 count 1
+  ^c3: at 7,90 hit 3/4
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_CLICK item 3 sub 0 at 7,90 keys 2
+  items: 0: 1: 2: 3:sf 4: 5: mark 3 count 1
+  +c4: at 7,109 hit 4/4
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_CLICK item 4 sub 0 at 7,109 keys 4
+  items: 0: 1: 2: 3: 4:sf 5: mark 4 count 1
+lv1243: r A R1 c0
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  R1:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0 refused
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0 refused
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0 refused
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0 refused
+    NM_SETFOCUS
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0 refused
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0: 1:s 2:sf 3: 4: 5: mark 0 count 0
+lv1243: r A R2 c0 ^c3 +c4
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  R2:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0 refused
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0: 1: 2: 3: 4: 5: mark 0 count 0
+  ^c3: at 7,90 hit 3/4
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    another
+    (code -189)
+    (after the header: 2 0 7 5a 4 3 0 0 0 0 0 0)
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0 refused
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    NM_CLICK item 3 sub 0 at 7,90 keys 2
+  items: 0: 1: 2: 3:f 4: 5: mark 3 count 0
+  +c4: at 7,109 hit 4/4
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0 refused
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0 refused
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 3 old 0 at 0,0 param 0 refused
+    NM_CLICK item 4 sub 0 at 7,109 keys 4
+  items: 0: 1: 2: 3: 4: 5: mark 3 count 0
+lv1243: r A R3 c0 +c4
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  R3:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0 refused
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0:sf 1:s 2: 3: 4: 5: mark 0 count 1
+  +c4: at 7,109 hit 4/4
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 2 old 2 at 0,0 param 0 refused
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    NM_CLICK item 4 sub 0 at 7,109 keys 4
+  items: 0:s 1:s 2:s 3:s 4:sf 5: mark 0 count 4
+lv1243: r A R4 c0 c1
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  R4:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0 refused
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0: 1: 2: 3: 4: 5: mark 0 count 0
+  c1: at 7,52 hit 1/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 3 old 0 at 0,0 param 0 refused
+    NM_CLICK item 1 sub 0 at 7,52 keys 0
+  items: 0: 1: 2: 3: 4: 5: mark 1 count 0
+lv1243: rW c0 c2 ^c4 ^c2 +c3 c1 c1 e
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0:sf 1: 2: 3: 4: 5: mark 0 count 1
+  c2: at 7,71 hit 2/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGED item -1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_CLICK item 2 sub 0 at 7,71 keys 0
+  items: 0: 1: 2:sf 3: 4: 5: mark 2 count 1
+  ^c4: at 7,109 hit 4/4
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    another
+    (code -189)
+    (after the header: 2 0 7 6d 4 4 0 0 0 0 0 0)
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    NM_CLICK item 4 sub 0 at 7,109 keys 2
+  items: 0: 1: 2:s 3: 4:sf 5: mark 4 count 2
+  ^c2: at 7,71 hit 2/4
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    another
+    (code -189)
+    (after the header: 2 0 7 47 4 2 0 0 0 0 0 0)
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    NM_CLICK item 2 sub 0 at 7,71 keys 2
+  items: 0: 1: 2:f 3: 4:s 5: mark 2 count 1
+  +c3: at 7,90 hit 3/4
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGED item -1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ODSTATECHANGED from 2 to 3 new 2 old 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    NM_CLICK item 3 sub 0 at 7,90 keys 4
+  items: 0: 1: 2:s 3:sf 4: 5: mark 2 count 2
+  c1: at 7,52 hit 1/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGED item -1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_CLICK item 1 sub 0 at 7,52 keys 0
+  items: 0: 1:sf 2: 3: 4: 5: mark 1 count 1
+  c1: at 7,52 hit 1/4
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 7,52 keys 0
+    LVN_ITEMCHANGED item -1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 3 old 1 at 0,0 param 0
+  items: 0: 1:sf 2: 3: 4: 5: mark 1 count 1
+  e: at 110,33 hit -1/1
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGED item -1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    NM_CLICK item -1 sub 0 at 110,33 keys 0
+  items: 0: 1:f 2: 3: 4: 5: mark 1 count 0
+lv1243: rW A c0
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGED item -1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0:sf 1: 2: 3: 4: 5: mark 0 count 1
+lv1243: rW R1 c0
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  R1:
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  c0: at 7,33 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 7,33 keys 0
+  items: 0:sf 1: 2: 3: 4: 5: mark 0 count 1
+lv1243: l c0 c0 c1 ^c2 +c4
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  c0: at 3,8 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_SETFOCUS
+    NM_CLICK item 0 sub 0 at 3,8 keys 0
+  items: 0:sf 1: 2: 3: 4: 5: mark 0 count 1
+  c0: at 3,8 hit 0/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 3 at 0,0 param 0
+    NM_CLICK item 0 sub 0 at 3,8 keys 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 3 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 3 old 1 at 0,0 param 0
+  items: 0:sf 1: 2: 3: 4: 5: mark 0 count 1
+  c1: at 3,24 hit 1/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 0 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 3 old 0 at 0,0 param 0
+    NM_CLICK item 1 sub 0 at 3,24 keys 0
+  items: 0: 1:sf 2: 3: 4: 5: mark 1 count 1
+  ^c2: at 3,40 hit 2/4
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    another
+    (code -189)
+    (after the header: 2 0 3 28 4000004 2 0 0 0 0 0 0)
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    NM_CLICK item 2 sub 0 at 3,40 keys 2
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  +c4: at 3,72 hit 4/4
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    NM_CLICK item 4 sub 0 at 3,72 keys 4
+  items: 0: 1: 2:s 3:s 4:sf 5: mark 2 count 3
+lv1243: l A +kdown
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  +kdown: focus at 1
+    LVN_KEYDOWN 10
+    LVN_KEYDOWN 28
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 1 old 0 at 0,0 param 0
+  items: 0: 1: 2:s 3:sf 4: 5: mark 2 count 2
+lv1243: i A c2 +c4
+  items: 0: 1: 2: 3: 4: 5: mark -1 count 0
+  A:
+  items: 0: 1:s 2:sf 3: 4: 5: mark 2 count 2
+  c2: at 94,13 hit 2/4
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 3 old 3 at 0,0 param 0
+    NM_SETFOCUS
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 1 sub 0 changed 8 new 0 old 2 at 0,0 param 0
+    NM_CLICK item 2 sub 0 at 94,13 keys 0
+  items: 0: 1: 2:sf 3: 4: 5: mark 2 count 1
+  +c4: at 180,13 hit 4/4
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    LVN_ITEMCHANGING item 0 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 1 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 2 old 2 at 0,0 param 0
+    LVN_ITEMCHANGING item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 3 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 2 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 5 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 6 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 7 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 8 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 9 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 10 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 11 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 12 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 13 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 14 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 15 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 16 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 17 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 18 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 19 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 20 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 21 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 22 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 23 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 24 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 25 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 26 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 27 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 28 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 29 sub 0 changed 8 new 0 old 0 at 0,0 param 0
+    LVN_ITEMCHANGING item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGED item 2 sub 0 changed 8 new 0 old 1 at 0,0 param 0
+    LVN_ITEMCHANGING item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    LVN_ITEMCHANGED item 4 sub 0 changed 8 new 3 old 2 at 0,0 param 0
+    NM_CLICK item 4 sub 0 at 180,13 keys 4
+  items: 0: 1: 2:s 3:s 4:sf 5: mark 2 count 3
+done
+exit=0

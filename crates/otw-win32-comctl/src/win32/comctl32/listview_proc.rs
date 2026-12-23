@@ -271,6 +271,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if with_list(ctx, hwnd, |list| list.edit.is_some_and(|e| e.item == wparam as usize)) {
                 end_label_edit(ctx, memory, hwnd, false);
             }
+            if with_list(ctx, hwnd, |list| list.items.state(wparam as usize).is_some()) {
+                deselect_deleted(ctx, memory, hwnd, wparam as usize);
+            }
             let removed = with_list(ctx, hwnd, |list| {
                 let removed = list.items.remove(wparam as usize);
                 if removed {
@@ -713,12 +716,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 if state & mask & LVIS_FOCUSED != 0 || (state & mask & LVIS_SELECTED != 0 && single_selection(ctx, hwnd)) {
                     return 0;
                 }
-                let wanted: Vec<_> = (0..count()).map(|i| (i, state, mask)).collect();
-                set_states(ctx, memory, hwnd, &wanted);
+                set_all_states(ctx, memory, hwnd, state, mask);
                 return 1;
             }
-            set_state(ctx, memory, hwnd, wparam as usize, state, mask);
-            1
+            u32::from(set_state(ctx, memory, hwnd, wparam as usize, state, mask))
         }
         // LVM_GETSELECTIONMARK, LVM_SETSELECTIONMARK(0, index): the
         // mark a Shift click's range starts from; the old one (#743).
@@ -1298,6 +1299,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // in a loop of its own inside WM_LBUTTONDOWN, and WinForms
             // never passes WM_LBUTTONUP on to it.
             let had_focus = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+            // Windows' list follows the button in a loop of its own and
+            // says first that it let the mouse go (NM_RELEASEDCAPTURE),
+            // before the selection, NM_SETFOCUS and NM_CLICK (#1243;
+            // lv1237: every click and double click).
+            notify_hdr(ctx, memory, hwnd, crate::win32::header::NM_RELEASEDCAPTURE);
+            if !is_window(ctx, hwnd) {
+                return 0;
+            }
             edit_timer(ctx, memory, hwnd, false);
             let editable = msg == 0x0201 && had_focus && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0);
             let again = if editable {
@@ -1311,13 +1320,25 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if again.is_some() {
                 edit_timer(ctx, memory, hwnd, true);
             }
-            user::set_focus(ctx, memory, hwnd);
             // On an item's state image (where LVM_HITTEST finds it, in
             // every view; #1237): NM_CLICK (NM_DBLCLK) and, with check
             // boxes, the box toggled after it; the selection, the focus
             // and the drag stay out, and a double click opens nothing,
             // as in both versions of Windows' list.
             let (hit, _, flags) = hit_test(ctx, memory, hwnd, x, y, false);
+            let index = match pressed_item(ctx, memory, hwnd, x, y) {
+                Pressed::Scrolled => {
+                    user::set_focus(ctx, memory, hwnd);
+                    return 0;
+                }
+                Pressed::Item(index) => Some(index),
+                Pressed::Nothing => None,
+            };
+            // (The focus taken after a click's selection: "Bl" asks and
+            // tells of it, then NM_SETFOCUS, then NM_CLICK, lv1237.)
+            if index.is_none() || flags == LVHT_ONITEMSTATEICON || msg == 0x0203 {
+                user::set_focus(ctx, memory, hwnd);
+            }
             if hit >= 0 && flags == LVHT_ONITEMSTATEICON {
                 with_list(ctx, hwnd, |list| list.slow_click = None);
                 edit_timer(ctx, memory, hwnd, false);
@@ -1327,15 +1348,16 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 }
                 return 0;
             }
-            let index = match pressed_item(ctx, memory, hwnd, x, y) {
-                Pressed::Scrolled => return 0,
-                Pressed::Item(index) => Some(index),
-                Pressed::Nothing => None,
-            };
             let (ctrl, shift) = (wparam & MK_CONTROL != 0, wparam & MK_SHIFT != 0);
             let Some(index) = index else {
+                // No item, the list given the focus by the click without
+                // Ctrl or Shift: nothing more, no NM_CLICK, the selection
+                // kept (lv1243, both versions: "r A e" NM_RELEASEDCAPTURE
+                // and NM_SETFOCUS alone; with Ctrl NM_CLICK too).
+                // (A drag from there is a marquee all the same.)
+                let quiet = !had_focus && !(ctrl || shift) && msg == 0x0201;
                 // No item: the selection goes (but with Ctrl or Shift).
-                if !(ctrl || shift) {
+                if !(ctrl || shift) && !quiet {
                     deselect_all(ctx, memory, hwnd);
                 }
                 // Dragged past the drag rectangle: a marquee, unless the
@@ -1349,13 +1371,18 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     if user::drag_detect(ctx, memory, screen, 0) {
                         with_list(ctx, hwnd, |list| list.slow_click = None);
                         edit_timer(ctx, memory, hwnd, false);
+                        if quiet {
+                            deselect_all(ctx, memory, hwnd);
+                        }
                         if !single_selection(ctx, hwnd) && notify_hdr(ctx, memory, hwnd, LVN_MARQUEEBEGIN) == 0 && is_window(ctx, hwnd) {
                             marquee(ctx, memory, hwnd, (x, y));
                         }
                         return 0;
                     }
                 }
-                notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, -1, (x, y));
+                if !quiet {
+                    notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, -1, (x, y));
+                }
                 return 0;
             };
             if msg == 0x0203 {
@@ -1368,7 +1395,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 list_notify(ctx, memory, hwnd, LVN_ITEMACTIVATE, index as i32, 0, 0);
                 return 0;
             }
+            let before = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
             let keep = click_selection(ctx, memory, hwnd, index, wparam);
+            if !is_window(ctx, hwnd) {
+                return 0;
+            }
+            user::set_focus(ctx, memory, hwnd);
             // As Windows' list: the button followed until it is let go
             // (a click) or the pointer leaves the drag rectangle (a drag
             // of the selected items).
@@ -1384,9 +1416,15 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 return 0;
             }
             if keep {
-                set_selection(ctx, memory, hwnd, index);
+                keep_pressed(ctx, memory, hwnd, index);
             }
             notify_at(ctx, memory, hwnd, NM_CLICK, index as i32, (x, y));
+            // A second click on a selected item's label selects it again
+            // (lv1237, lv1243).
+            let version_6 = ctx.shared.borrow().uxtheme.themed;
+            if keep && is_window(ctx, hwnd) && reselects(had_focus, flags & LVHT_ONITEMLABEL != 0, before, version_6) {
+                reselect(ctx, memory, hwnd, index);
+            }
             0
         }
         // WM_RBUTTONDOWN: the item pressed takes the focus (and the
@@ -1490,7 +1528,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             // The keys move from the focused item (#743), through the
             // view's layout (#764): a grid's rows and columns, a page.
-            let focused = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED)).or(current);
+            let focused = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED));
             let next = match wparam {
                 0x21..=0x28 => {
                     // (A mirrored list's Left and Right the other way
@@ -1520,6 +1558,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     let shift = ctx.shared.borrow().gui.keys[0x10] & 0x80 != 0;
                     let kept = with_list(ctx, hwnd, |list| list.items.state(index).is_some_and(|s| s & (LVIS_FOCUSED | LVIS_SELECTED) == LVIS_FOCUSED | LVIS_SELECTED));
                     if !shift && kept {
+                        space_on_selected(ctx, memory, hwnd, index);
                         return 0;
                     }
                     index
