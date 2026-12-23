@@ -120,6 +120,13 @@ pub struct Route {
     pub interface_metric: u32,
 }
 
+impl Route {
+    /// A well-known route (the multicast groups' 224.0.0.0/4).
+    pub fn well_known(&self) -> bool {
+        self.origin == ORIGIN_WELL_KNOWN
+    }
+}
+
 /// The IPv4 routes of `list`, as Windows lists them.
 pub fn routes(list: &[Adapter]) -> Vec<Route> {
     let mut out = Vec::new();

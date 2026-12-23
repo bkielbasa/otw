@@ -821,6 +821,531 @@ static void text_forms(void)
     for (i = 0; i < (int)(sizeof v6s / sizeof v6s[0]); i++) v6_from(v6s[i]);
 }
 
+/* ---- Round r1642 (#1642, #1643, #1644): `iphlp1614.exe r1642` ----
+ * The protocol statistics (GetIp/Tcp/Udp/IcmpStatistics(Ex)): sizes, the
+ * family argument, errors, which fields are settings (printed) and which
+ * counters (0 or "+"), the counts against the tables; GetAddrInfoExW
+ * synchronous, with an event and with a completion routine, and
+ * GetAddrInfoExCancel (NULL, no handle, a handle that is none, one of a
+ * lookup done, one under way); IPv6 routes (the AF_INET6 forward table's
+ * rows, GetBestRoute2 of more IPv6 and v4-mapped destinations). */
+#include <ws2tcpip.h>
+#include <stdlib.h>
+
+/* The DWORDs of a statistics structure: those of `raw` (indexes) as they
+ * are, the rest 0 or "+". */
+static void dwords(const char *tag, const void *p, unsigned n, const unsigned *raw, unsigned nraw)
+{
+    const DWORD *d = (const DWORD *)p;
+    unsigned i, j;
+    printf("%s", tag);
+    for (i = 0; i < n; i++) {
+        int keep = 0;
+        for (j = 0; j < nraw; j++) keep |= raw[j] == i;
+        if (keep) printf(" [%u]=%lu", i, d[i]);
+        else printf(" [%u]=%s", i, d[i] ? "+" : "0");
+    }
+    printf("\n");
+}
+
+static int touched(const void *p, unsigned n)
+{
+    const UCHAR *b = (const UCHAR *)p;
+    unsigned i;
+    for (i = 0; i < n; i++)
+        if (b[i] != 0xCC) return 1;
+    return 0;
+}
+
+typedef ULONG (WINAPI *stat_ex_t)(void *, ULONG);
+typedef ULONG (WINAPI *stat_t)(void *);
+
+static void stat_call(const char *name, unsigned size, const unsigned *raw, unsigned nraw, int ex, ULONG family, int null)
+{
+    HMODULE ip = GetModuleHandleA("iphlpapi.dll");
+    FARPROC f = GetProcAddress(ip, name);
+    static UCHAR buf[4096];
+    ULONG e = 0;
+    DWORD code = 0;
+    int ok = 1;
+    char tag[96];
+    if (!f) {
+        printf("stat %s missing\n", name);
+        return;
+    }
+    memset(buf, 0xCC, sizeof buf);
+    SetLastError(0xBEEF);
+    __try {
+        e = ex ? ((stat_ex_t)f)(null ? NULL : buf, family) : ((stat_t)f)(null ? NULL : buf);
+    } __except (code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        ok = 0;
+    }
+    sprintf(tag, "stat %s%s fam%lu", name, null ? " null" : "", ex ? family : 0);
+    if (!ok) {
+        printf("%s fault=0x%08lx\n", tag, code);
+        return;
+    }
+    printf("%s ret=%lu lasterr=0x%lx touched=%d past=%d\n", tag, e, GetLastError(), touched(buf, size),
+           touched(buf + size, 64));
+    if (e == 0 && !null) dwords(tag, buf, size / 4, raw, nraw);
+}
+
+static ULONG count_table(const char *what, ULONG family)
+{
+    ULONG n = 0;
+    if (strcmp(what, "ipif") == 0) {
+        PMIB_IPINTERFACE_TABLE t;
+        if (GetIpInterfaceTable((ADDRESS_FAMILY)family, &t) == 0) { n = t->NumEntries; FreeMibTable(t); }
+    } else if (strcmp(what, "unicast") == 0) {
+        PMIB_UNICASTIPADDRESS_TABLE t;
+        if (GetUnicastIpAddressTable((ADDRESS_FAMILY)family, &t) == 0) { n = t->NumEntries; FreeMibTable(t); }
+    } else if (strcmp(what, "routes") == 0) {
+        PMIB_IPFORWARD_TABLE2 t;
+        if (GetIpForwardTable2((ADDRESS_FAMILY)family, &t) == 0) { n = t->NumEntries; FreeMibTable(t); }
+    } else if (strcmp(what, "iftable") == 0) {
+        PMIB_IF_TABLE2 t;
+        if (GetIfTable2(&t) == 0) { n = t->NumEntries; FreeMibTable(t); }
+    }
+    return n;
+}
+
+static void statistics(void)
+{
+    static const unsigned ip_raw[] = {0, 1, 13, 20, 21, 22};
+    static const unsigned tcp_raw[] = {0, 1, 2, 3};
+    static const ULONG fams[] = {AF_INET, AF_INET6, AF_UNSPEC, 99, 3};
+    unsigned i;
+    printf("stat sizeof ipstats=%u tcpstats=%u udpstats=%u icmp=%u icmpstats=%u icmp_ex=%u icmpstats_ex=%u\n",
+           (unsigned)sizeof(MIB_IPSTATS), (unsigned)sizeof(MIB_TCPSTATS), (unsigned)sizeof(MIB_UDPSTATS),
+           (unsigned)sizeof(MIB_ICMP), (unsigned)sizeof(MIBICMPSTATS), (unsigned)sizeof(MIB_ICMP_EX),
+           (unsigned)sizeof(MIBICMPSTATS_EX));
+    printf("stat off ip NumIf=%u tcp NumConns=%u udp NumAddrs=%u icmp_ex out=%u types=%u\n",
+           (unsigned)offsetof(MIB_IPSTATS, dwNumIf), (unsigned)offsetof(MIB_TCPSTATS, dwNumConns),
+           (unsigned)offsetof(MIB_UDPSTATS, dwNumAddrs), (unsigned)offsetof(MIB_ICMP_EX, icmpOutStats),
+           (unsigned)offsetof(MIBICMPSTATS_EX, rgdwTypeCount));
+    for (i = 0; i < sizeof fams / sizeof fams[0]; i++) {
+        stat_call("GetIpStatisticsEx", sizeof(MIB_IPSTATS), ip_raw, 6, 1, fams[i], 0);
+        stat_call("GetTcpStatisticsEx", sizeof(MIB_TCPSTATS), tcp_raw, 4, 1, fams[i], 0);
+        stat_call("GetUdpStatisticsEx", sizeof(MIB_UDPSTATS), NULL, 0, 1, fams[i], 0);
+        stat_call("GetIcmpStatisticsEx", sizeof(MIB_ICMP_EX), NULL, 0, 1, fams[i], 0);
+    }
+    stat_call("GetIpStatisticsEx", sizeof(MIB_IPSTATS), ip_raw, 6, 1, AF_INET, 1);
+    stat_call("GetTcpStatisticsEx", sizeof(MIB_TCPSTATS), tcp_raw, 4, 1, AF_INET, 1);
+    stat_call("GetUdpStatisticsEx", sizeof(MIB_UDPSTATS), NULL, 0, 1, AF_INET, 1);
+    stat_call("GetIcmpStatisticsEx", sizeof(MIB_ICMP_EX), NULL, 0, 1, AF_INET, 1);
+    stat_call("GetIpStatisticsEx", sizeof(MIB_IPSTATS), ip_raw, 6, 1, 99, 1);
+    stat_call("GetIpStatistics", sizeof(MIB_IPSTATS), ip_raw, 6, 0, 0, 0);
+    stat_call("GetTcpStatistics", sizeof(MIB_TCPSTATS), tcp_raw, 4, 0, 0, 0);
+    stat_call("GetUdpStatistics", sizeof(MIB_UDPSTATS), NULL, 0, 0, 0, 0);
+    stat_call("GetIcmpStatistics", sizeof(MIB_ICMP), NULL, 0, 0, 0, 0);
+    stat_call("GetIpStatistics", sizeof(MIB_IPSTATS), ip_raw, 6, 0, 0, 1);
+    stat_call("GetTcpStatistics", sizeof(MIB_TCPSTATS), tcp_raw, 4, 0, 0, 1);
+    stat_call("GetUdpStatistics", sizeof(MIB_UDPSTATS), NULL, 0, 0, 0, 1);
+    stat_call("GetIcmpStatistics", sizeof(MIB_ICMP), NULL, 0, 0, 0, 1);
+    /* The counts beside the tables they could come from. */
+    for (i = 0; i < 2; i++) {
+        ULONG f = i ? AF_INET6 : AF_INET;
+        MIB_IPSTATS s;
+        MIB_TCPSTATS t;
+        MIB_UDPSTATS u;
+        memset(&s, 0, sizeof s);
+        memset(&t, 0, sizeof t);
+        memset(&u, 0, sizeof u);
+        GetIpStatisticsEx(&s, f);
+        GetTcpStatisticsEx(&t, f);
+        GetUdpStatisticsEx(&u, f);
+        printf("stat counts fam%lu numif=%lu numaddr=%lu numroutes=%lu ipif=%lu unicast=%lu routes=%lu iftable=%lu\n", f,
+               s.dwNumIf, s.dwNumAddr, s.dwNumRoutes, count_table("ipif", f), count_table("unicast", f),
+               count_table("routes", f), count_table("iftable", f));
+        if (f == AF_INET) {
+            ULONG size = 0, estab = 0, rows = 0, udp = 0, k;
+            PMIB_TCPTABLE tt;
+            PMIB_UDPTABLE ut;
+            GetTcpTable(NULL, &size, FALSE);
+            tt = (PMIB_TCPTABLE)malloc(size + 4096);
+            size += 4096;
+            if (tt && GetTcpTable(tt, &size, FALSE) == 0) {
+                rows = tt->dwNumEntries;
+                for (k = 0; k < rows; k++) estab += tt->table[k].dwState == MIB_TCP_STATE_ESTAB;
+            }
+            free(tt);
+            size = 0;
+            GetUdpTable(NULL, &size, FALSE);
+            ut = (PMIB_UDPTABLE)malloc(size + 4096);
+            size += 4096;
+            if (ut && GetUdpTable(ut, &size, FALSE) == 0) udp = ut->dwNumEntries;
+            free(ut);
+            printf("stat counts tcp curestab=%lu numconns=%lu table_estab=%lu table_rows=%lu udp numaddrs=%lu table=%lu\n",
+                   t.dwCurrEstab, t.dwNumConns, estab, rows, u.dwNumAddrs, udp);
+        }
+    }
+}
+
+/* GetAddrInfoExW. */
+static volatile LONG gCalls, gReturned;
+static DWORD gMain, gRoutineThread, gRoutineErr, gRoutineBytes, gRoutineBefore;
+static LPWSAOVERLAPPED gRoutineOv;
+static ULONG_PTR gRoutineInternal, gRoutineHigh;
+
+static void CALLBACK lookup_done(DWORD err, DWORD bytes, LPWSAOVERLAPPED ov)
+{
+    gRoutineThread = GetCurrentThreadId();
+    gRoutineErr = err;
+    gRoutineBytes = bytes;
+    gRoutineOv = ov;
+    gRoutineInternal = ov ? ov->Internal : 0xDEAD;
+    gRoutineHigh = ov ? ov->InternalHigh : 0xDEAD;
+    gRoutineBefore = !gReturned;
+    InterlockedIncrement(&gCalls);
+}
+
+static const char *ptr_class(const void *p, const void *sentinel)
+{
+    if (p == NULL) return "null";
+    if (p == sentinel) return "unchanged";
+    return "set";
+}
+
+static void show_ex(const char *tag, const ADDRINFOEXW *r, const WCHAR *asked)
+{
+    int i;
+    for (i = 0; r && i < 16; r = r->ai_next, i++) {
+        const char *canon = "null";
+        char prov[64] = "null";
+        printf("%s[%d] flags=0x%x family=%d socktype=%d protocol=%d addrlen=%u", tag, i, r->ai_flags, r->ai_family,
+               r->ai_socktype, r->ai_protocol, (unsigned)r->ai_addrlen);
+        if (r->ai_canonname) {
+            if (wcscmp(r->ai_canonname, L"localhost") == 0) canon = "localhost";
+            else if (asked && wcscmp(r->ai_canonname, asked) == 0) canon = "asked";
+            else canon = "other";
+        }
+        if (r->ai_provider) {
+            const GUID *g = r->ai_provider;
+            sprintf(prov, "%08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x", g->Data1, g->Data2, g->Data3, g->Data4[0],
+                    g->Data4[1], g->Data4[2], g->Data4[3], g->Data4[4], g->Data4[5], g->Data4[6], g->Data4[7]);
+        }
+        printf(" canon=%s blob=%s bloblen=%u provider=%s", canon, r->ai_blob ? "set" : "null", (unsigned)r->ai_bloblen,
+               prov);
+        if (r->ai_addr && (r->ai_family == AF_INET || r->ai_family == AF_INET6)) {
+            SOCKADDR_INET s;
+            memset(&s, 0, sizeof s);
+            memcpy(&s, r->ai_addr, r->ai_family == AF_INET ? sizeof(SOCKADDR_IN) : sizeof(SOCKADDR_IN6));
+            sa("addr", &s);
+            if (r->ai_family == AF_INET6 && s.Ipv6.sin6_scope_id == 0) printf(":scope0");
+        } else {
+            printf(" addr=%s", r->ai_addr ? "other" : "null");
+        }
+        printf("\n");
+    }
+    if (r) printf("%s more\n", tag);
+}
+
+/* A synchronous lookup: (name, service, namespace, hints?, family, flags,
+ * socktype, timeout?, handle?, no result pointer?). */
+static void ex_sync(const char *tag, const WCHAR *name, const WCHAR *service, DWORD ns, int hints, int family, int flags,
+                    int socktype, int timeout, int handle, int no_result)
+{
+    ADDRINFOEXW h, *res = (ADDRINFOEXW *)(ULONG_PTR)0x1234;
+    HANDLE hd = (HANDLE)(ULONG_PTR)0x5678;
+    struct timeval tv = {1, 0};
+    INT e = 0;
+    DWORD code = 0;
+    int ok = 1;
+    memset(&h, 0, sizeof h);
+    h.ai_family = family;
+    h.ai_flags = flags;
+    h.ai_socktype = socktype;
+    WSASetLastError(0xBEEF);
+    __try {
+        e = GetAddrInfoExW(name, service, ns, NULL, hints ? &h : NULL, no_result ? NULL : &res, timeout ? &tv : NULL, NULL,
+                           NULL, handle ? &hd : NULL);
+    } __except (code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        ok = 0;
+    }
+    if (!ok) {
+        printf("exsync %s fault=0x%08lx\n", tag, code);
+        return;
+    }
+    printf("exsync %s ret=%d lasterr=%d result=%s handle=%s\n", tag, e, WSAGetLastError(),
+           no_result ? "-" : ptr_class(res, (void *)(ULONG_PTR)0x1234), ptr_class(hd, (void *)(ULONG_PTR)0x5678));
+    if (e == 0 && !no_result) {
+        char t[64];
+        sprintf(t, "exsync %s", tag);
+        show_ex(t, res, name);
+        FreeAddrInfoExW(res);
+    }
+}
+
+static void wait_calls(LONG want, DWORD ms)
+{
+    DWORD start = GetTickCount();
+    while (gCalls < want && GetTickCount() - start < ms) SleepEx(20, TRUE);
+}
+
+static void routine_line(const char *tag, const WSAOVERLAPPED *ov)
+{
+    if (!gCalls) {
+        printf("%s routine=none\n", tag);
+        return;
+    }
+    printf("%s routine calls=%ld thread=%s before_return=%lu err=%lu bytes=%lu ov=%s internal=0x%lx high=0x%lx\n", tag,
+           gCalls, gRoutineThread == gMain ? "same" : "other", gRoutineBefore, gRoutineErr, gRoutineBytes,
+           gRoutineOv == ov ? "same" : (gRoutineOv ? "other" : "null"), (ULONG)gRoutineInternal, (ULONG)gRoutineHigh);
+}
+
+/* An overlapped lookup: with an event (`event`), a routine (`routine`);
+ * `cancel`: cancelled at once; `sleep`: a plain Sleep first, to see
+ * whether the routine needs an alertable wait. */
+static void ex_async(const char *tag, const WCHAR *name, int family, int event, int routine, int cancel, int sleep,
+                     int handle, int no_result)
+{
+    WSAOVERLAPPED ov;
+    ADDRINFOEXW h, *res = (ADDRINFOEXW *)(ULONG_PTR)0x1234;
+    HANDLE hd = (HANDLE)(ULONG_PTR)0x5678, ev = event ? WSACreateEvent() : NULL;
+    INT e, c = 0, ce = 0, r;
+    DWORD code = 0;
+    int ok = 1, raced = 0;
+    memset(&ov, 0, sizeof ov);
+    memset(&h, 0, sizeof h);
+    ov.hEvent = ev;
+    h.ai_family = family;
+    gCalls = 0;
+    gReturned = 0;
+    WSASetLastError(0xBEEF);
+    __try {
+        e = GetAddrInfoExW(name, NULL, NS_ALL, NULL, &h, no_result ? NULL : &res, NULL, &ov,
+                           routine ? lookup_done : NULL, handle ? &hd : NULL);
+    } __except (code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        ok = 0;
+        e = 0;
+    }
+    gReturned = 1;
+    if (!ok) {
+        printf("exasync %s fault=0x%08lx\n", tag, code);
+        return;
+    }
+    printf("exasync %s ret=%d lasterr=%d result=%s handle=%s internal=0x%lx high=0x%lx event=%s\n", tag, e,
+           WSAGetLastError(), no_result ? "-" : ptr_class(res, (void *)(ULONG_PTR)0x1234),
+           ptr_class(hd, (void *)(ULONG_PTR)0x5678), (ULONG)ov.Internal, (ULONG)ov.InternalHigh,
+           ev ? (WaitForSingleObject(ev, 0) == 0 ? "set" : "unset") : "none");
+    if (cancel && handle) {
+        raced = gCalls != 0;
+        WSASetLastError(0xBEEF);
+        c = GetAddrInfoExCancel(&hd);
+        ce = WSAGetLastError();
+        printf("exasync %s cancel ret=%d lasterr=%d raced=%d internal=0x%lx\n", tag, c, ce, raced, (ULONG)ov.Internal);
+    }
+    if (sleep && routine) {
+        Sleep(1500);
+        printf("exasync %s after_plain_sleep calls=%ld\n", tag, gCalls);
+    }
+    if (routine) {
+        wait_calls(1, 10000);
+        Sleep(100);
+        routine_line(tag, &ov);
+    }
+    if (ev) {
+        DWORD w = WaitForSingleObject(ev, routine ? 0 : 10000);
+        printf("exasync %s event_wait=0x%lx\n", tag, w);
+    } else if (!routine) {
+        DWORD start = GetTickCount();
+        while (ov.Internal == 0x103 && GetTickCount() - start < 10000) Sleep(20);
+    }
+    WSASetLastError(0xBEEF);
+    r = GetAddrInfoExOverlappedResult(&ov);
+    printf("exasync %s overlapped_result=%d lasterr=%d internal=0x%lx high=0x%lx result=%s\n", tag, r, WSAGetLastError(),
+           (ULONG)ov.Internal, (ULONG)ov.InternalHigh, no_result ? "-" : ptr_class(res, (void *)(ULONG_PTR)0x1234));
+    if (!no_result && res && res != (ADDRINFOEXW *)(ULONG_PTR)0x1234) {
+        char t[64];
+        sprintf(t, "exasync %s", tag);
+        if (r == 0) show_ex(t, res, name);
+        FreeAddrInfoExW(res);
+    }
+    if (handle && hd != (HANDLE)(ULONG_PTR)0x5678) {
+        WSASetLastError(0xBEEF);
+        c = GetAddrInfoExCancel(&hd);
+        printf("exasync %s cancel_after ret=%d lasterr=%d\n", tag, c, WSAGetLastError());
+    }
+    if (ev) WSACloseEvent(ev);
+}
+
+static void addrinfo_ex(void)
+{
+    WCHAR unique[96];
+    HANDLE hd;
+    INT c;
+    gMain = GetCurrentThreadId();
+#define O(f) (unsigned)offsetof(ADDRINFOEXW, f)
+    printf("exsizeof addrinfoexw=%u overlapped=%u flags=%u family=%u socktype=%u protocol=%u addrlen=%u canonname=%u addr=%u blob=%u bloblen=%u provider=%u next=%u\n",
+           (unsigned)sizeof(ADDRINFOEXW), (unsigned)sizeof(WSAOVERLAPPED), O(ai_flags), O(ai_family), O(ai_socktype),
+           O(ai_protocol), O(ai_addrlen), O(ai_canonname), O(ai_addr), O(ai_blob), O(ai_bloblen), O(ai_provider),
+           O(ai_next));
+#undef O
+    ex_sync("localhost4", L"localhost", NULL, NS_ALL, 1, AF_INET, 0, 0, 0, 0, 0);
+    ex_sync("localhost", L"localhost", NULL, NS_ALL, 1, AF_UNSPEC, 0, 0, 0, 0, 0);
+    ex_sync("localhost_nohints", L"localhost", NULL, NS_ALL, 0, 0, 0, 0, 0, 0, 0);
+    ex_sync("localhost_dns", L"localhost", NULL, NS_DNS, 1, AF_INET, 0, 0, 0, 0, 0);
+    ex_sync("localhost_ns99", L"localhost", NULL, 99, 1, AF_INET, 0, 0, 0, 0, 0);
+    ex_sync("localhost_canon", L"localhost", NULL, NS_ALL, 1, AF_INET, AI_CANONNAME, 0, 0, 0, 0);
+    ex_sync("localhost_stream", L"localhost", L"80", NS_ALL, 1, AF_INET, 0, SOCK_STREAM, 0, 0, 0);
+    ex_sync("localhost_http", L"localhost", L"http", NS_ALL, 1, AF_INET, 0, SOCK_STREAM, 0, 0, 0);
+    ex_sync("localhost_badservice", L"localhost", L"nosuchservice", NS_ALL, 1, AF_INET, 0, 0, 0, 0, 0);
+    ex_sync("localhost_v6", L"localhost", NULL, NS_ALL, 1, AF_INET6, 0, 0, 0, 0, 0);
+    ex_sync("localhost_f99", L"localhost", NULL, NS_ALL, 1, 99, 0, 0, 0, 0, 0);
+    ex_sync("numeric", L"127.0.0.1", L"443", NS_ALL, 1, AF_UNSPEC, 0, 0, 0, 0, 0);
+    ex_sync("numeric_canon", L"127.0.0.1", NULL, NS_ALL, 1, AF_UNSPEC, AI_CANONNAME, 0, 0, 0, 0);
+    ex_sync("numeric_v6", L"::1", NULL, NS_ALL, 1, AF_UNSPEC, 0, 0, 0, 0, 0);
+    ex_sync("nullname", NULL, L"80", NS_ALL, 1, AF_INET, 0, 0, 0, 0, 0);
+    ex_sync("nullname_passive", NULL, L"80", NS_ALL, 1, AF_INET, AI_PASSIVE, 0, 0, 0, 0);
+    ex_sync("nullboth", NULL, NULL, NS_ALL, 1, AF_INET, 0, 0, 0, 0, 0);
+    ex_sync("nosuch", L"otw1643-nosuch.invalid", NULL, NS_ALL, 1, AF_UNSPEC, 0, 0, 0, 0, 0);
+    ex_sync("noresult", L"localhost", NULL, NS_ALL, 1, AF_INET, 0, 0, 0, 0, 1);
+    ex_sync("timeout_sync", L"localhost", NULL, NS_ALL, 1, AF_INET, 0, 0, 1, 0, 0);
+    ex_sync("handle_sync", L"localhost", NULL, NS_ALL, 1, AF_INET, 0, 0, 0, 1, 0);
+
+    WSASetLastError(0xBEEF);
+    __try {
+        c = GetAddrInfoExCancel(NULL);
+        printf("excancel null ret=%d lasterr=%d\n", c, WSAGetLastError());
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        printf("excancel null fault=0x%08lx\n", GetExceptionCode());
+    }
+    hd = NULL;
+    WSASetLastError(0xBEEF);
+    c = GetAddrInfoExCancel(&hd);
+    printf("excancel zero ret=%d lasterr=%d\n", c, WSAGetLastError());
+    hd = (HANDLE)(ULONG_PTR)0x12345678;
+    WSASetLastError(0xBEEF);
+    __try {
+        c = GetAddrInfoExCancel(&hd);
+        printf("excancel bogus ret=%d lasterr=%d\n", c, WSAGetLastError());
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        printf("excancel bogus fault=0x%08lx\n", GetExceptionCode());
+    }
+
+    ex_async("event_localhost", L"localhost", AF_INET, 1, 0, 0, 0, 1, 0);
+    ex_async("event_numeric", L"127.0.0.1", AF_UNSPEC, 1, 0, 0, 0, 1, 0);
+    ex_async("event_nosuch", L"otw1643-nosuch.invalid", AF_UNSPEC, 1, 0, 0, 0, 1, 0);
+    ex_async("noevent_localhost", L"localhost", AF_INET, 0, 0, 0, 0, 1, 0);
+    ex_async("routine_localhost", L"localhost", AF_INET, 0, 1, 0, 1, 1, 0);
+    ex_async("routine_event_localhost", L"localhost", AF_INET, 1, 1, 0, 0, 1, 0);
+    ex_async("routine_nosuch", L"otw1643-nosuch.invalid", AF_UNSPEC, 0, 1, 0, 0, 1, 0);
+    ex_async("routine_nohandle", L"localhost", AF_INET, 0, 1, 0, 0, 0, 0);
+    ex_async("routine_noresult", L"localhost", AF_INET, 0, 1, 0, 0, 1, 1);
+    swprintf(unique, 96, L"otw1643-a%lu-%lu.example.com", GetTickCount(), GetCurrentProcessId());
+    ex_async("cancel_routine", unique, AF_UNSPEC, 0, 1, 1, 0, 1, 0);
+    swprintf(unique, 96, L"otw1643-b%lu-%lu.example.com", GetTickCount(), GetCurrentProcessId());
+    ex_async("cancel_routine_event", unique, AF_UNSPEC, 1, 1, 1, 0, 1, 0);
+    swprintf(unique, 96, L"otw1643-c%lu-%lu.example.com", GetTickCount(), GetCurrentProcessId());
+    ex_async("cancel_event", unique, AF_UNSPEC, 1, 0, 1, 0, 1, 0);
+    swprintf(unique, 96, L"otw1643-d%lu-%lu.example.com", GetTickCount(), GetCurrentProcessId());
+    ex_async("cancel_noevent", unique, AF_UNSPEC, 0, 0, 1, 0, 1, 0);
+    ex_async("cancel_done_localhost", L"localhost", AF_INET, 1, 0, 1, 0, 1, 0);
+    {
+        /* A routine without an OVERLAPPED; a timeout with one. */
+        ADDRINFOEXW h, *res = NULL;
+        WSAOVERLAPPED ov;
+        struct timeval tv = {5, 0};
+        INT e;
+        memset(&h, 0, sizeof h);
+        h.ai_family = AF_INET;
+        WSASetLastError(0xBEEF);
+        e = GetAddrInfoExW(L"localhost", NULL, NS_ALL, NULL, &h, &res, NULL, NULL, lookup_done, NULL);
+        printf("exmisc routine_no_overlapped ret=%d lasterr=%d result=%s\n", e, WSAGetLastError(), res ? "set" : "null");
+        if (e == 0 && res) FreeAddrInfoExW(res);
+        res = NULL;
+        memset(&ov, 0, sizeof ov);
+        ov.hEvent = WSACreateEvent();
+        WSASetLastError(0xBEEF);
+        e = GetAddrInfoExW(L"localhost", NULL, NS_ALL, NULL, &h, &res, &tv, &ov, NULL, NULL);
+        printf("exmisc timeout_overlapped ret=%d lasterr=%d\n", e, WSAGetLastError());
+        if (e == WSA_IO_PENDING) {
+            WaitForSingleObject(ov.hEvent, 10000);
+            printf("exmisc timeout_overlapped result=%d\n", GetAddrInfoExOverlappedResult(&ov));
+        }
+        if (res) FreeAddrInfoExW(res);
+        WSACloseEvent(ov.hEvent);
+        WSASetLastError(0xBEEF);
+        __try {
+            e = GetAddrInfoExOverlappedResult(NULL);
+            printf("exmisc overlapped_result_null ret=%d lasterr=%d\n", e, WSAGetLastError());
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            printf("exmisc overlapped_result_null fault=0x%08lx\n", GetExceptionCode());
+        }
+        memset(&ov, 0, sizeof ov);
+        ov.Internal = 0x103;
+        printf("exmisc overlapped_result_pending ret=%d\n", GetAddrInfoExOverlappedResult(&ov));
+        ov.Internal = 0xC0000120;
+        printf("exmisc overlapped_result_cancelled_status ret=%d\n", GetAddrInfoExOverlappedResult(&ov));
+        ov.Internal = 11001;
+        printf("exmisc overlapped_result_11001 ret=%d\n", GetAddrInfoExOverlappedResult(&ov));
+    }
+}
+
+/* IPv6 routes (#1644): the AF_INET6 table's rows, more destinations. */
+static SOCKADDR_INET mapped(ULONG a)
+{
+    char hex[40];
+    sprintf(hex, "00000000000000000000ffff%08lx", a);
+    return in6(hex, 0);
+}
+
+static void routes6(void)
+{
+    PMIB_IPFORWARD_TABLE2 t;
+    SOCKADDR_INET d, s;
+    ULONG i;
+    if (GetIpForwardTable2(AF_INET6, &t) == 0) {
+        printf("fwd6 count=%lu\n", t->NumEntries);
+        for (i = 0; i < t->NumEntries; i++) {
+            char name[32];
+            sprintf(name, "fwd6[%lu]", i);
+            route(name, &t->Table[i]);
+        }
+        FreeMibTable(t);
+    }
+    if (GetIpForwardTable2(AF_UNSPEC, &t) == 0) {
+        ULONG first6 = t->NumEntries, last4 = 0;
+        for (i = 0; i < t->NumEntries; i++) {
+            if (t->Table[i].DestinationPrefix.Prefix.si_family == AF_INET6 && first6 == t->NumEntries) first6 = i;
+            if (t->Table[i].DestinationPrefix.Prefix.si_family == AF_INET) last4 = i;
+        }
+        printf("fwdunspec v4_before_v6=%d\n", last4 < first6);
+        FreeMibTable(t);
+    }
+    d = mapped(0x7f000001); best("r6 mapped_loopback", NULL, 0, NULL, &d, 0, 0, 0);
+    d = mapped(gA); best("r6 mapped_own", NULL, 0, NULL, &d, 0, 0, 0);
+    d = mapped(gG); best("r6 mapped_gateway", NULL, 0, NULL, &d, 0, 0, 0);
+    d = mapped(0xFFFFFFFF); best("r6 mapped_bcast", NULL, 0, NULL, &d, 0, 0, 0);
+    d = mapped(0xE0000001); best("r6 mapped_mcast", NULL, 0, NULL, &d, 0, 0, 0);
+    d = mapped(0); best("r6 mapped_any", NULL, 0, NULL, &d, 0, 0, 0);
+    d = mapped(0x08080808); d.Ipv6.sin6_port = htons(443); best("r6 mapped_port", NULL, 0, NULL, &d, 0, 0, 0);
+    d = mapped(0x08080808); best("r6 mapped_cardindex", NULL, gCard, NULL, &d, 0, 0, 0);
+    best("r6 mapped_loopindex", NULL, gLoop, NULL, &d, 0, 0, 0);
+    s = mapped(gA); best("r6 mapped_src_mapped_own", NULL, 0, &s, &d, 0, 0, 0);
+    s = in4(gA); best("r6 mapped_src_v4_own", NULL, 0, &s, &d, 0, 0, 0);
+    s = in6("00000000000000000000000000000001", 0); best("r6 mapped_src_v6loop", NULL, 0, &s, &d, 0, 0, 0);
+    d = in6("00000000000000000000000008080808", 0); best("r6 compat", NULL, 0, NULL, &d, 0, 0, 0);
+    d = in6("00000000000000000000000000000000", 0); best("r6 unspecified", NULL, 0, NULL, &d, 0, 0, 0);
+    d = in6("ff020000000000000000000000000001", 0); best("r6 mcast_ll", NULL, 0, NULL, &d, 0, 0, 0);
+    d = in6("ff050000000000000000000000000002", 0); best("r6 mcast_site", NULL, 0, NULL, &d, 0, 0, 0);
+    d = in6("00000000000000000000000000000001", 0); best("r6 loop_loopindex", NULL, gLoop, NULL, &d, 0, 0, 0);
+    best("r6 loop_cardindex", NULL, gCard, NULL, &d, 0, 0, 0);
+    s = in6("00000000000000000000000000000001", 0); best("r6 loop_src_loop", NULL, 0, &s, &d, 0, 0, 0);
+    d = in6("00000000000000000000000000000001", gLoop); best("r6 loop_scoped", NULL, 0, NULL, &d, 0, 0, 0);
+    d = in6("fe800000000000000000000000000001", gCard); best("r6 ll_scope_card", NULL, 0, NULL, &d, 0, 0, 0);
+    d = in6("fe800000000000000000000000000001", 0); best("r6 ll_cardindex", NULL, gCard, NULL, &d, 0, 0, 0);
+    best("r6 ll_loopindex", NULL, gLoop, NULL, &d, 0, 0, 0);
+    d = in6("fe800000000000000000000000000001", 0x7fff1234); best("r6 ll_badscope", NULL, 0, NULL, &d, 0, 0, 0);
+}
+
+static void round1642(void)
+{
+    statistics();
+    addrinfo_ex();
+    routes6();
+}
+
 int main(int argc, char **argv)
 {
     WSADATA wsa;
@@ -828,6 +1353,10 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     layouts();
     learn();
+    if (argc >= 2 && strcmp(argv[1], "r1642") == 0) {
+        round1642();
+        return 0;
+    }
     if (argc < 2 || strcmp(argv[1], "text") != 0) {
         net_table("fresh", AF_INET);
         routes();

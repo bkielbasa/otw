@@ -60,6 +60,7 @@ pub mod win32 {
         pub mod net;
         pub mod route;
         pub mod ipaddr;
+        pub mod ipstats;
         pub mod urlmon;
 
         // What the core's `nt6` imports for its children (`super::...`).

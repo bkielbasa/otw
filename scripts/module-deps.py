@@ -833,7 +833,7 @@ CRATES = [
     ("otw-win32-msi", ["win32::msi", "win32::cab", "win32::quantum", "win32::fdi", "win32::advpack", "win32::inf"]),
     ("otw-win32-net", ["win32::inet", "win32::pac", "win32::smb", "win32::winsock", "win32::ws2", "win32::firewall", "win32::nt6::winhttp", "win32::nt6::winhttp_requests",
                        "win32::nt6::inet", "win32::nt6::iphlp", "win32::nt6::ipif", "win32::nt6::dhcpcsvc", "win32::nt6::net", "win32::nt6::urlmon",
-                       "win32::nt6::route", "win32::nt6::ipaddr"]),
+                       "win32::nt6::route", "win32::nt6::ipaddr", "win32::nt6::ipstats"]),
     ("otw-win32-crypto", ["win32::cryptapi", "win32::crypt32_oid", "win32::crypt32_oidfunc", "win32::crypt32_private", "win32::cryptkey", "win32::trust", "win32::nt6::wintrust", "win32::nt6::crypt",
                           "win32::nt6::dpapi", "win32::nt6::credman", "win32::nt6::certstore", "win32::nt6::chain", "win32::nt6::chain_tests",
                           "win32::nt6::catadmin", "win32::nt6::schannel", "win32::nt6::schannel_tests", "win32::nt6::certprops", "win32::nt6::certprops_tests"]),
