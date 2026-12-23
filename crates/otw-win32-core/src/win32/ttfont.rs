@@ -65,6 +65,8 @@ pub const ETO_GLYPH_INDEX: u32 = 0x10;
 pub const ETO_PDY: u32 = 0x2000;
 
 const GASP_DOGRAY: u16 = 2;
+/// `gasp`'s GASP_SYMMETRIC_SMOOTHING: ClearType smooths up the page too.
+const GASP_SYMMETRIC_SMOOTHING: u16 = 8;
 
 const GGO_METRICS: u32 = 0;
 const GGO_BITMAP: u32 = 1;
@@ -466,9 +468,11 @@ impl Font {
         };
         let unhinted = [b"fpgm", b"prep"].iter().all(|tag| font.data.table(tag).map_or(true, |t| t.is_empty()));
         font.fit = unhinted && segoe_ui::stands_in(fonts::substitute(name.trim()), &font.face);
-        // (Measured with Selawik; OTW's other faces without programs,
-        // Tahoma's stand-in and the symbol fonts, keep standard smoothing.)
-        font.subpixel = unhinted && font.face.family == "Selawik" && matches!(lf.quality, 0 | 5);
+        // ClearType in DEFAULT_QUALITY and CLEARTYPE_QUALITY (#1766,
+        // #1775): every face with programs and, of those without, Selawik
+        // and Wine's Tahoma, as measured (`subpixel`); the symbol fonts
+        // and Noto Emoji, not measured, keep standard smoothing.
+        font.subpixel = matches!(lf.quality, 0 | 5) && (!unhinted || matches!(font.face.family.as_str(), "Selawik" | "Tahoma"));
         font.oblique = lf.italic && font.face.style == 0;
         // Made bold two hundred or more lighter than asked, but a bold
         // face (700) never: Selawik at 600 and Selawik Light at 500,
@@ -914,7 +918,42 @@ impl Font {
     /// (`subpixel`): subpixel columns from the glyph's origin, three a
     /// pixel; cut off at `cell` as `pixels`. None: not drawn by subpixels.
     pub fn subpixels(&self, glyph: u16, cell: (i32, i32)) -> Option<crate::win32::ttscan::Levels> {
-        self.subpixels_as(glyph, cell, subpixel::ROWS, subpixel::BIAS)
+        self.subpixels_as(glyph, cell, self.subpixel_rows(), subpixel::BIAS)
+    }
+
+    /// The samples up a row ClearType takes of this font (#1775,
+    /// `subpixel`): `subpixel::ROWS` (smoothed up the page) for a face
+    /// without programs, which no program fits to the rows (Selawik,
+    /// Wine's Tahoma), and where the `gasp` table asks for symmetric
+    /// smoothing (Carlito, Caladea, Gelasio, Inconsolata); one, the row's
+    /// centre, for the other hinted faces (DejaVu, Liberation).
+    pub fn subpixel_rows(&self) -> i32 {
+        let hinted = self.data.table(b"fpgm").is_some_and(|t| !t.is_empty()) || self.data.table(b"prep").is_some_and(|t| !t.is_empty());
+        if !hinted || self.gasp() & GASP_SYMMETRIC_SMOOTHING != 0 {
+            subpixel::ROWS
+        } else {
+            1
+        }
+    }
+
+    /// The outline ClearType draws a hinted glyph from (#1775,
+    /// `subpixel`): the font's programs run for ClearType (`tthint::Mode::
+    /// ClearType`, its widths the black-and-white ones), but in a
+    /// Liberation face (the stand-ins for Arial, Times New Roman and
+    /// Courier New) the one fitted for standard smoothing, which Windows'
+    /// pixels of those files are (cleartype1775: 77 to 85 pixels in a
+    /// hundred against 50 to 57; why is not known, #1203's fit of a glyph
+    /// into its black-and-white advance being the likeliest). None as
+    /// `fitted_as`.
+    fn cleartype_fitted(&self, glyph: u16) -> Option<Arc<crate::win32::tthint::Outline>> {
+        if self.face.family.starts_with("Liberation ") {
+            return self.fitted_as(glyph, true);
+        }
+        if self.x_scale != 1.0 || self.stretched || self.oblique || self.natural || self.angle != 0.0 || self.ppem != self.ppem.round() {
+            return None;
+        }
+        let mode = crate::win32::tthint::Mode::ClearType { widths: true, gdi: true };
+        self.data.hinted_outline(self.ppem as i32, glyph, mode).filter(|outline| glyph != 0 || !outline.points.is_empty())
     }
 
     /// `subpixels` sampling `rows` times a row.
@@ -931,6 +970,14 @@ impl Font {
 
     /// `subpixels_as`, rasterised now.
     fn subpixels_made(&self, glyph: u16, cell: (i32, i32), rows: i32, bias: i32) -> Option<crate::win32::ttscan::Levels> {
+        // A hinted glyph: its fitted outline, x six times as fine, with the
+        // dropout rule its programs ask for.
+        if let Some(outline) = self.cleartype_fitted(glyph) {
+            let contours: Vec<Vec<(i32, i32, bool)>> = outline.contours().iter().map(|c| c.iter().map(|&(x, y, on)| (x * 6, y, on)).collect()).collect();
+            let levels = subpixel::levels_rounded(&contours, outline.dropout, rows, bias)?;
+            let levels = if self.bold { subpixel::bolder(&levels) } else { levels };
+            return Some(levels.clipped(-cell.1, cell.0));
+        }
         let contours = self.whole_em_outline(glyph)?;
         // x in 64ths of a sixth of a pixel, a sample column.
         let contours: Vec<Vec<(i32, i32, bool)>> = match self.fit_em() {

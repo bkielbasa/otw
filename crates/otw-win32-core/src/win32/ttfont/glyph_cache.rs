@@ -15,7 +15,10 @@
 //! the em exact, the subpixels' of the em rounded), how it is drawn
 //! (standard smoothing's parts and whether OTW fits it, `autofit`; or the
 //! subpixels' samples up a row and their rounding), made bold, the cell
-//! it is cut off at, and whether OTW fits the face at all. Only a font
+//! it is cut off at, and whether OTW fits the face at all. (Which outline
+//! ClearType draws, the programs run for ClearType or the one fitted for
+//! standard smoothing, and whether it smooths up the page, #1775, are the
+//! face's and its size's: `Font::cleartype_fitted`, the `rows` kept.) Only a font
 //! drawn upright, unstretched, unslanted and not as
 //! CLEARTYPE_NATURAL_QUALITY is kept ([`cacheable`]): the others' pixels
 //! go through more of the font (its matrix and stretch).

@@ -279,11 +279,14 @@ fn left_out(line: &CellLine) -> Option<u32> {
 
 /// Where the pixels DejaVu Sans' "Hello" covers wholly inside the clip
 /// line's rectangle are not Windows' (`clip_tests`, round 1439):
-/// ClearType, which OTW draws as grayscale (#1202), and the world scales
-/// and flips (#1515). ETO_CLIPPED itself cuts the text as Windows does.
+/// ClearType where the world scales, flips or mirrors it (#1202; OTW
+/// draws that grey; upright since #1775 by subpixels, as Windows: the
+/// comp, moved and moved3q lines), and the world scales and flips
+/// (#1515). ETO_CLIPPED itself cuts the text as Windows does.
 fn glyphs_differ_in_clip(mode: &str, font: &str) -> Option<u32> {
     const SCALED_OR_FLIPPED: [&str; 8] = ["w2y1", "w1.5y1", "adv+x2y1", "wneg1y1", "w1yneg1", "wneg2y1", "w2yneg1", "wneg1yneg1"];
-    if font == "dejavuC" {
+    const CLEARTYPE: [&str; 3] = ["comp", "moved", "moved3q"];
+    if font == "dejavuC" && !CLEARTYPE.contains(&mode) {
         Some(1202)
     } else if SCALED_OR_FLIPPED.contains(&mode) {
         Some(1515)
@@ -360,8 +363,9 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // lines of comp+xneg1y1 in MS Sans Serif and DejaVu Sans' four fonts
     // and of wneg2y1 in DejaVu Sans NONANTIALIASED and its oblique. MS
     // Sans Serif's other flipping modes' lines are its TrueType
-    // stand-in's on Windows, #1511.)
-    assert_eq!((same_text, cells_same), (2516, 3326));
+    // stand-in's on Windows, #1511; (2516, 3326) before ClearType's lines
+    // were drawn by subpixels, #1775, their ink Windows' now.)
+    assert_eq!((same_text, cells_same), (2706, 3354));
 }
 
 /// Which glyphs' overhangs widen the background (#1407, `mirror::

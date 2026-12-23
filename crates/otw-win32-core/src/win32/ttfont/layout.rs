@@ -388,8 +388,15 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
         // drawn flipped or mirrored).
         let font = &fonts[g.font];
         if let Some(sub) = pixels.as_ref().filter(|_| !flips).and_then(|_| font.subpixels(g.glyph, cells[g.font])) {
-            if sub.width > 0 {
-                let (l, r) = (gx as i32 + sub.left.div_euclid(3), gx as i32 + (sub.left + sub.width as i32 + 2).div_euclid(3) + places.as_ref().and_then(|p| p.lifts.get(i)).copied().unwrap_or(0));
+            // The ink: the pixels the outline's samples are in, not those
+            // the filter spreads them to (Windows' opaque box of a
+            // ClearType "f", cell_tests: a blue subpixel alone at the left
+            // edge, a red one at the right, is ink of the next pixel and
+            // the one before, #1775).
+            let inked = |c: &usize| (0..sub.height).any(|row| sub.levels[row * sub.width + c] != 0);
+            if let (Some(first), Some(last)) = ((0..sub.width).find(inked), (0..sub.width).rev().find(inked)) {
+                let (first, last) = (sub.left + first as i32, sub.left + last as i32);
+                let (l, r) = (gx as i32 + (first + 1).div_euclid(3), gx as i32 + (last - 1).div_euclid(3) + 1 + places.as_ref().and_then(|p| p.lifts.get(i)).copied().unwrap_or(0));
                 black = (if i == ends.0 { Some(l) } else { black.0 }, if i == ends.1 { Some(r) } else { black.1 });
             }
             for row in 0..sub.height {

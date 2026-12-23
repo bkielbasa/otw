@@ -148,11 +148,14 @@ fn a_flipping_truetype_font_is_windows_but_in_these_lines() {
         return;
     }
     let expected: [(&str, [usize; 9]); 12] = [
+        // (#1775: the ink's differing pixels, the last count, fell in
+        // every line drawn upright in the default quality, ClearType now
+        // as on the runner.)
         ("w1yneg1", [0, 2, 2, 2, 2, 27, 19, 9, 39]),
         ("wneg1y1", [0, 2, 2, 2, 2, 27, 19, 9, 39]),
         ("wneg2y2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         ("adv+x1yneg1", [0, 2, 2, 2, 2, 27, 19, 9, 39]),
-        ("w2yneg2+x1yneg1", [0, 0, 0, 1, 0, 21, 18, 2, 35]),
+        ("w2yneg2+x1yneg1", [0, 0, 0, 1, 0, 21, 18, 2, 6]),
         // (MM_LOMETRIC and MM_LOENGLISH at the screen's extents, 2709 by
         // 2032 tenths and 1067 by 800 hundredths to 1024 by 768, since
         // #1454; at 254 and 100 to 96: [0, 0, 16, 2, 0, 14, 8, 5, 28] and
@@ -162,7 +165,7 @@ fn a_flipping_truetype_font_is_windows_but_in_these_lines() {
         // (40 before #1396: taken with OTW drawing at a nonzero origin,
         // where the scale read as two device points' difference made the
         // font look stretched.)
-        ("adv+loenglish", [0, 6, 6, 6, 6, 33, 26, 5, 37]),
+        ("adv+loenglish", [0, 6, 6, 6, 6, 33, 26, 5, 10]),
         ("adv+x96yneg96by254", [0, 0, 0, 0, 0, 14, 9, 4, 28]),
         ("adv+iso2neg2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         ("adv+xneg2y2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
@@ -334,11 +337,16 @@ fn flipped_text_lies_where_windows_draws_it() {
         // false, false, 263) and (false, false, false, 273)). The two -16
         // lines that got worse are #1359's behaviour (advances from about
         // 14 pixels up are the design's at the em, unrounded), which the
-        // accidental stretched flag stood in for.
-        ("adv+loenglish", -16, false, false, false, 228),
-        ("adv+loenglish", 0, true, false, true, 183),
-        ("adv+lometric", -16, false, false, false, 51),
-        ("adv+lometric", 0, true, false, true, 183),
+        // accidental stretched flag stood in for. Since the default
+        // quality is ClearType (#1775) the upright GM_ADVANCED lines' ink
+        // differs less (MM_LOENGLISH and MM_LOMETRIC at no height 149,
+        // not 183) and MM_LOMETRIC's box at -16 is Windows'; w2yneg2+
+        // x1yneg1's at -16 is a pixel off where its baseline's ink is
+        // Windows' now (202 pixels differ, not 246).
+        ("adv+loenglish", -16, false, false, false, 230),
+        ("adv+loenglish", 0, true, false, true, 149),
+        ("adv+lometric", -16, true, false, true, 41),
+        ("adv+lometric", 0, true, false, true, 149),
         ("adv+win1neg1x2", -16, false, false, false, 358),
         ("adv+win1neg1x2", 0, false, false, false, 216),
         ("adv+x1yneg1", -16, false, false, false, 216),
@@ -361,8 +369,8 @@ fn flipped_text_lies_where_windows_draws_it() {
         ("w2yneg1", 0, false, false, false, 214),
         ("w2yneg2", -16, false, false, false, 358),
         ("w2yneg2", 0, false, false, false, 216),
-        ("w2yneg2+x1yneg1", -16, true, false, false, 246),
-        ("w2yneg2+x1yneg1", 0, true, false, true, 183),
+        ("w2yneg2+x1yneg1", -16, false, false, true, 202),
+        ("w2yneg2+x1yneg1", 0, true, false, true, 149),
         ("wneg1y1", -16, false, false, false, 216),
         ("wneg1y1", 0, false, false, false, 216),
         ("wneg2y1", -16, false, false, false, 214),

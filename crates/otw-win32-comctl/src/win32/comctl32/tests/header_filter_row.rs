@@ -328,8 +328,9 @@ fn the_filter_row_is_drawn_as_on_windows() {
     // more again since their letters are kerned as Windows', #1420: the
     // stand-ins' other letters at Windows' places; more since Segoe UI's
     // are ClearType's and fitted, #1766, their colours Windows' own
-    // subpixels but OTW's letters.)
-    assert_eq!((compared, own), (86960, [47790, 5568, 15864, 29110]));
+    // subpixels but OTW's letters; more since the other stand-ins' are
+    // ClearType's too, #1775.)
+    assert_eq!((compared, own), (86960, [48682, 5568, 15864, 29110]));
 }
 
 /// Columns of the row y (in the cell 0..`to`) whose pixel is `colour`.

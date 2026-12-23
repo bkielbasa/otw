@@ -314,8 +314,9 @@ fn a_labels_background_as_on_windows() {
     // measure as Windows' (#1377) and labels break as on Windows (#1399).
     // Pixels moved when Segoe UI's letters became ClearType's and fitted,
     // #1766: which pixels are a text's ink (not black, white or a fill)
-    // and so left out, its letters' places unchanged.)
-    assert_eq!(counts, [(57, 214411, 0), (57, 250650, 0), (2, 19157, 0), (2, 20270, 0), (25, 38909, 0), (25, 41491, 0)], "{skipped:?}");
+    // and so left out, its letters' places unchanged; and again when the
+    // other faces' became ClearType's, #1775.)
+    assert_eq!(counts, [(57, 214390, 0), (57, 250624, 0), (2, 19144, 0), (2, 20256, 0), (25, 38909, 0), (25, 41491, 0)], "{skipped:?}");
 }
 
 /// #1298: the order of an icon view's NM_CUSTOMDRAW notifications and

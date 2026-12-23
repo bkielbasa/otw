@@ -79,6 +79,9 @@
  * With "cleartype1766" (#1766, #1763): Selawik's ClearType stems, its
  * emboldening at 600 and 700, ClearType over an alpha, and which of
  * Selawik's files a name and weight select (see `cleartype1766`).
+ *
+ * With "cleartype1775" (#1775): ClearType of the faces with programs and
+ * of Wine's Tahoma (renamed, see `cleartype1775`).
  */
 #include <windows.h>
 #include <stdio.h>
@@ -132,6 +135,7 @@ static const wchar_t *TEXTS[] = {L"AVATAR To office", L"nnnnn mm nnnnnn"};
 static DWORD *bits;
 static HDC dc;
 static void cleartype1766(const char *fonts);
+static void cleartype1775(const char *fonts);
 static const MAT2 identity = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
 
 static int in_list(const int *list, int count, int value) {
@@ -570,6 +574,10 @@ int main(int argc, char **argv) {
         cleartype1766(argv[1]);
         return 0;
     }
+    if (argc > 2 && !strcmp(argv[2], "cleartype1775")) {
+        cleartype1775(argv[1]);
+        return 0;
+    }
     if (argc > 2 && !strcmp(argv[2], "cleartype")) {
         for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
             if (!FACES[f].bitmaps)
@@ -781,4 +789,114 @@ static void cleartype1766(const char *fonts) {
             DeleteObject(font);
         }
     SetTextColor(dc, 0);
+}
+
+/* A font file with "Tahoma" renamed "Tahomx" in its name table, added from
+ * memory, so that Wine's Tahoma OTW ships is drawn and not Windows' own. */
+static void renamed1775(const char *fonts, const char *file) {
+    char path[MAX_PATH];
+    snprintf(path, sizeof path, "%s\\%s", fonts, file);
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        printf("renamed %s missing\n", file);
+        return;
+    }
+    static unsigned char data[1 << 20];
+    size_t size = fread(data, 1, sizeof data, f);
+    fclose(f);
+    unsigned tables = data[4] << 8 | data[5], changed = 0;
+    for (unsigned t = 0; t < tables; t++) {
+        const unsigned char *e = data + 12 + 16 * t;
+        if (memcmp(e, "name", 4))
+            continue;
+        size_t offset = (size_t)e[8] << 24 | e[9] << 16 | e[10] << 8 | e[11];
+        size_t length = (size_t)e[12] << 24 | e[13] << 16 | e[14] << 8 | e[15];
+        for (size_t i = offset; i + 12 <= offset + length && i + 12 <= size; i++) {
+            if (!memcmp(data + i, "Tahoma", 6)) {
+                data[i + 5] = 'x';
+                changed++;
+            }
+            if (!memcmp(data + i, "\0T\0a\0h\0o\0m\0a", 12)) {
+                data[i + 11] = 'x';
+                changed++;
+            }
+        }
+    }
+    DWORD count = 0;
+    HANDLE h = AddFontMemResourceEx(data, (DWORD)size, NULL, &count);
+    printf("renamed %s size %u names %u added %d fonts %lu\n", file, (unsigned)size, changed, h != NULL, (unsigned long)count);
+}
+
+/* ClearType of the faces with programs OTW ships and of Wine's Tahoma
+ * (#1775), run as `fontink.exe FONTS cleartype1775`, black on white:
+ *   r1775 ON TYPE CONTRAST ORIENTATION      (the smoothing parameters)
+ *   face N "NAME" W I DATA "TEXTFACE"       (face N; DATA: GetFontData's
+ *                                           size, the file's)
+ *   u N Q H CH WIDTH 4 ROW/...              (one character at (8, 8) in
+ *                                           lfQuality Q, the rows of its
+ *                                           cell from column 4, RRGGBB)
+ *   v N Q H TEXT BACK ROW/...               ("AVATAR To office" at (4, 4),
+ *                                           24 rows of 200 pixels) */
+static void cleartype1775(const char *fonts) {
+    static const FACE LIST[] = {
+        {L"Liberation Sans", 400, 0, 0}, {L"Liberation Sans", 700, 0, 0}, {L"Liberation Sans", 400, 1, 0},
+        {L"Liberation Serif", 400, 0, 0}, {L"Liberation Mono", 400, 0, 0}, {L"DejaVu Sans", 400, 0, 0},
+        {L"DejaVu Sans", 700, 0, 0}, {L"DejaVu Sans Mono", 400, 0, 0}, {L"DejaVu Serif", 400, 0, 0},
+        {L"Carlito", 400, 0, 0}, {L"Carlito", 700, 0, 0}, {L"Caladea", 400, 0, 0},
+        {L"Gelasio", 400, 0, 0}, {L"Inconsolata SemiExpanded", 400, 0, 0}, {L"Tahomx", 400, 0, 0},
+        {L"Tahomx", 700, 0, 0},
+    };
+    static const int SIZES[] = {-9, -11, -12, -13, -14, -15, -16, -20, 16};
+    static const int QUALITY[] = {5, 0, 4};
+    static const wchar_t CHARS[] = L"lHoemaWg1";
+    static const wchar_t line[] = L"AVATAR To office";
+    static const DWORD PAIRS[][2] = {{0x000000, 0xFFFFFF}, {0xFFFFFF, 0x000000}, {0xA49A9A, 0x1D1A1A}, {0xFF0000, 0x00FF00}};
+    UINT orientation = 99, contrast = 0, type = 0;
+    BOOL on = FALSE;
+    SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &on, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGCONTRAST, 0, &contrast, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGORIENTATION, 0, &orientation, 0);
+    printf("r1775 %d %u %u %u\n", on, type, contrast, orientation);
+    renamed1775(fonts, "tahoma.ttf");
+    renamed1775(fonts, "tahomabd.ttf");
+    char tag[64];
+    for (int n = 0; n < (int)(sizeof LIST / sizeof LIST[0]); n++) {
+        HFONT probe = make(&LIST[n], -13, 5);
+        HGDIOBJ was = SelectObject(dc, probe);
+        wchar_t name[LF_FACESIZE] = {0};
+        GetTextFaceW(dc, LF_FACESIZE, name);
+        printf("face %d \"%ls\" %d %d %lu \"%ls\"\n", n, LIST[n].face, LIST[n].weight, LIST[n].italic,
+               (unsigned long)GetFontData(dc, 0, 0, NULL, 0), name);
+        SelectObject(dc, was);
+        DeleteObject(probe);
+        for (int s = 0; s < (int)(sizeof SIZES / sizeof SIZES[0]); s++)
+            for (int q = 0; q < 3; q++) {
+                HFONT font = make(&LIST[n], SIZES[s], QUALITY[q]);
+                HGDIOBJ old = SelectObject(dc, font);
+                for (int k = 0; CHARS[k]; k++) {
+                    snprintf(tag, sizeof tag, "u %d %d %d", n, QUALITY[q], SIZES[s]);
+                    cell1766(tag, CHARS[k], 0x000000, 0xFFFFFF, 0);
+                }
+                for (int p = 0; p < 4; p++) {
+                    if (QUALITY[q] == 4 || (p > 0 && (SIZES[s] != -13 || n > 1)))
+                        continue;
+                    for (int i = 0; i < W * H; i++)
+                        bits[i] = PAIRS[p][1];
+                    SetTextColor(dc, RGB(PAIRS[p][0] >> 16 & 0xFF, PAIRS[p][0] >> 8 & 0xFF, PAIRS[p][0] & 0xFF));
+                    TextOutW(dc, 4, 4, line, (int)wcslen(line));
+                    GdiFlush();
+                    printf("v %d %d %d %06lx %06lx ", n, QUALITY[q], SIZES[s], (unsigned long)PAIRS[p][0], (unsigned long)PAIRS[p][1]);
+                    for (int y = 0; y < 24; y++) {
+                        for (int x = 0; x < 200; x++)
+                            printf("%06lx", (unsigned long)(bits[y * W + x] & 0xFFFFFF));
+                        printf("%s", y + 1 < 24 ? "/" : "");
+                    }
+                    printf("\n");
+                }
+                SetTextColor(dc, 0);
+                SelectObject(dc, old);
+                DeleteObject(font);
+            }
+    }
 }

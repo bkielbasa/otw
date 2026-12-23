@@ -194,9 +194,9 @@ fn a_text_colours_blender_is_the_blend() {
     }
 }
 
-/// Only Selawik in DEFAULT_QUALITY and CLEARTYPE_QUALITY is drawn by its
-/// subpixels: ANTIALIASED_QUALITY keeps standard smoothing, and a face
-/// with programs (Liberation Sans for Arial) keeps it in ClearType too.
+/// Selawik in DEFAULT_QUALITY and CLEARTYPE_QUALITY is drawn by its
+/// subpixels, ANTIALIASED_QUALITY keeps standard smoothing; a face with
+/// programs (Liberation Sans for Arial) is drawn by them too (#1775).
 #[test]
 fn which_fonts_are_drawn_by_subpixels() {
     if !selawik() {
@@ -209,7 +209,7 @@ fn which_fonts_are_drawn_by_subpixels() {
     }
     let mut arial = logfont(400, -15, 5);
     arial.face = b"Arial".to_vec();
-    assert!(!Font::realize_in(db, &state, &arial).unwrap().subpixel);
+    assert!(Font::realize_in(db, &state, &arial).unwrap().subpixel);
 }
 
 fn gdi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {

@@ -154,7 +154,8 @@ fn eto_clipped_cuts_the_drawn_text_in_device_pixels() {
     assert_eq!(windows_cut, 56);
     let expected: Vec<String> = cases.iter().filter(|c| glyphs_differ_in_clip(&c.mode, &c.font).is_some()).map(|c| format!("{} {}", c.mode, c.font)).collect();
     assert_eq!(differ, expected);
-    assert_eq!(covered_same, 18);
+    // (18 before ClearType's upright lines were drawn by subpixels, #1775.)
+    assert_eq!(covered_same, 21);
 }
 
 /// ETO_CLIPPED to a rectangle holding the whole text draws what no

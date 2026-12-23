@@ -333,10 +333,11 @@ fn a_lines_ink_is_where_windows_puts_it() {
 
 /// #904's line: "AVATAR To office" in DejaVu Sans 16 is 136 wide and its
 /// ink 135 on Windows; OTW drew the unfitted outlines, a pixel wider
-/// than the text measured.
+/// than the text measured. (In ANTIALIASED_QUALITY: DEFAULT_QUALITY is
+/// ClearType, drawn by subpixels, since #1775.)
 #[test]
 fn the_labels_guests_line_has_its_ink_inside_its_width() {
-    let Some(font) = Font::realize(&State::default(), &logfont("DejaVu Sans", -16, 400, false, 0)).filter(|f| f.face.win_family == "DejaVu Sans") else { return };
+    let Some(font) = Font::realize(&State::default(), &logfont("DejaVu Sans", -16, 400, false, 4)).filter(|f| f.face.win_family == "DejaVu Sans") else { return };
     let text = "AVATAR To office";
     let glyphs: Vec<u16> = text.chars().map(|c| font.glyph(c as u32)).collect();
     let run = layout(&font, &DcAttrs::default(), 10, 10, &glyphs, None, false);

@@ -1,6 +1,6 @@
 ---
 program: fontink.c dwgdi.cpp
-issues: [904, 903, 905, 884, 1763, 1766]
+issues: [904, 903, 905, 884, 1763, 1766, 1775]
 prints: "where GDI puts the ink of the same fonts (#904), loaded from fonts/: for 17 faces and 16 LOGFONT heights ..."
 kept_as:
   - crates/otw-win32-core/src/win32/ttfont/testdata/fontnatural-windows.txt
@@ -9,6 +9,7 @@ kept_as:
   - crates/otw-win32-core/src/win32/ttfont/testdata/fontoutline-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/bold1763-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/cleartype1766-windows.txt
+  - crates/otw-win32-core/src/win32/ttfont/testdata/cleartype1775-windows.txt
 ---
 
 # fontink: `fontink.c`, `dwgdi.cpp`
@@ -45,3 +46,26 @@ pixels' alpha left 0 (standard smoothing alike): no fall back to grey.
 Selawik's ClearType pixels (`t`, `c`) and smooth1756's lfQuality 5 lines
 kept as `ttfont/testdata/cleartype1766-windows.txt`, replayed by
 `ttfont/subpixel_tests.rs` (#1766).
+
+Run 51446012072 (2026-12-23, Server 2025 and 2022, branch `ci-1775`,
+deleted): `fontink.exe FONTS cleartype1775` (#1775). Fifteen of OTW's
+faces (Liberation Sans 400, 700 and italic, Liberation Serif and Mono,
+DejaVu Sans 400 and 700, Sans Mono and Serif, Carlito 400 and 700,
+Caladea, Gelasio, Inconsolata SemiExpanded, and Wine's Tahoma from
+tahoma.ttf renamed "Tahomx" in its name table and added from memory, so
+that Windows' own Tahoma is not drawn: GetFontData's size is the file's)
+at -9 to -20 and 16, 'lHoemaWg1' and "AVATAR To office" by TextOutW,
+black on white (and in three more colour pairs). DEFAULT_QUALITY draws
+as CLEARTYPE_QUALITY in every face and size, and every one is ClearType,
+also where `gasp` asks for neither smoothing nor grid-fitting
+(Liberation at 9 to 17 pixels per em, Tahoma at 9 to 16); six samples a
+pixel across with the same filter and gamma as Selawik's. Up the page
+smoothed in the faces without programs (Tahoma) and where `gasp` has
+GASP_SYMMETRIC_SMOOTHING (Carlito, Caladea, Gelasio, Inconsolata), not
+in DejaVu and Liberation. DejaVu's programs run as ClearType runs them
+(`tthint::Mode::ClearType`); Liberation's pixels are those of the
+outline its programs fit for standard smoothing (why is open, #1203).
+Server 2022 differs from 2025 only in DejaVu's glyphs. tahomabd.ttf at
+700 drew as the regular face (not kept). Kept (lfQuality 5, -11, -13,
+-14, -16, cropped to the ink) as `ttfont/testdata/cleartype1775-windows.txt`,
+replayed by `ttfont/subpixel_hinted_tests.rs`.

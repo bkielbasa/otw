@@ -163,3 +163,7 @@ impl Blender {
 #[cfg(test)]
 #[path = "subpixel_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "subpixel_hinted_tests.rs"]
+mod hinted_tests;

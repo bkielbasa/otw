@@ -155,16 +155,19 @@ fn a_small_truetype_font_is_windows_but_in_these_lines() {
         return;
     }
     let expected: [(&str, [usize; 9]); 6] = [
-        ("text", [0, 0, 0, 3, 0, 21, 24, 26, 23]),
-        ("tenth", [0, 7, 25, 26, 0, 199, 194, 69, 205]),
-        ("hundredth", [0, 0, 0, 4, 0, 64, 59, 0, 117]),
+        // (#1775: the ink's differing pixels, the last count, fell in
+        // every line drawn upright in the default quality, ClearType now
+        // as on the runner.)
+        ("text", [0, 0, 0, 3, 0, 21, 24, 26, 5]),
+        ("tenth", [0, 7, 25, 26, 0, 199, 194, 69, 46]),
+        ("hundredth", [0, 0, 0, 4, 0, 64, 59, 0, 9]),
         // (At the screen's extents since #1454: MM_HIMETRIC 27093 to 1024
         // across, so 12 pixels are 317.496, Windows' 317; at 2540 to 96,
         // 317.5 and 318: [0, 0, 50, 3, ...], MM_HIENGLISH [11, 11, 13, 4,
         // ...].)
-        ("himetric", [0, 0, 0, 1, 0, 18, 16, 0, 34]),
-        ("twips", [0, 0, 8, 2, 0, 35, 35, 0, 24]),
-        ("hienglish", [0, 1, 13, 3, 1, 47, 44, 28, 19]),
+        ("himetric", [0, 0, 0, 1, 0, 18, 16, 0, 0]),
+        ("twips", [0, 0, 8, 2, 0, 35, 35, 0, 8]),
+        ("hienglish", [0, 1, 13, 3, 1, 47, 44, 28, 11]),
     ];
     assert_eq!(differences_in(WINDOWS_1282, &MODES_1282, &FRAME_1282), expected);
 }

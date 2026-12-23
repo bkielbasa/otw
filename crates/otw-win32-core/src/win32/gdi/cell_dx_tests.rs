@@ -97,8 +97,9 @@ fn lpdx_where_a_unit_is_a_fraction_of_a_pixel_is_placed_as_windows() {
         // (MS Sans Serif's 130 lines are left out: OTW's face is not
         // Windows', its ink differs; yet 65 more of all backgrounds are
         // Windows' since its lpDx is placed so: 533 before; all 650 since
-        // #1425 and #1454.)
-        assert_eq!((same_text, cells_same), (442, 650));
+        // #1425 and #1454; 442 lines' ink Windows' before ClearType's
+        // lines were drawn by subpixels, #1775.)
+        assert_eq!((same_text, cells_same), (520, 650));
     }
 }
 

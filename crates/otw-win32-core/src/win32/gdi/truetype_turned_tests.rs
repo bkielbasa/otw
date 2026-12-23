@@ -258,7 +258,10 @@ fn a_turned_truetype_font_is_windows_but_in_these_lines() {
         return;
     }
     let expected: [(&str, [usize; 9]); 29] = [
-        ("text", [0, 2, 2, 2, 2, 30, 23, 19, 26]),
+        // (#1775: the ink's differing pixels, the last count, fell in
+        // every line drawn upright in the default quality, ClearType now
+        // as on the runner.)
+        ("text", [0, 2, 2, 2, 2, 30, 23, 19, 7]),
         ("r30", [2, 5, 12, 32, 4, 42, 38, 18, 31]),
         ("r45", [2, 5, 16, 33, 4, 42, 42, 18, 29]),
         ("r90", [5, 27, 25, 40, 11, 22, 32, 18, 22]),
