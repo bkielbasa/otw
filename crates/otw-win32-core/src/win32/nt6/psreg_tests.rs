@@ -95,14 +95,15 @@ fn a_registered_proxy_stub_class_is_a_marshaller() {
 #[test]
 fn the_system_interfaces_methods_take_their_declared_arguments() {
     let ctx = ApiContext::default();
-    let stream = layout(&ctx, &ole_guid(0xC)).unwrap();
+    let m = &mut crate::win32::nt6::testing::Sparse::new(4);
+    let stream = layout(&ctx, m, &ole_guid(0xC)).unwrap();
     // IStream::Seek: this, a LARGE_INTEGER (two slots), origin, &new.
     assert_eq!(stream.shape(5).map(|s| s.slots), Some(5));
     assert_eq!(stream.shape(0).map(|s| s.slots), Some(3));
-    let dispatch = layout(&ctx, &IID_IDISPATCH).unwrap();
+    let dispatch = layout(&ctx, m, &IID_IDISPATCH).unwrap();
     assert_eq!((3..7).map(|slot| dispatch.shape(slot).unwrap().slots).collect::<Vec<_>>(), [2, 4, 6, 9]);
     // IStorage: none known here (a 32-bit program gets no proxy of it).
-    assert!(layout(&ctx, &ole_guid(0xB)).is_none());
+    assert!(layout(&ctx, m, &ole_guid(0xB)).is_none());
 }
 
 /// The probe's type library: IAuto1622 : IUnknown, [oleautomation], with

@@ -59,6 +59,7 @@ pub mod objctx;
 pub mod proxy;
 pub mod proxyargs;
 pub mod proxymgr;
+pub mod psmidl;
 pub mod psreg;
 mod url;
 pub mod roiid;

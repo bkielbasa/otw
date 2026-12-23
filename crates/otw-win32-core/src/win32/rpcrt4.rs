@@ -1,6 +1,7 @@
 //! RPCRT4: what COM proxy/stub DLLs (such as IE's ACTXPRXY) and UUID users
-//! call. Every object lives in its program's single apartment, so nothing is
-//! ever marshalled: proxies register successfully and are never created.
+//! call. OLE32's proxies are OTW's own (`nt6::proxy`): a proxy DLL's
+//! factory is never made, but the `ProxyFileInfo` list it hands over says
+//! how its interfaces' methods are called (`nt6::psmidl`, #1672).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -149,6 +150,10 @@ pub fn dispatch(
         "NdrDllRegisterProxy" | "NdrDllUnregisterProxy" => {
             let path = crate::win32::module::module_path(ctx, args[0]).unwrap_or_default();
             let proxy = read_proxy_files(memory, args[1], args[2]);
+            if let Some(clsid) = crate::win32::shell::parse_guid(&proxy.clsid) {
+                let whole = crate::win32::x64::whole_args(ctx, &args[..3]);
+                crate::win32::nt6::psmidl::record(ctx, clsid, whole[1]);
+            }
             let path = String::from_utf8_lossy(&path).into_owned();
             let x86 = crate::win32::wow64(ctx);
             if name == "NdrDllRegisterProxy" {
@@ -158,8 +163,21 @@ pub fn dispatch(
             }
             S_OK
         }
+        // (clsid, riid, &factory, ProxyFileInfo list, &class, factory
+        // buffer): what a proxy DLL's DllGetClassObject hands on. No
+        // factory is made (OTW's proxies are its own), but the list is
+        // kept: its format strings say how its interfaces' methods are
+        // called (`psmidl`, #1672).
         "NdrDllGetClassObject" => {
-            let _ = memory.write_u32(args[2], 0);
+            // (Kept by the class asked for: the one ProxyStubClsid32
+            // names.)
+            let whole = crate::win32::x64::whole_args(ctx, &args[..6]);
+            if let Some(clsid) = memory.read_bytes_at(whole[0], 16).and_then(|b| <[u8; 16]>::try_from(b).ok()) {
+                crate::win32::nt6::psmidl::record(ctx, clsid, whole[3]);
+            }
+            if whole[2] != 0 {
+                crate::win32::nt6::typeinfo::write_ptr(memory, whole[2], 0);
+            }
             CLASS_E_CLASSNOTAVAILABLE
         }
         "NdrDllCanUnloadNow" => S_FALSE,

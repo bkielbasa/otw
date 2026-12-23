@@ -131,8 +131,8 @@ pub fn get(ctx: &ApiContext, address: u64) -> Option<Proxy> {
 
 /// Whether an interface `iid` gets a proxy in this process: it has a
 /// marshaller, and (a 32-bit one) its methods' arguments are known.
-pub fn can_proxy(ctx: &ApiContext, memory: &dyn GuestMemory, iid: &[u8; 16]) -> bool {
-    psreg::has_marshaller(ctx, iid) && (memory.ptr_size() == 8 || psreg::layout(ctx, iid).is_some())
+pub fn can_proxy(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8; 16]) -> bool {
+    psreg::has_marshaller(ctx, iid) && (memory.ptr_size() == 8 || psreg::layout(ctx, memory, iid).is_some())
 }
 
 fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
@@ -350,7 +350,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         };
         return Some(ApiOutcome::wide(value, pops));
     }
-    let layout = psreg::layout(ctx, &proxy.iid);
+    let layout = psreg::layout(ctx, memory, &proxy.iid);
     let shape = layout.as_ref().and_then(|l| l.shape(slot));
     let pops = usize::from(shape.map_or(1, |s| s.slots));
     let value = match slot {

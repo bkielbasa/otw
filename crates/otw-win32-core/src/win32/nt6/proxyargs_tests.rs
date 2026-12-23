@@ -495,17 +495,18 @@ fn a_type_librarys_parameters_say_what_is_copied_in_and_out() {
 #[test]
 fn the_system_interfaces_arguments_are_their_declarations() {
     let ctx = crate::win32::ApiContext::default();
+    let mut m = crate::win32::nt6::testing::Sparse::new(4);
     // IConnectionPoint::Advise(sink, &cookie): the caller's sink a proxy.
-    let point = psreg::layout(&ctx, &[0x86, 0xb2, 0x96, 0xb1, 0xb4, 0xba, 0x1a, 0x10, 0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07]).unwrap();
+    let point = psreg::layout(&ctx, &mut m, &[0x86, 0xb2, 0x96, 0xb1, 0xb4, 0xba, 0x1a, 0x10, 0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07]).unwrap();
     assert_eq!(point.args(5), &[(1, Arg::In(Iid::Of(IID_IUNKNOWN))), (2, Arg::Data { size: 4, input: false, output: true })][..]);
     // IDispatch::Invoke's DISPPARAMS and result; IClassFactory's object of
     // the IID asked.
-    let dispatch = psreg::layout(&ctx, &psreg::IID_IDISPATCH).unwrap();
+    let dispatch = psreg::layout(&ctx, &mut m, &psreg::IID_IDISPATCH).unwrap();
     assert_eq!(dispatch.args(6)[..2], [(5, Arg::DispParams), (6, Arg::VariantOut(false))]);
-    let factory = psreg::layout(&ctx, &crate::win32::nt6::apartment_world::ole(1)).unwrap();
+    let factory = psreg::layout(&ctx, &mut m, &crate::win32::nt6::apartment_world::ole(1)).unwrap();
     assert_eq!(factory.args(3), &[(1, Arg::In(Iid::Of(IID_IUNKNOWN))), (3, Arg::Out(Iid::At(2), false))][..]);
     // IPersist's GetClassID: a value.
-    assert!(psreg::layout(&ctx, &crate::win32::nt6::apartment_world::ole(0x10C)).unwrap().args(3).is_empty());
+    assert!(psreg::layout(&ctx, &mut m, &crate::win32::nt6::apartment_world::ole(0x10C)).unwrap().args(3).is_empty());
 }
 
 #[test]

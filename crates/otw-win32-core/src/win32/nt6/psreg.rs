@@ -19,10 +19,11 @@
 //! came (each in a slot of its own, the caller taking them off its stack);
 //! a 32-bit method takes its own arguments off the stack, so its proxy
 //! has to know how many: IUnknown's, IDispatch's and the system
-//! interfaces' below (from their declarations), or a registered type
-//! library's description of the interface (`TypeLib` under its key). Of an
-//! interface whose layout is not known a 32-bit program gets no proxy
-//! (#1672).
+//! interfaces' below (from their declarations), a registered type
+//! library's description of the interface (`TypeLib` under its key), or
+//! the format strings of the MIDL proxy/stub DLL that marshals it
+//! (`psmidl`, #1672). Of an interface whose layout is not known a 32-bit
+//! program gets no proxy.
 //! The type library also tells which arguments are floating-point ones,
 //! which a 64-bit caller passes in XMM1-XMM3.
 
@@ -372,12 +373,14 @@ fn plain(slots: &[u8], first: usize) -> Layout {
     Layout { methods, args: Vec::new() }
 }
 
-/// The layout of `iid`'s methods: IUnknown's, the system's, or a
-/// registered type library's.
-pub fn layout(ctx: &ApiContext, iid: &[u8; 16]) -> Option<Rc<Layout>> {
+/// The layout of `iid`'s methods: IUnknown's, the system's, a registered
+/// type library's, or its proxy DLL's (#1672).
+pub fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8; 16]) -> Option<Rc<Layout>> {
     if let Some(found) = ctx.shared.borrow_mut().ext.get_mut::<Layouts>().found.get(iid) {
         return found.clone();
     }
+    // (None meanwhile: an interface delegating to itself ends.)
+    ctx.shared.borrow_mut().ext.get_mut::<Layouts>().found.insert(*iid, None);
     let found = if *iid == IID_IUNKNOWN {
         Some(Layout::default())
     } else if let Some((_, _, Some(slots))) = system(iid) {
@@ -385,11 +388,32 @@ pub fn layout(ctx: &ApiContext, iid: &[u8; 16]) -> Option<Rc<Layout>> {
         layout.args = by_slot(system_args(iid));
         Some(layout)
     } else {
-        typelib_layout(ctx, iid)
+        typelib_layout(ctx, iid).or_else(|| midl_layout(ctx, memory, iid))
     }
     .map(Rc::new);
     ctx.shared.borrow_mut().ext.get_mut::<Layouts>().found.insert(*iid, found.clone());
     found
+}
+
+/// The layout the proxy DLL of `iid`'s ProxyStubClsid32 gives it (its
+/// format strings, `psmidl`): the methods it delegates those of the
+/// interface it delegates to.
+fn midl_layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8; 16]) -> Option<Layout> {
+    let clsid = interface_value(ctx, iid, "ProxyStubClsid32", "").and_then(|text| crate::win32::shell::parse_guid(&text))?;
+    let list = super::psmidl::list_of(ctx, memory, &clsid)?;
+    let (mut found, base) = super::psmidl::layout(memory, list, iid)?;
+    if let Some(inherited) = base.and_then(|base| layout(ctx, memory, &base)) {
+        fill(&mut found.methods, &inherited.methods);
+        for (slot, these) in inherited.args.iter().enumerate() {
+            if found.args.len() <= slot {
+                found.args.resize(slot + 1, Vec::new());
+            }
+            if found.args[slot].is_empty() {
+                found.args[slot] = these.clone();
+            }
+        }
+    }
+    Some(found)
 }
 
 /// `lib`'s layout of `iid` kept as the one found for it (a test's library,
