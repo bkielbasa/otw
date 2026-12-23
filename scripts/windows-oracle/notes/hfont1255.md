@@ -1,12 +1,13 @@
 ---
 program: hfont1255.c
-issues: [1255, 1269, 1476, 1473]
-prints: "for the seven raster fonts, the TEXTMETRIC each height and width selects in MM_TEXT (and, run as `hfont1255.exe str1269`, stretched fonts' styles and ink, #1269; as `hfont1255.exe ita1476`, bold and italic raster fonts' TEXTMETRIC, extents, ABC widths, backgrounds and glyph ink, #1476; as `hfont1255.exe fon1473`, the fonts each raster face enumerates with their digitized aspect and the aspect of the fonts heights select, #1473), then in fourteen mapping modes and world transforms TEXTMETRIC, the extent, GetCharWidth32, GetTextFace and the device ink of a drawn string"
+issues: [1255, 1269, 1476, 1473, 1486]
+prints: "for the seven raster fonts, the TEXTMETRIC each height and width selects in MM_TEXT (and, run as `hfont1255.exe str1269`, stretched fonts' styles and ink, #1269; as `hfont1255.exe ita1476`, bold and italic raster fonts' TEXTMETRIC, extents, ABC widths, backgrounds and glyph ink, #1476; as `hfont1255.exe fon1473`, the fonts each raster face enumerates with their digitized aspect and the aspect of the fonts heights select, #1473; as `hfont1255.exe ovh1486`, where DrawText, the tabbed functions, ExtTextOut with lpDx and the classic controls count a raster font's tmOverhang, #1486), then in fourteen mapping modes and world transforms TEXTMETRIC, the extent, GetCharWidth32, GetTextFace and the device ink of a drawn string"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1255-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/str1269-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/ita1476-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/fon1473-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/ovh1486-windows.txt
 ---
 
 # hfont1255: `hfont1255.c`
@@ -166,3 +167,45 @@ they reach about 2385 and still lose 15 or more. A cost per strike, per
 file (96 or 120 dpi) or per direction of an uneven stretch did not do
 better. Kept: OTW's costs and 60 for a strike under 6 rows with a width,
 2166 of 2430 (264 left, #1473), none lost.
+
+## Where tmOverhang counts (#1486)
+
+Round `ovh1486` (`hfont1255.exe ovh1486`; lines `ovh FACE h H style
+STYLE KIND ...`, see the round's comment), runs 51211564637 and
+51212092545 (2026-12-23, Server 2025 and 2022 the same, a workflow with
+this step alone on branch `ci-1486`; the second adds the white
+background of lpDx 2 more, 2 less and the last 20 more), kept without
+the `ell` and `path` lines as `ovh1486-windows.txt` and replayed by
+`gdi/overhang_tests.rs` and `controls/overhang_label_tests.rs`: MS Sans
+Serif at 13 and 26 and the System font at 16 and 32; regular, bold,
+italic and bold italic.
+
+- DrawText's DT_CENTER and DT_RIGHT place a line by its extent and
+  tmOverhang (MS Sans Serif 13 bold's "Hello", 29, ends 30 left of the
+  right; centred in 200 or 201 it starts 85 in), each line of several
+  its own; DT_LEFT at the left. DT_CALCRECT is the widest line's extent
+  plus tmOverhang, once.
+- DT_WORDBREAK breaks where the line and tmOverhang no longer fit:
+  bold "Hello World", 66, breaks in 66 and not in 67; italic, 55, not
+  in 61.
+- DT_EXPANDTABS counts the overhang once in the line; its tabs stop at
+  multiples of 8 tmAveCharWidth (40 for MS Sans Serif 13, 48 bold, 64
+  for the System font italic). GetTabbedTextExtent and TabbedTextOut
+  count no overhang and stop at 8 dialog base units (72 - 24 = 48;
+  MS Sans Serif 26 italic and bold italic at 104, 13 units where
+  regular has 12: #1498).
+- ExtTextOut OPAQUE with lpDx: the background reaches the sum of lpDx
+  or, where further, the last glyph's place plus its advance plus the
+  shear's overhang, then the emboldening's column: MS Sans Serif 13
+  italic "Hello" with lpDx its widths (24) 30, 2 more each (34) 38, 2
+  less (14) 22, the last 20 more (44) 44; bold 30, 40, 22, 50; regular
+  24, 34, 16, 44 (the last glyph's end there too). ETO_CLIPPED cuts the
+  overhanging ink at the rectangle, ETO_OPAQUE fills the rectangle only.
+- A classic push button and an SS_CENTER or SS_RIGHT static place their
+  label as DrawText does, by the extent and the overhang: bold "Hello"
+  from 35 in a button 100 or 101 wide (36 by the extent alone at 101),
+  italic from 35, not 38. Twice up the cell is taller than the controls
+  (24 and 20): those lines' origins are of cut ink and not replayed.
+- DT_END_ELLIPSIS and DT_PATH_ELLIPSIS with DT_MODIFYSTRING: the lengths
+  printed cannot tell a shortened string from a whole one (not kept;
+  OTW has no ellipses: #1496).

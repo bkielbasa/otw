@@ -118,6 +118,7 @@ static void str1269(HDC dc);
 static void wid1269(HDC dc);
 static void ita1476(HDC dc);
 static void fon1473(HDC dc);
+static void ovh1486(HDC dc);
 
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
@@ -147,6 +148,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && strcmp(argv[1], "fon1473") == 0) {
         fon1473(dc);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "ovh1486") == 0) {
+        ovh1486(dc);
         return 0;
     }
 
@@ -528,4 +533,271 @@ static void fon1473(HDC dc) {
                        tm.tmAveCharWidth, tm.tmWeight, tm.tmCharSet);
                 DeleteObject(SelectObject(dc, old));
             }
+}
+
+/* Round ovh1486 (#1486): where USER's text functions, ExtTextOut with
+ * lpDx and the classic controls count a raster font's tmOverhang, run as
+ * `hfont1255.exe ovh1486`. In MM_TEXT, for MS Sans Serif and the System
+ * font at their strikes and twice up, regular, bold, italic and bold
+ * italic, black on white; every line starts "ovh FACE h H style STYLE":
+ *
+ *   ... tm HEIGHT OVERHANG ext HELLO HI HELLOWORLD WORLD PATH
+ *       ref HELLO HI          (the ink's left of TextOut at x 8, from 8)
+ *   ... align LEFT WIDTH FORMAT o X r R
+ *       (DrawTextW of "Hello", DT_SINGLELINE, in a rectangle from LEFT
+ *        WIDTH wide; FORMAT left, center or right; X the origin, the
+ *        ink's left less ref; R the ink's right, -1 for none)
+ *   ... multi FORMAT o X1 X2  ("Hello\nHi" so drawn, each line's origin)
+ *   ... calc ONE W MULTI W H THREE W H
+ *       (DT_CALCRECT of "Hello" single-line, "Hello\nHi" and
+ *        "Hi\nHello\nab")
+ *   ... wb W LINES CW ...  (DT_CALCRECT | DT_WORDBREAK of "Hello World"
+ *        in W: lines and width, W from its extent - 2 to + overhang + 2)
+ *   ... wbnarrow W CW H    (the same in the extent of "Hello" + overhang)
+ *   ... ell W LEN ...      (DrawTextW DT_END_ELLIPSIS | DT_MODIFYSTRING of
+ *        "Hello World" in W: how long the string it leaves)
+ *   ... path W LEN ...     (DT_PATH_ELLIPSIS of "ab\cd\Hello")
+ *   ... tabs calc W draw L R tte TAB ONE tto TAB L R ONE
+ *       (DT_EXPANDTABS of "ab\tHello": DT_CALCRECT's width and the ink
+ *        drawn at 8; GetTabbedTextExtentW of it and of "Hello";
+ *        TabbedTextOutW at 8 of it (returned width, ink) and of "Hello")
+ *   ... dx bg L R bg2 L R nodx L R clip R dxclip R clipop L R
+ *          bg2 L R bg3 L R bg4 L R
+ *       (OPAQUE ExtTextOutW of "Hello" at 8 with lpDx the widths, each 2
+ *        more, none: what changed on gray, left and right; then
+ *        transparent with ETO_CLIPPED to 8..8+extent: the ink's right,
+ *        without and with lpDx; ETO_CLIPPED | ETO_OPAQUE: background;
+ *        last the white background alone with lpDx each 2 more, each 2
+ *        less, the last 20 more: the second bg2, bg3, bg4)
+ *   ... ctl KIND WIDTH o X t Y r R
+ *       (a classic BUTTON or STATIC child WIDTH wide given the font by
+ *        WM_SETFONT and drawn by WM_PRINTCLIENT: the black ink's origin
+ *        as above, its top and right, inside 3 of the edges)
+ */
+static void fill1486(DWORD v) {
+    GdiFlush();
+    for (int i = 0; i < DW * DH; i++)
+        bits[i] = v;
+    GdiFlush();
+}
+
+/* The left and right (r one past) of pixels other than `fill` in
+ * [x0, x1) x [y0, y1); -1 -1 for none; *top the first row with one. */
+static void lr1486(int x0, int y0, int x1, int y1, DWORD fill, int lr[2], int *top) {
+    GdiFlush();
+    lr[0] = -1, lr[1] = -1;
+    if (top)
+        *top = -1;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++)
+            if ((bits[y * DW + x] & 0xFFFFFF) != fill) {
+                if (lr[0] < 0 || x < lr[0]) lr[0] = x;
+                if (x + 1 > lr[1]) lr[1] = x + 1;
+                if (top && *top < 0) *top = y;
+            }
+}
+
+static LRESULT CALLBACK parent1486(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    return DefWindowProcW(w, m, wp, lp);
+}
+
+static void ovh1486(HDC dc) {
+    static const char *STYLES[] = {"regular", "bold", "italic", "bolditalic"};
+    static const struct { const wchar_t *face; int h; } CASES[] = {
+        {L"MS Sans Serif", 13}, {L"MS Sans Serif", 26}, {L"System", 16}, {L"System", 32},
+    };
+    static const char *FORMATS[] = {"left", "center", "right"};
+    static const UINT FMT[] = {DT_LEFT, DT_CENTER, DT_RIGHT};
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = parent1486;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.lpszClassName = L"ovh1486";
+    wc.hbrBackground = (HBRUSH)(COLOR_3DFACE + 1);
+    RegisterClassW(&wc);
+    HWND parent = CreateWindowExW(0, L"ovh1486", L"", WS_POPUP, 0, 0, 400, 200, NULL, NULL, wc.hInstance, NULL);
+    SetMapMode(dc, MM_TEXT);
+    SetTextColor(dc, RGB(0, 0, 0));
+    for (int c = 0; c < (int)(sizeof CASES / sizeof CASES[0]); c++) {
+        for (int st = 0; st < 4; st++) {
+            char head[96];
+            snprintf(head, sizeof head, "ovh %ls h %d style %s", CASES[c].face, CASES[c].h, STYLES[st]);
+            HFONT f = styled1476(CASES[c].face, CASES[c].h, 0, st);
+            HGDIOBJ old = SelectObject(dc, f);
+            TEXTMETRICW tm;
+            GetTextMetricsW(dc, &tm);
+            int H = tm.tmHeight, ov = tm.tmOverhang;
+            SIZE eh, ei, ehw, ew, ep;
+            GetTextExtentPoint32W(dc, L"Hello", 5, &eh);
+            GetTextExtentPoint32W(dc, L"Hi", 2, &ei);
+            GetTextExtentPoint32W(dc, L"Hello World", 11, &ehw);
+            GetTextExtentPoint32W(dc, L"World", 5, &ew);
+            GetTextExtentPoint32W(dc, L"ab\\cd\\Hello", 11, &ep);
+            int lr[2], lr2[2], top, refh, refi;
+            SetBkMode(dc, TRANSPARENT);
+            fill1486(0xFFFFFF);
+            TextOutW(dc, 8, 8, L"Hello", 5);
+            lr1486(0, 8, MW, 8 + H, 0xFFFFFF, lr, NULL);
+            refh = lr[0] - 8;
+            fill1486(0xFFFFFF);
+            TextOutW(dc, 8, 8, L"Hi", 2);
+            lr1486(0, 8, MW, 8 + H, 0xFFFFFF, lr, NULL);
+            refi = lr[0] - 8;
+            printf("%s tm %d %d ext %ld %ld %ld %ld %ld ref %d %d\n", head, H, ov, eh.cx, ei.cx, ehw.cx, ew.cx, ep.cx, refh, refi);
+
+            static const int RECTS[3][2] = {{8, 200}, {8, 201}, {9, 200}};
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++) {
+                    RECT rc = {RECTS[r][0], 8, RECTS[r][0] + RECTS[r][1], 8 + 2 * H};
+                    fill1486(0xFFFFFF);
+                    DrawTextW(dc, L"Hello", 5, &rc, FMT[k] | DT_SINGLELINE | DT_NOPREFIX);
+                    lr1486(0, 8, MW, 8 + H, 0xFFFFFF, lr, NULL);
+                    printf("%s align %d %d %s o %d r %d\n", head, RECTS[r][0], RECTS[r][1], FORMATS[k], lr[0] < 0 ? -999 : lr[0] - refh, lr[1]);
+                }
+            for (int k = 1; k < 3; k++) {
+                RECT rc = {8, 8, 208, 8 + 3 * H};
+                fill1486(0xFFFFFF);
+                DrawTextW(dc, L"Hello\nHi", -1, &rc, FMT[k] | DT_NOPREFIX);
+                lr1486(0, 8, MW, 8 + H, 0xFFFFFF, lr, NULL);
+                lr1486(0, 8 + H, MW, 8 + 2 * H, 0xFFFFFF, lr2, NULL);
+                printf("%s multi %s o %d %d\n", head, FORMATS[k], lr[0] - refh, lr2[0] - refi);
+            }
+
+            RECT c1 = {0, 0, 0, 0}, c2 = {0, 0, 0, 0}, c3 = {0, 0, 0, 0};
+            DrawTextW(dc, L"Hello", 5, &c1, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            DrawTextW(dc, L"Hello\nHi", -1, &c2, DT_CALCRECT | DT_NOPREFIX);
+            DrawTextW(dc, L"Hi\nHello\nab", -1, &c3, DT_CALCRECT | DT_NOPREFIX);
+            printf("%s calc %ld %ld %ld %ld %ld\n", head, c1.right, c2.right, c2.bottom, c3.right, c3.bottom);
+
+            printf("%s wb", head);
+            for (int k = -2; k <= ov + 2; k++) {
+                RECT rc = {0, 0, ehw.cx + k, 0};
+                DrawTextW(dc, L"Hello World", 11, &rc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+                printf(" %ld %ld %ld", ehw.cx + k, rc.bottom / H, rc.right);
+            }
+            printf("\n");
+            {
+                RECT rc = {0, 0, eh.cx + ov, 0};
+                DrawTextW(dc, L"Hello World", 11, &rc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+                printf("%s wbnarrow %ld %ld %ld\n", head, eh.cx + ov, rc.right, rc.bottom);
+            }
+
+            for (int p = 0; p < 2; p++) {
+                const wchar_t *s = p ? L"ab\\cd\\Hello" : L"Hello World";
+                int base = p ? ep.cx : ehw.cx;
+                printf("%s %s", head, p ? "path" : "ell");
+                for (int k = -14; k <= ov + 2; k++) {
+                    wchar_t buf[64];
+                    wcscpy(buf, s);
+                    RECT rc = {8, 8, 8 + base + k, 8 + 2 * H};
+                    fill1486(0xFFFFFF);
+                    DrawTextW(dc, buf, -1, &rc, DT_SINGLELINE | DT_NOPREFIX | DT_MODIFYSTRING | (p ? DT_PATH_ELLIPSIS : DT_END_ELLIPSIS));
+                    printf(" %d %d", base + k, (int)wcslen(buf));
+                }
+                printf("\n");
+            }
+
+            {
+                RECT rc = {0, 0, 0, 0};
+                DrawTextW(dc, L"ab\tHello", 8, &rc, DT_CALCRECT | DT_SINGLELINE | DT_EXPANDTABS | DT_NOPREFIX);
+                RECT rd = {8, 8, 408, 8 + 2 * H};
+                fill1486(0xFFFFFF);
+                DrawTextW(dc, L"ab\tHello", 8, &rd, DT_SINGLELINE | DT_EXPANDTABS | DT_NOPREFIX);
+                lr1486(0, 8, MW, 8 + H, 0xFFFFFF, lr, NULL);
+                DWORD t1 = GetTabbedTextExtentW(dc, L"ab\tHello", 8, 0, NULL);
+                DWORD t2 = GetTabbedTextExtentW(dc, L"Hello", 5, 0, NULL);
+                fill1486(0xFFFFFF);
+                LONG o1 = TabbedTextOutW(dc, 8, 8, L"ab\tHello", 8, 0, NULL, 8);
+                lr1486(0, 8, MW, 8 + H, 0xFFFFFF, lr2, NULL);
+                LONG o2 = TabbedTextOutW(dc, 8, 8 + 2 * H, L"Hello", 5, 0, NULL, 8);
+                printf("%s tabs calc %ld draw %d %d tte %d %d tto %d %d %d %d\n", head, rc.right, lr[0], lr[1], (int)LOWORD(t1), (int)LOWORD(t2),
+                       (int)LOWORD(o1), lr2[0], lr2[1], (int)LOWORD(o2));
+            }
+
+            {
+                INT dx[5], dx2[5];
+                for (int i = 0; i < 5; i++) {
+                    GetCharWidth32W(dc, L"Hello"[i], L"Hello"[i], &dx[i]);
+                    dx2[i] = dx[i] + 2;
+                }
+                int bg[2], bg2[2], nodx[2], clip[2], dxclip[2], clipop[2];
+                SetBkMode(dc, OPAQUE);
+                SetBkColor(dc, RGB(255, 255, 255));
+                fill1486(0x808080);
+                ExtTextOutW(dc, 8, 8, 0, NULL, L"Hello", 5, dx);
+                lr1486(0, 0, MW, MH, 0x808080, bg, NULL);
+                fill1486(0x808080);
+                ExtTextOutW(dc, 8, 8, 0, NULL, L"Hello", 5, dx2);
+                lr1486(0, 0, MW, MH, 0x808080, bg2, NULL);
+                fill1486(0x808080);
+                ExtTextOutW(dc, 8, 8, 0, NULL, L"Hello", 5, NULL);
+                lr1486(0, 0, MW, MH, 0x808080, nodx, NULL);
+                RECT rc = {8, 8, 8 + eh.cx, 8 + H};
+                fill1486(0x808080);
+                ExtTextOutW(dc, 8, 8, ETO_CLIPPED | ETO_OPAQUE, &rc, L"Hello", 5, NULL);
+                lr1486(0, 0, MW, MH, 0x808080, clipop, NULL);
+                SetBkMode(dc, TRANSPARENT);
+                fill1486(0xFFFFFF);
+                ExtTextOutW(dc, 8, 8, ETO_CLIPPED, &rc, L"Hello", 5, NULL);
+                lr1486(0, 0, MW, MH, 0xFFFFFF, clip, NULL);
+                fill1486(0xFFFFFF);
+                ExtTextOutW(dc, 8, 8, ETO_CLIPPED, &rc, L"Hello", 5, dx);
+                lr1486(0, 0, MW, MH, 0xFFFFFF, dxclip, NULL);
+                printf("%s dx bg %d %d bg2 %d %d nodx %d %d clip %d dxclip %d clipop %d %d", head, bg[0], bg[1], bg2[0], bg2[1], nodx[0], nodx[1],
+                       clip[1], dxclip[1], clipop[0], clipop[1]);
+                /* The white background alone (not the ink) with lpDx the
+                 * widths 2 more, 2 less, the last 20 more. */
+                INT dxs[3][5];
+                for (int i = 0; i < 5; i++) {
+                    dxs[0][i] = dx[i] + 2;
+                    dxs[1][i] = dx[i] - 2;
+                    dxs[2][i] = dx[i] + (i == 4 ? 20 : 0);
+                }
+                SetBkMode(dc, OPAQUE);
+                for (int k = 0; k < 3; k++) {
+                    fill1486(0x808080);
+                    ExtTextOutW(dc, 8, 8, 0, NULL, L"Hello", 5, dxs[k]);
+                    GdiFlush();
+                    int l = -1, r = -1;
+                    for (int y = 0; y < MH; y++)
+                        for (int x = 0; x < MW; x++)
+                            if ((bits[y * DW + x] & 0xFFFFFF) == 0xFFFFFF) {
+                                if (l < 0 || x < l) l = x;
+                                if (x + 1 > r) r = x + 1;
+                            }
+                    printf(" bg%d %d %d", k + 2, l, r);
+                }
+                SetBkMode(dc, TRANSPARENT);
+                printf("\n");
+            }
+
+            static const struct { const char *name; const wchar_t *cls; DWORD style; int w, h; } CTLS[] = {
+                {"button", L"BUTTON", BS_PUSHBUTTON, 100, 24}, {"button", L"BUTTON", BS_PUSHBUTTON, 101, 24},
+                {"static-center", L"STATIC", SS_CENTER, 100, 20}, {"static-center", L"STATIC", SS_CENTER, 101, 20},
+                {"static-right", L"STATIC", SS_RIGHT, 100, 20},
+            };
+            for (int k = 0; k < (int)(sizeof CTLS / sizeof CTLS[0]); k++) {
+                HWND w = CreateWindowExW(0, CTLS[k].cls, L"Hello", WS_CHILD | CTLS[k].style, 0, 0, CTLS[k].w, CTLS[k].h, parent, NULL, wc.hInstance, NULL);
+                SendMessageW(w, WM_SETFONT, (WPARAM)f, FALSE);
+                fill1486(0xFFFFFF);
+                int saved = SaveDC(dc);
+                SendMessageW(w, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT | PRF_ERASEBKGND);
+                RestoreDC(dc, saved);
+                GdiFlush();
+                /* black ink only, inside 3 of the edges */
+                int l = -1, r = -1, t = -1;
+                for (int y = 3; y < CTLS[k].h - 3; y++)
+                    for (int x = 3; x < CTLS[k].w - 3; x++)
+                        if ((bits[y * DW + x] & 0xFFFFFF) == 0) {
+                            if (l < 0 || x < l) l = x;
+                            if (x + 1 > r) r = x + 1;
+                            if (t < 0) t = y;
+                        }
+                printf("%s ctl %s %d o %d t %d r %d\n", head, CTLS[k].name, CTLS[k].w, l < 0 ? -999 : l - refh, t, r);
+                DestroyWindow(w);
+            }
+            SelectObject(dc, old);
+            DeleteObject(f);
+        }
+    }
+    DestroyWindow(parent);
 }

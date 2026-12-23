@@ -57,6 +57,8 @@ mod stretch_tests;
 #[cfg(test)]
 mod italic_tests;
 #[cfg(test)]
+mod overhang_tests;
+#[cfg(test)]
 mod mixed_scaled_tests;
 #[cfg(test)]
 mod truetype_scaled_tests;
@@ -571,6 +573,11 @@ impl DeviceFont {
     /// (`FontFace::overhang`), 0 for any other face.
     pub fn overhang_pixels(&self) -> i32 {
         if self.font.raster() { self.face.overhang() } else { 0 }
+    }
+
+    /// The italic shear's part of `overhang_pixels` (`FontFace::shear_overhang`).
+    pub fn shear_pixels(&self) -> i32 {
+        if self.font.raster() { self.face.shear_overhang() } else { 0 }
     }
 
     /// tmOverhang in logical units (#1476).

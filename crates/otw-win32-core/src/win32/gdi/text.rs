@@ -56,11 +56,16 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
     // (OPAQUE fills the cell with ETO_OPAQUE's rectangle too; an empty
     // run has none. One wider on a mirrored or flipping DC, as Windows:
     // #828, #1360; tmOverhang wider, past the right end of the extent
-    // TA_RIGHT puts at the anchor: hfont1255.c round ita1476, #1476.)
+    // TA_RIGHT puts at the anchor: hfont1255.c round ita1476, #1476; with
+    // lpDx `dx_reach`'s: round ovh1486, #1486.)
     if ctx.attrs.bk_mode == 2 && width > 0 {
-        let overhang = if dx.is_none() { ctx.raster.overhang_pixels() } else { 0 };
+        let (overhang, shear) = (ctx.raster.overhang_pixels(), ctx.raster.shear_pixels());
+        let reach = match dx {
+            Some(steps) => dx_reach(&steps[..steps.len().min(text.len())], text.last().map_or(0, |b| face.advance(*b)), cell.unwrap_or(width), (overhang, shear)),
+            None => cell.unwrap_or(width) + overhang,
+        };
         target.fill_rect(
-            Rect::new(x, y, x + cell.unwrap_or(width) + overhang + mirror::opaque_extra(&ctx.attrs), y + face.height),
+            Rect::new(x, y, x + reach + mirror::opaque_extra(&ctx.attrs), y + face.height),
             &Fill::Solid(ctx.bk_color()),
             gfx::R2_COPYPEN,
             (0, 0),
@@ -86,6 +91,23 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
         }
     }
     width
+}
+
+/// How far right of its start a raster run drawn with lpDx (`steps`, in
+/// pixels) fills its OPAQUE background: its cell (`cell`, the steps'
+/// sum where lpDx alone places it) or the last glyph (`last`: its
+/// advance) from its place to the shear's reach (`shear`) where that is
+/// further; then the emboldening's column (`overhang` less `shear`).
+/// Measured: hfont1255.c round ovh1486, #1486: MS Sans Serif 13 italic's
+/// "Hello" with lpDx its widths 2 more, 34, is 38 (the 'o' placed at 26,
+/// 6 wide, sheared 6), 2 less, 14, is 22, the last 20 more, 44, is 44;
+/// bold's 40, 22 and 50. Windows does the same for an upright regular
+/// face (2 less: 16, not 14), which keeps its cell here (#1486's guard;
+/// followed up in #1495).
+pub fn dx_reach(steps: &[i32], last: i32, cell: i32, (overhang, shear): (i32, i32)) -> i32 {
+    let placed = steps.iter().rev().skip(1).sum::<i32>() + last + shear;
+    let reach = if overhang > 0 && !steps.is_empty() { cell.max(placed) } else { cell };
+    reach + overhang - shear
 }
 
 /// The device box (from the DC's origin) an OPAQUE background fills
@@ -542,7 +564,11 @@ pub fn draw_text_wide(
                 } else {
                     [current.as_slice(), &[SPACE], word].concat()
                 };
-                if font.width(ctx, &candidate) > max_width && !current.is_empty() {
+                // (A raster font's line fits with its tmOverhang: MS Sans
+                // Serif 13 bold's "Hello World", 66, breaks in 66 and not
+                // in 67; italic, 55, not in 61. hfont1255.c round
+                // ovh1486, #1486.)
+                if font.width(ctx, &candidate) + font.overhang() > max_width && !current.is_empty() {
                     lines.push((std::mem::take(&mut current), None));
                     current = word.to_vec();
                 } else {
@@ -579,7 +605,14 @@ pub fn draw_text_wide(
             y = rect.bottom - line_height;
         }
     }
+    // DT_CENTER and DT_RIGHT place a raster font's line by its extent
+    // and tmOverhang, as DT_CALCRECT measures it (MS Sans Serif 13 bold's
+    // "Hello", 29, ends 30 left of the right; centred in 201 it starts 85
+    // in, as a bold label in a button 101 wide: hfont1255.c round ovh1486,
+    // #1486).
+    let overhang = font.overhang();
     let x_of = |width: i32| {
+        let width = width + overhang;
         if format & DT_CENTER != 0 {
             rect.left + (rect.width() - width) / 2
         } else if format & DT_RIGHT != 0 {

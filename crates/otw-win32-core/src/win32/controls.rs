@@ -585,6 +585,9 @@ mod unicode_tests;
 mod button_tests;
 
 #[cfg(test)]
+mod overhang_label_tests;
+
+#[cfg(test)]
 mod message_box_tests;
 
 #[cfg(test)]
