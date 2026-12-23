@@ -14,7 +14,9 @@
 //! for every interface of it (not the proxy unmarshalled: `unk-is-p=0`),
 //! and E_NOINTERFACE for an interface the object lacks or that has no
 //! marshaller (`psreg`). Of an apartment whose thread has ended, a call and
-//! a QueryInterface fail with RPC_E_SERVER_DIED_DNE and Release answers 0.
+//! a QueryInterface fail with RPC_E_SERVER_DIED_DNE and Release answers 0;
+//! of the multithreaded apartment once no thread is in it, with
+//! RPC_E_DISCONNECTED (#1669).
 //!
 //! Each proxy is one pointer of OTW's memory: its vtable's entries are the
 //! subsystem's entry points `OleProxy_0`... (one per vtable slot), shared
@@ -32,7 +34,7 @@ use crate::platform::prelude::*;
 
 use std::collections::BTreeMap;
 
-use super::apartment::{self, Ended, RPC_E_SERVER_DIED_DNE};
+use super::apartment::{self, Ended, RPC_E_DISCONNECTED};
 use super::proxyargs::{self, Hop};
 use super::psreg::{self, IID_IUNKNOWN};
 use super::typeinfo::{read_ptr, write_ptr};
@@ -43,7 +45,6 @@ const S_OK: u64 = 0;
 const E_NOINTERFACE: u64 = 0x8000_4002;
 const E_POINTER: u64 = 0x8000_4003;
 const E_OUTOFMEMORY: u64 = 0x8007_000E;
-const RPC_E_DISCONNECTED: u64 = 0x8001_0108;
 
 /// The entry points of a proxy's vtable: `PREFIX` and the slot.
 pub const PREFIX: &str = "OleProxy_";
@@ -384,9 +385,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     proxyargs::finish(ctx, memory, prepared, value & 0xFFFF_FFFF, hop);
                     value
                 }
-                Ended::Died => {
+                ended @ (Ended::Died | Ended::Disconnected) => {
                     proxyargs::discard(ctx, memory, prepared);
-                    RPC_E_SERVER_DIED_DNE
+                    ended.failure()
                 }
                 Ended::Again => {
                     ctx.shared.borrow_mut().ext.get_mut::<Proxies>().pending.push(Pending { thread: me, this, slot, original, prepared });
@@ -441,9 +442,9 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, proxy: Proxy
     let function = method(memory, proxy.real, 0);
     let hr = match apartment::call_in(ctx, memory, proxy.owner, function, &[proxy.real, riid, out], &[]) {
         Ended::Done(hr) => hr & 0xFFFF_FFFF,
-        Ended::Died => {
+        ended @ (Ended::Died | Ended::Disconnected) => {
             write_ptr(memory, out, 0);
-            return RPC_E_SERVER_DIED_DNE;
+            return ended.failure();
         }
         Ended::Again => {
             ctx.shared.borrow_mut().ext.get_mut::<Proxies>().again = true;

@@ -2292,21 +2292,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(block as u64)
         }
         "CoGetApartmentType" => {
-            let thread = memory.current_thread();
-            let apartment = ctx.shared.borrow().nt.apartments.get(&thread).copied();
-            match apartment {
-                Some(kind) => {
-                    // APTTYPE_STA 0 (APTTYPE_MAINSTA 3 on the first thread), APTTYPE_MTA 1.
-                    let kind = if kind == 0 && crate::win32::sync::is_main_thread(ctx, thread) { 3 } else { kind };
-                    let _ = memory.write_u32(p(0), kind);
-                    let _ = memory.write_u32(p(1), 0);
-                    ok(0)
-                }
-                None => {
-                    let _ = memory.write_u32(p(0), u32::MAX);
-                    ok(0x8004_01F0) // CO_E_NOTINITIALIZED
-                }
-            }
+            // (The type and qualifier: `nt6::apartment`'s, #1669.)
+            let (kind, qualifier, hr) = match crate::win32::nt6::apartment::apartment_type(ctx, memory.current_thread()) {
+                Some((kind, qualifier)) => (kind, qualifier, 0),
+                None => (u32::MAX, 0, 0x8004_01F0), // CO_E_NOTINITIALIZED
+            };
+            let _ = memory.write_u32(p(0), kind);
+            let _ = memory.write_u32(p(1), qualifier);
+            ok(hr)
         }
         // ── Security: descriptors are accepted, nothing is enforced ──
         "InitializeAcl" => {

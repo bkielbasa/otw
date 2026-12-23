@@ -110,13 +110,14 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 /// The calling thread's apartment: its own thread ID for a
 /// single-threaded one, [`MTA`] for the multithreaded one (joined, or
-/// implicitly once another thread made it); None outside any.
+/// implicitly while a thread of the program is in it, or one of OTW's own
+/// threads of it, #1669); None outside any.
 pub(crate) fn apartment(ctx: &ApiContext, thread: u32) -> Option<u32> {
-    let shared = ctx.shared.borrow();
-    match shared.nt.apartments.get(&thread) {
+    let joined = ctx.shared.borrow().nt.apartments.get(&thread).copied();
+    match joined {
         Some(0) => Some(thread),
         Some(_) => Some(MTA),
-        None => shared.nt.apartments.values().any(|&kind| kind == 1).then_some(MTA),
+        None => (super::apartment::is_worker(ctx, thread) || super::apartment::mta_alive(ctx)).then_some(MTA),
     }
 }
 

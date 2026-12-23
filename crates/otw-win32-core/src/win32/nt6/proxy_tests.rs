@@ -68,21 +68,16 @@ fn windows(prefix: &str, keep: &[&str]) -> String {
 fn a_call_through_a_proxy_runs_in_the_objects_apartment() {
     for (label, owner_sta, caller_sta) in [("sta-sta", true, true), ("sta-mta", true, false), ("mta-sta", false, true), ("mta-mta", false, false)] {
         let mut w = World::new(8);
+        w.with_mta_workers();
         let (object, hr, p) = handed_over(&mut w, owner_sta, caller_sta, "persist", 3);
         assert_eq!(format!("x {label} unmarshal hr={hr:08x} p={}", relation(&w, p, object, 0)), windows(&format!("x {label} unmarshal"), &["hr", "p"]), "{label}");
-        // IPersist::GetClassID through it: on the owner's thread, but in
-        // the multithreaded apartment on the caller's (#1669: Windows runs
-        // it on a thread of its own there).
+        // IPersist::GetClassID through it: on the owner's thread, but from
+        // an STA into the multithreaded apartment on a thread of the MTA's
+        // own (#1669).
         // (The object itself in its own apartment: called directly.)
         let hr = if p == object { crate::win32::nt6::typeinfo::call_method(&mut w, p, 3, &[OUT2]).unwrap() } else { method(&mut w, p, 3, &[OUT2]) };
         let ran = who(w.ran_on(object));
-        let expected = windows(&format!("x {label} call"), &["hr", "ran"]);
-        if label == "mta-sta" {
-            assert_eq!((hr, ran), (0, "caller"), "{label}");
-            assert!(expected.contains("ran=other"));
-        } else {
-            assert_eq!(format!("x {label} call hr={hr:08x} ran={ran}"), expected, "{label}");
-        }
+        assert_eq!(format!("x {label} call hr={hr:08x} ran={ran}"), windows(&format!("x {label} call"), &["hr", "ran"]), "{label}");
     }
 }
 
@@ -90,8 +85,9 @@ fn a_call_through_a_proxy_runs_in_the_objects_apartment() {
 fn a_proxy_counts_its_own_references_and_answers_query_interface_as_on_windows() {
     for (label, owner_sta, caller_sta) in [("sta-sta", true, true), ("sta-mta", true, false), ("mta-sta", false, true)] {
         let mut w = World::new(8);
+        w.with_mta_workers();
         let (object, _, p) = handed_over(&mut w, owner_sta, caller_sta, "persist", 3);
-        let counts = [method(&mut w, p, 1, &[]), method(&mut w, p, 1, &[]), method(&mut w, p, 2, &[]), method(&mut w, p, 2, &[])];
+        let counts =[method(&mut w, p, 1, &[]), method(&mut w, p, 1, &[]), method(&mut w, p, 2, &[]), method(&mut w, p, 2, &[])];
         assert_eq!(
             format!("x {label} counts addref={},{} release={},{}", counts[0], counts[1], counts[2], counts[3]),
             windows(&format!("x {label} counts"), &["addref", "release"])
@@ -121,16 +117,17 @@ fn a_proxy_counts_its_own_references_and_answers_query_interface_as_on_windows()
             World::windows(&format!("x {label} identity"))
         );
         // IDispatch's methods through the proxy (on the owner's thread in
-        // a single-threaded apartment).
+        // a single-threaded apartment, on a thread of the MTA's own from an
+        // STA into it).
         let count = method(&mut w, dispatch, 3, &[OUT2]);
         let count_ran = who(w.ran_on(object));
         let ids = method(&mut w, dispatch, 5, &[0x100, 0x200, 1, 0, OUT2]);
+        let ids_ran = who(w.ran_on(object));
         let id = w.memory.read_u32(OUT2 as u32).unwrap();
         let invoke = method(&mut w, dispatch, 6, &[7, 0x100, 0, 1, 0, 0, 0, 0]);
+        let invoke_ran = who(w.ran_on(object));
         let expected = windows(&format!("x {label} dispatch"), &["hr", "id", "ran"]);
-        if owner_sta {
-            assert_eq!(format!("x {label} dispatch count hr={count:08x} ran={count_ran} ids hr={ids:08x} id={id} ran=owner invoke hr={invoke:08x} ran=owner"), expected);
-        }
+        assert_eq!(format!("x {label} dispatch count hr={count:08x} ran={count_ran} ids hr={ids:08x} id={id} ran={ids_ran} invoke hr={invoke:08x} ran={invoke_ran}"), expected);
         for interface in [unknown, again, dispatch, of_dispatch] {
             method(&mut w, interface, 2, &[]);
         }

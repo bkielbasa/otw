@@ -36,7 +36,24 @@
  *   sec     (#1670) the proxy manager's interfaces on a proxy:
  *           CoSetProxyBlanket, CoQueryProxyBlanket, CoCopyProxy,
  *           IClientSecurity, IMultiQI, IRpcOptions, ICallFactory, IMarshal,
- *           IProxyManager, and the same on an object that is no proxy.
+ *           IProxyManager, and the same on an object that is no proxy;
+ *   mta     (#1669) which thread a call into the multithreaded apartment
+ *           runs on (vs the caller, the object's thread, a thread that
+ *           joined the MTA, the call before), what the callee sees there
+ *           (CoGetApartmentType, CoGetCallerTID, CoGetCurrentProcess,
+ *           CoGetContextToken) from an STA, the MTA and a thread in no
+ *           apartment (the implicit MTA), and for an STA object the same;
+ *           two STA callers at once; what an STA caller waiting for the MTA
+ *           carries out (sent and posted messages, a call back into it); a
+ *           call when the MTA has ended;
+ *   cbk     (#1674) IContextCallback::ContextCallback of another
+ *           apartment's context (STA and MTA, from STA, MTA and no
+ *           apartment): which thread the callback runs on and what it
+ *           sees, its ComCallData, the IIDs and methods taken, its HRESULT;
+ *           an STA that does not pump; one that ends (CoUninitialize) with
+ *           a callback or a call pending; one that ended; the context's
+ *           IComThreadingInfo called from another thread; what a thread
+ *           is in after CoUninitialize; a GIT entry of an STA that ended.
  *
  *   cl /nologo /W3 /MT com1622.c
  *   com1622.exe > com1622.txt
@@ -46,6 +63,7 @@
 #include <windows.h>
 #include <objbase.h>
 #include <ole2.h>
+#include <ctxtcall.h>
 #include <oleauto.h>
 #include <stdio.h>
 #include <string.h>
@@ -230,6 +248,7 @@ typedef struct Apt {
     DWORD delay;
     int peek;
     int leave; /* end at once after the job */
+    int nopump; /* after the delay, end without looking for messages */
     Obj *obj;
     IStream *stream;
     HRESULT hr;
@@ -270,7 +289,8 @@ static DWORD WINAPI apt_main(void *p) {
     SetEvent(a->ready);
     if (!a->leave) {
         if (a->delay) Sleep(a->delay);
-        if (a->kind == COINIT_APARTMENTTHREADED) pump_until_quit(a);
+        if (a->nopump) {
+        } else if (a->kind == COINIT_APARTMENTTHREADED) pump_until_quit(a);
         else WaitForSingleObject(a->quit, INFINITE);
     }
     CoUninitialize();
@@ -303,12 +323,14 @@ typedef struct Run {
     void (*fn)(void *);
     void *arg;
 } Run;
+/* A Run's kind for a thread that joins no apartment (#1669). */
+#define NOINIT 0xFFFFFFFFu
 static DWORD WINAPI run_main(void *p) {
     Run *r = (Run *)p;
-    CoInitializeEx(NULL, r->kind);
+    if (r->kind != NOINIT) CoInitializeEx(NULL, r->kind);
     caller_tid = GetCurrentThreadId();
     r->fn(r->arg);
-    CoUninitialize();
+    if (r->kind != NOINIT) CoUninitialize();
     return 0;
 }
 static void run_in(DWORD kind, void (*fn)(void *), void *arg, DWORD ms) {
@@ -487,6 +509,7 @@ static void wait_round(void) {
 
 /* ---------------------------------------------------------------- pump */
 
+static const char *pump_tag = "pump";
 static HWND caller_hwnd;
 static int got_sent, got_posted, got_preposted;
 static LRESULT sent_result;
@@ -546,7 +569,7 @@ static void pump_body(void *arg) {
     caller_hwnd = CreateWindowW(L"Pump1622", L"", 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL);
     hr = CoGetInterfaceAndReleaseStream(a->stream, &IID_IPersist, &p);
     if (!p) {
-        printf("pump %s unmarshal hr=%08lx\n", apt_name(t), (unsigned long)hr);
+        printf("%s %s unmarshal hr=%08lx\n", pump_tag, apt_name(t), (unsigned long)hr);
         return;
     }
     got_sent = got_posted = got_preposted = 0;
@@ -555,7 +578,7 @@ static void pump_body(void *arg) {
     a->obj->hook = hook_send;
     PostMessageW(caller_hwnd, WM_APP + 3, 0, 0);
     hr = IPersist_GetClassID((IPersist *)p, &c);
-    printf("pump %s messages hr=%08lx sent=%d sent-ok=%d sent-result=%lx posted=%d preposted=%d", apt_name(t), (unsigned long)hr, got_sent, sent_ok,
+    printf("%s %s messages hr=%08lx sent=%d sent-ok=%d sent-result=%lx posted=%d preposted=%d", pump_tag, apt_name(t), (unsigned long)hr, got_sent, sent_ok,
            (unsigned long)sent_result, got_posted, got_preposted);
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
     printf(" posted-later=%d preposted-later=%d\n", got_posted, got_preposted);
@@ -566,7 +589,7 @@ static void pump_body(void *arg) {
     a->obj->hook = hook_callback;
     cb_hr = E_FAIL;
     hr = IPersist_GetClassID((IPersist *)p, &c);
-    printf("pump %s callback hr=%08lx unmarshal=%08lx ran=%s apt=%s refs=%ld\n", apt_name(t), (unsigned long)hr, (unsigned long)cb_hr, who(cb_obj->ran_on),
+    printf("%s %s callback hr=%08lx unmarshal=%08lx ran=%s apt=%s refs=%ld\n", pump_tag, apt_name(t), (unsigned long)hr, (unsigned long)cb_hr, who(cb_obj->ran_on),
            apt_name(cb_obj->ran_apt), cb_obj->refs);
     a->obj->hook = NULL;
     IUnknown_Release((IUnknown *)p);
@@ -1742,8 +1765,408 @@ static void sec_round(void) {
     sec_case("mta-sta", COINIT_MULTITHREADED, COINIT_APARTMENTTHREADED);
 }
 
+/* ------------------------------------------------------- mta (#1669) */
+
+typedef struct Seen {
+    DWORD tid;
+    int apt, q;
+    HRESULT chr;
+    DWORD ctid;
+    DWORD proc;
+    ULONG_PTR token;
+} Seen;
+static Seen seen;
+static DWORD joined_tid;
+static ULONG_PTR mta_token, owner_token;
+static const char *mta_label;
+
+static void see(Seen *s) {
+    APTTYPE t = (APTTYPE)-1;
+    APTTYPEQUALIFIER q = (APTTYPEQUALIFIER)-1;
+    ULONG_PTR tok = 0;
+    s->tid = GetCurrentThreadId();
+    s->apt = SUCCEEDED(CoGetApartmentType(&t, &q)) ? (int)t : -1;
+    s->q = (int)q;
+    s->ctid = 0xAAAA;
+    s->chr = CoGetCallerTID(&s->ctid);
+    s->proc = CoGetCurrentProcess();
+    s->token = SUCCEEDED(CoGetContextToken(&tok)) ? tok : 0;
+}
+static void hook_see(Obj *o) { see(&seen); }
+
+static const char *who2(DWORD tid) {
+    if (tid == 0xAAAA) return "untouched";
+    if (tid && tid == joined_tid) return "joined";
+    return who(tid);
+}
+static const char *token_name(ULONG_PTR tok, const Seen *me) {
+    if (!tok) return "none";
+    if (tok == me->token) return "caller";
+    if (tok == owner_token) return "owner";
+    if (tok == mta_token) return "mta";
+    return "other";
+}
+/* What the callee saw (`seen`), against the caller (`me`). */
+static void print_seen(HRESULT hr, const Seen *me) {
+    printf(" hr=%08lx ran=%s apt=%s q=%d callertid hr=%08lx tid=%s proc=%s token=%s", (unsigned long)hr, who2(seen.tid), apt_name(seen.apt), seen.q,
+           (unsigned long)seen.chr, who2(seen.ctid), seen.proc == me->proc ? "same" : "other", token_name(seen.token, me));
+}
+
+static void job_mta_token(Apt *a) { CoGetContextToken(&mta_token); }
+static void job_token_marshal(Apt *a) {
+    job_marshal_persist(a);
+    CoGetContextToken(&owner_token);
+}
+
+static void mta_call_body(void *arg) {
+    Apt *a = (Apt *)arg;
+    void *p = (void *)(ULONG_PTR)0xAAAA;
+    CLSID c;
+    Seen me, first;
+    HRESULT hr;
+    see(&me);
+    hr = CoGetInterfaceAndReleaseStream(a->stream, &IID_IPersist, &p);
+    printf("mta %s unmarshal hr=%08lx p=%s caller apt=%s q=%d\n", mta_label, (unsigned long)hr, rel(p, a->obj, NULL), apt_name(me.apt), me.q);
+    if (FAILED(hr) || !p) return;
+    a->obj->hook = hook_see;
+    memset(&seen, 0, sizeof seen);
+    hr = IPersist_GetClassID((IPersist *)p, &c);
+    first = seen;
+    printf("mta %s call", mta_label);
+    print_seen(hr, &me);
+    memset(&seen, 0, sizeof seen);
+    hr = IPersist_GetClassID((IPersist *)p, &c);
+    printf(" again hr=%08lx same-thread=%d\n", (unsigned long)hr, seen.tid == first.tid);
+    a->obj->hook = NULL;
+    IUnknown_Release((IUnknown *)p);
+}
+
+static void mta_case(const char *label, DWORD owner_kind, DWORD caller_kind) {
+    Apt a, j;
+    memset(&a, 0, sizeof a);
+    memset(&j, 0, sizeof j);
+    apt_start(&j, COINIT_MULTITHREADED, job_mta_token);
+    joined_tid = j.tid;
+    apt_start(&a, owner_kind, job_token_marshal);
+    mta_label = label;
+    run_in(caller_kind, mta_call_body, &a, 20000);
+    apt_stop(&a);
+    apt_stop(&j);
+    joined_tid = 0;
+}
+
+static LONG conc_in, conc_most, conc_n;
+static DWORD conc_tid[2];
+static IStream *conc_stream2;
+static void hook_slow(Obj *o) {
+    LONG n = InterlockedIncrement(&conc_in);
+    LONG i = InterlockedIncrement(&conc_n) - 1;
+    if (i < 2) conc_tid[i] = GetCurrentThreadId();
+    if (n > conc_most) conc_most = n;
+    Sleep(400);
+    InterlockedDecrement(&conc_in);
+}
+static DWORD WINAPI conc_main(void *p) {
+    void *q = NULL;
+    CLSID c;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (SUCCEEDED(CoGetInterfaceAndReleaseStream((IStream *)p, &IID_IPersist, &q)) && q) {
+        IPersist_GetClassID((IPersist *)q, &c);
+        IUnknown_Release((IUnknown *)q);
+    }
+    CoUninitialize();
+    return 0;
+}
+static void job_two_streams(Apt *a) {
+    job_marshal_persist(a);
+    CoMarshalInterThreadInterfaceInStream(&IID_IPersist, (IUnknown *)&a->obj->persist, &conc_stream2);
+}
+static void mta_concurrent(void) {
+    Apt a;
+    HANDLE t[2];
+    memset(&a, 0, sizeof a);
+    apt_start(&a, COINIT_MULTITHREADED, job_two_streams);
+    a.obj->hook = hook_slow;
+    conc_in = conc_most = conc_n = 0;
+    conc_tid[0] = conc_tid[1] = 0;
+    t[0] = CreateThread(NULL, 0, conc_main, a.stream, 0, NULL);
+    t[1] = CreateThread(NULL, 0, conc_main, conc_stream2, 0, NULL);
+    WaitForMultipleObjects(2, t, TRUE, 20000);
+    printf("mta concurrent calls=%ld most=%ld distinct=%d owner=%d\n", conc_n, conc_most, conc_tid[0] != conc_tid[1], conc_tid[0] == a.tid || conc_tid[1] == a.tid);
+    CloseHandle(t[0]);
+    CloseHandle(t[1]);
+    a.obj->hook = NULL;
+    apt_stop(&a);
+}
+
+static void mta_noapt(void *arg) {
+    APTTYPE t = (APTTYPE)-1;
+    APTTYPEQUALIFIER q = (APTTYPEQUALIFIER)-1;
+    ULONG_PTR tok = 0;
+    HRESULT hr = CoGetApartmentType(&t, &q);
+    HRESULT h2 = CoGetContextToken(&tok);
+    printf("%s apt hr=%08lx t=%d q=%d token hr=%08lx\n", (const char *)arg, (unsigned long)hr, (int)t, (int)q, (unsigned long)h2);
+}
+
+static void mta_dead_before(void *arg) {
+    Apt *a = (Apt *)arg;
+    void *p = (void *)(ULONG_PTR)0xAAAA;
+    CLSID c;
+    HRESULT hr = CoGetInterfaceAndReleaseStream(a->stream, &IID_IPersist, &p);
+    printf("mta dead gone-before unmarshal hr=%08lx p=%s", (unsigned long)hr, rel(p, a->obj, NULL));
+    if (SUCCEEDED(hr) && p && p != (void *)(ULONG_PTR)0xAAAA) {
+        hr = IPersist_GetClassID((IPersist *)p, &c);
+        printf(" call hr=%08lx", (unsigned long)hr);
+        printf(" release=%lu", IUnknown_Release((IUnknown *)p));
+    }
+    printf("\n");
+}
+
+static void mta_dead_after(void *arg) {
+    Apt *a = (Apt *)arg;
+    void *p = NULL;
+    CLSID c;
+    HRESULT hr = CoGetInterfaceAndReleaseStream(a->stream, &IID_IPersist, &p);
+    printf("mta dead gone-after unmarshal hr=%08lx p=%s", (unsigned long)hr, rel(p, a->obj, NULL));
+    if (!p) {
+        printf("\n");
+        return;
+    }
+    a->obj->ran_on = 0;
+    hr = IPersist_GetClassID((IPersist *)p, &c);
+    printf(" alive-call hr=%08lx ran=%s", (unsigned long)hr, who(a->obj->ran_on));
+    apt_stop(a);
+    printf(" refs-at-end=%ld", a->obj->refs);
+    hr = IPersist_GetClassID((IPersist *)p, &c);
+    printf(" call hr=%08lx", (unsigned long)hr);
+    {
+        void *q = NULL;
+        hr = IUnknown_QueryInterface((IUnknown *)p, &IID_IDispatch, &q);
+        printf(" qi hr=%08lx", (unsigned long)hr);
+        if (q) IUnknown_Release((IUnknown *)q);
+    }
+    printf(" release=%lu\n", IUnknown_Release((IUnknown *)p));
+}
+
+static void mta_round(void) {
+    Apt a;
+    mta_case("mta-sta", COINIT_MULTITHREADED, COINIT_APARTMENTTHREADED);
+    mta_case("mta-mta", COINIT_MULTITHREADED, COINIT_MULTITHREADED);
+    mta_case("mta-implicit", COINIT_MULTITHREADED, NOINIT);
+    mta_case("sta-sta", COINIT_APARTMENTTHREADED, COINIT_APARTMENTTHREADED);
+    mta_case("sta-mta", COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED);
+    mta_case("sta-implicit", COINIT_APARTMENTTHREADED, NOINIT);
+    mta_concurrent();
+    memset(&a, 0, sizeof a);
+    apt_start(&a, COINIT_MULTITHREADED, job_marshal_persist);
+    pump_tag = "mta pump";
+    run_in(COINIT_APARTMENTTHREADED, pump_body, &a, 20000);
+    pump_tag = "pump";
+    run_in(NOINIT, mta_noapt, "mta implicit-alive", 10000);
+    apt_stop(&a);
+    run_in(NOINIT, mta_noapt, "mta implicit-gone", 10000);
+    memset(&a, 0, sizeof a);
+    a.leave = 1;
+    apt_start(&a, COINIT_MULTITHREADED, job_marshal_persist);
+    WaitForSingleObject(a.thread, 10000);
+    printf("mta dead gone-before refs=%ld\n", a.obj->refs);
+    run_in(COINIT_APARTMENTTHREADED, mta_dead_before, &a, 10000);
+    CloseHandle(a.thread);
+    memset(&a, 0, sizeof a);
+    apt_start(&a, COINIT_MULTITHREADED, job_marshal_persist);
+    run_in(COINIT_APARTMENTTHREADED, mta_dead_after, &a, 20000);
+}
+
+/* ------------------------------------------------------- cbk (#1674) */
+
+static const GUID IID_INoReentrancy_ = {0x0A299774, 0x3E4E, 0xFC42, {0x1D, 0x9D, 0x72, 0xCE, 0xE1, 0x05, 0xCA, 0x57}};
+static IContextCallback *ctx_cb;
+static ComCallData *cb_param_seen;
+static ComCallData cb_param_copy;
+static HRESULT cb_ret;
+static const char *cbk_label;
+
+static HRESULT __stdcall cb_fn(ComCallData *d) {
+    see(&seen);
+    cb_param_seen = d;
+    if (d) cb_param_copy = *d;
+    return cb_ret;
+}
+
+static void job_context(Apt *a) {
+    ctx_cb = NULL;
+    CoGetObjectContext(&IID_IContextCallback, (void **)&ctx_cb);
+    CoGetContextToken(&owner_token);
+    job_marshal_persist(a);
+}
+
+static void cbk_call(const char *iname, const GUID *iid, ULONG method, HRESULT ret) {
+    ComCallData d;
+    Seen me;
+    HRESULT hr;
+    DWORD t0, t1;
+    see(&me);
+    memset(&seen, 0, sizeof seen);
+    memset(&cb_param_copy, 0, sizeof cb_param_copy);
+    cb_param_seen = NULL;
+    d.dwDispid = 0x1622;
+    d.dwReserved = 0x2216;
+    d.pUserDefined = &d;
+    cb_ret = ret;
+    t0 = GetTickCount();
+    hr = IContextCallback_ContextCallback(ctx_cb, cb_fn, &d, iid, method, NULL);
+    t1 = GetTickCount();
+    printf("cbk %s %s/%lu ret=%08lx", cbk_label, iname, method, (unsigned long)ret);
+    print_seen(hr, &me);
+    printf(" param=%s fields=%d took=%s\n", cb_param_seen == &d ? "same" : cb_param_seen ? "copy" : "none",
+           cb_param_copy.dwDispid == 0x1622 && cb_param_copy.dwReserved == 0x2216 && cb_param_copy.pUserDefined == &d, t1 - t0 >= 400 ? "long" : "short");
+}
+
+static void cbk_info(void) {
+    IComThreadingInfo *ti = NULL;
+    IUnknown *u = NULL;
+    APTTYPE t = (APTTYPE)-1;
+    THDTYPE th = (THDTYPE)-1;
+    HRESULT hr, h1 = E_FAIL, h2 = E_FAIL, hu;
+    hr = IContextCallback_QueryInterface(ctx_cb, &IID_IComThreadingInfo, (void **)&ti);
+    if (ti) {
+        h1 = IComThreadingInfo_GetCurrentApartmentType(ti, &t);
+        h2 = IComThreadingInfo_GetCurrentThreadType(ti, &th);
+        IComThreadingInfo_Release(ti);
+    }
+    hu = IContextCallback_QueryInterface(ctx_cb, &IID_IUnknown, (void **)&u);
+    printf("cbk %s info qi=%08lx apt hr=%08lx t=%d thread hr=%08lx t=%d unknown hr=%08lx is-token=%d\n", cbk_label, (unsigned long)hr, (unsigned long)h1, (int)t,
+           (unsigned long)h2, (int)th, (unsigned long)hu, (ULONG_PTR)u == owner_token);
+    if (u) IUnknown_Release(u);
+}
+
+static void cbk_full(void *arg) {
+    cbk_call("enumvariant", &IID_IEnumVARIANT, 3, S_OK);
+    cbk_call("enumvariant", &IID_IEnumVARIANT, 3, 0x00041622);
+    cbk_call("enumvariant", &IID_IEnumVARIANT, 3, 0x80041622);
+    cbk_call("noreentrancy", &IID_INoReentrancy_, 5, S_OK);
+    cbk_call("unknown", &IID_IUnknown, 0, S_OK);
+    cbk_call("unknown", &IID_IUnknown, 2, S_OK);
+    cbk_call("unknown", &IID_IUnknown, 5, S_OK);
+    cbk_call("dispatch", &IID_IDispatch, 6, S_OK);
+    cbk_call("custom", &IID_ICustom1622, 3, S_OK);
+    cbk_info();
+}
+static void cbk_one(void *arg) { cbk_call("enumvariant", &IID_IEnumVARIANT, 3, S_OK); }
+static void cbk_one_info(void *arg) {
+    cbk_one(arg);
+    cbk_info();
+}
+
+static void cbk_case(const char *label, DWORD owner_kind, DWORD caller_kind, void (*fn)(void *), DWORD delay, int nopump, int leave) {
+    Apt a, j;
+    memset(&a, 0, sizeof a);
+    memset(&j, 0, sizeof j);
+    apt_start(&j, COINIT_MULTITHREADED, job_mta_token);
+    joined_tid = j.tid;
+    a.delay = delay;
+    a.nopump = nopump;
+    a.leave = leave;
+    apt_start(&a, owner_kind, job_context);
+    if (leave) WaitForSingleObject(a.thread, 10000);
+    cbk_label = label;
+    run_in(caller_kind, fn, &a, 20000);
+    apt_stop(&a);
+    apt_stop(&j);
+    joined_tid = 0;
+    if (ctx_cb) IContextCallback_Release(ctx_cb);
+    ctx_cb = NULL;
+}
+
+/* A call through a proxy into an STA that ends without pumping. */
+static void cbk_pending_call(void *arg) {
+    Apt *a = (Apt *)arg;
+    void *p = NULL;
+    CLSID c;
+    DWORD t0, t1;
+    HRESULT hr = CoGetInterfaceAndReleaseStream(a->stream, &IID_IPersist, &p);
+    printf("cbk %s unmarshal hr=%08lx p=%s", cbk_label, (unsigned long)hr, rel(p, a->obj, NULL));
+    if (p) {
+        a->obj->ran_on = 0;
+        t0 = GetTickCount();
+        hr = IPersist_GetClassID((IPersist *)p, &c);
+        t1 = GetTickCount();
+        printf(" call hr=%08lx ran=%s took=%s", (unsigned long)hr, who(a->obj->ran_on), t1 - t0 >= 400 ? "long" : "short");
+        printf(" refs=%ld release=%lu", a->obj->refs, IUnknown_Release((IUnknown *)p));
+    }
+    printf("\n");
+}
+
+static void cbk_uninit(void *arg) {
+    APTTYPE t = (APTTYPE)-1;
+    APTTYPEQUALIFIER q = (APTTYPEQUALIFIER)-1;
+    ULONG_PTR tok = 0;
+    HRESULT hr, h2, h3;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    CoUninitialize();
+    hr = CoGetApartmentType(&t, &q);
+    h2 = CoGetContextToken(&tok);
+    h3 = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    printf("cbk %s after-uninit apt hr=%08lx t=%d q=%d token hr=%08lx token=%s reinit-mta=%08lx\n", (const char *)arg, (unsigned long)hr, (int)t, (int)q,
+           (unsigned long)h2, tok == 0 ? "none" : tok == mta_token ? "mta" : "other", (unsigned long)h3);
+    if (SUCCEEDED(h3)) CoUninitialize();
+}
+
+static void job_git_only(Apt *a) {
+    IGlobalInterfaceTable *g = git_of();
+    a->obj = obj_new();
+    a->hr = IGlobalInterfaceTable_RegisterInterfaceInGlobal(g, (IUnknown *)&a->obj->persist, &IID_IPersist, &a->cookie);
+    a->refs_after = a->obj->refs;
+    IGlobalInterfaceTable_Release(g);
+}
+
+static void cbk_round(void) {
+    cbk_case("mta-sta", COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, cbk_full, 0, 0, 0);
+    cbk_case("sta-sta", COINIT_APARTMENTTHREADED, COINIT_APARTMENTTHREADED, cbk_one_info, 0, 0, 0);
+    cbk_case("none-sta", COINIT_APARTMENTTHREADED, NOINIT, cbk_one, 0, 0, 0);
+    cbk_case("sta-mta", COINIT_MULTITHREADED, COINIT_APARTMENTTHREADED, cbk_one_info, 0, 0, 0);
+    cbk_case("mta-mta", COINIT_MULTITHREADED, COINIT_MULTITHREADED, cbk_one, 0, 0, 0);
+    cbk_case("implicit-mta", COINIT_MULTITHREADED, NOINIT, cbk_one, 0, 0, 0);
+    cbk_case("late", COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, cbk_one, 1500, 0, 0);
+    cbk_case("ended", COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, cbk_one_info, 0, 0, 1);
+    cbk_case("uninit-callback", COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, cbk_one, 1500, 1, 0);
+    cbk_case("uninit-call", COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, cbk_pending_call, 1500, 1, 0);
+    {
+        Apt j;
+        memset(&j, 0, sizeof j);
+        run_in(NOINIT, cbk_uninit, "no-mta", 10000);
+        apt_start(&j, COINIT_MULTITHREADED, job_mta_token);
+        run_in(NOINIT, cbk_uninit, "with-mta", 10000);
+        apt_stop(&j);
+    }
+    {
+        Apt a;
+        IGlobalInterfaceTable *g;
+        void *p = (void *)(ULONG_PTR)0xAAAA;
+        HRESULT hr, h2;
+        memset(&a, 0, sizeof a);
+        a.leave = 1;
+        apt_start(&a, COINIT_APARTMENTTHREADED, job_git_only);
+        WaitForSingleObject(a.thread, 10000);
+        CloseHandle(a.thread);
+        g = git_of();
+        printf("cbk git register hr=%08lx refs=%ld refs-at-end=%ld", (unsigned long)a.hr, a.refs_after, a.obj->refs);
+        hr = IGlobalInterfaceTable_GetInterfaceFromGlobal(g, a.cookie, &IID_IPersist, &p);
+        printf(" get hr=%08lx p=%s", (unsigned long)hr, rel(p, a.obj, NULL));
+        if (SUCCEEDED(hr) && p && p != (void *)(ULONG_PTR)0xAAAA) {
+            CLSID c;
+            h2 = IPersist_GetClassID((IPersist *)p, &c);
+            printf(" call hr=%08lx", (unsigned long)h2);
+            IUnknown_Release((IUnknown *)p);
+        }
+        hr = IGlobalInterfaceTable_RevokeInterfaceFromGlobal(g, a.cookie);
+        printf(" revoke hr=%08lx refs=%ld\n", (unsigned long)hr, a.obj->refs);
+        IGlobalInterfaceTable_Release(g);
+    }
+}
+
 static DWORD WINAPI watchdog(void *p) {
-    Sleep(240000);
+    Sleep(360000);
     printf("watchdog\n");
     ExitProcess(3);
     return 0;
@@ -1767,6 +2190,8 @@ int main(void) {
     tlb_round();
     arg_round();
     sec_round();
+    mta_round();
+    cbk_round();
     CoUninitialize();
     printf("done\n");
     return 0;

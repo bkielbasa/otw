@@ -13,8 +13,22 @@
 //! neither. A call into an apartment whose thread has ended fails with
 //! RPC_E_SERVER_DIED_DNE.
 //!
-//! A call into the multithreaded apartment runs on one of Windows' own
-//! threads of that apartment; OTW runs it on the caller's thread (#1669).
+//! A call from a single-threaded apartment into the multithreaded one runs
+//! on a thread of COM's own of that apartment (#1669, the `mta` lines):
+//! neither the caller, nor the object's thread, nor another thread that
+//! joined the MTA; the same one for the caller's next call, another for a
+//! second caller's call made while the first is under way. There the
+//! callee is in the MTA (CoGetApartmentType: APTTYPE_MTA, no qualifier),
+//! in its context (CoGetContextToken), and CoGetCallerTID names the
+//! calling STA's thread. The STA caller waits as for another STA (the
+//! messages sent to it and a call back into it carried out, `mta pump`).
+//! OTW's threads of the MTA are guest threads of its own
+//! ([`MTA_WORKER`], made with CreateThread as the thread pool's are), one
+//! more whenever a call comes and none is free. A call from the MTA (or a
+//! thread in no apartment, in the implicit MTA: qualifier
+//! APTTYPEQUALIFIER_IMPLICIT_MTA) into it runs on the caller's thread.
+//! Once no thread of the program is in the MTA, a call into it fails with
+//! RPC_E_DISCONNECTED.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -26,6 +40,7 @@ use std::collections::BTreeMap;
 use crate::win32::{ApiContext, GuestMemory};
 
 pub const RPC_E_SERVER_DIED_DNE: u64 = 0x8001_0012;
+pub const RPC_E_DISCONNECTED: u64 = 0x8001_0108;
 const E_FAIL: u64 = 0x8000_4005;
 
 /// The multithreaded apartment, as `objctx::apartment` names it.
@@ -37,6 +52,13 @@ const CHANNEL_TITLE: &[u8] = b"OLEChannelWnd";
 pub const WM_USER: u32 = 0x0400;
 /// Its window procedure (an entry point of OLE32's).
 pub const CHANNEL_PROC: &str = "OleChannel_WndProc";
+/// The start routine of OTW's threads of the multithreaded apartment.
+pub const MTA_WORKER: &str = "OTW_MtaWorker";
+/// What the MTA's free threads wait on (above every user-mode address).
+const WORKERS_KEY: u32 = 0xFFFC_0000;
+/// How long a free thread of the MTA waits before it looks whether the
+/// MTA is still there.
+const WORKER_NAP: u32 = 1000;
 
 /// A call handed to another apartment's thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +73,9 @@ struct Call {
     taken: bool,
     /// What it returned, once done.
     result: Option<u64>,
+    /// The caller is a single-threaded apartment's thread: the one
+    /// CoGetCallerTID names to the callee.
+    sta_caller: bool,
 }
 
 /// The calls between the process's apartments, and each single-threaded
@@ -60,6 +85,17 @@ pub struct Channel {
     calls: Vec<Call>,
     next: u64,
     windows: BTreeMap<u32, u32>,
+    /// OTW's threads of the multithreaded apartment: whether each is free
+    /// to take a call.
+    workers: BTreeMap<u32, bool>,
+    /// The calls each thread is carrying out for another apartment,
+    /// innermost last: the caller's thread when it is a single-threaded
+    /// apartment's, else 0.
+    serving: BTreeMap<u32, Vec<u32>>,
+    /// CoGetCurrentProcess's number of each thread that asked, and the
+    /// last one given.
+    numbers: BTreeMap<u32, u32>,
+    last_number: u32,
 }
 
 /// How a call into another apartment ended.
@@ -69,25 +105,73 @@ pub enum Ended {
     Done(u64),
     /// The apartment's thread is gone.
     Died,
+    /// The apartment is no more, its thread (if any) alive: the
+    /// multithreaded one with no thread of the program left in it.
+    Disconnected,
     /// The caller came off the CPU waiting: the call is made again when it
     /// is back, and finds this one on its way.
     Again,
 }
 
+impl Ended {
+    /// The HRESULT a call through a proxy answers for an apartment that is
+    /// gone.
+    pub fn failure(self) -> u64 {
+        if self == Ended::Died {
+            RPC_E_SERVER_DIED_DNE
+        } else {
+            RPC_E_DISCONNECTED
+        }
+    }
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
-    (name == CHANNEL_PROC).then_some(4)
+    Some(match name {
+        CHANNEL_PROC => 4,
+        MTA_WORKER | "CoGetCallerTID" => 1,
+        "CoGetCurrentProcess" => 0,
+        _ => return None,
+    })
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-    if name != CHANNEL_PROC {
-        return None;
+    match name {
+        CHANNEL_PROC => {
+            let (hwnd, msg, wparam, lparam) = (a[0] as u32, a[1] as u32, a[2] as u32, a[3] as u32);
+            if msg == WM_USER {
+                run_incoming(ctx, memory);
+                return Some(0);
+            }
+            Some(u64::from(crate::win32::user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)))
+        }
+        MTA_WORKER => Some(worker(ctx, memory)),
+        // (&tid): S_OK; the calling STA's thread while this thread carries
+        // out a call it made through a proxy, else 0 (a call made
+        // directly, or from the MTA).
+        "CoGetCallerTID" => {
+            let me = memory.current_thread();
+            let caller = ctx.shared.borrow().ext.find::<Channel>().and_then(|c| c.serving.get(&me).and_then(|s| s.last().copied())).unwrap_or(0);
+            if a[0] != 0 {
+                let _ = memory.write_bytes_at(a[0], &caller.to_le_bytes());
+            }
+            Some(0)
+        }
+        // A number of the calling thread's own: the same each time it
+        // asks, another for another thread.
+        "CoGetCurrentProcess" => {
+            let me = memory.current_thread();
+            let mut shared = ctx.shared.borrow_mut();
+            let channel = shared.ext.get_mut::<Channel>();
+            if let Some(&number) = channel.numbers.get(&me) {
+                return Some(u64::from(number));
+            }
+            channel.last_number += 1;
+            let number = channel.last_number;
+            channel.numbers.insert(me, number);
+            Some(u64::from(number))
+        }
+        _ => None,
     }
-    let (hwnd, msg, wparam, lparam) = (a[0] as u32, a[1] as u32, a[2] as u32, a[3] as u32);
-    if msg == WM_USER {
-        run_incoming(ctx, memory);
-        return Some(0);
-    }
-    Some(u64::from(crate::win32::user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)))
 }
 
 /// The wake-up key of a thread waiting for a call it made into another
@@ -100,6 +184,44 @@ fn wake_key(thread: u32) -> u32 {
 /// multithreaded one, as it is once one exists).
 pub fn here(ctx: &ApiContext, memory: &dyn GuestMemory) -> u32 {
     super::objctx::apartment(ctx, memory.current_thread()).unwrap_or(MTA)
+}
+
+/// Whether `thread` is one of OTW's threads of the multithreaded
+/// apartment.
+pub fn is_worker(ctx: &ApiContext, thread: u32) -> bool {
+    ctx.shared.borrow().ext.find::<Channel>().is_some_and(|c| c.workers.contains_key(&thread))
+}
+
+/// Whether the multithreaded apartment is there: a thread of the program
+/// joined it and has not ended (OTW's own threads of it do not count).
+pub fn mta_alive(ctx: &ApiContext) -> bool {
+    let joined: Vec<u32> = ctx.shared.borrow().nt.apartments.iter().filter(|(_, &kind)| kind == 1).map(|(&thread, _)| thread).collect();
+    joined.into_iter().any(|thread| !crate::win32::sync::thread_ended(ctx, thread))
+}
+
+/// CoGetApartmentType's answer for `thread`: the type (APTTYPE_STA 0,
+/// APTTYPE_MTA 1, APTTYPE_MAINSTA 3 on the process's first thread) and the
+/// qualifier (APTTYPEQUALIFIER_IMPLICIT_MTA 1 for a thread in no apartment
+/// while the MTA is there, else none); None outside any
+/// (CO_E_NOTINITIALIZED).
+pub fn apartment_type(ctx: &ApiContext, thread: u32) -> Option<(u32, u32)> {
+    let joined = ctx.shared.borrow().nt.apartments.get(&thread).copied();
+    match joined {
+        Some(0) => Some((if crate::win32::sync::is_main_thread(ctx, thread) { 3 } else { 0 }, 0)),
+        Some(_) => Some((1, 0)),
+        None if is_worker(ctx, thread) => Some((1, 0)),
+        None if mta_alive(ctx) => Some((1, 1)),
+        None => None,
+    }
+}
+
+/// How a call into apartment `owner` ends at once because the apartment is
+/// gone, if it is.
+pub fn gone(ctx: &ApiContext, owner: u32) -> Option<Ended> {
+    if owner == MTA {
+        return (!mta_alive(ctx)).then_some(Ended::Disconnected);
+    }
+    crate::win32::sync::thread_ended(ctx, owner).then_some(Ended::Died)
 }
 
 /// The calling thread's channel window, made the first time: what an
@@ -145,12 +267,13 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 }
 
 /// `function(args)` called in apartment `owner`: at once when it is the
-/// caller's (or the multithreaded one), else on the apartment's thread,
-/// the caller waiting. `floats` marks the arguments a 64-bit callee takes
-/// in XMM registers.
+/// caller's, else on the apartment's thread (one of the multithreaded
+/// apartment's), the caller waiting. `floats` marks the arguments a 64-bit
+/// callee takes in XMM registers.
 pub fn call_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, function: u64, args: &[u64], floats: &[bool]) -> Ended {
     let me = memory.current_thread();
-    if owner == MTA || owner == me || here(ctx, memory) == owner {
+    let mine = here(ctx, memory);
+    if owner == me || mine == owner {
         return Ended::Done(direct(memory, function, args, floats));
     }
     // The call made again after the thread came off the CPU: its call is
@@ -163,21 +286,31 @@ pub fn call_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, funct
     let id = match found {
         Some(id) => id,
         None => {
-            if crate::win32::sync::thread_ended(ctx, owner) {
-                return Ended::Died;
+            if let Some(ended) = gone(ctx, owner) {
+                return ended;
             }
             let (id, window) = {
                 let mut shared = ctx.shared.borrow_mut();
                 let channel = shared.ext.get_mut::<Channel>();
                 channel.next += 1;
                 let id = channel.next;
-                channel.calls.push(Call { id, from: me, to: owner, function, args: args.to_vec(), floats: floats.to_vec(), taken: false, result: None });
+                let sta_caller = mine == me;
+                channel.calls.push(Call { id, from: me, to: owner, function, args: args.to_vec(), floats: floats.to_vec(), taken: false, result: None, sta_caller });
                 (id, channel.windows.get(&owner).copied())
             };
-            if let Some(hwnd) = window {
-                crate::win32::user::post(ctx, hwnd, WM_USER, 0, 0);
+            if owner == MTA {
+                if !staff(ctx, memory) {
+                    // (No thread of its own could be made: the caller's.)
+                    take(ctx, id);
+                    return Ended::Done(direct(memory, function, args, floats));
+                }
+                crate::win32::sync::wake(ctx, WORKERS_KEY, true);
+            } else {
+                if let Some(hwnd) = window {
+                    crate::win32::user::post(ctx, hwnd, WM_USER, 0, 0);
+                }
+                crate::win32::sync::wake(ctx, wake_key(owner), true);
             }
-            crate::win32::sync::wake(ctx, wake_key(owner), true);
             id
         }
     };
@@ -197,10 +330,14 @@ fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, owner: u32) -> 
                 take(ctx, id);
                 return Ended::Done(result);
             }
-            None => return Ended::Died,
+            None => return gone(ctx, owner).unwrap_or(Ended::Died),
             Some((None, _)) => {}
         }
-        if crate::win32::sync::thread_ended(ctx, owner) || memory.stopping() {
+        if let Some(ended) = gone(ctx, owner) {
+            take(ctx, id);
+            return ended;
+        }
+        if memory.stopping() {
             take(ctx, id);
             return Ended::Died;
         }
@@ -232,28 +369,107 @@ fn direct(memory: &mut dyn GuestMemory, function: u64, args: &[u64], floats: &[b
     result.unwrap_or(E_FAIL)
 }
 
+/// One call made into apartment `to` carried out on this thread, if one
+/// waits: whether one did.
+fn run_one(ctx: &ApiContext, memory: &mut dyn GuestMemory, to: u32) -> bool {
+    let me = memory.current_thread();
+    let next = {
+        let mut shared = ctx.shared.borrow_mut();
+        let channel = shared.ext.get_mut::<Channel>();
+        let found = channel.calls.iter_mut().find(|c| c.to == to && !c.taken).map(|c| {
+            c.taken = true;
+            (c.id, c.from, c.function, c.args.clone(), c.floats.clone(), c.sta_caller)
+        });
+        if let Some((_, from, _, _, _, sta_caller)) = &found {
+            channel.serving.entry(me).or_default().push(if *sta_caller { *from } else { 0 });
+        }
+        found
+    };
+    let Some((id, from, function, args, floats, _)) = next else { return false };
+    let result = direct(memory, function, &args, &floats);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let channel = shared.ext.get_mut::<Channel>();
+        if let Some(stack) = channel.serving.get_mut(&me) {
+            stack.pop();
+            if stack.is_empty() {
+                channel.serving.remove(&me);
+            }
+        }
+        if let Some(call) = channel.calls.iter_mut().find(|c| c.id == id) {
+            call.result = Some(result);
+        }
+    }
+    crate::win32::sync::wake(ctx, wake_key(from), true);
+    true
+}
+
 /// The calls made into the calling thread's apartment, carried out one
 /// after another (the channel window's WM_USER, a wait of the thread's).
 /// Whether any was.
 pub fn run_incoming(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let me = memory.current_thread();
     let mut any = false;
-    loop {
-        let next = {
-            let mut shared = ctx.shared.borrow_mut();
-            let channel = shared.ext.get_mut::<Channel>();
-            channel.calls.iter_mut().find(|c| c.to == me && !c.taken).map(|c| {
-                c.taken = true;
-                (c.id, c.from, c.function, c.args.clone(), c.floats.clone())
-            })
-        };
-        let Some((id, from, function, args, floats)) = next else { return any };
+    while run_one(ctx, memory, me) {
         any = true;
-        let result = direct(memory, function, &args, &floats);
-        if let Some(call) = ctx.shared.borrow_mut().ext.get_mut::<Channel>().calls.iter_mut().find(|c| c.id == id) {
-            call.result = Some(result);
+    }
+    any
+}
+
+/// A thread of the MTA for each call into it that none is free to take:
+/// made (CreateThread of [`MTA_WORKER`]) as needed. False when none is
+/// there and none could be made.
+fn staff(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    let (waiting, free, any) = {
+        let shared = ctx.shared.borrow();
+        let Some(channel) = shared.ext.find::<Channel>() else { return false };
+        let waiting = channel.calls.iter().filter(|c| c.to == MTA && !c.taken).count();
+        (waiting, channel.workers.values().filter(|&&free| free).count(), !channel.workers.is_empty())
+    };
+    if waiting <= free {
+        return true;
+    }
+    let entry = ctx.builtin_proc(MTA_WORKER);
+    let Some(out) = (entry != 0).then(|| ctx.shared.borrow_mut().heap.alloc(4)).flatten() else { return any };
+    let _ = memory.write_u32(out, 0);
+    let handle = super::win32(ctx, memory, "KERNEL32.dll", "CreateThread", &[0, 0, entry, 0, 0, out]);
+    let thread = memory.read_u32(out).unwrap_or(0);
+    ctx.shared.borrow_mut().heap.free(out);
+    if handle == 0 || thread == 0 {
+        return any;
+    }
+    super::win32(ctx, memory, "KERNEL32.dll", "CloseHandle", &[handle]);
+    // (Made for the call that waits: not free until it has looked.)
+    ctx.shared.borrow_mut().ext.get_mut::<Channel>().workers.insert(thread, false);
+    true
+}
+
+/// `OTW_MtaWorker(0)`: a thread of the multithreaded apartment. It carries
+/// out the calls made into the MTA from other apartments, one after
+/// another, waiting for them in between; it ends once the MTA is no more.
+/// (Made again after it came off the CPU waiting.)
+fn worker(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
+    let me = memory.current_thread();
+    ctx.shared.borrow_mut().ext.get_mut::<Channel>().workers.entry(me).or_insert(true);
+    loop {
+        set_free(ctx, me, false);
+        if run_one(ctx, memory, MTA) {
+            continue;
         }
-        crate::win32::sync::wake(ctx, wake_key(from), true);
+        if !mta_alive(ctx) || memory.stopping() {
+            ctx.shared.borrow_mut().ext.get_mut::<Channel>().workers.remove(&me);
+            return 0;
+        }
+        set_free(ctx, me, true);
+        if crate::win32::sync::nap(ctx, memory, WORKERS_KEY, WORKER_NAP) == crate::win32::sync::Nap::OffCpu {
+            return 0;
+        }
+    }
+}
+
+fn set_free(ctx: &ApiContext, thread: u32, free: bool) {
+    if let Some(flag) = ctx.shared.borrow_mut().ext.get_mut::<Channel>().workers.get_mut(&thread) {
+        *flag = free;
     }
 }
 
@@ -301,3 +517,12 @@ pub fn incoming(ctx: &ApiContext, thread: u32) -> bool {
 pub fn window_of(ctx: &ApiContext, thread: u32) -> Option<u32> {
     ctx.shared.borrow().ext.find::<Channel>().and_then(|c| c.windows.get(&thread).copied())
 }
+
+/// OTW's threads of the multithreaded apartment.
+pub fn workers(ctx: &ApiContext) -> Vec<u32> {
+    ctx.shared.borrow().ext.find::<Channel>().map_or_else(Vec::new, |c| c.workers.keys().copied().collect())
+}
+
+#[cfg(test)]
+#[path = "apartment_tests.rs"]
+mod tests;

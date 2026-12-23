@@ -103,13 +103,20 @@ pub struct World {
     pub hook: Option<fn(&mut World, u64, u64, &[u64]) -> Option<u64>>,
     /// What a test's methods saw.
     pub seen: BTreeMap<&'static str, u64>,
+    /// The threads CreateThread made (#1669: the MTA's).
+    pub created: Vec<u32>,
 }
+
+/// The start routine of the MTA's threads, when the test gives the process
+/// one (#1669), and the first thread ID CreateThread gives.
+pub const WORKER_ADDRESS: u32 = 0x7F00_0010;
+pub const FIRST_CREATED: u32 = 0x900;
 
 impl World {
     pub fn new(ptr_size: u32) -> Self {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = ptr_size == 8;
-        let mut world = Self { memory: Sparse::new(ptr_size), ctx, streams: BTreeMap::new(), objects: BTreeMap::new(), thread: 1, next: 0x5000_0000, xmm: [0; 4], floats: Vec::new(), hook: None, seen: BTreeMap::new() };
+        let mut world = Self { memory: Sparse::new(ptr_size), ctx, streams: BTreeMap::new(), objects: BTreeMap::new(), thread: 1, next: 0x5000_0000, xmm: [0; 4], floats: Vec::new(), hook: None, seen: BTreeMap::new(), created: Vec::new() };
         for kind in 1..=5 {
             for slot in 0..16 {
                 let at = VTABLES + kind as u32 * 0x100 + slot * ptr_size;
@@ -133,6 +140,25 @@ impl World {
         let mut builtin: std::collections::HashMap<String, u32> = (*self.ctx.builtin).clone();
         builtin.insert(crate::win32::nt6::apartment::CHANNEL_PROC.to_string(), CHANNEL_ADDRESS);
         self.ctx.builtin = std::rc::Rc::new(builtin);
+    }
+
+    /// The process has its image's start routine for the MTA's threads
+    /// (#1669): a call from an STA into the MTA is a new thread's to carry
+    /// out.
+    pub fn with_mta_workers(&mut self) {
+        let mut builtin: std::collections::HashMap<String, u32> = (*self.ctx.builtin).clone();
+        builtin.insert(crate::win32::nt6::apartment::MTA_WORKER.to_string(), WORKER_ADDRESS);
+        self.ctx.builtin = std::rc::Rc::new(builtin);
+    }
+
+    /// Each of the MTA's threads runs (until it waits): the calls into the
+    /// MTA are carried out.
+    pub fn pump_mta(&mut self) {
+        for worker in crate::win32::nt6::apartment::workers(&self.ctx) {
+            let running = std::mem::replace(&mut self.thread, worker);
+            self.api(crate::win32::nt6::apartment::MTA_WORKER, &[0]);
+            self.thread = running;
+        }
     }
 
     fn place(&mut self, kind: u64) -> u64 {
@@ -232,6 +258,11 @@ impl World {
     /// comes back on the CPU).
     pub fn through(&mut self, owner: u32, name: &str, args: &[u64]) -> crate::win32::ApiOutcome {
         let first = self.outcome(name, args);
+        if crate::win32::nt6::apartment::incoming(&self.ctx, crate::win32::nt6::apartment::MTA) {
+            // (A call into the MTA: its threads'.)
+            self.pump_mta();
+            return self.outcome(name, args);
+        }
         if !crate::win32::nt6::apartment::incoming(&self.ctx, owner) {
             return first;
         }
@@ -263,6 +294,11 @@ impl GuestMemory for World {
     }
     fn suspend_thread(&mut self) -> bool {
         true
+    }
+    fn create_thread(&mut self, _entry: u32, _param: u32, _stack_size: u32) -> Option<u32> {
+        let thread = FIRST_CREATED + self.created.len() as u32;
+        self.created.push(thread);
+        Some(thread)
     }
     fn xmm(&mut self, index: usize) -> u64 {
         self.xmm[index]

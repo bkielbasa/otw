@@ -269,4 +269,24 @@ sec mta-sta marshal hr=00000000 class=00000000:1700000000000000c000000000000046 
 sec mta-sta proxymanager hr=00000000 p=other identity=1 is-unknown=0
 sec mta-sta release left=0 refs=1
 sec mta-sta end refs=1
+mta mta-sta unmarshal hr=00000000 p=other caller apt=sta q=0
+mta mta-sta call hr=00000000 ran=other apt=mta q=0 callertid hr=00000000 tid=caller proc=other token=owner again hr=00000000 same-thread=1
+mta mta-mta unmarshal hr=00000000 p=obj caller apt=mta q=0
+mta mta-mta call hr=00000000 ran=caller apt=mta q=0 callertid hr=00000000 tid=none proc=same token=caller again hr=00000000 same-thread=1
+mta mta-implicit unmarshal hr=00000000 p=obj caller apt=mta q=1
+mta mta-implicit call hr=00000000 ran=caller apt=mta q=1 callertid hr=00000000 tid=none proc=same token=caller again hr=00000000 same-thread=1
+mta sta-sta unmarshal hr=00000000 p=other caller apt=sta q=0
+mta sta-sta call hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=caller proc=other token=owner again hr=00000000 same-thread=1
+mta sta-mta unmarshal hr=00000000 p=other caller apt=mta q=0
+mta sta-mta call hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner again hr=00000000 same-thread=1
+mta sta-implicit unmarshal hr=00000000 p=other caller apt=mta q=1
+mta sta-implicit call hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner again hr=00000000 same-thread=1
+mta concurrent calls=2 most=2 distinct=1 owner=0
+mta pump sta messages hr=00000000 sent=1 sent-ok=1 sent-result=1622 posted=0 preposted=0 posted-later=1 preposted-later=1
+mta pump sta callback hr=00000000 unmarshal=00000000 ran=caller apt=sta refs=1
+mta implicit-alive apt hr=00000000 t=1 q=1 token hr=00000000
+mta implicit-gone apt hr=800401f0 t=-1 q=0 token hr=800401f0
+mta dead gone-before refs=1
+mta dead gone-before unmarshal hr=00000000 p=other call hr=80010108 release=0
+mta dead gone-after unmarshal hr=00000000 p=other alive-call hr=00000000 ran=other refs-at-end=1 call hr=80010108 qi hr=80010108 release=0
 done

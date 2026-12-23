@@ -275,6 +275,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     // interface table's methods (#1622).
     entries.extend(nt6::proxy::entry_names().map(|name| ("OLE32.dll".to_owned(), name)));
     entries.push(("OLE32.dll".to_owned(), nt6::apartment::CHANNEL_PROC.to_owned()));
+    entries.push(("OLE32.dll".to_owned(), nt6::apartment::MTA_WORKER.to_owned()));
     entries.extend(nt6::git::METHODS.iter().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
     entries.extend(nt6::typelib::METHODS.iter().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
     entries.extend(nt6::typeinfo::METHODS.iter().chain(nt6::typeinfo::STD_DISPATCH_METHODS).chain(nt6::typecomp::METHODS).map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
