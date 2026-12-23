@@ -1,6 +1,6 @@
 ---
 program: lbdir1566.c
-issues: [1566]
+issues: [1566, 1586, 1587]
 prints: "(#1566) what LB_DIR, LB_ADDFILE, CB_DIR, DlgDirList(ComboBox) and DlgDirSelect(ComboBox)Ex give for a folder of known files: return values, last errors, the items and their order, the path buffer, the static's text and the current directory"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/lbdir1566-windows.txt
@@ -31,3 +31,50 @@ kept_as:
 - DlgDirList with DDL_DRIVES alone lists the drives alone (no files).
 - The file calls (round 3, current directory `C:\lbdir1566`): FindFirstFileW `""` ERROR_PATH_NOT_FOUND (3), `missing` 2, `missing\` 87, `missing\sub` 3; SetCurrentDirectoryW `""` 123, `missing` and `missing\` 2, `missing\sub` 3, a file 267. Drive-relative paths: `X:` is `X:\` (not the current drive), `X:SubDir` `X:\SubDir`, `C:` the current directory, `X:*.txt` finds (OTW: #1586).
 - Not replayed: DlgDirList with an empty path (it listed the runner's `C:\` files and the folder's folders) and `..` (the runner's root); the static at 30 pixels (`c:\...\`, wider than the static).
+
+## Round 5 (#1586, #1587)
+
+Run 51296549993 (2026-12-23, branch ci-1586): `round5()` at the end of
+`lbdir1566.c` (its child is the program run as `lbdir1566.exe child`).
+Server 2022 and 2025, x86 and x64 agree but for the runner's own
+variables (their count; the `=D:` the runner's cmd.exe gave, its own
+folder, kept as `~`). Kept: the `dr*`, `mk` and `ord` lines (2025 x64).
+Replayed by `controls/dir_list_round5_tests.rs` (`dr*`) and
+`controls/dir_list_tests.rs` (`ord`).
+
+- A drive-relative path (`X:`, `X:name`, `X:*.txt`, `X:..\a`; the letter
+  in either case) on the current directory's drive is in the current
+  directory; on another drive in the folder its `=X:` environment
+  variable names (`=X:=X:\SubDir`), else in the drive's root, the letter
+  a capital (`x:SubDir` is `X:\SubDir`). The variable is taken as it is
+  (`x:\subdir` gives `x:\subdir\a`, `X:\SubDir\` gives `X:\SubDir\\a`,
+  `C:\Windows` for X: gives `C:\Windows\a` and SetCurrentDirectoryW("X:")
+  goes there) when it is a full path of a folder that is there; a
+  removed folder, `junk`, `X:SubDir` and `\\?\X:\SubDir` give the root.
+  Variable names in any case (`=x:`). FindFirstFileW, GetFileAttributesW,
+  CreateFileW and SetCurrentDirectoryW take the path the same way; a
+  drive that is not there: GetFullPathNameW `Q:\a`, the others error 3.
+- Making such a path full when the drive has no `=X:` variable sets it to
+  the root (`=Q:=Q:\` after GetFullPathNameW("Q:a"), a drive that is not
+  there too); SetCurrentDirectoryW never sets or changes one (also not
+  the drive it leaves).
+- The C runtime: `_wchdir` sets the new current directory's drive's
+  variable (`_wchdir("C:")` with none: `C:\`, `=C:=C:\`); `_wgetdcwd` of
+  another drive is its variable's folder or root, of a drive that is not
+  there NULL with errno EACCES after the invalid parameter handler;
+  `_wfullpath` and `_wfopen` take the path as GetFullPathNameW does;
+  `environ` has none of the `=` variables and `getenv("=X:")` finds
+  nothing.
+- A child started without an environment of its own has the parent's
+  `=X:` variables (none added for its current directory); one given
+  `lpCurrentDirectory` `X:` starts in X:'s folder.
+- NTFS lists a folder (`ord`) `.` and `..` first, then by the names'
+  UTF-16 units compared one by one, each upcased: ` a !a #a +a -a 0 10
+  2a 9 a a- a.b a0 aa aZ a_ B c f k Z [a ]a ^a _a `a {a ~a`, then
+  `µx È é ß ıx ÿ ſx ǅx ςx А K ...`, non-BMP names by their surrogates
+  (U+10428 and U+1F600 before U+E000 and U+FF41). The upcase table (`mk`
+  pairs: a second name that is the first upcased fails with 80) has a
+  capital for a letter only where the capital's small letter is it
+  again (ı, ſ, µ, ς, ǅ are their own; ǆ is one name with ǅ or Ǆ; ÿ Ÿ; ａ Ａ; ⓐ Ⓐ; ⅰ Ⅰ),
+  none for Georgian (ა, Ა) and Cherokee small letters (ᏸ, Ᏸ), none
+  outside the BMP (U+10428, U+10400), ß and ẞ two names.

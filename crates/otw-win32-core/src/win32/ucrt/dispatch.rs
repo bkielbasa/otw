@@ -907,7 +907,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // page with best fits, as the C runtime's narrow environment
             // has it (#783).
             let key = path_arg(ctx, memory, arg(0), wide);
-            let value = crate::win32::env::get(ctx, &String::from_utf8_lossy(&key));
+            let value = crate::win32::env::get_for_crt(ctx, &String::from_utf8_lossy(&key));
             let answer = match value {
                 Some(value) if wide => static_wstr(ctx, memory, &value.encode_utf16().collect::<Vec<_>>()),
                 Some(value) => static_cstr(ctx, memory, &unicode::string_to_cp(&value)),
@@ -928,7 +928,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // (34) when the buffer is too small.
             let wide = name == "_wgetenv_s";
             let key = String::from_utf8_lossy(&path_arg(ctx, memory, arg(3), wide)).into_owned();
-            let value = crate::win32::env::get(ctx, &key);
+            let value = crate::win32::env::get_for_crt(ctx, &key);
             let (required, result) = getenv_s_result(value.as_deref(), arg(2) as usize, wide);
             let _ = memory.write_ptr(p(0), required as u64);
             if p(1) != 0 && arg(2) > 0 {
@@ -1266,6 +1266,9 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let function = if name == "_chdir" { "SetCurrentDirectoryA" } else { "SetCurrentDirectoryW" };
             let done = crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &ImportName::ByName(function.into()), &[p(0)], 0).map_or(0, |o| o.value);
             if done != 0 {
+                // The drive's `=X:` variable is the new current directory
+                // (#1586).
+                crt::remember_current(ctx);
                 ok(0)
             } else {
                 let error = ctx.shared.borrow().last_error;
@@ -1275,10 +1278,30 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "_wgetcwd" | "_wgetdcwd" => {
             let (buffer, capacity) = if name == "_wgetcwd" { (p(0), p(1)) } else { (p(1), p(2)) };
-            let scratch = alloc(ctx, 1024);
-            let length = win32(ctx, memory, "KERNEL32.dll", "GetCurrentDirectoryW", &[512, scratch]);
-            let text = read_units(memory, scratch as u64, length as usize, true);
-            release(ctx, scratch);
+            // _wgetdcwd(drive, ...): 0 the current drive, 1 A:, 3 C:; a
+            // drive that is not there EACCES (Windows' invalid parameter
+            // handler is called first); another drive its own current
+            // directory (#1586, lbdir1566.c round 5).
+            let drive = if name == "_wgetdcwd" { p(0) } else { 0 };
+            let text = if drive == 0 {
+                let scratch = alloc(ctx, 1024);
+                let length = win32(ctx, memory, "KERNEL32.dll", "GetCurrentDirectoryW", &[512, scratch]);
+                let text = read_units(memory, scratch as u64, length as usize, true);
+                release(ctx, scratch);
+                text
+            } else {
+                if drive > 26 || crt::drive_letters() & 1 << (drive - 1) == 0 {
+                    set_errno(ctx, memory, 13); // EACCES
+                    return ok(0);
+                }
+                // (As GetFullPathName("D:.") makes it, which remembers a
+                // drive's root in its `=D:` variable as on Windows.)
+                let mut folder = crt::full_path_name_for(ctx, &[b'A' + drive as u8 - 1, b':', b'.']);
+                if folder.len() > 3 && folder.ends_with(b"\\") {
+                    folder.pop();
+                }
+                crt::path_wide(&folder)
+            };
             let target = if buffer == 0 { alloc(ctx, (text.len() as u64 + 1).max(capacity as u64) * 2) } else { buffer };
             if buffer != 0 && text.len() as u32 >= capacity {
                 set_errno(ctx, memory, ERANGE);
@@ -1290,7 +1313,9 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "_fullpath" | "_wfullpath" => {
             let wide = name == "_wfullpath";
             let relative = path_arg(ctx, memory, arg(1), wide);
-            let absolute = crt::absolute(ctx, &relative);
+            // (As GetFullPathName makes it, which the C runtime calls: a
+            // drive-relative path in its drive's folder, #1586.)
+            let absolute = crt::full_path_name_for(ctx, &relative);
             let text: Vec<u16> = if wide { crt::path_wide(&absolute) } else { crt::path_out(ctx, memory, &absolute).into_iter().map(u16::from).collect() };
             let target = if p(0) == 0 { alloc(ctx, (text.len() as u64 + 1) * 2) } else { p(0) };
             if p(0) != 0 && text.len() as u64 >= arg(2) {

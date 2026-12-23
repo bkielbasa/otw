@@ -304,7 +304,11 @@ pub(super) fn dispatch(
             None => ApiOutcome::cdecl(u32::MAX),
         },
         "_getdcwd" => {
-            let text = b"C:\\";
+            // (drive, buffer, size): 0 the current drive's, else that
+            // drive's own current directory (#1586).
+            let dirs = crate::win32::crt::CurrentDirs::of(ctx);
+            let text = if args[0] == 0 || args[0] > 26 { ctx.shared.borrow().current_dir.clone() } else { dirs.of_drive(b'A' + args[0] as u8 - 1) };
+            let text = crate::win32::crt::path_out(ctx, memory, &text);
             let capacity = args[2] as usize;
             let copy = if text.len() + 1 <= capacity {
                 text.to_vec()

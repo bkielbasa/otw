@@ -64,7 +64,9 @@ pub(super) fn environment(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: 
         return table;
     }
     let size = memory.ptr_size();
-    let variables = crate::win32::env::block(ctx);
+    // (Not the drives' `=X:` ones, as the C runtime leaves them out,
+    // #1586.)
+    let variables: Vec<String> = crate::win32::env::block(ctx).into_iter().filter(|v| !v.starts_with('=')).collect();
     let table = alloc(ctx, (variables.len() as u64 + 1) * size as u64);
     for (index, variable) in variables.iter().enumerate() {
         let units: Vec<u16> = variable.encode_utf16().collect();

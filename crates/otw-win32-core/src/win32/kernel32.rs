@@ -1561,8 +1561,14 @@ fn dispatch_call(
                 set_error(ctx, 3);
                 return ok(INVALID);
             }
+            // A drive-relative path (`X:*.txt`, `C:`) is looked for in its
+            // drive's folder, as on Windows (#1586, lbdir1566.c rounds 3
+            // and 5: `C:` finds the current directory, `X:` nothing).
+            let path = if crt::drive_relative(&path).is_some() { crt::full_path_name_for(ctx, &path) } else { path };
             let split = path.iter().rposition(|b| *b == b'\\' || *b == b'/');
             let (pattern_dir, pattern) = match split {
+                // (A drive's root keeps its `\`: `X:` alone is its folder.)
+                Some(2) if path[1] == b':' => (path[..3].to_vec(), path[3..].to_vec()),
                 Some(p) => (path[..p].to_vec(), path[p + 1..].to_vec()),
                 None => (Vec::new(), path.clone()),
             };
@@ -1748,8 +1754,8 @@ fn dispatch_call(
         }
         "GetFullPathNameA" => {
             let path = crt::read_path(ctx, memory, args[0]);
-            let current = ctx.shared.borrow().current_dir.clone();
-            let full = crt::path_out(ctx, memory, &crt::full_path_name(&current, &path));
+            // (A drive-relative path in its drive's folder, #1586.)
+            let full = crt::path_out(ctx, memory, &crt::full_path_name_for(ctx, &path));
             let length = crate::win32::copy_path(memory, args[2], args[1], &full);
             if args[3] != 0 && args[2] != 0 && length < args[1] {
                 let file_part = full

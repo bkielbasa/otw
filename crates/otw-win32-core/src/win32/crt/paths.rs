@@ -326,6 +326,7 @@ pub(super) fn on_drive(text: &str) -> Option<(PathBuf, String)> {
 /// a write to a file only the original has, a copy of the original first,
 /// so the program changes its own copy of what was there.
 pub fn resolve(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    remember_drive_root(ctx, guest);
     let paths = Paths::of(ctx);
     // (Matching each component lists its folder: disk work.)
     crate::win32::slow::io(ctx, || paths.resolve(guest, op))
@@ -336,6 +337,7 @@ pub fn resolve(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u3
 /// the loader's search by name, which takes only DLLs of the process's
 /// kind wherever it finds them).
 pub fn resolve_unredirected(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    remember_drive_root(ctx, guest);
     let paths = Paths::of(ctx).unredirected();
     crate::win32::slow::io(ctx, || paths.resolve(guest, op))
 }
@@ -346,7 +348,7 @@ pub fn resolve_unredirected(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Resul
 #[derive(Clone, Debug)]
 pub struct Paths {
     token: Token,
-    current_dir: Vec<u8>,
+    dirs: CurrentDirs,
     /// A 32-bit process: it reads a system file from the other of its
     /// system folders when its own lacks it ([`other_system_folder`]).
     x86: bool,
@@ -363,7 +365,7 @@ impl Paths {
         let shared = ctx.shared.borrow();
         let x86 = !shared.x64;
         let redirect = x86 && shared.needs_nt && !shared.fs_redirection_off.contains(&shared.current_thread);
-        Self { token, current_dir: shared.current_dir.clone(), x86, redirect }
+        Self { token, dirs: CurrentDirs::of_shared(&shared), x86, redirect }
     }
 
     /// The token the paths are checked for.
@@ -382,7 +384,7 @@ impl Paths {
     /// [`absolute`] against the process's current directory, as the
     /// process's file system redirector shows it ([`wow64_path`]).
     pub fn absolute(&self, guest: &[u8]) -> Vec<u8> {
-        let path = absolute_in(&self.current_dir, guest);
+        let path = self.dirs.absolute(guest);
         if self.redirect { wow64_path(&path).unwrap_or(path) } else { path }
     }
 
@@ -512,6 +514,7 @@ fn is_64_bit_image(host: &std::path::Path) -> bool {
 /// not there is `ERROR_FILE_NOT_FOUND` even where the process could not
 /// write (#162).
 pub fn resolve_existing(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    remember_drive_root(ctx, guest);
     let paths = Paths::of(ctx);
     crate::win32::slow::io(ctx, || paths.resolve_existing(guest, op))
 }
@@ -607,10 +610,131 @@ pub(super) fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing:
 }
 
 /// A guest path made absolute against the process's current directory
-/// (`C:\` unless SetCurrentDirectory changed it).
+/// (`C:\` unless SetCurrentDirectory changed it), a drive-relative one
+/// (`D:name`) against its drive's ([`CurrentDirs`]).
 pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
+    remember_drive_root(ctx, guest);
+    CurrentDirs::of(ctx).absolute(guest)
+}
+
+/// GetFullPathName of `path` for the process: [`full_path_name`] against
+/// its current directory, a drive-relative path against its drive's.
+pub fn full_path_name_for(ctx: &ApiContext, path: &[u8]) -> Vec<u8> {
+    remember_drive_root(ctx, path);
+    CurrentDirs::of(ctx).full_path_name(path)
+}
+
+/// A path with a drive letter and no `\` after it (`X:`, `x:name`,
+/// `X:..\a`, `X:*.txt`): the drive's letter, a capital, and the rest. Such
+/// a path names a place in that drive's current directory.
+pub fn drive_relative(path: &[u8]) -> Option<(u8, &[u8])> {
+    let relative = path.len() >= 2 && path[1] == b':' && path[0].is_ascii_alphabetic() && !path.get(2).is_some_and(|&b| b == b'\\' || b == b'/');
+    relative.then(|| (path[0].to_ascii_uppercase(), &path[2..]))
+}
+
+/// `tail` (a drive-relative path's rest) in folder `dir`.
+fn in_folder(dir: &[u8], tail: &[u8]) -> Vec<u8> {
+    if tail.is_empty() {
+        return dir.to_vec();
+    }
+    let slash = if dir.ends_with(b"\\") || dir.ends_with(b"/") { b"".as_slice() } else { b"\\".as_slice() };
+    [dir, slash, tail].concat()
+}
+
+/// The current directories a process's paths are taken against: its own,
+/// and each other drive's as the process keeps them, in its `=X:`
+/// environment variables (`=D:=D:\work`), as Windows does (#1586,
+/// lbdir1566.c round 5, run 51296549993). A drive-relative path on the
+/// current directory's drive is in the current directory; on another
+/// drive in the folder its `=X:` variable names when that is a full path
+/// (`C:\...`, any drive's) of a folder that is there, else in the drive's
+/// root (a variable naming a removed folder, a relative path, `junk`).
+/// SetCurrentDirectory does not change the variables (the C runtime's
+/// `_chdir` does, `remember_current`); a child inherits them with the
+/// rest of the environment; the C runtime's `environ` and `getenv` leave
+/// them out.
+#[derive(Clone, Debug, Default)]
+pub struct CurrentDirs {
+    current: Vec<u8>,
+    drives: Vec<(u8, Vec<u8>)>,
+}
+
+impl CurrentDirs {
+    pub fn of(ctx: &ApiContext) -> Self {
+        Self::of_shared(&ctx.shared.borrow())
+    }
+
+    fn of_shared(shared: &crate::win32::SharedState) -> Self {
+        Self { current: shared.current_dir.clone(), drives: crate::win32::env::drive_directories(&shared.env) }
+    }
+
+    /// A current directory and the `=X:` variables' (letter, value).
+    pub fn new(current: &[u8], drives: &[(u8, &str)]) -> Self {
+        Self { current: current.to_vec(), drives: drives.iter().map(|(l, v)| (l.to_ascii_uppercase(), v.as_bytes().to_vec())).collect() }
+    }
+
+    fn on_current_drive(&self, letter: u8) -> bool {
+        self.current.len() >= 2 && self.current[1] == b':' && self.current[0].eq_ignore_ascii_case(&letter)
+    }
+
+    /// The folder a drive-relative path to drive `letter` starts from.
+    pub fn of_drive(&self, letter: u8) -> Vec<u8> {
+        if self.on_current_drive(letter) {
+            return self.current.clone();
+        }
+        let full = |v: &[u8]| v.len() >= 3 && v[0].is_ascii_alphabetic() && v[1] == b':' && v[2] == b'\\';
+        match self.drives.iter().find(|(l, _)| l.eq_ignore_ascii_case(&letter)) {
+            Some((_, value)) if full(value) && host_path(value).is_some_and(|host| host.is_dir()) => value.clone(),
+            _ => vec![letter.to_ascii_uppercase(), b':', b'\\'],
+        }
+    }
+
+    /// A drive-relative path on another drive made a full one; any other
+    /// path as it is.
+    fn on_its_drive<'a>(&self, path: &'a [u8]) -> alloc::borrow::Cow<'a, [u8]> {
+        match drive_relative(path) {
+            Some((letter, tail)) if !self.on_current_drive(letter) => in_folder(&self.of_drive(letter), tail).into(),
+            _ => path.into(),
+        }
+    }
+
+    /// [`absolute_in`] these directories.
+    pub fn absolute(&self, guest: &[u8]) -> Vec<u8> {
+        absolute_in(&self.current, &self.on_its_drive(guest))
+    }
+
+    /// [`full_path_name`] in these directories.
+    pub fn full_path_name(&self, path: &[u8]) -> Vec<u8> {
+        full_path_name(&self.current, &self.on_its_drive(path))
+    }
+}
+
+/// A drive-relative path on a drive other than the current directory's,
+/// whose `=X:` variable is not set: Windows sets it to the drive's root
+/// (`=Q:=Q:\` after GetFullPathName("Q:a"), even for a drive that is not
+/// there; lbdir1566.c round 5). Only once the environment is made.
+fn remember_drive_root(ctx: &ApiContext, path: &[u8]) {
+    let Some((letter, _)) = drive_relative(path) else { return };
+    let missing = {
+        let shared = ctx.shared.borrow();
+        let here = shared.current_dir.len() >= 2 && shared.current_dir[1] == b':' && shared.current_dir[0].eq_ignore_ascii_case(&letter);
+        !here && crate::win32::env::is_made(&shared.env) && !crate::win32::env::drive_directories(&shared.env).iter().any(|(l, _)| *l == letter)
+    };
+    if missing {
+        let letter = letter as char;
+        crate::win32::env::set(ctx, &format!("={letter}:"), Some(&format!("{letter}:\\")));
+    }
+}
+
+/// The C runtime's `_chdir`: the new current directory's drive's `=X:`
+/// variable is it, as measured (`_wchdir("X:\SubDir")` sets
+/// `=X:=X:\SubDir`, `_wchdir("C:")` `=C:=C:\`; lbdir1566.c round 5).
+pub fn remember_current(ctx: &ApiContext) {
     let current = ctx.shared.borrow().current_dir.clone();
-    absolute_in(&current, guest)
+    if current.len() >= 2 && current[1] == b':' && current[0].is_ascii_alphabetic() {
+        let letter = current[0].to_ascii_uppercase() as char;
+        crate::win32::env::set(ctx, &format!("={letter}:"), Some(&String::from_utf8_lossy(&current)));
+    }
 }
 
 /// Whether a path is a UNC path (`\\server\...`, `//server/...`), not a
@@ -628,6 +752,13 @@ fn unc_root(path: &[u8]) -> Vec<u8> {
 
 /// [`absolute`] against `current` (a current directory).
 pub fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
+    // `C:name` with the current directory on C: is in it; on another
+    // drive in its root ([`CurrentDirs`] knows the drives' own, #1586).
+    if let Some((letter, tail)) = drive_relative(guest) {
+        let here = current.len() >= 2 && current[1] == b':' && current[0].eq_ignore_ascii_case(&letter);
+        let root = [letter, b':', b'\\'];
+        return in_folder(if here { current } else { root.as_slice() }, tail);
+    }
     // A network path (#479): `\\?\UNC\server\share` is `\\server\share`.
     if let Some(rest) = guest.strip_prefix(b"\\\\?\\UNC\\") {
         return [b"\\\\".as_slice(), rest].concat();
@@ -677,15 +808,17 @@ pub fn full_path_name(current_dir: &[u8], path: &[u8]) -> Vec<u8> {
         ([b"\\\\".as_slice(), &share].concat(), parts.get(2).map(|r| r.to_vec()).unwrap_or_default())
     } else if path.len() >= 2 && path[1] == b':' {
         let tail = &path[2..];
-        let tail = if tail.first() == Some(&b'\\') {
-            tail.to_vec()
+        if tail.first() == Some(&b'\\') {
+            (path[..2].to_vec(), tail.to_vec())
         } else if current_dir.len() >= 2 && current_dir[..2].eq_ignore_ascii_case(&path[..2]) {
-            // C:name is relative to the current directory of that drive.
-            [&current_dir[2..], b"\\".as_slice(), tail].concat()
+            // C:name is relative to the current directory of that drive,
+            // spelled as it is (`c:a` in `C:\x` is `C:\x\a`).
+            (current_dir[..2].to_vec(), [&current_dir[2..], b"\\".as_slice(), tail].concat())
         } else {
-            [b"\\".as_slice(), tail].concat()
-        };
-        (path[..2].to_vec(), tail)
+            // Another drive's root ([`CurrentDirs`] knows the drives'
+            // own), its letter a capital (#1586, lbdir1566.c round 5).
+            (path[..2].to_ascii_uppercase(), [b"\\".as_slice(), tail].concat())
+        }
     } else if path.first() == Some(&b'\\') {
         (drive, path.clone())
     } else {

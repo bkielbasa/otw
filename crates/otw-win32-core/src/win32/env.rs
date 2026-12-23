@@ -342,6 +342,34 @@ pub fn set(ctx: &ApiContext, name: &str, value: Option<&str>) {
     ctx.shared.borrow().heap.forget_getenv();
 }
 
+/// A variable as the C runtime's `getenv` finds it: `None` for the drives'
+/// `=X:` ones, which its own table (`environ`) leaves out, as measured
+/// (#1586, lbdir1566.c round 5: `getenv("=X:")` and no `environ` entry).
+pub fn get_for_crt(ctx: &ApiContext, name: &str) -> Option<String> {
+    if name.starts_with('=') {
+        return None;
+    }
+    get(ctx, name)
+}
+
+/// Whether the process's environment is made yet (it is on its first use).
+pub fn is_made(state: &State) -> bool {
+    state.vars.is_some()
+}
+
+/// Each drive's current directory the process keeps, its `=X:` variables
+/// (`=D:=D:\work`; names in any case): the drive's letter, a capital, and
+/// the value (`crt::CurrentDirs`, #1586).
+pub fn drive_directories(state: &State) -> Vec<(u8, Vec<u8>)> {
+    let Some(vars) = &state.vars else { return Vec::new() };
+    vars.iter()
+        .filter_map(|(name, value)| {
+            let name = name.as_bytes();
+            (name.len() == 3 && name[0] == b'=' && name[1].is_ascii_alphabetic() && name[2] == b':').then(|| (name[1].to_ascii_uppercase(), value.as_bytes().to_vec()))
+        })
+        .collect()
+}
+
 /// The environment block: `name=value` strings, sorted by name.
 pub fn block(ctx: &ApiContext) -> Vec<String> {
     let mut vars = with(ctx, |vars| vars.clone());

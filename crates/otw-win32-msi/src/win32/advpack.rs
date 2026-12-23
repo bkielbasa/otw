@@ -83,8 +83,7 @@ fn folder_exists(ctx: &ApiContext, path: &str) -> bool {
 
 /// A path made whole against the current folder, as GetFullPathName does.
 fn full_path(ctx: &ApiContext, path: &str) -> String {
-    let current = ctx.shared.borrow().current_dir.clone();
-    String::from_utf8_lossy(&crt::full_path_name(&current, path.as_bytes())).into_owned()
+    String::from_utf8_lossy(&crt::full_path_name_for(ctx, path.as_bytes())).into_owned()
 }
 
 /// Install a section: registry changes, then the DLLs it registers.

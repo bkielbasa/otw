@@ -197,6 +197,8 @@ impl World {
     }
 
     fn clear_error(&mut self) {
+        // (Through SetLastError: a 64-bit thread's is in its TEB too.)
+        self.call("KERNEL32.dll", "SetLastError", &[0]);
         self.ctx.shared.borrow_mut().last_error = 0;
     }
 
@@ -294,11 +296,6 @@ fn shown(items: &[Vec<u16>]) -> String {
 
 /// Do one probe line again; what differs from Windows.
 fn replay(w: &mut World, line: &str, next: Option<&str>) -> Option<String> {
-    // (Drive-relative paths, `X:*.*`: OTW's file calls take them as
-    // absolute, #1586.)
-    if line.contains("\"X:*") {
-        return None;
-    }
     let toks = tokens(line);
     let first = match toks.first() {
         Some(Tok::Word(first)) => first.as_str(),
@@ -532,20 +529,26 @@ fn replay(w: &mut World, line: &str, next: Option<&str>) -> Option<String> {
         }
         "file" => {
             // The file calls the paths go through: FindFirstFileW's and
-            // SetCurrentDirectoryW's errors. (Drive-relative paths, `X:`
-            // and `C:`, are not: #1586.)
+            // SetCurrentDirectoryW's errors, drive-relative paths (`X:`,
+            // `C:`) in their drive's folder (#1586).
             let path = text_at(&toks, 1);
-            if path.get(1) == Some(&u16::from(b':')) {
-                return None;
-            }
             let expect = Expect::of(&toks[2..]);
             w.at_root();
             let va = w.wide(2, &path);
             w.clear_error();
             let found = w.call("KERNEL32.dll", "FindFirstFileW", &[va, OUT + 0x8000]);
             let find_err = w.error();
+            let found_name = if found != u32::MAX { w.read(OUT + 0x8000 + 44, true) } else { Vec::new() };
             if found != u32::MAX {
                 w.call("KERNEL32.dll", "FindClose", &[found]);
+            }
+            if !line.contains("chdir=") {
+                // `X:*.txt`: what FindFirstFileW finds first, alone (the
+                // first in OTW's order, #1587).
+                let first = dir_list::find(&w.ctx, &mut w.m, &units(&format!("{ROOT}\\*.txt"))).unwrap().remove(0).name;
+                want = format!("{} {} {}", word(&toks, 2), word(&toks, 3), show(&first));
+                got = format!("find={} err={find_err} {}", if found == u32::MAX { "fail" } else { "ok" }, show(&found_name));
+                return (got != want).then(|| format!("{line}\n   want {want}\n    got {got}"));
             }
             w.clear_error();
             let changed = w.call("KERNEL32.dll", "SetCurrentDirectoryW", &[va]);
@@ -673,3 +676,6 @@ fn a_selected_item_is_a_path_as_windows_gives_it() {
         assert_eq!(dlg_dir::selected_path(&units(item)), (units(path), special), "{item}");
     }
 }
+
+#[path = "dir_list_round5_tests.rs"]
+mod round5;

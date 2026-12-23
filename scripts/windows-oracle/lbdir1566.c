@@ -26,6 +26,9 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <direct.h>
+#include <errno.h>
 
 #define ROOT L"C:\\lbdir1566"
 
@@ -296,8 +299,12 @@ static const UINT attrs[] = {
     0xC000, 0xC010, 0x2000, 0x2010,
 };
 
-int main(void) {
+static int child5(void);
+static void round5(void);
+
+int main(int argc, char **argv) {
     int i, w, s;
+    if (argc > 1 && !strcmp(argv[1], "child")) return child5();
     static const WCHAR *paths[] = {
         L"*.*",
         L"*",
@@ -631,6 +638,8 @@ int main(void) {
         }
     }
     fflush(stdout);
+    round5();
+    fflush(stdout);
 
     DefineDosDeviceW(DDD_REMOVE_DEFINITION, L"X:", NULL);
     SetCurrentDirectoryW(L"C:\\");
@@ -638,4 +647,393 @@ int main(void) {
     DestroyWindow(parent);
     printf("done\n");
     return 0;
+}
+
+/* Round 5 (#1586, #1587): drive-relative paths and each drive's current
+ * directory (the `=X:` variables), and the order NTFS lists names in.
+ * Lines: `dr` GetFullPathNameW, `drf` FindFirstFileW, `dra`
+ * GetFileAttributesW, `dro` CreateFileW, `drc` SetCurrentDirectoryW,
+ * `drv` a variable, `dre` the `=` entries of GetEnvironmentStringsW, `drt`
+ * the C runtime's, `drk` a child's; `mk` making a name (80: one there
+ * already by the volume's rules), `ord` FindFirstFileW's order. */
+static void dr_full(const char *tag, const WCHAR *p) {
+    WCHAR full[MAX_PATH];
+    WCHAR *part = NULL;
+    DWORD r;
+    SetLastError(0);
+    r = GetFullPathNameW(p, MAX_PATH, full, &part);
+    printf("dr %s ", tag);
+    q_w(p);
+    printf(" ret=%u err=%u ", r, GetLastError());
+    q_w(r ? full : L"");
+    printf(" part=");
+    q_w(part && r ? part : L"");
+    printf("\n");
+}
+
+static void dr_var(const char *tag, const WCHAR *name) {
+    WCHAR v[MAX_PATH];
+    DWORD r;
+    SetLastError(0);
+    r = GetEnvironmentVariableW(name, v, MAX_PATH);
+    printf("drv %s ", tag);
+    q_w(name);
+    printf(" ret=%u err=%u ", r, GetLastError());
+    q_w(r ? v : L"");
+    printf("\n");
+}
+
+static void dr_env(const char *tag) {
+    WCHAR *block = GetEnvironmentStringsW(), *p;
+    int index = 0;
+    printf("dre %s", tag);
+    for (p = block; *p; p += lstrlenW(p) + 1, index++)
+        if (*p == '=') { printf(" %d:", index); q_w(p); }
+    printf("\n");
+    FreeEnvironmentStringsW(block);
+}
+
+static void dr_crt_env(const char *tag) {
+    char **e;
+    int all = 0, eq = 0;
+    for (e = _environ; e && *e; e++) {
+        all++;
+        if (**e == '=') { eq++; printf("drt %s entry ", tag); q_a(*e); printf("\n"); }
+    }
+    printf("drt %s environ=%d with_eq=%d getenv(=C:)=", tag, all, eq);
+    q_a(getenv("=C:"));
+    printf(" getenv(=X:)=");
+    q_a(getenv("=X:"));
+    printf("\n");
+}
+
+static void dr_find(const char *tag, const WCHAR *p) {
+    WIN32_FIND_DATAW fd;
+    HANDLE f;
+    SetLastError(0);
+    f = FindFirstFileW(p, &fd);
+    printf("drf %s ", tag);
+    q_w(p);
+    printf(" %s err=%u", f != INVALID_HANDLE_VALUE ? "ok" : "fail", GetLastError());
+    if (f != INVALID_HANDLE_VALUE) {
+        do { putchar(' '); q_w(fd.cFileName); } while (FindNextFileW(f, &fd));
+        FindClose(f);
+    }
+    printf("\n");
+}
+
+static void dr_attr_open(const char *tag, const WCHAR *p) {
+    DWORD a, e;
+    HANDLE h;
+    SetLastError(0);
+    a = GetFileAttributesW(p);
+    e = GetLastError();
+    printf("dra %s ", tag);
+    q_w(p);
+    printf(" attr=%08x err=%u\n", a, e);
+    SetLastError(0);
+    h = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    e = GetLastError();
+    printf("dro %s ", tag);
+    q_w(p);
+    if (h != INVALID_HANDLE_VALUE) {
+        WCHAR name[MAX_PATH];
+        DWORD n = GetFinalPathNameByHandleW(h, name, MAX_PATH, 0);
+        printf(" ok ");
+        q_w(n ? name : L"");
+        CloseHandle(h);
+    } else {
+        printf(" fail err=%u", e);
+    }
+    printf("\n");
+}
+
+static void dr_cd(const char *tag, const WCHAR *p) {
+    WCHAR cur[MAX_PATH];
+    BOOL ok;
+    DWORD e;
+    SetLastError(0);
+    ok = SetCurrentDirectoryW(p);
+    e = GetLastError();
+    GetCurrentDirectoryW(MAX_PATH, cur);
+    printf("drc %s ", tag);
+    q_w(p);
+    printf(" ret=%d err=%u cwd=", ok, e);
+    q_w(cur);
+    printf("\n");
+}
+
+static void dr_clear(void) {
+    static const WCHAR *names[] = {L"=C:", L"=D:", L"=X:", L"=Q:"};
+    int i;
+    for (i = 0; i < 4; i++) SetEnvironmentVariableW(names[i], NULL);
+}
+
+static void dr_forms(const char *tag) {
+    static const WCHAR *forms[] = {L"X:", L"X:SubDir", L"X:*.txt", L"X:..\\a", L"X:.", L"x:SubDir", L"X:inner.txt",
+                                   L"C:", L"C:SubDir", L"C:..\\a", L"c:SubDir", L"D:", L"D:a", L"Q:", L"Q:a"};
+    int i;
+    for (i = 0; i < (int)(sizeof forms / sizeof forms[0]); i++) dr_full(tag, forms[i]);
+}
+
+static void dr_child(const char *tag, const WCHAR *dir) {
+    WCHAR exe[MAX_PATH], line[MAX_PATH + 20];
+    STARTUPINFOW si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    BOOL ok;
+    GetModuleFileNameW(NULL, exe, MAX_PATH);
+    wsprintfW(line, L"\"%s\" child", exe);
+    fflush(stdout);
+    ok = CreateProcessW(exe, line, NULL, NULL, TRUE, 0, NULL, dir, &si, &pi);
+    if (!ok) { printf("drk %s create failed err=%u\n", tag, GetLastError()); return; }
+    WaitForSingleObject(pi.hProcess, 20000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    printf("drk %s done\n", tag);
+}
+
+static int child5(void) {
+    WCHAR cur[MAX_PATH];
+    setvbuf(stdout, NULL, _IONBF, 0);
+    GetCurrentDirectoryW(MAX_PATH, cur);
+    printf("drk child cwd=");
+    q_w(cur);
+    printf("\n");
+    dr_env("child");
+    dr_crt_env("child");
+    dr_full("child", L"X:a");
+    dr_full("child", L"C:a");
+    return 0;
+}
+
+static void ord_make(const WCHAR *name) {
+    WCHAR full[MAX_PATH];
+    HANDLE h;
+    wsprintfW(full, L"%s\\ord\\%s", ROOT, name);
+    SetLastError(0);
+    h = CreateFileW(full, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_ARCHIVE, NULL);
+    printf("mk ");
+    q_w(name);
+    printf(" %s err=%u\n", h != INVALID_HANDLE_VALUE ? "ok" : "fail", GetLastError());
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+}
+
+static void dr_invalid(const wchar_t *e, const wchar_t *f, const wchar_t *file, unsigned line, uintptr_t r) {
+    (void)e; (void)f; (void)file; (void)line; (void)r;
+    printf("(invalid parameter) ");
+}
+
+static void round5(void) {
+    WCHAR gone[MAX_PATH];
+    _set_invalid_parameter_handler(dr_invalid);
+    setvbuf(stdout, NULL, _IONBF, 0);
+    /* What the process was started with, then none. */
+    dr_env("start");
+    dr_crt_env("start");
+    dr_clear();
+    SetCurrentDirectoryW(ROOT);
+    dr_env("cleared");
+
+    /* No `=X:`: each form, and the file calls on some. */
+    dr_forms("none");
+    dr_find("none", L"X:*.txt");
+    dr_find("none", L"C:Sub*");
+    dr_find("none", L"X:SubDir\\*.txt");
+    dr_attr_open("none", L"X:SubDir");
+    dr_attr_open("none", L"C:Plain.txt");
+    dr_attr_open("none", L"X:Plain.txt");
+    dr_attr_open("none", L"X:");
+    dr_attr_open("none", L"C:");
+
+    /* SetCurrentDirectoryW alone: does it set or read any `=X:`? */
+    dr_cd("plain", L"X:\\SubDir");
+    dr_var("plain", L"=X:");
+    dr_var("plain", L"=C:");
+    dr_env("plain");
+    dr_full("plain", L"C:");
+    dr_full("plain", L"C:a");
+    dr_full("plain", L"X:");
+    dr_full("plain", L"X:a");
+    dr_cd("plain", L"C:");
+    dr_cd("plain", L"X:");
+    dr_cd("plain", L"D:");
+    dr_cd("plain", L"X:SubDir");
+    dr_cd("plain", L"C:lbdir1566");
+    dr_var("plain", L"=X:");
+    dr_var("plain", L"=C:");
+    dr_var("plain", L"=D:");
+    SetCurrentDirectoryW(ROOT);
+
+    /* `=X:` given: each form against it. */
+    SetEnvironmentVariableW(L"=X:", L"X:\\SubDir");
+    dr_env("set");
+    dr_forms("set");
+    dr_find("set", L"X:*.txt");
+    dr_find("set", L"X:*");
+    dr_attr_open("set", L"X:inner.txt");
+    dr_attr_open("set", L"X:");
+    dr_cd("set", L"X:");
+    dr_var("set", L"=X:");
+    dr_var("set", L"=C:");
+    dr_full("set", L"C:a");
+    dr_cd("set", L"C:");
+    dr_cd("set", L"X:\\");
+    dr_full("set", L"X:a");
+    dr_var("set", L"=X:");
+    SetCurrentDirectoryW(ROOT);
+    dr_full("set-after", L"X:a");
+    /* What the variable may say. */
+    SetEnvironmentVariableW(L"=X:", L"x:\\subdir");
+    dr_full("lower", L"X:a");
+    SetEnvironmentVariableW(L"=X:", L"X:\\SubDir\\");
+    dr_full("slash", L"X:a");
+    dr_full("slash", L"X:");
+    SetEnvironmentVariableW(L"=X:", L"C:\\Windows");
+    dr_full("otherdrive", L"X:a");
+    dr_cd("otherdrive", L"X:");
+    SetCurrentDirectoryW(ROOT);
+    SetEnvironmentVariableW(L"=X:", L"junk");
+    dr_full("junk", L"X:a");
+    dr_cd("junk", L"X:");
+    SetCurrentDirectoryW(ROOT);
+    SetEnvironmentVariableW(L"=X:", L"X:SubDir");
+    dr_full("relative", L"X:a");
+    SetEnvironmentVariableW(L"=X:", L"\\\\?\\X:\\SubDir");
+    dr_full("prefixed", L"X:a");
+    SetEnvironmentVariableW(L"=X:", NULL);
+    SetEnvironmentVariableW(L"=x:", L"X:\\SubDir");
+    dr_env("lowername");
+    dr_full("lowername", L"X:a");
+    dr_clear();
+    SetEnvironmentVariableW(L"=x:", NULL);
+    SetEnvironmentVariableW(L"=C:", L"C:\\Windows");
+    dr_full("cvar", L"C:a");
+    dr_full("cvar", L"C:");
+    dr_cd("cvar", L"X:\\");
+    dr_full("cvar-away", L"C:a");
+    dr_cd("cvar-away", L"C:");
+    SetCurrentDirectoryW(ROOT);
+    dr_clear();
+
+    /* `=X:` naming a folder since removed; a drive there is not. */
+    wsprintfW(gone, L"%s\\gone", ROOT);
+    CreateDirectoryW(gone, NULL);
+    SetEnvironmentVariableW(L"=X:", L"X:\\gone");
+    RemoveDirectoryW(gone);
+    dr_full("gone", L"X:");
+    dr_full("gone", L"X:a");
+    dr_find("gone", L"X:*");
+    dr_attr_open("gone", L"X:a");
+    dr_cd("gone", L"X:");
+    SetCurrentDirectoryW(ROOT);
+    dr_clear();
+    SetEnvironmentVariableW(L"=Q:", L"Q:\\foo");
+    dr_full("nodrive", L"Q:a");
+    dr_find("nodrive", L"Q:*");
+    dr_cd("nodrive", L"Q:");
+    dr_cd("nodrive", L"Q:\\");
+    SetEnvironmentVariableW(L"=Q:", NULL);
+    dr_full("nodrive-none", L"Q:a");
+    dr_find("nodrive-none", L"Q:*");
+    dr_cd("nodrive-none", L"Q:");
+    SetCurrentDirectoryW(ROOT);
+    dr_clear();
+
+    /* The C runtime's. */
+    {
+        WCHAR buf[MAX_PATH], *r;
+        int d;
+        static const int drives[] = {0, 3, 4, 17, 24};
+        FILE *f;
+        printf("drt chdir X:\\SubDir ret=%d\n", _wchdir(L"X:\\SubDir"));
+        dr_var("crt", L"=X:");
+        dr_var("crt", L"=C:");
+        for (d = 0; d < 5; d++) {
+            errno = 0;
+            r = _wgetdcwd(drives[d], buf, MAX_PATH);
+            printf("drt getdcwd %d ", drives[d]);
+            q_w(r ? buf : L"(null)");
+            printf(" errno=%d\n", errno);
+        }
+        r = _wfullpath(buf, L"X:a", MAX_PATH);
+        printf("drt fullpath X:a ");
+        q_w(r ? buf : L"(null)");
+        printf("\n");
+        r = _wfullpath(buf, L"C:a", MAX_PATH);
+        printf("drt fullpath C:a ");
+        q_w(r ? buf : L"(null)");
+        printf("\n");
+        printf("drt chdir C: ret=%d\n", _wchdir(L"C:"));
+        GetCurrentDirectoryW(MAX_PATH, buf);
+        printf("drt cwd ");
+        q_w(buf);
+        printf("\n");
+        dr_var("crt", L"=C:");
+        dr_var("crt", L"=X:");
+        printf("drt chdir ROOT ret=%d\n", _wchdir(ROOT));
+        dr_var("crt", L"=C:");
+        f = _wfopen(L"X:inner.txt", L"rb");
+        printf("drt fopen X:inner.txt %s\n", f ? "ok" : "fail");
+        if (f) fclose(f);
+        printf("drt chdrive 24 ret=%d getdrive=%d\n", _chdrive(24), _getdrive());
+        GetCurrentDirectoryW(MAX_PATH, buf);
+        printf("drt cwd ");
+        q_w(buf);
+        printf("\n");
+        dr_env("crt");
+        SetCurrentDirectoryW(ROOT);
+    }
+
+    /* A child: what it inherits. */
+    dr_clear();
+    SetEnvironmentVariableW(L"=X:", L"X:\\SubDir");
+    dr_child("inherit", NULL);
+    dr_child("dir-X:", L"X:");
+    dr_child("dir-C:", L"C:");
+    dr_clear();
+    dr_child("cleared", NULL);
+    SetCurrentDirectoryW(ROOT);
+
+    /* #1587: the order NTFS lists names in. */
+    {
+        static const WCHAR *names[] = {
+            L"a", L"B", L"c", L"_a", L"-a", L"[a", L"]a", L"^a", L"`a", L"{a", L"~a", L"!a", L"#a", L"+a", L" a",
+            L"0", L"10", L"9", L"2a", L"aa", L"aZ", L"a_", L"a-", L"a0", L"a.b", L"\x00e9", L"\x00c8", L"f", L"Z",
+            L"\x00df", L"\x00ff", L"\x0131x", L"\x017fx", L"\x03c2x", L"\x00b5x", L"\x01c5x", L"\xff41", L"\xff22",
+            L"\xd83d\xde00", L"\xd801\xdc28", L"\xe000", L"\x4e00", L"\x0410", L"\x0430b", L"\x212a", L"k",
+        };
+        /* Pairs: the second made after the first (80: the same name). */
+        static const WCHAR *pairs[][2] = {
+            {L"\x03c2p", L"\x03c3p"}, {L"\x0131p", L"Ip"}, {L"\x017fp", L"Sp"}, {L"\x00b5p", L"\x039cp"},
+            {L"\x00dfp", L"\x1e9ep"}, {L"\x00ffp", L"\x0178p"}, {L"\x01c5p", L"\x01c4p"}, {L"\x01c6p", L"\x01c5q"},
+            {L"\xd801\xdc28p", L"\xd801\xdc00p"}, {L"\xff41p", L"\xff21p"}, {L"\x212ap", L"kp"}, {L"\x212bp", L"\x00e5p"},
+            {L"\x00e9p", L"\x00c9p"}, {L"\x0101p", L"\x0100p"}, {L"\x1f00p", L"\x1f08p"}, {L"\x24d0p", L"\x24b6p"},
+            {L"\x2170p", L"\x2160p"}, {L"\x0561p", L"\x0531p"}, {L"\x10d0p", L"\x1c90p"}, {L"\x13f8p", L"\x13f0p"},
+        };
+        WCHAR dir[MAX_PATH];
+        int i;
+        wsprintfW(dir, L"%s\\ord", ROOT);
+        CreateDirectoryW(dir, NULL);
+        for (i = 0; i < (int)(sizeof names / sizeof names[0]); i++) ord_make(names[i]);
+        {
+            WIN32_FIND_DATAW fd;
+            WCHAR pat[MAX_PATH];
+            HANDLE f;
+            wsprintfW(pat, L"%s\\*", dir);
+            f = FindFirstFileW(pat, &fd);
+            printf("ord");
+            if (f != INVALID_HANDLE_VALUE) {
+                do { putchar(' '); q_w(fd.cFileName); } while (FindNextFileW(f, &fd));
+                FindClose(f);
+            }
+            printf("\n");
+        }
+        cleanup(dir);
+        CreateDirectoryW(dir, NULL);
+        for (i = 0; i < (int)(sizeof pairs / sizeof pairs[0]); i++) {
+            ord_make(pairs[i][0]);
+            ord_make(pairs[i][1]);
+        }
+        cleanup(dir);
+    }
 }

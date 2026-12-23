@@ -581,4 +581,246 @@ file "X:" find=fail err=2 chdir=1 err=0 cwd="X:\\" full="X:\\"
 file "X:SubDir" find=ok err=0 "SubDir" chdir=1 err=0 cwd="X:\\SubDir" full="X:\\SubDir"
 file "C:" find=ok err=0 "lbdir1566" chdir=1 err=0 cwd="C:\\lbdir1566" full="C:\\lbdir1566"
 file "X:*.txt" find=ok err=0 "caf\u00e9.txt"
+order lb [40] "'" "-" "!" "#" "$" "%" "&" "(" "*" "," "." "/" ":" ";" "?" "@" "[a" "\\" "]" "^" "_" "`" "{" "|" "}" "~" "+" "<" "=" ">" "0" "9" "a" "a]" "b" "-b" "\u00e9" "\u00c9t" "Z" "["
+order CompareStringW [40] "'" "-" "!" "#" "$" "%" "&" "(" "*" "," "." "/" ":" ";" "?" "@" "[" "[a" "\\" "]" "^" "_" "`" "{" "|" "}" "~" "+" "<" "=" ">" "0" "9" "a" "a]" "b" "-b" "\u00e9" "\u00c9t" "Z"
+order lstrcmpiW [40] "'" "-" "!" "#" "$" "%" "&" "(" "*" "," "." "/" ":" ";" "?" "@" "[" "[a" "\\" "]" "^" "_" "`" "{" "|" "}" "~" "+" "<" "=" ">" "0" "9" "a" "a]" "b" "-b" "\u00e9" "\u00c9t" "Z"
+order CompareStringW-stringsort [40] "'" "-" "-b" "!" "#" "$" "%" "&" "(" "*" "," "." "/" ":" ";" "?" "@" "[" "[a" "\\" "]" "^" "_" "`" "{" "|" "}" "~" "+" "<" "=" ">" "0" "9" "a" "a]" "b" "\u00e9" "\u00c9t" "Z"
+dre start 0:"=D:=~" 1:"=X:=X:\\"
+drt start environ=~ with_eq=0 getenv(=C:)="" getenv(=X:)=""
+dre cleared
+dr none "X:" ret=3 err=0 "X:\\" part=""
+dr none "X:SubDir" ret=9 err=0 "X:\\SubDir" part="SubDir"
+dr none "X:*.txt" ret=8 err=0 "X:\\*.txt" part="*.txt"
+dr none "X:..\\a" ret=4 err=0 "X:\\a" part="a"
+dr none "X:." ret=3 err=0 "X:\\" part=""
+dr none "x:SubDir" ret=9 err=0 "X:\\SubDir" part="SubDir"
+dr none "X:inner.txt" ret=12 err=0 "X:\\inner.txt" part="inner.txt"
+dr none "C:" ret=12 err=0 "C:\\lbdir1566" part="lbdir1566"
+dr none "C:SubDir" ret=19 err=0 "C:\\lbdir1566\\SubDir" part="SubDir"
+dr none "C:..\\a" ret=4 err=0 "C:\\a" part="a"
+dr none "c:SubDir" ret=19 err=0 "C:\\lbdir1566\\SubDir" part="SubDir"
+dr none "D:" ret=3 err=0 "D:\\" part=""
+dr none "D:a" ret=4 err=0 "D:\\a" part="a"
+dr none "Q:" ret=3 err=0 "Q:\\" part=""
+dr none "Q:a" ret=4 err=0 "Q:\\a" part="a"
+drf none "X:*.txt" ok err=0 "caf\u00e9.txt" "Hidden.txt" "MiXeD.TxT" "NoArch.txt" "Plain.txt" "readonly.txt" "system.txt"
+drf none "C:Sub*" ok err=0 "SubDir"
+drf none "X:SubDir\\*.txt" ok err=0 "inner.txt"
+dra none "X:SubDir" attr=00000010 err=0
+dro none "X:SubDir" ok "\\\\?\\C:\\lbdir1566\\SubDir"
+dra none "C:Plain.txt" attr=00000020 err=0
+dro none "C:Plain.txt" ok "\\\\?\\C:\\lbdir1566\\Plain.txt"
+dra none "X:Plain.txt" attr=00000020 err=0
+dro none "X:Plain.txt" ok "\\\\?\\C:\\lbdir1566\\Plain.txt"
+dra none "X:" attr=00000010 err=0
+dro none "X:" ok "\\\\?\\C:\\lbdir1566"
+dra none "C:" attr=00000010 err=0
+dro none "C:" ok "\\\\?\\C:\\lbdir1566"
+drc plain "X:\\SubDir" ret=1 err=0 cwd="X:\\SubDir"
+drv plain "=X:" ret=3 err=0 "X:\\"
+drv plain "=C:" ret=0 err=203 ""
+dre plain 0:"=D:=D:\\" 1:"=Q:=Q:\\" 2:"=X:=X:\\"
+dr plain "C:" ret=3 err=0 "C:\\" part=""
+dr plain "C:a" ret=4 err=0 "C:\\a" part="a"
+dr plain "X:" ret=9 err=0 "X:\\SubDir" part="SubDir"
+dr plain "X:a" ret=11 err=0 "X:\\SubDir\\a" part="a"
+drc plain "C:" ret=1 err=0 cwd="C:\\"
+drc plain "X:" ret=1 err=0 cwd="X:\\"
+drc plain "D:" ret=1 err=0 cwd="D:\\"
+drc plain "X:SubDir" ret=1 err=0 cwd="X:\\SubDir"
+drc plain "C:lbdir1566" ret=1 err=0 cwd="C:\\lbdir1566"
+drv plain "=X:" ret=3 err=0 "X:\\"
+drv plain "=C:" ret=3 err=0 "C:\\"
+drv plain "=D:" ret=3 err=0 "D:\\"
+dre set 0:"=C:=C:\\" 1:"=D:=D:\\" 2:"=Q:=Q:\\" 3:"=X:=X:\\SubDir"
+dr set "X:" ret=9 err=0 "X:\\SubDir" part="SubDir"
+dr set "X:SubDir" ret=16 err=0 "X:\\SubDir\\SubDir" part="SubDir"
+dr set "X:*.txt" ret=15 err=0 "X:\\SubDir\\*.txt" part="*.txt"
+dr set "X:..\\a" ret=4 err=0 "X:\\a" part="a"
+dr set "X:." ret=9 err=0 "X:\\SubDir" part="SubDir"
+dr set "x:SubDir" ret=16 err=0 "X:\\SubDir\\SubDir" part="SubDir"
+dr set "X:inner.txt" ret=19 err=0 "X:\\SubDir\\inner.txt" part="inner.txt"
+dr set "C:" ret=12 err=0 "C:\\lbdir1566" part="lbdir1566"
+dr set "C:SubDir" ret=19 err=0 "C:\\lbdir1566\\SubDir" part="SubDir"
+dr set "C:..\\a" ret=4 err=0 "C:\\a" part="a"
+dr set "c:SubDir" ret=19 err=0 "C:\\lbdir1566\\SubDir" part="SubDir"
+dr set "D:" ret=3 err=0 "D:\\" part=""
+dr set "D:a" ret=4 err=0 "D:\\a" part="a"
+dr set "Q:" ret=3 err=0 "Q:\\" part=""
+dr set "Q:a" ret=4 err=0 "Q:\\a" part="a"
+drf set "X:*.txt" ok err=0 "inner.txt"
+drf set "X:*" ok err=0 "." ".." "A Very Long Directory Name For The Static Text" "inner.txt"
+dra set "X:inner.txt" attr=00000020 err=0
+dro set "X:inner.txt" ok "\\\\?\\C:\\lbdir1566\\SubDir\\inner.txt"
+dra set "X:" attr=00000010 err=0
+dro set "X:" ok "\\\\?\\C:\\lbdir1566\\SubDir"
+drc set "X:" ret=1 err=0 cwd="X:\\SubDir"
+drv set "=X:" ret=9 err=0 "X:\\SubDir"
+drv set "=C:" ret=3 err=0 "C:\\"
+dr set "C:a" ret=4 err=0 "C:\\a" part="a"
+drc set "C:" ret=1 err=0 cwd="C:\\"
+drc set "X:\\" ret=1 err=0 cwd="X:\\"
+dr set "X:a" ret=4 err=0 "X:\\a" part="a"
+drv set "=X:" ret=9 err=0 "X:\\SubDir"
+dr set-after "X:a" ret=11 err=0 "X:\\SubDir\\a" part="a"
+dr lower "X:a" ret=11 err=0 "x:\\subdir\\a" part="a"
+dr slash "X:a" ret=12 err=0 "X:\\SubDir\\\\a" part="a"
+dr slash "X:" ret=10 err=0 "X:\\SubDir\\" part=""
+dr otherdrive "X:a" ret=12 err=0 "C:\\Windows\\a" part="a"
+drc otherdrive "X:" ret=1 err=0 cwd="C:\\Windows"
+dr junk "X:a" ret=4 err=0 "X:\\a" part="a"
+drc junk "X:" ret=1 err=0 cwd="X:\\"
+dr relative "X:a" ret=4 err=0 "X:\\a" part="a"
+dr prefixed "X:a" ret=4 err=0 "X:\\a" part="a"
+dre lowername 0:"=C:=C:\\" 1:"=D:=D:\\" 2:"=Q:=Q:\\" 3:"=x:=X:\\SubDir"
+dr lowername "X:a" ret=11 err=0 "X:\\SubDir\\a" part="a"
+dr cvar "C:a" ret=14 err=0 "C:\\lbdir1566\\a" part="a"
+dr cvar "C:" ret=12 err=0 "C:\\lbdir1566" part="lbdir1566"
+drc cvar "X:\\" ret=1 err=0 cwd="X:\\"
+dr cvar-away "C:a" ret=12 err=0 "C:\\Windows\\a" part="a"
+drc cvar-away "C:" ret=1 err=0 cwd="C:\\Windows"
+dr gone "X:" ret=3 err=0 "X:\\" part=""
+dr gone "X:a" ret=4 err=0 "X:\\a" part="a"
+drf gone "X:*" ok err=0 "." ".." "A Long File Name.document" "b.dat" "caf\u00e9.txt" "dir.ext" "Hidden.txt" "hiddendir" "MiXeD.TxT" "NoArch.txt" "noext" "Plain.txt" "readonly.txt" "SubDir" "system.txt" "\u017c\u00f3\u0142w.dat"
+dra gone "X:a" attr=ffffffff err=2
+dro gone "X:a" fail err=2
+drc gone "X:" ret=1 err=0 cwd="X:\\"
+dr nodrive "Q:a" ret=4 err=0 "Q:\\a" part="a"
+drf nodrive "Q:*" fail err=3
+drc nodrive "Q:" ret=0 err=3 cwd="C:\\lbdir1566"
+drc nodrive "Q:\\" ret=0 err=3 cwd="C:\\lbdir1566"
+dr nodrive-none "Q:a" ret=4 err=0 "Q:\\a" part="a"
+drf nodrive-none "Q:*" fail err=3
+drc nodrive-none "Q:" ret=0 err=3 cwd="C:\\lbdir1566"
+drt chdir X:\SubDir ret=0
+drv crt "=X:" ret=9 err=0 "X:\\SubDir"
+drv crt "=C:" ret=0 err=203 ""
+drt getdcwd 0 "X:\\SubDir" errno=0
+drt getdcwd 3 "C:\\" errno=0
+drt getdcwd 4 "D:\\" errno=0
+(invalid parameter) drt getdcwd 17 "(null)" errno=13
+drt getdcwd 24 "X:\\SubDir" errno=0
+drt fullpath X:a "X:\\SubDir\\a"
+drt fullpath C:a "C:\\a"
+drt chdir C: ret=0
+drt cwd "C:\\"
+drv crt "=C:" ret=3 err=0 "C:\\"
+drv crt "=X:" ret=9 err=0 "X:\\SubDir"
+drt chdir ROOT ret=0
+drv crt "=C:" ret=12 err=0 "C:\\lbdir1566"
+drt fopen X:inner.txt ok
+drt chdrive 24 ret=0 getdrive=3
+drt cwd "X:\\SubDir"
+dre crt 0:"=C:=C:\\lbdir1566" 1:"=D:=D:\\" 2:"=X:=X:\\SubDir"
+drk child cwd="C:\\lbdir1566"
+dre child 0:"=X:=X:\\SubDir"
+drt child environ=~ with_eq=0 getenv(=C:)="" getenv(=X:)=""
+dr child "X:a" ret=11 err=0 "X:\\SubDir\\a" part="a"
+dr child "C:a" ret=14 err=0 "C:\\lbdir1566\\a" part="a"
+drk inherit done
+drk child cwd="X:\\SubDir"
+dre child 0:"=X:=X:\\SubDir"
+drt child environ=~ with_eq=0 getenv(=C:)="" getenv(=X:)=""
+dr child "X:a" ret=11 err=0 "X:\\SubDir\\a" part="a"
+dr child "C:a" ret=4 err=0 "C:\\a" part="a"
+drk dir-X: done
+drk child cwd="C:\\lbdir1566"
+dre child 0:"=X:=X:\\SubDir"
+drt child environ=~ with_eq=0 getenv(=C:)="" getenv(=X:)=""
+dr child "X:a" ret=11 err=0 "X:\\SubDir\\a" part="a"
+dr child "C:a" ret=14 err=0 "C:\\lbdir1566\\a" part="a"
+drk dir-C: done
+drk child cwd="C:\\lbdir1566"
+dre child
+drt child environ=~ with_eq=0 getenv(=C:)="" getenv(=X:)=""
+dr child "X:a" ret=4 err=0 "X:\\a" part="a"
+dr child "C:a" ret=14 err=0 "C:\\lbdir1566\\a" part="a"
+drk cleared done
+mk "a" ok err=0
+mk "B" ok err=0
+mk "c" ok err=0
+mk "_a" ok err=0
+mk "-a" ok err=0
+mk "[a" ok err=0
+mk "]a" ok err=0
+mk "^a" ok err=0
+mk "`a" ok err=0
+mk "{a" ok err=0
+mk "~a" ok err=0
+mk "!a" ok err=0
+mk "#a" ok err=0
+mk "+a" ok err=0
+mk " a" ok err=0
+mk "0" ok err=0
+mk "10" ok err=0
+mk "9" ok err=0
+mk "2a" ok err=0
+mk "aa" ok err=0
+mk "aZ" ok err=0
+mk "a_" ok err=0
+mk "a-" ok err=0
+mk "a0" ok err=0
+mk "a.b" ok err=0
+mk "\u00e9" ok err=0
+mk "\u00c8" ok err=0
+mk "f" ok err=0
+mk "Z" ok err=0
+mk "\u00df" ok err=0
+mk "\u00ff" ok err=0
+mk "\u0131x" ok err=0
+mk "\u017fx" ok err=0
+mk "\u03c2x" ok err=0
+mk "\u00b5x" ok err=0
+mk "\u01c5x" ok err=0
+mk "\uff41" ok err=0
+mk "\uff22" ok err=0
+mk "\ud83d\ude00" ok err=0
+mk "\ud801\udc28" ok err=0
+mk "\ue000" ok err=0
+mk "\u4e00" ok err=0
+mk "\u0410" ok err=0
+mk "\u430b" ok err=0
+mk "\u212a" ok err=0
+mk "k" ok err=0
+ord "." ".." " a" "!a" "#a" "+a" "-a" "0" "10" "2a" "9" "a" "a-" "a.b" "a0" "aa" "aZ" "a_" "B" "c" "f" "k" "Z" "[a" "]a" "^a" "_a" "`a" "{a" "~a" "\u00b5x" "\u00c8" "\u00e9" "\u00df" "\u0131x" "\u00ff" "\u017fx" "\u01c5x" "\u03c2x" "\u0410" "\u212a" "\u430b" "\u4e00" "\ud801\udc28" "\ud83d\ude00" "\ue000" "\uff41" "\uff22"
+mk "\u03c2p" ok err=0
+mk "\u03c3p" ok err=0
+mk "\u0131p" ok err=0
+mk "Ip" ok err=0
+mk "\u017fp" ok err=0
+mk "Sp" ok err=0
+mk "\u00b5p" ok err=0
+mk "\u039cp" ok err=0
+mk "\u00dfp" ok err=0
+mk "\u1e9ep" ok err=0
+mk "\u00ffp" ok err=0
+mk "\u0178p" fail err=80
+mk "\u01c5p" ok err=0
+mk "\u01c4p" ok err=0
+mk "\u01c6p" fail err=80
+mk "\u01c5q" ok err=0
+mk "\ud801\udc28p" ok err=0
+mk "\ud801\udc00p" ok err=0
+mk "\uff41p" ok err=0
+mk "\uff21p" fail err=80
+mk "\u212ap" ok err=0
+mk "kp" ok err=0
+mk "\u212bp" ok err=0
+mk "\u00e5p" ok err=0
+mk "\u00e9p" ok err=0
+mk "\u00c9p" fail err=80
+mk "\u0101p" ok err=0
+mk "\u0100p" fail err=80
+mk "\u1f00p" ok err=0
+mk "\u1f08p" fail err=80
+mk "\u24d0p" ok err=0
+mk "\u24b6p" fail err=80
+mk "\u2170p" ok err=0
+mk "\u2160p" fail err=80
+mk "\u0561p" ok err=0
+mk "\u0531p" fail err=80
+mk "\u10d0p" ok err=0
+mk "\u1c90p" ok err=0
+mk "\u13f8p" ok err=0
+mk "\u13f0p" ok err=0
 done

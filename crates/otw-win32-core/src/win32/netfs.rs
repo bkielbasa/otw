@@ -618,6 +618,9 @@ pub fn move_or_copy(ctx: &ApiContext, from: &[u8], to: &[u8], moving: bool, repl
 pub fn find_first(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, path: &[u8], out: u32) -> Option<u32> {
     let split = path.iter().rposition(|b| *b == b'\\' || *b == b'/');
     let (dir, pattern) = match split {
+        // (A drive's root keeps its `\`: `Z:` alone is its own folder,
+        // #1586.)
+        Some(2) if path[1] == b':' => (path[..3].to_vec(), path[3..].to_vec()),
         Some(p) => (path[..p].to_vec(), path[p + 1..].to_vec()),
         None => (Vec::new(), path.to_vec()),
     };

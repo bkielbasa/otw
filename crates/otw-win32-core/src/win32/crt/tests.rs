@@ -36,6 +36,44 @@ fn full_path_name_keeps_file_namespace_paths() {
     assert_eq!(full("C:\\", "\\\\server\\share\\a\\..\\b"), "\\\\server\\share\\b");
 }
 
+/// A drive-relative path (`X:name`) is in its drive's current directory:
+/// the current directory on its drive (spelled as it is), else the
+/// drive's `=X:` variable's folder, else the drive's root, its letter a
+/// capital, as measured on Windows (#1586, lbdir1566.c round 5).
+#[test]
+fn drive_relative_paths_are_in_their_drives_directory() {
+    let full = |dir: &str, path: &str| String::from_utf8(full_path_name(dir.as_bytes(), path.as_bytes())).unwrap();
+    assert_eq!(full("C:\\lbdir1566", "C:"), "C:\\lbdir1566");
+    assert_eq!(full("C:\\lbdir1566", "c:SubDir"), "C:\\lbdir1566\\SubDir");
+    assert_eq!(full("C:\\lbdir1566", "C:..\\a"), "C:\\a");
+    assert_eq!(full("C:\\lbdir1566", "X:"), "X:\\");
+    assert_eq!(full("C:\\lbdir1566", "x:SubDir"), "X:\\SubDir");
+    assert_eq!(full("C:\\lbdir1566", "X:..\\a"), "X:\\a");
+    assert_eq!(full("C:\\lbdir1566", "X:*.txt"), "X:\\*.txt");
+    let absolute = |dir: &str, path: &str| String::from_utf8(absolute_in(dir.as_bytes(), path.as_bytes())).unwrap();
+    assert_eq!(absolute("C:\\Work", "C:a.txt"), "C:\\Work\\a.txt");
+    assert_eq!(absolute("C:\\Work", "C:"), "C:\\Work");
+    assert_eq!(absolute("C:\\", "C:a.txt"), "C:\\a.txt");
+    assert_eq!(absolute("C:\\Work", "d:a.txt"), "D:\\a.txt");
+    assert_eq!(absolute("\\\\srv\\share", "D:"), "D:\\");
+    // Full and device paths as they were.
+    assert_eq!(absolute("C:\\Work", "D:\\a"), "D:\\a");
+    assert_eq!(absolute("C:\\Work", "\\\\?\\D:a"), "D:a");
+    assert_eq!(drive_relative(b"D:"), Some((b'D', b"".as_slice())));
+    assert_eq!(drive_relative(b"d:x\\y"), Some((b'D', b"x\\y".as_slice())));
+    for path in ["D:\\", "D:/x", "\\\\?\\D:x", "1:x", "x", ""] {
+        assert_eq!(drive_relative(path.as_bytes()), None, "{path}");
+    }
+    // Another drive's `=X:` folder, when it is a full path; checked to
+    // be there, so not tested here but by the probe's replay
+    // (`controls/dir_list_round5_tests.rs`).
+    let dirs = CurrentDirs::new(b"C:\\Work", &[(b'x', "junk"), (b'Y', "Y:rel")]);
+    assert_eq!(dirs.of_drive(b'C'), b"C:\\Work");
+    assert_eq!(dirs.of_drive(b'X'), b"X:\\");
+    assert_eq!(dirs.full_path_name(b"Y:a"), b"Y:\\a");
+    assert_eq!(dirs.absolute(b"Z:a"), b"Z:\\a");
+}
+
 #[test]
 fn the_nul_device_reads_empty_and_takes_writes() {
     // Git opens /dev/null (its "nul") at start-up.
