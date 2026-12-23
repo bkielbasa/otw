@@ -372,15 +372,9 @@ impl Shell {
             .collect()
     }
 
-    /// The Menu button, at the left of the taskbar.
+    /// The Menu button: the first of the taskbar's square buttons (#1797).
     pub(super) fn start_rect(&self) -> Rect {
-        let s = self.bar_scale();
-        Rect::sized(
-            s.px(4),
-            self.screen.1 - taskbar_height() + s.px(3),
-            s.px(76),
-            taskbar_height() - s.px(6),
-        )
+        self.dock_now().1.menu
     }
 
     pub(super) fn dialog_buttons(dialog: &Dialog) -> Vec<(DialogButton, Rect)> {

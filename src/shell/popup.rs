@@ -77,6 +77,8 @@ pub enum Command {
     /// Cut, Copy, Paste, Delete or Select all in the shell's own text box
     /// that has the keyboard (its right-click menu, #618).
     Field(super::EditCommand),
+    /// The taskbar's and the Menu's: a window, a program, a pin (#1797).
+    Dock(super::dock::Action),
 }
 
 #[derive(Clone, Debug)]
@@ -363,6 +365,12 @@ impl Menu {
     /// The scale it is drawn at.
     pub fn scale(&self) -> Scale {
         self.levels[0].scale
+    }
+
+    /// The top level's items, for tests.
+    #[cfg(test)]
+    pub fn items(&self) -> &[Item] {
+        &self.levels[0].items
     }
 
     /// The labels of the top level's items, for tests.

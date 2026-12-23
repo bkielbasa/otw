@@ -88,6 +88,13 @@ impl Shell {
     /// A key press. Returns whether the shell consumed it; when a program
     /// has the focus, only shell-wide keys are taken.
     pub fn key(&mut self, key: Key, mods: Mods) -> bool {
+        let handled = self.key_now(key, mods);
+        // The Menu goes when something else took over (#1797).
+        self.grid_settle();
+        handled
+    }
+
+    fn key_now(&mut self, key: Key, mods: Mods) -> bool {
         // A text box's caret shows at once, its blink begun again (#647).
         self.caret_restart();
         if let Some(screen) = &self.power {
@@ -167,6 +174,11 @@ impl Shell {
         if self.tray_focus.is_some() && !system_key {
             return self.tray_key(key, mods);
         }
+        // The taskbar's buttons after Win+T (#1797), but for a menu of
+        // theirs.
+        if self.dock_has_keyboard() && !system_key && self.menu.is_none() {
+            return self.dock_key(key, mods);
+        }
         // Ctrl+Shift+Esc: Task Manager, whoever has the keyboard.
         if key == Key::Escape && mods.ctrl && mods.shift {
             self.open_task_manager();
@@ -177,12 +189,9 @@ impl Shell {
             self.tray_focus = None;
             self.close_centre();
             self.notify.banner_focus = None;
-            if self
-                .menu
-                .as_ref()
-                .is_some_and(|m| m.owner == MenuOwner::Start)
-            {
-                self.menu = None;
+            // The Menu (#1797).
+            if self.grid_open() {
+                self.close_grid();
             } else if self.dialog.is_none() {
                 self.open_menu(MenuOwner::Start, None, false);
             }
@@ -245,6 +254,10 @@ impl Shell {
                 self.cancel_job();
             }
             return true;
+        }
+        // The Menu (#1797), but for a menu over it.
+        if self.grid_open() && self.menu.is_none() {
+            return self.grid_key(key, mods);
         }
         if let Some(open) = self.menu.as_ref().filter(|m| m.owner == MenuOwner::Start) {
             // Ctrl+Shift+Enter: the highlighted program as administrator.

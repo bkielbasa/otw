@@ -104,27 +104,25 @@ fn the_notification_areas_slots_and_tips_grow_with_the_scale() {
 
 #[test]
 fn the_menu_opens_at_the_scale_above_the_taskbar_and_is_chosen_where_drawn() {
+    // (#1797: the Menu is the panel of tiles, centred over its button.)
     for (at, percent) in SCALES {
         let mut f = scaled(&format!("menu-scale-{percent}"), at);
         let s = Scale::from_dpi(Some(at));
         let start = f.shell.start_rect();
         click(&mut f.shell, center(start));
-        let open = f.shell.menu.as_ref().expect("the Menu opens");
-        assert_eq!(open.owner, MenuOwner::Start);
-        let menu = &open.menu;
-        assert_eq!(menu.scale(), s);
-        let r = menu.rect();
-        assert_eq!(r.bottom, SCREEN.1 - taskbar_height() - s.px(4), "just above the taskbar at {percent} %");
-        assert_eq!(r.left, f.shell.start_rect().left);
-        assert!(r.width() >= s.px(popup::START_WIDTH) && r.top >= 0);
-        let search = menu.search_rect().unwrap();
-        assert!(inside(search, r));
-        // Settings is chosen by a click on its row's last pixel.
-        let row = f.shell.menu_item_rect("Settings").unwrap();
-        assert_eq!(row.height(), dpi::scale(28, at));
-        assert!(inside(row, r));
-        click(&mut f.shell, (row.right - 1, row.bottom - 1));
-        assert!(f.shell.menu.is_none());
+        let panel = f.shell.grid.as_ref().expect("the Menu opens");
+        assert_eq!(panel.layout.scale, s);
+        let r = panel.layout.rect;
+        assert_eq!(r.bottom, SCREEN.1 - taskbar_height() - s.px(12), "just above the taskbar at {percent} %");
+        assert!((r.left + r.width() / 2 - (start.left + start.width() / 2)).abs() <= 1);
+        assert_eq!(r.width(), s.px(crate::shell::menu_grid::layout::WIDTH));
+        assert!(r.top >= 0 && inside(panel.layout.search, r));
+        // Settings is chosen by a click on its tile's last pixel.
+        let tile = f.shell.menu_item_rect("Settings").unwrap();
+        assert_eq!(tile.height(), s.px(crate::shell::menu_grid::layout::TILE));
+        assert!(inside(tile, r));
+        click(&mut f.shell, (tile.right - 1, tile.bottom - 1));
+        assert!(!f.shell.menu_open());
         assert!(f.shell.settings().is_some(), "Settings opened at {percent} %");
         dpi::set_shell_dpi(96);
     }

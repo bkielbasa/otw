@@ -14,10 +14,11 @@ fn start_menu_programs_launch_shortcuts_by_mouse() {
     let start = f.shell.start_rect();
     click(&mut f.shell, center(start));
     assert!(f.shell.menu_open());
-    hover_item(&mut f.shell, "Programs");
-    hover_item(&mut f.shell, "Accessories");
-    // The Accessories folder lists both shortcuts, without extensions.
-    assert!(f.shell.menu_item_rect("Paint").is_some());
+    // (#1797: every program, the Accessories folder's too, under "All
+    // programs".)
+    click_item(&mut f.shell, "All programs");
+    // The Accessories folder's both shortcuts, without extensions.
+    assert!(f.shell.grid_labels().iter().any(|l| l == "Paint"));
     click_item(&mut f.shell, "Notepad");
     assert!(!f.shell.menu_open());
     // Asked for, not yet started: the desktop counts it as started, so
@@ -44,11 +45,17 @@ fn start_menu_works_from_the_keyboard() {
         },
     );
     assert!(f.shell.menu_open());
-    // Arrows walk the menu: Down to Programs, Right into it, then
-    // Accessories and its first shortcut.
-    press(&mut f.shell, Key::Down);
-    press(&mut f.shell, Key::Right);
-    press(&mut f.shell, Key::Right);
+    // Keys walk the Menu (#1797): Tab to "All programs", Enter; Down to
+    // the first program that is a file, Enter starts it.
+    press(&mut f.shell, Key::Tab);
+    press(&mut f.shell, Key::Tab);
+    press(&mut f.shell, Key::Enter);
+    for _ in 0..40 {
+        if f.shell.grid_hot_label().as_deref() == Some("Notepad") {
+            break;
+        }
+        press(&mut f.shell, Key::Down);
+    }
     press(&mut f.shell, Key::Enter);
     assert!(f.shell.take_launch().is_some());
     press(&mut f.shell, Key::Logo);
@@ -64,9 +71,8 @@ fn typing_in_the_menu_searches_and_enter_starts_the_best_match() {
     // Typing searches at once; the best match is highlighted.
     type_text(&mut f.shell, "pain");
     assert_eq!(f.shell.search_text(), Some("pain"));
-    let menu = &f.shell.menu.as_ref().unwrap().menu;
-    assert_eq!(menu.hot_label(), Some("Paint"));
-    assert!(!menu.labels().contains(&"&Programs"));
+    assert_eq!(f.shell.grid_hot_label().as_deref(), Some("Paint"));
+    assert!(!f.shell.grid_labels().iter().any(|l| l == "Task Manager"), "matches, not the tiles");
     press(&mut f.shell, Key::Enter);
     assert!(!f.shell.menu_open());
     assert_eq!(
@@ -77,11 +83,11 @@ fn typing_in_the_menu_searches_and_enter_starts_the_best_match() {
     // Backspace edits the search; with nothing left the usual items return.
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "no");
-    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Notepad"));
+    assert_eq!(f.shell.grid_hot_label().as_deref(), Some("Notepad"));
     press(&mut f.shell, Key::Backspace);
     press(&mut f.shell, Key::Backspace);
     assert_eq!(f.shell.search_text(), Some(""));
-    assert!(f.shell.menu_item_rect("Programs").is_some());
+    assert!(f.shell.menu_item_rect("All programs").is_some());
     press(&mut f.shell, Key::Backspace);
     assert!(f.shell.menu_open());
 
@@ -109,16 +115,7 @@ fn search_finds_programs_anywhere_on_the_drive_once() {
     f.shell.refresh();
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "zap");
-    let labels: Vec<String> = f
-        .shell
-        .menu
-        .as_ref()
-        .unwrap()
-        .menu
-        .labels()
-        .iter()
-        .map(|l| l.to_string())
-        .collect();
+    let labels = f.shell.grid_labels();
     // Only programs, not other files.
     assert_eq!(labels, vec!["Zapper".to_string()]);
     press(&mut f.shell, Key::Enter);
@@ -129,23 +126,18 @@ fn search_finds_programs_anywhere_on_the_drive_once() {
     // Notepad has a shortcut and a file in WINDOWS: it is listed once.
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "notepad");
-    let menu = &f.shell.menu.as_ref().unwrap().menu;
-    assert_eq!(
-        menu.labels().iter().filter(|l| l.eq_ignore_ascii_case("notepad")).count(),
-        1,
-        "{:?}",
-        menu.labels()
-    );
+    let labels = f.shell.grid_labels();
+    assert_eq!(labels.iter().filter(|l| l.eq_ignore_ascii_case("notepad")).count(), 1, "{labels:?}");
     // Down moves to the next match, Up back.
     press(&mut f.shell, Key::Escape);
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "a");
-    let first = f.shell.menu.as_ref().unwrap().menu.hot_label().map(String::from);
+    let first = f.shell.grid_hot_label();
     press(&mut f.shell, Key::Down);
-    let second = f.shell.menu.as_ref().unwrap().menu.hot_label().map(String::from);
+    let second = f.shell.grid_hot_label();
     assert_ne!(first, second);
     press(&mut f.shell, Key::Up);
-    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label().map(String::from), first);
+    assert_eq!(f.shell.grid_hot_label(), first);
 }
 
 #[test]
@@ -163,8 +155,10 @@ fn only_the_front_window_in_use_is_marked_on_the_taskbar() {
     let tasks = [task("Back"), task("Front")];
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &tasks);
-    let rects = f.shell.task_rects(2);
-    let mark = |r: Rect| surface.get(r.left + r.width() / 2, r.bottom - 1);
+    // (#1797: windows of no known program, a square button each after
+    // the pinned ones; the mark under the icon.)
+    let rects: Vec<Rect> = f.shell.dock_button_rects(&tasks).into_iter().skip(2).map(|(_, r)| r).collect();
+    let mark = |r: Rect| surface.get(r.left + r.width() / 2, r.bottom - 2);
     assert_ne!(mark(rects[0]), Some(theme::accent()));
     assert_eq!(mark(rects[1]), Some(theme::accent()));
 }
@@ -175,10 +169,10 @@ fn the_menu_button_and_clock_share_the_taskbar() {
     let start = f.shell.start_rect();
     let tray = f.shell.tray_rect();
     let clock = f.shell.clock_rect();
-    let tasks = f.shell.task_rects(3);
+    let tasks: Vec<Rect> = f.shell.dock_buttons().into_iter().map(|(_, r)| r).collect();
     assert!(start.bottom <= 700 && start.top >= 700 - TASKBAR_HEIGHT);
     assert!(tasks[0].left > start.right);
-    assert!(tasks[2].right <= tray.left);
+    assert!(tasks[1].right <= tray.left);
     assert!(clock.right <= 1024 && clock.left >= tray.left);
     let format = f.shell.clock_format();
     assert_eq!((format.time(9, 5), format.taskbar_date(5, 27, 10, 2026)), ("09:05".to_string(), "Fri 27 Nov".to_string()));

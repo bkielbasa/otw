@@ -36,10 +36,16 @@ fn ctrl_alt_del_offers_lock_sleep_restart_and_shut_down() {
     f.shell.security_options();
     press(&mut f.shell, Key::Char('r'));
     assert!(f.shell.restart);
-    // Sleep is in the Start menu when the machine can sleep.
-    assert!(f.shell.start_items().iter().any(|i| i.label == "S&leep"));
+    // Sleep is in the Menu's power menu when the machine can sleep.
+    press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Power");
+    assert!(f.shell.menu_item_rect("Sleep").is_some());
+    press(&mut f.shell, Key::Escape);
+    press(&mut f.shell, Key::Escape);
     f.shell.can_sleep = false;
-    assert!(!f.shell.start_items().iter().any(|i| i.label == "S&leep"));
+    press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Power");
+    assert!(f.shell.menu_item_rect("Sleep").is_none());
 }
 
 #[test]
@@ -115,7 +121,7 @@ fn programs_get_the_keyboard_only_when_focused() {
         window: (0, 0), minimized: false,
         ..Default::default()
     }];
-    let button = f.shell.task_rects(1)[0];
+    let button = f.shell.dock_button_rects(&tasks).into_iter().find(|(k, _)| k == "NOTEPAD.EXE").unwrap().1;
     let (x, y) = center(button);
     assert_eq!(
         f.shell.pointer_down(x, y, Button::Left, false, &tasks),
@@ -147,18 +153,13 @@ fn every_layer_paints() {
     // field.
     assert_eq!(surface.get(1000, 600), Some(theme::desktop_shade(600, 700)));
     assert_eq!(surface.get(600, 690), Some(theme::taskbar()));
-    let open = &f.shell.menu.as_ref().unwrap().menu;
-    let programs = open.item_rect("Programs").unwrap();
-    assert_eq!(
-        surface.get(programs.right - 30, programs.top + 2),
-        Some(theme::surface())
-    );
-    let search = open.search_rect().unwrap();
-    assert_eq!(surface.get(search.left + 60, search.top), Some(theme::accent()));
-    assert_eq!(
-        surface.get(search.right - 20, search.top + 5),
-        Some(theme::well())
-    );
+    // (#1797: the Menu is the panel of tiles, its search field on top.)
+    let panel = f.shell.grid.as_ref().unwrap();
+    let (r, search) = (panel.layout.rect, panel.layout.search);
+    assert_eq!(surface.get(r.left + 10, search.bottom + 4), Some(theme::surface()));
+    let edge = surface.get(search.left + 60, search.top);
+    assert!(edge == Some(theme::accent()) || edge == Some(theme::border()), "{edge:?}");
+    assert_eq!(surface.get(search.right - 20, search.top + 5), Some(theme::well()));
     // The folder window shows Notepad's own icon (not the generic one).
     let e = f.shell.explorer.as_ref().unwrap();
     let row = e
@@ -199,7 +200,8 @@ fn folder_window_minimizes_maximizes_and_restores() {
     click(&mut f.shell, center(min));
     assert!(!f.shell.foreground_explorer());
     assert!(!f.shell.in_explorer(normal.left + 50, normal.top + 50));
-    let button = center(f.shell.task_rects(1)[0]);
+    // (Its pinned button, #1797.)
+    let button = center(f.shell.dock_buttons()[0].1);
     click(&mut f.shell, button);
     assert!(f.shell.foreground_explorer());
     click(&mut f.shell, button);
@@ -236,7 +238,7 @@ fn tray_icons_report_clicks_and_show_tips() {
     }]);
     let icon = center(f.shell.tray_icon_rect(0));
     // The clock and icon take space from the task buttons.
-    assert!(f.shell.task_rects(1)[0].right <= f.shell.tray_rect().left);
+    assert!(f.shell.dock_buttons().last().unwrap().1.right <= f.shell.tray_rect().left);
 
     assert_eq!(
         f.shell

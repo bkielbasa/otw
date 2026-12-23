@@ -154,8 +154,7 @@ fn the_first_account_is_made_on_a_computer_without_any() {
     assert!(f.shell.icons.iter().any(|i| i.label == "notes.txt"));
     let start = f.shell.start_rect();
     click(&mut f.shell, center(start));
-    hover_item(&mut f.shell, "Programs");
-    hover_item(&mut f.shell, "Accessories");
+    click_item(&mut f.shell, "All programs");
     click_item(&mut f.shell, "Notepad");
     assert_eq!(f.shell.take_launch().unwrap().path, "\\WINDOWS\\NOTEPAD.EXE");
     end_accounts();
@@ -191,7 +190,9 @@ fn logging_off_and_on_again_checks_the_password() {
     let mut f = fixture("log-on");
     with_accounts(&mut f);
     create_first(&mut f, "Alice", "secret");
+    // (#1797: under her name in the Menu's band.)
     press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Alice");
     assert!(f.shell.menu_item_rect("Lock").is_some());
     click_item(&mut f.shell, "Log Off Alice...");
     // The host asks her programs first, then logs her off.
@@ -221,6 +222,7 @@ fn log_off_asks_the_host_to_ask_the_programs_first() {
     create_first(&mut f, "Alice", "secret");
     // From the Start menu: nothing ends yet, she is still on.
     press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Alice");
     click_item(&mut f.shell, "Log Off Alice...");
     assert!(f.shell.log_off_requested);
     assert!(f.shell.take_session_end().is_none(), "her programs are asked before they end");
@@ -273,6 +275,7 @@ fn a_locked_computer_opens_only_for_its_user() {
     with_accounts(&mut f);
     create_first(&mut f, "Alice", "secret");
     press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Alice");
     click_item(&mut f.shell, "Lock");
     assert_eq!(f.shell.login_screen().unwrap().mode, login::Mode::Locked);
     assert!(f.shell.take_session_end().is_none(), "her programs go on");
@@ -312,7 +315,7 @@ fn the_shells_own_commands_can_be_searched() {
     let mut f = fixture("search-commands");
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "firew");
-    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Firewall"));
+    assert_eq!(f.shell.grid_hot_label().as_deref(), Some("Firewall"));
     press(&mut f.shell, Key::Enter);
     assert!(f.shell.firewall_panel().is_some());
     // #592: "Default apps" opens Settings' Apps on its Default apps tab,
@@ -321,7 +324,7 @@ fn the_shells_own_commands_can_be_searched() {
         f.shell.close_settings();
         press(&mut f.shell, Key::Logo);
         type_text(&mut f.shell, typed);
-        assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some(label));
+        assert_eq!(f.shell.grid_hot_label().as_deref(), Some(label));
         press(&mut f.shell, Key::Enter);
         assert_eq!(f.shell.apps_page().map(|p| p.tab), Some(tab), "{typed}");
     }
@@ -329,7 +332,7 @@ fn the_shells_own_commands_can_be_searched() {
     create_first(&mut f, "Alice", "secret");
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "lock");
-    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Lock"));
+    assert_eq!(f.shell.grid_hot_label().as_deref(), Some("Lock"));
     press(&mut f.shell, Key::Enter);
     assert!(f.shell.login_shown());
     end_accounts();
@@ -679,7 +682,7 @@ fn the_user_accounts_and_firewall_windows_need_an_administrator() {
     create_first(&mut f, "Alice", "secret");
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "user acc");
-    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("User Accounts"));
+    assert_eq!(f.shell.grid_hot_label().as_deref(), Some("User Accounts"));
     press(&mut f.shell, Key::Enter);
     assert!(f.shell.users_panel().is_none());
     assert!(f.shell.elevation_shown().is_some());

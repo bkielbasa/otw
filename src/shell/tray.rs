@@ -587,6 +587,10 @@ impl Shell {
                 self.tray_focus = self.tray_icons().first().map(|(icon, _)| *icon);
                 true
             }
+            // Win+1..9: the taskbar's Nth program; Win+T: the keyboard to
+            // its buttons (#1797).
+            Key::Char(n @ '1'..='9') if !mods.alt && !mods.ctrl => self.dock_number(n as usize - '0' as usize),
+            Key::Char('t' | 'T') if !mods.alt && !mods.ctrl => self.dock_focus(),
             _ => false,
         }
     }

@@ -987,6 +987,7 @@ impl Shell {
         self.viewer.window.as_ref().is_some_and(|v| v.rect.contains(x, y))
             || self.screenshots.markup.as_ref().is_some_and(|e| e.rect.contains(x, y))
             || self.taskmgr.as_ref().is_some_and(|w| w.rect.contains(x, y))
+            || self.grid.as_ref().is_some_and(|g| g.layout.rect.contains(x, y))
     }
 
     /// A key while the viewer has the keyboard.

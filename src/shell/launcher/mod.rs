@@ -240,6 +240,12 @@ impl Shell {
         self.launcher.switch = Some((pid, 0));
     }
 
+    /// Bring window `hwnd` of program `pid` to the front (the taskbar's
+    /// lists and Win+N, #1797).
+    pub(in crate::shell) fn switch_to_window(&mut self, pid: u32, hwnd: u32) {
+        self.launcher.switch = Some((pid, hwnd));
+    }
+
     // ── Opening and closing ─────────────────────────────────────────────
 
     pub fn toggle_launcher(&mut self) {

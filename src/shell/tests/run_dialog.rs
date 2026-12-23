@@ -259,7 +259,7 @@ fn the_menu_search_offers_to_run_what_run_would_open() {
     app_paths_installed(&f);
     f.shell.key(Key::Logo, Mods::default());
     type_text(&mut f.shell, "vlc");
-    let labels: Vec<String> = f.shell.menu.as_ref().unwrap().menu.labels().into_iter().map(String::from).collect();
+    let labels = f.shell.grid_labels();
     assert!(labels.iter().any(|l| l == "Run \"vlc\""), "{labels:?}");
     // A program deeper than the search looks, found by its key alone:
     // the one result, and Enter runs it.
@@ -269,13 +269,13 @@ fn the_menu_search_offers_to_run_what_run_would_open() {
     crate::win32::registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\deep.exe", "", b"C:\\A\\B\\C\\D\\E\\F\\G\\deep.exe");
     f.shell.key(Key::Logo, Mods::default());
     type_text(&mut f.shell, "deep");
-    let labels: Vec<String> = f.shell.menu.as_ref().unwrap().menu.labels().into_iter().map(String::from).collect();
+    let labels = f.shell.grid_labels();
     assert_eq!(labels, ["Run \"deep\""]);
     press(&mut f.shell, Key::Enter);
     assert_eq!(f.shell.take_launch().unwrap().path, "\\A\\B\\C\\D\\E\\F\\G\\deep.exe");
     // What Run would not open is not offered.
     f.shell.key(Key::Logo, Mods::default());
     type_text(&mut f.shell, "zzqx");
-    let labels: Vec<String> = f.shell.menu.as_ref().unwrap().menu.labels().into_iter().map(String::from).collect();
+    let labels = f.shell.grid_labels();
     assert_eq!(labels, ["No programs found"]);
 }

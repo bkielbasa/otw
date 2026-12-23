@@ -18,7 +18,7 @@ fn settings_opens_from_the_menu_and_search_and_goes_through_its_sections() {
     let mut f = fixture("settings-nav");
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "settin");
-    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Settings"));
+    assert_eq!(f.shell.grid_hot_label().as_deref(), Some("Settings"));
     press(&mut f.shell, Key::Enter);
     let window = f.shell.settings().expect("Settings is open");
     // Without accounts there is no User accounts section.
@@ -213,15 +213,19 @@ fn restart_asks_first_and_says_what_an_update_waiting_does() {
     let mut f = fixture("restart");
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "restart");
-    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Restart..."));
+    assert_eq!(f.shell.grid_hot_label().as_deref(), Some("Restart..."));
     press(&mut f.shell, Key::Enter);
     assert_eq!(f.shell.dialog_title(), Some("Restart"));
     press(&mut f.shell, Key::Char('n'));
     assert!(!f.shell.restart);
     // With a kernel staged, the menu offers to restart and install it.
     f.shell.updates.staged = Some("0.9.0".into());
-    let items = f.shell.start_items();
-    assert!(items.iter().any(|i| i.label == "R&estart and install OTW 0.9.0..."), "{:?}", items.iter().map(|i| &i.label).collect::<Vec<_>>());
+    // (Under power in the Menu's band, #1797.)
+    press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Power");
+    assert!(f.shell.menu_item_rect("Restart and install OTW 0.9.0...").is_some());
+    press(&mut f.shell, Key::Escape);
+    press(&mut f.shell, Key::Escape);
     f.shell.execute(Command::Restart, Place::Desktop);
     assert!(f.shell.dialog.as_ref().unwrap().lines.join(" ").contains("OTW 0.9.0 is installed as it starts"));
     press(&mut f.shell, Key::Char('y'));
@@ -242,7 +246,7 @@ fn the_menu_search_finds_settings_taskbar() {
         f.shell.close_settings();
         press(&mut f.shell, Key::Logo);
         type_text(&mut f.shell, typed);
-        assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some(label), "{typed}");
+        assert_eq!(f.shell.grid_hot_label().as_deref(), Some(label), "{typed}");
         press(&mut f.shell, Key::Enter);
         assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Taskbar), "{typed}");
     }
@@ -267,7 +271,7 @@ fn the_menu_search_finds_the_keyboard_layouts() {
         f.shell.close_settings();
         press(&mut f.shell, Key::Logo);
         type_text(&mut f.shell, typed);
-        assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some(label), "{typed}");
+        assert_eq!(f.shell.grid_hot_label().as_deref(), Some(label), "{typed}");
         press(&mut f.shell, Key::Enter);
         assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Keyboard), "{typed}");
     }
@@ -278,7 +282,7 @@ fn settings_has_an_updates_page_reached_from_search() {
     let mut f = fixture("updates-page");
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "updates");
-    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Updates"));
+    assert_eq!(f.shell.grid_hot_label().as_deref(), Some("Updates"));
     press(&mut f.shell, Key::Enter);
     let window = f.shell.settings().expect("Settings is open");
     assert_eq!(window.section, settings::Section::Updates);
@@ -884,13 +888,15 @@ fn the_taskbar_grows_with_the_scale() {
     assert_eq!(taskbar_height(), TASKBAR_HEIGHT, "100 % by default");
     dpi::set_shell_dpi(144);
     assert_eq!(taskbar_height(), 42);
+    // (#1797: square buttons, 24 at 100 %, centred: the Menu button,
+    // then the pinned Explorer and Settings, 4 apart at 100 %.)
     let start = f.shell.start_rect();
-    assert_eq!(start, Rect::sized(6, h - 42 + 5, 114, 42 - 9));
-    let tasks = f.shell.task_rects(2);
-    assert_eq!((tasks[0].top, tasks[0].height()), (start.top, start.height()));
-    assert!(tasks[0].left >= start.right + 12);
+    assert_eq!(start, Rect::sized((w - 3 * 36 - 2 * 6) / 2, h - 42 + 3, 36, 36));
+    let tasks: Vec<Rect> = f.shell.dock_buttons().into_iter().map(|(_, r)| r).collect();
+    assert_eq!(tasks.len(), 2);
+    assert_eq!((tasks[0].top, tasks[0].height(), tasks[0].width()), (start.top, start.height(), 36));
+    assert_eq!(tasks[0].left, start.right + 6);
     assert!(tasks[1].right <= f.shell.tray_rect().left);
-    assert!(tasks[0].width() <= 270 - 6, "at most 180 at 100 %");
     let tray = f.shell.tray_rect();
     assert_eq!((tray.top, tray.bottom), (h - 42 + 5, h - 5));
     assert!(f.shell.clock_rect().width() > clock.width(), "the clock's text is larger");

@@ -85,11 +85,13 @@ impl Shell {
                     self.paint_viewer(&mut p);
                     self.paint_markup(&mut p);
                 }
-                self.paint_taskbar(&mut p, tasks);
+                self.paint_dock(&mut p, tasks);
                 self.paint_tray(&mut p);
                 self.paint_panel(&mut p);
                 self.paint_centre(&mut p);
                 self.paint_notice(&mut p);
+                // The Menu (#1797), under its own menus.
+                self.paint_grid(&mut p);
                 if let Some(open) = self.menu.as_ref().filter(|m| m.owner != MenuOwner::Field) {
                     popup::paint(&mut p, &open.menu);
                 }

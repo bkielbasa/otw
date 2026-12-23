@@ -281,7 +281,9 @@ fn a_window_shows_by_its_own_icon_or_its_programs_wherever_that_is() {
     let solid = |size: i32, color: u32| Bitmap { width: size, height: size, pixels: vec![Some(color); (size * size) as usize] };
     let tasks = [
         // Its own icon: red small, green large.
-        Task { icon: Some((solid(16, 0xFF0000), solid(32, 0x00FF00))), path: "C:\\Program Files\\Editor\\editor.exe".into(), program: "editor.exe".into(), ..switcher_task("Own", 0x10, false) },
+        // (A program of its own: windows of one program share a taskbar
+        // button, #1797.)
+        Task { icon: Some((solid(16, 0xFF0000), solid(32, 0x00FF00))), path: "C:\\Program Files\\Own\\own.exe".into(), program: "own.exe".into(), ..switcher_task("Own", 0x10, false) },
         // None of its own: its file's, by its whole path.
         Task { path: "C:\\Program Files\\Editor\\editor.exe".into(), program: "editor.exe".into(), ..switcher_task("File", 0x20, false) },
         // A file that is not there: the icon every program has.
@@ -300,7 +302,8 @@ fn a_window_shows_by_its_own_icon_or_its_programs_wherever_that_is() {
     // The taskbar's buttons: red, then blue.
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &tasks);
-    let rects = f.shell.task_rects(3);
+    // (After the pinned Explorer and Settings, #1797.)
+    let rects: Vec<Rect> = f.shell.dock_button_rects(&tasks).into_iter().skip(2).map(|(_, r)| r).collect();
     let has = |surface: &Surface, r: Rect, color: u32| (r.top..r.bottom).any(|y| (r.left..r.right).any(|x| surface.get(x, y) == Some(color)));
     assert!(has(&surface, rects[0], 0xFF0000) && !has(&surface, rects[0], 0x0000FF));
     assert!(has(&surface, rects[1], 0x0000FF) && !has(&surface, rects[1], 0xFF0000));

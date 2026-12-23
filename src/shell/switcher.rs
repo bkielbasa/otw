@@ -556,6 +556,9 @@ impl Shell {
         };
         self.switcher.observe(items, front);
         self.switcher_follow();
+        // The taskbar's buttons keep their order, and the keyboard's
+        // Win+N knows the windows (#1797).
+        self.dock_observe(tasks);
     }
 
     /// The switcher's layout on this screen.

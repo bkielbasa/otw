@@ -968,16 +968,21 @@ fn a_scrap_is_named_after_its_first_words_and_saved_as_notepad_reads_it() {
 #[test]
 fn a_windows_polish_title_shows_in_its_taskbar_button() {
     // #686: the taskbar drew a title through the ANSI code page.
-    let f = fixture("polish-task");
+    let mut f = fixture("polish-task");
     let label = "\u{17B}\u{F3}\u{142}w \u{105}\u{119}.txt";
     let mut surface = Surface::new(1024, 700, 24);
     // (A program's window, not the one in use: the shell has the keyboard.)
     let tasks = [Task { label: label.into(), active: true, flashing: false, program: "NOTEPAD.EXE".into(), window: (0, 0), minimized: false, ..Default::default() }];
+    // (#1797: the buttons have no captions; the title is in the tip over
+    // its button.)
+    let rect = f.shell.dock_button_rects(&tasks).into_iter().find(|(k, _)| k == "NOTEPAD.EXE").unwrap().1;
+    f.shell.pointer_move(rect.left + 2, rect.top + 2);
     for layer in [Layer::Background, Layer::Foreground, Layer::Top] {
         f.shell.paint(&mut surface, layer, &tasks);
     }
-    let rect = f.shell.task_rects(1)[0];
-    assert!(shows_as_unicode(&surface, rect.left + 29, rect.top + (rect.height() - 13) / 2, label, theme::text_dim()));
+    let (tip, (x, y)) = f.shell.dock_tip(&tasks).unwrap();
+    assert_eq!(tip, format!("NOTEPAD - {label}"));
+    assert!(shows_as_unicode(&surface, x, y, &tip, theme::text()));
 }
 
 #[test]

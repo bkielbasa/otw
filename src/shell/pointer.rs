@@ -43,6 +43,8 @@ impl Shell {
         }
         let before = self.text_box_place();
         let outcome = self.pointer_down_outer(x, y, button, program_hit, tasks);
+        // The Menu goes when something else took over (#1797).
+        self.grid_settle();
         // A press that gave a text box the keyboard put the caret there.
         if button == Button::Left && !self.text_drag {
             self.text_box_follow(x, y, before);
@@ -198,6 +200,7 @@ impl Shell {
             return PointerOutcome::Handled;
         }
         self.tray_focus = None;
+        self.dock.focus = None;
         if let Some(outcome) = self.centre_down(x, y, button) {
             return outcome;
         }
@@ -230,6 +233,20 @@ impl Shell {
                     return PointerOutcome::Handled;
                 }
             }
+            // (A taskbar button's, #1797; a press elsewhere in the Menu
+            // only closes the Menu's menu.)
+            if let MenuOwner::Dock(owner) = owner {
+                if self.dock_owner_at(x, y, tasks) == Some(owner) {
+                    return PointerOutcome::Handled;
+                }
+            }
+            if owner == MenuOwner::Grid && self.grid.as_ref().is_some_and(|g| g.layout.rect.contains(x, y)) {
+                return PointerOutcome::Handled;
+            }
+        }
+        // The Menu (#1797).
+        if let Some(outcome) = self.grid_down(x, y, button) {
+            return outcome;
         }
         if self.text_box_press(x, y, button, TextAt::Rename) {
             return PointerOutcome::Handled;
@@ -329,33 +346,8 @@ impl Shell {
         if let Some(index) = self.program_icon_at(x, y) {
             return self.program_icon_down(index, button, x, y, false);
         }
-        if button != Button::Left {
-            return PointerOutcome::Handled;
-        }
-        if self.start_rect().contains(x, y) {
-            self.open_menu(MenuOwner::Start, None, false);
-            return PointerOutcome::Handled;
-        }
-        let explorer = usize::from(self.explorer.is_some());
-        let rects = self.task_rects(explorer + tasks.len());
-        match rects.iter().position(|r| r.contains(x, y)) {
-            Some(0) if explorer == 1 => {
-                if self.foreground_explorer() {
-                    self.execute(Command::Minimize, Place::Explorer);
-                } else {
-                    if let Some(explorer) = self.explorer.as_mut() {
-                        explorer.minimized = false;
-                    }
-                    self.focus_explorer();
-                }
-                PointerOutcome::Handled
-            }
-            Some(index) => {
-                self.focus = Focus::Program;
-                PointerOutcome::Task(index - explorer)
-            }
-            None => PointerOutcome::Handled,
-        }
+        // The Menu button and the programs' buttons (#1797).
+        self.dock_down(x, y, button, tasks)
     }
 
     pub(super) fn explorer_down(&mut self, x: i32, y: i32, button: Button) {
@@ -491,6 +483,7 @@ impl Shell {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
         self.resize = None;
+        self.dock_up();
         if let Some(outcome) = self.overflow_up(x, y, button) {
             return outcome;
         }
@@ -635,7 +628,7 @@ impl Shell {
         if let Some(resize) = &self.resize {
             return Some(Shape::for_hit_test(resize.hit).unwrap_or(Shape::Arrow));
         }
-        if self.captured || self.dialog.is_some() || self.menu.as_ref().is_some_and(|m| m.menu.contains(x, y)) {
+        if self.captured || self.dialog.is_some() || self.menu.as_ref().is_some_and(|m| m.menu.contains(x, y)) || self.grid.as_ref().is_some_and(|g| g.layout.rect.contains(x, y)) {
             return Some(Shape::Arrow);
         }
         let border = |target| self.resize_hit(target, x, y).and_then(Shape::for_hit_test).unwrap_or(Shape::Arrow);
@@ -695,13 +688,18 @@ impl Shell {
         if self.overflow_move(x, y) {
             return true;
         }
+        // The Menu's highlight follows the pointer (#1797).
+        if self.menu.is_none() && self.grid_move(x, y) {
+            return true;
+        }
         // Tooltips over the notification area (and the grid of hidden
-        // icons).
+        // icons), and over the taskbar's buttons (#1797).
         let over_tray = self.tray_rect().contains(x, y) || self.overflow_grid().is_some_and(|(r, _)| r.contains(x, y));
         let previous = self.hover_target();
         self.hover = over_tray.then_some((x, y));
         self.program_icon_hover(x, y);
-        if self.hover_target() != previous {
+        let dock_changed = self.dock_move(x, y);
+        if self.hover_target() != previous || dock_changed {
             return true;
         }
         if let Some(changed) = self.file_drag_move(x, y) {
@@ -761,6 +759,10 @@ impl Shell {
             return true;
         }
         if self.launcher_wheel(lines) || self.clip_wheel(lines) {
+            return true;
+        }
+        // The Menu's lists (#1797).
+        if self.menu.is_none() && self.grid_wheel(x, y, lines) {
             return true;
         }
         // The picture viewer and the markup window: their zoom (#616, #631).

@@ -219,7 +219,7 @@ fn the_startup_page_switches_programs_off_and_everyones_takes_an_administrator()
     f.shell.close_settings();
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "startup ap");
-    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Startup apps"));
+    assert_eq!(f.shell.grid_hot_label().as_deref(), Some("Startup apps"));
     press(&mut f.shell, Key::Enter);
     assert_eq!(f.shell.apps_page().map(|p| p.tab), Some(apps::Tab::Startup));
     end_accounts();

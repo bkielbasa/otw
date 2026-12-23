@@ -425,6 +425,7 @@ impl Shell {
         }
         match command {
             Command::Field(command) => self.field_command(command),
+            Command::Dock(action) => self.dock_action(action),
             Command::Open(path) => self.open_path(path, 0),
             Command::Explore(path) => self.explore(path),
             Command::OpenSelection if in_zip => self.open_in_zip(),

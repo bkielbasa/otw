@@ -338,10 +338,7 @@ impl Shell {
 
     /// What is typed in the Menu button's search field, if it is open.
     pub fn search_text(&self) -> Option<&str> {
-        self.menu
-            .as_ref()
-            .filter(|m| m.owner == MenuOwner::Start)
-            .map(|m| m.menu.search.as_str())
+        self.grid.as_ref().map(|panel| panel.query.as_str())
     }
 
     pub(super) fn open_menu(&mut self, owner: MenuOwner, at: Option<(i32, i32)>, highlight_first: bool) {
@@ -354,16 +351,15 @@ impl Shell {
         self.close_overflow();
         self.tray_focus = None;
         if owner == MenuOwner::Start {
-            self.open_start(String::new());
+            // The Menu (#1797).
+            self.open_grid();
             if highlight_first {
-                if let Some(open) = &mut self.menu {
-                    open.menu.key(Key::Down);
-                }
+                self.grid_key(Key::Down, Mods::default());
             }
             return;
         }
         let (items, style, anchor) = match owner {
-            MenuOwner::Start => unreachable!(),
+            MenuOwner::Start | MenuOwner::Dock(_) | MenuOwner::Grid => unreachable!(),
             MenuOwner::Bar(index) => {
                 let rect = self.bar_rects().get(index).copied().unwrap_or_default();
                 (self.bar_items(index), Style::Plain, Anchor::Below(rect))
@@ -418,8 +414,13 @@ impl Shell {
                 let place = match owner {
                     MenuOwner::Bar(_) | MenuOwner::Window | MenuOwner::Field => Place::Explorer,
                     MenuOwner::Context(place) => place,
-                    MenuOwner::Start => Place::Desktop,
+                    MenuOwner::Start | MenuOwner::Dock(_) | MenuOwner::Grid => Place::Desktop,
                 };
+                // The Menu stays open under a pin's change, and goes with
+                // whatever else its menus start (#1797).
+                if owner == MenuOwner::Grid && !matches!(command, Command::Dock(dock::Action::Pin(..))) {
+                    self.close_grid();
+                }
                 self.execute(command, place);
             }
             Outcome::Dismiss => self.menu = None,

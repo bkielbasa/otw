@@ -35,6 +35,7 @@ mod dragfiles;
 pub use dragfiles::FileDrop;
 pub mod datetime;
 pub mod display;
+mod dock;
 pub mod edit;
 pub mod elevate;
 pub mod firewall;
@@ -52,6 +53,7 @@ pub mod clip_history;
 pub mod login;
 mod logon;
 pub mod markup;
+mod menu_grid;
 mod menus;
 pub mod net_panel;
 pub mod network;
@@ -506,6 +508,12 @@ enum MenuOwner {
     Window,
     /// A text box's Cut/Copy/Paste menu (the dialogs' boxes, Rename).
     Field,
+    /// A taskbar button's menu or windows' list (its index, or
+    /// `dock::MENU_BUTTON` and the rest), #1797.
+    Dock(usize),
+    /// A menu over the Menu button's Menu (a program's, the user's,
+    /// power's), #1797.
+    Grid,
 }
 
 struct OpenMenu {
@@ -726,6 +734,10 @@ pub struct Shell {
     layouts: layouts::State,
     /// Alt+Tab: the windows as last used, and its switcher (#841).
     switcher: switcher::State,
+    /// The taskbar's square program buttons (#1797).
+    dock: dock::State,
+    /// The Menu button's Menu, when open (#1797).
+    grid: Option<menu_grid::state::Panel>,
 }
 
 /// The shell's windows that can be resized.
@@ -994,6 +1006,8 @@ impl Shell {
             cliphist: clip_history::State::default(),
             layouts: layouts::State::default(),
             switcher: switcher::State::default(),
+            dock: dock::State::default(),
+            grid: None,
             running: Vec::new(),
             quit: false,
             settings: None,
@@ -1235,6 +1249,8 @@ impl Shell {
             // The notification centre, and the cards after Win+Shift+V
             // (a card that just shows never takes the keyboard).
             || self.notify.centre.is_some() || self.notify.has_keyboard()
+            // The Menu, and the taskbar's buttons after Win+T (#1797).
+            || self.grid_open() || self.dock_has_keyboard()
     }
 
     pub fn explorer_path(&self) -> Option<String> {
@@ -1245,13 +1261,15 @@ impl Shell {
         self.dialog.as_ref().map(|d| d.title.as_str())
     }
 
+    /// A menu is open: a popup menu, or the Menu button's (#1797).
     pub fn menu_open(&self) -> bool {
-        self.menu.is_some()
+        self.menu.is_some() || self.grid_open()
     }
 
-    /// Screen rectangle of an open menu item, for scripted input and tests.
+    /// Screen rectangle of an open menu item (of the Menu button's under
+    /// it), for scripted input and tests.
     pub fn menu_item_rect(&self, label: &str) -> Option<Rect> {
-        self.menu.as_ref()?.menu.item_rect(label)
+        self.menu.as_ref().and_then(|m| m.menu.item_rect(label)).or_else(|| self.grid_item_rect(label))
     }
 
 }
