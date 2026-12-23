@@ -21,8 +21,8 @@ const WINDOWS: &str = include_str!("../testdata/bind1246-windows.txt");
 /// Lines OTW does not replay: a message longer than the reader's buffer
 /// (OTW's pipes are byte streams: the read takes 4 bytes and is done,
 /// where Windows says STATUS_BUFFER_OVERFLOW), and the sockets' (another
-/// crate's).
-const NOT_REPLAYED: &[&str] = &["pipe-read-more", "socket-"];
+/// crate's, with round iocp1517's, #1517).
+const NOT_REPLAYED: &[&str] = &["pipe-read-more", "socket-", "iocp-"];
 
 /// Where the pool's callback threads start (`OTW_ThreadpoolCallback`).
 const POOL_ENTRY: u32 = 0x7000_0410;

@@ -1247,13 +1247,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // were bound in `ipc`; here a new port, or what else binds
             // (`eof1191.c bind1247`, #1247).
             let (handle, existing) = (p(0), p(1));
+            let mut leaf_bound = None;
             if handle == u32::MAX {
                 if existing != 0 {
                     set_error(ctx, 87); // ERROR_INVALID_PARAMETER
                     return ok(0);
                 }
             } else {
-                // A socket (whose I/O is done at once and posts nothing),
+                // A socket (whose overlapped I/O posts there, #1517),
                 // a console handle, the NUL device: bound, with no
                 // packets. One opened without overlapped I/O (a console or
                 // NUL by CreateFile without FILE_FLAG_OVERLAPPED, a
@@ -1263,7 +1264,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // event, a thread, a process, a port, a section, a job,
                 // ...) is ERROR_INVALID_HANDLE, as is a port that is none.
                 let port_exists = existing == 0 || ctx.shared.borrow().nt.ports.contains_key(&existing);
-                let answer = match crate::win32::dlls::bind_to_port(ctx, handle, port_exists) {
+                let leaf = crate::win32::dlls::bind_to_port(ctx, handle, port_exists);
+                let answer = match leaf {
                     Some(answer) => answer,
                     None if crate::win32::console::is_synchronous_console(ctx, handle) => Err(87),
                     None if crate::win32::crt::is_null_handle(ctx, handle) && crate::win32::kernel32::is_synchronous_nul(ctx, handle) => Err(87),
@@ -1296,7 +1298,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     set_error(ctx, error);
                     return ok(0);
                 }
+                // A leaf's socket posts its I/O's packets there (#1517).
+                leaf_bound = leaf.is_some().then_some(handle);
                 if existing != 0 {
+                    if let Some(handle) = leaf_bound {
+                        crate::win32::kernel32::bind_handle_port(ctx, handle, existing, arg(2));
+                    }
                     return ok(arg(1));
                 }
             }
@@ -1312,6 +1319,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // file-port-before`, #1246), the event's 0 not.
             set_error(ctx, before);
             ctx.shared.borrow_mut().nt.ports.insert(port, VecDeque::new());
+            if let Some(handle) = leaf_bound {
+                crate::win32::kernel32::bind_handle_port(ctx, handle, port, arg(2));
+            }
             ok(port as u64)
         }
         "PostQueuedCompletionStatus" => {

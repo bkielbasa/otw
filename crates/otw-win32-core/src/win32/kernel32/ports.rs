@@ -266,6 +266,75 @@ pub(super) fn post_file_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     crate::win32::ipc::post(ctx, memory, port, bytes, key, u64::from(overlapped));
 }
 
+/// A leaf's overlapped handle (a socket, #1517) bound to `port` with
+/// `key` by CreateIoCompletionPort or BindIoCompletionCallback (the leaf
+/// checked it may be: [`crate::win32::dlls::Dll::bind_to_port`]).
+pub fn bind_handle_port(ctx: &ApiContext, handle: u32, port: u32, key: u64) {
+    let mut shared = ctx.shared.borrow_mut();
+    let ports = shared.ext.get_mut::<FilePorts>();
+    let file = ports.open_file(handle);
+    ports.bound.insert(file, (port, key));
+}
+
+/// SetFileCompletionNotificationModes of a leaf's overlapped handle (a
+/// socket, #1517): as of a file's, the error it fails with.
+pub fn set_handle_notification_modes(ctx: &ApiContext, handle: u32, modes: u32) -> Result<(), u32> {
+    if modes & !KNOWN_MODES != 0 {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    if modes & SKIP_PORT_ON_SUCCESS != 0 {
+        let mut shared = ctx.shared.borrow_mut();
+        let ports = shared.ext.get_mut::<FilePorts>();
+        let file = ports.open_file(handle);
+        ports.skip.insert(file);
+    }
+    Ok(())
+}
+
+/// A leaf's handle is closed (closesocket): its binding goes with it.
+pub fn forget_handle_port(ctx: &ApiContext, handle: u32) {
+    forget_file_port(ctx, handle);
+}
+
+/// An overlapped call of a leaf's handle starts (a socket's WSARecv,
+/// #1517): its OVERLAPPED's Internal is STATUS_PENDING and its event
+/// (the low bit aside) unset, as Windows does before it looks at the
+/// socket.
+pub fn start_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32) {
+    let _ = memory.write_ptr(overlapped, STATUS_PENDING);
+    let event = event_of(memory, overlapped) as u32 & !1;
+    if event != 0 {
+        crate::win32::sync::reset_event(&mut ctx.shared.borrow_mut().sync, event);
+    }
+}
+
+/// Overlapped I/O of a leaf's `handle` (a socket, #1517) has ended with
+/// `status` and `bytes`, in the call (`done_in_call`) or after it
+/// pended: its OVERLAPPED says so and its event is set, and the packet
+/// goes to the port the handle is bound to (or the pool's callback is
+/// called): none for an hEvent with its low bit set, nor for one done in
+/// the call with FILE_SKIP_COMPLETION_PORT_ON_SUCCESS. Bound to a port,
+/// with no event, an OVERLAPPED that `may_defer` keeps STATUS_PENDING
+/// until its packet leaves the port, as Windows does for a receive that
+/// pended and one done in the call that read nothing (`bind1246.c
+/// iocp1517`).
+pub fn end_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, status: u64, bytes: u32, done_in_call: bool, may_defer: bool) {
+    let event = event_of(memory, overlapped);
+    let skipped = done_in_call && {
+        let shared = ctx.shared.borrow();
+        let ports = shared.ext.get::<FilePorts>();
+        ports.opened.get(&handle).is_some_and(|file| ports.skip.contains(file))
+    };
+    let posts = event & 1 == 0 && !skipped && port_of(ctx, handle).is_some();
+    if may_defer && posts && event == 0 {
+        let _ = memory.write_ptr(overlapped, STATUS_PENDING);
+        ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().deferred.insert(u64::from(overlapped), (status, bytes));
+    } else {
+        finish_overlapped_as(ctx, memory, overlapped, status, bytes);
+    }
+    post_file_packet(ctx, memory, handle, overlapped, bytes, done_in_call);
+}
+
 /// A packet for `overlapped` has left a port: a read's OVERLAPPED that
 /// waited for it gets its status and bytes. A file's packet's status
 /// (what GetQueuedCompletionStatusEx's entry says in Internal).

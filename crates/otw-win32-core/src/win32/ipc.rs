@@ -271,6 +271,19 @@ pub(crate) fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, port: u32, by
     sync::signal(ctx, port);
 }
 
+/// The Win32 error GetQueuedCompletionStatus and GetOverlappedResult fail
+/// with for a socket's receive that ended with `status`, as measured
+/// (`bind1246.c iocp1517`, #1517): a reset connection (STATUS_CONNECTION_RESET)
+/// ERROR_NETNAME_DELETED, the socket closed under it
+/// (STATUS_CONNECTION_ABORTED) ERROR_CONNECTION_ABORTED.
+fn socket_error(status: u64) -> Option<u32> {
+    match status {
+        0xC000_020D => Some(64),
+        0xC000_0241 => Some(1236),
+        _ => None,
+    }
+}
+
 /// An overlapped operation starts: as on Windows, its event is unset
 /// first. Qt's pipe reader reads at once what is there (the event set),
 /// then starts a read that waits; left set, the event woke the reader's
@@ -945,8 +958,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (internal, high, _) = overlapped_fields(memory, p(1));
             let wait = if name == "GetOverlappedResult" { p(3) != 0 } else { p(3) != 0 };
             loop {
+                // (A socket's receive under way ends in its leaf's poll,
+                // #1517.)
+                let leaf = !pipe && crate::win32::dlls::registry::io_pending(ctx, p(0), p(1));
                 if pipe {
                     poll(ctx, memory);
+                } else if leaf {
+                    crate::win32::dlls::registry::poll(ctx, &mut *memory);
                 }
                 let status = memory.read_ptr(internal).unwrap_or(0);
                 if status != STATUS_PENDING {
@@ -962,6 +980,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         STATUS_FILE_LOCK_CONFLICT => fail(crate::win32::locks::ERROR_LOCK_VIOLATION, 0),
                         // (Also a read its handle's closing ended, #1246.)
                         STATUS_PIPE_BROKEN => fail(ERROR_BROKEN_PIPE, 0),
+                        // A socket's receive a reset or its closing ended
+                        // (#1517).
+                        status if socket_error(status).is_some() => fail(socket_error(status).unwrap_or(0), 0),
                         _ if pipe => fail(ERROR_BROKEN_PIPE, 0),
                         _ => fail(ERROR_GEN_FAILURE, 0),
                     };
@@ -969,7 +990,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if !wait {
                     return fail(ERROR_IO_INCOMPLETE, 0);
                 }
-                if !pipe {
+                if !pipe && !leaf {
                     return fail(ERROR_OPERATION_ABORTED, 0);
                 }
                 // Off the CPU while it waits, if it can (the call is made
@@ -987,10 +1008,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "CancelIo" | "CancelIoEx" => {
-            if pipe_end(ctx, p(0)).is_none() {
-                return None;
-            }
             let overlapped = (name == "CancelIoEx" && p(1) != 0).then_some(p(1));
+            if pipe_end(ctx, p(0)).is_none() {
+                // A socket's receives (#1517).
+                return crate::win32::dlls::registry::cancel_io(ctx, memory, p(0), overlapped)
+                    .map(|cancelled| if cancelled || overlapped.is_none() { ok(1) } else { fail(1168, 0) }) // ERROR_NOT_FOUND
+                    .flatten();
+            }
             if cancel(ctx, memory, p(0), overlapped, false) {
                 ok(1)
             } else {
@@ -1038,6 +1062,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "SetFileCompletionNotificationModes" => {
             if !ours(p(0)) {
+                // A socket's (#1517): as a file's.
+                if let Some(overlapped) = crate::win32::dlls::registry::overlapped_handle(ctx, p(0)) {
+                    let set = if overlapped { crate::win32::kernel32::set_handle_notification_modes(ctx, p(0), p(1)) } else { Err(87) };
+                    return match set {
+                        Ok(()) => ok(1),
+                        Err(error) => fail(error, 0),
+                    };
+                }
                 // A file's (#1238).
                 if !ctx.shared.borrow().files.contains_key(&p(0)) {
                     return None;
@@ -1079,6 +1111,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 if status == STATUS_FILE_LOCK_CONFLICT {
                     return fail(crate::win32::locks::ERROR_LOCK_VIOLATION, 0);
+                }
+                if let Some(error) = socket_error(status) {
+                    return fail(error, 0);
                 }
                 if status != STATUS_SUCCESS && status != STATUS_PENDING && status & 0xC000_0000 == 0xC000_0000 {
                     return fail(ERROR_BROKEN_PIPE, 0);

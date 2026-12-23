@@ -61,8 +61,8 @@ fn a_synchronous_or_bound_socket_is_refused_a_completion_port_as_on_windows() {
 
 /// BindIoCompletionCallback of sockets, as `bind1246.c` saw on Windows
 /// (#1246): a WSASocket with WSA_FLAG_OVERLAPPED binds, once; one without
-/// is refused with ERROR_INVALID_PARAMETER. (OTW's socket I/O is done in
-/// the call and posts no packets, so the callback is not called for it.)
+/// is refused with ERROR_INVALID_PARAMETER. (What its I/O calls back
+/// with: `overlapped_tests`, #1517.)
 #[test]
 fn bind_io_completion_callback_binds_an_overlapped_socket_once_as_on_windows() {
     use crate::win32::nt6::testing::{call32, x86, Sparse};

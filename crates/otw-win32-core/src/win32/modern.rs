@@ -367,7 +367,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // ReplaceFile(replaced, replacement, backup, ...): the replacement
         // takes the replaced file's place.
         "ReplaceFileW" => ok(call(ctx, memory, "KERNEL32.dll", "MoveFileExW", &[args[1], args[0], 1])),
-        "CancelIo" => ok(1),
+        // A socket's receives end cancelled (#1517); the rest has none
+        // under way. TRUE with none too.
+        "CancelIo" => {
+            crate::win32::dlls::registry::cancel_io(ctx, memory, args[0], None);
+            ok(1)
+        }
         "ReadDirectoryChangesW" => {
             set_error(ctx, 50);
             ok(0)

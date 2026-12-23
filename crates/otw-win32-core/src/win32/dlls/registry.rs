@@ -290,6 +290,25 @@ pub trait Dll: Sync {
     fn bind_to_port(&self, _ctx: &ApiContext, _handle: u32, _port_exists: bool) -> Option<Result<(), u32>> {
         None
     }
+
+    /// Whether `handle` is one of the leaf's that does overlapped I/O (a
+    /// socket made with it: `Some(true)`; without: `Some(false)`), for
+    /// SetFileCompletionNotificationModes (#1517). `None`: not the leaf's.
+    fn overlapped_handle(&self, _ctx: &ApiContext, _handle: u32) -> Option<bool> {
+        None
+    }
+
+    /// CancelIo (`overlapped` None) or CancelIoEx of the leaf's `handle`
+    /// (#1517): whether anything was cancelled. `None`: not the leaf's.
+    fn cancel_io(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _handle: u32, _overlapped: Option<u32>) -> Option<bool> {
+        None
+    }
+
+    /// Whether the leaf's `handle` has the I/O of `overlapped` under way,
+    /// to end when the leaf's [`Dll::poll`] sees it end (#1517).
+    fn io_pending(&self, _ctx: &ApiContext, _handle: u32, _overlapped: u32) -> bool {
+        false
+    }
 }
 
 static DLLS: OnceLock<Vec<&'static dyn Dll>> = OnceLock::new();
@@ -319,6 +338,21 @@ pub fn named(name: &str) -> Option<&'static dyn Dll> {
 /// CreateIoCompletionPort of a leaf's `handle` ([`Dll::bind_to_port`]).
 pub fn bind_to_port(ctx: &ApiContext, handle: u32, port_exists: bool) -> Option<Result<(), u32>> {
     dlls().iter().find_map(|leaf| leaf.bind_to_port(ctx, handle, port_exists))
+}
+
+/// [`Dll::overlapped_handle`] of the leaf whose `handle` is.
+pub fn overlapped_handle(ctx: &ApiContext, handle: u32) -> Option<bool> {
+    dlls().iter().find_map(|leaf| leaf.overlapped_handle(ctx, handle))
+}
+
+/// [`Dll::cancel_io`] of the leaf whose `handle` is.
+pub fn cancel_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> Option<bool> {
+    dlls().iter().find_map(|leaf| leaf.cancel_io(ctx, memory, handle, overlapped))
+}
+
+/// Whether a leaf has `handle`'s I/O of `overlapped` under way.
+pub fn io_pending(ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
+    dlls().iter().any(|leaf| leaf.io_pending(ctx, handle, overlapped))
 }
 
 /// The first leaf's answer at [`Dll::wide32_arg_count`].

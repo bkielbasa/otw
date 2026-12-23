@@ -4,9 +4,10 @@
 //!
 //! OTW's sockets are the host's TCP and UDP over IPv4, through one
 //! provider with no layered ones above it. The Microsoft extension
-//! functions (ConnectEx, AcceptEx, ...) need overlapped socket I/O, which
-//! OTW does not have: asking for them fails as for a provider without
-//! them, and programs use connect and accept.
+//! functions (ConnectEx, AcceptEx, ...) are not there (of overlapped
+//! socket I/O OTW has WSASend and WSARecv: `winsock::overlapped`): asking
+//! for them fails as for a provider without them, and programs use
+//! connect and accept.
 
 #[allow(unused_imports)]
 use crate::platform as std;

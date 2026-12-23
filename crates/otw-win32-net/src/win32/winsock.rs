@@ -508,7 +508,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "select" | "setsockopt" | "getsockopt" | "WSAAsyncGetHostByName" => 5,
         "sendto" | "recvfrom" => 6,
         "WSAAsyncGetHostByAddr" => 7,
-        _ => return super::ws2::arg_count(name),
+        _ => return super::ws2::arg_count(name).or_else(|| overlapped::arg_count(name)),
     })
 }
 
@@ -535,6 +535,10 @@ pub fn dispatch(
     if name == "select" {
         return Some(select_waiting(ctx, memory, args, count));
     }
+    // Overlapped WSASend and WSARecv (#1517).
+    if let Some(outcome) = overlapped::dispatch(ctx, memory, name, args, count) {
+        return Some(outcome);
+    }
     if super::ws2::arg_count(name).is_some() {
         return super::ws2::dispatch(ctx, memory, name, args);
     }
@@ -546,7 +550,7 @@ pub fn dispatch(
         return Some(connect_waiting(ctx, memory, args, count, outcome));
     }
     let outcome = dispatch_once(ctx, memory, name, args, count);
-    (name == "closesocket").then(|| crate::win32::handle_values::closed(ctx, args[0])); // (its value, #1466)
+    (name == "closesocket").then(|| overlapped::closed(ctx, memory, args[0])); // (its receives, port, value: #1517, #1466)
     outcome
 }
 
@@ -777,47 +781,8 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
         "connect" => connect(&mut shared, memory, args, count),
         "accept" => accept(&mut shared, memory, args, count),
         "send" => send(&mut shared, memory, args, count),
-        // WSASend/WSARecv(socket, WSABUF[], count, &bytes, flags (WSARecv:
-        // &flags), overlapped, routine): `send` of the buffers together,
-        // `recv` into the first, at once (no overlapped I/O).
-        "WSASend" | "WSARecv" => {
-            let x64 = memory.ptr_size() == 8;
-            let stride = if x64 { 16 } else { 8 };
-            let buffers: Vec<(u32, u32)> = (0..args[2].min(64))
-                .map(|i| {
-                    let at = args[1] + i * stride;
-                    let length = memory.read_u32(at).unwrap_or(0);
-                    let va = memory.read_ptr(at + if x64 { 8 } else { 4 }).unwrap_or(0) as u32;
-                    (va, length)
-                })
-                .collect();
-            let outcome = if name == "WSASend" {
-                let mut bytes = Vec::new();
-                for &(va, length) in &buffers {
-                    bytes.extend(memory.read_bytes(va, length as usize).unwrap_or_default());
-                }
-                let temp = shared.heap.alloc(bytes.len().max(1) as u32).unwrap_or(0);
-                let _ = memory.write_bytes(temp, &bytes);
-                let outcome = send(&mut shared, memory, &[args[0], temp, bytes.len() as u32, args[4]], count);
-                shared.heap.free(temp);
-                outcome
-            } else {
-                let flags = if args[4] != 0 { memory.read_u32(args[4]).unwrap_or(0) } else { 0 };
-                let (va, length) = buffers.first().copied().unwrap_or((0, 0));
-                let outcome = recv(&mut shared, memory, &[args[0], va, length, flags], count);
-                if args[4] != 0 {
-                    let _ = memory.write_u32(args[4], 0);
-                }
-                outcome
-            };
-            if outcome.value == SOCKET_ERROR {
-                return Some(ApiOutcome::new(SOCKET_ERROR, count));
-            }
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], outcome.value);
-            }
-            ApiOutcome::new(0, count)
-        }
+        // Without overlapped I/O, at once (`overlapped`).
+        "WSASend" | "WSARecv" => overlapped::gather_call(&mut shared, memory, name, args, count),
         "recv" | "WSARecvEx" => recv(&mut shared, memory, args, count),
         "getpeername" => peer_name(&mut shared, memory, args, count, true),
         "getsockname" => peer_name(&mut shared, memory, args, count, false),
@@ -2198,8 +2163,8 @@ impl crate::win32::dlls::Dll for Network {
     }
 
     fn bind_to_port(&self, ctx: &ApiContext, handle: u32, port_exists: bool) -> Option<Result<(), u32>> {
-        // A socket binds to a completion port, as on Windows (#1247); it
-        // has no overlapped I/O to post there. One made without overlapped
+        // A socket binds to a completion port, as on Windows (#1247); its
+        // overlapped I/O posts there (#1517). One made without overlapped
         // I/O and one bound already are ERROR_INVALID_PARAMETER whatever
         // the port; then a port that is none ERROR_INVALID_HANDLE
         // (`eof1191.c bind1247`, #1251).
@@ -2243,6 +2208,27 @@ impl crate::win32::dlls::Dll for Network {
         select_ready(shared, thread)
     }
 
+    // Overlapped receives under way (#1517).
+    fn poll(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+        overlapped::poll(ctx, memory);
+    }
+
+    fn busy(&self, ctx: &ApiContext) -> bool {
+        overlapped::busy(ctx)
+    }
+
+    fn io_pending(&self, ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
+        overlapped::pending(ctx, handle, overlapped)
+    }
+
+    fn cancel_io(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> Option<bool> {
+        overlapped::cancel(ctx, memory, handle, overlapped)
+    }
+
+    fn overlapped_handle(&self, ctx: &ApiContext, handle: u32) -> Option<bool> {
+        ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&handle).map(|entry| !entry.synchronous)
+    }
+
     fn dialog_command(&self, ctx: &ApiContext, _memory: &mut dyn GuestMemory, dialog: u32, id: u32, code: u32) -> bool {
         // InternetErrorDlg's credential dialog (#1005).
         crate::win32::nt6::inet::dialog_command(ctx, dialog, id, code)
@@ -2250,6 +2236,7 @@ impl crate::win32::dlls::Dll for Network {
 
     fn reset_for_process(&self, shared: &mut SharedState) {
         shared.ext.reset::<WinSockState>();
+        shared.ext.reset::<overlapped::Receives>();
         shared.ext.reset::<crate::win32::nt6::net::AddrWaits>();
         shared.ext.reset::<crate::win32::nt6::winhttp_requests::Handles>();
     }
@@ -2260,6 +2247,10 @@ impl crate::win32::dlls::Dll for Network {
     }
 }
 
+mod overlapped;
+
+#[cfg(test)]
+mod overlapped_tests;
 #[cfg(test)]
 mod ports_tests;
 
