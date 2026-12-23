@@ -39,7 +39,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetIpInterfaceEntry" | "InitializeIpInterfaceEntry" => 1,
         "GetIpInterfaceTable" | "GetUnicastIpAddressTable" => 2,
-        _ => return None,
+        // The routes, neighbours and compartments; NTDLL's address text
+        // (#1614).
+        _ => return super::route::arg_count(name).or_else(|| super::ipaddr::arg_count(name)),
     })
 }
 
@@ -210,7 +212,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             0
         }
-        _ => return None,
+        _ => return super::route::call(ctx, memory, name, a).or_else(|| super::ipaddr::call(memory, name, a)),
     })
 }
 

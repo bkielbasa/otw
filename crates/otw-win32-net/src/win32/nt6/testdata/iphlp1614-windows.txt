@@ -1,0 +1,1379 @@
+# iphlp1614.c on Windows Server 2025 x64 (run 51315936867, #1614); x86 and Server 2022 gave the same layouts, errors and text forms (runs 51314872899, 51315936867).
+# The runner's addresses by role (A its address, G its gateway, N/B its subnet's network/broadcast, N+k in its subnet, Xk others; c/l/o its card, loopback and other interfaces); W functions gave what the A ones did (their lines left out).
+# The default route's metric was 1 here and 0 on Server 2022; X rows are the cloud's own host routes; the neighbour cache rows other than the permanent ones come from the probe's own lookups.
+sizeof sockaddr_inet=28 in=16 in6=28 prefix=32 fwd=104 fwdtable=112 net=88 nettable=96
+fwd off InterfaceLuid=0
+fwd off InterfaceIndex=8
+fwd off DestinationPrefix=12
+fwd off DestinationPrefix.PrefixLength=40
+fwd off NextHop=44
+fwd off SitePrefixLength=72
+fwd off ValidLifetime=76
+fwd off PreferredLifetime=80
+fwd off Metric=84
+fwd off Protocol=88
+fwd off Loopback=92
+fwd off AutoconfigureAddress=93
+fwd off Publish=94
+fwd off Immortal=95
+fwd off Age=96
+fwd off Origin=100
+net off Address=0
+net off InterfaceIndex=28
+net off InterfaceLuid=32
+net off PhysicalAddress=40
+net off PhysicalAddressLength=72
+net off State=76
+net off Flags=80
+net off ReachabilityTime=84
+table off fwd_rows=8 net_rows=8
+learn ret=0
+learn prefix=20 gw_in_subnet=1 loop_index_is_1=1
+nettable fresh ret=0 ptr_changed=1
+nettable fresh count=14 v4=14 v6=0
+net fresh[0] iftype=24 if=l addr=v4:G:0 maclen=0 mac=none state=6 router=0 unreach=0 flags=0x00 reach=0x1b968
+net fresh[1] iftype=24 if=l addr=v4:224.0.0.22:0 maclen=0 mac=none state=6 router=0 unreach=0 flags=0x00 reach=0x37e88
+net fresh[2] iftype=6 if=c addr=v4:X0:0 maclen=6 mac=zero state=0 router=0 unreach=1 flags=0x02 reach=0x32c8
+net fresh[3] iftype=6 if=c addr=v4:G:0 maclen=6 mac=other state=5 router=0 unreach=0 flags=0x00 reach=0x7d0
+net fresh[4] iftype=6 if=c addr=v4:A:0 maclen=6 mac=zero state=0 router=0 unreach=0 flags=0x00 reach=0x19640
+net fresh[5] iftype=6 if=c addr=v4:N+4093:0 maclen=6 mac=zero state=0 router=0 unreach=1 flags=0x02 reach=0x1964
+net fresh[6] iftype=6 if=c addr=v4:N+4094:0 maclen=6 mac=zero state=0 router=0 unreach=0 flags=0x00 reach=0x19640
+net fresh[7] iftype=6 if=c addr=v4:B:0 maclen=6 mac=bcast state=6 router=0 unreach=0 flags=0x00 reach=0x34db4
+net fresh[8] iftype=6 if=c addr=v4:127.0.0.1:0 maclen=6 mac=zero state=0 router=0 unreach=1 flags=0x02 reach=0x251c
+net fresh[9] iftype=6 if=c addr=v4:224.0.0.22:0 maclen=6 mac=mcast-of-addr state=6 router=0 unreach=0 flags=0x00 reach=0x17124
+net fresh[10] iftype=6 if=c addr=v4:224.0.0.252:0 maclen=6 mac=mcast-of-addr state=6 router=0 unreach=0 flags=0x00 reach=0x35778
+net fresh[11] iftype=6 if=c addr=v4:255.255.255.255:0 maclen=6 mac=bcast state=6 router=0 unreach=0 flags=0x00 reach=0x35b60
+net fresh[12] iftype=6 if=o addr=v4:X1:0 maclen=6 mac=bcast state=6 router=0 unreach=0 flags=0x00 reach=0x372d0
+net fresh[13] iftype=6 if=o addr=v4:224.0.0.22:0 maclen=6 mac=mcast-of-addr state=6 router=0 unreach=0 flags=0x00 reach=0x37e88
+fwdtable v4 ret=0 ptr_changed=1
+fwdtable v4 count=18 v4=18 v6=0
+fwd v4[0] iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+fwd v4[1] iftype=6 if=c dest=v4:N:0/20 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[2] iftype=6 if=c dest=v4:A:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[3] iftype=6 if=c dest=v4:B:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[4] iftype=24 if=l dest=v4:127.0.0.0:0/8 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[5] iftype=24 if=l dest=v4:127.0.0.1:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[6] iftype=24 if=l dest=v4:127.255.255.255:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[7] iftype=6 if=c dest=v4:X2:0/32 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+fwd v4[8] iftype=6 if=c dest=v4:X3:0/32 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+fwd v4[9] iftype=6 if=o dest=v4:X4:0/20 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[10] iftype=6 if=o dest=v4:X5:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[11] iftype=6 if=o dest=v4:X1:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[12] iftype=24 if=l dest=v4:224.0.0.0:0/4 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=1
+fwd v4[13] iftype=6 if=c dest=v4:224.0.0.0:0/4 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=1
+fwd v4[14] iftype=6 if=o dest=v4:224.0.0.0:0/4 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=1
+fwd v4[15] iftype=24 if=l dest=v4:255.255.255.255:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[16] iftype=6 if=c dest=v4:255.255.255.255:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwd v4[17] iftype=6 if=o dest=v4:255.255.255.255:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+fwdtable unspec ret=0 ptr_changed=1
+fwdtable unspec count=26 v4=18 v6=8
+fwdtable v6 ret=0 ptr_changed=1
+fwdtable v6 count=8 v4=0 v6=8
+fwdtable f99 ret=87 ptr_changed=0
+fwdtable null ret=87
+best public ret=0 row_touched=1 source_touched=1
+best public row iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best public source=v4:A:0
+best loopback ret=0 row_touched=1 source_touched=1
+best loopback row iftype=24 if=l dest=v4:127.0.0.1:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+best loopback source=v4:127.0.0.1:0
+best loopback2 ret=0 row_touched=1 source_touched=1
+best loopback2 row iftype=24 if=l dest=v4:127.0.0.0:0/8 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+best loopback2 source=v4:127.0.0.1:0
+best own ret=0 row_touched=1 source_touched=1
+best own row iftype=6 if=c dest=v4:A:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+best own source=v4:A:0
+best gateway ret=0 row_touched=1 source_touched=1
+best gateway row iftype=6 if=c dest=v4:N:0/20 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+best gateway source=v4:A:0
+best subnet ret=0 row_touched=1 source_touched=1
+best subnet row iftype=6 if=c dest=v4:N:0/20 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+best subnet source=v4:A:0
+best subnetbcast ret=0 row_touched=1 source_touched=1
+best subnetbcast row iftype=6 if=c dest=v4:B:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+best subnetbcast source=v4:A:0
+best bcast ret=0 row_touched=1 source_touched=1
+best bcast row iftype=6 if=c dest=v4:255.255.255.255:0/32 next=v4:0.0.0.0:0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+best bcast source=v4:A:0
+best mcast ret=0 row_touched=1 source_touched=1
+best mcast row iftype=0 if=0 dest=v4:0.0.0.0:0/0 next=v4:0.0.0.0:0 site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best mcast source=v4:A:0
+best any ret=0 row_touched=1 source_touched=1
+best any row iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best any source=v4:A:0
+best v6loop ret=0 row_touched=1 source_touched=1
+best v6loop row iftype=24 if=l dest=v6:00000000000000000000000000000001:0:scope?:flow0:scopeval0/128 next=v6:00000000000000000000000000000000:0:scope?:flow0:scopeval0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=1 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+best v6loop source=v6:00000000000000000000000000000001:0:scope?:flow0:scopeval0
+best v6doc ret=1231 row_touched=1 source_touched=1
+best v6doc row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best v6doc source=fam0(zero)
+best v6public ret=1231 row_touched=1 source_touched=1
+best v6public row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best v6public source=fam0(zero)
+best v6ll ret=0 row_touched=1 source_touched=1
+best v6ll row iftype=6 if=c dest=v6:fe800000000000000000000000000000:0:scope?:flow0:scopeval0/64 next=v6:00000000000000000000000000000000:0:scope?:flow0:scopeval0 site=0 valid=0xffffffff pref=0xffffffff metric=256 proto=2 loop=0 autoconf=1 publish=0 immortal=0 age_nonzero=1 origin=0
+best v6ll source=v6:fe80::iid:0:scopec:flow0
+best v4mapped ret=0 row_touched=1 source_touched=1
+best v4mapped row iftype=6 if=c dest=v6:::ffff:0.0.0.0:0:scope?:flow0:scopeval0/96 next=v6:::ffff:G:0:scope?:flow0:scopeval0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best v4mapped source=v6:::ffff:A:0:scope?:flow0:scopeval0
+best zerodest ret=87 row_touched=0 source_touched=0
+best f99 ret=87 row_touched=0 source_touched=0
+best nulldest ret=87 row_touched=0 source_touched=0
+best nullrow ret=87 row_touched=0 source_touched=0
+best nullsource ret=87 row_touched=0 source_touched=0
+best loopindex ret=1231 row_touched=1 source_touched=1
+best loopindex row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best loopindex source=fam0(zero)
+best cardindex ret=0 row_touched=1 source_touched=1
+best cardindex row iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best cardindex source=v4:A:0
+best badindex ret=2 row_touched=1 source_touched=1
+best badindex row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best badindex source=fam0(zero)
+best cardluid ret=0 row_touched=1 source_touched=1
+best cardluid row iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best cardluid source=v4:A:0
+best loopluid ret=1231 row_touched=1 source_touched=1
+best loopluid row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best loopluid source=fam0(zero)
+best badluid ret=1168 row_touched=1 source_touched=1
+best badluid row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best badluid source=fam0(zero)
+best src_own ret=0 row_touched=1 source_touched=1
+best src_own row iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best src_own source=v4:A:0
+best src_foreign ret=1168 row_touched=1 source_touched=1
+best src_foreign row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best src_foreign source=fam0(zero)
+best src_loop ret=1231 row_touched=1 source_touched=1
+best src_loop row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best src_loop source=fam0(zero)
+best src_zero ret=0 row_touched=1 source_touched=1
+best src_zero row iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best src_zero source=v4:A:0
+best options1 ret=0 row_touched=1 source_touched=1
+best options1 row iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best options1 source=v4:A:0
+best options_ff ret=0 row_touched=1 source_touched=1
+best options_ff row iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best options_ff source=v4:A:0
+best loopback_cardindex ret=87 row_touched=1 source_touched=1
+best loopback_cardindex row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best loopback_cardindex source=fam0(zero)
+best own_loopindex ret=1231 row_touched=1 source_touched=1
+best own_loopindex row iftype=0 if=0 dest=fam0(zero)/0 next=fam0(zero) site=0 valid=0x0 pref=0x0 metric=0 proto=0 loop=0 autoconf=0 publish=0 immortal=0 age_nonzero=0 origin=0
+best own_loopindex source=fam0(zero)
+best public_port ret=0 row_touched=1 source_touched=1
+best public_port row iftype=6 if=c dest=v4:0.0.0.0:0/0 next=v4:G:0 site=0 valid=0xffffffff pref=0xffffffff metric=1 proto=3 loop=0 autoconf=1 publish=0 immortal=1 age_nonzero=1 origin=0
+best public_port source=v4:A:0
+nettable v4 ret=0 ptr_changed=1
+nettable v4 count=14 v4=14 v6=0
+net v4[0] iftype=24 if=l addr=v4:G:0 maclen=0 mac=none state=6 router=0 unreach=0 flags=0x00 reach=0x1b968
+net v4[1] iftype=24 if=l addr=v4:224.0.0.22:0 maclen=0 mac=none state=6 router=0 unreach=0 flags=0x00 reach=0x37e88
+net v4[2] iftype=6 if=c addr=v4:X0:0 maclen=6 mac=zero state=0 router=0 unreach=1 flags=0x02 reach=0x32c8
+net v4[3] iftype=6 if=c addr=v4:G:0 maclen=6 mac=gwmac state=5 router=0 unreach=0 flags=0x00 reach=0x7d0
+net v4[4] iftype=6 if=c addr=v4:A:0 maclen=6 mac=zero state=0 router=0 unreach=0 flags=0x00 reach=0x19640
+net v4[5] iftype=6 if=c addr=v4:N+4093:0 maclen=6 mac=zero state=0 router=0 unreach=1 flags=0x02 reach=0x1964
+net v4[6] iftype=6 if=c addr=v4:N+4094:0 maclen=6 mac=zero state=0 router=0 unreach=0 flags=0x00 reach=0x19640
+net v4[7] iftype=6 if=c addr=v4:B:0 maclen=6 mac=bcast state=6 router=0 unreach=0 flags=0x00 reach=0x34db4
+net v4[8] iftype=6 if=c addr=v4:127.0.0.1:0 maclen=6 mac=zero state=0 router=0 unreach=1 flags=0x02 reach=0x251c
+net v4[9] iftype=6 if=c addr=v4:224.0.0.22:0 maclen=6 mac=mcast-of-addr state=6 router=0 unreach=0 flags=0x00 reach=0x17124
+net v4[10] iftype=6 if=c addr=v4:224.0.0.252:0 maclen=6 mac=mcast-of-addr state=6 router=0 unreach=0 flags=0x00 reach=0x35778
+net v4[11] iftype=6 if=c addr=v4:255.255.255.255:0 maclen=6 mac=bcast state=6 router=0 unreach=0 flags=0x00 reach=0x35b60
+net v4[12] iftype=6 if=o addr=v4:X1:0 maclen=6 mac=bcast state=6 router=0 unreach=0 flags=0x00 reach=0x372d0
+net v4[13] iftype=6 if=o addr=v4:224.0.0.22:0 maclen=6 mac=mcast-of-addr state=6 router=0 unreach=0 flags=0x00 reach=0x37e88
+nettable unspec ret=0 ptr_changed=1
+nettable unspec count=29 v4=14 v6=15
+nettable v6 ret=0 ptr_changed=1
+nettable v6 count=15 v4=0 v6=15
+nettable f99 ret=87 ptr_changed=1
+nettable null ret=87
+getnet gateway ret=0 slow=0
+getnet gateway row iftype=6 if=c addr=v4:G:0 maclen=6 mac=gwmac state=5 router=0 unreach=0 flags=0x00 reach=0x7d0
+getnet gateway_luid ret=0 slow=0
+getnet gateway_luid row iftype=6 if=c addr=v4:G:0 maclen=6 mac=gwmac state=5 router=0 unreach=0 flags=0x00 reach=0x7d0
+getnet gateway_neither ret=0 slow=0
+getnet gateway_neither row iftype=24 if=l addr=v4:G:0 maclen=0 mac=none state=6 router=0 unreach=0 flags=0x00 reach=0x1b968
+getnet gateway_loopindex ret=0 slow=0
+getnet gateway_loopindex row iftype=24 if=l addr=v4:G:0 maclen=0 mac=none state=6 router=0 unreach=0 flags=0x00 reach=0x1b968
+getnet gateway_badindex ret=2 slow=0
+getnet gateway_badindex row iftype=0 if=o addr=v4:G:0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+getnet mcast22 ret=0 slow=0
+getnet mcast22 row iftype=6 if=c addr=v4:224.0.0.22:0 maclen=6 mac=mcast-of-addr state=6 router=0 unreach=0 flags=0x00 reach=0x17124
+getnet mcast1 ret=1168 slow=0
+getnet mcast1 row iftype=0 if=c addr=v4:224.0.0.1:0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+getnet mcastssdp ret=1168 slow=0
+getnet mcastssdp row iftype=0 if=c addr=v4:239.255.255.250:0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+getnet bcast ret=0 slow=0
+getnet bcast row iftype=6 if=c addr=v4:255.255.255.255:0 maclen=6 mac=bcast state=6 router=0 unreach=0 flags=0x00 reach=0x35b60
+getnet subnetbcast ret=0 slow=0
+getnet subnetbcast row iftype=6 if=c addr=v4:B:0 maclen=6 mac=bcast state=6 router=0 unreach=0 flags=0x00 reach=0x34db4
+getnet own ret=0 slow=0
+getnet own row iftype=6 if=c addr=v4:A:0 maclen=6 mac=zero state=0 router=0 unreach=0 flags=0x00 reach=0x19640
+getnet loopback ret=1168 slow=0
+getnet loopback row iftype=0 if=l addr=v4:127.0.0.1:0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+getnet subnet ret=0 slow=0
+getnet subnet row iftype=6 if=c addr=v4:N+4093:0 maclen=6 mac=zero state=0 router=0 unreach=1 flags=0x02 reach=0x1964
+getnet public ret=0 slow=0
+getnet public row iftype=6 if=c addr=v4:X0:0 maclen=6 mac=zero state=0 router=0 unreach=1 flags=0x02 reach=0x32c8
+getnet v6loop ret=1168 slow=0
+getnet v6loop row iftype=0 if=l addr=v6:00000000000000000000000000000001:0:scope?:flow0:scopeval0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+getnet zero ret=87 slow=0
+getnet zero row iftype=0 if=c addr=fam0(zero) maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+getnet f99 ret=87 slow=0
+getnet f99 row iftype=0 if=c addr=fam99 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+getnet null ret=87
+resolve null ret=87
+resolve gateway ret=0 slow=0
+resolve gateway row iftype=6 if=c addr=v4:G:0 maclen=6 mac=gwmac state=5 router=0 unreach=0 flags=0x00 reach=0x1f4
+resolve gateway_neither ret=0 slow=0
+resolve gateway_neither row iftype=6 if=c addr=v4:G:0 maclen=6 mac=gwmac state=5 router=0 unreach=0 flags=0x00 reach=0x0
+resolve gateway_luid ret=0 slow=0
+resolve gateway_luid row iftype=6 if=c addr=v4:G:0 maclen=6 mac=gwmac state=5 router=0 unreach=0 flags=0x00 reach=0x0
+resolve gateway_loopindex ret=0 slow=0
+resolve gateway_loopindex row iftype=24 if=l addr=v4:G:0 maclen=0 mac=none state=6 router=0 unreach=0 flags=0x00 reach=0x16f30
+resolve gateway_badindex ret=2 slow=0
+resolve gateway_badindex row iftype=0 if=o addr=v4:G:0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+resolve gateway_src_own ret=0 slow=0
+resolve gateway_src_own row iftype=6 if=c addr=v4:G:0 maclen=6 mac=gwmac state=5 router=0 unreach=0 flags=0x00 reach=0x0
+resolve gateway_src_foreign ret=0 slow=0
+resolve gateway_src_foreign row iftype=6 if=c addr=v4:G:0 maclen=6 mac=gwmac state=5 router=0 unreach=0 flags=0x00 reach=0x0
+resolve gateway_src_zero ret=0 slow=0
+resolve gateway_src_zero row iftype=6 if=c addr=v4:G:0 maclen=6 mac=gwmac state=5 router=0 unreach=0 flags=0x00 reach=0x0
+resolve public ret=67 slow=1
+resolve public row iftype=0 if=c addr=v4:X0:0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+resolve public_neither ret=67 slow=1
+resolve public_neither row iftype=0 if=c addr=v4:X0:0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+resolve loopback ret=0 slow=0
+resolve loopback row iftype=24 if=l addr=v4:127.0.0.1:0 maclen=0 mac=none state=6 router=0 unreach=0 flags=0x00 reach=0x0
+resolve loopback_card ret=67 slow=1
+resolve loopback_card row iftype=0 if=c addr=v4:127.0.0.1:0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+resolve own ret=0 slow=0
+resolve own row iftype=6 if=c addr=v4:A:0 maclen=6 mac=ownmac state=6 router=0 unreach=0 flags=0x00 reach=0x0
+resolve mcast22 ret=0 slow=0
+resolve mcast22 row iftype=6 if=c addr=v4:224.0.0.22:0 maclen=6 mac=mcast-of-addr state=6 router=0 unreach=0 flags=0x00 reach=0x14c08
+resolve bcast ret=0 slow=0
+resolve bcast row iftype=6 if=c addr=v4:255.255.255.255:0 maclen=6 mac=ownmac state=6 router=0 unreach=0 flags=0x00 reach=0x0
+resolve subnetbcast ret=0 slow=0
+resolve subnetbcast row iftype=6 if=c addr=v4:B:0 maclen=6 mac=ownmac state=6 router=0 unreach=0 flags=0x00 reach=0x0
+resolve subnet ret=67 slow=1
+resolve subnet row iftype=0 if=c addr=v4:N+4093:0 maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+getnet subnet_again_get ret=0 slow=0
+getnet subnet_again_get row iftype=6 if=c addr=v4:N+4093:0 maclen=6 mac=zero state=0 router=0 unreach=1 flags=0x02 reach=0x1f4
+resolve v6loop ret=0 slow=0
+resolve v6loop row iftype=24 if=l addr=v6:00000000000000000000000000000001:0:scope?:flow0:scopeval0 maclen=0 mac=none state=6 router=0 unreach=0 flags=0x00 reach=0x0
+resolve zero ret=87 slow=0
+resolve zero row iftype=0 if=c addr=fam0(zero) maclen=0 mac=none state=0 router=0 unreach=0 flags=0x00 reach=0x0
+nettable after ret=0 ptr_changed=1
+nettable after count=14 v4=14 v6=0
+cid export GetCurrentThreadCompartmentId=1
+cid export SetCurrentThreadCompartmentId=1
+cid export GetCurrentProcessCompartmentId=0
+cid export SetCurrentProcessCompartmentId=0
+cid export GetSessionCompartmentId=1
+cid export GetDefaultCompartmentId=1
+cid export GetCurrentThreadCompartmentScope=1
+cid export SetCurrentThreadCompartmentScope=1
+cid export GetJobCompartmentId=1
+cid get=1 lasterr=0
+cid default=1
+cid set(1) ret=0x00000000 lasterr=0 get=1
+cid set(0) ret=0x00000000 lasterr=0 get=1
+cid set(2) ret=0x00000490 lasterr=0 get=1
+cid set(65535) ret=0x00000490 lasterr=0 get=1
+cid set(4294967295) ret=0x00000490 lasterr=0 get=1
+cid set(1) ret=0x00000000 lasterr=0 get=1
+cid other_thread=1
+v4tos 00000000 A ret_off=7 text="0.0.0.0" nul_at=7 after=5a
+v4tosex 00000000 A port=0 ret=0x00000000 len=8 text="0.0.0.0" nul_at=7 after=5a
+v4tosex 00000000 A port=80 ret=0x00000000 len=11 text="0.0.0.0:80" nul_at=10 after=5a
+v4tosex 00000000 A port=65535 ret=0x00000000 len=14 text="0.0.0.0:65535" nul_at=13 after=5a
+v4tosex 00000000 A port=4660 ret=0x00000000 len=13 text="0.0.0.0:4660" nul_at=12 after=5a
+v4tosex 00000000 size A room=11 ret=0x00000000 len=11 first=30
+v4tosex 00000000 size A room=0 ret=0xc000000d len=11 first=5a
+v4tosex 00000000 size A room=10 ret=0xc000000d len=11 first=5a
+v4tosex 00000000 size A room=7 ret=0xc000000d len=11 first=5a
+v4tosex 00000000 size A room=64 ret=0x00000000 len=11 first=30
+v4tos 01020304 A ret_off=7 text="1.2.3.4" nul_at=7 after=5a
+v4tosex 01020304 A port=0 ret=0x00000000 len=8 text="1.2.3.4" nul_at=7 after=5a
+v4tosex 01020304 A port=80 ret=0x00000000 len=11 text="1.2.3.4:80" nul_at=10 after=5a
+v4tosex 01020304 A port=65535 ret=0x00000000 len=14 text="1.2.3.4:65535" nul_at=13 after=5a
+v4tosex 01020304 A port=4660 ret=0x00000000 len=13 text="1.2.3.4:4660" nul_at=12 after=5a
+v4tosex 01020304 size A room=11 ret=0x00000000 len=11 first=31
+v4tosex 01020304 size A room=0 ret=0xc000000d len=11 first=5a
+v4tosex 01020304 size A room=10 ret=0xc000000d len=11 first=5a
+v4tosex 01020304 size A room=7 ret=0xc000000d len=11 first=5a
+v4tosex 01020304 size A room=64 ret=0x00000000 len=11 first=31
+v4tos 7f000001 A ret_off=9 text="127.0.0.1" nul_at=9 after=5a
+v4tosex 7f000001 A port=0 ret=0x00000000 len=10 text="127.0.0.1" nul_at=9 after=5a
+v4tosex 7f000001 A port=80 ret=0x00000000 len=13 text="127.0.0.1:80" nul_at=12 after=5a
+v4tosex 7f000001 A port=65535 ret=0x00000000 len=16 text="127.0.0.1:65535" nul_at=15 after=5a
+v4tosex 7f000001 A port=4660 ret=0x00000000 len=15 text="127.0.0.1:4660" nul_at=14 after=5a
+v4tosex 7f000001 size A room=13 ret=0x00000000 len=13 first=31
+v4tosex 7f000001 size A room=0 ret=0xc000000d len=13 first=5a
+v4tosex 7f000001 size A room=12 ret=0xc000000d len=13 first=5a
+v4tosex 7f000001 size A room=7 ret=0xc000000d len=13 first=5a
+v4tosex 7f000001 size A room=64 ret=0x00000000 len=13 first=31
+v4tos ffffffff A ret_off=15 text="255.255.255.255" nul_at=15 after=5a
+v4tosex ffffffff A port=0 ret=0x00000000 len=16 text="255.255.255.255" nul_at=15 after=5a
+v4tosex ffffffff A port=80 ret=0x00000000 len=19 text="255.255.255.255:80" nul_at=18 after=5a
+v4tosex ffffffff A port=65535 ret=0x00000000 len=22 text="255.255.255.255:65535" nul_at=21 after=5a
+v4tosex ffffffff A port=4660 ret=0x00000000 len=21 text="255.255.255.255:4660" nul_at=20 after=5a
+v4tosex ffffffff size A room=19 ret=0x00000000 len=19 first=32
+v4tosex ffffffff size A room=0 ret=0xc000000d len=19 first=5a
+v4tosex ffffffff size A room=18 ret=0xc000000d len=19 first=5a
+v4tosex ffffffff size A room=7 ret=0xc000000d len=19 first=5a
+v4tosex ffffffff size A room=64 ret=0x00000000 len=19 first=32
+v4tos 0a000002 A ret_off=8 text="10.0.0.2" nul_at=8 after=5a
+v4tosex 0a000002 A port=0 ret=0x00000000 len=9 text="10.0.0.2" nul_at=8 after=5a
+v4tosex 0a000002 A port=80 ret=0x00000000 len=12 text="10.0.0.2:80" nul_at=11 after=5a
+v4tosex 0a000002 A port=65535 ret=0x00000000 len=15 text="10.0.0.2:65535" nul_at=14 after=5a
+v4tosex 0a000002 A port=4660 ret=0x00000000 len=14 text="10.0.0.2:4660" nul_at=13 after=5a
+v4tosex 0a000002 size A room=12 ret=0x00000000 len=12 first=31
+v4tosex 0a000002 size A room=0 ret=0xc000000d len=12 first=5a
+v4tosex 0a000002 size A room=11 ret=0xc000000d len=12 first=5a
+v4tosex 0a000002 size A room=7 ret=0xc000000d len=12 first=5a
+v4tosex 0a000002 size A room=64 ret=0x00000000 len=12 first=31
+v4tos c0a80164 A ret_off=13 text="192.168.1.100" nul_at=13 after=5a
+v4tosex c0a80164 A port=0 ret=0x00000000 len=14 text="192.168.1.100" nul_at=13 after=5a
+v4tosex c0a80164 A port=80 ret=0x00000000 len=17 text="192.168.1.100:80" nul_at=16 after=5a
+v4tosex c0a80164 A port=65535 ret=0x00000000 len=20 text="192.168.1.100:65535" nul_at=19 after=5a
+v4tosex c0a80164 A port=4660 ret=0x00000000 len=19 text="192.168.1.100:4660" nul_at=18 after=5a
+v4tosex c0a80164 size A room=17 ret=0x00000000 len=17 first=31
+v4tosex c0a80164 size A room=0 ret=0xc000000d len=17 first=5a
+v4tosex c0a80164 size A room=16 ret=0xc000000d len=17 first=5a
+v4tosex c0a80164 size A room=7 ret=0xc000000d len=17 first=5a
+v4tosex c0a80164 size A room=64 ret=0x00000000 len=17 first=31
+v4tosex null_addr ret=0xc000000d len=64
+v4tosex null_buf ret=0xc000000d len=64
+v4tosex null_len ret=0xc000000d
+v4tosex null_buf_len0 ret=0xc000000d len=8
+v6tos 00000000000000000000000000000000 A ret_off=2 text="::" nul_at=2 after=5a
+v6tosex 00000000000000000000000000000000 A scope=0 port=0 ret=0x00000000 len=3 text="::" nul_at=2 after=5a
+v6tosex 00000000000000000000000000000000 A scope=5 port=0 ret=0x00000000 len=5 text="::%5" nul_at=4 after=5a
+v6tosex 00000000000000000000000000000000 A scope=0 port=80 ret=0x00000000 len=8 text="[::]:80" nul_at=7 after=5a
+v6tosex 00000000000000000000000000000000 A scope=5 port=443 ret=0x00000000 len=11 text="[::%5]:443" nul_at=10 after=5a
+v6tosex 00000000000000000000000000000000 A scope=4294967295 port=65535 ret=0x00000000 len=22 text="[::%4294967295]:65535" nul_at=21 after=5a
+v6tosex 00000000000000000000000000000000 size A room=11 ret=0x00000000 len=11 first=5b
+v6tosex 00000000000000000000000000000000 size A room=10 ret=0xc000000d len=11 first=5a
+v6tosex 00000000000000000000000000000000 size A room=0 ret=0xc000000d len=11 first=5a
+v6tosex 00000000000000000000000000000000 size A room=1 ret=0xc000000d len=11 first=5a
+v6tos 00000000000000000000000000000001 A ret_off=3 text="::1" nul_at=3 after=5a
+v6tosex 00000000000000000000000000000001 A scope=0 port=0 ret=0x00000000 len=4 text="::1" nul_at=3 after=5a
+v6tosex 00000000000000000000000000000001 A scope=5 port=0 ret=0x00000000 len=6 text="::1%5" nul_at=5 after=5a
+v6tosex 00000000000000000000000000000001 A scope=0 port=80 ret=0x00000000 len=9 text="[::1]:80" nul_at=8 after=5a
+v6tosex 00000000000000000000000000000001 A scope=5 port=443 ret=0x00000000 len=12 text="[::1%5]:443" nul_at=11 after=5a
+v6tosex 00000000000000000000000000000001 A scope=4294967295 port=65535 ret=0x00000000 len=23 text="[::1%4294967295]:65535" nul_at=22 after=5a
+v6tosex 00000000000000000000000000000001 size A room=12 ret=0x00000000 len=12 first=5b
+v6tosex 00000000000000000000000000000001 size A room=11 ret=0xc000000d len=12 first=5a
+v6tosex 00000000000000000000000000000001 size A room=0 ret=0xc000000d len=12 first=5a
+v6tosex 00000000000000000000000000000001 size A room=1 ret=0xc000000d len=12 first=5a
+v6tos 00010000000000000000000000000000 A ret_off=3 text="1::" nul_at=3 after=5a
+v6tosex 00010000000000000000000000000000 A scope=0 port=0 ret=0x00000000 len=4 text="1::" nul_at=3 after=5a
+v6tosex 00010000000000000000000000000000 A scope=5 port=0 ret=0x00000000 len=6 text="1::%5" nul_at=5 after=5a
+v6tosex 00010000000000000000000000000000 A scope=0 port=80 ret=0x00000000 len=9 text="[1::]:80" nul_at=8 after=5a
+v6tosex 00010000000000000000000000000000 A scope=5 port=443 ret=0x00000000 len=12 text="[1::%5]:443" nul_at=11 after=5a
+v6tosex 00010000000000000000000000000000 A scope=4294967295 port=65535 ret=0x00000000 len=23 text="[1::%4294967295]:65535" nul_at=22 after=5a
+v6tosex 00010000000000000000000000000000 size A room=12 ret=0x00000000 len=12 first=5b
+v6tosex 00010000000000000000000000000000 size A room=11 ret=0xc000000d len=12 first=5a
+v6tosex 00010000000000000000000000000000 size A room=0 ret=0xc000000d len=12 first=5a
+v6tosex 00010000000000000000000000000000 size A room=1 ret=0xc000000d len=12 first=5a
+v6tos 00010000000000000000000000000001 A ret_off=4 text="1::1" nul_at=4 after=5a
+v6tosex 00010000000000000000000000000001 A scope=0 port=0 ret=0x00000000 len=5 text="1::1" nul_at=4 after=5a
+v6tosex 00010000000000000000000000000001 A scope=5 port=0 ret=0x00000000 len=7 text="1::1%5" nul_at=6 after=5a
+v6tosex 00010000000000000000000000000001 A scope=0 port=80 ret=0x00000000 len=10 text="[1::1]:80" nul_at=9 after=5a
+v6tosex 00010000000000000000000000000001 A scope=5 port=443 ret=0x00000000 len=13 text="[1::1%5]:443" nul_at=12 after=5a
+v6tosex 00010000000000000000000000000001 A scope=4294967295 port=65535 ret=0x00000000 len=24 text="[1::1%4294967295]:65535" nul_at=23 after=5a
+v6tosex 00010000000000000000000000000001 size A room=13 ret=0x00000000 len=13 first=5b
+v6tosex 00010000000000000000000000000001 size A room=12 ret=0xc000000d len=13 first=5a
+v6tosex 00010000000000000000000000000001 size A room=0 ret=0xc000000d len=13 first=5a
+v6tosex 00010000000000000000000000000001 size A room=1 ret=0xc000000d len=13 first=5a
+v6tos 20010db8000000000000000000000001 A ret_off=11 text="2001:db8::1" nul_at=11 after=5a
+v6tosex 20010db8000000000000000000000001 A scope=0 port=0 ret=0x00000000 len=12 text="2001:db8::1" nul_at=11 after=5a
+v6tosex 20010db8000000000000000000000001 A scope=5 port=0 ret=0x00000000 len=14 text="2001:db8::1%5" nul_at=13 after=5a
+v6tosex 20010db8000000000000000000000001 A scope=0 port=80 ret=0x00000000 len=17 text="[2001:db8::1]:80" nul_at=16 after=5a
+v6tosex 20010db8000000000000000000000001 A scope=5 port=443 ret=0x00000000 len=20 text="[2001:db8::1%5]:443" nul_at=19 after=5a
+v6tosex 20010db8000000000000000000000001 A scope=4294967295 port=65535 ret=0x00000000 len=31 text="[2001:db8::1%4294967295]:65535" nul_at=30 after=5a
+v6tosex 20010db8000000000000000000000001 size A room=20 ret=0x00000000 len=20 first=5b
+v6tosex 20010db8000000000000000000000001 size A room=19 ret=0xc000000d len=20 first=5a
+v6tosex 20010db8000000000000000000000001 size A room=0 ret=0xc000000d len=20 first=5a
+v6tosex 20010db8000000000000000000000001 size A room=1 ret=0xc000000d len=20 first=5a
+v6tos 20010db8000000000001000000000001 A ret_off=17 text="2001:db8::1:0:0:1" nul_at=17 after=5a
+v6tosex 20010db8000000000001000000000001 A scope=0 port=0 ret=0x00000000 len=18 text="2001:db8::1:0:0:1" nul_at=17 after=5a
+v6tosex 20010db8000000000001000000000001 A scope=5 port=0 ret=0x00000000 len=20 text="2001:db8::1:0:0:1%5" nul_at=19 after=5a
+v6tosex 20010db8000000000001000000000001 A scope=0 port=80 ret=0x00000000 len=23 text="[2001:db8::1:0:0:1]:80" nul_at=22 after=5a
+v6tosex 20010db8000000000001000000000001 A scope=5 port=443 ret=0x00000000 len=26 text="[2001:db8::1:0:0:1%5]:443" nul_at=25 after=5a
+v6tosex 20010db8000000000001000000000001 A scope=4294967295 port=65535 ret=0x00000000 len=37 text="[2001:db8::1:0:0:1%4294967295]:65535" nul_at=36 after=5a
+v6tosex 20010db8000000000001000000000001 size A room=26 ret=0x00000000 len=26 first=5b
+v6tosex 20010db8000000000001000000000001 size A room=25 ret=0xc000000d len=26 first=5a
+v6tosex 20010db8000000000001000000000001 size A room=0 ret=0xc000000d len=26 first=5a
+v6tosex 20010db8000000000001000000000001 size A room=1 ret=0xc000000d len=26 first=5a
+v6tos 20010000000000010000000000000001 A ret_off=13 text="2001:0:0:1::1" nul_at=13 after=5a
+v6tosex 20010000000000010000000000000001 A scope=0 port=0 ret=0x00000000 len=14 text="2001:0:0:1::1" nul_at=13 after=5a
+v6tosex 20010000000000010000000000000001 A scope=5 port=0 ret=0x00000000 len=16 text="2001:0:0:1::1%5" nul_at=15 after=5a
+v6tosex 20010000000000010000000000000001 A scope=0 port=80 ret=0x00000000 len=19 text="[2001:0:0:1::1]:80" nul_at=18 after=5a
+v6tosex 20010000000000010000000000000001 A scope=5 port=443 ret=0x00000000 len=22 text="[2001:0:0:1::1%5]:443" nul_at=21 after=5a
+v6tosex 20010000000000010000000000000001 A scope=4294967295 port=65535 ret=0x00000000 len=33 text="[2001:0:0:1::1%4294967295]:65535" nul_at=32 after=5a
+v6tosex 20010000000000010000000000000001 size A room=22 ret=0x00000000 len=22 first=5b
+v6tosex 20010000000000010000000000000001 size A room=21 ret=0xc000000d len=22 first=5a
+v6tosex 20010000000000010000000000000001 size A room=0 ret=0xc000000d len=22 first=5a
+v6tosex 20010000000000010000000000000001 size A room=1 ret=0xc000000d len=22 first=5a
+v6tos 00010000000200030004000500060007 A ret_off=15 text="1:0:2:3:4:5:6:7" nul_at=15 after=5a
+v6tosex 00010000000200030004000500060007 A scope=0 port=0 ret=0x00000000 len=16 text="1:0:2:3:4:5:6:7" nul_at=15 after=5a
+v6tosex 00010000000200030004000500060007 A scope=5 port=0 ret=0x00000000 len=18 text="1:0:2:3:4:5:6:7%5" nul_at=17 after=5a
+v6tosex 00010000000200030004000500060007 A scope=0 port=80 ret=0x00000000 len=21 text="[1:0:2:3:4:5:6:7]:80" nul_at=20 after=5a
+v6tosex 00010000000200030004000500060007 A scope=5 port=443 ret=0x00000000 len=24 text="[1:0:2:3:4:5:6:7%5]:443" nul_at=23 after=5a
+v6tosex 00010000000200030004000500060007 A scope=4294967295 port=65535 ret=0x00000000 len=35 text="[1:0:2:3:4:5:6:7%4294967295]:65535" nul_at=34 after=5a
+v6tosex 00010000000200030004000500060007 size A room=24 ret=0x00000000 len=24 first=5b
+v6tosex 00010000000200030004000500060007 size A room=23 ret=0xc000000d len=24 first=5a
+v6tosex 00010000000200030004000500060007 size A room=0 ret=0xc000000d len=24 first=5a
+v6tosex 00010000000200030004000500060007 size A room=1 ret=0xc000000d len=24 first=5a
+v6tos 00010002000300040005000600070008 A ret_off=15 text="1:2:3:4:5:6:7:8" nul_at=15 after=5a
+v6tosex 00010002000300040005000600070008 A scope=0 port=0 ret=0x00000000 len=16 text="1:2:3:4:5:6:7:8" nul_at=15 after=5a
+v6tosex 00010002000300040005000600070008 A scope=5 port=0 ret=0x00000000 len=18 text="1:2:3:4:5:6:7:8%5" nul_at=17 after=5a
+v6tosex 00010002000300040005000600070008 A scope=0 port=80 ret=0x00000000 len=21 text="[1:2:3:4:5:6:7:8]:80" nul_at=20 after=5a
+v6tosex 00010002000300040005000600070008 A scope=5 port=443 ret=0x00000000 len=24 text="[1:2:3:4:5:6:7:8%5]:443" nul_at=23 after=5a
+v6tosex 00010002000300040005000600070008 A scope=4294967295 port=65535 ret=0x00000000 len=35 text="[1:2:3:4:5:6:7:8%4294967295]:65535" nul_at=34 after=5a
+v6tosex 00010002000300040005000600070008 size A room=24 ret=0x00000000 len=24 first=5b
+v6tosex 00010002000300040005000600070008 size A room=23 ret=0xc000000d len=24 first=5a
+v6tosex 00010002000300040005000600070008 size A room=0 ret=0xc000000d len=24 first=5a
+v6tosex 00010002000300040005000600070008 size A room=1 ret=0xc000000d len=24 first=5a
+v6tos ffffffffffffffffffffffffffffffff A ret_off=39 text="ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff" nul_at=39 after=5a
+v6tosex ffffffffffffffffffffffffffffffff A scope=0 port=0 ret=0x00000000 len=40 text="ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff" nul_at=39 after=5a
+v6tosex ffffffffffffffffffffffffffffffff A scope=5 port=0 ret=0x00000000 len=42 text="ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%5" nul_at=41 after=5a
+v6tosex ffffffffffffffffffffffffffffffff A scope=0 port=80 ret=0x00000000 len=45 text="[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:80" nul_at=44 after=5a
+v6tosex ffffffffffffffffffffffffffffffff A scope=5 port=443 ret=0x00000000 len=48 text="[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%5]:443" nul_at=47 after=5a
+v6tosex ffffffffffffffffffffffffffffffff A scope=4294967295 port=65535 ret=0x00000000 len=59 text="[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295]:65535" nul_at=58 after=5a
+v6tosex ffffffffffffffffffffffffffffffff size A room=48 ret=0x00000000 len=48 first=5b
+v6tosex ffffffffffffffffffffffffffffffff size A room=47 ret=0xc000000d len=48 first=5a
+v6tosex ffffffffffffffffffffffffffffffff size A room=0 ret=0xc000000d len=48 first=5a
+v6tosex ffffffffffffffffffffffffffffffff size A room=1 ret=0xc000000d len=48 first=5a
+v6tos fe800000000000000000000000000001 A ret_off=7 text="fe80::1" nul_at=7 after=5a
+v6tosex fe800000000000000000000000000001 A scope=0 port=0 ret=0x00000000 len=8 text="fe80::1" nul_at=7 after=5a
+v6tosex fe800000000000000000000000000001 A scope=5 port=0 ret=0x00000000 len=10 text="fe80::1%5" nul_at=9 after=5a
+v6tosex fe800000000000000000000000000001 A scope=0 port=80 ret=0x00000000 len=13 text="[fe80::1]:80" nul_at=12 after=5a
+v6tosex fe800000000000000000000000000001 A scope=5 port=443 ret=0x00000000 len=16 text="[fe80::1%5]:443" nul_at=15 after=5a
+v6tosex fe800000000000000000000000000001 A scope=4294967295 port=65535 ret=0x00000000 len=27 text="[fe80::1%4294967295]:65535" nul_at=26 after=5a
+v6tosex fe800000000000000000000000000001 size A room=16 ret=0x00000000 len=16 first=5b
+v6tosex fe800000000000000000000000000001 size A room=15 ret=0xc000000d len=16 first=5a
+v6tosex fe800000000000000000000000000001 size A room=0 ret=0xc000000d len=16 first=5a
+v6tosex fe800000000000000000000000000001 size A room=1 ret=0xc000000d len=16 first=5a
+v6tos 00000000000000000000ffff01020304 A ret_off=14 text="::ffff:1.2.3.4" nul_at=14 after=5a
+v6tosex 00000000000000000000ffff01020304 A scope=0 port=0 ret=0x00000000 len=15 text="::ffff:1.2.3.4" nul_at=14 after=5a
+v6tosex 00000000000000000000ffff01020304 A scope=5 port=0 ret=0x00000000 len=17 text="::ffff:1.2.3.4%5" nul_at=16 after=5a
+v6tosex 00000000000000000000ffff01020304 A scope=0 port=80 ret=0x00000000 len=20 text="[::ffff:1.2.3.4]:80" nul_at=19 after=5a
+v6tosex 00000000000000000000ffff01020304 A scope=5 port=443 ret=0x00000000 len=23 text="[::ffff:1.2.3.4%5]:443" nul_at=22 after=5a
+v6tosex 00000000000000000000ffff01020304 A scope=4294967295 port=65535 ret=0x00000000 len=34 text="[::ffff:1.2.3.4%4294967295]:65535" nul_at=33 after=5a
+v6tosex 00000000000000000000ffff01020304 size A room=23 ret=0x00000000 len=23 first=5b
+v6tosex 00000000000000000000ffff01020304 size A room=22 ret=0xc000000d len=23 first=5a
+v6tosex 00000000000000000000ffff01020304 size A room=0 ret=0xc000000d len=23 first=5a
+v6tosex 00000000000000000000ffff01020304 size A room=1 ret=0xc000000d len=23 first=5a
+v6tos 00000000000000000000000001020304 A ret_off=9 text="::1.2.3.4" nul_at=9 after=5a
+v6tosex 00000000000000000000000001020304 A scope=0 port=0 ret=0x00000000 len=10 text="::1.2.3.4" nul_at=9 after=5a
+v6tosex 00000000000000000000000001020304 A scope=5 port=0 ret=0x00000000 len=12 text="::1.2.3.4%5" nul_at=11 after=5a
+v6tosex 00000000000000000000000001020304 A scope=0 port=80 ret=0x00000000 len=15 text="[::1.2.3.4]:80" nul_at=14 after=5a
+v6tosex 00000000000000000000000001020304 A scope=5 port=443 ret=0x00000000 len=18 text="[::1.2.3.4%5]:443" nul_at=17 after=5a
+v6tosex 00000000000000000000000001020304 A scope=4294967295 port=65535 ret=0x00000000 len=29 text="[::1.2.3.4%4294967295]:65535" nul_at=28 after=5a
+v6tosex 00000000000000000000000001020304 size A room=18 ret=0x00000000 len=18 first=5b
+v6tosex 00000000000000000000000001020304 size A room=17 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000000000001020304 size A room=0 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000000000001020304 size A room=1 ret=0xc000000d len=18 first=5a
+v6tos 0000000000000000ffff000001020304 A ret_off=16 text="::ffff:0:1.2.3.4" nul_at=16 after=5a
+v6tosex 0000000000000000ffff000001020304 A scope=0 port=0 ret=0x00000000 len=17 text="::ffff:0:1.2.3.4" nul_at=16 after=5a
+v6tosex 0000000000000000ffff000001020304 A scope=5 port=0 ret=0x00000000 len=19 text="::ffff:0:1.2.3.4%5" nul_at=18 after=5a
+v6tosex 0000000000000000ffff000001020304 A scope=0 port=80 ret=0x00000000 len=22 text="[::ffff:0:1.2.3.4]:80" nul_at=21 after=5a
+v6tosex 0000000000000000ffff000001020304 A scope=5 port=443 ret=0x00000000 len=25 text="[::ffff:0:1.2.3.4%5]:443" nul_at=24 after=5a
+v6tosex 0000000000000000ffff000001020304 A scope=4294967295 port=65535 ret=0x00000000 len=36 text="[::ffff:0:1.2.3.4%4294967295]:65535" nul_at=35 after=5a
+v6tosex 0000000000000000ffff000001020304 size A room=25 ret=0x00000000 len=25 first=5b
+v6tosex 0000000000000000ffff000001020304 size A room=24 ret=0xc000000d len=25 first=5a
+v6tosex 0000000000000000ffff000001020304 size A room=0 ret=0xc000000d len=25 first=5a
+v6tosex 0000000000000000ffff000001020304 size A room=1 ret=0xc000000d len=25 first=5a
+v6tos 0064ff9b000000000000000001020304 A ret_off=16 text="64:ff9b::102:304" nul_at=16 after=5a
+v6tosex 0064ff9b000000000000000001020304 A scope=0 port=0 ret=0x00000000 len=17 text="64:ff9b::102:304" nul_at=16 after=5a
+v6tosex 0064ff9b000000000000000001020304 A scope=5 port=0 ret=0x00000000 len=19 text="64:ff9b::102:304%5" nul_at=18 after=5a
+v6tosex 0064ff9b000000000000000001020304 A scope=0 port=80 ret=0x00000000 len=22 text="[64:ff9b::102:304]:80" nul_at=21 after=5a
+v6tosex 0064ff9b000000000000000001020304 A scope=5 port=443 ret=0x00000000 len=25 text="[64:ff9b::102:304%5]:443" nul_at=24 after=5a
+v6tosex 0064ff9b000000000000000001020304 A scope=4294967295 port=65535 ret=0x00000000 len=36 text="[64:ff9b::102:304%4294967295]:65535" nul_at=35 after=5a
+v6tosex 0064ff9b000000000000000001020304 size A room=25 ret=0x00000000 len=25 first=5b
+v6tosex 0064ff9b000000000000000001020304 size A room=24 ret=0xc000000d len=25 first=5a
+v6tosex 0064ff9b000000000000000001020304 size A room=0 ret=0xc000000d len=25 first=5a
+v6tosex 0064ff9b000000000000000001020304 size A room=1 ret=0xc000000d len=25 first=5a
+v6tos 00000000000000000000000000000100 A ret_off=5 text="::100" nul_at=5 after=5a
+v6tosex 00000000000000000000000000000100 A scope=0 port=0 ret=0x00000000 len=6 text="::100" nul_at=5 after=5a
+v6tosex 00000000000000000000000000000100 A scope=5 port=0 ret=0x00000000 len=8 text="::100%5" nul_at=7 after=5a
+v6tosex 00000000000000000000000000000100 A scope=0 port=80 ret=0x00000000 len=11 text="[::100]:80" nul_at=10 after=5a
+v6tosex 00000000000000000000000000000100 A scope=5 port=443 ret=0x00000000 len=14 text="[::100%5]:443" nul_at=13 after=5a
+v6tosex 00000000000000000000000000000100 A scope=4294967295 port=65535 ret=0x00000000 len=25 text="[::100%4294967295]:65535" nul_at=24 after=5a
+v6tosex 00000000000000000000000000000100 size A room=14 ret=0x00000000 len=14 first=5b
+v6tosex 00000000000000000000000000000100 size A room=13 ret=0xc000000d len=14 first=5a
+v6tosex 00000000000000000000000000000100 size A room=0 ret=0xc000000d len=14 first=5a
+v6tosex 00000000000000000000000000000100 size A room=1 ret=0xc000000d len=14 first=5a
+v6tos 00000000000000000000fffe01020304 A ret_off=14 text="::fffe:102:304" nul_at=14 after=5a
+v6tosex 00000000000000000000fffe01020304 A scope=0 port=0 ret=0x00000000 len=15 text="::fffe:102:304" nul_at=14 after=5a
+v6tosex 00000000000000000000fffe01020304 A scope=5 port=0 ret=0x00000000 len=17 text="::fffe:102:304%5" nul_at=16 after=5a
+v6tosex 00000000000000000000fffe01020304 A scope=0 port=80 ret=0x00000000 len=20 text="[::fffe:102:304]:80" nul_at=19 after=5a
+v6tosex 00000000000000000000fffe01020304 A scope=5 port=443 ret=0x00000000 len=23 text="[::fffe:102:304%5]:443" nul_at=22 after=5a
+v6tosex 00000000000000000000fffe01020304 A scope=4294967295 port=65535 ret=0x00000000 len=34 text="[::fffe:102:304%4294967295]:65535" nul_at=33 after=5a
+v6tosex 00000000000000000000fffe01020304 size A room=23 ret=0x00000000 len=23 first=5b
+v6tosex 00000000000000000000fffe01020304 size A room=22 ret=0xc000000d len=23 first=5a
+v6tosex 00000000000000000000fffe01020304 size A room=0 ret=0xc000000d len=23 first=5a
+v6tosex 00000000000000000000fffe01020304 size A room=1 ret=0xc000000d len=23 first=5a
+v6tos 00000000000000000001000000000000 A ret_off=9 text="::1:0:0:0" nul_at=9 after=5a
+v6tosex 00000000000000000001000000000000 A scope=0 port=0 ret=0x00000000 len=10 text="::1:0:0:0" nul_at=9 after=5a
+v6tosex 00000000000000000001000000000000 A scope=5 port=0 ret=0x00000000 len=12 text="::1:0:0:0%5" nul_at=11 after=5a
+v6tosex 00000000000000000001000000000000 A scope=0 port=80 ret=0x00000000 len=15 text="[::1:0:0:0]:80" nul_at=14 after=5a
+v6tosex 00000000000000000001000000000000 A scope=5 port=443 ret=0x00000000 len=18 text="[::1:0:0:0%5]:443" nul_at=17 after=5a
+v6tosex 00000000000000000001000000000000 A scope=4294967295 port=65535 ret=0x00000000 len=29 text="[::1:0:0:0%4294967295]:65535" nul_at=28 after=5a
+v6tosex 00000000000000000001000000000000 size A room=18 ret=0x00000000 len=18 first=5b
+v6tosex 00000000000000000001000000000000 size A room=17 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000001000000000000 size A room=0 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000001000000000000 size A room=1 ret=0xc000000d len=18 first=5a
+v6tos 20010db8abcd00120000000000000000 A ret_off=18 text="2001:db8:abcd:12::" nul_at=18 after=5a
+v6tosex 20010db8abcd00120000000000000000 A scope=0 port=0 ret=0x00000000 len=19 text="2001:db8:abcd:12::" nul_at=18 after=5a
+v6tosex 20010db8abcd00120000000000000000 A scope=5 port=0 ret=0x00000000 len=21 text="2001:db8:abcd:12::%5" nul_at=20 after=5a
+v6tosex 20010db8abcd00120000000000000000 A scope=0 port=80 ret=0x00000000 len=24 text="[2001:db8:abcd:12::]:80" nul_at=23 after=5a
+v6tosex 20010db8abcd00120000000000000000 A scope=5 port=443 ret=0x00000000 len=27 text="[2001:db8:abcd:12::%5]:443" nul_at=26 after=5a
+v6tosex 20010db8abcd00120000000000000000 A scope=4294967295 port=65535 ret=0x00000000 len=38 text="[2001:db8:abcd:12::%4294967295]:65535" nul_at=37 after=5a
+v6tosex 20010db8abcd00120000000000000000 size A room=27 ret=0x00000000 len=27 first=5b
+v6tosex 20010db8abcd00120000000000000000 size A room=26 ret=0xc000000d len=27 first=5a
+v6tosex 20010db8abcd00120000000000000000 size A room=0 ret=0xc000000d len=27 first=5a
+v6tosex 20010db8abcd00120000000000000000 size A room=1 ret=0xc000000d len=27 first=5a
+v6tos fe8000000000000000005efe01020304 A ret_off=18 text="fe80::5efe:1.2.3.4" nul_at=18 after=5a
+v6tosex fe8000000000000000005efe01020304 A scope=0 port=0 ret=0x00000000 len=19 text="fe80::5efe:1.2.3.4" nul_at=18 after=5a
+v6tosex fe8000000000000000005efe01020304 A scope=5 port=0 ret=0x00000000 len=21 text="fe80::5efe:1.2.3.4%5" nul_at=20 after=5a
+v6tosex fe8000000000000000005efe01020304 A scope=0 port=80 ret=0x00000000 len=24 text="[fe80::5efe:1.2.3.4]:80" nul_at=23 after=5a
+v6tosex fe8000000000000000005efe01020304 A scope=5 port=443 ret=0x00000000 len=27 text="[fe80::5efe:1.2.3.4%5]:443" nul_at=26 after=5a
+v6tosex fe8000000000000000005efe01020304 A scope=4294967295 port=65535 ret=0x00000000 len=38 text="[fe80::5efe:1.2.3.4%4294967295]:65535" nul_at=37 after=5a
+v6tosex fe8000000000000000005efe01020304 size A room=27 ret=0x00000000 len=27 first=5b
+v6tosex fe8000000000000000005efe01020304 size A room=26 ret=0xc000000d len=27 first=5a
+v6tosex fe8000000000000000005efe01020304 size A room=0 ret=0xc000000d len=27 first=5a
+v6tosex fe8000000000000000005efe01020304 size A room=1 ret=0xc000000d len=27 first=5a
+v6tos fe8000000000000002005efe01020304 A ret_off=22 text="fe80::200:5efe:1.2.3.4" nul_at=22 after=5a
+v6tosex fe8000000000000002005efe01020304 A scope=0 port=0 ret=0x00000000 len=23 text="fe80::200:5efe:1.2.3.4" nul_at=22 after=5a
+v6tosex fe8000000000000002005efe01020304 A scope=5 port=0 ret=0x00000000 len=25 text="fe80::200:5efe:1.2.3.4%5" nul_at=24 after=5a
+v6tosex fe8000000000000002005efe01020304 A scope=0 port=80 ret=0x00000000 len=28 text="[fe80::200:5efe:1.2.3.4]:80" nul_at=27 after=5a
+v6tosex fe8000000000000002005efe01020304 A scope=5 port=443 ret=0x00000000 len=31 text="[fe80::200:5efe:1.2.3.4%5]:443" nul_at=30 after=5a
+v6tosex fe8000000000000002005efe01020304 A scope=4294967295 port=65535 ret=0x00000000 len=42 text="[fe80::200:5efe:1.2.3.4%4294967295]:65535" nul_at=41 after=5a
+v6tosex fe8000000000000002005efe01020304 size A room=31 ret=0x00000000 len=31 first=5b
+v6tosex fe8000000000000002005efe01020304 size A room=30 ret=0xc000000d len=31 first=5a
+v6tosex fe8000000000000002005efe01020304 size A room=0 ret=0xc000000d len=31 first=5a
+v6tosex fe8000000000000002005efe01020304 size A room=1 ret=0xc000000d len=31 first=5a
+v6tos 20010000abcdef01000000000000ffff A ret_off=22 text="2001:0:abcd:ef01::ffff" nul_at=22 after=5a
+v6tosex 20010000abcdef01000000000000ffff A scope=0 port=0 ret=0x00000000 len=23 text="2001:0:abcd:ef01::ffff" nul_at=22 after=5a
+v6tosex 20010000abcdef01000000000000ffff A scope=5 port=0 ret=0x00000000 len=25 text="2001:0:abcd:ef01::ffff%5" nul_at=24 after=5a
+v6tosex 20010000abcdef01000000000000ffff A scope=0 port=80 ret=0x00000000 len=28 text="[2001:0:abcd:ef01::ffff]:80" nul_at=27 after=5a
+v6tosex 20010000abcdef01000000000000ffff A scope=5 port=443 ret=0x00000000 len=31 text="[2001:0:abcd:ef01::ffff%5]:443" nul_at=30 after=5a
+v6tosex 20010000abcdef01000000000000ffff A scope=4294967295 port=65535 ret=0x00000000 len=42 text="[2001:0:abcd:ef01::ffff%4294967295]:65535" nul_at=41 after=5a
+v6tosex 20010000abcdef01000000000000ffff size A room=31 ret=0x00000000 len=31 first=5b
+v6tosex 20010000abcdef01000000000000ffff size A room=30 ret=0xc000000d len=31 first=5a
+v6tosex 20010000abcdef01000000000000ffff size A room=0 ret=0xc000000d len=31 first=5a
+v6tosex 20010000abcdef01000000000000ffff size A room=1 ret=0xc000000d len=31 first=5a
+v6tos 00000000000000000000ffff00000000 A ret_off=10 text="::ffff:0:0" nul_at=10 after=5a
+v6tosex 00000000000000000000ffff00000000 A scope=0 port=0 ret=0x00000000 len=11 text="::ffff:0:0" nul_at=10 after=5a
+v6tosex 00000000000000000000ffff00000000 A scope=5 port=0 ret=0x00000000 len=13 text="::ffff:0:0%5" nul_at=12 after=5a
+v6tosex 00000000000000000000ffff00000000 A scope=0 port=80 ret=0x00000000 len=16 text="[::ffff:0:0]:80" nul_at=15 after=5a
+v6tosex 00000000000000000000ffff00000000 A scope=5 port=443 ret=0x00000000 len=19 text="[::ffff:0:0%5]:443" nul_at=18 after=5a
+v6tosex 00000000000000000000ffff00000000 A scope=4294967295 port=65535 ret=0x00000000 len=30 text="[::ffff:0:0%4294967295]:65535" nul_at=29 after=5a
+v6tosex 00000000000000000000ffff00000000 size A room=19 ret=0x00000000 len=19 first=5b
+v6tosex 00000000000000000000ffff00000000 size A room=18 ret=0xc000000d len=19 first=5a
+v6tosex 00000000000000000000ffff00000000 size A room=0 ret=0xc000000d len=19 first=5a
+v6tosex 00000000000000000000ffff00000000 size A room=1 ret=0xc000000d len=19 first=5a
+v6tos 00000000000000000000000000010000 A ret_off=9 text="::0.1.0.0" nul_at=9 after=5a
+v6tosex 00000000000000000000000000010000 A scope=0 port=0 ret=0x00000000 len=10 text="::0.1.0.0" nul_at=9 after=5a
+v6tosex 00000000000000000000000000010000 A scope=5 port=0 ret=0x00000000 len=12 text="::0.1.0.0%5" nul_at=11 after=5a
+v6tosex 00000000000000000000000000010000 A scope=0 port=80 ret=0x00000000 len=15 text="[::0.1.0.0]:80" nul_at=14 after=5a
+v6tosex 00000000000000000000000000010000 A scope=5 port=443 ret=0x00000000 len=18 text="[::0.1.0.0%5]:443" nul_at=17 after=5a
+v6tosex 00000000000000000000000000010000 A scope=4294967295 port=65535 ret=0x00000000 len=29 text="[::0.1.0.0%4294967295]:65535" nul_at=28 after=5a
+v6tosex 00000000000000000000000000010000 size A room=18 ret=0x00000000 len=18 first=5b
+v6tosex 00000000000000000000000000010000 size A room=17 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000000000000010000 size A room=0 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000000000000010000 size A room=1 ret=0xc000000d len=18 first=5a
+v6tos 00000000000000000000000000000002 A ret_off=3 text="::2" nul_at=3 after=5a
+v6tosex 00000000000000000000000000000002 A scope=0 port=0 ret=0x00000000 len=4 text="::2" nul_at=3 after=5a
+v6tosex 00000000000000000000000000000002 A scope=5 port=0 ret=0x00000000 len=6 text="::2%5" nul_at=5 after=5a
+v6tosex 00000000000000000000000000000002 A scope=0 port=80 ret=0x00000000 len=9 text="[::2]:80" nul_at=8 after=5a
+v6tosex 00000000000000000000000000000002 A scope=5 port=443 ret=0x00000000 len=12 text="[::2%5]:443" nul_at=11 after=5a
+v6tosex 00000000000000000000000000000002 A scope=4294967295 port=65535 ret=0x00000000 len=23 text="[::2%4294967295]:65535" nul_at=22 after=5a
+v6tosex 00000000000000000000000000000002 size A room=12 ret=0x00000000 len=12 first=5b
+v6tosex 00000000000000000000000000000002 size A room=11 ret=0xc000000d len=12 first=5a
+v6tosex 00000000000000000000000000000002 size A room=0 ret=0xc000000d len=12 first=5a
+v6tosex 00000000000000000000000000000002 size A room=1 ret=0xc000000d len=12 first=5a
+v6tos 00000000000000000000000000000102 A ret_off=5 text="::102" nul_at=5 after=5a
+v6tosex 00000000000000000000000000000102 A scope=0 port=0 ret=0x00000000 len=6 text="::102" nul_at=5 after=5a
+v6tosex 00000000000000000000000000000102 A scope=5 port=0 ret=0x00000000 len=8 text="::102%5" nul_at=7 after=5a
+v6tosex 00000000000000000000000000000102 A scope=0 port=80 ret=0x00000000 len=11 text="[::102]:80" nul_at=10 after=5a
+v6tosex 00000000000000000000000000000102 A scope=5 port=443 ret=0x00000000 len=14 text="[::102%5]:443" nul_at=13 after=5a
+v6tosex 00000000000000000000000000000102 A scope=4294967295 port=65535 ret=0x00000000 len=25 text="[::102%4294967295]:65535" nul_at=24 after=5a
+v6tosex 00000000000000000000000000000102 size A room=14 ret=0x00000000 len=14 first=5b
+v6tosex 00000000000000000000000000000102 size A room=13 ret=0xc000000d len=14 first=5a
+v6tosex 00000000000000000000000000000102 size A room=0 ret=0xc000000d len=14 first=5a
+v6tosex 00000000000000000000000000000102 size A room=1 ret=0xc000000d len=14 first=5a
+v6tos 000000000000000000000000ffff0102 A ret_off=13 text="::255.255.1.2" nul_at=13 after=5a
+v6tosex 000000000000000000000000ffff0102 A scope=0 port=0 ret=0x00000000 len=14 text="::255.255.1.2" nul_at=13 after=5a
+v6tosex 000000000000000000000000ffff0102 A scope=5 port=0 ret=0x00000000 len=16 text="::255.255.1.2%5" nul_at=15 after=5a
+v6tosex 000000000000000000000000ffff0102 A scope=0 port=80 ret=0x00000000 len=19 text="[::255.255.1.2]:80" nul_at=18 after=5a
+v6tosex 000000000000000000000000ffff0102 A scope=5 port=443 ret=0x00000000 len=22 text="[::255.255.1.2%5]:443" nul_at=21 after=5a
+v6tosex 000000000000000000000000ffff0102 A scope=4294967295 port=65535 ret=0x00000000 len=33 text="[::255.255.1.2%4294967295]:65535" nul_at=32 after=5a
+v6tosex 000000000000000000000000ffff0102 size A room=22 ret=0x00000000 len=22 first=5b
+v6tosex 000000000000000000000000ffff0102 size A room=21 ret=0xc000000d len=22 first=5a
+v6tosex 000000000000000000000000ffff0102 size A room=0 ret=0xc000000d len=22 first=5a
+v6tosex 000000000000000000000000ffff0102 size A room=1 ret=0xc000000d len=22 first=5a
+v6tos 00000000000000000000ffff00000001 A ret_off=10 text="::ffff:0:1" nul_at=10 after=5a
+v6tosex 00000000000000000000ffff00000001 A scope=0 port=0 ret=0x00000000 len=11 text="::ffff:0:1" nul_at=10 after=5a
+v6tosex 00000000000000000000ffff00000001 A scope=5 port=0 ret=0x00000000 len=13 text="::ffff:0:1%5" nul_at=12 after=5a
+v6tosex 00000000000000000000ffff00000001 A scope=0 port=80 ret=0x00000000 len=16 text="[::ffff:0:1]:80" nul_at=15 after=5a
+v6tosex 00000000000000000000ffff00000001 A scope=5 port=443 ret=0x00000000 len=19 text="[::ffff:0:1%5]:443" nul_at=18 after=5a
+v6tosex 00000000000000000000ffff00000001 A scope=4294967295 port=65535 ret=0x00000000 len=30 text="[::ffff:0:1%4294967295]:65535" nul_at=29 after=5a
+v6tosex 00000000000000000000ffff00000001 size A room=19 ret=0x00000000 len=19 first=5b
+v6tosex 00000000000000000000ffff00000001 size A room=18 ret=0xc000000d len=19 first=5a
+v6tosex 00000000000000000000ffff00000001 size A room=0 ret=0xc000000d len=19 first=5a
+v6tosex 00000000000000000000ffff00000001 size A room=1 ret=0xc000000d len=19 first=5a
+v6tos ff020000000000000000000000000001 A ret_off=7 text="ff02::1" nul_at=7 after=5a
+v6tosex ff020000000000000000000000000001 A scope=0 port=0 ret=0x00000000 len=8 text="ff02::1" nul_at=7 after=5a
+v6tosex ff020000000000000000000000000001 A scope=5 port=0 ret=0x00000000 len=10 text="ff02::1%5" nul_at=9 after=5a
+v6tosex ff020000000000000000000000000001 A scope=0 port=80 ret=0x00000000 len=13 text="[ff02::1]:80" nul_at=12 after=5a
+v6tosex ff020000000000000000000000000001 A scope=5 port=443 ret=0x00000000 len=16 text="[ff02::1%5]:443" nul_at=15 after=5a
+v6tosex ff020000000000000000000000000001 A scope=4294967295 port=65535 ret=0x00000000 len=27 text="[ff02::1%4294967295]:65535" nul_at=26 after=5a
+v6tosex ff020000000000000000000000000001 size A room=16 ret=0x00000000 len=16 first=5b
+v6tosex ff020000000000000000000000000001 size A room=15 ret=0xc000000d len=16 first=5a
+v6tosex ff020000000000000000000000000001 size A room=0 ret=0xc000000d len=16 first=5a
+v6tosex ff020000000000000000000000000001 size A room=1 ret=0xc000000d len=16 first=5a
+v6tos 00000000000000010000000000000000 A ret_off=9 text="0:0:0:1::" nul_at=9 after=5a
+v6tosex 00000000000000010000000000000000 A scope=0 port=0 ret=0x00000000 len=10 text="0:0:0:1::" nul_at=9 after=5a
+v6tosex 00000000000000010000000000000000 A scope=5 port=0 ret=0x00000000 len=12 text="0:0:0:1::%5" nul_at=11 after=5a
+v6tosex 00000000000000010000000000000000 A scope=0 port=80 ret=0x00000000 len=15 text="[0:0:0:1::]:80" nul_at=14 after=5a
+v6tosex 00000000000000010000000000000000 A scope=5 port=443 ret=0x00000000 len=18 text="[0:0:0:1::%5]:443" nul_at=17 after=5a
+v6tosex 00000000000000010000000000000000 A scope=4294967295 port=65535 ret=0x00000000 len=29 text="[0:0:0:1::%4294967295]:65535" nul_at=28 after=5a
+v6tosex 00000000000000010000000000000000 size A room=18 ret=0x00000000 len=18 first=5b
+v6tosex 00000000000000010000000000000000 size A room=17 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000010000000000000000 size A room=0 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000010000000000000000 size A room=1 ret=0xc000000d len=18 first=5a
+v6tos 0001000000000000000000000000ffff A ret_off=7 text="1::ffff" nul_at=7 after=5a
+v6tosex 0001000000000000000000000000ffff A scope=0 port=0 ret=0x00000000 len=8 text="1::ffff" nul_at=7 after=5a
+v6tosex 0001000000000000000000000000ffff A scope=5 port=0 ret=0x00000000 len=10 text="1::ffff%5" nul_at=9 after=5a
+v6tosex 0001000000000000000000000000ffff A scope=0 port=80 ret=0x00000000 len=13 text="[1::ffff]:80" nul_at=12 after=5a
+v6tosex 0001000000000000000000000000ffff A scope=5 port=443 ret=0x00000000 len=16 text="[1::ffff%5]:443" nul_at=15 after=5a
+v6tosex 0001000000000000000000000000ffff A scope=4294967295 port=65535 ret=0x00000000 len=27 text="[1::ffff%4294967295]:65535" nul_at=26 after=5a
+v6tosex 0001000000000000000000000000ffff size A room=16 ret=0x00000000 len=16 first=5b
+v6tosex 0001000000000000000000000000ffff size A room=15 ret=0xc000000d len=16 first=5a
+v6tosex 0001000000000000000000000000ffff size A room=0 ret=0xc000000d len=16 first=5a
+v6tosex 0001000000000000000000000000ffff size A room=1 ret=0xc000000d len=16 first=5a
+v6tos 00000000000000000000000100000000 A ret_off=7 text="::1:0:0" nul_at=7 after=5a
+v6tosex 00000000000000000000000100000000 A scope=0 port=0 ret=0x00000000 len=8 text="::1:0:0" nul_at=7 after=5a
+v6tosex 00000000000000000000000100000000 A scope=5 port=0 ret=0x00000000 len=10 text="::1:0:0%5" nul_at=9 after=5a
+v6tosex 00000000000000000000000100000000 A scope=0 port=80 ret=0x00000000 len=13 text="[::1:0:0]:80" nul_at=12 after=5a
+v6tosex 00000000000000000000000100000000 A scope=5 port=443 ret=0x00000000 len=16 text="[::1:0:0%5]:443" nul_at=15 after=5a
+v6tosex 00000000000000000000000100000000 A scope=4294967295 port=65535 ret=0x00000000 len=27 text="[::1:0:0%4294967295]:65535" nul_at=26 after=5a
+v6tosex 00000000000000000000000100000000 size A room=16 ret=0x00000000 len=16 first=5b
+v6tosex 00000000000000000000000100000000 size A room=15 ret=0xc000000d len=16 first=5a
+v6tosex 00000000000000000000000100000000 size A room=0 ret=0xc000000d len=16 first=5a
+v6tosex 00000000000000000000000100000000 size A room=1 ret=0xc000000d len=16 first=5a
+v6tos 0000000000000000000000000000ffff A ret_off=6 text="::ffff" nul_at=6 after=5a
+v6tosex 0000000000000000000000000000ffff A scope=0 port=0 ret=0x00000000 len=7 text="::ffff" nul_at=6 after=5a
+v6tosex 0000000000000000000000000000ffff A scope=5 port=0 ret=0x00000000 len=9 text="::ffff%5" nul_at=8 after=5a
+v6tosex 0000000000000000000000000000ffff A scope=0 port=80 ret=0x00000000 len=12 text="[::ffff]:80" nul_at=11 after=5a
+v6tosex 0000000000000000000000000000ffff A scope=5 port=443 ret=0x00000000 len=15 text="[::ffff%5]:443" nul_at=14 after=5a
+v6tosex 0000000000000000000000000000ffff A scope=4294967295 port=65535 ret=0x00000000 len=26 text="[::ffff%4294967295]:65535" nul_at=25 after=5a
+v6tosex 0000000000000000000000000000ffff size A room=15 ret=0x00000000 len=15 first=5b
+v6tosex 0000000000000000000000000000ffff size A room=14 ret=0xc000000d len=15 first=5a
+v6tosex 0000000000000000000000000000ffff size A room=0 ret=0xc000000d len=15 first=5a
+v6tosex 0000000000000000000000000000ffff size A room=1 ret=0xc000000d len=15 first=5a
+v6tos 0000000000000000000000010000ffff A ret_off=10 text="::1:0:ffff" nul_at=10 after=5a
+v6tosex 0000000000000000000000010000ffff A scope=0 port=0 ret=0x00000000 len=11 text="::1:0:ffff" nul_at=10 after=5a
+v6tosex 0000000000000000000000010000ffff A scope=5 port=0 ret=0x00000000 len=13 text="::1:0:ffff%5" nul_at=12 after=5a
+v6tosex 0000000000000000000000010000ffff A scope=0 port=80 ret=0x00000000 len=16 text="[::1:0:ffff]:80" nul_at=15 after=5a
+v6tosex 0000000000000000000000010000ffff A scope=5 port=443 ret=0x00000000 len=19 text="[::1:0:ffff%5]:443" nul_at=18 after=5a
+v6tosex 0000000000000000000000010000ffff A scope=4294967295 port=65535 ret=0x00000000 len=30 text="[::1:0:ffff%4294967295]:65535" nul_at=29 after=5a
+v6tosex 0000000000000000000000010000ffff size A room=19 ret=0x00000000 len=19 first=5b
+v6tosex 0000000000000000000000010000ffff size A room=18 ret=0xc000000d len=19 first=5a
+v6tosex 0000000000000000000000010000ffff size A room=0 ret=0xc000000d len=19 first=5a
+v6tosex 0000000000000000000000010000ffff size A room=1 ret=0xc000000d len=19 first=5a
+v6tos 00010000000000020000000000000003 A ret_off=10 text="1:0:0:2::3" nul_at=10 after=5a
+v6tosex 00010000000000020000000000000003 A scope=0 port=0 ret=0x00000000 len=11 text="1:0:0:2::3" nul_at=10 after=5a
+v6tosex 00010000000000020000000000000003 A scope=5 port=0 ret=0x00000000 len=13 text="1:0:0:2::3%5" nul_at=12 after=5a
+v6tosex 00010000000000020000000000000003 A scope=0 port=80 ret=0x00000000 len=16 text="[1:0:0:2::3]:80" nul_at=15 after=5a
+v6tosex 00010000000000020000000000000003 A scope=5 port=443 ret=0x00000000 len=19 text="[1:0:0:2::3%5]:443" nul_at=18 after=5a
+v6tosex 00010000000000020000000000000003 A scope=4294967295 port=65535 ret=0x00000000 len=30 text="[1:0:0:2::3%4294967295]:65535" nul_at=29 after=5a
+v6tosex 00010000000000020000000000000003 size A room=19 ret=0x00000000 len=19 first=5b
+v6tosex 00010000000000020000000000000003 size A room=18 ret=0xc000000d len=19 first=5a
+v6tosex 00010000000000020000000000000003 size A room=0 ret=0xc000000d len=19 first=5a
+v6tosex 00010000000000020000000000000003 size A room=1 ret=0xc000000d len=19 first=5a
+v6tos 00000001000000000000000000000000 A ret_off=5 text="0:1::" nul_at=5 after=5a
+v6tosex 00000001000000000000000000000000 A scope=0 port=0 ret=0x00000000 len=6 text="0:1::" nul_at=5 after=5a
+v6tosex 00000001000000000000000000000000 A scope=5 port=0 ret=0x00000000 len=8 text="0:1::%5" nul_at=7 after=5a
+v6tosex 00000001000000000000000000000000 A scope=0 port=80 ret=0x00000000 len=11 text="[0:1::]:80" nul_at=10 after=5a
+v6tosex 00000001000000000000000000000000 A scope=5 port=443 ret=0x00000000 len=14 text="[0:1::%5]:443" nul_at=13 after=5a
+v6tosex 00000001000000000000000000000000 A scope=4294967295 port=65535 ret=0x00000000 len=25 text="[0:1::%4294967295]:65535" nul_at=24 after=5a
+v6tosex 00000001000000000000000000000000 size A room=14 ret=0x00000000 len=14 first=5b
+v6tosex 00000001000000000000000000000000 size A room=13 ret=0xc000000d len=14 first=5a
+v6tosex 00000001000000000000000000000000 size A room=0 ret=0xc000000d len=14 first=5a
+v6tosex 00000001000000000000000000000000 size A room=1 ret=0xc000000d len=14 first=5a
+v6tos 0000000000000000ffff000000000001 A ret_off=12 text="::ffff:0:0:1" nul_at=12 after=5a
+v6tosex 0000000000000000ffff000000000001 A scope=0 port=0 ret=0x00000000 len=13 text="::ffff:0:0:1" nul_at=12 after=5a
+v6tosex 0000000000000000ffff000000000001 A scope=5 port=0 ret=0x00000000 len=15 text="::ffff:0:0:1%5" nul_at=14 after=5a
+v6tosex 0000000000000000ffff000000000001 A scope=0 port=80 ret=0x00000000 len=18 text="[::ffff:0:0:1]:80" nul_at=17 after=5a
+v6tosex 0000000000000000ffff000000000001 A scope=5 port=443 ret=0x00000000 len=21 text="[::ffff:0:0:1%5]:443" nul_at=20 after=5a
+v6tosex 0000000000000000ffff000000000001 A scope=4294967295 port=65535 ret=0x00000000 len=32 text="[::ffff:0:0:1%4294967295]:65535" nul_at=31 after=5a
+v6tosex 0000000000000000ffff000000000001 size A room=21 ret=0x00000000 len=21 first=5b
+v6tosex 0000000000000000ffff000000000001 size A room=20 ret=0xc000000d len=21 first=5a
+v6tosex 0000000000000000ffff000000000001 size A room=0 ret=0xc000000d len=21 first=5a
+v6tosex 0000000000000000ffff000000000001 size A room=1 ret=0xc000000d len=21 first=5a
+v6tos fe8000000000000000005efe00000001 A ret_off=18 text="fe80::5efe:0.0.0.1" nul_at=18 after=5a
+v6tosex fe8000000000000000005efe00000001 A scope=0 port=0 ret=0x00000000 len=19 text="fe80::5efe:0.0.0.1" nul_at=18 after=5a
+v6tosex fe8000000000000000005efe00000001 A scope=5 port=0 ret=0x00000000 len=21 text="fe80::5efe:0.0.0.1%5" nul_at=20 after=5a
+v6tosex fe8000000000000000005efe00000001 A scope=0 port=80 ret=0x00000000 len=24 text="[fe80::5efe:0.0.0.1]:80" nul_at=23 after=5a
+v6tosex fe8000000000000000005efe00000001 A scope=5 port=443 ret=0x00000000 len=27 text="[fe80::5efe:0.0.0.1%5]:443" nul_at=26 after=5a
+v6tosex fe8000000000000000005efe00000001 A scope=4294967295 port=65535 ret=0x00000000 len=38 text="[fe80::5efe:0.0.0.1%4294967295]:65535" nul_at=37 after=5a
+v6tosex fe8000000000000000005efe00000001 size A room=27 ret=0x00000000 len=27 first=5b
+v6tosex fe8000000000000000005efe00000001 size A room=26 ret=0xc000000d len=27 first=5a
+v6tosex fe8000000000000000005efe00000001 size A room=0 ret=0xc000000d len=27 first=5a
+v6tosex fe8000000000000000005efe00000001 size A room=1 ret=0xc000000d len=27 first=5a
+v6tos 20010db80000000000005efe01020304 A ret_off=22 text="2001:db8::5efe:1.2.3.4" nul_at=22 after=5a
+v6tosex 20010db80000000000005efe01020304 A scope=0 port=0 ret=0x00000000 len=23 text="2001:db8::5efe:1.2.3.4" nul_at=22 after=5a
+v6tosex 20010db80000000000005efe01020304 A scope=5 port=0 ret=0x00000000 len=25 text="2001:db8::5efe:1.2.3.4%5" nul_at=24 after=5a
+v6tosex 20010db80000000000005efe01020304 A scope=0 port=80 ret=0x00000000 len=28 text="[2001:db8::5efe:1.2.3.4]:80" nul_at=27 after=5a
+v6tosex 20010db80000000000005efe01020304 A scope=5 port=443 ret=0x00000000 len=31 text="[2001:db8::5efe:1.2.3.4%5]:443" nul_at=30 after=5a
+v6tosex 20010db80000000000005efe01020304 A scope=4294967295 port=65535 ret=0x00000000 len=42 text="[2001:db8::5efe:1.2.3.4%4294967295]:65535" nul_at=41 after=5a
+v6tosex 20010db80000000000005efe01020304 size A room=31 ret=0x00000000 len=31 first=5b
+v6tosex 20010db80000000000005efe01020304 size A room=30 ret=0xc000000d len=31 first=5a
+v6tosex 20010db80000000000005efe01020304 size A room=0 ret=0xc000000d len=31 first=5a
+v6tosex 20010db80000000000005efe01020304 size A room=1 ret=0xc000000d len=31 first=5a
+v6tos fe8000000000000001005efe01020304 A ret_off=22 text="fe80::100:5efe:102:304" nul_at=22 after=5a
+v6tosex fe8000000000000001005efe01020304 A scope=0 port=0 ret=0x00000000 len=23 text="fe80::100:5efe:102:304" nul_at=22 after=5a
+v6tosex fe8000000000000001005efe01020304 A scope=5 port=0 ret=0x00000000 len=25 text="fe80::100:5efe:102:304%5" nul_at=24 after=5a
+v6tosex fe8000000000000001005efe01020304 A scope=0 port=80 ret=0x00000000 len=28 text="[fe80::100:5efe:102:304]:80" nul_at=27 after=5a
+v6tosex fe8000000000000001005efe01020304 A scope=5 port=443 ret=0x00000000 len=31 text="[fe80::100:5efe:102:304%5]:443" nul_at=30 after=5a
+v6tosex fe8000000000000001005efe01020304 A scope=4294967295 port=65535 ret=0x00000000 len=42 text="[fe80::100:5efe:102:304%4294967295]:65535" nul_at=41 after=5a
+v6tosex fe8000000000000001005efe01020304 size A room=31 ret=0x00000000 len=31 first=5b
+v6tosex fe8000000000000001005efe01020304 size A room=30 ret=0xc000000d len=31 first=5a
+v6tosex fe8000000000000001005efe01020304 size A room=0 ret=0xc000000d len=31 first=5a
+v6tosex fe8000000000000001005efe01020304 size A room=1 ret=0xc000000d len=31 first=5a
+v6tos fe8000000000000003005efe01020304 A ret_off=22 text="fe80::300:5efe:102:304" nul_at=22 after=5a
+v6tosex fe8000000000000003005efe01020304 A scope=0 port=0 ret=0x00000000 len=23 text="fe80::300:5efe:102:304" nul_at=22 after=5a
+v6tosex fe8000000000000003005efe01020304 A scope=5 port=0 ret=0x00000000 len=25 text="fe80::300:5efe:102:304%5" nul_at=24 after=5a
+v6tosex fe8000000000000003005efe01020304 A scope=0 port=80 ret=0x00000000 len=28 text="[fe80::300:5efe:102:304]:80" nul_at=27 after=5a
+v6tosex fe8000000000000003005efe01020304 A scope=5 port=443 ret=0x00000000 len=31 text="[fe80::300:5efe:102:304%5]:443" nul_at=30 after=5a
+v6tosex fe8000000000000003005efe01020304 A scope=4294967295 port=65535 ret=0x00000000 len=42 text="[fe80::300:5efe:102:304%4294967295]:65535" nul_at=41 after=5a
+v6tosex fe8000000000000003005efe01020304 size A room=31 ret=0x00000000 len=31 first=5b
+v6tosex fe8000000000000003005efe01020304 size A room=30 ret=0xc000000d len=31 first=5a
+v6tosex fe8000000000000003005efe01020304 size A room=0 ret=0xc000000d len=31 first=5a
+v6tosex fe8000000000000003005efe01020304 size A room=1 ret=0xc000000d len=31 first=5a
+v6tos 00000000000000000000ffff00010002 A ret_off=14 text="::ffff:0.1.0.2" nul_at=14 after=5a
+v6tosex 00000000000000000000ffff00010002 A scope=0 port=0 ret=0x00000000 len=15 text="::ffff:0.1.0.2" nul_at=14 after=5a
+v6tosex 00000000000000000000ffff00010002 A scope=5 port=0 ret=0x00000000 len=17 text="::ffff:0.1.0.2%5" nul_at=16 after=5a
+v6tosex 00000000000000000000ffff00010002 A scope=0 port=80 ret=0x00000000 len=20 text="[::ffff:0.1.0.2]:80" nul_at=19 after=5a
+v6tosex 00000000000000000000ffff00010002 A scope=5 port=443 ret=0x00000000 len=23 text="[::ffff:0.1.0.2%5]:443" nul_at=22 after=5a
+v6tosex 00000000000000000000ffff00010002 A scope=4294967295 port=65535 ret=0x00000000 len=34 text="[::ffff:0.1.0.2%4294967295]:65535" nul_at=33 after=5a
+v6tosex 00000000000000000000ffff00010002 size A room=23 ret=0x00000000 len=23 first=5b
+v6tosex 00000000000000000000ffff00010002 size A room=22 ret=0xc000000d len=23 first=5a
+v6tosex 00000000000000000000ffff00010002 size A room=0 ret=0xc000000d len=23 first=5a
+v6tosex 00000000000000000000ffff00010002 size A room=1 ret=0xc000000d len=23 first=5a
+v6tos 00010000000000000000ffff01020304 A ret_off=15 text="1::ffff:102:304" nul_at=15 after=5a
+v6tosex 00010000000000000000ffff01020304 A scope=0 port=0 ret=0x00000000 len=16 text="1::ffff:102:304" nul_at=15 after=5a
+v6tosex 00010000000000000000ffff01020304 A scope=5 port=0 ret=0x00000000 len=18 text="1::ffff:102:304%5" nul_at=17 after=5a
+v6tosex 00010000000000000000ffff01020304 A scope=0 port=80 ret=0x00000000 len=21 text="[1::ffff:102:304]:80" nul_at=20 after=5a
+v6tosex 00010000000000000000ffff01020304 A scope=5 port=443 ret=0x00000000 len=24 text="[1::ffff:102:304%5]:443" nul_at=23 after=5a
+v6tosex 00010000000000000000ffff01020304 A scope=4294967295 port=65535 ret=0x00000000 len=35 text="[1::ffff:102:304%4294967295]:65535" nul_at=34 after=5a
+v6tosex 00010000000000000000ffff01020304 size A room=24 ret=0x00000000 len=24 first=5b
+v6tosex 00010000000000000000ffff01020304 size A room=23 ret=0xc000000d len=24 first=5a
+v6tosex 00010000000000000000ffff01020304 size A room=0 ret=0xc000000d len=24 first=5a
+v6tosex 00010000000000000000ffff01020304 size A room=1 ret=0xc000000d len=24 first=5a
+v6tos 000000000000000000005efe01020304 A ret_off=14 text="::5efe:1.2.3.4" nul_at=14 after=5a
+v6tosex 000000000000000000005efe01020304 A scope=0 port=0 ret=0x00000000 len=15 text="::5efe:1.2.3.4" nul_at=14 after=5a
+v6tosex 000000000000000000005efe01020304 A scope=5 port=0 ret=0x00000000 len=17 text="::5efe:1.2.3.4%5" nul_at=16 after=5a
+v6tosex 000000000000000000005efe01020304 A scope=0 port=80 ret=0x00000000 len=20 text="[::5efe:1.2.3.4]:80" nul_at=19 after=5a
+v6tosex 000000000000000000005efe01020304 A scope=5 port=443 ret=0x00000000 len=23 text="[::5efe:1.2.3.4%5]:443" nul_at=22 after=5a
+v6tosex 000000000000000000005efe01020304 A scope=4294967295 port=65535 ret=0x00000000 len=34 text="[::5efe:1.2.3.4%4294967295]:65535" nul_at=33 after=5a
+v6tosex 000000000000000000005efe01020304 size A room=23 ret=0x00000000 len=23 first=5b
+v6tosex 000000000000000000005efe01020304 size A room=22 ret=0xc000000d len=23 first=5a
+v6tosex 000000000000000000005efe01020304 size A room=0 ret=0xc000000d len=23 first=5a
+v6tosex 000000000000000000005efe01020304 size A room=1 ret=0xc000000d len=23 first=5a
+v6tos 0000000000000000ffff000000010000 A ret_off=16 text="::ffff:0:0.1.0.0" nul_at=16 after=5a
+v6tosex 0000000000000000ffff000000010000 A scope=0 port=0 ret=0x00000000 len=17 text="::ffff:0:0.1.0.0" nul_at=16 after=5a
+v6tosex 0000000000000000ffff000000010000 A scope=5 port=0 ret=0x00000000 len=19 text="::ffff:0:0.1.0.0%5" nul_at=18 after=5a
+v6tosex 0000000000000000ffff000000010000 A scope=0 port=80 ret=0x00000000 len=22 text="[::ffff:0:0.1.0.0]:80" nul_at=21 after=5a
+v6tosex 0000000000000000ffff000000010000 A scope=5 port=443 ret=0x00000000 len=25 text="[::ffff:0:0.1.0.0%5]:443" nul_at=24 after=5a
+v6tosex 0000000000000000ffff000000010000 A scope=4294967295 port=65535 ret=0x00000000 len=36 text="[::ffff:0:0.1.0.0%4294967295]:65535" nul_at=35 after=5a
+v6tosex 0000000000000000ffff000000010000 size A room=25 ret=0x00000000 len=25 first=5b
+v6tosex 0000000000000000ffff000000010000 size A room=24 ret=0xc000000d len=25 first=5a
+v6tosex 0000000000000000ffff000000010000 size A room=0 ret=0xc000000d len=25 first=5a
+v6tosex 0000000000000000ffff000000010000 size A room=1 ret=0xc000000d len=25 first=5a
+v6tos 0000000000000000ffff0000ffffffff A ret_off=24 text="::ffff:0:255.255.255.255" nul_at=24 after=5a
+v6tosex 0000000000000000ffff0000ffffffff A scope=0 port=0 ret=0x00000000 len=25 text="::ffff:0:255.255.255.255" nul_at=24 after=5a
+v6tosex 0000000000000000ffff0000ffffffff A scope=5 port=0 ret=0x00000000 len=27 text="::ffff:0:255.255.255.255%5" nul_at=26 after=5a
+v6tosex 0000000000000000ffff0000ffffffff A scope=0 port=80 ret=0x00000000 len=30 text="[::ffff:0:255.255.255.255]:80" nul_at=29 after=5a
+v6tosex 0000000000000000ffff0000ffffffff A scope=5 port=443 ret=0x00000000 len=33 text="[::ffff:0:255.255.255.255%5]:443" nul_at=32 after=5a
+v6tosex 0000000000000000ffff0000ffffffff A scope=4294967295 port=65535 ret=0x00000000 len=44 text="[::ffff:0:255.255.255.255%4294967295]:65535" nul_at=43 after=5a
+v6tosex 0000000000000000ffff0000ffffffff size A room=33 ret=0x00000000 len=33 first=5b
+v6tosex 0000000000000000ffff0000ffffffff size A room=32 ret=0xc000000d len=33 first=5a
+v6tosex 0000000000000000ffff0000ffffffff size A room=0 ret=0xc000000d len=33 first=5a
+v6tosex 0000000000000000ffff0000ffffffff size A room=1 ret=0xc000000d len=33 first=5a
+v6tos fe8000000000000000005efe00010000 A ret_off=18 text="fe80::5efe:0.1.0.0" nul_at=18 after=5a
+v6tosex fe8000000000000000005efe00010000 A scope=0 port=0 ret=0x00000000 len=19 text="fe80::5efe:0.1.0.0" nul_at=18 after=5a
+v6tosex fe8000000000000000005efe00010000 A scope=5 port=0 ret=0x00000000 len=21 text="fe80::5efe:0.1.0.0%5" nul_at=20 after=5a
+v6tosex fe8000000000000000005efe00010000 A scope=0 port=80 ret=0x00000000 len=24 text="[fe80::5efe:0.1.0.0]:80" nul_at=23 after=5a
+v6tosex fe8000000000000000005efe00010000 A scope=5 port=443 ret=0x00000000 len=27 text="[fe80::5efe:0.1.0.0%5]:443" nul_at=26 after=5a
+v6tosex fe8000000000000000005efe00010000 A scope=4294967295 port=65535 ret=0x00000000 len=38 text="[fe80::5efe:0.1.0.0%4294967295]:65535" nul_at=37 after=5a
+v6tosex fe8000000000000000005efe00010000 size A room=27 ret=0x00000000 len=27 first=5b
+v6tosex fe8000000000000000005efe00010000 size A room=26 ret=0xc000000d len=27 first=5a
+v6tosex fe8000000000000000005efe00010000 size A room=0 ret=0xc000000d len=27 first=5a
+v6tosex fe8000000000000000005efe00010000 size A room=1 ret=0xc000000d len=27 first=5a
+v6tos 00000000000000000000000000010002 A ret_off=9 text="::0.1.0.2" nul_at=9 after=5a
+v6tosex 00000000000000000000000000010002 A scope=0 port=0 ret=0x00000000 len=10 text="::0.1.0.2" nul_at=9 after=5a
+v6tosex 00000000000000000000000000010002 A scope=5 port=0 ret=0x00000000 len=12 text="::0.1.0.2%5" nul_at=11 after=5a
+v6tosex 00000000000000000000000000010002 A scope=0 port=80 ret=0x00000000 len=15 text="[::0.1.0.2]:80" nul_at=14 after=5a
+v6tosex 00000000000000000000000000010002 A scope=5 port=443 ret=0x00000000 len=18 text="[::0.1.0.2%5]:443" nul_at=17 after=5a
+v6tosex 00000000000000000000000000010002 A scope=4294967295 port=65535 ret=0x00000000 len=29 text="[::0.1.0.2%4294967295]:65535" nul_at=28 after=5a
+v6tosex 00000000000000000000000000010002 size A room=18 ret=0x00000000 len=18 first=5b
+v6tosex 00000000000000000000000000010002 size A room=17 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000000000000010002 size A room=0 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000000000000010002 size A room=1 ret=0xc000000d len=18 first=5a
+v6tos 00000000000000000000000000000000 A ret_off=2 text="::" nul_at=2 after=5a
+v6tosex 00000000000000000000000000000000 A scope=0 port=0 ret=0x00000000 len=3 text="::" nul_at=2 after=5a
+v6tosex 00000000000000000000000000000000 A scope=5 port=0 ret=0x00000000 len=5 text="::%5" nul_at=4 after=5a
+v6tosex 00000000000000000000000000000000 A scope=0 port=80 ret=0x00000000 len=8 text="[::]:80" nul_at=7 after=5a
+v6tosex 00000000000000000000000000000000 A scope=5 port=443 ret=0x00000000 len=11 text="[::%5]:443" nul_at=10 after=5a
+v6tosex 00000000000000000000000000000000 A scope=4294967295 port=65535 ret=0x00000000 len=22 text="[::%4294967295]:65535" nul_at=21 after=5a
+v6tosex 00000000000000000000000000000000 size A room=11 ret=0x00000000 len=11 first=5b
+v6tosex 00000000000000000000000000000000 size A room=10 ret=0xc000000d len=11 first=5a
+v6tosex 00000000000000000000000000000000 size A room=0 ret=0xc000000d len=11 first=5a
+v6tosex 00000000000000000000000000000000 size A room=1 ret=0xc000000d len=11 first=5a
+v6tos 00000000000000000001000000000001 A ret_off=9 text="::1:0:0:1" nul_at=9 after=5a
+v6tosex 00000000000000000001000000000001 A scope=0 port=0 ret=0x00000000 len=10 text="::1:0:0:1" nul_at=9 after=5a
+v6tosex 00000000000000000001000000000001 A scope=5 port=0 ret=0x00000000 len=12 text="::1:0:0:1%5" nul_at=11 after=5a
+v6tosex 00000000000000000001000000000001 A scope=0 port=80 ret=0x00000000 len=15 text="[::1:0:0:1]:80" nul_at=14 after=5a
+v6tosex 00000000000000000001000000000001 A scope=5 port=443 ret=0x00000000 len=18 text="[::1:0:0:1%5]:443" nul_at=17 after=5a
+v6tosex 00000000000000000001000000000001 A scope=4294967295 port=65535 ret=0x00000000 len=29 text="[::1:0:0:1%4294967295]:65535" nul_at=28 after=5a
+v6tosex 00000000000000000001000000000001 size A room=18 ret=0x00000000 len=18 first=5b
+v6tosex 00000000000000000001000000000001 size A room=17 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000001000000000001 size A room=0 ret=0xc000000d len=18 first=5a
+v6tosex 00000000000000000001000000000001 size A room=1 ret=0xc000000d len=18 first=5a
+v6tosex null_addr ret=0xc000000d len=80
+v6tosex null_buf ret=0xc000000d len=80
+v6tosex null_len ret=0xc000000d
+v4from "1.2.3.4" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4" strict=0 A ret=0x00000000 addr=01020304 port=0000
+v4from "1.2.3.4" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4" strict=1 A ret=0x00000000 addr=01020304 port=0000
+v4from "1.2.3.4:80" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:80" strict=0 A ret=0x00000000 addr=01020304 port=5000
+v4from "1.2.3.4:80" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:80" strict=1 A ret=0x00000000 addr=01020304 port=5000
+v4from "1.2.3" strict=0 A ret=0x00000000 term=5 addr=01020003
+v4fromex "1.2.3" strict=0 A ret=0x00000000 addr=01020003 port=0000
+v4from "1.2.3" strict=1 A ret=0xc000000d term=5 addr=cccccccc
+v4fromex "1.2.3" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2" strict=0 A ret=0x00000000 term=3 addr=01000002
+v4fromex "1.2" strict=0 A ret=0x00000000 addr=01000002 port=0000
+v4from "1.2" strict=1 A ret=0xc000000d term=3 addr=cccccccc
+v4fromex "1.2" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1" strict=0 A ret=0x00000000 term=1 addr=00000001
+v4fromex "1" strict=0 A ret=0x00000000 addr=00000001 port=0000
+v4from "1" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "1" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x7f.1" strict=0 A ret=0x00000000 term=6 addr=7f000001
+v4fromex "0x7f.1" strict=0 A ret=0x00000000 addr=7f000001 port=0000
+v4from "0x7f.1" strict=1 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0x7f.1" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "010.0.0.1" strict=0 A ret=0x00000000 term=9 addr=08000001
+v4fromex "010.0.0.1" strict=0 A ret=0x00000000 addr=08000001 port=0000
+v4from "010.0.0.1" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "010.0.0.1" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0177.0.0.1" strict=0 A ret=0x00000000 term=10 addr=7f000001
+v4fromex "0177.0.0.1" strict=0 A ret=0x00000000 addr=7f000001 port=0000
+v4from "0177.0.0.1" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "0177.0.0.1" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "256.1.1.1" strict=0 A ret=0xc000000d term=9 addr=cccccccc
+v4fromex "256.1.1.1" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "256.1.1.1" strict=1 A ret=0xc000000d term=9 addr=cccccccc
+v4fromex "256.1.1.1" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4.5" strict=0 A ret=0xc000000d term=7 addr=cccccccc
+v4fromex "1.2.3.4.5" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4.5" strict=1 A ret=0xc000000d term=7 addr=cccccccc
+v4fromex "1.2.3.4.5" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3." strict=0 A ret=0xc000000d term=6 addr=cccccccc
+v4fromex "1.2.3." strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3." strict=1 A ret=0xc000000d term=6 addr=cccccccc
+v4fromex "1.2.3." strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from " 1.2.3.4" strict=0 A ret=0xc000000d term=0 addr=cccccccc
+v4fromex " 1.2.3.4" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from " 1.2.3.4" strict=1 A ret=0xc000000d term=0 addr=cccccccc
+v4fromex " 1.2.3.4" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4 " strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4 " strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4 " strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4 " strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "" strict=0 A ret=0xc000000d term=0 addr=cccccccc
+v4fromex "" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "" strict=1 A ret=0xc000000d term=0 addr=cccccccc
+v4fromex "" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "4294967295" strict=0 A ret=0x00000000 term=10 addr=ffffffff
+v4fromex "4294967295" strict=0 A ret=0x00000000 addr=ffffffff port=0000
+v4from "4294967295" strict=1 A ret=0xc000000d term=10 addr=cccccccc
+v4fromex "4294967295" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "4294967296" strict=0 A ret=0xc000000d term=9 addr=cccccccc
+v4fromex "4294967296" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "4294967296" strict=1 A ret=0xc000000d term=9 addr=cccccccc
+v4fromex "4294967296" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x100.1" strict=0 A ret=0xc000000d term=7 addr=cccccccc
+v4fromex "0x100.1" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x100.1" strict=1 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0x100.1" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1..2.3" strict=0 A ret=0xc000000d term=3 addr=cccccccc
+v4fromex "1..2.3" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1..2.3" strict=1 A ret=0xc000000d term=3 addr=cccccccc
+v4fromex "1..2.3" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.04" strict=0 A ret=0x00000000 term=8 addr=01020304
+v4fromex "1.2.3.04" strict=0 A ret=0x00000000 addr=01020304 port=0000
+v4from "1.2.3.04" strict=1 A ret=0xc000000d term=7 addr=cccccccc
+v4fromex "1.2.3.04" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.09" strict=0 A ret=0xc000000d term=7 addr=cccccccc
+v4fromex "1.2.3.09" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.09" strict=1 A ret=0xc000000d term=7 addr=cccccccc
+v4fromex "1.2.3.09" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x" strict=0 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0x" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x" strict=1 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0x" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "abc" strict=0 A ret=0xc000000d term=0 addr=cccccccc
+v4fromex "abc" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "abc" strict=1 A ret=0xc000000d term=0 addr=cccccccc
+v4fromex "abc" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4/24" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4/24" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4/24" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4/24" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:0" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:0" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:65535" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:65535" strict=0 A ret=0x00000000 addr=01020304 port=ffff
+v4from "1.2.3.4:65535" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:65535" strict=1 A ret=0x00000000 addr=01020304 port=ffff
+v4from "1.2.3.4:65536" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:65536" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:65536" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:65536" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "[1.2.3.4]:80" strict=0 A ret=0xc000000d term=0 addr=cccccccc
+v4fromex "[1.2.3.4]:80" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "[1.2.3.4]:80" strict=1 A ret=0xc000000d term=0 addr=cccccccc
+v4fromex "[1.2.3.4]:80" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4:80x" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:80x" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:80x" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:80x" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:0x50" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x50" strict=0 A ret=0x00000000 addr=01020304 port=5000
+v4from "1.2.3.4:0x50" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x50" strict=1 A ret=0x00000000 addr=01020304 port=5000
+v4from "1.2.3.4:080" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:080" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:080" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:080" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "0X7F.0.0.1" strict=0 A ret=0x00000000 term=10 addr=7f000001
+v4fromex "0X7F.0.0.1" strict=0 A ret=0x00000000 addr=7f000001 port=0000
+v4from "0X7F.0.0.1" strict=1 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0X7F.0.0.1" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.65535" strict=0 A ret=0x00000000 term=9 addr=0102ffff
+v4fromex "1.2.65535" strict=0 A ret=0x00000000 addr=0102ffff port=0000
+v4from "1.2.65535" strict=1 A ret=0xc000000d term=9 addr=cccccccc
+v4fromex "1.2.65535" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.16777215" strict=0 A ret=0x00000000 term=10 addr=01ffffff
+v4fromex "1.16777215" strict=0 A ret=0x00000000 addr=01ffffff port=0000
+v4from "1.16777215" strict=1 A ret=0xc000000d term=10 addr=cccccccc
+v4fromex "1.16777215" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.255" strict=0 A ret=0x00000000 term=9 addr=010203ff
+v4fromex "1.2.3.255" strict=0 A ret=0x00000000 addr=010203ff port=0000
+v4from "1.2.3.255" strict=1 A ret=0x00000000 term=9 addr=010203ff
+v4fromex "1.2.3.255" strict=1 A ret=0x00000000 addr=010203ff port=0000
+v4from "255.255.255.255" strict=0 A ret=0x00000000 term=15 addr=ffffffff
+v4fromex "255.255.255.255" strict=0 A ret=0x00000000 addr=ffffffff port=0000
+v4from "255.255.255.255" strict=1 A ret=0x00000000 term=15 addr=ffffffff
+v4fromex "255.255.255.255" strict=1 A ret=0x00000000 addr=ffffffff port=0000
+v4from "00000000001.2.3.4" strict=0 A ret=0x00000000 term=17 addr=01020304
+v4fromex "00000000001.2.3.4" strict=0 A ret=0x00000000 addr=01020304 port=0000
+v4from "00000000001.2.3.4" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "00000000001.2.3.4" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x0000001.2.3.4" strict=0 A ret=0x00000000 term=15 addr=01020304
+v4fromex "0x0000001.2.3.4" strict=0 A ret=0x00000000 addr=01020304 port=0000
+v4from "0x0000001.2.3.4" strict=1 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0x0000001.2.3.4" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4%5" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4%5" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4%5" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4%5" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:-1" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:-1" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:-1" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:-1" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4: 80" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4: 80" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4: 80" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4: 80" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:80:90" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:80:90" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:80:90" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:80:90" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:00" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:00" strict=0 A ret=0x00000000 addr=01020304 port=0000
+v4from "1.2.3.4:00" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:00" strict=1 A ret=0x00000000 addr=01020304 port=0000
+v4from "1.2.3.4:010" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:010" strict=0 A ret=0x00000000 addr=01020304 port=0800
+v4from "1.2.3.4:010" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:010" strict=1 A ret=0x00000000 addr=01020304 port=0800
+v4from "1.2.3.4:0x0" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x0" strict=0 A ret=0x00000000 addr=01020304 port=0000
+v4from "1.2.3.4:0x0" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x0" strict=1 A ret=0x00000000 addr=01020304 port=0000
+v4from "1.2.3.4:0x" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:0x" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:1" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:1" strict=0 A ret=0x00000000 addr=01020304 port=0100
+v4from "1.2.3.4:1" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:1" strict=1 A ret=0x00000000 addr=01020304 port=0100
+v4from "1.2.3.4:07" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:07" strict=0 A ret=0x00000000 addr=01020304 port=0700
+v4from "1.2.3.4:07" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:07" strict=1 A ret=0x00000000 addr=01020304 port=0700
+v4from "1.2.3.4:0x10000" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x10000" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:0x10000" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x10000" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:0xffff" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0xffff" strict=0 A ret=0x00000000 addr=01020304 port=ffff
+v4from "1.2.3.4:0xffff" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0xffff" strict=1 A ret=0x00000000 addr=01020304 port=ffff
+v4from "1.2.3.4:0XFF" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0XFF" strict=0 A ret=0x00000000 addr=01020304 port=ff00
+v4from "1.2.3.4:0XFF" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0XFF" strict=1 A ret=0x00000000 addr=01020304 port=ff00
+v4from "1.2.3.4:1a" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:1a" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:1a" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:1a" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:08" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:08" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:08" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:08" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.256.3.4" strict=0 A ret=0xc000000d term=9 addr=cccccccc
+v4fromex "1.256.3.4" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.256.3.4" strict=1 A ret=0xc000000d term=9 addr=cccccccc
+v4fromex "1.256.3.4" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4a" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4a" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4a" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4a" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "0x7fg" strict=0 A ret=0x00000000 term=4 addr=0000007f
+v4fromex "0x7fg" strict=0 A ret=0xc000000d addr=0000007f port=cccc
+v4from "0x7fg" strict=1 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0x7fg" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.0x2.3.4" strict=0 A ret=0x00000000 term=9 addr=01020304
+v4fromex "1.0x2.3.4" strict=0 A ret=0x00000000 addr=01020304 port=0000
+v4from "1.0x2.3.4" strict=1 A ret=0xc000000d term=4 addr=cccccccc
+v4fromex "1.0x2.3.4" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "08" strict=0 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "08" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "08" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "08" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0" strict=0 A ret=0x00000000 term=1 addr=00000000
+v4fromex "0" strict=0 A ret=0x00000000 addr=00000000 port=0000
+v4from "0" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "0" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "00" strict=0 A ret=0x00000000 term=2 addr=00000000
+v4fromex "00" strict=0 A ret=0x00000000 addr=00000000 port=0000
+v4from "00" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "00" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0.0.0.0" strict=0 A ret=0x00000000 term=7 addr=00000000
+v4fromex "0.0.0.0" strict=0 A ret=0x00000000 addr=00000000 port=0000
+v4from "0.0.0.0" strict=1 A ret=0x00000000 term=7 addr=00000000
+v4fromex "0.0.0.0" strict=1 A ret=0x00000000 addr=00000000 port=0000
+v4from ".1.2.3" strict=0 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex ".1.2.3" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from ".1.2.3" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex ".1.2.3" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4." strict=0 A ret=0xc000000d term=7 addr=cccccccc
+v4fromex "1.2.3.4." strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4." strict=1 A ret=0xc000000d term=7 addr=cccccccc
+v4fromex "1.2.3.4." strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0xffffffff" strict=0 A ret=0x00000000 term=10 addr=ffffffff
+v4fromex "0xffffffff" strict=0 A ret=0x00000000 addr=ffffffff port=0000
+v4from "0xffffffff" strict=1 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0xffffffff" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x100000000" strict=0 A ret=0xc000000d term=10 addr=cccccccc
+v4fromex "0x100000000" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x100000000" strict=1 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0x100000000" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "037777777777" strict=0 A ret=0x00000000 term=12 addr=ffffffff
+v4fromex "037777777777" strict=0 A ret=0x00000000 addr=ffffffff port=0000
+v4from "037777777777" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "037777777777" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "040000000000" strict=0 A ret=0xc000000d term=11 addr=cccccccc
+v4fromex "040000000000" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "040000000000" strict=1 A ret=0xc000000d term=1 addr=cccccccc
+v4fromex "040000000000" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.0x3" strict=0 A ret=0x00000000 term=7 addr=01020003
+v4fromex "1.2.0x3" strict=0 A ret=0x00000000 addr=01020003 port=0000
+v4from "1.2.0x3" strict=1 A ret=0xc000000d term=6 addr=cccccccc
+v4fromex "1.2.0x3" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.0x" strict=0 A ret=0xc000000d term=8 addr=cccccccc
+v4fromex "1.2.3.0x" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.0x" strict=1 A ret=0xc000000d term=8 addr=cccccccc
+v4fromex "1.2.3.0x" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x.1.2.3" strict=0 A ret=0xc000000d term=3 addr=cccccccc
+v4fromex "0x.1.2.3" strict=0 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "0x.1.2.3" strict=1 A ret=0xc000000d term=2 addr=cccccccc
+v4fromex "0x.1.2.3" strict=1 A ret=0xc000000d addr=cccccccc port=cccc
+v4from "1.2.3.4:65535 " strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:65535 " strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:65535 " strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:65535 " strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:8a" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:8a" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:8a" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:8a" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:0x1g" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x1g" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:0x1g" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:0x1g" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:4294967376" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:4294967376" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:4294967376" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:4294967376" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:99999999999" strict=0 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:99999999999" strict=0 A ret=0xc000000d addr=01020304 port=cccc
+v4from "1.2.3.4:99999999999" strict=1 A ret=0x00000000 term=7 addr=01020304
+v4fromex "1.2.3.4:99999999999" strict=1 A ret=0xc000000d addr=01020304 port=cccc
+v6from "::" A ret=0x00000000 term=2 addr=00000000000000000000000000000000
+v6fromex "::" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000000000
+v6from "::1" A ret=0x00000000 term=3 addr=00000000000000000000000000000001
+v6fromex "::1" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000000001
+v6from "1::" A ret=0x00000000 term=3 addr=00010000000000000000000000000000
+v6fromex "1::" A ret=0x00000000 scope=0 port=0000 addr=00010000000000000000000000000000
+v6from "1:2:3:4:5:6:7:8" A ret=0x00000000 term=15 addr=00010002000300040005000600070008
+v6fromex "1:2:3:4:5:6:7:8" A ret=0x00000000 scope=0 port=0000 addr=00010002000300040005000600070008
+v6from "1:2:3:4:5:6:7:8:9" A ret=0x00000000 term=15 addr=00010002000300040005000600070008
+v6fromex "1:2:3:4:5:6:7:8:9" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002000300040005000600070008
+v6from "1::2::3" A ret=0x00000000 term=4 addr=00010000000000000000000000000002
+v6fromex "1::2::3" A ret=0xc000000d scope=cccccccc port=cccc addr=00010000000000000000000000000002
+v6from "::ffff:1.2.3.4" A ret=0x00000000 term=14 addr=00000000000000000000ffff01020304
+v6fromex "::ffff:1.2.3.4" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000ffff01020304
+v6from "::1.2.3.4" A ret=0x00000000 term=9 addr=00000000000000000000000001020304
+v6fromex "::1.2.3.4" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000001020304
+v6from "fe80::1%5" A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%5" A ret=0x00000000 scope=5 port=0000 addr=fe800000000000000000000000000001
+v6from "[::1]" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000000001
+v6from "::1]" A ret=0x00000000 term=3 addr=00000000000000000000000000000001
+v6fromex "::1]" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "FFFF::" A ret=0x00000000 term=6 addr=ffff0000000000000000000000000000
+v6fromex "FFFF::" A ret=0x00000000 scope=0 port=0000 addr=ffff0000000000000000000000000000
+v6from "1:2:3:4:5:6:7::" A ret=0x00000000 term=15 addr=00010002000300040005000600070000
+v6fromex "1:2:3:4:5:6:7::" A ret=0x00000000 scope=0 port=0000 addr=00010002000300040005000600070000
+v6from "1:2:3:4:5:6::7:8" A ret=0x00000000 term=14 addr=00010002000300040005000600000007
+v6fromex "1:2:3:4:5:6::7:8" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002000300040005000600000007
+v6from "1:2:3:4:5:6:7::8" A ret=0x00000000 term=15 addr=00010002000300040005000600070000
+v6fromex "1:2:3:4:5:6:7::8" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002000300040005000600070000
+v6from "1:2:3:4:5:6:1.2.3.4" A ret=0x00000000 term=19 addr=00010002000300040005000601020304
+v6fromex "1:2:3:4:5:6:1.2.3.4" A ret=0x00000000 scope=0 port=0000 addr=00010002000300040005000601020304
+v6from "12345::" A ret=0xc000000d term=-1 addr=cccccccccccccccccccccccccccccccc
+v6fromex "12345::" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from "g::" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "g::" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from ":1::" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex ":1::" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from "1::2:" A ret=0xc000000d term=5 addr=00010002cccccccccccccccccccccccc
+v6fromex "1::2:" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002cccccccccccccccccccccccc
+v6from "" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from ":::" A ret=0x00000000 term=2 addr=00000000000000000000000000000000
+v6fromex ":::" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000000
+v6from "1:2:3:4:5:6:7:8%1" A ret=0x00000000 term=15 addr=00010002000300040005000600070008
+v6fromex "1:2:3:4:5:6:7:8%1" A ret=0x00000000 scope=1 port=0000 addr=00010002000300040005000600070008
+v6from "::1 " A ret=0x00000000 term=3 addr=00000000000000000000000000000001
+v6fromex "::1 " A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "0:0:0:0:0:0:0:0" A ret=0x00000000 term=15 addr=00000000000000000000000000000000
+v6fromex "0:0:0:0:0:0:0:0" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000000000
+v6from "1:2:3:4:5:6:7:1.2.3.4" A ret=0x00000000 term=15 addr=00010002000300040005000600070001
+v6fromex "1:2:3:4:5:6:7:1.2.3.4" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002000300040005000600070001
+v6from "::1.2.3" A ret=0xc000000d term=7 addr=00000102cccccccccccccccccccccccc
+v6fromex "::1.2.3" A ret=0xc000000d scope=cccccccc port=cccc addr=00000102cccccccccccccccccccccccc
+v6from "::01.2.3.4" A ret=0x00000000 term=10 addr=00000000000000000000000001020304
+v6fromex "::01.2.3.4" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000001020304
+v6from "::1.2.3.256" A ret=0xc000000d term=11 addr=0000010203cccccccccccccccccccccc
+v6fromex "::1.2.3.256" A ret=0xc000000d scope=cccccccc port=cccc addr=0000010203cccccccccccccccccccccc
+v6from "fe80::1%" A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%" A ret=0xc000000d scope=cccccccc port=cccc addr=fe800000000000000000000000000001
+v6from "a:b:c:d:e:f:a:b" A ret=0x00000000 term=15 addr=000a000b000c000d000e000f000a000b
+v6fromex "a:b:c:d:e:f:a:b" A ret=0x00000000 scope=0 port=0000 addr=000a000b000c000d000e000f000a000b
+v6from "[::1]:80" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:80" A ret=0x00000000 scope=0 port=5000 addr=00000000000000000000000000000001
+v6from "[fe80::1%5]:443" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[fe80::1%5]:443" A ret=0x00000000 scope=5 port=bb01 addr=fe800000000000000000000000000001
+v6from "[fe80::1%5]" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[fe80::1%5]" A ret=0x00000000 scope=5 port=0000 addr=fe800000000000000000000000000001
+v6from "[::1]:" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000000001
+v6from "[::1]:65536" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:65536" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "[::1]:0x50" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:0x50" A ret=0x00000000 scope=0 port=5000 addr=00000000000000000000000000000001
+v6from "::1%abc" A ret=0x00000000 term=3 addr=00000000000000000000000000000001
+v6fromex "::1%abc" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "fe80::1%4294967295" A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%4294967295" A ret=0x00000000 scope=ffffffff port=0000 addr=fe800000000000000000000000000001
+v6from "fe80::1%4294967296" A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%4294967296" A ret=0xc000000d scope=cccccccc port=cccc addr=fe800000000000000000000000000001
+v6from " ::1" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex " ::1" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from "[::1]x" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]x" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "[::1]:80 " A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:80 " A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "::1:80" A ret=0x00000000 term=6 addr=00000000000000000000000000010080
+v6fromex "::1:80" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000010080
+v6from "1:2:3:4:5:6:7:8:" A ret=0x00000000 term=15 addr=00010002000300040005000600070008
+v6fromex "1:2:3:4:5:6:7:8:" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002000300040005000600070008
+v6from "::ffff:0x7f.1" A ret=0x00000000 term=8 addr=000000000000000000000000ffff007f
+v6fromex "::ffff:0x7f.1" A ret=0xc000000d scope=cccccccc port=cccc addr=000000000000000000000000ffff007f
+v6from "::ffff:1.2" A ret=0xc000000d term=10 addr=0000ffff01cccccccccccccccccccccc
+v6fromex "::ffff:1.2" A ret=0xc000000d scope=cccccccc port=cccc addr=0000ffff01cccccccccccccccccccccc
+v6from "1::2%0" A ret=0x00000000 term=4 addr=00010000000000000000000000000002
+v6fromex "1::2%0" A ret=0x00000000 scope=0 port=0000 addr=00010000000000000000000000000002
+v6from "[1::2%0]:0" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[1::2%0]:0" A ret=0x00000000 scope=0 port=0000 addr=00010000000000000000000000000002
+v6from "0001:0002::" A ret=0x00000000 term=11 addr=00010002000000000000000000000000
+v6fromex "0001:0002::" A ret=0x00000000 scope=0 port=0000 addr=00010002000000000000000000000000
+v6from "00001::" A ret=0xc000000d term=-1 addr=cccccccccccccccccccccccccccccccc
+v6fromex "00001::" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from "1:2:3:4:5::1.2.3.4" A ret=0x00000000 term=18 addr=00010002000300040005000001020304
+v6fromex "1:2:3:4:5::1.2.3.4" A ret=0x00000000 scope=0 port=0000 addr=00010002000300040005000001020304
+v6from "::1.2.3.4:80" A ret=0x00000000 term=9 addr=00000000000000000000000001020304
+v6fromex "::1.2.3.4:80" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000001020304
+v6from "[::1.2.3.4]:80" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1.2.3.4]:80" A ret=0x00000000 scope=0 port=5000 addr=00000000000000000000000001020304
+v6from "[::1]:080" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:080" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "fe80::1%05" A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%05" A ret=0x00000000 scope=5 port=0000 addr=fe800000000000000000000000000001
+v6from "::1/64" A ret=0x00000000 term=3 addr=00000000000000000000000000000001
+v6fromex "::1/64" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "::2:3:4:5:6:7:8" A ret=0x00000000 term=15 addr=00000002000300040005000600070008
+v6fromex "::2:3:4:5:6:7:8" A ret=0x00000000 scope=0 port=0000 addr=00000002000300040005000600070008
+v6from "1::3:4:5:6:7:8" A ret=0x00000000 term=14 addr=00010000000300040005000600070008
+v6fromex "1::3:4:5:6:7:8" A ret=0x00000000 scope=0 port=0000 addr=00010000000300040005000600070008
+v6from "::1:2:3:4:5:6:7:8" A ret=0x00000000 term=15 addr=00000001000200030004000500060007
+v6fromex "::1:2:3:4:5:6:7:8" A ret=0xc000000d scope=cccccccc port=cccc addr=00000001000200030004000500060007
+v6from "::2:3:4:5:6:7:1.2.3.4" A ret=0x00000000 term=15 addr=00000002000300040005000600070001
+v6fromex "::2:3:4:5:6:7:1.2.3.4" A ret=0xc000000d scope=cccccccc port=cccc addr=00000002000300040005000600070001
+v6from "1:2:3:4:5:6:7:8::" A ret=0x00000000 term=15 addr=00010002000300040005000600070008
+v6fromex "1:2:3:4:5:6:7:8::" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002000300040005000600070008
+v6from "1:2:3:4:5:6:7::1.2.3.4" A ret=0x00000000 term=15 addr=00010002000300040005000600070000
+v6fromex "1:2:3:4:5:6:7::1.2.3.4" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002000300040005000600070000
+v6from "::a.1.2.3" A ret=0x00000000 term=3 addr=0000000000000000000000000000000a
+v6fromex "::a.1.2.3" A ret=0xc000000d scope=cccccccc port=cccc addr=0000000000000000000000000000000a
+v6from "::1.2.3.4.5" A ret=0x00000000 term=9 addr=00000000000000000000000001020304
+v6fromex "::1.2.3.4.5" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000001020304
+v6from "::256.1.2.3" A ret=0xc000000d term=-1 addr=0000cccccccccccccccccccccccccccc
+v6fromex "::256.1.2.3" A ret=0xc000000d scope=cccccccc port=cccc addr=0000cccccccccccccccccccccccccccc
+v6from "::1.2.3.04" A ret=0x00000000 term=10 addr=00000000000000000000000001020304
+v6fromex "::1.2.3.04" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000001020304
+v6from "::1.2.3.08" A ret=0x00000000 term=10 addr=00000000000000000000000001020308
+v6fromex "::1.2.3.08" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000001020308
+v6from "::1..2.3" A ret=0xc000000d term=4 addr=000001cccccccccccccccccccccccccc
+v6fromex "::1..2.3" A ret=0xc000000d scope=cccccccc port=cccc addr=000001cccccccccccccccccccccccccc
+v6from "::ffff:1.2.3.4%5" A ret=0x00000000 term=14 addr=00000000000000000000ffff01020304
+v6fromex "::ffff:1.2.3.4%5" A ret=0x00000000 scope=5 port=0000 addr=00000000000000000000ffff01020304
+v6from "[::ffff:1.2.3.4%5]:80" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::ffff:1.2.3.4%5]:80" A ret=0x00000000 scope=5 port=5000 addr=00000000000000000000ffff01020304
+v6from "::0x1" A ret=0x00000000 term=3 addr=00000000000000000000000000000001
+v6fromex "::0x1" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "0x1::" A ret=0xc000000d term=1 addr=cccccccccccccccccccccccccccccccc
+v6fromex "0x1::" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from "::0x12:3" A ret=0x00000000 term=3 addr=00000000000000000000000000000012
+v6fromex "::0x12:3" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000012
+v6from "::x1" A ret=0x00000000 term=2 addr=00000000000000000000000000000000
+v6fromex "::x1" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000000
+v6from "1:0x:2" A ret=0xc000000d term=3 addr=0001cccccccccccccccccccccccccccc
+v6fromex "1:0x:2" A ret=0xc000000d scope=cccccccc port=cccc addr=0001cccccccccccccccccccccccccccc
+v6from "[::1]:00" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:00" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000000001
+v6from "[::1]:010" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:010" A ret=0x00000000 scope=0 port=0800 addr=00000000000000000000000000000001
+v6from "[::1]:0x0" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:0x0" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000000001
+v6from "[::1]:0x" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:0x" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000000001
+v6from "[::1]:0" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:0" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000000000000001
+v6from "[::1]:65535" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:65535" A ret=0x00000000 scope=0 port=ffff addr=00000000000000000000000000000001
+v6from "[::1]:0xffff" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:0xffff" A ret=0x00000000 scope=0 port=ffff addr=00000000000000000000000000000001
+v6from "[::1]:0x10000" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:0x10000" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "[::1]:1a" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:1a" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "[::1]:-1" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]:-1" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "[::1]%5" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]%5" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "[::1%5" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1%5" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "[::1%]" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1%]" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "[::1%5]" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1%5]" A ret=0x00000000 scope=5 port=0000 addr=00000000000000000000000000000001
+v6from "[::1" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "[]" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[]" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from "[::1]]" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[::1]]" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
+v6from "fe80::1%5%6" A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%5%6" A ret=0xc000000d scope=cccccccc port=cccc addr=fe800000000000000000000000000001
+v6from "fe80::1%0x5" A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%0x5" A ret=0xc000000d scope=cccccccc port=cccc addr=fe800000000000000000000000000001
+v6from "fe80::1%-1" A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%-1" A ret=0xc000000d scope=cccccccc port=cccc addr=fe800000000000000000000000000001
+v6from "fe80::1%5 " A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%5 " A ret=0xc000000d scope=cccccccc port=cccc addr=fe800000000000000000000000000001
+v6from "fe80::1%5]" A ret=0x00000000 term=7 addr=fe800000000000000000000000000001
+v6fromex "fe80::1%5]" A ret=0xc000000d scope=cccccccc port=cccc addr=fe800000000000000000000000000001
+v6from "::1.2.3.4x" A ret=0x00000000 term=9 addr=00000000000000000000000001020304
+v6fromex "::1.2.3.4x" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000001020304
+v6from "::1.2.3.4%5" A ret=0x00000000 term=9 addr=00000000000000000000000001020304
+v6fromex "::1.2.3.4%5" A ret=0x00000000 scope=5 port=0000 addr=00000000000000000000000001020304
+v6from "1:2:3:4:5:6:7:8.1" A ret=0x00000000 term=15 addr=00010002000300040005000600070008
+v6fromex "1:2:3:4:5:6:7:8.1" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002000300040005000600070008
+v6from "::ffff:01.02.03.04" A ret=0x00000000 term=18 addr=00000000000000000000ffff01020304
+v6fromex "::ffff:01.02.03.04" A ret=0x00000000 scope=0 port=0000 addr=00000000000000000000ffff01020304
+v6from "::ffff:1.2.3.0377" A ret=0xc000000d term=17 addr=0000ffff010203cccccccccccccccccc
+v6fromex "::ffff:1.2.3.0377" A ret=0xc000000d scope=cccccccc port=cccc addr=0000ffff010203cccccccccccccccccc
+v6from "ABCD:EF::" A ret=0x00000000 term=9 addr=abcd00ef000000000000000000000000
+v6fromex "ABCD:EF::" A ret=0x00000000 scope=0 port=0000 addr=abcd00ef000000000000000000000000
+v6from "0:0:0:0:0:0:0:0:0" A ret=0x00000000 term=15 addr=00000000000000000000000000000000
+v6fromex "0:0:0:0:0:0:0:0:0" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000000
+v6from "1:2:3:4:5:6:7:" A ret=0xc000000d term=14 addr=0001000200030004000500060007cccc
+v6fromex "1:2:3:4:5:6:7:" A ret=0xc000000d scope=cccccccc port=cccc addr=0001000200030004000500060007cccc
+v6from "::12345" A ret=0xc000000d term=7 addr=0000cccccccccccccccccccccccccccc
+v6fromex "::12345" A ret=0xc000000d scope=cccccccc port=cccc addr=0000cccccccccccccccccccccccccccc
+v6from "1:2::3:4:5:6:7:8" A ret=0x00000000 term=14 addr=00010002000000030004000500060007
+v6fromex "1:2::3:4:5:6:7:8" A ret=0xc000000d scope=cccccccc port=cccc addr=00010002000000030004000500060007
+v6from "[[::1]]" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[[::1]]" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from "[ ::1]" A ret=0xc000000d term=0 addr=cccccccccccccccccccccccccccccccc
+v6fromex "[ ::1]" A ret=0xc000000d scope=cccccccc port=cccc addr=cccccccccccccccccccccccccccccccc
+v6from "1.2.3.4" A ret=0xc000000d term=7 addr=010203cccccccccccccccccccccccccc
+v6fromex "1.2.3.4" A ret=0xc000000d scope=cccccccc port=cccc addr=010203cccccccccccccccccccccccccc
+v6from "::1%4294967295" A ret=0x00000000 term=3 addr=00000000000000000000000000000001
+v6fromex "::1%4294967295" A ret=0x00000000 scope=ffffffff port=0000 addr=00000000000000000000000000000001
+v6from "::1%99999999999" A ret=0x00000000 term=3 addr=00000000000000000000000000000001
+v6fromex "::1%99999999999" A ret=0xc000000d scope=cccccccc port=cccc addr=00000000000000000000000000000001
