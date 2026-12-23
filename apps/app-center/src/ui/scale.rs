@@ -39,10 +39,45 @@ impl Scale {
         (if p >= 0 { (p + half) / i64::from(self.dpi) } else { (p - half) / i64::from(self.dpi) }) as i32
     }
 
+    /// A client area `v` screen pixels wide (or tall), at 96 DPI: the
+    /// least size that, drawn at the screen's scale, covers all of it
+    /// (`px(cover(v)) >= v`; rounding to the nearest left a column bare
+    /// at 175 %).
+    pub fn cover(self, v: i32) -> i32 {
+        if v <= 0 {
+            0
+        } else {
+            self.point(v - 1) + 1
+        }
+    }
+
+    /// The pixel at 96 DPI that screen pixel `v` (a mouse point) lies
+    /// in: the largest `l` with `px(l) <= v`, so a point is inside a
+    /// rectangle exactly when it is inside that rectangle as painted
+    /// ([`rect`](Self::rect)).
+    pub fn point(self, v: i32) -> i32 {
+        let mut l = (i64::from(v) * 96).div_euclid(i64::from(self.dpi)) as i32;
+        while self.px(l + 1) <= v {
+            l += 1;
+        }
+        while self.px(l) > v {
+            l -= 1;
+        }
+        l
+    }
+
     /// A rectangle at 96 DPI, on the screen: each edge scaled, so
     /// rectangles that touch still touch.
     pub fn rect(self, r: Rect) -> Rect {
         Rect::new(self.px(r.left), self.px(r.top), self.px(r.right), self.px(r.bottom))
+    }
+
+    /// The back buffer's size in screen pixels for a layout whose client
+    /// area is `client` (at 96 DPI): what the painter draws into and the
+    /// window copies out, not the 96-DPI size.
+    pub fn back_buffer(self, client: Rect) -> (i32, i32) {
+        let r = self.rect(client);
+        (r.width(), r.height())
     }
 
     /// A line `width` pixels thick at 96 DPI: at least 1 on the screen.

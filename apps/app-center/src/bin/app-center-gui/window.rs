@@ -225,7 +225,7 @@ impl Gui {
     /// A mouse message's point, in the layout's pixels (96 DPI, #23).
     fn point(&self, lparam: LPARAM) -> (i32, i32) {
         let (x, y) = lparam_point(lparam);
-        (self.fonts.scale.logical(x), self.fonts.scale.logical(y))
+        (self.fonts.scale.point(x), self.fonts.scale.point(y))
     }
 
     fn invalidate(&self) {
@@ -238,6 +238,8 @@ impl Gui {
     /// Only `r` drawn again (the caret's blink is the search box's: a
     /// whole paint every 530 ms froze a drag of the window, #1770).
     fn invalidate_rect(&self, r: Rect) {
+        // `r` is at 96 DPI; the window's rectangles are screen pixels (#23).
+        let r = self.fonts.scale.rect(r);
         let r = RECT {
             left: r.left,
             top: r.top,
@@ -263,7 +265,8 @@ impl Gui {
         }
         // Laid out at 96 DPI, drawn at the screen's scale (#23).
         let scale = self.fonts.scale;
-        self.layout = layout::compute(scale.logical(r.right - r.left), scale.logical(r.bottom - r.top));
+        // Rounded up, so the scaled layout covers the whole client area.
+        self.layout = layout::compute(scale.cover(r.right - r.left), scale.cover(r.bottom - r.top));
         self.app.list.set_viewport(self.layout.list.height());
         self.app
             .details_scroll
@@ -801,7 +804,7 @@ impl Gui {
                 unsafe {
                     ScreenToClient(self.hwnd, &mut pt);
                 }
-                self.wheel(delta, self.fonts.scale.logical(pt.x), self.fonts.scale.logical(pt.y));
+                self.wheel(delta, self.fonts.scale.point(pt.x), self.fonts.scale.point(pt.y));
                 Some(0)
             }
             WM_SETCURSOR if (lparam & 0xFFFF) as u32 == HTCLIENT => {
@@ -842,14 +845,17 @@ impl Gui {
         unsafe {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = BeginPaint(self.hwnd, &mut ps);
-            let (w, h) = (self.layout.client.width(), self.layout.client.height());
+            // The back buffer, the paint rectangle and the blit are in
+            // screen pixels; the layout is at 96 DPI (#23).
+            let scale = self.fonts.scale;
+            let (w, h) = scale.back_buffer(self.layout.client);
             if w > 0 && h > 0 {
                 let mem = CreateCompatibleDC(dc);
                 let bmp = CreateCompatibleBitmap(dc, w, h);
                 // Only the header to draw again (the caret's blink): only
                 // it is painted and copied (#1770).
                 let r = ps.rcPaint;
-                let header = self.layout.header;
+                let header = scale.rect(self.layout.header);
                 let header_only = r.left >= header.left
                     && r.top >= header.top
                     && r.right <= header.right
