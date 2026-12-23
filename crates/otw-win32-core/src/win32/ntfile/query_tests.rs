@@ -19,20 +19,20 @@ const WINDOWS64: &str = include_str!("../testdata/ntfile1599-windows.txt");
 const WINDOWS32: &str = include_str!("../testdata/ntfile1599-x86-windows.txt");
 
 /// C's `%#lx`: 0 without a prefix.
-fn hex(value: u64) -> String {
+pub(super) fn hex(value: u64) -> String {
     if value == 0 { "0".into() } else { format!("{value:#x}") }
 }
 
 const NAME: u32 = 0x1_0000;
 const IO: u32 = 0x2800;
-const SCRATCH: u32 = 0x2900;
-const BUFFER: u32 = 0x8000;
+pub(super) const SCRATCH: u32 = 0x2900;
+pub(super) const BUFFER: u32 = 0x8000;
 /// `<T>`, the probe's folder, where the runner had it (so that names and
 /// their lengths are Windows' own).
-const FOLDER: &str = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\ntf1599";
+pub(super) const FOLDER: &str = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\ntf1599";
 
 /// Memory of a process whose first page is not there (a bad pointer).
-struct Guarded(crate::win32::nt6::testing::Sparse);
+pub(super) struct Guarded(crate::win32::nt6::testing::Sparse);
 
 impl GuestMemory for Guarded {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
@@ -52,19 +52,19 @@ impl GuestMemory for Guarded {
 }
 
 /// A process of the test's own (64-bit if `wide`) with a console.
-struct Me {
-    ctx: crate::win32::ApiContext,
-    m: Guarded,
-    _drive: crate::win32::crt::TestDir,
+pub(super) struct Me {
+    pub(super) ctx: crate::win32::ApiContext,
+    pub(super) m: Guarded,
+    pub(super) _drive: crate::win32::crt::TestDir,
     wide: bool,
-    lines: Vec<String>,
+    pub(super) lines: Vec<String>,
     /// The pipes' names are every process's: one test at a time has them.
     _one: ::std::sync::MutexGuard<'static, ()>,
     /// Handles closed with the process (pipes' ends: their names are every
     /// process's).
     closing: Vec<u64>,
-    /// The lines OTW answers its own way (links it does not make).
-    own: Vec<&'static str>,
+    /// The lines OTW answers its own way.
+    pub(super) own: Vec<&'static str>,
 }
 
 impl Drop for Me {
@@ -78,7 +78,7 @@ impl Drop for Me {
 static ONE: ::std::sync::Mutex<()> = ::std::sync::Mutex::new(());
 
 impl Me {
-    fn new(name: &str, wide: bool) -> Self {
+    pub(super) fn new(name: &str, wide: bool) -> Self {
         let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let drive = crate::win32::crt::TestDir::drive(&format!("{name}{}", if wide { "w" } else { "n" }));
         ::std::fs::create_dir_all(drive.join("Users/runneradmin/AppData/Local/Temp/ntf1599")).unwrap();
@@ -93,12 +93,12 @@ impl Me {
         Self { ctx, m, _drive: drive, wide, lines: Vec::new(), _one: one, closing: Vec::new(), own: Vec::new() }
     }
 
-    fn ptr(&self) -> u32 {
+    pub(super) fn ptr(&self) -> u32 {
         if self.wide { 8 } else { 4 }
     }
 
     /// KERNEL32's `name`: its value.
-    fn call(&mut self, name: &str, args: &[u64]) -> u64 {
+    pub(super) fn call(&mut self, name: &str, args: &[u64]) -> u64 {
         use crate::kernel::syscall::{Args, SystemCalls};
         let args = if self.wide { Args::new(args.to_vec(), true) } else { Args::narrow(&args.iter().map(|&a| a as u32).collect::<Vec<_>>()) };
         let name_ = crate::win32::ImportName::ByName(name.into());
@@ -107,18 +107,18 @@ impl Me {
     }
 
     /// NTDLL's `name`: its NTSTATUS.
-    fn nt(&mut self, name: &str, args: &[u64]) -> u32 {
+    pub(super) fn nt(&mut self, name: &str, args: &[u64]) -> u32 {
         crate::win32::nt::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as u32
     }
 
-    fn text(&mut self, text: &str) -> u64 {
+    pub(super) fn text(&mut self, text: &str) -> u64 {
         let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
         self.m.write_bytes(NAME, &bytes).unwrap();
         u64::from(NAME)
     }
 
     /// CreateFileW of `path`.
-    fn open(&mut self, path: &str, access: u32, share: u32, disposition: u32, flags: u32) -> u64 {
+    pub(super) fn open(&mut self, path: &str, access: u32, share: u32, disposition: u32, flags: u32) -> u64 {
         let at = self.text(path);
         let handle = self.call("CreateFileW", &[at, u64::from(access), u64::from(share), 0, u64::from(disposition), u64::from(flags), 0]);
         assert_ne!(handle as u32, u32::MAX, "{path}");
@@ -126,11 +126,11 @@ impl Me {
     }
 
     /// CreateFileW of `<T>\name`.
-    fn file(&mut self, name: &str, access: u32, share: u32, disposition: u32, flags: u32) -> u64 {
+    pub(super) fn file(&mut self, name: &str, access: u32, share: u32, disposition: u32, flags: u32) -> u64 {
         self.open(&format!("{FOLDER}\\{name}"), access, share, disposition, flags)
     }
 
-    fn write(&mut self, handle: u64, bytes: &[u8]) {
+    pub(super) fn write(&mut self, handle: u64, bytes: &[u8]) {
         self.m.write_bytes(SCRATCH + 0x100, bytes).unwrap();
         self.call("WriteFile", &[handle, u64::from(SCRATCH + 0x100), bytes.len() as u64, u64::from(SCRATCH), 0]);
     }
@@ -149,12 +149,12 @@ impl Me {
         (status & 0xFFFF_FFFF, self.m.read_ptr(IO + ptr).unwrap())
     }
 
-    fn print(&mut self, line: String) {
+    pub(super) fn print(&mut self, line: String) {
         self.lines.push(line);
     }
 
     /// The probe's `query`.
-    fn query(&mut self, obj: &str, handle: u64, class: u32, length: u32) {
+    pub(super) fn query(&mut self, obj: &str, handle: u64, class: u32, length: u32) {
         self.m.write_bytes(BUFFER, &[0xCC; 4096]).unwrap();
         self.io_reset();
         let status = self.nt("NtQueryInformationFile", &[handle, u64::from(IO), u64::from(BUFFER), u64::from(length), u64::from(class)]);
@@ -167,7 +167,7 @@ impl Me {
     }
 
     /// The probe's `volume`.
-    fn volume(&mut self, obj: &str, handle: u64, class: u32, length: u32) {
+    pub(super) fn volume(&mut self, obj: &str, handle: u64, class: u32, length: u32) {
         self.m.write_bytes(BUFFER, &[0xCC; 4096]).unwrap();
         self.io_reset();
         let status = self.nt("NtQueryVolumeInformationFile", &[handle, u64::from(IO), u64::from(BUFFER), u64::from(length), u64::from(class)]);
@@ -180,7 +180,7 @@ impl Me {
     }
 
     /// The probe's `flush`.
-    fn flush(&mut self, obj: &str, handle: u64) {
+    pub(super) fn flush(&mut self, obj: &str, handle: u64) {
         self.io_reset();
         let status = self.nt("NtFlushBuffersFile", &[handle, u64::from(IO)]);
         let (io, info) = self.io();
@@ -188,7 +188,7 @@ impl Me {
     }
 
     /// The probe's `set`: the start of its line.
-    fn set(&mut self, what: &str, handle: u64, info: &[u8], length: u32, class: u32) -> String {
+    pub(super) fn set(&mut self, what: &str, handle: u64, info: &[u8], length: u32, class: u32) -> String {
         self.m.write_bytes(SCRATCH + 0x400, info).unwrap();
         self.io_reset();
         let status = self.nt("NtSetInformationFile", &[handle, u64::from(IO), u64::from(SCRATCH + 0x400), u64::from(length), u64::from(class)]);
@@ -197,7 +197,7 @@ impl Me {
     }
 
     /// The probe's `after`.
-    fn after(&mut self, handle: u64, class: u32) -> String {
+    pub(super) fn after(&mut self, handle: u64, class: u32) -> String {
         self.m.write_bytes(BUFFER, &[0xCC; 4096]).unwrap();
         let status = self.nt("NtQueryInformationFile", &[handle, u64::from(IO), u64::from(BUFFER), 4096, u64::from(class)]);
         let mut line = format!(" | {class}: {}", hex(status.into()));
@@ -402,7 +402,7 @@ impl Me {
 
 /// What a line says once what depends on the file system is taken out: a
 /// disk file's allocation.
-fn normalized(line: &str) -> String {
+pub(super) fn normalized(line: &str) -> String {
     let pipe = ["npsrv", "npcli", "anonr", "anonw"].iter().any(|obj| line.starts_with(&format!("q {obj} ")));
     if pipe {
         return line.to_string();
@@ -607,11 +607,8 @@ fn each_class_sets_as_on_windows() {
         s(&mut me, "dispositionex 1", &u(1), 4, 64, &[5]);
         s(&mut me, "dispositionex 0", &u(0), 4, 64, &[5]);
         let link = rename_info("s-link.txt", 0, false, ptr);
-        // OTW makes no hard links (CreateHardLink is not supported): the
-        // link the rest needs is made on the host.
-        me.own.extend(["s link:", "s link replace:"]);
+        // (The link is OTW's own, #1657.)
         s(&mut me, "link", &link, link.len() as u32, 11, &[5, 54]);
-        let _ = ::std::fs::hard_link(me._drive.join("Users/runneradmin/AppData/Local/Temp/ntf1599/s.txt"), me._drive.join("Users/runneradmin/AppData/Local/Temp/ntf1599/s-link.txt"));
         s(&mut me, "link again", &link, link.len() as u32, 11, &[]);
         let replace = rename_info("s-link.txt", 1, false, ptr);
         s(&mut me, "link replace", &replace, replace.len() as u32, 11, &[5]);

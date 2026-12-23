@@ -1251,6 +1251,53 @@ impl NtfsFileSystem {
         })
     }
 
+    /// Give the file at `from` another name, `to` (a hard link, #1657):
+    /// one $FILE_NAME of the POSIX namespace (no 8.3 name beside it) in
+    /// `to`'s directory, the file's times, size and attributes in it. A
+    /// directory gets none (IsADirectory); a name taken is AlreadyExists.
+    pub fn hard_link(&self, from: &str, to: &str) -> Result<(), NtfsError> {
+        self.change(|state| {
+            let source = self.find_for_change(from)?;
+            if source.inode.is_directory() {
+                return Err(NtfsError::IsADirectory(from.to_string()));
+            }
+            let (target_dir, name, units) = self.place_for(to)?;
+            if self.lookup(&target_dir, &name)?.is_some() {
+                return Err(NtfsError::AlreadyExists(to.to_string()));
+            }
+            let template = source.name.clone();
+            let mut image = self.image(source.inode.number)?;
+            let (size, allocated) = image.get(ATTR_DATA, &[]).map(|a| (a.size(), a.allocated())).unwrap_or((template.size, template.allocated));
+            let times = match Self::standard_times(&image) {
+                Some([created, modified, _, accessed]) => [created, modified, self.now(), accessed],
+                None => [template.created, template.modified, self.now(), template.accessed],
+            };
+            let link = FileName {
+                parent: target_dir.file_ref(),
+                created: times[0],
+                modified: times[1],
+                changed: times[2],
+                accessed: times[3],
+                allocated,
+                size,
+                flags: template.flags & !FILE_NAME_INDEX_PRESENT,
+                reparse: template.reparse,
+                namespace: NAMESPACE_POSIX,
+                name: units,
+            };
+            image.add(Attr { kind: ATTR_FILE_NAME, name: Vec::new(), flags: 0, instance: 0, value: AttrValue::Resident(link.build()), record: image.number });
+            // (A long name and its 8.3 partner are one link.)
+            let links = image.attrs.iter().filter(|(a, _)| a.kind == ATTR_FILE_NAME).filter(|(a, _)| a.resident().and_then(|v| FileName::parse(v).ok()).is_some_and(|n| n.namespace != NAMESPACE_DOS)).count();
+            image.links = links as u16;
+            self.touch(&mut image, false, 0, 0)?;
+            if !image.fits(self.record_size as usize) {
+                return Err(NtfsError::InvalidName(to.to_string()));
+            }
+            self.store(&image)?;
+            self.change_index(state, target_dir.number, &[], vec![IndexEntry { file_ref: source.inode.file_ref(), key: link.build(), child: None }])
+        })
+    }
+
     /// Move or rename `from` to `to`, replacing a file there.
     pub fn rename(&self, from: &str, to: &str) -> Result<(), NtfsError> {
         self.change(|state| {

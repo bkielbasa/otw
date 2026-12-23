@@ -252,7 +252,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FlushInstructionCache" | "NtFlushInstructionCache" | "ZwFlushInstructionCache"
         | "RtlCompareMemory" | "RtlRunOnceComplete" | "RtlCompareUnicodeString" | "RtlEqualUnicodeString"
         | "RtlDuplicateUnicodeString" | "RtlAnsiStringToUnicodeString" | "RtlUnicodeStringToAnsiString"
-        | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateSymbolicLinkW"
+        | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateHardLinkA" | "CreateSymbolicLinkW"
         | "SetHandleInformation" | "CopyFile2" | "GetLogicalProcessorInformationEx"
         | "RtlAddFunctionTable" | "RoGetActivationFactory" => 3,
         "RtlCaptureStackBackTrace" | "RtlRunOnceBeginInitialize" | "RtlRunOnceExecuteOnce" | "RtlReAllocateHeap"
@@ -702,7 +702,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
         }
-        "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
+        // (new name, existing file, security attributes), #1657.
+        "CreateHardLinkW" | "CreateHardLinkA" => ok(u64::from(crate::win32::ntfile::link::create_hard_link(ctx, memory, name == "CreateHardLinkW", p(0), p(1)))),
+        "CreateSymbolicLinkW" | "AttachConsole"
         => {
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
             ok(0)

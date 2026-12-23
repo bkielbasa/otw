@@ -15,7 +15,11 @@
  *   mode CASE: ...   access CASE: ...           (create options, access)
  *
  * cl /nologo /W3 /MT ntfile1599.c
+ *
+ * Rounds (an argument; at the end of the file): `sock1596` the same calls
+ * and KERNEL32's on sockets (#1596), `link1657` hard links (#1657).
  */
+#include <winsock2.h>
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -462,7 +466,10 @@ static void modes(void) {
     }
 }
 
-int main(void) {
+static void sock1596(void);
+static void link1657(void);
+
+int main(int argc, char **argv) {
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
     HANDLE file, dir, srv, cli, ar, aw, conin, conout, nul, ev;
     WCHAR raw[MAX_PATH];
@@ -484,6 +491,11 @@ int main(void) {
     wcscat(temp, L"ntf1599");
     CreateDirectoryW(temp, NULL);
     wcscpy(temp_nodrive, temp + 2);
+    if (argc > 1) {
+        if (!strcmp(argv[1], "sock1596")) sock1596();
+        if (!strcmp(argv[1], "link1657")) link1657();
+        return 0;
+    }
 
     file = file_at(L"a.txt", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, CREATE_ALWAYS, 0);
     WriteFile(file, "0123456789", 10, &n, NULL);
@@ -577,4 +589,372 @@ int main(void) {
     modes();
     CloseHandle(file);
     return 0;
+}
+
+/* ---- Round sock1596 (#1596): sockets. ----
+ * The query, volume and flush lines on a TCP socket (unconnected, made
+ * with overlapped I/O and without), a listener, a connection's two ends
+ * and a UDP socket; then KERNEL32's (`k OBJ ...`): GetFileType,
+ * GetFileInformationByHandle(Ex), SetFileInformationByHandle,
+ * SetFileCompletionNotificationModes; then NtSetInformationFile's
+ * classes (`s OBJ CASE`). */
+#pragma comment(lib, "ws2_32.lib")
+
+static void k_result(const char *obj, const char *what, BOOL b, DWORD e) {
+    printf("k %s %s: %d", obj, what, b);
+    if (!b) printf(" gle %lu", e);
+}
+
+static void after41(HANDLE h) {
+    IOSB io;
+    LONG s;
+    ULONG value = 0xCCCC;
+    s = p_query(h, &io, &value, 4, 41);
+    printf(" | 41: %#lx", s);
+    if (s >= 0) printf(" value %#lx", value);
+}
+
+static void sock_round(const char *obj, HANDLE h) {
+    /* GetFileInformationByHandleEx's classes 0 to 24 and one past, and
+     * the NtQueryInformationFile class each decodes as. */
+    static const int EX[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 99 };
+    static const ULONG EXCLS[] = { 4, 5, 9, 0, 0, 0, 0, 22, 0, 35, 0, 0, 0, 0, 0, 0, 1011, 17, 59, 0, 0, 0, 0, 0, 0, 0 };
+    HANDLE dup;
+    IOSB io;
+    LONG s;
+    BY_HANDLE_FILE_INFORMATION bh;
+    HANDLE port;
+    char what[64];
+    size_t i;
+    DWORD e, t;
+    BOOL b;
+    ULONG u, pipe[2];
+    LONGLONG v;
+    ULONG len;
+    for (i = 0; i < NCLASSES; i++) query(obj, h, CLASSES[i], sizeof buf);
+    query(obj, h, 41, sizeof buf);
+    printf("k %s iocn before:", obj); after41(h); printf("\n");
+    for (i = 0; i < NVOLUMES; i++) volume(obj, h, VOLUMES[i], sizeof buf);
+    flush(obj, h);
+    SetLastError(0xbeef);
+    t = GetFileType(h);
+    e = GetLastError();
+    printf("k %s type: %lu gle %#lx\n", obj, t, e);
+    memset(&bh, 0xCC, sizeof bh);
+    SetLastError(0xbeef);
+    b = GetFileInformationByHandle(h, &bh);
+    e = GetLastError();
+    k_result(obj, "byhandle", b, e);
+    if (b) printf(" attributes %#lx serial %s size %lu:%lu links %lu index %s", bh.dwFileAttributes, bh.dwVolumeSerialNumber ? "set" : "0", bh.nFileSizeHigh, bh.nFileSizeLow,
+        bh.nNumberOfLinks, (bh.nFileIndexHigh | bh.nFileIndexLow) ? "set" : "0");
+    printf("\n");
+    for (i = 0; i < sizeof EX / sizeof EX[0]; i++) {
+        memset(buf, 0xCC, sizeof buf);
+        SetLastError(0xbeef);
+        b = GetFileInformationByHandleEx(h, (FILE_INFO_BY_HANDLE_CLASS)EX[i], buf, 1024);
+        e = GetLastError();
+        sprintf(what, "ex %d", EX[i]);
+        k_result(obj, what, b, e);
+        if (b && EX[i] == 8) printf(" size %llu format %u", u64(buf), *(USHORT *)(buf + 8));
+        else if (b && EX[i] == 13) printf(" version %u size %u protocol %#lx", *(USHORT *)buf, *(USHORT *)(buf + 2), u32(buf + 4));
+        else if (b && EXCLS[i]) decode(EXCLS[i], 1024);
+        printf("\n");
+    }
+    memset(buf + 512, 0, 64);
+    SetLastError(0xbeef); b = SetFileInformationByHandle(h, FileBasicInfo, buf + 512, 40); e = GetLastError();
+    k_result(obj, "setbasic", b, e); printf("\n");
+    SetLastError(0xbeef); b = SetFileInformationByHandle(h, FileDispositionInfo, buf + 512, 1); e = GetLastError();
+    k_result(obj, "setdisposition 0", b, e); printf("\n");
+    SetLastError(0xbeef); b = SetFileInformationByHandle(h, FileEndOfFileInfo, buf + 512, 8); e = GetLastError();
+    k_result(obj, "seteof 0", b, e); printf("\n");
+    u = 2; memcpy(buf + 512, &u, 4);
+    SetLastError(0xbeef); b = SetFileInformationByHandle(h, FileIoPriorityHintInfo, buf + 512, 4); e = GetLastError();
+    k_result(obj, "setpriority 2", b, e); printf("\n");
+    /* NtSetInformationFile. */
+    memset(buf + 512, 0, 64);
+    sprintf(what, "%s basic", obj); set(what, h, buf + 512, 40, 4); printf("\n");
+    sprintf(what, "%s disposition 0", obj); set(what, h, buf + 512, 1, 13); printf("\n");
+    v = 0; sprintf(what, "%s position 0", obj); set(what, h, &v, 8, 14); after(h, 14); printf("\n");
+    v = 5; sprintf(what, "%s position 5", obj); set(what, h, &v, 8, 14); after(h, 14); printf("\n");
+    u = 0; sprintf(what, "%s mode 0", obj); set(what, h, &u, 4, 16); after(h, 16); printf("\n");
+    u = 0x20; sprintf(what, "%s mode 0x20", obj); set(what, h, &u, 4, 16); after(h, 16); printf("\n");
+    u = 0x2; sprintf(what, "%s mode 0x2", obj); set(what, h, &u, 4, 16); after(h, 16); printf("\n");
+    v = 0; sprintf(what, "%s alloc 0", obj); set(what, h, &v, 8, 19); printf("\n");
+    v = 0; sprintf(what, "%s eof 0", obj); set(what, h, &v, 8, 20); printf("\n");
+    pipe[0] = 0; pipe[1] = 0; sprintf(what, "%s pipe", obj); set(what, h, pipe, 8, 23); printf("\n");
+    v = 0; sprintf(what, "%s vdl 0", obj); set(what, h, &v, 8, 39); printf("\n");
+    len = rename_info(L"sock-link.txt", 0, 0); sprintf(what, "%s link", obj); set(what, h, buf, len, 11); printf("\n");
+    len = rename_info(L"sock-ren.txt", 0, 0); sprintf(what, "%s rename", obj); set(what, h, buf, len, 10); printf("\n");
+    /* Completion notification modes, then a port. */
+    SetLastError(0xbeef); b = SetFileCompletionNotificationModes(h, 1); e = GetLastError();
+    k_result(obj, "iocn 1", b, e); after41(h); printf("\n");
+    SetLastError(0xbeef); b = SetFileCompletionNotificationModes(h, 3); e = GetLastError();
+    k_result(obj, "iocn 3", b, e); after41(h); printf("\n");
+    SetLastError(0xbeef); b = SetFileCompletionNotificationModes(h, 0); e = GetLastError();
+    k_result(obj, "iocn 0", b, e); after41(h); printf("\n");
+    SetLastError(0xbeef); b = SetFileCompletionNotificationModes(h, 8); e = GetLastError();
+    k_result(obj, "iocn 8", b, e); after41(h); printf("\n");
+    u = 2; sprintf(what, "%s iocn 2", obj); set(what, h, &u, 4, 41); after41(h); printf("\n");
+    port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);
+    memset(buf + 512, 0, 16);
+    memcpy(buf + 512, &port, sizeof port);
+    v = 0x99; memcpy(buf + 512 + sizeof(void *), &v, sizeof(void *));
+    sprintf(what, "%s completion", obj); set(what, h, buf + 512, 2 * sizeof(void *), 30); printf("\n");
+    sprintf(what, "%s completion again", obj); set(what, h, buf + 512, 2 * sizeof(void *), 30); printf("\n");
+    SetLastError(0xbeef);
+    printf("k %s port again: %d", obj, CreateIoCompletionPort(h, port, 1, 0) != NULL);
+    printf(" gle %lu\n", GetLastError());
+    CloseHandle(port);
+    /* Lengths, a bad buffer, classes 12 and 13 of the volume. */
+    query(obj, h, 8, 3); query(obj, h, 5, 23); query(obj, h, 14, 7); query(obj, h, 9, 4);
+    s = p_query(h, &io, (void *)(ULONG_PTR)0x10, 24, 5);
+    printf("q %s badbuffer 5: status %#lx\n", obj, s);
+    s = p_query(h, &io, (void *)(ULONG_PTR)0x10, 4, 8);
+    printf("q %s badbuffer 8: status %#lx\n", obj, s);
+    volume(obj, h, 12, sizeof buf); volume(obj, h, 13, sizeof buf); volume(obj, h, 4, 7);
+    /* More sets. */
+    u = 0; sprintf(what, "%s dispositionex 0", obj); set(what, h, &u, 4, 64); printf("\n");
+    len = rename_info(L"sock-ren.txt", 0, 1); sprintf(what, "%s renameex", obj); set(what, h, buf, len, 65); printf("\n");
+    u = 2; sprintf(what, "%s priority 2", obj); set(what, h, &u, 4, 43); after(h, 43); printf("\n");
+    u = 0; sprintf(what, "%s priority 0", obj); set(what, h, &u, 4, 43); after(h, 43); printf("\n");
+    u = 8; sprintf(what, "%s iocn 8", obj); set(what, h, &u, 4, 41); after41(h); printf("\n");
+    memset(buf + 512, 0, 64);
+    sprintf(what, "%s basic len 39", obj); set(what, h, buf + 512, 39, 4); printf("\n");
+    sprintf(what, "%s standard", obj); set(what, h, buf + 512, 24, 5); printf("\n");
+    /* KERNEL32's sets of other classes. */
+    len = rename_info(L"sock-ren2.txt", 0, 0);
+    SetLastError(0xbeef); b = SetFileInformationByHandle(h, FileRenameInfo, buf, len); e = GetLastError();
+    k_result(obj, "setrename", b, e); printf("\n");
+    memset(buf + 512, 0, 64);
+    SetLastError(0xbeef); b = SetFileInformationByHandle(h, FileAllocationInfo, buf + 512, 8); e = GetLastError();
+    k_result(obj, "setalloc 0", b, e); printf("\n");
+    SetLastError(0xbeef); b = SetFileInformationByHandle(h, (FILE_INFO_BY_HANDLE_CLASS)21, buf + 512, 4); e = GetLastError();
+    k_result(obj, "setdispositionex 0", b, e); printf("\n");
+    u = 5; memcpy(buf + 512, &u, 4);
+    SetLastError(0xbeef); b = SetFileInformationByHandle(h, FileIoPriorityHintInfo, buf + 512, 4); e = GetLastError();
+    k_result(obj, "setpriority 5", b, e); printf("\n");
+    SetLastError(0xbeef); b = SetFileInformationByHandle(h, FileBasicInfo, buf + 512, 39); e = GetLastError();
+    k_result(obj, "setbasic len 39", b, e); printf("\n");
+    /* A copy of the socket. */
+    if (DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+        sprintf(what, "%s-copy", obj);
+        query(what, dup, 8, sizeof buf); query(what, dup, 16, sizeof buf); query(what, dup, 14, sizeof buf);
+        printf("k %s iocn:", what); after41(dup); printf("\n");
+        CloseHandle(dup);
+    }
+}
+
+static void sock1596(void) {
+    WSADATA wsa;
+    SOCKET tcp, tsync, lst, cli, acc, udp;
+    struct sockaddr_in a, self;
+    int al = sizeof a;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    tsync = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, 0);
+    lst = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(lst, (struct sockaddr *)&a, sizeof a);
+    listen(lst, 4);
+    getsockname(lst, (struct sockaddr *)&a, &al);
+    cli = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    connect(cli, (struct sockaddr *)&a, sizeof a);
+    acc = accept(lst, NULL, NULL);
+    send(cli, "hello", 5, 0);
+    udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    memset(&self, 0, sizeof self);
+    self.sin_family = AF_INET;
+    self.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(udp, (struct sockaddr *)&self, sizeof self);
+    al = sizeof self;
+    getsockname(udp, (struct sockaddr *)&self, &al);
+    sendto(udp, "abc", 3, 0, (struct sockaddr *)&self, sizeof self);
+    Sleep(200);
+    printf("sockets %d %d %d %d %d %d\n", tcp != INVALID_SOCKET, tsync != INVALID_SOCKET, lst != INVALID_SOCKET, cli != INVALID_SOCKET, acc != INVALID_SOCKET,
+        udp != INVALID_SOCKET);
+    sock_round("tcp", (HANDLE)tcp);
+    sock_round("tcpsync", (HANDLE)tsync);
+    sock_round("listen", (HANDLE)lst);
+    sock_round("conn", (HANDLE)cli);
+    sock_round("accepted", (HANDLE)acc);
+    sock_round("udp", (HANDLE)udp);
+    closesocket(tcp); closesocket(tsync); closesocket(lst); closesocket(cli); closesocket(acc); closesocket(udp);
+    WSACleanup();
+}
+
+/* ---- Round link1657 (#1657): hard links. ----
+ * CreateHardLinkW/A (`l CASE: result [gle]`) and NtSetInformationFile's
+ * FileLinkInformation (11) and FileLinkInformationEx (72) (`s CASE`),
+ * each with the links GetFileInformationByHandle counts (`| links N`),
+ * the file's text through a name (`| "text"`) and whether names are
+ * there. R: is a FAT32 volume and S: an NTFS one the workflow attaches
+ * (a line says when one is not there). */
+
+static void lpath(WCHAR *out, const WCHAR *name) {
+    swprintf(out, MAX_PATH, L"%s\\%s", temp, name);
+}
+
+static void lresult(const char *what, BOOL b) {
+    DWORD e = GetLastError();
+    printf("l %s: %d", what, b);
+    if (!b) printf(" gle %lu", e);
+}
+
+static void links_of(HANDLE h) {
+    BY_HANDLE_FILE_INFORMATION bh;
+    if (GetFileInformationByHandle(h, &bh)) printf(" | links %lu", bh.nNumberOfLinks);
+    else printf(" | byhandle gle %lu", GetLastError());
+}
+
+static void content(const WCHAR *path) {
+    HANDLE r = CreateFileW(path, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
+    char t[32];
+    DWORD n = 0;
+    if (r == INVALID_HANDLE_VALUE) {
+        printf(" | open gle %lu", GetLastError());
+        return;
+    }
+    memset(t, 0, sizeof t);
+    ReadFile(r, t, 31, &n, NULL);
+    printf(" | \"%s\"", t);
+    CloseHandle(r);
+}
+
+static int exists(const WCHAR *path) {
+    return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+}
+
+/* rename_info's layout naming `\??\full`. */
+static ULONG link_info_at(const WCHAR *full, ULONG flags_or_replace, int ex) {
+    static WCHAR path[MAX_PATH];
+    ULONG at = ptr8() ? 16 : 8, len;
+    swprintf(path, MAX_PATH, L"\\??\\%s", full);
+    len = (ULONG)wcslen(path) * 2;
+    memset(buf, 0, sizeof buf);
+    if (ex) memcpy(buf, &flags_or_replace, 4); else buf[0] = (unsigned char)flags_or_replace;
+    memcpy(buf + at, &len, 4);
+    memcpy(buf + at + 4, path, len);
+    return at + 4 + len;
+}
+
+static HANDLE made(const WCHAR *path, const char *text) {
+    HANDLE h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 7, NULL, CREATE_ALWAYS, 0, NULL);
+    DWORD n;
+    WriteFile(h, text, (DWORD)strlen(text), &n, NULL);
+    return h;
+}
+
+static void link1657(void) {
+    static const WCHAR *NAMES[] = { L"l-a.txt", L"l-b.txt", L"l-c.txt", L"l-d.txt", L"l-e.txt", L"l-ca.txt", L"l-other.txt", L"l-x.txt", L"l-y.txt", L"l-z.txt",
+        L"l-ro.txt", L"l-ra.txt", L"l-dirlink" };
+    WCHAR a[MAX_PATH], b[MAX_PATH], c[MAX_PATH], d[MAX_PATH], e[MAX_PATH], other[MAX_PATH], dirp[MAX_PATH], t[MAX_PATH], x[MAX_PATH], y[MAX_PATH];
+    char aa[MAX_PATH], ca[MAX_PATH], text[16];
+    HANDLE h, h2, hd;
+    DWORD n;
+    BOOL r;
+    ULONG len;
+    size_t i;
+    for (i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
+        lpath(t, NAMES[i]);
+        DeleteFileW(t);
+    }
+    lpath(a, L"l-a.txt"); lpath(b, L"l-b.txt"); lpath(c, L"l-c.txt"); lpath(d, L"l-d.txt"); lpath(e, L"l-e.txt");
+    lpath(other, L"l-other.txt"); lpath(dirp, L"l-dir"); lpath(x, L"l-x.txt"); lpath(y, L"l-y.txt");
+    RemoveDirectoryW(dirp);
+    h = made(a, "first");
+    printf("l before:"); links_of(h); after(h, 5); after(h, 54); printf("\n");
+    SetLastError(0xbeef);
+    r = CreateHardLinkW(b, a, NULL); lresult("create", r); links_of(h); after(h, 5); after(h, 54); content(b); printf("\n");
+    /* Written through one name, read through the other. */
+    h2 = CreateFileW(b, GENERIC_READ | GENERIC_WRITE, 7, NULL, OPEN_EXISTING, 0, NULL);
+    WriteFile(h2, "SECOND", 6, &n, NULL);
+    printf("l written through b:"); links_of(h2); content(a);
+    memset(text, 0, sizeof text);
+    SetFilePointer(h, 0, NULL, FILE_BEGIN);
+    ReadFile(h, text, 15, &n, NULL);
+    printf(" | read through a \"%s\"", text); after(h, 5); printf("\n");
+    CloseHandle(h2);
+    r = CreateHardLinkW(b, a, NULL); lresult("create again", r); printf("\n");
+    lpath(t, L"L-B.TXT"); r = CreateHardLinkW(t, a, NULL); lresult("create other case", r); printf("\n");
+    lpath(t, L"l-missing.txt"); r = CreateHardLinkW(c, t, NULL); lresult("create of missing", r); printf(" | c exists %d\n", exists(c));
+    lpath(t, L"nofolder\\l-c.txt"); r = CreateHardLinkW(t, a, NULL); lresult("create in missing folder", r); printf("\n");
+    CreateDirectoryW(dirp, NULL);
+    r = CreateHardLinkW(c, dirp, NULL); lresult("create of folder", r); printf(" | c exists %d\n", exists(c));
+    r = CreateHardLinkW(dirp, a, NULL); lresult("create onto folder", r); printf("\n");
+    r = CreateHardLinkW(a, a, NULL); lresult("create onto itself", r); links_of(h); printf("\n");
+    WideCharToMultiByte(CP_ACP, 0, a, -1, aa, MAX_PATH, NULL, NULL);
+    lpath(t, L"l-ca.txt");
+    WideCharToMultiByte(CP_ACP, 0, t, -1, ca, MAX_PATH, NULL, NULL);
+    r = CreateHardLinkA(ca, aa, NULL); lresult("create a", r); links_of(h); printf("\n");
+    /* One name deleted: the others stay. */
+    r = DeleteFileW(b); lresult("delete b", r); links_of(h); after(h, 5); printf(" | b exists %d", exists(b)); content(a); printf("\n");
+    /* FileLinkInformation. */
+    len = link_info_at(d, 0, 0); set("link d", h, buf, len, 11); links_of(h); content(d); printf("\n");
+    len = link_info_at(d, 0, 0); set("link d again", h, buf, len, 11); printf("\n");
+    len = link_info_at(d, 1, 0); set("link d replace", h, buf, len, 11); links_of(h); printf("\n");
+    len = link_info_at(a, 0, 0); set("link onto own name", h, buf, len, 11); links_of(h); printf("\n");
+    len = link_info_at(a, 1, 0); set("link onto own name replace", h, buf, len, 11); links_of(h); printf("\n");
+    h2 = made(other, "other");
+    len = link_info_at(other, 0, 0); set("link onto other", h, buf, len, 11); printf("\n");
+    len = link_info_at(other, 1, 0); set("link onto other replace open", h, buf, len, 11); links_of(h); links_of(h2); content(other); printf("\n");
+    CloseHandle(h2);
+    len = link_info_at(other, 1, 0); set("link onto other replace", h, buf, len, 11); links_of(h); content(other); printf("\n");
+    len = link_info_at(dirp, 1, 0); set("link onto folder replace", h, buf, len, 11); printf(" | folder %d\n", (GetFileAttributesW(dirp) & FILE_ATTRIBUTE_DIRECTORY) != 0);
+    lpath(t, L"nofolder\\l-c.txt"); len = link_info_at(t, 0, 0); set("link into missing folder", h, buf, len, 11); printf("\n");
+    len = link_info_at(e, 0, 0); set("link len short", h, buf, len - 2, 11); printf(" | e exists %d\n", exists(e));
+    /* FileLinkInformationEx (72): Flags 1 replaces. */
+    len = link_info_at(e, 0, 1); set("linkex e", h, buf, len, 72); links_of(h); printf("\n");
+    len = link_info_at(e, 0, 1); set("linkex e again", h, buf, len, 72); printf("\n");
+    len = link_info_at(e, 1, 1); set("linkex e replace", h, buf, len, 72); links_of(h); printf("\n");
+    /* A folder's handle. */
+    hd = CreateFileW(dirp, GENERIC_READ, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    lpath(t, L"l-dirlink"); len = link_info_at(t, 0, 0); set("link of folder", hd, buf, len, 11); printf(" | exists %d\n", exists(t));
+    CloseHandle(hd);
+    /* Handles without the right to write. */
+    h2 = CreateFileW(a, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
+    lpath(t, L"l-ro.txt"); len = link_info_at(t, 0, 0); set("link readonly handle", h2, buf, len, 11); printf(" | exists %d\n", exists(t));
+    CloseHandle(h2);
+    h2 = CreateFileW(a, FILE_READ_ATTRIBUTES, 7, NULL, OPEN_EXISTING, 0, NULL);
+    lpath(t, L"l-ra.txt"); len = link_info_at(t, 0, 0); set("link readattributes handle", h2, buf, len, 11); printf(" | exists %d\n", exists(t));
+    CloseHandle(h2);
+    /* A file open without sharing, and with read sharing only. */
+    h2 = CreateFileW(x, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    r = CreateHardLinkW(y, x, NULL); lresult("create of unshared", r); printf(" | y exists %d\n", exists(y));
+    CloseHandle(h2);
+    DeleteFileW(y);
+    h2 = CreateFileW(x, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    r = CreateHardLinkW(y, x, NULL); lresult("create of read shared", r); printf(" | y exists %d\n", exists(y));
+    CloseHandle(h2);
+    /* Other volumes: S: NTFS, R: FAT32. */
+    if (exists(L"S:\\")) {
+        r = CreateHardLinkW(L"S:\\l-a.txt", a, NULL); lresult("create onto ntfs volume", r); printf(" | exists %d\n", exists(L"S:\\l-a.txt"));
+        len = link_info_at(L"S:\\l-a2.txt", 0, 0); set("link onto ntfs volume", h, buf, len, 11); printf("\n");
+    } else {
+        printf("l ntfs volume: absent\n");
+    }
+    if (exists(L"R:\\")) {
+        WCHAR fs[32] = L"";
+        GetVolumeInformationW(L"R:\\", NULL, 0, NULL, NULL, NULL, fs, 32);
+        printf("l fat volume: %ls\n", fs);
+        h2 = made(L"R:\\f.txt", "fat");
+        r = CreateHardLinkW(L"R:\\g.txt", L"R:\\f.txt", NULL); lresult("create on fat", r); printf(" | exists %d\n", exists(L"R:\\g.txt"));
+        len = link_info_at(L"R:\\g2.txt", 0, 0); set("link on fat", h2, buf, len, 11); printf(" | exists %d\n", exists(L"R:\\g2.txt"));
+        len = link_info_at(L"R:\\f.txt", 0, 0); set("link on fat onto own name", h2, buf, len, 11); printf("\n");
+        r = CreateHardLinkW(L"R:\\h.txt", a, NULL); lresult("create onto fat volume", r); printf("\n");
+        len = link_info_at(L"R:\\h2.txt", 0, 0); set("link onto fat volume", h, buf, len, 11); printf("\n");
+        r = CreateHardLinkW(c, L"R:\\f.txt", NULL); lresult("create from fat volume", r); printf("\n");
+        CloseHandle(h2);
+    } else {
+        printf("l fat volume: absent\n");
+    }
+    /* The first name deleted while the file is open by it. */
+    r = DeleteFileW(a); lresult("delete a while open", r); links_of(h); after(h, 5); after(h, 54); printf(" | a exists %d\n", exists(a));
+    CloseHandle(h);
+    lpath(t, L"l-ca.txt");
+    printf("l after close: a exists %d ca exists %d d exists %d", exists(a), exists(t), exists(d)); content(t);
+    h = CreateFileW(t, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
+    links_of(h); printf("\n");
+    CloseHandle(h);
 }

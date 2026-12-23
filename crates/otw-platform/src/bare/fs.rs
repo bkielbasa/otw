@@ -122,6 +122,17 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     Ok(())
 }
 
+/// `link` becomes another name of the file at `original` (`std`'s): what
+/// open handles wrote is written back first, so that the file has it
+/// by both names.
+pub fn hard_link(original: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
+    let (from, to) = (text(&original), text(&link));
+    if let Some(shared) = OPEN.get_file(from, identity(from)) {
+        flush_contents(&mut shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner))?;
+    }
+    OPEN.writing(&[to], || system().hard_link(from, to)).map_err(Error::from)
+}
+
 pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
     // (Open by this name or another of the file's.)
     let data = match OPEN.get_file(text(&from), identity(text(&from))) {

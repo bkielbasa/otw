@@ -212,8 +212,8 @@ fn non_test_sources(folders: &[&::std::path::Path]) -> Vec<(PathBuf, String)> {
 /// file, the function, the line. A function is one of a module or an
 /// impl; what is nested deeper counts with the one around it.
 fn host_path_writers(name: &str, code: &str) -> Vec<(String, String, String)> {
-    const WRITES: [&str; 10] =
-        ["fs::write(", "File::create(", "OpenOptions::new(", "File::options(", "fs::copy(", "set_permissions(", "set_modified(", "set_times(", "set_len(", "create_new("];
+    const WRITES: [&str; 11] =
+        ["fs::write(", "File::create(", "OpenOptions::new(", "File::options(", "fs::copy(", "set_permissions(", "set_modified(", "set_times(", "set_len(", "create_new(", "hard_link("];
     fn calls_host_path(line: &str) -> bool {
         line.match_indices("host_path(").any(|(at, _)| !line[..at].ends_with(|c: char| c == '.' || c == '_' || c.is_ascii_alphanumeric()))
     }

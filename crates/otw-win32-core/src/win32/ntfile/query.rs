@@ -119,6 +119,9 @@ pub(crate) struct Facts {
     pub allocation: u64,
     pub size: u64,
     pub links: u32,
+    /// Every name the file has, one deleted while a handle is open on it
+    /// too (FileStandardLinkInformation's TotalNumberOfLinks).
+    pub total_links: u32,
     pub delete_pending: bool,
     pub directory: bool,
     pub index: u64,
@@ -212,14 +215,14 @@ pub(crate) fn facts(ctx: &ApiContext, handle: u32, kind: Kind) -> Facts {
                 facts.directory = metadata.is_dir();
                 facts.size = if facts.directory { 0 } else { metadata.len() };
                 facts.allocation = (facts.size + 4095) & !4095;
-                facts.delete_pending = crate::win32::shares::with(|s| s.delete_pending((pid, handle)));
-                facts.links = if facts.directory {
-                    1
-                } else if facts.delete_pending {
-                    0
-                } else {
-                    crate::win32::shares::links(metadata)
-                };
+                let (pending, kept) = crate::win32::shares::with(|s| (s.delete_pending((pid, handle)), s.pending_name((pid, handle))));
+                facts.delete_pending = pending;
+                // A name whose deletion is pending is no link left; one
+                // deleted the POSIX way (DeleteFile) is gone, but counts
+                // in the total while the file is open (`link1657`).
+                let names = if facts.directory { 1 } else { crate::win32::shares::links(metadata) };
+                facts.links = names - u32::from(kept && !facts.directory).min(names);
+                facts.total_links = names + u32::from(pending && !kept && !facts.directory);
                 facts.index = crate::win32::shares::identity(metadata).map_or(u64::from(handle), |(_, file)| file);
                 // GetFileInformationByHandle's volume serial.
                 facts.serial = 0x4F54_5700;
@@ -566,7 +569,7 @@ pub(crate) fn answer(class: u32, kind: Kind, facts: &Facts, ptr: u32) -> Result<
         54 if disk => {
             let mut bytes = vec![0u8; 12];
             put32(&mut bytes, 0, facts.links);
-            put32(&mut bytes, 4, facts.links.max(1));
+            put32(&mut bytes, 4, facts.total_links.max(1));
             bytes[8] = u8::from(facts.delete_pending);
             bytes[9] = u8::from(facts.directory);
             bytes

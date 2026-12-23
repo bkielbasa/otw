@@ -23,6 +23,7 @@ use crate::platform::prelude::*;
 use crate::kernel::pe::ImportName;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
+pub mod link;
 pub mod query;
 pub mod set;
 pub mod volume;

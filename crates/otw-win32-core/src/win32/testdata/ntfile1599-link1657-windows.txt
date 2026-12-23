@@ -1,0 +1,43 @@
+pointer 8, Zw same 1
+l before: | links 1 | 5: 0 alloc 8 eof 5 links 1 delete 0 dir 0 | 54: 0 accessible 1 total 1 delete 0 dir 0
+l create: 1 | links 2 | 5: 0 alloc 8 eof 5 links 2 delete 0 dir 0 | 54: 0 accessible 2 total 2 delete 0 dir 0 | "first"
+l written through b: | links 2 | "SECOND" | read through a "SECOND" | 5: 0 alloc 8 eof 6 links 2 delete 0 dir 0
+l create again: 0 gle 183
+l create other case: 0 gle 183
+l create of missing: 0 gle 2 | c exists 0
+l create in missing folder: 0 gle 3
+l create of folder: 0 gle 5 | c exists 0
+l create onto folder: 0 gle 183
+l create onto itself: 0 gle 183 | links 2
+l create a: 1 | links 3
+l delete b: 1 | links 2 | 5: 0 alloc 8 eof 6 links 2 delete 0 dir 0 | b exists 0 | "SECOND"
+s link d: status 0 io 0 info 0 | links 3 | "SECOND"
+s link d again: status 0xc0000035 io 0xc0000035 info 0
+s link d replace: status 0 io 0 info 0 | links 3
+s link onto own name: status 0xc0000035 io 0xc0000035 info 0 | links 3
+s link onto own name replace: status 0 io 0 info 0 | links 3
+s link onto other: status 0xc0000035 io 0xc0000035 info 0
+s link onto other replace open: status 0xc0000022 io 0xc0000022 info 0 | links 3 | links 1 | "other"
+s link onto other replace: status 0 io 0 info 0 | links 4 | "SECOND"
+s link onto folder replace: status 0xc0000022 io 0xc0000022 info 0 | folder 1
+s link into missing folder: status 0xc000003a io 0x1111 info 0x2222
+s link len short: status 0xc000000d io 0x1111 info 0x2222 | e exists 0
+s linkex e: status 0 io 0 info 0 | links 5
+s linkex e again: status 0xc0000035 io 0xc0000035 info 0
+s linkex e replace: status 0 io 0 info 0 | links 5
+s link of folder: status 0xc00000ba io 0xc00000ba info 0 | exists 0
+s link readonly handle: status 0 io 0 info 0 | exists 1
+s link readattributes handle: status 0 io 0 info 0 | exists 1
+l create of unshared: 1 | y exists 1
+l create of read shared: 1 | y exists 1
+l create onto ntfs volume: 0 gle 17 | exists 0
+s link onto ntfs volume: status 0xc00000d4 io 0x1111 info 0x2222
+l fat volume: FAT32
+l create on fat: 0 gle 1 | exists 0
+s link on fat: status 0xc0000010 io 0x1111 info 0x2222 | exists 0
+s link on fat onto own name: status 0xc0000010 io 0x1111 info 0x2222
+l create onto fat volume: 0 gle 17
+s link onto fat volume: status 0xc00000d4 io 0x1111 info 0x2222
+l create from fat volume: 0 gle 17
+l delete a while open: 1 | links 6 | 5: 0 alloc 8 eof 6 links 6 delete 1 dir 0 | 54: 0 accessible 6 total 7 delete 1 dir 0 | a exists 0
+l after close: a exists 0 ca exists 1 d exists 1 | "SECOND" | links 6

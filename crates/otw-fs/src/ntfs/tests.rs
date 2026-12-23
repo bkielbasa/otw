@@ -876,6 +876,44 @@ fn hard_links_dos_names_and_posix_names() {
     assert_eq!(fs.name_of(inode.number).unwrap(), None);
 }
 
+/// #1657: CreateHardLink's link, made by OTW: another name of the same
+/// record (POSIX, no 8.3 name), counted, kept when the first goes; a
+/// name taken and a directory refused.
+#[test]
+fn hard_links_are_made_counted_and_outlive_the_first_name() {
+    use crate::filesystem::{FileSystem, FsErrorKind};
+    let (volume, fs) = fresh();
+    fs.create_dir("/Docs").unwrap();
+    fs.write_file("/Docs/Long document name.txt", b"shared").unwrap();
+    fs.hard_link("/Docs/Long document name.txt", "/Another name for it.txt").unwrap();
+    fs.hard_link("/Docs/LONGDO~1.TXT", "/Docs/b.txt").unwrap();
+    let fs2 = reopen(&volume);
+    let inode = fs2.resolve("/Docs/Long document name.txt").unwrap().0;
+    let link = fs2.resolve("/Another name for it.txt").unwrap().0;
+    assert_eq!(link.number, inode.number);
+    assert_eq!(fs2.entry("/Docs/b.txt").unwrap().links, 3);
+    assert!(inode.file_names().iter().filter(|n| n.name == utf16("Another name for it.txt")).all(|n| n.namespace == NAMESPACE_POSIX));
+    // No 8.3 name for a link.
+    assert!(!fs2.list("/").unwrap().iter().any(|e| e.short_name.starts_with("ANOTHE")));
+    // Written through one name, read through the others.
+    fs.write_file("/Docs/b.txt", b"written").unwrap();
+    assert_eq!(reopen(&volume).read_file("/Another name for it.txt").unwrap(), b"written");
+    // A name taken, a directory.
+    assert!(matches!(fs.hard_link("/Docs/b.txt", "/Another name for it.txt"), Err(NtfsError::AlreadyExists(_))));
+    assert!(matches!(fs.hard_link("/Docs", "/Docs2"), Err(NtfsError::IsADirectory(_))));
+    assert!(fs.hard_link("/Docs/b.txt", "/Missing/c.txt").is_err());
+    // The first name goes, the others stay.
+    fs.remove("/Docs/Long document name.txt").unwrap();
+    let fs2 = reopen(&volume);
+    assert_eq!(fs2.read_file("/Docs/b.txt").unwrap(), b"written");
+    assert_eq!(fs2.entry("/Another name for it.txt").unwrap().links, 2);
+    assert_eq!(FileSystem::info(&fs2, "/Docs/b.txt").unwrap().links, 2);
+    // Through the trait, as the kernel asks.
+    FileSystem::hard_link(&fs, "/Docs/b.txt", "/Docs/c.txt").unwrap();
+    assert_eq!(reopen(&volume).entry("/Docs/c.txt").unwrap().links, 3);
+    assert_eq!(FileSystem::hard_link(&fs, "/Docs", "/D").unwrap_err().kind, FsErrorKind::IsADirectory);
+}
+
 #[test]
 fn reparse_points_without_a_target_are_reported_not_followed() {
     let (volume, fs) = fresh();

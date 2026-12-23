@@ -1,7 +1,7 @@
 //! NtSetInformationFile's classes, over KERNEL32's calls on a handle:
 //! FileBasicInformation (SetFileInformationByHandle's FileBasicInfo, #738),
-//! FileRenameInformation(Ex) (MoveFileEx), FileLinkInformation
-//! (CreateHardLink's: not supported), FileDispositionInformation(Ex) (FileDispositionInfo,
+//! FileRenameInformation(Ex) (MoveFileEx), FileLinkInformation(Ex)
+//! (CreateHardLink's, `link`, #1657), FileDispositionInformation(Ex) (FileDispositionInfo,
 //! #1241), FilePositionInformation, FileModeInformation,
 //! FileEndOfFileInformation (SetEndOfFile), FileAllocationInformation,
 //! FilePipeInformation (SetNamedPipeHandleState), FileCompletionInformation
@@ -16,7 +16,8 @@
 //! mode bit that is not the handle's to set, the folder attribute on a
 //! file, a port bound already, a pipe mode on what is no pipe are
 //! STATUS_INVALID_PARAMETER. Only a name taken already
-//! (STATUS_OBJECT_NAME_COLLISION) is written in the IO_STATUS_BLOCK too.
+//! (STATUS_OBJECT_NAME_COLLISION), and a link's denial and folder
+//! (`link`), are written in the IO_STATUS_BLOCK too.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -28,7 +29,6 @@ use crate::win32::{ApiContext, GuestMemory};
 
 const STATUS_PRIVILEGE_NOT_HELD: u32 = 0xC000_0061;
 const STATUS_OBJECT_NAME_COLLISION: u32 = 0xC000_0035;
-const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
 
 const FILE_WRITE_DATA: u32 = 0x2;
 const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
@@ -42,7 +42,7 @@ pub(crate) fn fixed_length(class: u32, ptr: u32) -> Option<usize> {
         4 => 40,
         // ReplaceIfExists (or Flags), RootDirectory, FileNameLength,
         // FileName[1].
-        10 | 11 | 65 => 2 * ptr + 4 + 2,
+        10 | 11 | 65 | 72 => 2 * ptr + 4 + 2,
         13 => 1,
         14 | 19 | 20 | 39 => 8,
         16 | 41 | 64 => 4,
@@ -70,9 +70,10 @@ pub(crate) fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
         Ok(kind) => kind,
         Err(status) => return status,
     };
+    let link = matches!(class, 11 | 72);
     let (status, written) = match set(ctx, memory, handle, kind, info, length, class) {
         Ok(()) => (0, true),
-        Err(status) => (status, status == STATUS_OBJECT_NAME_COLLISION),
+        Err(status) => (status, status == STATUS_OBJECT_NAME_COLLISION || link && matches!(status, STATUS_ACCESS_DENIED | super::link::STATUS_FILE_IS_A_DIRECTORY)),
     };
     if written && status_at != 0 {
         super::query::write_io_status(memory, status_at, status, 0);
@@ -123,8 +124,10 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
                 _ => STATUS_ACCESS_DENIED,
             })
         }
-        10 | 11 | 65 if disk => {
-            let replace = if class == 65 { memory.read_u32(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes(info, 1).is_some_and(|b| b[0] != 0) };
+        // A folder has no links.
+        11 | 72 if kind == Kind::Directory => Err(super::link::STATUS_FILE_IS_A_DIRECTORY),
+        10 | 11 | 65 | 72 if disk => {
+            let replace = if matches!(class, 65 | 72) { memory.read_u32(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes(info, 1).is_some_and(|b| b[0] != 0) };
             let name_length = memory.read_u32(info + 2 * ptr).unwrap_or(0) as usize;
             if 2 * ptr as usize + 4 + name_length > length {
                 return Err(STATUS_INVALID_PARAMETER);
@@ -132,7 +135,7 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
             let units: Vec<u16> = memory.read_bytes(info + 2 * ptr + 4, name_length.min(0x8000)).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             let native = String::from_utf16_lossy(&units);
             let to = super::win32_path(&native).ok_or(STATUS_INVALID_PARAMETER)?;
-            if class == 11 { link(ctx, memory, handle, &to, replace) } else { rename(ctx, memory, handle, &to, replace) }
+            if matches!(class, 11 | 72) { super::link::link(ctx, &path_of(ctx, handle)?, to.as_bytes(), replace) } else { rename(ctx, memory, handle, &to, replace) }
         }
         13 | 64 if disk => {
             let delete = if class == 64 { memory.read_u32(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes(info, 1).is_some_and(|b| b[0] != 0) };
@@ -256,21 +259,4 @@ fn rename(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, to: &str,
     }
     ctx.shared.borrow_mut().file_paths.insert(handle, to.as_bytes().to_vec());
     Ok(())
-}
-
-/// FileLinkInformation: a name taken already is
-/// STATUS_OBJECT_NAME_COLLISION (without ReplaceIfExists); otherwise
-/// CreateHardLink's answer, which makes no links in OTW
-/// (ERROR_NOT_SUPPORTED: STATUS_NOT_SUPPORTED).
-fn link(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, to: &str, replace: bool) -> Result<(), u32> {
-    path_of(ctx, handle)?;
-    let target: Vec<u8> = to.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
-    let at = scratch(ctx, target.len() as u32);
-    let _ = memory.write_bytes(at, &target);
-    let exists = win32(ctx, memory, "GetFileAttributesW", &[at]) != u32::MAX;
-    free(ctx, at);
-    if exists && !replace {
-        return Err(STATUS_OBJECT_NAME_COLLISION);
-    }
-    Err(STATUS_NOT_SUPPORTED)
 }

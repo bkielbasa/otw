@@ -462,7 +462,6 @@ pub struct FileName {
     pub name: Vec<u16>,
 }
 
-#[cfg(test)]
 pub(super) const NAMESPACE_POSIX: u8 = 0;
 pub(super) const NAMESPACE_WIN32: u8 = 1;
 pub(super) const NAMESPACE_DOS: u8 = 2;

@@ -208,6 +208,9 @@ pub enum FsErrorKind {
     /// A value the file system cannot keep (FAT: a time before 1980;
     /// Windows' ERROR_INVALID_PARAMETER, #784).
     InvalidParameter,
+    /// What the file system cannot do at all (FAT: a hard link; Windows'
+    /// STATUS_INVALID_DEVICE_REQUEST, #1657).
+    Unsupported,
     /// The volume, or something it holds that is not handled.
     Other,
 }
@@ -295,6 +298,12 @@ pub trait FileSystem: Send + Sync {
     fn create_dir(&self, path: &str) -> Result<(), FsError>;
     fn remove(&self, path: &str) -> Result<(), FsError>;
     fn rename(&self, from: &str, to: &str) -> Result<(), FsError>;
+    /// Give the file at `from` another name, `to` (a hard link, #1657),
+    /// where the file system has them ([`FileSystem::hard_links`]);
+    /// `Unsupported` where it has none (FAT).
+    fn hard_link(&self, from: &str, _to: &str) -> Result<(), FsError> {
+        Err(FsError { kind: FsErrorKind::Unsupported, message: format!("{from}: {} has no hard links", self.kind()) })
+    }
     /// Set the entry's times (FILETIMEs: 100 ns since 1601; None leaves
     /// one), as far as the file system keeps them: NTFS to the 100 ns,
     /// FAT as Windows' FAT driver does (the creation time down to 10 ms,
@@ -460,6 +469,10 @@ impl FileSystem for NtfsFileSystem {
         Ok(NtfsFileSystem::rename(self, from, to)?)
     }
 
+    fn hard_link(&self, from: &str, to: &str) -> Result<(), FsError> {
+        Ok(NtfsFileSystem::hard_link(self, from, to)?)
+    }
+
     fn set_attributes(&self, path: &str, attributes: u32) -> Result<(), FsError> {
         Ok(NtfsFileSystem::set_attributes(self, path, attributes)?)
     }
@@ -611,6 +624,23 @@ mod tests {
         assert!(fs.hard_links());
         check(fs.as_ref());
         assert!(mount(Arc::new(MemoryVolume::new(vec![0u8; 4096]))).is_err());
+    }
+
+    /// #1657: a hard link through the interface: NTFS makes it, FAT has
+    /// none (Unsupported: Windows' FAT driver answers
+    /// STATUS_INVALID_DEVICE_REQUEST, `ntfile1599.c link1657`).
+    #[test]
+    fn hard_links_are_ntfs_s_and_fat_has_none() {
+        let fat = mount(Arc::new(MemoryVolume::new(crate::fat32::tests::test_image()))).unwrap();
+        fat.write_file("/F.TXT", b"fat").unwrap();
+        assert_eq!(fat.hard_link("/F.TXT", "/G.TXT").unwrap_err().kind, FsErrorKind::Unsupported);
+        assert!(fat.info("/G.TXT").is_err());
+        let ntfs = crate::ntfs::tests::mounted(crate::ntfs::tests::Format::default()).0.image();
+        let ntfs = mount(Arc::new(MemoryVolume::new(ntfs))).unwrap();
+        ntfs.write_file("/a.txt", b"a").unwrap();
+        ntfs.hard_link("/a.txt", "/b.txt").unwrap();
+        assert_eq!((ntfs.info("/b.txt").unwrap().file, ntfs.info("/b.txt").unwrap().links), (ntfs.info("/a.txt").unwrap().file, 2));
+        assert_eq!(ntfs.hard_link("/a.txt", "/b.txt").unwrap_err().kind, FsErrorKind::AlreadyExists);
     }
 
     /// Times set through the interface (FILETIMEs) and listed back, as

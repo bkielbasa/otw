@@ -554,6 +554,31 @@ impl System for Kernel {
         }
     }
 
+    /// A hard link on another drive whose file system has them (NTFS,
+    /// #1657); drive C: (FAT32, or files kept in memory) has none, and
+    /// none goes between drives.
+    fn hard_link(&self, from: &str, to: &str) -> Result<(), ErrorKind> {
+        match (split_other(from), split_other(to)) {
+            (Some((a, _)), Some((b, _))) if a == b => {
+                let (Some((fs, from_rest)), Some((_, to_rest))) = (self.other(from), self.other(to)) else { return Err(ErrorKind::NotFound) };
+                fs.hard_link(&from_rest, &to_rest).map_err(|error| {
+                    use otw_vm::filesystem::FsErrorKind as K;
+                    let kind = match error.kind {
+                        K::Unsupported => ErrorKind::Unsupported,
+                        K::AlreadyExists => ErrorKind::AlreadyExists,
+                        K::NotFound | K::NotADirectory => ErrorKind::NotFound,
+                        K::IsADirectory | K::ReadOnly => ErrorKind::PermissionDenied,
+                        _ => ErrorKind::Other,
+                    };
+                    Self::other_result("linking", from, Err(error));
+                    kind
+                })
+            }
+            (None, None) => Err(ErrorKind::Unsupported),
+            _ => Err(ErrorKind::Other),
+        }
+    }
+
     fn rename(&self, from: &str, to: &str) -> bool {
         match (split_other(from), split_other(to)) {
             (Some((a, _)), Some((b, _))) if a == b => {

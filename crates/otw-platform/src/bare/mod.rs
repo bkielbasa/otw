@@ -113,6 +113,12 @@ pub trait System: Send + Sync {
     fn create_dir(&self, path: &str) -> bool;
     fn remove(&self, path: &str) -> bool;
     fn rename(&self, from: &str, to: &str) -> bool;
+    /// Give the file at `from` another name, `to` (a hard link, #1657):
+    /// Err why not, `Unsupported` where its drive has none (FAT), `Other`
+    /// between drives.
+    fn hard_link(&self, _from: &str, _to: &str) -> Result<(), io::ErrorKind> {
+        Err(io::ErrorKind::Unsupported)
+    }
     /// Set the times of the file or directory at `path` (FILETIMEs, see
     /// `filetime`; None leaves one), as far as its drive keeps them;
     /// Err why not: `InvalidInput` for a time the drive cannot keep (FAT:

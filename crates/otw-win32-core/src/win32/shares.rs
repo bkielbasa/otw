@@ -312,6 +312,12 @@ impl Shares {
         self.files.iter().any(|(key, opens)| opens.iter().any(|o| o.owner == owner && (o.unlinked || self.pending.contains_key(key))))
     }
 
+    /// Whether the file of `owner`'s handle is to be deleted with its name
+    /// still there (FileDispositionInfo, not DeleteFile's POSIX way).
+    pub fn pending_name(&self, owner: Owner) -> bool {
+        self.files.iter().any(|(key, opens)| self.pending.contains_key(key) && opens.iter().any(|o| o.owner == owner && !o.unlinked))
+    }
+
     /// Whether `path`'s deletion is pending: GetFileAttributes of it is
     /// ERROR_ACCESS_DENIED.
     pub fn is_pending(&self, path: &str) -> bool {
@@ -350,6 +356,12 @@ impl Shares {
                 opens.push(Open { owner: copy, ..open });
             }
         }
+    }
+
+    /// Whether a handle is open on the file at host path `path` (whatever
+    /// name it was opened by): a link does not replace it (#1657).
+    pub fn is_open(&self, path: &str) -> bool {
+        self.files.get(&key(path)).is_some_and(|opens| !opens.is_empty())
     }
 
     /// Whether `path` may be deleted or renamed (by a handle of `except`'s

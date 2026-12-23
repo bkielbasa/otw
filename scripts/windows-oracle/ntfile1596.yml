@@ -1,0 +1,74 @@
+# ntfile1599.c's rounds sock1596 (sockets, #1596) and link1657 (hard links, #1657), with a FAT32 volume R: and an NTFS volume S: attached.
+name: ntfile1596
+on:
+  push:
+    branches: [ci-1596]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: volumes
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $fat = "$env:RUNNER_TEMP\fat1657.vhd"
+          $ntfs = "$env:RUNNER_TEMP\ntfs1657.vhd"
+          @"
+          create vdisk file="$fat" maximum=256 type=expandable
+          select vdisk file="$fat"
+          attach vdisk
+          create partition primary
+          format fs=fat32 quick label=FAT1657
+          assign letter=R
+          create vdisk file="$ntfs" maximum=256 type=expandable
+          select vdisk file="$ntfs"
+          attach vdisk
+          create partition primary
+          format fs=ntfs quick label=NTFS1657
+          assign letter=S
+          "@ | Out-File -Encoding ascii out\diskpart.txt
+          diskpart /s out\diskpart.txt | Out-File -Encoding ascii out\diskpart-log.txt
+          Get-Volume | Format-Table -AutoSize | Out-File -Append -Encoding ascii out\diskpart-log.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT ntfile1599.c /Febin/ntfile1599-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($round in "sock1596", "link1657") {
+            cmd /c "bin\ntfile1599-x86.exe $round > out\$round-x86.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content out\$round-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT ntfile1599.c /Febin/ntfile1599-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($round in "sock1596", "link1657") {
+            cmd /c "bin\ntfile1599-x64.exe $round > out\$round-x64.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content out\$round-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ntfile1596-${{ matrix.os }}
+          path: scripts/windows-oracle/out
