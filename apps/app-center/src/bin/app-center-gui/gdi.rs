@@ -10,9 +10,10 @@
 
 use app_center::ui::geom::Rect;
 use app_center::ui::scale::Scale;
+use app_center::ui::kept::Kept;
 use app_center::ui::shape;
 use app_center::ui::theme::{self, Font};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use windows_sys::Win32::Foundation::{RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -20,15 +21,35 @@ use windows_sys::Win32::Graphics::Gdi::{
     DeleteDC, DeleteObject, Ellipse, FillRect, GetStockObject, GetTextExtentPoint32W,
     GetTextMetricsW, RoundRect, SelectObject, SetBkMode, SetTextColor, TextOutW, AC_SRC_ALPHA,
     AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CLEARTYPE_QUALITY, DEFAULT_CHARSET,
-    DIB_RGB_COLORS, HBITMAP, HDC, HFONT, HGDIOBJ, NULL_BRUSH, NULL_PEN, PS_SOLID, TEXTMETRICW,
-    TRANSPARENT,
+    DIB_RGB_COLORS, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, NULL_BRUSH, NULL_PEN, PS_SOLID,
+    TEXTMETRICW, TRANSPARENT,
 };
 
-/// The fonts of [`Font`], created once.
+/// The fonts of [`Font`], created once; and the brushes and smoothed discs
+/// paints use, each made the first time (#1780: a GDI call costs tens of
+/// microseconds in OTW, and a paint made and deleted a brush for each of
+/// its fifty fills and a bitmap and a DC for each rounded corner).
 pub struct Fonts {
     handles: HashMap<Font, HFONT>,
     /// The scale they are made for.
     pub scale: Scale,
+    brushes: RefCell<Kept<u32, Brush>>,
+    discs: RefCell<Kept<(i32, u32), Disc>>,
+}
+
+/// The most brushes and discs kept (the window uses a handful of each).
+const KEPT: usize = 64;
+
+/// A solid brush, deleted with it.
+struct Brush(HBRUSH);
+
+impl Drop for Brush {
+    fn drop(&mut self) {
+        // SAFETY: our brush, not selected into any DC (FillRect takes it).
+        unsafe {
+            DeleteObject(self.0);
+        }
+    }
 }
 
 impl Fonts {
@@ -64,7 +85,12 @@ impl Fonts {
                 (f, h)
             })
             .collect();
-        Fonts { handles, scale }
+        Fonts {
+            handles,
+            scale,
+            brushes: RefCell::new(Kept::new(KEPT)),
+            discs: RefCell::new(Kept::new(KEPT)),
+        }
     }
 
     pub fn get(&self, f: Font) -> HFONT {
@@ -184,6 +210,10 @@ pub struct Painter<'a> {
     original_font: HGDIOBJ,
     heights: RefCell<HashMap<Font, i32>>,
     scale: Scale,
+    /// The font selected into the DC and its text colour now: not set
+    /// again for each piece of text.
+    selected: Cell<Option<Font>>,
+    text_color: Cell<Option<u32>>,
 }
 
 impl<'a> Painter<'a> {
@@ -199,14 +229,20 @@ impl<'a> Painter<'a> {
             original_font,
             heights: RefCell::new(HashMap::new()),
             scale: fonts.scale,
+            selected: Cell::new(Some(Font::Body)),
+            text_color: Cell::new(None),
         }
     }
 
     fn select(&self, f: Font) {
+        if self.selected.get() == Some(f) {
+            return;
+        }
         // SAFETY: selecting our own font into our DC.
         unsafe {
             SelectObject(self.dc, self.fonts.get(f));
         }
+        self.selected.set(Some(f));
     }
 
     pub fn fill(&self, r: Rect, color: u32) {
@@ -218,11 +254,30 @@ impl<'a> Painter<'a> {
         if r.is_empty() {
             return;
         }
-        // SAFETY: the brush is created, used and deleted here.
-        unsafe {
-            let brush = CreateSolidBrush(color);
-            FillRect(self.dc, &rect(r), brush);
-            DeleteObject(brush);
+        let mut brushes = self.fonts.brushes.borrow_mut();
+        // SAFETY: a solid brush, kept (`Fonts::brushes`) and deleted with it.
+        let made = || {
+            Some(unsafe { CreateSolidBrush(color) })
+                .filter(|&b| b != 0)
+                .map(Brush)
+        };
+        if let Some(brush) = brushes.get_or_make(color, made) {
+            // SAFETY: our DC and brush.
+            unsafe {
+                FillRect(self.dc, &rect(r), brush.0);
+            }
+        }
+    }
+
+    /// The smoothed disc of `diameter` in `color`, made the first time.
+    fn with_disc(&self, diameter: i32, color: u32, draw: impl FnOnce(&Disc)) -> bool {
+        let mut discs = self.fonts.discs.borrow_mut();
+        match discs.get_or_make((diameter, color), || Disc::new(self.dc, diameter, color)) {
+            Some(disc) => {
+                draw(disc);
+                true
+            }
+            None => false,
         }
     }
 
@@ -262,17 +317,18 @@ impl<'a> Painter<'a> {
             self.fill_px(r, color);
             return true;
         }
-        let Some(disc) = Disc::new(self.dc, rad * 2, color) else {
-            return false;
-        };
-        self.fill_px(Rect::new(r.left, r.top + rad, r.right, r.bottom - rad), color);
-        self.fill_px(Rect::new(r.left + rad, r.top, r.right - rad, r.top + rad), color);
-        self.fill_px(Rect::new(r.left + rad, r.bottom - rad, r.right - rad, r.bottom), color);
-        disc.blend(self.dc, r.left, r.top, 0, 0, rad);
-        disc.blend(self.dc, r.right - rad, r.top, rad, 0, rad);
-        disc.blend(self.dc, r.left, r.bottom - rad, 0, rad, rad);
-        disc.blend(self.dc, r.right - rad, r.bottom - rad, rad, rad, rad);
-        true
+        self.with_disc(rad * 2, color, |disc| {
+            let middle = Rect::new(r.left, r.top + rad, r.right, r.bottom - rad);
+            let top = Rect::new(r.left + rad, r.top, r.right - rad, r.top + rad);
+            let bottom = Rect::new(r.left + rad, r.bottom - rad, r.right - rad, r.bottom);
+            self.fill_px(middle, color);
+            self.fill_px(top, color);
+            self.fill_px(bottom, color);
+            disc.blend(self.dc, r.left, r.top, 0, 0, rad);
+            disc.blend(self.dc, r.right - rad, r.top, rad, 0, rad);
+            disc.blend(self.dc, r.left, r.bottom - rad, 0, rad, rad);
+            disc.blend(self.dc, r.right - rad, r.bottom - rad, rad, rad, rad);
+        })
     }
 
     /// GDI's own RoundRect, stair-stepped corners and all (screen pixels;
@@ -318,11 +374,13 @@ impl<'a> Painter<'a> {
     pub fn ellipse(&self, r: Rect, fill: u32) {
         let r = self.scale.rect(r);
         // A round dot: the smoothed disc (#1756).
-        if r.width() == r.height() && r.width() > 0 {
-            if let Some(disc) = Disc::new(self.dc, r.width(), fill) {
-                disc.blend(self.dc, r.left, r.top, 0, 0, r.width());
-                return;
-            }
+        if r.width() == r.height()
+            && r.width() > 0
+            && self.with_disc(r.width(), fill, |disc| {
+                disc.blend(self.dc, r.left, r.top, 0, 0, r.width())
+            })
+        {
+            return;
         }
         // SAFETY: as in round_rect.
         unsafe {
@@ -424,7 +482,10 @@ impl<'a> Painter<'a> {
         let w = utf16(text);
         // SAFETY: `w` is valid for the call.
         unsafe {
-            SetTextColor(self.dc, color);
+            if self.text_color.get() != Some(color) {
+                SetTextColor(self.dc, color);
+                self.text_color.set(Some(color));
+            }
             TextOutW(self.dc, self.scale.px(x), self.scale.px(y), w.as_ptr(), w.len() as i32);
         }
     }

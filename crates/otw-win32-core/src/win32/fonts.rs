@@ -819,6 +819,9 @@ pub struct FaceData {
     /// The outlines OTW fits itself, of a face without programs that
     /// stands in for a hinted one (`ttfont::autofit`).
     pub(crate) fits: Mutex<crate::win32::ttfont::autofit::FitCache>,
+    /// The glyphs text drew in this face, rasterised once
+    /// (`ttfont::glyph_cache`, #1780).
+    pub(crate) drawn: Mutex<crate::win32::ttfont::glyph_cache::Drawn>,
 }
 
 impl FaceData {
@@ -877,6 +880,7 @@ impl FaceData {
             coords: Vec::new(),
             hints: Mutex::new(HashMap::new()),
             fits: Mutex::new(Default::default()),
+            drawn: Mutex::new(Default::default()),
         }
     }
 

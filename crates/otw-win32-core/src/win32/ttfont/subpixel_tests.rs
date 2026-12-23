@@ -172,6 +172,28 @@ fn a_subpixel_blends_with_gamma_1_2() {
     assert_eq!(cleartype_blend(0xa4, 0x1d, 3, 6), 102);
 }
 
+/// The blender of one text colour gives `cleartype_blend`'s value for
+/// every channel, background and share, the first time and from what it
+/// kept (#1780).
+#[test]
+fn a_text_colours_blender_is_the_blend() {
+    for color in [0x00_0000u32, 0xFF_FFFF, 0xA4_1D7F] {
+        let mut blender = Blender::new(color, 6);
+        for _ in 0..2 {
+            for back in 0..=255u8 {
+                for share in 0..=7u8 {
+                    for (channel, shift) in [(0, 16), (1, 8), (2, 0)] {
+                        assert_eq!(blender.mix(channel, back, share), cleartype_blend((color >> shift) as u8, back, share, 6), "{color:06x} {channel} over {back} at {share}");
+                    }
+                }
+            }
+        }
+        let under = 0x12_3456;
+        let expected = |shift: u32, share: u8| u32::from(cleartype_blend((color >> shift) as u8, (under >> shift) as u8, share, 6)) << shift;
+        assert_eq!(blender.pixel(0x8012_3456, [1, 6, 0]), expected(16, 1) | expected(8, 6) | expected(0, 0), "no alpha byte");
+    }
+}
+
 /// Only Selawik in DEFAULT_QUALITY and CLEARTYPE_QUALITY is drawn by its
 /// subpixels: ANTIALIASED_QUALITY keeps standard smoothing, and a face
 /// with programs (Liberation Sans for Arial) keeps it in ClearType too.

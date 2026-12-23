@@ -7,6 +7,7 @@ pub mod app;
 pub mod format;
 pub mod geom;
 pub mod installed;
+pub mod kept;
 pub mod layout;
 pub mod scale;
 pub mod scroll;

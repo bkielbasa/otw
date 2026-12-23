@@ -117,6 +117,49 @@ pub fn cleartype_blend(text: u8, back: u8, level: u8, full: u8) -> u8 {
     (mixed.powf(1.0 / 1.2) * 255.0 + 0.5) as u8
 }
 
+/// `cleartype_blend` of one text colour, each (channel, background,
+/// share) worked out once (#1780): the blend is three powers a channel,
+/// nine a pixel, and on bare metal a power is a library routine, not an
+/// instruction; a line of text over one background has a few dozen
+/// different ones among its thousands of subpixels.
+pub struct Blender {
+    text: [u8; 3],
+    full: u8,
+    /// By channel, background and share: the value plus one (0: not yet).
+    known: Vec<u16>,
+}
+
+impl Blender {
+    /// For text in `color` (0x00RRGGBB) of `full` shares a subpixel.
+    pub fn new(color: u32, full: u8) -> Self {
+        let text = [(color >> 16) as u8, (color >> 8) as u8, color as u8];
+        Self { text, full, known: vec![0; 3 * 256 * (usize::from(full) + 1)] }
+    }
+
+    /// Channel `channel` (0 red, 1 green, 2 blue) at share `share` over
+    /// `back`: `cleartype_blend`'s value.
+    pub fn mix(&mut self, channel: usize, back: u8, share: u8) -> u8 {
+        let share = share.min(self.full);
+        let at = (channel * 256 + usize::from(back)) * (usize::from(self.full) + 1) + usize::from(share);
+        match self.known[at] {
+            0 => {
+                let value = cleartype_blend(self.text[channel], back, share, self.full);
+                self.known[at] = u16::from(value) + 1;
+                value
+            }
+            known => (known - 1) as u8,
+        }
+    }
+
+    /// A pixel's red, green and blue `shares` over `under` (0x00RRGGBB).
+    pub fn pixel(&mut self, under: u32, shares: [u8; 3]) -> u32 {
+        let r = self.mix(0, (under >> 16) as u8, shares[0]);
+        let g = self.mix(1, (under >> 8) as u8, shares[1]);
+        let b = self.mix(2, under as u8, shares[2]);
+        u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)
+    }
+}
+
 #[cfg(test)]
 #[path = "subpixel_tests.rs"]
 mod tests;

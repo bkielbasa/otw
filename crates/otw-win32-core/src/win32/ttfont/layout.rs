@@ -547,17 +547,15 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
         // coverage) by its share.
         // `sub`: ClearType's shares of red, green and blue
         // (`subpixel::cleartype_blend`).
-        let full = subpixel::ACROSS as u8;
+        // (Each channel's blends worked out once a run: `subpixel::Blender`.)
+        let mut blender = (!run.subpixels.is_empty()).then(|| subpixel::Blender::new(color, subpixel::ACROSS as u8));
         let mut blend = |x: i32, y: i32, alpha: u8, tabled: bool, sub: Option<[u8; 3]>| {
-            if let Some(shares) = sub {
+            if let (Some(shares), Some(blender)) = (sub, blender.as_mut()) {
                 if !clip.contains(x, y) {
                     return;
                 }
                 let Some(under) = target.surface.get(x, y) else { return };
-                let mix = |shift: u32, share: u8| {
-                    u32::from(subpixel::cleartype_blend((color >> shift) as u8, (under >> shift) as u8, share, full)) << shift
-                };
-                target.surface.put(x, y, mix(16, shares[0]) | mix(8, shares[1]) | mix(0, shares[2]));
+                target.surface.put(x, y, blender.pixel(under, shares));
                 return;
             }
             if alpha == 0 || !clip.contains(x, y) {

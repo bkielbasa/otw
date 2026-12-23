@@ -569,6 +569,24 @@ impl Surface {
         }
     }
 
+    /// `put` of one value from `x0` to `x1` (half-open) of row `y`, at
+    /// once (#1780: a window's background filled pixel by pixel was a
+    /// tenth of App Center's paint).
+    pub fn put_row(&mut self, y: i32, x0: i32, x1: i32, value: Rgb) {
+        let (x0, x1) = (x0.max(0), x1.min(self.width));
+        if y < 0 || y >= self.height || x0 >= x1 {
+            return;
+        }
+        let value = if self.bits_per_pixel == 1 { mono_of(value) } else { value & self.keep() };
+        let (from, to) = ((y * self.width + x0) as usize, (y * self.width + x1) as usize);
+        self.pixels[from..to].fill(value);
+        if let Some(drawn) = &mut self.drawn {
+            for index in from..to {
+                drawn[index / 64] |= 1 << (index % 64);
+            }
+        }
+    }
+
     /// Resize, keeping the overlapping top-left content.
     pub fn resize(&mut self, width: i32, height: i32, fill: Rgb) {
         let width = width.max(0);
@@ -796,6 +814,15 @@ impl Target<'_> {
         }
         let rect = rect.normalized().intersect(&self.surface.bounds());
         let clip = self.clip.intersect_rect(&rect);
+        if let (Fill::Solid(color), R2_COPYPEN) = (fill, mode) {
+            // One colour copied: each row of a band at once.
+            for band in &clip.rects {
+                for y in band.top..band.bottom {
+                    self.surface.put_row(y, band.left, band.right, *color);
+                }
+            }
+            return;
+        }
         for band in &clip.rects {
             for y in band.top..band.bottom {
                 for x in band.left..band.right {
@@ -2090,6 +2117,8 @@ pub fn stretched_face(face: &'static FontFace, along: i32, up: i32, bold: Option
 
 pub mod default_glyph;
 pub mod fixed_face;
+#[cfg(test)]
+mod fill_tests;
 
 static FONT_BLOB: &[u8] = include_bytes!("../../../../binaries/fonts/OTWSANS.FNT");
 

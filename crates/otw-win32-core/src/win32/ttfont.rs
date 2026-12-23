@@ -848,6 +848,29 @@ impl Font {
         if self.angle != 0.0 {
             return None;
         }
+        // Rasterised once (#1780, `glyph_cache`).
+        let kind = glyph_cache::Kind::Pixels { parts, fit: fit && self.fit_em().is_some() };
+        match self.drawn_key(glyph, kind, cell) {
+            Some(key) => glyph_cache::get_or(&self.data.drawn, key, || self.pixels_made(glyph, parts, cell, fit)),
+            None => self.pixels_made(glyph, parts, cell, fit),
+        }
+    }
+
+    /// What a glyph's pixels are kept by in its face (`glyph_cache`);
+    /// None: this font's are not kept.
+    fn drawn_key(&self, glyph: u16, kind: glyph_cache::Kind, cell: (i32, i32)) -> Option<glyph_cache::Key> {
+        glyph_cache::cacheable(self.angle, self.x_scale, self.stretched, self.oblique, self.natural).then_some(glyph_cache::Key {
+            glyph,
+            ppem: self.ppem.to_bits(),
+            kind,
+            bold: self.bold,
+            cell,
+            fitted_face: self.fit,
+        })
+    }
+
+    /// `pixels_as`, rasterised now.
+    fn pixels_made(&self, glyph: u16, parts: i32, cell: (i32, i32), fit: bool) -> Option<crate::win32::ttscan::Levels> {
         let (contours, rule) = match self.fitted_as(glyph, parts > 1) {
             Some(outline) => (outline.contours(), outline.dropout),
             None => {
@@ -899,6 +922,15 @@ impl Font {
         if !self.subpixel || self.angle != 0.0 {
             return None;
         }
+        // Rasterised once (#1780, `glyph_cache`).
+        match self.drawn_key(glyph, glyph_cache::Kind::Subpixels { rows, bias }, cell) {
+            Some(key) => glyph_cache::get_or(&self.data.drawn, key, || self.subpixels_made(glyph, cell, rows, bias)),
+            None => self.subpixels_made(glyph, cell, rows, bias),
+        }
+    }
+
+    /// `subpixels_as`, rasterised now.
+    fn subpixels_made(&self, glyph: u16, cell: (i32, i32), rows: i32, bias: i32) -> Option<crate::win32::ttscan::Levels> {
         let contours = self.whole_em_outline(glyph)?;
         // x in 64ths of a sixth of a pixel, a sample column.
         let contours: Vec<Vec<(i32, i32, bool)>> = match self.fit_em() {
@@ -1522,6 +1554,7 @@ pub fn text_alpha(coverage: u8, lighter: bool) -> u8 {
 pub(crate) mod autofit;
 mod bold;
 mod calls;
+pub(crate) mod glyph_cache;
 pub use calls::*;
 mod layout;
 pub use layout::*;
