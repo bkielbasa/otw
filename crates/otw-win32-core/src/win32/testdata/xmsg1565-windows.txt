@@ -1,0 +1,264 @@
+== x64-x64 (sender-child), Windows Server 2022, run 51291369301
+-- round 1565: WM_DROPFILES posted with a DROPFILES block
+  pw drop wp=other size=116 fixed=0 head=140000000b00000016000000000000000100000043003a005c006400690072005c0061002e007400 tail=e5652c675c00e9007400e9002e0064006f00630000000000 files=3/3 point=11,22 client=1
+    file 0 w=12/12 "C:\u005cdir\u005ca.txt" a=12/12 "C:\x5cdir\x5ca.txt"
+    file 1 w=19/19 "C:\u005cZa\u017c\u00f3\u0142\u0107\u005cg\u0119\u015bl\u0105.txt" a=19/19 "C:\x5cZaz\xf3lc\x5cgesla.txt"
+    file 2 w=13/13 "D:\u005c\u65e5\u672c\u005c\u00e9t\u00e9.doc" a=13/13 "D:\x5c??\x5c\xe9t\xe9.doc"
+    after DragFinish size=0 err=6
+drop wide4 to pw by PostMessageW: r=1 err=0 size=116 self_files=3 sender_now=0/6 freed=-1/0 sender_after=0
+  pa drop wp=other size=116 fixed=0 head=140000000b00000016000000000000000100000043003a005c006400690072005c0061002e007400 tail=e5652c675c00e9007400e9002e0064006f00630000000000 files=3/3 point=11,22 client=1
+    file 0 w=12/12 "C:\u005cdir\u005ca.txt" a=12/12 "C:\x5cdir\x5ca.txt"
+    file 1 w=19/19 "C:\u005cZa\u017c\u00f3\u0142\u0107\u005cg\u0119\u015bl\u0105.txt" a=19/19 "C:\x5cZaz\xf3lc\x5cgesla.txt"
+    file 2 w=13/13 "D:\u005c\u65e5\u672c\u005c\u00e9t\u00e9.doc" a=13/13 "D:\x5c??\x5c\xe9t\xe9.doc"
+    after DragFinish size=0 err=6
+drop wide4 to pa by PostMessageA: r=1 err=0 size=116 self_files=3 sender_now=0/6 freed=-1/0 sender_after=0
+  pa drop wp=other size=46 fixed=0 head=14000000fbffffff2c0100000100000000000000433a5c636166e92e74787400443a5c6220635c64 tail=5c636166e92e74787400443a5c6220635c642e7478740000 files=2/2 point=-5,300 client=0
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop ansi2nc to pa by PostMessageW: r=1 err=0 size=46 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=46 fixed=0 head=14000000fbffffff2c0100000100000000000000433a5c636166e92e74787400443a5c6220635c64 tail=5c636166e92e74787400443a5c6220635c642e7478740000 files=2/2 point=-5,300 client=0
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop ansi2nc to pw by PostMessageA: r=1 err=0 size=46 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=618 fixed=0 head=140000000100000002000000000000000100000043003a005c006100620063006400650066006700 tail=79007a0061006200630064002e0074007800740000000000 files=1/1 point=1,2 client=1
+    file 0 w=297/297 "C:\u005cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt" a=297/297 "C:\x5cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt"
+    after DragFinish size=0 err=6
+drop longw to pw by PostMessageW: r=1 err=0 size=618 self_files=1 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=319 fixed=0 head=1400000001000000020000000000000000000000433a5c6162636465666768696a6b6c6d6e6f7071 tail=6d6e6f707172737475767778797a616263642e7478740000 files=1/1 point=1,2 client=1
+    file 0 w=297/297 "C:\u005cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt" a=297/297 "C:\x5cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt"
+    after DragFinish size=0 err=6
+drop longa to pw by PostMessageA: r=1 err=0 size=319 self_files=1 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=86 fixed=0 head=1c00000003000000040000000000000001000000b4b5b6b7b8b9babb45003a005c006f006e006500 tail=2e0074007800740000000000e0e1e2e3e4e5e6e7e8e9eaeb files=10/10 point=3,4 client=1
+    file 0 w=1/1 "E" a=1/1 "E"
+    file 1 w=1/1 ":" a=1/1 ":"
+    file 2 w=1/1 "\u005c" a=1/1 "\x5c"
+    file 3 w=1/1 "o" a=1/1 "o"
+    file 4 w=1/1 "n" a=1/1 "n"
+    file 5 w=1/1 "e" a=1/1 "e"
+    after DragFinish size=0 err=6
+drop pfiles28extra12 to pw by PostMessageW: r=1 err=0 size=86 self_files=10 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=70 fixed=0 head=1800000003000000040000000000000001000000b4b5b6b745003a005c006f006e0065002e007400 tail=45003a005c00740077006f002e0074007800740000000000 files=10/10 point=3,4 client=1
+    file 0 w=1/1 "E" a=1/1 "E"
+    file 1 w=1/1 ":" a=1/1 ":"
+    file 2 w=1/1 "\u005c" a=1/1 "\x5c"
+    file 3 w=1/1 "o" a=1/1 "o"
+    file 4 w=1/1 "n" a=1/1 "n"
+    file 5 w=1/1 "e" a=1/1 "e"
+    after DragFinish size=0 err=6
+drop pfiles24 to pw by PostMessageW: r=1 err=0 size=70 self_files=10 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=68 fixed=0 head=1600000003000000040000000000000001000000b4b545003a005c006f006e0065002e0074007800 tail=45003a005c00740077006f002e0074007800740000000000 files=10/10 point=3,4 client=1
+    file 0 w=1/1 "E" a=1/1 "E"
+    file 1 w=1/1 ":" a=1/1 ":"
+    file 2 w=1/1 "\u005c" a=1/1 "\x5c"
+    file 3 w=1/1 "o" a=1/1 "o"
+    file 4 w=1/1 "n" a=1/1 "n"
+    file 5 w=1/1 "e" a=1/1 "e"
+    after DragFinish size=0 err=6
+drop pfiles22 to pw by PostMessageW: r=1 err=0 size=68 self_files=10 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=54 fixed=0 head=1c00000003000000040000000000000000000000b4b5b6b7b8b9babb433a5c636166e92e74787400 tail=5c636166e92e74787400443a5c6220635c642e7478740000 files=2/2 point=3,4 client=1
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop pfiles28ansi to pw by PostMessageW: r=1 err=0 size=54 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=58 fixed=0 head=1400000003000000040000000000000000000000433a5c636166e92e74787400443a5c6220635c64 tail=5c6220635c642e7478740000e0e1e2e3e4e5e6e7e8e9eaeb files=2/2 point=3,4 client=1
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop ansiextra12 to pw by PostMessageW: r=1 err=0 size=58 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=66 fixed=0 head=140000000500000006000000000000000100000045003a005c006f006e0065002e00740078007400 tail=45003a005c00740077006f002e0074007800740000000000 files=2/2 point=5,6 client=1
+    file 0 w=10/10 "E:\u005cone.txt" a=10/10 "E:\x5cone.txt"
+    file 1 w=10/10 "E:\u005ctwo.txt" a=10/10 "E:\x5ctwo.txt"
+    after DragFinish size=0 err=6
+drop fixed to pw by PostMessageW: r=1 err=0 size=66 self_files=2 sender_now=-1/0 freed=-1/0 sender_after=-1
+  pw drop wp=other size=24 fixed=0 head=140000000700000008000000000000000100000000000000 tail=140000000700000008000000000000000100000000000000 files=0/0 point=7,8 client=1
+    after DragFinish size=0 err=6
+drop empty to pw by PostMessageW: r=1 err=0 size=24 self_files=0 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=66 fixed=0 head=14000000090000000a000000000000000100000045003a005c006f006e0065002e00740078007400 tail=45003a005c00740077006f002e0074007800740000000000 files=2/2 point=9,10 client=1
+    file 0 w=10/10 "E:\u005cone.txt" a=10/10 "E:\x5cone.txt"
+    file 1 w=10/10 "E:\u005ctwo.txt" a=10/10 "E:\x5ctwo.txt"
+    after DragFinish size=0 err=6
+drop freednow to pw by PostMessageW: r=1 err=0 size=66 self_files=2 sender_now=0/6 freed=0/6 sender_after=-1
+  pw drop wp=same size=0 err=6
+drop notify to pw by SendNotifyMessageW: r=1 err=0 size=66 self_files=2 sender_now=66/0 freed=-1/0 sender_after=66
+drop noblock to pw by PostMessageW: r=0 err=6 size=0 self_files=0 sender_now=-1/0 freed=-1/0 sender_after=-1
+drop zero to pw by PostMessageW: r=0 err=6 size=0 self_files=0 sender_now=-1/0 freed=-1/0 sender_after=-1
+  pw drop wp=other size=8 fixed=0 head=0000000000000000 tail=0000000000000000 files=0/0 point=0,~ client=0
+    after DragFinish size=0 err=6
+drop short8 to pw by PostMessageW: r=1 err=0 size=8 self_files=0 sender_now=0/6 freed=-1/0 sender_after=0
+== x64-x86 (sender-child), Windows Server 2022, run 51291369301
+-- round 1565: WM_DROPFILES posted with a DROPFILES block
+  pw drop wp=other size=116 fixed=0 head=140000000b00000016000000000000000100000043003a005c006400690072005c0061002e007400 tail=e5652c675c00e9007400e9002e0064006f00630000000000 files=3/3 point=11,22 client=1
+    file 0 w=12/12 "C:\u005cdir\u005ca.txt" a=12/12 "C:\x5cdir\x5ca.txt"
+    file 1 w=19/19 "C:\u005cZa\u017c\u00f3\u0142\u0107\u005cg\u0119\u015bl\u0105.txt" a=19/19 "C:\x5cZaz\xf3lc\x5cgesla.txt"
+    file 2 w=13/13 "D:\u005c\u65e5\u672c\u005c\u00e9t\u00e9.doc" a=13/13 "D:\x5c??\x5c\xe9t\xe9.doc"
+    after DragFinish size=0 err=6
+drop wide4 to pw by PostMessageW: r=1 err=0 size=116 self_files=3 sender_now=0/6 freed=-1/0 sender_after=0
+  pa drop wp=other size=116 fixed=0 head=140000000b00000016000000000000000100000043003a005c006400690072005c0061002e007400 tail=e5652c675c00e9007400e9002e0064006f00630000000000 files=3/3 point=11,22 client=1
+    file 0 w=12/12 "C:\u005cdir\u005ca.txt" a=12/12 "C:\x5cdir\x5ca.txt"
+    file 1 w=19/19 "C:\u005cZa\u017c\u00f3\u0142\u0107\u005cg\u0119\u015bl\u0105.txt" a=19/19 "C:\x5cZaz\xf3lc\x5cgesla.txt"
+    file 2 w=13/13 "D:\u005c\u65e5\u672c\u005c\u00e9t\u00e9.doc" a=13/13 "D:\x5c??\x5c\xe9t\xe9.doc"
+    after DragFinish size=0 err=6
+drop wide4 to pa by PostMessageA: r=1 err=0 size=116 self_files=3 sender_now=0/6 freed=-1/0 sender_after=0
+  pa drop wp=other size=46 fixed=0 head=14000000fbffffff2c0100000100000000000000433a5c636166e92e74787400443a5c6220635c64 tail=5c636166e92e74787400443a5c6220635c642e7478740000 files=2/2 point=-5,300 client=0
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop ansi2nc to pa by PostMessageW: r=1 err=0 size=46 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=46 fixed=0 head=14000000fbffffff2c0100000100000000000000433a5c636166e92e74787400443a5c6220635c64 tail=5c636166e92e74787400443a5c6220635c642e7478740000 files=2/2 point=-5,300 client=0
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop ansi2nc to pw by PostMessageA: r=1 err=0 size=46 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=618 fixed=0 head=140000000100000002000000000000000100000043003a005c006100620063006400650066006700 tail=79007a0061006200630064002e0074007800740000000000 files=1/1 point=1,2 client=1
+    file 0 w=297/297 "C:\u005cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt" a=297/297 "C:\x5cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt"
+    after DragFinish size=0 err=6
+drop longw to pw by PostMessageW: r=1 err=0 size=618 self_files=1 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=319 fixed=0 head=1400000001000000020000000000000000000000433a5c6162636465666768696a6b6c6d6e6f7071 tail=6d6e6f707172737475767778797a616263642e7478740000 files=1/1 point=1,2 client=1
+    file 0 w=297/297 "C:\u005cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt" a=297/297 "C:\x5cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt"
+    after DragFinish size=0 err=6
+drop longa to pw by PostMessageA: r=1 err=0 size=319 self_files=1 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=86 fixed=0 head=1c00000003000000040000000000000001000000b4b5b6b7b8b9babb45003a005c006f006e006500 tail=2e0074007800740000000000e0e1e2e3e4e5e6e7e8e9eaeb files=10/10 point=3,4 client=1
+    file 0 w=1/1 "E" a=1/1 "E"
+    file 1 w=1/1 ":" a=1/1 ":"
+    file 2 w=1/1 "\u005c" a=1/1 "\x5c"
+    file 3 w=1/1 "o" a=1/1 "o"
+    file 4 w=1/1 "n" a=1/1 "n"
+    file 5 w=1/1 "e" a=1/1 "e"
+    after DragFinish size=0 err=6
+drop pfiles28extra12 to pw by PostMessageW: r=1 err=0 size=86 self_files=10 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=70 fixed=0 head=1800000003000000040000000000000001000000b4b5b6b745003a005c006f006e0065002e007400 tail=45003a005c00740077006f002e0074007800740000000000 files=10/10 point=3,4 client=1
+    file 0 w=1/1 "E" a=1/1 "E"
+    file 1 w=1/1 ":" a=1/1 ":"
+    file 2 w=1/1 "\u005c" a=1/1 "\x5c"
+    file 3 w=1/1 "o" a=1/1 "o"
+    file 4 w=1/1 "n" a=1/1 "n"
+    file 5 w=1/1 "e" a=1/1 "e"
+    after DragFinish size=0 err=6
+drop pfiles24 to pw by PostMessageW: r=1 err=0 size=70 self_files=10 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=68 fixed=0 head=1600000003000000040000000000000001000000b4b545003a005c006f006e0065002e0074007800 tail=45003a005c00740077006f002e0074007800740000000000 files=10/10 point=3,4 client=1
+    file 0 w=1/1 "E" a=1/1 "E"
+    file 1 w=1/1 ":" a=1/1 ":"
+    file 2 w=1/1 "\u005c" a=1/1 "\x5c"
+    file 3 w=1/1 "o" a=1/1 "o"
+    file 4 w=1/1 "n" a=1/1 "n"
+    file 5 w=1/1 "e" a=1/1 "e"
+    after DragFinish size=0 err=6
+drop pfiles22 to pw by PostMessageW: r=1 err=0 size=68 self_files=10 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=54 fixed=0 head=1c00000003000000040000000000000000000000b4b5b6b7b8b9babb433a5c636166e92e74787400 tail=5c636166e92e74787400443a5c6220635c642e7478740000 files=2/2 point=3,4 client=1
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop pfiles28ansi to pw by PostMessageW: r=1 err=0 size=54 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=58 fixed=0 head=1400000003000000040000000000000000000000433a5c636166e92e74787400443a5c6220635c64 tail=5c6220635c642e7478740000e0e1e2e3e4e5e6e7e8e9eaeb files=2/2 point=3,4 client=1
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop ansiextra12 to pw by PostMessageW: r=1 err=0 size=58 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=66 fixed=0 head=140000000500000006000000000000000100000045003a005c006f006e0065002e00740078007400 tail=45003a005c00740077006f002e0074007800740000000000 files=2/2 point=5,6 client=1
+    file 0 w=10/10 "E:\u005cone.txt" a=10/10 "E:\x5cone.txt"
+    file 1 w=10/10 "E:\u005ctwo.txt" a=10/10 "E:\x5ctwo.txt"
+    after DragFinish size=0 err=6
+drop fixed to pw by PostMessageW: r=1 err=0 size=66 self_files=2 sender_now=-1/0 freed=-1/0 sender_after=-1
+  pw drop wp=other size=24 fixed=0 head=140000000700000008000000000000000100000000000000 tail=140000000700000008000000000000000100000000000000 files=0/0 point=7,8 client=1
+    after DragFinish size=0 err=6
+drop empty to pw by PostMessageW: r=1 err=0 size=24 self_files=0 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=66 fixed=0 head=14000000090000000a000000000000000100000045003a005c006f006e0065002e00740078007400 tail=45003a005c00740077006f002e0074007800740000000000 files=2/2 point=9,10 client=1
+    file 0 w=10/10 "E:\u005cone.txt" a=10/10 "E:\x5cone.txt"
+    file 1 w=10/10 "E:\u005ctwo.txt" a=10/10 "E:\x5ctwo.txt"
+    after DragFinish size=0 err=6
+drop freednow to pw by PostMessageW: r=1 err=0 size=66 self_files=2 sender_now=0/6 freed=0/6 sender_after=-1
+  pw drop wp=same size=0 err=6
+drop notify to pw by SendNotifyMessageW: r=1 err=0 size=66 self_files=2 sender_now=66/0 freed=-1/0 sender_after=66
+drop noblock to pw by PostMessageW: r=0 err=6 size=0 self_files=0 sender_now=-1/0 freed=-1/0 sender_after=-1
+drop zero to pw by PostMessageW: r=0 err=6 size=0 self_files=0 sender_now=-1/0 freed=-1/0 sender_after=-1
+  pw drop wp=other size=8 fixed=0 head=0000000000000000 tail=0000000000000000 files=0/0 point=0,~ client=0
+    after DragFinish size=0 err=6
+drop short8 to pw by PostMessageW: r=1 err=0 size=8 self_files=0 sender_now=0/6 freed=-1/0 sender_after=0
+== x86-x64 (sender-child), Windows Server 2022, run 51291369301
+-- round 1565: WM_DROPFILES posted with a DROPFILES block
+  pw drop wp=other size=116 fixed=0 head=140000000b00000016000000000000000100000043003a005c006400690072005c0061002e007400 tail=e5652c675c00e9007400e9002e0064006f00630000000000 files=3/3 point=11,22 client=1
+    file 0 w=12/12 "C:\u005cdir\u005ca.txt" a=12/12 "C:\x5cdir\x5ca.txt"
+    file 1 w=19/19 "C:\u005cZa\u017c\u00f3\u0142\u0107\u005cg\u0119\u015bl\u0105.txt" a=19/19 "C:\x5cZaz\xf3lc\x5cgesla.txt"
+    file 2 w=13/13 "D:\u005c\u65e5\u672c\u005c\u00e9t\u00e9.doc" a=13/13 "D:\x5c??\x5c\xe9t\xe9.doc"
+    after DragFinish size=0 err=6
+drop wide4 to pw by PostMessageW: r=1 err=0 size=116 self_files=3 sender_now=0/6 freed=-1/0 sender_after=0
+  pa drop wp=other size=116 fixed=0 head=140000000b00000016000000000000000100000043003a005c006400690072005c0061002e007400 tail=e5652c675c00e9007400e9002e0064006f00630000000000 files=3/3 point=11,22 client=1
+    file 0 w=12/12 "C:\u005cdir\u005ca.txt" a=12/12 "C:\x5cdir\x5ca.txt"
+    file 1 w=19/19 "C:\u005cZa\u017c\u00f3\u0142\u0107\u005cg\u0119\u015bl\u0105.txt" a=19/19 "C:\x5cZaz\xf3lc\x5cgesla.txt"
+    file 2 w=13/13 "D:\u005c\u65e5\u672c\u005c\u00e9t\u00e9.doc" a=13/13 "D:\x5c??\x5c\xe9t\xe9.doc"
+    after DragFinish size=0 err=6
+drop wide4 to pa by PostMessageA: r=1 err=0 size=116 self_files=3 sender_now=0/6 freed=-1/0 sender_after=0
+  pa drop wp=other size=46 fixed=0 head=14000000fbffffff2c0100000100000000000000433a5c636166e92e74787400443a5c6220635c64 tail=5c636166e92e74787400443a5c6220635c642e7478740000 files=2/2 point=-5,300 client=0
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop ansi2nc to pa by PostMessageW: r=1 err=0 size=46 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=46 fixed=0 head=14000000fbffffff2c0100000100000000000000433a5c636166e92e74787400443a5c6220635c64 tail=5c636166e92e74787400443a5c6220635c642e7478740000 files=2/2 point=-5,300 client=0
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop ansi2nc to pw by PostMessageA: r=1 err=0 size=46 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=618 fixed=0 head=140000000100000002000000000000000100000043003a005c006100620063006400650066006700 tail=79007a0061006200630064002e0074007800740000000000 files=1/1 point=1,2 client=1
+    file 0 w=297/297 "C:\u005cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt" a=297/297 "C:\x5cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt"
+    after DragFinish size=0 err=6
+drop longw to pw by PostMessageW: r=1 err=0 size=618 self_files=1 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=319 fixed=0 head=1400000001000000020000000000000000000000433a5c6162636465666768696a6b6c6d6e6f7071 tail=6d6e6f707172737475767778797a616263642e7478740000 files=1/1 point=1,2 client=1
+    file 0 w=297/297 "C:\u005cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt" a=297/297 "C:\x5cabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd.txt"
+    after DragFinish size=0 err=6
+drop longa to pw by PostMessageA: r=1 err=0 size=319 self_files=1 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=86 fixed=0 head=1c00000003000000040000000000000001000000b4b5b6b7b8b9babb45003a005c006f006e006500 tail=2e0074007800740000000000e0e1e2e3e4e5e6e7e8e9eaeb files=10/10 point=3,4 client=1
+    file 0 w=1/1 "E" a=1/1 "E"
+    file 1 w=1/1 ":" a=1/1 ":"
+    file 2 w=1/1 "\u005c" a=1/1 "\x5c"
+    file 3 w=1/1 "o" a=1/1 "o"
+    file 4 w=1/1 "n" a=1/1 "n"
+    file 5 w=1/1 "e" a=1/1 "e"
+    after DragFinish size=0 err=6
+drop pfiles28extra12 to pw by PostMessageW: r=1 err=0 size=86 self_files=10 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=70 fixed=0 head=1800000003000000040000000000000001000000b4b5b6b745003a005c006f006e0065002e007400 tail=45003a005c00740077006f002e0074007800740000000000 files=10/10 point=3,4 client=1
+    file 0 w=1/1 "E" a=1/1 "E"
+    file 1 w=1/1 ":" a=1/1 ":"
+    file 2 w=1/1 "\u005c" a=1/1 "\x5c"
+    file 3 w=1/1 "o" a=1/1 "o"
+    file 4 w=1/1 "n" a=1/1 "n"
+    file 5 w=1/1 "e" a=1/1 "e"
+    after DragFinish size=0 err=6
+drop pfiles24 to pw by PostMessageW: r=1 err=0 size=70 self_files=10 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=68 fixed=0 head=1600000003000000040000000000000001000000b4b545003a005c006f006e0065002e0074007800 tail=45003a005c00740077006f002e0074007800740000000000 files=10/10 point=3,4 client=1
+    file 0 w=1/1 "E" a=1/1 "E"
+    file 1 w=1/1 ":" a=1/1 ":"
+    file 2 w=1/1 "\u005c" a=1/1 "\x5c"
+    file 3 w=1/1 "o" a=1/1 "o"
+    file 4 w=1/1 "n" a=1/1 "n"
+    file 5 w=1/1 "e" a=1/1 "e"
+    after DragFinish size=0 err=6
+drop pfiles22 to pw by PostMessageW: r=1 err=0 size=68 self_files=10 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=54 fixed=0 head=1c00000003000000040000000000000000000000b4b5b6b7b8b9babb433a5c636166e92e74787400 tail=5c636166e92e74787400443a5c6220635c642e7478740000 files=2/2 point=3,4 client=1
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop pfiles28ansi to pw by PostMessageW: r=1 err=0 size=54 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=58 fixed=0 head=1400000003000000040000000000000000000000433a5c636166e92e74787400443a5c6220635c64 tail=5c6220635c642e7478740000e0e1e2e3e4e5e6e7e8e9eaeb files=2/2 point=3,4 client=1
+    file 0 w=11/11 "C:\u005ccaf\u00e9.txt" a=11/11 "C:\x5ccaf\xe9.txt"
+    file 1 w=12/12 "D:\u005cb c\u005cd.txt" a=12/12 "D:\x5cb c\x5cd.txt"
+    after DragFinish size=0 err=6
+drop ansiextra12 to pw by PostMessageW: r=1 err=0 size=58 self_files=2 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=66 fixed=0 head=140000000500000006000000000000000100000045003a005c006f006e0065002e00740078007400 tail=45003a005c00740077006f002e0074007800740000000000 files=2/2 point=5,6 client=1
+    file 0 w=10/10 "E:\u005cone.txt" a=10/10 "E:\x5cone.txt"
+    file 1 w=10/10 "E:\u005ctwo.txt" a=10/10 "E:\x5ctwo.txt"
+    after DragFinish size=0 err=6
+drop fixed to pw by PostMessageW: r=1 err=0 size=66 self_files=2 sender_now=-1/0 freed=-1/0 sender_after=-1
+  pw drop wp=other size=24 fixed=0 head=140000000700000008000000000000000100000000000000 tail=140000000700000008000000000000000100000000000000 files=0/0 point=7,8 client=1
+    after DragFinish size=0 err=6
+drop empty to pw by PostMessageW: r=1 err=0 size=24 self_files=0 sender_now=0/6 freed=-1/0 sender_after=0
+  pw drop wp=other size=66 fixed=0 head=14000000090000000a000000000000000100000045003a005c006f006e0065002e00740078007400 tail=45003a005c00740077006f002e0074007800740000000000 files=2/2 point=9,10 client=1
+    file 0 w=10/10 "E:\u005cone.txt" a=10/10 "E:\x5cone.txt"
+    file 1 w=10/10 "E:\u005ctwo.txt" a=10/10 "E:\x5ctwo.txt"
+    after DragFinish size=0 err=6
+drop freednow to pw by PostMessageW: r=1 err=0 size=66 self_files=2 sender_now=0/6 freed=0/6 sender_after=-1
+drop notify to pw by SendNotifyMessageW: r=1 err=0 size=66 self_files=2 sender_now=66/0 freed=-1/0 sender_after=66
+drop noblock to pw by PostMessageW: r=0 err=6 size=0 self_files=0 sender_now=-1/0 freed=-1/0 sender_after=-1
+drop zero to pw by PostMessageW: r=0 err=1400 size=0 self_files=0 sender_now=-1/0 freed=-1/0 sender_after=-1
+drop short8 to pw by PostMessageW: r=0 err=1400 size=8 self_files=0 sender_now=8/0 freed=-1/0 sender_after=8

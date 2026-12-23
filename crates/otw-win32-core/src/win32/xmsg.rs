@@ -37,6 +37,7 @@ use crate::kernel::memory::GuestMemory;
 use crate::win32::{kobj, ApiContext};
 
 mod table;
+pub mod dropfiles;
 pub use table::*;
 
 /// ERROR_ACCESS_DENIED.
@@ -164,6 +165,7 @@ pub fn take(ctx: &ApiContext) -> bool {
     let x64 = shared.x64;
     let now = shared.ticks();
     for mut message in arrived {
+        dropfiles::arrived(&mut shared, &mut message);
         let whole = if x64 { (u64::from(message.high.0) << 32 | u64::from(message.wparam), u64::from(message.high.1) << 32 | u64::from(message.lparam)) } else { (u64::from(message.wparam), u64::from(message.lparam)) };
         // The shell's ask (clipboard history, #670) for a format rendered
         // meanwhile (another process asked first): not rendered again.
@@ -773,7 +775,7 @@ pub fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Option<u32>,
     let me = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
     let data = match kind {
-        Kind::Posted => None,
+        Kind::Posted => dropfiles::carried(ctx, memory, target, kind, args)?,
         _ => {
             let x64 = memory.ptr_size() == 8;
             marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize))

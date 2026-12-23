@@ -229,8 +229,14 @@ static void overwrite(DWORD *d, int n, const DWORD *ref)
     }
 }
 
+static LONG drop_round; /* round 1565, at the end */
+static LRESULT drop_recv(const char *who, UINT m, WPARAM w);
+static void drops_1565(void);
+
 static LRESULT logrecv(const char *who, HWND h, UINT m, WPARAM w, LPARAM l, BOOL wide)
 {
+    if (m == WM_APP + 15 || (m == WM_DROPFILES && drop_round))
+        return drop_recv(who, m, w);
     if (m == WM_APP + 7 && shared->armed) {
         dump((int)w);
         return 1;
@@ -1046,6 +1052,7 @@ int main(int argc, char **argv)
     controls();
     if (shared->child_x64 == (sizeof(void *) == 8))
         list_view_trick();
+    drops_1565();
 
 finish:
     SetEvent(end);
@@ -1349,4 +1356,175 @@ static void r67_round(void)
                 r67_window(place, win);
         }
     r67->armed = 0;
+}
+
+/* ---------------- round 1565: WM_DROPFILES posted with a DROPFILES block ----
+ * (#1565) The parent builds GlobalAlloc'd DROPFILES blocks (wide and ANSI
+ * lists, fNC, a point, several files, non-ASCII and longer-than-MAX_PATH
+ * names, bytes between the header and the list and after it, a fixed block,
+ * an empty list, a block shorter than the header, a handle that is no block,
+ * 0) and posts them as WM_DROPFILES (PostMessageW, PostMessageA,
+ * SendNotifyMessageW) to the child's windows. The child prints what handle it
+ * got (`same` as the sender's or `other`), its GlobalSize, whether it is
+ * fixed, its first 40 and last 24 bytes, DragQueryFileW/A's count, each
+ * name's length and text, DragQueryPoint, and GlobalSize after DragFinish.
+ * The sender prints PostMessage's result and its block's size afterwards. */
+
+static void hex(char *buf, size_t size, const BYTE *p, SIZE_T n)
+{
+    size_t at = 0;
+    buf[0] = 0;
+    for (SIZE_T i = 0; i < n && at + 4 < size; i++)
+        at += (size_t)_snprintf_s(buf + at, size - at, _TRUNCATE, "%02x", p[i]);
+}
+
+static LRESULT drop_recv(const char *who, UINT m, WPARAM w)
+{
+    if (m == WM_APP + 15) {
+        drop_round = (LONG)w;
+        return 1;
+    }
+    char line[4000], t[2000], u[1200];
+    HGLOBAL g = (HGLOBAL)w;
+    HDROP hd = (HDROP)w;
+    SIZE_T size = 0;
+    SetLastError(0);
+    __try {
+        size = w ? GlobalSize(g) : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        size = 0;
+    }
+    _snprintf_s(line, sizeof line, _TRUNCATE, "  %s drop wp=%s size=%Iu", who, w ? same((unsigned __int64)w, shared->wp) : "0", size);
+    if (!size) {
+        say("%s err=%lu\n", line, GetLastError());
+        return 0;
+    }
+    BYTE *p = (BYTE *)GlobalLock(g);
+    if (p) {
+        char head[200], tail[200];
+        hex(head, sizeof head, p, size < 40 ? size : 40);
+        hex(tail, sizeof tail, p + (size > 24 ? size - 24 : 0), size < 24 ? size : 24);
+        _snprintf_s(t, sizeof t, _TRUNCATE, " fixed=%d head=%s tail=%s", (void *)p == (void *)g, head, tail);
+        strcat_s(line, sizeof line, t);
+        GlobalUnlock(g);
+    } else
+        strcat_s(line, sizeof line, " lock=0");
+    UINT nw = DragQueryFileW(hd, 0xFFFFFFFF, NULL, 0), na = DragQueryFileA(hd, 0xFFFFFFFF, NULL, 0);
+    POINT pt = {0x7777, 0x7777};
+    BOOL in = DragQueryPoint(hd, &pt);
+    say("%s files=%u/%u point=%ld,%ld client=%d\n", line, nw, na, pt.x, pt.y, in);
+    for (UINT i = 0; i < nw && i < 6; i++) {
+        static wchar_t bw[400];
+        static char ba[800];
+        UINT lw = DragQueryFileW(hd, i, NULL, 0), la = DragQueryFileA(hd, i, NULL, 0);
+        memset(bw, 0, sizeof bw);
+        memset(ba, 0, sizeof ba);
+        UINT cw = DragQueryFileW(hd, i, bw, 400), ca = DragQueryFileA(hd, i, ba, 800);
+        units(t, sizeof t, bw, TRUE, 330, FALSE);
+        units(u, sizeof u, ba, FALSE, 330, FALSE);
+        say("    file %u w=%u/%u \"%s\" a=%u/%u \"%s\"\n", i, lw, cw, t, la, ca, u);
+    }
+    DragFinish(hd);
+    SIZE_T after = 0;
+    SetLastError(0);
+    __try {
+        after = GlobalSize(g);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        after = (SIZE_T)-1;
+    }
+    say("    after DragFinish size=%Id err=%lu\n", (INT_PTR)after, GetLastError());
+    return 0x55;
+}
+
+static HGLOBAL make_drop(UINT gflags, DWORD pfiles, LONG x, LONG y, BOOL nc, BOOL wide, const void *list, size_t bytes, size_t extra)
+{
+    HGLOBAL g = GlobalAlloc(gflags | GMEM_ZEROINIT, pfiles + bytes + extra);
+    BYTE *p = (BYTE *)GlobalLock(g);
+    DROPFILES *df = (DROPFILES *)p;
+    df->pFiles = pfiles;
+    df->pt.x = x;
+    df->pt.y = y;
+    df->fNC = nc;
+    df->fWide = wide;
+    for (DWORD k = sizeof(DROPFILES); k < pfiles; k++)
+        p[k] = (BYTE)(0xA0 + k);
+    memcpy(p + pfiles, list, bytes);
+    for (size_t k = 0; k < extra; k++)
+        p[pfiles + bytes + k] = (BYTE)(0xE0 + k);
+    GlobalUnlock(g);
+    return g;
+}
+
+/* how: 0 PostMessageW, 1 PostMessageA, 2 SendNotifyMessageW. The sender's
+ * block is not touched after the post but by GlobalSize of a moveable one
+ * (run 51290862500: Windows freed it; a freed fixed one is no handle). */
+static void drop_post(const char *what, int target, int how, HGLOBAL g, BOOL block, BOOL fixed, BOOL free_now)
+{
+    static const char *hows[] = {"PostMessageW", "PostMessageA", "SendNotifyMessageW"};
+    HWND h = (HWND)(ULONG_PTR)shared->hwnd[target];
+    shared->wp = (unsigned __int64)(ULONG_PTR)g;
+    shared->lp = 0;
+    SIZE_T before = block ? GlobalSize(g) : 0;
+    UINT self = block ? DragQueryFileW((HDROP)g, 0xFFFFFFFF, NULL, 0) : 0;
+    SetLastError(0);
+    BOOL r = how == 0 ? PostMessageW(h, WM_DROPFILES, (WPARAM)g, 0) : how == 1 ? PostMessageA(h, WM_DROPFILES, (WPARAM)g, 0) : SendNotifyMessageW(h, WM_DROPFILES, (WPARAM)g, 0);
+    DWORD err = GetLastError();
+    INT_PTR now = -1, after = -1, freed = -1;
+    DWORD now_err = 0, free_err = 0;
+    if (block && !fixed) {
+        SetLastError(0);
+        now = (INT_PTR)GlobalSize(g);
+        now_err = GetLastError();
+    }
+    if (free_now && block && !fixed) {
+        SetLastError(0);
+        freed = GlobalFree(g) == NULL;
+        free_err = GetLastError();
+    }
+    Sleep(250);
+    if (block && !fixed && !free_now)
+        after = (INT_PTR)GlobalSize(g);
+    say("drop %s to %s by %s: r=%d err=%lu size=%Iu self_files=%u sender_now=%Id/%lu freed=%Id/%lu sender_after=%Id\n", what, names[target], hows[how], r, err, before, self, now, now_err, freed, free_err, after);
+}
+
+static void drops_1565(void)
+{
+    say("-- round 1565: WM_DROPFILES posted with a DROPFILES block\n");
+    SendMessageTimeoutW((HWND)(ULONG_PTR)shared->hwnd[PW], WM_APP + 15, 1, 0, SMTO_BLOCK, 5000, NULL);
+    static const wchar_t wl[] = L"C:\\dir\\a.txt\0C:\\Za\x017C\x00F3\x0142\x0107\\g\x0119\x015Bl\x0105.txt\0D:\\\x65E5\x672C\\\x00E9t\x00E9.doc\0";
+    static const char al[] = "C:\\caf\xe9.txt\0D:\\b c\\d.txt\0";
+    static const wchar_t two[] = L"E:\\one.txt\0E:\\two.txt\0";
+    static wchar_t longw[400];
+    static char longa[400];
+    size_t n = 0;
+    n += swprintf_s(longw, 400, L"C:\\");
+    for (int k = 0; k < 290; k++)
+        longw[n++] = (wchar_t)(L'a' + k % 26);
+    wcscpy_s(longw + n, 400 - n, L".txt");
+    n += 4;
+    longw[n + 1] = 0; /* the list's second zero */
+    size_t longw_bytes = (n + 2) * 2;
+    for (size_t k = 0; k <= n + 1; k++)
+        longa[k] = (char)longw[k];
+    size_t longa_bytes = n + 2;
+    drop_post("wide4", PW, 0, make_drop(GMEM_MOVEABLE, 20, 11, 22, FALSE, TRUE, wl, sizeof wl, 0), TRUE, FALSE, FALSE);
+    drop_post("wide4", PA, 1, make_drop(GMEM_MOVEABLE, 20, 11, 22, FALSE, TRUE, wl, sizeof wl, 0), TRUE, FALSE, FALSE);
+    drop_post("ansi2nc", PA, 0, make_drop(GMEM_MOVEABLE, 20, -5, 300, TRUE, FALSE, al, sizeof al, 0), TRUE, FALSE, FALSE);
+    drop_post("ansi2nc", PW, 1, make_drop(GMEM_MOVEABLE, 20, -5, 300, TRUE, FALSE, al, sizeof al, 0), TRUE, FALSE, FALSE);
+    drop_post("longw", PW, 0, make_drop(GMEM_MOVEABLE, 20, 1, 2, FALSE, TRUE, longw, longw_bytes, 0), TRUE, FALSE, FALSE);
+    drop_post("longa", PW, 1, make_drop(GMEM_MOVEABLE, 20, 1, 2, FALSE, FALSE, longa, longa_bytes, 0), TRUE, FALSE, FALSE);
+    drop_post("pfiles28extra12", PW, 0, make_drop(GMEM_MOVEABLE, 28, 3, 4, FALSE, TRUE, two, sizeof two, 12), TRUE, FALSE, FALSE);
+    drop_post("pfiles24", PW, 0, make_drop(GMEM_MOVEABLE, 24, 3, 4, FALSE, TRUE, two, sizeof two, 0), TRUE, FALSE, FALSE);
+    drop_post("pfiles22", PW, 0, make_drop(GMEM_MOVEABLE, 22, 3, 4, FALSE, TRUE, two, sizeof two, 0), TRUE, FALSE, FALSE);
+    drop_post("pfiles28ansi", PW, 0, make_drop(GMEM_MOVEABLE, 28, 3, 4, FALSE, FALSE, al, sizeof al, 0), TRUE, FALSE, FALSE);
+    drop_post("ansiextra12", PW, 0, make_drop(GMEM_MOVEABLE, 20, 3, 4, FALSE, FALSE, al, sizeof al, 12), TRUE, FALSE, FALSE);
+    drop_post("fixed", PW, 0, make_drop(GMEM_FIXED, 20, 5, 6, FALSE, TRUE, two, sizeof two, 0), TRUE, TRUE, FALSE);
+    drop_post("empty", PW, 0, make_drop(GMEM_MOVEABLE, 20, 7, 8, FALSE, TRUE, L"\0", 4, 0), TRUE, FALSE, FALSE);
+    drop_post("freednow", PW, 0, make_drop(GMEM_MOVEABLE, 20, 9, 10, FALSE, TRUE, two, sizeof two, 0), TRUE, FALSE, TRUE);
+    drop_post("notify", PW, 2, make_drop(GMEM_MOVEABLE, 20, 12, 13, FALSE, TRUE, two, sizeof two, 0), TRUE, FALSE, FALSE);
+    drop_post("noblock", PW, 0, (HGLOBAL)(ULONG_PTR)0x12345678, FALSE, FALSE, FALSE);
+    drop_post("zero", PW, 0, NULL, FALSE, FALSE, FALSE);
+    /* Last: a block shorter than its header (the child may not survive it). */
+    drop_post("short8", PW, 0, GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 8), TRUE, FALSE, FALSE);
+    SendMessageTimeoutW((HWND)(ULONG_PTR)shared->hwnd[PW], WM_APP + 15, 0, 0, SMTO_BLOCK, 5000, NULL);
 }

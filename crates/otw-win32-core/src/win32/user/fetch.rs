@@ -198,6 +198,8 @@ pub fn fetch_message(
                 activate(ctx, memory, target, 1);
             }
         }
+        // Another process's posted WM_DROPFILES: its block made here (#1565).
+        crate::win32::xmsg::dropfiles::materialize(ctx, memory);
         // A key or mouse message from the input queue that goes past the
         // thread's WH_KEYBOARD or WH_MOUSE hooks first (#801).
         let mut hooked_input = None;
