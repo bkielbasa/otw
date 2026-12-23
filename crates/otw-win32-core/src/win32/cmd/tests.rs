@@ -879,7 +879,9 @@ fn syntax_errors() {
     assert_eq!(host.err(), "& was unexpected at this time.\r\n");
     let mut host = MemoryHost::new();
     run(&mut host, "if a echo b");
-    assert_eq!(host.err(), "The syntax of the command is incorrect.\r\n");
+    // No operator after the operand: the word there was unexpected (as
+    // the child cmd of a piped `if exist` says, pipe1621.cmd, #1632).
+    assert_eq!(host.err(), "echo was unexpected at this time.\r\n");
 }
 
 #[test]

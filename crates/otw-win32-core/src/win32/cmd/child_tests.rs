@@ -326,3 +326,93 @@ fn cmdcmdline_is_the_command_line_as_started() {
     assert_eq!(host.screen().trim_end(), format!("[{line}]"));
     assert_eq!(windows("cmdline-started")[0], "[\"C:\\Windows\\system32\\cmd.exe\" /d /c \"out\\pipe1621.cmd > out\\pipe1621.txt 2>&1\"]");
 }
+
+/// The text a pipe's left side is written out as for its cmd (the else
+/// part's when the pipe is in an else).
+fn side_text(line: &str) -> String {
+    let node = parse::parse(line).unwrap();
+    let left = match node {
+        parse::Node::Pipe(left, _) => left,
+        parse::Node::If(node) => match node.otherwise {
+            Some(parse::Node::Pipe(left, _)) => left,
+            _ => panic!("{line} pipes no else"),
+        },
+        _ => panic!("{line} is no pipe"),
+    };
+    unparse(&left, &mut |text| text.to_string())
+}
+
+/// The /c text of Windows' child command lines in a section (the lines
+/// it printed with `echo %cmdcmdline%`).
+fn windows_children(section: &str) -> Vec<String> {
+    windows(section)
+        .into_iter()
+        .filter_map(|l| l.strip_prefix("C:\\Windows\\system32\\cmd.exe  /S /D /c\" "))
+        .map(|l| l.trim_end().strip_suffix('"').unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn if_and_for_are_written_out_as_windows_writes_them() {
+    // #1632: cmdline-if-child, the lines whose child ran.
+    let ifs = [
+        "(if 1==1 echo %cmdcmdline%) | findstr .",
+        "(if 1==1 (echo %cmdcmdline%) else (echo no)) | findstr .",
+        "(if 1==2 (echo no) else echo %cmdcmdline%) | findstr .",
+        "(if /i not \"a\"==\"B\" echo %cmdcmdline%) | findstr .",
+        "(if 1==1 echo %cmdcmdline% 2>nul) | findstr .",
+        "(if 1==1 (echo %cmdcmdline%) 2>nul) | findstr .",
+        "(if 1==1 (echo %cmdcmdline% & echo two)) | findstr .",
+        "if 1==2 (echo no) else (echo %cmdcmdline%) | findstr .",
+        "if 1==2 (echo no) else echo %cmdcmdline% | findstr .",
+    ];
+    let written: Vec<String> = ifs.iter().map(|l| side_text(l)).collect();
+    assert_eq!(written, windows_children("cmdline-if-child"));
+    // cmdline-for-child: Windows' child printed its line with the for
+    // variable's value in place of `%i`.
+    let fors = [
+        ("(for %i in (@@) do echo %cmdcmdline%) | findstr .", "@@"),
+        ("(for %i in (@@) do (echo %cmdcmdline%)) | findstr .", "@@"),
+        ("(for %i in (@@) do @echo %cmdcmdline%) | findstr .", "@@"),
+        ("(for /l %i in (7,1,7) do echo %cmdcmdline%) | findstr .", "7"),
+        ("(for /f \"delims=\" %i in (\"@@\") do echo %cmdcmdline%) | findstr .", "@@"),
+        ("(for /f %i in (\"@@\") do echo %cmdcmdline%) | findstr .", "@@"),
+        ("(for /d %i in (sub1621) do echo %cmdcmdline%) | findstr .", "sub1621"),
+        ("(for /r sub1621 %i in (@@) do echo %cmdcmdline%) | findstr .", "D:\\run\\work1621\\sub1621\\@@"),
+        ("(for %i in (@@) do echo %cmdcmdline% 2>nul) | findstr .", "@@"),
+        ("(@echo %cmdcmdline%) | findstr .", ""),
+    ];
+    let written: Vec<String> = fors.iter().map(|(l, value)| side_text(l).replace("%i", value)).collect();
+    assert_eq!(written, windows_children("cmdline-for-child"));
+}
+
+#[test]
+fn an_if_test_windows_writes_out_without_its_keyword_fails_in_the_child() {
+    // #1632: if exist/defined/errorlevel/cmdextversion and EQU, LSS, NEQ
+    // on a pipe's side: the child cannot read its line.
+    let printed = batch_lines(
+        "set P1621=pct\n(if exist nul echo %%cmdcmdline%%) | findstr .\n(if defined P1621 echo %%cmdcmdline%%) | findstr .\n(if not errorlevel 1 echo %%cmdcmdline%%) | findstr .\n(if cmdextversion 1 echo %%cmdcmdline%%) | findstr .\n(if 1 equ 1 echo %%cmdcmdline%%) | findstr .\n(if 1 lss 2 echo %%cmdcmdline%%) | findstr .\n(if \"a\" neq \"b\" echo %%cmdcmdline%%) | findstr .",
+    );
+    let expected: Vec<&str> = windows("cmdline-if-child").into_iter().filter(|l| l.ends_with("was unexpected at this time.")).collect();
+    assert_eq!(printed, expected);
+}
+
+#[test]
+fn type_into_a_pipe_nobody_reads_fails_for_or_and_sets_errorlevel_0() {
+    // #1632, reader-gone-type-errorlevel.
+    let mut host = MemoryHost::new();
+    host.mkdir("C:\\work");
+    host.file("C:\\work\\big1621.txt", &"line\r\n".repeat(2000));
+    for (line, file) in [
+        ("cmd /c exit 7& type big1621.txt|| call echo tor7=%^errorlevel%>el1632a.txt", "el1632a.txt"),
+        ("cmd /c exit 7& type big1621.txt& call echo tafter7=%^errorlevel%>el1632b.txt", "el1632b.txt"),
+        ("type big1621.txt&& echo tand>el1632c.txt|| echo tor>el1632c.txt", "el1632c.txt"),
+        ("cmd /c exit 7& type big1621.txt nonexist1632|| call echo tor2=%^errorlevel%>el1632d.txt", "el1632d.txt"),
+        ("cmd /c exit 7& type nonexist1632 big1621.txt|| call echo tor3=%^errorlevel%>el1632e.txt", "el1632e.txt"),
+    ] {
+        into_a_pipe_nobody_reads(&mut host, &format!("cmd /c {line}"));
+        let written = host.read_file(&format!("C:\\work\\{file}")).unwrap_or_default();
+        // (Windows' lines end in the blanks its pipe's side kept.)
+        assert!(windows("reader-gone-type-errorlevel").iter().any(|l| l.trim_end() == written.trim_end()), "{line}: {written:?}");
+    }
+}

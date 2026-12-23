@@ -128,6 +128,9 @@ pub struct Cmd<'h> {
     /// `dir` found its pipe's reader gone: it stops, and so does the rest
     /// of the line (child.rs).
     pipe_gone: bool,
+    /// `type` found its pipe's reader gone: it failed for `&&` and `||`,
+    /// and ERRORLEVEL becomes 0 (child.rs).
+    failed_level_zero: bool,
 }
 
 impl<'h> Cmd<'h> {
@@ -177,6 +180,7 @@ impl<'h> Cmd<'h> {
             prompting: false,
             ctrl_c: false,
             pipe_gone: false,
+            failed_level_zero: false,
         }
     }
 
@@ -204,6 +208,7 @@ impl<'h> Cmd<'h> {
             prompting: false,
             ctrl_c: false,
             pipe_gone: false,
+            failed_level_zero: false,
             host: &mut *self.host,
         }
     }

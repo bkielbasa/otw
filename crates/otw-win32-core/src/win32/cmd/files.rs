@@ -8,6 +8,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::builtins::volume_header;
+use super::child::reader_gone;
 use super::exec::split_words;
 use super::expand::{clock_text, day_text};
 use super::host::{attr, DirEntry, Error, OpenMode};
@@ -493,6 +494,7 @@ impl Cmd<'_> {
         }
         let several = args.words.len() > 1 || args.words.iter().any(|w| has_wildcards(w));
         let mut code = 0;
+        let mut gone = false;
         for word in &args.words {
             let full = self.full_path(word);
             let files: Vec<String> = if has_wildcards(&full) {
@@ -514,6 +516,9 @@ impl Cmd<'_> {
                         }
                         if let Err(error) = self.host.write(io.stdout, &data) {
                             self.output_failed(io, &error);
+                            if reader_gone(&error) {
+                                gone = true;
+                            }
                         }
                     }
                     Err(error) => {
@@ -525,6 +530,12 @@ impl Cmd<'_> {
                     }
                 }
             }
+        }
+        // Into a pipe nobody reads: failed for `||`, ERRORLEVEL 0 (also
+        // with a file that is not there; pipe1621.cmd round 3, #1632).
+        if gone {
+            self.failed_level_zero = true;
+            return 1;
         }
         code
     }

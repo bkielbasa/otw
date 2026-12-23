@@ -40,7 +40,7 @@ use crate::platform::prelude::*;
 
 use super::exec::{builtin_split, is_batch, split_command, Outcome};
 use super::host::Error;
-use super::parse::{is_delimiter, For, ForKind, If, Node, Op, Redirect, Target, Test};
+use super::parse::{is_delimiter, For, ForKind, If, Node, Op, Redirect, Simple, Target, Test};
 use super::path::{self, drive_of};
 use super::{Cmd, Io};
 
@@ -96,7 +96,12 @@ impl Cmd<'_> {
             return self.run_side(node, io, wait);
         };
         let text = match node {
-            Node::Simple(_) => unparse(node, &mut |text| self.late(text)),
+            // A side's own `@` is not written out (cmdline-for), one in
+            // a block or a body is (`( @ echo x )`).
+            Node::Simple(simple) => {
+                let plain = Node::Simple(Simple { quiet: false, ..simple.clone() });
+                unparse(&plain, &mut |text| self.late(text))
+            }
             _ => unparse(node, &mut |text| self.expand_for_vars(text)),
         };
         let line = format!("{}  /S /D /c\" {text}\"", program_word(&comspec));
@@ -168,16 +173,18 @@ pub(super) fn unparse(node: &Node, fix: &mut dyn FnMut(&str) -> String) -> Strin
     match node {
         Node::Nothing => String::new(),
         Node::Simple(simple) => {
-            let mut text = fix(&simple.text);
-            // With redirections: the command, a blank, then each one
-            // after a blank of its own (` ver  1>nul`).
+            let mut text = String::from(if simple.quiet { "@ " } else { "" });
+            text.push_str(&fix(&simple.text));
+            // With redirections: the command with its blanks (those
+            // before the first redirection and after the last), then the
+            // redirections a blank apart (` ver  1>nul`, `echo x 2>nul`
+            // in an if's body).
             if !simple.redirects.is_empty() {
-                text.truncate(text.trim_end().len());
-                text.push(' ');
-            }
-            for redirect in &simple.redirects {
-                text.push(' ');
-                text.push_str(&redirect_text(redirect, fix));
+                if !text.ends_with([' ', '\t']) {
+                    text.push(' ');
+                }
+                let redirects: Vec<String> = simple.redirects.iter().map(|r| redirect_text(r, fix)).collect();
+                text.push_str(&redirects.join(" "));
             }
             text
         }
@@ -225,9 +232,18 @@ fn redirect_text(redirect: &Redirect, fix: &mut dyn FnMut(&str) -> String) -> St
     }
 }
 
-// `if` and `for` have no measured layout (Windows writes them out too);
-// this one parses back the same.
+// `if` and `for` as Windows writes them out (pipe1621.cmd round 3, run
+// 51320997194, sections cmdline-if-child and cmdline-for-child):
+// ` ( if 1== 1 ( echo x ) else echo y )`, ` ( if /I not "a"== "B" echo x )`,
+// ` ( FOR /F "delims=" %i in ("x") do echo x )`, ` ( FOR /L %i in (7 1 7)
+// do @ echo x )`.
 
+/// `if [/I ][not ]TEST BODY[ else BODY]`. Windows writes the test of
+/// `==` as `LEFT== RIGHT`, but leaves out the keyword of `exist`,
+/// `defined`, `errorlevel` and `cmdextversion` and the word of `EQU`,
+/// `NEQ`, `LSS`...: its child then says `echo was unexpected at this
+/// time.` or `1 was unexpected at this time.` (the word after the
+/// operand), as this child does reading the same text.
 fn if_text(node: &If, fix: &mut dyn FnMut(&str) -> String) -> String {
     let mut text = String::from("if ");
     if node.ignore_case {
@@ -237,22 +253,9 @@ fn if_text(node: &If, fix: &mut dyn FnMut(&str) -> String) -> String {
         text.push_str("not ");
     }
     let test = match &node.test {
-        Test::ErrorLevel(n) => format!("errorlevel {}", fix(n)),
-        Test::Exist(name) => format!("exist {}", fix(name)),
-        Test::Defined(name) => format!("defined {}", fix(name)),
-        Test::CmdExtVersion(n) => format!("cmdextversion {}", fix(n)),
-        Test::Compare(left, op, right) => {
-            let op = match op {
-                Op::Eq => "==",
-                Op::Equ => " EQU ",
-                Op::Neq => " NEQ ",
-                Op::Lss => " LSS ",
-                Op::Leq => " LEQ ",
-                Op::Gtr => " GTR ",
-                Op::Geq => " GEQ ",
-            };
-            format!("{}{op}{}", fix(left), fix(right))
-        }
+        Test::ErrorLevel(word) | Test::Exist(word) | Test::Defined(word) | Test::CmdExtVersion(word) => fix(word),
+        Test::Compare(left, Op::Eq, right) => format!("{}== {}", fix(left), fix(right)),
+        Test::Compare(left, _, right) => format!("{} {}", fix(left), fix(right)),
     };
     text.push_str(&test);
     text.push(' ');
@@ -264,6 +267,8 @@ fn if_text(node: &If, fix: &mut dyn FnMut(&str) -> String) -> String {
     text
 }
 
+/// `FOR [/L |/D |/R [ROOT ]|/F ["OPTIONS" ]]%v in (SET) do BODY`, /L's
+/// commas written as blanks.
 fn for_text(node: &For, fix: &mut dyn FnMut(&str) -> String) -> String {
     let kind = match &node.kind {
         ForKind::Items => String::new(),
@@ -274,7 +279,11 @@ fn for_text(node: &For, fix: &mut dyn FnMut(&str) -> String) -> String {
         ForKind::Lines(None) => "/F ".to_string(),
         ForKind::Lines(Some(options)) => format!("/F \"{}\" ", fix(options)),
     };
-    format!("for {kind}%{} in ({}) do {}", node.var, fix(&node.set), unparse(&node.body, fix))
+    let mut set = fix(&node.set);
+    if node.kind == ForKind::Range {
+        set = set.replace(',', " ");
+    }
+    format!("FOR {kind}%{} in ({set}) do {}", node.var, unparse(&node.body, fix))
 }
 
 #[cfg(test)]

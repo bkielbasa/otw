@@ -260,7 +260,9 @@ impl Cmd<'_> {
             "echo", "rem", "title", "cls", "pause", "goto", "shift", "setlocal", "endlocal", "prompt", "path", "set",
             "pushd", "popd", "cd", "chdir", "call", "exit", "start", "ver", "vol", "date", "time", "break", "verify",
         ];
-        if code != 0 || !KEEP.contains(&name) {
+        if core::mem::take(&mut self.failed_level_zero) {
+            self.errorlevel = 0;
+        } else if code != 0 || !KEEP.contains(&name) {
             self.errorlevel = code;
         }
     }

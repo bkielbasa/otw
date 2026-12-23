@@ -36,6 +36,8 @@ pub enum Node {
 pub struct Simple {
     pub text: String,
     pub redirects: Vec<Redirect>,
+    /// Written with an `@` before it (written out again as `@ `).
+    pub quiet: bool,
 }
 
 /// A redirection of one of the standard streams (0 in, 1 out, 2 error).
@@ -302,9 +304,14 @@ impl Parser {
     }
 
     fn command(&mut self) -> Result<Node, ParseError> {
+        let mut quiet = false;
         loop {
             match self.peek() {
-                Some(c) if is_delimiter(c) || c == '@' => self.pos += 1,
+                Some('@') => {
+                    quiet = true;
+                    self.pos += 1;
+                }
+                Some(c) if is_delimiter(c) => self.pos += 1,
                 _ => break,
             }
         }
@@ -330,7 +337,9 @@ impl Parser {
         if self.at_keyword("for") {
             return self.parse_for();
         }
-        self.simple().map(Node::Simple)
+        let mut simple = self.simple()?;
+        simple.quiet = quiet;
+        Ok(Node::Simple(simple))
     }
 
     fn skip_line(&mut self) {
@@ -394,6 +403,12 @@ impl Parser {
                         text.pop();
                     }
                     redirects.push(self.redirect(fd)?);
+                    // The blanks between two redirections are not the
+                    // command's: `echo x <nul >>f 2>&1 ` echoes `x  `
+                    // (pipe1621.cmd, cmdline-redirs).
+                    while let Some(fd) = self.next_redirect() {
+                        redirects.push(self.redirect(fd)?);
+                    }
                 }
                 _ => {
                     text.push(c);
@@ -401,7 +416,25 @@ impl Parser {
                 }
             }
         }
-        Ok(Simple { text, redirects })
+        Ok(Simple { text, redirects, quiet: false })
+    }
+
+    /// After a redirection: when only blanks stand before another one,
+    /// skip them (and its handle's digit) and give its stream.
+    fn next_redirect(&mut self) -> Option<u8> {
+        let save = self.pos;
+        self.skip_blanks();
+        match (self.peek(), self.peek_at(1)) {
+            (Some('<'), _) => return Some(0),
+            (Some('>'), _) => return Some(1),
+            (Some(d), Some('<' | '>')) if d.is_ascii_digit() => {
+                self.pos += 1;
+                return Some(d as u8 - b'0');
+            }
+            _ => {}
+        }
+        self.pos = save;
+        None
     }
 
     /// Copy a quoted string with its quotes; an unclosed one runs to the
@@ -547,6 +580,7 @@ impl Parser {
                 }
                 Op::Eq
             } else {
+                let save = self.pos;
                 match self.take_word().as_str() {
                     "equ" => Op::Equ,
                     "neq" => Op::Neq,
@@ -554,7 +588,13 @@ impl Parser {
                     "leq" => Op::Leq,
                     "gtr" => Op::Gtr,
                     "geq" => Op::Geq,
-                    _ => return Err(ParseError::Syntax),
+                    // No operator: what stands there was unexpected
+                    // (`if nul echo x`: `echo was unexpected at this
+                    // time.`, pipe1621.cmd cmdline-if-child).
+                    _ => {
+                        self.pos = save;
+                        return Err(self.operand().map_or(ParseError::Syntax, ParseError::Unexpected));
+                    }
                 }
             };
             self.skip_blanks();
@@ -724,11 +764,11 @@ mod tests {
     use super::*;
 
     fn simple(text: &str) -> Node {
-        Node::Simple(Simple { text: text.to_string(), redirects: vec![] })
+        Node::Simple(Simple { text: text.to_string(), redirects: vec![], quiet: false })
     }
 
     fn redirected(text: &str, redirects: Vec<Redirect>) -> Node {
-        Node::Simple(Simple { text: text.to_string(), redirects })
+        Node::Simple(Simple { text: text.to_string(), redirects, quiet: false })
     }
 
     fn out(name: &str) -> Redirect {
@@ -772,8 +812,10 @@ mod tests {
         assert_eq!(parse("echo hi>out.txt").unwrap(), redirected("echo hi", vec![out("out.txt")]));
         assert_eq!(
             parse("dir >> \"my log.txt\" 2>&1").unwrap(),
+            // The blank between the two redirections is not the text's
+            // (pipe1621.cmd cmdline-redirs, #1632).
             redirected(
-                "dir  ",
+                "dir ",
                 vec![
                     Redirect { fd: 1, target: Target::Append("\"my log.txt\"".to_string()) },
                     Redirect { fd: 2, target: Target::Dup(1) },
@@ -783,7 +825,7 @@ mod tests {
         assert_eq!(
             parse("sort < in.txt 2> nul").unwrap(),
             redirected(
-                "sort  ",
+                "sort ",
                 vec![
                     Redirect { fd: 0, target: Target::Read("in.txt".to_string()) },
                     Redirect { fd: 2, target: Target::Write("nul".to_string()) },
@@ -815,7 +857,7 @@ mod tests {
 
     #[test]
     fn at_signs_and_comments() {
-        assert_eq!(parse("@echo off").unwrap(), simple("echo off"));
+        assert_eq!(parse("@echo off").unwrap(), Node::Simple(Simple { text: "echo off".into(), redirects: vec![], quiet: true }));
         assert_eq!(parse("rem a & b | c").unwrap(), Node::Nothing);
         assert_eq!(parse(":: comment").unwrap(), Node::Nothing);
         assert_eq!(parse("remark x").unwrap(), simple("remark x"));
@@ -857,7 +899,9 @@ mod tests {
         assert_eq!(test("if 3 GEQ 2 echo x"), Test::Compare("3".into(), Op::Geq, "2".into()));
         assert_eq!(test("if a == b echo x"), Test::Compare("a".into(), Op::Eq, "b".into()));
         assert_eq!(test("if cmdextversion 2 echo x"), Test::CmdExtVersion("2".into()));
-        assert_eq!(parse("if a echo x").unwrap_err(), ParseError::Syntax);
+        assert_eq!(parse("if a echo x").unwrap_err(), ParseError::Unexpected("echo".into()));
+        assert_eq!(parse("if \"a\" \"b\" echo x").unwrap_err(), ParseError::Unexpected("\"b\"".into()));
+        assert_eq!(parse("if a").unwrap_err(), ParseError::Syntax);
         assert_eq!(parse("if a==b").unwrap_err(), ParseError::Syntax);
     }
 
