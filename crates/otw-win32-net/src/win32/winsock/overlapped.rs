@@ -119,17 +119,21 @@ pub(super) fn buffers(memory: &mut dyn GuestMemory, array: u32, count: u32) -> V
         .collect()
 }
 
-/// `send` of the buffers together.
-fn send_gathered(shared: &mut SharedState, memory: &mut dyn GuestMemory, socket: u32, buffers: &[(u32, u32)], flags: u32, count: usize) -> ApiOutcome {
+/// The bytes of the buffers together.
+fn gathered(memory: &mut dyn GuestMemory, buffers: &[(u32, u32)]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for &(va, length) in buffers {
-        bytes.extend(memory.read_bytes(va, length as usize).unwrap_or_default());
+        let length = (length as usize).min((256 << 20) - bytes.len().min(256 << 20));
+        bytes.extend(memory.read_bytes(va, length).unwrap_or_default());
     }
-    let temp = shared.heap.alloc(bytes.len().max(1) as u32).unwrap_or(0);
-    let _ = memory.write_bytes(temp, &bytes);
-    let outcome = send(shared, memory, &[socket, temp, bytes.len() as u32, flags], count);
-    shared.heap.free(temp);
-    outcome
+    bytes
+}
+
+/// `send` of the buffers together (not copied into the process's heap:
+/// 32 MB is sent whole, #1620).
+fn send_gathered(shared: &mut SharedState, memory: &mut dyn GuestMemory, socket: u32, buffers: &[(u32, u32)], _flags: u32, count: usize) -> ApiOutcome {
+    let bytes = gathered(memory, buffers);
+    send_given(shared, socket, &bytes, count)
 }
 
 /// WSASend/WSARecv(socket, WSABUF[], count, &bytes, flags (WSARecv:
@@ -168,7 +172,13 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
         return ApiOutcome::new(SOCKET_ERROR, count);
     }
     if name == "WSASend" {
-        let outcome = send_gathered(&mut ctx.shared.borrow_mut(), memory, socket, &buffers, args[4], count);
+        // Queued behind what the socket's sends took that has not gone
+        // (`stream_send`, #1620).
+        let bytes = gathered(memory, &buffers);
+        let Some(outcome) = super::stream_send::overlapped_send(&mut ctx.shared.borrow_mut(), socket, overlapped, bytes, count) else {
+            set_last_error(ctx, WSA_IO_PENDING);
+            return ApiOutcome::new(SOCKET_ERROR, count);
+        };
         if outcome.value == SOCKET_ERROR {
             return outcome;
         }
@@ -300,6 +310,7 @@ pub(super) fn busy(ctx: &ApiContext) -> bool {
 pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u32) -> bool {
     ctx.shared.borrow().ext.find::<Receives>().is_some_and(|receives| receives.0.iter().any(|r| r.socket == socket && r.overlapped == overlapped))
         || super::ex::pending(ctx, socket, overlapped)
+        || super::stream_send::pending(ctx, socket, overlapped)
 }
 
 /// End `socket`'s receives under way (of `overlapped` only, if given)
@@ -325,7 +336,8 @@ pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32
         return None;
     }
     let received = end_receives(ctx, memory, socket, overlapped, STATUS_CANCELLED);
-    Some(super::ex::cancel(ctx, memory, socket, overlapped) || received)
+    let sent = super::stream_send::cancel(ctx, memory, socket, overlapped);
+    Some(super::ex::cancel(ctx, memory, socket, overlapped) || received || sent)
 }
 
 /// closesocket of `socket` (its entry gone): its receives end aborted,

@@ -432,6 +432,16 @@ fn pump(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, transmit: &
         let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) else {
             return Pumped::Failed(STATUS_CANCELLED, WSAENOTSOCK);
         };
+        // After what the socket's sends took that its host socket has not
+        // yet (#1620).
+        if !super::super::stream_send::flush(entry) {
+            if !blocking {
+                return Pumped::Waits;
+            }
+            drop(shared);
+            crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
+            continue;
+        }
         // (Host's mode: a shared host socket stays non-blocking for the
         // other processes, and its blocking write waits in Host's loop.)
         let written = match &mut entry.kind {

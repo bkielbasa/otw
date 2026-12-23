@@ -112,6 +112,9 @@ struct SocketEntry {
     synchronous: bool,
     /// Bound to a completion port: a second binding is refused (#1251).
     port_bound: bool,
+    /// What a stream socket's sends took that its host socket has not yet
+    /// (#1620).
+    unsent: stream_send::Unsent,
 }
 
 /// How many peers a socket remembers.
@@ -363,6 +366,7 @@ impl WinSockState {
                 receive_timeout: None,
                 synchronous: false,
                 port_bound: false,
+                unsent: stream_send::Unsent::default(),
             },
         );
     }
@@ -548,7 +552,10 @@ pub fn dispatch(
     let before = socket.and_then(|socket| share::before_call(ctx, socket));
     // WSAEventSelect, WSAAsyncSelect, WSAEnumNetworkEvents, WSAPoll, and
     // the events a call re-enables (#1594, #1595).
-    let outcome = events::dispatch(ctx, memory, name, args, asked, count).or_else(|| dispatch_socket(ctx, memory, name, args, count));
+    // (A stream socket's sends: `stream_send`, #1620.)
+    let outcome = events::dispatch(ctx, memory, name, args, asked, count)
+        .or_else(|| stream_send::around(ctx, memory, name, args, count, dispatch_socket))
+        .or_else(|| dispatch_socket(ctx, memory, name, args, count));
     let outcome = events::after_call(ctx, name, args, outcome);
     file_object::after_call(ctx, name, args, outcome.as_ref()); // (#1552)
     if let Some(socket) = socket {
@@ -831,7 +838,17 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&args[0]) {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
             }
-            let result = match &mut shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap().kind {
+            let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
+            // After what its sends took and its host socket not yet (#1620).
+            let later = match args[1] {
+                1 => stream_send::shut_after(entry, std::net::Shutdown::Write),
+                2 => stream_send::shut_after(entry, std::net::Shutdown::Both),
+                _ => None,
+            };
+            if later.is_some() {
+                return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
+            }
+            let result = match &mut entry.kind {
                 GuestSocket::TcpStream(stream) => match args[1] {
                     0 => stream.shutdown(std::net::Shutdown::Read),
                     1 => stream.shutdown(std::net::Shutdown::Write),
@@ -855,6 +872,12 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             if args[1] == 0xFFFF && args[2] == SO_RCVTIMEO && args[4] >= 4 {
                 let ms = memory.read_u32(args[3]).unwrap_or(0);
                 entry.receive_timeout = (ms != 0).then(|| Duration::from_millis(u64::from(ms)));
+            }
+            // SO_SNDTIMEO: how long a blocking stream send waits for room
+            // (#1620).
+            if args[1] == 0xFFFF && args[2] == 0x1005 && args[4] >= 4 {
+                let ms = memory.read_u32(args[3]).unwrap_or(0);
+                entry.unsent.timeout = (ms != 0).then(|| Duration::from_millis(u64::from(ms)));
             }
             ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
@@ -1451,20 +1474,36 @@ fn send(
     if still_connecting(entry) {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEWOULDBLOCK, count);
     }
-    let Some(bytes) = memory.read_bytes(args[1], bounded_length(args[2])) else {
+    let Some(bytes) = memory.read_bytes(args[1], stream_send::length(entry, args[2])) else {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
     };
+    send_given(shared, args[0], &bytes, count)
+}
+
+/// `send` of `bytes` (read from the program's memory already).
+fn send_given(shared: &mut SharedState, socket: u32, bytes: &[u8], count: usize) -> ApiOutcome {
+    let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) else {
+        return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count);
+    };
+    if still_connecting(entry) {
+        return fail(shared.ext.get_mut::<WinSockState>(), WSAEWOULDBLOCK, count);
+    }
     if let (GuestSocket::Udp(_), Some(remote)) = (&entry.kind, entry.remote_addr) {
         let local = entry.local_addr.unwrap_or(ANY);
         if !firewall::check_outbound(&shared.ext.get_mut::<WinSockState>().program, Transport::Udp, local, remote) {
             return fail(shared.ext.get_mut::<WinSockState>(), WSAEACCES, count);
         }
     }
-    let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
-    let result = match &mut entry.kind {
-        GuestSocket::TcpStream(stream) => stream.write_all(&bytes).map(|()| bytes.len()),
-        GuestSocket::Udp(socket) => socket.send(&bytes),
-        _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTCONN, count),
+    let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&socket).unwrap();
+    let stream = matches!(entry.kind, GuestSocket::TcpStream(_));
+    // A stream's: all or nothing, as on Windows (#1620).
+    let result = if stream {
+        stream_send::take(entry, bytes)
+    } else {
+        match &mut entry.kind {
+            GuestSocket::Udp(socket) => socket.send(bytes),
+            _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTCONN, count),
+        }
     };
     match result {
         Ok(length) => {
@@ -1560,13 +1599,17 @@ fn sendto(
     if let (GuestSocket::Udp(_), Some(to)) = (&entry.kind, address) {
         entry.sent_to(to);
     }
-    let result = match &mut entry.kind {
-        GuestSocket::Udp(socket) => match address {
-            Some(address) => socket.send_to(&bytes, address),
-            None => socket.send(&bytes),
-        },
-        GuestSocket::TcpStream(stream) => stream.write_all(&bytes).map(|()| bytes.len()),
-        _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAEDESTADDRREQ, count),
+    let stream = matches!(entry.kind, GuestSocket::TcpStream(_));
+    let result = if stream {
+        stream_send::take(entry, &bytes)
+    } else {
+        match &mut entry.kind {
+            GuestSocket::Udp(socket) => match address {
+                Some(address) => socket.send_to(&bytes, address),
+                None => socket.send(&bytes),
+            },
+            _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAEDESTADDRREQ, count),
+        }
     };
     match result {
         Ok(length) => ok(shared.ext.get_mut::<WinSockState>(), length as u32, count),
@@ -1798,11 +1841,12 @@ impl crate::win32::dlls::Dll for Network {
     // Overlapped receives under way (#1517).
     fn poll(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         overlapped::poll(ctx, memory);
+        stream_send::poll(ctx, memory); // (what sends took, #1620)
         events::poll(ctx); // (selected sockets, #1594)
     }
 
     fn busy(&self, ctx: &ApiContext) -> bool {
-        overlapped::busy(ctx) || events::busy(ctx)
+        overlapped::busy(ctx) || events::busy(ctx) || stream_send::busy(ctx)
     }
 
     fn io_pending(&self, ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
@@ -1875,6 +1919,7 @@ mod file_object;
 mod poll;
 mod overlapped;
 mod share;
+mod stream_send; // (#1620)
 use self::share::Host;
 pub(crate) mod ex;
 

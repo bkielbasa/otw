@@ -1,0 +1,88 @@
+sd-nb-32m-bufs sndbuf=131072 rcvbuf=131072
+sd-nb-32m chunk=33554432 calls=3 full=2 short=0 first_short=-1 gle=10035 total=67108864 capped=0
+sd-nb-32m-later chunk=33554432 calls=1 full=0 short=0 first_short=-1 gle=10035 total=67108864 capped=0
+sd-nb-32m-one ret=-1 gle=10035
+sd-nb-32m-read got=want bad=0
+sd-nb-1m-bufs sndbuf=131072 rcvbuf=131072
+sd-nb-1m chunk=1048576 calls=3 full=2 short=0 first_short=-1 gle=10035 total=2097152 capped=0
+sd-nb-1m-later chunk=1048576 calls=1 full=0 short=0 first_short=-1 gle=10035 total=2097152 capped=0
+sd-nb-1m-one ret=-1 gle=10035
+sd-nb-1m-read got=want bad=0
+sd-nb-64k-bufs sndbuf=131072 rcvbuf=131072
+sd-nb-64k chunk=65536 calls=3 full=2 short=0 first_short=-1 gle=10035 total=131072 capped=0
+sd-nb-64k-later chunk=65536 calls=1 full=0 short=0 first_short=-1 gle=10035 total=131072 capped=0
+sd-nb-64k-one ret=-1 gle=10035
+sd-nb-64k-read got=want bad=0
+sd-nb-1000-bufs sndbuf=131072 rcvbuf=131072
+sd-nb-1000 chunk=1000 calls=133 full=132 short=0 first_short=-1 gle=10035 total=132000 capped=0
+sd-nb-1000-later chunk=1000 calls=1 full=0 short=0 first_short=-1 gle=10035 total=132000 capped=0
+sd-nb-1000-one ret=-1 gle=10035
+sd-nb-1000-read got=want bad=0
+sd-small-64k-bufs sndbuf=8192 rcvbuf=8192
+sd-small-64k chunk=65536 calls=4 full=3 short=0 first_short=-1 gle=10035 total=196608 capped=0
+sd-small-64k-later chunk=65536 calls=1 full=0 short=0 first_short=-1 gle=10035 total=196608 capped=0
+sd-small-64k-one ret=-1 gle=10035
+sd-small-64k-read got=want bad=0
+sd-small-1000-bufs sndbuf=8192 rcvbuf=8192
+sd-small-1000 chunk=1000 calls=10 full=9 short=0 first_short=-1 gle=10035 total=9000 capped=0
+sd-small-1000-later chunk=1000 calls=1 full=0 short=0 first_short=-1 gle=10035 total=9000 capped=0
+sd-small-1000-one ret=-1 gle=10035
+sd-small-1000-read got=want bad=0
+sd-part-fill chunk=65536 calls=3 full=2 short=0 first_short=-1 gle=10035 total=131072 capped=0
+sd-part-send chunk=1048576 calls=1 full=0 short=0 first_short=-1 gle=10035 total=131072 capped=0
+sd-part-again chunk=1048576 calls=1 full=0 short=0 first_short=-1 gle=10035 total=131072 capped=0
+sd-part-read got=want bad=0
+sd-small-part-fill chunk=65536 calls=4 full=3 short=0 first_short=-1 gle=10035 total=196608 capped=0
+sd-small-part-send chunk=1048576 calls=1 full=0 short=0 first_short=-1 gle=10035 total=196608 capped=0
+sd-small-part-again chunk=1048576 calls=1 full=0 short=0 first_short=-1 gle=10035 total=196608 capped=0
+sd-small-part-read got=want bad=0
+ev-fdw-big-start before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+sd-fdw-big-send chunk=33554432 calls=1 full=1 short=0 first_short=-1 gle=0 total=33554432 capped=1
+ev-fdw-big-full-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+sd-fdw-big-read got=want bad=0
+ev-fdw-big-drained-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+sd-fdw-big-after ret=1000 gle=0
+ev-fdw-short-start before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+sd-fdw-short-send chunk=1048576 calls=3 full=2 short=0 first_short=-1 gle=10035 total=2097152 capped=0
+ev-fdw-short-full-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+sd-fdw-short-read got=want bad=0
+ev-fdw-short-drained-enum before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+sd-fdw-short-after ret=1000 gle=0
+ev-fdw-blocked-start before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+sd-fdw-blocked-send chunk=1048576 calls=3 full=2 short=0 first_short=-1 gle=10035 total=2097152 capped=0
+sd-fdw-blocked-more chunk=1048576 calls=1 full=0 short=0 first_short=-1 gle=10035 total=2097152 capped=0
+ev-fdw-blocked-full-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+sd-fdw-blocked-read got=want bad=0
+ev-fdw-blocked-drained-enum before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+sd-fdw-blocked-after ret=1000 gle=0
+ev-fdw-small-short-start before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+sd-fdw-small-short-send chunk=1048576 calls=3 full=2 short=0 first_short=-1 gle=10035 total=2097152 capped=0
+ev-fdw-small-short-full-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258
+sd-fdw-small-short-read got=want bad=0
+ev-fdw-small-short-drained-enum before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258
+sd-fdw-small-short-after ret=1000 gle=0
+sd-blocking ret=all gle=0 waited=0
+sd-blocking-read got=want bad=0
+sd-sndtimeo ret=all gle=0 waited=0
+sd-sndtimeo-next ret=-1 gle=10060
+sd-sndtimeo-read got=33554433 bad=0
+sd-ov ret=0 gle=0 n=all ret2=-1 gle2=997 n2=left
+sd-ov-later internal=0x0 high=all event=0 internal2=0x103 event2=258 routine=0
+sd-ov-result ok=1 n=all ok2=1 n2=all
+sd-ov-read got=want bad=0
+sd-ov-nb ret=0 gle=0 n=all ret2=0 gle2=0 n2=all
+sd-ov-nb-later internal=0x0 high=all event=0 internal2=0x0 event2=0 routine=0
+sd-ov-nb-result ok=1 n=all ok2=1 n2=all
+sd-ov-nb-read got=want bad=0
+sd-ov-routine ret=0 gle=0 n=all ret2=0 gle2=0 n2=left
+sd-ov-routine-later internal=0x0 high=all event=258 internal2=0x0 event2=258 routine=0
+sd-ov-routine-routine calls=1 err=0 bytes=all
+sd-ov-routine-read got=want bad=0
+sd-gather ret=0 gle=0 n=all
+sd-gather-again ret=0 gle=0 n=all
+sd-gather-read got=want bad=0
+sd-writefile ok=0 gle=87 n=other waited=0
+sd-writefile-n n=0
+sd-writefile-read got=want bad=0
+sd-done
+sd-zero-1m-bufs sndbuf=0 rcvbuf=0

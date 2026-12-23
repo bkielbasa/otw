@@ -1655,6 +1655,7 @@ static int share_child(int argc, char **argv);
 static void tf1547(void);
 static void dup1553(void);
 static void ev1594(void);
+static void sd1620(void);
 
 int main(int argc, char **argv)
 {
@@ -1681,6 +1682,12 @@ int main(int argc, char **argv)
         ev1594();
         return 0;
     }
+    /* (`bind1246 sd1620`: that round alone.) */
+    if (argc > 1 && !strcmp(argv[1], "sd1620")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        sd1620();
+        return 0;
+    }
     if (argc > 1)
         return sock_child();
     printf("ptr=%u\n", (unsigned)sizeof(void *));
@@ -1696,6 +1703,7 @@ int main(int argc, char **argv)
     apc1530();
     dup1553();
     ev1594();
+    sd1620();
     return 0;
 }
 
@@ -5007,4 +5015,501 @@ static void ev1594(void)
     ev_poll_part();
     ev_more_part();
     printf("ev-done\n");
+}
+
+/* Round sd1620 (#1620): what a send of a loopback TCP socket whose peer
+ * does not read returns when it is more than the buffers hold. Run last
+ * (`bind1246 sd1620`: this round alone), under a watchdog of its own (the
+ * others' suspended). Each pair: a listener of its own, `s` the
+ * connecting socket (made by socket(): overlapped), `a` the accepted
+ * one. The bytes sent follow a pattern of their position, so the reader
+ * counts those out of place (bad=) and what it got.
+ *
+ * Lines "sd-LABEL ..."; a run of sends "chunk= calls= full= short=
+ * first_short= gle= total= capped=" (full: the count asked, short: fewer
+ * but some; gle the error that ended the run, 0 if the cap did); a read
+ * "got= bad=" (got as a count, `want` what was sent); an enumeration as
+ * ev1594's ("events=0xE", FD_WRITE 0x2); waited= the milliseconds. */
+static char *sd_big;
+#define SD_BIG (32 * 1024 * 1024)
+
+static unsigned char sd_byte(ULONGLONG pos)
+{
+    return (unsigned char)(pos * 131 + (pos >> 9) * 7 + (pos >> 17));
+}
+
+static void sd_fill(char *buf, ULONGLONG from, DWORD n)
+{
+    DWORD i;
+    for (i = 0; i < n; i++)
+        buf[i] = (char)sd_byte(from + i);
+}
+
+static void sd_pair(SOCKET *l, SOCKET *s, SOCKET *a)
+{
+    struct sockaddr_in sa;
+    *l = ev_listener(&sa);
+    *s = ev_connected(&sa);
+    *a = accept(*l, NULL, NULL);
+}
+
+static void sd_close(SOCKET l, SOCKET s, SOCKET a)
+{
+    closesocket(s);
+    closesocket(a);
+    closesocket(l);
+}
+
+/* Reads from `a` (giving up after 2 s of nothing) until `want` bytes from
+ * `*at`, checking the pattern. */
+static int sd_read(SOCKET a, ULONGLONG *at, ULONGLONG want)
+{
+    static char buf[65536];
+    DWORD t = 2000;
+    int r, i, bad = 0;
+    setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (char *)&t, sizeof t);
+    while (*at < want) {
+        r = recv(a, buf, (int)(want - *at < sizeof buf ? want - *at : sizeof buf), 0);
+        if (r <= 0)
+            break;
+        for (i = 0; i < r; i++)
+            if ((unsigned char)buf[i] != sd_byte(*at + i))
+                bad++;
+        *at += r;
+    }
+    return bad;
+}
+
+static void sd_read_line(const char *label, SOCKET a, ULONGLONG want)
+{
+    ULONGLONG at = 0;
+    int bad = sd_read(a, &at, want);
+    printf("sd-%s got=%s bad=%d\n", label, at == want ? "want" : "less", bad);
+    if (at != want)
+        printf("sd-%s-counts got=%llu want=%llu\n", label, at, want);
+}
+
+/* Non-blocking sends of `chunk` until one is not whole or `cap` calls;
+ * the total sent (in order) through *total. */
+static int sd_run(const char *label, SOCKET s, DWORD chunk, int cap, ULONGLONG *total, int stop_short)
+{
+    int calls = 0, full = 0, shorts = 0, first_short = -1, gle = 0, r;
+    while (calls < cap) {
+        sd_fill(sd_big, *total, chunk);
+        r = send(s, sd_big, (int)chunk, 0);
+        calls++;
+        if (r < 0) {
+            gle = WSAGetLastError();
+            break;
+        }
+        *total += r;
+        if ((DWORD)r == chunk) {
+            full++;
+            continue;
+        }
+        shorts++;
+        if (first_short < 0)
+            first_short = r;
+        if (stop_short)
+            break;
+    }
+    printf("sd-%s chunk=%lu calls=%d full=%d short=%d first_short=%d gle=%d total=%llu capped=%d\n", label, chunk, calls, full, shorts,
+           first_short, gle, *total, calls == cap && !gle);
+    return gle;
+}
+
+static void sd_bufs(const char *label, SOCKET s, SOCKET a)
+{
+    int snd = -1, rcv = -1, len = sizeof snd;
+    getsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *)&snd, &len);
+    len = sizeof rcv;
+    getsockopt(a, SOL_SOCKET, SO_RCVBUF, (char *)&rcv, &len);
+    printf("sd-%s sndbuf=%d rcvbuf=%d\n", label, snd, rcv);
+}
+
+/* Non-blocking sends of each chunk size, the peer not reading, then the
+ * peer reading everything. `bufs` >= 0: SO_SNDBUF and SO_RCVBUF set. */
+static void sd_nonblocking(const char *label, DWORD chunk, int cap, int bufs)
+{
+    SOCKET l, s, a;
+    ULONGLONG total = 0;
+    u_long one = 1;
+    char name[64];
+    int r;
+    sd_pair(&l, &s, &a);
+    if (bufs >= 0) {
+        setsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *)&bufs, sizeof bufs);
+        setsockopt(a, SOL_SOCKET, SO_RCVBUF, (char *)&bufs, sizeof bufs);
+    }
+    sprintf(name, "%s-bufs", label);
+    sd_bufs(name, s, a);
+    ioctlsocket(s, FIONBIO, &one);
+    sd_run(label, s, chunk, cap, &total, 0);
+    /* Once more, a second later (room that came meanwhile?). */
+    Sleep(1000);
+    sprintf(name, "%s-later", label);
+    sd_run(name, s, chunk, 1, &total, 0);
+    sprintf(name, "%s-one", label);
+    sd_fill(sd_big, total, 1);
+    r = send(s, sd_big, 1, 0);
+    printf("sd-%s ret=%d gle=%d\n", name, r, r < 0 ? WSAGetLastError() : 0);
+    if (r > 0)
+        total += r;
+    sprintf(name, "%s-read", label);
+    sd_read_line(name, a, total);
+    sd_close(l, s, a);
+}
+
+/* After the sends filled the buffers: the peer reads `part` bytes, then a
+ * send of `chunk` (room for some of it). */
+static void sd_part(const char *label, DWORD part, DWORD chunk, int bufs)
+{
+    SOCKET l, s, a;
+    ULONGLONG total = 0, at = 0;
+    u_long one = 1;
+    char name[64];
+    int bad;
+    sd_pair(&l, &s, &a);
+    if (bufs >= 0) {
+        setsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *)&bufs, sizeof bufs);
+        setsockopt(a, SOL_SOCKET, SO_RCVBUF, (char *)&bufs, sizeof bufs);
+    }
+    ioctlsocket(s, FIONBIO, &one);
+    sprintf(name, "%s-fill", label);
+    sd_run(name, s, 65536, 1024, &total, 0);
+    bad = sd_read(a, &at, part);
+    Sleep(200);
+    sprintf(name, "%s-send", label);
+    sd_run(name, s, chunk, 1, &total, 0);
+    sprintf(name, "%s-again", label);
+    sd_run(name, s, chunk, 1, &total, 0);
+    bad += sd_read(a, &at, total);
+    printf("sd-%s-read got=%s bad=%d\n", label, at == total ? "want" : "less", bad);
+    sd_close(l, s, a);
+}
+
+/* FD_WRITE: `mode` 0 one send of SD_BIG (no WSAEWOULDBLOCK after it);
+ * 1 sends of 1 MB until one is not whole, short or refused, and no send
+ * after; 2 as 1, then sends until WSAEWOULDBLOCK. Enumerated after, then
+ * after the peer read everything. */
+static void sd_fdwrite(const char *label, int mode, int bufs)
+{
+    SOCKET l, s, a;
+    ULONGLONG total = 0;
+    WSAEVENT e = WSACreateEvent();
+    char name[64];
+    int r;
+    sd_pair(&l, &s, &a);
+    if (bufs >= 0) {
+        setsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *)&bufs, sizeof bufs);
+        setsockopt(a, SOL_SOCKET, SO_RCVBUF, (char *)&bufs, sizeof bufs);
+    }
+    WSAEventSelect(s, e, FD_WRITE);
+    sprintf(name, "%s-start", label);
+    g_ev = e;
+    ev_enum(name, s, e);
+    sprintf(name, "%s-send", label);
+    if (mode == 0)
+        sd_run(name, s, SD_BIG, 1, &total, 0);
+    else
+        sd_run(name, s, 1024 * 1024, 512, &total, 1);
+    if (mode == 2) {
+        sprintf(name, "%s-more", label);
+        sd_run(name, s, 1024 * 1024, 512, &total, 0);
+    }
+    sprintf(name, "%s-full-enum", label);
+    ev_enum(name, s, e);
+    sprintf(name, "%s-read", label);
+    sd_read_line(name, a, total);
+    Sleep(200);
+    sprintf(name, "%s-drained-enum", label);
+    ev_enum(name, s, e);
+    sprintf(name, "%s-after", label);
+    sd_fill(sd_big, total, 1000);
+    r = send(s, sd_big, 1000, 0);
+    printf("sd-%s ret=%d gle=%d\n", name, r, r < 0 ? WSAGetLastError() : 0);
+    sd_close(l, s, a);
+    WSACloseEvent(e);
+}
+
+struct sd_reader {
+    SOCKET a;
+    DWORD delay;
+    ULONGLONG want, got;
+    int bad, slow;
+};
+
+static DWORD WINAPI sd_reader_main(LPVOID p)
+{
+    struct sd_reader *r = (struct sd_reader *)p;
+    static char buf[65536];
+    DWORD t = 4000;
+    int n, i;
+    Sleep(r->delay);
+    setsockopt(r->a, SOL_SOCKET, SO_RCVTIMEO, (char *)&t, sizeof t);
+    while (r->got < r->want) {
+        n = recv(r->a, buf, r->slow ? 4096 : (int)sizeof buf, 0);
+        if (n <= 0)
+            break;
+        for (i = 0; i < n; i++)
+            if ((unsigned char)buf[i] != sd_byte(r->got + i))
+                r->bad++;
+        r->got += n;
+        if (r->slow && (r->got & 0xfffff) < 4096)
+            Sleep(1);
+    }
+    return 0;
+}
+
+static HANDLE sd_reader_start(struct sd_reader *r, SOCKET a, DWORD delay, ULONGLONG want, int slow)
+{
+    r->a = a;
+    r->delay = delay;
+    r->want = want;
+    r->got = 0;
+    r->bad = 0;
+    r->slow = slow;
+    return CreateThread(NULL, 0, sd_reader_main, r, 0, NULL);
+}
+
+static void sd_reader_line(const char *label, HANDLE t, struct sd_reader *r)
+{
+    WaitForSingleObject(t, 30000);
+    CloseHandle(t);
+    printf("sd-%s got=%s bad=%d\n", label, r->got == r->want ? "want" : "less", r->bad);
+    if (r->got != r->want)
+        printf("sd-%s-counts got=%llu want=%llu\n", label, r->got, r->want);
+}
+
+/* A blocking send of SD_BIG, a reader thread reading slowly from the
+ * start (`delay` ms later). */
+static void sd_blocking(void)
+{
+    SOCKET l, s, a;
+    struct sd_reader rd;
+    HANDLE t;
+    ULONGLONG start;
+    DWORD to = 300;
+    int r, gle;
+    char one = (char)sd_byte(0);
+    sd_pair(&l, &s, &a);
+    sd_fill(sd_big, 0, SD_BIG);
+    t = sd_reader_start(&rd, a, 300, SD_BIG, 1);
+    start = GetTickCount64();
+    r = send(s, sd_big, SD_BIG, 0);
+    gle = r < 0 ? WSAGetLastError() : 0;
+    printf("sd-blocking ret=%s gle=%d waited=%d\n", r == SD_BIG ? "all" : "less", gle, GetTickCount64() - start >= 250);
+    if (r != SD_BIG)
+        printf("sd-blocking-ret ret=%d\n", r);
+    sd_reader_line("blocking-read", t, &rd);
+    sd_close(l, s, a);
+
+    /* SO_SNDTIMEO 300 ms, the peer not reading. */
+    sd_pair(&l, &s, &a);
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (char *)&to, sizeof to);
+    start = GetTickCount64();
+    r = send(s, sd_big, SD_BIG, 0);
+    gle = r < 0 ? WSAGetLastError() : 0;
+    printf("sd-sndtimeo ret=%s gle=%d waited=%llu\n", r == SD_BIG ? "all" : r < 0 ? "-1" : "less", gle, (GetTickCount64() - start) / 100 * 100);
+    if (r >= 0 && r != SD_BIG)
+        printf("sd-sndtimeo-ret ret=%d\n", r);
+    r = send(s, &one, 1, 0);
+    printf("sd-sndtimeo-next ret=%d gle=%d\n", r, r < 0 ? WSAGetLastError() : 0);
+    {
+        ULONGLONG at = 0;
+        int bad = sd_read(a, &at, (ULONGLONG)SD_BIG + 1);
+        printf("sd-sndtimeo-read got=%llu bad=%d\n", at, bad);
+    }
+    sd_close(l, s, a);
+}
+
+static DWORD sd_routine_err, sd_routine_bytes;
+static int sd_routine_calls;
+static void CALLBACK sd_routine(DWORD err, DWORD bytes, LPWSAOVERLAPPED ov, DWORD flags)
+{
+    (void)ov;
+    (void)flags;
+    sd_routine_err = err;
+    sd_routine_bytes = bytes;
+    sd_routine_calls++;
+}
+
+/* Overlapped WSASend of SD_BIG and then of 1 MB with the peer not
+ * reading (`nonblocking`: after FIONBIO 1), then the peer reading all;
+ * `routine`: one WSASend of SD_BIG with a completion routine. */
+static void sd_overlapped(const char *label, int nonblocking, int routine)
+{
+    SOCKET l, s, a;
+    OVERLAPPED ov1, ov2;
+    WSABUF b1, b2;
+    DWORD n1 = 0xdead, n2 = 0xdead, n, fl;
+    struct sd_reader rd;
+    HANDLE t;
+    u_long one = 1;
+    char name[64];
+    char *second = (char *)HeapAlloc(GetProcessHeap(), 0, 1024 * 1024);
+    int r1, g1, r2 = 0, g2 = 0, ok;
+    ULONGLONG start;
+    sd_pair(&l, &s, &a);
+    if (nonblocking)
+        ioctlsocket(s, FIONBIO, &one);
+    sd_fill(sd_big, 0, SD_BIG);
+    sd_fill(second, SD_BIG, 1024 * 1024);
+    ZeroMemory(&ov1, sizeof ov1);
+    ZeroMemory(&ov2, sizeof ov2);
+    ov1.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    ov2.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    b1.buf = sd_big;
+    b1.len = SD_BIG;
+    b2.buf = second;
+    b2.len = 1024 * 1024;
+    sd_routine_calls = 0;
+    r1 = WSASend(s, &b1, 1, &n1, 0, &ov1, routine ? sd_routine : NULL);
+    g1 = r1 ? WSAGetLastError() : 0;
+    if (!routine) {
+        r2 = WSASend(s, &b2, 1, &n2, 0, &ov2, NULL);
+        g2 = r2 ? WSAGetLastError() : 0;
+    }
+    printf("sd-%s ret=%d gle=%d n=%s ret2=%d gle2=%d n2=%s\n", label, r1, g1, n1 == 0xdead ? "left" : n1 == SD_BIG ? "all" : "other", r2, g2,
+           n2 == 0xdead ? "left" : n2 == 1024 * 1024 ? "all" : "other");
+    Sleep(300);
+    printf("sd-%s-later internal=0x%lx high=%s event=%lu internal2=0x%lx event2=%lu routine=%d\n", label, (unsigned long)ov1.Internal,
+           ov1.InternalHigh == SD_BIG ? "all" : ov1.InternalHigh == 0 ? "0" : "other", WaitForSingleObject(ov1.hEvent, 0),
+           (unsigned long)ov2.Internal, WaitForSingleObject(ov2.hEvent, 0), sd_routine_calls);
+    if (ov1.InternalHigh != SD_BIG && ov1.InternalHigh != 0)
+        printf("sd-%s-later-high high=%lu\n", label, (unsigned long)ov1.InternalHigh);
+    t = sd_reader_start(&rd, a, 0, (ULONGLONG)SD_BIG + (routine ? 0 : 1024 * 1024), 0);
+    start = GetTickCount64();
+    if (routine) {
+        while (!sd_routine_calls && GetTickCount64() - start < 20000)
+            SleepEx(100, TRUE);
+        printf("sd-%s-routine calls=%d err=%lu bytes=%s\n", label, sd_routine_calls, sd_routine_err, sd_routine_bytes == SD_BIG ? "all" : "other");
+    } else {
+        WaitForSingleObject(ov1.hEvent, 20000);
+        WaitForSingleObject(ov2.hEvent, 20000);
+        n = 0;
+        ok = WSAGetOverlappedResult(s, &ov1, &n, FALSE, &fl);
+        printf("sd-%s-result ok=%d n=%s", label, ok, n == SD_BIG ? "all" : "other");
+        n = 0;
+        ok = WSAGetOverlappedResult(s, &ov2, &n, FALSE, &fl);
+        printf(" ok2=%d n2=%s\n", ok, n == 1024 * 1024 ? "all" : "other");
+    }
+    sprintf(name, "%s-read", label);
+    sd_reader_line(name, t, &rd);
+    CloseHandle(ov1.hEvent);
+    CloseHandle(ov2.hEvent);
+    HeapFree(GetProcessHeap(), 0, second);
+    sd_close(l, s, a);
+}
+
+/* A non-blocking socket's WSASend of 16 buffers of 1 MB, twice, then a
+ * WriteFile of SD_BIG without an OVERLAPPED, a reader starting 300 ms
+ * later. */
+static void sd_gather(void)
+{
+    SOCKET l, s, a;
+    WSABUF b[16];
+    DWORD n = 0xdead, w = 0xdead;
+    ULONGLONG total = 0, start;
+    u_long one = 1;
+    struct sd_reader rd;
+    HANDLE t;
+    int r, i;
+    BOOL ok;
+    sd_pair(&l, &s, &a);
+    ioctlsocket(s, FIONBIO, &one);
+    sd_fill(sd_big, 0, 16 * 1024 * 1024);
+    for (i = 0; i < 16; i++) {
+        b[i].buf = sd_big + i * 1024 * 1024;
+        b[i].len = 1024 * 1024;
+    }
+    r = WSASend(s, b, 16, &n, 0, NULL, NULL);
+    printf("sd-gather ret=%d gle=%d n=%s\n", r, r ? WSAGetLastError() : 0, n == 0xdead ? "left" : n == 16 * 1024 * 1024 ? "all" : "other");
+    if (r == 0)
+        total = n;
+    if (r == 0 && n != 16 * 1024 * 1024)
+        printf("sd-gather-n n=%lu\n", n);
+    sd_fill(sd_big, total, 16 * 1024 * 1024);
+    n = 0xdead;
+    r = WSASend(s, b, 16, &n, 0, NULL, NULL);
+    printf("sd-gather-again ret=%d gle=%d n=%s\n", r, r ? WSAGetLastError() : 0, n == 0xdead ? "left" : n == 16 * 1024 * 1024 ? "all" : "other");
+    if (r == 0)
+        total += n;
+    sd_read_line("gather-read", a, total);
+    sd_close(l, s, a);
+
+    /* WriteFile, the socket non-blocking, the reader 300 ms later. */
+    sd_pair(&l, &s, &a);
+    ioctlsocket(s, FIONBIO, &one);
+    sd_fill(sd_big, 0, SD_BIG);
+    t = sd_reader_start(&rd, a, 300, SD_BIG, 0);
+    start = GetTickCount64();
+    ok = WriteFile((HANDLE)s, sd_big, SD_BIG, &w, NULL);
+    printf("sd-writefile ok=%d gle=%lu n=%s waited=%d\n", ok, ok ? 0 : GetLastError(), w == SD_BIG ? "all" : w == 0xdead ? "left" : "other",
+           GetTickCount64() - start >= 250);
+    if (w != SD_BIG && w != 0xdead)
+        printf("sd-writefile-n n=%lu\n", w);
+    if (!ok || w != SD_BIG) {
+        /* (The reader then wants only what went.) */
+        rd.want = ok ? w : 0;
+    }
+    sd_reader_line("writefile-read", t, &rd);
+    sd_close(l, s, a);
+}
+
+static DWORD WINAPI sd_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(240000);
+    printf("sd-watchdog\n");
+    ExitProcess(6);
+    return 0;
+}
+
+static void sd1620(void)
+{
+    WSADATA wsa;
+    query_thread_t query = (query_thread_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryInformationThread");
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0), t;
+    THREADENTRY32 e;
+    PVOID start;
+    e.dwSize = sizeof e;
+    if (snap != INVALID_HANDLE_VALUE && Thread32First(snap, &e)) {
+        do {
+            if (e.th32OwnerProcessID != GetCurrentProcessId() || !(t = OpenThread(THREAD_ALL_ACCESS, FALSE, e.th32ThreadID)))
+                continue;
+            start = NULL;
+            query(t, 9, &start, sizeof start, NULL);
+            if (start == (PVOID)watchdog || start == (PVOID)dup_watchdog || start == (PVOID)ev_watchdog)
+                SuspendThread(t);
+            CloseHandle(t);
+        } while (Thread32Next(snap, &e));
+    }
+    if (snap != INVALID_HANDLE_VALUE)
+        CloseHandle(snap);
+    CloseHandle(CreateThread(NULL, 0, sd_watchdog, NULL, 0, NULL));
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    sd_big = (char *)VirtualAlloc(NULL, SD_BIG, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    sd_nonblocking("nb-32m", SD_BIG, 8, -1);
+    sd_nonblocking("nb-1m", 1024 * 1024, 64, -1);
+    sd_nonblocking("nb-64k", 65536, 1024, -1);
+    sd_nonblocking("nb-1000", 1000, 65536, -1);
+    sd_nonblocking("small-64k", 65536, 4096, 8192);
+    sd_nonblocking("small-1000", 1000, 100000, 8192);
+    sd_part("part", 4096, 1024 * 1024, -1);
+    sd_part("small-part", 4096, 1024 * 1024, 8192);
+    sd_fdwrite("fdw-big", 0, -1);
+    sd_fdwrite("fdw-short", 1, -1);
+    sd_fdwrite("fdw-blocked", 2, -1);
+    sd_fdwrite("fdw-small-short", 1, 8192);
+    sd_blocking();
+    sd_overlapped("ov", 0, 0);
+    sd_overlapped("ov-nb", 1, 0);
+    sd_overlapped("ov-routine", 0, 1);
+    sd_gather();
+    printf("sd-done\n");
+    /* Last: with SO_SNDBUF 0 a non-blocking send did not come back (run
+     * 51313416788: the watchdog ended it). */
+    sd_nonblocking("zero-1m", 1024 * 1024, 4, 0);
+    printf("sd-zero-done\n");
 }

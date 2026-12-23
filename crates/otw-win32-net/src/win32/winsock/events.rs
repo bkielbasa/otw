@@ -35,14 +35,15 @@
 //!
 //! The host's sockets say only what is there now (`peek`, `accept`,
 //! `connected`: the platform's sockets and the bare-metal stack alike
-//! have no readiness of their own, no room to send, and no FIN behind
-//! data), so the selected sockets are looked at in the leaf's poll, which
-//! every call and every wait of the process makes (a wait comes back for
-//! them every few milliseconds while there are any, `busy`): new data is
-//! more bytes than were there, a new connection one more taken in; a
-//! peer's close is seen once its data is read; room after a send that
-//! would block is taken to have come by the next poll; a second datagram
-//! behind an unread one is not seen.
+//! have no readiness of their own and no FIN behind data), so the
+//! selected sockets are looked at in the leaf's poll, which every call
+//! and every wait of the process makes (a wait comes back for them every
+//! few milliseconds while there are any, `busy`): new data is more bytes
+//! than were there, a new connection one more taken in; a peer's close is
+//! seen once its data is read; a stream socket has room once nothing its
+//! sends took is kept (`stream_send`, #1620: a send fails with
+//! WSAEWOULDBLOCK only while bytes are kept); a second datagram behind an
+//! unread one is not seen.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -94,7 +95,8 @@ pub(super) fn ready(entry: &mut SocketEntry, program: &str, deep: bool) -> Ready
     let look = &mut look[..if deep { LOOK } else { 1 }];
     match &mut entry.kind {
         GuestSocket::TcpStream(stream) => {
-            r.write = true;
+            // (Room once nothing its sends took is kept, #1620.)
+            r.write = !entry.unsent.waiting();
             if entry.failed != 0 || entry.reset {
                 r.hup = true;
                 r.error = true;

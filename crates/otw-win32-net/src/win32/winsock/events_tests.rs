@@ -8,8 +8,7 @@
 //! the leaf's poll runs as a program's calls and waits run it.
 //!
 //! Where the host's sockets cannot say what Windows said (a peer's close
-//! behind unread data, a second datagram behind an unread one, room to
-//! send again after a send that would block; a host
+//! behind unread data, a second datagram behind an unread one; a host
 //! connect that ends in the call: the test's, not the kernel's), the line
 //! OTW prints is pinned beside Windows' (`differs`).
 
@@ -520,33 +519,46 @@ fn wsaeventselect_records_connects_and_room_to_send_as_on_windows() {
         p.enumerate("connect-enum", s, ev);
         p.m.write_bytes(BUF, &[0; 65536]).unwrap();
         let (mut sent, mut blocked) = (0u64, 0);
-        for _ in 0..4096 {
-            let (r, gle) = p.ret_gle("send", &[s, BUF, 65536, 0]);
-            if r < 0 {
-                blocked = gle;
+        // (Until what the sends took stays kept a moment: a host's buffers
+        // may grow meanwhile; a room that came is enumerated away.)
+        for _ in 0..64 {
+            for _ in 0..4096 {
+                let (r, gle) = p.ret_gle("send", &[s, BUF, 65536, 0]);
+                if r < 0 {
+                    blocked = gle;
+                    break;
+                }
+                sent += r as u64;
+            }
+            // (Kept after a quiet moment: the host's buffers have stopped
+            // growing, Linux' and macOS' loopback both grow them.)
+            p.settle();
+            std::thread::sleep(Duration::from_millis(200));
+            p.settle();
+            let kept = p.ctx.shared.borrow().ext.get::<super::WinSockState>().sockets.get(&s).is_some_and(|entry| entry.unsent.waiting());
+            if kept {
                 break;
             }
-            sent += r as u64;
+            p.enumerated(s, ev);
         }
         p.check(format!("ev-full gle={blocked}"));
-        // The host's socket does not say when there is room again: FD_WRITE
-        // is recorded at the next poll after the send that would block
-        // (Windows: once the peer has read).
+        // FD_WRITE once what the sends took has gone, the peer having read
+        // (#1620).
         p.settle();
-        let events = p.enumerated(s, ev);
-        p.differs(format!("ev-full-enum events={events:#x}"), "ev-full-enum events=0x2", "ev-full-enum before=258 ret=0 gle=0 events=0x0 errs= others=untouched after=258");
-        a.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
-        let (mut got, mut buffer) = (0u64, vec![0; 65536]);
-        while let Ok(n) = a.read(&mut buffer) {
-            if n == 0 {
-                break;
+        p.enumerate("full-enum", s, ev);
+        // (What the sends took goes as the process's polls run.)
+        a.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        let (mut got, mut buffer, started) = (0u64, vec![0; 65536], Instant::now());
+        while got < sent && started.elapsed() < Duration::from_secs(10) {
+            match a.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => got += n as u64,
+                Err(_) => p.settle(),
             }
-            got += n as u64;
         }
-        p.check(format!("ev-drained all={}", u8::from(got >= sent)));
+        p.check(format!("ev-drained all={}", u8::from(got == sent)));
         p.settle();
-        let events = p.enumerated(s, ev);
-        p.differs(format!("ev-drained-enum events={events:#x}"), "ev-drained-enum events=0x0", "ev-drained-enum before=0 ret=0 gle=0 events=0x2 errs=1:0 others=untouched after=258");
+        p.enumerate("drained-enum", s, ev);
 
         let s = p.ws2("socket", &[2, 1, 6]);
         p.k32("ResetEvent", &[u64::from(ev)]);

@@ -115,14 +115,11 @@ pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, 
         if code != 0 {
             return Step::Ends(connect_status(code), 0);
         }
-        if let GuestSocket::TcpStream(stream) = &mut entry.kind {
-            if !data.is_empty() {
-                let _ = stream.set_nonblocking(false);
-                let sent = stream.write_all(&data);
-                let _ = stream.set_nonblocking(entry.nonblocking);
-                if let Err(error) = sent {
-                    return Step::Ends(status_of(io_error_code(&error)), 0);
-                }
+        // (Taken as a send takes it, without waiting with the process's
+        // lock: what the host's socket does not take now goes after, #1620.)
+        if matches!(entry.kind, GuestSocket::TcpStream(_)) && !data.is_empty() {
+            if let Err(error) = super::super::stream_send::take(entry, &data) {
+                return Step::Ends(status_of(io_error_code(&error)), 0);
             }
         }
     }

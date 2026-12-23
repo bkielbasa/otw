@@ -432,20 +432,14 @@ pub(super) fn stream_write(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Optio
         return Some(None);
     }
     // It waits, non-blocking or not, as WriteFile does.
+    // (Without the process's lock while it waits, #1620.)
     let was = blocking(ctx, socket, false);
-    let written = {
-        let mut shared = ctx.shared.borrow_mut();
-        match shared.ext.get_mut::<WinSockState>().entry(socket).map(|entry| &mut entry.kind) {
-            Some(GuestSocket::TcpStream(stream)) => stream.write_all(bytes).map(|()| bytes.len()),
-            Some(GuestSocket::Udp(udp)) => udp.send(bytes),
-            _ => Err(io::Error::from(io::ErrorKind::NotConnected)),
-        }
-    };
+    let written = super::stream_send::write_waiting(ctx, socket, bytes);
     blocking(ctx, socket, was);
-    if written.is_err() {
+    if written.is_none() {
         set_error(ctx, ERROR_NETNAME_DELETED);
     }
-    Some(written.ok())
+    Some(written)
 }
 
 /// `socket`'s non-blocking mode set to `nonblocking`: what it was.
