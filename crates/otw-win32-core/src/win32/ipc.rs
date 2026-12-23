@@ -326,10 +326,21 @@ pub(crate) fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, port: u32, by
 /// too little room for the addresses (STATUS_BUFFER_TOO_SMALL)
 /// ERROR_INSUFFICIENT_BUFFER, a datagram longer than the buffers
 /// (STATUS_BUFFER_OVERFLOW) ERROR_MORE_DATA, one an ICMP port unreachable
-/// ended (STATUS_PORT_UNREACHABLE) ERROR_PORT_UNREACHABLE; a ConnectEx that
-/// timed out (STATUS_IO_TIMEOUT, not measured) ERROR_SEM_TIMEOUT.
+/// ended (STATUS_PORT_UNREACHABLE) ERROR_PORT_UNREACHABLE; and
+/// (`bind1246.c ra1575`, #1549, #1575) a ConnectEx that timed out
+/// (STATUS_IO_TIMEOUT) ERROR_SEM_TIMEOUT, one to an address with no route
+/// (STATUS_NETWORK_UNREACHABLE) ERROR_NETWORK_UNREACHABLE, to 0.0.0.0, a
+/// broadcast or multicast address (STATUS_INVALID_ADDRESS_COMPONENT)
+/// ERROR_INVALID_NETNAME, from a port with a connection to the peer
+/// (STATUS_ADDRESS_ALREADY_EXISTS) ERROR_DUP_NAME; a host unreachable
+/// (STATUS_HOST_UNREACHABLE, not measured: no address made one)
+/// ERROR_HOST_UNREACHABLE, as Microsoft's table of NTSTATUS codes has it.
 pub(crate) fn socket_error(status: u64) -> Option<u32> {
     match status {
+        0xC000_023C => Some(1231),
+        0xC000_023D => Some(1232),
+        0xC000_0207 => Some(1214),
+        0xC000_020A => Some(52),
         0xC000_020D => Some(64),
         0xC000_0241 => Some(1236),
         0xC000_0236 => Some(1225),
@@ -2657,5 +2668,8 @@ mod wait_named;
 pub mod runtime_write;
 #[cfg(test)]
 mod message_tests;
+#[cfg(test)]
+#[path = "ipc/socket_error_tests.rs"]
+mod socket_error_tests;
 #[cfg(test)]
 mod tests;

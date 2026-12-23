@@ -405,10 +405,16 @@ pub(super) fn wsa_error(status: u64) -> u32 {
         0 => 0,
         STATUS_CANCELLED => WSA_OPERATION_ABORTED,
         STATUS_CONNECTION_ABORTED => WSAECONNABORTED,
-        // ConnectEx's (#1531; a time-out not measured).
+        // ConnectEx's (#1531; a time-out, #1549).
         STATUS_CONNECTION_REFUSED => WSAECONNREFUSED,
         STATUS_IO_TIMEOUT => WSAETIMEDOUT,
         STATUS_BUFFER_OVERFLOW => WSAEMSGSIZE,
+        // ConnectEx's (`bind1246.c ra1575`, #1575, #1549; host
+        // unreachable not measured).
+        0xC000_020A => WSAEADDRINUSE,
+        0xC000_0207 => WSAEADDRNOTAVAIL,
+        0xC000_023C => WSAENETUNREACH,
+        0xC000_023D => WSAEHOSTUNREACH,
         _ => WSAECONNRESET,
     }
 }

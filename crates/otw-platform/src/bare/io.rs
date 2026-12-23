@@ -18,6 +18,8 @@ pub enum ErrorKind {
     NotConnected,
     AddrInUse,
     AddrNotAvailable,
+    NetworkUnreachable,
+    HostUnreachable,
     BrokenPipe,
     AlreadyExists,
     WouldBlock,

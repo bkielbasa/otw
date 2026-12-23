@@ -24,9 +24,24 @@ use crate::platform::prelude::*;
 use super::*;
 
 const STATUS_CONNECTION_REFUSED: u64 = 0xC000_0236;
-/// Not measured (a connection that times out cannot be made on loopback:
-/// #1549).
+/// A connection no answer came for (`bind1246.c ra1575`
+/// `blackhole-connectex`, #1549): GetQueuedCompletionStatus
+/// ERROR_SEM_TIMEOUT, WSAGetOverlappedResult WSAETIMEDOUT.
 const STATUS_IO_TIMEOUT: u64 = 0xC000_00B5;
+/// From a port with a connection to the peer already, live or in
+/// TIME_WAIT (`ra-tw-connectex`, `tf1547`'s `ex-tf-reuse-connect`, #1575):
+/// ERROR_DUP_NAME, WSAEADDRINUSE.
+const STATUS_ADDRESS_ALREADY_EXISTS: u64 = 0xC000_020A;
+/// To 0.0.0.0, a broadcast or a multicast address (`ra-unreach
+/// zero-connectex`, #1549): ERROR_INVALID_NETNAME, WSAEADDRNOTAVAIL.
+const STATUS_INVALID_ADDRESS_COMPONENT: u64 = 0xC000_0207;
+/// To an address with no route (`ra-unreach net0-connectex`, #1549):
+/// ERROR_NETWORK_UNREACHABLE, WSAENETUNREACH.
+const STATUS_NETWORK_UNREACHABLE: u64 = 0xC000_023C;
+/// A host the network says is not there: no address on the runner made
+/// one (#1549), so ERROR_HOST_UNREACHABLE and WSAEHOSTUNREACH are not
+/// measured.
+const STATUS_HOST_UNREACHABLE: u64 = 0xC000_023D;
 const TF_REUSE_SOCKET: u32 = 0x02;
 
 /// How long a connection the platform refused in the call (one whose
@@ -64,6 +79,10 @@ fn connect_status(error: u32) -> u64 {
     match error {
         WSAETIMEDOUT => STATUS_IO_TIMEOUT,
         WSAECONNRESET => STATUS_CONNECTION_RESET,
+        WSAEADDRINUSE => STATUS_ADDRESS_ALREADY_EXISTS,
+        WSAEADDRNOTAVAIL => STATUS_INVALID_ADDRESS_COMPONENT,
+        WSAENETUNREACH => STATUS_NETWORK_UNREACHABLE,
+        WSAEHOSTUNREACH => STATUS_HOST_UNREACHABLE,
         _ => STATUS_CONNECTION_REFUSED,
     }
 }
@@ -189,3 +208,7 @@ pub(super) fn disconnected(ctx: &ApiContext, socket: u32, reuse: bool) -> Step {
     }
     Step::Ends(0, 0)
 }
+
+#[cfg(test)]
+#[path = "connect_status_tests.rs"]
+mod status_tests;

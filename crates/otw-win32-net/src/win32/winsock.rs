@@ -58,6 +58,7 @@ const WSAEAFNOSUPPORT: u32 = 10047;
 const WSAEADDRINUSE: u32 = 10048;
 const WSAEADDRNOTAVAIL: u32 = 10049;
 const WSAENETDOWN: u32 = 10050;
+const WSAENETUNREACH: u32 = 10051;
 const WSAECONNABORTED: u32 = 10053;
 const WSAECONNRESET: u32 = 10054;
 const WSAENOBUFS: u32 = 10055;
@@ -66,6 +67,7 @@ const WSAENOTCONN: u32 = 10057;
 const WSAESHUTDOWN: u32 = 10058;
 const WSAETIMEDOUT: u32 = 10060;
 const WSAECONNREFUSED: u32 = 10061;
+const WSAEHOSTUNREACH: u32 = 10065;
 const WSAHOST_NOT_FOUND: u32 = 11001;
 const WSATRY_AGAIN: u32 = 11002;
 const WSATYPE_NOT_FOUND: u32 = 10109;
@@ -318,6 +320,21 @@ fn connect_from(entry: &mut SocketEntry, kind: i32) -> Option<SocketAddrV4> {
     Some(from)
 }
 
+/// Why Windows refuses a TCP connection to `ip` itself, whatever the
+/// network (`bind1246.c ra1575`, #1549): 0.0.0.0, the broadcast address
+/// and multicast ones WSAEADDRNOTAVAIL; the rest of 0.0.0.0/8 and
+/// 240.0.0.0/4 WSAENETUNREACH. (The host would try some of them: Linux
+/// takes 0.0.0.0 for itself.)
+fn unroutable(ip: Ipv4Addr) -> Option<u32> {
+    if ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() {
+        Some(WSAEADDRNOTAVAIL)
+    } else if ip.octets()[0] == 0 || ip.octets()[0] >= 240 {
+        Some(WSAENETUNREACH)
+    } else {
+        None
+    }
+}
+
 /// Whether a socket's non-blocking connect is still under way (noting it
 /// when it finished, or failed).
 fn still_connecting(entry: &mut SocketEntry) -> bool {
@@ -456,6 +473,8 @@ fn io_error_code(error: &io::Error) -> u32 {
         io::ErrorKind::TimedOut => WSAETIMEDOUT,
         io::ErrorKind::AddrInUse => WSAEADDRINUSE,
         io::ErrorKind::AddrNotAvailable => WSAEADDRNOTAVAIL,
+        io::ErrorKind::NetworkUnreachable => WSAENETUNREACH,
+        io::ErrorKind::HostUnreachable => WSAEHOSTUNREACH,
         io::ErrorKind::WouldBlock => WSAEWOULDBLOCK,
         io::ErrorKind::PermissionDenied => WSAEACCES,
         io::ErrorKind::InvalidInput => WSAEINVAL,
@@ -656,8 +675,10 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
     outcome
 }
 
-/// How long a blocking socket's connect waits at most.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a connect no answer comes for waits: 21 seconds on Windows
+/// (`bind1246.c ra1575` `blackhole-connect`, -nonblocking and
+/// -connectex: WSAETIMEDOUT after 21.0 s, #1549).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(21);
 
 /// A blocking socket's connect: started (`connect`) without waiting where
 /// the platform can, then waited for here, a millisecond at a time without
@@ -1446,6 +1467,9 @@ fn connect(
     // A non-blocking connect returns at once (WSAEWOULDBLOCK), the socket
     // writable once connected: the process (all of whose threads wait for
     // its lock meanwhile) is not held up for the network's round trip.
+    if let Some(code) = (kind == SOCK_STREAM).then(|| unroutable(*address.ip())).flatten() {
+        return fail(shared.ext.get_mut::<WinSockState>(), code, count);
+    }
     let mut connecting = false;
     let from = connect_from(shared.ext.get_mut::<WinSockState>().entry(args[0]).unwrap(), kind);
     let result = match kind {

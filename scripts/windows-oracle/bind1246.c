@@ -1659,11 +1659,15 @@ static void sd1620(void);
 static void tf1646(void);
 static void rd1618(void);
 static void ms1665(void);
+static void ra1575(void);
+static int ra_child(int argc, char **argv);
 
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strncmp(argv[1], "share-", 6))
         return share_child(argc, argv);
+    if (argc > 1 && !strcmp(argv[1], "ra-child"))
+        return ra_child(argc, argv);
     if (argc > 1 && strcmp(argv[1], "tf1547") == 0) {
         setvbuf(stdout, NULL, _IONBF, 0);
         printf("ptr=%u\n", (unsigned)sizeof(void *));
@@ -1707,6 +1711,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "ms1665")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         ms1665();
+        return 0;
+    }
+    /* (`bind1246 ra1575`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "ra1575")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        ra1575();
         return 0;
     }
     if (argc > 1)
@@ -6920,4 +6930,1002 @@ static void ms1665(void)
     closesocket(ms_v);
     ms_writefile();
     printf("ms-done\n");
+}
+
+/* Round ra1575 (#1575, #1546, #1549): which binds of a port in use
+ * succeed (SO_REUSEADDR, SO_EXCLUSIVEADDRUSE, none; wildcard, 127.0.0.1
+ * and 127.0.0.2; a socket only bound, listening, connected, accepted, in
+ * TIME_WAIT; another process), the options themselves, a bound connect
+ * whose pair is in TIME_WAIT; an unconnected and a connected UDP socket
+ * after a datagram to a closed port (recvfrom, select, WSAPoll, events,
+ * SIO_UDP_CONNRESET); connect and ConnectEx to an address that drops SYNs
+ * and to addresses with no route. `bind1246 ra1575` runs it alone.
+ *
+ * Lines "ra-...": the case, then ret= gle= of each call (gle 0: it
+ * succeeded). */
+#include <ws2tcpip.h>
+#ifndef SIO_UDP_CONNRESET
+#define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
+#endif
+#ifndef TCP_MAXRT
+#define TCP_MAXRT 5
+#endif
+
+static const char *ra_opts[3] = {"none", "reuse", "excl"};
+static const char *ra_addrs[3] = {"any", "lo", "lo2"};
+static SOCKET ra_l, ra_l2;
+static LPFN_CONNECTEX ra_cx;
+
+static ULONG ra_ip(int a)
+{
+    return a == 0 ? INADDR_ANY : a == 1 ? 0x7F000001 : 0x7F000002;
+}
+
+static void ra_opt(SOCKET s, int opt)
+{
+    BOOL one = TRUE;
+    if (opt == 1)
+        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&one, sizeof one);
+    if (opt == 2)
+        setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&one, sizeof one);
+}
+
+static SOCKET ra_socket(int type, int opt)
+{
+    SOCKET s = WSASocketA(AF_INET, type, 0, NULL, 0, WSA_FLAG_OVERLAPPED);
+    ra_opt(s, opt);
+    return s;
+}
+
+static struct sockaddr_in ra_sa(int addr, USHORT port)
+{
+    struct sockaddr_in sa;
+    ZeroMemory(&sa, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(ra_ip(addr));
+    sa.sin_port = htons(port);
+    return sa;
+}
+
+/* 0, or the error. */
+static int ra_bind(SOCKET s, int addr, USHORT port)
+{
+    struct sockaddr_in sa = ra_sa(addr, port);
+    return bind(s, (struct sockaddr *)&sa, sizeof sa) ? WSAGetLastError() : 0;
+}
+
+static int ra_connect(SOCKET s, USHORT port)
+{
+    struct sockaddr_in sa = ra_sa(1, port);
+    return connect(s, (struct sockaddr *)&sa, sizeof sa) ? WSAGetLastError() : 0;
+}
+
+static int ra_listen(SOCKET s)
+{
+    return listen(s, SOMAXCONN) ? WSAGetLastError() : 0;
+}
+
+static USHORT ra_port(SOCKET s)
+{
+    struct sockaddr_in sa;
+    int len = sizeof sa;
+    ZeroMemory(&sa, sizeof sa);
+    getsockname(s, (struct sockaddr *)&sa, &len);
+    return ntohs(sa.sin_port);
+}
+
+static int ra_ready(SOCKET s, int ms)
+{
+    fd_set r;
+    struct timeval tv;
+    FD_ZERO(&r);
+    FD_SET(s, &r);
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    return select(0, &r, NULL, NULL, &tv) == 1;
+}
+
+/* Close every connection waiting on a listener. */
+static void ra_drain(SOCKET l)
+{
+    while (ra_ready(l, 0)) {
+        SOCKET a = accept(l, NULL, NULL);
+        if (a == INVALID_SOCKET)
+            break;
+        closesocket(a);
+    }
+}
+
+static SOCKET ra_accept(SOCKET l)
+{
+    return ra_ready(l, 2000) ? accept(l, NULL, NULL) : INVALID_SOCKET;
+}
+
+/* Which of two listeners on one port takes a connection. */
+static const char *ra_which_accepts(SOCKET one, SOCKET two, USHORT port)
+{
+    SOCKET c = socket(AF_INET, SOCK_STREAM, 0);
+    int e = ra_connect(c, port);
+    int r1, r2;
+    Sleep(100);
+    r1 = ra_ready(one, 200);
+    r2 = ra_ready(two, 200);
+    ra_drain(one);
+    ra_drain(two);
+    closesocket(c);
+    return e ? "refused" : r1 && r2 ? "both" : r1 ? "first" : r2 ? "second" : "none";
+}
+
+/* Which of two UDP sockets on one port gets a datagram to 127.0.0.1. */
+static const char *ra_which_gets(SOCKET one, SOCKET two, USHORT port)
+{
+    SOCKET c = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in to = ra_sa(1, port);
+    char buf[8];
+    int r1, r2;
+    sendto(c, "u", 1, 0, (struct sockaddr *)&to, sizeof to);
+    Sleep(100);
+    r1 = ra_ready(one, 100);
+    r2 = ra_ready(two, 100);
+    if (r1)
+        recv(one, buf, sizeof buf, 0);
+    if (r2)
+        recv(two, buf, sizeof buf, 0);
+    closesocket(c);
+    return r1 && r2 ? "both" : r1 ? "first" : r2 ? "second" : "none";
+}
+
+/* A socket bound and listening, connected, accepted or in TIME_WAIT on a
+ * port; the first socket and the port. `state`: 0 bound, 1 listening,
+ * 2 udp, 3 connected (bound to any first), 4 accepted (listener closed),
+ * 5 TIME_WAIT of the connecting side, 6 TIME_WAIT of the accepted side. */
+static SOCKET ra_first(int state, int opt, int addr, USHORT *port, SOCKET *extra)
+{
+    SOCKET s, c, a;
+    char b[4];
+    *extra = INVALID_SOCKET;
+    if (state == 2) {
+        s = ra_socket(SOCK_DGRAM, opt);
+        ra_bind(s, addr, 0);
+        *port = ra_port(s);
+        return s;
+    }
+    s = ra_socket(SOCK_STREAM, opt);
+    ra_bind(s, addr, 0);
+    *port = ra_port(s);
+    if (state == 0)
+        return s;
+    if (state == 1) {
+        ra_listen(s);
+        return s;
+    }
+    if (state == 3 || state == 5) {
+        ra_connect(s, ra_port(ra_l));
+        a = ra_accept(ra_l);
+        if (state == 3) {
+            *extra = a;
+            return s;
+        }
+        shutdown(s, SD_SEND);
+        recv(a, b, sizeof b, 0);
+        closesocket(a);
+        recv(s, b, sizeof b, 0);
+        closesocket(s);
+        Sleep(50);
+        return INVALID_SOCKET;
+    }
+    ra_listen(s);
+    c = socket(AF_INET, SOCK_STREAM, 0);
+    ra_connect(c, *port);
+    a = ra_accept(s);
+    closesocket(s);
+    if (state == 4) {
+        *extra = c;
+        return a;
+    }
+    shutdown(a, SD_SEND);
+    recv(c, b, sizeof b, 0);
+    closesocket(c);
+    recv(a, b, sizeof b, 0);
+    closesocket(a);
+    Sleep(50);
+    return INVALID_SOCKET;
+}
+
+static const char *ra_states[7] = {"tcp-bound", "tcp-listen", "udp", "tcp-conn", "tcp-accepted", "tcp-timewait", "tcp-timewait-accepted"};
+
+static void ra_case(int state, int o1, int a1, int o2, int a2)
+{
+    USHORT port;
+    SOCKET extra, first = ra_first(state, o1, a1, &port, &extra);
+    SOCKET second = ra_socket(state == 2 ? SOCK_DGRAM : SOCK_STREAM, o2);
+    int e = ra_bind(second, a2, port);
+    printf("ra-bind %s %s/%s %s/%s ret=%d", ra_states[state], ra_opts[o1], ra_addrs[a1], ra_opts[o2], ra_addrs[a2], e);
+    if (!e && state == 0) {
+        int l2 = ra_listen(second), l1 = ra_listen(first);
+        printf(" listen2=%d listen1=%d", l2, l1);
+        if (!l1 && !l2 && a2 != 2)
+            printf(" accepts=%s", ra_which_accepts(first, second, port));
+    }
+    if (!e && state == 1) {
+        int l2 = ra_listen(second);
+        printf(" listen2=%d", l2);
+        if (!l2 && a2 != 2)
+            printf(" accepts=%s", ra_which_accepts(first, second, port));
+    }
+    if (!e && state == 2 && a2 != 2)
+        printf(" gets=%s", ra_which_gets(first, second, port));
+    if (!e && state >= 3) {
+        /* Connect from the port: to the peer of the connection (or of the
+         * one in TIME_WAIT) and to another. */
+        int same, other;
+        SOCKET third;
+        if (state == 3 || state == 5) {
+            same = ra_connect(second, ra_port(ra_l));
+            closesocket(second);
+            third = ra_socket(SOCK_STREAM, o2);
+            other = ra_bind(third, a2, port);
+            if (!other)
+                other = ra_connect(third, ra_port(ra_l2));
+            closesocket(third);
+            printf(" same=%d other=%d", same, other);
+        } else {
+            other = ra_connect(second, ra_port(ra_l2));
+            printf(" other=%d", other);
+        }
+        second = INVALID_SOCKET;
+    }
+    printf("\n");
+    ra_drain(ra_l);
+    ra_drain(ra_l2);
+    if (second != INVALID_SOCKET)
+        closesocket(second);
+    if (first != INVALID_SOCKET)
+        closesocket(first);
+    if (extra != INVALID_SOCKET)
+        closesocket(extra);
+}
+
+/* setsockopt and getsockopt of the two options. */
+static void ra_get(SOCKET s, const char *label)
+{
+    int r, len, v;
+    v = 0x55555555;
+    len = sizeof v;
+    r = getsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&v, &len);
+    printf(" %s-reuse=%d/%d/0x%x/%d", label, r, r ? WSAGetLastError() : 0, v, len);
+    v = 0x55555555;
+    len = sizeof v;
+    r = getsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&v, &len);
+    printf(" %s-excl=%d/%d/0x%x/%d", label, r, r ? WSAGetLastError() : 0, v, len);
+}
+
+static int ra_set(SOCKET s, int option, int value, int len)
+{
+    return setsockopt(s, SOL_SOCKET, option, (char *)&value, len) ? WSAGetLastError() : 0;
+}
+
+static void ra_options(void)
+{
+    SOCKET s;
+    int r1, r2, r3, len;
+    char c;
+    int types[2] = {SOCK_STREAM, SOCK_DGRAM};
+    int t;
+    for (t = 0; t < 2; t++) {
+        const char *k = t ? "udp" : "tcp";
+        s = socket(AF_INET, types[t], 0);
+        printf("ra-opt %s fresh", k);
+        ra_get(s, "get");
+        printf("\n");
+        r1 = ra_set(s, SO_REUSEADDR, 1, 4);
+        r2 = ra_set(s, SO_EXCLUSIVEADDRUSE, 1, 4);
+        printf("ra-opt %s reuse-then-excl set1=%d set2=%d", k, r1, r2);
+        ra_get(s, "get");
+        printf("\n");
+        closesocket(s);
+        s = socket(AF_INET, types[t], 0);
+        r1 = ra_set(s, SO_EXCLUSIVEADDRUSE, 1, 4);
+        r2 = ra_set(s, SO_REUSEADDR, 1, 4);
+        printf("ra-opt %s excl-then-reuse set1=%d set2=%d", k, r1, r2);
+        ra_get(s, "get");
+        printf("\n");
+        closesocket(s);
+        s = socket(AF_INET, types[t], 0);
+        r1 = ra_set(s, SO_REUSEADDR, 1, 4);
+        r2 = ra_set(s, SO_REUSEADDR, 0, 4);
+        r3 = ra_set(s, SO_EXCLUSIVEADDRUSE, 1, 4);
+        printf("ra-opt %s reuse-off-then-excl set1=%d set2=%d set3=%d", k, r1, r2, r3);
+        ra_get(s, "get");
+        printf("\n");
+        closesocket(s);
+        s = socket(AF_INET, types[t], 0);
+        r1 = ra_set(s, SO_EXCLUSIVEADDRUSE, 1, 4);
+        r2 = ra_set(s, SO_EXCLUSIVEADDRUSE, 0, 4);
+        r3 = ra_set(s, SO_REUSEADDR, 1, 4);
+        printf("ra-opt %s excl-off-then-reuse set1=%d set2=%d set3=%d", k, r1, r2, r3);
+        ra_get(s, "get");
+        printf("\n");
+        closesocket(s);
+        s = socket(AF_INET, types[t], 0);
+        r1 = ra_set(s, SO_REUSEADDR, 2, 4);
+        printf("ra-opt %s reuse-two set=%d", k, r1);
+        ra_get(s, "get");
+        printf("\n");
+        c = 1;
+        r1 = setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &c, 1) ? WSAGetLastError() : 0;
+        r2 = ra_set(s, SO_REUSEADDR, 1, 0);
+        r3 = setsockopt(s, SOL_SOCKET, SO_REUSEADDR, NULL, 4) ? WSAGetLastError() : 0;
+        printf("ra-opt %s lengths one=%d zero=%d null=%d", k, r1, r2, r3);
+        ra_get(s, "get");
+        len = 1;
+        c = 0x55;
+        r1 = getsockopt(s, SOL_SOCKET, SO_REUSEADDR, &c, &len);
+        printf(" get-one=%d/%d/0x%x/%d\n", r1, r1 ? WSAGetLastError() : 0, (unsigned char)c, len);
+        closesocket(s);
+        s = socket(AF_INET, types[t], 0);
+        ra_bind(s, 1, 0);
+        r1 = ra_set(s, SO_REUSEADDR, 1, 4);
+        r2 = ra_set(s, SO_EXCLUSIVEADDRUSE, 1, 4);
+        printf("ra-opt %s after-bind reuse=%d excl=%d", k, r1, r2);
+        ra_get(s, "get");
+        printf("\n");
+        closesocket(s);
+        if (!t) {
+            s = socket(AF_INET, SOCK_STREAM, 0);
+            ra_bind(s, 1, 0);
+            ra_listen(s);
+            r1 = ra_set(s, SO_REUSEADDR, 1, 4);
+            r2 = ra_set(s, SO_EXCLUSIVEADDRUSE, 1, 4);
+            printf("ra-opt tcp after-listen reuse=%d excl=%d\n", r1, r2);
+            closesocket(s);
+            s = socket(AF_INET, SOCK_STREAM, 0);
+            ra_connect(s, ra_port(ra_l));
+            r1 = ra_set(s, SO_REUSEADDR, 1, 4);
+            r2 = ra_set(s, SO_EXCLUSIVEADDRUSE, 1, 4);
+            printf("ra-opt tcp after-connect reuse=%d excl=%d\n", r1, r2);
+            closesocket(s);
+            ra_drain(ra_l);
+        }
+    }
+}
+
+/* Child: bind a socket (type, option, address, port); the error is the
+ * exit code. */
+static int ra_child(int argc, char **argv)
+{
+    WSADATA wsa;
+    SOCKET s;
+    if (argc < 6)
+        return 1;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    s = ra_socket(atoi(argv[2]), atoi(argv[3]));
+    return ra_bind(s, atoi(argv[4]), (USHORT)atoi(argv[5]));
+}
+
+static void ra_other_process(void)
+{
+    char path[MAX_PATH], cmd[MAX_PATH + 64];
+    int state, o1, a1, o2, a2;
+    GetModuleFileNameA(NULL, path, MAX_PATH);
+    for (state = 0; state < 3; state++)
+        for (o1 = 0; o1 < 3; o1++)
+            for (a1 = 0; a1 < 2; a1++)
+                for (o2 = 0; o2 < 3; o2++)
+                    for (a2 = 0; a2 < 2; a2++) {
+                        USHORT port;
+                        SOCKET extra, first = ra_first(state, o1, a1, &port, &extra);
+                        STARTUPINFOA si;
+                        PROCESS_INFORMATION pi;
+                        DWORD code = 0xdead;
+                        sprintf(cmd, "\"%s\" ra-child %d %d %d %u", path, state == 2 ? SOCK_DGRAM : SOCK_STREAM, o2, a2, port);
+                        ZeroMemory(&si, sizeof si);
+                        si.cb = sizeof si;
+                        if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+                            WaitForSingleObject(pi.hProcess, 10000);
+                            GetExitCodeProcess(pi.hProcess, &code);
+                            CloseHandle(pi.hProcess);
+                            CloseHandle(pi.hThread);
+                        }
+                        printf("ra-child %s %s/%s %s/%s ret=%lu\n", ra_states[state], ra_opts[o1], ra_addrs[a1], ra_opts[o2], ra_addrs[a2], code);
+                        closesocket(first);
+                    }
+}
+
+/* A bound socket's ConnectEx from a port whose connection to the same
+ * peer is in TIME_WAIT. */
+static void ra_tw_connectex(void)
+{
+    int o1, o2;
+    for (o1 = 0; o1 < 2; o1++)
+        for (o2 = 0; o2 < 3; o2++) {
+            USHORT port;
+            SOCKET extra, n;
+            WSAOVERLAPPED ov;
+            struct sockaddr_in to = ra_sa(1, ra_port(ra_l));
+            DWORD sent = 0, n2 = 0, flags = 0;
+            BOOL r;
+            int e, g, w;
+            ra_first(5, o1, 0, &port, &extra);
+            n = ra_socket(SOCK_STREAM, o2);
+            e = ra_bind(n, 0, port);
+            printf("ra-tw-connectex %s %s bind=%d", ra_opts[o1], ra_opts[o2], e);
+            if (!e) {
+                ZeroMemory(&ov, sizeof ov);
+                ov.hEvent = WSACreateEvent();
+                r = ra_cx(n, (struct sockaddr *)&to, sizeof to, NULL, 0, &sent, &ov);
+                g = r ? 0 : WSAGetLastError();
+                WaitForSingleObject(ov.hEvent, 5000);
+                w = WSAGetOverlappedResult(n, &ov, &n2, FALSE, &flags);
+                printf(" ret=%d gle=%d internal=0x%lx result=%d/%d", r, g, (unsigned long)ov.Internal, w, w ? 0 : WSAGetLastError());
+                WSACloseEvent(ov.hEvent);
+            }
+            printf("\n");
+            closesocket(n);
+            ra_drain(ra_l);
+        }
+}
+
+/* UDP: a datagram to a closed port. */
+static struct sockaddr_in ra_nobody;
+
+static void ra_make_nobody(void)
+{
+    SOCKET x = socket(AF_INET, SOCK_DGRAM, 0);
+    ra_bind(x, 1, 0);
+    ra_nobody = ra_sa(1, ra_port(x));
+    closesocket(x);
+}
+
+static SOCKET ra_udp(int nonblocking)
+{
+    SOCKET u = socket(AF_INET, SOCK_DGRAM, 0);
+    u_long nb = (u_long)nonblocking;
+    ra_bind(u, 1, 0);
+    ioctlsocket(u, FIONBIO, &nb);
+    return u;
+}
+
+static void ra_to_nobody(SOCKET u)
+{
+    sendto(u, "x", 1, 0, (struct sockaddr *)&ra_nobody, sizeof ra_nobody);
+}
+
+static void ra_from(SOCKET v, SOCKET u, const char *text)
+{
+    struct sockaddr_in to = ra_sa(1, ra_port(u));
+    sendto(v, text, (int)strlen(text), 0, (struct sockaddr *)&to, sizeof to);
+}
+
+/* recvfrom: what it returns, the error, the text, whose address. */
+static void ra_recvfrom(SOCKET u, SOCKET v, int flags)
+{
+    struct sockaddr_in from;
+    char buf[16];
+    int len = sizeof from, r;
+    memset(&from, 0xcc, sizeof from);
+    r = recvfrom(u, buf, sizeof buf, flags, (struct sockaddr *)&from, &len);
+    printf(" recvfrom=%d/%d", r, r < 0 ? WSAGetLastError() : 0);
+    if (r >= 0)
+        printf("/%.*s", r, buf);
+    printf("/from=%s/%d", from.sin_family == 0xcccc ? "untouched" : from.sin_port == ra_nobody.sin_port ? "nobody"
+           : v != INVALID_SOCKET && ntohs(from.sin_port) == ra_port(v) ? "peer" : "other", len);
+}
+
+static void ra_udp_state(SOCKET u)
+{
+    int err = 0x5555, len = sizeof err, r;
+    u_long n = 0xdead;
+    fd_set rd, ex;
+    struct timeval tv = {0, 0};
+    WSAPOLLFD p;
+    r = getsockopt(u, SOL_SOCKET, SO_ERROR, (char *)&err, &len);
+    printf(" soerror=%d/%d", r, err);
+    ioctlsocket(u, FIONREAD, &n);
+    printf(" fionread=%lu", n);
+    FD_ZERO(&rd);
+    FD_ZERO(&ex);
+    FD_SET(u, &rd);
+    FD_SET(u, &ex);
+    r = select(0, &rd, NULL, &ex, &tv);
+    printf(" select=%d/%d/%d", r, FD_ISSET(u, &rd) != 0, FD_ISSET(u, &ex) != 0);
+    p.fd = u;
+    p.events = POLLRDNORM;
+    p.revents = 0;
+    r = WSAPoll(&p, 1, 0);
+    printf(" poll=%d/0x%x", r, p.revents);
+}
+
+static int ra_connreset(SOCKET u, BOOL on)
+{
+    DWORD got = 0xdead;
+    return WSAIoctl(u, SIO_UDP_CONNRESET, &on, sizeof on, NULL, 0, &got, NULL, NULL) ? WSAGetLastError() : 0;
+}
+
+struct ra_blocked {
+    SOCKET u;
+    int ret, gle;
+    DWORD ms;
+};
+
+static DWORD WINAPI ra_blocked_main(LPVOID p)
+{
+    struct ra_blocked *b = (struct ra_blocked *)p;
+    char buf[16];
+    DWORD t0 = GetTickCount();
+    b->ret = recvfrom(b->u, buf, sizeof buf, 0, NULL, NULL);
+    b->gle = b->ret < 0 ? WSAGetLastError() : 0;
+    b->ms = GetTickCount() - t0;
+    return 0;
+}
+
+static void ra_udp_cases(void)
+{
+    SOCKET u, v = ra_udp(0);
+    int i, r;
+    ra_make_nobody();
+
+    u = ra_udp(1);
+    ra_to_nobody(u);
+    Sleep(200);
+    printf("ra-udp unconnected");
+    ra_udp_state(u);
+    ra_recvfrom(u, v, 0);
+    ra_udp_state(u);
+    ra_recvfrom(u, v, 0);
+    printf("\n");
+    closesocket(u);
+
+    u = ra_udp(1);
+    ra_to_nobody(u);
+    ra_to_nobody(u);
+    Sleep(200);
+    printf("ra-udp two-sends");
+    for (i = 0; i < 3; i++)
+        ra_recvfrom(u, v, 0);
+    printf("\n");
+    closesocket(u);
+
+    u = ra_udp(1);
+    ra_to_nobody(u);
+    Sleep(200);
+    ra_from(v, u, "d1");
+    Sleep(100);
+    printf("ra-udp reset-then-data");
+    for (i = 0; i < 3; i++)
+        ra_recvfrom(u, v, 0);
+    printf("\n");
+    closesocket(u);
+
+    u = ra_udp(1);
+    ra_from(v, u, "d1");
+    Sleep(100);
+    ra_to_nobody(u);
+    Sleep(200);
+    printf("ra-udp data-then-reset");
+    ra_udp_state(u);
+    for (i = 0; i < 3; i++)
+        ra_recvfrom(u, v, 0);
+    printf("\n");
+    closesocket(u);
+
+    u = ra_udp(1);
+    ra_to_nobody(u);
+    Sleep(200);
+    printf("ra-udp peek");
+    ra_recvfrom(u, v, MSG_PEEK);
+    ra_recvfrom(u, v, 0);
+    ra_recvfrom(u, v, 0);
+    printf("\n");
+    closesocket(u);
+
+    u = ra_udp(1);
+    ra_to_nobody(u);
+    Sleep(200);
+    {
+        struct sockaddr_in to = ra_sa(1, ra_port(v));
+        int s1 = sendto(u, "s", 1, 0, (struct sockaddr *)&to, sizeof to);
+        int g1 = s1 < 0 ? WSAGetLastError() : 0;
+        int s2 = sendto(u, "x", 1, 0, (struct sockaddr *)&ra_nobody, sizeof ra_nobody);
+        int g2 = s2 < 0 ? WSAGetLastError() : 0;
+        printf("ra-udp sendto-after sendto=%d/%d sendto-nobody=%d/%d", s1, g1, s2, g2);
+        Sleep(200);
+        for (i = 0; i < 3; i++)
+            ra_recvfrom(u, v, 0);
+        printf("\n");
+        while (ra_ready(v, 0))
+            recv(v, (char *)&to, sizeof to, 0);
+    }
+    closesocket(u);
+
+    u = ra_udp(1);
+    ra_to_nobody(u);
+    Sleep(200);
+    {
+        char buf[16];
+        r = recv(u, buf, sizeof buf, 0);
+        printf("ra-udp recv recv=%d/%d", r, r < 0 ? WSAGetLastError() : 0);
+        ra_to_nobody(u);
+        Sleep(200);
+        {
+            WSABUF b;
+            DWORD got = 0xdead, flags = 0;
+            b.buf = buf;
+            b.len = sizeof buf;
+            r = WSARecvFrom(u, &b, 1, &got, &flags, NULL, NULL, NULL, NULL);
+            printf(" wsarecvfrom=%d/%d/%lu", r, r ? WSAGetLastError() : 0, got);
+        }
+        printf("\n");
+    }
+    closesocket(u);
+
+    /* Blocking: the reset there before, and one that comes while the
+     * receive waits. */
+    u = ra_udp(0);
+    {
+        DWORD ms = 2000, t0;
+        char buf[16];
+        setsockopt(u, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
+        ra_to_nobody(u);
+        Sleep(200);
+        t0 = GetTickCount();
+        r = recvfrom(u, buf, sizeof buf, 0, NULL, NULL);
+        printf("ra-udp blocking-ready recvfrom=%d/%d t=%s\n", r, r < 0 ? WSAGetLastError() : 0, GetTickCount() - t0 < 1000 ? "fast" : "slow");
+    }
+    closesocket(u);
+    u = ra_udp(0);
+    {
+        DWORD ms = 3000;
+        struct ra_blocked b;
+        HANDLE t;
+        setsockopt(u, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
+        b.u = u;
+        t = CreateThread(NULL, 0, ra_blocked_main, &b, 0, NULL);
+        Sleep(300);
+        ra_to_nobody(u);
+        WaitForSingleObject(t, 6000);
+        CloseHandle(t);
+        printf("ra-udp blocking-waiting recvfrom=%d/%d t=%s\n", b.ret, b.gle, b.ms < 2500 ? "fast" : "slow");
+    }
+    closesocket(u);
+
+    /* WSAEventSelect. */
+    u = ra_udp(1);
+    {
+        WSAEVENT e = WSACreateEvent();
+        WSANETWORKEVENTS ne;
+        WSAEventSelect(u, e, FD_READ | FD_WRITE);
+        WSAEnumNetworkEvents(u, e, &ne);
+        ra_to_nobody(u);
+        Sleep(200);
+        printf("ra-udp events signalled=%d", WaitForSingleObject(e, 0) == WAIT_OBJECT_0);
+        memset(&ne, 0, sizeof ne);
+        r = WSAEnumNetworkEvents(u, e, &ne);
+        printf(" enum=%d/0x%lx/%d", r, (unsigned long)ne.lNetworkEvents, ne.iErrorCode[FD_READ_BIT]);
+        ra_recvfrom(u, v, 0);
+        memset(&ne, 0, sizeof ne);
+        r = WSAEnumNetworkEvents(u, e, &ne);
+        printf(" enum=%d/0x%lx/%d\n", r, (unsigned long)ne.lNetworkEvents, ne.iErrorCode[FD_READ_BIT]);
+        WSAEventSelect(u, NULL, 0);
+        WSACloseEvent(e);
+    }
+    closesocket(u);
+
+    /* SIO_UDP_CONNRESET. */
+    u = ra_udp(1);
+    r = ra_connreset(u, FALSE);
+    ra_to_nobody(u);
+    Sleep(200);
+    printf("ra-udp connreset-off ioctl=%d", r);
+    ra_udp_state(u);
+    ra_recvfrom(u, v, 0);
+    r = ra_connreset(u, TRUE);
+    printf(" on=%d", r);
+    ra_recvfrom(u, v, 0);
+    ra_to_nobody(u);
+    Sleep(200);
+    ra_recvfrom(u, v, 0);
+    printf("\n");
+    closesocket(u);
+
+    /* Turned off after the reset came. */
+    u = ra_udp(1);
+    ra_to_nobody(u);
+    Sleep(200);
+    r = ra_connreset(u, FALSE);
+    printf("ra-udp connreset-off-late ioctl=%d", r);
+    ra_recvfrom(u, v, 0);
+    printf("\n");
+    closesocket(u);
+
+    /* Its arguments. */
+    u = ra_udp(1);
+    {
+        BOOL off = FALSE, two = 2;
+        DWORD got;
+        char out[8];
+        SOCKET t = socket(AF_INET, SOCK_STREAM, 0);
+        printf("ra-udp connreset-args");
+        got = 0xdead;
+        r = WSAIoctl(u, SIO_UDP_CONNRESET, NULL, 4, NULL, 0, &got, NULL, NULL);
+        printf(" null=%d/%d/%lx", r, r ? WSAGetLastError() : 0, got);
+        got = 0xdead;
+        r = WSAIoctl(u, SIO_UDP_CONNRESET, &off, 0, NULL, 0, &got, NULL, NULL);
+        printf(" len0=%d/%d/%lx", r, r ? WSAGetLastError() : 0, got);
+        got = 0xdead;
+        r = WSAIoctl(u, SIO_UDP_CONNRESET, &off, 1, NULL, 0, &got, NULL, NULL);
+        printf(" len1=%d/%d/%lx", r, r ? WSAGetLastError() : 0, got);
+        got = 0xdead;
+        r = WSAIoctl(u, SIO_UDP_CONNRESET, &off, 8, NULL, 0, &got, NULL, NULL);
+        printf(" len8=%d/%d/%lx", r, r ? WSAGetLastError() : 0, got);
+        got = 0xdead;
+        r = WSAIoctl(u, SIO_UDP_CONNRESET, &off, 4, out, sizeof out, &got, NULL, NULL);
+        printf(" out=%d/%d/%lx", r, r ? WSAGetLastError() : 0, got);
+        got = 0xdead;
+        r = WSAIoctl(u, SIO_UDP_CONNRESET, &two, 4, NULL, 0, &got, NULL, NULL);
+        printf(" two=%d/%d/%lx", r, r ? WSAGetLastError() : 0, got);
+        ra_to_nobody(u);
+        Sleep(200);
+        ra_recvfrom(u, v, 0);
+        got = 0xdead;
+        r = WSAIoctl(t, SIO_UDP_CONNRESET, &off, 4, NULL, 0, &got, NULL, NULL);
+        printf(" tcp=%d/%d/%lx", r, r ? WSAGetLastError() : 0, got);
+        got = 0xdead;
+        r = WSAIoctl(u, SIO_UDP_CONNRESET, NULL, 0, NULL, 0, &got, NULL, NULL);
+        printf(" none=%d/%d/%lx\n", r, r ? WSAGetLastError() : 0, got);
+        closesocket(t);
+    }
+    closesocket(u);
+
+    /* Connected. */
+    {
+        int c;
+        for (c = 0; c < 2; c++) {
+            char buf[16];
+            int s1, s2;
+            u = ra_udp(1);
+            if (c)
+                ra_connreset(u, FALSE);
+            connect(u, (struct sockaddr *)&ra_nobody, sizeof ra_nobody);
+            send(u, "x", 1, 0);
+            Sleep(200);
+            printf("ra-udp connected%s", c ? "-off" : "");
+            ra_udp_state(u);
+            r = recv(u, buf, sizeof buf, 0);
+            printf(" recv=%d/%d", r, r < 0 ? WSAGetLastError() : 0);
+            r = recv(u, buf, sizeof buf, 0);
+            printf(" recv=%d/%d", r, r < 0 ? WSAGetLastError() : 0);
+            s1 = send(u, "x", 1, 0);
+            printf(" send=%d/%d", s1, s1 < 0 ? WSAGetLastError() : 0);
+            Sleep(200);
+            s2 = send(u, "x", 1, 0);
+            printf(" send=%d/%d", s2, s2 < 0 ? WSAGetLastError() : 0);
+            Sleep(200);
+            ra_recvfrom(u, v, 0);
+            ra_recvfrom(u, v, 0);
+            printf("\n");
+            closesocket(u);
+        }
+    }
+
+    /* Overlapped: pending when the reset comes, and with the reports
+     * off. */
+    {
+        int c;
+        for (c = 0; c < 2; c++) {
+            WSAOVERLAPPED ov;
+            WSABUF b;
+            char buf[16];
+            DWORD got = 0xdead, flags = 0, n2 = 0;
+            struct sockaddr_in from;
+            int fl = sizeof from, w;
+            u = WSASocketA(AF_INET, SOCK_DGRAM, 0, NULL, 0, WSA_FLAG_OVERLAPPED);
+            ra_bind(u, 1, 0);
+            if (c)
+                ra_connreset(u, FALSE);
+            ZeroMemory(&ov, sizeof ov);
+            ov.hEvent = WSACreateEvent();
+            b.buf = buf;
+            b.len = sizeof buf;
+            r = WSARecvFrom(u, &b, 1, &got, &flags, (struct sockaddr *)&from, &fl, &ov, NULL);
+            printf("ra-udp overlapped%s ret=%d/%d", c ? "-off" : "", r, r ? WSAGetLastError() : 0);
+            ra_to_nobody(u);
+            Sleep(300);
+            printf(" internal=0x%lx", (unsigned long)ov.Internal);
+            if (ov.Internal == 0x103) {
+                CancelIoEx((HANDLE)u, &ov);
+                WaitForSingleObject(ov.hEvent, 1000);
+                printf(" cancelled=0x%lx", (unsigned long)ov.Internal);
+            }
+            w = WSAGetOverlappedResult(u, &ov, &n2, FALSE, &flags);
+            printf(" result=%d/%d", w, w ? 0 : WSAGetLastError());
+            if (!c) {
+                /* The next one after: at once? */
+                ZeroMemory(&ov, sizeof ov);
+                ov.hEvent = WSACreateEvent();
+                ra_to_nobody(u);
+                Sleep(200);
+                flags = 0;
+                fl = sizeof from;
+                r = WSARecvFrom(u, &b, 1, &got, &flags, (struct sockaddr *)&from, &fl, &ov, NULL);
+                printf(" next=%d/%d/0x%lx", r, r ? WSAGetLastError() : 0, (unsigned long)ov.Internal);
+                if (ov.Internal == 0x103) {
+                    CancelIoEx((HANDLE)u, &ov);
+                    WaitForSingleObject(ov.hEvent, 1000);
+                }
+            }
+            printf("\n");
+            closesocket(u);
+        }
+    }
+    closesocket(v);
+}
+
+/* Connects that time out or have no route, all at once (each its own
+ * thread; the lines printed in order when all are done). */
+struct ra_conn {
+    const char *label;
+    int mode; /* 0 blocking connect, 1 non-blocking + select, 2 ConnectEx through a port */
+    int v6, maxrt;
+    const char *addr;
+    char out[300];
+};
+
+static DWORD WINAPI ra_conn_main(LPVOID p)
+{
+    struct ra_conn *c = (struct ra_conn *)p;
+    struct sockaddr_storage to;
+    int tolen, r, g;
+    DWORD t0 = GetTickCount(), ms;
+    SOCKET s;
+    char *o = c->out;
+    ZeroMemory(&to, sizeof to);
+    if (c->v6) {
+        struct sockaddr_in6 *a = (struct sockaddr_in6 *)&to;
+        a->sin6_family = AF_INET6;
+        a->sin6_port = htons(80);
+        inet_pton(AF_INET6, c->addr, &a->sin6_addr);
+        tolen = sizeof *a;
+    } else {
+        struct sockaddr_in *a = (struct sockaddr_in *)&to;
+        a->sin_family = AF_INET;
+        a->sin_port = htons(80);
+        inet_pton(AF_INET, c->addr, &a->sin_addr);
+        tolen = sizeof *a;
+    }
+    s = WSASocketA(c->v6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0, NULL, 0, WSA_FLAG_OVERLAPPED);
+    if (c->maxrt) {
+        DWORD v = (DWORD)c->maxrt;
+        r = setsockopt(s, IPPROTO_TCP, TCP_MAXRT, (char *)&v, sizeof v);
+        o += sprintf(o, " maxrt=%d", r ? WSAGetLastError() : 0);
+    }
+    if (c->mode == 0) {
+        r = connect(s, (struct sockaddr *)&to, tolen);
+        g = r ? WSAGetLastError() : 0;
+        o += sprintf(o, " connect=%d/%d", r, g);
+    } else if (c->mode == 1) {
+        u_long nb = 1;
+        fd_set w, e;
+        struct timeval tv = {40, 0};
+        int err = 0x5555, len = sizeof err;
+        ioctlsocket(s, FIONBIO, &nb);
+        r = connect(s, (struct sockaddr *)&to, tolen);
+        g = r ? WSAGetLastError() : 0;
+        o += sprintf(o, " connect=%d/%d", r, g);
+        if (g == WSAEWOULDBLOCK) {
+            FD_ZERO(&w);
+            FD_ZERO(&e);
+            FD_SET(s, &w);
+            FD_SET(s, &e);
+            r = select(0, NULL, &w, &e, &tv);
+            getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &len);
+            o += sprintf(o, " select=%d/%d/%d soerror=%d", r, FD_ISSET(s, &w) != 0, FD_ISSET(s, &e) != 0, err);
+        }
+    } else {
+        HANDLE port = CreateIoCompletionPort((HANDLE)s, NULL, 7, 0);
+        WSAOVERLAPPED ov;
+        struct sockaddr_storage any;
+        DWORD sent = 0, n = 0, flags = 0;
+        ULONG_PTR key = 0;
+        LPOVERLAPPED got = NULL;
+        BOOL q;
+        ZeroMemory(&any, sizeof any);
+        any.ss_family = (ADDRESS_FAMILY)(c->v6 ? AF_INET6 : AF_INET);
+        r = bind(s, (struct sockaddr *)&any, tolen);
+        ZeroMemory(&ov, sizeof ov);
+        q = ra_cx(s, (struct sockaddr *)&to, tolen, NULL, 0, &sent, &ov);
+        g = q ? 0 : WSAGetLastError();
+        o += sprintf(o, " bind=%d connectex=%d/%d", r, q, g);
+        if (q || g == WSA_IO_PENDING) {
+            SetLastError(0);
+            q = GetQueuedCompletionStatus(port, &n, &key, &got, 40000);
+            o += sprintf(o, " gqcs=%d/%lu/%d internal=0x%lx", q, q ? 0 : GetLastError(), got == (LPOVERLAPPED)&ov, (unsigned long)ov.Internal);
+            r = WSAGetOverlappedResult(s, &ov, &n, FALSE, &flags);
+            o += sprintf(o, " result=%d/%d", r, r ? 0 : WSAGetLastError());
+        }
+        CloseHandle(port);
+    }
+    ms = GetTickCount() - t0;
+    sprintf(o, " t=%s", ms < 2000 ? "fast" : ms < 10000 ? "secs" : "slow");
+    printf("ra-time %s %lu\n", c->label, ms);
+    closesocket(s);
+    return 0;
+}
+
+static void ra_unreachable(void)
+{
+    static struct ra_conn cases[] = {
+        {"blackhole-connect", 0, 0, 0, "192.0.2.1"},
+        {"blackhole-nonblocking", 1, 0, 0, "192.0.2.1"},
+        {"blackhole-connectex", 2, 0, 0, "192.0.2.1"},
+        {"blackhole-maxrt-connect", 0, 0, 3, "192.0.2.1"},
+        {"blackhole-maxrt-connectex", 2, 0, 3, "192.0.2.1"},
+        {"multicast-connect", 0, 0, 0, "224.0.0.1"},
+        {"multicast-connectex", 2, 0, 0, "224.0.0.1"},
+        {"broadcast-connect", 0, 0, 0, "255.255.255.255"},
+        {"broadcast-connectex", 2, 0, 0, "255.255.255.255"},
+        {"zero-connect", 0, 0, 0, "0.0.0.0"},
+        {"zero-connectex", 2, 0, 0, "0.0.0.0"},
+        {"net0-connect", 0, 0, 0, "0.1.2.3"},
+        {"net0-connectex", 2, 0, 0, "0.1.2.3"},
+        {"classe-connect", 0, 0, 0, "240.0.0.1"},
+        {"classe-connectex", 2, 0, 0, "240.0.0.1"},
+        {"linklocal-connect", 0, 0, 0, "169.254.1.1"},
+        {"linklocal-connectex", 2, 0, 0, "169.254.1.1"},
+        {"v6doc-connect", 0, 1, 0, "2001:db8::1"},
+        {"v6doc-nonblocking", 1, 1, 0, "2001:db8::1"},
+        {"v6doc-connectex", 2, 1, 0, "2001:db8::1"},
+    };
+    HANDLE t[sizeof cases / sizeof cases[0]];
+    int i, n = sizeof cases / sizeof cases[0];
+    for (i = 0; i < n; i++)
+        t[i] = CreateThread(NULL, 0, ra_conn_main, &cases[i], 0, NULL);
+    for (i = 0; i < n; i++) {
+        WaitForSingleObject(t[i], 90000);
+        CloseHandle(t[i]);
+        printf("ra-unreach %s%s\n", cases[i].label, cases[i].out);
+    }
+}
+
+static DWORD WINAPI ra_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(300000);
+    printf("ra-watchdog\n");
+    ExitProcess(8);
+    return 0;
+}
+
+static void ra1575(void)
+{
+    WSADATA wsa;
+    GUID g = WSAID_CONNECTEX;
+    DWORD got = 0;
+    int state, o1, a1, o2, a2;
+    CloseHandle(CreateThread(NULL, 0, ra_watchdog, NULL, 0, NULL));
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    ra_l = socket(AF_INET, SOCK_STREAM, 0);
+    ra_bind(ra_l, 1, 0);
+    ra_listen(ra_l);
+    ra_l2 = socket(AF_INET, SOCK_STREAM, 0);
+    ra_bind(ra_l2, 1, 0);
+    ra_listen(ra_l2);
+    WSAIoctl(ra_l, SIO_GET_EXTENSION_FUNCTION_POINTER, &g, sizeof g, &ra_cx, sizeof ra_cx, &got, NULL, NULL);
+    ra_options();
+    for (state = 0; state < 3; state++)
+        for (o1 = 0; o1 < 3; o1++)
+            for (a1 = 0; a1 < 2; a1++)
+                for (o2 = 0; o2 < 3; o2++)
+                    for (a2 = 0; a2 < 3; a2++)
+                        ra_case(state, o1, a1, o2, a2);
+    for (state = 3; state < 7; state++)
+        for (o1 = 0; o1 < 3; o1++)
+            for (o2 = 0; o2 < 3; o2++)
+                for (a2 = 0; a2 < 2; a2++)
+                    ra_case(state, o1, 0, o2, a2);
+    ra_other_process();
+    ra_tw_connectex();
+    ra_udp_cases();
+    ra_unreachable();
+    printf("ra-done\n");
 }

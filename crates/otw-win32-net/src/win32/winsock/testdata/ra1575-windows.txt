@@ -1,0 +1,404 @@
+ra-opt tcp fresh get-reuse=0/0/0x0/4 get-excl=0/0/0x0/4
+ra-opt tcp reuse-then-excl set1=0 set2=10022 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4
+ra-opt tcp excl-then-reuse set1=0 set2=10022 get-reuse=0/0/0x0/4 get-excl=0/0/0x1/4
+ra-opt tcp reuse-off-then-excl set1=0 set2=0 set3=0 get-reuse=0/0/0x0/4 get-excl=0/0/0x1/4
+ra-opt tcp excl-off-then-reuse set1=0 set2=0 set3=0 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4
+ra-opt tcp reuse-two set=0 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4
+ra-opt tcp lengths one=0 zero=0 null=10014 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4 get-one=0/0/0x1/1
+ra-opt tcp after-bind reuse=0 excl=10022 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4
+ra-opt tcp after-listen reuse=0 excl=10022
+ra-opt tcp after-connect reuse=0 excl=10022
+ra-opt udp fresh get-reuse=0/0/0x0/4 get-excl=0/0/0x0/4
+ra-opt udp reuse-then-excl set1=0 set2=10022 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4
+ra-opt udp excl-then-reuse set1=0 set2=10022 get-reuse=0/0/0x0/4 get-excl=0/0/0x1/4
+ra-opt udp reuse-off-then-excl set1=0 set2=0 set3=0 get-reuse=0/0/0x0/4 get-excl=0/0/0x1/4
+ra-opt udp excl-off-then-reuse set1=0 set2=0 set3=0 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4
+ra-opt udp reuse-two set=0 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4
+ra-opt udp lengths one=0 zero=0 null=10014 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4 get-one=0/0/0x1/1
+ra-opt udp after-bind reuse=0 excl=10022 get-reuse=0/0/0x1/4 get-excl=0/0/0x0/4
+ra-bind tcp-bound none/any none/any ret=10048
+ra-bind tcp-bound none/any none/lo ret=0 listen2=0 listen1=0 accepts=second
+ra-bind tcp-bound none/any none/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound none/any reuse/any ret=10013
+ra-bind tcp-bound none/any reuse/lo ret=0 listen2=0 listen1=0 accepts=second
+ra-bind tcp-bound none/any reuse/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound none/any excl/any ret=10048
+ra-bind tcp-bound none/any excl/lo ret=0 listen2=0 listen1=0 accepts=second
+ra-bind tcp-bound none/any excl/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound none/lo none/any ret=0 listen2=0 listen1=0 accepts=first
+ra-bind tcp-bound none/lo none/lo ret=10048
+ra-bind tcp-bound none/lo none/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound none/lo reuse/any ret=0 listen2=0 listen1=0 accepts=first
+ra-bind tcp-bound none/lo reuse/lo ret=10013
+ra-bind tcp-bound none/lo reuse/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound none/lo excl/any ret=10048
+ra-bind tcp-bound none/lo excl/lo ret=10048
+ra-bind tcp-bound none/lo excl/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound reuse/any none/any ret=10048
+ra-bind tcp-bound reuse/any none/lo ret=0 listen2=0 listen1=0 accepts=second
+ra-bind tcp-bound reuse/any none/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound reuse/any reuse/any ret=0 listen2=0 listen1=0 accepts=first
+ra-bind tcp-bound reuse/any reuse/lo ret=0 listen2=0 listen1=0 accepts=second
+ra-bind tcp-bound reuse/any reuse/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound reuse/any excl/any ret=10048
+ra-bind tcp-bound reuse/any excl/lo ret=0 listen2=0 listen1=0 accepts=second
+ra-bind tcp-bound reuse/any excl/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound reuse/lo none/any ret=0 listen2=0 listen1=0 accepts=first
+ra-bind tcp-bound reuse/lo none/lo ret=10048
+ra-bind tcp-bound reuse/lo none/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound reuse/lo reuse/any ret=0 listen2=0 listen1=0 accepts=first
+ra-bind tcp-bound reuse/lo reuse/lo ret=0 listen2=0 listen1=0 accepts=first
+ra-bind tcp-bound reuse/lo reuse/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound reuse/lo excl/any ret=10048
+ra-bind tcp-bound reuse/lo excl/lo ret=10048
+ra-bind tcp-bound reuse/lo excl/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound excl/any none/any ret=10048
+ra-bind tcp-bound excl/any none/lo ret=10013
+ra-bind tcp-bound excl/any none/lo2 ret=10013
+ra-bind tcp-bound excl/any reuse/any ret=10013
+ra-bind tcp-bound excl/any reuse/lo ret=10013
+ra-bind tcp-bound excl/any reuse/lo2 ret=10013
+ra-bind tcp-bound excl/any excl/any ret=10048
+ra-bind tcp-bound excl/any excl/lo ret=10013
+ra-bind tcp-bound excl/any excl/lo2 ret=10013
+ra-bind tcp-bound excl/lo none/any ret=0 listen2=0 listen1=0 accepts=first
+ra-bind tcp-bound excl/lo none/lo ret=10048
+ra-bind tcp-bound excl/lo none/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound excl/lo reuse/any ret=0 listen2=0 listen1=0 accepts=first
+ra-bind tcp-bound excl/lo reuse/lo ret=10013
+ra-bind tcp-bound excl/lo reuse/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-bound excl/lo excl/any ret=10048
+ra-bind tcp-bound excl/lo excl/lo ret=10048
+ra-bind tcp-bound excl/lo excl/lo2 ret=0 listen2=0 listen1=0
+ra-bind tcp-listen none/any none/any ret=10048
+ra-bind tcp-listen none/any none/lo ret=0 listen2=0 accepts=second
+ra-bind tcp-listen none/any none/lo2 ret=0 listen2=0
+ra-bind tcp-listen none/any reuse/any ret=10013
+ra-bind tcp-listen none/any reuse/lo ret=0 listen2=0 accepts=second
+ra-bind tcp-listen none/any reuse/lo2 ret=0 listen2=0
+ra-bind tcp-listen none/any excl/any ret=10048
+ra-bind tcp-listen none/any excl/lo ret=0 listen2=0 accepts=second
+ra-bind tcp-listen none/any excl/lo2 ret=0 listen2=0
+ra-bind tcp-listen none/lo none/any ret=0 listen2=0 accepts=first
+ra-bind tcp-listen none/lo none/lo ret=10048
+ra-bind tcp-listen none/lo none/lo2 ret=0 listen2=0
+ra-bind tcp-listen none/lo reuse/any ret=0 listen2=0 accepts=first
+ra-bind tcp-listen none/lo reuse/lo ret=10013
+ra-bind tcp-listen none/lo reuse/lo2 ret=0 listen2=0
+ra-bind tcp-listen none/lo excl/any ret=10048
+ra-bind tcp-listen none/lo excl/lo ret=10048
+ra-bind tcp-listen none/lo excl/lo2 ret=0 listen2=0
+ra-bind tcp-listen reuse/any none/any ret=10048
+ra-bind tcp-listen reuse/any none/lo ret=0 listen2=0 accepts=second
+ra-bind tcp-listen reuse/any none/lo2 ret=0 listen2=0
+ra-bind tcp-listen reuse/any reuse/any ret=0 listen2=0 accepts=first
+ra-bind tcp-listen reuse/any reuse/lo ret=0 listen2=0 accepts=second
+ra-bind tcp-listen reuse/any reuse/lo2 ret=0 listen2=0
+ra-bind tcp-listen reuse/any excl/any ret=10048
+ra-bind tcp-listen reuse/any excl/lo ret=0 listen2=0 accepts=second
+ra-bind tcp-listen reuse/any excl/lo2 ret=0 listen2=0
+ra-bind tcp-listen reuse/lo none/any ret=0 listen2=0 accepts=first
+ra-bind tcp-listen reuse/lo none/lo ret=10048
+ra-bind tcp-listen reuse/lo none/lo2 ret=0 listen2=0
+ra-bind tcp-listen reuse/lo reuse/any ret=0 listen2=0 accepts=first
+ra-bind tcp-listen reuse/lo reuse/lo ret=0 listen2=0 accepts=first
+ra-bind tcp-listen reuse/lo reuse/lo2 ret=0 listen2=0
+ra-bind tcp-listen reuse/lo excl/any ret=10048
+ra-bind tcp-listen reuse/lo excl/lo ret=10048
+ra-bind tcp-listen reuse/lo excl/lo2 ret=0 listen2=0
+ra-bind tcp-listen excl/any none/any ret=10048
+ra-bind tcp-listen excl/any none/lo ret=10013
+ra-bind tcp-listen excl/any none/lo2 ret=10013
+ra-bind tcp-listen excl/any reuse/any ret=10013
+ra-bind tcp-listen excl/any reuse/lo ret=10013
+ra-bind tcp-listen excl/any reuse/lo2 ret=10013
+ra-bind tcp-listen excl/any excl/any ret=10048
+ra-bind tcp-listen excl/any excl/lo ret=10013
+ra-bind tcp-listen excl/any excl/lo2 ret=10013
+ra-bind tcp-listen excl/lo none/any ret=0 listen2=0 accepts=first
+ra-bind tcp-listen excl/lo none/lo ret=10048
+ra-bind tcp-listen excl/lo none/lo2 ret=0 listen2=0
+ra-bind tcp-listen excl/lo reuse/any ret=0 listen2=0 accepts=first
+ra-bind tcp-listen excl/lo reuse/lo ret=10013
+ra-bind tcp-listen excl/lo reuse/lo2 ret=0 listen2=0
+ra-bind tcp-listen excl/lo excl/any ret=10048
+ra-bind tcp-listen excl/lo excl/lo ret=10048
+ra-bind tcp-listen excl/lo excl/lo2 ret=0 listen2=0
+ra-bind udp none/any none/any ret=10048
+ra-bind udp none/any none/lo ret=0 gets=second
+ra-bind udp none/any none/lo2 ret=0
+ra-bind udp none/any reuse/any ret=10013
+ra-bind udp none/any reuse/lo ret=0 gets=second
+ra-bind udp none/any reuse/lo2 ret=0
+ra-bind udp none/any excl/any ret=10048
+ra-bind udp none/any excl/lo ret=0 gets=second
+ra-bind udp none/any excl/lo2 ret=0
+ra-bind udp none/lo none/any ret=0 gets=first
+ra-bind udp none/lo none/lo ret=10048
+ra-bind udp none/lo none/lo2 ret=0
+ra-bind udp none/lo reuse/any ret=0 gets=first
+ra-bind udp none/lo reuse/lo ret=10013
+ra-bind udp none/lo reuse/lo2 ret=0
+ra-bind udp none/lo excl/any ret=10048
+ra-bind udp none/lo excl/lo ret=10048
+ra-bind udp none/lo excl/lo2 ret=0
+ra-bind udp reuse/any none/any ret=10048
+ra-bind udp reuse/any none/lo ret=0 gets=second
+ra-bind udp reuse/any none/lo2 ret=0
+ra-bind udp reuse/any reuse/any ret=0 gets=first
+ra-bind udp reuse/any reuse/lo ret=0 gets=second
+ra-bind udp reuse/any reuse/lo2 ret=0
+ra-bind udp reuse/any excl/any ret=10048
+ra-bind udp reuse/any excl/lo ret=0 gets=second
+ra-bind udp reuse/any excl/lo2 ret=0
+ra-bind udp reuse/lo none/any ret=0 gets=first
+ra-bind udp reuse/lo none/lo ret=10048
+ra-bind udp reuse/lo none/lo2 ret=0
+ra-bind udp reuse/lo reuse/any ret=0 gets=first
+ra-bind udp reuse/lo reuse/lo ret=0 gets=first
+ra-bind udp reuse/lo reuse/lo2 ret=0
+ra-bind udp reuse/lo excl/any ret=10048
+ra-bind udp reuse/lo excl/lo ret=10048
+ra-bind udp reuse/lo excl/lo2 ret=0
+ra-bind udp excl/any none/any ret=10048
+ra-bind udp excl/any none/lo ret=10013
+ra-bind udp excl/any none/lo2 ret=10013
+ra-bind udp excl/any reuse/any ret=10013
+ra-bind udp excl/any reuse/lo ret=10013
+ra-bind udp excl/any reuse/lo2 ret=10013
+ra-bind udp excl/any excl/any ret=10048
+ra-bind udp excl/any excl/lo ret=10013
+ra-bind udp excl/any excl/lo2 ret=10013
+ra-bind udp excl/lo none/any ret=0 gets=first
+ra-bind udp excl/lo none/lo ret=10048
+ra-bind udp excl/lo none/lo2 ret=0
+ra-bind udp excl/lo reuse/any ret=0 gets=first
+ra-bind udp excl/lo reuse/lo ret=10013
+ra-bind udp excl/lo reuse/lo2 ret=0
+ra-bind udp excl/lo excl/any ret=10048
+ra-bind udp excl/lo excl/lo ret=10048
+ra-bind udp excl/lo excl/lo2 ret=0
+ra-bind tcp-conn none/any none/any ret=10048
+ra-bind tcp-conn none/any none/lo ret=0 same=10048 other=0
+ra-bind tcp-conn none/any reuse/any ret=10013
+ra-bind tcp-conn none/any reuse/lo ret=0 same=10048 other=0
+ra-bind tcp-conn none/any excl/any ret=10048
+ra-bind tcp-conn none/any excl/lo ret=0 same=10048 other=0
+ra-bind tcp-conn reuse/any none/any ret=10048
+ra-bind tcp-conn reuse/any none/lo ret=0 same=10048 other=0
+ra-bind tcp-conn reuse/any reuse/any ret=0 same=10048 other=0
+ra-bind tcp-conn reuse/any reuse/lo ret=0 same=10048 other=0
+ra-bind tcp-conn reuse/any excl/any ret=10048
+ra-bind tcp-conn reuse/any excl/lo ret=0 same=10048 other=0
+ra-bind tcp-conn excl/any none/any ret=10048
+ra-bind tcp-conn excl/any none/lo ret=10013
+ra-bind tcp-conn excl/any reuse/any ret=10013
+ra-bind tcp-conn excl/any reuse/lo ret=10013
+ra-bind tcp-conn excl/any excl/any ret=10048
+ra-bind tcp-conn excl/any excl/lo ret=10013
+ra-bind tcp-accepted none/any none/any ret=0 other=0
+ra-bind tcp-accepted none/any none/lo ret=0 other=0
+ra-bind tcp-accepted none/any reuse/any ret=0 other=0
+ra-bind tcp-accepted none/any reuse/lo ret=0 other=0
+ra-bind tcp-accepted none/any excl/any ret=0 other=0
+ra-bind tcp-accepted none/any excl/lo ret=0 other=0
+ra-bind tcp-accepted reuse/any none/any ret=0 other=0
+ra-bind tcp-accepted reuse/any none/lo ret=0 other=0
+ra-bind tcp-accepted reuse/any reuse/any ret=0 other=0
+ra-bind tcp-accepted reuse/any reuse/lo ret=0 other=0
+ra-bind tcp-accepted reuse/any excl/any ret=0 other=0
+ra-bind tcp-accepted reuse/any excl/lo ret=0 other=0
+ra-bind tcp-accepted excl/any none/any ret=0 other=0
+ra-bind tcp-accepted excl/any none/lo ret=0 other=0
+ra-bind tcp-accepted excl/any reuse/any ret=0 other=0
+ra-bind tcp-accepted excl/any reuse/lo ret=0 other=0
+ra-bind tcp-accepted excl/any excl/any ret=0 other=0
+ra-bind tcp-accepted excl/any excl/lo ret=0 other=0
+ra-bind tcp-timewait none/any none/any ret=0 same=10048 other=0
+ra-bind tcp-timewait none/any none/lo ret=0 same=10048 other=0
+ra-bind tcp-timewait none/any reuse/any ret=0 same=10048 other=0
+ra-bind tcp-timewait none/any reuse/lo ret=0 same=10048 other=0
+ra-bind tcp-timewait none/any excl/any ret=0 same=10048 other=0
+ra-bind tcp-timewait none/any excl/lo ret=0 same=10048 other=0
+ra-bind tcp-timewait reuse/any none/any ret=0 same=10048 other=0
+ra-bind tcp-timewait reuse/any none/lo ret=0 same=10048 other=0
+ra-bind tcp-timewait reuse/any reuse/any ret=0 same=10048 other=0
+ra-bind tcp-timewait reuse/any reuse/lo ret=0 same=10048 other=0
+ra-bind tcp-timewait reuse/any excl/any ret=0 same=10048 other=0
+ra-bind tcp-timewait reuse/any excl/lo ret=0 same=10048 other=0
+ra-bind tcp-timewait excl/any none/any ret=0 same=10048 other=0
+ra-bind tcp-timewait excl/any none/lo ret=0 same=10048 other=0
+ra-bind tcp-timewait excl/any reuse/any ret=0 same=10048 other=0
+ra-bind tcp-timewait excl/any reuse/lo ret=0 same=10048 other=0
+ra-bind tcp-timewait excl/any excl/any ret=0 same=10048 other=0
+ra-bind tcp-timewait excl/any excl/lo ret=0 same=10048 other=0
+ra-bind tcp-timewait-accepted none/any none/any ret=0 other=0
+ra-bind tcp-timewait-accepted none/any none/lo ret=0 other=0
+ra-bind tcp-timewait-accepted none/any reuse/any ret=0 other=0
+ra-bind tcp-timewait-accepted none/any reuse/lo ret=0 other=0
+ra-bind tcp-timewait-accepted none/any excl/any ret=0 other=0
+ra-bind tcp-timewait-accepted none/any excl/lo ret=0 other=0
+ra-bind tcp-timewait-accepted reuse/any none/any ret=0 other=0
+ra-bind tcp-timewait-accepted reuse/any none/lo ret=0 other=0
+ra-bind tcp-timewait-accepted reuse/any reuse/any ret=0 other=0
+ra-bind tcp-timewait-accepted reuse/any reuse/lo ret=0 other=0
+ra-bind tcp-timewait-accepted reuse/any excl/any ret=0 other=0
+ra-bind tcp-timewait-accepted reuse/any excl/lo ret=0 other=0
+ra-bind tcp-timewait-accepted excl/any none/any ret=0 other=0
+ra-bind tcp-timewait-accepted excl/any none/lo ret=0 other=0
+ra-bind tcp-timewait-accepted excl/any reuse/any ret=0 other=0
+ra-bind tcp-timewait-accepted excl/any reuse/lo ret=0 other=0
+ra-bind tcp-timewait-accepted excl/any excl/any ret=0 other=0
+ra-bind tcp-timewait-accepted excl/any excl/lo ret=0 other=0
+ra-child tcp-bound none/any none/any ret=10048
+ra-child tcp-bound none/any none/lo ret=0
+ra-child tcp-bound none/any reuse/any ret=10013
+ra-child tcp-bound none/any reuse/lo ret=0
+ra-child tcp-bound none/any excl/any ret=10048
+ra-child tcp-bound none/any excl/lo ret=0
+ra-child tcp-bound none/lo none/any ret=0
+ra-child tcp-bound none/lo none/lo ret=10048
+ra-child tcp-bound none/lo reuse/any ret=0
+ra-child tcp-bound none/lo reuse/lo ret=10013
+ra-child tcp-bound none/lo excl/any ret=10048
+ra-child tcp-bound none/lo excl/lo ret=10048
+ra-child tcp-bound reuse/any none/any ret=10048
+ra-child tcp-bound reuse/any none/lo ret=0
+ra-child tcp-bound reuse/any reuse/any ret=0
+ra-child tcp-bound reuse/any reuse/lo ret=0
+ra-child tcp-bound reuse/any excl/any ret=10048
+ra-child tcp-bound reuse/any excl/lo ret=0
+ra-child tcp-bound reuse/lo none/any ret=0
+ra-child tcp-bound reuse/lo none/lo ret=10048
+ra-child tcp-bound reuse/lo reuse/any ret=0
+ra-child tcp-bound reuse/lo reuse/lo ret=0
+ra-child tcp-bound reuse/lo excl/any ret=10048
+ra-child tcp-bound reuse/lo excl/lo ret=10048
+ra-child tcp-bound excl/any none/any ret=10048
+ra-child tcp-bound excl/any none/lo ret=10013
+ra-child tcp-bound excl/any reuse/any ret=10013
+ra-child tcp-bound excl/any reuse/lo ret=10013
+ra-child tcp-bound excl/any excl/any ret=10048
+ra-child tcp-bound excl/any excl/lo ret=10013
+ra-child tcp-bound excl/lo none/any ret=0
+ra-child tcp-bound excl/lo none/lo ret=10048
+ra-child tcp-bound excl/lo reuse/any ret=0
+ra-child tcp-bound excl/lo reuse/lo ret=10013
+ra-child tcp-bound excl/lo excl/any ret=10048
+ra-child tcp-bound excl/lo excl/lo ret=10048
+ra-child tcp-listen none/any none/any ret=10048
+ra-child tcp-listen none/any none/lo ret=0
+ra-child tcp-listen none/any reuse/any ret=10013
+ra-child tcp-listen none/any reuse/lo ret=0
+ra-child tcp-listen none/any excl/any ret=10048
+ra-child tcp-listen none/any excl/lo ret=0
+ra-child tcp-listen none/lo none/any ret=0
+ra-child tcp-listen none/lo none/lo ret=10048
+ra-child tcp-listen none/lo reuse/any ret=0
+ra-child tcp-listen none/lo reuse/lo ret=10013
+ra-child tcp-listen none/lo excl/any ret=10048
+ra-child tcp-listen none/lo excl/lo ret=10048
+ra-child tcp-listen reuse/any none/any ret=10048
+ra-child tcp-listen reuse/any none/lo ret=0
+ra-child tcp-listen reuse/any reuse/any ret=0
+ra-child tcp-listen reuse/any reuse/lo ret=0
+ra-child tcp-listen reuse/any excl/any ret=10048
+ra-child tcp-listen reuse/any excl/lo ret=0
+ra-child tcp-listen reuse/lo none/any ret=0
+ra-child tcp-listen reuse/lo none/lo ret=10048
+ra-child tcp-listen reuse/lo reuse/any ret=0
+ra-child tcp-listen reuse/lo reuse/lo ret=0
+ra-child tcp-listen reuse/lo excl/any ret=10048
+ra-child tcp-listen reuse/lo excl/lo ret=10048
+ra-child tcp-listen excl/any none/any ret=10048
+ra-child tcp-listen excl/any none/lo ret=10013
+ra-child tcp-listen excl/any reuse/any ret=10013
+ra-child tcp-listen excl/any reuse/lo ret=10013
+ra-child tcp-listen excl/any excl/any ret=10048
+ra-child tcp-listen excl/any excl/lo ret=10013
+ra-child tcp-listen excl/lo none/any ret=0
+ra-child tcp-listen excl/lo none/lo ret=10048
+ra-child tcp-listen excl/lo reuse/any ret=0
+ra-child tcp-listen excl/lo reuse/lo ret=10013
+ra-child tcp-listen excl/lo excl/any ret=10048
+ra-child tcp-listen excl/lo excl/lo ret=10048
+ra-child udp none/any none/any ret=10048
+ra-child udp none/any none/lo ret=0
+ra-child udp none/any reuse/any ret=10013
+ra-child udp none/any reuse/lo ret=0
+ra-child udp none/any excl/any ret=10048
+ra-child udp none/any excl/lo ret=0
+ra-child udp none/lo none/any ret=0
+ra-child udp none/lo none/lo ret=10048
+ra-child udp none/lo reuse/any ret=0
+ra-child udp none/lo reuse/lo ret=10013
+ra-child udp none/lo excl/any ret=10048
+ra-child udp none/lo excl/lo ret=10048
+ra-child udp reuse/any none/any ret=10048
+ra-child udp reuse/any none/lo ret=0
+ra-child udp reuse/any reuse/any ret=0
+ra-child udp reuse/any reuse/lo ret=0
+ra-child udp reuse/any excl/any ret=10048
+ra-child udp reuse/any excl/lo ret=0
+ra-child udp reuse/lo none/any ret=0
+ra-child udp reuse/lo none/lo ret=10048
+ra-child udp reuse/lo reuse/any ret=0
+ra-child udp reuse/lo reuse/lo ret=0
+ra-child udp reuse/lo excl/any ret=10048
+ra-child udp reuse/lo excl/lo ret=10048
+ra-child udp excl/any none/any ret=10048
+ra-child udp excl/any none/lo ret=10013
+ra-child udp excl/any reuse/any ret=10013
+ra-child udp excl/any reuse/lo ret=10013
+ra-child udp excl/any excl/any ret=10048
+ra-child udp excl/any excl/lo ret=10013
+ra-child udp excl/lo none/any ret=0
+ra-child udp excl/lo none/lo ret=10048
+ra-child udp excl/lo reuse/any ret=0
+ra-child udp excl/lo reuse/lo ret=10013
+ra-child udp excl/lo excl/any ret=10048
+ra-child udp excl/lo excl/lo ret=10048
+ra-tw-connectex none none bind=0 ret=0 gle=997 internal=0xc000020a result=0/10048
+ra-tw-connectex none reuse bind=0 ret=0 gle=997 internal=0xc000020a result=0/10048
+ra-tw-connectex none excl bind=0 ret=0 gle=997 internal=0xc000020a result=0/10048
+ra-tw-connectex reuse none bind=0 ret=0 gle=997 internal=0xc000020a result=0/10048
+ra-tw-connectex reuse reuse bind=0 ret=0 gle=997 internal=0xc000020a result=0/10048
+ra-tw-connectex reuse excl bind=0 ret=0 gle=997 internal=0xc000020a result=0/10048
+ra-udp unconnected soerror=0/0 fionread=1 select=1/1/0 poll=1/0x100 recvfrom=-1/10054/from=nobody/16 soerror=0/0 fionread=0 select=0/0/0 poll=0/0x0 recvfrom=-1/10035/from=untouched/16
+ra-udp two-sends recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10035/from=untouched/16
+ra-udp reset-then-data recvfrom=-1/10054/from=nobody/16 recvfrom=2/0/d1/from=peer/16 recvfrom=-1/10035/from=untouched/16
+ra-udp data-then-reset soerror=0/0 fionread=2 select=1/1/0 poll=1/0x100 recvfrom=2/0/d1/from=peer/16 recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10035/from=untouched/16
+ra-udp peek recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10035/from=untouched/16
+ra-udp sendto-after sendto=1/0 sendto-nobody=1/0 recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10035/from=untouched/16
+ra-udp recv recv=-1/10054 wsarecvfrom=-1/10054/57005
+ra-udp blocking-ready recvfrom=-1/10054 t=fast
+ra-udp blocking-waiting recvfrom=-1/10054 t=fast
+ra-udp events signalled=1 enum=0/0x1/0 recvfrom=-1/10054/from=nobody/16 enum=0/0x0/0
+ra-udp connreset-off ioctl=0 soerror=0/0 fionread=0 select=0/0/0 poll=0/0x0 recvfrom=-1/10035/from=untouched/16 on=0 recvfrom=-1/10035/from=untouched/16 recvfrom=-1/10054/from=nobody/16
+ra-udp connreset-off-late ioctl=0 recvfrom=-1/10054/from=nobody/16
+ra-udp connreset-args null=-1/10014/dead len0=-1/10014/dead len1=0/0/dead len8=0/0/dead out=0/0/dead two=0/0/dead recvfrom=-1/10054/from=nobody/16 tcp=-1/10022/dead none=-1/10014/dead
+ra-udp connected soerror=0/0 fionread=1 select=1/1/0 poll=1/0x100 recv=-1/10054 recv=-1/10035 send=1/0 send=1/0 recvfrom=-1/10054/from=nobody/16 recvfrom=-1/10054/from=nobody/16
+ra-udp connected-off soerror=0/0 fionread=0 select=0/0/0 poll=0/0x0 recv=-1/10035 recv=-1/10035 send=1/0 send=1/0 recvfrom=-1/10035/from=untouched/16 recvfrom=-1/10035/from=untouched/16
+ra-udp overlapped ret=-1/997 internal=0xc000023f result=0/10054 next=-1/10054/0x103
+ra-udp overlapped-off ret=-1/997 internal=0x103 cancelled=0xc0000120 result=0/995
+ra-unreach blackhole-connect connect=-1/10060 t=slow
+ra-unreach blackhole-nonblocking connect=-1/10035 select=1/0/1 soerror=10060 t=slow
+ra-unreach blackhole-connectex bind=0 connectex=0/997 gqcs=0/121/1 internal=0xc00000b5 result=0/10060 t=slow
+ra-unreach blackhole-maxrt-connect maxrt=0 connect=-1/10060 t=secs
+ra-unreach blackhole-maxrt-connectex maxrt=0 bind=0 connectex=0/997 gqcs=0/121/1 internal=0xc00000b5 result=0/10060 t=secs
+ra-unreach multicast-connect connect=-1/10049 t=fast
+ra-unreach multicast-connectex bind=0 connectex=0/997 gqcs=0/1214/1 internal=0xc0000207 result=0/10049 t=fast
+ra-unreach broadcast-connect connect=-1/10049 t=fast
+ra-unreach broadcast-connectex bind=0 connectex=0/997 gqcs=0/1214/1 internal=0xc0000207 result=0/10049 t=fast
+ra-unreach zero-connect connect=-1/10049 t=fast
+ra-unreach zero-connectex bind=0 connectex=0/997 gqcs=0/1214/1 internal=0xc0000207 result=0/10049 t=fast
+ra-unreach net0-connect connect=-1/10051 t=fast
+ra-unreach net0-connectex bind=0 connectex=0/997 gqcs=0/1231/1 internal=0xc000023c result=0/10051 t=fast
+ra-unreach classe-connect connect=-1/10051 t=fast
+ra-unreach classe-connectex bind=0 connectex=0/997 gqcs=0/1231/1 internal=0xc000023c result=0/10051 t=fast
+ra-unreach linklocal-connect connect=-1/10051 t=fast
+ra-unreach linklocal-connectex bind=0 connectex=0/997 gqcs=0/1231/1 internal=0xc000023c result=0/10051 t=fast
+ra-unreach v6doc-connect connect=-1/10051 t=fast
+ra-unreach v6doc-nonblocking connect=-1/10035 select=1/0/1 soerror=10051 t=fast
+ra-unreach v6doc-connectex bind=0 connectex=0/997 gqcs=0/1231/1 internal=0xc000023c result=0/10051 t=fast
+ra-done
