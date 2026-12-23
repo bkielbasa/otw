@@ -650,7 +650,7 @@ fn a_pseudo_console_writes_to_its_pipe() {
         for pipe in [inp, out] {
             k.pipes.get_mut(&pipe).unwrap().connected = true;
         }
-        (k.create(pid, Object::PipeEnd { pipe: inp, side: 0 }), k.create(pid, Object::PipeEnd { pipe: out, side: 1 }), k.create(pid, Object::PipeEnd { pipe: out, side: 0 }))
+        (k.create(pid, Object::PipeEnd { pipe: inp, side: 0 }).unwrap(), k.create(pid, Object::PipeEnd { pipe: out, side: 1 }).unwrap(), k.create(pid, Object::PipeEnd { pipe: out, side: 0 }).unwrap())
     });
     assert_eq!(call(&ctx, &mut memory, "CreatePseudoConsole", &[pack_coord(80, 25), input, output, 0, OUT]), 0);
     let hpcon = memory.read_u32(OUT).unwrap();

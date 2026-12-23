@@ -547,6 +547,8 @@ mod unique_tests;
 #[cfg(test)]
 mod reuse_tests;
 #[cfg(test)]
+mod shared_reuse_tests;
+#[cfg(test)]
 mod native_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a

@@ -26,6 +26,13 @@ pub mod exported;
 /// far below).
 pub const FIRST_HANDLE: u32 = 0x00A0_0000;
 
+/// ... and stay below this one: about four million handles a process may
+/// have open here at once (#1479). Each process has its own values (they
+/// are keyed by process), handed out again once closed as its own handles'
+/// are (`handle_values`); all in use is ERROR_NO_SYSTEM_RESOURCES, never
+/// a value another range (the console's, the registry's, a desktop's) has.
+pub const END_HANDLE: u32 = FIRST_HANDLE + 0x100_0000;
+
 /// The memory of a section made with SEC_RESERVE (the .NET runtime's
 /// 2 TiB section for its executable memory, mapped twice): only the 64 KiB
 /// pieces views were made of exist, made as they are first mapped.
@@ -258,7 +265,12 @@ pub struct Kernel {
     /// (FILE_SKIP_COMPLETION_PORT_ON_SUCCESS), by object: set through any
     /// handle to the end (#1258).
     skip_on_success: std::collections::HashSet<u64>,
-    next_handle: u32,
+    /// Each process's handle values here: handed out, closed and handed
+    /// out again (#1479, `handle_values`).
+    values: HashMap<u32, crate::win32::handle_values::KernelHandles>,
+    /// Values handed out again whose process may still have their closed
+    /// mark, by process (`take_reissued`).
+    reissued: HashMap<u32, Vec<u32>>,
     pub pipes: HashMap<u64, Pipe>,
     pub processes: HashMap<u32, Process>,
     /// Named objects (sections, jobs, events, mutexes, semaphores: one
@@ -438,14 +450,70 @@ pub fn end(pid: u32, code: u32) -> bool {
     with(|k| k.end(pid, code))
 }
 
+/// How many values are in `Kernel::reissued` (a call looks there only
+/// while there are any).
+static REISSUED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The values of `pid`'s handles here handed out again since it last
+/// asked, that it still has (#1479): their closed marks go
+/// (`handle_values::forget_reissued`).
+pub fn take_reissued(pid: u32) -> Vec<u32> {
+    if REISSUED.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return Vec::new();
+    }
+    with(|k| {
+        let values = k.reissued.remove(&pid).unwrap_or_default();
+        REISSUED.fetch_sub(values.len(), std::sync::atomic::Ordering::Relaxed);
+        values.into_iter().filter(|&value| k.handles.contains_key(&(pid, value))).collect()
+    })
+}
+
 impl Kernel {
-    fn new_handle(&mut self) -> u32 {
-        self.next_handle += 4;
-        FIRST_HANDLE + self.next_handle
+    /// A value for a new handle of `pid`'s here (#1479): one of its own
+    /// that nothing names, a closed one again after the quarantine
+    /// (`handle_values`); None when every one is in use.
+    fn new_handle(&mut self, pid: u32) -> Option<u32> {
+        let values = self.values.entry(pid).or_insert_with(crate::win32::handle_values::KernelHandles::shared);
+        loop {
+            let (value, again) = values.next_value()?;
+            // (One a handle has already: an inherited handle's, at its
+            // parent's value.)
+            if self.handles.contains_key(&(pid, value)) || self.revoked.contains(&(pid, value)) {
+                continue;
+            }
+            if again {
+                self.reissued.entry(pid).or_default().push(value);
+                REISSUED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            return Some(value);
+        }
     }
 
-    /// A new object and `pid`'s first handle to it.
-    pub fn create(&mut self, pid: u32, object: Object) -> u32 {
+    /// `pid` closed its `value` here and nothing of its own names it any
+    /// more (`handle_values::closed`): it goes back to be handed out again,
+    /// unless a handle here still has it. Whether it did.
+    pub fn give_back(&mut self, pid: u32, value: u32) -> bool {
+        if self.names(pid, value) {
+            return false;
+        }
+        self.values.get_mut(&pid).is_some_and(|values| values.give_back(value))
+    }
+
+    /// Whether `pid`'s `value` went back and waits to be handed out again.
+    pub fn is_back(&self, pid: u32, value: u32) -> bool {
+        self.values.get(&pid).is_some_and(|values| values.is_back(value))
+    }
+
+    /// `pid`'s values here below `limit` only (a test's small table).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn limit_values(&mut self, pid: u32, limit: u32) {
+        self.values.entry(pid).or_insert_with(crate::win32::handle_values::KernelHandles::shared).set_limit(limit);
+    }
+
+    /// A new object and `pid`'s first handle to it; None when all of
+    /// `pid`'s values are in use (ERROR_NO_SYSTEM_RESOURCES, #1479).
+    pub fn create(&mut self, pid: u32, object: Object) -> Option<u32> {
+        let handle = self.new_handle(pid)?;
         self.next_object += 1;
         let id = self.next_object;
         if let Object::PipeEnd { pipe, side } = &object {
@@ -454,9 +522,8 @@ impl Kernel {
             }
         }
         self.objects.insert(id, object);
-        let handle = self.new_handle();
         self.handles.insert((pid, handle), id);
-        handle
+        Some(handle)
     }
 
     pub fn get(&self, pid: u32, handle: u32) -> Option<&Object> {
@@ -505,7 +572,17 @@ impl Kernel {
             return None;
         }
         let id = *self.handles.get(&(pid, handle))?;
-        let new = value.unwrap_or_else(|| self.new_handle());
+        // (None: all of `target`'s values in use, #1479.)
+        let new = match value {
+            // (Its fresh values from above it: closed, it goes back and
+            // comes out again as any of its values, its closed mark
+            // forgotten then.)
+            Some(value) => {
+                self.values.entry(target).or_insert_with(crate::win32::handle_values::KernelHandles::shared).reserve_through(value);
+                value
+            }
+            None => self.new_handle(target)?,
+        };
         if let Some(Object::PipeEnd { pipe, side }) = self.objects.get(&id) {
             if let Some(p) = self.pipes.get_mut(pipe) {
                 p.handles[*side] += 1;
@@ -564,6 +641,11 @@ impl Kernel {
         let Some(id) = self.handles.remove(&(pid, handle)) else {
             return false;
         };
+        if let Some(values) = self.reissued.get_mut(&pid) {
+            let before = values.len();
+            values.retain(|&value| value != handle);
+            REISSUED.fetch_sub(before - values.len(), std::sync::atomic::Ordering::Relaxed);
+        }
         self.inheritable.remove(&(pid, handle));
         self.set_access(pid, handle, None);
         self.file_access.remove(&(pid, handle));
@@ -673,14 +755,15 @@ impl Kernel {
         self.inheritable.iter().filter(|(p, _)| *p == pid).map(|&(_, h)| h).collect()
     }
 
-    /// Give `pid` a handle to the named object, if there is one.
+    /// Give `pid` a handle to the named object, if there is one (and a
+    /// value for it, #1479).
     pub fn named(&mut self, pid: u32, name: &str) -> Option<u32> {
         let id = *self.names.get(name)?;
         if !self.objects.contains_key(&id) {
             self.names.remove(name);
             return None;
         }
-        let handle = self.new_handle();
+        let handle = self.new_handle(pid)?;
         self.handles.insert((pid, handle), id);
         Some(handle)
     }
@@ -743,8 +826,8 @@ impl Kernel {
         DebugMonitor::Written
     }
 
-    /// A handle in `owner` to process `pid`.
-    pub fn process_handle(&mut self, owner: u32, pid: u32) -> u32 {
+    /// A handle in `owner` to process `pid` (None: no value left, #1479).
+    pub fn process_handle(&mut self, owner: u32, pid: u32) -> Option<u32> {
         self.create(owner, Object::Process { pid })
     }
 
@@ -786,6 +869,12 @@ impl Kernel {
         crate::win32::shares::release(pid, None);
         // Its own handles others could duplicate out of it (#1429).
         exported::forget_process(pid);
+        // And its values here (#1479): a handle given it later starts
+        // them again, past any it has.
+        self.values.remove(&pid);
+        if let Some(values) = self.reissued.remove(&pid) {
+            REISSUED.fetch_sub(values.len(), std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     pub fn new_pipe(&mut self, name: &str) -> u64 {
@@ -806,12 +895,14 @@ impl Kernel {
         self.pipes.values().any(|p| p.name == name && !p.closed[0])
     }
 
-    /// A new job object and `pid`'s handle to it.
-    pub fn new_job(&mut self, pid: u32) -> u32 {
+    /// A new job object and `pid`'s handle to it (None: no value left,
+    /// #1479).
+    pub fn new_job(&mut self, pid: u32) -> Option<u32> {
         self.next_object += 1;
         let job = self.next_object;
+        let handle = self.create(pid, Object::Job { job })?;
         self.jobs.insert(job, Job::default());
-        self.create(pid, Object::Job { job })
+        Some(handle)
     }
 
     /// The job behind `pid`'s handle.
@@ -1259,12 +1350,14 @@ impl Kernel {
     /// of that name, made as `object` if there is none, with whether it
     /// was there already (ERROR_ALREADY_EXISTS; a mutex that was is not
     /// taken, whatever the call asked). A name another kind of object
-    /// has: Err(ERROR_INVALID_HANDLE), as on Windows.
+    /// has: Err(ERROR_INVALID_HANDLE), as on Windows. No value left for
+    /// the handle: Err(ERROR_NO_SYSTEM_RESOURCES) (#1479).
     pub fn create_sync(&mut self, pid: u32, name: &str, object: Object) -> Result<(u32, bool), u32> {
+        use crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES;
         if let Some(&id) = self.names.get(name) {
             match self.objects.get(&id) {
                 Some(there) if std::mem::discriminant(there) == std::mem::discriminant(&object) => {
-                    let handle = self.new_handle();
+                    let handle = self.new_handle(pid).ok_or(ERROR_NO_SYSTEM_RESOURCES)?;
                     self.handles.insert((pid, handle), id);
                     return Ok((handle, true));
                 }
@@ -1274,7 +1367,7 @@ impl Kernel {
                 }
             }
         }
-        let handle = self.create(pid, object);
+        let handle = self.create(pid, object).ok_or(ERROR_NO_SYSTEM_RESOURCES)?;
         self.name(pid, handle, name);
         Ok((handle, false))
     }
@@ -1285,7 +1378,8 @@ impl Kernel {
     /// (another kind of object has it).
     pub fn open_sync(&mut self, pid: u32, name: &str, kind: crate::win32::sync::ObjectKind) -> Result<u32, u32> {
         let Some(handle) = self.named(pid, name) else {
-            return Err(ERROR_FILE_NOT_FOUND);
+            // (There, but no value left for a handle: #1479.)
+            return Err(if self.named_id(name).is_some() { crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES } else { ERROR_FILE_NOT_FOUND });
         };
         if self.sync_kind(pid, handle) != Some(kind) {
             self.close(pid, handle);
@@ -1319,8 +1413,9 @@ impl Kernel {
         self.sync_kind(pid, handle).is_some() || matches!(self.get(pid, handle), Some(Object::Process { .. } | Object::Thread { .. }))
     }
 
-    /// A handle in `owner` to thread `id` of process `pid` (#1400).
-    pub fn thread_handle(&mut self, owner: u32, id: u32, pid: u32) -> u32 {
+    /// A handle in `owner` to thread `id` of process `pid` (#1400); None:
+    /// no value left (#1479).
+    pub fn thread_handle(&mut self, owner: u32, id: u32, pid: u32) -> Option<u32> {
         THREADS_GIVEN.store(true, std::sync::atomic::Ordering::Relaxed);
         self.create(owner, Object::Thread { id, pid })
     }
@@ -2016,7 +2111,7 @@ mod tests {
         let mut k = Kernel::default();
         k.processes.insert(1, Process::default());
         let child = k.new_pid(1, false);
-        let job = k.new_job(1);
+        let job = k.new_job(1).unwrap();
         k.job(1, job).unwrap().port = Some((1, 0x40, 0x4000_0007));
         (k, job, child)
     }
@@ -2239,7 +2334,7 @@ mod tests {
         assert!(k.sync_take(parent, ours, 0x1008), "abandoned when its owner's process ended");
         assert_eq!(k.release_mutex(parent, ours, 0x1008), Some(true));
         k.close(parent, ours);
-        assert_eq!(k.create_sync(parent, "otw-kobj-mutex", mutex), Ok((ours + 8, false)), "a new one");
+        assert_eq!(k.create_sync(parent, "otw-kobj-mutex", mutex), Ok((ours + 4, false)), "a new one (the parent's next value, #1479)");
     }
 
     #[test]
@@ -2329,7 +2424,7 @@ mod tests {
     fn a_job_without_a_port_posts_nothing() {
         let mut k = Kernel::default();
         let child = k.new_pid(1, false);
-        let job = k.new_job(1);
+        let job = k.new_job(1).unwrap();
         k.assign(1, job, child);
         k.end(child, 0);
         assert!(k.packets.is_empty());
@@ -2356,11 +2451,11 @@ mod tests {
         let other = k.new_pid(0, false);
         assert!(!k.held_by_another(child, DUP));
         // Its own handle to itself does not count.
-        let own = k.process_handle(child, child);
+        let own = k.process_handle(child, child).unwrap();
         assert!(!k.held_by_another(child, DUP));
         k.close(child, own);
         // A copy in `other` (here): with every right, then without the one.
-        let copy = k.process_handle(other, child);
+        let copy = k.process_handle(other, child).unwrap();
         assert!(k.held_by_another(child, DUP));
         k.set_access(other, copy, Some((false, 0x0010_1000)));
         assert!(!k.held_by_another(child, DUP));

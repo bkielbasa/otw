@@ -525,7 +525,7 @@ fn a_section_duplicated_read_only_into_a_child_maps_no_writable_view_there() {
 #[test]
 fn a_kernel_objects_handle_keeps_its_access_until_it_closes() {
     let mut k = kobj::Kernel::default();
-    let handle = k.create(1, kobj::Object::Process { pid: 1 });
+    let handle = k.create(1, kobj::Object::Process { pid: 1 }).unwrap();
     k.set_access(1, handle, Some((false, 0x1000)));
     let copy = k.duplicate(1, handle, 2, None).unwrap();
     assert_eq!(k.access(2, copy), Some((false, 0x1000)), "a duplicate starts with its source's");

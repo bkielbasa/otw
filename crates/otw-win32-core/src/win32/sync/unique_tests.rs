@@ -32,8 +32,8 @@ fn drive(tag: &str) -> crate::win32::crt::TestDir {
 fn open(p: &mut Probe, n: u32) -> u64 {
     p.m.write_bytes(PATH, format!("C:\\Uniq1464Dir\\f{n}.data\0").as_bytes()).unwrap();
     // OPEN_ALWAYS, FILE_SHARE_READ | FILE_SHARE_WRITE.
-    let f = p.k32("CreateFileA", &[u64::from(PATH), 0xC000_0000, 3, 0, 4, 0, 0]).0;
-    assert_ne!(f as u32, u32::MAX, "CreateFileA f{n}");
+    let (f, error) = p.k32("CreateFileA", &[u64::from(PATH), 0xC000_0000, 3, 0, 4, 0, 0]);
+    assert_ne!(f as u32, u32::MAX, "CreateFileA f{n}: error {error}");
     f
 }
 

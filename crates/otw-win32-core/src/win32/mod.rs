@@ -523,7 +523,7 @@ const HANDLES_FOR_32_BIT: &[&str] = &["ReadFile", "WriteFile", "GetFileType"];
 
 /// Whether a 32-bit program's call goes to `ipc` (see `PIPES_FOR_32_BIT`).
 fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
-    PIPES_FOR_32_BIT.contains(&name) || (HANDLES_FOR_32_BIT.contains(&name) && args.first().is_some_and(|&h| h >= kobj::FIRST_HANDLE && h < kobj::FIRST_HANDLE + 0x100_0000))
+    PIPES_FOR_32_BIT.contains(&name) || (HANDLES_FOR_32_BIT.contains(&name) && args.first().is_some_and(|&h| h >= kobj::FIRST_HANDLE && h < kobj::END_HANDLE))
 }
 
 /// A 32-bit import's stack slots: its own 32-bit handlers', else the

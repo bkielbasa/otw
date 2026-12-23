@@ -21,6 +21,15 @@
 //! close path that forgets a table keeps its value out of use for good,
 //! which is safe; the closed mark (`sync`'s, #1429) is the only thing
 //! cleared as the value comes out again.
+//!
+//! The handles of objects shared between processes (`kobj`) are numbered
+//! the same way (#1479), each process from `kobj::FIRST_HANDLE` up to
+//! `kobj::END_HANDLE` in a set of its own kept in `kobj` (another process
+//! may make a handle in it: DuplicateHandle, inheritance). Their values go
+//! back as their process lets them go ([`closed`]), and a value handed out
+//! again loses its closed mark at the process's next call
+//! ([`forget_reissued`]). What keeps a value past a close (a wait's
+//! object, a network watch's event, #1480) pins it ([`pin`]).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -44,7 +53,9 @@ pub const ERROR_NO_SYSTEM_RESOURCES: u32 = 1450;
 /// ones that went back.
 #[derive(Debug)]
 pub struct KernelHandles {
-    /// The highest value handed out (BASE: none yet).
+    /// Values are above this one.
+    base: u32,
+    /// The highest value handed out (`base`: none yet).
     next: u32,
     /// Values are below this one.
     limit: u32,
@@ -56,12 +67,24 @@ pub struct KernelHandles {
 
 impl Default for KernelHandles {
     fn default() -> Self {
-        Self { next: BASE, limit: kobj::FIRST_HANDLE, free: VecDeque::new(), queued: HashSet::new() }
+        Self::range(BASE, kobj::FIRST_HANDLE)
     }
 }
 
 impl KernelHandles {
-    /// The highest value handed out (BASE: none).
+    /// Values above `base` and below `limit`.
+    pub fn range(base: u32, limit: u32) -> Self {
+        Self { base, next: base, limit, free: VecDeque::new(), queued: HashSet::new() }
+    }
+
+    /// A process's values for its handles to objects shared with other
+    /// processes (`kobj`, #1479): from `kobj::FIRST_HANDLE` up to
+    /// `kobj::END_HANDLE`.
+    pub fn shared() -> Self {
+        Self::range(kobj::FIRST_HANDLE, kobj::END_HANDLE)
+    }
+
+    /// The highest value handed out (`base`: none).
     pub fn frontier(&self) -> u32 {
         self.next
     }
@@ -76,16 +99,22 @@ impl KernelHandles {
     /// (or once no fresh one is left), else a fresh one. None when all are
     /// in use.
     pub(crate) fn candidate(&mut self) -> Option<u32> {
+        self.next_value().map(|(value, _)| value)
+    }
+
+    /// The same, with whether it is one that went back (and so may still
+    /// have a closed mark somewhere).
+    pub(crate) fn next_value(&mut self) -> Option<(u32, bool)> {
         let fresh_left = self.next + 4 < self.limit;
         if self.free.len() > QUARANTINE || !fresh_left {
             if let Some(value) = self.free.pop_front() {
                 self.queued.remove(&value);
-                return Some(value);
+                return Some((value, true));
             }
         }
         if fresh_left {
             self.next += 4;
-            return Some(self.next);
+            return Some((self.next, false));
         }
         None
     }
@@ -93,7 +122,7 @@ impl KernelHandles {
     /// `value` goes back: whether it did (a value never handed out, or
     /// back already, does not).
     pub(crate) fn give_back(&mut self, value: u32) -> bool {
-        if value <= BASE || value > self.next || value & 3 != 0 || !self.queued.insert(value) {
+        if value <= self.base || value > self.next || value & 3 != 0 || !self.queued.insert(value) {
             return false;
         }
         self.free.push_back(value);
@@ -114,6 +143,59 @@ impl KernelHandles {
     #[cfg(any(test, feature = "testing"))]
     pub fn set_limit(&mut self, limit: u32) {
         self.limit = limit;
+    }
+}
+
+/// Values kept out of use while something of OTW's holds them past a
+/// close (#1466, #1480): a leaf's socket, the object of a registered or
+/// thread-pool wait, the event a network watch sets. Counted: each holder
+/// lets go of its own.
+#[derive(Debug, Default)]
+pub struct Pins(std::collections::HashMap<u32, u32>);
+
+impl Pins {
+    /// One more holder of `value`.
+    pub fn insert(&mut self, value: u32) {
+        *self.0.entry(value).or_insert(0) += 1;
+    }
+
+    /// One holder of `value` let it go: whether none holds it now.
+    pub fn remove(&mut self, value: &u32) -> bool {
+        match self.0.get_mut(value) {
+            Some(count) if *count > 1 => {
+                *count -= 1;
+                false
+            }
+            Some(_) => {
+                self.0.remove(value);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn contains(&self, value: &u32) -> bool {
+        self.0.contains_key(value)
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+/// Keep `value` out of use while a holder of OTW's keeps it past a close
+/// (see [`Pins`]); 0 is none.
+pub fn pin(ctx: &ApiContext, value: u32) {
+    if value != 0 {
+        ctx.shared.borrow_mut().pinned.insert(value);
+    }
+}
+
+/// A holder let `value` go ([`pin`]): if the program closed it meanwhile
+/// and nothing else names it, it goes back.
+pub fn unpin(ctx: &ApiContext, value: u32) {
+    if value != 0 && ctx.shared.borrow_mut().pinned.remove(&value) {
+        closed(ctx, value);
     }
 }
 
@@ -158,8 +240,11 @@ pub(crate) fn names(shared: &SharedState, value: u32) -> bool {
 /// the process's state not borrowed; for a value that is no kernel
 /// handle's, still open, or back already, nothing happens.
 pub fn closed(ctx: &ApiContext, value: u32) {
-    if value & 3 != 0 || value <= BASE || value >= kobj::FIRST_HANDLE {
+    if value & 3 != 0 || value <= BASE || value >= kobj::END_HANDLE {
         return;
+    }
+    if value >= kobj::FIRST_HANDLE {
+        return shared_closed(ctx, value);
     }
     let pid = {
         let shared = ctx.shared.borrow();
@@ -176,6 +261,41 @@ pub fn closed(ctx: &ApiContext, value: u32) {
         return;
     }
     ctx.shared.borrow_mut().kernel_handles.give_back(value);
+}
+
+/// [`closed`] for a value of `kobj`'s (#1479): it goes back to the
+/// process's values there once neither its own state (a wait under way, a
+/// pin, a file or mapping taken in from it) nor `kobj` (its handle, revoked
+/// or not) nor another table of the machine's names it. Its closed mark
+/// stays through the quarantine; the process forgets it once the value is
+/// handed out again (`kobj::take_reissued`).
+fn shared_closed(ctx: &ApiContext, value: u32) {
+    let pid = {
+        let shared = ctx.shared.borrow();
+        if names(&shared, value) {
+            return;
+        }
+        shared.pid
+    };
+    if kobj::exported::has(pid, value) || crate::win32::registry::is_transaction(pid, value) {
+        return;
+    }
+    kobj::with(|k| k.give_back(pid, value));
+}
+
+/// Forget the closed marks of this process's values `kobj` handed out
+/// again since its last call (#1479): a new handle's, closed no more.
+/// Called before a call looks at its handles.
+pub fn forget_reissued(ctx: &ApiContext) {
+    let pid = ctx.shared.borrow().pid;
+    let values = kobj::take_reissued(pid);
+    if values.is_empty() {
+        return;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    for value in values {
+        shared.sync.forget_closed(value);
+    }
 }
 
 impl SharedState {

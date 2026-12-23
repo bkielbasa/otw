@@ -299,7 +299,7 @@ fn kernel_process_handles_are_signalled_by_their_process_and_woken_by_its_end() 
     kobj::with(|k| {
         let watched = k.new_pid(0, false);
         let (a, b) = (k.new_pid(0, false), k.new_pid(0, false));
-        let in_a = k.process_handle(a, watched);
+        let in_a = k.process_handle(a, watched).unwrap();
         let in_b = k.duplicate(a, in_a, b, None).unwrap();
         assert!(k.waitable(a, in_a));
         assert_eq!(k.sync_signaled(a, in_a, 0), Some(false));

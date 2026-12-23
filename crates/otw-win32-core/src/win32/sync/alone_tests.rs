@@ -250,7 +250,7 @@ fn a_lone_threads_endless_wait_on_a_completion_port_waits_for_its_job() {
     let port = create(&a, None, Object::Event { manual: true, signaled: false });
     a.shared.borrow_mut().nt.ports.insert(port, Default::default());
     crate::win32::kobj::with(|k| {
-        let job = k.new_job(a_pid);
+        let job = k.new_job(a_pid).unwrap();
         k.job(a_pid, job).unwrap().port = Some((a_pid, port, 7));
         k.assign(a_pid, job, b_pid);
     });

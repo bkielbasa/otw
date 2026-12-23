@@ -61,7 +61,7 @@ fn standard_output_goes_to_the_pipe_a_parent_gave() {
         for pipe in [out, inp] {
             k.pipes.get_mut(&pipe).unwrap().connected = true;
         }
-        (k.create(pid, Object::PipeEnd { pipe: out, side: 1 }), k.create(pid, Object::PipeEnd { pipe: inp, side: 0 }), k.create(pid, Object::PipeEnd { pipe: out, side: 0 }), k.create(pid, Object::PipeEnd { pipe: inp, side: 1 }))
+        (k.create(pid, Object::PipeEnd { pipe: out, side: 1 }).unwrap(), k.create(pid, Object::PipeEnd { pipe: inp, side: 0 }).unwrap(), k.create(pid, Object::PipeEnd { pipe: out, side: 0 }).unwrap(), k.create(pid, Object::PipeEnd { pipe: inp, side: 1 }).unwrap())
     });
     ctx.shared.borrow_mut().std_handles = [input, output, output];
     assert_eq!(fd_write(&ctx, 1, b"printed"), Some(7));

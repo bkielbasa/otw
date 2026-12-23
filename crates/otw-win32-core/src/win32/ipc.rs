@@ -601,13 +601,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if let Some(pipe) = k.pipes.get_mut(&pipe) {
                     pipe.connected = true;
                 }
-                let ends = (k.create(me, Object::PipeEnd { pipe, side: 0 }), k.create(me, Object::PipeEnd { pipe, side: 1 }));
+                let ends = match (k.create(me, Object::PipeEnd { pipe, side: 0 }), k.create(me, Object::PipeEnd { pipe, side: 1 })) {
+                    (Some(read), Some(write)) => (read, write),
+                    // (No value left, #1479.)
+                    (read, write) => {
+                        for end in [read, write].into_iter().flatten() {
+                            k.close(me, end);
+                            k.give_back(me, end);
+                        }
+                        k.pipes.remove(&pipe);
+                        return None;
+                    }
+                };
                 // An anonymous pipe is synchronous (no CreateIoCompletionPort,
                 // #1251).
                 k.set_synchronous(me, ends.0);
                 k.set_synchronous(me, ends.1);
-                ends
-            });
+                Some(ends)
+            })
+            .unzip();
+            let (Some(read), Some(write)) = (read, write) else {
+                return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
+            };
             if inherits(memory, p(2)) {
                 kobj::with(|k| {
                     k.set_inheritable(me, read, true);
@@ -646,15 +661,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !allowed {
                 return fail(ERROR_ACCESS_DENIED, u32::MAX as u64);
             }
-            let (handle, pipe) = kobj::with(|k| {
+            let made = kobj::with(|k| {
                 let pipe = k.new_pipe(&pipe_name);
-                let end = k.create(me, Object::PipeEnd { pipe, side: 0 });
+                let Some(end) = k.create(me, Object::PipeEnd { pipe, side: 0 }) else {
+                    // (No value left, #1479.)
+                    k.pipes.remove(&pipe);
+                    return None;
+                };
                 // Without FILE_FLAG_OVERLAPPED in its open mode (#1251).
                 if p(1) & FILE_FLAG_OVERLAPPED == 0 {
                     k.set_synchronous(me, end);
                 }
-                (end, pipe)
+                Some((end, pipe))
             });
+            let Some((handle, pipe)) = made else {
+                return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, u32::MAX as u64);
+            };
             if inherits(memory, p(7)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
             }
@@ -706,14 +728,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let handle = kobj::with(|k| {
                 let pipe = k.listening_pipe(&pipe_name)?;
                 k.pipes.get_mut(&pipe)?.connected = true;
-                let end = k.create(me, Object::PipeEnd { pipe, side: 1 });
+                let Some(end) = k.create(me, Object::PipeEnd { pipe, side: 1 }) else {
+                    // (No value left, #1479: the pipe waits on.)
+                    if let Some(p) = k.pipes.get_mut(&pipe) {
+                        p.connected = false;
+                    }
+                    return Some(None);
+                };
                 // The client's own flag, whatever the server's (#1251).
                 if p(5) & FILE_FLAG_OVERLAPPED == 0 {
                     k.set_synchronous(me, end);
                 }
-                Some(end)
+                Some(Some(end))
             });
-            let Some(handle) = handle else {
+            if handle == Some(None) {
+                return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, u32::MAX as u64);
+            }
+            let Some(Some(handle)) = handle else {
                 let exists = kobj::with(|k| k.pipe_exists(&pipe_name));
                 return fail(if exists { ERROR_PIPE_BUSY } else { ERROR_FILE_NOT_FOUND }, u32::MAX as u64);
             };
@@ -1121,12 +1152,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Object::Section { memory: shared_memory, size, protect }
             };
             let handle = kobj::with(|k| {
-                let handle = k.create(me, object);
+                let handle = k.create(me, object)?;
                 if let Some(n) = &section_name {
                     k.name(me, handle, n);
                 }
-                handle
+                Some(handle)
             });
+            let Some(handle) = handle else {
+                return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
+            };
             if inherits(memory, p(1)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
             }
@@ -1406,8 +1440,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     // A file's mapping another process gave this one (#1400).
                     crate::win32::xp::forget_mapping(ctx, memory, p(1));
                 }
-                let new = kobj::with(|k| {
+                let (new, exhausted) = kobj::with(|k| {
                     let new = k.duplicate(source, p(1), target, None);
+                    // (A handle there, but no value left in `target`, #1479.)
+                    let exhausted = new.is_none() && k.owns(source, p(1));
                     if let Some(new) = new {
                         if p(5) != 0 {
                             k.set_inheritable(target, new, true);
@@ -1424,8 +1460,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     } else if close_here {
                         k.close(source, p(1));
                     }
-                    new
+                    (new, exhausted)
                 });
+                if exhausted {
+                    set_error(ctx, crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES);
+                }
                 if let (Some(new), Some((kind, source_access))) = (new, rights) {
                     sync::access::grant_in(target, new, kind, source_access, p(4), p(6));
                 }
@@ -1474,12 +1513,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             if let Some((id, pid, source_access)) = own_thread {
                 let new = kobj::with(|k| {
-                    let new = k.thread_handle(target, id, pid);
+                    let new = k.thread_handle(target, id, pid)?;
                     if p(5) != 0 {
                         k.set_inheritable(target, new, true);
                     }
-                    new
+                    Some(new)
                 });
+                let Some(new) = new else {
+                    return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
+                };
                 sync::access::grant_in(target, new, sync::access::Kind::Thread, source_access, p(4), p(6));
                 if close_source && p(1) != 0xFFFF_FFFE {
                     sync::close(ctx, p(1));
@@ -1493,7 +1535,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(1);
             }
             if let Some((pid, source_access)) = own_process {
-                let new = kobj::with(|k| k.process_handle(target, pid));
+                let Some(new) = kobj::with(|k| k.process_handle(target, pid)) else {
+                    return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
+                };
                 sync::access::grant_in(target, new, sync::access::Kind::Process, source_access, p(4), p(6));
                 if close_source && p(1) != u32::MAX {
                     sync::close(ctx, p(1));
@@ -1526,13 +1570,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // from now on (a sandbox broker's "alive" mutex ends the
                 // target's wait on it once the broker ends: abandoned).
                 let kind = sync::object_kind(ctx, p(1));
-                let new = kobj::with(|k| {
+                let (new, exhausted) = kobj::with(|k| {
                     let new = k.duplicate(me, p(1), target, None);
                     if let Some(new) = new.filter(|_| p(5) != 0) {
                         k.set_inheritable(target, new, true);
                     }
-                    new
+                    // (No value left in `target`, #1479.)
+                    (new, new.is_none() && k.owns(me, p(1)))
                 });
+                if exhausted {
+                    set_error(ctx, crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES);
+                }
                 if let Some(new) = new {
                     // The copy's access, here or in the other process: the
                     // source's, or what was asked for (#1373: one without
@@ -1557,12 +1605,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 use sync::access::{self, Kind};
                 let source_access = access::of_kind(ctx, Kind::Section, p(1));
                 let new = kobj::with(|k| {
-                    let new = k.create(target, mapping);
+                    let new = k.create(target, mapping)?;
                     if p(5) != 0 {
                         k.set_inheritable(target, new, true);
                     }
-                    new
+                    Some(new)
                 });
+                let Some(new) = new else {
+                    return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
+                };
                 access::grant_in(target, new, Kind::Section, source_access, p(4), p(6));
                 if close_source {
                     crate::win32::xp::forget_mapping(ctx, memory, p(1));
@@ -1589,10 +1640,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 };
                 if let Some((file, path)) = file {
                     let new = kobj::with(|k| {
-                        let new = k.create(target, Object::File { file: std::sync::Arc::new(file), path });
+                        let new = k.create(target, Object::File { file: std::sync::Arc::new(file), path })?;
                         k.set_file_access(target, new, file_rights);
-                        new
+                        Some(new)
                     });
+                    let Some(new) = new else {
+                        return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
+                    };
                     crate::win32::shares::with(|s| s.duplicate((me, p(1)), (target, new)));
                     if close_source {
                         kobj::exported::withdraw(me, p(1));
@@ -1831,7 +1885,7 @@ pub fn is_shared_object(ctx: &ApiContext, handle: u32) -> bool {
 pub fn adopt_files(ctx: &ApiContext, args: &[u64]) {
     for &arg in args {
         let handle = arg as u32;
-        if arg > u32::MAX as u64 || handle < kobj::FIRST_HANDLE || handle >= kobj::FIRST_HANDLE + 0x100_0000 {
+        if arg > u32::MAX as u64 || handle < kobj::FIRST_HANDLE || handle >= kobj::END_HANDLE {
             continue;
         }
         {
@@ -1963,15 +2017,17 @@ fn pull(source: u32, handle: u32, target: u32, desired: u32, inherit: bool, opti
             Exported::Thread { id, pid } => k.thread_handle(target, id, pid),
             Exported::File { file, path } => k.create(target, Object::File { file, path }),
             Exported::FileMapping { file, path, size, protect } => k.create(target, Object::FileMapping { file, path, size, protect }),
-        };
+        }?;
         if inherit {
             k.set_inheritable(target, new, true);
         }
         if is_file {
             k.set_file_access(target, new, file_rights);
         }
-        new
-    });
+        Some(new)
+    })
+    // (No value left in `target`, #1479.)
+    .ok_or(Some(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES))?;
     if let Some(kind) = kind {
         let every = if kind == Kind::Section { access::SECTION_ALL_ACCESS } else { access::ALL_ACCESS };
         access::grant_in(target, new, kind, granted.unwrap_or(every), desired, options);
@@ -2015,7 +2071,7 @@ mod tests {
         // any other handle.
         let ctx = ApiContext::default();
         let pid = ctx.shared.borrow().pid;
-        let handle = kobj::with(|k| k.new_job(pid));
+        let handle = kobj::with(|k| k.new_job(pid).unwrap());
         let file = "C:\\ipc-test\\inherited.db";
         crate::win32::locks::with(|locks| locks.lock(file, (pid, handle), 0, 10, true)).unwrap();
         let mut memory = crate::win32::nt6::testing::Sparse::new(4);

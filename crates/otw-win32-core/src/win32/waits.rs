@@ -195,6 +195,9 @@ pub fn unregister(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: u32, com
     }
     let thread = memory.read_u64(wait + THREAD).unwrap_or(0) as u32;
     if first {
+        // Its object's value is let go: the thread waits on it no more
+        // (a wait of its under way holds it until it ends, #1480).
+        crate::win32::workers::pin_wait(ctx, wait, 0);
         // The completion event goes to the thread before it is told to
         // stop; a thread already on its way out (a WT_EXECUTEONLYONCE
         // wait whose callback returned) has left EXITED there instead,

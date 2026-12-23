@@ -9,6 +9,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# The unit tests run thousands of tests side by side in one process, many of
+# them holding host files open: macOS's soft limit of 256 open files was
+# reached, and a test's CreateFile failed with ERROR_GEN_FAILURE (EMFILE) or
+# its DuplicateHandle of a file with ERROR_INVALID_HANDLE (dup failed), now
+# one test, now another. Raised where the hard limit lets it.
+if [[ "$(ulimit -Sn)" != unlimited && "$(ulimit -Sn)" -lt 8192 ]]; then
+  ulimit -Sn 8192 2>/dev/null || ulimit -Sn "$(ulimit -Hn)" 2>/dev/null || true
+fi
 # shellcheck source=scripts/toolchain.sh
 source "$ROOT/scripts/toolchain.sh"
 

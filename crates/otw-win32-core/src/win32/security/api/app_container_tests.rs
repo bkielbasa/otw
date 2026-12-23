@@ -184,7 +184,7 @@ fn an_app_containers_named_object_path_is_its_directory() {
     assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut m, 0x3000)), expected);
     // No SID: the token's AppContainer's; none for a token in none.
     let lowbox = alice(false).lowbox(super::super::token::AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: true });
-    let handle = super::super::handles::new_handle(&ctx, lowbox);
+    let handle = super::super::handles::new_handle(&ctx, lowbox).unwrap();
     assert_eq!(call(&mut m, "GetAppContainerNamedObjectPath", &[handle, 0, 0x100, 0x3800, 0x1000]), 1);
     assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut m, 0x3800)), expected);
     assert_eq!(call(&mut m, "GetAppContainerNamedObjectPath", &[0, 0, 0x100, 0x3800, 0x1000]), 0);

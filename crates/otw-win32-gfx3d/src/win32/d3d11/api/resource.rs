@@ -100,7 +100,10 @@ pub(super) fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, meth
                 return E_INVALIDARG;
             }
             let pid = ctx.shared.borrow().pid;
-            let handle = crate::win32::kobj::with(|k| k.create(pid, crate::win32::kobj::Object::Event { manual: true, signaled: false }));
+            // (None: no value left, #1479.)
+            let Some(handle) = crate::win32::kobj::with(|k| k.create(pid, crate::win32::kobj::Object::Event { manual: true, signaled: false })) else {
+                return E_OUTOFMEMORY;
+            };
             ctx.shared.borrow_mut().ext.get_mut::<State>().nt_shared.insert(handle, resource);
             put_ptr(memory, p(4), handle);
             S_OK

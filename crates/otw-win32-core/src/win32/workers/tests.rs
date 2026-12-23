@@ -848,3 +848,84 @@ fn an_arm64_registered_wait_goes_on_in_its_callback_with_arm64_registers() {
     assert_eq!((full.arm64_pc, full.arm64_x[0], full.arm64_x[1]), (HIGH, DATA, 0));
     assert_eq!((full.arm64_x[30], full.arm64_sp), (u64::from(WAIT_ENTRY), u64::from(SP)), "returns into the entry");
 }
+
+// ── A wait's handle value, held past a close (#1480) ──
+
+/// 5,000 events made and closed (more than `handle_values::QUARANTINE`
+/// values going back): whether `value` was handed out among them.
+fn churn_hands_out(ctx: &ApiContext, memory: &mut Noting, value: u32) -> bool {
+    let mut seen = false;
+    for _ in 0..5_000 {
+        let other = event(ctx, memory, 0);
+        seen |= other == value;
+        win32(ctx, memory, "CloseHandle", &[other]);
+    }
+    seen
+}
+
+#[test]
+fn a_registered_waits_closed_object_keeps_its_value_until_the_wait_is_unregistered() {
+    let (ctx, mut memory) = pool_ctx(true);
+    let object = event(&ctx, &mut memory, 0);
+    let wait = register(&ctx, &mut memory, object, HIGH, DATA, INFINITE, 0);
+    // Signalled: the thread is in the callback, no wait of its under way;
+    // it waits on the object's value again once the callback returns.
+    set_event(&ctx, &mut memory, object);
+    run(&ctx, &mut memory, wait);
+    assert_eq!(went_to(&memory), (HIGH, DATA, 0));
+    win32(&ctx, &mut memory, "CloseHandle", &[object]);
+    assert_eq!(pinned_by(&ctx, wait), Some(object));
+    assert!(!churn_hands_out(&ctx, &mut memory, object), "the wait's value, another object's");
+    assert!(!ctx.shared.borrow().kernel_handles.is_back(object));
+    // Unregistered: let go, and handed out again after the quarantine.
+    assert_eq!(api(&ctx, &mut memory, "UnregisterWait", &[u64::from(wait)]), 1);
+    assert_eq!(pinned_by(&ctx, wait), None);
+    assert!(ctx.shared.borrow().kernel_handles.is_back(object));
+    assert!(churn_hands_out(&ctx, &mut memory, object));
+}
+
+#[test]
+fn a_registered_wait_lets_its_objects_value_go_as_its_thread_ends() {
+    let (ctx, mut memory) = pool_ctx(true);
+    let object = event(&ctx, &mut memory, 0);
+    // WT_EXECUTEONLYONCE, timed out: one call, then the thread ends.
+    let wait = register(&ctx, &mut memory, object, 0x0040_1000, 5, 0, EXECUTE_ONLY_ONCE as u32);
+    run(&ctx, &mut memory, wait);
+    win32(&ctx, &mut memory, "CloseHandle", &[object]);
+    assert!(!ctx.shared.borrow().kernel_handles.is_back(object), "pinned");
+    run(&ctx, &mut memory, wait);
+    assert_eq!(went_to(&memory).0, END);
+    assert_eq!(pinned_by(&ctx, wait), None);
+    assert!(ctx.shared.borrow().kernel_handles.is_back(object));
+}
+
+#[test]
+fn a_threadpool_waits_closed_object_keeps_its_value_until_the_wait_is_set_otherwise() {
+    let (ctx, mut memory) = pool_ctx(true);
+    let first = event(&ctx, &mut memory, 0);
+    let second = event(&ctx, &mut memory, 0);
+    let wait = api(&ctx, &mut memory, "CreateThreadpoolWait", &[HIGH, DATA, 0]);
+    api(&ctx, &mut memory, "SetThreadpoolWait", &[wait, u64::from(first), 0]);
+    win32(&ctx, &mut memory, "CloseHandle", &[first]);
+    assert!(!churn_hands_out(&ctx, &mut memory, first));
+    // Set on another object: the first is let go, the second held.
+    api(&ctx, &mut memory, "SetThreadpoolWait", &[wait, u64::from(second), 0]);
+    assert!(ctx.shared.borrow().kernel_handles.is_back(first));
+    win32(&ctx, &mut memory, "CloseHandle", &[second]);
+    assert!(!ctx.shared.borrow().kernel_handles.is_back(second));
+    // Closed: let go.
+    api(&ctx, &mut memory, "CloseThreadpoolWait", &[wait]);
+    assert_eq!(pinned_by(&ctx, wait as u32), None);
+    assert!(ctx.shared.borrow().kernel_handles.is_back(second));
+    // Two holders of one value: held until both let go.
+    let shared = event(&ctx, &mut memory, 0);
+    let (a, b) = (api(&ctx, &mut memory, "CreateThreadpoolWait", &[HIGH, DATA, 0]), api(&ctx, &mut memory, "CreateThreadpoolWait", &[HIGH, DATA, 0]));
+    for w in [a, b] {
+        api(&ctx, &mut memory, "SetThreadpoolWait", &[w, u64::from(shared), 0]);
+    }
+    win32(&ctx, &mut memory, "CloseHandle", &[shared]);
+    api(&ctx, &mut memory, "SetThreadpoolWait", &[a, 0, 0]);
+    assert!(!ctx.shared.borrow().kernel_handles.is_back(shared), "the other wait holds it");
+    api(&ctx, &mut memory, "SetThreadpoolWait", &[b, 0, 0]);
+    assert!(ctx.shared.borrow().kernel_handles.is_back(shared));
+}

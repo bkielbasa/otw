@@ -369,6 +369,8 @@ impl ApiContext {
         // out of this one (DUPLICATE_CLOSE_SOURCE, #1429): closed now,
         // before the call looks at its handles.
         self.close_revoked(memory, args.x64());
+        // Its values of `kobj`'s handed out again: closed no more (#1479).
+        crate::win32::handle_values::forget_reissued(self);
         // A system service (a `syscall` of a 64-bit NTDLL's stubs, a
         // 32-bit one's `call edx` through its service table): marked while
         // it runs, so that what it does is not handed to a sandbox's

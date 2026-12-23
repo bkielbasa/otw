@@ -136,14 +136,16 @@ pub fn register_process(pid: u32, token: &Token) {
     kobj::with(|k| k.process_tokens.insert(pid, token.clone()));
 }
 
-/// A handle in the calling process to a token of its own.
-pub fn new_handle(ctx: &ApiContext, token: Token) -> u32 {
+/// A handle in the calling process to a token of its own (None: no value
+/// left for it, ERROR_NO_SYSTEM_RESOURCES, #1479).
+pub fn new_handle(ctx: &ApiContext, token: Token) -> Option<u32> {
     let me = pid(ctx);
     kobj::with(|k| k.create(me, kobj::Object::Token { token: Box::new(token) }))
 }
 
-/// A handle in the calling process to process `pid`'s own token.
-pub fn process_handle(ctx: &ApiContext, pid: u32) -> u32 {
+/// A handle in the calling process to process `pid`'s own token (None:
+/// as [`new_handle`]).
+pub fn process_handle(ctx: &ApiContext, pid: u32) -> Option<u32> {
     let me = self::pid(ctx);
     kobj::with(|k| k.create(me, kobj::Object::ProcessToken { pid }))
 }

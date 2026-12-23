@@ -135,7 +135,7 @@ fn a_job_takes_no_more_live_processes_than_its_limit() {
     assert_eq!(spawn(&broker, &in_job(handle, &broker), 0).err(), Some(ERROR_NOT_ENOUGH_QUOTA));
     // AssignProcessToJobObject too.
     let (other, _) = top(true);
-    let other_handle = kobj::with(|k| k.process_handle(pid_of(&broker), pid_of(&other)));
+    let other_handle = kobj::with(|k| k.process_handle(pid_of(&broker), pid_of(&other)).unwrap());
     assert_eq!(call(&broker, &mut memory, "AssignProcessToJobObject", &[handle as u64, other_handle as u64]), 0);
     assert_eq!(error(&broker), ERROR_NOT_ENOUGH_QUOTA);
     // Once the first ended, there is room.
@@ -161,7 +161,7 @@ fn a_process_in_a_full_job_cannot_start_programs() {
     let (grandchild, _) = spawn(&content, &Launch::default(), 0).unwrap();
     let job = kobj::with(|k| job::job_id(k, pid_of(&broker), handle)).unwrap();
     assert_eq!(kobj::with(|k| job::jobs_of(k, pid_of(&grandchild))), vec![job]);
-    let grandchild_handle = kobj::with(|k| k.process_handle(pid_of(&broker), pid_of(&grandchild)));
+    let grandchild_handle = kobj::with(|k| k.process_handle(pid_of(&broker), pid_of(&grandchild)).unwrap());
     let _ = memory.write_u32(0x9000, 0);
     assert_eq!(call(&broker, &mut memory, "IsProcessInJob", &[grandchild_handle as u64, handle as u64, 0x9000]), 1);
     assert_eq!(memory.read_u32(0x9000), Some(1));
@@ -566,7 +566,7 @@ fn a_content_process_has_the_mitigations_it_was_started_with() {
     assert_eq!(error(&ctx), ERROR_INVALID_PARAMETER);
     // Another process asks through a handle.
     let (other, mut other_memory) = top(true);
-    let handle = kobj::with(|k| k.process_handle(pid_of(&other), pid_of(&ctx)));
+    let handle = kobj::with(|k| k.process_handle(pid_of(&other), pid_of(&ctx)).unwrap());
     assert_eq!(call(&other, &mut other_memory, "GetProcessMitigationPolicy", &[handle as u64, mitigation::IMAGE_LOAD as u64, 0x5000, 4]), 1);
     assert_eq!(other_memory.read_u32(0x5000), Some(3));
 }
@@ -624,7 +624,7 @@ fn a_process_without_dynamic_code_makes_no_memory_executable() {
     assert_eq!(call_in(&ctx, &mut memory, "KERNEL32.dll", "VirtualAlloc", &[0, 0x1000, 0x3000, 0x04]), None);
     assert_eq!(call_in(&ctx, &mut memory, "KERNEL32.dll", "VirtualProtect", &[0x10_0000, 0x1000, 0x02, 0x5200]), None);
     let (other, _) = top(true);
-    let handle = kobj::with(|k| k.process_handle(pid_of(&ctx), pid_of(&other)));
+    let handle = kobj::with(|k| k.process_handle(pid_of(&ctx), pid_of(&other)).unwrap());
     assert_eq!(call_in(&ctx, &mut memory, "KERNEL32.dll", "VirtualAllocEx", &[handle as u64, 0, 0x1000, 0x3000, 0x40]), None);
     // And the policy is reported.
     assert_eq!(report(&ctx, &mut memory, mitigation::DYNAMIC_CODE as u64), 1);

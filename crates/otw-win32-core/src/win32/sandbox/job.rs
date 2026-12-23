@@ -304,7 +304,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                         return Ok((handle, ERROR_ALREADY_EXISTS));
                     }
                 }
-                let handle = k.new_job(me);
+                // (No value left, #1479.)
+                let handle = k.new_job(me).ok_or(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES)?;
                 if let Some(name) = &name {
                     k.name(me, handle, name);
                 }

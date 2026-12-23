@@ -44,11 +44,13 @@ pub(super) fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, han
         shared.files.get(&handle).and_then(|f| f.try_clone().ok()).map(|f| (f, shared.file_paths.get(&handle).cloned().unwrap_or_default()))
     };
     match file {
+        // (No value left in the child, #1479: no handle.)
         Some((file, path)) => kobj::with(|k| {
-            let own = k.create(pid, kobj::Object::File { file: std::sync::Arc::new(file), path });
+            let own = k.create(pid, kobj::Object::File { file: std::sync::Arc::new(file), path })?;
             k.set_inheritable(pid, own, inheritable);
-            own
-        }),
+            Some(own)
+        })
+        .unwrap_or(0),
         None => handle,
     }
 }

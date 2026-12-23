@@ -142,6 +142,31 @@ pub struct Queues {
     queues: HashSet<u32>,
     timers: HashMap<u32, u32>,
     pool: Pool,
+    /// The handle a registered or thread-pool wait waits on, by its block:
+    /// its value is pinned (`handle_values::pin`) while the wait holds it,
+    /// so that a program closing it under the wait leaves it closed, never
+    /// another object's (#1480).
+    pins: HashMap<u32, u32>,
+}
+
+/// The wait `block` waits on `value` from now on (0: none): its value is
+/// pinned, the one it waited on before let go (#1480).
+pub(crate) fn pin_wait(ctx: &ApiContext, block: u32, value: u32) {
+    let before = {
+        let mut shared = ctx.shared.borrow_mut();
+        let pins = &mut shared.timer_queues.pins;
+        if value == 0 { pins.remove(&block) } else { pins.insert(block, value) }
+    };
+    crate::win32::handle_values::pin(ctx, value);
+    if let Some(before) = before {
+        crate::win32::handle_values::unpin(ctx, before);
+    }
+}
+
+/// The handle a wait pinned, if it still holds one ([`pin_wait`]).
+#[cfg(test)]
+pub(crate) fn pinned_by(ctx: &ApiContext, block: u32) -> Option<u32> {
+    ctx.shared.borrow().timer_queues.pins.get(&block).copied()
 }
 
 /// The thread-pool objects (work, timers, waits) by their address, and
@@ -439,6 +464,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if is_pool(ctx, memory, wait, Kind::PoolWait) {
                 let due_at = if p(1) == 0 { IDLE } else { due_at(ctx, memory, p(2)) };
                 set_handle(memory, wait, 2, p(1));
+                pin_wait(ctx, wait, p(1));
                 set_due(ctx, memory, wait, due_at, 0);
             }
             ok(0)
@@ -521,6 +547,13 @@ fn set_handle(memory: &mut dyn GuestMemory, block: u32, index: u32, value: u32) 
     let _ = memory.write_ptr(block + HANDLES + index * size, u64::from(value));
 }
 
+/// A thread-pool wait waits on its object no more (it fired, or the object
+/// was refused): the object's value is let go (#1480).
+fn clear_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) {
+    set_handle(memory, block, 2, 0);
+    pin_wait(ctx, block, 0);
+}
+
 /// When a FILETIME at `at` comes (NULL: never): negative, in that many
 /// 100 ns from now; else at that time since 1601.
 fn due_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> u64 {
@@ -569,7 +602,10 @@ impl Block {
 /// thread could not run.)
 pub fn register_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, callback: u64, context: u64, timeout: u32, flags: u32) -> Option<u32> {
     let due_at = deadline(ctx, timeout);
-    create_block(ctx, memory, Block { object, timeout, flags, ..Block::new(Kind::RegisteredWait, callback, context, due_at) })
+    let block = create_block(ctx, memory, Block { object, timeout, flags, ..Block::new(Kind::RegisteredWait, callback, context, due_at) })?;
+    // Its object's value stays out of use until the wait ends (#1480).
+    pin_wait(ctx, block, object);
+    Some(block)
 }
 
 /// When a wait of `timeout` ms from now times out (IDLE: never).
@@ -685,7 +721,7 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
             WAIT_TIMEOUT => {
                 let period = u64::from(memory.read_u32(block + PERIOD).unwrap_or(0));
                 let next = if kind == Kind::PoolWait {
-                    set_handle(memory, block, 2, 0);
+                    clear_wait(ctx, memory, block);
                     IDLE
                 } else if period == 0 {
                     // A thread-pool timer waits to be set again.
@@ -703,7 +739,7 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
             1 => continue,
             // A thread-pool wait's object: one callback, then set again.
             2 => {
-                set_handle(memory, block, 2, 0);
+                clear_wait(ctx, memory, block);
                 let _ = memory.write_u64(block + DUE_AT, IDLE);
                 return Next::Fire(0);
             }
@@ -711,7 +747,7 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
             0 => return Next::Stop,
             // Its object cannot be waited on: the wait is no longer set.
             _ if object != 0 => {
-                set_handle(memory, block, 2, 0);
+                clear_wait(ctx, memory, block);
                 let _ = memory.write_u64(block + DUE_AT, IDLE);
             }
             // A registered wait whose handle was closed (the wait refused
@@ -730,6 +766,8 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
 /// The timer's thread on its way out: the completion event UnregisterWaitEx
 /// handed it is set; a later one is set by the deleting call itself.
 fn exited(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) {
+    // It waits on its object no more (#1480).
+    pin_wait(ctx, block, 0);
     let event = memory.read_u32(block + COMPLETION).unwrap_or(0);
     let _ = memory.write_u32(block + COMPLETION, EXITED);
     if event != 0 && event != EXITED {

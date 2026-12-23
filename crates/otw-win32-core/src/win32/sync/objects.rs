@@ -16,6 +16,8 @@ use super::*;
 /// while any process has a handle to it (`kobj`); a named one's name goes
 /// with its last handle.
 pub fn close(ctx: &ApiContext, handle: u32) -> bool {
+    // (A value of `kobj`'s handed out again: closed no more, #1479.)
+    crate::win32::handle_values::forget_reissued(ctx);
     // (A shared one this process has not used yet.)
     adopt(ctx, handle);
     if closed_elsewhere(ctx, handle) {
@@ -48,6 +50,7 @@ pub fn close(ctx: &ApiContext, handle: u32) -> bool {
 /// Whether the program closed `handle` (CloseHandle), which is no longer
 /// valid (#305).
 pub fn was_closed(ctx: &ApiContext, handle: u32) -> bool {
+    crate::win32::handle_values::forget_reissued(ctx);
     ctx.shared.borrow().sync.closed.contains(&handle) || closed_elsewhere(ctx, handle)
 }
 

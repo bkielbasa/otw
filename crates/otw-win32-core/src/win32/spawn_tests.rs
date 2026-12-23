@@ -1469,7 +1469,7 @@ fn a_script_given_back_by_an_orphan_goes_to_the_nearest_running_ancestor() {
 fn a_child_of_a_job_reports_its_end_to_the_jobs_port() {
     let (ctx, mut memory) = parent(|_, _| 3);
     let me = ctx.shared.borrow().pid;
-    let (job, port) = kobj::with(|k| (k.new_job(me), 0x77));
+    let (job, port) = kobj::with(|k| (k.new_job(me).unwrap(), 0x77));
     kobj::with(|k| k.job(me, job).unwrap().port = Some((me, port, 0x55)));
     let (process, _) = create_process(&ctx, &mut memory, false, 4, None);
     let pid = crate::win32::sync::process_id(&ctx, process).unwrap();

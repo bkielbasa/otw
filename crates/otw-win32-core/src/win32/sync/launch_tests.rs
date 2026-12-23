@@ -221,7 +221,7 @@ fn rundll32_run_in_place_names_a_process_of_its_own() {
             .value
     };
     let other = crate::win32::kobj::with(|k| k.new_pid(0, false));
-    let held = crate::win32::kobj::with(|k| k.create(other, crate::win32::kobj::Object::Event { manual: true, signaled: false }));
+    let held = crate::win32::kobj::with(|k| k.create(other, crate::win32::kobj::Object::Event { manual: true, signaled: false }).unwrap());
     let ctx = context(false, false);
     assert!(ctx.shared.borrow().launcher.0.is_none(), "rundll32 runs in place");
     let mut memory = Flat(vec![0; 0x200], 1, 0);

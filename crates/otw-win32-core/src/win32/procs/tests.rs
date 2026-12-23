@@ -520,7 +520,7 @@ fn terminate_process_is_denied_for_another_users_program() {
     let theirs = other("THEIRS.EXE", user("bob", 1002, false, false), 0);
     let mine = other("MINE.EXE", user("ann", 1001, false, false), 0);
     for (info, allowed) in [(&theirs, false), (&mine, true)] {
-        let handle = kobj::with(|k| k.process_handle(ctx.shared.borrow().pid, info.pid));
+        let handle = kobj::with(|k| k.process_handle(ctx.shared.borrow().pid, info.pid).unwrap());
         let args: Vec<u64> = vec![handle as u64, 1];
         let outcome = crate::win32::ipc::call(&ctx, &mut memory, "TerminateProcess", &args).unwrap();
         assert_eq!(outcome.wide.unwrap_or(outcome.value as u64) != 0, allowed);

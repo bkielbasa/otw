@@ -90,7 +90,10 @@ pub(super) fn create_surface_handle(ctx: &ApiContext, memory: &mut dyn GuestMemo
         return E_POINTER;
     }
     let pid = ctx.shared.borrow().pid;
-    let handle = crate::win32::kobj::with(|k| k.create(pid, crate::win32::kobj::Object::Event { manual: true, signaled: false }));
+    // (None: no value left, #1479.)
+    let Some(handle) = crate::win32::kobj::with(|k| k.create(pid, crate::win32::kobj::Object::Event { manual: true, signaled: false })) else {
+        return E_OUTOFMEMORY;
+    };
     {
         let mut shared = ctx.shared.borrow_mut();
         let state = shared.ext.get_mut::<State>();

@@ -34,6 +34,8 @@ const NONE_MAPPED: u32 = 1332;
 const NO_TOKEN: u32 = 1008;
 const NOT_ALL_ASSIGNED: u32 = 1300;
 const CALL_NOT_IMPLEMENTED: u32 = 120;
+/// No value left for a token's handle (#1479).
+const NO_SYSTEM_RESOURCES: u32 = crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES;
 /// ERROR_NO_SUCH_LOGON_SESSION: a token with no linked token.
 const NO_SUCH_LOGON_SESSION: u32 = 1312;
 const E_INVALIDARG: u32 = 0x8007_0057;
@@ -292,7 +294,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(pid) = pid else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
-            let handle = super::handles::process_handle(ctx, pid);
+            let Some(handle) = super::handles::process_handle(ctx, pid) else {
+                return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
+            };
             let _ = memory.write_ptr(args[2], u64::from(handle));
             1
         }
@@ -304,11 +308,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
             match super::handles::thread_token(pid, thread) {
-                Some(token) => {
-                    let handle = super::handles::new_handle(ctx, token);
-                    let _ = memory.write_ptr(args[3], u64::from(handle));
-                    1
-                }
+                Some(token) => match super::handles::new_handle(ctx, token) {
+                    Some(handle) => {
+                        let _ = memory.write_ptr(args[3], u64::from(handle));
+                        1
+                    }
+                    None => fail(ctx, NO_SYSTEM_RESOURCES),
+                },
                 None => fail(ctx, NO_TOKEN),
             }
         }
@@ -337,7 +343,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 if args[1] == 19 {
                     let other = linked(&token).expect("checked above");
-                    let handle = super::handles::new_handle(ctx, other);
+                    let Some(handle) = super::handles::new_handle(ctx, other) else {
+                        return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
+                    };
                     bytes = u64::from(handle).to_le_bytes()[..ptr as usize].to_vec();
                 }
                 let _ = memory.write_bytes(args[2], &bytes);
@@ -900,7 +908,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let lpac = capabilities.contains(&opt_out);
             capabilities.retain(|sid| *sid != opt_out);
             let lowbox = existing.lowbox(super::token::AppContainer { package, capabilities, lpac });
-            let handle = super::handles::new_handle(ctx, lowbox);
+            let Some(handle) = super::handles::new_handle(ctx, lowbox) else {
+                return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
+            };
             let _ = memory.write_ptr(args[2], u64::from(handle));
             1
         }
@@ -918,7 +928,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 })
                 .collect();
             let lowbox = existing.lowbox(super::token::AppContainer { package, capabilities, lpac: false });
-            let handle = super::handles::new_handle(ctx, lowbox);
+            let Some(handle) = super::handles::new_handle(ctx, lowbox) else {
+                return Some(ApiOutcome::new(0xC000_009A, count)); // STATUS_INSUFFICIENT_RESOURCES
+            };
             let _ = memory.write_ptr(args[0], u64::from(handle));
             0
         }
@@ -1198,7 +1210,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
             let new = token.restricted(&deny_only, args[1] & 1 != 0 || args[4] != 0, &restricting);
-            let handle = super::handles::new_handle(ctx, new);
+            let Some(handle) = super::handles::new_handle(ctx, new) else {
+                return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
+            };
             let _ = memory.write_ptr(args[8], u64::from(handle));
             1
         }
@@ -1214,7 +1228,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
             token.limits.impersonation = (!primary).then_some(level);
-            let handle = super::handles::new_handle(ctx, token);
+            let Some(handle) = super::handles::new_handle(ctx, token) else {
+                return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
+            };
             let _ = memory.write_ptr(out, u64::from(handle));
             1
         }

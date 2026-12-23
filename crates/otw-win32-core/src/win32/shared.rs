@@ -68,9 +68,11 @@ pub struct SharedState {
     /// out again (#1466, `handle_values`).
     pub kernel_handles: handle_values::KernelHandles,
     /// Kernel handle values an object lives at in a table the process's
-    /// own state does not have (a leaf's: a socket): not handed out again
-    /// while here (`handle_values`).
-    pub pinned: std::collections::HashSet<u32>,
+    /// own state does not have (a leaf's: a socket), or that a holder of
+    /// OTW's keeps past a close (a registered or thread-pool wait's object,
+    /// a network watch's event, #1480): not handed out again while here
+    /// (`handle_values`).
+    pub pinned: handle_values::Pins,
     /// The stand-in handles OTW handed out (#1383): handles with no object
     /// in a table of OTW's behind them, by what they stand for (an
     /// event of the one-thread KERNEL32, a socket...). A wait counts one as
@@ -364,7 +366,7 @@ impl Default for SharedState {
             heap_next: HEAP_BASE,
             next_handle: 0x200,
             kernel_handles: handle_values::KernelHandles::default(),
-            pinned: std::collections::HashSet::new(),
+            pinned: handle_values::Pins::default(),
             stand_ins: std::collections::BTreeMap::new(),
             registered_messages: 0xC000,
             last_error: 0,

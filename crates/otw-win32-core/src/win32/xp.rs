@@ -749,8 +749,8 @@ pub fn take_in_mapping(ctx: &ApiContext, handle: u32, file: &std::fs::File, path
 /// DUPLICATE_CLOSE_SOURCE as it gives it to another process, or the
 /// CloseHandle of one another gave this process, #1400, or of its own,
 /// #1463): what its views wrote goes to the file, and the handle names no
-/// mapping any more. Its views stay (`mapped_views`, `image_mappings` and
-/// `mapped_file`'s views keep what UnmapViewOfFile needs).
+/// mapping any more. Its views stay (`mapped_views` and `mapped_file`'s
+/// views keep what UnmapViewOfFile needs).
 pub fn forget_mapping(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
     crate::win32::mapped_file::closed(ctx, memory, handle);
     let file = {
@@ -761,6 +761,9 @@ pub fn forget_mapping(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u3
         // `kobj` still has the handle another process gave, #1429.)
         shared.sync.closed_mark(handle);
         shared.file_mappings.remove(&handle);
+        // (Whether it was an executable's is asked of the open mapping
+        // only: its value may go back, #1479.)
+        shared.image_mappings.remove(&handle);
         shared.file_mapping_protect.remove(&handle);
         shared.own_inheritable.remove(&handle);
         shared.sync.section_access.remove(&handle);

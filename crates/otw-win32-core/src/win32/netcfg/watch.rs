@@ -190,6 +190,11 @@ fn look() -> (Status, String) {
 pub fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, topic: Topic, target: Target, owner: u64, initial: bool) -> u32 {
     let (status, addresses) = look();
     let seen = if initial { String::from("(initial)") } else { value(topic, &status, &addresses) };
+    // An event to set: its value stays out of use until it is set or the
+    // listener goes, even if the program closes it meanwhile (#1480).
+    if let Target::Event { event, .. } = target {
+        crate::win32::handle_values::pin(ctx, event);
+    }
     let (id, start) = {
         let mut shared = ctx.shared.borrow_mut();
         let watch = shared.ext.get_mut::<Watch>();
@@ -212,10 +217,19 @@ pub fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, topic: Topic, target:
 /// Stop the listeners `owner` registered (of `topic`, if given); whether
 /// there were any.
 pub fn remove(ctx: &ApiContext, owner: u64, topic: Option<Topic>) -> Vec<Listener> {
-    let mut shared = ctx.shared.borrow_mut();
-    let watch = shared.ext.get_mut::<Watch>();
-    let ids: Vec<u32> = watch.listeners.iter().filter(|(_, l)| l.owner == owner && topic.is_none_or(|t| l.topic == t)).map(|(&id, _)| id).collect();
-    ids.iter().filter_map(|id| watch.listeners.remove(id)).collect()
+    let removed: Vec<Listener> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let watch = shared.ext.get_mut::<Watch>();
+        let ids: Vec<u32> = watch.listeners.iter().filter(|(_, l)| l.owner == owner && topic.is_none_or(|t| l.topic == t)).map(|(&id, _)| id).collect();
+        ids.iter().filter_map(|id| watch.listeners.remove(id)).collect()
+    };
+    // (Their events' values, pinned by `add`, #1480.)
+    for listener in &removed {
+        if let Target::Event { event, .. } = listener.target {
+            crate::win32::handle_values::unpin(ctx, event);
+        }
+    }
+    removed
 }
 
 /// Whether `owner` has a listener.
@@ -258,6 +272,9 @@ pub fn thread(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
                     let _ = memory.write_ptr(overlapped + memory.ptr_size(), 0);
                 }
                 win32(ctx, memory, "SetEvent", &[event]);
+                // (Set: the listener is gone, and its event's value let go,
+                // #1480.)
+                crate::win32::handle_values::unpin(ctx, event);
             }
             Some(Delivery::Call { function, args, copy }) => {
                 if let Some((at, bytes)) = copy {
@@ -427,5 +444,28 @@ mod tests {
         let mut watch = Watch::default();
         watch.listeners.insert(1, Listener { topic: Topic::Hint, target: Target::Hint { callback: 1, context: 2, copy: 3 }, seen: "(initial)".into(), owner: 0 });
         assert!(due(&mut watch, &status(Connectivity::Internet, false), "", true).is_some());
+    }
+
+    /// A NotifyAddrChange's event the program closes before the change
+    /// keeps its value until the listener goes (#1480): set later, it is
+    /// the closed event's, never another object's.
+    #[test]
+    fn a_watched_event_closed_early_keeps_its_value_until_the_listener_goes() {
+        fn k32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+            crate::win32::sync::dispatch(ctx, memory, name, args).or_else(|| crate::win32::kernel32::dispatch(ctx, memory, name, args)).unwrap().value
+        }
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let event = k32(&ctx, &mut memory, "CreateEventW", &[0, 1, 0, 0]);
+        add(&ctx, &mut memory, Topic::Addresses, Target::Event { event, overlapped: 0 }, 0x77, false);
+        assert_eq!(k32(&ctx, &mut memory, "CloseHandle", &[event]), 1);
+        for _ in 0..5_000 {
+            let other = k32(&ctx, &mut memory, "CreateEventW", &[0, 1, 0, 0]);
+            assert_ne!(other, event, "the watch's event, another object's");
+            k32(&ctx, &mut memory, "CloseHandle", &[other]);
+        }
+        assert!(!ctx.shared.borrow().kernel_handles.is_back(event));
+        assert_eq!(remove(&ctx, 0x77, None).len(), 1);
+        assert!(ctx.shared.borrow().kernel_handles.is_back(event), "let go with its listener");
     }
 }
