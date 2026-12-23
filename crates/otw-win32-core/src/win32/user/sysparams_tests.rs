@@ -28,6 +28,18 @@ const MSG: u32 = 0xA000;
 /// Where the SETs' structures are.
 const DATA: u32 = 0xB000;
 
+/// The messages a window logs: WM_SETTINGCHANGE under its own name, the
+/// others under its name and theirs (round r1522's names).
+const LOGGED: [(u32, &str); 7] = [
+    (0x001A, ""),
+    (0x001B, "WM_DEVMODECHANGE"),
+    (0x000C, "WM_SETTEXT"),
+    (0x00C2, "EM_REPLACESEL"),
+    (0x0024, "WM_GETMINMAXINFO"),
+    (0x0214, "WM_SIZING"),
+    (0x0216, "WM_MOVING"),
+];
+
 /// What a window got: who, wParam, lParam's text, inside the call.
 type Seen = Rc<RefCell<Vec<(String, u32, Option<String>, bool)>>>;
 
@@ -119,13 +131,25 @@ impl Program {
 
     fn guest(&mut self, func: u32, args: &[u64]) -> Option<u64> {
         let (hwnd, message, wparam, lparam) = (args[0] as u32, args[1] as u32, args[2] as u32, args[3] as u32);
-        if message != 0x001A || !matches!(func, PROC_W | PROC_A) {
+        // (The others, round r1522's, logged as "window message": its
+        // text, or a structure's first dword, the second made 5a5a5a5a as
+        // the probe's window did.)
+        let Some(&(_, other)) = LOGGED.iter().find(|m| m.0 == message) else { return Some(0) };
+        if !matches!(func, PROC_W | PROC_A) {
             return Some(0);
         }
         let name = self.names.iter().find(|n| n.0 == hwnd)?.1;
-        let text = (lparam != 0).then(|| self.text(lparam, func == PROC_W));
-        self.seen.borrow_mut().push((name.to_string(), wparam, text, self.in_call));
-        Some(0)
+        let structure = matches!(message, 0x0024 | 0x0214 | 0x0216);
+        let text = if structure {
+            let first = self.read_bytes(lparam, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            let _ = self.write_u32(lparam + 4, 0x5A5A_5A5A);
+            first.map(|v| format!("{v:08x}"))
+        } else {
+            (lparam != 0).then(|| self.text(lparam, func == PROC_W))
+        };
+        let who = if other.is_empty() { name.to_string() } else { format!("{name} {other}") };
+        self.seen.borrow_mut().push((who, wparam, text, self.in_call));
+        Some(if structure { 0x77 } else { 0 })
     }
 
     /// `thread` looks for messages until there is none.
@@ -220,6 +244,7 @@ fn sets() -> Vec<(&'static str, u32, u32, Option<Vec<u8>>)> {
         ("SPI_SETMOUSEHOVERWIDTH", 0x63, 4, None),
         ("SPI_SETMOUSEHOVERHEIGHT", 0x65, 4, None),
         ("SPI_SETMOUSEHOVERTIME", 0x67, 400, None),
+        ("SPI_SETWHEELSCROLLLINES", 0x69, 3, None),
         ("SPI_SETNONCLIENTMETRICS", 0x2A, 504, Some(nonclient)),
     ]
 }
@@ -258,10 +283,7 @@ fn each_set_tells_the_windows_of_every_process_as_windows_did() {
             }
         }
     }
-    // The ones OTW does not keep tell nobody here (Windows told for both
-    // with the value it had: SPI_SETWHEELSCROLLLINES "", and
-    // SPI_SETWORKAREA on Server 2022 only).
-    assert_eq!(oracle("SPI_SETWHEELSCROLLLINES", 3)[0].2.as_deref(), Some(""));
+    // The work area unchanged tells nobody (#1523, below).
     assert!(oracle("SPI_SETWORKAREA", 3).is_empty());
     end(probe, other);
 }
@@ -300,5 +322,459 @@ fn the_text_is_window_metrics_for_the_metrics_and_empty_else() {
     assert!(spi_tells(3) && !spi_tells(2) && !spi_tells(1) && !spi_tells(0));
     // The icon spacings with pvParam read; they set without it.
     assert!(!spi_kept_set(0x0D, 0x1000) && spi_kept_set(0x0D, 0));
-    assert!(!spi_kept_set(0x2F, 0x1000), "the work area is not kept");
+    assert!(!spi_kept_set(0x2F, 0x1000), "the work area tells for itself");
+    assert!(spi_kept_set(0x69, 0), "the wheel lines");
+}
+
+// ── Round r1522 (#1522, #1523) ──────────────────────────────────────────
+
+/// `testdata/spi1522-windows.txt`: what spi1226.c round r1522 printed on
+/// Windows Server 2022 (run 51253808235, the 64-bit build).
+const ORACLE_1522: &str = include_str!("../testdata/spi1522-windows.txt");
+
+/// The round's block headed `heading` (its lines up to the next "==").
+fn block_1522(heading: &str) -> Vec<&'static str> {
+    let mut lines = ORACLE_1522.lines().skip_while(|l| *l != heading);
+    assert!(lines.next().is_some(), "no block {heading:?}");
+    lines.take_while(|l| !l.starts_with("==")).collect()
+}
+
+/// A word `key=value` of `line`.
+fn word<'a>(line: &'a str, key: &str) -> &'a str {
+    line.split_whitespace().find_map(|w| w.strip_prefix(key).and_then(|w| w.strip_prefix('='))).unwrap_or_else(|| panic!("{key} in {line:?}"))
+}
+
+/// lParam's text in `line`, as the probe printed it (lp="Env\u00e9 1522").
+fn quoted(line: &str) -> String {
+    probe_text(line.split("lp=\"").nth(1).and_then(|rest| rest.split('"').next()).unwrap_or_else(|| panic!("{line}")))
+}
+
+/// The round's text, as the probe printed it ("Env\u00e9 1522").
+fn probe_text(printed: &str) -> String {
+    let printed = printed.trim_matches('"');
+    let mut out = String::new();
+    let mut rest = printed;
+    while let Some(at) = rest.find('\\') {
+        out.push_str(&rest[..at]);
+        let (len, digits) = if rest[at + 1..].starts_with('u') { (6, &rest[at + 2..at + 6]) } else { (4, &rest[at + 2..at + 4]) };
+        out.push(char::from_u32(u32::from_str_radix(digits, 16).unwrap()).unwrap());
+        rest = &rest[at + len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The round's message numbers.
+fn message_1522(name: &str) -> u32 {
+    match name {
+        "WM_SETTINGCHANGE" => 0x1A,
+        "WM_DEVMODECHANGE" => 0x1B,
+        "WM_SETTEXT" => 0x0C,
+        "EM_REPLACESEL" => 0xC2,
+        "LB_ADDSTRING" => 0x180,
+        "WM_HELP" => 0x53,
+        "WM_NOTIFY" => 0x4E,
+        "WM_GETMINMAXINFO" => 0x24,
+        "WM_SIZING" => 0x214,
+        "WM_MOVING" => 0x216,
+        "WM_COPYDATA" => 0x4A,
+        _ => panic!("{name}"),
+    }
+}
+
+// (Above 64 KiB: a value below it is no pointer.)
+const TEXT_W: u32 = 0x2_B000;
+const TEXT_A: u32 = 0x2_B100;
+const BLOCK: u32 = 0x2_B200;
+const BROADCAST_TEXT: u32 = 0x2_C000;
+
+/// The round's two processes: the sender ("own", a Unicode window) and
+/// the child with a Unicode ("pw") and an ANSI ("pa") window; the
+/// sender's texts and block written as the probe had them.
+fn round_1522() -> (Program, Program, Seen) {
+    let (p, q) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+    let seen = Seen::default();
+    let mut sender = Program::new(p, &[("own", 1, true)], seen.clone());
+    let child = Program::new(q, &[("pw", 1, true), ("pa", 1, false)], seen.clone());
+    crate::win32::xmsg::TEST_REACH.with(|reach| *reach.borrow_mut() = vec![p, q]);
+    let wide: Vec<u8> = "Env\u{e9} 1522".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    sender.write_bytes(TEXT_W, &wide).unwrap();
+    sender.write_bytes(TEXT_A, b"Env\xe9 1522\0").unwrap();
+    let block: Vec<u8> = (0..32u32).flat_map(|i| (0x1111_0000 + i).to_le_bytes()).collect();
+    sender.write_bytes(BLOCK, &block).unwrap();
+    (sender, child, seen)
+}
+
+fn hwnd_of(program: &Program, name: &str) -> u32 {
+    program.names.iter().find(|n| n.1 == name).unwrap().0
+}
+
+/// #1522: what SendMessage(Timeout) from another process carries, as the
+/// round's windows got it: the texts of WM_SETTINGCHANGE,
+/// WM_DEVMODECHANGE, WM_SETTEXT and EM_REPLACESEL whole, in the receiving
+/// window's form (an ANSI sender's é reaches a Unicode window as U+00E9,
+/// a Unicode sender's an ANSI one as 0xE9), and WM_GETMINMAXINFO's,
+/// WM_SIZING's and WM_MOVING's structure, what the window left in it
+/// coming back to the sender.
+#[test]
+fn a_sent_message_carries_its_text_or_structure_to_another_process() {
+    use crate::win32::xmsg::{self, Kind, Message};
+    let _drive = crate::win32::crt::TestDir::drive("sysparams-sent_text");
+    let (mut sender, mut child, seen) = round_1522();
+    let (from, to) = (sender.ctx.shared.borrow().pid, child.ctx.shared.borrow().pid);
+    let mut checked = 0;
+    for (wide, side) in [(true, "W"), (false, "A")] {
+        for target in ["pw", "pa"] {
+            for name in ["WM_SETTINGCHANGE", "WM_DEVMODECHANGE", "WM_SETTEXT", "EM_REPLACESEL", "WM_GETMINMAXINFO", "WM_SIZING", "WM_MOVING"] {
+                let lines = block_1522(&format!("== send {side} to {target} {name}"));
+                let message = message_1522(name);
+                let structure = matches!(message, 0x24 | 0x214 | 0x216);
+                let lparam = if structure { BLOCK } else if wide { TEXT_W } else { TEXT_A };
+                let data = xmsg::marshal(message, 0x15, lparam, wide, true, &mut |at, len| sender.read_bytes(at, len as usize));
+                let hwnd = hwnd_of(&child, target);
+                let id = xmsg::deliver_to(to, Message { id: 0, high: (0, 0), from, thread: 1, hwnd, message, wparam: 0x15, lparam, wide, kind: Kind::Sent, data });
+                child.looks(1);
+                let got = std::mem::take(&mut *seen.borrow_mut());
+                let reply = xmsg::take_answer(id).expect("answered");
+                // What the window got.
+                let want = if structure { word(lines[0], "lp").trim_start_matches('[').to_string() } else { quoted(lines[0]) };
+                let who = if message == 0x1A { target.to_string() } else { format!("{target} {name}") };
+                assert_eq!(got, [(who, 0x15, Some(want), false)], "{side} to {target} {name}");
+                // What came back.
+                let result = word(lines[1], "res");
+                assert_eq!(u64::from(reply.result), u64::from_str_radix(result.trim_start_matches("0x"), 16).unwrap(), "{name}");
+                if structure {
+                    let back = reply.data.expect("copied back");
+                    assert_eq!(back.len(), if message == 0x24 { 40 } else { 16 });
+                    let after = lines[1].split("after=[").nth(1).unwrap().trim_end_matches(']');
+                    assert_eq!(format!("{:08x}", u32::from_le_bytes(back[4..8].try_into().unwrap())), after.split_whitespace().nth(1).unwrap(), "{name}");
+                } else {
+                    assert!(reply.data.is_none(), "{name}: nothing back");
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 28);
+    end(sender, child);
+}
+
+/// #1522: PostMessage and SendNotifyMessage to the other process's window
+/// refuse every message whose lParam points at something,
+/// ERROR_MESSAGE_SYNC_ONLY (WM_SETTINGCHANGE with lParam 0 too), and
+/// WM_NOTIFY with ERROR_ACCESS_DENIED, as SendMessageTimeout refuses it;
+/// the window gets nothing.
+#[test]
+fn posting_a_pointer_to_another_process_is_refused_as_windows_refuses_it() {
+    let _drive = crate::win32::crt::TestDir::drive("sysparams-sync_only");
+    let (mut sender, mut child, seen) = round_1522();
+    let pw = u64::from(hwnd_of(&child, "pw"));
+    let names = ["WM_SETTINGCHANGE", "WM_DEVMODECHANGE", "WM_SETTEXT", "EM_REPLACESEL", "LB_ADDSTRING", "WM_HELP", "WM_NOTIFY", "WM_GETMINMAXINFO", "WM_SIZING", "WM_MOVING", "WM_COPYDATA"];
+    for (wide, side) in [(true, "W"), (false, "A")] {
+        for name in names {
+            for (how, function) in [("post", "PostMessage"), ("notify", "SendNotifyMessage")] {
+                let line = block_1522(&format!("== {how} {side} {name}"))[0];
+                let message = u64::from(message_1522(name));
+                sender.ctx.shared.borrow_mut().last_error = 0;
+                let call = format!("{function}{side}");
+                let r = sender.api(Box::leak(call.into_boxed_str()), &[pw, message, 0x15, u64::from(if wide { TEXT_W } else { TEXT_A })]);
+                let err = sender.ctx.shared.borrow().last_error;
+                assert_eq!((r.to_string(), err.to_string()), (word(line, "r").to_string(), word(line, "err").to_string()), "{how} {side} {name}");
+            }
+        }
+    }
+    for (how, function) in [("post", "PostMessageW"), ("notify", "SendNotifyMessageW")] {
+        let line = block_1522(&format!("== {how} W WM_SETTINGCHANGE lp=0"))[0];
+        sender.ctx.shared.borrow_mut().last_error = 0;
+        let r = sender.api(function, &[pw, 0x1A, 0, 0]);
+        assert_eq!((r, sender.ctx.shared.borrow().last_error), (0, 1159), "{line}");
+    }
+    // SendMessageTimeout of WM_NOTIFY: refused before anything is sent.
+    for side in ["W", "A"] {
+        let line = block_1522(&format!("== send {side} to pw WM_NOTIFY"))[0];
+        sender.ctx.shared.borrow_mut().last_error = 0;
+        let function = if side == "W" { "SendMessageTimeoutW" } else { "SendMessageTimeoutA" };
+        let r = sender.api(function, &[pw, 0x4E, 0x15, u64::from(BLOCK), 0, 3000, u64::from(DATA)]);
+        assert_eq!((r.to_string(), sender.ctx.shared.borrow().last_error.to_string()), (word(line, "r").to_string(), word(line, "err").to_string()));
+    }
+    child.looks(1);
+    assert!(seen.borrow().is_empty(), "nothing arrived: {:?}", seen.borrow());
+    end(sender, child);
+}
+
+/// #1522: a program's own broadcast of WM_SETTINGCHANGE "Environment", as
+/// installers send it after changing PATH: SendNotifyMessage (W or A)
+/// takes it and every window of the other process gets the text, the
+/// Unicode and the ANSI one alike; PostMessage refuses it.
+#[test]
+fn a_programs_environment_broadcast_reaches_the_other_process_with_its_text() {
+    let _drive = crate::win32::crt::TestDir::drive("sysparams-environment");
+    let (mut sender, mut child, seen) = round_1522();
+    let wide: Vec<u8> = "Environment".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    sender.write_bytes(BROADCAST_TEXT, &wide).unwrap();
+    sender.write_bytes(BROADCAST_TEXT + 0x100, b"Environment\0").unwrap();
+    let ansi = BROADCAST_TEXT + 0x100;
+    for (function, at) in [("SendNotifyMessageW", BROADCAST_TEXT), ("SendNotifyMessageA", ansi), ("PostMessageW", BROADCAST_TEXT), ("PostMessageA", ansi)] {
+        let lines = block_1522(&format!("== broadcast {function} \"Environment\""));
+        sender.ctx.shared.borrow_mut().last_error = 0;
+        let r = sender.api(function, &[0xFFFF, 0x1A, 0, u64::from(at)]);
+        let err = sender.ctx.shared.borrow().last_error;
+        assert_eq!((r.to_string(), err.to_string()), (word(lines[0], "r").to_string(), word(lines[0], "err").to_string()), "{function}");
+        child.looks(1);
+        let mut got: Vec<(String, Option<String>)> = std::mem::take(&mut *seen.borrow_mut()).into_iter().filter(|s| s.0 != "own").map(|s| (s.0, s.2)).collect();
+        let mut want: Vec<(String, Option<String>)> = lines
+            .iter()
+            .filter(|l| l.contains(" got ") && !l.trim_start().starts_with("own"))
+            .map(|l| (l.split_whitespace().next().unwrap().to_string(), Some(quoted(l))))
+            .collect();
+        got.sort();
+        want.sort();
+        assert_eq!(got, want, "{function}");
+    }
+    end(sender, child);
+}
+
+/// NONCLIENTMETRICSW from `metrics`'s numbers: (border, scroll w, h,
+/// caption w, h, small caption w, h, menu w, h, padded).
+fn ncm_numbers(bytes: &[u8]) -> Vec<i32> {
+    let at = |i: usize| i32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+    vec![at(4), at(8), at(12), at(16), at(20), at(116), at(120), at(216), at(220), at(500)]
+}
+
+fn ncm_line(line: &str) -> Vec<i32> {
+    let numbers: Vec<i32> = line
+        .split(|c: char| !(c.is_ascii_digit() || c == '-'))
+        .filter(|w| !w.is_empty() && *w != "-")
+        .map(|w| w.parse().unwrap())
+        .collect();
+    // "r=1 cb=504 border=.. scroll=a x b caption=a x b sm=a x b menu=a x b padded=.."
+    numbers[2..].to_vec()
+}
+
+/// #1523: SPI_SETNONCLIENTMETRICS keeps what SPI_GETNONCLIENTMETRICS
+/// answers, held as Windows held each size; the caller's structure stays
+/// as it was; cbSize must be 504 or 500 (iPaddedBorderWidth 0 then), any
+/// uiParam; no structure or another size is FALSE, the last error left
+/// alone. Every block of the round from the runner's own metrics, which
+/// are OTW's.
+#[test]
+fn the_nonclient_metrics_set_are_the_ones_got_as_windows_holds_them() {
+    let _drive = crate::win32::crt::TestDir::drive("sysparams-ncm");
+    let (mut probe, other, _seen) = two_processes();
+    let get = |probe: &mut Program, size: u32| -> Vec<u8> {
+        let mut buffer = vec![0xCCu8; 504];
+        buffer[..4].copy_from_slice(&size.to_le_bytes());
+        probe.write_bytes(DATA + 0x1000, &buffer).unwrap();
+        assert_eq!(probe.api("SystemParametersInfoW", &[0x29, u64::from(size), u64::from(DATA + 0x1000), 0]), 1);
+        probe.read_bytes(DATA + 0x1000, 504).unwrap()
+    };
+    let original = get(&mut probe, 504);
+    let now = block_1522("  == ncm now r=1 cb=504 border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4");
+    assert!(now.len() >= 5);
+    assert_eq!(ncm_numbers(&original), [1, 17, 17, 36, 22, 22, 22, 19, 19, 4], "the runner's, which are OTW's");
+    let put = |bytes: &mut Vec<u8>, at: usize, value: i32| bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    let sizes = [4usize, 8, 12, 16, 20, 116, 120, 216, 220, 500];
+    let cases: Vec<(&str, Box<dyn Fn(&mut Vec<u8>)>, u32, bool)> = vec![
+        (
+            "changed",
+            Box::new(move |m: &mut Vec<u8>| {
+                for (at, value) in sizes.iter().zip([3, 20, 21, 30, 25, 18, 19, 20, 21, 2]) {
+                    put(m, *at, value);
+                }
+                put(m, 24, -15);
+                let face: Vec<u8> = "Arial".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                m[408 + 28..408 + 28 + face.len()].copy_from_slice(&face);
+            }),
+            504,
+            false,
+        ),
+        ("cb500", Box::new(move |m: &mut Vec<u8>| { put(m, 8, 22); put(m, 0, 500); }), 500, false),
+        ("ui0", Box::new(move |m: &mut Vec<u8>| put(m, 8, 23)), 0, false),
+        ("cb0", Box::new(move |m: &mut Vec<u8>| { put(m, 8, 24); put(m, 0, 0); }), 504, false),
+        ("cb520", Box::new(move |m: &mut Vec<u8>| { put(m, 8, 25); put(m, 0, 520); m.resize(520, 0); }), 520, false),
+        ("ui500", Box::new(move |m: &mut Vec<u8>| put(m, 8, 26)), 500, false),
+        ("null", Box::new(|_: &mut Vec<u8>| {}), 504, true),
+        ("zeros", Box::new(move |m: &mut Vec<u8>| sizes.iter().for_each(|&at| put(m, at, 0))), 504, false),
+        ("negative", Box::new(move |m: &mut Vec<u8>| sizes.iter().for_each(|&at| put(m, at, -5))), 504, false),
+        (
+            "large",
+            Box::new(move |m: &mut Vec<u8>| {
+                for (at, value) in sizes.iter().zip([60, 300, 300, 300, 300, 300, 300, 300, 300, 60]) {
+                    put(m, *at, value);
+                }
+            }),
+            504,
+            false,
+        ),
+    ];
+    for (tag, change, ui, null) in cases {
+        // (From the runner's own, as the probe set them back each time.)
+        probe.write_bytes(DATA, &original).unwrap();
+        assert_eq!(probe.api("SystemParametersInfoW", &[0x2A, 504, u64::from(DATA), 0]), 1);
+        let mut m = original.clone();
+        change(&mut m);
+        probe.write_bytes(DATA, &m).unwrap();
+        let heading = ORACLE_1522.lines().find(|l| l.starts_with(&format!("== ncm {tag} "))).unwrap();
+        let lines = block_1522(heading);
+        probe.ctx.shared.borrow_mut().last_error = 0;
+        let r = probe.api("SystemParametersInfoW", &[0x2A, u64::from(ui), if null { 0 } else { u64::from(DATA) }, 0]);
+        assert_eq!((r.to_string(), probe.ctx.shared.borrow().last_error.to_string()), (word(heading, "r").to_string(), word(heading, "err").to_string()), "{tag}");
+        assert_eq!(probe.read_bytes(DATA, m.len()).unwrap(), m, "{tag}: the caller's structure as it was");
+        let got = get(&mut probe, 504);
+        assert_eq!(ncm_numbers(&got), ncm_line(lines[0]), "{tag}");
+        // The fonts' heights and faces.
+        for (n, line) in lines[1..6].iter().enumerate() {
+            let at = [24, 124, 224, 316, 408][n];
+            let height = i32::from_le_bytes(got[at..at + 4].try_into().unwrap());
+            let face: Vec<u16> = got[at + 28..at + 92].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            assert_eq!(format!("font{n} h={height} w=400 \"{}\"", String::from_utf16_lossy(&face)), line.trim(), "{tag}");
+        }
+    }
+    // The A function: 344 bytes, or 340 without iPaddedBorderWidth.
+    for (tag, size, scroll) in [("A", 344u32, 27), ("A340", 340, 28)] {
+        probe.write_bytes(DATA, &original).unwrap();
+        probe.api("SystemParametersInfoW", &[0x2A, 504, u64::from(DATA), 0]);
+        let mut a = vec![0u8; 344];
+        probe.write_u32(DATA + 0x800, 344).unwrap();
+        assert_eq!(probe.api("SystemParametersInfoA", &[0x29, 344, u64::from(DATA + 0x800), 0]), 1);
+        a.copy_from_slice(&probe.read_bytes(DATA + 0x800, 344).unwrap());
+        a[0..4].copy_from_slice(&size.to_le_bytes());
+        a[8..12].copy_from_slice(&(scroll as i32).to_le_bytes());
+        if tag == "A" {
+            a[280 + 28..280 + 34].copy_from_slice(b"Arial\0");
+        }
+        probe.write_bytes(DATA + 0x800, &a).unwrap();
+        let heading = ORACLE_1522.lines().find(|l| l.starts_with(&format!("== ncm {tag} "))).unwrap();
+        let lines = block_1522(heading);
+        assert_eq!(probe.api("SystemParametersInfoA", &[0x2A, u64::from(size), u64::from(DATA + 0x800), 0]).to_string(), word(heading, "r"));
+        let got = get(&mut probe, 504);
+        assert_eq!(ncm_numbers(&got), ncm_line(lines[0]), "{tag}");
+        let face: Vec<u16> = got[408 + 28..408 + 92].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        assert!(lines[5].ends_with(&format!("\"{}\"", String::from_utf16_lossy(&face))), "{tag}");
+    }
+    // A short GET after a SET: 500 bytes, iPaddedBorderWidth not written.
+    let line = ORACLE_1522.lines().find(|l| l.starts_with("== ncm get cb500")).unwrap();
+    let got = get(&mut probe, 500);
+    assert_eq!((u32::from_le_bytes(got[..4].try_into().unwrap()), &got[500..504]), (500, &[0xCC; 4][..]), "{line}");
+    // Put back, the defaults again byte for byte.
+    probe.write_bytes(DATA, &original).unwrap();
+    probe.api("SystemParametersInfoW", &[0x2A, 504, u64::from(DATA), 0]);
+    assert_eq!(get(&mut probe, 504), original, "{}", block_1522("== ncm restored same=1").len());
+    end(probe, other);
+}
+
+/// #1523: SPI_SETWHEELSCROLLLINES keeps uiParam, whatever it is, for
+/// SPI_GETWHEELSCROLLLINES (SPI_GETWHEELSCROLLCHARS stays 3, pvParam is
+/// not looked at), and with both flags tells every window, wParam 0x69,
+/// lParam "".
+#[test]
+fn the_wheel_lines_set_are_the_ones_got_and_told() {
+    let _drive = crate::win32::crt::TestDir::drive("sysparams-wheel");
+    let (mut probe, mut other, seen) = two_processes();
+    let lines_now = |probe: &mut Program, action: u64| {
+        probe.api("SystemParametersInfoW", &[action, 0, u64::from(DATA + 0x10), 0]);
+        probe.read_bytes(DATA + 0x10, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap()
+    };
+    assert!(ORACLE_1522.contains("== wheel now lines=3 chars=3"));
+    assert_eq!((lines_now(&mut probe, 0x68), lines_now(&mut probe, 0x6C)), (3, 3));
+    for line in ORACLE_1522.lines().filter(|l| l.starts_with("== wheel set 0")) {
+        let value = u32::from_str_radix(line.split_whitespace().nth(3).unwrap().trim_start_matches("0x"), 16).unwrap();
+        let r = probe.api("SystemParametersInfoW", &[0x69, u64::from(value), 0, 0]);
+        let lines = u32::from_str_radix(word(line, "lines").trim_start_matches("0x"), 16).unwrap();
+        assert_eq!((r.to_string(), lines_now(&mut probe, 0x68), lines_now(&mut probe, 0x6C).to_string()), (word(line, "r").to_string(), lines, word(line, "chars").to_string()), "{line}");
+    }
+    probe.write_u32(DATA + 0x20, 9).unwrap();
+    assert_eq!(probe.api("SystemParametersInfoW", &[0x69, 6, u64::from(DATA + 0x20), 0]), 1);
+    assert_eq!((lines_now(&mut probe, 0x68), probe.read_bytes(DATA + 0x20, 1).unwrap()[0]), (6, 9), "{}", block_1522("== wheel set 6 with pvParam r=1 err=0 lines=6 pv=9").len());
+    seen.borrow_mut().clear();
+    assert_eq!(probe.spi([0x69, 7, 0, 3]), 1);
+    probe.looks(2);
+    other.looks(1);
+    let told = block_1522("== wheel changed to 7 fWinIni=3");
+    assert!(told.iter().all(|l| l.contains("wp=0x69 lp=\"\"")) && told.len() == 3);
+    assert_eq!(seen.borrow().len(), 4, "every window");
+    assert!(seen.borrow().iter().all(|s| s.1 == 0x69 && s.2.as_deref() == Some("")));
+    assert_eq!(lines_now(&mut probe, 0x68), 7);
+    end(probe, other);
+}
+
+/// #1523: SPI_SETWORKAREA, as Windows Server 2022 did it on a 1024 x 768
+/// screen whose work area was 0 0 1024 728: a rectangle inside the screen
+/// is the work area SPI_GETWORKAREA and GetMonitorInfo answer and a window
+/// maximised afterwards fills; a maximised window stays as it was; the
+/// wrong ones refused, each as Windows refused it; with both flags a
+/// changed work area tells every window (lParam ""), an unchanged one
+/// nobody.
+#[test]
+fn the_work_area_set_is_the_one_got_and_maximised_into() {
+    let _drive = crate::win32::crt::TestDir::drive("sysparams-work_area");
+    let (mut probe, mut other, seen) = two_processes();
+    probe.ctx.shared.borrow_mut().gui.screen = (1024, 768);
+    let rect_at = |probe: &mut Program, at: u32| -> [i32; 4] {
+        let b = probe.read_bytes(at, 16).unwrap();
+        core::array::from_fn(|i| i32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap()))
+    };
+    let put_rect = |probe: &mut Program, at: u32, r: [i32; 4]| probe.write_bytes(at, &r.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    let numbers = |text: &str| -> Vec<i32> { text.split_whitespace().filter_map(|w| w.parse().ok()).collect() };
+    let original = [0, 0, 1024, 728];
+    put_rect(&mut probe, DATA, original);
+    assert_eq!(probe.api("SystemParametersInfoW", &[0x2F, 0, u64::from(DATA), 0]), 1, "the runner's");
+    // A window maximised before.
+    let maxed = hwnd_of(&probe, "W");
+    probe.ctx.shared.borrow_mut().gui.window_mut(maxed).unwrap().style = 0x10CF_0000;
+    probe.api("ShowWindow", &[u64::from(maxed), 3]);
+    let window_rect = |probe: &mut Program, hwnd: u32| {
+        let gui = &probe.ctx.shared.borrow().gui;
+        let w = gui.window(hwnd).unwrap();
+        [w.x, w.y, w.x + w.width, w.y + w.height]
+    };
+    let before = window_rect(&mut probe, maxed);
+    assert_eq!(before, [-8, -8, 1032, 736], "{}", block_1522("== work now 0 0 1024 728 screen 1024 x 768")[0]);
+    for heading in ORACLE_1522.lines().filter(|l| l.starts_with("== work ") && l.contains(" rect ")) {
+        let flags: u64 = word(heading, "fWinIni").parse().unwrap();
+        let rect_text = heading.split(" rect ").nth(1).unwrap();
+        let lines = block_1522(heading);
+        let after = lines.iter().find(|l| l.trim_start().starts_with("after")).unwrap();
+        // (The probe put the runner's back first but for "back" and the
+        // "again" ones.)
+        if !heading.contains(" back ") && !heading.contains("again") {
+            put_rect(&mut probe, DATA, original);
+            probe.api("SystemParametersInfoW", &[0x2F, 0, u64::from(DATA), 0]);
+        }
+        seen.borrow_mut().clear();
+        probe.ctx.shared.borrow_mut().last_error = 0;
+        let pv = if rect_text == "NULL" {
+            0
+        } else {
+            let r = numbers(rect_text);
+            put_rect(&mut probe, DATA + 0x40, [r[0], r[1], r[2], r[3]]);
+            DATA + 0x40
+        };
+        let r = if flags == 3 { probe.spi([0x2F, 0, pv, 3]) } else { probe.api("SystemParametersInfoW", &[0x2F, 0, u64::from(pv), flags]) };
+        let err = probe.ctx.shared.borrow().last_error;
+        assert_eq!((r.to_string(), err.to_string()), (word(after, "r").to_string(), word(after, "err").to_string()), "{heading}");
+        let after_numbers = numbers(after.split("get=1").nth(1).unwrap());
+        probe.api("SystemParametersInfoW", &[0x30, 0, u64::from(DATA + 0x80), 0]);
+        assert_eq!(rect_at(&mut probe, DATA + 0x80).to_vec(), after_numbers[0..4], "{heading}: SPI_GETWORKAREA");
+        probe.write_u32(DATA + 0xC0, 40).unwrap();
+        probe.api("GetMonitorInfoW", &[0x0001_0001, u64::from(DATA + 0xC0)]);
+        assert_eq!(rect_at(&mut probe, DATA + 0xD4).to_vec(), after_numbers[4..8], "{heading}: rcWork");
+        assert_eq!(window_rect(&mut probe, maxed).to_vec(), after_numbers[8..12], "{heading}: the maximised window stays");
+        // Who was told.
+        probe.looks(2);
+        other.looks(1);
+        let told = lines.iter().filter(|l| l.contains("WM_SETTINGCHANGE")).count();
+        assert_eq!(seen.borrow().len(), if told > 0 { 4 } else { 0 }, "{heading}");
+        assert!(seen.borrow().iter().all(|s| s.1 == 0x2F && s.2.as_deref() == Some("")), "{heading}");
+        // A window maximised now fills the work area.
+        if let Some(later) = lines.iter().find(|l| l.contains("maximised after")) {
+            let thread = hwnd_of(&probe, "thread");
+            probe.ctx.shared.borrow_mut().gui.window_mut(thread).unwrap().style = 0x10CF_0000;
+            probe.thread = 2;
+            probe.api("ShowWindow", &[u64::from(thread), 3]);
+            probe.thread = 1;
+            assert_eq!(window_rect(&mut probe, thread).to_vec(), numbers(later.split("after").nth(1).unwrap()), "{heading}");
+        }
+    }
+    end(probe, other);
 }

@@ -116,7 +116,7 @@ pub(super) fn plan_of(ctx: &ApiContext, task: &Task) -> (Layout, [Vec<u16>; 4]) 
     let tallest = {
         let (style, ex_style) = styles(config);
         let (_, t, _, b) = user::nc_insets_for(style, ex_style, false);
-        ctx.shared.borrow().gui.screen.1 - user::TASKBAR_HEIGHT - t - b
+        user::work_area(&ctx.shared.borrow().gui).height() - t - b
     };
     let plan = layout_within(config, shown, &measure, tallest);
     let wrap = |text: &[u16], main: bool, rect: Option<Rect>| -> Vec<u16> {

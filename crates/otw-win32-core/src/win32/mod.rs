@@ -1271,6 +1271,11 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // A posted broadcast: into the other processes' queues too; this
         // process's own windows are left to the call. (The ways of
         // sending one: `user::broadcast`, #871.)
+        // A pointer's message is refused, as Windows refuses it (#1522:
+        // PostMessage of WM_SETTINGCHANGE "Environment").
+        if name.starts_with("PostMessage") && xmsg::sync_only(args[1]) {
+            return fail(xmsg::ERROR_MESSAGE_SYNC_ONLY, 0);
+        }
         // (PostMessageW comes by here again as PostMessageA.)
         if name == "PostMessageA" {
             let _ = xmsg::post(ctx, memory, None, Kind::Posted, wide, [xmsg::BROADCAST, args[1], args[2], args[3]]);
@@ -1284,6 +1289,11 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         None if name.starts_with("SendMessage") => xmsg::waited_for(ctx, memory.current_thread(), hwnd, args[1])?,
         None => return None,
     };
+    // WM_NOTIFY's NMHDR is not copied to another process: refused, as
+    // Windows refuses it (#1522).
+    if args[1] == xmsg::WM_NOTIFY {
+        return fail(xmsg::ERROR_ACCESS_DENIED, 0);
+    }
     match name {
         "PostMessageA" | "PostMessageW" => match xmsg::post(ctx, memory, Some(target), Kind::Posted, wide, message) {
             Ok(()) => Some(ApiOutcome::new(1, count)),

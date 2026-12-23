@@ -326,8 +326,7 @@ pub(super) fn tool_screen_rect(ctx: &ApiContext, tool: &Tool) -> Rect {
 
 /// The work area (the screen above the taskbar).
 pub(super) fn work_area(ctx: &ApiContext) -> Rect {
-    let (w, h) = ctx.shared.borrow().gui.screen;
-    Rect::new(0, 0, w, h - user::TASKBAR_HEIGHT)
+    user::work_area(&ctx.shared.borrow().gui)
 }
 
 /// Where a tip of `size` (its window's) shows for `tool` (Wine's

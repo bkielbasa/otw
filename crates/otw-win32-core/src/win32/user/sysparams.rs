@@ -30,6 +30,9 @@
 //!   procedure has processed the message. If the window was created by a
 //!   different thread, SendNotifyMessage passes the message to the window
 //!   procedure and returns immediately".
+//! - SPI_SETNONCLIENTMETRICS, SPI_SETWHEELSCROLLLINES and SPI_SETWORKAREA
+//!   keep what the GETs then answer (#1523, `KeptParameters`; round r1522
+//!   of the probe, `testdata/spi1522-windows.txt`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -43,6 +46,37 @@ const SPIF_SENDCHANGE: u32 = 2;
 const SPI_SETNONCLIENTMETRICS: u32 = 0x2A;
 const SPI_SETICONMETRICS: u32 = 0x2E;
 const WM_THEMECHANGED: u32 = 0x031A;
+const SPI_SETWORKAREA: u32 = 0x2F;
+const SPI_SETWHEELSCROLLLINES: u32 = 0x69;
+/// ERROR_INVALID_PARAMETER, ERROR_NOACCESS.
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_NOACCESS: u32 = 998;
+
+/// What a program set with SPI_SETNONCLIENTMETRICS, SPI_SETWHEELSCROLLLINES
+/// and SPI_SETWORKAREA (#1523), kept as the other settings are (`gui.ext`);
+/// None: what OTW has by itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeptParameters {
+    /// NONCLIENTMETRICSA, 344 bytes (iPaddedBorderWidth last), its cbSize
+    /// left as it came.
+    pub nonclient: Option<Vec<u8>>,
+    pub wheel_lines: Option<u32>,
+    pub work_area: Option<Rect>,
+}
+
+/// The work area: the screen above the taskbar, or what a program set.
+pub fn work_area(gui: &GuiState) -> Rect {
+    gui.ext.find::<KeptParameters>().and_then(|kept| kept.work_area).unwrap_or_else(|| {
+        let (sw, sh) = gui.screen;
+        Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT)
+    })
+}
+
+/// SPI_GETWHEELSCROLLLINES: three a notch, as Windows has them, or what a
+/// program set (WHEEL_PAGESCROLL, u32::MAX: a page).
+pub fn wheel_scroll_lines(gui: &GuiState) -> u32 {
+    gui.ext.find::<KeptParameters>().and_then(|kept| kept.wheel_lines).unwrap_or(3)
+}
 
 /// Whether a SET with `flags` (fWinIni) tells the windows: SPIF_SENDCHANGE
 /// with SPIF_UPDATEINIFILE.
@@ -63,11 +97,13 @@ pub fn setting_section(action: u32) -> &'static str {
 /// SPI_SETDESKWALLPAPER, SPI_ICONHORIZONTALSPACING and
 /// SPI_ICONVERTICALSPACING (without pvParam: with it they read),
 /// SPI_SETICONTITLEWRAP, SPI_SETICONTITLELOGFONT, SPI_SETDRAGFULLWINDOWS,
-/// SPI_SETNONCLIENTMETRICS, SPI_SETICONMETRICS and the hover ones.
+/// SPI_SETNONCLIENTMETRICS, SPI_SETICONMETRICS, the hover ones and
+/// SPI_SETWHEELSCROLLLINES. (SPI_SETWORKAREA tells for itself: only a
+/// changed work area tells.)
 pub fn spi_kept_set(action: u32, data: u32) -> bool {
     match action {
         0x0D | 0x18 => data == 0,
-        0x14 | 0x1A | 0x22 | 0x25 | SPI_SETNONCLIENTMETRICS | SPI_SETICONMETRICS | 0x63 | 0x65 | 0x67 => true,
+        0x14 | 0x1A | 0x22 | 0x25 | SPI_SETNONCLIENTMETRICS | SPI_SETICONMETRICS | 0x63 | 0x65 | 0x67 | SPI_SETWHEELSCROLLLINES => true,
         _ => false,
     }
 }
@@ -149,36 +185,24 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
     }
     match args[0] {
         0x30 => {
-            let (sw, sh) = ctx.shared.borrow().gui.screen;
-            let _ = write_rect(memory, args[2], Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT));
+            let work = work_area(&ctx.shared.borrow().gui);
+            let _ = write_rect(memory, args[2], work);
         }
         // SPI_GETNONCLIENTMETRICS: the frame's sizes as the system
         // metrics say them, with Windows 10's fonts: Segoe UI 9
         // (#883, #896: border 1, scroll 17 x 17, caption buttons
         // 36 x 22, a tool window's 22 x 22, the menu bar's 19 x
         // 19, padded border 4 in Vista's longer structure).
+        // (Or what SPI_SETNONCLIENTMETRICS kept, #1523.)
         0x29 => {
-            let mut metrics = Vec::with_capacity(344);
-            metrics.extend_from_slice(&340u32.to_le_bytes());
-            for value in [1, SCROLL_SIZE, SCROLL_SIZE, CAPTION_BUTTON.0, CAPTION_BUTTON.1] {
-                metrics.extend_from_slice(&value.to_le_bytes());
-            }
-            metrics.extend(system_logfont());
-            for value in [SMALL_CAPTION_BUTTON.0, SMALL_CAPTION_BUTTON.1] {
-                metrics.extend_from_slice(&value.to_le_bytes());
-            }
-            metrics.extend(system_logfont());
-            for value in [MENU_BUTTON, MENU_BUTTON] {
-                metrics.extend_from_slice(&value.to_le_bytes());
-            }
-            for _ in 0..3 {
-                metrics.extend(system_logfont());
-            }
+            let mut metrics = nonclient_metrics(&ctx.shared.borrow().gui);
+            let padded = metrics.split_off(340);
+            metrics[..4].copy_from_slice(&340u32.to_le_bytes());
             if args[2] != 0 {
                 let size = memory.read_u32(args[2]).unwrap_or(340);
                 if size >= 344 {
                     metrics[..4].copy_from_slice(&size.to_le_bytes());
-                    metrics.extend_from_slice(&PADDED_BORDER.to_le_bytes());
+                    metrics.extend_from_slice(&padded);
                 }
                 let _ = memory.write_bytes(args[2], &metrics);
             }
@@ -198,18 +222,20 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
             }
         }
         0x25 => ctx.shared.borrow_mut().gui.drag_outline = args[1] == 0,
-        0x2A => {
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], 0);
-            }
-        }
-        // SPI_GETWHEELSCROLLLINES, SPI_GETWHEELSCROLLCHARS: three a
-        // notch, as Windows has them (0 would mean no scrolling).
+        SPI_SETNONCLIENTMETRICS => return set_nonclient_metrics(ctx, memory, args[2]),
+        SPI_SETWORKAREA => return set_work_area(ctx, memory, args[2], args[3]),
+        // SPI_GETWHEELSCROLLLINES: three a notch, as Windows has them (0
+        // would mean no scrolling), or what was set;
+        // SPI_GETWHEELSCROLLCHARS: three.
         SPI_GETWHEELSCROLLLINES | SPI_GETWHEELSCROLLCHARS => {
             if args[2] != 0 {
-                let _ = memory.write_u32(args[2], 3);
+                let lines = if args[0] == SPI_GETWHEELSCROLLLINES { wheel_scroll_lines(&ctx.shared.borrow().gui) } else { 3 };
+                let _ = memory.write_u32(args[2], lines);
             }
         }
+        // SPI_SETWHEELSCROLLLINES: uiParam, whatever it is (0, 1000,
+        // WHEEL_PAGESCROLL), pvParam not looked at.
+        SPI_SETWHEELSCROLLLINES => ctx.shared.borrow_mut().gui.ext.get_mut::<KeptParameters>().wheel_lines = Some(args[1]),
         SPI_SETDESKWALLPAPER => return set_desk_wallpaper(ctx, memory, args[2], args[3]),
         SPI_GETDESKWALLPAPER => {
             if args[2] == 0 || args[1] == 0 {
@@ -228,6 +254,112 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
                 let _ = memory.write_u32(args[2], 0);
             }
         }
+    }
+    1
+}
+
+/// NONCLIENTMETRICSA as SPI_GETNONCLIENTMETRICS reports it, 344 bytes
+/// (iPaddedBorderWidth last): what SPI_SETNONCLIENTMETRICS kept, else the
+/// frame's sizes as the system metrics say them, with Windows 10's fonts:
+/// Segoe UI 9 (#883, #896: border 1, scroll 17 x 17, caption buttons 36 x
+/// 22, a tool window's 22 x 22, the menu bar's 19 x 19, padded border 4).
+pub fn nonclient_metrics(gui: &GuiState) -> Vec<u8> {
+    if let Some(kept) = gui.ext.find::<KeptParameters>().and_then(|kept| kept.nonclient.clone()) {
+        return kept;
+    }
+    let mut metrics = Vec::with_capacity(344);
+    metrics.extend_from_slice(&344u32.to_le_bytes());
+    for value in [1, SCROLL_SIZE, SCROLL_SIZE, CAPTION_BUTTON.0, CAPTION_BUTTON.1] {
+        metrics.extend_from_slice(&value.to_le_bytes());
+    }
+    metrics.extend(system_logfont());
+    for value in [SMALL_CAPTION_BUTTON.0, SMALL_CAPTION_BUTTON.1] {
+        metrics.extend_from_slice(&value.to_le_bytes());
+    }
+    metrics.extend(system_logfont());
+    for value in [MENU_BUTTON, MENU_BUTTON] {
+        metrics.extend_from_slice(&value.to_le_bytes());
+    }
+    for _ in 0..3 {
+        metrics.extend(system_logfont());
+    }
+    metrics.extend_from_slice(&PADDED_BORDER.to_le_bytes());
+    metrics
+}
+
+/// The sizes in a NONCLIENTMETRICSA (`ansi`, 344 bytes) held as Windows
+/// holds what SPI_SETNONCLIENTMETRICS is given, as measured with Segoe UI
+/// 9 in every font (spi1226.c round r1522, Server 2022 and 2025): the
+/// border 1 to 50; the scroll bars, the small caption's and the menu's
+/// widths at least 8; the caption 17 to 256 high, its buttons 33/20 as
+/// wide as high whatever width was given (22 high: 36; 25: 41; 256: 422);
+/// the small caption and the menu at least 17 high; the padded border at
+/// least 0. (A negative size is held as 0 is.)
+pub fn held_nonclient_sizes(ansi: &mut [u8]) {
+    let mut put = |at: usize, held: &dyn Fn(i32) -> i32| {
+        let value = i32::from_le_bytes([ansi[at], ansi[at + 1], ansi[at + 2], ansi[at + 3]]);
+        ansi[at..at + 4].copy_from_slice(&held(value).to_le_bytes());
+    };
+    put(4, &|v| v.clamp(1, 50));
+    put(8, &|v| v.max(8));
+    put(12, &|v| v.max(8));
+    put(20, &|v| v.clamp(17, 256));
+    put(84, &|v| v.max(8));
+    put(88, &|v| v.max(17));
+    put(152, &|v| v.max(8));
+    put(156, &|v| v.max(17));
+    put(340, &|v| v.max(0));
+    let height = i32::from_le_bytes([ansi[20], ansi[21], ansi[22], ansi[23]]);
+    ansi[16..20].copy_from_slice(&(height * 33 / 20).to_le_bytes());
+}
+
+/// SPI_SETNONCLIENTMETRICS of the NONCLIENTMETRICSA at `data`: kept for
+/// SPI_GETNONCLIENTMETRICS, the caller's structure left as it is. Its
+/// cbSize must be 344 or 340 (without iPaddedBorderWidth, which is 0
+/// then); uiParam is not looked at. FALSE, the last error left alone, for
+/// another size or no structure (Server 2022 and 2025, round r1522).
+fn set_nonclient_metrics(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32) -> u32 {
+    let size = if data == 0 { 0 } else { memory.read_u32(data).unwrap_or(0) };
+    if size != 340 && size != 344 {
+        return 0;
+    }
+    let Some(mut ansi) = memory.read_bytes(data, size as usize) else { return 0 };
+    ansi.resize(344, 0);
+    ansi[..4].copy_from_slice(&344u32.to_le_bytes());
+    held_nonclient_sizes(&mut ansi);
+    ctx.shared.borrow_mut().gui.ext.get_mut::<KeptParameters>().nonclient = Some(ansi);
+    1
+}
+
+/// SPI_SETWORKAREA of the RECT at `data`, as measured on Windows Server
+/// 2022 (round r1522): a rectangle inside the screen is the work area
+/// (SPI_GETWORKAREA, GetMonitorInfo's rcWork, where a window maximised
+/// afterwards goes; a window maximised already stays where it is); one
+/// that is empty or reaches past the screen, ERROR_INVALID_PARAMETER; one
+/// whose edges are the wrong way round but would be inside the screen,
+/// FALSE with the last error left alone; none, ERROR_NOACCESS. With
+/// SPIF_UPDATEINIFILE | SPIF_SENDCHANGE a changed work area tells the
+/// windows (lParam ""), an unchanged one nobody. (Server 2025 sent a
+/// second WM_SETTINGCHANGE with lParam NULL after the call, and its shell
+/// put its own work area back: not followed.)
+fn set_work_area(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, flags: u32) -> u32 {
+    let fail = |code: u32| {
+        ctx.shared.borrow_mut().last_error = code;
+        0
+    };
+    let Some(rect) = (data != 0).then(|| read_rect(memory, data)).flatten() else { return fail(ERROR_NOACCESS) };
+    let (sw, sh) = ctx.shared.borrow().gui.screen;
+    let ordered = Rect::new(rect.left.min(rect.right), rect.top.min(rect.bottom), rect.left.max(rect.right), rect.top.max(rect.bottom));
+    if ordered.width() <= 0 || ordered.height() <= 0 || ordered.left < 0 || ordered.top < 0 || ordered.right > sw || ordered.bottom > sh {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    if ordered != rect {
+        return 0;
+    }
+    let changed = work_area(&ctx.shared.borrow().gui) != rect;
+    ctx.shared.borrow_mut().gui.ext.get_mut::<KeptParameters>().work_area = Some(rect);
+    if changed && spi_tells(flags) {
+        tell_setting_change(ctx, memory, &[SPI_SETWORKAREA]);
     }
     1
 }

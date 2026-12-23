@@ -327,7 +327,8 @@ pub fn set_window_pos_framed(
         // nor -8,-8 300 x 200.)
         if new.left <= 0 && new.top <= 0 && new.width() >= sw && new.height() >= sh {
             let frame = frame_width(style, 0);
-            new = Rect::sized(-frame, -frame, sw + 2 * frame, sh - TASKBAR_HEIGHT + 2 * frame);
+            let work = work_area(&ctx.shared.borrow().gui);
+            new = Rect::sized(work.left - frame, work.top - frame, work.width() + 2 * frame, work.height() + 2 * frame);
         }
     }
     let moved = new.left != old.left || new.top != old.top;

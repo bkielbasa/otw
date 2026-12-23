@@ -24,6 +24,8 @@ pub(super) const WM_CREATE: u32 = 0x0001;
 pub(super) const WM_SETTEXT: u32 = 0x000C;
 pub(super) const WM_GETTEXT: u32 = 0x000D;
 const WM_SETTINGCHANGE: u32 = 0x001A;
+/// WM_DEVMODECHANGE: lParam the device's name (#1522).
+const WM_DEVMODECHANGE: u32 = 0x001B;
 pub(super) const WM_NCCREATE: u32 = 0x0081;
 pub(super) const EM_GETLINE: u32 = 0x00C4;
 pub(super) const EM_REPLACESEL: u32 = 0x00C2;
@@ -76,7 +78,7 @@ pub fn convert_message(
     } else if to_wide && msg == WM_MENUCHAR {
         call(memory, menuchar_wparam(wparam, true), lparam)
     } else if lparam >= 0x10000
-        && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | EM_REPLACESEL)
+        && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL)
             || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
     {
         let mut offered = None;
@@ -381,7 +383,7 @@ fn program_text(
     call: impl FnOnce(&mut dyn GuestMemory, u32) -> Option<u32>,
 ) -> Option<u32> {
     if lparam >= 0x10000
-        && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | EM_REPLACESEL) || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
+        && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL) || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
     {
         let mut temps = Temps::default();
         let Some((copy, previous)) = program_copy(ctx, memory, &mut temps, lparam) else {

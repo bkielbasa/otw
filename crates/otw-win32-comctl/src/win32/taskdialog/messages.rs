@@ -113,13 +113,9 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
     let task = task_for(ctx, memory, config, big);
     ctx.shared.borrow_mut().gui.ext.get_mut::<TaskDialogs>().0.insert(dialog, task);
     build(ctx, memory, dialog);
-    let (sw, sh, w, h) = {
-        let shared = ctx.shared.borrow();
-        let (w, h) = shared.gui.window(dialog).map_or((0, 0), |w| (w.width, w.height));
-        (shared.gui.screen.0, shared.gui.screen.1, w, h)
-    };
+    let (w, h) = ctx.shared.borrow().gui.window(dialog).map_or((0, 0), |w| (w.width, w.height));
     let (l, t, _, _) = user::nc_insets_for(style, ex_style, false);
-    let (x, y) = place(Rect::new(0, 0, sw, sh - user::TASKBAR_HEIGHT), over, (w, h), (l, t));
+    let (x, y) = place(user::work_area(&ctx.shared.borrow().gui), over, (w, h), (l, t));
     // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE.
     user::set_window_pos(ctx, memory, dialog, 0, x, y, 0, 0, 0x1 | 0x4 | 0x10);
     set_timer(ctx, memory, dialog);

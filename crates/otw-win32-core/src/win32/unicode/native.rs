@@ -646,10 +646,10 @@ pub(super) fn native(
             // SPI_GETNONCLIENTMETRICS: five LOGFONTs in NONCLIENTMETRICS.
             0x29 => {
                 let size = memory.read_u32(args[2]).unwrap_or(500);
-                let temp = temps.zeroed(ctx, memory, 340);
-                let _ = memory.write_u32(temp, 340);
-                let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x29, 340, temp, 0], caller);
-                let ansi = memory.read_bytes(temp, 340).unwrap_or_else(|| vec![0; 340]);
+                let temp = temps.zeroed(ctx, memory, 344);
+                let _ = memory.write_u32(temp, 344);
+                let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x29, 344, temp, 0], caller);
+                let ansi = memory.read_bytes(temp, 344).unwrap_or_else(|| vec![0; 344]);
                 let mut wide = ansi[..24].to_vec();
                 wide[..4].copy_from_slice(&size.to_le_bytes());
                 wide.extend(logfont_a_to_w(&ansi[24..84]));
@@ -661,11 +661,35 @@ pub(super) fn native(
                 }
                 wide.resize(size.clamp(500, 504) as usize, 0);
                 if wide.len() >= 504 {
-                    // iPaddedBorderWidth (#896).
-                    wide[500..504].copy_from_slice(&crate::win32::user::PADDED_BORDER.to_le_bytes());
+                    // iPaddedBorderWidth (#896), or the one set (#1523).
+                    wide[500..504].copy_from_slice(&ansi[340..344]);
                 }
                 let _ = memory.write_bytes(args[2], &wide);
                 result
+            }
+            // SPI_SETNONCLIENTMETRICS: a NONCLIENTMETRICSW of 504 bytes or
+            // 500 (without iPaddedBorderWidth); FALSE for another size or
+            // none, the last error left alone (#1523).
+            0x2A => {
+                let size = if args[2] == 0 { 0 } else { memory.read_u32(args[2]).unwrap_or(0) };
+                match (size == 500 || size == 504).then(|| memory.read_bytes(args[2], size as usize)).flatten() {
+                    Some(wide) => {
+                        let mut ansi = wide[..24].to_vec();
+                        ansi.extend(logfont_w_to_a(&wide[24..116]));
+                        ansi.extend_from_slice(&wide[116..124]);
+                        ansi.extend(logfont_w_to_a(&wide[124..216]));
+                        ansi.extend_from_slice(&wide[216..224]);
+                        for start in [224, 316, 408] {
+                            ansi.extend(logfont_w_to_a(&wide[start..start + 92]));
+                        }
+                        ansi.extend_from_slice(wide.get(500..504).unwrap_or(&[0; 4]));
+                        ansi[..4].copy_from_slice(&344u32.to_le_bytes());
+                        let temp = temps.zeroed(ctx, memory, 344);
+                        let _ = memory.write_bytes(temp, &ansi);
+                        call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x2A, 344, temp, args[3]], caller)
+                    }
+                    None => 0,
+                }
             }
             // SPI_GETICONTITLELOGFONT
             0x1F => {
@@ -798,7 +822,8 @@ pub(super) fn native(
             let (width, height) = ctx.shared.borrow().gui.screen;
             let size = memory.read_u32(args[1]).unwrap_or(40);
             let mut info = Vec::new();
-            for value in [0, 0, width, height, 0, 0, width, height - crate::win32::user::TASKBAR_HEIGHT, 1] {
+            let work = crate::win32::user::work_area(&ctx.shared.borrow().gui);
+            for value in [0, 0, width, height, work.left, work.top, work.right, work.bottom, 1] {
                 info.extend_from_slice(&(value as u32).to_le_bytes());
             }
             let _ = memory.write_bytes(args[1] + 4, &info);

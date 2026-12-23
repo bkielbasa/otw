@@ -14,9 +14,18 @@
 //! given up on is not delivered if it was not begun (#846).
 //!
 //! Messages that carry a pointer have what it points to copied into the
-//! receiving process (`marshal`): WM_COPYDATA's data, WM_SETTEXT's text;
-//! WM_GETTEXT's buffer is copied back. Others pass their values as they
-//! are, as on Windows.
+//! receiving process (`marshal`): WM_COPYDATA's data, the texts of
+//! WM_SETTEXT, WM_SETTINGCHANGE, WM_DEVMODECHANGE and EM_REPLACESEL (in
+//! the receiving window's form, ANSI or Unicode), the structures of
+//! WM_GETMINMAXINFO, WM_SIZING and WM_MOVING (copied back, as WM_GETTEXT's
+//! buffer is). Others pass their values as they are. As measured on
+//! Windows Server 2022 and 2025 (`scripts/windows-oracle/spi1226.c` round
+//! r1522, testdata/spi1522-windows.txt, #1522): those, and WM_HELP's
+//! HELPINFO, are copied for SendMessage and SendMessageTimeout; PostMessage
+//! and SendNotifyMessage to another process's window refuse them
+//! (ERROR_MESSAGE_SYNC_ONLY, whatever lParam is), but SendNotifyMessage to
+//! HWND_BROADCAST takes WM_SETTINGCHANGE and every window gets the text;
+//! WM_NOTIFY to another process's window is refused (ERROR_ACCESS_DENIED).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -30,6 +39,26 @@ use crate::win32::{kobj, ApiContext};
 
 pub const WM_SETTEXT: u32 = 0x000C;
 pub const WM_GETTEXT: u32 = 0x000D;
+/// WM_SETTINGCHANGE (WM_WININICHANGE): lParam a section's name.
+pub const WM_SETTINGCHANGE: u32 = 0x001A;
+/// WM_DEVMODECHANGE: lParam a device's name.
+pub const WM_DEVMODECHANGE: u32 = 0x001B;
+/// WM_GETMINMAXINFO: lParam a MINMAXINFO (five POINTs, 40 bytes).
+pub const WM_GETMINMAXINFO: u32 = 0x0024;
+/// WM_NOTIFY: lParam an NMHDR, which Windows does not copy.
+pub const WM_NOTIFY: u32 = 0x004E;
+/// WM_HELP: lParam a HELPINFO.
+pub const WM_HELP: u32 = 0x0053;
+/// EM_REPLACESEL: lParam the text.
+pub const EM_REPLACESEL: u32 = 0x00C2;
+/// LB_ADDSTRING: lParam the text (or, for an owner-drawn list without
+/// LBS_HASSTRINGS, the item's data).
+pub const LB_ADDSTRING: u32 = 0x0180;
+/// WM_SIZING and WM_MOVING: lParam a RECT.
+pub const WM_SIZING: u32 = 0x0214;
+pub const WM_MOVING: u32 = 0x0216;
+/// ERROR_ACCESS_DENIED.
+pub const ERROR_ACCESS_DENIED: u32 = 5;
 pub const WM_COPYDATA: u32 = 0x004A;
 pub const WM_RENDERFORMAT: u32 = 0x0305;
 /// HWND_BROADCAST.
@@ -141,8 +170,13 @@ pub fn marshal(message: u32, wparam: u32, lparam: u32, wide: bool, x64: bool, re
             }
             Some(out)
         }
-        // The text, with its terminating zero.
-        WM_SETTEXT => {
+        // The text, with its terminating zero: WM_SETTINGCHANGE's section
+        // ("Environment", "intl", "Policy", ...) and WM_DEVMODECHANGE's
+        // device name too (#1522); the receiving window gets it in its own
+        // form, ANSI or Unicode (`unicode::convert_message`).
+        // (A value below 64 KiB is no pointer: it goes as it is.)
+        WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL if lparam < 0x10000 => None,
+        WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL => {
             let unit = if wide { 2 } else { 1 };
             let mut out = Vec::new();
             let mut at = lparam;
@@ -158,6 +192,10 @@ pub fn marshal(message: u32, wparam: u32, lparam: u32, wide: bool, x64: bool, re
         }
         // A buffer of `wparam` characters for the answer.
         WM_GETTEXT => Some(vec![0; (wparam.min(1 << 20) * if wide { 2 } else { 1 }) as usize]),
+        // MINMAXINFO and RECT, the same in either kind of process; what
+        // the receiver leaves in them comes back (`copied_back`).
+        WM_GETMINMAXINFO => read(lparam, 40),
+        WM_SIZING | WM_MOVING => read(lparam, 16),
         _ => None,
     }
 }
@@ -198,7 +236,18 @@ pub fn unmarshal(message: u32, data: &[u8], at: u32, x64: bool) -> (Vec<u8>, u32
 
 /// Whether the sender gets the receiver's buffer back.
 pub fn copied_back(message: u32) -> bool {
-    message == WM_GETTEXT
+    matches!(message, WM_GETTEXT | WM_GETMINMAXINFO | WM_SIZING | WM_MOVING)
+}
+
+/// Whether PostMessage (and SendNotifyMessage to one window) of `message`
+/// to another process is refused with ERROR_MESSAGE_SYNC_ONLY, whatever
+/// its lParam (WM_SETTINGCHANGE with lParam 0 too), as measured on
+/// Windows (#1522): the messages whose lParam points at something.
+pub fn sync_only(message: u32) -> bool {
+    matches!(
+        message,
+        WM_SETTEXT | WM_GETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | WM_GETMINMAXINFO | WM_COPYDATA | WM_HELP | EM_REPLACESEL | LB_ADDSTRING | WM_SIZING | WM_MOVING
+    )
 }
 
 /// Put a message in `target`'s inbox and wake its threads waiting for
@@ -315,10 +364,17 @@ pub fn take(ctx: &ApiContext) -> bool {
                 for (index, hwnd) in targets.into_iter().enumerate() {
                     // Only the first copy of a waited-for message answers.
                     let answers = message.kind != Kind::Notify && index == 0;
-                    shared.gui.remote.insert(
-                        message.id,
-                        Incoming { from: message.from, thread: message.thread, data: message.data.clone(), answers },
-                    );
+                    // (Each copy of a broadcast its own key: delivering one
+                    // takes its copy of the data with it, #1522.)
+                    let key = if index == 0 {
+                        message.id
+                    } else {
+                        kobj::with(|k| {
+                            k.next_message += 1;
+                            k.next_message
+                        })
+                    };
+                    shared.gui.remote.insert(key, Incoming { from: message.from, thread: message.thread, data: message.data.clone(), answers });
                     shared.gui.next_sent += 1;
                     let id = shared.gui.next_sent;
                     shared.gui.sent.push(crate::win32::SentMessage {
@@ -335,7 +391,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                         result: None,
                         whole: (whole.0, whole.1, 0),
                         since: now,
-                        remote: message.id,
+                        remote: key,
                         // (A marker: InSendMessageEx says ISMEX_CALLBACK.)
                         callback: (message.kind == Kind::Callback).then_some((0, 0)),
                         destroys: false,
@@ -755,8 +811,14 @@ pub fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Option<u32>,
             marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize))
         }
     };
-    // A pointer means nothing in another process's queue.
-    if kind == Kind::Posted && matches!(message, WM_COPYDATA | WM_SETTEXT | WM_GETTEXT) {
+    // An NMHDR is not copied: refused (#1522).
+    if target.is_some() && message == WM_NOTIFY && kind != Kind::Activate {
+        return Err(ERROR_ACCESS_DENIED);
+    }
+    // A pointer means nothing in another process's queue; nor is it
+    // copied for SendNotifyMessage to one window, though it is for one
+    // to HWND_BROADCAST (#1522).
+    if sync_only(message) && (kind == Kind::Posted || (kind == Kind::Notify && target.is_some())) {
         return Err(ERROR_MESSAGE_SYNC_ONLY);
     }
     let mut targets: Vec<u32> = match target {
@@ -883,6 +945,27 @@ mod tests {
         assert_eq!(marshal(WM_SETTEXT, 0, 0x1000, false, false, &mut memory_reader(&memory)).unwrap(), b"hi\0");
         put(&mut memory, 0x3000, &[b'h', 0, b'i', 0, 0, 0, b'x', 0]);
         assert_eq!(marshal(WM_SETTEXT, 0, 0x3000, true, false, &mut memory_reader(&memory)).unwrap(), [b'h', 0, b'i', 0, 0, 0]);
+    }
+
+    /// #1522: WM_SETTINGCHANGE's section and WM_DEVMODECHANGE's device
+    /// name are texts copied as WM_SETTEXT's is, ANSI or Unicode as the
+    /// sender gave them, and laid out in the receiver as they are; a value
+    /// below 64 KiB is no pointer.
+    #[test]
+    fn a_setting_change_carries_its_section_and_a_devmode_change_its_device() {
+        let mut memory = std::collections::HashMap::new();
+        let wide: Vec<u8> = "Environment\0junk".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        put(&mut memory, 0x1_0000, &wide);
+        put(&mut memory, 0x2_0000, b"Env\xe9\0junk");
+        for message in [WM_SETTINGCHANGE, WM_DEVMODECHANGE] {
+            let data = marshal(message, 0, 0x1_0000, true, true, &mut memory_reader(&memory)).unwrap();
+            assert_eq!(data, wide[..24], "{message:#x}: the Unicode text and its end");
+            assert_eq!(unmarshal(message, &data, 0x9000, false), (data.clone(), 0x9000));
+            assert_eq!(marshal(message, 0, 0x2_0000, false, false, &mut memory_reader(&memory)).unwrap(), b"Env\xe9\0");
+            assert_eq!(marshal(message, 0x2F, 0x1234, true, false, &mut memory_reader(&memory)), None);
+            assert_eq!(marshal(message, 0x2F, 0, true, false, &mut memory_reader(&memory)), None);
+            assert!(!copied_back(message));
+        }
     }
 
     #[test]

@@ -1,0 +1,401 @@
+# spi1226.c round r1522 (#1522, #1523), Windows Server 2022, the 64-bit build, windows-oracle run 51253808235.
+# The system's own WM_GETMINMAXINFO to the windows (wParam 0) and the sender's addresses taken out.
+child started=1 ready=0 acp=1252
+== send W to pw WM_SETTINGCHANGE
+  pw got WM_SETTINGCHANGE wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00000000 00000000]
+== send W to pw WM_DEVMODECHANGE
+  pw got WM_DEVMODECHANGE wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00000000 00000000]
+== send W to pw WM_SETTEXT
+  pw got WM_SETTEXT wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00000000 00000000]
+== send W to pw EM_REPLACESEL
+  pw got EM_REPLACESEL wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00000000 00000000]
+== send W to pw LB_ADDSTRING
+  pw got LB_ADDSTRING wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00000000 00000000]
+== send W to pw WM_HELP
+  pw got WM_HELP wp=0x15 lp=[00000028 11110001 11110002 00000000 11110004 11110005 11110006 11110007]  send=0x1
+  r=1 res=0x77 err=0 after=[00000028 11110001]
+== send W to pw WM_NOTIFY
+  r=0 res=0 err=5 after=[11110000 11110001]
+== send W to pw WM_GETMINMAXINFO
+  pw got WM_GETMINMAXINFO wp=0x15 lp=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send W to pw WM_SIZING
+  pw got WM_SIZING wp=0x15 lp=[11110000 11110001 11110002 11110003 35b84580 00007ff6 27480270 00007ff8]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send W to pw WM_MOVING
+  pw got WM_MOVING wp=0x15 lp=[11110000 11110001 11110002 11110003 35b84580 00007ff6 27480270 00007ff8]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send W to pw WM_COPYDATA
+  pw got WM_COPYDATA wp=0x15 lp=[00001522 00000000 00000006 00000000 9dafe6f0 00000027 35b84580 00007ff6] hello send=0x1
+  r=1 res=0x77 err=0 after=[00001522 00000000]
+== send W to pa WM_SETTINGCHANGE
+  pa got WM_SETTINGCHANGE wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send W to pa WM_DEVMODECHANGE
+  pa got WM_DEVMODECHANGE wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send W to pa WM_SETTEXT
+  pa got WM_SETTEXT wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send W to pa EM_REPLACESEL
+  pa got EM_REPLACESEL wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send W to pa LB_ADDSTRING
+  pa got LB_ADDSTRING wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send W to pa WM_HELP
+  pa got WM_HELP wp=0x15 lp=[00000028 11110001 11110002 00000000 11110004 11110005 11110006 11110007]  send=0x1
+  r=1 res=0x77 err=0 after=[00000028 11110001]
+== send W to pa WM_NOTIFY
+  r=0 res=0 err=5 after=[11110000 11110001]
+== send W to pa WM_GETMINMAXINFO
+  pa got WM_GETMINMAXINFO wp=0x15 lp=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send W to pa WM_SIZING
+  pa got WM_SIZING wp=0x15 lp=[11110000 11110001 11110002 11110003 35b845d0 00007ff6 27480270 00007ff8]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send W to pa WM_MOVING
+  pa got WM_MOVING wp=0x15 lp=[11110000 11110001 11110002 11110003 35b845d0 00007ff6 27480270 00007ff8]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send W to pa WM_COPYDATA
+  pa got WM_COPYDATA wp=0x15 lp=[00001522 00000000 00000006 00000000 9dafe6f0 00000027 35b845d0 00007ff6] hello send=0x1
+  r=1 res=0x77 err=0 after=[00001522 00000000]
+== send A to pw WM_SETTINGCHANGE
+  pw got WM_SETTINGCHANGE wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pw WM_DEVMODECHANGE
+  pw got WM_DEVMODECHANGE wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pw WM_SETTEXT
+  pw got WM_SETTEXT wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pw EM_REPLACESEL
+  pw got EM_REPLACESEL wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pw LB_ADDSTRING
+  pw got LB_ADDSTRING wp=0x15 lp="Env\u00e9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pw WM_HELP
+  pw got WM_HELP wp=0x15 lp=[00000028 11110001 11110002 00000000 11110004 11110005 11110006 11110007]  send=0x1
+  r=1 res=0x77 err=0 after=[00000028 11110001]
+== send A to pw WM_NOTIFY
+  r=0 res=0 err=5 after=[11110000 11110001]
+== send A to pw WM_GETMINMAXINFO
+  pw got WM_GETMINMAXINFO wp=0x15 lp=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send A to pw WM_SIZING
+  pw got WM_SIZING wp=0x15 lp=[11110000 11110001 11110002 11110003 35b84580 00007ff6 27480270 00007ff8]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send A to pw WM_MOVING
+  pw got WM_MOVING wp=0x15 lp=[11110000 11110001 11110002 11110003 35b84580 00007ff6 27480270 00007ff8]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send A to pw WM_COPYDATA
+  pw got WM_COPYDATA wp=0x15 lp=[00001522 00000000 00000006 00000000 9dafe6f0 00000027 35b84580 00007ff6] hello send=0x1
+  r=1 res=0x77 err=0 after=[00001522 00000000]
+== send A to pa WM_SETTINGCHANGE
+  pa got WM_SETTINGCHANGE wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pa WM_DEVMODECHANGE
+  pa got WM_DEVMODECHANGE wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pa WM_SETTEXT
+  pa got WM_SETTEXT wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pa EM_REPLACESEL
+  pa got EM_REPLACESEL wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pa LB_ADDSTRING
+  pa got LB_ADDSTRING wp=0x15 lp="Env\xe9 1522" send=0x1
+  r=1 res=0 err=0 after=[00001522 00000000]
+== send A to pa WM_HELP
+  pa got WM_HELP wp=0x15 lp=[00000028 11110001 11110002 00000000 11110004 11110005 11110006 11110007]  send=0x1
+  r=1 res=0x77 err=0 after=[00000028 11110001]
+== send A to pa WM_NOTIFY
+  r=0 res=0 err=5 after=[11110000 11110001]
+== send A to pa WM_GETMINMAXINFO
+  pa got WM_GETMINMAXINFO wp=0x15 lp=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send A to pa WM_SIZING
+  pa got WM_SIZING wp=0x15 lp=[11110000 11110001 11110002 11110003 35b845d0 00007ff6 27480270 00007ff8]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send A to pa WM_MOVING
+  pa got WM_MOVING wp=0x15 lp=[11110000 11110001 11110002 11110003 35b845d0 00007ff6 27480270 00007ff8]  send=0x1
+  r=1 res=0x77 err=0 after=[11110000 5a5a5a5a]
+== send A to pa WM_COPYDATA
+  pa got WM_COPYDATA wp=0x15 lp=[00001522 00000000 00000006 00000000 9dafe6f0 00000027 35b845d0 00007ff6] hello send=0x1
+  r=1 res=0x77 err=0 after=[00001522 00000000]
+== post W WM_SETTINGCHANGE
+  r=0 err=1159
+== notify W WM_SETTINGCHANGE
+  r=0 err=1159
+== post W WM_DEVMODECHANGE
+  r=0 err=1159
+== notify W WM_DEVMODECHANGE
+  r=0 err=1159
+== post W WM_SETTEXT
+  r=0 err=1159
+== notify W WM_SETTEXT
+  r=0 err=1159
+== post W EM_REPLACESEL
+  r=0 err=1159
+== notify W EM_REPLACESEL
+  r=0 err=1159
+== post W LB_ADDSTRING
+  r=0 err=1159
+== notify W LB_ADDSTRING
+  r=0 err=1159
+== post W WM_HELP
+  r=0 err=1159
+== notify W WM_HELP
+  r=0 err=1159
+== post W WM_NOTIFY
+  r=0 err=5
+== notify W WM_NOTIFY
+  r=0 err=5
+== post W WM_GETMINMAXINFO
+  r=0 err=1159
+== notify W WM_GETMINMAXINFO
+  r=0 err=1159
+== post W WM_SIZING
+  r=0 err=1159
+== notify W WM_SIZING
+  r=0 err=1159
+== post W WM_MOVING
+  r=0 err=1159
+== notify W WM_MOVING
+  r=0 err=1159
+== post W WM_COPYDATA
+  r=0 err=1159
+== notify W WM_COPYDATA
+  r=0 err=1159
+== post A WM_SETTINGCHANGE
+  r=0 err=1159
+== notify A WM_SETTINGCHANGE
+  r=0 err=1159
+== post A WM_DEVMODECHANGE
+  r=0 err=1159
+== notify A WM_DEVMODECHANGE
+  r=0 err=1159
+== post A WM_SETTEXT
+  r=0 err=1159
+== notify A WM_SETTEXT
+  r=0 err=1159
+== post A EM_REPLACESEL
+  r=0 err=1159
+== notify A EM_REPLACESEL
+  r=0 err=1159
+== post A LB_ADDSTRING
+  r=0 err=1159
+== notify A LB_ADDSTRING
+  r=0 err=1159
+== post A WM_HELP
+  r=0 err=1159
+== notify A WM_HELP
+  r=0 err=1159
+== post A WM_NOTIFY
+  r=0 err=5
+== notify A WM_NOTIFY
+  r=0 err=5
+== post A WM_GETMINMAXINFO
+  r=0 err=1159
+== notify A WM_GETMINMAXINFO
+  r=0 err=1159
+== post A WM_SIZING
+  r=0 err=1159
+== notify A WM_SIZING
+  r=0 err=1159
+== post A WM_MOVING
+  r=0 err=1159
+== notify A WM_MOVING
+  r=0 err=1159
+== post A WM_COPYDATA
+  r=0 err=1159
+== notify A WM_COPYDATA
+  r=0 err=1159
+== post W WM_SETTINGCHANGE lp=0
+  r=0 err=1159
+== notify W WM_SETTINGCHANGE lp=0
+  r=0 err=1159
+== broadcast SendMessageTimeoutW "Environment"
+  pa got WM_SETTINGCHANGE wp=0 lp="Environment" send=0x1
+  pw got WM_SETTINGCHANGE wp=0 lp="Environment" send=0x1
+  own got WM_SETTINGCHANGE wp=0 lp="Environment" send=0
+  r=1 err=0
+== broadcast SendMessageTimeoutA "Environment"
+  pa got WM_SETTINGCHANGE wp=0 lp="Environment" send=0x1
+  pw got WM_SETTINGCHANGE wp=0 lp="Environment" send=0x1
+  own got WM_SETTINGCHANGE wp=0 lp="Environment" send=0
+  r=1 err=0
+== broadcast SendNotifyMessageW "Environment"
+  r=1 err=0
+  pa got WM_SETTINGCHANGE wp=0 lp="Environment" send=0
+  own got WM_SETTINGCHANGE wp=0 lp="Environment" send=0
+  pw got WM_SETTINGCHANGE wp=0 lp="Environment" send=0
+== broadcast SendNotifyMessageA "Environment"
+  r=1 err=0
+  pa got WM_SETTINGCHANGE wp=0 lp="Environment" send=0
+  own got WM_SETTINGCHANGE wp=0 lp="Environment" send=0
+  pw got WM_SETTINGCHANGE wp=0 lp="Environment" send=0
+== broadcast PostMessageW "Environment"
+  r=0 err=1159
+== broadcast PostMessageA "Environment"
+  r=0 err=1159
+  == ncm now r=1 cb=504 border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=17 hscroll=17 caption=23 size=36 x 22 smsize=22 x 22 smcaption=23 menusize=19 x 19 menu=20 border=1 frame=4 padded=4
+== ncm changed ui=504 cb=504 r=1 err=0 cb_after=504
+  get r=1 cb=504 border=3 scroll=20 x 21 caption=41 x 25 sm=18 x 19 menu=20 x 21 padded=2
+    font0 h=-15 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Arial"
+  metrics vscroll=20 hscroll=20 caption=26 size=41 x 25 smsize=19 x 19 smcaption=20 menusize=20 x 21 menu=22 border=1 frame=6 padded=2
+== ncm cb500 ui=500 cb=500 r=1 err=0 cb_after=500
+  get r=1 cb=504 border=1 scroll=22 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=0
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=22 hscroll=22 caption=23 size=36 x 22 smsize=22 x 22 smcaption=23 menusize=19 x 19 menu=20 border=1 frame=4 padded=0
+== ncm ui0 ui=0 cb=504 r=1 err=0 cb_after=504
+  get r=1 cb=504 border=1 scroll=23 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=23 hscroll=23 caption=23 size=36 x 22 smsize=22 x 22 smcaption=23 menusize=19 x 19 menu=20 border=1 frame=4 padded=4
+== ncm cb0 ui=504 cb=0 r=0 err=0 cb_after=0
+  get r=1 cb=504 border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=17 hscroll=17 caption=23 size=36 x 22 smsize=22 x 22 smcaption=23 menusize=19 x 19 menu=20 border=1 frame=4 padded=4
+== ncm cb520 ui=520 cb=520 r=0 err=0 cb_after=520
+  get r=1 cb=504 border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=17 hscroll=17 caption=23 size=36 x 22 smsize=22 x 22 smcaption=23 menusize=19 x 19 menu=20 border=1 frame=4 padded=4
+== ncm ui500 ui=500 cb=504 r=1 err=0 cb_after=504
+  get r=1 cb=504 border=1 scroll=26 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=26 hscroll=26 caption=23 size=36 x 22 smsize=22 x 22 smcaption=23 menusize=19 x 19 menu=20 border=1 frame=4 padded=4
+== ncm null ui=504 cb=504 r=0 err=0 cb_after=504
+  get r=1 cb=504 border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=17 hscroll=17 caption=23 size=36 x 22 smsize=22 x 22 smcaption=23 menusize=19 x 19 menu=20 border=1 frame=4 padded=4
+== ncm zeros ui=504 cb=504 r=1 err=0 cb_after=504
+  get r=1 cb=504 border=1 scroll=8 x 8 caption=28 x 17 sm=8 x 17 menu=8 x 17 padded=0
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=8 hscroll=8 caption=18 size=28 x 17 smsize=17 x 17 smcaption=18 menusize=8 x 17 menu=18 border=1 frame=4 padded=0
+== ncm negative ui=504 cb=504 r=1 err=0 cb_after=504
+  get r=1 cb=504 border=1 scroll=8 x 8 caption=28 x 17 sm=8 x 17 menu=8 x 17 padded=0
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=8 hscroll=8 caption=18 size=28 x 17 smsize=17 x 17 smcaption=18 menusize=8 x 17 menu=18 border=1 frame=4 padded=0
+== ncm large ui=504 cb=504 r=1 err=0 cb_after=504
+  get r=1 cb=504 border=50 scroll=300 x 300 caption=422 x 256 sm=300 x 300 menu=300 x 300 padded=60
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+  metrics vscroll=300 hscroll=300 caption=257 size=422 x 256 smsize=300 x 300 smcaption=301 menusize=300 x 300 menu=301 border=1 frame=53 padded=60
+== ncm A ui=344 r=1 err=0
+  get r=1 cb=504 border=1 scroll=27 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Arial"
+== ncm A340 ui=340 r=1 err=0
+  get r=1 cb=504 border=1 scroll=28 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=0
+    font0 h=-12 w=400 "Segoe UI"
+    font1 h=-12 w=400 "Segoe UI"
+    font2 h=-12 w=400 "Segoe UI"
+    font3 h=-12 w=400 "Segoe UI"
+    font4 h=-12 w=400 "Segoe UI"
+== ncm get cb500 r=1 err=0 cb=500 padded=cccccccc
+== ncm restored same=1
+== wheel now lines=3 chars=3
+== wheel set 0x5 r=1 err=0 lines=0x5 chars=3
+== wheel set 0 r=1 err=0 lines=0 chars=3
+== wheel set 0x64 r=1 err=0 lines=0x64 chars=3
+== wheel set 0xffffffff r=1 err=0 lines=0xffffffff chars=3
+== wheel set 0x3e8 r=1 err=0 lines=0x3e8 chars=3
+== wheel set 0x10000 r=1 err=0 lines=0x10000 chars=3
+== wheel set 6 with pvParam r=1 err=0 lines=6 pv=9
+== wheel changed to 7 fWinIni=3
+  pa got WM_SETTINGCHANGE wp=0x69 lp="" send=0x1
+  pw got WM_SETTINGCHANGE wp=0x69 lp="" send=0x1
+  own got WM_SETTINGCHANGE wp=0x69 lp="" send=0
+== wheel back fWinIni=3
+  pa got WM_SETTINGCHANGE wp=0x69 lp="" send=0x1
+  pw got WM_SETTINGCHANGE wp=0x69 lp="" send=0x1
+  own got WM_SETTINGCHANGE wp=0x69 lp="" send=0
+== wheel restored lines=3
+== work now 0 0 1024 728 screen 1024 x 768
+  now r=1 err=0 get=1 0 0 1024 728 monitor work 0 0 1024 728 maxed -8 -8 1032 736 zoomed=1
+== work smaller fWinIni=0 rect 10 0 1024 688
+  after r=1 err=0 get=1 10 0 1024 688 monitor work 10 0 1024 688 maxed -8 -8 1032 736 zoomed=1
+  maximised after 2 -8 1032 696
+== work back fWinIni=0 rect 0 0 1024 728
+  after r=1 err=0 get=1 0 0 1024 728 monitor work 0 0 1024 728 maxed -8 -8 1032 736 zoomed=1
+== work inverted fWinIni=0 rect 100 100 50 50
+  after r=0 err=0 get=1 0 0 1024 728 monitor work 0 0 1024 728 maxed -8 -8 1032 736 zoomed=1
+== work beyond fWinIni=0 rect 0 0 1124 728
+  after r=0 err=87 get=1 0 0 1024 728 monitor work 0 0 1024 728 maxed -8 -8 1032 736 zoomed=1
+== work negative left fWinIni=0 rect -10 0 1024 728
+  after r=0 err=87 get=1 0 0 1024 728 monitor work 0 0 1024 728 maxed -8 -8 1032 736 zoomed=1
+== work empty fWinIni=0 rect 0 0 0 0
+  after r=0 err=87 get=1 0 0 1024 728 monitor work 0 0 1024 728 maxed -8 -8 1032 736 zoomed=1
+== work small fWinIni=0 rect 100 100 300 200
+  after r=1 err=0 get=1 100 100 300 200 monitor work 100 100 300 200 maxed -8 -8 1032 736 zoomed=1
+== work null fWinIni=0 rect NULL
+  after r=0 err=998 get=1 0 0 1024 728 monitor work 0 0 1024 728 maxed -8 -8 1032 736 zoomed=1
+== work smaller told fWinIni=3 rect 10 0 1024 688
+  own got WM_SETTINGCHANGE wp=0x2f lp="" send=0
+  pa got WM_SETTINGCHANGE wp=0x2f lp="" send=0x1
+  pw got WM_SETTINGCHANGE wp=0x2f lp="" send=0x1
+  after r=1 err=0 get=1 10 0 1024 688 monitor work 10 0 1024 688 maxed -8 -8 1032 736 zoomed=1
+== work smaller again told fWinIni=3 rect 10 0 1024 688
+  after r=1 err=0 get=1 10 0 1024 688 monitor work 10 0 1024 688 maxed -8 -8 1032 736 zoomed=1
+== work back told fWinIni=3 rect 0 0 1024 728
+  own got WM_SETTINGCHANGE wp=0x2f lp="" send=0
+  pa got WM_SETTINGCHANGE wp=0x2f lp="" send=0x1
+  pw got WM_SETTINGCHANGE wp=0x2f lp="" send=0x1
+  after r=1 err=0 get=1 0 0 1024 728 monitor work 0 0 1024 728 maxed -8 -8 1032 736 zoomed=1
+== work restored same=1
+done
+exit=0

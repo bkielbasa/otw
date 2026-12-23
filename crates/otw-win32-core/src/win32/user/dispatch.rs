@@ -822,7 +822,7 @@ pub(super) fn dispatch_call(
             // USER keeps restored placements on the work area: a rectangle
             // that would be off screen keeps the current position.
             let (sw, sh) = ctx.shared.borrow().gui.screen;
-            let work = Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT);
+            let work = work_area(&ctx.shared.borrow().gui);
             let current = ctx
                 .shared
                 .borrow()
@@ -835,7 +835,7 @@ pub(super) fn dispatch_call(
                     && rect.width() <= 4 * sw
                     && rect.height() <= 4 * sh;
                 let (width, height) = if sane_size {
-                    (rect.width().min(sw), rect.height().min(sh - TASKBAR_HEIGHT))
+                    (rect.width().min(sw), rect.height().min(work.height()))
                 } else {
                     (current.width(), current.height())
                 };
