@@ -250,6 +250,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetProcessHeaps" | "IsWow64Process" | "SetThreadAffinityMask" | "GetCurrentApplicationUserModelId"
         | "GetCurrentPackageFullName" | "GetUserDefaultLocaleName"
         | "UnregisterWaitEx" | "GetThreadContext" | "SetThreadContext" | "Wow64GetThreadContext" | "Wow64SetThreadContext"
+        | "NtGetContextThread" | "NtSetContextThread"
         | "GetFileInformationByHandle"
         | "WindowsGetStringRawBuffer" | "RoInitialize" | "WerRegisterRuntimeExceptionModule"
         | "WerUnregisterRuntimeExceptionModule" | "GetProcessId" | "GetThreadIOPendingFlag" => 2,
@@ -434,6 +435,35 @@ fn alloc(ctx: &ApiContext, size: u32) -> u32 {
     ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0)
 }
 
+/// NTDLL's NtGetContextThread and NtSetContextThread (#1722): the
+/// KERNEL32 function whose work each does.
+fn context_service(name: &str) -> Option<&'static str> {
+    match name {
+        "NtGetContextThread" => Some("GetThreadContext"),
+        "NtSetContextThread" => Some("SetThreadContext"),
+        _ => None,
+    }
+}
+
+/// `win32`'s work (GetThreadContext or SetThreadContext) as its native
+/// call: an NTSTATUS, the thread's last error left alone. The status of
+/// each error is the one RtlNtStatusToDosError gives it for.
+fn context_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, win32: &str, a: &[u64]) -> Option<ApiOutcome> {
+    let before = ctx.shared.borrow().last_error;
+    let outcome = call(ctx, memory, win32, a)?;
+    let error = std::mem::replace(&mut ctx.shared.borrow_mut().last_error, before);
+    let status: u64 = match (outcome.value, error) {
+        (0, 5) => 0xC000_0022,   // STATUS_ACCESS_DENIED
+        (0, 6) => 0xC000_0008,   // STATUS_INVALID_HANDLE
+        (0, 50) => 0xC000_00BB,  // STATUS_NOT_SUPPORTED
+        (0, 87) => 0xC000_000D,  // STATUS_INVALID_PARAMETER
+        (0, 998) => 0xC000_0005, // STATUS_ACCESS_VIOLATION
+        (0, _) => 0xC000_0001,   // STATUS_UNSUCCESSFUL
+        _ => 0,
+    };
+    Some(ApiOutcome::wide(status, outcome.arg_count))
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     if crate::win32::ntfile::arg_count(name).is_some() {
         return crate::win32::ntfile::call(ctx, memory, name, a);
@@ -452,6 +482,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     if crate::win32::netcfg::watch::arg_count(name).is_some() {
         return Some(ApiOutcome::wide(u64::from(crate::win32::netcfg::watch::thread(ctx, memory)), 1));
+    }
+    if let Some(win32) = context_service(name) {
+        return context_status(ctx, memory, win32, a);
     }
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);

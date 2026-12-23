@@ -291,3 +291,124 @@ fn a_context_from_initialize_context_takes_xstate_and_gets_its_header() {
     let header: Vec<u8> = line.split_whitespace().skip_while(|w| *w != "header").skip(1).map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
     assert_eq!(memory.read_bytes(context + 0x4D0 + 48, header.len()).unwrap(), header);
 }
+
+/// A process with NTDLL's export stubs written (its system call stubs).
+fn with_ntdll(own: &mut Own) -> ApiContext {
+    let mut ctx = ApiContext::default();
+    ctx.builtin = std::rc::Rc::new([("__dynamic_base".to_owned(), 0x7000_0000)].into_iter().collect());
+    ctx.shared.borrow_mut().x64 = own.x64;
+    crate::win32::nt::ntdll_exports(&ctx, own);
+    ctx
+}
+
+/// The context a thread's own GetThreadContext gives (#1722): the PC in
+/// NtGetContextThread's stub, at its `ret` past the system call ("self
+/// again control: ... pc ntdll NtGetContextThread+0x14", x86 +0xC), the
+/// stack pointer at the return address.
+#[test]
+fn the_calling_threads_own_context_is_inside_nt_get_context_thread() {
+    for (x64, file) in [(true, KEPT64), (false, KEPT32)] {
+        let mut own = Own::new(x64);
+        let ctx = with_ntdll(&mut own);
+        let line = kept(file, "self again control:");
+        assert!(line.contains("pc ntdll NtGetContextThread+") && line.contains("passes 1"), "{line}");
+        let mut full = own.at_call.clone();
+        crate::kernel::memory::at_call_return(&mut full, x64, false, &mut |va| own.memory.read_ptr(va as u32));
+        shape_own(&ctx, &mut full, x64);
+        let (pc, service) = crate::win32::nt::service_stub_return(&ctx, "NtGetContextThread").unwrap();
+        assert_eq!((full.rip, full.gpr[4]), (u64::from(pc), SP), "{line}");
+        assert_eq!(full.gpr[0], if x64 { u64::from(service) } else { 0 });
+        // A `ret` there (x86's `ret 8`, its two arguments).
+        let ret = own.memory.read_bytes(pc, 3).unwrap();
+        if x64 {
+            assert_eq!(ret[0], 0xC3);
+        } else {
+            assert_eq!(ret, [0xC2, 8, 0]);
+        }
+    }
+}
+
+/// That context set back with CONTROL or FULL from where GetThreadContext
+/// was called: SetThreadContext returns TRUE once ("passes 1 ... set
+/// 101"), GetThreadContext's return not run again.
+#[test]
+fn the_calling_threads_own_context_set_back_returns_true_once() {
+    for (x64, file) in [(true, KEPT64), (false, KEPT32)] {
+        for (tag, flags) in [("self again control:", CONTEXT_CONTROL), ("self again full:", if x64 { 0xB } else { 0x7 })] {
+            let line = kept(file, tag);
+            assert!(line.contains("passes 1") && line.contains("set 101 error 0"), "{line}");
+            let mut own = Own::new(x64);
+            let ctx = with_ntdll(&mut own);
+            let pc = u64::from(crate::win32::nt::service_stub_return(&ctx, "NtGetContextThread").unwrap().0);
+            write_set(&mut own, flags);
+            let put = |own: &mut Own, at: u32, value: u64| {
+                let _ = if x64 { own.memory.write_u64(CONTEXT + at, value) } else { own.memory.write_u32(CONTEXT + at, value as u32) };
+            };
+            // The PC and stack pointer GetThreadContext gave: the stack
+            // slot holds SetThreadContext's return address now.
+            let (pc_at, sp_at) = if x64 { (0xF8, 0x98) } else { (0xB8, 0xC4) };
+            put(&mut own, pc_at, pc);
+            put(&mut own, sp_at, SP);
+            assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()), "{tag}");
+            match own.full.clone() {
+                // x64's FULL has its x87 and SSE state: the thread goes on
+                // where the call returns, TRUE.
+                Some(full) => {
+                    assert!(x64 && flags & CONTEXT_FLOATING_POINT_X64 != 0, "{tag}");
+                    assert_eq!((full.rip, full.gpr[4], full.gpr[0]), (RETURN, SP + 8, 1), "{tag}");
+                    assert_eq!(full.gpr[3], own.at_call.gpr[3], "the registers as at the call");
+                }
+                None => assert!(own.resume.is_none(), "{tag}: the call returns TRUE where it was made"),
+            }
+        }
+    }
+    // Set from a deeper frame: the `ret` returns to the address its stack
+    // pointer holds now, TRUE.
+    let mut own = Own::new(true);
+    let ctx = with_ntdll(&mut own);
+    let pc = u64::from(crate::win32::nt::service_stub_return(&ctx, "NtGetContextThread").unwrap().0);
+    write_set(&mut own, CONTEXT_CONTROL);
+    let _ = own.memory.write_u64(CONTEXT + 0xF8, pc);
+    let _ = own.memory.write_u64(CONTEXT + 0x98, SP + 0x40);
+    let _ = own.memory.write_u64(SP as u32 + 0x40, 0x40_2222);
+    assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+    let full = own.full.unwrap();
+    assert_eq!((full.rip, full.gpr[4], full.gpr[0]), (0x40_2222, SP + 0x48, 1));
+}
+
+/// A 32-bit thread's SetThreadContext of itself with
+/// CONTEXT_FLOATING_POINT or CONTEXT_EXTENDED_REGISTERS applies its x87
+/// and SSE state, as x64's does ("x87 after float: float cw 0xe7f",
+/// "x87 after ext: ext 7f 0c ... c0 1f", #1722): it returns TRUE where it
+/// was called with them.
+#[test]
+fn a_32_bit_threads_own_x87_and_sse_state_set_is_applied() {
+    let ctx = ApiContext::default();
+    // FloatSave: the control word.
+    let line = kept(KEPT32, "x87 after float: float");
+    let cw = hex(word(&line, "cw")) as u16;
+    let mut own = Own::new(false);
+    write_set(&mut own, 0x8);
+    let _ = own.memory.write_bytes(CONTEXT + 0x1C, &cw.to_le_bytes());
+    let _ = own.memory.write_u32(CONTEXT + 0x1C + 8, 0xFFFF);
+    assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+    let full = own.full.clone().expect("its x87 state applied");
+    assert_eq!(full.x87_image()[..2], cw.to_le_bytes(), "{line}");
+    assert_eq!((full.rip, full.gpr[4], full.gpr[0]), (RETURN, SP + 12, 1));
+    assert!(own.resume.is_none());
+    // ExtendedRegisters: the FXSAVE image, MXCSR and XMM0.
+    let line = kept(KEPT32, "x87 after ext: ext");
+    let mut own = Own::new(false);
+    write_set(&mut own, 0x20);
+    let mut area = [0u8; 160 + 16];
+    area[..2].copy_from_slice(&0xC7Fu16.to_le_bytes());
+    area[24..28].copy_from_slice(&0x1FC0u32.to_le_bytes());
+    area[160..164].copy_from_slice(&0x1234_5678u32.to_le_bytes());
+    let _ = own.memory.write_bytes(CONTEXT + 0xCC, &area);
+    assert!(line.contains("ext 7f 0c") && line.contains("c0 1f"), "{line}");
+    assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+    let full = own.full.expect("its SSE state applied");
+    assert_eq!(full.x87_image()[..2], 0xC7Fu16.to_le_bytes());
+    assert_eq!(full.mxcsr, 0x1FC0);
+    assert_eq!(full.xmm[0][..4], 0x1234_5678u32.to_le_bytes());
+}

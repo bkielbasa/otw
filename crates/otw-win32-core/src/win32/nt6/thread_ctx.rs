@@ -42,6 +42,10 @@ use crate::win32::{ApiContext, GuestMemory};
 pub const CONTEXT_CONTROL: u32 = 0x1;
 pub const CONTEXT_INTEGER: u32 = 0x2;
 pub const CONTEXT_FLOATING_POINT_X64: u32 = 0x8;
+/// x86's CONTEXT_FLOATING_POINT and CONTEXT_EXTENDED_REGISTERS (their
+/// bits, without the processor's).
+const CONTEXT_FLOATING_POINT_X86: u32 = 0x8;
+const CONTEXT_EXTENDED_REGISTERS_X86: u32 = 0x20;
 pub const CONTEXT_XSTATE: u32 = 0x40;
 const CONTEXT_KERNEL_CET: u32 = 0x80;
 const CONTEXT_SERVICE_ACTIVE: u32 = 0x1000_0000;
@@ -170,11 +174,57 @@ pub fn init_context_ex(context: u32, flags: u32, x64: bool) -> [u8; 24] {
     bytes
 }
 
+/// Where NTDLL's NtGetContextThread stub has its `ret`, past its system
+/// call: the PC of the calling thread's own GetThreadContext (None in an
+/// ARM64 process, whose stubs jump to the thunk).
+fn own_get_pc(ctx: &ApiContext) -> Option<u64> {
+    crate::win32::nt::service_stub_return(ctx, "NtGetContextThread").map(|(pc, _)| u64::from(pc))
+}
+
+/// `full`, the calling thread's registers where its GetThreadContext
+/// returns, as Windows gives them to it (#1722): the PC past the system
+/// call of NTDLL's NtGetContextThread ("self again control: ... pc ntdll
+/// NtGetContextThread+0x14", x86 +0xC), the stack pointer at the return
+/// address, x64's Rax the service number and x86's Eax 0.
+pub fn shape_own(ctx: &ApiContext, full: &mut FullRegisters, x64: bool) {
+    let Some((pc, service)) = crate::win32::nt::service_stub_return(ctx, "NtGetContextThread") else { return };
+    full.rip = u64::from(pc);
+    full.gpr[4] = full.gpr[4].wrapping_sub(if x64 { 8 } else { 4 });
+    full.gpr[0] = if x64 { u64::from(service) } else { 0 };
+}
+
+/// The registers the calling thread goes on from after SetThreadContext
+/// of the context its own GetThreadContext gave (CONTROL or FULL, `set`
+/// the merged registers; `here` where the call returns): the stub's `ret`
+/// returns to the address at the stack pointer set, past the two
+/// arguments of a 32-bit stdcall, with TRUE (the call made from where
+/// GetThreadContext was: SetThreadContext returns TRUE once, "self again
+/// control: passes 1 ... set 101"); the x87 and SSE state as set, the
+/// other registers as at the call. None: the call returns TRUE where it
+/// was made, nothing else changed.
+pub fn own_get_landing(here: &FullRegisters, set: &FullRegisters, flags: u32, x64: bool, read: &mut dyn FnMut(u64) -> Option<u64>) -> Option<FullRegisters> {
+    let rip = read(set.gpr[4])?;
+    let sp = set.gpr[4] + if x64 { 8 } else { 4 + 8 };
+    let floating = flags & if x64 { CONTEXT_FLOATING_POINT_X64 } else { CONTEXT_FLOATING_POINT_X86 | CONTEXT_EXTENDED_REGISTERS_X86 } != 0;
+    if !floating && rip == here.rip && sp == here.gpr[4] {
+        return None;
+    }
+    let mut back = here.clone();
+    if floating {
+        back.mxcsr = set.mxcsr;
+        back.xmm = set.xmm;
+        back.x87 = set.x87;
+    }
+    back.rip = rip;
+    back.gpr[4] = sp;
+    back.gpr[0] = 1;
+    Some(back)
+}
+
 /// SetThreadContext of the calling thread with the CONTEXT at `at`: the
 /// thread goes on from it as Windows has it (above). Err: the Win32
 /// error.
 pub fn set_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Result<(), u32> {
-    let _ = ctx;
     let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
     let (given, parts) = super::given_context(memory, at, x64, arm64).ok_or(ERROR_NOACCESS)?;
     let flags = u32::from_le_bytes(given[layout(x64, arm64).1 as usize..][..4].try_into().unwrap_or([0; 4]));
@@ -190,9 +240,21 @@ pub fn set_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Resul
     if !arm64 && flags & super::ctx_state::CONTEXT_DEBUG_REGISTERS != 0 {
         super::ctx_state::store_debug(memory.current_thread(), &given, x64, true);
     }
-    let full = own_landing(&here, &set, flags, x64, arm64);
+    let own_get = own_get_pc(ctx).filter(|_| flags & CONTEXT_CONTROL != 0).is_some_and(|pc| set.rip == pc);
+    let full = if own_get {
+        // The context its own GetThreadContext gave (#1722): the stub's
+        // `ret` past NtGetContextThread's system call runs with the status
+        // 0, and returns through the SetThreadContext call whose return
+        // address is there now, TRUE.
+        let mut read = |va: u64| u32::try_from(va).ok().and_then(|va| memory.read_ptr(va));
+        own_get_landing(&here, &set, flags, x64, &mut read)
+    } else {
+        own_landing(&here, &set, flags, x64, arm64)
+    };
     let Some(full) = full else { return Ok(()) };
-    if x64 || arm64 {
+    let floating = !x64 && !arm64 && flags & (CONTEXT_FLOATING_POINT_X86 | CONTEXT_EXTENDED_REGISTERS_X86) != 0;
+    if x64 || arm64 || floating {
+        // (A 32-bit thread's x87 and SSE state too, #1722.)
         memory.request_resume_full(full);
     } else {
         let r = |slot: usize| full.gpr[slot] as u32;
@@ -258,7 +320,9 @@ pub fn own_landing(here: &FullRegisters, set: &FullRegisters, flags: u32, x64: b
         back.gpr[0] = 1;
         return Some(back);
     }
-    if !control && !integer {
+    // (The x87 and SSE state too, as x64's, #1722: `set` has them merged.)
+    let floating = flags & (CONTEXT_FLOATING_POINT_X86 | CONTEXT_EXTENDED_REGISTERS_X86) != 0;
+    if !control && !integer && !floating {
         return None;
     }
     let mut full = set.clone();

@@ -488,6 +488,8 @@ pub fn thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, a
     let full = if current {
         current_registers(memory, x64, arm64).map(|mut full| {
             crate::kernel::memory::at_call_return(&mut full, x64 || arm64, arm64, &mut |va| u32::try_from(va).ok().and_then(|va| memory.read_ptr(va)));
+            // (Inside NTDLL's NtGetContextThread, as on Windows, #1722.)
+            super::thread_ctx::shape_own(ctx, &mut full, x64);
             full
         })
     } else {

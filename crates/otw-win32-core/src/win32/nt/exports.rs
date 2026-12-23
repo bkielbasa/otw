@@ -37,6 +37,8 @@ pub(crate) const NTDLL_EXPORTS: &[&str] = &[
     // A handle's file, volume and buffers (#1599).
     "NtQueryInformationFile", "ZwQueryInformationFile", "NtQueryVolumeInformationFile", "ZwQueryVolumeInformationFile",
     "NtFlushBuffersFile", "ZwFlushBuffersFile", "ZwSetInformationFile",
+    // A thread's own GetThreadContext is inside the first (#1722).
+    "NtGetContextThread", "NtSetContextThread",
 ];
 
 /// The size of each export's stub in NTDLL's image.
