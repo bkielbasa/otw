@@ -45,13 +45,24 @@ use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use crate::win32::user::Painter;
 
-/// Where updates are downloaded to (everyone may write there: what is
-/// found there is trusted only once checked).
+/// Where updates are downloaded to (what is found there is trusted only
+/// once checked). In `C:\ProgramData\OTW`, which only an elevated process
+/// may change (#531): the helper runs as [`helper_token`].
 pub const DIR: &str = "C:\\ProgramData\\OTW\\Updates";
 /// Where the App Center (and the helper) is installed.
 pub const APP_CENTER_DIR: &str = "C:\\Program Files\\App Center";
 /// The helper that downloads.
 pub const HELPER: &str = "otw-update.exe";
+
+/// Who the helper runs as: LocalSystem, as Windows' own update agents do.
+/// The logged-on user's token may not write in [`DIR`]: the helper made
+/// neither its download nor its status file there, and every check
+/// failed with "no answer" (#1698). (It is OTW's own program, in a folder
+/// only an elevated process may change, started with arguments the shell
+/// chose.)
+pub fn helper_token() -> crate::win32::security::Token {
+    crate::win32::services::local_system()
+}
 /// What the App Center's programs are called (to see whether one runs).
 const APP_CENTER_PROGRAMS: &[&str] = &["app-center.exe", "app-center-gui.exe"];
 /// How long a toast stays.
@@ -457,6 +468,8 @@ impl Updates {
             self.last_attempt = Some((now, false));
             self.last_failed = true;
             let why = self.helper_error(volume).unwrap_or_else(|| String::from("no answer"));
+            // In the log too: the page is not the only place to read it (#1698).
+            eprintln!("OTW: updates: the check failed: {why}");
             self.message = Some(format!("OTW could not reach the update server ({why}). It tries again later."));
             return Vec::new();
         };
@@ -1406,5 +1419,21 @@ mod tests {
         assert_eq!(size_text(1000), "1 KiB");
         let notice = Toast::new("a", "b").notice();
         assert_eq!((notice.app.id.as_str(), notice.seconds, notice.choices.len()), (super::super::notice::UPDATES, Some(TOAST_SECONDS), 2));
+    }
+
+    /// The helper writes its download and its status file in DIR, where
+    /// the logged-on user's token may not (#1698): it runs as one that may.
+    #[test]
+    fn the_helper_may_write_where_it_downloads_and_the_user_may_not() {
+        use crate::win32::security::access::{file, Decision, FileOp};
+        use crate::win32::security::{Sid, Token};
+        let user = Token::user("tester", Sid::parse("S-1-5-21-1-2-3-1000").unwrap(), true, "C:\\Users\\tester", false);
+        let helper = helper_token();
+        for name in ["status.txt", "otw-update.json.part", "otw-update.json"] {
+            let path = format!("{DIR}\\{name}");
+            assert_eq!(file(&helper, FileOp::Write, &path, &|_| false), Decision::Allow, "{path}");
+            assert_eq!(file(&user, FileOp::Write, &path, &|_| false), Decision::Deny, "{path}");
+        }
+        assert_eq!(file(&helper, FileOp::CreateFolder, DIR, &|_| false), Decision::Allow);
     }
 }

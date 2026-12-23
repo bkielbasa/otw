@@ -714,7 +714,8 @@ impl otw_vm::shell::updates::Host for UpdateHost {
         let command_line = format!("{name} {arguments}");
         log!("OTW kernel: updates: running {command_line}");
         crate::sched::spawn(move || {
-            match crate::process::run(&path, &command_line, None) {
+            // (Not as the logged-on user: #1698.)
+            match crate::process::run(&path, &command_line, Some(otw_vm::shell::updates::helper_token())) {
                 crate::process::Ended::Exited(code) | crate::process::Ended::Terminated(code) | crate::process::Ended::Crashed(code) => {
                     log!("OTW kernel: updates: {name} exited with {code}")
                 }
