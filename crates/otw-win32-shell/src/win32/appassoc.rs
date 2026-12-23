@@ -109,11 +109,14 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], iid:
     S_OK
 }
 
-fn wide(memory: &mut dyn GuestMemory, va: u32) -> String {
-    if va == 0 {
-        return String::new();
+/// The program's string at its whole address (a 64-bit program's may be
+/// above 4 GiB, #1667).
+fn wide(memory: &mut dyn GuestMemory, va: u64) -> String {
+    match u32::try_from(va) {
+        Ok(0) => String::new(),
+        Ok(low) => String::from_utf16_lossy(&unicode::read_wstr(memory, low)),
+        Err(_) => crate::win32::nt6::typeinfo::wide_at(memory, va),
     }
-    String::from_utf16_lossy(&unicode::read_wstr(memory, va))
 }
 
 /// A string the caller frees with CoTaskMemFree.
@@ -139,20 +142,26 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let this = args[0];
+    // The program's strings, IIDs and out pointers whole (#1667).
+    use crate::win32::nt6::typeinfo::write_ptr;
+    let w = crate::win32::x64::whole_args(ctx, &args[..count]);
+    let put32 = |memory: &mut dyn GuestMemory, va: u64, value: u32| {
+        let _ = memory.write_bytes_at(va, &value.to_le_bytes());
+    };
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let value = match name {
         "AppAssoc_QueryInterface" | "AppAssocUI_QueryInterface" => {
-            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            let iid = memory.read_bytes_at(w[1], 16).unwrap_or_default();
             let (_, own) = interface(name.starts_with("AppAssocUI_"));
-            if args[2] == 0 {
+            if w[2] == 0 {
                 E_POINTER
             } else if iid == guid(own) || iid == guid(IID_IUNKNOWN) {
                 let count = refs(memory, this) + 1;
                 set_refs(memory, this, count);
-                let _ = memory.write_ptr(args[2], u64::from(this));
+                write_ptr(memory, w[2], u64::from(this));
                 S_OK
             } else {
-                let _ = memory.write_ptr(args[2], 0);
+                write_ptr(memory, w[2], 0);
                 E_NOINTERFACE
             }
         }
@@ -171,14 +180,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (query, type, level, &class)
         "AppAssoc_QueryCurrentDefault" => {
-            if args[4] == 0 {
+            if w[4] == 0 {
                 return Some(ApiOutcome::new(E_POINTER, count));
             }
-            let query = wide(memory, args[1]);
+            let query = wide(memory, w[1]);
             match userchoice::current_default(&hkcu, &query, args[2], args[3]) {
                 Some(class) => {
                     let text = task_string(ctx, memory, &class);
-                    let _ = memory.write_ptr(args[4], u64::from(text));
+                    write_ptr(memory, w[4], u64::from(text));
                     if text == 0 {
                         E_OUTOFMEMORY
                     } else {
@@ -186,38 +195,38 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     }
                 }
                 None => {
-                    let _ = memory.write_ptr(args[4], 0);
+                    write_ptr(memory, w[4], 0);
                     NO_ASSOCIATION
                 }
             }
         }
         // (query, type, level, application, &is default)
         "AppAssoc_QueryAppIsDefault" => {
-            let (query, app) = (wide(memory, args[1]), wide(memory, args[4]));
+            let (query, app) = (wide(memory, w[1]), wide(memory, w[4]));
             let current = userchoice::current_default(&hkcu, &query, args[2], args[3]);
             let class = userchoice::app_class(&hkcu, &app, &query);
             let yes = matches!((current, class), (Some(a), Some(b)) if a.eq_ignore_ascii_case(&b));
-            if args[5] != 0 {
-                let _ = memory.write_u32(args[5], u32::from(yes));
+            if w[5] != 0 {
+                put32(memory, w[5], u32::from(yes));
             }
             S_OK
         }
         // (level, application, &is default): for all it registered.
         "AppAssoc_QueryAppIsDefaultAll" => {
-            let app = wide(memory, args[2]);
+            let app = wide(memory, w[2]);
             let caps = userchoice::capabilities(&hkcu, &app);
             let yes = !caps.is_empty()
                 && caps.iter().all(|(query, class)| {
                     userchoice::current_default(&hkcu, query, kind_of(query), args[1]).is_some_and(|c| c.eq_ignore_ascii_case(class))
                 });
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], u32::from(yes));
+            if w[3] != 0 {
+                put32(memory, w[3], u32::from(yes));
             }
             S_OK
         }
         // (application, extension or protocol, type): the user's choice.
         "AppAssoc_SetAppAsDefault" => {
-            let (app, query) = (wide(memory, args[1]), wide(memory, args[2]));
+            let (app, query) = (wide(memory, w[1]), wide(memory, w[2]));
             match userchoice::app_class(&hkcu, &app, &query) {
                 Some(class) => {
                     let query = if query.starts_with('.') { query.to_ascii_lowercase() } else { query };
@@ -230,7 +239,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // SetAppAsDefaultAll(application), and the "Set Program
         // Associations" page for it: every association it registered.
         "AppAssoc_SetAppAsDefaultAll" | "AppAssocUI_LaunchAdvancedAssociationUI" => {
-            let app = wide(memory, args[1]);
+            let app = wide(memory, w[1]);
             let caps = userchoice::capabilities(&hkcu, &app);
             for (query, class) in &caps {
                 let query = if query.starts_with('.') { query.to_ascii_lowercase() } else { query.clone() };
@@ -352,6 +361,40 @@ mod tests {
         assert_eq!(userchoice::chosen(&hkcu, ".html").as_deref(), Some("FirefoxHTML-1"));
         assert!(userchoice::signed(&hkcu, "https") && userchoice::signed(&hkcu, ".html"));
         assert_eq!(dispatch(&ctx, &mut memory, "AppAssocUI_Release", &[object]).unwrap().value, 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A 64-bit program's IID, strings and out pointers on its heap above
+    /// 4 GiB (#1667): read and written at their whole addresses.
+    #[test]
+    fn a_64_bit_programs_strings_and_outs_above_4_gib_are_used_whole() {
+        use crate::win32::nt6::testing::High;
+        use crate::win32::nt6::typeinfo::read_ptr;
+        const IID_AT: u64 = 0x2_0000_1000;
+        const QUERY: u64 = 0x2_0000_2000;
+        const OUT: u64 = 0x2_0000_3000;
+        let root = drive("high");
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        assert_eq!(create(&ctx, &mut m, &guid(CLSID), &guid(IID), 0x100), S_OK);
+        let object = read_ptr(&mut m, 0x100);
+        let call = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || dispatch(&ctx, m, name, &narrow)).unwrap().value
+        };
+        let _ = m.write_bytes_at(IID_AT, &guid(IID_IUNKNOWN));
+        assert_eq!(call(&mut m, "AppAssoc_QueryInterface", &[object, IID_AT, OUT]), S_OK);
+        assert_eq!(read_ptr(&mut m, OUT), object);
+        // (query, AT_FILEEXTENSION, AL_EFFECTIVE, &class): none for it.
+        let _ = m.write_bytes_at(QUERY, &".otwnone\0".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+        let _ = m.write_bytes_at(OUT + 8, &[0xAA; 8]);
+        assert_eq!(call(&mut m, "AppAssoc_QueryCurrentDefault", &[object, QUERY, 0, 1, OUT + 8]), NO_ASSOCIATION);
+        assert_eq!(m.read_bytes_at(OUT + 8, 8), Some(vec![0; 8]), "cleared at the whole address");
+        let _ = m.write_bytes_at(OUT + 16, &[0xAA; 4]);
+        assert_eq!(call(&mut m, "AppAssoc_QueryAppIsDefault", &[object, QUERY, 0, 1, QUERY, OUT + 16]), S_OK);
+        assert_eq!(m.read_bytes_at(OUT + 16, 4), Some(vec![0; 4]), "not the default, written whole");
+        assert_eq!(m.read_bytes(OUT as u32, 24), Some(vec![0; 24]), "nothing at the low halves");
         let _ = std::fs::remove_dir_all(root);
     }
 }

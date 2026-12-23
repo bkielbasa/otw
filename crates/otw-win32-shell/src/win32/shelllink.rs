@@ -15,6 +15,7 @@ use crate::platform::prelude::*;
 use crate::win32::{
     crt,
     lnk::{self, ShellLink},
+    nt6::typeinfo::write_ptr,
     read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory,
 };
 
@@ -145,7 +146,7 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u
         crate::win32::set_vtable(ctx, memory, object + scaled(ctx, offset), &names);
     }
     ctx.shared.borrow_mut().ext.get_mut::<ShellLinks>().insert(object, LinkObject::default());
-    let result = query_interface(ctx, memory, object, iid, out);
+    let result = query_interface(ctx, memory, object, iid, out.into());
     if result != S_OK {
         ctx.shared.borrow_mut().ext.get_mut::<ShellLinks>().remove(&object);
         ctx.shared.borrow_mut().heap.free(object);
@@ -153,50 +154,67 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u
     result
 }
 
-fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
+fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u64) -> u32 {
     let offset = match iid {
         _ if iid == IID_IUNKNOWN || iid == IID_ISHELL_LINK_W => 0,
         _ if iid == IID_IPERSIST_FILE || iid == IID_IPERSIST => 4,
         _ if iid == IID_ISHELL_LINK_A => 8,
         _ => {
-            let _ = memory.write_ptr(out, 0);
+            write_ptr(memory, out, 0);
             return E_NOINTERFACE;
         }
     };
     if let Some(link) = ctx.shared.borrow_mut().ext.get_mut::<ShellLinks>().get_mut(&object) {
         link.refs += 1;
     }
-    let _ = memory.write_ptr(out, u64::from(object + scaled(ctx, offset)));
+    write_ptr(memory, out, u64::from(object + scaled(ctx, offset)));
     S_OK
 }
 
-/// Read a string in the interface's character set.
-fn string(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+/// Read a string in the interface's character set, at its whole address
+/// (a 64-bit program's may be above 4 GiB, #1667).
+fn string(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
-    // (UTF-16 whole; an A caller's text through the code page, #706.)
-    if wide {
-        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
-    } else {
-        unicode::ansi_to_string(&read_cstr(memory, va))
+    if let Ok(va) = u32::try_from(va) {
+        // (UTF-16 whole; an A caller's text through the code page, #706.)
+        return if wide { String::from_utf16_lossy(&unicode::read_wstr(memory, va)) } else { unicode::ansi_to_string(&read_cstr(memory, va)) };
     }
+    if wide {
+        return crate::win32::nt6::typeinfo::wide_at(memory, va);
+    }
+    let mut bytes = Vec::new();
+    while bytes.len() < 4096 {
+        match memory.read_bytes_at(va + bytes.len() as u64, 1).and_then(|b| b.first().copied()) {
+            Some(0) | None => break,
+            Some(byte) => bytes.push(byte),
+        }
+    }
+    unicode::ansi_to_string(&bytes)
 }
 
-/// Write `text` to a buffer of `capacity` characters, truncated, with a NUL.
-fn put(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str, wide: bool) {
+/// Write `text` to a buffer of `capacity` characters, truncated, with a
+/// NUL, at its whole address.
+fn put(memory: &mut dyn GuestMemory, va: u64, capacity: u32, text: &str, wide: bool) {
     if va == 0 || capacity == 0 {
         return;
     }
-    if wide {
+    let bytes = if wide {
         let units: Vec<u16> = text.encode_utf16().collect();
         let count = units.len().min(capacity as usize - 1);
-        unicode::write_wide(memory, va, &units[..count], true);
+        units[..count].iter().chain(&[0]).flat_map(|unit| unit.to_le_bytes()).collect()
     } else {
         let bytes = unicode::string_to_cp(text);
         let count = bytes.len().min(capacity as usize - 1);
-        let _ = memory.write_bytes(va, &[&bytes[..count], b"\0"].concat());
-    }
+        [&bytes[..count], b"\0"].concat()
+    };
+    let _ = memory.write_bytes_at(va, &bytes);
+}
+
+/// A DWORD written at the program's whole address.
+fn put32(memory: &mut dyn GuestMemory, va: u64, value: u32) {
+    let _ = memory.write_bytes_at(va, &value.to_le_bytes());
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
@@ -205,6 +223,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    // The program's IIDs, strings, buffers and out pointers whole: a
+    // 64-bit program's may be above 4 GiB (#1667).
+    let w = crate::win32::x64::whole_args(ctx, &args[..count]);
     let (prefix, method) = name.split_once('_')?;
     let offset = INTERFACES.iter().find(|(p, _)| p.trim_end_matches('_') == prefix)?.1;
     let object = args[0].wrapping_sub(scaled(ctx, offset));
@@ -221,8 +242,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     };
     match method {
         "QueryInterface" => {
-            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
-            ok(query_interface(ctx, memory, object, &iid, args[2]))
+            let iid = memory.read_bytes_at(w[1], 16).unwrap_or_default();
+            ok(query_interface(ctx, memory, object, &iid, w[2]))
         }
         "AddRef" => {
             let mut shared = ctx.shared.borrow_mut();
@@ -244,25 +265,25 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // IShellLink
         "GetPath" => {
             let link = get(ctx);
-            put(memory, args[1], args[2], &link.target, wide);
-            if args[3] != 0 {
+            put(memory, w[1], args[2], &link.target, wide);
+            if w[3] != 0 {
                 // WIN32_FIND_DATA: zeroed, which callers accept.
                 let size = if wide { 592 } else { 320 };
-                let _ = memory.write_bytes(args[3], &vec![0u8; size]);
+                let _ = memory.write_bytes_at(w[3], &vec![0u8; size]);
             }
             ok(if link.target.is_empty() { S_FALSE } else { S_OK })
         }
         "GetIDList" => {
-            let _ = memory.write_ptr(args[1], 0);
+            write_ptr(memory, w[1], 0);
             ok(E_FAIL)
         }
         "SetIDList" | "SetHotkey" | "SetShowCmd" | "SetRelativePath" | "Resolve" => ok(S_OK),
         "GetHotkey" => {
-            let _ = memory.write_bytes(args[1], &[0, 0]);
+            let _ = memory.write_bytes_at(w[1], &[0, 0]);
             ok(S_OK)
         }
         "GetShowCmd" => {
-            let _ = memory.write_u32(args[1], 1); // SW_SHOWNORMAL
+            put32(memory, w[1], 1); // SW_SHOWNORMAL
             ok(S_OK)
         }
         "GetDescription" | "GetWorkingDirectory" | "GetArguments" => {
@@ -272,11 +293,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 "GetWorkingDirectory" => link.working_dir,
                 _ => link.arguments,
             };
-            put(memory, args[1], args[2], &text, wide);
+            put(memory, w[1], args[2], &text, wide);
             ok(S_OK)
         }
         "SetPath" | "SetDescription" | "SetWorkingDirectory" | "SetArguments" => {
-            let text = string(memory, args[1], wide);
+            let text = string(memory, w[1], wide);
             edit(ctx, &|link| match method {
                 "SetPath" => link.target = text.clone(),
                 "SetDescription" => link.description = text.clone(),
@@ -289,14 +310,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (with none, the target's).
         "GetIconLocation" => {
             let link = get(ctx);
-            put(memory, args[1], args[2], &link.icon_location, wide);
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], link.icon_index as u32);
+            put(memory, w[1], args[2], &link.icon_location, wide);
+            if w[3] != 0 {
+                put32(memory, w[3], link.icon_index as u32);
             }
             ok(S_OK)
         }
         "SetIconLocation" => {
-            let path = string(memory, args[1], wide);
+            let path = string(memory, w[1], wide);
             let index = args[2] as i32;
             edit(ctx, &|link| {
                 link.icon_location = path.clone();
@@ -306,12 +327,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // IPersistFile
         "GetClassID" => {
-            let _ = memory.write_bytes(args[1], &CLSID_SHELL_LINK);
+            let _ = memory.write_bytes_at(w[1], &CLSID_SHELL_LINK);
             ok(S_OK)
         }
         "IsDirty" => ok(if ctx.shared.borrow().ext.get::<ShellLinks>()[&object].dirty { S_OK } else { S_FALSE }),
         "Load" => {
-            let path = string(memory, args[1], true);
+            let path = string(memory, w[1], true);
             let link = crt::host_path_in(ctx, path.as_bytes()).and_then(|p| std::fs::read(p).ok()).and_then(|b| lnk::read(&b));
             match link {
                 Some(link) => {
@@ -325,7 +346,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         "Save" => {
-            let path = string(memory, args[1], true);
+            let path = string(memory, w[1], true);
             let bytes = lnk::write(&get(ctx));
             let target = crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write);
             if target.is_err() {
@@ -341,7 +362,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "SaveCompleted" => ok(S_OK),
         "GetCurFile" => {
-            let _ = memory.write_u32(args[1], 0);
+            // (&LPOLESTR): a pointer out.
+            write_ptr(memory, w[1], 0);
             ok(S_FALSE)
         }
         _ => None,
@@ -578,5 +600,42 @@ mod tests {
         assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, buffer)), "C:\\Program Files (x86)\\IrfanView\\i_view32.exe");
         assert_eq!(call(&mut memory, "ShellLinkW_GetArguments", &[link, buffer, 260]), S_OK);
         assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, buffer)), "/thumbs");
+    }
+
+    /// A 64-bit installer's strings, buffers, IIDs and out pointers on its
+    /// heap above 4 GiB (#1667): read and written at their whole addresses.
+    #[test]
+    fn a_64_bit_programs_strings_and_outs_above_4_gib_are_used_whole() {
+        use crate::win32::nt6::testing::High;
+        use crate::win32::nt6::typeinfo::read_ptr;
+        const TEXT: u64 = 0x2_0000_1000;
+        const ANSI: u64 = 0x2_0000_1800;
+        const BUFFER: u64 = 0x2_0000_2000;
+        const IID_AT: u64 = 0x2_0000_3000;
+        const OUT: u64 = 0x2_0000_4000;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        assert_eq!(create(&ctx, &mut m, &IID_ISHELL_LINK_W, 0x500), S_OK);
+        let link = read_ptr(&mut m, 0x500);
+        let call = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || dispatch(&ctx, m, name, &narrow)).unwrap().value
+        };
+        let _ = m.write_bytes_at(TEXT, &"C:\\Apps\\a.exe\0".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+        assert_eq!(call(&mut m, "ShellLinkW_SetPath", &[link, TEXT]), S_OK);
+        assert_eq!(call(&mut m, "ShellLinkW_GetPath", &[link, BUFFER, 260, 0, 0]), S_OK);
+        assert_eq!(crate::win32::nt6::typeinfo::wide_at(&mut m, BUFFER), "C:\\Apps\\a.exe");
+        assert_eq!(call(&mut m, "ShellLinkW_GetShowCmd", &[link, OUT]), S_OK);
+        assert_eq!(m.read_bytes_at(OUT, 4), Some(vec![1, 0, 0, 0]));
+        let _ = m.write_bytes_at(IID_AT, &IID_ISHELL_LINK_A);
+        assert_eq!(call(&mut m, "ShellLinkW_QueryInterface", &[link, IID_AT, OUT + 8]), S_OK);
+        let ansi = read_ptr(&mut m, OUT + 8);
+        assert_eq!(ansi, link + 16, "IShellLinkA, the third interface");
+        let _ = m.write_bytes_at(ANSI, b"/x\0");
+        assert_eq!(call(&mut m, "ShellLinkA_SetArguments", &[ansi, ANSI]), S_OK);
+        assert_eq!(call(&mut m, "ShellLinkA_GetArguments", &[ansi, BUFFER + 0x400, 16]), S_OK);
+        assert_eq!(m.read_bytes_at(BUFFER + 0x400, 3), Some(b"/x\0".to_vec()));
+        assert_eq!(m.read_bytes(OUT as u32, 16), Some(vec![0; 16]), "nothing at the low halves");
     }
 }

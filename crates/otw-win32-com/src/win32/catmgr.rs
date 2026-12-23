@@ -143,16 +143,28 @@ fn new_enum(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: [u8; 16], items
     object
 }
 
-fn read_guid(memory: &mut dyn GuestMemory, va: u32) -> [u8; 16] {
+/// A GUID of the program's at its whole address (a 64-bit program's may
+/// be above 4 GiB, #1667).
+fn read_guid(memory: &mut dyn GuestMemory, va: u64) -> [u8; 16] {
     let mut guid = [0u8; 16];
-    if let Some(bytes) = memory.read_bytes(va, 16) {
+    if let Some(bytes) = memory.read_bytes_at(va, 16).filter(|b| b.len() == 16) {
         guid.copy_from_slice(&bytes);
     }
     guid
 }
 
-fn guids(memory: &mut dyn GuestMemory, count: u32, va: u32) -> Vec<[u8; 16]> {
-    (0..count.min(4096)).map(|i| read_guid(memory, va + i * 16)).collect()
+fn guids(memory: &mut dyn GuestMemory, count: u32, va: u64) -> Vec<[u8; 16]> {
+    (0..u64::from(count.min(4096))).map(|i| read_guid(memory, va + i * 16)).collect()
+}
+
+/// A DWORD at the program's whole address.
+fn u32_at(memory: &mut dyn GuestMemory, va: u64) -> Option<u32> {
+    memory.read_bytes_at(va, 4).filter(|b| b.len() == 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// A DWORD written at the program's whole address.
+fn put32(memory: &mut dyn GuestMemory, va: u64, value: u32) {
+    let _ = memory.write_bytes_at(va, &value.to_le_bytes());
 }
 
 fn class_key(clsid: &[u8], kind: &str) -> String {
@@ -187,38 +199,44 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let count = arg_count(name)?;
     let (group, method) = name.split_once('_')?;
     let this = args[0];
+    // The program's GUIDs, arrays and out pointers whole: a 64-bit
+    // program's may be above 4 GiB (#1667).
+    let mut w = crate::win32::x64::whole_args(ctx, &args[..count.min(args.len())]);
+    w.resize(count, 0);
     let value = match group {
         "CatReg" | "CatInfo" => {
             let object = if group == "CatReg" { this } else { this.wrapping_sub(crate::win32::ptr_size(ctx)) };
             if !ctx.shared.borrow().ext.get::<CatState>().managers.contains_key(&object) {
                 return Some(ApiOutcome::new(E_FAIL, count));
             }
-            manager(ctx, memory, object, method, args)
+            manager(ctx, memory, object, method, args, &w)
         }
         _ => {
             if !ctx.shared.borrow().ext.get::<CatState>().enums.contains_key(&this) {
                 return Some(ApiOutcome::new(E_FAIL, count));
             }
-            enumerator(ctx, memory, this, method, args)
+            enumerator(ctx, memory, this, method, args, &w)
         }
     };
     Some(ApiOutcome::new(value, count))
 }
 
-fn manager(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, method: &str, args: &[u32]) -> u32 {
+/// `args` the call's arguments as they are, `w` the same whole.
+fn manager(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, method: &str, args: &[u32], w: &[u64]) -> u32 {
+    use crate::win32::nt6::typeinfo::write_ptr;
     match method {
         "QueryInterface" => {
-            let iid = read_guid(memory, args[1]);
+            let iid = read_guid(memory, w[1]);
             let pointer = if iid == IID_IUNKNOWN || iid == IID_ICATREGISTER {
                 object
             } else if iid == IID_ICATINFORMATION {
                 object + crate::win32::ptr_size(ctx)
             } else {
-                let _ = memory.write_ptr(args[2], 0);
+                write_ptr(memory, w[2], 0);
                 return E_NOINTERFACE;
             };
             ctx.shared.borrow_mut().ext.get_mut::<CatState>().managers.get_mut(&object).unwrap().refs += 1;
-            let _ = memory.write_ptr(args[2], u64::from(pointer));
+            write_ptr(memory, w[2], u64::from(pointer));
             S_OK
         }
         "AddRef" => {
@@ -239,27 +257,31 @@ fn manager(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, method: 
             refs
         }
         "RegisterCategories" => {
-            for index in 0..args[1].min(4096) {
-                let info = args[2] + index * CATEGORYINFO_SIZE as u32;
+            for index in 0..u64::from(args[1].min(4096)) {
+                let info = w[2] + index * CATEGORYINFO_SIZE as u64;
                 let catid = read_guid(memory, info);
-                let lcid = memory.read_u32(info + 16).unwrap_or(0x409);
-                let text = unicode::wide_to_ansi(&unicode::read_wstr(memory, info + 20));
+                let lcid = u32_at(memory, info + 16).unwrap_or(0x409);
+                let units: Vec<u16> = match u32::try_from(info + 20) {
+                    Ok(low) => unicode::read_wstr(memory, low),
+                    Err(_) => crate::win32::nt6::typeinfo::wide_at(memory, info + 20).encode_utf16().collect(),
+                };
+                let text = unicode::wide_to_ansi(&units);
                 registry::set_string(&category_key(&catid), &format!("{lcid:x}"), &text);
             }
             S_OK
         }
         "UnRegisterCategories" => {
-            for catid in guids(memory, args[1], args[2]) {
+            for catid in guids(memory, args[1], w[2]) {
                 registry::delete_key(&category_key(&catid));
             }
             S_OK
         }
         "RegisterClassImplCategories" | "RegisterClassReqCategories" | "UnRegisterClassImplCategories"
         | "UnRegisterClassReqCategories" => {
-            let clsid = read_guid(memory, args[1]);
+            let clsid = read_guid(memory, w[1]);
             let kind = if method.contains("Impl") { "Implemented" } else { "Required" };
             let key = class_key(&clsid, kind);
-            for catid in guids(memory, args[2], args[3]) {
+            for catid in guids(memory, args[2], w[3]) {
                 let entry = format!("{key}\\{}", shell::guid_text(&catid));
                 if method.starts_with("Un") {
                     registry::delete_key(&entry);
@@ -287,18 +309,19 @@ fn manager(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, method: 
                 })
                 .collect();
             let enumerator = new_enum(ctx, memory, IID_IENUMCATEGORYINFO, items);
-            let _ = memory.write_ptr(args[2], u64::from(enumerator));
+            write_ptr(memory, w[2], u64::from(enumerator));
             S_OK
         }
         "GetCategoryDesc" => {
-            let catid = read_guid(memory, args[1]);
-            let _ = memory.write_u32(args[3], 0);
+            // (catid, lcid, &LPWSTR): a pointer out.
+            let catid = read_guid(memory, w[1]);
+            write_ptr(memory, w[3], 0);
             match description(&catid, args[2]) {
                 Some(text) => {
                     let text = wide(&text);
                     let copy = ctx.shared.borrow_mut().heap.alloc(text.len() as u32).unwrap_or(0);
                     let _ = memory.write_bytes(copy, &text);
-                    let _ = memory.write_u32(args[3], copy);
+                    write_ptr(memory, w[3], u64::from(copy));
                     S_OK
                 }
                 None => CAT_E_CATIDNOEXIST,
@@ -307,8 +330,8 @@ fn manager(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, method: 
         "EnumClassesOfCategories" => {
             // (count implemented, implemented[], count required, required[], out)
             // A count of -1 means "any".
-            let implemented = (args[1] != u32::MAX).then(|| guids(memory, args[1], args[2]));
-            let required = (args[3] != u32::MAX).then(|| guids(memory, args[3], args[4]));
+            let implemented = (args[1] != u32::MAX).then(|| guids(memory, args[1], w[2]));
+            let required = (args[3] != u32::MAX).then(|| guids(memory, args[3], w[4]));
             let items = registry::subkeys("HKEY_CLASSES_ROOT\\CLSID")
                 .iter()
                 .filter_map(|name| shell::parse_guid(name))
@@ -316,21 +339,22 @@ fn manager(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, method: 
                 .map(|clsid| clsid.to_vec())
                 .collect();
             let enumerator = new_enum(ctx, memory, IID_IENUMGUID, items);
-            let _ = memory.write_u32(args[5], enumerator);
+            // (An IEnumGUID pointer: 8 bytes in a 64-bit process.)
+            write_ptr(memory, w[5], u64::from(enumerator));
             S_OK
         }
         "IsClassOfCategories" => {
-            let clsid = read_guid(memory, args[1]);
-            let implemented = (args[2] != u32::MAX).then(|| guids(memory, args[2], args[3]));
-            let required = (args[4] != u32::MAX).then(|| guids(memory, args[4], args[5]));
+            let clsid = read_guid(memory, w[1]);
+            let implemented = (args[2] != u32::MAX).then(|| guids(memory, args[2], w[3]));
+            let required = (args[4] != u32::MAX).then(|| guids(memory, args[4], w[5]));
             if matches_categories(&clsid, implemented.as_deref(), required.as_deref()) { S_OK } else { S_FALSE }
         }
         "EnumImplCategoriesOfClass" | "EnumReqCategoriesOfClass" => {
-            let clsid = read_guid(memory, args[1]);
+            let clsid = read_guid(memory, w[1]);
             let kind = if method.contains("Impl") { "Implemented" } else { "Required" };
             let items = listed(&class_key(&clsid, kind)).into_iter().map(|g| g.to_vec()).collect();
             let enumerator = new_enum(ctx, memory, IID_IENUMGUID, items);
-            let _ = memory.write_ptr(args[2], u64::from(enumerator));
+            write_ptr(memory, w[2], u64::from(enumerator));
             S_OK
         }
         _ => E_FAIL,
@@ -358,17 +382,19 @@ fn matches_categories(clsid: &[u8; 16], implemented: Option<&[[u8; 16]]>, requir
     true
 }
 
-fn enumerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, method: &str, args: &[u32]) -> u32 {
+/// `args` the call's arguments as they are, `w` the same whole.
+fn enumerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, method: &str, args: &[u32], w: &[u64]) -> u32 {
+    use crate::win32::nt6::typeinfo::write_ptr;
     match method {
         "QueryInterface" => {
-            let iid = read_guid(memory, args[1]);
+            let iid = read_guid(memory, w[1]);
             let own = ctx.shared.borrow().ext.get::<CatState>().enums[&this].iid;
             if iid == IID_IUNKNOWN || iid == own {
                 ctx.shared.borrow_mut().ext.get_mut::<CatState>().enums.get_mut(&this).unwrap().refs += 1;
-                let _ = memory.write_ptr(args[2], u64::from(this));
+                write_ptr(memory, w[2], u64::from(this));
                 S_OK
             } else {
-                let _ = memory.write_ptr(args[2], 0);
+                write_ptr(memory, w[2], 0);
                 E_NOINTERFACE
             }
         }
@@ -399,13 +425,13 @@ fn enumerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, method:
                 e.position = end;
                 items
             };
-            let mut at = args[2];
+            let mut at = w[2];
             for item in &items {
-                let _ = memory.write_bytes(at, item);
-                at += item.len() as u32;
+                let _ = memory.write_bytes_at(at, item);
+                at += item.len() as u64;
             }
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], items.len() as u32);
+            if w[3] != 0 {
+                put32(memory, w[3], items.len() as u32);
             }
             if items.len() == wanted { S_OK } else { S_FALSE }
         }
@@ -424,7 +450,7 @@ fn enumerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, method:
             let copy = ctx.shared.borrow().ext.get::<CatState>().enums[&this].clone();
             let clone = new_enum(ctx, memory, copy.iid, copy.items);
             ctx.shared.borrow_mut().ext.get_mut::<CatState>().enums.get_mut(&clone).unwrap().position = copy.position;
-            let _ = memory.write_u32(args[1], clone);
+            write_ptr(memory, w[1], u64::from(clone));
             S_OK
         }
         _ => E_FAIL,
@@ -562,5 +588,58 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "CatInfo_Release", &[information]), 1);
         assert_eq!(call(&ctx, &mut m, "CatReg_Release", &[register]), 0);
         assert_eq!(call(&ctx, &mut m, "CatReg_AddRef", &[register]), E_FAIL);
+    }
+
+    /// A 64-bit program's CATEGORYINFOs, GUIDs, buffers and out pointers
+    /// on its heap above 4 GiB (#1667): read and written whole, the
+    /// pointers out (the description, the enumerators) 8 bytes wide.
+    #[test]
+    fn a_64_bit_programs_guids_and_outs_above_4_gib_are_used_whole() {
+        use crate::win32::nt6::testing::High;
+        use crate::win32::nt6::typeinfo::read_ptr;
+        const INFO: u64 = 0x2_0000_1000;
+        const CLSID: u64 = 0x2_0000_2000;
+        const SAFE: u64 = 0x2_0000_2100;
+        const BUFFER: u64 = 0x2_0000_3000;
+        const OUT: u64 = 0x2_0000_4000;
+        let _drive = crate::win32::crt::TestDir::drive("catmgr-high");
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        let clsid = shell::parse_guid("{25336920-03F9-11CF-8FD0-00AA00686F13}").unwrap();
+        let safe = shell::parse_guid("{7DD95801-9882-11CF-9FA9-00AA006C42C4}").unwrap();
+        let _ = m.write_bytes_at(CLSID, &clsid);
+        let _ = m.write_bytes_at(SAFE, &safe);
+        assert_eq!(create(&ctx, &mut m, &IID_ICATREGISTER, 0x100), S_OK);
+        let register = read_ptr(&mut m, 0x100);
+        let information = register + 8;
+        let call = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || dispatch(&ctx, m, name, &narrow)).unwrap().value
+        };
+        let _ = m.write_bytes_at(INFO, &safe);
+        let _ = m.write_bytes_at(INFO + 16, &0x409u32.to_le_bytes());
+        let _ = m.write_bytes_at(INFO + 20, &wide("Safe for scripting"));
+        assert_eq!(call(&mut m, "CatReg_RegisterCategories", &[register, 1, INFO]), S_OK);
+        assert_eq!(call(&mut m, "CatReg_RegisterClassImplCategories", &[register, CLSID, 1, SAFE]), S_OK);
+        let _ = m.write_bytes_at(OUT, &[0xAA; 8]);
+        assert_eq!(call(&mut m, "CatInfo_GetCategoryDesc", &[information, SAFE, 0x409, OUT]), S_OK);
+        let text = read_ptr(&mut m, OUT);
+        assert_eq!(crate::win32::nt6::typeinfo::wide_at(&mut m, text), "Safe for scripting", "a whole 8-byte pointer");
+        assert_eq!(call(&mut m, "CatInfo_IsClassOfCategories", &[information, CLSID, 1, SAFE, u64::from(u32::MAX), 0]), S_OK);
+        let _ = m.write_bytes_at(OUT + 8, &[0xAA; 8]);
+        assert_eq!(call(&mut m, "CatInfo_EnumClassesOfCategories", &[information, 1, SAFE, u64::from(u32::MAX), 0, OUT + 8]), S_OK);
+        let classes = read_ptr(&mut m, OUT + 8);
+        assert!(classes != 0 && classes < 1 << 32, "the enumerator, 8 bytes: {classes:#x}");
+        assert_eq!(call(&mut m, "CatInfo_EnumImplCategoriesOfClass", &[information, CLSID, OUT + 8]), S_OK);
+        let classes = read_ptr(&mut m, OUT + 8);
+        assert_eq!(call(&mut m, "CatEnum_Next", &[classes, 1, BUFFER, OUT + 16]), S_OK);
+        assert_eq!(m.read_bytes_at(BUFFER, 16), Some(safe.to_vec()));
+        assert_eq!(m.read_bytes_at(OUT + 16, 4), Some(vec![1, 0, 0, 0]));
+        let _ = m.write_bytes_at(OUT + 24, &[0xAA; 8]);
+        assert_eq!(call(&mut m, "CatEnum_Clone", &[classes, OUT + 24]), S_OK);
+        let clone = read_ptr(&mut m, OUT + 24);
+        assert!(clone != 0 && clone < 1 << 32, "{clone:#x}");
+        assert_eq!(m.read_bytes(OUT as u32, 32), Some(vec![0; 32]), "nothing at the low halves");
     }
 }
