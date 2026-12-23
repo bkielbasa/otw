@@ -267,7 +267,10 @@ impl Cmd<'_> {
         if !word.starts_with('"') {
             if let Some((name, args)) = builtin_split(word, rest) {
                 let code = self.builtin(name, &args, io)?;
-                self.finish(name, code);
+                // `call` leaves ERRORLEVEL as what it ran set it.
+                if name != "call" {
+                    self.finish(name, code);
+                }
                 return Ok(Outcome::Done(code));
             }
         }
@@ -369,19 +372,21 @@ impl Cmd<'_> {
                 if file_ancestor {
                     self.errln(io, "The directory name is invalid.");
                     self.errorlevel = 267;
-                    return Ok(Outcome::Done(267));
+                    return Ok(Outcome::Done(1));
                 }
                 self.errln(io, "The system cannot find the path specified.");
                 self.errorlevel = 3;
-                return Ok(Outcome::Done(3));
+                return Ok(Outcome::Done(1));
             }
         }
         let message = format!(
             "'{name}' is not recognized as an internal or external command,\r\noperable program or batch file."
         );
         self.errln(io, &message);
+        // ERRORLEVEL 9009, the command's code 1: `cmd /c nofound` exits
+        // with 1 (pipe1621.cmd round 6, not-found-exit, #1661).
         self.errorlevel = 9009;
-        Ok(Outcome::Done(9009))
+        Ok(Outcome::Done(1))
     }
 
     pub(super) fn start_program(&mut self, program: &str, command_line: &str, io: Io, wait: bool) -> Outcome {

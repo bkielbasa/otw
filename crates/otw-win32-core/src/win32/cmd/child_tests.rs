@@ -322,7 +322,7 @@ fn cmdcmdline_is_the_command_line_as_started() {
     let mut host = MemoryHost::new();
     host.clear_output();
     let line = "\"C:\\Windows\\system32\\cmd.exe\" /d /c \"echo [%cmdcmdline%]\"";
-    Cmd::new(&mut host).main_as(line, "/d /c \"echo [%cmdcmdline%]\"");
+    Cmd::new(&mut host).main_as(line);
     assert_eq!(host.screen().trim_end(), format!("[{line}]"));
     assert_eq!(windows("cmdline-started")[0], "[\"C:\\Windows\\system32\\cmd.exe\" /d /c \"out\\pipe1621.cmd > out\\pipe1621.txt 2>&1\"]");
 }
@@ -434,20 +434,24 @@ const B1656: &str = "> b1656.cmd echo @echo [%%0] [%%1] [%%*]\n";
 fn a_programs_word_ends_at_a_slash() {
     // #1656, slash-word-program: `cmd/c x` starts `cmd /c x`; a word
     // starting with a drive is not cut (`%ComSpec%/c`: cmd.exe is no
-    // folder). Left out: the four `C:/...` lines, whose cmd.exe (started
-    // whole) finds `/c` in `/cmd.exe` of its own command line.
+    // folder). The `C:/...` lines start cmd.exe whole, which finds `/s`
+    // and `/c` in its own word (`/system32/cmd.exe`) and runs `md.exe /c
+    // echo ...`: "The syntax of the command is incorrect." (#1661).
     let mut host = MemoryHost::new();
     let printed = batch_in_run(
         &mut host,
         &format!(
-            "{B1656}cmd/c echo [%%cmdcmdline%%]\ncmd.exe/c echo [%%cmdcmdline%%]\n\"cmd\"/c echo [%%cmdcmdline%%]\n\"cmd.exe\"/c echo [%%cmdcmdline%%]\n%ComSpec%/c echo [%%cmdcmdline%%]\n\"%ComSpec%\"/c echo [%%cmdcmdline%%]\nC:\\Windows\\system32\\cmd/c echo [%%cmdcmdline%%]\ncmd/c/d echo [%%cmdcmdline%%]"
+            "{B1656}cmd/c echo [%%cmdcmdline%%]\ncmd.exe/c echo [%%cmdcmdline%%]\n\"cmd\"/c echo [%%cmdcmdline%%]\n\"cmd.exe\"/c echo [%%cmdcmdline%%]\n%ComSpec%/c echo [%%cmdcmdline%%]\n\"%ComSpec%\"/c echo [%%cmdcmdline%%]\nC:\\Windows\\system32\\cmd/c echo [%%cmdcmdline%%]\ncmd/c/d echo [%%cmdcmdline%%]\nC:/Windows/system32/cmd.exe /c echo [%%cmdcmdline%%]\nC:\\Windows/system32/cmd.exe /c echo [%%cmdcmdline%%]\nC:\\Windows\\system32/cmd.exe /c echo [%%cmdcmdline%%]"
         ),
     );
-    let expected: Vec<String> = windows("slash-word-program")
+    let mut expected: Vec<String> = windows("slash-word-program")
         .into_iter()
-        .filter(|l| *l != "The syntax of the command is incorrect.")
         .map(|l| l.replace("C:\\Windows\\system32\\cmd.exe", CMD_EXE))
         .collect();
+    // Left out: `"C:/Windows/system32/cmd.exe" /c ...`, whose command
+    // `md.exe" /c echo ...` (an unclosed quote) Windows' md refuses too,
+    // where `md .exe" /c echo x` makes `.exe` (round 6; #1704).
+    expected.remove(expected.len() - 3);
     assert_eq!(printed, expected);
 }
 
@@ -471,7 +475,8 @@ fn a_batch_files_and_a_paths_word_end_at_a_slash() {
     // #1656, slash-word-call and slash-word-path: `call b1656/x y` gives
     // %0 `b1656` and %1 `/x`; `x1656\p1656/c` starts `x1656\p1656 /c`;
     // `x1656/p1656.exe` is `x1656`; a quoted word is cut after its quote
-    // only. (The `el=` lines, cmd /c's exit codes, are left out.)
+    // only; cmd /c's exit code 1 after a command not found or a path
+    // that is not there (#1661).
     let mut host = MemoryHost::new();
     host.install_cmd("D:\\run\\work1621\\x1656\\p1656.exe");
     host.env.retain(|(name, _)| !name.eq_ignore_ascii_case("ComSpec"));
@@ -506,9 +511,9 @@ fn a_batch_files_and_a_paths_word_end_at_a_slash() {
     }
     text.push_str("set \"PATH=%PATH%;%CD%\\x1656\"\ncmd /d /c \"p1656/c echo [%%^cmdcmdline%%]\" & call echo el=%%^errorlevel%%");
     let printed = batch_in_run(&mut host, &text);
-    let printed: Vec<&str> = printed.iter().map(String::as_str).filter(|l| !l.starts_with("el=")).collect();
+    let printed: Vec<&str> = printed.iter().map(String::as_str).collect();
     let expected: Vec<&str> =
-        windows("slash-word-call").into_iter().chain(windows("slash-word-path")).filter(|l| !l.starts_with("el=")).collect();
+        windows("slash-word-call").into_iter().chain(windows("slash-word-path")).collect();
     assert_eq!(printed, expected);
 }
 
@@ -638,4 +643,154 @@ goto :eof",
     let mut expected = vec!["== call-slash"];
     expected.extend(windows("call-slash"));
     assert_eq!(printed, expected);
+}
+
+/// Round 5's cmd-switches, run1661's command lines (each started as
+/// cmd.exe exactly so, then `exit=CODE`), and whether this replay leaves
+/// one out: `-c`, `echo hi45` and `/q` without `/c` print the banner
+/// (OTW's own), `/u` writes UTF-16 (#1695), `"echo" hi23` runs echo
+/// (#1705).
+const SWITCHES: &[(&str, bool)] = &[
+    ("C:/Windows/system32/cmd.exe /c echo [%cmdcmdline%]", true),
+    ("x/c echo hi1 [%cmdcmdline%]", true),
+    ("\"x/c\" echo hi2", true),
+    ("x /c echo hi3", true),
+    ("cmd.exe/c echo hi4", true),
+    ("x/d/c echo hi5", true),
+    ("cmd /d/c echo hi6", true),
+    ("cmd /cecho hi7", true),
+    ("cmd /c/d echo hi8", true),
+    ("cmd /x /c echo hi9", true),
+    ("cmd /xyz /c echo hi10", true),
+    ("cmd foo /c echo hi11", true),
+    ("cmd /d foo /c echo hi12", true),
+    ("cmd foo/c echo hi13", true),
+    ("cmd \"/c\" echo hi14", true),
+    ("cmd \"foo /c\" echo hi15", true),
+    ("cmd /C echo hi16", true),
+    ("cmd -c echo hi17 ", false),
+    ("cmd    /c   echo hi18", true),
+    ("cmd /c echo hi19 /c x", true),
+    ("cmd /c", true),
+    ("cmd /c \"echo hi20\"", true),
+    ("cmd /s /c \"echo hi21\"", true),
+    ("cmd /s/c \"echo hi22\"", true),
+    ("cmd /c \"\"echo\" hi23\"", false),
+    ("cmd /c \"echo \"hi24\" x\"", true),
+    ("cmd /s /c \"echo \"hi25\" x\"", true),
+    ("cmd /v /c \"set A=1& echo [!A!] hi26\"", true),
+    ("cmd /v:on /c \"set A=1& echo [!A!] hi27\"", true),
+    ("cmd /von /c \"set A=1& echo [!A!] hi28\"", true),
+    ("cmd /v:off /c \"set A=1& echo [!A!] hi29\"", true),
+    ("cmd /v:x /c \"set A=1& echo [!A!] hi30\"", true),
+    ("cmd /v:on/c \"set A=1& echo [!A!] hi31\"", true),
+    ("cmd /q/v:on/c \"set A=1& echo [!A!] hi32\"", true),
+    ("cmd /e:off /c \"if defined PATH (echo ext hi33) else echo noext hi33\"", true),
+    ("cmd /e:on /c \"if defined PATH (echo ext hi34) else echo noext hi34\"", true),
+    ("cmd /eoff /c \"if defined PATH (echo ext hi35) else echo noext hi35\"", true),
+    ("cmd /x:off /c \"if defined PATH (echo ext hi36) else echo noext hi36\"", true),
+    ("cmd /y /c \"if defined PATH (echo ext hi37) else echo noext hi37\"", true),
+    ("cmd /a /c echo hi38", true),
+    ("cmd /u /c echo hi39>u1661.txt", false),
+    ("cmd /t:1f /c echo hi40", true),
+    ("cmd /f:on /c echo hi41", true),
+    ("cmd /q /c echo hi42", true),
+    ("cmd /k echo hi43 ", true),
+    ("cmd /d/k echo hi44 ", true),
+    ("cmd echo hi45 ", false),
+    ("cmd /q ", false),
+    ("cmd /c c1660.cmd/x y", true),
+    ("cmd /q /c c1660.cmd", true),
+    ("cmd /c /q echo hi46", true),
+    ("C:\\Windows/system32/cmd.exe /d /c echo hi47", true),
+    ("\"C:\\Windows\\system32\\cmd.exe\" /d /c echo hi48 [%cmdcmdline%]", true),
+    ("\"a b/c\" echo hi49", true),
+    ("a\"b/c\" echo hi50", true),
+    ("/c echo hi51", true),
+    ("/d /c echo hi52", true),
+    ("cmd/k echo hi53 ", true),
+    ("cmd /c echo hi54 & echo hi54b", true),
+];
+
+#[test]
+fn cmd_finds_its_switches_in_its_whole_command_line() {
+    // #1661, cmd-switches: each `/` and its letter from the start of the
+    // line, the program's word too; `/c` and `/k` take the rest after
+    // the letter; `C:/Windows/system32/cmd.exe /c x` runs `md.exe /c x`.
+    let mut host = MemoryHost::new();
+    host.mkdir("D:\\run\\work1621");
+    host.file("D:\\run\\work1621\\c1660.cmd", "@echo c [%0] [%1] [%*]\r\n@echo c-second\r\n");
+    host.cwd = "D:\\run\\work1621".into();
+    // Windows' lines, one run each, its `exit=` line last.
+    let mut chunks: Vec<Vec<&str>> = vec![Vec::new()];
+    for line in windows("cmd-switches") {
+        if line == "size 12" {
+            continue;
+        }
+        chunks.last_mut().unwrap().push(line);
+        let code = line.rfind("exit=").map(|at| &line[at + 5..]);
+        if code.is_some_and(|code| !code.is_empty() && code.bytes().all(|b| b.is_ascii_digit())) {
+            chunks.push(Vec::new());
+        }
+    }
+    chunks.pop();
+    assert_eq!(chunks.len(), SWITCHES.len());
+    for ((line, replayed), expected) in SWITCHES.iter().zip(chunks) {
+        if !replayed {
+            continue;
+        }
+        host.clear_output();
+        let code = Cmd::new(&mut host).main_as(line);
+        let printed = format!("{}exit={code}", host.screen());
+        assert_eq!(printed.lines().collect::<Vec<_>>(), expected, "{line}");
+    }
+}
+
+#[test]
+fn md_takes_no_switch() {
+    // #1661, md-switches (round 6, run 51346666231): a `/` word anywhere,
+    // glued too, is "The syntax of the command is incorrect." and makes
+    // nothing; `-c` is a name. Left out: a quoted or unclosed `"x4 /c"`,
+    // which makes `x4` and says the path is not there (#1704).
+    let mut host = MemoryHost::new();
+    let windows = windows("md-switches");
+    let cases: [(&str, &[usize]); 7] = [
+        ("md.exe /c x1", &[0, 1]),
+        ("md /c", &[2, 3]),
+        ("md /x x2", &[4, 5]),
+        ("md x3 /c", &[6, 7]),
+        ("md \"a6/b6\"", &[14]),
+        ("md x7/c", &[15, 16]),
+        ("md x8 -c", &[17]),
+    ];
+    let mut text = String::from("cd /d \"%~dp0work1621\"\nmd m1661\ncd m1661\n");
+    let mut expected = Vec::new();
+    for (line, lines) in cases {
+        text.push_str(&format!("{line}\necho el=%errorlevel%\n"));
+        expected.extend(lines.iter().map(|&i| windows[i]));
+    }
+    assert_eq!(batch_in_run(&mut host, &text), expected);
+    let mut made = |name: &str| host.metadata(&format!("D:\\run\\work1621\\m1661\\{name}")).is_ok();
+    assert!(made("a6\\b6") && made("x8") && made("-c"));
+    assert!(!made("x1") && !made("x2") && !made("x3") && !made("x7") && !made("c"));
+    assert_eq!(&windows[18..], ["D:\\run\\work1621\\m1661\\-c", "D:\\run\\work1621\\m1661\\.exe", "D:\\run\\work1621\\m1661\\a6", "D:\\run\\work1621\\m1661\\x4", "D:\\run\\work1621\\m1661\\x6", "D:\\run\\work1621\\m1661\\x8", "D:\\run\\work1621\\m1661\\a6\\b6"]);
+}
+
+#[test]
+fn cmd_c_exits_with_its_last_commands_code() {
+    // #1661, not-found-exit (round 6): `cmd /c nofound` exits with 1 (in a
+    // batch file ERRORLEVEL is 9009), a path not there too; `nofound &
+    // echo after` with 0, echo's.
+    let mut host = MemoryHost::new();
+    let text = "cmd /d /c nofound1662 & call echo el=%%^errorlevel%%
+cmd /d /c /d echo x & call echo el=%%^errorlevel%%
+cmd /d /c nofound1662/x & call echo el=%%^errorlevel%%
+cmd /d /c sub1662\\nofound & call echo el=%%^errorlevel%%
+cmd /d /c \"nofound1662 & echo after\" & call echo el=%%^errorlevel%%
+cmd /d /c \"/d\" & call echo el=%%^errorlevel%%
+/d
+echo el=%errorlevel%
+nofound1662/x
+echo el=%errorlevel%";
+    assert_eq!(batch_in_run(&mut host, text), windows("not-found-exit"));
 }

@@ -80,7 +80,9 @@ fn a_program_that_needs_elevation_gives_windows_message_and_740() {
 #[test]
 fn unknown_commands_set_9009() {
     let mut host = MemoryHost::new();
-    assert_eq!(run(&mut host, "frobnicate x"), 9009);
+    // cmd /c's exit code is 1, ERRORLEVEL 9009 (pipe1621.cmd round 6,
+    // not-found-exit, #1661).
+    assert_eq!(run(&mut host, "frobnicate x"), 1);
     assert_eq!(
         host.err(),
         "'frobnicate' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"

@@ -868,8 +868,17 @@ impl Cmd<'_> {
 
     /// `md dir...`, making the directories on the way too.
     pub(super) fn md(&mut self, args: &str, io: Io) -> i32 {
+        let mut quoted = false;
+        let slash = args.chars().any(|c| {
+            quoted ^= c == '"';
+            c == '/' && !quoted
+        });
         let args = Args::parse(args);
-        if args.words.is_empty() {
+        // md takes no switches, glued to a name too (`md x7/c`; `md
+        // "a6/b6"` makes a6\b6): `md.exe /c echo x` (what
+        // `C:/Windows/system32/cmd.exe /c echo x` runs) says so and makes
+        // nothing (pipe1621.cmd round 5, cmd-switches, #1661).
+        if args.words.is_empty() || !args.switches.is_empty() || slash {
             self.errln(io, "The syntax of the command is incorrect.");
             return 1;
         }

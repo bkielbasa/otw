@@ -285,8 +285,12 @@ impl Cmd<'_> {
         self.calling = true;
         let result = self.run_node(&node, io);
         self.calling = false;
+        // The command's own code (1 for one not found, its ERRORLEVEL
+        // 9009 kept: `cmd /c "call %ComSpec%/c"` exits with 1, round 4,
+        // #1661).
         match result {
-            Ok(_) | Err(Flow::ExitBatch) => Ok(self.errorlevel),
+            Ok(code) => Ok(code),
+            Err(Flow::ExitBatch) => Ok(self.errorlevel),
             Err(other) => Err(other),
         }
     }

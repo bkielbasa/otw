@@ -815,7 +815,7 @@ pub fn program(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: usize) -> 
             }
         }
         let mut cmd = crate::win32::cmd::Cmd::new(&mut host);
-        cmd.main_as(&line, arguments)
+        cmd.main_as(&line)
     };
     crate::win32::registry::flush();
     ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }

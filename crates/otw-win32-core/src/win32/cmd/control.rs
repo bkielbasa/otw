@@ -138,6 +138,16 @@ fn set_items(set: &str) -> Vec<String> {
 
 impl Cmd<'_> {
     pub(super) fn run_if(&mut self, node: &If, io: Io) -> Run {
+        // Without the extensions `defined` and `cmdextversion` are no
+        // keywords: `if defined PATH (...)` is a comparison missing its
+        // `==` (`cmd /e:off` and `/y`: "PATH was unexpected at this
+        // time.", exit code 1; pipe1621.cmd round 5, #1661).
+        if let (false, Test::Defined(word) | Test::CmdExtVersion(word)) = (self.extensions, &node.test) {
+            let word = self.late(word);
+            self.errln(io, &format!("{word} was unexpected at this time."));
+            self.errorlevel = 255;
+            return Ok(1);
+        }
         let truth = match &node.test {
             Test::ErrorLevel(level) => {
                 let level = self.late(level);

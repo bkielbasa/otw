@@ -121,6 +121,11 @@ pub struct Cmd<'h> {
     io: Io,
     /// The whole command line it was started with (%CMDCMDLINE%).
     command_line: String,
+    /// The code of the last line run, `cmd /c`'s exit code: the last
+    /// command's (0 after `echo`, whatever ERRORLEVEL is; 1 after one not
+    /// found, ERRORLEVEL 9009; pipe1621.cmd round 6, not-found-exit,
+    /// #1661).
+    last_code: i32,
     /// Reading commands at the prompt: an open block asks for more lines.
     prompting: bool,
     /// Ctrl+C was pressed and is still to be acted on (a running batch
@@ -178,6 +183,7 @@ impl<'h> Cmd<'h> {
             seed: seed ^ 0x2545_F491,
             io: Io { stdin, stdout, stderr },
             command_line: "cmd.exe".to_string(),
+            last_code: 0,
             prompting: false,
             ctrl_c: false,
             pipe_gone: false,
@@ -206,6 +212,7 @@ impl<'h> Cmd<'h> {
             seed: self.seed.wrapping_mul(747796405).wrapping_add(1),
             io,
             command_line: self.command_line.clone(),
+            last_code: 0,
             prompting: false,
             ctrl_c: false,
             pipe_gone: false,
@@ -216,54 +223,58 @@ impl<'h> Cmd<'h> {
 
     /// Run as cmd.exe started with `args` (its command line after the
     /// program name): `/c line`, `/k line`, `/q`, `/v:on`, `/e:off`, `/d`,
-    /// `/s`, or a batch file and its arguments; with none, the banner and
-    /// the prompt. Returns the exit code.
+    /// `/s`; without `/c` or `/k`, the banner and the prompt. Returns the
+    /// exit code.
     pub fn main(&mut self, args: &str) -> u32 {
-        let command_line = format!("cmd.exe {args}");
-        self.main_as(command_line.trim_end(), args)
+        let command_line = if args.is_empty() { "cmd.exe".to_string() } else { format!("cmd.exe {args}") };
+        self.main_as(&command_line)
     }
 
-    /// [`Cmd::main`] of a cmd.exe started with the whole `command_line`
-    /// (`args` its part after the program name): %CMDCMDLINE% is that
-    /// line exactly as given, as on Windows (`"C:\Windows\system32\cmd.exe"
-    /// /d /c "x.cmd"`, `cmd  /c echo` from a batch file's `cmd /c echo`;
-    /// pipe1621.cmd round 3, run 51320997194, #1631).
-    pub fn main_as(&mut self, command_line: &str, args: &str) -> u32 {
+    /// [`Cmd::main`] of a cmd.exe started with the whole `command_line`:
+    /// %CMDCMDLINE% is that line exactly as given, as on Windows
+    /// (`"C:\Windows\system32\cmd.exe" /d /c "x.cmd"`, `cmd  /c echo` from a
+    /// batch file's `cmd /c echo`; pipe1621.cmd round 3, run 51320997194,
+    /// #1631).
+    ///
+    /// The switches are looked for in the whole line, the program's own
+    /// word too, as cmd.exe does (round 5, cmd-switches, run 51343220558,
+    /// #1661): each `/` and the letter after it, other text skipped (`x/c
+    /// echo hi`, `cmd foo /c`, `"/c"`); `/c` or `/k` ends the search, its
+    /// command right after the letter (`/cecho hi`, `/c/d` runs `/d`); so
+    /// `C:/Windows/system32/cmd.exe /c x` takes `/s` from `/system32` and
+    /// runs `md.exe /c x`. `/v` is on unless `:off` follows, `/e:off` and
+    /// `/y` turn the extensions off (`/eoff`, `/x:off` do not). Without
+    /// `/c` or `/k` (`cmd echo hi`) it is the prompt.
+    pub fn main_as(&mut self, command_line: &str) -> u32 {
         self.command_line = command_line.to_string();
-        let mut rest = args;
         let mut strip_quotes = false;
-        loop {
-            rest = rest.trim_start();
-            if !rest.starts_with('/') {
-                break;
-            }
-            let end = rest[1..].find([' ', '\t', '/', '"']).map(|i| i + 1).unwrap_or(rest.len());
-            let switch = rest[1..end].to_ascii_lowercase();
-            let after = &rest[end..];
-            match switch.as_str() {
-                "c" => return self.run_and_exit(after, strip_quotes),
-                "k" => {
+        let mut rest = command_line;
+        while let Some(slash) = rest.find('/') {
+            rest = &rest[slash + 1..];
+            let Some(letter) = rest.chars().next() else { break };
+            let after = &rest[letter.len_utf8()..];
+            let off = after.get(..4).is_some_and(|text| text.eq_ignore_ascii_case(":off"));
+            match letter.to_ascii_lowercase() {
+                'c' => return self.run_and_exit(after, strip_quotes),
+                'k' => {
                     let line = self.strip_command_quotes(after, strip_quotes);
                     if let Some(code) = self.execute(&line) {
                         return code;
                     }
                     return self.interactive();
                 }
-                "q" => self.echo = false,
-                "s" => strip_quotes = true,
-                "v:on" | "v" => self.delayed = true,
-                "v:off" => self.delayed = false,
-                "e:off" | "x:off" | "y" => self.extensions = false,
-                "?" => {
+                'q' => self.echo = false,
+                's' => strip_quotes = true,
+                'v' => self.delayed = !off,
+                'e' => self.extensions = !off,
+                'x' => self.extensions = true,
+                'y' => self.extensions = false,
+                '?' => {
                     self.out(self.io, "Starts a new instance of the command interpreter.\r\n\r\nCMD [/C | /K] [/Q] [/D] [/V:ON | /V:OFF] [/E:ON | /E:OFF] [/S] [string]\r\n");
                     return 0;
                 }
                 _ => {}
             }
-            rest = after;
-        }
-        if !rest.trim().is_empty() {
-            return self.run_and_exit(rest, strip_quotes);
         }
         self.banner();
         self.interactive()
@@ -273,7 +284,7 @@ impl<'h> Cmd<'h> {
         let line = self.strip_command_quotes(line, strip_quotes);
         match self.execute(&line) {
             Some(code) => code,
-            None => self.errorlevel as u32,
+            None => self.last_code as u32,
         }
     }
 
@@ -363,12 +374,20 @@ impl<'h> Cmd<'h> {
             Err(error) => {
                 self.errln(self.io, &error.message());
                 self.errorlevel = 255;
+                self.last_code = 255;
                 return None;
             }
         };
         match self.run_node(&node, self.io) {
             Err(Flow::Exit(code)) => Some(code as u32),
-            _ => None,
+            Ok(code) => {
+                self.last_code = code;
+                None
+            }
+            _ => {
+                self.last_code = self.errorlevel;
+                None
+            }
         }
     }
 
