@@ -38,6 +38,18 @@ pub(super) fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, han
     }) {
         return own;
     }
+    // A leaf's object of the parent's (a socket, #1551): a handle of the
+    // child's to it, which its leaf takes in, inheritable when the
+    // parent's is.
+    if let Some((kind, object)) = crate::win32::dlls::registry::share(parent, handle) {
+        let inheritable = crate::win32::dlls::registry::inheritable(parent).contains(&handle);
+        return kobj::with(|k| {
+            let own = k.create(pid, kobj::Object::Leaf { kind, object })?;
+            k.set_inheritable(pid, own, inheritable);
+            Some(own)
+        })
+        .unwrap_or(0);
+    }
     // A file of the parent's own: the child gets the same open file.
     let file = {
         let shared = parent.shared.borrow();

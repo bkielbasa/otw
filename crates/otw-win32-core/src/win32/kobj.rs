@@ -90,7 +90,16 @@ pub enum Object {
     /// read from the file, as the giver's are (what a view of the giver's
     /// wrote reaches them once it reached the file, #1369).
     FileMapping { file: Arc<std::fs::File>, path: Vec<u8>, size: u32, protect: u32 },
+    /// A leaf's object a process gave another (a socket, #1551): `kind`
+    /// what it is, `object` the leaf's own, type-erased (the core never
+    /// names the leaf's types). The receiving process's leaf takes it in
+    /// when the process first uses the handle (`ipc::adopt_files`); it goes
+    /// with its last holder, a handle here or a process's leaf.
+    Leaf { kind: &'static str, object: LeafObject },
 }
+
+/// A leaf's object shared between processes ([`Object::Leaf`]).
+pub type LeafObject = Arc<dyn std::any::Any + Send + Sync>;
 
 impl std::fmt::Debug for Object {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -109,6 +118,7 @@ impl std::fmt::Debug for Object {
             Object::ProcessToken { pid } => write!(f, "ProcessToken({pid})"),
             Object::Thread { id, pid } => write!(f, "Thread({id} of {pid})"),
             Object::FileMapping { path, size, .. } => write!(f, "FileMapping({}, {size:#x})", String::from_utf8_lossy(path)),
+            Object::Leaf { kind, .. } => write!(f, "Leaf({kind})"),
         }
     }
 }

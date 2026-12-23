@@ -825,7 +825,8 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
         Some(Object::Thread { .. }) => Some("Thread"),
         Some(Object::PipeEnd { .. }) => Some("File"),
         Some(Object::Process { .. }) => Some("Process"),
-        Some(Object::File { .. }) => Some("File"),
+        // (A socket's is a file of \Device\Afd: `sock1529`.)
+        Some(Object::File { .. } | Object::Leaf { .. }) => Some("File"),
         Some(Object::Job { .. }) => Some("Job"),
         Some(Object::Event { .. }) => Some("Event"),
         Some(Object::Mutex { .. }) => Some("Mutant"),
@@ -1895,6 +1896,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if close_source && !close_here {
                     sync::close(ctx, p(1));
                 }
+                // A leaf's object this process took in (a socket, #1551):
+                // closed there too.
+                if close_source && source == me && ctx.shared.borrow().stand_ins.contains_key(&p(1)) {
+                    crate::win32::dlls::registry::handle_call(ctx, memory, "CloseHandle", &[u64::from(p(1))]);
+                }
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle {:#x} of {source} into {target} = {new:x?}", p(1));
                 }
@@ -1987,6 +1993,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     Err(Some(error)) => return fail(error, 0),
                     Err(None) => {}
                 }
+            }
+            // A leaf's object of this process (a socket, #1551): a handle
+            // there to the same object, which that process's leaf takes in
+            // when it first uses it.
+            if let Some((kind, object)) = (source == me && target != me).then(|| crate::win32::dlls::registry::share(ctx, p(1))).flatten() {
+                let new = kobj::with(|k| {
+                    let new = k.create(target, Object::Leaf { kind, object })?;
+                    k.set_inheritable(target, new, p(5) != 0);
+                    Some(new)
+                });
+                let Some(new) = new else {
+                    return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
+                };
+                if close_source {
+                    crate::win32::dlls::registry::handle_call(ctx, memory, "CloseHandle", &[u64::from(p(1))]);
+                }
+                if trace(ctx) {
+                    eprintln!("[ipc {me}] DuplicateHandle {kind} {:#x} into {target} = {new:#x}", p(1));
+                }
+                if p(3) != 0 {
+                    let _ = memory.write_ptr(p(3), u64::from(new));
+                }
+                return ok(1);
             }
             if source == me && sync::share(ctx, p(1)) {
                 // An event, mutex or semaphore of this process: its state
@@ -2369,12 +2398,18 @@ pub fn adopt_files(ctx: &ApiContext, args: &[u64]) {
             File(std::sync::Arc<std::fs::File>, Vec<u8>),
             Thread(u32, u32),
             Mapping(std::sync::Arc<std::fs::File>, Vec<u8>, u32, u32),
+            Leaf(&'static str, kobj::LeafObject),
+        }
+        // (A leaf's object taken in already is the leaf's: a socket's.)
+        if ctx.shared.borrow().stand_ins.contains_key(&handle) {
+            continue;
         }
         let given = kobj::with(|k| match k.get(me, handle) {
             // The object's own host file (#1500).
             Some(Object::File { file, path }) => Some(Given::File(file.clone(), path.clone())),
             Some(&Object::Thread { id, pid }) => Some(Given::Thread(id, pid)),
             Some(Object::FileMapping { file, path, size, protect }) => Some(Given::Mapping(file.clone(), path.clone(), *size, *protect)),
+            Some(Object::Leaf { kind, object }) => Some(Given::Leaf(*kind, object.clone())),
             _ => None,
         });
         match given {
@@ -2388,6 +2423,11 @@ pub fn adopt_files(ctx: &ApiContext, args: &[u64]) {
             // whose access stays in `kobj` with the handle.
             Some(Given::Thread(id, owner)) => sync::take_in_thread(ctx, handle, id, owner),
             Some(Given::Mapping(file, path, size, protect)) => crate::win32::xp::take_in_mapping(ctx, handle, &file, &path, size, protect),
+            // A leaf's object (a socket, #1551): the leaf's from now on,
+            // the handle here staying until the leaf closes it.
+            Some(Given::Leaf(kind, object)) => {
+                crate::win32::dlls::registry::take_in(ctx, handle, kind, &object);
+            }
             None => {}
         }
     }

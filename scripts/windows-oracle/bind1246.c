@@ -1649,9 +1649,13 @@ static void ex1531(void)
 
 static void sock1529(void);
 static int sock_child(void);
+static void share1551(void);
+static int share_child(int argc, char **argv);
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strncmp(argv[1], "share-", 6))
+        return share_child(argc, argv);
     if (argc > 1)
         return sock_child();
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1665,6 +1669,7 @@ int main(int argc, char **argv)
     iocp1517();
     ex1531();
     sock1529();
+    share1551();
     return 0;
 }
 
@@ -2221,4 +2226,359 @@ static void sock1529(void)
     closesocket(c);
     sock1529b();
     printf("sock-done\n");
+}
+
+/* Round share1551 (#1551): a socket handed to another process. A child
+ * (`bind1246 share-MODE [SOCKET]`) reports into a section the parent
+ * prints from after it ended: `share-wsa` takes the parent's connected
+ * socket from the WSAPROTOCOL_INFO WSADuplicateSocketA made for it (twice;
+ * the parent set FIONBIO and SO_RCVTIMEO 555 first, and sent "pw");
+ * `share-inherit` is the same socket inherited (the parent then sets it
+ * blocking with SO_RCVTIMEO 300 while the child waits); `share-iocp` one
+ * the parent bound to its completion port (key 77) before, used with
+ * overlapped WSASend and WSARecv in the child; `share-accept` an inherited
+ * listener the child accepts on. In the parent: WSADuplicateSocket's
+ * refusals and one into its own process. */
+#define SHARE_MAP "Local\\bind1246-share1551"
+struct share_block
+{
+    WSAPROTOCOL_INFOA info;
+    char report[2048];
+};
+
+static struct share_block *share_map(HANDLE *h, BOOL create)
+{
+    *h = create ? CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(struct share_block), SHARE_MAP)
+                : OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, SHARE_MAP);
+    return *h ? (struct share_block *)MapViewOfFile(*h, FILE_MAP_ALL_ACCESS, 0, 0, 0) : NULL;
+}
+
+static void say(struct share_block *b, const char *line)
+{
+    size_t at = strlen(b->report);
+    if (at + strlen(line) + 1 < sizeof b->report)
+        strcpy(b->report + at, line);
+}
+
+/* What the child sees of socket `s`: its type, SO_RCVTIMEO, its name, the
+ * data there ("pw"), then a receive with nothing there (WSAEWOULDBLOCK at
+ * once if non-blocking came along, WSAETIMEDOUT after SO_RCVTIMEO). */
+static void share_state(struct share_block *b, const char *label, SOCKET s)
+{
+    char line[256], buf[16];
+    struct sockaddr_in sa;
+    DWORD type = 0, ms = 0, t;
+    int len = sizeof type, r, e;
+    r = getsockopt(s, SOL_SOCKET, SO_TYPE, (char *)&type, &len);
+    len = sizeof ms;
+    getsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, &len);
+    sprintf(line, "share-%s-opts ret=%d type=%lu rcvtimeo=%lu", label, r, type, ms);
+    say(b, line);
+    len = sizeof sa;
+    r = getsockname(s, (struct sockaddr *)&sa, &len);
+    sprintf(line, " name=%d port=%d", r, r ? 0 : ntohs(sa.sin_port) != 0);
+    say(b, line);
+    len = sizeof sa;
+    r = getpeername(s, (struct sockaddr *)&sa, &len);
+    sprintf(line, " peer=%d\n", r);
+    say(b, line);
+    Sleep(100);
+    memset(buf, 0, sizeof buf);
+    r = recv(s, buf, sizeof buf - 1, 0);
+    sprintf(line, "share-%s-recv ret=%d gle=%d got=%s\n", label, r, r < 0 ? WSAGetLastError() : 0, r > 0 ? buf : "");
+    say(b, line);
+    t = GetTickCount();
+    r = recv(s, buf, sizeof buf - 1, 0);
+    e = r < 0 ? WSAGetLastError() : 0;
+    t = GetTickCount() - t;
+    sprintf(line, "share-%s-recv-empty ret=%d gle=%d waited=%s\n", label, r, e, t < 150 ? "0" : t < 450 ? "300" : t < 900 ? "555" : "long");
+    say(b, line);
+}
+
+static int share_child(int argc, char **argv)
+{
+    WSADATA w;
+    HANDLE h;
+    struct share_block *b = share_map(&h, FALSE);
+    char line[512], buf[16];
+    SOCKET s, s2;
+    DWORD flags, n, got;
+    int r;
+    WSAStartup(MAKEWORD(2, 2), &w);
+    if (!b)
+        return 3;
+    if (!strcmp(argv[1], "share-wsa")) {
+        WSAPROTOCOL_INFOA *i = &b->info;
+        sprintf(line, "share-wsa-info af=%d type=%d proto=%d version=%d reserved=%s flags1=0x%lx catalog=%s maxaddr=%d minaddr=%d protocol=%s\n",
+                i->iAddressFamily, i->iSocketType, i->iProtocol, i->iVersion, i->dwProviderReserved ? "set" : "0", i->dwServiceFlags1,
+                i->dwCatalogEntryId ? "set" : "0", i->iMaxSockAddr, i->iMinSockAddr, i->szProtocol);
+        say(b, line);
+        s = WSASocketA(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, i, 0, WSA_FLAG_OVERLAPPED);
+        flags = 0xdead;
+        GetHandleInformation((HANDLE)s, &flags);
+        sprintf(line, "share-wsa-socket valid=%d gle=%d same=%d flags=%lu\n", s != INVALID_SOCKET, s == INVALID_SOCKET ? WSAGetLastError() : 0,
+                (ULONG_PTR)s == (ULONG_PTR)i->dwProviderReserved, flags);
+        say(b, line);
+        s2 = WSASocketA(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, i, 0, WSA_FLAG_OVERLAPPED);
+        sprintf(line, "share-wsa-again valid=%d gle=%d same=%d\n", s2 != INVALID_SOCKET, s2 == INVALID_SOCKET ? WSAGetLastError() : 0, s2 == s);
+        say(b, line);
+        if (s == INVALID_SOCKET)
+            return 4;
+        share_state(b, "wsa", s);
+        r = send(s, "wd", 2, 0);
+        sprintf(line, "share-wsa-send ret=%d gle=%d", r, r < 0 ? WSAGetLastError() : 0);
+        say(b, line);
+        r = closesocket(s);
+        sprintf(line, " close=%d\n", r);
+        say(b, line);
+        if (s2 != INVALID_SOCKET && s2 != s)
+            closesocket(s2);
+        return 0;
+    }
+    if (argc < 3)
+        return 5;
+    s = (SOCKET)_strtoui64(argv[2], NULL, 10);
+    if (!strcmp(argv[1], "share-inherit")) {
+        HANDLE ready = OpenEventA(EVENT_ALL_ACCESS, FALSE, "Local\\bind1246-share-ready");
+        HANDLE go = OpenEventA(EVENT_ALL_ACCESS, FALSE, "Local\\bind1246-share-go");
+        flags = 0xdead;
+        GetHandleInformation((HANDLE)s, &flags);
+        sprintf(line, "share-inherit-flags flags=%lu type=%lu\n", flags, GetFileType((HANDLE)s));
+        say(b, line);
+        share_state(b, "inherit", s);
+        SetEvent(ready);
+        WaitForSingleObject(go, 5000);
+        share_state(b, "inherit-changed", s);
+        r = send(s, "id", 2, 0);
+        sprintf(line, "share-inherit-send ret=%d\n", r);
+        say(b, line);
+        return 0;
+    }
+    if (!strcmp(argv[1], "share-iocp")) {
+        OVERLAPPED ov;
+        WSABUF wb;
+        HANDLE port = CreateIoCompletionPort((HANDLE)s, NULL, 5, 0);
+        sprintf(line, "share-iocp-bind ret=%d gle=%lu\n", port != NULL, port ? 0 : GetLastError());
+        say(b, line);
+        ZeroMemory(&ov, sizeof ov);
+        ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+        wb.buf = "io";
+        wb.len = 2;
+        r = WSASend(s, &wb, 1, &n, 0, &ov, NULL);
+        sprintf(line, "share-iocp-send ret=%d gle=%d event=%lu", r, r ? WSAGetLastError() : 0, WaitForSingleObject(ov.hEvent, 1000));
+        say(b, line);
+        flags = 0;
+        r = WSAGetOverlappedResult(s, &ov, &got, FALSE, &flags);
+        sprintf(line, " result=%d bytes=%lu\n", r, r ? got : 0);
+        say(b, line);
+        Sleep(100);
+        ZeroMemory(&ov, sizeof ov);
+        ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+        memset(buf, 0, sizeof buf);
+        wb.buf = buf;
+        wb.len = sizeof buf - 1;
+        flags = 0;
+        r = WSARecv(s, &wb, 1, &n, &flags, &ov, NULL);
+        sprintf(line, "share-iocp-recv ret=%d gle=%d event=%lu", r, r ? WSAGetLastError() : 0, WaitForSingleObject(ov.hEvent, 1000));
+        say(b, line);
+        r = WSAGetOverlappedResult(s, &ov, &got, FALSE, &flags);
+        sprintf(line, " result=%d bytes=%lu got=%s\n", r, r ? got : 0, buf);
+        say(b, line);
+        return 0;
+    }
+    if (!strcmp(argv[1], "share-accept")) {
+        SOCKET x = accept(s, NULL, NULL);
+        r = x == INVALID_SOCKET ? -1 : send(x, "ac", 2, 0);
+        sprintf(line, "share-accept-child valid=%d send=%d\n", x != INVALID_SOCKET, r);
+        say(b, line);
+        closesocket(x);
+        return 0;
+    }
+    return 6;
+}
+
+/* Start `mode` (with socket `s` on its command line when given) and wait
+ * for it; what it reported printed. */
+static void share_run(struct share_block *b, const char *mode, SOCKET s, BOOL inherit, BOOL suspended, PROCESS_INFORMATION *pi)
+{
+    char path[MAX_PATH], cmd[MAX_PATH + 64];
+    STARTUPINFOA si;
+    GetModuleFileNameA(NULL, path, MAX_PATH);
+    if (s)
+        sprintf(cmd, "\"%s\" %s %llu", path, mode, (unsigned long long)s);
+    else
+        sprintf(cmd, "\"%s\" %s", path, mode);
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    b->report[0] = 0;
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, inherit, suspended ? CREATE_SUSPENDED : 0, NULL, NULL, &si, pi)) {
+        printf("%s-start gle=%lu\n", mode, GetLastError());
+        pi->hProcess = NULL;
+    }
+}
+
+static void share_end(struct share_block *b, const char *mode, PROCESS_INFORMATION *pi)
+{
+    DWORD code = 0;
+    if (!pi->hProcess)
+        return;
+    if (WaitForSingleObject(pi->hProcess, 8000) != WAIT_OBJECT_0) {
+        TerminateProcess(pi->hProcess, 9);
+        WaitForSingleObject(pi->hProcess, 2000);
+        printf("%s-hung\n", mode);
+    }
+    GetExitCodeProcess(pi->hProcess, &code);
+    printf("%s%s-exit code=%lu\n", b->report, mode, code);
+    CloseHandle(pi->hProcess);
+    CloseHandle(pi->hThread);
+}
+
+static void share_peer(const char *label, SOCKET c)
+{
+    char got[64];
+    int r;
+    DWORD ms = 1000;
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
+    memset(got, 0, sizeof got);
+    r = recv(c, got, sizeof got - 1, 0);
+    printf("share-%s ret=%d gle=%d got=%s\n", label, r, r < 0 ? WSAGetLastError() : 0, r > 0 ? got : "");
+}
+
+static void share1551(void)
+{
+    HANDLE h, ready, go, port;
+    struct share_block *b = share_map(&h, TRUE);
+    PROCESS_INFORMATION pi;
+    WSAPROTOCOL_INFOA info;
+    WSAPROTOCOL_INFOW infow;
+    struct sockaddr_in sa;
+    SOCKET a, c, s, l, c1, c2, x;
+    u_long on = 1;
+    DWORD ms = 555, n;
+    ULONG_PTR key;
+    OVERLAPPED *pov;
+    BOOL ok;
+    int r, len, i;
+    if (!b) {
+        printf("share-map gle=%lu\n", GetLastError());
+        return;
+    }
+
+    /* WSADuplicateSocket's refusals, and one into this process. */
+    pair(&a, &c, 0);
+    r = WSADuplicateSocketA((SOCKET)0x1235, GetCurrentProcessId(), &info);
+    printf("share-dup-notsock ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    r = WSADuplicateSocketA(a, GetCurrentProcessId(), NULL);
+    printf("share-dup-null ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    r = WSADuplicateSocketA(a, 0, &info);
+    printf("share-dup-pid0 ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    r = WSADuplicateSocketA(a, 0xFFFFFFF0, &info);
+    printf("share-dup-badpid ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+    r = WSADuplicateSocketW(a, GetCurrentProcessId(), &infow);
+    printf("share-dupw-self ret=%d gle=%d af=%d type=%d proto=%d reserved=%s protocol=%ls\n", r, r ? WSAGetLastError() : 0, infow.iAddressFamily,
+           infow.iSocketType, infow.iProtocol, infow.dwProviderReserved ? "set" : "0", infow.szProtocol);
+    memset(&info, 0, sizeof info);
+    r = WSADuplicateSocketA(a, GetCurrentProcessId(), &info);
+    s = WSASocketA(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, &info, 0, WSA_FLAG_OVERLAPPED);
+    printf("share-dup-self ret=%d valid=%d same=%d other=%d", r, s != INVALID_SOCKET, (ULONG_PTR)s == (ULONG_PTR)info.dwProviderReserved, s != a);
+    r = s == INVALID_SOCKET ? -1 : send(s, "sf", 2, 0);
+    printf(" send=%d close=%d\n", r, s == INVALID_SOCKET ? -1 : closesocket(s));
+    share_peer("dup-self-peer", c);
+    r = send(a, "so", 2, 0);
+    printf("share-dup-self-after ret=%d\n", r);
+    share_peer("dup-self-after-peer", c);
+
+    /* Into a child, which takes it with WSASocket. */
+    ioctlsocket(a, FIONBIO, &on);
+    setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
+    send(c, "pw", 2, 0);
+    share_run(b, "share-wsa", 0, FALSE, TRUE, &pi);
+    if (pi.hProcess) {
+        memset(&b->info, 0, sizeof b->info);
+        r = WSADuplicateSocketA(a, pi.dwProcessId, &b->info);
+        printf("share-dup-child ret=%d gle=%d\n", r, r ? WSAGetLastError() : 0);
+        ResumeThread(pi.hThread);
+        share_end(b, "share-wsa", &pi);
+    }
+    share_peer("wsa-peer", c);
+    r = send(a, "pa", 2, 0);
+    printf("share-wsa-parent-send ret=%d\n", r);
+    share_peer("wsa-parent-peer", c);
+    closesocket(a);
+    share_peer("wsa-closed-peer", c);
+    closesocket(c);
+
+    /* Inherited, its mode changed while the child has it. */
+    pair(&a, &c, 0);
+    ms = 555;
+    ioctlsocket(a, FIONBIO, &on);
+    setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
+    send(c, "pw", 2, 0);
+    ready = CreateEventA(NULL, FALSE, FALSE, "Local\\bind1246-share-ready");
+    go = CreateEventA(NULL, FALSE, FALSE, "Local\\bind1246-share-go");
+    share_run(b, "share-inherit", a, TRUE, FALSE, &pi);
+    if (pi.hProcess) {
+        printf("share-inherit-ready wait=%lu\n", WaitForSingleObject(ready, 5000));
+        on = 0;
+        ioctlsocket(a, FIONBIO, &on);
+        on = 1;
+        ms = 300;
+        setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
+        SetEvent(go);
+        share_end(b, "share-inherit", &pi);
+    }
+    share_peer("inherit-peer", c);
+    closesocket(a);
+    closesocket(c);
+    CloseHandle(ready);
+    CloseHandle(go);
+
+    /* Bound to this process's completion port, used in the child. */
+    pair(&a, &c, 0);
+    port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);
+    CreateIoCompletionPort((HANDLE)a, port, 77, 0);
+    send(c, "pr", 2, 0);
+    share_run(b, "share-iocp", a, TRUE, FALSE, &pi);
+    share_end(b, "share-iocp", &pi);
+    for (i = 0; i < 3; i++) {
+        n = 0xdead;
+        key = 0xdead;
+        pov = NULL;
+        ok = GetQueuedCompletionStatus(port, &n, &key, &pov, 500);
+        printf("share-iocp-packet%d ret=%d gle=%lu bytes=%lu key=%lu ov=%s\n", i, ok, ok ? 0 : GetLastError(), n, (unsigned long)key, pov ? "set" : "null");
+    }
+    share_peer("iocp-peer", c);
+    closesocket(a);
+    closesocket(c);
+    CloseHandle(port);
+
+    /* An inherited listener: the child accepts the first connection, this
+     * process the second. */
+    l = socket(AF_INET, SOCK_STREAM, 0);
+    ZeroMemory(&sa, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(l, (struct sockaddr *)&sa, sizeof sa);
+    listen(l, 8);
+    len = sizeof sa;
+    getsockname(l, (struct sockaddr *)&sa, &len);
+    share_run(b, "share-accept", l, TRUE, FALSE, &pi);
+    Sleep(200);
+    c1 = socket(AF_INET, SOCK_STREAM, 0);
+    r = connect(c1, (struct sockaddr *)&sa, sizeof sa);
+    printf("share-accept-connect1 ret=%d\n", r);
+    share_end(b, "share-accept", &pi);
+    c2 = socket(AF_INET, SOCK_STREAM, 0);
+    r = connect(c2, (struct sockaddr *)&sa, sizeof sa);
+    x = accept(l, NULL, NULL);
+    printf("share-accept-parent connect=%d valid=%d\n", r, x != INVALID_SOCKET);
+    share_peer("accept-peer1", c1);
+    share_peer("accept-peer1-after", c1);
+    closesocket(x);
+    closesocket(c1);
+    closesocket(c2);
+    closesocket(l);
+    UnmapViewOfFile(b);
+    CloseHandle(h);
+    printf("share-done\n");
 }

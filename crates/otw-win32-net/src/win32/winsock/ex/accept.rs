@@ -110,7 +110,7 @@ pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, listener: u32
                 return Step::Ends(STATUS_CANCELLED, 0);
             };
             let _ = stream.set_nonblocking(entry.nonblocking);
-            entry.kind = GuestSocket::TcpStream(stream);
+            entry.kind = GuestSocket::TcpStream(Host::new(stream));
             entry.local_addr = local;
             entry.remote_addr = ipv4(from);
         }

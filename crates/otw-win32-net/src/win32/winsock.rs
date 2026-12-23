@@ -73,6 +73,7 @@ const WSANOTINITIALISED: u32 = 10093;
 
 const FIONBIO: u32 = 0x8004_667E;
 const SO_RCVTIMEO: u32 = 0x1006;
+const SO_TYPE: u32 = 0x1008;
 const FIONREAD: u32 = 0x4004_667F;
 
 const FD_SETSIZE: usize = 64;
@@ -279,13 +280,13 @@ enum GuestSocket {
         protocol: i32,
     },
     TcpListener {
-        listener: TcpListener,
+        listener: Host<TcpListener>,
         /// Connections accepted while polling in `select` but not yet returned
         /// to the guest through `accept`.
         pending: VecDeque<(TcpStream, SocketAddr)>,
     },
-    TcpStream(TcpStream),
-    Udp(UdpSocket),
+    TcpStream(Host<TcpStream>),
+    Udp(Host<UdpSocket>),
 }
 
 /// WinSock state attached to [`crate::win32::SharedState`]. Host sockets are not
@@ -507,6 +508,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "freeaddrinfo" | "FreeAddrInfoW" => 1,
         "getaddrinfo" | "GetAddrInfoW" => 4,
         "WSASocketW" | "WSASocketA" => 6,
+        "WSADuplicateSocketA" | "WSADuplicateSocketW" => 3,
         "WSASend" | "WSARecv" => 7,
         "listen" | "shutdown" | "getservbyname" | "getservbyport" | "WSAStartup"
         | "gethostname" | "__WSAFDIsSet" => 2,
@@ -535,6 +537,25 @@ pub fn dispatch(
     }
     let own = match file_handle::enter(ctx, memory, name, args, count) { Ok(own) => own, Err(outcome) => return Some(outcome) };
     let args = own.as_deref().unwrap_or(args); // (a copy of a socket is the socket, #1529)
+    // WSADuplicateSocket, and WSASocket of a WSAPROTOCOL_INFO (#1551).
+    let from_info = match share::dispatch(ctx, memory, name, args, count) {
+        Some(Ok(outcome)) => return Some(outcome),
+        Some(Err(own)) => Some(own),
+        None => None,
+    };
+    let args = from_info.as_deref().unwrap_or(args);
+    // A socket another process has too: its non-blocking mode is theirs
+    // as well (`share1551 inherit-changed`).
+    let socket = file_handle::SOCKET_FIRST.contains(&name.as_str()).then(|| args[0]);
+    let before = socket.and_then(|socket| share::before_call(ctx, socket));
+    let outcome = dispatch_socket(ctx, memory, name, args, count);
+    if let Some(socket) = socket {
+        share::after_call(ctx, socket, before);
+    }
+    outcome
+}
+
+fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, args: &[u32], count: usize) -> Option<ApiOutcome> {
     // A name lookup waits for the name servers: asked here, without the
     // process's lock (#90), and the call below finds the answer kept.
     if let Some(host) = looked_up(memory, name, args) {
@@ -843,13 +864,22 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
             }
             // SO_ERROR (level SOL_SOCKET): why a non-blocking connect
-            // failed; other options read as 0.
-            let value = if args[1] == 0xFFFF && args[2] == 0x1007 {
-                let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
-                still_connecting(entry);
-                std::mem::take(&mut entry.error)
-            } else {
-                0
+            // failed; SO_TYPE and SO_RCVTIMEO what they are (a socket
+            // another process gave this one: as they were then, #1551);
+            // other options read as 0.
+            let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
+            let value = match (args[1], args[2]) {
+                (0xFFFF, 0x1007) => {
+                    still_connecting(entry);
+                    std::mem::take(&mut entry.error)
+                }
+                (0xFFFF, SO_TYPE) => match entry.kind {
+                    GuestSocket::Unbound { kind, .. } => kind as u32,
+                    GuestSocket::Udp(_) => SOCK_DGRAM as u32,
+                    _ => SOCK_STREAM as u32,
+                },
+                (0xFFFF, SO_RCVTIMEO) => entry.receive_timeout.map_or(0, |timeout| timeout.as_millis() as u32),
+                _ => 0,
             };
             if args[4] != 0 {
                 let _ = memory.write_u32(args[3], value);
@@ -1238,9 +1268,9 @@ fn bind(
         SOCK_STREAM => TcpListener::bind(address).map(|listener| {
             // Not listening yet: no connection from elsewhere is made.
             guard_listener(&listener, Arc::new(|_| false));
-            GuestSocket::TcpListener { listener, pending: VecDeque::new() }
+            GuestSocket::TcpListener { listener: Host::new(listener), pending: VecDeque::new() }
         }),
-        SOCK_DGRAM => UdpSocket::bind(address).map(GuestSocket::Udp),
+        SOCK_DGRAM => UdpSocket::bind(address).map(|socket| GuestSocket::Udp(Host::new(socket))),
         _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAEPROTONOSUPPORT, count),
     };
     match bound {
@@ -1329,12 +1359,12 @@ fn connect(
         SOCK_STREAM => start_connect(address.into()).map(|(stream, pending)| {
             connecting = pending;
             let _ = stream.set_nonblocking(nonblocking);
-            GuestSocket::TcpStream(stream)
+            GuestSocket::TcpStream(Host::new(stream))
         }),
         SOCK_DGRAM => UdpSocket::bind("0.0.0.0:0").and_then(|socket| {
             socket.connect(address)?;
             let _ = socket.set_nonblocking(nonblocking);
-            Ok(GuestSocket::Udp(socket))
+            Ok(GuestSocket::Udp(Host::new(socket)))
         }),
         _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAEPROTONOSUPPORT, count),
     };
@@ -1407,7 +1437,7 @@ fn accept(
     let Some(handle) = shared.pinned_stand_in("socket") else {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAENOBUFS, count);
     };
-    shared.ext.get_mut::<WinSockState>().insert(handle, GuestSocket::TcpStream(stream), nonblocking);
+    shared.ext.get_mut::<WinSockState>().insert(handle, GuestSocket::TcpStream(Host::new(stream)), nonblocking);
     let entry = shared.ext.get_mut::<WinSockState>().entry(handle).unwrap();
     entry.local_addr = listener_addr;
     entry.remote_addr = remote_addr;
@@ -1526,7 +1556,7 @@ fn sendto(
             Ok(socket) => {
                 let _ = socket.set_nonblocking(entry.nonblocking);
                 entry.local_addr = socket.local_addr().ok().and_then(ipv4);
-                entry.kind = GuestSocket::Udp(socket);
+                entry.kind = GuestSocket::Udp(Host::new(socket));
             }
             Err(error) => return io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
         }
@@ -1726,14 +1756,16 @@ impl crate::win32::dlls::Dll for Network {
         // I/O and one bound already are ERROR_INVALID_PARAMETER whatever
         // the port; then a port that is none ERROR_INVALID_HANDLE
         // (`eof1191.c bind1247`, #1251).
+        // (Bound by another process that has it too: refused, `share1551
+        // iocp-bind`, #1551.)
         let mut shared = ctx.shared.borrow_mut();
         let entry = shared.ext.get_mut::<WinSockState>().entry(handle)?;
-        Some(if entry.synchronous || entry.port_bound {
+        Some(if entry.synchronous || share::port_bound(entry, false) {
             Err(87)
         } else if !port_exists {
             Err(6)
         } else {
-            entry.port_bound = true;
+            share::port_bound(entry, true);
             Ok(())
         })
     }
@@ -1787,6 +1819,27 @@ impl crate::win32::dlls::Dll for Network {
         file_handle::call(ctx, memory, name, args) // (a socket used as a file, #1529)
     }
 
+    // A socket handed to another process (#1551).
+    fn share(&self, ctx: &ApiContext, handle: u32) -> Option<(&'static str, crate::win32::kobj::LeafObject)> {
+        share::share(ctx, handle)
+    }
+
+    fn inheritable(&self, ctx: &ApiContext) -> Vec<u32> {
+        share::inheritable(ctx)
+    }
+
+    fn take_in(&self, ctx: &ApiContext, handle: u32, kind: &str, object: &crate::win32::kobj::LeafObject) -> bool {
+        share::take_in(ctx, handle, kind, object)
+    }
+
+    fn stream_read(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, length: usize) -> Option<Option<Vec<u8>>> {
+        file_handle::stream_read(ctx, memory, handle, length)
+    }
+
+    fn stream_write(&self, ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<Option<usize>> {
+        file_handle::stream_write(ctx, handle, bytes)
+    }
+
     fn overlapped_handle(&self, ctx: &ApiContext, handle: u32) -> Option<bool> {
         ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&handle).map(|entry| !entry.synchronous)
     }
@@ -1813,6 +1866,8 @@ impl crate::win32::dlls::Dll for Network {
 
 mod file_handle;
 mod overlapped;
+mod share;
+use self::share::Host;
 pub(crate) mod ex;
 
 #[cfg(test)]

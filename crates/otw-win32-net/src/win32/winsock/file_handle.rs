@@ -32,9 +32,8 @@
 //!   after it answers 0 once (WinSock's own record of it goes).
 //!
 //! Handing a socket to another process (inheritance, DuplicateHandle into
-//! it) needs the socket shared between processes, which OTW's sockets
-//! (each process's own) are not; nor is a wait on a socket's handle its
-//! file object's signal. Neither is done here.
+//! it, WSADuplicateSocket) is `share`'s (#1551). A wait on a socket's
+//! handle is not its file object's signal.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -49,7 +48,7 @@ const ERROR_INVALID_FUNCTION: u32 = 1;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NETNAME_DELETED: u32 = 64;
 const ERROR_INVALID_PARAMETER: u32 = 87;
-const WSA_FLAG_NO_HANDLE_INHERIT: u32 = 0x80;
+pub(super) const WSA_FLAG_NO_HANDLE_INHERIT: u32 = 0x80;
 const FILE_TYPE_PIPE: u64 = 3;
 const HANDLE_FLAG_INHERIT: u32 = 1;
 const DUPLICATE_CLOSE_SOURCE: u32 = 1;
@@ -59,11 +58,14 @@ const DUPLICATE_CLOSE_SOURCE: u32 = 1;
 pub(super) struct Handles {
     /// A copy (DuplicateHandle's) and the socket it names (the value
     /// WinSock keeps it by).
-    copies: HashMap<u32, u32>,
+    pub(super) copies: HashMap<u32, u32>,
     /// Sockets whose own value was closed while copies of them stay.
-    gone: HashSet<u32>,
+    pub(super) gone: HashSet<u32>,
     /// Sockets and copies not inherited.
-    private: HashSet<u32>,
+    pub(super) private: HashSet<u32>,
+    /// Sockets another process gave this one at a handle of `kobj`'s
+    /// (DuplicateHandle, WSADuplicateSocket, #1551): closed there too.
+    pub(super) kobj: HashSet<u32>,
     /// Sockets CloseHandle closed: closesocket answers 0 once.
     unrecorded: HashSet<u32>,
     /// Sockets without overlapped I/O whose connection was reset under a
@@ -72,7 +74,7 @@ pub(super) struct Handles {
 }
 
 /// WinSock's calls whose first argument is a socket.
-const SOCKET_FIRST: &[&str] = &[
+pub(super) const SOCKET_FIRST: &[&str] = &[
     "closesocket", "connect", "bind", "accept", "ioctlsocket", "getpeername", "getsockname", "listen", "shutdown", "send", "recv", "WSARecvEx", "WSAAsyncSelect",
     "setsockopt", "getsockopt", "sendto", "recvfrom", "WSASend", "WSARecv", "WSAIoctl", "WSAEventSelect", "WSAEnumNetworkEvents", "WSAGetOverlappedResult",
     "WSASendTo", "WSARecvFrom", "WSAConnect", "WSAAccept", "WSADuplicateSocketA", "WSADuplicateSocketW", "WSASendMsg", "WSARecvMsg", "AcceptEx", "ConnectEx",
@@ -93,7 +95,16 @@ pub(super) fn socket_of(ctx: &ApiContext, handle: u32) -> u32 {
 /// copy's socket), or the call answered here (closesocket of a copy, of a
 /// socket with copies, of one CloseHandle closed).
 pub(super) fn enter(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Result<Option<Vec<u32>>, ApiOutcome> {
-    if ctx.shared.borrow().ext.find::<Handles>().is_none() || args.is_empty() || !SOCKET_FIRST.contains(&name) {
+    if args.is_empty() || !SOCKET_FIRST.contains(&name) {
+        return Ok(None);
+    }
+    // A socket another process gave this one, taken in on first use (#1551).
+    for &arg in &args[..if name == "AcceptEx" { 2 } else { 1 }.min(args.len())] {
+        if (crate::win32::kobj::FIRST_HANDLE..crate::win32::kobj::END_HANDLE).contains(&arg) && !ctx.shared.borrow().stand_ins.contains_key(&arg) {
+            crate::win32::ipc::adopt_files(ctx, &[u64::from(arg)]);
+        }
+    }
+    if ctx.shared.borrow().ext.find::<Handles>().is_none() {
         return Ok(None);
     }
     if name == "closesocket" {
@@ -117,10 +128,16 @@ pub(super) fn enter(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
 pub(super) fn after(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], outcome: Option<&ApiOutcome>) {
     match name {
         "closesocket" => {
-            if let Some(handles) = ctx.shared.borrow_mut().ext.find_mut::<Handles>() {
+            let given = ctx.shared.borrow_mut().ext.find_mut::<Handles>().is_some_and(|handles| {
                 handles.private.remove(&args[0]);
                 handles.unrecorded.remove(&args[0]);
                 handles.reset.remove(&args[0]);
+                handles.kobj.remove(&args[0])
+            });
+            // Another process's gift: its handle there goes too (#1551).
+            if given && outcome.is_some_and(|outcome| outcome.value == 0) {
+                let pid = ctx.shared.borrow().pid;
+                crate::win32::kobj::with(|k| k.close(pid, args[0]));
             }
             overlapped::closed(ctx, memory, args[0]);
         }
@@ -239,10 +256,16 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if arg(1) as u32 & HANDLE_FLAG_INHERIT != 0 {
                 let mut shared = ctx.shared.borrow_mut();
                 let private = &mut shared.ext.get_mut::<Handles>().private;
-                if arg(2) as u32 & HANDLE_FLAG_INHERIT != 0 {
+                let inherit = arg(2) as u32 & HANDLE_FLAG_INHERIT != 0;
+                if inherit {
                     private.remove(&handle);
                 } else {
                     private.insert(handle);
+                }
+                // (Another process's gift: `kobj` hands it on, #1551.)
+                if shared.ext.get::<Handles>().kobj.contains(&handle) {
+                    let pid = shared.pid;
+                    crate::win32::kobj::with(|k| k.set_inheritable(pid, handle, inherit));
                 }
             }
             ok(1, 3)
@@ -349,6 +372,52 @@ fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket
         return failed(ctx, win32_error(error), 5);
     }
     ApiOutcome::wide(1, 5)
+}
+
+/// The C runtime's read of up to `length` bytes of a socket (one a parent
+/// gave as a standard handle, #1551): ReadFile's without an OVERLAPPED,
+/// failing for an overlapped socket as that does; `None`: no socket.
+pub(super) fn stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, length: usize) -> Option<Option<Vec<u8>>> {
+    if !ctx.shared.borrow().stand_ins.contains_key(&handle) {
+        return None;
+    }
+    let socket = socket_of(ctx, handle);
+    let synchronous = synchronous(ctx, socket)?;
+    let length = length.min(64 << 10) as u32;
+    let buffer = ctx.shared.borrow_mut().heap.alloc(length + 4)?;
+    let count = buffer + length;
+    let done = read_write(ctx, memory, true, socket, synchronous, [buffer, length, count, 0]).value != 0;
+    let read = done.then(|| memory.read_u32(count).and_then(|bytes| memory.read_bytes(buffer, bytes as usize))).flatten();
+    ctx.shared.borrow_mut().heap.free(buffer);
+    Some(read)
+}
+
+/// The C runtime's write of `bytes` to a socket, as [`stream_read`]: how
+/// many went.
+pub(super) fn stream_write(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<Option<usize>> {
+    if !ctx.shared.borrow().stand_ins.contains_key(&handle) {
+        return None;
+    }
+    let socket = socket_of(ctx, handle);
+    if !synchronous(ctx, socket)? {
+        set_error(ctx, ERROR_INVALID_PARAMETER);
+        return Some(None);
+    }
+    // It waits, non-blocking or not, as WriteFile does.
+    let was = blocking(ctx, socket, false);
+    let written = {
+        let mut shared = ctx.shared.borrow_mut();
+        match shared.ext.get_mut::<WinSockState>().entry(socket).map(|entry| &mut entry.kind) {
+            Some(GuestSocket::TcpStream(stream)) => stream.write_all(bytes).map(|()| bytes.len()),
+            Some(GuestSocket::Udp(udp)) => udp.send(bytes),
+            _ => Err(io::Error::from(io::ErrorKind::NotConnected)),
+        }
+    };
+    blocking(ctx, socket, was);
+    if written.is_err() {
+        set_error(ctx, ERROR_NETNAME_DELETED);
+    }
+    Some(written.ok())
 }
 
 /// `socket`'s non-blocking mode set to `nonblocking`: what it was.

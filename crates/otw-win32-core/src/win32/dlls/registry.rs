@@ -27,7 +27,7 @@ use crate::platform::prelude::*;
 use std::sync::OnceLock;
 
 use crate::kernel::{pe::ImportName, syscall::Native};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory, SharedState};
+use crate::win32::{kobj::LeafObject, ApiContext, ApiOutcome, GuestMemory, SharedState};
 
 /// What a leaf says about a call: `None` when the call is not its (the
 /// chain goes on), `Some(answer)` when it is, `answer` itself `None` when
@@ -317,6 +317,65 @@ pub trait Dll: Sync {
     fn handle_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u64]) -> Option<ApiOutcome> {
         None
     }
+
+    /// The leaf's object behind this process's `handle` (a socket), to
+    /// give another process (#1551: DuplicateHandle into it, inheritance,
+    /// a child's standard handle): its kind and the object, which the
+    /// receiving process's leaf takes in ([`Dll::take_in`]).
+    fn share(&self, _ctx: &ApiContext, _handle: u32) -> Option<(&'static str, LeafObject)> {
+        None
+    }
+
+    /// The leaf's handles of this process a child started with
+    /// bInheritHandles gets at their numbers (#1551: its inheritable
+    /// sockets that are no `kobj` handles, which go as those do).
+    fn inheritable(&self, _ctx: &ApiContext) -> Vec<u32> {
+        Vec::new()
+    }
+
+    /// Take in, as this process's `handle`, the object of `kind` another
+    /// process gave it (#1551): whether it was the leaf's.
+    fn take_in(&self, _ctx: &ApiContext, _handle: u32, _kind: &str, _object: &LeafObject) -> bool {
+        false
+    }
+
+    /// The C runtime's read of up to `length` bytes of the leaf's `handle`
+    /// (a socket as a standard handle, #1551): what was read, `Some(None)`
+    /// when it failed; `None`: not the leaf's.
+    fn stream_read(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _handle: u32, _length: usize) -> Option<Option<Vec<u8>>> {
+        None
+    }
+
+    /// The C runtime's write of `bytes` to the leaf's `handle`, as
+    /// [`Dll::stream_read`]: how many went.
+    fn stream_write(&self, _ctx: &ApiContext, _handle: u32, _bytes: &[u8]) -> Option<Option<usize>> {
+        None
+    }
+}
+
+/// [`Dll::share`] of the leaf whose `handle` is.
+pub fn share(ctx: &ApiContext, handle: u32) -> Option<(&'static str, LeafObject)> {
+    dlls().iter().find_map(|leaf| leaf.share(ctx, handle))
+}
+
+/// Every leaf's [`Dll::inheritable`] handles.
+pub fn inheritable(ctx: &ApiContext) -> Vec<u32> {
+    dlls().iter().flat_map(|leaf| leaf.inheritable(ctx)).collect()
+}
+
+/// [`Dll::take_in`] by the leaf whose `kind` of object it is.
+pub fn take_in(ctx: &ApiContext, handle: u32, kind: &str, object: &LeafObject) -> bool {
+    dlls().iter().any(|leaf| leaf.take_in(ctx, handle, kind, object))
+}
+
+/// [`Dll::stream_read`] of the leaf whose `handle` is.
+pub fn stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, length: usize) -> Option<Option<Vec<u8>>> {
+    dlls().iter().find_map(|leaf| leaf.stream_read(ctx, memory, handle, length))
+}
+
+/// [`Dll::stream_write`] of the leaf whose `handle` is.
+pub fn stream_write(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<Option<usize>> {
+    dlls().iter().find_map(|leaf| leaf.stream_write(ctx, handle, bytes))
 }
 
 static DLLS: OnceLock<Vec<&'static dyn Dll>> = OnceLock::new();

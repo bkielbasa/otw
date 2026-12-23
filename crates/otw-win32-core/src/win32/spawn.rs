@@ -225,6 +225,9 @@ pub struct Child {
     /// Its parent's files' mappings it gets, by number, with their access
     /// (#1400: `xp::give_mapping`).
     mappings: Vec<(u32, kobj::Object, u32)>,
+    /// Its parent's leaves' objects it inherits (its sockets, #1551), by
+    /// number: its own leaves take them in as it is made.
+    leaves: Vec<(u32, &'static str, kobj::LeafObject)>,
     /// Its parent's NUL devices it gets, by number, with their path.
     null_devices: Vec<(u32, Vec<u8>)>,
     /// Its parent's highest kernel handle value: its own begin above it,
@@ -587,6 +590,17 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
             Some((handle, crate::win32::xp::give_mapping(parent, handle)?, access::of_kind(parent, access::Kind::Section, handle)))
         })
         .collect();
+    // Its parent's leaves' objects it inherits (its inheritable sockets,
+    // #1551), at their numbers: those listed, when there is a list.
+    let leaves: Vec<(u32, &'static str, kobj::LeafObject)> = if options.inherit {
+        crate::win32::dlls::registry::inheritable(parent)
+            .into_iter()
+            .filter(|handle| options.handles.as_ref().is_none_or(|listed| listed.contains(handle)))
+            .filter_map(|handle| crate::win32::dlls::registry::share(parent, handle).map(|(kind, object)| (handle, kind, object)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     // The NUL devices it inherits, and those among its parent's standard
     // handles duplicated for it (by the same number).
     let null_devices: Vec<(u32, u32, Vec<u8>)> = own
@@ -686,6 +700,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         files,
         file_access,
         mappings,
+        leaves,
         null_devices,
         kernel_frontier,
         sync_handles,
@@ -753,6 +768,12 @@ impl Child {
                     crate::win32::xp::take_in_mapping(&ctx, handle, &file, &path, size, protect);
                     access::set_of(&ctx, access::Kind::Section, handle, granted);
                 }
+            }
+        }
+        if !self.leaves.is_empty() {
+            let ctx = crate::win32::ApiContext { shared: shared.clone(), ..Default::default() };
+            for (handle, kind, object) in self.leaves.drain(..) {
+                crate::win32::dlls::registry::take_in(&ctx, handle, kind, &object);
             }
         }
         // What it inherited: another process's to duplicate out of it

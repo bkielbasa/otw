@@ -203,3 +203,51 @@ sock-sync-closehandle-peer ret=0 gle=0 got=
 sock-sync-closesocket-after ret=0 gle=0 again=-1 gle=10038
 sock-sync-child ret=1 got=sdtype=3 flags=1 read=1:in send=2 gle=0 same=1|
 sock-done
+share-dup-notsock ret=-1 gle=10038
+share-dup-null ret=-1 gle=10014
+share-dup-pid0 ret=-1 gle=10022
+share-dup-badpid ret=-1 gle=10022
+share-dupw-self ret=0 gle=0 af=2 type=1 proto=6 reserved=set protocol=MSAFD Tcpip [TCP/IP]
+share-dup-self ret=0 valid=1 same=1 other=1 send=2 close=0
+share-dup-self-peer ret=2 gle=0 got=sf
+share-dup-self-after ret=2
+share-dup-self-after-peer ret=2 gle=0 got=so
+share-dup-child ret=0 gle=0
+share-wsa-info af=2 type=1 proto=6 version=2 reserved=set flags1=0x20066 catalog=set maxaddr=16 minaddr=16 protocol=MSAFD Tcpip [TCP/IP]
+share-wsa-socket valid=1 gle=0 same=1 flags=1
+share-wsa-again valid=1 gle=0 same=1
+share-wsa-opts ret=0 type=1 rcvtimeo=555 name=0 port=1 peer=0
+share-wsa-recv ret=2 gle=0 got=pw
+share-wsa-recv-empty ret=-1 gle=10035 waited=0
+share-wsa-send ret=2 gle=0 close=0
+share-wsa-exit code=0
+share-wsa-peer ret=2 gle=0 got=wd
+share-wsa-parent-send ret=2
+share-wsa-parent-peer ret=2 gle=0 got=pa
+share-wsa-closed-peer ret=-1 gle=10060 got=
+share-inherit-ready wait=0
+share-inherit-flags flags=1 type=3
+share-inherit-opts ret=0 type=1 rcvtimeo=555 name=0 port=1 peer=0
+share-inherit-recv ret=2 gle=0 got=pw
+share-inherit-recv-empty ret=-1 gle=10035 waited=0
+share-inherit-changed-opts ret=0 type=1 rcvtimeo=555 name=0 port=1 peer=0
+share-inherit-changed-recv ret=-1 gle=10060 got=
+share-inherit-changed-recv-empty ret=-1 gle=10060 waited=555
+share-inherit-send ret=2
+share-inherit-exit code=0
+share-inherit-peer ret=2 gle=0 got=id
+share-iocp-bind ret=0 gle=87
+share-iocp-send ret=0 gle=0 event=0 result=1 bytes=2
+share-iocp-recv ret=0 gle=0 event=0 result=1 bytes=2 got=pr
+share-iocp-exit code=0
+share-iocp-packet0 ret=1 gle=0 bytes=2 key=77 ov=set
+share-iocp-packet1 ret=1 gle=0 bytes=2 key=77 ov=set
+share-iocp-packet2 ret=0 gle=258 bytes=57005 key=57005 ov=null
+share-iocp-peer ret=2 gle=0 got=io
+share-accept-connect1 ret=0
+share-accept-child valid=1 send=2
+share-accept-exit code=0
+share-accept-parent connect=0 valid=1
+share-accept-peer1 ret=2 gle=0 got=ac
+share-accept-peer1-after ret=0 gle=0 got=
+share-done

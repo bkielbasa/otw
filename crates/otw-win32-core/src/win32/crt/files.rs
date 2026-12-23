@@ -190,6 +190,10 @@ pub fn read_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, le
             return Some(read.unwrap_or_default());
         }
         crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
+        // A socket (a standard handle an inetd-style parent gave, #1551).
+        if let Some(read) = crate::win32::dlls::registry::stream_read(ctx, memory, handle, length) {
+            return read;
+        }
     }
     // What views of the file wrote there, in any process, is read (#1401).
     if crate::win32::mapped_file::any_caches() {
@@ -228,6 +232,10 @@ pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> 
             return written.ok();
         }
         crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
+        // A socket (#1551).
+        if let Some(written) = crate::win32::dlls::registry::stream_write(ctx, handle, bytes) {
+            return written;
+        }
     }
     // The file's views, in any process, meet the write (#1401): what they
     // wrote there goes first, what it wrote is in them after.
