@@ -24,7 +24,7 @@ const BUF: u32 = 0x6A00;
 const COUNT: u32 = 0x6B00;
 const FILES: u32 = 20;
 
-fn folder(tag: &str) -> crate::win32::crt::TestDir {
+pub(super) fn folder(tag: &str) -> crate::win32::crt::TestDir {
     let drive = crate::win32::crt::TestDir::drive(&format!("host1493-{tag}"));
     std::fs::create_dir_all(drive.join("Host1493")).unwrap();
     drive
@@ -32,7 +32,7 @@ fn folder(tag: &str) -> crate::win32::crt::TestDir {
 
 /// The host files of the test's folder open in this process (0 where the
 /// host does not say).
-fn open_in(drive: &crate::win32::crt::TestDir) -> usize {
+pub(super) fn open_in(drive: &crate::win32::crt::TestDir) -> usize {
     crate::host_fds::open_in(&drive.join("Host1493")).unwrap_or(0)
 }
 
@@ -118,13 +118,13 @@ fn a_process_gone_with_files_open_gives_their_host_files_back() {
 }
 
 /// A process of the harness for the cross-process cases (64-bit).
-struct Proc {
-    ctx: ApiContext,
-    m: crate::win32::gdi::dib_view_tests::Views,
+pub(super) struct Proc {
+    pub(super) ctx: ApiContext,
+    pub(super) m: crate::win32::gdi::dib_view_tests::Views,
 }
 
 impl Proc {
-    fn k32(&mut self, name: &str, args: &[u64]) -> u64 {
+    pub(super) fn k32(&mut self, name: &str, args: &[u64]) -> u64 {
         use crate::kernel::syscall::{Args, SystemCalls};
         self.ctx.shared.borrow_mut().last_error = 0;
         let import = crate::kernel::pe::ImportName::ByName(name.into());
@@ -132,12 +132,12 @@ impl Proc {
         outcome.wide.unwrap_or(u64::from(outcome.value))
     }
 
-    fn pid(&self) -> u32 {
+    pub(super) fn pid(&self) -> u32 {
         self.ctx.shared.borrow().pid
     }
 
     /// DuplicateHandle of `from`'s `handle` into `to`, DUPLICATE_SAME_ACCESS.
-    fn dup(&mut self, from: u64, handle: u64, to: u64) -> u64 {
+    pub(super) fn dup(&mut self, from: u64, handle: u64, to: u64) -> u64 {
         assert_eq!(self.k32("DuplicateHandle", &[from, handle, to, u64::from(COUNT), 0, 0, 2]), 1, "DuplicateHandle {handle:#x}");
         self.m.read_u64(COUNT).unwrap()
     }
@@ -161,7 +161,7 @@ impl Proc {
 
 /// A parent with `files` files of the test's folder open (each written "abcd"),
 /// the child it started, and the parent's handle to the child.
-fn parent_and_child(files: u32) -> (Proc, Proc, Vec<u64>, u64) {
+pub(super) fn parent_and_child(files: u32) -> (Proc, Proc, Vec<u64>, u64) {
     let ctx = ApiContext::default();
     let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
     {

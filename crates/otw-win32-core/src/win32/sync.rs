@@ -547,6 +547,8 @@ mod unique_tests;
 #[cfg(test)]
 mod host_files_tests;
 #[cfg(test)]
+mod section_life_tests;
+#[cfg(test)]
 mod reuse_tests;
 #[cfg(test)]
 mod shared_reuse_tests;

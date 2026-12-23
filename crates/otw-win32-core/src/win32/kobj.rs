@@ -279,6 +279,9 @@ pub struct Kernel {
     pub jobs: HashMap<u64, Job>,
     /// Threads to wake once the lock is let go: (process, park key).
     woken: Vec<(u32, u64)>,
+    /// Objects and pipes gone whose security (`object_acl`'s, kept by id)
+    /// goes once the lock is let go (#1504).
+    gone: Vec<u64>,
     /// Completion packets for ports, by the process that has the port.
     packets: HashMap<u32, Vec<Packet>>,
     /// Each process's slot in window handles (see [`window_process`]).
@@ -395,7 +398,7 @@ std::thread_local! {
 
 /// Work on the shared state.
 pub fn with<R>(f: impl FnOnce(&mut Kernel) -> R) -> R {
-    let (result, woken) = {
+    let (result, woken, gone) = {
         let mut kernel = kernel();
         #[cfg(any(test, feature = "testing"))]
         let test = crate::unit_tests();
@@ -408,10 +411,13 @@ pub fn with<R>(f: impl FnOnce(&mut Kernel) -> R) -> R {
         if test {
             TEST_FOREGROUND.with(|fg| fg.set(kernel.foreground));
         }
-        (result, kernel.take_woken())
+        (result, kernel.take_woken(), core::mem::take(&mut kernel.gone))
     };
     for (pid, key) in woken {
         wake(pid, key);
+    }
+    for id in gone {
+        crate::win32::security::object_acl::forget(&crate::win32::security::object_acl::Object::Kernel(id));
     }
     result
 }
@@ -664,32 +670,59 @@ impl Kernel {
             self.synchronous.remove(&id);
             self.bindings.remove(&id);
             self.skip_on_success.remove(&id);
-            match self.objects.get(&id) {
-                Some(&Object::Job { job }) => {
-                    self.objects.remove(&id);
-                    // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE ends its processes.
-                    if let Some(job) = self.jobs.remove(&job) {
-                        crate::win32::sandbox::job::closed(self, job);
-                    }
-                }
-                // An event, mutex or semaphore lives while a process has a
-                // handle to it; then its name is free again (the next
-                // CreateMutex of a single-instance guard's name makes a
-                // new one, without ERROR_ALREADY_EXISTS).
-                Some(Object::Event { .. } | Object::Mutex { .. } | Object::Semaphore { .. } | Object::Timer { .. }) => {
-                    self.objects.remove(&id);
-                    self.timer_sets.remove(&id);
-                    self.names.retain(|_, named| *named != id);
-                }
-                // A file another process gave: its host file goes with its
-                // last handle here (it was kept for good, #1500).
-                Some(Object::File { .. }) => {
-                    self.objects.remove(&id);
-                }
-                _ => {}
-            }
+            self.forget_object(id);
         }
         true
+    }
+
+    /// The last handle to object `id`, in any process, closed: the object
+    /// goes, and its name with it (#1504). An event, mutex, semaphore or
+    /// timer lives while a process has a handle to it; then its name is
+    /// free again (the next CreateMutex of a single-instance guard's name
+    /// makes a new one, without ERROR_ALREADY_EXISTS). A section's name
+    /// goes with its last handle too, even while a view of it is mapped
+    /// (OpenFileMapping: ERROR_FILE_NOT_FOUND, CreateFileMapping a new
+    /// one, `sec1504-windows.txt`); the views hold its memory (each one
+    /// its `SharedMemory` or pieces) until they are unmapped. A file or a
+    /// file's mapping another process gave lets go of its host file
+    /// (#1500). A pipe goes once neither of its ends has a handle. A
+    /// process's or a thread's object is only a handle's target: the
+    /// process itself is kept in `processes`.
+    fn forget_object(&mut self, id: u64) {
+        let Some(object) = self.objects.remove(&id) else {
+            return;
+        };
+        self.timer_sets.remove(&id);
+        self.names.retain(|_, named| *named != id);
+        // Its security, once the lock is let go (`with`).
+        self.gone.push(id);
+        match object {
+            // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE ends its processes.
+            Object::Job { job } => {
+                if let Some(job) = self.jobs.remove(&job) {
+                    crate::win32::sandbox::job::closed(self, job);
+                }
+            }
+            Object::PipeEnd { pipe, .. } => {
+                if self.pipes.get(&pipe).is_some_and(|p| p.handles == [0, 0]) {
+                    self.pipes.remove(&pipe);
+                    self.gone.push(pipe);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether object `id` is there (a test's look at what a close left).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn has_object(&self, id: u64) -> bool {
+        self.objects.contains_key(&id)
+    }
+
+    /// Whether pipe `id` is there.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn has_pipe(&self, id: u64) -> bool {
+        self.pipes.contains_key(&id)
     }
 
     /// `pid`'s `handle` was opened without overlapped I/O (see
@@ -2510,5 +2543,63 @@ mod tests {
         assert!(k.close(1, job));
         assert!(k.jobs.is_empty());
         assert!(k.job(1, job).is_none());
+    }
+
+    /// Every kind of object goes with its last handle in any process
+    /// (#1504: a section, a file's mapping, a pipe's end, a process's,
+    /// a thread's and a token's object were kept for good), its name and
+    /// its security with it; while a handle is left, in either process, it
+    /// stays.
+    #[test]
+    fn every_kind_of_object_goes_with_its_last_handle_in_any_process() {
+        let (mut k, _, child) = parent_and_child();
+        let file = || Arc::new(std::fs::File::open(env!("CARGO_MANIFEST_DIR")).or_else(|_| std::fs::File::open(".")).unwrap());
+        let kinds = [
+            Object::Section { memory: SharedMemory::new(0x1000).unwrap(), size: 0x1000, protect: 4 },
+            Object::ReservedSection { pieces: Default::default(), size: 0x10_0000, protect: 4 },
+            Object::FileMapping { file: file(), path: b"C:\\x.bin".to_vec(), size: 0x1000, protect: 4 },
+            Object::File { file: file(), path: b"C:\\x.bin".to_vec() },
+            Object::Process { pid: child },
+            Object::Thread { id: 0x1504, pid: child },
+            Object::Token { token: Box::default() },
+            Object::ProcessToken { pid: child },
+            Object::Event { manual: true, signaled: false },
+            Object::Mutex { owner: 0, owner_pid: 0, count: 0, abandoned: false },
+            Object::Semaphore { count: 0, max: 1 },
+            Object::Timer { manual: true, due: None, period: 0 },
+        ];
+        for (n, object) in kinds.into_iter().enumerate() {
+            let what = format!("{object:?}");
+            let name = format!("Local\\otw1504-{n}");
+            let mine = k.create(1, object).unwrap();
+            k.name(1, mine, &name);
+            let id = k.object_id(1, mine).unwrap();
+            let theirs = k.duplicate(1, mine, child, None).unwrap();
+            k.close(1, mine);
+            assert!(k.has_object(id), "{what}: the child's handle holds it");
+            let again = k.named(child, &name).expect("opened by name while a handle is left");
+            k.close(child, theirs);
+            assert!(k.has_object(id), "{what}: its handle by name holds it");
+            k.close(child, again);
+            assert!(!k.has_object(id), "{what}: kept with no handle left");
+            assert!(k.named(1, &name).is_none(), "{what}: its name outlived it");
+            assert!(k.gone.contains(&id), "{what}: its security is not let go");
+        }
+        // A pipe goes once neither end has a handle; its ends' objects
+        // each with their last handle.
+        let pipe = k.new_pipe("");
+        let read = k.create(1, Object::PipeEnd { pipe, side: 0 }).unwrap();
+        let write = k.create(1, Object::PipeEnd { pipe, side: 1 }).unwrap();
+        let (read_id, write_id) = (k.object_id(1, read).unwrap(), k.object_id(1, write).unwrap());
+        let given = k.duplicate(1, write, child, None).unwrap();
+        k.close(1, write);
+        assert!(k.has_object(write_id));
+        k.close(child, given);
+        assert!(!k.has_object(write_id));
+        assert!(k.has_pipe(pipe), "the read end is open: what was written is read, then the pipe is broken");
+        assert!(k.pipes[&pipe].closed[1]);
+        k.close(1, read);
+        assert!(!k.has_object(read_id));
+        assert!(!k.has_pipe(pipe), "a pipe neither end of which is open");
     }
 }

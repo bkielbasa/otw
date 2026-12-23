@@ -162,7 +162,11 @@ fn overlapped_fields(memory: &dyn GuestMemory, overlapped: u32) -> (u32, u32, u3
 /// the pipe (`Err`), or nothing yet.
 fn take(pipe: u64, side: usize, len: u32, peek: bool) -> Option<Result<Vec<u8>, u32>> {
     kobj::with(|k| {
-        let p = k.pipes.get_mut(&pipe)?;
+        // (Gone with the last handle to either end, #1504: this one's
+        // closed meanwhile by another thread.)
+        let Some(p) = k.pipes.get_mut(&pipe) else {
+            return Some(Err(ERROR_BROKEN_PIPE));
+        };
         let inbound = &mut p.inbound[side];
         if !inbound.is_empty() {
             let n = (len as usize).min(inbound.len());

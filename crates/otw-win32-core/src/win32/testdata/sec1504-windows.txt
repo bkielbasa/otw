@@ -1,0 +1,21 @@
+page-view-left close=ok
+page-view-left open=err2 create=ok/err0 byte=00 old=41
+page-view-left-child open=err2
+page-view-left-then-unmapped open=err2 create=ok/err0 byte=00 old=ff
+page-all-gone open=err2 create=ok/err0 byte=00 old=ff
+page-second-handle byte=41 open=ok create=ok/err183 byte=41 old=ff
+page-duplicate-left open=ok create=ok/err183 byte=41 old=42
+reserve-view-left close=ok
+reserve-view-left open=err2 create=ok/err0 byte=00 old=41
+reserve-view-left-child open=err2
+reserve-view-left-then-unmapped open=err2 create=ok/err0 byte=00 old=ff
+reserve-all-gone open=err2 create=ok/err0 byte=00 old=ff
+reserve-second-handle byte=41 open=ok create=ok/err183 byte=41 old=ff
+reserve-duplicate-left open=ok create=ok/err183 byte=41 old=42
+file-view-left close=ok
+file-view-left open=err2 create=ok/err0 byte=00 old=41
+file-view-left-child open=err2
+file-view-left-then-unmapped open=err2 create=ok/err0 byte=00 old=ff
+file-all-gone open=err2 create=ok/err0 byte=00 old=ff
+file-second-handle byte=41 open=ok create=ok/err183 byte=41 old=ff
+file-duplicate-left open=ok create=ok/err183 byte=41 old=42
