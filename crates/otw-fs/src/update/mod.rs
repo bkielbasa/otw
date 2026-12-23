@@ -19,7 +19,9 @@
 //! on the bytes that are then installed.
 //!
 //! [`boot`] keeps the kernel's update across restarts (staging, the trial
-//! start, rollback); [`check`] decides when to look and what is new.
+//! start, rollback); [`check`] decides when to look and what is new;
+//! [`repos`] is where to look (the releases, and repositories an
+//! administrator added, each with its own key, #1769).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -31,6 +33,7 @@ pub mod check;
 pub mod describe;
 pub mod json;
 pub mod manifest;
+pub mod repos;
 pub mod sha256;
 pub mod version;
 

@@ -23,6 +23,13 @@
 //!     now", or Restart in the menu).
 //! - **After**: the next desktop says once that OTW was updated (and shows
 //!   what is new), or that the new version did not start and OTW went back.
+//! - **Repositories** (#1769, `crate::update::repos`): a look asks every
+//!   repository switched on, one helper run each (one that does not
+//!   answer does not stop the others), checks each manifest against that
+//!   repository's own key, and offers each part's newest version from the
+//!   repository that has it. Adding, removing or switching one changes
+//!   who may replace the kernel, so an administrator agrees first; the
+//!   page's part is `update_repos`.
 //!
 //! The page's state and layout are plain functions; drawing is last.
 
@@ -36,10 +43,12 @@ use std::time::{Duration, Instant};
 
 use super::icons::{self, Builtin};
 use super::volume::{join, parse_path, VolPath, Volume};
-use super::{fit, wrap, Key, Mods};
+use super::{fit, form, wrap, Edit, Key, Mods};
 use crate::update::boot::{self, Notice};
-use crate::update::check::{self, Installed, Offer, Saved};
+use super::update_repos::{self, AddForm, Focus, Outcome, RepoRow};
+use crate::update::check::{self, Installed, Looked, Offer, Saved};
 use crate::update::manifest::{self, Manifest, Part};
+use crate::update::repos::{self, Change, Info, Repositories};
 use crate::update::{self as releases, APP_CENTER, KERNEL};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -117,8 +126,13 @@ pub const NOTICE_SECONDS: u64 = 5;
 /// What is being done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Busy {
-    /// Looking for updates; `manual`: asked for on the page.
-    Checking { manual: bool },
+    /// Looking for updates; `manual`: asked for on the page. The helper
+    /// brings repository `current`'s manifest (its place in the list);
+    /// `rest` are asked after it; `found` and `failed` so far.
+    Checking { manual: bool, current: usize, rest: Vec<usize>, found: Vec<Found>, failed: Vec<(usize, Failure)> },
+    /// Bringing what a repository says about itself (its key), for the
+    /// Add form.
+    Probing { base: String },
     /// Downloading the release's files for `parts` (an administrator
     /// agreed): bytes so far of `total`.
     Downloading { parts: Vec<Part>, done: u64, total: u64 },
@@ -130,12 +144,71 @@ pub enum Event {
     Toast(Toast),
 }
 
+/// Why a repository's look found nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The helper could not bring its manifest (its words).
+    Unreachable(String),
+    /// The manifest is not signed with the repository's key, or is not one.
+    Refused(String),
+}
+
+impl Failure {
+    /// For the repository's row: "could not be reached: timed out".
+    pub fn short(&self) -> String {
+        match self {
+            Self::Unreachable(why) => format!("Could not be reached: {why}"),
+            Self::Refused(why) => format!("Refused: {why}"),
+        }
+    }
+
+    /// For the page, when it was the only repository asked.
+    pub fn message(&self) -> String {
+        match self {
+            Self::Unreachable(why) => format!("OTW could not reach the update server ({why}). It tries again later."),
+            Self::Refused(why) => format!("The update was refused: {why}."),
+        }
+    }
+}
+
+/// A repository's latest manifest, its signature checked against the
+/// repository's key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// The repository ([`repos::Repository::id`]), its name and address.
+    pub repo: String,
+    pub name: String,
+    pub base: String,
+    pub manifest: Manifest,
+}
+
+impl Found {
+    /// Who made it, for User Account Control: "OTW release v0.9.0".
+    pub fn publisher(&self) -> String {
+        if self.repo == repos::BUILTIN {
+            format!("OTW release {}", self.manifest.release)
+        } else {
+            format!("{} {}", self.name, self.manifest.release)
+        }
+    }
+}
+
 pub struct Updates {
     pub busy: Option<Busy>,
-    /// The latest release found, its signature checked.
-    pub manifest: Option<Manifest>,
-    /// Its parts newer than what is installed.
+    /// The latest manifest of each repository that answered the last look.
+    pub found: Vec<Found>,
+    /// The parts newer than what is installed, each from the newest of
+    /// `found` (its `source`).
     pub offers: Vec<Offer>,
+    /// Where to look (#1769).
+    pub repos: Repositories,
+    /// Why the kept list could not be read (only the releases are used).
+    pub repos_warning: Option<String>,
+    /// How each repository's last look went.
+    pub looked: Vec<Looked>,
+    /// What the repository the Add form asked about said (its address,
+    /// then its name and key, or why not), for the page to take.
+    pub probed: Option<(String, Result<Info, String>)>,
     /// The last time the release was reached (Unix seconds).
     pub last_check: Option<u64>,
     /// The last look in this session (when, whether it worked).
@@ -157,8 +230,6 @@ pub struct Updates {
     pub whats_new: Option<(String, String, String)>,
     /// The notice of the last start (updated, rolled back) was read.
     notice_read: bool,
-    /// The key manifests are checked with (OTW's release key).
-    pub key: [u8; 32],
     /// When the helper's status was last read (a few times a second).
     status_read: Option<Instant>,
     /// The connection in use is metered (#497): OTW does not look for
@@ -263,8 +334,12 @@ impl Updates {
     pub fn new() -> Self {
         Self {
             busy: None,
-            manifest: None,
+            found: Vec::new(),
             offers: Vec::new(),
+            repos: Repositories::new(),
+            repos_warning: None,
+            looked: Vec::new(),
+            probed: None,
             last_check: None,
             last_attempt: None,
             last_failed: false,
@@ -275,7 +350,6 @@ impl Updates {
             announced: None,
             whats_new: None,
             notice_read: false,
-            key: releases::release_key(),
             status_read: None,
             metered: false,
         }
@@ -287,8 +361,11 @@ impl Updates {
         self.logon = Some(now);
         if let Some(volume) = volume {
             if let Ok(saved) = volume.read(&join(&dir(), "state.txt")) {
-                self.last_check = Saved::parse(&saved).last_check;
+                let saved = Saved::parse(&saved);
+                self.last_check = saved.last_check;
+                self.looked = saved.repos;
             }
+            self.load_repos(volume);
         }
         if let Some(esp) = host.and_then(Host::esp) {
             self.staged = boot::staged(&esp).map(|m| m.version);
@@ -340,12 +417,19 @@ impl Updates {
         if self.busy.is_some() {
             return;
         }
-        let base = releases::base_url();
-        let (manifest_url, signature_url) = releases::manifest_urls(base);
-        let jobs = [(manifest_url, format!("{DIR}\\{}", releases::MANIFEST)), (signature_url, format!("{DIR}\\{}", releases::SIGNATURE))];
-        match self.start(volume, host, &jobs) {
+        let mut rest = self.repos.enabled();
+        if rest.is_empty() {
+            self.last_attempt = Some((now, false));
+            if manual {
+                self.last_failed = true;
+                self.message = Some(String::from("No update repository is switched on: switch one on below to look for updates."));
+            }
+            return;
+        }
+        let current = rest.remove(0);
+        match self.ask(volume, host, current) {
             Ok(()) => {
-                self.busy = Some(Busy::Checking { manual });
+                self.busy = Some(Busy::Checking { manual, current, rest, found: Vec::new(), failed: Vec::new() });
                 if manual {
                     self.message = None;
                 }
@@ -360,17 +444,105 @@ impl Updates {
         }
     }
 
+    /// Where repository `at`'s manifest and signature are downloaded to.
+    fn manifest_files(at: usize) -> (String, String) {
+        (format!("{at}-{}", releases::MANIFEST), format!("{at}-{}", releases::SIGNATURE))
+    }
+
+    /// Start bringing repository `at`'s latest manifest and signature.
+    fn ask(&mut self, volume: &Volume, host: &dyn Host, at: usize) -> Result<(), String> {
+        let (manifest_url, signature_url) = self.repos.list.get(at).ok_or("the repository was removed")?.manifest_urls();
+        let (manifest, signature) = Self::manifest_files(at);
+        self.start(volume, host, &[(manifest_url, format!("{DIR}\\{manifest}")), (signature_url, format!("{DIR}\\{signature}"))])
+    }
+
+    /// Bring what the repository at `base` says about itself (the Add
+    /// form's "Get key"): [`Self::probed`] has it when the helper is done.
+    pub fn probe(&mut self, volume: &Volume, host: &dyn Host, base: &str) {
+        if self.busy.is_some() {
+            self.probed = Some((base.into(), Err(String::from("OTW is busy with updates; try again in a moment"))));
+            return;
+        }
+        match self.start(volume, host, &[(repos::info_url(base), format!("{DIR}\\{}", repos::REPO_INFO))]) {
+            Ok(()) => self.busy = Some(Busy::Probing { base: base.into() }),
+            Err(why) => self.probed = Some((base.into(), Err(why))),
+        }
+    }
+
+    fn finish_probe(&mut self, volume: &Volume, base: String) {
+        let path = join(&dir(), repos::REPO_INFO);
+        let result = match volume.read(&path) {
+            Ok(bytes) => repos::parse_info(&bytes),
+            Err(_) => Err(self.helper_error(volume).unwrap_or_else(|| String::from("no answer"))),
+        };
+        let _ = volume.delete(&path);
+        self.probed = Some((base, result));
+    }
+
+    /// Read the kept list of repositories (a damaged one: the releases
+    /// alone, and the page says why).
+    pub fn load_repos(&mut self, volume: &Volume) {
+        let kept = volume.read(&parse_path(repos::FILE)).ok();
+        let (list, warning) = Repositories::load(kept.as_deref());
+        if let Some(why) = &warning {
+            eprintln!("OTW: updates: {why}");
+        }
+        self.repos = list;
+        self.repos_warning = warning;
+    }
+
+    /// Make `change` to the repositories and keep the list (an
+    /// administrator agreed). What came from a repository no longer
+    /// switched on is not offered.
+    pub fn change_repos(&mut self, volume: &Volume, change: &Change) -> Result<(), String> {
+        // A look in progress has the repositories by their places.
+        if matches!(self.busy, Some(Busy::Checking { .. })) {
+            return Err(String::from("OTW is looking for updates: change the repositories when it is done."));
+        }
+        let mut list = self.repos.clone();
+        list.apply(change)?;
+        let _ = volume.create_dir(&parse_path("C:\\ProgramData"));
+        let _ = volume.create_dir(&parse_path("C:\\ProgramData\\OTW"));
+        volume.write(&parse_path(repos::FILE), list.text().as_bytes())?;
+        self.repos = list;
+        self.repos_warning = None;
+        let gone: Vec<usize> = (0..self.found.len()).filter(|&i| !self.repos.find(&self.found[i].repo).is_some_and(|at| self.repos.list[at].enabled)).collect();
+        self.offers.retain(|o| !gone.contains(&o.source));
+        self.message = Some(match change {
+            Change::Add { name, .. } => format!("{name} was added. Check now looks there too."),
+            Change::Remove(id) => {
+                self.looked.retain(|l| &l.id != id);
+                String::from("The repository was removed.")
+            }
+            Change::Switch(id, on) => {
+                let name = self.repos.find(id).map(|at| self.repos.list[at].name.clone()).unwrap_or_default();
+                format!("{name} was switched {}.", if *on { "on" } else { "off" })
+            }
+        });
+        Ok(())
+    }
+
+    /// The administrator did not agree to a change of the repositories.
+    pub fn repos_declined(&mut self) {
+        self.message = Some(String::from("Nothing was changed: changing the update repositories needs an administrator's approval."));
+    }
+
     /// Download what is offered and install it (an administrator agreed).
     pub fn download(&mut self, volume: &Volume, host: &dyn Host) {
         if self.busy.is_some() || self.offers.is_empty() {
             return;
         }
-        let Some(release) = self.manifest.as_ref().map(|m| m.release.clone()) else {
-            return;
-        };
+        // Each part's files from the repository and release it was found in.
+        let mut jobs: Vec<(String, String)> = Vec::new();
+        for offer in &self.offers {
+            let Some(found) = self.found.get(offer.source) else {
+                return;
+            };
+            for file in &offer.part.files {
+                jobs.push((releases::file_url(&found.base, &found.manifest.release, &file.name), format!("{DIR}\\{}", file.name)));
+            }
+        }
         let parts: Vec<Part> = self.offers.iter().map(|o| o.part.clone()).collect();
-        let base = releases::base_url();
-        let jobs: Vec<(String, String)> = parts.iter().flat_map(|p| &p.files).map(|f| (releases::file_url(base, &release, &f.name), format!("{DIR}\\{}", f.name))).collect();
         let total = parts.iter().map(Part::size).sum();
         match self.start(volume, host, &jobs) {
             Ok(()) => {
@@ -398,7 +570,29 @@ impl Updates {
             Some(_) if !host.downloading() => {
                 changed = true;
                 match self.busy.take() {
-                    Some(Busy::Checking { manual }) => events.extend(self.finish_check(volume, host, manual, now)),
+                    Some(Busy::Checking { manual, current, mut rest, mut found, mut failed }) => {
+                        match self.read_manifest(volume, current) {
+                            Ok((repo, manifest)) => found.push(Found { repo: repo.id().into(), name: repo.name, base: repo.base, manifest }),
+                            Err(why) => failed.push((current, why)),
+                        }
+                        // The next repository (one that cannot be asked is
+                        // a failure of its own).
+                        loop {
+                            if rest.is_empty() {
+                                events.extend(self.finish_check(volume, host, manual, now, found, failed));
+                                break;
+                            }
+                            let next = rest.remove(0);
+                            match self.ask(volume, host, next) {
+                                Ok(()) => {
+                                    self.busy = Some(Busy::Checking { manual, current: next, rest, found, failed });
+                                    break;
+                                }
+                                Err(why) => failed.push((next, Failure::Unreachable(why))),
+                            }
+                        }
+                    }
+                    Some(Busy::Probing { base }) => self.finish_probe(volume, base),
                     Some(Busy::Downloading { parts, .. }) => events.extend(self.finish_download(volume, host, &parts)),
                     None => {}
                 }
@@ -413,7 +607,7 @@ impl Updates {
                     changed = true;
                 }
             }
-            Some(Busy::Checking { .. }) => {}
+            Some(Busy::Checking { .. } | Busy::Probing { .. }) => {}
             None => {
                 let since_logon = self.logon.map(|at| now.saturating_duration_since(at));
                 let last = self.last_attempt.map(|(at, ok)| (now.saturating_duration_since(at), ok));
@@ -461,52 +655,104 @@ impl Updates {
         }
     }
 
-    fn finish_check(&mut self, volume: &Volume, host: &dyn Host, manual: bool, now: Instant) -> Vec<Event> {
-        let json = volume.read(&join(&dir(), releases::MANIFEST));
-        let signature = volume.read(&join(&dir(), releases::SIGNATURE));
-        let (Ok(json), Ok(signature)) = (json, signature) else {
-            self.last_attempt = Some((now, false));
-            self.last_failed = true;
+    /// Repository `at`'s manifest, as the helper brought it, its signature
+    /// checked against that repository's key; or why not. (The repository
+    /// is copied: the list may change before the look ends.)
+    fn read_manifest(&self, volume: &Volume, at: usize) -> Result<(repos::Repository, Manifest), Failure> {
+        let repo = self.repos.list.get(at).cloned().ok_or(Failure::Unreachable(String::from("the repository was removed")))?;
+        let (manifest, signature) = Self::manifest_files(at);
+        let (json, sig) = (volume.read(&join(&dir(), &manifest)), volume.read(&join(&dir(), &signature)));
+        let _ = volume.delete(&join(&dir(), &manifest));
+        let _ = volume.delete(&join(&dir(), &signature));
+        let (Ok(json), Ok(sig)) = (json, sig) else {
             let why = self.helper_error(volume).unwrap_or_else(|| String::from("no answer"));
             // In the log too: the page is not the only place to read it (#1698).
-            eprintln!("OTW: updates: the check failed: {why}");
-            self.message = Some(format!("OTW could not reach the update server ({why}). It tries again later."));
-            return Vec::new();
+            eprintln!("OTW: updates: the check of {} failed: {why}", repo.base);
+            return Err(Failure::Unreachable(why));
         };
-        let found = match manifest::verify(&json, &signature, &self.key) {
-            Ok(found) => found,
+        match manifest::verify(&json, &sig, &repo.key) {
+            Ok(found) => Ok((repo, found)),
             Err(refused) => {
-                self.last_attempt = Some((now, false));
-                self.last_failed = true;
-                self.message = Some(format!("The update was refused: {refused}."));
-                return Vec::new();
+                eprintln!("OTW: updates: {} was refused: {refused}", repo.base);
+                Err(Failure::Refused(refused.to_string()))
             }
-        };
+        }
+    }
+
+    /// Every repository was asked: what is new, from where; how each went.
+    fn finish_check(&mut self, volume: &Volume, host: &dyn Host, manual: bool, now: Instant, found: Vec<Found>, failed: Vec<(usize, Failure)>) -> Vec<Event> {
+        let at = now_unix();
+        let name_of = |list: &Repositories, i: usize| list.list.get(i).map(|r| r.name.clone()).unwrap_or_default();
+        for (i, failure) in &failed {
+            if let Some(repo) = self.repos.list.get(*i) {
+                let id = repo.id().to_string();
+                self.note_look(Looked { id, at, result: failure.short(), failed: true });
+            }
+        }
+        if found.is_empty() {
+            self.last_attempt = Some((now, false));
+            self.last_failed = true;
+            self.message = Some(match failed.as_slice() {
+                [(_, failure)] => failure.message(),
+                _ => format!(
+                    "No update repository could be reached: {}. OTW tries again later.",
+                    failed.iter().map(|(i, f)| format!("{} ({})", name_of(&self.repos, *i), f.short())).collect::<Vec<_>>().join("; ")
+                ),
+            });
+            self.save_state(volume);
+            return Vec::new();
+        }
         self.last_attempt = Some((now, true));
         self.last_failed = false;
-        self.last_check = Some(now_unix());
-        let _ = volume.write(&join(&dir(), "state.txt"), Saved { last_check: self.last_check }.text().as_bytes());
+        self.last_check = Some(at);
         let refused = host.esp().map(|esp| boot::refused(&esp)).unwrap_or_default();
         let app_center = app_center_version(volume);
         let installed = Installed { kernel: releases::VERSION.into(), app_center_installed: app_center.is_some(), app_center: app_center.flatten() };
         // What is staged already is not offered again.
         let staged = self.staged.clone();
-        self.offers = check::offers(&found, &installed, &refused, manual).into_iter().filter(|o| !(o.part.id == KERNEL && Some(&o.part.version) == staged.as_ref())).collect();
-        let release = found.release.clone();
-        self.manifest = Some(found);
+        let manifests: Vec<&Manifest> = found.iter().map(|f| &f.manifest).collect();
+        self.offers = check::newest(&manifests, &installed, &refused, manual).into_iter().filter(|o| !(o.part.id == KERNEL && Some(&o.part.version) == staged.as_ref())).collect();
+        for (source, from) in found.iter().enumerate() {
+            let offered: Vec<String> = self.offers.iter().filter(|o| o.source == source).map(|o| part_label(&o.part)).collect();
+            let result = if offered.is_empty() { String::from("Nothing new") } else { format!("Offered {}", offered.join(", ")) };
+            self.note_look(Looked { id: from.repo.clone(), at, result, failed: false });
+        }
+        self.found = found;
+        self.save_state(volume);
         if !self.message.as_deref().is_some_and(|m| m.starts_with("The App Center is open")) {
             self.message = None;
         }
+        // Once for each set of offers (a release, a build).
+        let names: Vec<String> = self.offers.iter().map(|o| part_label(&o.part)).collect();
+        let what = names.join(", ");
         // Asked for on the page: the page says it; no toast.
-        if manual || self.offers.is_empty() || self.announced.as_ref() == Some(&release) {
+        if manual || self.offers.is_empty() || self.announced.as_ref() == Some(&what) {
             if manual {
-                self.announced = Some(release);
+                self.announced = Some(what);
             }
             return Vec::new();
         }
-        self.announced = Some(release);
-        let names: Vec<String> = self.offers.iter().map(|o| part_label(&o.part)).collect();
-        vec![Event::Toast(Toast::new("Updates are ready", &format!("{}. Click to install.", names.join(", "))))]
+        self.announced = Some(what.clone());
+        vec![Event::Toast(Toast::new("Updates are ready", &format!("{what}. Click to install.")))]
+    }
+
+    /// Keep how a repository's look went (the last of each).
+    fn note_look(&mut self, looked: Looked) {
+        self.looked.retain(|l| l.id != looked.id);
+        self.looked.push(looked);
+    }
+
+    fn save_state(&self, volume: &Volume) {
+        let _ = volume.create_dir(&parse_path("C:\\ProgramData\\OTW"));
+        let _ = volume.create_dir(&dir());
+        let _ = volume.write(&join(&dir(), "state.txt"), Saved { last_check: self.last_check, repos: self.looked.clone() }.text().as_bytes());
+    }
+
+    /// The manifest the notes and the restart's "what's new" come from:
+    /// the kernel's offer's, else the first offer's.
+    pub fn notes_source(&self) -> Option<&Found> {
+        let offer = self.offers.iter().find(|o| o.part.id == KERNEL).or_else(|| self.offers.first())?;
+        self.found.get(offer.source)
     }
 
     /// The helper's own words on why it failed.
@@ -591,7 +837,7 @@ impl Updates {
         }
         self.staged = Some(part.version.clone());
         // What is new, for the desktop after the restart.
-        if let Some(found) = &self.manifest {
+        if let Some(found) = self.notes_source().map(|f| &f.manifest) {
             let notes = format!("release={}\nurl={}\n\n{}", found.release, found.notes_url, found.notes);
             let _ = volume.write(&join(&dir(), "notes.txt"), notes.as_bytes());
         }
@@ -636,8 +882,13 @@ pub struct View {
     /// Bytes done of a total, when downloading.
     pub progress: Option<(u64, u64)>,
     pub last_check: String,
-    /// (part, installed version, size) of each offer.
-    pub rows: Vec<(String, String, String)>,
+    /// (part, installed version, size, the repository it is from) of
+    /// each offer.
+    pub rows: Vec<(String, String, String, String)>,
+    /// The repositories (#1769).
+    pub repos: Vec<RepoRow>,
+    /// Why the kept list of repositories was not used.
+    pub repos_warning: Option<String>,
     pub notes_title: Option<String>,
     pub notes: String,
     pub notes_url: String,
@@ -659,6 +910,7 @@ pub fn view(updates: &Updates, admin: bool, helper: bool) -> View {
     };
     let headline = match (&updates.busy, &updates.staged) {
         (Some(Busy::Checking { .. }), _) => String::from("Looking for updates..."),
+        (Some(Busy::Probing { base }), _) => format!("Asking {base} for its key..."),
         (Some(Busy::Downloading { done, total, .. }), _) => format!("Downloading updates: {} of {}", size_text(*done), size_text(*total)),
         (None, Some(version)) => format!("Restart to finish installing OTW {version}."),
         (None, None) if !updates.offers.is_empty() => String::from("Updates are available."),
@@ -670,7 +922,14 @@ pub fn view(updates: &Updates, admin: bool, helper: bool) -> View {
     let rows = updates
         .offers
         .iter()
-        .map(|o| (part_label(&o.part), o.installed.as_ref().map(|v| format!("installed: {v}")).unwrap_or_else(|| String::from("installed: unknown")), size_text(o.part.size())))
+        .map(|o| {
+            (
+                part_label(&o.part),
+                o.installed.as_ref().map(|v| format!("installed: {v}")).unwrap_or_else(|| String::from("installed: unknown")),
+                size_text(o.part.size()),
+                updates.found.get(o.source).map(|f| format!("from {}", f.name)).unwrap_or_default(),
+            )
+        })
         .collect();
     let action = if updates.busy.is_some() {
         None
@@ -681,7 +940,7 @@ pub fn view(updates: &Updates, admin: bool, helper: bool) -> View {
     } else {
         None
     };
-    let (notes_title, notes, notes_url) = match (&updates.whats_new, &updates.manifest) {
+    let (notes_title, notes, notes_url) = match (&updates.whats_new, updates.notes_source().map(|f| &f.manifest)) {
         (Some((version, notes, url)), _) if updates.offers.is_empty() => (Some(format!("What's new in OTW {version}")), notes.clone(), url.clone()),
         (_, Some(found)) if !updates.offers.is_empty() => (Some(format!("What's new in {}", found.release)), found.notes.clone(), found.notes_url.clone()),
         _ => (None, String::new(), String::new()),
@@ -694,6 +953,8 @@ pub fn view(updates: &Updates, admin: bool, helper: bool) -> View {
             None => String::from("Last checked: never"),
         },
         rows,
+        repos: update_repos::rows(updates),
+        repos_warning: updates.repos_warning.clone(),
         notes_title,
         notes,
         notes_url,
@@ -709,14 +970,36 @@ pub fn view(updates: &Updates, admin: bool, helper: bool) -> View {
 const BUTTON_H: i32 = 23;
 const ROW: i32 = 20;
 
+/// A repository's row: its name and address, then how its last look went.
+const REPO_ROW: i32 = 40;
+
 pub struct Page {
     pub rect: Rect,
     pub view: View,
+    /// What has the keyboard (Tab goes through the page, #1769).
+    pub focus: Option<Focus>,
+    /// The Add a repository form, when open.
+    pub form: Option<AddForm>,
 }
 
 impl Page {
     pub fn new(rect: Rect, view: View) -> Self {
-        Self { rect, view }
+        Self { rect, view, focus: None, form: None }
+    }
+
+    /// The page as things are now, what has the keyboard and the form kept
+    /// (a focus that is no longer there is dropped).
+    pub fn update(&mut self, rect: Rect, view: View) {
+        self.rect = rect;
+        self.view = view;
+        if self.focus.is_some_and(|f| !self.order().contains(&f)) {
+            self.focus = None;
+        }
+    }
+
+    /// Tab's order.
+    pub fn order(&self) -> Vec<Focus> {
+        update_repos::order(self.view.can_check, self.view.action.is_some(), &self.view.repos, self.form.is_some())
     }
 
     fn left(&self) -> i32 {
@@ -745,27 +1028,169 @@ impl Page {
         Rect::sized(self.left(), top, width, BUTTON_H)
     }
 
-    pub fn hit(&self, x: i32, y: i32) -> Option<Action> {
-        if self.view.can_check && self.check_rect().contains(x, y) {
-            return Some(Action::CheckNow);
-        }
-        if self.view.action.is_some() && self.action_rect().contains(x, y) {
-            return self.view.action;
-        }
-        None
+    fn width(&self) -> i32 {
+        self.rect.right - 18 - self.left()
     }
 
-    pub fn click(&self, x: i32, y: i32) -> Option<Action> {
-        self.hit(x, y)
+    /// Where the repositories' part starts: below the offers, the main
+    /// button and what is said.
+    fn repos_top(&self) -> i32 {
+        let v = &self.view;
+        let mut y = if v.action.is_some() { self.action_rect().bottom + 8 } else { self.rows_top() + v.rows.len() as i32 * ROW };
+        if v.admin_note.is_some() {
+            y += 18;
+        }
+        if let Some(message) = &v.message {
+            y += wrap(message, self.width()).len() as i32 * 16;
+        }
+        y + 12
     }
 
-    /// Enter: the main button; F5: Check now.
-    pub fn key(&self, key: Key, _mods: Mods) -> Option<Action> {
-        match key {
-            Key::Enter => self.view.action,
-            Key::F5 if self.view.can_check => Some(Action::CheckNow),
-            _ => None,
+    /// Where the repositories' rows start (below the title and a warning).
+    fn repo_rows_top(&self) -> i32 {
+        let warning = self.view.repos_warning.as_ref().map_or(0, |w| wrap(w, self.width()).len() as i32 * 16);
+        self.repos_top() + 40 + warning
+    }
+
+    pub fn repo_rect(&self, index: usize) -> Rect {
+        Rect::sized(self.left(), self.repo_rows_top() + index as i32 * REPO_ROW, self.width(), REPO_ROW)
+    }
+
+    pub fn remove_rect(&self, index: usize) -> Rect {
+        let row = self.repo_rect(index);
+        Rect::sized(row.right - 80, row.top + 6, 80, BUTTON_H)
+    }
+
+    pub fn switch_rect(&self, index: usize) -> Rect {
+        let row = self.repo_rect(index);
+        Rect::sized(row.right - 80 - 14 - form::SWITCH_W, row.top + 8, form::SWITCH_W, form::SWITCH_H)
+    }
+
+    pub fn add_rect(&self) -> Rect {
+        Rect::sized(self.left(), self.repo_rect(self.view.repos.len()).top + 6, 170, BUTTON_H)
+    }
+
+    pub fn field_rect(&self, index: usize) -> Rect {
+        let x = self.left() + 80;
+        let top = self.add_rect().top + index as i32 * (form::FIELD_H + 8);
+        Rect::new(x, top, (x + 440).min(self.rect.right - 18), top + form::FIELD_H)
+    }
+
+    /// The Add form's buttons, below its note (two lines).
+    fn form_buttons_top(&self) -> i32 {
+        self.field_rect(update_repos::KEY).bottom + 8 + 34
+    }
+
+    pub fn get_key_rect(&self) -> Rect {
+        Rect::sized(self.left() + 80, self.form_buttons_top(), 110, BUTTON_H)
+    }
+
+    pub fn confirm_rect(&self) -> Rect {
+        Rect::sized(self.left() + 80 + 120, self.form_buttons_top(), 90, BUTTON_H)
+    }
+
+    pub fn cancel_rect(&self) -> Rect {
+        Rect::sized(self.left() + 80 + 220, self.form_buttons_top(), 90, BUTTON_H)
+    }
+
+    /// Where `focus` is drawn.
+    pub fn focus_rect(&self, focus: Focus) -> Rect {
+        match focus {
+            Focus::Check => self.check_rect(),
+            Focus::Main => self.action_rect(),
+            Focus::Switch(i) => self.switch_rect(i),
+            Focus::Remove(i) => self.remove_rect(i),
+            Focus::Add => self.add_rect(),
+            Focus::Field(i) => self.field_rect(i),
+            Focus::GetKey => self.get_key_rect(),
+            Focus::Confirm => self.confirm_rect(),
+            Focus::Cancel => self.cancel_rect(),
         }
+    }
+
+    pub fn hit(&self, x: i32, y: i32) -> Option<Focus> {
+        self.order().into_iter().find(|&f| self.focus_rect(f).contains(x, y))
+    }
+
+    /// What pressing `focus` does.
+    fn activate(&mut self, focus: Focus) -> Outcome {
+        let row = |i: usize| self.view.repos.get(i).cloned();
+        match focus {
+            Focus::Check if self.view.can_check => Outcome::Act(Action::CheckNow),
+            Focus::Check => Outcome::Nothing,
+            Focus::Main => self.view.action.map_or(Outcome::Nothing, Outcome::Act),
+            Focus::Switch(i) => row(i).map_or(Outcome::Nothing, |r| Outcome::Change(Change::Switch(r.id, !r.enabled))),
+            Focus::Remove(i) => row(i).filter(|r| !r.builtin).map_or(Outcome::Nothing, |r| Outcome::Change(Change::Remove(r.id))),
+            Focus::Add => {
+                self.form = Some(AddForm::new());
+                self.focus = Some(Focus::Field(update_repos::NAME));
+                Outcome::Redraw
+            }
+            Focus::Field(_) => Outcome::Redraw,
+            Focus::GetKey => self.form.as_mut().map_or(Outcome::Nothing, AddForm::get_key),
+            Focus::Confirm => self.form.as_mut().map_or(Outcome::Nothing, AddForm::confirm),
+            Focus::Cancel => self.close_form(),
+        }
+    }
+
+    /// Close the Add form (Cancel, Escape, or the repository was added).
+    pub fn close_form(&mut self) -> Outcome {
+        self.form = None;
+        self.focus = Some(Focus::Add);
+        Outcome::Redraw
+    }
+
+    /// What the repository asked about said: into the open form.
+    pub fn probed(&mut self, base: &str, result: Result<Info, String>) {
+        if let Some(form) = &mut self.form {
+            form.probed(base, result);
+        }
+    }
+
+    pub fn click(&mut self, x: i32, y: i32) -> Outcome {
+        let Some(focus) = self.hit(x, y) else {
+            return Outcome::Nothing;
+        };
+        self.focus = Some(focus);
+        self.activate(focus)
+    }
+
+    /// Tab and Shift+Tab go through the page; Enter or Space presses what
+    /// has the keyboard (Enter with nothing chosen: the main button, and
+    /// in a field: Add); F5: Check now; Escape closes the Add form.
+    pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {
+        match (key, self.focus) {
+            (Key::Tab, focus) if !mods.ctrl => {
+                self.focus = update_repos::step(&self.order(), focus, mods.shift);
+                Outcome::Redraw
+            }
+            (Key::F5, _) if self.view.can_check => Outcome::Act(Action::CheckNow),
+            (Key::Escape, _) if self.form.is_some() => self.close_form(),
+            (Key::Enter, Some(Focus::Field(_))) => self.activate(Focus::Confirm),
+            (Key::Enter, Some(focus)) => self.activate(focus),
+            (Key::Enter, None) => self.view.action.map_or(Outcome::Nothing, Outcome::Act),
+            (key, Some(Focus::Field(index))) => match self.form.as_mut().map(|form| form.edit(index, key, mods)) {
+                Some(true) => Outcome::Redraw,
+                _ => Outcome::Nothing,
+            },
+            (Key::Char(' '), Some(focus)) => self.activate(focus),
+            _ => Outcome::Nothing,
+        }
+    }
+
+    /// The field that has the keyboard, and where it is.
+    pub fn text_box(&self) -> Option<(&Edit, Rect)> {
+        let Some(Focus::Field(index)) = self.focus else {
+            return None;
+        };
+        self.form.as_ref().map(|form| (&form.fields[index], self.field_rect(index)))
+    }
+
+    pub fn text_box_mut(&mut self) -> Option<&mut Edit> {
+        let Some(Focus::Field(index)) = self.focus else {
+            return None;
+        };
+        self.form.as_mut().map(|form| &mut form.fields[index])
     }
 
     pub fn paint(&self, p: &mut Painter<'_>) {
@@ -775,7 +1200,7 @@ impl Page {
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
         p.utext(left, top, "Updates", theme::text(), true);
-        p.utext(left, top + 18, &fit("New versions of OTW and the App Center, from OTW's releases.", width), theme::text_dim(), false);
+        p.utext(left, top + 18, &fit("New versions of OTW and the App Center, from the repositories below.", width), theme::text_dim(), false);
         p.utext(left, top + 44, &fit(&v.headline, width), theme::text(), true);
         if let Some((done, total)) = v.progress {
             let bar = Rect::sized(left, top + 64, (width - 130).max(60), 8);
@@ -793,11 +1218,12 @@ impl Page {
         let label = "Check now";
         p.utext(check.left + (check.width() - glyphs::width(label)) / 2, check.top + 5, label, if v.can_check { theme::text() } else { theme::text_disabled() }, false);
         let mut y = self.rows_top();
-        for (name, installed, size) in &v.rows {
+        for (name, installed, size, from) in &v.rows {
             icons::draw(p, &icons::builtin(Builtin::Update), left, y + 1, 16, false);
-            p.utext(left + 24, y + 2, name, theme::text(), true);
+            p.utext(left + 24, y + 2, &fit(name, 170), theme::text(), true);
             p.utext(left + 200, y + 2, &fit(installed, 152), theme::text_dim(), false);
             p.utext(left + 360, y + 2, size, theme::text_dim(), false);
+            p.utext(left + 430, y + 2, &fit(from, (width - 430).max(0)), theme::text_dim(), false);
             y += ROW;
         }
         if let Some(action) = v.action {
@@ -826,6 +1252,10 @@ impl Page {
                 y += 16;
             }
         }
+        y = self.paint_repos(p);
+        if let Some(focus) = self.focus.filter(|f| !matches!(f, Focus::Field(_))) {
+            p.outline(self.focus_rect(focus).inflate(2, 2), theme::accent());
+        }
         if let Some(title) = &v.notes_title {
             y += 10;
             p.utext(left, y, &fit(title, width), theme::text(), true);
@@ -841,6 +1271,57 @@ impl Page {
                 p.utext(left, y + 4, &fit(&format!("All the notes: {}", v.notes_url), width), theme::accent(), false);
             }
         }
+    }
+
+    /// The repositories, and the Add form when open; returns where the
+    /// page goes on.
+    fn paint_repos(&self, p: &mut Painter<'_>) -> i32 {
+        let v = &self.view;
+        let (left, width) = (self.left(), self.width());
+        let mut y = self.repos_top();
+        p.utext(left, y, "Repositories", theme::text(), true);
+        p.utext(left, y + 18, &fit("Where OTW looks for updates. Changing them needs an administrator.", width), theme::text_dim(), false);
+        y += 40;
+        if let Some(warning) = &v.repos_warning {
+            for line in wrap(warning, width) {
+                p.utext(left, y, &line, theme::error(), false);
+                y += 16;
+            }
+        }
+        for (i, row) in v.repos.iter().enumerate() {
+            let rect = self.repo_rect(i);
+            let switch = self.switch_rect(i);
+            let text_width = switch.left - 8 - left;
+            let colour = if row.enabled { theme::text() } else { theme::text_disabled() };
+            p.utext(left, rect.top + 4, &fit(&format!("{}  {}", row.name, row.address), text_width), colour, false);
+            p.utext(left, rect.top + 21, &fit(&row.last, text_width), if row.failed { theme::error() } else { theme::text_dim() }, false);
+            form::switch(p, switch, row.enabled, true, "");
+            if !row.builtin {
+                form::button(p, self.remove_rect(i), "Remove", false, true);
+            }
+        }
+        let Some(add) = &self.form else {
+            let button = self.add_rect();
+            form::button(p, button, "Add a repository...", false, true);
+            return button.bottom + 10;
+        };
+        for (i, label) in update_repos::FIELD_LABELS.iter().enumerate() {
+            let rect = self.field_rect(i);
+            p.utext(left, rect.top + 5, label, theme::text_dim(), false);
+            form::field(p, rect, &add.fields[i], self.focus == Some(Focus::Field(i)), true);
+        }
+        let note_left = self.field_rect(0).left;
+        if let Some((note, failed)) = add.note() {
+            let mut line_y = self.field_rect(update_repos::KEY).bottom + 6;
+            for line in wrap(&note, self.rect.right - 18 - note_left).into_iter().take(2) {
+                p.utext(note_left, line_y, &line, if failed { theme::error() } else { theme::text_dim() }, false);
+                line_y += 16;
+            }
+        }
+        form::button(p, self.get_key_rect(), "Get key", false, !add.waiting);
+        form::button(p, self.confirm_rect(), "Add", true, true);
+        form::button(p, self.cancel_rect(), "Cancel", false, true);
+        self.cancel_rect().bottom + 10
     }
 }
 
@@ -891,8 +1372,56 @@ impl super::Shell {
             return;
         };
         if window.section == super::settings::Section::Updates || window.updates.is_some() {
-            window.updates = Some(Page::new(window.content_rect(), view));
+            let rect = window.content_rect();
+            // What has the keyboard and the Add form stay.
+            match &mut window.updates {
+                Some(page) => page.update(rect, view),
+                None => window.updates = Some(Page::new(rect, view)),
+            }
+            if let (Some(page), Some((base, result))) = (window.updates.as_mut(), self.updates.probed.take()) {
+                page.probed(&base, result);
+            }
         }
+    }
+
+    /// What a click or a key on the Updates page asked for.
+    pub(super) fn updates_outcome(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Nothing => return,
+            Outcome::Redraw => {}
+            Outcome::Act(action) => return self.updates_action(action),
+            Outcome::Probe(base) => {
+                if let (Some(volume), Some(host)) = (self.volume.as_ref(), self.update_host.as_deref()) {
+                    self.updates.probe(volume, host, &base);
+                }
+            }
+            // Who may replace the kernel changes: an administrator first.
+            Outcome::Change(change) => {
+                let what = update_repos::describe(&change, &self.updates.repos);
+                self.elevate_then_from(super::Pending::UpdateRepos(change), "OTW Update", &what, "OTW");
+            }
+        }
+        self.refresh_updates_page();
+    }
+
+    /// An administrator agreed: change the repositories.
+    pub(super) fn update_repos_approved(&mut self, change: Change) {
+        let Some(volume) = self.volume.as_ref() else {
+            return;
+        };
+        let result = self.updates.change_repos(volume, &change);
+        let page = self.settings.as_mut().and_then(|w| w.updates.as_mut());
+        match (result, page) {
+            (Ok(()), Some(page)) if matches!(change, Change::Add { .. }) => {
+                page.close_form();
+            }
+            (Err(why), Some(page)) if page.form.is_some() && matches!(change, Change::Add { .. }) => {
+                page.form.as_mut().expect("open").error = Some(why);
+            }
+            (Err(why), _) => self.updates.message = Some(why),
+            _ => {}
+        }
+        self.refresh_updates_page();
     }
 
     /// A button of the Updates page.
@@ -905,10 +1434,16 @@ impl super::Shell {
             }
             Action::Install => {
                 let names: Vec<String> = self.updates.offers.iter().map(|o| part_label(&o.part)).collect();
-                let publisher = match &self.updates.manifest {
-                    Some(found) => format!("OTW release {} (signature checked)", found.release),
-                    None => String::from("OTW"),
-                };
+                let mut publishers: Vec<String> = Vec::new();
+                for offer in &self.updates.offers {
+                    if let Some(found) = self.updates.found.get(offer.source) {
+                        let publisher = found.publisher();
+                        if !publishers.contains(&publisher) {
+                            publishers.push(publisher);
+                        }
+                    }
+                }
+                let publisher = if publishers.is_empty() { String::from("OTW") } else { format!("{} (signature checked)", publishers.join(", ")) };
                 self.elevate_then_from(super::Pending::Updates, "OTW Update", &format!("Installs {}", names.join(", ")), &publisher);
             }
             Action::Restart => self.ask_restart(),
@@ -1024,9 +1559,10 @@ mod tests {
         esp.write_file(boot::BOOT_FILE, b"the kernel installed").unwrap();
         let fake = Fake { volume: volume.clone(), served: RefCell::new(HashMap::new()), started: RefCell::new(Vec::new()), running: RefCell::new(Vec::new()), esp };
         let mut updates = Updates::new();
-        updates.key = public();
         let start = crate::shell::now();
         updates.logged_on(Some(&volume), Some(&fake), start);
+        // The releases, signed with the test key.
+        updates.repos.list[0].key = public();
         Setup { root, fake, updates, start }
     }
 
@@ -1050,6 +1586,31 @@ mod tests {
             }
         }
 
+        /// Add a repository at `base` with `key` (as an administrator
+        /// would have).
+        fn add_repo(&mut self, name: &str, base: &str, key: [u8; 32]) {
+            self.updates.repos.apply(&Change::Add { name: name.into(), base: base.into(), key }).unwrap();
+        }
+
+        /// Serve a release at `base` (another repository's), its manifest
+        /// signed by `sign`.
+        fn serve_at(&self, base: &str, release: &str, parts: &[(&str, &str, &[(&str, &[u8])])], sign: fn(&[u8]) -> Vec<u8>) {
+            let text = manifest_text(release, parts);
+            let (manifest_url, signature_url) = releases::manifest_urls(base);
+            let mut served = self.fake.served.borrow_mut();
+            served.insert(signature_url, sign(text.as_bytes()));
+            served.insert(manifest_url, text.into_bytes());
+            for (_, _, files) in parts {
+                for (name, bytes) in *files {
+                    served.insert(releases::file_url(base, release, name), bytes.to_vec());
+                }
+            }
+        }
+
+        fn looked(&self, id: &str) -> &Looked {
+            self.updates.looked.iter().find(|l| l.id == id).unwrap_or_else(|| panic!("{id} was looked at"))
+        }
+
         fn tick_at(&mut self, seconds: u64) -> Vec<Event> {
             let now = self.start + Duration::from_secs(seconds);
             let mut events = self.updates.tick(&self.fake.volume, &self.fake, now).0;
@@ -1058,9 +1619,17 @@ mod tests {
             events
         }
 
+        /// Check now, and follow the helper through every repository.
         fn check_now(&mut self) -> Vec<Event> {
             self.updates.check_now(&self.fake.volume, &self.fake, true, self.start);
-            self.updates.tick(&self.fake.volume, &self.fake, self.start).0
+            let mut events = Vec::new();
+            for _ in 0..8 {
+                events.extend(self.updates.tick(&self.fake.volume, &self.fake, self.start).0);
+                if self.updates.busy.is_none() {
+                    break;
+                }
+            }
+            events
         }
 
         fn install(&mut self) -> Vec<Event> {
@@ -1154,7 +1723,7 @@ mod tests {
         let mut s = setup("signature");
         s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)])], false);
         assert!(s.check_now().is_empty());
-        assert!(s.updates.offers.is_empty() && s.updates.manifest.is_none());
+        assert!(s.updates.offers.is_empty() && s.updates.found.is_empty());
         assert!(s.updates.message.as_deref().unwrap().contains("signature is not valid"));
     }
 
@@ -1374,7 +1943,7 @@ mod tests {
         let admin = view(&s.updates, true, true);
         assert_eq!(admin.action, Some(Action::Install));
         assert_eq!(admin.admin_note, None);
-        assert_eq!(admin.rows, vec![(String::from("OTW 0.9.0"), format!("installed: {}", releases::VERSION), String::from("1 KiB"))]);
+        assert_eq!(admin.rows, vec![(String::from("OTW 0.9.0"), format!("installed: {}", releases::VERSION), String::from("1 KiB"), String::from("from OTW releases"))]);
         assert_eq!(admin.notes_title.as_deref(), Some("What's new in v0.9.0"));
         let standard = view(&s.updates, false, true);
         assert!(standard.admin_note.unwrap().contains("administrator must approve"));
@@ -1400,15 +1969,18 @@ mod tests {
         assert_eq!(updates.attention().as_deref(), Some("Downloading updates (50%)"));
         let mut v = view(&Updates::new(), true, true);
         v.action = Some(Action::Install);
-        let page = Page::new(Rect::new(200, 100, 840, 600), v);
+        let mut page = Page::new(Rect::new(200, 100, 840, 600), v);
         let center = |r: Rect| (r.left + r.width() / 2, r.top + r.height() / 2);
         let (x, y) = center(page.check_rect());
-        assert_eq!(page.click(x, y), Some(Action::CheckNow));
+        assert_eq!(page.click(x, y), Outcome::Act(Action::CheckNow));
         let (x, y) = center(page.action_rect());
-        assert_eq!(page.click(x, y), Some(Action::Install));
-        assert_eq!(page.click(page.rect.left + 2, page.rect.bottom - 2), None);
-        assert_eq!(page.key(Key::Enter, Mods::default()), Some(Action::Install));
-        assert_eq!(page.key(Key::F5, Mods::default()), Some(Action::CheckNow));
+        assert_eq!(page.click(x, y), Outcome::Act(Action::Install));
+        assert_eq!(page.click(page.rect.left + 2, page.rect.bottom - 2), Outcome::Nothing);
+        assert_eq!(page.key(Key::Enter, Mods::default()), Outcome::Act(Action::Install));
+        assert_eq!(page.key(Key::F5, Mods::default()), Outcome::Act(Action::CheckNow));
+        // Nothing chosen: Enter is the main button.
+        page.focus = None;
+        assert_eq!(page.key(Key::Enter, Mods::default()), Outcome::Act(Action::Install));
     }
 
     #[test]
@@ -1435,5 +2007,142 @@ mod tests {
             assert_eq!(file(&user, FileOp::Write, &path, &|_| false), Decision::Deny, "{path}");
         }
         assert_eq!(file(&helper, FileOp::CreateFolder, DIR, &|_| false), Decision::Allow);
+    }
+
+    // ── Repositories (#1769) ─────────────────────────────────────────────
+
+    use crate::update::manifest::testing::{public_other, sign_other};
+
+    const LAN: &str = "http://192.168.1.3:8765/releases";
+    const DEV_KERNEL: &str = "0.9.0+dev.5.gabc1234";
+
+    #[test]
+    fn each_part_comes_from_the_repository_with_its_newest_version() {
+        let mut s = setup("repos-newest");
+        let exe = app_center_exe("0.9.0");
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)]), ("app-center", "0.9.0", &[("app-center.exe", &exe)])], true);
+        s.add_repo("Dev PC", LAN, public_other());
+        s.serve_at(LAN, "v0.9.0-dev.5", &[("kernel", DEV_KERNEL, &[("otw-kernel.efi", b"OTW dev kernel")])], sign_other);
+        assert!(s.check_now().is_empty());
+        // One helper run per repository.
+        assert_eq!(s.fake.started.borrow().len(), 2);
+        let offered: Vec<(&str, &str, &str)> = s.updates.offers.iter().map(|o| (o.part.id.as_str(), o.part.version.as_str(), s.updates.found[o.source].name.as_str())).collect();
+        assert_eq!(offered, [("kernel", DEV_KERNEL, "Dev PC"), ("app-center", "0.9.0", "OTW releases")]);
+        assert_eq!(s.looked(repos::BUILTIN).result, "Offered App Center 0.9.0");
+        assert_eq!(s.looked(LAN).result, format!("Offered OTW {DEV_KERNEL}"));
+        let page = view(&s.updates, true, true);
+        assert_eq!(page.rows[0].3, "from Dev PC");
+        assert_eq!(page.repos.len(), 2);
+        assert!(page.repos[1].last.ends_with(&format!(": Offered OTW {DEV_KERNEL}")), "{}", page.repos[1].last);
+        // Installing takes each part's files from where it was found, each
+        // checked against its own manifest.
+        s.install();
+        let download = s.fake.started.borrow().last().unwrap().clone();
+        assert!(download.contains(&format!("{LAN}/download/v0.9.0-dev.5/otw-kernel.efi")), "{download}");
+        assert!(download.contains(&releases::file_url(releases::base_url(), "v0.9.0", "app-center.exe")), "{download}");
+        let marker = boot::staged(&s.fake.esp).unwrap();
+        assert_eq!(marker.version, DEV_KERNEL);
+        assert!(marker.matches(b"OTW dev kernel"));
+        assert_eq!(app_center_version(s.volume()), Some(Some(String::from("0.9.0"))));
+    }
+
+    #[test]
+    fn a_repository_whose_manifest_another_key_signed_offers_nothing_and_says_why() {
+        let mut s = setup("repos-wrong-key");
+        s.serve("v0.9.0", &[("app-center", "0.9.0", &[("app-center.exe", &app_center_exe("0.9.0"))])], true);
+        s.add_repo("Dev PC", LAN, public_other());
+        // Signed with the releases' (test) key, not the one it was added with.
+        s.serve_at(LAN, "v0.9.0-dev.5", &[("kernel", DEV_KERNEL, &[("otw-kernel.efi", b"OTW dev kernel")])], sign);
+        s.check_now();
+        assert_eq!(s.updates.offers.iter().map(|o| o.part.id.as_str()).collect::<Vec<_>>(), ["app-center"]);
+        let looked = s.looked(LAN);
+        assert!(looked.failed && looked.result.starts_with("Refused: ") && looked.result.contains("signature"), "{looked:?}");
+        assert!(!s.updates.last_failed, "the releases answered");
+        assert_eq!(s.updates.found.len(), 1);
+    }
+
+    #[test]
+    fn a_repository_that_does_not_answer_does_not_stop_the_others() {
+        let mut s = setup("repos-unreachable");
+        // The releases do not answer (nothing served there); the next does.
+        s.add_repo("Dev PC", LAN, public_other());
+        s.serve_at(LAN, "v0.9.0-dev.5", &[("kernel", DEV_KERNEL, &[("otw-kernel.efi", b"OTW dev kernel")])], sign_other);
+        let events = s.tick_at(check::FIRST_DELAY.as_secs());
+        let events = [events, s.tick_at(check::FIRST_DELAY.as_secs())].concat();
+        assert_eq!(titles(&events), ["Updates are ready"]);
+        assert_eq!(s.updates.offers.len(), 1);
+        let builtin = s.looked(repos::BUILTIN);
+        assert!(builtin.failed && builtin.result.contains("unreachable"), "{builtin:?}");
+        assert!(!s.updates.last_failed && s.updates.last_check.is_some());
+        // Neither answers: the page says so, of each.
+        let mut s = setup("repos-none-answer");
+        s.add_repo("Dev PC", LAN, public_other());
+        s.check_now();
+        assert!(s.updates.last_failed);
+        let message = s.updates.message.clone().unwrap();
+        assert!(message.starts_with("No update repository could be reached: OTW releases (") && message.contains("; Dev PC ("), "{message}");
+    }
+
+    #[test]
+    fn with_every_repository_switched_off_nothing_is_looked_for() {
+        let mut s = setup("repos-off");
+        s.updates.repos.apply(&Change::Switch(repos::BUILTIN.into(), false)).unwrap();
+        s.check_now();
+        assert!(s.fake.started.borrow().is_empty());
+        assert!(s.updates.message.as_deref().unwrap().contains("No update repository is switched on"));
+        // Switched off: it is not asked; the one on is.
+        s.add_repo("Dev PC", LAN, public_other());
+        s.serve_at(LAN, "v0.9.0-dev.5", &[("kernel", DEV_KERNEL, &[("otw-kernel.efi", b"k")])], sign_other);
+        s.check_now();
+        assert_eq!(s.fake.started.borrow().len(), 1);
+        assert!(s.fake.started.borrow()[0].contains(LAN));
+    }
+
+    #[test]
+    fn the_list_and_each_look_are_kept_and_a_damaged_list_is_the_releases_alone() {
+        let mut s = setup("repos-kept");
+        let add = Change::Add { name: "Dev PC".into(), base: LAN.into(), key: public_other() };
+        s.updates.change_repos(&s.fake.volume, &add).unwrap();
+        assert!(s.updates.message.as_deref().unwrap().contains("Dev PC was added"));
+        s.serve_at(LAN, "v0.9.0-dev.5", &[("kernel", DEV_KERNEL, &[("otw-kernel.efi", b"k")])], sign_other);
+        s.check_now();
+        // After a restart: the list, and how each look went.
+        let mut again = Updates::new();
+        again.logged_on(Some(s.volume()), None, s.start);
+        // (The test changed the releases' key in memory only.)
+        assert_eq!(again.repos.list[1..], s.updates.repos.list[1..]);
+        assert!(again.repos.list[0].builtin && again.repos.list[0].enabled);
+        assert_eq!(again.looked, s.updates.looked);
+        assert_eq!(again.repos_warning, None);
+        // Switched off: what it offered goes.
+        s.updates.change_repos(&s.fake.volume, &Change::Switch(LAN.into(), false)).unwrap();
+        assert!(s.updates.offers.is_empty());
+        // The built-in one cannot be removed; the change is refused, the
+        // list kept as it was.
+        assert!(s.updates.change_repos(&s.fake.volume, &Change::Remove(repos::BUILTIN.into())).is_err());
+        assert_eq!(s.updates.repos.list.len(), 2);
+        // A damaged file: the releases alone, and the page says why.
+        s.volume().write(&parse_path(repos::FILE), b"repo=on nonsense\n").unwrap();
+        let mut damaged = Updates::new();
+        damaged.logged_on(Some(s.volume()), None, s.start);
+        assert_eq!(damaged.repos, Repositories::new());
+        assert!(view(&damaged, true, true).repos_warning.unwrap().contains("only OTW's releases"));
+    }
+
+    #[test]
+    fn get_key_brings_what_the_repository_says_about_itself() {
+        let mut s = setup("repos-probe");
+        let info = format!("{{\"name\": \"Dev PC\", \"key\": \"{}\"}}", crate::update::sha256::hex(&public_other()));
+        s.fake.served.borrow_mut().insert(repos::info_url(LAN), info.into_bytes());
+        s.updates.probe(&s.fake.volume, &s.fake, LAN);
+        assert_eq!(view(&s.updates, true, true).headline, format!("Asking {LAN} for its key..."));
+        s.tick_at(1);
+        assert_eq!(s.updates.probed, Some((LAN.to_string(), Ok(Info { name: "Dev PC".into(), key: public_other() }))));
+        assert!(!s.volume().exists(&join(&dir(), repos::REPO_INFO)));
+        // Not there: why.
+        s.updates.probe(&s.fake.volume, &s.fake, "http://192.168.1.4:8765/releases");
+        s.tick_at(2);
+        let (_, result) = s.updates.probed.clone().unwrap();
+        assert!(result.unwrap_err().contains("unreachable"));
     }
 }

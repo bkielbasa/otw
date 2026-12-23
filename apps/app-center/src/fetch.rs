@@ -5,7 +5,9 @@
 //!
 //! `otw-update <status file> <url> <file> [<url> <file> ...]` downloads
 //! each URL (following redirects, as GitHub's release assets need) to
-//! `<file>.part`, then renames it `<file>`. The status file says how it
+//! `<file>.part`, then renames it `<file>`. `http://` addresses are
+//! fetched as `https://` ones are (an update repository on the local
+//! network, #1769). The status file says how it
 //! goes, for the shell to show:
 //!
 //! ```text
@@ -193,6 +195,46 @@ mod tests {
         assert!(text.starts_with("state=failed\ndone=5\nerror="), "{text}");
         assert!(text.contains("u/missing"));
         assert!(!dir.join("two").exists() && !dir.join("two.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #1769: a repository on the local network serves plain http (the
+    /// signature, checked in OTW, is what makes it safe), with GitHub's
+    /// redirect from `latest`; the helper follows it.
+    #[test]
+    fn plain_http_with_a_redirect_is_downloaded() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                reader.read_line(&mut request).unwrap();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut stream = stream;
+                let reply = if request.starts_with("GET /releases/latest/download/otw-update.json ") {
+                    String::from("HTTP/1.1 302 Found\r\nLocation: /releases/download/v1/otw-update.json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                } else if request.starts_with("GET /releases/download/v1/otw-update.json ") {
+                    String::from("HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nmanifest")
+                } else {
+                    String::from("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                };
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        let dir = temp("http");
+        let http = crate::source::Http::with_timeouts(Duration::from_secs(5), Duration::from_secs(5));
+        let jobs = vec![Job { url: format!("http://127.0.0.1:{port}/releases/latest/download/otw-update.json"), file: dir.join("otw-update.json") }];
+        assert_eq!(run(&http, &dir.join("status.txt"), &jobs).unwrap(), 8);
+        assert_eq!(std::fs::read(dir.join("otw-update.json")).unwrap(), b"manifest");
+        server.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

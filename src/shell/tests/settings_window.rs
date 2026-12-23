@@ -292,6 +292,62 @@ fn settings_has_an_updates_page_reached_from_search() {
 }
 
 #[test]
+fn changing_the_update_repositories_needs_an_administrator_and_works_from_the_keyboard() {
+    // #1769: a repository can replace the kernel.
+    use crate::update::repos;
+    let mut f = fixture("update-repos");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    f.shell.execute(Command::Settings(Some(settings::Section::Updates)), Place::Desktop);
+    let page = |f: &Fixture| f.shell.settings().unwrap().updates.as_ref().expect("the page").focus;
+    // No updater here: Tab goes to the releases' switch, then Add.
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(page(&f), Some(update_repos::Focus::Switch(0)));
+    // Space switches it, once an administrator agrees: no, nothing changes.
+    press(&mut f.shell, Key::Char(' '));
+    assert!(f.shell.elevation_shown().is_some(), "User Account Control");
+    assert!(f.shell.elevation_shown().unwrap().app_path.contains("Switches the update repository OTW releases off"));
+    press(&mut f.shell, Key::Char('n'));
+    assert!(f.shell.updates().repos.list[0].enabled);
+    assert!(f.shell.updates().message.as_deref().unwrap().contains("administrator's approval"));
+    assert!(!disk(&f, "ProgramData/OTW/update-repositories.txt").exists());
+    // Yes: switched off, and kept.
+    press(&mut f.shell, Key::Char(' '));
+    press(&mut f.shell, Key::Char('y'));
+    assert!(!f.shell.updates().repos.list[0].enabled);
+    let kept = std::fs::read_to_string(disk(&f, "ProgramData/OTW/update-repositories.txt")).unwrap();
+    assert!(kept.contains("builtin=off"), "{kept}");
+    // Add a repository: Tab to the button, Enter, the fields in turn.
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(page(&f), Some(update_repos::Focus::Add));
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(page(&f), Some(update_repos::Focus::Field(update_repos::NAME)));
+    type_text(&mut f.shell, "Dev PC");
+    press(&mut f.shell, Key::Tab);
+    type_text(&mut f.shell, "192.168.1.3:8765/releases");
+    press(&mut f.shell, Key::Tab);
+    let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    type_text(&mut f.shell, key);
+    let form = f.shell.settings().unwrap().updates.as_ref().unwrap().form.as_ref().unwrap();
+    assert_eq!(form.note(), Some((String::from("Key fingerprint: 0011 2233 4455 6677"), false)));
+    // Enter in a field: Add; the administrator sees the fingerprint.
+    press(&mut f.shell, Key::Enter);
+    let asked = f.shell.elevation_shown().expect("asked").app_path.clone();
+    assert_eq!(asked, "Adds the update repository Dev PC (http://192.168.1.3:8765/releases), key 0011 2233 4455 6677");
+    press(&mut f.shell, Key::Char('y'));
+    let list = &f.shell.updates().repos.list;
+    assert_eq!((list.len(), list[1].name.as_str(), list[1].base.as_str()), (2, "Dev PC", "http://192.168.1.3:8765/releases"));
+    assert_eq!(list[1].key, repos::parse_key(key).unwrap());
+    assert!(f.shell.settings().unwrap().updates.as_ref().unwrap().form.is_none(), "the form closes");
+    // Its Remove is in the order now; it paints.
+    let order = f.shell.settings().unwrap().updates.as_ref().unwrap().order();
+    assert!(order.contains(&update_repos::Focus::Remove(1)));
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    end_accounts();
+}
+
+#[test]
 fn an_update_shows_in_the_notification_area_and_its_toast_opens_the_page() {
     let mut f = fixture("updates-tray");
     assert!(f.shell.update_icon_rect().is_none());

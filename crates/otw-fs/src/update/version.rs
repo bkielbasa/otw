@@ -1,5 +1,17 @@
-//! Versions of OTW's parts ("0.1.0", "v0.2.0", "1.0.0-rc.1") and which is
-//! newer, as Semantic Versioning orders them.
+//! Versions of OTW's parts ("0.1.0", "v0.2.0", "1.0.0-rc.1",
+//! "0.5.0+dev.520.gabc1234") and which is newer.
+//!
+//! The order (#1769), in turn:
+//! 1. the numbers (major, minor, patch), numerically;
+//! 2. the pre-release, as Semantic Versioning orders it (a release is
+//!    newer than its pre-releases);
+//! 3. a development build's commit count: build metadata `dev.N...`
+//!    (build.rs: N commits after the release tag the build names) is
+//!    newer the higher N is; a release, other build metadata, and "+dev"
+//!    without a count are N = 0. The commit hash is not compared.
+//!
+//! So `0.5.0 < 0.5.0+dev.516 < 0.5.0+dev.520 < 0.5.1-rc.1 < 0.5.1`, and
+//! `0.5.0+dev.0.gabc1234` (built at the tag) is the release itself.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -14,6 +26,8 @@ pub struct Version {
     pub numbers: Vec<u64>,
     /// What follows '-' (a pre-release), split at the dots.
     pub pre: Vec<String>,
+    /// A development build's commit count ("+dev.N..."), 0 otherwise.
+    pub dev: u64,
 }
 
 impl Version {
@@ -22,7 +36,12 @@ impl Version {
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         let text = text.strip_prefix(['v', 'V']).unwrap_or(text);
-        let text = text.split('+').next().unwrap_or("");
+        let (text, build) = text.split_once('+').unwrap_or((text, ""));
+        let mut build = build.split('.');
+        let dev = match (build.next(), build.next()) {
+            (Some("dev"), Some(n)) => n.parse().unwrap_or(0),
+            _ => 0,
+        };
         let (core, pre) = match text.split_once('-') {
             Some((core, pre)) => (core, Some(pre)),
             None => (text, None),
@@ -36,7 +55,7 @@ impl Version {
             Some(pre) => pre.split('.').map(String::from).collect(),
             None => Vec::new(),
         };
-        Some(Self { numbers, pre })
+        Some(Self { numbers, pre, dev })
     }
 }
 
@@ -49,6 +68,13 @@ impl Ord for Version {
                 return a.cmp(&b);
             }
         }
+        self.cmp_pre(other).then(self.dev.cmp(&other.dev))
+    }
+}
+
+impl Version {
+    /// The pre-releases' order (Semantic Versioning's).
+    fn cmp_pre(&self, other: &Self) -> Ordering {
         // A release is newer than its pre-releases.
         match (self.pre.is_empty(), other.pre.is_empty()) {
             (true, true) => return Ordering::Equal,
@@ -131,12 +157,13 @@ fn knows_its_release(version: &str) -> bool {
     version.split_once('+').is_some_and(|(_, build)| build.split('.').nth(1).is_some_and(|n| n.parse::<u64>().is_ok()))
 }
 
-/// Whether release `offered` is offered to an OTW of version `installed`:
-/// when it is newer. A development build counts as the release it was
-/// made from (build metadata is not compared), so a build of master made
-/// after v0.2.0 is not offered v0.2.0; one that does not know its release
-/// is offered releases only when someone asks (`explicit`: Settings'
-/// check), never by itself.
+/// Whether version `offered` is offered to an OTW of version `installed`:
+/// when it is newer, in the module's order. A development build is newer
+/// than the release it was made from, so a build of master made after
+/// v0.2.0 is not offered v0.2.0, and a newer development build is (from
+/// a repository that has one, #1769); one that does not know its release
+/// ("+dev" without a count) is offered any version only when someone asks
+/// (`explicit`: Settings' check), never by itself.
 pub fn is_offered(offered: &str, installed: &str, explicit: bool) -> bool {
     if is_development(installed) && !knows_its_release(installed) {
         return explicit && Version::parse(offered).is_some();
@@ -169,6 +196,37 @@ mod tests {
         assert!(v("1.0.0-beta") > v("1.0.0-alpha.1"));
         assert!(v("1.0.0-alpha.1") > v("1.0.0-alpha"));
         assert_eq!(v("1.2.3+build.5"), v("1.2.3"));
+    }
+
+    #[test]
+    fn development_builds_order_by_their_commits_between_the_releases() {
+        // #1769: builds served from a developer's repository.
+        assert!(v("0.5.0+dev.520.gabc1234") > v("0.5.0+dev.516.g0123456"));
+        assert!(v("0.5.0+dev.17.gaaaaaaa") > v("0.5.0+dev.9.gbbbbbbb"), "numerically, not as text");
+        assert!(v("0.5.0+dev.1.gabc1234") > v("0.5.0"));
+        assert!(v("0.5.0+dev.520.gabc1234") < v("0.5.1"));
+        assert!(v("0.5.0+dev.520.gabc1234") < v("0.6.0"));
+        assert!(v("0.5.0+dev.520.gabc1234") < v("0.5.1-rc.1"));
+        assert!(v("1.0.0-rc.1+dev.3.gabc1234") > v("1.0.0-rc.1") && v("1.0.0-rc.1+dev.3.gabc1234") < v("1.0.0"));
+        // The hash is not compared; built at the tag, it is the release.
+        assert_eq!(v("0.5.0+dev.7.gabc1234").cmp(&v("0.5.0+dev.7.gdef5678")), Ordering::Equal);
+        assert_eq!(v("0.5.0+dev.0.gabc1234").cmp(&v("0.5.0")), Ordering::Equal);
+        // No count, or other build metadata: the release.
+        assert_eq!(v("0.5.0+dev").cmp(&v("0.5.0")), Ordering::Equal);
+        assert_eq!(v("0.5.0+build.9").cmp(&v("0.5.0")), Ordering::Equal);
+        // What is offered over what.
+        assert!(is_offered("0.5.0+dev.520.gabc1234", "0.5.0+dev.516.g0123456", false));
+        assert!(!is_offered("0.5.0+dev.516.g0123456", "0.5.0+dev.520.gabc1234", true));
+        assert!(!is_offered("0.5.0+dev.520.gabc1234", "0.5.0+dev.520.gabc1234", true));
+        assert!(is_offered("0.5.0+dev.3.gabc1234", "0.5.0", false));
+        assert!(is_offered("0.5.1", "0.5.0+dev.520.gabc1234", false));
+        // A release is never offered over a newer development build of the
+        // same or a later version, asked or not.
+        for explicit in [false, true] {
+            assert!(!is_offered("0.5.0", "0.5.0+dev.520.gabc1234", explicit));
+            assert!(!is_offered("0.4.9", "0.5.0+dev.520.gabc1234", explicit));
+            assert!(!is_offered("0.5.0", "0.6.0+dev.2.gabc1234", explicit));
+        }
     }
 
     #[test]

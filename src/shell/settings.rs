@@ -318,6 +318,7 @@ impl Window {
             Section::Network => self.network.as_ref()?.text_box(),
             Section::Apps => self.apps.as_ref()?.text_box(),
             Section::Launcher => self.launcher.as_ref()?.text_box(),
+            Section::Updates => self.updates.as_ref()?.text_box(),
             _ => None,
         }
     }
@@ -334,6 +335,7 @@ impl Window {
             Section::Network => self.network.as_mut()?.text_box_mut(),
             Section::Apps => self.apps.as_mut()?.text_box_mut(),
             Section::Launcher => self.launcher.as_mut()?.text_box_mut(),
+            Section::Updates => self.updates.as_mut()?.text_box_mut(),
             _ => None,
         }
     }
@@ -679,8 +681,8 @@ impl Shell {
                     }
                 }
                 Section::Updates => {
-                    if let Some(action) = window.updates.as_ref().and_then(|page| page.click(x, y)) {
-                        self.updates_action(action);
+                    if let Some(outcome) = window.updates.as_mut().map(|page| page.click(x, y)) {
+                        self.updates_outcome(outcome);
                     }
                 }
                 Section::Personalise => {
@@ -786,18 +788,21 @@ impl Shell {
                     self.display_outcome(outcome);
                 }
             }
-            Section::Updates => match key {
-                Key::Escape => self.close_settings(),
-                Key::Up | Key::Down => {
-                    let next = window.step(if key == Key::Up { -1 } else { 1 });
-                    self.show_section(next, false);
+            Section::Updates => {
+                // The page first (Tab, its buttons, the Add form's fields).
+                let outcome = window.updates.as_mut().map(|page| page.key(key, mods));
+                match outcome {
+                    Some(super::update_repos::Outcome::Nothing) | None => match key {
+                        Key::Escape => self.close_settings(),
+                        Key::Up | Key::Down => {
+                            let next = window.step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                        _ => {}
+                    },
+                    Some(outcome) => self.updates_outcome(outcome),
                 }
-                _ => {
-                    if let Some(action) = window.updates.as_ref().and_then(|page| page.key(key, mods)) {
-                        self.updates_action(action);
-                    }
-                }
-            },
+            }
             Section::About => match key {
                 Key::Escape => self.close_settings(),
                 Key::Up | Key::Down => {

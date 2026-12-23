@@ -186,6 +186,7 @@ impl Shell {
             Pending::Explorer(operation) => self.explorer_elevated(operation, token),
             Pending::Answer(request) => self.answer_prompt(request.id, 0),
             Pending::Updates => self.updates_approved(),
+            Pending::UpdateRepos(change) => self.update_repos_approved(change),
             Pending::DateTime => self.unlock_datetime(),
             Pending::Network => self.unlock_network(),
             Pending::Startup(id, on) => self.switch_startup_now(&id, on),
@@ -264,6 +265,10 @@ impl Shell {
                 Err(_) => {
                     if action == Pending::Updates {
                         self.updates.declined();
+                        self.refresh_updates_page();
+                    }
+                    if let Pending::UpdateRepos(_) = action {
+                        self.updates.repos_declined();
                         self.refresh_updates_page();
                     }
                     if let Pending::Answer(request) = action {

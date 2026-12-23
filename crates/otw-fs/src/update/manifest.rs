@@ -245,6 +245,20 @@ pub mod testing {
         *test_keys().pk
     }
 
+    /// Another key pair (a second repository's, #1769: seed 101, 102...).
+    pub fn other_keys() -> ed25519_compact::KeyPair {
+        let seed: [u8; 32] = core::array::from_fn(|i| i as u8 + 101);
+        ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(seed))
+    }
+
+    pub fn sign_other(bytes: &[u8]) -> Vec<u8> {
+        other_keys().sk.sign(bytes, None).to_vec()
+    }
+
+    pub fn public_other() -> [u8; 32] {
+        *other_keys().pk
+    }
+
     /// A manifest's text with these parts: (id, version, [(file, bytes)]).
     pub fn manifest_text(release: &str, parts: &[(&str, &str, &[(&str, &[u8])])]) -> String {
         let parts: Vec<String> = parts

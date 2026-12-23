@@ -84,6 +84,7 @@ mod tasks;
 mod text_box;
 mod tray;
 pub mod tray_bridge;
+pub mod update_repos;
 pub mod updates;
 pub mod url_chooser;
 pub mod users;
@@ -759,6 +760,8 @@ enum Pending {
     Answer(prompt::Request),
     /// Download and install the updates offered.
     Updates,
+    /// Change the update repositories (#1769: who may replace the kernel).
+    UpdateRepos(crate::update::repos::Change),
     /// Change the clock and the time zone (Settings' Date and time).
     DateTime,
     /// Change the network's settings (Settings' Network).
