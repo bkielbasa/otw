@@ -1,0 +1,66 @@
+clash holder=event made=ok
+clash holder=event open-mutex h=0 err6
+clash holder=event create-mutex h=0 err6
+clash holder=event open-semaphore h=0 err6
+clash holder=event create-semaphore h=0 err6
+clash holder=event open-timer h=0 err6
+clash holder=event create-timer h=0 err6
+clash holder=event open-job h=0 err6
+clash holder=event create-job h=0 err6
+clash holder=event open-section h=0 err6
+clash holder=event create-section h=0 err6
+clash holder=mutex made=ok
+clash holder=mutex open-event h=0 err6
+clash holder=mutex create-event h=0 err6
+clash holder=mutex open-semaphore h=0 err6
+clash holder=mutex create-semaphore h=0 err6
+clash holder=mutex open-timer h=0 err6
+clash holder=mutex create-timer h=0 err6
+clash holder=mutex open-job h=0 err6
+clash holder=mutex create-job h=0 err6
+clash holder=mutex open-section h=0 err6
+clash holder=mutex create-section h=0 err6
+clash holder=semaphore made=ok
+clash holder=semaphore open-event h=0 err6
+clash holder=semaphore create-event h=0 err6
+clash holder=semaphore open-mutex h=0 err6
+clash holder=semaphore create-mutex h=0 err6
+clash holder=semaphore open-timer h=0 err6
+clash holder=semaphore create-timer h=0 err6
+clash holder=semaphore open-job h=0 err6
+clash holder=semaphore create-job h=0 err6
+clash holder=semaphore open-section h=0 err6
+clash holder=semaphore create-section h=0 err6
+clash holder=timer made=ok
+clash holder=timer open-event h=0 err6
+clash holder=timer create-event h=0 err6
+clash holder=timer open-mutex h=0 err6
+clash holder=timer create-mutex h=0 err6
+clash holder=timer open-semaphore h=0 err6
+clash holder=timer create-semaphore h=0 err6
+clash holder=timer open-job h=0 err6
+clash holder=timer create-job h=0 err6
+clash holder=timer open-section h=0 err6
+clash holder=timer create-section h=0 err6
+clash holder=job made=ok
+clash holder=job open-event h=0 err6
+clash holder=job create-event h=0 err6
+clash holder=job open-mutex h=0 err6
+clash holder=job create-mutex h=0 err6
+clash holder=job open-semaphore h=0 err6
+clash holder=job create-semaphore h=0 err6
+clash holder=job open-timer h=0 err6
+clash holder=job create-timer h=0 err6
+clash holder=job open-section h=0 err6
+clash holder=job create-section h=0 err6
+clash holder=section made=ok
+clash holder=section open-event h=0 err6
+clash holder=section create-event h=0 err6
+clash holder=section open-mutex h=0 err6
+clash holder=section create-mutex h=0 err6
+clash holder=section open-semaphore h=0 err6
+clash holder=section create-semaphore h=0 err6
+clash holder=section open-timer h=0 err6
+clash holder=section create-timer h=0 err6
+clash holder=section open-job h=0 err6
+clash holder=section create-job h=0 err6

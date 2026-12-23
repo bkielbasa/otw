@@ -321,17 +321,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let Some(name) = read_name(ctx, memory, p(2), name.ends_with('W')) else {
                 return fail(ERROR_INVALID_PARAMETER);
             };
+            // A name another kind of object holds: ERROR_INVALID_HANDLE, as
+            // on Windows (sec1504 clash lines, #1510).
             let opened = kobj::with(|k| {
-                let handle = k.named(me, &name)?;
+                let Some(handle) = k.named(me, &name) else {
+                    return Err(ERROR_FILE_NOT_FOUND);
+                };
                 if job_id(k, me, handle).is_none() {
                     k.close(me, handle);
-                    return None;
+                    return Err(ERROR_INVALID_HANDLE);
                 }
-                Some(handle)
+                Ok(handle)
             });
             match opened {
-                Some(handle) => ok(handle as u64),
-                None => fail(ERROR_FILE_NOT_FOUND),
+                Ok(handle) => ok(handle as u64),
+                Err(code) => fail(code),
             }
         }
         "SetInformationJobObject" => match set_information(ctx, memory, p(0), p(1), p(2), p(3)) {

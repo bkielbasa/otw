@@ -261,3 +261,66 @@ fn a_name_another_kind_of_object_has_is_error_invalid_handle() {
         p.end();
     }
 }
+
+/// Every pair of kinds among event, mutex, semaphore, timer, job and
+/// paging-file section, as sec1504.c's `clash` round measured it on
+/// Windows Server 2025 and 2022, x64 and x86 (#1510): one kind holds a
+/// name, another kind's Open and Create calls of it give no handle and
+/// ERROR_INVALID_HANDLE, OpenJobObject and CreateJobObject too.
+#[test]
+fn every_pair_of_kinds_clashing_on_a_name_answers_as_windows() {
+    let lines = include_str!("../testdata/sec1504-clash-windows.txt");
+    let calls = |kind: &str| match kind {
+        "event" => ("CreateEvent", "OpenEvent"),
+        "mutex" => ("CreateMutex", "OpenMutex"),
+        "semaphore" => ("CreateSemaphore", "OpenSemaphore"),
+        "timer" => ("CreateWaitableTimer", "OpenWaitableTimer"),
+        "job" => ("CreateJobObject", "OpenJobObject"),
+        "section" => ("CreateFileMapping", "OpenFileMapping"),
+        other => panic!("{other}"),
+    };
+    let mut checked = 0;
+    for wide in [true, false] {
+        for suffix in ["W", "A"] {
+            let mut p = P::new(wide);
+            let pid = p.pid();
+            let mut holder: Option<(String, u64)> = None;
+            for line in lines.lines().map(str::trim).filter(|l| l.starts_with("clash ")) {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                let kind = words[1].strip_prefix("holder=").unwrap();
+                if words[2].starts_with("made=") {
+                    assert_eq!(words[2], "made=ok");
+                    if let Some((_, handle)) = holder.take() {
+                        p.close(handle);
+                    }
+                    let name = format!("Local\\otw1510-{kind}-{suffix}-{pid}");
+                    let create = format!("{}W", calls(kind).0);
+                    let at = p.text(CREATOR_NAME, &create, &name);
+                    let args = create_args(&p, &create, at);
+                    let (made, _) = p.call(&create, &args);
+                    assert!(made != 0 && made != p.none(), "{kind}");
+                    holder = Some((name, made));
+                    continue;
+                }
+                let (name, _) = holder.clone().unwrap();
+                let (verb, other) = words[2].split_once('-').unwrap();
+                assert_eq!(&words[3][..2], "h=");
+                let expect_handle = words[3] != "h=0";
+                let expect_error: u32 = words[4].strip_prefix("err").unwrap().parse().unwrap();
+                let (create, open) = calls(other);
+                let function = if verb == "open" { format!("{open}{suffix}") } else { format!("{create}{suffix}") };
+                let at = p.text(OPENER_NAME, &function, &name);
+                let args = if verb == "open" { open_args(&function, at) } else { create_args(&p, &function, at) };
+                let (value, error) = p.call(&function, &args);
+                let got = value != 0 && value != p.none();
+                assert_eq!((got, error), (expect_handle, expect_error), "{}-bit {function} of a {kind}'s name", if wide { 64 } else { 32 });
+                checked += 1;
+            }
+            if let Some((_, handle)) = holder {
+                p.close(handle);
+            }
+            p.end();
+        }
+    }
+    assert_eq!(checked, 4 * 60);
+}
