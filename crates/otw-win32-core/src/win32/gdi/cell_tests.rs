@@ -263,11 +263,26 @@ fn ours_cell(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, windows:
 fn left_out(line: &CellLine) -> Option<u32> {
     let truetype = line.font != "mssans";
     match (line.mode.as_str(), line.align.as_str()) {
-        // (The red left of the glyphs: what ink covers whole is not red;
-        // the clipped edge's coverage.)
-        (_, "clip") => Some(1439),
+        // (ETO_CLIPPED's background is the red its text leaves inside
+        // the rectangle: the glyphs' own pixels, `glyphs_differ_in_clip`.)
+        (mode, "clip") if truetype => glyphs_differ_in_clip(mode, &line.font),
         ("wneg1yneg1", _) if !truetype => Some(1392),
         _ => None,
+    }
+}
+
+/// Where the pixels DejaVu Sans' "Hello" covers wholly inside the clip
+/// line's rectangle are not Windows' (`clip_tests`, round 1439):
+/// ClearType, which OTW draws as grayscale (#1202), and the world scales
+/// and flips (#1515). ETO_CLIPPED itself cuts the text as Windows does.
+fn glyphs_differ_in_clip(mode: &str, font: &str) -> Option<u32> {
+    const SCALED_OR_FLIPPED: [&str; 8] = ["w2y1", "w1.5y1", "adv+x2y1", "wneg1y1", "w1yneg1", "wneg2y1", "w2yneg1", "wneg1yneg1"];
+    if font == "dejavuC" {
+        Some(1202)
+    } else if SCALED_OR_FLIPPED.contains(&mode) {
+        Some(1515)
+    } else {
+        None
     }
 }
 
@@ -439,7 +454,8 @@ fn a_flipping_mapping_in_gm_compatible_draws_text_upright() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!((checked, fringe), (272, 32));
+    // (272 before #1439 took the six ETO_CLIPPED lines but ClearType's in.)
+    assert_eq!((checked, fringe), (278, 32));
 }
 
 /// A mirrored DC in GM_ADVANCED (#1390): its TrueType text runs from the
@@ -447,7 +463,7 @@ fn a_flipping_mapping_in_gm_compatible_draws_text_upright() {
 /// device), unfitted (DejaVu Sans' "Hello" 40 long), its glyphs mirror
 /// images, TA_UPDATECP's position moved to the logical left; its extent,
 /// background and position Windows' (TA_CENTER's odd run too, #1386) in
-/// every TrueType line but ETO_CLIPPED's (#1439), the empty string's
+/// every TrueType line but ClearType's ETO_CLIPPED one (#1202), the empty string's
 /// extent (#1405) and these: the oblique 'f', mirrored, a column left of
 /// Windows' (#1406, as under a world flip of x), its background with it.
 /// ("f " is not widened for its 'f', not the last character, #1407: four
@@ -463,7 +479,7 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
     let mut canvas = Canvas::new(&ctx, &mut memory, &CELL_FRAME);
     let (mut checked, mut wrong) = (0, Vec::new());
     let cases = windows_cells();
-    let cases = cases.iter().filter(|l| l.mode == "adv+rtl" && l.font != "mssans" && left_out(l) != Some(1439));
+    let cases = cases.iter().filter(|l| l.mode == "adv+rtl" && l.font != "mssans" && left_out(l).is_none());
     for line in cases {
         let ours = ours_cell(&ctx, &mut memory, &mut canvas, line);
         checked += 1;
@@ -484,8 +500,9 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
             "dejavuON |Wf| U: windows [22, 19] [399, 400, 423, 419] [-22, 0], ours [22, 19] [398, 400, 423, 419] [-22, 0]",
         ]
     );
-    // (98 before #1405 took the lines of "" in and #1386 the odd TA_CENTER ones.)
-    assert_eq!(checked, 136);
+    // (98 before #1405 took the lines of "" in and #1386 the odd TA_CENTER
+    // ones; 136 before #1439 took the three ETO_CLIPPED ones in.)
+    assert_eq!(checked, 139);
 }
 
 /// lpDx where a logical unit is not a whole pixel (#1391), with these
@@ -500,3 +517,7 @@ mod cp_tests;
 /// SetTextCharacterExtra where the transform flips (#1502).
 #[path = "cell_extra_tests.rs"]
 mod extra_tests;
+
+/// ETO_CLIPPED's text, cut in device pixels (#1439).
+#[path = "cell_clip_tests.rs"]
+mod clip_tests;

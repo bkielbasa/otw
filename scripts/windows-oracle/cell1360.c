@@ -35,6 +35,8 @@
  * `cell1360.exe REPO\fonts 1391` prints round1391's lines alone (#1391).
  *
  * `cell1360.exe REPO\fonts 1407` prints round 1407 alone (round_1407).
+ *
+ * `cell1360.exe REPO\fonts 1439` prints round 1439 alone (round1439).
  */
 #include <windows.h>
 #include <stdio.h>
@@ -270,6 +272,7 @@ static void round1391(HDC dc) {
 
 static int round1388(HDC dc);
 static void round1502(HDC dc);
+static void round1439(HDC dc);
 
 /* Round 1407 (`cell1360.exe REPO\fonts 1407`): which glyph's overhang
  * widens the background, and on which side, where the DC mirrors or the
@@ -352,6 +355,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && !strcmp(argv[2], "1502")) {
         round1502(dc);
+        DeleteDC(dc);
+        ReleaseDC(NULL, screen);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "1439")) {
+        round1439(dc);
         DeleteDC(dc);
         ReleaseDC(NULL, screen);
         return 0;
@@ -572,6 +581,68 @@ static void round1502(HDC dc) {
                     one(dc, mode->name, font->name, DRAWN_TEXTS[t], name, TA_LEFT | TA_UPDATECP, 0, 0, NULL, NULL, 1);
                 }
             SetTextCharacterExtra(dc, 0);
+            DeleteObject(SelectObject(dc, old));
+            RestoreDC(dc, saved);
+            SetLayout(dc, 0);
+        }
+    }
+}
+
+/* Round 1439 (`cell1360.exe REPO\fonts 1439`): the pixels about the
+ * ETO_CLIPPED rectangle (10, 5, 20, 8) of the main round's "clip" line,
+ * "Hello" at (0, 0) TA_LEFT, in DejaVu Sans NONANTIALIASED, its oblique,
+ * ANTIALIASED and CLEARTYPE, drawn four ways: T (TRANSPARENT, no
+ * rectangle), TC (TRANSPARENT, ETO_CLIPPED), O (OPAQUE, no rectangle),
+ * OC (OPAQUE, ETO_CLIPPED):
+ *
+ *   1439 MODE FONT box L T R B          (the rectangle's corners LPtoDP)
+ *   1439 MODE FONT DRAW y Y from X: RRGGBB ...
+ *
+ * each row Y of the box widened by a row above and below and two columns
+ * each side, from column X. */
+static void round1439(HDC dc) {
+    static const char *NAMES[] = {"comp", "moved", "moved3q", "w2y1", "w1.5y1", "w1.25", "wneg1y1", "w1yneg1", "wneg2y1",
+                                  "w2yneg1", "adv+x2y1", "comp+x2y1", "wneg1yneg1", "rtl"};
+    static const char *DRAWS[] = {"T", "TC", "O", "OC"};
+    RECT inner = {10, 5, 20, 8};
+    for (int f = 5; f <= 8; f++) {
+        const FONT *font = &FONTS[f];
+        for (int n = 0; n < (int)(sizeof NAMES / sizeof NAMES[0]); n++) {
+            const MODE *mode = NULL;
+            for (int m = 0; m < (int)(sizeof MODES / sizeof MODES[0]); m++)
+                if (!strcmp(MODES[m].name, NAMES[n]))
+                    mode = &MODES[m];
+            if (!mode)
+                continue;
+            int saved = SaveDC(dc);
+            set_mode(dc, mode);
+            LOGFONTW lf = {0};
+            lf.lfHeight = font->height;
+            lf.lfWeight = 400;
+            lf.lfItalic = (BYTE)font->italic;
+            lf.lfQuality = (BYTE)font->quality;
+            lf.lfCharSet = DEFAULT_CHARSET;
+            wcscpy(lf.lfFaceName, font->face);
+            HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+            POINT p[2] = {{10, 5}, {20, 8}};
+            LPtoDP(dc, p, 2);
+            int l = min(p[0].x, p[1].x), r = max(p[0].x, p[1].x), t = min(p[0].y, p[1].y), b = max(p[0].y, p[1].y);
+            printf("1439 %s %s box %d %d %d %d\n", mode->name, font->name, l, t, r, b);
+            l = max(l - 2, 0), r = min(r + 2, DW), t = max(t - 1, 0), b = min(b + 1, DH);
+            SetTextAlign(dc, TA_LEFT | TA_TOP);
+            for (int d = 0; d < 4; d++) {
+                clear();
+                SetBkMode(dc, d >= 2 ? OPAQUE : TRANSPARENT);
+                ExtTextOutW(dc, 0, 0, d & 1 ? ETO_CLIPPED : 0, d & 1 ? &inner : NULL, L"Hello", 5, NULL);
+                GdiFlush();
+                for (int y = t; y < b; y++) {
+                    printf("1439 %s %s %s y %d from %d:", mode->name, font->name, DRAWS[d], y, l);
+                    for (int x = l; x < r; x++)
+                        printf(" %06lx", (unsigned long)(bits[y * DW + x] & 0xFFFFFF));
+                    printf("\n");
+                }
+            }
+            SetBkMode(dc, TRANSPARENT);
             DeleteObject(SelectObject(dc, old));
             RestoreDC(dc, saved);
             SetLayout(dc, 0);
