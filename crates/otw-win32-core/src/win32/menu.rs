@@ -782,10 +782,11 @@ pub fn dispatch(
             // (Nothing opens and 0 for a menu that is not there
             // (ERROR_INVALID_MENU_HANDLE), an owner that is not a window
             // (ERROR_INVALID_WINDOW_HANDLE), TrackPopupMenuEx's TPMPARAMS
-            // of the wrong size (ERROR_INVALID_PARAMETER; measured with
-            // cbSize 0), or a menu already up on the thread
-            // (ERROR_POPUP_ALREADY_ACTIVE); #1639, ncmouse1600.c round
-            // r1639, run 51320944469.)
+            // of any size but 20 (ERROR_INVALID_PARAMETER: 0, 1, 4, 16,
+            // 19, 21, 24, 40, 0x7FFFFFFF and 0xFFFFFFFF measured), or a
+            // menu already up on the thread (ERROR_POPUP_ALREADY_ACTIVE);
+            // #1639, #1651, ncmouse1600.c rounds r1639 and r1651, runs
+            // 51320944469 and 51331086673.)
             let params = if name == "TrackPopupMenuEx" { args[5] } else { 0 };
             let error = {
                 let shared = ctx.shared.borrow();

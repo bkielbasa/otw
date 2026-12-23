@@ -1,0 +1,719 @@
+SM_CXDOUBLECLK 4 GetDoubleClickTime 500
+step 1651: popup, w2 inactive, posted
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU ctx
+  msg 1 w2 WM_INITMENUPOPUP ctx 0 0
+  app 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  app destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup, w2 active, posted
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU ctx
+  msg 1 w2 WM_INITMENUPOPUP ctx 0 0
+  app 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  app destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup, w2 active, timer
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU ctx
+  msg 1 w2 WM_INITMENUPOPUP ctx 0 0
+  msg 1 w2 WM_TIMER 673
+  timer 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  timer destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup, w2 active, WM_ENTERIDLE
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU ctx
+  msg 1 w2 WM_INITMENUPOPUP ctx 0 0
+  idle 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  idle destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup, w2 active, WM_INITMENUPOPUP
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU ctx
+  msg 1 w2 WM_INITMENUPOPUP ctx 0 0
+  initpopup 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  initpopup destroyed 1 1
+  TrackPopupMenu returned 0 error 0
+  owner alive 0 sys same 1
+step 1651: popup, w2 active, WM_MENUSELECT of Alpha
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU ctx
+  msg 1 w2 WM_INITMENUPOPUP ctx 0 0
+  msg 1 w2 WM_MENUSELECT c9 80 ctx
+  select 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  select destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup, w2 active, WM_COMMAND posted
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU ctx
+  msg 1 w2 WM_INITMENUPOPUP ctx 0 0
+  msg 1 w2 WM_COMMAND 673 0
+  command 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  command destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup, w2 active, Beta's submenu open, posted
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU ctx
+  msg 1 w2 WM_INITMENUPOPUP ctx 0 0
+  msg 1 w2 WM_MENUSELECT c9 80 ctx
+  msg 1 w2 WM_MENUSELECT 1 90 ctx
+  msg 1 w2 WM_INITMENUPOPUP ctxsub 1 0
+  msg 1 w2 WM_MENUSELECT cb 80 ctxsub
+  app 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctxsub 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  app destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup TPM_NONOTIFY, w2 active, posted
+  rect 100,100,500,400
+  app 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  app destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup TPM_RETURNCMD, w2 active, Beta's submenu open, posted
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU ctx
+  msg 1 w2 WM_INITMENUPOPUP ctx 0 0
+  msg 1 w2 WM_MENUSELECT c9 80 ctx
+  msg 1 w2 WM_MENUSELECT 1 90 ctx
+  msg 1 w2 WM_INITMENUPOPUP ctxsub 1 0
+  msg 1 w2 WM_MENUSELECT cb 80 ctxsub
+  app 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctxsub 0
+  msg 2 w2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  app destroyed 1 1
+  TrackPopupMenu returned 0 error 0
+  owner alive 0 sys same 1
+step 1651: popup owned by win, w2 destroyed, Escape
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1 0
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0 0
+  app 1 destroy w2
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  app destroyed 1 1
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  owner alive 1 sys same 1
+step 1651: popup owned by w2c (w2's child), w2 destroyed
+  rect 100,100,500,400
+  msg 1 w2c WM_ENTERMENULOOP 1 0
+  msg 1 w2c WM_INITMENU ctx
+  msg 1 w2c WM_INITMENUPOPUP ctx 0 0
+  app 1 destroy w2
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2c WM_DESTROY
+  msg 2 w2c WM_NCDESTROY
+  msg 2 w2 WM_NCDESTROY
+  app destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup owned by w2c (w2's child), w2c destroyed
+  rect 100,100,500,400
+  msg 1 w2c WM_ENTERMENULOOP 1 0
+  msg 1 w2c WM_INITMENU ctx
+  msg 1 w2c WM_INITMENUPOPUP ctx 0 0
+  app 1 destroy w2c
+  msg 2 w2c WM_CAPTURECHANGED 0
+  msg 2 w2c WM_UNINITMENUPOPUP ctx 0
+  msg 2 w2c WM_MENUSELECT 0 ffff 0
+  msg 2 w2c WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_PARENTNOTIFY 70002 w2c
+  msg 2 w2c WM_SHOWWINDOW 0 0
+  msg 2 w2c WM_WINDOWPOSCHANGING 97
+  msg 2 w2c WM_WINDOWPOSCHANGED 1897
+  msg 2 w2c WM_DESTROY
+  msg 2 w2c WM_NCDESTROY
+  app destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: popup owned by wo (owned by w2), w2 destroyed
+  rect 100,100,500,400
+  msg 1 wo WM_ENTERMENULOOP 1 0
+  msg 1 wo WM_INITMENU ctx
+  msg 1 wo WM_INITMENUPOPUP ctx 0 0
+  app 1 destroy w2
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 wo WM_CAPTURECHANGED 0
+  msg 2 wo WM_UNINITMENUPOPUP ctx 0
+  msg 2 wo WM_MENUSELECT 0 ffff 0
+  msg 2 wo WM_EXITMENULOOP 1 0
+  msg 2 wo WM_WINDOWPOSCHANGING 97
+  msg 2 wo WM_WINDOWPOSCHANGED 1897
+  msg 2 wo WM_NCACTIVATE 0
+  msg 2 wo WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 wo
+  msg 3 wo WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS wo
+  msg 2 wo WM_DESTROY
+  msg 2 wo WM_NCDESTROY
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  app destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: w2's system menu tracked, w2 active, posted
+  rect 100,100,500,400
+  msg 1 w2 WM_ENTERMENULOOP 1 0
+  msg 1 w2 WM_INITMENU sys2
+  msg 1 w2 WM_INITMENUPOPUP sys2 0 0
+  app 1 destroy w2
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_UNINITMENUPOPUP sys2 0
+  msg 2 w2 WM_MENUSELECT 0 ffff 0
+  msg 2 w2 WM_EXITMENULOOP 1 0
+  msg 2 w2 WM_WINDOWPOSCHANGING 97
+  msg 2 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 2 w2 WM_NCACTIVATE 0
+  msg 2 w2 WM_ACTIVATE 0 win
+  msg 2 win WM_WINDOWPOSCHANGING 3
+  msg 2 win WM_WINDOWPOSCHANGED 1803
+  msg 2 win WM_NCACTIVATE 1
+  msg 2 win WM_ACTIVATE 1 w2
+  msg 3 w2 WM_KILLFOCUS win
+  msg 3 win WM_SETFOCUS w2
+  msg 2 w2 WM_DESTROY
+  msg 2 w2 WM_NCDESTROY
+  app destroyed 1 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1651: bar, F10, posted
+  rect 100,100,500,400
+  msg 1 w2 WM_SYSCOMMAND f100 0 (-100,-100)
+  msg 2 w2 WM_ENTERMENULOOP 0 0
+  msg 2 w2 WM_INITMENU bar2
+  msg 2 w2 WM_MENUSELECT 0 90 bar2
+  app 2 destroy w2
+  msg 3 w2 WM_CAPTURECHANGED 0
+  msg 3 w2 WM_MENUSELECT 0 ffff 0
+  msg 3 w2 WM_EXITMENULOOP 0 0
+  msg 3 w2 WM_WINDOWPOSCHANGING 97
+  msg 3 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 3 w2 WM_NCACTIVATE 0
+  msg 3 w2 WM_ACTIVATE 0 win
+  msg 3 win WM_WINDOWPOSCHANGING 3
+  msg 3 win WM_WINDOWPOSCHANGED 1803
+  msg 3 win WM_NCACTIVATE 1
+  msg 3 win WM_ACTIVATE 1 w2
+  msg 4 w2 WM_KILLFOCUS win
+  msg 4 win WM_SETFOCUS w2
+  msg 3 w2 WM_DESTROY
+  msg 3 w2 WM_NCDESTROY
+  app destroyed 1 1
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1651: bar, File clicked, posted
+  rect 100,100,500,400
+  msg 0 w2 WM_NCLBUTTONDOWN 5 8c0248 (+484,+40)
+  msg 1 w2 WM_SYSCOMMAND f095 8c0248 (+484,+40)
+  msg 2 w2 WM_ENTERMENULOOP 0 0
+  msg 2 w2 WM_INITMENU bar2
+  msg 2 w2 WM_MENUSELECT 0 8090 bar2
+  msg 2 w2 WM_INITMENUPOPUP file2 0 0
+  app 2 destroy w2
+  msg 3 w2 WM_CAPTURECHANGED 0
+  msg 3 w2 WM_UNINITMENUPOPUP file2 0
+  msg 3 w2 WM_MENUSELECT 0 ffff 0
+  msg 3 w2 WM_EXITMENULOOP 0 0
+  msg 3 w2 WM_WINDOWPOSCHANGING 97
+  msg 3 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 3 w2 WM_NCACTIVATE 0
+  msg 3 w2 WM_ACTIVATE 0 win
+  msg 3 win WM_WINDOWPOSCHANGING 3
+  msg 3 win WM_WINDOWPOSCHANGED 1803
+  msg 3 win WM_NCACTIVATE 1
+  msg 3 win WM_ACTIVATE 1 w2
+  msg 4 w2 WM_KILLFOCUS win
+  msg 4 win WM_SETFOCUS w2
+  msg 3 w2 WM_DESTROY
+  msg 3 w2 WM_NCDESTROY
+  app destroyed 1 1
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1651: bar, File clicked, More's submenu open, posted
+  rect 100,100,500,400
+  msg 0 w2 WM_NCLBUTTONDOWN 5 8c0248 (+484,+40)
+  msg 1 w2 WM_SYSCOMMAND f095 8c0248 (+484,+40)
+  msg 2 w2 WM_ENTERMENULOOP 0 0
+  msg 2 w2 WM_INITMENU bar2
+  msg 2 w2 WM_MENUSELECT 0 8090 bar2
+  msg 2 w2 WM_INITMENUPOPUP file2 0 0
+  msg 2 w2 WM_MENUSELECT 12d 80 file2
+  msg 2 w2 WM_MENUSELECT 1 90 file2
+  msg 2 w2 WM_INITMENUPOPUP more2 1 0
+  msg 2 w2 WM_MENUSELECT 12f 80 more2
+  app 2 destroy w2
+  msg 3 w2 WM_CAPTURECHANGED 0
+  msg 3 w2 WM_UNINITMENUPOPUP more2 0
+  msg 3 w2 WM_UNINITMENUPOPUP file2 0
+  msg 3 w2 WM_MENUSELECT 0 ffff 0
+  msg 3 w2 WM_EXITMENULOOP 0 0
+  msg 3 w2 WM_WINDOWPOSCHANGING 97
+  msg 3 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 3 w2 WM_NCACTIVATE 0
+  msg 3 w2 WM_ACTIVATE 0 win
+  msg 3 win WM_WINDOWPOSCHANGING 3
+  msg 3 win WM_WINDOWPOSCHANGED 1803
+  msg 3 win WM_NCACTIVATE 1
+  msg 3 win WM_ACTIVATE 1 w2
+  msg 4 w2 WM_KILLFOCUS win
+  msg 4 win WM_SETFOCUS w2
+  msg 3 w2 WM_DESTROY
+  msg 3 w2 WM_NCDESTROY
+  app destroyed 1 1
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1651: bar, File clicked, timer
+  rect 100,100,500,400
+  msg 0 w2 WM_NCLBUTTONDOWN 5 8c0248 (+484,+40)
+  msg 1 w2 WM_SYSCOMMAND f095 8c0248 (+484,+40)
+  msg 2 w2 WM_ENTERMENULOOP 0 0
+  msg 2 w2 WM_INITMENU bar2
+  msg 2 w2 WM_MENUSELECT 0 8090 bar2
+  msg 2 w2 WM_INITMENUPOPUP file2 0 0
+  msg 2 w2 WM_TIMER 673
+  timer 2 destroy w2
+  msg 3 w2 WM_CAPTURECHANGED 0
+  msg 3 w2 WM_UNINITMENUPOPUP file2 0
+  msg 3 w2 WM_MENUSELECT 0 ffff 0
+  msg 3 w2 WM_EXITMENULOOP 0 0
+  msg 3 w2 WM_WINDOWPOSCHANGING 97
+  msg 3 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 3 w2 WM_NCACTIVATE 0
+  msg 3 w2 WM_ACTIVATE 0 win
+  msg 3 win WM_WINDOWPOSCHANGING 3
+  msg 3 win WM_WINDOWPOSCHANGED 1803
+  msg 3 win WM_NCACTIVATE 1
+  msg 3 win WM_ACTIVATE 1 w2
+  msg 4 w2 WM_KILLFOCUS win
+  msg 4 win WM_SETFOCUS w2
+  msg 3 w2 WM_DESTROY
+  msg 3 w2 WM_NCDESTROY
+  timer destroyed 1 1
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1651: bar, File clicked, WM_ENTERIDLE
+  rect 100,100,500,400
+  msg 0 w2 WM_NCLBUTTONDOWN 5 8c0248 (+484,+40)
+  msg 1 w2 WM_SYSCOMMAND f095 8c0248 (+484,+40)
+  msg 2 w2 WM_ENTERMENULOOP 0 0
+  msg 2 w2 WM_INITMENU bar2
+  msg 2 w2 WM_MENUSELECT 0 8090 bar2
+  msg 2 w2 WM_INITMENUPOPUP file2 0 0
+  idle 2 destroy w2
+  msg 3 w2 WM_CAPTURECHANGED 0
+  msg 3 w2 WM_UNINITMENUPOPUP file2 0
+  msg 3 w2 WM_MENUSELECT 0 ffff 0
+  msg 3 w2 WM_EXITMENULOOP 0 0
+  msg 3 w2 WM_WINDOWPOSCHANGING 97
+  msg 3 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 3 w2 WM_NCACTIVATE 0
+  msg 3 w2 WM_ACTIVATE 0 win
+  msg 3 win WM_WINDOWPOSCHANGING 3
+  msg 3 win WM_WINDOWPOSCHANGED 1803
+  msg 3 win WM_NCACTIVATE 1
+  msg 3 win WM_ACTIVATE 1 w2
+  msg 4 w2 WM_KILLFOCUS win
+  msg 4 win WM_SETFOCUS w2
+  msg 3 w2 WM_DESTROY
+  msg 3 w2 WM_NCDESTROY
+  idle destroyed 1 1
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1651: bar, Alt+Space, posted
+  rect 100,100,500,400
+  msg 1 w2 WM_SYSCOMMAND f100 20 (-68,-100)
+  msg 2 w2 WM_ENTERMENULOOP 0 0
+  msg 2 w2 WM_INITMENU bar2
+  msg 2 w2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys2 id0 ffffffff state 790 first]
+  msg 2 w2 WM_INITMENUPOPUP sys2 0 1
+  msg 2 w2 WM_MENUSELECT f120 2083 sys2
+  app 2 destroy w2
+  msg 3 w2 WM_CAPTURECHANGED 0
+  msg 3 w2 WM_UNINITMENUPOPUP sys2 20000000
+  msg 3 w2 WM_MENUSELECT 0 ffff 0
+  msg 3 w2 WM_EXITMENULOOP 0 0
+  msg 3 w2 WM_WINDOWPOSCHANGING 97
+  msg 3 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 3 w2 WM_NCACTIVATE 0
+  msg 3 w2 WM_ACTIVATE 0 win
+  msg 3 win WM_WINDOWPOSCHANGING 3
+  msg 3 win WM_WINDOWPOSCHANGED 1803
+  msg 3 win WM_NCACTIVATE 1
+  msg 3 win WM_ACTIVATE 1 w2
+  msg 4 w2 WM_KILLFOCUS win
+  msg 4 win WM_SETFOCUS w2
+  msg 3 w2 WM_DESTROY
+  msg 3 w2 WM_NCDESTROY
+  app destroyed 1 1
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1651: bar, the icon clicked, posted
+  rect 100,100,500,400
+  msg 0 w2 WM_NCLBUTTONDOWN 3 750240 (+476,+17)
+  msg 1 w2 WM_SYSCOMMAND f093 750240 (+476,+17)
+  msg 2 w2 WM_ENTERMENULOOP 0 0
+  msg 2 w2 WM_INITMENU bar2
+  msg 2 w2 WM_MENUSELECT 0 a090 other [count 1 sub0 sys2 id0 ffffffff state 790 new]
+  msg 2 w2 WM_INITMENUPOPUP sys2 0 1
+  app 2 destroy w2
+  msg 3 w2 WM_CAPTURECHANGED 0
+  msg 3 w2 WM_UNINITMENUPOPUP sys2 20000000
+  msg 3 w2 WM_MENUSELECT 0 ffff 0
+  msg 3 w2 WM_EXITMENULOOP 0 0
+  msg 3 w2 WM_WINDOWPOSCHANGING 97
+  msg 3 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 3 w2 WM_NCACTIVATE 0
+  msg 3 w2 WM_ACTIVATE 0 win
+  msg 3 win WM_WINDOWPOSCHANGING 3
+  msg 3 win WM_WINDOWPOSCHANGED 1803
+  msg 3 win WM_NCACTIVATE 1
+  msg 3 win WM_ACTIVATE 1 w2
+  msg 4 w2 WM_KILLFOCUS win
+  msg 4 win WM_SETFOCUS w2
+  msg 3 w2 WM_DESTROY
+  msg 3 w2 WM_NCDESTROY
+  app destroyed 1 1
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1651: no bar, Alt+Space, posted
+  rect 100,100,500,400
+  msg 1 w2 WM_SYSCOMMAND f100 20 (-68,-100)
+  msg 2 w2 WM_ENTERMENULOOP 0 0
+  msg 2 w2 WM_INITMENU other
+  msg 2 w2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys2 id0 ffffffff state 790 new]
+  msg 2 w2 WM_INITMENUPOPUP sys2 0 1
+  msg 2 w2 WM_MENUSELECT f120 2083 sys2
+  app 2 destroy w2
+  msg 3 w2 WM_CAPTURECHANGED 0
+  msg 3 w2 WM_UNINITMENUPOPUP sys2 20000000
+  msg 3 w2 WM_MENUSELECT 0 ffff 0
+  msg 3 w2 WM_EXITMENULOOP 0 0
+  msg 3 w2 WM_WINDOWPOSCHANGING 97
+  msg 3 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 3 w2 WM_NCACTIVATE 0
+  msg 3 w2 WM_ACTIVATE 0 win
+  msg 3 win WM_WINDOWPOSCHANGING 3
+  msg 3 win WM_WINDOWPOSCHANGED 1803
+  msg 3 win WM_NCACTIVATE 1
+  msg 3 win WM_ACTIVATE 1 w2
+  msg 4 w2 WM_KILLFOCUS win
+  msg 4 win WM_SETFOCUS w2
+  msg 3 w2 WM_DESTROY
+  msg 3 w2 WM_NCDESTROY
+  app destroyed 1 1
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1651: no bar, the icon clicked, posted
+  rect 100,100,500,400
+  msg 0 w2 WM_NCLBUTTONDOWN 3 750240 (+476,+17)
+  msg 1 w2 WM_SYSCOMMAND f093 750240 (+476,+17)
+  msg 2 w2 WM_ENTERMENULOOP 0 0
+  msg 2 w2 WM_INITMENU other
+  msg 2 w2 WM_MENUSELECT 0 a090 other [count 1 sub0 sys2 id0 ffffffff state 790 new]
+  msg 2 w2 WM_INITMENUPOPUP sys2 0 1
+  app 2 destroy w2
+  msg 3 w2 WM_CAPTURECHANGED 0
+  msg 3 w2 WM_UNINITMENUPOPUP sys2 20000000
+  msg 3 w2 WM_MENUSELECT 0 ffff 0
+  msg 3 w2 WM_EXITMENULOOP 0 0
+  msg 3 w2 WM_WINDOWPOSCHANGING 97
+  msg 3 w2 WM_WINDOWPOSCHANGED 20001897
+  msg 3 w2 WM_NCACTIVATE 0
+  msg 3 w2 WM_ACTIVATE 0 win
+  msg 3 win WM_WINDOWPOSCHANGING 3
+  msg 3 win WM_WINDOWPOSCHANGED 1803
+  msg 3 win WM_NCACTIVATE 1
+  msg 3 win WM_ACTIVATE 1 w2
+  msg 4 w2 WM_KILLFOCUS win
+  msg 4 win WM_SETFOCUS w2
+  msg 3 w2 WM_DESTROY
+  msg 3 w2 WM_NCDESTROY
+  app destroyed 1 1
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1651: the thread's popup, the thread ends (ExitThread)
+  rect 100,100,500,400
+  msg 0 other WM_SHOWWINDOW 1 0
+  msg 0 other WM_WINDOWPOSCHANGING 43
+  msg 0 other WM_WINDOWPOSCHANGING 3
+  msg 0 other WM_NCACTIVATE 1
+  msg 0 other WM_ACTIVATE 1 0
+  msg 0 win WM_NCACTIVATE 0
+  msg 0 win WM_ACTIVATE 0 0
+  msg 0 win WM_KILLFOCUS 0
+  msg 1 other WM_SETFOCUS 0
+  msg 0 other WM_WINDOWPOSCHANGED 10001843
+  msg 1 wt WM_ENTERMENULOOP 1 0
+  msg 1 wt WM_INITMENU ctx
+  msg 1 wt WM_INITMENUPOPUP ctx 0 0
+  app 1 exit thread
+  msg 0 win WM_WINDOWPOSCHANGING 3
+  msg 0 win WM_NCACTIVATE 1
+  msg 0 win WM_ACTIVATE 1 0
+  msg 1 win WM_SETFOCUS 0
+  thread ended 7 wt alive 0
+step 1651: after the thread's end, TrackPopupMenu, Escape
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1 0
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0 0
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  owner alive 1 sys same 1
+step 1651: the thread's popup, TerminateThread
+  rect 100,100,500,400
+  msg 0 other WM_SHOWWINDOW 1 0
+  msg 0 other WM_WINDOWPOSCHANGING 43
+  msg 0 other WM_WINDOWPOSCHANGING 3
+  msg 0 other WM_NCACTIVATE 1
+  msg 0 other WM_ACTIVATE 1 0
+  msg 1 other WM_SETFOCUS 0
+  msg 0 other WM_WINDOWPOSCHANGED 10001843
+  msg 1 wt WM_ENTERMENULOOP 1 0
+  msg 1 wt WM_INITMENU ctx
+  msg 1 wt WM_INITMENUPOPUP ctx 0 0
+  msg 0 win WM_NCACTIVATE 0
+  msg 0 win WM_ACTIVATE 0 0
+  msg 0 win WM_KILLFOCUS 0
+  terminate
+  msg 0 win WM_WINDOWPOSCHANGING 3
+  msg 0 win WM_NCACTIVATE 1
+  msg 0 win WM_ACTIVATE 1 0
+  msg 1 win WM_SETFOCUS 0
+  thread ended 9 wt alive 0
+step 1651: after TerminateThread, TrackPopupMenu, Escape
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1 0
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0 0
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  owner alive 1 sys same 1
+step 1651: Ex cbSize 1, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1651: Ex cbSize 4, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1651: Ex cbSize 16, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1651: Ex cbSize 19, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1651: Ex cbSize 21, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1651: Ex cbSize 24, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1651: Ex cbSize 40, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1651: Ex cbSize 2147483647, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1651: Ex cbSize 4294967295, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+done

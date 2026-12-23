@@ -237,15 +237,8 @@ fn round_r1639_track_popup_menu_answers_as_windows() {
     for step in &all {
         let ours = compared(&step.name, do_step(&mut p, &step.name));
         let theirs = compared(&step.name, step.lines.clone());
-        // (The owner destroyed meanwhile: Windows ends the menu inside
-        // DestroyWindow, before WM_DESTROY; OTW's loop sees it gone after,
-        // #1651. The answers are compared.)
-        let (ours, theirs) = if step.name.contains("the owner destroyed") {
-            let keep = |lines: Vec<String>| lines.into_iter().filter(|l| !l.starts_with("msg 2 ")).collect::<Vec<_>>();
-            (keep(ours), keep(theirs))
-        } else {
-            (ours, theirs)
-        };
+        // (The owner destroyed meanwhile: the menu ends inside
+        // DestroyWindow, before WM_DESTROY, the depth-2 lines, #1651.)
         if ours != theirs {
             differ.push(format!("step {}:\n  Windows:\n    {}\n  OTW:\n    {}", step.name, theirs.join("\n    "), ours.join("\n    ")));
         }

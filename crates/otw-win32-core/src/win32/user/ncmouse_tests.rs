@@ -77,6 +77,18 @@ struct Probe<'a> {
     /// last named for the system menu's place ("other", #1640).
     w3: u32,
     last_other: u32,
+    /// Round r1651 (#1651): each line names its window; DestroyWindow of
+    /// `doomed` done at the step's `trigger` (`r1651::Trigger`), then
+    /// `after_keys` typed; the step's other windows and w2's menus.
+    r1651: bool,
+    doomed: u32,
+    trigger: u32,
+    after_keys: Vec<RawInput>,
+    w2c: u32,
+    wo: u32,
+    bar2: u32,
+    file2: u32,
+    more2: u32,
 }
 
 fn msg_name(m: u32) -> Option<&'static str> {
@@ -122,15 +134,27 @@ impl Probe<'_> {
             m if self.round && m == self.ctx_sub => "ctxsub",
             m if self.r1639 && m == self.dis => "dis",
             m if self.r1639 && m == self.empty => "empty",
+            m if self.r1651 && m != 0 && m == self.bar2 => "bar2",
+            m if self.r1651 && m != 0 && m == self.file2 => "file2",
+            m if self.r1651 && m != 0 && m == self.more2 => "more2",
+            m if self.r1651 && self.w2 != 0 && m == sys_of(self.w2) => "sys2",
             _ => "other",
         }
     }
 
     /// The probe's `log_msg` (without the (+x,+y) of a point).
-    fn log(&mut self, msg: u32, wparam: u32, lparam: u32) {
-        let Some(name) = msg_name(msg).filter(|_| self.logging) else { return };
+    fn log(&mut self, hwnd: u32, msg: u32, wparam: u32, lparam: u32) {
+        let name = msg_name(msg).or_else(|| if self.r1651 { r1651::msg_name(msg) } else { None });
+        let Some(name) = name.filter(|_| self.logging) else { return };
         if !self.round && (msg == WM_MENUSELECT || msg == WM_COMMAND) {
             return;
+        }
+        if self.r1651 {
+            let window = r1651::win_name(self, hwnd);
+            if let Some(rest) = r1651::rest(self, msg, wparam, lparam) {
+                self.lines.push(format!("msg {} {window} {name}{rest}", self.depth));
+                return;
+            }
         }
         let rest = match msg {
             WM_UNINITMENUPOPUP if self.round => format!(" {} {lparam:x}", self.menu_name(wparam)),
@@ -145,7 +169,8 @@ impl Probe<'_> {
             WM_CAPTURECHANGED => format!(" {}", if lparam == self.win { "win" } else if lparam != 0 { "other" } else { "0" }),
             _ => format!(" {wparam:x} {lparam:x}"),
         };
-        self.lines.push(format!("msg {} {name}{rest}", self.depth));
+        let window = if self.r1651 { format!("{} ", r1651::win_name(self, hwnd)) } else { String::new() };
+        self.lines.push(format!("msg {} {window}{name}{rest}", self.depth));
     }
 
     fn cstr(&mut self, text: &str) -> u32 {
@@ -189,12 +214,17 @@ impl GuestMemory for Probe<'_> {
         assert_eq!(func, PROC);
         let ctx = self.ctx;
         let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
-        self.log(msg, wparam, lparam);
+        self.log(hwnd, msg, wparam, lparam);
+        if self.r1651 {
+            if let Some(result) = r1651::message(self, hwnd, msg, wparam) {
+                return Some(result);
+            }
+        }
         if self.r1639 && msg == WM_ENTERIDLE && self.app != 0 {
             let code = core::mem::take(&mut self.app);
             r1639::app_message(self, hwnd, code);
         }
-        if self.r1639 && msg == WM_DESTROY && self.logging {
+        if self.r1639 && !self.r1651 && msg == WM_DESTROY && self.logging {
             let name = if hwnd == self.w2 { "w2" } else { "other" };
             self.lines.push(format!("msg {} WM_DESTROY {name}", self.depth));
         }
@@ -254,7 +284,7 @@ fn context() -> ApiContext {
 }
 
 fn probe(ctx: &ApiContext) -> Probe<'_> {
-    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000, round: false, file: 0, sub: 0, ctx_menu: 0, ctx_sub: 0, press_wp: 0, press_lp: 0, hover_wp: 0, hold: None, r1639: false, dis: 0, empty: 0, w2: 0, app: 0, w3: 0, last_other: 0 };
+    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000, round: false, file: 0, sub: 0, ctx_menu: 0, ctx_sub: 0, press_wp: 0, press_lp: 0, hover_wp: 0, hold: None, r1639: false, dis: 0, empty: 0, w2: 0, app: 0, w3: 0, last_other: 0, r1651: false, doomed: 0, trigger: 0, after_keys: Vec::new(), w2c: 0, wo: 0, bar2: 0, file2: 0, more2: 0 };
     let call = |p: &mut Probe, name: &str, args: &[u32]| crate::win32::menu::dispatch(ctx, p, name, args, args.len()).unwrap().value;
     let bar = call(&mut p, "CreateMenu", &[]);
     p.bar = bar;
@@ -777,3 +807,5 @@ fn round_r1615_is_windows() {
 
 #[path = "ncmouse_r1639_tests.rs"]
 mod r1639;
+#[path = "ncmouse_r1651_tests.rs"]
+mod r1651;

@@ -177,6 +177,7 @@ pub fn bar_rects(shared: &crate::win32::SharedState, hwnd: u32) -> Vec<Rect> {
     bar_item_rects(shared, window).0.into_iter().map(|rect| rect.offset(wx, wy)).collect()
 }
 
+#[derive(Default)]
 pub(super) struct PopupLayout {
     pub(super) width: i32,
     pub(super) height: i32,

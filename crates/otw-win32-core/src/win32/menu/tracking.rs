@@ -49,6 +49,86 @@ pub(super) struct Tracker {
 /// from it.
 fn publish(ctx: &ApiContext, tracker: &Tracker) {
     ctx.shared.borrow_mut().gui.open_menus = tracker.stack.iter().map(|popup| (popup.menu, popup.hwnd, popup.hot)).collect();
+    snapshot(ctx, tracker);
+}
+
+/// The loop as DestroyWindow sees it (`GuiState::menu_loop`), kept as
+/// its owner, bar item and popups change; nothing once it was ended.
+fn snapshot(ctx: &ApiContext, tracker: &Tracker) {
+    let mut shared = ctx.shared.borrow_mut();
+    if let Some(state) = shared.gui.menu_loop.as_mut().filter(|state| !state.closed) {
+        *state = loop_state(tracker);
+    }
+}
+
+fn loop_state(tracker: &Tracker) -> crate::win32::MenuLoop {
+    crate::win32::MenuLoop { owner: tracker.owner, bar_hwnd: tracker.bar_hwnd, bar_menu: tracker.bar_menu, bar_hot: tracker.bar_hot, sys_menu: tracker.sys_menu, notify: tracker.notify, closed: false }
+}
+
+/// A loop begins: DestroyWindow of its owner ends it from here on.
+fn begin_loop(ctx: &ApiContext, tracker: &Tracker) {
+    ctx.shared.borrow_mut().gui.menu_loop = Some(loop_state(tracker));
+}
+
+/// Its owner was destroyed and the loop ended inside DestroyWindow.
+fn closed(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().gui.menu_loop.is_some_and(|state| state.closed)
+}
+
+/// DestroyWindow of `hwnd`, before anything else it does (before its
+/// parent's WM_PARENTNOTIFY and its hiding): a menu loop whose owner is
+/// `hwnd` ends here, the owner told WM_CAPTURECHANGED (lParam 0), then
+/// WM_UNINITMENUPOPUP of each popup open, the innermost first (a popup
+/// still being opened, in its WM_INITMENUPOPUP, is not one), the closing
+/// WM_MENUSELECT and WM_EXITMENULOOP (with TPM_NONOTIFY only the first
+/// and the third). A loop whose owner is a window inside `hwnd` ends
+/// with nothing sent. The loop, on its next look, sends nothing more and
+/// returns. As on Windows Server 2025 and 2022 for a popup tracked, a
+/// bar's popups, the bar alone and the system menu, whether the owner
+/// is destroyed from a posted message, a timer, WM_ENTERIDLE,
+/// WM_MENUSELECT, WM_COMMAND or WM_INITMENUPOPUP (#1651, ncmouse1600.c
+/// rounds r1639 and r1651, runs 51320944469 and 51331086673).
+pub fn end_for_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let state = {
+        let mut shared = ctx.shared.borrow_mut();
+        let gui = &mut shared.gui;
+        let Some(state) = gui.menu_loop.filter(|state| !state.closed) else { return };
+        if state.owner != hwnd && !user::is_descendant(gui, state.owner, hwnd) {
+            return;
+        }
+        if let Some(state) = gui.menu_loop.as_mut() {
+            state.closed = true;
+        }
+        state
+    };
+    let stack = ctx.shared.borrow().gui.open_menus.iter().map(|&(menu, hwnd, hot)| OpenPopup { menu, hwnd, origin: (0, 0), layout: PopupLayout::default(), hot }).collect();
+    let mut tracker = Tracker { owner: state.owner, bar_hwnd: state.bar_hwnd, bar_menu: state.bar_menu, bar_hot: state.bar_hot, sys_menu: state.sys_menu, stack, notify: state.notify, rtl: false, mouse: false, dropped: false };
+    if state.owner != hwnd {
+        close_silently(ctx, &mut tracker);
+        return;
+    }
+    let_capture_go(ctx, memory, tracker.owner);
+    close_to(ctx, memory, &mut tracker, 0);
+    set_bar_hot(ctx, &mut tracker, -1);
+    send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
+    if tracker.notify {
+        send(ctx, memory, tracker.owner, WM_EXITMENULOOP, u32::from(tracker.bar_hwnd == 0), 0);
+    }
+}
+
+/// The popups' windows gone with nothing sent (a loop already ended).
+fn close_silently(ctx: &ApiContext, tracker: &mut Tracker) {
+    let mut shared = ctx.shared.borrow_mut();
+    for popup in tracker.stack.drain(..) {
+        shared.gui.windows.retain(|w| w.hwnd != popup.hwnd);
+        crate::win32::kobj::remove_window(popup.hwnd);
+        shared.gdi.surfaces.remove(&popup.hwnd);
+    }
+    shared.gui.open_menus.clear();
+    if shared.gui.menu_bar_hot.is_some_and(|(hwnd, _)| hwnd == tracker.bar_hwnd) {
+        shared.gui.menu_bar_hot = None;
+    }
+    shared.gui.mark_dirty();
 }
 
 /// Where a submenu (`width` wide) of a popup at `left`, `parent` wide,
@@ -268,6 +348,7 @@ fn redraw_popup(ctx: &ApiContext, popup: &OpenPopup) {
 fn set_bar_hot(ctx: &ApiContext, tracker: &mut Tracker, index: i32) {
     let was_sys = tracker.bar_hot == SYS_HOT;
     tracker.bar_hot = index;
+    snapshot(ctx, tracker);
     if tracker.bar_hwnd == 0 {
         return;
     }
@@ -366,8 +447,13 @@ fn open_popup(
             tracker.owner,
             WM_INITMENUPOPUP,
             menu,
-            make_long(index, i32::from(tracker.sys_menu != 0 && menu == tracker.sys_menu)),
+            make_long(index, i32::from(is_sys_popup(tracker, menu))),
         );
+        // (Its owner destroyed meanwhile: the loop ended without it,
+        // #1651.)
+        if closed(ctx) {
+            return;
+        }
     }
     let menu_record = ctx
         .shared
@@ -429,10 +515,18 @@ fn open_popup(
     publish(ctx, tracker);
 }
 
+/// `menu` is the system menu opened from the bar's ring, as
+/// WM_INITMENUPOPUP's high word and WM_UNINITMENUPOPUP's lParam say. Not
+/// the system menu given to TrackPopupMenu: high word 0, lParam 0 (#1651,
+/// ncmouse1600.c round r1651, run 51331086673).
+fn is_sys_popup(tracker: &Tracker, menu: u32) -> bool {
+    tracker.bar_hwnd != 0 && tracker.sys_menu != 0 && menu == tracker.sys_menu
+}
+
 /// WM_UNINITMENUPOPUP's lParam for `menu`: MF_SYSMENU in the high word
 /// for the system menu (0x20000000), else 0.
 pub(super) fn uninit_lparam(tracker: &Tracker, menu: u32) -> u32 {
-    if tracker.sys_menu != 0 && menu == tracker.sys_menu {
+    if is_sys_popup(tracker, menu) {
         MF_SYSMENU << 16
     } else {
         0
@@ -570,6 +664,7 @@ fn switch_owner(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tr
         let count = ctx.shared.borrow().gui.menus.get(&menu).map_or(0, |m| m.items.len() as i32);
         if forward { 0 } else { count - 1 }
     };
+    snapshot(ctx, tracker);
     take_capture(ctx, memory, hwnd);
     if reopen {
         open_bar_item(ctx, memory, tracker, target);
@@ -938,10 +1033,13 @@ fn run_loop(
         ctx.shared.borrow().gui.shown.set_in_menu(false);
         result
     };
+    // (Its owner destroyed meanwhile: nothing chosen, #1651.)
+    let result = if closed(ctx) { (0, false) } else { result };
     let mut shared = ctx.shared.borrow_mut();
     shared.gui.menu_tracking = false;
     shared.gui.menu_end = false;
     shared.gui.open_menus.clear();
+    shared.gui.menu_loop = None;
     result
 }
 
@@ -956,9 +1054,10 @@ fn enter_idle(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &Tracker)
 }
 
 /// EndMenu was called (from WM_ENTERIDLE, a timer, a hook): the loop
-/// ends, choosing nothing.
+/// ends, choosing nothing; so too once DestroyWindow of its owner ended
+/// it (#1651).
 pub(super) fn ended(ctx: &ApiContext) -> bool {
-    core::mem::take(&mut ctx.shared.borrow_mut().gui.menu_end)
+    core::mem::take(&mut ctx.shared.borrow_mut().gui.menu_end) || closed(ctx)
 }
 
 fn menu_loop(
@@ -1239,6 +1338,13 @@ fn menu_loop(
 /// WM_EXITMENULOOP's wParam 1 for TrackPopupMenu's, #1615, run
 /// 51314453484.)
 fn loop_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker) {
+    // (Ended inside DestroyWindow of its owner already: nothing more,
+    // #1651. From here on a DestroyWindow ends it no more.)
+    if closed(ctx) {
+        close_silently(ctx, tracker);
+        return;
+    }
+    ctx.shared.borrow_mut().gui.menu_loop = None;
     close_all(ctx, memory, tracker);
     set_bar_hot(ctx, tracker, -1);
     send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
@@ -1324,6 +1430,7 @@ pub fn track_menu_bar(
         mouse: true,
         dropped: false,
     };
+    begin_loop(ctx, &tracker);
     open_bar_item(ctx, memory, &mut tracker, index as i32);
     let (command, chose_sys) = run_loop(ctx, memory, &mut tracker, true);
     post_command(ctx, &tracker, command, chose_sys);
@@ -1456,6 +1563,7 @@ fn menu_loop_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sta
         KeyStart::Item(index) => Some(index),
         KeyStart::System => Some(SYS_HOT),
     };
+    begin_loop(ctx, &tracker);
     send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
     // (A window without a bar is told the menu of its own that holds
     // its system menu, #1640, run 51320944469.)
@@ -1561,6 +1669,7 @@ pub(super) fn track_popup(
         mouse: false,
         dropped: false,
     };
+    begin_loop(ctx, &tracker);
     if notify {
         send(ctx, memory, owner, WM_ENTERMENULOOP, 1, 0);
         send(ctx, memory, owner, WM_INITMENU, menu, 0);
@@ -1573,11 +1682,20 @@ pub(super) fn track_popup(
     let screen = ctx.shared.borrow().gui.screen;
     let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, tracked_align(flags, owner_mirrored));
     open_popup(ctx, memory, &mut tracker, menu, px, py, 0, None);
+    // (Its owner destroyed in WM_INITMENUPOPUP: the loop ended inside
+    // DestroyWindow with no popup to tell of, and 0 whatever the flags;
+    // #1651, ncmouse1600.c round r1651, run 51331086673.)
+    if closed(ctx) {
+        ctx.shared.borrow_mut().gui.menu_loop = None;
+        ctx.shared.borrow_mut().last_error = 0;
+        return 0;
+    }
     // (A menu still empty after WM_INITMENUPOPUP: no loop; the capture
     // goes, WM_EXITMENULOOP, then WM_UNINITMENUPOPUP, no closing
     // WM_MENUSELECT, and 0 whatever the flags; #1639, ncmouse1600.c
     // round r1639, run 51320944469.)
     if ctx.shared.borrow().gui.menus.get(&menu).is_none_or(|m| m.items.is_empty()) {
+        ctx.shared.borrow_mut().gui.menu_loop = None;
         let_capture_go(ctx, memory, owner);
         if notify {
             send(ctx, memory, owner, WM_EXITMENULOOP, 1, 0);

@@ -557,6 +557,22 @@ pub struct CrtGlobals {
     pub rand_state: u32,
 }
 
+/// A menu loop under way, as the rest of USER sees it (its open popups
+/// are `GuiState::open_menus`): what ending it from DestroyWindow needs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MenuLoop {
+    pub owner: u32,
+    /// The window whose bar is tracked (0: a popup tracked alone).
+    pub bar_hwnd: u32,
+    pub bar_menu: u32,
+    pub bar_hot: i32,
+    pub sys_menu: u32,
+    /// The owner is told (not TPM_NONOTIFY).
+    pub notify: bool,
+    /// Ended already (its owner destroyed): the loop sends nothing more.
+    pub closed: bool,
+}
+
 /// Observable state of the emulated window system.
 #[derive(Debug)]
 pub struct GuiState {
@@ -689,6 +705,9 @@ pub struct GuiState {
     pub menu_tracking: bool,
     /// EndMenu was called: the menu loop ends when it next looks.
     pub menu_end: bool,
+    /// The menu loop under way as DestroyWindow ends it when its owner
+    /// goes (#1651; `menu::end_for_destroy`).
+    pub menu_loop: Option<MenuLoop>,
     /// The system caret (CreateCaret): its window, its place in that
     /// window's client area, its size, and whether it shows (ShowCaret as
     /// often as HideCaret, and once after CreateCaret).
@@ -867,6 +886,7 @@ impl Default for GuiState {
             menu_bar_hot: None,
             menu_tracking: false,
             menu_end: false,
+            menu_loop: None,
             caret: (0, 0, 0, 0, 0, false),
             caret_hides: 0,
             caret_look: caret::Look::Solid,

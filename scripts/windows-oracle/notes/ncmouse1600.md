@@ -1,11 +1,12 @@
 ---
 program: ncmouse1600.c
-issues: [1600, 1615, 1616, 1617, 1639, 1640]
-prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up. Round r1639: TrackPopupMenu's and TrackPopupMenuEx's answer and last error for every way a popup ends, and the menu WM_MENUSELECT names for the system menu's place"
+issues: [1600, 1615, 1616, 1617, 1639, 1640, 1651]
+prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up. Round r1639: TrackPopupMenu's and TrackPopupMenuEx's answer and last error for every way a popup ends, and the menu WM_MENUSELECT names for the system menu's place. Round r1651: a menu's owner destroyed while the menu is up (a popup, a bar's, the system menu; from a posted message, a timer, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_MENUSELECT, WM_COMMAND; its parent or owner window destroyed; its thread ending), each message with its window; TrackPopupMenuEx's TPMPARAMS cbSize other than 0 and 20"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1615-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1639-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1651-windows.txt
 ---
 
 # ncmouse1600: `ncmouse1600.c`
@@ -111,7 +112,7 @@ What it settled:
 - A second TrackPopupMenu while one is up returns 0,
   ERROR_POPUP_ALREADY_ACTIVE (1446), sending nothing.
 - The owner destroyed meanwhile: the menu ends inside DestroyWindow,
-  before WM_DESTROY (#1651).
+  before WM_DESTROY (#1651; round r1651 below).
 - Refused, nothing sent, 0: menu 0 or 0x1234 ERROR_INVALID_MENU_HANDLE
   (1401); owner 0 or 0x1234 ERROR_INVALID_WINDOW_HANDLE (1400);
   TrackPopupMenuEx with a TPMPARAMS of cbSize 0 ERROR_INVALID_PARAMETER
@@ -130,3 +131,48 @@ What it settled:
   A window without a bar is told that menu in WM_INITMENU too. Alt+Space
   opens the system menu in the bar's ring with Restore selected, as the
   keys along the bar do.
+
+## Round r1651 (#1651)
+
+`ncmouse1600.exe r1651` (workflow copy with that argument on branch
+`ci-1651`): run 51331086673, 2026-12-23, Server 2025 kept as
+`ncmouse1600-r1651-windows.txt`, replayed by
+`user::ncmouse_tests::r1651` (all but the thread's steps, #1663);
+Server 2022 the same but for the order of the main window's activation
+messages as the thread's window goes. Each line names the window it
+went to; the destroy's own messages (hiding, activation, focus,
+WM_DESTROY, WM_NCDESTROY, WM_PARENTNOTIFY) are logged too. What it
+settled:
+
+- DestroyWindow of a menu's owner ends the menu first thing, before its
+  parent's WM_PARENTNOTIFY, before it is hidden (WM_WINDOWPOSCHANGING
+  97) and hands the activation on: the owner hears WM_CAPTURECHANGED 0,
+  WM_UNINITMENUPOPUP of each popup open, the innermost first (ctxsub
+  then ctx; more2 then file2; the system menu with lParam 20000000),
+  WM_MENUSELECT 0 FFFF 0 and WM_EXITMENULOOP (1 for TrackPopupMenu, 0
+  for a bar's loop). With TPM_NONOTIFY only WM_CAPTURECHANGED and the
+  closing WM_MENUSELECT. The same whether the DestroyWindow comes from a
+  posted WM_APP, WM_COMMAND, the owner's WM_TIMER, WM_ENTERIDLE or
+  WM_MENUSELECT, for a popup tracked (w2 active or not, its system menu
+  tracked), the bar alone (F10), the bar's popups (File, More > Deep)
+  and the system menu (Alt+Space, the icon; with a bar and without).
+  (Unlike a loop ending by itself, the capture goes before the popups'
+  WM_UNINITMENUPOPUP.) TrackPopupMenu returns 1, with TPM_RETURNCMD 0.
+- Destroyed in WM_INITMENUPOPUP: WM_CAPTURECHANGED, WM_MENUSELECT 0 FFFF
+  0, WM_EXITMENULOOP, no WM_UNINITMENUPOPUP; TrackPopupMenu returns 0
+  without TPM_RETURNCMD too.
+- The owner a child of the window destroyed: nothing is sent for the
+  menu (the child hears only WM_DESTROY and WM_NCDESTROY after its
+  parent's WM_DESTROY); TrackPopupMenu returns 1. The child itself
+  destroyed: the menu ends before WM_PARENTNOTIFY.
+- The owner owned by the window destroyed: that window is hidden, then
+  the owner's DestroyWindow ends the menu as above.
+- Another window destroyed: the menu stays up.
+- The owner's thread ending (ExitThread from WM_APP, TerminateThread):
+  nothing is sent to its window, which is gone afterwards; a menu tracked
+  afterwards on the main thread works (#1663).
+- The menu loop dispatches the owner's posted messages and timers
+  (#1664).
+- TrackPopupMenuEx with a TPMPARAMS cbSize of 1, 4, 16, 19, 21, 24, 40,
+  0x7FFFFFFF or 0xFFFFFFFF: 0, ERROR_INVALID_PARAMETER (87), nothing
+  sent; only 20 is taken.

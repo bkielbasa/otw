@@ -30,7 +30,17 @@
  *
  * Round r1639 (#1639, #1640, after main): TrackPopupMenu's and
  * TrackPopupMenuEx's answer and last error for every way a popup ends;
- * the menu WM_MENUSELECT names for the system menu's place in the bar. */
+ * the menu WM_MENUSELECT names for the system menu's place in the bar.
+ *
+ *   ncmouse1600.exe r1651 > ncmouse1600-r1651.txt
+ *
+ * Round r1651 (#1651, after round r1639): a menu's owner destroyed while
+ * the menu is up (a popup, a bar's, the system menu; from a posted
+ * message, a timer, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_MENUSELECT,
+ * WM_COMMAND; the owner's parent or owner window destroyed; the owner's
+ * thread ending), each message with the window it went to and the
+ * destroy's own (hiding, activation, WM_DESTROY, WM_NCDESTROY) logged;
+ * TrackPopupMenuEx with TPMPARAMS cbSize other than 0 and 20. */
 #define _CRT_SECURE_NO_WARNINGS
 #define UNICODE
 #define _UNICODE
@@ -42,7 +52,9 @@
 
 static HWND win;
 static HMENU bar, sysm;
-static int depth, logging, eat, trick, trick_nc, maxed;
+/* (depth per thread: round r1651's menu runs on a thread of its own.) */
+static __declspec(thread) int depth;
+static int logging, eat, trick, trick_nc, maxed;
 static RECT start;
 /* Round r1615: its menus; WM_SYSCOMMAND sent from WM_LBUTTONDOWN
  * (press_wp) or from WM_NCMOUSEMOVE over the bar (hover_wp), once. */
@@ -55,6 +67,14 @@ static HWND w2, w3, post_to;
 static void round1639(void);
 static void app_message(HWND hwnd, WPARAM code);
 static void other_menu(HMENU m);
+/* Round r1651 (at the end): the window destroyed, the other windows of
+ * its steps, the message that destroys it, the thread's window. */
+static int r1651, destroy_at;
+static HWND doomed, w2c, wo, wt;
+static HMENU bar2, file2, more2, sys2;
+static void round1651(void);
+static const char *win_name(HWND h);
+static void destroy_now(const char *why);
 static WPARAM press_wp, hover_wp;
 static LPARAM press_lp;
 
@@ -81,6 +101,8 @@ static const char *msg_name(UINT m) {
     N(WM_INITMENUPOPUP) N(WM_ENTERSIZEMOVE) N(WM_EXITSIZEMOVE) N(WM_CLOSE) N(WM_CAPTURECHANGED)
     N(WM_MOVING) N(WM_SIZING) N(WM_CONTEXTMENU) N(WM_NCRBUTTONDOWN) N(WM_NCRBUTTONUP)
     N(WM_MENUSELECT) N(WM_UNINITMENUPOPUP) N(WM_CANCELMODE) N(WM_COMMAND)
+    N(WM_DESTROY) N(WM_NCDESTROY) N(WM_SHOWWINDOW) N(WM_WINDOWPOSCHANGING) N(WM_WINDOWPOSCHANGED)
+    N(WM_ACTIVATE) N(WM_NCACTIVATE) N(WM_PARENTNOTIFY) N(WM_TIMER) N(WM_SETFOCUS) N(WM_KILLFOCUS)
 #undef N
     }
     sprintf(buf, "%04X", m);
@@ -97,6 +119,10 @@ static int logged(UINT m) {
         return 1;
     case WM_MENUSELECT: case WM_COMMAND:
         return r1615;
+    case WM_DESTROY: case WM_NCDESTROY: case WM_SHOWWINDOW: case WM_WINDOWPOSCHANGING:
+    case WM_WINDOWPOSCHANGED: case WM_ACTIVATE: case WM_NCACTIVATE: case WM_PARENTNOTIFY: case WM_TIMER:
+    case WM_SETFOCUS: case WM_KILLFOCUS:
+        return r1651;
     }
     return 0;
 }
@@ -122,13 +148,49 @@ static const char *menu_name(HMENU m) {
         return "empty";
     if (r1639 && m == sys3)
         return "sys3";
+    if (r1651 && m == bar2)
+        return "bar2";
+    if (r1651 && m == file2)
+        return "file2";
+    if (r1651 && m == more2)
+        return "more2";
+    if (r1651 && m == sys2)
+        return "sys2";
     return "other";
 }
 
-static void log_msg(UINT m, WPARAM wp, LPARAM lp) {
+static void log_msg(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (!logging || !logged(m))
         return;
-    printf("  msg %d %s", depth, msg_name(m));
+    if (r1651)
+        printf("  msg %d %s %s", depth, win_name(h), msg_name(m));
+    else
+        printf("  msg %d %s", depth, msg_name(m));
+    if (r1651) {
+        switch (m) {
+        case WM_DESTROY: case WM_NCDESTROY:
+            printf("\n");
+            return;
+        case WM_WINDOWPOSCHANGING: case WM_WINDOWPOSCHANGED:
+            printf(" %x\n", ((WINDOWPOS *)lp)->flags);
+            return;
+        case WM_ACTIVATE:
+            printf(" %Ix %s\n", (size_t)wp, win_name((HWND)lp));
+            return;
+        case WM_NCACTIVATE: case WM_TIMER:
+            printf(" %Ix\n", (size_t)wp);
+            return;
+        case WM_SETFOCUS: case WM_KILLFOCUS:
+            printf(" %s\n", win_name((HWND)wp));
+            return;
+        case WM_PARENTNOTIFY:
+            printf(" %Ix %s\n", (size_t)wp, win_name((HWND)lp));
+            return;
+        case WM_CAPTURECHANGED:
+            printf(" %s\n", win_name((HWND)lp));
+            return;
+        }
+    }
     switch (m) {
     case WM_UNINITMENUPOPUP:
         printf(" %s", menu_name((HMENU)wp));
@@ -166,13 +228,38 @@ static void log_msg(UINT m, WPARAM wp, LPARAM lp) {
 }
 
 static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    log_msg(msg, wp, lp);
+    log_msg(hwnd, msg, wp, lp);
     LRESULT r;
+    if (r1651) {
+        /* What destroys `doomed`: a posted WM_APP 1 or WM_COMMAND 1651,
+         * the timer 1651, or the message `destroy_at` names; WM_APP 5
+         * ends the thread. */
+        if (msg == WM_APP && wp == 5) {
+            printf("  app %d exit thread\n", depth);
+            fflush(stdout);
+            ExitThread(7);
+        }
+        if ((msg == WM_APP && wp == 1) || (msg == WM_COMMAND && wp == 1651)) {
+            destroy_now(msg == WM_APP ? "app" : "command");
+            return 0;
+        }
+        if (msg == WM_TIMER && wp == 1651) {
+            KillTimer(hwnd, 1651);
+            destroy_now("timer");
+            return 0;
+        }
+        if ((msg == WM_ENTERIDLE && destroy_at == 1) || (msg == WM_INITMENUPOPUP && destroy_at == 2) ||
+            (msg == WM_MENUSELECT && destroy_at == 3 && LOWORD(wp) == 201)) {
+            destroy_at = 0;
+            destroy_now(msg == WM_ENTERIDLE ? "idle" : msg == WM_INITMENUPOPUP ? "initpopup" : "select");
+            return 0;
+        }
+    }
     if (r1639 && msg == WM_APP) {
         app_message(hwnd, wp);
         return 0;
     }
-    if (r1639 && msg == WM_DESTROY && logging)
+    if (r1639 && !r1651 && msg == WM_DESTROY && logging)
         printf("  msg %d WM_DESTROY %s\n", depth, hwnd == w2 ? "w2" : "other");
     if (msg == WM_CLOSE)
         return 0; /* the window stays */
@@ -214,7 +301,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 /* The helper's script: pointer moves, button presses, keys. */
-enum { OP_MOVE, OP_DOWN, OP_UP, OP_KEY, OP_WAIT, OP_POST, OP_ALTKEY };
+enum { OP_MOVE, OP_DOWN, OP_UP, OP_KEY, OP_WAIT, OP_POST, OP_ALTKEY, OP_POSTCMD };
 typedef struct {
     int op, x, y;
 } Op;
@@ -255,6 +342,9 @@ static DWORD WINAPI helper(void *unused) {
             break;
         case OP_POST: /* round r1639: WM_APP with the code in x */
             PostMessageW(post_to, WM_APP, ops[i].x, 0);
+            break;
+        case OP_POSTCMD: /* round r1651: WM_COMMAND with the id in x */
+            PostMessageW(post_to, WM_COMMAND, ops[i].x, 0);
             break;
         case OP_ALTKEY: { /* round r1639: Alt held, the key in x typed */
             INPUT k[4];
@@ -733,6 +823,10 @@ int main(int argc, char **argv) {
         round1639();
         return 0;
     }
+    if (argc > 1 && !strcmp(argv[1], "r1651")) {
+        round1651();
+        return 0;
+    }
 
     parts("passed");
     eat = 1;
@@ -811,7 +905,13 @@ static void app_message(HWND hwnd, WPARAM code) {
 }
 
 /* how: 0 TrackPopupMenu, 1 TrackPopupMenuEx with no TPMPARAMS, 2 with
- * cbSize 0, 3 with cbSize right and an empty rcExclude. */
+ * cbSize 0, 3 with cbSize right and an empty rcExclude, 4 (round r1651)
+ * with cbSize `cb_size` (the rest of a 1 KB block zero). */
+static UINT cb_size;
+static union {
+    TPMPARAMS tp;
+    char pad[1024];
+} tpb;
 static void tracked_how(HMENU menu, UINT flags, HWND owner, int how) {
     logging = 1;
     post_to = owner;
@@ -819,13 +919,12 @@ static void tracked_how(HMENU menu, UINT flags, HWND owner, int how) {
     depth++;
     SetLastError(42);
     BOOL r;
-    TPMPARAMS tp;
-    memset(&tp, 0, sizeof tp);
-    tp.cbSize = how == 3 ? sizeof tp : 0;
+    memset(&tpb, 0, sizeof tpb);
+    tpb.tp.cbSize = how == 3 ? sizeof(TPMPARAMS) : how == 4 ? cb_size : 0;
     if (how == 0)
         r = TrackPopupMenu(menu, flags, cpt.x, cpt.y, 0, owner, 0);
     else
-        r = TrackPopupMenuEx(menu, flags, cpt.x, cpt.y, owner, how == 1 ? 0 : &tp);
+        r = TrackPopupMenuEx(menu, flags, cpt.x, cpt.y, owner, how == 1 ? 0 : &tpb.tp);
     DWORD e = GetLastError();
     depth--;
     printf("  %s returned %d error %lu\n", how ? "TrackPopupMenuEx" : "TrackPopupMenu", r, e);
@@ -1065,5 +1164,302 @@ static void round1639(void) {
         run();
     }
     printf("sys3 same %d other alive %d\n", GetSystemMenu(w3, FALSE) == sys3, last_other ? IsMenu(last_other) : -1);
+    printf("done\n");
+}
+
+/* Round r1651 (#1651): a menu's owner destroyed while the menu is up.
+ * Each message is logged with the window it went to (win, w2, w2c a
+ * child of w2, wo a window owned by w2, wt the thread's window); the
+ * destroy's own messages too. `doomed` is what DestroyWindow is called
+ * on, by the message the step names ("app": a posted WM_APP 1). */
+static const char *win_name(HWND h) {
+    if (!h)
+        return "0";
+    if (h == win)
+        return "win";
+    if (h == w2)
+        return "w2";
+    if (h == w2c)
+        return "w2c";
+    if (h == wo)
+        return "wo";
+    if (h == wt)
+        return "wt";
+    return "other";
+}
+
+static void destroy_now(const char *why) {
+    HWND d = doomed;
+    printf("  %s %d destroy %s\n", why, depth, win_name(d));
+    depth++;
+    BOOL ok = DestroyWindow(d);
+    depth--;
+    printf("  %s destroyed %d %d\n", why, ok, !IsWindow(d));
+}
+
+/* w2 (with the bar File: Open, More > Deep; Go when `with_bar`), shown. */
+static void make_w2(int with_bar) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    bar2 = file2 = more2 = 0;
+    if (with_bar) {
+        bar2 = CreateMenu();
+        file2 = CreatePopupMenu();
+        more2 = CreatePopupMenu();
+        AppendMenuW(more2, MF_STRING, 303, L"&Deep");
+        AppendMenuW(file2, MF_STRING, 301, L"&Open");
+        AppendMenuW(file2, MF_POPUP, (UINT_PTR)more2, L"&More");
+        AppendMenuW(bar2, MF_POPUP, (UINT_PTR)file2, L"&File");
+        AppendMenuW(bar2, MF_STRING, 302, L"&Go");
+    }
+    w2 = CreateWindowExW(0, L"ncmouse1600", L"W2", WS_OVERLAPPEDWINDOW, 560, 100, 300, 200, 0, bar2, inst, 0);
+    sys2 = GetSystemMenu(w2, FALSE);
+    ShowWindow(w2, SW_SHOW);
+}
+
+static void step_done(void) {
+    logging = 0;
+    destroy_at = 0;
+    HWND ws[3] = {wo, w2c, w2};
+    for (int i = 0; i < 3; i++)
+        if (ws[i] && IsWindow(ws[i]))
+            DestroyWindow(ws[i]);
+    spin(100);
+    w2 = w2c = wo = doomed = 0;
+}
+
+static HANDLE ready;
+static DWORD WINAPI menu_thread(void *unused) {
+    (void)unused;
+    wt = CreateWindowExW(0, L"ncmouse1600", L"WT", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 560, 100, 300, 200, 0, 0,
+                         GetModuleHandleW(0), 0);
+    SetForegroundWindow(wt);
+    SetEvent(ready);
+    depth++;
+    BOOL r = TrackPopupMenu(ctxm, 0, cpt.x, cpt.y, 0, wt, 0);
+    depth--;
+    printf("  thread TrackPopupMenu returned %d\n", r);
+    return 0;
+}
+
+/* The thread's popup up, then the thread ends: `terminate` 0 by
+ * ExitThread in its WM_APP 5, 1 by TerminateThread from here. */
+static void thread_step(const char *name, int terminate) {
+    begin(name);
+    ready = CreateEventW(0, TRUE, FALSE, 0);
+    logging = 1;
+    HANDLE th = CreateThread(0, 0, menu_thread, 0, 0, 0);
+    while (WaitForSingleObject(ready, 0) != WAIT_OBJECT_0)
+        spin(10);
+    post_to = wt;
+    add(OP_WAIT, 300, 0);
+    if (!terminate)
+        add(OP_POST, 5, 0);
+    add(OP_WAIT, 600, 0);
+    add(OP_KEY, VK_ESCAPE, 0);
+    HANDLE t = CreateThread(0, 0, helper, 0, 0, 0);
+    if (terminate) {
+        spin(600);
+        printf("  terminate\n");
+        TerminateThread(th, 9);
+    }
+    while (WaitForSingleObject(th, 0) != WAIT_OBJECT_0)
+        spin(20);
+    while (WaitForSingleObject(t, 0) != WAIT_OBJECT_0)
+        spin(20);
+    CloseHandle(t);
+    spin(300);
+    DWORD code = 0;
+    GetExitCodeThread(th, &code);
+    CloseHandle(th);
+    CloseHandle(ready);
+    printf("  thread ended %lu wt alive %d\n", code, IsWindow(wt));
+    logging = 0;
+    wt = 0;
+}
+
+static void round1651(void) {
+    char s[128];
+    r1615 = r1639 = r1651 = 1;
+    RECT cr;
+    GetClientRect(win, &cr);
+    cpt.x = cr.right / 2;
+    cpt.y = cr.bottom / 2;
+    ClientToScreen(win, &cpt);
+    ctxm = CreatePopupMenu();
+    ctxsub = CreatePopupMenu();
+    AppendMenuW(ctxsub, MF_STRING, 203, L"&Gamma");
+    AppendMenuW(ctxm, MF_STRING, 201, L"&Alpha");
+    AppendMenuW(ctxm, MF_POPUP, (UINT_PTR)ctxsub, L"&Beta");
+    HINSTANCE inst = GetModuleHandleW(0);
+
+    /* A popup tracked: owner 0 w2, 1 win, 2 w2c, 3 wo; doomed 0 w2, 1
+     * w2c; trigger 0 WM_APP posted, 1 a timer, 2 WM_ENTERIDLE, 3
+     * WM_INITMENUPOPUP, 4 WM_MENUSELECT of Alpha (Down), 5 WM_COMMAND
+     * posted, 6 Beta's submenu opened then WM_APP posted; sys: w2's
+     * system menu tracked. */
+    static const struct {
+        const char *name;
+        int owner, doom, active, trigger, sys;
+        UINT flags;
+    } pops[] = {
+        {"1651: popup, w2 inactive, posted", 0, 0, 0, 0, 0, 0},
+        {"1651: popup, w2 active, posted", 0, 0, 1, 0, 0, 0},
+        {"1651: popup, w2 active, timer", 0, 0, 1, 1, 0, 0},
+        {"1651: popup, w2 active, WM_ENTERIDLE", 0, 0, 1, 2, 0, 0},
+        {"1651: popup, w2 active, WM_INITMENUPOPUP", 0, 0, 1, 3, 0, 0},
+        {"1651: popup, w2 active, WM_MENUSELECT of Alpha", 0, 0, 1, 4, 0, 0},
+        {"1651: popup, w2 active, WM_COMMAND posted", 0, 0, 1, 5, 0, 0},
+        {"1651: popup, w2 active, Beta's submenu open, posted", 0, 0, 1, 6, 0, 0},
+        {"1651: popup TPM_NONOTIFY, w2 active, posted", 0, 0, 1, 0, 0, TPM_NONOTIFY},
+        {"1651: popup TPM_RETURNCMD, w2 active, Beta's submenu open, posted", 0, 0, 1, 6, 0, TPM_RETURNCMD},
+        {"1651: popup owned by win, w2 destroyed, Escape", 1, 0, 0, 0, 0, 0},
+        {"1651: popup owned by w2c (w2's child), w2 destroyed", 2, 0, 1, 0, 0, 0},
+        {"1651: popup owned by w2c (w2's child), w2c destroyed", 2, 1, 1, 0, 0, 0},
+        {"1651: popup owned by wo (owned by w2), w2 destroyed", 3, 0, 1, 0, 0, 0},
+        {"1651: w2's system menu tracked, w2 active, posted", 0, 0, 1, 0, 1, 0},
+    };
+    for (int i = 0; i < (int)(sizeof pops / sizeof pops[0]); i++) {
+        make_w2(0);
+        if (pops[i].owner == 2) {
+            w2c = CreateWindowExW(0, L"ncmouse1600", L"C", WS_CHILD | WS_VISIBLE, 10, 10, 100, 80, w2, (HMENU)7, inst, 0);
+        } else if (pops[i].owner == 3) {
+            wo = CreateWindowExW(0, L"ncmouse1600", L"WO", WS_OVERLAPPEDWINDOW, 600, 150, 200, 150, w2, 0, inst, 0);
+            ShowWindow(wo, SW_SHOW);
+        }
+        HWND owner = pops[i].owner == 1 ? win : pops[i].owner == 2 ? w2c : pops[i].owner == 3 ? wo : w2;
+        doomed = pops[i].doom ? w2c : w2;
+        begin(pops[i].name);
+        if (pops[i].active) {
+            SetForegroundWindow(owner);
+            if (owner == w2c)
+                SetForegroundWindow(w2);
+            spin(200);
+        }
+        add(OP_WAIT, 300, 0);
+        switch (pops[i].trigger) {
+        case 0:
+            add(OP_POST, 1, 0);
+            break;
+        case 1:
+            SetTimer(owner, 1651, 300, 0);
+            add(OP_WAIT, 300, 0);
+            break;
+        case 2:
+            destroy_at = 1;
+            break;
+        case 3:
+            destroy_at = 2;
+            break;
+        case 4:
+            destroy_at = 3;
+            add(OP_KEY, VK_DOWN, 0);
+            break;
+        case 5:
+            add(OP_POSTCMD, 1651, 0);
+            break;
+        case 6:
+            add(OP_KEY, VK_DOWN, 0);
+            add(OP_KEY, VK_DOWN, 0);
+            add(OP_KEY, VK_RIGHT, 0);
+            add(OP_POST, 1, 0);
+            break;
+        }
+        add(OP_WAIT, 300, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        tracked_how(pops[i].sys ? sys2 : ctxm, pops[i].flags, owner, 0);
+        step_done();
+    }
+
+    /* w2's menu bar (or its system menu) up: by F10, File clicked (then
+     * Down, Down, Right: More's submenu), Alt+Space, the icon clicked;
+     * destroyed by a posted WM_APP, a timer or WM_ENTERIDLE. */
+    static const struct {
+        const char *name;
+        int with_bar, how, trigger;
+    } bars[] = {
+        {"1651: bar, F10, posted", 1, 0, 0},
+        {"1651: bar, File clicked, posted", 1, 1, 0},
+        {"1651: bar, File clicked, More's submenu open, posted", 1, 2, 0},
+        {"1651: bar, File clicked, timer", 1, 1, 1},
+        {"1651: bar, File clicked, WM_ENTERIDLE", 1, 1, 2},
+        {"1651: bar, Alt+Space, posted", 1, 3, 0},
+        {"1651: bar, the icon clicked, posted", 1, 4, 0},
+        {"1651: no bar, Alt+Space, posted", 0, 3, 0},
+        {"1651: no bar, the icon clicked, posted", 0, 4, 0},
+    };
+    for (int i = 0; i < (int)(sizeof bars / sizeof bars[0]); i++) {
+        make_w2(bars[i].with_bar);
+        doomed = w2;
+        post_to = w2;
+        begin(bars[i].name);
+        SetForegroundWindow(w2);
+        spin(200);
+        RECT item;
+        TITLEBARINFOEX tb = {sizeof tb};
+        switch (bars[i].how) {
+        case 0:
+            add(OP_KEY, VK_F10, 0);
+            break;
+        case 1: case 2:
+            GetMenuItemRect(w2, bar2, 0, &item);
+            add(OP_MOVE, (item.left + item.right) / 2, (item.top + item.bottom) / 2);
+            add(OP_DOWN, 0, 0);
+            add(OP_UP, 0, 0);
+            if (bars[i].how == 2) {
+                add(OP_KEY, VK_DOWN, 0);
+                add(OP_KEY, VK_DOWN, 0);
+                add(OP_KEY, VK_RIGHT, 0);
+            }
+            break;
+        case 3:
+            add(OP_ALTKEY, VK_SPACE, 0);
+            break;
+        case 4:
+            SendMessageW(w2, WM_GETTITLEBARINFOEX, 0, (LPARAM)&tb);
+            add(OP_MOVE, tb.rcTitleBar.left - 8, (tb.rcTitleBar.top + tb.rcTitleBar.bottom) / 2);
+            add(OP_DOWN, 0, 0);
+            add(OP_UP, 0, 0);
+            break;
+        }
+        add(OP_WAIT, 300, 0);
+        if (bars[i].trigger == 0)
+            add(OP_POST, 1, 0);
+        else if (bars[i].trigger == 1)
+            SetTimer(w2, 1651, 900, 0);
+        else
+            destroy_at = 1;
+        add(OP_WAIT, 600, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        run();
+        step_done();
+    }
+
+    /* The owner's thread ends with its popup up. */
+    thread_step("1651: the thread's popup, the thread ends (ExitThread)", 0);
+    begin("1651: after the thread's end, TrackPopupMenu, Escape");
+    {
+        static const int esc[] = {VK_ESCAPE};
+        keys2(esc, 1);
+    }
+    tracked_how(ctxm, 0, win, 0);
+    thread_step("1651: the thread's popup, TerminateThread", 1);
+    begin("1651: after TerminateThread, TrackPopupMenu, Escape");
+    {
+        static const int esc[] = {VK_ESCAPE};
+        keys2(esc, 1);
+    }
+    tracked_how(ctxm, 0, win, 0);
+
+    /* TrackPopupMenuEx's TPMPARAMS cbSize other than 0 and 20. */
+    static const UINT sizes[] = {1, 4, 16, 19, 21, 24, 40, 0x7fffffff, 0xffffffff};
+    for (int i = 0; i < (int)(sizeof sizes / sizeof sizes[0]); i++) {
+        static const int esc[] = {VK_ESCAPE};
+        sprintf(s, "1651: Ex cbSize %u, Escape", sizes[i]);
+        begin(s);
+        keys2(esc, 1);
+        cb_size = sizes[i];
+        tracked_how(ctxm, 0, win, 4);
+    }
     printf("done\n");
 }

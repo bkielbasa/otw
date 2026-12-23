@@ -245,6 +245,12 @@ pub fn destroy_window(
     let Some((parent, style, rect, visible, id)) = info else {
         return false;
     };
+    // A menu up for it (or a window inside it) ends first, before its
+    // parent's WM_PARENTNOTIFY and its hiding (#1651).
+    crate::win32::menu::end_for_destroy(ctx, memory, hwnd);
+    if !is_window(ctx, hwnd) {
+        return true;
+    }
     let mdi_client = mdi::client_of_child(ctx, hwnd);
     let child = style & WS_CHILD != 0;
     if child {
