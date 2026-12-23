@@ -264,7 +264,7 @@ impl Shell {
         if let Some(outcome) = self.task_manager_down(x, y, button) {
             return outcome;
         }
-        if y >= self.screen.1 - TASKBAR_HEIGHT {
+        if y >= self.screen.1 - taskbar_height() {
             return self.taskbar_click(x, y, button, tasks);
         }
         match self.shell_window_at(x, y, program_hit) {
@@ -499,7 +499,7 @@ impl Shell {
         }
         // Files dragged out of a ZIP file, dropped on the desktop.
         if let Some((_, _, true)) = self.zip_drag.take() {
-            if button == Button::Left && !program_hit && !self.in_explorer(x, y) && y < self.screen.1 - TASKBAR_HEIGHT {
+            if button == Button::Left && !program_hit && !self.in_explorer(x, y) && y < self.screen.1 - taskbar_height() {
                 self.drop_from_zip(x, y);
             }
             return PointerOutcome::Handled;
@@ -536,7 +536,7 @@ impl Shell {
         if button == Button::Right
             && self.dialog.is_none()
             && self.menu.is_none()
-            && y < self.screen.1 - TASKBAR_HEIGHT
+            && y < self.screen.1 - taskbar_height()
         {
             let explorer_hit = self.shell_window_at(x, y, program_hit) == Some(ShellWindow::Explorer);
             if explorer_hit {
@@ -589,7 +589,7 @@ impl Shell {
 
     pub(super) fn resize_to(&mut self, resize: Resize, x: i32, y: i32) {
         let (dx, dy) = (x - resize.from.0, y - resize.from.1);
-        let work = Rect::new(0, 0, self.screen.0, self.screen.1 - TASKBAR_HEIGHT);
+        let work = Rect::new(0, 0, self.screen.0, self.screen.1 - taskbar_height());
         match resize.target {
             Resizable::Settings => {
                 if let Some(window) = self.settings.as_mut() {
@@ -639,7 +639,7 @@ impl Shell {
             return Some(Shape::Arrow);
         }
         let border = |target| self.resize_hit(target, x, y).and_then(Shape::for_hit_test).unwrap_or(Shape::Arrow);
-        if y >= self.screen.1 - TASKBAR_HEIGHT || self.taskmgr.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
+        if y >= self.screen.1 - taskbar_height() || self.taskmgr.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
             return Some(Shape::Arrow);
         }
         match self.shell_window_at(x, y, program_hit) {
@@ -730,7 +730,7 @@ impl Shell {
             if let Some(explorer) = self.explorer.as_mut() {
                 let (w, h) = (explorer.rect.width(), explorer.rect.height());
                 let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
-                let top = (y - grab_y).clamp(0, screen.1 - TASKBAR_HEIGHT - CAPTION);
+                let top = (y - grab_y).clamp(0, screen.1 - taskbar_height() - CAPTION);
                 explorer.rect = Rect::sized(left, top, w, h);
             }
             return true;

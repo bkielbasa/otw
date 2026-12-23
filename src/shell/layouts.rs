@@ -530,7 +530,7 @@ impl Shell {
         }
         let s = self.panel_scale();
         let list = &self.layouts.prefs.layouts;
-        let rect = switcher_rect(list.len(), self.screen, super::TASKBAR_HEIGHT, s);
+        let rect = switcher_rect(list.len(), self.screen, super::taskbar_height(), s);
         panel::frame(p, rect, s);
         for (index, &hkl) in list.iter().enumerate() {
             paint_row(p, switcher_row(rect, index, s), list, hkl, hkl == self.layouts.active(), s);

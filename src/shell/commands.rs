@@ -494,7 +494,7 @@ impl Shell {
                 }
             }
             Command::Maximize => {
-                let full = Rect::new(0, 0, self.screen.0, self.screen.1 - TASKBAR_HEIGHT);
+                let full = Rect::new(0, 0, self.screen.0, self.screen.1 - taskbar_height());
                 if let Some(explorer) = self.explorer.as_mut() {
                     if explorer.restore.is_none() {
                         explorer.restore = Some(explorer.rect);

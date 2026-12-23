@@ -521,21 +521,25 @@ impl Shell {
         let local = crate::win32::clock::local_now();
         let clock_rect = self.clock_rect();
         let format = self.clock_format();
-        let shown = clock::taskbar_clock(&local, &format, &self.clock_prefs(), clock_rect.height());
+        let shown = clock::taskbar_clock(&local, &format, &self.clock_prefs(), self.clock_height());
         let time = String::from(&shown.time);
+        // (At the taskbar's scale, #23.)
+        let s = self.bar_scale();
+        let size = s.text(13);
         if shown.two_lines {
             let date = String::from(shown.date.as_deref().unwrap_or_default());
-            let top = clock_rect.top + (clock_rect.height() - 2 * clock::TASKBAR_LINE) / 2;
-            let right = clock_rect.right - 8;
-            p.utext(right - glyphs::width(&time), top, &time, theme::text(), true);
-            p.utext(right - glyphs::width(&date), top + clock::TASKBAR_LINE, &date, theme::text_dim(), false);
+            let line = s.px(clock::TASKBAR_LINE);
+            let top = clock_rect.top + (clock_rect.height() - 2 * line) / 2;
+            let right = clock_rect.right - s.px(8);
+            p.utext_sized(right - glyphs::width_sized(&time, true, size), top, &time, theme::text(), true, size);
+            p.utext_sized(right - glyphs::width_sized(&date, false, size), top + line, &date, theme::text_dim(), false, size);
         } else {
-            let y = clock_rect.top + (clock_rect.height() - 13) / 2;
-            let time_x = clock_rect.right - 8 - glyphs::width(&time);
-            p.utext(time_x, y, &time, theme::text(), true);
+            let y = clock_rect.top + (clock_rect.height() - size) / 2;
+            let time_x = clock_rect.right - s.px(8) - glyphs::width_sized(&time, true, size);
+            p.utext_sized(time_x, y, &time, theme::text(), true, size);
             if let Some(date) = &shown.date {
                 let date = String::from(date);
-                p.utext(time_x - 10 - glyphs::width(&date), y, &date, theme::text_dim(), false);
+                p.utext_sized(time_x - s.px(10) - glyphs::width_sized(&date, false, size), y, &date, theme::text_dim(), false, size);
             }
         }
 
@@ -596,7 +600,7 @@ impl Shell {
     }
 
     pub(super) fn paint_taskbar(&self, p: &mut Painter<'_>, tasks: &[Task]) {
-        let top = self.screen.1 - TASKBAR_HEIGHT;
+        let top = self.screen.1 - taskbar_height();
         p.fill(
             Rect::new(0, top, self.screen.0, self.screen.1),
             theme::taskbar(),
@@ -608,21 +612,28 @@ impl Shell {
             .menu
             .as_ref()
             .is_some_and(|m| m.owner == MenuOwner::Start);
+        // (At the taskbar's scale, #23.)
+        let s = self.bar_scale();
+        let size = s.text(13);
         if open {
-            theme::rounded(p, start, 4, theme::taskbar_active());
+            theme::rounded(p, start, s.px(4), theme::taskbar_active());
         }
-        let (gx, gy) = (start.left + 9, start.top + start.height() / 2 - 5);
+        let (gx, gy) = (start.left + s.px(9), start.top + start.height() / 2 - s.px(5));
         for (dx, dy) in [(0, 0), (6, 0), (0, 6), (6, 6)] {
-            p.fill(Rect::sized(gx + dx, gy + dy, 5, 5), theme::accent());
+            p.fill(Rect::sized(gx + s.px(dx), gy + s.px(dy), s.px(5), s.px(5)), theme::accent());
         }
-        p.utext(
-            start.left + 28,
-            start.top + (start.height() - 13) / 2,
+        p.utext_sized(
+            start.left + s.px(28),
+            start.top + (start.height() - size) / 2,
             "Menu",
             theme::text(),
             true,
+            size,
         );
 
+        // The icons: the large one when the small would be stretched.
+        let icon = s.px(16);
+        let icon_size = if icon > 16 { 32 } else { 16 };
         let mut buttons: Vec<(String, bool, Bitmap)> = Vec::new();
         let mut flashing: Vec<bool> = Vec::new();
         if let Some(e) = &self.explorer {
@@ -636,7 +647,7 @@ impl Shell {
         }
         for task in tasks {
             // Its window's own icon, else its program's (#870).
-            let program = self.window_icon(task.icon.as_ref(), &task.program, &task.path, 16);
+            let program = self.window_icon(task.icon.as_ref(), &task.program, &task.path, icon_size);
             buttons.push((
                 task.label.clone(),
                 task.active && self.focus == Focus::Program,
@@ -651,42 +662,44 @@ impl Shell {
                 button.1 &= index == front;
             }
         }
-        for (((label, active, icon), rect), flash) in buttons.iter().zip(self.task_rects(buttons.len())).zip(flashing) {
+        for (((label, active, program_icon), rect), flash) in buttons.iter().zip(self.task_rects(buttons.len())).zip(flashing) {
+            let line = s.px(2);
             if flash && !*active {
                 // Wants the user's attention: lit until it is used.
-                theme::rounded(p, rect, 4, theme::taskbar_flash());
-                p.fill(Rect::new(rect.left + 4, rect.bottom - 2, rect.right - 4, rect.bottom), theme::taskbar_flash_line());
+                theme::rounded(p, rect, s.px(4), theme::taskbar_flash());
+                p.fill(Rect::new(rect.left + s.px(4), rect.bottom - line, rect.right - s.px(4), rect.bottom), theme::taskbar_flash_line());
             } else if *active {
-                theme::rounded(p, rect, 4, theme::taskbar_active());
+                theme::rounded(p, rect, s.px(4), theme::taskbar_active());
                 // The window in use: an accent line under its button.
                 let mid = rect.left + rect.width() / 2;
                 p.fill(
-                    Rect::new(mid - 8, rect.bottom - 2, mid + 8, rect.bottom),
+                    Rect::new(mid - s.px(8), rect.bottom - line, mid + s.px(8), rect.bottom),
                     theme::accent(),
                 );
             } else {
                 // Running, not in use: a short grey line.
                 let mid = rect.left + rect.width() / 2;
                 p.fill(
-                    Rect::new(mid - 3, rect.bottom - 2, mid + 3, rect.bottom),
+                    Rect::new(mid - s.px(3), rect.bottom - line, mid + s.px(3), rect.bottom),
                     theme::text_disabled(),
                 );
             }
             icons::draw(
                 p,
+                program_icon,
+                rect.left + s.px(7),
+                rect.top + (rect.height() - icon) / 2,
                 icon,
-                rect.left + 7,
-                rect.top + (rect.height() - 16) / 2,
-                16,
                 false,
             );
-            with_clip(p, rect.inflate(-3, 0), |p| {
-                p.utext(
-                    rect.left + 29,
-                    rect.top + (rect.height() - 13) / 2,
-                    &fit(label, rect.width() - 36),
+            with_clip(p, rect.inflate(-s.px(3), 0), |p| {
+                p.utext_sized(
+                    rect.left + s.px(29),
+                    rect.top + (rect.height() - size) / 2,
+                    &glyphs::fit_by(label, rect.width() - s.px(36), |t| glyphs::width_sized(t, false, size)),
                     if *active { theme::text() } else { theme::text_dim() },
                     false,
+                    size,
                 );
             });
         }

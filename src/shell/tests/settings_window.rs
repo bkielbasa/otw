@@ -810,6 +810,37 @@ fn the_scale_chosen_is_the_users_and_programs_take_it_at_log_on() {
     click(&mut f.shell, button);
     assert_eq!(registry::query(&key, "LogPixels"), None, "the recommended one follows the screen");
     assert_eq!(f.shell.panel_scale(), Scale(125));
+    assert_eq!(dpi::shell_dpi(), 120, "the taskbar's, at once");
     dpi::set_recommended(100);
     dpi::set_system_dpi(96);
+    dpi::set_shell_dpi(96);
+}
+
+/// #23: the taskbar at the shell's scale: taller (programs' work area
+/// above it), its Menu button, task buttons and clock larger, everything
+/// still inside it.
+#[test]
+fn the_taskbar_grows_with_the_scale() {
+    use crate::win32::{dpi, user};
+    let f = fixture("taskbar-scale");
+    let (w, h) = f.shell.screen;
+    let clock = f.shell.clock_rect();
+    assert_eq!(taskbar_height(), TASKBAR_HEIGHT, "100 % by default");
+    dpi::set_shell_dpi(144);
+    assert_eq!(taskbar_height(), 42);
+    let start = f.shell.start_rect();
+    assert_eq!(start, Rect::sized(6, h - 42 + 5, 114, 42 - 9));
+    let tasks = f.shell.task_rects(2);
+    assert_eq!((tasks[0].top, tasks[0].height()), (start.top, start.height()));
+    assert!(tasks[0].left >= start.right + 12);
+    assert!(tasks[1].right <= f.shell.tray_rect().left);
+    assert!(tasks[0].width() <= 270 - 6, "at most 180 at 100 %");
+    let tray = f.shell.tray_rect();
+    assert_eq!((tray.top, tray.bottom), (h - 42 + 5, h - 5));
+    assert!(f.shell.clock_rect().width() > clock.width(), "the clock's text is larger");
+    assert!(f.shell.clock_rect().right <= w);
+    let mut gui = crate::win32::GuiState::default();
+    gui.screen = (w, h);
+    assert_eq!(user::work_area(&gui).bottom, h - 42, "programs' work area");
+    dpi::set_shell_dpi(96);
 }

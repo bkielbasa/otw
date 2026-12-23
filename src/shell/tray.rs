@@ -21,7 +21,7 @@ use crate::platform::prelude::*;
 
 use super::panel::Scale;
 use super::quick::{self, ClockText, Outcome, Quick, Snapshot, View};
-use super::{bluetooth, clock, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TrayEvent, TASKBAR_HEIGHT, TRAY_SLOT};
+use super::{bluetooth, clock, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TrayEvent, taskbar_height, TRAY_SLOT};
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
 use crate::win32::security::Token;
@@ -209,7 +209,14 @@ impl Shell {
     /// The session's system DPI, for the programs it starts: the user's
     /// scale at log-on (Windows takes a new one at the next sign-in).
     pub(super) fn load_scale(&self) {
-        crate::win32::dpi::set_system_dpi(crate::win32::dpi::user_dpi(self.chosen_dpi()));
+        let dpi = crate::win32::dpi::user_dpi(self.chosen_dpi());
+        crate::win32::dpi::set_system_dpi(dpi);
+        crate::win32::dpi::set_shell_dpi(dpi);
+    }
+
+    /// The taskbar's scale: the shell's DPI as last chosen (#23).
+    pub(super) fn bar_scale(&self) -> Scale {
+        Scale::from_dpi(Some(crate::win32::dpi::shell_dpi()))
     }
 
     /// The tiles the user chose, in their order.
@@ -292,7 +299,7 @@ impl Shell {
         self.tray_focus = None;
         self.close_centre();
         self.close_overflow();
-        let mut quick = Quick::open(view, anchor, self.screen, TASKBAR_HEIGHT, self.panel_scale(), self.quick_snapshot(), self.quick_tiles(), keyboard);
+        let mut quick = Quick::open(view, anchor, self.screen, taskbar_height(), self.panel_scale(), self.quick_snapshot(), self.quick_tiles(), keyboard);
         quick.read_at = Some(crate::shell::now());
         self.quick = Some(quick);
         self.quick_root = view;

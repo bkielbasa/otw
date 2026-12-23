@@ -12,7 +12,7 @@ impl Shell {
     // ── Geometry ─────────────────────────────────────────────────────────
 
     pub(super) fn rows_per_column(&self) -> usize {
-        ((self.screen.1 - TASKBAR_HEIGHT - 8) / CELL_HEIGHT).max(1) as usize
+        ((self.screen.1 - taskbar_height() - 8) / CELL_HEIGHT).max(1) as usize
     }
 
     pub(super) fn icon_cell(&self, index: usize) -> Rect {
@@ -226,11 +226,12 @@ impl Shell {
     pub(super) fn tray_rect(&self) -> Rect {
         let bell = if self.bell_shown() { notifications::BELL_W } else { 0 };
         let width = 8 + (self.bar_count() as i32 + self.chevron_slots() + self.own_tray_icons()) * TRAY_SLOT + self.layout_indicator_width() + self.clock_width() + bell;
+        let s = self.bar_scale();
         Rect::new(
             self.screen.0 - 4 - width,
-            self.screen.1 - TASKBAR_HEIGHT + 3,
+            self.screen.1 - taskbar_height() + s.px(3),
             self.screen.0 - 4,
-            self.screen.1 - 3,
+            self.screen.1 - s.px(3),
         )
     }
 
@@ -241,16 +242,20 @@ impl Shell {
         let prefs = self.clock_prefs();
         let widest = crate::win32::clock::SystemTime { year: 2026, month: 5, weekday: 3, day: 30, hour: 18, minute: 58, second: 58, millis: 0 };
         let shown = clock::taskbar_clock(&widest, &format, &prefs, self.clock_height());
-        let time = gfx_bold_width(&String::from(&shown.time.replace(|c: char| c.is_ascii_digit(), "8")));
-        let date = shown.date.map_or(0, |date| glyphs::width("Wed 30 May").max(glyphs::width(&date)));
+        // (In the taskbar's scale, #23.)
+        let s = self.bar_scale();
+        let size = s.text(13);
+        let time = glyphs::width_sized(&String::from(&shown.time.replace(|c: char| c.is_ascii_digit(), "8")), true, size);
+        let date = shown.date.map_or(0, |date| glyphs::width_sized("Wed 30 May", false, size).max(glyphs::width_sized(&date, false, size)));
         match (shown.two_lines, date) {
-            (_, 0) => time + 16,
-            (true, date) => time.max(date) + 16,
-            (false, date) => date + 10 + time + 16,
+            (_, 0) => time + s.px(16),
+            (true, date) => time.max(date) + s.px(16),
+            (false, date) => date + s.px(10) + time + s.px(16),
         }
     }
 
-    /// The height the clock has inside the taskbar.
+    /// The height the clock has inside the taskbar, at 100 % (its lines
+    /// are laid out so, then drawn at the taskbar's scale).
     pub(super) fn clock_height(&self) -> i32 {
         TASKBAR_HEIGHT - 6
     }
@@ -317,26 +322,28 @@ impl Shell {
     }
 
     pub(super) fn task_rects(&self, count: usize) -> Vec<Rect> {
-        let top = self.screen.1 - TASKBAR_HEIGHT + 3;
-        let first = self.start_rect().right + 8;
-        let available = self.tray_rect().left - 8 - first;
+        let s = self.bar_scale();
+        let top = self.screen.1 - taskbar_height() + s.px(3);
+        let first = self.start_rect().right + s.px(8);
+        let available = self.tray_rect().left - s.px(8) - first;
         let width = if count == 0 {
             0
         } else {
-            (available / count as i32).min(180)
+            (available / count as i32).min(s.px(180))
         };
         (0..count)
-            .map(|i| Rect::sized(first + i as i32 * width, top, width - 4, TASKBAR_HEIGHT - 6))
+            .map(|i| Rect::sized(first + i as i32 * width, top, width - s.px(4), taskbar_height() - s.px(6)))
             .collect()
     }
 
     /// The Menu button, at the left of the taskbar.
     pub(super) fn start_rect(&self) -> Rect {
+        let s = self.bar_scale();
         Rect::sized(
-            4,
-            self.screen.1 - TASKBAR_HEIGHT + 3,
-            76,
-            TASKBAR_HEIGHT - 6,
+            s.px(4),
+            self.screen.1 - taskbar_height() + s.px(3),
+            s.px(76),
+            taskbar_height() - s.px(6),
         )
     }
 

@@ -39,7 +39,7 @@ use std::time::{Duration, Instant};
 use super::notify_settings::{Identity, Store};
 use super::panel::{self, Focus, Item, KeyAct, Role, Scale};
 use super::tray::TrayIcon;
-use super::{icons, settings, Button, ClickTarget, Key, Mods, PointerOutcome, Shell, TrayEvent, TASKBAR_HEIGHT, TRAY_SLOT};
+use super::{icons, settings, Button, ClickTarget, Key, Mods, PointerOutcome, Shell, TrayEvent, taskbar_height, TRAY_SLOT};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use crate::win32::user::Painter;
@@ -282,7 +282,7 @@ impl Shell {
         self.overflow.open.as_ref()?;
         let chevron = self.chevron_rect()?;
         let items = self.overflowed();
-        let (rect, cells) = grid(items.len(), chevron, self.screen, TASKBAR_HEIGHT, self.panel_scale());
+        let (rect, cells) = grid(items.len(), chevron, self.screen, taskbar_height(), self.panel_scale());
         Some((rect, items.into_iter().zip(cells).collect()))
     }
 
@@ -434,7 +434,7 @@ impl Shell {
     /// taskbar, Some(false) behind ^, None back where it was.
     fn drop_target(&self, drag: &Moving, (x, y): (i32, i32)) -> Option<bool> {
         let into_grid = self.overflow_grid().is_some_and(|(r, _)| r.contains(x, y)) || self.chevron_rect().is_some_and(|r| r.contains(x, y));
-        let onto_taskbar = y >= self.screen.1 - TASKBAR_HEIGHT;
+        let onto_taskbar = y >= self.screen.1 - taskbar_height();
         if into_grid {
             (!drag.in_grid).then_some(false)
         } else if onto_taskbar {
@@ -623,7 +623,7 @@ impl Shell {
         let width = HINT_TEXT.iter().map(|l| glyphs::width(l)).max().unwrap_or(0) + 24;
         let height = 16 * HINT_TEXT.len() as i32 + 14;
         let left = (chevron.left + chevron.width() / 2 - 24).clamp(4, (self.screen.0 - width - 4).max(4));
-        Some(Rect::sized(left, self.screen.1 - TASKBAR_HEIGHT - 10 - height, width, height))
+        Some(Rect::sized(left, self.screen.1 - taskbar_height() - 10 - height, width, height))
     }
 
     // ── Drawing ──────────────────────────────────────────────────────────

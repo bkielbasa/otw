@@ -184,7 +184,7 @@ impl Shell {
         };
         let height = 3 + CAPTION + 16 + lines.len() as i32 * 15 + extra + 14 + 23 + 12 + 3;
         let x = (self.screen.0 - width) / 2;
-        let y = ((self.screen.1 - TASKBAR_HEIGHT - height) / 2).max(0);
+        let y = ((self.screen.1 - taskbar_height() - height) / 2).max(0);
         Dialog {
             title: title.into(),
             lines,
@@ -209,11 +209,11 @@ impl Shell {
         let rect = self.explorer.as_ref().map(|e| e.rect).unwrap_or_else(|| {
             let (w, h) = (
                 560.min(self.screen.0),
-                380.min(self.screen.1 - TASKBAR_HEIGHT),
+                380.min(self.screen.1 - taskbar_height()),
             );
             Rect::sized(
                 ((self.screen.0 - w) / 2).min(140).max(0),
-                40.min((self.screen.1 - TASKBAR_HEIGHT - h).max(0)),
+                40.min((self.screen.1 - taskbar_height() - h).max(0)),
                 w,
                 h,
             )

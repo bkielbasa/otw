@@ -116,7 +116,7 @@ use text_box::TextAt;
 pub use text_box::ShellCaret;
 use volume::{extension, join, parse_path, path_text, Entry, VolPath, Volume};
 
-pub use crate::win32::user::TASKBAR_HEIGHT;
+pub use crate::win32::user::{taskbar_height, TASKBAR_HEIGHT};
 pub use edit::{Edit, EditCommand, Look};
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
@@ -183,11 +183,6 @@ const BELL_HOVER: usize = usize::MAX - 18;
 /// OTW's command prompt (`CMD.EXE`, built in), on drive C:.
 fn terminal_path() -> VolPath {
     ["WINDOWS", "SYSTEM", "CMD.EXE"].iter().map(|s| s.to_string()).collect()
-}
-
-/// Width of bold text (the clock).
-fn gfx_bold_width(text: &str) -> i32 {
-    glyphs::width_sized(text, true, 13)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1072,17 +1067,17 @@ impl Shell {
                 window.fit_screen((width, height));
             }
             if let Some(explorer) = self.explorer.as_mut().filter(|e| e.restore.is_some()) {
-                explorer.rect = Rect::new(0, 0, width, height - TASKBAR_HEIGHT);
+                explorer.rect = Rect::new(0, 0, width, height - taskbar_height());
             } else if let Some(explorer) = &mut self.explorer {
                 let (w, h) = (
                     explorer.rect.width().min(width),
-                    explorer.rect.height().min(height - TASKBAR_HEIGHT),
+                    explorer.rect.height().min(height - taskbar_height()),
                 );
                 let x = explorer.rect.left.clamp(0, (width - w).max(0));
                 let y = explorer
                     .rect
                     .top
-                    .clamp(0, (height - TASKBAR_HEIGHT - h).max(0));
+                    .clamp(0, (height - taskbar_height() - h).max(0));
                 explorer.rect = Rect::sized(x, y, w, h);
             }
             // The background is made again for the new size.

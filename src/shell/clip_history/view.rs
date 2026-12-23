@@ -229,7 +229,7 @@ impl Panel {
     /// the taskbar.
     pub fn rect(&self) -> Rect {
         let margin = self.px(8);
-        let bottom_limit = self.screen.1 - super::super::TASKBAR_HEIGHT;
+        let bottom_limit = self.screen.1 - super::super::taskbar_height();
         let w = self.px(WIDTH).min(self.screen.0 - 2 * margin).max(self.px(200));
         let full = if self.on { self.px(HEIGHT) } else { self.px(250) };
         let h = full.min(bottom_limit - 2 * margin).max(self.px(120));
@@ -1275,7 +1275,7 @@ mod tests {
         let mut big = Panel::new((800, 600), Scale(200), None, true, 300);
         big.list(&h);
         let r = big.rect();
-        assert!(r.left >= 0 && r.right <= 800 && r.bottom <= 600 - crate::win32::user::TASKBAR_HEIGHT, "{r:?}");
+        assert!(r.left >= 0 && r.right <= 800 && r.bottom <= 600 - crate::win32::user::taskbar_height(), "{r:?}");
         assert!(big.preview_rect().is_none());
         assert!(!big.row_rects().is_empty());
         assert!(panel(&h).preview_rect().is_some());

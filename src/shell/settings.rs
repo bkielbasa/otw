@@ -17,7 +17,7 @@ use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
 use super::icons::{self, Builtin};
-use super::{about, account, apps, bluetooth, datetime, display, fit, firewall, network, notify_page, personalise, sound, taskbar, updates, users, Button, Edit, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about, account, apps, bluetooth, datetime, display, fit, firewall, network, notify_page, personalise, sound, taskbar, updates, users, Button, Edit, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, taskbar_height};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -241,9 +241,9 @@ pub struct Window {
 
 impl Window {
     pub fn new(sections: Vec<Section>, section: Section, screen: (i32, i32)) -> Self {
-        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
+        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - taskbar_height()));
         let x = ((screen.0 - w) / 2).max(0);
-        let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
+        let y = ((screen.1 - taskbar_height() - h) / 2).max(0);
         Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None, keyboard: None }
     }
 
@@ -431,7 +431,7 @@ impl Window {
         };
         let (w, h) = (self.rect.width(), self.rect.height());
         let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
-        let top = (y - grab_y).clamp(0, (screen.1 - TASKBAR_HEIGHT - CAPTION).max(0));
+        let top = (y - grab_y).clamp(0, (screen.1 - taskbar_height() - CAPTION).max(0));
         self.rect = Rect::sized(left, top, w, h);
         self.layout();
         true
@@ -446,9 +446,9 @@ impl Window {
     /// The screen changed size: the window stays on it, made smaller if
     /// it no longer fits.
     pub fn fit_screen(&mut self, screen: (i32, i32)) {
-        let (w, h) = (self.rect.width().min(screen.0), self.rect.height().min(screen.1 - TASKBAR_HEIGHT));
+        let (w, h) = (self.rect.width().min(screen.0), self.rect.height().min(screen.1 - taskbar_height()));
         let x = self.rect.left.clamp(0, (screen.0 - w).max(0));
-        let y = self.rect.top.clamp(0, (screen.1 - TASKBAR_HEIGHT - h).max(0));
+        let y = self.rect.top.clamp(0, (screen.1 - taskbar_height() - h).max(0));
         self.rect = Rect::sized(x, y, w, h);
         self.layout();
     }
@@ -1080,6 +1080,8 @@ impl Shell {
         } else {
             registry::set(&key, "LogPixels", 4, &dpi::dpi_of(percent).to_le_bytes());
         }
+        // The taskbar at once (#23).
+        dpi::set_shell_dpi(dpi::user_dpi(self.chosen_dpi()));
         let current = adapter::current(self.screen);
         let scales = self.scale_choices(current);
         if let Some(page) = self.display_page() {
@@ -1182,7 +1184,7 @@ mod tests {
         assert_eq!(window.rect.width(), WIDTH);
         assert_eq!(window.rect.left, (1024 - WIDTH) / 2);
         let small = Window::new(SECTIONS.to_vec(), Section::Firewall, (640, 480));
-        assert!(small.rect.right <= 640 && small.rect.bottom <= 480 - TASKBAR_HEIGHT);
+        assert!(small.rect.right <= 640 && small.rect.bottom <= 480 - taskbar_height());
         // The list and the page share the inside, side by side.
         assert_eq!(window.nav_rect().right, window.content_rect().left);
         assert_eq!(window.content_rect().right, window.rect.right - 3);
@@ -1268,7 +1270,7 @@ mod tests {
         assert_eq!(window.firewall.as_ref().unwrap().rect, window.content_rect());
         // A smaller screen keeps it on screen.
         window.fit_screen((800, 600));
-        assert!(window.rect.right <= 800 && window.rect.bottom <= 600 - TASKBAR_HEIGHT);
+        assert!(window.rect.right <= 800 && window.rect.bottom <= 600 - taskbar_height());
         assert_eq!(window.firewall.as_ref().unwrap().rect, window.content_rect());
     }
 }

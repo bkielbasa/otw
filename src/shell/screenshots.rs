@@ -604,7 +604,7 @@ impl Shell {
                 return;
             }
         }
-        let editor = Editor::new(image, guest, self.markup_prefs(), self.screen, crate::win32::user::TASKBAR_HEIGHT, self.panel_scale());
+        let editor = Editor::new(image, guest, self.markup_prefs(), self.screen, crate::win32::user::taskbar_height(), self.panel_scale());
         // The clipboard follows it while it holds this picture.
         self.screenshots.copied_version = editor.doc.version();
         self.screenshots.changed_at = None;

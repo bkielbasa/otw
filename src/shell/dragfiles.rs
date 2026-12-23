@@ -220,7 +220,7 @@ impl Shell {
         let keys = key_state(self.mods);
         // Over a program's window: its drop target (or WM_DROPFILES) gets
         // the files, in its process (the desktop sends them).
-        if program_hit && y < self.screen.1 - TASKBAR_HEIGHT && self.shell_window_at(x, y, program_hit).is_none() {
+        if program_hit && y < self.screen.1 - taskbar_height() && self.shell_window_at(x, y, program_hit).is_none() {
             if let Some(volume) = &self.volume {
                 let paths = drag.paths.iter().map(|p| volume.guest_path(p)).collect();
                 self.file_drops.push(FileDrop { at: (x, y), keys, paths, out: drag.out.take() });
@@ -231,7 +231,7 @@ impl Shell {
         if let Some(out) = drag.out.take().filter(|o| o.target().is_some()) {
             self.file_drops.push(FileDrop { at: (x, y), keys, paths: Vec::new(), out: Some(out) });
         }
-        if y >= self.screen.1 - TASKBAR_HEIGHT {
+        if y >= self.screen.1 - taskbar_height() {
             return true;
         }
         let Some(dir) = self.drop_dir_at(x, y, program_hit) else { return true };
@@ -299,7 +299,7 @@ impl Shell {
         let Some(drag) = self.file_drag.as_ref().filter(|d| d.moving) else { return false };
         let at = drag.at;
         // A shell window or the taskbar over the program: not the program.
-        let target = under.filter(|_| at.1 < self.screen.1 - TASKBAR_HEIGHT && self.shell_window_at(at.0, at.1, true).is_none());
+        let target = under.filter(|_| at.1 < self.screen.1 - taskbar_height() && self.shell_window_at(at.0, at.1, true).is_none());
         let names: Option<Vec<String>> = match (&self.volume, &drag.out, target) {
             (Some(volume), None, Some(_)) => Some(drag.paths.iter().map(|p| volume.guest_path(p)).collect()),
             _ => None,
@@ -319,7 +319,7 @@ impl Shell {
     /// what a drop there would do. None when not dragging.
     pub fn drag_cursor(&self, x: i32, y: i32, program_hit: bool) -> Option<Shape> {
         let drag = self.file_drag.as_ref().filter(|d| d.moving)?;
-        if y >= self.screen.1 - TASKBAR_HEIGHT {
+        if y >= self.screen.1 - taskbar_height() {
             return Some(Shape::No);
         }
         // Over a program: what its drop target said it would do (the
@@ -345,7 +345,7 @@ impl Shell {
     /// the desktop (else the desktop's folder). None over a program, the
     /// taskbar, Settings, or inside a ZIP file.
     pub(super) fn drop_dir_at(&self, x: i32, y: i32, program_hit: bool) -> Option<VolPath> {
-        if y >= self.screen.1 - TASKBAR_HEIGHT || !self.writable() {
+        if y >= self.screen.1 - taskbar_height() || !self.writable() {
             return None;
         }
         match self.shell_window_at(x, y, program_hit) {
@@ -380,7 +380,7 @@ impl Shell {
     /// files.
     pub fn drop_places(&self) -> ShellPlaces {
         let (width, height) = self.screen;
-        let mut over = vec![(Rect::new(0, height - TASKBAR_HEIGHT, width, height), false)];
+        let mut over = vec![(Rect::new(0, height - taskbar_height(), width, height), false)];
         if let Some(dialog) = &self.dialog {
             over.push((dialog.rect, false));
         }

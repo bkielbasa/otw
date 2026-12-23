@@ -327,7 +327,7 @@ impl Shell {
     }
 
     pub(super) fn start_anchor(&self) -> Anchor {
-        Anchor::Above(self.start_rect().left, self.screen.1 - TASKBAR_HEIGHT - 4)
+        Anchor::Above(self.start_rect().left, self.screen.1 - taskbar_height() - 4)
     }
 
     /// What is typed in the Menu button's search field, if it is open.

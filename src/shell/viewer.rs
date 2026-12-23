@@ -844,7 +844,7 @@ impl Shell {
         };
         let folder = volume.guest_path(parent);
         let rect = self.viewer.window.as_ref().map(|w| w.rect);
-        let mut viewer = Viewer::new(&folder, files, index, self.screen, crate::win32::user::TASKBAR_HEIGHT, self.panel_scale());
+        let mut viewer = Viewer::new(&folder, files, index, self.screen, crate::win32::user::taskbar_height(), self.panel_scale());
         // Another picture opened goes in the same place.
         if let Some(rect) = rect {
             viewer.rect = rect;

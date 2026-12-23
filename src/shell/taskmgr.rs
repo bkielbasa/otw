@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use super::form::{self, BUTTON_H};
 use super::icons::{self, Builtin};
-use super::{about::size_text, fit, Button, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about::size_text, fit, Button, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, taskbar_height};
 use crate::platform::load;
 use crate::win32::gfx::Rect;
 use crate::win32::procs::{self, Info};
@@ -203,9 +203,9 @@ pub struct Window {
 
 impl Window {
     pub fn new(screen: (i32, i32)) -> Self {
-        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
+        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - taskbar_height()));
         let x = ((screen.0 - w) / 2).max(0) + 20;
-        let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
+        let y = ((screen.1 - taskbar_height() - h) / 2).max(0);
         Self {
             rect: Rect::sized(x.min((screen.0 - w).max(0)), y, w, h),
             tab: Tab::Processes,
@@ -471,7 +471,7 @@ impl Window {
         };
         let (w, h) = (self.rect.width(), self.rect.height());
         let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
-        let top = (y - grab_y).clamp(0, (screen.1 - TASKBAR_HEIGHT - CAPTION).max(0));
+        let top = (y - grab_y).clamp(0, (screen.1 - taskbar_height() - CAPTION).max(0));
         self.rect = Rect::sized(left, top, w, h);
         true
     }
@@ -1013,7 +1013,7 @@ mod tests {
     #[test]
     fn the_window_fits_the_screen_and_both_tabs_paint() {
         let mut w = window();
-        assert!(w.rect.right <= 1024 && w.rect.bottom <= 768 - TASKBAR_HEIGHT);
+        assert!(w.rect.right <= 1024 && w.rect.bottom <= 768 - taskbar_height());
         let mut surface = crate::win32::gfx::Surface::new(1024, 768, 24);
         for tab in TABS {
             w.tab = tab;
@@ -1022,7 +1022,7 @@ mod tests {
             w.paint(&mut p, true);
         }
         let small = Window::new((640, 480));
-        assert!(small.rect.right <= 640 && small.rect.bottom <= 480 - TASKBAR_HEIGHT);
+        assert!(small.rect.right <= 640 && small.rect.bottom <= 480 - taskbar_height());
         // The history keeps a minute.
         for _ in 0..HISTORY + 5 {
             push(&mut w.cpu_history, 1.0);

@@ -14,7 +14,7 @@ use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
 use super::volume::{parse_path, Volume};
-use super::{fit, paint_edit_box, with_clip, Edit, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{fit, paint_edit_box, with_clip, Edit, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, taskbar_height};
 use crate::win32::firewall::{program_name, Action, Direction, Policy, Rule};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -86,9 +86,9 @@ pub struct Panel {
 
 impl Panel {
     pub fn new(policy: Policy, screen: (i32, i32)) -> Self {
-        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
+        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - taskbar_height()));
         let x = ((screen.0 - w) / 2).max(0);
-        let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
+        let y = ((screen.1 - taskbar_height() - h) / 2).max(0);
         Self { rect: Rect::sized(x, y, w, h), policy, selected: None, scroll: 0, adding: None, error: None, drag: None, embedded: false }
     }
 
@@ -437,7 +437,7 @@ impl Panel {
         };
         let (w, h) = (self.rect.width(), self.rect.height());
         let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
-        let top = (y - grab_y).clamp(0, (screen.1 - TASKBAR_HEIGHT - CAPTION).max(0));
+        let top = (y - grab_y).clamp(0, (screen.1 - taskbar_height() - CAPTION).max(0));
         self.rect = Rect::sized(left, top, w, h);
         true
     }
@@ -651,7 +651,7 @@ mod tests {
         assert_eq!(panel.rect.width(), WIDTH);
         assert_eq!(panel.rect.left, (1024 - WIDTH) / 2);
         let small = Panel::new(Policy::default(), (640, 480));
-        assert!(small.rect.bottom <= 480 - TASKBAR_HEIGHT);
+        assert!(small.rect.bottom <= 480 - taskbar_height());
         assert!(small.visible_rows() >= 1);
     }
 

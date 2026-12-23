@@ -35,7 +35,7 @@ use super::notify_page;
 use super::panel::{self, Focus, KeyAct};
 use super::settings::Section;
 use super::volume::parse_path;
-use super::{Button, Key, Mods, PointerOutcome, Shell, TASKBAR_HEIGHT};
+use super::{Button, Key, Mods, PointerOutcome, Shell, taskbar_height};
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
 use crate::win32::security::Token;
@@ -650,7 +650,7 @@ impl Shell {
         self.save_notices();
         // The keyboard on cards that went: back where it was.
         if self.notify.banner_focus.is_some() {
-            let layout = banner::layout(&self.notify.board.banners, self.screen, TASKBAR_HEIGHT, self.panel_scale());
+            let layout = banner::layout(&self.notify.board.banners, self.screen, taskbar_height(), self.panel_scale());
             let focus = self.notify.banner_focus.as_mut().expect("focused");
             if layout.items.is_empty() {
                 self.notify.banner_focus = None;
@@ -708,7 +708,7 @@ impl Shell {
         if self.notify.centre.is_some() {
             return banner::Layout::default();
         }
-        banner::layout(&self.notify.board.banners, self.screen, TASKBAR_HEIGHT, self.panel_scale())
+        banner::layout(&self.notify.board.banners, self.screen, taskbar_height(), self.panel_scale())
     }
 
     /// Where card `id` is, if shown.
@@ -934,7 +934,7 @@ impl Shell {
         self.notify.board.see_all();
         let Some(bell) = self.bell_rect() else { return };
         let view = self.centre_view();
-        self.notify.centre = Some(Centre::open(&view, bell, self.screen, TASKBAR_HEIGHT, self.panel_scale(), keyboard));
+        self.notify.centre = Some(Centre::open(&view, bell, self.screen, taskbar_height(), self.panel_scale(), keyboard));
     }
 
     pub fn close_centre(&mut self) {

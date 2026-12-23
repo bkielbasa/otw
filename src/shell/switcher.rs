@@ -560,7 +560,7 @@ impl Shell {
 
     /// The switcher's layout on this screen.
     pub fn switcher_layout(&self) -> Layout {
-        layout(self.switcher.shown().len(), self.switcher.first_row(), self.switcher.pictured(), self.screen, super::TASKBAR_HEIGHT, self.panel_scale())
+        layout(self.switcher.shown().len(), self.switcher.first_row(), self.switcher.pictured(), self.screen, super::taskbar_height(), self.panel_scale())
     }
 
     /// The rows scroll to the window picked.

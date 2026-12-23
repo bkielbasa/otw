@@ -15,7 +15,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
-use super::{fit, paint_edit_box, Edit, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{fit, paint_edit_box, Edit, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, taskbar_height};
 use crate::win32::gfx::Rect;
 use crate::win32::security::accounts::{self, AccountType, Accounts};
 use crate::win32::theme;
@@ -122,9 +122,9 @@ pub fn rows(accounts: &Accounts) -> Vec<Row> {
 
 impl Panel {
     pub fn new(rows: Vec<Row>, current: Option<String>, screen: (i32, i32)) -> Self {
-        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
+        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - taskbar_height()));
         let x = ((screen.0 - w) / 2).max(0);
-        let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
+        let y = ((screen.1 - taskbar_height() - h) / 2).max(0);
         let selected = (!rows.is_empty()).then_some(0);
         Self { rect: Rect::sized(x, y, w, h), rows, selected, form: None, error: None, current, drag: None, embedded: false }
     }
@@ -404,7 +404,7 @@ impl Panel {
         };
         let (w, h) = (self.rect.width(), self.rect.height());
         let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
-        let top = (y - grab_y).clamp(0, (screen.1 - TASKBAR_HEIGHT - CAPTION).max(0));
+        let top = (y - grab_y).clamp(0, (screen.1 - taskbar_height() - CAPTION).max(0));
         self.rect = Rect::sized(left, top, w, h);
         true
     }

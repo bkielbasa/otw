@@ -311,7 +311,7 @@ impl Shell {
     }
 
     pub(super) fn job_rect(&self) -> Rect {
-        Rect::sized((self.screen.0 - WIDTH) / 2, ((self.screen.1 - TASKBAR_HEIGHT - HEIGHT) / 2).max(0), WIDTH, HEIGHT)
+        Rect::sized((self.screen.0 - WIDTH) / 2, ((self.screen.1 - taskbar_height() - HEIGHT) / 2).max(0), WIDTH, HEIGHT)
     }
 
     /// The progress window's Cancel button.
