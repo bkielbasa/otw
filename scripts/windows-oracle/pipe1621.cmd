@@ -305,4 +305,135 @@ type el1632c.txt
 type el1632d.txt
 (ping -n 2 127.0.0.1>nul & cmd /c exit 7& type nonexist1632 big1621.txt|| call echo tor3=%%^errorlevel%%>el1632e.txt) 2>nul | cmd /c exit 0
 type el1632e.txt
+rem Round 4 (#1656, #1658, #1619).
+echo == slash-word-program
+> b1656.cmd echo @echo [%%0] [%%1] [%%*]
+cmd/c echo [%%cmdcmdline%%]
+cmd.exe/c echo [%%cmdcmdline%%]
+"cmd"/c echo [%%cmdcmdline%%]
+"cmd.exe"/c echo [%%cmdcmdline%%]
+%ComSpec%/c echo [%%cmdcmdline%%]
+"%ComSpec%"/c echo [%%cmdcmdline%%]
+C:\Windows\system32\cmd/c echo [%%cmdcmdline%%]
+cmd/c/d echo [%%cmdcmdline%%]
+C:/Windows/system32/cmd.exe /c echo [%%cmdcmdline%%]
+"C:/Windows/system32/cmd.exe" /c echo [%%cmdcmdline%%]
+C:\Windows/system32/cmd.exe /c echo [%%cmdcmdline%%]
+C:\Windows\system32/cmd.exe /c echo [%%cmdcmdline%%]
+echo == slash-word-builtin
+echo/
+echo/x
+echo/ x
+echo//x
+echo/on
+echo.
+dir/b b1656.cmd
+dir/b/a-d b1656.cmd
+cd/d C:\Windows
+cd
+cd/d "%~dp0work1621"
+cd
+set/a 1+2
+echo.
+rem/ nothing
+echo == echo-for
+echo on
+echo top
+if 1==1 echo topif
+for %%i in (a b) do echo %%i
+for %%i in (a b) do @echo q%%i
+for %%i in (a b) do (echo %%i)
+for %%i in (a) do (echo %%i & echo y)
+for %%i in (a) do echo %%i >nul
+for %%i in (a) do echo %%i 2>nul & echo z
+for %%i in (a) do echo %%i && echo and
+for %%i in (a) do if %%i==a echo yes
+for %%i in (a) do if not %%i==b (echo yes) else echo no
+for /l %%i in (1,1,2) do rem %%i
+for %%i in (a) do for %%j in (b) do echo %%i%%j
+for %%i in (a) do (
+echo %%i
+echo two
+)
+for /f "delims=" %%i in ("x y") do echo %%i
+for %%i in (a) do   echo   spaced
+for %%i in (a) do echo.%%i
+for %%i in (nomatch1658*) do echo none
+@for %%i in (a) do echo quietfor %%i
+@echo off
+echo == echo-for-pipe
+echo on
+for %%i in (a b) do echo %%i | findstr .
+(for %%i in (a) do echo %%i) | findstr .
+@echo off
+echo == drive-dirs
+cd /d "%~dp0work1621"
+if exist gone1619 rd gone1619
+echo [%=C:%] [%=Q:%]
+cd /d C:\Windows
+cd /d "%~dp0work1621"
+echo [%=C:%] [%=D:%]
+cmd /c echo [%%=C:%%] [%%=D:%%]
+cmd /c "C: & cd"
+cd C:\Users
+cd
+echo [%=C:%]
+cmd /c "cd C:"
+cmd /c cmd /c "C: & cd"
+C:
+cd
+D:
+cd
+md gone1619
+cd gone1619
+C:
+rd "%~dp0work1621\gone1619"
+D:
+cd
+echo [%=D:%]
+cd /d "%~dp0work1621"
+C:
+md C:\gone1619b
+cd C:\gone1619b
+cd /d "%~dp0work1621"
+rd C:\gone1619b
+cmd /c "C: & cd"
+cd /d "%~dp0work1621"
+Q:
+echo el=%errorlevel%
+set | findstr /b "="
+cmd /c exit 7
+echo [%=ExitCode%] [%=ExitCodeAscii%]
+echo == slash-word-call
+cmd /d /c "call b1656/x y" & call echo el=%%^errorlevel%%
+cmd /d /c "call b1656.cmd/x y" & call echo el=%%^errorlevel%%
+cmd /d /c "call "b1656"/x y" & call echo el=%%^errorlevel%%
+cmd /d /c "call .\b1656/x" & call echo el=%%^errorlevel%%
+cmd /d /c "call ..\work1621\b1656/x" & call echo el=%%^errorlevel%%
+cmd /d /c "call b1656 /x y" & call echo el=%%^errorlevel%%
+cmd /d /c "nofound1656/x" & call echo el=%%^errorlevel%%
+cmd /d /c "sub1656\nofound/x" & call echo el=%%^errorlevel%%
+cmd /d /c "findstr/b @echo b1656.cmd" & call echo el=%%^errorlevel%%
+echo == slash-word-path
+if not exist x1656 md x1656
+copy /y %ComSpec% x1656\p1656.exe >nul
+cmd /d /c ".\b1656/x y" & call echo el=%%^errorlevel%%
+cmd /d /c "x1656\p1656/c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c "x1656\p1656.exe/c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c ".\x1656\p1656 /c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c "x1656/p1656.exe /c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c ""x1656\p1656.exe"/c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c ""x1656/p1656.exe" /c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c ""x1656\p1656/c" echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c "call %ComSpec%/c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c "call x1656\p1656/c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c "%ComSpec%/c echo x" & call echo el=%%^errorlevel%%
+cmd /d /c "p1656/c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
+cmd /d /c "x1656\nofound1656/x" & call echo el=%%^errorlevel%%
+set "PATH=%PATH%;%CD%\x1656"
+cmd /d /c "p1656/c echo [%%^cmdcmdline%%]" & call echo el=%%^errorlevel%%
 echo == end
+rem A batch file called with its name cut at a / does not come back
+rem (run 51330440715): the last line this file runs.
+call b1656.cmd/x y
+echo after-call-ext

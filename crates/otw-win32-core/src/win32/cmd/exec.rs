@@ -33,6 +33,27 @@ pub(super) fn split_command(text: &str) -> (&str, &str) {
     (text, "")
 }
 
+/// A command's word as cmd takes it: up to a delimiter or the first `/`
+/// outside quotes, and the rest from there (`cmd/c x`: `cmd` and `/c x`;
+/// `"cmd.exe"/c`, `x\p.exe/c`, `dir/b`, `echo/`). A word starting with a
+/// drive (`C:\Windows\system32\cmd.exe/c`) is not cut at its `/`
+/// (pipe1621.cmd round 4, run 51330989943, #1656).
+pub(super) fn split_program(text: &str) -> (&str, &str) {
+    let (word, _) = split_command(text);
+    if drive_of(word).is_some() {
+        return split_command(text);
+    }
+    let mut quoted = false;
+    for (i, c) in word.char_indices() {
+        if c == '"' {
+            quoted = !quoted;
+        } else if c == '/' && !quoted && i > 0 {
+            return (&text[..i], &text[i..]);
+        }
+    }
+    split_command(text)
+}
+
 /// Split argument text into words at delimiters, quoted parts kept with
 /// their quotes.
 pub(super) fn split_words(text: &str) -> Vec<String> {
@@ -238,7 +259,7 @@ impl Cmd<'_> {
     }
 
     fn dispatch(&mut self, text: &str, io: Io, wait: bool) -> Result<Outcome, Flow> {
-        let (word, rest) = split_command(text);
+        let (word, rest) = split_program(text);
         if word.len() == 2 && drive_of(word).is_some() && rest.trim().is_empty() {
             let code = self.switch_drive(word, io);
             return Ok(Outcome::Done(code));
@@ -299,7 +320,7 @@ impl Cmd<'_> {
             }
             // The word, one blank, then the rest as typed: `cmd /c x`
             // starts `cmd  /c x`, `cmd/c x` starts `cmd /c x` (pipe1621.cmd
-            // round 3, run 51320997194, #1631).
+            // round 3, run 51320997194, #1631; round 4, #1656).
             let command_line = if rest.is_empty() { word.to_string() } else { format!("{word} {rest}") };
             return Ok(self.start_program(&program, &command_line, io, wait));
         }
@@ -311,7 +332,31 @@ impl Cmd<'_> {
         if name.contains(['\\', '/']) {
             let full = self.full_path(&name);
             let parent = path::parent(&full);
-            if !self.host.metadata(&parent).map(|m| m.is_dir()).unwrap_or(false) {
+            let parent_is = self.host.metadata(&parent).map(|m| m.is_dir()).ok();
+            if parent_is != Some(true) {
+                // A file where a folder should be (`%ComSpec%/c`, the
+                // whole word a path: `cmd.exe\c`): "The directory name is
+                // invalid." (pipe1621.cmd round 4, #1656).
+                let file_ancestor = parent_is == Some(false) || {
+                    let mut dir = path::parent(&parent);
+                    let mut found = false;
+                    while dir.len() > 3 {
+                        match self.host.metadata(&dir).map(|m| m.is_dir()) {
+                            Ok(true) => break,
+                            Ok(false) => {
+                                found = true;
+                                break;
+                            }
+                            Err(_) => dir = path::parent(&dir),
+                        }
+                    }
+                    found
+                };
+                if file_ancestor {
+                    self.errln(io, "The directory name is invalid.");
+                    self.errorlevel = 267;
+                    return Ok(Outcome::Done(267));
+                }
                 self.errln(io, "The system cannot find the path specified.");
                 self.errorlevel = 3;
                 return Ok(Outcome::Done(3));

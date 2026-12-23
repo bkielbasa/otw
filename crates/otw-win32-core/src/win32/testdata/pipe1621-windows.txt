@@ -330,5 +330,218 @@ tafter7=0
 tor  
 tor2=0  
 tor3=0  
+== slash-word-program
+[cmd /c echo [%cmdcmdline%]]
+[cmd.exe /c echo [%cmdcmdline%]]
+["cmd" /c echo [%cmdcmdline%]]
+["cmd.exe" /c echo [%cmdcmdline%]]
+The directory name is invalid.
+["C:\Windows\system32\cmd.exe" /c echo [%cmdcmdline%]]
+The system cannot find the path specified.
+'/d' is not recognized as an internal or external command,
+operable program or batch file.
+The syntax of the command is incorrect.
+The syntax of the command is incorrect.
+The syntax of the command is incorrect.
+The syntax of the command is incorrect.
+== slash-word-builtin
+
+x
+ x
+/x
+on
+
+b1656.cmd
+b1656.cmd
+C:\Windows
+D:\run\work1621
+
+== echo-for
+
+D:\run\work1621>echo top 
+top
+
+D:\run\work1621>if 1 == 1 echo topif 
+topif
+
+D:\run\work1621>for %i in (a b) do echo %i 
+
+D:\run\work1621>echo a 
+a
+
+D:\run\work1621>echo b 
+b
+
+D:\run\work1621>for %i in (a b) do @echo q%i 
+qa
+qb
+
+D:\run\work1621>for %i in (a b) do (echo %i ) 
+
+D:\run\work1621>(echo a ) 
+a
+
+D:\run\work1621>(echo b ) 
+b
+
+D:\run\work1621>for %i in (a) do (echo %i   & echo y ) 
+
+D:\run\work1621>(echo a   & echo y ) 
+a 
+y
+
+D:\run\work1621>for %i in (a) do echo %i  1>nul 
+
+D:\run\work1621>echo a  1>nul 
+
+D:\run\work1621>for %i in (a) do echo %i   2>nul  & echo z 
+
+D:\run\work1621>echo a   2>nul  & echo z 
+a  
+z
+
+D:\run\work1621>for %i in (a) do echo %i   && echo and 
+
+D:\run\work1621>echo a   && echo and 
+a 
+and
+
+D:\run\work1621>for %i in (a) do if %i == a echo yes 
+
+D:\run\work1621>if a == a echo yes 
+yes
+
+D:\run\work1621>for %i in (a) do if not %i == b (echo yes )  else echo no 
+
+D:\run\work1621>if not a == b (echo yes )  else echo no 
+yes
+
+D:\run\work1621>for /L %i in (1 1 2) do rem %i 
+
+D:\run\work1621>rem 1 
+
+D:\run\work1621>rem 2 
+
+D:\run\work1621>for %i in (a) do for %j in (b) do echo %i%j 
+
+D:\run\work1621>for %j in (b) do echo a%j 
+
+D:\run\work1621>echo ab 
+ab
+
+D:\run\work1621>for %i in (a) do (
+echo %i  
+ echo two 
+) 
+
+D:\run\work1621>(
+echo a  
+ echo two 
+) 
+a
+two
+
+D:\run\work1621>for /F "delims=" %i in ("x y") do echo %i 
+
+D:\run\work1621>echo x y 
+x y
+
+D:\run\work1621>for %i in (a) do echo   spaced 
+
+D:\run\work1621>echo   spaced 
+  spaced
+
+D:\run\work1621>for %i in (a) do echo.%i
+
+D:\run\work1621>echo.a
+a
+
+D:\run\work1621>for %i in (nomatch1658*) do echo none 
+
+D:\run\work1621>echo quietfor a 
+quietfor a
+== echo-for-pipe
+
+D:\run\work1621>for %i in (a b) do echo %i   | findstr . 
+
+D:\run\work1621>echo a   | findstr . 
+a 
+
+D:\run\work1621>echo b   | findstr . 
+b 
+
+D:\run\work1621>(for %i in (a) do echo %i )  | findstr . 
+D:\run\work1621>echo a  
+a 
+== drive-dirs
+[C:\Windows] []
+[C:\Windows] [D:\run\work1621]
+[C:\Windows] [D:\run\work1621]
+C:\Windows
+D:\run\work1621
+[C:\Users]
+C:\Users
+C:\Users
+C:\Users
+D:\run\work1621
+D:\
+[D:\]
+C:\
+The system cannot find the drive specified.
+el=0
+[00000007] []
+== slash-word-call
+[b1656] [/x] [/x y]
+el=0
+[b1656.cmd] [/x] [/x y]
+el=0
+["b1656"] [/x] [/x y]
+el=0
+[.\b1656] [/x] [/x]
+el=0
+[..\work1621\b1656] [/x] [/x]
+el=0
+[b1656] [/x] [/x y]
+el=0
+'nofound1656' is not recognized as an internal or external command,
+operable program or batch file.
+el=1
+The system cannot find the path specified.
+el=1
+@echo [%0] [%1] [%*]
+el=0
+== slash-word-path
+[.\b1656] [/x] [/x y]
+el=0
+[x1656\p1656 /c echo [%cmdcmdline%] ] 
+el=0
+[x1656\p1656.exe /c echo [%cmdcmdline%] ] 
+el=0
+[.\x1656\p1656  /c echo [%cmdcmdline%] ] 
+el=0
+'x1656' is not recognized as an internal or external command,
+operable program or batch file.
+el=1
+["x1656\p1656.exe" /c echo [%cmdcmdline%] ] 
+el=0
+["x1656/p1656.exe"  /c echo [%cmdcmdline%] ] 
+el=0
+The system cannot find the path specified.
+el=1
+The directory name is invalid.
+el=1
+[cmd  /d /c "call x1656\p1656/c echo [%^cmdcmdline%]" ] 
+el=0
+The directory name is invalid.
+el=1
+'p1656' is not recognized as an internal or external command,
+operable program or batch file.
+el=1
+'x1656\nofound1656' is not recognized as an internal or external command,
+operable program or batch file.
+el=1
+[p1656 /c echo [%cmdcmdline%] ] 
+el=0
 == end
+[b1656.cmd] [/x] [/x y]
 exit=0

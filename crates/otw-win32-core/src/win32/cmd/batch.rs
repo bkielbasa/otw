@@ -69,7 +69,9 @@ impl Cmd<'_> {
     fn new_frame(&self, path: &str, lines: Rc<Vec<String>>, invoked: &str, args: &str) -> Frame {
         let mut words = vec![invoked.to_string()];
         words.extend(split_words(args));
-        let args_text = args.trim_start_matches(is_delimiter).to_string();
+        // `%*` without the blanks after it either: `call b1656/x y ` gives
+        // `/x y` (pipe1621.cmd round 4, slash-word-call, #1656).
+        let args_text = args.trim_start_matches(is_delimiter).trim_end_matches([' ', '\t']).to_string();
         Frame { path: path.to_string(), lines, pos: 0, args: words, args_text, locals: self.locals.len() }
     }
 

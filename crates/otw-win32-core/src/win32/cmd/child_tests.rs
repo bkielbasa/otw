@@ -309,12 +309,12 @@ fn cmdcmdline_is_the_command_line_as_started() {
     let mut host = MemoryHost::new();
     let printed = batch(
         &mut host,
-        "cmd /c echo [%%cmdcmdline%%]\ncmd.exe   /d   /c   \"echo [%%cmdcmdline%%]\"\n\"%ComSpec%\" /c echo [%%cmdcmdline%%]\n%ComSpec% /c echo [%%cmdcmdline%%]\nset CMDCMDLINE=mine1631\necho [%CMDCMDLINE%]",
+        "cmd /c echo [%%cmdcmdline%%]\ncmd.exe   /d   /c   \"echo [%%cmdcmdline%%]\"\n\"%ComSpec%\" /c echo [%%cmdcmdline%%]\n%ComSpec% /c echo [%%cmdcmdline%%]\ncmd/c echo [%%cmdcmdline%%]\nset CMDCMDLINE=mine1631\necho [%CMDCMDLINE%]",
     );
     let expected: Vec<String> = windows("cmdline-started")
         .into_iter()
-        // `cmd/c ...` (a word ending at its `/`) is #1656.
-        .filter(|l| !l.starts_with("[\"C:\\Windows\\system32\\cmd.exe\" /d") && *l != "[cmd /c echo [%cmdcmdline%]]")
+        // (the batch file's own line is the runner's)
+        .filter(|l| !l.starts_with("[\"C:\\Windows\\system32\\cmd.exe\" /d"))
         .map(|l| l.replace("C:\\Windows\\system32\\cmd.exe", CMD_EXE))
         .collect();
     assert_eq!(printed, expected);
@@ -415,4 +415,99 @@ fn type_into_a_pipe_nobody_reads_fails_for_or_and_sets_errorlevel_0() {
         // (Windows' lines end in the blanks its pipe's side kept.)
         assert!(windows("reader-gone-type-errorlevel").iter().any(|l| l.trim_end() == written.trim_end()), "{line}: {written:?}");
     }
+}
+
+/// What a batch file of these lines in `D:\run` printed, run in
+/// `D:\run\work1621` (the runner's folders as kept), as lines.
+fn batch_in_run(host: &mut MemoryHost, lines: &str) -> Vec<String> {
+    host.mkdir("D:\\run\\work1621");
+    host.file("D:\\run\\pipe.bat", &format!("@echo off\r\n{}", lines.replace('\n', "\r\n")));
+    host.cwd = "D:\\run\\work1621".into();
+    host.clear_output();
+    Cmd::new(host).main("/c D:\\run\\pipe.bat");
+    host.screen().lines().map(str::to_string).collect()
+}
+
+const B1656: &str = "> b1656.cmd echo @echo [%%0] [%%1] [%%*]\n";
+
+#[test]
+fn a_programs_word_ends_at_a_slash() {
+    // #1656, slash-word-program: `cmd/c x` starts `cmd /c x`; a word
+    // starting with a drive is not cut (`%ComSpec%/c`: cmd.exe is no
+    // folder). Left out: the four `C:/...` lines, whose cmd.exe (started
+    // whole) finds `/c` in `/cmd.exe` of its own command line.
+    let mut host = MemoryHost::new();
+    let printed = batch_in_run(
+        &mut host,
+        &format!(
+            "{B1656}cmd/c echo [%%cmdcmdline%%]\ncmd.exe/c echo [%%cmdcmdline%%]\n\"cmd\"/c echo [%%cmdcmdline%%]\n\"cmd.exe\"/c echo [%%cmdcmdline%%]\n%ComSpec%/c echo [%%cmdcmdline%%]\n\"%ComSpec%\"/c echo [%%cmdcmdline%%]\nC:\\Windows\\system32\\cmd/c echo [%%cmdcmdline%%]\ncmd/c/d echo [%%cmdcmdline%%]"
+        ),
+    );
+    let expected: Vec<String> = windows("slash-word-program")
+        .into_iter()
+        .filter(|l| *l != "The syntax of the command is incorrect.")
+        .map(|l| l.replace("C:\\Windows\\system32\\cmd.exe", CMD_EXE))
+        .collect();
+    assert_eq!(printed, expected);
+}
+
+#[test]
+fn a_builtins_word_ends_at_a_slash() {
+    // #1656, slash-word-builtin: `echo/` prints its rest (`echo/on` too),
+    // `dir/b`, `cd/d`, `set/a` (nothing printed in a batch file).
+    let mut host = MemoryHost::new();
+    host.mkdir("C:\\Windows");
+    let printed = batch_in_run(
+        &mut host,
+        &format!(
+            "{B1656}echo/\necho/x\necho/ x\necho//x\necho/on\necho.\ndir/b b1656.cmd\ndir/b/a-d b1656.cmd\ncd/d C:\\Windows\ncd\ncd/d \"%~dp0work1621\"\ncd\nset/a 1+2\necho.\nrem/ nothing"
+        ),
+    );
+    assert_eq!(printed, windows("slash-word-builtin"));
+}
+
+#[test]
+fn a_batch_files_and_a_paths_word_end_at_a_slash() {
+    // #1656, slash-word-call and slash-word-path: `call b1656/x y` gives
+    // %0 `b1656` and %1 `/x`; `x1656\p1656/c` starts `x1656\p1656 /c`;
+    // `x1656/p1656.exe` is `x1656`; a quoted word is cut after its quote
+    // only. (The `el=` lines, cmd /c's exit codes, are left out.)
+    let mut host = MemoryHost::new();
+    host.install_cmd("D:\\run\\work1621\\x1656\\p1656.exe");
+    host.env.retain(|(name, _)| !name.eq_ignore_ascii_case("ComSpec"));
+    host.env.push(("ComSpec".into(), CMD_EXE.into()));
+    let lines = [
+        "call b1656/x y",
+        "call b1656.cmd/x y",
+        "call \"b1656\"/x y",
+        "call .\\b1656/x",
+        "call ..\\work1621\\b1656/x",
+        "call b1656 /x y",
+        "nofound1656/x",
+        "sub1656\\nofound/x",
+        "findstr/b @echo b1656.cmd",
+        ".\\b1656/x y",
+        "x1656\\p1656/c echo [%%^cmdcmdline%%]",
+        "x1656\\p1656.exe/c echo [%%^cmdcmdline%%]",
+        ".\\x1656\\p1656 /c echo [%%^cmdcmdline%%]",
+        "x1656/p1656.exe /c echo [%%^cmdcmdline%%]",
+        "\"x1656\\p1656.exe\"/c echo [%%^cmdcmdline%%]",
+        "\"x1656/p1656.exe\" /c echo [%%^cmdcmdline%%]",
+        "\"x1656\\p1656/c\" echo [%%^cmdcmdline%%]",
+        "call %ComSpec%/c echo [%%^cmdcmdline%%]",
+        "call x1656\\p1656/c echo [%%^cmdcmdline%%]",
+        "%ComSpec%/c echo x",
+        "p1656/c echo [%%^cmdcmdline%%]",
+        "x1656\\nofound1656/x",
+    ];
+    let mut text = String::from(B1656);
+    for line in lines {
+        text.push_str(&format!("cmd /d /c \"{line}\" & call echo el=%%^errorlevel%%\n"));
+    }
+    text.push_str("set \"PATH=%PATH%;%CD%\\x1656\"\ncmd /d /c \"p1656/c echo [%%^cmdcmdline%%]\" & call echo el=%%^errorlevel%%");
+    let printed = batch_in_run(&mut host, &text);
+    let printed: Vec<&str> = printed.iter().map(String::as_str).filter(|l| !l.starts_with("el=")).collect();
+    let expected: Vec<&str> =
+        windows("slash-word-call").into_iter().chain(windows("slash-word-path")).filter(|l| !l.starts_with("el=")).collect();
+    assert_eq!(printed, expected);
 }
