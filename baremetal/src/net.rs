@@ -668,8 +668,12 @@ impl Net {
                 pending.push_back((LocalStream { incoming: b.clone(), outgoing: a.clone(), local: to, peer: local }, local));
                 return Ok(stack.add(Entry::Local(LocalStream { incoming: a, outgoing: b, local, peer: to })));
             }
+            // No address yet (DHCP still asking): unreachable at once, as
+            // with none on Windows. A blocking connect waits for one in
+            // WinSock, without the process's lock (#1706); this ran with
+            // it held, and slept up to 10 s here.
             if stack.address.is_none() {
-                return Err(NetError::WouldBlock);
+                return Err(NetError::Unreachable);
             }
             let mut socket = tcp::Socket::new(
                 tcp::SocketBuffer::new(alloc::vec![0; TCP_RECEIVE]),
@@ -680,20 +684,6 @@ impl Net {
             socket.connect(stack.iface.context(), endpoint(to)?, port).map_err(|_| NetError::Unreachable)?;
             let handle = stack.sockets.add(socket);
             Ok(stack.add(Entry::Tcp { handle, peer: to }))
-        })
-        .or_else(|e| {
-            // No address yet: wait for DHCP a little.
-            if e == NetError::WouldBlock {
-                let deadline = apic::now_us() + 10_000_000;
-                while apic::now_us() < deadline {
-                    sched::sleep_us(5000);
-                    if STACK.lock().as_ref().is_some_and(|s| s.address.is_some()) {
-                        return self.connect_port(to, from_port);
-                    }
-                }
-                return Err(NetError::Unreachable);
-            }
-            Err(e)
         })
     }
 }

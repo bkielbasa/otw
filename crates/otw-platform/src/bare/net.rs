@@ -26,7 +26,7 @@ fn error(e: NetError) -> Error {
         NetError::Reset => ErrorKind::ConnectionReset,
         NetError::NotConnected => ErrorKind::NotConnected,
         NetError::TimedOut => ErrorKind::TimedOut,
-        NetError::Unreachable => ErrorKind::NotConnected,
+        NetError::Unreachable => ErrorKind::NetworkUnreachable,
         NetError::AddrInUse => ErrorKind::AddrInUse,
         NetError::NotFound => ErrorKind::NotFound,
         NetError::Invalid => ErrorKind::InvalidInput,

@@ -196,7 +196,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             // DNS over HTTPS required and not reached (#526): measured,
             // DNS_ERROR_RCODE_SERVER_FAILURE.
-            let Ok(addresses) = crate::win32::winsock::lookup_host(query.trim_end_matches('.')) else {
+            // (Asked of the name servers without the process's lock, as
+            // getaddrinfo is: it held it for the whole lookup, #1706.)
+            let host = query.trim_end_matches('.').to_string();
+            let Ok(addresses) = crate::win32::slow::blocking(ctx, move || crate::win32::winsock::lookup_host(&host)) else {
                 return Some(DNS_ERROR_RCODE_SERVER_FAILURE);
             };
             if addresses.is_empty() {
@@ -580,6 +583,17 @@ mod tests {
             ..CardStatus::default()
         };
         netcfg::set_test_cards(Some(vec![card]));
+    }
+
+    /// DnsQuery asks the name servers without the process's lock (#1706).
+    #[test]
+    fn a_dns_query_is_asked_without_the_lock() {
+        let (ctx, mut memory) = x64();
+        let _ = memory.write_bytes(0x100, b"192.0.2.7\0");
+        let (_hold, _scope) = crate::win32::slow::testing::enter(&ctx, "DnsQuery_A");
+        assert_eq!(call(&ctx, &mut memory, "DnsQuery_A", &[0x100, 1, 0, 0, 0x200, 0]), 0);
+        assert_eq!(crate::win32::slow::take_released(), [true]);
+        assert_ne!(memory.read_u64(0x200), Some(0), "a record");
     }
 
     fn listeners(ctx: &ApiContext) -> Vec<watch::Listener> {

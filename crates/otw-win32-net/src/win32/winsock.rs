@@ -765,7 +765,10 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
         return Some(waiting_call(ctx, memory, name, args, count));
     }
     if name == "connect" {
-        let outcome = dispatch_once(ctx, memory, name, args, count)?;
+        // (Before the machine has an address: waited for without the
+        // process's lock, #1706.)
+        let machine = address_wait::Running::new();
+        let outcome = address_wait::connect(ctx, memory, args[0], count, &machine, |ctx, memory| dispatch_once(ctx, memory, name, args, count))?;
         return Some(connect_waiting(ctx, memory, args, count, outcome));
     }
     let outcome = dispatch_once(ctx, memory, name, args, count);
@@ -2278,6 +2281,7 @@ mod stream_end; // (#1649)
 mod loopback; // (#1645)
 mod binds; // (#1575)
 pub(crate) mod unreachable; // (#1546)
+mod address_wait; // (#1706)
 use self::share::Host;
 pub(crate) mod ex;
 
