@@ -11,7 +11,8 @@
 //! (`EFI\OTW\KERNEL.SYM`, or an update's `STAGED.SYM`/`PREVIOUS.SYM`).
 //! When it stops ([`stop`]): the other CPUs are halted, the report
 //! written into those sectors with the disk driver alone (no file system,
-//! no lock waited for), and drawn.
+//! no lock waited for; a USB disk's controller driven by the stopping CPU
+//! when its task is between rounds, #1188), and drawn.
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -46,8 +47,8 @@ static SYMBOLS: SpinLock<Option<Symbols>> = SpinLock::new(None);
 static ESP_PARTITION: SpinLock<Option<(Arc<dyn Disk>, u64)>> = SpinLock::new(None);
 /// Where the report goes: the disk, and the sectors of `CRASH.BIN`.
 static PLACE: SpinLock<Option<(Arc<dyn Disk>, Vec<u64>)>> = SpinLock::new(None);
-/// The boot partition is on a USB disk, which cannot be written once the
-/// kernel has stopped: the crash screen says so.
+/// The boot partition is on a USB disk whose controller the stopping CPU
+/// cannot drive (`Disk::writes_when_stopped`): the crash screen says so.
 static ON_USB: AtomicBool = AtomicBool::new(false);
 /// The CPU that is stopping the kernel (+1; 0: none yet).
 static STOPPING: AtomicUsize = AtomicUsize::new(0);
@@ -121,9 +122,8 @@ pub fn after_disks() -> bool {
     }
     let Some((disk, first_lba)) = ESP_PARTITION.lock().clone() else { return found };
     if !disk.writes_when_stopped() {
-        // A USB disk is reached through its controller's task and the
-        // scheduler; neither runs once the kernel has stopped (#1180).
-        log!("OTW kernel: started from a USB disk: a crash report is shown and logged, but cannot be saved to it");
+        // A USB disk whose controller the stopping CPU cannot drive (#1180).
+        log!("OTW kernel: started from {}: a crash report is shown and logged, but cannot be saved to it", disk.name());
         ON_USB.store(true, Ordering::SeqCst);
         return found;
     }
@@ -261,23 +261,25 @@ pub fn stop(reason: &str, at: Where, last_line: &str) -> bool {
     }
     let saved = save(&text);
     let footer = vec![
-        String::from(if saved {
-            "This report was saved on the boot partition (EFI\\OTW\\CRASH.TXT): OTW shows it at the next start."
-        } else if ON_USB.load(Ordering::SeqCst) {
-            "This report was not saved: OTW runs from a USB disk, which it cannot write to once it has stopped. It is in the log (serial port) only."
-        } else {
-            "This report could not be saved: it is in the log (serial port) only."
-        }),
+        match saved {
+            Ok(disk) => alloc::format!("This report was saved on the boot partition of {disk} (EFI\\OTW\\CRASH.TXT): OTW shows it at the next start."),
+            Err(_) if ON_USB.load(Ordering::SeqCst) => {
+                String::from("This report was not saved: OTW runs from a USB disk its controller cannot write to once it has stopped. It is in the log (serial port) only.")
+            }
+            Err(why) => alloc::format!("This report could not be saved ({why}): it is in the log (serial port) only."),
+        },
         String::from(last_line),
     ];
     draw(&report, &footer, &short);
     true
 }
 
-/// Write the report into CRASH.BIN's sectors, with the disk driver alone.
-fn save(text: &str) -> bool {
-    let Some(place) = PLACE.try_lock() else { return false };
-    let Some((disk, sectors)) = place.as_ref() else { return false };
+/// Write the report into CRASH.BIN's sectors, with the disk driver alone
+/// (a USB disk's: its controller driven by this CPU, #1188). The disk's
+/// name, or why not.
+fn save(text: &str) -> Result<String, &'static str> {
+    let Some(place) = PLACE.try_lock() else { return Err("its place is in use") };
+    let Some((disk, sectors)) = place.as_ref() else { return Err("no place for it") };
     // SAFETY: only the CPU stopping the kernel gets here, once.
     let file = unsafe { &mut *core::ptr::addr_of_mut!(FILE) };
     let used = saved::encode(text, saved::NEW, file);
@@ -286,13 +288,15 @@ fn save(text: &str) -> bool {
     let mut done = 0;
     for (first, count) in saved::runs(&sectors[..needed]) {
         let bytes = count * size;
-        if disk.write_stopped(first, &file[done..done + bytes]).is_err() {
-            log!("OTW kernel: the crash report could not be written to the disk");
-            return false;
+        if let Err(why) = disk.write_stopped(first, &file[done..done + bytes]) {
+            log!("OTW kernel: the crash report could not be written to {}: {why}", disk.name());
+            return Err(why);
         }
         done += bytes;
     }
-    disk.flush_stopped().is_ok()
+    disk.flush_stopped()?;
+    log!("OTW kernel: the crash report was written to {}", disk.name());
+    Ok(disk.name())
 }
 
 fn draw(report: &Report, footer: &[String], short: &str) {

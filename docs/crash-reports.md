@@ -34,11 +34,19 @@ The other CPUs halt at their next interrupt.
   The next start copies the report to `EFI\OTW\CRASH.TXT` and to
   `C:\OTW\CRASH.TXT`, marks it shown, and asks on the desktop whether to
   open it (Notepad). Format: `otw_vm::kernel::crash::saved`.
-  Not when OTW was started from a USB disk (#1180): that disk is reached
-  through its controller's task and the scheduler, and neither runs once
-  the kernel has stopped. The start's log says so, and the crash screen's
-  footer says the report was not saved and why; it is on the screen (and
-  its QR code) and in the serial log.
+  A USB boot disk (#1188) is written the same way: its xHCI controller is
+  normally driven by its own task, one round at a time with the
+  controller's lock held; the stopping CPU takes that lock if it comes
+  free (the task between rounds: no transfer of its under way, the
+  device waiting for a command) and drives the controller itself, with
+  interrupts off: commands of a page at most (the pipes' own buffers, no
+  allocation), waits spun, events for other devices dropped, each
+  transfer given up after 3 seconds. Not saved when the lock does not
+  come free (the controller's task was in the middle of a round: its CPU
+  halted, or the stop came in that task) or the disk was unplugged; the
+  footer then says why. The footer names the disk the report went to.
+  The crash screen comes after the write, so a USB disk that does not
+  answer delays it by up to some seconds.
 - **Reading it from an image:** `otw-disk cat IMAGE OTW EFI/OTW/CRASH.TXT`.
 - **To report it (#485).** The crash screen shows a QR code in its top
   right corner (black on a white square, 3 pixels a module at 1024x768,

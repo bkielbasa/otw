@@ -103,6 +103,14 @@ pub fn start(devices: &[pci::Device]) -> usize {
     started
 }
 
+/// Once the kernel has stopped: `work` with requests to the device at
+/// `place`, its controller driven by the stopping CPU (#1188). Refused
+/// when the controller's task is in the middle of a round (it may have a
+/// transfer under way; its CPU halted or it is the one stopping).
+pub fn stopped(place: class::DevicePlace, work: impl FnOnce(&mut dyn class::Control) -> Result<(), &'static str>) -> Result<(), &'static str> {
+    xhci::stopped(place, work)
+}
+
 /// Hand what devices reported to the desktop.
 pub fn push(events: &mut Vec<InputEvent>) {
     if events.is_empty() {

@@ -38,6 +38,15 @@ pub enum InputEvent {
     Absolute { x: u16, y: u16, wheel: i32, pan: i32, buttons: u8 },
 }
 
+/// Where a device is, for the host controller driver to reach it again
+/// when the kernel stops (a crash report written to a USB disk, #1188):
+/// its controller (in the order they started) and slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DevicePlace {
+    pub controller: u8,
+    pub slot: u8,
+}
+
 /// Control requests to the device (its endpoint 0).
 pub trait Control {
     /// A request with data from the device; how many bytes came.
@@ -68,6 +77,12 @@ pub trait Control {
     /// side (CLEAR_FEATURE ENDPOINT_HALT).
     fn clear_halt(&mut self, _endpoint: u8) -> Result<(), UsbError> {
         Err(UsbError::Unsupported)
+    }
+
+    /// Where the device is (None: a controller that cannot reach it once
+    /// the kernel has stopped).
+    fn place(&self) -> Option<DevicePlace> {
+        None
     }
 
     // For hubs (the others leave these be).

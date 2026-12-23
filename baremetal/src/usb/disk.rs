@@ -1,7 +1,9 @@
 //! USB mass storage units as disks of the kernel's (`crate::disk::Disk`),
 //! like NVMe and SATA ones. A unit's commands (`storage`) run in its
 //! controller's task, the only one that talks to the device; a read or a
-//! write from any other task is queued for it and waited for.
+//! write from any other task is queued for it and waited for. When the
+//! kernel stops, the stopping CPU drives the controller itself to save
+//! the crash report (`super::stopped`, #1188).
 //!
 //! A unit ready at the kernel's start is offered as the system disk
 //! (`take_found`): OTW started from a USB stick finds its boot partition
@@ -16,7 +18,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use super::class::{Control, Function, InputEvent, UsbError};
+use super::class::{Control, DevicePlace, Function, InputEvent, UsbError};
 use super::descriptor::{DeviceDescriptor, Endpoint, Interface};
 use super::storage::{self, Ready, Unit};
 use crate::disk::Disk;
@@ -71,6 +73,9 @@ pub struct UsbDisk {
     sector_size: usize,
     sectors: u64,
     shared: Arc<Shared>,
+    /// Where the device is and what its writes need, for the kernel's
+    /// stop (#1188); None: its controller cannot reach it then.
+    stop: Option<(DevicePlace, storage::Target)>,
 }
 
 impl UsbDisk {
@@ -131,18 +136,23 @@ impl Disk for UsbDisk {
         self.run(Work::Flush).map(|_| ())
     }
 
-    /// Not when the kernel stops: a USB disk is reached through its
-    /// controller's task and the scheduler, and neither runs then.
-    fn write_stopped(&self, _lba: u64, _data: &[u8]) -> Result<(), &'static str> {
-        Err("a USB disk cannot be written when the kernel stops")
+    /// When the kernel stops: its controller driven by the stopping CPU,
+    /// if the controller's task is between rounds (#1188).
+    fn write_stopped(&self, lba: u64, data: &[u8]) -> Result<(), &'static str> {
+        let (place, target) = self.stop.ok_or("a USB disk its controller cannot reach when the kernel stops")?;
+        if data.len() % self.sector_size != 0 {
+            return Err("a write of part of a sector");
+        }
+        super::stopped(place, |control| storage::write_stopped(&target, control, lba, data).map_err(|e| e.text()))
     }
 
     fn flush_stopped(&self) -> Result<(), &'static str> {
-        Err("a USB disk cannot be written when the kernel stops")
+        let (place, target) = self.stop.ok_or("a USB disk its controller cannot reach when the kernel stops")?;
+        super::stopped(place, |control| storage::flush_stopped(&target, control).map_err(|e| e.text()))
     }
 
     fn writes_when_stopped(&self) -> bool {
-        false
+        self.stop.is_some()
     }
 }
 
@@ -206,7 +216,8 @@ impl Stick {
         let State::Starting { deadline, .. } = self.state else { return };
         match self.unit.make_ready(control) {
             Ok(Ready::Yes) => {
-                let disk: Arc<dyn Disk> = Arc::new(UsbDisk { name: self.label(), sector_size: self.unit.block_size, sectors: self.unit.blocks, shared: self.shared.clone() });
+                let stop = control.place().map(|place| (place, self.unit.target()));
+                let disk: Arc<dyn Disk> = Arc::new(UsbDisk { name: self.label(), sector_size: self.unit.block_size, sectors: self.unit.blocks, shared: self.shared.clone(), stop });
                 log!(
                     "OTW kernel: USB: {}: {} MiB in sectors of {} bytes{}",
                     disk.name(),

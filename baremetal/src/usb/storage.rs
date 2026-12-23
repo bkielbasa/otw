@@ -188,6 +188,44 @@ pub enum Ready {
     NotYet,
 }
 
+/// The most one command moves when the kernel has stopped: what the
+/// controller driver's page-sized buffer takes, so nothing is allocated
+/// then (every sector size driven divides it).
+pub const STOPPED_TRANSFER: usize = 4096;
+
+/// What a unit's writes need when the kernel has stopped (#1188): its
+/// interface, endpoints and size, kept with the disk, for a unit of its
+/// own made then (no allocation; the driver's unit is in its controller's
+/// task, out of reach).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub interface: u8,
+    pub bulk_in: Endpoint,
+    pub bulk_out: Endpoint,
+    pub block_size: usize,
+    pub blocks: u64,
+}
+
+/// Write `data` (whole sectors) from sector `lba` once the kernel has
+/// stopped, in commands of at most `STOPPED_TRANSFER` bytes: the command
+/// block, the data, the status, with the transport's recovery as at any
+/// time. The device waits for a command block: the controller's task
+/// finished its last command before the kernel stopped (its lock was
+/// free).
+pub fn write_stopped(target: &Target, control: &mut dyn Control, lba: u64, data: &[u8]) -> Result<(), Error> {
+    let mut unit = Unit::stopped(target);
+    let per_chunk = (STOPPED_TRANSFER / target.block_size.max(1)) as u64;
+    for (i, chunk) in data.chunks(STOPPED_TRANSFER).enumerate() {
+        unit.write(control, lba + i as u64 * per_chunk, chunk)?;
+    }
+    Ok(())
+}
+
+/// `flush` once the kernel has stopped.
+pub fn flush_stopped(target: &Target, control: &mut dyn Control) -> Result<(), Error> {
+    Unit::stopped(target).flush(control)
+}
+
 /// A mass storage interface's first logical unit.
 pub struct Unit {
     interface: u8,
@@ -226,6 +264,30 @@ impl Unit {
             blocks: 0,
             recoveries: 0,
         })
+    }
+
+    /// A unit for `target`, ready (identified and sized before), made
+    /// without allocating.
+    fn stopped(target: &Target) -> Self {
+        Self {
+            interface: target.interface,
+            bulk_in: target.bulk_in,
+            bulk_out: target.bulk_out,
+            // (Any tag: the device gives it back.)
+            tag: 0x5354_4F50,
+            units: 1,
+            vendor: String::new(),
+            product: String::new(),
+            removable: false,
+            block_size: target.block_size,
+            blocks: target.blocks,
+            recoveries: 0,
+        }
+    }
+
+    /// What its writes need once the kernel has stopped.
+    pub fn target(&self) -> Target {
+        Target { interface: self.interface, bulk_in: self.bulk_in, bulk_out: self.bulk_out, block_size: self.block_size, blocks: self.blocks }
     }
 
     pub fn endpoints(&self) -> [Endpoint; 2] {
@@ -1234,6 +1296,59 @@ mod tests {
         stick.commands.clear();
         assert_eq!(unit.flush(&mut stick), Ok(()));
         assert_eq!(opcodes(&stick), [SYNCHRONIZE_CACHE_10, REQUEST_SENSE], "refused once, not repeated");
+    }
+
+    #[test]
+    fn a_stopped_write_is_page_sized_commands_each_with_its_data_and_status() {
+        let (unit, mut stick) = ready(64);
+        let target = unit.target();
+        assert_eq!((target.block_size, target.blocks, target.interface), (BLOCK, 64, 3));
+        let data: Vec<u8> = (0..20 * BLOCK).map(|i| (i % 251) as u8).collect();
+        write_stopped(&target, &mut stick, 10, &data).unwrap();
+        // 20 sectors: 8, 8 and 4, one after the other.
+        let writes: Vec<(u32, u16)> = stick.commands.iter().map(|c| (u32::from_be_bytes(c[2..6].try_into().unwrap()), u16::from_be_bytes([c[7], c[8]]))).collect();
+        assert_eq!(opcodes(&stick), [WRITE_10; 3]);
+        assert_eq!(writes, [(10, 8), (18, 8), (26, 4)]);
+        assert_eq!(stick.disk[10 * BLOCK..30 * BLOCK], data[..]);
+        flush_stopped(&target, &mut stick).unwrap();
+        assert_eq!(stick.flushes, 1);
+    }
+
+    #[test]
+    fn a_stopped_write_recovers_from_a_stall_as_any_other() {
+        let (unit, mut stick) = ready(64);
+        stick.stall_command = 1;
+        write_stopped(&unit.target(), &mut stick, 0, &[0x5A; BLOCK]).unwrap();
+        assert_eq!((stick.resets, &stick.cleared[..]), (1, &[IN, OUT][..]));
+        assert!(stick.disk[..BLOCK].iter().all(|&b| b == 0x5A));
+        // A stick gone fails it at once.
+        stick.gone = true;
+        assert_eq!(write_stopped(&unit.target(), &mut stick, 0, &[0; BLOCK]), Err(Error::Gone));
+    }
+
+    #[test]
+    fn a_crash_report_written_when_stopped_reads_back_from_its_file_sectors() {
+        use otw_vm::kernel::crash::saved;
+        let (unit, mut stick) = ready(512);
+        // CRASH.BIN's sectors, in two runs (the file in two extents).
+        let sectors: Vec<u64> = (300..400).chain(100..228).collect();
+        assert!(sectors.len() * BLOCK >= saved::SIZE);
+        // Long enough to need both.
+        let text = "Reason: forced by OTW_TEST_PANIC\nCPU 0\n".repeat(1500);
+        let mut file = vec![0u8; saved::SIZE];
+        let used = saved::encode(&text, saved::NEW, &mut file);
+        // As the kernel's stop does: the runs of the sectors needed.
+        let needed = used.div_ceil(BLOCK);
+        assert!(needed > 100, "the report reaches the file's second piece");
+        let mut done = 0;
+        for (first, count) in saved::runs(&sectors[..needed]) {
+            write_stopped(&unit.target(), &mut stick, first, &file[done..done + count * BLOCK]).unwrap();
+            done += count * BLOCK;
+        }
+        // The file as the next start reads it.
+        let read: Vec<u8> = sectors.iter().flat_map(|&s| stick.sectors(s, 1)).collect();
+        let report = saved::decode(&read).expect("a report");
+        assert_eq!((report.state, report.text.as_str()), (saved::NEW, text.as_str()));
     }
 
     #[test]

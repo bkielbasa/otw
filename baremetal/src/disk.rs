@@ -41,8 +41,9 @@ pub trait Disk: Send + Sync {
     fn flush_stopped(&self) -> Result<(), &'static str> {
         Ok(())
     }
-    /// Whether `write_stopped` can work at all on this kind of disk (not
-    /// on a USB one: the crash report says so at the start, #1180).
+    /// Whether `write_stopped` can work at all on this disk (not on a USB
+    /// one whose controller the stopping CPU cannot reach: the crash
+    /// report says so at the start, #1180, #1188).
     fn writes_when_stopped(&self) -> bool {
         true
     }

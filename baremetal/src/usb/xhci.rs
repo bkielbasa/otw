@@ -15,11 +15,13 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
+use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
-use super::class::{Control, Function, InputEvent, UsbError};
+use super::class::{Control, DevicePlace, Function, InputEvent, UsbError};
 use super::context::{self, EndpointContext};
 use super::descriptor::{self, Configuration, DeviceDescriptor, Endpoint, Setup};
 use super::trb::{self, Event, EventRing, ProducerRing, Trb, TrbMemory};
+use crate::sync::SpinLock;
 use crate::{apic, arch, log, pci, sched};
 
 fn read32(address: u64) -> u32 {
@@ -251,6 +253,8 @@ pub struct Xhci {
     /// Reports for devices whose functions were busy: (slot, dci, data).
     deferred: Vec<(u8, u8, Vec<u8>)>,
     input: Vec<InputEvent>,
+    /// Where the kernel's stop finds it (`CONTROLLERS`), once it runs.
+    index: Option<u8>,
 }
 
 // Operational registers.
@@ -271,6 +275,17 @@ const ERDP: u64 = 0x38;
 /// The event handler busy bit of ERDP (cleared by writing one).
 const ERDP_BUSY: u64 = 1 << 3;
 
+/// Whether the kernel has stopped: the CPU stopping it drives the
+/// controller (`stopped`), spinning where it would sleep, and events
+/// nobody waits for are dropped (nothing allocated, no task woken).
+fn kernel_stopped() -> bool {
+    crate::crash::STOPPED.load(Ordering::SeqCst)
+}
+
+/// The longest one transfer is waited for once the kernel has stopped
+/// (the crash screen waits for the report's write).
+const STOPPED_TIMEOUT_US: u64 = 3_000_000;
+
 /// Wait (up to `timeout_us`) for `done`: spinning briefly, then a
 /// millisecond at a time.
 fn wait_until(timeout_us: u64, mut done: impl FnMut() -> bool) -> bool {
@@ -283,12 +298,38 @@ fn wait_until(timeout_us: u64, mut done: impl FnMut() -> bool) -> bool {
         if waited > timeout_us {
             return false;
         }
-        if waited < 200 {
+        if waited < 200 || kernel_stopped() {
             core::hint::spin_loop();
         } else {
             sched::sleep_us(1000);
         }
     }
+}
+
+/// The most controllers the kernel's stop can reach.
+const STOP_CONTROLLERS: usize = 8;
+/// Each controller's state, once its task runs it (`Xhci::run`): the task
+/// holds the lock for each round, the CPU stopping the kernel takes it
+/// between rounds (`stopped`).
+static CONTROLLERS: [AtomicPtr<SpinLock<Xhci>>; STOP_CONTROLLERS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; STOP_CONTROLLERS];
+static CONTROLLERS_STARTED: AtomicUsize = AtomicUsize::new(0);
+
+/// Once the kernel has stopped: `work` with requests to the device at
+/// `place`, on the CPU stopping it (#1188). Only when the controller's
+/// task is between rounds: then no transfer of its is under way, its
+/// rings and the device's transport are where a new command starts.
+pub fn stopped(place: DevicePlace, work: impl FnOnce(&mut dyn Control) -> Result<(), &'static str>) -> Result<(), &'static str> {
+    let pointer = CONTROLLERS.get(place.controller as usize).map_or(core::ptr::null_mut(), |c| c.load(Ordering::SeqCst));
+    if pointer.is_null() {
+        return Err("the USB controller is not reachable");
+    }
+    // SAFETY: leaked in `run`, never freed.
+    let controller = unsafe { &*pointer };
+    let mut guard = controller.lock_within(crate::disk::STOP_SPINS).ok_or("the USB controller was busy when OTW stopped")?;
+    if guard.device(place.slot).is_none() {
+        return Err("the USB disk was unplugged");
+    }
+    work(&mut Requests { controller: &mut guard, slot: place.slot })
 }
 
 impl Xhci {
@@ -414,6 +455,7 @@ impl Xhci {
             pending_children: VecDeque::new(),
             deferred: Vec::new(),
             input: Vec::new(),
+            index: None,
         };
         // The command ring works.
         if let Err(error) = controller.command(Trb::no_op_command()) {
@@ -450,38 +492,61 @@ impl Xhci {
         Some(controller)
     }
 
-    /// Drive the controller from now on.
+    /// Drive the controller from now on, a round at a time with its lock
+    /// held (where the kernel's stop finds it: `stopped`).
     pub fn run(mut self) -> ! {
+        let index = CONTROLLERS_STARTED.fetch_add(1, Ordering::SeqCst);
+        self.index = (index < STOP_CONTROLLERS).then_some(index as u8);
+        let me: &'static SpinLock<Xhci> = Box::leak(Box::new(SpinLock::uncounted(self)));
+        if let Some(slot) = CONTROLLERS.get(index) {
+            slot.store(me as *const SpinLock<Xhci> as *mut SpinLock<Xhci>, Ordering::SeqCst);
+        }
         loop {
             let seen = super::work_seen();
-            while let Some(event) = self.next_event() {
-                self.dispatch(event);
-            }
-            while let Some(port) = self.pending_ports.pop_front() {
-                self.port_changed(port);
-            }
-            while let Some((hub, port, speed)) = self.pending_children.pop_front() {
-                match speed {
-                    Some(speed) => self.attach_child(hub, port, speed),
-                    None => {
-                        let child = self.device(hub).and_then(|d| d.children.iter().find(|(p, _)| *p == port)).map(|&(_, slot)| slot);
-                        if let Some(child) = child {
-                            self.detach_slot(child);
-                        }
+            {
+                let mut controller = me.lock();
+                if kernel_stopped() {
+                    // The stopping CPU drives it (or did): left alone.
+                    drop(controller);
+                    loop {
+                        sched::sleep_us(1_000_000);
                     }
                 }
+                controller.round();
             }
-            self.recover_halted();
-            for slot in 1..=self.max_slots {
-                if self.devices[slot as usize].is_some() {
-                    self.tick(slot);
-                }
-            }
-            self.deliver_deferred();
-            super::push(&mut self.input);
             // A millisecond, or until a disk has work (a read waits).
             super::wait_for_work(seen, 1000);
         }
+    }
+
+    /// Events, ports, hubs' ports, halted endpoints, the functions' timed
+    /// work and what is waiting for them.
+    fn round(&mut self) {
+        while let Some(event) = self.next_event() {
+            self.dispatch(event);
+        }
+        while let Some(port) = self.pending_ports.pop_front() {
+            self.port_changed(port);
+        }
+        while let Some((hub, port, speed)) = self.pending_children.pop_front() {
+            match speed {
+                Some(speed) => self.attach_child(hub, port, speed),
+                None => {
+                    let child = self.device(hub).and_then(|d| d.children.iter().find(|(p, _)| *p == port)).map(|&(_, slot)| slot);
+                    if let Some(child) = child {
+                        self.detach_slot(child);
+                    }
+                }
+            }
+        }
+        self.recover_halted();
+        for slot in 1..=self.max_slots {
+            if self.devices[slot as usize].is_some() {
+                self.tick(slot);
+            }
+        }
+        self.deliver_deferred();
+        super::push(&mut self.input);
     }
 
     fn portsc_address(&self, port: u8) -> u64 {
@@ -510,8 +575,11 @@ impl Xhci {
         Some(Event::decode(&trb))
     }
 
-    /// An event nobody waits for.
+    /// An event nobody waits for (dropped once the kernel has stopped).
     fn dispatch(&mut self, event: Event) {
+        if kernel_stopped() {
+            return;
+        }
         match event {
             Event::Port { port } => {
                 if !self.pending_ports.contains(&port) {
@@ -1105,6 +1173,8 @@ impl Xhci {
         // milliseconds: looked for more often than a millisecond apart at
         // first (other tasks run meanwhile, if any wait).
         let start = apic::now_us();
+        let stopped = kernel_stopped();
+        let timeout_us = if stopped { timeout_us.min(STOPPED_TIMEOUT_US) } else { timeout_us };
         loop {
             while let Some(event) = self.next_event() {
                 match event {
@@ -1118,7 +1188,7 @@ impl Xhci {
             if result.is_some() || waited > timeout_us {
                 break;
             }
-            if waited < 100 {
+            if waited < 100 || stopped {
                 core::hint::spin_loop();
             } else if waited < 5_000 {
                 sched::yield_now();
@@ -1202,7 +1272,15 @@ impl Control for Requests<'_> {
     }
 
     fn sleep_ms(&mut self, ms: u32) {
-        sched::sleep_us(ms as u64 * 1000);
+        if kernel_stopped() {
+            apic::delay_us(ms as u64 * 1000);
+        } else {
+            sched::sleep_us(ms as u64 * 1000);
+        }
+    }
+
+    fn place(&self) -> Option<DevicePlace> {
+        self.controller.index.map(|controller| DevicePlace { controller, slot: self.slot })
     }
 
     fn speed(&self) -> u8 {
