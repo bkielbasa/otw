@@ -70,8 +70,9 @@ pub struct State {
     pub ip_changes: HashMap<u32, (u64, u64)>,
     /// CoInitializeSecurity was called.
     pub com_security: bool,
-    /// Each thread's COM error object (SetErrorInfo).
-    pub error_info: HashMap<u32, u32>,
+    /// Each thread's COM error object (SetErrorInfo): the program's own
+    /// object, its whole address (a 64-bit one may be above 4 GiB).
+    pub error_info: HashMap<u32, u64>,
     /// Open certificate stores.
     pub stores: HashSet<u32>,
     /// AddDllDirectory's cookies handed out.
