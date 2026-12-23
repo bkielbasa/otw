@@ -45,7 +45,8 @@ fn joined(name: &str) -> &'static [usize] {
         | "EventEnabled" | "EventProviderEnabled" => &[0],
         // The view's offset in the section (a ULONG64).
         "MapViewOfFileNuma2" | "MapViewOfFile2" => &[2],
-        _ => &[],
+        // DBGHELP's addresses (DWORD64), #1613.
+        _ => crate::win32::dbghelp::joined(name),
     }
 }
 

@@ -65,6 +65,7 @@ pub mod fileattr;
 pub mod crt;
 pub mod cursor;
 pub mod cxx;
+mod dbghelp;
 pub mod gdi;
 pub mod gdipath;
 pub mod gdipen;

@@ -1,0 +1,83 @@
+arch x86
+self isdebugger=0 remote=1,0 port=00000000,0 object=c0000353,untouched flags=00000000,1 peb=0
+CheckRemoteDebuggerPresent(NULL) -> 0 err=87 out=7
+CheckRemoteDebuggerPresent(out NULL) -> 0 err=87
+CheckRemoteDebuggerPresent(bad) -> 0 err=6 out=7
+NtQueryInformationProcess(7, 4 bytes) -> 00000000 len=4
+NtQueryInformationProcess(31, 8 bytes) -> c0000004 len=119
+NtQueryInformationProcess(30, 4 bytes) -> c0000353 len=4
+WaitForDebugEvent(0) not a debugger -> 0 err=6
+WaitForDebugEventEx(0) not a debugger -> 0 err=6
+ContinueDebugEvent not a debugger -> 0 err=6
+DebugSetProcessKillOnExit not a debugger -> 0 err=6
+DebugActiveProcessStop(self) -> 0 err=5
+DebugActiveProcess(self) -> 0 err=5
+DebugActiveProcess(0) -> 0 err=87
+DebugActiveProcess(none) -> 0 err=87
+DebugBreakProcess(bad) -> 0 err=6
+WaitForDebugEvent(0) after attempts -> 0 err=121
+DEBUG_ONLY_THIS_PROCESS child:
+  WaitForDebugEvent(0) at once -> 0 err=121 code=0
+  ContinueDebugEvent with no event pending -> 0 err=87
+  CREATE_PROCESS pid=child tid=first file=dbg1613-x86.exe process=set thread=set start=entry debuginfo=0,0 imagename=0 unicode=1 tls=set
+  LOAD_DLL #0 ntdll.dll base=same debuginfo=0,0 imagename=null unicode=1
+  LOAD_DLL #1 kernel32.dll base=same debuginfo=0,0 imagename=set unicode=1
+  LOAD_DLL #2 kernelbase.dll base=same debuginfo=0,0 imagename=set unicode=1
+  CREATE_THREAD start=ntdll.dll handle=set tls=set
+  LOAD_DLL #3 dbghelp.dll base=same debuginfo=0,0 imagename=set unicode=1
+  LOAD_DLL #4 ucrtbase.dll base=same debuginfo=0,0 imagename=set unicode=1
+  LOAD_DLL #5 combase.dll base=same debuginfo=0,0 imagename=set unicode=1
+  LOAD_DLL #6 rpcrt4.dll base=same debuginfo=0,0 imagename=set unicode=1
+  CREATE_THREAD start=ntdll.dll handle=set tls=set
+  LOAD_DLL #7 oleaut32.dll base=same debuginfo=0,0 imagename=set unicode=1
+  LOAD_DLL #8 msvcp_win.dll base=same debuginfo=0,0 imagename=set unicode=1
+  CREATE_THREAD start=ntdll.dll handle=set tls=set
+  EXCEPTION code=80000003 first=1 flags=0 at=ntdll.dll params=1 first_thread=1
+  OUTPUT_DEBUG_STRING unicode=0 len=87 "isdebugger=1 remote=1,1 port=00000000,-1 object=00000000,handle flags=00000000,0 peb=1"
+  OUTPUT_DEBUG_STRING unicode=0 len=10 "wide text"
+  CREATE_THREAD start=image handle=set tls=set
+  OUTPUT_DEBUG_STRING unicode=0 len=15 "thread says hi"
+  EXIT_THREAD code=5 first=0
+  EXCEPTION code=e0001613 first=1 flags=0 at=KERNELBASE.dll params=0 first_thread=1
+  OUTPUT_DEBUG_STRING unicode=0 len=7 "caught"
+  EXCEPTION code=80000003 first=1 flags=0 at=KERNELBASE.dll params=1 first_thread=1
+  OUTPUT_DEBUG_STRING unicode=0 len=12 "after break"
+  LOAD_DLL #9 version.dll base=other debuginfo=0,0 imagename=set unicode=1
+  LOAD_DLL #10 msvcrt.dll base=other debuginfo=0,0 imagename=set unicode=1
+  UNLOAD_DLL base=other
+  UNLOAD_DLL base=other
+  EXIT_THREAD code=7 first=0
+  EXIT_THREAD code=7 first=0
+  EXIT_THREAD code=7 first=0
+  EXIT_PROCESS code=7 first=1
+  exit code 7
+  WaitForDebugEvent(0) after exit -> 0 err=121
+attached child:
+  DebugActiveProcess -> 1 err=48879
+  DebugActiveProcess again -> 0 err=87
+  CREATE_PROCESS pid=child tid=first file=dbg1613-x86.exe process=set thread=set start=0 debuginfo=0,0 imagename=0 unicode=1 tls=set
+  LOAD_DLL #0 ntdll.dll base=same debuginfo=0,0 imagename=null unicode=1
+  CREATE_THREAD start=ntdll.dll handle=set tls=set
+  CREATE_THREAD start=ntdll.dll handle=set tls=set
+  LOAD_DLL #1 kernel32.dll base=same debuginfo=0,0 imagename=0 unicode=1
+  LOAD_DLL #2 kernelbase.dll base=same debuginfo=0,0 imagename=0 unicode=1
+  LOAD_DLL #3 dbghelp.dll base=same debuginfo=0,0 imagename=0 unicode=1
+  LOAD_DLL #4 ucrtbase.dll base=same debuginfo=0,0 imagename=0 unicode=1
+  LOAD_DLL #5 combase.dll base=same debuginfo=0,0 imagename=0 unicode=1
+  LOAD_DLL #6 rpcrt4.dll base=same debuginfo=0,0 imagename=0 unicode=1
+  LOAD_DLL #7 oleaut32.dll base=same debuginfo=0,0 imagename=0 unicode=1
+  LOAD_DLL #8 msvcp_win.dll base=same debuginfo=0,0 imagename=0 unicode=1
+  CREATE_THREAD start=ntdll.dll handle=set tls=set
+  EXCEPTION code=80000003 first=1 flags=0 at=ntdll.dll params=1 first_thread=0
+  OUTPUT_DEBUG_STRING unicode=0 len=87 "isdebugger=1 remote=1,1 port=00000000,-1 object=00000000,handle flags=00000000,0 peb=1"
+  DebugBreakProcess -> 1 err=48879
+  EXIT_THREAD code=0 first=0
+  CREATE_THREAD start=ntdll.dll handle=set tls=set
+  EXCEPTION code=80000003 first=1 flags=0 at=ntdll.dll params=1 first_thread=0
+  EXIT_THREAD code=0 first=0
+  OUTPUT_DEBUG_STRING unicode=0 len=16 "spin still here"
+  DebugSetProcessKillOnExit(FALSE) -> 1 err=48879
+  DebugActiveProcessStop -> 1 err=48879
+  WaitForDebugEvent after stop -> 0 err=121
+  exit code 9
+exit=0

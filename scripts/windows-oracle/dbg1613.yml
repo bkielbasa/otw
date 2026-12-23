@@ -1,0 +1,41 @@
+# DBGHELP's symbol handler and stack walk, KERNEL32's debugging API (#1613).
+name: dbg1613
+on:
+  push:
+    branches: [ci-1613]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, amd64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: run
+        shell: pwsh
+        timeout-minutes: 8
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $a = if ("${{ matrix.arch }}" -eq "x86") { "x86" } else { "x64" }
+          cmd /c "cl /nologo /W3 /MT /Oy- /O1 dbg1613.c dbghelp.lib /Febin/dbg1613-$a.exe > out\build-$a.txt 2>&1"
+          if ($LASTEXITCODE) { exit 0 }
+          $p = Start-Process -FilePath "bin\dbg1613-$a.exe" -ArgumentList "sym" -RedirectStandardOutput "out\dbg1613-sym-$a.txt" -RedirectStandardError "out\dbg1613-sym-$a-err.txt" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); "TIMEOUT" | Add-Content "out\dbg1613-sym-$a.txt" }
+          "exit=$($p.ExitCode)" | Add-Content "out\dbg1613-sym-$a.txt"
+          $p = Start-Process -FilePath "bin\dbg1613-$a.exe" -ArgumentList "dbg" -RedirectStandardOutput "out\dbg1613-dbg-$a.txt" -RedirectStandardError "out\dbg1613-dbg-$a-err.txt" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); "TIMEOUT" | Add-Content "out\dbg1613-dbg-$a.txt" }
+          "exit=$($p.ExitCode)" | Add-Content "out\dbg1613-dbg-$a.txt"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dbg1613-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -1,0 +1,479 @@
+arch x64
+sizeof SYMBOL_INFO=88 Index@24 Size@28 ModBase@32 Flags@40 Value@48 Address@56 Register@64 Scope@68 Tag@72 NameLen@76 MaxNameLen@80 Name@84
+sizeof SYMBOL_INFOW=88 Name@84
+sizeof IMAGEHLP_MODULE64=1680 ImageSize@16 TimeDateStamp@20 CheckSum@24 NumSyms@28 SymType@32 ModuleName@36 ImageName@68 LoadedImageName@324 LoadedPdbName@580 CVSig@836 CVData@840 PdbSig@1620 PdbSig70@1624 PdbAge@1640 PdbUnmatched@1644 DbgUnmatched@1648 LineNumbers@1652 GlobalSymbols@1656 TypeInfo@1660 SourceIndexed@1664 Publics@1668 MachineType@1672 Reserved@1676
+sizeof IMAGEHLP_MODULEW64=3264 ModuleName@36 ImageName@100 LoadedImageName@612 LoadedPdbName@1124 CVSig@1636 CVData@1640 PdbSig@3200 PdbSig70@3204 PdbAge@3220 Publics@3248 MachineType@3252
+sizeof IMAGEHLP_SYMBOL64=32 Address@8 Size@16 Flags@20 MaxNameLength@24 Name@28
+sizeof IMAGEHLP_LINE64=40
+sizeof STACKFRAME64=264 AddrReturn@16 AddrFrame@32 AddrStack@48 AddrBStore@64 FuncTableEntry@80 Params@88 Far@120 Virtual@124 Reserved@128 KdHelp@152 sizeof ADDRESS64=16 Mode@12 sizeof KDHELP64=112
+sizeof STACKFRAME_EX=272 StackFrameSize@264 InlineFrameContext@268
+ImagehlpApiVersion -> 4.0.5 reserved=0
+ImagehlpApiVersionEx(4.0.5) -> 4.0.5 reserved=0 same=0 given=4.0.5.0
+ImagehlpApiVersionEx(6.1.11) -> 4.0.5 reserved=0
+ImagehlpApiVersion after -> 6.1.11 reserved=0
+exports alpha<beta=1 beta-alpha<0x100=1
+SymGetOptions before -> 0x2
+SymFromAddr before init: SymFromAddr alpha max=64 -> 0 err=6 disp=untouched
+SymGetModuleBase64 before init -> 0 err=6
+SymCleanup before init -> 0 err=6
+SymFunctionTableAccess64 before init -> 0 err=6
+SymInitialize(NULL, FALSE) -> 1 err=203 options=0x2
+SymInitialize again -> 1 err=6
+SymGetModuleBase64 not invaded -> 0 err=0
+SymFromAddr alpha not invaded max=64 -> 0 err=126 disp=untouched
+SymGetModuleInfo64 not invaded -> 0 err=126
+SymRefreshModuleList -> 12 err=0
+SymGetModuleBase64 after refresh -> self
+SymUnloadModule64 self -> 1 err=0
+SymUnloadModule64 self again -> 0 err=87
+SymGetModuleBase64 after unload -> 0
+SymLoadModuleEx self -> self err=0
+SymLoadModuleEx self again -> 0 err=0
+SymLoadModuleEx missing file -> 0 err=18
+SymLoadModuleEx kernel32 by name, base 0 -> 0 err=18
+SymLoadModuleExW self as Renamed, size 0 -> self err=0
+SymGetModuleInfo64 renamed -> 1 err=0 base=self size=image timestamp=set checksum=0 numsyms=6 symtype=4 module="dbg1613-x64" image="dbg1613-x64.exe" image_full=1 loaded="dbg1613-x64.exe" pdb="" cvsig=0x0 cvdata="" pdbsig=0 pdbage=0 pdbunmatched=0 dbgunmatched=0 lines=0 globals=0 types=0 sourceindexed=0 publics=0 machine=0x8664 reserved=0
+SymGetModuleInfoW64 renamed -> 1 module="dbg1613-x64" symtype=4
+SymGetModuleInfo64 renamed size=0x248 -> 1 err=0 symtype=4
+SymGetModuleInfo64 renamed size=0x548 -> 1 err=0 symtype=4
+SymGetModuleInfo64 renamed size=0x690 -> 1 err=0 symtype=4
+SymGetModuleInfo64 renamed size=0x200 -> 0 err=87 symtype=0
+SymGetModuleInfo64 renamed size=0x0 -> 0 err=87 symtype=0
+SymCleanup -> 1 err=0
+SymCleanup again -> 1 err=0
+SymGetModuleBase64 other handle -> 0 err=6
+SymInitializeW(NULL, TRUE) -> 1 err=0 options=0x6
+SymSetOptions(0x16) -> 0x16
+SymSetOptions(0xFFFFFFFF) -> 0xffffffff
+SymGetModuleBase64 alpha -> self
+SymGetModuleBase64 GetTickCount -> kernel32
+SymGetModuleBase64 base itself -> self
+SymGetModuleBase64 end -> 0
+SymGetModuleBase64 end-1 -> self
+SymGetModuleBase64 0x10 -> 0 err=0
+SymGetModuleInfo64 alpha -> 1 err=0 base=self size=image timestamp=0 checksum=0 numsyms=0 symtype=5 module="dbg1613-x64" image="dbg1613-x64.exe" image_full=1 loaded="" pdb="" cvsig=0x0 cvdata="" pdbsig=0 pdbage=0 pdbunmatched=0 dbgunmatched=0 lines=0 globals=0 types=0 sourceindexed=0 publics=0 machine=0x0 reserved=0
+SymGetModuleInfoW64 alpha -> 1 module="dbg1613-x64" symtype=5
+SymGetModuleInfo64 alpha size=0x248 -> 1 err=0 symtype=5
+SymGetModuleInfo64 alpha size=0x548 -> 1 err=0 symtype=5
+SymGetModuleInfo64 alpha size=0x690 -> 1 err=0 symtype=5
+SymGetModuleInfo64 alpha size=0x200 -> 0 err=87 symtype=0
+SymGetModuleInfo64 alpha size=0x0 -> 0 err=87 symtype=0
+SymGetModuleInfo64 kernel32 -> 1 err=0 base=other size=other timestamp=0 checksum=0 numsyms=0 symtype=5 module="KERNEL32" image="KERNEL32.DLL" image_full=1 loaded="" pdb="" cvsig=0x0 cvdata="" pdbsig=0 pdbage=0 pdbunmatched=0 dbgunmatched=0 lines=0 globals=0 types=0 sourceindexed=0 publics=0 machine=0x0 reserved=0
+SymGetModuleInfoW64 kernel32 -> 1 module="KERNEL32" symtype=5
+SymGetModuleInfo64 kernel32 size=0x248 -> 1 err=0 symtype=5
+SymGetModuleInfo64 kernel32 size=0x548 -> 1 err=0 symtype=5
+SymGetModuleInfo64 kernel32 size=0x690 -> 1 err=0 symtype=5
+SymGetModuleInfo64 kernel32 size=0x200 -> 0 err=87 symtype=0
+SymGetModuleInfo64 kernel32 size=0x0 -> 0 err=87 symtype=0
+SymGetModuleInfo64 0x10 -> 0 err=126
+SymFromAddr alpha max=64 -> 1 err=0 name="probe_alpha" namelen=11 disp=0 size=12 flags=0x200 tag=10 index=1 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 70 72 6f 62 65 5f 61 6c 70 68 61 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddr alpha+1 max=64 -> 1 err=0 name="probe_alpha" namelen=11 disp=1 size=12 flags=0x200 tag=10 index=1 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 70 72 6f 62 65 5f 61 6c 70 68 61 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddr beta max=64 -> 1 err=0 name="probe_beta" namelen=10 disp=0 size=8556 flags=0x200 tag=10 index=2 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 70 72 6f 62 65 5f 62 65 74 61 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddr beta+3 max=64 -> 1 err=0 name="probe_beta" namelen=10 disp=3 size=8556 flags=0x200 tag=10 index=2 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 70 72 6f 62 65 5f 62 65 74 61 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddr data max=64 -> 1 err=0 name="probe_data" namelen=10 disp=0 size=0 flags=0x200 tag=10 index=3 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 70 72 6f 62 65 5f 64 61 74 61 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddr walk_f1 max=64 -> 1 err=0 name="walk_f1" namelen=7 disp=0 size=20 flags=0x200 tag=10 index=4 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 77 61 6c 6b 5f 66 31 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddr alpha max=4 max=4 -> 1 err=0 name="prob\xcc" namelen=4 disp=0 size=12 flags=0x200 tag=10 index=1 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 70 72 6f 62 cc cc
+SymFromAddr alpha max=10 max=10 -> 1 err=0 name="probe_alph\xcc" namelen=10 disp=0 size=12 flags=0x200 tag=10 index=1 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 70 72 6f 62 65 5f 61 6c 70 68 cc cc
+SymFromAddr alpha max=11 max=11 -> 1 err=0 name="probe_alpha\xcc" namelen=11 disp=0 size=12 flags=0x200 tag=10 index=1 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 70 72 6f 62 65 5f 61 6c 70 68 61 cc cc
+SymFromAddr alpha max=0 max=0 -> 1 err=0 name="" namelen=0 disp=0 size=12 flags=0x200 tag=10 index=1 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 00 00
+SymFromAddr base max=64 -> 0 err=487 disp=set
+SymFromAddr base+0x100 max=64 -> 0 err=487 disp=set
+SymFromAddr 0x10 max=64 -> 0 err=126 disp=untouched
+SymFromAddr GetTickCount max=64 -> 1 err=0 name="GetTickCount" namelen=12 disp=0 size=32 flags=0x200 tag=10 index=829 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 47 65 74 54 69 63 6b 43 6f 75 6e 74 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddr Sleep+2 max=64 -> 1 err=0 name="Sleep" namelen=5 disp=2 size=32 flags=0x200 tag=10 index=1481 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 53 6c 65 65 70 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddr ntdll NtClose max=64 -> 1 err=0 name="ZwClose" namelen=7 disp=0 size=32 flags=0x200 tag=10 index=1933 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 5a 77 43 6c 6f 73 65 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddr main image end-1 max=64 -> 1 err=0 name="probe_data" namelen=10 disp=28671 size=0 flags=0x200 tag=10 index=3 typeindex=0 modbase=0 address=a-disp value=0 register=0 scope=0 sizeofstruct=88
+  name bytes: 70 72 6f 62 65 5f 64 61 74 61 00 cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+SymFromAddrW alpha -> 1 err=0 name="probe_alpha" namelen=11 disp=0 flags=0x200 tag=10
+SymFromAddrW 0x10 -> 0 err=126 name="" namelen=0 disp=0 flags=0x0 tag=0
+SymGetSymFromAddr64 beta+3 -> 1 err=0 name="probe_beta" disp=3 address=beta size=8556 flags=0x200
+SymGetSymFromAddr64 beta max=3 -> 1 name bytes 70 72 6f 41 41
+SymGetSymFromAddr64 0x10 -> 0 err=126
+SymGetSymFromAddr64 beta disp=NULL -> 1 err=0
+SymFromName probe_beta -> 1 err=87 name="probe_beta" address=beta flags=0x200 tag=10
+SymFromName module!probe_alpha -> 1 err=87 name="probe_alpha" address=alpha
+SymFromName none -> 0 err=126
+SymGetLineFromAddr64 alpha -> 0 err=487 disp=untouched
+SymGetLineFromAddr64 0x10 -> 0 err=126
+SymGetLineFromAddrW64 alpha -> 0 err=487
+SymFunctionTableAccess64 alpha -> 0 err=487 same_as_rtl=0 copy=0
+  rtl entry in image=0
+SymFunctionTableAccess64 alpha+1 -> 0
+SymFunctionTableAccess64 walk_f2+2 -> set err=0 rtl=set same_as_rtl=1 copy=1
+  entry in image=0
+SymFunctionTableAccess64 CreateFileW -> 0
+SymFunctionTableAccess64 0x10 -> 0 err=487
+  EnumerateLoadedModules64 #0 name="dbg1613-x64.exe" full=1 base=module size=image
+  EnumerateLoadedModules64 #1 name="ntdll.dll" full=1 base=module size=set
+  EnumerateLoadedModules64 #2 name="KERNEL32.DLL" full=1 base=module size=set
+  EnumerateLoadedModules64 #3 name="KERNELBASE.dll" full=1 base=module size=set
+EnumerateLoadedModules64 -> 1 err=48879 count>3=1
+  EnumerateLoadedModulesW64 #0 name="dbg1613-x64.exe"
+  EnumerateLoadedModulesW64 #1 name="ntdll.dll"
+EnumerateLoadedModulesW64 -> 1
+EnumerateLoadedModules64 stop -> 1 err=48879 calls=1
+EnumerateLoadedModules64 bad handle -> 0 err=3221225483 calls=0
+  SymEnumerateModules64 #0 name="dbg1613-x64" base=self
+  SymEnumerateModules64 #1 name="ntdll" base=other
+  SymEnumerateModules64 #2 name="KERNEL32" base=other
+  SymEnumerateModules64 #3 name="KERNELBASE" base=other
+SymEnumerateModules64 -> 1 err=0 count>3=1
+RtlCaptureStackBackTrace(0,64) -> 9 hash=sum
+  #0 probe+
+  #1 f3+
+  #2 f2+
+  #3 f1+
+  #4 probe+
+  #5 probe+
+  #6 probe+
+  #7 KERNEL32.DLL
+  #8 ntdll.dll
+RtlCaptureStackBackTrace(2,2) -> 2 first=f2+
+RtlCaptureStackBackTrace(0,0) -> 0
+RtlCaptureStackBackTrace(100,10) -> 0
+CaptureStackBackTrace(1,1) -> 1 first=f3+
+StackWalk64 #0 -> 1 err=0 pc=probe+ ret=f3+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=1920 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=1936 prevret=pc prevparams=home
+StackWalk64 #1 -> 1 err=0 pc=f3+ ret=f2+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalk64 #2 -> 1 err=0 pc=f2+ ret=f1+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalk64 #3 -> 1 err=0 pc=f1+ ret=probe+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalk64 #4 -> 1 err=0 pc=probe+ ret=probe+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=1472 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=1488 prevret=pc prevparams=home
+StackWalk64 #5 -> 1 err=0 pc=probe+ ret=probe+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=320 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=336 prevret=pc prevparams=home
+StackWalk64 #6 -> 1 err=0 pc=probe+ ret=KERNEL32.DLL pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=48 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=64 prevret=pc prevparams=home
+StackWalk64 #7 -> 1 err=0 pc=KERNEL32.DLL ret=ntdll.dll pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalk64 #8 -> 1 err=0 pc=ntdll.dll ret=0 pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=64 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+StackWalk64 #9 -> 0 err=0 pc=ntdll.dll ret=0 pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=64 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+StackWalk64-nocb #0 -> 1 err=0 pc=probe+ ret=f3+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=1920 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=1936 prevret=pc prevparams=home
+StackWalk64-nocb #1 -> 1 err=0 pc=f3+ ret=f2+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalk64-nocb #2 -> 1 err=0 pc=f2+ ret=f1+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalk64-nocb #3 -> 1 err=0 pc=f1+ ret=probe+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalk64-nocb #4 -> 1 err=0 pc=probe+ ret=probe+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=1472 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=1488 prevret=pc prevparams=home
+StackWalk64-nocb #5 -> 1 err=0 pc=probe+ ret=probe+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=320 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=336 prevret=pc prevparams=home
+StackWalk64-nocb #6 -> 1 err=0 pc=probe+ ret=KERNEL32.DLL pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=48 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=64 prevret=pc prevparams=home
+StackWalk64-nocb #7 -> 1 err=0 pc=KERNEL32.DLL ret=ntdll.dll pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalk64-nocb #8 -> 1 err=0 pc=ntdll.dll ret=0 pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=64 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+StackWalk64-nocb #9 -> 0 err=0 pc=ntdll.dll ret=0 pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=64 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+StackWalk64-zero #0 -> 1 err=0 pc=probe+ ret=f3+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=1920 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+StackWalk64 machine=0x1234 -> 0 err=0
+StackWalkEx #0 -> 1 err=0 pc=probe+ ret=f3+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=1920 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  inline=0xd1220100 size=272
+  between: stack-prevframe=16 stack-prevstack=1936 prevret=pc prevparams=home
+StackWalkEx #1 -> 1 err=0 pc=f3+ ret=f2+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  inline=0xd1228100 size=272
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalkEx #2 -> 1 err=0 pc=f2+ ret=f1+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  inline=0xd1228100 size=272
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalkEx #3 -> 1 err=0 pc=f1+ ret=probe+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  inline=0xd1228100 size=272
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalkEx #4 -> 1 err=0 pc=probe+ ret=probe+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=1472 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  inline=0xd1228100 size=272
+  between: stack-prevframe=16 stack-prevstack=1488 prevret=pc prevparams=home
+StackWalkEx #5 -> 1 err=0 pc=probe+ ret=probe+ pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=320 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=set kdhelp_thread=0
+  inline=0xd1228100 size=272
+  between: stack-prevframe=16 stack-prevstack=336 prevret=pc prevparams=home
+StackWalkEx #6 -> 1 err=0 pc=probe+ ret=KERNEL32.DLL pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=48 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+  inline=0xd1228100 size=272
+  between: stack-prevframe=16 stack-prevstack=64 prevret=pc prevparams=home
+StackWalkEx #7 -> 1 err=0 pc=KERNEL32.DLL ret=ntdll.dll pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=32 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+  inline=0xd1228100 size=272
+  between: stack-prevframe=16 stack-prevstack=48 prevret=pc prevparams=home
+StackWalkEx #8 -> 1 err=0 pc=ntdll.dll ret=0 pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=64 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+  inline=0xd1228100 size=272
+StackWalkEx #9 -> 0 err=0 pc=ntdll.dll ret=0 pcmode=3 retmode=3 ctxpc=pc ctxsp=stack frame-stack=64 frame-ctxfp=other stack-ctxsp=0 far=0 virtual=1 functable=0 params0=0 kdhelp_thread=0
+  inline=0xd1228100 size=272
+StackWalkEx size=12 -> 0 err=0
+UnDecorate 0x0000 "?f@@YAHH@Z" -> 18 err=48879 "int __cdecl f(int)"
+UnDecorate 0x1000 "?f@@YAHH@Z" -> 1 err=48879 "f"
+UnDecorate 0x0002 "?f@@YAHH@Z" -> 10 err=48879 "int f(int)"
+UnDecorate 0x0004 "?f@@YAHH@Z" -> 14 err=48879 "__cdecl f(int)"
+UnDecorate 0x0080 "?f@@YAHH@Z" -> 18 err=48879 "int __cdecl f(int)"
+UnDecorate 0x0800 "?f@@YAHH@Z" -> 18 err=48879 "int __cdecl f(int)"
+UnDecorate 0x0000 "?g@@YGXPAD@Z" -> 24 err=48879 "void __stdcall g(char *)"
+UnDecorate 0x1000 "?g@@YGXPAD@Z" -> 1 err=48879 "g"
+UnDecorate 0x0002 "?g@@YGXPAD@Z" -> 14 err=48879 "void g(char *)"
+UnDecorate 0x0004 "?g@@YGXPAD@Z" -> 19 err=48879 "__stdcall g(char *)"
+UnDecorate 0x0080 "?g@@YGXPAD@Z" -> 24 err=48879 "void __stdcall g(char *)"
+UnDecorate 0x0800 "?g@@YGXPAD@Z" -> 24 err=48879 "void __stdcall g(char *)"
+UnDecorate 0x0000 "?Method@Class@@QAEXXZ" -> 43 err=48879 "public: void __thiscall Class::Method(void)"
+UnDecorate 0x1000 "?Method@Class@@QAEXXZ" -> 13 err=48879 "Class::Method"
+UnDecorate 0x0002 "?Method@Class@@QAEXXZ" -> 32 err=48879 "public: void Class::Method(void)"
+UnDecorate 0x0004 "?Method@Class@@QAEXXZ" -> 38 err=48879 "public: __thiscall Class::Method(void)"
+UnDecorate 0x0080 "?Method@Class@@QAEXXZ" -> 35 err=48879 "void __thiscall Class::Method(void)"
+UnDecorate 0x0800 "?Method@Class@@QAEXXZ" -> 43 err=48879 "public: void __thiscall Class::Method(void)"
+UnDecorate 0x0000 "?Method@Class@@QEAAXXZ" -> 48 err=48879 "public: void __cdecl Class::Method(void) __ptr64"
+UnDecorate 0x1000 "?Method@Class@@QEAAXXZ" -> 13 err=48879 "Class::Method"
+UnDecorate 0x0002 "?Method@Class@@QEAAXXZ" -> 32 err=48879 "public: void Class::Method(void)"
+UnDecorate 0x0004 "?Method@Class@@QEAAXXZ" -> 43 err=48879 "public: __cdecl Class::Method(void) __ptr64"
+UnDecorate 0x0080 "?Method@Class@@QEAAXXZ" -> 40 err=48879 "void __cdecl Class::Method(void) __ptr64"
+UnDecorate 0x0800 "?Method@Class@@QEAAXXZ" -> 48 err=48879 "public: void __cdecl Class::Method(void) __ptr64"
+UnDecorate 0x0000 "??0Class@@QAE@XZ" -> 37 err=48879 "public: __thiscall Class::Class(void)"
+UnDecorate 0x1000 "??0Class@@QAE@XZ" -> 12 err=48879 "Class::Class"
+UnDecorate 0x0002 "??0Class@@QAE@XZ" -> 26 err=48879 "public: Class::Class(void)"
+UnDecorate 0x0004 "??0Class@@QAE@XZ" -> 37 err=48879 "public: __thiscall Class::Class(void)"
+UnDecorate 0x0080 "??0Class@@QAE@XZ" -> 29 err=48879 "__thiscall Class::Class(void)"
+UnDecorate 0x0800 "??0Class@@QAE@XZ" -> 37 err=48879 "public: __thiscall Class::Class(void)"
+UnDecorate 0x0000 "??1Class@@UAE@XZ" -> 46 err=48879 "public: virtual __thiscall Class::~Class(void)"
+UnDecorate 0x1000 "??1Class@@UAE@XZ" -> 13 err=48879 "Class::~Class"
+UnDecorate 0x0002 "??1Class@@UAE@XZ" -> 35 err=48879 "public: virtual Class::~Class(void)"
+UnDecorate 0x0004 "??1Class@@UAE@XZ" -> 46 err=48879 "public: virtual __thiscall Class::~Class(void)"
+UnDecorate 0x0080 "??1Class@@UAE@XZ" -> 38 err=48879 "virtual __thiscall Class::~Class(void)"
+UnDecorate 0x0800 "??1Class@@UAE@XZ" -> 46 err=48879 "public: virtual __thiscall Class::~Class(void)"
+UnDecorate 0x0000 "?x@@3HA" -> 5 err=48879 "int x"
+UnDecorate 0x1000 "?x@@3HA" -> 1 err=48879 "x"
+UnDecorate 0x0002 "?x@@3HA" -> 5 err=48879 "int x"
+UnDecorate 0x0004 "?x@@3HA" -> 5 err=48879 "int x"
+UnDecorate 0x0080 "?x@@3HA" -> 5 err=48879 "int x"
+UnDecorate 0x0800 "?x@@3HA" -> 5 err=48879 "int x"
+UnDecorate 0x0000 "?s@ns@@YAXPBD@Z" -> 32 err=48879 "void __cdecl ns::s(char const *)"
+UnDecorate 0x1000 "?s@ns@@YAXPBD@Z" -> 5 err=48879 "ns::s"
+UnDecorate 0x0002 "?s@ns@@YAXPBD@Z" -> 24 err=48879 "void ns::s(char const *)"
+UnDecorate 0x0004 "?s@ns@@YAXPBD@Z" -> 27 err=48879 "__cdecl ns::s(char const *)"
+UnDecorate 0x0080 "?s@ns@@YAXPBD@Z" -> 32 err=48879 "void __cdecl ns::s(char const *)"
+UnDecorate 0x0800 "?s@ns@@YAXPBD@Z" -> 32 err=48879 "void __cdecl ns::s(char const *)"
+UnDecorate 0x0000 "??2@YAPAXI@Z" -> 41 err=48879 "void * __cdecl operator new(unsigned int)"
+UnDecorate 0x1000 "??2@YAPAXI@Z" -> 12 err=48879 "operator new"
+UnDecorate 0x0002 "??2@YAPAXI@Z" -> 33 err=48879 "void * operator new(unsigned int)"
+UnDecorate 0x0004 "??2@YAPAXI@Z" -> 34 err=48879 "__cdecl operator new(unsigned int)"
+UnDecorate 0x0080 "??2@YAPAXI@Z" -> 41 err=48879 "void * __cdecl operator new(unsigned int)"
+UnDecorate 0x0800 "??2@YAPAXI@Z" -> 41 err=48879 "void * __cdecl operator new(unsigned int)"
+UnDecorate 0x0000 "??3@YAXPAX@Z" -> 36 err=48879 "void __cdecl operator delete(void *)"
+UnDecorate 0x1000 "??3@YAXPAX@Z" -> 15 err=48879 "operator delete"
+UnDecorate 0x0002 "??3@YAXPAX@Z" -> 28 err=48879 "void operator delete(void *)"
+UnDecorate 0x0004 "??3@YAXPAX@Z" -> 31 err=48879 "__cdecl operator delete(void *)"
+UnDecorate 0x0080 "??3@YAXPAX@Z" -> 36 err=48879 "void __cdecl operator delete(void *)"
+UnDecorate 0x0800 "??3@YAXPAX@Z" -> 36 err=48879 "void __cdecl operator delete(void *)"
+UnDecorate 0x0000 "??_7Class@@6B@" -> 22 err=48879 "const Class::`vftable'"
+UnDecorate 0x1000 "??_7Class@@6B@" -> 16 err=48879 "Class::`vftable'"
+UnDecorate 0x0002 "??_7Class@@6B@" -> 22 err=48879 "const Class::`vftable'"
+UnDecorate 0x0004 "??_7Class@@6B@" -> 22 err=48879 "const Class::`vftable'"
+UnDecorate 0x0080 "??_7Class@@6B@" -> 22 err=48879 "const Class::`vftable'"
+UnDecorate 0x0800 "??_7Class@@6B@" -> 22 err=48879 "const Class::`vftable'"
+UnDecorate 0x0000 "?get@Box@@QBEHXZ" -> 43 err=48879 "public: int __thiscall Box::get(void)const "
+UnDecorate 0x1000 "?get@Box@@QBEHXZ" -> 8 err=48879 "Box::get"
+UnDecorate 0x0002 "?get@Box@@QBEHXZ" -> 32 err=48879 "public: int Box::get(void)const "
+UnDecorate 0x0004 "?get@Box@@QBEHXZ" -> 39 err=48879 "public: __thiscall Box::get(void)const "
+UnDecorate 0x0080 "?get@Box@@QBEHXZ" -> 35 err=48879 "int __thiscall Box::get(void)const "
+UnDecorate 0x0800 "?get@Box@@QBEHXZ" -> 43 err=48879 "public: int __thiscall Box::get(void)const "
+UnDecorate 0x0000 "?h@@YAXAAH@Z" -> 21 err=48879 "void __cdecl h(int &)"
+UnDecorate 0x1000 "?h@@YAXAAH@Z" -> 1 err=48879 "h"
+UnDecorate 0x0002 "?h@@YAXAAH@Z" -> 13 err=48879 "void h(int &)"
+UnDecorate 0x0004 "?h@@YAXAAH@Z" -> 16 err=48879 "__cdecl h(int &)"
+UnDecorate 0x0080 "?h@@YAXAAH@Z" -> 21 err=48879 "void __cdecl h(int &)"
+UnDecorate 0x0800 "?h@@YAXAAH@Z" -> 21 err=48879 "void __cdecl h(int &)"
+UnDecorate 0x0000 "??$max@H@std@@YAHHH@Z" -> 34 err=48879 "int __cdecl std::max<int>(int,int)"
+UnDecorate 0x1000 "??$max@H@std@@YAHHH@Z" -> 13 err=48879 "std::max<int>"
+UnDecorate 0x0002 "??$max@H@std@@YAHHH@Z" -> 26 err=48879 "int std::max<int>(int,int)"
+UnDecorate 0x0004 "??$max@H@std@@YAHHH@Z" -> 30 err=48879 "__cdecl std::max<int>(int,int)"
+UnDecorate 0x0080 "??$max@H@std@@YAHHH@Z" -> 34 err=48879 "int __cdecl std::max<int>(int,int)"
+UnDecorate 0x0800 "??$max@H@std@@YAHHH@Z" -> 34 err=48879 "int __cdecl std::max<int>(int,int)"
+UnDecorate 0x0000 "?push@?$Stack@H@@QAEXH@Z" -> 45 err=48879 "public: void __thiscall Stack<int>::push(int)"
+UnDecorate 0x1000 "?push@?$Stack@H@@QAEXH@Z" -> 16 err=48879 "Stack<int>::push"
+UnDecorate 0x0002 "?push@?$Stack@H@@QAEXH@Z" -> 34 err=48879 "public: void Stack<int>::push(int)"
+UnDecorate 0x0004 "?push@?$Stack@H@@QAEXH@Z" -> 40 err=48879 "public: __thiscall Stack<int>::push(int)"
+UnDecorate 0x0080 "?push@?$Stack@H@@QAEXH@Z" -> 37 err=48879 "void __thiscall Stack<int>::push(int)"
+UnDecorate 0x0800 "?push@?$Stack@H@@QAEXH@Z" -> 45 err=48879 "public: void __thiscall Stack<int>::push(int)"
+UnDecorate 0x0000 "?cmp@@YAHPBD0@Z" -> 42 err=48879 "int __cdecl cmp(char const *,char const *)"
+UnDecorate 0x1000 "?cmp@@YAHPBD0@Z" -> 3 err=48879 "cmp"
+UnDecorate 0x0002 "?cmp@@YAHPBD0@Z" -> 34 err=48879 "int cmp(char const *,char const *)"
+UnDecorate 0x0004 "?cmp@@YAHPBD0@Z" -> 38 err=48879 "__cdecl cmp(char const *,char const *)"
+UnDecorate 0x0080 "?cmp@@YAHPBD0@Z" -> 42 err=48879 "int __cdecl cmp(char const *,char const *)"
+UnDecorate 0x0800 "?cmp@@YAHPBD0@Z" -> 42 err=48879 "int __cdecl cmp(char const *,char const *)"
+UnDecorate 0x0000 "?run@Task@@MAEXXZ" -> 50 err=48879 "protected: virtual void __thiscall Task::run(void)"
+UnDecorate 0x1000 "?run@Task@@MAEXXZ" -> 9 err=48879 "Task::run"
+UnDecorate 0x0002 "?run@Task@@MAEXXZ" -> 39 err=48879 "protected: virtual void Task::run(void)"
+UnDecorate 0x0004 "?run@Task@@MAEXXZ" -> 45 err=48879 "protected: virtual __thiscall Task::run(void)"
+UnDecorate 0x0080 "?run@Task@@MAEXXZ" -> 39 err=48879 "virtual void __thiscall Task::run(void)"
+UnDecorate 0x0800 "?run@Task@@MAEXXZ" -> 50 err=48879 "protected: virtual void __thiscall Task::run(void)"
+UnDecorate 0x0000 "?count@Class@@2HA" -> 31 err=48879 "public: static int Class::count"
+UnDecorate 0x1000 "?count@Class@@2HA" -> 12 err=48879 "Class::count"
+UnDecorate 0x0002 "?count@Class@@2HA" -> 31 err=48879 "public: static int Class::count"
+UnDecorate 0x0004 "?count@Class@@2HA" -> 31 err=48879 "public: static int Class::count"
+UnDecorate 0x0080 "?count@Class@@2HA" -> 23 err=48879 "static int Class::count"
+UnDecorate 0x0800 "?count@Class@@2HA" -> 31 err=48879 "public: static int Class::count"
+UnDecorate 0x0000 "??4Class@@QAEAAV0@ABV0@@Z" -> 70 err=48879 "public: class Class & __thiscall Class::operator=(class Class const &)"
+UnDecorate 0x1000 "??4Class@@QAEAAV0@ABV0@@Z" -> 16 err=48879 "Class::operator="
+UnDecorate 0x0002 "??4Class@@QAEAAV0@ABV0@@Z" -> 59 err=48879 "public: class Class & Class::operator=(class Class const &)"
+UnDecorate 0x0004 "??4Class@@QAEAAV0@ABV0@@Z" -> 56 err=48879 "public: __thiscall Class::operator=(class Class const &)"
+UnDecorate 0x0080 "??4Class@@QAEAAV0@ABV0@@Z" -> 62 err=48879 "class Class & __thiscall Class::operator=(class Class const &)"
+UnDecorate 0x0800 "??4Class@@QAEAAV0@ABV0@@Z" -> 70 err=48879 "public: class Class & __thiscall Class::operator=(class Class const &)"
+UnDecorate 0x0000 "?f@@YA_NXZ" -> 20 err=48879 "bool __cdecl f(void)"
+UnDecorate 0x1000 "?f@@YA_NXZ" -> 1 err=48879 "f"
+UnDecorate 0x0002 "?f@@YA_NXZ" -> 12 err=48879 "bool f(void)"
+UnDecorate 0x0004 "?f@@YA_NXZ" -> 15 err=48879 "__cdecl f(void)"
+UnDecorate 0x0080 "?f@@YA_NXZ" -> 20 err=48879 "bool __cdecl f(void)"
+UnDecorate 0x0800 "?f@@YA_NXZ" -> 20 err=48879 "bool __cdecl f(void)"
+UnDecorate 0x0000 "?f@@YA_JXZ" -> 23 err=48879 "__int64 __cdecl f(void)"
+UnDecorate 0x1000 "?f@@YA_JXZ" -> 1 err=48879 "f"
+UnDecorate 0x0002 "?f@@YA_JXZ" -> 15 err=48879 "__int64 f(void)"
+UnDecorate 0x0004 "?f@@YA_JXZ" -> 15 err=48879 "__cdecl f(void)"
+UnDecorate 0x0080 "?f@@YA_JXZ" -> 23 err=48879 "__int64 __cdecl f(void)"
+UnDecorate 0x0800 "?f@@YA_JXZ" -> 23 err=48879 "__int64 __cdecl f(void)"
+UnDecorate 0x0000 "?f@@YAXP6AXH@Z@Z" -> 36 err=48879 "void __cdecl f(void (__cdecl*)(int))"
+UnDecorate 0x1000 "?f@@YAXP6AXH@Z@Z" -> 1 err=48879 "f"
+UnDecorate 0x0002 "?f@@YAXP6AXH@Z@Z" -> 21 err=48879 "void f(void (*)(int))"
+UnDecorate 0x0004 "?f@@YAXP6AXH@Z@Z" -> 31 err=48879 "__cdecl f(void (__cdecl*)(int))"
+UnDecorate 0x0080 "?f@@YAXP6AXH@Z@Z" -> 36 err=48879 "void __cdecl f(void (__cdecl*)(int))"
+UnDecorate 0x0800 "?f@@YAXP6AXH@Z@Z" -> 36 err=48879 "void __cdecl f(void (__cdecl*)(int))"
+UnDecorate 0x0000 "?f@@YAXUA@@0@Z" -> 33 err=48879 "void __cdecl f(struct A,struct A)"
+UnDecorate 0x1000 "?f@@YAXUA@@0@Z" -> 1 err=48879 "f"
+UnDecorate 0x0002 "?f@@YAXUA@@0@Z" -> 25 err=48879 "void f(struct A,struct A)"
+UnDecorate 0x0004 "?f@@YAXUA@@0@Z" -> 28 err=48879 "__cdecl f(struct A,struct A)"
+UnDecorate 0x0080 "?f@@YAXUA@@0@Z" -> 33 err=48879 "void __cdecl f(struct A,struct A)"
+UnDecorate 0x0800 "?f@@YAXUA@@0@Z" -> 33 err=48879 "void __cdecl f(struct A,struct A)"
+UnDecorate 0x0000 "?w@@YAXPB_W@Z" -> 31 err=48879 "void __cdecl w(wchar_t const *)"
+UnDecorate 0x1000 "?w@@YAXPB_W@Z" -> 1 err=48879 "w"
+UnDecorate 0x0002 "?w@@YAXPB_W@Z" -> 23 err=48879 "void w(wchar_t const *)"
+UnDecorate 0x0004 "?w@@YAXPB_W@Z" -> 26 err=48879 "__cdecl w(wchar_t const *)"
+UnDecorate 0x0080 "?w@@YAXPB_W@Z" -> 31 err=48879 "void __cdecl w(wchar_t const *)"
+UnDecorate 0x0800 "?w@@YAXPB_W@Z" -> 31 err=48879 "void __cdecl w(wchar_t const *)"
+UnDecorate 0x0000 "?d@@YANMN@Z" -> 30 err=48879 "double __cdecl d(float,double)"
+UnDecorate 0x1000 "?d@@YANMN@Z" -> 1 err=48879 "d"
+UnDecorate 0x0002 "?d@@YANMN@Z" -> 22 err=48879 "double d(float,double)"
+UnDecorate 0x0004 "?d@@YANMN@Z" -> 23 err=48879 "__cdecl d(float,double)"
+UnDecorate 0x0080 "?d@@YANMN@Z" -> 30 err=48879 "double __cdecl d(float,double)"
+UnDecorate 0x0800 "?d@@YANMN@Z" -> 30 err=48879 "double __cdecl d(float,double)"
+UnDecorate 0x0000 "?e@@YAXW4Color@@@Z" -> 26 err=48879 "void __cdecl e(enum Color)"
+UnDecorate 0x1000 "?e@@YAXW4Color@@@Z" -> 1 err=48879 "e"
+UnDecorate 0x0002 "?e@@YAXW4Color@@@Z" -> 18 err=48879 "void e(enum Color)"
+UnDecorate 0x0004 "?e@@YAXW4Color@@@Z" -> 21 err=48879 "__cdecl e(enum Color)"
+UnDecorate 0x0080 "?e@@YAXW4Color@@@Z" -> 26 err=48879 "void __cdecl e(enum Color)"
+UnDecorate 0x0800 "?e@@YAXW4Color@@@Z" -> 26 err=48879 "void __cdecl e(enum Color)"
+UnDecorate 0x0000 "?v@@YAXPAX@Z" -> 22 err=48879 "void __cdecl v(void *)"
+UnDecorate 0x1000 "?v@@YAXPAX@Z" -> 1 err=48879 "v"
+UnDecorate 0x0002 "?v@@YAXPAX@Z" -> 14 err=48879 "void v(void *)"
+UnDecorate 0x0004 "?v@@YAXPAX@Z" -> 17 err=48879 "__cdecl v(void *)"
+UnDecorate 0x0080 "?v@@YAXPAX@Z" -> 22 err=48879 "void __cdecl v(void *)"
+UnDecorate 0x0800 "?v@@YAXPAX@Z" -> 22 err=48879 "void __cdecl v(void *)"
+UnDecorate 0x0000 "?u@@YAXEFGIJK@Z" -> 82 err=48879 "void __cdecl u(unsigned char,short,unsigned short,unsigned int,long,unsigned long)"
+UnDecorate 0x1000 "?u@@YAXEFGIJK@Z" -> 1 err=48879 "u"
+UnDecorate 0x0002 "?u@@YAXEFGIJK@Z" -> 74 err=48879 "void u(unsigned char,short,unsigned short,unsigned int,long,unsigned long)"
+UnDecorate 0x0004 "?u@@YAXEFGIJK@Z" -> 77 err=48879 "__cdecl u(unsigned char,short,unsigned short,unsigned int,long,unsigned long)"
+UnDecorate 0x0080 "?u@@YAXEFGIJK@Z" -> 82 err=48879 "void __cdecl u(unsigned char,short,unsigned short,unsigned int,long,unsigned long)"
+UnDecorate 0x0800 "?u@@YAXEFGIJK@Z" -> 82 err=48879 "void __cdecl u(unsigned char,short,unsigned short,unsigned int,long,unsigned long)"
+UnDecorate 0x0000 "?q@@YAXPEAH@Z" -> 29 err=48879 "void __cdecl q(int * __ptr64)"
+UnDecorate 0x1000 "?q@@YAXPEAH@Z" -> 1 err=48879 "q"
+UnDecorate 0x0002 "?q@@YAXPEAH@Z" -> 13 err=48879 "void q(int *)"
+UnDecorate 0x0004 "?q@@YAXPEAH@Z" -> 24 err=48879 "__cdecl q(int * __ptr64)"
+UnDecorate 0x0080 "?q@@YAXPEAH@Z" -> 29 err=48879 "void __cdecl q(int * __ptr64)"
+UnDecorate 0x0800 "?q@@YAXPEAH@Z" -> 29 err=48879 "void __cdecl q(int * __ptr64)"
+UnDecorate 0x0000 "?Inner@Outer@ns@@SAHXZ" -> 49 err=48879 "public: static int __cdecl ns::Outer::Inner(void)"
+UnDecorate 0x1000 "?Inner@Outer@ns@@SAHXZ" -> 16 err=48879 "ns::Outer::Inner"
+UnDecorate 0x0002 "?Inner@Outer@ns@@SAHXZ" -> 41 err=48879 "public: static int ns::Outer::Inner(void)"
+UnDecorate 0x0004 "?Inner@Outer@ns@@SAHXZ" -> 45 err=48879 "public: static __cdecl ns::Outer::Inner(void)"
+UnDecorate 0x0080 "?Inner@Outer@ns@@SAHXZ" -> 41 err=48879 "static int __cdecl ns::Outer::Inner(void)"
+UnDecorate 0x0800 "?Inner@Outer@ns@@SAHXZ" -> 49 err=48879 "public: static int __cdecl ns::Outer::Inner(void)"
+UnDecorate 0x0000 "?ptr@@3PAHA" -> 9 err=48879 "int * ptr"
+UnDecorate 0x1000 "?ptr@@3PAHA" -> 3 err=48879 "ptr"
+UnDecorate 0x0002 "?ptr@@3PAHA" -> 9 err=48879 "int * ptr"
+UnDecorate 0x0004 "?ptr@@3PAHA" -> 9 err=48879 "int * ptr"
+UnDecorate 0x0080 "?ptr@@3PAHA" -> 9 err=48879 "int * ptr"
+UnDecorate 0x0800 "?ptr@@3PAHA" -> 9 err=48879 "int * ptr"
+UnDecorate 0x0000 "?c@@3QBHB" -> 19 err=48879 "int const * const c"
+UnDecorate 0x1000 "?c@@3QBHB" -> 1 err=48879 "c"
+UnDecorate 0x0002 "?c@@3QBHB" -> 19 err=48879 "int const * const c"
+UnDecorate 0x0004 "?c@@3QBHB" -> 19 err=48879 "int const * const c"
+UnDecorate 0x0080 "?c@@3QBHB" -> 19 err=48879 "int const * const c"
+UnDecorate 0x0800 "?c@@3QBHB" -> 19 err=48879 "int const * const c"
+UnDecorate 0x0000 "??8Class@@QBE_NABV0@@Z" -> 68 err=48879 "public: bool __thiscall Class::operator==(class Class const &)const "
+UnDecorate 0x1000 "??8Class@@QBE_NABV0@@Z" -> 17 err=48879 "Class::operator=="
+UnDecorate 0x0002 "??8Class@@QBE_NABV0@@Z" -> 57 err=48879 "public: bool Class::operator==(class Class const &)const "
+UnDecorate 0x0004 "??8Class@@QBE_NABV0@@Z" -> 63 err=48879 "public: __thiscall Class::operator==(class Class const &)const "
+UnDecorate 0x0080 "??8Class@@QBE_NABV0@@Z" -> 60 err=48879 "bool __thiscall Class::operator==(class Class const &)const "
+UnDecorate 0x0800 "??8Class@@QBE_NABV0@@Z" -> 68 err=48879 "public: bool __thiscall Class::operator==(class Class const &)const "
+UnDecorate 0x0000 "??RFunctor@@QAEHH@Z" -> 47 err=48879 "public: int __thiscall Functor::operator()(int)"
+UnDecorate 0x1000 "??RFunctor@@QAEHH@Z" -> 19 err=48879 "Functor::operator()"
+UnDecorate 0x0002 "??RFunctor@@QAEHH@Z" -> 36 err=48879 "public: int Functor::operator()(int)"
+UnDecorate 0x0004 "??RFunctor@@QAEHH@Z" -> 43 err=48879 "public: __thiscall Functor::operator()(int)"
+UnDecorate 0x0080 "??RFunctor@@QAEHH@Z" -> 39 err=48879 "int __thiscall Functor::operator()(int)"
+UnDecorate 0x0800 "??RFunctor@@QAEHH@Z" -> 47 err=48879 "public: int __thiscall Functor::operator()(int)"
+UnDecorate 0x0000 "?f@@YAXZZ" -> 19 err=48879 "void __cdecl f(...)"
+UnDecorate 0x1000 "?f@@YAXZZ" -> 1 err=48879 "f"
+UnDecorate 0x0002 "?f@@YAXZZ" -> 11 err=48879 "void f(...)"
+UnDecorate 0x0004 "?f@@YAXZZ" -> 14 err=48879 "__cdecl f(...)"
+UnDecorate 0x0080 "?f@@YAXZZ" -> 19 err=48879 "void __cdecl f(...)"
+UnDecorate 0x0800 "?f@@YAXZZ" -> 19 err=48879 "void __cdecl f(...)"
+UnDecorate 0x0000 "?f@@YAXHZZ" -> 23 err=48879 "void __cdecl f(int,...)"
+UnDecorate 0x1000 "?f@@YAXHZZ" -> 1 err=48879 "f"
+UnDecorate 0x0002 "?f@@YAXHZZ" -> 15 err=48879 "void f(int,...)"
+UnDecorate 0x0004 "?f@@YAXHZZ" -> 18 err=48879 "__cdecl f(int,...)"
+UnDecorate 0x0080 "?f@@YAXHZZ" -> 23 err=48879 "void __cdecl f(int,...)"
+UnDecorate 0x0800 "?f@@YAXHZZ" -> 23 err=48879 "void __cdecl f(int,...)"
+UnDecorate 0x0000 "_main" -> 5 err=48879 "_main"
+UnDecorate 0x1000 "_main" -> 5 err=48879 "_main"
+UnDecorate 0x0002 "_main" -> 5 err=48879 "_main"
+UnDecorate 0x0004 "_main" -> 5 err=48879 "_main"
+UnDecorate 0x0080 "_main" -> 5 err=48879 "_main"
+UnDecorate 0x0800 "_main" -> 5 err=48879 "_main"
+UnDecorate 0x0000 "main" -> 4 err=48879 "main"
+UnDecorate 0x1000 "main" -> 4 err=48879 "main"
+UnDecorate 0x0002 "main" -> 4 err=48879 "main"
+UnDecorate 0x0004 "main" -> 4 err=48879 "main"
+UnDecorate 0x0080 "main" -> 4 err=48879 "main"
+UnDecorate 0x0800 "main" -> 4 err=48879 "main"
+UnDecorate 0x0000 "?bad@@" -> 7 err=48879 " ?? bad"
+UnDecorate 0x1000 "?bad@@" -> 3 err=48879 "bad"
+UnDecorate 0x0002 "?bad@@" -> 7 err=48879 " ?? bad"
+UnDecorate 0x0004 "?bad@@" -> 7 err=48879 " ?? bad"
+UnDecorate 0x0080 "?bad@@" -> 7 err=48879 " ?? bad"
+UnDecorate 0x0800 "?bad@@" -> 7 err=48879 " ?? bad"
+UnDecorate 0x0000 "?" -> 0 err=87 ""
+UnDecorate 0x1000 "?" -> 0 err=87 ""
+UnDecorate 0x0002 "?" -> 0 err=87 ""
+UnDecorate 0x0004 "?" -> 0 err=87 ""
+UnDecorate 0x0080 "?" -> 0 err=87 ""
+UnDecorate 0x0800 "?" -> 0 err=87 ""
+UnDecorate 0x0000 "" -> 4 err=48879 " ?? "
+UnDecorate 0x1000 "" -> 4 err=48879 " ?? "
+UnDecorate 0x0002 "" -> 4 err=48879 " ?? "
+UnDecorate 0x0004 "" -> 4 err=48879 " ?? "
+UnDecorate 0x0080 "" -> 4 err=48879 " ?? "
+UnDecorate 0x0800 "" -> 4 err=48879 " ?? "
+UnDecorate 0x0000 "?@@YAXXZ" -> 8 err=48879 "?@@YAXXZ"
+UnDecorate 0x1000 "?@@YAXXZ" -> 8 err=48879 "?@@YAXXZ"
+UnDecorate 0x0002 "?@@YAXXZ" -> 8 err=48879 "?@@YAXXZ"
+UnDecorate 0x0004 "?@@YAXXZ" -> 8 err=48879 "?@@YAXXZ"
+UnDecorate 0x0080 "?@@YAXXZ" -> 8 err=48879 "?@@YAXXZ"
+UnDecorate 0x0800 "?@@YAXXZ" -> 8 err=48879 "?@@YAXXZ"
+UnDecorate size=5 -> 3 err=48879 bytes 69 6e 74 00 5a 5a
+UnDecorate plain size=5 -> 3 err=48879 bytes 70 6c 61 00 5a 5a
+UnDecorate size=0 -> 0 err=87
+UnDecorate NULL -> 0 err=87
+UnDecorateW -> 43 err=48879 "public: void __thiscall Class::Method(void)"
+MakeSureDirectoryPathExists a\b\ -> 1 err=2 a=10 b=10
+MakeSureDirectoryPathExists c\d\file.txt -> 1 err=2 d=10 file=10
+MakeSureDirectoryPathExists exists -> 1 err=48879
+MakeSureDirectoryPathExists through a file -> 0 err=48879
+MakeSureDirectoryPathExists slashes -> 1 err=3 s2=ffffffff
+MakeSureDirectoryPathExists empty -> 0 err=87
+MakeSureDirectoryPathExists no drive -> 0 err=3
+exit=0

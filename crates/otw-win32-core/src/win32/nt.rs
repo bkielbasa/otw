@@ -788,6 +788,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(if returned != 0 { STATUS_SUCCESS } else { 0xC000_000D })
         }
+        // The debug classes: no process of OTW's is debugged (#1613).
+        "NtQueryInformationProcess" if matches!(p(1), 7 | 30 | 31) => {
+            let status = crate::win32::dbghelp::debug::query_process(ctx, memory, arg(0), p(1), arg(2), p(3), arg(4));
+            ok(u64::from(status.unwrap_or(0xC000_0008))) // STATUS_INVALID_HANDLE
+        }
         // A process handle without PROCESS_QUERY_LIMITED_INFORMATION (#1336).
         "NtQueryInformationProcess"
             if arg(1) == 0
@@ -1536,7 +1541,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ctx.shared.borrow_mut().nt.function_tables.push((arg(2), arg(0), p(1)));
             ok(1)
         }
-        "RtlCaptureStackBackTrace" => ok(0),
+        // (skip, count, frames, &hash), #1613.
+        "RtlCaptureStackBackTrace" => ok(crate::win32::dbghelp::walk::capture_back_trace(ctx, memory, p(0), p(1), arg(2), arg(3))),
         "RtlAddGrowableFunctionTable" => {
             // (&handle, table, count, maximum, base, limit)
             let index = {

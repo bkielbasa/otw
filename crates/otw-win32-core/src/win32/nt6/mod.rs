@@ -100,6 +100,8 @@ pub struct State {
     pub contexts: HashMap<u32, objctx::Context>,
     /// Windows Error Reporting's registrations (`wer`).
     pub wer: wer::State,
+    /// DBGHELP's symbol handler (`dbghelp`).
+    pub dbghelp: crate::win32::dbghelp::State,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -132,6 +134,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| ui10::arg_count(name))
         .or_else(|| minidump::arg_count(name))
         .or_else(|| wer::arg_count(name))
+        .or_else(|| crate::win32::dbghelp::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
@@ -173,7 +176,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| win10::call(ctx, memory, name, &a))
         .or_else(|| ui10::call(ctx, memory, name, &a))
         .or_else(|| minidump::call(ctx, memory, name, &a))
-        .or_else(|| wer::call(ctx, memory, name, &a))?;
+        .or_else(|| wer::call(ctx, memory, name, &a))
+        .or_else(|| crate::win32::dbghelp::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))
 }
 
