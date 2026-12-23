@@ -99,14 +99,16 @@ fn with_routine(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let counted = args[count_at];
     let datagram_send = matches!(name, "WSASendTo" | "WSASendMsg");
     let kept = if datagram_send && counted != 0 { memory.read_u32(counted) } else { None };
-    let event = io_routines::hide_event(memory, overlapped);
+    // Its hEvent the program's throughout (#1584).
+    crate::win32::kernel32::quiet_event(ctx, overlapped, true);
+    let event = 0;
     // The call as without the routine.
     let mut plain = args.to_vec();
     plain[routine_at] = 0;
     let outcome = super::super::dispatch(ctx, memory, &ImportName::ByName(name.into()), &plain)?;
     let error = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
     if outcome.value != 0 && error != WSA_IO_PENDING {
-        io_routines::show_event(memory, overlapped, event);
+        crate::win32::kernel32::quiet_event(ctx, overlapped, false);
         return Some(outcome);
     }
     if synchronous || ioctl {

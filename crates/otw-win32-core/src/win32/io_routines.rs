@@ -32,12 +32,19 @@
 //!   still under way are cancelled (Internal STATUS_CANCELLED, the data
 //!   left for the next read), those that ended are forgotten.
 //!
+//! - While a ReadFileEx or WriteFileEx is under way its OVERLAPPED is as
+//!   the program left it: Internal, InternalHigh and hEvent (0x1111,
+//!   0x2222, 0x3330 in `pipe1518.c x-ex-*`, #1584); at its end, before
+//!   the routine runs, Internal and InternalHigh say it (0 and the bytes,
+//!   STATUS_CANCELLED, STATUS_PIPE_BROKEN), hEvent still untouched.
+//!
 //! An operation is watched here until its OVERLAPPED's Internal leaves
 //! STATUS_PENDING, which every call of the program and every round of a
-//! wait looks at ([`look`]). Its hEvent is kept aside meanwhile (the
-//! field 0), so that what ends it sets no event, and put back before its
-//! routine is queued. (Windows leaves Internal as it was while a
-//! ReadFileEx or WriteFileEx is under way; OTW's reads STATUS_PENDING.)
+//! wait looks at ([`look`]). ReadFileEx and WriteFileEx run on an
+//! OVERLAPPED of OTW's own (`Watched::shadow`, the program's offsets, no
+//! event), copied into the program's at the end; a WinSock call's hEvent
+//! is kept aside (the field 0), so that what ends it sets no event, and
+//! put back before its routine is queued.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -72,6 +79,9 @@ struct Watched {
     kind: Kind,
     /// Its thread ended: cancelled if under way, never called.
     orphaned: bool,
+    /// The OVERLAPPED of OTW's the operation runs on (ReadFileEx's and
+    /// WriteFileEx's), copied into the program's when it ends.
+    shadow: Option<u32>,
 }
 
 /// The process's operations with routines under way.
@@ -114,7 +124,7 @@ pub fn show_event(memory: &mut dyn GuestMemory, overlapped: u32, event: u64) {
 #[allow(clippy::too_many_arguments)]
 pub fn watch(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, routine: u64, event: u64, kind: Kind, now: bool) {
     let thread = memory.current_thread();
-    ctx.shared.borrow_mut().ext.get_mut::<IoRoutines>().0.push(Watched { thread, routine, handle, overlapped, event, kind, orphaned: false });
+    ctx.shared.borrow_mut().ext.get_mut::<IoRoutines>().0.push(Watched { thread, routine, handle, overlapped, event, kind, orphaned: false, shadow: None });
     if now {
         look(ctx, memory);
     }
@@ -150,11 +160,16 @@ pub fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let size = memory.ptr_size();
     let mut under_way = Vec::new();
     for op in watched {
-        let status = memory.read_ptr(op.overlapped).unwrap_or(0);
+        let runs_on = op.shadow.unwrap_or(op.overlapped);
+        let status = memory.read_ptr(runs_on).unwrap_or(0);
         if op.orphaned {
             if status == STATUS_PENDING {
-                cancel(ctx, memory, op.handle, op.overlapped);
+                cancel(ctx, memory, op.handle, runs_on);
             }
+            if let Some(shadow) = op.shadow {
+                end_shadow(ctx, memory, shadow, op.overlapped);
+            }
+            crate::win32::kernel32::quiet_event(ctx, op.overlapped, false);
             show_event(memory, op.overlapped, op.event);
             continue;
         }
@@ -162,6 +177,10 @@ pub fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
             under_way.push(op);
             continue;
         }
+        if let Some(shadow) = op.shadow {
+            end_shadow(ctx, memory, shadow, op.overlapped);
+        }
+        crate::win32::kernel32::quiet_event(ctx, op.overlapped, false);
         let bytes = memory.read_ptr(op.overlapped + size).unwrap_or(0) as u32;
         show_event(memory, op.overlapped, op.event);
         let args: Vec<u64> = match op.kind {
@@ -178,6 +197,25 @@ pub fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let routines = &mut shared.ext.get_mut::<IoRoutines>().0;
     under_way.append(routines);
     *routines = under_way;
+}
+
+/// An operation on `shadow` is over: what it ended with goes to the
+/// program's `overlapped` (Internal, InternalHigh), `shadow` freed.
+fn end_shadow(ctx: &ApiContext, memory: &mut dyn GuestMemory, shadow: u32, overlapped: u32) {
+    let size = memory.ptr_size();
+    let (status, bytes) = (memory.read_ptr(shadow).unwrap_or(0), memory.read_ptr(shadow + size).unwrap_or(0));
+    let _ = memory.write_ptr(overlapped, status);
+    let _ = memory.write_ptr(overlapped + size, bytes);
+    ctx.shared.borrow_mut().heap.free(shadow);
+}
+
+/// The OVERLAPPED an operation of the program's `overlapped` runs on
+/// (CancelIoEx of it, #1584): OTW's own for a ReadFileEx or WriteFileEx
+/// under way, else `overlapped`.
+pub fn runs_on(ctx: &ApiContext, overlapped: u32) -> u32 {
+    let shared = ctx.shared.borrow();
+    let Some(routines) = shared.ext.find::<IoRoutines>() else { return overlapped };
+    routines.0.iter().find(|op| op.overlapped == overlapped).and_then(|op| op.shadow).unwrap_or(overlapped)
 }
 
 /// CancelIoEx(handle, overlapped), as the program's call goes.
@@ -215,13 +253,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         return Some(ApiOutcome::wide(0, count));
     }
     let before = ctx.shared.borrow().last_error;
-    // (A call that fails at once leaves the OVERLAPPED as it was.)
+    // An anonymous pipe's read end calls no routine: the read goes on the
+    // program's OVERLAPPED.
+    let anonymous = crate::win32::ipc::is_pipe_read_end(ctx, handle);
+    // Else it runs on an OVERLAPPED of OTW's: the program's is left as it
+    // was until the end, its hEvent for good (#1584).
     let size = memory.ptr_size();
+    let shadow = if anonymous { None } else { ctx.shared.borrow_mut().heap.alloc(32) };
+    let runs_on = match shadow {
+        Some(shadow) => {
+            let offsets = memory.read_bytes(overlapped + 2 * size, 8).unwrap_or_else(|| vec![0; 8]);
+            let _ = memory.write_bytes(shadow, &[0; 32]);
+            let _ = memory.write_bytes(shadow + 2 * size, &offsets);
+            shadow
+        }
+        None => overlapped,
+    };
+    // (A call that fails at once leaves the OVERLAPPED as it was.)
     let fields = (memory.read_ptr(overlapped).unwrap_or(0), memory.read_ptr(overlapped + size).unwrap_or(0));
-    let event = hide_event(memory, overlapped);
+    let event = if shadow.is_some() { 0 } else { hide_event(memory, overlapped) };
     let plain = if name == "ReadFileEx" { "ReadFile" } else { "WriteFile" };
     let import = crate::kernel::pe::ImportName::ByName(plain.into());
-    let plain_args = [handle, buffer, length, 0, overlapped];
+    let plain_args = [handle, buffer, length, 0, runs_on];
     // (As the program's own call goes, to whichever handle it is.)
     let args = if memory.ptr_size() == 8 {
         crate::kernel::syscall::Args::new(plain_args.iter().map(|&a| u64::from(a)).collect(), true)
@@ -233,18 +286,27 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let error = ctx.shared.borrow().last_error;
     // The end of a file is the routine's to say (38).
     if !done && error != ERROR_IO_PENDING && error != ERROR_HANDLE_EOF {
-        let _ = memory.write_ptr(overlapped, fields.0);
-        let _ = memory.write_ptr(overlapped + size, fields.1);
-        show_event(memory, overlapped, event);
+        match shadow {
+            Some(shadow) => {
+                ctx.shared.borrow_mut().heap.free(shadow);
+            }
+            None => {
+                let _ = memory.write_ptr(overlapped, fields.0);
+                let _ = memory.write_ptr(overlapped + size, fields.1);
+                show_event(memory, overlapped, event);
+            }
+        }
         return Some(ApiOutcome::wide(0, count));
     }
     ctx.shared.borrow_mut().last_error = before;
-    // An anonymous pipe's read end calls no routine.
-    if crate::win32::ipc::is_pipe_read_end(ctx, handle) {
+    if anonymous {
         show_event(memory, overlapped, event);
         return Some(ApiOutcome::wide(1, count));
     }
-    watch(ctx, memory, handle, overlapped, routine, event, Kind::File, true);
+    let thread = memory.current_thread();
+    let op = Watched { thread, routine, handle, overlapped, event, kind: Kind::File, orphaned: false, shadow };
+    ctx.shared.borrow_mut().ext.get_mut::<IoRoutines>().0.push(op);
+    look(ctx, memory);
     Some(ApiOutcome::wide(1, count))
 }
 

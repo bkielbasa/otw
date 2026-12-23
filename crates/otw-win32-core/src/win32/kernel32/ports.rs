@@ -317,12 +317,37 @@ pub fn forget_handle_port(ctx: &ApiContext, handle: u32) {
     forget_file_port(ctx, handle);
 }
 
+/// The OVERLAPPEDs of this process's operations with a completion
+/// routine under way (a WinSock call's, #1584): their hEvent is the
+/// program's, neither unset at the start nor set at the end (`bind1246.c
+/// cx-apc-*`: 0x3330 throughout).
+#[derive(Default)]
+pub struct QuietEvents(std::collections::HashSet<u32>);
+
+/// `overlapped`'s operation has a completion routine (`on`), or is over.
+pub fn quiet_event(ctx: &ApiContext, overlapped: u32, on: bool) {
+    let mut shared = ctx.shared.borrow_mut();
+    let quiet = &mut shared.ext.get_mut::<QuietEvents>().0;
+    if on {
+        quiet.insert(overlapped);
+    } else {
+        quiet.remove(&overlapped);
+    }
+}
+
+fn is_quiet(ctx: &ApiContext, overlapped: u32) -> bool {
+    ctx.shared.borrow().ext.find::<QuietEvents>().is_some_and(|quiet| quiet.0.contains(&overlapped))
+}
+
 /// An overlapped call of a leaf's handle starts (a socket's WSARecv,
 /// #1517): its OVERLAPPED's Internal is STATUS_PENDING and its event
 /// (the low bit aside) unset, as Windows does before it looks at the
 /// socket.
 pub fn start_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32) {
     let _ = memory.write_ptr(overlapped, STATUS_PENDING);
+    if is_quiet(ctx, overlapped) {
+        return;
+    }
     let event = event_of(memory, overlapped) as u32 & !1;
     if event != 0 {
         crate::win32::sync::reset_event(&mut ctx.shared.borrow_mut().sync, event);
@@ -340,7 +365,9 @@ pub fn start_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlappe
 /// pended and one done in the call that read nothing (`bind1246.c
 /// iocp1517`).
 pub fn end_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, status: u64, bytes: u32, done_in_call: bool, may_defer: bool) {
-    let event = event_of(memory, overlapped);
+    // (One with a completion routine: its hEvent is not OTW's to set.)
+    let quiet = is_quiet(ctx, overlapped);
+    let event = if quiet { 0 } else { event_of(memory, overlapped) };
     let skipped = done_in_call && {
         let shared = ctx.shared.borrow();
         let ports = shared.ext.get::<FilePorts>();
@@ -355,6 +382,9 @@ pub fn end_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
     if may_defer && posts && event == 0 {
         let _ = memory.write_ptr(overlapped, STATUS_PENDING);
         ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().deferred.insert(u64::from(overlapped), (status, bytes));
+    } else if quiet {
+        let _ = memory.write_ptr(overlapped, status);
+        let _ = memory.write_ptr(overlapped + memory.ptr_size(), u64::from(bytes));
     } else {
         finish_overlapped_as(ctx, memory, overlapped, status, bytes);
     }

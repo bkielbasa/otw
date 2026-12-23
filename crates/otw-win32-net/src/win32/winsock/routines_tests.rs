@@ -884,3 +884,108 @@ fn winsock_events_are_kernel32_events_32() {
 fn winsock_events_are_kernel32_events_64() {
     events(true);
 }
+
+/// `bind1246.c cx1579`'s WSAOVERLAPPED lines (#1584).
+const CX1579: &str = include_str!("testdata/cx1579-windows.txt");
+
+/// C's `%#lx`: 0 has no prefix.
+fn hex(value: u64) -> String {
+    let value = value as u32;
+    if value == 0 { "0".into() } else { format!("{value:#x}") }
+}
+
+impl Probe {
+    /// The probe's cx_fields.
+    fn cx_fields(&mut self, label: &str, ov: u32) -> String {
+        let p = self.ptr();
+        let (internal, high, event) = (self.m.read_ptr(ov).unwrap(), self.m.read_ptr(ov + p).unwrap(), self.m.read_ptr(ov + 2 * p + 8).unwrap());
+        format!("{label} internal={} high={high} event={}", hex(internal), hex(event))
+    }
+
+    /// The probe's cx_alert: SleepEx(1000, TRUE), each routine printing
+    /// its arguments and the OVERLAPPED.
+    fn cx_alert(&mut self, label: &str) -> String {
+        self.settle();
+        let w = self.k32("SleepEx", &[1000, 1]);
+        let mut line = label.to_string();
+        for (routine, args) in std::mem::take(&mut self.m.calls) {
+            assert_eq!(routine, ROUTINE);
+            let fields = self.cx_fields("", args[2] as u32);
+            line += &format!(" routine err={} n={} flags={}{fields}", args[0], args[1], args[3]);
+        }
+        line + &format!(" sleep={w}")
+    }
+
+    /// The probe's cx_apc of a WSARecv (`then`: 0 the peer sends "hi",
+    /// 3 "there" was sent before, 4 CancelIoEx of it).
+    fn cx_apc(&mut self, p: &str, then: u32) -> Vec<String> {
+        let (s, mut c) = self.pair();
+        if then == 3 {
+            c.write_all(b"there").unwrap();
+            self.settle();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let ov = OVS[0];
+        let size = self.ptr();
+        self.m.write_bytes(ov, &[0; 32]).unwrap();
+        self.m.write_ptr(ov, 0x1111).unwrap();
+        self.m.write_ptr(ov + size, 0x2222).unwrap();
+        self.m.write_ptr(ov + 2 * size + 8, 0x3330).unwrap();
+        self.wsabuf(64, BUF);
+        self.m.write_u32(N, DEAD).unwrap();
+        self.m.write_u32(FLAGS, 0).unwrap();
+        self.ws2("WSASetLastError", &[DEAD]);
+        let r = self.ws2("WSARecv", &[s, WSABUF, 1, N, FLAGS, ov, ROUTINE]) as i32;
+        let err = if r < 0 { self.wsa_error() } else { 0 };
+        let n = self.m.read_u32(N).unwrap();
+        let mut lines = vec![format!("{p} ret={r} err={err} n={n}")];
+        lines.push(self.cx_fields(&format!("{p}-pending"), ov));
+        self.k32("Sleep", &[10]);
+        lines.push(self.cx_fields(&format!("{p}-later"), ov));
+        match then {
+            0 => c.write_all(b"hi").unwrap(),
+            4 => {
+                self.k32("CancelIoEx", &[s, ov]);
+            }
+            _ => {}
+        }
+        // (Until it ended, as the probe's Sleep(200) saw it.)
+        let started = Instant::now();
+        while self.m.read_ptr(ov).unwrap() == 0x103 && started.elapsed() < Duration::from_secs(10) {
+            self.settle();
+        }
+        lines.push(self.cx_fields(&format!("{p}-ended"), ov));
+        lines.push(self.cx_alert(&format!("{p}-alert")));
+        lines.push(self.cx_fields(&format!("{p}-after"), ov));
+        self.ws2("closesocket", &[s]);
+        lines
+    }
+}
+
+fn cx_windows(p: &str) -> Vec<String> {
+    let prefix = format!("{p} ");
+    let dash = format!("{p}-");
+    CX1579.lines().filter(|l| (l.starts_with(&prefix) || l.starts_with(&dash)) && !l.starts_with(&format!("{p}-there")) && !l.starts_with(&format!("{p}-cancel"))).map(String::from).collect()
+}
+
+/// While a WSARecv with a completion routine is under way its Internal
+/// says STATUS_PENDING, InternalHigh and hEvent are as the program left
+/// them; at the end Internal and InternalHigh say how, hEvent never
+/// touched (#1584).
+fn cx1579(x64: bool) {
+    let mut p = Probe::new(x64);
+    for (label, then) in [("cx-apc-recv", 0), ("cx-apc-recv-there", 3), ("cx-apc-recv-cancel", 4)] {
+        let ours = p.cx_apc(label, then);
+        assert_eq!(ours, cx_windows(label), "{label} {} bits", p.ptr() * 8);
+    }
+}
+
+#[test]
+fn a_wsarecv_with_a_routine_leaves_its_event_and_count_alone_32() {
+    cx1579(false);
+}
+
+#[test]
+fn a_wsarecv_with_a_routine_leaves_its_event_and_count_alone_64() {
+    cx1579(true);
+}

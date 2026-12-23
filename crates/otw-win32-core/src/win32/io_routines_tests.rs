@@ -111,15 +111,11 @@ impl Probe {
         }
     }
 
-    /// The probe's `a_line`. (Windows leaves Internal as it was while a
-    /// ReadFileEx is under way; OTW's says STATUS_PENDING: read as the
-    /// zero the probe left there.)
+    /// The probe's `a_line`. (Internal is as it was while a ReadFileEx is
+    /// under way, #1584.)
     fn a_line(&mut self, label: &str) {
         let n = self.m.read_u32(N).unwrap();
-        let internal = match self.m.read_ptr(OVS[0]).unwrap() {
-            0x103 => 0,
-            internal => internal,
-        };
+        let internal = self.m.read_ptr(OVS[0]).unwrap();
         let event = self.event(0);
         self.line = format!("apc-{label} ret={} gle={} n={n} internal={internal:#x} event={event}", self.ret as i32, self.gle);
     }
@@ -345,4 +341,112 @@ fn completion_routines_are_queued_in_turn_and_forgotten_with_their_thread() {
     assert_eq!(apcs.queued_to(1), vec![(0x1000, vec![0, 3, 0x6000, 0]), (0x2000, vec![7]), (0x3000, vec![0x26, 0, 0x6040])]);
     apcs.forget_thread(2);
     assert!(apcs.queued_to(2).is_empty());
+}
+
+/// `pipe1518.exe x1579`'s output on Windows (Server 2025, 64-bit; the
+/// lines replayed here were the same on 2022 and in 32-bit processes).
+const X1579: &str = include_str!("testdata/pipe1518-x1579-windows.txt");
+
+impl Probe {
+    /// The probe's x_fields: the OVERLAPPED as it is now.
+    fn x_fields(&mut self, label: &str, ov: u32) -> String {
+        let p = self.ptr();
+        let (internal, high, event) = (self.m.read_ptr(ov).unwrap(), self.m.read_ptr(ov + p).unwrap(), self.m.read_ptr(ov + 2 * p + 8).unwrap());
+        format!("{label} internal={} high={high} event={}", hex(internal), hex(event))
+    }
+
+    /// The probe's x_alert: SleepEx(1000, TRUE), the routine printing the
+    /// OVERLAPPED as it finds it.
+    fn x_alert(&mut self, label: &str) -> String {
+        self.settle();
+        let w = self.call("SleepEx", &[1000, 1]);
+        let mut line = label.to_string();
+        for (routine, args) in std::mem::take(&mut self.m.calls) {
+            assert_eq!(routine, ROUTINE);
+            let fields = self.x_fields("", args[2] as u32);
+            line += &format!(" routine err={} n={}{fields}", args[0], args[1]);
+        }
+        line + &format!(" sleep={w}")
+    }
+
+    /// The probe's x_ex: ReadFileEx or WriteFileEx of `h`, its OVERLAPPED
+    /// set to 0x1111, 0x2222, 0x3330 first, looked at under way, after
+    /// `then` ended it (0: the other end reads or writes, 1: CancelIoEx,
+    /// 2: the other end closes), after the routine ran.
+    fn x_ex(&mut self, p: &str, h: u32, write: bool, length: u32, then: u32, other: u32) -> Vec<String> {
+        let ov = OVS[0];
+        let size = self.ptr();
+        self.m.write_bytes(ov, &[0; 32]).unwrap();
+        self.m.write_ptr(ov, 0x1111).unwrap();
+        self.m.write_ptr(ov + size, 0x2222).unwrap();
+        self.m.write_ptr(ov + 2 * size + 8, 0x3330).unwrap();
+        if write {
+            self.m.write_bytes(TEXT, &[0; 200]).unwrap();
+            self.file_ex("WriteFileEx", h, TEXT, length, ov);
+        } else {
+            self.rfex(h, length, ov);
+        }
+        let mut lines = vec![format!("{p} ret={} gle={}", self.ret, if self.ret != 0 { 0 } else { self.gle })];
+        lines.push(self.x_fields(&format!("{p}-pending"), ov));
+        self.call("Sleep", &[10]);
+        lines.push(self.x_fields(&format!("{p}-later"), ov));
+        match then {
+            0 if write => {
+                self.call("ReadFile", &[other, BUF, 200, N2, 0]);
+            }
+            0 => {
+                self.m.write_bytes(TEXT + 0x100, b"hello").unwrap();
+                self.call("WriteFile", &[other, TEXT + 0x100, 5, N2, 0]);
+            }
+            1 => {
+                self.call("CancelIoEx", &[h, ov]);
+            }
+            _ => {
+                self.call("CloseHandle", &[other]);
+            }
+        }
+        self.settle();
+        lines.push(self.x_fields(&format!("{p}-ended"), ov));
+        lines.push(self.x_alert(&format!("{p}-alert")));
+        lines.push(self.x_fields(&format!("{p}-after"), ov));
+        lines
+    }
+}
+
+/// C's `%#lx`: 0 has no prefix.
+fn hex(value: u64) -> String {
+    let value = value as u32;
+    if value == 0 { "0".into() } else { format!("{value:#x}") }
+}
+
+/// While a ReadFileEx or WriteFileEx is under way its OVERLAPPED is as
+/// the program left it, Internal, InternalHigh and hEvent; at the end
+/// Internal and InternalHigh say how it ended, before the routine runs,
+/// and hEvent is never touched (`pipe1518.c x-ex-*`, #1584).
+fn x1579(x64: bool) {
+    let mut p = Probe::new(x64);
+    let pipe: &[u8] = if x64 { b"\\\\.\\pipe\\x1579w\0" } else { b"\\\\.\\pipe\\x1579n\0" };
+    p.m.write_bytes(PIPE, pipe).unwrap();
+    // PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 16 bytes.
+    let server = p.call("CreateNamedPipeA", &[PIPE, 0x4000_0003, 0, 4, 16, 16, 0, 0]);
+    let client = p.call("CreateFileA", &[PIPE, 0xC000_0000, 0, 0, 3, 0, 0]);
+    assert_ne!(client, u32::MAX);
+    let mut ours = vec!["x-ex-open ret=1 gle=0".to_string()];
+    ours.extend(p.x_ex("x-ex-read", server, false, 64, 0, client));
+    ours.extend(p.x_ex("x-ex-read-cancel", server, false, 64, 1, client));
+    ours.extend(p.x_ex("x-ex-write", server, true, 100, 0, client));
+    ours.extend(p.x_ex("x-ex-read-broken", server, false, 64, 2, client));
+    p.call("CloseHandle", &[server]);
+    let windows: Vec<&str> = X1579.lines().filter(|l| l.starts_with("x-ex-")).collect();
+    assert_eq!(ours, windows, "{} bits", if x64 { 64 } else { 32 });
+}
+
+#[test]
+fn read_file_ex_leaves_the_overlapped_as_it_was_while_under_way_32() {
+    x1579(false);
+}
+
+#[test]
+fn read_file_ex_leaves_the_overlapped_as_it_was_while_under_way_64() {
+    x1579(true);
 }

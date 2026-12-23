@@ -1417,7 +1417,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             }
         }
         "CancelIo" | "CancelIoEx" => {
-            let overlapped = (name == "CancelIoEx" && p(1) != 0).then_some(p(1));
+            // (A ReadFileEx's or WriteFileEx's runs on OTW's own, #1584.)
+            let overlapped = (name == "CancelIoEx" && p(1) != 0).then(|| crate::win32::io_routines::runs_on(ctx, p(1)));
             if pipe_end(ctx, p(0)).is_none() {
                 // A socket's receives (#1517).
                 return crate::win32::dlls::registry::cancel_io(ctx, memory, p(0), overlapped)
