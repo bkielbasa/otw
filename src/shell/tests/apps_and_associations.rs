@@ -706,7 +706,7 @@ fn the_keyboard_alone_opens_every_panel_moves_in_it_and_gives_the_focus_back() {
     assert!(logo(&mut f.shell, 'b', false));
     assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Network));
     assert!(f.shell.wants_keyboard());
-    assert_eq!(f.shell.spoken().as_deref(), Some("Ethernet, connected (10.0.2.15), notification area icon"));
+    assert_eq!(f.shell.spoken().as_deref(), Some("Ethernet (10.0.2.15), notification area icon"));
     press(&mut f.shell, Key::Right);
     assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Bluetooth));
     // Enter opens its panel with the focus in it; Esc closes it and the

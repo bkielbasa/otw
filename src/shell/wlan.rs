@@ -441,25 +441,28 @@ pub fn shown(cards: &[CardStatus], wifi: &Status, connectivity: &Connectivity, a
 }
 
 /// The icon's tip: the state in a few words ("HomeNet, strong signal,
-/// internet").
+/// internet"). "Internet" only once the internet check answered: while it
+/// runs the tip says so, and when nothing checks it names the connection
+/// without claiming more than a link and an address (#1707).
 pub fn tip(cards: &[CardStatus], wifi: &Status, connectivity: &Connectivity, airplane: bool) -> String {
     let Some(shown) = shown(cards, wifi, connectivity, airplane) else { return String::new() };
-    let reach = |name: &str, detail: String| match Reach::of(connectivity) {
-        Reach::Internet => format!("{name}{detail}, internet"),
-        Reach::NoInternet => format!("{name}{detail}: no internet"),
-        Reach::SignIn => format!("{name}: no internet (the network needs you to sign in)"),
-        Reach::Unknown => format!("{name}{detail}, connected"),
+    let reach = |name: &str, detail: String| match connectivity {
+        Connectivity::Internet => format!("{name}{detail}, internet"),
+        Connectivity::Local(_) => format!("{name}{detail}: no internet"),
+        Connectivity::SignIn { .. } => format!("{name}: no internet (the network needs you to sign in)"),
+        Connectivity::Checking => format!("{name}{detail}, checking the internet…"),
+        Connectivity::Unknown | Connectivity::NoNetwork => format!("{name}{detail}"),
     };
     match shown {
         Shown::Cable(_) => {
             let card = cable_up(cards, wifi).expect("connected");
-            let mut text = reach("Ethernet", String::new());
-            if Reach::of(connectivity) == Reach::Unknown {
-                if let Some((address, _)) = card.address {
-                    text = format!("Ethernet, connected ({address})");
-                }
-            }
-            text
+            // The address while the internet is not known to answer: what
+            // there is instead.
+            let detail = match (connectivity, card.address) {
+                (Connectivity::Unknown | Connectivity::Checking | Connectivity::NoNetwork, Some((address, _))) => format!(" ({address})"),
+                _ => String::new(),
+            };
+            reach("Ethernet", detail)
         }
         Shown::Wifi { .. } => {
             let State::Connected(link) = &wifi.state else { unreachable!() };
@@ -975,12 +978,53 @@ mod tests {
         assert_eq!(tip_of(&[], &radio(joined("HomeNet", -60), true), Connectivity::Local(Limit::NoNames), false), "HomeNet, strong signal: no internet");
         assert_eq!(tip_of(&[], &radio(joined("TrainWiFi", -60), true), Connectivity::SignIn { url: String::new() }, false), "TrainWiFi: no internet (the network needs you to sign in)");
         assert_eq!(tip_of(&[cable(true, true)], &Status::default(), Connectivity::Internet, false), "Ethernet, internet");
-        assert_eq!(tip_of(&[cable(true, true)], &Status::default(), Connectivity::Unknown, false), "Ethernet, connected (10.0.2.15)");
+        assert_eq!(tip_of(&[cable(true, true)], &Status::default(), Connectivity::Unknown, false), "Ethernet (10.0.2.15)");
+        assert_eq!(tip_of(&[cable(true, true)], &Status::default(), Connectivity::Checking, false), "Ethernet (10.0.2.15), checking the internet…");
+        assert_eq!(tip_of(&[cable(true, true)], &Status::default(), Connectivity::Local(Limit::NoWayOut), false), "Ethernet: no internet");
+        assert_eq!(tip_of(&[], &radio(joined("HomeNet", -60), true), Connectivity::Checking, false), "HomeNet, strong signal, checking the internet…");
+        assert_eq!(tip_of(&[], &radio(joined("HomeNet", -60), true), Connectivity::Unknown, false), "HomeNet, strong signal");
         assert_eq!(tip_of(&[cable(false, false)], &Status::default(), Connectivity::NoNetwork, false), "Not connected: no cable");
         assert_eq!(tip_of(&[cable(false, false)], &radio(State::Disconnected, false), Connectivity::NoNetwork, false), "Not connected: no cable, Wi-Fi is off");
         assert_eq!(tip_of(&[cable(true, false)], &Status::default(), Connectivity::NoNetwork, false), "Ethernet: waiting for an address");
         assert_eq!(tip_of(&[], &radio(State::Disconnected, false), Connectivity::NoNetwork, true), "Airplane mode");
         assert_eq!(tip_of(&[], &radio(State::Connecting { ssid: "Cafe".into() }, true), Connectivity::Checking, false), "Connecting to Cafe…");
+    }
+
+    #[test]
+    fn the_tip_follows_a_cable_from_plugged_in_to_unplugged_and_never_claims_the_internet_early() {
+        let steps = [
+            // Plugged in, no address yet.
+            (cable(true, false), Connectivity::NoNetwork, "Ethernet: waiting for an address"),
+            // An address, the check not started yet.
+            (cable(true, true), Connectivity::Unknown, "Ethernet (10.0.2.15)"),
+            // The check is asked, no answer yet.
+            (cable(true, true), Connectivity::Checking, "Ethernet (10.0.2.15), checking the internet…"),
+            // The answer arrives.
+            (cable(true, true), Connectivity::Internet, "Ethernet, internet"),
+            // A later check fails.
+            (cable(true, true), Connectivity::Local(Limit::NoNames), "Ethernet: no internet"),
+            // The cable is pulled.
+            (cable(false, false), Connectivity::NoNetwork, "Not connected: no cable"),
+        ];
+        for (card, connectivity, want) in steps {
+            let text = tip(&[card], &Status::default(), &connectivity, false);
+            assert_eq!(text, want, "{connectivity:?}");
+            if connectivity != Connectivity::Internet {
+                assert!(!text.contains("internet") || text.contains("no internet") || text.contains("checking"), "{text}");
+                assert!(!text.contains("connected") || text.starts_with("Not connected"), "{text}");
+            }
+        }
+        // Wi-Fi the same way: joined, checking, answered, failed, dropped.
+        let wifi_steps = [
+            (radio(State::Connecting { ssid: "Cafe".into() }, true), Connectivity::NoNetwork, "Connecting to Cafe…"),
+            (radio(joined("Cafe", -60), true), Connectivity::Checking, "Cafe, strong signal, checking the internet…"),
+            (radio(joined("Cafe", -60), true), Connectivity::Internet, "Cafe, strong signal, internet"),
+            (radio(joined("Cafe", -60), true), Connectivity::Local(Limit::NoWayOut), "Cafe, strong signal: no internet"),
+            (radio(State::Disconnected, true), Connectivity::NoNetwork, "Not connected: no Wi-Fi network joined"),
+        ];
+        for (wifi, connectivity, want) in wifi_steps {
+            assert_eq!(tip(&[], &wifi, &connectivity, false), want, "{connectivity:?}");
+        }
     }
 
     #[test]
