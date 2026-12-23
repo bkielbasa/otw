@@ -29,9 +29,10 @@
 //! height a candidate is held to is the em at its cell's proportion,
 //! em x cell / (cell - internal leading). This gives all but 24 of the
 //! 966 lines with no width of the six faces it covers and 2166 of the
-//! 2430 with one (`raster_tests.rs`, #1473); Terminal's strikes are its
-//! own (#1455) and it is not here. PROOF_QUALITY is never stretched
-//! (`LogFont::stretch`).
+//! 2430 with one (`raster_tests.rs`, #1473); Terminal's strikes and costs
+//! are its own (`fixed::pick_terminal`, #1455) and it is not here.
+//! PROOF_QUALITY is never stretched (`LogFont::stretch`; the fixed-pitch
+//! faces' strike then `pick_unstretched`).
 //!
 //! (#1473: Windows' own penalty weights for Windows 3.x, Microsoft's
 //! "Windows Font Mapping" (Ron Gery, 1992), Table 1, with the stretch
@@ -140,10 +141,24 @@ const MOST_ALONG: i32 = 5;
 /// LOGFONT's lfHeight and lfWidth in device pixels (no height: the cell
 /// of 16).
 pub fn pick(strikes: &[Strike], height: i32, width: i32) -> Stretch {
+    pick_within(strikes, height, width, true)
+}
+
+/// The strike `pick`'s costs give unstretched, as the mapper gives a
+/// font of PROOF_QUALITY (`LogFont::fixed_stretch`).
+pub fn pick_unstretched(strikes: &[Strike], height: i32, width: i32) -> Stretch {
+    pick_within(strikes, height, width, false)
+}
+
+fn pick_within(strikes: &[Strike], height: i32, width: i32, stretched: bool) -> Stretch {
     let mut best: Option<(f64, Stretch)> = None;
     for &strike in strikes {
-        for up in 1..=MOST_UP {
-            let along = if width == 0 { up.min(MOST_ALONG) } else { ((f64::from(width.unsigned_abs()) / f64::from(strike.average) + 0.5) as i32).clamp(1, MOST_ALONG) };
+        for up in 1..=if stretched { MOST_UP } else { 1 } {
+            let along = match width {
+                _ if !stretched => 1,
+                0 => up.min(MOST_ALONG),
+                _ => ((f64::from(width.unsigned_abs()) / f64::from(strike.average) + 0.5) as i32).clamp(1, MOST_ALONG),
+            };
             let cell = f64::from(strike.cell * up);
             let want = match height {
                 0 => f64::from(super::DEFAULT_RASTER_CELL),

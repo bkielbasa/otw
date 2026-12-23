@@ -240,3 +240,40 @@ the same line for line). Server 2025's kept as
 - MS Serif's and Small Fonts' cell of 11: the default character 2 wide,
   ink 1 3 2 10, their 0x95 3 (1 5 3 7). Courier's and Fixedsys' default
   character is the cell's width; Courier's at 25 is '@'.
+
+## Rounds fix1455 and fix1455b (#1455, #1514)
+
+Run 51237736581 (2026-12-23, `raster1290.exe fix1455`) and run
+51239361712 (`raster1290.exe fix1455b`), each on Server 2025 and 2022
+from a throwaway branch `ci-1455`; the two outputs of each are the same
+line for line. Server 2025's kept as `gdi/testdata/fix1455-windows.txt`
+and `gdi/testdata/fix1455b-windows.txt`, replayed by
+`gdi/fixed_tests.rs` and `gdi/default_char_tests.rs`.
+
+- EnumFontFamiliesExW gives Terminal (OEM_CHARSET) eleven strikes, in
+  this order: 12 by 8, 6 by 4, 12 by 5, 8 by 6 (tmWeight 700), 12 by 7
+  (ascent 9), 18 by 10, 16 by 12, 8 by 16, 8 by 8, 12 by 16 and 12 by 8
+  again; none has internal leading or an overhang. Their digitized
+  aspects are 96 96 but 48 160, 48 80, 72 192 and 72 96 for the last
+  four, which no height alone selects, only a width. Courier's are 13,
+  16, 20 (96 dpi), 16, 20 and 25 (120 dpi), ascents 11, 13, 16, 20;
+  Fixedsys' one 15 by 8, ascent 12, internal leading 3.
+- With no width Terminal's mapper gives the 6 by 4 at 1 to 7 (never
+  stretched), the 8 by 6 at 8 to 11, the 12 by 8 at 12 to 15, the 16 by
+  12 at 16 and 17 (and no height), the 18 by 10 at 18 to 23, then
+  stretches of them as many times each way, at most 5 (24 the 12 twice,
+  31 the 16 twice, 36 the 18 twice, 40 the 8 five times, 46 the 16
+  three times, 53 the 18 three times, 60 the 12 five times, 100 the 18
+  five times); a negative height the same as the positive one.
+- Bold (lfWeight 700) is the strike emboldened as MS Sans Serif's: the
+  average and greatest width a pixel more, tmOverhang 1, the extent of
+  each character a pixel more and GetCharWidthA two; stretched, the
+  widths the bold strike's stretched and a pixel more. Terminal's 8 by 6
+  is the same regular and bold (700, overhang 0).
+- Every byte of these faces has the strike's one width (GetCharWidthA of
+  'A', 'i', 'W', 0x01, 0xB0, 0xDB, 0x80).
+- TextOutA of Terminal's tmDefaultChar 31 draws nothing; a character it
+  lacks (TextOutW of U+03B1) is drawn as a box where that is 31 (0 3 5 8
+  in the 12 by 5, 0 1 7 9 in the 12 by 7, 1 4 9 12 in the 18 by 10), the
+  grave accent where 96, nothing where 32. The 8 by 8, 8 by 16 and 12 by
+  16 have the 12 by 8's characters, TEXTMETRICA 1 254 32 32.

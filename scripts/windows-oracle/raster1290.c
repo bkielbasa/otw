@@ -815,6 +815,8 @@ static void stock1425(HDC dc) {
 }
 
 static void def1395(HDC dc);
+static void fix1455(HDC dc);
+static void fix1455b(HDC dc);
 
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
@@ -862,6 +864,14 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "def1395")) {
         def1395(dc);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "fix1455")) {
+        fix1455(dc);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "fix1455b")) {
+        fix1455b(dc);
         return 0;
     }
 
@@ -971,6 +981,138 @@ static void def1395(HDC dc) {
                 GetTextExtentPoint32A(dc, (LPCSTR)&c, 1, &size);
                 printf("%c", cell_is(def_bits, def_w, X0, size.cx) ? 'D' : '.');
             }
+            printf("\n");
+            DeleteObject(SelectObject(dc, old));
+        }
+}
+
+/* Round fix1455 (#1455, #1514), `raster1290.exe fix1455`: the fixed
+ * pitch raster faces (Terminal, Courier, Fixedsys) and MS Serif's and
+ * Small Fonts' default characters:
+ *   fe "FACE" cs CHARSET lf HEIGHT WIDTH WEIGHT tm HEIGHT ASCENT DESCENT
+ *       INTERNAL AVE MAX WEIGHT OVERHANG ASPECTX ASPECTY FIRST LAST
+ *       DEFAULT BREAK PITCHFAMILY (EnumFontFamiliesExW's every callback)
+ *   f "FACE" wt WEIGHT h H w W tm HEIGHT ASCENT DESCENT INTERNAL AVE MAX
+ *       WEIGHT OVERHANG ASPECTX ASPECTY DEFAULT (TEXTMETRICA's)
+ *       ext CX (GetTextExtentPoint32A of "Hello, World")
+ *       cw A i W 0x01 0xB0 0xDB 0x80 (GetCharWidthA)
+ *       H box L T R B, g box ..., def box ... (TextOutA of 'H', 'g' and
+ *        tmDefaultChar alone, the ink box from the origin)
+ *   (Terminal, Courier and Fixedsys at DEFAULT_CHARSET, heights -60 to
+ *    100, weights 400 and 700; Terminal with widths 1 to 40 at heights
+ *    0, 8, 12 and 32; MS Serif and Small Fonts at heights 1 to 60) */
+static int CALLBACK fix1455_enum(const LOGFONTW *lf, const TEXTMETRICW *tm, DWORD type, LPARAM param) {
+    (void)type;
+    (void)param;
+    printf("fe \"%ls\" cs %d lf %ld %ld %ld tm %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %d %d %d %d %d\n", lf->lfFaceName, lf->lfCharSet,
+           lf->lfHeight, lf->lfWidth, lf->lfWeight, tm->tmHeight, tm->tmAscent, tm->tmDescent, tm->tmInternalLeading, tm->tmAveCharWidth,
+           tm->tmMaxCharWidth, tm->tmWeight, tm->tmOverhang, tm->tmDigitizedAspectX, tm->tmDigitizedAspectY, tm->tmFirstChar,
+           tm->tmLastChar, tm->tmDefaultChar, tm->tmBreakChar, tm->tmPitchAndFamily);
+    return 1;
+}
+
+static void fix1455_ink(HDC dc, const char *name, BYTE c) {
+    clear();
+    TextOutA(dc, X0, Y0, (LPCSTR)&c, 1);
+    printf(" %s", name);
+    box();
+}
+
+static void fix1455_line(HDC dc, const wchar_t *face, int weight, int height, int width) {
+    LOGFONTW lf = {0};
+    lf.lfHeight = height;
+    lf.lfWidth = width;
+    lf.lfWeight = weight;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy(lf.lfFaceName, face);
+    HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+    TEXTMETRICA tm;
+    GetTextMetricsA(dc, &tm);
+    SIZE size = {0};
+    GetTextExtentPoint32A(dc, "Hello, World", 12, &size);
+    printf("f \"%ls\" wt %d h %d w %d tm %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %d ext %ld cw", face, weight, height, width, tm.tmHeight,
+           tm.tmAscent, tm.tmDescent, tm.tmInternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth, tm.tmWeight, tm.tmOverhang,
+           tm.tmDigitizedAspectX, tm.tmDigitizedAspectY, (BYTE)tm.tmDefaultChar, size.cx);
+    const UINT bytes[] = {'A', 'i', 'W', 0x01, 0xB0, 0xDB, 0x80};
+    for (int k = 0; k < 7; k++) {
+        INT cw = 0;
+        GetCharWidthA(dc, bytes[k], bytes[k], &cw);
+        printf(" %d", cw);
+    }
+    fix1455_ink(dc, "H", 'H');
+    fix1455_ink(dc, "g", 'g');
+    fix1455_ink(dc, "def", (BYTE)tm.tmDefaultChar);
+    printf("\n");
+    DeleteObject(SelectObject(dc, old));
+}
+
+static void fix1455(HDC dc) {
+    static const wchar_t *fixed[] = {L"Terminal", L"Courier", L"Fixedsys"};
+    static const int sets[] = {OEM_CHARSET, DEFAULT_CHARSET, DEFAULT_CHARSET};
+    for (int f = 0; f < 3; f++) {
+        LOGFONTW lf = {0};
+        lf.lfCharSet = (BYTE)sets[f];
+        wcscpy(lf.lfFaceName, fixed[f]);
+        EnumFontFamiliesExW(dc, &lf, (FONTENUMPROCW)fix1455_enum, 0, 0);
+    }
+    for (int f = 0; f < 3; f++)
+        for (int weight = 400; weight <= 700; weight += 300)
+            for (int h = -60; h <= 100; h++)
+                fix1455_line(dc, fixed[f], weight, h, 0);
+    static const int wheights[] = {0, 8, 12, 32};
+    for (int k = 0; k < 4; k++)
+        for (int w = 1; w <= 40; w++)
+            fix1455_line(dc, L"Terminal", 400, wheights[k], w);
+    static const wchar_t *serif[] = {L"MS Serif", L"Small Fonts"};
+    for (int f = 0; f < 2; f++)
+        for (int h = 1; h <= 60; h++)
+            fix1455_line(dc, serif[f], 400, h, 0);
+}
+
+/* Round fix1455b (#1455), `raster1290.exe fix1455b`: Terminal at a height
+ * and width that pick each of its strikes:
+ *   t h H w W tm HEIGHT AVE a FIRST LAST DEFAULT BREAK (TEXTMETRICA)
+ *       w FIRST LAST DEFAULT BREAK (TEXTMETRICW) def box ... (TextOutA of
+ *       tmDefaultChar) wa box ... (TextOutW of U+03B1, a character it
+ *       lacks) wd box ... (TextOutW of tmDefaultChar)
+ *   (twice each, the second after drawing 'H') */
+static void fix1455b(HDC dc) {
+    static const int asked[][2] = {{6, 0}, {8, 0}, {12, 0}, {16, 0}, {18, 0}, {12, 1}, {12, 7}, {8, 7}, {8, 12}, {12, 12}, {24, 0}, {36, 0}};
+    for (int k = 0; k < (int)(sizeof asked / sizeof asked[0]); k++)
+        for (int pass = 0; pass < 2; pass++) {
+            LOGFONTW lf = {0};
+            lf.lfHeight = asked[k][0];
+            lf.lfWidth = asked[k][1];
+            lf.lfWeight = 400;
+            lf.lfCharSet = DEFAULT_CHARSET;
+            wcscpy(lf.lfFaceName, L"Terminal");
+            HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+            TEXTMETRICA tma;
+            TEXTMETRICW tm;
+            GetTextMetricsA(dc, &tma);
+            GetTextMetricsW(dc, &tm);
+            if (pass) {
+                clear();
+                TextOutA(dc, X0, Y0, "H", 1);
+                GdiFlush();
+            }
+            printf("t h %d w %d tm %ld %ld a %d %d %d %d w %d %d %d %d", asked[k][0], asked[k][1], tm.tmHeight, tm.tmAveCharWidth,
+                   (BYTE)tma.tmFirstChar, (BYTE)tma.tmLastChar, (BYTE)tma.tmDefaultChar, (BYTE)tma.tmBreakChar, tm.tmFirstChar,
+                   tm.tmLastChar, tm.tmDefaultChar, tm.tmBreakChar);
+            BYTE c = (BYTE)tma.tmDefaultChar;
+            clear();
+            TextOutA(dc, X0, Y0, (LPCSTR)&c, 1);
+            printf(" def");
+            box();
+            clear();
+            TextOutW(dc, X0, Y0, L"\x03B1", 1);
+            printf(" wa");
+            box();
+            WCHAR d = tm.tmDefaultChar;
+            clear();
+            TextOutW(dc, X0, Y0, &d, 1);
+            printf(" wd");
+            box();
             printf("\n");
             DeleteObject(SelectObject(dc, old));
         }

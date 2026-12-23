@@ -139,9 +139,8 @@ fn ink_box(face: &gfx::FontFace, byte: u8) -> Option<[i32; 4]> {
 /// 32, W 32 8482 129 32; System, Courier, MS Serif, Fixedsys and Small
 /// Fonts 32 255 128 32, W 32 8482 8364 32; Terminal 0 255 96 0, at 12
 /// and 24 pixels 1 254 32 32, at 18 0 255 31 31; Courier's strike of 25
-/// '@'), every line but those where OTW's Terminal strike is not
-/// Windows' (asked 36, 37, 39 and 58 Windows gives its 18 stretched,
-/// 31 31; OTW its strike of 32, 96 0, #1455).
+/// '@'), every line (Terminal's at 36 to 39 and 58 its 18 stretched, 31
+/// 31, since its strikes are Windows', #1455).
 #[test]
 fn get_text_metrics_gives_a_raster_fonts_characters_as_windows() {
     let (ctx, mut memory) = setup();
@@ -156,8 +155,7 @@ fn get_text_metrics_gives_a_raster_fonts_characters_as_windows() {
         checked += 1;
     }
     assert_eq!(checked, 240);
-    let terminal_18 = |h: i32| format!("Terminal h {h}: [0, 255, 96, 0] [0, 8482, 96, 0]");
-    assert_eq!(differ, [36, 37, 39, 58].map(terminal_18));
+    assert_eq!(differ, Vec::<String>::new());
     // raster1290's: each raster font the mapper gives at lfHeight 0 and
     // -11 (the blocks of a charset it maps to Arial are TrueType's).
     let mut fonts = 0;
@@ -261,10 +259,13 @@ fn hfont1270s_lacking_characters_are_the_default_width() {
 /// Serif's `same` bytes (those drawn as its 0x81) are those five, and
 /// OTW's default glyph is not any byte's (#1513): it draws as the default
 /// where `a_lacking_character_has_windows_default_width_and_ink` has it.
+/// Courier's and Fixedsys' too, being Windows' strikes (#1455), and MS
+/// Serif's and Small Fonts' own default character's width (#1514).
 #[test]
 fn the_five_undefined_bytes_draw_nothing_at_the_default_width() {
     let (ctx, mut memory) = setup();
-    let mut checked = 0;
+    let mut checked = Vec::new();
+    let mut differ = Vec::new();
     for line in lines().into_iter().filter(|l| l.face != "Terminal") {
         let dc = dc_with(&ctx, &mut memory, &line.face, line.height, line.weight);
         let face = face_of(&ctx, dc);
@@ -273,21 +274,70 @@ fn the_five_undefined_bytes_draw_nothing_at_the_default_width() {
         }
         let at = format!("{} wt {} h {}", line.face, line.weight, line.height);
         assert_eq!(line.x81, None, "{at}: Windows draws nothing");
-        // (OTW's Courier and Fixedsys are not Windows' widths.)
-        if !(matches!(line.face.as_str(), "MS Sans Serif" | "System") || matches!(line.face.as_str(), "MS Serif" | "Small Fonts") && line.cell == 11) {
+        // (Nothing drawn, at the default's width, GetCharWidth32W's too.)
+        let mut width = |byte: u8| char_width(&ctx, &mut memory, dc, u32::from(crate::win32::unicode::ansi_to_wide(&[byte])[0]));
+        let agrees = gfx::default_glyph::UNDEFINED.into_iter().all(|byte| (ink_box(face, byte), face.advance(byte), width(byte)) == (None, line.cww[3], line.cww[3]));
+        if !agrees || face.default_glyph().advance != line.cww[3] {
+            differ.push(format!("{} h {}", line.face, line.height));
             continue;
         }
-        for byte in gfx::default_glyph::UNDEFINED {
-            assert_eq!(ink_box(face, byte), None, "{at} {byte:#x}");
-            assert_eq!(face.advance(byte), line.cww[3], "{at} {byte:#x}");
-            assert_eq!(char_width(&ctx, &mut memory, dc, u32::from(crate::win32::unicode::ansi_to_wide(&[byte])[0])), line.cww[3], "{at} {byte:#x}");
-        }
-        assert_eq!(face.default_glyph().advance, line.cww[3], "{at}");
         if line.face == "MS Sans Serif" {
             let drawn: Vec<u8> = (0x7F..=0xA0u8).enumerate().filter(|&(k, _)| line.same[k]).map(|(_, b)| b).collect();
             assert_eq!(drawn, gfx::default_glyph::UNDEFINED, "{at}");
         }
-        checked += 1;
+        checked.push(line.face.clone());
     }
-    assert_eq!(checked, 75);
+    // (Every line but Small Fonts' where OTW's face is not Windows' strike
+    // stretched: its face of 20 and 24 and their double, whose default is
+    // OTW's MS Sans Serif's, a column or two wider than Windows' 4 and 8.)
+    let count = |f: &str| checked.iter().filter(|g| *g == f).count();
+    assert_eq!(["MS Sans Serif", "System", "MS Serif", "Small Fonts", "Courier", "Fixedsys"].map(count), [42, 30, 13, 15, 29, 30]);
+    assert_eq!(differ, [20, 21, 24, 25, 40, 43].map(|h| format!("Small Fonts h {h}")));
+}
+
+/// Courier, Fixedsys, MS Serif, Small Fonts and Terminal draw a character
+/// they lack as their own default character (#1514), wherever OTW's face
+/// is Windows' strike (as the mapper stretches it): GetCharWidth32W of
+/// U+03B1 is Windows' (Courier's and Fixedsys' the cell's width), and
+/// the default glyph inks Windows' box of TextOutW of U+03B1 (MS Serif's
+/// and Small Fonts' 0x95 too), but where it is one of the face's own
+/// characters, whose glyph it is: Courier's '@' at 25, Terminal's grave
+/// accent, its blank.
+#[test]
+fn each_family_draws_a_lacking_character_as_its_own_default() {
+    let (ctx, mut memory) = setup();
+    let mut checked = Vec::new();
+    for line in lines() {
+        if !matches!(line.face.as_str(), "Courier" | "Fixedsys" | "MS Serif" | "Small Fonts" | "Terminal") {
+            continue;
+        }
+        let dc = dc_with(&ctx, &mut memory, &line.face, line.height, line.weight);
+        let (face, stretch) = {
+            let shared = ctx.shared.borrow();
+            let attrs = shared.gdi.dcs.get(&dc).unwrap().attrs.clone();
+            let device = shared.gdi.dc_raster(&attrs);
+            (device.face, device.font.stretch().unwrap())
+        };
+        if face.stretch != (stretch.along, stretch.up) || face.height != stretch.strike.cell * stretch.up || face.height != line.cell {
+            continue;
+        }
+        let at = format!("{} h {}", line.face, line.height);
+        assert_eq!(char_width(&ctx, &mut memory, dc, 0x3B1), line.cww[3], "{at}");
+        let own = match line.a[2] {
+            64 => Some(b'@'),
+            96 => Some(b'`'),
+            32 => Some(b' '),
+            _ => None,
+        };
+        match own {
+            Some(byte) => assert_eq!(face.default_glyph().bits, face.glyph(byte).bits, "{at}"),
+            None => assert_eq!(ink_box(&face.as_default(), mixed::DEFAULT_BYTE), line.alpha, "{at}"),
+        }
+        if matches!(line.face.as_str(), "MS Serif" | "Small Fonts") {
+            assert_eq!(ink_box(face, 0x95), line.x95, "{at}");
+        }
+        checked.push(line.face.clone());
+    }
+    let count = |face: &str| checked.iter().filter(|f| *f == face).count();
+    assert_eq!([count("Courier"), count("Fixedsys"), count("MS Serif"), count("Small Fonts"), count("Terminal")], [29, 30, 13, 12, 30], "{checked:?}");
 }

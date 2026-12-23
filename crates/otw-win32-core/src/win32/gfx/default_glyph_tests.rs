@@ -94,3 +94,39 @@ fn a_default_character_is_its_ink_box_filled() {
     assert_eq!(bold.advance, 5);
     assert_eq!(bold.bits[5], 0b0111_0000);
 }
+
+/// MS Serif's and Small Fonts' own default character (#1514): their face
+/// of a cell `FAMILIES` names is the font file's face with its default
+/// glyph (`FontFace::default_glyph`) and 0x95 their measured boxes filled
+/// (bold a column wider), the five undefined bytes blank at the default's
+/// width (#1513), and every other glyph the same; another family, or a cell not named, is the face
+/// itself.
+#[test]
+fn a_family_with_its_own_default_character_has_its_face() {
+    let mut checked = 0;
+    for face in font_faces().iter().filter(|f| !f.system) {
+        for (family, cell, default, bullet) in FAMILIES {
+            let own = family_face(face, family);
+            if face.height != cell {
+                let named = FAMILIES.iter().any(|(f, c, ..)| *f == family && *c == face.height);
+                assert_eq!(core::ptr::eq(own, face), !named, "{family} {}", face.height);
+                continue;
+            }
+            let extra = i32::from(face.bold);
+            let boxed = |ink: Ink| Some((ink.left, ink.top, ink.right + extra, ink.bottom));
+            assert_eq!((ink_box(&own.as_default(), 0x81), own.default_glyph().advance), (boxed(default), default.advance + extra), "{family} {cell}");
+            for byte in UNDEFINED {
+                assert_eq!((ink_box(own, byte), own.advance(byte)), (None, default.advance + extra), "{family} {cell} {byte:#x}");
+            }
+            assert_eq!((ink_box(own, 0x95), own.advance(0x95)), (boxed(bullet), bullet.advance + extra), "{family} {cell}");
+            for byte in (32..=255u8).filter(|b| *b != 0x95 && !UNDEFINED.contains(b)) {
+                assert_eq!(own.glyph(byte).bits, face.glyph(byte).bits, "{family} {cell} {byte:#x}");
+            }
+            assert!(core::ptr::eq(family_face(face, family), own), "made once");
+            checked += 1;
+        }
+        assert!(core::ptr::eq(family_face(face, "MS Sans Serif"), face));
+    }
+    // (13, 16 and 20 of MS Serif, 13 of Small Fonts; regular and bold.)
+    assert_eq!(checked, 8);
+}

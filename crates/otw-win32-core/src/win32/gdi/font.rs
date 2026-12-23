@@ -112,6 +112,8 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
     let (along, up) = face.stretch;
     let internal = match font.stretch() {
         _ if face.system => face.height - face.ascent,
+        // (A fixed-pitch strike's own, stretched: Fixedsys' 3, #1455.)
+        _ if font.fixed_stretch().is_some() => font.fixed_stretch().map_or(0, |s| s.strike.internal * s.up),
         Some(stretch) if up > 1 => stretch.strike.internal * up,
         _ => (face.height - (font.drawn_cell() as f32 / 1.2) as i32).max(0),
     };
@@ -135,7 +137,7 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         0,
         device.metric_x(face.average_width() + wider),
         device.metric_x(if face.system { SYSTEM_MAX_WIDTH * along } else { face.max_width() } + wider),
-        if face.bold { 700 } else { 400 },
+        if face.bold || face.heavy { 700 } else { 400 },
         device.overhang(),
         aspect_x,
         aspect_y,

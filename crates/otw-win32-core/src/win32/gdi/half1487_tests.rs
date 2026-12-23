@@ -107,14 +107,14 @@ fn differences_1487() -> [[usize; 10]; 3] {
 /// widths were off). Left (#1487): a cell of 2400 where a unit is a
 /// hundredth of a pixel, whose em of 20.625 pixels Windows takes to 2062
 /// (internal leading 338) where the inverse, 100, gives 2063. The raster
-/// faces' lines are off as much before as after (MS Sans Serif's and
-/// Courier's strikes at these scales, not the rounding); the System
-/// font's are Windows'.
+/// faces' lines are off as much before as after (MS Sans Serif's
+/// strikes at these scales, not the rounding; Courier's fewer since its
+/// strikes are Windows', #1455); the System font's are Windows'.
 #[test]
 fn round_1487_is_windows_but_in_these_lines() {
     let lines = WINDOWS_1487.lines().filter(|l| l.starts_with("tm1487 ")).count();
     assert_eq!(lines, 13 * 3 * (2 * 48 + 2 * 5 + 1));
-    let expected = [[0, 0, 0, 4, 0, 0, 0, 0, 0, 0], [174, 149, 140, 310, 10, 230, 322, 205, 174, 205], [0; 10]];
+    let expected = [[0, 0, 0, 4, 0, 0, 0, 0, 0, 0], [73, 48, 69, 157, 10, 72, 134, 45, 73, 45], [0; 10]];
     assert_eq!(differences_1487(), expected);
 }
 

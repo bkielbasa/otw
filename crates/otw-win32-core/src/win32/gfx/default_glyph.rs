@@ -23,7 +23,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{FontFace, Glyph};
+use super::{FontFace, Glyph, GLYPHS};
 
 /// An advance and the ink box in it: columns `left..right`, rows
 /// `top..bottom` of the cell.
@@ -126,6 +126,56 @@ pub fn draw_default(face: &mut FontFace) {
     }
     debug_assert_eq!(face.glyphs.len(), 224 + crate::win32::unicode::SYMBOLS.len());
     face.glyphs.push(default);
+}
+
+/// The families whose default character is their own at a cell OTW has a
+/// face of, Windows' strike of that cell (round def1395, #1514): the
+/// default character's ink and its 0x95's. MS Serif's 4 wide at 13 and
+/// 16 (rows 3 to 12, 4 to 13) and a 2 by 2 dot at 20 (1 14 3 16), its
+/// 0x95 the same; Small Fonts' at 13 MS Sans Serif's, its 0x95 its own,
+/// 4 wide (1 6 4 9). (Their cell of 11 is the face of 11's own.)
+pub const FAMILIES: [(&str, i32, Ink, Ink); 4] = [
+    ("MS Serif", 13, ink(4, 1, 3, 3, 12), ink(4, 1, 3, 3, 12)),
+    ("MS Serif", 16, ink(4, 1, 4, 3, 13), ink(4, 1, 4, 3, 13)),
+    ("MS Serif", 20, ink(4, 1, 14, 3, 16), ink(4, 1, 14, 3, 16)),
+    ("Small Fonts", 13, ink(3, 1, 3, 3, 12), ink(4, 1, 6, 4, 9)),
+];
+
+/// `face` (a regular or bold face of the font file, unstretched) with the
+/// default character and 0x95 of `family` where that family has its own
+/// at the face's cell (`FAMILIES`), else `face` itself. Made once each.
+pub fn family_face(face: &'static FontFace, family: &str) -> &'static FontFace {
+    let Some(&(name, _, default, bullet)) = FAMILIES.iter().find(|(f, cell, ..)| f.eq_ignore_ascii_case(family.trim()) && *cell == face.height) else {
+        return face;
+    };
+    if face.system || face.stretch != (1, 1) || face.italic.is_some() {
+        return face;
+    }
+    type Key = (usize, &'static str);
+    static MADE: std::sync::Mutex<Vec<(Key, &'static FontFace)>> = std::sync::Mutex::new(Vec::new());
+    let key = (face as *const FontFace as usize, name);
+    let mut made = MADE.lock().expect("family faces");
+    if let Some(&(_, done)) = made.iter().find(|(k, _)| *k == key) {
+        return done;
+    }
+    let mut glyphs = face.glyphs.clone();
+    let default = filled(default, face.height, face.bold);
+    // (The five undefined bytes blank at its width, #1513.)
+    let blank = Glyph { advance: default.advance, stride: default.stride, bits: vec![0u8; default.bits.len()] };
+    for byte in UNDEFINED {
+        glyphs[usize::from(byte - 32)] = blank.clone();
+    }
+    glyphs[usize::from(0x95u8 - 32)] = filled(bullet, face.height, face.bold);
+    // (Its default glyph in the slot after the symbols, `FontFace::default_glyph`.)
+    let slot = GLYPHS + crate::win32::unicode::SYMBOLS.len();
+    if glyphs.len() > slot {
+        glyphs[slot] = default;
+    } else {
+        glyphs.push(default);
+    }
+    let own: &'static FontFace = Box::leak(Box::new(FontFace { glyphs, ..*face }));
+    made.push((key, own));
+    own
 }
 
 #[cfg(test)]

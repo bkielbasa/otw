@@ -1,0 +1,1265 @@
+cp 1252 437
+fe "Terminal" cs 255 lf 12 8 400 tm 12 10 2 0 8 8 400 0 96 96 1 8482 32 32 48
+fe "Terminal" cs 255 lf 6 4 400 tm 6 5 1 0 4 4 400 0 96 96 0 8482 96 0 48
+fe "Terminal" cs 255 lf 12 5 400 tm 12 10 2 0 5 5 400 0 96 96 0 8482 31 31 48
+fe "Terminal" cs 255 lf 8 6 700 tm 8 7 1 0 6 6 700 0 96 96 0 8482 96 0 48
+fe "Terminal" cs 255 lf 12 7 400 tm 12 9 3 0 7 7 400 0 96 96 0 8482 31 31 48
+fe "Terminal" cs 255 lf 18 10 400 tm 18 16 2 0 10 10 400 0 96 96 0 8482 31 31 48
+fe "Terminal" cs 255 lf 16 12 400 tm 16 14 2 0 12 12 400 0 96 96 0 8482 96 0 48
+fe "Terminal" cs 255 lf 8 16 400 tm 8 7 1 0 16 16 400 0 48 160 1 8482 32 32 48
+fe "Terminal" cs 255 lf 8 8 400 tm 8 7 1 0 8 8 400 0 48 80 1 8482 32 32 48
+fe "Terminal" cs 255 lf 12 16 400 tm 12 10 2 0 16 16 400 0 72 192 1 8482 32 32 48
+fe "Terminal" cs 255 lf 12 8 400 tm 12 10 2 0 8 8 400 0 72 96 1 8482 32 32 48
+fe "Courier" cs 0 lf 13 8 400 tm 13 11 2 0 8 8 400 0 96 96 32 8482 8364 32 48
+fe "Courier" cs 0 lf 16 9 400 tm 16 13 3 0 9 9 400 0 96 96 32 8482 8364 32 48
+fe "Courier" cs 0 lf 20 12 400 tm 20 16 4 0 12 12 400 0 96 96 32 8482 8364 32 48
+fe "Courier" cs 0 lf 16 9 400 tm 16 13 3 0 9 9 400 0 120 120 32 8482 8364 32 48
+fe "Courier" cs 0 lf 20 12 400 tm 20 16 4 0 12 12 400 0 120 120 32 8482 8364 32 48
+fe "Courier" cs 0 lf 25 15 400 tm 25 20 5 0 15 15 400 0 120 120 32 8482 64 32 48
+fe "Fixedsys" cs 0 lf 15 8 400 tm 15 12 3 3 8 8 400 0 96 96 32 8482 8364 32 48
+f "Terminal" wt 400 h -60 w 0 tm 60 50 10 0 40 40 400 0 480 480 32 ext 480 cw 40 40 40 40 40 40 40 H box 0 5 30 50 g box 0 20 35 60 def box none
+f "Terminal" wt 400 h -59 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h -58 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h -57 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h -56 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h -55 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h -54 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h -53 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h -52 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h -51 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h -50 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h -49 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h -48 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h -47 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h -46 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h -45 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h -44 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h -43 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h -42 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h -41 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h -40 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h -39 w 0 tm 36 32 4 0 20 20 400 0 192 192 31 ext 240 cw 20 20 20 20 20 20 20 H box 2 4 18 32 g box 2 14 18 36 def box none
+f "Terminal" wt 400 h -38 w 0 tm 36 32 4 0 20 20 400 0 192 192 31 ext 240 cw 20 20 20 20 20 20 20 H box 2 4 18 32 g box 2 14 18 36 def box none
+f "Terminal" wt 400 h -37 w 0 tm 36 32 4 0 20 20 400 0 192 192 31 ext 240 cw 20 20 20 20 20 20 20 H box 2 4 18 32 g box 2 14 18 36 def box none
+f "Terminal" wt 400 h -36 w 0 tm 36 32 4 0 20 20 400 0 192 192 31 ext 240 cw 20 20 20 20 20 20 20 H box 2 4 18 32 g box 2 14 18 36 def box none
+f "Terminal" wt 400 h -35 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h -34 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h -33 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h -32 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h -31 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h -30 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h -29 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h -28 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h -27 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h -26 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h -25 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h -24 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h -23 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h -22 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h -21 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h -20 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h -19 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h -18 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h -17 w 0 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h -16 w 0 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h -15 w 0 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h -14 w 0 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h -13 w 0 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h -12 w 0 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h -11 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h -10 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h -9 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h -8 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h -7 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h -6 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h -5 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h -4 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h -3 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h -2 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h -1 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h 0 w 0 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 1 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h 2 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h 3 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h 4 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h 5 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h 6 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h 7 w 0 tm 6 5 1 0 4 4 400 0 96 96 96 ext 48 cw 4 4 4 4 4 4 4 H box 1 0 4 5 g box 1 2 4 6 def box 1 0 3 2
+f "Terminal" wt 400 h 8 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 9 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 10 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 11 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 12 w 0 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h 13 w 0 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h 14 w 0 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h 15 w 0 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h 16 w 0 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 17 w 0 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 18 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h 19 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h 20 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h 21 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h 22 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h 23 w 0 tm 18 16 2 0 10 10 400 0 96 96 31 ext 120 cw 10 10 10 10 10 10 10 H box 1 2 9 16 g box 1 7 9 18 def box none
+f "Terminal" wt 400 h 24 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h 25 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h 26 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h 27 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h 28 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h 29 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h 30 w 0 tm 24 20 4 0 16 16 400 0 192 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 2 12 20 g box 0 8 14 24 def box none
+f "Terminal" wt 400 h 31 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 33 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 34 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 35 w 0 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 36 w 0 tm 36 32 4 0 20 20 400 0 192 192 31 ext 240 cw 20 20 20 20 20 20 20 H box 2 4 18 32 g box 2 14 18 36 def box none
+f "Terminal" wt 400 h 37 w 0 tm 36 32 4 0 20 20 400 0 192 192 31 ext 240 cw 20 20 20 20 20 20 20 H box 2 4 18 32 g box 2 14 18 36 def box none
+f "Terminal" wt 400 h 38 w 0 tm 36 32 4 0 20 20 400 0 192 192 31 ext 240 cw 20 20 20 20 20 20 20 H box 2 4 18 32 g box 2 14 18 36 def box none
+f "Terminal" wt 400 h 39 w 0 tm 36 32 4 0 20 20 400 0 192 192 31 ext 240 cw 20 20 20 20 20 20 20 H box 2 4 18 32 g box 2 14 18 36 def box none
+f "Terminal" wt 400 h 40 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h 41 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h 42 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h 43 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h 44 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h 45 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 400 h 46 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h 47 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h 48 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h 49 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h 50 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h 51 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h 52 w 0 tm 48 42 6 0 36 36 400 0 288 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 42 g box 3 15 33 48 def box 15 3 24 21
+f "Terminal" wt 400 h 53 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h 54 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h 55 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h 56 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h 57 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h 58 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h 59 w 0 tm 54 48 6 0 30 30 400 0 288 288 31 ext 360 cw 30 30 30 30 30 30 30 H box 3 6 27 48 g box 3 21 27 54 def box none
+f "Terminal" wt 400 h 60 w 0 tm 60 50 10 0 40 40 400 0 480 480 32 ext 480 cw 40 40 40 40 40 40 40 H box 0 5 30 50 g box 0 20 35 60 def box none
+f "Terminal" wt 400 h 61 w 0 tm 60 50 10 0 40 40 400 0 480 480 32 ext 480 cw 40 40 40 40 40 40 40 H box 0 5 30 50 g box 0 20 35 60 def box none
+f "Terminal" wt 400 h 62 w 0 tm 60 50 10 0 40 40 400 0 480 480 32 ext 480 cw 40 40 40 40 40 40 40 H box 0 5 30 50 g box 0 20 35 60 def box none
+f "Terminal" wt 400 h 63 w 0 tm 60 50 10 0 40 40 400 0 480 480 32 ext 480 cw 40 40 40 40 40 40 40 H box 0 5 30 50 g box 0 20 35 60 def box none
+f "Terminal" wt 400 h 64 w 0 tm 64 56 8 0 48 48 400 0 384 384 96 ext 576 cw 48 48 48 48 48 48 48 H box 4 0 44 56 g box 4 20 44 64 def box 20 4 32 28
+f "Terminal" wt 400 h 65 w 0 tm 64 56 8 0 48 48 400 0 384 384 96 ext 576 cw 48 48 48 48 48 48 48 H box 4 0 44 56 g box 4 20 44 64 def box 20 4 32 28
+f "Terminal" wt 400 h 66 w 0 tm 64 56 8 0 48 48 400 0 384 384 96 ext 576 cw 48 48 48 48 48 48 48 H box 4 0 44 56 g box 4 20 44 64 def box 20 4 32 28
+f "Terminal" wt 400 h 67 w 0 tm 64 56 8 0 48 48 400 0 384 384 96 ext 576 cw 48 48 48 48 48 48 48 H box 4 0 44 56 g box 4 20 44 64 def box 20 4 32 28
+f "Terminal" wt 400 h 68 w 0 tm 64 56 8 0 48 48 400 0 384 384 96 ext 576 cw 48 48 48 48 48 48 48 H box 4 0 44 56 g box 4 20 44 64 def box 20 4 32 28
+f "Terminal" wt 400 h 69 w 0 tm 64 56 8 0 48 48 400 0 384 384 96 ext 576 cw 48 48 48 48 48 48 48 H box 4 0 44 56 g box 4 20 44 64 def box 20 4 32 28
+f "Terminal" wt 400 h 70 w 0 tm 72 64 8 0 40 40 400 0 384 384 31 ext 480 cw 40 40 40 40 40 40 40 H box 4 8 36 64 g box 4 28 36 72 def box none
+f "Terminal" wt 400 h 71 w 0 tm 72 64 8 0 40 40 400 0 384 384 31 ext 480 cw 40 40 40 40 40 40 40 H box 4 8 36 64 g box 4 28 36 72 def box none
+f "Terminal" wt 400 h 72 w 0 tm 72 64 8 0 40 40 400 0 384 384 31 ext 480 cw 40 40 40 40 40 40 40 H box 4 8 36 64 g box 4 28 36 72 def box none
+f "Terminal" wt 400 h 73 w 0 tm 72 64 8 0 40 40 400 0 384 384 31 ext 480 cw 40 40 40 40 40 40 40 H box 4 8 36 64 g box 4 28 36 72 def box none
+f "Terminal" wt 400 h 74 w 0 tm 72 64 8 0 40 40 400 0 384 384 31 ext 480 cw 40 40 40 40 40 40 40 H box 4 8 36 64 g box 4 28 36 72 def box none
+f "Terminal" wt 400 h 75 w 0 tm 72 64 8 0 40 40 400 0 384 384 31 ext 480 cw 40 40 40 40 40 40 40 H box 4 8 36 64 g box 4 28 36 72 def box none
+f "Terminal" wt 400 h 76 w 0 tm 72 64 8 0 40 40 400 0 384 384 31 ext 480 cw 40 40 40 40 40 40 40 H box 4 8 36 64 g box 4 28 36 72 def box none
+f "Terminal" wt 400 h 77 w 0 tm 72 64 8 0 40 40 400 0 384 384 31 ext 480 cw 40 40 40 40 40 40 40 H box 4 8 36 64 g box 4 28 36 72 def box none
+f "Terminal" wt 400 h 78 w 0 tm 72 64 8 0 40 40 400 0 384 384 31 ext 480 cw 40 40 40 40 40 40 40 H box 4 8 36 64 g box 4 28 36 72 def box none
+f "Terminal" wt 400 h 79 w 0 tm 80 70 10 0 60 60 400 0 480 480 96 ext 720 cw 60 60 60 60 60 60 60 H box 5 0 55 70 g box 5 25 55 80 def box 25 5 40 35
+f "Terminal" wt 400 h 80 w 0 tm 80 70 10 0 60 60 400 0 480 480 96 ext 720 cw 60 60 60 60 60 60 60 H box 5 0 55 70 g box 5 25 55 80 def box 25 5 40 35
+f "Terminal" wt 400 h 81 w 0 tm 80 70 10 0 60 60 400 0 480 480 96 ext 720 cw 60 60 60 60 60 60 60 H box 5 0 55 70 g box 5 25 55 80 def box 25 5 40 35
+f "Terminal" wt 400 h 82 w 0 tm 80 70 10 0 60 60 400 0 480 480 96 ext 720 cw 60 60 60 60 60 60 60 H box 5 0 55 70 g box 5 25 55 80 def box 25 5 40 35
+f "Terminal" wt 400 h 83 w 0 tm 80 70 10 0 60 60 400 0 480 480 96 ext 720 cw 60 60 60 60 60 60 60 H box 5 0 55 70 g box 5 25 55 80 def box 25 5 40 35
+f "Terminal" wt 400 h 84 w 0 tm 80 70 10 0 60 60 400 0 480 480 96 ext 720 cw 60 60 60 60 60 60 60 H box 5 0 55 70 g box 5 25 55 80 def box 25 5 40 35
+f "Terminal" wt 400 h 85 w 0 tm 80 70 10 0 60 60 400 0 480 480 96 ext 720 cw 60 60 60 60 60 60 60 H box 5 0 55 70 g box 5 25 55 80 def box 25 5 40 35
+f "Terminal" wt 400 h 86 w 0 tm 80 70 10 0 60 60 400 0 480 480 96 ext 720 cw 60 60 60 60 60 60 60 H box 5 0 55 70 g box 5 25 55 80 def box 25 5 40 35
+f "Terminal" wt 400 h 87 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 88 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 89 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 90 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 91 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 92 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 93 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 94 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 95 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 96 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 97 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 98 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 99 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 400 h 100 w 0 tm 90 80 10 0 50 50 400 0 480 480 31 ext 600 cw 50 50 50 50 50 50 50 H box 5 10 45 80 g box 5 35 45 90 def box none
+f "Terminal" wt 700 h -60 w 0 tm 60 50 10 0 45 45 700 1 480 480 32 ext 492 cw 42 42 42 42 42 42 42 H box 0 5 31 50 g box 0 20 36 60 def box none
+f "Terminal" wt 700 h -59 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h -58 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h -57 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h -56 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h -55 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h -54 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h -53 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h -52 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h -51 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h -50 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h -49 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h -48 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h -47 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h -46 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h -45 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h -44 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h -43 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h -42 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h -41 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h -40 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h -39 w 0 tm 36 32 4 0 22 22 700 1 192 192 31 ext 252 cw 22 22 22 22 22 22 22 H box 2 4 19 32 g box 2 14 19 36 def box none
+f "Terminal" wt 700 h -38 w 0 tm 36 32 4 0 22 22 700 1 192 192 31 ext 252 cw 22 22 22 22 22 22 22 H box 2 4 19 32 g box 2 14 19 36 def box none
+f "Terminal" wt 700 h -37 w 0 tm 36 32 4 0 22 22 700 1 192 192 31 ext 252 cw 22 22 22 22 22 22 22 H box 2 4 19 32 g box 2 14 19 36 def box none
+f "Terminal" wt 700 h -36 w 0 tm 36 32 4 0 22 22 700 1 192 192 31 ext 252 cw 22 22 22 22 22 22 22 H box 2 4 19 32 g box 2 14 19 36 def box none
+f "Terminal" wt 700 h -35 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h -34 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h -33 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h -32 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h -31 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h -30 w 0 tm 24 20 4 0 18 18 700 1 192 192 32 ext 204 cw 18 18 18 18 18 18 18 H box 0 2 13 20 g box 0 8 15 24 def box none
+f "Terminal" wt 700 h -29 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h -28 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h -27 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h -26 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h -25 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h -24 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h -23 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h -22 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h -21 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h -20 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h -19 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h -18 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h -17 w 0 tm 16 14 2 0 13 13 700 1 96 96 96 ext 156 cw 14 14 14 14 14 14 14 H box 1 0 12 14 g box 1 5 12 16 def box 5 1 9 7
+f "Terminal" wt 700 h -16 w 0 tm 16 14 2 0 13 13 700 1 96 96 96 ext 156 cw 14 14 14 14 14 14 14 H box 1 0 12 14 g box 1 5 12 16 def box 5 1 9 7
+f "Terminal" wt 700 h -15 w 0 tm 12 10 2 0 9 9 700 1 96 96 32 ext 108 cw 10 10 10 10 10 10 10 H box 0 1 7 10 g box 0 4 8 12 def box none
+f "Terminal" wt 700 h -14 w 0 tm 12 10 2 0 9 9 700 1 96 96 32 ext 108 cw 10 10 10 10 10 10 10 H box 0 1 7 10 g box 0 4 8 12 def box none
+f "Terminal" wt 700 h -13 w 0 tm 12 10 2 0 9 9 700 1 96 96 32 ext 108 cw 10 10 10 10 10 10 10 H box 0 1 7 10 g box 0 4 8 12 def box none
+f "Terminal" wt 700 h -12 w 0 tm 12 10 2 0 9 9 700 1 96 96 32 ext 108 cw 10 10 10 10 10 10 10 H box 0 1 7 10 g box 0 4 8 12 def box none
+f "Terminal" wt 700 h -11 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 700 h -10 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 700 h -9 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 700 h -8 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 700 h -7 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h -6 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h -5 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h -4 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h -3 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h -2 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h -1 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h 0 w 0 tm 16 14 2 0 13 13 700 1 96 96 96 ext 156 cw 14 14 14 14 14 14 14 H box 1 0 12 14 g box 1 5 12 16 def box 5 1 9 7
+f "Terminal" wt 700 h 1 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h 2 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h 3 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h 4 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h 5 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h 6 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h 7 w 0 tm 6 5 1 0 5 5 700 1 96 96 96 ext 60 cw 6 6 6 6 6 6 6 H box 1 0 5 5 g box 1 2 5 6 def box 1 0 4 2
+f "Terminal" wt 700 h 8 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 700 h 9 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 700 h 10 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 700 h 11 w 0 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 700 h 12 w 0 tm 12 10 2 0 9 9 700 1 96 96 32 ext 108 cw 10 10 10 10 10 10 10 H box 0 1 7 10 g box 0 4 8 12 def box none
+f "Terminal" wt 700 h 13 w 0 tm 12 10 2 0 9 9 700 1 96 96 32 ext 108 cw 10 10 10 10 10 10 10 H box 0 1 7 10 g box 0 4 8 12 def box none
+f "Terminal" wt 700 h 14 w 0 tm 12 10 2 0 9 9 700 1 96 96 32 ext 108 cw 10 10 10 10 10 10 10 H box 0 1 7 10 g box 0 4 8 12 def box none
+f "Terminal" wt 700 h 15 w 0 tm 12 10 2 0 9 9 700 1 96 96 32 ext 108 cw 10 10 10 10 10 10 10 H box 0 1 7 10 g box 0 4 8 12 def box none
+f "Terminal" wt 700 h 16 w 0 tm 16 14 2 0 13 13 700 1 96 96 96 ext 156 cw 14 14 14 14 14 14 14 H box 1 0 12 14 g box 1 5 12 16 def box 5 1 9 7
+f "Terminal" wt 700 h 17 w 0 tm 16 14 2 0 13 13 700 1 96 96 96 ext 156 cw 14 14 14 14 14 14 14 H box 1 0 12 14 g box 1 5 12 16 def box 5 1 9 7
+f "Terminal" wt 700 h 18 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h 19 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h 20 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h 21 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h 22 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h 23 w 0 tm 18 16 2 0 11 11 700 1 96 96 31 ext 132 cw 12 12 12 12 12 12 12 H box 1 2 10 16 g box 1 7 10 18 def box none
+f "Terminal" wt 700 h 24 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h 25 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h 26 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h 27 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h 28 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h 29 w 0 tm 24 21 3 0 18 18 700 0 288 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 21 g box 3 6 18 24 def box 6 0 12 9
+f "Terminal" wt 700 h 30 w 0 tm 24 20 4 0 18 18 700 1 192 192 32 ext 204 cw 18 18 18 18 18 18 18 H box 0 2 13 20 g box 0 8 15 24 def box none
+f "Terminal" wt 700 h 31 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h 32 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h 33 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h 34 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h 35 w 0 tm 32 28 4 0 26 26 700 1 192 192 96 ext 300 cw 26 26 26 26 26 26 26 H box 2 0 23 28 g box 2 10 23 32 def box 10 2 17 14
+f "Terminal" wt 700 h 36 w 0 tm 36 32 4 0 22 22 700 1 192 192 31 ext 252 cw 22 22 22 22 22 22 22 H box 2 4 19 32 g box 2 14 19 36 def box none
+f "Terminal" wt 700 h 37 w 0 tm 36 32 4 0 22 22 700 1 192 192 31 ext 252 cw 22 22 22 22 22 22 22 H box 2 4 19 32 g box 2 14 19 36 def box none
+f "Terminal" wt 700 h 38 w 0 tm 36 32 4 0 22 22 700 1 192 192 31 ext 252 cw 22 22 22 22 22 22 22 H box 2 4 19 32 g box 2 14 19 36 def box none
+f "Terminal" wt 700 h 39 w 0 tm 36 32 4 0 22 22 700 1 192 192 31 ext 252 cw 22 22 22 22 22 22 22 H box 2 4 19 32 g box 2 14 19 36 def box none
+f "Terminal" wt 700 h 40 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h 41 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h 42 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h 43 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h 44 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h 45 w 0 tm 40 35 5 0 30 30 700 0 480 480 96 ext 360 cw 30 30 30 30 30 30 30 H box 5 0 30 35 g box 5 10 30 40 def box 10 0 20 15
+f "Terminal" wt 700 h 46 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h 47 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h 48 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h 49 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h 50 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h 51 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h 52 w 0 tm 48 42 6 0 39 39 700 1 288 288 96 ext 444 cw 38 38 38 38 38 38 38 H box 3 0 34 42 g box 3 15 34 48 def box 15 3 25 21
+f "Terminal" wt 700 h 53 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h 54 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h 55 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h 56 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h 57 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h 58 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h 59 w 0 tm 54 48 6 0 33 33 700 1 288 288 31 ext 372 cw 32 32 32 32 32 32 32 H box 3 6 28 48 g box 3 21 28 54 def box none
+f "Terminal" wt 700 h 60 w 0 tm 60 50 10 0 45 45 700 1 480 480 32 ext 492 cw 42 42 42 42 42 42 42 H box 0 5 31 50 g box 0 20 36 60 def box none
+f "Terminal" wt 700 h 61 w 0 tm 60 50 10 0 45 45 700 1 480 480 32 ext 492 cw 42 42 42 42 42 42 42 H box 0 5 31 50 g box 0 20 36 60 def box none
+f "Terminal" wt 700 h 62 w 0 tm 60 50 10 0 45 45 700 1 480 480 32 ext 492 cw 42 42 42 42 42 42 42 H box 0 5 31 50 g box 0 20 36 60 def box none
+f "Terminal" wt 700 h 63 w 0 tm 60 50 10 0 45 45 700 1 480 480 32 ext 492 cw 42 42 42 42 42 42 42 H box 0 5 31 50 g box 0 20 36 60 def box none
+f "Terminal" wt 700 h 64 w 0 tm 64 56 8 0 52 52 700 1 384 384 96 ext 588 cw 50 50 50 50 50 50 50 H box 4 0 45 56 g box 4 20 45 64 def box 20 4 33 28
+f "Terminal" wt 700 h 65 w 0 tm 64 56 8 0 52 52 700 1 384 384 96 ext 588 cw 50 50 50 50 50 50 50 H box 4 0 45 56 g box 4 20 45 64 def box 20 4 33 28
+f "Terminal" wt 700 h 66 w 0 tm 64 56 8 0 52 52 700 1 384 384 96 ext 588 cw 50 50 50 50 50 50 50 H box 4 0 45 56 g box 4 20 45 64 def box 20 4 33 28
+f "Terminal" wt 700 h 67 w 0 tm 64 56 8 0 52 52 700 1 384 384 96 ext 588 cw 50 50 50 50 50 50 50 H box 4 0 45 56 g box 4 20 45 64 def box 20 4 33 28
+f "Terminal" wt 700 h 68 w 0 tm 64 56 8 0 52 52 700 1 384 384 96 ext 588 cw 50 50 50 50 50 50 50 H box 4 0 45 56 g box 4 20 45 64 def box 20 4 33 28
+f "Terminal" wt 700 h 69 w 0 tm 64 56 8 0 52 52 700 1 384 384 96 ext 588 cw 50 50 50 50 50 50 50 H box 4 0 45 56 g box 4 20 45 64 def box 20 4 33 28
+f "Terminal" wt 700 h 70 w 0 tm 72 64 8 0 44 44 700 1 384 384 31 ext 492 cw 42 42 42 42 42 42 42 H box 4 8 37 64 g box 4 28 37 72 def box none
+f "Terminal" wt 700 h 71 w 0 tm 72 64 8 0 44 44 700 1 384 384 31 ext 492 cw 42 42 42 42 42 42 42 H box 4 8 37 64 g box 4 28 37 72 def box none
+f "Terminal" wt 700 h 72 w 0 tm 72 64 8 0 44 44 700 1 384 384 31 ext 492 cw 42 42 42 42 42 42 42 H box 4 8 37 64 g box 4 28 37 72 def box none
+f "Terminal" wt 700 h 73 w 0 tm 72 64 8 0 44 44 700 1 384 384 31 ext 492 cw 42 42 42 42 42 42 42 H box 4 8 37 64 g box 4 28 37 72 def box none
+f "Terminal" wt 700 h 74 w 0 tm 72 64 8 0 44 44 700 1 384 384 31 ext 492 cw 42 42 42 42 42 42 42 H box 4 8 37 64 g box 4 28 37 72 def box none
+f "Terminal" wt 700 h 75 w 0 tm 72 64 8 0 44 44 700 1 384 384 31 ext 492 cw 42 42 42 42 42 42 42 H box 4 8 37 64 g box 4 28 37 72 def box none
+f "Terminal" wt 700 h 76 w 0 tm 72 64 8 0 44 44 700 1 384 384 31 ext 492 cw 42 42 42 42 42 42 42 H box 4 8 37 64 g box 4 28 37 72 def box none
+f "Terminal" wt 700 h 77 w 0 tm 72 64 8 0 44 44 700 1 384 384 31 ext 492 cw 42 42 42 42 42 42 42 H box 4 8 37 64 g box 4 28 37 72 def box none
+f "Terminal" wt 700 h 78 w 0 tm 72 64 8 0 44 44 700 1 384 384 31 ext 492 cw 42 42 42 42 42 42 42 H box 4 8 37 64 g box 4 28 37 72 def box none
+f "Terminal" wt 700 h 79 w 0 tm 80 70 10 0 65 65 700 1 480 480 96 ext 732 cw 62 62 62 62 62 62 62 H box 5 0 56 70 g box 5 25 56 80 def box 25 5 41 35
+f "Terminal" wt 700 h 80 w 0 tm 80 70 10 0 65 65 700 1 480 480 96 ext 732 cw 62 62 62 62 62 62 62 H box 5 0 56 70 g box 5 25 56 80 def box 25 5 41 35
+f "Terminal" wt 700 h 81 w 0 tm 80 70 10 0 65 65 700 1 480 480 96 ext 732 cw 62 62 62 62 62 62 62 H box 5 0 56 70 g box 5 25 56 80 def box 25 5 41 35
+f "Terminal" wt 700 h 82 w 0 tm 80 70 10 0 65 65 700 1 480 480 96 ext 732 cw 62 62 62 62 62 62 62 H box 5 0 56 70 g box 5 25 56 80 def box 25 5 41 35
+f "Terminal" wt 700 h 83 w 0 tm 80 70 10 0 65 65 700 1 480 480 96 ext 732 cw 62 62 62 62 62 62 62 H box 5 0 56 70 g box 5 25 56 80 def box 25 5 41 35
+f "Terminal" wt 700 h 84 w 0 tm 80 70 10 0 65 65 700 1 480 480 96 ext 732 cw 62 62 62 62 62 62 62 H box 5 0 56 70 g box 5 25 56 80 def box 25 5 41 35
+f "Terminal" wt 700 h 85 w 0 tm 80 70 10 0 65 65 700 1 480 480 96 ext 732 cw 62 62 62 62 62 62 62 H box 5 0 56 70 g box 5 25 56 80 def box 25 5 41 35
+f "Terminal" wt 700 h 86 w 0 tm 80 70 10 0 65 65 700 1 480 480 96 ext 732 cw 62 62 62 62 62 62 62 H box 5 0 56 70 g box 5 25 56 80 def box 25 5 41 35
+f "Terminal" wt 700 h 87 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 88 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 89 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 90 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 91 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 92 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 93 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 94 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 95 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 96 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 97 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 98 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 99 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Terminal" wt 700 h 100 w 0 tm 90 80 10 0 55 55 700 1 480 480 31 ext 612 cw 52 52 52 52 52 52 52 H box 5 10 46 80 g box 5 35 46 90 def box none
+f "Courier" wt 400 h -60 w 0 tm 60 48 12 0 36 36 400 0 288 288 128 ext 432 cw 36 36 36 36 36 36 36 H box 3 12 36 48 g box 6 21 33 60 def box 12 12 27 48
+f "Courier" wt 400 h -59 w 0 tm 60 48 12 0 36 36 400 0 288 288 128 ext 432 cw 36 36 36 36 36 36 36 H box 3 12 36 48 g box 6 21 33 60 def box 12 12 27 48
+f "Courier" wt 400 h -58 w 0 tm 60 48 12 0 36 36 400 0 288 288 128 ext 432 cw 36 36 36 36 36 36 36 H box 3 12 36 48 g box 6 21 33 60 def box 12 12 27 48
+f "Courier" wt 400 h -57 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h -56 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h -55 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h -54 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h -53 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h -52 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h -51 w 0 tm 50 40 10 0 30 30 400 0 240 240 64 ext 360 cw 30 30 30 30 30 30 30 H box 0 10 28 40 g box 4 16 30 50 def box 4 10 26 42
+f "Courier" wt 400 h -50 w 0 tm 50 40 10 0 30 30 400 0 240 240 64 ext 360 cw 30 30 30 30 30 30 30 H box 0 10 28 40 g box 4 16 30 50 def box 4 10 26 42
+f "Courier" wt 400 h -49 w 0 tm 48 39 9 0 27 27 400 0 288 288 128 ext 324 cw 27 27 27 27 27 27 27 H box 0 9 27 39 g box 3 18 24 48 def box 9 9 18 39
+f "Courier" wt 400 h -48 w 0 tm 48 39 9 0 27 27 400 0 288 288 128 ext 324 cw 27 27 27 27 27 27 27 H box 0 9 27 39 g box 3 18 24 48 def box 9 9 18 39
+f "Courier" wt 400 h -47 w 0 tm 48 39 9 0 27 27 400 0 288 288 128 ext 324 cw 27 27 27 27 27 27 27 H box 0 9 27 39 g box 3 18 24 48 def box 9 9 18 39
+f "Courier" wt 400 h -46 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h -45 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h -44 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h -43 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h -42 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h -41 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h -40 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h -39 w 0 tm 39 33 6 0 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 6 24 33 g box 3 15 24 39 def box 9 9 18 36
+f "Courier" wt 400 h -38 w 0 tm 39 33 6 0 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 6 24 33 g box 3 15 24 39 def box 9 9 18 36
+f "Courier" wt 400 h -37 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h -36 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h -35 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h -34 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h -33 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h -32 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h -31 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h -30 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h -29 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h -28 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h -27 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h -26 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h -25 w 0 tm 25 20 5 0 15 15 400 0 120 120 64 ext 180 cw 15 15 15 15 15 15 15 H box 0 5 14 20 g box 2 8 15 25 def box 2 5 13 21
+f "Courier" wt 400 h -24 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h -23 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h -22 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h -21 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h -20 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h -19 w 0 tm 16 13 3 0 9 9 400 0 96 96 128 ext 108 cw 9 9 9 9 9 9 9 H box 0 3 9 13 g box 1 6 8 16 def box 3 3 6 13
+f "Courier" wt 400 h -18 w 0 tm 16 13 3 0 9 9 400 0 96 96 128 ext 108 cw 9 9 9 9 9 9 9 H box 0 3 9 13 g box 1 6 8 16 def box 3 3 6 13
+f "Courier" wt 400 h -17 w 0 tm 16 13 3 0 9 9 400 0 96 96 128 ext 108 cw 9 9 9 9 9 9 9 H box 0 3 9 13 g box 1 6 8 16 def box 3 3 6 13
+f "Courier" wt 400 h -16 w 0 tm 16 13 3 0 9 9 400 0 96 96 128 ext 108 cw 9 9 9 9 9 9 9 H box 0 3 9 13 g box 1 6 8 16 def box 3 3 6 13
+f "Courier" wt 400 h -15 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -14 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -13 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -12 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -11 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -10 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -9 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -8 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -7 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -6 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -5 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -4 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -3 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -2 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h -1 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 0 w 0 tm 16 13 3 0 9 9 400 0 96 96 128 ext 108 cw 9 9 9 9 9 9 9 H box 0 3 9 13 g box 1 6 8 16 def box 3 3 6 13
+f "Courier" wt 400 h 1 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 2 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 3 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 4 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 5 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 6 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 7 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 8 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 9 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 10 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 11 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 12 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 13 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 14 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 15 w 0 tm 13 11 2 0 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 2 8 11 g box 1 5 8 13 def box 3 3 6 12
+f "Courier" wt 400 h 16 w 0 tm 16 13 3 0 9 9 400 0 96 96 128 ext 108 cw 9 9 9 9 9 9 9 H box 0 3 9 13 g box 1 6 8 16 def box 3 3 6 13
+f "Courier" wt 400 h 17 w 0 tm 16 13 3 0 9 9 400 0 96 96 128 ext 108 cw 9 9 9 9 9 9 9 H box 0 3 9 13 g box 1 6 8 16 def box 3 3 6 13
+f "Courier" wt 400 h 18 w 0 tm 16 13 3 0 9 9 400 0 96 96 128 ext 108 cw 9 9 9 9 9 9 9 H box 0 3 9 13 g box 1 6 8 16 def box 3 3 6 13
+f "Courier" wt 400 h 19 w 0 tm 16 13 3 0 9 9 400 0 96 96 128 ext 108 cw 9 9 9 9 9 9 9 H box 0 3 9 13 g box 1 6 8 16 def box 3 3 6 13
+f "Courier" wt 400 h 20 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h 21 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h 22 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h 23 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h 24 w 0 tm 20 16 4 0 12 12 400 0 96 96 128 ext 144 cw 12 12 12 12 12 12 12 H box 1 4 12 16 g box 2 7 11 20 def box 4 4 9 16
+f "Courier" wt 400 h 25 w 0 tm 25 20 5 0 15 15 400 0 120 120 64 ext 180 cw 15 15 15 15 15 15 15 H box 0 5 14 20 g box 2 8 15 25 def box 2 5 13 21
+f "Courier" wt 400 h 26 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h 27 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h 28 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h 29 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h 30 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h 31 w 0 tm 26 22 4 0 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 4 16 22 g box 2 10 16 26 def box 6 6 12 24
+f "Courier" wt 400 h 32 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h 33 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h 34 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h 35 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h 36 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h 37 w 0 tm 32 26 6 0 18 18 400 0 192 192 128 ext 216 cw 18 18 18 18 18 18 18 H box 0 6 18 26 g box 2 12 16 32 def box 6 6 12 26
+f "Courier" wt 400 h 38 w 0 tm 39 33 6 0 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 6 24 33 g box 3 15 24 39 def box 9 9 18 36
+f "Courier" wt 400 h 39 w 0 tm 39 33 6 0 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 6 24 33 g box 3 15 24 39 def box 9 9 18 36
+f "Courier" wt 400 h 40 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h 41 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h 42 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h 43 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h 44 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h 45 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h 46 w 0 tm 40 32 8 0 24 24 400 0 192 192 128 ext 288 cw 24 24 24 24 24 24 24 H box 2 8 24 32 g box 4 14 22 40 def box 8 8 18 32
+f "Courier" wt 400 h 47 w 0 tm 48 39 9 0 27 27 400 0 288 288 128 ext 324 cw 27 27 27 27 27 27 27 H box 0 9 27 39 g box 3 18 24 48 def box 9 9 18 39
+f "Courier" wt 400 h 48 w 0 tm 48 39 9 0 27 27 400 0 288 288 128 ext 324 cw 27 27 27 27 27 27 27 H box 0 9 27 39 g box 3 18 24 48 def box 9 9 18 39
+f "Courier" wt 400 h 49 w 0 tm 48 39 9 0 27 27 400 0 288 288 128 ext 324 cw 27 27 27 27 27 27 27 H box 0 9 27 39 g box 3 18 24 48 def box 9 9 18 39
+f "Courier" wt 400 h 50 w 0 tm 50 40 10 0 30 30 400 0 240 240 64 ext 360 cw 30 30 30 30 30 30 30 H box 0 10 28 40 g box 4 16 30 50 def box 4 10 26 42
+f "Courier" wt 400 h 51 w 0 tm 50 40 10 0 30 30 400 0 240 240 64 ext 360 cw 30 30 30 30 30 30 30 H box 0 10 28 40 g box 4 16 30 50 def box 4 10 26 42
+f "Courier" wt 400 h 52 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h 53 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h 54 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h 55 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h 56 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h 57 w 0 tm 52 44 8 0 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 8 32 44 g box 4 20 32 52 def box 12 12 24 48
+f "Courier" wt 400 h 58 w 0 tm 60 48 12 0 36 36 400 0 288 288 128 ext 432 cw 36 36 36 36 36 36 36 H box 3 12 36 48 g box 6 21 33 60 def box 12 12 27 48
+f "Courier" wt 400 h 59 w 0 tm 60 48 12 0 36 36 400 0 288 288 128 ext 432 cw 36 36 36 36 36 36 36 H box 3 12 36 48 g box 6 21 33 60 def box 12 12 27 48
+f "Courier" wt 400 h 60 w 0 tm 60 48 12 0 36 36 400 0 288 288 128 ext 432 cw 36 36 36 36 36 36 36 H box 3 12 36 48 g box 6 21 33 60 def box 12 12 27 48
+f "Courier" wt 400 h 61 w 0 tm 60 48 12 0 36 36 400 0 288 288 128 ext 432 cw 36 36 36 36 36 36 36 H box 3 12 36 48 g box 6 21 33 60 def box 12 12 27 48
+f "Courier" wt 400 h 62 w 0 tm 60 48 12 0 36 36 400 0 288 288 128 ext 432 cw 36 36 36 36 36 36 36 H box 3 12 36 48 g box 6 21 33 60 def box 12 12 27 48
+f "Courier" wt 400 h 63 w 0 tm 60 48 12 0 36 36 400 0 288 288 128 ext 432 cw 36 36 36 36 36 36 36 H box 3 12 36 48 g box 6 21 33 60 def box 12 12 27 48
+f "Courier" wt 400 h 64 w 0 tm 64 52 12 0 36 36 400 0 384 384 128 ext 432 cw 36 36 36 36 36 36 36 H box 0 12 36 52 g box 4 24 32 64 def box 12 12 24 52
+f "Courier" wt 400 h 65 w 0 tm 65 55 10 0 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 10 40 55 g box 5 25 40 65 def box 15 15 30 60
+f "Courier" wt 400 h 66 w 0 tm 65 55 10 0 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 10 40 55 g box 5 25 40 65 def box 15 15 30 60
+f "Courier" wt 400 h 67 w 0 tm 65 55 10 0 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 10 40 55 g box 5 25 40 65 def box 15 15 30 60
+f "Courier" wt 400 h 68 w 0 tm 65 55 10 0 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 10 40 55 g box 5 25 40 65 def box 15 15 30 60
+f "Courier" wt 400 h 69 w 0 tm 65 55 10 0 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 10 40 55 g box 5 25 40 65 def box 15 15 30 60
+f "Courier" wt 400 h 70 w 0 tm 65 55 10 0 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 10 40 55 g box 5 25 40 65 def box 15 15 30 60
+f "Courier" wt 400 h 71 w 0 tm 65 55 10 0 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 10 40 55 g box 5 25 40 65 def box 15 15 30 60
+f "Courier" wt 400 h 72 w 0 tm 75 60 15 0 45 45 400 0 360 360 64 ext 540 cw 45 45 45 45 45 45 45 H box 0 15 42 60 g box 6 24 45 75 def box 6 15 39 63
+f "Courier" wt 400 h 73 w 0 tm 75 60 15 0 45 45 400 0 360 360 64 ext 540 cw 45 45 45 45 45 45 45 H box 0 15 42 60 g box 6 24 45 75 def box 6 15 39 63
+f "Courier" wt 400 h 74 w 0 tm 75 60 15 0 45 45 400 0 360 360 64 ext 540 cw 45 45 45 45 45 45 45 H box 0 15 42 60 g box 6 24 45 75 def box 6 15 39 63
+f "Courier" wt 400 h 75 w 0 tm 75 60 15 0 45 45 400 0 360 360 64 ext 540 cw 45 45 45 45 45 45 45 H box 0 15 42 60 g box 6 24 45 75 def box 6 15 39 63
+f "Courier" wt 400 h 76 w 0 tm 75 60 15 0 45 45 400 0 360 360 64 ext 540 cw 45 45 45 45 45 45 45 H box 0 15 42 60 g box 6 24 45 75 def box 6 15 39 63
+f "Courier" wt 400 h 77 w 0 tm 75 60 15 0 45 45 400 0 360 360 64 ext 540 cw 45 45 45 45 45 45 45 H box 0 15 42 60 g box 6 24 45 75 def box 6 15 39 63
+f "Courier" wt 400 h 78 w 0 tm 75 60 15 0 45 45 400 0 360 360 64 ext 540 cw 45 45 45 45 45 45 45 H box 0 15 42 60 g box 6 24 45 75 def box 6 15 39 63
+f "Courier" wt 400 h 79 w 0 tm 75 60 15 0 45 45 400 0 360 360 64 ext 540 cw 45 45 45 45 45 45 45 H box 0 15 42 60 g box 6 24 45 75 def box 6 15 39 63
+f "Courier" wt 400 h 80 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 81 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 82 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 83 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 84 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 85 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 86 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 87 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 88 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 89 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 90 w 0 tm 80 64 16 0 48 48 400 0 384 384 128 ext 576 cw 48 48 48 48 48 48 48 H box 4 16 48 64 g box 8 28 44 80 def box 16 16 36 64
+f "Courier" wt 400 h 91 w 0 tm 91 77 14 0 40 40 400 0 672 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 14 40 77 g box 5 35 40 91 def box 15 21 30 84
+f "Courier" wt 400 h 92 w 0 tm 91 77 14 0 40 40 400 0 672 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 14 40 77 g box 5 35 40 91 def box 15 21 30 84
+f "Courier" wt 400 h 93 w 0 tm 91 77 14 0 40 40 400 0 672 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 14 40 77 g box 5 35 40 91 def box 15 21 30 84
+f "Courier" wt 400 h 94 w 0 tm 100 80 20 0 60 60 400 0 480 480 64 ext 720 cw 60 60 60 60 60 60 60 H box 0 20 56 80 g box 8 32 60 100 def box 8 20 52 84
+f "Courier" wt 400 h 95 w 0 tm 100 80 20 0 60 60 400 0 480 480 64 ext 720 cw 60 60 60 60 60 60 60 H box 0 20 56 80 g box 8 32 60 100 def box 8 20 52 84
+f "Courier" wt 400 h 96 w 0 tm 96 78 18 0 45 45 400 0 576 480 128 ext 540 cw 45 45 45 45 45 45 45 H box 0 18 45 78 g box 5 36 40 96 def box 15 18 30 78
+f "Courier" wt 400 h 97 w 0 tm 100 80 20 0 60 60 400 0 480 480 64 ext 720 cw 60 60 60 60 60 60 60 H box 0 20 56 80 g box 8 32 60 100 def box 8 20 52 84
+f "Courier" wt 400 h 98 w 0 tm 100 80 20 0 60 60 400 0 480 480 64 ext 720 cw 60 60 60 60 60 60 60 H box 0 20 56 80 g box 8 32 60 100 def box 8 20 52 84
+f "Courier" wt 400 h 99 w 0 tm 100 80 20 0 60 60 400 0 480 480 64 ext 720 cw 60 60 60 60 60 60 60 H box 0 20 56 80 g box 8 32 60 100 def box 8 20 52 84
+f "Courier" wt 400 h 100 w 0 tm 100 80 20 0 60 60 400 0 480 480 64 ext 720 cw 60 60 60 60 60 60 60 H box 0 20 56 80 g box 8 32 60 100 def box 8 20 52 84
+f "Courier" wt 700 h -60 w 0 tm 60 48 12 0 39 39 700 1 288 288 128 ext 444 cw 38 38 38 38 38 38 38 H box 3 12 37 48 g box 6 21 34 60 def box 12 12 28 48
+f "Courier" wt 700 h -59 w 0 tm 60 48 12 0 39 39 700 1 288 288 128 ext 444 cw 38 38 38 38 38 38 38 H box 3 12 37 48 g box 6 21 34 60 def box 12 12 28 48
+f "Courier" wt 700 h -58 w 0 tm 60 48 12 0 39 39 700 1 288 288 128 ext 444 cw 38 38 38 38 38 38 38 H box 3 12 37 48 g box 6 21 34 60 def box 12 12 28 48
+f "Courier" wt 700 h -57 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h -56 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h -55 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h -54 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h -53 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h -52 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h -51 w 0 tm 50 40 10 0 32 32 700 1 240 240 64 ext 372 cw 32 32 32 32 32 32 32 H box 0 10 29 40 g box 4 16 31 50 def box 4 10 27 42
+f "Courier" wt 700 h -50 w 0 tm 50 40 10 0 32 32 700 1 240 240 64 ext 372 cw 32 32 32 32 32 32 32 H box 0 10 29 40 g box 4 16 31 50 def box 4 10 27 42
+f "Courier" wt 700 h -49 w 0 tm 48 39 9 0 30 30 700 1 288 288 128 ext 336 cw 29 29 29 29 29 29 29 H box 0 9 28 39 g box 3 18 25 48 def box 9 9 19 39
+f "Courier" wt 700 h -48 w 0 tm 48 39 9 0 30 30 700 1 288 288 128 ext 336 cw 29 29 29 29 29 29 29 H box 0 9 28 39 g box 3 18 25 48 def box 9 9 19 39
+f "Courier" wt 700 h -47 w 0 tm 48 39 9 0 30 30 700 1 288 288 128 ext 336 cw 29 29 29 29 29 29 29 H box 0 9 28 39 g box 3 18 25 48 def box 9 9 19 39
+f "Courier" wt 700 h -46 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h -45 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h -44 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h -43 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h -42 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h -41 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h -40 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h -39 w 0 tm 39 33 6 0 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 6 25 33 g box 3 15 25 39 def box 9 9 19 36
+f "Courier" wt 700 h -38 w 0 tm 39 33 6 0 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 6 25 33 g box 3 15 25 39 def box 9 9 19 36
+f "Courier" wt 700 h -37 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h -36 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h -35 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h -34 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h -33 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h -32 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h -31 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h -30 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h -29 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h -28 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h -27 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h -26 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h -25 w 0 tm 25 20 5 0 16 16 700 1 120 120 64 ext 192 cw 17 17 17 17 17 17 17 H box 0 5 15 20 g box 2 8 16 25 def box 2 5 14 21
+f "Courier" wt 700 h -24 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h -23 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h -22 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h -21 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h -20 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h -19 w 0 tm 16 13 3 0 10 10 700 1 96 96 128 ext 120 cw 11 11 11 11 11 11 11 H box 0 3 10 13 g box 1 6 9 16 def box 3 3 7 13
+f "Courier" wt 700 h -18 w 0 tm 16 13 3 0 10 10 700 1 96 96 128 ext 120 cw 11 11 11 11 11 11 11 H box 0 3 10 13 g box 1 6 9 16 def box 3 3 7 13
+f "Courier" wt 700 h -17 w 0 tm 16 13 3 0 10 10 700 1 96 96 128 ext 120 cw 11 11 11 11 11 11 11 H box 0 3 10 13 g box 1 6 9 16 def box 3 3 7 13
+f "Courier" wt 700 h -16 w 0 tm 16 13 3 0 10 10 700 1 96 96 128 ext 120 cw 11 11 11 11 11 11 11 H box 0 3 10 13 g box 1 6 9 16 def box 3 3 7 13
+f "Courier" wt 700 h -15 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -14 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -13 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -12 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -11 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -10 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -9 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -8 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -7 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -6 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -5 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -4 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -3 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -2 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h -1 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 0 w 0 tm 16 13 3 0 10 10 700 1 96 96 128 ext 120 cw 11 11 11 11 11 11 11 H box 0 3 10 13 g box 1 6 9 16 def box 3 3 7 13
+f "Courier" wt 700 h 1 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 2 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 3 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 4 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 5 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 6 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 7 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 8 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 9 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 10 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 11 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 12 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 13 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 14 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 15 w 0 tm 13 11 2 0 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 2 9 11 g box 1 5 9 13 def box 3 3 7 12
+f "Courier" wt 700 h 16 w 0 tm 16 13 3 0 10 10 700 1 96 96 128 ext 120 cw 11 11 11 11 11 11 11 H box 0 3 10 13 g box 1 6 9 16 def box 3 3 7 13
+f "Courier" wt 700 h 17 w 0 tm 16 13 3 0 10 10 700 1 96 96 128 ext 120 cw 11 11 11 11 11 11 11 H box 0 3 10 13 g box 1 6 9 16 def box 3 3 7 13
+f "Courier" wt 700 h 18 w 0 tm 16 13 3 0 10 10 700 1 96 96 128 ext 120 cw 11 11 11 11 11 11 11 H box 0 3 10 13 g box 1 6 9 16 def box 3 3 7 13
+f "Courier" wt 700 h 19 w 0 tm 16 13 3 0 10 10 700 1 96 96 128 ext 120 cw 11 11 11 11 11 11 11 H box 0 3 10 13 g box 1 6 9 16 def box 3 3 7 13
+f "Courier" wt 700 h 20 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h 21 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h 22 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h 23 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h 24 w 0 tm 20 16 4 0 13 13 700 1 96 96 128 ext 156 cw 14 14 14 14 14 14 14 H box 1 4 13 16 g box 2 7 12 20 def box 4 4 10 16
+f "Courier" wt 700 h 25 w 0 tm 25 20 5 0 16 16 700 1 120 120 64 ext 192 cw 17 17 17 17 17 17 17 H box 0 5 15 20 g box 2 8 16 25 def box 2 5 14 21
+f "Courier" wt 700 h 26 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h 27 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h 28 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h 29 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h 30 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h 31 w 0 tm 26 22 4 0 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 4 17 22 g box 2 10 17 26 def box 6 6 13 24
+f "Courier" wt 700 h 32 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h 33 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h 34 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h 35 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h 36 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h 37 w 0 tm 32 26 6 0 20 20 700 1 192 192 128 ext 228 cw 20 20 20 20 20 20 20 H box 0 6 19 26 g box 2 12 17 32 def box 6 6 13 26
+f "Courier" wt 700 h 38 w 0 tm 39 33 6 0 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 6 25 33 g box 3 15 25 39 def box 9 9 19 36
+f "Courier" wt 700 h 39 w 0 tm 39 33 6 0 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 6 25 33 g box 3 15 25 39 def box 9 9 19 36
+f "Courier" wt 700 h 40 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h 41 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h 42 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h 43 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h 44 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h 45 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h 46 w 0 tm 40 32 8 0 26 26 700 1 192 192 128 ext 300 cw 26 26 26 26 26 26 26 H box 2 8 25 32 g box 4 14 23 40 def box 8 8 19 32
+f "Courier" wt 700 h 47 w 0 tm 48 39 9 0 30 30 700 1 288 288 128 ext 336 cw 29 29 29 29 29 29 29 H box 0 9 28 39 g box 3 18 25 48 def box 9 9 19 39
+f "Courier" wt 700 h 48 w 0 tm 48 39 9 0 30 30 700 1 288 288 128 ext 336 cw 29 29 29 29 29 29 29 H box 0 9 28 39 g box 3 18 25 48 def box 9 9 19 39
+f "Courier" wt 700 h 49 w 0 tm 48 39 9 0 30 30 700 1 288 288 128 ext 336 cw 29 29 29 29 29 29 29 H box 0 9 28 39 g box 3 18 25 48 def box 9 9 19 39
+f "Courier" wt 700 h 50 w 0 tm 50 40 10 0 32 32 700 1 240 240 64 ext 372 cw 32 32 32 32 32 32 32 H box 0 10 29 40 g box 4 16 31 50 def box 4 10 27 42
+f "Courier" wt 700 h 51 w 0 tm 50 40 10 0 32 32 700 1 240 240 64 ext 372 cw 32 32 32 32 32 32 32 H box 0 10 29 40 g box 4 16 31 50 def box 4 10 27 42
+f "Courier" wt 700 h 52 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h 53 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h 54 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h 55 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h 56 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h 57 w 0 tm 52 44 8 0 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 8 33 44 g box 4 20 33 52 def box 12 12 25 48
+f "Courier" wt 700 h 58 w 0 tm 60 48 12 0 39 39 700 1 288 288 128 ext 444 cw 38 38 38 38 38 38 38 H box 3 12 37 48 g box 6 21 34 60 def box 12 12 28 48
+f "Courier" wt 700 h 59 w 0 tm 60 48 12 0 39 39 700 1 288 288 128 ext 444 cw 38 38 38 38 38 38 38 H box 3 12 37 48 g box 6 21 34 60 def box 12 12 28 48
+f "Courier" wt 700 h 60 w 0 tm 60 48 12 0 39 39 700 1 288 288 128 ext 444 cw 38 38 38 38 38 38 38 H box 3 12 37 48 g box 6 21 34 60 def box 12 12 28 48
+f "Courier" wt 700 h 61 w 0 tm 60 48 12 0 39 39 700 1 288 288 128 ext 444 cw 38 38 38 38 38 38 38 H box 3 12 37 48 g box 6 21 34 60 def box 12 12 28 48
+f "Courier" wt 700 h 62 w 0 tm 60 48 12 0 39 39 700 1 288 288 128 ext 444 cw 38 38 38 38 38 38 38 H box 3 12 37 48 g box 6 21 34 60 def box 12 12 28 48
+f "Courier" wt 700 h 63 w 0 tm 60 48 12 0 39 39 700 1 288 288 128 ext 444 cw 38 38 38 38 38 38 38 H box 3 12 37 48 g box 6 21 34 60 def box 12 12 28 48
+f "Courier" wt 700 h 64 w 0 tm 64 52 12 0 40 40 700 1 384 384 128 ext 444 cw 38 38 38 38 38 38 38 H box 0 12 37 52 g box 4 24 33 64 def box 12 12 25 52
+f "Courier" wt 700 h 65 w 0 tm 65 55 10 0 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 10 41 55 g box 5 25 41 65 def box 15 15 31 60
+f "Courier" wt 700 h 66 w 0 tm 65 55 10 0 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 10 41 55 g box 5 25 41 65 def box 15 15 31 60
+f "Courier" wt 700 h 67 w 0 tm 65 55 10 0 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 10 41 55 g box 5 25 41 65 def box 15 15 31 60
+f "Courier" wt 700 h 68 w 0 tm 65 55 10 0 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 10 41 55 g box 5 25 41 65 def box 15 15 31 60
+f "Courier" wt 700 h 69 w 0 tm 65 55 10 0 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 10 41 55 g box 5 25 41 65 def box 15 15 31 60
+f "Courier" wt 700 h 70 w 0 tm 65 55 10 0 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 10 41 55 g box 5 25 41 65 def box 15 15 31 60
+f "Courier" wt 700 h 71 w 0 tm 65 55 10 0 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 10 41 55 g box 5 25 41 65 def box 15 15 31 60
+f "Courier" wt 700 h 72 w 0 tm 75 60 15 0 48 48 700 1 360 360 64 ext 552 cw 47 47 47 47 47 47 47 H box 0 15 43 60 g box 6 24 46 75 def box 6 15 40 63
+f "Courier" wt 700 h 73 w 0 tm 75 60 15 0 48 48 700 1 360 360 64 ext 552 cw 47 47 47 47 47 47 47 H box 0 15 43 60 g box 6 24 46 75 def box 6 15 40 63
+f "Courier" wt 700 h 74 w 0 tm 75 60 15 0 48 48 700 1 360 360 64 ext 552 cw 47 47 47 47 47 47 47 H box 0 15 43 60 g box 6 24 46 75 def box 6 15 40 63
+f "Courier" wt 700 h 75 w 0 tm 75 60 15 0 48 48 700 1 360 360 64 ext 552 cw 47 47 47 47 47 47 47 H box 0 15 43 60 g box 6 24 46 75 def box 6 15 40 63
+f "Courier" wt 700 h 76 w 0 tm 75 60 15 0 48 48 700 1 360 360 64 ext 552 cw 47 47 47 47 47 47 47 H box 0 15 43 60 g box 6 24 46 75 def box 6 15 40 63
+f "Courier" wt 700 h 77 w 0 tm 75 60 15 0 48 48 700 1 360 360 64 ext 552 cw 47 47 47 47 47 47 47 H box 0 15 43 60 g box 6 24 46 75 def box 6 15 40 63
+f "Courier" wt 700 h 78 w 0 tm 75 60 15 0 48 48 700 1 360 360 64 ext 552 cw 47 47 47 47 47 47 47 H box 0 15 43 60 g box 6 24 46 75 def box 6 15 40 63
+f "Courier" wt 700 h 79 w 0 tm 75 60 15 0 48 48 700 1 360 360 64 ext 552 cw 47 47 47 47 47 47 47 H box 0 15 43 60 g box 6 24 46 75 def box 6 15 40 63
+f "Courier" wt 700 h 80 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 81 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 82 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 83 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 84 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 85 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 86 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 87 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 88 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 89 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 90 w 0 tm 80 64 16 0 52 52 700 1 384 384 128 ext 588 cw 50 50 50 50 50 50 50 H box 4 16 49 64 g box 8 28 45 80 def box 16 16 37 64
+f "Courier" wt 700 h 91 w 0 tm 91 77 14 0 45 45 700 1 672 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 14 41 77 g box 5 35 41 91 def box 15 21 31 84
+f "Courier" wt 700 h 92 w 0 tm 91 77 14 0 45 45 700 1 672 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 14 41 77 g box 5 35 41 91 def box 15 21 31 84
+f "Courier" wt 700 h 93 w 0 tm 91 77 14 0 45 45 700 1 672 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 14 41 77 g box 5 35 41 91 def box 15 21 31 84
+f "Courier" wt 700 h 94 w 0 tm 100 80 20 0 64 64 700 1 480 480 64 ext 732 cw 62 62 62 62 62 62 62 H box 0 20 57 80 g box 8 32 61 100 def box 8 20 53 84
+f "Courier" wt 700 h 95 w 0 tm 100 80 20 0 64 64 700 1 480 480 64 ext 732 cw 62 62 62 62 62 62 62 H box 0 20 57 80 g box 8 32 61 100 def box 8 20 53 84
+f "Courier" wt 700 h 96 w 0 tm 96 78 18 0 50 50 700 1 576 480 128 ext 552 cw 47 47 47 47 47 47 47 H box 0 18 46 78 g box 5 36 41 96 def box 15 18 31 78
+f "Courier" wt 700 h 97 w 0 tm 100 80 20 0 64 64 700 1 480 480 64 ext 732 cw 62 62 62 62 62 62 62 H box 0 20 57 80 g box 8 32 61 100 def box 8 20 53 84
+f "Courier" wt 700 h 98 w 0 tm 100 80 20 0 64 64 700 1 480 480 64 ext 732 cw 62 62 62 62 62 62 62 H box 0 20 57 80 g box 8 32 61 100 def box 8 20 53 84
+f "Courier" wt 700 h 99 w 0 tm 100 80 20 0 64 64 700 1 480 480 64 ext 732 cw 62 62 62 62 62 62 62 H box 0 20 57 80 g box 8 32 61 100 def box 8 20 53 84
+f "Courier" wt 700 h 100 w 0 tm 100 80 20 0 64 64 700 1 480 480 64 ext 732 cw 62 62 62 62 62 62 62 H box 0 20 57 80 g box 8 32 61 100 def box 8 20 53 84
+f "Fixedsys" wt 400 h -60 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h -59 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h -58 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h -57 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h -56 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -55 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -54 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -53 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -52 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -51 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -50 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -49 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -48 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -47 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -46 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -45 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h -44 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -43 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -42 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -41 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -40 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -39 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -38 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -37 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -36 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -35 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -34 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -33 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h -32 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -31 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -30 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -29 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -28 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -27 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -26 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -25 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -24 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -23 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -22 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h -21 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -20 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -19 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -18 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -17 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -16 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -15 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -14 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -13 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -12 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -11 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -10 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -9 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -8 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -7 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -6 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -5 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -4 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -3 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -2 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h -1 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 0 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 1 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 2 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 3 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 4 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 5 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 6 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 7 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 8 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 9 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 10 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 11 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 12 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 13 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 14 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 15 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 16 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 17 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 18 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 19 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 20 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 21 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 22 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 23 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 24 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 25 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 26 w 0 tm 15 12 3 3 8 8 400 0 96 96 128 ext 96 cw 8 8 8 8 8 8 8 H box 1 3 7 12 g box 1 5 7 15 def box 1 3 7 12
+f "Fixedsys" wt 400 h 27 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 28 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 29 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 30 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 31 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 32 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 33 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 34 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 35 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 36 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 37 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 38 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 39 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 40 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 41 w 0 tm 30 24 6 6 16 16 400 0 192 192 128 ext 192 cw 16 16 16 16 16 16 16 H box 2 6 14 24 g box 2 10 14 30 def box 2 6 14 24
+f "Fixedsys" wt 400 h 42 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 43 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 44 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 45 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 46 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 47 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 48 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 49 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 50 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 51 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 52 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 53 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 54 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 55 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 56 w 0 tm 45 36 9 9 24 24 400 0 288 288 128 ext 288 cw 24 24 24 24 24 24 24 H box 3 9 21 36 g box 3 15 21 45 def box 3 9 21 36
+f "Fixedsys" wt 400 h 57 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 58 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 59 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 60 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 61 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 62 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 63 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 64 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 65 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 66 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 67 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 68 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 69 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 70 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 71 w 0 tm 60 48 12 12 32 32 400 0 384 384 128 ext 384 cw 32 32 32 32 32 32 32 H box 4 12 28 48 g box 4 20 28 60 def box 4 12 28 48
+f "Fixedsys" wt 400 h 72 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 73 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 74 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 75 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 76 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 77 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 78 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 79 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 80 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 81 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 82 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 83 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 84 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 85 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 86 w 0 tm 75 60 15 15 40 40 400 0 480 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 15 35 60 g box 5 25 35 75 def box 5 15 35 60
+f "Fixedsys" wt 400 h 87 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 88 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 89 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 90 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 91 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 92 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 93 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 94 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 95 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 96 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 97 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 98 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 99 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 400 h 100 w 0 tm 90 72 18 18 40 40 400 0 576 480 128 ext 480 cw 40 40 40 40 40 40 40 H box 5 18 35 72 g box 5 30 35 90 def box 5 18 35 72
+f "Fixedsys" wt 700 h -60 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h -59 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h -58 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h -57 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h -56 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -55 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -54 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -53 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -52 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -51 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -50 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -49 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -48 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -47 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -46 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -45 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h -44 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -43 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -42 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -41 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -40 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -39 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -38 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -37 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -36 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -35 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -34 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -33 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h -32 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -31 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -30 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -29 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -28 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -27 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -26 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -25 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -24 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -23 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -22 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h -21 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -20 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -19 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -18 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -17 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -16 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -15 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -14 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -13 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -12 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -11 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -10 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -9 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -8 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -7 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -6 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -5 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -4 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -3 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -2 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h -1 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 0 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 1 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 2 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 3 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 4 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 5 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 6 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 7 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 8 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 9 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 10 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 11 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 12 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 13 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 14 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 15 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 16 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 17 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 18 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 19 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 20 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 21 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 22 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 23 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 24 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 25 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 26 w 0 tm 15 12 3 3 9 9 700 1 96 96 128 ext 108 cw 10 10 10 10 10 10 10 H box 1 3 8 12 g box 1 5 8 15 def box 1 3 8 12
+f "Fixedsys" wt 700 h 27 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 28 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 29 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 30 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 31 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 32 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 33 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 34 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 35 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 36 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 37 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 38 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 39 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 40 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 41 w 0 tm 30 24 6 6 18 18 700 1 192 192 128 ext 204 cw 18 18 18 18 18 18 18 H box 2 6 15 24 g box 2 10 15 30 def box 2 6 15 24
+f "Fixedsys" wt 700 h 42 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 43 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 44 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 45 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 46 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 47 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 48 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 49 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 50 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 51 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 52 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 53 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 54 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 55 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 56 w 0 tm 45 36 9 9 27 27 700 1 288 288 128 ext 300 cw 26 26 26 26 26 26 26 H box 3 9 22 36 g box 3 15 22 45 def box 3 9 22 36
+f "Fixedsys" wt 700 h 57 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 58 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 59 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 60 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 61 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 62 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 63 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 64 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 65 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 66 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 67 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 68 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 69 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 70 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 71 w 0 tm 60 48 12 12 36 36 700 1 384 384 128 ext 396 cw 34 34 34 34 34 34 34 H box 4 12 29 48 g box 4 20 29 60 def box 4 12 29 48
+f "Fixedsys" wt 700 h 72 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 73 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 74 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 75 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 76 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 77 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 78 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 79 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 80 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 81 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 82 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 83 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 84 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 85 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 86 w 0 tm 75 60 15 15 45 45 700 1 480 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 15 36 60 g box 5 25 36 75 def box 5 15 36 60
+f "Fixedsys" wt 700 h 87 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 88 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 89 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 90 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 91 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 92 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 93 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 94 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 95 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 96 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 97 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 98 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 99 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Fixedsys" wt 700 h 100 w 0 tm 90 72 18 18 45 45 700 1 576 480 128 ext 492 cw 42 42 42 42 42 42 42 H box 5 18 36 72 g box 5 30 36 90 def box 5 18 36 72
+f "Terminal" wt 400 h 0 w 1 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 2 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 3 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 4 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 5 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 6 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 7 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 8 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 9 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 10 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 11 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 12 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 13 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 14 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 15 tm 16 14 2 0 12 12 400 0 96 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 14 g box 1 5 11 16 def box 5 1 8 7
+f "Terminal" wt 400 h 0 w 16 tm 16 14 2 0 16 16 400 0 96 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 14 g box 0 4 14 16 def box none
+f "Terminal" wt 400 h 0 w 17 tm 16 14 2 0 16 16 400 0 96 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 14 g box 0 4 14 16 def box none
+f "Terminal" wt 400 h 0 w 18 tm 16 14 2 0 16 16 400 0 96 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 14 g box 0 4 14 16 def box none
+f "Terminal" wt 400 h 0 w 19 tm 16 14 2 0 16 16 400 0 96 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 14 g box 0 4 14 16 def box none
+f "Terminal" wt 400 h 0 w 20 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 0 w 21 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 0 w 22 tm 16 14 2 0 24 24 400 0 96 240 32 ext 288 cw 24 24 24 24 24 24 24 H box 0 0 18 14 g box 0 4 21 16 def box none
+f "Terminal" wt 400 h 0 w 23 tm 16 14 2 0 24 24 400 0 96 240 32 ext 288 cw 24 24 24 24 24 24 24 H box 0 0 18 14 g box 0 4 21 16 def box none
+f "Terminal" wt 400 h 0 w 24 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 25 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 26 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 27 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 28 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 29 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 30 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 31 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 32 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 33 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 34 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 35 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 36 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 37 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 38 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 39 tm 16 14 2 0 32 32 400 0 96 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 14 g box 0 4 28 16 def box none
+f "Terminal" wt 400 h 0 w 40 tm 16 14 2 0 48 48 400 0 96 480 32 ext 576 cw 48 48 48 48 48 48 48 H box 0 0 36 14 g box 0 4 42 16 def box none
+f "Terminal" wt 400 h 8 w 1 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 8 w 2 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 8 w 3 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 8 w 4 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 8 w 5 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 8 w 6 tm 8 7 1 0 6 6 700 0 96 96 96 ext 72 cw 6 6 6 6 6 6 6 H box 1 0 6 7 g box 1 2 6 8 def box 2 0 4 3
+f "Terminal" wt 400 h 8 w 7 tm 8 7 1 0 8 8 400 0 48 80 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 0 6 7 g box 0 2 7 8 def box none
+f "Terminal" wt 400 h 8 w 8 tm 8 7 1 0 8 8 400 0 48 80 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 0 6 7 g box 0 2 7 8 def box none
+f "Terminal" wt 400 h 8 w 9 tm 8 7 1 0 8 8 400 0 48 80 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 0 6 7 g box 0 2 7 8 def box none
+f "Terminal" wt 400 h 8 w 10 tm 8 7 1 0 8 8 400 0 48 80 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 0 6 7 g box 0 2 7 8 def box none
+f "Terminal" wt 400 h 8 w 11 tm 8 7 1 0 8 8 400 0 48 80 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 0 6 7 g box 0 2 7 8 def box none
+f "Terminal" wt 400 h 8 w 12 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 13 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 14 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 15 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 16 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 17 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 18 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 19 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 20 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 21 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 22 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 23 tm 8 7 1 0 16 16 400 0 48 160 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 0 12 7 g box 0 2 14 8 def box none
+f "Terminal" wt 400 h 8 w 24 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 25 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 26 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 27 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 28 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 29 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 30 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 31 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 32 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 33 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 34 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 35 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 36 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 37 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 38 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 39 tm 8 7 1 0 32 32 400 0 48 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 7 g box 0 2 28 8 def box none
+f "Terminal" wt 400 h 8 w 40 tm 8 7 1 0 48 48 400 0 48 480 32 ext 576 cw 48 48 48 48 48 48 48 H box 0 0 36 7 g box 0 2 42 8 def box none
+f "Terminal" wt 400 h 12 w 1 tm 12 10 2 0 5 5 400 0 96 96 31 ext 60 cw 5 5 5 5 5 5 5 H box 0 1 4 10 g box 0 4 4 12 def box none
+f "Terminal" wt 400 h 12 w 2 tm 12 10 2 0 5 5 400 0 96 96 31 ext 60 cw 5 5 5 5 5 5 5 H box 0 1 4 10 g box 0 4 4 12 def box none
+f "Terminal" wt 400 h 12 w 3 tm 12 10 2 0 5 5 400 0 96 96 31 ext 60 cw 5 5 5 5 5 5 5 H box 0 1 4 10 g box 0 4 4 12 def box none
+f "Terminal" wt 400 h 12 w 4 tm 12 10 2 0 5 5 400 0 96 96 31 ext 60 cw 5 5 5 5 5 5 5 H box 0 1 4 10 g box 0 4 4 12 def box none
+f "Terminal" wt 400 h 12 w 5 tm 12 10 2 0 5 5 400 0 96 96 31 ext 60 cw 5 5 5 5 5 5 5 H box 0 1 4 10 g box 0 4 4 12 def box none
+f "Terminal" wt 400 h 12 w 6 tm 12 10 2 0 5 5 400 0 96 96 31 ext 60 cw 5 5 5 5 5 5 5 H box 0 1 4 10 g box 0 4 4 12 def box none
+f "Terminal" wt 400 h 12 w 7 tm 12 9 3 0 7 7 400 0 96 96 31 ext 84 cw 7 7 7 7 7 7 7 H box 1 0 6 9 g box 1 3 6 11 def box none
+f "Terminal" wt 400 h 12 w 8 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h 12 w 9 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h 12 w 10 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h 12 w 11 tm 12 10 2 0 8 8 400 0 96 96 32 ext 96 cw 8 8 8 8 8 8 8 H box 0 1 6 10 g box 0 4 7 12 def box none
+f "Terminal" wt 400 h 12 w 12 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 13 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 14 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 15 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 16 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 17 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 18 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 19 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 20 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 21 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 22 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 23 tm 12 10 2 0 16 16 400 0 72 192 32 ext 192 cw 16 16 16 16 16 16 16 H box 0 1 12 10 g box 0 4 14 12 def box none
+f "Terminal" wt 400 h 12 w 24 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 25 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 26 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 27 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 28 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 29 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 30 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 31 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 32 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 33 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 34 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 35 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 36 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 37 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 38 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 39 tm 12 10 2 0 32 32 400 0 72 384 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 1 24 10 g box 0 4 28 12 def box none
+f "Terminal" wt 400 h 12 w 40 tm 12 10 2 0 48 48 400 0 72 576 32 ext 576 cw 48 48 48 48 48 48 48 H box 0 1 36 10 g box 0 4 42 12 def box none
+f "Terminal" wt 400 h 32 w 1 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 2 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 3 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 4 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 5 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 6 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 7 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 8 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 9 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 10 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 11 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 12 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 13 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 14 tm 32 28 4 0 12 12 400 0 192 96 96 ext 144 cw 12 12 12 12 12 12 12 H box 1 0 11 28 g box 1 10 11 32 def box 5 2 8 14
+f "Terminal" wt 400 h 32 w 15 tm 32 28 4 0 18 18 700 0 384 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 28 g box 3 8 18 32 def box 6 0 12 12
+f "Terminal" wt 400 h 32 w 16 tm 32 28 4 0 18 18 700 0 384 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 28 g box 3 8 18 32 def box 6 0 12 12
+f "Terminal" wt 400 h 32 w 17 tm 32 28 4 0 18 18 700 0 384 288 96 ext 216 cw 18 18 18 18 18 18 18 H box 3 0 18 28 g box 3 8 18 32 def box 6 0 12 12
+f "Terminal" wt 400 h 32 w 18 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 19 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 20 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 21 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 22 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 23 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 24 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 25 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 26 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 27 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 28 tm 32 28 4 0 24 24 400 0 192 192 96 ext 288 cw 24 24 24 24 24 24 24 H box 2 0 22 28 g box 2 10 22 32 def box 10 2 16 14
+f "Terminal" wt 400 h 32 w 29 tm 32 28 4 0 32 32 400 0 192 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 28 g box 0 8 28 32 def box none
+f "Terminal" wt 400 h 32 w 30 tm 32 28 4 0 32 32 400 0 192 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 28 g box 0 8 28 32 def box none
+f "Terminal" wt 400 h 32 w 31 tm 32 28 4 0 32 32 400 0 192 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 28 g box 0 8 28 32 def box none
+f "Terminal" wt 400 h 32 w 32 tm 32 28 4 0 32 32 400 0 192 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 28 g box 0 8 28 32 def box none
+f "Terminal" wt 400 h 32 w 33 tm 32 28 4 0 32 32 400 0 192 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 28 g box 0 8 28 32 def box none
+f "Terminal" wt 400 h 32 w 34 tm 32 28 4 0 32 32 400 0 192 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 28 g box 0 8 28 32 def box none
+f "Terminal" wt 400 h 32 w 35 tm 32 28 4 0 32 32 400 0 192 320 32 ext 384 cw 32 32 32 32 32 32 32 H box 0 0 24 28 g box 0 8 28 32 def box none
+f "Terminal" wt 400 h 32 w 36 tm 32 28 4 0 36 36 400 0 192 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 28 g box 3 10 33 32 def box 15 2 24 14
+f "Terminal" wt 400 h 32 w 37 tm 32 28 4 0 36 36 400 0 192 288 96 ext 432 cw 36 36 36 36 36 36 36 H box 3 0 33 28 g box 3 10 33 32 def box 15 2 24 14
+f "Terminal" wt 400 h 32 w 38 tm 32 28 4 0 40 40 400 0 192 400 32 ext 480 cw 40 40 40 40 40 40 40 H box 0 0 30 28 g box 0 8 35 32 def box none
+f "Terminal" wt 400 h 32 w 39 tm 32 28 4 0 40 40 400 0 192 400 32 ext 480 cw 40 40 40 40 40 40 40 H box 0 0 30 28 g box 0 8 35 32 def box none
+f "Terminal" wt 400 h 32 w 40 tm 32 28 4 0 40 40 400 0 192 400 32 ext 480 cw 40 40 40 40 40 40 40 H box 0 0 30 28 g box 0 8 35 32 def box none
+f "MS Serif" wt 400 h 1 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 2 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 3 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 4 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 5 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 6 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 7 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 8 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 9 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 10 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 44 cw 7 2 7 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "MS Serif" wt 400 h 11 w 0 tm 11 9 2 2 5 9 400 0 96 96 128 ext 47 cw 8 2 7 2 2 6 2 H box 1 2 7 9 g box 1 4 5 11 def box 1 3 2 10
+f "MS Serif" wt 400 h 12 w 0 tm 11 9 2 2 5 9 400 0 96 96 128 ext 47 cw 8 2 7 2 2 6 2 H box 1 2 7 9 g box 1 4 5 11 def box 1 3 2 10
+f "MS Serif" wt 400 h 13 w 0 tm 13 11 2 2 5 11 400 0 96 96 128 ext 52 cw 8 2 10 4 3 8 4 H box 1 2 8 11 g box 1 5 5 13 def box 1 3 3 12
+f "MS Serif" wt 400 h 14 w 0 tm 13 11 2 2 5 11 400 0 96 96 128 ext 52 cw 8 2 10 4 3 8 4 H box 1 2 8 11 g box 1 5 5 13 def box 1 3 3 12
+f "MS Serif" wt 400 h 15 w 0 tm 13 11 2 2 5 11 400 0 96 96 128 ext 52 cw 8 2 10 4 3 8 4 H box 1 2 8 11 g box 1 5 5 13 def box 1 3 3 12
+f "MS Serif" wt 400 h 16 w 0 tm 16 13 3 3 6 14 400 0 96 96 128 ext 71 cw 9 3 13 4 4 10 4 H box 1 3 9 13 g box 1 6 7 16 def box 1 4 3 13
+f "MS Serif" wt 400 h 17 w 0 tm 16 13 3 3 6 14 400 0 96 96 128 ext 71 cw 9 3 13 4 4 10 4 H box 1 3 9 13 g box 1 6 7 16 def box 1 4 3 13
+f "MS Serif" wt 400 h 18 w 0 tm 16 13 3 3 6 14 400 0 96 96 128 ext 71 cw 9 3 13 4 4 10 4 H box 1 3 9 13 g box 1 6 7 16 def box 1 4 3 13
+f "MS Serif" wt 400 h 19 w 0 tm 19 15 4 3 8 18 400 0 96 96 128 ext 84 cw 11 4 15 5 5 12 5 H box 1 4 11 15 g box 0 7 8 19 def box 2 5 4 16
+f "MS Serif" wt 400 h 20 w 0 tm 20 16 4 4 8 18 400 0 120 120 128 ext 88 cw 12 5 15 4 7 12 4 H box 1 5 11 16 g box 0 8 7 20 def box 1 14 3 16
+f "MS Serif" wt 400 h 21 w 0 tm 21 16 5 3 9 17 400 0 96 96 128 ext 99 cw 12 5 17 7 5 14 7 H box 1 3 13 16 g box 0 7 9 20 def box 2 2 6 16
+f "MS Serif" wt 400 h 22 w 0 tm 22 18 4 4 10 18 400 0 192 192 128 ext 94 cw 16 4 14 4 4 12 4 H box 2 4 14 18 g box 2 8 10 22 def box 2 6 4 20
+f "MS Serif" wt 400 h 23 w 0 tm 23 18 5 3 10 21 400 0 120 120 128 ext 106 cw 14 5 19 5 8 15 5 H box 1 5 15 18 g box 0 9 9 22 def box 2 16 4 18
+f "MS Serif" wt 400 h 24 w 0 tm 23 18 5 3 10 21 400 0 120 120 128 ext 106 cw 14 5 19 5 8 15 5 H box 1 5 15 18 g box 0 9 9 22 def box 2 16 4 18
+f "MS Serif" wt 400 h 25 w 0 tm 23 18 5 3 10 21 400 0 120 120 128 ext 106 cw 14 5 19 5 8 15 5 H box 1 5 15 18 g box 0 9 9 22 def box 2 16 4 18
+f "MS Serif" wt 400 h 26 w 0 tm 26 22 4 4 10 22 400 0 192 192 128 ext 104 cw 16 4 20 8 6 16 8 H box 2 4 16 22 g box 2 10 10 26 def box 2 6 6 24
+f "MS Serif" wt 400 h 27 w 0 tm 27 21 6 3 12 23 400 0 96 96 128 ext 124 cw 17 6 22 8 8 17 8 H box 1 5 16 21 g box 0 10 12 27 def box 2 4 6 21
+f "MS Serif" wt 400 h 28 w 0 tm 27 21 6 3 12 23 400 0 96 96 128 ext 124 cw 17 6 22 8 8 17 8 H box 1 5 16 21 g box 0 10 12 27 def box 2 4 6 21
+f "MS Serif" wt 400 h 29 w 0 tm 27 21 6 3 12 23 400 0 96 96 128 ext 124 cw 17 6 22 8 8 17 8 H box 1 5 16 21 g box 0 10 12 27 def box 2 4 6 21
+f "MS Serif" wt 400 h 30 w 0 tm 30 24 6 6 12 24 400 0 288 288 128 ext 132 cw 21 6 21 6 6 18 6 H box 3 6 15 24 g box 3 12 15 30 def box 3 6 6 24
+f "MS Serif" wt 400 h 31 w 0 tm 30 24 6 6 12 24 400 0 288 288 128 ext 132 cw 21 6 21 6 6 18 6 H box 3 6 15 24 g box 3 12 15 30 def box 3 6 6 24
+f "MS Serif" wt 400 h 32 w 0 tm 32 26 6 6 12 28 400 0 192 192 128 ext 142 cw 18 6 26 8 8 20 8 H box 2 6 18 26 g box 2 12 14 32 def box 2 8 6 26
+f "MS Serif" wt 400 h 33 w 0 tm 33 26 7 3 14 30 400 0 120 120 128 ext 158 cw 22 8 30 7 12 22 7 H box 1 7 22 26 g box 0 13 13 32 def box 2 22 6 26
+f "MS Serif" wt 400 h 34 w 0 tm 33 26 7 3 14 30 400 0 120 120 128 ext 158 cw 22 8 30 7 12 22 7 H box 1 7 22 26 g box 0 13 13 32 def box 2 22 6 26
+f "MS Serif" wt 400 h 35 w 0 tm 35 27 8 3 16 33 400 0 96 96 128 ext 172 cw 22 8 33 11 11 23 11 H box 1 5 22 27 g box 1 12 15 35 def box 3 4 8 27
+f "MS Serif" wt 400 h 36 w 0 tm 35 27 8 3 16 33 400 0 96 96 128 ext 172 cw 22 8 33 11 11 23 11 H box 1 5 22 27 g box 1 12 15 35 def box 3 4 8 27
+f "MS Serif" wt 400 h 37 w 0 tm 35 27 8 3 16 33 400 0 96 96 128 ext 172 cw 22 8 33 11 11 23 11 H box 1 5 22 27 g box 1 12 15 35 def box 3 4 8 27
+f "MS Serif" wt 400 h 38 w 0 tm 38 30 8 6 16 36 400 0 192 192 128 ext 168 cw 22 8 30 10 10 24 10 H box 2 8 22 30 g box 0 14 16 38 def box 4 10 8 32
+f "MS Serif" wt 400 h 39 w 0 tm 39 33 6 6 15 33 400 0 288 288 128 ext 156 cw 24 6 30 12 9 24 12 H box 3 6 24 33 g box 3 15 15 39 def box 3 9 9 36
+f "MS Serif" wt 400 h 40 w 0 tm 40 32 8 8 16 36 400 0 240 240 128 ext 176 cw 24 10 30 8 14 24 8 H box 2 10 22 32 g box 0 16 14 40 def box 2 28 6 32
+f "MS Serif" wt 400 h 41 w 0 tm 40 32 8 8 16 36 400 0 240 240 128 ext 176 cw 24 10 30 8 14 24 8 H box 2 10 22 32 g box 0 16 14 40 def box 2 28 6 32
+f "MS Serif" wt 400 h 42 w 0 tm 42 32 10 6 18 34 400 0 192 192 128 ext 198 cw 24 10 34 14 10 28 14 H box 2 6 26 32 g box 0 14 18 40 def box 4 4 12 32
+f "MS Serif" wt 400 h 43 w 0 tm 43 34 9 3 19 39 400 0 120 120 128 ext 205 cw 30 9 37 10 16 29 10 H box 1 7 29 34 g box 1 15 19 42 def box 3 29 8 34
+f "MS Serif" wt 400 h 44 w 0 tm 43 34 9 3 19 39 400 0 120 120 128 ext 205 cw 30 9 37 10 16 29 10 H box 1 7 29 34 g box 1 15 19 42 def box 3 29 8 34
+f "MS Serif" wt 400 h 45 w 0 tm 43 34 9 3 19 39 400 0 120 120 128 ext 205 cw 30 9 37 10 16 29 10 H box 1 7 29 34 g box 1 15 19 42 def box 3 29 8 34
+f "MS Serif" wt 400 h 46 w 0 tm 46 36 10 6 20 42 400 0 240 240 128 ext 212 cw 28 10 38 10 16 30 10 H box 2 10 30 36 g box 0 18 18 44 def box 4 32 8 36
+f "MS Serif" wt 400 h 47 w 0 tm 46 36 10 6 20 42 400 0 240 240 128 ext 212 cw 28 10 38 10 16 30 10 H box 2 10 30 36 g box 0 18 18 44 def box 4 32 8 36
+f "MS Serif" wt 400 h 48 w 0 tm 48 39 9 9 18 42 400 0 288 288 128 ext 213 cw 27 9 39 12 12 30 12 H box 3 9 27 39 g box 3 18 21 48 def box 3 12 9 39
+f "MS Serif" wt 400 h 49 w 0 tm 48 39 9 9 18 42 400 0 288 288 128 ext 213 cw 27 9 39 12 12 30 12 H box 3 9 27 39 g box 3 18 21 48 def box 3 12 9 39
+f "MS Serif" wt 400 h 50 w 0 tm 50 40 10 10 20 40 400 0 480 480 128 ext 220 cw 35 10 35 10 10 30 10 H box 5 10 25 40 g box 5 20 25 50 def box 5 10 10 40
+f "MS Serif" wt 400 h 51 w 0 tm 50 40 10 10 20 40 400 0 480 480 128 ext 220 cw 35 10 35 10 10 30 10 H box 5 10 25 40 g box 5 20 25 50 def box 5 10 10 40
+f "MS Serif" wt 400 h 52 w 0 tm 52 44 8 8 20 44 400 0 384 384 128 ext 208 cw 32 8 40 16 12 32 16 H box 4 8 32 44 g box 4 20 20 52 def box 4 12 12 48
+f "MS Serif" wt 400 h 53 w 0 tm 52 44 8 8 20 44 400 0 384 384 128 ext 208 cw 32 8 40 16 12 32 16 H box 4 8 32 44 g box 4 20 20 52 def box 4 12 12 48
+f "MS Serif" wt 400 h 54 w 0 tm 54 42 12 6 24 46 400 0 192 192 128 ext 248 cw 34 12 44 16 16 34 16 H box 2 10 32 42 g box 0 20 24 54 def box 4 8 12 42
+f "MS Serif" wt 400 h 55 w 0 tm 55 45 10 10 25 45 400 0 480 480 128 ext 235 cw 40 10 35 10 10 30 10 H box 5 10 35 45 g box 5 20 25 55 def box 5 15 10 50
+f "MS Serif" wt 400 h 56 w 0 tm 55 45 10 10 25 45 400 0 480 480 128 ext 235 cw 40 10 35 10 10 30 10 H box 5 10 35 45 g box 5 20 25 55 def box 5 15 10 50
+f "MS Serif" wt 400 h 57 w 0 tm 57 45 12 9 24 54 400 0 288 288 128 ext 252 cw 33 12 45 15 15 36 15 H box 3 12 33 45 g box 0 21 24 57 def box 6 15 12 48
+f "MS Serif" wt 400 h 58 w 0 tm 57 45 12 9 24 54 400 0 288 288 128 ext 252 cw 33 12 45 15 15 36 15 H box 3 12 33 45 g box 0 21 24 57 def box 6 15 12 48
+f "MS Serif" wt 400 h 59 w 0 tm 57 45 12 9 24 54 400 0 288 288 128 ext 252 cw 33 12 45 15 15 36 15 H box 3 12 33 45 g box 0 21 24 57 def box 6 15 12 48
+f "MS Serif" wt 400 h 60 w 0 tm 60 48 12 12 24 54 400 0 360 360 128 ext 264 cw 36 15 45 12 21 36 12 H box 3 15 33 48 g box 0 24 21 60 def box 3 42 9 48
+f "Small Fonts" wt 400 h 1 w 0 tm 3 2 1 0 1 2 400 0 96 96 128 ext 12 cw 2 0 2 0 0 2 0 H box 1 0 2 2 g box 1 1 2 3 def box none
+f "Small Fonts" wt 400 h 2 w 0 tm 3 2 1 0 1 2 400 0 96 96 128 ext 12 cw 2 0 2 0 0 2 0 H box 1 0 2 2 g box 1 1 2 3 def box none
+f "Small Fonts" wt 400 h 3 w 0 tm 3 2 1 0 1 2 400 0 96 96 128 ext 12 cw 2 0 2 0 0 2 0 H box 1 0 2 2 g box 1 1 2 3 def box none
+f "Small Fonts" wt 400 h 4 w 0 tm 3 2 1 0 1 2 400 0 96 96 128 ext 12 cw 2 0 2 0 0 2 0 H box 1 0 2 2 g box 1 1 2 3 def box none
+f "Small Fonts" wt 400 h 5 w 0 tm 5 4 1 1 3 4 400 0 96 96 128 ext 20 cw 3 0 4 1 2 4 1 H box 1 1 3 4 g box 1 2 2 5 def box 0 1 1 4
+f "Small Fonts" wt 400 h 6 w 0 tm 6 5 1 1 3 13 400 0 96 96 128 ext 33 cw 4 2 5 1 2 4 1 H box 1 1 4 5 g box 1 3 3 6 def box 0 1 1 5
+f "Small Fonts" wt 400 h 7 w 0 tm 6 5 1 1 3 13 400 0 96 96 128 ext 33 cw 4 2 5 1 2 4 1 H box 1 1 4 5 g box 1 3 3 6 def box 0 1 1 5
+f "Small Fonts" wt 400 h 8 w 0 tm 8 7 1 1 4 7 400 0 96 96 128 ext 39 cw 5 2 6 2 2 5 2 H box 1 2 5 7 g box 1 4 4 8 def box 1 2 2 7
+f "Small Fonts" wt 400 h 9 w 0 tm 8 7 1 1 4 7 400 0 96 96 128 ext 39 cw 5 2 6 2 2 5 2 H box 1 2 5 7 g box 1 4 4 8 def box 1 2 2 7
+f "Small Fonts" wt 400 h 10 w 0 tm 10 8 2 2 4 8 400 0 96 96 128 ext 45 cw 6 2 8 2 2 6 2 H box 1 2 5 8 g box 1 4 5 10 def box 1 2 2 8
+f "Small Fonts" wt 400 h 11 w 0 tm 11 9 2 2 5 9 400 0 96 96 128 ext 50 cw 7 2 8 2 2 6 2 H box 1 2 7 9 g box 1 4 5 11 def box 1 3 2 10
+f "Small Fonts" wt 400 h 12 w 0 tm 12 10 2 2 5 10 400 0 120 120 128 ext 54 cw 7 2 9 2 3 7 2 H box 1 2 7 10 g box 1 5 6 12 def box 1 3 2 10
+f "Small Fonts" wt 400 h 13 w 0 tm 13 11 2 2 6 12 400 0 120 120 128 ext 64 cw 8 3 12 3 4 8 3 H box 1 2 8 11 g box 1 5 7 13 def box 1 3 3 12
+f "Small Fonts" wt 400 h 14 w 0 tm 13 11 2 2 6 12 400 0 120 120 128 ext 64 cw 8 3 12 3 4 8 3 H box 1 2 8 11 g box 1 5 7 13 def box 1 3 3 12
+f "Small Fonts" wt 400 h 15 w 0 tm 13 11 2 2 6 12 400 0 120 120 128 ext 64 cw 8 3 12 3 4 8 3 H box 1 2 8 11 g box 1 5 7 13 def box 1 3 3 12
+f "Small Fonts" wt 400 h 16 w 0 tm 16 14 2 2 8 14 400 0 192 192 128 ext 78 cw 10 4 12 4 4 10 4 H box 2 4 10 14 g box 2 8 8 16 def box 2 4 4 14
+f "Small Fonts" wt 400 h 17 w 0 tm 16 14 2 2 8 14 400 0 192 192 128 ext 78 cw 10 4 12 4 4 10 4 H box 2 4 10 14 g box 2 8 8 16 def box 2 4 4 14
+f "Small Fonts" wt 400 h 18 w 0 tm 18 15 3 3 9 39 400 0 288 288 128 ext 99 cw 12 6 15 3 6 12 3 H box 3 3 12 15 g box 3 9 9 18 def box 0 3 3 15
+f "Small Fonts" wt 400 h 19 w 0 tm 18 15 3 3 9 39 400 0 288 288 128 ext 99 cw 12 6 15 3 6 12 3 H box 3 3 12 15 g box 3 9 9 18 def box 0 3 3 15
+f "Small Fonts" wt 400 h 20 w 0 tm 20 16 4 4 8 16 400 0 192 192 128 ext 90 cw 12 4 16 4 4 12 4 H box 2 4 10 16 g box 2 8 10 20 def box 2 4 4 16
+f "Small Fonts" wt 400 h 21 w 0 tm 20 16 4 4 8 16 400 0 192 192 128 ext 90 cw 12 4 16 4 4 12 4 H box 2 4 10 16 g box 2 8 10 20 def box 2 4 4 16
+f "Small Fonts" wt 400 h 22 w 0 tm 22 18 4 4 10 18 400 0 192 192 128 ext 100 cw 14 4 16 4 4 12 4 H box 2 4 14 18 g box 2 8 10 22 def box 2 6 4 20
+f "Small Fonts" wt 400 h 23 w 0 tm 22 18 4 4 10 18 400 0 192 192 128 ext 100 cw 14 4 16 4 4 12 4 H box 2 4 14 18 g box 2 8 10 22 def box 2 6 4 20
+f "Small Fonts" wt 400 h 24 w 0 tm 24 20 4 4 10 20 400 0 240 240 128 ext 108 cw 14 4 18 4 6 14 4 H box 2 4 14 20 g box 2 10 12 24 def box 2 6 4 20
+f "Small Fonts" wt 400 h 25 w 0 tm 24 20 4 4 10 20 400 0 240 240 128 ext 108 cw 14 4 18 4 6 14 4 H box 2 4 14 20 g box 2 10 12 24 def box 2 6 4 20
+f "Small Fonts" wt 400 h 26 w 0 tm 26 22 4 4 12 24 400 0 240 240 128 ext 128 cw 16 6 24 6 8 16 6 H box 2 4 16 22 g box 2 10 14 26 def box 2 6 6 24
+f "Small Fonts" wt 400 h 27 w 0 tm 26 22 4 4 12 24 400 0 240 240 128 ext 128 cw 16 6 24 6 8 16 6 H box 2 4 16 22 g box 2 10 14 26 def box 2 6 6 24
+f "Small Fonts" wt 400 h 28 w 0 tm 26 22 4 4 12 24 400 0 240 240 128 ext 128 cw 16 6 24 6 8 16 6 H box 2 4 16 22 g box 2 10 14 26 def box 2 6 6 24
+f "Small Fonts" wt 400 h 29 w 0 tm 26 22 4 4 12 24 400 0 240 240 128 ext 128 cw 16 6 24 6 8 16 6 H box 2 4 16 22 g box 2 10 14 26 def box 2 6 6 24
+f "Small Fonts" wt 400 h 30 w 0 tm 30 24 6 6 12 24 400 0 288 288 128 ext 135 cw 18 6 24 6 6 18 6 H box 3 6 15 24 g box 3 12 15 30 def box 3 6 6 24
+f "Small Fonts" wt 400 h 31 w 0 tm 30 24 6 6 12 24 400 0 288 288 128 ext 135 cw 18 6 24 6 6 18 6 H box 3 6 15 24 g box 3 12 15 30 def box 3 6 6 24
+f "Small Fonts" wt 400 h 32 w 0 tm 32 28 4 4 16 28 400 0 384 384 128 ext 156 cw 20 8 24 8 8 20 8 H box 4 8 20 28 g box 4 16 16 32 def box 4 8 8 28
+f "Small Fonts" wt 400 h 33 w 0 tm 33 27 6 6 15 27 400 0 288 288 128 ext 150 cw 21 6 24 6 6 18 6 H box 3 6 21 27 g box 3 12 15 33 def box 3 9 6 30
+f "Small Fonts" wt 400 h 34 w 0 tm 33 27 6 6 15 27 400 0 288 288 128 ext 150 cw 21 6 24 6 6 18 6 H box 3 6 21 27 g box 3 12 15 33 def box 3 9 6 30
+f "Small Fonts" wt 400 h 35 w 0 tm 33 27 6 6 15 27 400 0 288 288 128 ext 150 cw 21 6 24 6 6 18 6 H box 3 6 21 27 g box 3 12 15 33 def box 3 9 6 30
+f "Small Fonts" wt 400 h 36 w 0 tm 36 30 6 6 15 30 400 0 360 360 128 ext 162 cw 21 6 27 6 9 21 6 H box 3 6 21 30 g box 3 15 18 36 def box 3 9 6 30
+f "Small Fonts" wt 400 h 37 w 0 tm 36 30 6 6 15 30 400 0 360 360 128 ext 162 cw 21 6 27 6 9 21 6 H box 3 6 21 30 g box 3 15 18 36 def box 3 9 6 30
+f "Small Fonts" wt 400 h 38 w 0 tm 36 30 6 6 15 30 400 0 360 360 128 ext 162 cw 21 6 27 6 9 21 6 H box 3 6 21 30 g box 3 15 18 36 def box 3 9 6 30
+f "Small Fonts" wt 400 h 39 w 0 tm 39 33 6 6 18 36 400 0 360 360 128 ext 192 cw 24 9 36 9 12 24 9 H box 3 6 24 33 g box 3 15 21 39 def box 3 9 9 36
+f "Small Fonts" wt 400 h 40 w 0 tm 40 32 8 8 16 32 400 0 384 384 128 ext 180 cw 24 8 32 8 8 24 8 H box 4 8 20 32 g box 4 16 20 40 def box 4 8 8 32
+f "Small Fonts" wt 400 h 41 w 0 tm 40 32 8 8 16 32 400 0 384 384 128 ext 180 cw 24 8 32 8 8 24 8 H box 4 8 20 32 g box 4 16 20 40 def box 4 8 8 32
+f "Small Fonts" wt 400 h 42 w 0 tm 40 32 8 8 16 32 400 0 384 384 128 ext 180 cw 24 8 32 8 8 24 8 H box 4 8 20 32 g box 4 16 20 40 def box 4 8 8 32
+f "Small Fonts" wt 400 h 43 w 0 tm 40 32 8 8 16 32 400 0 384 384 128 ext 180 cw 24 8 32 8 8 24 8 H box 4 8 20 32 g box 4 16 20 40 def box 4 8 8 32
+f "Small Fonts" wt 400 h 44 w 0 tm 44 36 8 8 20 36 400 0 384 384 128 ext 200 cw 28 8 32 8 8 24 8 H box 4 8 28 36 g box 4 16 20 44 def box 4 12 8 40
+f "Small Fonts" wt 400 h 45 w 0 tm 44 36 8 8 20 36 400 0 384 384 128 ext 200 cw 28 8 32 8 8 24 8 H box 4 8 28 36 g box 4 16 20 44 def box 4 12 8 40
+f "Small Fonts" wt 400 h 46 w 0 tm 44 36 8 8 20 36 400 0 384 384 128 ext 200 cw 28 8 32 8 8 24 8 H box 4 8 28 36 g box 4 16 20 44 def box 4 12 8 40
+f "Small Fonts" wt 400 h 47 w 0 tm 44 36 8 8 20 36 400 0 384 384 128 ext 200 cw 28 8 32 8 8 24 8 H box 4 8 28 36 g box 4 16 20 44 def box 4 12 8 40
+f "Small Fonts" wt 400 h 48 w 0 tm 48 40 8 8 20 40 400 0 480 480 128 ext 216 cw 28 8 36 8 12 28 8 H box 4 8 28 40 g box 4 20 24 48 def box 4 12 8 40
+f "Small Fonts" wt 400 h 49 w 0 tm 48 40 8 8 20 40 400 0 480 480 128 ext 216 cw 28 8 36 8 12 28 8 H box 4 8 28 40 g box 4 20 24 48 def box 4 12 8 40
+f "Small Fonts" wt 400 h 50 w 0 tm 50 40 10 10 20 40 400 0 480 480 128 ext 225 cw 30 10 40 10 10 30 10 H box 5 10 25 40 g box 5 20 25 50 def box 5 10 10 40
+f "Small Fonts" wt 400 h 51 w 0 tm 50 40 10 10 20 40 400 0 480 480 128 ext 225 cw 30 10 40 10 10 30 10 H box 5 10 25 40 g box 5 20 25 50 def box 5 10 10 40
+f "Small Fonts" wt 400 h 52 w 0 tm 52 44 8 8 24 48 400 0 480 480 128 ext 256 cw 32 12 48 12 16 32 12 H box 4 8 32 44 g box 4 20 28 52 def box 4 12 12 48
+f "Small Fonts" wt 400 h 53 w 0 tm 52 44 8 8 24 48 400 0 480 480 128 ext 256 cw 32 12 48 12 16 32 12 H box 4 8 32 44 g box 4 20 28 52 def box 4 12 12 48
+f "Small Fonts" wt 400 h 54 w 0 tm 52 44 8 8 24 48 400 0 480 480 128 ext 256 cw 32 12 48 12 16 32 12 H box 4 8 32 44 g box 4 20 28 52 def box 4 12 12 48
+f "Small Fonts" wt 400 h 55 w 0 tm 55 45 10 10 25 45 400 0 480 480 128 ext 250 cw 35 10 40 10 10 30 10 H box 5 10 35 45 g box 5 20 25 55 def box 5 15 10 50
+f "Small Fonts" wt 400 h 56 w 0 tm 55 45 10 10 25 45 400 0 480 480 128 ext 250 cw 35 10 40 10 10 30 10 H box 5 10 35 45 g box 5 20 25 55 def box 5 15 10 50
+f "Small Fonts" wt 400 h 57 w 0 tm 55 45 10 10 25 45 400 0 480 480 128 ext 250 cw 35 10 40 10 10 30 10 H box 5 10 35 45 g box 5 20 25 55 def box 5 15 10 50
+f "Small Fonts" wt 400 h 58 w 0 tm 55 45 10 10 25 45 400 0 480 480 128 ext 250 cw 35 10 40 10 10 30 10 H box 5 10 35 45 g box 5 20 25 55 def box 5 15 10 50
+f "Small Fonts" wt 400 h 59 w 0 tm 55 45 10 10 25 45 400 0 480 480 128 ext 250 cw 35 10 40 10 10 30 10 H box 5 10 35 45 g box 5 20 25 55 def box 5 15 10 50
+f "Small Fonts" wt 400 h 60 w 0 tm 60 50 10 10 25 50 400 0 600 600 128 ext 270 cw 35 10 45 10 15 35 10 H box 5 10 35 50 g box 5 25 30 60 def box 5 15 10 50

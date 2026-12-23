@@ -78,65 +78,68 @@ fn face_name(font: &LogFont) -> String {
     String::from_utf8_lossy(&name).to_ascii_lowercase()
 }
 
-/// Terminal's strike for the LOGFONT's height, the one Windows would
-/// pick (OTW's strikes are not Windows', #1395); None for another face.
+/// Terminal's strike for the LOGFONT (`LogFont::fixed_stretch`, the one
+/// Windows' mapper gives): its cell as drawn, the strike's times the
+/// stretch up; None for another face.
 pub fn terminal_strike(font: &LogFont) -> Option<i32> {
-    (face_name(font) == "terminal").then(|| [8, 12, 16, 18, 24, 32].into_iter().rev().find(|&h| h <= if font.height == 0 { 16 } else { font.height.abs() }).unwrap_or(8))
+    terminal(font).map(|(_, stretch)| stretch.strike.cell * stretch.up)
+}
+
+/// Terminal's strike and stretch for the LOGFONT; None for another face.
+fn terminal(font: &LogFont) -> Option<(&'static super::fixed::TerminalStrike, super::strikes::Stretch)> {
+    if face_name(font) != "terminal" {
+        return None;
+    }
+    let stretch = font.fixed_stretch().unwrap_or_else(|| super::fixed::pick_terminal(font.height, font.width, font.weight >= 600, font.quality != 2));
+    Some((super::fixed::terminal_strike(stretch.strike), stretch))
+}
+
+/// Terminal's TEXTMETRICA first, last, default and break characters for
+/// the LOGFONT (`fixed::TERMINAL`: 0 255 96 0 in its strikes of 6, 8 and
+/// 16, 1 254 32 32 in its 12 by 8 and the strikes of their file, 0 255 31
+/// 31 in its 12 by 5 and 7 and its 18; round def1395 and fix1455b).
+fn terminal_chars(font: &LogFont) -> Option<[u8; 4]> {
+    terminal(font).map(|(t, _)| t.chars)
 }
 
 /// The glyph a bitmap face draws a character it lacks as, the face's
 /// tmDefaultChar's: MS Sans Serif's is its byte 0x81 (129), System's,
 /// MS Serif's, Courier's, Fixedsys' and Small Fonts' their 0x80 (128;
 /// their tmDefaultChar is the euro sign, U+20AC, ScriptGetCMap giving
-/// it 128 and S_FALSE). Terminal's is its own at each strike (an OEM
-/// face, tmFirstChar 0, but 1 in the 12 and 24 pixel strikes): 96 at
-/// 8, 16 and 32 pixels, 31 at 18, and 288 (the space, 32, and 256) at
-/// 12 and 24 (#1423; GDI's default character is its low byte, TEXTMETRIC
-/// gives 32 there). Courier's strike of 25 has '@' (64: raster1290.c
-/// round def1395, #1395, at lfHeight 25; its 13, 16 and 20 have 128).
+/// it 128 and S_FALSE). Terminal's is its own at each strike
+/// (`terminal_chars`): 96, 31, or 288 (the space, 32, and 256) where
+/// TEXTMETRIC gives 32 (#1423; GDI's default character is its low byte).
+/// Courier's strike of 25 has '@' (64: raster1290.c round def1395,
+/// #1395, at lfHeight 25; its 13, 16 and 20 have 128).
 pub fn bitmap_default(font: &LogFont) -> u16 {
-    match terminal_strike(font) {
-        Some(12 | 24) => 288,
-        Some(18) => 31,
-        Some(_) => 96,
+    match terminal_chars(font) {
+        Some([_, _, 32, _]) => 288,
+        Some([_, _, default, _]) => u16::from(default),
         None if matches!(face_name(font).as_str(), "ms sans serif" | "helv") => 129,
-        None if face_name(font) == "courier" && font.stretch().is_some_and(|s| s.strike.cell == 25) => 64,
+        None if face_name(font) == "courier" && font.fixed_stretch().is_some_and(|s| s.strike.cell == 25) => 64,
         None => 128,
     }
 }
 
 /// TEXTMETRIC's tmBreakChar of a bitmap face: the space, but Terminal's
-/// 0 where its default character is 96 and 31 at 18 pixels (raster1290.c
-/// round def1395, #1395).
+/// own (`terminal_chars`).
 pub(crate) fn bitmap_break(font: &LogFont) -> u8 {
-    match terminal_strike(font) {
-        Some(12 | 24) | None => 0x20,
-        Some(18) => 31,
-        Some(_) => 0,
-    }
+    terminal_chars(font).map_or(0x20, |c| c[3])
 }
 
 /// The first byte a bitmap face has (tmFirstChar): Terminal's 0, 1 in
-/// its 12 and 24 pixel strikes; the ANSI faces' the space.
+/// its 12 by 8 and the strikes of their file; the ANSI faces' the space.
 pub(crate) fn bitmap_first(font: &LogFont) -> u8 {
-    match terminal_strike(font) {
-        Some(12 | 24) => 1,
-        Some(_) => 0,
-        None => 0x20,
-    }
+    terminal_chars(font).map_or(0x20, |c| c[0])
 }
 
-/// The last byte GDI draws of a bitmap face: 254 in Terminal's 12 and
-/// 24 pixel strikes (on Windows, #1442: at 12 pixels GetGlyphIndicesW
-/// marks U+00FF missing and glyph 255 draws as the default character,
-/// the blank, although Uniscribe's ScriptGetCMap gives it 255), 255 in
-/// the others.
+/// The last byte GDI draws of a bitmap face: 254 in Terminal's 12 by 8
+/// and the strikes of their file (on Windows, #1442: at 12 pixels
+/// GetGlyphIndicesW marks U+00FF missing and glyph 255 draws as the
+/// default character, the blank, although Uniscribe's ScriptGetCMap gives
+/// it 255), 255 in the others.
 pub(crate) fn bitmap_last(font: &LogFont) -> u8 {
-    if matches!(terminal_strike(font), Some(12 | 24)) {
-        254
-    } else {
-        255
-    }
+    terminal_chars(font).map_or(0xFF, |c| c[1])
 }
 
 /// Whether the face is Terminal, the OEM one.
@@ -300,7 +303,7 @@ pub fn fallback_logfont(face: &FontFace, lf: &LogFont) -> LogFont {
         height: face.height,
         width: 0,
         escapement: 0,
-        weight: if face.bold || lf.weight >= 600 { 700 } else { 400 },
+        weight: if face.bold || face.heavy || lf.weight >= 600 { 700 } else { 400 },
         italic: lf.italic,
         underline: false,
         strike: false,

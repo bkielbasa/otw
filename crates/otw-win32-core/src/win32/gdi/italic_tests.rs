@@ -83,7 +83,7 @@ fn one_glyph(byte: u8, ink: &[(i32, i32)], advance: i32, cell: (i32, i32), stret
         bits[y as usize * stride + x as usize / 8] |= 0x80 >> (x % 8);
     }
     glyphs[(byte - 32) as usize] = gfx::Glyph { advance, stride, bits };
-    let face = gfx::FontFace { bold, system, height: cell.0, ascent: cell.1, average: 1, glyphs, stretch, widest: 0, italic: None };
+    let face = gfx::FontFace { bold, system, heavy: false, height: cell.0, ascent: cell.1, average: 1, glyphs, stretch, widest: 0, italic: None };
     Box::leak(Box::new(face))
 }
 

@@ -157,8 +157,8 @@ fn bitmap_cell(face: &str, height: i32, weight: i32) -> [i32; 4] {
 /// it has a larger size too. OTW's bitmap faces (`gdi::LogFont::cell_height`)
 /// give 0 what they give 16, as Windows does: the 16 pixel face, Windows'
 /// whole cell where Windows' face is that shape (MS Sans Serif, MS Serif,
-/// System, Helv, Tms Rmn). (OTW has no 15 pixel face: its Fixedsys of 15,
-/// the stock font, is 16 high, and so is its Fixedsys of 0.)
+/// System, Helv, Tms Rmn, and the fixed-pitch faces, whose strikes are
+/// Windows': Courier's 16, Fixedsys' 15, #1455).
 #[test]
 fn a_raster_font_without_a_height_is_its_cell_of_16_as_on_windows() {
     let faces = measured();
@@ -168,18 +168,16 @@ fn a_raster_font_without_a_height_is_its_cell_of_16_as_on_windows() {
         assert_eq!(face.at(0)[0], if face.face == "Fixedsys" { 15 } else { 16 }, "Windows: {}", face.face);
         let ours = bitmap_cell(&face.face, 0, face.weight);
         assert_eq!(ours, bitmap_cell(&face.face, 16, face.weight), "{}", face.face);
-        assert_eq!(ours[0], 16, "{}", face.face);
+        assert_eq!(ours[0], face.at(0)[0], "{}", face.face);
         if face.face == "Fixedsys" {
-            // (Its internal leading, the cell asked for less the face's
-            // em, is 4 there and Windows' 3 here.)
-            assert_eq!((&ours[..3], ours[3]), (&bitmap_cell("Fixedsys", 15, 400)[..3], face.at(0)[3]), "OTW's Fixedsys of 15 is that face too");
+            assert_eq!(ours, bitmap_cell("Fixedsys", 15, 400), "OTW's Fixedsys of 15 is that face too");
         }
-        if matches!(face.face.as_str(), "MS Sans Serif" | "MS Serif" | "System" | "Helv" | "Tms Rmn") {
+        if matches!(face.face.as_str(), "MS Sans Serif" | "MS Serif" | "System" | "Helv" | "Tms Rmn" | "Courier" | "Fixedsys" | "Terminal") {
             assert_eq!(ours[..], face.at(0)[..4], "{} {}", face.face, face.weight);
             exact += 1;
         }
     }
-    assert_eq!(exact, 6);
+    assert_eq!(exact, 9);
     let sans = faces.iter().find(|f| f.face == "MS Sans Serif").unwrap();
     assert_eq!((sans.at(0)[0], sans.at(-16)[0]), (16, 20));
     let lf = logfont("MS Sans Serif", 0, 0, 400);

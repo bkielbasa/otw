@@ -1828,6 +1828,9 @@ pub struct FontFace {
     /// The System font's face (Wine's, `system_face`), which only the
     /// name "System" takes; every other face stands for any name.
     pub system: bool,
+    /// A strike bold of its own (`fixed_face`: Terminal's 8 by 6):
+    /// tmWeight 700, never emboldened, no overhang.
+    pub heavy: bool,
     pub height: i32,
     pub ascent: i32,
     /// tmAveCharWidth: the face's own average width (a Wine strike's
@@ -1886,7 +1889,7 @@ impl FontFace {
         let mut glyphs = self.glyphs.clone();
         let default = self.default_glyph().clone();
         glyphs[0x81 - 32] = default;
-        FontFace { bold: self.bold, system: self.system, height: self.height, ascent: self.ascent, average: self.average, glyphs, stretch: self.stretch, widest: self.widest, italic: self.italic }
+        FontFace { bold: self.bold, system: self.system, heavy: self.heavy, height: self.height, ascent: self.ascent, average: self.average, glyphs, stretch: self.stretch, widest: self.widest, italic: self.italic }
     }
 
     pub fn text_width(&self, text: &[u8]) -> i32 {
@@ -2019,6 +2022,7 @@ pub fn italic_face(face: &'static FontFace, top: i32) -> &'static FontFace {
     let italic: &'static FontFace = Box::leak(Box::new(FontFace {
         bold: face.bold,
         system: face.system,
+        heavy: face.heavy,
         height: face.height,
         ascent: face.ascent,
         average: face.average,
@@ -2071,6 +2075,7 @@ pub fn stretched_face(face: &'static FontFace, along: i32, up: i32, bold: Option
     let stretched: &'static FontFace = Box::leak(Box::new(FontFace {
         bold: face.bold || bold.is_some(),
         system: face.system,
+        heavy: face.heavy,
         height: face.height * up,
         ascent: face.ascent * up,
         average: bold.unwrap_or(face).average_width() * along,
@@ -2084,6 +2089,7 @@ pub fn stretched_face(face: &'static FontFace, along: i32, up: i32, bold: Option
 }
 
 pub mod default_glyph;
+pub mod fixed_face;
 
 static FONT_BLOB: &[u8] = include_bytes!("../../../../binaries/fonts/OTWSANS.FNT");
 
@@ -2209,6 +2215,7 @@ fn parse_font(blob: &[u8]) -> Vec<FontFace> {
         faces.push(FontFace {
             bold,
             system,
+            heavy: false,
             height,
             ascent,
             average,

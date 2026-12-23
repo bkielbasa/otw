@@ -114,7 +114,13 @@ fn a_stretch_is_its_strike_pixel_for_pixel() {
     for font in stretched() {
         let face = font.face();
         let (along, up) = face.stretch;
-        let regular = if font.face == b"System" { gfx::system_face() } else { gfx::pick_face(face.height / up, false) };
+        let name = String::from_utf8_lossy(&font.face).to_string();
+        let regular = match font.fixed_stretch() {
+            // (Courier's strikes are its own, `gfx::fixed_face`, #1455.)
+            Some(s) => gfx::fixed_face::fixed_face(fixed::face_of(&name, s.strike).unwrap(), false),
+            None if font.face == b"System" => gfx::system_face(),
+            None => gfx::pick_face(face.height / up, false),
+        };
         assert_eq!(regular.height * up, face.height);
         let bold = i32::from(face.bold && !face.system);
         for byte in [b'H', b'e', b'l', b'W', b'g', b'_'] {
@@ -192,11 +198,17 @@ fn a_stretched_raster_fonts_widths_are_windows() {
 /// own up to 16).
 #[test]
 fn ordinary_raster_sizes_are_not_stretched() {
+    // (Terminal, Fixedsys and Courier are their strike's own face, MS
+    // Serif's of 16 the face of 16 with its own default character: #1455,
+    // #1514.)
     let before = |font: &LogFont| -> &'static gfx::FontFace {
-        if font.face.eq_ignore_ascii_case(b"System") && font.cell_height() <= 16 {
+        let name = String::from_utf8_lossy(&font.face).to_string();
+        if let Some(s) = font.fixed_stretch() {
+            gfx::fixed_face::fixed_face(fixed::face_of(&name, s.strike).unwrap(), font.weight >= 600)
+        } else if font.face.eq_ignore_ascii_case(b"System") && font.cell_height() <= 16 {
             gfx::system_face()
         } else {
-            gfx::pick_face(font.drawn_cell(), font.weight >= 600)
+            gfx::default_glyph::family_face(gfx::pick_face(font.drawn_cell(), font.weight >= 600), &name)
         }
     };
     let mut fonts = Vec::new();

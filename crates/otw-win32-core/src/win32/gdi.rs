@@ -31,6 +31,7 @@ mod font;
 mod enum_fonts;
 mod shapes;
 pub mod strikes;
+pub mod fixed;
 mod aspect;
 mod text;
 mod api;
@@ -390,6 +391,9 @@ impl LogFont {
 
     /// `face` drawn upright.
     fn upright_face(&self) -> &'static FontFace {
+        if let Some(fixed) = self.fixed_face() {
+            return fixed;
+        }
         if let Some(stretched) = self.stretched() {
             return stretched;
         }
@@ -399,7 +403,19 @@ impl LogFont {
         if self.face.eq_ignore_ascii_case(b"System") && (self.cell_height() <= 16 || self.stretch().is_some()) {
             return gfx::system_face();
         }
-        gfx::pick_face(self.drawn_cell(), self.weight >= 600)
+        self.own_default(gfx::pick_face(self.drawn_cell(), self.weight >= 600))
+    }
+
+    /// `face` with this raster family's own default character where it
+    /// has one at the face's cell (MS Serif, Small Fonts:
+    /// `gfx::default_glyph::family_face`, #1514), where the face is the
+    /// strike Windows' mapper gives (MS Serif at 19 is its own strike of
+    /// 19, OTW's face of 20 keeps its default character).
+    fn own_default(&self, face: &'static FontFace) -> &'static FontFace {
+        if !self.stretch().is_some_and(|s| s.strike.cell == face.height) {
+            return face;
+        }
+        gfx::default_glyph::family_face(face, &crate::win32::unicode::ansi_to_string(&self.face))
     }
 
     /// The cell height the bitmap face is picked by: `cell_height`, but
@@ -415,8 +431,9 @@ impl LogFont {
     }
 
     /// The strike and stretch Windows' mapper gives this raster font for
-    /// its height and width (`strikes::pick`); None for no raster font, one
-    /// whose strikes are not in the table (Terminal, #1455), or one of
+    /// its height and width (`strikes::pick`, Terminal's
+    /// `fixed::pick_terminal`, #1455); None for no raster font, one whose
+    /// strikes are not in the table, or one of
     /// PROOF_QUALITY, which Windows never stretches (the stock fonts:
     /// ANSI_VAR_FONT, MS Sans Serif 12 by 9, is the cell of 13 and 5 wide,
     /// raster1290.c round stock1425, #1425, where at DEFAULT_QUALITY 12 by
@@ -426,7 +443,45 @@ impl LogFont {
             return None;
         }
         let name = crate::win32::unicode::ansi_to_string(&self.face);
+        if fixed::is_terminal(&name) {
+            return Some(fixed::pick_terminal(self.height, self.width, self.weight >= 600, true));
+        }
         strikes::strikes(&name).map(|strikes| strikes::pick(strikes, self.height, self.width))
+    }
+
+    /// The strike and stretch of a fixed-pitch raster font (Terminal,
+    /// Fixedsys, Courier: `fixed`), `stretch`'s, but under PROOF_QUALITY
+    /// the strike unstretched (the stock fonts: OEM_FIXED_FONT, Terminal
+    /// 12 by 8, is its 12 by 8, ANSI_FIXED_FONT, Courier 12 by 9, its cell
+    /// of 13: raster1290.c round stock1425, #1425). None for another font.
+    pub fn fixed_stretch(&self) -> Option<strikes::Stretch> {
+        let name = crate::win32::unicode::ansi_to_string(&self.face);
+        if !self.raster() || !fixed::is_fixed(&name) {
+            return None;
+        }
+        if self.quality != 2 {
+            return self.stretch();
+        }
+        if fixed::is_terminal(&name) {
+            return Some(fixed::pick_terminal(self.height, self.width, self.weight >= 600, false));
+        }
+        strikes::strikes(&name).map(|strikes| strikes::pick_unstretched(strikes, self.height, self.width))
+    }
+
+    /// The face of a fixed-pitch raster font (`fixed_stretch`): its
+    /// strike's (`gfx::fixed_face`), emboldened where asked bold (as
+    /// Windows: an average and greatest width a pixel more, an overhang of
+    /// 1, but Terminal's 8 by 6, bold of its own), stretched as the mapper
+    /// stretches it (`gfx::stretched_face`).
+    fn fixed_face(&self) -> Option<&'static FontFace> {
+        let stretch = self.fixed_stretch()?;
+        let strike = fixed::face_of(&crate::win32::unicode::ansi_to_string(&self.face), stretch.strike)?;
+        let bold = self.weight >= 600;
+        if (stretch.along, stretch.up) == (1, 1) {
+            return Some(gfx::fixed_face::fixed_face(strike, bold));
+        }
+        let emboldened = (bold && !strike.heavy).then(|| gfx::fixed_face::fixed_face(strike, true));
+        Some(gfx::stretched_face(gfx::fixed_face::fixed_face(strike, false), stretch.along, stretch.up, emboldened))
     }
 
     /// The face of a raster font the mapper stretches: OTW's face of the
@@ -441,9 +496,9 @@ impl LogFont {
         let stretch = self.stretch().filter(|s| (s.along, s.up) != (1, 1))?;
         let cell = stretch.strike.cell;
         let system = self.face.eq_ignore_ascii_case(b"System");
-        let face = if system { gfx::system_face() } else { gfx::pick_face(cell, false) };
+        let face = if system { gfx::system_face() } else { self.own_default(gfx::pick_face(cell, false)) };
         let bold = if self.weight >= 600 && !system {
-            Some(gfx::pick_face(cell, true)).filter(|bold| bold.height == cell)
+            Some(self.own_default(gfx::pick_face(cell, true))).filter(|bold| bold.height == cell)
         } else {
             None
         };
