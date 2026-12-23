@@ -41,6 +41,9 @@ pub const IAUTO: [u8; 16] = [0x22, 0x16, 0x22, 0x16, 0x22, 0x16, 0x22, 0x16, 0x1
 /// the process's: the other tests' IAuto1622 stays unregistered).
 pub const IAUTO_REGISTERED: [u8; 16] = [0x22, 0x16, 0x22, 0x16, 0x22, 0x16, 0x22, 0x16, 0x16, 0x22, 0x16, 0x22, 0x16, 0x22, 0xBB, 0x0A];
 
+/// The probe's IArgs1622 (its `arg` round), had as IAuto1622's face.
+pub const IARGS: [u8; 16] = [0x22, 0x16, 0x22, 0x16, 0x22, 0x16, 0x22, 0x16, 0x16, 0x22, 0x16, 0x22, 0x16, 0x22, 0xBB, 0x04];
+
 /// The IIDs the probe asks for, by its names, written in the program's
 /// memory at `iid(index)`.
 pub const IIDS: &[(&str, [u8; 16])] = &[
@@ -96,13 +99,17 @@ pub struct World {
     pub xmm: [u64; 4],
     /// The floating-point arguments a method was given.
     pub floats: Vec<(Vec<u64>, Vec<bool>)>,
+    /// A test's methods (kind, slot, arguments; None: the world's own).
+    pub hook: Option<fn(&mut World, u64, u64, &[u64]) -> Option<u64>>,
+    /// What a test's methods saw.
+    pub seen: BTreeMap<&'static str, u64>,
 }
 
 impl World {
     pub fn new(ptr_size: u32) -> Self {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = ptr_size == 8;
-        let mut world = Self { memory: Sparse::new(ptr_size), ctx, streams: BTreeMap::new(), objects: BTreeMap::new(), thread: 1, next: 0x5000_0000, xmm: [0; 4], floats: Vec::new() };
+        let mut world = Self { memory: Sparse::new(ptr_size), ctx, streams: BTreeMap::new(), objects: BTreeMap::new(), thread: 1, next: 0x5000_0000, xmm: [0; 4], floats: Vec::new(), hook: None, seen: BTreeMap::new() };
         for kind in 1..=5 {
             for slot in 0..16 {
                 let at = VTABLES + kind as u32 * 0x100 + slot * ptr_size;
@@ -188,7 +195,7 @@ impl World {
             i if i == ole(0) || i == ole(0x10C) => Some(PERSIST),
             i if i == ole(0x2_0400) => Some(DISPATCH),
             ICUSTOM => Some(CUSTOM),
-            IAUTO | IAUTO_REGISTERED => Some(AUTO),
+            IAUTO | IAUTO_REGISTERED | IARGS => Some(AUTO),
             _ => None,
         };
         let Some(kind) = kind else {
@@ -332,6 +339,11 @@ impl GuestMemory for World {
             _ => {
                 let (object, _) = self.base(this)?;
                 self.objects.get_mut(&object)?.ran_on = thread;
+                if let Some(hook) = self.hook {
+                    if let Some(value) = hook(self, kind, slot, args) {
+                        return Some(value);
+                    }
+                }
                 match (kind, slot) {
                     // IDispatch::GetTypeInfoCount(&n): none.
                     (DISPATCH, 3) => {

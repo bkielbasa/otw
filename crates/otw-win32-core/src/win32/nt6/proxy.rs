@@ -22,8 +22,8 @@
 //! (its arguments as `psreg::Layout` gives them). What Windows answers for
 //! the proxy manager's own interfaces (IMarshal, IClientSecurity, IMultiQI,
 //! IRpcOptions, ICallFactory, IProxyManager) OTW has not: E_NOINTERFACE
-//! (#1670). Interface pointers passed as a method's arguments or results
-//! are handed on as they are, not as proxies (#1671).
+//! (#1670). A method's arguments and results are marshalled as
+//! `proxyargs` says (#1671).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -33,6 +33,7 @@ use crate::platform::prelude::*;
 use std::collections::BTreeMap;
 
 use super::apartment::{self, Ended, RPC_E_SERVER_DIED_DNE};
+use super::proxyargs::{self, Hop};
 use super::psreg::{self, IID_IUNKNOWN};
 use super::typeinfo::{read_ptr, write_ptr};
 use crate::win32::ApiOutcome;
@@ -67,11 +68,33 @@ pub struct Proxy {
     releasing: bool,
 }
 
+/// A call through a proxy whose thread came off the CPU waiting: its
+/// arguments as the callee has them, for the call made again.
+#[derive(Debug)]
+struct Pending {
+    thread: u32,
+    this: u64,
+    slot: usize,
+    original: Vec<u64>,
+    prepared: proxyargs::Prepared,
+}
+
+impl Proxy {
+    /// A proxy of `real` (holding its reference) with one reference of its
+    /// own.
+    pub fn new(real: u64, iid: [u8; 16], owner: u32, identity: u64) -> Self {
+        Proxy { real, iid, owner, identity, refs: 1, releasing: false }
+    }
+}
+
 /// The process's proxies, by address, and their vtable.
 #[derive(Debug, Default)]
 pub struct Proxies {
     vtable: u64,
     proxies: BTreeMap<u64, Proxy>,
+    pending: Vec<Pending>,
+    /// The last QueryInterface's thread came off the CPU (it is made again).
+    again: bool,
 }
 
 /// The entry points' names, for the process image.
@@ -130,6 +153,13 @@ pub fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, real: u64, identity:
         release_direct(memory, real);
         return at;
     }
+    add(ctx, memory, Proxy::new(real, *iid, owner, identity))
+}
+
+/// A new proxy `proxy` (its reference of the object taken): its address, 0
+/// when there is no memory for it.
+pub fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, proxy: Proxy) -> u64 {
+    let real = proxy.real;
     let table = vtable(ctx, memory);
     let size = memory.ptr_size().max(8);
     let Some(at) = ctx.shared.borrow_mut().heap.alloc(size) else {
@@ -138,7 +168,7 @@ pub fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, real: u64, identity:
     };
     let at = u64::from(at);
     write_ptr(memory, at, table);
-    ctx.shared.borrow_mut().ext.get_mut::<Proxies>().proxies.insert(at, Proxy { real, iid: *iid, owner, identity, refs: 1, releasing: false });
+    ctx.shared.borrow_mut().ext.get_mut::<Proxies>().proxies.insert(at, proxy);
     at
 }
 
@@ -149,7 +179,7 @@ fn sibling(ctx: &ApiContext, owner: u32, identity: u64, iid: &[u8; 16]) -> Optio
     proxies.iter().find(|(_, p)| p.owner == owner && p.identity == identity && p.iid == *iid && !p.releasing).map(|(&at, _)| at)
 }
 
-fn add_ref(ctx: &ApiContext, at: u64) -> u64 {
+pub fn add_ref(ctx: &ApiContext, at: u64) -> u64 {
     let mut shared = ctx.shared.borrow_mut();
     match shared.ext.get_mut::<Proxies>().proxies.get_mut(&at) {
         Some(proxy) => {
@@ -167,21 +197,21 @@ fn method(memory: &mut dyn GuestMemory, object: u64, slot: u32) -> u64 {
     read_ptr(memory, vtable + u64::from(slot) * size)
 }
 
-fn release_direct(memory: &mut dyn GuestMemory, object: u64) {
+pub fn release_direct(memory: &mut dyn GuestMemory, object: u64) {
     if object != 0 {
         let release = method(memory, object, 2);
         let _ = memory.call_guest_at(release, &[object]);
     }
 }
 
-fn add_ref_direct(memory: &mut dyn GuestMemory, object: u64) {
+pub fn add_ref_direct(memory: &mut dyn GuestMemory, object: u64) {
     let add_ref = method(memory, object, 1);
     let _ = memory.call_guest_at(add_ref, &[object]);
 }
 
 /// QueryInterface of a program's object on this thread: its HRESULT and
 /// the interface.
-fn query_direct(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> (u64, u64) {
+pub fn query_direct(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> (u64, u64) {
     let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(32) else { return (E_OUTOFMEMORY, 0) };
     let at = u64::from(scratch);
     let _ = memory.write_bytes_at(at, iid);
@@ -291,8 +321,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         _ => {
             let function = method(memory, proxy.real, slot as u32);
             let count = if memory.ptr_size() == 8 { READ } else { pops.min(READ) };
-            let mut args: Vec<u64> = (0..count).map(arg).collect();
-            args[0] = proxy.real;
+            let original: Vec<u64> = (0..count).map(arg).collect();
+            let me = memory.current_thread();
+            let hop = Hop { from: apartment::here(ctx, memory), to: proxy.owner };
+            // The call made again after its thread came off the CPU: its
+            // arguments as they were made for it.
+            let pending = {
+                let mut shared = ctx.shared.borrow_mut();
+                let list = &mut shared.ext.get_mut::<Proxies>().pending;
+                list.iter().position(|p| p.thread == me && p.this == this && p.slot == slot && p.original == original).map(|index| list.remove(index).prepared)
+            };
+            let prepared = pending.unwrap_or_else(|| {
+                let mut given = original.clone();
+                given[0] = proxy.real;
+                let described = layout.as_ref().map_or(&[][..], |l| l.args(slot));
+                proxyargs::prepare(ctx, memory, described, &given, hop)
+            });
+            let mut args = prepared.args.clone();
             let mut floats = vec![false; count];
             if let Some(shape) = shape.filter(|_| memory.ptr_size() == 8) {
                 for position in 1..4 {
@@ -303,13 +348,33 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
             match apartment::call_in(ctx, memory, proxy.owner, function, &args, &floats) {
-                Ended::Done(value) => value,
-                Ended::Died => RPC_E_SERVER_DIED_DNE,
-                Ended::Again => 0,
+                Ended::Done(value) => {
+                    proxyargs::finish(ctx, memory, prepared, value & 0xFFFF_FFFF, hop);
+                    value
+                }
+                Ended::Died => {
+                    proxyargs::discard(ctx, memory, prepared);
+                    RPC_E_SERVER_DIED_DNE
+                }
+                Ended::Again => {
+                    ctx.shared.borrow_mut().ext.get_mut::<Proxies>().pending.push(Pending { thread: me, this, slot, original, prepared });
+                    0
+                }
             }
         }
     };
     Some(ApiOutcome::wide(value, pops))
+}
+
+/// QueryInterface(riid, &out) of the proxy at `this` (IMultiQI's): None
+/// when the thread came off the CPU waiting for the object (the call is
+/// made again).
+pub fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, riid: u64, out: u64) -> Option<u64> {
+    let Some(proxy) = get(ctx, this) else { return Some(RPC_E_DISCONNECTED) };
+    ctx.shared.borrow_mut().ext.get_mut::<Proxies>().again = false;
+    let hr = query(ctx, memory, this, proxy, riid, out);
+    let again = std::mem::take(&mut ctx.shared.borrow_mut().ext.get_mut::<Proxies>().again);
+    (!again).then_some(hr)
 }
 
 /// The proxy's QueryInterface(riid, &out).
@@ -341,7 +406,10 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, proxy: Proxy
             write_ptr(memory, out, 0);
             return RPC_E_SERVER_DIED_DNE;
         }
-        Ended::Again => return 0,
+        Ended::Again => {
+            ctx.shared.borrow_mut().ext.get_mut::<Proxies>().again = true;
+            return 0;
+        }
     };
     let real = read_ptr(memory, out);
     if hr != S_OK || real == 0 {
@@ -364,6 +432,10 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, proxy: Proxy
 
 /// The proxy's Release: its count; at none the object's reference is let
 /// go in its apartment and the proxy is gone.
+pub fn release_proxy(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64) {
+    release(ctx, memory, this);
+}
+
 fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64) -> u64 {
     let proxy = {
         let mut shared = ctx.shared.borrow_mut();

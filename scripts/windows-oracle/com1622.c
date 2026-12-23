@@ -24,7 +24,19 @@
  *           the user (no proxy DLL): integers, a double and an interface
  *           pointer out, through the proxy;
  *   ps      CoGetPSClsid of system interfaces, the probe's own and the
- *           type library's.
+ *           type library's;
+ *   arg     (#1671) the arguments of calls through a proxy: IDispatch::
+ *           Invoke's DISPPARAMS (an interface of the caller's apartment, a
+ *           BSTR, a SAFEARRAY, VT_BYREF values) and its result (the
+ *           callee's interface, the caller's own object, a BSTR, an
+ *           array), an interface the callee keeps and calls later, and an
+ *           [oleautomation] interface's in, out and in/out parameters:
+ *           what the callee sees (the same pointer, a copy, a proxy) and
+ *           what comes back;
+ *   sec     (#1670) the proxy manager's interfaces on a proxy:
+ *           CoSetProxyBlanket, CoQueryProxyBlanket, CoCopyProxy,
+ *           IClientSecurity, IMultiQI, IRpcOptions, ICallFactory, IMarshal,
+ *           IProxyManager, and the same on an object that is no proxy.
  *
  *   cl /nologo /W3 /MT com1622.c
  *   com1622.exe > com1622.txt
@@ -1018,8 +1030,720 @@ static void ps_round(void) {
     }
 }
 
+/* ---------------------------------------------------------------- arg */
+
+static const GUID IID_IArgs1622 = {0x16221622, 0x1622, 0x1622, {0x16, 0x22, 0x16, 0x22, 0x16, 0x22, 0xbb, 0x04}};
+static const GUID LIBID_Args1622 = {0x16221622, 0x1622, 0x1622, {0x16, 0x22, 0x16, 0x22, 0x16, 0x22, 0xbb, 0x05}};
+
+/* The callee: IDispatch (its IUnknown) and IArgs1622. */
+typedef struct Srv {
+    void **disp;
+    void **args;
+    LONG refs;
+    IUnknown *kept;
+} Srv;
+#define SRV(face, p) ((Srv *)((char *)(p) - (size_t)&((Srv *)0)->face))
+
+/* What the caller passed, for the callee to compare, and what the callee
+ * gave, for the caller. */
+static const char *arg_label;
+static Obj *arg_c;
+static Srv *arg_srv;
+static DISPPARAMS *arg_dp;
+static VARIANT *arg_rgvarg, *arg_res;
+static BSTR arg_b, arg_bs, *arg_pbs, arg_given_b;
+static SAFEARRAY *arg_sa, *arg_given_sa;
+static LONG *arg_pn;
+static IUnknown **arg_out_u;
+static BSTR *arg_out_b;
+static Obj *arg_given_o;
+
+static const char *same(const void *seen, const void *passed) { return !seen ? "null" : seen == passed ? "same" : "copy"; }
+
+static HRESULT srv_qi(Srv *s, REFIID r, void **p) {
+    *p = NULL;
+    if (IsEqualGUID(r, &IID_IUnknown) || IsEqualGUID(r, &IID_IDispatch)) *p = &s->disp;
+    else if (IsEqualGUID(r, &IID_IArgs1622)) *p = &s->args;
+    if (!*p) return E_NOINTERFACE;
+    InterlockedIncrement(&s->refs);
+    return S_OK;
+}
+#define SRVUNK(face)                                                                                  \
+    static HRESULT STDMETHODCALLTYPE s##face##_qi(void *t, REFIID r, void **p) { return srv_qi(SRV(face, t), r, p); } \
+    static ULONG STDMETHODCALLTYPE s##face##_addref(void *t) { return InterlockedIncrement(&SRV(face, t)->refs); } \
+    static ULONG STDMETHODCALLTYPE s##face##_release(void *t) { return InterlockedDecrement(&SRV(face, t)->refs); }
+SRVUNK(disp)
+SRVUNK(args)
+
+/* IPersist::GetClassID of `u` (an interface of the caller's object): its
+ * HRESULT and the thread it ran on. */
+static const char *call_back(Obj *o, IUnknown *u, HRESULT *hr) {
+    IPersist *ps = NULL;
+    CLSID c;
+    o->ran_on = 0;
+    *hr = u ? IUnknown_QueryInterface(u, &IID_IPersist, (void **)&ps) : E_POINTER;
+    if (ps) {
+        *hr = IPersist_GetClassID(ps, &c);
+        IPersist_Release(ps);
+    }
+    return who(o->ran_on);
+}
+
+static HRESULT STDMETHODCALLTYPE s_count(void *t, UINT *n) {
+    *n = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE s_info(void *t, UINT i, LCID l, ITypeInfo **ti) {
+    *ti = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE s_ids(void *t, REFIID r, LPOLESTR *names, UINT n, LCID l, DISPID *ids) {
+    UINT i;
+    for (i = 0; i < n; i++) ids[i] = 21;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE s_invoke(void *t, DISPID id, REFIID r, LCID l, WORD flags, DISPPARAMS *dp, VARIANT *res, EXCEPINFO *ei, UINT *bad) {
+    Srv *s = SRV(disp, t);
+    HRESULT hr = S_OK;
+    const char *w;
+    printf("arg %s invoke %ld dp=%s res=%s", arg_label, id, same(dp, arg_dp), same(res, arg_res));
+    if (res) printf(":%x", V_VT(res));
+    if (id == 21 && dp && dp->cArgs == 7) {
+        VARIANT *v = dp->rgvarg;
+        IUnknown *u0 = NULL, *u1 = NULL;
+        LONG sum = 0, i, before;
+        printf(" n=%u rgvarg=%s vt=", dp->cArgs, same(v, arg_rgvarg));
+        for (i = 0; i < 7; i++) printf("%s%x", i ? "," : "", V_VT(&v[i]));
+        printf(" unk=%s disp=%s", rel(V_UNKNOWN(&v[0]), arg_c, NULL), rel(V_DISPATCH(&v[1]), arg_c, NULL));
+        if (V_VT(&v[0]) == VT_UNKNOWN && V_UNKNOWN(&v[0])) IUnknown_QueryInterface(V_UNKNOWN(&v[0]), &IID_IUnknown, (void **)&u0);
+        if (V_VT(&v[1]) == VT_DISPATCH && V_DISPATCH(&v[1])) IDispatch_QueryInterface(V_DISPATCH(&v[1]), &IID_IUnknown, (void **)&u1);
+        printf(" ident=%d unk-is-v0=%d", u0 && u0 == u1, u0 && (void *)u0 == (void *)V_UNKNOWN(&v[0]));
+        if (u0) IUnknown_Release(u0);
+        if (u1) IUnknown_Release(u1);
+        w = call_back(arg_c, V_UNKNOWN(&v[0]), &hr);
+        printf(" call=%08lx ran=%s", (unsigned long)hr, w);
+        before = arg_c->refs;
+        s->kept = V_UNKNOWN(&v[0]);
+        {
+            ULONG count = IUnknown_AddRef(s->kept);
+            printf(" keep-addref=%lu keep-refs=%+ld", count, arg_c->refs - before);
+        }
+        printf(" bstr=%s:%u", same(V_BSTR(&v[2]), arg_b), V_VT(&v[2]) == VT_BSTR ? SysStringLen(V_BSTR(&v[2])) : 0);
+        if (V_VT(&v[3]) == (VT_ARRAY | VT_I4) && V_ARRAY(&v[3])) {
+            SAFEARRAY *sa = V_ARRAY(&v[3]);
+            LONG *data;
+            VARTYPE vt = 0;
+            SafeArrayGetVartype(sa, &vt);
+            if (SUCCEEDED(SafeArrayAccessData(sa, (void **)&data))) {
+                for (i = 0; i < (LONG)sa->rgsabound[0].cElements; i++) sum += data[i];
+                SafeArrayUnaccessData(sa);
+            }
+            printf(" sa=%s:%lu:%ld:%x:%x", same(sa, arg_sa), sa->rgsabound[0].cElements, sum, vt, sa->fFeatures);
+        }
+        if (V_VT(&v[4]) == (VT_BYREF | VT_I4)) {
+            printf(" byref=%s:%ld", same(V_I4REF(&v[4]), arg_pn), *V_I4REF(&v[4]));
+            *V_I4REF(&v[4]) = 77;
+        }
+        printf(" i4=%ld", V_I4(&v[5]));
+        if (V_VT(&v[6]) == (VT_BYREF | VT_BSTR)) {
+            BSTR *pb = V_BSTRREF(&v[6]);
+            printf(" bstrref=%s:%s", same(pb, arg_pbs), same(*pb, arg_bs));
+            SysFreeString(*pb);
+            *pb = arg_given_b = SysAllocString(L"pqrst");
+        }
+        if (res) {
+            V_VT(res) = VT_DISPATCH;
+            V_DISPATCH(res) = (IDispatch *)&s->disp;
+            InterlockedIncrement(&s->refs);
+        }
+    } else if (id == 22) {
+        w = call_back(arg_c, s->kept, &hr);
+        printf(" call=%08lx ran=%s", (unsigned long)hr, w);
+        if (res && s->kept) {
+            V_VT(res) = VT_UNKNOWN;
+            V_UNKNOWN(res) = s->kept;
+            IUnknown_AddRef(s->kept);
+        }
+    } else if (id == 23) {
+        if (s->kept) printf(" left=%lu", IUnknown_Release(s->kept));
+        s->kept = NULL;
+    } else if (id == 24 && res) {
+        V_VT(res) = VT_BSTR;
+        V_BSTR(res) = arg_given_b = SysAllocString(L"hello");
+    } else if (id == 25 && res) {
+        LONG k, *data;
+        arg_given_sa = SafeArrayCreateVector(VT_I4, 0, 4);
+        SafeArrayAccessData(arg_given_sa, (void **)&data);
+        for (k = 0; k < 4; k++) data[k] = k + 1;
+        SafeArrayUnaccessData(arg_given_sa);
+        V_VT(res) = VT_ARRAY | VT_I4;
+        V_ARRAY(res) = arg_given_sa;
+    } else if (id == 26 && res) {
+        arg_given_o = obj_new();
+        V_VT(res) = VT_UNKNOWN;
+        V_UNKNOWN(res) = (IUnknown *)&arg_given_o->persist;
+    }
+    printf("\n");
+    return S_OK;
+}
+static void *srv_disp_vt[] = {(void *)sdisp_qi, (void *)sdisp_addref, (void *)sdisp_release, (void *)s_count, (void *)s_info, (void *)s_ids, (void *)s_invoke};
+
+static HRESULT STDMETHODCALLTYPE a_take(void *t, IUnknown *u, BSTR b, VARIANT v, SAFEARRAY *sa, LONG *n) {
+    HRESULT hr;
+    const char *w;
+    printf("arg %s take-seen u=%s", arg_label, rel(u, arg_c, NULL));
+    w = call_back(arg_c, u, &hr);
+    printf(" call=%08lx ran=%s bstr=%s:%u v=%x:%s sa=%s n=%s:%ld\n", (unsigned long)hr, w, same(b, arg_b), b ? SysStringLen(b) : 0, V_VT(&v),
+           V_VT(&v) == VT_UNKNOWN ? rel(V_UNKNOWN(&v), arg_c, NULL) : "-", same(sa, arg_sa), same(n, arg_pn), n ? *n : -1);
+    if (n) *n = 55;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE a_give(void *t, IUnknown **u, BSTR *b, VARIANT *v, LONG *r) {
+    printf("arg %s give-seen u=%s:%s b=%s:%s v=%s:%x r=%s\n", arg_label, same(u, arg_out_u), u && *u ? "set" : "null", same(b, arg_out_b), b && *b ? "set" : "null",
+           same(v, arg_res), v ? V_VT(v) : 0xFFFF, same(r, arg_pn));
+    arg_given_o = obj_new();
+    *u = (IUnknown *)&arg_given_o->persist;
+    *b = arg_given_b = SysAllocString(L"given");
+    V_VT(v) = VT_BSTR;
+    V_BSTR(v) = SysAllocString(L"vv");
+    *r = 3;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE a_back(void *t, IUnknown *u, IUnknown **r) {
+    *r = u;
+    if (u) IUnknown_AddRef(u);
+    return S_OK;
+}
+static void *srv_args_vt[] = {(void *)sargs_qi, (void *)sargs_addref, (void *)sargs_release, (void *)a_take, (void *)a_give, (void *)a_back};
+
+typedef HRESULT(STDMETHODCALLTYPE *Take)(void *, IUnknown *, BSTR, VARIANT, SAFEARRAY *, LONG *);
+typedef HRESULT(STDMETHODCALLTYPE *Give)(void *, IUnknown **, BSTR *, VARIANT *, LONG *);
+typedef HRESULT(STDMETHODCALLTYPE *Back)(void *, IUnknown *, IUnknown **);
+
+static WCHAR args_tlb_path[MAX_PATH];
+
+static HRESULT make_args_typelib(void) {
+    ICreateTypeLib2 *lib = NULL;
+    ICreateTypeInfo *ti = NULL;
+    ITypeLib *std = NULL;
+    ITypeInfo *unk = NULL;
+    HREFTYPE href = 0;
+    HRESULT hr;
+    TYPEDESC i4 = {0}, unkd = {0}, bstrd = {0}, vard = {0};
+    ELEMDESC take[5], give[4], back[2];
+    LPOLESTR take_names[] = {L"Take", L"u", L"b", L"v", L"sa", L"n"};
+    LPOLESTR give_names[] = {L"Give", L"u", L"b", L"v", L"r"};
+    LPOLESTR back_names[] = {L"Back", L"u", L"r"};
+    WCHAR dir[MAX_PATH];
+    GetTempPathW(MAX_PATH, dir);
+    swprintf(args_tlb_path, MAX_PATH, L"%sargs1622-%u.tlb", dir, (unsigned)GetCurrentProcessId());
+    hr = CreateTypeLib2(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, args_tlb_path, &lib);
+    if (FAILED(hr)) return hr;
+    ICreateTypeLib2_SetGuid(lib, &LIBID_Args1622);
+    ICreateTypeLib2_SetName(lib, L"Args1622");
+    ICreateTypeLib2_SetVersion(lib, 1, 0);
+    ICreateTypeLib2_SetLcid(lib, LOCALE_NEUTRAL);
+    hr = ICreateTypeLib2_CreateTypeInfo(lib, L"IArgs1622", TKIND_INTERFACE, &ti);
+    if (FAILED(hr)) return hr;
+    ICreateTypeInfo_SetGuid(ti, &IID_IArgs1622);
+    ICreateTypeInfo_SetTypeFlags(ti, TYPEFLAG_FOLEAUTOMATION);
+    hr = LoadRegTypeLib(&IID_StdOle, STDOLE2_MAJORVERNUM, STDOLE2_MINORVERNUM, STDOLE2_LCID, &std);
+    if (FAILED(hr)) return hr;
+    ITypeLib_GetTypeInfoOfGuid(std, &IID_IUnknown, &unk);
+    ICreateTypeInfo_AddRefTypeInfo(ti, unk, &href);
+    ICreateTypeInfo_AddImplType(ti, 0, href);
+    i4.vt = VT_I4;
+    unkd.vt = VT_UNKNOWN;
+    bstrd.vt = VT_BSTR;
+    vard.vt = VT_VARIANT;
+    memset(take, 0, sizeof take);
+    memset(give, 0, sizeof give);
+    memset(back, 0, sizeof back);
+    take[0].tdesc.vt = VT_UNKNOWN;
+    take[0].paramdesc.wParamFlags = PARAMFLAG_FIN;
+    take[1].tdesc.vt = VT_BSTR;
+    take[1].paramdesc.wParamFlags = PARAMFLAG_FIN;
+    take[2].tdesc.vt = VT_VARIANT;
+    take[2].paramdesc.wParamFlags = PARAMFLAG_FIN;
+    take[3].tdesc.vt = VT_SAFEARRAY;
+    take[3].tdesc.lptdesc = &i4;
+    take[3].paramdesc.wParamFlags = PARAMFLAG_FIN;
+    take[4].tdesc.vt = VT_PTR;
+    take[4].tdesc.lptdesc = &i4;
+    take[4].paramdesc.wParamFlags = PARAMFLAG_FIN | PARAMFLAG_FOUT;
+    give[0].tdesc.vt = VT_PTR;
+    give[0].tdesc.lptdesc = &unkd;
+    give[0].paramdesc.wParamFlags = PARAMFLAG_FOUT;
+    give[1].tdesc.vt = VT_PTR;
+    give[1].tdesc.lptdesc = &bstrd;
+    give[1].paramdesc.wParamFlags = PARAMFLAG_FOUT;
+    give[2].tdesc.vt = VT_PTR;
+    give[2].tdesc.lptdesc = &vard;
+    give[2].paramdesc.wParamFlags = PARAMFLAG_FOUT;
+    give[3].tdesc.vt = VT_PTR;
+    give[3].tdesc.lptdesc = &i4;
+    give[3].paramdesc.wParamFlags = PARAMFLAG_FOUT | PARAMFLAG_FRETVAL;
+    back[0].tdesc.vt = VT_UNKNOWN;
+    back[0].paramdesc.wParamFlags = PARAMFLAG_FIN;
+    back[1].tdesc.vt = VT_PTR;
+    back[1].tdesc.lptdesc = &unkd;
+    back[1].paramdesc.wParamFlags = PARAMFLAG_FOUT | PARAMFLAG_FRETVAL;
+    hr = add_func(ti, 0, L"Take", 5, take, take_names);
+    if (SUCCEEDED(hr)) hr = add_func(ti, 1, L"Give", 4, give, give_names);
+    if (SUCCEEDED(hr)) hr = add_func(ti, 2, L"Back", 2, back, back_names);
+    if (FAILED(hr)) return hr;
+    hr = ICreateTypeInfo_LayOut(ti);
+    if (FAILED(hr)) return hr;
+    hr = ICreateTypeLib2_SaveAllChanges(lib);
+    ICreateTypeInfo_Release(ti);
+    ICreateTypeLib2_Release(lib);
+    ITypeInfo_Release(unk);
+    ITypeLib_Release(std);
+    return hr;
+}
+
+static void job_marshal_srv(Apt *a) {
+    arg_srv = (Srv *)calloc(1, sizeof *arg_srv);
+    arg_srv->disp = srv_disp_vt;
+    arg_srv->args = srv_args_vt;
+    arg_srv->refs = 1;
+    a->hr = CoMarshalInterThreadInterfaceInStream(&IID_IDispatch, (IUnknown *)&arg_srv->disp, &a->stream);
+}
+
+static void arg_invoke(IDispatch *d, DISPID id, VARIANT *res) {
+    DISPPARAMS none = {NULL, NULL, 0, 0};
+    arg_dp = &none;
+    VariantInit(res);
+    arg_res = res;
+    printf("arg %s call %ld hr=%08lx", arg_label, id, (unsigned long)IDispatch_Invoke(d, id, &IID_NULL, 0, DISPATCH_METHOD, &none, res, NULL, NULL));
+}
+
+static void arg_body(void *arg) {
+    Apt *a = (Apt *)arg;
+    IDispatch *d = NULL;
+    void *pa = NULL;
+    VARIANT v[7], res;
+    DISPPARAMS dp;
+    LONG n = 5, before, i;
+    BSTR bs;
+    SAFEARRAY *sa;
+    HRESULT hr = CoGetInterfaceAndReleaseStream(a->stream, &IID_IDispatch, (void **)&d);
+    printf("arg %s unmarshal hr=%08lx\n", arg_label, (unsigned long)hr);
+    if (FAILED(hr) || !d) return;
+    arg_c = obj_new();
+    arg_b = SysAllocString(L"abcd");
+    arg_bs = bs = SysAllocString(L"xy");
+    sa = arg_sa = SafeArrayCreateVector(VT_I4, 0, 3);
+    {
+        LONG *data;
+        SafeArrayAccessData(sa, (void **)&data);
+        data[0] = 1;
+        data[1] = 2;
+        data[2] = 3;
+        SafeArrayUnaccessData(sa);
+    }
+    for (i = 0; i < 7; i++) VariantInit(&v[i]);
+    V_VT(&v[0]) = VT_UNKNOWN;
+    V_UNKNOWN(&v[0]) = (IUnknown *)&arg_c->persist;
+    V_VT(&v[1]) = VT_DISPATCH;
+    V_DISPATCH(&v[1]) = (IDispatch *)&arg_c->disp;
+    V_VT(&v[2]) = VT_BSTR;
+    V_BSTR(&v[2]) = arg_b;
+    V_VT(&v[3]) = VT_ARRAY | VT_I4;
+    V_ARRAY(&v[3]) = sa;
+    V_VT(&v[4]) = VT_BYREF | VT_I4;
+    V_I4REF(&v[4]) = arg_pn = &n;
+    V_VT(&v[5]) = VT_I4;
+    V_I4(&v[5]) = 9;
+    V_VT(&v[6]) = VT_BYREF | VT_BSTR;
+    V_BSTRREF(&v[6]) = arg_pbs = &bs;
+    dp.rgvarg = arg_rgvarg = v;
+    dp.cArgs = 7;
+    dp.rgdispidNamedArgs = NULL;
+    dp.cNamedArgs = 0;
+    arg_dp = &dp;
+    VariantInit(&res);
+    arg_res = &res;
+    before = arg_c->refs;
+    hr = IDispatch_Invoke(d, 21, &IID_NULL, 0, DISPATCH_METHOD, &dp, &res, NULL, NULL);
+    printf("arg %s in hr=%08lx n=%ld bs=%s:%u res=%x:%s refs=%+ld v0=%x:%s v2=%s v3=%s\n", arg_label, (unsigned long)hr, n, same(bs, arg_given_b), bs ? SysStringLen(bs) : 0,
+           V_VT(&res), V_VT(&res) == VT_DISPATCH ? rel(V_DISPATCH(&res), arg_c, d) : "-", arg_c->refs - before, V_VT(&v[0]), rel(V_UNKNOWN(&v[0]), arg_c, NULL),
+           same(V_BSTR(&v[2]), arg_b), same(V_ARRAY(&v[3]), sa));
+    VariantClear(&res);
+    arg_invoke(d, 22, &res);
+    printf(" res=%x:%s refs=%+ld\n", V_VT(&res), V_VT(&res) == VT_UNKNOWN ? rel(V_UNKNOWN(&res), arg_c, NULL) : "-", arg_c->refs - before);
+    VariantClear(&res);
+    arg_invoke(d, 23, &res);
+    Sleep(100);
+    printf(" refs=%+ld\n", arg_c->refs - before);
+    arg_invoke(d, 24, &res);
+    printf(" res=%x:%s:%u\n", V_VT(&res), V_VT(&res) == VT_BSTR ? same(V_BSTR(&res), arg_given_b) : "-", V_VT(&res) == VT_BSTR ? SysStringLen(V_BSTR(&res)) : 0);
+    VariantClear(&res);
+    arg_invoke(d, 25, &res);
+    if (V_VT(&res) == (VT_ARRAY | VT_I4) && V_ARRAY(&res)) {
+        LONG *data, sum = 0;
+        SAFEARRAY *got = V_ARRAY(&res);
+        if (SUCCEEDED(SafeArrayAccessData(got, (void **)&data))) {
+            for (i = 0; i < (LONG)got->rgsabound[0].cElements; i++) sum += data[i];
+            SafeArrayUnaccessData(got);
+        }
+        printf(" res=%x:%s:%lu:%ld", V_VT(&res), same(got, arg_given_sa), got->rgsabound[0].cElements, sum);
+    }
+    printf("\n");
+    VariantClear(&res);
+    arg_invoke(d, 26, &res);
+    if (V_VT(&res) == VT_UNKNOWN && V_UNKNOWN(&res)) {
+        HRESULT call;
+        const char *w = call_back(arg_given_o, V_UNKNOWN(&res), &call);
+        printf(" res=%x:%s call=%08lx ran=%s", V_VT(&res), rel(V_UNKNOWN(&res), arg_given_o, NULL), (unsigned long)call, w);
+    }
+    printf("\n");
+    VariantClear(&res);
+    hr = IDispatch_QueryInterface(d, &IID_IArgs1622, &pa);
+    printf("arg %s args qi hr=%08lx p=%s\n", arg_label, (unsigned long)hr, pa ? "set" : "null");
+    if (pa) {
+        void **vt = *(void ***)pa;
+        VARIANT vv, ov;
+        LONG m = 5, r = -1;
+        IUnknown *u = NULL, *back = NULL;
+        BSTR b = NULL;
+        VariantInit(&vv);
+        V_VT(&vv) = VT_UNKNOWN;
+        V_UNKNOWN(&vv) = (IUnknown *)&arg_c->persist;
+        arg_pn = &m;
+        before = arg_c->refs;
+        hr = ((Take)vt[3])(pa, (IUnknown *)&arg_c->persist, arg_b, vv, sa, &m);
+        printf("arg %s take hr=%08lx n=%ld refs=%+ld\n", arg_label, (unsigned long)hr, m, arg_c->refs - before);
+        arg_out_u = &u;
+        arg_out_b = &b;
+        VariantInit(&ov);
+        arg_res = &ov;
+        arg_pn = &r;
+        hr = ((Give)vt[4])(pa, &u, &b, &ov, &r);
+        printf("arg %s give hr=%08lx u=%s b=%s:%u v=%x r=%ld", arg_label, (unsigned long)hr, rel(u, arg_given_o, NULL), same(b, arg_given_b), b ? SysStringLen(b) : 0,
+               V_VT(&ov), r);
+        if (u) {
+            HRESULT call;
+            const char *w = call_back(arg_given_o, u, &call);
+            printf(" call=%08lx ran=%s", (unsigned long)call, w);
+            IUnknown_Release(u);
+        }
+        printf("\n");
+        SysFreeString(b);
+        VariantClear(&ov);
+        hr = ((Back)vt[5])(pa, (IUnknown *)&arg_c->persist, &back);
+        printf("arg %s back hr=%08lx u=%s refs=%+ld\n", arg_label, (unsigned long)hr, rel(back, arg_c, NULL), arg_c->refs - before);
+        if (back) IUnknown_Release(back);
+        IUnknown_Release((IUnknown *)pa);
+    }
+    printf("arg %s release left=%lu", arg_label, IDispatch_Release(d));
+    Sleep(100);
+    printf(" refs=%ld\n", arg_c->refs);
+    SysFreeString(arg_b);
+    SysFreeString(bs);
+    SafeArrayDestroy(sa);
+}
+
+static void arg_case(const char *label, DWORD owner_kind, DWORD caller_kind) {
+    Apt a;
+    memset(&a, 0, sizeof a);
+    apt_start(&a, owner_kind, job_marshal_srv);
+    arg_label = label;
+    printf("arg %s marshal hr=%08lx\n", label, (unsigned long)a.hr);
+    run_in(caller_kind, arg_body, &a, 20000);
+    apt_stop(&a);
+    printf("arg %s end srv-refs=%ld\n", label, arg_srv->refs);
+}
+
+static void arg_round(void) {
+    ITypeLib *tl = NULL;
+    HRESULT hr = make_args_typelib();
+    printf("arg make hr=%08lx", (unsigned long)hr);
+    if (SUCCEEDED(hr)) hr = LoadTypeLibEx(args_tlb_path, REGKIND_NONE, &tl);
+    if (SUCCEEDED(hr)) hr = RegisterTypeLibForUser(tl, args_tlb_path, NULL);
+    printf(" register hr=%08lx\n", (unsigned long)hr);
+    arg_case("sta-sta", COINIT_APARTMENTTHREADED, COINIT_APARTMENTTHREADED);
+    arg_case("sta-mta", COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED);
+    if (tl) {
+        UnRegisterTypeLibForUser(&LIBID_Args1622, 1, 0, LOCALE_NEUTRAL, sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32);
+        ITypeLib_Release(tl);
+    }
+    DeleteFileW(args_tlb_path);
+}
+
+/* ---------------------------------------------------------------- sec */
+
+static void sec_blanket(const char *what, IUnknown *p) {
+    DWORD authn = 0xAAAA, authz = 0xAAAA, level = 0xAAAA, imp = 0xAAAA, caps = 0xAAAA;
+    OLECHAR *principal = (OLECHAR *)(ULONG_PTR)0xAAAA;
+    RPC_AUTH_IDENTITY_HANDLE info = (RPC_AUTH_IDENTITY_HANDLE)(ULONG_PTR)0xAAAA;
+    HRESULT hr = CoQueryProxyBlanket(p, &authn, &authz, &principal, &level, &imp, &info, &caps);
+    printf(" %s=%08lx:%lx:%lx:%s:%lx:%lx:%s:%lx", what, (unsigned long)hr, authn, authz,
+           principal == (OLECHAR *)(ULONG_PTR)0xAAAA ? "untouched" : principal ? "set" : "null", level, imp,
+           info == (RPC_AUTH_IDENTITY_HANDLE)(ULONG_PTR)0xAAAA ? "untouched" : info ? "set" : "null", caps);
+    if (SUCCEEDED(hr) && principal && principal != (OLECHAR *)(ULONG_PTR)0xAAAA) CoTaskMemFree(principal);
+}
+
+static void cs_blanket(const char *what, IClientSecurity *cs, IUnknown *p) {
+    DWORD authn = 0xAAAA, authz = 0xAAAA, level = 0xAAAA, imp = 0xAAAA, caps = 0xAAAA;
+    OLECHAR *principal = (OLECHAR *)(ULONG_PTR)0xAAAA;
+    void *info = (void *)(ULONG_PTR)0xAAAA;
+    HRESULT hr = IClientSecurity_QueryBlanket(cs, p, &authn, &authz, &principal, &level, &imp, &info, &caps);
+    printf(" %s=%08lx:%lx:%lx:%s:%lx:%lx:%s:%lx", what, (unsigned long)hr, authn, authz,
+           principal == (OLECHAR *)(ULONG_PTR)0xAAAA ? "untouched" : principal ? "set" : "null", level, imp,
+           info == (void *)(ULONG_PTR)0xAAAA ? "untouched" : info ? "set" : "null", caps);
+    if (SUCCEEDED(hr) && principal && principal != (OLECHAR *)(ULONG_PTR)0xAAAA) CoTaskMemFree(principal);
+}
+
+static void sec_body(void *arg) {
+    XCase *x = (XCase *)arg;
+    Obj *o = x->owner->obj, *mine = obj_new();
+    IUnknown *p = NULL, *u1 = NULL, *u2 = NULL, *q = NULL, *copy = NULL;
+    IClientSecurity *cs = NULL, *cs2 = NULL;
+    IUnknown *mq = NULL, *ro = NULL, *cf = NULL, *m = NULL, *pm = NULL;
+    CLSID c;
+    HRESULT hr = CoGetInterfaceAndReleaseStream(x->owner->stream, &IID_IPersist, (void **)&p);
+    printf("sec %s unmarshal hr=%08lx p=%s\n", x->label, (unsigned long)hr, rel(p, o, NULL));
+    if (!p) return;
+    printf("sec %s query", x->label);
+    sec_blanket("p", p);
+    printf("\n");
+    hr = CoSetProxyBlanket(p, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, NULL, EOAC_NONE);
+    printf("sec %s set-winnt hr=%08lx", x->label, (unsigned long)hr);
+    sec_blanket("then", p);
+    printf("\n");
+    hr = CoSetProxyBlanket(p, RPC_C_AUTHN_DEFAULT, RPC_C_AUTHZ_DEFAULT, COLE_DEFAULT_PRINCIPAL, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_DEFAULT, COLE_DEFAULT_AUTHINFO,
+                           EOAC_DEFAULT);
+    printf("sec %s set-default hr=%08lx", x->label, (unsigned long)hr);
+    sec_blanket("then", p);
+    printf("\n");
+    hr = CoSetProxyBlanket(p, RPC_C_AUTHN_NONE, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_NONE, RPC_C_IMP_LEVEL_IDENTIFY, NULL, EOAC_NONE);
+    printf("sec %s set-none hr=%08lx", x->label, (unsigned long)hr);
+    sec_blanket("then", p);
+    o->ran_on = 0;
+    hr = IPersist_GetClassID((IPersist *)p, &c);
+    printf(" call=%08lx ran=%s\n", (unsigned long)hr, who(o->ran_on));
+    hr = CoSetProxyBlanket(p, 0x1234, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, NULL, EOAC_NONE);
+    printf("sec %s set-badauthn hr=%08lx", x->label, (unsigned long)hr);
+    hr = CoSetProxyBlanket(p, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, 9, RPC_C_IMP_LEVEL_IMPERSONATE, NULL, EOAC_NONE);
+    printf(" badlevel=%08lx", (unsigned long)hr);
+    hr = CoSetProxyBlanket(p, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_CALL, 9, NULL, EOAC_NONE);
+    printf(" badimp=%08lx\n", (unsigned long)hr);
+    /* Not a proxy: an object of this apartment, NULL. */
+    hr = CoSetProxyBlanket((IUnknown *)&mine->persist, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, NULL, EOAC_NONE);
+    printf("sec %s object set=%08lx", x->label, (unsigned long)hr);
+    sec_blanket("query", (IUnknown *)&mine->persist);
+    copy = (IUnknown *)(ULONG_PTR)0xAAAA;
+    hr = CoCopyProxy((IUnknown *)&mine->persist, &copy);
+    printf(" copy=%08lx:%s refs=%ld", (unsigned long)hr, rel(copy, mine, NULL), mine->refs);
+    asked(mine);
+    printf("\n");
+    hr = CoSetProxyBlanket(NULL, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, NULL, EOAC_NONE);
+    printf("sec %s null set=%08lx", x->label, (unsigned long)hr);
+    sec_blanket("query", NULL);
+    copy = (IUnknown *)(ULONG_PTR)0xAAAA;
+    hr = CoCopyProxy(NULL, &copy);
+    printf(" copy=%08lx:%s", (unsigned long)hr, rel(copy, mine, NULL));
+    hr = CoCopyProxy(p, NULL);
+    printf(" copy-null-out=%08lx\n", (unsigned long)hr);
+    /* CoCopyProxy of the proxy. */
+    copy = NULL;
+    hr = CoCopyProxy(p, &copy);
+    printf("sec %s copy hr=%08lx p=%s", x->label, (unsigned long)hr, rel(copy, o, p));
+    if (copy) {
+        CoSetProxyBlanket(p, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, NULL, EOAC_NONE);
+        sec_blanket("p", p);
+        sec_blanket("copy", copy);
+        IUnknown_QueryInterface(p, &IID_IUnknown, (void **)&u1);
+        IUnknown_QueryInterface(copy, &IID_IUnknown, (void **)&u2);
+        printf(" same-identity=%d", u1 && u1 == u2);
+        if (u2) IUnknown_Release(u2);
+        u2 = NULL;
+        q = NULL;
+        IUnknown_QueryInterface(copy, &IID_IPersist, (void **)&q);
+        printf(" qi-persist=%s is-p=%d", rel(q, o, copy), q == p);
+        if (q) IUnknown_Release(q);
+        o->ran_on = 0;
+        hr = IPersist_GetClassID((IPersist *)copy, &c);
+        printf(" call=%08lx ran=%s addref=%lu", (unsigned long)hr, who(o->ran_on), IUnknown_AddRef(copy));
+        IUnknown_Release(copy);
+        printf(" release=%lu", IUnknown_Release(copy));
+    }
+    printf("\n");
+    /* IClientSecurity. */
+    hr = IUnknown_QueryInterface(p, &IID_IClientSecurity_, (void **)&cs);
+    printf("sec %s cs hr=%08lx", x->label, (unsigned long)hr);
+    if (cs) {
+        IUnknown_QueryInterface(p, &IID_IClientSecurity_, (void **)&cs2);
+        IUnknown_QueryInterface((IUnknown *)cs, &IID_IUnknown, (void **)&u2);
+        q = NULL;
+        IUnknown_QueryInterface((IUnknown *)cs, &IID_IPersist, (void **)&q);
+        printf(" twice=%d identity=%d qi-persist=%s addref=%lu", cs == cs2, u1 && u1 == u2, rel(q, o, p), IUnknown_AddRef((IUnknown *)cs));
+        printf(" release=%lu", IUnknown_Release((IUnknown *)cs));
+        if (q) IUnknown_Release(q);
+        if (u2) IUnknown_Release(u2);
+        if (cs2) IUnknown_Release((IUnknown *)cs2);
+        cs_blanket("query", cs, p);
+        hr = IClientSecurity_SetBlanket(cs, p, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_PKT_PRIVACY, RPC_C_IMP_LEVEL_DELEGATE, NULL, EOAC_NONE);
+        printf(" set=%08lx", (unsigned long)hr);
+        cs_blanket("then", cs, p);
+        cs_blanket("object", cs, (IUnknown *)&mine->persist);
+        cs_blanket("self", cs, (IUnknown *)cs);
+        hr = IClientSecurity_SetBlanket(cs, (IUnknown *)&mine->persist, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, NULL,
+                                        EOAC_NONE);
+        printf(" set-object=%08lx", (unsigned long)hr);
+        copy = (IUnknown *)(ULONG_PTR)0xAAAA;
+        hr = IClientSecurity_CopyProxy(cs, p, &copy);
+        printf(" copy=%08lx:%s", (unsigned long)hr, rel(copy, o, p));
+        if (SUCCEEDED(hr) && copy) IUnknown_Release(copy);
+        copy = (IUnknown *)(ULONG_PTR)0xAAAA;
+        hr = IClientSecurity_CopyProxy(cs, (IUnknown *)&mine->persist, &copy);
+        printf(" copy-object=%08lx:%s", (unsigned long)hr, rel(copy, mine, NULL));
+        IUnknown_Release((IUnknown *)cs);
+    }
+    printf("\n");
+    /* IMultiQI. */
+    hr = IUnknown_QueryInterface(p, &IID_IMultiQI_, (void **)&mq);
+    printf("sec %s multiqi hr=%08lx", x->label, (unsigned long)hr);
+    if (mq) {
+        MULTI_QI list[4];
+        int i;
+        memset(list, 0, sizeof list);
+        list[0].pIID = &IID_IDispatch;
+        list[1].pIID = &IID_ICustom1622;
+        list[2].pIID = &IID_IPersist;
+        list[3].pIID = &IID_IStream;
+        for (i = 0; i < 4; i++) list[i].pItf = (IUnknown *)(ULONG_PTR)0xAAAA;
+        hr = IMultiQI_QueryMultipleInterfaces((IMultiQI *)mq, 4, list);
+        printf(" query=%08lx", (unsigned long)hr);
+        for (i = 0; i < 4; i++) {
+            printf(" %d=%08lx:%s", i, (unsigned long)list[i].hr, rel(list[i].pItf, o, p));
+            if (SUCCEEDED(list[i].hr) && list[i].pItf && list[i].pItf != (IUnknown *)(ULONG_PTR)0xAAAA) IUnknown_Release(list[i].pItf);
+        }
+        for (i = 0; i < 4; i++) {
+            list[i].pItf = NULL;
+            list[i].hr = 0xAAAA;
+        }
+        hr = IMultiQI_QueryMultipleInterfaces((IMultiQI *)mq, 4, list);
+        printf(" null=%08lx", (unsigned long)hr);
+        for (i = 0; i < 4; i++) {
+            printf(" %d=%08lx:%s", i, (unsigned long)list[i].hr, rel(list[i].pItf, o, p));
+            if (SUCCEEDED(list[i].hr) && list[i].pItf) IUnknown_Release(list[i].pItf);
+        }
+        list[0].pIID = &IID_IDispatch;
+        list[0].pItf = NULL;
+        list[0].hr = 0xAAAA;
+        list[1].pIID = &IID_IPersist;
+        list[1].pItf = NULL;
+        list[1].hr = 0xAAAA;
+        hr = IMultiQI_QueryMultipleInterfaces((IMultiQI *)mq, 2, list);
+        printf(" all=%08lx:%08lx:%08lx", (unsigned long)hr, (unsigned long)list[0].hr, (unsigned long)list[1].hr);
+        for (i = 0; i < 2; i++)
+            if (SUCCEEDED(list[i].hr) && list[i].pItf) IUnknown_Release(list[i].pItf);
+        list[0].pIID = &IID_ICustom1622;
+        list[0].pItf = NULL;
+        list[0].hr = 0xAAAA;
+        hr = IMultiQI_QueryMultipleInterfaces((IMultiQI *)mq, 1, list);
+        printf(" none=%08lx:%08lx", (unsigned long)hr, (unsigned long)list[0].hr);
+        hr = IMultiQI_QueryMultipleInterfaces((IMultiQI *)mq, 0, list);
+        printf(" zero=%08lx", (unsigned long)hr);
+        IUnknown_Release(mq);
+    }
+    printf("\n");
+    /* IRpcOptions. */
+    hr = IUnknown_QueryInterface(p, &IID_IRpcOptions_, (void **)&ro);
+    printf("sec %s rpcoptions hr=%08lx", x->label, (unsigned long)hr);
+    if (ro) {
+        ULONG_PTR value = 0xAAAA;
+        hr = IRpcOptions_Query((IRpcOptions *)ro, p, 1, &value);
+        printf(" timeout=%08lx:%lx", (unsigned long)hr, (unsigned long)value);
+        value = 0xAAAA;
+        hr = IRpcOptions_Query((IRpcOptions *)ro, p, 2, &value);
+        printf(" locality=%08lx:%lx", (unsigned long)hr, (unsigned long)value);
+        hr = IRpcOptions_Set((IRpcOptions *)ro, p, 1, 5);
+        value = 0xAAAA;
+        printf(" set-timeout=%08lx", (unsigned long)hr);
+        hr = IRpcOptions_Query((IRpcOptions *)ro, p, 1, &value);
+        printf(":%08lx:%lx", (unsigned long)hr, (unsigned long)value);
+        hr = IRpcOptions_Set((IRpcOptions *)ro, p, 2, 1);
+        printf(" set-locality=%08lx", (unsigned long)hr);
+        value = 0xAAAA;
+        hr = IRpcOptions_Query((IRpcOptions *)ro, p, 7, &value);
+        printf(" other=%08lx:%lx", (unsigned long)hr, (unsigned long)value);
+        value = 0xAAAA;
+        hr = IRpcOptions_Query((IRpcOptions *)ro, (IUnknown *)&mine->persist, 1, &value);
+        printf(" object=%08lx:%lx", (unsigned long)hr, (unsigned long)value);
+        IUnknown_Release(ro);
+    }
+    printf("\n");
+    /* ICallFactory. */
+    hr = IUnknown_QueryInterface(p, &IID_ICallFactory_, (void **)&cf);
+    printf("sec %s callfactory hr=%08lx", x->label, (unsigned long)hr);
+    if (cf) {
+        IUnknown *call = (IUnknown *)(ULONG_PTR)0xAAAA;
+        hr = ICallFactory_CreateCall((ICallFactory *)cf, &IID_IPersist, NULL, &IID_IUnknown, &call);
+        printf(" create=%08lx:%s", (unsigned long)hr, rel(call, o, p));
+        if (SUCCEEDED(hr) && call && call != (IUnknown *)(ULONG_PTR)0xAAAA) IUnknown_Release(call);
+        IUnknown_Release(cf);
+    }
+    printf("\n");
+    /* IMarshal. */
+    hr = IUnknown_QueryInterface(p, &IID_IMarshal, (void **)&m);
+    printf("sec %s marshal hr=%08lx", x->label, (unsigned long)hr);
+    if (m) {
+        DWORD size = 0xAAAA;
+        memset(&c, 0xAA, sizeof c);
+        hr = IMarshal_GetUnmarshalClass((IMarshal *)m, &IID_IPersist, p, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL, &c);
+        printf(" class=%08lx:", (unsigned long)hr);
+        pguid(&c);
+        hr = IMarshal_GetMarshalSizeMax((IMarshal *)m, &IID_IPersist, p, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL, &size);
+        printf(" size=%08lx:%lu", (unsigned long)hr, size);
+        size = 0xAAAA;
+        hr = IMarshal_GetMarshalSizeMax((IMarshal *)m, &IID_IPersist, p, MSHCTX_LOCAL, NULL, MSHLFLAGS_NORMAL, &size);
+        printf(" size-local=%08lx:%lu", (unsigned long)hr, size);
+        memset(&c, 0xAA, sizeof c);
+        hr = IMarshal_GetUnmarshalClass((IMarshal *)m, &IID_IPersist, p, MSHCTX_LOCAL, NULL, MSHLFLAGS_NORMAL, &c);
+        printf(" class-local=%08lx:", (unsigned long)hr);
+        pguid(&c);
+        IUnknown_Release(m);
+    }
+    printf("\n");
+    /* IProxyManager. */
+    hr = IUnknown_QueryInterface(p, &IID_IProxyManager_, (void **)&pm);
+    printf("sec %s proxymanager hr=%08lx p=%s", x->label, (unsigned long)hr, rel(pm, o, p));
+    if (pm) {
+        u2 = NULL;
+        IUnknown_QueryInterface(pm, &IID_IUnknown, (void **)&u2);
+        printf(" identity=%d is-unknown=%d", u1 && u1 == u2, pm == u1);
+        if (u2) IUnknown_Release(u2);
+        IUnknown_Release(pm);
+    }
+    printf("\n");
+    if (u1) IUnknown_Release(u1);
+    printf("sec %s release left=%lu", x->label, IUnknown_Release(p));
+    Sleep(100);
+    printf(" refs=%ld\n", o->refs);
+}
+
+static void sec_case(const char *label, DWORD owner_kind, DWORD caller_kind) {
+    Apt a;
+    XCase x;
+    memset(&a, 0, sizeof a);
+    apt_start(&a, owner_kind, job_marshal_persist);
+    x.label = label;
+    x.owner = &a;
+    run_in(caller_kind, sec_body, &x, 20000);
+    apt_stop(&a);
+    printf("sec %s end refs=%ld\n", label, a.obj->refs);
+}
+
+static void sec_round(void) {
+    sec_case("sta-sta", COINIT_APARTMENTTHREADED, COINIT_APARTMENTTHREADED);
+    sec_case("mta-sta", COINIT_MULTITHREADED, COINIT_APARTMENTTHREADED);
+}
+
 static DWORD WINAPI watchdog(void *p) {
-    Sleep(150000);
+    Sleep(240000);
     printf("watchdog\n");
     ExitProcess(3);
     return 0;
@@ -1041,6 +1765,8 @@ int main(void) {
     git_round();
     ctx_round();
     tlb_round();
+    arg_round();
+    sec_round();
     CoUninitialize();
     printf("done\n");
     return 0;

@@ -48,6 +48,7 @@ pub mod thread_ctx;
 mod netfx;
 pub mod objctx;
 pub mod proxy;
+pub mod proxyargs;
 pub mod psreg;
 mod url;
 pub mod roiid;

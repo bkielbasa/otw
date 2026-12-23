@@ -199,11 +199,62 @@ pub struct Shape {
     pub floats: [bool; 4],
 }
 
+/// Which interface an interface argument is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Iid {
+    Of([u8; 16]),
+    /// The IID another argument (at that position) points at.
+    At(u8),
+}
+
+/// What a proxy does with one argument of a method (#1671), as measured
+/// on Windows (the `arg` lines of `testdata/com1622-windows.txt`): an
+/// interface reaches the callee as a proxy of the caller's object (or the
+/// object itself when it lives in the callee's apartment), a BSTR, VARIANT
+/// or SAFEARRAY as a copy, a pointer as a pointer to a copy of what it
+/// points at, written back to the caller's after the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arg {
+    /// An interface pointer in.
+    In(Iid),
+    /// A pointer to an interface pointer out (in and out when `true`).
+    Out(Iid, bool),
+    /// IEnum*::Next's array of interfaces (its length the argument at 1,
+    /// the count fetched at 3).
+    OutArray(Iid),
+    /// A BSTR in.
+    Bstr,
+    /// A pointer to a BSTR out (in and out when `true`).
+    BstrOut(bool),
+    /// A pointer to a VARIANT in (a 64-bit caller's VARIANT by value: its
+    /// copy's address).
+    Variant,
+    /// A 32-bit caller's VARIANT by value: four stack slots from here.
+    VariantInline,
+    /// A pointer to a VARIANT out (in and out when `true`).
+    VariantOut(bool),
+    /// IEnumVARIANT::Next's array of VARIANTs.
+    VariantArray,
+    /// A SAFEARRAY in.
+    SafeArray,
+    /// A pointer to a SAFEARRAY out (in and out when `true`).
+    SafeArrayOut(bool),
+    /// IDispatch::Invoke's DISPPARAMS.
+    DispParams,
+    /// A pointer to `size` bytes of plain data: copied in, out or both.
+    Data { size: u8, input: bool, output: bool },
+}
+
+/// The arguments of one method that are more than values, by position
+/// (`this` 0; a 32-bit call's stack slots).
+pub type Args = Vec<(u8, Arg)>;
+
 /// An interface's methods as its proxy calls them, by vtable slot (None:
 /// not known).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Layout {
     pub methods: Vec<Option<Shape>>,
+    pub args: Vec<Args>,
 }
 
 impl Layout {
@@ -214,6 +265,99 @@ impl Layout {
             _ => self.methods.get(slot).copied().flatten(),
         }
     }
+
+    /// What the proxy does with method `slot`'s arguments.
+    pub fn args(&self, slot: usize) -> &[(u8, Arg)] {
+        self.args.get(slot).map_or(&[], Vec::as_slice)
+    }
+}
+
+const fn cp_guid(first: u8) -> [u8; 16] {
+    [first, 0xb2, 0x96, 0xb1, 0xb4, 0xba, 0x1a, 0x10, 0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07]
+}
+const IID_ISTREAM: [u8; 16] = ole_guid(0xC);
+const IID_ISTORAGE: [u8; 16] = ole_guid(0xB);
+const IID_IMONIKER: [u8; 16] = ole_guid(0xF);
+const IID_ITYPEINFO: [u8; 16] = ole_guid(0x2_0401);
+
+/// The system interfaces' arguments that are more than values, from their
+/// declarations: (IID, vtable slot, arguments).
+fn system_args(iid: &[u8; 16]) -> Vec<(usize, Args)> {
+    use Arg::*;
+    let me = Iid::Of(*iid);
+    let unknown = Iid::Of(IID_IUNKNOWN);
+    let first = u32::from_le_bytes([iid[0], iid[1], iid[2], iid[3]]);
+    if iid[4..] == IID_IUNKNOWN[4..] {
+        return match first {
+            // IClassFactory::CreateInstance(outer, riid, &object).
+            0x1 => vec![(3, vec![(1, In(unknown)), (3, Out(Iid::At(2), false))])],
+            // IStream::CopyTo(stream, ...), Clone(&stream).
+            0xC => vec![(7, vec![(1, In(me))]), (13, vec![(1, Out(me, false))])],
+            // IEnumUnknown, IEnumMoniker: Next(n, items, &fetched), Clone.
+            0x100 => vec![(3, vec![(2, OutArray(unknown))]), (6, vec![(1, Out(me, false))])],
+            0x102 => vec![(3, vec![(2, OutArray(Iid::Of(IID_IMONIKER)))]), (6, vec![(1, Out(me, false))])],
+            // IEnumString, IEnumFORMATETC, IEnumOLEVERB, IEnumSTATDATA: Clone.
+            0x101 | 0x103 | 0x104 | 0x105 => vec![(6, vec![(1, Out(me, false))])],
+            // IPersistStream::Load(stream), Save(stream, clear).
+            0x109 => vec![(5, vec![(1, In(Iid::Of(IID_ISTREAM)))]), (6, vec![(1, In(Iid::Of(IID_ISTREAM)))])],
+            // IPersistStorage::InitNew, Load, Save, SaveCompleted(storage).
+            0x10A => (5..=8).map(|slot| (slot, vec![(1, In(Iid::Of(IID_ISTORAGE)))])).collect(),
+            // IDataObject::EnumFormatEtc(direction, &enum), DAdvise(format,
+            // flags, sink, &cookie), EnumDAdvise(&enum).
+            0x10E => vec![
+                (8, vec![(2, Out(Iid::Of(ole_guid(0x103)), false))]),
+                (9, vec![(3, In(Iid::Of(ole_guid(0x10F))))]),
+                (11, vec![(1, Out(Iid::Of(ole_guid(0x105)), false))]),
+            ],
+            // IAdviseSink::OnRename(moniker).
+            0x10F => vec![(5, vec![(1, In(Iid::Of(IID_IMONIKER)))])],
+            // IOleClientSite::GetMoniker(assign, which, &moniker),
+            // GetContainer(&container).
+            0x118 => vec![(4, vec![(3, Out(Iid::Of(IID_IMONIKER), false))]), (5, vec![(1, Out(Iid::Of(ole_guid(0x11B)), false))])],
+            // IDropTarget::DragEnter(data, ...), Drop(data, ...).
+            0x122 => vec![(3, vec![(1, In(Iid::Of(ole_guid(0x10E))))]), (6, vec![(1, In(Iid::Of(ole_guid(0x10E))))])],
+            // IDispatch::GetTypeInfo(index, lcid, &info), Invoke(id, riid,
+            // lcid, flags, params, &result, &exception, &bad).
+            0x2_0400 => dispatch_args(),
+            // IEnumVARIANT::Next(n, items, &fetched), Clone.
+            0x2_0404 => vec![(3, vec![(2, VariantArray)]), (6, vec![(1, Out(me, false))])],
+            _ => Vec::new(),
+        };
+    }
+    match *iid {
+        // IErrorInfo::GetSource, GetDescription, GetHelpFile(&text).
+        [0x20, 0xb1, 0xf2, 0x1c, ..] => (4..=6).map(|slot| (slot, vec![(1, BstrOut(false))])).collect(),
+        // IProvideClassInfo::GetClassInfo(&info).
+        x if x == cp_guid(0x83) => vec![(3, vec![(1, Out(Iid::Of(IID_ITYPEINFO), false))])],
+        // IConnectionPointContainer::EnumConnectionPoints(&enum),
+        // FindConnectionPoint(riid, &point).
+        x if x == cp_guid(0x84) => vec![(3, vec![(1, Out(Iid::Of(cp_guid(0x85)), false))]), (4, vec![(2, Out(Iid::Of(cp_guid(0x86)), false))])],
+        // IConnectionPoint::GetConnectionPointContainer(&container),
+        // Advise(sink, &cookie), EnumConnections(&enum).
+        x if x == cp_guid(0x86) => vec![
+            (4, vec![(1, Out(Iid::Of(cp_guid(0x84)), false))]),
+            (5, vec![(1, In(unknown)), (2, Data { size: 4, input: false, output: true })]),
+            (7, vec![(1, Out(Iid::Of(cp_guid(0x87)), false))]),
+        ],
+        // IServiceProvider::QueryService(service, riid, &object).
+        [0xc1, 0x40, 0x51, 0x6d, ..] => vec![(3, vec![(3, Out(Iid::At(2), false))])],
+        _ => Vec::new(),
+    }
+}
+
+fn dispatch_args() -> Vec<(usize, Args)> {
+    vec![(4, vec![(3, Arg::Out(Iid::Of(IID_ITYPEINFO), false))]), (6, vec![(5, Arg::DispParams), (6, Arg::VariantOut(false)), (8, Arg::Data { size: 4, input: false, output: true })])]
+}
+
+fn by_slot(list: Vec<(usize, Args)>) -> Vec<Args> {
+    let mut args: Vec<Args> = Vec::new();
+    for (slot, these) in list {
+        if args.len() <= slot {
+            args.resize(slot + 1, Vec::new());
+        }
+        args[slot] = these;
+    }
+    args
 }
 
 /// The layouts found so far, by IID (None: none found).
@@ -225,7 +369,7 @@ pub struct Layouts {
 fn plain(slots: &[u8], first: usize) -> Layout {
     let mut methods = vec![None; first];
     methods.extend(slots.iter().map(|&slots| Some(Shape { slots: u16::from(slots), floats: [false; 4] })));
-    Layout { methods }
+    Layout { methods, args: Vec::new() }
 }
 
 /// The layout of `iid`'s methods: IUnknown's, the system's, or a
@@ -237,7 +381,9 @@ pub fn layout(ctx: &ApiContext, iid: &[u8; 16]) -> Option<Rc<Layout>> {
     let found = if *iid == IID_IUNKNOWN {
         Some(Layout::default())
     } else if let Some((_, _, Some(slots))) = system(iid) {
-        Some(plain(slots, 3))
+        let mut layout = plain(slots, 3);
+        layout.args = by_slot(system_args(iid));
+        Some(layout)
     } else {
         typelib_layout(ctx, iid)
     }
@@ -288,6 +434,7 @@ fn library_layout(ctx: &ApiContext, lib: typelib::TypeLib, iid: &[u8; 16]) -> Op
     let index = lib.types.iter().position(|t| t.guid.as_ref() == Some(iid))?;
     let number = super::typeinfo::add_library(ctx, lib);
     let mut methods: Vec<Option<Shape>> = Vec::new();
+    let mut args: Vec<Args> = Vec::new();
     let mut desc = Some(super::typeinfo::Desc { lib: number, index: index as u32, view: super::typeinfo::View::Stored });
     // The interface, then each base (to IUnknown, which the proxy knows).
     for _ in 0..16 {
@@ -300,6 +447,14 @@ fn library_layout(ctx: &ApiContext, lib: typelib::TypeLib, iid: &[u8; 16]) -> Op
         if info.guid == Some(IID_IDISPATCH) {
             let dispatch = plain(&[2, 4, 6, 9], 3);
             fill(&mut methods, &dispatch.methods);
+            for (slot, these) in dispatch_args() {
+                if args.len() <= slot {
+                    args.resize(slot + 1, Vec::new());
+                }
+                if args[slot].is_empty() {
+                    args[slot] = these;
+                }
+            }
             break;
         }
         let pointer = if lib.syskind == 3 { 8 } else { 4 };
@@ -315,11 +470,116 @@ fn library_layout(ctx: &ApiContext, lib: typelib::TypeLib, iid: &[u8; 16]) -> Op
             }
             let slots = 1 + func.params.iter().map(|p| slots_of(&p.desc)).sum::<u16>();
             own[slot] = Some(Shape { slots, floats });
+            if args.len() <= slot {
+                args.resize(slot + 1, Vec::new());
+            }
+            if args[slot].is_empty() {
+                args[slot] = func_args(ctx, at.lib, func, pointer == 8);
+            }
         }
         fill(&mut methods, &own);
         desc = info.impls.first().and_then(|&(href, _)| super::typeinfo::resolve(ctx, at.lib, href));
     }
-    Some(Layout { methods })
+    Some(Layout { methods, args })
+}
+
+/// What a proxy does with a type library function's parameters (#1671),
+/// by their types and PARAMFLAGs: interfaces, BSTRs, VARIANTs and
+/// SAFEARRAYs in, and pointers to them or to plain values in, out or both.
+fn func_args(ctx: &ApiContext, lib: u32, func: &typelib::Func, x64: bool) -> Args {
+    const FIN: u16 = 1;
+    const FOUT: u16 = 2;
+    let mut list = Vec::new();
+    let mut position: u16 = 1;
+    for param in &func.params {
+        let at = u8::try_from(position).unwrap_or(u8::MAX);
+        let output = param.flags & FOUT != 0;
+        // (No flags: in.)
+        let input = param.flags & FIN != 0 || !output;
+        let arg = match &param.desc {
+            TypeDesc::Ptr(inner) => match pointee(ctx, lib, inner) {
+                Pointee::Interface(iid) if output => Some(Arg::Out(Iid::Of(iid), input)),
+                Pointee::Bstr if output => Some(Arg::BstrOut(input)),
+                Pointee::Variant if output => Some(Arg::VariantOut(input)),
+                Pointee::Variant => Some(Arg::Variant),
+                Pointee::SafeArray if output => Some(Arg::SafeArrayOut(input)),
+                Pointee::Plain(size) => Some(Arg::Data { size, input, output }),
+                // A pointer to an interface: the interface pointer.
+                Pointee::Object(iid) => Some(Arg::In(Iid::Of(iid))),
+                _ => None,
+            },
+            TypeDesc::Base(vt::UNKNOWN) => Some(Arg::In(Iid::Of(IID_IUNKNOWN))),
+            TypeDesc::Base(vt::DISPATCH) => Some(Arg::In(Iid::Of(IID_IDISPATCH))),
+            TypeDesc::Base(vt::BSTR) => Some(Arg::Bstr),
+            TypeDesc::Base(vt::VARIANT) => Some(if x64 { Arg::Variant } else { Arg::VariantInline }),
+            TypeDesc::SafeArray(_) => Some(Arg::SafeArray),
+            _ => None,
+        };
+        if let Some(arg) = arg {
+            list.push((at, arg));
+        }
+        position += if x64 { 1 } else { slots_of(&param.desc) };
+    }
+    list
+}
+
+/// What a pointer parameter points at.
+enum Pointee {
+    /// An interface pointer (`IUnknown**`, `IFoo**`).
+    Interface([u8; 16]),
+    /// An interface itself (`IFoo*`: the pointer is the interface).
+    Object([u8; 16]),
+    Bstr,
+    Variant,
+    SafeArray,
+    Plain(u8),
+    Other,
+}
+
+fn pointee(ctx: &ApiContext, lib: u32, desc: &TypeDesc) -> Pointee {
+    match desc {
+        TypeDesc::Base(vt::UNKNOWN) => Pointee::Interface(IID_IUNKNOWN),
+        TypeDesc::Base(vt::DISPATCH) => Pointee::Interface(IID_IDISPATCH),
+        TypeDesc::Base(vt::BSTR) => Pointee::Bstr,
+        TypeDesc::Base(vt::VARIANT) => Pointee::Variant,
+        TypeDesc::Base(vt::I1 | vt::UI1) => Pointee::Plain(1),
+        TypeDesc::Base(vt::I2 | vt::UI2 | vt::BOOL) => Pointee::Plain(2),
+        TypeDesc::Base(vt::I4 | vt::UI4 | vt::INT | vt::UINT | vt::R4 | vt::ERROR | vt::HRESULT) => Pointee::Plain(4),
+        TypeDesc::Base(vt::I8 | vt::UI8 | vt::R8 | vt::CY | vt::DATE) => Pointee::Plain(8),
+        TypeDesc::SafeArray(_) => Pointee::SafeArray,
+        TypeDesc::Ptr(inner) => match user_type(ctx, lib, inner) {
+            Some(UserType::Interface(iid)) => Pointee::Interface(iid),
+            _ => Pointee::Other,
+        },
+        TypeDesc::UserDefined(_) => match user_type(ctx, lib, desc) {
+            Some(UserType::Interface(iid)) => Pointee::Object(iid),
+            Some(UserType::Enum) => Pointee::Plain(4),
+            _ => Pointee::Other,
+        },
+        _ => Pointee::Other,
+    }
+}
+
+enum UserType {
+    Interface([u8; 16]),
+    Enum,
+}
+
+/// The interface or enum a user-defined type names (through an alias).
+fn user_type(ctx: &ApiContext, lib: u32, desc: &TypeDesc) -> Option<UserType> {
+    let TypeDesc::UserDefined(href) = desc else { return None };
+    let at = super::typeinfo::resolve(ctx, lib, *href)?;
+    let library = super::typeinfo::library(ctx, at.lib)?;
+    let info = library.types.get(at.index as usize)?;
+    match info.kind {
+        typelib::TKIND_INTERFACE | typelib::TKIND_DISPATCH => info.guid.map(UserType::Interface),
+        typelib::TKIND_ENUM => Some(UserType::Enum),
+        typelib::TKIND_ALIAS => match info.alias.as_ref()? {
+            inner @ TypeDesc::UserDefined(_) => user_type(ctx, at.lib, inner),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// `from`'s known slots put into `into` where it knows none.

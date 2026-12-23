@@ -190,4 +190,83 @@ tlb mix hr=00000000 r=10 ran=owner
 tlb self hr=00000000 u=other ran=owner call=00000000 ran=owner
 tlb mta end refs=1
 tlb unregister hr=00000000
+arg make hr=00000000 register hr=00000000
+arg sta-sta marshal hr=00000000
+arg sta-sta unmarshal hr=00000000
+arg sta-sta invoke 21 dp=copy res=copy:0 n=7 rgvarg=copy vt=d,9,8,2003,4003,3,4008 unk=other disp=other ident=1 unk-is-v0=1 call=00000000 ran=caller keep-addref=3 keep-refs=+0 bstr=copy:4 sa=copy:3:6:3:80 byref=copy:5 i4=9 bstrref=copy:copy
+arg sta-sta in hr=00000000 n=77 bs=copy:5 res=9:self refs=+5 v0=d:obj v2=same v3=same
+arg sta-sta invoke 22 dp=copy res=copy:0 call=00000000 ran=caller
+arg sta-sta call 22 hr=00000000 res=d:obj refs=+6
+arg sta-sta invoke 23 dp=copy res=copy:0 left=0
+arg sta-sta call 23 hr=00000000 refs=+0
+arg sta-sta invoke 24 dp=copy res=copy:0
+arg sta-sta call 24 hr=00000000 res=8:copy:5
+arg sta-sta invoke 25 dp=copy res=copy:0
+arg sta-sta call 25 hr=00000000 res=2003:copy:4:10
+arg sta-sta invoke 26 dp=copy res=copy:0
+arg sta-sta call 26 hr=00000000 res=d:other call=00000000 ran=owner
+arg sta-sta args qi hr=00000000 p=set
+arg sta-sta take-seen u=other call=00000000 ran=caller bstr=copy:4 v=d:other sa=copy n=copy:5
+arg sta-sta take hr=00000000 n=55 refs=+0
+arg sta-sta give-seen u=copy:null b=copy:null v=copy:0 r=copy
+arg sta-sta give hr=00000000 u=other b=copy:5 v=8 r=3 call=00000000 ran=owner
+arg sta-sta back hr=00000000 u=obj refs=+1
+arg sta-sta release left=0 refs=1
+arg sta-sta end srv-refs=1
+arg sta-mta marshal hr=00000000
+arg sta-mta unmarshal hr=00000000
+arg sta-mta invoke 21 dp=copy res=copy:0 n=7 rgvarg=copy vt=d,9,8,2003,4003,3,4008 unk=other disp=other ident=1 unk-is-v0=1 call=00000000 ran=other keep-addref=3 keep-refs=+0 bstr=copy:4 sa=copy:3:6:3:80 byref=copy:5 i4=9 bstrref=copy:copy
+arg sta-mta in hr=00000000 n=77 bs=copy:5 res=9:self refs=+5 v0=d:obj v2=same v3=same
+arg sta-mta invoke 22 dp=copy res=copy:0 call=00000000 ran=other
+arg sta-mta call 22 hr=00000000 res=d:obj refs=+6
+arg sta-mta invoke 23 dp=copy res=copy:0 left=0
+arg sta-mta call 23 hr=00000000 refs=+0
+arg sta-mta invoke 24 dp=copy res=copy:0
+arg sta-mta call 24 hr=00000000 res=8:copy:5
+arg sta-mta invoke 25 dp=copy res=copy:0
+arg sta-mta call 25 hr=00000000 res=2003:copy:4:10
+arg sta-mta invoke 26 dp=copy res=copy:0
+arg sta-mta call 26 hr=00000000 res=d:other call=00000000 ran=owner
+arg sta-mta args qi hr=00000000 p=set
+arg sta-mta take-seen u=other call=00000000 ran=other bstr=copy:4 v=d:other sa=copy n=copy:5
+arg sta-mta take hr=00000000 n=55 refs=+0
+arg sta-mta give-seen u=copy:null b=copy:null v=copy:0 r=copy
+arg sta-mta give hr=00000000 u=other b=copy:5 v=8 r=3 call=00000000 ran=owner
+arg sta-mta back hr=00000000 u=obj refs=+1
+arg sta-mta release left=0 refs=1
+arg sta-mta end srv-refs=1
+sec sta-sta unmarshal hr=00000000 p=other
+sec sta-sta query p=00000000:a:0:null:6:2:null:0
+sec sta-sta set-winnt hr=00000000 then=00000000:a:0:null:6:3:null:0
+sec sta-sta set-default hr=00000000 then=00000000:a:0:null:6:2:null:0
+sec sta-sta set-none hr=00000000 then=00000000:a:0:null:6:2:null:0 call=00000000 ran=owner
+sec sta-sta set-badauthn hr=80070057 badlevel=80070057 badimp=80070057
+sec sta-sta object set=80004002 query=80004002:aaaa:aaaa:untouched:aaaa:aaaa:untouched:aaaa copy=80004002:untouched refs=1
+sec sta-sta null set=80070057 query=80070057:aaaa:aaaa:untouched:aaaa:aaaa:untouched:aaaa copy=80070057:untouched copy-null-out=80070057
+sec sta-sta copy hr=00000000 p=other p=00000000:a:0:null:6:3:null:0 copy=00000000:a:0:null:6:2:null:0 same-identity=1 qi-persist=other is-p=1 call=00000000 ran=owner addref=4 release=2
+sec sta-sta cs hr=00000000 twice=1 identity=1 qi-persist=self addref=7 release=6 query=00000000:a:0:null:6:3:null:0 set=00000000 then=00000000:a:0:null:6:4:null:0 object=80004002:a:0:null:6:3:null:0 self=80004002:a:0:null:6:3:null:0 set-object=80004002 copy=00000000:other copy-object=80004002:null
+sec sta-sta multiqi hr=00000000 query=00000000 0=00000000:untouched 1=00000000:untouched 2=00000000:untouched 3=00000000:untouched null=00000001 0=00000000:other 1=80040155:null 2=00000000:self 3=80004002:null all=00000000:00000000:00000000 none=80004002:80004002 zero=00000000
+sec sta-sta rpcoptions hr=00000000 timeout=80070057:aaaa locality=00000000:0 set-timeout=80070057:80070057:aaaa set-locality=80070057 other=80070057:aaaa object=80004002:aaaa
+sec sta-sta callfactory hr=00000000 create=80040150:null
+sec sta-sta marshal hr=00000000 class=00000000:1700000000000000c000000000000046 size=00000000:190 size-local=00000000:190 class-local=00000000:1700000000000000c000000000000046
+sec sta-sta proxymanager hr=00000000 p=other identity=1 is-unknown=0
+sec sta-sta release left=0 refs=1
+sec sta-sta end refs=1
+sec mta-sta unmarshal hr=00000000 p=other
+sec mta-sta query p=00000000:a:0:null:6:2:null:0
+sec mta-sta set-winnt hr=00000000 then=00000000:a:0:null:6:3:null:0
+sec mta-sta set-default hr=00000000 then=00000000:a:0:null:6:2:null:0
+sec mta-sta set-none hr=00000000 then=00000000:a:0:null:6:2:null:0 call=00000000 ran=other
+sec mta-sta set-badauthn hr=80070057 badlevel=80070057 badimp=80070057
+sec mta-sta object set=80004002 query=80004002:aaaa:aaaa:untouched:aaaa:aaaa:untouched:aaaa copy=80004002:untouched refs=1
+sec mta-sta null set=80070057 query=80070057:aaaa:aaaa:untouched:aaaa:aaaa:untouched:aaaa copy=80070057:untouched copy-null-out=80070057
+sec mta-sta copy hr=00000000 p=other p=00000000:a:0:null:6:3:null:0 copy=00000000:a:0:null:6:2:null:0 same-identity=1 qi-persist=other is-p=1 call=00000000 ran=other addref=4 release=2
+sec mta-sta cs hr=00000000 twice=1 identity=1 qi-persist=self addref=7 release=6 query=00000000:a:0:null:6:3:null:0 set=00000000 then=00000000:a:0:null:6:4:null:0 object=80004002:a:0:null:6:3:null:0 self=80004002:a:0:null:6:3:null:0 set-object=80004002 copy=00000000:other copy-object=80004002:null
+sec mta-sta multiqi hr=00000000 query=00000000 0=00000000:untouched 1=00000000:untouched 2=00000000:untouched 3=00000000:untouched null=00000001 0=00000000:other 1=80040155:null 2=00000000:self 3=80004002:null all=00000000:00000000:00000000 none=80004002:80004002 zero=00000000
+sec mta-sta rpcoptions hr=00000000 timeout=80070057:aaaa locality=00000000:0 set-timeout=80070057:80070057:aaaa set-locality=80070057 other=80070057:aaaa object=80004002:aaaa
+sec mta-sta callfactory hr=00000000 create=80040150:null
+sec mta-sta marshal hr=00000000 class=00000000:1700000000000000c000000000000046 size=00000000:190 size-local=00000000:190 class-local=00000000:1700000000000000c000000000000046
+sec mta-sta proxymanager hr=00000000 p=other identity=1 is-unknown=0
+sec mta-sta release left=0 refs=1
+sec mta-sta end refs=1
 done
