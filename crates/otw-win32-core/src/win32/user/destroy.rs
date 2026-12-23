@@ -52,6 +52,25 @@ pub fn thread_ended(ctx: &ApiContext, thread: u32) {
             true
         });
         gui.dead_hooks.extend(dead);
+        // A menu up for one of its windows (or a window inside one) ends
+        // with nothing sent, and another can be tracked at once (#1663,
+        // ncmouse1600.c round r1651, run 51331086673: the thread ended by
+        // ExitThread in a message its menu loop handed out, or by
+        // TerminateThread; its window heard nothing more; the main
+        // thread's TrackPopupMenu afterwards opened and ended as ever).
+        // Its loop, if it looks again, sends nothing more.
+        let menu_owner = gui.menu_loop.filter(|state| !state.closed).map(|state| state.owner);
+        if menu_owner.is_some_and(|owner| own.contains(&owner) || own.iter().any(|&h| is_descendant(gui, owner, h))) {
+            if let Some(state) = gui.menu_loop.as_mut() {
+                state.closed = true;
+            }
+            gui.open_menus.clear();
+            gui.menu_tracking = false;
+            gui.menu_end = false;
+            if gui.menu_bar_hot.is_some_and(|(hwnd, _)| own.contains(&hwnd)) {
+                gui.menu_bar_hot = None;
+            }
+        }
         gui.timers.retain(|t| t.thread != thread || t.thread == 0);
         gui.thread_posted.retain(|(t, _)| *t != thread);
         // Other processes' messages it was carrying out, or was to

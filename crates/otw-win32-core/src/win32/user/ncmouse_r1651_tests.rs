@@ -549,8 +549,7 @@ fn round_r1651_a_menus_owner_destroyed_ends_it_first() {
     let ctx = context();
     let mut p = probe(&ctx);
     round(&mut p);
-    // (The two steps of a thread ending under its menu are #1663's.)
-    let all: Vec<Step> = kept_steps(KEPT_R1651).into_iter().filter(|s| s.name.starts_with("1651: ") && !s.name.contains("the thread's popup")).collect();
+    let all: Vec<Step> = kept_steps(KEPT_R1651).into_iter().filter(|s| s.name.starts_with("1651: ")).collect();
     let mut differ = Vec::new();
     // (A top-level window's WM_WINDOWPOSCHANGED as it is hidden carries
     // a flag no header names, 0x20000000, on Windows; left out.)
@@ -573,5 +572,5 @@ fn round_r1651_a_menus_owner_destroyed_ends_it_first() {
         }
     }
     assert!(differ.is_empty(), "{} of {} steps differ:\n{}", differ.len(), all.len(), differ.join("\n"));
-    assert_eq!(all.len(), 35);
+    assert_eq!(all.len(), 37);
 }
