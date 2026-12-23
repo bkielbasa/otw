@@ -8,6 +8,12 @@ pub enum Error {
     Io(std::io::Error),
     /// A network request failed.
     Http(String),
+    /// A network request failed, and where it stopped is known (#1698).
+    Network {
+        reason: crate::net_failure::Reason,
+        url: String,
+        detail: String,
+    },
     /// Data from the source was not in the expected format.
     Format(String),
     /// A package, version or installer was not found.
@@ -59,6 +65,7 @@ impl fmt::Display for Error {
         match self {
             Error::Io(e) => write!(f, "I/O error: {e}"),
             Error::Http(e) => write!(f, "network error: {e}"),
+            Error::Network { url, detail, .. } => write!(f, "network error: {url}: {detail}"),
             Error::Format(e) => write!(f, "bad data: {e}"),
             Error::NotFound(e) => write!(f, "{e}"),
             Error::HashMismatch {
@@ -100,6 +107,15 @@ impl Error {
         match self {
             Error::Io(e) => Error::Io(std::io::Error::new(e.kind(), e.to_string())),
             Error::Http(s) => Error::Http(s.clone()),
+            Error::Network {
+                reason,
+                url,
+                detail,
+            } => Error::Network {
+                reason: *reason,
+                url: url.clone(),
+                detail: detail.clone(),
+            },
             Error::Format(s) => Error::Format(s.clone()),
             Error::NotFound(s) => Error::NotFound(s.clone()),
             Error::HashMismatch {

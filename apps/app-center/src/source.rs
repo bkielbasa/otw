@@ -57,7 +57,7 @@ pub trait Fetch {
         loop {
             let n = body
                 .read(&mut buf)
-                .map_err(|e| Error::Http(format!("{url}: {e}")))?;
+                .map_err(|e| read_error(url, e))?;
             if n == 0 {
                 break;
             }
@@ -86,6 +86,13 @@ pub enum IndexProgress {
     /// Unpacking and checking the downloaded index.
     Unpacking,
 }
+
+/// How long making a connection may take (the name lookup before it is
+/// the system's: OTW's ends within about 20 s, #1698).
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a read (the TLS handshake's too) or a write may wait for the
+/// server.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 const WINDOWS_CA_BUNDLE: &str = r"C:\ProgramData\OTW\ca-certificates.crt";
 
@@ -152,10 +159,20 @@ impl Http {
     }
 
     fn with_roots(extra: Option<PathBuf>) -> Http {
+        Http::with_roots_and_timeouts(extra, CONNECT_TIMEOUT, READ_TIMEOUT)
+    }
+
+    /// With other timeouts (tests: a server that never answers, at once).
+    pub fn with_timeouts(connect: Duration, read: Duration) -> Http {
+        Http::with_roots_and_timeouts(None, connect, read)
+    }
+
+    fn with_roots_and_timeouts(extra: Option<PathBuf>, connect: Duration, read: Duration) -> Http {
         let mut builder = ureq::AgentBuilder::new()
             .user_agent(concat!("app-center/", env!("CARGO_PKG_VERSION")))
-            .timeout_connect(Duration::from_secs(30))
-            .timeout_read(Duration::from_secs(120));
+            .timeout_connect(connect)
+            .timeout_read(read)
+            .timeout_write(read);
         if let Some(tls) = extra.and_then(|p| custom_tls_config(&p)) {
             builder = builder.tls_config(tls);
         }
@@ -171,15 +188,38 @@ impl Default for Http {
     }
 }
 
+/// A request that failed before the server answered, or with its HTTP
+/// error, as an [`Error::Network`] saying where it stopped (#1698).
+fn request_error(url: &str, e: ureq::Error) -> Error {
+    use crate::net_failure::{classify, Reason};
+    match e {
+        ureq::Error::Status(404, _) => Error::NotFound(format!("{url}: not found (404)")),
+        ureq::Error::Status(code, r) => Error::Network {
+            reason: Reason::Status(code),
+            url: url.to_string(),
+            detail: format!("HTTP {code} {}", r.status_text()),
+        },
+        ureq::Error::Transport(t) => Error::Network {
+            reason: classify(&t, t.kind() == ureq::ErrorKind::Dns),
+            url: url.to_string(),
+            detail: t.to_string(),
+        },
+    }
+}
+
+/// Reading a response's body failed (#1698: a read that timed out says
+/// so).
+pub(crate) fn read_error(url: &str, e: std::io::Error) -> Error {
+    Error::Network {
+        reason: crate::net_failure::classify(&e, false),
+        url: url.to_string(),
+        detail: e.to_string(),
+    }
+}
+
 impl Fetch for Http {
     fn open(&self, url: &str) -> Result<Response> {
-        let resp = self.agent.get(url).call().map_err(|e| match e {
-            ureq::Error::Status(404, _) => Error::NotFound(format!("{url}: not found (404)")),
-            ureq::Error::Status(code, r) => {
-                Error::Http(format!("{url}: HTTP {code} {}", r.status_text()))
-            }
-            other => Error::Http(format!("{url}: {other}")),
-        })?;
+        let resp = self.agent.get(url).call().map_err(|e| request_error(url, e))?;
         let length = resp.header("Content-Length").and_then(|v| v.parse().ok());
         Ok(Response {
             body: Box::new(resp.into_reader()),
@@ -193,7 +233,7 @@ impl Fetch for Http {
             Ok(resp) => Ok(resp.header("Content-Length").and_then(|v| v.parse().ok())),
             // Updating will say what is wrong, if anything.
             Err(ureq::Error::Status(..)) => Ok(None),
-            Err(other) => Err(Error::Http(format!("{url}: {other}"))),
+            Err(other) => Err(request_error(url, other)),
         }
     }
 }

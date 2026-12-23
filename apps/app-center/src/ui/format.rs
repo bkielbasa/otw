@@ -81,7 +81,21 @@ fn msg(title: &str, detail: impl Into<String>) -> Message {
 
 /// Turns a library error into something a user can act on.
 pub fn friendly_error(e: &Error) -> Message {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    friendly_error_at(e, now)
+}
+
+/// [`friendly_error`], the clock saying `now_unix` (a certificate refused
+/// for its dates names the clock's date).
+pub fn friendly_error_at(e: &Error, now_unix: u64) -> Message {
     match e {
+        Error::Network { reason, url, .. } => {
+            let (title, detail) =
+                crate::net_failure::explain(*reason, crate::net_failure::host_of(url), now_unix);
+            Message { title, detail }
+        }
         Error::Http(_) => msg(
             "Can't reach the internet",
             "Check the network connection and try again.",

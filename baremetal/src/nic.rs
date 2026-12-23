@@ -3,6 +3,7 @@
 //! Realtek's (RTL8169/8168/8111/8125). All polled, no interrupts.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::pci;
@@ -24,29 +25,61 @@ pub trait Nic: Send {
     }
     /// Frames received and sent so far.
     fn counters(&self) -> (u64, u64);
+    /// What else identifies the card, for Settings' About page (a chip's
+    /// version).
+    fn detail(&self) -> Option<String> {
+        None
+    }
 }
 
-/// The first network card a driver here takes.
-pub fn find(devices: &[pci::Device]) -> Option<Box<dyn Nic>> {
+/// Where a card is on the PCI bus ("PCI 10ec:8168 at 39:00.1").
+pub fn place(device: &pci::Device) -> String {
+    alloc::format!("PCI {:04x}:{:04x} at {:02x}:{:02x}.{}", device.vendor, device.device, device.bus, device.slot, device.function)
+}
+
+/// The network's lines of the log, the last few, with when they came:
+/// shown on Settings' About page (#1698: on a laptop with no serial port
+/// the log is read nowhere else).
+static NOTES: crate::sync::SpinLock<alloc::collections::VecDeque<String>> = crate::sync::SpinLock::new(alloc::collections::VecDeque::new());
+const NOTES_KEPT: usize = 10;
+
+/// Log a line of the network's bring-up and keep it for the About page;
+/// a line that starts as the last one did (`same`: its first bytes)
+/// takes its place.
+pub fn note(line: String, same: usize) {
+    crate::log!("OTW kernel: {line}");
+    let at = crate::apic::now_us() / 100_000;
+    let kept = alloc::format!("[{}.{} s] {line}", at / 10, at % 10);
+    let mut notes = NOTES.lock();
+    let prefix = &line.as_bytes()[..same.min(line.len())];
+    if same > 0 && notes.back().is_some_and(|last| last.split_once("] ").is_some_and(|(_, l)| l.as_bytes().starts_with(prefix))) {
+        notes.pop_back();
+    }
+    if notes.len() == NOTES_KEPT {
+        notes.pop_front();
+    }
+    notes.push_back(kept);
+}
+
+/// The network's lines kept so far.
+pub fn notes() -> Vec<String> {
+    NOTES.lock().iter().cloned().collect()
+}
+
+/// The first network card a driver here takes, and where it is.
+pub fn find(devices: &[pci::Device]) -> Option<(Box<dyn Nic>, String)> {
     for device in devices {
         if let Some(card) = crate::virtio_net::probe(device) {
-            return Some(Box::new(card));
+            return Some((Box::new(card), place(device)));
         }
         if let Some(card) = crate::intel_net::probe(device) {
-            return Some(Box::new(card));
+            return Some((Box::new(card), place(device)));
         }
         if let Some(card) = crate::realtek_net::probe(device) {
-            return Some(Box::new(card));
+            return Some((Box::new(card), place(device)));
         }
         if device.class == 2 {
-            crate::log!(
-                "OTW kernel: network card {:04x}:{:04x} at {:02x}:{:02x}.{} has no driver here",
-                device.vendor,
-                device.device,
-                device.bus,
-                device.slot,
-                device.function
-            );
+            note(alloc::format!("network card {} has no driver here", place(device)), 0);
         }
     }
     None

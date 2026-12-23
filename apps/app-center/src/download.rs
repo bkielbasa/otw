@@ -67,7 +67,7 @@ pub fn download_cancellable(
             }
             let n = body
                 .read(&mut buf)
-                .map_err(|e| Error::Http(format!("{}: {e}", installer.url)))?;
+                .map_err(|e| crate::source::read_error(&installer.url, e))?;
             if n == 0 {
                 break;
             }

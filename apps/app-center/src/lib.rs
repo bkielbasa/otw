@@ -12,7 +12,8 @@
 //! [`nested`], winget's portable programs through [`portable`]), several at a time with one
 //! request for an administrator's rights ([`updater`], [`batch`]). It lists
 //! what is installed as Settings → Apps does and uninstalls it
-//! ([`uninstall`]).
+//! ([`uninstall`]). A failed request says where it stopped
+//! ([`net_failure`]).
 
 pub mod arp_version;
 pub mod batch;
@@ -26,6 +27,7 @@ pub mod index;
 pub mod manifest;
 pub mod mszip;
 pub mod nested;
+pub mod net_failure;
 pub mod normalize;
 pub mod portable;
 pub mod search;

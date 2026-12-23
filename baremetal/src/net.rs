@@ -38,6 +38,8 @@ struct Card {
     /// The firewall's part here (`FrameFilter`): connection requests it
     /// turns down are dropped before TCP/IP sees them.
     filter: FrameFilter,
+    /// Where it is on the PCI bus (`nic::place`).
+    place: alloc::string::String,
 }
 
 struct Rx(Vec<u8>);
@@ -209,12 +211,12 @@ impl Stack {
                 self.set_addresses(Some(address), router);
                 self.use_name_servers();
                 if !renewed {
-                    crate::log!(
-                        "OTW kernel: network address {} (router {:?}, name servers {:?}, domain {:?})",
-                        address,
-                        router,
-                        self.dns_servers,
-                        self.dhcp_domain
+                    crate::nic::note(
+                        alloc::format!(
+                            "network address {} (router {:?}, name servers {:?}, domain {:?})",
+                            address, router, self.dns_servers, self.dhcp_domain
+                        ),
+                        0,
                     );
                 }
             }
@@ -230,7 +232,7 @@ impl Stack {
             self.reported = apic::now_us() / 5_000_000;
             let (received, sent) = self.card.nic.counters();
             let link = if self.card.nic.link_up() { "link up" } else { "no link" };
-            crate::log!("OTW kernel: network: no address yet ({link}, {received} frames received, {sent} sent)");
+            crate::nic::note(alloc::format!("network: no address yet ({link}, {received} frames received, {sent} sent)"), "network: no address yet".len());
         }
         self.take_connections();
         // Closed streams the program let go of.
@@ -356,7 +358,7 @@ impl Stack {
                 // It asks afresh.
                 socket.reset();
                 self.dhcp = Some(self.sockets.add(*socket));
-                crate::log!("OTW kernel: network: asking DHCP for an address");
+                crate::nic::note("network: asking DHCP for an address".into(), 0);
             }
         } else if let Some(handle) = self.dhcp.take() {
             if let Socket::Dhcpv4(socket) = self.sockets.remove(handle) {
@@ -515,12 +517,12 @@ impl Stack {
 
 /// Find the network card and start DHCP; the stack is polled from then on.
 pub fn init(devices: &[crate::pci::Device]) -> bool {
-    let Some(card) = crate::nic::find(devices) else {
+    let Some((card, place)) = crate::nic::find(devices) else {
         return false;
     };
     let mac = card.mac();
     let name = card.name();
-    let mut card = Card { nic: card, filter: FrameFilter::new() };
+    let mut card = Card { nic: card, filter: FrameFilter::new(), place };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
     config.random_seed = apic::now_us() ^ crate::arch::rdtsc();
     let iface = Interface::new(config, &mut card, now());
@@ -533,10 +535,9 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
     dhcp.set_parameter_request_list(netcard::PARAMETER_REQUEST_LIST);
     dhcp.set_receive_packet_buffer(Box::leak(alloc::vec![0u8; 1514].into_boxed_slice()));
     let dns = sockets.add(dns::Socket::new(&[], Vec::new()));
-    crate::log!(
-        "OTW kernel: network card ({}) {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
-        name,
-        mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
+    crate::nic::note(
+        alloc::format!("network card ({}) {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", name, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]),
+        0,
     );
     *STACK.lock() = Some(Stack {
         card,
@@ -598,17 +599,46 @@ fn from_endpoint(endpoint: IpEndpoint) -> SocketAddr {
     }
 }
 
-/// The network card, its hardware address and the address DHCP gave, for
-/// Settings' About page.
+/// The network card for Settings' About page: which card and where
+/// (PCI ids and place, its version), its hardware address, the link, the
+/// address and how it came, the router and the name servers, the frames
+/// both ways, and the network's last lines of the log (#1698: what a
+/// computer without a serial port shows of its network). None: no card
+/// and nothing logged.
 pub fn summary() -> Option<alloc::string::String> {
-    let guard = STACK.lock();
-    let stack = guard.as_ref()?;
-    let m = stack.card.nic.mac();
-    let address = match stack.address {
-        Some(address) => alloc::format!("{address}"),
-        None => alloc::string::String::from("no address yet"),
-    };
-    Some(alloc::format!("{} ({:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}), {address}", stack.card.nic.name(), m[0], m[1], m[2], m[3], m[4], m[5]))
+    use core::fmt::Write;
+    let notes = crate::nic::notes();
+    let mut guard = STACK.lock();
+    let mut text = alloc::string::String::new();
+    match guard.as_mut() {
+        Some(stack) => {
+            let m = stack.card.nic.mac();
+            let detail = stack.card.nic.detail().map(|d| alloc::format!(", {d}")).unwrap_or_default();
+            let _ = writeln!(text, "{} ({}{detail})", stack.card.nic.name(), stack.card.place);
+            let _ = writeln!(text, "MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}, {}", m[0], m[1], m[2], m[3], m[4], m[5], if stack.card.nic.link_up() { "link up" } else { "no link" });
+            let how = if stack.config.dhcp { "from DHCP" } else { "set by hand" };
+            match stack.address {
+                Some(address) => {
+                    let server = stack.dhcp_server.filter(|_| stack.config.dhcp).map(|s| alloc::format!(", server {s}")).unwrap_or_default();
+                    let _ = writeln!(text, "address {address}/{} ({how}{server})", stack.prefix);
+                }
+                None => text.push_str("no address yet\n"),
+            }
+            let servers: Vec<alloc::string::String> = stack.dns_servers.iter().map(|s| alloc::format!("{s}")).collect();
+            let gateway = stack.gateway.map(|g| alloc::format!("{g}")).unwrap_or_else(|| "none".into());
+            let _ = writeln!(text, "router {gateway}, name servers {}", if servers.is_empty() { "none".into() } else { servers.join(", ") });
+            let (received, sent) = stack.card.nic.counters();
+            let _ = write!(text, "frames: {received} received, {sent} sent");
+        }
+        None if notes.is_empty() => return None,
+        None => text.push_str("no network card this kernel drives"),
+    }
+    drop(guard);
+    for note in notes {
+        text.push('\n');
+        text.push_str(&note);
+    }
+    Some(text)
 }
 
 /// Whether there is a network.

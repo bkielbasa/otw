@@ -34,6 +34,10 @@ pub const SEARCH_DEBOUNCE_MS: u32 = 220;
 pub const DETAILS_DEBOUNCE_MS: u32 = 250;
 /// The most results listed.
 pub const MAX_RESULTS: usize = 500;
+/// How long loading the list of apps may go without a sign of progress
+/// before the window says it is still waiting and offers to try again
+/// (#1698: a load that never ended showed only "Starting...").
+pub const STALL_MS: u64 = 20_000;
 
 /// Shown before anything is searched, in this order, when the index has
 /// them.
@@ -333,6 +337,11 @@ pub struct App {
     prefs: Preferences,
     download_dir: PathBuf,
     now_ms: u64,
+    /// Loads of the index on their way (a stalled one is not waited for:
+    /// trying again starts another, and the first answer counts).
+    loads: u32,
+    /// When a load last showed progress (or started).
+    load_seen_ms: u64,
 }
 
 fn position(index: &Index, p: &Package) -> usize {
@@ -363,8 +372,30 @@ impl App {
             prefs,
             download_dir,
             now_ms: 0,
+            loads: 1,
+            load_seen_ms: 0,
         };
         (app, vec![Effect::LoadIndex { refresh: false }])
+    }
+
+    /// How long, in seconds, loading the index has shown no progress, once
+    /// that is [`STALL_MS`] or more; None when it goes on (or is not
+    /// loading).
+    pub fn load_stalled(&self) -> Option<u64> {
+        let loading = matches!(self.index_state, IndexState::Loading(_)) || self.refreshing;
+        let quiet = self.now_ms.saturating_sub(self.load_seen_ms);
+        (loading && self.loads > 0 && quiet >= STALL_MS).then_some(quiet / 1000)
+    }
+
+    /// What a stalled load says (title, explanation).
+    fn stalled_text(seconds: u64) -> (String, String) {
+        (
+            "Still waiting for the list of apps".into(),
+            format!(
+                "The catalogue server has sent nothing for {seconds} s. The network may be slow or \
+                 blocked: keep waiting, or select Try again."
+            ),
+        )
     }
 
     /// Tells the state the time, in milliseconds since some fixed start.
@@ -566,6 +597,7 @@ impl App {
     pub fn on_event(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::IndexProgress(p) => {
+                self.load_seen_ms = self.now_ms;
                 if !self.refreshing {
                     self.index_state = IndexState::Loading(Some(p));
                 } else {
@@ -577,6 +609,7 @@ impl App {
                 Vec::new()
             }
             Event::IndexLoaded(Ok((index, origin))) => {
+                self.loads = self.loads.saturating_sub(1);
                 let refreshed = self.refreshing;
                 self.refreshing = false;
                 self.index_state = IndexState::Ready {
@@ -617,6 +650,12 @@ impl App {
                 effects
             }
             Event::IndexLoaded(Err(e)) => {
+                self.loads = self.loads.saturating_sub(1);
+                if self.loads > 0 {
+                    // A load given up as stalled failed: the one started
+                    // after it still runs.
+                    return Vec::new();
+                }
                 let m = format::friendly_error(&e);
                 if self.refreshing && self.index.is_some() {
                     self.refreshing = false;
@@ -796,10 +835,18 @@ impl App {
             | Action::ConfirmUninstall(_)
             | Action::KeepInstalled(_) => self.installed_action(action),
             Action::RefreshIndex => {
-                if self.refreshing || matches!(self.index_state, IndexState::Loading(_)) {
+                let running = self.refreshing || matches!(self.index_state, IndexState::Loading(_));
+                // A load that stalled may be tried again beside it.
+                if running && self.load_stalled().is_none() {
                     return Vec::new();
                 }
-                if self.index.is_some() {
+                self.loads += 1;
+                self.load_seen_ms = self.now_ms;
+                if running {
+                    if !self.refreshing {
+                        self.index_state = IndexState::Loading(None);
+                    }
+                } else if self.index.is_some() {
                     self.refreshing = true;
                     self.status = Some(StatusLine {
                         kind: Kind::Info,
@@ -977,6 +1024,10 @@ impl App {
             return None;
         }
         Some(match &self.index_state {
+            IndexState::Loading(_) if self.load_stalled().is_some() => {
+                let (title, detail) = Self::stalled_text(self.load_stalled().unwrap_or(0));
+                (title, detail, Some(self.index_progress()))
+            }
             IndexState::Loading(p) => (
                 "Getting the catalogue ready".into(),
                 p.as_ref()
@@ -1098,6 +1149,20 @@ impl App {
     pub fn details_view(&self) -> DetailsView {
         let Some(p) = self.selected_package() else {
             return match &self.index_state {
+                IndexState::Loading(_) if self.load_stalled().is_some() => {
+                    let (title, detail) = Self::stalled_text(self.load_stalled().unwrap_or(0));
+                    DetailsView::Placeholder {
+                        title,
+                        detail,
+                        progress: Some(self.index_progress()),
+                        button: Some(ButtonView {
+                            label: "Try again".into(),
+                            action: Action::RefreshIndex,
+                            style: ButtonStyle::Primary,
+                            enabled: true,
+                        }),
+                    }
+                }
                 IndexState::Loading(_) => DetailsView::Placeholder {
                     title: "Welcome to App Center".into(),
                     detail: "Getting the list of apps. This happens once a day and takes a \
@@ -1840,3 +1905,9 @@ mod tests {
         assert_eq!(group_thousands(1234567), "1,234,567");
     }
 }
+
+/// A load that stalls, and the network failures the window explains
+/// (#1698).
+#[cfg(test)]
+#[path = "app_stall_tests.rs"]
+mod stall_tests;

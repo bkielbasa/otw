@@ -1038,11 +1038,13 @@ impl Canvas<'_, '_> {
         self.tabs(app);
 
         // Refresh.
-        let busy = app.refreshing()
+        // (A load that stalled may be tried again, #1698.)
+        let busy = (app.refreshing()
             || matches!(
                 app.index_state(),
                 app_center::ui::app::IndexState::Loading(_)
-            );
+            ))
+            && app.load_stalled().is_none();
         let b = ButtonView {
             label: if busy { "Updating..." } else { "Refresh" }.into(),
             action: Action::RefreshIndex,

@@ -108,6 +108,8 @@ pub struct RealtekNet {
     tx_clean: usize,
     received: u64,
     sent: u64,
+    /// The chip's version (TxConfig's XID bits).
+    version: u32,
 }
 
 unsafe impl Send for RealtekNet {}
@@ -116,13 +118,17 @@ pub fn probe(device: &pci::Device) -> Option<RealtekNet> {
     let chip = chip(device.vendor, device.device)?;
     let regs = Registers::of(device)?;
     device.enable();
-    let card = RealtekNet::start(chip, regs);
-    crate::log!(
-        "OTW kernel: Realtek network card {:04x} ({:?}, version {:#x}), link {}",
-        device.device,
-        chip,
-        regs.r32(TX_CONFIG) >> 20 & 0x7CF,
-        if regs.r8(PHY_STATUS) & 2 != 0 { "up" } else { "down (yet)" }
+    let mut card = RealtekNet::start(chip, regs);
+    card.version = regs.r32(TX_CONFIG) >> 20 & 0x7CF;
+    crate::nic::note(
+        alloc::format!(
+            "Realtek network card {} ({:?}, version {:#x}), link {}",
+            crate::nic::place(device),
+            chip,
+            card.version,
+            if regs.r8(PHY_STATUS) & 2 != 0 { "up" } else { "down (yet)" }
+        ),
+        0,
     );
     Some(card)
 }
@@ -159,6 +165,7 @@ impl RealtekNet {
             tx_clean: 0,
             received: 0,
             sent: 0,
+            version: 0,
         };
         for i in 0..RING {
             let address = card.receive.address(i);
@@ -257,5 +264,9 @@ impl Nic for RealtekNet {
 
     fn counters(&self) -> (u64, u64) {
         (self.received, self.sent)
+    }
+
+    fn detail(&self) -> Option<alloc::string::String> {
+        Some(alloc::format!("{:?}, chip version {:#x}", self.chip, self.version))
     }
 }

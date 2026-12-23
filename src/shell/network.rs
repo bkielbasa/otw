@@ -22,7 +22,7 @@ use super::{fit, Edit, Key, Mods};
 use crate::platform::netcard::{CardConfig, CardStatus};
 use crate::win32::gfx::Rect;
 use crate::win32::netcfg::doh::{CardSetting, Mode as DohMode};
-use crate::win32::netcfg::{self, proxy::ProxySettings, Settings};
+use crate::win32::netcfg::{self, ncsi::Connectivity, proxy::ProxySettings, Settings};
 use crate::win32::theme;
 use crate::win32::user::Painter;
 
@@ -146,6 +146,9 @@ pub struct Page {
     pub doh_servers: Vec<Ipv4Addr>,
     pub doh: [DohMode; 2],
     pub doh_listed: [Option<String>; 2],
+    /// What the internet check (`netcfg::ncsi`) last found (#1698: the
+    /// taskbar said "connected" while nothing past the router answered).
+    pub internet: Connectivity,
 }
 
 fn field_index(field: Field) -> usize {
@@ -186,7 +189,15 @@ impl Page {
             doh_servers: Vec::new(),
             doh: [DohMode::Off; 2],
             doh_listed: [None, None],
+            internet: Connectivity::Unknown,
         }
+    }
+
+    /// The internet check's answer now; whether it changed.
+    pub fn set_internet(&mut self, internet: Connectivity) -> bool {
+        let changed = internet != self.internet;
+        self.internet = internet;
+        changed
     }
 
     /// The DNS tab as the card has it: each name server, its own setting
@@ -685,6 +696,7 @@ impl Page {
             line(p, "DHCP server", &server.to_string());
         }
         line(p, "Frames", &format!("{} received, {} sent", card.received, card.sent));
+        line(p, "Internet", &internet_text(&self.internet));
         line(p, "Computer name", &self.computer);
         if !self.settings.suffix.is_empty() {
             line(p, "DNS suffix", &self.settings.suffix);
@@ -762,6 +774,18 @@ use super::launch::LaunchRequest;
 use super::{settings::Section, Pending, Shell};
 use crate::win32::security::Token;
 
+/// What the Status tab says of the internet check: whether names are
+/// answered and the check's web page is reached past the router.
+pub fn internet_text(internet: &Connectivity) -> String {
+    match internet {
+        Connectivity::Unknown => "Not checked yet".into(),
+        Connectivity::Checking => "Checking…".into(),
+        Connectivity::Internet => "Reached (names answered, the check's web page loaded)".into(),
+        Connectivity::SignIn { .. } => "Not reached: the network needs you to sign in".into(),
+        other => format!("Not reached: {}", other.advice().unwrap_or_default()),
+    }
+}
+
 /// Whether the computer is on a network now: a card with a link and an
 /// address (for the taskbar's icon). None: no card at all.
 pub fn connected(cards: &[CardStatus]) -> Option<bool> {
@@ -824,6 +848,7 @@ impl Shell {
         page.hosts = hosts;
         page.cached = cached;
         page.show_doh(doh);
+        page.set_internet(netcfg::ncsi::current());
     }
 
     pub(super) fn network_page(&mut self) -> Option<&mut Page> {
@@ -916,8 +941,8 @@ impl Shell {
         if self.settings.as_ref().is_none_or(|w| w.section != Section::Network) {
             return false;
         }
-        let (cards, cached) = (netcfg::cards(), netcfg::resolver::cached());
-        self.network_page().is_some_and(|page| page.refresh(cards, cached))
+        let (cards, cached, internet) = (netcfg::cards(), netcfg::resolver::cached(), netcfg::ncsi::current());
+        self.network_page().is_some_and(|page| page.refresh(cards, cached) | page.set_internet(internet))
     }
 }
 
@@ -964,6 +989,29 @@ mod tests {
         for ch in text.chars() {
             page.key(Key::Char(ch), Mods::default());
         }
+    }
+
+    #[test]
+    fn the_status_tab_says_whether_the_internet_check_got_past_the_router() {
+        use crate::win32::netcfg::ncsi::Limit;
+        let mut page = page(true);
+        assert_eq!(page.internet, Connectivity::Unknown);
+        assert_eq!(internet_text(&page.internet), "Not checked yet");
+        assert!(page.set_internet(Connectivity::Checking));
+        assert!(!page.set_internet(Connectivity::Checking), "the same answer changes nothing");
+        assert!(internet_text(&Connectivity::Internet).starts_with("Reached"));
+        // A lease and frames both ways, but no name answered: said so
+        // (the taskbar's "connected" is only a link and an address).
+        let no_names = internet_text(&Connectivity::Local(Limit::NoNames));
+        assert!(no_names.starts_with("Not reached") && no_names.contains("name servers"), "{no_names}");
+        assert!(internet_text(&Connectivity::Local(Limit::NoWayOut)).contains("past the router"));
+        assert!(internet_text(&Connectivity::SignIn { url: "http://portal".into() }).contains("sign in"));
+        // Painted with the card's other facts.
+        page.set_internet(Connectivity::Local(Limit::NoNames));
+        let mut surface = crate::win32::gfx::Surface::new(840, 560, 24);
+        let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+        page.paint(&mut p);
     }
 
     #[test]
