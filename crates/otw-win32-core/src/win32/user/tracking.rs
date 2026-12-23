@@ -295,7 +295,9 @@ pub(super) fn keyboard_move_size(
         (hit, crate::win32::cursor::resized_held(start, hit, dx, dy, min, max))
     };
     let mut cancelled = false;
-    while let Some(event) = next_raw_input(ctx, memory) {
+    // (The thread's posted messages and timers are handed out meanwhile,
+    // MSGF_SIZE for a move too, #1664, run 51338294033.)
+    while let Some(event) = next_raw_input_handing(ctx, memory, crate::win32::inputhook::MSGF_SIZE) {
         // The message filter hooks first (MSGF_SIZE, #802).
         if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
             continue;
@@ -429,7 +431,10 @@ pub(crate) fn move_size_loop(
     let mut last = (sx, sy);
     let mut cancelled = false;
     // (The move that made the press a drag first, past the hooks already.)
-    while let Some((event, fresh)) = pending.take().map(|e| (e, false)).or_else(|| next_raw_input_held(ctx, memory).map(|e| (e, true))) {
+    // (The thread's posted messages and timers are handed out meanwhile:
+    // MSGF_MOVE for a move, MSGF_SIZE for a size, #1664, run 51338294033.)
+    let code = if moving { crate::win32::inputhook::MSGF_MOVE } else { crate::win32::inputhook::MSGF_SIZE };
+    while let Some((event, fresh)) = pending.take().map(|e| (e, false)).or_else(|| next_raw_input_held_handing(ctx, memory, code).map(|e| (e, true))) {
         if fresh && crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
             continue;
         }
@@ -586,6 +591,11 @@ pub(super) fn scroll_track(
                     delay = 50;
                     flush_paints(ctx, memory);
                 }
+                // (The thread's posted messages and timers are handed
+                // out meanwhile, MSGF_SCROLLBAR, #1664, run 51337067752.)
+                if hand_out_posted(ctx, memory, crate::win32::inputhook::MSGF_SCROLLBAR).is_some() {
+                    continue;
+                }
                 crate::win32::llhook::release(ctx, memory);
                 let event = take_input(ctx);
                 // The message filter's: gone.
@@ -605,6 +615,9 @@ pub(super) fn scroll_track(
                     None => {
                         if memory.stopping() {
                             return;
+                        }
+                        if hand_out_generated(ctx, memory, crate::win32::inputhook::MSGF_SCROLLBAR).is_some() {
+                            continue;
                         }
                         flush_paints(ctx, memory);
                         // (What another process asked of this one, #1533.)

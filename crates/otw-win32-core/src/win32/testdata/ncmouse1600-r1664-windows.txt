@@ -1,0 +1,481 @@
+SM_CXDOUBLECLK 4 GetDoubleClickTime 500
+filter hook 1
+step 1664: popup, posted before TrackPopupMenu
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0
+  filter 2 win WM_APP+1 1
+  msg 1 win WM_APP+1 1
+  filter 2 0 WM_APP+3 3
+  filter 2 w2 WM_APP+5 5
+  msg 1 w2 WM_APP+5 5
+  filter 2 win WM_APP+2 2
+  msg 1 win WM_APP+2 2
+  filter 2 popup WM_PAINT
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_KEYDOWN 1b
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1
+  TrackPopupMenu returned 1 quit 0 0
+  msg 0 win WM_KEYUP 1b
+step 1664: popup, posted meanwhile
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0
+  filter 2 popup WM_PAINT
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_APP+1 1
+  msg 1 win WM_APP+1 1
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 0 WM_APP+3 3
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 w2 WM_APP+5 5
+  msg 1 w2 WM_APP+5 5
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_APP+2 2
+  msg 1 win WM_APP+2 2
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_KEYDOWN 1b
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1
+  TrackPopupMenu returned 1 quit 0 0
+  msg 0 win WM_KEYUP 1b
+step 1664: popup, timers
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0
+  filter 2 popup WM_PAINT
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_TIMER 680
+  msg 1 win WM_TIMER 680
+  filter 2 w2 WM_TIMER 681
+  msg 1 w2 WM_TIMER 681
+  filter 2 0 WM_TIMER 7fdc
+  timerproc 1 0
+  filter 2 win WM_KEYDOWN 1b
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1
+  TrackPopupMenu returned 1 quit 0 0
+  msg 0 win WM_KEYUP 1b
+step 1664: popup, sent from another thread
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0
+  filter 2 popup WM_PAINT
+  msg 1 win WM_ENTERIDLE 2 popup
+  msg 1 win WM_APP+4 4
+  helper sent returned 44
+  filter 2 win WM_KEYDOWN 1b
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1
+  TrackPopupMenu returned 1 quit 0 0
+  msg 0 win WM_KEYUP 1b
+step 1664: popup, windows invalidated
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0
+  filter 2 popup WM_PAINT
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 w2 WM_PAINT
+  msg 1 w2 WM_PAINT
+  filter 2 win WM_PAINT
+  msg 1 win WM_PAINT
+  filter 2 win WM_KEYDOWN 1b
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1
+  TrackPopupMenu returned 1 quit 0 0
+  msg 0 win WM_KEYUP 1b
+step 1664: popup, WM_KEYDOWN Down then Escape posted
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0
+  filter 2 popup WM_PAINT
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_KEYDOWN 28
+  filter 2 win WM_MENUSELECT c9 80 ctx
+  msg 1 win WM_MENUSELECT c9 80 ctx
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_KEYDOWN 1b
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1
+  TrackPopupMenu returned 1 quit 0 0
+  msg 0 win WM_KEYDOWN 1b
+  msg 0 win WM_CHAR 1b
+  msg 0 win WM_KEYUP 1b
+step 1664: popup, WM_QUIT posted
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0
+  filter 2 popup WM_PAINT
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 0 WM_QUIT 7
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_KEYDOWN 1b
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_MENUSELECT 0 ffff 0
+  msg 1 win WM_EXITMENULOOP 1
+  TrackPopupMenu returned 1 quit 0 0
+  msg 0 win WM_KEYUP 1b
+step 1664: bar, F10, posted and timers
+  rect 100,100,500,400
+  msg 0 win WM_SYSKEYDOWN 79
+  msg 0 win WM_SYSKEYUP 79
+  msg 1 win WM_SYSCOMMAND f100
+  msg 2 win WM_ENTERMENULOOP 0
+  msg 2 win WM_INITMENU bar
+  filter 2 win WM_MENUSELECT 0 90 bar
+  msg 2 win WM_MENUSELECT 0 90 bar
+  msg 2 win WM_ENTERIDLE 2 0
+  filter 2 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  msg 2 win WM_ENTERIDLE 2 0
+  filter 2 0 WM_APP+3 3
+  msg 2 win WM_ENTERIDLE 2 0
+  filter 2 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  msg 2 win WM_ENTERIDLE 2 0
+  filter 2 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  msg 2 win WM_ENTERIDLE 2 0
+  filter 2 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  filter 2 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 2 0 WM_TIMER 7fdb
+  timerproc 2 0
+  filter 2 win WM_KEYDOWN 1b
+  msg 2 win WM_CAPTURECHANGED 0
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_EXITMENULOOP 0
+  msg 0 win WM_KEYUP 1b
+  msg 0 win WM_KEYDOWN 1b
+  msg 0 win WM_CHAR 1b
+  msg 0 win WM_KEYUP 1b
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1664: bar, File clicked, posted and timers
+  rect 100,100,500,400
+  msg 0 win WM_NCLBUTTONDOWN 5
+  msg 1 win WM_SYSCOMMAND f090
+  msg 2 win WM_ENTERMENULOOP 0
+  msg 2 win WM_INITMENU bar
+  filter 2 win WM_MENUSELECT 0 8090 bar
+  msg 2 win WM_MENUSELECT 0 8090 bar
+  msg 2 win WM_INITMENUPOPUP file 0
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_LBUTTONUP 0
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 0 WM_APP+3 3
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  filter 2 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 2 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 0 WM_TIMER 7fd8
+  timerproc 2 0
+  filter 2 win WM_KEYDOWN 1b
+  msg 2 win WM_UNINITMENUPOPUP file
+  filter 2 win WM_MENUSELECT 0 90 bar
+  msg 2 win WM_MENUSELECT 0 90 bar
+  filter 2 win WM_KEYUP 1b
+  msg 2 win WM_ENTERIDLE 2 0
+  filter 2 win WM_KEYDOWN 1b
+  msg 2 win WM_CAPTURECHANGED 0
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_EXITMENULOOP 0
+  msg 0 win WM_KEYUP 1b
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1664: system menu, Alt+Space, posted and timers
+  rect 100,100,500,400
+  msg 0 win WM_SYSKEYDOWN 12
+  msg 0 win WM_SYSKEYDOWN 20
+  msg 0 win WM_SYSCHAR 20
+  msg 1 win WM_SYSCOMMAND f100
+  msg 2 win WM_ENTERMENULOOP 0
+  msg 2 win WM_INITMENU bar
+  filter 2 win WM_MENUSELECT 0 2090 other
+  msg 2 win WM_MENUSELECT 0 2090 other
+  msg 2 win WM_INITMENUPOPUP sys 1
+  filter 2 win WM_MENUSELECT f120 2083 sys
+  msg 2 win WM_MENUSELECT f120 2083 sys
+  filter 2 win WM_SYSKEYUP 20
+  filter 2 win WM_KEYUP 12
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 0 WM_APP+3 3
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  msg 2 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  filter 2 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 2 0 WM_TIMER 7fd7
+  timerproc 2 0
+  filter 2 win WM_KEYDOWN 1b
+  msg 2 win WM_UNINITMENUPOPUP sys
+  filter 2 win WM_MENUSELECT 0 2090 other
+  msg 2 win WM_MENUSELECT 0 2090 other
+  filter 2 win WM_KEYUP 1b
+  msg 2 win WM_ENTERIDLE 2 0
+  filter 2 win WM_KEYDOWN 1b
+  msg 2 win WM_CAPTURECHANGED 0
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_EXITMENULOOP 0
+  msg 0 win WM_KEYUP 1b
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1664: SC_MOVE sent (keyboard move), posted and timers
+  rect 100,100,500,400
+  msg 1 win WM_SYSCOMMAND f010
+  msg 2 win WM_ENTERSIZEMOVE
+  filter 4 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  filter 4 0 WM_APP+3 3
+  filter 4 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  filter 4 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  filter 4 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  filter 4 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 4 0 WM_TIMER 7fd6
+  timerproc 2 0
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_EXITSIZEMOVE
+  SendMessage returned 0
+  msg 0 win WM_KEYUP 1b
+step 1664: caption dragged, posted and timers
+  rect 100,100,500,400
+  msg 0 win WM_NCLBUTTONDOWN 2
+  msg 1 win WM_SYSCOMMAND f010
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_ENTERSIZEMOVE
+  filter 3 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  filter 3 0 WM_APP+3 3
+  filter 3 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  filter 3 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  filter 3 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  filter 3 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 3 0 WM_TIMER 7fd5
+  timerproc 2 0
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_EXITSIZEMOVE
+  after: 120,100,520,400 zoomed 0 iconic 0
+step 1664: scroll bar arrow held, posted and timers
+  rect 100,100,500,400
+  msg 0 w2 WM_NCLBUTTONDOWN 7
+  msg 1 w2 WM_SYSCOMMAND f080
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_APP+1 1
+  msg 2 w2 WM_APP+1 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 0 WM_APP+3 3
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_APP+2 2
+  msg 2 w2 WM_APP+2 2
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER 680
+  msg 2 w2 WM_TIMER 680
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 0 WM_TIMER 7fd4
+  timerproc 2 0
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_TIMER fffe
+  msg 2 w2 WM_VSCROLL 1
+  filter 5 w2 WM_LBUTTONUP 0
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_VSCROLL 8
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1664: DragDetect, posted and timers
+  rect 100,100,500,400
+  msg 0 win WM_LBUTTONDOWN 1
+  msg 1 win WM_CAPTURECHANGED 0
+  dragdetect 0 returned 1
+  msg 0 win WM_APP+1 1
+  thread 0 WM_APP+3 3
+  msg 0 w2 WM_APP+5 5
+  msg 0 win WM_APP+2 2
+  msg 0 win WM_TIMER 680
+  msg 0 w2 WM_TIMER 681
+  thread 0 WM_TIMER 7fd3
+  timerproc 0 0
+  msg 0 win WM_LBUTTONUP 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1664: right edge dragged, posted and timers
+  rect 100,100,500,400
+  msg 0 win WM_NCLBUTTONDOWN b
+  msg 1 win WM_SYSCOMMAND f000
+  msg 2 win WM_ENTERSIZEMOVE
+  filter 4 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  filter 4 0 WM_APP+3 3
+  filter 4 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  filter 4 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  filter 4 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  filter 4 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 4 0 WM_TIMER 7fd2
+  timerproc 2 0
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_EXITSIZEMOVE
+  msg 0 win WM_PAINT
+  after: 100,100,520,400 zoomed 0 iconic 0
+step 1664: SC_SIZE sent (keyboard size), posted and timers
+  rect 100,100,500,400
+  msg 1 win WM_SYSCOMMAND f000
+  msg 2 win WM_ENTERSIZEMOVE
+  filter 4 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  filter 4 0 WM_APP+3 3
+  filter 4 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  filter 4 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  filter 4 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  filter 4 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 4 0 WM_TIMER 7fd1
+  timerproc 2 0
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_EXITSIZEMOVE
+  SendMessage returned 0
+  msg 0 win WM_KEYUP 1b
+step 1664: popup, the hook takes posted messages, timers, WM_MENUSELECT, Down; Up typed
+  rect 100,100,500,400
+  msg 1 win WM_ENTERMENULOOP 1
+  msg 1 win WM_INITMENU ctx
+  msg 1 win WM_INITMENUPOPUP ctx 0
+  filter 2 popup WM_PAINT
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_APP+1 1
+  filter took it
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 0 WM_APP+3 3
+  filter took it
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 w2 WM_APP+5 5
+  filter took it
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_TIMER 680
+  filter took it
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_APP+2 2
+  filter took it
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 w2 WM_TIMER 681
+  filter took it
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 0 WM_TIMER 7fd0
+  filter took it
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_KEYDOWN 28
+  filter took it
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_KEYDOWN 26
+  filter 2 win WM_MENUSELECT 1 90 ctx
+  filter took it
+  filter 2 win WM_KEYUP 26
+  msg 1 win WM_ENTERIDLE 2 popup
+  filter 2 win WM_KEYDOWN 1b
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_UNINITMENUPOPUP ctx
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  filter took it
+  msg 1 win WM_EXITMENULOOP 1
+  TrackPopupMenu returned 1 quit 0 0
+  msg 0 win WM_KEYUP 1b
+done
+exit=0

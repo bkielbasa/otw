@@ -75,6 +75,18 @@ pub fn next_raw_input_held(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Op
     next_raw_input_until(ctx, memory, left_button_up)
 }
 
+/// [`next_raw_input`] for a modal loop that hands out its thread's other
+/// messages meanwhile (`code`: its MSGF_*; [`hand_out_posted`]).
+pub fn next_raw_input_handing(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> Option<RawInput> {
+    next_raw_input_handing_out(ctx, memory, |_| false, None, Some(code))
+}
+
+/// [`next_raw_input_held`], handing out the thread's other messages
+/// meanwhile (a window moved or sized by the mouse, a scroll bar held).
+pub fn next_raw_input_held_handing(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> Option<RawInput> {
+    next_raw_input_handing_out(ctx, memory, left_button_up, None, Some(code))
+}
+
 pub(super) fn left_button_up(gui: &GuiState) -> bool {
     gui.keys[0x01] & 0x80 == 0
 }
@@ -220,63 +232,196 @@ fn next_raw_input_by(
     stop: fn(&GuiState) -> bool,
     until_us: Option<u64>,
 ) -> Option<RawInput> {
+    next_raw_input_handing_out(ctx, memory, stop, until_us, None)
+}
+
+/// [`next_raw_input_by`], handing out the thread's other messages
+/// meanwhile when `code` (the loop's MSGF_*) is given: sent and posted
+/// ones before the input, paints and timers when there is none
+/// ([`hand_out_posted`], [`hand_out_generated`]).
+fn next_raw_input_handing_out(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    stop: fn(&GuiState) -> bool,
+    until_us: Option<u64>,
+    code: Option<u32>,
+) -> Option<RawInput> {
     loop {
         if memory.stopping() || stop(&ctx.shared.borrow().gui) {
             return None;
         }
-        // (Once the low-level hooks let it go, #801, #803.)
-        crate::win32::llhook::release(ctx, memory);
-        let event = take_input(ctx);
-        if let Some(event) = event {
-            let mut shared = ctx.shared.borrow_mut();
-            match event {
-                RawInput::Move { x, y } => shared.gui.cursor = (x, y),
-                RawInput::Button { x, y, button, down } => {
-                    shared.gui.cursor = (x, y);
-                    let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
-                    crate::win32::keystate::at_once(&mut shared.gui, vk, down);
-                }
-                // Taken by the modal loop, never a message: both states
-                // follow at once.
-                RawInput::Key { vk, down, .. } => crate::win32::keystate::at_once(&mut shared.gui, vk, down),
-                RawInput::Wheel { x, y, .. } => shared.gui.cursor = (x, y),
-                // A switch during the loop: the program has it at once.
-                RawInput::Layout { hkl, .. } => {
-                    shared.gui.keyboard_layout = hkl;
-                    shared.gui.shown.set_layout(hkl);
-                }
-            }
+        if code.is_some_and(|code| hand_out_posted(ctx, memory, code).is_some()) {
+            continue;
+        }
+        if let Some(event) = take_raw(ctx, memory) {
             return Some(event);
+        }
+        if code.is_some_and(|code| hand_out_generated(ctx, memory, code).is_some()) {
+            continue;
         }
         // Keep painting while the modal loop runs.
         flush_paints(ctx, memory);
-        if !memory.has_host() {
-            if feed_script(ctx) {
-                continue;
-            }
-            // Input held for a low-level hook of another thread (#803).
-            if !ctx.shared.borrow().gui.held.is_empty() {
-                crate::win32::user::deliver_sent(ctx, memory);
-                crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(1)));
-                continue;
-            }
+        if !wait_raw(ctx, memory, until_us) {
             return None;
         }
-        // A modal loop (a menu, a window being moved) waits for input as
-        // GetMessage does: the thread answers, it is not "Not
-        // responding" (an icon's menu left open, #556).
-        crate::win32::procs::waits(ctx, memory.current_thread());
-        if until_us.is_some_and(|until| crate::win32::clock::uptime_us() >= until) {
-            return None;
-        }
-        // What another process asked of this one while a menu, a drag or
-        // a window being moved waits for input (#1533): served, it looks
-        // for input again.
-        if crate::win32::remote::serve(ctx, memory) {
-            continue;
-        }
-        memory.pump(true);
     }
+}
+
+/// The next raw input event, if one is there now: the pointer and the
+/// keys' states follow it at once (a modal loop takes it, it is never a
+/// message).
+pub fn take_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<RawInput> {
+    // (Once the low-level hooks let it go, #801, #803.)
+    crate::win32::llhook::release(ctx, memory);
+    let event = take_input(ctx)?;
+    let mut shared = ctx.shared.borrow_mut();
+    match event {
+        RawInput::Move { x, y } => shared.gui.cursor = (x, y),
+        RawInput::Button { x, y, button, down } => {
+            shared.gui.cursor = (x, y);
+            let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
+            crate::win32::keystate::at_once(&mut shared.gui, vk, down);
+        }
+        // Taken by the modal loop, never a message: both states
+        // follow at once.
+        RawInput::Key { vk, down, .. } => crate::win32::keystate::at_once(&mut shared.gui, vk, down),
+        RawInput::Wheel { x, y, .. } => shared.gui.cursor = (x, y),
+        // A switch during the loop: the program has it at once.
+        RawInput::Layout { hkl, .. } => {
+            shared.gui.keyboard_layout = hkl;
+            shared.gui.shown.set_layout(hkl);
+        }
+    }
+    Some(event)
+}
+
+/// A modal loop with nothing to do waits a moment for input (or, with
+/// no host, takes the next scripted step). False when it is to stop:
+/// the script ran out with no host, or `until_us` came.
+pub fn wait_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, until_us: Option<u64>) -> bool {
+    if !memory.has_host() {
+        if feed_script(ctx) {
+            return true;
+        }
+        // Input held for a low-level hook of another thread (#803).
+        if !ctx.shared.borrow().gui.held.is_empty() {
+            crate::win32::user::deliver_sent(ctx, memory);
+            crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(1)));
+            return true;
+        }
+        return false;
+    }
+    // A modal loop (a menu, a window being moved) waits for input as
+    // GetMessage does: the thread answers, it is not "Not
+    // responding" (an icon's menu left open, #556).
+    crate::win32::procs::waits(ctx, memory.current_thread());
+    if until_us.is_some_and(|until| crate::win32::clock::uptime_us() >= until) {
+        return false;
+    }
+    // What another process asked of this one while a menu, a drag or
+    // a window being moved waits for input (#1533): served, it looks
+    // for input again.
+    if crate::win32::remote::serve(ctx, memory) {
+        return true;
+    }
+    memory.pump(true);
+    true
+}
+
+/// What [`hand_out_posted`] or [`hand_out_generated`] handed out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandedOut {
+    /// A message another thread sent (or a SendMessageCallback's answer).
+    Sent,
+    /// A message posted to one of the thread's windows or to the thread,
+    /// dispatched.
+    Posted,
+    /// A WM_PAINT or a WM_TIMER, dispatched.
+    Generated,
+    /// A message a message filter hook took (answered nonzero): not
+    /// dispatched.
+    Filtered,
+}
+
+/// Whether a posted message is input a modal loop would take as its own
+/// (a key or a mouse message): left in the queue by [`hand_out_posted`].
+pub fn input_message(message: u32) -> bool {
+    (WM_KEYDOWN..=0x0109).contains(&message) || (WM_MOUSEMOVE..=0x020E).contains(&message)
+}
+
+/// A modal loop of the system's (`code`: its MSGF_*) hands out its
+/// thread's messages while it is up, as on Windows (#1664, ncmouse1600.c
+/// round r1664, run 51337067752: the menu loop, a move loop by keys or
+/// by the caption, a scroll bar's): what other threads sent is carried
+/// out; then the first message posted to the thread or to one of its
+/// windows (keys and mouse messages aside) goes to the thread's message
+/// filter hooks with `code` and, unless one took it, to its window. A
+/// message posted to the thread itself goes nowhere after the hooks
+/// (WM_QUIT too: the menu loop does not end, nor is it posted again).
+pub fn hand_out_posted(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> Option<HandedOut> {
+    let thread = memory.current_thread();
+    if deliver_sent(ctx, memory) | send_callbacks(ctx, memory) {
+        return Some(HandedOut::Sent);
+    }
+    let message = {
+        let mut shared = ctx.shared.borrow_mut();
+        let gui = &mut shared.gui;
+        // (A thread's own before its windows': OTW keeps them apart and
+        // does not know which came first, #1687.)
+        if let Some(position) = gui.thread_posted.iter().position(|(t, _)| *t == thread) {
+            gui.thread_posted.remove(position).map(|(_, m)| m)
+        } else {
+            let position = gui.posted.iter().position(|m| m.hwnd != 0 && owned_by(gui, m.hwnd, thread) && !input_message(m.message));
+            position.and_then(|p| gui.posted.remove(p))
+        }
+    }?;
+    if crate::win32::inputhook::filter_message(ctx, memory, code, message) {
+        return Some(HandedOut::Filtered);
+    }
+    if message.hwnd != 0 {
+        dispatch_message(ctx, memory, message);
+    }
+    Some(HandedOut::Posted)
+}
+
+/// A modal loop's thread with no input waiting: a window of it to paint
+/// or a timer of it due is handed out (the message filter hooks with
+/// `code` first, as [`hand_out_posted`]): Generated, or Filtered when a
+/// hook took it; None with neither. A timer with a TIMERPROC calls it.
+pub fn hand_out_generated(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> Option<HandedOut> {
+    let thread = memory.current_thread();
+    let paint = next_paint(&mut ctx.shared.borrow_mut(), 0, thread);
+    let message = match paint {
+        Some(hwnd) => GuestMessage { hwnd, message: WM_PAINT, wparam: 0, lparam: 0 },
+        None => {
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            let index = shared.gui.timers.iter().position(|t| t.due <= now && timer_for(&shared.gui, t, thread))?;
+            let timer = shared.gui.timers[index];
+            shared.gui.timers[index].due = now + timer.interval.max(10) as u64;
+            drop(shared);
+            // (A 64-bit program's id whole, #307.)
+            crate::win32::x64::in_flight(ctx, timer.hwnd, WM_TIMER, timer.id, u64::from(timer.proc_va));
+            GuestMessage { hwnd: timer.hwnd, message: WM_TIMER, wparam: timer.id as u32, lparam: timer.proc_va }
+        }
+    };
+    if crate::win32::inputhook::filter_message(ctx, memory, code, message) {
+        return Some(HandedOut::Filtered);
+    }
+    dispatch_message(ctx, memory, message);
+    Some(HandedOut::Generated)
+}
+
+/// A key message posted to one of `thread`'s windows (WM_KEYDOWN,
+/// WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP), taken from the queue: the
+/// menu loop takes it as its input (#1664, run 51337067752: WM_KEYDOWN
+/// VK_DOWN posted to the owner selects the popup's first item, VK_ESCAPE
+/// closes it).
+pub fn take_posted_key(ctx: &ApiContext, thread: u32) -> Option<GuestMessage> {
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    let position = gui.posted.iter().position(|m| m.hwnd != 0 && owned_by(gui, m.hwnd, thread) && (WM_KEYDOWN..=WM_SYSKEYUP).contains(&m.message) && m.message != WM_CHAR && m.message != 0x0103)?;
+    gui.posted.remove(position)
 }
 
 /// The scripted input (`OTW_INPUT`), read on first use.

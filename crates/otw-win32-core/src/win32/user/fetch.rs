@@ -100,7 +100,7 @@ pub fn next_timer_due_for(gui: &GuiState, thread: u32, filter: MessageFilter) ->
     gui.timers.iter().filter(|t| timer_for(gui, t, thread) && filter.takes_timer(t)).map(|t| t.due).chain(hover_for_filter(gui, thread, filter)).min()
 }
 
-fn timer_for(gui: &GuiState, timer: &GuestTimer, thread: u32) -> bool {
+pub(super) fn timer_for(gui: &GuiState, timer: &GuestTimer, thread: u32) -> bool {
     (timer.thread == 0 || timer.thread == thread) && owned_by(gui, timer.hwnd, thread)
 }
 

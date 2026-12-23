@@ -35,6 +35,11 @@ pub const HCBT_KEYSKIPPED: u32 = 7;
 
 pub const MSGF_DIALOGBOX: u32 = 0;
 pub const MSGF_MENU: u32 = 2;
+/// A window moved by the mouse (its caption dragged) hands out its
+/// thread's posted messages and timers with MSGF_MOVE, one sized by the
+/// mouse or moved or sized by the keys with MSGF_SIZE (#1664, run
+/// 51338294033).
+pub const MSGF_MOVE: u32 = 3;
 /// Wine's (and Windows') move/size loop gives MSGF_SIZE for both.
 pub const MSGF_SIZE: u32 = 4;
 pub const MSGF_SCROLLBAR: u32 = 5;
@@ -193,6 +198,11 @@ pub fn raw_message(gui: &GuiState, hwnd: u32, event: &RawInput) -> Option<GuestM
     Some(match *event {
         RawInput::Move { x, y } => GuestMessage { hwnd, message: user::WM_MOUSEMOVE, wparam: flags, lparam: client(x, y) },
         RawInput::Button { x, y, button, down } => {
+            // (The button's own bit as it is after the event: a release's
+            // wParam has it clear, as on Windows, #1664, run 51338294033:
+            // a scroll bar's WM_LBUTTONUP 0.)
+            let bit = [0x01u32, 0x02, 0x10][button.min(2) as usize];
+            let flags = if down { flags | bit } else { flags & !bit };
             let message = match (button, down) {
                 (0, true) => 0x0201,
                 (0, false) => 0x0202,

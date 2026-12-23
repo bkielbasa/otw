@@ -398,24 +398,10 @@ fn menu_select(
             };
             let system = if tracker.sys_menu != 0 && menu == tracker.sys_menu { MF_SYSMENU } else { 0 };
             let flags = (item.flags & 0xFFFF) | MF_HILITE | system | mouse_select(tracker);
-            send(
-                ctx,
-                memory,
-                tracker.owner,
-                WM_MENUSELECT,
-                make_long(id as i32, flags as i32),
-                menu,
-            );
+            select_sent(ctx, memory, tracker.owner, make_long(id as i32, flags as i32), menu);
         }
         _ => {
-            send(
-                ctx,
-                memory,
-                tracker.owner,
-                WM_MENUSELECT,
-                make_long(0, 0),
-                menu,
-            );
+            select_sent(ctx, memory, tracker.owner, make_long(0, 0), menu);
         }
     }
 }
@@ -689,7 +675,7 @@ fn select_bar_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut
         // (The place's own menu, not the system menu, #1640.)
         let place = sys_place(ctx, tracker.bar_hwnd, tracker.sys_menu, true);
         if tracker.notify {
-            send(ctx, memory, tracker.owner, WM_MENUSELECT, make_long(0, (MF_SYSMENU | MF_POPUP | MF_HILITE | mouse_select(tracker)) as i32), place);
+            select_sent(ctx, memory, tracker.owner, make_long(0, (MF_SYSMENU | MF_POPUP | MF_HILITE | mouse_select(tracker)) as i32), place);
         }
     } else {
         menu_select(ctx, memory, tracker, tracker.bar_menu, index);
@@ -1017,22 +1003,12 @@ fn run_loop(
         shared.gui.menu_tracking = true;
         shared.gui.menu_end = false;
     }
-    // WM_ENTERIDLE(MSGF_MENU, the popup): the menu is up and waits for
-    // input. A program finds the popup window by it (the MIRROR guest,
-    // #821).
-    enter_idle(ctx, memory, tracker);
-    let result = if ended(ctx) || !user::interactive(ctx, memory) {
-        // (EndMenu at the first WM_ENTERIDLE: the loop's end as any
-        // other, #1639, run 51320944469.)
-        loop_end(ctx, memory, tracker);
-        (0, false)
-    } else {
-        // Meanwhile the desktop gives this program every click (`published`).
-        ctx.shared.borrow().gui.shown.set_in_menu(true);
-        let result = menu_loop(ctx, memory, tracker, button_down);
-        ctx.shared.borrow().gui.shown.set_in_menu(false);
-        result
-    };
+    // (A program its parent lent the script to takes it up here, #142.)
+    let _ = user::interactive(ctx, memory);
+    // Meanwhile the desktop gives this program every click (`published`).
+    ctx.shared.borrow().gui.shown.set_in_menu(true);
+    let result = menu_loop(ctx, memory, tracker, button_down);
+    ctx.shared.borrow().gui.shown.set_in_menu(false);
     // (Its owner destroyed meanwhile: nothing chosen, #1651.)
     let result = if closed(ctx) { (0, false) } else { result };
     let mut shared = ctx.shared.borrow_mut();
@@ -1044,12 +1020,14 @@ fn run_loop(
 }
 
 /// WM_ENTERIDLE(MSGF_MENU) to the menu's owner, with the last popup's
-/// window (the owner's own with none open): the menu loop has nothing
-/// to do. Windows sends it each time its loop goes idle, so after each
-/// input event it took with no more waiting (#844: 13 times for six
-/// keys pressed and let go, run 50324295889).
+/// window (0 with none open): the menu loop has nothing to do. Windows
+/// sends it each time its loop goes idle after taking something, so
+/// after each input event it took with no more waiting (#844: 13 times
+/// for six keys pressed and let go, run 50324295889; `next_event`).
 fn enter_idle(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &Tracker) {
-    let window = tracker.stack.last().map_or(tracker.owner, |popup| popup.hwnd);
+    // (With no popup open, the bar's item alone selected: 0, as on
+    // Windows, #1664, run 51338294033: "WM_ENTERIDLE 2 0" after F10.)
+    let window = tracker.stack.last().map_or(0, |popup| popup.hwnd);
     send(ctx, memory, tracker.owner, user::WM_ENTERIDLE, crate::win32::inputhook::MSGF_MENU, window);
 }
 
@@ -1060,6 +1038,63 @@ pub(super) fn ended(ctx: &ApiContext) -> bool {
     core::mem::take(&mut ctx.shared.borrow_mut().gui.menu_end) || closed(ctx)
 }
 
+/// One round of the menu loop's wait, as on Windows (#1664, ncmouse1600.c
+/// round r1664, run 51337067752, for a popup tracked, the bar and the
+/// system menu alike): what other threads sent is carried out; a message
+/// posted to the thread or one of its windows goes to the message filter
+/// hooks (MSGF_MENU) and to its window; a key posted to one of its
+/// windows is the loop's input as a typed one is (the hooks first); then
+/// the input; with none, a window to paint, then a timer due (its
+/// TIMERPROC called); with nothing at all WM_ENTERIDLE, if one is due
+/// (`idle_due`: once the menu is up, and after each input event or
+/// posted message taken or anything a hook took, not after a paint, a
+/// timer or a sent message; run 51338294033 for the hooks),
+/// else the wait. None: something was done, look again; Some(None): the
+/// loop is to end (no host and no more script); else the input taken,
+/// past the hooks.
+fn next_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &Tracker, idle_due: &mut bool) -> Option<Option<RawInput>> {
+    use crate::win32::inputhook::{filter_message, filter_raw, MSGF_MENU};
+    // (A message a hook took is followed by WM_ENTERIDLE as a posted one
+    // is, a paint or a timer dispatched is not: run 51338294033.)
+    let rearm = |handed: user::HandedOut, idle_due: &mut bool| {
+        if matches!(handed, user::HandedOut::Posted | user::HandedOut::Filtered) {
+            *idle_due = true;
+        }
+    };
+    if let Some(handed) = user::hand_out_posted(ctx, memory, MSGF_MENU) {
+        rearm(handed, idle_due);
+        return None;
+    }
+    if let Some(key) = user::take_posted_key(ctx, memory.current_thread()) {
+        *idle_due = true;
+        if filter_message(ctx, memory, MSGF_MENU, key) {
+            return None;
+        }
+        return Some(Some(RawInput::Key { vk: key.wparam & 0xFF, down: key.message & 1 == 0, ch: None, origin: None, given: None }));
+    }
+    if let Some(event) = user::take_raw(ctx, memory) {
+        *idle_due = true;
+        // The thread's message filter hooks first (MSGF_MENU, #802): the
+        // mouse's to the owner, which has it captured meanwhile.
+        if filter_raw(ctx, memory, MSGF_MENU, tracker.owner, &event) {
+            return None;
+        }
+        return Some(Some(event));
+    }
+    if let Some(handed) = user::hand_out_generated(ctx, memory, MSGF_MENU) {
+        rearm(handed, idle_due);
+        return None;
+    }
+    if core::mem::take(idle_due) {
+        enter_idle(ctx, memory, tracker);
+        return None;
+    }
+    if user::wait_raw(ctx, memory, None) {
+        return None;
+    }
+    Some(None)
+}
+
 fn menu_loop(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -1067,28 +1102,23 @@ fn menu_loop(
     mut button_down: bool,
 ) -> (u32, bool) {
     let mut result = 0u32;
-    let mut first = true;
+    // (WM_ENTERIDLE is due once the menu is up, and again after each
+    // input event or posted message taken, #1664.)
+    let mut idle_due = true;
     loop {
-        // Idle again, with nothing more to take (the first time
-        // `run_loop` said so).
-        if !core::mem::take(&mut first) && ctx.shared.borrow().gui.input.is_empty() {
-            enter_idle(ctx, memory, tracker);
-        }
         // (EndMenu, or the owner destroyed meanwhile: the loop ends,
         // nothing chosen, #1639.)
-        if ended(ctx) || ctx.shared.borrow().gui.window(tracker.owner).is_none() {
+        if memory.stopping() || ended(ctx) || ctx.shared.borrow().gui.window(tracker.owner).is_none() {
             break;
         }
-        let Some(event) = user::next_raw_input(ctx, memory) else {
+        let Some(event) = next_event(ctx, memory, tracker, &mut idle_due) else {
+            continue;
+        };
+        let Some(event) = event else {
             break;
         };
         if std::env::var_os("OTW_TRACE_MSG").is_some() {
             eprintln!("[menu] event {event:?}");
-        }
-        // The thread's message filter hooks first (MSGF_MENU, #802): the
-        // mouse's to the owner, which has it captured meanwhile.
-        if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_MENU, tracker.owner, &event) {
-            continue;
         }
         match event {
             RawInput::Move { .. } | RawInput::Button { .. } => tracker.mouse = true,
@@ -1347,10 +1377,23 @@ fn loop_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracke
     ctx.shared.borrow_mut().gui.menu_loop = None;
     close_all(ctx, memory, tracker);
     set_bar_hot(ctx, tracker, -1);
-    send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
+    select_sent(ctx, memory, tracker.owner, 0xFFFF_0000, 0);
     if tracker.notify {
         send(ctx, memory, tracker.owner, WM_EXITMENULOOP, u32::from(tracker.bar_hwnd == 0), 0);
     }
+}
+
+/// WM_MENUSELECT to the menu's owner from its loop, past the thread's
+/// message filter hooks first (MSGF_MENU): one that takes it (answers
+/// nonzero) keeps it from the owner, as on Windows (#1664, ncmouse1600.c
+/// round r1664, run 51338294033: a selection by Up and the loop's closing
+/// one, each shown to the hook and not sent once it took it).
+fn select_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, wparam: u32, lparam: u32) {
+    let message = crate::win32::GuestMessage { hwnd: owner, message: WM_MENUSELECT, wparam, lparam };
+    if crate::win32::inputhook::filter_message(ctx, memory, crate::win32::inputhook::MSGF_MENU, message) {
+        return;
+    }
+    send(ctx, memory, owner, WM_MENUSELECT, wparam, lparam);
 }
 
 /// The loop's end: every popup closed and the owner's capture let go.

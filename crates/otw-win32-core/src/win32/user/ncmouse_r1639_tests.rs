@@ -80,8 +80,13 @@ pub(super) fn app_message(p: &mut Probe, hwnd: u32, code: u32) {
 /// TPMPARAMS, 2 with cbSize 0, 3 with it right.
 fn tracked_how(p: &mut Probe, menu: u32, flags: u32, owner: u32, how: u32, events: Vec<RawInput>, alive: bool) {
     let ctx = p.ctx;
-    for event in events {
-        ctx.shared.borrow_mut().gui.push_input(event);
+    // (With the helper's WM_APP to come, the keys are typed after it.)
+    if p.app != 0 {
+        p.after_keys = events;
+    } else {
+        for event in events {
+            ctx.shared.borrow_mut().gui.push_input(event);
+        }
     }
     let (x, y) = parts(p).client;
     p.memory.write_bytes(PARAMS, &[0; 20]).unwrap();

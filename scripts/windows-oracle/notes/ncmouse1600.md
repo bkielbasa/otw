@@ -1,12 +1,13 @@
 ---
 program: ncmouse1600.c
-issues: [1600, 1615, 1616, 1617, 1639, 1640, 1651]
-prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up. Round r1639: TrackPopupMenu's and TrackPopupMenuEx's answer and last error for every way a popup ends, and the menu WM_MENUSELECT names for the system menu's place. Round r1651: a menu's owner destroyed while the menu is up (a popup, a bar's, the system menu; from a posted message, a timer, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_MENUSELECT, WM_COMMAND; its parent or owner window destroyed; its thread ending), each message with its window; TrackPopupMenuEx's TPMPARAMS cbSize other than 0 and 20"
+issues: [1600, 1615, 1616, 1617, 1639, 1640, 1651, 1663, 1664]
+prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up. Round r1639: TrackPopupMenu's and TrackPopupMenuEx's answer and last error for every way a popup ends, and the menu WM_MENUSELECT names for the system menu's place. Round r1651: a menu's owner destroyed while the menu is up (a popup, a bar's, the system menu; from a posted message, a timer, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_MENUSELECT, WM_COMMAND; its parent or owner window destroyed; its thread ending), each message with its window; TrackPopupMenuEx's TPMPARAMS cbSize other than 0 and 20. Round r1664: what the menu loop (popup, bar, system menu), the move and size loops (keys, caption, edge), a scroll bar's loop and DragDetect do with the thread's posted messages, thread messages, timers, paints, messages sent from another thread, posted keys and WM_QUIT, and what a WH_MSGFILTER hook is shown and can take"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1615-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1639-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1651-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1664-windows.txt
 ---
 
 # ncmouse1600: `ncmouse1600.c`
@@ -172,7 +173,52 @@ settled:
   nothing is sent to its window, which is gone afterwards; a menu tracked
   afterwards on the main thread works (#1663).
 - The menu loop dispatches the owner's posted messages and timers
-  (#1664).
+  (#1664; round r1664 below).
 - TrackPopupMenuEx with a TPMPARAMS cbSize of 1, 4, 16, 19, 21, 24, 40,
   0x7FFFFFFF or 0xFFFFFFFF: 0, ERROR_INVALID_PARAMETER (87), nothing
   sent; only 20 is taken.
+
+## Round r1664 (#1664, #1663)
+
+`ncmouse1600.exe r1664` (workflow copy with that argument on branch
+`ci-1664`): runs 51337067752 (the first 14 steps) and 51338294033 (kept,
+all 17), 2026-12-23, Server 2025 kept as `ncmouse1600-r1664-windows.txt`,
+replayed by `user::ncmouse_tests::r1664`; Server 2022 the same but for
+where a timer fell among the posted messages and the thread timer's id.
+The probe has a window procedure of its own for the round, a
+WH_MSGFILTER hook on the main thread (`filter CODE WINDOW MESSAGE`), and
+logs a line once (one that repeats the last is left out). What it
+settled:
+
+- The menu loop (a popup tracked, the bar by F10 or a click, the system
+  menu by Alt+Space) hands out the thread's messages while it is up: a
+  message posted to the owner or to another window of the thread goes to
+  the hook (MSGF_MENU, 2) and then to its window, at the loop's depth; a
+  message posted to the thread goes to the hook only; the windows'
+  timers and a thread timer's TIMERPROC are called; windows invalidated
+  get WM_PAINT; a message another thread sends is carried out. Messages
+  posted before TrackPopupMenu come right after WM_INITMENUPOPUP, before
+  the first WM_ENTERIDLE, in the order they were posted.
+- WM_ENTERIDLE (wParam 2, lParam the last popup's window, 0 with the bar
+  alone) comes whenever the loop has nothing left after taking a posted
+  message, an input event or anything the hook took; not after a timer,
+  a paint or a sent message dispatched.
+- WM_KEYDOWN posted to the owner is the loop's input: Down selects the
+  first item (WM_MENUSELECT c9 80), Escape closes the popup. WM_QUIT
+  posted to the thread goes to the hook and is gone: the menu stays up,
+  and none waits after TrackPopupMenu.
+- The hook answering nonzero keeps a posted message or a timer from its
+  window (WM_ENTERIDLE follows it), keeps a posted key from the loop, and
+  keeps each WM_MENUSELECT (the hook is shown every WM_MENUSELECT the
+  loop sends, before it is sent) from the owner.
+- The move and size loops hand them out too: MSGF_MOVE (3) for the
+  caption dragged, MSGF_SIZE (4) for an edge dragged and for SC_MOVE and
+  SC_SIZE by the keys. Their own input (Escape, the release) is not
+  shown to the hook (#1688). A window sized by the mouse got its
+  WM_PAINT after the loop (#1693).
+- A scroll bar's arrow held: the same, MSGF_SCROLLBAR (5); its own
+  repeat timer (0xFFFE) goes to the hook and makes WM_VSCROLL 1; its
+  WM_LBUTTONUP has wParam 0. The press went out as WM_SYSCOMMAND (wParam
+  & 0xFFF0 0xF080) first (#1692).
+- DragDetect hands out nothing: the posted messages and timers come
+  from the program's own loop after it returns 1.

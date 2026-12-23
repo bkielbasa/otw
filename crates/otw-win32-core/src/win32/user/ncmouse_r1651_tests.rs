@@ -5,12 +5,15 @@
 //! DestroyWindow, first thing: WM_CAPTURECHANGED, WM_UNINITMENUPOPUP of
 //! each popup open (the innermost first), the closing WM_MENUSELECT and
 //! WM_EXITMENULOOP, then the window is hidden, hands the activation on
-//! and hears WM_DESTROY. Replayed step by step; the probe's posted
-//! WM_APP, timer and WM_COMMAND come here at the owner's WM_ENTERIDLE
-//! once the input is taken (OTW's menu loop does not dispatch posted
-//! messages, #1664), as the message they are (WM_TIMER and WM_COMMAND
-//! sent), so that DestroyWindow is called from inside the menu loop as
-//! on Windows. The owner's thread ending is not replayed (#1663).
+//! and hears WM_DESTROY. Replayed step by step; the probe's WM_APP and
+//! WM_COMMAND are posted, and its timer set and due, once the menu is up
+//! and idle (the owner's WM_ENTERIDLE with the input taken), and the
+//! menu loop hands them out (#1664), so that DestroyWindow is called
+//! from inside the loop as on Windows. The owner's thread ending (#1663)
+//! runs the thread's part as a second thread of the probe: its WM_APP 5
+//! ends it (ExitThread), or the main thread's TerminateThread does while
+//! its menu waits; its window hears nothing more, and the main thread's
+//! window is activated when the main thread looks again.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -44,7 +47,16 @@ enum Trigger {
     InitPopup,
     /// The owner's WM_MENUSELECT of Alpha ("select").
     Select,
+    /// The helper's posted WM_APP 5 to the thread's window: ExitThread.
+    ExitThread,
+    /// The main thread's TerminateThread while the thread's menu is up.
+    Terminate,
 }
+
+/// The probe's main thread, and the one round r1651's thread steps make.
+const MAIN_THREAD: u32 = 1;
+const WT_THREAD: u32 = 2;
+const WM_APP: u32 = 0x8000;
 
 fn call(p: &mut Probe, name: &str, args: &[u32]) -> u32 {
     let ctx = p.ctx;
@@ -77,6 +89,7 @@ pub(super) fn win_name(p: &Probe, hwnd: u32) -> &'static str {
         h if h == p.w2 => "w2",
         h if h == p.w2c => "w2c",
         h if h == p.wo => "wo",
+        h if h != 0 && h == p.wt => "wt",
         _ => "other",
     }
 }
@@ -110,25 +123,43 @@ fn destroy_now(p: &mut Probe, why: &str) {
 }
 
 /// The step's trigger done, then the keys typed after it.
-fn fire(p: &mut Probe, hwnd: u32, trigger: Trigger) {
-    let ctx = p.ctx;
+fn fire(p: &mut Probe, trigger: Trigger) {
     p.trigger = Trigger::None as u32;
     match trigger {
-        Trigger::Posted => destroy_now(p, "app"),
-        Trigger::Timer => {
-            send(ctx, p, hwnd, WM_TIMER, 1651, 0);
-        }
-        Trigger::Command => {
-            send(ctx, p, hwnd, WM_COMMAND, 1651, 0);
-        }
         Trigger::Idle => destroy_now(p, "idle"),
         Trigger::InitPopup => destroy_now(p, "initpopup"),
         Trigger::Select => destroy_now(p, "select"),
-        Trigger::None => {}
+        _ => {}
     }
+    type_after(p);
+}
+
+/// The keys the helper typed after the step's trigger.
+fn type_after(p: &mut Probe) {
     for event in core::mem::take(&mut p.after_keys) {
-        ctx.shared.borrow_mut().gui.push_input(event);
+        p.ctx.shared.borrow_mut().gui.push_input(event);
     }
+}
+
+/// The helper's post once the menu is up and idle (WM_APP 1 or
+/// WM_COMMAND 1651 to the menu's owner `hwnd`), or the owner's timer
+/// 1651 set and its time gone by: the menu loop hands it out (#1664).
+fn arm(p: &mut Probe, hwnd: u32, trigger: Trigger) {
+    let ctx = p.ctx;
+    p.trigger = Trigger::None as u32;
+    match trigger {
+        Trigger::Posted => post(ctx, hwnd, WM_APP, 1, 0),
+        Trigger::Command => post(ctx, hwnd, WM_COMMAND, 1651, 0),
+        _ => {
+            api(p, "SetTimer", &[hwnd, 1651, 10, 0]);
+            crate::win32::clock::pass(20);
+        }
+    }
+}
+
+fn api(p: &mut Probe, name: &'static str, args: &[u32]) -> u32 {
+    let ctx = p.ctx;
+    crate::win32::dispatch_with_memory(ctx, p, "USER32.dll", crate::kernel::pe::ImportName::named(name), args, 0).unwrap().value
 }
 
 /// The probe's window procedure's round r1651 part: Some(answer) for a
@@ -141,32 +172,63 @@ pub(super) fn message(p: &mut Probe, hwnd: u32, msg: u32, wparam: u32) -> Option
         4 => Trigger::Idle,
         5 => Trigger::InitPopup,
         6 => Trigger::Select,
+        7 => Trigger::ExitThread,
+        8 => Trigger::Terminate,
         _ => Trigger::None,
     };
     let idle = msg == WM_ENTERIDLE && p.ctx.shared.borrow().gui.input.is_empty();
     match msg {
+        WM_APP if wparam == 1 => {
+            destroy_now(p, "app");
+            type_after(p);
+            Some(0)
+        }
+        WM_APP if wparam == 5 => {
+            // (ExitThread: the thread is gone, nothing after it runs.)
+            p.lines.push(format!("app {} exit thread", p.depth));
+            crate::win32::sync::thread_exited(p.ctx, p.thread, 7);
+            Some(0)
+        }
         WM_TIMER if wparam == 1651 => {
+            api(p, "KillTimer", &[hwnd, 1651]);
             destroy_now(p, "timer");
+            type_after(p);
             Some(0)
         }
         WM_COMMAND if wparam == 1651 => {
             destroy_now(p, "command");
+            type_after(p);
             Some(0)
         }
         _ if idle && matches!(trigger, Trigger::Posted | Trigger::Timer | Trigger::Command) => {
-            fire(p, hwnd, trigger);
+            arm(p, hwnd, trigger);
             None
         }
+        _ if idle && trigger == Trigger::ExitThread => {
+            p.trigger = Trigger::None as u32;
+            post(p.ctx, hwnd, WM_APP, 5, 0);
+            None
+        }
+        _ if idle && trigger == Trigger::Terminate => {
+            // (The main thread's TerminateThread while the thread's
+            // menu waits.)
+            p.trigger = Trigger::None as u32;
+            let thread = core::mem::replace(&mut p.thread, MAIN_THREAD);
+            p.lines.push("terminate".into());
+            crate::win32::sync::thread_exited(p.ctx, thread, 9);
+            p.thread = thread;
+            Some(0)
+        }
         _ if idle && trigger == Trigger::Idle => {
-            fire(p, hwnd, trigger);
+            fire(p, trigger);
             Some(0)
         }
         WM_INITMENUPOPUP if trigger == Trigger::InitPopup => {
-            fire(p, hwnd, trigger);
+            fire(p, trigger);
             Some(0)
         }
         WM_MENUSELECT if trigger == Trigger::Select && wparam & 0xFFFF == 201 => {
-            fire(p, hwnd, trigger);
+            fire(p, trigger);
             Some(0)
         }
         _ => None,
@@ -399,10 +461,45 @@ fn name_points(p: &mut Probe, press: (i32, i32), release: Option<(i32, i32)>) ->
     lines
 }
 
+/// The probe's `thread_step`: a second thread makes WT, shown, brings it
+/// to the front and tracks the popup owned by it; the thread then ends
+/// while the popup is up, by ExitThread in WT's WM_APP 5 (posted by the
+/// helper) or by the main thread's TerminateThread (`terminate`). The
+/// main thread then looks for its messages.
+fn thread_step(p: &mut Probe, terminate: bool) -> Vec<String> {
+    let ctx = p.ctx;
+    begin(p, false);
+    p.lines.clear();
+    p.logging = true;
+    p.thread = WT_THREAD;
+    let class_va = p.cstr("ncmouse1600");
+    let title_va = p.cstr("WT");
+    let wt = create_window(ctx, p, CreateParams { class: "ncmouse1600".into(), class_va, title: b"WT".to_vec(), title_va, style: WS_OVERLAPPEDWINDOW | WS_VISIBLE, x: 560, y: 100, width: 300, height: 200, ..Default::default() });
+    p.wt = wt;
+    set_foreground_window(ctx, p, wt);
+    p.trigger = if terminate { Trigger::Terminate } else { Trigger::ExitThread } as u32;
+    p.depth = 1;
+    let (x, y) = parts(p).client;
+    let menu = p.ctx_menu;
+    // (What TrackPopupMenu answers on a thread that is gone is no one's.)
+    call(p, "TrackPopupMenu", &[menu, 0, x as u32, y as u32, 0, wt, 0]);
+    p.depth = 0;
+    p.thread = MAIN_THREAD;
+    deliver(p, Vec::new());
+    let code = if terminate { 9 } else { 7 };
+    p.lines.push(format!("thread ended {code} wt alive {}", is_window(ctx, wt) as u32));
+    p.logging = false;
+    p.wt = 0;
+    core::mem::take(&mut p.lines)
+}
+
 /// Do a step of the round; OTW's lines.
 fn do_step(p: &mut Probe, name: &str) -> Vec<String> {
     let part = name.split_once(": ").unwrap().1;
     p.eat = false;
+    if part.starts_with("the thread's popup") {
+        return thread_step(p, part.contains("TerminateThread"));
+    }
     if part.contains("popup") || part.contains("system menu tracked") {
         return popup_step(p, part);
     }
@@ -452,13 +549,25 @@ fn round_r1651_a_menus_owner_destroyed_ends_it_first() {
     let ctx = context();
     let mut p = probe(&ctx);
     round(&mut p);
+    // (The two steps of a thread ending under its menu are #1663's.)
     let all: Vec<Step> = kept_steps(KEPT_R1651).into_iter().filter(|s| s.name.starts_with("1651: ") && !s.name.contains("the thread's popup")).collect();
     let mut differ = Vec::new();
     // (A top-level window's WM_WINDOWPOSCHANGED as it is hidden carries
     // a flag no header names, 0x20000000, on Windows; left out.)
     let compared = |lines: &[String]| lines.iter().map(|l| l.replace("WM_WINDOWPOSCHANGED 20001897", "WM_WINDOWPOSCHANGED 1897")).collect::<Vec<_>>();
+    // (The thread's steps from its menu on: how its window is activated
+    // over the main thread's, and when the main thread hears it lost the
+    // activation, is #1691's.)
+    let thread_part = |name: &str, lines: Vec<String>| -> Vec<String> {
+        if !name.contains("the thread's popup") {
+            return lines;
+        }
+        let deactivated = ["msg 0 win WM_NCACTIVATE 0", "msg 0 win WM_ACTIVATE 0", "msg 0 win WM_KILLFOCUS"];
+        lines.into_iter().skip_while(|l| !l.contains("WM_ENTERMENULOOP")).filter(|l| !deactivated.iter().any(|d| l.starts_with(d))).collect()
+    };
     for step in &all {
-        let (ours, theirs) = (compared(&do_step(&mut p, &step.name)), compared(&step.lines));
+        let ours = thread_part(&step.name, compared(&do_step(&mut p, &step.name)));
+        let theirs = thread_part(&step.name, compared(&step.lines));
         if ours != theirs {
             differ.push(format!("step {}:\n  Windows:\n    {}\n  OTW:\n    {}", step.name, theirs.join("\n    "), ours.join("\n    ")));
         }

@@ -89,6 +89,12 @@ struct Probe<'a> {
     bar2: u32,
     file2: u32,
     more2: u32,
+    /// The thread the probe runs on (round r1651's thread steps make a
+    /// second one), and that thread's window.
+    thread: u32,
+    wt: u32,
+    /// Round r1664 (#1664): its own window procedure, hook, helper.
+    r1664: Option<r1664::State>,
 }
 
 fn msg_name(m: u32) -> Option<&'static str> {
@@ -194,11 +200,17 @@ impl GuestMemory for Probe<'_> {
         self.memory.write_u32(va, value)
     }
     fn has_host(&self) -> bool {
-        self.hold.is_some()
+        self.hold.is_some() || r1664::helper_busy(self)
+    }
+    fn current_thread(&self) -> u32 {
+        self.thread
     }
     /// A held press: 10 ms go by each time a loop waits, then the input
     /// after the hold comes.
-    fn pump(&mut self, _block: bool) {
+    fn pump(&mut self, block: bool) {
+        if self.r1664.is_some() {
+            return r1664::pump(self, block);
+        }
         let Some((left, _)) = self.hold.as_mut() else { return };
         let step = (*left).min(10);
         crate::win32::clock::pass(step);
@@ -211,6 +223,9 @@ impl GuestMemory for Probe<'_> {
         }
     }
     fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+        if self.r1664.is_some() {
+            return Some(r1664::call(self, func, args));
+        }
         assert_eq!(func, PROC);
         let ctx = self.ctx;
         let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
@@ -220,9 +235,19 @@ impl GuestMemory for Probe<'_> {
                 return Some(result);
             }
         }
-        if self.r1639 && msg == WM_ENTERIDLE && self.app != 0 {
+        // (The helper's WM_APP, posted once the menu is up and idle, is
+        // handed out by the menu loop, #1664; the keys typed after it
+        // come then.)
+        if self.r1639 && !self.r1651 && msg == WM_ENTERIDLE && self.app != 0 {
             let code = core::mem::take(&mut self.app);
-            r1639::app_message(self, hwnd, code);
+            post(ctx, hwnd, 0x8000, code, 0);
+        }
+        if self.r1639 && !self.r1651 && msg == 0x8000 {
+            r1639::app_message(self, hwnd, wparam);
+            for event in core::mem::take(&mut self.after_keys) {
+                ctx.shared.borrow_mut().gui.push_input(event);
+            }
+            return Some(0);
         }
         if self.r1639 && !self.r1651 && msg == WM_DESTROY && self.logging {
             let name = if hwnd == self.w2 { "w2" } else { "other" };
@@ -284,7 +309,7 @@ fn context() -> ApiContext {
 }
 
 fn probe(ctx: &ApiContext) -> Probe<'_> {
-    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000, round: false, file: 0, sub: 0, ctx_menu: 0, ctx_sub: 0, press_wp: 0, press_lp: 0, hover_wp: 0, hold: None, r1639: false, dis: 0, empty: 0, w2: 0, app: 0, w3: 0, last_other: 0, r1651: false, doomed: 0, trigger: 0, after_keys: Vec::new(), w2c: 0, wo: 0, bar2: 0, file2: 0, more2: 0 };
+    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000, round: false, file: 0, sub: 0, ctx_menu: 0, ctx_sub: 0, press_wp: 0, press_lp: 0, hover_wp: 0, hold: None, r1639: false, dis: 0, empty: 0, w2: 0, app: 0, w3: 0, last_other: 0, r1651: false, doomed: 0, trigger: 0, after_keys: Vec::new(), w2c: 0, wo: 0, bar2: 0, file2: 0, more2: 0, thread: 1, wt: 0, r1664: None };
     let call = |p: &mut Probe, name: &str, args: &[u32]| crate::win32::menu::dispatch(ctx, p, name, args, args.len()).unwrap().value;
     let bar = call(&mut p, "CreateMenu", &[]);
     p.bar = bar;
@@ -809,3 +834,5 @@ fn round_r1615_is_windows() {
 mod r1639;
 #[path = "ncmouse_r1651_tests.rs"]
 mod r1651;
+#[path = "ncmouse_r1664_tests.rs"]
+mod r1664;
