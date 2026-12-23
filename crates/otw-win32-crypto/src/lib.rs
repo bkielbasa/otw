@@ -60,6 +60,7 @@ pub mod win32 {
         pub mod certstore;
         pub mod chain;
         pub mod catadmin;
+        pub mod schannel;
 
         // What the core's `nt6` imports for its children (`super::...`).
         #[allow(unused_imports)]

@@ -1,0 +1,72 @@
+name: schan1626
+on:
+  push:
+    branches: [ci-1626]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: SChannel's TLS client against openssl s_server (#1626)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out, pki | Out-Null
+          cl /nologo /W3 schan1626.c secur32.lib crypt32.lib ws2_32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          $ossl = (Get-Command openssl -ErrorAction SilentlyContinue).Source
+          if (-not $ossl) { $ossl = "C:\Program Files\Git\usr\bin\openssl.exe" }
+          & $ossl version | Tee-Object out\openssl.txt
+          $t = "..\..\crates\otw-win32-crypto\src\win32\nt6\testdata\schannel1626"
+          & $ossl x509 -inform DER -in "$t\server.der" -out pki\server.pem
+          & $ossl x509 -inform DER -in "$t\ca.der" -out pki\ca.pem
+          & $ossl pkey -inform DER -in "$t\server.key.der" -out pki\server.key
+          & $ossl x509 -inform DER -in "$t\rsa.der" -out pki\rsa.pem
+          & $ossl pkey -inform DER -in "$t\rsa.key.der" -out pki\rsa.key
+          $ec = "-cert pki\server.pem -key pki\server.key"
+          $rsa = "-cert pki\rsa.pem -key pki\rsa.key"
+          $common = "-www -quiet"
+          $alpn = "-alpn h2,http/1.1"
+          $servers = @(
+            "-accept 44330 $ec $alpn -cert_chain pki\ca.pem -tls1_3",
+            "-accept 44331 $ec $alpn -cert_chain pki\ca.pem -tls1_3 -ciphersuites TLS_AES_128_GCM_SHA256",
+            "-accept 44332 $ec $alpn -cert_chain pki\ca.pem -tls1_3 -ciphersuites TLS_CHACHA20_POLY1305_SHA256",
+            "-accept 44333 $ec $alpn -cert_chain pki\ca.pem -tls1_2",
+            "-accept 44334 $ec $alpn -cert_chain pki\ca.pem -tls1_2 -cipher ECDHE-ECDSA-AES128-GCM-SHA256",
+            "-accept 44335 $ec $alpn -cert_chain pki\ca.pem -tls1_2 -cipher ECDHE-ECDSA-CHACHA20-POLY1305",
+            "-accept 44336 $ec $alpn -tls1_3",
+            "-accept 44337 $ec $alpn -cert_chain pki\ca.pem -tls1_3 -groups X25519",
+            "-accept 44338 $ec $alpn -cert_chain pki\ca.pem -tls1_2 -groups X25519",
+            "-accept 44339 $ec $alpn -cert_chain pki\ca.pem -tls1_2 -groups P-256",
+            "-accept 44340 $rsa $alpn -tls1_3",
+            "-accept 44341 $rsa $alpn -tls1_2",
+            "-accept 44342 $ec -cert_chain pki\ca.pem -tls1_3"
+          )
+          $procs = @()
+          $i = 0
+          foreach ($s in $servers) {
+            $procs += Start-Process -FilePath $ossl -ArgumentList "s_server $s $common" -PassThru -NoNewWindow -RedirectStandardOutput "out\server$i.txt" -RedirectStandardError "out\server$i-err.txt"
+            $i++
+          }
+          Start-Sleep -Seconds 3
+          cmd /c "schan1626.exe $t > out\schan1626.txt 2>&1"
+          $code = $LASTEXITCODE
+          $procs | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+          Get-Content out\schan1626.txt | Select-Object -Last 30
+          Write-Host "schan1626.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: schan1626-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -3,6 +3,7 @@
 //! program may add certificates to them (`certstore`, which also has the
 //! chains, `chain`, and WINTRUST's catalog functions, `catadmin`, behind
 //! it, #1610). Stores read from files or messages are not opened here.
+//! SChannel's TLS client (`schannel`, #1626) is reached through here too.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -25,7 +26,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CertOpenSystemStoreW" | "CertOpenSystemStoreA" | "CertEnumCertificatesInStore" | "CertCloseStore" => 2,
         "CertDuplicateStore" => 1,
         "I_CertProtectFunction" => 7,
-        _ => return super::certstore::arg_count(name).or_else(|| super::chain::arg_count(name)).or_else(|| super::catadmin::arg_count(name)),
+        _ => {
+            return super::certstore::arg_count(name)
+                .or_else(|| super::chain::arg_count(name))
+                .or_else(|| super::catadmin::arg_count(name))
+                .or_else(|| super::schannel::arg_count(name))
+        }
     })
 }
 
@@ -108,6 +114,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             return super::certstore::call(ctx, memory, name, a)
                 .or_else(|| super::chain::call(ctx, memory, name, a))
                 .or_else(|| super::catadmin::call(ctx, memory, name, a))
+                .or_else(|| super::schannel::call(ctx, memory, name, a))
         }
     })
 }
