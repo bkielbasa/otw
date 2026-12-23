@@ -363,7 +363,9 @@ struct AdviseHolders {
 /// (its bytes, the target device left out) and the ADVF flags.
 struct Connection {
     cookie: u32,
-    sink: u32,
+    /// The program's IAdviseSink, whole (a 64-bit program's may be above
+    /// 4 GiB, #1652).
+    sink: u64,
     format: Vec<u8>,
     advf: u32,
 }
@@ -381,24 +383,27 @@ const SINK_ON_SAVE: u32 = 6;
 const SINK_ON_CLOSE: u32 = 7;
 
 /// A method of an advise holder: `method` without its prefix, `args[0]`
-/// the holder.
-fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, args: &[u32]) -> u32 {
-    let this = args[0];
+/// the holder (OTW's), the arguments whole: a 64-bit program's sinks, data
+/// objects, monikers, IIDs and out pointers may be above 4 GiB (#1652).
+fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, args: &[u64]) -> u32 {
+    use crate::win32::clipboard::com_call_wide;
+    use crate::win32::nt6::typeinfo::write_ptr;
+    let this = args[0] as u32;
     let count = instance(memory, this);
-    let sinks = |ctx: &ApiContext| -> Vec<u32> {
+    let sinks = |ctx: &ApiContext| -> Vec<u64> {
         ctx.shared.borrow_mut().ext.get_mut::<AdviseHolders>().holders.get(&this).map_or_else(Vec::new, |c| c.iter().map(|c| c.sink).collect())
     };
     match method {
         "QueryInterface" => {
             // IUnknown, or the holder's own interface: IOleAdviseHolder
             // {00000111-...}, IDataAdviseHolder {00000110-...}.
-            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            let iid = memory.read_bytes_at(args[1], 16).unwrap_or_default();
             let own = memory.read_u32(count + 4).unwrap_or(0x111) as u16;
             let mut wanted = IID_IUNKNOWN;
             wanted[0..2].copy_from_slice(&own.to_le_bytes());
             let found = iid == IID_IUNKNOWN || iid == wanted;
             if args[2] != 0 {
-                let _ = memory.write_ptr(args[2], if found { u64::from(this) } else { 0 });
+                write_ptr(memory, args[2], if found { u64::from(this) } else { 0 });
             }
             if found {
                 let refs = memory.read_u32(count).unwrap_or(0) + 1;
@@ -420,7 +425,7 @@ fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a
                 // Gone: the sinks it held let go of.
                 let connections = ctx.shared.borrow_mut().ext.get_mut::<AdviseHolders>().holders.remove(&this).unwrap_or_default();
                 for connection in connections {
-                    crate::win32::clipboard::com_call(memory, connection.sink, 2, &[]);
+                    com_call_wide(memory, connection.sink, 2, &[]);
                 }
                 ctx.shared.borrow_mut().heap.free(this);
             }
@@ -431,21 +436,24 @@ fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a
             // IDataAdviseHolder::Advise(data object, FORMATETC, advf, sink, cookie).
             let data = args.len() == 6;
             let (sink, cookie_out) = if data { (args[4], args[5]) } else { (args[1], args[2]) };
-            if cookie_out != 0 {
-                let _ = memory.write_u32(cookie_out, 0);
-            }
+            let write_cookie = |memory: &mut dyn GuestMemory, cookie: u32| {
+                if cookie_out != 0 {
+                    let _ = memory.write_bytes_at(cookie_out, &cookie.to_le_bytes());
+                }
+            };
+            write_cookie(memory, 0);
             if sink == 0 || (data && args[2] == 0) {
                 return E_INVALIDARG;
             }
             let layout = crate::win32::clipboard::OleLayout::of(memory);
-            let mut format = if data { memory.read_bytes(args[2], layout.formatetc_size() as usize).unwrap_or_default() } else { Vec::new() };
-            if data {
+            let mut format = if data { memory.read_bytes_at(args[2], layout.formatetc_size() as usize).unwrap_or_default() } else { Vec::new() };
+            if data && format.len() == layout.formatetc_size() as usize {
                 // Its target device is the caller's: not kept.
                 let at = if layout.x64 { 8 } else { 4 };
                 format[at..at + memory.ptr_size() as usize].fill(0);
             }
-            let advf = if data { args[3] } else { 0 };
-            crate::win32::clipboard::com_call(memory, sink, 1, &[]);
+            let advf = if data { args[3] as u32 } else { 0 };
+            com_call_wide(memory, sink, 1, &[]);
             let cookie = {
                 let mut shared = ctx.shared.borrow_mut();
                 let holders = shared.ext.get_mut::<AdviseHolders>();
@@ -454,9 +462,7 @@ fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a
                 holders.holders.entry(this).or_default().push(Connection { cookie, sink, format, advf });
                 cookie
             };
-            if cookie_out != 0 {
-                let _ = memory.write_u32(cookie_out, cookie);
-            }
+            write_cookie(memory, cookie);
             // ADVF_PRIMEFIRST: told at once.
             if data && advf & ADVF_PRIMEFIRST != 0 {
                 send_data_change(ctx, memory, this, args[1], Some(cookie));
@@ -467,11 +473,11 @@ fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a
             let removed = {
                 let mut shared = ctx.shared.borrow_mut();
                 let connections = shared.ext.get_mut::<AdviseHolders>().holders.entry(this).or_default();
-                connections.iter().position(|c| c.cookie == args[1]).map(|at| connections.remove(at))
+                connections.iter().position(|c| u64::from(c.cookie) == args[1]).map(|at| connections.remove(at))
             };
             match removed {
                 Some(connection) => {
-                    crate::win32::clipboard::com_call(memory, connection.sink, 2, &[]);
+                    com_call_wide(memory, connection.sink, 2, &[]);
                     S_OK
                 }
                 None => OLE_E_NOCONNECTION,
@@ -479,18 +485,19 @@ fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a
         }
         "EnumAdvise" => {
             if args[1] != 0 {
-                let _ = memory.write_ptr(args[1], 0);
+                write_ptr(memory, args[1], 0);
             }
             E_NOTIMPL
         }
         "SendOnRename" | "SendOnSave" | "SendOnClose" => {
+            // (OnRename's moniker whole.)
             let (index, extra) = match method {
                 "SendOnRename" => (SINK_ON_RENAME, vec![args[1]]),
                 "SendOnSave" => (SINK_ON_SAVE, vec![]),
                 _ => (SINK_ON_CLOSE, vec![]),
             };
             for sink in sinks(ctx) {
-                crate::win32::clipboard::com_call(memory, sink, index, &extra);
+                com_call_wide(memory, sink, index, &extra);
             }
             S_OK
         }
@@ -509,8 +516,10 @@ fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a
 /// object's change: OnDataChange(FORMATETC, STGMEDIUM), the medium the
 /// data object's GetData gives unless the sink asked for none
 /// (ADVF_NODATA). ADVF_ONLYONCE: told once, then let go of.
-fn send_data_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, data_object: u32, only: Option<u32>) {
-    let connections: Vec<(u32, u32, Vec<u8>, u32)> = ctx
+/// The data object and the sinks whole (#1652).
+fn send_data_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, data_object: u64, only: Option<u32>) {
+    use crate::win32::clipboard::com_call;
+    let connections: Vec<(u32, u64, Vec<u8>, u32)> = ctx
         .shared
         .borrow_mut()
         .ext
@@ -528,14 +537,14 @@ fn send_data_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, d
         let _ = memory.write_bytes(block, &format);
         let _ = memory.write_bytes(medium, &vec![0; medium_size as usize]);
         let got = advf & ADVF_NODATA == 0
-            && crate::win32::clipboard::com_call(memory, data_object, 3, &[block, medium]).is_some_and(|hr| hr == S_OK);
-        crate::win32::clipboard::com_call(memory, sink, SINK_ON_DATA_CHANGE, &[block, medium]);
+            && com_call(memory, data_object, 3, &[block, medium]).is_some_and(|hr| hr == S_OK);
+        com_call(memory, sink, SINK_ON_DATA_CHANGE, &[block, medium]);
         if got {
             crate::win32::clipboard::release_medium(ctx, memory, medium);
         }
         ctx.shared.borrow_mut().heap.free(block);
         if advf & ADVF_ONLYONCE != 0 {
-            advise_holder(ctx, memory, "Unadvise", &[this, cookie]);
+            advise_holder(ctx, memory, "Unadvise", &[u64::from(this), u64::from(cookie)]);
         }
     }
 }
@@ -624,17 +633,23 @@ pub fn dispatch(
         }
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
-    // A pointer-sized result (an interface pointer, a handle) and a 32-bit one.
-    let out = |memory: &mut dyn GuestMemory, va: u32, value: u32| {
+    // The arguments whole: a 64-bit program's objects and out pointers may
+    // be above 4 GiB (#1652, #1653). (Its DWORDs are `args`'.)
+    let w = crate::win32::x64::whole_args(ctx, &args[..count]);
+    // A pointer-sized result (an interface pointer, a handle) and a 32-bit
+    // one, at the out pointer's whole address.
+    fn out(memory: &mut dyn GuestMemory, va: impl Into<u64>, value: u32) {
+        let va = va.into();
         if va != 0 {
-            let _ = memory.write_ptr(va, u64::from(value));
+            crate::win32::nt6::typeinfo::write_ptr(memory, va, u64::from(value));
         }
-    };
-    let out32 = |memory: &mut dyn GuestMemory, va: u32, value: u32| {
+    }
+    fn out32(memory: &mut dyn GuestMemory, va: impl Into<u64>, value: u32) {
+        let va = va.into();
         if va != 0 {
-            let _ = memory.write_u32(va, value);
+            let _ = memory.write_bytes_at(va, &value.to_le_bytes());
         }
-    };
+    }
     match name {
         ImportName::Ordinal(ordinal) => match ordinal {
             // GetErrorInfo(reserved, &info): none set (S_FALSE, a null
@@ -915,19 +930,19 @@ pub fn dispatch(
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 "OleSetClipboard" => {
-                    crate::win32::clipboard::ole_set(ctx, memory, args[0]);
+                    crate::win32::clipboard::ole_set(ctx, memory, w[0]);
                     ok(S_OK)
                 }
                 "OleGetClipboard" => {
                     let object = data_object(ctx, memory);
-                    out(memory, args[0], object);
+                    out(memory, w[0], object);
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 "OleIsCurrentClipboard" => {
                     // (Not if another process changed it since.)
                     crate::win32::clipboard::sync(ctx, memory);
                     let source = ctx.shared.borrow().clipboard.ole_source;
-                    ok(if args[0] != 0 && args[0] == source {
+                    ok(if w[0] != 0 && w[0] == source {
                         S_OK
                     } else {
                         S_FALSE
@@ -939,11 +954,11 @@ pub fn dispatch(
                     ok(S_OK)
                 }
                 "ReleaseStgMedium" => {
-                    crate::win32::clipboard::release_medium(ctx, memory, args[0]);
+                    crate::win32::clipboard::release_medium(ctx, memory, w[0]);
                     ok(0)
                 }
                 "DataObj_QueryInterface" | "EnumFmt_QueryInterface" => {
-                    out(memory, args[2], args[0]);
+                    out(memory, w[2], args[0]);
                     ok(S_OK)
                 }
                 "DataObj_AddRef" | "DataObj_Release" | "EnumFmt_AddRef" | "EnumFmt_Release" => {
@@ -951,7 +966,7 @@ pub fn dispatch(
                 }
                 "DataObj_GetData" | "DataObj_QueryGetData" => {
                     let layout = crate::win32::clipboard::OleLayout::of(memory);
-                    let (cf, tymed) = layout.read_formatetc(memory, args[1]);
+                    let (cf, tymed) = layout.read_formatetc_at(memory, w[1]);
                     let want = crate::win32::clipboard::tymed_of(cf);
                     let query = name == "DataObj_QueryGetData";
                     if !crate::win32::clipboard::is_available(ctx, memory, cf) {
@@ -971,20 +986,20 @@ pub fn dispatch(
                     }
                     match crate::win32::clipboard::render(ctx, memory, cf) {
                         Some(handle) => {
-                            layout.write_medium(memory, args[2], want, handle);
+                            layout.write_medium_at(memory, w[2], want, handle);
                             ok(S_OK)
                         }
                         None => ok(0x8004_0064),
                     }
                 }
                 "DataObj_GetCanonicalFormatEtc" => {
-                    if args[2] != 0 {
+                    if w[2] != 0 {
                         let size = crate::win32::clipboard::OleLayout::of(memory).formatetc_size();
-                        if let Some(bytes) = memory.read_bytes(args[1], size as usize) {
-                            let _ = memory.write_bytes(args[2], &bytes);
+                        if let Some(bytes) = memory.read_bytes_at(w[1], size as usize) {
+                            let _ = memory.write_bytes_at(w[2], &bytes);
                             // No target device.
-                            let device = args[2] + memory.ptr_size();
-                            let _ = memory.write_ptr(device, 0);
+                            let device = w[2] + u64::from(memory.ptr_size());
+                            crate::win32::nt6::typeinfo::write_ptr(memory, device, 0);
                         }
                     }
                     ok(0x0004_0130) // DATA_S_SAMEFORMATETC
@@ -993,12 +1008,12 @@ pub fn dispatch(
                 "DataObj_DAdvise" | "DataObj_DUnadvise" | "DataObj_EnumDAdvise" => ok(0x8004_0003),
                 "DataObj_EnumFormatEtc" => {
                     if args[1] != 1 {
-                        out(memory, args[2], 0);
+                        out(memory, w[2], 0);
                         return ok(E_NOTIMPL);
                     }
                     let formats = crate::win32::clipboard::available_formats(ctx, memory);
                     let object = format_enumerator(ctx, memory, &formats, 0);
-                    out(memory, args[2], object);
+                    out(memory, w[2], object);
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 "EnumFmt_Next" => {
@@ -1015,13 +1030,11 @@ pub fn dispatch(
                             .unwrap_or(0);
                         let tymed = crate::win32::clipboard::tymed_of(cf);
                         let entry = layout.formatetc(cf, tymed);
-                        let _ = memory.write_bytes(args[2] + fetched * layout.formatetc_size(), &entry);
+                        let _ = memory.write_bytes_at(w[2] + u64::from(fetched * layout.formatetc_size()), &entry);
                         fetched += 1;
                     }
                     let _ = memory.write_u32(data, index + fetched);
-                    if args[3] != 0 {
-                        let _ = memory.write_u32(args[3], fetched);
-                    }
+                    out32(memory, w[3], fetched);
                     ok(if fetched == args[1] { S_OK } else { S_FALSE })
                 }
                 "EnumFmt_Skip" => {
@@ -1053,24 +1066,24 @@ pub fn dispatch(
                         .map(|i| memory.read_u32(data + 8 + i * 4).unwrap_or(0))
                         .collect();
                     let object = format_enumerator(ctx, memory, &formats, index);
-                    out(memory, args[1], object);
+                    out(memory, w[1], object);
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 "CreateOleAdviseHolder" | "CreateDataAdviseHolder" => {
                     let prefix = if name == "CreateOleAdviseHolder" { "OleAdv_" } else { "DataAdv_" };
                     // Instance data: its references, and which interface
                     // it is (IOleAdviseHolder 0x111, IDataAdviseHolder 0x110).
-                    let object = if args[0] == 0 { 0 } else { com_object(ctx, memory, prefix, 8) };
+                    let object = if w[0] == 0 { 0 } else { com_object(ctx, memory, prefix, 8) };
                     if object != 0 {
                         let _ = memory.write_u32(instance(memory, object), 1);
                         let _ = memory.write_u32(instance(memory, object) + 4, if prefix == "OleAdv_" { 0x111 } else { 0x110 });
                         ctx.shared.borrow_mut().ext.get_mut::<AdviseHolders>().holders.insert(object, Vec::new());
                     }
-                    out(memory, args[0], object);
-                    ok(if args[0] == 0 { E_INVALIDARG } else if object == 0 { E_OUTOFMEMORY } else { S_OK })
+                    out(memory, w[0], object);
+                    ok(if w[0] == 0 { E_INVALIDARG } else if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 _ if name.starts_with("OleAdv_") || name.starts_with("DataAdv_") => {
-                    ok(advise_holder(ctx, memory, name.split_once('_').map_or("", |(_, method)| method), args))
+                    ok(advise_holder(ctx, memory, name.split_once('_').map_or("", |(_, method)| method), &w))
                 }
                 "CoGetMalloc" => {
                     let object = malloc_object(ctx, memory);
@@ -1121,12 +1134,11 @@ pub fn dispatch(
                 "RevokeDragDrop" => ok(crate::win32::dragdrop::revoke(ctx, memory, args[0])),
                 // DoDragDrop(data, source, allowed effects, &effect): the
                 // drag's modal loop (`dragdrop`).
-                "DoDragDrop" => {
-                    let _ = out32;
-                    ok(crate::win32::dragdrop::do_drag_drop(ctx, memory, args[0], Some(args[1]), args[2], args[3]))
-                }
-                _ if name.starts_with("DropData_") => ok(crate::win32::dragdrop::data_method(ctx, memory, &name[9..], args)),
-                _ if name.starts_with("DragSrcHelper_") || name.starts_with("DropTgtHelper_") => ok(crate::win32::dragdrop::helper_method(ctx, memory, name, args)),
+                // (The data object, the source and &effect whole: a 64-bit
+                // program's may be above 4 GiB, #1652.)
+                "DoDragDrop" => ok(crate::win32::dragdrop::do_drag_drop(ctx, memory, w[0], Some(w[1]), args[2], w[3])),
+                _ if name.starts_with("DropData_") => ok(crate::win32::dragdrop::data_method(ctx, memory, &name[9..], &args[..count])),
+                _ if name.starts_with("DragSrcHelper_") || name.starts_with("DropTgtHelper_") => ok(crate::win32::dragdrop::helper_method(ctx, memory, name, &args[..count])),
                 "OleIsRunning" => ok(S_FALSE),
                 "OleQueryCreateFromData" | "OleQueryLinkFromData" => ok(S_FALSE),
                 "IsAccelerator" => ok(0),
@@ -1413,5 +1425,68 @@ mod tests {
         m.write_u32(0x100, 7);
         assert_eq!(call(&mut m, "DoDragDrop", &[0x6000, 0x7000, 3, 0x100]), 0x0004_0101);
         assert_eq!(m.read_u32(0x100), Some(0), "DROPEFFECT_NONE");
+    }
+
+    /// A 64-bit program's call of `name` with arguments `wide` (each one
+    /// whole, as the 64-bit call hands them over).
+    fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, wide: &[u64]) -> u32 {
+        let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+        crate::win32::x64::with_whole(ctx, wide, || dispatch(ctx, memory, "ole32.dll", &ImportName::ByName(name.into()), &narrow)).unwrap().value
+    }
+
+    /// A 64-bit program's advise sinks, data object, moniker, FORMATETC
+    /// and out pointers on its heap above 4 GiB (#1652): the holders keep
+    /// the sinks whole and call them, and the data object, through their
+    /// whole vtables and methods; the holder and the cookies are written
+    /// at the whole out pointers.
+    #[test]
+    fn a_64_bit_program_s_advise_sinks_above_4_gib_are_kept_and_called_whole() {
+        use crate::win32::nt6::testing::High;
+        const SINK: u64 = 0x2_0000_2000;
+        const DATA: u64 = 0x2_0000_3000;
+        const FORMAT: u64 = 0x2_0000_4000;
+        const OUT: u64 = 0x2_0000_5000;
+        const COOKIE: u64 = 0x2_0000_5010;
+        const MONIKER: u64 = 0x2_0000_6000;
+        // IAdviseSink's methods and IDataObject's, above 4 GiB too.
+        let sink: Vec<u64> = (0..8).map(|i| 0x3_0000_0000 + 0x10 * i).collect();
+        let data: Vec<u64> = (0..12).map(|i| 0x3_0000_1000 + 0x10 * i).collect();
+        let ctx = ApiContext::default();
+        let mut m = High::new();
+        m.object(SINK, 0x2_0000_2100, &sink);
+        m.object(DATA, 0x2_0000_3100, &data);
+        let read_u32 = |m: &mut High, at: u64| m.read_bytes_at(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+
+        // IOleAdviseHolder: Advise(sink, &cookie), SendOnRename(moniker),
+        // SendOnClose, Unadvise(cookie).
+        assert_eq!(call64(&ctx, &mut m, "CreateOleAdviseHolder", &[OUT]), S_OK);
+        let holder = crate::win32::nt6::typeinfo::read_ptr(&mut m, OUT);
+        assert!(holder != 0 && holder < 1 << 32, "OTW's own, written whole: {holder:#x}");
+        assert_eq!(m.read_u32(OUT as u32), Some(0), "nothing at the low half of the out pointer");
+        let _ = m.write_bytes_at(COOKIE, &[0xAA; 4]);
+        assert_eq!(call64(&ctx, &mut m, "OleAdv_Advise", &[holder, SINK, COOKIE]), S_OK);
+        let cookie = read_u32(&mut m, COOKIE).unwrap();
+        assert_ne!(cookie, 0);
+        assert_eq!(m.take_calls(), [(sink[1], vec![SINK])], "AddRef");
+        assert_eq!(call64(&ctx, &mut m, "OleAdv_SendOnRename", &[holder, MONIKER]), S_OK);
+        assert_eq!(call64(&ctx, &mut m, "OleAdv_SendOnClose", &[holder]), S_OK);
+        assert_eq!(m.take_calls(), [(sink[5], vec![SINK, MONIKER]), (sink[7], vec![SINK])], "OnRename, OnClose");
+        assert_eq!(call64(&ctx, &mut m, "OleAdv_Unadvise", &[holder, u64::from(cookie)]), S_OK);
+        assert_eq!(m.take_calls(), [(sink[2], vec![SINK])], "Release");
+
+        // IDataAdviseHolder: Advise(data object, FORMATETC, advf, sink,
+        // &cookie), SendOnDataChange(data object, 0, 0).
+        assert_eq!(call64(&ctx, &mut m, "CreateDataAdviseHolder", &[OUT]), S_OK);
+        let holder = crate::win32::nt6::typeinfo::read_ptr(&mut m, OUT);
+        let _ = m.write_bytes_at(FORMAT, &crate::win32::clipboard::OleLayout { x64: true }.formatetc(1, 1));
+        assert_eq!(call64(&ctx, &mut m, "DataAdv_Advise", &[holder, DATA, FORMAT, 0, SINK, COOKIE]), S_OK);
+        let cookie = read_u32(&mut m, COOKIE).unwrap();
+        assert_eq!(m.take_calls(), [(sink[1], vec![SINK])], "AddRef");
+        assert_eq!(call64(&ctx, &mut m, "DataAdv_SendOnDataChange", &[holder, DATA, 0, 0]), S_OK);
+        let calls = m.take_calls();
+        assert_eq!((calls.len(), calls[0].0, calls[0].1[0], calls[1].0, calls[1].1[0]), (2, data[3], DATA, sink[3], SINK), "GetData, OnDataChange: {calls:x?}");
+        assert_eq!(m.read_bytes_at(calls[1].1[1], 2), Some(vec![1, 0]), "the format asked for");
+        assert_eq!(call64(&ctx, &mut m, "DataAdv_Unadvise", &[holder, u64::from(cookie)]), S_OK);
+        assert_eq!(m.take_calls(), [(sink[2], vec![SINK])], "Release");
     }
 }

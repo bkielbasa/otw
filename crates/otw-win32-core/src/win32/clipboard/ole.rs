@@ -9,26 +9,31 @@ use super::*;
 
 // ── OLE data objects ─────────────────────────────────────────────────────
 
-/// Call method `index` of a COM interface (stdcall, `this` first; in a
-/// 64-bit process its vtable holds 64-bit pointers).
-pub fn com_call(
-    memory: &mut dyn GuestMemory,
-    object: u32,
-    index: u32,
-    args: &[u32],
-) -> Option<u32> {
-    if memory.ptr_size() == 8 {
-        let vtable = memory.read_ptr(object)?;
-        let method = memory.read_ptr(u32::try_from(vtable).ok()? + index * 8)?;
-        let call_args: Vec<u64> = core::iter::once(object).chain(args.iter().copied()).map(u64::from).collect();
-        return memory.call_guest_at(method, &call_args).map(|value| value as u32);
+/// Call method `index` of a COM interface (stdcall, `this` first): its
+/// HRESULT (the low half of what it returned). The object, its vtable and
+/// the method at their whole addresses, the vtable's entries of the
+/// process's width: a 64-bit program's object, vtable and code may be
+/// above 4 GiB (#1652). `args` are values that fit in 32 bits (DWORDs,
+/// OTW's own scratch memory); [`com_call_wide`] takes the program's
+/// pointers whole. None for a null object, vtable or method.
+pub fn com_call(memory: &mut dyn GuestMemory, object: impl Into<u64>, index: u32, args: &[u32]) -> Option<u32> {
+    let args: Vec<u64> = args.iter().map(|&arg| u64::from(arg)).collect();
+    com_call_wide(memory, object.into(), index, &args)
+}
+
+/// [`com_call`] with arguments of the pointer's width (a 64-bit program's
+/// pointers whole).
+pub fn com_call_wide(memory: &mut dyn GuestMemory, object: u64, index: u32, args: &[u64]) -> Option<u32> {
+    use crate::win32::nt6::typeinfo::{call_method, read_ptr};
+    if object == 0 {
+        return None;
     }
-    let vtable = memory.read_u32(object)?;
-    let method = memory.read_u32(vtable + index * 4)?;
-    let mut call_args = Vec::with_capacity(args.len() + 1);
-    call_args.push(object);
-    call_args.extend_from_slice(args);
-    memory.call_guest(method, &call_args)
+    let size = u64::from(memory.ptr_size());
+    let vtable = read_ptr(memory, object);
+    if vtable == 0 || read_ptr(memory, vtable + u64::from(index) * size) == 0 {
+        return None;
+    }
+    call_method(memory, object, index, args).map(|value| value as u32)
 }
 
 /// FORMATETC { cfFormat, ptd, dwAspect, lindex, tymed } and STGMEDIUM
@@ -64,32 +69,58 @@ impl OleLayout {
     }
     /// (cfFormat, tymed) of a FORMATETC.
     pub fn read_formatetc(self, memory: &mut dyn GuestMemory, at: u32) -> (u32, u32) {
-        let cf = memory.read_bytes(at, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32).unwrap_or(0);
-        let tymed = memory.read_u32(at + if self.x64 { 24 } else { 16 }).unwrap_or(0);
-        (cf, tymed)
+        self.read_formatetc_at(memory, at.into())
     }
-    /// (tymed, handle, pUnkForRelease) of a STGMEDIUM.
-    pub fn read_medium(self, memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u32) {
-        let tymed = memory.read_u32(at).unwrap_or(0);
+    /// [`read_formatetc`](Self::read_formatetc) at a whole address (a
+    /// 64-bit program's may be above 4 GiB, #1652).
+    pub fn read_formatetc_at(self, memory: &mut dyn GuestMemory, at: u64) -> (u32, u32) {
+        let cf = memory.read_bytes_at(at, 2).map_or(0, |b| u32::from(u16::from_le_bytes([b[0], b[1]])));
+        (cf, read_u32_at(memory, at + if self.x64 { 24 } else { 16 }))
+    }
+    /// (tymed, handle, pUnkForRelease) of a STGMEDIUM, the object whole.
+    pub fn read_medium(self, memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u64) {
+        self.read_medium_at(memory, at.into())
+    }
+    /// [`read_medium`](Self::read_medium) at a whole address (a 64-bit
+    /// program's may be above 4 GiB, its object too, #1652).
+    pub fn read_medium_at(self, memory: &mut dyn GuestMemory, at: u64) -> (u32, u32, u64) {
+        let tymed = read_u32_at(memory, at);
         if self.x64 {
-            (tymed, memory.read_ptr(at + 8).unwrap_or(0) as u32, memory.read_ptr(at + 16).unwrap_or(0) as u32)
+            (tymed, read_u64_at(memory, at + 8) as u32, read_u64_at(memory, at + 16))
         } else {
-            (tymed, memory.read_u32(at + 4).unwrap_or(0), memory.read_u32(at + 8).unwrap_or(0))
+            (tymed, read_u32_at(memory, at + 4), u64::from(read_u32_at(memory, at + 8)))
         }
     }
+    /// The STGMEDIUM's object (an IStream, an IStorage) whole.
+    pub fn medium_object(self, memory: &mut dyn GuestMemory, at: u64) -> u64 {
+        if self.x64 { read_u64_at(memory, at + 8) } else { u64::from(read_u32_at(memory, at + 4)) }
+    }
     pub fn write_medium(self, memory: &mut dyn GuestMemory, at: u32, tymed: u32, handle: u32) {
+        self.write_medium_at(memory, at.into(), tymed, handle);
+    }
+    /// [`write_medium`](Self::write_medium) at a whole address.
+    pub fn write_medium_at(self, memory: &mut dyn GuestMemory, at: u64, tymed: u32, handle: u32) {
         let mut out = vec![0u8; self.medium_size() as usize];
         out[..4].copy_from_slice(&tymed.to_le_bytes());
         let at_handle = if self.x64 { 8 } else { 4 };
         out[at_handle..at_handle + 4].copy_from_slice(&handle.to_le_bytes());
-        let _ = memory.write_bytes(at, &out);
+        let _ = memory.write_bytes_at(at, &out);
     }
 }
 
-/// Release a STGMEDIUM (ReleaseStgMedium).
-pub fn release_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: u32) {
+fn read_u32_at(memory: &mut dyn GuestMemory, at: u64) -> u32 {
+    memory.read_bytes_at(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+fn read_u64_at(memory: &mut dyn GuestMemory, at: u64) -> u64 {
+    memory.read_bytes_at(at, 8).map_or(0, |b| u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
+}
+
+/// Release a STGMEDIUM (ReleaseStgMedium), at its whole address.
+pub fn release_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: impl Into<u64>) {
+    let medium = medium.into();
     let layout = OleLayout::of(memory);
-    let (tymed, handle, release) = layout.read_medium(memory, medium);
+    let (tymed, handle, release) = layout.read_medium_at(memory, medium);
     if release != 0 {
         com_call(memory, release, 2, &[]);
     } else if handle != 0 {
@@ -105,13 +136,13 @@ pub fn release_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: u3
             _ => {}
         }
     }
-    let _ = memory.write_bytes(medium, &vec![0u8; layout.medium_size() as usize]);
+    let _ = memory.write_bytes_at(medium, &vec![0u8; layout.medium_size() as usize]);
 }
 
 /// The formats a guest IDataObject offers (EnumFormatEtc), as (format,
 /// medium) to ask it for: memory, and a GDI bitmap for CF_BITMAP; what
 /// QueryGetData accepts of the usual ones when it lists none.
-fn offered_formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> Vec<(u32, u32)> {
+fn offered_formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) -> Vec<(u32, u32)> {
     let layout = OleLayout::of(memory);
     let scratch = ctx.shared.borrow_mut().heap.alloc(96).unwrap_or(0);
     if scratch == 0 {
@@ -121,7 +152,8 @@ fn offered_formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) 
     let mut offered: Vec<(u32, u32)> = Vec::new();
     let _ = memory.write_ptr(enum_out, 0);
     if com_call(memory, object, 8, &[1, enum_out]) == Some(0) {
-        let enumerator = memory.read_ptr(enum_out).unwrap_or(0) as u32;
+        // (Whole: a 64-bit program's enumerator may be above 4 GiB.)
+        let enumerator = crate::win32::nt6::typeinfo::read_ptr(memory, u64::from(enum_out));
         if enumerator != 0 {
             for _ in 0..32 {
                 let _ = memory.write_u32(fetched, 0);
@@ -156,7 +188,7 @@ fn offered_formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) 
 /// What a guest IDataObject offers, read into host bytes: each format it
 /// offers that comes in global memory or as a bitmap (made a DIB). A drag
 /// into another process carries this there.
-pub fn read_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> Vec<(ClipFormat, Vec<u8>)> {
+pub fn read_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) -> Vec<(ClipFormat, Vec<u8>)> {
     offered_formats(ctx, memory, object)
         .into_iter()
         .filter_map(|(cf, tymed)| ole_get(ctx, memory, object, cf, tymed))
@@ -165,7 +197,7 @@ pub fn read_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) 
 
 /// Ask a guest IDataObject for `cf` in medium `tymed` (GetData): the
 /// format and bytes the clipboard keeps of it.
-fn ole_get(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, cf: u32, tymed: u32) -> Option<(ClipFormat, Vec<u8>)> {
+fn ole_get(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, cf: u32, tymed: u32) -> Option<(ClipFormat, Vec<u8>)> {
     let layout = OleLayout::of(memory);
     let scratch = ctx.shared.borrow_mut().heap.alloc(64)?;
     let (fmt, medium) = (scratch, scratch + 32);
@@ -199,8 +231,10 @@ fn ole_get(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, cf: u32,
 /// (IDataObject::GetData) only when someone wants it (WM_RENDERFORMAT),
 /// the rest by OleFlushClipboard or as the window goes
 /// (WM_RENDERALLFORMATS). NULL: only emptied. The listeners are told
-/// once.
-pub fn ole_set(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) {
+/// once. The object kept whole (a 64-bit program's may be above 4 GiB,
+/// #1652).
+pub fn ole_set(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: impl Into<u64>) {
+    let object = object.into();
     sync(ctx, memory);
     let window = if object != 0 { ole_window(ctx, memory) } else { 0 };
     // OLE's clipboard window opens the clipboard for it.

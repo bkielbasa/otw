@@ -532,7 +532,12 @@ pub fn dispatch(
         "PickIconDlg" | "GetFileNameFromBrowse" | "PathYetAnotherMakeUniqueName" | "SHFindFiles" => 0,
         // SHDoDragDrop(window, data, source, allowed, &effect): DoDragDrop,
         // with the shell's own drop source when none is given.
-        "SHDoDragDrop" => crate::win32::dragdrop::do_drag_drop(ctx, memory, args[1], (args[2] != 0).then_some(args[2]), args[3], args[4]),
+        // (The objects and &effect whole: a 64-bit program's may be above
+        // 4 GiB, #1652.)
+        "SHDoDragDrop" => {
+            let w = crate::win32::x64::whole_args(ctx, &args[..5]);
+            crate::win32::dragdrop::do_drag_drop(ctx, memory, w[1], (w[2] != 0).then_some(w[2]), args[3], w[4])
+        }
         "DAD_AutoScroll" => 0,
         "DAD_DragEnterEx" | "DAD_DragLeave" | "DAD_DragMove" | "DAD_SetDragImage"
         | "DAD_ShowDragImage" => 1,

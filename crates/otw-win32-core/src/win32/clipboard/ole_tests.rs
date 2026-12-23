@@ -91,7 +91,7 @@ fn a_64_bit_programs_data_object_is_read_with_64_bit_layouts() {
     ole_set(&ctx, &mut memory, OBJECT);
     assert_eq!(get_unicode_text(&ctx, &mut memory), Some("Zażółć 😀".encode_utf16().collect()));
     assert_eq!(get_text(&ctx, &mut memory).map(|t| t.starts_with(b"Zaz\xF3lc")), Some(true));
-    assert_eq!(ctx.shared.borrow().clipboard.ole_source, OBJECT);
+    assert_eq!(ctx.shared.borrow().clipboard.ole_source, u64::from(OBJECT));
 }
 
 /// A 2x2 CF_DIBV5 as Firefox's Copy Image gives it: 32 bits a pixel,
@@ -265,4 +265,47 @@ fn ole_window_renders_what_is_promised_as_ole_ends_or_the_program_exits() {
         assert_eq!(get_unicode_text(&viewer, &mut theirs), Some("left behind ż".encode_utf16().collect()));
         crate::win32::kobj::with(|k| k.end(viewer.shared.borrow().pid, 0));
     }
+}
+
+/// A 64-bit program's IDataObject (and its IEnumFORMATETC) on its heap
+/// above 4 GiB (#1652): OleSetClipboard holds it and asks it through its
+/// whole vtable and methods, its enumerator handed back whole too;
+/// OleIsCurrentClipboard knows it by its whole address; OleFlushClipboard
+/// asks it for what it promised and lets it go.
+#[test]
+fn a_64_bit_data_object_above_4_gib_is_kept_and_called_whole() {
+    use crate::win32::nt6::testing::High;
+    const HIGH_OBJECT: u64 = 0x2_0000_1000;
+    const HIGH_ENUMERATOR: u64 = 0x2_0000_1100;
+    let methods: Vec<u64> = (0..12).map(|i| 0x3_0000_0000 + 0x10 * i).collect();
+    let enumerator: Vec<u64> = (0..7).map(|i| 0x3_0000_1000 + 0x10 * i).collect();
+    let ctx = ole_process(crate::win32::tid::next_id());
+    let mut memory = High::new();
+    memory.object(HIGH_OBJECT, 0x2_0000_2000, &methods);
+    memory.object(HIGH_ENUMERATOR, 0x2_0000_2100, &enumerator);
+    // EnumFormatEtc(direction, &enumerator) hands its enumerator over.
+    memory.answers.push((methods[8], 2, HIGH_ENUMERATOR));
+    let call = |memory: &mut High, name: &str, wide: &[u64]| {
+        let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+        crate::win32::x64::with_whole(&ctx, wide, || ole(&ctx, memory, name, &narrow))
+    };
+    // (Only the program's objects' calls: OLE's window is OTW's.)
+    let theirs = |memory: &mut High| -> Vec<(u64, Vec<u64>)> {
+        memory.take_calls().into_iter().filter(|(at, _)| methods.contains(at) || enumerator.contains(at)).collect()
+    };
+    assert_eq!(call(&mut memory, "OleSetClipboard", &[HIGH_OBJECT]), 0);
+    let calls = theirs(&mut memory);
+    assert_eq!(calls[0], (methods[1], vec![HIGH_OBJECT]), "AddRef");
+    assert_eq!((calls[1].0, &calls[1].1[..2]), (methods[8], &[HIGH_OBJECT, 1][..]), "EnumFormatEtc(DATADIR_GET)");
+    assert_eq!((calls[2].0, calls[2].1[0]), (enumerator[3], HIGH_ENUMERATOR), "Next");
+    assert_eq!(calls[3], (enumerator[2], vec![HIGH_ENUMERATOR]), "Release");
+    assert!(calls.len() > 4 && calls[4..].iter().all(|(at, args)| *at == methods[5] && args[0] == HIGH_OBJECT), "QueryGetData of the usual formats: {calls:x?}");
+    assert_eq!(ctx.shared.borrow().clipboard.ole_source, HIGH_OBJECT);
+    assert_eq!(call(&mut memory, "OleIsCurrentClipboard", &[HIGH_OBJECT]), 0, "S_OK");
+    assert_eq!(call(&mut memory, "OleIsCurrentClipboard", &[HIGH_OBJECT & 0xFFFF_FFFF]), 1, "S_FALSE: its low half is another");
+    assert_eq!(call(&mut memory, "OleFlushClipboard", &[]), 0);
+    let calls = theirs(&mut memory);
+    assert_eq!(calls.last(), Some(&(methods[2], vec![HIGH_OBJECT])), "let go of: {calls:x?}");
+    assert!(calls[..calls.len() - 1].iter().all(|(at, args)| *at == methods[3] && args[0] == HIGH_OBJECT), "GetData of what it promised: {calls:x?}");
+    assert_eq!(ctx.shared.borrow().clipboard.ole_source, 0);
 }

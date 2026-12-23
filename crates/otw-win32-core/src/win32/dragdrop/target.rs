@@ -61,13 +61,13 @@ pub fn local_at(ctx: &ApiContext, top: Option<u32>, at: (i32, i32), files: bool)
 /// arguments: two stack words in a 32-bit process, one register (x in its
 /// low half) in a 64-bit one. The target, its vtable and its methods at
 /// their whole addresses (a 64-bit program's may be above 4 GiB, #1648).
-fn call_with_point(memory: &mut dyn GuestMemory, object: u64, index: u32, before: &[u32], at: (i32, i32), after: &[u32]) -> Option<u32> {
+fn call_with_point(memory: &mut dyn GuestMemory, object: u64, index: u32, before: &[u64], at: (i32, i32), after: &[u32]) -> Option<u32> {
     let point: Vec<u64> = if memory.ptr_size() == 8 {
         vec![u64::from(at.0 as u32) | (u64::from(at.1 as u32) << 32)]
     } else {
         vec![u64::from(at.0 as u32), u64::from(at.1 as u32)]
     };
-    let args: Vec<u64> = before.iter().map(|&a| u64::from(a)).chain(point).chain(after.iter().map(|&a| u64::from(a))).collect();
+    let args: Vec<u64> = before.iter().copied().chain(point).chain(after.iter().map(|&a| u64::from(a))).collect();
     call_method(memory, object, index, &args).map(|value| value as u32)
 }
 
@@ -79,13 +79,15 @@ pub(super) struct Calls {
 
 impl Calls {
     /// DragEnter: the effect it chose, None when it refused the drag.
-    pub(super) fn enter(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, local: Local, data: u32, keys: u32, at: (i32, i32), allowed: u32) -> Option<u32> {
+    /// (The data object whole: a 64-bit program's may be above 4 GiB,
+    /// #1652.)
+    pub(super) fn enter(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, local: Local, data: impl Into<u64>, keys: u32, at: (i32, i32), allowed: u32) -> Option<u32> {
         match local {
             Local::None => Some(DROPEFFECT_NONE),
             Local::Files { .. } => Some(DROPEFFECT_COPY & allowed),
             Local::Ole { target, .. } => {
                 let _ = memory.write_u32(self.cell, allowed);
-                let hr = call_with_point(memory, target, 3, &[data, keys], at, &[self.cell]).unwrap_or(E_INVALIDARG);
+                let hr = call_with_point(memory, target, 3, &[data.into(), keys.into()], at, &[self.cell]).unwrap_or(E_INVALIDARG);
                 let _ = ctx;
                 (hr == S_OK).then(|| memory.read_u32(self.cell).unwrap_or(0) & allowed)
             }
@@ -98,7 +100,7 @@ impl Calls {
             Local::Files { .. } => DROPEFFECT_COPY & allowed,
             Local::Ole { target, .. } => {
                 let _ = memory.write_u32(self.cell, allowed);
-                call_with_point(memory, target, 4, &[keys], at, &[self.cell]);
+                call_with_point(memory, target, 4, &[keys.into()], at, &[self.cell]);
                 memory.read_u32(self.cell).unwrap_or(0) & allowed
             }
         }
@@ -111,7 +113,7 @@ impl Calls {
     }
 
     /// Drop: (its HRESULT, the effect).
-    pub(super) fn drop(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, local: Local, data: u32, files: &dyn Fn(&mut dyn GuestMemory) -> Vec<String>, keys: u32, at: (i32, i32), allowed: u32) -> (u32, u32) {
+    pub(super) fn drop(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, local: Local, data: impl Into<u64>, files: &dyn Fn(&mut dyn GuestMemory) -> Vec<String>, keys: u32, at: (i32, i32), allowed: u32) -> (u32, u32) {
         match local {
             Local::None => (S_OK, DROPEFFECT_NONE),
             Local::Files { hwnd } => {
@@ -123,7 +125,7 @@ impl Calls {
             }
             Local::Ole { target, .. } => {
                 let _ = memory.write_u32(self.cell, allowed);
-                let hr = call_with_point(memory, target, 6, &[data, keys], at, &[self.cell]).unwrap_or(E_INVALIDARG);
+                let hr = call_with_point(memory, target, 6, &[data.into(), keys.into()], at, &[self.cell]).unwrap_or(E_INVALIDARG);
                 (hr, memory.read_u32(self.cell).unwrap_or(0) & allowed)
             }
         }
@@ -131,7 +133,7 @@ impl Calls {
 }
 
 /// The files a data object of this process offers (its CF_HDROP).
-pub(super) fn object_files(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32) -> Vec<String> {
+pub(super) fn object_files(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u64) -> Vec<String> {
     let layout = OleLayout::of(memory);
     let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(64) else { return Vec::new() };
     let (format, medium) = (scratch, scratch + 32);
@@ -153,7 +155,7 @@ pub(super) fn object_files(ctx: &ApiContext, memory: &mut dyn GuestMemory, data:
 
 /// Whether a data object of this process offers files (QueryGetData of
 /// CF_HDROP).
-pub(super) fn object_has_files(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32) -> bool {
+pub(super) fn object_has_files(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u64) -> bool {
     let layout = OleLayout::of(memory);
     let Some(format) = ctx.shared.borrow_mut().heap.alloc(32) else { return false };
     let _ = memory.write_bytes(format, &layout.formatetc(CF_HDROP, TYMED_HGLOBAL));

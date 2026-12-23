@@ -31,10 +31,12 @@ pub(super) enum Current {
 }
 
 pub(super) struct Drag {
-    pub(super) data: u32,
+    /// The program's data object and IDropSource, whole (a 64-bit
+    /// program's may be above 4 GiB, #1652).
+    pub(super) data: u64,
     /// The program's IDropSource; none: the shell's default one
     /// (SHDoDragDrop without one).
-    pub(super) source: Option<u32>,
+    pub(super) source: Option<u64>,
     pub(super) allowed: u32,
     pub(super) effect: u32,
     pub(super) calls: Calls,
@@ -362,8 +364,11 @@ pub(super) fn wait_for_shell(ctx: &ApiContext, memory: &mut dyn GuestMemory, id:
 }
 
 /// DoDragDrop(data, source, allowed effects, &effect); `source` None for
-/// the shell's default drop source (SHDoDragDrop without one).
-pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, source: Option<u32>, allowed: u32, effect_out: u32) -> u32 {
+/// the shell's default drop source (SHDoDragDrop without one). The
+/// objects and `&effect` at their whole addresses (a 64-bit program's may
+/// be above 4 GiB, #1652).
+pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: impl Into<u64>, source: Option<impl Into<u64>>, allowed: u32, effect_out: u64) -> u32 {
+    let (data, source): (u64, Option<u64>) = (data.into(), source.map(Into::into));
     if data == 0 || source == Some(0) || effect_out == 0 {
         return E_INVALIDARG;
     }
@@ -442,7 +447,7 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
     ctx.shared.borrow_mut().heap.free(cell);
     ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.remove(&data);
     ctx.shared.borrow_mut().ext.get_mut::<Describable>().0.remove(&data);
-    let _ = memory.write_u32(effect_out, drag.effect);
+    let _ = memory.write_bytes_at(effect_out, &drag.effect.to_le_bytes());
     if trace() {
         eprintln!("[dragdrop] DoDragDrop ends {:#x}, effect {:#x}", drag.result, drag.effect);
     }

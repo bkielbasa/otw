@@ -102,7 +102,8 @@ pub(super) fn drag_over(session: u64) {
 /// descriptor names is only what the source expects (Firefox names 0 for
 /// a picture it has shown before, and gives all of it). Whether any was
 /// asked.
-pub(super) fn answer_asks(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: u64, data: u32, files: &[Virtual]) -> bool {
+pub(super) fn answer_asks(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: u64, data: impl Into<u64>, files: &[Virtual]) -> bool {
+    let data = data.into();
     let asked: Vec<(u64, u32)> = with_asks(|asks| {
         let mine = asks.asked.iter().filter(|a| a.1 == session).map(|a| (a.0, a.2)).collect();
         asks.asked.retain(|a| a.1 != session);

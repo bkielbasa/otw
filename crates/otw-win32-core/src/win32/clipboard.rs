@@ -312,7 +312,8 @@ pub struct Clipboard {
     pub open: u32,
     pub owner: u32,
     pub handles: HashMap<u32, u32>,
-    pub ole_source: u32,
+    /// (Whole: a 64-bit program's data object may be above 4 GiB.)
+    pub ole_source: u64,
     /// OLE's clipboard window (CLIPBRDWNDCLASS): it owns what
     /// OleSetClipboard put there and renders it from `ole_source` when
     /// asked. 0 until the first OleSetClipboard.

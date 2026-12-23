@@ -24,7 +24,7 @@ fn listeners_hear_of_a_change_once_the_clipboard_is_closed() {
     // An EDIT control's copy, OLE's: once each.
     set_text(&ctx, &mut memory, 0x10, b"two");
     assert_eq!(posted(&ctx, 0x10, WM_CLIPBOARDUPDATE), 2);
-    ole_set(&ctx, &mut memory, 0);
+    ole_set(&ctx, &mut memory, 0u32);
     assert_eq!(posted(&ctx, 0x10, WM_CLIPBOARDUPDATE), 3);
     // Reading it changes nothing.
     get_text(&ctx, &mut memory);

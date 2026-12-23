@@ -205,15 +205,19 @@ pub(super) const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0
 pub(super) const IID_IDATAOBJECT: [u8; 16] = [0x0E, 0x01, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
 
 /// The method `method` of a `DropData_` data object, `args[0]` the object.
+/// The program's pointers (IIDs, FORMATETCs, STGMEDIUMs, out pointers)
+/// are taken whole: a 64-bit target's may be above 4 GiB (#1652).
 pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, args: &[u32]) -> u32 {
+    use crate::win32::nt6::typeinfo::write_ptr;
+    let wide = crate::win32::x64::whole_args(ctx, args);
     let this = args[0];
     let layout = OleLayout::of(memory);
     match method {
         "QueryInterface" => {
-            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            let iid = memory.read_bytes_at(wide[1], 16).unwrap_or_default();
             let found = iid == IID_IUNKNOWN || iid == IID_IDATAOBJECT;
-            if args[2] != 0 {
-                let _ = memory.write_ptr(args[2], if found { u64::from(this) } else { 0 });
+            if wide[2] != 0 {
+                write_ptr(memory, wide[2], if found { u64::from(this) } else { 0 });
             }
             if !found {
                 return E_NOINTERFACE;
@@ -257,8 +261,8 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
             }
         }
         "GetData" | "QueryGetData" => {
-            let (cf, tymed) = layout.read_formatetc(memory, args[1]);
-            let lindex = read_lindex(layout, memory, args[1]);
+            let (cf, tymed) = layout.read_formatetc_at(memory, wide[1]);
+            let lindex = read_lindex(layout, memory, wide[1]);
             // Whether it is offered: a file's bytes are not read for that.
             if method == "QueryGetData" && clipboard::format_of(ctx, cf) == ClipFormat::Named(FILE_CONTENTS.into()) {
                 let offered = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get(&this).is_some_and(|s| s.entries.iter().any(|(f, _)| *f == ClipFormat::Named(FILE_CONTENTS.into())));
@@ -273,14 +277,15 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
             }
             let Some(handle) = ctx.shared.borrow_mut().heap.alloc(bytes.len().max(1) as u32) else { return E_OUTOFMEMORY };
             let _ = memory.write_bytes(handle, &bytes);
-            layout.write_medium(memory, args[2], TYMED_HGLOBAL, handle);
+            layout.write_medium_at(memory, wide[2], TYMED_HGLOBAL, handle);
             S_OK
         }
         "GetCanonicalFormatEtc" => {
-            if args[2] != 0 {
-                if let Some(bytes) = memory.read_bytes(args[1], layout.formatetc_size() as usize) {
-                    let _ = memory.write_bytes(args[2], &bytes);
-                    let _ = memory.write_ptr(args[2] + memory.ptr_size(), 0);
+            if wide[2] != 0 {
+                if let Some(bytes) = memory.read_bytes_at(wide[1], layout.formatetc_size() as usize) {
+                    let _ = memory.write_bytes_at(wide[2], &bytes);
+                    let device = wide[2] + u64::from(memory.ptr_size());
+                    write_ptr(memory, device, 0);
                 }
             }
             DATA_S_SAMEFORMATETC
@@ -288,8 +293,8 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
         // SetData(format, medium, release): kept ("Performed DropEffect",
         // "DropDescription" and the like a target sets).
         "SetData" => {
-            let (cf, _) = layout.read_formatetc(memory, args[1]);
-            let (tymed, handle, _) = layout.read_medium(memory, args[2]);
+            let (cf, _) = layout.read_formatetc_at(memory, wide[1]);
+            let (tymed, handle, _) = layout.read_medium_at(memory, wide[2]);
             if tymed != TYMED_HGLOBAL {
                 return DV_E_TYMED;
             }
@@ -306,22 +311,22 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
                 snapshot.entries.push((format, bytes));
             }
             if args[3] != 0 {
-                clipboard::release_medium(ctx, memory, args[2]);
+                clipboard::release_medium(ctx, memory, wide[2]);
             }
             S_OK
         }
         "EnumFormatEtc" => {
             if args[1] != 1 {
-                if args[2] != 0 {
-                    let _ = memory.write_ptr(args[2], 0);
+                if wide[2] != 0 {
+                    write_ptr(memory, wide[2], 0);
                 }
                 return 0x8000_4001; // E_NOTIMPL
             }
             let formats: Vec<ClipFormat> = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get(&this).map(|s| s.entries.iter().map(|(f, _)| f.clone()).collect()).unwrap_or_default();
             let ids: Vec<u32> = formats.iter().map(|f| clipboard::id_of(ctx, f)).collect();
             let enumerator = crate::win32::ole::format_enumerator(ctx, memory, &ids, 0);
-            if args[2] != 0 {
-                let _ = memory.write_ptr(args[2], u64::from(enumerator));
+            if wide[2] != 0 {
+                write_ptr(memory, wide[2], u64::from(enumerator));
             }
             if enumerator == 0 {
                 E_OUTOFMEMORY

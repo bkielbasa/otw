@@ -162,7 +162,7 @@ pub fn default_image(entries: &[(ClipFormat, Vec<u8>)]) -> Option<crate::win32::
 
 /// The bytes of `format` a data object of this process gives in global
 /// memory (GetData), if it does.
-pub(super) fn object_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, format: &str) -> Option<Vec<u8>> {
+pub(super) fn object_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u64, format: &str) -> Option<Vec<u8>> {
     let layout = OleLayout::of(memory);
     let cf = clipboard::id_of(ctx, &ClipFormat::Named(format.into()));
     let scratch = ctx.shared.borrow_mut().heap.alloc(64)?;
@@ -182,15 +182,17 @@ pub(super) fn object_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, data:
 }
 
 
-/// FORMATETC.lindex of the FORMATETC at `at`.
-pub(super) fn read_lindex(layout: OleLayout, memory: &mut dyn GuestMemory, at: u32) -> i32 {
-    memory.read_u32(at + if layout.x64 { 20 } else { 12 }).unwrap_or(u32::MAX) as i32
+/// FORMATETC.lindex of the FORMATETC at `at` (its whole address: a 64-bit
+/// program's may be above 4 GiB).
+pub(super) fn read_lindex(layout: OleLayout, memory: &mut dyn GuestMemory, at: u64) -> i32 {
+    let at = at + if layout.x64 { 20 } else { 12 };
+    memory.read_bytes_at(at, 4).map_or(-1, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 /// The bytes of file `index` of a data object of this process
 /// (GetData of FileContents with that lindex, in global memory or a
 /// stream), at most `limit` of them.
-pub(super) fn object_file_contents(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, index: u32, limit: Option<u64>) -> Option<Vec<u8>> {
+pub(super) fn object_file_contents(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u64, index: u32, limit: Option<u64>) -> Option<Vec<u8>> {
     const CHUNK: u32 = 0x10000;
     const MOST: usize = 512 << 20;
     let layout = OleLayout::of(memory);
@@ -209,9 +211,11 @@ pub(super) fn object_file_contents(ctx: &ApiContext, memory: &mut dyn GuestMemor
         eprintln!("[dragdrop] GetData(FileContents, lindex {index}): {hr:x?}, tymed {tymed} handle {handle:#x}");
     }
     if hr == Some(S_OK) {
-        let (tymed, handle, release) = layout.read_medium(memory, medium);
+        let (tymed, global, release) = layout.read_medium(memory, medium);
+        // (The stream whole: a 64-bit program's may be above 4 GiB.)
+        let handle = if tymed == TYMED_ISTREAM { layout.medium_object(memory, medium.into()) } else { u64::from(global) };
         match tymed {
-            TYMED_HGLOBAL => out = clipboard::global_bytes(ctx, memory, handle),
+            TYMED_HGLOBAL => out = clipboard::global_bytes(ctx, memory, global),
             TYMED_ISTREAM if handle != 0 => {
                 // IStream::Read until it gives no more.
                 let mut read = Vec::new();
@@ -249,7 +253,7 @@ pub(super) fn object_file_contents(ctx: &ApiContext, memory: &mut dyn GuestMemor
 
 /// What the source offers with each of its virtual files' bytes
 /// (FileContents) added, for a drop that saves them.
-pub(super) fn with_contents(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, mut entries: Vec<(ClipFormat, Vec<u8>)>) -> Vec<(ClipFormat, Vec<u8>)> {
+pub(super) fn with_contents(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u64, mut entries: Vec<(ClipFormat, Vec<u8>)>) -> Vec<(ClipFormat, Vec<u8>)> {
     // Files on a disk are what the shell takes first: their contents are
     // not asked for (Firefox's picture comes both ways).
     if !matches!(shell_takes(&entries), ShellTakes::Virtual(_)) {

@@ -200,7 +200,7 @@ fn guest_offering(ptr: u32, log: &Log, answers: Vec<u32>, sets: u32, drop_result
                 // memory.
                 0x9203 => {
                     let (cf, tymed) = layout.read_formatetc(bytes, args[1] as u32);
-                    let lindex = read_lindex(layout, bytes, args[1] as u32);
+                    let lindex = read_lindex(layout, bytes, args[1]);
                     match offered.iter().position(|(f, _)| *f == cf) {
                         Some(_) if !streams.is_empty() && tymed & TYMED_ISTREAM != 0 && lindex >= 0 => {
                             let Some(content) = streams.get(lindex as usize) else { return DV_E_FORMATETC as u64 };
@@ -724,7 +724,7 @@ fn text_dragged_onto_the_shell_is_copied_there() {
 /// helper's InitializeFromBitmap gives one).
 fn with_drag_image(ctx: &ApiContext) {
     let image = crate::win32::cursor::PointerImage { width: 2, height: 2, hot: (1, 1), pixels: vec![0xFFFF_0000; 4] };
-    ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.insert(DATA, std::sync::Arc::new(image));
+    ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.insert(DATA.into(), std::sync::Arc::new(image));
 }
 
 #[test]
@@ -1316,8 +1316,8 @@ fn a_target_in_another_program_describes_the_drop_to_its_source() {
 fn drag_state(ctx: &ApiContext, current: Current, image: Option<crate::win32::cursor::PointerImage>, describes: bool) -> Drag {
     let cell = ctx.shared.borrow_mut().heap.alloc(4).unwrap();
     Drag {
-        data: DATA,
-        source: Some(SOURCE),
+        data: DATA.into(),
+        source: Some(SOURCE.into()),
         allowed: COPY,
         effect: COPY,
         calls: Calls { cell },
@@ -1434,7 +1434,7 @@ fn initialize_from_window_without_an_answer_gives_the_default_image() {
     let hr = helper_method(&ctx, &mut memory, "DragSrcHelper_InitializeFromWindow", &[source, 0x40, 0x3300, DATA]);
     assert_eq!(hr, S_OK);
     assert!(drag_image_of(&ctx, DATA).is_some());
-    assert!(ctx.shared.borrow_mut().ext.get_mut::<Describable>().0.contains(&DATA));
+    assert!(ctx.shared.borrow_mut().ext.get_mut::<Describable>().0.contains(&u64::from(DATA)));
     assert_eq!(helper_method(&ctx, &mut memory, "DragSrcHelper_InitializeFromWindow", &[source, 0x1234, 0x3300, DATA]), E_FAIL, "no such window");
 }
 
@@ -1479,4 +1479,85 @@ fn a_64_bit_drop_target_above_4_gib_is_kept_and_called_whole() {
     assert_eq!(memory.take_calls(), [(methods[4], vec![HIGH_TARGET, u64::from(MK_LBUTTON), 50 | (60 << 32), 0x500]), (methods[5], vec![HIGH_TARGET])]);
     assert_eq!(revoke(&ctx, &mut memory, 0x40), S_OK);
     assert_eq!(memory.take_calls(), [(methods[2], vec![HIGH_TARGET])], "Release");
+}
+
+/// A 64-bit program's DoDragDrop of a data object and an IDropSource on
+/// its heap above 4 GiB, its `&effect` up there too (#1652): the source's
+/// QueryContinueDrag and GiveFeedback through its whole vtable and method
+/// addresses, a target's DragEnter given the whole data object, the data
+/// object asked through its own, the effect written whole.
+#[test]
+fn a_64_bit_drag_s_source_and_data_object_above_4_gib_are_called_whole() {
+    use crate::kernel::pe::ImportName;
+    use crate::win32::nt6::testing::High;
+    const HIGH_DATA: u64 = 0x2_0000_6000;
+    const HIGH_SOURCE: u64 = 0x2_0000_6100;
+    const HIGH_TARGET: u64 = 0x2_0000_6200;
+    const EFFECT: u64 = 0x2_0000_8000;
+    let data: Vec<u64> = (0..12).map(|i| 0x3_0000_0000 + 0x10 * i).collect();
+    let source: Vec<u64> = (0..5).map(|i| 0x3_0000_1000 + 0x10 * i).collect();
+    let target: Vec<u64> = (0..7).map(|i| 0x3_0000_2000 + 0x10 * i).collect();
+    // No window under the pointer, the left button held, no more input.
+    with_screen(|s| *s = None);
+    take_shell_drops();
+    let ctx = ApiContext::default();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.script = Some(Default::default());
+        shared.gui.cursor = (50, 50);
+        shared.gui.keys[0x01] = 0x80;
+    }
+    let mut memory = High::new();
+    memory.object(HIGH_DATA, 0x2_0000_7000, &data);
+    memory.object(HIGH_SOURCE, 0x2_0000_7100, &source);
+    memory.object(HIGH_TARGET, 0x2_0000_7200, &target);
+    let _ = memory.write_bytes_at(EFFECT, &[0xAA; 4]);
+    let wide = [HIGH_DATA, HIGH_SOURCE, u64::from(COPY), EFFECT];
+    let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+    let result = crate::win32::x64::with_whole(&ctx, &wide, || crate::win32::ole::dispatch(&ctx, &mut memory, "ole32.dll", &ImportName::ByName("DoDragDrop".into()), &narrow)).unwrap().value;
+    assert_eq!(result, DRAGDROP_S_CANCEL, "no more input: cancelled");
+    let calls = memory.take_calls();
+    assert_eq!(calls[..2], [(source[3], vec![HIGH_SOURCE, 0, u64::from(MK_LBUTTON)]), (source[4], vec![HIGH_SOURCE, 0])], "QueryContinueDrag, GiveFeedback");
+    assert!(calls.iter().all(|(method, args)| source.contains(method) && args[0] == HIGH_SOURCE), "{calls:x?}");
+    assert_eq!(memory.read_bytes_at(EFFECT, 4), Some(vec![0; 4]), "DROPEFFECT_NONE, at the whole address");
+    // Over a target of the program: DragEnter(data object, keys, point,
+    // &effect), the data object whole; QueryGetData(CF_HDROP) asked of it.
+    let local = Local::Ole { hwnd: 0x40, target: HIGH_TARGET };
+    let calls = super::target::Calls { cell: 0x500 };
+    calls.enter(&ctx, &mut memory, local, HIGH_DATA, MK_LBUTTON, (50, 60), COPY);
+    assert_eq!(memory.take_calls(), [(target[3], vec![HIGH_TARGET, HIGH_DATA, u64::from(MK_LBUTTON), 50 | (60 << 32), 0x500])]);
+    assert!(object_has_files(&ctx, &mut memory, HIGH_DATA), "the fake answers S_OK");
+    let calls = memory.take_calls();
+    assert_eq!((calls.len(), calls[0].0, calls[0].1[0]), (1, data[5], HIGH_DATA), "{calls:x?}");
+}
+
+/// A 64-bit target's FORMATETC, STGMEDIUM, IID and out pointer above
+/// 4 GiB, given to the copy of another program's data object (#1652):
+/// read and written at their whole addresses.
+#[test]
+fn a_64_bit_target_s_pointers_above_4_gib_reach_the_copied_data_object_whole() {
+    use crate::win32::nt6::testing::High;
+    const FORMAT: u64 = 0x2_0000_3800;
+    const MEDIUM: u64 = 0x2_0000_3900;
+    const OUT: u64 = 0x2_0000_3A00;
+    let ctx = process(&[]);
+    let mut memory = High::new();
+    let text: Vec<u8> = "hi".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    let object = snapshot_object(&ctx, &mut memory, vec![(ClipFormat::Standard(13), text.clone())]);
+    assert_ne!(object, 0);
+    let layout = OleLayout { x64: true };
+    let _ = memory.write_bytes_at(FORMAT, &layout.formatetc(13, TYMED_HGLOBAL));
+    let call = |memory: &mut High, method: &str, wide: &[u64]| {
+        let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+        crate::win32::x64::with_whole(&ctx, wide, || data_method(&ctx, memory, method, &narrow))
+    };
+    assert_eq!(call(&mut memory, "QueryGetData", &[object.into(), FORMAT]), S_OK);
+    assert_eq!(call(&mut memory, "GetData", &[object.into(), FORMAT, MEDIUM]), S_OK);
+    let (tymed, handle, release) = layout.read_medium_at(&mut memory, MEDIUM);
+    assert_eq!((tymed, release), (TYMED_HGLOBAL, 0));
+    assert_eq!(memory.read_bytes(handle, text.len()), Some(text));
+    assert_ne!(memory.read_u32(MEDIUM as u32), Some(TYMED_HGLOBAL), "nothing at the low half");
+    let _ = memory.write_bytes_at(FORMAT, &IID_IDATAOBJECT);
+    assert_eq!(call(&mut memory, "QueryInterface", &[object.into(), FORMAT, OUT]), S_OK);
+    assert_eq!(memory.read_bytes_at(OUT, 8), Some(u64::from(object).to_le_bytes().to_vec()));
 }
