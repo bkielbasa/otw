@@ -576,13 +576,16 @@ impl Parser {
         Ok(Node::If(Box::new(If { not, ignore_case, test, then, otherwise })))
     }
 
-    /// The command of an `if`, an `else` or a `for`: a block, or the rest
-    /// of the line.
+    /// The command of an `if`, an `else` or a `for`: the rest of the line
+    /// (to the `)` of a block it is in), a block and what follows it with
+    /// `|`, `&`, `&&` or `||` too: `for ... do (a) | b` pipes each round,
+    /// `if 1==2 (a) & b` runs nothing, `if x (a) else (b) | c` pipes only
+    /// the else part (pipe1621.cmd round 3, run 51320997194, #1630). A
+    /// then-block followed by `else` ends there.
     fn body(&mut self) -> Result<Node, ParseError> {
         self.skip_blanks();
         match self.peek() {
             None | Some('\n') => Err(ParseError::Syntax),
-            Some('(') => self.block(),
             Some(c) if self.closes_block(c) => Err(ParseError::Syntax),
             _ => {
                 let node = self.sequence(true)?;
@@ -872,6 +875,37 @@ mod tests {
         let node = parse("(\nif 1==1 echo a\necho b\n)").unwrap();
         let Node::Block(body, _) = node else { panic!() };
         assert!(matches!(*body, Node::Seq(..)));
+    }
+
+    #[test]
+    fn operators_after_an_if_or_for_body_belong_to_it() {
+        // pipe1621.cmd round 3 (#1630): the else part, or the then part
+        // without an else, or the for body, takes the rest of the line.
+        let block = |text: &str| Node::Block(Box::new(simple(text)), vec![]);
+        let Node::If(node) = parse("if 1==1 (echo t) else (echo e) | findstr /n .").unwrap() else { panic!() };
+        assert_eq!(node.then, block("echo t"));
+        assert_eq!(node.otherwise, Some(Node::Pipe(Box::new(block("echo e")), Box::new(simple("findstr /n .")))));
+        let Node::If(node) = parse("if 1==2 (echo t) & echo after4").unwrap() else { panic!() };
+        assert_eq!(node.then, Node::Seq(Box::new(block("echo t")), Box::new(simple("echo after4"))));
+        assert_eq!(node.otherwise, None);
+        let Node::If(node) = parse("if 1==2 (echo t) || echo or5").unwrap() else { panic!() };
+        assert!(matches!(node.then, Node::Or(..)));
+        let Node::If(node) = parse("if 1==1 (echo t) else (echo e) && echo and1").unwrap() else { panic!() };
+        assert!(matches!(node.otherwise, Some(Node::And(..))));
+        let Node::If(node) = parse("if 1==2 (a) else if 1==1 (b) else (c) | d").unwrap() else { panic!() };
+        let Some(Node::If(inner)) = &node.otherwise else { panic!() };
+        assert!(matches!(inner.otherwise, Some(Node::Pipe(..))));
+        // A redirection after the else block is the else block's.
+        let Node::If(node) = parse("if 1==1 (echo t1) else (echo e1) >r.txt").unwrap() else { panic!() };
+        assert_eq!(node.then, block("echo t1"));
+        assert!(matches!(node.otherwise, Some(Node::Block(_, ref r)) if r.len() == 1));
+        let Node::For(node) = parse("for %i in (a b) do (echo %i) | findstr /n .").unwrap() else { panic!() };
+        assert!(matches!(node.body, Node::Pipe(..)));
+        let Node::For(node) = parse("for %i in (a b) do (echo %i) & echo after").unwrap() else { panic!() };
+        assert!(matches!(node.body, Node::Seq(..)));
+        // In a block, the body ends at the block's `)`.
+        let Node::Pipe(left, _) = parse("(if 1==1 (echo a) else (echo b)) | more").unwrap() else { panic!() };
+        assert!(matches!(*left, Node::Block(..)));
     }
 
     #[test]

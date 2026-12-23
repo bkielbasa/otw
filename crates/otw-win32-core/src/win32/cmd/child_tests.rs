@@ -247,3 +247,57 @@ fn a_writer_whose_reader_is_gone_says_so_and_ends() {
     into_a_pipe_nobody_reads(&mut host, "cmd /c echo b|| echo or>o1621.txt");
     assert!(!host.exists("C:\\work\\o1621.txt"));
 }
+
+/// pipe1621.cmd's lines of the prec-* sections (round 3), as in the
+/// batch file.
+const PRECEDENCE: &str = "if 1==1 (echo then) | findstr /n .
+if 1==1 echo then | findstr /n .
+if 1==2 echo then | findstr /n .
+if 1==2 (echo t) else echo e | findstr /n .
+if 1==1 (echo t) else echo e | findstr /n .
+if 1==2 (echo a) else if 1==1 (echo b) else (echo c) | findstr /n .
+if 1==1 (echo a) else if 1==1 (echo b) else (echo c) | findstr /n .
+if 1==1 (echo t) else (echo e) & echo after1
+if 1==2 (echo t) else (echo e) & echo after2
+if 1==1 (echo t) & echo after3
+if 1==2 (echo t) & echo after4
+if 1==2 echo t & echo after5
+if 1==1 echo t & echo after6
+if 1==1 (echo t) else (echo e) && echo and1
+if 1==2 (echo t) else (echo e) && echo and2
+if 1==1 (echo t) && echo and3
+if 1==2 (echo t) && echo and4
+if 1==2 (echo t) || echo or5
+if 1==2 (echo t) else (dir nonexist1621 2>nul) || echo or6
+if 1==1 (dir nonexist1621 2>nul) else (echo e) || echo or7
+if 1==2 echo t || echo or8
+if 1==1 dir nonexist1621 2>nul || echo or9
+if 1==1 (echo t1) else (echo e1) >r1630a.txt
+type r1630a.txt
+if 1==2 (echo t2) else (echo e2) >r1630b.txt
+type r1630b.txt
+if 1==1 (echo t3) >r1630c.txt
+type r1630c.txt
+for %%i in (a b) do (echo %%i) | findstr /n .
+for %%i in (a b) do (echo %%i) & echo after-for1
+for %%i in (a b) do echo %%i & echo after-for2
+for %%i in (a b) do (echo %%i) && echo and-for3
+for %%i in (a b) do (dir nonexist1621 2>nul) || echo or-for4
+for %%i in (nomatch1630*) do (echo %%i) & echo after-for5
+for %%i in (a b) do (echo %%i) >r1630d.txt
+type r1630d.txt";
+
+#[test]
+fn a_pipe_or_operator_after_an_if_or_for_body_is_the_bodys() {
+    // #1630: `if x (a) else (b) | c` pipes the else part only, `if 1==2
+    // (a) & b` runs nothing, a for body takes its `| c` each round.
+    let mut host = MemoryHost::new();
+    host.mkdir("C:\\work");
+    let printed = batch(&mut host, PRECEDENCE);
+    // dir's header (this host's volume, not the runner's) left out.
+    let keep = |l: &&str| !l.is_empty() && !l.starts_with(' ');
+    let printed: Vec<&str> = printed.iter().map(String::as_str).filter(keep).collect();
+    let sections = ["prec-if-noelse", "prec-if-else-simple", "prec-if-else-if", "prec-if-amp", "prec-if-andor", "prec-if-redirect", "prec-for"];
+    let expected: Vec<&str> = sections.iter().flat_map(|s| windows(s)).filter(keep).collect();
+    assert_eq!(printed, expected);
+}

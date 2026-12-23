@@ -208,4 +208,101 @@ type el1621.txt
 type el1621b.txt
 (ping -n 2 127.0.0.1>nul & type big1621.txt|| call echo tor=%%^errorlevel%%>el1621c.txt) 2>nul | cmd /c exit 0
 type el1621c.txt
+
+rem Round 3 (#1630, #1631, #1632): what a |, &, &&, || or a redirection
+rem after an if or for body belongs to; if and for written out for the
+rem child cmd; %cmdcmdline% of a cmd started by a batch file; type's
+rem failure into a pipe whose reader is gone and ERRORLEVEL.
+echo == prec-if-noelse
+if 1==1 (echo then) | findstr /n .
+if 1==1 echo then | findstr /n .
+if 1==2 echo then | findstr /n .
+echo == prec-if-else-simple
+if 1==2 (echo t) else echo e | findstr /n .
+if 1==1 (echo t) else echo e | findstr /n .
+echo == prec-if-else-if
+if 1==2 (echo a) else if 1==1 (echo b) else (echo c) | findstr /n .
+if 1==1 (echo a) else if 1==1 (echo b) else (echo c) | findstr /n .
+echo == prec-if-amp
+if 1==1 (echo t) else (echo e) & echo after1
+if 1==2 (echo t) else (echo e) & echo after2
+if 1==1 (echo t) & echo after3
+if 1==2 (echo t) & echo after4
+if 1==2 echo t & echo after5
+if 1==1 echo t & echo after6
+echo == prec-if-andor
+if 1==1 (echo t) else (echo e) && echo and1
+if 1==2 (echo t) else (echo e) && echo and2
+if 1==1 (echo t) && echo and3
+if 1==2 (echo t) && echo and4
+if 1==2 (echo t) || echo or5
+if 1==2 (echo t) else (dir nonexist1621 2>nul) || echo or6
+if 1==1 (dir nonexist1621 2>nul) else (echo e) || echo or7
+if 1==2 echo t || echo or8
+if 1==1 dir nonexist1621 2>nul || echo or9
+echo == prec-if-redirect
+if 1==1 (echo t1) else (echo e1) >r1630a.txt
+type r1630a.txt
+if 1==2 (echo t2) else (echo e2) >r1630b.txt
+type r1630b.txt
+if 1==1 (echo t3) >r1630c.txt
+type r1630c.txt
+echo == prec-for
+for %%i in (a b) do (echo %%i) | findstr /n .
+for %%i in (a b) do (echo %%i) & echo after-for1
+for %%i in (a b) do echo %%i & echo after-for2
+for %%i in (a b) do (echo %%i) && echo and-for3
+for %%i in (a b) do (dir nonexist1621 2>nul) || echo or-for4
+for %%i in (nomatch1630*) do (echo %%i) & echo after-for5
+for %%i in (a b) do (echo %%i) >r1630d.txt
+type r1630d.txt
+echo == cmdline-if-child
+(if 1==1 echo %%cmdcmdline%%) | findstr .
+(if 1==1 (echo %%cmdcmdline%%) else (echo no)) | findstr .
+(if 1==2 (echo no) else echo %%cmdcmdline%%) | findstr .
+(if /i not "a"=="B" echo %%cmdcmdline%%) | findstr .
+(if exist nul echo %%cmdcmdline%%) | findstr .
+(if defined P1621 echo %%cmdcmdline%%) | findstr .
+(if not errorlevel 1 echo %%cmdcmdline%%) | findstr .
+(if cmdextversion 1 echo %%cmdcmdline%%) | findstr .
+(if 1 equ 1 echo %%cmdcmdline%%) | findstr .
+(if 1 lss 2 echo %%cmdcmdline%%) | findstr .
+(if "a" neq "b" echo %%cmdcmdline%%) | findstr .
+(if 1==1 echo %%cmdcmdline%% 2>nul) | findstr .
+(if 1==1 (echo %%cmdcmdline%%) 2>nul) | findstr .
+(if 1==1 (echo %%cmdcmdline%% & echo two)) | findstr .
+if 1==2 (echo no) else (echo %%cmdcmdline%%) | findstr .
+if 1==2 (echo no) else echo %%cmdcmdline%% | findstr .
+echo == cmdline-for-child
+(for %%i in (@@) do echo %%cmdcmdline%%) | findstr .
+(for %%i in (@@) do (echo %%cmdcmdline%%)) | findstr .
+(for %%i in (@@) do @echo %%cmdcmdline%%) | findstr .
+(for /l %%i in (7,1,7) do echo %%cmdcmdline%%) | findstr .
+(for /f "delims=" %%i in ("@@") do echo %%cmdcmdline%%) | findstr .
+(for /f %%i in ("@@") do echo %%cmdcmdline%%) | findstr .
+(for /d %%i in (sub1621) do echo %%cmdcmdline%%) | findstr .
+(for /r sub1621 %%i in (@@) do echo %%cmdcmdline%%) | findstr .
+(for %%i in (@@) do echo %%cmdcmdline%% 2>nul) | findstr .
+(@echo %%cmdcmdline%%) | findstr .
+echo == cmdline-started
+echo [%cmdcmdline%]
+cmd /c echo [%%cmdcmdline%%]
+cmd.exe   /d   /c   "echo [%%cmdcmdline%%]"
+"%ComSpec%" /c echo [%%cmdcmdline%%]
+%ComSpec% /c echo [%%cmdcmdline%%]
+cmd/c echo [%%cmdcmdline%%]
+set CMDCMDLINE=mine1631
+echo [%CMDCMDLINE%]
+set CMDCMDLINE=
+echo == reader-gone-type-errorlevel
+(ping -n 2 127.0.0.1>nul & cmd /c exit 7& type big1621.txt|| call echo tor7=%%^errorlevel%%>el1632a.txt) 2>nul | cmd /c exit 0
+type el1632a.txt
+(ping -n 2 127.0.0.1>nul & cmd /c exit 7& type big1621.txt& call echo tafter7=%%^errorlevel%%>el1632b.txt) 2>nul | cmd /c exit 0
+type el1632b.txt
+(ping -n 2 127.0.0.1>nul & type big1621.txt&& echo tand>el1632c.txt|| echo tor>el1632c.txt) 2>nul | cmd /c exit 0
+type el1632c.txt
+(ping -n 2 127.0.0.1>nul & cmd /c exit 7& type big1621.txt nonexist1632|| call echo tor2=%%^errorlevel%%>el1632d.txt) 2>nul | cmd /c exit 0
+type el1632d.txt
+(ping -n 2 127.0.0.1>nul & cmd /c exit 7& type nonexist1632 big1621.txt|| call echo tor3=%%^errorlevel%%>el1632e.txt) 2>nul | cmd /c exit 0
+type el1632e.txt
 echo == end

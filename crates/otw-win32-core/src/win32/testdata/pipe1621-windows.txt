@@ -206,5 +206,129 @@ The process tried to write to a nonexistent pipe.
 el=0  
 The system cannot find the file specified.
 tor=0  
+== prec-if-noelse
+1:then 
+1:then 
+== prec-if-else-simple
+1:e 
+t
+== prec-if-else-if
+b
+a
+== prec-if-amp
+t
+e
+after2
+t
+after3
+t 
+after6
+== prec-if-andor
+t
+e
+and2
+t
+and3
+ Volume in drive D is (the runner's)
+ Volume Serial Number is (the runner's)
+
+ Directory of D:\run\work1621
+
+or6
+ Volume in drive D is (the runner's)
+ Volume Serial Number is (the runner's)
+
+ Directory of D:\run\work1621
+
+ Volume in drive D is (the runner's)
+ Volume Serial Number is (the runner's)
+
+ Directory of D:\run\work1621
+
+or9
+== prec-if-redirect
+t1
+The system cannot find the file specified.
+e2
+t3
+== prec-for
+1:a 
+1:b 
+a
+after-for1
+b
+after-for1
+a 
+after-for2
+b 
+after-for2
+a
+and-for3
+b
+and-for3
+ Volume in drive D is (the runner's)
+ Volume Serial Number is (the runner's)
+
+ Directory of D:\run\work1621
+
+or-for4
+ Volume in drive D is (the runner's)
+ Volume Serial Number is (the runner's)
+
+ Directory of D:\run\work1621
+
+or-for4
+b
+== cmdline-if-child
+C:\Windows\system32\cmd.exe  /S /D /c" ( if 1== 1 echo %cmdcmdline% )" 
+C:\Windows\system32\cmd.exe  /S /D /c" ( if 1== 1 ( echo %cmdcmdline% ) else ( echo no ) )" 
+C:\Windows\system32\cmd.exe  /S /D /c" ( if 1== 2 ( echo no ) else echo %cmdcmdline% )" 
+C:\Windows\system32\cmd.exe  /S /D /c" ( if /I not "a"== "B" echo %cmdcmdline% )" 
+echo was unexpected at this time.
+echo was unexpected at this time.
+echo was unexpected at this time.
+echo was unexpected at this time.
+1 was unexpected at this time.
+2 was unexpected at this time.
+"b" was unexpected at this time.
+C:\Windows\system32\cmd.exe  /S /D /c" ( if 1== 1 echo %cmdcmdline% 2>nul )"  
+C:\Windows\system32\cmd.exe  /S /D /c" ( if 1== 1 2>nul ( echo %cmdcmdline% ) )" 
+C:\Windows\system32\cmd.exe  /S /D /c" ( if 1== 1 ( echo %cmdcmdline% & echo two ) )" 
+two 
+C:\Windows\system32\cmd.exe  /S /D /c" ( echo %cmdcmdline% )" 
+C:\Windows\system32\cmd.exe  /S /D /c" echo %cmdcmdline% " 
+== cmdline-for-child
+D:\run\work1621>echo C:\Windows\system32\cmd.exe  /S /D /c" ( FOR @@ in (@@) do echo %cmdcmdline% )"  
+C:\Windows\system32\cmd.exe  /S /D /c" ( FOR @@ in (@@) do echo %cmdcmdline% )" 
+D:\run\work1621>(echo C:\Windows\system32\cmd.exe  /S /D /c" ( FOR @@ in (@@) do ( echo %cmdcmdline% ) )"  ) 
+C:\Windows\system32\cmd.exe  /S /D /c" ( FOR @@ in (@@) do ( echo %cmdcmdline% ) )" 
+C:\Windows\system32\cmd.exe  /S /D /c" ( FOR @@ in (@@) do @ echo %cmdcmdline% )" 
+D:\run\work1621>echo C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /L 7 in (7 1 7) do echo %cmdcmdline% )"  
+C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /L 7 in (7 1 7) do echo %cmdcmdline% )" 
+D:\run\work1621>echo C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /F "delims=" @@ in ("@@") do echo %cmdcmdline% )"  
+C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /F "delims=" @@ in ("@@") do echo %cmdcmdline% )" 
+D:\run\work1621>echo C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /F @@ in ("@@") do echo %cmdcmdline% )"  
+C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /F @@ in ("@@") do echo %cmdcmdline% )" 
+D:\run\work1621>echo C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /D sub1621 in (sub1621) do echo %cmdcmdline% )"  
+C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /D sub1621 in (sub1621) do echo %cmdcmdline% )" 
+D:\run\work1621>echo C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /R sub1621 D:\run\work1621\sub1621\@@ in (@@) do echo %cmdcmdline% )"  
+C:\Windows\system32\cmd.exe  /S /D /c" ( FOR /R sub1621 D:\run\work1621\sub1621\@@ in (@@) do echo %cmdcmdline% )" 
+D:\run\work1621>echo C:\Windows\system32\cmd.exe  /S /D /c" ( FOR @@ in (@@) do echo %cmdcmdline% 2>nul )"   2>nul 
+C:\Windows\system32\cmd.exe  /S /D /c" ( FOR @@ in (@@) do echo %cmdcmdline% 2>nul )"  
+C:\Windows\system32\cmd.exe  /S /D /c" ( @ echo %cmdcmdline% )" 
+== cmdline-started
+["C:\Windows\system32\cmd.exe" /d /c "out\pipe1621.cmd > out\pipe1621.txt 2>&1"]
+[cmd  /c echo [%cmdcmdline%]]
+[cmd.exe    /d   /c   "echo [%cmdcmdline%]"]
+["C:\Windows\system32\cmd.exe"  /c echo [%cmdcmdline%]]
+[C:\Windows\system32\cmd.exe  /c echo [%cmdcmdline%]]
+[cmd /c echo [%cmdcmdline%]]
+[mine1631]
+== reader-gone-type-errorlevel
+tor7=0  
+tafter7=0  
+tor  
+tor2=0  
+tor3=0  
 == end
 exit=0
