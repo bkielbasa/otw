@@ -1930,7 +1930,8 @@ impl crate::win32::dlls::Dll for Network {
 
     fn handle_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
         // (A socket used as a file, #1529; its object's name, #1552.)
-        file_object::call(ctx, memory, name, args).or_else(|| file_handle::call(ctx, memory, name, args))
+        // (Its information calls, #1596.)
+        file_object::call(ctx, memory, name, args).or_else(|| file_info::call(ctx, memory, name, args)).or_else(|| file_handle::call(ctx, memory, name, args))
     }
 
     // A socket handed to another process (#1551).
@@ -1974,6 +1975,7 @@ impl crate::win32::dlls::Dll for Network {
         shared.ext.reset::<overlapped::Receives>();
         shared.ext.reset::<ex::Ex>();
         shared.ext.reset::<file_handle::Handles>();
+        shared.ext.reset::<file_info::Files>();
         shared.ext.reset::<crate::win32::nt6::net::AddrWaits>();
         shared.ext.reset::<crate::win32::nt6::winhttp_requests::Handles>();
     }
@@ -1986,6 +1988,7 @@ impl crate::win32::dlls::Dll for Network {
 
 mod events;
 mod file_handle;
+mod file_info; // (#1596)
 mod file_object;
 mod poll;
 mod overlapped;

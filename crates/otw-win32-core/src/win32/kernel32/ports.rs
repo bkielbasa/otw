@@ -52,6 +52,10 @@ pub struct FilePorts {
     bound: HashMap<u32, (u32, u64)>,
     /// Open files with FILE_SKIP_COMPLETION_PORT_ON_SUCCESS.
     skip: HashSet<u32>,
+    /// The notification modes each open file was given, all it was ever
+    /// given (FileIoCompletionNotificationInformation: modes are added,
+    /// never taken away, #1596).
+    modes: HashMap<u32, u32>,
     /// The OVERLAPPEDs of reads whose status and bytes they get when their
     /// packet leaves the port.
     deferred: HashMap<u64, (u64, u32)>,
@@ -145,6 +149,7 @@ pub(crate) fn forget_file_port(ctx: &ApiContext, handle: u32) {
             return;
         }
         ports.skip.remove(&file);
+        ports.modes.remove(&file);
         ports.bound.remove(&file)
     };
     if let Some((port, _)) = unbound {
@@ -278,18 +283,27 @@ pub fn bind_handle_port(ctx: &ApiContext, handle: u32, port: u32, key: u64) {
 }
 
 /// SetFileCompletionNotificationModes of a leaf's overlapped handle (a
-/// socket, #1517): as of a file's, the error it fails with.
+/// socket, #1517): as of a file's, the error it fails with. The modes
+/// are added to those it had (0 takes none away, `ntfile1599.c sock1596`).
 pub fn set_handle_notification_modes(ctx: &ApiContext, handle: u32, modes: u32) -> Result<(), u32> {
     if modes & !KNOWN_MODES != 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
+    let mut shared = ctx.shared.borrow_mut();
+    let ports = shared.ext.get_mut::<FilePorts>();
+    let file = ports.open_file(handle);
     if modes & SKIP_PORT_ON_SUCCESS != 0 {
-        let mut shared = ctx.shared.borrow_mut();
-        let ports = shared.ext.get_mut::<FilePorts>();
-        let file = ports.open_file(handle);
         ports.skip.insert(file);
     }
+    *ports.modes.entry(file).or_default() |= modes;
     Ok(())
+}
+
+/// The notification modes a leaf's handle (a socket, or a copy) has been
+/// given (FileIoCompletionNotificationInformation, #1596).
+pub fn handle_notification_modes(ctx: &ApiContext, handle: u32) -> u32 {
+    let shared = ctx.shared.borrow();
+    shared.ext.find::<FilePorts>().and_then(|ports| ports.opened.get(&handle).and_then(|file| ports.modes.get(file))).copied().unwrap_or(0)
 }
 
 /// Whether a leaf's handle (a socket) is bound to an open port or the

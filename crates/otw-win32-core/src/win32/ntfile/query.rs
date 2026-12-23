@@ -36,17 +36,17 @@ use crate::platform::prelude::*;
 
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
-pub(crate) const STATUS_NOT_IMPLEMENTED: u32 = 0xC000_0002;
-pub(crate) const STATUS_INVALID_INFO_CLASS: u32 = 0xC000_0003;
-pub(crate) const STATUS_INFO_LENGTH_MISMATCH: u32 = 0xC000_0004;
+pub const STATUS_NOT_IMPLEMENTED: u32 = 0xC000_0002;
+pub const STATUS_INVALID_INFO_CLASS: u32 = 0xC000_0003;
+pub const STATUS_INFO_LENGTH_MISMATCH: u32 = 0xC000_0004;
 pub(crate) const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
-pub(crate) const STATUS_DATATYPE_MISALIGNMENT: u32 = 0x8000_0002;
+pub const STATUS_DATATYPE_MISALIGNMENT: u32 = 0x8000_0002;
 pub(crate) const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
 pub(crate) const STATUS_OBJECT_TYPE_MISMATCH: u32 = 0xC000_0024;
-pub(crate) const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
-pub(crate) const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
+pub const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
+pub const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
 pub(crate) const STATUS_INVALID_DEVICE_REQUEST: u32 = 0xC000_0010;
-pub(crate) const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
+pub const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
 /// What ConDrv's flush of a screen buffer answers (an HRESULT's
 /// ERROR_INVALID_HANDLE made an NTSTATUS).
 const STATUS_CONSOLE_FLUSH: u32 = 0xC007_0006;
@@ -444,7 +444,7 @@ fn standard(facts: &Facts) -> Vec<u8> {
 /// The classes NtQueryInformationFile has a query of, and the fixed part
 /// a buffer must hold (`ptr` the caller's pointer width): a shorter one
 /// is STATUS_INFO_LENGTH_MISMATCH.
-pub(crate) fn fixed_length(class: u32, ptr: u32) -> Option<usize> {
+pub fn fixed_length(class: u32, ptr: u32) -> Option<usize> {
     Some(match class {
         4 => 40,
         5 => 24,
@@ -624,7 +624,7 @@ pub(crate) fn deliver(memory: &mut dyn GuestMemory, buffer: u32, length: usize, 
     Some((status, count as u64))
 }
 
-pub(crate) fn write_io_status(memory: &mut dyn GuestMemory, at: u32, status: u32, information: u64) -> bool {
+pub fn write_io_status(memory: &mut dyn GuestMemory, at: u32, status: u32, information: u64) -> bool {
     let ptr = memory.ptr_size();
     memory.write_ptr(at, u64::from(status)).is_some() && memory.write_ptr(at + ptr, information).is_some()
 }
@@ -636,7 +636,7 @@ pub(crate) fn handle_arg(ctx: &ApiContext, value: u64) -> Option<u32> {
 
 /// Whether the buffer can be written (a page of it there): a buffer
 /// that cannot is STATUS_ACCESS_VIOLATION before anything is looked at.
-pub(crate) fn writable(memory: &mut dyn GuestMemory, at: u32, length: usize) -> bool {
+pub fn writable(memory: &mut dyn GuestMemory, at: u32, length: usize) -> bool {
     if length == 0 {
         return true;
     }
@@ -721,15 +721,23 @@ pub(crate) fn flush(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -
     status
 }
 
+/// A leaf's stand-in (a socket) is the leaf's to answer: NTDLL's `nt`
+/// (NtQueryInformationFile, NtQueryVolumeInformationFile,
+/// NtFlushBuffersFile, NtSetInformationFile) of `a`'s handle when it is
+/// one (#1596).
+pub(crate) fn leaf_answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, nt: &str, a: &[u64]) -> Option<ApiOutcome> {
+    let handle = crate::win32::no_handle::narrow(a.first().copied().unwrap_or(0))?;
+    if !ctx.shared.borrow().stand_ins.contains_key(&handle) {
+        return None;
+    }
+    crate::win32::dlls::registry::handle_call(ctx, memory, nt, a)
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let nt = name.replacen("Zw", "Nt", 1);
-    // A leaf's stand-in (a socket) is the leaf's to answer.
-    let handle = crate::win32::no_handle::narrow(a.first().copied().unwrap_or(0));
-    if handle.is_some_and(|h| ctx.shared.borrow().stand_ins.contains_key(&h)) {
-        if let Some(outcome) = crate::win32::dlls::registry::handle_call(ctx, memory, &nt, a) {
-            return Some(outcome);
-        }
+    if let Some(outcome) = leaf_answer(ctx, memory, &nt, a) {
+        return Some(outcome);
     }
     let status = match nt.as_str() {
         "NtQueryInformationFile" => query_information(ctx, memory, a),

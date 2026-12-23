@@ -442,7 +442,8 @@ pub fn io_pending(ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
 fn stand_in_arg(name: &str, args: &[u64]) -> Option<usize> {
     match name {
         "ReadFile" | "WriteFile" | "GetFileType" | "CloseHandle" | "FlushFileBuffers" | "GetFileSize" | "GetFileSizeEx" | "SetFilePointer" | "SetFilePointerEx"
-        | "GetHandleInformation" | "SetHandleInformation" | "NtQueryObject" | "GetFinalPathNameByHandleW" | "GetFileInformationByHandleEx" => Some(0),
+        | "GetHandleInformation" | "SetHandleInformation" | "NtQueryObject" | "GetFinalPathNameByHandleW" | "GetFileInformationByHandleEx"
+        | "GetFileInformationByHandle" | "SetFileInformationByHandle" => Some(0),
         "DuplicateHandle" if args.first().is_some_and(|&process| process as u32 == u32::MAX) => Some(1),
         _ => None,
     }

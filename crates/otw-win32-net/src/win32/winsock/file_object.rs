@@ -133,6 +133,7 @@ fn query_object(memory: &mut dyn GuestMemory, name: bool, buffer: u32, length: u
 /// `socket` is closed: its object goes.
 pub(super) fn closed(ctx: &ApiContext, socket: u32) {
     crate::win32::sync::forget_file_object(ctx, socket);
+    super::file_info::closed(ctx, socket); // (#1596)
 }
 
 #[cfg(test)]

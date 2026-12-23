@@ -1455,7 +1455,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if !ours(p(0)) {
                 // A socket's (#1517): as a file's.
                 if let Some(overlapped) = crate::win32::dlls::registry::overlapped_handle(ctx, p(0)) {
-                    let set = if overlapped { crate::win32::kernel32::set_handle_notification_modes(ctx, p(0), p(1)) } else { Err(87) };
+                    // (One without overlapped I/O takes none but 0, #1596.)
+                    let set = if overlapped || p(1) == 0 { crate::win32::kernel32::set_handle_notification_modes(ctx, p(0), p(1)) } else { Err(87) };
                     return match set {
                         Ok(()) => ok(1),
                         Err(error) => fail(error, 0),

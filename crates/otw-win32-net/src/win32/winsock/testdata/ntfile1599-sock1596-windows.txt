@@ -1,0 +1,692 @@
+pointer 8, Zw same 1
+sockets 1 1 1 1 1 1
+q tcp 4 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 5 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 6 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 7 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q tcp 9 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 16 4096: status 0 io 0 info 0x4 value 0
+q tcp 17 4096: status 0 io 0 info 0x4 value 0
+q tcp 18 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 22 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 23 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 24 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 34 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 35 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 43 4096: status 0 io 0 info 0x4 value 0x2
+q tcp 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q tcp 48 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 51 4096: status 0 io 0 info 0x1 remote 0
+q tcp 54 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 59 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 68 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 71 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcp 41 4096: status 0 io 0 info 0x4
+k tcp iocn before: | 41: 0 value 0
+v tcp 1 4096: status 0xc0000002 io 0 info 0
+v tcp 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v tcp 3 4096: status 0xc0000002 io 0 info 0
+v tcp 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v tcp 5 4096: status 0xc0000002 io 0 info 0
+v tcp 6 4096: status 0xc0000002 io 0 info 0
+v tcp 7 4096: status 0xc0000002 io 0 info 0
+v tcp 8 4096: status 0xc0000002 io 0 info 0
+v tcp 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v tcp 10 4096: status 0xc0000002 io 0 info 0
+v tcp 11 4096: status 0xc0000002 io 0 info 0
+f tcp: status 0xc0000002 io 0 info 0
+k tcp type: 3 gle 0xbeef
+k tcp byhandle: 0 gle 1
+k tcp ex 0: 0 gle 1
+k tcp ex 1: 0 gle 1
+k tcp ex 2: 0 gle 1
+k tcp ex 3: 0 gle 87
+k tcp ex 4: 0 gle 87
+k tcp ex 5: 0 gle 87
+k tcp ex 6: 0 gle 87
+k tcp ex 7: 0 gle 1
+k tcp ex 8: 0 gle 1
+k tcp ex 9: 0 gle 1
+k tcp ex 10: 0 gle 1
+k tcp ex 11: 0 gle 1
+k tcp ex 12: 0 gle 87
+k tcp ex 13: 0 gle 1
+k tcp ex 14: 0 gle 1
+k tcp ex 15: 0 gle 1
+k tcp ex 16: 0 gle 1
+k tcp ex 17: 1 value 0
+k tcp ex 18: 0 gle 1
+k tcp ex 19: 0 gle 1
+k tcp ex 20: 0 gle 1
+k tcp ex 21: 0 gle 87
+k tcp ex 22: 0 gle 87
+k tcp ex 23: 0 gle 1
+k tcp ex 24: 0 gle 1
+k tcp ex 99: 0 gle 87
+k tcp setbasic: 0 gle 1
+k tcp setdisposition 0: 0 gle 5
+k tcp seteof 0: 0 gle 1
+k tcp setpriority 2: 1
+s tcp basic: status 0xc0000002 io 0x1111 info 0x2222
+s tcp disposition 0: status 0xc0000022 io 0x1111 info 0x2222
+s tcp position 0: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s tcp position 5: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s tcp mode 0: status 0 io 0 info 0 | 16: 0 value 0
+s tcp mode 0x20: status 0xc000000d io 0x1111 info 0x2222 | 16: 0 value 0
+s tcp mode 0x2: status 0 io 0 info 0 | 16: 0 value 0x2
+s tcp alloc 0: status 0xc0000002 io 0x1111 info 0x2222
+s tcp eof 0: status 0xc0000002 io 0x1111 info 0x2222
+s tcp pipe: status 0xc0000002 io 0x1111 info 0x2222
+s tcp vdl 0: status 0xc0000002 io 0x1111 info 0x2222
+s tcp link: status 0xc0000002 io 0x1111 info 0x2222
+s tcp rename: status 0xc0000022 io 0x1111 info 0x2222
+k tcp iocn 1: 1 | 41: 0 value 0x1
+k tcp iocn 3: 1 | 41: 0 value 0x3
+k tcp iocn 0: 1 | 41: 0 value 0x3
+k tcp iocn 8: 0 gle 87 | 41: 0 value 0x3
+s tcp iocn 2: status 0 io 0 info 0 | 41: 0 value 0x3
+s tcp completion: status 0 io 0 info 0
+s tcp completion again: status 0xc000000d io 0x1111 info 0x2222
+k tcp port again: 0 gle 87
+q tcp 8 3: status 0xc0000004 io 0x1111 info 0x2222
+q tcp 5 23: status 0xc0000004 io 0x1111 info 0x2222
+q tcp 14 7: status 0xc0000004 io 0x1111 info 0x2222
+q tcp 9 4: status 0xc0000004 io 0x1111 info 0x2222
+q tcp badbuffer 5: status 0xc0000005
+q tcp badbuffer 8: status 0xc0000005
+v tcp 12 4096: status 0xc0000002 io 0 info 0
+v tcp 13 4096: status 0xc0000002 io 0 info 0
+v tcp 4 7: status 0xc0000004 io 0x1111 info 0x2222
+s tcp dispositionex 0: status 0xc0000022 io 0x1111 info 0x2222
+s tcp renameex: status 0xc0000022 io 0x1111 info 0x2222
+s tcp priority 2: status 0 io 0 info 0 | 43: 0 value 0x2
+s tcp priority 0: status 0 io 0 info 0 | 43: 0 value 0
+s tcp iocn 8: status 0 io 0 info 0 | 41: 0 value 0x3
+s tcp basic len 39: status 0xc0000004 io 0x1111 info 0x2222
+s tcp standard: status 0xc0000003 io 0x1111 info 0x2222
+k tcp setrename: 0 gle 5
+k tcp setalloc 0: 0 gle 1
+k tcp setdispositionex 0: 0 gle 5
+k tcp setpriority 5: 0 gle 87
+k tcp setbasic len 39: 0 gle 24
+q tcp-copy 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q tcp-copy 16 4096: status 0 io 0 info 0x4 value 0x2
+q tcp-copy 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+k tcp-copy iocn: | 41: 0 value 0x3
+q tcpsync 4 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 5 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 6 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 7 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q tcpsync 9 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 14 4096: status 0 io 0 info 0x8 offset 0
+q tcpsync 16 4096: status 0 io 0 info 0x4 value 0x20
+q tcpsync 17 4096: status 0 io 0 info 0x4 value 0
+q tcpsync 18 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 22 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 23 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 24 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 34 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 35 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 43 4096: status 0 io 0 info 0x4 value 0x2
+q tcpsync 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q tcpsync 48 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 51 4096: status 0 io 0 info 0x1 remote 0
+q tcpsync 54 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 59 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 68 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 71 4096: status 0xc0000002 io 0x1111 info 0x2222
+q tcpsync 41 4096: status 0 io 0 info 0x4
+k tcpsync iocn before: | 41: 0 value 0
+v tcpsync 1 4096: status 0xc0000002 io 0x1111 info 0x2222
+v tcpsync 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v tcpsync 3 4096: status 0xc0000002 io 0x1111 info 0x2222
+v tcpsync 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v tcpsync 5 4096: status 0xc0000002 io 0x1111 info 0x2222
+v tcpsync 6 4096: status 0xc0000002 io 0x1111 info 0x2222
+v tcpsync 7 4096: status 0xc0000002 io 0x1111 info 0x2222
+v tcpsync 8 4096: status 0xc0000002 io 0x1111 info 0x2222
+v tcpsync 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v tcpsync 10 4096: status 0xc0000002 io 0x1111 info 0x2222
+v tcpsync 11 4096: status 0xc0000002 io 0x1111 info 0x2222
+f tcpsync: status 0xc0000002 io 0x1111 info 0x2222
+k tcpsync type: 3 gle 0xbeef
+k tcpsync byhandle: 0 gle 1
+k tcpsync ex 0: 0 gle 1
+k tcpsync ex 1: 0 gle 1
+k tcpsync ex 2: 0 gle 1
+k tcpsync ex 3: 0 gle 87
+k tcpsync ex 4: 0 gle 87
+k tcpsync ex 5: 0 gle 87
+k tcpsync ex 6: 0 gle 87
+k tcpsync ex 7: 0 gle 1
+k tcpsync ex 8: 0 gle 1
+k tcpsync ex 9: 0 gle 1
+k tcpsync ex 10: 0 gle 1
+k tcpsync ex 11: 0 gle 1
+k tcpsync ex 12: 0 gle 87
+k tcpsync ex 13: 0 gle 1
+k tcpsync ex 14: 0 gle 1
+k tcpsync ex 15: 0 gle 1
+k tcpsync ex 16: 0 gle 1
+k tcpsync ex 17: 1 value 0
+k tcpsync ex 18: 0 gle 1
+k tcpsync ex 19: 0 gle 1
+k tcpsync ex 20: 0 gle 1
+k tcpsync ex 21: 0 gle 87
+k tcpsync ex 22: 0 gle 87
+k tcpsync ex 23: 0 gle 1
+k tcpsync ex 24: 0 gle 1
+k tcpsync ex 99: 0 gle 87
+k tcpsync setbasic: 0 gle 1
+k tcpsync setdisposition 0: 0 gle 5
+k tcpsync seteof 0: 0 gle 1
+k tcpsync setpriority 2: 1
+s tcpsync basic: status 0xc0000002 io 0x1111 info 0x2222
+s tcpsync disposition 0: status 0xc0000022 io 0x1111 info 0x2222
+s tcpsync position 0: status 0 io 0 info 0 | 14: 0 offset 0
+s tcpsync position 5: status 0 io 0 info 0 | 14: 0 offset 5
+s tcpsync mode 0: status 0xc000000d io 0x1111 info 0x2222 | 16: 0 value 0x20
+s tcpsync mode 0x20: status 0 io 0 info 0 | 16: 0 value 0x20
+s tcpsync mode 0x2: status 0xc000000d io 0x1111 info 0x2222 | 16: 0 value 0x20
+s tcpsync alloc 0: status 0xc0000002 io 0x1111 info 0x2222
+s tcpsync eof 0: status 0xc0000002 io 0x1111 info 0x2222
+s tcpsync pipe: status 0xc0000002 io 0x1111 info 0x2222
+s tcpsync vdl 0: status 0xc0000002 io 0x1111 info 0x2222
+s tcpsync link: status 0xc0000002 io 0x1111 info 0x2222
+s tcpsync rename: status 0xc0000022 io 0x1111 info 0x2222
+k tcpsync iocn 1: 0 gle 87 | 41: 0 value 0
+k tcpsync iocn 3: 0 gle 87 | 41: 0 value 0
+k tcpsync iocn 0: 1 | 41: 0 value 0
+k tcpsync iocn 8: 0 gle 87 | 41: 0 value 0
+s tcpsync iocn 2: status 0xc000000d io 0x1111 info 0x2222 | 41: 0 value 0
+s tcpsync completion: status 0xc000000d io 0x1111 info 0x2222
+s tcpsync completion again: status 0xc000000d io 0x1111 info 0x2222
+k tcpsync port again: 0 gle 87
+q tcpsync 8 3: status 0xc0000004 io 0x1111 info 0x2222
+q tcpsync 5 23: status 0xc0000004 io 0x1111 info 0x2222
+q tcpsync 14 7: status 0xc0000004 io 0x1111 info 0x2222
+q tcpsync 9 4: status 0xc0000004 io 0x1111 info 0x2222
+q tcpsync badbuffer 5: status 0xc0000005
+q tcpsync badbuffer 8: status 0xc0000005
+v tcpsync 12 4096: status 0xc0000002 io 0x1111 info 0x2222
+v tcpsync 13 4096: status 0xc0000002 io 0x1111 info 0x2222
+v tcpsync 4 7: status 0xc0000004 io 0x1111 info 0x2222
+s tcpsync dispositionex 0: status 0xc0000022 io 0x1111 info 0x2222
+s tcpsync renameex: status 0xc0000022 io 0x1111 info 0x2222
+s tcpsync priority 2: status 0 io 0 info 0 | 43: 0 value 0x2
+s tcpsync priority 0: status 0 io 0 info 0 | 43: 0 value 0
+s tcpsync iocn 8: status 0xc000000d io 0x1111 info 0x2222 | 41: 0 value 0
+s tcpsync basic len 39: status 0xc0000004 io 0x1111 info 0x2222
+s tcpsync standard: status 0xc0000003 io 0x1111 info 0x2222
+k tcpsync setrename: 0 gle 5
+k tcpsync setalloc 0: 0 gle 1
+k tcpsync setdispositionex 0: 0 gle 5
+k tcpsync setpriority 5: 0 gle 87
+k tcpsync setbasic len 39: 0 gle 24
+q tcpsync-copy 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q tcpsync-copy 16 4096: status 0 io 0 info 0x4 value 0x20
+q tcpsync-copy 14 4096: status 0 io 0 info 0x8 offset 5
+k tcpsync-copy iocn: | 41: 0 value 0
+q listen 4 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 5 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 6 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 7 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q listen 9 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 16 4096: status 0 io 0 info 0x4 value 0
+q listen 17 4096: status 0 io 0 info 0x4 value 0
+q listen 18 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 22 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 23 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 24 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 34 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 35 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 43 4096: status 0 io 0 info 0x4 value 0x2
+q listen 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q listen 48 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 51 4096: status 0 io 0 info 0x1 remote 0
+q listen 54 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 59 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 68 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 71 4096: status 0xc0000002 io 0x1111 info 0x2222
+q listen 41 4096: status 0 io 0 info 0x4
+k listen iocn before: | 41: 0 value 0
+v listen 1 4096: status 0xc0000002 io 0 info 0
+v listen 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v listen 3 4096: status 0xc0000002 io 0 info 0
+v listen 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v listen 5 4096: status 0xc0000002 io 0 info 0
+v listen 6 4096: status 0xc0000002 io 0 info 0
+v listen 7 4096: status 0xc0000002 io 0 info 0
+v listen 8 4096: status 0xc0000002 io 0 info 0
+v listen 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v listen 10 4096: status 0xc0000002 io 0 info 0
+v listen 11 4096: status 0xc0000002 io 0 info 0
+f listen: status 0xc0000002 io 0 info 0
+k listen type: 3 gle 0xbeef
+k listen byhandle: 0 gle 1
+k listen ex 0: 0 gle 1
+k listen ex 1: 0 gle 1
+k listen ex 2: 0 gle 1
+k listen ex 3: 0 gle 87
+k listen ex 4: 0 gle 87
+k listen ex 5: 0 gle 87
+k listen ex 6: 0 gle 87
+k listen ex 7: 0 gle 1
+k listen ex 8: 0 gle 1
+k listen ex 9: 0 gle 1
+k listen ex 10: 0 gle 1
+k listen ex 11: 0 gle 1
+k listen ex 12: 0 gle 87
+k listen ex 13: 0 gle 1
+k listen ex 14: 0 gle 1
+k listen ex 15: 0 gle 1
+k listen ex 16: 0 gle 1
+k listen ex 17: 1 value 0
+k listen ex 18: 0 gle 1
+k listen ex 19: 0 gle 1
+k listen ex 20: 0 gle 1
+k listen ex 21: 0 gle 87
+k listen ex 22: 0 gle 87
+k listen ex 23: 0 gle 1
+k listen ex 24: 0 gle 1
+k listen ex 99: 0 gle 87
+k listen setbasic: 0 gle 1
+k listen setdisposition 0: 0 gle 5
+k listen seteof 0: 0 gle 1
+k listen setpriority 2: 1
+s listen basic: status 0xc0000002 io 0x1111 info 0x2222
+s listen disposition 0: status 0xc0000022 io 0x1111 info 0x2222
+s listen position 0: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s listen position 5: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s listen mode 0: status 0 io 0 info 0 | 16: 0 value 0
+s listen mode 0x20: status 0xc000000d io 0x1111 info 0x2222 | 16: 0 value 0
+s listen mode 0x2: status 0 io 0 info 0 | 16: 0 value 0x2
+s listen alloc 0: status 0xc0000002 io 0x1111 info 0x2222
+s listen eof 0: status 0xc0000002 io 0x1111 info 0x2222
+s listen pipe: status 0xc0000002 io 0x1111 info 0x2222
+s listen vdl 0: status 0xc0000002 io 0x1111 info 0x2222
+s listen link: status 0xc0000002 io 0x1111 info 0x2222
+s listen rename: status 0xc0000022 io 0x1111 info 0x2222
+k listen iocn 1: 1 | 41: 0 value 0x1
+k listen iocn 3: 1 | 41: 0 value 0x3
+k listen iocn 0: 1 | 41: 0 value 0x3
+k listen iocn 8: 0 gle 87 | 41: 0 value 0x3
+s listen iocn 2: status 0 io 0 info 0 | 41: 0 value 0x3
+s listen completion: status 0 io 0 info 0
+s listen completion again: status 0xc000000d io 0x1111 info 0x2222
+k listen port again: 0 gle 87
+q listen 8 3: status 0xc0000004 io 0x1111 info 0x2222
+q listen 5 23: status 0xc0000004 io 0x1111 info 0x2222
+q listen 14 7: status 0xc0000004 io 0x1111 info 0x2222
+q listen 9 4: status 0xc0000004 io 0x1111 info 0x2222
+q listen badbuffer 5: status 0xc0000005
+q listen badbuffer 8: status 0xc0000005
+v listen 12 4096: status 0xc0000002 io 0 info 0
+v listen 13 4096: status 0xc0000002 io 0 info 0
+v listen 4 7: status 0xc0000004 io 0x1111 info 0x2222
+s listen dispositionex 0: status 0xc0000022 io 0x1111 info 0x2222
+s listen renameex: status 0xc0000022 io 0x1111 info 0x2222
+s listen priority 2: status 0 io 0 info 0 | 43: 0 value 0x2
+s listen priority 0: status 0 io 0 info 0 | 43: 0 value 0
+s listen iocn 8: status 0 io 0 info 0 | 41: 0 value 0x3
+s listen basic len 39: status 0xc0000004 io 0x1111 info 0x2222
+s listen standard: status 0xc0000003 io 0x1111 info 0x2222
+k listen setrename: 0 gle 5
+k listen setalloc 0: 0 gle 1
+k listen setdispositionex 0: 0 gle 5
+k listen setpriority 5: 0 gle 87
+k listen setbasic len 39: 0 gle 24
+q listen-copy 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q listen-copy 16 4096: status 0 io 0 info 0x4 value 0x2
+q listen-copy 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+k listen-copy iocn: | 41: 0 value 0x3
+q conn 4 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 5 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 6 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 7 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q conn 9 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 16 4096: status 0 io 0 info 0x4 value 0
+q conn 17 4096: status 0 io 0 info 0x4 value 0
+q conn 18 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 22 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 23 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 24 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 34 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 35 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 43 4096: status 0 io 0 info 0x4 value 0x2
+q conn 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q conn 48 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 51 4096: status 0 io 0 info 0x1 remote 0
+q conn 54 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 59 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 68 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 71 4096: status 0xc0000002 io 0x1111 info 0x2222
+q conn 41 4096: status 0 io 0 info 0x4
+k conn iocn before: | 41: 0 value 0
+v conn 1 4096: status 0xc0000002 io 0 info 0
+v conn 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v conn 3 4096: status 0xc0000002 io 0 info 0
+v conn 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v conn 5 4096: status 0xc0000002 io 0 info 0
+v conn 6 4096: status 0xc0000002 io 0 info 0
+v conn 7 4096: status 0xc0000002 io 0 info 0
+v conn 8 4096: status 0xc0000002 io 0 info 0
+v conn 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v conn 10 4096: status 0xc0000002 io 0 info 0
+v conn 11 4096: status 0xc0000002 io 0 info 0
+f conn: status 0xc0000002 io 0 info 0
+k conn type: 3 gle 0xbeef
+k conn byhandle: 0 gle 1
+k conn ex 0: 0 gle 1
+k conn ex 1: 0 gle 1
+k conn ex 2: 0 gle 1
+k conn ex 3: 0 gle 87
+k conn ex 4: 0 gle 87
+k conn ex 5: 0 gle 87
+k conn ex 6: 0 gle 87
+k conn ex 7: 0 gle 1
+k conn ex 8: 0 gle 1
+k conn ex 9: 0 gle 1
+k conn ex 10: 0 gle 1
+k conn ex 11: 0 gle 1
+k conn ex 12: 0 gle 87
+k conn ex 13: 0 gle 1
+k conn ex 14: 0 gle 1
+k conn ex 15: 0 gle 1
+k conn ex 16: 0 gle 1
+k conn ex 17: 1 value 0
+k conn ex 18: 0 gle 1
+k conn ex 19: 0 gle 1
+k conn ex 20: 0 gle 1
+k conn ex 21: 0 gle 87
+k conn ex 22: 0 gle 87
+k conn ex 23: 0 gle 1
+k conn ex 24: 0 gle 1
+k conn ex 99: 0 gle 87
+k conn setbasic: 0 gle 1
+k conn setdisposition 0: 0 gle 5
+k conn seteof 0: 0 gle 1
+k conn setpriority 2: 1
+s conn basic: status 0xc0000002 io 0x1111 info 0x2222
+s conn disposition 0: status 0xc0000022 io 0x1111 info 0x2222
+s conn position 0: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s conn position 5: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s conn mode 0: status 0 io 0 info 0 | 16: 0 value 0
+s conn mode 0x20: status 0xc000000d io 0x1111 info 0x2222 | 16: 0 value 0
+s conn mode 0x2: status 0 io 0 info 0 | 16: 0 value 0x2
+s conn alloc 0: status 0xc0000002 io 0x1111 info 0x2222
+s conn eof 0: status 0xc0000002 io 0x1111 info 0x2222
+s conn pipe: status 0xc0000002 io 0x1111 info 0x2222
+s conn vdl 0: status 0xc0000002 io 0x1111 info 0x2222
+s conn link: status 0xc0000002 io 0x1111 info 0x2222
+s conn rename: status 0xc0000022 io 0x1111 info 0x2222
+k conn iocn 1: 1 | 41: 0 value 0x1
+k conn iocn 3: 1 | 41: 0 value 0x3
+k conn iocn 0: 1 | 41: 0 value 0x3
+k conn iocn 8: 0 gle 87 | 41: 0 value 0x3
+s conn iocn 2: status 0 io 0 info 0 | 41: 0 value 0x3
+s conn completion: status 0 io 0 info 0
+s conn completion again: status 0xc000000d io 0x1111 info 0x2222
+k conn port again: 0 gle 87
+q conn 8 3: status 0xc0000004 io 0x1111 info 0x2222
+q conn 5 23: status 0xc0000004 io 0x1111 info 0x2222
+q conn 14 7: status 0xc0000004 io 0x1111 info 0x2222
+q conn 9 4: status 0xc0000004 io 0x1111 info 0x2222
+q conn badbuffer 5: status 0xc0000005
+q conn badbuffer 8: status 0xc0000005
+v conn 12 4096: status 0xc0000002 io 0 info 0
+v conn 13 4096: status 0xc0000002 io 0 info 0
+v conn 4 7: status 0xc0000004 io 0x1111 info 0x2222
+s conn dispositionex 0: status 0xc0000022 io 0x1111 info 0x2222
+s conn renameex: status 0xc0000022 io 0x1111 info 0x2222
+s conn priority 2: status 0 io 0 info 0 | 43: 0 value 0x2
+s conn priority 0: status 0 io 0 info 0 | 43: 0 value 0
+s conn iocn 8: status 0 io 0 info 0 | 41: 0 value 0x3
+s conn basic len 39: status 0xc0000004 io 0x1111 info 0x2222
+s conn standard: status 0xc0000003 io 0x1111 info 0x2222
+k conn setrename: 0 gle 5
+k conn setalloc 0: 0 gle 1
+k conn setdispositionex 0: 0 gle 5
+k conn setpriority 5: 0 gle 87
+k conn setbasic len 39: 0 gle 24
+q conn-copy 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q conn-copy 16 4096: status 0 io 0 info 0x4 value 0x2
+q conn-copy 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+k conn-copy iocn: | 41: 0 value 0x3
+q accepted 4 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 5 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 6 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 7 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q accepted 9 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 16 4096: status 0 io 0 info 0x4 value 0
+q accepted 17 4096: status 0 io 0 info 0x4 value 0
+q accepted 18 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 22 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 23 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 24 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 34 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 35 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 43 4096: status 0 io 0 info 0x4 value 0x2
+q accepted 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q accepted 48 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 51 4096: status 0 io 0 info 0x1 remote 0
+q accepted 54 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 59 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 68 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 71 4096: status 0xc0000002 io 0x1111 info 0x2222
+q accepted 41 4096: status 0 io 0 info 0x4
+k accepted iocn before: | 41: 0 value 0
+v accepted 1 4096: status 0xc0000002 io 0 info 0
+v accepted 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v accepted 3 4096: status 0xc0000002 io 0 info 0
+v accepted 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v accepted 5 4096: status 0xc0000002 io 0 info 0
+v accepted 6 4096: status 0xc0000002 io 0 info 0
+v accepted 7 4096: status 0xc0000002 io 0 info 0
+v accepted 8 4096: status 0xc0000002 io 0 info 0
+v accepted 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v accepted 10 4096: status 0xc0000002 io 0 info 0
+v accepted 11 4096: status 0xc0000002 io 0 info 0
+f accepted: status 0xc0000002 io 0 info 0
+k accepted type: 3 gle 0xbeef
+k accepted byhandle: 0 gle 1
+k accepted ex 0: 0 gle 1
+k accepted ex 1: 0 gle 1
+k accepted ex 2: 0 gle 1
+k accepted ex 3: 0 gle 87
+k accepted ex 4: 0 gle 87
+k accepted ex 5: 0 gle 87
+k accepted ex 6: 0 gle 87
+k accepted ex 7: 0 gle 1
+k accepted ex 8: 0 gle 1
+k accepted ex 9: 0 gle 1
+k accepted ex 10: 0 gle 1
+k accepted ex 11: 0 gle 1
+k accepted ex 12: 0 gle 87
+k accepted ex 13: 0 gle 1
+k accepted ex 14: 0 gle 1
+k accepted ex 15: 0 gle 1
+k accepted ex 16: 0 gle 1
+k accepted ex 17: 1 value 0
+k accepted ex 18: 0 gle 1
+k accepted ex 19: 0 gle 1
+k accepted ex 20: 0 gle 1
+k accepted ex 21: 0 gle 87
+k accepted ex 22: 0 gle 87
+k accepted ex 23: 0 gle 1
+k accepted ex 24: 0 gle 1
+k accepted ex 99: 0 gle 87
+k accepted setbasic: 0 gle 1
+k accepted setdisposition 0: 0 gle 5
+k accepted seteof 0: 0 gle 1
+k accepted setpriority 2: 1
+s accepted basic: status 0xc0000002 io 0x1111 info 0x2222
+s accepted disposition 0: status 0xc0000022 io 0x1111 info 0x2222
+s accepted position 0: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s accepted position 5: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s accepted mode 0: status 0 io 0 info 0 | 16: 0 value 0
+s accepted mode 0x20: status 0xc000000d io 0x1111 info 0x2222 | 16: 0 value 0
+s accepted mode 0x2: status 0 io 0 info 0 | 16: 0 value 0x2
+s accepted alloc 0: status 0xc0000002 io 0x1111 info 0x2222
+s accepted eof 0: status 0xc0000002 io 0x1111 info 0x2222
+s accepted pipe: status 0xc0000002 io 0x1111 info 0x2222
+s accepted vdl 0: status 0xc0000002 io 0x1111 info 0x2222
+s accepted link: status 0xc0000002 io 0x1111 info 0x2222
+s accepted rename: status 0xc0000022 io 0x1111 info 0x2222
+k accepted iocn 1: 1 | 41: 0 value 0x1
+k accepted iocn 3: 1 | 41: 0 value 0x3
+k accepted iocn 0: 1 | 41: 0 value 0x3
+k accepted iocn 8: 0 gle 87 | 41: 0 value 0x3
+s accepted iocn 2: status 0 io 0 info 0 | 41: 0 value 0x3
+s accepted completion: status 0 io 0 info 0
+s accepted completion again: status 0xc000000d io 0x1111 info 0x2222
+k accepted port again: 0 gle 87
+q accepted 8 3: status 0xc0000004 io 0x1111 info 0x2222
+q accepted 5 23: status 0xc0000004 io 0x1111 info 0x2222
+q accepted 14 7: status 0xc0000004 io 0x1111 info 0x2222
+q accepted 9 4: status 0xc0000004 io 0x1111 info 0x2222
+q accepted badbuffer 5: status 0xc0000005
+q accepted badbuffer 8: status 0xc0000005
+v accepted 12 4096: status 0xc0000002 io 0 info 0
+v accepted 13 4096: status 0xc0000002 io 0 info 0
+v accepted 4 7: status 0xc0000004 io 0x1111 info 0x2222
+s accepted dispositionex 0: status 0xc0000022 io 0x1111 info 0x2222
+s accepted renameex: status 0xc0000022 io 0x1111 info 0x2222
+s accepted priority 2: status 0 io 0 info 0 | 43: 0 value 0x2
+s accepted priority 0: status 0 io 0 info 0 | 43: 0 value 0
+s accepted iocn 8: status 0 io 0 info 0 | 41: 0 value 0x3
+s accepted basic len 39: status 0xc0000004 io 0x1111 info 0x2222
+s accepted standard: status 0xc0000003 io 0x1111 info 0x2222
+k accepted setrename: 0 gle 5
+k accepted setalloc 0: 0 gle 1
+k accepted setdispositionex 0: 0 gle 5
+k accepted setpriority 5: 0 gle 87
+k accepted setbasic len 39: 0 gle 24
+q accepted-copy 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q accepted-copy 16 4096: status 0 io 0 info 0x4 value 0x2
+q accepted-copy 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+k accepted-copy iocn: | 41: 0 value 0x3
+q udp 4 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 5 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 6 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 7 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q udp 9 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 16 4096: status 0 io 0 info 0x4 value 0
+q udp 17 4096: status 0 io 0 info 0x4 value 0
+q udp 18 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 22 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 23 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 24 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 34 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 35 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 43 4096: status 0 io 0 info 0x4 value 0x2
+q udp 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q udp 48 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 51 4096: status 0 io 0 info 0x1 remote 0
+q udp 54 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 59 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 68 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 71 4096: status 0xc0000002 io 0x1111 info 0x2222
+q udp 41 4096: status 0 io 0 info 0x4
+k udp iocn before: | 41: 0 value 0
+v udp 1 4096: status 0xc0000002 io 0 info 0
+v udp 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v udp 3 4096: status 0xc0000002 io 0 info 0
+v udp 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v udp 5 4096: status 0xc0000002 io 0 info 0
+v udp 6 4096: status 0xc0000002 io 0 info 0
+v udp 7 4096: status 0xc0000002 io 0 info 0
+v udp 8 4096: status 0xc0000002 io 0 info 0
+v udp 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v udp 10 4096: status 0xc0000002 io 0 info 0
+v udp 11 4096: status 0xc0000002 io 0 info 0
+f udp: status 0xc0000002 io 0 info 0
+k udp type: 3 gle 0xbeef
+k udp byhandle: 0 gle 1
+k udp ex 0: 0 gle 1
+k udp ex 1: 0 gle 1
+k udp ex 2: 0 gle 1
+k udp ex 3: 0 gle 87
+k udp ex 4: 0 gle 87
+k udp ex 5: 0 gle 87
+k udp ex 6: 0 gle 87
+k udp ex 7: 0 gle 1
+k udp ex 8: 0 gle 1
+k udp ex 9: 0 gle 1
+k udp ex 10: 0 gle 1
+k udp ex 11: 0 gle 1
+k udp ex 12: 0 gle 87
+k udp ex 13: 0 gle 1
+k udp ex 14: 0 gle 1
+k udp ex 15: 0 gle 1
+k udp ex 16: 0 gle 1
+k udp ex 17: 1 value 0
+k udp ex 18: 0 gle 1
+k udp ex 19: 0 gle 1
+k udp ex 20: 0 gle 1
+k udp ex 21: 0 gle 87
+k udp ex 22: 0 gle 87
+k udp ex 23: 0 gle 1
+k udp ex 24: 0 gle 1
+k udp ex 99: 0 gle 87
+k udp setbasic: 0 gle 1
+k udp setdisposition 0: 0 gle 5
+k udp seteof 0: 0 gle 1
+k udp setpriority 2: 1
+s udp basic: status 0xc0000002 io 0x1111 info 0x2222
+s udp disposition 0: status 0xc0000022 io 0x1111 info 0x2222
+s udp position 0: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s udp position 5: status 0xc0000002 io 0x1111 info 0x2222 | 14: 0xc0000002
+s udp mode 0: status 0 io 0 info 0 | 16: 0 value 0
+s udp mode 0x20: status 0xc000000d io 0x1111 info 0x2222 | 16: 0 value 0
+s udp mode 0x2: status 0 io 0 info 0 | 16: 0 value 0x2
+s udp alloc 0: status 0xc0000002 io 0x1111 info 0x2222
+s udp eof 0: status 0xc0000002 io 0x1111 info 0x2222
+s udp pipe: status 0xc0000002 io 0x1111 info 0x2222
+s udp vdl 0: status 0xc0000002 io 0x1111 info 0x2222
+s udp link: status 0xc0000002 io 0x1111 info 0x2222
+s udp rename: status 0xc0000022 io 0x1111 info 0x2222
+k udp iocn 1: 1 | 41: 0 value 0x1
+k udp iocn 3: 1 | 41: 0 value 0x3
+k udp iocn 0: 1 | 41: 0 value 0x3
+k udp iocn 8: 0 gle 87 | 41: 0 value 0x3
+s udp iocn 2: status 0 io 0 info 0 | 41: 0 value 0x3
+s udp completion: status 0 io 0 info 0
+s udp completion again: status 0xc000000d io 0x1111 info 0x2222
+k udp port again: 0 gle 87
+q udp 8 3: status 0xc0000004 io 0x1111 info 0x2222
+q udp 5 23: status 0xc0000004 io 0x1111 info 0x2222
+q udp 14 7: status 0xc0000004 io 0x1111 info 0x2222
+q udp 9 4: status 0xc0000004 io 0x1111 info 0x2222
+q udp badbuffer 5: status 0xc0000005
+q udp badbuffer 8: status 0xc0000005
+v udp 12 4096: status 0xc0000002 io 0 info 0
+v udp 13 4096: status 0xc0000002 io 0 info 0
+v udp 4 7: status 0xc0000004 io 0x1111 info 0x2222
+s udp dispositionex 0: status 0xc0000022 io 0x1111 info 0x2222
+s udp renameex: status 0xc0000022 io 0x1111 info 0x2222
+s udp priority 2: status 0 io 0 info 0 | 43: 0 value 0x2
+s udp priority 0: status 0 io 0 info 0 | 43: 0 value 0
+s udp iocn 8: status 0 io 0 info 0 | 41: 0 value 0x3
+s udp basic len 39: status 0xc0000004 io 0x1111 info 0x2222
+s udp standard: status 0xc0000003 io 0x1111 info 0x2222
+k udp setrename: 0 gle 5
+k udp setalloc 0: 0 gle 1
+k udp setdispositionex 0: 0 gle 5
+k udp setpriority 5: 0 gle 87
+k udp setbasic len 39: 0 gle 24
+q udp-copy 8 4096: status 0 io 0 info 0x4 value 0x16019f
+q udp-copy 16 4096: status 0 io 0 info 0x4 value 0x2
+q udp-copy 14 4096: status 0xc0000002 io 0x1111 info 0x2222
+k udp-copy iocn: | 41: 0 value 0x3

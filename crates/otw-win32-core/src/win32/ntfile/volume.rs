@@ -29,7 +29,7 @@ use crate::win32::{ApiContext, GuestMemory};
 const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
 
 /// The classes there is a query of and their fixed parts.
-pub(crate) fn fixed_length(class: u32) -> Option<usize> {
+pub fn fixed_length(class: u32) -> Option<usize> {
     Some(match class {
         1 | 3 => 24,
         4 => 8,

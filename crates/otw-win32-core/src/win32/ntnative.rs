@@ -271,7 +271,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (file, &io status, information, length, class): `ntfile::set`
         // (a rename, a link, the times and attributes, the disposition, the
         // position, the end, a pipe's modes, a completion port, #1599).
-        "NtSetInformationFile" => done(crate::win32::ntfile::set::set_information(ctx, memory, a)),
+        // A socket's is its leaf's (#1596).
+        "NtSetInformationFile" => crate::win32::ntfile::query::leaf_answer(ctx, memory, name, a).or_else(|| done(crate::win32::ntfile::set::set_information(ctx, memory, a))),
         // (process, &base, zero bits, &size, type, protection).
         "NtAllocateVirtualMemory" => {
             if p(0) != u32::MAX {

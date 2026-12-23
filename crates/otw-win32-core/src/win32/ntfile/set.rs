@@ -36,7 +36,7 @@ const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 
 /// The classes there is a set of and their fixed parts (`ptr` the
 /// pointer's width): a shorter buffer is STATUS_INFO_LENGTH_MISMATCH.
-pub(crate) fn fixed_length(class: u32, ptr: u32) -> Option<usize> {
+pub fn fixed_length(class: u32, ptr: u32) -> Option<usize> {
     let ptr = ptr as usize;
     Some(match class {
         4 => 40,
