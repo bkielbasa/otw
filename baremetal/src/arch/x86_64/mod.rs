@@ -534,6 +534,12 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
             crate::power::sci_interrupt();
             crate::apic::end_of_interrupt();
         }
+        // The network card's message (#1768): masked and acknowledged,
+        // the network task woken; from a program's code too, which goes on.
+        v if v == crate::nic_irq::VECTOR as u64 => {
+            crate::nic_irq::interrupt();
+            crate::apic::end_of_interrupt();
+        }
         v if v == SPURIOUS_VECTOR as u64 => {}
         v if v < 32 => exception(frame),
         _ => crate::apic::end_of_interrupt(),

@@ -231,8 +231,43 @@ mod imp {
         /// Let the device reach memory (bus mastering) and its registers.
         pub fn enable(&self) {
             let command = self.read(0x04);
-            // Memory space, bus master; interrupts off (the kernel polls).
+            // Memory space, bus master; INTx off (the kernel polls, or
+            // takes message-signalled interrupts, which this bit leaves).
             self.write(0x04, (command & 0xFFFF) | 0x2 | 0x4 | 0x400);
+        }
+
+        /// Have the function signal its interrupts as `message` (address,
+        /// data; `msi::message`), with its MSI capability, else its MSI-X
+        /// one's first entry (#1768). Ok(true) for MSI-X; Err: why not.
+        #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+        pub fn enable_msi(&self, message: (u64, u32)) -> Result<bool, &'static str> {
+            use crate::msi;
+            let (found_msi, found_msix) = msi::find(|at| self.read(at));
+            if let Some(cap) = found_msi {
+                let header = self.read(cap.at);
+                for (at, value) in msi::msi_writes(&cap, header, message) {
+                    self.write(at, value);
+                }
+                return if self.read(cap.at) >> 16 & 1 != 0 { Ok(false) } else { Err("MSI would not turn on") };
+            }
+            let Some(cap) = found_msix else { return Err("no MSI or MSI-X capability") };
+            let (base, size) = self.bar(cap.bar);
+            if base == 0 || cap.offset as u64 + 16 > size {
+                return Err("MSI-X table not in a memory BAR");
+            }
+            let header = self.read(cap.at);
+            // On, every vector masked while the entry is written.
+            self.write(cap.at, msi::msix_control(header, true));
+            let table = crate::arch::map_device(base + cap.offset as u64, cap.entries as u64 * 16);
+            for (i, value) in msi::msix_entry(message).iter().enumerate() {
+                unsafe { write_volatile((table + 4 * i as u64) as *mut u32, *value) };
+            }
+            self.write(cap.at, msi::msix_control(header, false));
+            if self.read(cap.at) >> 31 & 1 != 0 {
+                Ok(true)
+            } else {
+                Err("MSI-X would not turn on")
+            }
         }
     }
 

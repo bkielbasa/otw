@@ -47,8 +47,11 @@ mod load;
 mod intel_net;
 mod intel_ring;
 mod net;
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+mod msi;
 mod net_stats;
 mod nic;
+mod nic_irq;
 mod nvme;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/paging.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/paging.rs")]

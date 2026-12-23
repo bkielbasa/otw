@@ -1,7 +1,8 @@
 //! Realtek's PCI Express network cards: RTL8169, RTL8168/8111 (most
 //! desktop boards with a Realtek port), RTL8101/8102 (fast Ethernet) and
 //! RTL8125 (2.5 Gb/s). One receive and one send ring of descriptors,
-//! polled. The PHY is left as the firmware set it up. The ring's logic,
+//! polled, the poll woken by the chip's interrupt where it signals one
+//! (`nic_irq`). The PHY is left as the firmware set it up. The ring's logic,
 //! the counters and the settings by chip version are in `realtek_ring`.
 
 use alloc::vec::Vec;
@@ -34,6 +35,36 @@ const INTR_STATUS_8125: u32 = 0x3C;
 const TX_POLL_8125: u32 = 0x90;
 /// CounterAddrLow's "dump the tally now" bit (clear again when done).
 const COUNTER_DUMP: u32 = 0x8;
+/// Receive and send done: with interrupts on, left for the handler to
+/// clear (cleared by the poll, a frame that came meanwhile would raise
+/// no interrupt once the chip is unmasked).
+const RX_TX_OK: u16 = 0x0001 | 0x0004;
+/// What the chip interrupts for (#1768): r8169's set (RxOK, RxErr, TxOK,
+/// TxErr, LinkChg) and the ring found full (RxOverflow: no descriptor;
+/// RxFIFOOver).
+const INTERRUPTS: u16 = RX_TX_OK | ring::RX_ERR | ring::TX_ERR | ring::LINK_CHANGE | ring::RX_OVERFLOW | ring::RX_FIFO_OVER;
+
+/// The interrupt handler's part (`nic_irq`): mask the chip, clear and
+/// return its status bits.
+fn irq_ack(regs: Registers) -> u32 {
+    regs.w16(INTR_MASK, 0);
+    let bits = regs.r16(INTR_STATUS);
+    if bits == 0xFFFF {
+        return 0;
+    }
+    regs.w16(INTR_STATUS, bits);
+    bits as u32
+}
+
+fn irq_ack_8125(regs: Registers) -> u32 {
+    regs.w32(INTR_MASK_8125, 0);
+    let bits = regs.r32(INTR_STATUS_8125);
+    if bits == u32::MAX {
+        return 0;
+    }
+    regs.w32(INTR_STATUS_8125, bits);
+    bits
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Chip {
@@ -124,6 +155,8 @@ pub struct RealtekNet {
     /// PCI Express Link Control's ASPM bits as the firmware left them and
     /// as set here.
     aspm: Option<(u16, u16)>,
+    /// It interrupts (`nic_irq`): unmasked after each poll.
+    interrupts: bool,
 }
 
 unsafe impl Send for RealtekNet {}
@@ -145,6 +178,11 @@ pub fn probe(device: &pci::Device) -> Option<RealtekNet> {
         ),
         0,
     );
+    // Polling stays the fallback: a chip whose interrupt never comes is
+    // still served every millisecond while frames come (`nic_irq`).
+    let ack: crate::nic_irq::Ack = if chip == Chip::Rtl8125 { irq_ack_8125 } else { irq_ack };
+    card.interrupts = crate::nic_irq::setup(device, Ok((regs, ack)));
+    card.interrupts_on();
     Some(card)
 }
 
@@ -213,6 +251,7 @@ impl RealtekNet {
             version,
             tally: crate::disk::DmaBuffer::new(ring::TALLY_SIZE),
             aspm: None,
+            interrupts: false,
         };
         for i in 0..RX_RING {
             rx_descriptor(card.receive_ring.get(i), card.receive.address(i), i == RX_RING - 1);
@@ -228,7 +267,8 @@ impl RealtekNet {
         regs.w16(RX_MAX_SIZE, BUFFER as u16);
         regs.w8(MAX_TX_PACKET, 0x3F);
         if chip == Chip::Rtl8168 {
-            // No interrupt coalescing (Linux's choice; polled here anyway).
+            // No interrupt coalescing (Linux's choice; the handler masks
+            // the chip until the next poll anyway).
             regs.w16(INTR_MITIGATE, 0);
         }
         let ring = card.send_ring.address(0);
@@ -260,15 +300,23 @@ impl RealtekNet {
     /// The interrupt status the chip latched (masked, so only read here):
     /// counted, and cleared.
     fn check_status(&mut self) {
+        // What the interrupt handler found and cleared.
+        let seen = crate::nic_irq::take_seen();
+        if seen != 0 {
+            self.status.status(seen as u16);
+        }
+        let keep = if self.interrupts { RX_TX_OK } else { 0 };
         if self.chip == Chip::Rtl8125 {
-            let bits = self.regs.r32(INTR_STATUS_8125);
-            if bits != 0 {
+            let read = self.regs.r32(INTR_STATUS_8125);
+            let bits = read & !(keep as u32);
+            if bits != 0 && read != u32::MAX {
                 self.status.status(bits as u16);
                 self.regs.w32(INTR_STATUS_8125, bits);
             }
         } else {
-            let bits = self.regs.r16(INTR_STATUS);
-            if bits != 0 && bits != 0xFFFF {
+            let read = self.regs.r16(INTR_STATUS);
+            let bits = read & !keep;
+            if bits != 0 && read != 0xFFFF {
                 let clear = self.status.status(bits);
                 self.regs.w16(INTR_STATUS, clear);
             }
@@ -355,5 +403,16 @@ impl Nic for RealtekNet {
         self.check_status();
         let tally = self.read_tally();
         Some(ring::describe(&self.rx.stats, &self.status, tally.as_ref(), RX_RING, self.aspm))
+    }
+
+    fn interrupts_on(&mut self) {
+        if !self.interrupts {
+            return;
+        }
+        if self.chip == Chip::Rtl8125 {
+            self.regs.w32(INTR_MASK_8125, INTERRUPTS as u32);
+        } else {
+            self.regs.w16(INTR_MASK, INTERRUPTS);
+        }
     }
 }

@@ -801,12 +801,20 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
         tcp_waiting: BTreeMap::new(),
         stats: PollStats::default(),
     });
+    // Woken by the card's interrupt where it has one, else every
+    // millisecond (`nic_irq`, #1768).
     sched::spawn(|| loop {
         let _tag = crate::profile::on().then(|| sched::tagged(crate::profile::tag("[network]")));
-        if let Some(stack) = STACK.lock().as_mut() {
-            stack.poll();
-        }
-        sched::sleep_us(1000);
+        let (busy, busy_polls) = match STACK.lock().as_mut() {
+            Some(stack) => {
+                let before = stack.stats.frames;
+                stack.poll();
+                stack.card.nic.interrupts_on();
+                (stack.stats.frames > before, stack.stats.busy_polls)
+            }
+            None => (false, 0),
+        };
+        crate::nic_irq::sleep_after_poll(busy, busy_polls);
     });
     true
 }
@@ -864,7 +872,7 @@ pub fn summary() -> Option<alloc::string::String> {
             let _ = writeln!(text, "router {gateway}, name servers {}", if servers.is_empty() { "none".into() } else { servers.join(", ") });
             let (received, sent) = stack.card.nic.counters();
             let _ = writeln!(text, "frames: {received} received, {sent} sent");
-            let _ = write!(text, "{}", stack.stats.describe());
+            let _ = write!(text, "{}\n{}", stack.stats.describe(), crate::nic_irq::describe());
             if let Some(more) = stack.card.nic.diagnostics() {
                 let _ = write!(text, "\n{more}");
             }

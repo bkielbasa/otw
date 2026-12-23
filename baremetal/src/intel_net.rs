@@ -19,7 +19,12 @@ const EERD: u32 = 0x0014;
 const CTRL_EXT: u32 = 0x0018;
 const MDIC: u32 = 0x0020;
 const ICR: u32 = 0x00C0;
+const IMS: u32 = 0x00D0;
 const IMC: u32 = 0x00D8;
+/// What the card interrupts for (#1768): a frame received (RXT0), the
+/// receive ring running low (RXDMT0), the link changing (LSC), a send
+/// written back (TXDW): Linux e1000e's set without the sequence error.
+const INTERRUPTS: u32 = 1 << 7 | 1 << 4 | 1 << 2 | 1 << 0;
 const RCTL: u32 = 0x0100;
 const TCTL: u32 = 0x0400;
 const TIPG: u32 = 0x0410;
@@ -112,9 +117,18 @@ pub struct IntelNet {
     tx_tail: u32,
     sent: u64,
     missed: Missed,
+    /// It interrupts (`nic_irq`): unmasked after each poll.
+    interrupts: bool,
 }
 
 unsafe impl Send for IntelNet {}
+
+/// The interrupt handler's part (`nic_irq`): mask the card, read (and so
+/// clear) its causes.
+fn irq_ack(regs: Registers) -> u32 {
+    regs.w32(IMC, u32::MAX);
+    regs.r32(ICR)
+}
 
 /// The receive ring in DMA memory, as `RxRing` drains it.
 struct Slots<'a> {
@@ -159,13 +173,19 @@ pub fn probe(device: &pci::Device) -> Option<IntelNet> {
     let family = family(device.vendor, device.device)?;
     let regs = Registers::of(device)?;
     device.enable();
-    let card = IntelNet::start(family, regs);
+    let mut card = IntelNet::start(family, regs);
     crate::log!(
         "OTW kernel: Intel network card {:04x} ({:?}), link {}",
         device.device,
         family,
         if regs.r32(STATUS) & 2 != 0 { "up" } else { "down (yet)" }
     );
+    // In MSI mode the 8254x, e1000e and igb cards take their causes in
+    // ICR and IMS; igc has them elsewhere (Linux's igc_regs.h).
+    let how: Result<(Registers, crate::nic_irq::Ack), &str> =
+        if family == Family::Igc { Err("the I225/I226's interrupts are not set up here") } else { Ok((regs, irq_ack)) };
+    card.interrupts = crate::nic_irq::setup(device, how);
+    card.interrupts_on();
     Some(card)
 }
 
@@ -230,6 +250,7 @@ impl IntelNet {
             tx_tail: family.queues().1 + 0x18,
             sent: 0,
             missed: Missed::default(),
+            interrupts: false,
         };
         let advanced = family.advanced();
         for i in 0..RX_RING {
@@ -384,5 +405,11 @@ impl Nic for IntelNet {
     fn diagnostics(&mut self) -> Option<alloc::string::String> {
         self.read_missed();
         Some(ring::describe(&self.rx.stats, &self.missed))
+    }
+
+    fn interrupts_on(&mut self) {
+        if self.interrupts {
+            self.regs.w32(IMS, INTERRUPTS);
+        }
     }
 }

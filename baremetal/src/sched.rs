@@ -624,6 +624,56 @@ pub fn wake(word: &core::sync::atomic::AtomicU32, all: bool) {
     }
 }
 
+/// One task an interrupt handler wakes (#1768: the network task, woken by
+/// its card). Without a lock: the handler may have interrupted a holder
+/// of the scheduler's locks on its own CPU. The wake makes the sleeping
+/// task due at once; whichever CPU next looks at the sleepers (the one
+/// the interrupt brought out of its halt, any idle CPU at its next timer
+/// tick, any task switch) runs it.
+pub struct Waker {
+    task: AtomicPtr<Task>,
+    pending: core::sync::atomic::AtomicBool,
+}
+
+impl Waker {
+    pub const fn new() -> Self {
+        Self { task: AtomicPtr::new(core::ptr::null_mut()), pending: core::sync::atomic::AtomicBool::new(false) }
+    }
+
+    /// From an interrupt handler: the task sleeping in `sleep` wakes (or,
+    /// running now, does not sleep next time).
+    pub fn wake(&self) {
+        self.pending.store(true, Ordering::SeqCst);
+        let task = self.task.load(Ordering::SeqCst);
+        if !task.is_null() {
+            // SAFETY: the task that sleeps here is one that never ends
+            // (`sleep`'s rule).
+            unsafe { (*task).wake_at.store(0, Ordering::SeqCst) };
+        }
+    }
+
+    /// Sleep up to `us` microseconds unless woken since the last sleep;
+    /// whether woken. Only ever called by one task, which never ends.
+    pub fn sleep(&self, us: u64) -> bool {
+        let index = cpu();
+        let me = CURRENT[index].load(Ordering::SeqCst);
+        if me.is_null() || me == IDLE[index].load(Ordering::SeqCst) {
+            sleep_us(us);
+            return self.pending.swap(false, Ordering::SeqCst);
+        }
+        self.task.store(me, Ordering::SeqCst);
+        // The deadline first, then the look: a wake after the look comes
+        // after the deadline too, and its "at once" stays.
+        unsafe { (*me).wake_at.store(apic::now_us().saturating_add(us), Ordering::SeqCst) };
+        if self.pending.swap(false, Ordering::SeqCst) {
+            return true;
+        }
+        let next = next_ready().unwrap_or(IDLE[index].load(Ordering::SeqCst));
+        switch_to(next, State::Sleeping);
+        self.pending.swap(false, Ordering::SeqCst)
+    }
+}
+
 /// Tasks woken by time: no longer waiting on a word (a wake must go to
 /// one still waiting).
 fn forget_waits(tasks: &[TaskPtr]) {

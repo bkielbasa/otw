@@ -1,6 +1,7 @@
 //! What the TCP/IP stack needs of a network card, and finding one: virtio
 //! (virtual machines), Intel's gigabit cards (e1000, e1000e, igb) and
-//! Realtek's (RTL8169/8168/8111/8125). All polled, no interrupts.
+//! Realtek's (RTL8169/8168/8111/8125). Polled; the Intel and Realtek
+//! cards wake the poll with their interrupt where they can (`nic_irq`).
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -35,6 +36,9 @@ pub trait Nic: Send {
     fn diagnostics(&mut self) -> Option<String> {
         None
     }
+    /// After a poll: let the card interrupt again, if it does (its
+    /// handler masked it: `nic_irq`, #1768).
+    fn interrupts_on(&mut self) {}
 }
 
 /// Where a card is on the PCI bus ("PCI 10ec:8168 at 39:00.1").
@@ -75,6 +79,7 @@ pub fn notes() -> Vec<String> {
 pub fn find(devices: &[pci::Device]) -> Option<(Box<dyn Nic>, String)> {
     for device in devices {
         if let Some(card) = crate::virtio_net::probe(device) {
+            crate::nic_irq::setup(device, Err("virtio's interrupts are not set up here"));
             return Some((Box::new(card), place(device)));
         }
         if let Some(card) = crate::intel_net::probe(device) {
