@@ -133,7 +133,10 @@ jobs:
         run: |
           s="${{ matrix.suffix }}"
           kernel="baremetal/target/${{ matrix.kernel }}/release"
-          cp "$kernel/otw-kernel.efi" "dist/otw-kernel$s.efi"
+          # The kernel packed into the boot stub, as the image's ESP has it
+          # (#1782): half the size, so that OTW 0.5.0's 40 MiB ESP takes
+          # it (build-os-image.sh checked that with otw-disk kernel-room).
+          cp "$kernel/otw-kernel-packed.efi" "dist/otw-kernel$s.efi"
           # The kernel's symbol file, from the map its link wrote (the
           # newest; make-update-manifest.py checks it is that kernel's).
           map="$(find "$kernel" -name otw_kernel.map -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
@@ -146,8 +149,11 @@ jobs:
 
           # The kernel knows OTW's release key, and no test server.
           key="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' crates/otw-fs/src/update/mod.rs)"
-          LC_ALL=C grep -qa "$key" "dist/otw-kernel$s.efi"
-          ! LC_ALL=C grep -qa "10.0.2.2" "dist/otw-kernel$s.efi"
+          # (In the kernel itself: the packed file has it deflated.)
+          LC_ALL=C grep -qa "$key" "$kernel/otw-kernel.efi"
+          ! LC_ALL=C grep -qa "10.0.2.2" "$kernel/otw-kernel.efi"
+          target/debug/otw-disk unpack-kernel "dist/otw-kernel$s.efi" unpacked.efi
+          cmp unpacked.efi "$kernel/otw-kernel.efi" && rm unpacked.efi
           ls -lh dist
 
       - name: Hand the files to the publish job

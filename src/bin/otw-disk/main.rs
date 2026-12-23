@@ -29,6 +29,12 @@
 //! `link` writes a Windows shell link (.lnk) to TARGET (a path on the
 //! guest, `C:\...`), with its ARGUMENTS if given, into the host file FILE:
 //! a desktop, Start menu or Startup folder shortcut to put on drive C:.
+//!
+//! `pack-kernel` makes the kernel the ESP holds and releases offer: the
+//! boot stub (`baremetal/boot`) with the kernel deflated in it (#1782);
+//! `unpack-kernel` gives the kernel back. `kernel-room` fails when a
+//! kernel's update does not fit the ESP of new images or of OTW 0.5.0's
+//! (`otw_vm::update::room`).
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -165,7 +171,39 @@ const USAGE: &str = "usage: otw-disk sync IMAGE LABEL [--replace] DIRECTORY[+DIR
        otw-disk link FILE TARGET [DESCRIPTION [ARGUMENTS]]
        otw-disk symbols MAP OUT
        otw-disk crash-stack MAP|SYMBOLS SHORT-REPORT
-       otw-disk cat IMAGE LABEL PATH";
+       otw-disk cat IMAGE LABEL PATH
+       otw-disk pack-kernel STUB KERNEL OUT
+       otw-disk unpack-kernel PACKED OUT
+       otw-disk kernel-room [--esp-mib MIB] [--arch x86_64|aarch64] KERNEL [SYMBOLS]";
+
+/// `kernel-room`: whether a kernel's update fits the ESP of the images
+/// built now (`--esp-mib`, default 256) and the 40 MiB one of OTW 0.5.0's
+/// installations (#1782), rehearsed with OTW's FAT32 and staging code.
+fn kernel_room(args: &[String]) -> Result<String, String> {
+    use otw_vm::update::room;
+    let (mut mib, mut arch, mut files) = (256u32, String::from("x86_64"), Vec::new());
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--esp-mib" => mib = rest.next().and_then(|m| m.parse().ok()).ok_or("--esp-mib needs a number of MiB")?,
+            "--arch" => arch = rest.next().cloned().ok_or("--arch needs x86_64 or aarch64")?,
+            _ => files.push(arg),
+        }
+    }
+    let size = |path: &String| std::fs::metadata(path).map(|m| m.len()).map_err(|e| format!("{path}: {e}"));
+    let new = match files.as_slice() {
+        [kernel] => room::Sizes { kernel: size(kernel)?, symbols: 0 },
+        [kernel, symbols] => room::Sizes { kernel: size(kernel)?, symbols: size(symbols)? },
+        _ => return Err(USAGE.into()),
+    };
+    let (lines, ok) = room::check(mib, &arch, new);
+    let report = format!("kernel {} bytes, symbols {} bytes ({arch}):\n  {}", new.kernel, new.symbols, lines.join("\n  "));
+    if ok {
+        Ok(report)
+    } else {
+        Err(format!("the kernel's update does not fit the boot partition:\n{report}"))
+    }
+}
 
 /// The volume in partition `label` of `image`.
 fn open_volume(image: &str, label: &str) -> Result<Fat32FileSystem, String> {
@@ -271,6 +309,26 @@ fn run(args: &[String]) -> Result<String, String> {
             std::fs::write(out, symbols.text()).map_err(|e| format!("{out}: {e}"))?;
             Ok(format!("{out}: {} function names of build {:08x}", symbols.entries.len(), symbols.timestamp))
         }
+        [command, stub, kernel, out] if command == "pack-kernel" => {
+            // The kernel as the ESP keeps it (#1782): the boot stub with
+            // the kernel deflated in it.
+            let read = |path: &String| std::fs::read(path).map_err(|e| format!("{path}: {e}"));
+            let kernel_bytes = read(kernel)?;
+            let packed = otw_vm::update::packed::pack(&read(stub)?, &kernel_bytes)?;
+            // Checked before it is used: what the stub will inflate.
+            if otw_vm::update::packed::unpack(&packed)? != kernel_bytes {
+                return Err(format!("{out}: does not unpack to {kernel}"));
+            }
+            std::fs::write(out, &packed).map_err(|e| format!("{out}: {e}"))?;
+            Ok(format!("{out}: {kernel} packed, {} bytes of {} ({}%)", packed.len(), kernel_bytes.len(), packed.len() * 100 / kernel_bytes.len().max(1)))
+        }
+        [command, packed, out] if command == "unpack-kernel" => {
+            let bytes = std::fs::read(packed).map_err(|e| format!("{packed}: {e}"))?;
+            let kernel = otw_vm::update::packed::unpack(&bytes).map_err(|e| format!("{packed}: {e}"))?;
+            std::fs::write(out, &kernel).map_err(|e| format!("{out}: {e}"))?;
+            Ok(format!("{out}: the kernel, {} bytes", kernel.len()))
+        }
+        [command, rest @ ..] if command == "kernel-room" => kernel_room(rest),
         [command, symbols, short] if command == "crash-stack" => {
             // The crash screen's short form (its QR code or the line under
             // it, #485) as the named stack, with the build's map or

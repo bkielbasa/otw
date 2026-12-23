@@ -14,6 +14,10 @@
 # C:'s free space is worked out first: if it does not fit, the update says
 # how much is missing and stops with the image untouched.
 # OTW_SCALE=<per cent> sets the screen's scale (\EFI\OTW\SCALE.TXT, #23).
+# OTW_ESP_MIB=<MiB> sizes a new image's boot partition (ESP; default 256,
+# #1782; 40 builds one as images before 0.6.0 had, for testing updates on
+# it). The kernel on it is packed (baremetal/boot), and otw-disk
+# kernel-room stops the build when two kernels would not fit.
 # OTW_DRIVE_C_GROW=<MiB> makes drive C: that much larger on this update
 # (the image file, its partition and the FAT32 volume in it; once per run:
 # don't leave it set). The grown image is written beside the old one and
@@ -98,11 +102,35 @@ else
     ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"})
 fi
 
+KERNEL_EFI="$ROOT/baremetal/target/$kernel_dir/release/otw-kernel.efi"
+
+# The boot stub (#1782): the kernel on the ESP is packed into it, half its
+# size, so that an update fits beside it (otw-disk pack-kernel, below).
+echo "==> building the boot stub ($ARCH)"
+if [[ -d "$sysroot/lib/rustlib/$UEFI_TARGET" ]]; then
+  (cd "$ROOT/baremetal/boot" && cargo build --release --target "$UEFI_TARGET" ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"})
+else
+  (cd "$ROOT/baremetal/boot" && RUSTC_BOOTSTRAP=1 cargo build --release \
+    -Z build-std=core,compiler_builtins \
+    -Z build-std-features=compiler-builtins-mem \
+    --target "$UEFI_TARGET" \
+    ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"})
+fi
+STUB_EFI="$ROOT/baremetal/boot/target/$UEFI_TARGET/release/otw-boot.efi"
+# The packed kernel: EFI\BOOT on the ESP, and the release's otw-kernel.efi.
+PACKED_EFI="$ROOT/baremetal/target/$kernel_dir/release/otw-kernel-packed.efi"
+
 rm -rf "$ESP"
 mkdir -p "$ESP/EFI/BOOT"
-cp "$ROOT/baremetal/target/$kernel_dir/release/otw-kernel.efi" "$ESP/EFI/BOOT/$EFI_BOOT"
 
-partitions=("esp:OTW:40:$ESP")
+# The EFI system partition: room for the kernel, the one before it and an
+# update staged beside them, each with its symbols, for years of growth
+# (#1782; 256 MiB is FAT32 with 2 KiB clusters, over the 65 525 clusters
+# FAT32 needs). Images before #1782 had 40 MiB, which OTW_ESP_MIB=40
+# makes again, to try updating one. An image built again over an
+# existing one keeps its ESP's size.
+ESP_MIB="${OTW_ESP_MIB:-256}"
+partitions=("esp:OTW:$ESP_MIB:$ESP")
 # OTW's own test programs, in C:\OTW.
 EXTRA="$OUT/extra"
 rm -rf "$EXTRA"
@@ -135,6 +163,8 @@ fi
 # C:\Program Files\App Center with a shortcut on the desktop and in the
 # Start menu. OTW_APP_CENTER=0 leaves it out.
 (cd "$ROOT" && scripts/cargo.sh build --quiet --no-default-features --features std ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"} --bin otw-disk)
+"$ROOT/target/debug/otw-disk" pack-kernel "$STUB_EFI" "$KERNEL_EFI" "$PACKED_EFI"
+cp "$PACKED_EFI" "$ESP/EFI/BOOT/$EFI_BOOT"
 # The kernel's function names for its crash screen (#28): from the map the
 # linker wrote with it (baremetal/.cargo/config.toml asks for one), the
 # newest, in EFI\OTW\KERNEL.SYM.
@@ -148,6 +178,12 @@ if [[ -n "$kernel_map" ]]; then
 else
   echo "    (no linker map: the crash screen gives addresses only)"
 fi
+# The kernel's update must fit the ESP, of new images and of the 40 MiB
+# ones installed before #1782, OTW 0.5.0's: rehearsed with OTW's own FAT32
+# and staging code, and the build stops when it does not.
+kernel_room=("$PACKED_EFI")
+[[ -f "$ESP/EFI/OTW/KERNEL.SYM" ]] && kernel_room+=("$ESP/EFI/OTW/KERNEL.SYM")
+"$ROOT/target/debug/otw-disk" kernel-room --esp-mib "$ESP_MIB" --arch "$ARCH" "${kernel_room[@]}"
 # OTW_SCALE=125 (100, 125, 150, 175, 200): the machine's screen scale, over
 # the one the panel's size recommends (#23; QEMU reports no size).
 rm -f "$ESP/EFI/OTW/SCALE.TXT"

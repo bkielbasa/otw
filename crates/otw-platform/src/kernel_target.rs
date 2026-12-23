@@ -55,7 +55,9 @@ fn the_kernel_target_gets_the_same_crypto_settings_as_the_uefi_target() {
 fn the_image_builds_the_x86_64_kernel_for_its_own_target() {
     assert!(IMAGE_SCRIPT.contains("KERNEL_TARGET=\"$ROOT/baremetal/x86_64-otw-uefi.json\""));
     assert!(IMAGE_SCRIPT.contains("-Z build-std=core,alloc,compiler_builtins"));
-    assert!(IMAGE_SCRIPT.contains("cp \"$ROOT/baremetal/target/$kernel_dir/release/otw-kernel.efi\""));
+    // Packed into the boot stub for the ESP (#1782).
+    assert!(IMAGE_SCRIPT.contains("KERNEL_EFI=\"$ROOT/baremetal/target/$kernel_dir/release/otw-kernel.efi\""));
+    assert!(IMAGE_SCRIPT.contains("pack-kernel \"$STUB_EFI\" \"$KERNEL_EFI\" \"$PACKED_EFI\""));
 }
 
 #[test]
@@ -101,7 +103,8 @@ fn the_kernels_build_on_the_stable_toolchain() {
     assert!(!settings.iter().any(|l| l.contains("RUSTC_BOOTSTRAP")), "{settings:?}");
     // (The ARM64 kernel may have flags of its own, stable ones: its
     // frame pointers and linker map for the crash screen, #28.)
-    assert_eq!(IMAGE_SCRIPT.matches("RUSTC_BOOTSTRAP=1 cargo build").count(), 2);
+    // (And the boot stub, when the toolchain has no UEFI target, #1782.)
+    assert_eq!(IMAGE_SCRIPT.matches("RUSTC_BOOTSTRAP=1 cargo build").count(), 3);
 }
 
 #[test]

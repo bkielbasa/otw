@@ -19,7 +19,13 @@
 //!    `KERNEL.SYM`, when it is that kernel's, as `PREVIOUS.SYM`), the new
 //!    one replaces `BOOTX64.EFI` and its symbol file `KERNEL.SYM` (none
 //!    staged: `KERNEL.SYM` is removed), "updated" is noted for the desktop
-//!    (`NOTICE.TXT`) and the staging is removed.
+//!    (`NOTICE.TXT`) and the staging is removed. None of it is a copy
+//!    ([`Files::link`], #1782): `PREVIOUS.EFI` is a second name for the
+//!    old kernel's clusters, `BOOTX64.EFI` is then pointed at the staged
+//!    kernel's, and the staging's names go. Installing takes no free
+//!    space, so a partition with room for the staged kernel beside the
+//!    installed one is enough (the 40 MiB of OTW 0.5.0's images had no
+//!    room for a third and a fourth copy).
 //! 4. **Rolled back**: when a start finds the attempts used up
 //!    ([`MAX_ATTEMPTS`]: the new kernel never reached its desktop, or could
 //!    not even be started), the installed kernel — which never stopped
@@ -33,6 +39,11 @@
 //! to them in one sector write, so a power cut leaves the old file or the
 //! new one, never neither (renaming over a file would remove the old
 //! name first). New files are written under a temporary name and renamed.
+//! A link is one directory write as well; between it and the removal of
+//! the staging's name two entries share clusters, so [`Files::remove`]
+//! gives a kernel file's clusters back only when no other kernel file
+//! ([`KERNEL_FILES`]) has them. Each power cut and what the next start
+//! makes of it is a test (`boot_power_tests.rs`).
 //!
 //! A kernel and its symbol file are two files, so no write pairs them: the
 //! crash screen uses a symbol file only when its timestamp is the running
@@ -81,6 +92,18 @@ pub const STAGED_SYM: &str = "EFI/OTW/STAGED.SYM";
 pub const SYMBOL_FILES: [&str; 3] = [KERNEL_SYM, STAGED_SYM, PREVIOUS_SYM];
 pub const REFUSED: &str = "EFI/OTW/REFUSED.TXT";
 pub const NOTICE: &str = "EFI/OTW/NOTICE.TXT";
+/// The kernels and symbol files: the files that may be links of each
+/// other's clusters while an update is installed.
+pub const KERNEL_FILES: [&str; 7] = [BOOT_FILE, PREVIOUS, STAGED, STAGED_NEW, KERNEL_SYM, PREVIOUS_SYM, STAGED_SYM];
+/// What staging keeps free besides the kernel and its symbols, in
+/// clusters: the marker, the attempts, a notice and a directory grown by a
+/// cluster or two.
+pub const SLACK_CLUSTERS: u64 = 8;
+
+/// [`SLACK_CLUSTERS`] in bytes, on `files`.
+fn slack(files: &dyn Files) -> u64 {
+    SLACK_CLUSTERS * files.allocated(1)
+}
 /// The same paths as the firmware names them.
 pub const STAGED_UEFI: &str = "\\EFI\\OTW\\STAGED.EFI";
 pub const MARKER_UEFI: &str = "\\EFI\\OTW\\STAGED.TXT";
@@ -98,9 +121,30 @@ pub trait Files {
     fn write(&self, path: &str, data: &[u8]) -> Result<(), String>;
     /// Rename `from` to `to` (no file at `to`).
     fn rename(&self, from: &str, to: &str) -> Result<(), String>;
-    /// Remove `path`; nothing there is fine.
+    /// Remove `path`; nothing there is fine. Its data stays when another
+    /// of the [`KERNEL_FILES`] has it (a link).
     fn remove(&self, path: &str) -> Result<(), String>;
+    /// Make `to` hold what `from` holds without copying it (`from` keeps
+    /// it): one directory write, no free space taken. What `to` held is
+    /// given back unless another of the [`KERNEL_FILES`] has it.
+    fn link(&self, from: &str, to: &str) -> Result<(), String>;
     fn make_dir(&self, path: &str);
+    /// The bytes free, when known.
+    fn free_bytes(&self) -> Option<u64>;
+    /// The bytes a file of `len` bytes takes (whole clusters).
+    fn allocated(&self, len: u64) -> u64;
+    /// The size of the file at `path`, if there is one.
+    fn size(&self, path: &str) -> Option<u64>;
+    /// Whether the files at `a` and `b` are one file's clusters (a link).
+    fn same_data(&self, a: &str, b: &str) -> bool;
+    /// Give back the room no file has (lost to a write cut off part-way).
+    fn reclaim(&self) {}
+}
+
+/// Whether the file at `path` shares its clusters with another of the
+/// kernel's files.
+fn shared(files: &dyn Files, path: &str) -> bool {
+    KERNEL_FILES.iter().any(|&other| other != path && files.same_data(path, other))
 }
 
 impl Files for crate::fat32::Fat32FileSystem {
@@ -117,14 +161,40 @@ impl Files for crate::fat32::Fat32FileSystem {
     }
 
     fn remove(&self, path: &str) -> Result<(), String> {
-        if self.read_file(path).is_err() {
+        if self.entry(path).is_err() {
             return Ok(());
         }
-        crate::fat32::Fat32FileSystem::remove(self, path).map_err(|e| format!("{path}: {e:?}"))
+        let removed = if shared(self, path) { self.forget(path) } else { crate::fat32::Fat32FileSystem::remove(self, path) };
+        removed.map_err(|e| format!("{path}: {e:?}"))
+    }
+
+    fn link(&self, from: &str, to: &str) -> Result<(), String> {
+        let free_old = !shared(self, to);
+        crate::fat32::Fat32FileSystem::link(self, from, to, free_old).map_err(|e| format!("{to}: {e:?}"))
     }
 
     fn make_dir(&self, path: &str) {
         let _ = self.create_dir(path);
+    }
+
+    fn free_bytes(&self) -> Option<u64> {
+        Some(self.free_cluster_count().ok()? as u64 * self.cluster_size() as u64)
+    }
+
+    fn allocated(&self, len: u64) -> u64 {
+        crate::fat32::Fat32FileSystem::allocated(self, len)
+    }
+
+    fn size(&self, path: &str) -> Option<u64> {
+        self.entry(path).ok().filter(|e| !e.is_directory()).map(|e| e.size as u64)
+    }
+
+    fn same_data(&self, a: &str, b: &str) -> bool {
+        matches!((self.first_cluster(a), self.first_cluster(b)), (Ok(x), Ok(y)) if x >= 2 && x == y)
+    }
+
+    fn reclaim(&self) {
+        let _ = self.free_lost_clusters();
     }
 }
 
@@ -295,22 +365,41 @@ pub fn stage_with_symbols(files: &dyn Files, kernel: &[u8], symbols: Option<&[u8
         return Err(format!("{version:?} cannot be staged as a version"));
     }
     files.make_dir(DIR);
-    // An earlier staging is void before any of it is replaced.
+    // An earlier staging is void before any of it is replaced (the marker
+    // first: without it the rest is ignored), and its room is free again.
     files.remove(MARKER)?;
     files.remove(TRIAL)?;
     files.remove(STAGED_NEW)?;
     files.remove(STAGED_SYM)?;
-    files.write(STAGED_NEW, kernel)?;
+    files.remove(STAGED)?;
+    // What a write cut off by the power left (a kernel's worth, on an ESP
+    // that has room for one) is given back.
+    files.reclaim();
+    let symbols = symbols.filter(|s| pairs(kernel, s));
+    let symbols = match make_room(files, kernel.len() as u64, symbols.map_or(0, |s| s.len() as u64))? {
+        Room::WithSymbols => symbols,
+        Room::KernelOnly => None,
+    };
+    // A partition fuller than it said (a write refused for room): the
+    // same plain words, never the file system's "Full".
+    let no_room = |why: String| match files.free_bytes() {
+        Some(free) if why.ends_with(": Full") => no_room_text(files.allocated(kernel.len() as u64) + slack(files), free),
+        _ => why,
+    };
+    if let Err(why) = files.write(STAGED_NEW, kernel) {
+        let message = no_room(why);
+        let _ = files.remove(STAGED_NEW);
+        return Err(message);
+    }
     let mut marker = Marker::of(version, kernel);
     if !files.read(STAGED_NEW).is_some_and(|written| marker.matches(&written)) {
         let _ = files.remove(STAGED_NEW);
         return Err(String::from("the new kernel did not read back as written"));
     }
-    files.remove(STAGED)?;
     files.rename(STAGED_NEW, STAGED)?;
     // The symbols are a help, not the update: a symbol file that cannot
     // be staged leaves the kernel staged without it.
-    if let Some(symbols) = symbols.filter(|s| pairs(kernel, s)) {
+    if let Some(symbols) = symbols {
         let digest = sha256::digest(symbols);
         if files.write(STAGED_SYM, symbols).is_ok() && files.read(STAGED_SYM).is_some_and(|w| sha256::digest(&w) == digest) {
             marker.symbols = Some(digest);
@@ -318,17 +407,76 @@ pub fn stage_with_symbols(files: &dyn Files, kernel: &[u8], symbols: Option<&[u8
             let _ = files.remove(STAGED_SYM);
         }
     }
-    files.write(MARKER, marker.text().as_bytes())?;
+    files.write(MARKER, marker.text().as_bytes()).map_err(no_room)?;
     Ok(marker.symbols.is_some())
 }
 
-/// Remove the staging (marker first: then nothing is staged).
+/// What fits beside the installed kernel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    WithSymbols,
+    /// The kernel, not its symbol file (a help for the crash screen only).
+    KernelOnly,
+}
+
+/// Make room for a staged kernel of `kernel` bytes and its symbol file of
+/// `symbols` (0: none): the kernel before the installed one
+/// (`PREVIOUS.EFI` and its symbols) goes when there is not room enough
+/// beside it; the symbol file is left out when only the kernel fits. Not
+/// even that: why, in words for the Updates page, and nothing removed.
+pub fn make_room(files: &dyn Files, kernel: u64, symbols: u64) -> Result<Room, String> {
+    let Some(free) = files.free_bytes() else {
+        return Ok(Room::WithSymbols);
+    };
+    let kernel = files.allocated(kernel) + slack(files);
+    let symbols = files.allocated(symbols);
+    if free >= kernel + symbols {
+        return Ok(Room::WithSymbols);
+    }
+    // What removing the kernel before the installed one gives back (none
+    // if it is a link of a file that stays).
+    let previous: u64 = [PREVIOUS, PREVIOUS_SYM]
+        .iter()
+        .filter(|&&path| !KERNEL_FILES.iter().any(|&other| other != path && files.same_data(path, other)))
+        .filter_map(|&path| files.size(path))
+        .map(|n| files.allocated(n))
+        .sum();
+    let after = free + previous;
+    if after < kernel {
+        return Err(no_room_text(kernel, after));
+    }
+    files.remove(PREVIOUS)?;
+    files.remove(PREVIOUS_SYM)?;
+    Ok(if after >= kernel + symbols { Room::WithSymbols } else { Room::KernelOnly })
+}
+
+/// Megabytes, for people: "17.4 MB".
+fn megabytes(bytes: u64) -> String {
+    let tenths = (bytes + 50_000) / 100_000;
+    format!("{}.{} MB", tenths / 10, tenths % 10)
+}
+
+/// The Updates page's words when the boot partition has no room for the
+/// new kernel: what is wrong and what to do, never a file system's error.
+pub fn no_room_text(needed: u64, free: u64) -> String {
+    format!(
+        "the boot partition (the EFI system partition, where the kernel is kept) is too small: the new kernel needs {} and {} is free. Nothing was changed, and this OTW keeps working. To update, write the new release's disk image to this disk or USB stick (its boot partition has room for years of updates; it replaces what is on drive C:, so copy your files first)",
+        megabytes(needed),
+        megabytes(free)
+    )
+}
+
+/// Remove the staging.
 pub fn clean_up(files: &dyn Files) -> Result<(), String> {
-    files.remove(MARKER)?;
-    files.remove(TRIAL)?;
-    files.remove(STAGED)?;
+    // The staged files before the marker: a cut leaves the marker, and the
+    // next start finishes (or rolls back) again; the other way round it
+    // would leave names nothing removes, links of the installed kernel's
+    // clusters.
     files.remove(STAGED_NEW)?;
-    files.remove(STAGED_SYM)
+    files.remove(STAGED_SYM)?;
+    files.remove(STAGED)?;
+    files.remove(MARKER)?;
+    files.remove(TRIAL)
 }
 
 /// The staged symbol file, if the marker names one and it is the one
@@ -337,27 +485,41 @@ fn staged_symbols(files: &dyn Files, marker: &Marker, kernel: &[u8]) -> Option<V
     files.read(STAGED_SYM).filter(|s| marker.symbols_match(s) && pairs(kernel, s))
 }
 
-/// Make `KERNEL.SYM` the installed kernel `kernel`'s symbol file: the
-/// staged one, or none (an update without one: the old `KERNEL.SYM` is
-/// another kernel's).
-fn install_symbols(files: &dyn Files, symbols: Option<&[u8]>) -> Result<(), String> {
-    match symbols {
-        Some(symbols) => files.write(KERNEL_SYM, symbols),
-        None => files.remove(KERNEL_SYM),
+/// Make `KERNEL.SYM` the installed kernel's symbol file: the staged one
+/// (`staged`: a link of `STAGED.SYM`), or none (an update without one:
+/// the old `KERNEL.SYM` is another kernel's). The old one goes first, so
+/// that its clusters are given back (unless `PREVIOUS.SYM` is a link of
+/// them); a cut in between leaves no symbol file, which [`finish`] puts
+/// in place.
+fn install_symbols(files: &dyn Files, staged: bool) -> Result<(), String> {
+    files.remove(KERNEL_SYM)?;
+    if staged {
+        files.link(STAGED_SYM, KERNEL_SYM)?;
     }
+    Ok(())
 }
 
 /// A start of the installed kernel (version `own`) found the staging
 /// left over: an update to it was interrupted after `BOOTX64.EFI` was
-/// replaced. Put its symbol file in place if that was not done, then
-/// remove the staging.
+/// replaced. Put its symbol file in place if that was not done, note the
+/// update for the desktop, then remove the staging.
 pub fn finish(files: &dyn Files, own: &str) -> Result<(), String> {
     if let Some(marker) = staged(files).filter(|m| m.version == own) {
         if let Some(installed) = files.read(BOOT_FILE).filter(|k| marker.matches(k)) {
-            let symbols = staged_symbols(files, &marker, &installed);
+            // KERNEL.SYM in place: the installed kernel's, and the one
+            // staged (STAGED.SYM may be gone already: a cut in the
+            // clean-up).
             let current = files.read(KERNEL_SYM);
-            if current.as_deref() != symbols.as_deref() {
-                install_symbols(files, symbols.as_deref())?;
+            let in_place = current.as_ref().is_some_and(|s| pairs(&installed, s) && (marker.symbols.is_none() || marker.symbols_match(s)));
+            if !in_place {
+                match staged_symbols(files, &marker, &installed) {
+                    Some(_) => install_symbols(files, true)?,
+                    None if current.is_some() => files.remove(KERNEL_SYM)?,
+                    None => {}
+                }
+            }
+            if files.size(NOTICE).is_none() {
+                files.write(NOTICE, Notice::Updated(own.into()).text().as_bytes())?;
             }
         }
     }
@@ -387,30 +549,37 @@ pub fn roll_back(files: &dyn Files, version: &str) -> Result<(), String> {
 
 /// This kernel, version `own`, was started on trial and reached its
 /// desktop: make it the one the firmware boots, the old one kept as
-/// `PREVIOUS.EFI`.
+/// `PREVIOUS.EFI`. Nothing is copied (#1782): `PREVIOUS.EFI` becomes a
+/// second name of the old kernel's clusters, then `BOOTX64.EFI`'s entry
+/// is pointed at the staged kernel's, in one directory write; so it needs
+/// no free space, and a cut at any step leaves either kernel whole in
+/// `BOOTX64.EFI`.
 pub fn install(files: &dyn Files, own: &str) -> Result<(), String> {
     let marker = staged(files).ok_or("nothing is staged")?;
     if marker.version != own {
         return Err(format!("the staged kernel is {}, this is {own}", marker.version));
     }
     let new = files.read(STAGED).filter(|bytes| marker.matches(bytes)).ok_or("the staged kernel is not the one checked")?;
-    let symbols = staged_symbols(files, &marker, &new);
-    if let Some(old) = files.read(BOOT_FILE) {
-        if !marker.matches(&old) {
-            files.write(PREVIOUS, &old)?;
-            // The old kernel's names go with it; a KERNEL.SYM of yet
-            // another kernel goes nowhere.
-            match files.read(KERNEL_SYM).filter(|s| pairs(&old, s)) {
-                Some(old_symbols) => files.write(PREVIOUS_SYM, &old_symbols)?,
-                None => files.remove(PREVIOUS_SYM)?,
-            }
+    let symbols = staged_symbols(files, &marker, &new).is_some();
+    if let Some(old) = files.read(BOOT_FILE).filter(|old| !marker.matches(old)) {
+        // The kernel before the old one goes (its clusters back, unless
+        // PREVIOUS.EFI is a link of the old one's already: a cut).
+        files.remove(PREVIOUS)?;
+        files.link(BOOT_FILE, PREVIOUS)?;
+        // The old kernel's names go with it; a KERNEL.SYM of yet another
+        // kernel goes nowhere.
+        files.remove(PREVIOUS_SYM)?;
+        if files.read(KERNEL_SYM).is_some_and(|s| pairs(&old, &s)) {
+            files.link(KERNEL_SYM, PREVIOUS_SYM)?;
         }
     }
-    files.write(BOOT_FILE, &new)?;
+    // The old kernel's clusters are PREVIOUS.EFI's now: pointing
+    // BOOTX64.EFI at the new one's gives none back.
+    files.link(STAGED, BOOT_FILE)?;
     if !files.read(BOOT_FILE).is_some_and(|written| marker.matches(&written)) {
         return Err(String::from("the new kernel did not read back as written"));
     }
-    install_symbols(files, symbols.as_deref())?;
+    install_symbols(files, symbols)?;
     files.write(NOTICE, Notice::Updated(own.into()).text().as_bytes())?;
     clean_up(files)
 }
@@ -455,27 +624,35 @@ impl Notice {
 }
 
 #[cfg(test)]
+#[path = "boot_power_tests.rs"]
+mod power_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+    use alloc::rc::Rc;
     use std::cell::RefCell;
     use std::collections::HashMap;
 
     /// Files in memory; `fail_writes_to` makes writes to that path fail.
+    /// A link is a second name of the same data (one `Rc`), counted once
+    /// against `capacity` (None: no limit), in 512-byte clusters.
     #[derive(Default)]
     pub struct Memory {
-        pub files: RefCell<HashMap<String, Vec<u8>>>,
+        pub files: RefCell<HashMap<String, Rc<Vec<u8>>>>,
         pub fail_writes_to: Option<&'static str>,
+        pub capacity: Option<u64>,
     }
 
     impl Memory {
         pub fn with(files: &[(&str, &[u8])]) -> Self {
             let memory = Self::default();
             for (path, bytes) in files {
-                memory.files.borrow_mut().insert(path.to_string(), bytes.to_vec());
+                memory.files.borrow_mut().insert(path.to_string(), Rc::new(bytes.to_vec()));
             }
             memory
         }
@@ -485,7 +662,21 @@ pub(crate) mod tests {
         }
 
         pub fn get(&self, path: &str) -> Option<Vec<u8>> {
-            self.files.borrow().get(path).cloned()
+            self.files.borrow().get(path).map(|data| data.to_vec())
+        }
+
+        /// What the files take, each piece of data once.
+        pub fn used(&self) -> u64 {
+            let files = self.files.borrow();
+            let mut seen: Vec<*const Vec<u8>> = Vec::new();
+            let mut used = 0;
+            for data in files.values() {
+                if !seen.contains(&Rc::as_ptr(data)) {
+                    seen.push(Rc::as_ptr(data));
+                    used += self.allocated(data.len() as u64);
+                }
+            }
+            used
         }
     }
 
@@ -497,7 +688,11 @@ pub(crate) mod tests {
             if self.fail_writes_to == Some(path) {
                 return Err(format!("{path}: no room"));
             }
-            self.files.borrow_mut().insert(path.into(), data.to_vec());
+            // A copy beside the old contents, as FAT32 writes one.
+            if self.capacity.is_some_and(|capacity| self.used() + self.allocated(data.len() as u64) > capacity) {
+                return Err(format!("{path}: Full"));
+            }
+            self.files.borrow_mut().insert(path.into(), Rc::new(data.to_vec()));
             Ok(())
         }
         fn rename(&self, from: &str, to: &str) -> Result<(), String> {
@@ -513,7 +708,29 @@ pub(crate) mod tests {
             self.files.borrow_mut().remove(path);
             Ok(())
         }
+        fn link(&self, from: &str, to: &str) -> Result<(), String> {
+            if self.fail_writes_to == Some(to) {
+                return Err(format!("{to}: cut"));
+            }
+            let mut files = self.files.borrow_mut();
+            let data = files.get(from).cloned().ok_or(format!("no {from}"))?;
+            files.insert(to.into(), data);
+            Ok(())
+        }
         fn make_dir(&self, _: &str) {}
+        fn free_bytes(&self) -> Option<u64> {
+            self.capacity.map(|capacity| capacity.saturating_sub(self.used()))
+        }
+        fn allocated(&self, len: u64) -> u64 {
+            len.div_ceil(512) * 512
+        }
+        fn size(&self, path: &str) -> Option<u64> {
+            self.files.borrow().get(path).map(|data| data.len() as u64)
+        }
+        fn same_data(&self, a: &str, b: &str) -> bool {
+            let files = self.files.borrow();
+            matches!((files.get(a), files.get(b)), (Some(x), Some(y)) if Rc::ptr_eq(x, y) && !x.is_empty())
+        }
     }
 
     const OLD: &[u8] = b"old kernel";
@@ -659,7 +876,7 @@ pub(crate) mod tests {
     fn a_changed_staged_kernel_is_not_installed() {
         let esp = Memory::with(&[(BOOT_FILE, OLD)]);
         stage(&esp, NEW, "0.2.0").unwrap();
-        esp.files.borrow_mut().insert(STAGED.into(), b"new kernel, version 0.2.1".to_vec());
+        esp.files.borrow_mut().insert(STAGED.into(), Rc::new(b"new kernel, version 0.2.1".to_vec()));
         assert!(install(&esp, "0.2.0").is_err());
         assert_eq!(esp.get(BOOT_FILE).as_deref(), Some(OLD));
     }
@@ -831,7 +1048,7 @@ pub(crate) mod tests {
         let esp = Memory::with(&[(BOOT_FILE, &old), (KERNEL_SYM, &symbols(1))]);
         stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0").unwrap();
         // Same build, other names: not the file checked against the release.
-        esp.files.borrow_mut().insert(STAGED_SYM.into(), b"OTW-SYMBOLS 00000002\n1000 evil\n".to_vec());
+        esp.files.borrow_mut().insert(STAGED_SYM.into(), Rc::new(b"OTW-SYMBOLS 00000002\n1000 evil\n".to_vec()));
         install(&esp, "0.2.0").unwrap();
         assert_eq!(esp.get(BOOT_FILE), Some(new.clone()), "the kernel is still installed");
         assert!(!esp.has(KERNEL_SYM));
@@ -845,11 +1062,11 @@ pub(crate) mod tests {
         // The power goes after BOOTX64.EFI was written.
         assert!(install(&esp, "0.2.0").is_err());
         assert_eq!(esp.get(BOOT_FILE), Some(new.clone()));
-        // The kernel and the symbol file left are not a pair: not used.
-        assert!(!pairs(&new, &esp.get(KERNEL_SYM).unwrap()));
+        // No symbol file of another kernel is left as the new one's.
+        assert!(esp.get(KERNEL_SYM).is_none_or(|s| !pairs(&new, &s)));
         // The next start is the new kernel's, the staging still there.
         assert_eq!(decide("0.2.0", false, staged(&esp).as_ref().map(|m| m.version.as_str()), 1), Decision::CleanUp);
-        let esp = Memory { fail_writes_to: None, files: esp.files };
+        let esp = Memory { fail_writes_to: None, files: esp.files, capacity: None };
         finish(&esp, "0.2.0").unwrap();
         assert_eq!(esp.get(KERNEL_SYM), Some(symbols(2)));
         assert_eq!(esp.get(PREVIOUS_SYM), Some(symbols(1)));
@@ -896,6 +1113,50 @@ pub(crate) mod tests {
         assert_eq!(fs.read_file(PREVIOUS).unwrap(), old);
         assert_eq!(fs.read_file(PREVIOUS_SYM).unwrap(), symbols(1));
         assert!(fs.read_file(STAGED_SYM).is_err());
+    }
+
+    #[test]
+    fn staging_makes_room_by_the_kernel_before_and_else_says_what_to_do() {
+        let (old, new) = (kernel(1, &[1; 3000]), kernel(2, &[2; 3000]));
+        let room = |capacity: u64| Memory {
+            capacity: Some(capacity),
+            ..Memory::with(&[(BOOT_FILE, &old), (KERNEL_SYM, &symbols(1)), (PREVIOUS, &kernel(0, &[0; 3000])), (PREVIOUS_SYM, &symbols(0))])
+        };
+        // Room for all of it: the kernel before stays.
+        let esp = room(1 << 20);
+        assert_eq!(stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0"), Ok(true));
+        assert!(esp.has(PREVIOUS));
+        // Room only without it: it goes, the new kernel and its symbols come.
+        let previous = esp.allocated(esp.size(PREVIOUS).unwrap()) + esp.allocated(esp.size(PREVIOUS_SYM).unwrap());
+        let needed = esp.allocated(new.len() as u64) + slack(&esp) + esp.allocated(symbols(2).len() as u64);
+        let esp = room(room(0).used() - previous + needed + 1024);
+        assert_eq!(stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0"), Ok(true));
+        assert!(!esp.has(PREVIOUS) && !esp.has(PREVIOUS_SYM));
+        install(&esp, "0.2.0").unwrap();
+        assert_eq!(esp.get(BOOT_FILE), Some(new.clone()));
+        // No room even so: nothing removed, and words for the page.
+        let esp = room(8192);
+        esp.files.borrow_mut().clear();
+        esp.files.borrow_mut().insert(BOOT_FILE.into(), Rc::new(old.clone()));
+        let why = stage_with_symbols(&esp, &new, None, "0.2.0").unwrap_err();
+        assert!(why.starts_with("the boot partition") && why.contains("write the new release's disk image"), "{why}");
+        assert_eq!(why, no_room_text(esp.allocated(new.len() as u64) + slack(&esp), 8192 - esp.used()));
+        assert!(!why.contains("Full"), "{why}");
+        assert_eq!(esp.get(BOOT_FILE), Some(old.clone()));
+        assert_eq!(staged(&esp), None);
+    }
+
+    #[test]
+    fn a_link_shares_and_a_removal_keeps_what_another_name_has() {
+        let esp = Memory::with(&[(BOOT_FILE, OLD), (STAGED, NEW)]);
+        esp.link(BOOT_FILE, PREVIOUS).unwrap();
+        esp.link(STAGED, BOOT_FILE).unwrap();
+        assert!(esp.same_data(BOOT_FILE, STAGED) && !esp.same_data(BOOT_FILE, PREVIOUS));
+        assert_eq!(esp.used(), 1024, "two pieces of data, one cluster each");
+        esp.remove(STAGED).unwrap();
+        assert_eq!(esp.get(BOOT_FILE).as_deref(), Some(NEW));
+        assert_eq!(megabytes(17_387_008), "17.4 MB");
+        assert_eq!(megabytes(0), "0.0 MB");
     }
 
     #[test]

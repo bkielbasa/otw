@@ -21,7 +21,9 @@
 //! [`boot`] keeps the kernel's update across restarts (staging, the trial
 //! start, rollback); [`check`] decides when to look and what is new;
 //! [`repos`] is where to look (the releases, and repositories an
-//! administrator added, each with its own key, #1769).
+//! administrator added, each with its own key, #1769); [`packed`] and
+//! [`unpack`] are the packed kernel the ESP holds, [`room`] whether an
+//! update fits there (#1782).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -33,8 +35,14 @@ pub mod check;
 pub mod describe;
 pub mod json;
 pub mod manifest;
+#[cfg(feature = "std")]
+pub mod packed;
 pub mod repos;
+#[cfg(feature = "std")]
+pub mod room;
 pub mod sha256;
+#[cfg(feature = "std")]
+pub mod unpack;
 pub mod version;
 
 /// The version of this OTW (the kernel, the shell and Settings), from

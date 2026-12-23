@@ -928,6 +928,126 @@ impl Fat32FileSystem {
         }
         self.volume.flush()
     }
+
+    // ── Links: one file's clusters under a second name (#1782) ──
+
+    /// The first cluster of the file at `path` (0: it is empty). Two
+    /// entries with the same first cluster hold the same data ([`Self::link`]).
+    pub fn first_cluster(&self, path: &str) -> Result<u32, Fat32Error> {
+        let found = self.find(path)?;
+        if found.entry.is_directory() {
+            return Err(Fat32Error::IsADirectory(path.to_string()));
+        }
+        Ok(found.entry.cluster)
+    }
+
+    /// Make the file at `to` hold what the file at `from` holds, without
+    /// copying it: `to`'s entry is made, or pointed at `from`'s clusters,
+    /// in one directory write; `from` keeps them too. What `to` held is
+    /// given back when `free_old`; else the caller knows another entry
+    /// holds it. Until one of the two names goes with [`Self::forget`],
+    /// two entries share clusters (which `check` reports), so removing
+    /// either with [`Self::remove`] would give back the other's data.
+    /// Taking no free space, this is how the kernel's update puts a new
+    /// kernel in `EFI\BOOT` on a partition with no room for a copy.
+    pub fn link(&self, from: &str, to: &str, free_old: bool) -> Result<(), Fat32Error> {
+        let mut state = self.lock_writer()?;
+        let source = self.find(from)?;
+        if source.entry.is_directory() {
+            return Err(Fat32Error::IsADirectory(from.to_string()));
+        }
+        let components = normalize_path(to);
+        let Some((name, parents)) = components.split_last() else {
+            return Err(Fat32Error::InvalidName(to.to_string()));
+        };
+        valid_name(name)?;
+        let parent = self.directory_cluster(parents, to)?;
+        let now = fat_time((self.clock)());
+        let (first, size) = (source.entry.cluster, source.entry.size);
+        match self.find_in(parent, name)? {
+            Some(target) if target.entry.is_directory() => return Err(Fat32Error::IsADirectory(to.to_string())),
+            // Already the same data (a step done before a cut).
+            Some(target) if target.entry.cluster == first && target.entry.size == size => {}
+            Some(target) => {
+                self.point_entry(&state, parent, &target, first, size, now)?;
+                if free_old && target.entry.cluster != first {
+                    self.free_chain(&mut state, target.entry.cluster)?;
+                }
+            }
+            None => {
+                let mut short = new_short_entry(0x20, first, size, now);
+                // The times of the data, not of the name.
+                let source_chain = self.cluster_chain(source.parent)?;
+                let old = self.read_slot(&source_chain, source.place.slot)?;
+                short[13..20].copy_from_slice(&old[13..20]);
+                short[22..26].copy_from_slice(&old[22..26]);
+                self.add_entry(&mut state, parent, name, &short)?;
+            }
+        }
+        self.volume.flush()
+    }
+
+    /// Remove the entry of the file at `path` and keep its clusters:
+    /// another entry holds them ([`Self::link`]).
+    pub fn forget(&self, path: &str) -> Result<(), Fat32Error> {
+        let state = self.lock_writer()?;
+        let found = self.find(path)?;
+        if found.entry.is_directory() {
+            return Err(Fat32Error::IsADirectory(path.to_string()));
+        }
+        self.delete_slots(&state, found.parent, found.place)?;
+        self.volume.flush()
+    }
+
+    /// Give back the clusters marked used that no file or directory
+    /// reaches (what a write cut off part-way leaves: a kernel staged on
+    /// the ESP when the power went is a kernel's worth, #1782): how many.
+    /// Only while nothing else writes the volume.
+    pub fn free_lost_clusters(&self) -> Result<u32, Fat32Error> {
+        let mut state = self.lock_writer()?;
+        let fat = self.fat_entries()?;
+        let end = self.cluster_count + 2;
+        let mut reached = vec![false; end as usize];
+        // A chain's clusters, to the first one reached already: whether
+        // `first` was new.
+        let mark = |reached: &mut Vec<bool>, first: u32| -> bool {
+            let new = (2..end).contains(&first) && !reached[first as usize];
+            let mut cluster = first;
+            while (2..end).contains(&cluster) && !reached[cluster as usize] {
+                reached[cluster as usize] = true;
+                cluster = fat[cluster as usize];
+            }
+            new
+        };
+        mark(&mut reached, self.root_cluster);
+        let mut stack = vec![self.root_cluster];
+        while let Some(directory) = stack.pop() {
+            for (entry, _) in self.read_directory_from_volume(directory)? {
+                if entry.name == "." || entry.name == ".." || entry.cluster < 2 {
+                    continue;
+                }
+                // A directory once (a link of a file is reached twice).
+                if mark(&mut reached, entry.cluster) && entry.is_directory() {
+                    stack.push(entry.cluster);
+                }
+            }
+        }
+        // Bad clusters (0x0FFFFFF7) stay marked.
+        let lost: Vec<(u32, u32)> = (2..end).filter(|&c| fat[c as usize] != 0 && fat[c as usize] != 0x0FFF_FFF7 && !reached[c as usize]).map(|c| (c, 0)).collect();
+        if let Some(&(lowest, _)) = lost.first() {
+            self.set_fat(&lost)?;
+            state.next_free = state.next_free.min(lowest);
+        }
+        self.volume.flush()?;
+        Ok(lost.len() as u32)
+    }
+
+    /// The bytes a file of `len` bytes takes on the volume (whole
+    /// clusters).
+    pub fn allocated(&self, len: u64) -> u64 {
+        let cluster = self.cluster_bytes() as u64;
+        len.div_ceil(cluster) * cluster
+    }
 }
 
 /// FAT[1]'s bit that says the volume was put away properly (Microsoft's
@@ -1646,5 +1766,69 @@ mod tests {
         let short = Fat32FileSystem::new(image).unwrap().check().unwrap();
         assert!(short.problems.iter().any(|p| p.contains("other.ttf: 1500 bytes in 1 clusters, not 3")), "{short:?}");
         assert_eq!(short.lost_clusters, 2);
+    }
+
+    /// A 1 MiB volume as make-disk.py lays one out, with `EFI/BOOT` and
+    /// `EFI/OTW`.
+    fn esp() -> (Arc<MemoryVolume>, Fat32FileSystem) {
+        let (volume, fs) = writable(crate::fat32::format(2048, 1, "OTW"));
+        for dir in ["EFI", "EFI/BOOT", "EFI/OTW"] {
+            fs.create_dir(dir).unwrap();
+        }
+        (volume, fs)
+    }
+
+    #[test]
+    fn a_link_names_the_same_clusters_and_takes_no_room() {
+        let (_, fs) = esp();
+        let new: Vec<u8> = (0..20_000u32).map(|i| (i * 7) as u8).collect();
+        fs.write_file("EFI/OTW/STAGED.EFI", &new).unwrap();
+        fs.write_file("EFI/BOOT/BOOTX64.EFI", b"the old kernel").unwrap();
+        let free = fs.free_cluster_count().unwrap();
+        // Over a file: it holds the other's data; its own is given back
+        // only when asked.
+        fs.link("EFI/BOOT/BOOTX64.EFI", "EFI/OTW/PREVIOUS.EFI", false).unwrap();
+        fs.link("EFI/OTW/STAGED.EFI", "EFI/BOOT/BOOTX64.EFI", false).unwrap();
+        assert_eq!(fs.free_cluster_count().unwrap(), free, "nothing written but entries");
+        assert_eq!(fs.read_file("EFI/BOOT/BOOTX64.EFI").unwrap(), new);
+        assert_eq!(fs.read_file("EFI/OTW/PREVIOUS.EFI").unwrap(), b"the old kernel");
+        assert_eq!(fs.first_cluster("EFI/BOOT/BOOTX64.EFI"), fs.first_cluster("EFI/OTW/STAGED.EFI"));
+        assert!(fs.check().unwrap().problems.iter().any(|p| p.contains("in another chain")), "two names, one chain");
+        // Linking again changes nothing.
+        fs.link("EFI/OTW/STAGED.EFI", "EFI/BOOT/BOOTX64.EFI", true).unwrap();
+        assert_eq!(fs.read_file("EFI/OTW/PREVIOUS.EFI").unwrap(), b"the old kernel");
+        // Forgetting a name keeps the clusters for the other.
+        fs.forget("EFI/OTW/STAGED.EFI").unwrap();
+        assert!(fs.read_file("EFI/OTW/STAGED.EFI").is_err());
+        assert_eq!(fs.read_file("EFI/BOOT/BOOTX64.EFI").unwrap(), new);
+        assert_eq!(fs.free_cluster_count().unwrap(), free);
+        let report = fs.check().unwrap();
+        assert!(report.clean(), "{report:?}");
+        // With `free_old`, what the target held is given back.
+        fs.write_file("EFI/OTW/A.TXT", &[1; 3000]).unwrap();
+        fs.write_file("EFI/OTW/B.TXT", &[2; 1000]).unwrap();
+        let before = fs.free_cluster_count().unwrap();
+        fs.link("EFI/OTW/B.TXT", "EFI/OTW/A.TXT", true).unwrap();
+        assert_eq!(fs.free_cluster_count().unwrap(), before + 6);
+        fs.forget("EFI/OTW/B.TXT").unwrap();
+        assert_eq!(fs.read_file("EFI/OTW/A.TXT").unwrap(), [2; 1000]);
+        assert!(fs.check().unwrap().clean());
+        // A name forgotten with nothing else holding its clusters: they
+        // are lost, until given back.
+        fs.write_file("EFI/OTW/C.BIN", &[3; 5000]).unwrap();
+        let before = fs.free_cluster_count().unwrap();
+        fs.forget("EFI/OTW/C.BIN").unwrap();
+        assert_eq!(fs.check().unwrap().lost_clusters, 10);
+        assert_eq!(fs.free_lost_clusters().unwrap(), 10);
+        assert_eq!(fs.free_cluster_count().unwrap(), before + 10);
+        assert!(fs.check().unwrap().clean());
+        assert_eq!(fs.free_lost_clusters().unwrap(), 0, "a link's clusters are reached");
+        assert_eq!(fs.read_file("EFI/BOOT/BOOTX64.EFI").unwrap(), new);
+        // Directories are neither linked nor forgotten.
+        assert!(fs.link("EFI/OTW", "EFI/X", false).is_err());
+        assert!(fs.forget("EFI/BOOT").is_err());
+        assert_eq!(fs.allocated(0), 0);
+        assert_eq!(fs.allocated(1), 512);
+        assert_eq!(fs.allocated(1025), 1536);
     }
 }

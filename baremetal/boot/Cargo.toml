@@ -1,0 +1,31 @@
+[package]
+# The boot stub of a packed kernel (#1782): a small UEFI program that
+# inflates the kernel packed into it and starts it. `otw-disk pack-kernel`
+# puts the kernel in; build-os-image.sh builds and packs both.
+name = "otw-boot"
+version = "0.1.0"
+edition = "2021"
+description = "OTW's boot stub: starts the kernel packed into it"
+license = "GPL-2.0-only"
+publish = false
+
+[[bin]]
+name = "otw-boot"
+path = "src/main.rs"
+test = false
+bench = false
+
+# Nothing but core: the inflater is otw-fs's update/unpack.rs, by path.
+[dependencies]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+lto = true
+codegen-units = 1
+
+# Not part of the kernel's build, nor of the host crate's.
+[workspace]

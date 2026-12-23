@@ -2167,4 +2167,20 @@ mod tests {
         let [title, details] = row_lines(&row, 120);
         assert!(glyphs::width_sized(&title, true, 13) <= 120 && glyphs::width(&details) <= 120);
     }
+
+    #[test]
+    fn a_kernel_with_no_room_on_the_boot_partition_is_explained_not_full() {
+        // #1782: the ESP of images before it (40 MiB) took no second
+        // kernel of 25 MiB; the page says what is wrong and what to do.
+        let mut s = setup("no-room");
+        let free = boot::Files::free_bytes(&s.fake.esp).unwrap();
+        let big = vec![7u8; free as usize + 4096];
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", &big)])], true);
+        s.check_now();
+        assert!(s.install().is_empty());
+        let message = s.updates.message.clone().unwrap_or_default();
+        assert!(message.starts_with("OTW 0.9.0 could not be installed: the boot partition"), "{message}");
+        assert!(message.contains("write the new release's disk image") && !message.contains("Full"), "{message}");
+        assert_eq!(s.fake.esp.read_file(boot::BOOT_FILE).unwrap(), b"the kernel installed");
+    }
 }

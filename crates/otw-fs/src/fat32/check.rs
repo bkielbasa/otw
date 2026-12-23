@@ -75,7 +75,7 @@ impl CheckReport {
 
 impl Fat32FileSystem {
     /// The first FAT, every entry (masked to 28 bits).
-    fn fat_entries(&self) -> Result<Vec<u32>, Fat32Error> {
+    pub(super) fn fat_entries(&self) -> Result<Vec<u32>, Fat32Error> {
         self.fat_copy(0).map(|raw| raw.chunks_exact(4).map(|e| u32::from_le_bytes(e.try_into().unwrap()) & 0x0FFF_FFFF).collect())
     }
 

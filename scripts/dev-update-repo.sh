@@ -106,8 +106,15 @@ EOF
 # exactly once (a kernel built by hand, without an image named after it).
 efi_version() {
   python3 -I - "$1" <<'EOF'
-import re, sys
-found = set(re.findall(rb"(?<![0-9.])\d+\.\d+\.\d+\+dev\.\d+\.g[0-9a-f]{7,40}(?![0-9a-z])", open(sys.argv[1], "rb").read()))
+import re, struct, sys, zlib
+data = open(sys.argv[1], "rb").read()
+# A packed kernel (#1782, the image's and the release's): the kernel is
+# deflated after the "OTWPACK1" header of its section.
+at = data.find(b"OTWPACK1")
+if at >= 0:
+    size, packed = struct.unpack_from("<II", data, at + 8)
+    data = zlib.decompress(data[at + 24:at + 24 + packed], -15)
+found = set(re.findall(rb"(?<![0-9.])\d+\.\d+\.\d+\+dev\.\d+\.g[0-9a-f]{7,40}(?![0-9a-z])", data))
 if len(found) == 1:
     print(found.pop().decode())
 EOF
@@ -178,6 +185,12 @@ cmd_publish() {
     for f in "${files[@]}"; do
       [[ -f "$parts/$f" ]] && cp "$parts/$f" "$dir/$f"
     done
+  fi
+  # An ESP of 40 MiB (every image before #1782) takes only a packed kernel
+  # (otw-kernel-packed.efi beside the kernel build.rs made, or otw-disk
+  # pack-kernel).
+  if ! LC_ALL=C grep -qa OTWPACK1 "$dir/otw-kernel.efi"; then
+    echo "dev-update-repo: otw-kernel.efi is not packed: a machine with a 40 MiB boot partition cannot install it (use otw-kernel-packed.efi)" >&2
   fi
   local kernel_part=(--part kernel OTW "$kernel_version" "$dir/otw-kernel.efi")
   [[ -f "$dir/otw-kernel.sym" ]] && kernel_part+=("$dir/otw-kernel.sym")
