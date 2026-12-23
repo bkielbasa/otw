@@ -34,7 +34,13 @@ pub mod git;
 mod guidstr;
 pub mod marshal;
 mod mkparse;
+pub mod moniker;
+mod moniker_bind;
+mod moniker_compose;
+mod moniker_persist;
 mod oledata;
+#[cfg(test)]
+mod ole_world;
 mod kernel;
 mod locale_names;
 mod nls;
@@ -129,6 +135,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| git::arg_count(name))
         .or_else(|| oledata::arg_count(name))
         .or_else(|| mkparse::arg_count(name))
+        .or_else(|| moniker::arg_count(name))
         .or_else(|| typelib::arg_count(name))
         .or_else(|| clr::arg_count(name))
         .or_else(|| netfx::arg_count(name))
@@ -173,6 +180,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| git::call(ctx, memory, name, &a))
         .or_else(|| oledata::call(ctx, memory, name, &a))
         .or_else(|| mkparse::call(ctx, memory, name, &a))
+        .or_else(|| moniker::call(ctx, memory, name, &a))
         .or_else(|| typelib::call(ctx, memory, name, &a))
         .or_else(|| clr::call(ctx, memory, name, &a))
         .or_else(|| netfx::call(ctx, memory, name, &a))

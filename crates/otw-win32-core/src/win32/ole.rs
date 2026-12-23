@@ -27,33 +27,10 @@ fn ole32_args(name: &str) -> Option<usize> {
         "IMalloc_AddRef" | "IMalloc_Release" | "IMalloc_HeapMinimize" => 1,
         "IMalloc_Alloc" | "IMalloc_Free" | "IMalloc_GetSize" | "IMalloc_DidAlloc" => 2,
         "IMalloc_QueryInterface" | "IMalloc_Realloc" => 3,
-        "Moniker_AddRef" | "Moniker_Release" | "Moniker_IsDirty" | "Rot_AddRef" | "Rot_Release" => {
-            1
-        }
-        "Moniker_GetClassID"
-        | "Moniker_Load"
-        | "Moniker_GetSizeMax"
-        | "Moniker_IsEqual"
-        | "Moniker_Hash"
-        | "Moniker_Inverse"
-        | "Moniker_IsSystemMoniker"
-        | "Rot_Revoke"
-        | "Rot_IsRunning"
-        | "Rot_EnumRunning" => 2,
-        "Moniker_QueryInterface"
-        | "Moniker_Save"
-        | "Moniker_Enum"
-        | "Moniker_CommonPrefixWith"
-        | "Rot_QueryInterface"
-        | "Rot_GetObject"
-        | "Rot_NoteChangeTime"
-        | "Rot_GetTimeOfLastChange" => 3,
-        "Moniker_ComposeWith"
-        | "Moniker_IsRunning"
-        | "Moniker_GetTimeOfLastChange"
-        | "Moniker_GetDisplayName" => 4,
-        "Moniker_BindToObject" | "Moniker_BindToStorage" | "Moniker_Reduce" | "Rot_Register" => 5,
-        "Moniker_ParseDisplayName" => 6,
+        "Rot_AddRef" | "Rot_Release" => 1,
+        "Rot_Revoke" | "Rot_IsRunning" | "Rot_EnumRunning" => 2,
+        "Rot_QueryInterface" | "Rot_GetObject" | "Rot_NoteChangeTime" | "Rot_GetTimeOfLastChange" => 3,
+        "Rot_Register" => 5,
         "DataObj_AddRef" | "DataObj_Release" | "EnumFmt_AddRef" | "EnumFmt_Release"
         | "EnumFmt_Reset" => 1,
         "DataObj_QueryGetData"
@@ -79,7 +56,6 @@ fn ole32_args(name: &str) -> Option<usize> {
         "CoRevokeClassObject"
         | "CoTaskMemAlloc"
         | "CoTaskMemFree"
-        | "CreateAntiMoniker"
         | "CreateDataAdviseHolder"
         | "CreateOleAdviseHolder"
         | "GetConvertStg"
@@ -103,8 +79,6 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "CoRegisterMessageFilter"
         | "CoTreatAsClass"
         | "CreateBindCtx"
-        | "CreateFileMoniker"
-        | "CreatePointerMoniker"
         | "GetHGlobalFromILockBytes"
         | "GetHGlobalFromStream"
         | "GetRunningObjectTable"
@@ -126,9 +100,7 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "WriteClassStg"
         | "WriteClassStm" => 2,
         "CoLockObjectExternal"
-        | "CreateGenericComposite"
         | "CreateILockBytesOnHGlobal"
-        | "CreateItemMoniker"
         | "CreateStreamOnHGlobal"
         | "OleConvertOLESTREAMToIStorage"
         | "OleGetIconOfClass"
@@ -142,8 +114,7 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "ReadFmtUserTypeStg"
         | "StringFromGUID2"
         | "WriteFmtUserTypeStg" => 3,
-        "BindMoniker"
-        | "CreateDataCache"
+        "CreateDataCache"
         | "DoDragDrop"
         | "IsAccelerator"
         | "OleCreateDefaultHandler"
@@ -821,64 +792,14 @@ pub fn dispatch(
                         crate::win32::crt::dispatch(ctx, memory, "realloc", &[args[1], args[2]]);
                     ok(result.map(|r| r.value).unwrap_or(0))
                 }
-                "Moniker_QueryInterface" | "Rot_QueryInterface" => {
+                "Rot_QueryInterface" => {
                     // Every interface request is answered by the object itself.
                     out(memory, w[2], args[0]);
                     ok(S_OK)
                 }
-                "Moniker_AddRef" | "Moniker_Release" | "Rot_AddRef" | "Rot_Release" => ok(1),
-                "Moniker_IsDirty" | "Moniker_IsEqual" | "Moniker_IsRunning" | "Rot_IsRunning" => {
-                    ok(S_FALSE)
-                }
-                "Moniker_Hash" => {
-                    out32(memory, w[1], args[0]);
-                    ok(S_OK)
-                }
-                "Moniker_IsSystemMoniker" => {
-                    out32(memory, w[1], 2); // MKSYS_FILEMONIKER
-                    ok(S_OK)
-                }
-                "Moniker_GetDisplayName" => {
-                    let data = instance(memory, args[0]);
-                    let path = memory.read_u32(data).unwrap_or(0);
-                    let mut length = 0u32;
-                    while memory
-                        .read_bytes(path + length * 2, 2)
-                        .map(|b| b != [0, 0])
-                        .unwrap_or(false)
-                        && length < 1024
-                    {
-                        length += 1;
-                    }
-                    let copy = ctx
-                        .shared
-                        .borrow_mut()
-                        .heap
-                        .alloc(length * 2 + 2)
-                        .unwrap_or(0);
-                    if let Some(bytes) = memory.read_bytes(path, length as usize * 2 + 2) {
-                        let _ = memory.write_bytes(copy, &bytes);
-                    }
-                    out(memory, w[3], copy);
-                    ok(S_OK)
-                }
-                "Moniker_Reduce" => {
-                    out(memory, w[4], 0);
-                    ok(0x0004_01E2) // MK_S_REDUCED_TO_SELF
-                }
-                "Moniker_GetClassID"
-                | "Moniker_Load"
-                | "Moniker_Save"
-                | "Moniker_GetSizeMax"
-                | "Moniker_BindToObject"
-                | "Moniker_BindToStorage"
-                | "Moniker_ComposeWith"
-                | "Moniker_Enum"
-                | "Moniker_GetTimeOfLastChange"
-                | "Moniker_Inverse"
-                | "Moniker_CommonPrefixWith"
-                | "Moniker_ParseDisplayName"
-                | "Rot_EnumRunning" => ok(E_NOTIMPL),
+                "Rot_AddRef" | "Rot_Release" => ok(1),
+                "Rot_IsRunning" => ok(S_FALSE),
+                "Rot_EnumRunning" => ok(E_NOTIMPL),
                 "Rot_Register" => {
                     let mut shared = ctx.shared.borrow_mut();
                     let cookie = shared.alloc_handle();
@@ -888,35 +809,6 @@ pub fn dispatch(
                 }
                 "Rot_Revoke" | "Rot_NoteChangeTime" => ok(S_OK),
                 "Rot_GetObject" | "Rot_GetTimeOfLastChange" => ok(0x8004_01E3), // MK_E_UNAVAILABLE
-                "CreateFileMoniker" => {
-                    let object = com_object(ctx, memory, "Moniker_", 4);
-                    if object == 0 {
-                        return ok(E_OUTOFMEMORY);
-                    }
-                    // Keep a private copy of the wide path after the vtable pointer.
-                    let mut length = 0u32;
-                    while memory
-                        .read_bytes(args[0] + length * 2, 2)
-                        .map(|b| b != [0, 0])
-                        .unwrap_or(false)
-                        && length < 1024
-                    {
-                        length += 1;
-                    }
-                    let path = ctx
-                        .shared
-                        .borrow_mut()
-                        .heap
-                        .alloc(length * 2 + 2)
-                        .unwrap_or(0);
-                    if let Some(bytes) = memory.read_bytes(args[0], length as usize * 2 + 2) {
-                        let _ = memory.write_bytes(path, &bytes);
-                    }
-                    let data = instance(memory, object);
-                    let _ = memory.write_u32(data, path);
-                    out(memory, w[1], object);
-                    ok(S_OK)
-                }
                 "GetRunningObjectTable" => {
                     let existing = ctx.shared.borrow().rot;
                     let object = if existing != 0 {
@@ -1163,24 +1055,14 @@ pub fn dispatch(
                     ok(0)
                 }
                 "CreateBindCtx"
-                | "CreateItemMoniker"
-                | "CreateAntiMoniker"
-                | "CreatePointerMoniker"
-                | "CreateGenericComposite"
                 | "CreateStreamOnHGlobal"
                 | "CreateILockBytesOnHGlobal"
                 | "CoGetClassObject"
                 | "CoCreateInstance" => {
                     let out_index = match name.as_str() {
-                        "OleGetClipboard" | "CreateAntiMoniker" => 0,
-                        "CoGetMalloc"
-                        | "CreateBindCtx"
-                        | "GetRunningObjectTable"
-                        | "CreateFileMoniker"
-                        | "CreatePointerMoniker" => 1,
-                        "CreateItemMoniker"
-                        | "CreateGenericComposite"
-                        | "CreateStreamOnHGlobal"
+                        "OleGetClipboard" => 0,
+                        "CoGetMalloc" | "CreateBindCtx" | "GetRunningObjectTable" => 1,
+                        "CreateStreamOnHGlobal"
                         | "CreateILockBytesOnHGlobal" => 2,
                         _ => 4,
                     };
@@ -1524,11 +1406,13 @@ mod tests {
         assert_eq!(call64(&ctx, &mut m, "GetRunningObjectTable", &[0, OUT + 16]), S_OK);
         assert_ne!(read_ptr(&mut m, OUT + 16), 0);
         let _ = m.write_bytes(0x100, b"a\0\0\0");
-        assert_eq!(call64(&ctx, &mut m, "CreateFileMoniker", &[0x100, OUT + 24]), S_OK);
+        // (The monikers are `nt6::moniker`'s; "a" hashes to 'A'.)
+        let nt6 = |m: &mut High, name: &str, wide: &[u64]| crate::win32::nt6::call(&ctx, m, name, wide).unwrap().wide.unwrap();
+        assert_eq!(nt6(&mut m, "CreateFileMoniker", &[0x100, OUT + 24]), u64::from(S_OK));
         let moniker = read_ptr(&mut m, OUT + 24);
         assert_ne!(moniker, 0);
-        assert_eq!(call64(&ctx, &mut m, "Moniker_Hash", &[moniker, OUT + 32]), S_OK);
-        assert_eq!(m.read_bytes_at(OUT + 32, 4), Some((moniker as u32).to_le_bytes().to_vec()));
+        assert_eq!(nt6(&mut m, "Mk_Hash", &[moniker, OUT + 32]), u64::from(S_OK));
+        assert_eq!(m.read_bytes_at(OUT + 32, 4), Some(0x41u32.to_le_bytes().to_vec()));
         for at in [OUT, OUT + 8, OUT + 16, OUT + 24, OUT + 32] {
             low_half_untouched(&mut m, at);
         }

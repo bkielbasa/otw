@@ -37,7 +37,7 @@ fn parse_line(ctx: &ApiContext, m: &mut Sparse, label: &str, name: &str) -> Stri
     let shown = match moniker {
         0xAAAA => " mk=untouched".to_owned(),
         0 => " mk=null".to_owned(),
-        _ => format!(" mksys=2 dn-hr=00000000 dn={}", String::from_utf16_lossy(&moniker_path(m, moniker))),
+        _ => format!(" mksys=2 dn-hr=00000000 dn={}", String::from_utf16_lossy(&super::super::moniker::file_path(ctx, moniker).unwrap())),
     };
     format!("mkparse {label} hr={hr:08x} eaten={eaten}{shown}")
 }
@@ -101,10 +101,10 @@ fn a_file_monikers_relative_path_counts_its_file_as_a_component() {
 fn moniker_relative_path_to_and_common_prefix_answer_as_on_windows() {
     let (ctx, mut m) = x64();
     text(&mut m, "C:\\a\\b\\c.txt");
-    crate::win32::nt6::win32(&ctx, &mut m, "ole32.dll", "CreateFileMoniker", &[TEXT as u32, 0x200]);
+    call(&ctx, &mut m, "CreateFileMoniker", &[TEXT, 0x200]);
     let source = m.read_ptr(0x200).unwrap();
     text(&mut m, "C:\\a\\d\\e.txt");
-    crate::win32::nt6::win32(&ctx, &mut m, "ole32.dll", "CreateFileMoniker", &[TEXT as u32, 0x208]);
+    call(&ctx, &mut m, "CreateFileMoniker", &[TEXT, 0x208]);
     let destination = m.read_ptr(0x208).unwrap();
     // The function: the destination itself, MK_S_HIM; reserved FALSE and
     // a NULL out refused.
@@ -120,7 +120,7 @@ fn moniker_relative_path_to_and_common_prefix_answer_as_on_windows() {
     assert_eq!(m.read_ptr(OUT as u32).unwrap(), 0);
     assert_eq!(format!("mkrel nullout hr={:08x}", call(&ctx, &mut m, "MonikerRelativePathTo", &[source, source, 0, 1])), windows("mkrel nullout"));
     // The method: a new file moniker of the relative path.
-    assert_eq!(call(&ctx, &mut m, "Moniker_RelativePathTo", &[source, destination, OUT]), S_OK);
+    assert_eq!(call(&ctx, &mut m, "Mk_RelativePathTo", &[source, destination, OUT]), S_OK);
     let relative = m.read_ptr(OUT as u32).unwrap();
-    assert_eq!(String::from_utf16_lossy(&moniker_path(&mut m, relative)), "..\\..\\d\\e.txt");
+    assert_eq!(String::from_utf16_lossy(&super::super::moniker::file_path(&ctx, relative).unwrap()), "..\\..\\d\\e.txt");
 }

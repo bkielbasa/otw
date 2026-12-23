@@ -1,0 +1,622 @@
+ole1624 ptr=8 init=00000000
+usertype p1 form=0 hr=00000000 text=Probe 1624 Object
+usertype p1 form=1 hr=00000000 text=Probe 1624 Object
+usertype p1 form=2 hr=00000000 text=Probe1624
+usertype p1 form=3 hr=00000000 text=Probe 1624 App
+usertype p1 form=4 hr=00000000 text=Probe 1624 Object
+misc p1 aspect=1 hr=00000000 status=11
+misc p1 aspect=2 hr=00000000 status=11
+misc p1 aspect=4 hr=00000000 status=21
+misc p1 aspect=8 hr=00000000 status=0
+verbs p1 hr=00000000 enum=obj
+verb p1 next hr=00000000 got=1 verb=-1 name=Show flags=0 attribs=0
+verb p1 next hr=00000000 got=1 verb=0 name=&Edit flags=0 attribs=2
+verb p1 next hr=00000000 got=1 verb=1 name=&Open flags=0 attribs=2
+verb p1 next hr=00000000 got=1 verb=2 name=Bad flags=0 attribs=2
+verb p1 next hr=00000000 got=1 verb=10 name=Ten flags=8 attribs=1
+verb p1 next hr=00000000 got=1 verb=10 name=Ten flags=8 attribs=1
+verb p1 next hr=00000001 got=0
+verb p1 reset hr=00000000 skip2 hr=00000000 next4 hr=00000000 got=4 first=1 skip10 hr=00000001 clone hr=00000000 clone-next hr=00000000 verb=-1 release=1
+formats p1 dir=1 hr=00000000 enum=obj
+format p1 dir=1 next hr=00000000 got=1 cf=3 ptd=null aspect=1 lindex=-1 tymed=32
+format p1 dir=1 next hr=00000000 got=1 cf=Embed Source ptd=null aspect=1 lindex=-1 tymed=8
+format p1 dir=1 next hr=00000000 got=1 cf=Probe1624Format ptd=null aspect=4 lindex=-1 tymed=1
+format p1 dir=1 next hr=00000001 got=0
+formats p1 dir=2 hr=00000000 enum=obj
+format p1 dir=2 next hr=00000000 got=1 cf=Embed Source ptd=null aspect=1 lindex=-1 tymed=8
+format p1 dir=2 next hr=00000000 got=1 cf=2 ptd=null aspect=1 lindex=-1 tymed=16
+format p1 dir=2 next hr=00000000 got=1 cf=Probe1624Format ptd=null aspect=4 lindex=-1 tymed=1
+format p1 dir=2 next hr=00000001 got=0
+usertype p3 form=0 hr=00000000 text=Probe 1624 Third
+usertype p3 form=1 hr=00000000 text=Probe 1624 Third
+usertype p3 form=2 hr=00000000 text=Probe 1624 Third
+usertype p3 form=3 hr=00000000 text=Probe 1624 Third
+usertype p3 form=4 hr=00000000 text=Probe 1624 Third
+misc p3 aspect=1 hr=00000000 status=0
+misc p3 aspect=2 hr=00000000 status=0
+misc p3 aspect=4 hr=00000000 status=0
+misc p3 aspect=8 hr=00000000 status=0
+verbs p3 hr=80040180 enum=null
+formats p3 dir=1 hr=80040152 enum=null
+formats p3 dir=2 hr=80040152 enum=null
+usertype px form=0 hr=80040154 text=null
+usertype px form=1 hr=80040154 text=null
+usertype px form=2 hr=80040154 text=null
+usertype px form=3 hr=80040154 text=null
+usertype px form=4 hr=80040154 text=null
+misc px aspect=1 hr=80040154 status=0
+misc px aspect=2 hr=80040154 status=0
+misc px aspect=4 hr=80040154 status=0
+misc px aspect=8 hr=80040154 status=0
+verbs px hr=80040154 enum=null
+formats px dir=1 hr=80040154 enum=null
+formats px dir=2 hr=80040154 enum=null
+usertype nullout hr=80070057
+misc nullout hr=80070057
+readclassstg fresh hr=00000000 clsid={00000000-0000-0000-0000-000000000000}
+writeclassstg hr=00000000
+readclassstg hr=00000000 clsid={16241624-1624-1624-1624-162416241601}
+readclassstg nullout hr=80070057
+readclassstg nullstg hr=80070057
+readfmt fresh hr=80030002 cf=0 user=null
+writefmt text hr=00000000
+stg after-writefmt-text class={16241624-1624-1624-1624-162416241601} [\x01CompObj type=2 size=93 data=0100feff030a0000ffffffff241624162416241616241624162416011000000050726f62652031363234205479706500ffffffff010000001100000050726f6265313632342e4f626a65637400f439b271000000000000000000000000]
+readfmt text hr=00000000 cf=1 user=Probe 1624 Type
+writefmt registered hr=00000000
+stg after-writefmt-registered class={16241624-1624-1624-1624-162416241601} [\x01CompObj type=2 size=96 data=0100feff030a0000ffffffff24162416241624161624162416241601070000005365636f6e64001000000050726f626531363234466f726d6174001100000050726f6265313632342e4f626a65637400f439b271000000000000000000000000]
+readfmt registered hr=00000000 cf=Probe1624Format user=Second
+writefmt zero-null hr=00000000
+stg after-writefmt-zero class={16241624-1624-1624-1624-162416241601} [\x01CompObj type=2 size=80 data=0100feff030a0000ffffffff24162416241624161624162416241601070000005365636f6e6400000000001100000050726f6265313632342e4f626a65637400f439b271000000000000000000000000]
+readfmt zero-null hr=00000000 cf=0 user=set
+getconvert fresh hr=80030002
+setconvert true hr=00000000
+stg after-setconvert-true class={00000000-0000-0000-0000-000000000000} [\x01Ole type=2 size=20 data=0100000204000000000000000000000000000000]
+getconvert set hr=00000000
+setconvert false hr=00000000
+stg after-setconvert-false class={00000000-0000-0000-0000-000000000000} [\x01Ole type=2 size=20 data=0100000200000000000000000000000000000000]
+getconvert cleared hr=00000001
+getconvert null hr=80070057
+setconvert fresh-false hr=00000000
+stg after-setconvert-fresh-false class={00000000-0000-0000-0000-000000000000} [\x01Ole type=2 size=20 data=0100000200000000000000000000000000000000]
+readclassstm empty hr=8003001e
+writeclassstm hr=00000000
+stm after-writeclassstm pos=16 bytes=24162416241624161624162416241601
+readclassstm hr=00000000 clsid={16241624-1624-1624-1624-162416241601}
+readclassstm null hr=80070057
+writeclassstm null hr=80070057
+autoconvert fresh hr=80040154 new={00000000-0000-0000-0000-000000000000}
+autoconvert none hr=80040152 new={16241624-1624-1624-1624-162416241601}
+setautoconvert hr=00000000
+getautoconvert hr=00000000 new={16241624-1624-1624-1624-162416241602}
+autoconvert set hr=00000000 new={16241624-1624-1624-1624-162416241602}
+stg after-autoconvert class={16241624-1624-1624-1624-162416241602} [\x01Ole type=2 size=20 data=0100000204000000000000000000000000000000] [\x01CompObj type=2 size=95 data=0100feff030a0000ffffffff241624162416241616241624162416021200000050726f62652031363234205365636f6e6400ffffffff010000001100000050726f6265313632342e4f626a65637400f439b271000000000000000000000000]
+setautoconvert null hr=00000000
+getautoconvert cleared hr=80040152 new={00000000-0000-0000-0000-000000000000}
+autoconvert nullstg hr=80070057
+create class hr=00000000
+create item hr=00000000
+create anti hr=00000000
+create pointer hr=00000000 refs=1 log=-
+create composite hr=00000000
+create pointer-null hr=00000000 out=obj
+create item-nulldelim hr=00000000 out=mksys=4 dn=x
+mkinfo item-nulldelim mksys=4 dn=x sys-hr=00000000 classid-hr=00000000 classid={00000304-0000-0000-C000-000000000046} hash-hr=00000000 hash=00000058 dirty=00000001 sizemax-hr=00000000 sizemax=34 dn-nobc-hr=80070057 save-hr=00000000 save=00000000020000007800 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e8
+create item-nullitem hr=00000000 out=mksys=4 dn=!
+mkinfo item-nullitem mksys=4 dn=! sys-hr=00000000 classid-hr=00000000 classid={00000304-0000-0000-C000-000000000046} hash-hr=8000ffff hash=00000000 dirty=00000001 sizemax-hr=00000000 sizemax=34 dn-nobc-hr=80070057 save-hr=00000000 save=02000000210000000000 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=80070057 time-hr=800401e8
+create class-nullout hr=80070057
+create item-nullout hr=80070057
+create anti-nullout hr=80070057
+create composite-nullnull hr=00000000 out=null
+create composite-null-item hr=00000000 out=right
+create composite-item-null hr=00000000 out=left
+mkinfo class mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: sys-hr=00000000 classid-hr=00000000 classid={0000031A-0000-0000-C000-000000000046} hash-hr=00000000 hash=16241624 dirty=00000001 sizemax-hr=00000000 sizemax=20 dn-nobc-hr=80070057 save-hr=00000000 save=2416241624162416162416241624160100000000 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=80004001 time-hr=800401e3
+mkinfo item mksys=4 dn=!Item1 sys-hr=00000000 classid-hr=00000000 classid={00000304-0000-0000-C000-000000000046} hash-hr=00000000 hash=000011ee dirty=00000001 sizemax-hr=00000000 sizemax=58 dn-nobc-hr=80070057 save-hr=00000000 save=020000002100060000004974656d3100 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e8
+mkinfo item-question mksys=4 dn=?Item1 sys-hr=00000000 classid-hr=00000000 classid={00000304-0000-0000-C000-000000000046} hash-hr=00000000 hash=000011ee dirty=00000001 sizemax-hr=00000000 sizemax=58 dn-nobc-hr=80070057 save-hr=00000000 save=020000003f00060000004974656d3100 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e8
+mkinfo item-nodelim mksys=4 dn=Item1 sys-hr=00000000 classid-hr=00000000 classid={00000304-0000-0000-C000-000000000046} hash-hr=00000000 hash=000011ee dirty=00000001 sizemax-hr=00000000 sizemax=54 dn-nobc-hr=80070057 save-hr=00000000 save=0100000000060000004974656d3100 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e8
+mkinfo anti mksys=3 dn=\.. sys-hr=00000000 classid-hr=00000000 classid={00000305-0000-0000-C000-000000000046} hash-hr=00000000 hash=80000001 dirty=00000001 sizemax-hr=00000000 sizemax=20 dn-nobc-hr=80070057 save-hr=00000000 save=01000000 reduce-hr=000401e2 reduce=self inverse-hr=800401ec inverse=null enum-hr=00000000 enum=null running-hr=00000001 time-hr=80004001
+mkinfo pointer mksys=5 dn-hr=80004001 sys-hr=00000000 classid-hr=00000000 classid={00000306-0000-0000-C000-000000000046} hash-hr=00000000 hash=ce8fdc20 dirty=00000001 sizemax-hr=80004001 sizemax=43690 dn-nobc-hr=80070057 save-hr=80004001 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=80004001 enum=null running-hr=00000000 time-hr=80004001
+mkinfo file mksys=2 dn=C:\a1624\b.txt sys-hr=00000000 classid-hr=00000000 classid={00000303-0000-0000-C000-000000000046} hash-hr=00000000 hash=0704c709 dirty=00000001 sizemax-hr=00000000 sizemax=112 dn-nobc-hr=80070057 save-hr=00000000 save=00000f000000433a5c61313632345c622e74787400ffffadde000000000000000000000000000000000000000000000000 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e5
+mkinfo composite mksys=1 dn=C:\a1624\b.txt!Item1 sys-hr=00000000 classid-hr=00000000 classid={00000309-0000-0000-C000-000000000046} hash-hr=00000000 hash=0704d6e7 dirty=00000001 sizemax-hr=00000000 sizemax=209 dn-nobc-hr=80070057 save-hr=00000000 save=020000000303000000000000c00000000000004600000f000000433a5c61313632345c622e74787400ffffadde0000000000000000000000000000000000000000000000000403000000000000c000000000000046020000002100060000004974656d3100 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=1 dn=\..\.. enum-hr=00000000 enum=obj part=(mksys=2 dn=C:\a1624\b.txt) part=(mksys=4 dn=!Item1) running-hr=00000001 time-hr=800401e5
+mkinfo anti-anti mksys=1 dn=\..\.. sys-hr=00000000 classid-hr=00000000 classid={00000309-0000-0000-C000-000000000046} hash-hr=00000000 hash=00000000 dirty=00000001 sizemax-hr=00000000 sizemax=92 dn-nobc-hr=80070057 save-hr=00000000 save=020000000503000000000000c000000000000046010000000503000000000000c00000000000004601000000 reduce-hr=000401e2 reduce=self inverse-hr=800401ec inverse=null enum-hr=00000000 enum=obj part=(mksys=3 dn=\..) part=(mksys=3 dn=\..) running-hr=00000001 time-hr=80004001
+mkinfo anti-anti-anti mksys=1 dn=\..\..\.. sys-hr=00000000 classid-hr=00000000 classid={00000309-0000-0000-C000-000000000046} hash-hr=00000000 hash=80000001 dirty=00000001 sizemax-hr=00000000 sizemax=128 dn-nobc-hr=80070057 save-hr=00000000 save=030000000503000000000000c000000000000046010000000503000000000000c000000000000046010000000503000000000000c00000000000004601000000 reduce-hr=000401e2 reduce=self inverse-hr=800401ec inverse=null enum-hr=00000000 enum=obj part=(mksys=3 dn=\..) part=(mksys=3 dn=\..) part=(mksys=3 dn=\..) running-hr=00000001 time-hr=80004001
+mkinfo item-item mksys=1 dn=!Item1?Item1 sys-hr=00000000 classid-hr=00000000 classid={00000309-0000-0000-C000-000000000046} hash-hr=00000000 hash=00000000 dirty=00000001 sizemax-hr=00000000 sizemax=168 dn-nobc-hr=80070057 save-hr=00000000 save=020000000403000000000000c000000000000046020000002100060000004974656d31000403000000000000c000000000000046020000003f00060000004974656d3100 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=1 dn=\..\.. enum-hr=00000000 enum=obj part=(mksys=4 dn=!Item1) part=(mksys=4 dn=?Item1) running-hr=00000001 time-hr=800401e8
+mkinfo item-item-item mksys=1 dn=!Item1?Item1!item1 sys-hr=00000000 classid-hr=00000000 classid={00000309-0000-0000-C000-000000000046} hash-hr=00000000 hash=000011ee dirty=00000001 sizemax-hr=00000000 sizemax=242 dn-nobc-hr=80070057 save-hr=00000000 save=030000000403000000000000c000000000000046020000002100060000004974656d31000403000000000000c000000000000046020000003f00060000004974656d31000403000000000000c000000000000046020000002100060000006974656d3100 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=1 dn=\..\..\.. enum-hr=00000000 enum=obj part=(mksys=4 dn=!Item1) part=(mksys=4 dn=?Item1) part=(mksys=4 dn=!item1) running-hr=00000001 time-hr=800401e8
+mkgeneric composite+anti out=mksys=2 dn=C:\a1624\b.txt
+mkhash item delim=0 text=0 hash=00000000
+mkhash item delim=0 text=1 hash=00000041
+mkhash item delim=0 text=2 hash=00000041
+mkhash item delim=0 text=3 hash=00000042
+mkhash item delim=0 text=4 hash=00000081
+mkhash item delim=0 text=5 hash=00000081
+mkhash item delim=0 text=6 hash=000001c0
+mkhash item delim=0 text=7 hash=000011ee
+mkhash item delim=0 text=8 hash=000011ee
+mkhash item delim=0 text=9 hash=000011ee
+mkhash item delim=0 text=10 hash=000011ed
+mkhash item delim=0 text=11 hash=000000c9
+mkhash item delim=0 text=12 hash=000000c9
+mkhash item delim=0 text=13 hash=066ea948
+mkhash item delim=0 text=14 hash=2b19449c
+mkhash item delim=1 text=0 hash=00000000
+mkhash item delim=1 text=1 hash=00000041
+mkhash item delim=1 text=2 hash=00000041
+mkhash item delim=1 text=3 hash=00000042
+mkhash item delim=1 text=4 hash=00000081
+mkhash item delim=1 text=5 hash=00000081
+mkhash item delim=1 text=6 hash=000001c0
+mkhash item delim=1 text=7 hash=000011ee
+mkhash item delim=1 text=8 hash=000011ee
+mkhash item delim=1 text=9 hash=000011ee
+mkhash item delim=1 text=10 hash=000011ed
+mkhash item delim=1 text=11 hash=000000c9
+mkhash item delim=1 text=12 hash=000000c9
+mkhash item delim=1 text=13 hash=066ea948
+mkhash item delim=1 text=14 hash=2b19449c
+mkhash item delim=2 text=0 hash=00000000
+mkhash item delim=2 text=1 hash=00000041
+mkhash item delim=2 text=2 hash=00000041
+mkhash item delim=2 text=3 hash=00000042
+mkhash item delim=2 text=4 hash=00000081
+mkhash item delim=2 text=5 hash=00000081
+mkhash item delim=2 text=6 hash=000001c0
+mkhash item delim=2 text=7 hash=000011ee
+mkhash item delim=2 text=8 hash=000011ee
+mkhash item delim=2 text=9 hash=000011ee
+mkhash item delim=2 text=10 hash=000011ed
+mkhash item delim=2 text=11 hash=000000c9
+mkhash item delim=2 text=12 hash=000000c9
+mkhash item delim=2 text=13 hash=066ea948
+mkhash item delim=2 text=14 hash=2b19449c
+mkhash file text=0 hash=00000285
+mkhash filerel text=0 hash=00000000
+mkhash file text=1 hash=000007ce
+mkhash filerel text=1 hash=00000041
+mkhash file text=2 hash=000007ce
+mkhash filerel text=2 hash=00000041
+mkhash file text=3 hash=000007cd
+mkhash filerel text=3 hash=00000042
+mkhash file text=4 hash=00001728
+mkhash filerel text=4 hash=00000081
+mkhash file text=5 hash=00001728
+mkhash filerel text=5 hash=00000081
+mkhash file text=6 hash=0000453b
+mkhash filerel text=6 hash=000001c0
+mkhash file text=7 hash=000270e9
+mkhash filerel text=7 hash=000011ee
+mkhash file text=8 hash=000270e9
+mkhash filerel text=8 hash=000011ee
+mkhash file text=9 hash=000270e9
+mkhash filerel text=9 hash=000011ee
+mkhash file text=10 hash=000270ea
+mkhash filerel text=10 hash=000011ed
+mkhash file text=11 hash=00000746
+mkhash filerel text=11 hash=000000c9
+mkhash file text=12 hash=00000746
+mkhash filerel text=12 hash=000000c9
+mkhash file text=13 hash=f4e7dcc5
+mkhash filerel text=13 hash=066ea948
+mkhash file text=14 hash=924002b1
+mkhash filerel text=14 hash=2b19449c
+mkhash class n=0 hash=16241624 data1=16241624
+mkhash class n=1 hash=16241624 data1=16241624
+mkhash class n=2 hash=16241624 data1=16241624
+mkhash class n=3 hash=00000000 data1=00000000
+mkhash class n=4 hash=00000000 data1=00000000
+mkhash pointer low=1
+mkhash pointer2 low=1
+mkequal class class=0 class-same=0 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal class-same class=0 class-same=0 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal class2 class=1 class-same=1 class2=0 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal item class=1 class-same=1 class2=1 item=0 item-lower=0 item-upper=0 item-question=0 item-nodelim=0 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal item-lower class=1 class-same=1 class2=1 item=0 item-lower=0 item-upper=0 item-question=0 item-nodelim=0 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal item-upper class=1 class-same=1 class2=1 item=0 item-lower=0 item-upper=0 item-question=0 item-nodelim=0 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal item-question class=1 class-same=1 class2=1 item=0 item-lower=0 item-upper=0 item-question=0 item-nodelim=0 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal item-nodelim class=1 class-same=1 class2=1 item=0 item-lower=0 item-upper=0 item-question=0 item-nodelim=0 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal anti class=1 class-same=1 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=0 anti2=0 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal anti2 class=1 class-same=1 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=0 anti2=0 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal pointer class=1 class-same=1 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=1 anti2=1 pointer=0 pointer-same=0 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal pointer-same class=1 class-same=1 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=1 anti2=1 pointer=0 pointer-same=0 pointer-other=1 file=1 composite=1 composite-same=1
+mkequal pointer-other class=1 class-same=1 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=0 file=1 composite=1 composite-same=1
+mkequal file class=1 class-same=1 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=0 composite=1 composite-same=1
+mkequal composite class=1 class-same=1 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=0 composite-same=0
+mkequal composite-same class=1 class-same=1 class2=1 item=1 item-lower=1 item-upper=1 item-question=1 item-nodelim=1 anti=1 anti2=1 pointer=1 pointer-same=1 pointer-other=1 file=1 composite=0 composite-same=0
+mkprefix class class=401e6:self item=800401ee:null item-question=800401ee:null anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative class class=401e5:self item=401e5:other item-question=401e5:other anti2=401e5:other pointer-other=401e5:other composite-same=401e5:other
+mkprefix class-same class=401e6:self item=800401ee:null item-question=800401ee:null anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative class-same class=401e5:other item=401e5:other item-question=401e5:other anti2=401e5:other pointer-other=401e5:other composite-same=401e5:other
+mkprefix class2 class=800401ee:null item=800401ee:null item-question=800401ee:null anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative class2 class=401e5:other item=401e5:other item-question=401e5:other anti2=401e5:other pointer-other=401e5:other composite-same=401e5:other
+mkprefix item class=800401ee:null item=401e6:self item-question=401e6:self anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative item class=800401e8:null item=800401e8:null item-question=800401e8:null anti2=800401e8:null pointer-other=800401e8:null composite-same=800401e8:null
+mkprefix item-lower class=800401ee:null item=401e6:self item-question=401e6:self anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative item-lower class=800401e8:null item=800401e8:null item-question=800401e8:null anti2=800401e8:null pointer-other=800401e8:null composite-same=800401e8:null
+mkprefix item-upper class=800401ee:null item=401e6:self item-question=401e6:self anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative item-upper class=800401e8:null item=800401e8:null item-question=800401e8:null anti2=800401e8:null pointer-other=800401e8:null composite-same=800401e8:null
+mkprefix item-question class=800401ee:null item=401e6:self item-question=401e6:self anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative item-question class=800401e8:null item=800401e8:null item-question=800401e8:null anti2=800401e8:null pointer-other=800401e8:null composite-same=800401e8:null
+mkprefix item-nodelim class=800401ee:null item=401e6:self item-question=401e6:self anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative item-nodelim class=800401e8:null item=800401e8:null item-question=800401e8:null anti2=800401e8:null pointer-other=800401e8:null composite-same=800401e8:null
+mkprefix anti class=800401ee:null item=800401ee:null item-question=800401ee:null anti2=401e6:self pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative anti class=401e5:other item=401e5:other item-question=401e5:other anti2=401e5:other pointer-other=401e5:other composite-same=401e5:other
+mkprefix anti2 class=800401ee:null item=800401ee:null item-question=800401ee:null anti2=401e6:self pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative anti2 class=401e5:other item=401e5:other item-question=401e5:other anti2=401e5:self pointer-other=401e5:other composite-same=401e5:other
+mkprefix pointer class=800401ee:null item=800401ee:null item-question=800401ee:null anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative pointer class=80004001:null item=80004001:null item-question=80004001:null anti2=80004001:null pointer-other=80004001:null composite-same=80004001:null
+mkprefix pointer-same class=800401ee:null item=800401ee:null item-question=800401ee:null anti2=800401ee:null pointer-other=800401ee:null composite-same=800401ee:null
+mkrelative pointer-same class=80004001:null item=80004001:null item-question=80004001:null anti2=80004001:null pointer-other=80004001:null composite-same=80004001:null
+mkprefix pointer-other class=800401ee:null item=800401ee:null item-question=800401ee:null anti2=800401ee:null pointer-other=401e6:self composite-same=800401ee:null
+mkrelative pointer-other class=80004001:null item=80004001:null item-question=80004001:null anti2=80004001:null pointer-other=80004001:null composite-same=80004001:null
+mkprefix file class=800401ee:null item=800401ee:null item-question=800401ee:null anti2=800401ee:null pointer-other=800401ee:null composite-same=401e4:self
+mkrelative file class=401e5:other item=401e5:other item-question=401e5:other anti2=401e5:other pointer-other=401e5:other composite-same=0:new
+mkprefix composite class=800401ee:null item=800401ee:null item-question=800401ee:null anti2=800401ee:null pointer-other=800401ee:null composite-same=401e6:new
+mkrelative composite class=401e5:other item=401e5:other item-question=401e5:other anti2=401e5:other pointer-other=401e5:other composite-same=401e5:other
+mkprefix composite-same class=800401ee:null item=800401ee:null item-question=800401ee:null anti2=800401ee:null pointer-other=800401ee:null composite-same=401e6:new
+mkrelative composite-same class=401e5:other item=401e5:other item-question=401e5:other anti2=401e5:other pointer-other=401e5:other composite-same=401e5:self
+mkcompose file+filerel only=0 hr=00000000 out=mksys=2 dn=C:\a1624\b.txt\c.txt
+mkcompose file+filerel only=1 hr=00000000 out=mksys=2 dn=C:\a1624\b.txt\c.txt
+mkgeneric file+filerel hr=00000000 out=mksys=2 dn=C:\a1624\b.txt\c.txt
+mkcompose file+item only=0 hr=00000000 out=mksys=1 dn=C:\a1624\b.txt!Item1
+mkcompose file+item only=1 hr=800401e2 out=null
+mkgeneric file+item hr=00000000 out=mksys=1 dn=C:\a1624\b.txt!Item1
+mkcompose file+anti only=0 hr=00000000 out=null
+mkcompose file+anti only=1 hr=00000000 out=null
+mkgeneric file+anti hr=00000000 out=null
+mkcompose file+class only=0 hr=00000000 out=mksys=1 dn=C:\a1624\b.txtclsid:16241624-1624-1624-1624-162416241601:
+mkcompose file+class only=1 hr=800401e2 out=null
+mkgeneric file+class hr=00000000 out=mksys=1 dn=C:\a1624\b.txtclsid:16241624-1624-1624-1624-162416241601:
+mkcompose filerel+filerel only=0 hr=00000000 out=mksys=2 dn=c.txt\c.txt
+mkcompose filerel+filerel only=1 hr=00000000 out=mksys=2 dn=c.txt\c.txt
+mkgeneric filerel+filerel hr=00000000 out=mksys=2 dn=c.txt\c.txt
+mkcompose item+item only=0 hr=00000000 out=mksys=1 dn=!Item1?Item1
+mkcompose item+item only=1 hr=800401e2 out=null
+mkgeneric item+item hr=00000000 out=mksys=1 dn=!Item1?Item1
+mkcompose item+anti only=0 hr=00000000 out=null
+mkcompose item+anti only=1 hr=00000000 out=null
+mkgeneric item+anti hr=00000000 out=null
+mkcompose item+file only=0 hr=00000000 out=mksys=1 dn=!Item1c.txt
+mkcompose item+file only=1 hr=800401e2 out=null
+mkgeneric item+file hr=00000000 out=mksys=1 dn=!Item1c.txt
+mkcompose item+class only=0 hr=00000000 out=mksys=1 dn=!Item1clsid:16241624-1624-1624-1624-162416241601:
+mkcompose item+class only=1 hr=800401e2 out=null
+mkgeneric item+class hr=00000000 out=mksys=1 dn=!Item1clsid:16241624-1624-1624-1624-162416241601:
+mkcompose anti+item only=0 hr=00000000 out=mksys=1 dn=\..!Item1
+mkcompose anti+item only=1 hr=800401e2 out=null
+mkgeneric anti+item hr=00000000 out=mksys=1 dn=\..!Item1
+mkcompose anti+anti only=0 hr=00000000 out=mksys=1 dn=\..\..
+mkcompose anti+anti only=1 hr=800401e2 out=null
+mkgeneric anti+anti hr=00000000 out=mksys=1 dn=\..\..
+mkcompose class+item only=0 hr=00000000 out=mksys=1 dn=clsid:16241624-1624-1624-1624-162416241601:!Item1
+mkcompose class+item only=1 hr=800401e2 out=null
+mkgeneric class+item hr=00000000 out=mksys=1 dn=clsid:16241624-1624-1624-1624-162416241601:!Item1
+mkcompose class+anti only=0 hr=00000000 out=null
+mkcompose class+anti only=1 hr=00000000 out=null
+mkgeneric class+anti hr=00000000 out=null
+mkcompose class+class only=0 hr=00000000 out=mksys=1 dn=clsid:16241624-1624-1624-1624-162416241601:clsid:16241624-1624-1624-1624-162416241602:
+mkcompose class+class only=1 hr=800401e2 out=null
+mkgeneric class+class hr=00000000 out=mksys=1 dn=clsid:16241624-1624-1624-1624-162416241601:clsid:16241624-1624-1624-1624-162416241602:
+mkcompose class+file only=0 hr=00000000 out=mksys=1 dn=clsid:16241624-1624-1624-1624-162416241601:c.txt
+mkcompose class+file only=1 hr=800401e2 out=null
+mkgeneric class+file hr=00000000 out=mksys=1 dn=clsid:16241624-1624-1624-1624-162416241601:c.txt
+mkcompose pointer+item only=0 hr=00000000 out=mksys=1 dn-hr=80004001
+mkcompose pointer+item only=1 hr=800401e2 out=null
+mkgeneric pointer+item hr=00000000 out=mksys=1 dn-hr=80004001
+mkcompose pointer+anti only=0 hr=00000000 out=null
+mkcompose pointer+anti only=1 hr=00000000 out=null
+mkgeneric pointer+anti hr=00000000 out=null
+mkcompose composite+item only=0 hr=00000000 out=mksys=1 dn=C:\a1624\b.txt!Item1?Item1
+mkcompose composite+item only=1 hr=800401e2 out=null
+mkgeneric composite+item hr=00000000 out=mksys=1 dn=C:\a1624\b.txt!Item1?Item1
+mkcompose composite+anti only=0 hr=00000000 out=mksys=2 dn=C:\a1624\b.txt
+mkcompose composite+anti only=1 hr=800401e2 out=null
+mkgeneric composite+anti hr=00000000 out=mksys=2 dn=C:\a1624\b.txt
+mkcompose item+composite only=0 hr=00000000 out=mksys=1 dn=!Item1C:\a1624\b.txt!Item1
+mkcompose item+composite only=1 hr=800401e2 out=null
+mkgeneric item+composite hr=00000000 out=mksys=1 dn=!Item1C:\a1624\b.txt!Item1
+mkcompose item+null hr=80070057 out=null
+mkreload class save-hr=00000000 load-hr=00000000 out=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: equal=00000000
+mkreload item save-hr=00000000 load-hr=00000000 out=mksys=4 dn=!Item1 equal=00000000
+mkreload item-nodelim save-hr=00000000 load-hr=00000000 out=mksys=4 dn=Item1 equal=00000000
+mkreload anti save-hr=00000000 load-hr=00000000 out=mksys=3 dn=\.. equal=00000000
+mkreload pointer save-hr=80004001 load-hr=80004001 out=null
+mkreload file save-hr=00000000 load-hr=00000000 out=mksys=2 dn=C:\a1624\b.txt equal=00000000
+mkreload composite save-hr=00000000 load-hr=00000000 out=mksys=1 dn=C:\a1624\b.txt!Item1 equal=00000000
+mkbind class IClassFactory hr=00000000 out=factory1 log=factory1:QI(IClassFactory);factory1:QI(IClassFactory)
+mkbind class IUnknown hr=00000000 out=factory1 log=factory1:QI(IUnknown);factory1:QI(IUnknown)
+mkbind class IOleObject hr=8007007e out=null log=factory1:QI(IOleObject)
+mkbind class-unregistered IClassFactory hr=8007007e out=null log=-
+mkbind class-leftpointer IClassFactory hr=80004002 out=null log=obj2.ole:QI(IClassActivator)
+mkbind item-noleft IUnknown hr=80070057 out=null log=-
+mkbind item-leftcontainer IUnknown hr=00000000 out=obj3.ole log=obj1.ole:QI(IOleItemContainer);obj1:LockContainer(1);obj1:GetObject(Item1,1,bc,IUnknown);obj3.ole:QI(IUnknown)
+mkbind item-leftcontainer IOleObject hr=00000000 out=obj4.ole log=obj1.ole:QI(IOleItemContainer);obj1:LockContainer(1);obj1:GetObject(Item1,1,bc,IOleObject);obj4.ole:QI(IOleObject)
+mkbind item-missing IUnknown hr=800401e5 out=null log=obj1.ole:QI(IOleItemContainer);obj1:LockContainer(1);obj1:GetObject(Missing,1,bc,IUnknown)
+mkbind pointer IOleObject hr=00000000 out=obj2.ole log=obj2.ole:QI(IOleObject)
+mkbind pointer IClassFactory hr=80004002 out=null log=obj2.ole:QI(IClassFactory)
+mkbind anti IUnknown hr=80004001 out=null log=-
+mkbind file-missing IUnknown hr=800401ea out=null log=-
+mkbind composite-pointer-item IUnknown hr=00000000 out=obj5.ole log=obj1.ole:QI(IOleItemContainer);obj1:LockContainer(1);obj1:GetObject(Item1,1,bc,IUnknown);obj5.ole:QI(IUnknown)
+mkbind composite-class-item IUnknown hr=8007007e out=null log=factory1:QI(IOleItemContainer)
+mkbind composite-pointer-item-item IUnknown hr=00000000 out=obj7.ole log=obj1.ole:QI(IOleItemContainer);obj1:LockContainer(1);obj1:GetObject(Item1,1,bc,IOleItemContainer);obj6.ole:QI(IOleItemContainer);obj6:LockContainer(1);obj6:GetObject(Item1,1,bc,IUnknown);obj7.ole:QI(IUnknown)
+mkbindstorage item-leftcontainer hr=800401ed out=null log=obj1.ole:QI(IOleItemContainer);obj1:LockContainer(1);obj1:GetObjectStorage(Item1,IStorage)
+mkbindstorage class hr=8007007e out=null log=factory1:QI(IStorage)
+mkbindstorage pointer hr=00000000 out=obj2.ole log=obj2.ole:QI(IOleObject)
+mkrunning item-leftcontainer hr=00000000 log=obj1.ole:QI(IOleItemContainer);obj1:ItemIsRunning(Item1)
+mkrunning composite-pointer-item hr=00000000 log=obj1.ole:QI(IOleItemContainer);obj1:ItemIsRunning(Item1)
+bindmoniker class hr=00000000 out=factory1 log=factory1:QI(IClassFactory);factory1:QI(IClassFactory)
+bindmoniker pointer hr=00000000 out=obj2.ole log=obj2.ole:QI(IUnknown)
+bindmoniker class-unregistered hr=8007007e out=null log=-
+bindmoniker class-flags1 hr=80070057 out=null log=-
+mkparse clsid hr=00000000 eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparseex clsid hr=00000000 eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparse clsid-nocolon hr=00000000 eaten=42 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparseex clsid-nocolon hr=00000000 eaten=42 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparse clsid-braces hr=00000000 eaten=44 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparseex clsid-braces hr=00000000 eaten=44 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparse clsid-braces-colon hr=00000000 eaten=45 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparseex clsid-braces-colon hr=00000000 eaten=45 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparse clsid-upper hr=00000000 eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparseex clsid-upper hr=00000000 eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=-
+mkparse clsid-item hr=8007007e eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=factory1:QI(IParseDisplayName)
+mkparseex clsid-item hr=8007007e eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601: log=factory1:QI(IParseDisplayName)
+mkparse clsid-unregistered hr=00000000 eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241699: log=-
+mkparseex clsid-unregistered hr=00000000 eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241699: log=-
+mkparse clsid-unregistered-item hr=8007007e eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241699: log=-
+mkparseex clsid-unregistered-item hr=8007007e eaten=43 mk=mksys=7 dn=clsid:16241624-1624-1624-1624-162416241699: log=-
+mkparse clsid-bad hr=800401e4 eaten=0 mk=null log=-
+mkparseex clsid-bad hr=800401e4 eaten=0 mk=null log=-
+mkparse progid-at hr=80004001 eaten=0 mk=null log=factory1:QI(IParseDisplayName);factory1:QI(IClassFactory);factory1:CreateInstance(null,IParseDisplayName);obj8.ole:QI(IParseDisplayName);obj8:ParseDisplayName(@Probe1624.Object)
+mkparseex progid-at hr=80004001 eaten=0 mk=null log=factory1:QI(IParseDisplayName);factory1:QI(IClassFactory);factory1:CreateInstance(null,IParseDisplayName);obj9.ole:QI(IParseDisplayName);obj9:ParseDisplayName(@Probe1624.Object)
+mkparse progid-colon hr=80004001 eaten=0 mk=null log=factory1:QI(IParseDisplayName);factory1:QI(IClassFactory);factory1:CreateInstance(null,IParseDisplayName);obj10.ole:QI(IParseDisplayName);obj10:ParseDisplayName(Probe1624.Object:)
+mkparseex progid-colon hr=80004001 eaten=0 mk=null log=factory1:QI(IParseDisplayName);factory1:QI(IClassFactory);factory1:CreateInstance(null,IParseDisplayName);obj11.ole:QI(IParseDisplayName);obj11:ParseDisplayName(Probe1624.Object:)
+mkparse progid-colon-rest hr=80004001 eaten=0 mk=null log=factory1:QI(IParseDisplayName);factory1:QI(IClassFactory);factory1:CreateInstance(null,IParseDisplayName);obj12.ole:QI(IParseDisplayName);obj12:ParseDisplayName(Probe1624.Object:rest)
+mkparseex progid-colon-rest hr=80004001 eaten=0 mk=null log=factory1:QI(IParseDisplayName);factory1:QI(IClassFactory);factory1:CreateInstance(null,IParseDisplayName);obj13.ole:QI(IParseDisplayName);obj13:ParseDisplayName(Probe1624.Object:rest)
+mkparse new-progid hr=00000000 eaten=20 mk=mksys=0 dn=new:{16241624-1624-1624-1624-162416241601} log=-
+mkparseex new-progid hr=00000000 eaten=20 mk=mksys=0 dn=new:{16241624-1624-1624-1624-162416241601} log=-
+mkparse new-clsid hr=00000000 eaten=40 mk=mksys=0 dn=new:{16241624-1624-1624-1624-162416241601} log=-
+mkparseex new-clsid hr=00000000 eaten=40 mk=mksys=0 dn=new:{16241624-1624-1624-1624-162416241601} log=-
+mkparse new-braces hr=00000000 eaten=42 mk=mksys=0 dn=new:{16241624-1624-1624-1624-162416241601} log=-
+mkparseex new-braces hr=00000000 eaten=42 mk=mksys=0 dn=new:{16241624-1624-1624-1624-162416241601} log=-
+mkparse bang-item hr=800401e4 eaten=0 mk=null log=-
+mkparseex bang-item hr=800401e4 eaten=0 mk=null log=-
+mkparse progid-at-parser hr=00000000 eaten=17 mk=mksys=4 dn=!Parsed log=factory1:QI(IParseDisplayName);parser:ParseDisplayName(@Probe1624.Object)
+mkparseex progid-at-parser hr=00000000 eaten=17 mk=mksys=4 dn=!Parsed log=factory1:QI(IParseDisplayName);parser:ParseDisplayName(@Probe1624.Object)
+mkparse progid-colon-parser hr=00000000 eaten=21 mk=mksys=4 dn=!Parsed log=factory1:QI(IParseDisplayName);parser:ParseDisplayName(Probe1624.Object:rest)
+mkparseex progid-colon-parser hr=00000000 eaten=21 mk=mksys=4 dn=!Parsed log=factory1:QI(IParseDisplayName);parser:ParseDisplayName(Probe1624.Object:rest)
+mkparse clsid-item-parser hr=00000000 eaten=49 mk=mksys=1 dn=clsid:16241624-1624-1624-1624-162416241601:!Parsed part=(mksys=7 dn=clsid:16241624-1624-1624-1624-162416241601:) part=(mksys=4 dn=!Parsed) log=factory1:QI(IParseDisplayName);factory1:QI(IParseDisplayName);parser:ParseDisplayName(!Item1)
+mkparseex clsid-item-parser hr=00000000 eaten=49 mk=mksys=1 dn=clsid:16241624-1624-1624-1624-162416241601:!Parsed log=factory1:QI(IParseDisplayName);factory1:QI(IParseDisplayName);parser:ParseDisplayName(!Item1)
+cogetobject clsid IClassFactory hr=00000000 out=factory1 log=factory1:QI(IClassFactory);factory1:QI(IClassFactory)
+cogetobject clsid IUnknown hr=00000000 out=factory1 log=factory1:QI(IUnknown);factory1:QI(IUnknown)
+cogetobject clsid-unregistered IUnknown hr=8007007e out=null log=-
+cogetobject new-progid IUnknown hr=00000000 out=obj14.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IUnknown);obj14.ole:QI(IUnknown)
+cogetobject new-clsid IOleObject hr=00000000 out=obj15.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj15.ole:QI(IOleObject)
+cogetobject new-minimal IOleObject hr=80004002 out=null log=factory2:QI(IClassFactory);factory2:CreateInstance(null,IOleObject);obj16.ole:QI(IOleObject)
+cogetobject relative IUnknown hr=800401e4 out=null log=-
+cogetobject new-opts hr=00000000 out=obj17.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IUnknown);obj17.ole:QI(IUnknown)
+cogetobject new-badopts hr=00000000 out=obj18.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IUnknown);obj18.ole:QI(IUnknown)
+mk refs pointer-target=3
+olecreate none hr=00000000 out=obj19.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj19.ole:QI(IOleObject);obj19.ole:QI(IOleObject);obj19:GetMiscStatus(1);obj19.ole:QI(IPersistStorage);obj19:PS.InitNew(stg);obj19:SetClientSite(site)
+stg none class={16241624-1624-1624-1624-162416241601}
+olecreate none release=0 log=-
+olecreate none-sitefirst hr=00000000 out=obj20.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj20.ole:QI(IOleObject);obj20.ole:QI(IOleObject);obj20:GetMiscStatus(1);obj20:SetClientSite(site);obj20.ole:QI(IPersistStorage);obj20:PS.InitNew(stg)
+stg none-sitefirst class={16241624-1624-1624-1624-162416241601}
+olecreate none-sitefirst release=0 log=-
+olecreate draw hr=00000000 out=obj21.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj21.ole:QI(IOleObject);obj21.ole:QI(IOleObject);obj21:GetMiscStatus(1);obj21.ole:QI(IPersistStorage);obj21:PS.InitNew(stg);obj21:SetClientSite(site);obj21.ole:QI(IRunnableObject);obj21:Run(null);obj21.ole:QI(IOleCache)
+stg draw class={16241624-1624-1624-1624-162416241601}
+olecreate draw release=0 log=-
+olecreate format-text hr=8004006a out=null log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj22.ole:QI(IOleObject);obj22.ole:QI(IOleObject);obj22:GetMiscStatus(1);obj22.ole:QI(IPersistStorage);obj22:PS.InitNew(stg);obj22:SetClientSite(site);obj22.ole:QI(IRunnableObject);obj22:Run(null);obj22.ole:QI(IOleCache);obj22.ole:QI(IDataObject);obj22:EnumFormatEtc(3);obj22.ole:QI(IOleObject);obj22:GetUserClassID;obj22.ole:QI(IOleObject);obj22:Close(1)
+stg format-text class={16241624-1624-1624-1624-162416241601}
+olecreate asis hr=00000000 out=obj23.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj23.ole:QI(IOleObject);obj23.ole:QI(IOleObject);obj23:GetMiscStatus(1);obj23.ole:QI(IPersistStorage);obj23:PS.InitNew(stg);obj23:SetClientSite(site)
+stg asis class={16241624-1624-1624-1624-162416241601}
+olecreate asis release=0 log=-
+olecreate unknown hr=00000000 out=obj24.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IUnknown);obj24.ole:QI(IUnknown);obj24.ole:QI(IOleObject);obj24:GetMiscStatus(1);obj24.ole:QI(IPersistStorage);obj24:PS.InitNew(stg);obj24:SetClientSite(site)
+stg unknown class={16241624-1624-1624-1624-162416241601}
+olecreate unknown release=0 log=-
+olecreate persiststorage hr=00000000 out=obj25.ps log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IPersistStorage);obj25.ole:QI(IPersistStorage);obj25.ole:QI(IOleObject);obj25:GetMiscStatus(1);obj25.ole:QI(IPersistStorage);obj25:PS.InitNew(stg);obj25:SetClientSite(site)
+stg persiststorage class={16241624-1624-1624-1624-162416241601}
+olecreate persiststorage release=0 log=-
+olecreate nosite hr=00000000 out=obj26.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj26.ole:QI(IOleObject);obj26.ole:QI(IPersistStorage);obj26:PS.InitNew(stg)
+stg nosite class={16241624-1624-1624-1624-162416241601}
+olecreate nosite release=0 log=-
+olecreate nostg hr=80070057 out=null log=-
+stg nostg class={00000000-0000-0000-0000-000000000000}
+olecreate minimal hr=80004002 out=null log=factory2:QI(IClassFactory);factory2:CreateInstance(null,IUnknown);obj27.ole:QI(IUnknown);obj27.ole:QI(IOleObject)
+stg minimal class={00000000-0000-0000-0000-000000000000}
+olecreate minimal-ole hr=80004002 out=null log=factory2:QI(IClassFactory);factory2:CreateInstance(null,IOleObject);obj28.ole:QI(IOleObject)
+stg minimal-ole class={00000000-0000-0000-0000-000000000000}
+olecreate unregistered hr=80040154 out=null log=-
+stg unregistered class={00000000-0000-0000-0000-000000000000}
+olecreate badrender hr=80070057 out=null log=-
+stg badrender class={00000000-0000-0000-0000-000000000000}
+olecreateex none hr=00000000 out=obj29.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj29.ole:QI(IOleObject);obj29.ole:QI(IOleObject);obj29:GetMiscStatus(1);obj29.ole:QI(IPersistStorage);obj29:PS.InitNew(stg);obj29:SetClientSite(site)
+olecreate nullout hr=80070057 log=-
+olesave same hr=00000000 log=obj30:PS.GetClassID;obj30:PS.Save(stg,1)
+stg after-olesave class={16241624-1624-1624-1624-162416241601} [Probe type=2 size=4 data=50363234]
+olesave notsame hr=00000000 log=obj30:PS.GetClassID;obj30:PS.Save(stg,0)
+oleload hr=00000000 out=obj31.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj31.ole:QI(IOleObject);obj31.ole:QI(IOleObject);obj31:GetMiscStatus(1);obj31.ole:QI(IPersistStorage);obj31:PS.Load(stg);obj31:SetClientSite(site);obj31.ole:QI(IOleLink)
+oleload nosite hr=00000000 out=obj32.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IUnknown);obj32.ole:QI(IUnknown);obj32.ole:QI(IPersistStorage);obj32:PS.Load(stg)
+oleload unregistered hr=00000000 out=other log=-
+oleload classnull hr=80040154 out=null log=-
+oleload minimal hr=80004002 out=null log=factory2:QI(IClassFactory);factory2:CreateInstance(null,IOleObject);obj33.ole:QI(IOleObject)
+olesavetostream hr=00000000 log=obj30:PSM.GetClassID;obj30:PSM.Save(1)
+stm after-olesavetostream pos=20 bytes=2416241624162416162416241624160150363234
+oleloadfromstream hr=00000000 out=obj34.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj34.ole:QI(IOleObject);obj34.ole:QI(IPersistStream);obj34:PSM.Load(4:P624);obj34.ole:QI(IOleObject)
+olesavetostream null hr=80070057 log=-
+stm after-olesavetostream-null pos=0 bytes=
+oleloadfromstream classnull hr=8003001e out=null log=-
+oleloadfromstream minimal hr=80004002 out=null log=factory2:QI(IClassFactory);factory2:CreateInstance(null,IUnknown);obj35.ole:QI(IUnknown);obj35.ole:QI(IPersistStream)
+oleloadfromstream empty hr=8003001e out=null log=-
+contained full-true hr=00000000 log=obj30.ole:QI(IRunnableObject);obj30:SetContainedObject(1)
+contained full-false hr=00000000 log=obj30.ole:QI(IRunnableObject);obj30:SetContainedObject(0)
+contained minimal hr=00000000 log=obj36.ole:QI(IRunnableObject)
+visible full-true hr=00000000 refs=1 log=(the marshalling QIs, cut)
+visible full-false hr=00000000 refs=0 log=(the marshalling QIs, cut)
+visible minimal hr=00000000 refs=1 log=(the marshalling QIs, cut)
+visible minimal-false hr=00000000 refs=0 log=(the marshalling QIs, cut)
+lockrunning full-lock hr=00000000 log=obj30.ole:QI(IRunnableObject);obj30:LockRunning(1,0)
+lockrunning full-unlock hr=00000000 log=obj30.ole:QI(IRunnableObject);obj30:LockRunning(0,1)
+lockrunning minimal-lock hr=00000000 refs=0 log=obj36.ole:QI(IRunnableObject)
+lockrunning minimal-unlock hr=00000000 refs=0 log=obj36.ole:QI(IRunnableObject)
+isrunning full hr=00000001 log=obj30.ole:QI(IRunnableObject);obj30:IsRunning
+run full hr=00000000 log=obj30.ole:QI(IRunnableObject);obj30:Run(null)
+run minimal hr=00000000 log=obj36.ole:QI(IRunnableObject)
+querycreate none hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);data:QI(IPersistStorage)
+querylink none hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20)
+createfromdata none hr=80040064 out=null log=data:EnumFormatEtc(1);fmts:Next(20);data:QI(IPersistStorage)
+createstatic none hr=8004006a out=null log=data:QI({65A606D3-1179-470B-AA38-365A22C3B3AC});data:QueryGetData(14,64,1,-1)=80040064;data:QueryGetData(3,32,1,-1)=80040064;data:QueryGetData(8,1,1,-1)=80040064;data:QueryGetData(2,16,1,-1)=80040064
+createlinkfromdata none hr=80040064 out=null log=data:EnumFormatEtc(1);fmts:Next(20)
+querycreate text hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink text hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+createfromdata text hr=80040064 out=null log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+createstatic text hr=8004006a out=null log=data:QI({65A606D3-1179-470B-AA38-365A22C3B3AC});data:QueryGetData(14,64,1,-1)=80040064;data:QueryGetData(3,32,1,-1)=80040064;data:QueryGetData(8,1,1,-1)=80040064;data:QueryGetData(2,16,1,-1)=80040064
+createlinkfromdata text hr=80040064 out=null log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate embedded-object hr=00000000 log=data:EnumFormatEtc(1);fmts:Next(20)
+querylink embedded-object hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+createfromdata embedded-object hr=80040064 out=null log=data:EnumFormatEtc(1);fmts:Next(20);data:QueryGetData(Embedded Object,8,1,-1)=0;data:GetDataHere(Embedded Object,8,8)
+createstatic embedded-object hr=8004006a out=null log=data:QI({65A606D3-1179-470B-AA38-365A22C3B3AC});data:QueryGetData(14,64,1,-1)=80040064;data:QueryGetData(3,32,1,-1)=80040064;data:QueryGetData(8,1,1,-1)=80040064;data:QueryGetData(2,16,1,-1)=80040064
+createlinkfromdata embedded-object hr=80040064 out=null log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate embed-source hr=00000000 log=data:EnumFormatEtc(1);fmts:Next(20)
+querylink embed-source hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+createfromdata embed-source hr=80004002 out=null log=data:EnumFormatEtc(1);fmts:Next(20);data:QueryGetData(Embedded Object,8,1,-1)=80040064;data:GetDataHere(Embed Source,8,8);data:QI(IPersistStorage)
+createstatic embed-source hr=8004006a out=null log=data:QI({65A606D3-1179-470B-AA38-365A22C3B3AC});data:QueryGetData(14,64,1,-1)=80040064;data:QueryGetData(3,32,1,-1)=80040064;data:QueryGetData(8,1,1,-1)=80040064;data:QueryGetData(2,16,1,-1)=80040064
+createlinkfromdata embed-source hr=80040064 out=null log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate link-source hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink link-source hr=00000000 log=data:EnumFormatEtc(1);fmts:Next(20)
+querycreate filename hr=00000000 log=data:EnumFormatEtc(1);fmts:Next(20)
+querylink filename hr=00000000 log=data:EnumFormatEtc(1);fmts:Next(20)
+querycreate filenamew hr=00000000 log=data:EnumFormatEtc(1);fmts:Next(20)
+querylink filenamew hr=00000000 log=data:EnumFormatEtc(1);fmts:Next(20)
+querycreate metafilepict hr=00040001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink metafilepict hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+createfromdata metafilepict hr=8004000b out=null log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+createstatic metafilepict hr=80040064 out=null log=data:QI({65A606D3-1179-470B-AA38-365A22C3B3AC});data:QueryGetData(14,64,1,-1)=80040064;data:QueryGetData(3,32,1,-1)=0;data:GetData(3,32)
+createlinkfromdata metafilepict hr=80040064 out=null log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate dib hr=00040001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink dib hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate bitmap hr=00040001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink bitmap hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate enhmetafile hr=00040001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink enhmetafile hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate descriptor hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink descriptor hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate native-ownerlink hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink native-ownerlink hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate objectlink hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink objectlink hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate text-dib hr=00040001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink text-dib hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate hdrop hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink hdrop hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate palette hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+querylink palette hr=00000001 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20)
+querycreate null hr=80070057
+createfromfile missing hr=80030002 out=null log=-
+createlinktofile missing hr=80030002 out=null log=-
+createfromfile existing hr=00000000 out=obj log=-
+createlinktofile existing hr=00000000 out=obj log=-
+createlink item hr=00000000 out=obj log=site:GetMoniker(1,1)
+gettreatas none hr=00000001 new={16241624-1624-1624-1624-162416241601}
+treatas set hr=00000000 hkcu=0 hklm=1
+gettreatas set hr=00000000 new={16241624-1624-1624-1624-162416241602}
+treatas create hr=00000000 out=obj37.ole log=factory2:QI(IClassFactory);factory2:CreateInstance(null,IUnknown);obj37.ole:QI(IUnknown)
+treatas self hr=00000000
+gettreatas self hr=00000001 new={16241624-1624-1624-1624-162416241601}
+treatas null hr=00000000
+gettreatas cleared hr=00000001 new={16241624-1624-1624-1624-162416241601}
+treatas unregistered hr=80040154
+gettreatas unregistered hr=00000001 new={16241624-1624-1624-1624-162416241699}
+treatas to-unregistered hr=00000000
+gettreatas to-unregistered hr=00000000 new={16241624-1624-1624-1624-162416241699}
+gettreatas nullout hr=80070057
+r2 new parse hr=00000000
+mkinfo new mksys=0 dn=new:{16241624-1624-1624-1624-162416241601} sys-hr=00000001 classid-hr=00000000 classid={ECABAFC6-7F19-11D2-978E-0000F8757E2A} hash-hr=00000000 hash=16241624 dirty=00000001 sizemax-hr=00000000 sizemax=56 dn-nobc-hr=00000000 save-hr=00000000 save=2416241624162416162416241624160120000000500072006f006200650031003600320034002e004f0062006a0065006300740000000000 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e3
+mkreload new save-hr=00000000 load-hr=00000000 out=mksys=0 dn=new:{16241624-1624-1624-1624-162416241601} equal=00000000
+mkequal new new2=0 item=1
+mkcompose new+item only=0 hr=00000000 out=mksys=1 dn=new:{16241624-1624-1624-1624-162416241601}!Item1
+mkcompose new+item only=1 hr=800401e2 out=null
+mkgeneric new+item hr=00000000 out=mksys=1 dn=new:{16241624-1624-1624-1624-162416241601}!Item1
+mkcompose new+anti only=0 hr=00000000 out=mksys=1 dn=new:{16241624-1624-1624-1624-162416241601}\..
+mkcompose new+anti only=1 hr=800401e2 out=null
+mkgeneric new+anti hr=00000000 out=mksys=1 dn=new:{16241624-1624-1624-1624-162416241601}\..
+mkcompose item+new only=0 hr=00000000 out=mksys=1 dn=!Item1new:{16241624-1624-1624-1624-162416241601}
+mkcompose item+new only=1 hr=800401e2 out=null
+mkgeneric item+new hr=00000000 out=mksys=1 dn=!Item1new:{16241624-1624-1624-1624-162416241601}
+mkbind new IUnknown hr=00000000 out=obj39.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IUnknown);obj39.ole:QI(IUnknown)
+mkbind new IOleObject hr=00000000 out=obj40.ole log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj40.ole:QI(IOleObject)
+mkbind new-leftpointer IUnknown hr=80004002 out=null log=obj38.ole:QI({0000015E-0000-0000-C000-000000000046});obj38.ole:QI(IClassActivator);obj38.ole:QI(IClassFactory)
+mkqi new IUnknown=0:self IMoniker=0:self IPersistStream=0:self IPersist=0:self IROTData=0:other IMarshal=0:other IClassFactory=80004002:null IParseDisplayName=80004002:null
+mkqi item IUnknown=0:self IMoniker=0:self IPersistStream=0:self IPersist=80004002:null IROTData=0:other IMarshal=0:other IClassFactory=80004002:null IParseDisplayName=80004002:null
+mkqi file IUnknown=0:self IMoniker=0:self IPersistStream=0:self IPersist=80004002:null IROTData=0:other IMarshal=0:other IClassFactory=80004002:null IParseDisplayName=80004002:null
+mkqi anti IUnknown=0:self IMoniker=0:self IPersistStream=0:self IPersist=80004002:null IROTData=0:other IMarshal=0:other IClassFactory=80004002:null IParseDisplayName=80004002:null
+mkqi class IUnknown=0:self IMoniker=0:self IPersistStream=0:self IPersist=0:self IROTData=0:other IMarshal=0:other IClassFactory=80004002:null IParseDisplayName=80004002:null
+mkqi pointer IUnknown=0:self IMoniker=0:self IPersistStream=0:self IPersist=80004002:null IROTData=80004002:null IMarshal=0:other IClassFactory=80004002:null IParseDisplayName=80004002:null
+mkqi composite IUnknown=0:self IMoniker=0:self IPersistStream=0:self IPersist=80004002:null IROTData=0:other IMarshal=0:other IClassFactory=80004002:null IParseDisplayName=80004002:null
+mksize file0 before=112 saved=49 after=99
+mkinfo file0 mksys=2 dn=C:\a1624\b.txt sys-hr=00000000 classid-hr=00000000 classid={00000303-0000-0000-C000-000000000046} hash-hr=00000000 hash=0704c709 dirty=00000001 sizemax-hr=00000000 sizemax=99 dn-nobc-hr=80070057 save-hr=00000000 save=00000f000000433a5c61313632345c622e74787400ffffadde000000000000000000000000000000000000000000000000 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e5
+mksize item0 before=42 saved=12 after=42
+mksize file1 before=76 saved=40 after=72
+mkinfo file1 mksys=2 dn=c.txt sys-hr=00000000 classid-hr=00000000 classid={00000303-0000-0000-C000-000000000046} hash-hr=00000000 hash=00001aa5 dirty=00000001 sizemax-hr=00000000 sizemax=72 dn-nobc-hr=80070057 save-hr=00000000 save=000006000000632e74787400ffffadde000000000000000000000000000000000000000000000000 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e5
+mksize item1 before=78 saved=21 after=78
+mksize file2 before=68 saved=50 after=78
+mkinfo file2 mksys=2 dn=C:\ sys-hr=00000000 classid-hr=00000000 classid={00000303-0000-0000-C000-000000000046} hash-hr=00000000 hash=00000285 dirty=00000001 sizemax-hr=00000000 sizemax=78 dn-nobc-hr=80070057 save-hr=00000000 save=000004000000433a5c00ffffadde00000000000000000000000000000000000000000c00000006000000030043003a005c00 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=00000000
+mksize item2 before=54 saved=15 after=54
+mksize file3 before=60 saved=36 after=60
+mkinfo file3 mksys=2 dn=x sys-hr=00000000 classid-hr=00000000 classid={00000303-0000-0000-C000-000000000046} hash-hr=00000000 hash=00000058 dirty=00000001 sizemax-hr=00000000 sizemax=60 dn-nobc-hr=80070057 save-hr=00000000 save=0000020000007800ffffadde000000000000000000000000000000000000000000000000 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e5
+mksize item3 before=42 saved=12 after=42
+mksize file4 before=128 saved=53 after=111
+mkinfo file4 mksys=2 dn=C:\a\b\c\d\e\f.txt sys-hr=00000000 classid-hr=00000000 classid={00000303-0000-0000-C000-000000000046} hash-hr=00000000 hash=37772e16 dirty=00000001 sizemax-hr=00000000 sizemax=111 dn-nobc-hr=80070057 save-hr=00000000 save=000013000000433a5c615c625c635c645c655c662e74787400ffffadde000000000000000000000000000000000000000000000000 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e5
+mksize item4 before=34 saved=10 after=34
+mksize file5 before=76 saved=40 after=72
+mkinfo file5 mksys=2 dn=..\x.txt sys-hr=00000000 classid-hr=00000000 classid={00000303-0000-0000-C000-000000000046} hash-hr=00000000 hash=00001b2b dirty=00000001 sizemax-hr=00000000 sizemax=72 dn-nobc-hr=80070057 save-hr=00000000 save=010006000000782e74787400ffffadde000000000000000000000000000000000000000000000000 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e5
+mksize item5 before=46 saved=17 after=46
+mkinfo item5 mksys=4 dn=! sys-hr=00000000 classid-hr=00000000 classid={00000304-0000-0000-C000-000000000046} hash-hr=00000000 hash=00000358 dirty=00000001 sizemax-hr=00000000 sizemax=46 dn-nobc-hr=80070057 save-hr=00000000 save=0200000021000700000061780001017800 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e8
+mksize file6 before=88 saved=65 after=103
+mkinfo file6 mksys=2 dn=C:\ sys-hr=00000000 classid-hr=00000000 classid={00000303-0000-0000-C000-000000000046} hash-hr=00000000 hash=00021239 dirty=00000001 sizemax-hr=00000000 sizemax=103 dn-nobc-hr=80070057 save-hr=00000000 save=000009000000433a5c612e74787400ffffadde00000000000000000000000000000000000000001600000010000000030043003a005c0001012e00740078007400 reduce-hr=000401e2 reduce=self inverse-hr=00000000 inverse=mksys=3 dn=\.. enum-hr=00000000 enum=null running-hr=00000001 time-hr=800401e5
+mksize item6 before=58 saved=16 after=58
+mksize composite before=222 saved=101 after=209
+mksize class before=20 saved=20 after=20
+mksize anti before=20 saved=4 after=20
+mksize item-class before=130 saved=72 after=130
+mksize item-file before=209 saved=101 after=209
+mkdn item-leftfile hr=00000000 dn=!Item1
+mkdn class-leftfile hr=00000000 dn=clsid:16241624-1624-1624-1624-162416241601:
+mkdn anti-leftfile hr=00000000 dn=\..
+r2 verbs round=0 hr=00000000 [0 Named 0 2]
+r2 verbs round=1 hr=00000000 [0 Named 0 2]
+r2 writefmt fmt-null-zero hr=00000000
+stg fmt-null-zero class={00000000-0000-0000-0000-000000000000} [\x01CompObj type=2 size=56 data=0100feff030a0000ffffffff00000000000000000000000000000000000000000000000000000000f439b271000000000000000000000000]
+r2 writefmt fmt-null-text hr=00000000
+stg fmt-null-text class={00000000-0000-0000-0000-000000000000} [\x01CompObj type=2 size=62 data=0100feff030a0000ffffffff00000000000000000000000000000000020000005400ffffffff0100000000000000f439b271000000000000000000000000]
+r2 writefmt fmt-p3-zero hr=00000000
+stg fmt-p3-zero class={16241624-1624-1624-1624-162416241603} [\x01CompObj type=2 size=56 data=0100feff030a0000ffffffff24162416241624161624162416241603000000000000000000000000f439b271000000000000000000000000]
+r2 writefmt fmt-p3-text hr=00000000
+stg fmt-p3-text class={16241624-1624-1624-1624-162416241603} [\x01CompObj type=2 size=62 data=0100feff030a0000ffffffff24162416241624161624162416241603020000005400ffffffff0100000000000000f439b271000000000000000000000000]
+r2 writefmt fmt-p2-zero hr=00000000
+stg fmt-p2-zero class={16241624-1624-1624-1624-162416241602} [\x01CompObj type=2 size=56 data=0100feff030a0000ffffffff24162416241624161624162416241602000000000000000000000000f439b271000000000000000000000000]
+r2 writefmt fmt-p2-text hr=00000000
+stg fmt-p2-text class={16241624-1624-1624-1624-162416241602} [\x01CompObj type=2 size=62 data=0100feff030a0000ffffffff24162416241624161624162416241602020000005400ffffffff0100000000000000f439b271000000000000000000000000]
+r2 writefmt fmt-px-zero hr=00000000
+stg fmt-px-zero class={16241624-1624-1624-1624-162416241699} [\x01CompObj type=2 size=56 data=0100feff030a0000ffffffff24162416241624161624162416241699000000000000000000000000f439b271000000000000000000000000]
+r2 writefmt fmt-px-text hr=00000000
+stg fmt-px-text class={16241624-1624-1624-1624-162416241699} [\x01CompObj type=2 size=62 data=0100feff030a0000ffffffff24162416241624161624162416241699020000005400ffffffff0100000000000000f439b271000000000000000000000000]
+stg fmt-wide class={16241624-1624-1624-1624-162416241601} [\x01CompObj type=2 size=84 data=0100feff030a0000ffffffff241624162416241616241624162416010700000061207769646500ffffffff010000001100000050726f6265313632342e4f626a65637400f439b271000000000000000000000000]
+r2 readfmt wide hr=00000000 user=a wide
+r2 querycreate persist hr=00000000 log=data:EnumFormatEtc(1);fmts:Next(20);data:QI(IPersistStorage)
+r2 querycreate persist-static hr=00000000 log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage)
+r2 createfromdata persist hr=00000000 out=obj42.ole log=data:EnumFormatEtc(1);fmts:Next(20);fmts:Next(20);data:QI(IPersistStorage);data:QueryGetData(Embedded Object,8,1,-1)=80040064;data:GetDataHere(Embed Source,8,8);data:QI(IPersistStorage);obj41:PS.GetClassID;obj41:PS.Save(stg,0);obj41:PS.SaveCompleted(null);factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj42.ole:QI(IOleObject);obj42.ole:QI(IOleObject);obj42:GetMiscStatus(1);obj42.ole:QI(IPersistStorage);obj42:PS.Load(stg);obj42:SetClientSite(site);obj42.ole:QI(IOleObject);obj42:GetUserClassID;obj42.ole:QI(IOleLink)
+stg r2-createfromdata-persist class={16241624-1624-1624-1624-162416241601} [Probe type=2 size=4 data=50363234]
+r2 createfromdata fill-0 render=0 hr=00000000 out=obj43.ole log=data:EnumFormatEtc(1);fmts:Next(20);data:QueryGetData(Embedded Object,8,1,-1)=80040064;data:GetDataHere(Embed Source,8,8);factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj43.ole:QI(IOleObject);obj43.ole:QI(IOleObject);obj43:GetMiscStatus(1);obj43.ole:QI(IPersistStorage);obj43:PS.Load(stg);obj43:SetClientSite(site);obj43.ole:QI(IOleObject);obj43:GetUserClassID;obj43.ole:QI(IOleLink)
+stg r2-createfromdata-fill class={16241624-1624-1624-1624-162416241601} [Probe type=2 size=4 data=50363234]
+r2 createfromdata fill-0 render=1 hr=00000000 out=obj44.ole log=data:EnumFormatEtc(1);fmts:Next(20);data:QueryGetData(Embedded Object,8,1,-1)=80040064;data:GetDataHere(Embed Source,8,8);factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj44.ole:QI(IOleObject);obj44.ole:QI(IOleObject);obj44:GetMiscStatus(1);obj44.ole:QI(IPersistStorage);obj44:PS.Load(stg);obj44:SetClientSite(site);obj44.ole:QI(IOleObject);obj44:GetUserClassID;obj44.ole:QI(IOleCache);obj44.ole:QI(IOleLink)
+stg r2-createfromdata-fill class={16241624-1624-1624-1624-162416241601} [Probe type=2 size=4 data=50363234]
+r2 createfromdata fill-1 render=0 hr=00000000 out=obj46.ole log=data:EnumFormatEtc(1);fmts:Next(20);data:QueryGetData(Embedded Object,8,1,-1)=0;data:GetDataHere(Embedded Object,8,8);factory1:QI(IClassFactory);factory1:CreateInstance(null,IDataObject);obj45.ole:QI(IDataObject);obj45.ole:QI(IPersistStorage);obj45:PS.Load(stg);factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj46.ole:QI(IOleObject);obj46.ole:QI(IOleObject);obj46:GetMiscStatus(1);obj46.ole:QI(IPersistStorage);obj46:PS.Load(stg);obj46:SetClientSite(site);obj46.ole:QI(IOleObject);obj46:GetUserClassID;obj46.ole:QI(IOleLink);obj45.ole:QI(IOleLink)
+stg r2-createfromdata-fill class={16241624-1624-1624-1624-162416241601} [Probe type=2 size=4 data=50363234]
+r2 createfromdata fill-1 render=1 hr=00000000 out=obj48.ole log=data:EnumFormatEtc(1);fmts:Next(20);data:QueryGetData(Embedded Object,8,1,-1)=0;data:GetDataHere(Embedded Object,8,8);factory1:QI(IClassFactory);factory1:CreateInstance(null,IDataObject);obj47.ole:QI(IDataObject);obj47.ole:QI(IPersistStorage);obj47:PS.Load(stg);factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj48.ole:QI(IOleObject);obj48.ole:QI(IOleObject);obj48:GetMiscStatus(1);obj48.ole:QI(IPersistStorage);obj48:PS.Load(stg);obj48:SetClientSite(site);obj48.ole:QI(IOleObject);obj48:GetUserClassID;obj48.ole:QI(IOleCache);obj48.ole:QI(IOleLink);obj47.ole:QI(IOleLink)
+stg r2-createfromdata-fill class={16241624-1624-1624-1624-162416241601} [Probe type=2 size=4 data=50363234]
+r2 olecreate cache-draw hr=00000000 out=obj49.ole log=factory3:QI(IClassFactory);factory3:CreateInstance(null,IOleObject);obj49.ole:QI(IOleObject);obj49.ole:QI(IOleObject);obj49:GetMiscStatus(1);obj49.ole:QI(IPersistStorage);obj49:PS.InitNew(stg);obj49:SetClientSite(site);obj49.ole:QI(IRunnableObject);obj49:Run(null);obj49.ole:QI(IOleCache);obj49:Cache(0,null,1,-1,0,2)
+r2 olecreate cache-format-text hr=00000000 out=obj50.ole log=factory3:QI(IClassFactory);factory3:CreateInstance(null,IOleObject);obj50.ole:QI(IOleObject);obj50.ole:QI(IOleObject);obj50:GetMiscStatus(1);obj50.ole:QI(IPersistStorage);obj50:PS.InitNew(stg);obj50:SetClientSite(site);obj50.ole:QI(IRunnableObject);obj50:Run(null);obj50.ole:QI(IOleCache);obj50:Cache(1,null,1,-1,1,2)
+r2 olecreate cache-format-mfpict hr=00000000 out=obj51.ole log=factory3:QI(IClassFactory);factory3:CreateInstance(null,IOleObject);obj51.ole:QI(IOleObject);obj51.ole:QI(IOleObject);obj51:GetMiscStatus(1);obj51.ole:QI(IPersistStorage);obj51:PS.InitNew(stg);obj51:SetClientSite(site);obj51.ole:QI(IRunnableObject);obj51:Run(null);obj51.ole:QI(IOleCache);obj51:Cache(3,null,1,-1,32,2)
+r2 olecreate cache-none hr=00000000 out=obj52.ole log=factory3:QI(IClassFactory);factory3:CreateInstance(null,IOleObject);obj52.ole:QI(IOleObject);obj52.ole:QI(IOleObject);obj52:GetMiscStatus(1);obj52.ole:QI(IPersistStorage);obj52:PS.InitNew(stg);obj52:SetClientSite(site)
+r2 olecreate nocache-format-mfpict hr=8004006a out=null log=factory1:QI(IClassFactory);factory1:CreateInstance(null,IOleObject);obj53.ole:QI(IOleObject);obj53.ole:QI(IOleObject);obj53:GetMiscStatus(1);obj53.ole:QI(IPersistStorage);obj53:PS.InitNew(stg);obj53:SetClientSite(site);obj53.ole:QI(IRunnableObject);obj53:Run(null);obj53.ole:QI(IOleCache);obj53.ole:QI(IDataObject);obj53:EnumFormatEtc(3);obj53.ole:QI(IOleObject);obj53:GetUserClassID;obj53.ole:QI(IOleObject);obj53:Close(1)
+r2 isrunning minimal hr=00000001 log=obj54.ole:QI(IRunnableObject)
+r2 oleload cache hr=00000000 out=obj55.ole log=factory3:QI(IClassFactory);factory3:CreateInstance(null,IOleObject);obj55.ole:QI(IOleObject);obj55.ole:QI(IOleObject);obj55:GetMiscStatus(1);obj55.ole:QI(IPersistStorage);obj55:PS.Load(stg);obj55:SetClientSite(site);obj55.ole:QI(IOleLink)
+r2 treatas getclassobject hr=00000000 out=factory3 log=factory3:QI(IClassFactory)
+mkbind r2-treatas-class IClassFactory hr=00000000 out=factory3 log=factory3:QI(IClassFactory);factory3:QI(IClassFactory)
