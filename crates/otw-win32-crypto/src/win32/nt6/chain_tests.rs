@@ -1221,12 +1221,12 @@ fn scan_finds_the_roots(wide: bool) {
     let mozilla: Vec<&Vec<u8>> = roots.certificates.iter().zip(&roots.usages).filter(|(_, u)| u.is_some()).map(|(c, _)| c).collect();
     // (Those OTW trusts for code signing too are for any use.)
     assert!(mozilla.len() > 80, "Mozilla's roots have their usages: {}", mozilla.len());
-    // But a root whose own signature OTW cannot check (ECDSA P-521, #1725)
-    // is no self-signed root to it: a partial chain. The ones signed with
-    // SHA-1 (DigiCert Global Root CA, AAA Certificate Services, ...) check.
+    // Each root's own signature checks: the ones signed with SHA-1
+    // (DigiCert Global Root CA, AAA Certificate Services, ...) and the one
+    // signed with ECDSA on P-521 (e-Szigno TLS Root CA 2023, #1725) too.
     let name = |c: &[u8]| crate::win32::trust::pkcs7::Certificate::parse(c).map(|c| crate::win32::trust::pkcs7::simple_display(c.subject)).unwrap_or_default();
     let left: Vec<String> = mozilla.iter().filter(|r| !taken.contains(r)).map(|r| name(r)).collect();
-    assert_eq!(left, ["e-Szigno TLS Root CA 2023"]);
+    assert_eq!(left, Vec::<String>::new());
     // Only the machine's registry ROOT holds roots (round r1685); the
     // CA stores and the others are empty, group policy's user ROOT is not
     // there.
