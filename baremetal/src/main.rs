@@ -33,6 +33,7 @@ mod cpu_acks;
 mod desktop;
 mod dhcp_hold;
 mod disk;
+mod disk_stats;
 mod display_mode;
 mod edid;
 mod hda;

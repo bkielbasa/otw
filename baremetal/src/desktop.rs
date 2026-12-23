@@ -648,6 +648,7 @@ fn facts(disks: &[String]) -> Vec<(String, String)> {
         (String::from("Disks"), if disks.is_empty() { String::from("none") } else { disks.join("\n") }),
         (String::from("Network"), crate::net::summary().unwrap_or_else(|| String::from("no network card this kernel drives"))),
         (String::from("Display"), display_summary()),
+        (String::from("Disk activity"), crate::disk_stats::describe(&crate::disk_stats::all())),
     ];
     rows.push((String::from("Kernel"), String::from("OTW's own, on bare metal (UEFI)")));
     rows.extend(crate::bridge::about().map(|line| (String::from("Test bridge"), line)));

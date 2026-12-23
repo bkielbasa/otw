@@ -66,4 +66,7 @@ pub fn report() {
     if !line.is_empty() {
         crate::log!("OTW kernel: [latency] {line}");
     }
+    // What the disk cost since the start (#1785).
+    let disk = crate::disk_stats::describe(&crate::disk_stats::all());
+    crate::log!("OTW kernel: [disk] {}", disk.replace('\n', "; "));
 }

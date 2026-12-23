@@ -397,7 +397,10 @@ impl System for Kernel {
         if let Some(entry) = self.files.lock().get(&key(&path)) {
             return entry.as_ref().map(|(_, data)| data.clone());
         }
-        self.drive.as_ref()?.read_file(&path).ok()
+        let started = crate::apic::now_us();
+        let data = self.drive.as_ref()?.read_file(&path).ok()?;
+        crate::disk_stats::FILE_READS.add(data.len() as u64, crate::apic::now_us() - started);
+        Some(data)
     }
 
     fn write_file(&self, path: &str, data: &[u8]) -> bool {
@@ -406,7 +409,10 @@ impl System for Kernel {
         }
         let Some(path) = on_drive(path) else { return false };
         if let Some(drive) = self.writable_drive() {
-            return drive.write_file(&path, data).map_or_else(|e| note_failure("writing", &path, e), |()| true);
+            let started = crate::apic::now_us();
+            let written = drive.write_file(&path, data).map_or_else(|e| note_failure("writing", &path, e), |()| true);
+            crate::disk_stats::FILE_WRITES.add(data.len() as u64, crate::apic::now_us() - started);
+            return written;
         }
         if path.is_empty() || self.info(&alloc::format!("{DRIVE_C}/{}", parent(&path))).is_none_or(|i| !i.directory) {
             return false;

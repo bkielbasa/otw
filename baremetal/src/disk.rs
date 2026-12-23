@@ -216,9 +216,11 @@ fn flush_soon(disk: &Arc<dyn Disk>) {
             let now = crate::apic::now_us();
             let due: Vec<Arc<dyn Disk>> = WRITTEN.lock().iter().filter(|(_, f)| f.due(now) && f.take()).map(|(d, _)| d.clone()).collect();
             for disk in due {
+                let started = crate::apic::now_us();
                 if let Err(error) = disk.flush() {
                     crate::log!("OTW kernel: disk {} cannot be flushed: {error}", disk.name());
                 }
+                crate::disk_stats::FLUSHES.add(0, crate::apic::now_us() - started);
             }
         });
     }
@@ -332,9 +334,11 @@ impl PartitionVolume {
         let start = index * BLOCK;
         let length = self.block_length(index);
         let mut data = vec![0u8; length];
+        let started = crate::apic::now_us();
         self.disk
             .read((self.offset + start) / sector, &mut data)
             .map_err(|_| fat32::Fat32Error::OutOfBounds(start, length))?;
+        crate::disk_stats::DISK_READS.add(length as u64, crate::apic::now_us() - started);
         let data = Arc::new(data);
         let mut cache = self.cache.lock();
         if cache.writes == writes {
@@ -397,7 +401,9 @@ impl fat32::Volume for PartitionVolume {
                 let mut cache = self.cache.lock();
                 cache.writes += 1;
             }
+            let started = crate::apic::now_us();
             self.disk.write(lba, &block[first..end]).map_err(fat32::Fat32Error::Io)?;
+            crate::disk_stats::DISK_WRITES.add((end - first) as u64, crate::apic::now_us() - started);
             {
                 let mut cache = self.cache.lock();
                 cache.writes += 1;
