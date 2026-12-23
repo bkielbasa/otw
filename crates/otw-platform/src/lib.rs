@@ -159,6 +159,7 @@ pub mod barrier;
 pub mod bluetooth;
 pub mod bound_tcp;
 pub mod filetime;
+pub mod int_float;
 pub mod lines;
 pub mod load;
 pub mod netcard;

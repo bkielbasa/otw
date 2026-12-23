@@ -389,6 +389,10 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     arch::load_idt();
     arch::load_page_attributes();
     arch::enable_vector_state(true);
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    if !arch::int_float::conversions_work() {
+        log!("OTW kernel: 128-bit integers convert to floating point wrongly in this build (#1698)");
+    }
     arch::protect_kernel(true);
     // The firmware's boot services memory is free now (the kernel has its
     // own stack, tables and page tables).

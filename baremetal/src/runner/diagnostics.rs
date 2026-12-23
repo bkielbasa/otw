@@ -102,8 +102,8 @@ pub fn report() {
 }
 
 /// What task `id` (a lock's holder) is doing, for the status report
-/// (#472).
-fn describe_task(id: u64) -> String {
+/// (#472) and the line saying a program stopped responding (#1698).
+pub fn describe_task(id: u64) -> String {
     let Some(d) = crate::sched::describe(id) else {
         return alloc::format!("OTW kernel: [threads]   task {id} is not running, ready or asleep (ended or given up)");
     };

@@ -117,3 +117,19 @@ fn the_heaps_entry_points_are_never_inlined() {
         assert!(before.ends_with("#[inline(never)]"), "{name} is not #[inline(never)]");
     }
 }
+
+#[test]
+fn the_kernel_defines_the_128_bit_float_conversions_for_its_own_target() {
+    // compiler_builtins' UEFI forms of these take the number in RCX and RDX;
+    // this target's code passes its address in RCX (#1698): the kernel's
+    // own definitions, only where SSE is on, take their place.
+    const SHIM: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../baremetal/src/arch/x86_64/int_float.rs"));
+    for (name, from, to) in [("__floattidf", "i128", "f64"), ("__floatuntidf", "u128", "f64"), ("__floattisf", "i128", "f32"), ("__floatuntisf", "u128", "f32")] {
+        let at = SHIM.find(&format!("pub extern \"C\" fn {name}(")).unwrap_or_else(|| panic!("{name}"));
+        assert!(SHIM[..at].trim_end().ends_with("#[no_mangle]"), "{name} keeps its name");
+        let signature = &SHIM[at..at + SHIM[at..].find('{').unwrap()];
+        assert!(signature.contains(&format!(": {from})")) && signature.contains(&format!("-> {to}")), "{signature}");
+    }
+    assert!(ARCH.contains("#[cfg(target_feature = \"sse2\")]\npub mod int_float;"), "only for the SSE target");
+    assert!(field("os") == Some("uefi") && field("features").is_some_and(|f| f.split(',').any(|f| f == "+sse2")), "the target the shims are for");
+}

@@ -219,6 +219,10 @@ fn note_look(r: &Running, got: bool) {
         }
         Turn::Unanswered => {
             log!("OTW kernel: {} (process {:#x}) has kept its lock from the desktop for 5 s: not responding (its lock is {})", r.name, r.pid, r.lock.holder_said());
+            // Which call of which thread keeps it (#1698).
+            if let Some(holder) = r.lock.holder() {
+                log!("{}", crate::runner::describe_task(holder.as_u64()));
+            }
             if let Some(beat) = otw_vm::win32::procs::heartbeat_of(r.pid) {
                 beat.set_unanswered(true);
             }

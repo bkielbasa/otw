@@ -8,6 +8,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use crate::log;
 
 mod switch;
+// The kernel's own target (SSE on) only: #1698.
+#[cfg(target_feature = "sse2")]
+pub mod int_float;
 #[allow(unused_imports)]
 pub use switch::{otw_switch, otw_task_entry, init_task_stack};
 
