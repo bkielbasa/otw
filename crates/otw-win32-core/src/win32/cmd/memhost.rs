@@ -4,7 +4,13 @@
 //!
 //! Reading an empty pipe whose writing end is still open would block
 //! forever on a real system; here it panics, so a test catches the
-//! interpreter doing things in the wrong order.
+//! interpreter doing things in the wrong order. A pipe holds 4096 bytes,
+//! as CreatePipe(0)'s on Windows, and the same goes for writes ([`procs`]):
+//! the interpreter itself writing more than that into a pipe panics (no
+//! reader can run meanwhile), and a started program that did is "still
+//! blocked" until enough is read, so waiting for it before that panics.
+//! `cmd.exe` is an interpreter of its own over this host ([`CMD_EXE`],
+//! with `ComSpec` pointing at it), as Windows' cmd starts for a pipe.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -16,6 +22,9 @@ use std::rc::Rc;
 
 use super::host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenInfo, OpenMode, Process, StartInfo, Stamp, Volume};
 use super::path;
+
+mod procs;
+pub use procs::{CMD_EXE, PIPE_SIZE};
 
 /// A file or a directory.
 #[derive(Clone, Debug)]
@@ -103,6 +112,10 @@ enum Stream {
 struct Pipe {
     data: VecDeque<u8>,
     writers: usize,
+    readers: usize,
+    /// How deep among the running programs the one that made it is (0:
+    /// the interpreter itself): its reader, procs.rs.
+    owner: usize,
 }
 
 pub struct MemoryHost {
@@ -151,6 +164,11 @@ pub struct MemoryHost {
     pipes: BTreeMap<u64, Pipe>,
     exits: BTreeMap<u64, u32>,
     next: u64,
+    /// The programs running now (one started by another inside it),
+    /// innermost last: their streams, environment and directory.
+    procs: Vec<procs::ProcView>,
+    /// The pipes each ended program wrote more into than they hold.
+    overfilled: BTreeMap<u64, Vec<u64>>,
 }
 
 /// The 8.3 name NTFS would give a name that is not one itself:
@@ -216,12 +234,15 @@ impl MemoryHost {
             pipes: BTreeMap::new(),
             exits: BTreeMap::new(),
             next: 10,
+            procs: Vec::new(),
+            overfilled: BTreeMap::new(),
         };
         host.streams.insert(1, Stream::ConsoleIn);
         host.streams.insert(2, Stream::ConsoleOut);
         host.streams.insert(3, Stream::ConsoleErr);
         host.mkdir("C:\\");
         host.mkdir("C:\\Windows\\System32");
+        host.install_cmd(procs::CMD_EXE);
         host
     }
 
@@ -348,15 +369,24 @@ impl MemoryHost {
 
 impl Host for MemoryHost {
     fn environment(&mut self) -> Vec<(String, String)> {
-        self.env.clone()
+        match self.procs.last() {
+            Some(proc) => proc.environment.clone(),
+            None => self.env.clone(),
+        }
     }
 
     fn current_directory(&mut self) -> String {
-        self.cwd.clone()
+        match self.procs.last() {
+            Some(proc) => proc.directory.clone(),
+            None => self.cwd.clone(),
+        }
     }
 
     fn current_directory_changed(&mut self, path: &str) {
-        self.reported_cwd = Some(path.to_string());
+        match self.procs.last_mut() {
+            Some(proc) => proc.directory = path.to_string(),
+            None => self.reported_cwd = Some(path.to_string()),
+        }
     }
 
     fn now(&mut self) -> Stamp {
@@ -594,7 +624,10 @@ impl Host for MemoryHost {
     }
 
     fn std_handles(&mut self) -> [Handle; 3] {
-        [Handle(1), Handle(2), Handle(3)]
+        match self.procs.last() {
+            Some(proc) => proc.handles,
+            None => [Handle(1), Handle(2), Handle(3)],
+        }
     }
 
     fn open(&mut self, full: &str, mode: OpenMode) -> Result<Handle, Error> {
@@ -632,7 +665,8 @@ impl Host for MemoryHost {
     fn pipe(&mut self) -> Result<(Handle, Handle), Error> {
         self.next += 1;
         let id = self.next;
-        self.pipes.insert(id, Pipe { data: VecDeque::new(), writers: 1 });
+        let owner = self.procs.len();
+        self.pipes.insert(id, Pipe { data: VecDeque::new(), writers: 1, readers: 1, owner });
         let reader = self.add_stream(Stream::PipeRead(id));
         let writer = self.add_stream(Stream::PipeWrite(id));
         Ok((reader, writer))
@@ -693,11 +727,7 @@ impl Host for MemoryHost {
                 node.data.extend_from_slice(bytes);
                 Ok(())
             }
-            Some(Stream::PipeWrite(id)) => {
-                let pipe = self.pipes.get_mut(&id).ok_or(Error::AccessDenied)?;
-                pipe.data.extend(bytes);
-                Ok(())
-            }
+            Some(Stream::PipeWrite(id)) => self.pipe_write(id, bytes),
             _ => Err(Error::AccessDenied),
         }
     }
@@ -706,10 +736,18 @@ impl Host for MemoryHost {
         if handle.0 <= 3 {
             return;
         }
-        if let Some(Stream::PipeWrite(id)) = self.streams.remove(&handle.0) {
-            if let Some(pipe) = self.pipes.get_mut(&id) {
-                pipe.writers = pipe.writers.saturating_sub(1);
+        match self.streams.remove(&handle.0) {
+            Some(Stream::PipeWrite(id)) => {
+                if let Some(pipe) = self.pipes.get_mut(&id) {
+                    pipe.writers = pipe.writers.saturating_sub(1);
+                }
             }
+            Some(Stream::PipeRead(id)) => {
+                if let Some(pipe) = self.pipes.get_mut(&id) {
+                    pipe.readers = pipe.readers.saturating_sub(1);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -739,13 +777,13 @@ impl Host for MemoryHost {
             (info.stdin, info.stdout, info.stderr)
         };
         // The program holds its own copies of pipe writing ends while it
-        // runs.
+        // runs, and of a pipe's reading end it reads.
         let held = self.pipe_writers(&[stdout, stderr]);
-        for id in &held {
-            if let Some(pipe) = self.pipes.get_mut(id) {
-                pipe.writers += 1;
-            }
-        }
+        let reading = self.pipe_reader(stdin);
+        self.hold(&held, reading, 1);
+        self.next += 1;
+        let id = self.next;
+        self.procs.push(procs::ProcView::new([stdin, stdout, stderr], info));
         let code = {
             let mut run = ProgramRun {
                 host: self,
@@ -758,14 +796,12 @@ impl Host for MemoryHost {
             };
             program(&mut run)
         };
-        for id in &held {
-            if let Some(pipe) = self.pipes.get_mut(id) {
-                pipe.writers -= 1;
-            }
+        self.hold(&held, reading, -1);
+        if let Some(proc) = self.procs.pop() {
+            self.overfilled.insert(id, proc.overfilled);
         }
-        self.next += 1;
-        self.exits.insert(self.next, code);
-        Ok(Process(self.next))
+        self.exits.insert(id, code);
+        Ok(Process(id))
     }
 
     fn shell_open(&mut self, info: &OpenInfo) -> Result<Option<Process>, Error> {
@@ -793,7 +829,12 @@ impl Host for MemoryHost {
     }
 
     fn wait(&mut self, process: Process) -> u32 {
+        self.check_not_blocked(process.0);
         self.exits.remove(&process.0).unwrap_or(0)
+    }
+
+    fn release(&mut self, process: Process) {
+        self.overfilled.remove(&process.0);
     }
 
     fn clear_screen(&mut self, _handle: Handle) {

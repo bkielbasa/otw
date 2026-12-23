@@ -1,0 +1,249 @@
+//! Pipes and `for /f` with sides in a cmd of their own, over pipes that
+//! hold 4096 bytes as Windows' (memhost/procs.rs), as measured by
+//! pipe1621.cmd (runs 51313589585, 51314087500; the kept answers are
+//! testdata/pipe1621-windows.txt, replayed here line by line).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::super::host::{Handle, Host, StartInfo};
+use super::super::memhost::{MemoryHost, CMD_EXE};
+use super::super::parse;
+use super::super::Cmd;
+use super::{unparse, NONEXISTENT_PIPE};
+
+const WINDOWS: &str = include_str!("../testdata/pipe1621-windows.txt");
+
+/// The lines of a section of the kept Windows output.
+fn windows(section: &str) -> Vec<&'static str> {
+    let start = WINDOWS.find(&format!("== {section}\n")).unwrap_or_else(|| panic!("no section {section}"));
+    let body = &WINDOWS[start + section.len() + 4..];
+    let end = body.find("\n== ").map_or(body.len(), |end| end + 1);
+    body[..end].lines().collect()
+}
+
+/// Run a batch file with these lines: what it printed, as lines.
+fn batch(host: &mut MemoryHost, lines: &str) -> Vec<String> {
+    host.file("C:\\work\\t.bat", &format!("@echo off\r\n{}", lines.replace('\n', "\r\n")));
+    host.cwd = "C:\\work".into();
+    host.clear_output();
+    Cmd::new(host).main("/c C:\\work\\t.bat");
+    host.screen().lines().map(str::to_string).collect()
+}
+
+fn batch_lines(lines: &str) -> Vec<String> {
+    batch(&mut MemoryHost::new(), lines)
+}
+
+/// The command line the cmd of a side was started with (the first one
+/// started with that program).
+fn child_lines(host: &MemoryHost) -> Vec<String> {
+    host.started.iter().filter(|s| s.program == CMD_EXE).map(|s| s.command_line.clone()).collect()
+}
+
+fn unparsed(line: &str) -> String {
+    let node = parse::parse(line).unwrap();
+    let parse::Node::Pipe(left, _) = node else { panic!("{line} is no pipe") };
+    unparse(&left, &mut |text| text.to_string())
+}
+
+#[test]
+fn a_side_is_written_out_as_windows_gives_it_to_its_cmd() {
+    // cmdline-* sections: the child's /c text after `/c"`.
+    assert_eq!(unparsed("echo %cmdcmdline% | findstr ."), "echo %cmdcmdline% ");
+    assert_eq!(unparsed("echo %cmdcmdline% 2>nul | findstr ."), "echo %cmdcmdline%  2>nul");
+    assert_eq!(unparsed("(echo %cmdcmdline%) | findstr ."), "( echo %cmdcmdline% )");
+    assert_eq!(unparsed("(echo one & echo %cmdcmdline%) | findstr ."), "( echo one & echo %cmdcmdline% )");
+    assert_eq!(unparsed("(ver >nul && echo %cmdcmdline% || echo no) | findstr ."), "( ver  1>nul && echo %cmdcmdline% || echo no )");
+    assert_eq!(unparsed("echo %cmdcmdline% <nul >>app1621.txt 2>&1 | findstr ."), "echo %cmdcmdline%  0<nul 1>>app1621.txt 2>&1");
+    assert_eq!(unparsed("(echo %cmdcmdline%) <nul 2>nul | findstr ."), "0<nul 2>nul ( echo %cmdcmdline% )");
+    assert_eq!(unparsed("(echo %cmdcmdline%)>>app1621b.txt | findstr ."), "1>>app1621b.txt ( echo %cmdcmdline% )");
+    // The carets are the parent's: the child gets `echo a&b`.
+    assert_eq!(unparsed("echo a^&b | findstr ."), "echo a&b ");
+}
+
+#[test]
+fn each_side_but_a_program_runs_in_comspec_with_s_d_c() {
+    let mut host = MemoryHost::new();
+    host.program("C:\\Windows\\System32\\prog.exe", |run| {
+        let text = run.read_stdin();
+        run.print(&text);
+        0
+    });
+    let printed = batch(
+        &mut host,
+        "echo %%cmdcmdline%% | prog\nfor %%i in (a) do @echo %%i %%cmdcmdline%% | prog\n(ver >nul && echo %%cmdcmdline%% || echo no) | prog\nset V1621=val\nsetlocal enabledelayedexpansion\necho !V1621! | prog\n(echo !V1621!) | prog",
+    );
+    // Windows' children printed their command line (and the space after
+    // it in the echo); the `a ` is the for variable's.
+    let lines = child_lines(&host);
+    let windows_line = |section: &str| windows(section)[0].trim_start_matches("a ").replace("C:\\Windows\\system32\\cmd.exe", CMD_EXE);
+    assert_eq!(format!("{} ", lines[0]), windows_line("cmdline-simple"));
+    assert_eq!(format!("{} ", lines[1]).replace(" a %", " %"), windows_line("cmdline-for").replace(" a %", " %"));
+    assert!(lines[1].contains("/c\" echo a %cmdcmdline% \""), "{}", lines[1]);
+    assert_eq!(format!("{} ", lines[2]), windows_line("cmdline-cond"));
+    // A single command's !var! is the parent's, a block's stays for the
+    // child, which has no delayed expansion.
+    assert_eq!(lines[3], format!("{CMD_EXE}  /S /D /c\" echo val \""));
+    assert_eq!(lines[4], format!("{CMD_EXE}  /S /D /c\" ( echo !V1621! )\""));
+    assert_eq!(printed[printed.len() - 2..], windows("delayed")[..2]);
+    assert!(host.started.iter().filter(|s| s.program.ends_with("prog.exe")).all(|s| s.command_line == "prog"), "a program runs as it is");
+}
+
+#[test]
+fn a_builtin_writes_100000_bytes_into_a_pipe_its_reader_reads_meanwhile() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\work\\big.txt", &"123456789\r\n".repeat(10_000));
+    let printed = batch(
+        &mut host,
+        "(for /l %%i in (1,1,10000) do @echo 123456789) | find /c \"1\"\ntype big.txt | find /c \"9\"\n(type big.txt & echo 123456789) | find /c \"5\"",
+    );
+    assert_eq!(printed, ["10000", "10000", "10001"]);
+    assert_eq!(windows("big")[0], "20000");
+}
+
+#[test]
+fn the_same_builtin_here_would_wait_for_good_as_before() {
+    // Without a cmd.exe to start, the side runs in this interpreter and
+    // writes everything before its reader starts: on a pipe of Windows'
+    // size that never ends, which the memory host's pipe says.
+    let mut host = MemoryHost::new();
+    host.remove_cmd();
+    host.file("C:\\work\\big.txt", &"x".repeat(5000));
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| batch(&mut host, "type big.txt | find /c \"x\"")));
+    assert!(ran.is_err());
+}
+
+#[test]
+fn a_three_stage_pipeline() {
+    let printed = batch_lines("(for /l %%i in (1,1,3000) do @echo line %%i) | find \"1\" | find /c \"line\"");
+    // 1, 10-19, 21, ..., the numbers up to 3000 with a 1 in them.
+    let ones = (1..=3000).filter(|n| n.to_string().contains('1')).count();
+    assert_eq!(printed, [ones.to_string()]);
+    assert_eq!(windows("cmdline-three")[0], "C:\\Windows\\system32\\cmd.exe  /S /D /c\" echo %cmdcmdline% \" ");
+}
+
+#[test]
+fn for_f_reads_a_builtins_output_while_its_cmd_runs() {
+    let mut host = MemoryHost::new();
+    for i in 0..1500 {
+        host.file(&format!("C:\\work\\files\\file{i:04}.txt"), "");
+    }
+    let printed = batch(
+        &mut host,
+        "set n=0\nfor /f %%a in ('dir /b files') do @set /a n+=1 >nul\necho %n%\nfor /f %%a in ('for /l %%i in ^(1^,1^,10000^) do @echo %%i') do @set last=%%a\necho last %last%",
+    );
+    assert_eq!(printed, ["1500", "last 10000"]);
+    assert_eq!(windows("big")[1], "last 20000");
+    let lines = child_lines(&host);
+    assert_eq!(lines[0], format!("{CMD_EXE} /c dir /b files"));
+}
+
+#[test]
+fn for_f_runs_a_program_in_comspec_too_and_keeps_errorlevel() {
+    let mut host = MemoryHost::new();
+    let printed = batch(
+        &mut host,
+        "for /f \"delims=\" %%a in ('echo %%cmdcmdline%%') do echo [%%a]\ncmd /c exit 9\nfor /f %%a in ('cmd /c exit 5') do echo never\necho p %errorlevel%\ncmd /c exit 9\nfor /f %%a in ('echo z ^& cmd /c exit 5') do echo [%%a]\necho q %errorlevel%",
+    );
+    let windows_line = windows("cmdline-forf")[0].trim_start_matches('[').trim_end_matches(']').replace("C:\\Windows\\system32\\cmd.exe", CMD_EXE);
+    assert_eq!(child_lines(&host)[0], windows_line);
+    assert!(printed[0].starts_with('[') && printed[0].ends_with("/c echo %cmdcmdline%]"), "{}", printed[0]);
+    let errorlevel: Vec<&str> = windows("errorlevel").into_iter().filter(|l| l.starts_with("p ") || l.starts_with("q ") || *l == "[z]").collect();
+    assert_eq!(printed[1..], errorlevel[..]);
+}
+
+#[test]
+fn what_a_side_sets_does_not_stay() {
+    let printed = batch_lines(
+        "set X1621=before\nset X1621=left| findstr .\necho [%X1621%]\n(set X1621=block& echo in-block) | findstr .\necho [%X1621%]\nset R1621=before\necho right| set /p R1621=\necho [%R1621%]\necho x | set R1621=rset\necho [%R1621%]\nset F1621=before\nfor /f %%a in ('set F1621^=forf ^& echo y') do echo [%%a]\necho [%F1621%]",
+    );
+    let expected: Vec<&str> = [windows("set-left"), windows("set-right"), windows("set-forf")].concat();
+    assert_eq!(printed, expected);
+}
+
+#[test]
+fn cd_exit_and_labels_on_a_side_stay_there() {
+    let printed = batch_lines("(echo e1 & exit 3 & echo e2) | findstr .\necho still here %errorlevel%\ncall :sub1621 | findstr .\necho after-call %errorlevel%\ngoto :eof\n:sub1621\necho in sub");
+    let expected: Vec<&str> = [windows("exit-left"), windows("label-left")].concat();
+    assert_eq!(printed, expected);
+}
+
+#[test]
+fn errorlevel_after_a_pipeline_is_the_right_sides_exit_code() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\work\\x", "");
+    let printed = batch(
+        &mut host,
+        "cmd /c exit 7 | cmd /c exit 0\necho a %errorlevel%\ncmd /c exit 0 | cmd /c exit 6\necho b %errorlevel%\ncmd /c exit 9\necho x | echo y\necho d %errorlevel%\ncmd /c exit 9\necho x | ver >nul\necho e %errorlevel%\ncmd /c exit 9\necho x | (cmd /c exit 4)\necho f %errorlevel%\ncmd /c exit 9\necho x | dir nonexist1621 2>nul\necho h %errorlevel%\ncmd /c exit 9\necho x | set /a 5+0 >nul\necho k %errorlevel%\ncmd /c exit 9\necho x | (exit /b 5)\necho l %errorlevel%\ncmd /c exit 9\necho x | exit 6\necho m %errorlevel%\ncmd /c exit 9\necho x | set R1621=z\necho n %errorlevel%\ncmd /c exit 9\necho x | findstr nomatch\necho o %errorlevel%",
+    );
+    // dir's header lines of h are left out here (this host's volume).
+    let keep = |l: &&str| ["a ", "b ", "d ", "e ", "f ", "h ", "k ", "l ", "m ", "n ", "o "].iter().any(|p| l.starts_with(p)) || *l == "y";
+    let expected: Vec<&str> = windows("errorlevel").into_iter().filter(keep).collect();
+    let printed: Vec<&str> = printed.iter().map(String::as_str).filter(keep).collect();
+    assert_eq!(printed, expected);
+}
+
+/// Start this host's cmd.exe with `line`, its output into a pipe whose
+/// reader is already gone: its exit code.
+fn into_a_pipe_nobody_reads(host: &mut MemoryHost, line: &str) -> u32 {
+    let (reader, writer) = host.pipe().unwrap();
+    host.close(reader);
+    let environment = host.env.clone();
+    let info = StartInfo {
+        program: CMD_EXE,
+        command_line: line,
+        directory: "C:\\work",
+        environment: &environment,
+        stdin: Handle(1),
+        stdout: writer,
+        stderr: Handle(3),
+        new_console: false,
+        title: None,
+    };
+    let process = host.start(&info).unwrap();
+    host.close(writer);
+    host.wait(process)
+}
+
+#[test]
+fn a_writer_whose_reader_is_gone_says_so_and_ends() {
+    let mut host = MemoryHost::new();
+    host.mkdir("C:\\work");
+    for i in 0..300 {
+        host.file(&format!("C:\\work\\f{i}.txt"), "");
+    }
+    host.file("C:\\work\\big1621.txt", &"line\r\n".repeat(2000));
+    // echo: the message for each write, and the loop goes on to its end.
+    let code = into_a_pipe_nobody_reads(&mut host, "cmd /c for /l %i in (1,1,3000) do @(echo line %i& echo %i>last1621.txt)");
+    assert_eq!(code, 0);
+    assert_eq!(host.read_file("C:\\work\\last1621.txt").as_deref(), Some("3000\r\n"));
+    assert_eq!(host.err(), format!("{NONEXISTENT_PIPE}\r\n").repeat(3000));
+    assert_eq!(windows("reader-gone")[1].trim_end(), "3000");
+    assert_eq!(windows("reader-gone")[3], format!("[1:{NONEXISTENT_PIPE}]"));
+    // type: once, and the line goes on.
+    host.clear_output();
+    into_a_pipe_nobody_reads(&mut host, "cmd /c type big1621.txt & echo after-type>t1621.txt");
+    assert_eq!(host.err(), format!("{NONEXISTENT_PIPE}\r\n"));
+    assert_eq!(host.read_file("C:\\work\\t1621.txt").as_deref(), Some("after-type\r\n"));
+    assert_eq!(windows("reader-gone-type-then"), ["after-type  ", NONEXISTENT_PIPE]);
+    // dir: silently, and the rest of the line does not run.
+    host.clear_output();
+    into_a_pipe_nobody_reads(&mut host, "cmd /c dir /s & echo after-dir>d1621.txt");
+    into_a_pipe_nobody_reads(&mut host, "cmd /c dir || echo dir-failed>d1621b.txt");
+    assert_eq!(host.err(), "");
+    assert!(!host.exists("C:\\work\\d1621.txt") && !host.exists("C:\\work\\d1621b.txt"));
+    assert_eq!(windows("reader-gone-dir-or"), ["The system cannot find the file specified."]);
+    // set: the message for each variable's line.
+    host.clear_output();
+    into_a_pipe_nobody_reads(&mut host, "cmd /c set & echo after-set>s1621.txt");
+    let lines = host.err().lines().count();
+    assert!(lines > 3 && host.err().lines().all(|l| l == NONEXISTENT_PIPE), "{}", host.err());
+    assert_eq!(host.read_file("C:\\work\\s1621.txt").as_deref(), Some("after-set\r\n"));
+    // A failed echo still counts as done for ||.
+    host.clear_output();
+    into_a_pipe_nobody_reads(&mut host, "cmd /c echo b|| echo or>o1621.txt");
+    assert!(!host.exists("C:\\work\\o1621.txt"));
+}

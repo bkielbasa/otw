@@ -291,6 +291,9 @@ impl Cmd<'_> {
         let mut header_shown = false;
         let mut code = 0;
         for target in &targets {
+            if self.pipe_gone {
+                break;
+            }
             let full = self.full_path(target);
             let (dir, pattern) = if self.is_dir(&full) {
                 (full.clone(), "*".to_string())
@@ -314,7 +317,7 @@ impl Cmd<'_> {
             let mut dirs = vec![dir.clone()];
             let (mut files, mut subdirs, mut bytes, mut listed) = (0, 0, 0, 0);
             let mut i = 0;
-            while i < dirs.len() {
+            while i < dirs.len() && !self.pipe_gone {
                 let current = dirs[i].clone();
                 i += 1;
                 if recurse {
@@ -350,6 +353,9 @@ impl Cmd<'_> {
                 }
                 self.dir_out(io, &text, &mut pager);
             }
+            if self.pipe_gone {
+                break;
+            }
             if listed == 0 {
                 self.errln(io, "File Not Found");
                 code = 1;
@@ -372,7 +378,7 @@ impl Cmd<'_> {
     /// `/p` asked for it (the keys come from the console).
     fn dir_out(&mut self, io: Io, text: &str, pager: &mut Pager) {
         let Some(page) = pager.page else {
-            self.out(io, text);
+            self.dir_write(io, text);
             return;
         };
         for line in text.split_inclusive("\r\n") {
@@ -506,7 +512,9 @@ impl Cmd<'_> {
                             let name = format!("\r\n{}\r\n\r\n\r\n", path::file_name(&file));
                             self.errln_raw(io, &name);
                         }
-                        let _ = self.host.write(io.stdout, &data);
+                        if let Err(error) = self.host.write(io.stdout, &data) {
+                            self.output_failed(io, &error);
+                        }
                     }
                     Err(error) => {
                         self.errln(io, error.message());

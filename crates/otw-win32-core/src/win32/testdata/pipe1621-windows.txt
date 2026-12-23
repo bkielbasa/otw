@@ -1,0 +1,210 @@
+== cmdline-simple
+C:\Windows\system32\cmd.exe  /S /D /c" echo %cmdcmdline% " 
+== cmdline-redirect
+C:\Windows\system32\cmd.exe  /S /D /c" echo %cmdcmdline%  2>nul"  
+== cmdline-block
+C:\Windows\system32\cmd.exe  /S /D /c" ( echo %cmdcmdline% )" 
+== cmdline-block-seq
+one 
+C:\Windows\system32\cmd.exe  /S /D /c" ( echo one & echo %cmdcmdline% )" 
+== cmdline-cond
+C:\Windows\system32\cmd.exe  /S /D /c" ( ver  1>nul && echo %cmdcmdline% || echo no )" 
+== cmdline-if
+%cmdcmdline%
+== cmdline-for
+a C:\Windows\system32\cmd.exe  /S /D /c" echo a %cmdcmdline% " 
+== cmdline-for-body-pipe
+a C:\Windows\system32\cmd.exe  /S /D /c" echo a %cmdcmdline% " 
+b C:\Windows\system32\cmd.exe  /S /D /c" echo b %cmdcmdline% " 
+== cmdline-right
+C:\Windows\system32\cmd.exe  /S /D /c" ( set /p R= & echo %cmdcmdline% )" 
+== cmdline-forf
+[C:\Windows\system32\cmd.exe /c echo %cmdcmdline%]
+== cmdline-forf-ext
+[FINDSTR: Cannot open nonexist1621]
+[C:\Windows\system32\cmd.exe /c findstr /n "^" nonexist1621  ]
+[%cmdcmdline%]
+== cmdline-three
+C:\Windows\system32\cmd.exe  /S /D /c" echo %cmdcmdline% " 
+== cmdline-three-mid
+x 
+C:\Windows\system32\cmd.exe  /S /D /c" ( findstr . & echo %cmdcmdline% )" 
+== carets
+'b' is not recognized as an internal or external command,
+operable program or batch file.
+a
+a&b 
+"a&b" 
+'d' is not recognized as an internal or external command,
+operable program or batch file.
+c
+'f' is not recognized as an internal or external command,
+operable program or batch file.
+== percent-twice
+pct [%NOPE1621%] 
+[pct [%NOPE1621%]]
+== set-left
+[before]
+in-block 
+[before]
+== set-right
+[before]
+[before]
+== set-forf
+[y]
+[before]
+== cd-left
+D:\run\work1621
+D:\run\work1621\sub1621
+D:\run\work1621
+== errorlevel
+a 0
+b 6
+The process tried to write to a nonexistent pipe.
+c 0
+y
+d 0
+e 0
+f 4
+ Volume in drive D is (the runner's)
+ Volume Serial Number is (the runner's)
+ Directory of D:\run\work1621
+g 0
+ Volume in drive D is (the runner's)
+ Volume Serial Number is (the runner's)
+
+ Directory of D:\run\work1621
+
+h 1
+i or-ran 1
+j and-ran 4
+k 0
+l 5
+m 6
+n 0
+o 1
+p 9
+[z]
+q 9
+[Volume]
+[Volume]
+[Directory]
+r 9
+== exit-left
+e1 
+still here 0
+== label-left
+Invalid attempt to call batch label outside of batch script.
+after-call 1
+== delayed
+val 
+!V1621! 
+!V1621! 1 
+[val]
+!V1621! 
+!V1621! 
+== big
+20000
+last 20000
+== reader-gone
+exit 0
+3000  
+2997
+[1:The process tried to write to a nonexistent pipe.]
+[2:The process tried to write to a nonexistent pipe.]
+[3:The process tried to write to a nonexistent pipe.]
+== reader-gone-echo
+exit 0
+second-done  
+The process tried to write to a nonexistent pipe.
+== reader-gone-type
+exit 0
+The process tried to write to a nonexistent pipe.
+== reader-gone-dir
+The system cannot find the file specified.
+== cmdline-redirs
+C:\Windows\system32\cmd.exe  /S /D /c" echo %cmdcmdline%  0<nul 1>>app1621.txt 2>&1"  
+C:\Windows\system32\cmd.exe  /S /D /c" 0<nul 2>nul ( echo %cmdcmdline% )" 
+C:\Windows\system32\cmd.exe  /S /D /c" 1>>app1621b.txt ( echo %cmdcmdline% )" 
+== if-else-pipe
+then
+1:else 
+== delayed-for-simple
+val 1 
+== reader-gone-type-then
+after-type  
+The process tried to write to a nonexistent pipe.
+== reader-gone-dir-or
+The system cannot find the file specified.
+== reader-gone-dir-lines
+The system cannot find the file specified.
+== reader-gone-dir-plain
+The system cannot find the file specified.
+== reader-gone-set
+after-set  
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+The process tried to write to a nonexistent pipe.
+== reader-gone-errorlevel
+el=0  
+The system cannot find the file specified.
+tor=0  
+== end
+exit=0

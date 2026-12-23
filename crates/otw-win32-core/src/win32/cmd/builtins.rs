@@ -73,7 +73,13 @@ impl Cmd<'_> {
             "start" => self.start(args, io),
             "date" => self.date_time(args, io, true),
             "time" => self.date_time(args, io, false),
-            "dir" => self.dir(args, io),
+            "dir" => {
+                let code = self.dir(args, io);
+                if core::mem::take(&mut self.pipe_gone) {
+                    return Err(Flow::Terminate);
+                }
+                code
+            }
             "type" => self.type_files(args, io),
             "copy" => self.copy(args, io),
             "del" | "erase" => self.del(args, io),
@@ -159,7 +165,11 @@ impl Cmd<'_> {
         }
         if text.trim().is_empty() {
             let lines: Vec<String> = self.env.iter().map(|(n, v)| format!("{n}={v}\r\n")).collect();
-            self.out(io, &lines.concat());
+            // A write per variable, as Windows (one message each when the
+            // pipe's reader is gone, #1621).
+            for line in &lines {
+                self.out(io, line);
+            }
             return 0;
         }
         let body = unquote_assignment(text);
@@ -171,7 +181,10 @@ impl Cmd<'_> {
                     self.errln(io, &format!("Environment variable {prefix} not defined"));
                     return 1;
                 }
-                self.out(io, &lines.concat());
+                // A write per variable, as above.
+                for line in &lines {
+                    self.out(io, line);
+                }
                 0
             }
             Some(0) => {

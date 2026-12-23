@@ -387,8 +387,19 @@ impl Cmd<'_> {
     }
 
     /// Run a command line with its output going into a pipe, and return
-    /// what it wrote. It runs with a copy of the environment.
+    /// what it wrote: in a cmd of its own as Windows' (child.rs), else
+    /// here with a copy of the environment. ERRORLEVEL stays.
     pub(super) fn capture(&mut self, command: &str, io: Io) -> String {
+        if let Some(bytes) = self.capture_output(command, io) {
+            return self.host.decode(&bytes);
+        }
+        let level = self.errorlevel;
+        let text = self.capture_here(command, io);
+        self.errorlevel = level;
+        text
+    }
+
+    fn capture_here(&mut self, command: &str, io: Io) -> String {
         let node = match parse::parse(command) {
             Ok(node) => node,
             Err(error) => {

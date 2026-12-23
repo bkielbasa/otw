@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 mod arith;
 mod batch;
+mod child;
 mod builtins;
 mod control;
 mod env;
@@ -124,6 +125,9 @@ pub struct Cmd<'h> {
     /// Ctrl+C was pressed and is still to be acted on (a running batch
     /// file asks whether to end).
     ctrl_c: bool,
+    /// `dir` found its pipe's reader gone: it stops, and so does the rest
+    /// of the line (child.rs).
+    pipe_gone: bool,
 }
 
 impl<'h> Cmd<'h> {
@@ -172,6 +176,7 @@ impl<'h> Cmd<'h> {
             command_line: "cmd.exe".to_string(),
             prompting: false,
             ctrl_c: false,
+            pipe_gone: false,
         }
     }
 
@@ -198,6 +203,7 @@ impl<'h> Cmd<'h> {
             command_line: self.command_line.clone(),
             prompting: false,
             ctrl_c: false,
+            pipe_gone: false,
             host: &mut *self.host,
         }
     }
@@ -432,7 +438,9 @@ impl<'h> Cmd<'h> {
 
     fn out(&mut self, io: Io, text: &str) {
         let bytes = self.host.encode(text);
-        let _ = self.host.write(io.stdout, &bytes);
+        if let Err(error) = self.host.write(io.stdout, &bytes) {
+            self.output_failed(io, &error);
+        }
     }
 
     fn outln(&mut self, io: Io, text: &str) {

@@ -299,7 +299,7 @@ impl Cmd<'_> {
         }
     }
 
-    fn expand_for_vars(&mut self, text: &str) -> String {
+    pub(super) fn expand_for_vars(&mut self, text: &str) -> String {
         if self.for_vars.is_empty() || !text.contains('%') {
             return text.to_string();
         }

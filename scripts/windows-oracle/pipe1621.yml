@@ -1,0 +1,31 @@
+# How cmd.exe runs the sides of a pipe and for /f's command (#1621):
+# the child command lines, ERRORLEVEL, variables, delayed expansion, a
+# reader that is gone. A batch file, run on two servers.
+name: pipe1621
+on:
+  push:
+    branches: [ci-1621]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          (Get-Content pipe1621.cmd) | Set-Content -Encoding ascii out\pipe1621.cmd
+          cmd /d /c "out\pipe1621.cmd > out\pipe1621.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\pipe1621.txt
+          Get-Content out\pipe1621.txt -TotalCount 300
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pipe1621-${{ matrix.os }}
+          path: scripts/windows-oracle/out/pipe1621.txt

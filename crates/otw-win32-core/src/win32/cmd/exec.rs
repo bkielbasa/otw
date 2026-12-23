@@ -86,8 +86,9 @@ impl Cmd<'_> {
 
     /// `left | right`: the left side starts first, writing into a pipe;
     /// the right side reads it to its end; then the left side is waited
-    /// for. Each side runs with its own copy of the environment, as cmd
-    /// runs them in interpreters of their own.
+    /// for. A side that is not a program runs in a cmd of its own, as on
+    /// Windows, so both run at once (child.rs, #1621); nothing either
+    /// side changes stays, and ERRORLEVEL is the right side's.
     fn run_pipe(&mut self, left: &Node, right: &Node, io: Io) -> Run {
         let (reader, writer) = match self.host.pipe() {
             Ok(ends) => ends,
@@ -97,10 +98,10 @@ impl Cmd<'_> {
             }
         };
         let saved = self.save();
-        let started = self.run_side(left, Io { stdout: writer, ..io }, false);
+        let started = self.pipe_side(left, Io { stdout: writer, ..io }, false);
         self.restore(saved.clone());
         self.host.close(writer);
-        let code = match self.run_side(right, Io { stdin: reader, ..io }, true) {
+        let code = match self.pipe_side(right, Io { stdin: reader, ..io }, true) {
             Outcome::Done(code) => code,
             Outcome::Running(process) => self.host.wait(process) as i32,
         };
@@ -127,7 +128,7 @@ impl Cmd<'_> {
         bytes
     }
 
-    fn run_side(&mut self, node: &Node, io: Io, wait: bool) -> Outcome {
+    pub(super) fn run_side(&mut self, node: &Node, io: Io, wait: bool) -> Outcome {
         let result = match node {
             Node::Simple(simple) => self.simple(simple, io, wait),
             other => self.run_node(other, io).map(Outcome::Done),
@@ -319,7 +320,7 @@ impl Cmd<'_> {
         Ok(Outcome::Done(9009))
     }
 
-    fn start_program(&mut self, program: &str, command_line: &str, io: Io, wait: bool) -> Outcome {
+    pub(super) fn start_program(&mut self, program: &str, command_line: &str, io: Io, wait: bool) -> Outcome {
         let environment = self.environment_block();
         let directory = self.cwd();
         let info = StartInfo {
@@ -419,7 +420,7 @@ impl Cmd<'_> {
     }
 }
 
-fn is_batch(program: &str) -> bool {
+pub(super) fn is_batch(program: &str) -> bool {
     let ext = split_ext(path::file_name(program)).1;
     ext.eq_ignore_ascii_case(".bat") || ext.eq_ignore_ascii_case(".cmd")
 }
@@ -439,7 +440,7 @@ pub(super) const TOOLS: &[&str] =
 /// Whether the first word names a built-in: its name and its argument
 /// text. A built-in's name may run straight into its arguments with one
 /// of `./\:(+[]` (`echo.`, `cd..`, `dir/b`).
-fn builtin_split(word: &str, rest: &str) -> Option<(&'static str, String)> {
+pub(super) fn builtin_split(word: &str, rest: &str) -> Option<(&'static str, String)> {
     let lower = word.to_ascii_lowercase();
     if let Some(name) = BUILTINS.iter().find(|name| **name == lower) {
         return Some((name, rest.to_string()));

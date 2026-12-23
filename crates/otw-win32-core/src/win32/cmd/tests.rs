@@ -256,7 +256,9 @@ fn pipes_between_builtins_and_tools() {
     let mut host = MemoryHost::new();
     batch(&mut host, "@echo off\necho hello | find \"hell\" > C:\\out.txt\ntype C:\\out.txt", "");
     assert_eq!(host.out(), "hello \r\n");
-    assert_eq!(out("(echo b & echo a & echo c) | sort"), "a \r\nb \r\nc\r\n");
+    // The block runs in a cmd of its own as ` ( echo b & echo a & echo c )`,
+    // so the last echo has a blank too, as on Windows (pipe1621.cmd, #1621).
+    assert_eq!(out("(echo b & echo a & echo c) | sort"), "a \r\nb \r\nc \r\n");
     assert_eq!(out("echo x | find \"y\" || echo none"), "none\r\n");
 }
 
