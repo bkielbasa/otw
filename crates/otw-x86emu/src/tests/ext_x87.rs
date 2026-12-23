@@ -455,3 +455,23 @@ fn denormal_operand_and_underflow_flags() {
     let (_, mem, _) = run(&[0xD9, 0x15, 0, 0, 1, 0], |cpu, _| push(cpu, X80::new(0x3FFF - 149, 3 << 62)));
     assert_eq!(mem.peek(DATA, 4), 2u32.to_le_bytes());
 }
+
+/// #1106: the x87 state as a thread's context holds it (an FXSAVE
+/// image's first 160 bytes) and back: control and status words, the
+/// abridged tags, ST0-ST7 in 16-byte slots from the top of the stack.
+#[test]
+fn the_legacy_image_holds_the_state_and_gives_it_back() {
+    let (cpu, _, _) = run(&[0x90], |cpu, _| {
+        push(cpu, ONE);
+        push(cpu, X80::new(0x4000, 1 << 63));
+    });
+    let image = cpu.ext.fpu.legacy_image();
+    // TOP 6, physical registers 6 and 7 full.
+    assert_eq!((u16::from_le_bytes([image[0], image[1]]), u16::from_le_bytes([image[2], image[3]]) & 0x3800, image[4]), (cpu.ext.fpu.cw, 6 << 11, 0xC0));
+    assert_eq!(image[32..42], X80::new(0x4000, 1 << 63).to_bytes());
+    assert_eq!(image[48..58], ONE.to_bytes());
+    let mut other = crate::ext::Fpu::default();
+    other.set_legacy_image(&image);
+    assert_eq!(other.legacy_image(), image);
+    assert_eq!((other.st(0), other.st(1)), (X80::new(0x4000, 1 << 63), ONE));
+}

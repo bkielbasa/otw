@@ -160,6 +160,48 @@ impl Fpu {
     pub fn set_mm(&mut self, i: u8, v: u64) {
         self.regs[(i & 7) as usize] = X80::new(0xFFFF, v);
     }
+
+    /// The x87 part of an FXSAVE image in its 32-bit form (its first 160
+    /// bytes: FCW, FSW, the abridged tags, FOP, FIP, FCS, FDP, FDS, then
+    /// ST0-ST7 in 16-byte slots; MXCSR's bytes 0), as a thread's context
+    /// holds it (#1106).
+    pub fn legacy_image(&self) -> [u8; 160] {
+        let mut b = [0u8; 160];
+        b[0..2].copy_from_slice(&self.cw.to_le_bytes());
+        b[2..4].copy_from_slice(&self.status().to_le_bytes());
+        b[4] = self.valid;
+        b[6..8].copy_from_slice(&(self.fop & 0x7FF).to_le_bytes());
+        b[8..12].copy_from_slice(&(self.fip as u32).to_le_bytes());
+        b[12..14].copy_from_slice(&self.fcs.to_le_bytes());
+        b[16..20].copy_from_slice(&(self.fdp as u32).to_le_bytes());
+        b[20..22].copy_from_slice(&self.fds.to_le_bytes());
+        for i in 0..8u8 {
+            let o = 32 + 16 * i as usize;
+            b[o..o + 10].copy_from_slice(&self.st(i).to_bytes());
+        }
+        b
+    }
+
+    /// The x87 registers from [`Fpu::legacy_image`]'s form, as `fxrstor`
+    /// takes them.
+    pub fn set_legacy_image(&mut self, b: &[u8; 160]) {
+        let w = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+        let d = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+        self.cw = w(0);
+        self.set_status(w(2));
+        self.valid = b[4];
+        self.fop = w(6) & 0x7FF;
+        self.fip = d(8) as u64;
+        self.fcs = w(12);
+        self.fdp = d(16) as u64;
+        self.fds = w(20);
+        for i in 0..8u8 {
+            let o = 32 + 16 * i as usize;
+            let p = self.phys(i);
+            self.regs[p] = X80::from_bytes(&b[o..o + 10]);
+        }
+        self.summarize();
+    }
 }
 
 /// MXCSR bits.

@@ -689,10 +689,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(0);
             }
             let done = match other {
-                Some(pid) if get => crate::win32::sync::other_registers(ctx, memory, pid, id, wow64)
-                    .and_then(|full| if crate::win32::nt6::write_context(memory, &full, p(1), x64, arm64, false) { Ok(()) } else { Err(998) }),
+                Some(pid) if get => crate::win32::sync::other_registers(ctx, memory, pid, id, wow64).and_then(|mut full| {
+                    // (Its debug registers, kept by thread id, #1106.)
+                    crate::win32::nt6::ctx_state::load_debug(&mut full, id, x64 || arm64, false);
+                    if crate::win32::nt6::write_context(memory, &full, p(1), x64, arm64, false) { Ok(()) } else { Err(998) }
+                }),
                 Some(pid) => match crate::win32::nt6::given_context(memory, p(1), x64, arm64) {
-                    Some((context, parts)) => crate::win32::sync::set_other_registers(ctx, memory, pid, id, context, parts, x64, arm64, wow64),
+                    Some((context, parts)) => {
+                        let debug = (!arm64 && flags & crate::win32::nt6::ctx_state::CONTEXT_DEBUG_REGISTERS != 0).then(|| context.clone());
+                        let done = crate::win32::sync::set_other_registers(ctx, memory, pid, id, context, parts, x64, arm64, wow64);
+                        if let (Ok(()), Some(given)) = (&done, debug) {
+                            crate::win32::nt6::ctx_state::store_debug(id, &given, x64, crate::kernel::suspend::count(id) == 0);
+                        }
+                        done
+                    }
                     None => Err(998), // ERROR_NOACCESS
                 },
                 // (WOW64's of its own 64-bit thread.)

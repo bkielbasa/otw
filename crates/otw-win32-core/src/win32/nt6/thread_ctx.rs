@@ -186,6 +186,10 @@ pub fn set_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Resul
         here.gpr[4] += 8;
     }
     let set = super::merged_context(&here, &given, &parts, x64, arm64);
+    // (Its debug registers, loaded as it goes on, #1106.)
+    if !arm64 && flags & super::ctx_state::CONTEXT_DEBUG_REGISTERS != 0 {
+        super::ctx_state::store_debug(memory.current_thread(), &given, x64, true);
+    }
     let full = own_landing(&here, &set, flags, x64, arm64);
     let Some(full) = full else { return Ok(()) };
     if x64 || arm64 {
@@ -250,6 +254,7 @@ pub fn own_landing(here: &FullRegisters, set: &FullRegisters, flags: u32, x64: b
         }
         back.mxcsr = set.mxcsr;
         back.xmm = set.xmm;
+        back.x87 = set.x87;
         back.gpr[0] = 1;
         return Some(back);
     }

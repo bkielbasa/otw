@@ -50,7 +50,54 @@ pub(super) fn read_full(uc: &Unicorn<'_, ()>) -> memory::FullRegisters {
             full.xmm[slot][..n].copy_from_slice(&bytes[..n]);
         }
     }
+    full.set_x87_image(&read_x87(uc));
     full
+}
+
+const STACK: [Reg; 8] = [Reg::ST0, Reg::ST1, Reg::ST2, Reg::ST3, Reg::ST4, Reg::ST5, Reg::ST6, Reg::ST7];
+
+/// The engine's x87 state in [`memory::FullRegisters::x87`]'s form (an
+/// FXSAVE image's first 160 bytes, #1106): Unicorn's full tag word made
+/// the abridged one, ST0-ST7 from the top of the stack.
+pub(super) fn read_x87(uc: &Unicorn<'_, ()>) -> [u8; 160] {
+    let mut image = [0u8; 160];
+    let word = |register: Reg| uc.reg_read(register).unwrap_or(0);
+    image[0..2].copy_from_slice(&(word(Reg::FPCW) as u16).to_le_bytes());
+    image[2..4].copy_from_slice(&(word(Reg::FPSW) as u16).to_le_bytes());
+    let tags = word(Reg::FPTAG);
+    image[4] = (0..8).filter(|i| (tags >> (2 * i)) & 3 != 3).fold(0u8, |bits, i| bits | 1 << i);
+    image[6..8].copy_from_slice(&((word(Reg::FOP) & 0x7FF) as u16).to_le_bytes());
+    image[8..12].copy_from_slice(&(word(Reg::FIP) as u32).to_le_bytes());
+    image[12..14].copy_from_slice(&(word(Reg::FCS) as u16).to_le_bytes());
+    image[16..20].copy_from_slice(&(word(Reg::FDP) as u32).to_le_bytes());
+    image[20..22].copy_from_slice(&(word(Reg::FDS) as u16).to_le_bytes());
+    for (i, register) in STACK.iter().enumerate() {
+        if let Ok(bytes) = uc.reg_read_long(*register) {
+            let n = bytes.len().min(10);
+            image[32 + 16 * i..32 + 16 * i + n].copy_from_slice(&bytes[..n]);
+        }
+    }
+    image
+}
+
+/// The engine's x87 state from [`read_x87`]'s form (FSW first: its TOP
+/// places ST0-ST7).
+pub(super) fn write_x87(uc: &mut Unicorn<'_, ()>, image: &[u8; 160]) -> Result<(), uc_error> {
+    let word = |at: usize| u64::from(u16::from_le_bytes([image[at], image[at + 1]]));
+    let dword = |at: usize| u64::from(u32::from_le_bytes([image[at], image[at + 1], image[at + 2], image[at + 3]]));
+    uc.reg_write(Reg::FPCW, word(0))?;
+    uc.reg_write(Reg::FPSW, word(2))?;
+    let tags = (0..8).fold(0u64, |tags, i| tags | if image[4] & (1 << i) == 0 { 3 << (2 * i) } else { 0 });
+    uc.reg_write(Reg::FPTAG, tags)?;
+    for (i, register) in STACK.iter().enumerate() {
+        uc.reg_write_long(*register, &image[32 + 16 * i..32 + 16 * i + 10])?;
+    }
+    let _ = uc.reg_write(Reg::FOP, word(6) & 0x7FF);
+    let _ = uc.reg_write(Reg::FIP, dword(8));
+    let _ = uc.reg_write(Reg::FCS, word(12));
+    let _ = uc.reg_write(Reg::FDP, dword(16));
+    let _ = uc.reg_write(Reg::FDS, word(20));
+    Ok(())
 }
 
 /// A 32-bit thread's registers in [`memory::FullRegisters`]' places
@@ -63,6 +110,15 @@ pub(super) fn read_full32(uc: &Unicorn<'_, ()>) -> memory::FullRegisters {
     }
     full.rip = uc.reg_read(Reg::EIP).unwrap_or(0) & 0xFFFF_FFFF;
     full.eflags = uc.reg_read(Reg::EFLAGS).unwrap_or(0x202) & 0xFFFF_FFFF;
+    // (Its x87 and SSE state, #1106.)
+    full.set_x87_image(&read_x87(uc));
+    full.mxcsr = uc.reg_read(Reg::MXCSR).unwrap_or(0x1F80) as u32;
+    for (slot, register) in XMMS.iter().take(8).enumerate() {
+        if let Ok(bytes) = uc.reg_read_long(*register) {
+            let n = bytes.len().min(16);
+            full.xmm[slot][..n].copy_from_slice(&bytes[..n]);
+        }
+    }
     full
 }
 
@@ -73,6 +129,13 @@ pub(super) fn write_full32(uc: &mut Unicorn<'_, ()>, full: &memory::FullRegister
         uc.reg_write(register, full.gpr[slot] & 0xFFFF_FFFF)?;
     }
     uc.reg_write(Reg::EFLAGS, (full.eflags & 0xFFFF_FFFF) | 0x2)?;
+    if full.has_x87() {
+        write_x87(uc, &full.x87_image())?;
+        let _ = uc.reg_write(Reg::MXCSR, u64::from(full.mxcsr));
+        for (slot, register) in XMMS.iter().take(8).enumerate() {
+            uc.reg_write_long(*register, &full.xmm[slot])?;
+        }
+    }
     uc.reg_write(Reg::EIP, full.rip & 0xFFFF_FFFF)
 }
 
@@ -84,6 +147,9 @@ pub(super) fn write_full(uc: &mut Unicorn<'_, ()>, full: &memory::FullRegisters)
     let _ = uc.reg_write(Reg::MXCSR, full.mxcsr as u64);
     for (slot, register) in XMMS.iter().enumerate() {
         uc.reg_write_long(*register, &full.xmm[slot])?;
+    }
+    if full.has_x87() {
+        write_x87(uc, &full.x87_image())?;
     }
     uc.reg_write(Reg::RIP, full.rip)
 }

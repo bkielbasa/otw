@@ -46,6 +46,7 @@ mod guest_calls;
 mod guest_memory;
 mod hooks;
 mod host_stack;
+mod hwbreak;
 mod interpret;
 mod process;
 mod registers;

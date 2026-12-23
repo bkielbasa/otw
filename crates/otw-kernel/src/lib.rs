@@ -38,6 +38,7 @@ pub mod contain;
 pub mod crash;
 pub mod context64;
 pub mod context_arm64;
+pub mod debugregs;
 #[cfg(feature = "emulator")]
 pub mod cpu;
 #[cfg(feature = "emulator")]

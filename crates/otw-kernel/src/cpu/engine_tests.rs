@@ -386,3 +386,63 @@ fn a_loop_storing_into_its_own_page_sees_its_stores() {
     uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
     assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 1);
 }
+
+/// #1106: what the execute breakpoints' hooks (`hwbreak`) rely on. A
+/// code hook added at an address whose code already ran is called there
+/// once its translation is dropped; RF set in EFlags reads set there.
+/// The engine does not clear RF after an instruction as a CPU does: the
+/// hook clears it as it lets the instruction through.
+#[test]
+fn a_hook_added_after_the_code_ran_is_called_and_rf_lasts_one_instruction() {
+    let mut uc = engine32(false);
+    // nop; nop; nop
+    uc.mem_write(0x1000, &[0x90, 0x90, 0x90]).unwrap();
+    uc.emu_start(0x1000, 0x1003, 0, 0).unwrap();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    for address in [0x1000, 0x1001] {
+        let noted = seen.clone();
+        uc.add_code_hook(address, address, move |uc, at, _| {
+            let eflags = uc.reg_read(Reg::EFLAGS).unwrap();
+            let rf = eflags & crate::debugregs::EFLAGS_RF != 0;
+            noted.borrow_mut().push((at, rf));
+            uc.reg_write(Reg::EFLAGS, eflags & !crate::debugregs::EFLAGS_RF).unwrap();
+        })
+        .unwrap();
+        uc.ctl_remove_cache(address, address + 1).unwrap();
+    }
+    let eflags = uc.reg_read(Reg::EFLAGS).unwrap();
+    uc.reg_write(Reg::EFLAGS, eflags | crate::debugregs::EFLAGS_RF).unwrap();
+    uc.emu_start(0x1000, 0x1003, 0, 0).unwrap();
+    assert_eq!(*seen.borrow(), [(0x1000, true), (0x1001, false)]);
+    assert_eq!(super::hwbreak::context_flags(true), 0x10_005F);
+    assert_eq!(super::hwbreak::context_flags(false), 0x1_007F);
+}
+
+/// #1106: a thread's x87 state read from the engine and written back
+/// whole (GetThreadContext, SetThreadContext): `fninit; fld1; fldpi;
+/// fldz` read as an FXSAVE image's first bytes (FCW 0x37F, FSW 0x2800,
+/// abridged tags 0xE0, ST0 0.0, ST1 pi, ST2 1.0), and an image written
+/// reads back so, its TOP placing ST0-ST7.
+#[test]
+fn the_x87_state_reads_as_an_fxsave_image_and_writes_back_whole() {
+    let mut uc = engine32(false);
+    // fninit; fld1; fldpi; fldz
+    let code = [0xDB, 0xE3, 0xD9, 0xE8, 0xD9, 0xEB, 0xD9, 0xEE];
+    uc.mem_write(0x1000, &code).unwrap();
+    uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
+    let image = super::registers::read_x87(&uc);
+    assert_eq!((u16::from_le_bytes([image[0], image[1]]), u16::from_le_bytes([image[2], image[3]]), image[4]), (0x37F, 0x2800, 0xE0));
+    assert_eq!(image[32..42], [0; 10]);
+    assert_eq!(image[48..58], [0x35, 0xC2, 0x68, 0x21, 0xA2, 0xDA, 0x0F, 0xC9, 0x00, 0x40]);
+    assert_eq!(image[64..74], [0, 0, 0, 0, 0, 0, 0, 0x80, 0xFF, 0x3F]);
+    let mut other = [0u8; 160];
+    other[0..2].copy_from_slice(&0xE7Fu16.to_le_bytes());
+    other[2..4].copy_from_slice(&0x0001u16.to_le_bytes());
+    other[4] = 0x03;
+    other[32..42].fill(0x11);
+    other[48..58].copy_from_slice(&image[48..58]);
+    super::registers::write_x87(&mut uc, &other).unwrap();
+    let back = super::registers::read_x87(&uc);
+    assert_eq!(back[..6], other[..6]);
+    assert_eq!(back[32..58], other[32..58]);
+}

@@ -105,6 +105,7 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     if let Some(full) = super::suspend::unpark(id) {
         let _ = if x64 { write_full(uc, &full) } else { write_full32(uc, &full) };
     }
+    super::hwbreak::sync(uc, state);
     true
 }
 
@@ -143,6 +144,8 @@ pub(super) fn emulate(
     let lock = state.borrow().process.lock.clone();
     let flags = state.borrow().flags.clone();
     sync_space(uc, state);
+    // (Execute breakpoints set meanwhile, #1106.)
+    super::hwbreak::sync(uc, state);
     let run = |uc: &mut Unicorn<'_, ()>, from: u64| {
         let mut depth = lock.release_all();
         let mut pc = from;

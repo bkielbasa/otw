@@ -199,6 +199,9 @@ pub(super) struct RunState<'a> {
     pub(super) section_views: std::collections::HashMap<u32, u64>,
     /// A 32-bit CPU that interprets its code (`OTW_X86EMU`, #1323).
     pub(super) interpreter: Option<Rc<super::interpret::Interpreter>>,
+    /// This engine's hooks of the debug registers' execute breakpoints
+    /// (#1106).
+    pub(super) breakpoints: super::hwbreak::Hooks,
 }
 
 impl<'a> RunState<'a> {
@@ -239,6 +242,7 @@ impl<'a> RunState<'a> {
             shared_buffers: std::collections::HashMap::new(),
             section_views: std::collections::HashMap::new(),
             interpreter: None,
+            breakpoints: Default::default(),
         }
     }
 }

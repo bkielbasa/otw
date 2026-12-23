@@ -384,14 +384,17 @@ fn width(cpu: &Cpu) -> u64 {
 /// 32 bits wide (its stack pointer an address the dump can read).
 pub fn cpu_registers(cpu: &Cpu) -> FullRegisters {
     let mask = width(cpu);
-    FullRegisters {
+    let mut full = FullRegisters {
         gpr: cpu.gpr.map(|value| value & mask),
         rip: cpu.rip & mask,
         eflags: cpu.eflags as u64,
         mxcsr: cpu.ext.mxcsr,
         xmm: cpu.ext.xmm.map(u128::to_le_bytes),
         ..FullRegisters::default()
-    }
+    };
+    // Its x87 state (#1106).
+    full.set_x87_image(&cpu.ext.fpu.legacy_image());
+    full
 }
 
 /// The thread goes on from `full` (SetThreadContext, a resume after a
@@ -408,6 +411,9 @@ pub fn set_cpu_registers(cpu: &mut Cpu, full: &FullRegisters, with_pc: bool) {
     }
     cpu.ext.mxcsr = full.mxcsr & 0xFFFF;
     cpu.ext.xmm = full.xmm.map(u128::from_le_bytes);
+    if full.has_x87() {
+        cpu.ext.fpu.set_legacy_image(&full.x87_image());
+    }
 }
 
 /// Whether the program may have an address there at all: below 4 GiB for

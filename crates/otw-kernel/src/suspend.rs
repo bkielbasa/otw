@@ -113,6 +113,11 @@ pub fn resume(thread: u32) -> u32 {
     let before = entry.count;
     entry.count = before.saturating_sub(1);
     recount(&mut list);
+    drop(list);
+    if before == 1 {
+        // (Its debug registers are loaded as it goes on, #1106.)
+        crate::debugregs::resumed(thread);
+    }
     before
 }
 
@@ -246,6 +251,7 @@ pub fn take_landing(thread: u32, level: impl FnOnce() -> usize) -> Option<(FullR
 /// Thread `thread` has ended: its count and registers go (a later thread
 /// given the same id starts afresh).
 pub fn forget(thread: u32) {
+    crate::debugregs::forget(thread);
     let mut list = list();
     if list.is_empty() {
         return;

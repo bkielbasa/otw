@@ -344,7 +344,7 @@ fn full_registers(regs: &UserRegs) -> FullRegisters {
     for (i, x) in xmm.iter_mut().enumerate() {
         x.copy_from_slice(&regs.fx[160 + i * 16..176 + i * 16]);
     }
-    FullRegisters {
+    let mut full = FullRegisters {
         gpr: [
             regs.rax, regs.rcx, regs.rdx, regs.rbx, regs.rsp, regs.rbp, regs.rsi, regs.rdi, regs.r8, regs.r9, regs.r10,
             regs.r11, regs.r12, regs.r13, regs.r14, regs.r15,
@@ -354,7 +354,13 @@ fn full_registers(regs: &UserRegs) -> FullRegisters {
         mxcsr: u32::from_le_bytes(regs.fx[24..28].try_into().unwrap()),
         xmm,
         ..FullRegisters::default()
-    }
+    };
+    // The x87 state, its MXCSR bytes left to `mxcsr` (#1106).
+    let mut x87 = [0u8; 160];
+    x87.copy_from_slice(&regs.fx[..160]);
+    x87[24..32].fill(0);
+    full.set_x87_image(&x87);
+    full
 }
 
 fn set_full_registers(regs: &mut UserRegs, full: &FullRegisters, with_rip: bool) {
@@ -386,6 +392,12 @@ fn set_full_registers(regs: &mut UserRegs, full: &FullRegisters, with_rip: bool)
     regs.fx[24..28].copy_from_slice(&(full.mxcsr & 0xFFFF).to_le_bytes());
     for (i, x) in full.xmm.iter().enumerate() {
         regs.fx[160 + i * 16..176 + i * 16].copy_from_slice(x);
+    }
+    // The x87 state, where given (SetThreadContext, #1106).
+    if full.has_x87() {
+        let x87 = full.x87_image();
+        regs.fx[..24].copy_from_slice(&x87[..24]);
+        regs.fx[32..160].copy_from_slice(&x87[32..160]);
     }
 }
 

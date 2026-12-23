@@ -383,6 +383,8 @@ pub(super) fn install_hooks<'a>(
                     recent.end(thread, number, ended);
                 }
             }
+            // Execute breakpoints the call set (SetThreadContext, #1106).
+            super::hwbreak::sync(uc, &thunk_state);
             // A nested guest callback may have exited the process or faulted.
             {
                 let state = thunk_state.borrow();

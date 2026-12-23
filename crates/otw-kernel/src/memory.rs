@@ -1644,6 +1644,39 @@ pub struct FullRegisters {
     pub fpcr: u32,
     pub fpsr: u32,
     pub v: [[u8; 16]; 32],
+    /// The x87 state as the first 160 bytes of an FXSAVE image in its
+    /// 32-bit form (FCW, FSW, abridged tags, FOP, FIP, FCS, FDP, FDS; ST0-ST7
+    /// in 16-byte slots; MXCSR's bytes unused: `mxcsr` holds it), where a
+    /// runner has it; all zero where it has not (#1106). A runner given
+    /// registers with it all zero leaves the thread's x87 as it is.
+    pub x87: [[u8; 16]; 10],
+    /// Dr0-Dr3, Dr6 and Dr7 as GetThreadContext reads them and
+    /// SetThreadContext gives them (`debugregs` keeps them by thread; the
+    /// runners neither read nor apply these, #1106).
+    pub dr: [u64; 6],
+}
+
+impl FullRegisters {
+    /// The x87 image as bytes (zeros: not known).
+    pub fn x87_image(&self) -> [u8; 160] {
+        let mut bytes = [0u8; 160];
+        for (row, chunk) in self.x87.iter().zip(bytes.chunks_mut(16)) {
+            chunk.copy_from_slice(row);
+        }
+        bytes
+    }
+
+    /// Sets the x87 image from bytes.
+    pub fn set_x87_image(&mut self, bytes: &[u8; 160]) {
+        for (row, chunk) in self.x87.iter_mut().zip(bytes.chunks(16)) {
+            row.copy_from_slice(chunk);
+        }
+    }
+
+    /// Whether a runner gave (or a context set) the x87 state.
+    pub fn has_x87(&self) -> bool {
+        self.x87.iter().any(|row| row.iter().any(|&b| b != 0))
+    }
 }
 
 /// The registers of a thread stopped in a call into the system (at the

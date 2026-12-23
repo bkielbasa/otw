@@ -493,7 +493,9 @@ pub fn thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, a
     } else {
         crate::win32::sync::stopped_registers(ctx, memory, id)
     };
-    let Some(full) = full else { return false };
+    let Some(mut full) = full else { return false };
+    // (Its debug registers, as kept for it, #1106.)
+    super::ctx_state::load_debug(&mut full, id, x64 || arm64, current);
     // (In a system call: the caller itself, a thread in a wait, #1105.)
     let in_call = current || crate::kernel::suspend::parked(id).is_some_and(|p| p.in_call) || ctx.shared.borrow().sync.waits.contains_key(&id);
     write_context(memory, &full, at, x64, arm64, in_call)
@@ -533,21 +535,25 @@ pub fn given_context(memory: &mut dyn GuestMemory, at: u32, x64: bool, arm64: bo
 /// SetThreadContext (#642): thread `id`, not the caller, goes on from the
 /// parts of the CONTEXT at `at` its ContextFlags name, the rest of its
 /// registers as they were: CONTEXT_CONTROL and CONTEXT_INTEGER, and
-/// CONTEXT_FLOATING_POINT for 64-bit threads (MXCSR and the XMM
-/// registers; ARM64's V registers, FPCR and FPSR), as far as
-/// GetThreadContext gives them. Segment and debug registers are not
-/// changed, nor a 32-bit thread's x87 and SSE state (GetThreadContext
-/// gives none). The thread must be stopped in its own code (suspended,
-/// or running: stopped for the change, see `sync::set_stopped_registers`).
+/// CONTEXT_FLOATING_POINT (x64: FltSave and MxCsr; ARM64's V registers,
+/// FPCR and FPSR; x86: FloatSave) and x86's CONTEXT_EXTENDED_REGISTERS,
+/// as far as GetThreadContext gives them; CONTEXT_DEBUG_REGISTERS kept
+/// for it (#1106). Segment registers are not changed. The thread must be
+/// stopped in its own code (suspended, or running: stopped for the
+/// change, see `sync::set_stopped_registers`).
 pub fn set_thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, at: u32) -> bool {
     let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
     let size = context_size(x64, arm64);
     let Some(given) = memory.read_bytes(at, size) else { return false };
     let flags = u32::from_le_bytes(given[context_flags_at(x64, arm64) as usize..][..4].try_into().unwrap_or([0; 4]));
     let parts = settable_parts(flags, x64, arm64);
-    crate::win32::sync::set_stopped_registers(ctx, memory, id, |registers| {
+    let set = crate::win32::sync::set_stopped_registers(ctx, memory, id, |registers| {
         *registers = merged_context(registers, &given, &parts, x64, arm64);
-    })
+    });
+    if set && !arm64 && flags & super::ctx_state::CONTEXT_DEBUG_REGISTERS != 0 {
+        super::ctx_state::store_debug(id, &given, x64, crate::kernel::suspend::count(id) == 0);
+    }
+    set
 }
 
 /// `registers` with the byte ranges `parts` of the CONTEXT `given` put in.
@@ -563,11 +569,9 @@ pub fn merged_context(registers: &FullRegisters, given: &[u8], parts: &[(usize, 
     } else {
         decode32(&bytes)
     };
-    // (What a CONTEXT does not hold stays: a 32-bit thread's SSE state.)
-    if !x64 && !arm64 {
-        merged.mxcsr = registers.mxcsr;
-        merged.xmm = registers.xmm;
-    }
+    // (The x87 and SSE state, from the parts that hold it, #1106.)
+    super::ctx_state::take_state(&mut merged, registers, &bytes, parts, x64, arm64);
+    merged.dr = registers.dr;
     // EFlags set are kept as Windows keeps them (#1105).
     let eflags_at = if x64 { 0x44 } else { 0xC0 };
     if !arm64 && parts.iter().any(|&(from, to)| (from..to).contains(&eflags_at)) {
@@ -606,27 +610,15 @@ fn context_size(x64: bool, arm64: bool) -> usize {
 }
 
 /// The whole CONTEXT of a thread's registers, every part filled in as
-/// far as OTW has it: [`context_of`], and for an x86 thread a FloatSave
-/// and ExtendedRegisters as a thread that has not used the x87 starts
-/// with (and its SSE state, which the bare-metal kernel keeps).
+/// far as OTW has it: [`context_of`], its x87 state (FltSave; x86's
+/// FloatSave and ExtendedRegisters, with its SSE state) and its debug
+/// registers (#1106), a fresh thread's x87 where the runner gave none.
 fn full_context(full: &FullRegisters, x64: bool, arm64: bool) -> Vec<u8> {
     let mut bytes = context_of(full, x64, arm64);
     if !x64 && !arm64 {
         bytes.resize(0x2CC, 0);
-        let mut put = |at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
-        // FloatSave: ControlWord, StatusWord, TagWord (all empty).
-        put(0x1C, &0x27Fu32.to_le_bytes());
-        put(0x24, &0xFFFFu32.to_le_bytes());
-        // ExtendedRegisters (FXSAVE's layout): FCW, MXCSR and its mask,
-        // XMM0-7.
-        put(0xCC, &0x27Fu16.to_le_bytes());
-        let mxcsr = if full.mxcsr == 0 { 0x1F80 } else { full.mxcsr };
-        put(0xCC + 24, &mxcsr.to_le_bytes());
-        put(0xCC + 28, &0xFFFFu32.to_le_bytes());
-        for (index, xmm) in full.xmm.iter().take(8).enumerate() {
-            put(0xCC + 160 + index * 16, xmm);
-        }
     }
+    super::ctx_state::put_state(&mut bytes, full, x64, arm64);
     bytes
 }
 
@@ -680,9 +672,9 @@ pub fn context_parts(flags: u32, x64: bool, arm64: bool) -> Vec<(usize, usize)> 
 }
 
 /// The parts SetThreadContext changes: [`context_parts`] less the
-/// segment and debug registers, and a 32-bit thread's x87 and SSE state.
-fn settable_parts(flags: u32, x64: bool, arm64: bool) -> Vec<(usize, usize)> {
-    let keep = if arm64 { 0x1 | 0x2 | 0x4 } else if x64 { 0x1 | 0x2 | 0x8 } else { 0x1 | 0x2 };
+/// segment and debug registers (those kept by thread: `ctx_state`).
+pub(super) fn settable_parts(flags: u32, x64: bool, arm64: bool) -> Vec<(usize, usize)> {
+    let keep = if arm64 { 0x1 | 0x2 | 0x4 } else if x64 { 0x1 | 0x2 | 0x8 } else { 0x1 | 0x2 | 0x8 | 0x20 };
     let mut parts = context_parts(flags & keep, x64, arm64);
     if !arm64 {
         // (Not the segment selectors inside CONTROL.)
@@ -733,6 +725,12 @@ pub fn current_registers(memory: &mut dyn GuestMemory, x64: bool, arm64: bool) -
         full.gpr[slot] = value as u64;
     }
     full.eflags = 0x202;
+    // (Its x87 and SSE state, where the runner gives it, #1106.)
+    if let Some(wide) = memory.full_registers() {
+        full.x87 = wide.x87;
+        full.mxcsr = wide.mxcsr;
+        full.xmm = wide.xmm;
+    }
     Some(full)
 }
 
@@ -1712,9 +1710,10 @@ mod tests {
             assert_eq!((pc(&merged), first(&merged)), (0x40_1000, first(&registers)));
         }
         // Not the segment selectors in CONTROL, nor the segment and debug
-        // registers.
+        // registers (kept by thread, #1106); x86's FloatSave and
+        // ExtendedRegisters.
         assert_eq!(settable_parts(0x1F, true, false), [(0x44, 0x48), (0x98, 0xA0), (0xF8, 0x100), (0x78, 0x98), (0xA0, 0xF8), (0x34, 0x38), (0x100, 0x300)]);
-        assert_eq!(settable_parts(0x3F, false, false), [(0xB4, 0xBC), (0xC0, 0xC8), (0x9C, 0xB4)]);
+        assert_eq!(settable_parts(0x3F, false, false), [(0xB4, 0xBC), (0xC0, 0xC8), (0x9C, 0xB4), (0x1C, 0x8C), (0xCC, 0x2CC)]);
     }
 
     #[test]
