@@ -22,6 +22,7 @@ use smoltcp::socket::{dhcpv4, dns, tcp, udp, Socket};
 use smoltcp::time::Instant;
 use smoltcp::wire::{DhcpOption, EthernetAddress, HardwareAddress, IpAddress, IpCidr, IpEndpoint, IpListenEndpoint, Ipv4Cidr};
 
+use crate::card_snapshot::Snapshot;
 use crate::dhcp_hold::DhcpHold;
 use crate::sync::SpinLock;
 use crate::net_stats::PollStats;
@@ -208,6 +209,11 @@ struct Stack {
 }
 
 static STACK: SpinLock<Option<Stack>> = SpinLock::new(None);
+/// The card's status as the network task last read it, for readers that
+/// must not wait for the card (#1778).
+static CARD: SpinLock<Snapshot<Option<CardStatus>>> = SpinLock::new(Snapshot::new());
+/// The stack is made (it is never taken down).
+static STARTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 fn now() -> Instant {
     Instant::from_micros(apic::now_us() as i64)
@@ -801,6 +807,7 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
         tcp_waiting: BTreeMap::new(),
         stats: PollStats::default(),
     });
+    STARTED.store(true, core::sync::atomic::Ordering::Release);
     // Woken by the card's interrupt where it has one, else every
     // millisecond (`nic_irq`, #1768).
     sched::spawn(|| loop {
@@ -810,6 +817,10 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
                 let before = stack.stats.frames;
                 stack.poll();
                 stack.card.nic.interrupts_on();
+                // The status readers take (`Net::cards`).
+                if CARD.lock().due(apic::now_us()) {
+                    keep_status(stack);
+                }
                 (stack.stats.frames > before, stack.stats.busy_polls)
             }
             None => (false, 0),
@@ -817,6 +828,14 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
         crate::nic_irq::sleep_after_poll(busy, busy_polls);
     });
     true
+}
+
+/// The card's status read now (its registers: may wait, #1778), kept for
+/// `Net::cards`.
+fn keep_status(stack: &mut Stack) -> CardStatus {
+    let status = stack.status();
+    CARD.lock().store(Some(status.clone()), apic::now_us());
+    status
 }
 
 /// Run `f` on the stack, polled before and after.
@@ -888,9 +907,10 @@ pub fn summary() -> Option<alloc::string::String> {
     Some(text)
 }
 
-/// Whether there is a network.
+/// Whether there is a network. (Not by the stack's lock: every
+/// `system().network()` asks, the desktop's on each step, #1778.)
 pub fn available() -> bool {
-    STACK.lock().is_some()
+    STARTED.load(core::sync::atomic::Ordering::Acquire)
 }
 
 pub struct Net;
@@ -1256,7 +1276,14 @@ impl Network for Net {
     }
 
     fn cards(&self) -> Vec<CardStatus> {
-        STACK.lock().as_mut().map(|stack| alloc::vec![stack.status()]).unwrap_or_default()
+        // The desktop asks on every step: the status the network task kept,
+        // not the card's registers, nor the stack's lock (#1778,
+        // `card_snapshot`).
+        let kept = CARD.lock().kept();
+        match kept {
+            Some(status) => status.into_iter().collect(),
+            None => STACK.lock().as_mut().map(|stack| alloc::vec![keep_status(stack)]).unwrap_or_default(),
+        }
     }
 
     fn configure(&self, index: usize, config: &CardConfig) -> Result<(), NetError> {
@@ -1265,6 +1292,8 @@ impl Network for Net {
         }
         with(|stack| {
             stack.configure(config);
+            // Read back at once with the addresses set.
+            keep_status(stack);
             Ok(())
         })
     }

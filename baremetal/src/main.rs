@@ -23,6 +23,7 @@ mod boot_disk;
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/mod.rs")]
 mod arch;
 mod bluetooth;
+mod card_snapshot;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod console;
 mod crash;
