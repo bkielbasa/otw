@@ -11,22 +11,13 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-/// Lines not replayed: WaitNamedPipe of an instance that is there but
-/// disconnected waits out its timeout on Windows (121) and OTW does not
-/// wait (#1577); and a DisconnectNamedPipe made while another thread is in
-/// a blocking read of the same synchronous handle waits behind it on
-/// Windows, as every call on a synchronous handle waits for the one under
-/// way, which OTW does not (#1578).
-pub(super) fn skipped(label: &str) -> bool {
-    label == "d-byte-wait100" || (label.starts_with("d-server-blocked-") && !["d-server-blocked-open", "d-server-blocked-client-read"].contains(&label))
-}
 
 const O2: u64 = 0x3100;
 
 /// A call of the probe's op_thread: on another thread of the process.
 pub(super) struct Call {
     pid: u32,
-    thread: u32,
+    pub(super) thread: u32,
     shows_data: bool,
     done: Option<(u64, u32, u32, Vec<u8>)>,
     rx: ::std::sync::mpsc::Receiver<(u64, u32, u32, Vec<u8>)>,
@@ -34,7 +25,7 @@ pub(super) struct Call {
 
 impl Call {
     /// Whether it waits in its call (as the probe's Sleep(200) and look).
-    fn waits(&mut self) -> bool {
+    pub(super) fn waits(&mut self) -> bool {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             if self.done.is_none() {
@@ -45,7 +36,7 @@ impl Call {
             }
             let (pid, thread) = (self.pid, self.thread);
             let writing = kobj::with(|k| k.pipes.values().any(|p| (0..2).any(|to| p.stalled[to].iter().any(|s| s.pid == pid && s.thread == thread && !s.cancelled && !p.stall_done(to, s)))));
-            if writing || cancel::is_blocked(pid, thread) {
+            if writing || cancel::is_blocked(pid, thread) || turn::is_queued(pid, thread) {
                 return true;
             }
             assert!(std::time::Instant::now() < deadline, "the call neither returned nor waits");
@@ -53,7 +44,7 @@ impl Call {
         }
     }
 
-    fn end(&mut self) -> (u64, u32, u32, Vec<u8>) {
+    pub(super) fn end(&mut self) -> (u64, u32, u32, Vec<u8>) {
         self.done.take().unwrap_or_else(|| self.rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the call returns"))
     }
 }
@@ -61,7 +52,7 @@ impl Call {
 impl Me {
     /// The probe's op_start: `name` of `h` on another thread; returns once
     /// it waits in it (or returned).
-    fn op(&mut self, name: &'static str, h: u64, len: u64) -> Call {
+    pub(super) fn op(&mut self, name: &'static str, h: u64, len: u64) -> Call {
         let (pid, wide) = (self.ctx.shared.borrow().pid, self.wide);
         let thread = crate::win32::tid::next_id();
         let (tx, rx) = ::std::sync::mpsc::channel();
@@ -95,7 +86,7 @@ impl Me {
         call
     }
 
-    fn op_end(&mut self, label: &str, call: &mut Call) {
+    pub(super) fn op_end(&mut self, label: &str, call: &mut Call) {
         let (ret, gle, n, data) = call.end();
         let mut line = format!("{label} ended=1 ret={} gle={} n={n}", u32::from(ret != 0), if ret != 0 { 0 } else { gle });
         if call.shows_data && n != DEAD {
@@ -106,20 +97,20 @@ impl Me {
     }
 
     /// The probe's client(): CreateFile of the name, its line.
-    fn open(&mut self, label: &str, flags: u64) -> u64 {
+    pub(super) fn open(&mut self, label: &str, flags: u64) -> u64 {
         let (h, gle) = self.checked("CreateFileA", &[NAME, 0xC000_0000, 0, 0, 3, flags, 0], false);
         let opened = h as u32 != u32::MAX;
         self.lines.push(Self::res(label, u64::from(opened), gle));
         h
     }
 
-    fn one(&mut self, label: &str, name: &str, args: &[u64], armed: bool) {
+    pub(super) fn one(&mut self, label: &str, name: &str, args: &[u64], armed: bool) {
         let (ret, gle) = self.checked(name, args, armed);
         self.lines.push(Self::res(label, ret, gle));
     }
 
     /// CancelSynchronousIo of `call`'s thread, through a handle to it.
-    fn csi(&mut self, label: &str, thread: u32) {
+    pub(super) fn csi(&mut self, label: &str, thread: u32) {
         let handle = 0x7_7770;
         self.ctx.shared.borrow_mut().sync.objects.insert(handle, crate::win32::sync::Object::Thread { id: thread, exit: None });
         self.one(label, "CancelSynchronousIo", &[u64::from(handle)], false);
@@ -156,12 +147,12 @@ impl Me {
         self.lines.push(Self::res(label, ret, gle) + &format!(" n={n}"));
     }
 
-    fn new_server(&mut self, open: u64, mode: u64, size: u64) -> u64 {
+    pub(super) fn new_server(&mut self, open: u64, mode: u64, size: u64) -> u64 {
         self.name();
         self.server(open, mode, 4, size)
     }
 
-    fn anonymous_pipe(&mut self) -> (u64, u64) {
+    pub(super) fn anonymous_pipe(&mut self) -> (u64, u64) {
         assert_eq!(self.call("CreatePipe", &[HANDLES, HANDLES + 8, 0, 0]), 1);
         (self.m.read_ptr(HANDLES as u32).unwrap(), self.m.read_ptr(HANDLES as u32 + 8).unwrap())
     }
@@ -192,6 +183,7 @@ pub(super) fn round1571(me: &mut Me) {
     me.wr("d-byte-server-write-after", s, b"y");
     me.one("d-byte-server-flush", "FlushFileBuffers", &[s], true);
     me.one("d-byte-disconnect-again", "DisconnectNamedPipe", &[s], false);
+    me.one("d-byte-wait100", "WaitNamedPipeA", &[NAME, 100], false);
     let pre = me.open("d-byte-open-before-connect", 0);
     assert_eq!(pre as u32, u32::MAX);
     let mut connect = me.op("ConnectNamedPipe", s, 0);
@@ -249,9 +241,14 @@ pub(super) fn round1571(me: &mut Me) {
     me.close(&[c, s]);
     let s = me.new_server(0, 0, 16);
     let c = me.open("d-server-blocked-open", 0);
+    // (The disconnect, on a third thread, waits behind the read, #1578.)
     let mut read = me.op("ReadFile", s, 64);
-    me.one("d-server-blocked-disconnect", "DisconnectNamedPipe", &[s], false);
-    read.end();
+    let mut disconnect = me.op("DisconnectNamedPipe", s, 0);
+    let waits = disconnect.waits();
+    me.lines.push(format!("d-server-blocked-disconnect still-writing={}", u32::from(waits)));
+    me.csi("d-server-blocked-cancel", read.thread);
+    me.op_end("d-server-blocked-read", &mut read);
+    me.op_end("d-server-blocked-disconnect", &mut disconnect);
     me.rd("d-server-blocked-client-read", c, 64);
     me.close(&[c, s]);
 

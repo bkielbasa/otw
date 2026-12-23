@@ -442,4 +442,157 @@ c-connect-cancelioex ret=1 gle=0
 c-connect-cancelioex-connect ended=1 ret=0 gle=995 n=57005
 c-not-in-io ret=0 gle=1168
 c-self ret=0 gle=1168
+w-none ret=0 gle=2 took=none
+w-listening ret=1 gle=0 took=none
+w-busy-open ret=1 gle=0
+w-busy-100 ret=0 gle=121 took=timeout
+w-busy-default ret=0 gle=121 took=timeout
+w-new-waits waits=1
+w-new ended=1 cancelled=0 ret=1 gle=0 took=some
+w-new-open ret=1 gle=0
+w-disc ret=1 gle=0
+w-disc-100 ret=0 gle=121 took=timeout
+w-forever-waits waits=1
+w-forever ended=1 cancelled=0 ret=1 gle=0 took=some
+w-forever-open ret=1 gle=0
+w-forever-connect ended=1 cancelled=0 ret=1 gle=0
+w-300-open ret=1 gle=0
+w-300-default ret=0 gle=121 took=timeout
+w-300-given ret=0 gle=121 took=timeout
+w-gone-waits waits=1
+w-gone ended=1 cancelled=0 ret=0 gle=2 took=some
+w-gone-after ret=0 gle=2 took=none
+w-closing-open ret=1 gle=0
+w-closing-100 ret=0 gle=121 took=timeout
+w-closing-open-again ret=0 gle=231
+w-closing-disc ret=1 gle=0
+w-closing-connect-wait ended=1 cancelled=0 ret=1 gle=0 took=some
+w-closing-reopen ret=1 gle=0
+w-closing-connect ended=1 cancelled=0 ret=1 gle=0
+s-read-open ret=1 gle=0
+s-read-read waits=1
+s-read-go ret=1 gle=0 n=2
+s-read-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-read-read-end ended=1 cancelled=1 ret=0 gle=995 n=0 data=""
+s-read-after ret=1 gle=0 n=0 avail=0 left=0 data=""
+s-write-open ret=1 gle=0
+s-write-write waits=1
+s-write-go ret=1 gle=0 n=2
+s-write-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-write-write-end ended=1 cancelled=0 ret=1 gle=0 n=2
+s-write-after ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+s-peek-open ret=1 gle=0
+s-peek-peek waits=1
+s-peek-go ret=1 gle=0 n=2
+s-peek-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-peek-peek-end ended=1 cancelled=0 ret=1 gle=0 n=0 avail=0
+s-peek-after ret=1 gle=0 n=0 avail=0 left=0 data=""
+s-flush-open ret=1 gle=0
+s-flush-flush waits=1
+s-flush-go ret=1 gle=0 n=2
+s-flush-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-flush-flush-end ended=1 cancelled=0 ret=1 gle=0
+s-flush-after ret=1 gle=0 n=0 avail=0 left=0 data=""
+s-state-open ret=1 gle=0
+s-state-state waits=1
+s-state-go ret=1 gle=0 n=2
+s-state-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-state-state-end ended=1 cancelled=0 ret=1 gle=0 state=0 instances=1
+s-state-after ret=1 gle=0 n=0 avail=0 left=0 data=""
+s-info-open ret=1 gle=0
+s-info-info waits=1
+s-info-go ret=1 gle=0 n=2
+s-info-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-info-info-end ended=1 cancelled=0 ret=1 gle=0 flags=0x1 out=512
+s-info-after ret=1 gle=0 n=0 avail=0 left=0 data=""
+s-setstate-open ret=1 gle=0
+s-setstate-setstate waits=1
+s-setstate-go ret=1 gle=0 n=2
+s-setstate-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-setstate-setstate-end ended=1 cancelled=0 ret=1 gle=0
+s-setstate-after ret=1 gle=0 n=0 avail=0 left=0 data=""
+s-connect-open ret=1 gle=0
+s-connect-connect waits=1
+s-connect-go ret=1 gle=0 n=2
+s-connect-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-connect-connect-end ended=1 cancelled=0 ret=0 gle=535
+s-connect-after ret=1 gle=0 n=0 avail=0 left=0 data=""
+s-disconnect-open ret=1 gle=0
+s-disconnect-disconnect waits=1
+s-disconnect-go ret=1 gle=0 n=2
+s-disconnect-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-disconnect-disconnect-end ended=1 cancelled=0 ret=1 gle=0
+s-disconnect-after ret=0 gle=233 n=57005 avail=57005 left=57005
+s-close-open ret=1 gle=0
+s-close-close waits=1
+s-close-go ret=1 gle=0 n=2
+s-close-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-close-close-end ended=1 cancelled=0 ret=1 gle=0
+s-close-after ret=0 gle=109 n=57005 avail=57005 left=57005
+s-client-write-open ret=1 gle=0
+s-client-write-write waits=1
+s-client-write-go ret=1 gle=0 n=2
+s-client-write-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-client-write-write-end ended=1 cancelled=0 ret=1 gle=0 n=2
+s-client-write-after ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+s-client-peek-open ret=1 gle=0
+s-client-peek-peek waits=1
+s-client-peek-go ret=1 gle=0 n=2
+s-client-peek-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-client-peek-peek-end ended=1 cancelled=0 ret=1 gle=0 n=0 avail=0
+s-client-peek-after ret=1 gle=0 n=0 avail=0 left=0 data=""
+s-client-close-open ret=1 gle=0
+s-client-close-close waits=1
+s-client-close-go ret=1 gle=0 n=2
+s-client-close-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-client-close-close-end ended=1 cancelled=0 ret=1 gle=0
+s-client-close-after ret=0 gle=109 n=57005 avail=57005 left=57005
+s-dup-write-open ret=1 gle=0
+s-dup-write-write waits=1
+s-dup-write-go ret=1 gle=0 n=2
+s-dup-write-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-dup-write-write-end ended=1 cancelled=0 ret=1 gle=0 n=2
+s-dup-write-after ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+s-dup-close-open ret=1 gle=0
+s-dup-close-close waits=0
+s-dup-close-go ret=1 gle=0 n=2
+s-dup-close-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+s-dup-close-close-end ended=1 cancelled=0 ret=1 gle=0
+s-dup-close-after ret=1 gle=0 n=0 avail=0 left=0 data=""
+a-read-read waits=1
+a-read-go ret=1 gle=0 n=2
+a-read-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+a-read-read-end ended=1 cancelled=1 ret=0 gle=995 n=0 data=""
+a-peek-peek waits=1
+a-peek-go ret=1 gle=0 n=2
+a-peek-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+a-peek-peek-end ended=1 cancelled=0 ret=1 gle=0 n=0 avail=0
+a-close-close waits=1
+a-close-go ret=1 gle=0 n=2
+a-close-read ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+a-close-close-end ended=1 cancelled=0 ret=1 gle=0
+s-conn-state-state waits=1
+s-conn-state-open ret=1 gle=0
+s-conn-state-connect ended=1 cancelled=0 ret=1 gle=0
+s-conn-state-state-end ended=1 cancelled=0 ret=1 gle=0 state=0 instances=1
+s-conn-write-write waits=1
+s-conn-write-open ret=1 gle=0
+s-conn-write-connect ended=1 cancelled=0 ret=1 gle=0
+s-conn-write-write-end ended=1 cancelled=0 ret=1 gle=0 n=2
+s-conn-close-close waits=1
+s-conn-close-open ret=1 gle=0
+s-conn-close-connect ended=1 cancelled=0 ret=1 gle=0
+s-conn-close-close-end ended=1 cancelled=0 ret=1 gle=0
+s-full-open ret=1 gle=0
+s-full-read waits=1
+s-full-server-write ret=1 gle=0 n=2
+s-full-read-after-write waits=1
+s-full-server-read ret=1 gle=0 n=100
+s-full-write ended=1 cancelled=0 ret=1 gle=0 n=100
+s-full-read-end ended=1 cancelled=0 ret=1 gle=0 n=2 data="rr"
+a-full-close waits=1
+a-full-drain ret=1 gle=0 n=10000
+a-full-write ended=1 cancelled=0 ret=1 gle=0 n=10000
+a-full-close-end ended=1 cancelled=0 ret=1 gle=0
+a-full-drain-after ret=0 gle=109 n=0
 end

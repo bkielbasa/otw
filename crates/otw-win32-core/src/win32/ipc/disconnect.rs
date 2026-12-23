@@ -121,11 +121,11 @@ fn finish_pending(ctx: &ApiContext, memory: &mut dyn GuestMemory, pipe: u64) {
 
 /// ConnectNamedPipe of a disconnected server end: it listens again.
 pub(super) fn listen(pipe: u64) {
-    kobj::with(|k| {
-        if let Some(p) = k.pipes.get_mut(&pipe) {
-            p.disconnected = false;
-        }
-    });
+    let listens = kobj::with(|k| k.pipes.get_mut(&pipe).is_some_and(|p| std::mem::replace(&mut p.disconnected, false)));
+    if listens {
+        // (A WaitNamedPipe of its name ends, #1577.)
+        kobj::notify();
+    }
 }
 
 /// What a call of end `side` of `pipe` that only asks about it

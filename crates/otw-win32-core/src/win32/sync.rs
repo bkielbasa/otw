@@ -125,6 +125,9 @@ pub struct Wait {
     /// SuspendThread on the waiting thread itself (#642): the wait ends
     /// once the thread is resumed, and only then.
     until_resumed: bool,
+    /// A pipe call waiting for what `ipc::wait_over` looks at: an
+    /// instance that listens, a synchronous handle's turn (#1577, #1578).
+    ipc: bool,
 }
 
 /// Wake-ups of a condition variable or address: all waiters (a count),
@@ -463,6 +466,20 @@ pub fn nap_off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> b
         return false;
     }
     let wait = Wait { deadline: Some(deadline_after(ms)), timeout: ms, ..Wait::default() };
+    ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
+    true
+}
+
+/// Take the running thread off the CPU until `ipc::wait_over` says what
+/// its pipe call waits for came, or for `ms` (INFINITE: no time limit), if
+/// it can come off; the call is made again when it next runs.
+pub fn off_cpu_for_pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> bool {
+    let thread = memory.current_thread();
+    if !memory.suspend_thread() {
+        return false;
+    }
+    let deadline = (ms != INFINITE).then(|| deadline_after(ms));
+    let wait = Wait { deadline, timeout: ms, ipc: true, ..Wait::default() };
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
     true
 }

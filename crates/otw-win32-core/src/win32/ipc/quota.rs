@@ -255,6 +255,7 @@ pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
                         return Read::Failed(ERROR_IO_PENDING);
                     }
                     ctx.shared.borrow_mut().ipc.writing.insert((thread, handle), id);
+                    turn::hold(ctx, memory, handle, true); // (#1578)
                     id
                 }
             }
@@ -299,7 +300,9 @@ pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
                 Some(ERROR_OPERATION_ABORTED)
             }
         };
-        ctx.shared.borrow_mut().ipc.writing.remove(&(thread, handle));
+        if ctx.shared.borrow_mut().ipc.writing.remove(&(thread, handle)).is_some() {
+            turn::release(ctx, memory);
+        }
         return match failed {
             None => {
                 if done != 0 {

@@ -40,6 +40,8 @@ fn me(ctx: &ApiContext, memory: &dyn GuestMemory) -> (u32, u32) {
 
 /// The calling thread waits in a blocking call on `handle`.
 pub(super) fn block(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) {
+    // (It holds its end meanwhile: another thread's call of it waits, #1578.)
+    turn::hold(ctx, memory, handle, false);
     let (pid, thread) = me(ctx, memory);
     let mut b = blocked();
     match b.iter_mut().find(|x| x.pid == pid && x.thread == thread) {
@@ -58,6 +60,8 @@ pub(super) fn cancelled(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
         return false;
     }
     b.remove(at);
+    drop(b);
+    turn::release(ctx, memory);
     true
 }
 
@@ -65,6 +69,7 @@ pub(super) fn cancelled(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
 pub(super) fn unblock(ctx: &ApiContext, memory: &dyn GuestMemory) {
     let (pid, thread) = me(ctx, memory);
     blocked().retain(|x| x.pid != pid || x.thread != thread);
+    turn::release(ctx, memory);
 }
 
 /// Cancel this process's blocking pipe reads and connects, on `handle`

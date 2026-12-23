@@ -158,6 +158,8 @@ pub struct Pipe {
     pub wake: Vec<u32>,
     /// DisconnectNamedPipe: this server end until its next ConnectNamedPipe, or what its client's handles were moved to (`ipc::disconnect`, #1571).
     pub disconnected: bool,
+    /// CreateNamedPipe's default timeout, 0 for 50 ms (WaitNamedPipe's NMPWAIT_USE_DEFAULT_WAIT, #1577).
+    pub timeout: u32,
 }
 
 /// A write that did not fit in its reader's buffer (`ipc::quota`): its
@@ -792,6 +794,13 @@ impl Kernel {
     /// any handle to the same object.
     pub fn is_synchronous(&self, pid: u32, handle: u32) -> bool {
         self.handles.get(&(pid, handle)).is_some_and(|id| self.synchronous.contains(id))
+    }
+
+    /// The synchronous pipe end (file object) behind `pid`'s `handle`, and
+    /// how many handles of any process it has (`ipc::turn`, #1578).
+    pub fn synchronous_pipe_end(&self, pid: u32, handle: u32) -> Option<(u64, usize)> {
+        let id = *self.handles.get(&(pid, handle))?;
+        (self.synchronous.contains(&id) && matches!(self.objects.get(&id), Some(Object::PipeEnd { .. }))).then(|| (id, self.handles.values().filter(|&&o| o == id).count()))
     }
 
     /// Bind the object behind `pid`'s `handle` to `pid`'s `port` with

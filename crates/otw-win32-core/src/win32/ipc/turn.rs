@@ -1,0 +1,217 @@
+//! Calls on a synchronous pipe handle wait for one another (#1578). As
+//! measured on Windows (`pipe1518.c` round w1577, Server 2025 and 2022,
+//! x64 and x86 alike): while a thread is in a blocking ReadFile of an end
+//! opened without FILE_FLAG_OVERLAPPED (a server end, a client end, an
+//! anonymous pipe's), another thread's ReadFile, WriteFile, PeekNamedPipe,
+//! FlushFileBuffers, GetNamedPipeHandleState, GetNamedPipeInfo,
+//! SetNamedPipeHandleState, ConnectNamedPipe, DisconnectNamedPipe and
+//! CloseHandle of the same end wait until that read is over, then go on
+//! as they would have; so do those calls through a duplicate of the
+//! handle (the same file object), but CloseHandle of a duplicate, which
+//! is not the end's last handle, does not wait. The same behind a blocking
+//! ConnectNamedPipe and a WriteFile waiting for room in its reader's
+//! buffer: a duplex synchronous pipe read and written by two threads at
+//! once does not let the write past the read.
+//!
+//! A blocking call holds its end (`hold`, where it waits: `cancel::block`,
+//! `quota`'s writing) until it is over (`release`); a call of another
+//! thread on the same end queues behind it (`gate`) and goes once no call
+//! holds it and none queued before it, woken by the release (`kobj::notify`,
+//! and `wait_over` for a thread off the CPU), never by napping. A write
+//! behind a waiting write goes on into `quota`, which keeps it out of the
+//! pipe until the first is done, in the same read that ends the first
+//! (`q-anon-two-*`, round q1542): let through only once the first writer
+//! woke, it came in after the reader had read on. Overlapped ends, and
+//! one thread's calls, go as before.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// A thread of a process (and whether `tid` knows it, so that its end
+/// tells that the thread is gone).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Who {
+    pid: u32,
+    thread: u32,
+    known: bool,
+    /// A WriteFile (holding, or queued): a write waiting for room holds
+    /// its end from the calls but another write, which waits behind it in
+    /// the pipe (`quota`) as before.
+    write: bool,
+}
+
+impl Who {
+    fn of(pid: u32, thread: u32, write: bool) -> Self {
+        Self { pid, thread, known: crate::win32::tid::alive(thread), write }
+    }
+
+    fn is(&self, pid: u32, thread: u32) -> bool {
+        self.pid == pid && self.thread == thread
+    }
+
+    fn alive(&self) -> bool {
+        !self.known || crate::win32::tid::alive(self.thread)
+    }
+}
+
+#[derive(Default)]
+struct Table {
+    /// The ends a blocking call is under way on, and by whom.
+    held: Vec<(u64, Who)>,
+    /// The calls waiting for an end, in the order they came.
+    queued: Vec<(u64, Who)>,
+}
+
+static TABLE: std::sync::Mutex<Table> = std::sync::Mutex::new(Table { held: Vec::new(), queued: Vec::new() });
+
+fn table() -> std::sync::MutexGuard<'static, Table> {
+    TABLE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// At most this long in place between looks if a wake is missed (tests:
+/// only the wake).
+const FALLBACK: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 10_000 } else { 50 });
+
+/// The calling thread's blocking call on `handle` holds the handle's end
+/// (a synchronous one) until `release`.
+pub(super) fn hold(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32, write: bool) {
+    let (pid, thread) = (pid(ctx), memory.current_thread());
+    let Some((object, _)) = kobj::with(|k| k.synchronous_pipe_end(pid, handle)) else { return };
+    let mut t = table();
+    if !t.held.iter().any(|(o, w)| *o == object && w.is(pid, thread)) {
+        t.held.push((object, Who::of(pid, thread, write)));
+    }
+}
+
+/// The calling thread's blocking call is over: the calls queued behind it
+/// look again.
+pub(super) fn release(ctx: &ApiContext, memory: &dyn GuestMemory) {
+    let (pid, thread) = (pid(ctx), memory.current_thread());
+    let released = {
+        let mut t = table();
+        let before = t.held.len();
+        t.held.retain(|(_, w)| !w.is(pid, thread));
+        t.held.len() != before
+    };
+    if released {
+        kobj::notify();
+    }
+}
+
+/// Whether thread `thread` of `pid` may make its call on `object` now:
+/// no other thread's call holds it, and none queued before it. (Calls of
+/// threads gone are forgotten.)
+fn may_go(t: &mut Table, object: u64, pid: u32, thread: u32, write: bool) -> bool {
+    t.held.retain(|(_, w)| w.alive());
+    t.queued.retain(|(_, w)| w.alive());
+    let held = t.held.iter().any(|(o, w)| *o == object && !w.is(pid, thread) && !(w.write && write));
+    let mine = t.held.iter().any(|(o, w)| *o == object && w.is(pid, thread));
+    let ahead = t.queued.iter().take_while(|(_, w)| !w.is(pid, thread)).any(|(o, _)| *o == object);
+    mine || (!held && !ahead)
+}
+
+/// The calls that wait for one under way on the same synchronous end.
+fn queues(name: &str) -> bool {
+    matches!(
+        name,
+        "ReadFile"
+            | "WriteFile"
+            | "PeekNamedPipe"
+            | "FlushFileBuffers"
+            | "GetNamedPipeHandleStateW"
+            | "GetNamedPipeHandleStateA"
+            | "GetNamedPipeInfo"
+            | "SetNamedPipeHandleState"
+            | "ConnectNamedPipe"
+            | "DisconnectNamedPipe"
+            | "TransactNamedPipe"
+            | "CloseHandle"
+    )
+}
+
+/// Before call `name` of handle `handle`: None, it goes on; Some(None),
+/// its thread came off the CPU to wait for its turn (the call is made
+/// again); Some(Some(code)), it fails (its process ends).
+pub(super) fn gate(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, handle: u32) -> Option<Option<u32>> {
+    if !queues(name) {
+        return None;
+    }
+    let (pid, thread) = (pid(ctx), memory.current_thread());
+    let (object, handles) = kobj::with(|k| k.synchronous_pipe_end(pid, handle))?;
+    // (Closing a handle that is not the end's last does not wait.)
+    if name == "CloseHandle" && handles > 1 {
+        return None;
+    }
+    let write = name == "WriteFile";
+    let leave = |pid: u32, thread: u32| table().queued.retain(|(_, w)| !w.is(pid, thread));
+    {
+        let mut t = table();
+        if may_go(&mut t, object, pid, thread, write) {
+            drop(t);
+            leave(pid, thread);
+            return None;
+        }
+        if !t.queued.iter().any(|(_, w)| w.is(pid, thread)) {
+            t.queued.push((object, Who::of(pid, thread, write)));
+        }
+    }
+    if sync::off_cpu_for_pipe(ctx, memory, u32::MAX) {
+        return Some(None);
+    }
+    let went = wait_in_place(ctx, memory, None, || may_go(&mut table(), object, pid, thread, write));
+    leave(pid, thread);
+    (went != Some(true)).then_some(Some(ERROR_OPERATION_ABORTED))
+}
+
+/// A thread that cannot come off the CPU waits where it is until `done`
+/// (Some(true)), `deadline` (Some(false)) or its process ends (None): the
+/// other threads of its process run meanwhile, what other processes ask
+/// of it is served, and it looks again at each change (`kobj::notify`).
+pub(super) fn wait_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, deadline: Option<std::time::Instant>, mut done: impl FnMut() -> bool) -> Option<bool> {
+    loop {
+        let generation = kobj::generation();
+        if done() {
+            return Some(true);
+        }
+        let now = std::time::Instant::now();
+        if deadline.is_some_and(|d| now >= d) {
+            return Some(false);
+        }
+        if sync::ending(ctx, memory) {
+            return None;
+        }
+        if sync::run_ready_threads(ctx, memory) {
+            continue;
+        }
+        crate::win32::remote::serve(ctx, memory);
+        let wait = deadline.map_or(FALLBACK, |d| FALLBACK.min(d - now));
+        crate::kernel::lock::unlocked(|| kobj::wait_change(generation, wait));
+    }
+}
+
+/// Whether thread `thread` of `pid`, off the CPU queued for an end, may go.
+pub(super) fn over(pid: u32, thread: u32) -> bool {
+    let mut t = table();
+    let Some(&(object, who)) = t.queued.iter().find(|(_, w)| w.is(pid, thread)) else { return false };
+    may_go(&mut t, object, pid, thread, who.write)
+}
+
+/// Whether a thread of `pid` is queued for an end.
+pub(super) fn waiting(pid: u32) -> bool {
+    table().queued.iter().any(|(_, w)| w.pid == pid)
+}
+
+/// Whether thread `thread` of `pid` waits for its turn (a test's look for
+/// the probe's Sleep(200)).
+#[cfg(test)]
+pub(super) fn is_queued(pid: u32, thread: u32) -> bool {
+    table().queued.iter().any(|(_, w)| w.is(pid, thread))
+}
+
+#[cfg(test)]
+#[path = "turn_tests.rs"]
+mod tests;

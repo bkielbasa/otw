@@ -31,6 +31,9 @@ pub(super) fn ready(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32,
     if wait.deadline.is_some_and(|deadline| now >= deadline) {
         return true;
     }
+    if wait.ipc {
+        return crate::win32::ipc::wait_over(ctx, thread);
+    }
     if wait.alertable && ctx.shared.borrow().sync.apcs.pending(thread, now) {
         return true;
     }

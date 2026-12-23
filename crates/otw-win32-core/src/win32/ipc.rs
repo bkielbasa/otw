@@ -114,7 +114,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ConnectNamedPipe" | "CancelIoEx" | "GetHandleInformation" | "SetFileCompletionNotificationModes" | "WaitNamedPipeW" | "WaitNamedPipeA" => 2,
         "TerminateProcess" | "UnmapViewOfFileEx" => 2,
         "CreatePipe" => 4,
-        "DisconnectNamedPipe" | "CancelIo" | "CancelSynchronousIo" | "CloseHandle" | "UnmapViewOfFile" | "GetFileType" | "GetProcessId" => 1,
+        "DisconnectNamedPipe" | "FlushFileBuffers" | "CancelIo" | "CancelSynchronousIo" | "CloseHandle" | "UnmapViewOfFile" | "GetFileType" | "GetProcessId" => 1,
         "ReadFile" | "WriteFile" | "MapViewOfFile" => 5,
         "SetHandleInformation" | "OpenProcess" | "OpenFileMappingW" | "OpenFileMappingA" => 3,
         "GetOverlappedResult" | "CreateIoCompletionPort" | "SetNamedPipeHandleState" => 4,
@@ -476,7 +476,13 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 
 /// Whether there are overlapped operations waiting.
 pub fn has_pending(ctx: &ApiContext) -> bool {
-    !ctx.shared.borrow().ipc.pending.is_empty()
+    !ctx.shared.borrow().ipc.pending.is_empty() || turn::waiting(pid(ctx)) || wait_named::waiting(pid(ctx))
+}
+
+/// Whether thread `thread`, off the CPU in a pipe call that waits for an
+/// instance to listen or for its handle's turn, may go on (#1577, #1578).
+pub fn wait_over(ctx: &ApiContext, thread: u32) -> bool {
+    turn::over(pid(ctx), thread) || wait_named::over(pid(ctx), thread)
 }
 
 /// Wait a moment for another process (the thread gives way to others);
@@ -870,6 +876,11 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    // (A synchronous handle's call waits for another thread's, #1578.)
+    if let Some(failed) = turn::gate(ctx, memory, name, a.first().copied().unwrap_or(0) as u32) {
+        failed.into_iter().for_each(|code| set_error(ctx, code));
+        return Some(ApiOutcome::wide(0, count));
+    }
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
@@ -967,6 +978,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     made.mode[0] = pipe_mode & (message::PIPE_READMODE_MESSAGE | message::PIPE_NOWAIT);
                     made.sizes = [p(4), p(5)];
                     made.max_instances = p(3);
+                    made.timeout = p(6);
                 }
                 let Some(end) = k.create(me, Object::PipeEnd { pipe, side: 0 }) else {
                     // (No value left, #1479.)
@@ -1009,6 +1021,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if trace(ctx) {
                 eprintln!("[ipc {me}] CreateNamedPipe {pipe_name} = {handle:#x}");
             }
+            // (A WaitNamedPipe of the name looks again, #1577.)
+            kobj::notify();
             set_error(ctx, 0);
             ok(handle as u64)
         }
@@ -1164,11 +1178,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(pipe_name) = pipe_name_in(memory, p(0), name == "WaitNamedPipeW").map(|n| pipe_key(ctx, &n)) else {
                 return fail(ERROR_FILE_NOT_FOUND, 0);
             };
-            let ready = kobj::with(|k| k.listening_pipe(&pipe_name).is_some());
-            if ready {
-                ok(1)
-            } else {
-                fail(ERROR_FILE_NOT_FOUND, 0)
+            match wait_named::wait(ctx, memory, &pipe_name, p(1)) {
+                Some(Ok(())) => ok(1),
+                Some(Err(code)) => fail(code, 0),
+                None => ok(0),
             }
         }
         "GetNamedPipeInfo" => {
@@ -2610,6 +2623,8 @@ mod disconnect;
 pub use disconnect::flush_error;
 mod message;
 mod quota;
+mod turn;
+mod wait_named;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]

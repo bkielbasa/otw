@@ -21,11 +21,13 @@ const WINDOWS: &str = include_str!("../testdata/pipe1518-windows.txt");
 /// #1542: contexts of its pid on threads of the test's.)
 fn skipped(line: &str) -> bool {
     let label = line.split([' ', '=']).next().unwrap_or("");
-    ["transact", "transact-short", "transact-short-rest", "call", "call-short"].contains(&label) || round1571::skipped(label)
+    ["transact", "transact-short", "transact-short-rest", "call", "call-short"].contains(&label)
 }
 
 #[path = "round1571_tests.rs"]
 mod round1571;
+#[path = "round1577_tests.rs"]
+mod round1577;
 
 const NAME: u64 = 0x1_0000;
 const BUF: u64 = 0x8000;
@@ -689,7 +691,7 @@ impl Writer {
             }
             let (pid, thread) = (self.pid, self.thread);
             let waits = kobj::with(|k| k.pipes.values().any(|p| (0..2).any(|to| p.stalled[to].iter().any(|s| s.pid == pid && s.thread == thread && !s.cancelled && !p.stall_done(to, s)))));
-            if waits {
+            if waits || turn::is_queued(pid, thread) {
                 return true;
             }
             assert!(std::time::Instant::now() < deadline, "the writer neither returned nor waits");
@@ -1023,6 +1025,7 @@ fn replays(wide: bool) {
     round2(&mut me);
     round1542(&mut me);
     round1571::round1571(&mut me);
+    round1577::round1577(&mut me);
     me.lines.push("end".into());
     let windows: Vec<&str> = WINDOWS.lines().filter(|line| !skipped(line)).collect();
     let ours: Vec<&str> = me.lines.iter().map(String::as_str).filter(|line| !skipped(line)).collect();

@@ -14,6 +14,7 @@
  */
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static HANDLE g_main, g_arm, g_disarm;
@@ -1449,6 +1450,368 @@ static void round1571(void)
     CloseHandle(ov2.hEvent);
 }
 
+/* Round w1577 (#1577, #1578): WaitNamedPipe of a pipe whose instances are
+ * busy, disconnected or closing, and what ends its wait; and which calls
+ * on a synchronous handle wait for the one another thread has under way.
+ * Every call that may wait is made on a thread of its own (`q_start`) and
+ * cancelled (CancelSynchronousIo) when it has not ended a second later. */
+enum { Q_READ, Q_WRITE, Q_PEEK, Q_FLUSH, Q_STATE, Q_INFO, Q_SETSTATE, Q_CLOSE, Q_DISCONNECT, Q_CONNECT, Q_WAIT };
+
+struct q {
+    int kind;
+    HANDLE h;
+    const char *nm;
+    DWORD len, ms, expect;
+    BOOL ret;
+    DWORD gle, n, a, took;
+    char got[128];
+};
+
+static char wbuf[20000];
+
+static DWORD WINAPI q_thread(void *p)
+{
+    struct q *o = p;
+    DWORD mode = PIPE_READMODE_BYTE, t0;
+    o->n = 0xdead;
+    o->a = 0xdead;
+    SetLastError(0xdead);
+    t0 = GetTickCount();
+    switch (o->kind) {
+    case Q_READ:
+        o->ret = ReadFile(o->h, o->got, o->len, &o->n, NULL);
+        break;
+    case Q_WRITE:
+        o->ret = WriteFile(o->h, wbuf, o->len, &o->n, NULL);
+        break;
+    case Q_PEEK:
+        o->ret = PeekNamedPipe(o->h, o->got, sizeof o->got, &o->n, &o->a, NULL);
+        break;
+    case Q_FLUSH:
+        o->ret = FlushFileBuffers(o->h);
+        break;
+    case Q_STATE:
+        o->ret = GetNamedPipeHandleStateA(o->h, &o->a, &o->n, NULL, NULL, NULL, 0);
+        break;
+    case Q_INFO:
+        o->ret = GetNamedPipeInfo(o->h, &o->a, &o->n, NULL, NULL);
+        break;
+    case Q_SETSTATE:
+        o->ret = SetNamedPipeHandleState(o->h, &mode, NULL, NULL);
+        break;
+    case Q_CLOSE:
+        o->ret = CloseHandle(o->h);
+        break;
+    case Q_DISCONNECT:
+        o->ret = DisconnectNamedPipe(o->h);
+        break;
+    case Q_CONNECT:
+        o->ret = ConnectNamedPipe(o->h, NULL);
+        break;
+    default:
+        o->ret = WaitNamedPipeA(o->nm, o->ms);
+        break;
+    }
+    o->gle = GetLastError();
+    o->took = GetTickCount() - t0;
+    return 0;
+}
+
+/* Call `kind` of `h` on a thread of its own; 200 ms later. */
+static HANDLE q_start(struct q **out, int kind, HANDLE h, DWORD len)
+{
+    struct q *o = calloc(1, sizeof *o);
+    HANDLE t;
+    o->kind = kind;
+    o->h = h;
+    o->len = len;
+    o->gle = 0xdead;
+    t = CreateThread(NULL, 0, q_thread, o, 0, NULL);
+    Sleep(200);
+    *out = o;
+    return t;
+}
+
+/* WaitNamedPipe(nm, ms) on a thread of its own; `expect` the time it
+ * should wait out when it times out. */
+static HANDLE q_wait(struct q **out, const char *nm, DWORD ms, DWORD expect)
+{
+    struct q *o = calloc(1, sizeof *o);
+    HANDLE t;
+    o->kind = Q_WAIT;
+    o->nm = nm;
+    o->ms = ms;
+    o->expect = expect;
+    o->gle = 0xdead;
+    t = CreateThread(NULL, 0, q_thread, o, 0, NULL);
+    Sleep(200);
+    *out = o;
+    return t;
+}
+
+static void q_still(const char *label, HANDLE t)
+{
+    printf("%s waits=%d\n", label, WaitForSingleObject(t, 0) == WAIT_TIMEOUT);
+}
+
+/* How long a WaitNamedPipe took: none (under 20 ms), its timeout
+ * (`expect`, 20 ms early at most), or some time in between. */
+static const char *took(DWORD ms, DWORD expect)
+{
+    if (ms + 20 >= expect)
+        return ms < expect + 1500 ? "timeout" : "long";
+    return ms < 20 ? "none" : "some";
+}
+
+static void q_end(const char *label, HANDLE t, struct q *o, DWORD patience)
+{
+    DWORD w = WaitForSingleObject(t, patience);
+    int cancelled = 0;
+    if (w != WAIT_OBJECT_0) {
+        cancelled = CancelSynchronousIo(t) ? 1 : 2;
+        w = WaitForSingleObject(t, 2000);
+    }
+    printf("%s ended=%d cancelled=%d", label, w == WAIT_OBJECT_0, cancelled);
+    if (w != WAIT_OBJECT_0) {
+        printf("\n");
+        return; /* (left to it, and its struct) */
+    }
+    printf(" ret=%d gle=%lu", o->ret ? 1 : 0, o->ret ? 0 : o->gle);
+    switch (o->kind) {
+    case Q_READ:
+    case Q_WRITE:
+        printf(" n=%lu", o->n);
+        if (o->kind == Q_READ && o->n != 0xdead)
+            data(o->got, o->n);
+        break;
+    case Q_PEEK:
+        printf(" n=%lu avail=%lu", o->n, o->a);
+        break;
+    case Q_STATE:
+        printf(" state=%#lx instances=%lu", o->a, o->n);
+        break;
+    case Q_INFO:
+        printf(" flags=%#lx out=%lu", o->a, o->n);
+        break;
+    case Q_WAIT:
+        printf(" took=%s", took(o->took, o->expect));
+        break;
+    }
+    printf("\n");
+    CloseHandle(t);
+    free(o);
+}
+
+static void wnpt(const char *label, const char *nm, DWORD ms, DWORD expect)
+{
+    BOOL ret;
+    DWORD t0, gle;
+    SetLastError(0xdead);
+    t0 = GetTickCount();
+    ret = WaitNamedPipeA(nm, ms);
+    gle = GetLastError();
+    res(label, ret, gle);
+    printf(" took=%s\n", took(GetTickCount() - t0, expect));
+}
+
+static const char *const q_names[] = { "read", "write", "peek", "flush", "state", "info", "setstate", "close", "disconnect", "connect" };
+
+/* A thread blocked in ReadFile of a synchronous end (the server's, or the
+ * client's when `client`); call `kind` of the same end (of a duplicate of
+ * its handle when `dup`) from another; the other end then writes "go". */
+static void s_case(const char *p, int kind, BOOL on_client, BOOL dup)
+{
+    char nm[MAX_PATH], l[64];
+    HANDLE s, c, h, d = NULL, t, t2;
+    struct q *o, *o2;
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    sprintf(l, "%s-open", p);
+    c = client(l, nm, 0);
+    h = on_client ? c : s;
+    if (dup)
+        DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &d, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    t = q_start(&o, Q_READ, h, 64);
+    t2 = q_start(&o2, kind, dup ? d : h, 2);
+    sprintf(l, "%s-%s", p, q_names[kind]);
+    q_still(l, t2);
+    sprintf(l, "%s-go", p);
+    wr(l, on_client ? s : c, "go", 2);
+    sprintf(l, "%s-read", p);
+    q_end(l, t, o, 1000);
+    sprintf(l, "%s-%s-end", p, q_names[kind]);
+    q_end(l, t2, o2, 1000);
+    sprintf(l, "%s-after", p);
+    pk(l, on_client ? s : c, 64);
+    if (d && kind != Q_CLOSE)
+        CloseHandle(d);
+    if (dup || kind != Q_CLOSE)
+        CloseHandle(h);
+    CloseHandle(on_client ? s : c);
+}
+
+/* A thread blocked in ReadFile of an anonymous pipe's read end; call
+ * `kind` of it from another; its write end then writes "go". */
+static void a_case(const char *p, int kind)
+{
+    char l[64];
+    HANDLE r, w, t, t2;
+    struct q *o, *o2;
+    CreatePipe(&r, &w, NULL, 0);
+    t = q_start(&o, Q_READ, r, 64);
+    t2 = q_start(&o2, kind, r, 2);
+    sprintf(l, "%s-%s", p, q_names[kind]);
+    q_still(l, t2);
+    sprintf(l, "%s-go", p);
+    wr(l, w, "go", 2);
+    sprintf(l, "%s-read", p);
+    q_end(l, t, o, 1000);
+    sprintf(l, "%s-%s-end", p, q_names[kind]);
+    q_end(l, t2, o2, 1000);
+    if (kind != Q_CLOSE)
+        CloseHandle(r);
+    CloseHandle(w);
+}
+
+/* A thread blocked in ConnectNamedPipe; call `kind` of the same end from
+ * another; then a client opens. */
+static void c_case(const char *p, int kind)
+{
+    char nm[MAX_PATH], l[64];
+    HANDLE s, c, t, t2;
+    struct q *o, *o2;
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    t = q_start(&o, Q_CONNECT, s, 0);
+    t2 = q_start(&o2, kind, s, 2);
+    sprintf(l, "%s-%s", p, q_names[kind]);
+    q_still(l, t2);
+    sprintf(l, "%s-open", p);
+    c = client(l, nm, 0);
+    sprintf(l, "%s-connect", p);
+    q_end(l, t, o, 1000);
+    sprintf(l, "%s-%s-end", p, q_names[kind]);
+    q_end(l, t2, o2, 1000);
+    if (c != INVALID_HANDLE_VALUE)
+        CloseHandle(c);
+    if (kind != Q_CLOSE)
+        CloseHandle(s);
+}
+
+static void round1577(void)
+{
+    char nm[MAX_PATH];
+    HANDLE s, s2, c, c2, r, w, t, t2;
+    struct q *o, *o2;
+    memset(wbuf, 'w', sizeof wbuf);
+
+    /* WaitNamedPipe: no such pipe; an instance listening; all busy. */
+    name(nm);
+    wnpt("w-none", nm, 100, 100);
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    wnpt("w-listening", nm, 100, 100);
+    c = client("w-busy-open", nm, 0);
+    wnpt("w-busy-100", nm, 100, 100);
+    wnpt("w-busy-default", nm, NMPWAIT_USE_DEFAULT_WAIT, 50);
+    /* A new instance comes while it waits. */
+    t = q_wait(&o, nm, 5000, 5000);
+    q_still("w-new-waits", t);
+    s2 = CreateNamedPipeA(nm, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 4, 512, 512, 0, NULL);
+    q_end("w-new", t, o, 4000);
+    c2 = client("w-new-open", nm, 0);
+    CloseHandle(c2);
+    CloseHandle(s2);
+    /* The instance disconnected; ConnectNamedPipe on another thread. */
+    disc("w-disc", s);
+    wnpt("w-disc-100", nm, 100, 100);
+    t = q_wait(&o, nm, NMPWAIT_WAIT_FOREVER, 0xFFFFFFFF);
+    q_still("w-forever-waits", t);
+    t2 = q_start(&o2, Q_CONNECT, s, 0);
+    q_end("w-forever", t, o, 4000);
+    c2 = client("w-forever-open", nm, 0);
+    q_end("w-forever-connect", t2, o2, 1000);
+    CloseHandle(c2);
+    CloseHandle(c);
+    CloseHandle(s);
+    /* The default timeout CreateNamedPipe gave (300 ms). */
+    name(nm);
+    s = CreateNamedPipeA(nm, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 4, 512, 512, 300, NULL);
+    c = client("w-300-open", nm, 0);
+    wnpt("w-300-default", nm, NMPWAIT_USE_DEFAULT_WAIT, 300);
+    wnpt("w-300-given", nm, 100, 100);
+    /* The pipe goes while it waits. */
+    t = q_wait(&o, nm, 3000, 3000);
+    q_still("w-gone-waits", t);
+    CloseHandle(c);
+    CloseHandle(s);
+    q_end("w-gone", t, o, 4000);
+    wnpt("w-gone-after", nm, 100, 100);
+    /* The client closed, the server end not yet disconnected. */
+    name(nm);
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    c = client("w-closing-open", nm, 0);
+    CloseHandle(c);
+    wnpt("w-closing-100", nm, 100, 100);
+    c = client("w-closing-open-again", nm, 0);
+    if (c != INVALID_HANDLE_VALUE)
+        CloseHandle(c);
+    disc("w-closing-disc", s);
+    t = q_wait(&o, nm, 3000, 3000);
+    t2 = q_start(&o2, Q_CONNECT, s, 0);
+    q_end("w-closing-connect-wait", t, o, 4000);
+    c = client("w-closing-reopen", nm, 0);
+    q_end("w-closing-connect", t2, o2, 1000);
+    CloseHandle(c);
+    CloseHandle(s);
+
+    /* Calls on a synchronous end another thread is reading. */
+    s_case("s-read", Q_READ, FALSE, FALSE);
+    s_case("s-write", Q_WRITE, FALSE, FALSE);
+    s_case("s-peek", Q_PEEK, FALSE, FALSE);
+    s_case("s-flush", Q_FLUSH, FALSE, FALSE);
+    s_case("s-state", Q_STATE, FALSE, FALSE);
+    s_case("s-info", Q_INFO, FALSE, FALSE);
+    s_case("s-setstate", Q_SETSTATE, FALSE, FALSE);
+    s_case("s-connect", Q_CONNECT, FALSE, FALSE);
+    s_case("s-disconnect", Q_DISCONNECT, FALSE, FALSE);
+    s_case("s-close", Q_CLOSE, FALSE, FALSE);
+    s_case("s-client-write", Q_WRITE, TRUE, FALSE);
+    s_case("s-client-peek", Q_PEEK, TRUE, FALSE);
+    s_case("s-client-close", Q_CLOSE, TRUE, FALSE);
+    s_case("s-dup-write", Q_WRITE, FALSE, TRUE);
+    s_case("s-dup-close", Q_CLOSE, FALSE, TRUE);
+    a_case("a-read", Q_READ);
+    a_case("a-peek", Q_PEEK);
+    a_case("a-close", Q_CLOSE);
+    c_case("s-conn-state", Q_STATE);
+    c_case("s-conn-write", Q_WRITE);
+    c_case("s-conn-close", Q_CLOSE);
+
+    /* A write waiting for room (16 bytes) on a client end; a read of the
+     * same end from another thread; the server then writes, then reads. */
+    name(nm);
+    s = CreateNamedPipeA(nm, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 4, 16, 16, 0, NULL);
+    c = client("s-full-open", nm, 0);
+    t = q_start(&o, Q_WRITE, c, 100);
+    t2 = q_start(&o2, Q_READ, c, 64);
+    q_still("s-full-read", t2);
+    wr("s-full-server-write", s, "rr", 2);
+    q_still("s-full-read-after-write", t2);
+    rdbig("s-full-server-read", s, 100);
+    q_end("s-full-write", t, o, 1000);
+    q_end("s-full-read-end", t2, o2, 1000);
+    CloseHandle(c);
+    CloseHandle(s);
+    /* An anonymous pipe's write end waiting for room, closed meanwhile. */
+    CreatePipe(&r, &w, NULL, 0);
+    t = q_start(&o, Q_WRITE, w, 10000);
+    t2 = q_start(&o2, Q_CLOSE, w, 0);
+    q_still("a-full-close", t2);
+    rdbig("a-full-drain", r, 20000);
+    q_end("a-full-write", t, o, 1000);
+    q_end("a-full-close-end", t2, o2, 1000);
+    rdbig("a-full-drain-after", r, 20000);
+    CloseHandle(r);
+}
+
 int main(void)
 {
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
@@ -1466,6 +1829,7 @@ int main(void)
     round2();
     round1542();
     round1571();
+    round1577();
     printf("end\n");
     return 0;
 }
