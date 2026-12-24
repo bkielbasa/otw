@@ -1,0 +1,122 @@
+ptr=4 sizeof(NETRESOURCEW)=32 sizeof(NETRESOURCEA)=32
+open-connected-w scope=1 type=0 usage=0 -> 0 le=997 handle=nonzero
+enum-connected-w round=0 -> 259 le=259 count=0 size=65536
+close-connected-w -> 0 le=48879
+open-connected-disk-w scope=1 type=1 usage=0 -> 0 le=997 handle=nonzero
+enum-connected-disk-w round=0 -> 259 le=259 count=0 size=65536
+close-connected-disk-w -> 0 le=48879
+open-connected-print-w scope=1 type=2 usage=0 -> 0 le=997 handle=nonzero
+enum-connected-print-w round=0 -> 259 le=259 count=0 size=65536
+close-connected-print-w -> 0 le=48879
+open-connected-usage-w scope=1 type=0 usage=0x1 -> 0 le=997 handle=nonzero
+enum-connected-usage-w round=0 -> 259 le=259 count=0 size=65536
+close-connected-usage-w -> 0 le=48879
+open-remembered-w scope=3 type=0 usage=0 -> 0 le=48879 handle=nonzero
+enum-remembered-w round=0 -> 259 le=259 count=0 size=65536
+close-remembered-w -> 0 le=48879
+open-remembered-disk-w scope=3 type=1 usage=0 -> 0 le=48879 handle=nonzero
+enum-remembered-disk-w round=0 -> 259 le=259 count=0 size=65536
+close-remembered-disk-w -> 0 le=48879
+open-globalnet-w scope=2 type=0 usage=0 -> 0 le=48879 handle=nonzero
+enum-globalnet-w round=0 -> 0 le=48879 count=3 size=65536
+enum-entry-w[0] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Plan 9 Network Provider" @65488 comment=NULL @NULL provider="Plan 9 Network Provider" @65440
+enum-entry-w[1] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Microsoft Terminal Services" @65384 comment=NULL @NULL provider="Microsoft Terminal Services" @65328
+enum-entry-w[2] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Microsoft Windows Network" @65276 comment=NULL @NULL provider="Microsoft Windows Network" @65224
+enum-globalnet-w round=1 -> 259 le=259 count=0 size=65536
+close-globalnet-w -> 0 le=48879
+open-globalnet-disk-w scope=2 type=1 usage=0x2 -> 0 le=48879 handle=nonzero
+enum-globalnet-disk-w round=0 -> 0 le=48879 count=3 size=65536
+enum-entry-w[0] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Plan 9 Network Provider" @65488 comment=NULL @NULL provider="Plan 9 Network Provider" @65440
+enum-entry-w[1] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Microsoft Terminal Services" @65384 comment=NULL @NULL provider="Microsoft Terminal Services" @65328
+enum-entry-w[2] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Microsoft Windows Network" @65276 comment=NULL @NULL provider="Microsoft Windows Network" @65224
+enum-globalnet-disk-w round=1 -> 259 le=259 count=0 size=65536
+close-globalnet-disk-w -> 0 le=48879
+open-globalnet-all-w scope=2 type=0 usage=0x13 -> 0 le=48879 handle=nonzero
+enum-globalnet-all-w round=0 -> 0 le=48879 count=3 size=65536
+enum-entry-w[0] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Plan 9 Network Provider" @65488 comment=NULL @NULL provider="Plan 9 Network Provider" @65440
+enum-entry-w[1] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Microsoft Terminal Services" @65384 comment=NULL @NULL provider="Microsoft Terminal Services" @65328
+enum-entry-w[2] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Microsoft Windows Network" @65276 comment=NULL @NULL provider="Microsoft Windows Network" @65224
+enum-globalnet-all-w round=1 -> 259 le=259 count=0 size=65536
+close-globalnet-all-w -> 0 le=48879
+open-context-w scope=5 type=0 usage=0 -> 0 le=1208 handle=nonzero
+enum-context-w round=0 -> 0 le=48879 count=1 size=65536
+enum-entry-w[0] scope=2 type=0 display=7 usage=0x2 local=NULL @NULL remote=NULL @NULL comment="Entire Network" @65506 provider=NULL @NULL
+enum-context-w round=1 -> 259 le=259 count=0 size=65536
+close-context-w -> 0 le=48879
+open-context-disk-w scope=5 type=1 usage=0 -> 0 le=1208 handle=nonzero
+enum-context-disk-w round=0 -> 0 le=48879 count=1 size=65536
+enum-entry-w[0] scope=2 type=0 display=7 usage=0x2 local=NULL @NULL remote=NULL @NULL comment="Entire Network" @65506 provider=NULL @NULL
+enum-context-disk-w round=1 -> 259 le=259 count=0 size=65536
+close-context-disk-w -> 0 le=48879
+open-recent-w scope=4 type=0 usage=0 -> 0 le=48879 handle=nonzero
+enum-recent-w round=0 -> 259 le=259 count=0 size=65536
+close-recent-w -> 0 le=48879
+open-scope0-w scope=0 type=0 usage=0 -> 87 le=87 handle=untouched
+open-scope9-w scope=9 type=0 usage=0 -> 87 le=87 handle=untouched
+open-type9-w scope=1 type=9 usage=0 -> 87 le=87 handle=untouched
+open-usage-bad-w scope=2 type=0 usage=0x100 -> 87 le=87 handle=untouched
+open-globalnet-localhost-w scope=2 type=1 usage=0 -> 0 le=997 handle=nonzero
+enum-globalnet-localhost-w round=0 -> 259 le=259 count=0 size=65536
+close-globalnet-localhost-w -> 0 le=48879
+open-globalnet-nosuch-w scope=2 type=1 usage=0 -> 53 le=53 handle=untouched
+open-globalnet-provider-w scope=2 type=1 usage=0 -> 1208 le=1208 handle=untouched
+open-nullhandle -> 487 le=487
+open-connected-a scope=1 type=0 usage=0 -> 0 le=997 handle=nonzero
+enum-connected-a round=0 -> 259 le=259 count=0 size=65536
+close-connected-a -> 0
+open-remembered-a scope=3 type=0 usage=0 -> 0 le=48879 handle=nonzero
+enum-remembered-a round=0 -> 259 le=259 count=0 size=65536
+close-remembered-a -> 0
+open-globalnet-a scope=2 type=0 usage=0 -> 0 le=48879 handle=nonzero
+enum-globalnet-a round=0 -> 0 le=48879 count=3 size=65536
+enum-entry-a[0] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Plan 9 Network Provider" @65488 comment=NULL @NULL provider="Plan 9 Network Provider" @65440
+enum-entry-a[1] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Microsoft Terminal Services" @65384 comment=NULL @NULL provider="Microsoft Terminal Services" @65328
+enum-entry-a[2] scope=2 type=0 display=6 usage=0x80000002 local=NULL @NULL remote="Microsoft Windows Network" @65276 comment=NULL @NULL provider="Microsoft Windows Network" @65224
+enum-globalnet-a round=1 -> 259 le=259 count=0 size=65536
+close-globalnet-a -> 0
+open-context-a scope=5 type=0 usage=0 -> 0 le=1208 handle=nonzero
+enum-context-a round=0 -> 0 le=48879 count=1 size=65536
+enum-entry-a[0] scope=2 type=0 display=7 usage=0x2 local=NULL @NULL remote=NULL @NULL comment="Entire Network" @65506 provider=NULL @NULL
+enum-context-a round=1 -> 259 le=259 count=0 size=65536
+close-context-a -> 0
+open-small -> 0
+enum-small size8 -> 234 le=234 count=0 size=62
+enum-small count0 -> 0 le=48879 count=0 size=64
+enum-small nullbuf -> 487 le=487 count=4294967295 size=64
+enum-small nullcount -> 487 le=487
+enum-small nullsize -> 487 le=487
+enum-small count1 -> 0 le=48879 count=1 size=65536
+close-once -> 0 le=48879
+enum-closed -> 259 le=259
+close-null -> 6 le=6
+enum-null -> 6 le=6
+user-w NULL len256 -> 0 le=48879 length=256 same=1 outlen=11
+user-w NULL len1 -> 234 le=234 length=12 first=0x23
+user-w NULL nullbuf -> 234 le=234 length=12
+user-w empty len256 -> 0 le=48879 length=256 same=1 outlen=11
+user-w empty len1 -> 234 le=234 length=12 first=0x23
+user-w empty nullbuf -> 234 le=234 length=12
+user-w C: len256 -> 2250 le=2250 length=256 same=0 outlen=0
+user-w C: len1 -> 2250 le=2250 length=1 first=0x23
+user-w C: nullbuf -> 2250 le=2250 length=0
+user-w C:\ len256 -> 2250 le=2250 length=256 same=0 outlen=0
+user-w C:\ len1 -> 2250 le=2250 length=1 first=0x23
+user-w C:\ nullbuf -> 2250 le=2250 length=0
+user-w Z: len256 -> 2250 le=2250 length=256 same=0 outlen=0
+user-w Z: len1 -> 2250 le=2250 length=1 first=0x23
+user-w Z: nullbuf -> 2250 le=2250 length=0
+user-w unc len256 -> 2250 le=2250 length=256 same=0 outlen=0
+user-w unc len1 -> 2250 le=2250 length=1 first=0x23
+user-w unc nullbuf -> 2250 le=2250 length=0
+user-w nonsense len256 -> 2250 le=2250 length=256 same=0 outlen=0
+user-w nonsense len1 -> 2250 le=2250 length=1 first=0x23
+user-w nonsense nullbuf -> 2250 le=2250 length=0
+user-mylen 11
+user-a NULL len256 -> 0 le=48879 length=256 same=1
+user-a NULL len2 -> 234 le=234 length=12
+user-w nulllength -> 487 le=487
+dlg type=0 -> 87 le=48879
+dlg type=9 -> 87 le=48879
+dlg type=2 -> 87 le=48879
+done
+exit=0

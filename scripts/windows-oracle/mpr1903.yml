@@ -1,0 +1,47 @@
+# MPR.DLL's enumeration, user and disconnect-dialog calls Total Commander looks up at start (#1903).
+name: mpr1903
+on:
+  push:
+    branches: [ci-1903]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT mpr1903.c mpr.lib advapi32.lib /Febin/mpr1903-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\mpr1903-x86.exe > out\mpr1903-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mpr1903-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT mpr1903.c mpr.lib advapi32.lib /Febin/mpr1903-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\mpr1903-x64.exe > out\mpr1903-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mpr1903-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpr1903-${{ matrix.os }}
+          path: scripts/windows-oracle/out

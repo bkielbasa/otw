@@ -35,6 +35,7 @@ pub mod proto;
 pub mod redirector;
 pub mod signing;
 pub mod wnet;
+pub mod wnet_enum;
 
 #[cfg(test)]
 pub mod testserver;

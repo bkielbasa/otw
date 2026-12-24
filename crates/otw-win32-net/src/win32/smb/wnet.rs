@@ -47,7 +47,53 @@ pub const FUNCTIONS: &[(&str, usize)] = &[
     ("WNetGetConnectionW", 3),
     ("WNetGetLastErrorA", 5),
     ("WNetGetLastErrorW", 5),
+    // (#1903, `wnet_enum`; WNetGetUser and WNetDisconnectDialog below.)
+    ("WNetOpenEnumA", 5),
+    ("WNetOpenEnumW", 5),
+    ("WNetEnumResourceA", 4),
+    ("WNetEnumResourceW", 4),
+    ("WNetCloseEnum", 1),
+    ("WNetGetUserA", 3),
+    ("WNetGetUserW", 3),
+    ("WNetDisconnectDialog", 2),
 ];
+
+/// WNetGetUser(name, buffer, &length) (measured, `mpr1903.c`): for no
+/// name or an empty one the process's user, its length left as it was;
+/// ERROR_MORE_DATA with the length needed (with the NUL) for a buffer
+/// too small or none; ERROR_NOT_CONNECTED, the length untouched, for any
+/// other name (OTW maps no drive with other credentials); a NULL length
+/// ERROR_INVALID_ADDRESS.
+fn get_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: [u32; 3], wide: bool) -> u32 {
+    let [name, buffer, length] = a;
+    if length == 0 {
+        return finish(ctx, Err(487));
+    }
+    if name != 0 && !read_text(memory, name, wide).is_empty() {
+        return finish(ctx, Err(errors::NOT_CONNECTED));
+    }
+    let user = ctx.shared.borrow().token.user.name.clone();
+    let need = crate::win32::nt6::text_units(&user, wide) + 1;
+    if buffer == 0 || memory.read_u32(length).unwrap_or(0) < need {
+        let _ = memory.write_u32(length, need);
+        return finish(ctx, Err(errors::MORE_DATA));
+    }
+    write_text(memory, buffer, &user, wide);
+    0
+}
+
+/// WNetDisconnectDialog(window, type): ERROR_INVALID_PARAMETER, the last
+/// error untouched, for any type but RESOURCETYPE_DISK (measured: 0, 2,
+/// 9). For disks Windows shows its dialog of the drives mapped; OTW maps
+/// none to show and returns 0 at once (not measured: it needs a person
+/// at the dialog).
+fn disconnect_dialog(kind: u32) -> u32 {
+    if kind == 1 {
+        0
+    } else {
+        errors::INVALID_PARAMETER
+    }
+}
 
 pub fn arg_count(name: &str) -> Option<usize> {
     FUNCTIONS.iter().find(|(n, _)| *n == name).map(|&(_, count)| count)
@@ -196,6 +242,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             0
         }
+        "WNetOpenEnum" => super::wnet_enum::open(ctx, memory, &[p(0), p(1), p(2), p(3), p(4)], wide),
+        "WNetEnumResource" => super::wnet_enum::next(ctx, memory, &[p(0), p(1), p(2), p(3)], wide),
+        "WNetCloseEnum" => super::wnet_enum::close(ctx, p(0)),
+        "WNetGetUser" => get_user(ctx, memory, [p(0), p(1), p(2)], wide),
+        "WNetDisconnectDialog" => disconnect_dialog(p(1)),
         _ => return None,
     };
     Some(u64::from(value))
