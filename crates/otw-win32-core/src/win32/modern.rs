@@ -31,6 +31,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "UnregisterApplicationRestart" => 0,
         "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
+        "SHDeleteValueA" | "SHDeleteValueW" => 3,
+        "SHSetValueA" | "SHSetValueW" => 6,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "Shell_NotifyIconGetRect" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" => 2,
         "SendInput" => 3,
         "keybd_event" => 4,
@@ -116,6 +118,31 @@ fn forward(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str
     crate::win32::dispatch_forwarded(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
         .map(|o| o.value)
         .unwrap_or(0)
+}
+
+const KEY_SET_VALUE: u32 = 0x2;
+
+/// The key SHSetValue and SHDeleteValue work on: `key` itself for a NULL or
+/// empty subkey, else the one `open(ctx, memory, slot)` opens or makes
+/// (its status when that fails).
+fn subkey_key(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    (key, subkey, wide): (u32, u32, bool),
+    open: impl FnOnce(&ApiContext, &mut dyn GuestMemory, u32) -> u32,
+) -> Result<u32, u32> {
+    let first = memory.read_bytes(subkey, if wide { 2 } else { 1 }).unwrap_or_default();
+    if subkey == 0 || first.iter().all(|&b| b == 0) {
+        return Ok(key);
+    }
+    let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
+    let status = open(ctx, memory, slot);
+    let opened = memory.read_u32(slot).unwrap_or(0);
+    ctx.shared.borrow_mut().heap.free(slot);
+    if status != 0 {
+        return Err(status);
+    }
+    Ok(opened)
 }
 
 fn set_error(ctx: &ApiContext, code: u32) {
@@ -715,6 +742,44 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             let status = forward(ctx, memory, "ADVAPI32.dll", query, &[key, args[2], 0, args[3], args[4], args[5]]);
             call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
+            ok(status)
+        }
+        // SHSetValue(key, subkey, value, type, data, size): the subkey
+        // made with every key above it that is not there, then the value
+        // set, of any type (SumatraPDF's installer writes its uninstall
+        // entry and file types so, #1849). A NULL or empty subkey is the
+        // key itself; a NULL name the default value.
+        "SHSetValueA" | "SHSetValueW" => {
+            let wide = name.ends_with('W');
+            let (create, set) = if wide { ("RegCreateKeyExW", "RegSetValueExW") } else { ("RegCreateKeyExA", "RegSetValueExA") };
+            let key = match subkey_key(ctx, memory, (args[0], args[1], wide), |ctx, memory, slot| {
+                forward(ctx, memory, "ADVAPI32.dll", create, &[args[0], args[1], 0, 0, 0, KEY_SET_VALUE, 0, slot, 0])
+            }) {
+                Ok(key) => key,
+                Err(status) => return ok(status),
+            };
+            let status = forward(ctx, memory, "ADVAPI32.dll", set, &[key, args[2], 0, args[3], args[4], args[5]]);
+            if key != args[0] {
+                call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
+            }
+            ok(status)
+        }
+        // SHDeleteValue(key, subkey, value): a subkey that is not there is
+        // ERROR_FILE_NOT_FOUND and is not made; the key stays when its
+        // last value goes.
+        "SHDeleteValueA" | "SHDeleteValueW" => {
+            let wide = name.ends_with('W');
+            let (open, delete) = if wide { ("RegOpenKeyExW", "RegDeleteValueW") } else { ("RegOpenKeyExA", "RegDeleteValueA") };
+            let key = match subkey_key(ctx, memory, (args[0], args[1], wide), |ctx, memory, slot| {
+                forward(ctx, memory, "ADVAPI32.dll", open, &[args[0], args[1], 0, KEY_SET_VALUE, slot])
+            }) {
+                Ok(key) => key,
+                Err(status) => return ok(status),
+            };
+            let status = forward(ctx, memory, "ADVAPI32.dll", delete, &[key, args[2]]);
+            if key != args[0] {
+                call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
+            }
             ok(status)
         }
         // SystemParametersInfoForDpi(action, parameter, data, flags, dpi)
@@ -1544,6 +1609,88 @@ mod tests {
         assert!(!is_os(0, false, false) && !is_os(29, false, false), "not OS_WINDOWS (9x), not OS_ANYSERVER");
         // A program told it runs on Windows 95.
         assert!(is_os(0, true, false) && !is_os(1, true, false) && !is_os(30, true, false));
+    }
+
+    #[test]
+    fn sh_set_value_makes_the_subkeys_and_sh_delete_value_does_not() {
+        // SumatraPDF's installer writes its uninstall entry and file types
+        // with SHSetValueW and cleans up with SHDeleteValueW (#1849); what
+        // Windows does is shval1849.c's (Server 2025 and 2022, x64 and x86
+        // alike).
+        use crate::win32::nt6::testing::{call32, wide, x86};
+        const HKCU: u32 = 0x8000_0001;
+        let (ctx, mut m) = x86();
+        let (deep, top, nope) = (0x1000, 0x1200, 0x1300);
+        m.write_bytes(deep, &wide("Software\\OTW-1849-shvalue\\A\\B")).unwrap();
+        m.write_bytes(top, &wide("Software\\OTW-1849-shvalue")).unwrap();
+        m.write_bytes(nope, &wide("Software\\OTW-1849-shvalue\\Nope")).unwrap();
+        for (at, text) in [(0x1400, "sz"), (0x1410, "dw"), (0x1420, "bin"), (0x1430, "nodata"), (0x1440, "top"), (0x1450, "top2")] {
+            m.write_bytes(at, &wide(text)).unwrap();
+        }
+        m.write_bytes(0x1500, &wide("hi")).unwrap();
+        m.write_bytes(0x1510, &0x1234_5678u32.to_le_bytes()).unwrap();
+        m.write_bytes(0x1520, &wide("again")).unwrap();
+        m.write_bytes(0x1530, &[0, 0]).unwrap();
+        // (type, bytes) of a value of a subkey, or the open/query error.
+        let read = |m: &mut crate::win32::nt6::testing::Sparse, subkey: u32, value: u32| -> Result<(u32, Vec<u8>), u64> {
+            let opened = call32(&ctx, m, "ADVAPI32.dll", "RegOpenKeyExW", &[HKCU, subkey, 0, 0x2_0019, 0x1800]);
+            if opened != 0 {
+                return Err(opened);
+            }
+            let key = m.read_u32(0x1800).unwrap();
+            m.write_bytes(0x1808, &64u32.to_le_bytes()).unwrap();
+            let status = call32(&ctx, m, "ADVAPI32.dll", "RegQueryValueExW", &[key, value, 0, 0x180C, 0x1810, 0x1808]);
+            call32(&ctx, m, "ADVAPI32.dll", "RegCloseKey", &[key]);
+            if status != 0 {
+                return Err(status);
+            }
+            let size = m.read_u32(0x1808).unwrap() as usize;
+            Ok((m.read_u32(0x180C).unwrap(), m.read_bytes(0x1810, size).unwrap()))
+        };
+        let set = |m: &mut crate::win32::nt6::testing::Sparse, key: u32, subkey: u32, value: u32, kind: u32, data: u32, size: u32| {
+            call32(&ctx, m, "SHLWAPI.dll", "SHSetValueW", &[key, subkey, value, kind, data, size])
+        };
+        // Subkeys not there are made, values of any type set.
+        assert_eq!(set(&mut m, HKCU, deep, 0x1400, 1, 0x1500, 6), 0);
+        assert_eq!(read(&mut m, deep, 0x1400), Ok((1, wide("hi"))));
+        assert_eq!(set(&mut m, HKCU, deep, 0x1410, 4, 0x1510, 4), 0);
+        assert_eq!(read(&mut m, deep, 0x1410), Ok((4, vec![0x78, 0x56, 0x34, 0x12])));
+        assert_eq!(set(&mut m, HKCU, deep, 0x1420, 3, 0x1510, 3), 0);
+        assert_eq!(read(&mut m, deep, 0x1420), Ok((3, vec![0x78, 0x56, 0x34])));
+        // A NULL name is the default value; no data a value of none.
+        assert_eq!(set(&mut m, HKCU, deep, 0, 1, 0x1500, 6), 0);
+        assert_eq!(read(&mut m, deep, 0), Ok((1, wide("hi"))));
+        assert_eq!(set(&mut m, HKCU, deep, 0x1430, 1, 0, 0), 0);
+        // (Windows' RegGetValueW read it as one terminating zero.)
+        assert_eq!(read(&mut m, deep, 0x1430), Ok((1, vec![0, 0])));
+        assert_eq!(set(&mut m, HKCU, deep, 0x1400, 1, 0x1520, 12), 0);
+        assert_eq!(read(&mut m, deep, 0x1400), Ok((1, wide("again"))));
+        // A NULL or empty subkey: the key itself.
+        assert_eq!(call32(&ctx, &mut m, "ADVAPI32.dll", "RegOpenKeyExW", &[HKCU, top, 0, 0xF003F, 0x1700]), 0);
+        let key = m.read_u32(0x1700).unwrap();
+        assert_eq!(set(&mut m, key, 0, 0x1440, 4, 0x1510, 4), 0);
+        assert_eq!(set(&mut m, key, 0x1530, 0x1450, 4, 0x1510, 4), 0);
+        call32(&ctx, &mut m, "ADVAPI32.dll", "RegCloseKey", &[key]);
+        assert_eq!(read(&mut m, top, 0x1440), Ok((4, vec![0x78, 0x56, 0x34, 0x12])));
+        assert_eq!(read(&mut m, top, 0x1450), Ok((4, vec![0x78, 0x56, 0x34, 0x12])));
+        // Deleted: once, then ERROR_FILE_NOT_FOUND; a subkey not there is
+        // that too and is not made.
+        let delete = |m: &mut crate::win32::nt6::testing::Sparse, subkey: u32, value: u32| call32(&ctx, m, "SHLWAPI.dll", "SHDeleteValueW", &[HKCU, subkey, value]);
+        assert_eq!(delete(&mut m, deep, 0x1410), 0);
+        assert_eq!(read(&mut m, deep, 0x1410), Err(2));
+        assert_eq!(delete(&mut m, deep, 0x1410), 2);
+        assert_eq!(delete(&mut m, nope, 0x1410), 2);
+        assert_eq!(read(&mut m, nope, 0x1410), Err(2), "the subkey was not made");
+        assert_eq!(delete(&mut m, deep, 0), 0);
+        assert_eq!(read(&mut m, deep, 0), Err(2));
+        for value in [0x1400, 0x1420, 0x1430] {
+            assert_eq!(delete(&mut m, deep, value), 0);
+        }
+        // The key stays when its last value goes.
+        assert_eq!(call32(&ctx, &mut m, "ADVAPI32.dll", "RegOpenKeyExW", &[HKCU, deep, 0, 0x2_0019, 0x1700]), 0);
+        let key = m.read_u32(0x1700).unwrap();
+        call32(&ctx, &mut m, "ADVAPI32.dll", "RegCloseKey", &[key]);
+        assert_eq!(call32(&ctx, &mut m, "SHLWAPI.dll", "SHDeleteKeyW", &[HKCU, top]), 0);
     }
 
     #[test]
