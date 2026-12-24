@@ -259,6 +259,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_write" | "_lseek" | "_wgetdcwd" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" | "fseek" | "_fseeki64" | "fgets"
         | "_wassert" | "_controlfp_s" | "lldiv" | "imaxdiv" | "_mbsdec"
         | "_open" | "_wopen" => 3,
+        "_sopen" | "_wsopen" => 4,
         "_mbsinc" | "iswupper" | "iswlower" | "iswascii" => 1,
         // The .NET runtime's (coreclr.dll, hostfxr.dll).
         "strtok_s" | "_wcserror_s" => 3,

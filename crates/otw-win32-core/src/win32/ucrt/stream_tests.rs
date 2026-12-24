@@ -94,6 +94,34 @@ fn the_find_functions_are_the_ucrts_too() {
 }
 
 #[test]
+fn wsopen_opens_a_binary_file_as_ffmpeg_reads_it() {
+    // #2001: FFmpeg's file protocol opens with _wsopen(path, _O_RDONLY |
+    // _O_BINARY | _O_NOINHERIT, _SH_DENYNO, 0666), reads its probe and
+    // seeks back. Stubbed, _wsopen answered 0 (standard input) and OBS's
+    // PNGs were "Invalid data found when processing input".
+    let (ctx, mut m) = on_drive("wsopen");
+    let root = crate::win32::crt::drive_root();
+    let png: Vec<u8> = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\r\n\x1a\nend".to_vec();
+    std::fs::write(root.join("OVERFLOW.PNG"), &png).unwrap();
+    m.write_bytes(0x200, b"C:\\OVERFLOW.PNG\0").unwrap();
+    let wide: Vec<u8> = "C:\\OVERFLOW.PNG\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    m.write_bytes(0x300, &wide).unwrap();
+    for (name, path) in [("_sopen", 0x200u64), ("_wsopen", 0x300)] {
+        assert_eq!(arg_count(name), Some(4));
+        let fd = call(&ctx, &mut m, name, &[path, 0x8080, 0x40, 0o666]).unwrap().wide.unwrap();
+        assert!(fd > 2, "{name}: a descriptor of its own, not a standard one: {fd}");
+        for _ in 0..2 {
+            assert_eq!(call(&ctx, &mut m, "_read", &[fd, 0x1000, 2048]).unwrap().wide, Some(png.len() as u64), "{name}");
+            assert_eq!(m.read_bytes(0x1000, png.len()).unwrap(), png, "{name}: the bytes as they are, untranslated");
+            assert_eq!(call(&ctx, &mut m, "_lseeki64", &[fd, 0, 0]).unwrap().wide, Some(0), "{name}");
+        }
+        assert_eq!(call(&ctx, &mut m, "_close", &[fd]).unwrap().wide, Some(0));
+    }
+    m.write_bytes(0x200, b"C:\\MISSING.PNG\0").unwrap();
+    assert_eq!(call(&ctx, &mut m, "_sopen", &[0x200, 0x8080, 0x40, 0o666]).unwrap().wide, Some(u64::MAX), "a missing file: -1");
+}
+
+#[test]
 fn sopen_dispatch_opens_as_sopen_s() {
     // #482: LibreOffice 26.8's inlined _sopen_s calls the narrow one;
     // stubbed, it ended the process in terminate().

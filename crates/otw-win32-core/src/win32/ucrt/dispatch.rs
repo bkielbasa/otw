@@ -1104,9 +1104,14 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "__acrt_iob_func" => ok(standard_stream(ctx, memory, p(0).min(2)) as u64),
         // (_sopen_dispatch is what an inlined _sopen_s calls: LibreOffice
         // 26.8's, #482.)
-        "_open" | "_wopen" | "_sopen_s" | "_wsopen_s" | "_wsopen_dispatch" | "_sopen_dispatch" => {
+        // (_wsopen and _sopen, a share mode third, are what C code calls:
+        // FFmpeg's file protocol opens every file with _wsopen. Stubbed, it
+        // answered 0, standard input, and OBS's images read as nothing,
+        // #2001.)
+        "_open" | "_wopen" | "_sopen" | "_wsopen" | "_sopen_s" | "_wsopen_s" | "_wsopen_dispatch"
+        | "_sopen_dispatch" => {
             let (path, flags, out) = match name {
-                "_open" | "_wopen" => (arg(0), p(1), 0),
+                "_open" | "_wopen" | "_sopen" | "_wsopen" => (arg(0), p(1), 0),
                 "_wsopen_dispatch" | "_sopen_dispatch" => (arg(0), p(1), p(4)),
                 _ => (arg(1), p(2), p(0)),
             };
