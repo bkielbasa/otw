@@ -1,0 +1,117 @@
+nb-open-file ok
+nb-open-filer ok
+nb-open-dir ok
+nb-open-dirw ok
+nb-open-conin ok
+nb-open-conout ok
+nb-invalid-peek ret=0 gle=6 read=cd avail=cd left=cd buf=untouched
+nb-invalid-peekavail ret=0 gle=6 avail=cd
+nb-invalid-connect ret=0 gle=6
+nb-invalid-disconnect ret=0 gle=6
+nb-invalid-transact ret=0 gle=6 n=cd buf=untouched
+nb-null-peek ret=0 gle=6 read=cd avail=cd left=cd buf=untouched
+nb-null-peekavail ret=0 gle=6 avail=cd
+nb-null-connect ret=0 gle=6
+nb-null-disconnect ret=0 gle=6
+nb-null-transact ret=0 gle=6 n=cd buf=untouched
+nb-closed-peek ret=0 gle=6 read=cd avail=cd left=cd buf=untouched
+nb-closed-peekavail ret=0 gle=6 avail=cd
+nb-closed-info ret=0 gle=6 flags=cd out=cd in=cd max=cd
+nb-closed-statew ret=0 gle=6 state=cd instances=cd
+nb-closed-statea ret=0 gle=6 state=cd instances=cd
+nb-closed-setstate ret=0 gle=6
+nb-closed-connect ret=0 gle=6
+nb-closed-disconnect ret=0 gle=6
+nb-closed-transact ret=0 gle=6 n=cd buf=untouched
+nb-file-peek ret=0 gle=1 read=cd avail=cd left=cd buf=untouched
+nb-file-peekavail ret=0 gle=1 avail=cd
+nb-file-connect ret=0 gle=1
+nb-file-disconnect ret=0 gle=1
+nb-file-transact ret=0 gle=1 n=cd buf=untouched
+nb-filer-peek ret=0 gle=1 read=cd avail=cd left=cd buf=untouched
+nb-filer-peekavail ret=0 gle=1 avail=cd
+nb-filer-info ret=0 gle=87 flags=cd out=cd in=cd max=cd
+nb-filer-statew ret=0 gle=87 state=cd instances=cd
+nb-filer-statea ret=0 gle=87 state=cd instances=cd
+nb-filer-setstate ret=0 gle=5
+nb-filer-connect ret=0 gle=1
+nb-filer-disconnect ret=0 gle=1
+nb-filer-transact ret=0 gle=5 n=cd buf=untouched
+nb-dir-peek ret=0 gle=1 read=cd avail=cd left=cd buf=untouched
+nb-dir-peekavail ret=0 gle=1 avail=cd
+nb-dir-info ret=0 gle=87 flags=cd out=cd in=cd max=cd
+nb-dir-statew ret=0 gle=87 state=cd instances=cd
+nb-dir-statea ret=0 gle=87 state=cd instances=cd
+nb-dir-setstate ret=0 gle=5
+nb-dir-connect ret=0 gle=1
+nb-dir-disconnect ret=0 gle=1
+nb-dir-transact ret=0 gle=5 n=cd buf=untouched
+nb-dirw-peek ret=0 gle=1 read=cd avail=cd left=cd buf=untouched
+nb-dirw-peekavail ret=0 gle=1 avail=cd
+nb-dirw-info ret=0 gle=87 flags=cd out=cd in=cd max=cd
+nb-dirw-statew ret=0 gle=87 state=cd instances=cd
+nb-dirw-statea ret=0 gle=87 state=cd instances=cd
+nb-dirw-setstate ret=0 gle=87
+nb-dirw-connect ret=0 gle=1
+nb-dirw-disconnect ret=0 gle=1
+nb-dirw-transact ret=0 gle=1 n=cd buf=untouched
+nb-event-peek ret=0 gle=6 read=cd avail=cd left=cd buf=untouched
+nb-event-peekavail ret=0 gle=6 avail=cd
+nb-event-connect ret=0 gle=6
+nb-event-disconnect ret=0 gle=6
+nb-event-transact ret=0 gle=6 n=cd buf=untouched
+nb-conin-peek ret=0 gle=1 read=cd avail=cd left=cd buf=untouched
+nb-conin-peekavail ret=0 gle=1 avail=cd
+nb-conin-info ret=0 gle=1 flags=cd out=cd in=cd max=cd
+nb-conin-statew ret=0 gle=1 state=cd instances=cd
+nb-conin-statea ret=0 gle=1 state=cd instances=cd
+nb-conin-setstate ret=0 gle=1
+nb-conin-connect ret=0 gle=1
+nb-conin-disconnect ret=0 gle=1
+nb-conin-transact ret=0 gle=1 n=cd buf=untouched
+nb-conout-peek ret=0 gle=1 read=cd avail=cd left=cd buf=untouched
+nb-conout-peekavail ret=0 gle=1 avail=cd
+nb-conout-info ret=0 gle=1 flags=cd out=cd in=cd max=cd
+nb-conout-statew ret=0 gle=1 state=cd instances=cd
+nb-conout-statea ret=0 gle=1 state=cd instances=cd
+nb-conout-setstate ret=0 gle=1
+nb-conout-connect ret=0 gle=1
+nb-conout-disconnect ret=0 gle=1
+nb-conout-transact ret=0 gle=1 n=cd buf=untouched
+nb-thread-peek ret=0 gle=6 read=cd avail=cd left=cd buf=untouched
+nb-thread-peekavail ret=0 gle=6 avail=cd
+nb-thread-info ret=0 gle=6 flags=cd out=cd in=cd max=cd
+nb-thread-statew ret=0 gle=6 state=cd instances=cd
+nb-thread-statea ret=0 gle=6 state=cd instances=cd
+nb-thread-setstate ret=0 gle=6
+nb-thread-connect ret=0 gle=6
+nb-thread-disconnect ret=0 gle=6
+nb-thread-transact ret=0 gle=6 n=cd buf=untouched
+nb3-invalid-cancelio ret=0 gle=6
+nb3-invalid-cancelioex ret=0 gle=6
+nb3-invalid-cancelioex-ov ret=0 gle=6
+nb3-null-cancelio ret=0 gle=6
+nb3-null-cancelioex ret=0 gle=6
+nb3-null-cancelioex-ov ret=0 gle=6
+nb3-closed-cancelio ret=0 gle=6
+nb3-closed-cancelioex ret=0 gle=6
+nb3-closed-cancelioex-ov ret=0 gle=6
+nb3-file-cancelio ret=1 gle=57005
+nb3-file-cancelioex ret=0 gle=1168
+nb3-file-cancelioex-ov ret=0 gle=1168
+nb3-filer-cancelio ret=1 gle=57005
+nb3-filer-cancelioex ret=0 gle=1168
+nb3-filer-cancelioex-ov ret=0 gle=1168
+nb3-dir-cancelio ret=1 gle=57005
+nb3-dir-cancelioex ret=0 gle=1168
+nb3-dir-cancelioex-ov ret=0 gle=1168
+nb3-event-cancelio ret=0 gle=6
+nb3-event-cancelioex ret=0 gle=6
+nb3-event-cancelioex-ov ret=0 gle=6
+nb3-conin-cancelio ret=1 gle=57005
+nb3-conin-cancelioex ret=0 gle=1168
+nb3-conin-cancelioex-ov ret=0 gle=1168
+nb3-thread-cancelio ret=0 gle=6
+nb3-thread-cancelioex ret=0 gle=6
+nb3-thread-cancelioex-ov ret=0 gle=6
+nb-done

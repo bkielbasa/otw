@@ -638,7 +638,8 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
 fn transact(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option<Read> {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
     let (handle, input, input_len, output, output_len, done, overlapped) = (arg(0), arg(1), arg(2), arg(3), arg(4), arg(5), arg(6));
-    let (pipe, side) = pipe_end(ctx, handle)?;
+    // (No pipe: `not_pipe`'s error, its outputs untouched, #1851.)
+    let Some((pipe, side)) = pipe_end(ctx, handle) else { return Some(Read::Failed(not_pipe::error_of(ctx, handle, not_pipe::Ask::Transact))) };
     let key = (memory.current_thread(), handle);
     let again = overlapped == 0 && ctx.shared.borrow().ipc.transacting.contains(&key);
     if !again {
@@ -1133,7 +1134,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             ok(handle as u64)
         }
         "ConnectNamedPipe" => {
-            let (pipe, side) = pipe_end(ctx, p(0))?;
+            // (No pipe: `not_pipe`'s error, #1851.)
+            let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Control), 0) };
             if side == 0 {
                 disconnect::listen(pipe); // (#1571)
             }
@@ -1172,8 +1174,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // (Its client, open or closed, is let go; it listens again at
             // its next ConnectNamedPipe, #1543, #1571.)
             // (No pipe's handle, INVALID_HANDLE_VALUE: ERROR_INVALID_HANDLE,
-            // `pipe1518.c d-client-end`.)
-            let Some(end) = pipe_end(ctx, p(0)) else { return fail(ERROR_INVALID_HANDLE, 0) };
+            // `pipe1518.c d-client-end`; another kind's: `not_pipe`, #1851.)
+            let Some(end) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Control), 0) };
             match disconnect::disconnect(ctx, memory, end) {
                 Ok(()) => ok(1),
                 Err(code) => fail(code, 0),
@@ -1197,7 +1199,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if p(1) == 0 && p(2) == 0 && p(3) == 0 {
                 return ok(1);
             }
-            let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error(ctx, p(0)), 0) };
+            let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Set), 0) };
             if p(1) != 0 {
                 let mode = memory.read_u32(p(1)).unwrap_or(0);
                 let set = kobj::with(|k| {
@@ -1282,8 +1284,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         "PeekNamedPipe" => {
             // (pipe, buffer, size, &read, &available, &left): a message
             // pipe's first message, what is left of it past what was
-            // copied (#1518).
-            let (pipe, side) = pipe_end(ctx, p(0))?;
+            // copied (#1518). No pipe: `not_pipe`'s error, the outputs
+            // untouched (#1851).
+            let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Control), 0) };
             // (A PIPE_NOWAIT server end no client came to: ERROR_BAD_PIPE,
             // its outputs untouched, `pipe1518.c cn-nowait-none-peek`.)
             if kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.mode[side] & message::PIPE_NOWAIT != 0 && quota::listening(p, side))) {
@@ -1464,10 +1467,18 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if crate::win32::dirwatch::cancel(ctx, memory, p(0), overlapped) {
                     return ok(1);
                 }
+                // A file's, a folder's or a console's, nothing under way
+                // (#1851).
+                if let Some(nothing) = not_pipe::no_io_under_way(ctx, p(0), name == "CancelIoEx") {
+                    return match nothing {
+                        Ok(()) => ok(1),
+                        Err(code) => fail(code, 0),
+                    };
+                }
                 // A socket's receives (#1517) and blocking calls (#1579);
                 // CancelIoEx(socket, NULL) with nothing under way is
                 // FALSE, the last error left as it was (`bind1246.c
-                // cx-idle-cix`).
+                // cx-idle-cix`). No handle at all: ERROR_INVALID_HANDLE.
                 return crate::win32::dlls::registry::cancel_io(ctx, memory, p(0), overlapped)
                     .map(|cancelled| match (cancelled, overlapped) {
                         (true, _) => ok(1),
@@ -1475,7 +1486,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                         (false, None) => ok(1),
                         (false, Some(_)) => fail(1168, 0), // ERROR_NOT_FOUND
                     })
-                    .flatten();
+                    .unwrap_or_else(|| fail(ERROR_INVALID_HANDLE, 0));
             }
             // (CancelIoEx with no OVERLAPPED also ends another thread's
             // blocking write on the handle, `pipe1518.c

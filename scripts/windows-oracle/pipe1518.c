@@ -2536,6 +2536,197 @@ static void round1838(void)
     printf("n-done\n");
 }
 
+/* Round x1851 (#1851): the pipe calls given a handle that is no pipe:
+ * INVALID_HANDLE_VALUE (also the process's pseudo handle), NULL, a closed
+ * handle, a disk file, a folder, an event, the console's input and output
+ * (CONIN$, CONOUT$) and the thread's pseudo handle. Each line
+ * `nb-KIND-CALL ret=R gle=E` and the outputs, preset to 0xcdcdcdcd
+ * (printed as cd when untouched). */
+#define NB_UNSET 0xcdcdcdcdu
+
+static void nb_out(const char *name, DWORD v)
+{
+    if (v == NB_UNSET)
+        printf(" %s=cd", name);
+    else
+        printf(" %s=%lu", name, v);
+}
+
+static void nb_calls(const char *kind, HANDLE h, int queries)
+{
+    char label[64], out[16];
+    DWORD a, b, c, d, n, mode;
+    BOOL ret;
+    DWORD gle;
+
+    sprintf(label, "nb-%s-peek", kind);
+    a = b = c = NB_UNSET;
+    memset(out, '.', sizeof out);
+    SetLastError(0xdead);
+    ret = PeekNamedPipe(h, out, 8, &a, &b, &c);
+    gle = GetLastError();
+    res(label, ret, gle);
+    nb_out("read", a); nb_out("avail", b); nb_out("left", c);
+    printf(" buf=%s\n", out[0] == '.' ? "untouched" : "written");
+
+    sprintf(label, "nb-%s-peekavail", kind);
+    b = NB_UNSET;
+    SetLastError(0xdead);
+    ret = PeekNamedPipe(h, NULL, 0, NULL, &b, NULL);
+    gle = GetLastError();
+    res(label, ret, gle);
+    nb_out("avail", b);
+    printf("\n");
+
+    /* (Round n1838 measured these three for INVALID_HANDLE_VALUE, NULL,
+     * a file and an event.) */
+    if (!queries)
+        goto connect;
+
+    sprintf(label, "nb-%s-info", kind);
+    a = b = c = d = NB_UNSET;
+    SetLastError(0xdead);
+    ret = GetNamedPipeInfo(h, &a, &b, &c, &d);
+    gle = GetLastError();
+    res(label, ret, gle);
+    nb_out("flags", a); nb_out("out", b); nb_out("in", c); nb_out("max", d);
+    printf("\n");
+
+    sprintf(label, "nb-%s-statew", kind);
+    a = b = NB_UNSET;
+    SetLastError(0xdead);
+    ret = GetNamedPipeHandleStateW(h, &a, &b, NULL, NULL, NULL, 0);
+    gle = GetLastError();
+    res(label, ret, gle);
+    nb_out("state", a); nb_out("instances", b);
+    printf("\n");
+
+    sprintf(label, "nb-%s-statea", kind);
+    a = b = NB_UNSET;
+    SetLastError(0xdead);
+    ret = GetNamedPipeHandleStateA(h, &a, &b, NULL, NULL, NULL, 0);
+    gle = GetLastError();
+    res(label, ret, gle);
+    nb_out("state", a); nb_out("instances", b);
+    printf("\n");
+
+    sprintf(label, "nb-%s-setstate", kind);
+    mode = PIPE_READMODE_BYTE | PIPE_WAIT;
+    SetLastError(0xdead);
+    ret = SetNamedPipeHandleState(h, &mode, NULL, NULL);
+    gle = GetLastError();
+    res(label, ret, gle);
+    printf("\n");
+
+connect:
+    sprintf(label, "nb-%s-connect", kind);
+    ARM();
+    SetLastError(0xdead);
+    ret = ConnectNamedPipe(h, NULL);
+    gle = GetLastError();
+    DISARM();
+    res(label, ret, gle);
+    printf("\n");
+
+    sprintf(label, "nb-%s-disconnect", kind);
+    SetLastError(0xdead);
+    ret = DisconnectNamedPipe(h);
+    gle = GetLastError();
+    res(label, ret, gle);
+    printf("\n");
+
+    sprintf(label, "nb-%s-transact", kind);
+    n = NB_UNSET;
+    memset(out, '.', sizeof out);
+    ARM();
+    SetLastError(0xdead);
+    ret = TransactNamedPipe(h, "hi", 2, out, 8, &n, NULL);
+    gle = GetLastError();
+    DISARM();
+    res(label, ret, gle);
+    nb_out("n", n);
+    printf(" buf=%s\n", out[0] == '.' ? "untouched" : "written");
+}
+
+/* (Round 3: CancelIo and CancelIoEx, with no OVERLAPPED and with one
+ * that is not under way, of each kind, nothing under way on any.) */
+static void nb_cancel(const char *kind, HANDLE h)
+{
+    char label[64];
+    OVERLAPPED ov;
+    BOOL ret;
+    DWORD gle;
+    ZeroMemory(&ov, sizeof ov);
+    sprintf(label, "nb3-%s-cancelio", kind);
+    SetLastError(0xdead);
+    ret = CancelIo(h);
+    gle = GetLastError();
+    printf("%s ret=%d gle=%lu\n", label, ret ? 1 : 0, gle);
+    sprintf(label, "nb3-%s-cancelioex", kind);
+    SetLastError(0xdead);
+    ret = CancelIoEx(h, NULL);
+    gle = GetLastError();
+    printf("%s ret=%d gle=%lu\n", label, ret ? 1 : 0, gle);
+    sprintf(label, "nb3-%s-cancelioex-ov", kind);
+    SetLastError(0xdead);
+    ret = CancelIoEx(h, &ov);
+    gle = GetLastError();
+    printf("%s ret=%d gle=%lu\n", label, ret ? 1 : 0, gle);
+}
+
+static void round1851(void)
+{
+    HANDLE closed, file, filer, dir, dirw, event, conin, conout;
+    char path[MAX_PATH];
+    GetTempPathA(sizeof path, path);
+    strcat(path, "nb1851.txt");
+    file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    printf("nb-open-file %s\n", file == INVALID_HANDLE_VALUE ? "failed" : "ok");
+    /* (Round 2: the same file opened for reading only, a folder opened
+     * for writing too, and the closed handle made after every other one,
+     * so no handle made later takes its value: in round 1 the file did.) */
+    filer = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    printf("nb-open-filer %s\n", filer == INVALID_HANDLE_VALUE ? "failed" : "ok");
+    dir = CreateFileA(".", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    printf("nb-open-dir %s\n", dir == INVALID_HANDLE_VALUE ? "failed" : "ok");
+    dirw = CreateFileA(".", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    printf("nb-open-dirw %s\n", dirw == INVALID_HANDLE_VALUE ? "failed" : "ok");
+    event = CreateEventA(NULL, TRUE, FALSE, NULL);
+    conin = CreateFileA("CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    printf("nb-open-conin %s\n", conin == INVALID_HANDLE_VALUE ? "failed" : "ok");
+    conout = CreateFileA("CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    printf("nb-open-conout %s\n", conout == INVALID_HANDLE_VALUE ? "failed" : "ok");
+    closed = CreateEventA(NULL, TRUE, FALSE, NULL);
+    CloseHandle(closed);
+    nb_calls("invalid", INVALID_HANDLE_VALUE, 0);
+    nb_calls("null", NULL, 0);
+    nb_calls("closed", closed, 1);
+    nb_calls("file", file, 0);
+    if (filer != INVALID_HANDLE_VALUE)
+        nb_calls("filer", filer, 1);
+    nb_calls("dir", dir, 1);
+    if (dirw != INVALID_HANDLE_VALUE)
+        nb_calls("dirw", dirw, 1);
+    nb_calls("event", event, 0);
+    if (conin != INVALID_HANDLE_VALUE)
+        nb_calls("conin", conin, 1);
+    if (conout != INVALID_HANDLE_VALUE)
+        nb_calls("conout", conout, 1);
+    nb_calls("thread", GetCurrentThread(), 1);
+    nb_cancel("invalid", INVALID_HANDLE_VALUE);
+    nb_cancel("null", NULL);
+    nb_cancel("closed", closed);
+    nb_cancel("file", file);
+    if (filer != INVALID_HANDLE_VALUE)
+        nb_cancel("filer", filer);
+    nb_cancel("dir", dir);
+    nb_cancel("event", event);
+    if (conin != INVALID_HANDLE_VALUE)
+        nb_cancel("conin", conin);
+    nb_cancel("thread", GetCurrentThread());
+    printf("nb-done\n");
+}
+
 int main(int argc, char **argv)
 {
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
@@ -2554,6 +2745,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "n1838")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         round1838();
+        return 0;
+    }
+    /* (`pipe1518 x1851`: the calls given no pipe, #1851.) */
+    if (argc > 1 && !strcmp(argv[1], "x1851")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        round1851();
         return 0;
     }
     sync_messages();
