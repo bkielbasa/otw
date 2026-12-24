@@ -13,7 +13,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{fail, new_handle, set_error, win32};
-use crate::win32::{adapter, ApiContext, GuestMemory};
+use crate::win32::{adapter, ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_ACCESS_DENIED: u32 = 5;
@@ -67,14 +67,20 @@ pub fn modes_arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn text_at(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+/// A device's name at a whole address: a 64-bit program's may be above
+/// 4 GiB (#2007).
+fn text_at(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
     if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
+    } else if let Ok(low) = u32::try_from(va) {
+        String::from_utf8_lossy(&crate::win32::read_ansi(memory, low, 260)).into_owned()
     } else {
-        String::from_utf8_lossy(&crate::win32::read_ansi(memory, va, 260)).into_owned()
+        let mut bytes = crate::win32::read_cstr_at(memory, va);
+        bytes.truncate(260);
+        crate::win32::unicode::ansi_to_string(&bytes)
     }
 }
 
@@ -92,8 +98,8 @@ pub fn modes_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: 
         // start (ENUM_REGISTRY_SETTINGS).
         "EnumDisplaySettingsW" | "EnumDisplaySettingsA" | "EnumDisplaySettingsExW" | "EnumDisplaySettingsExA" => {
             let wide = name.ends_with('W');
-            let device = text_at(memory, p(0), wide);
-            if !is_display(&device) || p(2) == 0 {
+            let device = text_at(memory, a[0], wide);
+            if !is_display(&device) || a[2] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             // (The display's mode: physical, also for a DPI-unaware
@@ -108,14 +114,14 @@ pub fn modes_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: 
             let Some(chosen) = chosen else {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             };
-            let size = memory.read_bytes(p(2) + if wide { 68 } else { 36 }, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+            let size = memory.read_u16_at(a[2] + if wide { 68 } else { 36 }).unwrap_or(0);
             let mode = DisplayMode { width: chosen.width, height: chosen.height, bits: adapter::BITS, frequency: REFRESH_HZ };
             let mut bytes = mode.devmode(wide);
             // Fields past the size the caller has are not written.
             let keep = (size as usize).max(if wide { 188 } else { 124 }).min(bytes.len());
             bytes.truncate(keep);
             bytes[if wide { 68 } else { 36 }..][..2].copy_from_slice(&size.to_le_bytes());
-            let _ = memory.write_bytes(p(2), &bytes);
+            let _ = memory.write_bytes_at(a[2], &bytes);
             1
         }
         // ([device,] DEVMODE, [hwnd,] flags[, lparam]): show one of the
@@ -123,7 +129,7 @@ pub fn modes_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: 
         "ChangeDisplaySettingsW" | "ChangeDisplaySettingsA" | "ChangeDisplaySettingsExW" | "ChangeDisplaySettingsExA" => {
             let wide = name.ends_with('W');
             let ex = name.contains("Ex");
-            let (device, devmode, flags) = if ex { (text_at(memory, p(0), wide), p(1), p(3)) } else { (String::new(), p(0), p(1)) };
+            let (device, devmode, flags) = if ex { (text_at(memory, a[0], wide), a[1], p(3)) } else { (String::new(), a[0], p(1)) };
             change_display(ctx, memory, &device, devmode, flags, wide) as u32 as u64
         }
         _ => return None,
@@ -148,12 +154,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     Some(match name {
         // LASTINPUTINFO: cbSize, dwTime (GetTickCount's).
+        // (Each structure, buffer and out at its whole address, `a[N]`: a
+        // 64-bit program's may be above 4 GiB, #2007.)
         "GetLastInputInfo" => {
-            if memory.read_u32(p(0)) != Some(8) {
+            if memory.read_u32_at(a[0]) != Some(8) {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let time = ctx.shared.borrow().gui.last_input;
-            let _ = memory.write_u32(p(0) + 4, time as u32);
+            let _ = memory.write_u32_at(a[0] + 4, time as u32);
             1
         }
         // A touch digitizer would send these windows WM_TOUCH; OTW has none
@@ -183,8 +191,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "IsTouchWindow" => {
             let flags = ctx.shared.borrow().nt6.touch.get(&p(0)).copied();
-            if let (Some(flags), true) = (flags, p(1) != 0) {
-                let _ = memory.write_u32(p(1), flags);
+            if let (Some(flags), true) = (flags, a[1] != 0) {
+                let _ = memory.write_u32_at(a[1], flags);
             }
             u64::from(flags.is_some())
         }
@@ -219,7 +227,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "GetGUIThreadInfo" => {
             let wide = memory.ptr_size() == 8;
             let (size, handle) = if wide { (72, 8) } else { (48, 4) };
-            if p(1) == 0 || memory.read_u32(p(1)) != Some(size) {
+            if a[1] == 0 || memory.read_u32_at(a[1]) != Some(size) {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             // A thread that ended or never was (#873).
@@ -246,20 +254,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     info[rect + i * 4..rect + i * 4 + 4].copy_from_slice(&v.to_le_bytes());
                 }
             }
-            let _ = memory.write_bytes(p(1), &info);
+            let _ = memory.write_bytes_at(a[1], &info);
             1
         }
         // (recipient, setting, flags): DEVICE_NOTIFY_WINDOW_HANDLE 0 takes a
         // window, DEVICE_NOTIFY_CALLBACK 2 a subscription; services (1)
         // OTW has none of.
         "RegisterPowerSettingNotification" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             match p(2) {
                 0 if !is_window(ctx, memory, p(0)) => return Some(fail(ctx, ERROR_INVALID_HANDLE)),
                 0 => {}
-                2 if p(0) == 0 => return Some(fail(ctx, ERROR_INVALID_PARAMETER)),
+                2 if a[0] == 0 => return Some(fail(ctx, ERROR_INVALID_PARAMETER)),
                 2 => {}
                 1 => return Some(fail(ctx, ERROR_INVALID_HANDLE)),
                 _ => return Some(fail(ctx, ERROR_INVALID_PARAMETER)),
@@ -316,15 +324,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 WTS_USER_NAME | WTS_DOMAIN_NAME | WTS_CLIENT_NAME => string(""),
                 _ => return Some(fail(ctx, ERROR_INVALID_PARAMETER)),
             };
-            if p(3) == 0 || p(4) == 0 {
+            if a[3] == 0 || a[4] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let Some(block) = ctx.shared.borrow_mut().heap.alloc(value.len() as u32) else {
                 return Some(fail(ctx, 8)); // ERROR_NOT_ENOUGH_MEMORY
             };
             let _ = memory.write_bytes(block, &value);
-            let _ = memory.write_ptr(p(3), block as u64);
-            let _ = memory.write_u32(p(4), value.len() as u32);
+            let _ = memory.write_ptr_at(a[3], block as u64);
+            let _ = memory.write_u32_at(a[4], value.len() as u32);
             1
         }
         "WTSFreeMemory" => {
@@ -388,19 +396,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // system has its file.
         "GetICMProfileW" | "GetICMProfileA" => {
             let wide = name.ends_with('W');
-            if !ctx.shared.borrow().gdi.dcs.contains_key(&p(0)) || p(1) == 0 {
+            if !ctx.shared.borrow().gdi.dcs.contains_key(&p(0)) || a[1] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let Some(path) = srgb_profile(ctx, memory) else {
                 return Some(fail(ctx, ERROR_FILE_NOT_FOUND));
             };
             let needed = super::text_units(&path, wide) + 1;
-            let room = memory.read_u32(p(1)).unwrap_or(0);
-            let _ = memory.write_u32(p(1), needed);
-            if p(2) == 0 || room < needed {
+            let room = memory.read_u32_at(a[1]).unwrap_or(0);
+            let _ = memory.write_u32_at(a[1], needed);
+            if a[2] == 0 || room < needed {
                 return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
             }
-            super::write_text(memory, p(2), &path, wide);
+            super::write_text_at(memory, a[2], &path, wide);
             1
         }
         // OTW draws at once: nothing is batched.
@@ -417,13 +425,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !ctx.shared.borrow().x64 {
                 return Some(DWM_E_COMPOSITIONDISABLED);
             }
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(E_INVALIDARG);
             }
             if !is_window(ctx, memory, p(0)) {
                 return Some(E_INVALID_WINDOW);
             }
-            let margins: Vec<i32> = (0..4).map(|i| memory.read_u32(p(1) + 4 * i).unwrap_or(0) as i32).collect();
+            let margins: Vec<i32> = (0..4).map(|i| memory.read_u32_at(a[1] + 4 * i).unwrap_or(0) as i32).collect();
             if std::env::var_os("OTW_TRACE_EMBED").is_some() {
                 let w = ctx.shared.borrow().gui.window(p(0)).map(|w| (w.class.clone(), w.style, w.ex_style, w.width, w.height));
                 eprintln!("[layered] DwmExtendFrameIntoClientArea {:#x} margins {margins:?} window {w:x?}", p(0));
@@ -532,7 +540,7 @@ pub fn requested_mode(devmode: &[u8], wide: bool, current: adapter::Mode) -> Opt
 /// ChangeDisplaySettings(Ex): check the request as Windows does, then
 /// show the mode (and tell this program's windows, through
 /// `user::screen_changed`; the host tells the others).
-fn change_display(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: &str, devmode: u32, flags: u32, wide: bool) -> i32 {
+fn change_display(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: &str, devmode: u64, flags: u32, wide: bool) -> i32 {
     if flags & !CDS_KNOWN != 0 {
         return DISP_CHANGE_BADFLAGS;
     }
@@ -546,7 +554,7 @@ fn change_display(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: &str, 
         Some(adapter::registry().unwrap_or(current))
     } else {
         let total = if wide { 220 } else { 156 };
-        let Some(bytes) = memory.read_bytes(devmode, total) else {
+        let Some(bytes) = memory.read_bytes_at(devmode, total) else {
             return DISP_CHANGE_BADPARAM;
         };
         requested_mode(&bytes, wide, current)

@@ -161,6 +161,17 @@ GUARDED = {
     "SHGetPropertyStoreForWindow", "SHGetPropertyStoreFromParsingName",
     "CreateDXGIFactory", "CreateDXGIFactory1", "CreateDXGIFactory2", "D3D11CreateDevice",
     "Direct3DCreate9Ex",
+    # nt6::display and nt6::url (#2007).
+    "EnumDisplaySettingsW", "EnumDisplaySettingsA", "EnumDisplaySettingsExW",
+    "EnumDisplaySettingsExA", "ChangeDisplaySettingsW", "ChangeDisplaySettingsA",
+    "ChangeDisplaySettingsExW", "ChangeDisplaySettingsExA", "GetLastInputInfo",
+    "IsTouchWindow", "GetGUIThreadInfo", "RegisterPowerSettingNotification",
+    "WTSQuerySessionInformationW", "WTSQuerySessionInformationA", "GetICMProfileW",
+    "GetICMProfileA", "DwmExtendFrameIntoClientArea",
+    "PathIsURLW", "StrCmpW", "StrCmpIW", "StrCmpNW", "StrCmpNIW", "StrCmpLogicalW",
+    "StrChrW", "StrChrIW", "StrRChrW", "PathRemoveBackslashW", "UrlCanonicalizeW",
+    "UrlEscapeW", "UrlUnescapeW", "UrlCombineW", "UrlGetPartW", "PathCreateFromUrlW",
+    "UrlCreateFromPathW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).

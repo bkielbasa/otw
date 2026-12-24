@@ -438,7 +438,7 @@ fn time_display_device_and_system_queries_write_their_outs_above_4_gib() {
     // ask for the DPI, the displays, the computer's name and the locale
     // into buffers on their heaps.
     let (ctx, mut m) = x64();
-    let mut out = |m: &mut High, dll: &str, name: &str, args: &[u64]| call(&ctx, m, dll, name, args);
+    let out = |m: &mut High, dll: &str, name: &str, args: &[u64]| call(&ctx, m, dll, name, args);
     let _ = m.write_u64_at(HEAP + 0x100, u64::MAX);
     out(&mut m, "ntdll.dll", "RtlQueryPerformanceCounter", &[HEAP + 0x100]);
     assert_ne!(m.read_u64_at(HEAP + 0x100), Some(u64::MAX));
@@ -512,7 +512,7 @@ fn memory_bitmaps_hstrings_and_shell_strings_are_read_and_written_above_4_gib() 
     // C library's memcpy, RTL bitmaps and the shell's string copies on a
     // 64-bit heap above 4 GiB.
     let (ctx, mut m) = x64();
-    let mut out = |m: &mut High, dll: &str, name: &str, args: &[u64]| call(&ctx, m, dll, name, args);
+    let out = |m: &mut High, dll: &str, name: &str, args: &[u64]| call(&ctx, m, dll, name, args);
     // memcpy(to, from, n), memcmp, RtlCompareMemory.
     let _ = m.write_bytes_at(HEAP + 0x100, b"abcdef");
     assert_eq!(out(&mut m, "ntdll.dll", "memcpy", &[HEAP + 0x180, HEAP + 0x100, 6]), HEAP + 0x180);
@@ -570,5 +570,52 @@ fn memory_bitmaps_hstrings_and_shell_strings_are_read_and_written_above_4_gib() 
         out(&mut m, dll, name, &args);
         assert_eq!(m.read_u64_at(at), Some(0), "{name}");
     }
+    low_half_untouched(&m);
+}
+
+#[test]
+fn display_modes_session_input_and_url_strings_reach_buffers_above_4_gib() {
+    // `nt6::display` and `nt6::url` (#2007): Qt 6 asks for the display's
+    // modes and the last input's time, the .NET loader canonicalizes its
+    // code bases' URLs, all in a 64-bit heap above 4 GiB.
+    let (ctx, mut m) = x64();
+    let out = |m: &mut High, dll: &str, name: &str, args: &[u64]| call(&ctx, m, dll, name, args);
+    // EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &DEVMODEW): its
+    // size kept; ChangeDisplaySettingsW(that mode, CDS_TEST) reads it
+    // (cut, the low half was not there: DISP_CHANGE_BADPARAM).
+    let devmode = HEAP + 0x1000;
+    let _ = m.write_bytes_at(devmode + 68, &220u16.to_le_bytes());
+    assert_eq!(out(&mut m, "USER32.dll", "EnumDisplaySettingsW", &[0, 0xFFFF_FFFF, devmode]), 1);
+    assert_eq!(m.read_u16_at(devmode + 68), Some(220));
+    assert_ne!(out(&mut m, "USER32.dll", "ChangeDisplaySettingsW", &[devmode, 2]) as u32 as i32, -5);
+    // LASTINPUTINFO { cbSize 8, dwTime }.
+    let _ = m.write_u32_at(HEAP + 0x100, 8);
+    let _ = m.write_u32_at(HEAP + 0x104, 0xEEEE_EEEE);
+    assert_eq!(out(&mut m, "USER32.dll", "GetLastInputInfo", &[HEAP + 0x100]), 1);
+    assert_ne!(m.read_u32_at(HEAP + 0x104), Some(0xEEEE_EEEE));
+    // WTSQuerySessionInformationW(server, session, WTSSessionId, &buffer, &bytes).
+    assert_eq!(out(&mut m, "WTSAPI32.dll", "WTSQuerySessionInformationW", &[0, u64::from(u32::MAX), 4, HEAP + 0x200, HEAP + 0x208]), 1);
+    assert_ne!(m.read_u64_at(HEAP + 0x200), Some(0));
+    assert_eq!(m.read_u32_at(HEAP + 0x208), Some(4));
+    // URLs: canonicalized into a buffer with its length above 4 GiB.
+    let url = put_wide(&mut m, HEAP + 0x300, "file:///C:/a/../b.dll");
+    let _ = m.write_u32_at(HEAP + 0x3F0, 128);
+    assert_eq!(out(&mut m, "SHLWAPI.dll", "UrlCanonicalizeW", &[url, HEAP + 0x400, HEAP + 0x3F0, 0]), 0);
+    let canonical = wide(&mut m, HEAP + 0x400);
+    assert_eq!(m.read_u32_at(HEAP + 0x3F0), Some(canonical.encode_utf16().count() as u32));
+    assert!(canonical.ends_with("b.dll") && !canonical.contains(".."), "{canonical}");
+    let _ = m.write_u32_at(HEAP + 0x4F0, 128);
+    let file_url = put_wide(&mut m, HEAP + 0x480, "file:///C:/b.dll");
+    assert_eq!(out(&mut m, "SHLWAPI.dll", "PathCreateFromUrlW", &[file_url, HEAP + 0x500, HEAP + 0x4F0, 0]), 0);
+    assert_eq!(wide(&mut m, HEAP + 0x500), r"C:\b.dll");
+    // The string functions: addresses inside the strings, whole.
+    let s = put_wide(&mut m, HEAP + 0x600, r"C:\dir\");
+    assert_eq!(out(&mut m, "SHLWAPI.dll", "StrChrW", &[s, u64::from(b'd')]), s + 6);
+    assert_eq!(out(&mut m, "SHLWAPI.dll", "StrRChrW", &[s, 0, u64::from(b'\\')]), s + 12);
+    let same = put_wide(&mut m, HEAP + 0x680, r"c:\DIR\");
+    assert_eq!(out(&mut m, "SHLWAPI.dll", "StrCmpIW", &[s, same]), 0);
+    assert_eq!(out(&mut m, "SHLWAPI.dll", "PathRemoveBackslashW", &[s]), s + 12);
+    assert_eq!(wide(&mut m, s), r"C:\dir");
+    assert_eq!(out(&mut m, "SHLWAPI.dll", "PathIsURLW", &[url]), 1);
     low_half_untouched(&m);
 }

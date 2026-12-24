@@ -18,7 +18,7 @@ use std::{
 };
 
 use crate::win32::security::{access, Decision, FileOp, Token};
-use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
+use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory};
 
 mod dos_devices;
 mod drives;

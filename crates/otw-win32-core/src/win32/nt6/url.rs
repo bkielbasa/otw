@@ -17,7 +17,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{unicode, ApiContext, GuestMemory};
+use crate::win32::{unicode, ApiContext, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
 const S_FALSE: u64 = 1;
@@ -48,32 +48,35 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 /// A result string into (buffer, &length): S_OK, or E_POINTER with the
 /// size needed.
-fn deliver(memory: &mut dyn GuestMemory, out: u32, length: u32, text: &str) -> u64 {
+fn deliver(memory: &mut dyn GuestMemory, out: u64, length: u64, text: &str) -> u64 {
     let units: Vec<u16> = text.encode_utf16().collect();
-    let room = memory.read_u32(length).unwrap_or(0) as usize;
+    let room = memory.read_u32_at(length).unwrap_or(0) as usize;
     if units.len() + 1 > room || out == 0 {
-        let _ = memory.write_u32(length, units.len() as u32 + 1);
+        let _ = memory.write_u32_at(length, units.len() as u32 + 1);
         return E_POINTER;
     }
-    unicode::write_wide(memory, out, &units, true);
-    let _ = memory.write_u32(length, units.len() as u32);
+    unicode::write_wide_at(memory, out, &units, true);
+    let _ = memory.write_u32_at(length, units.len() as u32);
     S_OK
 }
 
 pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    // (Values cut; every string, buffer and length's address whole, `w`:
+    // a 64-bit program's may be above 4 GiB, #2007.)
     let p = |i: usize| a[i] as u32;
-    let text = |memory: &mut dyn GuestMemory, va: u32| String::from_utf16_lossy(&unicode::read_wstr(memory, va));
-    let units = |memory: &mut dyn GuestMemory, va: u32| unicode::read_wstr(memory, va);
+    let w = |i: usize| a[i];
+    let text = |memory: &mut dyn GuestMemory, va: u64| String::from_utf16_lossy(&unicode::read_wstr_at(memory, va));
+    let units = |memory: &mut dyn GuestMemory, va: u64| unicode::read_wstr_at(memory, va);
     Some(match name {
-        "PathIsURLW" => u64::from(p(0) != 0 && scheme(&text(memory, p(0))).is_some()),
+        "PathIsURLW" => u64::from(w(0) != 0 && scheme(&text(memory, w(0))).is_some()),
         // CompareStringW's order in the user's locale (the I ones without
         // case; the N ones on the first `len` characters at most), -1 0 1;
         // -2 for a NULL string, as Windows' (#700).
         "StrCmpW" | "StrCmpIW" | "StrCmpNW" | "StrCmpNIW" => {
-            if p(0) == 0 || p(1) == 0 {
+            if w(0) == 0 || w(1) == 0 {
                 return Some((-2i64) as u64);
             }
-            let (mut x, mut y) = (units(memory, p(0)), units(memory, p(1)));
+            let (mut x, mut y) = (units(memory, w(0)), units(memory, w(1)));
             if name.starts_with("StrCmpN") {
                 let n = p(2) as i32;
                 if n <= 0 {
@@ -91,80 +94,80 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
         }
         // Explorer's order (#697): without case, with accents beside
         // their letters, digits as numbers ("file2" before "file10").
-        "StrCmpLogicalW" => match crate::win32::collate::compare_logical(&text(memory, p(0)), &text(memory, p(1))) {
+        "StrCmpLogicalW" => match crate::win32::collate::compare_logical(&text(memory, w(0)), &text(memory, w(1))) {
             core::cmp::Ordering::Less => u32::MAX as u64 | 0xFFFF_FFFF_0000_0000,
             core::cmp::Ordering::Equal => 0,
             core::cmp::Ordering::Greater => 1,
         },
         // (string, character): its first occurrence.
         "StrChrW" | "StrChrIW" => {
-            if p(0) == 0 {
+            if w(0) == 0 {
                 return Some(0);
             }
-            let s = units(memory, p(0));
+            let s = units(memory, w(0));
             let wanted = p(1) as u16;
             let fold = |u: u16| if name == "StrChrIW" { unicode::case_map(u, false) } else { u };
-            s.iter().position(|&u| fold(u) == fold(wanted)).map_or(0, |at| p(0) as u64 + 2 * at as u64)
+            s.iter().position(|&u| fold(u) == fold(wanted)).map_or(0, |at| w(0) + 2 * at as u64)
         }
         // (start, end or NULL, character): its last occurrence before end.
         "StrRChrW" => {
-            if p(0) == 0 {
+            if w(0) == 0 {
                 return Some(0);
             }
-            let mut s = units(memory, p(0));
-            if p(1) != 0 && p(1) >= p(0) {
-                s.truncate(((p(1) - p(0)) / 2) as usize);
+            let mut s = units(memory, w(0));
+            if w(1) != 0 && w(1) >= w(0) {
+                s.truncate(((w(1) - w(0)) / 2) as usize);
             }
-            s.iter().rposition(|&u| u == p(2) as u16).map_or(0, |at| p(0) as u64 + 2 * at as u64)
+            s.iter().rposition(|&u| u == p(2) as u16).map_or(0, |at| w(0) + 2 * at as u64)
         }
         // (path): the backslash ending it gone, unless it is a root; the
         // end of the path.
         "PathRemoveBackslashW" => {
-            let mut path = units(memory, p(0));
+            let mut path = units(memory, w(0));
             let root = path.len() == 3 && path[1] == b':' as u16;
             if path.last() == Some(&(b'\\' as u16)) && !root && path.len() > 1 {
                 path.pop();
-                let _ = memory.write_bytes(p(0) + 2 * path.len() as u32, &[0, 0]);
-                p(0) as u64 + 2 * path.len() as u64
+                let _ = memory.write_bytes_at(w(0) + 2 * path.len() as u64, &[0, 0]);
+                w(0) + 2 * path.len() as u64
             } else {
-                p(0) as u64 + 2 * path.len() as u64 - if path.is_empty() { 0 } else { 2 * u64::from(path.last() == Some(&(b'\\' as u16))) }
+                w(0) + 2 * path.len() as u64 - if path.is_empty() { 0 } else { 2 * u64::from(path.last() == Some(&(b'\\' as u16))) }
             }
         }
         // (url, out, &length, flags)
         "UrlCanonicalizeW" => {
-            let url = text(memory, p(0));
-            deliver(memory, p(1), p(2), &canonicalize(&url, p(3)))
+            let url = text(memory, w(0));
+            deliver(memory, w(1), w(2), &canonicalize(&url, p(3)))
         }
         "UrlEscapeW" => {
-            let url = text(memory, p(0));
-            deliver(memory, p(1), p(2), &escape(&url, p(3)))
+            let url = text(memory, w(0));
+            deliver(memory, w(1), w(2), &escape(&url, p(3)))
         }
         "UrlUnescapeW" => {
-            let url = text(memory, p(0));
+            let url = text(memory, w(0));
             let plain = unescape(&url, p(3) & URL_DONT_UNESCAPE_EXTRA_INFO != 0);
             if p(3) & URL_UNESCAPE_INPLACE != 0 {
                 let units: Vec<u16> = plain.encode_utf16().collect();
-                unicode::write_wide(memory, p(0), &units, true);
+                unicode::write_wide_at(memory, w(0), &units, true);
                 S_OK
             } else {
-                deliver(memory, p(1), p(2), &plain)
+                deliver(memory, w(1), w(2), &plain)
             }
         }
         // (base, relative, out, &length, flags)
         "UrlCombineW" => {
-            let (base, relative) = (text(memory, p(0)), text(memory, p(1)));
-            deliver(memory, p(2), p(3), &combine(&base, &relative, p(4)))
+            let (base, relative) = (text(memory, w(0)), text(memory, w(1)));
+            deliver(memory, w(2), w(3), &combine(&base, &relative, p(4)))
         }
         // (url, out, &length, part, flags)
         "UrlGetPartW" => {
-            let url = text(memory, p(0));
+            let url = text(memory, w(0));
             match get_part(&url, p(3)) {
-                Some(part) => deliver(memory, p(1), p(2), &part),
+                Some(part) => deliver(memory, w(1), w(2), &part),
                 None => {
                     if url.is_empty() || scheme(&url).is_none() {
                         E_INVALIDARG
                     } else {
-                        deliver(memory, p(1), p(2), "");
+                        deliver(memory, w(1), w(2), "");
                         E_FAIL
                     }
                 }
@@ -172,20 +175,20 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
         }
         // (url, out, &length, reserved): a file URL's path.
         "PathCreateFromUrlW" => {
-            let url = text(memory, p(0));
+            let url = text(memory, w(0));
             match path_from_url(&url) {
-                Some(path) => deliver(memory, p(1), p(2), &path),
+                Some(path) => deliver(memory, w(1), w(2), &path),
                 None => E_INVALIDARG,
             }
         }
         // (path, out, &length, reserved): S_FALSE for something already a URL.
         "UrlCreateFromPathW" => {
-            let path = text(memory, p(0));
+            let path = text(memory, w(0));
             if scheme(&path).is_some() {
-                let result = deliver(memory, p(1), p(2), &path);
+                let result = deliver(memory, w(1), w(2), &path);
                 return Some(if result == S_OK { S_FALSE } else { result });
             }
-            deliver(memory, p(1), p(2), &canonicalize(&path, 0))
+            deliver(memory, w(1), w(2), &canonicalize(&path, 0))
         }
         _ => return None,
     })

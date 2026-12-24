@@ -98,9 +98,8 @@ fn shlwapis_searches_and_paths_above_4_gib_return_addresses_in_the_argument() {
     let path = put(&mut memory, "PathFindFileNameW", 0x700, "C:\\dir\\file.txt");
     assert_eq!(call(&ctx, &mut memory, "SHLWAPI.dll", "PathFindFileNameW", &[path]), path + 14);
     assert_eq!(call(&ctx, &mut memory, "SHLWAPI.dll", "PathFindExtensionW", &[path]), path + 22);
-    assert_eq!(call(&ctx, &mut memory, "SHLWAPI.dll", "StrChrW", &[path, '\\' as u64]), path + 4);
-    assert_eq!(call(&ctx, &mut memory, "SHLWAPI.dll", "StrChrW", &[path, '?' as u64]), 0, "no match is NULL");
-    assert_eq!(call(&ctx, &mut memory, "SHLWAPI.dll", "StrRChrW", &[path, 0, '\\' as u64]), path + 12);
+    // (StrChrW and StrRChrW read the string whole and answer whole
+    // addresses themselves, #2007: `nt::high_tests`.)
     let needle = put(&mut memory, "StrStrW", 0x800, "file");
     assert_eq!(call(&ctx, &mut memory, "SHLWAPI.dll", "StrStrW", &[path, needle]), path + 14);
     let needle = put(&mut memory, "StrStrIW", 0x840, "FILE");
