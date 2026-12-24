@@ -312,6 +312,29 @@ fn webrender_shaders_draw_the_same_pixels() {
 }
 
 #[test]
+fn the_fast_paths_draw_what_the_plain_paths_draw() {
+    // #1799: every shader, a pixel or a quad at a time, on one processor
+    // and in bands, on an odd-sized target (quads cut at its edges), drawn
+    // by the plain paths and by the fast ones: the same bytes.
+    let _lock = super::fast::PLAIN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut wrong = Vec::new();
+    for case in cases() {
+        for quads in [false, true] {
+            for threads in [1, 4] {
+                super::fast::set_plain(true);
+                let (plain, _) = run(&case, (75, 41), threads, quads);
+                super::fast::set_plain(false);
+                let (fast, _) = run(&case, (75, 41), threads, quads);
+                if plain != fast {
+                    wrong.push(format!("{} (quads {quads}, {threads} processors): {fast:#018x}, plain {plain:#018x}", case.name));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
 fn the_gradient_case_draws_a_gradient() {
     // Not one colour: the pinned hash covers stops, edges and the blend.
     let case = cases().into_iter().find(|c| c.name == "gradient").unwrap();
@@ -345,6 +368,23 @@ fn webrender_bench() {
             best = best.min(took.as_secs_f64());
         }
         let (_, parallel) = run(&case, (width, height), threads, true);
+        // The program's shape: its instructions, by opcode.
+        let ps = compile(case.ps, "ps_5_0");
+        let mut opcodes: Vec<(u16, usize)> = Vec::new();
+        for ins in &ps.program().instructions {
+            match opcodes.iter_mut().find(|o| o.0 == ins.opcode) {
+                Some(o) => o.1 += 1,
+                None => opcodes.push((ins.opcode, 1)),
+            }
+        }
+        opcodes.sort_by_key(|o| core::cmp::Reverse(o.1));
+        println!(
+            "[bench] {:<14} {} instructions, {} planned, quads {}, by opcode {opcodes:?}",
+            case.name,
+            ps.program().instructions.len(),
+            ps.planned_instructions(),
+            ps.runs_quads()
+        );
         println!(
             "[bench] {:<14} {width}x{height}: one processor {:7.1} ms {:6.1} ns a pixel; {threads} processors {:6.1} ms; hash {hash:#018x}",
             case.name,

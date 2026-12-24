@@ -743,9 +743,14 @@ impl Bindings for Binds<'_> {
         let s = self.stage.samplers.get(sampler as usize).copied().flatten().unwrap_or_default();
         let first = view.first_mip.min(t.mips - 1);
         let mips = if view.mips == 0 || view.mips == u32::MAX { t.mips - first } else { view.mips.min(t.mips - first) };
+        // One level, filtered the same way magnified or minified: what the
+        // level of detail is cannot change the sample (#1799: two square
+        // roots and a logarithm a sample, for nothing).
+        let lod_unseen = !fast::plain() && mips == 1 && s.filter & 0x40 == 0 && (s.filter & 0x4 != 0) == (s.filter & 0x10 != 0);
         // An anisotropic filter's taps along the footprint's major axis
         // (2D views, with derivatives), each at the minor axis' level.
         let (lod, taps, axis) = match lod {
+            _ if lod_unseen => (0.0, 1, [0.0; 2]),
             Lod::Level(level) => (level, 1, [0.0; 2]),
             Lod::Gradient { ddx, ddy, bias } if s.filter & 0x40 != 0 && s.max_anisotropy > 1 && matches!(view.dimension, 4 | 5) => {
                 let (w, h, _) = t.mip_size(first);
@@ -970,15 +975,10 @@ fn is(name: &str, wanted: &str) -> bool {
     name.eq_ignore_ascii_case(wanted)
 }
 
-/// The pixel shader's SV_Target1 colour, the second source of a
-/// dual-source blend (zero when it writes none).
-pub fn second_source(ps: &Shader, outputs: &[[u32; 4]]) -> [f32; 4] {
-    ps.outputs
-        .iter()
-        .find(|o| (o.system_value == 64 || is(&o.name, "SV_Target")) && o.semantic_index == 1)
-        .and_then(|o| outputs.get(o.register as usize))
-        .map(|v| v.map(f32::from_bits))
-        .unwrap_or([0.0; 4])
+/// The output register of the pixel shader's SV_Target1, the second source
+/// of a dual-source blend (its colour is zero when it writes none).
+fn second_source_register(ps: &Shader) -> Option<usize> {
+    ps.outputs.iter().find(|o| (o.system_value == 64 || is(&o.name, "SV_Target")) && o.semantic_index == 1).map(|o| o.register as usize)
 }
 
 /// How the pixel shader's inputs come from the vertex shader's outputs,
@@ -1690,6 +1690,9 @@ struct PixelStage<'a> {
 struct Rows<'a> {
     index: usize,
     format: u32,
+    /// The format is read and written as integers (`format::is_integer`,
+    /// looked up once, not for every pixel).
+    integer: bool,
     data: &'a mut [u8],
     y0: i32,
     y1: i32,
@@ -1730,7 +1733,7 @@ impl Target {
             let (head, tail) = core::mem::take(&mut rest).split_at_mut(skip + take);
             rest = tail;
             at = y1;
-            rows.push(Rows { index, format, data: &mut head[skip..], y0, y1, width: width as i32, pitch, size });
+            rows.push(Rows { index, format, integer: format::is_integer(format), data: &mut head[skip..], y0, y1, width: width as i32, pitch, size });
         }
         rows
     }
@@ -2091,16 +2094,20 @@ fn shade_band_counted(
     if let Some(ps) = ps {
         colour_outputs.extend(ps.outputs.iter().filter(|o| o.system_value == 64 || is(&o.name, "SV_Target")).map(|o| (o.register as usize, o.semantic_index as usize)));
     }
+    // Dual-source blending: SV_Target1 is the second colour of target 0's
+    // blend, not a colour for target 1. Its register, found once for the
+    // band (#1799: by name, for every pixel).
+    let dual = pipeline.blend.targets[0].dual_source();
+    let second = ps.filter(|_| dual).and_then(second_source_register);
     // The late depth test and the blend of a shaded pixel's outputs.
     let output = |outputs: &[[u32; 4]], z: f32, x: i32, y: i32, front: bool, targets: &mut [Rows], depth: &mut Option<Rows>| {
-        let Some(ps) = ps else { return };
+        if ps.is_none() {
+            return;
+        }
         if !early_depth && !test(depth, x, y, z, front, true) {
             return;
         }
-        // Dual-source blending: SV_Target1 is the second colour of
-        // target 0's blend, not a colour for target 1.
-        let dual = pipeline.blend.targets[0].dual_source();
-        let src1 = if dual { second_source(ps, outputs) } else { [0.0; 4] };
+        let src1 = if dual { second.and_then(|r| outputs.get(r)).map_or([0.0; 4], |v| v.map(f32::from_bits)) } else { [0.0; 4] };
         for &(register, index) in &colour_outputs {
             if dual && index != 0 {
                 continue;
@@ -2108,10 +2115,11 @@ fn shade_band_counted(
             let Some(value) = outputs.get(register).copied() else { continue };
             let Some(target) = targets.iter_mut().find(|t| t.index == index) else { continue };
             let format = target.format;
+            let integer = target.integer;
             let blend = if pipeline.blend.independent { pipeline.blend.targets[index] } else { pipeline.blend.targets[0] };
             let factor = pipeline.blend_factor;
             let Some(texel) = target.texel(x, y) else { continue };
-            if format::is_integer(format) {
+            if integer {
                 format::write(format, value, texel);
             } else {
                 let dst = format::read_f32(format, texel);
@@ -2173,6 +2181,9 @@ fn shade_band_counted(
         }
         None => dxbc::Quad::new(ps),
     });
+    if let Some(quad) = quad.as_mut() {
+        quad.plain = fast::plain();
+    }
     let by_quads = quad.is_some();
     let mut pending = match scratch.quads.take() {
         Some(mut kept) => {
@@ -2514,7 +2525,13 @@ fn draw_timed(
             // may run on several processors, `shade_pixels`).
             rasterize.extend(assembled.drain(..).filter(|(_, _, stream)| *stream == rasterized).map(|(primitive, id, _)| (primitive, id)));
         }
-        let stage = PixelStage { pipeline, resources: &*resources, ps: ps.as_deref(), links: &links, setup: &setup };
+        let compacted = fast::compact_inputs(&mut rasterize, &links, &setup.flat, &setup.linear);
+        if let Some((_, flat, linear)) = &compacted {
+            setup.flat.clone_from(flat);
+            setup.linear.clone_from(linear);
+        }
+        let links = compacted.as_ref().map_or(&links[..], |c| &c.0[..]);
+        let stage = PixelStage { pipeline, resources: &*resources, ps: ps.as_deref(), links, setup: &setup };
         let before = timed.as_ref().map(|(started, _)| started.elapsed().as_micros() as u64);
         let pixels = shade_pixels(&stage, &rasterize, &ps_uavs, &mut targets, &mut depth, threads)?;
         if let (Some(before), Some((_, out))) = (before, timed) {
@@ -2784,6 +2801,7 @@ pub fn picture_argb(texture: &Texture) -> Vec<u32> {
     data.chunks_exact(size).take(count).map(|texel| raster::pack_argb(format::read_f32(texture.format, texel))).collect()
 }
 
+mod fast;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

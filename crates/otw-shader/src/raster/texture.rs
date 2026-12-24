@@ -88,8 +88,11 @@ impl Default for Sampler {
 }
 
 /// Sample a `width` x `height` image at normalized (u, v); `fetch` reads
-/// texel (x, y).
-pub fn sample_2d(sampler: &Sampler, width: i32, height: i32, u: f32, v: f32, fetch: &dyn Fn(i32, i32) -> [f32; 4]) -> [f32; 4] {
+/// texel (x, y). Generic over `fetch`, so that a caller's texel read is
+/// compiled into the filter's loop (#1799: through `dyn`, the four reads
+/// of a bilinear sample were four calls that could not be inlined).
+#[inline]
+pub fn sample_2d<F: Fn(i32, i32) -> [f32; 4] + ?Sized>(sampler: &Sampler, width: i32, height: i32, u: f32, v: f32, fetch: &F) -> [f32; 4] {
     if width <= 0 || height <= 0 || !u.is_finite() || !v.is_finite() {
         return sampler.border;
     }
@@ -119,7 +122,7 @@ pub fn sample_2d(sampler: &Sampler, width: i32, height: i32, u: f32, v: f32, fet
 /// (u, v) reads, as Direct3D's gather returns them: (x0, y1), (x1, y1),
 /// (x1, y0), (x0, y0), addressed by the sampler (the border colour
 /// outside).
-pub fn gather_2d(sampler: &Sampler, width: i32, height: i32, u: f32, v: f32, fetch: &dyn Fn(i32, i32) -> [f32; 4]) -> [[f32; 4]; 4] {
+pub fn gather_2d<F: Fn(i32, i32) -> [f32; 4] + ?Sized>(sampler: &Sampler, width: i32, height: i32, u: f32, v: f32, fetch: &F) -> [[f32; 4]; 4] {
     if width <= 0 || height <= 0 || !u.is_finite() || !v.is_finite() {
         return [sampler.border; 4];
     }
