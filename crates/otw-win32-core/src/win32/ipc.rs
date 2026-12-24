@@ -884,11 +884,11 @@ pub fn mapping_of(ctx: &ApiContext, handle: u32) -> Option<(u64, u32)> {
 /// 16 in a 32-bit one, whose buffer has room for no more (the Chromium IPC
 /// code in 32-bit Firefox asks with 16, and refused to map any shared
 /// memory on the error, #207).
-pub(crate) fn section_basic_information(memory: &mut dyn GuestMemory, buffer: u32, length: u32, returned: u32, size: u64) -> u64 {
+pub(crate) fn section_basic_information(memory: &mut dyn GuestMemory, buffer: u64, length: u32, returned: u64, size: u64) -> u64 {
     let ptr = memory.ptr_size() as usize;
     let needed = 2 * ptr + 8;
     if returned != 0 {
-        let _ = memory.write_u32(returned, needed as u32);
+        let _ = memory.write_u32_at(returned, needed as u32);
     }
     if (length as usize) < needed {
         return 0xC000_0004; // STATUS_INFO_LENGTH_MISMATCH
@@ -896,7 +896,7 @@ pub(crate) fn section_basic_information(memory: &mut dyn GuestMemory, buffer: u3
     let mut bytes = vec![0u8; needed];
     bytes[ptr..ptr + 4].copy_from_slice(&0x0800_0000u32.to_le_bytes()); // SEC_COMMIT
     bytes[2 * ptr..].copy_from_slice(&size.to_le_bytes());
-    let _ = memory.write_bytes(buffer, &bytes);
+    let _ = memory.write_bytes_at(buffer, &bytes);
     0
 }
 
@@ -2444,7 +2444,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if p(1) != 0 {
                 return ok(0xC000_0003); // STATUS_INVALID_INFO_CLASS
             }
-            ok(section_basic_information(memory, p(2), p(3), p(4), size))
+            ok(section_basic_information(memory, arg(2), p(3), arg(4), size))
         }
         "NtQueryObject" => {
             // (handle, class, buffer, length, &returned): the type name
@@ -2457,17 +2457,20 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let size = memory.ptr_size();
             let header = 2 * size + 22 * 4;
             let needed = header + 2 * (units.len() as u32 + 1);
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), needed);
+            // (The buffer and the out whole: a 64-bit program's may be
+            // above 4 GiB, #2007.)
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), needed);
             }
             if p(3) < needed {
                 return ok(0xC000_0004); // STATUS_INFO_LENGTH_MISMATCH
             }
-            let _ = memory.write_bytes(p(2), &vec![0u8; header as usize]);
+            let buffer = arg(2);
+            let _ = memory.write_bytes_at(buffer, &vec![0u8; header as usize]);
             let length = 2 * units.len() as u16;
-            let _ = memory.write_bytes(p(2), &[length.to_le_bytes(), (length + 2).to_le_bytes()].concat());
-            let _ = memory.write_ptr(p(2) + size, (p(2) + header) as u64);
-            crate::win32::unicode::write_wide(memory, p(2) + header, &units, true);
+            let _ = memory.write_bytes_at(buffer, &[length.to_le_bytes(), (length + 2).to_le_bytes()].concat());
+            let _ = memory.write_ptr_at(buffer + u64::from(size), buffer + u64::from(header));
+            crate::win32::unicode::write_wide_at(memory, buffer + u64::from(header), &units, true);
             ok(0)
         }
         "TerminateProcess" => {

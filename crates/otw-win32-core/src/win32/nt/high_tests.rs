@@ -326,6 +326,63 @@ fn a_process_s_own_memory_is_read_written_and_queried_through_buffers_above_4_gi
 }
 
 #[test]
+fn objects_sections_descriptors_and_timers_reach_names_and_outs_above_4_gib() {
+    // The handles and objects family (#2007): what is asked of an object
+    // written whole, the names it is made and opened by read whole.
+    let (ctx, mut m) = x64();
+    let kernel32 = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, "KERNEL32.dll", name, args);
+    let advapi32 = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, "ADVAPI32.dll", name, args);
+    // NtQueryObject(event, ObjectBasicInformation, buffer, length, &returned).
+    let event = kernel32(&mut m, "CreateEventW", &[0, 1, 0, 0]);
+    assert_ne!(event, 0);
+    let _ = m.write_bytes_at(HEAP + 0x100, &[0xEE; 0x38]);
+    assert_eq!(ntdll(&ctx, &mut m, "NtQueryObject", &[event, 0, HEAP + 0x100, 0x38, HEAP + 0x180]), 0);
+    assert_eq!(m.read_u32_at(HEAP + 0x180), Some(0x38));
+    assert_eq!(m.read_u32_at(HEAP + 0x108), Some(1), "HandleCount");
+    // ObjectTypeInformation: the type's name, its UNICODE_STRING pointing
+    // past the header, above 4 GiB.
+    let status = ntdll(&ctx, &mut m, "NtQueryObject", &[event, 2, HEAP + 0x200, 0x100, HEAP + 0x184]);
+    if status == 0 {
+        let (length, _, buffer) = read_counted(&mut m, HEAP + 0x200);
+        assert!(length > 0 && buffer > HEAP + 0x200, "{buffer:#x}");
+        assert_eq!(wide(&mut m, buffer), "Event");
+    }
+    // NtQuerySection(section, SectionBasicInformation, buffer, length,
+    // &returned) of a section NtCreateSection made, its handle above 4 GiB.
+    let _ = m.write_u64_at(HEAP + 0x300, 0x1_0000);
+    assert_eq!(ntdll(&ctx, &mut m, "NtCreateSection", &[HEAP + 0x308, 0xF_001F, 0, HEAP + 0x300, 4, 0x800_0000, 0]), 0);
+    let section = m.read_u64_at(HEAP + 0x308).unwrap();
+    assert_eq!(ntdll(&ctx, &mut m, "NtQuerySection", &[section, 0, HEAP + 0x320, 24, HEAP + 0x340]), 0);
+    assert_eq!(m.read_u32_at(HEAP + 0x340), Some(24));
+    assert_eq!(m.read_u64_at(HEAP + 0x330), Some(0x1_0000), "the maximum size");
+    // A security descriptor's control and revision; an ACL's header.
+    let _ = m.write_bytes_at(HEAP + 0x400, &[1, 0, 0x04, 0x80]);
+    assert_eq!(advapi32(&mut m, "GetSecurityDescriptorControl", &[HEAP + 0x400, HEAP + 0x410, HEAP + 0x414]), 1);
+    assert_eq!(m.read_u16_at(HEAP + 0x410), Some(0x8004));
+    assert_eq!(m.read_u32_at(HEAP + 0x414), Some(1));
+    assert_eq!(advapi32(&mut m, "InitializeAcl", &[HEAP + 0x500, 64, 2]), 1);
+    assert_eq!(m.read_bytes_at(HEAP + 0x500, 4).unwrap(), [2, 0, 64, 0]);
+    // GetSecurityInfo(event, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION,
+    // &owner, .., &descriptor): the pointers written above 4 GiB.
+    assert_eq!(advapi32(&mut m, "GetSecurityInfo", &[event, 6, 1, HEAP + 0x600, 0, 0, 0, HEAP + 0x608]), 0);
+    assert_ne!(m.read_u64_at(HEAP + 0x600), Some(0), "the owner");
+    assert_ne!(m.read_u64_at(HEAP + 0x608), Some(0), "the descriptor");
+    // A waitable timer made and opened by a name above 4 GiB, set with a
+    // due time there.
+    let name = put_wide(&mut m, HEAP + 0x700, "otw2007timer");
+    let timer = kernel32(&mut m, "CreateWaitableTimerExW", &[0, name, 0, 0x1F_0003]);
+    assert_ne!(timer, 0);
+    let opened = kernel32(&mut m, "OpenWaitableTimerW", &[0x1F_0003, 0, name]);
+    assert_ne!(opened, 0, "opened by its name");
+    let _ = m.write_u64_at(HEAP + 0x780, (-10_000_000i64) as u64);
+    assert_eq!(kernel32(&mut m, "SetWaitableTimer", &[timer, HEAP + 0x780, 0, 0, 0, 0]), 1);
+    // Event tracing's registration handles.
+    assert_eq!(advapi32(&mut m, "EventRegister", &[HEAP + 0x800, 0, 0, HEAP + 0x810]), 0);
+    assert_eq!(m.read_u64_at(HEAP + 0x810), Some(0x4554_5700));
+    low_half_untouched(&m);
+}
+
+#[test]
 fn an_slist_above_4_gib_pushes_and_pops_its_entries_whole() {
     // The header and the entries in a heap above 4 GiB (#1963): cut, the
     // header was read at the low half and the entries' addresses lost

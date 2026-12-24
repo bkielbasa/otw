@@ -1144,7 +1144,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(2, count)); // ERROR_FILE_NOT_FOUND
             }
             let object = named_object(ctx, &text, args[1]);
-            crate::win32::nt::security_info(ctx, memory, object.as_ref(), args[2], [args[3], args[4], args[5], args[6], args[7]])
+            // (The outs whole, #2007.)
+            let out = [3, 4, 5, 6, 7].map(|i| crate::win32::x64::whole_arg(ctx, args, i));
+            crate::win32::nt::security_info(ctx, memory, object.as_ref(), args[2], out)
         }
         // (name or handle, object type, information, owner, group, DACL,
         // SACL): the owner, DACL and label are kept on the object

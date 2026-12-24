@@ -136,6 +136,11 @@ GUARDED = {
     # KERNEL32 / ntdll: a process's memory read, written and queried (#2007).
     "ReadProcessMemory", "WriteProcessMemory", "NtReadVirtualMemory", "NtWriteVirtualMemory",
     "NtQueryVirtualMemory", "VirtualQueryEx", "VirtualProtectEx", "VirtualFreeEx",
+    # ntdll / ADVAPI32 / KERNEL32: objects, sections, descriptors, timers (#2007).
+    "NtQueryObject", "NtQuerySection", "GetSecurityDescriptorControl", "InitializeAcl",
+    "GetSecurityInfo", "GetNamedSecurityInfoW", "CreateWaitableTimerExW", "CreateWaitableTimerExA",
+    "CreateWaitableTimerW", "CreateWaitableTimerA", "OpenWaitableTimerW", "OpenWaitableTimerA",
+    "SetWaitableTimer", "SetWaitableTimerEx", "EventRegister", "RegisterTraceGuidsW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
@@ -158,7 +163,8 @@ PATTERNS = [
     # An SList header (#1963).
     re.compile(r"\b(?:slist|set_slist)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
     # A thread's CONTEXT, a text cut to fit, a GROUP_AFFINITY (#2007).
-    re.compile(r"\b(?:check_flags|given_context|write_cut|write_group_affinity)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    re.compile(r"\b(?:check_flags|given_context|write_cut|write_group_affinity|section_basic_information|timer_name|inherits)"
+               r"\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
     re.compile(r"\bwrite_context\(\s*memory\s*,\s*&\w+\s*,\s*" + CUT + r"\s*[,)+]"),
     re.compile(r"\b(?:thread_context|set_thread_context)\(\s*ctx\s*,\s*memory\s*,\s*\w+\s*,\s*" + CUT + r"\s*[,)+]"),
     re.compile(r"\bset_own\(\s*ctx\s*,\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),

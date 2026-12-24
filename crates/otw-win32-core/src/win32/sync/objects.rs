@@ -626,8 +626,15 @@ pub fn create_timer(ctx: &ApiContext, manual: bool, name: Option<String>, inheri
 }
 
 /// The name a CreateWaitableTimer or OpenWaitableTimer call gives at `va`.
-pub fn timer_name(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
-    name_arg(memory, va, wide)
+/// (At the whole address: a 64-bit program's name may be above 4 GiB,
+/// #2007.)
+pub fn timer_name(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<String> {
+    if va == 0 {
+        return None;
+    }
+    let name = crate::win32::ipc::name_in(memory, va, wide);
+    // (An empty name is no name.)
+    (!name.is_empty()).then_some(name)
 }
 
 /// OpenWaitableTimer: a handle to the session's timer of that name.

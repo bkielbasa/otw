@@ -51,14 +51,15 @@ pub fn append_ace(memory: &mut dyn GuestMemory, acl: u64, kind: u8, flags: u8, m
 /// parts `information` asks for, in a LocalAlloc'd block. `out` are where
 /// the owner, group, DACL, SACL and the self-relative descriptor holding
 /// them go (each optional). ERROR_SUCCESS.
-pub(crate) fn security_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<&crate::win32::security::object_acl::Object>, information: u32, out: [u32; 5]) -> u32 {
+pub(crate) fn security_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<&crate::win32::security::object_acl::Object>, information: u32, out: [u64; 5]) -> u32 {
     let bytes = crate::win32::security::api::shown_descriptor(ctx, object, information);
     let block = alloc(ctx, bytes.len() as u32);
     let _ = memory.write_bytes(block, &bytes);
     let parts = crate::win32::security::descriptor::parts(&bytes, block as u64, false).unwrap_or_default();
     for (at, value) in out.into_iter().zip([parts.owner, parts.group, parts.dacl, parts.sacl, block as u64]) {
+        // (Each out whole: a 64-bit program's may be above 4 GiB, #2007.)
         if at != 0 {
-            let _ = memory.write_ptr(at, value);
+            let _ = memory.write_ptr_at(at, value);
         }
     }
     0

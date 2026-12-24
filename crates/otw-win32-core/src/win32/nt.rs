@@ -1046,8 +1046,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 .or_else(|| access::file_of(ctx, p(0)))
                 .or_else(|| crate::win32::kobj::with(|k| k.get(me, p(0)).map(|_| 0x001F_FFFF)));
             let Some(access) = access else { return ok(STATUS_NOT_IMPLEMENTED) };
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), SIZE);
+            // (The buffer and the out whole, #2007.)
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), SIZE);
             }
             if p(3) < SIZE {
                 return ok(STATUS_INFO_LENGTH_MISMATCH);
@@ -1056,7 +1057,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             info[4..8].copy_from_slice(&access.to_le_bytes());
             info[8..12].copy_from_slice(&1u32.to_le_bytes()); // HandleCount
             info[12..16].copy_from_slice(&1u32.to_le_bytes()); // PointerCount
-            let _ = memory.write_bytes(p(2), &info);
+            let _ = memory.write_bytes_at(arg(2), &info);
             ok(STATUS_SUCCESS)
         }
         "NtDuplicateObject" | "NtMapViewOfSection" | "NtUnmapViewOfSection" | "NtOpenFile" | "NtQueryObject" => {
@@ -1395,18 +1396,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // A name makes it the session's; SECURITY_ATTRIBUTES' bInheritHandle
         // hands it to a child (#306).
         "CreateWaitableTimerExW" | "CreateWaitableTimerExA" => {
-            let timer = crate::win32::sync::timer_name(memory, p(1), name.ends_with('W'));
-            let inherit = crate::win32::sync::inherits(memory, p(0));
+            // (The name and the attributes whole, #2007.)
+            let timer = crate::win32::sync::timer_name(memory, arg(1), name.ends_with('W'));
+            let inherit = crate::win32::sync::inherits(memory, arg(0));
             ok(crate::win32::sync::create_timer(ctx, p(2) & 1 != 0, timer, inherit) as u64)
         }
         "CreateWaitableTimerW" | "CreateWaitableTimerA" => {
-            let timer = crate::win32::sync::timer_name(memory, p(2), name.ends_with('W'));
-            let inherit = crate::win32::sync::inherits(memory, p(0));
+            let timer = crate::win32::sync::timer_name(memory, arg(2), name.ends_with('W'));
+            let inherit = crate::win32::sync::inherits(memory, arg(0));
             ok(crate::win32::sync::create_timer(ctx, p(1) != 0, timer, inherit) as u64)
         }
         // (access, inherit, name)
         "OpenWaitableTimerW" | "OpenWaitableTimerA" => {
-            let timer = crate::win32::sync::timer_name(memory, p(2), name.ends_with('W'));
+            let timer = crate::win32::sync::timer_name(memory, arg(2), name.ends_with('W'));
             ok(crate::win32::sync::open_timer(ctx, timer, p(1) != 0) as u64)
         }
         "CancelWaitableTimer" => {
@@ -1416,7 +1418,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "SetWaitableTimerEx" | "SetWaitableTimer" => {
             // (timer, &due time, period ms, ...): a negative due time is
             // relative in 100 ns units, a positive one a FILETIME.
-            let due = memory.read_u64(p(1)).unwrap_or(0) as i64;
+            let due = memory.read_u64_at(arg(1)).unwrap_or(0) as i64;
             let delay = if due < 0 {
                 due.unsigned_abs() / 10_000
             } else {
@@ -1744,16 +1746,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (descriptor, &control, &revision)
         "GetSecurityDescriptorControl" => {
-            let Some(head) = memory.read_bytes(p(0), 4).filter(|h| h[0] == 1) else {
+            let Some(head) = memory.read_bytes_at(arg(0), 4).filter(|h| h[0] == 1) else {
                 set_error(ctx, 1338); // ERROR_INVALID_SECURITY_DESCR
                 return ok(0);
             };
-            let _ = memory.write_bytes(p(1), &head[2..4]);
-            let _ = memory.write_u32(p(2), head[0] as u32);
+            let _ = memory.write_bytes_at(arg(1), &head[2..4]);
+            let _ = memory.write_u32_at(arg(2), head[0] as u32);
             ok(1)
         }
         "RegisterTraceGuidsW" => {
-            let _ = memory.write_u64(p(7), 0);
+            let _ = memory.write_u64_at(arg(7), 0);
             ok(0)
         }
         "ProcessPrng" | "SystemFunction036" => {
@@ -1996,7 +1998,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some((_, size)) = ctx.shared.borrow().file_mappings.get(&p(0)).copied() else {
                 return ok(0xC000_0008); // STATUS_INVALID_HANDLE
             };
-            ok(crate::win32::ipc::section_basic_information(memory, p(2), p(3), p(4), size as u64))
+            ok(crate::win32::ipc::section_basic_information(memory, arg(2), p(3), arg(4), size as u64))
         }
         // NtReadFile/NtWriteFile(file, event, APC, its context, &IO status,
         // buffer, length, &offset, key): ReadFile/WriteFile, at once (Rust
@@ -2160,9 +2162,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (All 64 bits of the address: memory above 4 GiB, #1449.)
         "VirtualQueryEx" => call(ctx, memory, "VirtualQuery", &[arg(1), arg(2), arg(3)]),
         "GetNamedSecurityInfoW" => {
-            let name = String::from_utf16_lossy(&unicode::read_wstr(memory, p(0)));
+            // (The name and the outs whole, #2007.)
+            let name = String::from_utf16_lossy(&unicode::read_wstr_at(memory, arg(0)));
             let object = crate::win32::security::api::named_object(ctx, &name, p(1));
-            ok(security_info(ctx, memory, object.as_ref(), p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64)
+            ok(security_info(ctx, memory, object.as_ref(), p(2), [arg(3), arg(4), arg(5), arg(6), arg(7)]) as u64)
         }
         // (class GUID, enumerator, parent window, flags): the one device
         // there is, the graphics adapter (`gpu`), when asked for.
@@ -2466,14 +2469,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // Event tracing: registered, nothing is written.
         "EventRegister" => {
-            let _ = memory.write_u64(p(3), 0x4554_5700);
+            let _ = memory.write_u64_at(arg(3), 0x4554_5700);
             ok(0)
         }
         "EventUnregister" | "EventSetInformation" | "EventWriteTransfer" => ok(0),
         // (object, type, information, &owner, &group, &dacl, &sacl, &descriptor)
         "GetSecurityInfo" => {
             let object = crate::win32::security::api::handle_object(ctx, p(0), p(1));
-            ok(security_info(ctx, memory, object.as_ref(), p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64)
+            ok(security_info(ctx, memory, object.as_ref(), p(2), [arg(3), arg(4), arg(5), arg(6), arg(7)]) as u64)
         }
         "CommandLineToArgvW" => {
             // (line, &count): one block of pointers then the strings.
@@ -2514,7 +2517,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let mut header = vec![p(2) as u8, 0];
             header.extend_from_slice(&(p(1) as u16).to_le_bytes());
             header.extend_from_slice(&[0, 0, 0, 0]);
-            let _ = memory.write_bytes(p(0), &header);
+            let _ = memory.write_bytes_at(arg(0), &header);
             ok(1)
         }
         // (acl, revision, [flags,] mask or policy, sid): the entry added at
