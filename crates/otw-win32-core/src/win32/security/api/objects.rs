@@ -88,6 +88,18 @@ pub(super) fn read_acl(memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>>
     (size >= 8).then(|| memory.read_bytes(at, size)).flatten()
 }
 
+/// The ACL SetNamedSecurityInfo and SetSecurityInfo make of one whose
+/// header does not hold together (a size under 8, ACEs past its size, a
+/// revision of 0 or 1): an empty one, as long as its revision is not
+/// above ACL_REVISION_DS (4); else None (ERROR_INVALID_ACL). WiX Burn
+/// resets a per-user cached bundle's permissions with eight zero bytes
+/// it never initialized, and Windows takes them (#1876; acl1876.c, run
+/// 51532650365). The low-level calls (SetFileSecurity...) refuse them.
+fn lenient_acl(memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>> {
+    let revision = *memory.read_bytes(at, 1)?.first()?;
+    (revision <= 4).then(|| super::super::acl::build(&[]))
+}
+
 /// SetSecurityInfo's and SetNamedSecurityInfo's work on a DACL alone:
 /// see [`set_security`].
 pub fn set_object_dacl(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::super::object_acl::Object>, information: u32, dacl: u32) -> u32 {
@@ -153,7 +165,10 @@ pub fn set_security(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Opti
     } else {
         match read_acl(memory, dacl_at) {
             Some(bytes) if super::super::acl::parse(&bytes).is_ok() => Some(Some(bytes)),
-            _ => return INVALID_ACL,
+            _ => match lenient_acl(memory, dacl_at).filter(|_| low_level.is_none()) {
+                Some(empty) => Some(Some(empty)),
+                None => return INVALID_ACL,
+            },
         }
     };
     let owner = if information & OWNER == 0 {

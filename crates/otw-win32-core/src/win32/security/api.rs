@@ -26,6 +26,8 @@ mod token_tests;
 mod app_container_tests;
 #[cfg(test)]
 mod object_tests;
+#[cfg(test)]
+mod acl_header_tests;
 pub use self::{objects::*, token_info::*};
 
 const INSUFFICIENT_BUFFER: u32 = 122;
