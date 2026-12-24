@@ -26,6 +26,151 @@ pub(super) enum Kind {
     ColorRuns,
     Analyzer,
     NumberSubstitution,
+    TextFormat,
+    TextLayout,
+    Typography,
+    InlineObject,
+}
+
+/// IDWriteTextFormat's methods, which IDWriteTextLayout begins with too.
+const TEXT_FORMAT: [&str; 25] = [
+    "SetTextAlignment",
+    "SetParagraphAlignment",
+    "SetWordWrapping",
+    "SetReadingDirection",
+    "SetFlowDirection",
+    "SetIncrementalTabStop",
+    "SetTrimming",
+    "SetLineSpacing",
+    "GetTextAlignment",
+    "GetParagraphAlignment",
+    "GetWordWrapping",
+    "GetReadingDirection",
+    "GetFlowDirection",
+    "GetIncrementalTabStop",
+    "GetTrimming",
+    "GetLineSpacing",
+    "GetFontCollection",
+    "GetFontFamilyNameLength",
+    "GetFontFamilyName",
+    "GetFontWeight",
+    "GetFontStyle",
+    "GetFontStretch",
+    "GetFontSize",
+    "GetLocaleNameLength",
+    "GetLocaleName",
+];
+
+/// IDWriteTextFormat1's methods (IDWriteTextLayout2 declares them again).
+const TEXT_FORMAT1: [&str; 8] = [
+    "SetVerticalGlyphOrientation",
+    "GetVerticalGlyphOrientation",
+    "SetLastLineWrapping",
+    "GetLastLineWrapping",
+    "SetOpticalAlignment",
+    "GetOpticalAlignment",
+    "SetFontFallback",
+    "GetFontFallback",
+];
+
+/// IDWriteTextFormat2 and IDWriteTextFormat3 (#1948): a method declared
+/// again is a new slot, named with its interface's number.
+const TEXT_FORMAT3: [&str; 7] = [
+    "SetLineSpacing2",
+    "GetLineSpacing2",
+    "SetFontAxisValues",
+    "GetFontAxisValueCount",
+    "GetFontAxisValues",
+    "GetAutomaticFontAxes",
+    "SetAutomaticFontAxes",
+];
+
+/// IDWriteTextLayout's own methods to IDWriteTextLayout4's, after
+/// IDWriteTextFormat's (#1948, in the slots `text1948.cpp` measured). Its
+/// getters of a text position's properties are new slots, not the
+/// format's: named "...At".
+const TEXT_LAYOUT: [&str; 39] = [
+    "SetMaxWidth",
+    "SetMaxHeight",
+    "SetFontCollection",
+    "SetFontFamilyName",
+    "SetFontWeight",
+    "SetFontStyle",
+    "SetFontStretch",
+    "SetFontSize",
+    "SetUnderline",
+    "SetStrikethrough",
+    "SetDrawingEffect",
+    "SetInlineObject",
+    "SetTypography",
+    "SetLocaleName",
+    "GetMaxWidth",
+    "GetMaxHeight",
+    "GetFontCollectionAt",
+    "GetFontFamilyNameLengthAt",
+    "GetFontFamilyNameAt",
+    "GetFontWeightAt",
+    "GetFontStyleAt",
+    "GetFontStretchAt",
+    "GetFontSizeAt",
+    "GetUnderline",
+    "GetStrikethrough",
+    "GetDrawingEffect",
+    "GetInlineObject",
+    "GetTypography",
+    "GetLocaleNameLengthAt",
+    "GetLocaleNameAt",
+    "Draw",
+    "GetLineMetrics",
+    "GetMetrics",
+    "GetOverhangMetrics",
+    "GetClusterMetrics",
+    "DetermineMinWidth",
+    "HitTestPoint",
+    "HitTestTextPosition",
+    "HitTestTextRange",
+];
+
+/// IDWriteTextLayout1 to IDWriteTextLayout4 (IDWriteTextLayout2's
+/// IDWriteTextFormat1 methods between).
+const TEXT_LAYOUT1: [&str; 5] = ["SetPairKerning", "GetPairKerning", "SetCharacterSpacing", "GetCharacterSpacing", "GetMetrics2"];
+const TEXT_LAYOUT3: [&str; 9] = [
+    "InvalidateLayout",
+    "SetLineSpacing3",
+    "GetLineSpacing3",
+    "GetLineMetrics3",
+    "SetFontAxisValues",
+    "GetFontAxisValueCount",
+    "GetFontAxisValues",
+    "GetAutomaticFontAxes",
+    "SetAutomaticFontAxes",
+];
+
+/// The lists `parts` one after the other.
+const fn join<const N: usize>(parts: &[&[&'static str]]) -> [&'static str; N] {
+    let mut out = [""; N];
+    let (mut k, mut p) = (0, 0);
+    while p < parts.len() {
+        let mut i = 0;
+        while i < parts[p].len() {
+            out[k] = parts[p][i];
+            k += 1;
+            i += 1;
+        }
+        p += 1;
+    }
+    out
+}
+
+const FORMAT_METHODS: [&str; 40] = join(&[&TEXT_FORMAT, &TEXT_FORMAT1, &TEXT_FORMAT3]);
+const LAYOUT_METHODS: [&str; 86] = join(&[&TEXT_FORMAT, &TEXT_LAYOUT, &TEXT_LAYOUT1, &TEXT_FORMAT1, &TEXT_LAYOUT3]);
+
+fn text_methods(layout: bool) -> &'static [&'static str] {
+    if layout {
+        &LAYOUT_METHODS
+    } else {
+        &FORMAT_METHODS
+    }
 }
 
 pub(super) const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
@@ -305,10 +450,14 @@ pub(super) fn methods(kind: Kind) -> &'static [&'static str] {
         ],
         // IDWriteNumberSubstitution: IUnknown's methods only.
         Kind::NumberSubstitution => &[],
+        Kind::TextFormat => text_methods(false),
+        Kind::TextLayout => text_methods(true),
+        Kind::Typography => &["AddFontFeature", "GetFontFeatureCount", "GetFontFeature"],
+        Kind::InlineObject => &["Draw", "GetMetrics", "GetOverhangMetrics", "GetBreakConditions"],
     }
 }
 
-pub(super) const KINDS: [Kind; 19] = [
+pub(super) const KINDS: [Kind; 23] = [
     Kind::Factory,
     Kind::Collection,
     Kind::Family,
@@ -328,6 +477,10 @@ pub(super) const KINDS: [Kind; 19] = [
     Kind::ColorRuns,
     Kind::Analyzer,
     Kind::NumberSubstitution,
+    Kind::TextFormat,
+    Kind::TextLayout,
+    Kind::Typography,
+    Kind::InlineObject,
 ];
 
 pub(super) fn prefix(kind: Kind) -> String {
@@ -403,6 +556,26 @@ pub(super) fn interfaces(kind: Kind) -> &'static [&'static str] {
         // IDWriteTextAnalyzer, IDWriteTextAnalyzer1
         Kind::Analyzer => &["b7e6163e-7f46-43b4-84b3-e4e6249c365d", "80dad800-e21f-4e83-96ce-bfcce500db7c"],
         Kind::NumberSubstitution => &["14885cc9-bab0-4f90-b6ed-5c366a2cd03d"],
+        // IDWriteTextFormat to IDWriteTextFormat3.
+        Kind::TextFormat => &[
+            "9c906818-31d7-4fd3-a151-7c5e225db55a",
+            "5f174b49-0d8b-4cfb-8bca-f1cce9d06c67",
+            "f67e0edd-9e3d-4ecc-8c32-4183253dfe70",
+            "6d3b5641-e550-430d-a85b-b7bf48a93427",
+        ],
+        // IDWriteTextFormat (its first slots are a layout's) and
+        // IDWriteTextLayout to IDWriteTextLayout4. Windows answers
+        // IDWriteTextFormat1 too, with another object; OTW does not.
+        Kind::TextLayout => &[
+            "9c906818-31d7-4fd3-a151-7c5e225db55a",
+            "53737037-6d14-410b-9bfe-0b182bb70961",
+            "9064d822-80a7-465c-a986-df65f78b8feb",
+            "1093c18f-8d5e-43f0-b064-0917311b525e",
+            "07ddcd52-020e-4de8-ac33-6c953d83f92d",
+            "05a9bf42-223f-4441-b5fb-8263685f55e9",
+        ],
+        Kind::Typography => &["55f1112b-1dc2-4b3c-9541-f46894ed85b6"],
+        Kind::InlineObject => &["8339fde3-106f-47ab-8373-1c6295eb10b3"],
     }
 }
 

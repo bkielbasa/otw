@@ -1,0 +1,1372 @@
+slot format SetTextAlignment=3
+slot format SetParagraphAlignment=4
+slot format SetWordWrapping=5
+slot format SetReadingDirection=6
+slot format SetFlowDirection=7
+slot format SetIncrementalTabStop=8
+slot format SetTrimming=9
+slot format SetLineSpacing=10
+slot format GetTextAlignment=11
+slot format GetParagraphAlignment=12
+slot format GetWordWrapping=13
+slot format GetReadingDirection=14
+slot format GetFlowDirection=15
+slot format GetIncrementalTabStop=16
+slot format GetTrimming=17
+slot format GetLineSpacing=18
+slot format GetFontCollection=19
+slot format GetFontFamilyNameLength=20
+slot format GetFontFamilyName=21
+slot format GetFontWeight=22
+slot format GetFontStyle=23
+slot format GetFontStretch=24
+slot format GetFontSize=25
+slot format GetLocaleNameLength=26
+slot format GetLocaleName=27
+slot format SetVerticalGlyphOrientation=28
+slot format GetVerticalGlyphOrientation=29
+slot format SetLastLineWrapping=30
+slot format GetLastLineWrapping=31
+slot format SetOpticalAlignment=32
+slot format GetOpticalAlignment=33
+slot format SetFontFallback=34
+slot format GetFontFallback=35
+slot format SetLineSpacing2=36
+slot format GetLineSpacing2=37
+slot format SetFontAxisValues=38
+slot format GetFontAxisValueCount=39
+slot format GetFontAxisValues=40
+slot format GetAutomaticFontAxes=41
+slot format SetAutomaticFontAxes=42
+slot layout SetTextAlignment=3
+slot layout GetLocaleName=27
+slot layout GetFontSize=25
+slot layout SetMaxWidth=28
+slot layout SetMaxHeight=29
+slot layout SetFontCollection=30
+slot layout SetFontFamilyName=31
+slot layout SetFontWeight=32
+slot layout SetFontStyle=33
+slot layout SetFontStretch=34
+slot layout SetFontSize=35
+slot layout SetUnderline=36
+slot layout SetStrikethrough=37
+slot layout SetDrawingEffect=38
+slot layout SetInlineObject=39
+slot layout SetTypography=40
+slot layout SetLocaleName=41
+slot layout GetMaxWidth=42
+slot layout GetMaxHeight=43
+slot layout GetFontCollectionAt=44
+slot layout GetFontFamilyNameLengthAt=45
+slot layout GetFontFamilyNameAt=46
+slot layout GetFontWeightAt=47
+slot layout GetFontStyleAt=48
+slot layout GetFontStretchAt=49
+slot layout GetFontSizeAt=50
+slot layout GetUnderline=51
+slot layout GetStrikethrough=52
+slot layout GetDrawingEffect=53
+slot layout GetInlineObject=54
+slot layout GetTypography=55
+slot layout GetLocaleNameLengthAt=56
+slot layout GetLocaleNameAt=57
+slot layout Draw=58
+slot layout GetLineMetrics=59
+slot layout GetMetrics=60
+slot layout GetOverhangMetrics=61
+slot layout GetClusterMetrics=62
+slot layout DetermineMinWidth=63
+slot layout HitTestPoint=64
+slot layout HitTestTextPosition=65
+slot layout HitTestTextRange=66
+slot layout SetPairKerning=67
+slot layout GetPairKerning=68
+slot layout SetCharacterSpacing=69
+slot layout GetCharacterSpacing=70
+slot layout GetMetrics2=71
+slot layout SetVerticalGlyphOrientation=72
+slot layout GetVerticalGlyphOrientation=73
+slot layout SetLastLineWrapping=74
+slot layout GetLastLineWrapping=75
+slot layout SetOpticalAlignment=76
+slot layout GetOpticalAlignment=77
+slot layout SetFontFallback=78
+slot layout GetFontFallback=79
+slot layout InvalidateLayout=80
+slot layout SetLineSpacing3=81
+slot layout GetLineSpacing3=82
+slot layout GetLineMetrics3=83
+slot layout SetFontAxisValues=84
+slot layout GetFontAxisValueCount=85
+slot layout GetFontAxisValues=86
+slot layout GetAutomaticFontAxes=87
+slot layout SetAutomaticFontAxes=88
+slot typography AddFontFeature=3
+slot typography GetFontFeatureCount=4
+slot typography GetFontFeature=5
+slot inline Draw=3
+slot inline GetMetrics=4
+slot inline GetOverhangMetrics=5
+slot inline GetBreakConditions=6
+create ok=0x00000000 object
+create null_family=0x80070057 null
+create empty_family=0x00000000 object
+create unknown_family=0x00000000 object
+create size_0=0x80070057 null
+create size_neg=0x80070057 null
+create size_tiny=0x00000000 object
+create size_tiny props 400 0 5 0.00100000005
+create size_huge=0x00000000 object
+create size_huge props 400 0 5 100000
+create weight_0=0x80070057 null
+create weight_1=0x00000000 object
+create weight_1 props 1 0 5 12
+create weight_999=0x00000000 object
+create weight_999 props 999 0 5 12
+create weight_1000=0x80070057 null
+create style_3=0x80070057 null
+create stretch_0=0x80070057 null
+create stretch_9=0x00000000 object
+create stretch_9 props 400 0 9 12
+create stretch_10=0x80070057 null
+create null_locale=0x80070057 null
+create empty_locale=0x00000000 object
+format TextAlignment=0
+format ParagraphAlignment=0
+format WordWrapping=0
+format ReadingDirection=0
+format FlowDirection=0
+format IncrementalTabStop=48
+format Trimming=0x00000000 0 0 0 sign=null
+format LineSpacing=0x00000000 0 0 0
+format FontCollection=0x00000000 system
+format FontFamilyName=5 0x00000000 "Arial"
+format FontFamilyNameShort=0x8007007a
+format FontWeight=400
+format FontStyle=0
+format FontStretch=5
+format FontSize=12
+format LocaleName=5 0x00000000 "en-us"
+format qi Format=0x00000000
+format qi Format1=0x00000000
+format qi Format2=0x00000000
+format qi Format3=0x00000000
+format qi Layout=0x80004002
+format set TextAlignment 3=0x00000000 4=0x80070057 -1=0x80070057
+format after TextAlignment=3
+format set ParagraphAlignment 2=0x00000000 3=0x80070057
+format set WordWrapping 4=0x00000000 5=0x80070057
+format set ReadingDirection 1=0x00000000 2=0x00000000 3=0x00000000 4=0x80070057
+format set FlowDirection 1=0x00000000 2=0x00000000 3=0x00000000 4=0x80070057
+format set IncrementalTabStop 0=0x80070057 -1=0x80070057 10=0x00000000
+format after IncrementalTabStop=10
+format set LineSpacing uniform0=0x00000000 uniformneg=0x80070057 method3=0x80070057 method4=0x80070057
+format set LineSpacing uniform20=0x00000000
+format after LineSpacing=1 20 16
+format set Trimming bad=0x80070057 null=0x80070057 word=0x00000000
+format after Trimming=2 92 1
+hr layout null_string=0x80070057
+hr layout null_string_0=0x80070057 null
+hr layout null_format=0x80070057 null
+hr layout width_neg=0x80070057
+hr layout height_neg=0x80070057
+layout TextAlignment=0
+layout ParagraphAlignment=0
+layout WordWrapping=0
+layout ReadingDirection=0
+layout FlowDirection=0
+layout IncrementalTabStop=48
+layout Trimming=0x00000000 0 0 0 sign=null
+layout LineSpacing=0x00000000 0 0 0
+layout FontCollection=0x00000000 system
+layout FontFamilyName=5 0x00000000 "Arial"
+layout FontFamilyNameShort=0x8007007a
+layout FontWeight=400
+layout FontStyle=0
+layout FontStretch=5
+layout FontSize=12
+layout LocaleName=5 0x00000000 "en-us"
+layout MaxWidth=200 MaxHeight=100
+layout qi Format=0x00000000 other
+layout qi Format1=0x00000000 other
+layout qi Layout=0x00000000 same
+layout qi Layout1=0x00000000 same
+layout qi Layout2=0x00000000 same
+layout qi Layout3=0x00000000 same
+layout qi Layout4=0x00000000 same
+layout set MaxWidth -1=0x80070057 0=0x00000000 MaxHeight -1=0x80070057
+layout set FontSize 0=0x80070057 -1=0x80070057 weight0=0x80070057 weight1000=0x80070057 style3=0x80070057 stretch10=0x80070057 family_null=0x80070057 locale_null=0x80070057
+layout set weight empty=0x00000000 past=0x00000000 huge=0x80070057
+layout.fresh weight 0=0x00000000 400 range=0,20
+layout.fresh size 0=0x00000000 12 range=0,20
+layout.fresh family 0=0x00000000 "Arial" range=0,20
+layout.fresh underline 0=0x00000000 0 range=0,20
+layout.fresh effect 0=0x00000000 none range=0,20
+layout.fresh localelength 0=0x00000000 5 range=0,20
+layout.fresh weight 3=0x00000000 400 range=0,20
+layout.fresh size 3=0x00000000 12 range=0,20
+layout.fresh family 3=0x00000000 "Arial" range=0,20
+layout.fresh underline 3=0x00000000 0 range=0,20
+layout.fresh effect 3=0x00000000 none range=0,20
+layout.fresh localelength 3=0x00000000 5 range=0,20
+layout.fresh weight 6=0x00000000 400 range=0,20
+layout.fresh size 6=0x00000000 12 range=0,20
+layout.fresh family 6=0x00000000 "Arial" range=0,20
+layout.fresh underline 6=0x00000000 0 range=0,20
+layout.fresh effect 6=0x00000000 none range=0,20
+layout.fresh localelength 6=0x00000000 5 range=0,20
+layout.fresh weight 10=0x00000000 400 range=0,20
+layout.fresh size 10=0x00000000 12 range=0,20
+layout.fresh family 10=0x00000000 "Arial" range=0,20
+layout.fresh underline 10=0x00000000 0 range=0,20
+layout.fresh effect 10=0x00000000 none range=0,20
+layout.fresh localelength 10=0x00000000 5 range=0,20
+layout.fresh weight 11=0x00000000 400 range=0,20
+layout.fresh size 11=0x00000000 12 range=0,20
+layout.fresh family 11=0x00000000 "Arial" range=0,20
+layout.fresh underline 11=0x00000000 0 range=0,20
+layout.fresh effect 11=0x00000000 none range=0,20
+layout.fresh localelength 11=0x00000000 5 range=0,20
+layout.fresh weight 50=0x00000000 400 range=25,4294967270
+layout.fresh size 50=0x00000000 12 range=25,4294967270
+layout.fresh family 50=0x00000000 "Arial" range=25,4294967270
+layout.fresh underline 50=0x00000000 0 range=25,4294967270
+layout.fresh effect 50=0x00000000 none range=25,4294967270
+layout.fresh localelength 50=0x00000000 5 range=25,4294967270
+layout.ranges weight 0=0x00000000 400 range=0,5
+layout.ranges size 0=0x00000000 12 range=0,5
+layout.ranges family 0=0x00000000 "Courier New" range=0,5
+layout.ranges underline 0=0x00000000 1 range=0,5
+layout.ranges effect 0=0x00000000 A range=0,5
+layout.ranges localelength 0=0x00000000 5 range=0,5
+layout.ranges weight 3=0x00000000 400 range=0,5
+layout.ranges size 3=0x00000000 12 range=0,5
+layout.ranges family 3=0x00000000 "Courier New" range=0,5
+layout.ranges underline 3=0x00000000 1 range=0,5
+layout.ranges effect 3=0x00000000 A range=0,5
+layout.ranges localelength 3=0x00000000 5 range=0,5
+layout.ranges weight 6=0x00000000 700 range=6,5
+layout.ranges size 6=0x00000000 20 range=6,5
+layout.ranges family 6=0x00000000 "Arial" range=6,5
+layout.ranges underline 6=0x00000000 0 range=6,5
+layout.ranges effect 6=0x00000000 B range=6,5
+layout.ranges localelength 6=0x00000000 5 range=6,5
+layout.ranges weight 10=0x00000000 700 range=6,5
+layout.ranges size 10=0x00000000 20 range=6,5
+layout.ranges family 10=0x00000000 "Arial" range=6,5
+layout.ranges underline 10=0x00000000 0 range=6,5
+layout.ranges effect 10=0x00000000 B range=6,5
+layout.ranges localelength 10=0x00000000 5 range=6,5
+layout.ranges weight 11=0x00000000 400 range=11,4294967284
+layout.ranges size 11=0x00000000 12 range=11,4294967284
+layout.ranges family 11=0x00000000 "Arial" range=11,4294967284
+layout.ranges underline 11=0x00000000 0 range=11,4294967284
+layout.ranges effect 11=0x00000000 none range=11,4294967284
+layout.ranges localelength 11=0x00000000 5 range=11,4294967284
+layout.ranges weight 50=0x00000000 400 range=11,4294967284
+layout.ranges size 50=0x00000000 12 range=11,4294967284
+layout.ranges family 50=0x00000000 "Arial" range=11,4294967284
+layout.ranges underline 50=0x00000000 0 range=11,4294967284
+layout.ranges effect 50=0x00000000 none range=11,4294967284
+layout.ranges localelength 50=0x00000000 5 range=11,4294967284
+layout.ranges metrics=0x00000000 left=-0 top=0 width=92.6699219 trailing=92.6699219 height=22.9980469 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+layout.ranges overhang left=-0.626953125 top=-4.44335938 right=-108.599609 bottom=-81.0058594
+layout.ranges line 0 length=11 trailing=0 newline=0 height=22.9980469 baseline=18.7597656 trimmed=0
+layout.ranges clusters=0x00000000 11 7.20117188/1/00000 7.20117188/1/00000 7.20117188/1/00000 7.20117188/1/00000 7.20117188/1/00000 3.33398438/1/11000 15.5566406/1/00000 12.2167969/1/00000 7.78320312/1/00000 5.55664062/1/00000 12.2167969/1/10000
+layout.ranges minwidth=0x00000000 53.3300781
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=39 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=A
+draw  advances 7.20117188 7.20117188 7.20117188 7.20117188 7.20117188
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=5 "Hello" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=46.0058594 y=39 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=5 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=49.3398438 y=39 mode=0 em=20 count=5 sideways=0 bidi=0 face=set effect=B
+draw  advances 15.5566406 12.2167969 7.78320312 5.55664062 12.2167969
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=6 length=5 "world" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+draw DrawUnderline ctx=0000000000001234 x=10 y=39 width=36.0058594 thickness=0.4921875 offset=3 runHeight=6.85546875 rd=0 fd=0 mode=0 effect=A locale="en-us"
+hr draw result=0x00000000
+layout.lines metrics=0x00000000 left=-0 top=0 width=59.3554688 trailing=59.3554688 height=13.7988281 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+layout.lines overhang left=-0.9609375 top=-2.66601562 right=-141.511719 bottom=-88.6035156
+layout.lines line 0 length=11 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+layout.lines clusters=0x00000000 11 8.66601562/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 8.66601562/1/00000 6.67382812/1/00000 3.99609375/1/00000 2.66601562/1/00000 6.67382812/1/10000
+layout.lines minwidth=0x00000000 28.6757812
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 2.66601562 2.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=5 "Hello" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=37.3457031 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=5 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=40.6796875 y=31 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 3.99609375 2.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=6 length=5 "world" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+draw DrawUnderline ctx=0000000000001234 x=10 y=31 width=27.3457031 thickness=0.87890625 offset=1 runHeight=8.59570312 rd=0 fd=0 mode=0 effect=none locale="en-us"
+draw DrawStrikethrough ctx=0000000000001234 x=40.6796875 y=31.2558594 width=28.6757812 thickness=0.59765625 offset=-3.10546875 rd=0 fd=0 mode=0 effect=none locale=
+hr draw result=0x00000000
+run.hello200 metrics=0x00000000 left=-0 top=0 width=59.3554688 trailing=59.3554688 height=13.7988281 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+run.hello200 overhang left=-0.9609375 top=-2.66601562 right=-141.511719 bottom=-88.6035156
+run.hello200 line 0 length=11 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello200 clusters=0x00000000 11 8.66601562/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 8.66601562/1/00000 6.67382812/1/00000 3.99609375/1/00000 2.66601562/1/00000 6.67382812/1/10000
+run.hello200 minwidth=0x00000000 28.6757812
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=11 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 2.66601562 2.66601562 6.67382812 3.33398438 8.66601562 6.67382812 3.99609375 2.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=11 "Hello world" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.hello200 point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 0,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 3,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 10,5=0x00000000 trailing=0 inside=1 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 30,5=0x00000000 trailing=1 inside=1 pos=5 len=1 left=27.3457031 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 33,5=0x00000000 trailing=0 inside=1 pos=6 len=1 left=30.6796875 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 70,5=0x00000000 trailing=1 inside=0 pos=10 len=1 left=52.6816406 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 500,5=0x00000000 trailing=1 inside=0 pos=10 len=1 left=52.6816406 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 10,-5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 10,20=0x00000000 trailing=0 inside=0 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 10,50=0x00000000 trailing=0 inside=0 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 point 10,200=0x00000000 trailing=0 inside=0 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 0,0=0x00000000 x=0 y=0 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 0,1=0x00000000 x=8.66601562 y=0 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 1,0=0x00000000 x=8.66601562 y=0 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 1,1=0x00000000 x=15.3398438 y=0 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 5,0=0x00000000 x=27.3457031 y=0 pos=5 len=1 left=27.3457031 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 5,1=0x00000000 x=30.6796875 y=0 pos=5 len=1 left=27.3457031 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 6,0=0x00000000 x=30.6796875 y=0 pos=6 len=1 left=30.6796875 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 6,1=0x00000000 x=39.3457031 y=0 pos=6 len=1 left=30.6796875 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 10,0=0x00000000 x=52.6816406 y=0 pos=10 len=1 left=52.6816406 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 10,1=0x00000000 x=59.3554688 y=0 pos=10 len=1 left=52.6816406 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 11,0=0x00000000 x=59.3554688 y=0 pos=11 len=0 left=59.3554688 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 11,1=0x00000000 x=59.3554688 y=0 pos=11 len=0 left=59.3554688 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 12,0=0x00000000 x=59.3554688 y=0 pos=11 len=0 left=59.3554688 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 12,1=0x00000000 x=59.3554688 y=0 pos=11 len=0 left=59.3554688 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 100,0=0x00000000 x=59.3554688 y=0 pos=11 len=0 left=59.3554688 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 position 100,1=0x00000000 x=59.3554688 y=0 pos=11 len=0 left=59.3554688 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello200 range 0,11=0x00000000 count=1 [pos=0 len=11 left=100 top=200 width=59.3554688 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello200 range 3,5=0x00000000 count=1 [pos=3 len=5 left=118.005859 top=200 width=28.0136719 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello200 range 0,0=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello200 range 5,1=0x00000000 count=1 [pos=5 len=1 left=127.345703 top=200 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello200 range 0,100=0x00000000 count=1 [pos=0 len=11 left=100 top=200 width=59.3554688 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello200 range 200,3=0x00000000 count=1 [pos=11 len=0 left=159.355469 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello200 range 6,20=0x00000000 count=1 [pos=6 len=5 left=130.679688 top=200 width=28.6757812 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello200 range none=0x8007007a count=1
+run.hello40 metrics=0x00000000 left=-0 top=0 width=28.6757812 trailing=30.6796875 height=27.5976562 layoutWidth=40 layoutHeight=100 depth=1 lines=2
+run.hello40 overhang left=-0.03515625 top=-2.66601562 right=-12.1914062 bottom=-74.8046875
+run.hello40 line 0 length=6 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello40 line 1 length=5 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello40 clusters=0x00000000 11 8.66601562/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 8.66601562/1/00000 6.67382812/1/00000 3.99609375/1/00000 2.66601562/1/00000 6.67382812/1/10000
+run.hello40 minwidth=0x00000000 28.6757812
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 2.66601562 2.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=5 "Hello" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=37.3457031 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=5 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=45 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 3.99609375 2.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=6 length=5 "world" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.hello40 point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 0,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 3,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 10,5=0x00000000 trailing=0 inside=1 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 30,5=0x00000000 trailing=1 inside=1 pos=5 len=1 left=27.3457031 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 33,5=0x00000000 trailing=1 inside=0 pos=5 len=1 left=27.3457031 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 70,5=0x00000000 trailing=1 inside=0 pos=5 len=1 left=27.3457031 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 500,5=0x00000000 trailing=1 inside=0 pos=5 len=1 left=27.3457031 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 10,-5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 10,20=0x00000000 trailing=0 inside=1 pos=7 len=1 left=8.66601562 top=13.7988281 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 10,50=0x00000000 trailing=0 inside=0 pos=7 len=1 left=8.66601562 top=13.7988281 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 point 10,200=0x00000000 trailing=0 inside=0 pos=7 len=1 left=8.66601562 top=13.7988281 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 0,0=0x00000000 x=0 y=0 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 0,1=0x00000000 x=8.66601562 y=0 pos=0 len=1 left=0 top=0 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 1,0=0x00000000 x=8.66601562 y=0 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 1,1=0x00000000 x=15.3398438 y=0 pos=1 len=1 left=8.66601562 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 5,0=0x00000000 x=27.3457031 y=0 pos=5 len=1 left=27.3457031 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 5,1=0x00000000 x=30.6796875 y=0 pos=5 len=1 left=27.3457031 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 6,0=0x00000000 x=0 y=13.7988281 pos=6 len=1 left=0 top=13.7988281 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 6,1=0x00000000 x=8.66601562 y=13.7988281 pos=6 len=1 left=0 top=13.7988281 width=8.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 10,0=0x00000000 x=22.0019531 y=13.7988281 pos=10 len=1 left=22.0019531 top=13.7988281 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 10,1=0x00000000 x=28.6757812 y=13.7988281 pos=10 len=1 left=22.0019531 top=13.7988281 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 11,0=0x00000000 x=28.6757812 y=13.7988281 pos=11 len=0 left=28.6757812 top=13.7988281 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 11,1=0x00000000 x=28.6757812 y=13.7988281 pos=11 len=0 left=28.6757812 top=13.7988281 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 12,0=0x00000000 x=28.6757812 y=13.7988281 pos=11 len=0 left=28.6757812 top=13.7988281 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 12,1=0x00000000 x=28.6757812 y=13.7988281 pos=11 len=0 left=28.6757812 top=13.7988281 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 100,0=0x00000000 x=28.6757812 y=13.7988281 pos=11 len=0 left=28.6757812 top=13.7988281 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 position 100,1=0x00000000 x=28.6757812 y=13.7988281 pos=11 len=0 left=28.6757812 top=13.7988281 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.hello40 range 0,11=0x00000000 count=2 [pos=0 len=6 left=100 top=200 width=30.6796875 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=6 len=5 left=100 top=213.798828 width=28.6757812 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello40 range 3,5=0x00000000 count=2 [pos=3 len=3 left=118.005859 top=200 width=12.6738281 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=6 len=2 left=100 top=213.798828 width=15.3398438 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello40 range 0,0=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello40 range 5,1=0x00000000 count=1 [pos=5 len=1 left=127.345703 top=200 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello40 range 0,100=0x00000000 count=2 [pos=0 len=6 left=100 top=200 width=30.6796875 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=6 len=5 left=100 top=213.798828 width=28.6757812 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello40 range 200,3=0x00000000 count=1 [pos=11 len=0 left=128.675781 top=213.798828 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello40 range 6,20=0x00000000 count=1 [pos=6 len=5 left=100 top=213.798828 width=28.6757812 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.hello40 range none=0x8007007a count=2
+run.hello30 metrics=0x00000000 left=-0 top=0 width=28.6757812 trailing=30.6796875 height=27.5976562 layoutWidth=30 layoutHeight=100 depth=1 lines=2
+run.hello30 overhang left=-0.03515625 top=-2.66601562 right=-2.19140625 bottom=-74.8046875
+run.hello30 line 0 length=6 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello30 line 1 length=5 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello30 clusters=0x00000000 11 8.66601562/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 8.66601562/1/00000 6.67382812/1/00000 3.99609375/1/00000 2.66601562/1/00000 6.67382812/1/10000
+run.hello30 minwidth=0x00000000 28.6757812
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 2.66601562 2.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=5 "Hello" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=37.3457031 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=5 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=45 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 3.99609375 2.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=6 length=5 "world" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.hello0 metrics=0x00000000 left=-0 top=0 width=8.66601562 trailing=10.0078125 height=137.988281 layoutWidth=0 layoutHeight=100 depth=1 lines=10
+run.hello0 overhang left=-0.03515625 top=-2.66601562 right=8.57226562 bottom=35.5859375
+run.hello0 line 0 length=1 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 line 1 length=1 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 line 2 length=1 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 line 3 length=1 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 line 4 length=2 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 line 5 length=1 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 line 6 length=1 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 line 7 length=1 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 line 8 length=1 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 line 9 length=1 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hello0 clusters=0x00000000 11 8.66601562/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 8.66601562/1/00000 6.67382812/1/00000 3.99609375/1/00000 2.66601562/1/00000 6.67382812/1/10000
+run.hello0 minwidth=0x00000000 28.6757812
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562
+draw  offsets set 0,0
+draw  desc set position=0 length=1 "H" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=45 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.67382812
+draw  offsets set 0,0
+draw  desc set position=1 length=1 "e" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=59 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 2.66601562
+draw  offsets set 0,0
+draw  desc set position=2 length=1 "l" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=73 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 2.66601562
+draw  offsets set 0,0
+draw  desc set position=3 length=1 "l" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=86 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.67382812
+draw  offsets set 0,0
+draw  desc set position=4 length=1 "o" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=16.6738281 y=86 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=5 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=100 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562
+draw  offsets set 0,0
+draw  desc set position=6 length=1 "w" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=114 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.67382812
+draw  offsets set 0,0
+draw  desc set position=7 length=1 "o" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=128 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.99609375
+draw  offsets set 0,0
+draw  desc set position=8 length=1 "r" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=142 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 2.66601562
+draw  offsets set 0,0
+draw  desc set position=9 length=1 "l" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=155 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.67382812
+draw  offsets set 0,0
+draw  desc set position=10 length=1 "d" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.fox100 metrics=0x00000000 left=-0 top=0 width=98.0449219 trailing=101.378906 height=41.3964844 layoutWidth=100 layoutHeight=100 depth=1 lines=3
+run.fox100 overhang left=-0.111328125 top=-2.66601562 right=-2.453125 bottom=-58.6210938
+run.fox100 line 0 length=16 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.fox100 line 1 length=19 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.fox100 line 2 length=8 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.fox100 clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+run.fox100 minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=15 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 2.66601562 6 6 3.33398438 6.67382812 3.99609375 6.67382812 8.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=15 "The quick brown" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=98.0429688 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=15 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=45 mode=0 em=12 count=18 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 6.67382812 6 3.33398438 2.66601562 6.67382812 9.99609375 6.67382812 6 3.33398438 6.67382812 6 6.67382812 3.99609375 3.33398438 3.33398438 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=16 length=18 "fox jumps over the" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=108.044922 y=45 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=34 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=59 mode=0 em=12 count=8 sideways=0 bidi=0 face=set effect=none
+draw  advances 2.66601562 6.67382812 6 6 3.33398438 6.67382812 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=35 length=8 "lazy dog" locale="en-us" clusters 0 1 2 3 4 5 6 7
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.fox100 point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 0,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 3,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 10,5=0x00000000 trailing=0 inside=1 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 30,5=0x00000000 trailing=1 inside=1 pos=4 len=1 left=24.0117188 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 33,5=0x00000000 trailing=0 inside=1 pos=5 len=1 left=30.6855469 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 70,5=0x00000000 trailing=1 inside=1 pos=12 len=1 left=66.0292969 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 500,5=0x00000000 trailing=1 inside=0 pos=15 len=1 left=88.0429688 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 10,-5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 10,20=0x00000000 trailing=1 inside=1 pos=17 len=1 left=3.33398438 top=13.7988281 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 10,50=0x00000000 trailing=0 inside=0 pos=37 len=1 left=9.33984375 top=27.5976562 width=6 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 point 10,200=0x00000000 trailing=0 inside=0 pos=37 len=1 left=9.33984375 top=27.5976562 width=6 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 0,0=0x00000000 x=0 y=0 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 0,1=0x00000000 x=7.33007812 y=0 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 1,0=0x00000000 x=7.33007812 y=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 1,1=0x00000000 x=14.0039062 y=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 5,0=0x00000000 x=30.6855469 y=0 pos=5 len=1 left=30.6855469 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 5,1=0x00000000 x=37.359375 y=0 pos=5 len=1 left=30.6855469 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 6,0=0x00000000 x=37.359375 y=0 pos=6 len=1 left=37.359375 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 6,1=0x00000000 x=40.0253906 y=0 pos=6 len=1 left=37.359375 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 10,0=0x00000000 x=55.359375 y=0 pos=10 len=1 left=55.359375 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 10,1=0x00000000 x=62.0332031 y=0 pos=10 len=1 left=55.359375 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 11,0=0x00000000 x=62.0332031 y=0 pos=11 len=1 left=62.0332031 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 11,1=0x00000000 x=66.0292969 y=0 pos=11 len=1 left=62.0332031 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 12,0=0x00000000 x=66.0292969 y=0 pos=12 len=1 left=66.0292969 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 12,1=0x00000000 x=72.703125 y=0 pos=12 len=1 left=66.0292969 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 20,0=0x00000000 x=19.3417969 y=13.7988281 pos=20 len=1 left=19.3417969 top=13.7988281 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 20,1=0x00000000 x=22.0078125 y=13.7988281 pos=20 len=1 left=19.3417969 top=13.7988281 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 100,0=0x00000000 x=44.6953125 y=27.5976562 pos=43 len=0 left=44.6953125 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 position 100,1=0x00000000 x=44.6953125 y=27.5976562 pos=43 len=0 left=44.6953125 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.fox100 range 0,11=0x00000000 count=1 [pos=0 len=11 left=100 top=200 width=62.0332031 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.fox100 range 3,5=0x00000000 count=1 [pos=3 len=5 left=120.677734 top=200 width=25.3476562 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.fox100 range 0,0=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.fox100 range 5,1=0x00000000 count=1 [pos=5 len=1 left=130.685547 top=200 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.fox100 range 0,100=0x00000000 count=3 [pos=0 len=16 left=100 top=200 width=91.3769531 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=16 len=19 left=100 top=213.798828 width=101.378906 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=35 len=8 left=100 top=227.597656 width=44.6953125 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.fox100 range 200,3=0x00000000 count=1 [pos=43 len=0 left=144.695312 top=227.597656 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.fox100 range 6,20=0x00000000 count=2 [pos=6 len=10 left=137.359375 top=200 width=54.0175781 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=16 len=10 left=100 top=213.798828 width=54.6855469 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.fox100 range none=0x8007007a count=3
+run.fox1000 metrics=0x00000000 left=-0 top=0 width=237.451172 trailing=237.451172 height=13.7988281 layoutWidth=1000 layoutHeight=100 depth=1 lines=1
+run.fox1000 overhang left=-0.28125 top=-2.51953125 right=-763.351562 bottom=-86.21875
+run.fox1000 line 0 length=43 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.fox1000 clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+run.fox1000 minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=43 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 2.66601562 6 6 3.33398438 6.67382812 3.99609375 6.67382812 8.66601562 6.67382812 3.33398438 3.33398438 6.67382812 6 3.33398438 2.66601562 6.67382812 9.99609375 6.67382812 6 3.33398438 6.67382812 6 6.67382812 3.99609375 3.33398438 3.33398438 6.67382812 6.67382812 3.33398438 2.66601562 6.67382812 6 6 3.33398438 6.67382812 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=43 "The quick brown fox jumps over the lazy dog" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.breaks metrics=0x00000000 left=-0 top=0 width=6.67382812 trailing=6.67382812 height=55.1953125 layoutWidth=200 layoutHeight=100 depth=1 lines=4
+run.breaks overhang left=-0.43359375 top=-4.89257812 right=-193.818359 bottom=-61.0058594
+run.breaks line 0 length=3 trailing=2 newline=2 height=13.7988281 baseline=11.2558594 trimmed=0
+run.breaks line 1 length=2 trailing=1 newline=1 height=13.7988281 baseline=11.2558594 trimmed=0
+run.breaks line 2 length=2 trailing=1 newline=1 height=13.7988281 baseline=11.2558594 trimmed=0
+run.breaks line 3 length=0 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.breaks clusters=0x00000000 7 6.67382812/1/00000 0/1/01000 0/1/11100 6.67382812/1/00000 0/1/11100 6/1/00000 0/1/11100
+run.breaks minwidth=0x00000000 6.67382812
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.67382812
+draw  offsets set 0,0
+draw  desc set position=0 length=1 "a" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=16.6738281 y=31 mode=0 em=12 count=0 sideways=0 bidi=0 face=set effect=none
+draw  advances
+draw  offsets set
+draw  desc set position=1 length=2 "\u000d\u000a" locale="en-us" clusters 0 1
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=45 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.67382812
+draw  offsets set 0,0
+draw  desc set position=3 length=1 "b" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=16.6738281 y=45 mode=0 em=12 count=0 sideways=0 bidi=0 face=set effect=none
+draw  advances
+draw  offsets set
+draw  desc set position=4 length=1 "\u000a" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=59 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 6
+draw  offsets set 0,0
+draw  desc set position=5 length=1 "c" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=16 y=59 mode=0 em=12 count=0 sideways=0 bidi=0 face=set effect=none
+draw  advances
+draw  offsets set
+draw  desc set position=6 length=1 "\u000d" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.breaks point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=0 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 0,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 3,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 10,5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=6.67382812 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 30,5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=6.67382812 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 33,5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=6.67382812 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 70,5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=6.67382812 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 500,5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=6.67382812 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 10,-5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=6.67382812 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 10,20=0x00000000 trailing=0 inside=0 pos=4 len=1 left=6.67382812 top=13.7988281 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 10,50=0x00000000 trailing=0 inside=0 pos=7 len=0 left=0 top=41.3964844 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks point 10,200=0x00000000 trailing=0 inside=0 pos=7 len=0 left=0 top=41.3964844 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 0,0=0x00000000 x=0 y=0 pos=0 len=1 left=0 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 0,1=0x00000000 x=6.67382812 y=0 pos=0 len=1 left=0 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 1,0=0x00000000 x=6.67382812 y=0 pos=1 len=1 left=6.67382812 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 1,1=0x00000000 x=6.67382812 y=0 pos=1 len=1 left=6.67382812 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 5,0=0x00000000 x=0 y=27.5976562 pos=5 len=1 left=0 top=27.5976562 width=6 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 5,1=0x00000000 x=6 y=27.5976562 pos=5 len=1 left=0 top=27.5976562 width=6 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 6,0=0x00000000 x=6 y=27.5976562 pos=6 len=1 left=6 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 6,1=0x00000000 x=6 y=27.5976562 pos=6 len=1 left=6 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 100,0=0x00000000 x=0 y=41.3964844 pos=7 len=0 left=0 top=41.3964844 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks position 100,1=0x00000000 x=0 y=41.3964844 pos=7 len=0 left=0 top=41.3964844 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.breaks range 0,11=0x00000000 count=3 [pos=0 len=3 left=100 top=200 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=3 len=2 left=100 top=213.798828 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=5 len=2 left=100 top=227.597656 width=6 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.breaks range 3,5=0x00000000 count=2 [pos=3 len=2 left=100 top=213.798828 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=5 len=2 left=100 top=227.597656 width=6 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.breaks range 0,0=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.breaks range 5,1=0x00000000 count=1 [pos=5 len=1 left=100 top=227.597656 width=6 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.breaks range 0,100=0x00000000 count=3 [pos=0 len=3 left=100 top=200 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=3 len=2 left=100 top=213.798828 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=5 len=2 left=100 top=227.597656 width=6 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.breaks range 200,3=0x00000000 count=1 [pos=7 len=0 left=100 top=241.396484 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.breaks range 6,20=0x00000000 count=1 [pos=6 len=1 left=106 top=227.597656 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.breaks range none=0x8007007a count=3
+run.empty metrics=0x00000000 left=-0 top=0 width=0 trailing=0 height=13.7988281 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+run.empty overhang left=0 top=-0 right=-200 bottom=-100
+run.empty line 0 length=0 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.empty clusters=0x00000000 0
+run.empty minwidth=0x00000000 0
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+hr draw result=0x00000000
+run.empty point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 0,5=0x00000000 trailing=0 inside=1 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 3,5=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 10,5=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 30,5=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 33,5=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 70,5=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 500,5=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 10,-5=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 10,20=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 10,50=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty point 10,200=0x00000000 trailing=0 inside=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty position 0,0=0x00000000 x=0 y=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty position 0,1=0x00000000 x=0 y=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty position 1,0=0x00000000 x=0 y=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty position 1,1=0x00000000 x=0 y=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty position 100,0=0x00000000 x=0 y=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty position 100,1=0x00000000 x=0 y=0 pos=0 len=0 left=0 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+run.empty range 0,11=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.empty range 3,5=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.empty range 0,0=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.empty range 5,1=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.empty range 0,100=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.empty range 200,3=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.empty range 6,20=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+run.empty range none=0x8007007a count=1
+run.spaces200 metrics=0x00000000 left=-0 top=0 width=75.3808594 trailing=85.3828125 height=13.7988281 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+run.spaces200 overhang left=-7.43554688 top=-2.66601562 right=-125.462891 bottom=-88.6035156
+run.spaces200 line 0 length=19 trailing=3 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.spaces200 clusters=0x00000000 19 3.33398438/1/01000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 3.99609375/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 3.33398438/1/01000 3.33398438/1/01000 3.33398438/1/11000
+run.spaces200 minwidth=0x00000000 22.6875
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=16 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 3.33398438 2.66601562 6.67382812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 6.67382812 3.33398438 3.33398438 3.99609375 6.67382812 2.66601562 2.66601562
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=16 "  lead and trail" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=85.3808594 y=31 mode=0 em=12 count=3 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 3.33398438 3.33398438
+draw  offsets set 0,0 0,0 0,0
+draw  desc set position=16 length=3 "   " locale="en-us" clusters 0 1 2
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.spaces50 metrics=0x00000000 left=-0 top=0 width=42.6914062 trailing=52.6933594 height=27.5976562 layoutWidth=50 layoutHeight=100 depth=1 lines=2
+run.spaces50 overhang left=-0.43359375 top=-2.66601562 right=-8.15234375 bottom=-74.8046875
+run.spaces50 line 0 length=7 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.spaces50 line 1 length=12 trailing=3 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.spaces50 clusters=0x00000000 19 3.33398438/1/01000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 3.99609375/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 3.33398438/1/01000 3.33398438/1/01000 3.33398438/1/11000
+run.spaces50 minwidth=0x00000000 22.6875
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=6 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 3.33398438 2.66601562 6.67382812 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=6 "  lead" locale="en-us" clusters 0 1 2 3 4 5
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=39.3554688 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=6 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=45 mode=0 em=12 count=9 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.67382812 6.67382812 6.67382812 3.33398438 3.33398438 3.99609375 6.67382812 2.66601562 2.66601562
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=7 length=9 "and trail" locale="en-us" clusters 0 1 2 3 4 5 6 7 8
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=52.6914062 y=45 mode=0 em=12 count=3 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 3.33398438 3.33398438
+draw  offsets set 0,0 0,0 0,0
+draw  desc set position=16 length=3 "   " locale="en-us" clusters 0 1 2
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.tab metrics=0x00000000 left=-0 top=0 width=102 trailing=102 height=13.7988281 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+run.tab overhang left=-0.2109375 top=-2.66601562 right=-98.0878906 bottom=-88.6035156
+run.tab line 0 length=10 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.tab clusters=0x00000000 10 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 31.3183594/1/11000 6.67382812/1/00000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 23.9824219/1/11000 6/1/10000
+run.tab minwidth=0x00000000 24.0175781
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=3 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0
+draw  desc set position=0 length=3 "tab" locale="en-us" clusters 0 1 2
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=26.6816406 y=31 mode=0 em=12 count=0 sideways=0 bidi=0 face=set effect=none
+draw  advances
+draw  offsets set
+draw  desc set position=3 length=1 "\u0009" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=58 y=31 mode=0 em=12 count=4 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.67382812 6.67382812 3.99609375 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0
+draw  desc set position=4 length=4 "here" locale="en-us" clusters 0 1 2 3
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=82.0175781 y=31 mode=0 em=12 count=0 sideways=0 bidi=0 face=set effect=none
+draw  advances
+draw  offsets set
+draw  desc set position=8 length=1 "\u0009" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=106 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 6
+draw  offsets set 0,0
+draw  desc set position=9 length=1 "x" locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.hyphen metrics=0x00000000 left=-0 top=0 width=34.6875 trailing=38.0214844 height=41.3964844 layoutWidth=40 layoutHeight=100 depth=1 lines=3
+run.hyphen overhang left=-0.03515625 top=-2.66601562 right=-6.13867188 bottom=-58.7617188
+run.hyphen line 0 length=5 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hyphen line 1 length=6 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hyphen line 2 length=5 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+run.hyphen clusters=0x00000000 16 8.66601562/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 3.99609375/1/10000 6/1/00000 6.67382812/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 6/1/00000 6.67382812/1/00000 3.99609375/1/10000 6.67382812/1/00000 6.67382812/1/10000
+run.hyphen minwidth=0x00000000 34.6875
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 2.66601562 2.66601562 3.99609375
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=5 "well-" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=45 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 6 6.67382812 6.67382812 8.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=5 length=5 "known" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=44.6875 y=45 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=10 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=59 mode=0 em=12 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 6 6.67382812 3.99609375 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=11 length=5 "co-op" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.courier metrics=0x00000000 left=-0 top=0 width=30.0048828 trailing=36.0058594 height=22.65625 layoutWidth=50 layoutHeight=100 depth=1 lines=2
+run.courier overhang left=-0.2734375 top=-2.19726562 right=-20.1611328 bottom=-80.1855469
+run.courier line 0 length=6 trailing=1 newline=0 height=11.328125 baseline=8.32519531 trimmed=0
+run.courier line 1 length=5 trailing=0 newline=0 height=11.328125 baseline=8.32519531 trimmed=0
+run.courier clusters=0x00000000 11 6.00097656/1/00000 6.00097656/1/00000 6.00097656/1/00000 6.00097656/1/00000 6.00097656/1/00000 6.00097656/1/11000 6.00097656/1/00000 6.00097656/1/00000 6.00097656/1/00000 6.00097656/1/00000 6.00097656/1/10000
+run.courier minwidth=0x00000000 30.0048828
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=28 mode=0 em=10 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.00097656 6.00097656 6.00097656 6.00097656 6.00097656
+draw  offsets null
+draw  desc set position=0 length=5 "Hello" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=40.0048828 y=28 mode=0 em=10 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.00097656
+draw  offsets null
+draw  desc set position=5 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=40 mode=0 em=10 count=5 sideways=0 bidi=0 face=set effect=none
+draw  advances 6.00097656 6.00097656 6.00097656 6.00097656 6.00097656
+draw  offsets null
+draw  desc set position=6 length=5 "world" locale="en-us" clusters 0 1 2 3 4
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.courier point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=0 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 0,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 3,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 10,5=0x00000000 trailing=1 inside=1 pos=1 len=1 left=6.00097656 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 30,5=0x00000000 trailing=1 inside=1 pos=4 len=1 left=24.0039062 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 33,5=0x00000000 trailing=0 inside=1 pos=5 len=1 left=30.0048828 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 70,5=0x00000000 trailing=1 inside=0 pos=5 len=1 left=30.0048828 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 500,5=0x00000000 trailing=1 inside=0 pos=5 len=1 left=30.0048828 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 10,-5=0x00000000 trailing=1 inside=0 pos=1 len=1 left=6.00097656 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 10,20=0x00000000 trailing=1 inside=1 pos=7 len=1 left=6.00097656 top=11.328125 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 10,50=0x00000000 trailing=1 inside=0 pos=7 len=1 left=6.00097656 top=11.328125 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier point 10,200=0x00000000 trailing=1 inside=0 pos=7 len=1 left=6.00097656 top=11.328125 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 0,0=0x00000000 x=0 y=0 pos=0 len=1 left=0 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 0,1=0x00000000 x=6.00097656 y=0 pos=0 len=1 left=0 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 1,0=0x00000000 x=6.00097656 y=0 pos=1 len=1 left=6.00097656 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 1,1=0x00000000 x=12.0019531 y=0 pos=1 len=1 left=6.00097656 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 5,0=0x00000000 x=30.0048828 y=0 pos=5 len=1 left=30.0048828 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 5,1=0x00000000 x=36.0058594 y=0 pos=5 len=1 left=30.0048828 top=0 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 6,0=0x00000000 x=0 y=11.328125 pos=6 len=1 left=0 top=11.328125 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 6,1=0x00000000 x=6.00097656 y=11.328125 pos=6 len=1 left=0 top=11.328125 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 10,0=0x00000000 x=24.0039062 y=11.328125 pos=10 len=1 left=24.0039062 top=11.328125 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 10,1=0x00000000 x=30.0048828 y=11.328125 pos=10 len=1 left=24.0039062 top=11.328125 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 11,0=0x00000000 x=30.0048828 y=11.328125 pos=11 len=0 left=30.0048828 top=11.328125 width=0 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 11,1=0x00000000 x=30.0048828 y=11.328125 pos=11 len=0 left=30.0048828 top=11.328125 width=0 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 12,0=0x00000000 x=30.0048828 y=11.328125 pos=11 len=0 left=30.0048828 top=11.328125 width=0 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 12,1=0x00000000 x=30.0048828 y=11.328125 pos=11 len=0 left=30.0048828 top=11.328125 width=0 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 100,0=0x00000000 x=30.0048828 y=11.328125 pos=11 len=0 left=30.0048828 top=11.328125 width=0 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier position 100,1=0x00000000 x=30.0048828 y=11.328125 pos=11 len=0 left=30.0048828 top=11.328125 width=0 height=11.328125 bidi=0 text=1 trimmed=0
+run.courier range 0,11=0x00000000 count=2 [pos=0 len=6 left=100 top=200 width=36.0058594 height=11.328125 bidi=0 text=1 trimmed=0] [pos=6 len=5 left=100 top=211.328125 width=30.0048828 height=11.328125 bidi=0 text=1 trimmed=0]
+run.courier range 3,5=0x00000000 count=2 [pos=3 len=3 left=118.00293 top=200 width=18.0029297 height=11.328125 bidi=0 text=1 trimmed=0] [pos=6 len=2 left=100 top=211.328125 width=12.0019531 height=11.328125 bidi=0 text=1 trimmed=0]
+run.courier range 0,0=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=11.328125 bidi=0 text=1 trimmed=0]
+run.courier range 5,1=0x00000000 count=1 [pos=5 len=1 left=130.004883 top=200 width=6.00097656 height=11.328125 bidi=0 text=1 trimmed=0]
+run.courier range 0,100=0x00000000 count=2 [pos=0 len=6 left=100 top=200 width=36.0058594 height=11.328125 bidi=0 text=1 trimmed=0] [pos=6 len=5 left=100 top=211.328125 width=30.0048828 height=11.328125 bidi=0 text=1 trimmed=0]
+run.courier range 200,3=0x00000000 count=1 [pos=11 len=0 left=130.004883 top=211.328125 width=0 height=11.328125 bidi=0 text=1 trimmed=0]
+run.courier range 6,20=0x00000000 count=1 [pos=6 len=5 left=100 top=211.328125 width=30.0048828 height=11.328125 bidi=0 text=1 trimmed=0]
+run.courier range none=0x8007007a count=2
+run.times metrics=0x00000000 left=-0 top=0 width=76.875 trailing=76.875 height=18.3984375 layoutWidth=1000 layoutHeight=100 depth=1 lines=1
+run.times overhang left=-0.2734375 top=-3.828125 right=-923.085938 bottom=-84.84375
+run.times line 0 length=11 trailing=0 newline=0 height=18.3984375 baseline=14.9375 trimmed=0
+run.times clusters=0x00000000 11 11.5546875/1/00000 7.1015625/1/00000 4.4453125/1/00000 4.4453125/1/00000 8/1/00000 4/1/11000 11.5546875/1/00000 8/1/00000 5.328125/1/00000 4.4453125/1/00000 8/1/10000
+run.times minwidth=0x00000000 37.328125
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=35 mode=0 em=16 count=11 sideways=0 bidi=0 face=set effect=none
+draw  advances 11.5546875 7.1015625 4.4453125 4.4453125 8 4 11.5546875 8 5.328125 4.4453125 8
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=11 "Hello world" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.segoe metrics=0x00000000 left=-0 top=0 width=69.6005859 trailing=69.6005859 height=11.9707031 layoutWidth=1000 layoutHeight=100 depth=1 lines=1
+run.segoe overhang left=-0.826171875 top=-3.04980469 right=-931.027832 bottom=-90.1826172
+run.segoe line 0 length=19 trailing=0 newline=0 height=11.9707031 baseline=9.71191406 trimmed=0
+run.segoe clusters=0x00000000 19 4.39453125/1/00000 2.1796875/1/00000 2.1796875/1/00000 4.70654297/1/00000 2.46533203/1/11000 4.55273438/1/00000 5.29980469/1/00000 2.1796875/1/00000 3.04980469/1/00000 2.46533203/1/11000 4.78125/1/00000 4.70654297/1/00000 2.1796875/1/00000 4.70654297/1/00000 4.15722656/1/00000 3.04980469/1/00000 2.1796875/1/00000 5.2734375/1/00000 5.09326172/1/10000
+run.segoe minwidth=0x00000000 36.1274414
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=30 mode=0 em=9 count=19 sideways=0 bidi=0 face=set effect=none
+draw  advances 4.39453125 2.1796875 2.1796875 4.70654297 2.46533203 4.55273438 5.29980469 2.1796875 3.04980469 2.46533203 4.78125 4.70654297 2.1796875 4.70654297 4.15722656 3.04980469 2.1796875 5.2734375 5.09326172
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=19 "File Edit Selection" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+run.tahoma metrics=0x00000000 left=-0 top=0 width=62.1601562 trailing=62.1601562 height=9.65625 layoutWidth=1000 layoutHeight=100 depth=1 lines=1
+run.tahoma overhang left=-0.58984375 top=-1.92578125 right=-938.339844 bottom=-91.875
+run.tahoma line 0 length=19 trailing=0 newline=0 height=9.65625 baseline=8.00390625 trimmed=0
+run.tahoma clusters=0x00000000 19 4.171875/1/00000 1.828125/1/00000 1.828125/1/00000 4.2109375/1/00000 2.5/1/11000 4.48828125/1/00000 4.421875/1/00000 1.828125/1/00000 2.67578125/1/00000 2.5/1/11000 4.45703125/1/00000 4.2109375/1/00000 1.828125/1/00000 4.2109375/1/00000 3.69140625/1/00000 2.67578125/1/00000 1.828125/1/00000 4.34375/1/00000 4.4609375/1/10000
+run.tahoma minwidth=0x00000000 31.7070312
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=28 mode=0 em=8 count=19 sideways=0 bidi=0 face=set effect=none
+draw  advances 4.171875 1.828125 1.828125 4.2109375 2.5 4.48828125 4.421875 1.828125 2.67578125 2.5 4.45703125 4.2109375 1.828125 4.2109375 3.69140625 2.67578125 1.828125 4.34375 4.4609375
+draw  offsets null
+draw  desc set position=0 length=19 "File Edit Selection" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+align1 metrics=0x00000000 left=1.95507812 top=0 width=98.0449219 trailing=101.378906 height=41.3964844 layoutWidth=100 layoutHeight=100 depth=1 lines=3
+align1 overhang left=-2.06640625 top=-2.66601562 right=-0.498046875 bottom=-58.6210938
+align1 line 0 length=16 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+align1 line 1 length=19 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+align1 line 2 length=8 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+align1 clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+align1 minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=21.9570312 y=31 mode=0 em=12 count=15 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 2.66601562 6 6 3.33398438 6.67382812 3.99609375 6.67382812 8.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=15 "The quick brown" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=110 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=15 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=11.9550781 y=45 mode=0 em=12 count=18 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 6.67382812 6 3.33398438 2.66601562 6.67382812 9.99609375 6.67382812 6 3.33398438 6.67382812 6 6.67382812 3.99609375 3.33398438 3.33398438 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=16 length=18 "fox jumps over the" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=110 y=45 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=34 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=65.3046875 y=59 mode=0 em=12 count=8 sideways=0 bidi=0 face=set effect=none
+draw  advances 2.66601562 6.67382812 6 6 3.33398438 6.67382812 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=35 length=8 "lazy dog" locale="en-us" clusters 0 1 2 3 4 5 6 7
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+align1 point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=11.9570312 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 0,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=11.9570312 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 3,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=11.9570312 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 10,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=11.9570312 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 30,5=0x00000000 trailing=1 inside=1 pos=2 len=1 left=25.9609375 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 33,5=0x00000000 trailing=0 inside=1 pos=3 len=1 left=32.6347656 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 70,5=0x00000000 trailing=0 inside=1 pos=10 len=1 left=67.3164062 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 500,5=0x00000000 trailing=1 inside=0 pos=15 len=1 left=100 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 10,-5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=11.9570312 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 10,20=0x00000000 trailing=1 inside=1 pos=17 len=1 left=5.2890625 top=13.7988281 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 10,50=0x00000000 trailing=0 inside=0 pos=35 len=1 left=55.3046875 top=27.5976562 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 point 10,200=0x00000000 trailing=0 inside=0 pos=35 len=1 left=55.3046875 top=27.5976562 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 0,0=0x00000000 x=11.9570312 y=0 pos=0 len=1 left=11.9570312 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 0,1=0x00000000 x=19.2871094 y=0 pos=0 len=1 left=11.9570312 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 1,0=0x00000000 x=19.2871094 y=0 pos=1 len=1 left=19.2871094 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 1,1=0x00000000 x=25.9609375 y=0 pos=1 len=1 left=19.2871094 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 5,0=0x00000000 x=42.6425781 y=0 pos=5 len=1 left=42.6425781 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 5,1=0x00000000 x=49.3164062 y=0 pos=5 len=1 left=42.6425781 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 6,0=0x00000000 x=49.3164062 y=0 pos=6 len=1 left=49.3164062 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 6,1=0x00000000 x=51.9824219 y=0 pos=6 len=1 left=49.3164062 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 10,0=0x00000000 x=67.3164062 y=0 pos=10 len=1 left=67.3164062 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 10,1=0x00000000 x=73.9902344 y=0 pos=10 len=1 left=67.3164062 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 11,0=0x00000000 x=73.9902344 y=0 pos=11 len=1 left=73.9902344 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 11,1=0x00000000 x=77.9863281 y=0 pos=11 len=1 left=73.9902344 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 12,0=0x00000000 x=77.9863281 y=0 pos=12 len=1 left=77.9863281 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 12,1=0x00000000 x=84.6601562 y=0 pos=12 len=1 left=77.9863281 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 20,0=0x00000000 x=21.296875 y=13.7988281 pos=20 len=1 left=21.296875 top=13.7988281 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 20,1=0x00000000 x=23.9628906 y=13.7988281 pos=20 len=1 left=21.296875 top=13.7988281 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 100,0=0x00000000 x=100 y=27.5976562 pos=43 len=0 left=100 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 position 100,1=0x00000000 x=100 y=27.5976562 pos=43 len=0 left=100 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+align1 range 0,11=0x00000000 count=1 [pos=0 len=11 left=111.957031 top=200 width=62.0332031 height=13.7988281 bidi=0 text=1 trimmed=0]
+align1 range 3,5=0x00000000 count=1 [pos=3 len=5 left=132.634766 top=200 width=25.3476562 height=13.7988281 bidi=0 text=1 trimmed=0]
+align1 range 0,0=0x00000000 count=1 [pos=0 len=0 left=111.957031 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+align1 range 5,1=0x00000000 count=1 [pos=5 len=1 left=142.642578 top=200 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0]
+align1 range 0,100=0x00000000 count=3 [pos=0 len=16 left=111.957031 top=200 width=91.3769531 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=16 len=19 left=101.955078 top=213.798828 width=101.378906 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=35 len=8 left=155.304688 top=227.597656 width=44.6953125 height=13.7988281 bidi=0 text=1 trimmed=0]
+align1 range 200,3=0x00000000 count=1 [pos=43 len=0 left=200 top=227.597656 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+align1 range 6,20=0x00000000 count=2 [pos=6 len=10 left=149.316406 top=200 width=54.0175781 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=16 len=10 left=101.955078 top=213.798828 width=54.6855469 height=13.7988281 bidi=0 text=1 trimmed=0]
+align1 range none=0x8007007a count=3
+align2 metrics=0x00000000 left=0.977539062 top=0 width=98.0449219 trailing=101.378906 height=41.3964844 layoutWidth=100 layoutHeight=100 depth=1 lines=3
+align2 overhang left=-1.08886719 top=-2.66601562 right=-1.47558594 bottom=-58.6210938
+align2 line 0 length=16 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+align2 line 1 length=19 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+align2 line 2 length=8 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+align2 clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+align2 minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=15.9785156 y=31 mode=0 em=12 count=15 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 2.66601562 6 6 3.33398438 6.67382812 3.99609375 6.67382812 8.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=15 "The quick brown" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=104.021484 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=15 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10.9775391 y=45 mode=0 em=12 count=18 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 6.67382812 6 3.33398438 2.66601562 6.67382812 9.99609375 6.67382812 6 3.33398438 6.67382812 6 6.67382812 3.99609375 3.33398438 3.33398438 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=16 length=18 "fox jumps over the" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=109.022461 y=45 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=34 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=37.6523438 y=59 mode=0 em=12 count=8 sideways=0 bidi=0 face=set effect=none
+draw  advances 2.66601562 6.67382812 6 6 3.33398438 6.67382812 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=35 length=8 "lazy dog" locale="en-us" clusters 0 1 2 3 4 5 6 7
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+align2 point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=5.97851562 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 0,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=5.97851562 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 3,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=5.97851562 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 10,5=0x00000000 trailing=1 inside=1 pos=0 len=1 left=5.97851562 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 30,5=0x00000000 trailing=0 inside=1 pos=4 len=1 left=29.9902344 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 33,5=0x00000000 trailing=0 inside=1 pos=4 len=1 left=29.9902344 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 70,5=0x00000000 trailing=0 inside=1 pos=11 len=1 left=68.0117188 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 500,5=0x00000000 trailing=1 inside=0 pos=15 len=1 left=94.0214844 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 10,-5=0x00000000 trailing=1 inside=0 pos=0 len=1 left=5.97851562 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 10,20=0x00000000 trailing=1 inside=1 pos=17 len=1 left=4.31152344 top=13.7988281 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 10,50=0x00000000 trailing=0 inside=0 pos=35 len=1 left=27.6523438 top=27.5976562 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 point 10,200=0x00000000 trailing=0 inside=0 pos=35 len=1 left=27.6523438 top=27.5976562 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 0,0=0x00000000 x=5.97851562 y=0 pos=0 len=1 left=5.97851562 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 0,1=0x00000000 x=13.3085938 y=0 pos=0 len=1 left=5.97851562 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 1,0=0x00000000 x=13.3085938 y=0 pos=1 len=1 left=13.3085938 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 1,1=0x00000000 x=19.9824219 y=0 pos=1 len=1 left=13.3085938 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 5,0=0x00000000 x=36.6640625 y=0 pos=5 len=1 left=36.6640625 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 5,1=0x00000000 x=43.3378906 y=0 pos=5 len=1 left=36.6640625 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 6,0=0x00000000 x=43.3378906 y=0 pos=6 len=1 left=43.3378906 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 6,1=0x00000000 x=46.0039062 y=0 pos=6 len=1 left=43.3378906 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 10,0=0x00000000 x=61.3378906 y=0 pos=10 len=1 left=61.3378906 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 10,1=0x00000000 x=68.0117188 y=0 pos=10 len=1 left=61.3378906 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 11,0=0x00000000 x=68.0117188 y=0 pos=11 len=1 left=68.0117188 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 11,1=0x00000000 x=72.0078125 y=0 pos=11 len=1 left=68.0117188 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 12,0=0x00000000 x=72.0078125 y=0 pos=12 len=1 left=72.0078125 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 12,1=0x00000000 x=78.6816406 y=0 pos=12 len=1 left=72.0078125 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 20,0=0x00000000 x=20.3193359 y=13.7988281 pos=20 len=1 left=20.3193359 top=13.7988281 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 20,1=0x00000000 x=22.9853516 y=13.7988281 pos=20 len=1 left=20.3193359 top=13.7988281 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 100,0=0x00000000 x=72.3476562 y=27.5976562 pos=43 len=0 left=72.3476562 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 position 100,1=0x00000000 x=72.3476562 y=27.5976562 pos=43 len=0 left=72.3476562 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+align2 range 0,11=0x00000000 count=1 [pos=0 len=11 left=105.978516 top=200 width=62.0332031 height=13.7988281 bidi=0 text=1 trimmed=0]
+align2 range 3,5=0x00000000 count=1 [pos=3 len=5 left=126.65625 top=200 width=25.3476562 height=13.7988281 bidi=0 text=1 trimmed=0]
+align2 range 0,0=0x00000000 count=1 [pos=0 len=0 left=105.978516 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+align2 range 5,1=0x00000000 count=1 [pos=5 len=1 left=136.664062 top=200 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0]
+align2 range 0,100=0x00000000 count=3 [pos=0 len=16 left=105.978516 top=200 width=91.3769531 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=16 len=19 left=100.977539 top=213.798828 width=101.378906 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=35 len=8 left=127.652344 top=227.597656 width=44.6953125 height=13.7988281 bidi=0 text=1 trimmed=0]
+align2 range 200,3=0x00000000 count=1 [pos=43 len=0 left=172.347656 top=227.597656 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+align2 range 6,20=0x00000000 count=2 [pos=6 len=10 left=143.337891 top=200 width=54.0175781 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=16 len=10 left=100.977539 top=213.798828 width=54.6855469 height=13.7988281 bidi=0 text=1 trimmed=0]
+align2 range none=0x8007007a count=3
+align3 metrics=0x00000000 left=-0 top=0 width=100.000008 trailing=103.333992 height=41.3964844 layoutWidth=100 layoutHeight=100 depth=1 lines=3
+align3 overhang left=-0.111328125 top=-2.66601562 right=-0.498039246 bottom=-58.6210938
+align3 line 0 length=16 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+align3 line 1 length=19 trailing=1 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+align3 line 2 length=8 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+align3 clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 9.3125/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 9.3125/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.985677/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.985677/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.985677/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+align3 minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=15 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 9.3125 6.67382812 6.67382812 2.66601562 6 6 9.3125 6.67382812 3.99609375 6.67382812 8.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=15 "The quick brown" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=110 y=31 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=15 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=45 mode=0 em=12 count=18 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 6.67382812 6 3.985677 2.66601562 6.67382812 9.99609375 6.67382812 6 3.985677 6.67382812 6 6.67382812 3.99609375 3.985677 3.33398438 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=16 length=18 "fox jumps over the" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=110.000008 y=45 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=34 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=59 mode=0 em=12 count=8 sideways=0 bidi=0 face=set effect=none
+draw  advances 2.66601562 6.67382812 6 6 3.33398438 6.67382812 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=35 length=8 "lazy dog" locale="en-us" clusters 0 1 2 3 4 5 6 7
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+align3 point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 0,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 3,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 10,5=0x00000000 trailing=0 inside=1 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 30,5=0x00000000 trailing=0 inside=1 pos=4 len=1 left=29.9902344 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 33,5=0x00000000 trailing=0 inside=1 pos=4 len=1 left=29.9902344 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 70,5=0x00000000 trailing=0 inside=1 pos=10 len=1 left=67.3164062 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 500,5=0x00000000 trailing=1 inside=0 pos=15 len=1 left=100 top=0 width=3.33398438 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 10,-5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 10,20=0x00000000 trailing=1 inside=1 pos=17 len=1 left=3.33398438 top=13.7988281 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 10,50=0x00000000 trailing=0 inside=0 pos=37 len=1 left=9.33984375 top=27.5976562 width=6 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 point 10,200=0x00000000 trailing=0 inside=0 pos=37 len=1 left=9.33984375 top=27.5976562 width=6 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 0,0=0x00000000 x=0 y=0 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 0,1=0x00000000 x=7.33007812 y=0 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 1,0=0x00000000 x=7.33007812 y=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 1,1=0x00000000 x=14.0039062 y=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 5,0=0x00000000 x=36.6640625 y=0 pos=5 len=1 left=36.6640625 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 5,1=0x00000000 x=43.3378906 y=0 pos=5 len=1 left=36.6640625 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 6,0=0x00000000 x=43.3378906 y=0 pos=6 len=1 left=43.3378906 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 6,1=0x00000000 x=46.0039062 y=0 pos=6 len=1 left=43.3378906 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 10,0=0x00000000 x=67.3164062 y=0 pos=10 len=1 left=67.3164062 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 10,1=0x00000000 x=73.9902344 y=0 pos=10 len=1 left=67.3164062 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 11,0=0x00000000 x=73.9902344 y=0 pos=11 len=1 left=73.9902344 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 11,1=0x00000000 x=77.9863281 y=0 pos=11 len=1 left=73.9902344 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 12,0=0x00000000 x=77.9863281 y=0 pos=12 len=1 left=77.9863281 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 12,1=0x00000000 x=84.6601562 y=0 pos=12 len=1 left=77.9863281 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 20,0=0x00000000 x=19.9934902 y=13.7988281 pos=20 len=1 left=19.9934902 top=13.7988281 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 20,1=0x00000000 x=22.6595058 y=13.7988281 pos=20 len=1 left=19.9934902 top=13.7988281 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 100,0=0x00000000 x=44.6953125 y=27.5976562 pos=43 len=0 left=44.6953125 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 position 100,1=0x00000000 x=44.6953125 y=27.5976562 pos=43 len=0 left=44.6953125 top=27.5976562 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+align3 range 0,11=0x00000000 count=1 [pos=0 len=11 left=100 top=200 width=73.9902344 height=13.7988281 bidi=0 text=1 trimmed=0]
+align3 range 3,5=0x00000000 count=1 [pos=3 len=5 left=120.677734 top=200 width=31.3261719 height=13.7988281 bidi=0 text=1 trimmed=0]
+align3 range 0,0=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+align3 range 5,1=0x00000000 count=1 [pos=5 len=1 left=136.664062 top=200 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0]
+align3 range 0,100=0x00000000 count=3 [pos=0 len=16 left=100 top=200 width=103.333984 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=16 len=19 left=100 top=213.798828 width=103.333992 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=35 len=8 left=100 top=227.597656 width=44.6953125 height=13.7988281 bidi=0 text=1 trimmed=0]
+align3 range 200,3=0x00000000 count=1 [pos=43 len=0 left=144.695312 top=227.597656 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+align3 range 6,20=0x00000000 count=2 [pos=6 len=10 left=143.337891 top=200 width=59.9960938 height=13.7988281 bidi=0 text=1 trimmed=0] [pos=16 len=10 left=100 top=213.798828 width=55.9889336 height=13.7988281 bidi=0 text=1 trimmed=0]
+align3 range none=0x8007007a count=3
+para1 metrics=0x00000000 left=-0 top=86.2011719 width=59.3554688 trailing=59.3554688 height=13.7988281 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+para1 overhang left=-0.9609375 top=-88.8671875 right=-141.511719 bottom=-2.40234375
+para1 line 0 length=11 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+para1 clusters=0x00000000 11 8.66601562/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 8.66601562/1/00000 6.67382812/1/00000 3.99609375/1/00000 2.66601562/1/00000 6.67382812/1/10000
+para1 minwidth=0x00000000 28.6757812
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=117 mode=0 em=12 count=11 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 2.66601562 2.66601562 6.67382812 3.33398438 8.66601562 6.67382812 3.99609375 2.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=11 "Hello world" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+para2 metrics=0x00000000 left=-0 top=43.1005859 width=59.3554688 trailing=59.3554688 height=13.7988281 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+para2 overhang left=-0.9609375 top=-45.7666016 right=-141.511719 bottom=-45.5029297
+para2 line 0 length=11 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+para2 clusters=0x00000000 11 8.66601562/1/00000 6.67382812/1/00000 2.66601562/1/00000 2.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 8.66601562/1/00000 6.67382812/1/00000 3.99609375/1/00000 2.66601562/1/00000 6.67382812/1/10000
+para2 minwidth=0x00000000 28.6757812
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=74 mode=0 em=12 count=11 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.66601562 6.67382812 2.66601562 2.66601562 6.67382812 3.33398438 8.66601562 6.67382812 3.99609375 2.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=11 "Hello world" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+nowrap metrics=0x00000000 left=-0 top=0 width=237.451172 trailing=237.451172 height=13.7988281 layoutWidth=100 layoutHeight=100 depth=1 lines=1
+nowrap overhang left=-0.28125 top=-2.51953125 right=136.648438 bottom=-86.21875
+nowrap line 0 length=43 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=0
+nowrap clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+nowrap minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=43 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 2.66601562 6 6 3.33398438 6.67382812 3.99609375 6.67382812 8.66601562 6.67382812 3.33398438 3.33398438 6.67382812 6 3.33398438 2.66601562 6.67382812 9.99609375 6.67382812 6 3.33398438 6.67382812 6 6.67382812 3.99609375 3.33398438 3.33398438 6.67382812 6.67382812 3.33398438 2.66601562 6.67382812 6 6 3.33398438 6.67382812 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=43 "The quick brown fox jumps over the lazy dog" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+nowrap point -5,5=0x00000000 trailing=0 inside=0 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 0,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 3,5=0x00000000 trailing=0 inside=1 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 10,5=0x00000000 trailing=0 inside=1 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 30,5=0x00000000 trailing=1 inside=1 pos=4 len=1 left=24.0117188 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 33,5=0x00000000 trailing=0 inside=1 pos=5 len=1 left=30.6855469 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 70,5=0x00000000 trailing=1 inside=1 pos=12 len=1 left=66.0292969 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 500,5=0x00000000 trailing=1 inside=0 pos=42 len=1 left=230.777344 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 10,-5=0x00000000 trailing=0 inside=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 10,20=0x00000000 trailing=0 inside=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 10,50=0x00000000 trailing=0 inside=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap point 10,200=0x00000000 trailing=0 inside=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 0,0=0x00000000 x=0 y=0 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 0,1=0x00000000 x=7.33007812 y=0 pos=0 len=1 left=0 top=0 width=7.33007812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 1,0=0x00000000 x=7.33007812 y=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 1,1=0x00000000 x=14.0039062 y=0 pos=1 len=1 left=7.33007812 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 5,0=0x00000000 x=30.6855469 y=0 pos=5 len=1 left=30.6855469 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 5,1=0x00000000 x=37.359375 y=0 pos=5 len=1 left=30.6855469 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 6,0=0x00000000 x=37.359375 y=0 pos=6 len=1 left=37.359375 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 6,1=0x00000000 x=40.0253906 y=0 pos=6 len=1 left=37.359375 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 10,0=0x00000000 x=55.359375 y=0 pos=10 len=1 left=55.359375 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 10,1=0x00000000 x=62.0332031 y=0 pos=10 len=1 left=55.359375 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 11,0=0x00000000 x=62.0332031 y=0 pos=11 len=1 left=62.0332031 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 11,1=0x00000000 x=66.0292969 y=0 pos=11 len=1 left=62.0332031 top=0 width=3.99609375 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 12,0=0x00000000 x=66.0292969 y=0 pos=12 len=1 left=66.0292969 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 12,1=0x00000000 x=72.703125 y=0 pos=12 len=1 left=66.0292969 top=0 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 20,0=0x00000000 x=110.71875 y=0 pos=20 len=1 left=110.71875 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 20,1=0x00000000 x=113.384766 y=0 pos=20 len=1 left=110.71875 top=0 width=2.66601562 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 100,0=0x00000000 x=237.451172 y=0 pos=43 len=0 left=237.451172 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap position 100,1=0x00000000 x=237.451172 y=0 pos=43 len=0 left=237.451172 top=0 width=0 height=13.7988281 bidi=0 text=1 trimmed=0
+nowrap range 0,11=0x00000000 count=1 [pos=0 len=11 left=100 top=200 width=62.0332031 height=13.7988281 bidi=0 text=1 trimmed=0]
+nowrap range 3,5=0x00000000 count=1 [pos=3 len=5 left=120.677734 top=200 width=25.3476562 height=13.7988281 bidi=0 text=1 trimmed=0]
+nowrap range 0,0=0x00000000 count=1 [pos=0 len=0 left=100 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+nowrap range 5,1=0x00000000 count=1 [pos=5 len=1 left=130.685547 top=200 width=6.67382812 height=13.7988281 bidi=0 text=1 trimmed=0]
+nowrap range 0,100=0x00000000 count=1 [pos=0 len=43 left=100 top=200 width=237.451172 height=13.7988281 bidi=0 text=1 trimmed=0]
+nowrap range 200,3=0x00000000 count=1 [pos=43 len=0 left=337.451172 top=200 width=0 height=13.7988281 bidi=0 text=1 trimmed=0]
+nowrap range 6,20=0x00000000 count=1 [pos=6 len=20 left=137.359375 top=200 width=108.703125 height=13.7988281 bidi=0 text=1 trimmed=0]
+nowrap range none=0x8007007a count=1
+hr ellipsis=0x00000000
+ellipsis metrics width=12 height=0 baseline=0 sideways=0 overhang=-1.40039062,1.20117188,-1.39453125,0 break=0,0
+trim1 metrics=0x00000000 left=-0 top=0 width=93.3691406 trailing=93.3691406 height=13.7988281 layoutWidth=100 layoutHeight=100 depth=1 lines=1
+trim1 overhang left=-0.28125 top=-2.66601562 right=-8.02539062 bottom=-86.359375
+trim1 line 0 length=43 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=1
+trim1 clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+trim1 minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=14 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 2.66601562 6 6 3.33398438 6.67382812 3.99609375 6.67382812 8.66601562
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=14 "The quick brow" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13
+draw  face simulations=0 unitsPerEm=2048
+draw DrawInlineObject ctx=0000000000001234 x=91.3691406 y=31 sideways=0 rtl=0 effect=none width=12 height=0 baseline=0
+hr draw result=0x00000000
+trim2 metrics=0x00000000 left=-0 top=0 width=64.0253906 trailing=64.0253906 height=13.7988281 layoutWidth=100 layoutHeight=100 depth=1 lines=1
+trim2 overhang left=-0.28125 top=-2.66601562 right=-37.3691406 bottom=-86.359375
+trim2 line 0 length=43 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=1
+trim2 clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+trim2 minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=9 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 2.66601562 6 6
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=9 "The quick" locale="en-us" clusters 0 1 2 3 4 5 6 7 8
+draw  face simulations=0 unitsPerEm=2048
+draw DrawInlineObject ctx=0000000000001234 x=62.0253906 y=31 sideways=0 rtl=0 effect=none width=12 height=0 baseline=0
+hr draw result=0x00000000
+trimnosign metrics=0x00000000 left=-0 top=0 width=94.7109375 trailing=94.7109375 height=13.7988281 layoutWidth=100 layoutHeight=100 depth=1 lines=1
+trimnosign overhang left=-0.28125 top=-2.51953125 right=-4.87304688 bottom=-86.359375
+trimnosign line 0 length=43 trailing=0 newline=0 height=13.7988281 baseline=11.2558594 trimmed=1
+trimnosign clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+trimnosign minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=0 em=12 count=17 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 2.66601562 6 6 3.33398438 6.67382812 3.99609375 6.67382812 8.66601562 6.67382812 3.33398438 3.33398438
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=17 "The quick brown f" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+hr ellipsis null_format=0x80070057
+spacing metrics=0x00000000 left=-0 top=0 width=98.0449219 trailing=101.378906 height=60 layoutWidth=100 layoutHeight=100 depth=1 lines=3
+spacing overhang left=-0.111328125 top=-7.41015625 right=-2.453125 bottom=-41.4746094
+spacing line 0 length=16 trailing=1 newline=0 height=20 baseline=16 trimmed=0
+spacing line 1 length=19 trailing=1 newline=0 height=20 baseline=16 trimmed=0
+spacing line 2 length=8 trailing=0 newline=0 height=20 baseline=16 trimmed=0
+spacing clusters=0x00000000 43 7.33007812/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 2.66601562/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 3.99609375/1/00000 6.67382812/1/00000 8.66601562/1/00000 6.67382812/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 9.99609375/1/00000 6.67382812/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6/1/00000 6.67382812/1/00000 3.99609375/1/00000 3.33398438/1/11000 3.33398438/1/00000 6.67382812/1/00000 6.67382812/1/00000 3.33398438/1/11000 2.66601562/1/00000 6.67382812/1/00000 6/1/00000 6/1/00000 3.33398438/1/11000 6.67382812/1/00000 6.67382812/1/00000 6.67382812/1/10000
+spacing minwidth=0x00000000 32.6835938
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=36 mode=0 em=12 count=15 sideways=0 bidi=0 face=set effect=none
+draw  advances 7.33007812 6.67382812 6.67382812 3.33398438 6.67382812 6.67382812 2.66601562 6 6 3.33398438 6.67382812 3.99609375 6.67382812 8.66601562 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=15 "The quick brown" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=98.0429688 y=36 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=15 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=56 mode=0 em=12 count=18 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438 6.67382812 6 3.33398438 2.66601562 6.67382812 9.99609375 6.67382812 6 3.33398438 6.67382812 6 6.67382812 3.99609375 3.33398438 3.33398438 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=16 length=18 "fox jumps over the" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=108.044922 y=56 mode=0 em=12 count=1 sideways=0 bidi=0 face=set effect=none
+draw  advances 3.33398438
+draw  offsets set 0,0
+draw  desc set position=34 length=1 " " locale="en-us" clusters 0
+draw  face simulations=0 unitsPerEm=2048
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=76 mode=0 em=12 count=8 sideways=0 bidi=0 face=set effect=none
+draw  advances 2.66601562 6.67382812 6 6 3.33398438 6.67382812 6.67382812 6.67382812
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=35 length=8 "lazy dog" locale="en-us" clusters 0 1 2 3 4 5 6 7
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+hr gdi1=0x00000000
+gdi1 metrics=0x00000000 left=-0 top=0 width=62 trailing=62 height=15 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+gdi1 overhang left=-1 top=-3 right=-139 bottom=-88
+gdi1 line 0 length=11 trailing=0 newline=0 height=15 baseline=12 trimmed=0
+gdi1 clusters=0x00000000 11 9/1/00000 7/1/00000 3/1/00000 3/1/00000 7/1/00000 3/1/11000 9/1/00000 7/1/00000 4/1/00000 3/1/00000 7/1/10000
+gdi1 minwidth=0x00000000 30
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=32 mode=1 em=12 count=11 sideways=0 bidi=0 face=set effect=none
+draw  advances 9 7 3 3 7 3 9 7 4 3 7
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=11 "Hello world" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+hr gdi125natural=0x00000000
+gdi125natural metrics=0x00000000 left=-0 top=0 width=57.6000061 trailing=57.6000061 height=13.6000004 layoutWidth=200 layoutHeight=100 depth=1 lines=1
+gdi125natural overhang left=-0.800000012 top=-2.4000001 right=-143.199997 bottom=-88.8000031
+gdi125natural line 0 length=11 trailing=0 newline=0 height=13.6000004 baseline=11.1999998 trimmed=0
+gdi125natural clusters=0x00000000 11 8.80000019/1/00000 6.4000001/1/00000 2.4000001/1/00000 2.4000001/1/00000 6.4000001/1/00000 3.20000005/1/11000 8.80000019/1/00000 6.4000001/1/00000 4/1/00000 2.4000001/1/00000 6.4000001/1/10000
+gdi125natural minwidth=0x00000000 28
+draw IsPixelSnappingDisabled ctx=0000000000001234
+draw GetPixelsPerDip ctx=0000000000001234
+draw GetCurrentTransform ctx=0000000000001234
+draw DrawGlyphRun ctx=0000000000001234 x=10 y=31 mode=2 em=12 count=11 sideways=0 bidi=0 face=set effect=none
+draw  advances 8.80000019 6.4000001 2.4000001 2.4000001 6.4000001 3.20000005 8.80000019 6.4000001 4 2.4000001 6.4000001
+draw  offsets set 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0
+draw  desc set position=0 length=11 "Hello world" locale="en-us" clusters 0 1 2 3 4 5 6 7 8 9 10
+draw  face simulations=0 unitsPerEm=2048
+hr draw result=0x00000000
+hr typography=0x00000000
+typography count=0
+hr typography add=0x00000000
+hr typography get0=0x00000000
+typography feature=6e72656b 0 count=1
+hr typography get1=0x80070057
+hr clusters small=0x8007007a
+clusters small count=43
+hr clusters null=0x8007007a
+clusters null count=43
+hr lines small=0x8007007a
+lines small count=3 first=0
+exit=0

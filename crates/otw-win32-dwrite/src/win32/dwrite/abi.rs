@@ -165,6 +165,48 @@ fn method_args(kind: Kind, method: &str) -> Option<usize> {
             _ => return None,
         },
         (Kind::NumberSubstitution, _) => return None,
+        (Kind::TextFormat | Kind::TextLayout, name) => match name {
+            "GetTextAlignment" | "GetParagraphAlignment" | "GetWordWrapping" | "GetReadingDirection" | "GetFlowDirection"
+            | "GetIncrementalTabStop" | "GetFontFamilyNameLength" | "GetFontWeight" | "GetFontStyle" | "GetFontStretch"
+            | "GetFontSize" | "GetLocaleNameLength" | "GetVerticalGlyphOrientation" | "GetLastLineWrapping"
+            | "GetOpticalAlignment" | "GetFontAxisValueCount" | "GetAutomaticFontAxes" | "GetMaxWidth" | "GetMaxHeight"
+            | "InvalidateLayout" => {
+                // The layout's GetFontAxisValueCount takes a position.
+                if kind == Kind::TextLayout && name == "GetFontAxisValueCount" { 1 } else { 0 }
+            }
+            "SetTextAlignment" | "SetParagraphAlignment" | "SetWordWrapping" | "SetReadingDirection" | "SetFlowDirection"
+            | "SetIncrementalTabStop" | "GetFontCollection" | "SetVerticalGlyphOrientation" | "SetLastLineWrapping"
+            | "SetOpticalAlignment" | "SetFontFallback" | "GetFontFallback" | "SetLineSpacing2" | "GetLineSpacing2"
+            | "SetAutomaticFontAxes" | "SetMaxWidth" | "SetMaxHeight" | "GetMetrics" | "GetOverhangMetrics"
+            | "DetermineMinWidth" | "GetMetrics2" | "SetLineSpacing3" | "GetLineSpacing3" => 1,
+            "SetTrimming" | "GetTrimming" | "GetFontFamilyName" | "GetLocaleName" | "SetFontCollection" | "SetFontFamilyName"
+            | "SetFontWeight" | "SetFontStyle" | "SetFontStretch" | "SetFontSize" | "SetUnderline" | "SetStrikethrough"
+            | "SetDrawingEffect" | "SetInlineObject" | "SetTypography" | "SetLocaleName" | "SetPairKerning" => 2,
+            "SetFontAxisValues" | "GetFontAxisValues" => {
+                // The layout's take a range and a position.
+                if kind == Kind::TextLayout { if name == "SetFontAxisValues" { 3 } else { 4 } } else { 2 }
+            }
+            "SetLineSpacing" | "GetLineSpacing" | "GetFontCollectionAt" | "GetFontFamilyNameLengthAt" | "GetFontWeightAt"
+            | "GetFontStyleAt" | "GetFontStretchAt" | "GetFontSizeAt" | "GetUnderline" | "GetStrikethrough"
+            | "GetDrawingEffect" | "GetInlineObject" | "GetTypography" | "GetLocaleNameLengthAt" | "GetLineMetrics"
+            | "GetClusterMetrics" | "GetPairKerning" | "GetLineMetrics3" => 3,
+            "GetFontFamilyNameAt" | "GetLocaleNameAt" | "Draw" | "SetCharacterSpacing" => 4,
+            "HitTestPoint" | "HitTestTextPosition" | "GetCharacterSpacing" => 5,
+            "HitTestTextRange" => 7,
+            _ => return None,
+        },
+        (Kind::Typography, name) => match name {
+            "GetFontFeatureCount" => 0,
+            "AddFontFeature" => 1,
+            "GetFontFeature" => 2,
+            _ => return None,
+        },
+        (Kind::InlineObject, name) => match name {
+            "GetMetrics" | "GetOverhangMetrics" => 1,
+            "GetBreakConditions" => 2,
+            "Draw" => 7,
+            _ => return None,
+        },
     })
 }
 
@@ -184,6 +226,16 @@ pub(super) fn joined(name: &str) -> &'static [usize] {
         "DW_Analyzer_GetScriptProperties" => &[1],
         "DW_Analyzer_GetBaseline" => &[5],
         "DW_Analyzer_GetJustificationOpportunities" | "DW_Analyzer_GetJustifiedGlyphs" => &[3],
+        // A DWRITE_TEXT_RANGE by value (8 bytes): its start in the low half.
+        "DW_TextLayout_SetFontCollection" | "DW_TextLayout_SetFontFamilyName" | "DW_TextLayout_SetFontWeight"
+        | "DW_TextLayout_SetFontStyle" | "DW_TextLayout_SetFontStretch" | "DW_TextLayout_SetFontSize"
+        | "DW_TextLayout_SetUnderline" | "DW_TextLayout_SetStrikethrough" | "DW_TextLayout_SetDrawingEffect"
+        | "DW_TextLayout_SetInlineObject" | "DW_TextLayout_SetTypography" | "DW_TextLayout_SetLocaleName"
+        | "DW_TextLayout_SetPairKerning" => &[2],
+        "DW_TextLayout_SetCharacterSpacing" => &[4],
+        "DW_TextLayout_SetFontAxisValues" => &[3],
+        // A DWRITE_FONT_FEATURE by value (8 bytes): its tag in the low half.
+        "DW_Typography_AddFontFeature" => &[1],
         _ => &[],
     }
 }
@@ -223,6 +275,9 @@ pub fn widen32(name: &str, slots: &[u32]) -> Vec<u64> {
 /// The methods whose result is a FLOAT: in XMM0 for a 64-bit caller, on
 /// the x87 stack (ST0) for a 32-bit one.
 pub(super) fn float_result(name: &str) -> bool {
+    if let Some(method) = name.strip_prefix("DW_TextFormat_").or_else(|| name.strip_prefix("DW_TextLayout_")) {
+        return text::float_result(method);
+    }
     matches!(name, "DW_Params_GetGamma" | "DW_Params_GetEnhancedContrast" | "DW_Params_GetClearTypeLevel")
 }
 

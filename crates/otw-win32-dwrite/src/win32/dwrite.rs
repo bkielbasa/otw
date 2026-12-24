@@ -12,7 +12,10 @@
 //! `fontlink`); font faces up to IDWriteFontFace5, with their font
 //! resources and face references; the text analyzer (IDWriteTextAnalyzer
 //! and IDWriteTextAnalyzer1: scripts, bidi levels, line breakpoints,
-//! simple shaping and placements, `analyzer`) and number substitutions.
+//! simple shaping and placements, `analyzer`) and number substitutions;
+//! text formats and text layouts of simple left-to-right text up to
+//! IDWriteTextLayout4, drawn through the program's renderer (`text`,
+//! `layout`, `draw`, #1948).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -30,6 +33,9 @@ mod objects;
 mod metrics;
 mod runs;
 mod loader;
+mod text;
+mod layout;
+mod draw;
 #[cfg(test)]
 mod core_tests;
 #[cfg(test)]
@@ -147,6 +153,12 @@ enum Object {
     Analyzer,
     /// A number substitution: its DWRITE_NUMBER_SUBSTITUTION_METHOD.
     NumberSubstitution { method: u32 },
+    /// A text format, a text layout, a typography, the ellipsis trimming
+    /// sign (#1948): what they hold is `State::items`'.
+    TextFormat,
+    TextLayout,
+    Typography,
+    InlineObject,
 }
 
 impl Object {
@@ -171,6 +183,10 @@ impl Object {
             Object::ColorRuns { .. } => Kind::ColorRuns,
             Object::Analyzer => Kind::Analyzer,
             Object::NumberSubstitution { .. } => Kind::NumberSubstitution,
+            Object::TextFormat => Kind::TextFormat,
+            Object::TextLayout => Kind::TextLayout,
+            Object::Typography => Kind::Typography,
+            Object::InlineObject => Kind::InlineObject,
         }
     }
 }
@@ -242,6 +258,9 @@ pub struct State {
     /// The sets of font files read from a path (upper case) the program
     /// named, each read once.
     paths: HashMap<String, usize>,
+    /// The text formats, layouts, typographies and trimming signs, by
+    /// object.
+    items: HashMap<u32, text::Item>,
 }
 
 impl std::fmt::Debug for State {
@@ -307,6 +326,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 shared.ext.get_mut::<State>().objects.remove(&this);
                 shared.heap.free(*block);
                 shared.heap.free(this);
+                return ok(0);
+            }
+            // A text object's memory goes with its last reference too (a
+            // program makes a layout for each string it measures).
+            if refs == Some(0) && matches!(object_here, Object::TextFormat | Object::TextLayout | Object::Typography | Object::InlineObject) {
+                drop(shared);
+                text::released(ctx, this);
                 return ok(0);
             }
             return ok(refs.unwrap_or(0).max(1) as u64);
@@ -1569,12 +1595,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Analyzer, method) if analyzer::implemented(method) => ok(analyzer::call(ctx, memory, method, a)),
+        // ── Text formats and layouts (#1948) ──
+        (Object::Factory, "CreateTextFormat" | "CreateTextFormat6" | "CreateTextLayout" | "CreateGdiCompatibleTextLayout" | "CreateTypography" | "CreateEllipsisTrimmingSign") => {
+            ok(text::factory(ctx, memory, method, a))
+        }
+        (Object::TextFormat | Object::TextLayout | Object::Typography | Object::InlineObject, method) => match text::call(ctx, memory, kind, method, a) {
+            text::Answer::Value(value) => ok(value),
+            text::Answer::Float(value) => {
+                if memory.ptr_size() == 4 {
+                    // In EAX, for the vtable entry's code to put on the
+                    // x87 stack (`RESULT_FLOAT_THIS`).
+                    return Some(ApiOutcome::new(value.to_bits(), count));
+                }
+                memory.set_xmm0(value.to_bits() as u64);
+                ok(0)
+            }
+        },
         (_, method) => {
             if trace() || crate::win32::stub_missing() {
                 eprintln!("[dwrite] {kind_name}.{method} is not implemented");
             }
-            if matches!(method, "CreateTextAnalyzer" | "CreateTextFormat" | "CreateTextLayout") {
-                put_ptr(memory, arg(if method == "CreateTextAnalyzer" { 1 } else { 2 }), 0);
+            if method == "CreateTextAnalyzer" {
+                put_ptr(memory, arg(1), 0);
             }
             ok(E_NOTIMPL)
         }
