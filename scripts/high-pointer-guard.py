@@ -111,6 +111,10 @@ GUARDED = {
     "K32GetProcessMemoryInfo", "GetProcessMemoryInfo", "K32QueryWorkingSet", "QueryWorkingSet",
     "GetProcessShutdownParameters", "GetVolumePathNameW", "GetVolumePathNameA",
     "GetLogicalProcessorInformation", "QueryMemoryResourceNotification",
+    # KERNEL32 / ntdll: interlocked singly linked lists (#1963).
+    "InterlockedPushEntrySList", "InterlockedPopEntrySList", "InterlockedFlushSList", "QueryDepthSList",
+    "RtlInterlockedPushEntrySList", "RtlInterlockedPopEntrySList", "RtlInterlockedFlushSList",
+    "RtlQueryDepthSList",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
@@ -130,6 +134,8 @@ PATTERNS = [
     # A CONTEXT and the context pointers (#1963).
     re.compile(r"\b(?:ctx_read|ctx_write|write_captured|write_unwound|rd_bytes|rd32|rd64)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
     re.compile(r"\.write_pointers\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    # An SList header (#1963).
+    re.compile(r"\b(?:slist|set_slist)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')

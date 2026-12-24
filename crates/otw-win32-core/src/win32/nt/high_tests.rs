@@ -136,3 +136,25 @@ fn create_file2_opens_a_name_and_parameters_above_4_gib() {
     assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "CreateFile2", &[missing, 0x8000_0000, 7, 3, 0]) as u32, u32::MAX);
     low_half_untouched(&m);
 }
+
+#[test]
+fn an_slist_above_4_gib_pushes_and_pops_its_entries_whole() {
+    // The header and the entries in a heap above 4 GiB (#1963): cut, the
+    // header was read at the low half and the entries' addresses lost
+    // their high halves.
+    let (ctx, mut m) = x64();
+    let head = HEAP + 0x100;
+    let (one, two) = (HEAP + 0x200, 0x9_0000_0010u64);
+    call(&ctx, &mut m, "KERNEL32.dll", "InitializeSListHead", &[head]);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "InterlockedPushEntrySList", &[head, one]), 0, "was empty");
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "InterlockedPushEntrySList", &[head, two]), one);
+    assert_eq!(m.read_u64_at(two), Some(one), "the new entry links to the old");
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "QueryDepthSList", &[head]), 2);
+    assert_eq!(ntdll(&ctx, &mut m, "RtlInterlockedPopEntrySList", &[head]), two);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "InterlockedPopEntrySList", &[head]), one);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "InterlockedPopEntrySList", &[head]), 0, "empty again");
+    call(&ctx, &mut m, "KERNEL32.dll", "InterlockedPushEntrySList", &[head, two]);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "InterlockedFlushSList", &[head]), two);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "QueryDepthSList", &[head]), 0);
+    low_half_untouched(&m);
+}

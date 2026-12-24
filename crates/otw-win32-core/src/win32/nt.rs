@@ -1281,27 +1281,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(u64::from(changed))
         }
         // ── Interlocked singly linked lists ──
+        // (The header and the entries whole, #1963.)
         "InterlockedPushEntrySList" => {
-            let (first, depth) = slist(memory, p(0));
-            let _ = memory.write_ptr(p(1), first as u64);
-            set_slist(memory, p(0), p(1), depth.wrapping_add(1));
-            ok(first as u64)
+            let (first, depth) = slist(memory, arg(0));
+            let _ = memory.write_ptr_at(arg(1), first);
+            set_slist(memory, arg(0), arg(1), depth.wrapping_add(1));
+            ok(first)
         }
         "InterlockedPopEntrySList" => {
-            let (first, depth) = slist(memory, p(0));
+            let (first, depth) = slist(memory, arg(0));
             if first == 0 {
                 return ok(0);
             }
-            let next = memory.read_ptr(first).unwrap_or(0) as u32;
-            set_slist(memory, p(0), next, depth.saturating_sub(1));
-            ok(first as u64)
+            let next = memory.read_ptr_at(first).unwrap_or(0);
+            set_slist(memory, arg(0), next, depth.saturating_sub(1));
+            ok(first)
         }
         "InterlockedFlushSList" => {
-            let (first, _) = slist(memory, p(0));
-            set_slist(memory, p(0), 0, 0);
-            ok(first as u64)
+            let (first, _) = slist(memory, arg(0));
+            set_slist(memory, arg(0), 0, 0);
+            ok(first)
         }
-        "QueryDepthSList" => ok(slist(memory, p(0)).1 as u64),
+        "QueryDepthSList" => ok(slist(memory, arg(0)).1 as u64),
         "RtlInterlockedFlushSList" | "RtlInterlockedPopEntrySList" | "RtlQueryDepthSList" | "RtlInterlockedPushEntrySList" => {
             let name = &name[3..];
             call(ctx, memory, name, a)

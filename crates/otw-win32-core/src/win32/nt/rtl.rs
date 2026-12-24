@@ -75,28 +75,29 @@ impl RtlBitmap {
 
 /// SLIST_HEADER: the first entry and the depth. In a 64-bit process the
 /// header is 16 bytes, the entry address (shifted by four) in the second
-/// half; in a 32-bit one the entry is the first pointer.
-pub(super) fn slist(memory: &mut dyn GuestMemory, head: u32) -> (u32, u16) {
+/// half; in a 32-bit one the entry is the first pointer. The header and
+/// its entries whole: a 64-bit program's may be above 4 GiB (#1963).
+pub(super) fn slist(memory: &mut dyn GuestMemory, head: u64) -> (u64, u16) {
     if memory.ptr_size() == 8 {
-        let low = memory.read_u64(head).unwrap_or(0);
-        let high = memory.read_u64(head + 8).unwrap_or(0);
-        ((high & !0xF) as u32, low as u16)
+        let low = memory.read_u64_at(head).unwrap_or(0);
+        let high = memory.read_u64_at(head + 8).unwrap_or(0);
+        (high & !0xF, low as u16)
     } else {
-        let first = memory.read_u32(head).unwrap_or(0);
-        let depth = memory.read_bytes(head + 4, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
-        (first, depth)
+        let first = memory.read_u32_at(head).unwrap_or(0);
+        let depth = memory.read_u16_at(head + 4).unwrap_or(0);
+        (u64::from(first), depth)
     }
 }
 
-pub(super) fn set_slist(memory: &mut dyn GuestMemory, head: u32, first: u32, depth: u16) {
+pub(super) fn set_slist(memory: &mut dyn GuestMemory, head: u64, first: u64, depth: u16) {
     if memory.ptr_size() == 8 {
-        let low = memory.read_u64(head).unwrap_or(0);
+        let low = memory.read_u64_at(head).unwrap_or(0);
         let sequence = ((low >> 16) + 1) & 0xFFFF_FFFF_FFFF;
-        let _ = memory.write_u64(head, depth as u64 | sequence << 16);
-        let _ = memory.write_u64(head + 8, (first as u64 & !0xF) | 1); // header-8 bit marks the x64 format
+        let _ = memory.write_u64_at(head, depth as u64 | sequence << 16);
+        let _ = memory.write_u64_at(head + 8, (first & !0xF) | 1); // header-8 bit marks the x64 format
     } else {
-        let _ = memory.write_u32(head, first);
-        let _ = memory.write_bytes(head + 4, &depth.to_le_bytes());
+        let _ = memory.write_u32_at(head, first as u32);
+        let _ = memory.write_bytes_at(head + 4, &depth.to_le_bytes());
     }
 }
 
