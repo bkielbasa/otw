@@ -44,6 +44,8 @@ mod colour_tests;
 mod variable_tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod factory6_tests;
 
 use crate::win32::{
     colr,
@@ -313,10 +315,54 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     match (object_here, method) {
         // ── Factory ──
-        (Object::Factory, "GetSystemFontCollection") => {
+        // IDWriteFactory3's (downloadable, &collection, check for
+        // updates) and IDWriteFactory6's (downloadable, family model,
+        // &collection, #1882) are the same collection: its families are
+        // OTW's, whatever the model asked for.
+        (Object::Factory, "GetSystemFontCollection" | "GetSystemFontCollection3" | "GetSystemFontCollection6") => {
             let collection = singleton(ctx, memory, set, Object::Collection);
-            put_ptr(memory, arg(1), collection);
+            let out = match method {
+                "GetSystemFontCollection" => arg(1),
+                "GetSystemFontCollection3" => arg(2),
+                _ => arg(3),
+            };
+            put_ptr(memory, out, collection);
             ok(S_OK)
+        }
+        (Object::Factory, "CreateFontFaceReference" | "CreateFontFaceReferenceFromPath") => {
+            // (file, index, simulations, &reference) or (path, &write
+            // time, index, simulations, &reference): which of the two
+            // overloads a slot is, is told by its first argument too.
+            let file = object_in(ctx, arg(1)).and_then(|(o, of)| if let Object::File(f) = o { Some((f, of)) } else { None });
+            let (index, simulations, out) = if file.is_some() { (p(2), p(3), arg(4)) } else { (p(3), p(4), arg(5)) };
+            put_ptr(memory, out, 0);
+            let found = match file {
+                Some((file, of)) => db_of(ctx, of).faces.iter().position(|f| f.file == file && f.index == index).map(|face| (face, of)),
+                None => {
+                    let path = wide_at(memory, arg(1));
+                    let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_uppercase();
+                    let system = db_of(ctx, SYSTEM);
+                    system.files.iter().position(|f| f.guest_name == name).and_then(|file| system.faces.iter().position(|f| f.file == file && f.index == index)).map(|face| (face, SYSTEM))
+                }
+            };
+            match found {
+                Some((face, of)) => {
+                    let reference = reference_object(ctx, memory, of, face, simulations, Vec::new());
+                    put_ptr(memory, out, reference);
+                    ok(S_OK)
+                }
+                None if file.is_some() => ok(DWRITE_E_FILEFORMAT),
+                None => ok(DWRITE_E_FILENOTFOUND),
+            }
+        }
+        // No container (WOFF, WOFF2) is unpacked.
+        (Object::Factory, "AnalyzeContainerType") => ok(0),
+        // Font sets and their builders, the download queue and in-memory
+        // loaders are not served: a program goes on without them (Qt 6
+        // makes its application fonts' faces from their files instead).
+        (Object::Factory, "GetSystemFontSet" | "CreateFontSetBuilder" | "GetFontDownloadQueue" | "CreateFontSetBuilder5" | "CreateInMemoryFontFileLoader" | "CreateFontSetBuilder6") => {
+            put_ptr(memory, arg(1), 0);
+            ok(E_NOTIMPL)
         }
         (Object::Factory, "CreateFontFileReference") => {
             // (path, &time, &file): a file of the fonts folder, else the
@@ -547,13 +593,33 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // ── Font collection ──
         (Object::Collection, "GetFontFamilyCount") => ok(db.families.len() as u64),
-        (Object::Collection, "GetFontFamily") => {
+        // IDWriteFontCollection1's and IDWriteFontCollection2's
+        // GetFontFamily give the same family object, which answers
+        // IDWriteFontFamily1 and IDWriteFontFamily2 too.
+        (Object::Collection, "GetFontFamily" | "GetFontFamily1" | "GetFontFamily2") => {
             if p(1) as usize >= db.families.len() {
+                put_ptr(memory, arg(2), 0);
                 return ok(E_INVALIDARG);
             }
             let family = new_object(ctx, memory, set, Object::Family(p(1) as usize));
             put_ptr(memory, arg(2), family);
             ok(S_OK)
+        }
+        // OTW's families are one per name, each with its weights, widths
+        // and slopes: DWRITE_FONT_FAMILY_MODEL_WEIGHT_STRETCH_STYLE.
+        (Object::Collection, "GetFontFamilyModel") => ok(1),
+        (Object::Collection, "GetMatchingFonts") => {
+            // (family name, axis values, count, &list): the family's fonts,
+            // none for a name it lacks.
+            let name = wide_at(memory, arg(1));
+            let faces = db.family_index(&name).map(|family| db.families[family].faces.clone()).unwrap_or_default();
+            let list = new_object(ctx, memory, set, Object::FontList(faces));
+            put_ptr(memory, arg(4), list);
+            ok(S_OK)
+        }
+        (Object::Collection, "GetFontSet" | "GetFontSet2") | (Object::Family(_), "GetFontSet") => {
+            put_ptr(memory, arg(1), 0);
+            ok(E_NOTIMPL)
         }
         (Object::Collection, "FindFamilyName") => {
             let name = wide_at(memory, arg(1));
@@ -588,7 +654,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Family(family), "GetFontCount") => ok(db.families[family].faces.len() as u64),
         (Object::FontList(faces), "GetFontCount") => ok(faces.len() as u64),
-        (Object::Family(family), "GetFont") => match db.families[family].faces.get(p(1) as usize) {
+        (Object::Family(family), "GetFont" | "GetFont1") => match db.families[family].faces.get(p(1) as usize) {
             Some(&face) => {
                 let font = new_object(ctx, memory, set, Object::Font(face));
                 put_ptr(memory, arg(2), font);
@@ -625,7 +691,33 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put_ptr(memory, arg(4), list);
             ok(S_OK)
         }
+        // IDWriteFontFamily1: every font is on this machine
+        // (DWRITE_LOCALITY_LOCAL).
+        (Object::Family(family), "GetFontLocality") => ok(if (p(1) as usize) < db.families[family].faces.len() { 2 } else { 0 }),
+        (Object::Family(family), "GetFontFaceReference") => match db.families[family].faces.get(p(1) as usize) {
+            Some(&face) => {
+                let reference = reference_object(ctx, memory, set, face, 0, Vec::new());
+                put_ptr(memory, arg(2), reference);
+                ok(S_OK)
+            }
+            None => {
+                put_ptr(memory, arg(2), 0);
+                ok(E_INVALIDARG)
+            }
+        },
         // ── Fonts ──
+        (Object::Font(face), "IsColorFont") => ok(u64::from(is_colour(&face_data(ctx, db, face)))),
+        (Object::Font(_), "GetLocality") => ok(2),
+        (Object::Font(face), "HasCharacter3") => ok(u64::from(face_data(ctx, db, face).glyph_index(p(1)) != 0)),
+        (Object::Font(face), "Equals") => {
+            let same = matches!(object_in(ctx, arg(1)), Some((Object::Font(f), of)) if f == face && of == set);
+            ok(u64::from(same))
+        }
+        (Object::Font(face), "GetFontFaceReference") => {
+            let reference = reference_object(ctx, memory, set, face, 0, Vec::new());
+            put_ptr(memory, arg(1), reference);
+            ok(S_OK)
+        }
         (Object::Font(face), "GetFontFamily") => {
             let family = new_object(ctx, memory, set, Object::Family(family_of(db, face)));
             put_ptr(memory, arg(1), family);
@@ -720,7 +812,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put32(memory, arg(2), u32::from(data.glyph_index(p(1)) != 0));
             ok(S_OK)
         }
-        (Object::Font(face), "CreateFontFace") => {
+        (Object::Font(face), "CreateFontFace" | "CreateFontFace3") => {
             let object = face_object(ctx, memory, set, face, 0);
             put_ptr(memory, arg(1), object);
             ok(S_OK)

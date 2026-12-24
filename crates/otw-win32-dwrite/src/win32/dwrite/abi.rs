@@ -36,30 +36,42 @@ fn method_args(kind: Kind, method: &str) -> Option<usize> {
             "CreateCustomFontCollection" | "CreateCustomFontFileReference" | "CreateNumberSubstitution" => 4,
             "RegisterFontCollectionLoader" | "UnregisterFontCollectionLoader" | "RegisterFontFileLoader"
             | "UnregisterFontFileLoader" | "CreateRenderingParams" | "CreateTypography" | "GetGdiInterop"
-            | "CreateTextAnalyzer" | "GetSystemFontFallback" | "CreateFontFallbackBuilder" => 1,
-            "CreateFontFileReference" => 3,
-            "CreateFontFace" | "CreateCustomRenderingParams" | "CreateTextLayout" => 6,
-            "CreateCustomRenderingParams1" => 7,
-            "CreateTextFormat" | "CreateGlyphRunAnalysis" | "TranslateColorGlyphRun" | "CreateCustomRenderingParams2" => 8,
-            "CreateGdiCompatibleTextLayout" | "CreateGlyphRunAnalysis2" => 9,
+            | "CreateTextAnalyzer" | "GetSystemFontFallback" | "CreateFontFallbackBuilder" | "GetSystemFontSet"
+            | "CreateFontSetBuilder" | "GetFontDownloadQueue" | "CreateFontSetBuilder5" | "CreateInMemoryFontFileLoader"
+            | "CreateFontSetBuilder6" => 1,
+            "CreateFontCollectionFromFontSet" | "AnalyzeContainerType" | "GetSystemFontSet6" => 2,
+            "CreateFontFileReference" | "GetSystemFontCollection3" | "ComputeGlyphOriginsOfRun" | "CreateHttpFontFileLoader"
+            | "CreateFontResource" | "GetSystemFontCollection6" | "CreateFontCollectionFromFontSet6" => 3,
+            "CreateFontFaceReference" | "UnpackFontFile" => 4,
+            "CreateFontFaceReferenceFromPath" | "ComputeGlyphOrigins" => 5,
+            "CreateFontFace" | "CreateCustomRenderingParams" | "CreateTextLayout" | "CreateFontFaceReference6" => 6,
+            "CreateCustomRenderingParams1" | "CreateTextFormat6" => 7,
+            "CreateTextFormat" | "CreateGlyphRunAnalysis" | "TranslateColorGlyphRun" | "CreateCustomRenderingParams2"
+            | "CreateCustomRenderingParams3" | "TranslateColorGlyphRun4" => 8,
+            "CreateGdiCompatibleTextLayout" | "CreateGlyphRunAnalysis2" | "CreateGlyphRunAnalysis3" => 9,
             _ => return None,
         },
         (Kind::Collection, name) => match name {
-            "GetFontFamilyCount" => 0,
-            "GetFontFamily" | "GetFontFromFontFace" => 2,
+            "GetFontFamilyCount" | "GetFontFamilyModel" => 0,
+            "GetFontSet" | "GetFontSet2" => 1,
+            "GetFontFamily" | "GetFontFromFontFace" | "GetFontFamily1" | "GetFontFamily2" => 2,
             "FindFamilyName" => 3,
+            "GetMatchingFonts" => 4,
             _ => return None,
         },
         (Kind::Family | Kind::FontList, name) => match name {
-            "GetFontCollection" | "GetFamilyNames" => 1,
+            "GetFontCollection" | "GetFamilyNames" | "GetFontLocality" | "GetFontSet" => 1,
             "GetFontCount" => 0,
-            "GetFont" => 2,
+            "GetFont" | "GetFont1" | "GetFontFaceReference" => 2,
+            "GetMatchingFonts2" => 3,
             "GetFirstMatchingFont" | "GetMatchingFonts" => 4,
             _ => return None,
         },
         (Kind::Font, name) => match name {
-            "GetWeight" | "GetStretch" | "GetStyle" | "IsSymbolFont" | "GetSimulations" | "IsMonospacedFont" => 0,
-            "GetFontFamily" | "GetFaceNames" | "GetMetrics" | "CreateFontFace" | "GetMetrics1" | "GetPanose" => 1,
+            "GetWeight" | "GetStretch" | "GetStyle" | "IsSymbolFont" | "GetSimulations" | "IsMonospacedFont" | "IsColorFont"
+            | "GetLocality" => 0,
+            "GetFontFamily" | "GetFaceNames" | "GetMetrics" | "CreateFontFace" | "GetMetrics1" | "GetPanose" | "CreateFontFace3"
+            | "Equals" | "GetFontFaceReference" | "HasCharacter3" => 1,
             "HasCharacter" => 2,
             "GetInformationalStrings" | "GetUnicodeRanges" => 3,
             _ => return None,
@@ -164,6 +176,10 @@ pub(super) fn joined(name: &str) -> &'static [usize] {
         "DW_Stream_ReadFileFragment" => &[2, 3],
         // (offset, size)
         "DW_Reference_EnqueueFileFragmentDownloadRequest" => &[1, 2],
+        // A D2D1_POINT_2F by value (8 bytes): x in the low half.
+        "DW_Factory_TranslateColorGlyphRun4" => &[1],
+        "DW_Factory_ComputeGlyphOrigins" => &[3],
+        "DW_Factory_ComputeGlyphOriginsOfRun" => &[2],
         // A DWRITE_SCRIPT_ANALYSIS by value (8 bytes).
         "DW_Analyzer_GetScriptProperties" => &[1],
         "DW_Analyzer_GetBaseline" => &[5],

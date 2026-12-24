@@ -65,12 +65,71 @@ pub(super) fn methods(kind: Kind) -> &'static [&'static str] {
             "TranslateColorGlyphRun",
             "CreateCustomRenderingParams2",
             "CreateGlyphRunAnalysis2",
+            // IDWriteFactory3 to IDWriteFactory6 (#1882: Qt 6.8's font
+            // database lists the system's fonts through IDWriteFactory6's
+            // GetSystemFontCollection, and has no fonts at all without
+            // it). A method a later interface declares again is a new
+            // slot, named with that interface's number; of two overloads
+            // in one interface MSVC puts the later-declared one first, as
+            // Wine's dwrite_3.idl has them.
+            "CreateGlyphRunAnalysis3",
+            "CreateCustomRenderingParams3",
+            "CreateFontFaceReferenceFromPath",
+            "CreateFontFaceReference",
+            "GetSystemFontSet",
+            "CreateFontSetBuilder",
+            "CreateFontCollectionFromFontSet",
+            "GetSystemFontCollection3",
+            "GetFontDownloadQueue",
+            // IDWriteFactory4
+            "TranslateColorGlyphRun4",
+            "ComputeGlyphOrigins",
+            "ComputeGlyphOriginsOfRun",
+            // IDWriteFactory5
+            "CreateFontSetBuilder5",
+            "CreateInMemoryFontFileLoader",
+            "CreateHttpFontFileLoader",
+            "AnalyzeContainerType",
+            "UnpackFontFile",
+            // IDWriteFactory6
+            "CreateFontFaceReference6",
+            "CreateFontResource",
+            "GetSystemFontSet6",
+            "GetSystemFontCollection6",
+            "CreateFontCollectionFromFontSet6",
+            "CreateFontSetBuilder6",
+            "CreateTextFormat6",
         ],
-        Kind::Collection => &["GetFontFamilyCount", "GetFontFamily", "FindFamilyName", "GetFontFromFontFace"],
+        Kind::Collection => &[
+            "GetFontFamilyCount",
+            "GetFontFamily",
+            "FindFamilyName",
+            "GetFontFromFontFace",
+            // IDWriteFontCollection1
+            "GetFontSet",
+            "GetFontFamily1",
+            // IDWriteFontCollection2
+            "GetFontFamily2",
+            "GetMatchingFonts",
+            "GetFontFamilyModel",
+            "GetFontSet2",
+        ],
         Kind::FontList => &["GetFontCollection", "GetFontCount", "GetFont"],
-        Kind::Family => {
-            &["GetFontCollection", "GetFontCount", "GetFont", "GetFamilyNames", "GetFirstMatchingFont", "GetMatchingFonts"]
-        }
+        Kind::Family => &[
+            "GetFontCollection",
+            "GetFontCount",
+            "GetFont",
+            "GetFamilyNames",
+            "GetFirstMatchingFont",
+            "GetMatchingFonts",
+            // IDWriteFontFamily1
+            "GetFontLocality",
+            "GetFont1",
+            "GetFontFaceReference",
+            // IDWriteFontFamily2
+            "GetMatchingFonts2",
+            "GetFontSet",
+        ],
         Kind::Font => &[
             "GetFontFamily",
             "GetWeight",
@@ -89,6 +148,16 @@ pub(super) fn methods(kind: Kind) -> &'static [&'static str] {
             "GetPanose",
             "GetUnicodeRanges",
             "IsMonospacedFont",
+            // IDWriteFont2 (Qt 6.8 skips fonts without it, #1882)
+            "IsColorFont",
+            // IDWriteFont3, whose IID is IDWriteFont2's (as the headers
+            // declare them): a font answering it has both interfaces'
+            // slots. Its HasCharacter returns the BOOL itself.
+            "CreateFontFace3",
+            "Equals",
+            "GetFontFaceReference",
+            "HasCharacter3",
+            "GetLocality",
         ],
         Kind::Strings => {
             &["GetCount", "FindLocaleName", "GetLocaleNameLength", "GetLocaleName", "GetStringLength", "GetString"]
@@ -282,11 +351,32 @@ pub(super) fn interfaces(kind: Kind) -> &'static [&'static str] {
             // IDWriteFactory1, IDWriteFactory2
             "30572f99-dac6-41db-a16e-0486307e606a",
             "0439fc60-ca44-4994-8dee-3a9af7b732ec",
+            // IDWriteFactory3 to IDWriteFactory6
+            "9a1b41c3-d3bb-466a-87fc-fe67556a3b65",
+            "4b0b5bd3-0797-4549-8ac5-fe915cc53856",
+            "958db99a-be2a-4f09-af7d-65189803d1d3",
+            "f3744d80-21f7-42eb-b35d-995bc72fc223",
         ],
-        Kind::Collection => &["a84cee02-3eea-4eee-a827-87c1a02a0fcc"],
-        Kind::Family => &["da20d8ef-812a-4c43-9802-62ec4abd7add", "1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb"],
+        Kind::Collection => &[
+            "a84cee02-3eea-4eee-a827-87c1a02a0fcc",
+            // IDWriteFontCollection1, IDWriteFontCollection2
+            "53585141-d9f8-4095-8321-d73cf6bd116c",
+            "514039c6-4617-4064-bf8b-92ea83e506e0",
+        ],
+        Kind::Family => &[
+            "da20d8ef-812a-4c43-9802-62ec4abd7add",
+            "1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb",
+            // IDWriteFontFamily1, IDWriteFontFamily2
+            "da20d8ef-812a-4c43-9802-62ec4abd7adf",
+            "3ed49e77-a398-4261-b9cf-c126c2131ef3",
+        ],
         Kind::FontList => &["1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb"],
-        Kind::Font => &["acd16696-8c14-4f5d-877e-fe3fc1d32737", "acd16696-8c14-4f5d-877e-fe3fc1d32738"],
+        Kind::Font => &[
+            "acd16696-8c14-4f5d-877e-fe3fc1d32737",
+            "acd16696-8c14-4f5d-877e-fe3fc1d32738",
+            // IDWriteFont2 and IDWriteFont3 (one IID in the headers)
+            "29748ed6-8c9c-4a6a-be0b-d912e8538944",
+        ],
         Kind::Strings => &["08eb5d8f-0ae8-4d6e-a1b2-2f21b72c7c5b"],
         Kind::Face => &[
             "5f49804d-7024-4d43-bfa9-d25984f53849",
