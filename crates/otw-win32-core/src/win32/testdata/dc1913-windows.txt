@@ -1,0 +1,30 @@
+strret wstr cch=16 -> hr=00000000 buf="wide text"
+strret wstr after: pOleStr kept
+strret cstr cch=16 -> hr=00000000 buf="ansi text"
+strret offset cch=16 -> hr=00000000 buf="offset"
+strret wstr cch=4 -> hr=8007007a buf=""
+strret wstr after: pOleStr kept
+strret cstr cch=4 -> hr=00000000 buf="ans"
+strret offset cch=4 -> hr=00000000 buf="off"
+strret wstr cch=1 -> hr=8007007a buf=""
+strret wstr after: pOleStr kept
+strret cstr cch=1 -> hr=00000000 buf=""
+strret offset cch=1 -> hr=00000000 buf=""
+strret type7 cch=16 -> hr=80004005 buf=""
+strret wstr cch=0 -> hr=80070057 buf="###############"
+strret wstr cch=0 after: pOleStr kept
+enum none -> ret=-1
+gamma atom=49267
+prop string=Alpha data=5
+prop string=beta data=2
+prop string=GammaAtom data=3
+prop atom=5 data=4
+enum all -> ret=7
+prop string=Alpha data=5
+prop string=beta data=2
+enum stop2 -> ret=0
+prop string=Alpha data=5
+prop atom=5 data=4
+prop string=GammaAtom data=3
+enum removed -> ret=7
+enum badwindow -> ret=-1 err=0

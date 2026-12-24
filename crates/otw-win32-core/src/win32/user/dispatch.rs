@@ -553,7 +553,11 @@ pub(super) fn dispatch_call(
             // A 64-bit program's value that does not fit 32 bits, whole.
             let whole = window.wide_props.iter().find(|(k, v)| *k == key && *v as u32 == value).map(|(_, v)| *v);
             if name == "RemovePropA" {
-                window.props.retain(|(k, _)| *k != key);
+                // The last property takes the place of the one removed, as
+                // EnumProps then lists them (`dc1913.c`, #1913).
+                if let Some(at) = window.props.iter().position(|(k, _)| *k == key) {
+                    window.props.swap_remove(at);
+                }
                 window.wide_props.retain(|(k, _)| *k != key);
             }
             drop(shared);
@@ -568,19 +572,77 @@ pub(super) fn dispatch_call(
             let Some(window) = shared.gui.window_mut(args[0]) else {
                 return ok(0);
             };
-            window.props.retain(|(k, _)| *k != key);
             window.wide_props.retain(|(k, _)| *k != key);
             drop(shared);
             let whole = crate::win32::x64::whole(ctx, args[2]);
             let mut shared = ctx.shared.borrow_mut();
+            // A property named by a string is a global atom on Windows:
+            // its first spelling is the one EnumProps gives (#1913).
+            if args[1] >= 0x10000 && !shared.global_atoms.iter().any(|a| a.eq_ignore_ascii_case(&key)) {
+                let spelled = String::from_utf8_lossy(&read_cstr(memory, args[1])).into_owned();
+                shared.global_atoms.push(spelled);
+            }
             let Some(window) = shared.gui.window_mut(args[0]) else {
                 return ok(0);
             };
             if whole != u64::from(args[2]) {
                 window.wide_props.push((key.clone(), whole));
             }
-            window.props.push((key, args[2]));
+            // A property set again keeps its place (`dc1913.c`).
+            match window.props.iter_mut().find(|(k, _)| *k == key) {
+                Some(entry) => entry.1 = args[2],
+                None => window.props.push((key, args[2])),
+            }
             ok(1)
+        }
+        // EnumProps(window, callback) and EnumPropsEx(window, callback,
+        // lParam): the window's properties in the order they were set,
+        // each name a string (its atom's first spelling) or, an integer
+        // atom, the atom; the callback's last answer, or -1 with none or
+        // no window (`dc1913.c`, run 51602372777; Double Commander, #1913).
+        "EnumPropsA" | "EnumPropsW" | "EnumPropsExA" | "EnumPropsExW" => {
+            let wide = name.ends_with('W');
+            let lparam = name.contains("Ex").then(|| crate::win32::x64::whole(ctx, args[2]));
+            let props: Vec<(String, u64)> = {
+                let shared = ctx.shared.borrow();
+                let Some(window) = shared.gui.window(args[0]) else {
+                    return ok(u32::MAX);
+                };
+                window
+                    .props
+                    .iter()
+                    .map(|(key, value)| {
+                        let whole = window.wide_props.iter().find(|(k, v)| k == key && *v as u32 == *value).map_or(u64::from(*value), |(_, v)| *v);
+                        let spelled = shared.global_atoms.iter().find(|a| a.eq_ignore_ascii_case(key)).cloned().unwrap_or_else(|| key.clone());
+                        (spelled, whole)
+                    })
+                    .collect()
+            };
+            let mut last = u32::MAX;
+            for (spelled, data) in props {
+                let atom = spelled.strip_prefix('#').and_then(|n| n.parse::<u16>().ok());
+                let text = match atom {
+                    Some(_) => None,
+                    None if wide => Some(spelled.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>()),
+                    None => Some(crate::win32::unicode::string_to_ansi(&spelled).into_iter().chain([0]).collect()),
+                }
+                .map(|bytes| {
+                    let at = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32).unwrap_or(0);
+                    let _ = memory.write_bytes(at, &bytes);
+                    at
+                });
+                let name_arg = text.map_or_else(|| u64::from(atom.unwrap_or(0)), u64::from);
+                let mut call = vec![u64::from(args[0]), name_arg, data];
+                call.extend(lparam);
+                last = memory.call_guest_wide(args[1], &call).unwrap_or(0) as u32;
+                if let Some(at) = text {
+                    ctx.shared.borrow_mut().heap.free(at);
+                }
+                if last == 0 {
+                    break;
+                }
+            }
+            ok(last)
         }
         "GetDlgCtrlID" => ok(ctx
             .shared

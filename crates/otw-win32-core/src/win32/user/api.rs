@@ -48,6 +48,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "TabbedTextOutA" => 8,
         "GetWindowRgn" | "GetWindowRgnBox" => 2,
         "SetWindowRgn" => 3,
+        "EnumPropsA" | "EnumPropsW" => 2,
+        "EnumPropsExA" | "EnumPropsExW" => 3,
         "DrawTextA" | "SetRect" | "GetTabbedTextExtentA" => 5,
         "DrawTextExA" | "LoadImageA" => 6,
         "MessageBoxA" | "SendMessageA" | "PostMessageA" | "WinHelpA" | "PostThreadMessageA"

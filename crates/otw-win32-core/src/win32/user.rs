@@ -92,6 +92,8 @@ mod screen_tests;
 #[cfg(test)]
 mod find_tests;
 #[cfg(test)]
+mod props_tests;
+#[cfg(test)]
 mod stacking_tests;
 #[cfg(test)]
 mod cursor_tests;
