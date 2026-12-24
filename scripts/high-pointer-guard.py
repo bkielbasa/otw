@@ -133,6 +133,9 @@ GUARDED = {
     "GetModuleFileNameExW", "GetModuleFileNameExA", "GetModuleBaseNameW", "GetModuleBaseNameA",
     "GetMappedFileNameW", "GetMappedFileNameA", "GetProcessImageFileNameW", "GetProcessImageFileNameA",
     "GetModuleInformation", "K32GetModuleInformation", "EnumDeviceDrivers", "GetSystemTimes",
+    # KERNEL32 / ntdll: a process's memory read, written and queried (#2007).
+    "ReadProcessMemory", "WriteProcessMemory", "NtReadVirtualMemory", "NtWriteVirtualMemory",
+    "NtQueryVirtualMemory", "VirtualQueryEx", "VirtualProtectEx", "VirtualFreeEx",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
@@ -159,6 +162,8 @@ PATTERNS = [
     re.compile(r"\bwrite_context\(\s*memory\s*,\s*&\w+\s*,\s*" + CUT + r"\s*[,)+]"),
     re.compile(r"\b(?:thread_context|set_thread_context)\(\s*ctx\s*,\s*memory\s*,\s*\w+\s*,\s*" + CUT + r"\s*[,)+]"),
     re.compile(r"\bset_own\(\s*ctx\s*,\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    # A mapped file's name (#2007).
+    re.compile(r"\binformation\(\s*memory\s*,\s*name\s*,\s*" + CUT + r"\s*[,)+]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')

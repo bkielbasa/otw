@@ -21,7 +21,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::sync::access;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 use super::views::{STATUS_FILE_INVALID, STATUS_INVALID_ADDRESS};
 
@@ -110,14 +110,16 @@ pub fn win32_error(status: u32) -> u32 {
 /// name as fits, see `cut`); a status (no file there) the size untouched,
 /// but for a 32-bit program, told 8 more than its buffer (WOW64's answer,
 /// measured with a 4 KiB one), except for STATUS_INVALID_PARAMETER.
-pub fn information(memory: &mut dyn GuestMemory, name: Result<String, u32>, buffer: u32, length: u32, returned: u32) -> u32 {
+pub fn information(memory: &mut dyn GuestMemory, name: Result<String, u32>, buffer: u64, length: u32, returned: u64) -> u32 {
+    // (The buffer and the out whole: a 64-bit program's may be above
+    // 4 GiB, #2007.)
     let width = memory.ptr_size();
     let head = 2 * width;
     let name = match name {
         Ok(name) => name,
         Err(status) => {
             if width == 4 && returned != 0 && status != STATUS_INVALID_PARAMETER {
-                let _ = memory.write_u32(returned, length.saturating_add(8));
+                let _ = memory.write_u32_at(returned, length.saturating_add(8));
             }
             return status;
         }
@@ -126,7 +128,7 @@ pub fn information(memory: &mut dyn GuestMemory, name: Result<String, u32>, buff
     let bytes = 2 * text.len() as u32;
     let needed = head + bytes + 2;
     if returned != 0 {
-        let _ = memory.write_ptr(returned, u64::from(needed));
+        let _ = memory.write_ptr_at(returned, u64::from(needed));
     }
     if length < head {
         return STATUS_INFO_LENGTH_MISMATCH;
@@ -145,14 +147,15 @@ pub fn information(memory: &mut dyn GuestMemory, name: Result<String, u32>, buff
 }
 
 /// The UNICODE_STRING (`maximum` bytes) and `text` with a NUL after it.
-fn write(memory: &mut dyn GuestMemory, buffer: u32, head: u32, text: &[u16], maximum: u32) {
+fn write(memory: &mut dyn GuestMemory, buffer: u64, head: u32, text: &[u16], maximum: u32) {
     let bytes = 2 * text.len() as u32;
-    let _ = memory.write_u32(buffer, bytes | maximum << 16);
+    let head = u64::from(head);
+    let _ = memory.write_u32_at(buffer, bytes | maximum << 16);
     if head == 16 {
-        let _ = memory.write_u32(buffer + 4, 0);
+        let _ = memory.write_u32_at(buffer + 4, 0);
     }
-    let _ = memory.write_ptr(buffer + head / 2, u64::from(buffer + head));
-    crate::win32::unicode::write_wide(memory, buffer + head, text, true);
+    let _ = memory.write_ptr_at(buffer + head / 2, buffer + head);
+    crate::win32::unicode::write_wide_at(memory, buffer + head, text, true);
 }
 
 /// How many characters of `text` a 64-bit program's buffer with `room`

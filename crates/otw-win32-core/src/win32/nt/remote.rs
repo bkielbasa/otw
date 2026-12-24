@@ -30,7 +30,9 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
     let request = match name {
         "ReadProcessMemory" | "NtReadVirtualMemory" => Request::Read { address: arg(1), size: arg(3).min(64 << 20) as u32 },
         "WriteProcessMemory" | "NtWriteVirtualMemory" => {
-            let Some(bytes) = memory.read_bytes(arg(2) as u32, arg(3).min(64 << 20) as usize) else {
+            // (This process's buffers and outs whole: a 64-bit program's
+            // may be above 4 GiB, #2007.)
+            let Some(bytes) = memory.read_bytes_at(arg(2), arg(3).min(64 << 20) as usize) else {
                 return failure(ctx, 998);
             };
             Request::Write { address: arg(1), bytes }
@@ -46,7 +48,7 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
         "NtQueryVirtualMemory" if arg(2) == 2 => {
             use crate::win32::vmem::mapped_name;
             let name = mapped_name::of_process(ctx, memory, arg(0), arg(1));
-            return Some(ApiOutcome::wide(u64::from(mapped_name::information(memory, name, arg(3) as u32, arg(4) as u32, arg(5) as u32)), count));
+            return Some(ApiOutcome::wide(u64::from(mapped_name::information(memory, name, arg(3), arg(4) as u32, arg(5))), count));
         }
         "NtQueryVirtualMemory" if arg(2) != 0 => return Some(ApiOutcome::wide(STATUS_INVALID_INFO_CLASS, count)),
         "NtQueryVirtualMemory" => Request::Query { address: arg(1) },
@@ -65,17 +67,17 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
         ("NtQueryVirtualMemory", Reply::Failed(_)) => Some(ApiOutcome::wide(0xC000_000D, count)),
         (_, Reply::Failed(code)) => failure(ctx, code),
         ("ReadProcessMemory" | "NtReadVirtualMemory", Reply::Bytes(bytes)) => {
-            if memory.write_bytes(arg(2) as u32, &bytes).is_none() {
+            if memory.write_bytes_at(arg(2), &bytes).is_none() {
                 return failure(ctx, 998);
             }
             if arg(4) != 0 {
-                let _ = memory.write_ptr(arg(4) as u32, bytes.len() as u64);
+                let _ = memory.write_ptr_at(arg(4), bytes.len() as u64);
             }
             Some(ApiOutcome::wide(if native { STATUS_SUCCESS } else { 1 }, count))
         }
         ("WriteProcessMemory" | "NtWriteVirtualMemory", Reply::Value(written)) => {
             if arg(4) != 0 {
-                let _ = memory.write_ptr(arg(4) as u32, written);
+                let _ = memory.write_ptr_at(arg(4), written);
             }
             Some(ApiOutcome::wide(if native { STATUS_SUCCESS } else { 1 }, count))
         }
@@ -83,13 +85,13 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
         ("VirtualFreeEx", Reply::Value(_)) => Some(ApiOutcome::wide(1, count)),
         ("VirtualProtectEx", Reply::Value(old)) => {
             if arg(4) != 0 {
-                let _ = memory.write_u32(arg(4) as u32, old as u32);
+                let _ = memory.write_u32_at(arg(4), old as u32);
             }
             Some(ApiOutcome::wide(1, count))
         }
         ("VirtualQueryEx", Reply::Bytes(bytes)) => {
             let n = bytes.len().min(arg(3) as usize);
-            let _ = memory.write_bytes(arg(2) as u32, &bytes[..n]);
+            let _ = memory.write_bytes_at(arg(2), &bytes[..n]);
             Some(ApiOutcome::wide(n as u64, count))
         }
         // (process, address, class, buffer, length, &returned)
@@ -97,11 +99,11 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
             if arg(4) < bytes.len() as u64 {
                 return Some(ApiOutcome::wide(STATUS_INFO_LENGTH_MISMATCH, count));
             }
-            if memory.write_bytes(arg(3) as u32, &bytes).is_none() {
+            if memory.write_bytes_at(arg(3), &bytes).is_none() {
                 return Some(ApiOutcome::wide(0xC000_0005, count));
             }
             if arg(5) != 0 {
-                let _ = memory.write_ptr(arg(5) as u32, bytes.len() as u64);
+                let _ = memory.write_ptr_at(arg(5), bytes.len() as u64);
             }
             Some(ApiOutcome::wide(STATUS_SUCCESS, count))
         }

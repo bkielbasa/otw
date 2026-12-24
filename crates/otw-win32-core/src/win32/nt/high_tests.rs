@@ -289,6 +289,43 @@ fn thread_contexts_and_process_queries_reach_outs_above_4_gib() {
 }
 
 #[test]
+fn a_process_s_own_memory_is_read_written_and_queried_through_buffers_above_4_gib() {
+    // ReadProcessMemory and its kin on the process itself (#2007): the
+    // addresses, the buffers and the counts' outs whole.
+    let (ctx, mut m) = x64();
+    let process = u64::MAX;
+    let _ = m.write_bytes_at(HEAP + 0x100, b"0123456789abcdef");
+    for (name, from, to) in [("ReadProcessMemory", HEAP + 0x100, HEAP + 0x200), ("WriteProcessMemory", HEAP + 0x100, HEAP + 0x300)] {
+        // (process, base, buffer, size, &done): read from base, written to it.
+        let (base, buffer) = if name == "ReadProcessMemory" { (from, to) } else { (to, from) };
+        assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", name, &[process, base, buffer, 16, HEAP + 0x400]), 1, "{name}");
+        assert_eq!(m.read_bytes_at(to, 16).unwrap(), b"0123456789abcdef", "{name}");
+        assert_eq!(m.read_u64_at(HEAP + 0x400), Some(16), "{name}");
+        let _ = m.write_u64_at(HEAP + 0x400, 0);
+    }
+    assert_eq!(ntdll(&ctx, &mut m, "NtReadVirtualMemory", &[process, HEAP + 0x108, HEAP + 0x500, 8, HEAP + 0x400]), 0);
+    assert_eq!(m.read_bytes_at(HEAP + 0x500, 8).unwrap(), b"89abcdef");
+    assert_eq!(m.read_u64_at(HEAP + 0x400), Some(8));
+    // A reservation above 4 GiB, queried, protected and freed through
+    // the Ex and native forms, each out above 4 GiB.
+    let region = 0x7_0000_0000u64;
+    let _ = m.write_u64_at(HEAP + 0x800, region);
+    let _ = m.write_u64_at(HEAP + 0x808, 0x1_0000);
+    assert_eq!(ntdll(&ctx, &mut m, "NtAllocateVirtualMemory", &[process, HEAP + 0x800, 0, HEAP + 0x808, 0x2000, 4]), 0);
+    assert_eq!(ntdll(&ctx, &mut m, "NtQueryVirtualMemory", &[process, region, 0, HEAP + 0xA00, 48, HEAP + 0xA40]), 0);
+    assert_eq!(m.read_u64_at(HEAP + 0xA00), Some(region), "BaseAddress");
+    assert_eq!(m.read_u64_at(HEAP + 0xA40), Some(48), "the length returned");
+    let _ = m.write_bytes_at(HEAP + 0xB00, &[0; 48]);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "VirtualQueryEx", &[process, region, HEAP + 0xB00, 48]), 48);
+    assert_eq!(m.read_u64_at(HEAP + 0xB00), Some(region));
+    let _ = m.write_u32_at(HEAP + 0xA50, 0xEEEE_EEEE);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "VirtualProtectEx", &[process, region, 0x1000, 2, HEAP + 0xA50]), 1);
+    assert_ne!(m.read_u32_at(HEAP + 0xA50), Some(0xEEEE_EEEE), "the old protection");
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "VirtualFreeEx", &[process, region, 0, 0x8000]), 1);
+    low_half_untouched(&m);
+}
+
+#[test]
 fn an_slist_above_4_gib_pushes_and_pops_its_entries_whole() {
     // The header and the entries in a heap above 4 GiB (#1963): cut, the
     // header was read at the low half and the entries' addresses lost

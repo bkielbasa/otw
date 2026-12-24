@@ -910,15 +910,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "WerRegisterRuntimeExceptionModule" | "WerUnregisterRuntimeExceptionModule" | "RoInitialize" => ok(0),
         // ── Memory of a process (only this one) ──
         "VirtualAllocEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualAlloc", &[p(1), p(2), p(3), p(4)]) as u64),
-        "VirtualFreeEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualFree", &[p(1), p(2), p(3)]) as u64),
-        "VirtualProtectEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualProtect", &[p(1), p(2), p(3), p(4)]) as u64),
+        // (As this process's VirtualFree and VirtualProtect, with the
+        // addresses and the old protection's out whole, #2007.)
+        "VirtualFreeEx" => ok(call(ctx, memory, "VirtualFree", &[arg(1), arg(2), arg(3)]).map_or(0, |o| o.wide.unwrap_or(u64::from(o.value)))),
+        "VirtualProtectEx" => ok(call(ctx, memory, "VirtualProtect", &[arg(1), arg(2), arg(3), arg(4)]).map_or(0, |o| o.wide.unwrap_or(u64::from(o.value)))),
         "WriteProcessMemory" | "NtWriteVirtualMemory" | "NtReadVirtualMemory" | "ReadProcessMemory" => {
-            // (process, base, buffer, size, &done): this process only.
-            let (from, to) = if name == "NtReadVirtualMemory" || name == "ReadProcessMemory" { (p(1), p(2)) } else { (p(2), p(1)) };
-            let bytes = memory.read_bytes(from, arg(3) as usize).unwrap_or_default();
-            let _ = memory.write_bytes(to, &bytes);
-            if p(4) != 0 {
-                let _ = memory.write_ptr(p(4), bytes.len() as u64);
+            // (process, base, buffer, size, &done): this process only,
+            // every address whole (#2007).
+            let (from, to) = if name == "NtReadVirtualMemory" || name == "ReadProcessMemory" { (arg(1), arg(2)) } else { (arg(2), arg(1)) };
+            let bytes = memory.read_bytes_at(from, arg(3) as usize).unwrap_or_default();
+            let _ = memory.write_bytes_at(to, &bytes);
+            if arg(4) != 0 {
+                let _ = memory.write_ptr_at(arg(4), bytes.len() as u64);
             }
             ok(if name.starts_with("Nt") { STATUS_SUCCESS } else { 1 })
         }
@@ -927,14 +930,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if arg(2) == 2 {
                 use crate::win32::vmem::mapped_name;
                 let name = mapped_name::of_process(ctx, memory, arg(0), arg(1));
-                return ok(mapped_name::information(memory, name, p(3), p(4), p(5)).into());
+                return ok(mapped_name::information(memory, name, arg(3), p(4), arg(5)).into());
             }
             if arg(2) != 0 {
                 return ok(STATUS_INVALID_INFO_CLASS);
             }
             let returned = call(ctx, memory, "VirtualQuery", &[arg(1), arg(3), arg(4)]).map(|o| o.value).unwrap_or(0);
-            if p(5) != 0 {
-                let _ = memory.write_ptr(p(5), returned as u64);
+            if arg(5) != 0 {
+                let _ = memory.write_ptr_at(arg(5), returned as u64);
             }
             ok(if returned != 0 { STATUS_SUCCESS } else { 0xC000_000D })
         }
