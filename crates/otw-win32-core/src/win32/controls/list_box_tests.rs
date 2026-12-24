@@ -353,6 +353,10 @@ struct DrawDcs {
     memory: Sparse,
     x64: bool,
     drawn: Vec<(u32, u32, (i32, i32, i32, i32))>,
+    /// Each WM_DRAWITEM's itemID, itemAction and itemState.
+    states: Vec<(u32, u32, u32)>,
+    /// The notification code of each WM_COMMAND.
+    notes: Vec<u32>,
 }
 
 impl GuestMemory for DrawDcs {
@@ -375,7 +379,11 @@ impl GuestMemory for DrawDcs {
             let at = |i: usize| u32::from_le_bytes(d[i..i + 4].try_into().unwrap());
             let (dc, rect) = if self.x64 { (32, 40) } else { (24, 28) };
             self.drawn.push((at(8), at(dc), (at(rect) as i32, at(rect + 4) as i32, at(rect + 8) as i32, at(rect + 12) as i32)));
+            self.states.push((at(8), at(12), at(16)));
             return Some(1);
+        }
+        if args[1] == WM_COMMAND {
+            self.notes.push(args[2] >> 16);
         }
         Some(0)
     }
@@ -422,6 +430,80 @@ fn an_owner_drawn_list_painted_into_a_dc_hands_that_dc_to_its_items() {
             let at = |i: usize| i32::from_le_bytes(box_[i * 4..i * 4 + 4].try_into().unwrap());
             assert_eq!((at(0), at(1), at(2), at(3)), if clipped { (0, 0, 200, 20) } else { (0, 0, 200, 100) }, "x64 {x64} clipped {clipped}: clip box");
             assert!(ctx.shared.borrow().gui.window(0x30).unwrap().update == left, "x64 {x64}: the window's update region kept");
+        }
+    }
+}
+
+/// What Windows printed (`scripts/windows-oracle/lbkeys1957.c`, run
+/// 51641431406: Server 2025 and 2022, x86 and x64, the same output).
+const LBKEYS_WINDOWS: &str = include_str!("testdata/lbkeys1957-windows.txt");
+
+/// The `key-` lines of the list `name` in [`LBKEYS_WINDOWS`].
+fn windows_keys(name: &str) -> Vec<String> {
+    let start = format!("list {name} ");
+    LBKEYS_WINDOWS.lines().skip_while(|l| !l.starts_with(&start)).skip(1).take_while(|l| !l.starts_with("list ") && *l != "done").filter(|l| l.starts_with("key-")).map(str::to_string).collect()
+}
+
+/// #1957, as Windows does (`lbkeys1957.c`, run 51641431406): in an
+/// LBS_MULTIPLESEL list the arrows, Home, End and Page Down move the
+/// caret alone (LB_GETCURSEL says it), the space toggles the caret's
+/// item, each tells the parent LBN_SELCHANGE, and the list scrolls to
+/// the caret; repainted, each item is drawn selected or not
+/// (ODA_DRAWENTIRE) and then the caret's focus alone (ODA_FOCUS, with
+/// ODS_FOCUS) while the list has the focus. Total Commander's file panels
+/// (style 0x2159, class LCLListBox made from LISTBOX) are such lists:
+/// OTW selected the caret's file as the arrows moved, and the panel drew
+/// it as a marked (red) file. In a 32-bit and a 64-bit program.
+#[test]
+fn the_keys_move_a_multiple_selection_lists_caret_without_selecting() {
+    for x64 in [false, true] {
+        for (name, style, class) in [("multiple", 0x0119u32, "ListBox"), ("totalcmd", 0x2159, "LCLListBox")] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            let mut program = DrawDcs { x64, ..Default::default() };
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 400, height: 300, ..Default::default() });
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, parent: 0x20, id: 5, class: class.into(), style: WS_CHILD | style, x: 10, y: 10, width: 200, height: 60, visible: true, ..Default::default() });
+            listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+            program.memory.write_bytes(0x1000, b"x\0").unwrap();
+            for i in 0..5u32 {
+                if style & 0x40 != 0 {
+                    listbox_proc(&ctx, &mut program, 0x30, 0x0181, i, 0x1000);
+                } else {
+                    listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, i + 1);
+                }
+            }
+            ctx.shared.borrow_mut().gui.focus_hwnd = 0x30;
+            let state = |program: &mut DrawDcs, what: &str| {
+                let lb = |program: &mut DrawDcs, msg: u32, w: u32| listbox_proc(&ctx, program, 0x30, msg, w, 0) as i32;
+                let sel: String = (0..5).map(|i| if lb(program, 0x0187, i) > 0 { '1' } else { '0' }).collect();
+                let notes: String = program.notes.drain(..).map(|n| format!(" {n}")).collect();
+                format!("key-{what} caret={} cursel={} sel={sel} selcount={} top={} notes=[{notes}]", lb(program, 0x019F, 0), lb(program, 0x0188, 0), lb(program, 0x0190, 0), lb(program, 0x018E, 0))
+            };
+            let mut seen = vec![state(&mut program, "start")];
+            let mut repaints = Vec::new();
+            for (vk, what) in [(0x28, "down"), (0x28, "down2"), (0x20, "space"), (0x28, "down3"), (0x26, "up"), (0x23, "end"), (0x24, "home"), (0x22, "pagedown")] {
+                listbox_proc(&ctx, &mut program, 0x30, WM_KEYDOWN, vk, 1);
+                seen.push(state(&mut program, what));
+                program.states.clear();
+                let window = ctx.shared.borrow().gui.window(0x30).cloned().unwrap();
+                listbox_paint_owner_drawn(&ctx, &mut program, &window, 0x1234);
+                repaints.push(program.states.clone());
+            }
+            listbox_proc(&ctx, &mut program, 0x30, 0x0185, 0, u32::MAX);
+            listbox_proc(&ctx, &mut program, 0x30, 0x019E, 2, 0);
+            seen.push(state(&mut program, "setcaret2"));
+            assert_eq!(seen, windows_keys(name), "{name} x64 {x64}");
+            // After the space ("draw item=0 action=0x1 state=0" ... "draw
+            // item=2 action=0x1 state=0x1" ... "draw item=2 action=0x4
+            // state=0x11"), and after the third Down, scrolled to item 1.
+            assert_eq!(repaints[2], [(0, 1, 0), (1, 1, 0), (2, 1, 1), (3, 1, 0), (2, 4, 0x11)], "{name} x64 {x64}");
+            assert_eq!(repaints[3], [(1, 1, 0), (2, 1, 1), (3, 1, 0), (4, 1, 0), (3, 4, 0x10)], "{name} x64 {x64}");
+            // Without the focus: no focus drawn ("unfocused").
+            ctx.shared.borrow_mut().gui.focus_hwnd = 0x20;
+            program.states.clear();
+            let window = ctx.shared.borrow().gui.window(0x30).cloned().unwrap();
+            listbox_paint_owner_drawn(&ctx, &mut program, &window, 0x1234);
+            assert!(program.states.iter().all(|&(_, action, state)| action == 1 && state & 0x10 == 0), "{name} x64 {x64}: {:?}", program.states);
         }
     }
 }

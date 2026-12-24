@@ -19,6 +19,7 @@ const ERROR_SETCOUNT_ON_BAD_LB: u32 = 1433;
 pub(super) const ODT_LISTBOX: u32 = 2;
 pub(super) const ODT_COMBOBOX: u32 = 3;
 pub(super) const ODA_DRAWENTIRE: u32 = 1;
+const ODA_FOCUS: u32 = 4;
 pub(super) const ODS_SELECTED: u32 = 0x1;
 pub(super) const ODS_FOCUS: u32 = 0x10;
 
@@ -250,14 +251,23 @@ pub(super) fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn Guest
         Some(combo) if window.control.combo_of != 0 => (combo.parent, ODT_COMBOBOX, combo.id, combo.hwnd),
         _ => (window.parent, ODT_LISTBOX, window.id, window.hwnd),
     };
+    // (A list of several selected: each item drawn selected or not, then
+    // the caret's focus alone, ODA_FOCUS, while the list has the focus;
+    // Windows, lbkeys1957.c, run 51641431406, #1957.)
+    let multi = lb_multi(window);
     for (index, (_, data, _)) in window.control.items.iter().enumerate().skip(window.control.top.max(0) as usize) {
         let y = lb_row_top(window, index as i32);
         let height = lb_row_height(window, index as i32);
         if y >= ch {
             break;
         }
-        let selected = index as i32 == window.control.selected;
-        let state = if selected { ODS_SELECTED | if focused { ODS_FOCUS } else { 0 } } else { 0 };
+        let state = if multi {
+            if window.control.marked.contains(&index) { ODS_SELECTED } else { 0 }
+        } else if index as i32 == window.control.selected {
+            ODS_SELECTED | if focused { ODS_FOCUS } else { 0 }
+        } else {
+            0
+        };
         send_draw_item_at(
             ctx,
             memory,
@@ -266,6 +276,13 @@ pub(super) fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn Guest
             Rect::new(0, y, cw, y + height),
             *data,
         );
+    }
+    let caret = window.control.selected;
+    if multi && focused && caret >= window.control.top && (caret as usize) < window.control.items.len() && lb_row_top(window, caret) < ch {
+        let y = lb_row_top(window, caret);
+        let selected = if window.control.marked.contains(&(caret as usize)) { ODS_SELECTED } else { 0 };
+        let data = window.control.items[caret as usize].1;
+        send_draw_item_at(ctx, memory, to, [kind, id, caret as u32, ODA_FOCUS, selected | ODS_FOCUS, item, hdc], Rect::new(0, y, cw, y + lb_row_height(window, caret)), data);
     }
 }
 
@@ -905,8 +922,58 @@ fn lb_select(ctx: &ApiContext, hwnd: u32, index: i32) -> Option<u32> {
     Some(if index < 0 { u32::MAX } else { index as u32 })
 }
 
+/// A key in an LBS_MULTIPLESEL list (#1957; Windows Server 2025 and
+/// 2022, x86 and x64, `scripts/windows-oracle/lbkeys1957.c`, run
+/// 51641431406): the arrows, Home, End and the page keys move the caret
+/// alone (LB_GETCURSEL says it), selecting nothing, the list scrolled to
+/// it; the space toggles the caret's item. Each tells the parent
+/// LBN_SELCHANGE (LBS_NOTIFY), a move too. Total Commander's file panels
+/// are such lists: the arrows move its cursor, the space marks a file.
+fn multiple_sel_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, key: u32) -> u32 {
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(w) = shared.gui.window_mut(hwnd) else { return 0 };
+        let count = w.control.items.len() as i32;
+        if count == 0 {
+            return 0;
+        }
+        let caret = lb_caret(w);
+        let page = lb_rows_shown(w);
+        let next = match key {
+            0x26 => caret - 1,
+            0x28 => caret + 1,
+            0x21 => caret - (page - 1).max(1),
+            0x22 => caret + (page - 1).max(1),
+            0x24 => 0,
+            0x23 => count - 1,
+            0x20 => {
+                let at = caret as usize;
+                let marked = w.control.marked.contains(&at);
+                mark_items(w, at..at + 1, !marked);
+                caret
+            }
+            _ => return 0,
+        }
+        .clamp(0, count - 1);
+        w.control.selected = next;
+        if next < w.control.top {
+            w.control.top = next;
+        } else if next >= w.control.top + page {
+            w.control.top = next - page + 1;
+        }
+    }
+    fit_list_scroll_bar(ctx, memory, hwnd);
+    redraw(ctx, hwnd);
+    if window_style(ctx, hwnd) & 0x1 != 0 {
+        notify_parent(ctx, memory, hwnd, LBN_SELCHANGE);
+    }
+    0
+}
+
+/// (Of a list box's class or a class made from it, as Total Commander's
+/// "LCLListBox", #1957; never a combo box's list.)
 pub fn lb_multi(w: &crate::win32::GuestWindow) -> bool {
-    !is_combo_window(w) && w.class.eq_ignore_ascii_case("ListBox") && w.style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL) != 0
+    !is_combo_window(w) && w.control.combo_of == 0 && !w.class.eq_ignore_ascii_case("ComboLBox") && w.style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL) != 0
 }
 
 /// Mark (or unmark) the items in `range` of a list of several selected.
@@ -1111,6 +1178,9 @@ pub(super) fn listbox_proc(
                 .window(hwnd)
                 .map(|w| (w.control.selected, w.control.items.len() as i32))
                 .unwrap_or((-1, 0));
+            if window_style(ctx, hwnd) & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL) == LBS_MULTIPLESEL && ctx.shared.borrow().gui.window(hwnd).is_some_and(lb_multi) {
+                return multiple_sel_key(ctx, memory, hwnd, wparam);
+            }
             let next = match wparam {
                 0x26 => (selected - 1).max(0),
                 0x28 => (selected + 1).min(count - 1),
