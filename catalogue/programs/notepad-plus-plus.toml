@@ -1,0 +1,16 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "Notepad++.Notepad++"
+name = "Notepad++"
+publisher = "Notepad++ Team"
+description = """A text and source code editor with tabs, syntax colouring and plugins.
+The 32-bit build is the one checked on OTW; it is installed on 64-bit computers too."""
+homepage = "https://notepad-plus-plus.org/"
+license = "GPL-3.0-or-later"
+tags = ["editor", "text", "development"]
+upstream = "Notepad++.Notepad++"
+architectures = ["x86"]
+kind = "nullsoft"
+checked_on = "0.5"
+status = "works"
+evidence = "Pre-release test tests/notepadpp_unicode.rs: npp.8.9.9.1.Installer.exe (32-bit) installs; Notepad++ saves and opens files named in Polish, Chinese and Arabic through its common dialogs and its command line (#706, #726, #798)."

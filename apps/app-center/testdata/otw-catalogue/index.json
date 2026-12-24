@@ -1,0 +1,96 @@
+{
+ "format": 1,
+ "serial": 7,
+ "name": "OTW catalogue",
+ "attribution": "Versions, installer addresses, SHA-256 hashes and switches come from the winget community manifests, https://github.com/microsoft/winget-pkgs (MIT licence, Copyright (c) Microsoft Corporation), and each installer was downloaded and checked by OTW; names, descriptions and statuses are OTW's own. OTW hosts no installers: every address is its maker's.",
+ "refreshed_at": "2026-12-24T00:00:00Z",
+ "programs": [
+  {
+   "id": "Example.Setup",
+   "name": "A Setup",
+   "publisher": "Example",
+   "version": "3.1",
+   "description": "A made-up program with an exe installer.",
+   "homepage": "https://example.test/setup",
+   "license": "GPL-2.0",
+   "installers": [
+    {
+     "arch": "x64",
+     "url": "https://example.test/dl/setup-3.1.exe",
+     "size": 161,
+     "sha256": "07e09ce8fed26ae36a7509ee94aa8c665f3e152b91fb0263470c4b79ec5391e2",
+     "kind": "exe",
+     "silent": "/quiet /norestart",
+     "scope": "user"
+    }
+   ],
+   "otw": {
+    "status": "untested"
+   }
+  },
+  {
+   "id": "Example.Tool",
+   "name": "Example Tool",
+   "publisher": "Example",
+   "version": "1.10",
+   "description": "A made-up tool.\nIts second line.",
+   "homepage": "https://example.test/tool",
+   "license": "MIT",
+   "tags": [
+    "utility"
+   ],
+   "installers": [
+    {
+     "arch": "x64",
+     "url": "https://example.test/dl/tool-1.10-x64.exe",
+     "size": 182,
+     "sha256": "dc544f1d321faacd0026061a9dc5d6fa8843b411c9703da8eb7eafb2ab8dab73",
+     "kind": "nullsoft",
+     "silent": "/S",
+     "scope": "machine",
+     "product_code": "Example Tool"
+    },
+    {
+     "arch": "x86",
+     "url": "https://example.test/dl/tool-1.10-x86.exe",
+     "size": 182,
+     "sha256": "b1442e3ca7d7b276a3d90e05158a5c22d827d1be01516cde41c8222598408560",
+     "kind": "nullsoft",
+     "silent": "/S",
+     "scope": "machine",
+     "product_code": "Example Tool"
+    }
+   ],
+   "otw": {
+    "status": "works",
+    "checked_on": "0.5"
+   }
+  },
+  {
+   "id": "Example.Viewer",
+   "name": "Example Viewer",
+   "publisher": "Example",
+   "version": "2.0",
+   "description": "A made-up portable viewer.",
+   "homepage": "https://example.test/viewer",
+   "license": "Freeware",
+   "installers": [
+    {
+     "arch": "x64",
+     "url": "https://example.test/dl/viewer-2.0.zip",
+     "size": 168,
+     "sha256": "d7cb96b60621408c0a629e835960fd925c2bc0c65cd5eff85f6a09911e9f3e93",
+     "kind": "zip",
+     "scope": "user",
+     "exe": "viewer-2.0/viewer.exe",
+     "alias": "viewer"
+    }
+   ],
+   "otw": {
+    "status": "works-with-notes",
+    "checked_on": "0.5",
+    "notes": "Its settings window is slow to open."
+   }
+  }
+ ]
+}

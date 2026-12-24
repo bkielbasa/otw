@@ -1,0 +1,17 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "Mozilla.Firefox"
+name = "Firefox"
+publisher = "Mozilla"
+description = """Mozilla's web browser.
+The 64-bit and the 32-bit Windows builds both run on OTW; the App Center installs the one that fits this computer, in English (US)."""
+homepage = "https://www.mozilla.org/firefox/"
+license = "MPL-2.0"
+tags = ["browser", "web"]
+upstream = "Mozilla.Firefox"
+architectures = ["x64", "x86"]
+kind = "nullsoft"
+locale = "en-US"
+checked_on = "0.5"
+status = "works"
+evidence = "Pre-release tests: tests/firefox_setup.rs (the full installer installs and its uninstaller removes it), tests/firefox_start.rs (64-bit) and tests/firefox32_start.rs (32-bit) start it and keep it running."

@@ -1,0 +1,14 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "7zip.7zip"
+name = "7-Zip"
+publisher = "Igor Pavlov"
+description = """A file archiver: packs and unpacks 7z, zip and many other archive formats."""
+homepage = "https://www.7-zip.org/"
+license = "LGPL-2.1-or-later, parts BSD-3-Clause, with the unRAR restriction"
+tags = ["archiver", "zip", "compression"]
+upstream = "7zip.7zip"
+architectures = ["x64"]
+kind = "exe"
+status = "untested"
+notes = "Nobody has tried it on OTW yet. If you do, tell us how it went in a program request on GitHub."

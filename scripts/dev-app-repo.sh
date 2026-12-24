@@ -23,6 +23,11 @@
 #       more than the last), sign it (DIR/index.sig, Ed25519 over its exact
 #       bytes) and DIR/otw-apps.json (the repository's name and key, for
 #       the App Center's "Get key").
+#   dev-app-repo.sh sign DIR [--key PEM] [--name NAME]
+#       Sign DIR/index.json as it is (DIR/index.sig) and write
+#       DIR/otw-apps.json, with the key above or the one --key names: what
+#       publish does after writing the index, for an index made another way
+#       (scripts/catalogue.py sign, OTW's own catalogue, #1804).
 #   dev-app-repo.sh serve DIR [PORT]
 #       Serve DIR on the LAN (all addresses, port 8766 by default):
 #       http://<this computer>:PORT is the address to add.
@@ -209,19 +214,57 @@ index = {"format": 1, "serial": serial + 1, "name": name, "programs": json.load(
 with open(os.path.join(dir_, "index.json.tmp"), "w") as f:
     json.dump(index, f, indent=1)
     f.write("\n")
-with open(os.path.join(dir_, "otw-apps.json"), "w") as f:
-    json.dump({"name": name, "key": key}, f)
-    f.write("\n")
 print(f"Index serial {serial + 1}: {len(index['programs'])} program(s)")
 EOF
-  "$(openssl_bin)" pkeyutl -sign -inkey "$key" -rawin -in "$dir/index.json.tmp" -out "$dir/index.sig.tmp"
+  sign_index "$dir/index.json.tmp" "$dir/index.sig.tmp"
   mv "$dir/index.json.tmp" "$dir/index.json"
   mv "$dir/index.sig.tmp" "$dir/index.sig"
+  write_info "$dir" "$name" "$hex"
   echo "Published $dir"
   echo "Repository:  $name"
   echo "Public key:  $hex"
   echo "Fingerprint: $(fingerprint "$hex")"
   echo "Serve it:    $0 serve $dir"
+}
+
+# Ed25519 over the exact bytes of index file $1, into $2 (64 bytes).
+sign_index() {
+  "$(openssl_bin)" pkeyutl -sign -inkey "$key" -rawin -in "$1" -out "$2"
+  [[ "$(wc -c <"$2" | tr -d ' ')" == 64 ]] || die "the signature of $1 is not 64 bytes"
+}
+
+# What the repository says about itself: its name and public key.
+write_info() {
+  python3 -I -c 'import json, sys
+with open(sys.argv[1], "w") as f:
+    json.dump({"name": sys.argv[2], "key": sys.argv[3]}, f)
+    f.write("\n")' "$1/otw-apps.json" "$2" "$3"
+}
+
+cmd_sign() {
+  local dir="" name=""
+  while (($#)); do
+    case "$1" in
+      --key) key="$2"; shift 2 ;;
+      --name) name="$2"; shift 2 ;;
+      -*) die "unknown option $1" ;;
+      *) [[ -z "$dir" ]] || die "one DIR"; dir="$1"; shift ;;
+    esac
+  done
+  [[ -n "$dir" ]] || die "usage: sign DIR [--key PEM] [--name NAME]"
+  [[ -f "$key" ]] || die "no key $key"
+  [[ -f "$dir/index.json" ]] || die "$dir has no index.json to sign"
+  [[ -n "$name" ]] || name="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("name") or "")' "$dir/index.json")"
+  [[ -n "$name" ]] || die "give --name: the index has none"
+  local hex
+  hex="$(public_hex)"
+  sign_index "$dir/index.json" "$dir/index.sig.tmp"
+  mv "$dir/index.sig.tmp" "$dir/index.sig"
+  write_info "$dir" "$name" "$hex"
+  echo "Signed $dir/index.json"
+  echo "Repository:  $name"
+  echo "Public key:  $hex"
+  echo "Fingerprint: $(fingerprint "$hex")"
 }
 
 cmd_serve() {
@@ -289,6 +332,14 @@ EOF
   if "$(openssl_bin)" pkeyutl -verify -pubin -keyform DER -inkey "$scratch/pub.der" -rawin -in "$scratch/changed.json" -sigfile "$repo/index.sig" >/dev/null 2>&1; then
     die "self-test: a changed index verified"
   fi
+  # sign on the index as it is gives the same signature (Ed25519 is
+  # deterministic) and the same otw-apps.json; a key file named.
+  cp "$repo/index.sig" "$scratch/first.sig"
+  cp "$key" "$scratch/other.pem"
+  (cmd_sign "$repo" --key "$scratch/other.pem") >/dev/null
+  cmp -s "$repo/index.sig" "$scratch/first.sig" || die "self-test: sign gave another signature"
+  python3 -I -c 'import json, sys; assert json.load(open(sys.argv[1])) == {"name": "Self test", "key": sys.argv[2]}' "$repo/otw-apps.json" "$first" \
+    || die "self-test: sign wrote another otw-apps.json"
   echo "dev-app-repo self-test: ok"
 }
 
@@ -296,7 +347,8 @@ case "${1:-}" in
   key) shift; cmd_key "$@" ;;
   add) shift; cmd_add "$@" ;;
   publish) shift; cmd_publish "$@" ;;
+  sign) shift; cmd_sign "$@" ;;
   serve) shift; cmd_serve "$@" ;;
   self-test) shift; cmd_self_test "$@" ;;
-  *) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

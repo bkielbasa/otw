@@ -1,0 +1,53 @@
+name: Program request (App Center)
+description: Ask for a program in OTW's catalogue, or tell us how one in it fares on OTW.
+title: "catalogue: add <program>"
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        OTW's catalogue lists programs someone has seen working on OTW (docs/app-catalogue.md).
+        OTW hosts no installers: the App Center downloads each from its maker and checks its hash.
+  - type: input
+    id: program
+    attributes:
+      label: Program
+      description: Its name and its maker's page.
+      placeholder: "7-Zip, https://www.7-zip.org/"
+    validations:
+      required: true
+  - type: input
+    id: winget
+    attributes:
+      label: winget package id
+      description: The id in the winget community catalogue it would be refreshed from, if you know it (https://github.com/microsoft/winget-pkgs).
+      placeholder: "7zip.7zip"
+  - type: dropdown
+    id: tried
+    attributes:
+      label: Have you tried it on OTW?
+      options:
+        - "No: please try it"
+        - "Yes: it installs and works"
+        - "Yes: it works, with problems (below)"
+        - "Yes: it does not work (below)"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OTW version and the program's version
+      description: Settings > About shows OTW's.
+      placeholder: "OTW 0.6.0, 7-Zip 26.06 x64"
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did and what happened
+      description: How you installed it, what you used it for, anything that went wrong (a photo of the screen helps).
+  - type: checkboxes
+    id: licence
+    attributes:
+      label: Licence
+      options:
+        - label: The program's maker offers it for download to anyone (OTW links to the maker's own download).
+          required: true

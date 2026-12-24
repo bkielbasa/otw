@@ -1,0 +1,60 @@
+# OTW's application catalogue (#1804, docs/app-catalogue.md): refresh it
+# from the winget community manifests, download and check every installer,
+# and build the repository tree, UNSIGNED. Run by hand only. It signs
+# nothing, pushes nothing and opens nothing: the owner downloads the
+# artifact, reviews the lock, signs the tree with the release key and
+# publishes it.
+name: Catalogue
+
+on:
+  workflow_dispatch:
+    inputs:
+      serial:
+        description: "Index serial (empty: the refresh time, Unix seconds)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalogue
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Self-test
+        run: python3 -I scripts/catalogue.py self-test
+
+      - name: Refresh and verify every installer
+        env:
+          # Read-only, sent to GitHub's API only (rate limits).
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/catalogue.py refresh --verify
+
+      - name: Check
+        run: python3 -I scripts/catalogue.py check
+
+      - name: Build the unsigned tree
+        env:
+          SERIAL: ${{ inputs.serial }}
+        run: |
+          python3 -I scripts/catalogue.py build out ${SERIAL:+--serial "$SERIAL"}
+          cp catalogue/catalogue.lock.json out-lock.json
+          git diff --stat -- catalogue/catalogue.lock.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: otw-catalogue-unsigned
+          path: |
+            out/index.json
+            out-lock.json
+          if-no-files-found: error
+          retention-days: 14

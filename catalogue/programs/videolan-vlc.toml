@@ -1,0 +1,16 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "VideoLAN.VLC"
+name = "VLC media player"
+publisher = "VideoLAN"
+description = """A media player for most video and audio files.
+The 64-bit build runs on OTW: it plays files opened from Explorer or its own menus."""
+homepage = "https://www.videolan.org/vlc/"
+license = "GPL-2.0-or-later"
+tags = ["video", "audio", "media-player"]
+upstream = "VideoLAN.VLC"
+architectures = ["x64"]
+kind = "nullsoft"
+checked_on = "0.5"
+status = "works"
+evidence = "Pre-release test tests/vlc_play.rs: vlc-3.0.24-win64.exe installs; VLC plays a short clip and a 1080p one, and a damaged file gives its own error (#158)."
