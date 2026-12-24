@@ -1364,3 +1364,37 @@ fn views_of_a_video_texture_read_its_luma_or_its_chroma_plane() {
     // A plain texture has no planes.
     assert_eq!(Texture::new(28, 4, 2, 1, 1, 1).plane(61, 0), None);
 }
+
+#[test]
+fn a_depth_stencil_clear_found_once_fills_as_the_per_texel_clear_on_random_texels() {
+    // Seeded xorshift: the texels a clear finds are whatever was drawn.
+    let mut seed = 0x1799_2026_u64;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed as u8
+    };
+    for fmt in [format::D24_UNORM_S8_UINT, format::R24G8_TYPELESS, format::D32_FLOAT, format::R32_TYPELESS, format::D16_UNORM] {
+        let size = format::size(fmt).unwrap() as usize;
+        for flags in [1, 2, 3] {
+            for (depth, stencil) in [(1.0f32, 0u8), (0.0, 0xFF), (0.375, 0x5A)] {
+                let clear = |chunk: &mut [u8]| {
+                    if flags & 1 != 0 {
+                        format::write_depth(fmt, depth, chunk);
+                    }
+                    if flags & 2 != 0 {
+                        format::write_stencil(fmt, stencil, chunk);
+                    }
+                };
+                let fill = depth_stencil_fill(size, &clear).expect("every byte written or kept");
+                let original: Vec<u8> = (0..size * 257).map(|_| next()).collect();
+                let mut expected = original.clone();
+                expected.chunks_exact_mut(size).for_each(clear);
+                let mut got = original;
+                fill.apply(&mut got);
+                assert_eq!(got, expected, "format {fmt}, flags {flags}, depth {depth}, stencil {stencil}");
+            }
+        }
+    }
+}

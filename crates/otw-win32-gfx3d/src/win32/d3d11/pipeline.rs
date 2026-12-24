@@ -2633,19 +2633,74 @@ pub fn clear_depth_stencil(resources: &mut HashMap<u32, Resource>, view: &View, 
     let size = texture.element_size();
     let mip = view.first_mip.min(texture.mips.max(1) - 1);
     let slices = if view.slices == 0 || view.slices == u32::MAX { 1 } else { view.slices };
+    let clear = |chunk: &mut [u8]| {
+        if flags & 1 != 0 {
+            format::write_depth(format, depth, chunk);
+        }
+        if flags & 2 != 0 {
+            format::write_stencil(format, stencil, chunk);
+        }
+    };
+    let fill = depth_stencil_fill(size, &clear);
     for slice in view.first_slice..(view.first_slice + slices).min(texture.array) {
         let index = texture.subresource(mip, slice);
         if let Some(data) = texture.data.get_mut(index) {
-            for chunk in data.chunks_exact_mut(size) {
-                if flags & 1 != 0 {
-                    format::write_depth(format, depth, chunk);
-                }
-                if flags & 2 != 0 {
-                    format::write_stencil(format, stencil, chunk);
-                }
+            match &fill {
+                Some(fill) => fill.apply(data),
+                None => data.chunks_exact_mut(size).for_each(clear),
             }
         }
     }
+}
+
+/// What clearing one texel does, found once for a whole clear: each byte
+/// is set to a value or kept (a depth-only clear of D24S8 keeps the
+/// stencil byte). None when a byte depends on the texel otherwise.
+pub(crate) struct TexelFill {
+    template: Vec<u8>,
+    /// Which bytes the clear writes; all of them for a plain copy.
+    written: Vec<bool>,
+}
+
+impl TexelFill {
+    /// Clear every texel of `data` as the per-texel clear would.
+    pub(crate) fn apply(&self, data: &mut [u8]) {
+        let size = self.template.len();
+        if self.written.iter().all(|w| *w) {
+            for chunk in data.chunks_exact_mut(size) {
+                chunk.copy_from_slice(&self.template);
+            }
+            return;
+        }
+        let bytes: Vec<usize> = (0..size).filter(|&i| self.written[i]).collect();
+        for chunk in data.chunks_exact_mut(size) {
+            for &i in &bytes {
+                chunk[i] = self.template[i];
+            }
+        }
+    }
+}
+
+/// The clear of one texel run on two texels of all-0 and all-1 bits: the
+/// bytes both end the same are written, those that keep their bits kept.
+pub(crate) fn depth_stencil_fill(size: usize, clear: &dyn Fn(&mut [u8])) -> Option<TexelFill> {
+    if size == 0 {
+        return None;
+    }
+    let (mut low, mut high) = (vec![0u8; size], vec![0xFFu8; size]);
+    clear(&mut low);
+    clear(&mut high);
+    let mut written = Vec::with_capacity(size);
+    for i in 0..size {
+        if low[i] == high[i] {
+            written.push(true);
+        } else if low[i] == 0 && high[i] == 0xFF {
+            written.push(false);
+        } else {
+            return None;
+        }
+    }
+    Some(TexelFill { template: low, written })
 }
 
 /// ClearUnorderedAccessViewUint (`values` as integers) and ...Float (as
