@@ -289,10 +289,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "_get_errno" | "_get_doserrno" => {
             let block = errno_block(ctx, memory) + if name == "_get_errno" { 0 } else { 4 };
             let value = memory.read_u32(block).unwrap_or(0);
-            if p(0) == 0 {
+            if arg(0) == 0 {
                 return ok(EINVAL as u64);
             }
-            let _ = memory.write_u32(p(0), value);
+            let _ = memory.write_u32_at(arg(0), value);
             ok(0)
         }
         "__threadid" => ok(memory.current_thread() as u64),
@@ -304,14 +304,15 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // bytes, -1 for what is no character in the locale (EILSEQ)
             // and for the start of one that needs more bytes than `most`
             // (errno left alone); #785, and in a locale given, #796.
-            let (destination, source, most) = if name == "mbtowc" { (p(0), p(1), arg(2)) } else { (0, p(0), arg(1)) };
+            // (The buffers whole, #2028.)
+            let (destination, source, most) = if name == "mbtowc" { (arg(0), arg(1), arg(2)) } else { (0, arg(0), arg(1)) };
             if source == 0 || most == 0 {
                 return ok(0);
             }
-            let bytes = memory.read_bytes(source, most.min(u64::from(ctype.max_bytes())) as usize).unwrap_or_default();
+            let bytes = memory.read_bytes_at(source, most.min(u64::from(ctype.max_bytes())) as usize).unwrap_or_default();
             if bytes.first() == Some(&0) {
                 if destination != 0 {
-                    let _ = memory.write_bytes(destination, &[0, 0]);
+                    let _ = memory.write_bytes_at(destination, &[0, 0]);
                 }
                 return ok(0);
             }
@@ -328,7 +329,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     if destination != 0 {
                         // (One past U+FFFF does not fit: U+FFFD.)
                         let unit = u16::try_from(u32::from(c)).unwrap_or(0xFFFD);
-                        let _ = memory.write_bytes(destination, &unit.to_le_bytes());
+                        let _ = memory.write_bytes_at(destination, &unit.to_le_bytes());
                     }
                     ok(length as u64)
                 }
@@ -340,7 +341,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 locale::First::Invalid if matches!(ctype, locale::Ctype::CodePage(_)) => {
                     if name == "mbtowc" {
                         if let (Some(unit), true) = (ctype.refused_unit(&bytes), destination != 0) {
-                            let _ = memory.write_bytes(destination, &unit.to_le_bytes());
+                            let _ = memory.write_bytes_at(destination, &unit.to_le_bytes());
                         }
                         set_errno(ctx, memory, EILSEQ);
                     }
@@ -359,11 +360,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // destination, size, character): 0, or EILSEQ with -1 written
             // (the whole buffer zeroed in "C").
             let secure = name == "wctomb_s";
-            let (destination, unit) = if secure { (p(1), p(3) as u16) } else { (p(0), p(1) as u16) };
+            // (The buffers whole, #2028.)
+            let (destination, unit) = if secure { (arg(1), p(3) as u16) } else { (arg(0), p(1) as u16) };
             if destination == 0 {
                 // (No shift states.)
-                if secure && p(0) != 0 {
-                    let _ = memory.write_u32(p(0), 0);
+                if secure && arg(0) != 0 {
+                    let _ = memory.write_u32_at(arg(0), 0);
                 }
                 return ok(0);
             }
@@ -375,38 +377,38 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     // ret=0 written=2", "size=1 => ret=34 written=-1
                     // out=00cc...", #963).
                     if secure && arg(2) == 0 {
-                        if p(0) != 0 {
-                            let _ = memory.write_u32(p(0), bytes.len() as u32);
+                        if arg(0) != 0 {
+                            let _ = memory.write_u32_at(arg(0), bytes.len() as u32);
                         }
                         return ok(0);
                     }
                     if secure && bytes.len() as u64 > arg(2) {
-                        let _ = memory.write_bytes(destination, &[0]);
-                        if p(0) != 0 {
-                            let _ = memory.write_u32(p(0), u32::MAX);
+                        let _ = memory.write_bytes_at(destination, &[0]);
+                        if arg(0) != 0 {
+                            let _ = memory.write_u32_at(arg(0), u32::MAX);
                         }
                         set_errno(ctx, memory, ERANGE);
                         return ok(u64::from(ERANGE));
                     }
-                    let _ = memory.write_bytes(destination, &bytes);
+                    let _ = memory.write_bytes_at(destination, &bytes);
                     if !secure {
                         return ok(bytes.len() as u64);
                     }
-                    if p(0) != 0 {
-                        let _ = memory.write_u32(p(0), bytes.len() as u32);
+                    if arg(0) != 0 {
+                        let _ = memory.write_u32_at(arg(0), bytes.len() as u32);
                     }
                     ok(0)
                 }
                 Err(left) => {
                     set_errno(ctx, memory, EILSEQ);
                     if !secure {
-                        let _ = memory.write_bytes(destination, &left);
+                        let _ = memory.write_bytes_at(destination, &left);
                         return Some(ApiOutcome::wide(u64::MAX, count));
                     }
                     let left = if ctype == locale::Ctype::C { vec![0; arg(2).min(64) as usize] } else { left };
-                    let _ = memory.write_bytes(destination, &left);
-                    if p(0) != 0 {
-                        let _ = memory.write_u32(p(0), u32::MAX);
+                    let _ = memory.write_bytes_at(destination, &left);
+                    if arg(0) != 0 {
+                        let _ = memory.write_u32_at(arg(0), u32::MAX);
                     }
                     ok(u64::from(EILSEQ))
                 }
@@ -442,8 +444,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // length it needs back; written only when it fits.
             let wide = name == "wcsxfrm";
             let text = units_at(memory, arg(1), wide);
-            if p(0) != 0 && (text.len() as u64) < arg(2) {
-                write_units(memory, p(0), &text, wide, true);
+            if arg(0) != 0 && (text.len() as u64) < arg(2) {
+                write_units(memory, arg(0), &text, wide, true);
             }
             ok(text.len() as u64)
         }
@@ -456,9 +458,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let source = cstr(memory, arg(1));
             let units = match ctype.widen(&source) {
                 Ok(units) => units,
-                Err(before) if p(0) != 0 && before.len() as u64 >= arg(2) => before,
+                Err(before) if arg(0) != 0 && before.len() as u64 >= arg(2) => before,
                 Err(before) => {
-                    if p(0) != 0 {
+                    if arg(0) != 0 {
                         // (In a code page, what MultiByteToWideChar makes
                         // of the byte that is no character too, and then
                         // the first unit is a terminator all the same,
@@ -468,22 +470,22 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                         let mut written = before;
                         if matches!(ctype, locale::Ctype::CodePage(_)) {
                             written.extend(ctype.widen_failure(&source));
-                            write_units(memory, p(0), &written, true, written.is_empty());
-                            let _ = memory.write_bytes(p(0), &[0, 0]);
+                            write_units(memory, arg(0), &written, true, written.is_empty());
+                            let _ = memory.write_bytes_at(arg(0), &[0, 0]);
                         } else {
                             // (With nothing before it, a terminator.)
-                            write_units(memory, p(0), &written, true, written.is_empty());
+                            write_units(memory, arg(0), &written, true, written.is_empty());
                         }
                     }
                     set_errno(ctx, memory, EILSEQ);
                     return Some(ApiOutcome::wide(u64::MAX, count));
                 }
             };
-            if p(0) == 0 {
+            if arg(0) == 0 {
                 return ok(units.len() as u64);
             }
             let n = units.len().min(arg(2) as usize);
-            write_units(memory, p(0), &units[..n], true, n < arg(2) as usize);
+            write_units(memory, arg(0), &units[..n], true, n < arg(2) as usize);
             ok(n as u64)
         }
         "mbstowcs_s" => {
@@ -492,7 +494,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // (#785) or the one given (#796): a byte sequence that is no
             // character before `most` units is EILSEQ, the destination
             // emptied.
-            let (out, destination, capacity, limit) = (p(0), p(1), arg(2), arg(4));
+            let (out, destination, capacity, limit) = (arg(0), arg(1), arg(2), arg(4));
             let counted = !truncating(limit) && destination != 0;
             let source = cstr(memory, arg(3));
             let mut text: Vec<u16> = match ctype.widen(&source) {
@@ -510,7 +512,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                         write_units(memory, destination, &[], true, true);
                     }
                     if out != 0 {
-                        let _ = memory.write_ptr(out, 0);
+                        let _ = memory.write_ptr_at(out, 0);
                     }
                     set_errno(ctx, memory, EILSEQ);
                     return ok(u64::from(EILSEQ));
@@ -519,7 +521,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if destination == 0 {
                 // (The whole of it, whatever `most` is.)
                 if out != 0 {
-                    let _ = memory.write_ptr(out, text.len() as u64 + 1);
+                    let _ = memory.write_ptr_at(out, text.len() as u64 + 1);
                 }
                 return ok(0);
             }
@@ -533,7 +535,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                         write_units(memory, destination, &[], true, true);
                     }
                     if out != 0 {
-                        let _ = memory.write_ptr(out, 0);
+                        let _ = memory.write_ptr_at(out, 0);
                     }
                     return ok(ERANGE as u64);
                 }
@@ -542,7 +544,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
             write_units(memory, destination, &text, true, true);
             if out != 0 {
-                let _ = memory.write_ptr(out, text.len() as u64 + 1);
+                let _ = memory.write_ptr_at(out, text.len() as u64 + 1);
             }
             ok(result as u64)
         }
@@ -553,7 +555,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // a character the locale cannot say is EILSEQ, the
             // destination emptied (its first byte: what `narrowed` wrote
             // stays behind it).
-            let (out, destination, capacity, limit) = (p(0), p(1), arg(2), arg(4));
+            let (out, destination, capacity, limit) = (arg(0), arg(1), arg(2), arg(4));
             let units = wstr(memory, arg(3));
             let counted = !truncating(limit) && destination != 0;
             let made = ctype.narrowed(&units, if counted { limit as usize } else { usize::MAX });
@@ -564,11 +566,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                         bytes.push(0);
                     }
                     bytes.truncate(capacity as usize);
-                    let _ = memory.write_bytes(destination, &bytes);
-                    let _ = memory.write_bytes(destination, &[0]);
+                    let _ = memory.write_bytes_at(destination, &bytes);
+                    let _ = memory.write_bytes_at(destination, &[0]);
                 }
                 if out != 0 {
-                    let _ = memory.write_ptr(out, 0);
+                    let _ = memory.write_ptr_at(out, 0);
                 }
                 set_errno(ctx, memory, EILSEQ);
                 return ok(u64::from(EILSEQ));
@@ -576,7 +578,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let mut text = made.bytes;
             if destination == 0 {
                 if out != 0 {
-                    let _ = memory.write_ptr(out, text.len() as u64 + 1);
+                    let _ = memory.write_ptr_at(out, text.len() as u64 + 1);
                 }
                 return ok(0);
             }
@@ -584,10 +586,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if text.len() as u64 >= capacity {
                 if counted || capacity == 0 {
                     if capacity > 0 {
-                        let _ = memory.write_bytes(destination, &[0]);
+                        let _ = memory.write_bytes_at(destination, &[0]);
                     }
                     if out != 0 {
-                        let _ = memory.write_ptr(out, 0);
+                        let _ = memory.write_ptr_at(out, 0);
                     }
                     return ok(ERANGE as u64);
                 }
@@ -595,9 +597,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 result = STRUNCATE;
             }
             text.push(0);
-            let _ = memory.write_bytes(destination, &text);
+            let _ = memory.write_bytes_at(destination, &text);
             if out != 0 {
-                let _ = memory.write_ptr(out, text.len() as u64);
+                let _ = memory.write_ptr_at(out, text.len() as u64);
             }
             ok(result as u64)
         }

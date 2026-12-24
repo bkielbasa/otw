@@ -142,21 +142,22 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             } as u64)
         }
         "_initterm" | "_initterm_e" => {
-            let (mut at, end) = (p(0), p(1));
+            // (The table whole: an image's above 4 GiB, #2028.)
+            let (mut at, end) = (arg(0), arg(1));
             while at < end {
-                let function = memory.read_ptr(at).unwrap_or(0);
+                let function = memory.read_ptr_at(at).unwrap_or(0);
                 if function != 0 {
                     let result = guest(memory, function, &[]) as u32;
                     if name == "_initterm_e" && result != 0 {
                         return ok(result as u64);
                     }
                 }
-                at += size;
+                at += u64::from(size);
             }
             ok(0)
         }
         "_initialize_onexit_table" => {
-            let _ = memory.write_bytes(p(0), &vec![0u8; size as usize * 3]);
+            let _ = memory.write_bytes_at(arg(0), &vec![0u8; size as usize * 3]);
             ok(0)
         }
         "_register_onexit_function" => {
@@ -374,7 +375,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "memchr" => {
             let length = arg(2).min(1 << 30) as usize;
-            let bytes = memory.read_bytes(p(0), length).unwrap_or_default();
+            let bytes = memory.read_bytes_at(arg(0), length).unwrap_or_default();
             ok(bytes.iter().position(|&b| b == arg(1) as u8).map_or(0, |i| arg(0) + i as u64))
         }
         // The terminator counts as part of the string: looking for 0 finds it.
@@ -400,7 +401,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "strcpy" | "wcscpy" => {
             let wide = name == "wcscpy";
             let text = units_at(memory, arg(1), wide);
-            write_units(memory, p(0), &text, wide, true);
+            write_units(memory, arg(0), &text, wide, true);
             ok(arg(0))
         }
         "strncpy" | "wcsncpy" => {
@@ -408,7 +409,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // The text, then zeros up to the count, written in place: a
             // count the program got wrong makes no buffer that big (#348).
             let text = counted_units(memory, arg(1), arg(2), wide);
-            write_units(memory, p(0), &text, wide, false);
+            write_units(memory, arg(0), &text, wide, false);
             let unit = if wide { 2 } else { 1 };
             let rest = arg(2).saturating_sub(text.len() as u64).saturating_mul(unit);
             let _ = memory.fill_bytes_at(arg(0).wrapping_add(text.len() as u64 * unit), 0, rest.min(usize::MAX as u64) as usize);
@@ -420,31 +421,31 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let wide = name == "wcscat";
             let mut text = units_at(memory, arg(0), wide);
             text.extend(units_at(memory, arg(1), wide));
-            write_units(memory, p(0), &text, wide, true);
+            write_units(memory, arg(0), &text, wide, true);
             ok(arg(0))
         }
         "strncat" | "wcsncat" => {
             let wide = name == "wcsncat";
             let mut text = units_at(memory, arg(0), wide);
             text.extend(counted_units(memory, arg(1), arg(2), wide));
-            write_units(memory, p(0), &text, wide, true);
+            write_units(memory, arg(0), &text, wide, true);
             ok(arg(0))
         }
         "strcpy_s" | "wcscpy_s" => {
             let wide = name == "wcscpy_s";
             let text = units_at(memory, arg(2), wide);
-            ok(secure_copy(memory, p(0), arg(1), &text, wide, false) as u64)
+            ok(secure_copy(memory, arg(0), arg(1), &text, wide, false) as u64)
         }
         "strncpy_s" | "wcsncpy_s" => {
             let wide = name == "wcsncpy_s";
             let text = counted_units(memory, arg(2), arg(3), wide);
-            ok(secure_copy(memory, p(0), arg(1), &text, wide, truncating(arg(3))) as u64)
+            ok(secure_copy(memory, arg(0), arg(1), &text, wide, truncating(arg(3))) as u64)
         }
         "strcat_s" | "wcscat_s" => {
             let wide = name == "wcscat_s";
             let mut text = units_at(memory, arg(0), wide);
             text.extend(units_at(memory, arg(2), wide));
-            ok(secure_copy(memory, p(0), arg(1), &text, wide, false) as u64)
+            ok(secure_copy(memory, arg(0), arg(1), &text, wide, false) as u64)
         }
         "memcpy_s" | "wmemcpy_s" => {
             let unit = if name == "wmemcpy_s" { 2 } else { 1 };
@@ -452,15 +453,15 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             if length == 0 {
                 return ok(0);
             }
-            if p(0) == 0 {
+            if arg(0) == 0 {
                 return ok(EINVAL as u64);
             }
-            if length > capacity || p(2) == 0 {
-                let _ = memory.fill_bytes(p(0), 0, capacity.min(usize::MAX as u64) as usize);
-                return ok(if p(2) == 0 { EINVAL } else { ERANGE } as u64);
+            if length > capacity || arg(2) == 0 {
+                let _ = memory.fill_bytes_at(arg(0), 0, capacity.min(usize::MAX as u64) as usize);
+                return ok(if arg(2) == 0 { EINVAL } else { ERANGE } as u64);
             }
-            let bytes = memory.read_bytes(p(2), length as usize).unwrap_or_default();
-            let _ = memory.write_bytes(p(0), &bytes);
+            let bytes = memory.read_bytes_at(arg(2), length as usize).unwrap_or_default();
+            let _ = memory.write_bytes_at(arg(0), &bytes);
             ok(0)
         }
         "strcspn" | "strspn" | "strpbrk" | "wcspbrk" | "wcscspn" | "wcsspn" => {
@@ -477,25 +478,27 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "wcstok_s" => {
             // wcstok_s(string, delimiters, &context)
-            let start = if arg(0) != 0 { arg(0) } else { memory.read_ptr(p(2)).unwrap_or(0) };
+            // (The string and the context whole, #2028: the token's end
+            // was written at its low half.)
+            let start = if arg(0) != 0 { arg(0) } else { memory.read_ptr_at(arg(2)).unwrap_or(0) };
             if start == 0 {
                 return ok(0);
             }
             let set = wstr(memory, arg(1));
             let text = wstr(memory, start);
             let Some(first) = text.iter().position(|u| !set.contains(u)) else {
-                let _ = memory.write_ptr(p(2), start + text.len() as u64 * 2);
+                let _ = memory.write_ptr_at(arg(2), start + text.len() as u64 * 2);
                 return ok(0);
             };
             let end = text[first..].iter().position(|u| set.contains(u)).map(|e| e + first);
             let token = start + first as u64 * 2;
             match end {
                 Some(e) => {
-                    let _ = memory.write_bytes((start + e as u64 * 2) as u32, &[0, 0]);
-                    let _ = memory.write_ptr(p(2), start + (e as u64 + 1) * 2);
+                    let _ = memory.write_bytes_at(start + e as u64 * 2, &[0, 0]);
+                    let _ = memory.write_ptr_at(arg(2), start + (e as u64 + 1) * 2);
                 }
                 None => {
-                    let _ = memory.write_ptr(p(2), start + text.len() as u64 * 2);
+                    let _ = memory.write_ptr_at(arg(2), start + text.len() as u64 * 2);
                 }
             }
             ok(token)
@@ -505,49 +508,49 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 .into_iter()
                 .map(|u| if name == "_wcslwr" { lower_unit(u) } else { upper_unit(u) })
                 .collect();
-            put_w(memory, p(0), &text);
+            put_w(memory, arg(0), &text);
             ok(if name == "_wcslwr" { arg(0) } else { 0 })
         }
-        "strerror" => ok(static_cstr(ctx, memory, error_text(p(0)).as_bytes()) as u64),
+        "strerror" => ok(static_cstr(ctx, memory, error_text(p(0)).as_bytes()) as u64), // guard: values (an error number)
         "_wcserror_s" => {
             // (buffer, size, errnum)
             let text: Vec<u16> = ascii(error_text(p(2)));
-            ok(secure_copy(memory, p(0), arg(1), &text, true, true).min(1) as u64 * 0)
+            ok(secure_copy(memory, arg(0), arg(1), &text, true, true).min(1) as u64 * 0)
         }
         "strncat_s" | "wcsncat_s" => {
             // (dest, size, source, count): count may be _TRUNCATE.
             let wide = name == "wcsncat_s";
             let mut text = units_at(memory, arg(0), wide);
             text.extend(counted_units(memory, arg(2), arg(3), wide));
-            ok(secure_copy(memory, p(0), arg(1), &text, wide, truncating(arg(3))) as u64)
+            ok(secure_copy(memory, arg(0), arg(1), &text, wide, truncating(arg(3))) as u64)
         }
         "strtok_s" => {
             // strtok_s(string, delimiters, &context)
-            let start = if arg(0) != 0 { arg(0) } else { memory.read_ptr(p(2)).unwrap_or(0) };
+            let start = if arg(0) != 0 { arg(0) } else { memory.read_ptr_at(arg(2)).unwrap_or(0) };
             if start == 0 {
                 return ok(0);
             }
             let set = cstr(memory, arg(1));
             let text = cstr(memory, start);
             let Some(first) = text.iter().position(|u| !set.contains(u)) else {
-                let _ = memory.write_ptr(p(2), start + text.len() as u64);
+                let _ = memory.write_ptr_at(arg(2), start + text.len() as u64);
                 return ok(0);
             };
             let end = text[first..].iter().position(|u| set.contains(u)).map(|e| e + first);
             match end {
                 Some(e) => {
-                    let _ = memory.write_bytes((start + e as u64) as u32, &[0]);
-                    let _ = memory.write_ptr(p(2), start + e as u64 + 1);
+                    let _ = memory.write_bytes_at(start + e as u64, &[0]);
+                    let _ = memory.write_ptr_at(arg(2), start + e as u64 + 1);
                 }
                 None => {
-                    let _ = memory.write_ptr(p(2), start + text.len() as u64);
+                    let _ = memory.write_ptr_at(arg(2), start + text.len() as u64);
                 }
             }
             ok(start + first as u64)
         }
         "strerror_s" => {
             let text: Vec<u16> = ascii(error_text(p(2)));
-            ok(secure_copy(memory, p(0), arg(1), &text, false, true).min(1) as u64 * 0)
+            ok(secure_copy(memory, arg(0), arg(1), &text, false, true).min(1) as u64 * 0)
         }
         "_mbsinc" => ok(arg(0) + 1),
         "_mbsdec" => ok(if arg(1) > arg(0) { arg(1) - 1 } else { 0 }),
@@ -557,14 +560,14 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // #796). A character it cannot say among those it gets to:
             // -1 and EILSEQ, with what `narrowed` wrote until then.
             let ctype = if name == "wcstombs" { crt_ctype(ctx) } else { ctype_of(ctx, arg(3)) };
-            let most = if p(0) == 0 { usize::MAX } else { arg(2) as usize };
+            let most = if arg(0) == 0 { usize::MAX } else { arg(2) as usize };
             let made = ctype.narrowed(&wstr(memory, arg(1)), most);
-            if p(0) != 0 {
+            if arg(0) != 0 {
                 let mut bytes = made.bytes.clone();
                 if made.terminated {
                     bytes.push(0);
                 }
-                let _ = memory.write_bytes(p(0), &bytes);
+                let _ = memory.write_bytes_at(arg(0), &bytes);
             }
             if made.failed {
                 set_errno(ctx, memory, EILSEQ);
@@ -575,18 +578,18 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "mbsrtowcs" => {
             // mbsrtowcs(dest, &source, count, state)
             // In the C locale (#785); what is no character: -1, EILSEQ.
-            let source = memory.read_ptr(p(1)).unwrap_or(0);
+            let source = memory.read_ptr_at(arg(1)).unwrap_or(0);
             let Ok(text) = crt_ctype(ctx).widen(&cstr(memory, source)) else {
                 set_errno(ctx, memory, EILSEQ);
                 return signed(-1);
             };
-            if p(0) == 0 {
+            if arg(0) == 0 {
                 return ok(text.len() as u64);
             }
             let n = text.len().min(arg(2) as usize);
             let complete = n == text.len() && n < arg(2) as usize;
-            write_units(memory, p(0), &text[..n], true, complete);
-            let _ = memory.write_ptr(p(1), if complete { 0 } else { source + n as u64 });
+            write_units(memory, arg(0), &text[..n], true, complete);
+            let _ = memory.write_ptr_at(arg(1), if complete { 0 } else { source + n as u64 });
             ok(n as u64)
         }
         // ── Characters ──
@@ -685,7 +688,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 set_errno(ctx, memory, ERANGE);
             }
             if name != "atof" && arg(1) != 0 {
-                let _ = memory.write_ptr(p(1), arg(0) + used as u64 * if wide { 2 } else { 1 });
+                let _ = memory.write_ptr_at(arg(1), arg(0) + used as u64 * if wide { 2 } else { 1 });
             }
             if name.trim_end_matches("_l").ends_with('f') && name != "atof" {
                 memory.set_xmm0((value as f32).to_bits() as u64);
@@ -724,8 +727,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // A 16-byte structure: returned through the hidden first argument.
             let (n, d) = (arg(1) as i64, arg(2) as i64);
             if d != 0 {
-                let _ = memory.write_u64(p(0), (n / d) as u64);
-                let _ = memory.write_u64(p(0) + 8, (n % d) as u64);
+                let _ = memory.write_u64_at(arg(0), (n / d) as u64);
+                let _ = memory.write_u64_at(arg(0) + 8, (n % d) as u64);
             }
             ok(arg(0))
         }
@@ -745,7 +748,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 s.seed
             });
             value.copy_from_slice(&mixed.to_le_bytes());
-            let _ = memory.write_bytes(p(0), &value);
+            let _ = memory.write_bytes_at(arg(0), &value);
             ok(0)
         }
         "qsort" => {
@@ -832,17 +835,17 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         "_dtest" | "_ldtest" => {
-            let v = f64::from_bits(memory.read_u64(p(0)).unwrap_or(0));
+            let v = f64::from_bits(memory.read_u64_at(arg(0)).unwrap_or(0));
             signed(classify(v) as i64)
         }
         "_fdtest" => {
-            let v = f32::from_bits(memory.read_u32(p(0)).unwrap_or(0));
+            let v = f32::from_bits(memory.read_u32_at(arg(0)).unwrap_or(0));
             signed(classify(v as f64) as i64)
         }
         "_control87" => ok(0x0009_001F),
         "_controlfp_s" => {
-            if p(0) != 0 {
-                let _ = memory.write_u32(p(0), 0x0009_001F);
+            if arg(0) != 0 {
+                let _ = memory.write_u32_at(arg(0), 0x0009_001F);
             }
             ok(0)
         }
@@ -951,9 +954,9 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let key = String::from_utf8_lossy(&path_arg(ctx, memory, arg(3), wide)).into_owned();
             let value = crate::win32::env::get_for_crt(ctx, &key);
             let (required, result) = getenv_s_result(value.as_deref(), arg(2) as usize, wide);
-            let _ = memory.write_ptr(p(0), required as u64);
-            if p(1) != 0 && arg(2) > 0 {
-                let _ = memory.write_bytes(p(1), &result);
+            let _ = memory.write_ptr_at(arg(0), required as u64);
+            if arg(1) != 0 && arg(2) > 0 {
+                let _ = memory.write_bytes_at(arg(1), &result);
             }
             ok(if result.is_empty() && required > arg(2) as usize { 34 } else { 0 })
         }
@@ -976,8 +979,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // ── Time ──
         "_time64" => {
             let (secs, _) = now();
-            if p(0) != 0 {
-                let _ = memory.write_u64(p(0), secs as u64);
+            if arg(0) != 0 {
+                let _ = memory.write_u64_at(arg(0), secs as u64);
             }
             ok(secs as u64)
         }
@@ -990,34 +993,34 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let mut bytes = secs.to_le_bytes().to_vec();
             bytes.extend_from_slice(&(millis as u16).to_le_bytes());
             bytes.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
-            let _ = memory.write_bytes(p(0), &bytes);
+            let _ = memory.write_bytes_at(arg(0), &bytes);
             ok(0)
         }
         "_gmtime64" | "_localtime64" => {
-            let secs = memory.read_u64(p(0)).unwrap_or(0) as i64;
+            let secs = memory.read_u64_at(arg(0)).unwrap_or(0) as i64;
             let block = static_block(ctx, memory, "tm", 36);
             write_tm(memory, block, &if name == "_gmtime64" { broken_down(secs) } else { local_broken_down(secs) });
             ok(block as u64)
         }
         "_gmtime64_s" | "_localtime64_s" => {
-            let secs = memory.read_u64(p(1)).unwrap_or(0) as i64;
-            write_tm(memory, p(0), &if name == "_gmtime64_s" { broken_down(secs) } else { local_broken_down(secs) });
+            let secs = memory.read_u64_at(arg(1)).unwrap_or(0) as i64;
+            write_tm(memory, arg(0), &if name == "_gmtime64_s" { broken_down(secs) } else { local_broken_down(secs) });
             ok(0)
         }
         // A local time, as localtime gives them.
         "_mktime64" => {
-            let tm = read_tm(memory, p(0));
+            let tm = read_tm(memory, arg(0));
             let secs = crate::win32::clock::api::crt_utc(time_of(&tm), tm[8]);
             // (Out of range: -1, and the structure as it was.)
             if secs >= 0 {
-                write_tm(memory, p(0), &local_broken_down(secs));
+                write_tm(memory, arg(0), &local_broken_down(secs));
             }
             ok(secs as u64)
         }
         "_mkgmtime64" => {
-            let tm = read_tm(memory, p(0));
+            let tm = read_tm(memory, arg(0));
             let secs = time_of(&tm);
-            write_tm(memory, p(0), &broken_down(secs));
+            write_tm(memory, arg(0), &broken_down(secs));
             ok(secs as u64)
         }
         "_difftime64" => {
@@ -1026,7 +1029,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         "asctime" => {
-            let text = asctime_text(&read_tm(memory, p(0)));
+            let text = asctime_text(&read_tm(memory, arg(0)));
             let block = static_block(ctx, memory, "asctime", 32);
             put_c(memory, block, text.as_bytes());
             ok(block as u64)
@@ -1035,7 +1038,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // buffer. LibreOffice 26.8 calls it as it starts; stubbed, it got
         // a null pointer (#482).
         "_ctime64" => {
-            let Some(secs) = memory.read_u64(p(0)).map(|t| t as i64).filter(|t| *t >= 0) else {
+            let Some(secs) = memory.read_u64_at(arg(0)).map(|t| t as i64).filter(|t| *t >= 0) else {
                 return ok(0);
             };
             let text = asctime_text(&local_broken_down(secs));
@@ -1048,10 +1051,10 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "strftime" | "_Strftime" | "wcsftime" | "_Wcsftime" => {
             let wide = name.contains("cs");
             let fmt = units_at(memory, arg(2), wide);
-            let tm = read_tm(memory, p(3));
+            let tm = read_tm(memory, arg(3));
             let text = output_for(&strftime(&fmt, &tm), wide);
             if (text.len() as u64) < arg(1) {
-                write_units(memory, p(0), &text, wide, true);
+                write_units(memory, arg(0), &text, wide, true);
                 ok(text.len() as u64)
             } else {
                 ok(0)
@@ -1063,14 +1066,14 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         // (&value): 0 when given somewhere to put it.
         "_get_timezone" | "_get_daylight" | "_get_dstbias" => {
-            if p(0) == 0 {
+            if arg(0) == 0 {
                 return ok(22); // EINVAL
             }
             set_zone_variables(ctx, memory);
             let key = format!("__{}", &name[5..]);
             let va = static_block(ctx, memory, &key, 8);
             let value = memory.read_u32(va).unwrap_or(0);
-            let _ = memory.write_u32(p(0), value);
+            let _ = memory.write_u32_at(arg(0), value);
             ok(0)
         }
         // ── Threads and processes ──
@@ -1168,8 +1171,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             };
             match read {
                 Some((text, raw)) => {
-                    let _ = memory.write_bytes(p(1), &raw[..raw.len().min(length)]);
-                    let _ = memory.write_bytes(p(1), &text);
+                    let _ = memory.write_bytes_at(arg(1), &raw[..raw.len().min(length)]);
+                    let _ = memory.write_bytes_at(arg(1), &text);
                     ok(text.len() as u64)
                 }
                 None => {
@@ -1181,7 +1184,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
         }
         "_write" => {
-            let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
+            let bytes = memory.read_bytes_at(arg(1), p(2) as usize).unwrap_or_default();
             match fd_write(ctx, memory, p(0) as i32, &bytes) {
                 Some(n) => ok(n as u64),
                 None => {
@@ -1291,7 +1294,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // (path, mode): without _S_IWRITE (0x80) the file is read-only
         // (#773).
         "_wchmod" => {
-            let path = crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, p(0)));
+            let path = crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr_at(memory, arg(0)));
             let attributes = crate::win32::crt::resolve_existing(ctx, &path, crate::win32::security::FileOp::Write)
                 .and_then(|host| crate::win32::fileattr::of_path(&host).map(|a| (host, a)).ok_or(2));
             match attributes.and_then(|(host, a)| {
@@ -1531,7 +1534,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             if length == 0 {
                 return ok(0);
             }
-            let bytes = memory.read_bytes(p(0), length).unwrap_or_default();
+            let bytes = memory.read_bytes_at(arg(0), length).unwrap_or_default();
             lost_errno(ctx, memory, arg(3));
             match stream_write(ctx, memory, arg(3), &bytes) {
                 Some(_) => ok(arg(2)),
@@ -1544,7 +1547,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 return ok(0);
             }
             let bytes = stream_read(ctx, memory, arg(3), (unit * items) as usize);
-            let _ = memory.write_bytes(p(0), &bytes);
+            let _ = memory.write_bytes_at(arg(0), &bytes);
             ok(bytes.len() as u64 / unit)
         }
         "fgetwc" => {
@@ -1708,13 +1711,13 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         },
         "fgetpos" => match stream_tell(ctx, arg(0)) {
             Some(position) => {
-                let _ = memory.write_u64(p(1), position);
+                let _ = memory.write_u64_at(arg(1), position);
                 ok(0)
             }
             None => signed(-1),
         },
         "fsetpos" => {
-            let position = memory.read_u64(p(1)).unwrap_or(0);
+            let position = memory.read_u64_at(arg(1)).unwrap_or(0);
             match stream_seek(ctx, memory, arg(0), position as i64, 0) {
                 Some(_) => ok(0),
                 None => signed(-1),
@@ -1916,27 +1919,29 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // ── C++ support the runtime exports ──
         "__std_exception_copy" => {
             // (from, to): { const char* what; bool owned }
-            let what = memory.read_ptr(p(0)).unwrap_or(0);
-            let owned = memory.read_bytes(p(0) + size, 1).and_then(|b| b.first().copied()).unwrap_or(0);
+            // (Both whole: a 64-bit program's exceptions may be above
+            // 4 GiB, #2028.)
+            let what = memory.read_ptr_at(arg(0)).unwrap_or(0);
+            let owned = memory.read_bytes_at(arg(0) + u64::from(size), 1).and_then(|b| b.first().copied()).unwrap_or(0);
             if owned != 0 && what != 0 {
                 let text = cstr(memory, what);
                 let copy = alloc(ctx, text.len() as u64 + 1);
                 put_c(memory, copy, &text);
-                let _ = memory.write_ptr(p(1), copy as u64);
-                let _ = memory.write_bytes(p(1) + size, &[1]);
+                let _ = memory.write_ptr_at(arg(1), copy as u64);
+                let _ = memory.write_bytes_at(arg(1) + u64::from(size), &[1]);
             } else {
-                let _ = memory.write_ptr(p(1), what);
-                let _ = memory.write_bytes(p(1) + size, &[0]);
+                let _ = memory.write_ptr_at(arg(1), what);
+                let _ = memory.write_bytes_at(arg(1) + u64::from(size), &[0]);
             }
             ok(0)
         }
         "__std_exception_destroy" => {
-            let owned = memory.read_bytes(p(0) + size, 1).and_then(|b| b.first().copied()).unwrap_or(0);
+            let owned = memory.read_bytes_at(arg(0) + u64::from(size), 1).and_then(|b| b.first().copied()).unwrap_or(0);
             if owned != 0 {
-                release(ctx, memory.read_ptr(p(0)).unwrap_or(0) as u32);
+                release(ctx, memory.read_ptr_at(arg(0)).unwrap_or(0) as u32);
             }
-            let _ = memory.write_ptr(p(0), 0);
-            let _ = memory.write_bytes(p(0) + size, &[0]);
+            let _ = memory.write_ptr_at(arg(0), 0);
+            let _ = memory.write_bytes_at(arg(0) + u64::from(size), &[0]);
             ok(0)
         }
         _ => io::call(ctx, memory, name, a)

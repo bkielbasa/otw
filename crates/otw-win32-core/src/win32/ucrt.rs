@@ -18,7 +18,7 @@ use std::io::Write;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{crt, security::FileOp, unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{crt, security::FileOp, unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 mod io;
@@ -55,6 +55,8 @@ mod strings;
 mod tests;
 #[cfg(test)]
 mod wcstod_tests;
+#[cfg(test)]
+mod high_tests;
 mod time;
 
 pub use args::*;
@@ -513,14 +515,15 @@ fn wstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u16> {
     units_until_nul(memory, va, 2).chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 
-fn put_c(memory: &mut dyn GuestMemory, va: u32, text: &[u8]) {
+/// (`va` whole: a 64-bit program's buffer may be above 4 GiB, #2028.)
+fn put_c(memory: &mut dyn GuestMemory, va: impl Into<u64>, text: &[u8]) {
     let mut bytes = text.to_vec();
     bytes.push(0);
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va.into(), &bytes);
 }
 
-fn put_w(memory: &mut dyn GuestMemory, va: u32, text: &[u16]) {
-    unicode::write_wide(memory, va, text, true);
+fn put_w(memory: &mut dyn GuestMemory, va: impl Into<u64>, text: &[u16]) {
+    unicode::write_wide_at(memory, va.into(), text, true);
 }
 
 fn units_bytes(units: &[u16]) -> Vec<u8> {

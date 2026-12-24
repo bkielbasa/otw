@@ -591,19 +591,21 @@ pub(super) fn output_for(out: &[u16], wide: bool) -> Vec<u16> {
     if wide { out.to_vec() } else { unicode::wide_to_ansi(out).into_iter().map(u16::from).collect() }
 }
 
-pub(super) fn write_units(memory: &mut dyn GuestMemory, va: u32, units: &[u16], wide: bool, terminate: bool) {
+/// `va` whole: a 64-bit program's buffer may be above 4 GiB (#2028).
+pub(super) fn write_units(memory: &mut dyn GuestMemory, va: impl Into<u64>, units: &[u16], wide: bool, terminate: bool) {
+    let va = va.into();
     if wide {
         let mut bytes = units_bytes(units);
         if terminate {
             bytes.extend_from_slice(&[0, 0]);
         }
-        let _ = memory.write_bytes(va, &bytes);
+        let _ = memory.write_bytes_at(va, &bytes);
     } else {
         let mut bytes: Vec<u8> = units.iter().map(|&u| u as u8).collect();
         if terminate {
             bytes.push(0);
         }
-        let _ = memory.write_bytes(va, &bytes);
+        let _ = memory.write_bytes_at(va, &bytes);
     }
 }
 

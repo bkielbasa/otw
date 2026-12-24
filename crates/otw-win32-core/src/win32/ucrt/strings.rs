@@ -9,8 +9,10 @@ use crate::platform::prelude::*;
 use super::*;
 
 /// Copy at most `capacity` units of `text` plus a terminator; the secure
-/// copy rules (`*_s`): 0, or ERANGE with an emptied destination.
-pub(super) fn secure_copy(memory: &mut dyn GuestMemory, dest: u32, capacity: u64, text: &[u16], wide: bool, truncate: bool) -> u32 {
+/// copy rules (`*_s`): 0, or ERANGE with an emptied destination. `dest`
+/// whole (a 64-bit program's above 4 GiB, #2028).
+pub(super) fn secure_copy(memory: &mut dyn GuestMemory, dest: impl Into<u64>, capacity: u64, text: &[u16], wide: bool, truncate: bool) -> u32 {
+    let dest = dest.into();
     if dest == 0 || capacity == 0 {
         return EINVAL;
     }

@@ -22,7 +22,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{seh64, ucrt, unicode, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{seh64, ucrt, unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// Slots read after the fixed arguments of a variadic function.
 const VARIADIC_SLOTS: usize = 20;
@@ -253,8 +253,9 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
         "_get_fmode" => {
             let at = ucrt::call(ctx, memory, "__p__fmode", &[])?.wide.unwrap_or(0) as u32;
             let value = memory.read_u32(at).unwrap_or(0);
-            if p(0) != 0 {
-                let _ = memory.write_u32(p(0), value);
+            // (Its out whole: a 64-bit program's may be above 4 GiB, #2028.)
+            if arg(0) != 0 {
+                let _ = memory.write_u32_at(arg(0), value);
             }
             ok(0)
         }
@@ -309,16 +310,17 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             ok(arg(0))
         }
         "wcscat" | "wcsncat" => {
-            let mut tail = unicode::read_wstr(memory, p(1));
+            // (The strings whole, #2028.)
+            let mut tail = unicode::read_wstr_at(memory, arg(1));
             if name == "wcsncat" {
                 tail.truncate(arg(2) as usize);
             }
-            let length = unicode::read_wstr(memory, p(0)).len() as u32;
-            unicode::write_wide(memory, p(0) + 2 * length, &tail, true);
+            let length = unicode::read_wstr_at(memory, arg(0)).len() as u64;
+            unicode::write_wide_at(memory, arg(0) + 2 * length, &tail, true);
             ok(arg(0))
         }
         "wcsspn" | "wcscspn" => {
-            let (text, set) = (unicode::read_wstr(memory, p(0)), unicode::read_wstr(memory, p(1)));
+            let (text, set) = (unicode::read_wstr_at(memory, arg(0)), unicode::read_wstr_at(memory, arg(1)));
             ok(span(&text, &set, name == "wcsspn") as u64)
         }
         "iswctype" => ok(u64::from(wide_class(p(0) as u16, p(1) as u16))),

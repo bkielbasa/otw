@@ -290,8 +290,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 return ok(EINVAL as u64);
             }
             let previous = state(ctx, |s| std::mem::replace(&mut s.umask, p(0)));
-            if p(1) != 0 {
-                let _ = memory.write_u32(p(1), previous);
+            if arg(1) != 0 {
+                let _ = memory.write_u32_at(arg(1), previous);
             }
             ok(0)
         }
@@ -302,8 +302,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 0 => textmode::O_TEXT,
                 value => value,
             };
-            if p(0) != 0 {
-                let _ = memory.write_u32(p(0), value);
+            if arg(0) != 0 {
+                let _ = memory.write_u32_at(arg(0), value);
             }
             ok(0)
         }

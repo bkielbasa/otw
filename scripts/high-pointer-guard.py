@@ -239,6 +239,19 @@ GUARDED = {
     "PathQuoteSpacesW", "PathUnquoteSpacesW", "PathAppendW", "PathCombineW",
     "SHGetSpecialFolderLocation", "SHGetPathFromIDListW", "SHGetSpecialFolderPathW",
     "SHGetFolderPathW", "ShellExecuteW", "CoCreateGuid",
+    # The UCRT (64-bit): strings and conversions, stdio, time (#2028).
+    "_initterm", "_initterm_e", "_initialize_onexit_table", "memchr", "strcpy", "wcscpy",
+    "strncpy", "wcsncpy", "strcat", "wcscat", "strncat", "wcsncat", "strcpy_s", "wcscpy_s",
+    "strncpy_s", "wcsncpy_s", "strcat_s", "wcscat_s", "strncat_s", "wcsncat_s", "memcpy_s",
+    "wmemcpy_s", "wcstok_s", "strtok_s", "_wcslwr", "_wcsupr_s", "_wcserror_s", "strerror_s",
+    "wcstombs", "_wcstombs_l", "mbsrtowcs", "mbtowc", "wctomb", "wctomb_s", "wcsxfrm", "strxfrm",
+    "mbstowcs", "mbstowcs_s", "wcstombs_s", "strtod", "wcstod", "lldiv", "imaxdiv", "rand_s",
+    "_dtest", "_ldtest", "_fdtest", "_controlfp_s", "getenv_s", "_wgetenv_s", "_time64",
+    "_ftime64", "_gmtime64", "_localtime64", "_gmtime64_s", "_localtime64_s", "_mktime64",
+    "_mkgmtime64", "asctime", "_ctime64", "strftime", "wcsftime", "_get_timezone",
+    "_get_daylight", "_get_dstbias", "_get_errno", "_get_doserrno", "_read", "_write", "_wchmod",
+    "fwrite", "fread", "fgetpos", "fsetpos", "_umask_s", "_get_fmode", "_cwait",
+    "__std_exception_copy", "__std_exception_destroy",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
@@ -696,9 +709,14 @@ def sources(root):
 
 
 def check_tree(root, survey=False):
+    """The guarded functions' cut pointers. A file only a 32-bit program
+    reaches (X86_FILES: its own C runtimes) is not checked: there a u32
+    is the whole pointer, and a guarded name (strcpy, fread) may be one
+    of its arms too (#2028)."""
     problems = []
     for path, text in sources(root):
-        problems += check_text(path, text, survey)
+        if survey or path not in X86_FILES:
+            problems += check_text(path, text, survey)
     return problems
 
 
@@ -937,6 +955,13 @@ fn x64_function(ctx: &ApiContext, name: &str) -> Option<u64> {
         assert names == {"Compared", "NtOne", "NtTwo", "NtThree", "RtlOne"}, names
         assert seen == {WIN32 + "nt.rs", WIN32 + "nt/rtl.rs", WIN32 + "other.rs"}, seen
         assert own_x64_names(root) == {"OwnOne"}, own_x64_names(root)
+        # The check leaves a guarded name's arm alone in a file only a
+        # 32-bit program reaches, not in another.
+        cut = '"strcpy" => { let _ = memory.write_u32(args[0], 1); }\n'
+        for name in ("msvcrt20.rs", "misc.rs"):
+            with open(os.path.join(src, name), "w", encoding="utf-8") as f:
+                f.write(cut)
+        assert [p.split(":")[0] for p in check_tree(root)] == [WIN32 + "misc.rs"], check_tree(root)
 
 
 def main():

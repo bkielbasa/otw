@@ -459,7 +459,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             match wait_for_exit(ctx, memory, "_cwait", &key, handle) {
                 Waited::Exited(code) => {
                     if arg(0) != 0 {
-                        let _ = memory.write_u32(p(0), code);
+                        let _ = memory.write_u32_at(arg(0), code);
                     }
                     ok(arg(1))
                 }

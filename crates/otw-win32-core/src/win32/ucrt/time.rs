@@ -97,17 +97,18 @@ pub(super) fn asctime_text(tm: &[i32; 9]) -> String {
     )
 }
 
-pub(super) fn read_tm(memory: &mut dyn GuestMemory, va: u32) -> [i32; 9] {
+pub(super) fn read_tm(memory: &mut dyn GuestMemory, va: u64) -> [i32; 9] {
     let mut tm = [0i32; 9];
     for (index, field) in tm.iter_mut().enumerate() {
-        *field = memory.read_u32(va + index as u32 * 4).unwrap_or(0) as i32;
+        *field = memory.read_u32_at(va + index as u64 * 4).unwrap_or(0) as i32;
     }
     tm
 }
 
-pub(super) fn write_tm(memory: &mut dyn GuestMemory, va: u32, tm: &[i32; 9]) {
+/// (`va` whole: a 64-bit program's `tm` may be above 4 GiB, #2028.)
+pub(super) fn write_tm(memory: &mut dyn GuestMemory, va: impl Into<u64>, tm: &[i32; 9]) {
     let bytes: Vec<u8> = tm.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va.into(), &bytes);
 }
 
 pub(super) fn time_of(tm: &[i32; 9]) -> i64 {
