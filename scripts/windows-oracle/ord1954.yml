@@ -1,0 +1,35 @@
+# SHELL32's exports by ordinal 186-196, which Sublime Text imports one of (#1954).
+name: ord1954
+on:
+  push:
+    branches: [ci-1954]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT ord1954.c /Febin/ord1954-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\ord1954-x64.exe > out\ord1954-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\ord1954-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ord1954-${{ matrix.os }}
+          path: scripts/windows-oracle/out

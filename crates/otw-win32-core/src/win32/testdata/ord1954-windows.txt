@@ -1,0 +1,20 @@
+ord-base 2
+ord-186 noname found=1
+ord-187 noname found=0
+ord-188 noname found=1
+ord-189 name=ILCreateFromPathA
+ord-189 same-as-ILCreateFromPathA=1
+ord-190 name=ILCreateFromPathW
+ord-190 same-as-ILCreateFromPathW=1
+ord-190 same-as-ILCreateFromPath=1
+ord-191 name=SHUpdateImageA
+ord-191 same-as-SHUpdateImageA=1
+ord-192 name=SHUpdateImageW
+ord-192 same-as-SHUpdateImageW=1
+ord-193 name=SHHandleUpdateImage
+ord-194 noname found=1
+ord-195 name=SHFree
+ord-195 same-as-SHFree=1
+ord-196 name=SHAlloc
+ord-196 same-as-SHAlloc=1
+exit=0

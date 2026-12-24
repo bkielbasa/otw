@@ -129,6 +129,8 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         175 => "SHGetSpecialFolderPath",
         176 => "SHSetInstanceExplorer",
         189 => "ILCreateFromPathA",
+        // Sublime Text 4 imports it by ordinal (`ord1954.c`, #1954).
+        190 => "ILCreateFromPathW",
         195 => "SHFree",
         196 => "SHAlloc",
         _ => return None,
@@ -662,6 +664,25 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn the_item_list_exports_by_ordinal_are_windows_ones() {
+        // `ord1954.c` (#1954): SHELL32's ordinals 189, 190, 195 and 196
+        // and their names, on Windows Server 2025 and 2022 alike.
+        let windows = include_str!("testdata/ord1954-windows.txt");
+        for ordinal in [189u16, 190, 195, 196] {
+            let line = windows.lines().find(|l| l.starts_with(&format!("ord-{ordinal} name="))).unwrap();
+            assert_eq!(ordinal_name("shell32.dll", ordinal), line.split_once("name=").map(|(_, n)| n), "{line}");
+        }
+        // Imported by ordinal 190 (Sublime Text), it is ILCreateFromPathW
+        // in a 64-bit process: a stub before.
+        use crate::kernel::pe::ImportName;
+        let import = ImportName::Ordinal(190);
+        assert_eq!(crate::win32::arg_count("SHELL32.dll", &import), Some(1));
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        assert_eq!(crate::win32::x64::arg_count(&ctx, "SHELL32.dll", &import), Some(1));
+    }
 
     #[test]
     fn named_exports_have_their_windows_ordinals() {
