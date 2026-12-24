@@ -326,6 +326,32 @@ EOF
   then
     die "self-test: serving failed (the server's log: $(tr '\n' ' ' <"$scratch/server.log"))"
   fi
+  # A newer build published into the same folder while the server runs
+  # (#1918): served under its own release at once, no restart.
+  printf 'MZ newer kernel' > "$p/otw-kernel.efi"
+  rm -f "$p"/otw-v*.img.xz
+  : > "$p/otw-v0.5.0+dev.530.gfed4321.img.xz"
+  (cmd_publish "$repo" --parts "$p" --name "Self test") >/dev/null
+  if ! python3 -I - "$port" <<'EOF'
+import json, sys, urllib.error, urllib.request
+port = int(sys.argv[1])
+base = f"http://127.0.0.1:{port}/releases"
+urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
+latest = urllib.request.urlopen(f"{base}/latest/download/otw-update.json")
+assert latest.geturl().endswith("/releases/download/v0.5.0-dev.530.gfed4321/otw-update.json"), latest.geturl()
+assert json.loads(latest.read())["release"] == "v0.5.0-dev.530.gfed4321"
+kernel = urllib.request.urlopen(f"{base}/latest/download/otw-kernel.efi")
+assert kernel.geturl().endswith("/v0.5.0-dev.530.gfed4321/otw-kernel.efi"), kernel.geturl()
+assert kernel.read() == b"MZ newer kernel"
+try:
+    urllib.request.urlopen(f"{base}/download/v0.5.0-dev.520.gabc1234/otw-kernel.efi")
+    raise AssertionError("the replaced release is still served")
+except urllib.error.HTTPError as error:
+    assert error.code == 404, error.code
+EOF
+  then
+    die "self-test: a second publish was not served (the server's log: $(tr '\n' ' ' <"$scratch/server.log"))"
+  fi
   echo "dev-update-repo self-test: ok"
 }
 

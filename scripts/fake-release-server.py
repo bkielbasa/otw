@@ -9,7 +9,8 @@ Serves DIRECTORY's files as the assets of release TAG:
 redirect (302) there, as github.com does. /releases/otw-repo.json is what
 the repository says about itself (its name and key), for OTW's Add
 repository form. Without TAG, the release named in DIRECTORY's
-otw-update.json.
+otw-update.json, read again on each request (a new publish into
+DIRECTORY needs no restart).
 
 It listens on every address (0.0.0.0): a VM on QEMU's user network
 reaches this computer at 10.0.2.2, a test machine on the LAN at this
@@ -37,7 +38,9 @@ def tag_of(root):
 
 
 def make_handler(root, tag):
-    here = f"/releases/download/{tag}/"
+    """Without TAG, the release is read from otw-update.json on every
+    request, so a `publish` into DIR while this serves (#1918) is served
+    under its own release's path at once."""
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def reply(self, code, data=b"", headers=()):
@@ -63,6 +66,12 @@ def make_handler(root, tag):
 
         def do_GET(self):
             try:
+                try:
+                    here = f"/releases/download/{tag or tag_of(root)}/"
+                except (OSError, ValueError, KeyError, TypeError):
+                    # Between publish's removal of the old manifest and
+                    # its writing of the new one.
+                    return self.reply(503, headers=[("Retry-After", "1")])
                 if self.path.startswith(LATEST):
                     return self.reply(302, headers=[("Location", here + self.path[len(LATEST):])])
                 if self.path == REPO_INFO:
@@ -98,9 +107,9 @@ def main():
     if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     port, root = int(sys.argv[1]), sys.argv[2]
-    tag = sys.argv[3] if len(sys.argv) == 4 else tag_of(root)
+    tag = sys.argv[3] if len(sys.argv) == 4 else None
     server = Server(("0.0.0.0", port), make_handler(root, tag))
-    print(f"Serving {root} as release {tag} at http://<this computer>:{server.server_address[1]}/releases", flush=True)
+    print(f"Serving {root} as release {tag or tag_of(root) + ' (or what a later publish names)'} at http://<this computer>:{server.server_address[1]}/releases", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
