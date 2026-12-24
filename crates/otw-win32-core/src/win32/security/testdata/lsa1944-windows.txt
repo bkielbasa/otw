@@ -1,0 +1,74 @@
+bits=64
+computer="runnervm8z2it"
+user=S-1-5-21-1326781838-1725453237-3268527573-500
+open view-local status=0x00000000
+view-local class=2 status=0xc0000022 buffer=NULL
+view-local class=3 status=0x00000000 name.len=18 name.max=20 name@72 name="WORKGROUP" name.nul=1 sid=NULL free=0x00000000
+view-local class=5 status=0x00000000 name.len=26 name.max=28 name@72 name="runnervm8z2it" name.nul=1 sid@104 sid=S-1-5-21-1326781838-1725453237-3268527573 free=0x00000000
+view-local class=12 status=0x00000000 name.len=18 name.max=20 name@72 name="WORKGROUP" name.nul=1 dns.len=0 dns.max=0 dns=NULL forest.len=0 forest.max=0 forest=NULL guid=00000000-0000-0000-0000-000000000000 sid=NULL free=0x00000000
+view-local class=1 status=0xc0000022 buffer=NULL
+view-local class=4 status=0xc0000022 buffer=NULL
+view-local class=6 status=0x00000000 name.len=3 name.max=0 name=NULL free=0x00000000
+view-local class=10 status=0xc000000d buffer=NULL
+view-local class=11 status=0xc000000d buffer=NULL
+view-local class=13 status=0xc000000d buffer=untouched
+view-local class=0 status=0xc000000d buffer=NULL
+view-local class=100 status=0xc000000d buffer=NULL
+close status=0x00000000
+open lookup-names status=0x00000000
+lookup-names class=2 status=0xc0000022 buffer=NULL
+lookup-names class=3 status=0xc0000022 buffer=NULL
+lookup-names class=5 status=0xc0000022 buffer=NULL
+lookup-names class=12 status=0xc0000022 buffer=NULL
+close status=0x00000000
+open maximum status=0x00000000
+maximum class=2 status=0x00000000 role=1 free=0x00000000
+maximum class=3 status=0x00000000 name.len=18 name.max=20 name@72 name="WORKGROUP" name.nul=1 sid=NULL free=0x00000000
+maximum class=5 status=0x00000000 name.len=26 name.max=28 name@72 name="runnervm8z2it" name.nul=1 sid@104 sid=S-1-5-21-1326781838-1725453237-3268527573 free=0x00000000
+maximum class=12 status=0x00000000 name.len=18 name.max=20 name@72 name="WORKGROUP" name.nul=1 dns.len=0 dns.max=0 dns=NULL forest.len=0 forest.max=0 forest=NULL guid=00000000-0000-0000-0000-000000000000 sid=NULL free=0x00000000
+maximum class=1 status=0x00000000 free=0x00000000
+maximum class=4 status=0x00000000 free=0x00000000
+maximum class=6 status=0x00000000 name.len=3 name.max=0 name=NULL free=0x00000000
+maximum class=10 status=0xc000000d buffer=NULL
+maximum class=11 status=0xc000000d buffer=NULL
+maximum class=13 status=0xc000000d buffer=untouched
+close status=0x00000000
+free-null status=0x00000000
+null-handle class=5 status=0xc0000008 buffer=untouched
+bits=32
+computer="runnervm8z2it"
+user=S-1-5-21-1326781838-1725453237-3268527573-500
+open view-local status=0x00000000
+view-local class=2 status=0xc0000022 buffer=NULL
+view-local class=3 status=0x00000000 name.len=18 name.max=20 name@48 name="WORKGROUP" name.nul=1 sid=NULL free=0x00000000
+view-local class=5 status=0x00000000 name.len=26 name.max=28 name@48 name="runnervm8z2it" name.nul=1 sid@76 sid=S-1-5-21-1326781838-1725453237-3268527573 free=0x00000000
+view-local class=12 status=0x00000000 name.len=18 name.max=20 name@48 name="WORKGROUP" name.nul=1 dns.len=0 dns.max=0 dns=NULL forest.len=0 forest.max=0 forest=NULL guid=00000000-0000-0000-0000-000000000000 sid=NULL free=0x00000000
+view-local class=1 status=0xc0000022 buffer=NULL
+view-local class=4 status=0xc0000022 buffer=NULL
+view-local class=6 status=0x00000000 name.len=3 name.max=0 name=NULL free=0x00000000
+view-local class=10 status=0xc000000d buffer=NULL
+view-local class=11 status=0xc000000d buffer=NULL
+view-local class=13 status=0xc000000d buffer=untouched
+view-local class=0 status=0xc000000d buffer=NULL
+view-local class=100 status=0xc000000d buffer=NULL
+close status=0x00000000
+open lookup-names status=0x00000000
+lookup-names class=2 status=0xc0000022 buffer=NULL
+lookup-names class=3 status=0xc0000022 buffer=NULL
+lookup-names class=5 status=0xc0000022 buffer=NULL
+lookup-names class=12 status=0xc0000022 buffer=NULL
+close status=0x00000000
+open maximum status=0x00000000
+maximum class=2 status=0x00000000 role=1 free=0x00000000
+maximum class=3 status=0x00000000 name.len=18 name.max=20 name@48 name="WORKGROUP" name.nul=1 sid=NULL free=0x00000000
+maximum class=5 status=0x00000000 name.len=26 name.max=28 name@48 name="runnervm8z2it" name.nul=1 sid@76 sid=S-1-5-21-1326781838-1725453237-3268527573 free=0x00000000
+maximum class=12 status=0x00000000 name.len=18 name.max=20 name@48 name="WORKGROUP" name.nul=1 dns.len=0 dns.max=0 dns=NULL forest.len=0 forest.max=0 forest=NULL guid=00000000-0000-0000-0000-000000000000 sid=NULL free=0x00000000
+maximum class=1 status=0x00000000 free=0x00000000
+maximum class=4 status=0x00000000 free=0x00000000
+maximum class=6 status=0x00000000 name.len=3 name.max=0 name=NULL free=0x00000000
+maximum class=10 status=0xc000000d buffer=NULL
+maximum class=11 status=0xc000000d buffer=NULL
+maximum class=13 status=0xc000000d buffer=untouched
+close status=0x00000000
+free-null status=0x00000000
+null-handle class=5 status=0xc0000008 buffer=untouched
