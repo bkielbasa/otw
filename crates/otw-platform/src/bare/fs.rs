@@ -655,7 +655,7 @@ pub fn write_back_held(all: bool) -> usize {
     let now = system().now_us();
     let mut written = 0;
     for shared in OPEN.due(now, after) {
-        let mut contents = if all {
+        let contents = if all {
             lock(&shared)
         } else {
             // (Busy since it was found: the next time.)
@@ -667,10 +667,12 @@ pub fn write_back_held(all: bool) -> usize {
         if !contents.due(now, after) {
             continue;
         }
-        if flush_contents(&mut contents).is_ok() {
+        // A step at a time, the file let go between two (#1837): the
+        // program's own reads and writes of it get in.
+        if OPEN.write_back(&shared, &Drives, crate::file_pages::SLICE, Some(contents), &mut || system().yield_now()) {
             written += 1;
         } else {
-            contents.since = Some(now);
+            lock(&shared).since = Some(now);
         }
     }
     written

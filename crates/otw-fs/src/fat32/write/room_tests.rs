@@ -101,3 +101,93 @@ fn open_files_on_a_nearly_full_volume_fail_at_the_write_not_at_the_write_back() 
     assert_eq!(b.write(&drive, 3 * 512, &[3; 4 * 512], false), Ok(7 * 512));
     assert_eq!(fs.promised_clusters(), 4);
 }
+
+/// A volume whose power goes after `budget` sectors written, a sector at
+/// a time in order.
+struct Cut {
+    image: MemoryVolume,
+    budget: core::sync::atomic::AtomicU64,
+}
+
+impl Volume for Cut {
+    fn size(&self) -> u64 {
+        self.image.size()
+    }
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), Fat32Error> {
+        self.image.read_at(offset, buffer)
+    }
+    fn writable(&self) -> bool {
+        true
+    }
+    fn write_at(&self, offset: u64, data: &[u8]) -> Result<(), Fat32Error> {
+        use core::sync::atomic::Ordering::SeqCst;
+        let mut done = 0;
+        while done < data.len() {
+            let at = offset + done as u64;
+            let n = ((512 - at % 512) as usize).min(data.len() - done);
+            if self.budget.load(SeqCst) == 0 {
+                return Err(Fat32Error::Io("the power went"));
+            }
+            self.budget.fetch_sub(1, SeqCst);
+            self.image.write_at(at, &data[done..done + n])?;
+            done += n;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn a_cut_after_any_sector_of_a_write_back_in_steps_leaves_a_sound_volume() {
+    // #1837: the lazy writer writes a big file back a step at a time (a
+    // page here). Wherever the power goes, the volume is sound, the file
+    // is as long as before, after, or a step's length, and each byte of
+    // it is the old one or the new.
+    const PAGE: usize = 4096;
+    let old: Vec<u8> = (0..75 * PAGE).map(|i| (i % 251) as u8).collect();
+    let image = Arc::new(MemoryVolume::new(super::super::format(2048, 8, "OTW-C")));
+    Fat32FileSystem::from_volume(image.clone()).unwrap().write_file("/big.bin", &old).unwrap();
+    let base = image.image();
+    let changes: [(usize, Vec<u8>); 4] = [(3 * PAGE + 10, vec![1; 100]), (40 * PAGE, vec![2; PAGE]), (70 * PAGE - 7, vec![3; 20]), (75 * PAGE, vec![4; PAGE + 300])];
+    let mut new = old.clone();
+    for (at, data) in &changes {
+        new.resize(new.len().max(at + data.len()), 0);
+        new[*at..at + data.len()].copy_from_slice(data);
+    }
+    let mut cut = 0;
+    loop {
+        let volume = Arc::new(Cut { image: MemoryVolume::new(base.clone()), budget: core::sync::atomic::AtomicU64::new(cut) });
+        let fs = Fat32FileSystem::from_volume(volume.clone()).unwrap();
+        let drive = Drive(&fs);
+        let mut contents = Contents::on_drive("/big.bin", None, old.len() as u64);
+        for (at, data) in &changes {
+            assert!(contents.write(&drive, *at as u64, data, false).is_ok());
+        }
+        let mut steps = 0;
+        let done = loop {
+            steps += 1;
+            match contents.write_back(&drive, PAGE) {
+                Some(false) => continue,
+                Some(true) => break true,
+                None => break false,
+            }
+        };
+        let after = Fat32FileSystem::from_volume(Arc::new(MemoryVolume::new(volume.image.image()))).unwrap();
+        let report = after.check().unwrap();
+        let problems: Vec<_> = report.problems.iter().filter(|p| !p.starts_with("FAT copy 1 differs")).collect();
+        assert!(problems.is_empty(), "cut {cut}: {problems:?}");
+        let data = after.read_file("/big.bin").unwrap();
+        assert!([old.len(), 76 * PAGE, new.len()].contains(&data.len()), "cut {cut}: {} bytes", data.len());
+        for (i, &byte) in data.iter().enumerate() {
+            let was = old.get(i).copied().unwrap_or(0);
+            assert!(byte == was || byte == new[i], "cut {cut}: byte {i}");
+        }
+        if done {
+            // Pages 3, 40, 69 and 70, 75 and 76 (grown).
+            assert_eq!(steps, 6, "a step a page");
+            assert_eq!(data, new);
+            break;
+        }
+        cut += 1;
+    }
+    assert!(cut > 10, "the write-back took {cut} sectors");
+}

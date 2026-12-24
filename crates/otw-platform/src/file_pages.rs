@@ -89,6 +89,12 @@ pub const WHOLE: u64 = 256 * 1024;
 /// or the last close (a 66 MB download held whole until it closed).
 pub const HELD: usize = 8 << 20;
 
+/// What the lazy writer writes back of a file per step, the file's lock
+/// let go between two (#1837, `OpenFiles::write_back`): a program's read
+/// of the file waits for one step, not for all of it (8 MiB held: a
+/// second or more on a slow USB stick).
+pub const SLICE: usize = 1 << 20;
+
 /// `data` made `size` bytes long (cut, or grown by zeros), then `parts`
 /// (offset, bytes) written over it, as far as `size` goes: a file's
 /// `Store::write_parts` where its drive writes files whole. False if it
@@ -369,51 +375,101 @@ impl Contents {
     /// new copy for the old); a bigger one, the pages that changed and
     /// its length.
     pub fn flush(&mut self, store: &dyn Store) -> bool {
+        self.write_back(store, usize::MAX) == Some(true)
+    }
+
+    /// [`Contents::flush`] a step at a time (#1837): at most `most` bytes
+    /// of the pages that changed this step (at least one page), the first
+    /// ones first. Some(true) once everything is on the drive, Some(false)
+    /// with more left for the next step, None if it could not be written
+    /// (it is kept). A file up to [`WHOLE`] bytes is written whole, in one
+    /// step.
+    ///
+    /// Each step leaves the file whole on the drive as far as it goes:
+    /// its length there is where the pages written reach (or what it was),
+    /// the rest held as before; it is the length its handles made it only
+    /// after the last step. Between two steps the file may be read and
+    /// changed again (the lazy writer lets go of it, `OpenFiles::write_back`):
+    /// a page changed after its step was written is simply held again,
+    /// for the next write-back.
+    pub fn write_back(&mut self, store: &dyn Store, most: usize) -> Option<bool> {
         if self.deleted {
             // (Never written back: what was promised for it given back.)
             self.give_back(store, 0);
         }
-        if self.dirty && !self.deleted {
-            if self.size <= WHOLE {
-                let Some(data) = self.read_all(store) else { return false };
-                if !store.write_whole(&self.path, &data) {
-                    return false;
-                }
-            } else {
-                // Cut since, then grown again: cut on the drive first
-                // (what is past the cut is zeros now, not its bytes).
-                if self.valid < self.on_drive {
-                    if !store.write_parts(&self.path, self.valid, &[]) {
-                        return false;
-                    }
-                    let old = self.on_drive;
-                    self.on_drive = self.valid;
-                    self.settle(store, old);
-                }
-                // The pages that changed, neighbours joined.
-                let page = PAGE as u64;
-                let mut runs: Vec<(u64, Vec<u8>)> = Vec::new();
-                for (&index, bytes) in &self.pages {
-                    let start = index * page;
-                    let n = (self.size - start).min(page) as usize;
-                    match runs.last_mut() {
-                        Some((at, run)) if *at + run.len() as u64 == start => run.extend_from_slice(&bytes[..n]),
-                        _ => runs.push((start, bytes[..n].to_vec())),
-                    }
-                }
-                let parts: Vec<(u64, &[u8])> = runs.iter().map(|(at, run)| (*at, run.as_slice())).collect();
-                if !store.write_parts(&self.path, self.size, &parts) {
-                    return false;
-                }
+        if !self.dirty || self.deleted {
+            self.dirty = false;
+            self.since = None;
+            return Some(true);
+        }
+        if self.size <= WHOLE {
+            let data = self.read_all(store)?;
+            if !store.write_whole(&self.path, &data) {
+                return None;
             }
             self.pages.clear();
-            self.valid = self.size;
-            let old = self.on_drive;
-            self.on_drive = self.size;
-            self.settle(store, old);
-            // (All of it on the drive: nothing more to keep.)
-            self.give_back(store, self.size);
+            return Some(self.written_back(store, self.size));
         }
+        // Cut since, then grown again: cut on the drive first (what is
+        // past the cut is zeros now, not its bytes).
+        if self.valid < self.on_drive {
+            if !store.write_parts(&self.path, self.valid, &[]) {
+                return None;
+            }
+            let old = self.on_drive;
+            self.on_drive = self.valid;
+            self.settle(store, old);
+        }
+        // The pages that changed, up to `most` bytes of them, neighbours
+        // joined.
+        let page = PAGE as u64;
+        let mut runs: Vec<(u64, Vec<u8>)> = Vec::new();
+        let (mut taken, mut last) = (0usize, None);
+        for (&index, bytes) in &self.pages {
+            if taken >= most {
+                break;
+            }
+            let start = index * page;
+            let n = (self.size - start).min(page) as usize;
+            match runs.last_mut() {
+                Some((at, run)) if *at + run.len() as u64 == start => run.extend_from_slice(&bytes[..n]),
+                _ => runs.push((start, bytes[..n].to_vec())),
+            }
+            taken += PAGE;
+            last = Some(index);
+        }
+        let more = last.is_some_and(|last| self.pages.range(last + 1..).next().is_some());
+        // (Not the last step: as long as the pages written reach.)
+        let size = match last {
+            Some(last) if more => ((last + 1) * page).min(self.size).max(self.on_drive),
+            _ => self.size,
+        };
+        let parts: Vec<(u64, &[u8])> = runs.iter().map(|(at, run)| (*at, run.as_slice())).collect();
+        if !store.write_parts(&self.path, size, &parts) {
+            return None;
+        }
+        if let Some(last) = last {
+            self.pages = self.pages.split_off(&(last + 1));
+        }
+        if more {
+            self.valid = size;
+            let old = self.on_drive;
+            self.on_drive = size;
+            self.settle(store, old);
+            return Some(false);
+        }
+        Some(self.written_back(store, size))
+    }
+
+    /// The last step of a write-back wrote the file `size` bytes long on
+    /// its drive, all of it: nothing held, what its drive kept settled.
+    fn written_back(&mut self, store: &dyn Store, size: u64) -> bool {
+        self.valid = size;
+        let old = self.on_drive;
+        self.on_drive = size;
+        self.settle(store, old);
+        // (All of it on the drive: nothing more to keep.)
+        self.give_back(store, size);
         self.dirty = false;
         self.since = None;
         true

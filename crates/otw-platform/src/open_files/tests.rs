@@ -473,3 +473,97 @@ fn a_sync_writes_back_exactly_the_held_pages_then_flushes_the_drive() {
     assert_eq!(drive.syncs.lock().unwrap().len(), 2);
     assert!(lock(&shared).dirty);
 }
+
+#[test]
+fn a_big_write_back_lets_the_program_at_the_file_between_its_steps() {
+    // #1837: the lazy writer wrote back all of a file's held changes (up
+    // to 8 MiB) with its lock, and a program thread reading it waited
+    // for all of it. Now it goes a step (a slice) at a time and lets go
+    // between two: another thread's read gets in there, and a page that
+    // thread changes after its step was written is simply held again.
+    const SIZE: usize = 8 << 20;
+    const SLICE: usize = 1 << 20;
+    let drive = ::std::sync::Arc::new(Counted::with(pattern(SIZE, 1)));
+    let files = OpenFiles::new();
+    let shared = files.open("/C/cache2.bin", None, || Some(SIZE as u64)).unwrap();
+    // 4 MiB held, in 1024 pages from the start; then the file grown by a
+    // page.
+    let mut model = pattern(SIZE, 1);
+    for index in 0..1024usize {
+        lock(&shared).write_at(&*drive, (index * 4096) as u64, &[index as u8; 4096], false).unwrap();
+        model[index * 4096..(index + 1) * 4096].fill(index as u8);
+    }
+    lock(&shared).write_at(&*drive, SIZE as u64, &[0xEE; 4096], false).unwrap();
+    model.extend_from_slice(&[0xEE; 4096]);
+    // The other thread: at the first stop it reads, at the second it
+    // writes a page written back already.
+    let (go, told) = ::std::sync::mpsc::channel::<u32>();
+    let (done, heard) = ::std::sync::mpsc::channel::<(usize, Vec<u8>)>();
+    let program = {
+        let (shared, drive) = (shared.clone(), drive.clone());
+        ::std::thread::spawn(move || {
+            while let Ok(stop) = told.recv() {
+                let mut contents = lock(&shared);
+                let writes = drive.writes.lock().unwrap().len();
+                let mut read = vec![0u8; 8192];
+                contents.read_at(&*drive, 4096, &mut read).unwrap();
+                if stop == 2 {
+                    contents.write_at(&*drive, 0, b"again", false).unwrap();
+                }
+                done.send((writes, read)).unwrap();
+            }
+        })
+    };
+    let mut stops = 0;
+    let mut between = || {
+        stops += 1;
+        if stops <= 2 {
+            go.send(stops).unwrap();
+            let (writes, read) = heard.recv().unwrap();
+            assert_eq!(writes, stops as usize, "it read between two steps");
+            assert_eq!(read, model[4096..12288], "what the file holds, half written back");
+        }
+    };
+    assert!(files.write_back(&shared, &*drive, SLICE, None, &mut between));
+    drop(between);
+    drop(go);
+    program.join().unwrap();
+    // Steps of 256 pages (page 0, changed after the first, again in the
+    // third); the length the handles made only with the last.
+    let writes = drive.writes.lock().unwrap().clone();
+    let sizes: Vec<u64> = writes.iter().map(|(size, _)| *size).collect();
+    assert_eq!(sizes, [SIZE as u64, SIZE as u64, SIZE as u64, SIZE as u64, (SIZE + 4096) as u64]);
+    assert_eq!(writes[0].1, [(0, SLICE)]);
+    assert_eq!(writes[1].1, [(SLICE as u64, SLICE)]);
+    assert_eq!(writes[2].1, [(0, 4096), (2 * SLICE as u64, SLICE - 4096)]);
+    assert_eq!(writes[4].1, [(4 * SLICE as u64 - 4096, 4096), (SIZE as u64, 4096)]);
+    assert_eq!(stops, 4);
+    assert!(!lock(&shared).dirty);
+    model[..5].copy_from_slice(b"again");
+    assert_eq!(*drive.data.lock().unwrap(), model);
+}
+
+#[test]
+fn a_write_back_that_goes_on_being_changed_stops_after_what_was_held() {
+    // A file changed at every stop: the write-back writes what was held
+    // when it started, and leaves the rest for the next time.
+    const SIZE: usize = 4 << 20;
+    let drive = Counted::with(pattern(SIZE, 2));
+    let files = OpenFiles::new();
+    let shared = files.open("/C/busy.log", None, || Some(SIZE as u64)).unwrap();
+    for index in 0..512u64 {
+        lock(&shared).write_at(&drive, index * 4096, &[1; 4096], false).unwrap();
+    }
+    let mut next = 512u64;
+    let mut between = || {
+        // 40 pages more each time, past those held.
+        for _ in 0..40 {
+            lock(&shared).write_at(&drive, next * 4096, &[2; 4096], false).unwrap();
+            next += 1;
+        }
+    };
+    assert!(files.write_back(&shared, &drive, 64 * 4096, None, &mut between));
+    // 512 pages held: eight steps of 64, then two more (the limit).
+    assert_eq!(drive.writes.lock().unwrap().len(), 10);
+    assert!(lock(&shared).dirty, "the rest held, for the next time");
+}

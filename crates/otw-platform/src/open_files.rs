@@ -250,13 +250,50 @@ impl OpenFiles {
     /// file itself, so that an open of another of its names reading it
     /// meanwhile reads it again): whether it was.
     pub fn flush(&self, contents: &mut Contents, store: &dyn Store) -> bool {
+        self.step(contents, store, usize::MAX) == Some(true)
+    }
+
+    /// A step of `contents`' write-back (`Contents::write_back`, at most
+    /// `most` bytes of its pages), as a write of the file ([`OpenFiles::flush`]).
+    fn step(&self, contents: &mut Contents, store: &dyn Store, most: usize) -> Option<bool> {
         if !contents.dirty || contents.deleted {
-            return contents.flush(store);
+            return contents.write_back(store, most);
         }
         let file = contents.file.map(file_key);
         let path = contents.path.clone();
         let keys: Vec<&str> = core::iter::once(path.as_str()).chain(file.as_deref()).collect();
-        self.writing(&keys, || contents.flush(store))
+        self.writing(&keys, || contents.write_back(store, most))
+    }
+
+    /// The lazy writer's write-back of `shared` (#1837): [`OpenFiles::flush`]
+    /// in steps of at most `slice` bytes of its pages, each with the file's
+    /// lock, which is let go between two (`between` runs there: the kernel
+    /// gives the processor to the threads waiting for the file), so that a
+    /// program's read or write of the file waits for one step, not for the
+    /// whole write-back of a big file. `first`: the file's lock, taken
+    /// already, for the first step. No more steps than the pages held at
+    /// the start need, and one: what is changed meanwhile past that is
+    /// left for the next time (still held, still due). Whether no step
+    /// failed (one that does leaves the rest held).
+    pub fn write_back<'a>(&self, shared: &'a Shared, store: &dyn Store, slice: usize, first: Option<std::sync::MutexGuard<'a, Contents>>, between: &mut dyn FnMut()) -> bool {
+        let slice = slice.max(1);
+        let mut first = first;
+        let mut steps: Option<usize> = None;
+        loop {
+            let mut contents = first.take().unwrap_or_else(|| lock(shared));
+            let left = steps.get_or_insert(contents.held() / slice + 2);
+            match self.step(&mut contents, store, slice) {
+                None => return false,
+                Some(true) => return true,
+                Some(false) => {}
+            }
+            *left -= 1;
+            if *left == 0 {
+                return true;
+            }
+            drop(contents);
+            between();
+        }
     }
 
     /// FlushFileBuffers of the open file `shared` (#1833): what its
