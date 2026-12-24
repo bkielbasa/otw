@@ -630,12 +630,38 @@ impl Drop for SharedMemory {
 /// a read-only view of a file (Firefox's 50 MB omni.ja). Each page is an
 /// allocation of its own, so no large contiguous block is needed, and a
 /// page a process writes becomes a private copy (the runner's part).
+///
+/// Made [`SharedPages::lazy`], its pages are filled from a [`PageSource`]
+/// when first asked for ([`SharedPages::page`]: the bare-metal kernel's
+/// page fault, or the kernel reading the process's memory), a run of
+/// [`FILL_RUN`] pages at a time (#1952, #1953): a cold Firefox start read
+/// all of xul.dll and of its omni.ja archives, 275 MB, of which it
+/// touches a part.
 pub struct SharedPages {
-    pages: Vec<*mut u8>,
+    /// Each page's memory, null while not filled.
+    pages: Vec<core::sync::atomic::AtomicPtr<u8>>,
+    /// Where pages not filled yet come from (none: all made at once).
+    source: Option<Box<dyn PageSource>>,
+    /// Held while a run is filled (processes share the pages).
+    filling: std::sync::Mutex<()>,
 }
 
-// SAFETY: the pages are written only while being filled, before any
-// process maps them; afterwards they are only read (a write copies).
+/// What fills the pages of [`SharedPages::lazy`]: an image laid out from
+/// its file, or a part of a file.
+pub trait PageSource: Send + Sync {
+    /// Fill `out` (zeroed, whole pages) with the bytes from `offset` of the
+    /// range. False when they cannot be read (the file's drive failed).
+    fn fill(&self, offset: usize, out: &mut [u8]) -> bool;
+}
+
+/// The pages filled at once when one of [`SharedPages::lazy`] is first
+/// asked for: the run of this many (aligned) it is in, 64 KiB, so that a
+/// program reading on through its code or a file faults once a run.
+pub const FILL_RUN: usize = 16;
+
+// SAFETY: a page is written only while being filled, before any process
+// maps it or anyone reads it (published through its pointer); afterwards
+// it is only read (a write copies).
 unsafe impl Send for SharedPages {}
 unsafe impl Sync for SharedPages {}
 
@@ -648,19 +674,32 @@ impl SharedPages {
     /// Zeroed pages for `size` bytes; None (nothing kept) when memory runs
     /// out.
     pub fn new(size: usize) -> Option<Self> {
-        let count = size.div_ceil(0x1000);
-        let mut pages = Self { pages: Vec::new() };
+        let mut pages = Self::lazy_from(size, None)?;
         let _may_be_refused = crate::contain::fallible();
-        pages.pages.try_reserve_exact(count).ok()?;
-        for _ in 0..count {
+        for slot in &mut pages.pages {
             // SAFETY: a page-sized, page-aligned layout.
             let page = unsafe { alloc::alloc::alloc_zeroed(PAGE_LAYOUT) };
             if page.is_null() {
                 return None; // `pages` frees what was made
             }
-            pages.pages.push(page);
+            *slot.get_mut() = page;
         }
         Some(pages)
+    }
+
+    /// Pages for `size` bytes, each filled from `source` when first asked
+    /// for. None when there is no memory for the list of them.
+    pub fn lazy(size: usize, source: Box<dyn PageSource>) -> Option<Self> {
+        Self::lazy_from(size, Some(source))
+    }
+
+    fn lazy_from(size: usize, source: Option<Box<dyn PageSource>>) -> Option<Self> {
+        let count = size.div_ceil(0x1000);
+        let mut pages = Vec::new();
+        let _may_be_refused = crate::contain::fallible();
+        pages.try_reserve_exact(count).ok()?;
+        pages.resize_with(count, || core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()));
+        Some(Self { pages, source, filling: std::sync::Mutex::new(()) })
     }
 
     /// The size in bytes (whole pages).
@@ -672,9 +711,66 @@ impl SharedPages {
         self.pages.is_empty()
     }
 
-    /// Page `index`'s memory.
-    pub fn page(&self, index: usize) -> *mut u8 {
-        self.pages[index]
+    /// Whether its pages are filled when first asked for.
+    pub fn is_lazy(&self) -> bool {
+        self.source.is_some()
+    }
+
+    /// Page `index`'s memory if it is filled.
+    pub fn filled(&self, index: usize) -> Option<*mut u8> {
+        let page = self.pages.get(index)?.load(core::sync::atomic::Ordering::Acquire);
+        (!page.is_null()).then_some(page)
+    }
+
+    /// The pages filled with page `index` ([`FILL_RUN`] of them, aligned).
+    pub fn run_of(&self, index: usize) -> core::ops::Range<usize> {
+        let start = index - index % FILL_RUN;
+        start..(start + FILL_RUN).min(self.pages.len())
+    }
+
+    /// Page `index`'s memory, filled first (with the rest of its run) if it
+    /// is not. None past the end, when its bytes cannot be read or no
+    /// memory is left for them.
+    pub fn page(&self, index: usize) -> Option<*mut u8> {
+        if let Some(page) = self.filled(index) {
+            return Some(page);
+        }
+        let source = self.source.as_ref()?;
+        if index >= self.pages.len() {
+            return None;
+        }
+        let _filling = self.filling.lock().unwrap_or_else(|p| p.into_inner());
+        // (Another process may have filled it meanwhile.)
+        if let Some(page) = self.filled(index) {
+            return Some(page);
+        }
+        let run = self.run_of(index);
+        let mut bytes = Vec::new();
+        let _may_be_refused = crate::contain::fallible();
+        bytes.try_reserve_exact(run.len() * 0x1000).ok()?;
+        bytes.resize(run.len() * 0x1000, 0);
+        if !source.fill(run.start * 0x1000, &mut bytes) {
+            return None;
+        }
+        for (i, chunk) in run.clone().zip(bytes.chunks_exact(0x1000)) {
+            if self.filled(i).is_some() {
+                continue;
+            }
+            // SAFETY: a page-sized, page-aligned layout.
+            let page = unsafe { alloc::alloc::alloc(PAGE_LAYOUT) };
+            if page.is_null() {
+                break;
+            }
+            // SAFETY: a fresh page, no one else's yet.
+            unsafe { core::ptr::copy_nonoverlapping(chunk.as_ptr(), page, 0x1000) };
+            self.pages[i].store(page, core::sync::atomic::Ordering::Release);
+        }
+        self.filled(index)
+    }
+
+    /// How many of its pages are filled.
+    pub fn filled_count(&self) -> usize {
+        (0..self.pages.len()).filter(|&i| self.filled(i).is_some()).count()
     }
 
     /// Copy `bytes` in from `offset` (while being filled); what falls past
@@ -684,21 +780,26 @@ impl SharedPages {
         while done < bytes.len() && offset + done < self.len() {
             let at = offset + done;
             let n = (bytes.len() - done).min(0x1000 - at % 0x1000);
-            // SAFETY: inside page `at / 0x1000`, which this value owns.
-            unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr().add(done), self.pages[at / 0x1000].add(at % 0x1000), n) };
+            let Some(page) = self.page(at / 0x1000) else { return };
+            // SAFETY: inside page `at / 0x1000`, which this value owns
+            // (and, being changed, no process maps yet).
+            unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr().add(done), page.add(at % 0x1000), n) };
             done += n;
         }
     }
 
-    /// A copy of `len` bytes from `offset` (zeros past the end).
+    /// A copy of `len` bytes from `offset` (zeros past the end, and where
+    /// a page cannot be filled), the pages filled first.
     pub fn read(&self, offset: usize, len: usize) -> Vec<u8> {
         let mut out = vec![0u8; len];
         let mut done = 0;
         while done < len && offset + done < self.len() {
             let at = offset + done;
             let n = (len - done).min(0x1000 - at % 0x1000);
-            // SAFETY: inside page `at / 0x1000`.
-            unsafe { core::ptr::copy_nonoverlapping(self.pages[at / 0x1000].add(at % 0x1000), out.as_mut_ptr().add(done), n) };
+            if let Some(page) = self.page(at / 0x1000) {
+                // SAFETY: inside page `at / 0x1000`.
+                unsafe { core::ptr::copy_nonoverlapping(page.add(at % 0x1000), out.as_mut_ptr().add(done), n) };
+            }
             done += n;
         }
         out
@@ -707,9 +808,12 @@ impl SharedPages {
 
 impl Drop for SharedPages {
     fn drop(&mut self) {
-        for &page in &self.pages {
-            // SAFETY: allocated in `new` with this layout.
-            unsafe { alloc::alloc::dealloc(page, PAGE_LAYOUT) };
+        for page in &mut self.pages {
+            let page = *page.get_mut();
+            if !page.is_null() {
+                // SAFETY: allocated in `new` or `page` with this layout.
+                unsafe { alloc::alloc::dealloc(page, PAGE_LAYOUT) };
+            }
         }
     }
 }

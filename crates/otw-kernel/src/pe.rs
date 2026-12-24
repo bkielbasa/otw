@@ -271,12 +271,34 @@ pub struct PeImage {
 impl PeImage {
     pub fn parse(bytes: impl Into<std::sync::Arc<Vec<u8>>>) -> Result<Self, PeError> {
         let bytes: std::sync::Arc<Vec<u8>> = bytes.into();
+        Self::parse_from(&bytes, bytes.clone())
+    }
+
+    /// The image of a file read only where its headers and its export and
+    /// import tables are (#1952: Firefox's xul.dll is 174 MB, of which a
+    /// start touches a part): its `bytes` are the headers alone, so it is
+    /// laid out through the file ([`crate::lazy_pages::ImageSource`]), not
+    /// from `bytes`.
+    pub fn parse_file(file: &dyn ReadAt) -> Result<Self, PeError> {
+        let cached = Cached::new(file);
+        let mut image = Self::parse_from(&cached, std::sync::Arc::new(Vec::new()))?;
+        let headers = (image.size_of_headers as usize).min(cached.len()).min(MOST_HEADERS);
+        let mut bytes = vec![0u8; headers];
+        if !cached.copy(0, &mut bytes) {
+            return Err(PeError::TruncatedHeader("headers"));
+        }
+        image.bytes = std::sync::Arc::new(bytes);
+        Ok(image)
+    }
+
+    fn parse_from(bytes: &dyn Bytes, keep: std::sync::Arc<Vec<u8>>) -> Result<Self, PeError> {
         if bytes.len() < DOS_HEADER_MIN {
             return Err(PeError::TooShort(bytes.len()));
         }
 
-        let pe_offset = read_u32(&bytes, 0x3c)? as usize;
-        if bytes.get(pe_offset..pe_offset.saturating_add(4)) != Some(PE_SIGNATURE.as_slice()) {
+        let pe_offset = read_u32(bytes, 0x3c)? as usize;
+        let mut signature = [0u8; 4];
+        if !bytes.copy(pe_offset, &mut signature) || &signature != PE_SIGNATURE {
             return Err(PeError::BadPeSignature);
         }
 
@@ -371,7 +393,9 @@ impl PeImage {
         for index in 0..section_count {
             let base = section_table + index * SECTION_HEADER_SIZE;
             let mut name = [0u8; 8];
-            name.copy_from_slice(&bytes[base..base + 8]);
+            if !bytes.copy(base, &mut name) {
+                return Err(PeError::TruncatedHeader("section table"));
+            }
             sections.push(Section {
                 name,
                 virtual_size: read_u32(&bytes, base + 8)?,
@@ -382,7 +406,7 @@ impl PeImage {
         }
 
         let mut image = Self {
-            bytes,
+            bytes: keep,
             machine,
             image_base,
             entry_rva,
@@ -396,54 +420,55 @@ impl PeImage {
             preferred_base,
         };
         if export_rva != 0 {
-            image.export_directory = Some(image.parse_exports(export_rva, export_size)?);
+            image.export_directory = Some(image.parse_exports(bytes, export_rva, export_size)?);
         }
         if import_rva != 0 {
-            image.imports = image.parse_imports(import_rva)?;
+            image.imports = image.parse_imports(bytes, import_rva)?;
         }
         Ok(image)
     }
 
-    fn parse_exports(&self, directory_rva: u32, size: u32) -> Result<ExportDirectory, PeError> {
+    fn parse_exports(&self, bytes: &dyn Bytes, directory_rva: u32, size: u32) -> Result<ExportDirectory, PeError> {
+        let len = bytes.len();
         let offset = self
-            .rva_to_offset(directory_rva)
+            .offset_within(directory_rva, len)
             .ok_or(PeError::MissingSectionForRva(directory_rva))?;
-        let ordinal_base = read_u32(&self.bytes, offset + 16)?;
-        let function_count = read_u32(&self.bytes, offset + 20)? as usize;
-        let name_count = read_u32(&self.bytes, offset + 24)? as usize;
-        let address_table = read_u32(&self.bytes, offset + 28)?;
-        let name_table = read_u32(&self.bytes, offset + 32)?;
-        let ordinal_table = read_u32(&self.bytes, offset + 36)?;
+        let ordinal_base = read_u32(&bytes, offset + 16)?;
+        let function_count = read_u32(&bytes, offset + 20)? as usize;
+        let name_count = read_u32(&bytes, offset + 24)? as usize;
+        let address_table = read_u32(&bytes, offset + 28)?;
+        let name_table = read_u32(&bytes, offset + 32)?;
+        let ordinal_table = read_u32(&bytes, offset + 36)?;
         if function_count > MAX_EXPORTS || name_count > MAX_EXPORTS {
             return Err(PeError::TooManyExports);
         }
 
         let address_offset = self
-            .rva_to_offset(address_table)
+            .offset_within(address_table, len)
             .ok_or(PeError::MissingSectionForRva(address_table))?;
         let mut addresses = Vec::with_capacity(function_count);
         for index in 0..function_count {
-            addresses.push(read_u32(&self.bytes, address_offset + index * 4)?);
+            addresses.push(read_u32(&bytes, address_offset + index * 4)?);
         }
 
         let mut names = HashMap::new();
         if name_count != 0 && name_table != 0 && ordinal_table != 0 {
             let name_offset = self
-                .rva_to_offset(name_table)
+                .offset_within(name_table, len)
                 .ok_or(PeError::MissingSectionForRva(name_table))?;
             let ordinal_offset = self
-                .rva_to_offset(ordinal_table)
+                .offset_within(ordinal_table, len)
                 .ok_or(PeError::MissingSectionForRva(ordinal_table))?;
             for index in 0..name_count {
-                let string_rva = read_u32(&self.bytes, name_offset + index * 4)?;
-                let ordinal_index = read_u16(&self.bytes, ordinal_offset + index * 2)? as usize;
+                let string_rva = read_u32(&bytes, name_offset + index * 4)?;
+                let ordinal_index = read_u16(&bytes, ordinal_offset + index * 2)? as usize;
                 if ordinal_index >= function_count {
                     return Err(PeError::BadExportOrdinal);
                 }
                 let string_offset = self
-                    .rva_to_offset(string_rva)
+                    .offset_within(string_rva, len)
                     .ok_or(PeError::MissingSectionForRva(string_rva))?;
-                names.insert(read_c_string(&self.bytes, string_offset)?, ordinal_index);
+                names.insert(read_c_string(&bytes, string_offset)?, ordinal_index);
             }
         }
 
@@ -454,9 +479,9 @@ impl PeImage {
         for (index, rva) in addresses.iter().enumerate() {
             if *rva != 0 && (*rva as u64) >= directory_rva as u64 && (*rva as u64) < directory_end {
                 let string_offset = self
-                    .rva_to_offset(*rva)
+                    .offset_within(*rva, len)
                     .ok_or(PeError::MissingSectionForRva(*rva))?;
-                forwarders.insert(index, read_c_string(&self.bytes, string_offset)?);
+                forwarders.insert(index, read_c_string(&bytes, string_offset)?);
             }
         }
 
@@ -524,8 +549,13 @@ impl PeImage {
 
     /// Translate an RVA to an offset in the original file bytes.
     pub fn rva_to_offset(&self, rva: u32) -> Option<usize> {
+        self.offset_within(rva, self.bytes.len())
+    }
+
+    /// `rva_to_offset` in a file `len` bytes long.
+    fn offset_within(&self, rva: u32, len: usize) -> Option<usize> {
         if rva < self.size_of_headers {
-            return (rva as usize <= self.bytes.len()).then_some(rva as usize);
+            return (rva as usize <= len).then_some(rva as usize);
         }
         for section in &self.sections {
             let span = section.virtual_size.max(section.raw_size);
@@ -537,7 +567,7 @@ impl PeImage {
                     return None;
                 }
                 let offset = (section.raw_offset as u64) + (delta as u64);
-                return (offset <= self.bytes.len() as u64).then_some(offset as usize);
+                return (offset <= len as u64).then_some(offset as usize);
             }
         }
         None
@@ -605,48 +635,49 @@ impl PeImage {
         self.imports.iter().map(|dll| dll.names.len()).sum()
     }
 
-    fn parse_imports(&self, directory_rva: u32) -> Result<Vec<DllImport>, PeError> {
+    fn parse_imports(&self, bytes: &dyn Bytes, directory_rva: u32) -> Result<Vec<DllImport>, PeError> {
+        let len = bytes.len();
         let mut offset = self
-            .rva_to_offset(directory_rva)
+            .offset_within(directory_rva, len)
             .ok_or(PeError::MissingSectionForRva(directory_rva))?;
         let mut result = Vec::new();
 
         for _ in 0..MAX_IMPORT_DESCRIPTORS {
-            if offset + IMPORT_DESCRIPTOR_SIZE > self.bytes.len() {
+            if offset + IMPORT_DESCRIPTOR_SIZE > len {
                 return Err(PeError::TruncatedImportTable);
             }
-            let original_thunk = read_u32(&self.bytes, offset)?;
-            let name_rva = read_u32(&self.bytes, offset + 12)?;
-            let first_thunk = read_u32(&self.bytes, offset + 16)?;
+            let original_thunk = read_u32(&bytes, offset)?;
+            let name_rva = read_u32(&bytes, offset + 12)?;
+            let first_thunk = read_u32(&bytes, offset + 16)?;
             if original_thunk == 0 && name_rva == 0 && first_thunk == 0 {
                 return Ok(result);
             }
 
             let name_offset = self
-                .rva_to_offset(name_rva)
+                .offset_within(name_rva, len)
                 .ok_or(PeError::MissingSectionForRva(name_rva))?;
-            let dll = read_c_string(&self.bytes, name_offset)?;
+            let dll = read_c_string(&bytes, name_offset)?;
             let thunk_rva = if original_thunk != 0 {
                 original_thunk
             } else {
                 first_thunk
             };
             let mut thunk_offset = self
-                .rva_to_offset(thunk_rva)
+                .offset_within(thunk_rva, len)
                 .ok_or(PeError::MissingSectionForRva(thunk_rva))?;
             let mut names = Vec::new();
 
             for _ in 0..MAX_NAMES_PER_DLL {
                 // PE32+ lookup entries are 64 bits, the ordinal flag in bit 63.
                 let (value, ordinal) = if self.is64 {
-                    let high = read_u32(&self.bytes, thunk_offset + 4)?;
-                    let low = read_u32(&self.bytes, thunk_offset)?;
+                    let high = read_u32(&bytes, thunk_offset + 4)?;
+                    let low = read_u32(&bytes, thunk_offset)?;
                     if low == 0 && high == 0 {
                         break;
                     }
                     (low & 0x7FFF_FFFF, high & 0x8000_0000 != 0)
                 } else {
-                    let value = read_u32(&self.bytes, thunk_offset)?;
+                    let value = read_u32(&bytes, thunk_offset)?;
                     (value, value & 0x8000_0000 != 0)
                 };
                 if value == 0 && !ordinal {
@@ -656,9 +687,9 @@ impl PeImage {
                     ImportName::Ordinal((value & 0xffff) as u16)
                 } else {
                     let hint_name_offset = self
-                        .rva_to_offset(value)
+                        .offset_within(value, len)
                         .ok_or(PeError::MissingSectionForRva(value))?;
-                    ImportName::ByName(read_c_string(&self.bytes, hint_name_offset + 2)?)
+                    ImportName::ByName(read_c_string(&bytes, hint_name_offset + 2)?)
                 };
                 names.push(import);
                 thunk_offset += if self.is64 { 8 } else { 4 };
@@ -675,33 +706,196 @@ impl PeImage {
     }
 }
 
-fn read_u16(bytes: &[u8], offset: usize) -> Result<u16, PeError> {
-    let slice = bytes
-        .get(offset..offset + 2)
-        .ok_or(PeError::TruncatedHeader("u16 read"))?;
-    Ok(u16::from_le_bytes([slice[0], slice[1]]))
+/// A file read at offsets, not held whole (#1952): a big DLL or a mapped
+/// file on the bare-metal kernel, a list of bytes in the tests.
+pub trait ReadAt: Send + Sync {
+    /// Its length in bytes.
+    fn len(&self) -> u64;
+    /// Up to `buffer.len()` bytes from `offset` into `buffer`: how many
+    /// (fewer at the end of the file, 0 past it or when it cannot be read).
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> usize;
 }
 
-fn read_u32(bytes: &[u8], offset: usize) -> Result<u32, PeError> {
-    let slice = bytes
-        .get(offset..offset + 4)
-        .ok_or(PeError::TruncatedHeader("u32 read"))?;
-    Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+impl ReadAt for Vec<u8> {
+    fn len(&self) -> u64 {
+        self.as_slice().len() as u64
+    }
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> usize {
+        let start = offset.min(self.as_slice().len() as u64) as usize;
+        let n = buffer.len().min(self.as_slice().len() - start);
+        buffer[..n].copy_from_slice(&self[start..start + n]);
+        n
+    }
 }
 
-fn read_c_string(bytes: &[u8], offset: usize) -> Result<String, PeError> {
-    if offset >= bytes.len() {
-        return Err(PeError::MalformedString);
+/// The data directory of a .NET assembly's CLR header.
+pub const CLR_DIRECTORY: usize = 14;
+
+/// Data directory `index` (RVA, size) as the PE headers at the start of
+/// `head` give it: (0, 0) when the image has none there; None when `head`
+/// is no PE file's start or too short to tell.
+pub fn data_directory(head: &[u8], index: usize) -> Option<(u32, u32)> {
+    let pe = read_u32(head, 0x3C).ok()? as usize;
+    let mut signature = [0u8; 4];
+    if !head.copy(pe, &mut signature) || &signature != PE_SIGNATURE {
+        return None;
     }
-    let tail = &bytes[offset..];
-    let end = tail
-        .iter()
-        .position(|b| *b == 0)
-        .ok_or(PeError::MalformedString)?;
-    if end == 0 || end > MAX_STRING_LEN {
-        return Err(PeError::MalformedString);
+    let optional = pe + 4 + COFF_HEADER_SIZE;
+    let directories = optional + match read_u16(head, optional).ok()? {
+        0x10B => 96,
+        0x20B => 112,
+        _ => return None,
+    };
+    if read_u32(head, directories - 4).ok()? as usize <= index {
+        return Some((0, 0));
     }
-    Ok(String::from_utf8_lossy(&tail[..end]).into_owned())
+    Some((read_u32(head, directories + index * 8).ok()?, read_u32(head, directories + index * 8 + 4).ok()?))
+}
+
+/// The most header bytes a file parsed through [`PeImage::parse_file`]
+/// keeps (SizeOfHeaders is the file's: a garbage one reads no more).
+const MOST_HEADERS: usize = 1 << 20;
+
+/// What the parser reads: a file's bytes held whole, or read in parts.
+trait Bytes {
+    fn len(&self) -> usize;
+    /// `out.len()` bytes from `at`: false if the file has not that many.
+    fn copy(&self, at: usize, out: &mut [u8]) -> bool;
+    /// The string ending in a zero at `at`, as [`read_c_string`] takes it.
+    fn c_string(&self, at: usize) -> Result<String, PeError> {
+        let mut text = Vec::new();
+        let mut byte = [0u8];
+        while text.len() <= MAX_STRING_LEN {
+            if !self.copy(at + text.len(), &mut byte) {
+                return Err(PeError::MalformedString);
+            }
+            if byte[0] == 0 {
+                if text.is_empty() {
+                    return Err(PeError::MalformedString);
+                }
+                return Ok(String::from_utf8_lossy(&text).into_owned());
+            }
+            text.push(byte[0]);
+        }
+        Err(PeError::MalformedString)
+    }
+}
+
+impl Bytes for [u8] {
+    fn len(&self) -> usize {
+        <[u8]>::len(self)
+    }
+    fn copy(&self, at: usize, out: &mut [u8]) -> bool {
+        let Some(bytes) = at.checked_add(out.len()).and_then(|end| self.get(at..end)) else { return false };
+        out.copy_from_slice(bytes);
+        true
+    }
+    fn c_string(&self, offset: usize) -> Result<String, PeError> {
+        if offset >= self.len() {
+            return Err(PeError::MalformedString);
+        }
+        let tail = &self[offset..];
+        let end = tail
+            .iter()
+            .position(|b| *b == 0)
+            .ok_or(PeError::MalformedString)?;
+        if end == 0 || end > MAX_STRING_LEN {
+            return Err(PeError::MalformedString);
+        }
+        Ok(String::from_utf8_lossy(&tail[..end]).into_owned())
+    }
+}
+
+impl Bytes for std::sync::Arc<Vec<u8>> {
+    fn len(&self) -> usize {
+        self.as_slice().len()
+    }
+    fn copy(&self, at: usize, out: &mut [u8]) -> bool {
+        self.as_slice().copy(at, out)
+    }
+    fn c_string(&self, at: usize) -> Result<String, PeError> {
+        self.as_slice().c_string(at)
+    }
+}
+
+impl<T: Bytes + ?Sized> Bytes for &T {
+    fn len(&self) -> usize {
+        (**self).len()
+    }
+    fn copy(&self, at: usize, out: &mut [u8]) -> bool {
+        (**self).copy(at, out)
+    }
+    fn c_string(&self, at: usize) -> Result<String, PeError> {
+        (**self).c_string(at)
+    }
+}
+
+/// A file read through [`ReadAt`] a part ([`Cached::PART`]) at a time,
+/// each part read once: what parsing a big DLL's headers and its export
+/// and import tables reads of it.
+struct Cached<'a> {
+    file: &'a dyn ReadAt,
+    len: usize,
+    parts: core::cell::RefCell<std::collections::BTreeMap<usize, Vec<u8>>>,
+}
+
+impl<'a> Cached<'a> {
+    const PART: usize = 16 * 1024;
+
+    fn new(file: &'a dyn ReadAt) -> Self {
+        Self { file, len: usize::try_from(file.len()).unwrap_or(usize::MAX), parts: Default::default() }
+    }
+}
+
+impl Bytes for Cached<'_> {
+    fn len(&self) -> usize {
+        self.len
+    }
+    fn copy(&self, at: usize, out: &mut [u8]) -> bool {
+        if at.checked_add(out.len()).is_none_or(|end| end > self.len) {
+            return false;
+        }
+        let mut parts = self.parts.borrow_mut();
+        let mut done = 0;
+        while done < out.len() {
+            let here = at + done;
+            let start = here - here % Self::PART;
+            let part = parts.entry(start).or_insert_with(|| {
+                let mut part = vec![0u8; Self::PART.min(self.len - start)];
+                let n = self.file.read_at(start as u64, &mut part);
+                part.truncate(n);
+                part
+            });
+            let within = here - start;
+            let n = (out.len() - done).min(part.len().saturating_sub(within));
+            if n == 0 {
+                return false;
+            }
+            out[done..done + n].copy_from_slice(&part[within..within + n]);
+            done += n;
+        }
+        true
+    }
+}
+
+fn read_u16<B: Bytes + ?Sized>(bytes: &B, offset: usize) -> Result<u16, PeError> {
+    let mut value = [0u8; 2];
+    if !bytes.copy(offset, &mut value) {
+        return Err(PeError::TruncatedHeader("u16 read"));
+    }
+    Ok(u16::from_le_bytes(value))
+}
+
+fn read_u32<B: Bytes + ?Sized>(bytes: &B, offset: usize) -> Result<u32, PeError> {
+    let mut value = [0u8; 4];
+    if !bytes.copy(offset, &mut value) {
+        return Err(PeError::TruncatedHeader("u32 read"));
+    }
+    Ok(u32::from_le_bytes(value))
+}
+
+fn read_c_string<B: Bytes + ?Sized>(bytes: &B, offset: usize) -> Result<String, PeError> {
+    bytes.c_string(offset)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

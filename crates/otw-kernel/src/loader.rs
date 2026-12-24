@@ -571,59 +571,15 @@ fn map_image_windows(
     base: u32,
     window: usize,
 ) -> Result<bool, LoadError> {
-    let size = image.size_of_image as usize;
-    if size < image.size_of_headers as usize {
-        return Err(LoadError::SectionOutsideImage(name.to_owned(), "headers".to_owned()));
-    }
-    // A 64-bit image moves from the base it was linked for (it may be above
-    // 4 GiB) and its header says where it was put below 4 GiB.
-    let (delta, header_base) = if image.is64 {
-        let moved = image.preferred_base != image.image_base as u64;
-        ((base as u64).wrapping_sub(image.preferred_base), moved.then_some(image.image_base as u64))
-    } else {
-        (u64::from(base.wrapping_sub(image.image_base)), None)
-    };
-    let fixups = if delta == 0 { Vec::new() } else { relocation_fixups(name, image)? };
-    let header_field = header_base.map(|value| {
-        let pe = image.bytes.get(0x3C..0x40).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])) as usize;
-        (pe + 48, value)
-    });
+    let file = &image.bytes;
+    let mut read = |at: u64, out: &mut [u8]| file.as_slice().read_at(at, out);
+    let layout = ImageLayout::new(name, image, base, file.len() as u64, &mut read)?;
+    let size = layout.size();
     let mut start = 0;
     while start < size {
         let end = (start + window).min(size);
-        // A fixup may start up to 7 bytes before the window and reach into
-        // it: lay out those bytes too, apply it, write only the window.
-        let from = start.saturating_sub(8);
-        let mut bytes = image_window(name, image, from, end + 8 - from)?;
-        let first = fixups.partition_point(|&(at, _)| (at as usize) < from);
-        for &(at, kind) in fixups[first..].iter().take_while(|&&(at, _)| (at as usize) < end) {
-            let at = at as usize - from;
-            match kind {
-                10 if image.is64 => {
-                    if let Some(slot) = bytes.get_mut(at..at + 8) {
-                        let old = u64::from_le_bytes(slot.try_into().expect("8 bytes"));
-                        slot.copy_from_slice(&old.wrapping_add(delta).to_le_bytes());
-                    }
-                }
-                3 => {
-                    if let Some(slot) = bytes.get_mut(at..at + 4) {
-                        let old = u32::from_le_bytes(slot.try_into().expect("4 bytes"));
-                        slot.copy_from_slice(&old.wrapping_add(delta as u32).to_le_bytes());
-                    }
-                }
-                _ => {}
-            }
-        }
-        if let Some((at, value)) = header_field {
-            let value = value.to_le_bytes();
-            for (i, byte) in value.iter().enumerate() {
-                if (start..end).contains(&(at + i)) {
-                    bytes[at + i - from] = *byte;
-                }
-            }
-        }
-        let inner = &bytes[start - from..end - from];
-        if memory.write_bytes(base + start as u32, inner).is_none() {
+        let Some(bytes) = layout.window(start, end, &mut read) else { return Ok(false) };
+        if memory.write_bytes(base + start as u32, &bytes).is_none() {
             return Ok(false);
         }
         start = end;
@@ -631,37 +587,186 @@ fn map_image_windows(
     Ok(true)
 }
 
-/// The image's base relocations: where each fixup is (an RVA) and its
-/// type (3 HIGHLOW, 10 DIR64), in address order.
-fn relocation_fixups(name: &str, image: &PeImage) -> Result<Vec<(u32, u8)>, LoadError> {
-    let Some((rva, size)) = image.relocations else {
-        return Ok(Vec::new());
-    };
-    let table = image_window(name, image, rva as usize, size as usize)?;
-    let read = |at: usize| table.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    let mut fixups = Vec::new();
-    let mut block = 0;
-    while block + 8 <= table.len() {
-        let (Some(page), Some(length)) = (read(block), read(block + 4)) else {
-            break;
-        };
-        if length < 8 {
-            break;
+/// A slice read as a file.
+trait SliceRead {
+    fn read_at(&self, at: u64, out: &mut [u8]) -> usize;
+}
+
+impl SliceRead for [u8] {
+    fn read_at(&self, at: u64, out: &mut [u8]) -> usize {
+        let start = at.min(self.len() as u64) as usize;
+        let n = out.len().min(self.len() - start);
+        out[..n].copy_from_slice(&self[start..start + n]);
+        n
+    }
+}
+
+/// A DIR64 fixup in [`ImageLayout`]'s list (else HIGHLOW).
+const DIR64: u32 = 1 << 31;
+
+/// How a PE image lies in memory at a base: its headers and sections from
+/// the file, and its base relocations for that base applied. What
+/// `map_image_into` writes a window at a time and a lazily filled image
+/// (`lazy_pages::ImageSource`, #1952) a run of pages at a time, so both
+/// make the same bytes; the file is read through `read` (offset, buffer:
+/// bytes read), only where the bytes asked for are.
+pub struct ImageLayout {
+    size: usize,
+    /// The header bytes (from the file's start).
+    headers: usize,
+    /// Each section's (RVA, offset in the file, bytes of it in the file).
+    sections: Vec<(usize, u64, usize)>,
+    is64: bool,
+    delta: u64,
+    /// The fixups' RVAs in address order, DIR64's with [`DIR64`] set.
+    fixups: Vec<u32>,
+    /// Where the header names the base (and what it says), for a 64-bit
+    /// image moved below 4 GiB.
+    header_field: Option<(usize, u64)>,
+}
+
+impl ImageLayout {
+    /// `image` (from a file `file_len` bytes long) at `base`: its
+    /// relocation table read through `read` if it moved.
+    pub fn new(name: &str, image: &PeImage, base: u32, file_len: u64, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Result<Self, LoadError> {
+        let size = image.size_of_image as usize;
+        if size < image.size_of_headers as usize {
+            return Err(LoadError::SectionOutsideImage(name.to_owned(), "headers".to_owned()));
         }
-        for entry in (block + 8..block + length as usize).step_by(2) {
-            let Some(bytes) = table.get(entry..entry + 2) else {
-                break;
-            };
-            let value = u16::from_le_bytes([bytes[0], bytes[1]]);
-            let kind = (value >> 12) as u8;
-            if matches!(kind, 3 | 10) {
-                fixups.push((page.wrapping_add(u32::from(value & 0xFFF)), kind));
+        let mut sections = Vec::with_capacity(image.sections.len());
+        for section in &image.sections {
+            let available = file_len.saturating_sub(u64::from(section.raw_offset)).min(u64::from(section.raw_size)) as usize;
+            if available == 0 {
+                continue;
+            }
+            let at = section.virtual_address as usize;
+            if at + available > size {
+                return Err(LoadError::SectionOutsideImage(name.to_owned(), section.name_string()));
+            }
+            sections.push((at, u64::from(section.raw_offset), available));
+        }
+        // A 64-bit image moves from the base it was linked for (it may be
+        // above 4 GiB) and its header says where it was put below 4 GiB.
+        let (delta, header_base) = if image.is64 {
+            let moved = image.preferred_base != image.image_base as u64;
+            ((base as u64).wrapping_sub(image.preferred_base), moved.then_some(image.image_base as u64))
+        } else {
+            (u64::from(base.wrapping_sub(image.image_base)), None)
+        };
+        let header_field = header_base.map(|value| {
+            let pe = image.bytes.get(0x3C..0x40).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])) as usize;
+            (pe + 48, value)
+        });
+        let mut layout = Self {
+            size,
+            headers: (image.size_of_headers as u64).min(file_len) as usize,
+            sections,
+            is64: image.is64,
+            delta,
+            fixups: Vec::new(),
+            header_field,
+        };
+        if delta != 0 {
+            layout.fixups = layout.relocation_fixups(image.relocations, read);
+        }
+        Ok(layout)
+    }
+
+    /// The image's size in memory.
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    /// Bytes `start..end` (to the image's end) as they lie in memory,
+    /// unrelocated: zeros past the headers and the sections' bytes. None
+    /// when the file gives fewer bytes than it has there.
+    fn raw(&self, start: usize, end: usize, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Option<Vec<u8>> {
+        let end = end.min(self.size).max(start);
+        let mut window = vec![0u8; end - start];
+        let pieces = core::iter::once((0usize, 0u64, self.headers)).chain(self.sections.iter().copied());
+        for (at, raw, available) in pieces {
+            let (from, to) = (at.max(start), (at + available).min(end));
+            if from < to {
+                let out = &mut window[from - start..to - start];
+                if read(raw + (from - at) as u64, out) != out.len() {
+                    return None;
+                }
             }
         }
-        block += length as usize;
+        Some(window)
     }
-    fixups.sort_unstable();
-    Ok(fixups)
+
+    /// Bytes `start..end` (to the image's end) as they lie in memory, its
+    /// base relocations applied. None when the file cannot be read there.
+    pub fn window(&self, start: usize, end: usize, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Option<Vec<u8>> {
+        let end = end.min(self.size).max(start);
+        // A fixup may start up to 7 bytes before the window and reach into
+        // it: lay out those bytes too, apply it, give only the window.
+        let from = start.saturating_sub(8);
+        let mut bytes = self.raw(from, end + 8, read)?;
+        let first = self.fixups.partition_point(|&at| ((at & !DIR64) as usize) < from);
+        for &fixup in self.fixups[first..].iter().take_while(|&&at| ((at & !DIR64) as usize) < end) {
+            let at = (fixup & !DIR64) as usize - from;
+            if fixup & DIR64 != 0 {
+                if let Some(slot) = bytes.get_mut(at..at + 8).filter(|_| self.is64) {
+                    let old = u64::from_le_bytes(slot.try_into().expect("8 bytes"));
+                    slot.copy_from_slice(&old.wrapping_add(self.delta).to_le_bytes());
+                }
+            } else if let Some(slot) = bytes.get_mut(at..at + 4) {
+                let old = u32::from_le_bytes(slot.try_into().expect("4 bytes"));
+                slot.copy_from_slice(&old.wrapping_add(self.delta as u32).to_le_bytes());
+            }
+        }
+        if let Some((at, value)) = self.header_field {
+            for (i, byte) in value.to_le_bytes().iter().enumerate() {
+                if (start..end).contains(&(at + i)) {
+                    bytes[at + i - from] = *byte;
+                }
+            }
+        }
+        bytes.truncate(end - from);
+        bytes.drain(..start - from);
+        Some(bytes)
+    }
+
+    /// The image's base relocations (its table at `relocations`, as laid
+    /// out): where each fixup is, in address order (HIGHLOW and DIR64).
+    fn relocation_fixups(&self, relocations: Option<(u32, u32)>, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Vec<u32> {
+        let Some((rva, size)) = relocations else {
+            return Vec::new();
+        };
+        let start = rva as usize;
+        let Some(table) = self.raw(start, start.saturating_add(size as usize), read) else { return Vec::new() };
+        let word = |at: usize| table.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        let mut fixups = Vec::new();
+        let mut block = 0;
+        while block + 8 <= table.len() {
+            let (Some(page), Some(length)) = (word(block), word(block + 4)) else {
+                break;
+            };
+            if length < 8 {
+                break;
+            }
+            for entry in (block + 8..block + length as usize).step_by(2) {
+                let Some(bytes) = table.get(entry..entry + 2) else {
+                    break;
+                };
+                let value = u16::from_le_bytes([bytes[0], bytes[1]]);
+                let at = page.wrapping_add(u32::from(value & 0xFFF));
+                // (One past 2 GiB is past any image a process holds.)
+                match value >> 12 {
+                    3 if at & DIR64 == 0 => fixups.push(at),
+                    10 if at & DIR64 == 0 => fixups.push(at | DIR64),
+                    _ => {}
+                }
+            }
+            block += length as usize;
+        }
+        // In address order, HIGHLOW before DIR64 at one address (as the
+        // pairs of address and type sorted).
+        fixups.sort_unstable_by_key(|&fixup| (fixup & !DIR64, fixup));
+        fixups
+    }
 }
 
 #[cfg(test)]

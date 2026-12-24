@@ -34,7 +34,7 @@ impl NativeMemory<'_> {
         *reserved = kept;
         drop(reserved);
         self.runner.space.unmap(start, end - start);
-        self.runner.shared_pages.borrow_mut().retain(|&va, pages| va + pages.len() as u64 <= start || va >= end);
+        self.runner.shared_pages.borrow_mut().retain(|&va, (pages, _)| va + pages.len() as u64 <= start || va >= end);
         true
     }
 }
@@ -49,6 +49,8 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn set_page_access(&mut self, va: u64, size: u64, access: memory::PageAccess) -> bool {
+        // (Pages filled from their file when touched get it when mapped.)
+        self.runner.note_lazy_access(va, size, access);
         self.runner.space.set_access(va, size, access)
     }
 
@@ -211,11 +213,20 @@ impl GuestMemory for NativeMemory<'_> {
         if va & (PAGE - 1) != 0 || !runner.reserved.borrow().iter().any(|&(s, e)| va >= s && va + size <= e) {
             return false;
         }
-        let frames: Vec<u64> = (0..pages.len() / PAGE as usize).map(|i| crate::paging::to_physical(pages.page(i) as u64)).collect();
-        if !runner.space.map_copy_on_write(va, &frames) {
-            return false;
+        let count = pages.len() / PAGE as usize;
+        if pages.is_lazy() {
+            // Filled from their file as they are touched (#1952): none
+            // mapped now (`Runner::fault_in`).
+            runner.space.unmap(va, size);
+        } else {
+            let Some(frames) = (0..count).map(|i| pages.filled(i).map(|page| crate::paging::to_physical(page as u64))).collect::<Option<Vec<u64>>>() else {
+                return false;
+            };
+            if !runner.space.map_copy_on_write(va, &frames) {
+                return false;
+            }
         }
-        runner.shared_pages.borrow_mut().insert(va, pages.clone());
+        runner.shared_pages.borrow_mut().insert(va, (pages.clone(), otw_vm::kernel::lazy_pages::PageRights::new(count)));
         true
     }
 

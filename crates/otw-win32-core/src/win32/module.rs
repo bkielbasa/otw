@@ -164,11 +164,14 @@ fn load_library_from(
     // A data file may be of either kind; a DLL to run, the process's.
     let process = Bitness::of(memory);
     let wanted = (flags & AS_DATAFILE == 0).then_some(process);
-    let Some((guest_path, bytes, identity)) = find_dll(ctx, requested, wanted, &mut |guest| brokered_read(ctx, memory, guest)) else {
+    // A big DLL loaded to run where its image's pages can be shared is
+    // read in parts, as its pages are touched (#1952).
+    let in_parts = memory.can_share_pages() && flags & AS_DATAFILE == 0;
+    let Some(found) = find_dll(ctx, requested, wanted, &mut |guest| brokered_read(ctx, memory, guest), in_parts) else {
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     };
-    let image = PeImage::parse(bytes).map_err(|_| 193u32)?; // ERROR_BAD_EXE_FORMAT
+    let image = found.parse().map_err(|_| 193u32)?; // ERROR_BAD_EXE_FORMAT
     // A .NET assembly of IL only, built for any CPU (PE32), loads in a
     // 64-bit process as well: mapped, with nothing of it to run or bind
     // (the .NET runtime loads assemblies this way).
@@ -197,16 +200,20 @@ fn load_library_from(
     // A big DLL's image is laid out once and its pages shared by the
     // processes that load it at this base (copy-on-write); others are laid
     // out and relocated a part at a time, straight into the process.
-    let shared = identity
+    let shared = found
+        .identity
+        .as_deref()
         .filter(|_| memory.can_share_pages() && flags & AS_DATAFILE == 0)
-        .and_then(|identity| shared_image(&file, &image, &identity, base));
-    if !shared.is_some_and(|pages| memory.map_shared_pages(base, &pages))
-        && !loader::map_image_into(&file, &image, memory, base).map_err(|_| 193u32)?
-    {
-        return Err(8);
+        .and_then(|identity| shared_image(&file, &image, identity, base, found.file.clone()));
+    if !shared.is_some_and(|pages| memory.map_shared_pages(base, &pages)) {
+        // Laid out into the process: from the whole file.
+        let whole = if found.file.is_some() { Some(found.parse_whole().ok_or(193u32)?) } else { None };
+        if !loader::map_image_into(&file, whole.as_ref().unwrap_or(&image), memory, base).map_err(|_| 193u32)? {
+            return Err(8);
+        }
     }
     let mut module = LoadedModule::at(file.clone(), &image, base);
-    module.path = guest_path;
+    module.path = found.guest;
     if flags & AS_DATAFILE != 0 {
         // Nothing of it runs: not even for new threads (an IL-only
         // assembly's entry jumps through an import left unbound).
@@ -307,18 +314,31 @@ fn missing_dependency(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: &Pe
                 }
             })));
         }
-        let (_, bytes, _) = find_dll(ctx, dll, Some(wanted), &mut |guest| brokered_read(ctx, memory, guest))?;
-        let found = PeImage::parse(bytes).ok().filter(|found| found.is64 == x64 && found.is_arm64() == image.is_arm64())?;
+        // (Its exports and imports only: a big one is read in parts.)
+        let dependency = find_dll(ctx, dll, Some(wanted), &mut |guest| brokered_read(ctx, memory, guest), true)?;
+        let found = dependency.parse().ok().filter(|found| found.is64 == x64 && found.is_arm64() == image.is_arm64())?;
         Some(dlls::Found::File(found))
     })
 }
 
 /// The pages of `image` laid out and relocated for `base`, shared by every
 /// process that maps that file there (`identity`: its path, size and
-/// time). None when there is no memory for them.
-pub fn shared_image(file: &str, image: &PeImage, identity: &str, base: u32) -> Option<std::sync::Arc<crate::kernel::memory::SharedPages>> {
+/// time). None when there is no memory for them. With `in_parts` (the
+/// image parsed from it, `PeImage::parse_file`) the pages are laid out
+/// from that file as they are first touched (#1952), else at once.
+pub fn shared_image(
+    file: &str,
+    image: &PeImage,
+    identity: &str,
+    base: u32,
+    in_parts: Option<FileInParts>,
+) -> Option<std::sync::Arc<crate::kernel::memory::SharedPages>> {
     use crate::kernel::memory::{shared_pages, FillPages, SharedPages};
     shared_pages(&format!("image {identity} at {base:#x}"), || {
+        if let Some(open) = in_parts {
+            let source = crate::kernel::lazy_pages::ImageSource::new(file, image, base, Box::new(open)).ok()?;
+            return SharedPages::lazy(image.size_of_image as usize, Box::new(source));
+        }
         let mut pages = SharedPages::new(image.size_of_image as usize)?;
         let filled = loader::map_image_into(file, image, &mut FillPages { pages: &mut pages, base }, base).ok()?;
         filled.then_some(pages)
@@ -440,12 +460,14 @@ fn brokered_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[u8]) -
 /// sandbox broker opened it for the process ([`brokered_read`]). Searched
 /// for by name, a DLL not of the `wanted` kind is passed over
 /// ([`Bitness::fits`]); one given by its path is taken as it is.
+/// `in_parts`: a big native DLL may be read in parts ([`FoundDll::file`]).
 fn find_dll(
     ctx: &ApiContext,
     requested: &str,
     wanted: Option<Bitness>,
     broker: &mut dyn FnMut(&[u8]) -> bool,
-) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>, Option<String>)> {
+    in_parts: bool,
+) -> Option<FoundDll> {
     let has_dir = requested.contains(['\\', '/', ':']);
     let mut candidates: Vec<Vec<u8>> = Vec::new();
     let last = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
@@ -506,17 +528,92 @@ fn find_dll(
             },
             Err(_) => continue,
         };
-        if let Some((bytes, identity)) = read_dll(&host) {
+        if let Some((bytes, identity, file)) = read_dll(&host, in_parts) {
             if !has_dir && wanted.is_some_and(|wanted| !wanted.fits(&bytes)) {
                 if trace() {
                     eprintln!("[module] {}: of the other kind, passed over", String::from_utf8_lossy(&guest));
                 }
                 continue;
             }
-            return Some((guest, bytes, identity));
+            return Some(FoundDll { guest, bytes, identity, file, host });
         }
     }
     None
+}
+
+/// A DLL `find_dll` found: its guest path, its bytes (its first page alone
+/// when it is read in parts), for a big one what tells its file apart
+/// (path, size, time), under which processes share its image
+/// (`load_library`), and the file open to be read in parts (#1952).
+struct FoundDll {
+    guest: Vec<u8>,
+    bytes: std::sync::Arc<Vec<u8>>,
+    identity: Option<String>,
+    file: Option<FileInParts>,
+    host: std::path::PathBuf,
+}
+
+impl FoundDll {
+    /// Its image: read in parts from its file (headers, exports, imports)
+    /// or from its bytes.
+    fn parse(&self) -> Result<PeImage, crate::kernel::pe::PeError> {
+        match &self.file {
+            Some(file) => PeImage::parse_file(file),
+            None => PeImage::parse(self.bytes.clone()),
+        }
+    }
+
+    /// Its image from the whole file (one read in parts, laid out into a
+    /// process after all).
+    fn parse_whole(&self) -> Option<PeImage> {
+        match &self.file {
+            Some(_) => PeImage::parse(read_dll(&self.host, false)?.0).ok(),
+            None => PeImage::parse(self.bytes.clone()).ok(),
+        }
+    }
+}
+
+/// A file open to be read in parts: the pages of a DLL's image or of a
+/// view of the file are read from it when a process first touches them
+/// (#1952: Firefox's 174 MB xul.dll was read whole at every cold start;
+/// #1953: its omni.ja archives copied whole into their views). The handle
+/// keeps the file as it was if it is deleted or replaced while mapped (the
+/// kernel's file layer reads it into memory first), as Windows keeps a
+/// mapped image; its length is the file's when opened.
+/// (A copy is the same handle.)
+#[derive(Clone)]
+pub struct FileInParts {
+    file: std::sync::Arc<std::sync::Mutex<std::fs::File>>,
+    len: u64,
+}
+
+impl FileInParts {
+    fn open(host: &std::path::Path, len: u64) -> Option<Self> {
+        Some(Self { file: std::sync::Arc::new(std::sync::Mutex::new(std::fs::File::open(host).ok()?)), len })
+    }
+}
+
+impl crate::kernel::pe::ReadAt for FileInParts {
+    fn len(&self) -> u64 {
+        self.len
+    }
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> usize {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = self.file.lock().unwrap_or_else(|p| p.into_inner());
+        // (On a host a copy of a handle shares its position: left as it was.)
+        let position = file.stream_position().unwrap_or(0);
+        let mut done = 0;
+        if file.seek(SeekFrom::Start(offset)).is_ok() {
+            while done < buffer.len() {
+                match file.read(&mut buffer[done..]) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => done += n,
+                }
+            }
+        }
+        let _ = file.seek(SeekFrom::Start(position));
+        done
+    }
 }
 
 /// Big DLLs as last read, by host path, with the size and time of the file
@@ -541,18 +638,33 @@ fn file_cache() -> std::sync::MutexGuard<'static, std::collections::HashMap<std:
 /// big ones are read once and shared, never copied (a copy of xul.dll for
 /// every process that loads it ran a 3 GiB machine out of memory), while
 /// the file is unchanged.
-fn read_dll(host: &std::path::Path) -> Option<(std::sync::Arc<Vec<u8>>, Option<String>)> {
+///
+/// `in_parts`: a big native DLL (no CLR header: a .NET assembly is read
+/// whole) is not read but opened, its first page alone read (what tells
+/// its kind, `Bitness::fits`), its image read in parts (#1952).
+fn read_dll(host: &std::path::Path, in_parts: bool) -> Option<(std::sync::Arc<Vec<u8>>, Option<String>, Option<FileInParts>)> {
     let metadata = std::fs::metadata(host).ok()?;
     if !metadata.is_file() {
         return None;
     }
     let (len, modified) = (metadata.len(), metadata.modified().ok());
     if len < CACHE_FROM {
-        return std::fs::read(host).ok().map(|bytes| (std::sync::Arc::new(bytes), None));
+        return std::fs::read(host).ok().map(|bytes| (std::sync::Arc::new(bytes), None, None));
     }
     let identity = Some(format!("{host:?} {len} {modified:?}"));
+    if in_parts {
+        if let Some(file) = FileInParts::open(host, len) {
+            let mut head = vec![0u8; 4096];
+            let n = crate::kernel::pe::ReadAt::read_at(&file, 0, &mut head);
+            head.truncate(n);
+            // A native PE whose headers tell it so; anything else whole.
+            if crate::kernel::pe::data_directory(&head, crate::kernel::pe::CLR_DIRECTORY) == Some((0, 0)) {
+                return Some((std::sync::Arc::new(head), identity, Some(file)));
+            }
+        }
+    }
     if let Some(cached) = file_cache().get(host).filter(|c| c.len == len && c.modified == modified) {
-        return Some((cached.bytes.clone(), identity));
+        return Some((cached.bytes.clone(), identity, None));
     }
     let bytes = std::sync::Arc::new(std::fs::read(host).ok()?);
     let mut cache = file_cache();
@@ -560,7 +672,7 @@ fn read_dll(host: &std::path::Path) -> Option<(std::sync::Arc<Vec<u8>>, Option<S
     if used + len <= CACHE_LIMIT {
         cache.insert(host.to_path_buf(), CachedFile { len, modified, bytes: bytes.clone() });
     }
-    Some((bytes, identity))
+    Some((bytes, identity, None))
 }
 
 /// Whether the comctl32 a process has (version 6 with the common
@@ -743,7 +855,7 @@ mod tests {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().program_path = b"C:\\APP\\APP.EXE".to_vec();
         ctx.shared.borrow_mut().current_dir = b"C:\\APP".to_vec();
-        let find = |name: &str, wanted: Option<Bitness>| find_dll(&ctx, name, wanted, &mut |_| false).map(|(guest, _, _)| String::from_utf8(guest).unwrap());
+        let find = |name: &str, wanted: Option<Bitness>| find_dll(&ctx, name, wanted, &mut |_| false, false).map(|found| String::from_utf8(found.guest).unwrap());
         let (x86_process, x64_process) = (Bitness { x64: false, arm64: false }, Bitness { x64: true, arm64: false });
         assert_eq!(find("msvcr120_clr0400.dll", Some(x86_process)).as_deref(), Some("C:\\WINDOWS\\SysWOW64\\msvcr120_clr0400.dll"));
         assert_eq!(find("msvcr120_clr0400.dll", Some(x64_process)).as_deref(), Some("C:\\WINDOWS\\SYSTEM32\\msvcr120_clr0400.dll"));
@@ -787,12 +899,12 @@ mod tests {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().program_path = b"C:\\APP\\APP.EXE".to_vec();
         ctx.shared.borrow_mut().needs_nt = true;
-        let find = |name: &str, wanted: Bitness| find_dll(&ctx, name, Some(wanted), &mut |_| false).map(|(guest, _, _)| String::from_utf8(guest).unwrap());
+        let find = |name: &str, wanted: Bitness| find_dll(&ctx, name, Some(wanted), &mut |_| false, false).map(|found| String::from_utf8(found.guest).unwrap());
         let (x86_process, x64_process) = (Bitness { x64: false, arm64: false }, Bitness { x64: true, arm64: false });
         assert_eq!(find("msvcp140.dll", x64_process).as_deref(), Some("C:\\WINDOWS\\SYSTEM\\msvcp140.dll"));
         assert_eq!(find("msvcp140.dll", x86_process).as_deref(), Some("C:\\WINDOWS\\SysWOW64\\msvcp140.dll"));
         assert_eq!(find("old32.dll", x86_process).as_deref(), Some("C:\\WINDOWS\\SYSTEM32\\old32.dll"));
-        let (_, bytes, _) = find_dll(&ctx, "C:\\WINDOWS\\System32\\msvcp140.dll", Some(x86_process), &mut |_| false).unwrap();
+        let bytes = find_dll(&ctx, "C:\\WINDOWS\\System32\\msvcp140.dll", Some(x86_process), &mut |_| false, false).unwrap().bytes;
         assert!(x86_process.fits(&bytes), "System32 is SysWOW64 for it");
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
@@ -862,26 +974,62 @@ mod tests {
         let path = dir.join("big.dll");
         let first = vec![1u8; CACHE_FROM as usize + 10];
         std::fs::write(&path, &first).unwrap();
-        let (read, identity) = read_dll(&path).unwrap();
+        let (read, identity, _) = read_dll(&path, false).unwrap();
         assert_eq!(*read, first);
         assert!(file_cache().contains_key(&path));
         // Read again, it is the same bytes, not a copy of them (#77).
-        let (again, same) = read_dll(&path).unwrap();
+        let (again, same, _) = read_dll(&path, false).unwrap();
         assert!(std::sync::Arc::ptr_eq(&read, &again));
         assert!(identity.is_some() && identity == same, "the same file is told by the same identity");
         // A changed file (another size) is read again, and is another file.
         let second = vec![2u8; CACHE_FROM as usize + 20];
         std::fs::write(&path, &second).unwrap();
-        let (changed, other) = read_dll(&path).unwrap();
+        let (changed, other, _) = read_dll(&path, false).unwrap();
         assert_eq!(*changed, second);
         assert_ne!(other, identity);
         // Small files are not kept (nor shared).
         let small = dir.join("small.dll");
         std::fs::write(&small, b"MZ").unwrap();
-        assert_eq!(read_dll(&small).unwrap(), (std::sync::Arc::new(b"MZ".to_vec()), None));
+        let (bytes, identity, file) = read_dll(&small, true).unwrap();
+        assert_eq!((bytes, identity, file.is_none()), (std::sync::Arc::new(b"MZ".to_vec()), None, true));
         assert!(!file_cache().contains_key(&small));
-        assert!(read_dll(&dir).is_none());
+        assert!(read_dll(&dir, false).is_none());
         file_cache().remove(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_big_native_dll_is_opened_to_be_read_in_parts_and_others_are_read_whole() {
+        // #1952: Firefox's xul.dll, 174 MB, was read whole at every cold
+        // start; its image's pages are read as they are touched instead.
+        let dir = crate::win32::crt::TestDir::new("dll-in-parts").kept();
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut native = pe(true, true, &[], &["f"]);
+        native.resize(CACHE_FROM as usize + 0x1000, 0x5A);
+        let path = dir.join("native.dll");
+        std::fs::write(&path, &native).unwrap();
+        let (head, identity, file) = read_dll(&path, true).unwrap();
+        assert_eq!(*head, native[..4096], "its first page alone");
+        assert!(identity.is_some());
+        let file = file.expect("open to be read in parts");
+        assert_eq!(crate::kernel::pe::ReadAt::len(&file), native.len() as u64);
+        let mut part = [0u8; 16];
+        assert_eq!(crate::kernel::pe::ReadAt::read_at(&file, native.len() as u64 - 8, &mut part), 8);
+        assert_eq!(part[..8], native[native.len() - 8..]);
+        assert!(!file_cache().contains_key(&path), "nothing of it kept whole");
+        // An assembly (a CLR header) and a file that is no PE: whole.
+        let assembly = dir.join("assembly.dll");
+        let mut bytes = crate::kernel::pe::testing::with_clr_header(pe(false, true, &[], &[]), 1);
+        bytes.resize(CACHE_FROM as usize + 0x1000, 0);
+        std::fs::write(&assembly, &bytes).unwrap();
+        let (read, _, file) = read_dll(&assembly, true).unwrap();
+        assert!(file.is_none() && *read == bytes);
+        let junk = dir.join("junk.dll");
+        std::fs::write(&junk, vec![1u8; CACHE_FROM as usize]).unwrap();
+        assert!(read_dll(&junk, true).unwrap().2.is_none());
+        for path in [&assembly, &junk] {
+            file_cache().remove(path);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -967,6 +1115,7 @@ mod tests {
         let (at, pages) = &first_memory.shared[0];
         assert_eq!(*at, base);
         assert!(std::sync::Arc::ptr_eq(pages, &second_memory.shared[0].1), "the same pages, not a copy each");
+        assert!(pages.is_lazy(), "laid out from its file as its pages are touched (#1952)");
         assert_eq!(pages.read(0, 2), b"MZ", "the image laid out");
         assert_eq!(first_memory.read_bytes(base, 2).unwrap(), b"MZ");
         assert!(first_memory.memory.0.len() < 0x1000, "nothing of the image copied into the process");
@@ -1031,15 +1180,15 @@ mod broker_tests {
         ctx.shared.borrow_mut().token = lockdown;
         ctx.shared.borrow_mut().program_path = b"C:\\Program Files\\Mozilla Firefox\\firefox.exe".to_vec();
         let mut m = Brokered::new(&ctx, user.clone(), &[], &["\\??\\C:\\Program Files\\Mozilla Firefox\\"]);
-        assert!(find_dll(&ctx, "late.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest)).is_none(), "no interception: refused");
+        assert!(find_dll(&ctx, "late.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest), false).is_none(), "no interception: refused");
         let mut m = Brokered::new(&ctx, user, &["NtOpenFile"], &["\\??\\C:\\Program Files\\Mozilla Firefox\\"]);
-        let (guest, bytes, _) = find_dll(&ctx, "late.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest)).expect("loaded");
-        assert_eq!(guest, b"C:\\Program Files\\Mozilla Firefox\\late.dll");
-        assert_eq!(bytes.as_slice(), b"MZ late");
+        let found = find_dll(&ctx, "late.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest), false).expect("loaded");
+        assert_eq!(found.guest, b"C:\\Program Files\\Mozilla Firefox\\late.dll");
+        assert_eq!(found.bytes.as_slice(), b"MZ late");
         // Only the file that is there was asked for.
         assert_eq!(m.calls, [("NtOpenFile".to_string(), "\\??\\C:\\Program Files\\Mozilla Firefox\\late.dll".to_string())]);
         // Outside the policy: not loaded.
-        assert!(find_dll(&ctx, "C:\\Users\\U\\planted.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest)).is_none());
+        assert!(find_dll(&ctx, "C:\\Users\\U\\planted.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest), false).is_none());
         assert_eq!(m.calls.len(), 2);
     }
 }

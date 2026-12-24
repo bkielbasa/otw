@@ -325,8 +325,10 @@ pub(crate) struct Runner {
     /// 4 GiB with its low alias), by address: size, alias, the memory.
     shared: RefCell<alloc::collections::BTreeMap<u64, (u64, Option<u64>, alloc::sync::Arc<memory::SharedMemory>)>>,
     /// Pages mapped copy-on-write (DLL images, read-only views of files,
-    /// which other processes map too), by address: kept while mapped.
-    shared_pages: RefCell<alloc::collections::BTreeMap<u64, alloc::sync::Arc<memory::SharedPages>>>,
+    /// which other processes map too), by address: kept while mapped. Of
+    /// pages filled from their file when first touched (#1952), the rights
+    /// the subsystem gave the pages not mapped yet.
+    shared_pages: RefCell<alloc::collections::BTreeMap<u64, (alloc::sync::Arc<memory::SharedPages>, otw_vm::kernel::lazy_pages::PageRights)>>,
     /// The code the kernel put in the program's memory (import thunks and
     /// the machine code bound to imports): [start, end).
     pub(crate) code: Cell<(u64, u64)>,
@@ -434,7 +436,79 @@ impl Runner {
 
     /// Make the page at `address` if the program may use it.
     pub(crate) fn fault_in(&self, address: u64) -> bool {
+        if let Some(mapped) = self.fault_in_shared(address) {
+            return mapped;
+        }
         self.reserved_at(address) && !self.space.is_mapped(address) && self.space.map(address & !(PAGE - 1), PAGE)
+    }
+
+    /// A page of shared pages filled from their file when first touched
+    /// (a big DLL's image, a view of a file: #1952, #1953): filled with
+    /// the rest of its run (`memory::FILL_RUN`, read from the file), and
+    /// the run's filled pages not mapped yet mapped copy-on-write with
+    /// the rights given them. None: `address` is in no such pages; false:
+    /// its bytes could not be read (the program's fault).
+    fn fault_in_shared(&self, address: u64) -> Option<bool> {
+        let (start, pages) = {
+            let shared = self.shared_pages.borrow();
+            let (&start, (pages, _)) = shared.range(..=address).next_back()?;
+            (address < start + pages.len() as u64 && pages.is_lazy()).then(|| (start, pages.clone()))?
+        };
+        if self.space.is_mapped(address) {
+            return Some(true);
+        }
+        let index = ((address - start) / PAGE) as usize;
+        if pages.page(index).is_none() {
+            log!("[mem] the page at {address:#x} could not be read from its file");
+            return Some(false);
+        }
+        // Each stretch of pages filled and not mapped, mapped at once.
+        let run = pages.run_of(index);
+        let mut at = run.start;
+        while at < run.end {
+            let va = |i: usize| start + i as u64 * PAGE;
+            let frames: Vec<u64> = (at..run.end)
+                .map_while(|i| pages.filled(i).filter(|_| !self.space.is_mapped(va(i))))
+                .map(|page| crate::paging::to_physical(page as u64))
+                .collect();
+            if frames.is_empty() {
+                at += 1;
+                continue;
+            }
+            if !self.space.map_copy_on_write(va(at), &frames) {
+                return Some(false);
+            }
+            // Then the rights the subsystem gave them, a stretch of one
+            // at a time (copy-on-write is the rights of ReadWrite).
+            let rights: Vec<memory::PageAccess> = {
+                let shared = self.shared_pages.borrow();
+                let Some((_, rights)) = shared.get(&start) else { return Some(true) };
+                (at..at + frames.len()).map(|i| rights.get(i)).collect()
+            };
+            let mut from = 0;
+            while from < rights.len() {
+                let same = rights[from..].iter().take_while(|&&r| r == rights[from]).count();
+                if rights[from] != memory::PageAccess::ReadWrite {
+                    self.space.set_access(va(at + from), same as u64 * PAGE, rights[from]);
+                }
+                from += same;
+            }
+            at += frames.len();
+        }
+        Some(true)
+    }
+
+    /// The pages of [va, va + size) in shared pages filled when first
+    /// touched get `access` when they are mapped (`set_page_access` sets
+    /// only pages mapped already).
+    pub(crate) fn note_lazy_access(&self, va: u64, size: u64, access: memory::PageAccess) {
+        let Ok(mut shared) = self.shared_pages.try_borrow_mut() else { return };
+        let end = va.saturating_add(size);
+        for (&start, (pages, rights)) in shared.range_mut(..end) {
+            if pages.is_lazy() && start + (pages.len() as u64) > va {
+                rights.set(start, va, size, access);
+            }
+        }
     }
 
     /// Where the program's part of the address space ends.
