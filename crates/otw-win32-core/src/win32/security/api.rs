@@ -30,6 +30,8 @@ mod object_tests;
 mod acl_header_tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod inno_temp_dir_tests;
 pub use self::{objects::*, token_info::*};
 
 const INSUFFICIENT_BUFFER: u32 = 122;
