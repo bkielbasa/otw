@@ -802,6 +802,41 @@ mod call_tests {
     }
 
     #[test]
+    fn set_file_information_by_handle_sets_the_end_of_file_and_asks_about_an_allocation() {
+        // FileEndOfFileInfo and FileAllocationInfo did nothing and said
+        // yes (#1828).
+        let drive = Drive::new("eof");
+        std::fs::write(drive.0.join("Profile/cache.bin"), b"0123456789").unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        text(&mut memory, PATH, "C:\\Profile\\cache.bin");
+        let (handle, _) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0xC000_0000, 3, 0, 3, 0x80, 0]);
+        assert_ne!(handle, u32::MAX);
+        let set = |memory: &mut Sparse, handle: u32, class: u64, length: u64| {
+            crate::win32::nt::call(&ctx, memory, "SetFileInformationByHandle", &[u64::from(handle), class, u64::from(DATA), length]).unwrap().value
+        };
+        memory.write_bytes(DATA, &4u64.to_le_bytes());
+        assert_eq!(set(&mut memory, handle, 6, 8), 1);
+        assert_eq!(crate::win32::crt::file_size(&ctx, handle), Some(4));
+        // An allocation leaves the size.
+        memory.write_bytes(DATA, &4096u64.to_le_bytes());
+        assert_eq!(set(&mut memory, handle, 5, 8), 1);
+        assert_eq!(crate::win32::crt::file_size(&ctx, handle), Some(4));
+        // Too short for a LARGE_INTEGER: ERROR_BAD_LENGTH.
+        assert_eq!(set(&mut memory, handle, 6, 4), 0);
+        assert_eq!(last_error(&ctx), 24);
+        call(&ctx, &mut memory, "CloseHandle", &[handle]);
+        assert_eq!(std::fs::read(drive.0.join("Profile/cache.bin")).unwrap(), b"0123");
+        // A handle opened to read only: ERROR_ACCESS_DENIED, the file as it was.
+        let (handle, _) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0x8000_0000, 3, 0, 3, 0x80, 0]);
+        memory.write_bytes(DATA, &1u64.to_le_bytes());
+        assert_eq!(set(&mut memory, handle, 6, 8), 0);
+        assert_eq!(last_error(&ctx), 5);
+        call(&ctx, &mut memory, "CloseHandle", &[handle]);
+        assert_eq!(std::fs::read(drive.0.join("Profile/cache.bin")).unwrap(), b"0123");
+    }
+
+    #[test]
     fn another_thread_has_the_lock_while_a_read_waits_for_the_disk() {
         // The disk read below goes on only once another thread of the
         // process took the lock and gave it back: held across the read,

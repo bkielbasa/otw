@@ -363,6 +363,44 @@ pub fn file_size(ctx: &ApiContext, handle: u32) -> Option<u64> {
     shared.files.get(&handle)?.metadata().ok().map(|m| m.len())
 }
 
+/// Whether the open file could be `size` bytes long, its drive having
+/// room (#1828: an allocation asked for; a host's drive is asked when
+/// written).
+#[cfg(not(feature = "std"))]
+pub fn can_hold(file: &std::fs::File, size: u64) -> bool {
+    file.can_hold(size)
+}
+
+#[cfg(feature = "std")]
+pub fn can_hold(_: &std::fs::File, _: u64) -> bool {
+    true
+}
+
+/// SetFileInformationByHandle's FileEndOfFileInfo (the size of the open
+/// file `handle` set) and FileAllocationInfo (`allocation`: whether its
+/// drive has room for that size asked, the size left): ERROR_DISK_FULL
+/// when it has none, at the call (#1828), ERROR_ACCESS_DENIED when the
+/// handle cannot write, ERROR_INVALID_HANDLE when it is no open file.
+pub fn set_size(ctx: &ApiContext, handle: u32, size: u64, allocation: bool) -> Result<(), u32> {
+    let set = {
+        let shared = ctx.shared.borrow();
+        let file = shared.files.get(&handle).ok_or(6u32)?;
+        if !host_writable(file) {
+            return Err(5);
+        }
+        if allocation {
+            return if can_hold(file, size) { Ok(()) } else { Err(112) };
+        }
+        file.set_len(size)
+    };
+    crate::win32::kernel32::after_handle_write(ctx, handle);
+    match set {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::StorageFull => Err(112),
+        Err(_) => Err(5),
+    }
+}
+
 /// Whether every write of `handle` goes to the end of the file, wherever
 /// its position is: a handle opened with FILE_APPEND_DATA alone, by
 /// `_O_APPEND` or by fopen's "a" (the host's own append mode, #580,

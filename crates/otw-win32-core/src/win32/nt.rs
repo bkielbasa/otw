@@ -656,6 +656,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     _ => ok(1),
                 };
             }
+            // FileAllocationInfo, FileEndOfFileInfo (a LARGE_INTEGER): as
+            // NtSetInformationFile's 19 and 20, refused at the call with
+            // ERROR_DISK_FULL when the drive has no room (#1828).
+            if matches!(p(1), 5 | 6) {
+                if p(3) < 8 {
+                    set_error(ctx, 24); // ERROR_BAD_LENGTH
+                    return ok(0);
+                }
+                let size = memory.read_u64(p(2)).unwrap_or(0);
+                return match crate::win32::crt::set_size(ctx, p(0), size, p(1) == 5) {
+                    Ok(()) => ok(1),
+                    Err(code) => {
+                        set_error(ctx, code);
+                        ok(0)
+                    }
+                };
+            }
             if p(1) != 0 {
                 return ok(1);
             }
@@ -989,6 +1006,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             0xC000_0022 => 5,
             0xC000_0008 => 6,
             0xC000_0017 => 8,
+            0xC000_007F => 112,
             0xC000_0002 => 50,
             0xC000_000D => 87,
             0xC000_0023 => 122,

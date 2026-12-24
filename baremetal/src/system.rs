@@ -454,6 +454,15 @@ impl System for Kernel {
         otw_vm::platform::file_pages::patch(&mut data, size, parts) && self.write_file(path, &data)
     }
 
+    /// Drive C:'s free clusters and FAT32's 4 GiB (#1828); files in memory
+    /// and other drives take what they are given.
+    fn can_hold(&self, path: &str, there: u64, size: u64) -> bool {
+        match (self.writable_drive(), on_drive(path)) {
+            (Some(drive), Some(_)) => drive.can_grow(there, size).unwrap_or(true),
+            _ => true,
+        }
+    }
+
     fn info(&self, path: &str) -> Option<FileInfo> {
         if let Some((fs, rest)) = self.other(path) {
             return fs.info(&rest).ok().map(|e| file_info(e, self.boot_filetime(), letter(path)));

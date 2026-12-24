@@ -463,6 +463,37 @@ impl Fat32FileSystem {
         Ok(())
     }
 
+    /// Whether a file `from` bytes long on the volume can be made `to`
+    /// bytes long (#1828): FAT32 holds no file of 4 GiB or more, and the
+    /// clusters it needs more must be free (looked for from where the next
+    /// is taken, no further than that many are found). Windows' FAT takes
+    /// the clusters when the size is set, and refuses one it cannot hold
+    /// then (STATUS_DISK_FULL: fastfat's FatSetEndOfFileInfo, in
+    /// Microsoft's driver samples); here they are taken when the file is
+    /// written back, and asked about when it is set.
+    pub fn can_grow(&self, from: u64, to: u64) -> Result<bool, Fat32Error> {
+        if to > u32::MAX as u64 {
+            return Ok(false);
+        }
+        let cluster = self.cluster_size() as u64;
+        let more = to.div_ceil(cluster).saturating_sub(from.div_ceil(cluster));
+        if more == 0 {
+            return Ok(true);
+        }
+        if more > self.cluster_count as u64 {
+            return Ok(false);
+        }
+        let mut state = self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let hint = state.next_free;
+        let found = self.free_clusters(&mut *state, more as usize);
+        state.next_free = hint;
+        match found {
+            Ok(_) => Ok(true),
+            Err(Fat32Error::Full) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     /// `count` free clusters (not yet marked used).
     fn free_clusters(&self, state: &mut WriteState, count: usize) -> Result<Vec<u32>, Fat32Error> {
         let mut found = Vec::with_capacity(count);

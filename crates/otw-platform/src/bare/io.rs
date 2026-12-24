@@ -31,6 +31,8 @@ pub enum ErrorKind {
     Unsupported,
     UnexpectedEof,
     OutOfMemory,
+    /// No room on the drive (Windows' ERROR_DISK_FULL).
+    StorageFull,
     Other,
 }
 

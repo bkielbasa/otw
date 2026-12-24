@@ -38,6 +38,11 @@ pub trait Store {
     /// grown by zeros), then `parts` (offset, bytes) written over it:
     /// whether it was.
     fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool;
+    /// Whether the file at `path`, `on_drive` bytes long there, can be
+    /// made `size` bytes long on its drive (room for it, #1828).
+    fn can_hold(&self, _path: &str, _on_drive: u64, _size: u64) -> bool {
+        true
+    }
 }
 
 /// How long a change an open file holds may wait before it is written
@@ -208,6 +213,26 @@ impl Contents {
             self.flush(store);
         }
         Some(end)
+    }
+
+    /// [`Contents::set_len`], if the file's drive can hold it (#1828):
+    /// made longer, the store is asked first, and false (nothing changed)
+    /// if it cannot, as Windows refuses SetEndOfFile then (it takes the
+    /// clusters at once). Asked, not kept for it: another file may take
+    /// the room before this one is written back, which then fails as
+    /// before.
+    pub fn resize(&mut self, store: &dyn Store, size: u64) -> bool {
+        if !self.can_hold(store, size) {
+            return false;
+        }
+        self.set_len(size);
+        true
+    }
+
+    /// Whether the file could be `size` bytes long: no longer than now,
+    /// or its drive has room (an allocation asked for, #1828).
+    pub fn can_hold(&self, store: &dyn Store, size: u64) -> bool {
+        size <= self.size || store.can_hold(&self.path, self.on_drive, size)
     }
 
     /// Make the file `size` bytes long: cut, or grown by zeros.

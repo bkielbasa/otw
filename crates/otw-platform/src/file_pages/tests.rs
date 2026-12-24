@@ -294,6 +294,56 @@ fn a_held_change_is_due_a_while_after_the_first_and_not_before() {
     assert!(!contents.due(u64::MAX, None));
 }
 
+/// A drive with room for files of up to `most` bytes, saying what it was
+/// asked.
+struct Room<'a> {
+    drive: &'a Drive,
+    most: u64,
+    asked: Mutex<Vec<(u64, u64)>>,
+}
+
+impl Store for Room<'_> {
+    fn read_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Option<usize> {
+        self.drive.read_at(path, offset, buffer)
+    }
+    fn write_whole(&self, path: &str, data: &[u8]) -> bool {
+        self.drive.write_whole(path, data)
+    }
+    fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
+        self.drive.write_parts(path, size, parts)
+    }
+    fn can_hold(&self, _: &str, on_drive: u64, size: u64) -> bool {
+        self.asked.lock().unwrap().push((on_drive, size));
+        size <= self.most
+    }
+}
+
+#[test]
+fn a_size_the_drive_cannot_hold_is_refused_at_once_and_changes_nothing() {
+    // #1828: SetEndOfFile past the free space said yes, and the flush
+    // (or the close) failed later; Windows refuses it at the call.
+    let drive = Drive::with(pattern(1 << 20, 5));
+    let room = Room { drive: &drive, most: 2 << 20, asked: Mutex::new(Vec::new()) };
+    let mut contents = Contents::on_drive("/places.sqlite", None, 1 << 20);
+    contents.write_at(&room, 10, b"held", false).unwrap();
+    assert!(!contents.resize(&room, 3 << 20));
+    assert_eq!(room.asked.lock().unwrap().as_slice(), [(1 << 20, 3 << 20)], "asked with what the drive holds now");
+    assert_eq!(contents.len(), 1 << 20, "unchanged");
+    let mut model = pattern(1 << 20, 5);
+    model[10..14].copy_from_slice(b"held");
+    assert_eq!(contents.read_all(&room).unwrap(), model);
+    // What fits is set.
+    assert!(contents.resize(&room, 2 << 20));
+    assert_eq!(contents.len(), 2 << 20);
+    // Cut shorter: nothing to ask.
+    room.asked.lock().unwrap().clear();
+    assert!(contents.resize(&room, 100));
+    assert_eq!(contents.len(), 100);
+    assert!(room.asked.lock().unwrap().is_empty());
+    assert!(contents.flush(&room));
+    assert_eq!(drive.data(), &model[..100]);
+}
+
 #[test]
 fn a_change_written_back_with_the_rest_held_starts_no_time() {
     // More than HELD written: written back as it comes, nothing left to

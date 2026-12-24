@@ -93,6 +93,9 @@ impl super::super::open_files::Store for Drives {
     fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
         system().write_file_parts(path, size, parts)
     }
+    fn can_hold(&self, path: &str, on_drive: u64, size: u64) -> bool {
+        system().can_hold(path, on_drive, size)
+    }
 }
 
 /// The file at `path` is about to go from its drive (deleted, or
@@ -521,10 +524,19 @@ impl File {
             return Err(Error::from(ErrorKind::PermissionDenied));
         }
         // (A program's size takes no memory: the pages it changes do.)
+        // One its drive has no room for is refused now, the file left as
+        // it was (#1828).
         let mut contents = file.contents();
-        contents.set_len(size);
+        if !contents.resize(&Drives, size) {
+            return Err(Error::from(ErrorKind::StorageFull));
+        }
         contents.changed(system().now_us());
         Ok(())
+    }
+    /// Whether the file could be made `size` bytes long, its drive having
+    /// room (not `std`'s; an allocation size asked for, #1828).
+    pub fn can_hold(&self, size: u64) -> bool {
+        self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).contents().can_hold(&Drives, size)
     }
     pub fn sync_all(&self) -> io::Result<()> {
         self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).flush()

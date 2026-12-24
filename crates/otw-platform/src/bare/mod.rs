@@ -109,6 +109,11 @@ pub trait System: Send + Sync {
         let Some(mut data) = self.read_file(path) else { return false };
         crate::file_pages::patch(&mut data, size, parts) && self.write_file(path, &data)
     }
+    /// Whether the file at `path`, `on_drive` bytes long on its drive,
+    /// can be made `size` bytes long there: room on the drive (#1828).
+    fn can_hold(&self, _path: &str, _on_drive: u64, _size: u64) -> bool {
+        true
+    }
     fn info(&self, path: &str) -> Option<FileInfo>;
     /// Whether the drive of `path` tells its files apart from their names
     /// (`FileInfo::file`: it has hard links); else a file is its path, and

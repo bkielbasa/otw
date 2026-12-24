@@ -27,6 +27,9 @@ use crate::platform::prelude::*;
 use super::query::{handle_arg, kind_of, Kind, STATUS_ACCESS_DENIED, STATUS_INFO_LENGTH_MISMATCH, STATUS_INVALID_HANDLE, STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER};
 use crate::win32::{ApiContext, GuestMemory};
 
+/// No room on the drive for it.
+pub const STATUS_DISK_FULL: u32 = 0xC000_007F;
+
 const STATUS_PRIVILEGE_NOT_HELD: u32 = 0xC000_0061;
 const STATUS_OBJECT_NAME_COLLISION: u32 = 0xC000_0035;
 
@@ -163,13 +166,20 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
             if denies(ctx, handle, FILE_WRITE_DATA) {
                 return Err(STATUS_ACCESS_DENIED);
             }
-            if class == 19 {
-                return Ok(());
-            }
             let size = memory.read_u64(info).unwrap_or(0);
-            let done = ctx.shared.borrow().files.get(&handle).is_some_and(|file| file.set_len(size).is_ok());
+            // A size its drive has no room for: STATUS_DISK_FULL at the
+            // call, as Windows takes the clusters then (#1828).
+            if class == 19 {
+                let room = ctx.shared.borrow().files.get(&handle).is_none_or(|file| crate::win32::crt::can_hold(file, size));
+                return if room { Ok(()) } else { Err(STATUS_DISK_FULL) };
+            }
+            let set = ctx.shared.borrow().files.get(&handle).map(|file| file.set_len(size).map_err(|e| e.kind()));
             crate::win32::kernel32::after_handle_write(ctx, handle);
-            if done { Ok(()) } else { Err(STATUS_ACCESS_DENIED) }
+            match set {
+                Some(Ok(())) => Ok(()),
+                Some(Err(std::io::ErrorKind::StorageFull)) => Err(STATUS_DISK_FULL),
+                _ => Err(STATUS_ACCESS_DENIED),
+            }
         }
         // (ReadMode, CompletionMode): SetNamedPipeHandleState's
         // PIPE_READMODE_MESSAGE and PIPE_NOWAIT.

@@ -1111,13 +1111,19 @@ fn dispatch_call(
                 set_error(ctx, crate::win32::mapped_file::ERROR_USER_MAPPED_FILE);
                 return ok(0);
             }
-            let done = {
+            let set = {
                 let shared = ctx.shared.borrow();
                 match (shared.files.get(&args[0]), position) {
-                    (Some(file), Some(position)) => file.set_len(position).is_ok(),
-                    _ => false,
+                    (Some(file), Some(position)) => file.set_len(position).map_err(|e| e.kind()),
+                    _ => Err(std::io::ErrorKind::Other),
                 }
             };
+            // A size its drive has no room for: refused at the call, the
+            // file as it was (ERROR_DISK_FULL, #1828).
+            if set == Err(std::io::ErrorKind::StorageFull) {
+                set_error(ctx, 112);
+            }
+            let done = set.is_ok();
             after_handle_write(ctx, args[0]);
             trace_io(ctx, args[0], format_args!("set end at {position:?}: {done}"));
             ok(done as u32)
