@@ -16,7 +16,7 @@ const CLASS_E_CLASSNOTAVAILABLE: u32 = 0x8004_0111;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "NdrDllCanUnloadNow" | "UuidCreate" | "RpcStringFreeA" | "RpcStringFreeW" => 1,
+        "NdrDllCanUnloadNow" | "UuidCreate" | "UuidCreateSequential" | "RpcStringFreeA" | "RpcStringFreeW" => 1,
         "UuidToStringA" | "UuidToStringW" | "UuidFromStringA" | "UuidFromStringW" => 2,
         "NdrDllRegisterProxy" | "NdrDllUnregisterProxy" => 3,
         "NdrDllGetClassObject" => 6,
@@ -29,6 +29,43 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CStdStubBuffer_QueryInterface" | "CStdStubBuffer_Invoke" | "IUnknown_QueryInterface_Proxy" => 3,
         _ => return None,
     })
+}
+
+/// RPC_S_UUID_LOCAL_ONLY: the UUID is unique on this computer only.
+const RPC_S_UUID_LOCAL_ONLY: u32 = 1824;
+
+/// 100-nanosecond intervals from 1582-10-15 (a version 1 UUID's epoch) to
+/// 1970-01-01.
+const UUID_EPOCH_OFFSET: u64 = 0x01B2_1DD2_1381_4000;
+
+/// The node and clock sequence this process's version 1 UUIDs carry, and
+/// the last time one was made (each later one is later).
+static SEQUENTIAL: std::sync::Mutex<Option<([u8; 8], u64)>> = std::sync::Mutex::new(None);
+
+/// A version 1 UUID (in memory order) at `time`, 100 ns since 1582.
+fn sequential_uuid(time: u64) -> [u8; 16] {
+    let mut state = SEQUENTIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let (tail, last) = state.get_or_insert_with(|| {
+        let mut seed = time ^ 0x9E37_79B9_7F4A_7C15;
+        let mut tail = [0u8; 8];
+        for byte in &mut tail {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            *byte = seed as u8;
+        }
+        tail[0] = (tail[0] & 0x3F) | 0x80; // the variant
+        tail[2] |= 1; // a multicast node: no card's address
+        (tail, 0)
+    });
+    let time = time.max(*last + 1);
+    *last = time;
+    let mut bytes = [0u8; 16];
+    bytes[..4].copy_from_slice(&(time as u32).to_le_bytes());
+    bytes[4..6].copy_from_slice(&((time >> 32) as u16).to_le_bytes());
+    bytes[6..8].copy_from_slice(&(((time >> 48) as u16 & 0x0FFF) | 0x1000).to_le_bytes());
+    bytes[8..].copy_from_slice(tail);
+    bytes
 }
 
 fn uuid_text(bytes: &[u8]) -> String {
@@ -219,6 +256,15 @@ pub fn dispatch(
             let _ = memory.write_bytes(args[0], &bytes);
             S_OK
         }
+        // (&uuid): a version 1 UUID, from the time. OTW names no network
+        // card's address to it, so it answers as Windows on a machine with
+        // none does: RPC_S_UUID_LOCAL_ONLY, a random node with the
+        // multicast bit set (CPython's `uuid.getnode`, pip, #1913).
+        "UuidCreateSequential" => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64 / 100);
+            let _ = memory.write_bytes(args[0], &sequential_uuid(now + UUID_EPOCH_OFFSET));
+            RPC_S_UUID_LOCAL_ONLY
+        }
         "UuidToStringA" | "UuidToStringW" => {
             let bytes = memory.read_bytes(args[0], 16).unwrap_or_else(|| vec![0; 16]);
             let text = uuid_text(&bytes);
@@ -300,6 +346,38 @@ mod tests {
             let _ = m.write_bytes(0x700, &IID_B);
             assert_eq!(read_proxy_files(&mut m, list, 0x700).clsid, "{00000001-0000-0000-C000-000000000046}");
         }
+    }
+
+    /// UuidCreateSequential (CPython's `uuid.getnode`, #1913): version 1,
+    /// the RFC 4122 variant, a multicast node (no card's address, so
+    /// RPC_S_UUID_LOCAL_ONLY), the same node and clock sequence each
+    /// time, and a later time each call even within one tick.
+    #[test]
+    fn sequential_uuids_are_version_1_and_later_each_time() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(8);
+        let mut uuids = Vec::new();
+        for at in [0x100u32, 0x110] {
+            assert_eq!(dispatch(&ctx, &mut m, "UuidCreateSequential", &[at]).map(|o| o.value), Some(RPC_S_UUID_LOCAL_ONLY));
+            uuids.push(m.read_bytes(at, 16).unwrap());
+        }
+        let time = |u: &[u8]| {
+            u64::from(u32::from_le_bytes(u[..4].try_into().unwrap()))
+                | u64::from(u16::from_le_bytes([u[4], u[5]])) << 32
+                | u64::from(u16::from_le_bytes([u[6], u[7]]) & 0x0FFF) << 48
+        };
+        for u in &uuids {
+            assert_eq!(u[7] >> 4, 1, "version 1");
+            assert_eq!(u[8] & 0xC0, 0x80, "the variant");
+            assert_eq!(u[10] & 1, 1, "a multicast node");
+            assert!(time(u) > UUID_EPOCH_OFFSET);
+        }
+        assert_eq!(uuids[0][8..], uuids[1][8..]);
+        assert!(time(&uuids[1]) > time(&uuids[0]));
+        // Asked for one at the same instant: still later.
+        let a = sequential_uuid(UUID_EPOCH_OFFSET);
+        let b = sequential_uuid(UUID_EPOCH_OFFSET);
+        assert!(time(&b) > time(&a));
     }
 
     #[test]
