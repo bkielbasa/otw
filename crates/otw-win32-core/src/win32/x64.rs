@@ -26,6 +26,8 @@ use crate::{
     win32::{ApiContext, ApiOutcome, GuestMemory},
 };
 
+mod derived;
+
 /// One structure field.
 #[derive(Clone, Copy, Debug)]
 pub enum F {
@@ -938,7 +940,8 @@ fn whole_invalid_handle(name: &ImportName, mut outcome: ApiOutcome) -> ApiOutcom
     outcome
 }
 
-/// Perform a call from 64-bit code.
+/// Perform a call from 64-bit code. A result pointing into an argument's
+/// buffer above 4 GiB comes back with the argument's high half (#1904).
 pub fn call(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -947,10 +950,22 @@ pub fn call(
     args: &crate::kernel::syscall::Args,
     caller: u32,
 ) -> Option<ApiOutcome> {
-    call_any(ctx, memory, dll, name, args, caller).map(|outcome| whole_invalid_handle(name, outcome))
+    let mut outcome = dispatch(ctx, memory, dll, name, args, caller)?;
+    let wide = args.all_wide();
+    if wide.iter().take(args.len()).any(|&value| !fits(value)) {
+        if let Some(text) = crate::win32::ole::import_as_named(dll, name).as_str() {
+            let value = outcome.wide.unwrap_or_else(|| widen(outcome.value));
+            let whole = derived::whole_result(text, &wide[..args.len().min(wide.len())], value);
+            if whole != value {
+                outcome.value = whole as u32;
+                outcome.wide = Some(whole);
+            }
+        }
+    }
+    Some(whole_invalid_handle(name, outcome))
 }
 
-fn call_any(
+fn dispatch(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dll: &str,
