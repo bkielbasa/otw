@@ -205,7 +205,7 @@ impl GuestMemory for UnlockBeforePark<'_> {
             // Rust's Mutex::unlock: the word to 0, then wake one.
             self.memory.write_u32(0x48, 0).unwrap();
             if self.wake {
-                wake(self.ctx, 0x48, false);
+                wake(self.ctx, 0x48u64, false);
             }
         }
     }
@@ -222,7 +222,7 @@ fn a_wake_between_the_last_look_and_the_park_is_not_lost() {
     let mut memory = UnlockBeforePark { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, wake: true, unlocked: false };
     memory.write_u32(0x48, 2).unwrap();
     let start = std::time::Instant::now();
-    assert!(wait_on_address(&ctx, &mut memory, 0x48, vec![2, 0, 0, 0], INFINITE));
+    assert!(wait_on_address(&ctx, &mut memory, 0x48u64, vec![2, 0, 0, 0], INFINITE));
     assert!(memory.unlocked, "the unlock came between the look and the park");
     assert!(start.elapsed() < std::time::Duration::from_millis(PARK_LIMIT_MS / 2), "woken at once, not after a park: {:?}", start.elapsed());
 }
@@ -236,7 +236,7 @@ fn a_store_between_the_last_look_and_the_park_ends_the_wait_without_a_wake() {
     let mut memory = UnlockBeforePark { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, wake: false, unlocked: false };
     memory.write_u32(0x48, 2).unwrap();
     let start = std::time::Instant::now();
-    assert!(wait_on_address(&ctx, &mut memory, 0x48, vec![2, 0, 0, 0], INFINITE));
+    assert!(wait_on_address(&ctx, &mut memory, 0x48u64, vec![2, 0, 0, 0], INFINITE));
     assert!(start.elapsed() < std::time::Duration::from_millis(PARK_LIMIT_MS * 3 / 2), "{:?}", start.elapsed());
 }
 

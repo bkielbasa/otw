@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
@@ -294,8 +295,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // Its suspend count is 1 (#642).
                 crate::kernel::suspend::suspend(id);
             }
-            if args[5] != 0 {
-                let _ = memory.write_u32(args[5], id);
+            // (The thread id out at its whole address: a 64-bit
+            // program's may be above 4 GiB.)
+            let id_out = crate::win32::x64::whole_arg(ctx, args, 5);
+            if id_out != 0 {
+                let _ = memory.write_u32_at(id_out, id);
             }
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                 eprintln!("[thread] {id} created: start {:#x}({parameter:#x})", args[2]);
@@ -836,58 +840,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(1)
         }
         "DeleteCriticalSection" => ok(0),
-        // The owner is taken and given back at once (compare-exchange):
-        // 64-bit programs do both in their own code (native.rs), coming
-        // here only to wait, or to wake the threads waiting here (counted
-        // at +16).
+        // (Each at the section's whole address: `enter_section`.)
         "EnterCriticalSection" | "TryEnterCriticalSection" => {
-            use crate::win32::native::{cs_waiters, CS_OWNER, CS_RECURSION};
-            let section = args[0];
-            let waiters = section + cs_waiters(memory.ptr_size());
-            loop {
-                match memory.compare_exchange_u32(section + CS_OWNER, 0, thread) {
-                    Some(Ok(_)) => {
-                        let _ = memory.write_u32(section + CS_RECURSION, 1);
-                        return ok(1);
-                    }
-                    Some(Err(owner)) if owner == thread => {
-                        let recursion = memory.read_u32(section + CS_RECURSION).unwrap_or(0);
-                        let _ = memory.write_u32(section + CS_RECURSION, recursion + 1);
-                        return ok(1);
-                    }
-                    Some(Err(_)) if name == "EnterCriticalSection" => {}
-                    _ => return ok(0),
-                }
-                // Counted as waiting before looking again, so that the
-                // owner giving it back (in the program) has this wake us.
-                let _ = memory.update_u32(waiters, &mut |n| n + 1);
-                let spec = Wait { section, ..Wait::default() };
-                let outcome = wait(ctx, memory, spec, INFINITE);
-                let _ = memory.update_u32(waiters, &mut |n| n.saturating_sub(1));
-                if let Outcome::Suspended = outcome {
-                    return ok(0);
-                }
-            }
+            let section = crate::win32::x64::whole_arg(ctx, args, 0);
+            ok(enter_section(ctx, memory, section, name == "EnterCriticalSection"))
         }
         "LeaveCriticalSection" => {
-            use crate::win32::native::{cs_waiters, CS_OWNER, CS_RECURSION};
-            let section = args[0];
-            let mut released = false;
-            if memory.read_u32(section + CS_OWNER).unwrap_or(0) == thread {
-                let recursion = memory.read_u32(section + CS_RECURSION).unwrap_or(1).saturating_sub(1);
-                let _ = memory.write_u32(section + CS_RECURSION, recursion);
-                if recursion == 0 {
-                    let _ = memory.compare_exchange_u32(section + CS_OWNER, thread, 0);
-                    released = true;
-                }
-            } else {
-                // The program gave it back itself and asks for the wake-up.
-                released = true;
-            }
-            let waiting = memory.read_u32(section + cs_waiters(memory.ptr_size())).unwrap_or(0) > 0;
-            if released && waiting {
-                wake_key(ctx, crate::win32::kobj::KEY_SECTION | section as u64);
-            }
+            leave_section(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0));
             ok(0)
         }
         "TlsGetValue" => {

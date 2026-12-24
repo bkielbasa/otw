@@ -35,10 +35,10 @@ fn a_thread_waiting_on_an_address_is_counted_while_it_waits() {
     let waiters = ctx.shared.borrow().sync.address_waiters.clone();
     let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![2], run: |_, _| ThreadRun::Waiting };
     // The value is not what the thread expects: no wait.
-    assert!(wait_on_address(&ctx, &mut threads, 0x40, vec![1, 0, 0, 0], INFINITE));
+    assert!(wait_on_address(&ctx, &mut threads, 0x40u64, vec![1, 0, 0, 0], INFINITE));
     assert!(!waiters.any(0x40));
     // It is: the thread (a worker) comes off the CPU, still waiting.
-    assert!(wait_on_address(&ctx, &mut threads, 0x40, vec![0, 0, 0, 0], INFINITE));
+    assert!(wait_on_address(&ctx, &mut threads, 0x40u64, vec![0, 0, 0, 0], INFINITE));
     assert!(ctx.shared.borrow().sync.waits.contains_key(&2));
     assert!(waiters.any(0x40));
     assert!(!waiters.any(0x80));
@@ -80,7 +80,7 @@ fn the_wake_up_that_put_a_thread_back_ends_the_wait_made_again() {
         memory: Flat(vec![0; 0x100], 2, 0),
         ctx: &ctx,
         waiting: vec![2],
-        run: |ctx, threads| match nap(ctx, threads, 0x60, INFINITE) {
+        run: |ctx, threads| match nap(ctx, threads, 0x60u64, INFINITE) {
             Nap::OffCpu => ThreadRun::Waiting,
             _ => {
                 threads.write_u32(0x80, 1).unwrap();
@@ -88,9 +88,9 @@ fn the_wake_up_that_put_a_thread_back_ends_the_wait_made_again() {
             }
         },
     };
-    assert_eq!(nap(&ctx, &mut threads, 0x60, INFINITE), Nap::OffCpu);
+    assert_eq!(nap(&ctx, &mut threads, 0x60u64, INFINITE), Nap::OffCpu);
     threads.memory.1 = 1;
-    wake(&ctx, 0x60, true);
+    wake(&ctx, 0x60u64, true);
     assert!(run_ready_threads(&ctx, &mut threads));
     assert_eq!(threads.read_u32(0x80), Some(1), "woken");
 }
@@ -114,7 +114,7 @@ fn sleep_condition_variable_srw_made_again_gives_the_lock_up_once() {
     // does not give that up as its own).
     sleep(&mut memory);
     assert_eq!(memory.read_u32(lock).map(|w| w & SRW_EXCLUSIVE), Some(SRW_EXCLUSIVE), "thread 1 still holds it");
-    assert_eq!(ctx.shared.borrow().sync.waits.get(&2).map(|w| w.srw), Some(lock), "waits for the lock");
+    assert_eq!(ctx.shared.borrow().sync.waits.get(&2).map(|w| w.srw), Some(u64::from(lock)), "waits for the lock");
     // Thread 1 gives it back, and thread 2 is put back on the CPU: made
     // again, the call takes the lock and returns.
     memory.write_u32(lock, 0).unwrap();
@@ -142,7 +142,7 @@ fn sleep_condition_variable_cs_off_the_cpu_does_not_hold_the_section() {
     memory.write_u32(section + CS_OWNER, 1).unwrap();
     wake(&ctx, cv, true);
     sleep(&mut memory);
-    assert_eq!(ctx.shared.borrow().sync.waits.get(&2).map(|w| w.section), Some(section));
+    assert_eq!(ctx.shared.borrow().sync.waits.get(&2).map(|w| w.section), Some(u64::from(section)));
     assert_eq!(memory.read_u32(section + CS_OWNER), Some(1));
     memory.write_u32(section + CS_OWNER, 0).unwrap();
     assert_eq!(sleep(&mut memory), 1);
@@ -202,7 +202,7 @@ fn a_wait_made_again_keeps_its_deadline() {
     // Woken, thread 2 finds the word back at 2 and waits again.
     let mut threads = waiting_on_address(&ctx, |ctx, threads| {
         threads.write_u32(0x40, 2).unwrap();
-        wait_on_address(ctx, threads, 0x40, vec![2, 0, 0, 0], 60_000);
+        wait_on_address(ctx, threads, 0x40u64, vec![2, 0, 0, 0], 60_000);
         ThreadRun::Waiting
     });
     let deadline = ctx.shared.borrow().sync.waits[&2].deadline;

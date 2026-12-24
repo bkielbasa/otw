@@ -89,25 +89,26 @@ pub enum Object {
 pub struct Wait {
     handles: Vec<u32>,
     all: bool,
-    /// A critical section to own.
-    section: u32,
+    /// A critical section to own. (This and the other addresses whole: a
+    /// 64-bit program's locks may be above 4 GiB, #1982.)
+    section: u64,
     /// Ticks when it gives up waiting.
     deadline: Option<u64>,
     /// Messages also end the wait.
     messages: bool,
     /// WaitOnAddress: the address and the value it had; a different value
     /// ends the wait.
-    address: u32,
+    address: u64,
     compare: Vec<u8>,
     /// The timeout the wait was made with (to tell the same call made
     /// again from another).
     timeout: u32,
     /// A slim reader/writer lock to take (shared or exclusive).
-    srw: u32,
+    srw: u64,
     srw_exclusive: bool,
     /// A wake-up on this address (condition variable, WakeByAddress*)
     /// ends the wait: the address's wake count when it began.
-    wake_key: u32,
+    wake_key: u64,
     wake_count: u64,
     /// An alertable wait: the calls of timers' completion routines due to
     /// the thread end it (`apc`).
@@ -140,13 +141,14 @@ struct Wakes {
 }
 
 fn address_changed(memory: &mut dyn GuestMemory, wait: &Wait) -> bool {
-    wait.address != 0 && memory.read_bytes(wait.address, wait.compare.len()).is_some_and(|now| now != wait.compare)
+    wait.address != 0 && memory.read_bytes_at(wait.address, wait.compare.len()).is_some_and(|now| now != wait.compare)
 }
 
 /// WaitOnAddress: wait until the value at `address` differs from
 /// `compare` or the timeout passes. Returns whether it changed (or the
 /// thread came off the CPU, to make the call again).
-pub fn wait_on_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, compare: Vec<u8>, timeout: u32) -> bool {
+pub fn wait_on_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: impl Into<u64>, compare: Vec<u8>, timeout: u32) -> bool {
+    let address = address.into();
     let wake_count = ctx.shared.borrow().sync.wakes.get(&address).map(|w| w.all).unwrap_or(0);
     let spec = Wait { address, compare, wake_key: address, wake_count, ..Wait::default() };
     !matches!(wait(ctx, memory, spec, timeout), Outcome::Timeout)
@@ -185,7 +187,7 @@ pub struct SyncState {
     /// (`made_again`).
     before_wait: HashMap<u32, (&'static str, Vec<u32>, u32)>,
     /// Wake-ups by address.
-    wakes: HashMap<u32, Wakes>,
+    wakes: HashMap<u64, Wakes>,
     /// Thread-local storage of threads other than the first, by (thread, slot).
     tls: HashMap<(u32, u32), u32>,
     /// Start routines of new threads and their parameters (pointer-sized:
@@ -213,7 +215,7 @@ pub struct SyncState {
     pub tebs: HashMap<u32, u32>,
     /// The number of threads waiting in the subsystem for each slim
     /// reader/writer lock (while any do, the lock's waiters bit is set).
-    srw_waiters: HashMap<u32, u32>,
+    srw_waiters: HashMap<u64, u32>,
     /// Events, mutexes and semaphores shared with other processes (their
     /// state in `kobj`): named ones, ones given to another process
     /// (DuplicateHandle) and ones another gave this one. Each handle with

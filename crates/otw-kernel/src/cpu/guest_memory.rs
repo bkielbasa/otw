@@ -102,6 +102,25 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         Some(Ok(found))
     }
 
+    /// The same host atomic at a full 64-bit address (#1982).
+    fn compare_exchange_u32_at(&mut self, va: u64, current: u32, new: u32) -> Option<Result<u32, u32>> {
+        if let Ok(low) = u32::try_from(va) {
+            return self.compare_exchange_u32(low, current, new);
+        }
+        if let Some(run) = self.run {
+            let space = run.borrow().process.space.clone();
+            if let Some(outcome) = super::interpret::atomically(|| space.compare_exchange_u32(va, current, new)) {
+                return Some(outcome);
+            }
+        }
+        let found = u32::from_le_bytes(self.read_bytes_at(va, 4)?.try_into().ok()?);
+        if found != current {
+            return Some(Err(found));
+        }
+        self.write_bytes_at(va, &new.to_le_bytes())?;
+        Some(Ok(found))
+    }
+
     /// Run guest code synchronously: push `args` and a sentinel return
     /// address below the current stack, emulate until the callee returns to
     /// the sentinel, then restore every register. This is how SendMessageA,

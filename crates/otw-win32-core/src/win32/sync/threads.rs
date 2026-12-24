@@ -105,8 +105,9 @@ pub fn thread_ended(ctx: &ApiContext, id: u32) -> bool {
     matches!(ctx.shared.borrow().sync.threads.get(&id), Some(Some(_)))
 }
 
-pub(super) fn section_free(memory: &mut dyn GuestMemory, section: u32, thread: u32) -> bool {
-    let owner = memory.read_u32(section + crate::win32::native::CS_OWNER).unwrap_or(0);
+pub(super) fn section_free(memory: &mut dyn GuestMemory, section: u64, thread: u32) -> bool {
+    use crate::win32::GuestMemoryAt;
+    let owner = memory.read_u32_at(section + u64::from(crate::win32::native::CS_OWNER)).unwrap_or(0);
     owner == 0 || owner == thread
 }
 

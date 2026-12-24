@@ -103,7 +103,12 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn compare_exchange_u32(&mut self, va: u32, current: u32, new: u32) -> Option<Result<u32, u32>> {
-        let va = va as u64;
+        self.compare_exchange_u32_at(va as u64, current, new)
+    }
+
+    /// At a full 64-bit address too (#1982): a 64-bit program's lock above
+    /// 4 GiB, one atomic on the page behind it.
+    fn compare_exchange_u32_at(&mut self, va: u64, current: u32, new: u32) -> Option<Result<u32, u32>> {
         if va & 3 != 0 || !self.runner.touch(va, 4) {
             return None;
         }

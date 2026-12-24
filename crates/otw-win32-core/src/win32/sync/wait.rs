@@ -177,7 +177,7 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, t
     let key = wait.wake_key;
     let waiters = (key != 0).then(|| ctx.shared.borrow().sync.address_waiters.clone());
     if let Some(waiters) = &waiters {
-        waiters.enter(key as u64);
+        waiters.enter(key);
     }
     let outcome = wait_logged(ctx, memory, wait, timeout);
     if matches!(outcome, Outcome::Suspended) && crate::kernel::lock::long_wait_threshold().is_some() {
@@ -187,7 +187,7 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, t
     // (A thread that came off the CPU still waits, and stays counted: the
     // count may only err towards a wake-up taking the lock.)
     if let Some(waiters) = waiters.filter(|_| !matches!(outcome, Outcome::Suspended)) {
-        waiters.leave(key as u64);
+        waiters.leave(key);
     }
     outcome
 }
@@ -345,13 +345,13 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             keys.push(KEY_HANDLE | h as u64);
         }
         if wait.section != 0 {
-            keys.push(KEY_SECTION | wait.section as u64);
+            keys.push(KEY_SECTION | wait.section);
         }
         if wait.srw != 0 {
-            keys.push(KEY_SRW | wait.srw as u64);
+            keys.push(KEY_SRW | wait.srw);
         }
         if wait.wake_key != 0 {
-            keys.push(KEY_WAKE | wait.wake_key as u64);
+            keys.push(KEY_WAKE | wait.wake_key);
         }
         if wait.messages {
             keys.push(KEY_MESSAGES);
@@ -415,12 +415,12 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if !reported && began.elapsed().as_secs() >= 20 && std::env::var_os("OTW_TRACE_WAITS").is_some() {
             reported = true;
             let pid = ctx.shared.borrow().pid;
-            let owner = if wait.section != 0 { memory.read_u32(wait.section + 12).unwrap_or(0) } else { 0 };
+            let owner = if wait.section != 0 { memory.read_bytes_at(wait.section + 12, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])) } else { 0 };
             eprintln!(
                 "[waits] process {pid:#x} thread {thread} has waited 20 s for {:?} (address {:#x} = {:?} waiting while {:?}, wakes {:?} from {}, section {:#x} owned by {owner}, messages {})",
                 wait.handles,
                 wait.address,
-                memory.read_bytes(wait.address, wait.compare.len()),
+                memory.read_bytes_at(wait.address, wait.compare.len()),
                 wait.compare,
                 ctx.shared.borrow().sync.wakes.get(&wait.wake_key).copied(),
                 wait.wake_count,

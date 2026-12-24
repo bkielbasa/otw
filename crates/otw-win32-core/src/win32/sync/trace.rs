@@ -49,10 +49,10 @@ pub fn log_waits_of(pid: u32) {
 
 /// OTW_TRACE_LONG_WAITS: the last steps on each condition variable
 /// (sleeps, wake-ups), for `log_all_waits`: a lost wake-up shows (#409).
-static SYNC_NOTES: std::sync::Mutex<std::collections::BTreeMap<u32, std::collections::VecDeque<String>>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+static SYNC_NOTES: std::sync::Mutex<std::collections::BTreeMap<u64, std::collections::VecDeque<String>>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// Note a step on `key` (OTW_TRACE_LONG_WAITS).
-pub fn note(key: u32, step: impl FnOnce() -> String) {
+pub fn note(key: u64, step: impl FnOnce() -> String) {
     if crate::kernel::lock::long_wait_threshold().is_none() {
         return;
     }

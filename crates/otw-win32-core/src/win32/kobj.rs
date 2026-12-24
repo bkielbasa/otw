@@ -2184,20 +2184,23 @@ pub fn wait_change(since: u64, timeout: std::time::Duration) {
 
 // ── Parking: a waiting thread sleeps until something it waits for changes ──
 
-/// Kinds of things a thread waits for, in the high bits of a park key.
-pub const KEY_HANDLE: u64 = 1 << 40;
-pub const KEY_SECTION: u64 = 2 << 40;
-pub const KEY_SRW: u64 = 3 << 40;
-pub const KEY_WAKE: u64 = 4 << 40;
-pub const KEY_MESSAGES: u64 = 5 << 40;
+/// Kinds of things a thread waits for, in the high bits of a park key:
+/// above any user address (a 64-bit program's lock may be anywhere below
+/// 2^48, Chromium's at 0x1984_000d_4018, #1982), so a key of a lock's
+/// whole address keeps its kind.
+pub const KEY_HANDLE: u64 = 1 << 56;
+pub const KEY_SECTION: u64 = 2 << 56;
+pub const KEY_SRW: u64 = 3 << 56;
+pub const KEY_WAKE: u64 = 4 << 56;
+pub const KEY_MESSAGES: u64 = 5 << 56;
 /// Changes of the objects processes share (pipes, processes).
-pub const KEY_SHARED: u64 = 6 << 40;
+pub const KEY_SHARED: u64 = 6 << 56;
 /// A call queued to a thread (QueueUserAPC), by thread id: its alertable
 /// wait ends to make it.
-pub const KEY_APC: u64 = 7 << 40;
+pub const KEY_APC: u64 = 7 << 56;
 /// Word for a thread itself (TerminateThread, #582), by thread id: its
 /// wait ends, for it to end.
-pub const KEY_THREAD: u64 = 8 << 40;
+pub const KEY_THREAD: u64 = 8 << 56;
 
 #[derive(Default)]
 pub struct Parker {

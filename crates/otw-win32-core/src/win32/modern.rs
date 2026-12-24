@@ -248,20 +248,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_ptr_at(crate::win32::x64::whole_arg(ctx, args, 0), 0);
             ok(0)
         }
+        // (Each lock and condition variable at its whole address: a 64-bit
+        // program's may be above 4 GiB, #1982.)
         "AcquireSRWLockExclusive" | "AcquireSRWLockShared" => {
-            crate::win32::sync::srw_acquire(ctx, memory, args[0], name.ends_with("Exclusive"));
+            crate::win32::sync::srw_acquire(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), name.ends_with("Exclusive"));
             ok(0)
         }
         "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" => {
-            crate::win32::sync::srw_release(ctx, memory, args[0], name.ends_with("Exclusive"));
+            crate::win32::sync::srw_release(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), name.ends_with("Exclusive"));
             ok(0)
         }
         "WakeAllConditionVariable" | "WakeConditionVariable" => {
-            crate::win32::sync::wake(ctx, args[0], name == "WakeAllConditionVariable");
+            crate::win32::sync::wake(ctx, crate::win32::x64::whole_arg(ctx, args, 0), name == "WakeAllConditionVariable");
             ok(0)
         }
         "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" => {
-            ok(u32::from(crate::win32::sync::srw_try(memory, args[0], name.ends_with("Exclusive"))))
+            ok(u32::from(crate::win32::sync::srw_try(memory, crate::win32::x64::whole_arg(ctx, args, 0), name.ends_with("Exclusive"))))
         }
         "SleepConditionVariableSRW" | "SleepConditionVariableCS" => {
             // (condition, lock, timeout[, flags]): give up the lock, sleep
@@ -270,21 +272,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // `sleep_condition`.)
             let section = name == "SleepConditionVariableCS";
             let shared_mode = !section && args[3] & 1 != 0;
-            let (cv, lock) = (args[0], args[1]);
+            let (cv, lock) = (crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 1));
             let release = |ctx: &ApiContext, memory: &mut dyn GuestMemory| match (lock, section) {
                 (0, _) => {}
-                (_, true) => {
-                    call(ctx, memory, "KERNEL32.dll", "LeaveCriticalSection", &[lock]);
-                }
+                (_, true) => crate::win32::sync::leave_section(ctx, memory, lock),
                 (_, false) => crate::win32::sync::srw_release(ctx, memory, lock, !shared_mode),
             };
             let acquire = |ctx: &ApiContext, memory: &mut dyn GuestMemory| match (lock, section) {
                 (0, _) => true,
-                (_, true) => call(ctx, memory, "KERNEL32.dll", "EnterCriticalSection", &[lock]) != 0,
+                (_, true) => crate::win32::sync::enter_section(ctx, memory, lock, true) != 0,
                 (_, false) => crate::win32::sync::srw_acquire(ctx, memory, lock, !shared_mode),
             };
             let id = if section { "SleepConditionVariableCS" } else { "SleepConditionVariableSRW" };
-            let key = [cv, lock, args[2], u32::from(shared_mode)];
+            let key = [cv, lock, u64::from(args[2]), u64::from(shared_mode)];
             let Some(woken) = crate::win32::sync::sleep_condition(ctx, memory, id, &key, release, acquire) else {
                 return ok(0);
             };

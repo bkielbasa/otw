@@ -60,6 +60,18 @@ GUARDED = {
     "InitializeCriticalSection", "InitializeCriticalSectionEx",
     "InitializeSRWLock", "InitializeConditionVariable", "InitOnceInitialize",
     "InitializeSListHead",
+    # KERNEL32 / ntdll: the locks' waits, wake-ups and give-backs (#1982).
+    "EnterCriticalSection", "TryEnterCriticalSection", "LeaveCriticalSection",
+    "AcquireSRWLockExclusive", "AcquireSRWLockShared", "ReleaseSRWLockExclusive",
+    "ReleaseSRWLockShared", "TryAcquireSRWLockExclusive", "TryAcquireSRWLockShared",
+    "SleepConditionVariableCS", "SleepConditionVariableSRW",
+    "WakeConditionVariable", "WakeAllConditionVariable",
+    "RtlAcquireSRWLockExclusive", "RtlAcquireSRWLockShared",
+    "RtlReleaseSRWLockExclusive", "RtlReleaseSRWLockShared",
+    "RtlWakeConditionVariable", "RtlWakeAllConditionVariable",
+    "RtlSleepConditionVariableSRW", "RtlInitializeSRWLock",
+    "RtlInitializeConditionVariable", "RtlRunOnceInitialize",
+    "WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll", "CreateThread",
     # ADVAPI32: the registry (#1962).
     "RegCreateKeyExW", "RegOpenKeyExW", "RegSetValueExW", "RegQueryValueExW",
     "RegEnumValueW", "RegEnumKeyExW", "RegQueryInfoKeyW", "RegGetValueW",
@@ -80,6 +92,9 @@ PATTERNS = [
     re.compile(r"memory\.(?:read|write|fill)_(?:u8|u16|u32|u64|ptr|bytes)\(\s*" + CUT + r"\s*[,)+]"),
     re.compile(r"\b(?:read_wstr|read_wide_n|write_wide|store_wide|read_cstr|read_long_cstr|write_cstr"
                r"|unicode_string|read_counted|write_counted|write_struct|read_sid|sid_bytes)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    # The lock calls, which take a lock's address (#1982).
+    re.compile(r"\b(?:srw_acquire|srw_release|srw_try|enter_section|leave_section|wake|wait_on_address)"
+               r"\(\s*(?:ctx\s*,\s*)?(?:memory\s*,\s*)?" + CUT + r"\s*[,)+]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')
@@ -179,6 +194,14 @@ def self_test():
 '''
     found = check_text("x.rs", helpers)
     assert len(found) == 2 and "x.rs:4" in found[0] and "RtlInitUnicodeString" in found[1], found
+    # A lock's address cut, and taken whole.
+    locks = '''
+        "AcquireSRWLockShared" => crate::win32::sync::srw_acquire(ctx, memory, args[0], false),
+        "WakeConditionVariable" => crate::win32::sync::wake(ctx, p(0), false),
+        "ReleaseSRWLockShared" => crate::win32::sync::srw_release(ctx, memory, arg(0), false),
+'''
+    found = check_text("x.rs", locks)
+    assert len(found) == 2 and "x.rs:2" in found[0] and "x.rs:3" in found[1], found
     print("high-pointer-guard self-test: ok")
 
 

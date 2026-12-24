@@ -213,8 +213,9 @@ struct Instance {
     semaphore: (u32, u32),
     /// ReleaseMutexWhenCallbackReturns.
     mutex: u32,
-    /// LeaveCriticalSectionWhenCallbackReturns.
-    section: u32,
+    /// LeaveCriticalSectionWhenCallbackReturns (whole: a 64-bit
+    /// program's section may be above 4 GiB).
+    section: u64,
     /// FreeLibraryWhenCallbackReturns.
     library: u32,
 }
@@ -567,7 +568,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     "SetEventWhenCallbackReturns" => instance.event = p(1),
                     "ReleaseSemaphoreWhenCallbackReturns" => instance.semaphore = (p(1), p(2)),
                     "ReleaseMutexWhenCallbackReturns" => instance.mutex = p(1),
-                    "LeaveCriticalSectionWhenCallbackReturns" => instance.section = p(1),
+                    "LeaveCriticalSectionWhenCallbackReturns" => instance.section = arg(1),
                     _ => instance.library = p(1),
                 }
             }
@@ -1182,7 +1183,7 @@ fn end_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> bool
     let Some(instance) = ctx.shared.borrow_mut().timer_queues.pool.instances.remove(&at) else { return true };
     ctx.shared.borrow_mut().heap.free(at);
     if instance.section != 0 {
-        win32(ctx, memory, "LeaveCriticalSection", &[instance.section]);
+        crate::win32::sync::leave_section(ctx, memory, instance.section);
     }
     if instance.mutex != 0 {
         win32(ctx, memory, "ReleaseMutex", &[instance.mutex]);

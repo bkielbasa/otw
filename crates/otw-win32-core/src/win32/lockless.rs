@@ -166,8 +166,8 @@ pub fn wake_by_address(name: &str, args: &[u64], waiters: &AddressWaiters) -> Op
     // (on x86 a store may otherwise wait in the store buffer past a later
     // load, as in Dekker's algorithm).
     std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
-    // (Keyed as the subsystem keys waits: the low 32 bits.)
-    (!waiters.any(*args.first()? as u32 as u64)).then_some(0)
+    // (Keyed as the subsystem keys waits: the whole address, #1982.)
+    (!waiters.any(*args.first()?)).then_some(0)
 }
 
 /// `malloc(size)` and `free(block)` of a 64-bit program's C runtime
@@ -907,9 +907,10 @@ mod tests {
         // Addresses next to each other are told apart.
         waiters.enter(0x1000);
         assert!(!waiters.any(0x1004) && !waiters.any(0x1008));
-        // A waiter is keyed by the address's low 32 bits, as the
-        // subsystem keys waits: a wake-up of the full address finds it.
-        assert_eq!(wake_by_address("WakeByAddressSingle", &[0x7_0000_1000], &waiters), None);
+        // A waiter is keyed by its whole address, as the subsystem keys
+        // waits (#1982): a wake-up of the same address above 4 GiB finds it.
+        waiters.enter(0x1984_000d_4018);
+        assert_eq!(wake_by_address("WakeByAddressSingle", &[0x1984_000d_4018], &waiters), None);
     }
 
     #[test]

@@ -2,7 +2,8 @@
 //! addresses: VS Code (Chromium) initialises its critical sections, slim
 //! locks, condition variables and one-time initialisations in its heap
 //! above 4 GiB, and each one written at the low half left the program's
-//! own uninitialised and cleared other memory.
+//! own uninitialised and cleared other memory. They are waited for, given
+//! back and woken at their whole addresses too (#1982).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -46,4 +47,182 @@ fn locks_above_4_gib_are_initialised_at_their_whole_addresses() {
     assert_eq!(m.read_bytes_at(HEAP + 0xC0, 17).unwrap(), [&[0u8; 16][..], &[0xAA]].concat());
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}
+
+/// [`High`] as thread `thread` of the process sees it: a thread that
+/// waits comes off the CPU (its call made again later), as one of
+/// Chromium's does.
+struct OnThread {
+    m: High,
+    thread: u32,
+}
+
+impl GuestMemory for OnThread {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.m.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.m.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.m.write_u32(va, value)
+    }
+    fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+        self.m.read_bytes_at(va, len)
+    }
+    fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+        self.m.write_bytes_at(va, bytes)
+    }
+    fn ptr_size(&self) -> u32 {
+        8
+    }
+    fn current_thread(&self) -> u32 {
+        self.thread
+    }
+    fn suspend_thread(&mut self) -> bool {
+        true
+    }
+    fn create_thread(&mut self, _entry: u32, _param: u32, _stack_size: u32) -> Option<u32> {
+        Some(0x701)
+    }
+}
+
+impl OnThread {
+    fn call(&mut self, ctx: &ApiContext, thread: u32, dll: &str, name: &str, args: &[u64]) -> u64 {
+        self.thread = thread;
+        let outcome = SystemCalls::call(ctx, self, dll, &ImportName::ByName(name.into()), &Args::new(args.to_vec(), true), 0);
+        let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
+        outcome.wide.unwrap_or(u64::from(outcome.value))
+    }
+
+    fn written_low(&self) -> Vec<u32> {
+        (0..0x1_0000u32).filter(|a| self.m.low.memory.0.contains_key(a)).take(4).collect()
+    }
+}
+
+#[test]
+fn a_contended_critical_section_above_4_gib_is_waited_for_and_given_back_at_its_whole_address() {
+    // Chromium's CRITICAL_SECTIONs are in its heap above 4 GiB (#1982):
+    // its own code takes a free one; a thread that finds it taken comes
+    // to EnterCriticalSection, which used the low half of its address,
+    // never saw the owner and changed other memory.
+    use crate::win32::native::{CS_OWNER, CS_RECURSION};
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut t = OnThread { m: High::new(), thread: 1 };
+    let section = 0x1984_000d_4018u64;
+    let waiters = section + 24;
+    t.call(&ctx, 1, "KERNEL32.dll", "InitializeCriticalSection", &[section]);
+    // Thread 1 owns it (as its own code takes it).
+    assert_eq!(t.call(&ctx, 1, "KERNEL32.dll", "EnterCriticalSection", &[section]), 1);
+    assert_eq!(t.read_u32_at(section + u64::from(CS_OWNER)), Some(1));
+    assert_eq!(t.call(&ctx, 1, "KERNEL32.dll", "EnterCriticalSection", &[section]), 1, "again, recursively");
+    assert_eq!(t.read_u32_at(section + u64::from(CS_RECURSION)), Some(2));
+    // Thread 2 cannot try it, and waits for it off the CPU.
+    assert_eq!(t.call(&ctx, 2, "KERNEL32.dll", "TryEnterCriticalSection", &[section]), 0);
+    assert_eq!(t.call(&ctx, 2, "KERNEL32.dll", "EnterCriticalSection", &[section]), 0);
+    assert_eq!(ctx.shared.borrow().sync.waits[&2].section, section, "the wait is on the whole address");
+    assert_eq!(t.read_u32_at(section + u64::from(CS_OWNER)), Some(1), "still thread 1's");
+    // A waiter counted (as the program's own LeaveCriticalSection looks)
+    // is counted at the whole address.
+    t.write_u32_at(waiters, 1).unwrap();
+    // Thread 1 gives it back twice; the second time it is free.
+    t.call(&ctx, 1, "KERNEL32.dll", "LeaveCriticalSection", &[section]);
+    assert_eq!(t.read_u32_at(section + u64::from(CS_OWNER)), Some(1));
+    t.call(&ctx, 1, "KERNEL32.dll", "LeaveCriticalSection", &[section]);
+    assert_eq!(t.read_u32_at(section + u64::from(CS_OWNER)), Some(0));
+    // Thread 2's call made again takes it.
+    t.write_u32_at(waiters, 0).unwrap();
+    assert_eq!(t.call(&ctx, 2, "KERNEL32.dll", "EnterCriticalSection", &[section]), 1);
+    assert_eq!(t.read_u32_at(section + u64::from(CS_OWNER)), Some(2));
+    assert_eq!(t.read_u32_at(section + u64::from(CS_RECURSION)), Some(1));
+    assert_eq!(t.written_low(), Vec::<u32>::new(), "nothing written at the low halves");
+}
+
+#[test]
+fn a_condition_variable_above_4_gib_sleeps_and_wakes_at_its_whole_address() {
+    // SleepConditionVariableCS [1984000d4040, 1984000d4018, ffffffff]
+    // reached OTW as [d4040, d4018, ffffffff] (#1982).
+    use crate::win32::native::CS_OWNER;
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut t = OnThread { m: High::new(), thread: 2 };
+    let (cv, section) = (0x1984_000d_4040u64, 0x1984_000d_4018u64);
+    t.call(&ctx, 2, "KERNEL32.dll", "InitializeCriticalSection", &[section]);
+    t.call(&ctx, 2, "KERNEL32.dll", "InitializeConditionVariable", &[cv]);
+    assert_eq!(t.call(&ctx, 2, "KERNEL32.dll", "EnterCriticalSection", &[section]), 1);
+    // Thread 2 sleeps on it, giving the section up; off the CPU.
+    assert_eq!(t.call(&ctx, 2, "KERNEL32.dll", "SleepConditionVariableCS", &[cv, section, u64::from(u32::MAX)]), 0);
+    assert_eq!(ctx.shared.borrow().sync.waits[&2].wake_key, cv, "asleep on the whole address");
+    assert_eq!(t.read_u32_at(section + u64::from(CS_OWNER)), Some(0), "the section given up");
+    // Thread 1 takes the section and wakes it.
+    assert_eq!(t.call(&ctx, 1, "KERNEL32.dll", "EnterCriticalSection", &[section]), 1);
+    t.call(&ctx, 1, "KERNEL32.dll", "WakeConditionVariable", &[cv]);
+    assert_eq!(ctx.shared.borrow().sync.wakes[&cv].single, 1);
+    t.call(&ctx, 1, "KERNEL32.dll", "LeaveCriticalSection", &[section]);
+    // Thread 2's call made again is woken and has the section back.
+    assert_eq!(t.call(&ctx, 2, "KERNEL32.dll", "SleepConditionVariableCS", &[cv, section, u64::from(u32::MAX)]), 1);
+    assert_eq!(t.read_u32_at(section + u64::from(CS_OWNER)), Some(2));
+    assert_eq!(t.written_low(), Vec::<u32>::new(), "nothing written at the low halves");
+}
+
+#[test]
+fn slim_locks_and_address_waits_above_4_gib_use_their_whole_addresses() {
+    use crate::win32::native::{SRW_EXCLUSIVE, SRW_READER};
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut t = OnThread { m: High::new(), thread: 1 };
+    let (lock, cv) = (0x1984_000d_5000u64, 0x1984_000d_5008u64);
+    t.call(&ctx, 1, "KERNEL32.dll", "InitializeSRWLock", &[lock]);
+    // Shared twice, then exclusive refused while read.
+    t.call(&ctx, 1, "KERNEL32.dll", "AcquireSRWLockShared", &[lock]);
+    assert_eq!(t.call(&ctx, 1, "KERNEL32.dll", "TryAcquireSRWLockShared", &[lock]), 1);
+    assert_eq!(t.read_u32_at(lock), Some(2 * SRW_READER));
+    assert_eq!(t.call(&ctx, 1, "KERNEL32.dll", "TryAcquireSRWLockExclusive", &[lock]), 0);
+    t.call(&ctx, 1, "KERNEL32.dll", "ReleaseSRWLockShared", &[lock]);
+    t.call(&ctx, 1, "KERNEL32.dll", "ReleaseSRWLockShared", &[lock]);
+    assert_eq!(t.read_u32_at(lock), Some(0));
+    // Thread 1 holds it exclusively; thread 2 waits for it off the CPU.
+    t.call(&ctx, 1, "KERNEL32.dll", "AcquireSRWLockExclusive", &[lock]);
+    assert_eq!(t.read_u32_at(lock), Some(SRW_EXCLUSIVE));
+    t.call(&ctx, 2, "KERNEL32.dll", "AcquireSRWLockExclusive", &[lock]);
+    assert_eq!(ctx.shared.borrow().sync.waits[&2].srw, lock);
+    // SleepConditionVariableSRW gives it up at its whole address.
+    assert_eq!(t.call(&ctx, 1, "KERNEL32.dll", "SleepConditionVariableSRW", &[cv, lock, u64::from(u32::MAX), 0]), 0);
+    assert_eq!(t.read_u32_at(lock), Some(0));
+    assert_eq!(ctx.shared.borrow().sync.waits[&1].wake_key, cv);
+    // ntdll's forms too.
+    t.call(&ctx, 2, "ntdll.dll", "RtlAcquireSRWLockShared", &[lock]);
+    assert_eq!(t.read_u32_at(lock), Some(SRW_READER));
+    t.call(&ctx, 2, "ntdll.dll", "RtlReleaseSRWLockShared", &[lock]);
+    assert_eq!(t.read_u32_at(lock), Some(0));
+    t.call(&ctx, 2, "ntdll.dll", "RtlWakeAllConditionVariable", &[cv]);
+    assert_eq!(ctx.shared.borrow().sync.wakes[&cv].all, 1);
+    // WaitOnAddress / WakeByAddressSingle on a word above 4 GiB.
+    let (word, compare) = (0x1984_000d_6000u64, 0x1984_000d_6008u64);
+    t.write_u32_at(word, 5).unwrap();
+    t.write_u32_at(compare, 5).unwrap();
+    let synch = "api-ms-win-core-synch-l1-2-0.dll";
+    t.call(&ctx, 2, synch, "WaitOnAddress", &[word, compare, 4, u64::from(u32::MAX)]);
+    assert_eq!(ctx.shared.borrow().sync.waits[&2].address, word);
+    t.call(&ctx, 1, synch, "WakeByAddressSingle", &[word]);
+    assert_eq!(ctx.shared.borrow().sync.wakes[&word].single, 1);
+    // A different value: no wait.
+    t.write_u32_at(compare, 6).unwrap();
+    assert_eq!(t.call(&ctx, 2, synch, "WaitOnAddress", &[word, compare, 4, u64::from(u32::MAX)]), 1);
+    assert_eq!(t.written_low(), Vec::<u32>::new(), "nothing written at the low halves");
+}
+
+#[test]
+fn create_thread_writes_its_id_at_the_whole_address() {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut t = OnThread { m: High::new(), thread: 1 };
+    let (parameter, id_out) = (0x1984_000d_7000u64, 0x1984_000d_7100u64);
+    t.write_u32_at(id_out, 0xAAAA_AAAA).unwrap();
+    let handle = t.call(&ctx, 1, "KERNEL32.dll", "CreateThread", &[0, 0, 0x0040_1000, parameter, 0, id_out]);
+    assert_ne!(handle, 0);
+    assert_eq!(ctx.shared.borrow().sync.starts.values().next().map(|s| s.1), Some(parameter), "the parameter whole");
+    assert_eq!(t.read_u32_at(id_out), Some(0x701), "the id at the whole address");
+    assert_eq!(t.written_low(), Vec::<u32>::new(), "nothing written at the low halves");
 }

@@ -1167,32 +1167,34 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             })
         }
         // ── Locks, one-time initialisation (the native names) ──
+        // (Each lock and condition variable at its whole address: a 64-bit
+        // program's may be above 4 GiB, #1982.)
         "RtlAcquireSRWLockExclusive" | "RtlAcquireSRWLockShared" => {
-            crate::win32::sync::srw_acquire(ctx, memory, p(0), name.ends_with("Exclusive"));
+            crate::win32::sync::srw_acquire(ctx, memory, arg(0), name.ends_with("Exclusive"));
             ok(0)
         }
         "RtlReleaseSRWLockExclusive" | "RtlReleaseSRWLockShared" => {
-            crate::win32::sync::srw_release(ctx, memory, p(0), name.ends_with("Exclusive"));
+            crate::win32::sync::srw_release(ctx, memory, arg(0), name.ends_with("Exclusive"));
             ok(0)
         }
         "RtlWakeAllConditionVariable" | "RtlWakeConditionVariable" | "WakeByAddressAll" | "WakeByAddressSingle" => {
             if trace_address() == Some(p(0)) {
-                eprintln!("[addr] {name} {:#x} by thread {} value {:x?}", p(0), memory.current_thread(), memory.read_bytes(p(0), 4));
+                eprintln!("[addr] {name} {:#x} by thread {} value {:x?}", arg(0), memory.current_thread(), memory.read_bytes_at(arg(0), 4));
             }
-            crate::win32::sync::wake(ctx, p(0), name.ends_with("All") || name == "RtlWakeAllConditionVariable");
+            crate::win32::sync::wake(ctx, arg(0), name.ends_with("All") || name == "RtlWakeAllConditionVariable");
             ok(0)
         }
         "RtlInitializeSRWLock" | "RtlInitializeConditionVariable" | "RtlRunOnceInitialize" => {
-            let _ = memory.write_ptr(p(0), 0);
+            let _ = memory.write_ptr_at(arg(0), 0);
             ok(0)
         }
         "RtlSleepConditionVariableSRW" => {
             // (condition, lock, timeout*, flags)
-            let timeout = if p(2) == 0 { u32::MAX } else { ((memory.read_u64(p(2)).unwrap_or(0) as i64).unsigned_abs() / 10_000).min(u32::MAX as u64 - 1) as u32 };
+            let timeout = if arg(2) == 0 { u32::MAX } else { ((memory.read_u64_at(arg(2)).unwrap_or(0) as i64).unsigned_abs() / 10_000).min(u32::MAX as u64 - 1) as u32 };
             let exclusive = p(3) & 1 == 0;
-            let lock = p(1);
+            let lock = arg(1);
             // (Off the CPU, the call is made again: see `sleep_condition`.)
-            let key = [p(0), lock, timeout, u32::from(exclusive)];
+            let key = [arg(0), lock, u64::from(timeout), u64::from(exclusive)];
             let woken = crate::win32::sync::sleep_condition(
                 ctx,
                 memory,
@@ -1257,14 +1259,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "WaitOnAddress" => {
             // (address, compare, size, timeout): until the value differs.
-            let (address, compare, length, timeout) = (p(0), p(1), arg(2) as usize, p(3));
+            // (The address and the value compared whole, #1982.)
+            let (address, compare, length, timeout) = (arg(0), arg(1), arg(2) as usize, p(3));
             // The thread waits until the value changes (WakeByAddress* need
             // do nothing: the waiting thread looks at the value).
-            let expected = memory.read_bytes(compare, length).unwrap_or_default();
-            if trace_address() == Some(address) {
-                eprintln!("[addr] WaitOnAddress {address:#x} by thread {} expecting {expected:x?} now {:x?}", memory.current_thread(), memory.read_bytes(address, length));
+            let expected = memory.read_bytes_at(compare, length).unwrap_or_default();
+            if trace_address() == Some(address as u32) {
+                eprintln!("[addr] WaitOnAddress {address:#x} by thread {} expecting {expected:x?} now {:x?}", memory.current_thread(), memory.read_bytes_at(address, length));
             }
-            if memory.read_bytes(address, length).unwrap_or_default() != expected {
+            if memory.read_bytes_at(address, length).unwrap_or_default() != expected {
                 return ok(1);
             }
             if timeout == 0 {

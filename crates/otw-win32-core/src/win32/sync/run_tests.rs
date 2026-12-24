@@ -100,7 +100,7 @@ impl GuestMemory for Threads<'_> {
 pub(super) fn waiting_on_address(ctx: &ApiContext, run: fn(&ApiContext, &mut Threads<'_>) -> ThreadRun) -> Threads<'_> {
     let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx, waiting: vec![2], run };
     threads.write_u32(0x40, 2).unwrap();
-    assert!(wait_on_address(ctx, &mut threads, 0x40, vec![2, 0, 0, 0], 60_000));
+    assert!(wait_on_address(ctx, &mut threads, 0x40u64, vec![2, 0, 0, 0], 60_000));
     assert!(ctx.shared.borrow().sync.waits.contains_key(&2));
     threads.memory.1 = 1;
     threads

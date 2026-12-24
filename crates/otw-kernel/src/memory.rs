@@ -1048,6 +1048,22 @@ pub trait GuestMemory {
         }
     }
 
+    /// `compare_exchange_u32` at a full 64-bit address (#1982): a 64-bit
+    /// program's lock above 4 GiB (Chromium's critical sections and
+    /// condition variables in its heap), at once as the 32-bit form is on
+    /// memories that implement it so. Below 4 GiB it is that form.
+    fn compare_exchange_u32_at(&mut self, va: u64, current: u32, new: u32) -> Option<Result<u32, u32>> {
+        if let Ok(low) = u32::try_from(va) {
+            return self.compare_exchange_u32(low, current, new);
+        }
+        let found = u32::from_le_bytes(self.read_bytes_at(va, 4)?.try_into().ok()?);
+        if found != current {
+            return Some(Err(found));
+        }
+        self.write_bytes_at(va, &new.to_le_bytes())?;
+        Some(Ok(found))
+    }
+
     /// The size of a pointer (and of handles and `*_PTR` values) in the
     /// process: 8 in a 64-bit one.
     fn ptr_size(&self) -> u32 {
@@ -1538,6 +1554,9 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     fn update_u32(&mut self, va: u32, change: &mut dyn FnMut(u32) -> u32) -> Option<u32> {
         self.0.update_u32(va, change)
     }
+    fn compare_exchange_u32_at(&mut self, va: u64, current: u32, new: u32) -> Option<Result<u32, u32>> {
+        self.0.compare_exchange_u32_at(va, current, new)
+    }
     fn ptr_size(&self) -> u32 {
         self.0.ptr_size()
     }
@@ -1983,6 +2002,21 @@ pub trait GuestMemoryAt: GuestMemory {
         match u32::try_from(va) {
             Ok(low) => self.write_u32(low, value),
             Err(_) => self.write_bytes_at(va, &value.to_le_bytes()),
+        }
+    }
+
+    /// `update_u32` at a full 64-bit address (#1982), through
+    /// `compare_exchange_u32_at`: returns the old value.
+    fn update_u32_at(&mut self, va: u64, change: &mut dyn FnMut(u32) -> u32) -> Option<u32> {
+        if let Ok(low) = u32::try_from(va) {
+            return self.update_u32(low, change);
+        }
+        let mut current = self.read_u32_at(va)?;
+        loop {
+            match self.compare_exchange_u32_at(va, current, change(current))? {
+                Ok(old) => return Some(old),
+                Err(found) => current = found,
+            }
         }
     }
 
