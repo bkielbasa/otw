@@ -1,0 +1,49 @@
+# What cmd.exe's mklink and NET SESSION print and return (#1895), as the
+# runner's administrator and as a standard user. A batch file, run on two
+# servers.
+name: mklink1895
+on:
+  push:
+    branches: [ci-1895]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run as administrator
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          (Get-Content mklink1895.cmd) | Set-Content -Encoding ascii out\mklink1895.cmd
+          cmd /d /c "out\mklink1895.cmd > out\mklink1895-admin.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mklink1895-admin.txt
+          Get-Content out\mklink1895-admin.txt -TotalCount 400
+      - name: Run as a standard user
+        shell: pwsh
+        continue-on-error: true
+        working-directory: scripts/windows-oracle
+        run: |
+          $dir = 'C:\Users\Public\p1895'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item out\mklink1895.cmd $dir
+          $pw = 'Pw-' + [guid]::NewGuid().ToString('N').Substring(0, 16) + '!a1'
+          $secure = ConvertTo-SecureString $pw -AsPlainText -Force
+          New-LocalUser -Name t1895 -Password $secure -PasswordNeverExpires | Out-Null
+          Add-LocalGroupMember -Group Users -Member t1895 -ErrorAction SilentlyContinue
+          $cred = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\t1895", $secure)
+          Start-Process cmd.exe -ArgumentList '/d /c mklink1895.cmd' -WorkingDirectory $dir -Credential $cred -LoadUserProfile -Wait -NoNewWindow -RedirectStandardOutput "$dir\user.txt" -RedirectStandardError "$dir\user-err.txt"
+          Copy-Item "$dir\user.txt" out\mklink1895-user.txt
+          Get-Content "$dir\user-err.txt" | Add-Content out\mklink1895-user.txt
+          Get-Content out\mklink1895-user.txt -TotalCount 400
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mklink1895-${{ matrix.os }}
+          path: scripts/windows-oracle/out/mklink1895-*.txt

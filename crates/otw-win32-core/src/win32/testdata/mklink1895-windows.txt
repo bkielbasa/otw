@@ -1,0 +1,204 @@
+== usage
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+errorlevel=1
+== one-arg
+The syntax of the command is incorrect.
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+errorlevel=1
+== three-args
+The syntax of the command is incorrect.
+errorlevel=1
+== bad-switch
+Invalid switch - "x".
+errorlevel=1
+== help
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+errorlevel=1
+== file
+symbolic link created for file.lnk <<===>> target.txt
+errorlevel=0
+file.lnk
+== file-again
+Cannot create a file when that file already exists.
+errorlevel=1
+== file-missing-target
+symbolic link created for dangling.lnk <<===>> nothere.txt
+errorlevel=0
+== dir
+symbolic link created for dir.lnk <<===>> targetdir
+errorlevel=0
+== dir-upper
+symbolic link created for dir two.lnk <<===>> D:\a\otw\otw\scripts\windows-oracle\out\work1895\targetdir
+errorlevel=0
+== hard
+Hardlink created for hard.txt <<===>> target.txt
+errorlevel=0
+hello
+== hard-again
+Cannot create a file when that file already exists.
+errorlevel=1
+== hard-missing
+The system cannot find the file specified.
+errorlevel=1
+== hard-dir
+Access is denied.
+errorlevel=1
+== hard-no-folder
+The system cannot find the path specified.
+errorlevel=1
+== junction
+Junction created for junc <<===>> targetdir
+errorlevel=0
+== junction-again
+Cannot create a file when that file already exists.
+errorlevel=1
+== junction-missing
+Junction created for junc2 <<===>> nothere
+errorlevel=0
+junc2 exists
+== two-switches
+Hardlink created for both <<===>> target.txt
+errorlevel=0
+== switch-after
+symbolic link created for after.lnk <<===>> target.txt
+errorlevel=0
+== listing
+after.lnk
+both
+dangling.lnk
+dir two.lnk
+dir.lnk
+file.lnk
+hard.txt
+junc
+junc2
+target.txt
+targetdir
+== streams
+[usage] errorlevel=1
+[usage out]
+[usage err]
+The syntax of the command is incorrect.
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+[one] errorlevel=1
+[one out]
+[one err]
+The syntax of the command is incorrect.
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+[bad] errorlevel=1
+[bad out]
+[bad err]
+Invalid switch - "x".
+[made] errorlevel=0
+[made out]
+symbolic link created for s1.lnk <<===>> target.txt
+[made err]
+[taken] errorlevel=1
+[taken out]
+[taken err]
+Cannot create a file when that file already exists.
+[hardmissing] errorlevel=1
+[hardmissing out]
+[hardmissing err]
+The system cannot find the file specified.
+[parenpath] errorlevel=0
+[parenpath out]
+symbolic link created for (x).lnk <<===>> target.txt
+[parenpath err]
+== relative-target-in-folder
+symbolic link created for sub\rel.lnk <<===>> ..\target.txt
+errorlevel=0
+Hardlink created for sub\relh.txt <<===>> target.txt
+errorlevel=0
+hello
+== quoted-switch
+The syntax of the command is incorrect.
+errorlevel=1
+== net-session
+There are no entries in the list.
+
+errorlevel=0
+== net-session-redirected
+errorlevel=0
+[out]
+There are no entries in the list.
+
+[err]
+== net-nothing
+The syntax of this command is:
+
+NET
+    [ ACCOUNTS | COMPUTER | CONFIG | CONTINUE | FILE | GROUP | HELP |
+      HELPMSG | LOCALGROUP | PAUSE | SESSION | SHARE | START |
+      STATISTICS | STOP | TIME | USE | USER | VIEW ]
+errorlevel=1
+== net-bogus
+The syntax of this command is:
+
+NET
+    [ ACCOUNTS | COMPUTER | CONFIG | CONTINUE | FILE | GROUP | HELP |
+      HELPMSG | LOCALGROUP | PAUSE | SESSION | SHARE | START |
+      STATISTICS | STOP | TIME | USE | USER | VIEW ]
+errorlevel=1
+== net-session-extra
+A session does not exist with that computer name.
+
+More help is available by typing NET HELPMSG 2312.
+
+errorlevel=2
+== net-session-delete
+The command completed successfully.
+
+errorlevel=0
+== done
+exit=0

@@ -1,0 +1,209 @@
+== usage
+errorlevel=1
+== one-arg
+errorlevel=1
+== three-args
+errorlevel=1
+== bad-switch
+errorlevel=1
+== help
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+errorlevel=1
+== file
+symbolic link created for file.lnk <<===>> target.txt
+errorlevel=0
+file.lnk
+== file-again
+errorlevel=1
+== file-missing-target
+symbolic link created for dangling.lnk <<===>> nothere.txt
+errorlevel=0
+== dir
+symbolic link created for dir.lnk <<===>> targetdir
+errorlevel=0
+== dir-upper
+symbolic link created for dir two.lnk <<===>> C:\Users\Public\p1895\work1895\targetdir
+errorlevel=0
+== hard
+Hardlink created for hard.txt <<===>> target.txt
+errorlevel=0
+hello
+== hard-again
+errorlevel=1
+== hard-missing
+errorlevel=1
+== hard-dir
+errorlevel=1
+== hard-no-folder
+errorlevel=1
+== junction
+Junction created for junc <<===>> targetdir
+errorlevel=0
+== junction-again
+errorlevel=1
+== junction-missing
+Junction created for junc2 <<===>> nothere
+errorlevel=0
+junc2 exists
+== two-switches
+Hardlink created for both <<===>> target.txt
+errorlevel=0
+== switch-after
+symbolic link created for after.lnk <<===>> target.txt
+errorlevel=0
+== listing
+after.lnk
+both
+dangling.lnk
+dir two.lnk
+dir.lnk
+file.lnk
+hard.txt
+junc
+junc2
+target.txt
+targetdir
+== streams
+[usage] errorlevel=1
+[usage out]
+[usage err]
+The syntax of the command is incorrect.
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+[one] errorlevel=1
+[one out]
+[one err]
+The syntax of the command is incorrect.
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+[bad] errorlevel=1
+[bad out]
+[bad err]
+Invalid switch - "x".
+[made] errorlevel=0
+[made out]
+symbolic link created for s1.lnk <<===>> target.txt
+[made err]
+[taken] errorlevel=1
+[taken out]
+[taken err]
+Cannot create a file when that file already exists.
+[hardmissing] errorlevel=1
+[hardmissing out]
+[hardmissing err]
+The system cannot find the file specified.
+[parenpath] errorlevel=0
+[parenpath out]
+symbolic link created for (x).lnk <<===>> target.txt
+[parenpath err]
+== relative-target-in-folder
+symbolic link created for sub\rel.lnk <<===>> ..\target.txt
+errorlevel=0
+Hardlink created for sub\relh.txt <<===>> target.txt
+errorlevel=0
+hello
+== quoted-switch
+errorlevel=1
+== net-session
+errorlevel=2
+== net-session-redirected
+errorlevel=2
+[out]
+[err]
+System error 5 has occurred.
+
+Access is denied.
+
+== net-nothing
+errorlevel=1
+== net-bogus
+errorlevel=1
+== net-session-extra
+errorlevel=2
+== net-session-delete
+errorlevel=2
+== done
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+The syntax of the command is incorrect.
+Creates a symbolic link.
+
+MKLINK [[/D] | [/H] | [/J]] Link Target
+
+        /D      Creates a directory symbolic link.  Default is a file
+                symbolic link.
+        /H      Creates a hard link instead of a symbolic link.
+        /J      Creates a Directory Junction.
+        Link    Specifies the new symbolic link name.
+        Target  Specifies the path (relative or absolute) that the new link
+                refers to.
+The syntax of the command is incorrect.
+Invalid switch - "x".
+Cannot create a file when that file already exists.
+Cannot create a file when that file already exists.
+The system cannot find the file specified.
+Access is denied.
+The system cannot find the path specified.
+Cannot create a file when that file already exists.
+The syntax of the command is incorrect.
+System error 5 has occurred.
+
+Access is denied.
+
+The syntax of this command is:
+
+NET
+    [ ACCOUNTS | COMPUTER | CONFIG | CONTINUE | FILE | GROUP | HELP |
+      HELPMSG | LOCALGROUP | PAUSE | SESSION | SHARE | START |
+      STATISTICS | STOP | TIME | USE | USER | VIEW ]
+The syntax of this command is:
+
+NET
+    [ ACCOUNTS | COMPUTER | CONFIG | CONTINUE | FILE | GROUP | HELP |
+      HELPMSG | LOCALGROUP | PAUSE | SESSION | SHARE | START |
+      STATISTICS | STOP | TIME | USE | USER | VIEW ]
+System error 5 has occurred.
+
+Access is denied.
+
+System error 5 has occurred.
+
+Access is denied.
+

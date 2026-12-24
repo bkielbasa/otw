@@ -404,6 +404,28 @@ impl Host for Win32Host<'_> {
         if self.api("SetFileAttributesW", &[va, attributes]) != 0 { Ok(()) } else { Err(self.error()) }
     }
 
+    /// `mklink /h` (#1895): CreateHardLinkW(link, target, none).
+    fn hard_link(&mut self, link: &str, target: &str) -> Result<(), Error> {
+        let a = self.put_path(0, link);
+        let b = self.put_path(0x400, target);
+        if self.api("CreateHardLinkW", &[a, b, 0]) != 0 { Ok(()) } else { Err(Error::system(self.last_error())) }
+    }
+
+    /// `mklink`, `mklink /d` (#1895): CreateSymbolicLinkW(link, target,
+    /// SYMBOLIC_LINK_FLAG_DIRECTORY or 0), which OTW's file layer refuses
+    /// (ERROR_NOT_SUPPORTED) for now.
+    fn symbolic_link(&mut self, link: &str, target: &str, directory: bool) -> Result<(), Error> {
+        let a = self.put_path(0, link);
+        let b = self.put_path(0x400, target);
+        if self.api("CreateSymbolicLinkW", &[a, b, u32::from(directory)]) != 0 { Ok(()) } else { Err(Error::system(self.last_error())) }
+    }
+
+    /// `net session` (#1895): whether the token is an elevated
+    /// administrator's (IsUserAnAdmin).
+    fn elevated(&mut self) -> bool {
+        self.api_in("SHELL32.dll", "IsUserAnAdmin", &[]) != 0
+    }
+
     fn console_size(&mut self) -> (usize, usize) {
         let out = self.api("GetStdHandle", &[-11i32 as u32]);
         let info = self.at(0x800);

@@ -157,6 +157,11 @@ pub struct MemoryHost {
     pub slept: Vec<u32>,
     /// The console window's size.
     pub window: (usize, usize),
+    /// Symbolic links can be made (else ERROR_NOT_SUPPORTED, as OTW's
+    /// file layer refuses them).
+    pub links: bool,
+    /// The interpreter runs as an elevated administrator.
+    pub elevated: bool,
     /// Programs the launcher refuses to start, and why (CreateProcess's
     /// error): a program that needs elevation, say.
     refused: BTreeMap<String, Error>,
@@ -229,6 +234,8 @@ impl MemoryHost {
             ctrl_c_in_wait: false,
             slept: Vec::new(),
             window: (80, 25),
+            links: true,
+            elevated: true,
             refused: BTreeMap::new(),
             streams: BTreeMap::new(),
             pipes: BTreeMap::new(),
@@ -244,6 +251,19 @@ impl MemoryHost {
         host.mkdir("C:\\Windows\\System32");
         host.install_cmd(procs::CMD_EXE);
         host
+    }
+
+    /// A new name `link` for `node`: ERROR_ALREADY_EXISTS when the name
+    /// is taken, ERROR_PATH_NOT_FOUND when its folder is not there.
+    fn new_link(&mut self, link: &str, node: FsNode) -> Result<(), Error> {
+        if self.nodes.contains_key(&key(link)) {
+            return Err(Error::system(183));
+        }
+        if !self.parent_is_dir(link) {
+            return Err(Error::system(3));
+        }
+        self.nodes.insert(key(link), node);
+        Ok(())
     }
 
     /// Make a directory and those it is in.
@@ -480,6 +500,35 @@ impl Host for MemoryHost {
             }
         }
         Ok(())
+    }
+
+    /// A copy of the file stands in for the second name.
+    fn hard_link(&mut self, link: &str, target: &str) -> Result<(), Error> {
+        let node = match self.nodes.get(&key(target)) {
+            Some(node) if !node.dir => node.clone(),
+            Some(_) => return Err(Error::system(5)),
+            None if self.parent_is_dir(target) => return Err(Error::system(2)),
+            None => return Err(Error::system(3)),
+        };
+        self.new_link(link, FsNode { name: link.to_string(), ..node })
+    }
+
+    /// A node with FILE_ATTRIBUTE_REPARSE_POINT and the target as its data.
+    fn symbolic_link(&mut self, link: &str, target: &str, directory: bool) -> Result<(), Error> {
+        if !self.links {
+            return Err(Error::system(50));
+        }
+        let node = FsNode { name: link.to_string(), dir: directory, data: target.as_bytes().to_vec(), attributes: attr::REPARSE_POINT, modified: self.now };
+        self.new_link(link, node)
+    }
+
+    fn junction(&mut self, link: &str, target: &str) -> Result<(), Error> {
+        let node = FsNode { name: link.to_string(), dir: true, data: target.as_bytes().to_vec(), attributes: attr::REPARSE_POINT, modified: self.now };
+        self.new_link(link, node)
+    }
+
+    fn elevated(&mut self) -> bool {
+        self.elevated
     }
 
     fn copy_file(&mut self, from: &str, to: &str) -> Result<(), Error> {

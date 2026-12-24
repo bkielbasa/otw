@@ -88,6 +88,7 @@ impl Cmd<'_> {
             "move" => self.move_files(args, io),
             "md" | "mkdir" => self.md(args, io),
             "rd" | "rmdir" => self.rd(args, io),
+            "mklink" => self.mklink(args, io),
             _ => 0,
         })
     }

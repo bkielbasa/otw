@@ -1668,6 +1668,7 @@ pub fn system_message(code: u32) -> Option<&'static str> {
         15 => "The system cannot find the drive specified.",
         18 => "There are no more files.",
         32 => "The process cannot access the file because it is being used by another process.",
+        50 => "The request is not supported.",
         53 => "The network path was not found.",
         59 => "An unexpected network error occurred.",
         64 => "The specified network name is no longer available.",
@@ -1707,6 +1708,7 @@ pub fn system_message(code: u32) -> Option<&'static str> {
         1155 => "No application is associated with the specified file for this operation.",
         1168 => "Element not found.",
         1223 => "The operation was canceled by the user.",
+        1314 => "A required privilege is not held by the client.",
         _ => return None,
     })
 }

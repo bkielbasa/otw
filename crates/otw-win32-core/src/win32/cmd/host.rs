@@ -39,6 +39,7 @@ pub mod attr {
     pub const SYSTEM: u32 = 0x4;
     pub const DIRECTORY: u32 = 0x10;
     pub const ARCHIVE: u32 = 0x20;
+    pub const REPARSE_POINT: u32 = 0x400;
     pub const NOT_INDEXED: u32 = 0x2000;
 }
 
@@ -229,6 +230,26 @@ pub trait Host {
     /// Set a file's or directory's attributes ([`attr`] bits).
     fn set_attributes(&mut self, _path: &str, _attributes: u32) -> Result<(), Error> {
         Err(Error::AccessDenied)
+    }
+    /// Make `link` (a full path) another name of the file `target` (a
+    /// full path), as CreateHardLink does (`mklink /h`).
+    fn hard_link(&mut self, _link: &str, _target: &str) -> Result<(), Error> {
+        Err(Error::system(50))
+    }
+    /// Make `link` (a full path) a symbolic link to `target`, as typed
+    /// (relative to the link's folder or full), to a directory or a file,
+    /// as CreateSymbolicLink does (`mklink`, `mklink /d`).
+    fn symbolic_link(&mut self, _link: &str, _target: &str, _directory: bool) -> Result<(), Error> {
+        Err(Error::system(50))
+    }
+    /// Make `link` (a full path) a directory junction to the full path
+    /// `target` (`mklink /j`).
+    fn junction(&mut self, _link: &str, _target: &str) -> Result<(), Error> {
+        Err(Error::system(50))
+    }
+    /// The interpreter runs elevated, as an administrator (`net session`).
+    fn elevated(&mut self) -> bool {
+        false
     }
     /// The owner of a file or directory as `DOMAIN\name`, when the file
     /// system knows it (`dir /q`).

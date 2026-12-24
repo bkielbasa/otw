@@ -33,6 +33,7 @@ mod expand;
 mod files;
 mod find;
 pub mod host;
+mod mklink;
 mod net;
 mod parse;
 pub mod path;

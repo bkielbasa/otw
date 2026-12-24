@@ -1,7 +1,8 @@
 //! `net use` (#479): the connections to network shares, as Windows'
 //! NET.EXE shows and makes them, through the host's WNet calls. Its
 //! texts are Windows' (measured, `scripts/windows-oracle/smb479.py`, run
-//! 50527619026). The other `net` commands are not there.
+//! 50527619026); `net session` (#1895). The other `net` commands are not
+//! there.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -14,6 +15,7 @@ use super::{Cmd, Io};
 
 const REMEMBERED: &str = "New connections will be remembered.\r\n\r\n";
 const DONE: &str = "The command completed successfully.\r\n\r\n";
+const NET_SYNTAX: &str = "The syntax of this command is:\r\n\r\nNET\r\n    [ ACCOUNTS | COMPUTER | CONFIG | CONTINUE | FILE | GROUP | HELP |\r\n      HELPMSG | LOCALGROUP | PAUSE | SESSION | SHARE | START |\r\n      STATISTICS | STOP | TIME | USE | USER | VIEW ]\r\n";
 
 /// A `net use` local name: `Z:`, or `*` for the last free letter.
 #[derive(Clone, Copy)]
@@ -24,16 +26,39 @@ enum Local {
 }
 
 impl Cmd<'_> {
-    /// `net use ...`; the other `net` commands say they are not there.
+    /// `net use ...`, `net session ...`; for no word or another, NET's
+    /// list of its commands, ERRORLEVEL 1 (mklink1895.cmd, run
+    /// 51551537169: the list Windows prints, though OTW has only these).
     pub(super) fn net(&mut self, args: &str, io: Io) -> i32 {
         let words = split_words(args);
         match words.first().map(|w| w.to_ascii_lowercase()) {
             Some(word) if word == "use" => self.net_use(&words[1..], io),
+            Some(word) if word == "session" => self.net_session(&words[1..], io),
             _ => {
-                self.errln_raw(io, "The syntax of this command is:\r\n\r\nNET\r\n    [ USE ]\r\n\r\n");
+                self.errln_raw(io, NET_SYNTAX);
                 1
             }
         }
+    }
+
+    /// `net session` (#1895), which Git for Windows' setup runs to learn
+    /// whether the user is an administrator: not elevated, "System error
+    /// 5" and ERRORLEVEL 2; elevated, the server's sessions, of which OTW
+    /// has none: "There are no entries in the list." (`\\computer`: that
+    /// computer has no session, NET HELPMSG 2312), and `/delete` succeeds
+    /// (mklink1895.cmd, run 51551537169, as an administrator and as a
+    /// standard user).
+    fn net_session(&mut self, words: &[String], io: Io) -> i32 {
+        if !self.host.elevated() {
+            return self.net_error(io, 5);
+        }
+        let delete = words.iter().any(|w| w.to_ascii_lowercase().starts_with("/d"));
+        if words.iter().any(|w| w.starts_with("\\\\")) && !delete {
+            self.errln_raw(io, "A session does not exist with that computer name.\r\n\r\nMore help is available by typing NET HELPMSG 2312.\r\n\r\n");
+            return 2;
+        }
+        self.out(io, if delete { DONE } else { "There are no entries in the list.\r\n\r\n" });
+        0
     }
 
     fn net_use(&mut self, words: &[String], io: Io) -> i32 {
