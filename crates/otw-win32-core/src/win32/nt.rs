@@ -643,7 +643,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         | "EnumSystemLocalesEx" => ok(1),
         // (file, class, buffer, size): FileBasicInfo (0) sets the file's
         // times (#738); FileDispositionInfo (4) makes the file's deletion
-        // pending, or not (#1241); the rest is taken as done.
+        // pending, or not (#1241); FileRenameInfo(Ex) (3, 22) renames it
+        // (#1887); the rest is taken as done.
         "SetFileInformationByHandle" => {
             // FileDispositionInfo (a BOOLEAN) and FileDispositionInfoEx
             // (flags: DELETE 1, POSIX_SEMANTICS 2, IGNORE_READONLY_ATTRIBUTE
@@ -690,6 +691,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 let size = memory.read_u64(p(2)).unwrap_or(0);
                 return match crate::win32::crt::set_size(ctx, p(0), size, p(1) == 5) {
+                    Ok(()) => ok(1),
+                    Err(code) => {
+                        set_error(ctx, code);
+                        ok(0)
+                    }
+                };
+            }
+            // FileRenameInfo, FileRenameInfoEx: the open file renamed
+            // through its handle, as Qt's QSaveFile commits (#1887).
+            if matches!(p(1), 3 | 22) {
+                return match crate::win32::ntfile::rename::set_by_handle(ctx, memory, p(0), p(1) == 22, p(2), p(3)) {
                     Ok(()) => ok(1),
                     Err(code) => {
                         set_error(ctx, code);

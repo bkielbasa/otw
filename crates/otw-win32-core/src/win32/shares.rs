@@ -406,6 +406,26 @@ impl Shares {
         }
     }
 
+    /// Whether a rename through a handle may replace the file at `to`: no
+    /// handle open on it (ERROR_ACCESS_DENIED, whatever they share), or,
+    /// with POSIX semantics, handles that all share delete (else
+    /// ERROR_SHARING_VIOLATION); a file being deleted is
+    /// ERROR_ACCESS_DENIED (`rename1887.c`, #1887).
+    pub fn may_replace(&self, to: &str, posix: bool) -> Result<(), u32> {
+        let file = File::of(to);
+        if self.pending.contains_key(&file.key) {
+            return Err(ERROR_ACCESS_DENIED);
+        }
+        let Some(opens) = self.files.get(&file.key).filter(|opens| !opens.is_empty()) else { return Ok(()) };
+        if !posix {
+            return Err(ERROR_ACCESS_DENIED);
+        }
+        if opens.iter().any(|open| open.name == file.name && open.share & FILE_SHARE_DELETE == 0) {
+            return Err(ERROR_SHARING_VIOLATION);
+        }
+        Ok(())
+    }
+
     /// The file that was `from` (taken before the move: its name is gone
     /// now) was renamed `to`: the handles that opened it by that name
     /// are now on `to`. (A file kept as itself, not by its name, stays

@@ -1,0 +1,100 @@
+ptr=8 offsetof(FileName)=20 sizeof=24 fs=FAT32
+qt replace=1 onto a file: ok from=- to=?32
+  after close: from=- to=S
+replace=1 onto a free name: ok from=- to=?32
+  after close: from=- to=S
+replace=0 onto a file: err 183 from=?32 to=T
+  after close: from=S to=T
+replace=0 onto a free name: ok from=- to=?32
+  after close: from=- to=S
+replace=2 onto a file: ok from=- to=?32
+  after close: from=- to=S
+first dword 0x100 onto a file: err 183 from=?32 to=T
+  after close: from=S to=T
+replace=1 onto a read-only file: err 183 from=?32 to=T
+  after close: from=S to=T
+replace=1 onto a directory: err 183 from=?32 to=dir
+  after close: from=S to=dir
+replace=1 onto a file open sharing all: err 5 from=?32 to=T
+  (the other handle on the new name reads ok: -)
+  after close: from=S to=T
+replace=1 onto a file open sharing read+write: err 5 from=?32 to=T
+  (the other handle on the new name reads ok: -)
+  after close: from=S to=T
+ex 0 onto a file: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE onto a file: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|POSIX onto a file: err 87 from=?32 to=T
+  after close: from=S to=T
+ex POSIX onto a file: err 87 from=?32 to=T
+  after close: from=S to=T
+ex POSIX onto a free name: err 87 from=?32 to=-
+  after close: from=S to=-
+ex REPLACE|POSIX onto a file open sharing all: err 87 from=?32 to=T
+  (the other handle on the new name reads ok: -)
+  after close: from=S to=T
+ex REPLACE|POSIX onto a file open sharing read+write: err 87 from=?32 to=T
+  (the other handle on the new name reads ok: -)
+  after close: from=S to=T
+ex REPLACE onto a file open sharing all: err 87 from=?32 to=T
+  (the other handle on the new name reads ok: -)
+  after close: from=S to=T
+ex REPLACE onto a read-only file: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|IGNORE_READONLY onto a read-only file: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|POSIX onto a directory: err 87 from=?32 to=dir
+  after close: from=S to=dir
+ex REPLACE|0x4: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|0x8: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|0x10: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|0x20: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|0x80: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|0x100: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|0x200: err 87 from=?32 to=T
+  after close: from=S to=T
+ex REPLACE|0x80000000: err 87 from=?32 to=T
+  after close: from=S to=T
+size name+0 (no terminator): ok from=- to=?32
+size name-2: ok from=- to=?32
+size fixed part only: err 24 from=?32 to=T
+size sizeof(FILE_RENAME_INFO): ok from=- to=?32
+size fixed-1: err 24 from=?32 to=T
+FileNameLength 0: ok from=- to=?32
+FileNameLength odd: ok from=- to=?32
+FileNameLength past the buffer: ok from=- to=?32
+name \\?\ full path: ok from=- to=?32
+  (in the current folder: -; in root\sub: -)
+name \??\ full path: ok from=- to=?32
+  (in the current folder: -; in root\sub: -)
+name with forward slashes: ok from=- to=?32
+  (in the current folder: -; in root\sub: -)
+name relative to.ini, cwd elsewhere: ok from=- to=T
+  (in the current folder: ?32; in root\sub: -)
+name relative sub\to.ini: err 3 from=?32 to=T
+  (in the current folder: S; in root\sub: -)
+name ..\rename1887\to.ini: ok from=- to=?32
+  (in the current folder: -; in root\sub: -)
+root directory + relative name: err 123 from=?32 to=T
+root directory + full path: err 123 from=?32 to=T
+handle without DELETE: err 5 from=?32 to=T
+second handle open sharing all: ok from=- to=S
+  (the second handle reads ok: -)
+  (second handle without FILE_SHARE_DELETE: err 32)
+second handle sharing read+write: ok from=- to=S
+rename then use: ok from=- to=?32
+  (final path ends \to.ini)
+  (write after: ok)
+  second rename: ok 0 to=- other=?32
+  disposition: ok
+  after close: from=- to=- other=-
+MoveFileExW REPLACE_EXISTING of the open file: err 32 from=?32 to=T
+MoveFileExW REPLACE_EXISTING after close: ok from=- to=S
+exit=0

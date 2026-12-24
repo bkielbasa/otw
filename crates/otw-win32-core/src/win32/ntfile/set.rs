@@ -1,6 +1,6 @@
 //! NtSetInformationFile's classes, over KERNEL32's calls on a handle:
 //! FileBasicInformation (SetFileInformationByHandle's FileBasicInfo, #738),
-//! FileRenameInformation(Ex) (MoveFileEx), FileLinkInformation(Ex)
+//! FileRenameInformation(Ex) (`rename`'s, #1887), FileLinkInformation(Ex)
 //! (CreateHardLink's, `link`, #1657), FileDispositionInformation(Ex) (FileDispositionInfo,
 //! #1241), FilePositionInformation, FileModeInformation,
 //! FileEndOfFileInformation (SetEndOfFile), FileAllocationInformation,
@@ -84,10 +84,6 @@ pub(crate) fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
     status
 }
 
-fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
-    super::win32(ctx, memory, name, args)
-}
-
 fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     super::kernel(ctx, memory, name, args)
 }
@@ -99,10 +95,6 @@ fn scratch(ctx: &ApiContext, size: u32) -> u32 {
 
 fn free(ctx: &ApiContext, at: u32) {
     ctx.shared.borrow_mut().heap.free(at);
-}
-
-fn last_status(ctx: &ApiContext) -> u32 {
-    super::status_of(ctx.shared.borrow().last_error)
 }
 
 fn denies(ctx: &ApiContext, handle: u32, rights: u32) -> bool {
@@ -138,7 +130,12 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
             let units: Vec<u16> = memory.read_bytes(info + 2 * ptr + 4, name_length.min(0x8000)).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             let native = String::from_utf16_lossy(&units);
             let to = super::win32_path(&native).ok_or(STATUS_INVALID_PARAMETER)?;
-            if matches!(class, 11 | 72) { super::link::link(ctx, &path_of(ctx, handle)?, to.as_bytes(), replace) } else { rename(ctx, memory, handle, &to, replace) }
+            if matches!(class, 11 | 72) {
+                return super::link::link(ctx, &path_of(ctx, handle)?, to.as_bytes(), replace);
+            }
+            let ntfs = super::rename::on_ntfs(ctx, &path_of(ctx, handle)?);
+            let how = if class == 65 { super::rename::How::of_flags(memory.read_u32(info).unwrap_or(0), ntfs) } else { super::rename::How { replace, ntfs, ..Default::default() } };
+            rename(ctx, memory, handle, &to, how)
         }
         13 | 64 if disk => {
             let delete = if class == 64 { memory.read_u32(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes(info, 1).is_some_and(|b| b[0] != 0) };
@@ -235,10 +232,10 @@ fn same_file(ctx: &ApiContext, a: &[u8], b: &[u8]) -> bool {
     matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
 }
 
-/// FileRenameInformation(Ex): MoveFileEx of the file the handle was
-/// opened by (onto another of its own names, that name goes); the handle
-/// names the new path afterwards.
-fn rename(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, to: &str, replace: bool) -> Result<(), u32> {
+/// FileRenameInformation(Ex): the file the handle was opened by renamed
+/// through it (`rename::rename_open`; onto another of its own names, that
+/// name goes); the handle names the new path afterwards.
+fn rename(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, to: &str, how: super::rename::How) -> Result<(), u32> {
     let from = path_of(ctx, handle)?;
     let own_name = same_file(ctx, &from, to.as_bytes()) && !crate::win32::crt::absolute(ctx, &from).eq_ignore_ascii_case(&crate::win32::crt::absolute(ctx, to.as_bytes()));
     if own_name {
@@ -255,18 +252,14 @@ fn rename(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, to: &str,
         ctx.shared.borrow_mut().file_paths.insert(handle, to.as_bytes().to_vec());
         return Ok(());
     }
-    // (UTF-8, whole: MoveFileExA takes OTW's own call's so, #706.)
-    let from_text = [from.as_slice(), &[0]].concat();
-    let to_text = [to.as_bytes(), &[0]].concat();
-    let block = scratch(ctx, (from_text.len() + to_text.len()) as u32);
-    let at_to = block + from_text.len() as u32;
-    let _ = memory.write_bytes(block, &from_text);
-    let _ = memory.write_bytes(at_to, &to_text);
-    let moved = win32(ctx, memory, "MoveFileExA", &[block, at_to, u32::from(replace)]) != 0;
-    free(ctx, block);
-    if !moved {
-        return Err(last_status(ctx));
+    // Through the handle: its own sharing is no matter (#1887).
+    match super::rename::rename_open(ctx, handle, to.as_bytes(), how) {
+        Ok(()) => Ok(()),
+        // A sandboxed process: its broker may move it (as MoveFileEx's).
+        Err(5) if !denies(ctx, handle, 0x1_0000) && crate::win32::kernel32::brokered_move(ctx, memory, &from, to.as_bytes(), how.replace) => {
+            ctx.shared.borrow_mut().file_paths.insert(handle, to.as_bytes().to_vec());
+            Ok(())
+        }
+        Err(code) => Err(super::status_of(code)),
     }
-    ctx.shared.borrow_mut().file_paths.insert(handle, to.as_bytes().to_vec());
-    Ok(())
 }
