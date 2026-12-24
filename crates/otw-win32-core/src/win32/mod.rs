@@ -171,8 +171,8 @@ use crate::{
 };
 
 pub use crate::kernel::memory::{
-    read_cstr, write_cstr, ApiOutcome, GuestMemory, Registers, Resume, ThreadRun, HEAP_BASE,
-    HEAP_SIZE,
+    read_cstr, read_cstr_at, write_cstr, write_cstr_at, ApiOutcome, GuestMemory, GuestMemoryAt, Registers, Resume,
+    ThreadRun, HEAP_BASE, HEAP_SIZE,
 };
 pub use self::{launcher::*, heap::*, guistate::*, shared::*, context::*, processors::*};
 pub use self::processor::{arm_machine, set_arm_machine, set_x64_machine, ArmMachine};

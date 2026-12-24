@@ -1856,6 +1856,130 @@ pub fn write_cstr(memory: &mut dyn GuestMemory, va: u32, bytes: &[u8]) -> Option
     memory.write_bytes(va, &buffer)
 }
 
+/// Reads and writes at a full 64-bit address (#1919): a pointer a 64-bit
+/// program hands over, whole. Its memory may lie above 4 GiB with no low
+/// mirror (the MSYS2 runtime's heap at 0x8_0000_0000, its thread stacks at
+/// 0x6_0000_0000: their low halves are 0), so a handler that cuts such a
+/// pointer to 32 bits reads or writes some other memory. Below 4 GiB each
+/// is the trait's own access, as before.
+pub trait GuestMemoryAt: GuestMemory {
+    fn read_u16_at(&mut self, va: u64) -> Option<u16> {
+        let bytes = self.read_bytes_at(va, 2)?;
+        Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+    }
+
+    fn read_u32_at(&mut self, va: u64) -> Option<u32> {
+        match u32::try_from(va) {
+            Ok(low) => self.read_u32(low),
+            Err(_) => Some(u32::from_le_bytes(self.read_bytes_at(va, 4)?.try_into().ok()?)),
+        }
+    }
+
+    fn write_u32_at(&mut self, va: u64, value: u32) -> Option<()> {
+        match u32::try_from(va) {
+            Ok(low) => self.write_u32(low, value),
+            Err(_) => self.write_bytes_at(va, &value.to_le_bytes()),
+        }
+    }
+
+    fn read_u64_at(&mut self, va: u64) -> Option<u64> {
+        match u32::try_from(va) {
+            Ok(low) => self.read_u64(low),
+            Err(_) => Some(u64::from_le_bytes(self.read_bytes_at(va, 8)?.try_into().ok()?)),
+        }
+    }
+
+    fn write_u64_at(&mut self, va: u64, value: u64) -> Option<()> {
+        match u32::try_from(va) {
+            Ok(low) => self.write_u64(low, value),
+            Err(_) => self.write_bytes_at(va, &value.to_le_bytes()),
+        }
+    }
+
+    /// A pointer-sized value (`read_ptr`) at a whole address.
+    fn read_ptr_at(&mut self, va: u64) -> Option<u64> {
+        if self.ptr_size() == 8 {
+            self.read_u64_at(va)
+        } else {
+            self.read_u32_at(va).map(u64::from)
+        }
+    }
+
+    /// A pointer-sized value (`write_ptr`) at a whole address.
+    fn write_ptr_at(&mut self, va: u64, value: u64) -> Option<()> {
+        if self.ptr_size() == 8 {
+            self.write_u64_at(va, value)
+        } else {
+            self.write_u32_at(va, value as u32)
+        }
+    }
+}
+
+impl<M: GuestMemory + ?Sized> GuestMemoryAt for M {}
+
+/// `read_cstr` at a whole address (#1919).
+pub fn read_cstr_at(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
+    if let Ok(low) = u32::try_from(va) {
+        return read_cstr(memory, low);
+    }
+    let mut result = Vec::new();
+    let mut offset = 0u64;
+    while offset < 4096 {
+        // (Each piece within its page: a string ending just before an
+        // unmapped page is read whole.)
+        let at = va.wrapping_add(offset);
+        let piece = (0x1000 - (at & 0xFFF)).min(32);
+        let Some(bytes) = memory.read_bytes_at(at, piece as usize) else {
+            break;
+        };
+        for byte in bytes {
+            if byte == 0 {
+                return result;
+            }
+            result.push(byte);
+        }
+        offset += piece;
+    }
+    result
+}
+
+/// `read_long_cstr` at a whole address (#1919).
+pub fn read_long_cstr_at(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
+    if let Ok(low) = u32::try_from(va) {
+        return read_long_cstr(memory, low);
+    }
+    const LIMIT: u64 = 1 << 28;
+    let mut result = Vec::new();
+    let mut offset = 0u64;
+    while offset < LIMIT {
+        let at = va.wrapping_add(offset);
+        let chunk = 0x1000 - (at & 0xFFF);
+        let Some(bytes) = memory.read_bytes_at(at, chunk as usize) else {
+            break;
+        };
+        match bytes.iter().position(|&b| b == 0) {
+            Some(end) => {
+                result.extend_from_slice(&bytes[..end]);
+                return result;
+            }
+            None => result.extend_from_slice(&bytes),
+        }
+        offset += chunk;
+    }
+    result
+}
+
+/// `write_cstr` at a whole address (#1919).
+pub fn write_cstr_at(memory: &mut dyn GuestMemory, va: u64, bytes: &[u8]) -> Option<()> {
+    if let Ok(low) = u32::try_from(va) {
+        return write_cstr(memory, low, bytes);
+    }
+    let mut buffer = Vec::with_capacity(bytes.len() + 1);
+    buffer.extend_from_slice(bytes);
+    buffer.push(0);
+    memory.write_bytes_at(va, &buffer)
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -2295,5 +2419,68 @@ mod tests {
             assert_eq!(br, 0xD61F_0200);
             assert_eq!(target, expected);
         }
+    }
+
+    /// Pages at whole addresses; a read or write touching a page that is
+    /// not there fails whole, as a real backend's does.
+    #[derive(Default)]
+    struct Paged(std::collections::BTreeMap<u64, Vec<u8>>);
+
+    impl Paged {
+        fn with(pages: &[u64]) -> Paged {
+            Paged(pages.iter().map(|&page| (page, vec![0; 0x1000])).collect())
+        }
+    }
+
+    impl GuestMemory for Paged {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.read_bytes_at(u64::from(va), len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.write_bytes_at(u64::from(va), bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+            (0..len as u64).map(|i| self.0.get(&((va + i) & !0xFFF)).map(|page| page[((va + i) & 0xFFF) as usize])).collect()
+        }
+        fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+            if (0..bytes.len() as u64).any(|i| !self.0.contains_key(&((va + i) & !0xFFF))) {
+                return None;
+            }
+            for (i, &byte) in bytes.iter().enumerate() {
+                let at = va + i as u64;
+                self.0.get_mut(&(at & !0xFFF)).unwrap()[(at & 0xFFF) as usize] = byte;
+            }
+            Some(())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+    }
+
+    #[test]
+    fn whole_addresses_reach_memory_above_4_gib_and_not_its_low_half() {
+        // (#1919: the 64-bit MSYS2 runtime's heap at 0x8_0000_0000.)
+        let high = 0x8_0000_0000u64;
+        let mut m = Paged::with(&[0, high]);
+        assert_eq!(m.write_u32_at(high + 8, 0x1234_5678), Some(()));
+        assert_eq!(m.write_u64_at(high + 16, 0x1_2345_6789), Some(()));
+        assert_eq!(m.write_ptr_at(high + 24, high + 0x40), Some(()));
+        assert_eq!((m.read_u16_at(high + 8), m.read_u32_at(high + 8)), (Some(0x5678), Some(0x1234_5678)));
+        assert_eq!((m.read_u64_at(high + 16), m.read_ptr_at(high + 24)), (Some(0x1_2345_6789), Some(high + 0x40)));
+        assert!(m.0[&0].iter().all(|&b| b == 0), "the low half was written");
+        // Below 4 GiB each is the 32-bit access.
+        assert_eq!(m.write_u32_at(8, 5), Some(()));
+        assert_eq!(m.read_u32(8), Some(5));
+        // Strings, a C string ending just before a page that is not there
+        // read whole.
+        assert_eq!(write_cstr_at(&mut m, high + 0x100, b"bash.exe"), Some(()));
+        assert_eq!(read_cstr_at(&mut m, high + 0x100), b"bash.exe");
+        let _ = m.write_bytes_at(high + 0xFFA, b"end\0");
+        assert_eq!(read_cstr_at(&mut m, high + 0xFFA), b"end");
+        assert_eq!(read_long_cstr_at(&mut m, high + 0xFFA), b"end");
+        assert_eq!(m.read_u32_at(high + 0xFFE), None);
     }
 }
