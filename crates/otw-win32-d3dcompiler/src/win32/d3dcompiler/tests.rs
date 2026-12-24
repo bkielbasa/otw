@@ -534,3 +534,23 @@ fn array_sizes_past_hlsls_are_refused_not_made() {
         assert!(e.contains("X3059"), "{decl}: {e}");
     }
 }
+
+#[test]
+fn a_samplers_effect_state_block_is_read_and_left_out() {
+    // OBS Studio writes each sampler with its states (#1916): `SamplerState
+    // s { Filter = Linear; AddressU = Clamp; };`; every pixel shader of it
+    // failed ("expected ';' near '{'"), and OBS said the GPU was not
+    // supported. Outside an effect the states do nothing: the program
+    // is the one without them.
+    let ps = |sampler: &str| {
+        let source = format!(
+            "uniform Texture2D image;\n{sampler}\nstruct V {{ float4 pos : SV_Position; float2 uv : TEXCOORD0; }};\nfloat4 main(V v) : SV_Target {{ return image.Sample(s, v.uv); }}\n"
+        );
+        compile(&source, &[], "main", "ps_4_0", 0).unwrap_or_else(|e| panic!("{e}\n{source}"))
+    };
+    let plain = ps("SamplerState s;");
+    assert_eq!(ps("SamplerState s {\n\tFilter = Linear;\n\n\tAddressU = Clamp;\n\tAddressV = Clamp;\n};"), plain);
+    assert_eq!(ps("SamplerState s { Filter = MIN_MAG_MIP_POINT; BorderColor = float4(0, 0, 0, 1); };"), plain);
+    assert_eq!(ps("sampler s = sampler_state { Texture = <image>; MinFilter = Linear; };"), plain);
+    assert!(compile("SamplerState s { Filter = Linear;\nfloat4 main() : SV_Target { return 1; }", &[], "main", "ps_4_0", 0).is_err(), "an open block");
+}

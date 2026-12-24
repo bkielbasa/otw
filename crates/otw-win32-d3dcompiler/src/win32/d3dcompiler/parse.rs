@@ -508,6 +508,23 @@ impl<'a> Parser<'a> {
             let name = self.ident()?;
             let arrays = self.array_sizes()?;
             let binding = self.binding()?;
+            // A sampler's effect state block, `SamplerState s { Filter =
+            // Linear; ... };` or Direct3D 9's `sampler s = sampler_state
+            // { ... };`: read and left out (outside an effect the program
+            // sets the sampler's state itself). OBS Studio writes every
+            // sampler so (#1916).
+            let sampler = matches!(ty.name.as_str(), "SamplerState" | "SamplerComparisonState" | "sampler" | "sampler2D" | "sampler3D" | "samplerCUBE");
+            if sampler && (self.is("{") || (self.is("=") && matches!(self.peek_at(1), Some(Tok::Ident(w)) if w == "sampler_state"))) {
+                if self.eat("=") {
+                    self.at += 1;
+                }
+                self.state_block()?;
+                decls.push(VarDecl { modifiers: modifiers.clone(), ty: ty.clone(), name, arrays, binding, init: None });
+                if !self.eat(",") {
+                    break;
+                }
+                continue;
+            }
             let init = if self.eat("=") { Some(self.assignment()?) } else { None };
             decls.push(VarDecl { modifiers: modifiers.clone(), ty: ty.clone(), name, arrays, binding, init });
             if !self.eat(",") {
@@ -515,6 +532,24 @@ impl<'a> Parser<'a> {
             }
         }
         Ok(decls)
+    }
+
+    /// Skip a `{ ... }` block of effect states, nested braces and all.
+    fn state_block(&mut self) -> R<()> {
+        self.expect("{")?;
+        let mut depth = 1;
+        while depth > 0 {
+            if self.peek().is_none() {
+                return self.error("expected '}'");
+            }
+            if self.is("{") {
+                depth += 1;
+            } else if self.is("}") {
+                depth -= 1;
+            }
+            self.at += 1;
+        }
+        Ok(())
     }
 
     pub fn translation_unit(&mut self) -> R<Vec<External>> {
