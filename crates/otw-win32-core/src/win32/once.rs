@@ -22,7 +22,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::{kernel::memory::GuestMemory, win32::ApiContext};
+use crate::{kernel::memory::{GuestMemory, GuestMemoryAt}, win32::ApiContext};
 
 pub const CHECK_ONLY: u32 = 1;
 pub const ASYNC: u32 = 2;
@@ -49,20 +49,21 @@ pub enum Begin {
     OffCpu,
 }
 
-/// Begin an initialisation (`flags`: CHECK_ONLY, ASYNC).
-pub fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, once: u32, flags: u32) -> Begin {
+/// Begin an initialisation (`flags`: CHECK_ONLY, ASYNC). `once` is whole:
+/// a 64-bit program's INIT_ONCE may be above 4 GiB (#1963).
+pub fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, once: u64, flags: u32) -> Begin {
     if flags & !(CHECK_ONLY | ASYNC) != 0 || flags == CHECK_ONLY | ASYNC {
         return Begin::Invalid;
     }
     let thread = memory.current_thread();
     loop {
-        let value = memory.read_ptr(once).unwrap_or(0);
+        let value = memory.read_ptr_at(once).unwrap_or(0);
         match value & STATE {
             DONE => return Begin::Done(value & !STATE),
             _ if flags & CHECK_ONLY != 0 => return Begin::NotDone,
             0 => {
                 let taken = if flags & ASYNC != 0 { UNDER_WAY_ASYNC } else { (u64::from(thread) << 2) | UNDER_WAY };
-                let _ = memory.write_ptr(once, taken);
+                let _ = memory.write_ptr_at(once, taken);
                 return Begin::Pending;
             }
             UNDER_WAY_ASYNC if flags & ASYNC != 0 => return Begin::Pending,
@@ -81,7 +82,7 @@ pub fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, once: u32, flags: u
                     if std::env::var_os("OTW_TRACE_ONCE").is_some() {
                         eprintln!("[once] thread {thread}: init-once {once:#x} under way on thread {owner}, which cannot go on; initialising here too");
                     }
-                    let _ = memory.write_ptr(once, (u64::from(thread) << 2) | UNDER_WAY);
+                    let _ = memory.write_ptr_at(once, (u64::from(thread) << 2) | UNDER_WAY);
                     return Begin::Pending;
                 }
                 let size = memory.ptr_size() as usize;
@@ -105,11 +106,11 @@ fn can_finish(memory: &mut dyn GuestMemory, owner: u32, thread: u32) -> bool {
 /// Complete an initialisation (`flags`: ASYNC, INIT_FAILED) with
 /// `context`. False when it does not fit: an asynchronous one another
 /// thread completed first (`Err(true)`), or bad flags or context.
-pub fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, once: u32, flags: u32, context: u64) -> Result<(), bool> {
+pub fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, once: u64, flags: u32, context: u64) -> Result<(), bool> {
     if flags & !(ASYNC | INIT_FAILED) != 0 || flags == ASYNC | INIT_FAILED || context & STATE != 0 {
         return Err(false);
     }
-    let value = memory.read_ptr(once).unwrap_or(0);
+    let value = memory.read_ptr_at(once).unwrap_or(0);
     if flags & ASYNC != 0 {
         match value & STATE {
             DONE => return Err(true),
@@ -119,16 +120,19 @@ pub fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, once: u32, flags
     } else if value & STATE != UNDER_WAY {
         return Err(false);
     }
-    let _ = memory.write_ptr(once, if flags & INIT_FAILED != 0 { 0 } else { context | DONE });
+    let _ = memory.write_ptr_at(once, if flags & INIT_FAILED != 0 { 0 } else { context | DONE });
     crate::win32::sync::wake(ctx, once, true);
     Ok(())
 }
 
 /// The context a done initialisation keeps (or 0).
-pub fn context_of(memory: &mut dyn GuestMemory, once: u32) -> u64 {
-    let value = memory.read_ptr(once).unwrap_or(0);
+pub fn context_of(memory: &mut dyn GuestMemory, once: u64) -> u64 {
+    let value = memory.read_ptr_at(once).unwrap_or(0);
     if value & STATE == DONE { value & !STATE } else { 0 }
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
@@ -171,7 +175,7 @@ mod tests {
         Thread { bytes: vec![0; 0x100], id, others: others.to_vec(), off: true }
     }
 
-    const ONCE: u32 = 0x40;
+    const ONCE: u64 = 0x40;
 
     #[test]
     fn a_second_thread_waits_for_the_first_ones_initialisation() {
@@ -185,7 +189,7 @@ mod tests {
         let mut three = thread(3, &[2]);
         three.bytes = two.bytes.clone();
         assert_eq!(begin(&ctx, &mut three, ONCE, 0), Begin::OffCpu, "waits for thread 2");
-        assert_eq!(three.read_ptr(ONCE), two.read_ptr(ONCE), "and leaves the initialisation to it");
+        assert_eq!(three.read_ptr_at(ONCE), two.read_ptr_at(ONCE), "and leaves the initialisation to it");
 
         // Thread 2 completes with a context; thread 3's call, made again,
         // finds it done.
@@ -224,7 +228,7 @@ mod tests {
         let ctx = ApiContext::default();
         let mut two = thread(2, &[3]);
         assert_eq!(begin(&ctx, &mut two, ONCE, CHECK_ONLY), Begin::NotDone);
-        assert_eq!(two.read_ptr(ONCE), Some(0), "a check changes nothing");
+        assert_eq!(two.read_ptr_at(ONCE), Some(0), "a check changes nothing");
         assert_eq!(begin(&ctx, &mut two, ONCE, ASYNC), Begin::Pending);
         let mut three = thread(3, &[2]);
         three.bytes = two.bytes.clone();

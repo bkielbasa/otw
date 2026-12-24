@@ -86,6 +86,9 @@ GUARDED = {
     "CreateThreadpoolWork", "SubmitThreadpoolWork", "TrySubmitThreadpoolCallback",
     "CreateThreadpoolTimer", "SetThreadpoolTimer", "CreateThreadpoolWait", "SetThreadpoolWait",
     "LeaveCriticalSectionWhenCallbackReturns",
+    # KERNEL32 / ntdll: one-time initialisation (#1963).
+    "InitOnceBeginInitialize", "InitOnceComplete", "InitOnceExecuteOnce",
+    "RtlRunOnceBeginInitialize", "RtlRunOnceComplete", "RtlRunOnceExecuteOnce",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).

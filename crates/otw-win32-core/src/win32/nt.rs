@@ -1211,10 +1211,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RtlRunOnceBeginInitialize" => {
             // (once, flags, &context) (win32::once)
             use crate::win32::once::Begin;
-            match crate::win32::once::begin(ctx, memory, p(0), arg(1) as u32) {
+            match crate::win32::once::begin(ctx, memory, arg(0), arg(1) as u32) {
                 Begin::Done(context) => {
-                    if p(2) != 0 {
-                        let _ = memory.write_ptr(p(2), context);
+                    if arg(2) != 0 {
+                        let _ = memory.write_ptr_at(arg(2), context);
                     }
                     ok(STATUS_SUCCESS)
                 }
@@ -1227,7 +1227,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "RtlRunOnceComplete" => {
             // (once, flags, context)
-            match crate::win32::once::complete(ctx, memory, p(0), arg(1) as u32, arg(2)) {
+            match crate::win32::once::complete(ctx, memory, arg(0), arg(1) as u32, arg(2)) {
                 Ok(()) => ok(STATUS_SUCCESS),
                 Err(true) => ok(0xC000_0035), // STATUS_OBJECT_NAME_COLLISION
                 Err(false) => ok(0xC000_000D),
@@ -1236,10 +1236,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RtlRunOnceExecuteOnce" => {
             // (once, function, parameter, &context)
             use crate::win32::once::Begin;
-            match crate::win32::once::begin(ctx, memory, p(0), 0) {
+            match crate::win32::once::begin(ctx, memory, arg(0), 0) {
                 Begin::Done(context) => {
-                    if p(3) != 0 {
-                        let _ = memory.write_ptr(p(3), context);
+                    if arg(3) != 0 {
+                        let _ = memory.write_ptr_at(arg(3), context);
                     }
                     return ok(STATUS_SUCCESS);
                 }
@@ -1248,9 +1248,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 _ => return ok(0xC000_0001),
             }
             let result = memory.call_guest_at(arg(1), &[arg(0), arg(2), arg(3)]).unwrap_or(0) as u32;
-            let context = if result != 0 && p(3) != 0 { memory.read_ptr(p(3)).unwrap_or(0) & !3 } else { 0 };
+            let context = if result != 0 && arg(3) != 0 { memory.read_ptr_at(arg(3)).unwrap_or(0) & !3 } else { 0 };
             let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
-            let _ = crate::win32::once::complete(ctx, memory, p(0), flags, context);
+            let _ = crate::win32::once::complete(ctx, memory, arg(0), flags, context);
             if result != 0 {
                 ok(STATUS_SUCCESS)
             } else {

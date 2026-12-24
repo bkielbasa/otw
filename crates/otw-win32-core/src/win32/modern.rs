@@ -180,11 +180,12 @@ pub fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: 
         "InitOnceExecuteOnce" => {
             // (once, function, parameter, &context)
             use crate::win32::once::Begin;
-            let (once, context_at) = (arg(0) as u32, arg(3) as u32);
+            // The once and the context's out whole, wherever they lie (#1963).
+            let (once, context_at) = (arg(0), arg(3));
             match crate::win32::once::begin(ctx, memory, once, 0) {
                 Begin::Done(context) => {
                     if context_at != 0 {
-                        let _ = memory.write_ptr(context_at, context);
+                        let _ = memory.write_ptr_at(context_at, context);
                     }
                     return Some(1);
                 }
@@ -192,7 +193,7 @@ pub fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: 
                 _ => return Some(0),
             }
             let result = memory.call_guest_at(arg(1), &[arg(0), arg(2), arg(3)]).unwrap_or(0) as u32;
-            let context = if result != 0 && context_at != 0 { memory.read_ptr(context_at).unwrap_or(0) & !3 } else { 0 };
+            let context = if result != 0 && context_at != 0 { memory.read_ptr_at(context_at).unwrap_or(0) & !3 } else { 0 };
             let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
             let _ = crate::win32::once::complete(ctx, memory, once, flags, context);
             u64::from(result)
@@ -299,9 +300,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(0)
         }
         "InitOnceBeginInitialize" => {
-            // (once, flags, &pending, &context)
+            // (once, flags, &pending, &context), the pointers whole (#1963)
             use crate::win32::once::Begin;
-            let (pending, context) = match crate::win32::once::begin(ctx, memory, args[0], args[1]) {
+            let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+            let (pending, context) = match crate::win32::once::begin(ctx, memory, w(0), args[1]) {
                 Begin::Done(context) => (false, context),
                 Begin::Pending => (true, 0),
                 // The call is made again.
@@ -315,15 +317,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     return ok(0);
                 }
             };
-            let _ = memory.write_u32(args[2], u32::from(pending));
-            if args[3] != 0 {
-                let _ = memory.write_ptr(args[3], context);
+            let _ = memory.write_u32_at(w(2), u32::from(pending));
+            if w(3) != 0 {
+                let _ = memory.write_ptr_at(w(3), context);
             }
             ok(1)
         }
         "InitOnceComplete" => {
-            // (once, flags, context)
-            match crate::win32::once::complete(ctx, memory, args[0], args[1], u64::from(args[2])) {
+            // (once, flags, context), the once and its context whole
+            let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+            match crate::win32::once::complete(ctx, memory, w(0), args[1], w(2)) {
                 Ok(()) => ok(1),
                 Err(lost) => {
                     set_error(ctx, if lost { 183 } else { 87 }); // ERROR_ALREADY_EXISTS, ERROR_INVALID_PARAMETER
@@ -333,11 +336,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "InitOnceExecuteOnce" => {
             // (once, function, parameter, &context)
+            // (A 32-bit program's: a 64-bit one's is `call64`.)
             use crate::win32::once::Begin;
-            match crate::win32::once::begin(ctx, memory, args[0], 0) {
+            let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+            match crate::win32::once::begin(ctx, memory, w(0), 0) {
                 Begin::Done(context) => {
-                    if args[3] != 0 {
-                        let _ = memory.write_ptr(args[3], context);
+                    if w(3) != 0 {
+                        let _ = memory.write_ptr_at(w(3), context);
                     }
                     return ok(1);
                 }
@@ -345,9 +350,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 _ => return ok(0),
             }
             let result = memory.call_guest(args[1], &[args[0], args[2], args[3]]).unwrap_or(0);
-            let context = if result != 0 && args[3] != 0 { memory.read_ptr(args[3]).unwrap_or(0) & !3 } else { 0 };
+            let context = if result != 0 && w(3) != 0 { memory.read_ptr_at(w(3)).unwrap_or(0) & !3 } else { 0 };
             let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
-            let _ = crate::win32::once::complete(ctx, memory, args[0], flags, context);
+            let _ = crate::win32::once::complete(ctx, memory, w(0), flags, context);
             ok(result)
         }
         // Locale-name forms of the locale functions: the user's locale,
