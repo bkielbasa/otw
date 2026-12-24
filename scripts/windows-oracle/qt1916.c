@@ -10,10 +10,16 @@
  *   with no version resource. The current folder is a fresh temporary
  *   folder, not the program's.
  *
+ * - ord-*: which SHELL32 exports ordinals 1 to 12 are (KeePassXC's and
+ *   OBS Studio's Qt imports SHELL32 #6), compared with named exports.
+ * - stock-*: Qt 6.11's message-box icon: SHGetStockIconInfo(SIID_*, 0)
+ *   (the icon's location), then SHDefExtractIconW of that place at 32
+ *   pixels and GetIconInfo of what it gave.
+ *
  * Sizes are printed as nonzero only (they differ between Windows
  * versions); errors as numbers.
  *
- * cl /nologo /W3 /MT qt1916.c version.lib
+ * cl /nologo /W3 /MT qt1916.c version.lib user32.lib
  */
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
@@ -42,6 +48,61 @@ static void copy_to(const wchar_t *from, const wchar_t *folder, const wchar_t *n
     swprintf(to, MAX_PATH, L"%s\\%s", folder, name);
     if (!CopyFileW(from, to, FALSE))
         printf("copy %ls failed %lu\n", to, GetLastError());
+}
+
+static void ordinals(void)
+{
+    static const char *names[] = {
+        "SHDefExtractIconW", "SHDefExtractIconA", "SHChangeNotifyRegister", "SHChangeNotifyDeregister",
+        "SHGetStockIconInfo", "ExtractIconExW", "SHGetFileInfoW", "SHGetImageList", "ILFree", "ILClone",
+        "SHGetSpecialFolderLocation", "SHGetPathFromIDListW", "SHBrowseForFolderW", "Shell_NotifyIconW",
+    };
+    HMODULE shell = LoadLibraryW(L"shell32.dll");
+    int ordinal;
+    size_t i;
+    for (ordinal = 1; ordinal <= 12; ordinal++) {
+        FARPROC at = GetProcAddress(shell, MAKEINTRESOURCEA(ordinal));
+        const char *same = at ? "unnamed-here" : "none";
+        for (i = 0; at && i < sizeof(names) / sizeof(names[0]); i++) {
+            if (GetProcAddress(shell, names[i]) == at)
+                same = names[i];
+        }
+        printf("ord-%d %s\n", ordinal, same);
+    }
+}
+
+typedef HRESULT(WINAPI *StockFn)(int, UINT, void *);
+typedef HRESULT(WINAPI *ExtractFn)(const wchar_t *, int, UINT, HICON *, HICON *, UINT);
+
+static void stock(void)
+{
+    static const int ids[] = { 23, 78, 79, 80 };
+    HMODULE shell = LoadLibraryW(L"shell32.dll");
+    StockFn get = (StockFn)GetProcAddress(shell, "SHGetStockIconInfo");
+    ExtractFn extract = (ExtractFn)GetProcAddress(shell, MAKEINTRESOURCEA(6));
+    size_t i;
+    for (i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        struct {
+            DWORD cbSize;
+            HICON hIcon;
+            int iSysImageIndex;
+            int iIcon;
+            wchar_t szPath[MAX_PATH];
+        } info;
+        HRESULT hr;
+        HICON icon = (HICON)(INT_PTR)0x1234, small = (HICON)(INT_PTR)0x5678;
+        ICONINFO ii;
+        wchar_t *base;
+        memset(&info, 0, sizeof(info));
+        info.cbSize = sizeof(info);
+        hr = get(ids[i], 0, &info);
+        base = wcsrchr(info.szPath, L'\\');
+        printf("stock-%d hr=%08lx icon=%s sysindex=%d iIcon=%d file=%ls\n", ids[i], (unsigned long)hr, info.hIcon ? "nonzero" : "0", info.iSysImageIndex, info.iIcon, base ? base + 1 : info.szPath);
+        hr = extract(info.szPath, info.iIcon, 0, &icon, NULL, 32);
+        printf("stock-%d-extract hr=%08lx icon=%s getinfo=%d\n", ids[i], (unsigned long)hr, icon == (HICON)(INT_PTR)0x1234 ? "untouched" : icon ? "nonzero" : "0", icon && icon != (HICON)(INT_PTR)0x1234 ? GetIconInfo(icon, &ii) : -1);
+        hr = extract(info.szPath, info.iIcon, 0, &icon, &small, 32 | (16 << 16));
+        printf("stock-%d-extract2 hr=%08lx small=%s\n", ids[i], (unsigned long)hr, small == (HICON)(INT_PTR)0x5678 ? "untouched" : small ? "nonzero" : "0");
+    }
 }
 
 int main(void)
@@ -101,5 +162,7 @@ int main(void)
     vfi("noversion", L"plain.dll");
     vfi("empty", L"");
     printf("msvcp140-loaded-after=%d shlwapi-loaded-after=%d vfiapp-loaded-after=%d\n", GetModuleHandleW(L"msvcp140.dll") != NULL, GetModuleHandleW(L"shlwapi.dll") != NULL, GetModuleHandleW(L"vfiapp.dll") != NULL);
+    ordinals();
+    stock();
     return 0;
 }

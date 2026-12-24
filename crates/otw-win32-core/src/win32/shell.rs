@@ -20,6 +20,21 @@ const S_OK: u32 = 0;
 const E_FAIL: u32 = 0x8000_4005;
 const E_NOTIMPL: u32 = 0x8000_4001;
 
+/// A SHELL32 export that has a name as well, imported by its ordinal: the
+/// call is the named one's, wherever OTW has it. Qt 6 imports
+/// SHDefExtractIconW as #6 for its message boxes' icons (#1916;
+/// `qt1916-windows.txt` `ord-*`).
+pub fn named_export(dll: &str, ordinal: u16) -> Option<&'static str> {
+    if !dll.eq_ignore_ascii_case("shell32.dll") {
+        return None;
+    }
+    match ordinal {
+        3 => Some("SHDefExtractIconA"),
+        6 => Some("SHDefExtractIconW"),
+        _ => None,
+    }
+}
+
 /// The name behind a SHELL32 ordinal.
 pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
     if !dll.eq_ignore_ascii_case("shell32.dll") {
@@ -702,6 +717,53 @@ mod tests {
         let wide = unicode::dispatch(&ctx, &mut memory, "shell32.dll", "SHGetFolderPathW", &[0, 5, 0, 0, 0x4000], 0).map(|o| o.value);
         assert_eq!(wide, Some(S_OK));
         assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x4000)), "C:\\Users\\Łukasz Żółw\\Documents");
+    }
+
+    #[test]
+    fn qts_message_box_icon_comes_through_shell32_ordinal_6() {
+        // Qt 6.11 (KeePassXC 2.8, OBS Studio 33) asks SHGetStockIconInfo
+        // (SIID_WARNING, SHGSI_ICONLOCATION) where the icon is, then
+        // SHDefExtractIconW, which it imports as SHELL32 #6, for it at 32
+        // pixels. #6 was a stub that said S_OK and left the icon unwritten:
+        // Qt read stack garbage as the HICON ("failed to GetIconInfo()").
+        // Windows: #3 is SHDefExtractIconA, #6 SHDefExtractIconW
+        // (`qt1916-windows.txt`, round 2), both also named.
+        let windows = include_str!("testdata/qt1916-windows.txt");
+        let mut named = 0;
+        for (ordinal, name) in windows.lines().filter_map(|l| l.strip_prefix("ord-")?.split_once(' ')) {
+            if !matches!(name, "none" | "unnamed-here") {
+                let ordinal: u16 = ordinal.parse().unwrap();
+                let otw = named_export("SHELL32.dll", ordinal).or_else(|| ordinal_name("SHELL32.dll", ordinal));
+                assert_eq!(otw, Some(name), "#{ordinal}");
+                named += 1;
+            }
+        }
+        assert_eq!(named, 4);
+        assert_eq!(crate::win32::ole::import_as_named("shell32.dll", &ImportName::Ordinal(6)).as_str(), Some("SHDefExtractIconW"));
+        for ptr in [8, 4] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = ptr == 8;
+            let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+            let call = |memory: &mut crate::win32::nt6::testing::Sparse, dll: &str, import: &ImportName, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, dll, import, args, 0).expect("handled").value;
+            let info = 0x5000;
+            memory.write_u32(info, if ptr == 8 { 0x218 } else { 0x214 }).unwrap();
+            assert_eq!(call(&mut memory, "SHELL32.dll", ImportName::named("SHGetStockIconInfo"), &[78, 0, info]), S_OK);
+            let rest = if ptr == 8 { 16 } else { 8 };
+            assert_eq!(memory.read_u32(info + if ptr == 8 { 8 } else { 4 }), Some(0), "no icon asked for");
+            let index = memory.read_u32(info + rest + 4).unwrap();
+            let icon = 0x6000;
+            memory.write_u32(icon, 0x1234).unwrap();
+            memory.write_u32(icon + 4, 0).unwrap();
+            assert_eq!(call(&mut memory, "SHELL32.dll", &ImportName::Ordinal(6), &[info + rest + 8, index, 0, icon, 0, 32]), S_OK, "ptr={ptr}");
+            // An icon GetIconInfo knows (its image), not the 0x1234 left.
+            let is_icon = |handle: Option<u32>| handle.is_some_and(|h| ctx.shared.borrow().gui.icons.contains_key(&h));
+            assert!(is_icon(memory.read_u32(icon)), "ptr={ptr}: {:?}", memory.read_u32(icon));
+            // #3, from the location as ANSI.
+            memory.write_bytes(0x7000, b"imageres.dll\0").unwrap();
+            memory.write_u32(icon, 0x1234).unwrap();
+            assert_eq!(call(&mut memory, "SHELL32.dll", &ImportName::Ordinal(3), &[0x7000, index, 0, icon, 0, 32]), S_OK);
+            assert!(is_icon(memory.read_u32(icon)), "ptr={ptr}: #3");
+        }
     }
 }
 

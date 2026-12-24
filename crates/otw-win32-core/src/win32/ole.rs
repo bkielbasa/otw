@@ -236,8 +236,15 @@ pub fn oleaut32_ordinal_name(ordinal: u16) -> Option<&'static str> {
 
 /// The import as OTW looks it up: one of OLEAUT32's imported by an
 /// ordinal [`oleaut32_ordinal_name`] knows becomes the import of its name
-/// (in 32- and 64-bit processes alike); any other, as it is.
+/// (in 32- and 64-bit processes alike), as does one of SHELL32's named
+/// exports imported by its ordinal ([`crate::win32::shell::named_export`]);
+/// any other, as it is.
 pub fn import_as_named<'a>(dll: &str, name: &'a ImportName) -> &'a ImportName {
+    if let ImportName::Ordinal(ordinal) = name {
+        if let Some(named) = crate::win32::shell::named_export(dll, *ordinal) {
+            return ImportName::named(named);
+        }
+    }
     match name {
         ImportName::Ordinal(ordinal) if dll.eq_ignore_ascii_case("oleaut32.dll") => {
             match oleaut32_ordinal_name(*ordinal) {

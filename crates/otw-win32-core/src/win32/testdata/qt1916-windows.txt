@@ -14,3 +14,27 @@ vfi-nowhere size=0 handle=0 error=2 info=0
 vfi-noversion size=0 handle=0 error=1812 info=0
 vfi-empty size=0 handle=0 error=1812 info=0
 msvcp140-loaded-after=0 shlwapi-loaded-after=0 vfiapp-loaded-after=0
+ord-1 none
+ord-2 SHChangeNotifyRegister
+ord-3 SHDefExtractIconA
+ord-4 SHChangeNotifyDeregister
+ord-5 none
+ord-6 SHDefExtractIconW
+ord-7 none
+ord-8 none
+ord-9 unnamed-here
+ord-10 unnamed-here
+ord-11 unnamed-here
+ord-12 unnamed-here
+stock-23 hr=00000000 icon=0 sysindex=-1 iIcon=-99 file=imageres.dll
+stock-23-extract hr=00000000 icon=nonzero getinfo=1
+stock-23-extract2 hr=00000000 small=nonzero
+stock-78 hr=00000000 icon=0 sysindex=-1 iIcon=-84 file=imageres.dll
+stock-78-extract hr=00000000 icon=nonzero getinfo=1
+stock-78-extract2 hr=00000000 small=nonzero
+stock-79 hr=00000000 icon=0 sysindex=-1 iIcon=-81 file=imageres.dll
+stock-79-extract hr=00000000 icon=nonzero getinfo=1
+stock-79-extract2 hr=00000000 small=nonzero
+stock-80 hr=00000000 icon=0 sysindex=-1 iIcon=-98 file=imageres.dll
+stock-80-extract hr=00000000 icon=nonzero getinfo=1
+stock-80-extract2 hr=00000000 small=nonzero
