@@ -31,7 +31,8 @@ impl otw_vm::win32::Launcher for KernelLauncher {
                 Some(quoted) => quoted.find('"').map_or("", |end| &quoted[end + 1..]),
                 None => line.find(' ').map_or("", |end| &line[end..]),
             };
-            crate::desktop::launch_with(&path, &name, arguments.trim_start(), token);
+            let start = otw_vm::shell::launch::StartInfo { show: options.show, link: options.link.clone() };
+            crate::desktop::launch_with(&path, &name, arguments.trim_start(), token, start);
             return Ok(0);
         }
         // A program made for another processor (an ARM64 one on x64,

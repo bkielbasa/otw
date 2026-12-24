@@ -49,6 +49,10 @@ pub struct LaunchOptions {
     /// with `wShowWindow`): CreateProcess's caller's, ShellExecute's
     /// nShow (#1829). `None`: none.
     pub show: Option<u16>,
+    /// The path of the shortcut (.lnk) it is started from: STARTUPINFO's
+    /// lpTitle with STARTF_TITLEISLINKNAME, as Windows' shell gives it
+    /// (#1845).
+    pub link: Option<String>,
     /// The title of the console window it gets (STARTUPINFO's lpTitle).
     pub title: Option<String>,
     /// Its jobs, desktop and mitigations (`sandbox`).

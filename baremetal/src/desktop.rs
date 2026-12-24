@@ -560,7 +560,7 @@ pub fn run(system: &System) -> ! {
         }
         desktop.bridge_step();
         if let Some(request) = desktop.shell.take_launch() {
-            launch_with(&request.path, &request.name, &request.arguments, request.token);
+            launch_with(&request.path, &request.name, &request.arguments, request.token, request.start);
         }
         // A window the launcher switched to comes to the front.
         if let Some((pid, hwnd)) = desktop.shell.take_switch() {
@@ -666,8 +666,8 @@ fn facts(disks: &[String]) -> Vec<(String, String)> {
 /// goes on; several programs run side by side).
 /// `token`: who it runs as, when not the logged-on user unelevated (an
 /// elevated program). `arguments` come after its name (a document it
-/// opens).
-pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm::win32::security::Token>) {
+/// opens); `start`, what its STARTUPINFO says (a shortcut's, #1845).
+pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm::win32::security::Token>, start: otw_vm::shell::launch::StartInfo) {
     // The shell names paths from drive C:'s root (`\D:\...` on another
     // drive).
     let path = match path.strip_prefix('\\') {
@@ -693,7 +693,7 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
         log!("OTW kernel: {path} runs elevated as {}", token.user.name);
     }
     crate::sched::spawn(move || {
-        let ended = crate::process::run(&path, &command_line, token);
+        let ended = crate::process::run_started(&path, &command_line, token, start);
         let notice = match ended {
             // Ended on purpose: nothing to tell.
             crate::process::Ended::Terminated(code) => {

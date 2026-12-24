@@ -84,6 +84,8 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         creation_flags: flags,
         hidden: startup_show(memory, args[8]) == Some(0),
         show: startup_show(memory, args[8]),
+        // (A shortcut's path as the title, handed on, #1845.)
+        link: if startup_flags(memory, args[8]) & STARTF_TITLEISLINKNAME != 0 { startup_title(memory, args[8], wide) } else { None },
         title: if args[8] != 0 { startup_title(memory, args[8], wide) } else { None },
         sandbox,
         image64: None,
@@ -113,25 +115,66 @@ pub(super) fn startup_show(memory: &mut dyn GuestMemory, info: u32) -> Option<u1
         return None;
     }
     let x64 = memory.ptr_size() == 8;
-    let flags = memory.read_u32(info + if x64 { 60 } else { 44 }).unwrap_or(0);
+    let flags = startup_flags(memory, info);
     let show = memory.read_bytes(info + if x64 { 64 } else { 48 }, 2).map_or(1, |b| u16::from_le_bytes([b[0], b[1]]));
     (flags & STARTF_USESHOWWINDOW != 0).then_some(show)
+}
+
+/// A STARTUPINFO's dwFlags (0: none given).
+fn startup_flags(memory: &mut dyn GuestMemory, info: u32) -> u32 {
+    if info == 0 {
+        return 0;
+    }
+    memory.read_u32(info + if memory.ptr_size() == 8 { 60 } else { 44 }).unwrap_or(0)
 }
 
 /// STARTUPINFO's dwFlags: `wShowWindow` counts.
 pub const STARTF_USESHOWWINDOW: u32 = 0x1;
 
-/// GetStartupInfo: the process's STARTUPINFO at `at`, its size in `cb`;
-/// the show command it was started with (`STARTF_USESHOWWINDOW`, #1829),
-/// the rest zero.
-pub(crate) fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
-    // (The fields after cb: dwFlags is the 11th, wShowWindow the 12th.)
+/// STARTUPINFO's dwFlags: lpTitle is the path of the shortcut (.lnk) the
+/// program was started from.
+pub const STARTF_TITLEISLINKNAME: u32 = 0x800;
+
+/// GetStartupInfoA (`wide` false) or W: the process's STARTUPINFO at `at`,
+/// its size in `cb`; the show command it was started with
+/// (`STARTF_USESHOWWINDOW`, #1829) and, started from a shortcut, the
+/// shortcut's path as lpTitle (`STARTF_TITLEISLINKNAME`, as Windows' shell
+/// sets them: measured, notes/pic1015-1820.md; #1845), the rest zero.
+pub(crate) fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, wide: bool) {
+    // (The fields after cb: lpTitle is the 3rd, dwFlags the 11th,
+    // wShowWindow the 12th.)
     let mut values = [0u32; 12];
     if let Some(show) = ctx.shared.borrow().startup_show {
         values[10] = STARTF_USESHOWWINDOW;
         values[11] = u32::from(show);
     }
+    if let Some(title) = link_title(ctx, memory, wide) {
+        values[2] = title;
+        values[10] |= STARTF_TITLEISLINKNAME;
+    }
     crate::win32::x64::write_struct(memory, &crate::win32::x64::STARTUPINFO, at, &values);
+}
+
+/// The path of the shortcut the process was started from, as text (ANSI
+/// or UTF-16, ended by a NUL) in its memory: made once, kept for the
+/// process as Windows keeps STARTUPINFO's strings.
+fn link_title(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> Option<u32> {
+    let link = ctx.shared.borrow().startup_link.clone()?;
+    let kept = ctx.shared.borrow().startup_link_va[usize::from(wide)];
+    if kept != 0 {
+        return Some(kept);
+    }
+    let bytes: Vec<u8> = if wide {
+        link.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect()
+    } else {
+        let mut bytes = crate::win32::unicode::string_to_ansi(&link);
+        bytes.push(0);
+        bytes
+    };
+    let va = crate::win32::vmem::heap_alloc(ctx, memory, bytes.len() as u32)?;
+    memory.write_bytes(va, &bytes)?;
+    ctx.shared.borrow_mut().startup_link_va[usize::from(wide)] = va;
+    Some(va)
 }
 
 /// The standard handles a STARTUPINFO at `info` gives the program
@@ -186,9 +229,12 @@ fn elevation_program(path: &[u8]) -> Option<crate::win32::security::elevation::P
 /// Start the program `file` with `parameters` as ShellExecute does with
 /// `verb`: asking the user first when the program needs elevation or the
 /// verb is "runas". It gets `show` (nShow, or its shortcut's) in its
-/// STARTUPINFO (#1829). The new process's handle, or the error (file not
-/// found, `ERROR_CANCELLED` when the user said no).
-pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: &[u8], file: &[u8], parameters: &[u8], directory: &[u8], show: u32) -> Result<u32, u32> {
+/// STARTUPINFO (#1829), and `link`, the shortcut it was started from,
+/// there as lpTitle with STARTF_TITLEISLINKNAME (#1845). The new process's
+/// handle, or the error (file not found, `ERROR_CANCELLED` when the user
+/// said no).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: &[u8], file: &[u8], parameters: &[u8], directory: &[u8], show: u32, link: Option<String>) -> Result<u32, u32> {
     use crate::win32::security::elevation;
     let launcher = ctx.shared.borrow().launcher.0.clone().ok_or(2u32)?;
     let file = String::from_utf8_lossy(file).trim().trim_matches('"').as_bytes().to_vec();
@@ -200,7 +246,7 @@ pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: 
             arguments.push(b' ');
             arguments.extend_from_slice(parameters);
         }
-        return shell_start(ctx, memory, b"open", b"C:\\WINDOWS\\SYSTEM\\msiexec.exe", &arguments, directory, show);
+        return shell_start(ctx, memory, b"open", b"C:\\WINDOWS\\SYSTEM\\msiexec.exe", &arguments, directory, show, link);
     }
     let path = program_path(ctx, &file, b"").ok_or(2u32)?;
     let token = ctx.shared.borrow().token.clone();
@@ -252,6 +298,7 @@ pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: 
         std_handles: None,
         show: Some(show as u16),
         hidden: show == 0,
+        link,
         ..Default::default()
     };
     // The child gets the elevated token instead of this process's.

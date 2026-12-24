@@ -249,8 +249,10 @@ pub fn shell_execute_parts(link: &ShellLink, folder: &str, parameters: &str, dir
 }
 
 /// What ShellExecute(Ex) starts: the file, parameters and directory
-/// (UTF-8 guest paths) and the show command the program gets.
-pub type Started = (Vec<u8>, Vec<u8>, Vec<u8>, u32);
+/// (UTF-8 guest paths), the show command the program gets, and the
+/// shortcut's whole path when it was one (STARTUPINFO's lpTitle with
+/// STARTF_TITLEISLINKNAME, #1845).
+pub type Started = (Vec<u8>, Vec<u8>, Vec<u8>, u32, Option<String>);
 
 /// ShellExecute(Ex)'s file, parameters, directory (UTF-8 guest paths) and
 /// show command `n_show` for a program's process: a shortcut there is
@@ -258,17 +260,17 @@ pub type Started = (Vec<u8>, Vec<u8>, Vec<u8>, u32);
 /// anything else, or a link that cannot be read, stays as it was given.
 pub fn for_shell_execute(ctx: &crate::win32::ApiContext, file: Vec<u8>, parameters: Vec<u8>, directory: Vec<u8>, n_show: u32) -> Started {
     if !is_link_path(&file) {
-        return (file, parameters, directory, n_show);
+        return (file, parameters, directory, n_show, None);
     }
     let path = String::from_utf8_lossy(&file).trim().trim_matches('"').to_string();
     let link = crate::win32::crt::host_path_in(ctx, path.as_bytes()).and_then(|host| std::fs::read(host).ok()).and_then(|bytes| read(&bytes));
     let Some(link) = link else {
-        return (file, parameters, directory, n_show);
+        return (file, parameters, directory, n_show, None);
     };
     let absolute = String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, path.as_bytes())).into_owned();
     let folder = absolute.rsplit_once('\\').map_or("", |(folder, _)| folder);
     let (target, arguments, directory) = shell_execute_parts(&link, folder, &String::from_utf8_lossy(&parameters), &String::from_utf8_lossy(&directory));
-    (target.into_bytes(), arguments.into_bytes(), directory.into_bytes(), shell_execute_show(&link, n_show))
+    (target.into_bytes(), arguments.into_bytes(), directory.into_bytes(), shell_execute_show(&link, n_show), Some(absolute))
 }
 
 /// Whether `file` (a path as a program gave it) names a shortcut.
@@ -372,7 +374,7 @@ mod tests {
         std::fs::write(menu.join("broken.lnk"), b"not a link").unwrap();
         let ctx = crate::win32::ApiContext::default();
         let opened = |file: &str, params: &str| {
-            let (f, p, d, _) = for_shell_execute(&ctx, file.as_bytes().to_vec(), params.as_bytes().to_vec(), Vec::new(), SW_SHOWNORMAL);
+            let (f, p, d, _, _) = for_shell_execute(&ctx, file.as_bytes().to_vec(), params.as_bytes().to_vec(), Vec::new(), SW_SHOWNORMAL);
             (String::from_utf8(f).unwrap(), String::from_utf8(p).unwrap(), String::from_utf8(d).unwrap())
         };
         let started = ("C:\\Apps\\fonts.exe".to_string(), "--gui".to_string(), "C:\\Apps".to_string());
@@ -393,6 +395,12 @@ mod tests {
         assert_eq!(show("big.lnk", 0), 0);
         assert_eq!(show("OTW Fonts.lnk", SW_SHOWNORMAL), SW_SHOWNORMAL);
         assert_eq!(show("C:\\Apps\\fonts.exe", 6), 6);
+        // #1845: the shortcut's whole path, for the program's STARTUPINFO
+        // (STARTF_TITLEISLINKNAME); none for a program's file.
+        let link_of = |file: &str| for_shell_execute(&ctx, file.as_bytes().to_vec(), Vec::new(), Vec::new(), SW_SHOWNORMAL).4;
+        assert_eq!(link_of("big.lnk").as_deref(), Some("C:\\Users\\Me\\Start Menu\\Programs\\big.lnk"));
+        assert_eq!(link_of("C:\\Apps\\fonts.exe"), None);
+        assert_eq!(link_of("broken.lnk"), None);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }

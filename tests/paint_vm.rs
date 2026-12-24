@@ -115,6 +115,7 @@ fn paint_launches_from_the_demo_disk_with_its_mfc_dlls() {
         path: "MSPAINT.EXE".into(),
         arguments: String::new(),
         token: None,
+        start: Default::default(),
     };
     let shared = Rc::new(RefCell::new(SharedState::default()));
     let vm = build_vm(&fs, &request, shared, "MSPAINT.EXE".into())

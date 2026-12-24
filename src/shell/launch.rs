@@ -57,6 +57,38 @@ pub struct LaunchRequest {
     /// Who it runs as when not the logged-on user unelevated: an elevated
     /// token, after the user agreed (User Account Control).
     pub token: Option<crate::win32::security::Token>,
+    /// What its STARTUPINFO says of how it was started (a shortcut's show
+    /// command and path, #1845).
+    pub start: StartInfo,
+}
+
+/// How the shell starts a program, as its STARTUPINFO tells it: started
+/// from a shortcut, the shortcut's show command (STARTF_USESHOWWINDOW,
+/// `wShowWindow`: SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, else
+/// SW_SHOWNORMAL) and its path (lpTitle with STARTF_TITLEISLINKNAME), as
+/// Explorer starts it (ShellExecuteEx with SW_SHOWNORMAL: measured,
+/// scripts/windows-oracle/notes/pic1015-1820.md). A program's own file:
+/// nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StartInfo {
+    pub show: Option<u16>,
+    /// The shortcut's path on drive C: (`C:\...`).
+    pub link: Option<String>,
+}
+
+impl StartInfo {
+    /// Started from shortcut `link` (its path as Windows names it), whose
+    /// show command is `show`.
+    pub fn from_link(link: &crate::win32::lnk::ShellLink, path: String) -> Self {
+        let show = crate::win32::lnk::shell_execute_show(link, crate::win32::lnk::SW_SHOWNORMAL);
+        StartInfo { show: Some(show as u16), link: Some(path) }
+    }
+
+    /// Give program `state` (before it runs) what it was started with.
+    pub fn give(&self, state: &mut crate::win32::SharedState) {
+        state.startup_show = self.show;
+        state.startup_link = self.link.clone();
+    }
 }
 
 /// The command line a program `name` started with `arguments` gets, as
@@ -79,6 +111,7 @@ impl From<&DesktopShortcut> for LaunchRequest {
             path: shortcut.path.clone(),
             arguments: String::new(),
             token: None,
+            start: StartInfo::default(),
         }
     }
 }
@@ -275,6 +308,7 @@ pub fn spawn(
         if let Some(token) = &request.token {
             shared.borrow_mut().token = token.clone();
         }
+        request.start.give(&mut shared.borrow_mut());
         build_vm(fs, request, shared, command_line).map_err(|error| error.to_string())
     })
 }
@@ -401,6 +435,7 @@ mod tests {
             path: "HELLO.EXE".to_string(),
             arguments: String::new(),
             token: None,
+            start: StartInfo::default(),
         };
         let shared = Rc::new(RefCell::new(SharedState::default()));
         let vm = build_vm(&fs, &request, shared, "HELLO.EXE".to_string()).unwrap();
@@ -418,6 +453,7 @@ mod tests {
             path: "GAME.COM".to_string(),
             arguments: String::new(),
             token: None,
+            start: StartInfo::default(),
         };
         let shared = Rc::new(RefCell::new(SharedState::default()));
         let result = build_vm(&fs, &request, shared, "GAME.COM".to_string());

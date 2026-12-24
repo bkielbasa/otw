@@ -895,7 +895,7 @@ impl Shell {
             return self.apps_said(format!("The uninstaller of {} is not there: {}", app.name, command.program), true);
         };
         let name = path.last().cloned().unwrap_or_default();
-        let request = LaunchRequest { name: name.clone(), path: path_text(&path), arguments: command.args.clone(), token: None };
+        let request = LaunchRequest { name: name.clone(), path: path_text(&path), arguments: command.args.clone(), token: None, start: Default::default() };
         let guest = self.volume.as_ref().map(|v| v.guest_path(&path)).unwrap_or(command.program.clone());
         self.apps_said(format!("Uninstalling {}...", app.name), false);
         if command.elevate {

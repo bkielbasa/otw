@@ -57,8 +57,8 @@ pub(super) fn dispatch(
             // (The parameters as the child's command line is kept: UTF-8, #726.)
             let parameters = crate::win32::crt::path_in(ctx, memory, parameters);
             // A shortcut: its target, with its arguments and folder (#1820).
-            // (And its show command, #1829.)
-            let (file, parameters, directory, show) = crate::win32::lnk::for_shell_execute(ctx, file, parameters, directory, args[5]);
+            // (And its show command, #1829, and its path, #1845.)
+            let (file, parameters, directory, show, link) = crate::win32::lnk::for_shell_execute(ctx, file, parameters, directory, args[5]);
             if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
                 // A folder: the shell's folder window (#122).
                 return Some(ApiOutcome::new(42, count));
@@ -73,7 +73,7 @@ pub(super) fn dispatch(
             let file = opened;
             let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");
             if opens && crate::win32::sync::is_program(&file) {
-                let started = crate::win32::sync::shell_start(ctx, memory, &verb, &file, &parameters, &directory, show);
+                let started = crate::win32::sync::shell_start(ctx, memory, &verb, &file, &parameters, &directory, show, link);
                 let (value, error) = crate::win32::security::elevation::shell_execute_result(started.map(|_| ()));
                 if error != 0 {
                     ctx.shared.borrow_mut().last_error = error;

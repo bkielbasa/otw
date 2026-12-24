@@ -18,7 +18,7 @@ use otw_vm::kernel::syscall::widen;
 use crate::runner::{ArchProcess, Runner, UserStep, CALLBACK_RETURN, PAGE};
 use crate::user::{self, UserExit, UserRegs};
 
-pub use crate::runner::{profile_report, report, run, Ended};
+pub use crate::runner::{profile_report, report, run, run_started, Ended};
 
 /// x86 programs' threads, under the interpreter (#1323).
 #[path = "x86.rs"]

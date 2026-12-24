@@ -1279,10 +1279,17 @@ fn tls_templates(image: &Image, runner: &Runner) -> Vec<Vec<u8>> {
 /// `token`: who it runs as, when not the logged-on user unelevated (the
 /// user agreed to elevate it).
 pub fn run(path: &str, command_line: &str, token: Option<otw_vm::win32::security::Token>) -> Ended {
+    run_started(path, command_line, token, Default::default())
+}
+
+/// [`run`], its STARTUPINFO saying `start` (a program the shell starts
+/// from a shortcut: its show command and path, #1845).
+pub fn run_started(path: &str, command_line: &str, token: Option<otw_vm::win32::security::Token>, start: otw_vm::shell::launch::StartInfo) -> Ended {
     let shared = Rc::new(RefCell::new(SharedState::default()));
     if let Some(token) = token {
         shared.borrow_mut().token = token;
     }
+    start.give(&mut shared.borrow_mut());
     // Every program the desktop starts shares the session's clipboard.
     shared.borrow_mut().clipboard.system = otw_vm::win32::clipboard::session();
     let pid = kobj::with(|k| k.new_pid(0, false));

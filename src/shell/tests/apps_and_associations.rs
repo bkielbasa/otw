@@ -240,6 +240,37 @@ fn a_shortcut_shows_the_icon_it_names_or_its_targets() {
     }
 }
 
+/// #1845: a shortcut the shell starts (the desktop, a folder window, the
+/// Menu and the launcher all open it as a file) gives its target the
+/// shortcut's show command and its whole path, as Explorer starts it
+/// (measured, scripts/windows-oracle/notes/pic1015-1820.md: the
+/// shortcut's SW_SHOWMAXIMIZED, STARTF_USESHOWWINDOW |
+/// STARTF_TITLEISLINKNAME); the program's own file, nothing. The program
+/// is given them before it runs (`StartInfo::give`).
+#[test]
+fn a_shortcut_the_shell_starts_gives_its_show_command_and_path() {
+    use crate::shell::launch::StartInfo;
+    let mut f = fixture("link-start");
+    std::fs::create_dir_all(disk(&f, "Tools")).unwrap();
+    std::fs::write(disk(&f, "Tools/tool.exe"), b"MZ").unwrap();
+    for (name, show, expected) in [("Big", 3, 3), ("Small", 7, 7), ("Plain", 0, 1)] {
+        let link = lnk::ShellLink { target: "C:\\Tools\\tool.exe".into(), show_command: show, ..Default::default() };
+        std::fs::write(disk(&f, &format!("{name}.lnk")), lnk::write(&link)).unwrap();
+        let path = parse_path(&format!("\\{name}.lnk"));
+        let guest = f.shell.volume.as_ref().unwrap().guest_path(&path);
+        assert!(guest.starts_with("C:\\") && guest.ends_with(&format!("{name}.lnk")), "{guest}");
+        f.shell.open_path(path, 0);
+        let request = f.shell.take_launch().expect("started");
+        assert!(request.path.ends_with("tool.exe"), "{}", request.path);
+        assert_eq!(request.start, StartInfo { show: Some(expected), link: Some(guest) }, "{name}");
+        let mut state = crate::win32::SharedState::default();
+        request.start.give(&mut state);
+        assert_eq!((state.startup_show, state.startup_link.clone()), (Some(expected), request.start.link.clone()));
+    }
+    f.shell.open_path(parse_path("\\Tools\\tool.exe"), 0);
+    assert_eq!(f.shell.take_launch().expect("started").start, StartInfo::default());
+}
+
 /// What has no icon of its own shows OTW's for its kind, drawn at the size
 /// asked for (#1822): never a small bitmap made larger. A program without
 /// one shows the set's window.

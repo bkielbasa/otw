@@ -290,6 +290,11 @@ pub struct SharedState {
     /// shortcut's, #1829): what GetStartupInfo says and ShowWindow's
     /// SW_SHOWDEFAULT does. `None`: none.
     pub startup_show: Option<u16>,
+    /// The path of the shortcut it was started from (STARTUPINFO's lpTitle
+    /// with STARTF_TITLEISLINKNAME, #1845), and where GetStartupInfoA and
+    /// W put it in its memory (0: not yet).
+    pub startup_link: Option<String>,
+    pub startup_link_va: [u32; 2],
     /// No standard handle (Windows' NULL; its `std_handles` 0): GetStdHandle
     /// answers NULL and the value (-10, -11, -12) is no handle. Its parent
     /// gave it none (#1224), SetStdHandle NULL, or CloseHandle of the value
@@ -500,6 +505,8 @@ impl Default for SharedState {
             std_handles_duplicated: false,
             std_given: false,
             startup_show: None,
+            startup_link: None,
+            startup_link_va: [0; 2],
             std_none: [false; 3],
             crt_no_std: [false; 3],
             console_std_closed: [false; 3],

@@ -210,6 +210,8 @@ fn startup_info_gives_the_console_title() {
 thread_local! {
     /// What `ShowRecorder` was asked: the program and its show command.
     static SHOWN: std::cell::RefCell<Vec<(String, Option<u16>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The shortcut each start named (STARTF_TITLEISLINKNAME, #1845).
+    static LINKED: std::cell::RefCell<Vec<Option<String>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Records the program it is asked to start and the show command and
@@ -219,6 +221,7 @@ struct ShowRecorder;
 impl crate::win32::Launcher for ShowRecorder {
     fn start(&self, _parent: &ApiContext, path: &[u8], _command_line: &[u8], _directory: &[u8], options: crate::win32::LaunchOptions) -> Result<u32, String> {
         SHOWN.with(|s| s.borrow_mut().push((String::from_utf8_lossy(path).into_owned(), options.show, options.hidden)));
+        LINKED.with(|l| l.borrow_mut().push(options.link.clone()));
         Ok(0x7A8)
     }
 }
@@ -268,14 +271,69 @@ fn shell_execute_gives_the_program_its_show_command() {
         let child = ApiContext { shared: child.state(), ..ApiContext::default() };
         assert_eq!(child.shared.borrow().startup_show, Some(3));
         let mut memory = Sparse::new(if x64 { 8 } else { 4 });
-        write_startup_info(&child, &mut memory, 0x3000);
+        write_startup_info(&child, &mut memory, 0x3000, false);
         assert_eq!(memory.read_u32(0x3000), Some(if x64 { 104 } else { 68 }), "cb");
         assert_eq!(memory.read_u32(0x3000 + flags_at), Some(STARTF_USESHOWWINDOW));
         assert_eq!(memory.read_bytes(0x3000 + show_at, 2), Some(vec![3, 0]));
         // Started with none: none.
         let none = ApiContext::default();
-        write_startup_info(&none, &mut memory, 0x3000);
+        write_startup_info(&none, &mut memory, 0x3000, false);
         assert_eq!(memory.read_u32(0x3000 + flags_at), Some(0));
+    }
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// #1845: a program started from a shortcut gets STARTF_TITLEISLINKNAME
+/// with the shortcut's whole path as lpTitle, besides its show command, as
+/// Windows' shell starts it (measured: pic1015.cpp `lnk`, notes/
+/// pic1015-1820.md: flags STARTF_USESHOWWINDOW | STARTF_TITLEISLINKNAME);
+/// ShellExecute of a shortcut hands it on, of a program's file not;
+/// GetStartupInfoA and W say it in a 32-bit and a 64-bit program's layout.
+#[test]
+fn a_program_started_from_a_shortcut_is_told_the_shortcuts_path() {
+    use crate::kernel::pe::ImportName;
+    use crate::win32::nt6::testing::Sparse;
+    let root = crate::win32::crt::TestDir::drive("link1845").kept();
+    std::fs::create_dir_all(root.join("Apps")).unwrap();
+    std::fs::write(root.join("Apps/tool.exe"), b"MZ").unwrap();
+    let link = crate::win32::lnk::ShellLink { target: "C:\\Apps\\tool.exe".into(), show_command: 3, ..Default::default() };
+    std::fs::write(root.join("Apps/Tool.lnk"), crate::win32::lnk::write(&link)).unwrap();
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().launcher = crate::win32::LauncherSlot(Some(std::rc::Rc::new(ShowRecorder)));
+    LINKED.with(|l| l.borrow_mut().clear());
+    let mut memory = Sparse::new(4);
+    let _ = memory.write_bytes(0x1000, b"C:\\Apps\\tool.exe\0");
+    let _ = memory.write_bytes(0x1100, b"C:\\Apps\\Tool.lnk\0");
+    let mut shell_execute = |file: u32| {
+        crate::win32::dispatch_with_memory(&ctx, &mut memory, "SHELL32.dll", &ImportName::ByName("ShellExecuteA".into()), &[0, 0, file, 0, 0, 1], 0);
+        LINKED.with(|l| l.borrow_mut().pop()).expect("started")
+    };
+    assert_eq!(shell_execute(0x1100).as_deref(), Some("C:\\Apps\\Tool.lnk"));
+    assert_eq!(shell_execute(0x1000), None, "a program's file");
+    // CreateProcess with STARTF_TITLEISLINKNAME hands its lpTitle on.
+    let _ = memory.write_u32(0x2000 + 12, 0x1100);
+    let _ = memory.write_u32(0x2000 + 44, STARTF_TITLEISLINKNAME);
+    let args = [0, 0, 0, 0, 0, 0, 0, 0, 0x2000, 0];
+    assert_eq!(launch_options(&ctx, &mut memory, &args, false).link.as_deref(), Some("C:\\Apps\\Tool.lnk"));
+    let _ = memory.write_u32(0x2000 + 44, 0);
+    assert_eq!(launch_options(&ctx, &mut memory, &args, false).link, None);
+    // The child's GetStartupInfoA and W.
+    for (x64, title_at, flags_at) in [(false, 12, 44), (true, 24, 60)] {
+        let options = crate::win32::LaunchOptions { show: Some(3), link: Some("C:\\Apps\\Tool.lnk".into()), ..Default::default() };
+        let mut child = crate::win32::spawn::prepare(&ctx, b"C:\\Apps\\tool.exe", b"tool.exe", b"", options, false);
+        let child = ApiContext { shared: child.state(), ..ApiContext::default() };
+        let mut memory = Sparse::new(if x64 { 8 } else { 4 });
+        for wide in [false, true] {
+            write_startup_info(&child, &mut memory, 0x3000, wide);
+            assert_eq!(memory.read_u32(0x3000 + flags_at), Some(STARTF_USESHOWWINDOW | STARTF_TITLEISLINKNAME));
+            let title = memory.read_u32(0x3000 + title_at).unwrap();
+            assert_ne!(title, 0);
+            let text = if wide { String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut memory, title)) } else { String::from_utf8_lossy(&crate::win32::read_cstr(&mut memory, title)).into_owned() };
+            assert_eq!(text, "C:\\Apps\\Tool.lnk", "wide: {wide}");
+            write_startup_info(&child, &mut memory, 0x3000, wide);
+            assert_eq!(memory.read_u32(0x3000 + title_at), Some(title), "the same text each time");
+        }
     }
     crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&root);

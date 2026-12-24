@@ -104,7 +104,7 @@ use std::{
 };
 
 use crate::{
-    shell::launch::LaunchRequest,
+    shell::launch::{LaunchRequest, StartInfo},
     win32::firewall::{PolicyStore, RegistryStore},
     win32::lnk,
     win32::prompt,

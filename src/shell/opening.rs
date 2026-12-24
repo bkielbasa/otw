@@ -142,6 +142,18 @@ impl Shell {
         Some((target, link.arguments))
     }
 
+    /// How the program shortcut `path` names is started: its show command
+    /// and the shortcut's path on the drive (#1845).
+    pub(super) fn link_start(&self, path: &[String]) -> StartInfo {
+        let Some(volume) = self.volume.as_ref() else {
+            return StartInfo::default();
+        };
+        match volume.read(path).ok().and_then(|bytes| lnk::read(&bytes)) {
+            Some(link) => StartInfo::from_link(&link, volume.guest_path(path)),
+            None => StartInfo::default(),
+        }
+    }
+
     /// The icon a shortcut names (its `IconLocation`: a program or DLL and
     /// an index), when it names one that is there.
     pub(super) fn link_icon(&self, path: &[String], size: i32) -> Option<Bitmap> {
@@ -374,7 +386,8 @@ impl Shell {
         match extension(&name).as_str() {
             "LNK" if depth < 4 => match self.resolve_link(&path) {
                 Some((target, arguments)) if extension(target.last().map(String::as_str).unwrap_or("")) == "EXE" => {
-                    self.start_program(target, arguments)
+                    let start = self.link_start(&path);
+                    self.start_program_as(target, arguments, start)
                 }
                 Some((target, _)) => self.open_path(target, depth + 1),
                 None => self.message("Problem with Shortcut", &format!("The shortcut '{}' is damaged.", stem(&name))),
@@ -414,6 +427,12 @@ impl Shell {
     }
 
     pub(super) fn start_program(&mut self, program: VolPath, arguments: String) {
+        self.start_program_as(program, arguments, StartInfo::default());
+    }
+
+    /// Start `program` with `arguments`, its STARTUPINFO saying `start`
+    /// (started from a shortcut: its show command and path, #1845).
+    pub(super) fn start_program_as(&mut self, program: VolPath, arguments: String, start: StartInfo) {
         let name = program.last().cloned().unwrap_or_default();
         if !self.volume.as_ref().is_some_and(|v| v.exists(&program)) {
             return self.message(
@@ -426,6 +445,7 @@ impl Shell {
             path: path_text(&program),
             arguments,
             token: None,
+            start,
         };
         // A program that needs an administrator's rights (its manifest, or
         // it looks like an installer) is asked about first.
@@ -599,7 +619,7 @@ impl Shell {
             .and_then(|bytes| crate::kernel::pe::PeImage::parse(bytes).ok())
             .map(|image| elevation::Program::of(&guest, &image).display_name())
             .unwrap_or_else(|| name.clone());
-        let request = LaunchRequest { name, path: path_text(&program), arguments, token: None };
+        let request = LaunchRequest { name, path: path_text(&program), arguments, token: None, start: Default::default() };
         self.elevate_then(Pending::Launch(request), &shown, &guest);
     }
 }

@@ -193,7 +193,7 @@ pub(super) fn dispatch(
         "GetStartupInfoA" => {
             // STARTUPINFO, in the process's layout: the show command it
             // was started with (#1829), the rest zero.
-            crate::win32::sync::write_startup_info(ctx, memory, args[0]);
+            crate::win32::sync::write_startup_info(ctx, memory, args[0], false);
             ApiOutcome::new(0, count)
         }
         "GetStdHandle" => {

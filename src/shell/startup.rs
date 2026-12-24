@@ -488,7 +488,7 @@ impl super::Shell {
         let name = program.last().cloned().unwrap_or_default();
         let path = super::volume::path_text(&program);
         eprintln!("[startup] {} ({:?}) runs {path} {arguments}", entry.display_name(), entry.source);
-        self.task_launches.push_back(LaunchRequest { name, path, arguments, token: elevated });
+        self.task_launches.push_back(LaunchRequest { name, path, arguments, token: elevated, start: Default::default() });
     }
 
     /// Whether `program`, started by `token`, would need elevation.

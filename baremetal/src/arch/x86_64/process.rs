@@ -17,7 +17,7 @@ use crate::runner::{ArchProcess, Runner, UserStep, CALLBACK_RETURN, PAGE};
 use crate::user::{self, UserRegs};
 use crate::{apic, log};
 
-pub use crate::runner::{profile_report, report, run, Ended};
+pub use crate::runner::{profile_report, report, run, run_started, Ended};
 
 pub(crate) struct Arch;
 

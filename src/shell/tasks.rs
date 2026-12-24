@@ -38,7 +38,7 @@ impl super::Shell {
         for run in runner.tick(user, now) {
             let name = run.program.rsplit('\\').next().unwrap_or(&run.program).to_owned();
             eprintln!("[tasks] {} runs {} {}", run.task, run.program, run.arguments);
-            self.task_launches.push_back(LaunchRequest { name, path: run.program, arguments: run.arguments, token: None });
+            self.task_launches.push_back(LaunchRequest { name, path: run.program, arguments: run.arguments, token: None, start: Default::default() });
         }
         false
     }

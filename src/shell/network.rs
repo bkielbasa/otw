@@ -913,6 +913,7 @@ impl Shell {
                     path: super::path_text(&notepad),
                     arguments: netcfg::hosts::GUEST_PATH.into(),
                     token: None,
+                    start: Default::default(),
                 };
                 // Writing in C:\Windows takes an administrator's rights.
                 self.elevate_then(Pending::Launch(request), "Notepad", "C:\\WINDOWS\\NOTEPAD.EXE");
