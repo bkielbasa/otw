@@ -17,7 +17,7 @@ pub(super) fn write_new_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, out:
 
 /// What GetTokenInformation returns for an information class, laid out
 /// at `base`; `None` for a class it does not answer.
-pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Option<Vec<u8>> {
+pub fn token_information(token: &Token, class: u32, base: u64, ptr: u32) -> Option<Vec<u8>> {
     let dword = |value: u32| Some(value.to_le_bytes().to_vec());
     match class {
         // TokenUser: one SID_AND_ATTRIBUTES (deny-only in a lockdown).
@@ -36,7 +36,7 @@ pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Opti
         // else Windows' own: `private::default_dacl`).
         6 => {
             let acl = token.limits.default_dacl.clone().unwrap_or_else(|| super::super::acl::build(&super::super::private::default_dacl(token)));
-            let mut out = u64::from(base + ptr).to_le_bytes()[..ptr as usize].to_vec();
+            let mut out = (base + u64::from(ptr)).to_le_bytes()[..ptr as usize].to_vec();
             out.extend_from_slice(&acl);
             Some(out)
         }
@@ -86,7 +86,7 @@ pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Opti
         }
         // TokenOwner, TokenPrimaryGroup: a pointer to a SID.
         4 | 5 => {
-            let mut out = u64::from(base + ptr).to_le_bytes()[..ptr as usize].to_vec();
+            let mut out = (base + u64::from(ptr)).to_le_bytes()[..ptr as usize].to_vec();
             out.extend_from_slice(&token.user.sid.to_bytes());
             Some(out)
         }
@@ -117,7 +117,7 @@ pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Opti
             let Some(app_container) = &token.limits.app_container else {
                 return Some(vec![0; ptr as usize]);
             };
-            let mut out = u64::from(base + ptr).to_le_bytes()[..ptr as usize].to_vec();
+            let mut out = (base + u64::from(ptr)).to_le_bytes()[..ptr as usize].to_vec();
             out.extend_from_slice(&app_container.package.to_bytes());
             Some(out)
         }

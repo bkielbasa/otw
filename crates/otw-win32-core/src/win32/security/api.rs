@@ -13,7 +13,7 @@ use crate::platform::prelude::*;
 use super::descriptor;
 use super::sid::{self, Sid};
 use super::token::{Token, COMPUTER};
-use crate::win32::{read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{read_cstr_at, unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 mod token_info;
 mod objects;
@@ -28,6 +28,8 @@ mod app_container_tests;
 mod object_tests;
 #[cfg(test)]
 mod acl_header_tests;
+#[cfg(test)]
+mod high_tests;
 pub use self::{objects::*, token_info::*};
 
 const INSUFFICIENT_BUFFER: u32 = 122;
@@ -185,35 +187,41 @@ fn descriptor_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> 
     descriptor::parts(&head, va as u64, crate::win32::ptr_size(ctx) == 8)
 }
 
-fn read_sid(memory: &mut dyn GuestMemory, va: u32) -> Option<Sid> {
+/// The SID at `va`, a whole address (#1919).
+fn read_sid(memory: &mut dyn GuestMemory, va: impl Into<u64>) -> Option<Sid> {
+    let va = va.into();
     if va == 0 {
         return None;
     }
-    let head = memory.read_bytes(va, 8)?;
-    let bytes = memory.read_bytes(va, Sid::length(head[1].min(15) as usize))?;
+    let head = memory.read_bytes_at(va, 8)?;
+    let bytes = memory.read_bytes_at(va, Sid::length(head[1].min(15) as usize))?;
     Sid::from_bytes(&bytes)
 }
 
-fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+/// The text at `va`, a whole address (#1919).
+fn read_text(memory: &mut dyn GuestMemory, va: impl Into<u64>, wide: bool) -> String {
+    let va = va.into();
     if va == 0 {
         return String::new();
     }
     if wide {
-        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&unicode::read_wstr_at(memory, va))
     } else {
-        String::from_utf8_lossy(&read_cstr(memory, va)).into_owned()
+        String::from_utf8_lossy(&read_cstr_at(memory, va)).into_owned()
     }
 }
 
-/// Write `text` with its terminator (ANSI or UTF-16).
-fn write_text(memory: &mut dyn GuestMemory, va: u32, text: &str, wide: bool) {
+/// Write `text` with its terminator (ANSI or UTF-16) at `va`, a whole
+/// address.
+fn write_text(memory: &mut dyn GuestMemory, va: impl Into<u64>, text: &str, wide: bool) {
+    let va = va.into();
     if wide {
         let units: Vec<u16> = text.encode_utf16().collect();
-        unicode::write_wide(memory, va, &units, true);
+        unicode::write_wide_at(memory, va, &units, true);
     } else {
         let mut bytes = unicode::string_to_cp(text);
         bytes.push(0);
-        let _ = memory.write_bytes(va, &bytes);
+        let _ = memory.write_bytes_at(va, &bytes);
     }
 }
 
@@ -252,18 +260,19 @@ fn sid_of_name(token: &Token, name: &str) -> Option<(Sid, String, u32)> {
 
 /// SID_AND_ATTRIBUTES entries followed by their SIDs, laid out at `base`
 /// for a process with `ptr`-byte pointers, after `head` bytes of header.
-fn sid_table(base: u32, ptr: u32, head: Vec<u8>, entries: &[(Sid, u32)]) -> Vec<u8> {
+/// `base` is whole: a 64-bit program's buffer may be above 4 GiB (#1919).
+fn sid_table(base: u64, ptr: u32, head: Vec<u8>, entries: &[(Sid, u32)]) -> Vec<u8> {
     let entry = 2 * ptr;
     let mut out = head;
-    let mut sid_at = base + out.len() as u32 + entry * entries.len() as u32;
+    let mut sid_at = base + out.len() as u64 + u64::from(entry) * entries.len() as u64;
     let mut sids = Vec::new();
     for (sid, attributes) in entries {
         let bytes = sid.to_bytes();
         let mut record = vec![0u8; entry as usize];
-        record[..ptr as usize].copy_from_slice(&u64::from(sid_at).to_le_bytes()[..ptr as usize]);
+        record[..ptr as usize].copy_from_slice(&sid_at.to_le_bytes()[..ptr as usize]);
         record[ptr as usize..ptr as usize + 4].copy_from_slice(&attributes.to_le_bytes());
         out.extend_from_slice(&record);
-        sid_at += bytes.len() as u32;
+        sid_at += bytes.len() as u64;
         sids.extend_from_slice(&bytes);
     }
     out.extend_from_slice(&sids);
@@ -281,6 +290,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let wide = name.ends_with('W');
     let ptr = crate::win32::ptr_size(ctx);
+    // A pointer argument whole: a 64-bit program's buffers and outs may
+    // be above 4 GiB (#1919).
+    let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     let value = match name {
         // Windows 95 has none of these.
         "OpenProcessToken" | "GetTokenInformation" | "AdjustTokenPrivileges" | "AllocateAndInitializeSid" | "LookupPrivilegeValueA" | "LookupPrivilegeValueW"
@@ -290,7 +302,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // OpenProcessToken(process, access, &token).
         "OpenProcessToken" => {
-            if args[2] == 0 {
+            if w(2) == 0 {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
             let me = ctx.shared.borrow().pid;
@@ -301,7 +313,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(handle) = super::handles::process_handle(ctx, pid) else {
                 return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
             };
-            let _ = memory.write_ptr(args[2], u64::from(handle));
+            let _ = memory.write_ptr_at(w(2), u64::from(handle));
             1
         }
         // OpenThreadToken(thread, access, as self, &token): the token the
@@ -314,7 +326,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             match super::handles::thread_token(pid, thread) {
                 Some(token) => match super::handles::new_handle(ctx, token) {
                     Some(handle) => {
-                        let _ = memory.write_ptr(args[3], u64::from(handle));
+                        let _ = memory.write_ptr_at(w(3), u64::from(handle));
                         1
                     }
                     None => fail(ctx, NO_SYSTEM_RESOURCES),
@@ -334,15 +346,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
                 Some(vec![0u8; ptr as usize])
             } else {
-                token_information(&token, args[1], args[2], ptr)
+                // (Laid out at the buffer's whole address: its SIDs'
+                // pointers point into it.)
+                token_information(&token, args[1], w(2), ptr)
             };
             let Some(mut bytes) = found else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
-            if args[4] != 0 {
-                let _ = memory.write_u32(args[4], bytes.len() as u32);
+            if w(4) != 0 {
+                let _ = memory.write_u32_at(w(4), bytes.len() as u32);
             }
-            if args[2] == 0 || (args[3] as usize) < bytes.len() {
+            if w(2) == 0 || (args[3] as usize) < bytes.len() {
                 fail(ctx, INSUFFICIENT_BUFFER)
             } else {
                 if args[1] == 19 {
@@ -352,7 +366,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     };
                     bytes = u64::from(handle).to_le_bytes()[..ptr as usize].to_vec();
                 }
-                let _ = memory.write_bytes(args[2], &bytes);
+                let _ = memory.write_bytes_at(w(2), &bytes);
                 1
             }
         }
@@ -361,7 +375,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SetTokenInformation" => {
             let changed = match args[1] {
                 25 => {
-                    let sid_at = memory.read_ptr(args[2]).unwrap_or(0) as u32;
+                    let sid_at = memory.read_ptr_at(w(2)).unwrap_or(0);
                     let Some(rid) = read_sid(memory, sid_at).filter(|sid| sid.authority == 16).and_then(|sid| sid.rid()) else {
                         return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
                     };
@@ -393,9 +407,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     true
                 }
                 6 => {
-                    let acl_at = memory.read_ptr(args[2]).unwrap_or(0) as u32;
-                    let size = memory.read_bytes(acl_at + 2, 2).map_or(8, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
-                    let acl = (acl_at != 0).then(|| memory.read_bytes(acl_at, size.max(8)).unwrap_or_default());
+                    let acl_at = memory.read_ptr_at(w(2)).unwrap_or(0);
+                    let size = memory.read_bytes_at(acl_at + 2, 2).map_or(8, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+                    let acl = (acl_at != 0).then(|| memory.read_bytes_at(acl_at, size.max(8)).unwrap_or_default());
                     super::handles::modify(ctx, args[0], |token| {
                         token.limits.default_dacl = acl;
                         true
@@ -591,17 +605,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // taking even SeChangeNotifyPrivilege) changes the token; enabling
         // one only an elevated token may (ERROR_NOT_ALL_ASSIGNED says so).
         "AdjustTokenPrivileges" => {
-            if args[5] != 0 {
-                let _ = memory.write_u32(args[5], 4);
+            if w(5) != 0 {
+                let _ = memory.write_u32_at(w(5), 4);
             }
-            if args[4] != 0 && args[3] >= 4 {
-                let _ = memory.write_u32(args[4], 0);
+            if w(4) != 0 && args[3] >= 4 {
+                let _ = memory.write_u32_at(w(4), 0);
             }
-            let wanted: Vec<(u32, u32)> = if args[2] == 0 {
+            let list = w(2);
+            let wanted: Vec<(u32, u32)> = if list == 0 {
                 Vec::new()
             } else {
-                let count = memory.read_u32(args[2]).unwrap_or(0).min(64);
-                (0..count).map(|i| (memory.read_u32(args[2] + 4 + 12 * i).unwrap_or(0), memory.read_u32(args[2] + 12 + 12 * i).unwrap_or(0))).collect()
+                let count = memory.read_u32_at(list).unwrap_or(0).min(64);
+                (0..u64::from(count)).map(|i| (memory.read_u32_at(list + 4 + 12 * i).unwrap_or(0), memory.read_u32_at(list + 12 + 12 * i).unwrap_or(0))).collect()
             };
             let removed: Vec<u32> = wanted.iter().filter(|(_, attributes)| attributes & SE_PRIVILEGE_REMOVED != 0).map(|&(luid, _)| luid).collect();
             if !removed.is_empty() {
@@ -621,21 +636,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // LookupPrivilegeValue(system, name, &luid): a LUID per name.
         "LookupPrivilegeValueA" | "LookupPrivilegeValueW" => {
-            let text = read_text(memory, args[1], wide);
+            let text = read_text(memory, w(1), wide);
             let luid = privilege_luid(&text);
-            let _ = memory.write_bytes(args[2], &[luid.to_le_bytes(), 0u32.to_le_bytes()].concat());
+            let _ = memory.write_bytes_at(w(2), &[luid.to_le_bytes(), 0u32.to_le_bytes()].concat());
             1
         }
         // GetUserName(buffer, &size in characters, terminator included).
         "GetUserNameA" | "GetUserNameW" => {
             let name = token(ctx).user.name;
             let needed = name.encode_utf16().count() as u32 + 1;
-            let capacity = memory.read_u32(args[1]).unwrap_or(0);
-            let _ = memory.write_u32(args[1], needed);
-            if args[0] == 0 || capacity < needed {
+            let capacity = memory.read_u32_at(w(1)).unwrap_or(0);
+            let _ = memory.write_u32_at(w(1), needed);
+            if w(0) == 0 || capacity < needed {
                 fail(ctx, INSUFFICIENT_BUFFER)
             } else {
-                write_text(memory, args[0], &name, wide);
+                write_text(memory, w(0), &name, wide);
                 1
             }
         }
@@ -649,38 +664,38 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 _ => return Some(ApiOutcome::new(fail(ctx, NONE_MAPPED), count)),
             };
             let needed = text.encode_utf16().count() as u32 + 1;
-            let capacity = memory.read_u32(args[2]).unwrap_or(0);
-            if args[1] == 0 || capacity < needed {
-                let _ = memory.write_u32(args[2], needed);
+            let capacity = memory.read_u32_at(w(2)).unwrap_or(0);
+            if w(1) == 0 || capacity < needed {
+                let _ = memory.write_u32_at(w(2), needed);
                 fail(ctx, MORE_DATA)
             } else {
-                write_text(memory, args[1], &text, wide);
-                let _ = memory.write_u32(args[2], needed - 1);
+                write_text(memory, w(1), &text, wide);
+                let _ = memory.write_u32_at(w(2), needed - 1);
                 1
             }
         }
         // LookupAccountSid(system, sid, name, &name chars, domain, &domain
         // chars, &use).
         "LookupAccountSidA" | "LookupAccountSidW" => {
-            let Some(sid) = read_sid(memory, args[1]) else {
+            let Some(sid) = read_sid(memory, w(1)) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
             let Some((domain, account, kind)) = account_of_sid(&token(ctx), &sid) else {
                 return Some(ApiOutcome::new(fail(ctx, NONE_MAPPED), count));
             };
-            let (name_room, domain_room) = (memory.read_u32(args[3]).unwrap_or(0), memory.read_u32(args[5]).unwrap_or(0));
+            let (name_room, domain_room) = (memory.read_u32_at(w(3)).unwrap_or(0), memory.read_u32_at(w(5)).unwrap_or(0));
             let (name_needed, domain_needed) = (account.encode_utf16().count() as u32 + 1, domain.encode_utf16().count() as u32 + 1);
-            if args[2] == 0 || args[4] == 0 || name_room < name_needed || domain_room < domain_needed {
-                let _ = memory.write_u32(args[3], name_needed);
-                let _ = memory.write_u32(args[5], domain_needed);
+            if w(2) == 0 || w(4) == 0 || name_room < name_needed || domain_room < domain_needed {
+                let _ = memory.write_u32_at(w(3), name_needed);
+                let _ = memory.write_u32_at(w(5), domain_needed);
                 fail(ctx, INSUFFICIENT_BUFFER)
             } else {
-                write_text(memory, args[2], &account, wide);
-                write_text(memory, args[4], &domain, wide);
-                let _ = memory.write_u32(args[3], name_needed - 1);
-                let _ = memory.write_u32(args[5], domain_needed - 1);
-                if args[6] != 0 {
-                    let _ = memory.write_u32(args[6], kind);
+                write_text(memory, w(2), &account, wide);
+                write_text(memory, w(4), &domain, wide);
+                let _ = memory.write_u32_at(w(3), name_needed - 1);
+                let _ = memory.write_u32_at(w(5), domain_needed - 1);
+                if w(6) != 0 {
+                    let _ = memory.write_u32_at(w(6), kind);
                 }
                 1
             }
@@ -688,24 +703,24 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // LookupAccountName(system, name, sid, &sid bytes, domain, &domain
         // chars, &use).
         "LookupAccountNameA" | "LookupAccountNameW" => {
-            let text = read_text(memory, args[1], wide);
+            let text = read_text(memory, w(1), wide);
             let Some((sid, domain, kind)) = sid_of_name(&token(ctx), &text) else {
                 return Some(ApiOutcome::new(fail(ctx, NONE_MAPPED), count));
             };
             let bytes = sid.to_bytes();
-            let (sid_room, domain_room) = (memory.read_u32(args[3]).unwrap_or(0), memory.read_u32(args[5]).unwrap_or(0));
+            let (sid_room, domain_room) = (memory.read_u32_at(w(3)).unwrap_or(0), memory.read_u32_at(w(5)).unwrap_or(0));
             let domain_needed = domain.encode_utf16().count() as u32 + 1;
-            if args[2] == 0 || args[4] == 0 || (sid_room as usize) < bytes.len() || domain_room < domain_needed {
-                let _ = memory.write_u32(args[3], bytes.len() as u32);
-                let _ = memory.write_u32(args[5], domain_needed);
+            if w(2) == 0 || w(4) == 0 || (sid_room as usize) < bytes.len() || domain_room < domain_needed {
+                let _ = memory.write_u32_at(w(3), bytes.len() as u32);
+                let _ = memory.write_u32_at(w(5), domain_needed);
                 fail(ctx, INSUFFICIENT_BUFFER)
             } else {
-                let _ = memory.write_bytes(args[2], &bytes);
-                write_text(memory, args[4], &domain, wide);
-                let _ = memory.write_u32(args[3], bytes.len() as u32);
-                let _ = memory.write_u32(args[5], domain_needed - 1);
-                if args[6] != 0 {
-                    let _ = memory.write_u32(args[6], kind);
+                let _ = memory.write_bytes_at(w(2), &bytes);
+                write_text(memory, w(4), &domain, wide);
+                let _ = memory.write_u32_at(w(3), bytes.len() as u32);
+                let _ = memory.write_u32_at(w(5), domain_needed - 1);
+                if w(6) != 0 {
+                    let _ = memory.write_u32_at(w(6), kind);
                 }
                 1
             }
