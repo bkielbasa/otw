@@ -14,7 +14,11 @@ Usage:
   scripts/high-pointer-guard.py [--root DIR]   check the tree
   scripts/high-pointer-guard.py --self-test    check the checker
   scripts/high-pointer-guard.py --all          list every function's cut
-                                               pointers (what to fix next)
+                                               pointers a 64-bit program
+                                               reaches (what to fix next)
+  scripts/high-pointer-guard.py --all --x86    those only a 32-bit program
+                                               reaches, with why (#2028)
+  scripts/high-pointer-guard.py --all --by-file   counted by file
 """
 
 import argparse
@@ -208,6 +212,35 @@ GUARDED = {
 # network leaf's WinSock).
 ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-net/src/win32/winsock",
          "crates/otw-win32-net/src/win32/winsock.rs", "crates/otw-win32-net/src/win32/ws2.rs"]
+
+# What a 64-bit program's call never reaches (#2028), which `--all` counts
+# apart. Whole files only a 32-bit program's calls get to:
+WIN32 = "crates/otw-win32-core/src/win32/"
+X86_FILES = {
+    WIN32 + "msvcrt.rs": "32-bit MSVCRT (a 64-bit program's is msvcrt64.rs, x64::dispatch)",
+    WIN32 + "msvcrt20.rs": "MSVCRT20, which 64-bit Windows does not have",
+    WIN32 + "crt.rs": "MSVCRT20's C library (msvcrt20.rs)",
+    WIN32 + "ucrt/x86.rs": "the UCRT through the 32-bit stack (a 64-bit program's is ucrt::call)",
+    WIN32 + "seh32.rs": "a 32-bit process's exception calls (a 64-bit one's are seh64's)",
+    WIN32 + "x86.rs": "the 64-bit modules' code for 32-bit callers",
+}
+# Arms past the 64-bit call's return in a function both reach.
+X86_ARMS = {
+    (WIN32 + "context.rs", "SetHandleInformation"): "call_subsystem after x64::call",
+    (WIN32 + "context.rs", "GetHandleInformation"): "call_subsystem after x64::call",
+    (WIN32 + "context.rs", "PeekNamedPipe"): "call_subsystem after x64::call",
+}
+# The modules x64::dispatch asks, with the call's whole arguments, before
+# the 32-bit tables (`dispatch_forwarded`): a name their `arg_count`
+# knows is answered there, so the 32-bit tables' arm for it is a 32-bit
+# program's only. `arg_count`s they ask in turn are followed.
+FIRST64 = [WIN32 + "nt.rs", WIN32 + "nt6/mod.rs", WIN32 + "seh64.rs"]
+# What x64::dispatch asks before those, which they do not shadow: the
+# sandbox, the C runtimes, the leaves (every other otw-win32 crate), the
+# console, the processes and the pipes.
+EARLIER64 = [WIN32 + p for p in ("sandbox", "ucrt", "msvcrt64.rs", "mscoree", "dlls/", "console", "procs/", "ipc")]
+# And x64.rs's own 64-bit forms (`x64_function`'s arms with no guard).
+X64_OWN = (WIN32 + "x64.rs", "x64_function")
 
 CUT = r"(?:p\(\d+\)|args\[\d+\]|arg\(\d+\)\s+as\s+u32)"
 # A cut argument as the address of a memory access or of a string helper;
@@ -435,10 +468,8 @@ def passed_on(code):
     return False
 
 
-def check_text(path, text, survey=False):
-    """The cut pointers of the guarded functions' arms in `text` (every
-    arm's with `survey`)."""
-    problems = []
+def found_in(path, text, survey):
+    """(the arm's names, a cut pointer found in it) in `text`."""
     lines = text.splitlines()
     for names, first, body in arms(lines):
         if not survey and not GUARDED.intersection(names):
@@ -451,10 +482,157 @@ def check_text(path, text, survey=False):
             if VALUES in line:
                 continue
             if any(pattern.search(code) for pattern in found):
-                problems.append(f"{path}:{first + offset + 1}: {guarded} uses a cut argument as an address: {line.strip()}")
+                yield names, f"{path}:{first + offset + 1}: {guarded} uses a cut argument as an address: {line.strip()}"
             elif passed_on(code):
-                problems.append(f"{path}:{first + offset + 1}: {guarded} hands a cut argument on: {line.strip()}")
-    return problems
+                yield names, f"{path}:{first + offset + 1}: {guarded} hands a cut argument on: {line.strip()}"
+
+
+def check_text(path, text, survey=False):
+    """The cut pointers of the guarded functions' arms in `text` (every
+    arm's with `survey`)."""
+    return [problem for _, problem in found_in(path, text, survey)]
+
+
+def x86_only(path, names, shadowed, first64):
+    """Why an arm in `path` on `names` is only a 32-bit program's (#2028),
+    or None when a 64-bit program's call reaches it."""
+    path = path.replace(os.sep, "/")
+    if path in X86_FILES:
+        return X86_FILES[path]
+    reasons = {X86_ARMS[(path, name)] for name in names if (path, name) in X86_ARMS}
+    if len(reasons) == 1 and all((path, name) in X86_ARMS for name in names):
+        return reasons.pop()
+    later = path.startswith(WIN32) and not any(path.startswith(p) for p in EARLIER64)
+    if later and path not in first64 and all(name in shadowed for name in names):
+        return "a 64-bit program's call is answered first by " + ", ".join(sorted({shadowed[name] for name in names}))
+    return None
+
+
+def survey_text(path, text, shadowed=None, first64=()):
+    """Every arm's cut pointers in `text`: (problem, why only a 32-bit
+    program reaches it, or None)."""
+    shadowed = shadowed or {}
+    return [(problem, x86_only(path, names, shadowed, first64)) for names, problem in found_in(path, text, True)]
+
+
+def function_bodies(lines, name):
+    """The lines of each `fn name` in `lines`, its signature first."""
+    start = re.compile(r"^(\s*)(?:pub(?:\([\w:]+\))?\s+)?fn\s+" + re.escape(name) + r"\b")
+    bodies = []
+    for i, line in enumerate(lines):
+        m = start.match(line)
+        if not m:
+            continue
+        depth = len(m.group(1))
+        body = [line]
+        for later in lines[i + 1:]:
+            body.append(later)
+            if later.strip() == "}" and indent(later) == depth:
+                break
+        bodies.append(body)
+    return bodies
+
+
+def module_dir(path):
+    """The folder of `path`'s child modules."""
+    base = os.path.basename(path)
+    folder = os.path.dirname(path)
+    return folder if base in ("mod.rs", "lib.rs") else os.path.join(folder, base[:-3])
+
+
+def module_file(root, path, module):
+    """The file of `module` (`crate::win32::a::b`, `super::a`, `a::b`) as
+    named in `path`, or None."""
+    parts = module.split("::")
+    if parts[0] == "crate":
+        folder = path.split("/src/")[0] + "/src"
+        parts = parts[1:]
+    else:
+        folder = module_dir(path)
+        while parts and parts[0] in ("self", "super"):
+            if parts.pop(0) == "super":
+                folder = os.path.dirname(folder)
+    if not parts:
+        return None
+    base = os.path.join(folder, *parts)
+    for candidate in (base + ".rs", os.path.join(base, "mod.rs")):
+        if os.path.isfile(os.path.join(root, candidate)):
+            return candidate.replace(os.sep, "/")
+    return None
+
+
+ASKS = re.compile(r"\b((?:crate|super|self|[a-z_]\w*)(?:::[a-z_]\w*)*)::arg_count\(\s*name\s*\)")
+LITERAL = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"')
+
+
+def arg_count_names(root, start):
+    """The names `start`'s `arg_count` knows, through the `arg_count`s it
+    asks in turn, and the files they are in."""
+    names, seen, todo = set(), set(), [start]
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        try:
+            with open(os.path.join(root, path), encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            continue
+        for body in function_bodies(lines, "arg_count"):
+            # The names a `match name` takes, or `name == "X"` compares
+            # (not another match's: a method's name after its object's).
+            within = None
+            for line in body[1:]:
+                code = line.split("//", 1)[0]
+                for m in ASKS.finditer(code):
+                    found = module_file(root, path, m.group(1))
+                    if found:
+                        todo.append(found)
+                names |= set(re.findall(r'\bname\s*==\s*"([A-Za-z_]\w*)"', code))
+                if within is None:
+                    if re.search(r"\bmatch\s+name\s*\{\s*$", code):
+                        within = indent(line)
+                    continue
+                if indent(line) <= within and code.strip().startswith("}"):
+                    within = None
+                    continue
+                pattern = code.split("=>", 1)[0] if "=>" in code else code
+                names |= set(LITERAL.findall(pattern))
+    return names, seen
+
+
+def own_x64_names(root):
+    """The names x64.rs answers in a 64-bit form of its own."""
+    path, function = X64_OWN
+    try:
+        with open(os.path.join(root, path), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return set()
+    names = set()
+    for body in function_bodies(lines, function):
+        for line in body:
+            m = ARM.match(line)
+            if m and " if " not in line.split("=>", 1)[0]:
+                names |= set(NAME.findall(m.group(2)))
+    return names
+
+
+def first64_names(root):
+    """{name: the module answering it first for a 64-bit program} and the
+    files of those modules."""
+    shadowed, files = {}, set()
+    for start in FIRST64:
+        names, seen = arg_count_names(root, start)
+        files |= seen
+        label = start[len(WIN32):] if start.startswith(WIN32) else start
+        for name in names:
+            shadowed.setdefault(name, label)
+    for name in own_x64_names(root):
+        shadowed.setdefault(name, "x64.rs's x64_function")
+    files.add(X64_OWN[0])
+    return shadowed, files
 
 
 def is_test(path):
@@ -472,8 +650,8 @@ def roots(root):
     return found
 
 
-def check_tree(root, survey=False):
-    problems = []
+def sources(root):
+    """(path from `root`, text) of each of the Win32 layer's sources."""
     for top in roots(root):
         for folder, _, files in os.walk(os.path.join(root, top)):
             for name in sorted(files):
@@ -481,8 +659,27 @@ def check_tree(root, survey=False):
                 if not name.endswith(".rs") or is_test(path):
                     continue
                 with open(path, encoding="utf-8") as f:
-                    problems += check_text(os.path.relpath(path, root), f.read(), survey)
+                    yield os.path.relpath(path, root).replace(os.sep, "/"), f.read()
+
+
+def check_tree(root, survey=False):
+    problems = []
+    for path, text in sources(root):
+        problems += check_text(path, text, survey)
     return problems
+
+
+def survey_tree(root):
+    """Every arm's cut pointers: (problem, None or why only a 32-bit
+    program reaches it)."""
+    for path in list(X86_FILES) + [path for path, _ in X86_ARMS] + FIRST64 + [X64_OWN[0]]:
+        if not os.path.isfile(os.path.join(root, path)):
+            raise SystemExit(f"high-pointer-guard: {path} is gone: update X86_FILES / X86_ARMS / FIRST64")
+    shadowed, first64 = first64_names(root)
+    found = []
+    for path, text in sources(root):
+        found += survey_text(path, text, shadowed, first64)
+    return found
 
 
 def self_test():
@@ -615,7 +812,98 @@ def self_test():
 '''
     found = check_text("x.rs", dispatch)
     assert len(found) == 3 and "x.rs:2" in found[0] and "x.rs:3" in found[1] and "x.rs:6" in found[2], found
+    self_test_reach()
     print("high-pointer-guard self-test: ok")
+
+
+def self_test_reach():
+    """--all tells the arms only a 32-bit program reaches apart (#2028)."""
+    import tempfile
+    arm = '''
+        "Foo" => {
+            let _ = memory.write_u32(args[1], 1);
+        }
+        "Foo" | "Bar" => memory.write_u32(p(0), 1),
+'''
+    # A file only the 32-bit path reaches: each arm is a 32-bit one's.
+    found = survey_text(WIN32 + "msvcrt20.rs", arm)
+    assert len(found) == 2 and all(why and "MSVCRT20" in why for _, why in found), found
+    # An arm the 64-bit path answers first is a 32-bit one's; one with a
+    # name it does not, or one in a module asked before (the console) or
+    # in the answering module itself, is a 64-bit program's too.
+    shadowed = {"Foo": "nt.rs"}
+    found = survey_text(WIN32 + "misc.rs", arm, shadowed, {WIN32 + "nt.rs"})
+    assert [why is not None for _, why in found] == [True, False], found
+    assert "answered first by nt.rs" in found[0][1], found
+    for path in (WIN32 + "console/mod.rs", WIN32 + "nt.rs", "crates/otw-win32-net/src/win32/ws2.rs"):
+        found = survey_text(path, arm, shadowed, {WIN32 + "nt.rs"})
+        assert [why for _, why in found] == [None, None], (path, found)
+    # One named arm past the 64-bit call's return.
+    found = survey_text(WIN32 + "context.rs", '''
+        "GetHandleInformation" => memory.write_u32(args[1], 0),
+        "Other" => memory.write_u32(args[1], 0),
+''')
+    assert [why is not None for _, why in found] == [True, False], found
+    # The names an `arg_count` knows: its `match name`'s, a `name ==`
+    # compared, and those of the `arg_count`s it asks (by a relative and
+    # a `crate::` path); not a method's name matched after its object's.
+    with tempfile.TemporaryDirectory() as root:
+        src = os.path.join(root, "crates", "otw-win32-core", "src", "win32")
+        os.makedirs(os.path.join(src, "nt"))
+        files = {
+            "nt.rs": '''
+pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(count) = rtl::arg_count(name).or_else(|| crate::win32::other::arg_count(name)) {
+        return Some(count);
+    }
+    if name == "Compared" {
+        return Some(1);
+    }
+    Some(match name {
+        "NtOne" | "NtTwo"
+        | "NtThree" => 1, // "NotThis"
+        _ => return None,
+    })
+}
+fn call() {
+    match name {
+        "NotAnArgCount" => 1,
+    }
+}
+''',
+            "nt/rtl.rs": '''
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "RtlOne" => 1,
+        _ => return None,
+    })
+}
+''',
+            "other.rs": '''
+pub(crate) fn arg_count(name: &str) -> Option<usize> {
+    Some(match name.split_once('_')?.1 {
+        "QueryInterface" => 3,
+        _ => 1,
+    })
+}
+''',
+            "x64.rs": '''
+fn x64_function(ctx: &ApiContext, name: &str) -> Option<u64> {
+    Some(match name {
+        "OwnOne" => 1,
+        "Guarded" if args[1] as i32 >= 0 => 2,
+        _ => return None,
+    })
+}
+''',
+        }
+        for name, text in files.items():
+            with open(os.path.join(src, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        names, seen = arg_count_names(root, WIN32 + "nt.rs")
+        assert names == {"Compared", "NtOne", "NtTwo", "NtThree", "RtlOne"}, names
+        assert seen == {WIN32 + "nt.rs", WIN32 + "nt/rtl.rs", WIN32 + "other.rs"}, seen
+        assert own_x64_names(root) == {"OwnOne"}, own_x64_names(root)
 
 
 def main():
@@ -623,16 +911,31 @@ def main():
     parser.add_argument("--root", default=".")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--all", action="store_true",
-                        help="list the cut pointers of every function's arm, guarded or not (a survey; never fails)")
+                        help="list the cut pointers of every function's arm a 64-bit program reaches, guarded or not (a survey; never fails)")
+    parser.add_argument("--x86", action="store_true",
+                        help="with --all, list those only a 32-bit program reaches instead, with why")
+    parser.add_argument("--by-file", action="store_true", help="with --all, count them by file")
     options = parser.parse_args()
     if options.self_test:
         self_test()
         return 0
     if options.all:
-        found = check_tree(options.root, survey=True)
-        for problem in found:
-            print(problem)
-        print(f"high-pointer-guard --all: {len(found)} cut pointer(s) in all functions' arms")
+        found = survey_tree(options.root)
+        reached = [problem for problem, why in found if why is None]
+        x86 = [(problem, why) for problem, why in found if why is not None]
+        listed = [f"{problem}  [32-bit only: {why}]" for problem, why in x86] if options.x86 else reached
+        if options.by_file:
+            counts = {}
+            for problem in listed:
+                path = problem.split(":", 1)[0]
+                counts[path] = counts.get(path, 0) + 1
+            for path, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+                print(f"{count:5} {path}")
+        else:
+            for problem in listed:
+                print(problem)
+        print(f"high-pointer-guard --all: {len(reached)} cut pointer(s) in arms a 64-bit program reaches; "
+              f"{len(x86)} more only a 32-bit program reaches (--x86 lists them)")
         return 0
     problems = check_tree(options.root)
     for problem in problems:
