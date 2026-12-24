@@ -52,6 +52,9 @@ use crate::win32::cab::{CabError, CabSet};
 mod ini;
 mod search;
 mod selfreg;
+mod services;
+
+pub use services::{ServiceControl, SERVICES};
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -108,6 +111,11 @@ pub trait System {
     /// below a folder, #38).
     fn list_dirs(&mut self, _dir: &str) -> Vec<String> {
         Vec::new()
+    }
+    /// The service control manager (StartServices, StopServices,
+    /// DeleteServices, #38): Err with the Win32 error.
+    fn control_service(&mut self, _name: &str, _control: &ServiceControl) -> Result<(), u32> {
+        Err(services::ERROR_CALL_NOT_IMPLEMENTED)
     }
     /// The registry string of a key's value, if it is one.
     fn reg_string(&mut self, key: &str, name: &str) -> Option<String> {
@@ -321,6 +329,8 @@ enum Undo {
     /// A value set or removed: its earlier type and data.
     Value(String, String, Option<(u32, Vec<u8>)>),
     Key(String),
+    /// A service started or stopped: what puts it back.
+    Service(String, ServiceControl),
 }
 
 impl std::fmt::Debug for Session {
@@ -697,6 +707,9 @@ impl Session {
                 Undo::Value(key, name, Some((kind, data))) => sys.reg_set(&key, &name, kind, &data),
                 Undo::Value(key, name, None) => sys.reg_delete_value(&key, &name),
                 Undo::Key(key) => sys.reg_delete_tree(&key),
+                Undo::Service(name, control) => {
+                    let _ = sys.control_service(&name, &control);
+                }
             }
         }
     }
@@ -857,6 +870,8 @@ impl Session {
             "WriteIniValues" => self.write_ini(sys)?,
             "RemoveIniValues" => self.remove_ini(sys)?,
             "SelfRegModules" | "SelfUnregModules" => self.self_reg(action == "SelfUnregModules"),
+            "InstallServices" => self.install_services(sys)?,
+            "StartServices" | "StopServices" | "DeleteServices" => self.control_services(sys, action)?,
             "RegisterProduct" | "PublishProduct" | "PublishFeatures" | "RegisterUser" => {
                 if action == "PublishProduct" {
                     self.publish(sys);

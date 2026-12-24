@@ -8,7 +8,7 @@ use crate::platform::prelude::*;
 use std::collections::BTreeMap;
 
 use super::db::{self, Value};
-use super::engine::System;
+use super::engine::{ServiceControl, System};
 
 /// Files by lower-cased path; registry keys by lower-cased path.
 #[derive(Debug, Default, Clone)]
@@ -25,6 +25,10 @@ pub struct MemSystem {
     pub breaths: usize,
     /// Attributes set on files (`System::set_attributes`), by path.
     pub attributes: BTreeMap<String, u32>,
+    /// What the service control manager was asked, in order.
+    pub services: Vec<(String, ServiceControl)>,
+    /// The error every such request fails with, if it does.
+    pub service_failure: Option<u32>,
 }
 
 fn norm(path: &str) -> String {
@@ -91,6 +95,17 @@ impl System for MemSystem {
     fn list_dirs(&mut self, dir: &str) -> Vec<String> {
         let prefix = format!("{}\\", norm(dir));
         self.dirs.iter().filter_map(|d| d.strip_prefix(&prefix)).filter(|name| !name.is_empty() && !name.contains('\\')).map(String::from).collect()
+    }
+    fn control_service(&mut self, name: &str, control: &ServiceControl) -> Result<(), u32> {
+        self.services.push((name.into(), control.clone()));
+        if let Some(code) = self.service_failure {
+            return Err(code);
+        }
+        // A service deleted (and stopped) goes from the manager's key.
+        if *control == ServiceControl::Delete {
+            self.reg_delete_tree(&format!("{}\\{name}", super::engine::SERVICES));
+        }
+        Ok(())
     }
     fn reg_get(&mut self, key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
         self.value(key, name).cloned()

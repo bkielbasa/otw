@@ -425,6 +425,18 @@ impl System for OtwSystem<'_> {
         let Ok(entries) = std::fs::read_dir(host) else { return Vec::new() };
         entries.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect()
     }
+    fn control_service(&mut self, name: &str, control: &engine::ServiceControl) -> Result<(), u32> {
+        use crate::win32::services;
+        match control {
+            engine::ServiceControl::Start(args) => services::api::start_without_waiting(self.ctx, name, args),
+            engine::ServiceControl::Stop => services::send_control(name, services::SERVICE_CONTROL_STOP).map(|_| ()),
+            engine::ServiceControl::Delete => {
+                // A running service is stopped first.
+                let _ = services::send_control(name, services::SERVICE_CONTROL_STOP);
+                services::delete(name)
+            }
+        }
+    }
     fn reg_get(&mut self, key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
         let (kind, data) = crate::win32::registry::query(key, name)?;
         Some((kind, from_registry(kind, data)))
@@ -1016,6 +1028,9 @@ impl System for Showing<'_, '_> {
     }
     fn list_dirs(&mut self, dir: &str) -> Vec<String> {
         self.sys.list_dirs(dir)
+    }
+    fn control_service(&mut self, name: &str, control: &engine::ServiceControl) -> Result<(), u32> {
+        self.sys.control_service(name, control)
     }
     fn reg_get(&mut self, key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
         self.sys.reg_get(key, name)

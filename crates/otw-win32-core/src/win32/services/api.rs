@@ -623,25 +623,7 @@ pub fn start_service(ctx: &ApiContext, memory: &mut dyn GuestMemory, service: &s
     let pid = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
     if let Begin::Start(config) = begin_start(service, (pid, thread), args)? {
-        let expanded = crate::win32::env::expand(ctx, &config.image_path);
-        let (program, line) = program_of(&expanded);
-        match launch(ctx, &program, &line) {
-            Ok(child) => {
-                // Known as the service's before it runs (it was created
-                // suspended), so that its dispatcher finds the service.
-                started(service, child);
-                crate::win32::kobj::with(|k| {
-                    if let Some(process) = k.processes.get_mut(&child) {
-                        process.suspended = false;
-                    }
-                });
-                crate::win32::kobj::notify();
-            }
-            Err(code) => {
-                start_failed(service, code);
-                return Err(code);
-            }
-        }
+        run_program(ctx, service, &config)?;
     }
     loop {
         match start_progress(service) {
@@ -652,6 +634,42 @@ pub fn start_service(ctx: &ApiContext, memory: &mut dyn GuestMemory, service: &s
                 }
             }
         }
+    }
+}
+
+/// Start a service's process for `begin_start`'s `config`.
+fn run_program(ctx: &ApiContext, service: &str, config: &Config) -> Result<(), u32> {
+    let expanded = crate::win32::env::expand(ctx, &config.image_path);
+    let (program, line) = program_of(&expanded);
+    match launch(ctx, &program, &line) {
+        Ok(child) => {
+            // Known as the service's before it runs (it was created
+            // suspended), so that its dispatcher finds the service.
+            started(service, child);
+            crate::win32::kobj::with(|k| {
+                if let Some(process) = k.processes.get_mut(&child) {
+                    process.suspended = false;
+                }
+            });
+            crate::win32::kobj::notify();
+            Ok(())
+        }
+        Err(code) => {
+            start_failed(service, code);
+            Err(code)
+        }
+    }
+}
+
+/// StartService for OTW's own code that cannot wait on a guest thread
+/// (Windows Installer's StartServices, #38): the service's process is
+/// started and the service is START_PENDING until its dispatcher
+/// connects; nothing waits for that.
+pub fn start_without_waiting(ctx: &ApiContext, service: &str, args: &[String]) -> Result<(), u32> {
+    let pid = ctx.shared.borrow().pid;
+    match begin_start(service, (pid, u32::MAX), args)? {
+        Begin::Start(config) => run_program(ctx, service, &config),
+        Begin::Waiting => Ok(()),
     }
 }
 
