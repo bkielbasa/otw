@@ -1,0 +1,21 @@
+order-created-a: A
+order-created-abc: A B C
+setparent-same-result=1
+order-setparent-b-same: B A C
+order-setparent-a-same: A B C
+order-setparent-c-hidden-same: C A B
+order-other-created-de: D E
+order-setparent-e-moved: E C A B
+order-setparent-e-moved-other: D
+order-setparent-d-moved: D E C A B
+order-created-f-hidden: D E C A B F
+order-shown-f-nozorder: D E C A B F
+order-created-panel-list: D E C A B F G H
+order-setparent-list-same: H D E C A B F G
+paint-clipped=0
+paint-item item=0 same-dc=1 clip-kind=2 clip=(0,0,200,100) rect=(0,0,200,16)
+paint-item item=1 same-dc=1 clip-kind=2 clip=(0,0,200,100) rect=(0,16,200,32)
+paint-clipped=1
+paint-item item=0 same-dc=1 clip-kind=2 clip=(0,0,200,20) rect=(0,0,200,16)
+paint-item item=1 same-dc=1 clip-kind=2 clip=(0,0,200,20) rect=(0,16,200,32)
+done

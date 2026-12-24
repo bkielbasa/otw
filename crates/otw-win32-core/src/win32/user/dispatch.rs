@@ -294,11 +294,18 @@ pub(super) fn dispatch_call(
                 return ok(DESKTOP_HWND);
             }
             let mut shared = ctx.shared.borrow_mut();
-            let Some(window) = shared.gui.window_mut(args[0]) else {
+            let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == args[0]) else {
                 return ok(0);
             };
+            // (#1957) The window goes to the top of its new parent's Z
+            // order, even its own parent's, shown or hidden: Windows,
+            // notes/zorder1957.md. Total Commander makes its file lists
+            // children of its main window, then SetParent's them to it
+            // again, above the panels it made before them.
+            let mut window = shared.gui.windows.remove(index);
             let previous = window.parent;
             window.parent = args[1];
+            shared.gui.windows.push(window);
             invalidate_all(&mut shared.gui, args[0]);
             ok(previous)
         }
