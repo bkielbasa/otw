@@ -208,7 +208,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let source = units(memory, p(2), source_len);
             let value = units(memory, p(4), value_len);
-            match crate::win32::collate::nls::find(&source, &value, flags) {
+            // The locale's order (#1650): a name, or FindNLSString's LCID.
+            let lcid = match (name, a[0]) {
+                ("FindNLSString", lcid) => lcid as u32,
+                (_, 0) => 0x409,
+                (_, va) => crate::win32::collate::tailor::lcid_of_name(&String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))),
+            };
+            let tailoring = crate::win32::collate::tailor::of_lcid(lcid);
+            match crate::win32::collate::nls::find_in(&source, &value, flags, tailoring) {
                 Some((at, length)) => {
                     if p(6) != 0 {
                         let _ = memory.write_u32(p(6), length as u32);

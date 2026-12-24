@@ -350,9 +350,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = crate::win32::once::complete(ctx, memory, args[0], flags, context);
             ok(result)
         }
-        // Locale-name forms of the locale functions: the user's locale.
-        "CompareStringEx" => ok(call(ctx, memory, "KERNEL32.dll", "CompareStringW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
-        "LCMapStringEx" => ok(call(ctx, memory, "KERNEL32.dll", "LCMapStringW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
+        // Locale-name forms of the locale functions: the user's locale,
+        // but for the order (and Turkish case) a locale sorts with (#1650).
+        "CompareStringEx" | "LCMapStringEx" => {
+            let va = crate::win32::x64::whole_arg(ctx, args, 0);
+            let sort = if va == 0 { lcid } else { crate::win32::collate::tailor::lcid_of_name(&String::from_utf16_lossy(&unicode::read_wstr_at(memory, va))) };
+            let function = if name == "CompareStringEx" { "CompareStringW" } else { "LCMapStringW" };
+            ok(call(ctx, memory, "KERNEL32.dll", function, &[sort, args[1], args[2], args[3], args[4], args[5]]))
+        }
         "GetLocaleInfoW" => ok(get_locale_info(ctx, memory, args[0], args[1], args[2], args[3], true)),
         // (name, type, buffer, capacity): NULL and the system default are
         // the user's locale.

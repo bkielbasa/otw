@@ -69,6 +69,38 @@ pub fn case_map(unit: u16, upper: bool) -> u16 {
     mapped.map(|c| c as u32).filter(|&c| c < 0x10000).unwrap_or(unit as u32) as u16
 }
 
+pub const LCMAP_LOWERCASE: u32 = 0x100;
+pub const LCMAP_UPPERCASE: u32 = 0x200;
+pub const LCMAP_LINGUISTIC_CASING: u32 = 0x0100_0000;
+
+/// LCMapString's case of `unit` (coll1650's map lines, #1650): as
+/// `case_map`, but without LCMAP_LINGUISTIC_CASING "ı" has no capital and
+/// "İ" no small letter; with it in Turkish "i" is "İ"'s small letter and
+/// "ı" "I"'s.
+pub fn lcmap_case(unit: u16, upper: bool, linguistic: bool, turkish: bool) -> u16 {
+    match (unit, upper) {
+        (0x69, true) if linguistic && turkish => 0x130,
+        (0x131, true) if linguistic => 0x49,
+        (0x131, true) => 0x131,
+        (0x49, false) if linguistic && turkish => 0x131,
+        (0x130, false) if linguistic => 0x69,
+        (0x130, false) => 0x130,
+        _ => case_map(unit, upper),
+    }
+}
+
+/// The text LCMapString(LCMAP_UPPERCASE or LCMAP_LOWERCASE) gives in the
+/// locale `lcid` with `flags`.
+fn lcmap_text(text: Vec<u16>, lcid: u32, flags: u32) -> Vec<u16> {
+    if flags & (LCMAP_UPPERCASE | LCMAP_LOWERCASE) == 0 {
+        return text;
+    }
+    let upper = flags & LCMAP_UPPERCASE != 0;
+    let linguistic = flags & LCMAP_LINGUISTIC_CASING != 0;
+    let turkish = collate::tailor::of_lcid(lcid).is_some_and(|t| t.turkish);
+    text.into_iter().map(|u| lcmap_case(u, upper, linguistic, turkish)).collect()
+}
+
 pub(super) const ERROR_INVALID_FLAGS: u32 = 1004;
 pub(super) const ERROR_INVALID_PARAMETER: u32 = 87;
 pub(super) const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
@@ -76,8 +108,9 @@ pub const LCMAP_SORTKEY: u32 = 0x400;
 
 /// CompareStringEx: CSTR_LESS_THAN (1), CSTR_EQUAL (2) or
 /// CSTR_GREATER_THAN (3) in Windows' linguistic order with `flags`; 0 with
-/// ERROR_INVALID_FLAGS or ERROR_INVALID_PARAMETER (a NULL string) (#700).
-pub fn compare_string(ctx: &ApiContext, flags: u32, a: Option<&[u16]>, b: Option<&[u16]>) -> u32 {
+/// ERROR_INVALID_FLAGS or ERROR_INVALID_PARAMETER (a NULL string) (#700),
+/// in the order of the locale `lcid` (#1650).
+pub fn compare_string(ctx: &ApiContext, lcid: u32, flags: u32, a: Option<&[u16]>, b: Option<&[u16]>) -> u32 {
     if flags & !collate::nls::COMPARE_FLAGS != 0 {
         set_last_error(ctx, ERROR_INVALID_FLAGS);
         return 0;
@@ -86,7 +119,7 @@ pub fn compare_string(ctx: &ApiContext, flags: u32, a: Option<&[u16]>, b: Option
         set_last_error(ctx, ERROR_INVALID_PARAMETER);
         return 0;
     };
-    (collate::nls::compare(a, b, flags) as i32 + 2) as u32
+    (collate::nls::compare_in(a, b, flags, collate::tailor::of_lcid(lcid)) as i32 + 2) as u32
 }
 
 /// lstrcmp(i)W/A: -1, 0 or 1 as CompareString with `flags`; a NULL
@@ -106,9 +139,10 @@ pub fn lstrcmp(a: u32, b: u32, mut read: impl FnMut(u32) -> Vec<u16>, flags: u32
 /// LCMapString(LCMAP_SORTKEY) of `text` into `buffer` (`capacity` bytes):
 /// the key's length in bytes with its last 0, or that needed when
 /// `capacity` is 0; 0 and ERROR_INSUFFICIENT_BUFFER when it does not fit.
-pub fn give_sort_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u16], flags: u32, buffer: u64, capacity: u32) -> u32 {
+/// The key is the locale `lcid`'s (#1650).
+pub fn give_sort_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, lcid: u32, text: &[u16], flags: u32, buffer: u64, capacity: u32) -> u32 {
     let flags = flags & collate::nls::COMPARE_FLAGS;
-    let key = collate::nls::sort_key(text, flags);
+    let key = collate::nls::sort_key_in(text, flags, collate::tailor::of_lcid(lcid));
     let bytes = key.bytes();
     if capacity == 0 {
         return bytes.len() as u32;
@@ -306,23 +340,20 @@ pub(super) fn native(
         "CompareStringW" => {
             let text = |memory: &mut dyn GuestMemory, va: u64, count: u32| (va != 0).then(|| counted(memory, va, count));
             let (a, b) = (text(memory, w(2), args[3]), text(memory, w(4), args[5]));
-            compare_string(ctx, args[1], a.as_deref(), b.as_deref())
+            compare_string(ctx, args[0], args[1], a.as_deref(), b.as_deref())
         }
         // LCMAP_SORTKEY: the key's bytes (their count, the last one 0;
         // the count needed for a capacity of 0) (#700).
         "LCMapStringW" if args[1] & LCMAP_SORTKEY != 0 => {
             let text = counted(memory, w(2), args[3]);
-            give_sort_key(ctx, memory, &text, args[1], w(4), args[5])
+            give_sort_key(ctx, memory, args[0], &text, args[1], w(4), args[5])
         }
         "LCMapStringW" => {
             let mut text = counted(memory, w(2), args[3]);
             if args[3] as i32 == -1 {
                 text.push(0);
             }
-            if args[1] & 0x200 != 0 || args[1] & 0x100 != 0 {
-                let upper = args[1] & 0x200 != 0;
-                text = text.into_iter().map(|u| case_map(u, upper)).collect();
-            }
+            text = lcmap_text(text, args[0], args[1]);
             if args[5] == 0 {
                 text.len() as u32
             } else if (text.len() as u32) > args[5] {
@@ -354,21 +385,18 @@ pub(super) fn native(
                     }
                     let a = (w(2) != 0).then(|| narrow(memory, w(2), args[3]));
                     let b = (w(4) != 0).then(|| narrow(memory, w(4), args[5]));
-                    compare_string(ctx, args[1], a.as_deref(), b.as_deref())
+                    compare_string(ctx, args[0], args[1], a.as_deref(), b.as_deref())
                 }
                 "LCMapStringA" if args[1] & LCMAP_SORTKEY != 0 => {
                     let text = narrow(memory, w(2), args[3]);
-                    give_sort_key(ctx, memory, &text, args[1], w(4), args[5])
+                    give_sort_key(ctx, memory, args[0], &text, args[1], w(4), args[5])
                 }
                 "LCMapStringA" => {
                     let mut text = narrow(memory, w(2), args[3]);
                     if args[3] as i32 == -1 {
                         text.push(0);
                     }
-                    if args[1] & 0x300 != 0 {
-                        let upper = args[1] & 0x200 != 0;
-                        text = text.into_iter().map(|u| case_map(u, upper)).collect();
-                    }
+                    text = lcmap_text(text, args[0], args[1]);
                     let bytes = wide_to_ansi(&text);
                     if args[5] == 0 {
                         bytes.len() as u32

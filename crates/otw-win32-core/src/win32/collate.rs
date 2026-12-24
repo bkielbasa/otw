@@ -43,6 +43,9 @@ use crate::platform::prelude::*;
 use core::cmp::Ordering;
 
 pub mod nls;
+pub mod tailor;
+#[cfg(test)]
+mod tailor_tests;
 
 /// Combining marks: drawn over the letter before them, and only accents
 /// to sorting.

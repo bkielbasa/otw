@@ -120,7 +120,7 @@ fn bstr_cmp(mem: &mut Mem, a: u64, b: u64, lcid: u32, flags: u32) -> u32 {
     if lcid & 0x3FF >= 0x100 || flags & !nls::COMPARE_FLAGS != 0 {
         return E_INVALIDARG;
     }
-    varcmp(nls::compare(&x, &y, flags))
+    varcmp(nls::compare_in(&x, &y, flags, crate::win32::collate::tailor::of_lcid(lcid)))
 }
 
 /// The function's HRESULT (a comparison's VARCMP_*).

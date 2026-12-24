@@ -33,6 +33,11 @@
 //! digits and ASCII symbols is Windows', the other symbols and scripts
 //! follow Unicode's order. NORM_LINGUISTIC_CASING changes nothing in the
 //! neutral order (it is for Turkish and the like).
+//!
+//! Other locales change that order (`super::tailor`, #1650): their keys
+//! weigh the letters a to z eight apart, so that a letter of the locale's
+//! own fits after its base, and accents twice as far apart; the invariant
+//! locale's keys are as they were.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -40,6 +45,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use core::cmp::Ordering;
+
+use super::tailor::{Place, Tailoring};
 
 pub const NORM_IGNORECASE: u32 = 0x1;
 pub const NORM_IGNORENONSPACE: u32 = 0x2;
@@ -86,6 +93,9 @@ const KANA: u8 = 34;
 const CASE_FULLWIDTH: u8 = 0x01;
 const CASE_SUBSCRIPT: u8 = 0x08;
 const CASE_UPPER: u8 = 0x10;
+/// A contraction written all in capitals ("CH" after "Ch"); tailored
+/// locales only.
+const CASE_ALL_UPPER: u8 = 0x20;
 
 /// The order of the ASCII symbols and white space (Windows': Wine's
 /// test_sorting and comparestringa_data pin it; "+<=>" come last).
@@ -397,6 +407,18 @@ struct Builder {
     width: Vec<u8>,
     kana: bool,
     special: Vec<u8>,
+    /// The locale's changes to the order, none for the invariant one.
+    tailoring: Option<&'static Tailoring>,
+}
+
+/// A letter a to z's weight in a tailored locale: eight apart.
+fn spread(base: char) -> u32 {
+    (base as u32 - 0x61 + 2) * 8
+}
+
+/// The lower case letter Unicode composes of `base` and the one mark.
+fn compose(base: u32, mark: u32) -> Option<u32> {
+    DECOMPOSED.iter().find(|e| e.1 as u32 == base && e.2 == [mark as u16, 0, 0]).map(|e| e.0 as u32)
 }
 
 impl Builder {
@@ -410,7 +432,7 @@ impl Builder {
         }
         let mut bits = bits;
         if self.has(NORM_IGNORECASE) {
-            bits &= !(CASE_UPPER | CASE_SUBSCRIPT);
+            bits &= !(CASE_UPPER | CASE_SUBSCRIPT | CASE_ALL_UPPER);
         }
         if self.has(NORM_IGNOREWIDTH) {
             bits &= !CASE_FULLWIDTH;
@@ -434,10 +456,19 @@ impl Builder {
         if self.has(NORM_IGNORENONSPACE | LINGUISTIC_IGNOREDIACRITIC) {
             return;
         }
-        let weight = mark_weight(code);
+        let weight = self.mark_weight(code);
         match self.accents.last_mut() {
             Some(last) => *last = last.saturating_add(weight),
-            None => self.accents.push(2 + weight),
+            None => self.accents.push(2u8.saturating_add(weight)),
+        }
+    }
+
+    /// A mark's accent weight: the invariant's, twice it (or the
+    /// locale's own) in a tailored locale.
+    fn mark_weight(&self, code: u32) -> u8 {
+        match self.tailoring {
+            None => mark_weight(code),
+            Some(t) => t.marks.iter().find(|m| m.0 == code).map_or(mark_weight(code).saturating_mul(2), |m| m.1),
         }
     }
 
@@ -446,7 +477,133 @@ impl Builder {
         if self.has(LINGUISTIC_IGNOREDIACRITIC) {
             return 2;
         }
-        marks.iter().filter(|&&m| m != 0).fold(2u8, |accent, &m| accent.saturating_add(mark_weight(m as u32)))
+        marks.iter().filter(|&&m| m != 0).fold(2u8, |accent, &m| accent.saturating_add(self.mark_weight(m as u32)))
+    }
+
+    /// A letter's script and first-level weight: on the tailored scale
+    /// in a tailored locale (a moved letter where the locale has it).
+    fn weigh(&self, code: u32) -> (u8, u32) {
+        match self.tailoring {
+            Some(t) if (0x61..=0x7A).contains(&code) => {
+                let c = code as u8 as char;
+                match t.letter(c) {
+                    Some(Place::After(base, rank)) => (LATIN, spread(base) + rank as u32),
+                    _ => (LATIN, spread(c)),
+                }
+            }
+            _ => letter_weight(code),
+        }
+    }
+
+    /// The first-level weight of a letter (lower case) a tailored locale
+    /// sorts `letter` as.
+    fn primary_of(&self, t: &Tailoring, letter: char) -> u32 {
+        match t.letter(letter) {
+            Some(Place::After(base, rank)) => spread(base) + rank as u32,
+            Some(Place::As(other, _)) if other != letter => self.primary_of(t, other),
+            _ => self.weigh(letter as u32).1,
+        }
+    }
+
+    /// A tailored letter or contraction with the case bits `case`.
+    fn place(&mut self, t: &Tailoring, place: Place, case: u8) {
+        match place {
+            Place::After(base, rank) => self.element(LATIN, spread(base) + rank as u32, 2, case),
+            Place::As(letter, accent) => {
+                let weight = self.primary_of(t, letter);
+                let accent = if self.has(LINGUISTIC_IGNOREDIACRITIC) { 2 } else { accent };
+                self.element(LATIN, weight, accent, case)
+            }
+            Place::Expand(letters) => {
+                let mut rest = letters;
+                while let Some(first) = rest.chars().next() {
+                    if let Some(&(seq, place)) = t.contractions.iter().find(|c| rest.starts_with(c.0)) {
+                        self.place(t, place, case);
+                        rest = &rest[seq.len()..];
+                        continue;
+                    }
+                    match t.letter(first) {
+                        Some(place) if !matches!(place, Place::Expand(_)) => self.place(t, place, case),
+                        _ => {
+                            let (script, weight) = self.weigh(first as u32);
+                            self.element(script, weight, 2, case);
+                        }
+                    }
+                    rest = &rest[first.len_utf8()..];
+                }
+            }
+        }
+    }
+
+    /// A letter at `codes[at]` in a tailored locale: a contraction that
+    /// starts there, or a letter of the locale's own (with the mark after
+    /// it composed). Where the next character is; None for a letter the
+    /// locale leaves as the invariant has it.
+    fn tailored(&mut self, t: &Tailoring, codes: &[u32], at: usize) -> Option<usize> {
+        let turkish = t.turkish && self.has(NORM_LINGUISTIC_CASING);
+        // A letter's lower case (one letter) and whether it was upper.
+        let lower = |code: u32| -> Option<(char, bool)> {
+            let c = char::from_u32(width(code).0)?;
+            if !c.is_alphabetic() {
+                return None;
+            }
+            match c {
+                'I' if turkish => return Some(('ı', true)),
+                'İ' if turkish => return Some(('i', true)),
+                _ => {}
+            }
+            let upper = c.is_uppercase() || (!c.is_lowercase() && c.to_lowercase().next() != Some(c));
+            let mut low = c.to_lowercase();
+            let first = low.next()?;
+            low.next().is_none().then_some((first, upper))
+        };
+        let (first, upper) = lower(codes[at])?;
+        let wide = width(codes[at]).1;
+        let wide_bit = if wide { CASE_FULLWIDTH } else { 0 };
+        for &(seq, place) in t.contractions {
+            let mut all_upper = upper;
+            let mut n = 0;
+            let matched = seq.chars().all(|want| {
+                let Some((got, up)) = codes.get(at + n).and_then(|&c| lower(c)) else { return false };
+                // "cH" is two letters.
+                if got != want || (n > 0 && up && !upper) {
+                    return false;
+                }
+                all_upper &= up;
+                n += 1;
+                true
+            });
+            if matched {
+                let case = if all_upper && n > 1 { CASE_UPPER | CASE_ALL_UPPER } else if upper { CASE_UPPER } else { 0 };
+                self.place(t, place, case | wide_bit);
+                return Some(at + n);
+            }
+        }
+        let case = if upper { CASE_UPPER } else { 0 } | wide_bit;
+        let mut letter = first;
+        let mut next = at + 1;
+        if let Some(&mark) = codes.get(next) {
+            if is_mark(mark) {
+                if let Some(composed) = compose(first as u32, mark).and_then(char::from_u32) {
+                    // The phone book's "a\u{308}" is an a with an accent.
+                    if t.letter(composed).is_some_and(|p| !matches!(p, Place::Expand(_))) {
+                        letter = composed;
+                        next += 1;
+                    }
+                }
+            }
+        }
+        if turkish && letter == 'ı' {
+            self.element(LATIN, spread('h') + 1, 2, case);
+            return Some(next);
+        }
+        if turkish && letter == 'i' && upper {
+            self.place(t, Place::As('i', 2), case);
+            return Some(next);
+        }
+        let place = t.letter(letter)?;
+        self.place(t, place, case);
+        Some(next)
     }
 
     fn punctuation(&mut self, (weight, accent, case): (u8, u8, u8)) {
@@ -532,7 +689,7 @@ impl Builder {
         };
         if let Some(letters) = expansion {
             for l in letters.chars() {
-                let (script, weight) = letter_weight(l as u32);
+                let (script, weight) = self.weigh(l as u32);
                 self.element(script, weight, accent, case);
             }
             return;
@@ -554,10 +711,11 @@ impl Builder {
         if let Some((plain, weight)) = stroke {
             base = plain as u32;
             if !self.has(LINGUISTIC_IGNOREDIACRITIC) {
+                let weight: u8 = if self.tailoring.is_some() { (weight as u8).saturating_mul(2) } else { weight };
                 accent = accent.saturating_add(weight);
             }
         }
-        let (script, weight) = letter_weight(base);
+        let (script, weight) = self.weigh(base);
         self.element(script, weight, accent, case);
     }
 
@@ -591,6 +749,9 @@ impl Builder {
     }
 
     fn finish(mut self) -> Key {
+        if self.tailoring.is_some_and(|t| t.french) {
+            self.accents.reverse();
+        }
         while self.accents.last() == Some(&2) {
             self.accents.pop();
         }
@@ -659,8 +820,15 @@ fn is_kana(code: u32) -> bool {
     matches!(code, 0x3041..=0x3096 | 0x309D..=0x309F | 0x30A1..=0x30FA | 0x30FC..=0x30FF | 0x31F0..=0x31FF)
 }
 
-/// The sort key of `text` (UTF-16) with CompareStringEx's `flags`.
+/// The sort key of `text` (UTF-16) with CompareStringEx's `flags`, in the
+/// invariant locale.
 pub fn sort_key(text: &[u16], flags: u32) -> Key {
+    sort_key_in(text, flags, None)
+}
+
+/// The sort key of `text` with `flags` in a locale with `tailoring`
+/// (`super::tailor::of_lcid`; none for the invariant order).
+pub fn sort_key_in(text: &[u16], flags: u32, tailoring: Option<&'static Tailoring>) -> Key {
     let mut b = Builder {
         flags,
         primary: Vec::with_capacity(text.len() * 3),
@@ -672,6 +840,7 @@ pub fn sort_key(text: &[u16], flags: u32) -> Key {
         width: Vec::new(),
         kana: false,
         special: Vec::new(),
+        tailoring,
     };
     // Code points; a lone surrogate stays a unit of its own.
     let codes: Vec<u32> = core::char::decode_utf16(text.iter().copied()).map(|c| c.map(|c| c as u32).unwrap_or_else(|e| e.unpaired_surrogate() as u32)).collect();
@@ -726,6 +895,12 @@ pub fn sort_key(text: &[u16], flags: u32) -> Key {
             b.symbol(code, wide, 2);
             continue;
         }
+        if let Some(t) = tailoring {
+            if let Some(next) = b.tailored(t, &codes, i - 1) {
+                i = next;
+                continue;
+            }
+        }
         let upper = c.is_uppercase() || (c.is_alphabetic() && !c.is_lowercase() && c.to_lowercase().next() != Some(c));
         let mut lower = c.to_lowercase();
         if let Some(first) = lower.next() {
@@ -745,10 +920,15 @@ pub fn sort_key(text: &[u16], flags: u32) -> Key {
 
 /// How `a` and `b` compare with CompareStringEx's `flags`.
 pub fn compare(a: &[u16], b: &[u16], flags: u32) -> Ordering {
+    compare_in(a, b, flags, None)
+}
+
+/// How `a` and `b` compare with `flags` in a locale with `tailoring`.
+pub fn compare_in(a: &[u16], b: &[u16], flags: u32, tailoring: Option<&'static Tailoring>) -> Ordering {
     if a == b {
         return Ordering::Equal;
     }
-    sort_key(a, flags).cmp(&sort_key(b, flags))
+    sort_key_in(a, flags, tailoring).cmp(&sort_key_in(b, flags, tailoring))
 }
 
 /// FindNLSStringEx: where `value` is in `source` compared with `flags`
@@ -756,12 +936,17 @@ pub fn compare(a: &[u16], b: &[u16], flags: u32) -> Ordering {
 /// FIND_ENDSWITH and the compare flags): its start and length in
 /// `source`, the shortest stretch from that start that compares equal.
 pub fn find(source: &[u16], value: &[u16], flags: u32) -> Option<(usize, usize)> {
+    find_in(source, value, flags, None)
+}
+
+/// FindNLSStringEx in a locale with `tailoring`.
+pub fn find_in(source: &[u16], value: &[u16], flags: u32, tailoring: Option<&'static Tailoring>) -> Option<(usize, usize)> {
     let compare_flags = flags & COMPARE_FLAGS;
-    let wanted = sort_key(value, compare_flags);
+    let wanted = sort_key_in(value, compare_flags, tailoring);
     let mut found = None;
     for start in 0..source.len() {
         for end in start + 1..=source.len() {
-            let key = sort_key(&source[start..end], compare_flags);
+            let key = sort_key_in(&source[start..end], compare_flags, tailoring);
             if !wanted.primary().starts_with(key.primary()) {
                 break;
             }

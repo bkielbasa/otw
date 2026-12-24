@@ -6,8 +6,7 @@
 //! probe printed them, called as a 32- and a 64-bit program calls it. Not
 //! kept: DECIMALs with a scale above 28 or a sign byte other than 0 and
 //! 0x80 (32- and 64-bit Windows disagree on them), and the calls that
-//! crashed on Windows (a NULL result pointer). Skipped: the Swedish
-//! order of "ä" and "ae" (#1650).
+//! crashed on Windows (a NULL result pointer).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -100,10 +99,6 @@ fn replay(ptr: u32) {
     let out = probe.mem().alloc(16);
     let (mut bad, mut total) = (Vec::new(), 0);
     for line in kept(ptr) {
-        // OTW's collation has no Swedish tailoring yet (#1650).
-        if line.contains("UI4:1053 ") && line.contains(r#"S:"\u00E4" S:"ae""#) {
-            continue;
-        }
         total += 1;
         let (call_text, want) = line.split_once(" -> ").unwrap();
         let got = if let Some(rest) = call_text.strip_prefix("ar odd VarBstrCat ") {
