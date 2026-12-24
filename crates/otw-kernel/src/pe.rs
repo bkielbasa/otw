@@ -656,7 +656,7 @@ impl PeImage {
             let name_offset = self
                 .offset_within(name_rva, len)
                 .ok_or(PeError::MissingSectionForRva(name_rva))?;
-            let dll = read_c_string(&bytes, name_offset)?;
+            let dll = import_dll_name(read_c_string(&bytes, name_offset)?);
             let thunk_rva = if original_thunk != 0 {
                 original_thunk
             } else {
@@ -894,6 +894,18 @@ fn read_u32<B: Bytes + ?Sized>(bytes: &B, offset: usize) -> Result<u32, PeError>
     Ok(u32::from_le_bytes(value))
 }
 
+/// The DLL an import descriptor names: one named without an extension
+/// (`KERNEL32`, as WinSCP's C++Builder shell extension DragExt64.dll
+/// imports it, #1956) is that name's `.dll`, as Windows' loader and
+/// LoadLibrary append the default extension.
+fn import_dll_name(name: String) -> String {
+    let file = name.rsplit(['\\', '/']).next().unwrap_or(&name);
+    if name.is_empty() || file.contains('.') {
+        return name;
+    }
+    name + ".dll"
+}
+
 fn read_c_string<B: Bytes + ?Sized>(bytes: &B, offset: usize) -> Result<String, PeError> {
     bytes.c_string(offset)
 }
@@ -1047,6 +1059,21 @@ mod tests {
         let image = PeImage::parse(testing::pe(true, true, &imports, &[])).expect("parsed");
         assert_eq!(image.imports.len(), 81);
         assert_eq!(image.imports[80].dll, "dll80.dll");
+    }
+
+    #[test]
+    fn an_import_of_a_dll_named_without_extension_is_of_its_dll() {
+        // #1956: WinSCP's DragExt64.dll imports from "KERNEL32"; its
+        // HeapAlloc, TlsAlloc and the rest were functions of no DLL OTW
+        // knew.
+        for is64 in [true, false] {
+            let imports: &[(&str, &[&str])] = &[("KERNEL32", &["HeapAlloc"]), ("user32.dll", &["f"]), ("my.lib", &["g"])];
+            let image = PeImage::parse(testing::pe(is64, true, imports, &[])).expect("parsed");
+            let dlls: Vec<&str> = image.imports.iter().map(|i| i.dll.as_str()).collect();
+            assert_eq!(dlls, ["KERNEL32.dll", "user32.dll", "my.lib"]);
+        }
+        assert_eq!(import_dll_name(String::new()), "");
+        assert_eq!(import_dll_name("C:\\v1.0\\Lib".into()), "C:\\v1.0\\Lib.dll");
     }
 
     #[test]
