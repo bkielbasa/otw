@@ -996,3 +996,49 @@ fn a_window_never_activated_is_not_given_the_activation_when_the_active_one_goes
     show_window(&ctx, &mut program, b, 0);
     assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0, "none that was active: none");
 }
+
+/// #1846: the program's last window minimized hands the foreground to the
+/// next window in the desktop's Z order, of whichever program, not to the
+/// program that had the foreground before (measured: other-minimize, the
+/// next in Z order). Here B had it before, C was brought over B since.
+#[test]
+fn the_last_window_minimized_hands_on_to_the_next_program_in_the_desktops_z_order() {
+    let ctx = ApiContext::default();
+    let me = ctx.shared.borrow().pid;
+    let program_of = |hwnds: &[u32]| {
+        let other = super::screen_tests::another_process();
+        for &hwnd in hwnds {
+            other.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd, class: "Theirs".into(), style: WS_POPUP | WS_CAPTION, visible: true, width: 300, height: 200, ..Default::default() });
+        }
+        crate::win32::zorder::publish(&other);
+        other
+    };
+    let (b, c) = (program_of(&[0x50]), program_of(&[0x60, 0x61]));
+    let (b_pid, c_pid) = (b.shared.borrow().pid, c.shared.borrow().pid);
+    crate::win32::kobj::with(|k| k.set_foreground(b_pid, 0x50));
+    crate::win32::zorder::raise(c_pid);
+    let mine = 0x10;
+    let mut program = history_program(&ctx, &[mine], &[]);
+    crate::win32::foreground::set_by_user(me, mine);
+    activate(&ctx, &mut program, mine, 1);
+    show_window(&ctx, &mut program, mine, 6);
+    assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0);
+    assert!(!crate::win32::xmsg::take(&b), "not the one that had the foreground before");
+    assert!(crate::win32::xmsg::take(&c));
+    assert_eq!(c.shared.borrow().gui.pending_activate, Some(0x61), "its top window");
+    // C's windows minimized too: B's is next.
+    c.shared.borrow_mut().gui.pending_activate = None;
+    for hwnd in [0x60, 0x61] {
+        c.shared.borrow_mut().gui.window_mut(hwnd).unwrap().minimized = true;
+    }
+    crate::win32::zorder::publish(&c);
+    ctx.shared.borrow_mut().gui.window_mut(mine).unwrap().minimized = false;
+    crate::win32::foreground::set_by_user(me, mine);
+    activate(&ctx, &mut program, mine, 1);
+    show_window(&ctx, &mut program, mine, 6);
+    assert!(crate::win32::xmsg::take(&b));
+    assert_eq!(b.shared.borrow().gui.pending_activate, Some(0x50));
+    for other in [&b, &c] {
+        super::screen_tests::end_process(other);
+    }
+}

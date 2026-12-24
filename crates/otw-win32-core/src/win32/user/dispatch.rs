@@ -299,28 +299,38 @@ pub(super) fn dispatch_call(
         }
         "IsChild" => ok(is_descendant(&ctx.shared.borrow().gui, args[1], args[0]) as u32),
         "GetDesktopWindow" => ok(DESKTOP_HWND),
-        "GetTopWindow" => {
-            let shared = ctx.shared.borrow();
-            if args[0] == 0 || args[0] == DESKTOP_HWND {
-                ok(shared
-                    .gui
-                    .windows
-                    .iter()
-                    .rev()
-                    .find(|w| w.style & WS_CHILD == 0 && w.visible)
-                    .map(|w| w.hwnd)
-                    .unwrap_or(0))
-            } else {
-                ok(children(&shared.gui, args[0]).last().copied().unwrap_or(0))
-            }
-        }
+        // The desktop's: the top of the desktop's Z order, of whichever
+        // process (#1846).
+        "GetTopWindow" if args[0] == 0 || args[0] == DESKTOP_HWND => ok(crate::win32::zorder::order(ctx).into_iter().find(|(_, e)| e.visible).map_or(0, |(_, e)| e.hwnd)),
+        "GetTopWindow" => ok(children(&ctx.shared.borrow().gui, args[0]).last().copied().unwrap_or(0)),
         "GetWindow" => {
+            // A top-level window's siblings are the desktop's Z order, every
+            // process's windows (#1846).
+            let mine = ctx.shared.borrow().gui.window(args[0]).map(crate::win32::zorder::stacked);
+            let desktop = match mine {
+                Some(stacked) if !stacked || args[1] > 3 => None,
+                _ => crate::win32::zorder::siblings(ctx, args[0]),
+            };
             let shared = ctx.shared.borrow();
             let gui = &shared.gui;
             let Some(window) = gui.window(args[0]) else {
-                return ok(0);
+                // Another process's top-level window.
+                let Some((order, entry)) = desktop else {
+                    return ok(0);
+                };
+                let position = order.iter().position(|h| *h == args[0]);
+                return ok(match args[1] {
+                    0 => order.last().copied().unwrap_or(0),
+                    1 => order.first().copied().unwrap_or(0),
+                    2 => position.and_then(|p| p.checked_sub(1)).map_or(0, |p| order[p]),
+                    3 => position.and_then(|p| order.get(p + 1)).copied().unwrap_or(0),
+                    4 => entry.owner,
+                    _ => 0,
+                });
             };
-            let siblings: Vec<u32> = if window.style & WS_CHILD != 0 {
+            let siblings: Vec<u32> = if let Some((order, _)) = desktop {
+                order
+            } else if window.style & WS_CHILD != 0 {
                 children(gui, window.parent)
             } else {
                 gui.windows
@@ -412,20 +422,12 @@ pub(super) fn dispatch_call(
                             .map(|w| w.hwnd)
                             .collect(),
                     ),
-                    _ => (
-                        args[0],
-                        args[1],
-                        shared
-                            .gui
-                            .windows
-                            .iter()
-                            .rev()
-                            .filter(|w| w.style & WS_CHILD == 0)
-                            .map(|w| w.hwnd)
-                            .collect(),
-                    ),
+                    // Every process's top-level windows, in the desktop's
+                    // Z order (#1846).
+                    _ => (args[0], args[1], Vec::new()),
                 }
             };
+            let list = if name == "EnumWindows" { crate::win32::zorder::enum_windows(ctx) } else { list };
             // A 64-bit program's lParam whole (#283).
             let lparam = crate::win32::x64::whole(ctx, lparam);
             for hwnd in list {
@@ -704,8 +706,13 @@ pub(super) fn dispatch_call(
             ok(result)
         }
         "WindowFromPoint" => {
-            let shared = ctx.shared.borrow();
             let (x, y) = (a(0), a(1));
+            // Another process's window over this one's there (#1846).
+            let other = crate::win32::zorder::other_at(ctx, x, y);
+            if other != 0 {
+                return ok(other);
+            }
+            let shared = ctx.shared.borrow();
             ok(match top_level_at(&shared.gui, x, y) {
                 Some(top) => child_at(&shared.gui, top, x, y),
                 None => DESKTOP_HWND,

@@ -27,6 +27,7 @@ use crate::{apic, log, System};
 pub mod bridge;
 mod ending;
 mod frames;
+mod stacking;
 mod tray;
 
 /// What the frames cost, for the About page (#1770).
@@ -206,6 +207,8 @@ struct Shot {
     hung: bool,
     /// Stretched by this DPI (a DPI-unaware program's, #1771).
     stretch: Option<u32>,
+    /// Its band of the desktop's Z order (`zorder::band`: 1 topmost).
+    band: u8,
 }
 
 /// What the last frame took of a program under its lock: its windows, its
@@ -841,6 +844,7 @@ pub fn program_started(program: &Program, lock: &alloc::sync::Arc<otw_vm::kernel
         answering: Default::default(),
         owed: Default::default(),
     });
+    otw_vm::win32::zorder::raise(pid);
     id
 }
 
@@ -915,6 +919,8 @@ impl Desktop {
     /// foreground one started, or allowed): it comes to the front, and the
     /// others' active windows become inactive.
     fn follow_foreground(&mut self) {
+        // (The programs in the kernel's desktop Z order, #1846.)
+        self.dirty |= stacking::follow_if_changed();
         let fg = otw_vm::win32::foreground::current();
         if fg.generation == self.foreground_generation {
             return;
@@ -925,12 +931,11 @@ impl Desktop {
         }
         let mut running = RUNNING.lock().unwrap();
         let list = &mut running.0;
-        let Some(at) = list.iter().position(|r| r.pid == fg.pid) else {
+        if !list.iter().any(|r| r.pid == fg.pid) {
             return;
-        };
-        let front = list.remove(at);
-        list.push(front);
-        for r in &list[..list.len() - 1] {
+        }
+        stacking::follow(list);
+        for r in list.iter().filter(|r| r.pid != fg.pid) {
             deactivate(r);
         }
         self.dirty = true;
@@ -1058,6 +1063,10 @@ impl Desktop {
                 self.dirty = true;
             }
         }
+        // (The folder window minimized hands on to the top window, #1846.)
+        if let Some((pid, hwnd)) = self.shell.take_handoff() {
+            self.give_back(pid, hwnd);
+        }
         // What the shell changed (rather than the programs) repaints the
         // background.
         if self.dirty && !dirty_before && !self.shell.capturing() {
@@ -1133,8 +1142,7 @@ impl Desktop {
                 let count = self.kept.get(&r.id).map_or(0, |k| k.tasks.len());
                 if index - seen < count {
                     otw_vm::win32::foreground::set_by_user(r.pid, 0);
-                    let front = list.remove(at);
-                    list.push(front);
+                    stacking::follow(list);
                     return;
                 }
                 seen += count;
@@ -1146,8 +1154,7 @@ impl Desktop {
                     otw_vm::win32::foreground::set_by_user(shared.pid, hwnd);
                     otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
                     drop(shared);
-                    let front = list.remove(at);
-                    list.push(front);
+                    stacking::follow(list);
                     return;
                 }
                 None => seen += otw_vm::win32::user::taskbar_windows(&shared.gui).count(),
@@ -1173,8 +1180,7 @@ impl Desktop {
             }
             None => otw_vm::win32::foreground::set_by_user(pid, hwnd),
         }
-        let front = list.remove(at);
-        list.push(front);
+        stacking::follow(list);
     }
 
     /// A dialog of the shell's over window `hwnd` of process `pid` closed:
@@ -1192,8 +1198,7 @@ impl Desktop {
             return;
         }
         otw_vm::win32::foreground::set_by_user(pid, hwnd);
-        let front = list.remove(at);
-        list.push(front);
+        stacking::follow(list);
     }
 
     /// Type Ctrl+V into the program that has the keyboard, as Windows'
@@ -1427,7 +1432,7 @@ impl Desktop {
                         }
                         None => ((window.x, window.y), place),
                     };
-                    its_shots.push(Shot { program: r.id, hwnd: window.hwnd, x, y, place, shot, ghost, hung, stretch });
+                    its_shots.push(Shot { program: r.id, hwnd: window.hwnd, x, y, place, shot, ghost, hung, stretch, band: otw_vm::win32::zorder::band(window) });
                 }
                 // (Its rows shared, not copied.)
                 let ink = shared.gdi.ink.clone();
@@ -1444,6 +1449,7 @@ impl Desktop {
             kept.retain(|id, _| running.0.iter().any(|r| r.id == *id));
         }
         copies.sweep();
+        otw_vm::win32::zorder::draw_order(&mut shots, |s| s.band);
         self.caret_due = caret_due;
         let t_locks = apic::now_us();
         // What a screenshot can pick: the windows, the front one first.
@@ -1459,7 +1465,7 @@ impl Desktop {
         self.active_target = active_target;
         // Then, without the locks, the windows back to front.
         let stretched = &mut self.stretched;
-        for Shot { program, hwnd, x, y, place, shot, ghost, hung, stretch } in shots {
+        for Shot { program, hwnd, x, y, place, shot, ghost, hung, stretch, .. } in shots {
             let Some(surface) = copies.get(program, hwnd) else { continue };
             if let (Some(room), Some(&(_, pid))) = (picture_room, pids.iter().find(|(id, _)| *id == program)) {
                 // (With its layer: a video's frame is not in the surface.)
@@ -1781,17 +1787,7 @@ impl Desktop {
         let mut running = RUNNING.lock().unwrap();
         let list = &mut running.0;
         let target = at
-            .and_then(|(x, y)| {
-                list.iter().rposition(|r| {
-                    if !on_screen(r) {
-                        return false;
-                    }
-                    match look_state(r, Look::Input) {
-                        Some(shared) => top_level_at(&shared.gui, x, y).is_some(),
-                        None => kept.get(&r.id).is_some_and(|k| k.view.contains(x, y)),
-                    }
-                })
-            })
+            .and_then(|(x, y)| stacking::program_at(list, kept, x, y))
             // Keys: the foreground program's, else the front program that
             // shows a window (one started later without any, such as
             // Firefox's content processes or WiX Burn's elevated engine,
@@ -1826,11 +1822,11 @@ impl Desktop {
             let hwnd = look_state(r, Look::Input).and_then(|shared| top_level_at(&shared.gui, x, y)).unwrap_or(0);
             otw_vm::win32::foreground::set_by_user(r.pid, hwnd);
         }
-        if matches!(event, RawInput::Button { down: true, .. }) && index + 1 != list.len() {
-            let front = list.remove(index);
-            list.push(front);
+        let id = list[index].id;
+        if matches!(event, RawInput::Button { down: true, .. }) {
+            stacking::follow(list);
         }
-        let r = if matches!(event, RawInput::Button { down: true, .. }) { list.last().unwrap() } else { &list[index] };
+        let r = list.iter().find(|r| r.id == id).unwrap();
         // (Behind the input owed to it, if any: in order.)
         let looked = if r.owed.has_input() { None } else { look_state_mut(r, Look::Input) };
         let Some(mut shared) = looked else {

@@ -142,6 +142,7 @@ pub mod xp;
 pub mod xp_user;
 pub mod xmsg;
 pub mod published;
+pub mod zorder;
 mod launcher;
 mod heap;
 mod guistate;

@@ -923,6 +923,9 @@ pub struct GuiState {
     /// The windows' geometry as last published for other processes
     /// (`embed::publish`).
     pub published: Vec<(u32, embed::Geometry)>,
+    /// The top-level windows as last told to the kernel's desktop Z order
+    /// (`zorder::publish`, #1846).
+    pub stacked: Vec<crate::win32::zorder::Entry>,
 }
 
 impl Default for GuiState {
@@ -1026,6 +1029,7 @@ impl Default for GuiState {
             dead_key: 0,
             retyped_dead: 0,
             published: Vec::new(),
+            stacked: Vec::new(),
         }
     }
 }

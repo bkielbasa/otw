@@ -600,6 +600,10 @@ pub struct Shell {
     /// keyboard from a program's window, which gets it back when that
     /// window closes or is minimized (#1812).
     over_program: bool,
+    /// A program's window the shell hands the keyboard to (the top window
+    /// of the desktop's Z order when the folder window is minimized,
+    /// #1846), for the desktop to activate ([`Shell::take_handoff`]).
+    handoff: Option<(u32, u32)>,
     menu: Option<OpenMenu>,
     dialog: Option<Dialog>,
     rename: Option<Rename>,
@@ -1023,6 +1027,7 @@ impl Shell {
             focus: Focus::Desktop,
             settings_over_explorer: true,
             over_program: false,
+            handoff: None,
             menu: None,
             dialog: None,
             rename: None,
@@ -1174,6 +1179,12 @@ impl Shell {
         self.launch.take().or_else(|| self.task_launches.pop_front())
     }
 
+    /// The program's window (process, window) the shell handed the
+    /// keyboard to, for the desktop to activate and give the foreground.
+    pub fn take_handoff(&mut self) -> Option<(u32, u32)> {
+        self.handoff.take()
+    }
+
     /// A program window was activated by the window system.
     pub fn focus_program(&mut self) {
         self.commit_rename();
@@ -1233,7 +1244,9 @@ impl Shell {
     /// sendmsg.c `after`, notes/sendmsg-1812.md), not the one active
     /// before. The folder window in use is over the programs' windows,
     /// Settings (not in use) under them: the program's window it was
-    /// opened over, else Settings when it shows, else the desktop.
+    /// opened over, else the top window of the desktop's Z order that can
+    /// be activated, whichever program's (opened from the desktop over it,
+    /// #1846), else Settings when it shows, else the desktop.
     fn minimize_shell_window(&mut self) {
         if self.focus != Focus::Explorer {
             return;
@@ -1241,6 +1254,9 @@ impl Shell {
         if self.over_program {
             self.focus = Focus::Program;
             self.over_program = false;
+        } else if let Some(window) = crate::win32::zorder::top_window() {
+            self.focus = Focus::Program;
+            self.handoff = Some(window);
         } else if self.settings.is_some() {
             self.focus_settings();
         } else {

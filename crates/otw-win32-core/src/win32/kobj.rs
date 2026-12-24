@@ -381,6 +381,9 @@ pub struct Kernel {
     pub input_attached: Vec<(u32, u32)>,
     /// Windows of one process shown in another's (`embed`).
     pub embed: crate::win32::embed::Shared,
+    /// The desktop's Z order: the programs' order and their windows
+    /// (`zorder`, #1846).
+    pub stack: crate::win32::zorder::Stack,
 }
 
 static KERNEL: OnceLock<Mutex<Kernel>> = OnceLock::new();
@@ -474,6 +477,8 @@ std::thread_local! {
     /// another's, or was refused it while another test's process had it,
     /// #1025, #1096).
     static TEST_FOREGROUND: core::cell::Cell<crate::win32::foreground::Foreground> = core::cell::Cell::new(Default::default());
+    /// Each unit test's desktop Z order, for the same reason (#1846).
+    static TEST_STACK: core::cell::RefCell<crate::win32::zorder::Stack> = core::cell::RefCell::new(Default::default());
 }
 
 /// Work on the shared state.
@@ -485,11 +490,13 @@ pub fn with<R>(f: impl FnOnce(&mut Kernel) -> R) -> R {
         #[cfg(any(test, feature = "testing"))]
         if test {
             kernel.foreground = TEST_FOREGROUND.with(|fg| fg.get());
+            kernel.stack = TEST_STACK.with(|stack| stack.take());
         }
         let result = f(&mut kernel);
         #[cfg(any(test, feature = "testing"))]
         if test {
             TEST_FOREGROUND.with(|fg| fg.set(kernel.foreground));
+            TEST_STACK.with(|stack| *stack.borrow_mut() = core::mem::take(&mut kernel.stack));
         }
         (result, kernel.take_woken(), core::mem::take(&mut kernel.gone))
     };
@@ -1178,6 +1185,7 @@ impl Kernel {
         self.embed.process_ended(pid);
         self.windows.retain(|_, (owner, _)| *owner != pid);
         self.top_levels.retain(|w| w.pid != pid);
+        self.stack.forget(pid);
         // A screen mode it showed and did not keep goes with it.
         crate::win32::adapter::process_ended(pid);
         // So does what it asked SetThreadExecutionState for.

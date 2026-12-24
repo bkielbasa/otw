@@ -137,6 +137,8 @@ impl Kernel {
         if hwnd != 0 {
             remember(&mut fg.recent, pid, hwnd);
         }
+        // Its program comes to the front of the desktop's Z order (#1846).
+        self.stack.raise(pid);
     }
 
     /// The windows that had the foreground, the last first, of processes
@@ -295,7 +297,11 @@ pub fn next_after(gui: &crate::win32::GuiState, pid: u32, hwnd: u32, owner: u32,
             return Some(Next::Other { pid: p, hwnd: h });
         }
     }
-    crate::win32::user::other_window(gui, hwnd, owner).map(Next::Own)
+    // (Of another program, when it had the foreground: the top window in
+    // the desktop's Z order that was active once, #1846.)
+    crate::win32::user::other_window(gui, hwnd, owner)
+        .map(Next::Own)
+        .or_else(|| foreground.then(|| crate::win32::zorder::top_activated_but(pid)).flatten().map(|(pid, hwnd)| Next::Other { pid, hwnd }))
 }
 
 /// `Kind::Activate`'s wParam for a process asked to activate its top
@@ -317,11 +323,13 @@ pub fn top_that_can_take(gui: &crate::win32::GuiState, hwnd: u32) -> Option<u32>
 /// notes/sendmsg-1812.md: owned-minimize, history-z-minimize,
 /// other-minimize): the next window in Z order that can be activated, an
 /// owned window's owner first, windows never activated too; not the order
-/// windows were active in. A program's windows are together in OTW's Z
-/// order (the session raises a program as a whole), so this process's
-/// come first; below them the program that had the foreground before
-/// (when this one had it) activates its top window (`HAND_ON_TOP`). None:
-/// nothing is left, the desktop has it.
+/// windows were active in. A program's windows are together in the
+/// desktop's Z order (`zorder`: the desktop draws a program as a whole),
+/// so this process's come first; below them (when this one had the
+/// foreground) the next window in the desktop's Z order that can be, of
+/// another program, whose process activates its top window (`HAND_ON_TOP`,
+/// #1846). A program the desktop's order does not know yet: the one that
+/// had the foreground before. None: nothing is left, the desktop has it.
 pub fn next_on_minimize(gui: &crate::win32::GuiState, pid: u32, hwnd: u32, owner: u32, foreground: bool) -> Option<Next> {
     if owner != 0 {
         let top = gui.top_level_for(owner).unwrap_or(owner);
@@ -335,8 +343,11 @@ pub fn next_on_minimize(gui: &crate::win32::GuiState, pid: u32, hwnd: u32, owner
     if !foreground {
         return None;
     }
-    let recent = kobj::with(|k| k.recent_but(pid, hwnd));
-    recent.into_iter().find(|&(p, _)| p != pid).map(|(pid, hwnd)| Next::Other { pid, hwnd })
+    if let Some((pid, hwnd)) = crate::win32::zorder::next_below(pid, hwnd) {
+        return Some(Next::Other { pid, hwnd });
+    }
+    let recent: Vec<(u32, u32)> = kobj::with(|k| k.recent_but(pid, hwnd).into_iter().filter(|&(p, _)| p != pid && !k.stack.knows(p)).collect());
+    recent.first().map(|&(pid, hwnd)| Next::Other { pid, hwnd })
 }
 
 /// Which program gets the keyboard, of the programs on the desktop

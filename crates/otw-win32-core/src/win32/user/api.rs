@@ -248,7 +248,64 @@ pub fn dispatch(
     if outcome.is_some() && name_of(name).is_some_and(changes_geometry) {
         crate::win32::embed::publish(ctx);
     }
+    if outcome.is_some() {
+        if let Some(name) = name_of(name).filter(|&n| changes_geometry(n) || changes_stacking(n)) {
+            stacking_changed(ctx, name, args);
+        }
+    }
     outcome
+}
+
+/// Whether a USER32 call can change the Z order of the top-level windows
+/// or what can be activated (besides `changes_geometry`'s), or comes after
+/// the desktop changed them (a look for messages).
+fn changes_stacking(name: &str) -> bool {
+    matches!(
+        name,
+        "BringWindowToTop"
+            | "SetForegroundWindow"
+            | "SetActiveWindow"
+            | "EnableWindow"
+            | "GetMessageA"
+            | "GetMessageW"
+            | "PeekMessageA"
+            | "PeekMessageW"
+            | "WaitMessage"
+            | "MsgWaitForMultipleObjects"
+            | "MsgWaitForMultipleObjectsEx"
+    )
+}
+
+/// After a call that can change the Z order: the kernel's desktop Z order
+/// is told this process's windows (`zorder::publish`, #1846). SetWindowPos
+/// to HWND_TOP or HWND_TOPMOST and BringWindowToTop of a top-level window
+/// on show bring its program to the front, as far as the program may take
+/// the foreground (SetWindowPos' documentation: "the process that owns
+/// the window must have SetForegroundWindow permission").
+fn stacking_changed(ctx: &ApiContext, name: &str, args: &[u32]) {
+    const SWP_NOZORDER: u32 = 0x0004;
+    const HWND_TOPMOST: u32 = u32::MAX;
+    let to_top = match name {
+        "SetWindowPos" => args.len() >= 7 && args[6] & SWP_NOZORDER == 0 && (args[1] == 0 || args[1] == HWND_TOPMOST),
+        "BringWindowToTop" => !args.is_empty(),
+        _ => false,
+    };
+    crate::win32::zorder::publish(ctx);
+    if !to_top {
+        return;
+    }
+    let (pid, shown) = {
+        let shared = ctx.shared.borrow();
+        let shown = shared.gui.window(args[0]).is_some_and(|w| crate::win32::zorder::stacked(w) && w.visible && !w.minimized);
+        (shared.pid, shown)
+    };
+    if shown {
+        crate::win32::kobj::with(|k| {
+            if k.may_take_foreground(pid) {
+                k.stack.raise(pid);
+            }
+        });
+    }
 }
 
 /// Whether a USER32 call can change where a window is, its size or

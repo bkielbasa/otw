@@ -388,3 +388,41 @@ fn the_folder_window_minimized_hands_on_to_the_window_under_it() {
     f.shell.execute(Command::Minimize, Place::Explorer);
     assert_eq!(f.shell.focus, Focus::Desktop);
 }
+
+/// #1846: the folder window opened from the desktop while programs'
+/// windows show: minimized, it hands the keyboard to the top window of
+/// the desktop's Z order (the desktop activates it and gives it the
+/// foreground), whichever program's, not to the desktop, nor to Settings
+/// (under the programs' windows).
+#[test]
+fn the_folder_window_minimized_from_the_desktop_hands_on_to_the_top_program_window() {
+    let logo = |c| (Key::Char(c), Mods { logo: true, ..Mods::default() });
+    let mut f = fixture("minimize-desktop-z");
+    let (a, b) = crate::win32::kobj::with(|k| (k.new_pid(0, false), k.new_pid(0, false)));
+    let shown = |hwnd| crate::win32::zorder::Entry { hwnd, visible: true, activatable: true, rect: (0, 0, 300, 200), ..Default::default() };
+    crate::win32::kobj::with(|k| {
+        k.stack.publish(a, vec![shown(0x1_0010)]);
+        k.stack.publish(b, vec![shown(0x2_0010), crate::win32::zorder::Entry { minimized: true, ..shown(0x2_0020) }]);
+        k.stack.raise(a);
+    });
+    f.shell.focus_desktop();
+    let (key, mods) = logo('i');
+    assert!(f.shell.key(key, mods));
+    let (key, mods) = logo('e');
+    assert!(f.shell.key(key, mods));
+    assert!(f.shell.foreground_explorer());
+    f.shell.execute(Command::Minimize, Place::Explorer);
+    assert!(!f.shell.has_focus(), "a program's window is in use");
+    assert_eq!(f.shell.take_handoff(), Some((a, 0x1_0010)), "the front program's");
+    assert_eq!(f.shell.take_handoff(), None, "once");
+    // With B in front, B's window on show (not its minimized one).
+    crate::win32::kobj::with(|k| k.stack.raise(b));
+    f.shell.explorer.as_mut().unwrap().minimized = false;
+    f.shell.focus_desktop();
+    assert!(f.shell.foreground_explorer());
+    f.shell.execute(Command::Minimize, Place::Explorer);
+    assert_eq!(f.shell.take_handoff(), Some((b, 0x2_0010)));
+    for pid in [a, b] {
+        crate::win32::kobj::with(|k| k.end(pid, 0));
+    }
+}
