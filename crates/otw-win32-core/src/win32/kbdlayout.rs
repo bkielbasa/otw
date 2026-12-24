@@ -30,6 +30,8 @@ use crate::platform::prelude::*;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 mod tables;
+mod ctrl;
+pub use ctrl::ctrl_char;
 
 /// A key of a layout's main block, as Windows' layout has it.
 #[derive(Debug, PartialEq, Eq)]

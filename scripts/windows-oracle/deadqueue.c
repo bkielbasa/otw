@@ -12,6 +12,7 @@
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <stdio.h>
+#include <string.h>
 
 static FILE *out;
 static void say(const char *fmt, ...) {
@@ -188,7 +189,11 @@ static void pump(const char *who) {
     }
 }
 
-int main(void) {
+static int ctrl_round(void);
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "ctrl"))
+        return ctrl_round();
     out = stdout;
     WNDCLASSA wc = {0};
     wc.lpfnWndProc = proc;
@@ -335,6 +340,130 @@ int main(void) {
 
     on_t(99);
     WaitForSingleObject(th, INFINITE);
+    say("end\n");
+    return 0;
+}
+
+/* #1811, a round of its own: `deadqueue.exe ctrl`. The characters keys
+ * give with Ctrl (Ctrl+Shift, Ctrl+Alt as AltGr, Ctrl+Alt+Shift, Alt) in
+ * each layout OTW has (US first): ToUnicodeEx
+ * with the keyboard state given (flag 4: the layout's dead-key state is
+ * left alone), one line per layout and modifiers, "vk=chars" for every key
+ * that gives any (rc -1: a dead key's accent, marked '). Then real input on
+ * the US layout: SendInput of Ctrl with digits, a letter, [ \ ] and others,
+ * through GetMessage, TranslateMessage and DispatchMessage: every
+ * WM_CHAR, WM_SYSCHAR and WM_DEADCHAR the window got, per key. */
+static char ctrl_log[400];
+static LRESULT CALLBACK ctrl_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_CHAR || m == WM_SYSCHAR || m == WM_DEADCHAR || m == WM_SYSDEADCHAR) {
+        char one[40];
+        sprintf(one, " %s:%#x", m == WM_CHAR ? "CHAR" : m == WM_SYSCHAR ? "SYSCHAR" : m == WM_DEADCHAR ? "DEADCHAR" : "SYSDEADCHAR", (unsigned)w);
+        if (strlen(ctrl_log) + strlen(one) < sizeof ctrl_log)
+            strcat(ctrl_log, one);
+        return 0;
+    }
+    return DefWindowProcA(h, m, w, l);
+}
+
+static void ctrl_send(const WORD *vks, int n) {
+    INPUT in[8] = {0};
+    int i;
+    for (i = 0; i < n; i++) {
+        in[i].type = INPUT_KEYBOARD;
+        in[i].ki.wVk = vks[i];
+        in[i].ki.wScan = (WORD)MapVirtualKeyA(vks[i], MAPVK_VK_TO_VSC);
+        in[n * 2 - 1 - i] = in[i];
+        in[n * 2 - 1 - i].ki.dwFlags = KEYEVENTF_KEYUP;
+    }
+    SendInput(n * 2, in, sizeof in[0]);
+}
+
+static int ctrl_round(void) {
+    static const char *layouts[] = {"00000409", "00000809", "00020409", "00000407", "00000807", "0000040C", "0000100C", "0000040A", "00000410", "00000406", "00000414", "0000041D", "0000040B", "00000415", "00010415", "00000405", "0000040E", "00000419"};
+    static const struct { const char *name; BYTE keys[4]; } mods[] = {
+        {"ctrl", {VK_CONTROL, VK_LCONTROL}},
+        {"ctrl+shift", {VK_CONTROL, VK_LCONTROL, VK_SHIFT, VK_LSHIFT}},
+        {"ctrl+alt", {VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU}},
+        {"ctrl+alt+shift", {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LSHIFT}},
+        {"alt", {VK_MENU, VK_LMENU}},
+        {"none", {0}},
+    };
+    int l, m, vk, k;
+    out = stdout;
+    for (l = 0; l < (int)(sizeof layouts / sizeof layouts[0]); l++) {
+        HKL hkl = LoadKeyboardLayoutA(layouts[l], KLF_NOTELLSHELL);
+        char name[KL_NAMELENGTH] = "";
+        for (m = 0; m < 6; m++) {
+            BYTE state[256] = {0};
+            say("%s %s:", layouts[l], mods[m].name);
+            for (k = 0; k < 4; k++)
+                if (mods[m].keys[k])
+                    state[mods[m].keys[k]] = 0x80;
+            for (vk = 1; vk < 256; vk++) {
+                WCHAR buf[8] = {0};
+                int rc, i;
+                if (vk >= 0x10 && vk <= 0x12 || vk >= 0xA0 && vk <= 0xA5 || vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON)
+                    continue;
+                rc = ToUnicodeEx((UINT)vk, MapVirtualKeyExA((UINT)vk, MAPVK_VK_TO_VSC, hkl), state, buf, 8, 4, hkl);
+                if (rc == 0)
+                    continue;
+                say(" %02x=", vk);
+                for (i = 0; i < (rc < 0 ? 1 : rc); i++)
+                    say("%s%04x", i ? "," : "", buf[i]);
+                if (rc < 0)
+                    say("'");
+            }
+            say("\n");
+        }
+        (void)name;
+    }
+    {
+        static const struct { const char *name; WORD vks[3]; int n; } keys[] = {
+            {"ctrl+1", {VK_CONTROL, '1'}, 2}, {"ctrl+2", {VK_CONTROL, '2'}, 2}, {"ctrl+6", {VK_CONTROL, '6'}, 2},
+            {"ctrl+0", {VK_CONTROL, '0'}, 2}, {"ctrl+a", {VK_CONTROL, 'A'}, 2}, {"ctrl+[", {VK_CONTROL, VK_OEM_4}, 2},
+            {"ctrl+\\", {VK_CONTROL, VK_OEM_5}, 2}, {"ctrl+]", {VK_CONTROL, VK_OEM_6}, 2}, {"ctrl+-", {VK_CONTROL, VK_OEM_MINUS}, 2},
+            {"ctrl+shift+2", {VK_CONTROL, VK_SHIFT, '2'}, 3}, {"ctrl+shift+6", {VK_CONTROL, VK_SHIFT, '6'}, 3},
+            {"ctrl+shift+-", {VK_CONTROL, VK_SHIFT, VK_OEM_MINUS}, 3}, {"ctrl+shift+a", {VK_CONTROL, VK_SHIFT, 'A'}, 3},
+            {"ctrl+enter", {VK_CONTROL, VK_RETURN}, 2}, {"ctrl+backspace", {VK_CONTROL, VK_BACK}, 2},
+            {"ctrl+space", {VK_CONTROL, VK_SPACE}, 2}, {"ctrl+tab", {VK_CONTROL, VK_TAB}, 2},
+            {"ctrl+alt+1", {VK_CONTROL, VK_MENU, '1'}, 3}, {"ctrl+alt+a", {VK_CONTROL, VK_MENU, 'A'}, 3},
+            {"1", {'1'}, 1}, {"alt+f", {VK_MENU, 'F'}, 2},
+            /* (Last: it opens Start, which takes the foreground.) */
+            {"ctrl+esc", {VK_CONTROL, VK_ESCAPE}, 2},
+        };
+        WNDCLASSA wc = {0};
+        HWND w;
+        int i;
+        wc.lpfnWndProc = ctrl_proc;
+        wc.hInstance = GetModuleHandleA(NULL);
+        wc.lpszClassName = "DQCTRL";
+        RegisterClassA(&wc);
+        ActivateKeyboardLayout(LoadKeyboardLayoutA("00000409", 0), 0);
+        w = CreateWindowExA(0, "DQCTRL", "ctrl", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100, 300, 200, NULL, NULL, wc.hInstance, NULL);
+        SetForegroundWindow(w);
+        SetFocus(w);
+        Sleep(200);
+        {
+            MSG msg;
+            while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageA(&msg);
+            }
+        }
+        say("input fg=%d layout=%08lx\n", GetForegroundWindow() == w, (unsigned long)(ULONG_PTR)GetKeyboardLayout(0));
+        for (i = 0; i < (int)(sizeof keys / sizeof keys[0]); i++) {
+            MSG msg;
+            ctrl_log[0] = 0;
+            ctrl_send(keys[i].vks, keys[i].n);
+            Sleep(150);
+            while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageA(&msg);
+            }
+            say("input %s:%s\n", keys[i].name, ctrl_log[0] ? ctrl_log : " nothing");
+        }
+        DestroyWindow(w);
+    }
     say("end\n");
     return 0;
 }

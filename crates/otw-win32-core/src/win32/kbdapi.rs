@@ -477,9 +477,10 @@ pub fn retype(hkl: u32, origin: crate::win32::KeyOrigin, vk: u32, down: bool, ch
     if !down {
         return Retyped::key(new_vk, None);
     }
-    // Ctrl and a letter: its control character (not AltGr's).
-    if origin.ctrl && !origin.altgr && (0x41..=0x5A).contains(&new_vk) {
-        return Retyped::key(new_vk, Some(new_vk - 0x40));
+    // Ctrl and a key: the layout's control character, if any (not
+    // AltGr's; Ctrl+1 types nothing, #1811).
+    if origin.ctrl && !origin.altgr {
+        return Retyped::key(new_vk, kbdlayout::ctrl_char(layout.klid, new_vk, origin.shift));
     }
     let level = kbdlayout::Level { shift: origin.shift, altgr: origin.altgr, caps: origin.caps };
     let accent = *pending;
@@ -520,6 +521,28 @@ pub fn translate(hkl: u32, vk: u32, scan: u32, state: &[u8], pending: &mut u16) 
     let layout = kbdlayout::of(hkl);
     let down = |key: usize| state.get(key).is_some_and(|b| b & 0x80 != 0);
     let (ctrl, alt) = (down(0x11), down(0x12));
+    // Ctrl without Alt: the layout's control characters alone (#1811,
+    // measured: Ctrl+digit gives nothing). The dead key waiting stays.
+    if ctrl && !alt {
+        return match kbdlayout::ctrl_char(layout.klid, vk & 0xFF, down(0x10)) {
+            Some(c) => (vec![c as u16], 1),
+            None => (Vec::new(), 0),
+        };
+    }
+    // Alt without Ctrl: what the key types alone (WM_SYSCHAR's), but for
+    // the keypad's digits (Alt+digits there is a character's code).
+    if alt && !ctrl {
+        if (0x60..=0x69).contains(&(vk & 0xFF)) {
+            return (Vec::new(), 0);
+        }
+        let mut alone = state.to_vec();
+        for key in [0x12, 0xA4, 0xA5] {
+            if let Some(byte) = alone.get_mut(key) {
+                *byte = 0;
+            }
+        }
+        return translate(hkl, vk, scan, &alone, pending);
+    }
     let vk = vk as u8;
     let layouts_key = layout.scan_of(u32::from(vk)).is_some() && (!(ctrl || alt) || (ctrl && alt && layout.altgr));
     let typed = match key_char_in(hkl, vk, state) {

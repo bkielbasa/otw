@@ -422,11 +422,16 @@ impl Keyboard {
             Key::Escape => 0x1B,
             _ => return None,
         };
-        // Ctrl and a letter: the control character (not AltGr's).
-        match self.virtual_key(scan, extended) {
-            Some(vk) if self.mods.ctrl && !self.altgr() && (0x41..=0x5A).contains(&vk) => Some(vk - 0x40),
-            _ => Some(ch),
+        // With Ctrl (not AltGr's): the layout's control character, if the
+        // key has one; Ctrl+Alt without AltGr types nothing (#1811, as
+        // measured on Windows: Ctrl+1 types no "1").
+        if self.mods.ctrl && !self.altgr() {
+            if self.mods.alt {
+                return None;
+            }
+            return self.virtual_key(scan, extended).and_then(|vk| kbdlayout::ctrl_char(self.layout().klid, vk, self.mods.shift));
         }
+        Some(ch)
     }
 }
 
@@ -1431,6 +1436,36 @@ mod tests {
         us.key(0x38, true, false);
         assert!(!us.altgr() && !us.right_alt_is_altgr());
         assert_eq!(us.character(0x1E, false), Some('a' as u32));
+    }
+
+    /// #1811: the keyboard gives a program with Ctrl held what Windows'
+    /// TranslateMessage does (measured, `kbdlayout::ctrl_char`): Ctrl+1
+    /// no "1", Ctrl+A 0x01, Ctrl+[ 0x1B, Ctrl+Shift+6 0x1E, Ctrl+Enter
+    /// 0x0A; Ctrl+Alt+A nothing in US; AltGr's letters in Polish as before.
+    #[test]
+    fn ctrl_with_a_key_types_what_windows_types() {
+        let mut k = Keyboard::default();
+        k.key(0x1D, false, false);
+        assert_eq!(k.character(0x02, false), None, "Ctrl+1");
+        assert_eq!(k.character(0x0B, false), None, "Ctrl+0");
+        assert_eq!(k.character(0x1E, false), Some(0x01), "Ctrl+A");
+        assert_eq!(k.character(0x1A, false), Some(0x1B), "Ctrl+[");
+        assert_eq!(k.character(0x1C, false), Some(0x0A), "Ctrl+Enter");
+        assert_eq!(k.character(0x0F, false), None, "Ctrl+Tab");
+        k.key(0x2A, false, false);
+        assert_eq!(k.character(0x07, false), Some(0x1E), "Ctrl+Shift+6");
+        assert_eq!(k.character(0x03, false), Some(0x00), "Ctrl+Shift+2");
+        k.key(0x2A, false, true);
+        k.key(0x38, false, false);
+        assert_eq!(k.character(0x1E, false), None, "Ctrl+Alt+A in US");
+        let mut pl = Keyboard { layout: kbdlayout::POLISH.hkl(), ..Keyboard::default() };
+        pl.key(0x1D, false, false);
+        pl.key(0x38, false, false);
+        assert_eq!(pl.character(0x1E, false), Some('ą' as u32), "Ctrl+Alt is AltGr there");
+        let mut fr = Keyboard { layout: kbdlayout::FRENCH.hkl(), ..Keyboard::default() };
+        fr.key(0x1D, false, false);
+        assert_eq!(fr.character(0x0B, false), Some(0x00), "French Ctrl+0");
+        assert_eq!(fr.character(0x10, false), Some(0x01), "French Ctrl+A, where A is");
     }
 
     #[test]
