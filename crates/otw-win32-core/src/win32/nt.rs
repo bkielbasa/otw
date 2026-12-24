@@ -2000,10 +2000,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (&rect, style, menu, ex style, dpi): the frame's sizes at `dpi`.
         "AdjustWindowRectExForDpi" => {
             let own = crate::win32::dpi::process(&ctx.shared.borrow().gui).dpi();
-            if p(4) as u32 == own {
-                return ok(win32(ctx, memory, "USER32.dll", "AdjustWindowRectEx", &[p(0), p(1), p(2), p(3)]) as u64);
+            // (The RECT whole, #2019.)
+            if p(4) == own {
+                return ok(win32_whole(ctx, memory, "USER32.dll", "AdjustWindowRectEx", &[arg(0), arg(1), arg(2), arg(3)]) as u64);
             }
-            ok(u64::from(crate::win32::user::adjust_window_rect_for_dpi(memory, p(0) as u32, p(1) as u32, p(2) != 0, p(3) as u32, p(4) as u32)))
+            ok(u64::from(crate::win32::user::adjust_window_rect_for_dpi(memory, arg(0), p(1), p(2) != 0, p(3), p(4))))
         }
         // NtQuerySection(section, class, buffer, length, &returned): basic
         // information (base, attributes SEC_COMMIT, maximum size).

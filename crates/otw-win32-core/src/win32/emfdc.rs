@@ -277,8 +277,9 @@ fn read_points(memory: &mut dyn GuestMemory, va: u32, n: u32) -> Vec<Point> {
     bytes.chunks_exact(8).map(|c| (emf::i32_at(c, 0), emf::i32_at(c, 4))).collect()
 }
 
-fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<RectL> {
-    let b = memory.read_bytes(va, 16)?;
+/// The RECT at `va`, a whole address (#2019).
+fn read_rect(memory: &mut dyn GuestMemory, va: impl Into<u64>) -> Option<RectL> {
+    let b = memory.read_bytes_at(va.into(), 16)?;
     Some([0, 4, 8, 12].map(|i| emf::i32_at(&b, i)))
 }
 
@@ -1283,7 +1284,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         // USER32's rectangles: the brush selected, PatBlt, the old brush
         // back (as Windows' FillRect records).
         "FillRect" | "FrameRect" | "InvertRect" => {
-            let Some(r) = read_rect(memory, args[1]) else { return ok(0) };
+            let Some(r) = read_rect(memory, crate::win32::x64::whole_arg(ctx, args, 1)) else { return ok(0) };
             if name == "InvertRect" {
                 record_patblt(ctx, hdc, [r[0], r[1], r[2] - r[0], r[3] - r[1]], 0x0055_0009);
                 return ok(1);
@@ -1307,11 +1308,11 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         // USER32's other drawing goes through GDI32, as on Windows, so
         // the metafile gets the records those calls make (#301).
         "DrawFocusRect" => {
-            let Some(r) = read_rect(memory, args[1]) else { return ok(0) };
+            let Some(r) = read_rect(memory, crate::win32::x64::whole_arg(ctx, args, 1)) else { return ok(0) };
             ok(draw_focus_rect(ctx, memory, hdc, r) as u32)
         }
         "DrawEdge" => {
-            let Some(r) = read_rect(memory, args[1]) else { return ok(0) };
+            let Some(r) = read_rect(memory, crate::win32::x64::whole_arg(ctx, args, 1)) else { return ok(0) };
             ok(draw_edge(ctx, memory, hdc, r, args[2]) as u32)
         }
         "DrawIcon" | "DrawIconEx" => {

@@ -394,9 +394,10 @@ pub fn system_metric_for_dpi(gui: &GuiState, index: u32, dpi: u32) -> i32 {
 }
 
 /// AdjustWindowRectEx of the RECT at `va` with the frame's sizes
-/// `metrics`: its answer.
-pub fn adjust_window_rect_with(metrics: &FrameMetrics, memory: &mut dyn GuestMemory, va: u32, style: u32, menu: bool, ex: u32) -> u32 {
-    let Some(rect) = read_rect(memory, va) else {
+/// `metrics`: its answer. (`va` whole: a 64-bit program's RECT may be
+/// above 4 GiB, #2019.)
+pub fn adjust_window_rect_with(metrics: &FrameMetrics, memory: &mut dyn GuestMemory, va: u64, style: u32, menu: bool, ex: u32) -> u32 {
+    let Some(rect) = gdi::read_rect_at(memory, va) else {
         return 0;
     };
     let (mut l, mut t, mut r, mut b) = metrics.nc_insets_for(style & !(WS_VSCROLL | WS_HSCROLL), ex, menu);
@@ -406,13 +407,13 @@ pub fn adjust_window_rect_with(metrics: &FrameMetrics, memory: &mut dyn GuestMem
         // at 8,31; #896, run 50521084241).
         (l, t, r, b) = (l - 1, t - 1, r - 1, b - 1);
     }
-    let _ = write_rect(memory, va, Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b));
+    let _ = gdi::write_rect_at(memory, va, Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b));
     1
 }
 
 /// AdjustWindowRectExForDpi at a DPI not the process's: Windows' own
 /// frame at `dpi` (dpi23.c).
-pub fn adjust_window_rect_for_dpi(memory: &mut dyn GuestMemory, va: u32, style: u32, menu: bool, ex: u32, dpi: u32) -> u32 {
+pub fn adjust_window_rect_for_dpi(memory: &mut dyn GuestMemory, va: u64, style: u32, menu: bool, ex: u32, dpi: u32) -> u32 {
     adjust_window_rect_with(&FrameMetrics::at_dpi(dpi), memory, va, style, menu, ex)
 }
 

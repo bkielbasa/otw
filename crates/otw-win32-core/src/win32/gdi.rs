@@ -1976,15 +1976,26 @@ fn read_points(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<(i32, i
 }
 
 pub fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<Rect> {
+    read_rect_at(memory, u64::from(va))
+}
+
+pub fn write_rect(memory: &mut dyn GuestMemory, va: u32, rect: Rect) -> Option<()> {
+    write_rect_at(memory, u64::from(va), rect)
+}
+
+/// The RECT at `va`, a whole address: a 64-bit program's may be above
+/// 4 GiB (#2019).
+pub fn read_rect_at(memory: &mut dyn GuestMemory, va: u64) -> Option<Rect> {
     if va == 0 {
         return None;
     }
-    let bytes = memory.read_bytes(va, 16)?;
+    let bytes = memory.read_bytes_at(va, 16)?;
     let v = |i: usize| i32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
     Some(Rect::new(v(0), v(4), v(8), v(12)))
 }
 
-pub fn write_rect(memory: &mut dyn GuestMemory, va: u32, rect: Rect) -> Option<()> {
+/// `rect` as a RECT at `va`, a whole address (#2019).
+pub fn write_rect_at(memory: &mut dyn GuestMemory, va: u64, rect: Rect) -> Option<()> {
     if va == 0 {
         return None;
     }
@@ -1992,7 +2003,7 @@ pub fn write_rect(memory: &mut dyn GuestMemory, va: u32, rect: Rect) -> Option<(
     for value in [rect.left, rect.top, rect.right, rect.bottom] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    memory.write_bytes(va, &bytes)
+    memory.write_bytes_at(va, &bytes)
 }
 
 fn write_point(memory: &mut dyn GuestMemory, va: u32, point: (i32, i32)) {

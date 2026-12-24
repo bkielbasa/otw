@@ -184,6 +184,13 @@ GUARDED = {
     "GetNamedPipeClientSessionId", "GetNamedPipeServerSessionId",
     # KERNEL32: copies (#2019).
     "CopyFile2", "CopyFileExW", "ReplaceFileW",
+    # USER32: RECTs and POINTs in and out (#2019).
+    "SetRect", "SetRectEmpty", "CopyRect", "EqualRect", "IsRectEmpty", "InflateRect", "OffsetRect",
+    "PtInRect", "IntersectRect", "UnionRect", "SubtractRect", "FillRect", "FrameRect", "InvertRect",
+    "DrawFocusRect", "DrawEdge", "GetClientRect", "GetWindowRect", "GetWindowRgnBox", "InvalidateRect",
+    "ValidateRect", "RedrawWindow", "GetUpdateRect", "ScrollWindow", "ScrollWindowEx",
+    "AdjustWindowRect", "AdjustWindowRectEx", "AdjustWindowRectExForDpi", "ClientToScreen",
+    "ScreenToClient", "MapWindowPoints", "GetCursorPos", "GetCaretPos",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).

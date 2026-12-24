@@ -33,6 +33,8 @@ pub mod scrollinfo;
 #[cfg(test)]
 mod broadcast_tests;
 #[cfg(test)]
+mod high_tests;
+#[cfg(test)]
 mod sendmsg_tests;
 #[cfg(test)]
 mod threadend_tests;

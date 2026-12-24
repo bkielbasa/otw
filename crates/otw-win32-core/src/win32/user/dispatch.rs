@@ -33,6 +33,9 @@ pub(super) fn dispatch_call(
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let a = |i: usize| args[i] as i32;
+    // A RECT or POINT argument whole: a 64-bit program's may be above
+    // 4 GiB (#2019).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     // The display's modes: one implementation for 32- and 64-bit programs.
     if crate::win32::nt6::display::modes_arg_count(name).is_some() {
         let wide: Vec<u64> = args.iter().map(|&v| v as u64).collect();
@@ -668,7 +671,7 @@ pub(super) fn dispatch_call(
                 eprintln!("[embed] process {:#x}: GetClientRect of another process's window {:#x}: {foreign:?}", ctx.shared.borrow().pid, args[0]);
             }
             if let Some(geometry) = foreign {
-                let _ = write_rect(memory, args[1], Rect::new(0, 0, geometry.client.0, geometry.client.1));
+                let _ = gdi::write_rect_at(memory, arg(1), Rect::new(0, 0, geometry.client.0, geometry.client.1));
                 return ok(1);
             }
             let size = if args[0] == DESKTOP_HWND || args[0] == 0 {
@@ -679,7 +682,7 @@ pub(super) fn dispatch_call(
             let Some((w, h)) = size else {
                 return ok(0);
             };
-            let _ = write_rect(memory, args[1], Rect::new(0, 0, w, h));
+            let _ = gdi::write_rect_at(memory, arg(1), Rect::new(0, 0, w, h));
             ok(1)
         }
         // SetWindowRgn(window, region, redraw): the window takes the
@@ -723,7 +726,7 @@ pub(super) fn dispatch_call(
             let kind = crate::win32::gdi::region_kind(&region);
             if name == "GetWindowRgnBox" {
                 drop(shared);
-                return ok(if write_rect(memory, args[1], region.bounds()).is_some() { kind } else { 0 });
+                return ok(if gdi::write_rect_at(memory, arg(1), region.bounds()).is_some() { kind } else { 0 });
             }
             match shared.gdi.objects.get_mut(&args[1]) {
                 Some(crate::win32::gdi::GdiObject::Region(target)) => {
@@ -736,46 +739,49 @@ pub(super) fn dispatch_call(
         "GetWindowRect" => {
             if let Some(geometry) = foreign_geometry(ctx, args[0]) {
                 let (l, t, r, b) = geometry.rect;
-                let _ = write_rect(memory, args[1], Rect::new(l, t, r, b));
+                let _ = gdi::write_rect_at(memory, arg(1), Rect::new(l, t, r, b));
                 return ok(1);
             }
             if !is_window(ctx, args[0]) {
                 return ok(0);
             }
             let rect = window_screen_rect(&ctx.shared.borrow().gui, args[0]);
-            let _ = write_rect(memory, args[1], rect);
+            let _ = gdi::write_rect_at(memory, arg(1), rect);
             ok(1)
         }
         // (A mirrored window's client x grows to the left from its client
         // area's right edge, #811.)
         "ClientToScreen" | "ScreenToClient" => {
-            let x = memory.read_u32(args[1]).unwrap_or(0) as i32;
-            let y = memory.read_u32(args[1] + 4).unwrap_or(0) as i32;
+            use crate::win32::GuestMemoryAt;
+            let point = arg(1);
+            let x = memory.read_u32_at(point).unwrap_or(0) as i32;
+            let y = memory.read_u32_at(point + 4).unwrap_or(0) as i32;
             let gui = &ctx.shared.borrow().gui;
             let (nx, ny) = if name == "ClientToScreen" {
                 rtl::client_to_screen(gui, args[0], x, y)
             } else {
                 rtl::screen_to_client(gui, args[0], x, y)
             };
-            let _ = memory.write_u32(args[1], nx as u32);
-            let _ = memory.write_u32(args[1] + 4, ny as u32);
+            let _ = memory.write_u32_at(point, nx as u32);
+            let _ = memory.write_u32_at(point + 4, ny as u32);
             ok(1)
         }
         // (Mirrored windows' x times -1, a RECT's left and right swapped,
         // #811.)
         "MapWindowPoints" => {
+            use crate::win32::GuestMemoryAt;
             let count = args[3].min(4096);
             let mut points: Vec<(i32, i32)> = (0..count)
                 .map(|index| {
-                    let va = args[2] + index * 8;
-                    (memory.read_u32(va).unwrap_or(0) as i32, memory.read_u32(va + 4).unwrap_or(0) as i32)
+                    let va = arg(2) + u64::from(index) * 8;
+                    (memory.read_u32_at(va).unwrap_or(0) as i32, memory.read_u32_at(va + 4).unwrap_or(0) as i32)
                 })
                 .collect();
             let result = rtl::map_points(&ctx.shared.borrow().gui, args[0], args[1], &mut points);
             for (index, (x, y)) in points.into_iter().enumerate() {
-                let va = args[2] + index as u32 * 8;
-                let _ = memory.write_u32(va, x as u32);
-                let _ = memory.write_u32(va + 4, y as u32);
+                let va = arg(2) + index as u64 * 8;
+                let _ = memory.write_u32_at(va, x as u32);
+                let _ = memory.write_u32_at(va + 4, y as u32);
             }
             ok(result)
         }
@@ -901,7 +907,7 @@ pub(super) fn dispatch_call(
             if placement_shows_first(hidden, show) {
                 show_window(ctx, memory, args[0], show);
             }
-            let rect = read_rect(memory, args[1] + 28).unwrap_or_default();
+            let rect = gdi::read_rect_at(memory, arg(1) + 28).unwrap_or_default();
             // USER keeps restored placements on the work area: a rectangle
             // that would be off screen keeps the current position.
             let (sw, sh) = ctx.shared.borrow().gui.screen;
@@ -952,7 +958,7 @@ pub(super) fn dispatch_call(
                 0
             };
             let metrics = frame_metrics(&ctx.shared.borrow().gui);
-            ok(adjust_window_rect_with(&metrics, memory, args[0], args[1], args[2] != 0, ex))
+            ok(adjust_window_rect_with(&metrics, memory, arg(0), args[1], args[2] != 0, ex))
         }
         "ShowOwnedPopups" => ok(1),
         "LockWindowUpdate" => ok(1),
@@ -995,7 +1001,7 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "InvalidateRect" => {
-            let rect = read_rect(memory, args[1]);
+            let rect = gdi::read_rect_at(memory, arg(1));
             let mut shared = ctx.shared.borrow_mut();
             if args[0] == 0 {
                 let tops: Vec<u32> = shared
@@ -1015,8 +1021,9 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "ValidateRect" => {
+            let given = gdi::read_rect_at(memory, arg(1));
             let mut shared = ctx.shared.borrow_mut();
-            let rect = device_rect(&shared.gui, args[0], read_rect(memory, args[1]));
+            let rect = device_rect(&shared.gui, args[0], given);
             validate(&mut shared.gui, args[0], rect);
             ok(1)
         }
@@ -1028,7 +1035,7 @@ pub(super) fn dispatch_call(
             const RDW_ALLCHILDREN: u32 = 0x80;
             const RDW_UPDATENOW: u32 = 0x100;
             let flags = args[3];
-            let rect = read_rect(memory, args[1]);
+            let rect = gdi::read_rect_at(memory, arg(1));
             let rect = if args[2] != 0 {
                 match ctx.shared.borrow().gdi.objects.get(&args[2]) {
                     Some(gdi::GdiObject::Region(region)) => Some(region.bounds()),
@@ -1081,7 +1088,7 @@ pub(super) fn dispatch_call(
                 .map(|w| rtl::client_rect_flip(w, w.update.bounds()))
                 .unwrap_or_default();
             if args[1] != 0 {
-                let _ = write_rect(memory, args[1], bounds);
+                let _ = gdi::write_rect_at(memory, arg(1), bounds);
             }
             if args[2] != 0 && !bounds.is_empty() {
                 erase_if_pending(ctx, memory, args[0]);
@@ -1090,7 +1097,7 @@ pub(super) fn dispatch_call(
         }
         "ScrollWindow" | "ScrollWindowEx" => {
             let (hwnd, dx, dy) = (args[0], a(1), a(2));
-            let rect = read_rect(memory, args[3]);
+            let rect = gdi::read_rect_at(memory, arg(3));
             scroll_window(ctx, hwnd, dx, dy, rect);
             ok(1)
         }
@@ -1529,9 +1536,10 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "GetCursorPos" => {
+            use crate::win32::GuestMemoryAt;
             let (x, y) = ctx.shared.borrow().gui.cursor;
-            let _ = memory.write_u32(args[0], x as u32);
-            let _ = memory.write_u32(args[0] + 4, y as u32);
+            let _ = memory.write_u32_at(arg(0), x as u32);
+            let _ = memory.write_u32_at(arg(0) + 4, y as u32);
             ok(1)
         }
         "GetCursorInfo" => {
@@ -1599,8 +1607,9 @@ pub(super) fn dispatch_call(
                 let shared = ctx.shared.borrow();
                 (shared.gui.caret.1, shared.gui.caret.2)
             };
-            let _ = memory.write_u32(args[0], x as u32);
-            let _ = memory.write_u32(args[0] + 4, y as u32);
+            use crate::win32::GuestMemoryAt;
+            let _ = memory.write_u32_at(arg(0), x as u32);
+            let _ = memory.write_u32_at(arg(0) + 4, y as u32);
             ok(1)
         }
         "ShowCaret" => ok(u32::from(show_caret(ctx, args[0], true))),
@@ -1609,27 +1618,27 @@ pub(super) fn dispatch_call(
 
         // ── Rectangles ──
         "SetRect" => {
-            let _ = write_rect(memory, args[0], Rect::new(a(1), a(2), a(3), a(4)));
+            let _ = gdi::write_rect_at(memory, arg(0), Rect::new(a(1), a(2), a(3), a(4)));
             ok(1)
         }
         "SetRectEmpty" => {
-            let _ = write_rect(memory, args[0], Rect::default());
+            let _ = gdi::write_rect_at(memory, arg(0), Rect::default());
             ok(1)
         }
         "CopyRect" => {
-            let rect = read_rect(memory, args[1]).unwrap_or_default();
-            let _ = write_rect(memory, args[0], rect);
+            let rect = gdi::read_rect_at(memory, arg(1)).unwrap_or_default();
+            let _ = gdi::write_rect_at(memory, arg(0), rect);
             ok(1)
         }
-        "EqualRect" => ok((read_rect(memory, args[0]) == read_rect(memory, args[1])) as u32),
-        "IsRectEmpty" => ok(read_rect(memory, args[0])
+        "EqualRect" => ok((gdi::read_rect_at(memory, arg(0)) == gdi::read_rect_at(memory, arg(1))) as u32),
+        "IsRectEmpty" => ok(gdi::read_rect_at(memory, arg(0))
             .map(|r| r.is_empty())
             .unwrap_or(true) as u32),
         "InflateRect" => {
-            let rect = read_rect(memory, args[0]).unwrap_or_default();
-            let _ = write_rect(
+            let rect = gdi::read_rect_at(memory, arg(0)).unwrap_or_default();
+            let _ = gdi::write_rect_at(
                 memory,
-                args[0],
+                arg(0),
                 Rect::new(
                     rect.left - a(1),
                     rect.top - a(2),
@@ -1640,41 +1649,41 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "OffsetRect" => {
-            let rect = read_rect(memory, args[0]).unwrap_or_default();
-            let _ = write_rect(memory, args[0], rect.offset(a(1), a(2)));
+            let rect = gdi::read_rect_at(memory, arg(0)).unwrap_or_default();
+            let _ = gdi::write_rect_at(memory, arg(0), rect.offset(a(1), a(2)));
             ok(1)
         }
-        "PtInRect" => ok(read_rect(memory, args[0])
+        "PtInRect" => ok(gdi::read_rect_at(memory, arg(0))
             .map(|r| r.contains(a(1), a(2)))
             .unwrap_or(false) as u32),
         "IntersectRect" => {
-            let r1 = read_rect(memory, args[1]).unwrap_or_default();
-            let r2 = read_rect(memory, args[2]).unwrap_or_default();
+            let r1 = gdi::read_rect_at(memory, arg(1)).unwrap_or_default();
+            let r2 = gdi::read_rect_at(memory, arg(2)).unwrap_or_default();
             let result = r1.intersect(&r2);
-            let _ = write_rect(memory, args[0], result);
+            let _ = gdi::write_rect_at(memory, arg(0), result);
             ok((!result.is_empty()) as u32)
         }
         "UnionRect" => {
-            let r1 = read_rect(memory, args[1]).unwrap_or_default();
-            let r2 = read_rect(memory, args[2]).unwrap_or_default();
+            let r1 = gdi::read_rect_at(memory, arg(1)).unwrap_or_default();
+            let r2 = gdi::read_rect_at(memory, arg(2)).unwrap_or_default();
             let result = r1.union(&r2);
-            let _ = write_rect(memory, args[0], result);
+            let _ = gdi::write_rect_at(memory, arg(0), result);
             ok((!result.is_empty()) as u32)
         }
         "SubtractRect" => {
-            let r1 = read_rect(memory, args[1]).unwrap_or_default();
-            let r2 = read_rect(memory, args[2]).unwrap_or_default();
+            let r1 = gdi::read_rect_at(memory, arg(1)).unwrap_or_default();
+            let r2 = gdi::read_rect_at(memory, arg(2)).unwrap_or_default();
             let region = Region::from_rect(r1).subtract_rect(&r2);
             let result = if region.rects.len() == 1 {
                 region.rects[0]
             } else {
                 r1
             };
-            let _ = write_rect(memory, args[0], result);
+            let _ = gdi::write_rect_at(memory, arg(0), result);
             ok((!result.is_empty()) as u32)
         }
         "FillRect" | "FrameRect" | "InvertRect" | "DrawFocusRect" => {
-            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let rect = gdi::read_rect_at(memory, arg(1)).unwrap_or_default();
             let brush = if count > 2 { args[2] } else { 0 };
             let brush = if brush != 0 && brush <= 31 {
                 SYSBRUSH_BASE + (brush - 1) * 4
@@ -1738,7 +1747,7 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "DrawEdge" => {
-            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let rect = gdi::read_rect_at(memory, arg(1)).unwrap_or_default();
             let edge = args[2];
             let colors = |outer_raised: bool| {
                 if outer_raised {
