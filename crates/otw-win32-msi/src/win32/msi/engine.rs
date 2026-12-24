@@ -10,10 +10,15 @@
 //!   rows, `ADDLOCAL`, `REMOVE`) and component (in a chosen feature, its
 //!   `Condition`).
 //! - The standard actions: AppSearch (`RegLocator`, `CompLocator`,
-//!   `Signature`/`DrLocator`), LaunchConditions, FindRelatedProducts and
-//!   RemoveExistingProducts (`Upgrade`), CreateFolders, InstallFiles (from
-//!   the package's cabinets, embedded `#name` or beside it, or its source
-//!   tree), RemoveFiles, WriteRegistryValues and RemoveRegistryValues,
+//!   `IniLocator`, `DrLocator`, `Signature`: `search`), LaunchConditions,
+//!   FindRelatedProducts and RemoveExistingProducts (`Upgrade`),
+//!   CreateFolders, InstallFiles (from the package's cabinets, embedded
+//!   `#name` or beside it, or its source tree), RemoveFiles,
+//!   DuplicateFiles, MoveFiles, RemoveDuplicateFiles and Register/
+//!   UnregisterFonts (`moves`), WriteRegistryValues and
+//!   RemoveRegistryValues, WriteIniValues and RemoveIniValues (`ini`),
+//!   SelfRegModules and SelfUnregModules (`selfreg`), InstallServices,
+//!   StartServices, StopServices and DeleteServices (`services`),
 //!   CreateShortcuts, WriteEnvironmentStrings, RegisterProduct /
 //!   PublishProduct (the product in the installer's registry, `products`),
 //!   InstallFinalize; the rest have nothing to do here.
@@ -50,6 +55,7 @@ use super::{
 use crate::win32::cab::{CabError, CabSet};
 
 mod ini;
+mod moves;
 mod search;
 mod selfreg;
 mod services;
@@ -91,8 +97,8 @@ pub trait System {
     fn reg_value_names(&mut self, key: &str) -> Vec<String>;
     fn env(&mut self, name: &str) -> Option<String>;
     fn set_env(&mut self, name: &str, value: Option<&str>);
-    /// Make a shortcut (`.lnk`).
-    fn shortcut(&mut self, link: &str, target: &str, arguments: &str, description: &str, directory: &str) -> Result<(), u32>;
+    /// Make a shortcut (`.lnk`) at `path`.
+    fn shortcut(&mut self, path: &str, link: &Link) -> Result<(), u32>;
     /// Local time: year, month, day, hour, minute, second.
     fn now(&mut self) -> [u16; 6];
     /// The bytes free on the volume holding `path` and the bytes of its
@@ -126,6 +132,23 @@ pub trait System {
             _ => Some(data.iter().map(|b| format!("{b:02X}")).collect()),
         }
     }
+}
+
+/// A shortcut of the `Shortcut` table, as CreateShortcuts makes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Link {
+    pub target: String,
+    pub arguments: String,
+    pub description: String,
+    /// The working folder.
+    pub directory: String,
+    /// The file its icon is in (an `Icon` table icon, copied out), empty
+    /// for its target's; with `icon_index`, which of its icons.
+    pub icon: String,
+    pub icon_index: i32,
+    /// ShowCmd: SW_SHOWNORMAL (1), SW_SHOWMAXIMIZED (3) or
+    /// SW_SHOWMINNOACTIVE (7); 0 when the row has none.
+    pub show: u32,
 }
 
 /// A message for the program's user interface (INSTALLMESSAGE_*).
@@ -872,6 +895,9 @@ impl Session {
             "SelfRegModules" | "SelfUnregModules" => self.self_reg(action == "SelfUnregModules"),
             "InstallServices" => self.install_services(sys)?,
             "StartServices" | "StopServices" | "DeleteServices" => self.control_services(sys, action)?,
+            "MoveFiles" => self.move_files(sys)?,
+            "RemoveDuplicateFiles" => self.remove_duplicates(sys),
+            "RegisterFonts" | "UnregisterFonts" => self.fonts(sys, action == "UnregisterFonts"),
             "RegisterProduct" | "PublishProduct" | "PublishFeatures" | "RegisterUser" => {
                 if action == "PublishProduct" {
                     self.publish(sys);
@@ -1457,18 +1483,12 @@ impl Session {
         let db = self.db.clone();
         for record in db.records("DuplicateFile") {
             let wanted = self.components.get(record.str("Component_")).is_some_and(|c| c.request == Request::Local);
-            let Some(source) = self.file_path(record.str("File_")).filter(|_| wanted) else { continue };
-            let dir = match record.str("DestFolder") {
-                "" => source.rsplit_once('\\').map(|(d, _)| format!("{d}\\")).unwrap_or_default(),
-                folder => self.dirs.get(folder).cloned().or_else(|| self.props.get(folder).cloned()).unwrap_or_default(),
-            };
-            let name = match long_name(record.str("DestName")) {
-                "" => source.rsplit('\\').next().unwrap_or("").to_string(),
-                name => name.to_string(),
-            };
+            let Some((source, copy)) = self.duplicate_of(&record).filter(|_| wanted) else { continue };
             if let Some(data) = sys.read(&source) {
-                self.make_dir(sys, &dir);
-                self.write_file(sys, &format!("{}{name}", with_slash(&dir)), &data)?;
+                if let Some((dir, _)) = copy.rsplit_once('\\') {
+                    self.make_dir(sys, dir);
+                }
+                self.write_file(sys, &copy, &data)?;
             }
         }
         Ok(())
@@ -1624,15 +1644,32 @@ impl Session {
                 self.file_path(&key).unwrap_or_default()
             };
             let working = self.dirs.get(record.str("WkDir")).cloned().unwrap_or_default();
-            let link = format!("{dir}{}.lnk", long_name(record.str("Name")));
+            let path = format!("{dir}{}.lnk", long_name(record.str("Name")));
             self.make_dir(sys, &dir);
-            let arguments = self.format(record.str("Arguments"));
-            let description = self.format(record.str("Description"));
-            if sys.shortcut(&link, &target, &arguments, &description, &working).is_ok() {
-                self.undo.push(Undo::File(link.clone(), None));
-                self.note(format!("CreateShortcuts: {link} -> {target}"));
+            let link = Link {
+                target: target.clone(),
+                arguments: self.format(record.str("Arguments")),
+                description: self.format(record.str("Description")),
+                directory: working,
+                // The icon PublishProduct copies out of the Icon table.
+                icon: match record.str("Icon_") {
+                    "" => String::new(),
+                    icon => self.icon_path(icon),
+                },
+                icon_index: record.int("IconIndex").unwrap_or(0),
+                show: record.int("ShowCmd").map_or(0, |show| show as u32),
+            };
+            if sys.shortcut(&path, &link).is_ok() {
+                self.undo.push(Undo::File(path.clone(), None));
+                self.note(format!("CreateShortcuts: {path} -> {target}"));
             }
         }
+    }
+
+    /// Where an `Icon` table icon is copied: the product's folder in the
+    /// Windows Installer folder, `[WindowsFolder]Installer\[ProductCode]`.
+    fn icon_path(&self, icon: &str) -> String {
+        format!("{}Installer\\{}\\{icon}", with_slash(&self.prop("WindowsFolder")), self.product_code())
     }
 
     fn environment(&mut self, sys: &mut dyn System, removing_action: bool) {
@@ -1719,7 +1756,28 @@ impl Session {
         self.note(format!("registered product {code}"));
     }
 
-    fn publish(&mut self, _sys: &mut dyn System) {}
+    /// PublishProduct: the `Icon` table's icons copied out for the
+    /// product's shortcuts (taken out again when it is removed).
+    fn publish(&mut self, sys: &mut dyn System) {
+        let db = self.db.clone();
+        for record in db.records("Icon") {
+            let name = record.str("Name");
+            let path = self.icon_path(name);
+            if self.removing() {
+                self.delete_file(sys, &path);
+            } else if let Some(data) = db.raw_stream(&format!("Icon.{name}")) {
+                if let Some((dir, _)) = path.rsplit_once('\\') {
+                    self.make_dir(sys, dir);
+                }
+                if self.write_file(sys, &path, &data).is_ok() {
+                    self.note(format!("PublishProduct: icon {path}"));
+                }
+            }
+        }
+        if self.removing() {
+            sys.remove_dir(&self.icon_path("").trim_end_matches('\\').to_string());
+        }
+    }
 }
 
 fn request_number(request: Request) -> i32 {

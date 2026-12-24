@@ -465,15 +465,18 @@ impl System for OtwSystem<'_> {
     fn set_env(&mut self, name: &str, value: Option<&str>) {
         crate::win32::env::set(self.ctx, name, value);
     }
-    fn shortcut(&mut self, link: &str, target: &str, arguments: &str, description: &str, directory: &str) -> Result<(), u32> {
+    fn shortcut(&mut self, path: &str, link: &engine::Link) -> Result<(), u32> {
         let bytes = crate::win32::lnk::write(&crate::win32::lnk::ShellLink {
-            target: target.into(),
-            arguments: arguments.into(),
-            working_dir: directory.into(),
-            description: description.into(),
-            ..Default::default()
+            target: link.target.clone(),
+            arguments: link.arguments.clone(),
+            working_dir: link.directory.clone(),
+            description: link.description.clone(),
+            icon_location: link.icon.clone(),
+            icon_index: link.icon_index,
+            // (SW_SHOWNORMAL is the header's 0.)
+            show_command: if link.show == crate::win32::lnk::SW_SHOWNORMAL { 0 } else { link.show },
         });
-        self.write(link, &bytes)
+        self.write(path, &bytes)
     }
     fn free_space(&mut self, path: &str) -> Option<(u64, u32)> {
         let letter = path.bytes().next().filter(u8::is_ascii_alphabetic)?.to_ascii_uppercase();
@@ -1059,8 +1062,8 @@ impl System for Showing<'_, '_> {
     fn set_env(&mut self, name: &str, value: Option<&str>) {
         self.sys.set_env(name, value)
     }
-    fn shortcut(&mut self, link: &str, target: &str, arguments: &str, description: &str, directory: &str) -> Result<(), u32> {
-        self.sys.shortcut(link, target, arguments, description, directory)
+    fn shortcut(&mut self, path: &str, link: &engine::Link) -> Result<(), u32> {
+        self.sys.shortcut(path, link)
     }
     fn now(&mut self) -> [u16; 6] {
         self.sys.now()

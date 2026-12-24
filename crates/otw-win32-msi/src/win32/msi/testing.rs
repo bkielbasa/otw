@@ -8,7 +8,7 @@ use crate::platform::prelude::*;
 use std::collections::BTreeMap;
 
 use super::db::{self, Value};
-use super::engine::{ServiceControl, System};
+use super::engine::{Link, ServiceControl, System};
 
 /// Files by lower-cased path; registry keys by lower-cased path.
 #[derive(Debug, Default, Clone)]
@@ -16,7 +16,8 @@ pub struct MemSystem {
     pub files: BTreeMap<String, Vec<u8>>,
     pub dirs: Vec<String>,
     pub keys: BTreeMap<String, BTreeMap<String, (u32, Vec<u8>)>>,
-    pub links: Vec<(String, String)>,
+    /// The shortcuts made: where, and what they hold.
+    pub links: Vec<(String, Link)>,
     /// The bytes free on every volume, if it says.
     pub free: Option<u64>,
     /// Its clusters' bytes (none: 4 KiB).
@@ -144,9 +145,9 @@ impl System for MemSystem {
         None
     }
     fn set_env(&mut self, _name: &str, _value: Option<&str>) {}
-    fn shortcut(&mut self, link: &str, target: &str, _arguments: &str, _description: &str, _directory: &str) -> Result<(), u32> {
-        self.links.push((link.into(), target.into()));
-        self.files.insert(norm(link), b"LNK".to_vec());
+    fn shortcut(&mut self, path: &str, link: &Link) -> Result<(), u32> {
+        self.links.push((path.into(), link.clone()));
+        self.files.insert(norm(path), b"LNK".to_vec());
         Ok(())
     }
     fn free_space(&mut self, _path: &str) -> Option<(u64, u32)> {

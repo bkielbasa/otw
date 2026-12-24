@@ -505,3 +505,56 @@ fn app_search_finds_a_file_beside_an_installed_components_key_path() {
     let (_, session) = install(&mut sys.clone(), searching_package(runtime, None, Some(1)), &[]);
     assert_eq!(session.prop("FOUND"), "C:\\WINDOWS\\SYSTEM\\");
 }
+
+/// #38: a shortcut's icon (the Icon table's, which PublishProduct copies
+/// to the product's folder under the Windows Installer folder), icon
+/// index and show command; the icon goes with the product.
+#[test]
+fn shortcuts_get_their_icon_and_show_command() {
+    use super::db;
+    use testing::{i, s};
+    let package = testing::package_with(PRODUCT, "1.0", true, true, |tables, streams| {
+        for (name, _, rows) in tables.iter_mut() {
+            if *name == "InstallExecuteSequence" {
+                rows.extend([vec![s("RemoveShortcuts"), s(""), i(3200)], vec![s("CreateShortcuts"), s(""), i(4500)]]);
+            }
+        }
+        let text = |name: &'static str| db::string_column(name, false, true);
+        let int = |name: &'static str| db::int_column(name, 2, false, true);
+        tables.push((
+            "Shortcut",
+            vec![
+                db::string_column("Shortcut", true, false),
+                db::string_column("Directory_", false, false),
+                db::string_column("Name", false, false),
+                db::string_column("Component_", false, false),
+                db::string_column("Target", false, false),
+                text("Arguments"),
+                text("Description"),
+                int("Hotkey"),
+                text("Icon_"),
+                int("IconIndex"),
+                int("ShowCmd"),
+                text("WkDir"),
+            ],
+            vec![
+                // Advertised (a feature): the component's key file.
+                vec![s("Adv"), s("APPDIR"), s("RUN|Run it"), s("Runtime"), s("Main"), s("-x"), s("Runs it"), db::Value::Null, s("app.dll"), i(2), i(3), s("APPDIR")],
+                vec![s("Plain"), s("APPDIR"), s("plain"), s("Runtime"), s("[#runtime.dll]"), s(""), s(""), db::Value::Null, s(""), db::Value::Null, db::Value::Null, s("")],
+            ],
+        ));
+        tables.push(("Icon", vec![db::string_column("Name", true, false), db::binary_column("Data")], vec![vec![s("app.dll"), db::Value::Stream(String::new())]]));
+        streams.push(("Icon.app.dll", b"MZ icon".to_vec()));
+    });
+    let mut sys = MemSystem::default();
+    let (result, session) = install(&mut sys, package, &[]);
+    assert_eq!(result, ERROR_SUCCESS, "{:#?}", session.log);
+    let icon = format!("C:\\WINDOWS\\Installer\\{PRODUCT}\\app.dll");
+    let runtime = "C:\\WINDOWS\\SYSTEM\\runtime.dll".to_string();
+    let advertised = Link { target: runtime.clone(), arguments: "-x".into(), description: "Runs it".into(), directory: "C:\\Test App\\".into(), icon: icon.clone(), icon_index: 2, show: 3 };
+    let plain = Link { target: runtime, ..Link::default() };
+    assert_eq!(sys.links, [("C:\\Test App\\Run it.lnk".to_string(), advertised), ("C:\\Test App\\plain.lnk".to_string(), plain)]);
+    assert_eq!(sys.file(&icon).map(|d| d.as_slice()), Some(&b"MZ icon"[..]));
+    assert_eq!(uninstall(&mut sys, PRODUCT, &testing::system()), ERROR_SUCCESS);
+    assert!(sys.file(&icon).is_none() && sys.file("C:\\Test App\\Run it.lnk").is_none());
+}
