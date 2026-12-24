@@ -83,6 +83,11 @@ pub trait System: Send + Sync {
         0
     }
     fn untag(&self, _previous: usize) {}
+    /// The running thread's file reads fill mapped pages from now (`on`)
+    /// or not (`paging_in`); returns whether they did.
+    fn page_in(&self, _on: bool) -> bool {
+        false
+    }
     /// The running thread took (`taken`) or gave up one of the library's
     /// locks (`sync::Mutex`): the kernel counts them per thread, and does
     /// not give up a thread that holds one (#349).

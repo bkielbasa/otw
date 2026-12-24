@@ -75,6 +75,9 @@ pub struct Task {
     /// The program's thread it runs now (its system-wide id; 0: none),
     /// looked at without the process's lock for TerminateThread (#582).
     pub thread: u32,
+    /// Its file reads fill pages mapped from the file (`paging_in`,
+    /// #1973): the drive reads nothing ahead of them.
+    pub paging: bool,
 }
 
 /// Tasks are handed between CPUs: only one CPU uses one at a time.
@@ -116,6 +119,7 @@ fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
         locks: 0,
         containing: false,
         thread: 0,
+        paging: false,
     }))
 }
 

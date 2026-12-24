@@ -749,9 +749,12 @@ impl SharedPages {
         let _may_be_refused = crate::contain::fallible();
         bytes.try_reserve_exact(run.len() * 0x1000).ok()?;
         bytes.resize(run.len() * 0x1000, 0);
+        // (Read where the touches are, nothing ahead of them: #1973.)
+        let paging = std::paging_in();
         if !source.fill(run.start * 0x1000, &mut bytes) {
             return None;
         }
+        drop(paging);
         for (i, chunk) in run.clone().zip(bytes.chunks_exact(0x1000)) {
             if self.filled(i).is_some() {
                 continue;

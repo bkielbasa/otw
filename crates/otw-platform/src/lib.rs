@@ -223,6 +223,27 @@ impl Drop for Doing {
     }
 }
 
+/// The running thread reads a file to fill pages of memory mapped from it
+/// (a DLL's image, a view of a file: #1952, #1953), until the guard goes:
+/// such reads go where the program's touches go, not on through the file,
+/// and the bare-metal kernel's drive reads nothing ahead of them (#1973).
+/// Nothing with `std`.
+pub fn paging_in() -> PagingIn {
+    #[cfg(not(feature = "std"))]
+    return PagingIn(bare::system().page_in(true));
+    #[cfg(feature = "std")]
+    PagingIn(false)
+}
+
+pub struct PagingIn(#[allow(dead_code)] bool);
+
+impl Drop for PagingIn {
+    fn drop(&mut self) {
+        #[cfg(not(feature = "std"))]
+        bare::system().page_in(self.0);
+    }
+}
+
 /// The tests run on a heap that, like the bare-metal kernel's, refuses a
 /// block too large to give (Linux would promise it): #348.
 #[cfg(test)]

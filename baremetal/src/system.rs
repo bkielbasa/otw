@@ -388,6 +388,10 @@ impl System for Kernel {
         core::mem::replace(&mut task.tag, crate::profile::tag(name))
     }
 
+    fn page_in(&self, on: bool) -> bool {
+        core::mem::replace(&mut crate::sched::current().paging, on)
+    }
+
     fn untag(&self, previous: usize) {
         if crate::profile::on() {
             crate::sched::current().tag = previous;
@@ -438,7 +442,9 @@ impl System for Kernel {
             return Some(n);
         }
         let started = crate::apic::now_us();
-        let n = self.drive.as_ref()?.read_at(&path, offset, buffer).ok()?;
+        // Filling mapped pages (#1973): where the touches are, no further.
+        let drive = self.drive.as_ref()?;
+        let n = if crate::sched::current().paging { drive.read_paging_at(&path, offset, buffer) } else { drive.read_at(&path, offset, buffer) }.ok()?;
         crate::disk_stats::PART_READS.add(n as u64, crate::apic::now_us() - started);
         Some(n)
     }

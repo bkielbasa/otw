@@ -15,11 +15,13 @@ pub(super) struct Counted {
     image: MemoryVolume,
     pub read: AtomicU64,
     pub written: AtomicU64,
+    /// The bytes asked for ahead (`Volume::prefetch`).
+    pub ahead: AtomicU64,
 }
 
 impl Counted {
     pub fn new(image: Vec<u8>) -> Arc<Self> {
-        Arc::new(Self { image: MemoryVolume::new(image), read: AtomicU64::new(0), written: AtomicU64::new(0) })
+        Arc::new(Self { image: MemoryVolume::new(image), read: AtomicU64::new(0), written: AtomicU64::new(0), ahead: AtomicU64::new(0) })
     }
     /// The bytes read and written since the last call.
     pub fn take(&self) -> (u64, u64) {
@@ -41,6 +43,9 @@ impl Volume for Counted {
     fn write_at(&self, offset: u64, data: &[u8]) -> Result<(), Fat32Error> {
         self.written.fetch_add(data.len() as u64, Ordering::SeqCst);
         self.image.write_at(offset, data)
+    }
+    fn prefetch(&self, _offset: u64, length: u64) {
+        self.ahead.fetch_add(length, Ordering::SeqCst);
     }
 }
 
@@ -122,6 +127,30 @@ fn a_file_read_on_is_asked_for_ahead_and_a_jump_asks_for_nothing() {
     // A jump: nothing, the window back to none.
     assert_eq!(stream.read(1 << 20, 4096, size), None);
     assert_eq!(stream.window, 0);
+}
+
+#[test]
+fn pages_filled_one_run_after_another_ask_for_nothing_ahead_and_keep_the_files_reads_on() {
+    // #1973: Firefox's faults reading on through omni.ja, 64 KiB at a
+    // time, read 2.4 times what they asked for ahead of them.
+    let volume = Counted::new(format(8192, 8, "PAGE"));
+    let fs = mount(volume.clone());
+    let data = bytes(1973, 1 << 20);
+    fs.write_file("/omni.ja", &data).unwrap();
+    let mut buffer = vec![0u8; 64 * 1024];
+    for run in 0..8u64 {
+        assert_eq!(fs.read_paging_at("/omni.ja", run * 65536, &mut buffer), Ok(65536));
+        assert_eq!(buffer[..], data[run as usize * 65536..][..65536]);
+    }
+    assert_eq!(volume.ahead.load(Ordering::SeqCst), 0, "nothing ahead of page fills");
+    // A program reading on through the file meanwhile still is read for
+    // ahead, its pages filled between its reads or not.
+    let mut part = vec![0u8; 4096];
+    fs.read_at("/omni.ja", 0, &mut part).unwrap();
+    fs.read_paging_at("/omni.ja", 9 * 65536, &mut buffer).unwrap();
+    fs.read_at("/omni.ja", 4096, &mut part).unwrap();
+    assert!(volume.ahead.load(Ordering::SeqCst) >= AHEAD_LEAST, "the program's reads on");
+    assert_eq!(part[..], data[4096..8192]);
 }
 
 #[test]

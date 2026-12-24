@@ -201,8 +201,28 @@ impl Fat32FileSystem {
         self.read_entry_at(&entry, offset, buffer)
     }
 
+    /// `read_at` to fill pages of memory mapped from the file (a DLL's
+    /// image, a view: the kernel's page fault): nothing is read ahead, and
+    /// the file's reads on (`Stream`) are left as they were (#1973). A
+    /// program touches its mapped pages where it needs them; Firefox's
+    /// faults that read on through omni.ja made the read-ahead read 2.4
+    /// times what they asked for.
+    pub fn read_paging_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, Fat32Error> {
+        if normalize_path(path).is_empty() {
+            return Err(Fat32Error::IsADirectory(path.into()));
+        }
+        let entry = self.entry(path)?;
+        self.read_entry_as(&entry, offset, buffer, false)
+    }
+
     /// `read_at` of the file `entry`.
     pub fn read_entry_at(&self, entry: &Fat32Entry, offset: u64, buffer: &mut [u8]) -> Result<usize, Fat32Error> {
+        self.read_entry_as(entry, offset, buffer, true)
+    }
+
+    /// `read_entry_at`, what follows read ahead if `streamed` and it reads
+    /// on from the file's last read.
+    fn read_entry_as(&self, entry: &Fat32Entry, offset: u64, buffer: &mut [u8], streamed: bool) -> Result<usize, Fat32Error> {
         if entry.is_directory() {
             return Err(Fat32Error::IsADirectory(entry.name.clone()));
         }
@@ -218,15 +238,15 @@ impl Fat32FileSystem {
         let cluster_bytes = self.sectors_per_cluster as u64 * self.bytes_per_sector as u64;
         // Read on from where the last read ended: what follows is asked
         // for too, with this read in one command where they neighbour.
-        let ahead = {
+        let ahead = streamed.then(|| {
             let mut chains = self.chains();
             if chains.streams.len() >= Chains::STREAMS && !chains.streams.contains_key(&entry.cluster) {
                 chains.streams.clear();
             }
             let stream = chains.streams.entry(entry.cluster).or_insert(Stream { next: u64::MAX, ahead: 0, window: 0 });
             stream.read(offset, n as u64, size)
-        };
-        if let Some((from, to)) = ahead {
+        });
+        if let Some((from, to)) = ahead.flatten() {
             self.prefetch(&extents, cluster_bytes, from, to);
         }
         let mut done = 0;
