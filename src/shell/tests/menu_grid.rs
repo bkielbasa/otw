@@ -144,3 +144,27 @@ fn the_menu_is_drawn_at_the_taskbars_scale() {
     }
     dpi::set_shell_dpi(96);
 }
+
+#[test]
+fn the_bands_documents_and_power_light_under_the_pointer_and_say_what_they_are() {
+    // (#1815: square buttons with their icons, a highlight and a tip.)
+    let mut f = fixture("grid-band");
+    let start = center(f.shell.start_rect());
+    click(&mut f.shell, start);
+    for label in ["Documents", "Power"] {
+        let rect = f.shell.grid_item_rect(label).unwrap();
+        f.shell.pointer_move(rect.left + 4, rect.top + rect.height() / 2);
+        let surface = paint_top(&f.shell);
+        let s = f.shell.bar_scale();
+        // The highlight is the button, nothing round it.
+        assert_eq!(surface.get(rect.left + 1, rect.top + rect.height() / 2), Some(theme::menu_hot()), "{label}");
+        assert_ne!(surface.get(rect.left - 2, rect.top + rect.height() / 2), Some(theme::menu_hot()), "{label}");
+        // Its icon in the middle: something not the highlight.
+        let mid = (rect.left + rect.width() / 2, rect.top + rect.height() / 2);
+        assert!((-6..=6).any(|d| surface.get(mid.0 + d, mid.1 + d) != Some(theme::menu_hot())), "{label}: an icon");
+        // Its name in a tip over it.
+        let (tip, ..) = crate::shell::dock::paint::tip_place(label, rect.left + rect.width() / 2, rect.top - s.px(4), f.shell.screen.0, s);
+        assert!(tip.bottom <= rect.top && tip.left <= mid.0 && tip.right >= mid.0, "{label}: {tip:?}");
+        assert_eq!(surface.get(tip.left + tip.width() / 2, tip.top + 1), Some(theme::raised()), "{label}: the tip");
+    }
+}

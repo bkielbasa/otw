@@ -28,6 +28,7 @@ pub mod state;
 mod tests;
 
 use super::dock::{self, pins, Pin};
+use super::icon_art::{self, Art, Picture};
 use super::*;
 use state::{Entry, Hot, Panel, View};
 
@@ -101,6 +102,7 @@ impl Shell {
                 panel.hot = if tiles.is_empty() { Hot::Search } else { Hot::Tile(i.min(tiles.len() - 1)) };
             }
             panel.tiles = tiles;
+            panel.fit();
         }
     }
 
@@ -464,11 +466,17 @@ impl Shell {
 
     /// The icon of an entry, its bitmap `source` pixels
     /// (`Scale::icon_source`).
-    fn grid_icon(&self, entry: &Entry, source: i32) -> (Bitmap, bool) {
+    fn grid_icon(&self, entry: &Entry, source: i32) -> (Picture, bool) {
+        if let Some(art) = entry.pin.art() {
+            return (Picture::Art(art), false);
+        }
         match (&entry.file, entry.builtin) {
-            (Some(file), _) => self.icon_for(file, false, source, 0),
-            (None, Some(builtin)) => (icons::builtin(builtin), false),
-            (None, None) => (icons::builtin(Builtin::Program), false),
+            (Some(file), _) => {
+                let (bitmap, overlay) = self.icon_for(file, false, source, 0);
+                (Picture::of_bitmap(bitmap), overlay)
+            }
+            (None, Some(builtin)) => (Art::of(builtin).map_or_else(|| Picture::Bitmap(icons::builtin(builtin)), Picture::Art), false),
+            (None, None) => (Picture::Art(Art::Program), false),
         }
     }
 
@@ -558,20 +566,23 @@ impl Shell {
         let icon = s.px(32);
         for (i, entry) in panel.tiles.iter().enumerate() {
             let Some(rect) = panel.tile_rect(i) else { continue };
-            let cell = rect.inflate(-s.px(3), -s.px(3));
+            let cell = layout::tile_cell(rect, s);
             let hot = panel.hot == Hot::Tile(i);
             if hot {
                 theme::rounded(p, cell, s.px(6), theme::menu_hot());
             }
-            let (bitmap, overlay) = self.grid_icon(entry, s.icon_source(32));
-            let (ix, iy) = (cell.left + (cell.width() - icon) / 2, cell.top + s.px(12));
-            dock::paint::draw_icon(p, &bitmap, ix, iy, icon);
+            let (picture, overlay) = self.grid_icon(entry, s.icon_source(32));
+            let (ix, iy) = (cell.left + (cell.width() - icon) / 2, cell.top + s.px(layout::TILE_TOP));
+            picture.draw(p, ix, iy, icon);
             if overlay {
                 icons::draw_shortcut_overlay(p, ix, iy, icon);
             }
-            let name = panel::fit(&entry.name, cell.width() - s.px(8), false, panel::TEXT, s);
-            let w = panel::width(&name, false, panel::TEXT, s);
-            panel::text(p, cell.left + (cell.width() - w) / 2, iy + icon + s.px(10), &name, theme::text(), false, panel::TEXT, s);
+            // Its name under it in two lines at most, the second cut.
+            let line_h = s.px(layout::NAME_LINE);
+            for (n, line) in layout::tile_name(&entry.name, cell.width() - s.px(8), s).iter().enumerate() {
+                let w = panel::width(line, false, panel::TEXT, s);
+                panel::text(p, cell.left + (cell.width() - w) / 2, iy + icon + s.px(layout::NAME_GAP) + n as i32 * line_h, line, theme::text(), false, panel::TEXT, s);
+            }
             if hot && panel.keyboard {
                 panel::ring(p, cell, s);
             }
@@ -612,9 +623,9 @@ impl Shell {
                         panel::text_in(p, rect, rect.left + s.px(16), letter, theme::accent(), true, s);
                     }
                     state::Row::Entry(entry) => {
-                        let (bitmap, overlay) = self.grid_icon(entry, s.icon_source(side));
+                        let (picture, overlay) = self.grid_icon(entry, s.icon_source(side));
                         let (ix, iy) = (rect.left + s.px(16), rect.top + (rect.height() - icon) / 2);
-                        dock::paint::draw_icon(p, &bitmap, ix, iy, icon);
+                        picture.draw(p, ix, iy, icon);
                         if overlay {
                             icons::draw_shortcut_overlay(p, ix, iy, icon);
                         }
@@ -655,7 +666,7 @@ impl Shell {
         p.hline(l.footer.left + 1, l.footer.right - 1, l.footer.top, theme::border());
         let hot_bg = |p: &mut Painter<'_>, hot: Hot, rect: Rect| {
             if panel.hot == hot {
-                theme::rounded(p, rect, s.px(4), theme::menu_hot());
+                theme::rounded(p, rect, s.px(dock::paint::RADIUS), theme::menu_hot());
                 if panel.keyboard {
                     panel::ring(p, rect, s);
                 }
@@ -682,10 +693,12 @@ impl Shell {
             let name = panel::fit(&user.user.name, l.user.right - s.px(8) - x, false, panel::TEXT, s);
             panel::text_in(p, l.user, x, &name, theme::text(), false, s);
         }
-        for (hot, rect, icon) in [(Hot::Documents, l.documents, Builtin::Folder), (Hot::Power, l.power, Builtin::ShutDown)] {
+        // Documents and power: square buttons with OTW's own icons
+        // (#1815), power in the text's colour as a symbol.
+        for (hot, rect, art) in [(Hot::Documents, l.documents, Art::Documents), (Hot::Power, l.power, Art::Power)] {
             hot_bg(p, hot, rect);
-            let size = s.px(16);
-            dock::paint::draw_icon(p, &icons::builtin(icon), rect.left + (rect.width() - size) / 2, rect.top + (rect.height() - size) / 2, size);
+            let size = s.px(layout::BAND_ICON);
+            icon_art::draw(p, art, rect.left + (rect.width() - size) / 2, rect.top + (rect.height() - size) / 2, size, theme::text());
         }
         // Their tips, under the pointer's or keyboard's highlight.
         let tip = match panel.hot {

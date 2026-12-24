@@ -9,6 +9,7 @@ use crate::platform::prelude::*;
 use crate::shell::glyphs::Draw;
 
 use super::group::Mark;
+use crate::shell::icon_art::Picture;
 use crate::shell::icons::{self, Bitmap};
 use crate::shell::panel::{self, Scale};
 use crate::win32::gfx::{Rect, Rgb};
@@ -71,12 +72,12 @@ pub fn icon_rect(rect: Rect, s: Scale) -> Rect {
 }
 
 /// One program's button.
-pub fn button(p: &mut Painter<'_>, rect: Rect, icon: &Bitmap, mark: Mark, look: Look, s: Scale) {
+pub fn button(p: &mut Painter<'_>, rect: Rect, icon: &Picture, mark: Mark, look: Look, s: Scale) {
     if let Some(fill) = background(mark, look) {
         theme::rounded(p, rect, s.px(RADIUS), fill);
     }
     let at = icon_rect(rect, s);
-    draw_icon(p, icon, at.left, at.top, at.width());
+    icon.draw(p, at.left, at.top, at.width());
     if let Some((bar, colour)) = mark_rect(rect, mark, s) {
         theme::rounded(p, bar, bar.height() / 2, colour);
     }

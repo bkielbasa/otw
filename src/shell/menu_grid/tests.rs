@@ -170,3 +170,58 @@ fn the_pointer_hits_what_is_drawn() {
     assert_eq!(p.hit(x, y, 80), None);
     assert_eq!(p.hit(p.layout.rect.left - 1, p.layout.rect.top, 80), None);
 }
+
+#[test]
+fn the_menu_is_as_tall_as_its_pins_rows_and_a_list_has_the_whole_height() {
+    for s in SCALES {
+        // (A screen high enough for three rows at every scale.)
+        let bottom = 1080 - s.px(crate::win32::user::TASKBAR_HEIGHT) - s.px(12);
+        let base = Layout::new(960, bottom, 1920, s);
+        let tiles = |n: usize| (0..n).map(|i| entry(&format!("T{i}"))).collect::<Vec<_>>();
+        let mut heights = Vec::new();
+        for (pins, rows) in [(3, 1), (7, 2), (19, 3)] {
+            let p = Panel::new(base, tiles(pins), Vec::new());
+            assert_eq!(p.layout.rows, rows, "{s:?}: {pins} pins");
+            assert_eq!(p.layout.rect.bottom, bottom, "kept over the taskbar");
+            // The grid ends where its last row does: the band follows.
+            assert_eq!(p.layout.body.height(), rows as i32 * s.px(super::layout::TILE));
+            heights.push(p.layout.rect.height());
+        }
+        assert_eq!(heights[1] - heights[0], s.px(super::layout::TILE));
+        assert_eq!(heights[2] - heights[1], s.px(super::layout::TILE));
+        // Every program's list: the whole height; back to the tiles: fitted.
+        let mut p = Panel::new(base, tiles(3), Vec::new());
+        p.show_all(true);
+        assert_eq!((p.layout.rows, p.layout.rect.bottom), (super::layout::ROWS, bottom));
+        p.show_all(false);
+        assert_eq!(p.layout.rect.height(), heights[0]);
+        // Tiles 96 by 92 at 100 %, six across.
+        assert_eq!((p.layout.tile(0).width(), p.layout.tile(0).height()), (s.px(96), s.px(92)), "{s:?}");
+    }
+}
+
+#[test]
+fn tile_names_take_two_lines_at_most_and_the_rest_is_cut() {
+    let s = Scale::NORMAL;
+    let width = 88;
+    assert_eq!(super::layout::tile_name("Settings", width, s), ["Settings"]);
+    let two = super::layout::tile_name("Task Manager of the whole computer system", width, s);
+    assert_eq!(two.len(), 2);
+    assert!(two.iter().all(|l| crate::shell::panel::width(l, false, crate::shell::panel::TEXT, s) <= width), "{two:?}");
+    assert!(two[1].ends_with(crate::shell::glyphs::ELLIPSIS), "{two:?}");
+    assert_eq!(super::layout::tile_name("Mozilla Firefox Browser", width, s), ["Mozilla Firefox", "Browser"]);
+}
+
+#[test]
+fn the_bands_buttons_are_squares_power_at_the_right_and_the_user_at_the_left() {
+    for s in SCALES {
+        let l = Layout::new(512, 600, 1024, s);
+        for r in [l.documents, l.power] {
+            assert_eq!((r.width(), r.height()), (s.px(super::layout::BAND_BUTTON), s.px(super::layout::BAND_BUTTON)));
+            assert_eq!(r.top - l.footer.top, l.footer.bottom - r.bottom, "centred in the band");
+        }
+        assert!(l.user.left < l.documents.left && l.documents.right < l.power.left);
+        assert_eq!(l.rect.right - l.power.right, s.px(16), "{s:?}");
+        assert_eq!(l.user.left - l.rect.left, s.px(16));
+    }
+}

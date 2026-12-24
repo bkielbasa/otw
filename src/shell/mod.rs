@@ -43,6 +43,7 @@ pub mod fold;
 mod form;
 mod geometry;
 pub mod glyphs;
+pub mod icon_art;
 pub mod icons;
 mod keys;
 pub mod launch;

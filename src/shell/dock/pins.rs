@@ -15,6 +15,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use crate::shell::icon_art::Art;
 use crate::shell::icons::Builtin;
 use crate::win32::registry;
 
@@ -79,6 +80,26 @@ impl Pin {
     pub fn builtin_icon(&self) -> Option<Builtin> {
         BUILTINS.iter().find(|(k, ..)| *k == self.key).map(|(.., icon)| *icon)
     }
+
+    /// The icon of OTW's own set it shows at the sizes larger than a
+    /// list's (#1815): the shell's own, and the App Center.
+    pub fn art(&self) -> Option<Art> {
+        art_of(&self.key)
+    }
+}
+
+/// [`Pin::art`] of what is known by `key` (a pin's or a button's).
+pub fn art_of(key: &str) -> Option<Art> {
+    Some(match key {
+        EXPLORER => Art::Computer,
+        SETTINGS => Art::Settings,
+        TERMINAL => Art::Terminal,
+        TASK_MANAGER => Art::TaskManager,
+        RUN => Art::Run,
+        HELP => Art::Help,
+        key if key.eq_ignore_ascii_case(APP_CENTER) => Art::AppCenter,
+        _ => return None,
+    })
 }
 
 /// Which list.

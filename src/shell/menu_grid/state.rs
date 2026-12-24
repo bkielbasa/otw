@@ -94,7 +94,22 @@ pub struct Panel {
 
 impl Panel {
     pub fn new(layout: Layout, tiles: Vec<Entry>, all: Vec<Row>) -> Self {
-        Panel { layout, view: View::Pinned, query: String::new(), hot: Hot::Search, keyboard: false, tiles, all, results: Vec::new(), tile_scroll: 0, scroll: 0 }
+        let mut panel = Panel { layout, view: View::Pinned, query: String::new(), hot: Hot::Search, keyboard: false, tiles, all, results: Vec::new(), tile_scroll: 0, scroll: 0 };
+        panel.fit();
+        panel
+    }
+
+    /// Make the Menu as tall as what it shows (#1815): the pinned tiles'
+    /// rows (one to [`super::layout::ROWS`]), or a list's whole height
+    /// (it grows upwards, its bottom kept over the taskbar).
+    pub fn fit(&mut self) {
+        let rows = match self.view {
+            View::Pinned => super::layout::rows_for(self.tiles.len()),
+            _ => super::layout::ROWS,
+        };
+        self.layout = self.layout.with_rows(rows);
+        let total = self.tiles.len().div_ceil(COLUMNS);
+        self.tile_scroll = self.tile_scroll.min(total.saturating_sub(self.layout.rows));
     }
 
     /// How many rows the list in view has.
@@ -143,6 +158,7 @@ impl Panel {
     pub fn set_results(&mut self, results: Vec<Item>) {
         self.results = results;
         self.view = if self.query.trim().is_empty() { View::Pinned } else { View::Search };
+        self.fit();
         self.scroll = 0;
         self.hot = match self.view {
             View::Search => self.first_row().map_or(Hot::Search, Hot::Row),
@@ -155,6 +171,7 @@ impl Panel {
         self.view = if all { View::All } else { View::Pinned };
         self.scroll = 0;
         self.tile_scroll = 0;
+        self.fit();
     }
 
     /// The tab order: the search box, the body, the switch, the band.

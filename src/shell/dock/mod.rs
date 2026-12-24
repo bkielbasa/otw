@@ -34,6 +34,7 @@ pub mod pins;
 mod tests;
 
 use super::*;
+use crate::shell::icon_art::Picture;
 use group::{Group, Source};
 use paint::Look;
 pub use pins::Pin;
@@ -295,6 +296,16 @@ impl Shell {
         }
     }
 
+    /// What a button shows (#1815): OTW's own icon for the shell's own
+    /// and the App Center, else [`Self::dock_icon`] (a program without
+    /// one of its own: the set's window).
+    pub(super) fn dock_picture(&self, group: &Group, tasks: &[Task], size: i32) -> Picture {
+        match pins::art_of(&group.key) {
+            Some(art) => Picture::Art(art),
+            None => Picture::of_bitmap(self.dock_icon(group, tasks, size)),
+        }
+    }
+
     // ── Painting ─────────────────────────────────────────────────────────
 
     pub(super) fn paint_dock(&self, p: &mut Painter<'_>, tasks: &[Task]) {
@@ -321,7 +332,7 @@ impl Shell {
         paint::menu_button(p, layout.menu, menu, s);
         let size = s.icon_source(paint::ICON);
         for (index, (group, rect)) in groups.iter().zip(&layout.buttons).enumerate() {
-            let icon = self.dock_icon(group, tasks, size);
+            let icon = self.dock_picture(group, tasks, size);
             paint::button(p, *rect, &icon, group.mark(), look(Hit::Button(index)), s);
         }
         if let Some(rect) = layout.chevron {
