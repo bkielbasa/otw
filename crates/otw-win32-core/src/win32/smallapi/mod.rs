@@ -1,0 +1,189 @@
+//! Small documented functions programs import that OTW lacked (#1941):
+//! queries answered from what OTW already keeps, setters that keep a
+//! value, string and path helpers, A forms of W functions (and back),
+//! thin wrappers over functions OTW has. One file per DLL family; where
+//! the documentation leaves an answer open (sizes, truncation, return
+//! values), it is the one Windows gave `api1941.c` (run 51597977108,
+//! Windows Server 2025, x86 and x64; testdata/api1941-windows.txt).
+//!
+//! Asked by name from any DLL, as `modern` is (most of these live in two
+//! DLLs: SHLWAPI's string functions in KernelBase too, KERNEL32's in the
+//! API sets), after everything else in the chain: only names nothing
+//! else serves are here.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::{
+    kernel::pe::ImportName,
+    win32::{unicode, ApiContext, ApiOutcome, GuestMemory},
+};
+
+mod advapi32;
+mod kernel32;
+mod kernel32_state;
+mod shell32;
+mod shlwapi_misc;
+mod shlwapi_path;
+mod shlwapi_str;
+mod user32;
+mod userenv;
+
+pub use kernel32_state::{set_dll_directory, set_thread_error_mode};
+
+/// The stack arguments of a function here (`None`: not one of them).
+pub fn arg_count(name: &str) -> Option<usize> {
+    kernel32::arg_count(name)
+        .or_else(|| kernel32_state::arg_count(name))
+        .or_else(|| shlwapi_str::arg_count(name))
+        .or_else(|| shlwapi_path::arg_count(name))
+        .or_else(|| shlwapi_misc::arg_count(name))
+        .or_else(|| user32::arg_count(name))
+        .or_else(|| shell32::arg_count(name))
+        .or_else(|| advapi32::arg_count(name))
+        .or_else(|| userenv::arg_count(name))
+}
+
+/// SHLWAPI's exports by ordinal only, or imported so, that are here.
+pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
+    if !dll.eq_ignore_ascii_case("shlwapi.dll") {
+        return None;
+    }
+    shlwapi_misc::ordinal_name(ordinal)
+}
+
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    let value = kernel32::call(ctx, memory, name, args)
+        .or_else(|| kernel32_state::call(ctx, memory, name, args))
+        .or_else(|| shlwapi_str::call(ctx, memory, name, args))
+        .or_else(|| shlwapi_path::call(ctx, memory, name, args))
+        .or_else(|| shlwapi_misc::call(ctx, memory, name, args))
+        .or_else(|| user32::call(ctx, memory, name, args))
+        .or_else(|| shell32::call(ctx, memory, name, args))
+        .or_else(|| advapi32::call(ctx, memory, name, args))
+        .or_else(|| userenv::call(ctx, memory, name, args))?;
+    // (The C-calling-convention ones: the caller takes the arguments off.)
+    let taken = if shlwapi_str::is_cdecl(name) { 0 } else { count };
+    Some(ApiOutcome::new(value, taken))
+}
+
+// ── Shared helpers ──────────────────────────────────────────────────────
+
+/// OTW's own call of `dll!name` (paths in UTF-8 for an A function).
+fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
+    let import = ImportName::ByName(name.into());
+    crate::win32::dispatch_with_memory(ctx, memory, dll, &import, args, 0).or_else(|| native(ctx, memory, dll, &import, args)).map_or(0, |o| o.value)
+}
+
+/// A function of the NT layer's (`nt`: GetUserDefaultLocaleName,
+/// GetDpiForSystem, ...), which the two dispatchers above do not reach:
+/// called as the process's program calls it.
+fn native(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, import: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
+    if memory.ptr_size() == 8 {
+        let wide = crate::kernel::syscall::Args::new(args.iter().map(|&a| u64::from(a)).collect(), true);
+        crate::win32::x64::call(ctx, memory, dll, import, &wide, 0)
+    } else {
+        let ImportName::ByName(name) = import else { return None };
+        crate::win32::x86::call(ctx, memory, dll, name, args)
+    }
+}
+
+/// `dll!name` called with the program's own arguments (an A function's
+/// text in the code page, as the program's call had it).
+fn forward(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
+    let import = ImportName::ByName(name.into());
+    crate::win32::dispatch_forwarded(ctx, memory, dll, &import, args, 0).or_else(|| native(ctx, memory, dll, &import, args)).map_or(0, |o| o.value)
+}
+
+fn set_error(ctx: &ApiContext, code: u32) {
+    ctx.shared.borrow_mut().last_error = code;
+}
+
+/// A program's text at `va`: UTF-16 for a W function, else the code
+/// page's bytes, a unit each (OTW's code page has one byte a character).
+fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+    if wide {
+        return unicode::read_wstr(memory, va);
+    }
+    crate::win32::read_cstr(memory, va).iter().map(|&b| unicode::cp_unit(unicode::ACP, b)).collect()
+}
+
+/// `units` written at `va` as a W (or A) function writes text, with its
+/// terminator when `nul`.
+fn write_text(memory: &mut dyn GuestMemory, va: u32, units: &[u16], wide: bool, nul: bool) {
+    if wide {
+        unicode::write_wide(memory, va, units, nul);
+    } else {
+        let mut bytes = unicode::wide_to_cp(unicode::ACP, units);
+        if nul {
+            bytes.push(0);
+        }
+        let _ = memory.write_bytes(va, &bytes);
+    }
+}
+
+/// A character's size in a W (or A) function's text.
+fn unit(wide: bool) -> u32 {
+    if wide {
+        2
+    } else {
+        1
+    }
+}
+
+/// Whether `name` is a W function (its last letter).
+fn is_wide(name: &str) -> bool {
+    name.ends_with('W')
+}
+
+/// Scratch memory of OTW's for a call it makes: `bytes` long, zeroed.
+fn scratch(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: usize) -> u32 {
+    let va = ctx.shared.borrow_mut().heap.alloc(bytes.max(8) as u32).unwrap_or(0);
+    let _ = memory.fill_bytes(va, 0, bytes.max(8));
+    va
+}
+
+/// `units` and their terminator in scratch memory (NULL stays NULL: the
+/// caller passes 0 for an absent string).
+fn scratch_wide(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: &[u16], room: usize) -> u32 {
+    let va = scratch(ctx, memory, (units.len().max(room) + 1) * 2);
+    unicode::write_wide(memory, va, units, true);
+    va
+}
+
+fn release(ctx: &ApiContext, va: u32) {
+    if va != 0 {
+        ctx.shared.borrow_mut().heap.free(va);
+    }
+}
+
+/// An A function's string argument as UTF-16 in scratch memory, for the W
+/// function it becomes: NULL and an atom (below 0x10000) passed as they
+/// are. The scratch has room for `room` characters.
+fn wide_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, room: usize) -> u32 {
+    if va < 0x10000 {
+        return va;
+    }
+    let units = read_text(memory, va, false);
+    scratch_wide(ctx, memory, &units, room)
+}
+
+/// [`release`] for what [`wide_arg`] made.
+fn release_arg(ctx: &ApiContext, original: u32, made: u32) {
+    if made != original {
+        release(ctx, made);
+    }
+}
+
+#[cfg(test)]
+mod testing;
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;

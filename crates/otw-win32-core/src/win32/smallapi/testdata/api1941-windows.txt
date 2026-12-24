@@ -1,0 +1,289 @@
+pointer=32
+wvnsprintfW cch=0 "%s-%d" hello,42 -> ret=-1 err=57005 out="##############"
+wvnsprintfA cch=0 "%s-%d" hello,42 -> ret=-1 err=57005 out="##############"
+wvnsprintfW cch=1 "%s-%d" hello,42 -> ret=-1 err=57005 out="\u0000#############"
+wvnsprintfA cch=1 "%s-%d" hello,42 -> ret=-1 err=57005 out="\u0000#############"
+wvnsprintfW cch=2 "%s-%d" hello,42 -> ret=-1 err=57005 out="h\u0000############"
+wvnsprintfA cch=2 "%s-%d" hello,42 -> ret=-1 err=57005 out="h\u0000############"
+wvnsprintfW cch=5 "%s-%d" hello,42 -> ret=-1 err=57005 out="hell\u0000#########"
+wvnsprintfA cch=5 "%s-%d" hello,42 -> ret=-1 err=57005 out="hell\u0000#########"
+wvnsprintfW cch=6 "%s-%d" hello,42 -> ret=-1 err=57005 out="hello\u0000########"
+wvnsprintfA cch=6 "%s-%d" hello,42 -> ret=-1 err=57005 out="hello\u0000########"
+wvnsprintfW cch=12 "%s-%d" hello,42 -> ret=8 err=57005 out="hello-42\u0000#####"
+wvnsprintfA cch=12 "%s-%d" hello,42 -> ret=8 err=57005 out="hello-42\u0000#####"
+wvnsprintfW cch=13 "%s-%d" hello,42 -> ret=8 err=57005 out="hello-42\u0000#####"
+wvnsprintfA cch=13 "%s-%d" hello,42 -> ret=8 err=57005 out="hello-42\u0000#####"
+wvnsprintfW cch=50 "%s-%d" hello,42 -> ret=8 err=57005 out="hello-42\u0000#####"
+wvnsprintfA cch=50 "%s-%d" hello,42 -> ret=8 err=57005 out="hello-42\u0000#####"
+wnsprintfW cch=6 "%s-%d" hello,42 -> ret=-1 err=57005 out="hello\u0000##"
+wnsprintfA cch=50 "%s-%d" hello,42 -> ret=8 err=57005 out="hello-42\u0000#"
+SHAnsiToUnicode cch=0 hello -> ret=0 err=57005 out="########"
+SHUnicodeToAnsi cch=0 hello -> ret=0 err=57005 out="########"
+SHAnsiToAnsi cch=0 hello -> ret=0 err=57005 out="########"
+SHUnicodeToUnicode cch=0 hello -> ret=0 err=57005 out="########"
+SHAnsiToUnicode cch=1 hello -> ret=1 err=122 out="\u0000#######"
+SHUnicodeToAnsi cch=1 hello -> ret=1 err=122 out="\u0000#######"
+SHAnsiToAnsi cch=1 hello -> ret=0 err=57005 out="\u0000#######"
+SHUnicodeToUnicode cch=1 hello -> ret=0 err=57005 out="\u0000#######"
+SHAnsiToUnicode cch=3 hello -> ret=3 err=122 out="he\u0000#####"
+SHUnicodeToAnsi cch=3 hello -> ret=3 err=122 out="he\u0000#####"
+SHAnsiToAnsi cch=3 hello -> ret=0 err=57005 out="he\u0000#####"
+SHUnicodeToUnicode cch=3 hello -> ret=0 err=57005 out="he\u0000#####"
+SHAnsiToUnicode cch=5 hello -> ret=5 err=122 out="hell\u0000###"
+SHUnicodeToAnsi cch=5 hello -> ret=5 err=122 out="hell\u0000###"
+SHAnsiToAnsi cch=5 hello -> ret=0 err=57005 out="hell\u0000###"
+SHUnicodeToUnicode cch=5 hello -> ret=0 err=57005 out="hell\u0000###"
+SHAnsiToUnicode cch=6 hello -> ret=6 err=57005 out="hello\u0000##"
+SHUnicodeToAnsi cch=6 hello -> ret=6 err=57005 out="hello\u0000##"
+SHAnsiToAnsi cch=6 hello -> ret=6 err=57005 out="hello\u0000##"
+SHUnicodeToUnicode cch=6 hello -> ret=6 err=57005 out="hello\u0000##"
+SHAnsiToUnicode cch=50 hello -> ret=6 err=57005 out="hello\u0000##"
+SHUnicodeToAnsi cch=50 hello -> ret=6 err=57005 out="hello\u0000##"
+SHAnsiToAnsi cch=50 hello -> ret=6 err=57005 out="hello\u0000##"
+SHUnicodeToUnicode cch=50 hello -> ret=6 err=57005 out="hello\u0000##"
+cmp "a" "b" -> StrCmpCW=-1 StrCmpICW=-1 StrCmpNCW2=-1 StrCmpNICW2=-1 StrCmpCA=-1 StrCmpICA=-1 ChrCmpIW=-1 ChrCmpIA=-1 StrIsIntlEqualW1=0 StrIsIntlEqualW0=0
+cmp "b" "a" -> StrCmpCW=1 StrCmpICW=1 StrCmpNCW2=1 StrCmpNICW2=1 StrCmpCA=1 StrCmpICA=1 ChrCmpIW=1 ChrCmpIA=1 StrIsIntlEqualW1=0 StrIsIntlEqualW0=0
+cmp "A" "a" -> StrCmpCW=-32 StrCmpICW=0 StrCmpNCW2=-32 StrCmpNICW2=0 StrCmpCA=-32 StrCmpICA=0 ChrCmpIW=0 ChrCmpIA=0 StrIsIntlEqualW1=0 StrIsIntlEqualW0=1
+cmp "abc" "abd" -> StrCmpCW=-1 StrCmpICW=-1 StrCmpNCW2=0 StrCmpNICW2=0 StrCmpCA=-1 StrCmpICA=-1 ChrCmpIW=0 ChrCmpIA=0 StrIsIntlEqualW1=1 StrIsIntlEqualW0=1
+cmp "abc" "ab" -> StrCmpCW=99 StrCmpICW=99 StrCmpNCW2=0 StrCmpNICW2=0 StrCmpCA=99 StrCmpICA=99 ChrCmpIW=0 ChrCmpIA=0 StrIsIntlEqualW1=1 StrIsIntlEqualW0=1
+cmp "_" "a" -> StrCmpCW=-2 StrCmpICW=-2 StrCmpNCW2=-2 StrCmpNICW2=-2 StrCmpCA=-2 StrCmpICA=-2 ChrCmpIW=-1 ChrCmpIA=-1 StrIsIntlEqualW1=0 StrIsIntlEqualW0=0
+cmp "Z" "a" -> StrCmpCW=-7 StrCmpICW=25 StrCmpNCW2=-7 StrCmpNICW2=25 StrCmpCA=-7 StrCmpICA=25 ChrCmpIW=1 ChrCmpIA=1 StrIsIntlEqualW1=0 StrIsIntlEqualW0=0
+cmp "" "x" -> StrCmpCW=-120 StrCmpICW=-120 StrCmpNCW2=-120 StrCmpNICW2=-120 StrCmpCA=-120 StrCmpICA=-120 ChrCmpIW=-1 ChrCmpIA=-1 StrIsIntlEqualW1=0 StrIsIntlEqualW0=0
+cmp "\u00E9" "\u00C9" -> StrCmpCW=32 StrCmpICW=32 StrCmpNCW2=32 StrCmpNICW2=32 StrCmpCA=32 StrCmpICA=32 ChrCmpIW=0 ChrCmpIA=0 StrIsIntlEqualW1=0 StrIsIntlEqualW0=1
+IsCharSpaceW 0020 -> 1
+IsCharSpaceW 0009 -> 1
+IsCharSpaceW 000A -> 1
+IsCharSpaceW 000D -> 1
+IsCharSpaceW 000B -> 1
+IsCharSpaceW 000C -> 1
+IsCharSpaceW 00A0 -> 1
+IsCharSpaceW 3000 -> 1
+IsCharSpaceW 2028 -> 0
+IsCharSpaceW 200B -> 1
+IsCharSpaceW 0061 -> 0
+IsCharSpaceW 0085 -> 0
+IsCharSpaceA 09 -> 1
+IsCharSpaceA 0A -> 1
+IsCharSpaceA 0B -> 1
+IsCharSpaceA 0C -> 1
+IsCharSpaceA 0D -> 1
+IsCharSpaceA 20 -> 1
+IsCharSpaceA A0 -> 1
+StrNCatW ab+cdef cch=0 -> ret=0 err=57005 out="ab\u0000#####"
+StrCatBuffW ab+cdef cch=0 -> ret=0 err=57005 out="ab\u0000#####"
+StrCpyNW abcd cch=0 -> ret=0 err=57005 out="######"
+StrNCatA ab+cdef cch=0 -> ret=0 err=57005 out="ab\u0000#####"
+StrCatBuffA ab+cdef cch=0 -> ret=0 err=57005 out="ab\u0000#####"
+StrNCatW ab+cdef cch=1 -> ret=0 err=57005 out="ab\u0000#####"
+StrCatBuffW ab+cdef cch=1 -> ret=0 err=57005 out="ab\u0000#####"
+StrCpyNW abcd cch=1 -> ret=0 err=57005 out="\u0000#####"
+StrNCatA ab+cdef cch=1 -> ret=0 err=57005 out="ab\u0000#####"
+StrCatBuffA ab+cdef cch=1 -> ret=0 err=57005 out="ab\u0000#####"
+StrNCatW ab+cdef cch=2 -> ret=0 err=57005 out="abc\u0000####"
+StrCatBuffW ab+cdef cch=2 -> ret=0 err=57005 out="ab\u0000#####"
+StrCpyNW abcd cch=2 -> ret=0 err=57005 out="a\u0000####"
+StrNCatA ab+cdef cch=2 -> ret=0 err=57005 out="abc\u0000####"
+StrCatBuffA ab+cdef cch=2 -> ret=0 err=57005 out="ab\u0000#####"
+StrNCatW ab+cdef cch=3 -> ret=0 err=57005 out="abcd\u0000###"
+StrCatBuffW ab+cdef cch=3 -> ret=0 err=57005 out="ab\u0000#####"
+StrCpyNW abcd cch=3 -> ret=0 err=57005 out="ab\u0000###"
+StrNCatA ab+cdef cch=3 -> ret=0 err=57005 out="abcd\u0000###"
+StrCatBuffA ab+cdef cch=3 -> ret=0 err=57005 out="ab\u0000#####"
+StrNCatW ab+cdef cch=4 -> ret=0 err=57005 out="abcde\u0000##"
+StrCatBuffW ab+cdef cch=4 -> ret=0 err=57005 out="abc\u0000####"
+StrCpyNW abcd cch=4 -> ret=0 err=57005 out="abc\u0000##"
+StrNCatA ab+cdef cch=4 -> ret=0 err=57005 out="abcde\u0000##"
+StrCatBuffA ab+cdef cch=4 -> ret=0 err=57005 out="abc\u0000####"
+StrNCatW ab+cdef cch=8 -> ret=0 err=57005 out="abcdef\u0000#"
+StrCatBuffW ab+cdef cch=8 -> ret=0 err=57005 out="abcdef\u0000#"
+StrCpyNW abcd cch=8 -> ret=0 err=57005 out="abcd\u0000#"
+StrNCatA ab+cdef cch=8 -> ret=0 err=57005 out="abcdef\u0000#"
+StrCatBuffA ab+cdef cch=8 -> ret=0 err=57005 out="abcdef\u0000#"
+StrTrimW "  ab  " set=" x" -> ret=1 err=57005 out="ab\u0000b\u0000 \u0000"
+StrTrimW "ab" set=" x" -> ret=0 err=57005 out="ab\u0000"
+StrTrimW "" set=" x" -> ret=0 err=57005 out="\u0000"
+StrTrimW "   " set=" x" -> ret=1 err=57005 out="\u0000  \u0000"
+StrTrimW "xaxbx" set=" x" -> ret=1 err=57005 out="axb\u0000\u0000\u0000"
+StrSpnW abcde ab -> 2; StrSpnW xab ab -> 0; StrCSpnW abcde dc -> 2; StrCSpnW abc xy -> 3; StrCSpnIW abCde c -> 2; StrSpnA abcde ba -> 2; StrCSpnIA abCde c -> 2
+path "C:\\a\\b.txt" -> SkipRoot=3 NextComponent=3 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=0 IsRoot=0 DriveNumber=2
+path "C:\\" -> SkipRoot=3 NextComponent=3 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=0 IsRoot=1 DriveNumber=2
+path "C:" -> SkipRoot=-1 NextComponent=2 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=0 IsRoot=0 DriveNumber=2
+path "C:a" -> SkipRoot=-1 NextComponent=3 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=0 IsRoot=0 DriveNumber=2
+path "\\\\srv\\share\\dir\\f" -> SkipRoot=12 NextComponent=2 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=1 IsRoot=0 DriveNumber=-1
+path "\\\\srv\\share" -> SkipRoot=11 NextComponent=2 IsUNCServer=0 IsUNCServerShare=1 IsFileSpec=0 IsRelative=0 IsUNC=1 IsRoot=1 DriveNumber=-1
+path "\\\\srv" -> SkipRoot=5 NextComponent=2 IsUNCServer=1 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=1 IsRoot=1 DriveNumber=-1
+path "\\\\srv\\" -> SkipRoot=6 NextComponent=2 IsUNCServer=0 IsUNCServerShare=1 IsFileSpec=0 IsRelative=0 IsUNC=1 IsRoot=0 DriveNumber=-1
+path "\\a\\b" -> SkipRoot=1 NextComponent=1 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=0 IsRoot=0 DriveNumber=-1
+path "\\" -> SkipRoot=1 NextComponent=1 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=0 IsRoot=1 DriveNumber=-1
+path "a\\b" -> SkipRoot=-1 NextComponent=2 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=1 IsUNC=0 IsRoot=0 DriveNumber=-1
+path "file.txt" -> SkipRoot=-1 NextComponent=8 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=1 IsRelative=1 IsUNC=0 IsRoot=0 DriveNumber=-1
+path "" -> SkipRoot=-1 NextComponent=-1 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=1 IsRelative=1 IsUNC=0 IsRoot=0 DriveNumber=-1
+path "\\\\?\\C:\\a" -> SkipRoot=7 NextComponent=2 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=0 IsRoot=0 DriveNumber=2
+path "C:/a/b" -> SkipRoot=-1 NextComponent=6 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=0 IsRoot=0 DriveNumber=2
+path "a:b" -> SkipRoot=-1 NextComponent=3 IsUNCServer=0 IsUNCServerShare=0 IsFileSpec=0 IsRelative=0 IsUNC=0 IsRoot=0 DriveNumber=0
+args "\u0022a b\u0022 c d" -> GetArgs=6 RemoveArgs -> ret=0 err=57005 out="\u0022a b\u0022\u0000c d\u0000"
+args "a b" -> GetArgs=2 RemoveArgs -> ret=0 err=57005 out="a\u0000b\u0000"
+args "a" -> GetArgs=1 RemoveArgs -> ret=0 err=57005 out="a\u0000"
+args "a  b " -> GetArgs=3 RemoveArgs -> ret=0 err=57005 out="a\u0000\u0000b \u0000"
+args "\u0022a b\u0022" -> GetArgs=5 RemoveArgs -> ret=0 err=57005 out="\u0022a b\u0022\u0000"
+args " a b" -> GetArgs=1 RemoveArgs -> ret=0 err=57005 out="\u0000a b\u0000"
+args "\u0022a\u0022b c" -> GetArgs=5 RemoveArgs -> ret=0 err=57005 out="\u0022a\u0022b\u0000c\u0000"
+RemoveBlanks "  a b  " -> ret=0 err=57005 out="a b\u0000 \u0000 \u0000"
+RemoveBlanks "ab" -> ret=0 err=57005 out="ab\u0000"
+RemoveBlanks "   " -> ret=0 err=57005 out="\u0000  \u0000"
+RemoveBlanks "\u0009 a \u0009" -> ret=0 err=57005 out="\u0009 a \u0009\u0000"
+prefix "C:\\win\\desktop\\temp.txt" "c:\\win\\tray\\sample.txt" IsPrefix=0 IsSameRoot=1 CommonPrefix -> ret=6 err=57005 out="C:\\win\u0000###################"
+prefix "C:\\a" "C:\\b" IsPrefix=0 IsSameRoot=1 CommonPrefix -> ret=3 err=57005 out="C:\\\u0000######################"
+prefix "C:\\a\\b" "C:\\a" IsPrefix=0 IsSameRoot=1 CommonPrefix -> ret=4 err=57005 out="C:\\a\u0000#####################"
+prefix "C:\\a" "C:\\ab" IsPrefix=0 IsSameRoot=1 CommonPrefix -> ret=3 err=57005 out="C:\\\u0000######################"
+prefix "C:\\a\\" "C:\\a\\b" IsPrefix=0 IsSameRoot=1 CommonPrefix -> ret=4 err=57005 out="C:\\a\u0000#####################"
+prefix "\\\\s\\h\\a" "\\\\s\\h\\b" IsPrefix=0 IsSameRoot=1 CommonPrefix -> ret=5 err=57005 out="\\\\s\\h\u0000####################"
+prefix "\\\\s\\h\\a" "\\\\s\\x\\a" IsPrefix=0 IsSameRoot=0 CommonPrefix -> ret=3 err=57005 out="\\\\s\u0000######################"
+prefix "a\\b" "a\\c" IsPrefix=0 IsSameRoot=0 CommonPrefix -> ret=1 err=57005 out="a\u0000########################"
+prefix "C:\\a" "D:\\a" IsPrefix=0 IsSameRoot=0 CommonPrefix -> ret=0 err=57005 out="\u0000#########################"
+prefix "C:\\" "C:\\" IsPrefix=1 IsSameRoot=1 CommonPrefix -> ret=3 err=57005 out="C:\\\u0000######################"
+prefix "" "" IsPrefix=1 IsSameRoot=0 CommonPrefix -> ret=0 err=57005 out="\u0000#########################"
+prefix "C:" "C:\\x" IsPrefix=0 IsSameRoot=0 CommonPrefix -> ret=3 err=57005 out="C:\u0000#######################"
+PathBuildRootW -1 -> ret=1 err=57005 out="\u0000####"
+PathBuildRootW 26 -> ret=1 err=57005 out="\u0000####"
+PathBuildRootW 2 -> ret=1 err=57005 out="C:\\\u0000#"
+PathRenameExtensionW "C:\\a\\b.txt" ".doc" -> ret=1 err=57005 out="C:\\a\\b.doc\u0000#####"
+PathAddExtensionW "C:\\a\\b.txt" ".doc" -> ret=0 err=57005 out="C:\\a\\b.txt\u0000#####"
+PathRenameExtensionW "C:\\a\\b" ".doc" -> ret=1 err=57005 out="C:\\a\\b.doc\u0000#####"
+PathAddExtensionW "C:\\a\\b" ".doc" -> ret=1 err=57005 out="C:\\a\\b.doc\u0000#####"
+PathRenameExtensionW "C:\\a.b\\c" ".x" -> ret=1 err=57005 out="C:\\a.b\\c.x\u0000#####"
+PathAddExtensionW "C:\\a.b\\c" ".x" -> ret=1 err=57005 out="C:\\a.b\\c.x\u0000#####"
+PathRenameExtensionW "b.txt" "doc" -> ret=1 err=57005 out="bdoc\u0000\u0000##########"
+PathAddExtensionW "b.txt" "doc" -> ret=0 err=57005 out="b.txt\u0000##########"
+PathRenameExtensionW "b.tar.gz" ".z" -> ret=1 err=57005 out="b.tar.z\u0000\u0000#######"
+PathAddExtensionW "b.tar.gz" ".z" -> ret=0 err=57005 out="b.tar.gz\u0000#######"
+PathAddExtensionW C:\\a\\b NULL -> ret=1 err=57005 out="C:\\a\\b.exe\u0000#"
+PathIsDirectoryW windir -> 16 err=57005
+PathIsDirectoryW nowhere -> 0 err=57005
+PathIsDirectoryW file -> 0 err=57005
+PathIsDirectoryEmptyW empty -> 1 err=57005
+PathIsDirectoryEmptyW nowhere -> 0 err=57005
+PathIsDirectoryEmptyW windir -> 0 err=57005
+DoEnvironmentSubstW cch=5 lo=5 hi=0 -> ret=0 err=57005 out="<%X1941%>\u0000##"
+DoEnvironmentSubstA cch=5 lo=5 hi=0 -> ret=0 err=57005 out="<%X1941%>\u0000##"
+DoEnvironmentSubstW cch=12 lo=6 hi=1 -> ret=0 err=57005 out="<abc>\u00001%>\u0000##"
+DoEnvironmentSubstA cch=12 lo=6 hi=1 -> ret=0 err=57005 out="<abc>\u00001%>\u0000##"
+DoEnvironmentSubstW cch=300 lo=6 hi=1 -> ret=0 err=57005 out="<abc>\u00001%>\u0000##"
+DoEnvironmentSubstA cch=300 lo=6 hi=1 -> ret=0 err=57005 out="<abc>\u00001%>\u0000##"
+DoEnvironmentSubstW unknown lo=17 hi=1 -> ret=0 err=57005 out="<%NO_SUCH_1941%>\u0000#"
+GetProfilesDirectoryW NULL,0 -> ret=0 err=122 size=9
+GetProfilesDirectoryW 3 size=9 -> ret=0 err=122 out="C:\u0000#"
+GetProfilesDirectoryW 300 size=9 -> ret=1 err=57005 out="C:\\Users\u0000#################"
+GetAllUsersProfileDirectoryW NULL,0 -> ret=0 err=122 size=15
+GetAllUsersProfileDirectoryW 3 size=15 -> ret=0 err=122 out="C:\u0000#"
+GetAllUsersProfileDirectoryW 300 size=15 -> ret=1 err=57005 out="C:\\ProgramData\u0000###########"
+GetDefaultUserProfileDirectoryW NULL,0 -> ret=0 err=122 size=17
+GetDefaultUserProfileDirectoryW 3 size=17 -> ret=0 err=122 out="C:\u0000#"
+GetDefaultUserProfileDirectoryW 300 size=17 -> ret=1 err=57005 out="C:\\Users\\Default\u0000#########"
+GetProfileType -> ret=1 err=0 type=0
+proc AppPolicyGetProcessTerminationMethod present
+AppPolicyGetProcessTerminationMethod token=-6 -> ret=0 err=57005 value=0
+AppPolicyGetProcessTerminationMethod token=process -> ret=-805306332 err=57005 value=0
+proc AppPolicyGetThreadInitializationType present
+AppPolicyGetThreadInitializationType token=-6 -> ret=0 err=57005 value=0
+AppPolicyGetThreadInitializationType token=process -> ret=-805306332 err=57005 value=0
+proc AppPolicyGetWindowingModel present
+AppPolicyGetWindowingModel token=-6 -> ret=0 err=57005 value=2
+AppPolicyGetWindowingModel token=process -> ret=-805306332 err=57005 value=0
+proc AppPolicyGetShowDeveloperDiagnostic present
+AppPolicyGetShowDeveloperDiagnostic token=-6 -> ret=0 err=57005 value=1
+AppPolicyGetShowDeveloperDiagnostic token=process -> ret=-805306332 err=57005 value=0
+proc AppPolicyGetCreateFileAccess present
+AppPolicyGetCreateFileAccess token=-6 -> ret=0 err=57005 value=0
+AppPolicyGetCreateFileAccess token=process -> ret=-805306332 err=57005 value=0
+proc AppPolicyGetMediaFoundationCodecLoading present
+AppPolicyGetMediaFoundationCodecLoading token=-6 -> ret=0 err=57005 value=0
+AppPolicyGetMediaFoundationCodecLoading token=process -> ret=-805306332 err=57005 value=0
+proc AppPolicyGetClrCompat present
+AppPolicyGetClrCompat token=-6 -> ret=0 err=57005 value=1
+AppPolicyGetClrCompat token=process -> ret=-805306332 err=57005 value=0
+proc AppPolicyGetLifecycleManagement present
+AppPolicyGetLifecycleManagement token=-6 -> ret=0 err=57005 value=0
+AppPolicyGetLifecycleManagement token=process -> ret=-805306332 err=57005 value=0
+proc GetPackageFamilyName present
+GetPackageFamilyName -> ret=15700 err=57005 len=0
+proc GetPackageFullName present
+GetPackageFullName -> ret=15700 err=57005 len=0
+proc GetApplicationUserModelId present
+GetApplicationUserModelId -> ret=15703 err=57005 len=0
+proc SetSearchPathMode present
+SetSearchPathMode 0 -> ret=0 err=87
+SetSearchPathMode 1 -> ret=1 err=57005
+SetSearchPathMode 10000 -> ret=1 err=57005
+SetSearchPathMode 10001 -> ret=0 err=87
+SetSearchPathMode 8000 -> ret=0 err=87
+SetSearchPathMode 10 -> ret=0 err=87
+SetSearchPathMode 8001 -> ret=1 err=57005
+SetSearchPathMode 1 -> ret=0 err=5
+SetSearchPathMode 10000 -> ret=0 err=5
+SetSearchPathMode 18000 -> ret=0 err=87
+proc GetThreadErrorMode present
+GetThreadErrorMode first -> 0
+SetThreadErrorMode 3 old=0; GetThreadErrorMode -> 3; GetErrorMode -> 32771
+SetThreadErrorMode 4 -> 0 err=57005
+GetProcessPriorityBoost -> ret=1 err=57005 disabled=0
+after SetProcessPriorityBoost TRUE -> disabled=1
+GetThreadPriorityBoost -> ret=1 err=57005 disabled=1
+after SetThreadPriorityBoost FALSE -> disabled=0
+after SetProcessPriorityBoost FALSE -> disabled=0
+SetProcessPriorityBoost 5 -> ret=1 err=57005 disabled=1
+ConvertDefaultLocale 0 -> 409
+ConvertDefaultLocale 400 -> 409
+ConvertDefaultLocale 800 -> 409
+ConvertDefaultLocale 9 -> 409
+ConvertDefaultLocale 409 -> 409
+ConvertDefaultLocale C -> 40C
+ConvertDefaultLocale 7F -> 7F
+ConvertDefaultLocale 10409 -> 10409
+ConvertDefaultLocale 4 -> 804
+ConvertDefaultLocale 1234 -> 1234
+GetDllDirectoryW unset 0 -> ret=1 err=0 out="######"
+GetDllDirectoryW unset 3 -> ret=0 err=0 out="\u0000#####"
+GetDllDirectoryW unset 300 -> ret=0 err=0 out="\u0000#####"
+GetDllDirectoryW C:\\abc 0 -> ret=7 err=0 out="########"
+GetDllDirectoryA C:\\abc 0 -> ret=7 err=57005 out="########"
+GetDllDirectoryW C:\\abc 3 -> ret=7 err=0 out="\u0000#######"
+GetDllDirectoryA C:\\abc 3 -> ret=7 err=57005 out="\u0000:\u0000#####"
+GetDllDirectoryW C:\\abc 300 -> ret=6 err=0 out="C:\\abc\u0000#"
+GetDllDirectoryA C:\\abc 300 -> ret=5 err=57005 out="C:\\abc\u0000#"
+GetDllDirectoryW empty 300 -> ret=0 err=0 out="\u0000###"
+GetPhysicallyInstalledSystemMemory -> ret=1 err=0 kb>=total/1024: 1
+GetPhysicallyInstalledSystemMemory NULL -> ret=0 err=87
+IsProcessCritical -> ret=1 err=57005 crit=0
+proc GetFirmwareType present
+GetFirmwareType -> ret=1 err=57005 type=2
+GetMaximumProcessorGroupCount -> 1
+GetNumaProximityNode 0 -> ret=1 err=57005 node=0
+GetNumaProximityNode 5 -> ret=0 err=1168 node=77
+GetNumaNodeNumberFromHandle process -> ret=0 err=6 node=77
+GetNumaAvailableMemoryNode 0 -> ret=1 err=57005 nonzero=1
+GetNumaAvailableMemoryNode 5 -> ret=0 err=87 value=77
+GetNumaNodeProcessorMaskEx 0 -> ret=1 err=57005 group=0 reserved=0,0,0
+GetNumaNodeProcessorMaskEx 5 -> ret=0 err=87 mask=2004318071
+proc TlsGetValue2 present
+WTSGetActiveConsoleSessionId -> nonzero=1
+GetClassWord GCW_ATOM same=1 err=57005
+GetClassWord 0 -> 0 err=57005
+GetClassWord -4 -> 0 err=57005
+RealGetWindowClassW static 300 -> ret=6 err=57005 out="Static\u0000#"
+RealGetWindowClassW static 3 -> ret=2 err=57005 out="St\u0000#"
+GetWindowModuleFileNameW 3 -> ret=3 err=122 out="D:\u0000#"
+SHCreateMemStream abcdef -> 1; NULL,0 -> 1
+IStream_Size -> hr=0 size=6
+position at start -> 0
+IStream_Read 4 -> hr=0"abcd##"
+IStream_Read 4 more -> hr=80004005"ef####" pos=6
+IStream_Reset -> hr=0 pos=0
+IStream_Write 3 -> hr=0 size=3
+GetSidLengthRequired 0 -> 8; 2 -> 16; 15 -> 68
+InitializeSid 2 -> ret=1 err=57005 bytes=01020000000000057777777777777777
+InitializeSid 16 -> ret=0 err=87
+LookupPrivilegeNameW debug 64 -> ret=1 err=0 cch=16 "SeDebugPrivilege"
+LookupPrivilegeNameW debug 3 -> ret=0 err=122 cch=17
+LookupPrivilegeNameW 999 -> ret=0 err=1313 cch=64
+done

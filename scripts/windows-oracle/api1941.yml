@@ -1,0 +1,36 @@
+name: api1941
+on:
+  push:
+    branches: [ci-1941]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Small documented functions (#1941)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 api1941.c shlwapi.lib shell32.lib advapi32.lib userenv.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "api1941.exe > out\api1941.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\api1941.txt | Select-Object -Last 10
+          Write-Host "api1941.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api1941-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

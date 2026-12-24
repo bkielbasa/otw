@@ -98,11 +98,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u64(p(1), cycles);
             1
         }
+        // Kept for the thread, for GetThreadErrorMode (#1941).
         "SetThreadErrorMode" => {
-            if p(1) != 0 {
-                let _ = memory.write_u32(p(1), 0);
-            }
-            1
+            let thread = memory.current_thread();
+            u64::from(crate::win32::smallapi::set_thread_error_mode(ctx, memory, thread, p(0), p(1)))
         }
         // ── Thread contexts: no extended state ──
         "GetEnabledXStateFeatures" => XSTATE_LEGACY,

@@ -589,7 +589,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "GetLogicalDrives" => ok(crate::win32::crt::drive_letters()), // C: (D:, ...)
         "SetHandleCount" => ok(args[0]),
-        "SetDllDirectoryW" | "SetDllDirectoryA" => ok(1),
+        // Kept for GetDllDirectory (#1941).
+        "SetDllDirectoryW" | "SetDllDirectoryA" => ok(crate::win32::smallapi::set_dll_directory(ctx, memory, args[0], name.ends_with('W'))),
         "InterlockedExchangeAdd" => {
             let add = args[1];
             ok(crate::win32::kernel32::interlocked_update(memory, args[0], |value| value.wrapping_add(add)))

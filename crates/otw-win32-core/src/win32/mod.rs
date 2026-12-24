@@ -46,6 +46,7 @@ pub mod workers;
 pub mod io_routines;
 pub mod dirwatch;
 pub mod modern;
+pub mod smallapi;
 pub mod uxtheme;
 pub mod native;
 pub mod x64;
@@ -601,6 +602,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         if let Some(named) = modern::shlwapi_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("shlwapi.dll")) {
             return modern::arg_count(named);
         }
+        if let Some(named) = smallapi::ordinal_name(dll, *ordinal) {
+            return smallapi::arg_count(named);
+        }
         if let Some(named) = uxtheme::ordinal_name(dll, *ordinal) {
             return uxtheme::ordinal_arg_count(named);
         }
@@ -699,6 +703,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         .or_else(|| misc::arg_count(name))
         .or_else(|| uxtheme::arg_count(name))
         .or_else(|| modern::arg_count(name))
+        .or_else(|| smallapi::arg_count(name))
     {
         return Some(count);
     }
@@ -979,6 +984,9 @@ pub fn dispatch_forwarded(
         if let Some(named) = modern::shlwapi_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("shlwapi.dll")) {
             return modern::dispatch(ctx, memory, named, args);
         }
+        if let Some(named) = smallapi::ordinal_name(dll, *ordinal) {
+            return smallapi::dispatch(ctx, memory, named, args);
+        }
         // UxTheme's dark mode functions (#1029).
         if let Some(named) = uxtheme::ordinal_name(dll, *ordinal) {
             return uxtheme::dispatch_ordinal(ctx, named, args);
@@ -1166,6 +1174,9 @@ pub fn dispatch_forwarded(
         }
         if modern::arg_count(text).is_some() {
             return modern::dispatch(ctx, memory, text, args);
+        }
+        if smallapi::arg_count(text).is_some() {
+            return smallapi::dispatch(ctx, memory, text, args);
         }
     }
     // The leaves' DLLs served last (`registry::fallback32_arg_count`).
