@@ -611,21 +611,26 @@ fn program_identity(ctx: &ApiContext, shared: &SharedState) -> String {
     ctx.modules.borrow().first().map(|m| m.name.clone()).unwrap_or_default()
 }
 
-/// The function a WSOCK32 (or 16-bit-era WINSOCK) or WS2_32 export ordinal
-/// names; WinINet imports WSOCK32 by ordinal, CPython's _socket.pyd WS2_32.
-/// They differ at 10 to 12 (WS2_32: ioctlsocket, inet_addr, inet_ntoa), and
-/// WS2_32 has no WSARecvEx (`ord1913.c`, #1913).
+/// The function a WSOCK32 (or 16-bit-era WINSOCK) or WS2_32 export
+/// ordinal names; WinINet imports WSOCK32 by ordinal, libcurl WS2_32.
+/// Only the ordinals every Windows gives the same function
+/// (`ord1967`, Server 2022 and 2025, both widths): WS2_32's others move
+/// between versions, so programs import those by name. WS2_32 puts
+/// ioctlsocket at 10 and inet_addr, inet_ntoa after it; WSOCK32 has
+/// ioctlsocket at 12 (libcurl's FIONBIO went to inet_addr, #1967).
 pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
-    if dll.eq_ignore_ascii_case("ws2_32.dll") {
+    let ws2 = dll.eq_ignore_ascii_case("ws2_32.dll");
+    if !dll.eq_ignore_ascii_case("wsock32.dll") && !dll.eq_ignore_ascii_case("winsock.dll") && !ws2 {
+        return None;
+    }
+    if ws2 {
         match ordinal {
             10 => return Some("ioctlsocket"),
             11 => return Some("inet_addr"),
             12 => return Some("inet_ntoa"),
-            1107 => return None,
+            1107 | 1140..=1142 => return None,
             _ => {}
         }
-    } else if !dll.eq_ignore_ascii_case("wsock32.dll") && !dll.eq_ignore_ascii_case("winsock.dll") {
-        return None;
     }
     Some(match ordinal {
         1 => "accept",
@@ -672,6 +677,9 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         116 => "WSACleanup",
         151 => "__WSAFDIsSet",
         1107 => "WSARecvEx",
+        1140 => "TransmitFile",
+        1141 => "AcceptEx",
+        1142 => "GetAcceptExSockaddrs",
         _ => return None,
     })
 }
@@ -2391,6 +2399,9 @@ mod wsaconnect_tests;
 #[cfg(test)]
 #[path = "winsock/msgsize_tests.rs"]
 mod msgsize_tests;
+#[cfg(test)]
+#[path = "winsock/ordinals_tests.rs"]
+mod ordinals_tests;
 
 #[cfg(test)]
 mod tests;

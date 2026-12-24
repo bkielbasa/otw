@@ -596,6 +596,9 @@ fn the_endpoint_binding_is_the_server_certificates_hash() {
 #[path = "schannel_r1654_tests.rs"]
 mod r1654;
 
+#[path = "schannel_isc1967_tests.rs"]
+mod isc1967;
+
 #[test]
 fn sizes_session_and_lifespan_are_windows() {
     let mut p = Probe::new(true);

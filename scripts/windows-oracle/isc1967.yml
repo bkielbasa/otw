@@ -1,0 +1,35 @@
+# Which output buffer SChannel's first InitializeSecurityContext call
+# fills (#1967), for 64-bit and 32-bit programs.
+name: isc1967
+on:
+  push:
+    branches: [ci-1967]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 isc1967.c secur32.lib /Feisc1967.exe
+          cmd /c "isc1967.exe > out\isc1967.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\isc1967.txt
+          Get-Content out\isc1967.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isc1967-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

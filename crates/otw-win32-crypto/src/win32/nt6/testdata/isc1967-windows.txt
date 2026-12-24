@@ -1,0 +1,11 @@
+isc empty-alloc status=0x00090312 attrs_alloc=1 [0]type=2 sized=1 mem=given first=0x16
+isc token-alloc status=0x00090312 attrs_alloc=1 [0]type=2 sized=1 mem=given first=0x16
+isc empty-empty-alloc status=0x00090312 attrs_alloc=1 [0]type=2 sized=1 mem=given first=0x16 [1]type=0 sized=0 mem=null first=0x00
+isc empty-token-alloc status=0x00090312 attrs_alloc=1 [0]type=0 sized=0 mem=null first=0x00 [1]type=2 sized=1 mem=given first=0x16
+isc alert-empty-alloc status=0x00090312 attrs_alloc=1 [0]type=17 sized=0 mem=null first=0x00 [1]type=2 sized=1 mem=given first=0x16
+isc token-alert-empty-alloc status=0x00090312 attrs_alloc=1 [0]type=2 sized=1 mem=given first=0x16 [1]type=17 sized=0 mem=null first=0x00 [2]type=0 sized=0 mem=null first=0x00
+isc data-alloc status=0x80090308 attrs_alloc=0 [0]type=1 sized=0 mem=null first=0x00
+isc none-alloc status=0x80090308 attrs_alloc=0
+isc empty-own status=0x80090308 attrs_alloc=0 [0]type=0 sized=1 mem=own first=0x00
+isc token-own status=0x00090312 attrs_alloc=0 [0]type=2 sized=1 mem=own first=0x16
+isc empty-null-noalloc status=0x80090308 attrs_alloc=0 [0]type=0 sized=0 mem=null first=0x00

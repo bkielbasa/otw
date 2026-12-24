@@ -757,10 +757,16 @@ fn expiry(conn: &UnbufferedClientConnection) -> u64 {
 
 // ── InitializeSecurityContext ──
 
-/// Give `token` to the program in the output's SECBUFFER_TOKEN.
+/// Give `token` to the program in the output's SECBUFFER_TOKEN. As
+/// Windows does (`isc1967`): with ISC_REQ_ALLOCATE_MEMORY and no TOKEN
+/// buffer the first SECBUFFER_EMPTY one takes it and becomes the TOKEN
+/// (libcurl's first call gives one EMPTY buffer, #1967); with neither, or
+/// only an EMPTY one without that flag, it is SEC_E_INVALID_TOKEN.
 fn give_token(ctx: &ApiContext, memory: &mut dyn GuestMemory, output: &[Buffer], requested: u32, token: &[u8]) -> Result<(), u32> {
-    let Some(buffer) = output.iter().find(|b| kind(b) == buffer::TOKEN) else {
-        return if token.is_empty() { Ok(()) } else { Err(SEC_E_BUFFER_TOO_SMALL) };
+    let allocate = requested & ISC_REQ_ALLOCATE_MEMORY != 0;
+    let found = output.iter().find(|b| kind(b) == buffer::TOKEN).or_else(|| output.iter().find(|b| allocate && kind(b) == buffer::EMPTY));
+    let Some(buffer) = found else {
+        return if token.is_empty() { Ok(()) } else { Err(SEC_E_INVALID_TOKEN) };
     };
     if requested & ISC_REQ_ALLOCATE_MEMORY != 0 {
         let at = if token.is_empty() { 0 } else { hand_out(ctx, memory, token) };
