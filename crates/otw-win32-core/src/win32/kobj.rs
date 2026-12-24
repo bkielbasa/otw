@@ -1139,6 +1139,17 @@ impl Kernel {
         }
         // What was sent to its windows goes unanswered; they are gone.
         crate::win32::xmsg::process_ended(self, pid);
+        // It had the foreground: the window that had it before gets it
+        // (#1812). (Its windows are forgotten either way.)
+        let had_foreground = self.foreground.pid == pid && self.foreground.hwnd != 0;
+        if had_foreground {
+            self.foreground.hwnd = 0;
+            self.hand_on(pid, 0);
+        } else {
+            for entry in self.foreground.recent.iter_mut().filter(|e| e.0 == pid) {
+                *entry = (0, 0);
+            }
+        }
         // Its low-level hooks go; nobody waits for them (#803).
         crate::win32::llhook::process_ended(pid);
         self.embed.process_ended(pid);

@@ -43,7 +43,28 @@ pub struct Foreground {
     pub allowed: Option<u32>,
     /// Counts changes of process (the desktop follows them).
     pub generation: u64,
+    /// The windows that had it, the one active last at the end (process,
+    /// window; (0, 0) for none): the next to have it when the foreground
+    /// window goes (`next_after`, #1812).
+    pub recent: [(u32, u32); RECENT],
 }
+
+/// How many windows that had the foreground are remembered.
+pub const RECENT: usize = 16;
+
+/// The window that gets the foreground when the foreground window goes:
+/// one of the same process (its own thread activates it at once) or of
+/// another (that process is asked to, `Kind::Activate` with `HAND_ON`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    Own(u32),
+    Other { pid: u32, hwnd: u32 },
+}
+
+/// `Kind::Activate`'s wParam for a window handed the foreground because
+/// the one that had it went: activated if it still can be, else the next
+/// is asked (`hand_on`).
+pub const HAND_ON: u32 = 2;
 
 impl Kernel {
     /// Whether process `pid` may take the foreground now (see the module's
@@ -113,15 +134,52 @@ impl Kernel {
         }
         fg.pid = pid;
         fg.hwnd = hwnd;
+        if hwnd != 0 {
+            remember(&mut fg.recent, pid, hwnd);
+        }
+    }
+
+    /// The windows that had the foreground, the last first, of processes
+    /// that still run (and `me`'s, whatever the kernel knows of it), but
+    /// `hwnd`.
+    pub fn recent_but(&self, me: u32, hwnd: u32) -> Vec<(u32, u32)> {
+        self.foreground.recent.iter().rev().copied().filter(|&(pid, h)| h != 0 && h != hwnd && (pid == me || self.running(pid))).collect()
+    }
+
+    /// The foreground window (`pid`'s `hwnd`, or any of `pid`'s when its
+    /// process ends: `hwnd` 0) went with the foreground: the window that
+    /// had it before and still is there gets it, as on Windows (measured,
+    /// sendmsg.c `after`): asked of its process to activate (`HAND_ON`).
+    /// Whether one was asked.
+    pub fn hand_on(&mut self, pid: u32, hwnd: u32) -> bool {
+        let gone = |&(p, h): &(u32, u32)| p == pid && (hwnd == 0 || h == hwnd);
+        for entry in self.foreground.recent.iter_mut() {
+            if gone(entry) {
+                *entry = (0, 0);
+            }
+        }
+        let next = self.foreground.recent.iter().rev().copied().find(|&(p, h)| h != 0 && (p != pid || hwnd != 0) && self.running(p));
+        let Some((target, window)) = next else {
+            return false;
+        };
+        crate::win32::xmsg::queue_activate(self, target, window, HAND_ON);
+        true
     }
 
     /// `hwnd` of `pid` was hidden or destroyed: if it was the foreground
     /// window, no window has the foreground until the next one is
     /// activated.
-    pub fn foreground_window_gone(&mut self, pid: u32, hwnd: u32) {
-        if self.foreground.pid == pid && self.foreground.hwnd == hwnd {
+    pub fn foreground_window_gone(&mut self, pid: u32, hwnd: u32) -> bool {
+        for entry in self.foreground.recent.iter_mut() {
+            if *entry == (pid, hwnd) {
+                *entry = (0, 0);
+            }
+        }
+        let was = self.foreground.pid == pid && self.foreground.hwnd == hwnd;
+        if was {
             self.foreground.hwnd = 0;
         }
+        was
     }
 
     /// `GetForegroundWindow`: the foreground window, of whichever process
@@ -200,9 +258,44 @@ pub fn shell_allows(pid: u32) {
     kobj::with(|k| k.shell_allows(pid));
 }
 
-/// See [`Kernel::foreground_window_gone`].
-pub fn window_gone(pid: u32, hwnd: u32) {
-    kobj::with(|k| k.foreground_window_gone(pid, hwnd));
+/// See [`Kernel::foreground_window_gone`]: whether it had the
+/// foreground.
+pub fn window_gone(pid: u32, hwnd: u32) -> bool {
+    kobj::with(|k| k.foreground_window_gone(pid, hwnd))
+}
+
+/// `(pid, hwnd)` had the foreground just now: the last of `recent`.
+fn remember(recent: &mut [(u32, u32); RECENT], pid: u32, hwnd: u32) {
+    let mut kept: Vec<(u32, u32)> = recent.iter().copied().filter(|&e| e != (0, 0) && e != (pid, hwnd)).collect();
+    kept.push((pid, hwnd));
+    let from = kept.len().saturating_sub(RECENT);
+    *recent = [(0, 0); RECENT];
+    for (slot, entry) in recent.iter_mut().zip(&kept[from..]) {
+        *slot = *entry;
+    }
+}
+
+/// Which window becomes the active one when process `pid`'s active window
+/// `hwnd` (owned by `owner`) is hidden or destroyed, `foreground`: it had
+/// the foreground. As Windows does it (measured, scripts/windows-oracle/
+/// sendmsg.c's `after` round, notes/after1812.md): the window active last
+/// before it that still can be (on show, enabled, not minimized), of
+/// whichever process, an owned popup's owner no more than any other;
+/// another process's only when it had the foreground (else its own active
+/// window is all that changes). With none of those remembered, the window
+/// on top that can be (`other_window`), as before.
+pub fn next_after(gui: &crate::win32::GuiState, pid: u32, hwnd: u32, owner: u32, foreground: bool) -> Option<Next> {
+    let recent = kobj::with(|k| k.recent_but(pid, hwnd));
+    for (p, h) in recent {
+        if p == pid {
+            if gui.window(h).is_some_and(|w| crate::win32::user::can_take_activation(w, hwnd) && !w.minimized) {
+                return Some(Next::Own(h));
+            }
+        } else if foreground {
+            return Some(Next::Other { pid: p, hwnd: h });
+        }
+    }
+    crate::win32::user::other_window(gui, hwnd, owner).map(Next::Own)
 }
 
 /// Which program gets the keyboard, of the programs on the desktop
@@ -253,6 +346,30 @@ mod tests {
             k.processes.insert(pid, kobj::Process { exit: None, suspended: false, parent, terminated: false, image: String::new(), released: false });
         }
         k
+    }
+
+    /// #1812: the windows that had the foreground, the last first: one
+    /// that has it again moves to the end, a hidden or destroyed one is
+    /// forgotten, the oldest go past `RECENT`, ended processes' are passed
+    /// over.
+    #[test]
+    fn the_windows_that_had_the_foreground_are_remembered_last_first() {
+        let mut k = kernel();
+        for (pid, hwnd) in [(0x100, 0x1010), (0x200, 0x2010), (0x100, 0x1020), (0x100, 0x1010)] {
+            k.set_foreground(pid, hwnd);
+        }
+        assert_eq!(k.recent_but(0x100, 0x1010), [(0x100, 0x1020), (0x200, 0x2010)]);
+        assert!(k.foreground_window_gone(0x100, 0x1010), "it had the foreground");
+        assert!(!k.foreground_window_gone(0x100, 0x1020));
+        assert_eq!(k.recent_but(0x100, 0), [(0x200, 0x2010)]);
+        k.processes.get_mut(&0x200).unwrap().exit = Some(0);
+        assert_eq!(k.recent_but(0x100, 0), []);
+        for hwnd in 0..RECENT as u32 + 4 {
+            k.set_foreground(0x100, 0x5000 + hwnd);
+        }
+        let kept = k.recent_but(0x100, 0);
+        assert_eq!(kept.len(), RECENT);
+        assert_eq!(kept[0], (0x100, 0x5000 + RECENT as u32 + 3));
     }
 
     #[test]

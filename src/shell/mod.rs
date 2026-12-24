@@ -550,6 +550,10 @@ pub struct Shell {
     /// Of the shell's two windows, the Settings window was used last: it
     /// is over the folder window when neither is in use.
     settings_over_explorer: bool,
+    /// The shell's window in use (the folder window, Settings) took the
+    /// keyboard from a program's window, which gets it back when that
+    /// window closes or is minimized (#1812).
+    over_program: bool,
     menu: Option<OpenMenu>,
     dialog: Option<Dialog>,
     rename: Option<Rename>,
@@ -972,6 +976,7 @@ impl Shell {
             explorer: None,
             focus: Focus::Desktop,
             settings_over_explorer: true,
+            over_program: false,
             menu: None,
             dialog: None,
             rename: None,
@@ -1134,6 +1139,7 @@ impl Shell {
 
     /// The Settings window is the one in use: in front, with the keyboard.
     pub(super) fn focus_settings(&mut self) {
+        self.note_over_program();
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
         self.viewer.focus = false;
@@ -1141,8 +1147,44 @@ impl Shell {
         self.settings_over_explorer = true;
     }
 
+    /// Whether the shell's window coming into use takes the keyboard from
+    /// a program's window (or from the shell's other window, which keeps
+    /// what that one took).
+    fn note_over_program(&mut self) {
+        let program_in_use = self.focus == Focus::Program && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused() && self.dialog.is_none();
+        self.over_program = match self.focus {
+            Focus::Explorer | Focus::Settings => self.over_program,
+            _ => program_in_use,
+        };
+    }
+
+    /// The shell's window in use (the folder window, Settings) closed or
+    /// was minimized: as on Windows, where the window active before it
+    /// becomes active again (#1812), the program's window it took the
+    /// keyboard from gets it back, unless the shell's other window shows;
+    /// otherwise the desktop (or the folder window) takes it.
+    fn leave_shell_window(&mut self) {
+        let other_shows = match self.focus {
+            Focus::Explorer => self.settings.is_some(),
+            Focus::Settings => self.explorer_visible(),
+            _ => true,
+        };
+        if other_shows {
+            // (Which keeps what it took.)
+            self.focus_desktop();
+            return;
+        }
+        if self.over_program {
+            self.focus = Focus::Program;
+        } else {
+            self.focus_desktop();
+        }
+        self.over_program = false;
+    }
+
     /// The folder window is the one in use.
     fn focus_explorer(&mut self) {
+        self.note_over_program();
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
         self.viewer.focus = false;
@@ -1202,6 +1244,8 @@ impl Shell {
     /// The running program exited: take the focus back and show any files
     /// it saved.
     pub fn program_exited(&mut self, error: Option<String>) {
+        // (No program's window is left to get the keyboard back.)
+        self.over_program = false;
         if self.focus == Focus::Program {
             self.focus = if self.explorer.is_some() {
                 Focus::Explorer
@@ -1222,15 +1266,27 @@ impl Shell {
     /// (wants_keyboard) but not this: the program in use stays in use, and
     /// gets the keyboard back when the capture ends, as after the launcher
     /// and clipboard history.
+    ///
+    /// The User Account Control screen over the program in use is not:
+    /// the program that asked (or whose helper asked) stays the active
+    /// window, its focus where it was, and has the keyboard again when the
+    /// screen goes (#1812), as on Windows, where the prompt is on a desktop
+    /// of its own and the program's desktop keeps its foreground window (a
+    /// process started and ended without a window there changes nothing,
+    /// measured: sendmsg.c `after`, notes/sendmsg-1812.md).
     pub fn has_focus(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.dialog.is_some() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused()
+        self.login.is_some() || self.power.is_some() || self.focus != Focus::Program || self.dialog.is_some() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused()
     }
 
     /// Whether the shell has the keyboard only for a dialog over the
     /// program in use: when it closes, that program's window is activated
-    /// again (#654, `activation`).
+    /// again (#654, `activation`). The same for the shell's window (the
+    /// folder window, Settings) in use over the program whose window it
+    /// took the keyboard from (#1812): when it closes or is minimized.
     pub fn dialog_over_program(&self) -> bool {
-        self.dialog.is_some() && self.focus == Focus::Program && !self.secure_shown() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused()
+        let plain = !self.secure_shown() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused();
+        let window_over = self.over_program && matches!(self.focus, Focus::Explorer | Focus::Settings);
+        plain && ((self.dialog.is_some() && self.focus == Focus::Program) || window_over)
     }
 
     pub fn foreground_explorer(&self) -> bool {

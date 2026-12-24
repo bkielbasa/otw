@@ -346,12 +346,17 @@ pub fn destroy_window(
             return true;
         }
         if !child && ctx.shared.borrow().gui.active_hwnd == hwnd {
+            // (The window of this process active before it, #1812; one of
+            // another process gets it once this one is gone, in
+            // `finish_destroy`.)
             let next = {
                 let shared = ctx.shared.borrow();
                 let owner = shared.gui.window(hwnd).map_or(0, |w| w.owner);
-                other_window(&shared.gui, hwnd, owner)
+                let fg = crate::win32::foreground::current();
+                let had_foreground = fg.pid == shared.pid && fg.hwnd == hwnd;
+                crate::win32::foreground::next_after(&shared.gui, shared.pid, hwnd, owner, had_foreground)
             };
-            if let Some(next) = next {
+            if let Some(crate::win32::foreground::Next::Own(next)) = next {
                 activate_told(ctx, memory, next, 1, PosTold::Both);
             }
             if !is_window(ctx, hwnd) {
@@ -448,10 +453,10 @@ fn finish_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         )
     };
     destroy_window_record(ctx, hwnd);
-    if !child {
+    let had_foreground = !child && {
         let pid = ctx.shared.borrow().pid;
-        crate::win32::foreground::window_gone(pid, hwnd);
-    }
+        crate::win32::foreground::window_gone(pid, hwnd)
+    };
     {
         let mut shared = ctx.shared.borrow_mut();
         if was_focus {
@@ -464,10 +469,7 @@ fn finish_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
     if was_active {
         ctx.shared.borrow_mut().gui.active_hwnd = 0;
-        let next = other_window(&ctx.shared.borrow().gui, hwnd, owner);
-        if let Some(next) = next {
-            activate_told(ctx, memory, next, 1, PosTold::Nothing);
-        }
+        activate_next(ctx, memory, hwnd, owner, had_foreground, PosTold::Nothing);
     }
 }
 
@@ -478,15 +480,7 @@ fn finish_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// window that is still disabled, it is not the owner: a modal dialog's
 /// owner is enabled again before the dialog goes.)
 pub fn other_window(gui: &GuiState, hwnd: u32, owner: u32) -> Option<u32> {
-    const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
-    let can_activate = |w: &GuestWindow| {
-        w.hwnd != hwnd
-            && (w.parent == 0 || w.style & WS_CHILD == 0)
-            && w.visible
-            && !w.disabled
-            && w.ex_style & WS_EX_NOACTIVATE == 0
-            && w.class != "#32768"
-    };
+    let can_activate = |w: &GuestWindow| can_take_activation(w, hwnd);
     if owner != 0 {
         let top = gui.top_level_for(owner).unwrap_or(owner);
         if gui.window(top).is_some_and(|w| can_activate(w)) {
@@ -494,4 +488,29 @@ pub fn other_window(gui: &GuiState, hwnd: u32, owner: u32) -> Option<u32> {
         }
     }
     gui.windows.iter().rev().find(|w| can_activate(w) && !w.minimized).map(|w| w.hwnd)
+}
+
+/// Whether window `w` can be activated in place of `hwnd`, which goes: a
+/// top-level window on show and enabled, not WS_EX_NOACTIVATE nor a menu.
+pub fn can_take_activation(w: &GuestWindow, hwnd: u32) -> bool {
+    const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+    w.hwnd != hwnd && (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && !w.disabled && w.ex_style & WS_EX_NOACTIVATE == 0 && w.class != "#32768"
+}
+
+/// The active window `hwnd` (owned by `owner`) went, `foreground`: it had
+/// the foreground. The next is activated (`foreground::next_after`): this
+/// process's at once, another's by its process.
+pub(super) fn activate_next(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, owner: u32, foreground: bool, told: PosTold) {
+    let next = {
+        let shared = ctx.shared.borrow();
+        crate::win32::foreground::next_after(&shared.gui, shared.pid, hwnd, owner, foreground)
+    };
+    match next {
+        Some(crate::win32::foreground::Next::Own(next)) => activate_told(ctx, memory, next, 1, told),
+        Some(crate::win32::foreground::Next::Other { pid, hwnd: window }) => {
+            ctx.shared.borrow_mut().gui.active_hwnd = 0;
+            crate::win32::kobj::with(|k| crate::win32::xmsg::queue_activate(k, pid, window, crate::win32::foreground::HAND_ON));
+        }
+        None => ctx.shared.borrow_mut().gui.active_hwnd = 0,
+    }
 }

@@ -486,12 +486,12 @@ impl Shell {
             }
             Command::Close => {
                 self.explorer = None;
-                self.focus = Focus::Desktop;
+                self.leave_shell_window();
             }
             Command::Minimize => {
                 if let Some(explorer) = self.explorer.as_mut() {
                     explorer.minimized = true;
-                    self.focus = Focus::Desktop;
+                    self.leave_shell_window();
                 }
             }
             Command::Maximize => {

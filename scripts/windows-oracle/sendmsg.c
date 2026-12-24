@@ -1225,6 +1225,10 @@ static int broadcasts(BOOL shared)
     return 0;
 }
 
+static LRESULT CALLBACK aproc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
+static int after_b(int count, HWND owner);
+static int after_main(void);
+
 int main(int argc, char **argv)
 {
     WNDCLASSW cls = {0};
@@ -1239,6 +1243,14 @@ int main(int argc, char **argv)
     started = CreateEventW(0, FALSE, FALSE, 0);
     handled = CreateEventW(0, FALSE, FALSE, 0);
     after_reply = CreateEventW(0, FALSE, FALSE, 0);
+    if (argc >= 2 && !strncmp(argv[1], "after", 5)) {
+        cls.lpfnWndProc = aproc;
+        cls.lpszClassName = L"otw-after";
+        RegisterClassW(&cls);
+        if (argc == 4 && !strcmp(argv[1], "after-b"))
+            return after_b(atoi(argv[2]), (HWND)(ULONG_PTR)_strtoui64(argv[3], NULL, 16));
+        return after_main();
+    }
     if (argc == 3 && !strcmp(argv[1], "child"))
         return child((HWND)(ULONG_PTR)_strtoui64(argv[2], NULL, 16));
     bmsg = RegisterWindowMessageW(L"otw-sendmsg-broadcast");
@@ -1524,5 +1536,497 @@ int main(int argc, char **argv)
         CloseHandle(r.ready);
     }
     out("done");
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* #1812, a round of its own:
+ *
+ *     sendmsg.exe after > after.txt
+ *
+ * which window becomes the active and foreground one when the foreground
+ * window goes (destroyed, hidden, minimized, its process ends): the next
+ * in Z order of this process or of another (`sendmsg.exe after-b N OWNER`,
+ * N windows "B1".."BN" of its own, B1 owned by OWNER when not 0; N 0: no
+ * window, it waits 600 ms and exits), with tool, no-activate, disabled and
+ * minimized windows in between, an owned popup's owner, a windowless
+ * process started and ending, and what keeps the focus inside the window
+ * that is active again. Each case: the Z order from the top ("*": the
+ * foreground window), what is done to the top one, then the foreground,
+ * active and focus windows and the activation messages this process's
+ * windows got, in order. */
+#define AM_DO (WM_APP + 40) /* to a B window: 1 destroy, 2 hide, 3 minimize, 4 ExitProcess */
+
+static char alog[2000];
+static HWND an[16];
+static const char *anames[16];
+static int ann;
+
+static void aname(HWND h, const char *name)
+{
+    an[ann] = h;
+    anames[ann++] = name;
+}
+
+static const char *alabel(HWND h)
+{
+    static char text[4][80];
+    static int next;
+    char *at = text[next++ & 3];
+    int i;
+    char cls[48] = "";
+    if (!h)
+        return "0";
+    for (i = ann - 1; i >= 0; i--)
+        if (an[i] == h)
+            return anames[i];
+    GetClassNameA(h, cls, sizeof cls);
+    sprintf(at, "other(%s)", cls);
+    return at;
+}
+
+static void alogf(const char *format, ...)
+{
+    char line[160];
+    va_list list;
+    va_start(list, format);
+    vsnprintf(line, sizeof line, format, list);
+    va_end(list);
+    if (strlen(alog) + strlen(line) + 3 < sizeof alog) {
+        if (alog[0])
+            strcat(alog, ", ");
+        strcat(alog, line);
+    }
+}
+
+static LRESULT CALLBACK aproc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    switch (message) {
+    case WM_NCACTIVATE:
+        alogf("%s NCACTIVATE %d", alabel(hwnd), (int)wparam);
+        break;
+    case WM_ACTIVATE:
+        alogf("%s ACTIVATE %d from %s", alabel(hwnd), (int)LOWORD(wparam), alabel((HWND)lparam));
+        break;
+    case WM_ACTIVATEAPP:
+        alogf("%s ACTIVATEAPP %d", alabel(hwnd), (int)wparam);
+        break;
+    case WM_SETFOCUS:
+        alogf("%s SETFOCUS", alabel(hwnd));
+        break;
+    case WM_KILLFOCUS:
+        alogf("%s KILLFOCUS", alabel(hwnd));
+        break;
+    case AM_DO:
+        if (wparam == 1)
+            DestroyWindow(hwnd);
+        else if (wparam == 2)
+            ShowWindow(hwnd, SW_HIDE);
+        else if (wparam == 3)
+            ShowWindow(hwnd, SW_MINIMIZE);
+        else if (wparam == 4)
+            ExitProcess(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+static void apump(DWORD ms)
+{
+    DWORD until = GetTickCount() + ms;
+    MSG msg;
+    for (;;) {
+        DWORD now = GetTickCount();
+        if ((LONG)(until - now) <= 0)
+            break;
+        MsgWaitForMultipleObjects(0, NULL, FALSE, until - now, QS_ALLINPUT);
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+static int after_b(int count, HWND owner)
+{
+    int i;
+    MSG msg;
+    if (count == 0) {
+        Sleep(600);
+        return 0;
+    }
+    for (i = count; i >= 1; i--) {
+        wchar_t title[8];
+        swprintf(title, 8, L"B%d", i);
+        CreateWindowExW(0, L"otw-after", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 200 + 40 * i, 200 + 40 * i, 300, 200, i == 1 ? owner : 0, 0, GetModuleHandleW(0), 0);
+    }
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        DispatchMessageW(&msg);
+        if (!FindWindowW(L"otw-after", L"B1") && !FindWindowW(L"otw-after", L"B2"))
+            break;
+    }
+    return 0;
+}
+
+static HWND amake(const char *name, DWORD ex, HWND owner)
+{
+    wchar_t title[32];
+    HWND h;
+    MultiByteToWideChar(CP_ACP, 0, name, -1, title, 32);
+    h = CreateWindowExW(ex, L"otw-after", title, WS_OVERLAPPEDWINDOW, 100 + 30 * ann, 100 + 30 * ann, 300, 200, owner, 0, GetModuleHandleW(0), 0);
+    aname(h, name);
+    ShowWindow(h, SW_SHOWNOACTIVATE);
+    return h;
+}
+
+static HANDLE bprocess;
+
+static void bstart(int count, HWND owner)
+{
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    char path[MAX_PATH], command[MAX_PATH + 60];
+    int i, tries;
+    GetModuleFileNameA(0, path, MAX_PATH);
+    sprintf(command, "\"%s\" after-b %d %llx", path, count, (unsigned long long)(ULONG_PTR)owner);
+    CreateProcessA(path, command, 0, 0, FALSE, 0, 0, 0, &si, &pi);
+    CloseHandle(pi.hThread);
+    bprocess = pi.hProcess;
+    for (i = 1; i <= count; i++) {
+        wchar_t title[8];
+        HWND h = 0;
+        swprintf(title, 8, L"B%d", i);
+        for (tries = 0; tries < 250 && !h; tries++) {
+            h = FindWindowW(L"otw-after", title);
+            if (!h)
+                apump(20);
+        }
+        aname(h, i == 1 ? "B1" : "B2");
+    }
+}
+
+/* `order` from the top; the top one is made the foreground window. */
+static void arrange(HWND *order, int n)
+{
+    int i;
+    for (i = n - 1; i >= 0; i--)
+        SetWindowPos(order[i], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetForegroundWindow(order[0]);
+    apump(400);
+}
+
+static void aend(void)
+{
+    int i;
+    if (bprocess) {
+        TerminateProcess(bprocess, 0);
+        WaitForSingleObject(bprocess, 5000);
+        CloseHandle(bprocess);
+        bprocess = 0;
+    }
+    for (i = 0; i < ann; i++)
+        if (IsWindow(an[i]) && GetWindowThreadProcessId(an[i], 0) == GetCurrentThreadId())
+            DestroyWindow(an[i]);
+    apump(200);
+    ann = 0;
+}
+
+static void areport(const char *name, const char *order, const char *action)
+{
+    printf("%s [%s] %s: fg=%s active=%s focus=%s | %s\n", name, order, action, alabel(GetForegroundWindow()), alabel(GetActiveWindow()), alabel(GetFocus()), alog[0] ? alog : "nothing");
+    fflush(stdout);
+}
+
+/* The case: B's windows are made (count, B1's owner), the order set, the
+ * log emptied, `action` done to the top window, 700 ms of messages. */
+static void acase(const char *name, const char *order_text, HWND *order, int n, int action)
+{
+    static const char *actions[] = {"", "destroyed", "hidden", "minimized", "its process ends"};
+    char setup[120];
+    sprintf(setup, "setup fg=%s", alabel(GetForegroundWindow()));
+    alog[0] = 0;
+    if (GetWindowThreadProcessId(order[0], 0) == GetCurrentThreadId()) {
+        if (action == 1)
+            DestroyWindow(order[0]);
+        else if (action == 2)
+            ShowWindow(order[0], SW_HIDE);
+        else if (action == 3)
+            ShowWindow(order[0], SW_MINIMIZE);
+    } else {
+        PostMessageW(order[0], AM_DO, action, 0);
+    }
+    apump(700);
+    printf("%s ", setup);
+    areport(name, order_text, actions[action]);
+}
+
+/* The windows activated one after another (each the foreground window). */
+static void activate_seq(HWND *hs, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        SetForegroundWindow(hs[i]);
+        apump(150);
+    }
+}
+
+/* The first round's windows of this process were never active: which of
+ * the windows that were decides, the Z order or the order they were
+ * active in ("history": oldest first)? */
+static void after_history(void)
+{
+    HWND a1, a2, a3, h[3], o[3];
+    int action;
+    for (action = 1; action <= 3; action++) {
+        char name[40];
+        a1 = amake("A1", 0, 0);
+        a2 = amake("A2", 0, 0);
+        h[0] = a1, h[1] = a2;
+        activate_seq(h, 2);
+        bstart(1, 0);
+        o[0] = an[2], o[1] = a1, o[2] = a2;
+        arrange(o, 3);
+        sprintf(name, "history-z-%s", action == 1 ? "destroy" : action == 2 ? "hide" : "minimize");
+        acase(name, "B1* A1 A2, active A1 A2 B1", o, 3, action);
+        aend();
+    }
+    /* The owner, or the one active last? */
+    for (action = 1; action <= 2; action++) {
+        a1 = amake("A1", 0, 0);
+        a2 = amake("A2", 0, 0);
+        h[0] = a1, h[1] = a2;
+        activate_seq(h, 2);
+        a3 = amake("P", 0, a1);
+        o[0] = a3, o[1] = a2, o[2] = a1;
+        arrange(o, 3);
+        acase(action == 1 ? "history-owner-destroy" : "history-owner-hide", "P(owner A1)* A2 A1, active A1 A2 P", o, 3, action);
+        aend();
+    }
+    a1 = amake("A1", 0, 0);
+    a2 = amake("A2", 0, 0);
+    h[0] = a1, h[1] = a2;
+    activate_seq(h, 2);
+    bstart(1, a1);
+    o[0] = an[2], o[1] = a2, o[2] = a1;
+    arrange(o, 3);
+    acase("history-owner-other", "B1(owner A1)* A2 A1, active A1 A2 B1", o, 3, 1);
+    aend();
+    /* The one active before is gone, hidden, minimized or disabled. */
+    {
+        static const char *what[] = {"destroyed", "hidden", "minimized", "disabled"};
+        int k;
+        for (k = 0; k < 4; k++) {
+            char name[40], order[80];
+            a1 = amake("A1", 0, 0);
+            a2 = amake("A2", 0, 0);
+            h[0] = a1, h[1] = a2;
+            activate_seq(h, 2);
+            bstart(1, 0);
+            o[0] = an[2], o[1] = a2, o[2] = a1;
+            arrange(o, 3);
+            if (k == 0)
+                DestroyWindow(a2);
+            else if (k == 1)
+                ShowWindow(a2, SW_HIDE);
+            else if (k == 2)
+                ShowWindow(a2, SW_SHOWMINNOACTIVE);
+            else
+                EnableWindow(a2, FALSE);
+            apump(200);
+            o[1] = a1;
+            sprintf(name, "history-before-%s", what[k]);
+            sprintf(order, "B1* A1 (A2 %s), active A1 A2 B1", what[k]);
+            acase(name, order, o, 2, 1);
+            aend();
+        }
+    }
+    /* A tool window that was active. */
+    a1 = amake("A1", 0, 0);
+    a2 = amake("tool", WS_EX_TOOLWINDOW, 0);
+    h[0] = a1, h[1] = a2;
+    activate_seq(h, 2);
+    bstart(1, 0);
+    o[0] = an[2], o[1] = a1, o[2] = a2;
+    arrange(o, 3);
+    acase("history-tool", "B1* A1 tool, active A1 tool B1", o, 3, 1);
+    aend();
+    /* Two deep: B1 goes (B2 was active before it), then B2 (A1 before). */
+    a1 = amake("A1", 0, 0);
+    h[0] = a1;
+    activate_seq(h, 1);
+    bstart(2, 0);
+    o[0] = an[1], o[1] = a1, o[2] = an[2];
+    arrange(o, 3);
+    acase("history-chain-1", "B1* A1 B2, active A1 B2 B1", o, 3, 1);
+    o[0] = an[2], o[1] = a1;
+    acase("history-chain-2", "B2* A1", o, 2, 1);
+    aend();
+    /* The foreground window goes while another process's is the last
+     * active and this process's is above it. */
+    a1 = amake("A1", 0, 0);
+    a2 = amake("A2", 0, 0);
+    h[0] = a2, h[1] = a1;
+    activate_seq(h, 2);
+    bstart(2, 0);
+    /* (B2 then B1 were activated as B made them; A2 is raised above B2.) */
+    o[0] = an[2], o[1] = a2, o[2] = an[3];
+    arrange(o, 3);
+    acase("history-other-below", "B1* A2 B2, active A2 A1 B2 B1", o, 3, 1);
+    aend();
+}
+
+static int after_main(void)
+{
+    WNDCLASSW cls = {0};
+    UINT old_timeout = 0;
+    HWND a1, a2, a3, c, b1, b2;
+    HWND o[4];
+    int action;
+    static const char *verbs[] = {"", "destroy", "hide", "minimize", "exit"};
+
+    SystemParametersInfoW(SPI_GETFOREGROUNDLOCKTIMEOUT, 0, &old_timeout, 0);
+    /* (The probe's own window first, so that it may set the lock.) */
+    a1 = amake("probe", 0, 0);
+    SetForegroundWindow(a1);
+    apump(200);
+    printf("start fg=%s lock-timeout=%u set=%d\n", alabel(GetForegroundWindow()), old_timeout, SystemParametersInfoW(SPI_SETFOREGROUNDLOCKTIMEOUT, 0, (PVOID)0, SPIF_SENDCHANGE));
+    aend();
+
+    /* Another process's foreground window goes, this one's below it. */
+    for (action = 1; action <= 4; action++) {
+        char name[32];
+        a1 = amake("A1", 0, 0);
+        a2 = amake("A2", 0, 0);
+        bstart(1, 0);
+        o[0] = an[2], o[1] = a2, o[2] = a1;
+        arrange(o, 3);
+        sprintf(name, "other-%s", verbs[action]);
+        acase(name, "B1* A2 A1", o, 3, action);
+        aend();
+    }
+    /* The same with the focus in A1's child before. */
+    for (action = 1; action <= 4; action++) {
+        char name[32];
+        a1 = amake("A1", 0, 0);
+        c = CreateWindowExW(0, L"otw-after", L"A1.c", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 10, 50, 20, a1, 0, GetModuleHandleW(0), 0);
+        aname(c, "A1.c");
+        SetForegroundWindow(a1);
+        apump(200);
+        SetFocus(c);
+        bstart(1, 0);
+        o[0] = an[2], o[1] = a1;
+        arrange(o, 2);
+        sprintf(name, "focus-%s", verbs[action]);
+        acase(name, "B1* A1(focus A1.c)", o, 2, action);
+        aend();
+    }
+    /* B's second window under one of this process. */
+    a1 = amake("A2", 0, 0);
+    bstart(2, 0);
+    b1 = an[1], b2 = an[2];
+    o[0] = b1, o[1] = a1, o[2] = b2;
+    arrange(o, 3);
+    acase("other-then-own", "B1* A2 B2", o, 3, 1);
+    aend();
+    a1 = amake("A1", 0, 0);
+    bstart(2, 0);
+    b1 = an[1], b2 = an[2];
+    o[0] = b1, o[1] = b2, o[2] = a1;
+    arrange(o, 3);
+    acase("own-then-other", "B1* B2 A1", o, 3, 1);
+    aend();
+    /* What is passed over: a tool window, a no-activate one, a disabled
+     * one, a minimized one. */
+    {
+        static const char *kinds[] = {"tool", "noactivate", "disabled", "minimized"};
+        int k;
+        for (k = 0; k < 4; k++) {
+            char order[40];
+            a1 = amake("A1", 0, 0);
+            a2 = amake(kinds[k], k == 0 ? WS_EX_TOOLWINDOW : k == 1 ? WS_EX_NOACTIVATE : 0, 0);
+            if (k == 2)
+                EnableWindow(a2, FALSE);
+            bstart(1, 0);
+            o[0] = an[2], o[1] = a2, o[2] = a1;
+            arrange(o, 3);
+            if (k == 3)
+                ShowWindow(a2, SW_SHOWMINNOACTIVE), apump(200);
+            sprintf(order, "B1* %s A1", kinds[k]);
+            acase(kinds[k], order, o, 3, 1);
+            aend();
+        }
+    }
+    /* An owned popup: its owner, though another window is above it; this
+     * process's popup and another process's. */
+    for (action = 1; action <= 3; action++) {
+        char name[32];
+        a1 = amake("A1", 0, 0);
+        a2 = amake("A2", 0, 0);
+        a3 = amake("P", 0, a1);
+        o[0] = a3, o[1] = a2, o[2] = a1;
+        arrange(o, 3);
+        sprintf(name, "owned-%s", verbs[action]);
+        acase(name, "P(owner A1)* A2 A1", o, 3, action);
+        aend();
+    }
+    for (action = 1; action <= 3; action++) {
+        char name[32];
+        a1 = amake("A1", 0, 0);
+        a2 = amake("A2", 0, 0);
+        bstart(1, a1);
+        o[0] = an[2], o[1] = a2, o[2] = a1;
+        arrange(o, 3);
+        sprintf(name, "owned-other-%s", verbs[action]);
+        acase(name, "B1(owner A1)* A2 A1", o, 3, action);
+        aend();
+    }
+    /* Same process: the foreground window goes, the next is this
+     * process's. */
+    for (action = 1; action <= 3; action++) {
+        char name[32];
+        a1 = amake("A1", 0, 0);
+        a2 = amake("A2", 0, 0);
+        o[0] = a2, o[1] = a1;
+        arrange(o, 2);
+        sprintf(name, "own-%s", verbs[action]);
+        acase(name, "A2* A1", o, 2, action);
+        aend();
+    }
+    /* A process with no window starts and ends while A1 has the
+     * foreground (as an elevated helper does). */
+    a1 = amake("A1", 0, 0);
+    c = CreateWindowExW(0, L"otw-after", L"A1.c", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 10, 50, 20, a1, 0, GetModuleHandleW(0), 0);
+    aname(c, "A1.c");
+    o[0] = a1;
+    arrange(o, 1);
+    SetFocus(c);
+    apump(100);
+    alog[0] = 0;
+    {
+        char setup[80];
+        sprintf(setup, "setup fg=%s", alabel(GetForegroundWindow()));
+        bstart(0, 0);
+        WaitForSingleObject(bprocess, 5000);
+        apump(700);
+        printf("%s ", setup);
+        areport("windowless-child", "A1*(focus A1.c)", "a windowless process started and ended");
+    }
+    aend();
+    /* Nothing of the probe's left. */
+    a1 = amake("A1", 0, 0);
+    o[0] = a1;
+    arrange(o, 1);
+    acase("last-hidden", "A1*", o, 1, 2);
+    aend();
+    a1 = amake("A1", 0, 0);
+    o[0] = a1;
+    arrange(o, 1);
+    acase("last-destroyed", "A1*", o, 1, 1);
+    aend();
+
+    after_history();
+    SystemParametersInfoW(SPI_SETFOREGROUNDLOCKTIMEOUT, 0, (PVOID)(ULONG_PTR)old_timeout, SPIF_SENDCHANGE);
+    printf("done\n");
+    (void)cls;
     return 0;
 }

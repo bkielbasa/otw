@@ -279,3 +279,65 @@ fn the_menu_search_offers_to_run_what_run_would_open() {
     let labels = f.shell.grid_labels();
     assert_eq!(labels, ["No programs found"]);
 }
+
+/// Win+E opens a folder window (My Computer) and Win+I Settings, each in
+/// front with the keyboard, as Windows' shortcuts do; Win+R stays Run.
+#[test]
+fn win_e_opens_a_folder_window_and_win_i_settings() {
+    let mut f = fixture("wine");
+    assert!(f.shell.key(Key::Char('e'), Mods { logo: true, ..Mods::default() }));
+    assert!(f.shell.foreground_explorer(), "Win+E: the folder window in use");
+    assert!(f.shell.key(Key::Char('i'), Mods { logo: true, ..Mods::default() }));
+    assert!(f.shell.settings.is_some() && f.shell.focus == Focus::Settings, "Win+I: Settings in use");
+    assert!(!f.shell.foreground_explorer());
+}
+
+/// #1812: on Windows, when the active window closes or is minimized, the
+/// window active before it becomes active again. The folder window or
+/// Settings opened over a program's window gives it back the activation
+/// (and so the keyboard); opened from the desktop, the desktop keeps it.
+#[test]
+fn the_program_under_the_folder_window_or_settings_is_active_again_when_it_goes() {
+    use crate::shell::activation::{Activation, Change};
+    let logo = |c| (Key::Char(c), Mods { logo: true, ..Mods::default() });
+    let mut f = fixture("handback");
+    let program = (0x40, 0x1_0010);
+    let mut a = Activation::default();
+    for (open, close) in [('e', 0), ('e', 1), ('i', 2)] {
+        f.shell.focus_program();
+        assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, program, 1), Change::None);
+        let (key, mods) = logo(open);
+        assert!(f.shell.key(key, mods));
+        assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, program, 1), Change::Deactivate);
+        // (Deactivated: the shell has the foreground.)
+        assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, (0, 0), 1), Change::None);
+        match close {
+            0 => f.shell.execute(Command::Close, Place::Explorer),
+            1 => f.shell.execute(Command::Minimize, Place::Explorer),
+            _ => f.shell.close_settings(),
+        }
+        assert!(!f.shell.has_focus(), "case {close}: the keyboard goes back to the program");
+        assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, (0, 0), 1), Change::GiveBack { pid: 0x40, hwnd: 0x1_0010 }, "case {close}");
+        f.shell.explorer = None;
+    }
+    // Opened from the desktop: closing it leaves the desktop in use.
+    f.shell.focus_desktop();
+    assert!(f.shell.key(Key::Char('e'), Mods { logo: true, ..Mods::default() }));
+    f.shell.execute(Command::Close, Place::Explorer);
+    assert!(f.shell.has_focus() && f.shell.focus == Focus::Desktop);
+    // Settings opened from the folder window over the program: closing
+    // Settings gives the folder window the keyboard, closing that gives
+    // the program it back.
+    f.shell.focus_program();
+    assert!(f.shell.key(Key::Char('e'), Mods { logo: true, ..Mods::default() }));
+    assert!(f.shell.key(Key::Char('i'), Mods { logo: true, ..Mods::default() }));
+    f.shell.close_settings();
+    assert!(f.shell.foreground_explorer());
+    f.shell.execute(Command::Close, Place::Explorer);
+    assert!(!f.shell.has_focus());
+    // The program ended meanwhile: the desktop keeps the keyboard.
+    assert!(f.shell.key(Key::Char('e'), Mods { logo: true, ..Mods::default() }));
+    f.shell.program_exited(None);
+    f.shell.execute(Command::Close, Place::Explorer);
+    assert!(f.shell.has_focus() && f.shell.focus == Focus::Desktop);
+}

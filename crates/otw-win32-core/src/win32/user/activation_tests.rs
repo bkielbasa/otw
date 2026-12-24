@@ -721,3 +721,126 @@ fn an_owner_is_hidden_before_its_popup_is_destroyed() {
         ]
     );
 }
+
+/// #1812: a program of top-level popups `hwnds` (shown, the procedure
+/// DefWindowProc's), `owned` owned by the first; none active yet.
+fn history_program<'a>(ctx: &'a ApiContext, hwnds: &[u32], owned: &[u32]) -> OrderProgram<'a> {
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.screen = (1024, 768);
+    for (i, &hwnd) in hwnds.iter().enumerate() {
+        let owner = if owned.contains(&hwnd) { hwnds[0] } else { 0 };
+        let at = 40 * i as i32;
+        shared.gui.windows.push(GuestWindow { hwnd, class: "History".into(), style: WS_POPUP | WS_CAPTION, owner, wndproc: PROGRAM_PROC, visible: true, x: at, y: at, width: 300, height: 200, ..Default::default() });
+    }
+    drop(shared);
+    OrderProgram { ctx, memory: crate::win32::nt6::testing::Sparse::new(4), seen: Vec::new() }
+}
+
+/// #1812, as measured on Windows (sendmsg.c `after`, notes/after1812.md:
+/// history-owner-destroy, history-owner-hide): the active window that is
+/// destroyed or hidden hands the activation to the window active before
+/// it, not to its owner when another was active since; with nothing
+/// remembered, to the window on top as before.
+#[test]
+fn the_window_active_before_gets_the_activation_not_the_owner() {
+    for hide in [false, true] {
+        let ctx = ApiContext::default();
+        let (a1, a2, p) = (0x10, 0x20, 0x30);
+        let mut program = history_program(&ctx, &[a1, a2, p], &[p]);
+        for hwnd in [a1, a2, p] {
+            activate(&ctx, &mut program, hwnd, 1);
+        }
+        // (The order on screen put the owner over A2: it decides nothing.)
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let at = shared.gui.windows.iter().position(|w| w.hwnd == a1).unwrap();
+            let owner = shared.gui.windows.remove(at);
+            let below_p = shared.gui.windows.len() - 1;
+            shared.gui.windows.insert(below_p, owner);
+        }
+        if hide {
+            show_window(&ctx, &mut program, p, 0);
+        } else {
+            destroy_window(&ctx, &mut program, p);
+        }
+        assert_eq!(ctx.shared.borrow().gui.active_hwnd, a2, "hidden: {hide}");
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, a2, "the focus goes with it (DefWindowProc's WM_ACTIVATE)");
+        assert_eq!(crate::win32::foreground::current().hwnd, a2);
+    }
+}
+
+/// #1812: the window that had the foreground goes, and the window active
+/// before it was another process's (App Center, then its helper's
+/// window): that process is asked to activate it, and does (its next
+/// look at its messages), unless it can no longer be activated (hidden,
+/// disabled, minimized: measured history-before-*), when the one before
+/// it is asked. This process's window active earlier than that other
+/// one stays as it is.
+#[test]
+fn another_processs_window_active_before_gets_the_foreground_back() {
+    let ctx = ApiContext::default();
+    let me = ctx.shared.borrow().pid;
+    let other = super::screen_tests::another_process();
+    let them = other.shared.borrow().pid;
+    let (theirs, earlier) = (0x50, 0x60);
+    {
+        let mut shared = other.shared.borrow_mut();
+        for hwnd in [earlier, theirs] {
+            shared.gui.windows.push(GuestWindow { hwnd, class: "Theirs".into(), style: WS_POPUP | WS_CAPTION, visible: true, width: 300, height: 200, ..Default::default() });
+        }
+    }
+    let (mine_before, mine) = (0x10, 0x20);
+    let mut program = history_program(&ctx, &[mine_before, mine], &[]);
+    activate(&ctx, &mut program, mine_before, 1);
+    crate::win32::kobj::with(|k| {
+        k.set_foreground(them, earlier);
+        k.set_foreground(them, theirs);
+    });
+    // The user picks this program's second window.
+    crate::win32::foreground::set_by_user(me, mine);
+    activate(&ctx, &mut program, mine, 1);
+    destroy_window(&ctx, &mut program, mine);
+    assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0, "not this program's earlier window");
+    assert_eq!(crate::win32::foreground::current().hwnd, 0, "until the other takes it");
+    assert!(crate::win32::xmsg::take(&other));
+    assert_eq!(other.shared.borrow().gui.pending_activate, Some(theirs));
+    // Its window minimized meanwhile: it hands on to the one before.
+    other.shared.borrow_mut().gui.pending_activate = None;
+    other.shared.borrow_mut().gui.window_mut(theirs).unwrap().minimized = true;
+    crate::win32::kobj::with(|k| crate::win32::xmsg::queue_activate(k, them, theirs, crate::win32::foreground::HAND_ON));
+    crate::win32::xmsg::take(&other);
+    assert_eq!(other.shared.borrow().gui.pending_activate, None);
+    crate::win32::xmsg::take(&other);
+    assert_eq!(other.shared.borrow().gui.pending_activate, Some(earlier), "the one active before it");
+    super::screen_tests::end_process(&other);
+}
+
+/// #1812: the process with the foreground ends (its windows not destroyed
+/// first): the window active before, of another process, is activated
+/// by its process (measured: other-exit, focus-exit); one that ends in
+/// the background hands nothing on.
+#[test]
+fn the_foreground_process_ending_hands_the_foreground_back() {
+    let ctx = ApiContext::default();
+    let me = ctx.shared.borrow().pid;
+    let mut program = history_program(&ctx, &[0x10], &[]);
+    activate(&ctx, &mut program, 0x10, 1);
+    let helper = super::screen_tests::another_process();
+    let them = helper.shared.borrow().pid;
+    crate::win32::kobj::with(|k| k.set_foreground(them, 0x70));
+    ctx.shared.borrow_mut().gui.pending_activate = None;
+    super::screen_tests::end_process(&helper);
+    assert!(crate::win32::xmsg::take(&ctx));
+    assert_eq!(ctx.shared.borrow().gui.pending_activate, Some(0x10));
+    // Taken: this program has the foreground again.
+    crate::win32::foreground::set_by_user(me, 0x10);
+    let background = super::screen_tests::another_process();
+    let bg = background.shared.borrow().pid;
+    crate::win32::kobj::with(|k| k.set_foreground(bg, 0x80));
+    crate::win32::foreground::set_by_user(me, 0x10);
+    ctx.shared.borrow_mut().gui.pending_activate = None;
+    super::screen_tests::end_process(&background);
+    crate::win32::xmsg::take(&ctx);
+    assert_eq!(ctx.shared.borrow().gui.pending_activate, None, "nothing handed on");
+    assert_eq!(crate::win32::foreground::current().hwnd, 0x10);
+}

@@ -638,7 +638,7 @@ impl Shell {
         }
         self.settings = None;
         if self.focus == Focus::Settings {
-            self.focus_desktop();
+            self.leave_shell_window();
         }
     }
 

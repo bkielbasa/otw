@@ -580,6 +580,22 @@ impl Shell {
                 self.execute(super::Command::Run, super::Place::Desktop);
                 true
             }
+            // Win+E: a folder window (My Computer); Win+I: Settings, as on
+            // Windows.
+            Key::Char('e' | 'E') if !mods.alt && !mods.ctrl && !mods.shift => {
+                self.close_panel(false);
+                self.menu = None;
+                self.close_grid();
+                self.execute(super::Command::Explore(Vec::new()), super::Place::Desktop);
+                true
+            }
+            Key::Char('i' | 'I') if !mods.alt && !mods.ctrl && !mods.shift => {
+                self.close_panel(false);
+                self.menu = None;
+                self.close_grid();
+                self.execute(super::Command::Settings(None), super::Place::Desktop);
+                true
+            }
             Key::Char('b' | 'B') if !mods.alt => {
                 self.close_panel(false);
                 self.close_overflow();

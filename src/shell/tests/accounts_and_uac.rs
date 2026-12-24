@@ -756,3 +756,36 @@ fn explorer_continues_with_an_administrators_rights() {
     assert!(!f.shell.dialog.as_ref().unwrap().lines.iter().any(|l| l.contains("Continue")));
     end_accounts();
 }
+
+/// #1812: a program in use asks for elevation (App Center starting itself
+/// elevated): the User Account Control screen takes the keys while it is
+/// up, but the program is not deactivated by it, so once the screen goes
+/// (Yes, the helper without a window started and ended) it is the window
+/// in use still, with its focus where it was, as on Windows. The log-on
+/// screen (locking) still takes the foreground.
+#[test]
+fn the_program_that_asked_for_elevation_stays_in_use_after_the_prompt() {
+    use crate::shell::activation::{Activation, Change};
+    let mut f = fixture("uac-in-use");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    let program = (0x40, 0x1_0010);
+    f.shell.focus_program();
+    let mut a = Activation::default();
+    assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, program, 1), Change::None);
+    let asked = prompt::post_elevation("App Center", "C:\\Apps\\app-center-gui.exe", "Unknown", "Alice", true);
+    assert!(f.shell.poll_prompts());
+    assert!(f.shell.elevation_shown().is_some() && f.shell.wants_keyboard(), "the screen has the keys");
+    assert!(!f.shell.has_focus());
+    assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, program, 1), Change::None, "not deactivated");
+    press(&mut f.shell, Key::Tab);
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(prompt::take_elevation(asked), Some(elevation::Answer::consent()));
+    assert!(f.shell.elevation_shown().is_none() && !f.shell.wants_keyboard(), "the keys go to the program again");
+    assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, program, 1), Change::None);
+    // Locking the computer: the log-on screen takes the foreground.
+    f.shell.lock();
+    assert!(f.shell.has_focus());
+    assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, program, 1), Change::Deactivate);
+    end_accounts();
+}

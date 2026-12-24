@@ -349,10 +349,10 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             }
         }
         if !show {
-            if !child {
+            let had_foreground = !child && {
                 let pid = ctx.shared.borrow().pid;
-                crate::win32::foreground::window_gone(pid, hwnd);
-            }
+                crate::win32::foreground::window_gone(pid, hwnd)
+            };
             window_left_pointer(&mut ctx.shared.borrow_mut().gui, hwnd);
             let (focus_inside, active) = {
                 let shared = ctx.shared.borrow();
@@ -366,18 +366,11 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
                 set_focus(ctx, memory, parent);
             }
             if active && !child {
-                let next = {
-                    let shared = ctx.shared.borrow();
-                    let owner = shared.gui.window(hwnd).map(|w| w.owner).unwrap_or(0);
-                    other_window(&shared.gui, hwnd, owner)
-                };
+                let owner = ctx.shared.borrow().gui.window(hwnd).map(|w| w.owner).unwrap_or(0);
                 // (The hidden window is told it is no longer active, and
                 // the next gets WM_WINDOWPOSCHANGING and
                 // WM_WINDOWPOSCHANGED before its WM_NCACTIVATE: #860.)
-                match next {
-                    Some(next) => activate_told(ctx, memory, next, 1, PosTold::Both),
-                    None => ctx.shared.borrow_mut().gui.active_hwnd = 0,
-                }
+                activate_next(ctx, memory, hwnd, owner, had_foreground, PosTold::Both);
             }
         }
     }

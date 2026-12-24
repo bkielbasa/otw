@@ -215,6 +215,21 @@ pub fn take(ctx: &ApiContext) -> bool {
                 let posted = crate::win32::GuestMessage { hwnd: 0, message: message.message, wparam: message.wparam, lparam: message.lparam };
                 shared.gui.thread_posted.push_back((message.thread, posted));
             }
+            // The window that had the foreground went, and this one had it
+            // before (#1812): activated if it still can be and nobody took
+            // the foreground meanwhile; else the one before it is asked.
+            Kind::Activate if message.wparam == crate::win32::foreground::HAND_ON => {
+                let can = shared.gui.window(message.hwnd).is_some_and(|w| crate::win32::user::can_take_activation(w, 0) && !w.minimized);
+                let free = kobj::with(|k| k.foreground.hwnd == 0 || !k.running(k.foreground.pid));
+                if can && free {
+                    shared.gui.pending_activate = Some(message.hwnd);
+                    shared.gui.pending_restore = false;
+                    shared.gui.mark_dirty();
+                } else if free {
+                    let me = shared.pid;
+                    kobj::with(|k| k.hand_on(me, message.hwnd));
+                }
+            }
             Kind::Activate => {
                 let Some(top) = shared.gui.top_level_for(message.hwnd) else { continue };
                 if message.wparam != 0 {
@@ -756,6 +771,17 @@ pub struct Pending {
     pub message: u32,
     pub id: u64,
     pub since: u64,
+}
+
+/// Ask process `target` (in the kernel's lock, `k`) to activate its
+/// window `hwnd` (`Kind::Activate` with `wparam`: 1 it may take the
+/// foreground, `foreground::HAND_ON` the window that had it went).
+pub fn queue_activate(k: &mut kobj::Kernel, target: u32, hwnd: u32, wparam: u32) {
+    k.next_message += 1;
+    let message = Message { id: k.next_message, high: (0, 0), from: 0, thread: 0, hwnd, message: 0, wparam, lparam: 0, wide: false, kind: Kind::Activate, data: None };
+    k.inbox.entry(target).or_default().push_back(message);
+    WAITING.fetch_add(1, Ordering::SeqCst);
+    k.wake_messages(target);
 }
 
 /// `SetForegroundWindow` of `hwnd`, a window of process `target`: its
