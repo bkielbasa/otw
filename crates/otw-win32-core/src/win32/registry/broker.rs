@@ -78,28 +78,30 @@ pub fn native_key_name(path: &[String]) -> Option<String> {
 /// process whose broker intercepts NtOpenKey(Ex)/NtCreateKey: asked of
 /// the broker, as Windows' ADVAPI32 would through NTDLL. Whether the
 /// broker opened it (the handle written where the call asked).
-pub(super) fn brokered_open(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, wide: bool, args: &[u32]) -> bool {
+pub(super) fn brokered_open(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, wide: bool, (args, whole): (&[u32], &[u64])) -> bool {
+    // (The name and the outs whole, #1962.)
+    let w = |index: usize| whole_at(args, whole, index);
     let Some(mut path) = with(|r| r.path(args[0])) else {
         return false;
     };
-    path.extend(split(&read_name(memory, args[1], wide).replace('/', "\\")));
+    path.extend(split(&read_name(memory, w(1), wide).replace('/', "\\")));
     let Some(native) = native_key_name(&path) else {
         return false;
     };
     // MAXIMUM_ALLOWED for the old forms.
     let (access, out, create) = match base {
-        "RegOpenKey" => (0x0200_0000, args[2], None),
-        "RegCreateKey" => (0x0200_0000, args[2], Some(0)),
-        "RegOpenKeyEx" => (args[3], args[4], None),
-        _ => (args[5], args[7], Some(args[4])),
+        "RegOpenKey" => (0x0200_0000, w(2), None),
+        "RegCreateKey" => (0x0200_0000, w(2), Some(0)),
+        "RegOpenKeyEx" => (args[3], w(4), None),
+        _ => (args[5], w(7), Some(args[4])),
     };
     let Some((handle, disposition)) = crate::win32::ntfile::brokered_key(ctx, memory, &native, access, create) else {
         return false;
     };
     grant(handle, access);
-    let _ = memory.write_ptr(out, u64::from(handle));
-    if base == "RegCreateKeyEx" && args[8] != 0 {
-        let _ = memory.write_u32(args[8], if disposition == 0 { 2 } else { disposition });
+    let _ = memory.write_ptr_at(out, u64::from(handle));
+    if base == "RegCreateKeyEx" && w(8) != 0 {
+        let _ = memory.write_u32_at(w(8), if disposition == 0 { 2 } else { disposition });
     }
     true
 }

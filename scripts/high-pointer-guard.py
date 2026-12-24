@@ -56,6 +56,9 @@ GUARDED = {
     "GetOverlappedResult", "GetOverlappedResultEx", "GetQueuedCompletionStatus",
     "GetQueuedCompletionStatusEx", "ConnectNamedPipe", "TransactNamedPipe",
     "PostQueuedCompletionStatus", "CreateIoCompletionPort",
+    # ADVAPI32: the registry (#1962).
+    "RegCreateKeyExW", "RegOpenKeyExW", "RegSetValueExW", "RegQueryValueExW",
+    "RegEnumValueW", "RegEnumKeyExW", "RegQueryInfoKeyW", "RegGetValueW",
     # ADVAPI32: the token, SIDs, accounts.
     "OpenProcessToken", "OpenThreadToken", "GetTokenInformation",
     "AdjustTokenPrivileges", "LookupPrivilegeValueW", "LookupPrivilegeValueA",

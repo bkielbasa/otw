@@ -757,10 +757,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GradientFill" => ok(call(ctx, memory, "GDI32.dll", "GdiGradientFill", &args[..6])),
         // ── ADVAPI32 / crypto: no providers ──
         "RegGetValueW" => {
-            // RegGetValue(key, subkey, value, flags, &type, data, &size)
-            let key = if args[1] != 0 {
+            // RegGetValue(key, subkey, value, flags, &type, data, &size).
+            // The names, the data and the outs handed on whole: a 64-bit
+            // program's may be above 4 GiB (#1962).
+            let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+            let key = if w(1) != 0 {
                 let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
-                let status = call(ctx, memory, "ADVAPI32.dll", "RegOpenKeyExW", &[args[0], args[1], 0, 0x2_0019, slot]);
+                let open = [args[0], args[1], 0, 0x2_0019, slot];
+                let status = crate::win32::x64::with_whole(ctx, &[u64::from(args[0]), w(1), 0, 0x2_0019, u64::from(slot)], || call(ctx, memory, "ADVAPI32.dll", "RegOpenKeyExW", &open));
                 let key = memory.read_u32(slot).unwrap_or(0);
                 ctx.shared.borrow_mut().heap.free(slot);
                 if status != 0 {
@@ -770,8 +774,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 args[0]
             };
-            let status = call(ctx, memory, "ADVAPI32.dll", "RegQueryValueExW", &[key, args[2], 0, args[4], args[5], args[6]]);
-            if args[1] != 0 {
+            let query = [key, args[2], 0, args[4], args[5], args[6]];
+            let status = crate::win32::x64::with_whole(ctx, &[u64::from(key), w(2), 0, w(4), w(5), w(6)], || call(ctx, memory, "ADVAPI32.dll", "RegQueryValueExW", &query));
+            if w(1) != 0 {
                 call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
             }
             ok(status)
@@ -788,14 +793,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SHGetValueA" | "SHGetValueW" => {
             let wide = name.ends_with('W');
             let (open, query) = if wide { ("RegOpenKeyExW", "RegQueryValueExW") } else { ("RegOpenKeyExA", "RegQueryValueExA") };
+            // (The names, the data and the outs whole, #1962.)
+            let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
             let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
-            let status = forward(ctx, memory, "ADVAPI32.dll", open, &[args[0], args[1], 0, 0x2_0019, slot]);
+            let opening = [args[0], args[1], 0, 0x2_0019, slot];
+            let status = crate::win32::x64::with_whole(ctx, &[u64::from(args[0]), w(1), 0, 0x2_0019, u64::from(slot)], || forward(ctx, memory, "ADVAPI32.dll", open, &opening));
             let key = memory.read_u32(slot).unwrap_or(0);
             ctx.shared.borrow_mut().heap.free(slot);
             if status != 0 {
                 return ok(status);
             }
-            let status = forward(ctx, memory, "ADVAPI32.dll", query, &[key, args[2], 0, args[3], args[4], args[5]]);
+            let querying = [key, args[2], 0, args[3], args[4], args[5]];
+            let status = crate::win32::x64::with_whole(ctx, &[u64::from(key), w(2), 0, w(3), w(4), w(5)], || forward(ctx, memory, "ADVAPI32.dll", query, &querying));
             call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
             ok(status)
         }

@@ -35,7 +35,9 @@ use std::{
 };
 
 use crate::win32::security::{access, Decision, RegOp, Token};
-use crate::win32::{crt, read_cstr, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{crt, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
+#[cfg(test)]
+use crate::win32::read_cstr;
 
 mod transactions;
 mod hive;
@@ -55,6 +57,8 @@ mod api_tests;
 mod views_tests;
 #[cfg(test)]
 mod transactions_tests;
+#[cfg(test)]
+mod high_tests;
 
 pub use self::{transactions::*, hive::*, api::*, broker::*, views::*};
 use self::regedit::*;

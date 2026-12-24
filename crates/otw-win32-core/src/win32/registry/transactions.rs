@@ -218,13 +218,23 @@ impl Registry {
     }
 }
 
+/// [`call_transacted_whole`] of arguments that are all the program's own
+/// (a test's).
+#[cfg(test)]
 pub(super) fn call_transacted(memory: &mut dyn GuestMemory, token: &Token, pid: u32, name: &str, wide: bool, args: &[u32]) -> u32 {
+    call_transacted_whole(memory, token, pid, name, wide, (args, &[]))
+}
+
+/// `whole`: the arguments as the 64-bit program gave them (`api::whole_at`,
+/// #1962).
+pub(super) fn call_transacted_whole(memory: &mut dyn GuestMemory, token: &Token, pid: u32, name: &str, wide: bool, (args, whole): (&[u32], &[u64])) -> u32 {
     let (name, args, named) = match name {
         "RegCreateKeyTransacted" => ("RegCreateKeyEx", &args[..9], Some(args[9])),
         "RegOpenKeyTransacted" => ("RegOpenKeyEx", &args[..5], Some(args[5])),
         "RegDeleteKeyTransacted" => ("RegDeleteKey", &args[..2], Some(args[4])),
         _ => (name, args, None),
     };
+    let run = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| call_whole(memory, token, name, wide, (args, whole));
     let transaction = match named {
         Some(handle) => {
             let id = with(|r| r.transactions.resolve(transaction_id(pid, handle)));
@@ -246,26 +256,26 @@ pub(super) fn call_transacted(memory: &mut dyn GuestMemory, token: &Token, pid: 
         None => args.first().and_then(|key| with(|r| r.transactions.keys.get(key).copied())),
     };
     let Some(id) = transaction else {
-        return call(memory, token, name, wide, args);
+        return run(memory, name, args);
     };
     if name == "RegCloseKey" {
         with(|r| r.transactions.keys.remove(&args[0]));
-        return call(memory, token, name, wide, args);
+        return run(memory, name, args);
     }
     if !with(|r| r.transactions.active.contains_key(&id)) {
         return TRANSACTION_NOT_ACTIVE;
     }
     let outer = IN_TRANSACTION.with(|t| t.replace(Some(id)));
-    let status = call(memory, token, name, wide, args);
+    let status = run(memory, name, args);
     IN_TRANSACTION.with(|t| t.set(outer));
     let out = match name {
-        "RegOpenKey" | "RegCreateKey" => Some(args[2]),
-        "RegOpenKeyEx" => Some(args[4]),
-        "RegCreateKeyEx" => Some(args[7]),
+        "RegOpenKey" | "RegCreateKey" => Some(2),
+        "RegOpenKeyEx" => Some(4),
+        "RegCreateKeyEx" => Some(7),
         _ => None,
     };
-    if let Some(out) = out.filter(|_| status == SUCCESS) {
-        let key = memory.read_ptr(out).unwrap_or(0) as u32;
+    if let Some(index) = out.filter(|_| status == SUCCESS) {
+        let key = memory.read_ptr_at(super::api::whole_at(args, whole, index)).unwrap_or(0) as u32;
         with(|r| r.transactions.keys.insert(key, id));
     }
     status

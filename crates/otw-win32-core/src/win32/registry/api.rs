@@ -33,16 +33,26 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// A string argument, whole: UTF-16 for the `W` functions, the code page
-/// for the `A` ones (UTF-8 for OTW's own call, #728).
-pub(super) fn read_name(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+/// for the `A` ones (UTF-8 for OTW's own call, #728). At a whole address:
+/// a 64-bit program's may be above 4 GiB (#1962).
+pub(super) fn read_name(memory: &mut dyn GuestMemory, va: impl Into<u64>, wide: bool) -> String {
+    let va = va.into();
     if va == 0 {
         return String::new();
     }
     if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
     } else {
-        narrow_text(&read_cstr(memory, va))
+        narrow_text(&crate::win32::read_cstr_at(memory, va))
     }
+}
+
+/// Argument `index` of `args` whole, as `whole` (the call's arguments as
+/// the 64-bit program gave them, `x64::whole_arg`) has it when its low half
+/// is the argument's; else the argument itself (#1962).
+pub(super) fn whole_at(args: &[u32], whole: &[u64], index: usize) -> u64 {
+    let low = args.get(index).copied().unwrap_or(0);
+    whole.get(index).copied().filter(|&value| value as u32 == low).unwrap_or(u64::from(low))
 }
 
 /// An A function's text as a string: from the code page, or UTF-8 for
@@ -78,7 +88,7 @@ fn name_units(name: &str, wide: bool) -> Vec<u16> {
 /// its length in the caller's characters, or `None` when it does not fit.
 fn write_name(
     memory: &mut dyn GuestMemory,
-    va: u32,
+    va: u64,
     capacity: u32,
     name: &str,
     wide: bool,
@@ -92,30 +102,30 @@ fn write_name(
     } else {
         units.iter().map(|&u| u as u8).chain([0]).collect()
     };
-    memory.write_bytes(va, &data)?;
+    memory.write_bytes_at(va, &data)?;
     Some(units.len() as u32)
 }
 
 /// Copy value data to a caller's buffer (`size_va` holds its size in bytes
-/// and receives the size needed).
+/// and receives the size needed). Both whole (#1962).
 fn write_data(
     memory: &mut dyn GuestMemory,
     data: &[u8],
-    data_va: u32,
-    size_va: u32,
+    data_va: u64,
+    size_va: u64,
 ) -> u32 {
     if size_va == 0 {
         return if data_va == 0 { SUCCESS } else { INVALID_PARAMETER };
     }
-    let capacity = memory.read_u32(size_va).unwrap_or(0) as usize;
-    let _ = memory.write_u32(size_va, data.len() as u32);
+    let capacity = memory.read_u32_at(size_va).unwrap_or(0) as usize;
+    let _ = memory.write_u32_at(size_va, data.len() as u32);
     if data_va == 0 {
         return SUCCESS;
     }
     if capacity < data.len() {
         return MORE_DATA;
     }
-    let _ = memory.write_bytes(data_va, data);
+    let _ = memory.write_bytes_at(data_va, data);
     SUCCESS
 }
 
@@ -146,15 +156,20 @@ pub fn dispatch(
     // RegOpenCurrentUser(access, &key) (#1884): a handle of its own to the
     // user's hive, a new one each time; no access asked ERROR_ACCESS_DENIED,
     // no out pointer ERROR_INVALID_PARAMETER (`api1884.c` `rocu-*`).
+    // The pointers whole: a 64-bit program's names, buffers and outs may
+    // be above 4 GiB (#1962).
+    let whole: Vec<u64> = (0..args.len()).map(|i| crate::win32::x64::whole_arg(ctx, args, i)).collect();
+    let w = |i: usize| whole_at(args, &whole, i);
     if name == "RegOpenCurrentUser" {
-        if args[1] == 0 {
+        if w(1) == 0 {
             return Some(ApiOutcome::new(INVALID_PARAMETER, count));
         }
         if args[0] == 0 {
-            let _ = memory.write_ptr(args[1], 0);
+            let _ = memory.write_ptr_at(w(1), 0);
             return Some(ApiOutcome::new(ACCESS_DENIED, count));
         }
-        let opened = dispatch(ctx, memory, "RegOpenKeyExW", &[0x8000_0001, 0, 0, args[0], args[1]])?;
+        let open = [0x8000_0001, 0, 0, args[0], args[1]];
+        let opened = crate::win32::x64::with_whole(ctx, &[0x8000_0001, 0, 0, u64::from(args[0]), w(1)], || dispatch(ctx, memory, "RegOpenKeyExW", &open))?;
         return Some(ApiOutcome::new(opened.value, count));
     }
     // RegRenameKey has only a Unicode form.
@@ -170,7 +185,7 @@ pub fn dispatch(
     WINDOWS_95.with(|w| w.set(windows_95));
     if windows_95 && matches!(base, "RegOpenKey" | "RegOpenKeyEx") {
         if let Some(mut path) = with(|r| r.path(args[0])) {
-            path.extend(split(&read_name(memory, args[1], wide)));
+            path.extend(split(&read_name(memory, w(1), wide)));
             if hidden_from_95(&path) {
                 return Some(ApiOutcome::new(2, count)); // ERROR_FILE_NOT_FOUND
             }
@@ -184,7 +199,7 @@ pub fn dispatch(
         _ => token,
     };
     MADE.with(|m| m.borrow_mut().take());
-    let mut status = call_transacted(memory, &token, pid, base, wide, args);
+    let mut status = call_transacted_whole(memory, &token, pid, base, wide, (args, &whole));
     // A key made with SECURITY_ATTRIBUTES keeps their DACL, owner and
     // label (#538, #452).
     if let Some(made) = MADE.with(|m| m.borrow_mut().take()) {
@@ -194,7 +209,7 @@ pub fn dispatch(
     }
     if status == ACCESS_DENIED && matches!(base, "RegOpenKey" | "RegOpenKeyEx" | "RegCreateKey" | "RegCreateKeyEx") {
         // A sandboxed process: its broker may open it for it.
-        if brokered_open(ctx, memory, base, wide, args) {
+        if brokered_open(ctx, memory, base, wide, (args, &whole)) {
             status = SUCCESS;
         }
     }
@@ -202,7 +217,7 @@ pub fn dispatch(
         let sub = match base {
             "RegCloseKey" | "RegFlushKey" | "RegEnumKey" | "RegEnumKeyEx" | "RegEnumValue"
             | "RegQueryInfoKey" | "RegNotifyChangeKeyValue" => String::new(),
-            _ => read_name(memory, args[1], wide),
+            _ => read_name(memory, w(1), wide),
         };
         let path = with(|r| r.path(args[0])).map(|p| p.join("\\")).unwrap_or_default();
         eprintln!("[reg] {name} {path} {sub:?} -> {status}");
@@ -216,8 +231,8 @@ const WRITE_ACCESS: u32 = 0x0002 | 0x0004 | 0x0001_0000 | 0x0004_0000 | 0x0008_0
 
 /// The data a value is set to (`size` bytes at `va`), as it is kept:
 /// strings whole, in UTF-8, with their terminator (#728).
-fn value_data(memory: &mut dyn GuestMemory, kind: u32, va: u32, size: u32, wide: bool) -> Vec<u8> {
-    let mut data = memory.read_bytes(va, size as usize).unwrap_or_default();
+fn value_data(memory: &mut dyn GuestMemory, kind: u32, va: u64, size: u32, wide: bool) -> Vec<u8> {
+    let mut data = memory.read_bytes_at(va, size as usize).unwrap_or_default();
     if is_string(kind) {
         data = if wide {
             let units: Vec<u16> = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
@@ -306,14 +321,23 @@ fn delete_value_at(token: &Token, path: &[String], value: &str) -> u32 {
     })
 }
 
+/// [`call_whole`] of arguments that are all the program's own (a test's).
+#[cfg(test)]
 pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, args: &[u32]) -> u32 {
+    call_whole(memory, token, name, wide, (args, &[]))
+}
+
+/// `whole`: the arguments as the 64-bit program gave them; every name,
+/// buffer and out is read and written at its whole address (#1962).
+pub(super) fn call_whole(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, (args, whole): (&[u32], &[u64])) -> u32 {
+    let w = |index: usize| whole_at(args, whole, index);
     let Some(base) = with(|r| r.path(args[0])) else {
         return BAD_HANDLE;
     };
     // A 32-bit process sees the 32-bit view (`wow64_view`); a Windows 95
     // program the one view Windows 95 has.
     let x86 = memory.ptr_size() == 4 && !WINDOWS_95.with(|w| w.get());
-    let sub_path = |memory: &mut dyn GuestMemory, va: u32| {
+    let sub_path = |memory: &mut dyn GuestMemory, va: u64| {
         let mut path = base.clone();
         path.extend(split(&read_name(memory, va, wide).replace('/', "\\")));
         in_view(path, 0, x86)
@@ -338,12 +362,12 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
                 _ => 0,
             };
             let mut path = base.clone();
-            path.extend(split(&read_name(memory, args[1], wide).replace('/', "\\")));
+            path.extend(split(&read_name(memory, w(1), wide).replace('/', "\\")));
             let path = in_view(path, access, x86);
             let out = match name {
-                "RegOpenKey" | "RegCreateKey" => args[2],
-                "RegOpenKeyEx" => args[4],
-                _ => args[7],
+                "RegOpenKey" | "RegCreateKey" => w(2),
+                "RegOpenKeyEx" => w(4),
+                _ => w(7),
             };
             if out == 0 {
                 return INVALID_PARAMETER;
@@ -356,7 +380,7 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
             if writing && !creating && may_read(token, &path) {
                 let readable = view_read_paths(token, &path, x86);
                 if !with(|r| readable.iter().any(|p| r.root.find(p).is_some())) {
-                    let _ = memory.write_ptr(out, 0);
+                    let _ = memory.write_ptr_at(out, 0);
                     return NOT_FOUND;
                 }
             }
@@ -365,14 +389,14 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
                     Ok(target) => Some(target),
                     Err(_) if !creating && access::opens_for_reading_instead(&path) && may_read(token, &path) => None,
                     Err(code) => {
-                        let _ = memory.write_ptr(out, 0);
+                        let _ = memory.write_ptr_at(out, 0);
                         return code;
                     }
                 }
             } else if may_read(token, &path) {
                 None
             } else {
-                let _ = memory.write_ptr(out, 0);
+                let _ = memory.write_ptr_at(out, 0);
                 return ACCESS_DENIED;
             };
             let readable = view_read_paths(token, &path, x86);
@@ -398,14 +422,14 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
             });
             match result {
                 Some((handle, existed)) => {
-                    let _ = memory.write_ptr(out, u64::from(handle));
-                    if name == "RegCreateKeyEx" && args[8] != 0 {
-                        let _ = memory.write_u32(args[8], if existed { 2 } else { 1 });
+                    let _ = memory.write_ptr_at(out, u64::from(handle));
+                    if name == "RegCreateKeyEx" && w(8) != 0 {
+                        let _ = memory.write_u32_at(w(8), if existed { 2 } else { 1 });
                     }
                     SUCCESS
                 }
                 None => {
-                    let _ = memory.write_ptr(out, 0);
+                    let _ = memory.write_ptr_at(out, 0);
                     NOT_FOUND
                 }
             }
@@ -414,10 +438,10 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
             let path = if name == "RegDeleteKeyEx" {
                 // RegDeleteKeyEx(key, subkey, view, reserved).
                 let mut path = base.clone();
-                path.extend(split(&read_name(memory, args[1], wide).replace('/', "\\")));
+                path.extend(split(&read_name(memory, w(1), wide).replace('/', "\\")));
                 in_view(path, args[2], x86)
             } else {
-                sub_path(memory, args[1])
+                sub_path(memory, w(1))
             };
             let status = delete_key_at(token, &path);
             // A 32-bit program's key from before the 32-bit view was its
@@ -431,8 +455,8 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
         // without a subkey, everything under the key and its values (the
         // key stays). Firefox's uninstaller's default browser agent.
         "RegDeleteTree" => {
-            if args[1] != 0 && !read_name(memory, args[1], wide).is_empty() {
-                return call(memory, token, "RegDeleteKey", wide, args);
+            if w(1) != 0 && !read_name(memory, w(1), wide).is_empty() {
+                return call_whole(memory, token, "RegDeleteKey", wide, (args, whole));
             }
             let status = clear_key_at(token, &base);
             match wow64_fallback(&base) {
@@ -444,8 +468,8 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
         // takes the new name; handles to it and under it follow it.
         // Firefox renames an association key around its UserChoice write.
         "RegRenameKey" => {
-            let path = sub_path(memory, args[1]);
-            let new_name = read_name(memory, args[2], true);
+            let path = sub_path(memory, w(1));
+            let new_name = read_name(memory, w(2), true);
             if new_name.is_empty() || new_name.contains('\\') {
                 return INVALID_PARAMETER;
             }
@@ -491,7 +515,7 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
             })
         }
         "RegDeleteValue" => {
-            let value = read_name(memory, args[1], wide);
+            let value = read_name(memory, w(1), wide);
             let status = delete_value_at(token, &base, &value);
             // A value a 32-bit program set before its view was its own.
             match wow64_fallback(&base) {
@@ -501,12 +525,12 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
         }
         "RegSetValue" => {
             // RegSetValue(key, subkey, REG_SZ, data, length): a subkey's default.
-            let path = sub_path(memory, args[1]);
+            let path = sub_path(memory, w(1));
             let target = match write_target(token, &path) {
                 Ok(target) => target,
                 Err(code) => return code,
             };
-            let text = read_name(memory, args[3], wide);
+            let text = read_name(memory, w(3), wide);
             with(|r| {
                 r.root.create(&target);
                 r.root.find_mut(&target).expect("created").set_value("", REG_SZ, sz(text.as_bytes()));
@@ -518,14 +542,14 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
         // (made if need be) gets the value, as RegCreateKeyEx and
         // RegSetValueEx would do (Firefox's default browser agent).
         "RegSetKeyValue" => {
-            let path = sub_path(memory, args[1]);
-            let value = read_name(memory, args[2], wide);
+            let path = sub_path(memory, w(1));
+            let value = read_name(memory, w(2), wide);
             let target = match write_target(token, &path) {
                 Ok(target) => target,
                 Err(code) => return code,
             };
             let kind = args[3];
-            let data = value_data(memory, kind, args[4], args[5], wide);
+            let data = value_data(memory, kind, w(4), args[5], wide);
             with(|r| {
                 r.root.create(&target);
                 r.root.find_mut(&target).expect("created").set_value(&value, kind, data);
@@ -534,13 +558,13 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
             })
         }
         "RegSetValueEx" => {
-            let value = read_name(memory, args[1], wide);
+            let value = read_name(memory, w(1), wide);
             let target = match write_target(token, &base) {
                 Ok(target) => target,
                 Err(code) => return code,
             };
             let kind = args[3];
-            let data = value_data(memory, kind, args[4], args[5], wide);
+            let data = value_data(memory, kind, w(4), args[5], wide);
             // A 32-bit program's key that is only in the 64-bit view (from
             // before its own view): the write makes its view's.
             let fallback = if x86 { wow64_fallback(&base) } else { None };
@@ -558,7 +582,7 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
         "RegQueryValue" => {
             // RegQueryValue(key, subkey, data, &size): a subkey's default, ""
             // when it has none.
-            let path = sub_path(memory, args[1]);
+            let path = sub_path(memory, w(1));
             if !may_read(token, &path) {
                 return ACCESS_DENIED;
             }
@@ -575,10 +599,10 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
             }) else {
                 return NOT_FOUND;
             };
-            write_data(memory, &visible(REG_SZ, &data, wide), args[2], args[3])
+            write_data(memory, &visible(REG_SZ, &data, wide), w(2), w(3))
         }
         "RegQueryValueEx" => {
-            let value = read_name(memory, args[1], wide);
+            let value = read_name(memory, w(1), wide);
             if !may_read(token, &base) {
                 return ACCESS_DENIED;
             }
@@ -589,10 +613,10 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
             }) else {
                 return NOT_FOUND;
             };
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], kind);
+            if w(3) != 0 {
+                let _ = memory.write_u32_at(w(3), kind);
             }
-            write_data(memory, &visible(kind, &data, wide), args[4], args[5])
+            write_data(memory, &visible(kind, &data, wide), w(4), w(5))
         }
         "RegEnumKey" | "RegEnumKeyEx" => {
             if !may_read(token, &base) {
@@ -603,24 +627,24 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
                 return NO_MORE_ITEMS;
             };
             if name == "RegEnumKey" {
-                return if write_name(memory, args[2], args[3], &child, wide).is_some() {
+                return if write_name(memory, w(2), args[3], &child, wide).is_some() {
                     SUCCESS
                 } else {
                     MORE_DATA
                 };
             }
-            let capacity = memory.read_u32(args[3]).unwrap_or(0);
-            let Some(length) = write_name(memory, args[2], capacity, &child, wide) else {
+            let capacity = memory.read_u32_at(w(3)).unwrap_or(0);
+            let Some(length) = write_name(memory, w(2), capacity, &child, wide) else {
                 return MORE_DATA;
             };
-            let _ = memory.write_u32(args[3], length);
-            if args[5] != 0 && args[6] != 0 {
-                let capacity = memory.read_u32(args[6]).unwrap_or(0);
-                let _ = write_name(memory, args[5], capacity, "", wide);
-                let _ = memory.write_u32(args[6], 0);
+            let _ = memory.write_u32_at(w(3), length);
+            if w(5) != 0 && w(6) != 0 {
+                let capacity = memory.read_u32_at(w(6)).unwrap_or(0);
+                let _ = write_name(memory, w(5), capacity, "", wide);
+                let _ = memory.write_u32_at(w(6), 0);
             }
-            if args[7] != 0 {
-                let _ = memory.write_bytes(args[7], &[0; 8]);
+            if w(7) != 0 {
+                let _ = memory.write_bytes_at(w(7), &[0; 8]);
             }
             SUCCESS
         }
@@ -633,15 +657,15 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
             let Some(value) = with(|r| merged_values(&r.root, &paths).and_then(|values| values.get(args[1] as usize).cloned())) else {
                 return NO_MORE_ITEMS;
             };
-            let capacity = memory.read_u32(args[3]).unwrap_or(0);
-            let Some(length) = write_name(memory, args[2], capacity, &value.name, wide) else {
+            let capacity = memory.read_u32_at(w(3)).unwrap_or(0);
+            let Some(length) = write_name(memory, w(2), capacity, &value.name, wide) else {
                 return MORE_DATA;
             };
-            let _ = memory.write_u32(args[3], length);
-            if args[5] != 0 {
-                let _ = memory.write_u32(args[5], value.kind);
+            let _ = memory.write_u32_at(w(3), length);
+            if w(5) != 0 {
+                let _ = memory.write_u32_at(w(5), value.kind);
             }
-            write_data(memory, &visible(value.kind, &value.data, wide), args[6], args[7])
+            write_data(memory, &visible(value.kind, &value.data, wide), w(6), w(7))
         }
         "RegQueryInfoKey" => {
             // (key, class, &class_len, reserved, &subkeys, &max_subkey_len,
@@ -667,19 +691,19 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
             }) else {
                 return BAD_HANDLE;
             };
-            if args[1] != 0 && args[2] != 0 {
-                let capacity = memory.read_u32(args[2]).unwrap_or(0);
-                let _ = write_name(memory, args[1], capacity, "", wide);
-                let _ = memory.write_u32(args[2], 0);
+            if w(1) != 0 && w(2) != 0 {
+                let capacity = memory.read_u32_at(w(2)).unwrap_or(0);
+                let _ = write_name(memory, w(1), capacity, "", wide);
+                let _ = memory.write_u32_at(w(2), 0);
             }
             for (index, value) in (4..11).zip(info) {
-                if args[index] != 0 {
-                    let _ = memory.write_u32(args[index], value);
+                if w(index) != 0 {
+                    let _ = memory.write_u32_at(w(index), value);
                 }
             }
-            if args[11] != 0 {
+            if w(11) != 0 {
                 let written = with(|r| paths.iter().find_map(|p| r.root.find(p)).map_or(0, |k| k.written));
-                let _ = memory.write_bytes(args[11], &written.to_le_bytes());
+                let _ = memory.write_bytes_at(w(11), &written.to_le_bytes());
             }
             SUCCESS
         }
