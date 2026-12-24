@@ -1111,8 +1111,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
                 return ok(list);
             }
-            let path = if flags & 0x8 != 0 && args[0] < 0x10000 {
-                Vec::new()
+            // SHGFI_PIDL: the first argument is an ID list, not a path
+            // (read as one, WinSCP's drive C: was named by two CJK
+            // characters, the list's bytes, #1879).
+            let path = if flags & 0x8 != 0 {
+                let listed = if args[0] >= 0x10000 { crate::win32::shellfolder::pidl_path(memory, args[0]) } else { None };
+                listed.map(String::into_bytes).unwrap_or_default()
             } else if wide {
                 crt::wide_path(&unicode::read_wstr(memory, args[0]))
             } else {
@@ -1121,16 +1125,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if args[2] == 0 {
                 return ok(1);
             }
-            let display = path.rsplit(|&b| b == b'\\').next().unwrap_or(&path).to_vec();
+            let display = crate::win32::shellfolder::display_name(&String::from_utf8_lossy(&path)).into_bytes();
             let is_dir = crt::host_path_in(ctx, &path).is_some_and(|p| p.is_dir());
             let kind: &[u8] = if is_dir { b"File Folder" } else { b"File" };
             let (name_size, type_size) = (260usize, 80usize);
             let char_size = if wide { 2 } else { 1 };
-            let mut info = vec![0u8; 12 + (name_size + type_size) * char_size];
+            // SHFILEINFO: hIcon (pointer-sized), iIcon, dwAttributes,
+            // then the names.
+            let names_at = 8 + memory.ptr_size() as usize;
+            let mut info = vec![0u8; names_at + (name_size + type_size) * char_size];
             let attributes: u32 = if is_dir { 0x2000_0000 } else { 0 };
-            info[8..12].copy_from_slice(&attributes.to_le_bytes());
+            info[names_at - 4..names_at].copy_from_slice(&attributes.to_le_bytes());
             let _ = memory.write_bytes(args[2], &info);
-            let name_va = args[2] + 12;
+            let name_va = args[2] + names_at as u32;
             let type_va = name_va + (name_size * char_size) as u32;
             for (index, (va, text)) in [(name_va, &display[..]), (type_va, kind)].into_iter().enumerate() {
                 // (The name whole to a W caller, in the code page to an A one.)
@@ -1452,6 +1459,38 @@ mod tests {
         assert_eq!(memory.read_bytes(0x4000, 4), Some(vec![0xFC, 0, 0, 0]));
         assert_eq!(dispatch(&ctx, &mut memory, "GetKeyNameTextA", &[0x3B << 16, 0x4000, 16]).unwrap().value, 2);
         assert_eq!(memory.read_bytes(0x4000, 3), Some(b"F1\0".to_vec()));
+    }
+
+    /// #1879: SHGetFileInfo with SHGFI_PIDL names what the ID list is
+    /// (WinSCP names its drives by SHGetFileInfo(ParseDisplayName("C:\"),
+    /// SHGFI_PIDL | SHGFI_DISPLAYNAME); the list read as a path named
+    /// drive C: by two CJK characters), a drive's root by its label and
+    /// letter; SHFILEINFO's names follow its pointer-sized hIcon.
+    #[test]
+    fn shgetfileinfo_names_an_id_list_and_a_drive_as_the_shell_does() {
+        const SHGFI_DISPLAYNAME_PIDL: u32 = 0x200 | 0x8;
+        const SHGFI_DISPLAYNAME: u32 = 0x200;
+        for ptr in [4u32, 8] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+            let names = 0x6000 + 8 + ptr;
+            let wide_name = |memory: &mut crate::win32::nt6::testing::Sparse| String::from_utf16_lossy(&unicode::read_wstr(memory, names));
+            for (at, path) in [(0x1000, "C:\\"), (0x1400, "C:\\Temp\\notes.txt")] {
+                unicode::write_wide(&mut memory, at, &unicode::ansi_to_wide(path.as_bytes()), true);
+            }
+            memory.write_bytes(0x1800, b"C:\\\0").unwrap();
+            let drive = crate::win32::shell::dispatch(&ctx, &mut memory, "ILCreateFromPathW", &[0x1000]).unwrap().value;
+            let file = crate::win32::shell::dispatch(&ctx, &mut memory, "ILCreateFromPathW", &[0x1400]).unwrap().value;
+            assert_ne!((drive, file), (0, 0));
+            for (source, flags, want) in [(drive, SHGFI_DISPLAYNAME_PIDL, "OTW (C:)"), (file, SHGFI_DISPLAYNAME_PIDL, "notes.txt"), (0x1000, SHGFI_DISPLAYNAME, "OTW (C:)"), (0x1400, SHGFI_DISPLAYNAME, "notes.txt")] {
+                assert_eq!(dispatch(&ctx, &mut memory, "SHGetFileInfoW", &[source, 0, 0x6000, 700, flags]).unwrap().value, 1);
+                assert_eq!(wide_name(&mut memory), want, "{ptr}-bit pointers, {source:#x}");
+            }
+            assert_eq!(dispatch(&ctx, &mut memory, "SHGetFileInfoA", &[drive, 0, 0x6000, 352, SHGFI_DISPLAYNAME_PIDL]).unwrap().value, 1);
+            assert_eq!(read_cstr(&mut memory, names), b"OTW (C:)");
+            assert_eq!(dispatch(&ctx, &mut memory, "SHGetFileInfoA", &[0x1800, 0, 0x6000, 352, SHGFI_DISPLAYNAME]).unwrap().value, 1);
+            assert_eq!(read_cstr(&mut memory, names), b"OTW (C:)");
+        }
     }
 
     #[test]

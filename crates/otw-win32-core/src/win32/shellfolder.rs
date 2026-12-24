@@ -657,12 +657,7 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
             let text = if args[2] & SHGDN_FORPARSING != 0 && args[2] & SHGDN_INFOLDER == 0 {
                 path
             } else {
-                let name = path.trim_end_matches('\\').rsplit('\\').next().unwrap_or("").to_owned();
-                if name.len() == 2 && name.ends_with(':') {
-                    format!("({name})")
-                } else {
-                    name
-                }
+                display_name(&path)
             };
             write_strret(ctx, memory, w[3], &text);
             S_OK
@@ -781,6 +776,23 @@ pub fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<String> {
         return Some("C:\\WINDOWS\\Desktop".to_owned());
     }
     items_path("", &items)
+}
+
+/// The name the shell shows a path by (`SHGetFileInfo`'s
+/// `SHGFI_DISPLAYNAME`, a folder's `GetDisplayNameOf` in the folder): a
+/// drive's root its volume label and letter (`OTW (C:)`, `Local Disk
+/// (C:)` for a drive without a label), anything else its last name.
+/// WinSCP shows its drives by it, without the `(C:)` (#1879).
+pub fn display_name(path: &str) -> String {
+    let name = path.trim_end_matches('\\').rsplit('\\').next().unwrap_or("");
+    let bytes = name.as_bytes();
+    if bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        let letter = bytes[0].to_ascii_uppercase();
+        let (_, label) = crate::win32::crt::drive_file_system(letter);
+        let label = if label.is_empty() { "Local Disk".to_owned() } else { label };
+        return format!("{label} ({}:)", letter as char);
+    }
+    name.to_owned()
 }
 
 /// The clipboard format of Explorer's list of the items it drags or puts
