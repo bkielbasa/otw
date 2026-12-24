@@ -108,6 +108,10 @@ struct Program {
     peer: Option<Rc<RefCell<Program>>>,
     /// The process was ended from outside: its waits give way.
     ending: bool,
+    /// The receiver does not respond ([`Program::not_responding`]): the
+    /// looks the test makes for it only to carry out what Windows' did
+    /// later leave it so.
+    silent: std::cell::Cell<bool>,
 }
 
 impl GuestMemory for Program {
@@ -156,7 +160,7 @@ impl Program {
                 shared.gui.windows.push(GuestWindow { hwnd, thread, wndproc: PROC, ..Default::default() });
             }
         }
-        Program { ctx, bytes: Sparse::new(ptr), ptr, thread: SENDER, lines: Rc::default(), pending: None, errors: Default::default(), ws: WS, peer: None, ending: false }
+        Program { ctx, bytes: Sparse::new(ptr), ptr, thread: SENDER, lines: Rc::default(), pending: None, errors: Default::default(), ws: WS, peer: None, ending: false, silent: Default::default() }
     }
 
     fn high(&self) -> u64 {
@@ -385,6 +389,9 @@ impl Program {
             self.api("DispatchMessageW", &[msg]);
         }
         self.thread = running;
+        if thread == RECEIVER && self.silent.get() {
+            self.not_responding(true);
+        }
     }
 
     fn header(&mut self, call: &Call, shown_ms: u32) {
@@ -469,8 +476,12 @@ impl Program {
         self.looks(SENDER);
     }
 
+    /// The receiver stops looking for messages, as when one hold of the
+    /// process's lock has kept it from the desktop since now (its threads
+    /// looked before, #2026), or it looks again.
     fn not_responding(&self, hung: bool) {
-        self.ctx.shared.borrow().procs.heartbeat.set_unanswered(hung);
+        self.silent.set(hung);
+        self.ctx.shared.borrow().procs.heartbeat.set_kept(hung.then(crate::win32::procs::now));
     }
 
     /// The process's start is over, as when a window of it was activated

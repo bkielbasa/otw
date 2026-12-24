@@ -154,10 +154,12 @@ fn the_window_with_the_keyboard_does_not_answer_when_its_thread_stopped_looking(
     // A thread waiting for a message answers.
     beat.waits(1, at - HUNG_AFTER_US);
     assert!(!hung(first));
-    // The process's lock kept from the desktop: nothing answers (#563).
-    beat.set_unanswered(true);
-    assert!(hung(first) && hung(second));
-    beat.set_unanswered(false);
+    // One hold keeps the process's lock from the desktop since `at` (#563):
+    // thread 2, which looked before, does not answer; thread 1 waits for a
+    // message and does (#2026).
+    beat.set_kept(Some(at));
+    assert!(hung(second) && !hung(first));
+    beat.set_kept(None);
     // Nothing shown: nothing to close.
     for window in ctx.shared.borrow_mut().gui.windows.iter_mut() {
         window.visible = false;
@@ -167,29 +169,35 @@ fn the_window_with_the_keyboard_does_not_answer_when_its_thread_stopped_looking(
     ended(ctx.shared.borrow().pid);
 }
 
-/// #563: a process whose lock the desktop could not have for five
-/// seconds does not answer, whatever its threads last did: its windows,
-/// the process in Task Manager (and End task ends it at once rather than
-/// asking it to close), until the desktop has its lock again.
+/// #563, #2026: a process one hold of whose lock kept it from the
+/// desktop for five seconds: its threads that did not look for messages
+/// since the hold began (none could: a look needs the lock), or never
+/// did, do not answer (their windows, the process in Task Manager, End
+/// task ending it at once rather than asking it to close), until the
+/// desktop has its lock again; a thread waiting for a message answers.
 #[test]
 fn a_process_that_keeps_its_lock_from_the_desktop_does_not_answer() {
     let beat = Heartbeat::default();
     beat.waits(1, 1_000);
-    assert!(!beat.hung(1, 2_000));
-    beat.set_unanswered(true);
-    assert!(beat.hung(1, 2_000), "a thread waiting for messages, but the lock is kept");
-    assert!(beat.hung(0, 2_000), "windows of any thread too");
-    assert!(beat.hung(7, 2_000), "and threads that never looked");
-    beat.set_unanswered(false);
-    assert!(!beat.hung(1, 2_000));
+    beat.pumped(2, 1_500);
+    assert!(!beat.hung(1, 2_000) && !beat.hung(2, 2_000));
+    beat.set_kept(Some(1_800));
+    assert_eq!(beat.kept(), Some(1_800));
+    assert!(!beat.hung(1, 2_000), "a thread waiting for messages answers, the lock kept or not");
+    assert!(beat.hung(2, 2_000), "one that looked before the hold began does not");
+    assert!(!beat.hung(0, 2_000), "windows any thread takes: thread 1 waits");
+    assert!(beat.hung(7, 2_000), "a thread that never looked does not");
+    beat.set_kept(None);
+    assert!(!beat.hung(2, 2_000) && !beat.hung(7, 2_000));
+    assert_eq!(beat.kept(), None);
 
     let info = other("BUSY.EXE", user("ann", 1001, false, false), 0);
     let at = now();
     assert!(!find(info.pid).unwrap().hung(at), "never looked for messages: starting");
-    heartbeat_of(info.pid).unwrap().set_unanswered(true);
+    heartbeat_of(info.pid).unwrap().set_kept(Some(at));
     assert!(find(info.pid).unwrap().hung(at));
     assert!(window_hung(info.pid, info.windows[0].hwnd, at));
-    heartbeat_of(info.pid).unwrap().set_unanswered(false);
+    heartbeat_of(info.pid).unwrap().set_kept(None);
     assert!(!find(info.pid).unwrap().hung(at));
     ended(info.pid);
 }

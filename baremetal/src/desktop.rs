@@ -27,6 +27,7 @@ use crate::{apic, log, System};
 pub mod bridge;
 mod ending;
 mod frames;
+mod kept;
 mod stacking;
 mod tray;
 
@@ -222,37 +223,23 @@ struct Kept {
     shots: Vec<Shot>,
     /// What it drew on the screen DC (#955).
     ink: otw_vm::win32::gdi::screen::ScreenInk,
-}
-
-impl Kept {
-    /// As a frame shows it while its program keeps its lock: not
-    /// responding once it has kept it for five seconds.
-    fn shown(&self, unanswered: bool) -> (otw_vm::win32::published::View, Vec<Task>, Vec<Shot>) {
-        let mut tasks = self.tasks.clone();
-        let mut shots = self.shots.clone();
-        if unanswered {
-            for task in tasks.iter_mut().filter(|t| !t.label.ends_with("(Not responding)")) {
-                task.label = format!("{} (Not responding)", task.label);
-            }
-            for shot in &mut shots {
-                shot.hung = true;
-            }
-        }
-        (self.view.clone(), tasks, shots)
-    }
+    /// Its top-level windows' threads: (window, thread), which decide
+    /// whether each answers while the lock is busy (`kept.rs`, #2026).
+    threads: Vec<(u32, u32)>,
 }
 
 /// How long a look at a program waits for its lock at most, as its
 /// answering so far says (`published::Answering`).
 fn look_limit(r: &Running, why: Look) -> core::time::Duration {
-    core::time::Duration::from_micros(r.answering.wait_us(matches!(why, Look::Compose), apic::now_us()))
+    core::time::Duration::from_micros(r.answering.wait_us(matches!(why, Look::Compose), otw_vm::win32::procs::now()))
 }
 
 /// A look at program `r` had its lock (`got`) or found it busy: note it,
-/// and say when it stops responding (and answers again).
+/// and say when one hold has kept it for 5 s (and when it is given up),
+/// which its heartbeat hears of (#2026).
 fn note_look(r: &Running, got: bool) {
     use otw_vm::win32::published::Turn;
-    match r.answering.looked(got, apic::now_us()) {
+    match r.answering.note(got, r.lock.holds_begun(), otw_vm::win32::procs::now(), || otw_vm::win32::procs::heartbeat_of(r.pid)) {
         Turn::Same => {}
         Turn::Busy => {
             if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
@@ -260,20 +247,14 @@ fn note_look(r: &Running, got: bool) {
             }
         }
         Turn::Unanswered => {
-            log!("OTW kernel: {} (process {:#x}) has kept its lock from the desktop for 5 s: not responding (its lock is {})", r.name, r.pid, r.lock.holder_said());
+            log!("OTW kernel: {} (process {:#x}) has kept its lock from the desktop for 5 s in one hold: its threads not waiting for messages do not respond (its lock is {})", r.name, r.pid, r.lock.holder_said());
             // Which call of which thread keeps it (#1698).
             if let Some(holder) = r.lock.holder() {
                 log!("{}", crate::runner::describe_task(holder.as_u64()));
             }
-            if let Some(beat) = otw_vm::win32::procs::heartbeat_of(r.pid) {
-                beat.set_unanswered(true);
-            }
         }
         Turn::Answered => {
             log!("OTW kernel: {} (process {:#x}) gives its lock up again: it responds", r.name, r.pid);
-            if let Some(beat) = otw_vm::win32::procs::heartbeat_of(r.pid) {
-                beat.set_unanswered(false);
-            }
         }
     }
 }
@@ -1347,7 +1328,7 @@ impl Desktop {
                         continue;
                     }
                     if let Some(last) = kept.get(&r.id) {
-                        let (view, its_tasks, its_shots) = last.shown(r.answering.unanswered());
+                        let (view, its_tasks, its_shots) = last.shown(otw_vm::win32::procs::heartbeat_of(r.pid).as_deref(), now);
                         views.push(view);
                         tasks.extend(its_tasks);
                         shots.extend(its_shots);
@@ -1378,7 +1359,7 @@ impl Desktop {
                 let path = alloc::string::String::from_utf8_lossy(&shared.program_path).into_owned();
                 let its_tasks: Vec<Task> = otw_vm::win32::user::taskbar_windows(&shared.gui)
                     .map(|w| {
-                        let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
+                        let label = otw_vm::win32::procs::shown_title(&w.title, shared.procs.heartbeat.hung(w.thread, now));
                         Task {
                             label,
                             active: w.hwnd == shared.gui.active_hwnd,
@@ -1436,11 +1417,12 @@ impl Desktop {
                 }
                 // (Its rows shared, not copied.)
                 let ink = shared.gdi.ink.clone();
+                let threads = kept::threads(&shared.gui);
                 drop(shared);
                 if !ink.is_empty() {
                     inks.push(ink.clone());
                 }
-                kept.insert(r.id, Kept { view: view.clone(), tasks: its_tasks.clone(), shots: its_shots.clone(), ink });
+                kept.insert(r.id, Kept { view: view.clone(), tasks: its_tasks.clone(), shots: its_shots.clone(), ink, threads });
                 views.push(view);
                 tasks.extend(its_tasks);
                 shots.extend(its_shots);
@@ -2629,7 +2611,7 @@ impl Desktop {
         let r = running.0.iter().find(|r| r.id == id)?;
         let hung = match look_state(r, Look::Input) {
             Some(shared) => otw_vm::win32::procs::front_window_hung(&shared, front, now).then_some(shared.pid),
-            None => r.answering.unanswered().then_some(r.pid),
+            None => self.kept.get(&r.id).is_some_and(|k| k.hung(otw_vm::win32::procs::heartbeat_of(r.pid).as_deref(), Some(front), None, now)).then_some(r.pid),
         };
         hung
     }
@@ -2645,8 +2627,8 @@ impl Desktop {
                 continue;
             }
             let Some(shared) = look_state(r, Look::Input) else {
-                if self.kept.get(&r.id).is_some_and(|k| k.view.contains(x, y)) {
-                    return r.answering.unanswered().then_some(r.pid);
+                if let Some(k) = self.kept.get(&r.id).filter(|k| k.view.contains(x, y)) {
+                    return k.hung(otw_vm::win32::procs::heartbeat_of(r.pid).as_deref(), None, Some((x, y)), now).then_some(r.pid);
                 }
                 continue;
             };

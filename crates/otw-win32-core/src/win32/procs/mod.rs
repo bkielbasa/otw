@@ -97,16 +97,14 @@ impl Info {
         self.windows.iter().find(|w| w.visible && !w.title.is_empty()).map(|w| w.title.as_str())
     }
 
-    /// Whether its windows (any of them) do not answer now; a process
-    /// whose lock a call keeps from the desktop does not answer at all
-    /// ([`Heartbeat::set_unanswered`]).
+    /// Whether its windows (any of those shown) do not answer now: each by
+    /// its own thread's looks for messages ([`Heartbeat::hung`]), a
+    /// process whose lock is kept from the desktop included (#2026: not
+    /// all its windows at once because one thread keeps the lock).
     pub fn hung(&self, now: u64) -> bool {
         let Some(beat) = heartbeat_of(self.pid) else {
             return false;
         };
-        if beat.unanswered() {
-            return true;
-        }
         self.windows.iter().filter(|w| w.visible).any(|w| beat.hung(w.thread, now))
     }
 }
@@ -116,10 +114,13 @@ impl Info {
 #[derive(Debug, Default)]
 pub struct Heartbeat {
     pumps: Mutex<BTreeMap<u32, Pump>>,
-    /// The desktop could not have the process's lock for
-    /// [`HUNG_AFTER_US`]: a call of one of its threads keeps it (#563).
-    /// Whatever its threads last did, none of its windows answers.
-    unanswered: std::sync::atomic::AtomicBool,
+    /// One hold of the process's lock has kept it from the desktop for
+    /// [`HUNG_AFTER_US`], since this time ([`now`]'s clock; 0: not kept):
+    /// a call of one of its threads keeps it (#563). No thread of the
+    /// process looked for messages since (a look needs the lock), so a
+    /// thread that is not waiting for a message and last looked before
+    /// then, or never, does not answer (#2026); one waiting does.
+    kept_since: std::sync::atomic::AtomicU64,
     /// When the process began ([`now`]'s clock; 0: not told), and
     /// whether its start is over: see [`Heartbeat::starting`].
     began: std::sync::atomic::AtomicU64,
@@ -168,14 +169,19 @@ impl Heartbeat {
         self.pumps().remove(&thread);
     }
 
-    /// The process's lock is kept from the desktop for good (true), or it
-    /// had the lock again (false): see [`Heartbeat`]'s `unanswered`.
-    pub fn set_unanswered(&self, unanswered: bool) {
-        self.unanswered.store(unanswered, std::sync::atomic::Ordering::Release);
+    /// One hold of the process's lock has kept it from the desktop since
+    /// `since` for [`HUNG_AFTER_US`] (Some), or the desktop had the lock
+    /// again or another hold began (None): see [`Heartbeat`]'s
+    /// `kept_since`.
+    pub fn set_kept(&self, since: Option<u64>) {
+        self.kept_since.store(since.map_or(0, |s| s.max(1)), std::sync::atomic::Ordering::Release);
     }
 
-    pub fn unanswered(&self) -> bool {
-        self.unanswered.load(std::sync::atomic::Ordering::Acquire)
+    /// Since when one hold has kept the process's lock from the desktop,
+    /// if it has for [`HUNG_AFTER_US`] ([`Heartbeat::set_kept`]).
+    pub fn kept(&self) -> Option<u64> {
+        let since = self.kept_since.load(std::sync::atomic::Ordering::Acquire);
+        (since != 0).then_some(since)
     }
 
     /// The process began at `now` (told once: the first time stands).
@@ -206,17 +212,26 @@ impl Heartbeat {
     }
 
     /// Whether the windows of `thread` (0: windows any thread takes the
-    /// messages of) do not answer at `now`. A thread that never looked
-    /// for a message is still starting.
+    /// messages of) do not answer at `now`: the thread made no look that
+    /// counts for [`HUNG_AFTER_US`] and does not wait for a message
+    /// (Windows' rule, hung2005.c), its own looks alone deciding; when
+    /// one hold keeps the process's lock from the desktop
+    /// ([`Heartbeat::kept`]), a thread that did not look since that hold
+    /// began, or never did, and does not wait. Otherwise a thread that
+    /// never looked for a message is still starting. How often or late
+    /// the desktop looked, and holds of the lock that end, change nothing
+    /// (#2026); the thread's next look answers at once.
     pub fn hung(&self, thread: u32, now: u64) -> bool {
-        if self.unanswered() {
-            return true;
-        }
+        let kept = self.kept();
+        let silent = |pump: Option<&Pump>| match pump {
+            Some(p) => p.stale(now) || kept.is_some_and(|since| !p.waiting && p.at <= since),
+            None => kept.is_some(),
+        };
         let pumps = self.pumps();
         if thread == 0 {
-            return !pumps.is_empty() && pumps.values().all(|p| p.stale(now));
+            return if pumps.is_empty() { kept.is_some() } else { pumps.values().all(|p| silent(Some(p))) };
         }
-        pumps.get(&thread).is_some_and(|p| p.stale(now))
+        silent(pumps.get(&thread))
     }
 
     pub fn pump(&self, thread: u32) -> Option<Pump> {
@@ -445,6 +460,20 @@ pub fn ask_to_close(pid: u32) -> bool {
 pub fn starting(pid: u32, now: u64) -> bool {
     let beat = table().get(&pid).map(|entry| entry.heartbeat.clone());
     beat.is_some_and(|beat| beat.starting(now))
+}
+
+/// What the desktop adds to the title of a window that does not answer
+/// (its taskbar button), as Windows does.
+pub const NOT_RESPONDING: &str = " (Not responding)";
+
+/// A window's title as the taskbar shows it: with [`NOT_RESPONDING`] while
+/// it does not answer, as it is once it answers again.
+pub fn shown_title(title: &str, hung: bool) -> String {
+    if hung {
+        format!("{title}{NOT_RESPONDING}")
+    } else {
+        title.to_string()
+    }
 }
 
 /// Whether the window `hwnd` of process `pid` does not answer (for

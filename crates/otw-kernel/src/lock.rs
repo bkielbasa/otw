@@ -167,6 +167,10 @@ pub struct BigLock {
     /// had: #349): the process's state is no one's to look at again, and
     /// the lock is never given up.
     abandoned: std::sync::atomic::AtomicBool,
+    /// How many holds began (a thread took it while no one held it): two
+    /// looks that find it busy with the same count found one hold, however
+    /// far apart they were (#2026).
+    begun: std::sync::atomic::AtomicU64,
     /// How long a thread spins for it, in microseconds, if not [`SPIN`]
     /// (0): a test spins for as long as the holder takes, so that what it
     /// checks does not hang on how busy the host is (#470).
@@ -524,6 +528,9 @@ impl BigLock {
             self.doing.store(fresh, std::sync::atomic::Ordering::Relaxed);
             self.stats[TAKEN].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
+        if owner.thread.is_none() {
+            self.begun.fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
         owner.thread = Some(me);
         self.holder.store(thread_tag(), std::sync::atomic::Ordering::Relaxed);
         self.busy.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -619,6 +626,13 @@ impl BigLock {
         let what = if doing == 0 { "?" } else { unsafe { *(doing as *const &'static str) } };
         let at = if taken_at == 0 { None } else { Some(unsafe { &*(taken_at as *const core::panic::Location<'static>) }) };
         format!("held by {thread:?} {depth} deep, taken at {at:?}, in {what}")
+    }
+
+    /// How many holds of it have begun so far: the same count at two looks
+    /// that found it busy says one hold lasted from the first to the
+    /// second (a thread that gave it up and took it again began another).
+    pub fn holds_begun(&self) -> u64 {
+        self.begun.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// The thread holding it (none: free).
@@ -1083,6 +1097,28 @@ mod tests {
             assert!(started.elapsed() < std::time::Duration::from_secs(10), "no thread came to wait");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
+    }
+
+    /// #2026: a hold begins when a thread takes the free lock, not when
+    /// the holder takes it again (a nested hold, or after a wait it gave
+    /// the lock up for, which is another hold).
+    #[test]
+    fn a_hold_begins_when_the_free_lock_is_taken() {
+        let lock = BigLock::new();
+        assert_eq!(lock.holds_begun(), 0);
+        lock.acquire();
+        lock.acquire();
+        assert_eq!(lock.holds_begun(), 1, "taken again by its holder: the same hold");
+        let depth = lock.release_all();
+        assert_eq!(lock.holds_begun(), 1);
+        lock.reacquire(depth);
+        assert_eq!(lock.holds_begun(), 2, "given up and taken again: another hold");
+        lock.release();
+        lock.release();
+        let look = Hold::try_urgent(&lock);
+        assert!(look.is_some());
+        drop(look);
+        assert_eq!(lock.holds_begun(), 3, "the desktop's look is a hold too");
     }
 
     /// #440: a status report that finds a process's lock held does not

@@ -440,11 +440,26 @@ pub const STUCK_AFTER_US: u64 = 1_000_000;
 /// pointer, as on Windows no hung program can: the window manager draws
 /// a hung program's windows as they last were (ghosted after five
 /// seconds) and goes on.
+///
+/// Only one hold counts (#2026): two looks that found the lock busy
+/// prove it kept for the time between them only when no other hold began
+/// in between (`BigLock::holds_begun`). A busy process's threads take
+/// and give up the lock thousands of times a second; a look that did not
+/// wait found it taken by chance, and two such looks five seconds apart
+/// (the desktop draws once a second when nothing changes, and a stalled
+/// desktop not at all) said "not responding" of a program whose threads
+/// went on looking for messages. And even one hold that lasts does not
+/// decide alone: a thread waiting for a message answers, and one that
+/// looked since the hold began answers ([`crate::win32::procs::Heartbeat::hung`]).
 #[derive(Debug, Default)]
 pub struct Answering {
-    /// When the looks began to find its lock busy, in a row (0: the last
-    /// look had it).
+    /// When the looks began to find its lock busy in the same hold (0: the
+    /// last look had it).
     since: AtomicU64,
+    /// Which hold ([`BigLock::holds_begun`] when it was first found busy).
+    ///
+    /// [`BigLock::holds_begun`]: crate::kernel::lock::BigLock::holds_begun
+    hold: AtomicU64,
     /// It was said not to respond ([`Turn::Unanswered`]).
     said: AtomicBool,
 }
@@ -455,10 +470,12 @@ pub enum Turn {
     Same,
     /// Its lock was busy, though the look before had it.
     Busy,
-    /// Its lock has been busy for [`crate::win32::procs::HUNG_AFTER_US`]:
-    /// it does not respond (its windows ghosted, "(Not responding)").
+    /// One hold has kept its lock for [`crate::win32::procs::HUNG_AFTER_US`]:
+    /// its threads that do not wait for a message do not respond (their
+    /// windows ghosted, "(Not responding)"; [`Answering::note`]).
     Unanswered,
-    /// The look had its lock again after it was said not to respond.
+    /// The look had its lock again, or found it in another hold, after it
+    /// was said not to respond.
     Answered,
 }
 
@@ -476,22 +493,45 @@ impl Answering {
         }
     }
 
-    /// A look at `now_us` had the lock (`got`) or found it busy.
-    pub fn looked(&self, got: bool, now_us: u64) -> Turn {
+    /// A look at `now_us` had the lock (`got`) or found it busy, in the
+    /// lock's hold number `hold` (`BigLock::holds_begun` as the look
+    /// ended). A look that finds another hold than the one before found
+    /// the lock given up in between: it answered (if it was said not to),
+    /// and the time begins anew.
+    pub fn looked(&self, got: bool, hold: u64, now_us: u64) -> Turn {
         if got {
             self.since.store(0, Ordering::Release);
             return if self.said.swap(false, Ordering::AcqRel) { Turn::Answered } else { Turn::Same };
         }
         let since = self.since.load(Ordering::Acquire);
-        if since == 0 {
+        if since == 0 || self.hold.load(Ordering::Acquire) != hold {
             // (Never 0: that says it answers.)
+            self.hold.store(hold, Ordering::Release);
             self.since.store(now_us.max(1), Ordering::Release);
-            return Turn::Busy;
+            return if self.said.swap(false, Ordering::AcqRel) { Turn::Answered } else { Turn::Busy };
         }
         if now_us.saturating_sub(since) >= crate::win32::procs::HUNG_AFTER_US && !self.said.swap(true, Ordering::AcqRel) {
             return Turn::Unanswered;
         }
         Turn::Same
+    }
+
+    /// [`Answering::looked`], and what it says told to the process's
+    /// heartbeat (the desktop's every look; `beat` finds it, None for a
+    /// process that has not told of itself): one hold kept the lock for
+    /// [`crate::win32::procs::HUNG_AFTER_US`] since when the looks first
+    /// found it, or it was given up.
+    pub fn note(&self, got: bool, hold: u64, now_us: u64, beat: impl FnOnce() -> Option<Arc<crate::win32::procs::Heartbeat>>) -> Turn {
+        let turn = self.looked(got, hold, now_us);
+        let kept = match turn {
+            Turn::Unanswered => self.busy_since(),
+            Turn::Answered => None,
+            Turn::Same | Turn::Busy => return turn,
+        };
+        if let Some(beat) = beat() {
+            beat.set_kept(kept);
+        }
+        turn
     }
 
     /// When the looks began to find its lock busy (None: the last one had
@@ -506,6 +546,24 @@ impl Answering {
     pub fn unanswered(&self) -> bool {
         self.said.load(Ordering::Acquire)
     }
+}
+
+/// Each top-level window of a program and its thread, as a look under its
+/// lock found them: what decides whether each answers while the lock is
+/// busy ([`kept_window_hung`], #2026).
+pub fn window_threads(gui: &GuiState) -> Vec<(u32, u32)> {
+    gui.windows.iter().filter(|w| w.style & WS_CHILD == 0).map(|w| (w.hwnd, w.thread)).collect()
+}
+
+/// Whether window `hwnd` of a program whose lock is busy does not answer
+/// at `now`: its thread's own looks for messages decide, as its heartbeat
+/// has them ([`crate::win32::procs::Heartbeat::hung`]), the thread as
+/// `threads` ([`window_threads`]) last had it (one not there: windows any
+/// thread takes the messages of). Not that the desktop could not have the
+/// lock (#2026).
+pub fn kept_window_hung(beat: Option<&crate::win32::procs::Heartbeat>, threads: &[(u32, u32)], hwnd: u32, now: u64) -> bool {
+    let thread = threads.iter().find(|&&(window, _)| window == hwnd).map_or(0, |&(_, thread)| thread);
+    beat.is_some_and(|beat| beat.hung(thread, now))
 }
 
 /// How many inputs wait for a program that keeps its lock, at most (the
@@ -581,6 +639,10 @@ impl Owed {
         self.queue().drain(..).collect()
     }
 }
+
+#[cfg(test)]
+#[path = "answering_tests.rs"]
+mod answering_tests;
 
 #[cfg(test)]
 mod tests {
@@ -779,25 +841,26 @@ mod tests {
         let a = Answering::default();
         assert_eq!(a.wait_us(true, 5), LOOK_WAIT_US);
         assert_eq!(a.wait_us(false, 5), LOOK_WAIT_US);
-        assert_eq!(a.looked(true, 10), Turn::Same);
-        assert_eq!(a.looked(false, 1_000), Turn::Busy);
+        // (One hold, the lock's 7th, all along.)
+        assert_eq!(a.looked(true, 6, 10), Turn::Same);
+        assert_eq!(a.looked(false, 7, 1_000), Turn::Busy);
         assert_eq!(a.busy_since(), Some(1_000));
         assert_eq!(a.wait_us(true, 2_000), BUSY_LOOK_WAIT_US, "a frame's look waits a little");
         assert_eq!(a.wait_us(false, 2_000), 0, "input does not wait");
         assert_eq!(a.wait_us(true, 1_000 + STUCK_AFTER_US), 0, "kept for a second: no wait at all");
-        assert_eq!(a.looked(false, 1_000 + hung - 1), Turn::Same);
+        assert_eq!(a.looked(false, 7, 1_000 + hung - 1), Turn::Same);
         assert!(!a.unanswered());
-        assert_eq!(a.looked(false, 1_000 + hung), Turn::Unanswered);
+        assert_eq!(a.looked(false, 7, 1_000 + hung), Turn::Unanswered);
         assert!(a.unanswered());
-        assert_eq!(a.looked(false, 1_000 + 2 * hung), Turn::Same, "said once");
-        assert_eq!(a.looked(true, 1_000 + 3 * hung), Turn::Answered);
+        assert_eq!(a.looked(false, 7, 1_000 + 2 * hung), Turn::Same, "said once");
+        assert_eq!(a.looked(true, 8, 1_000 + 3 * hung), Turn::Answered);
         assert!(!a.unanswered());
         assert_eq!(a.busy_since(), None);
         assert_eq!(a.wait_us(true, 0), LOOK_WAIT_US);
         // Busy for a moment (a slow call), then had again: never said.
-        assert_eq!(a.looked(false, 0), Turn::Busy, "busy at time 0 still counts");
+        assert_eq!(a.looked(false, 9, 0), Turn::Busy, "busy at time 0 still counts");
         assert_eq!(a.busy_since(), Some(1));
-        assert_eq!(a.looked(true, 30_000), Turn::Same);
+        assert_eq!(a.looked(true, 9, 30_000), Turn::Same);
     }
 
     #[test]
