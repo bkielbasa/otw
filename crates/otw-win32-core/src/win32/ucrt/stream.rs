@@ -361,6 +361,33 @@ pub(super) fn stream_tell(ctx: &ApiContext, file: u64) -> Option<u64> {
     Some(position.saturating_sub(stream.pushed.len() as u64))
 }
 
+/// `_close` and `fclose`: as `close_fd`, but a descriptor of a handle that
+/// is not one of the process's files (a pipe's end `_open_osfhandle` took,
+/// as CPython's `subprocess` does with each end it keeps) is closed with
+/// CloseHandle, as the run-time does; false (EBADF) when that fails.
+/// Before, the pipe stayed open: `_close` said EBADF, and a child reading
+/// its standard input never saw it end (#1913).
+pub(super) fn close_fd_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32) -> bool {
+    let handle = match fd_of(ctx, fd) {
+        Some(Fd::File(handle)) if is_pipe(ctx, fd) => handle,
+        _ => return close_fd(ctx, fd),
+    };
+    forget_log_stream(ctx);
+    let shared = state(ctx, |s| {
+        s.fd_text.remove(&fd);
+        s.fds.remove(&fd);
+        s.fds.values().any(|other| *other == Fd::File(handle))
+    });
+    if shared {
+        return true;
+    }
+    // (A pipe end is `ipc`'s; another kind of handle, the call's.)
+    match crate::win32::ipc::call(ctx, memory, "CloseHandle", &[u64::from(handle)]) {
+        Some(outcome) => outcome.value != 0,
+        None => win32(ctx, memory, "KERNEL32.dll", "CloseHandle", &[handle]) != 0,
+    }
+}
+
 pub(super) fn close_fd(ctx: &ApiContext, fd: i32) -> bool {
     forget_log_stream(ctx);
     // (The handle, and whether another descriptor still has it.)

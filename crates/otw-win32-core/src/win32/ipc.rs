@@ -2522,6 +2522,12 @@ pub fn pipe_write(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<Result<
     Some(Ok(written))
 }
 
+/// Whether a read of pipe end `handle` would wait: nothing in it, and a
+/// writer still there. (False for a handle that is not a pipe end.)
+pub fn pipe_read_waits(ctx: &ApiContext, handle: u32) -> bool {
+    pipe_end(ctx, handle).is_some_and(|(pipe, side)| take(pipe, side, 1, true).is_none())
+}
+
 /// Read up to `len` bytes from a pipe end of this process, waiting for
 /// some (the C library's standard input): None when `handle` is not one,
 /// `ERROR_BROKEN_PIPE` once the writers are gone and it is empty. While

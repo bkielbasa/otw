@@ -1126,7 +1126,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
         }
         "_close" => {
-            if close_fd(ctx, p(0) as i32) {
+            if close_fd_handle(ctx, memory, p(0) as i32) {
                 ok(0)
             } else {
                 set_errno(ctx, memory, EBADF);
@@ -1135,6 +1135,21 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "_read" => {
             let (fd, length) = (p(0) as i32, p(2) as usize);
+            // A pipe with nothing in it yet: off the CPU, the call made
+            // again, as ReadFile's wait (`ipc::read_end`). Waiting in the
+            // call kept every other thread of the process still: CPython's
+            // `communicate` reads standard output and error on threads of
+            // their own, and the thread that writes the child's input never
+            // ran again (#1913).
+            if let Some(Fd::File(handle)) = fd_of(ctx, fd) {
+                if is_pipe(ctx, fd)
+                    && state(ctx, |s| s.fd_text.get(&fd).is_none_or(|t| t.ahead.is_none() && !t.ended))
+                    && crate::win32::ipc::pipe_read_waits(ctx, handle)
+                    && crate::win32::sync::nap_off_cpu(ctx, memory, 5)
+                {
+                    return ok(0);
+                }
+            }
             // A text-mode read leaves what it read past its text in the
             // buffer, as Windows' does (it translates in place, #942).
             let read = match fd_mode(ctx, fd) {
@@ -1453,7 +1468,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 Some(stream) => {
                     forget_log_stream(ctx);
                     if stream.fd > 2 {
-                        close_fd(ctx, stream.fd);
+                        close_fd_handle(ctx, memory, stream.fd);
                     }
                     release(ctx, p(0));
                     if written {

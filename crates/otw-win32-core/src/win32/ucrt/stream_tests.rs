@@ -154,6 +154,95 @@ fn a_stream_opened_to_append_writes_at_the_end_whatever_fseek_did() {
     assert_eq!(std::fs::read(root.join("EXISTS.TXT")).unwrap(), b"X1234");
 }
 
+/// CPython's `subprocess` keeps each pipe end as a descriptor
+/// (`msvcrt.open_osfhandle`) and closes it with `_close`: the run-time
+/// closes the handle, so the reader sees the end of the pipe; `_close`
+/// said EBADF and left the pipe open, and `communicate` failed or a child
+/// waited for its input forever (#1913).
+#[test]
+fn closing_a_descriptor_of_a_pipe_end_closes_the_pipe() {
+    use crate::win32::kobj::{self, Object};
+    let (ctx, mut m) = on_drive("pipeclose");
+    let pid = kobj::with(|k| k.new_pid(0, false));
+    ctx.shared.borrow_mut().pid = pid;
+    let (reader, writer) = kobj::with(|k| {
+        let pipe = k.new_pipe("");
+        let p = k.pipes.get_mut(&pipe).unwrap();
+        p.connected = true;
+        p.sizes = [4096; 2];
+        (k.create(pid, Object::PipeEnd { pipe, side: 0 }).unwrap(), k.create(pid, Object::PipeEnd { pipe, side: 1 }).unwrap())
+    });
+    let value = |ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]| call(ctx, m, name, args).unwrap().wide.unwrap();
+    let read_fd = value(&ctx, &mut m, "_open_osfhandle", &[u64::from(reader), 0x8000]);
+    let write_fd = value(&ctx, &mut m, "_open_osfhandle", &[u64::from(writer), 0x8001]);
+    m.write_bytes(0x300, b"piped").unwrap();
+    assert_eq!(value(&ctx, &mut m, "_write", &[write_fd, 0x300, 5]), 5);
+    assert_eq!(value(&ctx, &mut m, "_close", &[write_fd]), 0);
+    assert_eq!(value(&ctx, &mut m, "_read", &[read_fd, 0x400, 64]), 5);
+    assert_eq!(m.read_bytes(0x400, 5).unwrap(), b"piped");
+    assert_eq!(value(&ctx, &mut m, "_read", &[read_fd, 0x400, 64]), 0, "the writer is gone: the end of the pipe");
+    assert_eq!(value(&ctx, &mut m, "_close", &[read_fd]), 0);
+    assert!(kobj::with(|k| k.get(pid, reader).is_none()), "the handle is closed");
+    assert_eq!(value(&ctx, &mut m, "_close", &[read_fd]), u64::MAX);
+    assert_eq!(errno_of(&ctx, &mut m).0, 9, "EBADF");
+}
+
+/// A worker thread (2) of a 64-bit process: it comes off the CPU when it
+/// waits.
+struct Worker(Vec<u8>);
+impl GuestMemory for Worker {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.0.get(va as usize..va as usize + len).map(<[u8]>::to_vec)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.0.get_mut(va as usize..va as usize + bytes.len())?.copy_from_slice(bytes);
+        Some(())
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.write_bytes(va, &value.to_le_bytes())
+    }
+    fn ptr_size(&self) -> u32 {
+        8
+    }
+    fn current_thread(&self) -> u32 {
+        2
+    }
+    fn suspend_thread(&mut self) -> bool {
+        true
+    }
+}
+
+/// `_read` of an empty pipe whose writer is still there comes off the CPU
+/// (the call made again), as ReadFile's wait does, instead of waiting in
+/// the call with every other thread of the process stopped: CPython's
+/// `communicate` reads the child's output on threads of its own while
+/// the first writes the child's input (#1913).
+#[test]
+fn reading_an_empty_pipe_lets_the_other_threads_run() {
+    use crate::win32::kobj::{self, Object};
+    let ctx = ApiContext::default();
+    let pid = kobj::with(|k| k.new_pid(0, false));
+    ctx.shared.borrow_mut().pid = pid;
+    let mut m = Worker(vec![0; 0x1000]);
+    let (reader, writer) = kobj::with(|k| {
+        let pipe = k.new_pipe("");
+        let p = k.pipes.get_mut(&pipe).unwrap();
+        p.connected = true;
+        p.sizes = [4096; 2];
+        (k.create(pid, Object::PipeEnd { pipe, side: 0 }).unwrap(), k.create(pid, Object::PipeEnd { pipe, side: 1 }).unwrap())
+    });
+    let fd = call(&ctx, &mut m, "_open_osfhandle", &[u64::from(reader), 0x8000]).unwrap().wide.unwrap();
+    call(&ctx, &mut m, "_read", &[fd, 0x400, 64]);
+    assert!(ctx.shared.borrow().sync.waits.contains_key(&2), "off the CPU, waiting to be run again");
+    ctx.shared.borrow_mut().sync.waits.clear();
+    assert_eq!(crate::win32::ipc::pipe_write(&ctx, writer, b"out"), Some(Ok(3)));
+    assert_eq!(call(&ctx, &mut m, "_read", &[fd, 0x400, 64]).unwrap().wide, Some(3));
+    assert_eq!(m.read_bytes(0x400, 3).unwrap(), b"out");
+    kobj::with(|k| k.close(pid, writer));
+    assert_eq!(call(&ctx, &mut m, "_read", &[fd, 0x400, 64]).unwrap().wide, Some(0), "the end of the pipe, at once");
+    assert!(!ctx.shared.borrow().sync.waits.contains_key(&2));
+}
+
 #[test]
 fn a_duplicated_descriptor_keeps_the_file_open() {
     // #482: libxml2 opens a file, dups the descriptor, closes the first
