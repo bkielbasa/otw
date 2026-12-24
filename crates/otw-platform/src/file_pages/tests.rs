@@ -1,0 +1,181 @@
+#[allow(unused_imports)]
+use crate as std;
+#[allow(unused_imports)]
+use crate::prelude::*;
+use super::*;
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+/// One file on a drive, counting the bytes read from it and written to
+/// it, and the writes.
+#[derive(Default)]
+struct Drive {
+    data: Mutex<Option<Vec<u8>>>,
+    read: AtomicU64,
+    written: AtomicU64,
+    writes: AtomicU64,
+}
+
+impl Drive {
+    fn with(data: Vec<u8>) -> Self {
+        Self { data: Mutex::new(Some(data)), ..Self::default() }
+    }
+    fn data(&self) -> Vec<u8> {
+        self.data.lock().unwrap().clone().unwrap()
+    }
+    fn gone(&self) {
+        *self.data.lock().unwrap() = None;
+    }
+}
+
+impl Store for Drive {
+    fn read_at(&self, _: &str, offset: u64, buffer: &mut [u8]) -> Option<usize> {
+        let data = self.data.lock().unwrap();
+        let data = data.as_ref()?;
+        let start = (offset as usize).min(data.len());
+        let n = buffer.len().min(data.len() - start);
+        buffer[..n].copy_from_slice(&data[start..start + n]);
+        self.read.fetch_add(n as u64, Ordering::SeqCst);
+        Some(n)
+    }
+    fn write_whole(&self, _: &str, data: &[u8]) -> bool {
+        self.written.fetch_add(data.len() as u64, Ordering::SeqCst);
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        *self.data.lock().unwrap() = Some(data.to_vec());
+        true
+    }
+}
+
+/// Seeded numbers (xorshift): the same sequence every run.
+struct Numbers(u64);
+
+impl Numbers {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n.max(1)
+    }
+}
+
+fn pattern(len: usize, seed: u8) -> Vec<u8> {
+    (0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed)).collect()
+}
+
+#[test]
+fn a_read_takes_from_the_drive_only_what_it_asks_for() {
+    // Opening a big file read all of it: now 4 KiB of a 100 MiB file
+    // reads 4 KiB.
+    let drive = Drive::with(pattern(100 << 20, 3));
+    let contents = Contents::on_drive("/C/xul.dll", None, 100 << 20);
+    let mut buffer = vec![0u8; 4096];
+    assert_eq!(contents.read_at(&drive, 50 << 20, &mut buffer), Some(4096));
+    assert_eq!(&buffer[..], &drive.data()[50 << 20..(50 << 20) + 4096]);
+    assert_eq!(drive.read.load(Ordering::SeqCst), 4096);
+    // Past the end: nothing; at it: what is left.
+    assert_eq!(contents.read_at(&drive, 100 << 20, &mut buffer), Some(0));
+    assert_eq!(contents.read_at(&drive, (100 << 20) - 10, &mut buffer), Some(10));
+}
+
+#[test]
+fn pages_written_cover_the_drive_s_bytes_and_a_cut_reads_as_zeros_after() {
+    let drive = Drive::with(pattern(20_000, 1));
+    let mut contents = Contents::on_drive("/C/a.bin", None, 20_000);
+    // Half a page: the rest of the page from the drive.
+    contents.write_at(&drive, 5000, &[0xEE; 100], false).unwrap();
+    let read_for_the_page = drive.read.swap(0, Ordering::SeqCst);
+    assert_eq!(read_for_the_page, 4096);
+    let mut expected = drive.data();
+    expected[5000..5100].fill(0xEE);
+    assert_eq!(contents.read_all(&drive).unwrap(), expected);
+    // A whole page reads nothing to be written.
+    drive.read.store(0, Ordering::SeqCst);
+    contents.write_at(&drive, 8192, &[0xDD; 4096], false).unwrap();
+    assert_eq!(drive.read.load(Ordering::SeqCst), 0);
+    expected[8192..12288].fill(0xDD);
+    // Cut, then grown: what was cut off is zeros, not the drive's.
+    contents.set_len(6000);
+    contents.set_len(15_000);
+    expected.truncate(6000);
+    expected.resize(15_000, 0);
+    assert_eq!(contents.read_all(&drive).unwrap(), expected);
+    assert!(contents.flush(&drive));
+    assert_eq!(drive.data(), expected);
+    assert_eq!(contents.held(), 0, "nothing kept once written back");
+    assert_eq!(contents.read_all(&drive).unwrap(), expected);
+}
+
+#[test]
+fn random_writes_cuts_and_flushes_equal_a_model() {
+    for seed in 1..=8u64 {
+        let mut numbers = Numbers(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let start = pattern(numbers.below(30_000) as usize, seed as u8);
+        let drive = Drive::with(start.clone());
+        let mut contents = Contents::on_drive("/C/model.bin", None, start.len() as u64);
+        let mut model = start;
+        for step in 0..300 {
+            match numbers.below(10) {
+                0..=4 => {
+                    let at = numbers.below(model.len() as u64 + 9000);
+                    let bytes = pattern(numbers.below(9000) as usize, step as u8);
+                    let append = numbers.below(6) == 0;
+                    let end = contents.write_at(&drive, at, &bytes, append).unwrap();
+                    let at = if append { model.len() } else { at as usize };
+                    if model.len() < at + bytes.len() {
+                        model.resize(at + bytes.len(), 0);
+                    }
+                    model[at..at + bytes.len()].copy_from_slice(&bytes);
+                    assert_eq!(end as usize, at + bytes.len());
+                }
+                5 | 6 => {
+                    let size = numbers.below(model.len() as u64 + 9000) as usize;
+                    contents.set_len(size as u64);
+                    model.resize(size, 0);
+                }
+                7 => assert!(contents.flush(&drive)),
+                _ => {
+                    let at = numbers.below(model.len() as u64 + 100);
+                    let mut buffer = vec![0x55; numbers.below(12_000) as usize];
+                    let n = contents.read_at(&drive, at, &mut buffer).unwrap();
+                    let from = (at as usize).min(model.len());
+                    let want = &model[from..(from + buffer.len()).min(model.len())];
+                    assert_eq!(&buffer[..n], want, "seed {seed} step {step}");
+                }
+            }
+            assert_eq!(contents.len(), model.len() as u64);
+        }
+        assert_eq!(contents.read_all(&drive).unwrap(), model, "seed {seed}");
+        assert!(contents.flush(&drive));
+        assert_eq!(drive.data(), model, "seed {seed}: written back");
+    }
+}
+
+#[test]
+fn a_file_detached_from_its_drive_keeps_its_bytes() {
+    // Deleted (or replaced by a rename) while a handle reads it: as on
+    // Windows, the handle still reads what the file held.
+    let drive = Drive::with(pattern(10_000, 9));
+    let mut contents = Contents::on_drive("/C/old.dll", None, 10_000);
+    contents.write_at(&drive, 0, b"MZ", false).unwrap();
+    let mut expected = drive.data();
+    expected[..2].copy_from_slice(b"MZ");
+    assert!(contents.detach(&drive));
+    drive.gone();
+    assert_eq!(contents.read_all(&drive).unwrap(), expected);
+    contents.deleted = true;
+    assert!(contents.flush(&drive));
+    assert_eq!(drive.writes.load(Ordering::SeqCst), 0, "a deleted file is not written back");
+}
+
+#[test]
+fn a_file_not_changed_is_not_written_back() {
+    let drive = Drive::with(pattern(5000, 2));
+    let mut contents = Contents::on_drive("/C/read.only", None, 5000);
+    contents.read_all(&drive).unwrap();
+    assert!(contents.flush(&drive));
+    assert_eq!(drive.writes.load(Ordering::SeqCst), 0);
+}

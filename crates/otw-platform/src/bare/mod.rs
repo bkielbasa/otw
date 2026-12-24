@@ -90,6 +90,16 @@ pub trait System: Send + Sync {
     /// Wake one thread blocked on `word`, or all of them.
     fn wake(&self, _word: &core::sync::atomic::AtomicU32, _all: bool) {}
     fn read_file(&self, path: &str) -> Option<Vec<u8>>;
+    /// Up to `buffer.len()` bytes of the file at `path` from `offset`:
+    /// how many (fewer at its end); None if it cannot be read. Read whole
+    /// and cut where the system reads no parts.
+    fn read_file_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Option<usize> {
+        let data = self.read_file(path)?;
+        let start = offset.min(data.len() as u64) as usize;
+        let n = buffer.len().min(data.len() - start);
+        buffer[..n].copy_from_slice(&data[start..start + n]);
+        Some(n)
+    }
     fn write_file(&self, path: &str, data: &[u8]) -> bool;
     fn info(&self, path: &str) -> Option<FileInfo>;
     /// Whether the drive of `path` tells its files apart from their names

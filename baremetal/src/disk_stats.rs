@@ -62,8 +62,8 @@ impl Default for Counter {
     }
 }
 
-/// Files read whole from a drive (each open of a file no handle has open
-/// reads all of it).
+/// Files read whole from a drive (the loader's DLLs, a file copied; an
+/// open handle reads parts, `PART_READS`).
 pub static FILE_READS: Counter = Counter::new();
 /// Files written back whole to a drive (each flush and last close of a
 /// file changed writes all of it again).
@@ -74,10 +74,15 @@ pub static DISK_READS: Counter = Counter::new();
 pub static DISK_WRITES: Counter = Counter::new();
 /// The disk's own cache flushed to its medium.
 pub static FLUSHES: Counter = Counter::new();
+/// Parts of open files read from a drive (#1806: what a handle reads).
+pub static PART_READS: Counter = Counter::new();
+/// Open files written back in parts (#1806: what handles changed, its
+/// bytes).
+pub static PART_WRITES: Counter = Counter::new();
 
-/// All five, in the order above.
-pub fn all() -> [Totals; 5] {
-    [FILE_READS.totals(), FILE_WRITES.totals(), DISK_READS.totals(), DISK_WRITES.totals(), FLUSHES.totals()]
+/// All seven, in the order above.
+pub fn all() -> [Totals; 7] {
+    [FILE_READS.totals(), FILE_WRITES.totals(), DISK_READS.totals(), DISK_WRITES.totals(), FLUSHES.totals(), PART_READS.totals(), PART_WRITES.totals()]
 }
 
 /// Bytes as MB with one decimal.
@@ -107,8 +112,8 @@ fn rate(bytes: u64, us: u64) -> String {
 
 /// The About page's "Disk activity" text (and the profile report's line),
 /// from `all()`.
-pub fn describe(t: &[Totals; 5]) -> String {
-    let [file_reads, file_writes, disk_reads, disk_writes, flushes] = t;
+pub fn describe(t: &[Totals; 7]) -> String {
+    let [file_reads, file_writes, disk_reads, disk_writes, flushes, part_reads, part_writes] = t;
     let mut text = alloc::format!(
         "files read whole: {} ({} in {}); written back whole: {} ({} in {}",
         file_reads.count,
@@ -122,7 +127,16 @@ pub fn describe(t: &[Totals; 5]) -> String {
         text += &alloc::format!("; longest {} for {}", time(file_writes.worst_us), mb(file_writes.worst_bytes));
     }
     text += &alloc::format!(
-        ")\ndisk: read {} in {} ({}, {} reads), written {} in {} ({}, {} writes), {} flushes in {}",
+        ")\nparts read: {} ({} in {}); written back in parts: {} ({} in {})",
+        part_reads.count,
+        mb(part_reads.bytes),
+        time(part_reads.us),
+        part_writes.count,
+        mb(part_writes.bytes),
+        time(part_writes.us)
+    );
+    text += &alloc::format!(
+        "\ndisk: read {} in {} ({}, {} reads), written {} in {} ({}, {} writes), {} flushes in {}",
         mb(disk_reads.bytes),
         time(disk_reads.us),
         rate(disk_reads.bytes, disk_reads.us),
@@ -158,10 +172,13 @@ mod tests {
             Totals { count: 900, bytes: 60 << 20, us: 3_000_000, ..Totals::default() },
             Totals { count: 4000, bytes: 220 << 20, us: 11_000_000, ..Totals::default() },
             Totals { count: 12, bytes: 0, us: 450_000, ..Totals::default() },
+            Totals { count: 5000, bytes: 40 << 20, us: 1_500_000, ..Totals::default() },
+            Totals { count: 80, bytes: 3 << 20, us: 200_000, ..Totals::default() },
         ];
         assert_eq!(
             describe(&t),
             "files read whole: 120 (52.0 MB in 2.3 s); written back whole: 37 (210.0 MB in 14.0 s; longest 1.3 s for 12.0 MB)\n\
+             parts read: 5000 (40.0 MB in 1.5 s); written back in parts: 80 (3.0 MB in 200 ms)\n\
              disk: read 60.0 MB in 3.0 s (20.0 MB/s, 900 reads), written 220.0 MB in 11.0 s (20.0 MB/s, 4000 writes), 12 flushes in 450 ms"
         );
     }
@@ -169,8 +186,9 @@ mod tests {
     #[test]
     fn nothing_yet_reads_as_zeros() {
         assert_eq!(
-            describe(&[Totals::default(); 5]),
+            describe(&[Totals::default(); 7]),
             "files read whole: 0 (0.0 MB in 0 ms); written back whole: 0 (0.0 MB in 0 ms)\n\
+             parts read: 0 (0.0 MB in 0 ms); written back in parts: 0 (0.0 MB in 0 ms)\n\
              disk: read 0.0 MB in 0 ms (-, 0 reads), written 0.0 MB in 0 ms (-, 0 writes), 0 flushes in 0 ms"
         );
     }

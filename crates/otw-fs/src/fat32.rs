@@ -8,6 +8,7 @@
 
 mod check;
 mod format;
+mod parts;
 mod write;
 
 pub use check::CheckReport;
@@ -219,6 +220,9 @@ pub struct Fat32FileSystem {
     /// Directories read, kept until something is written (see
     /// [`Directories`]).
     directories: Arc<std::sync::Mutex<Directories>>,
+    /// Files' cluster chains walked, by first cluster (see
+    /// [`parts::Chains`]).
+    chains: Arc<std::sync::Mutex<parts::Chains>>,
     /// The time to put on what is written (Unix seconds).
     clock: fn() -> u64,
 }
@@ -362,6 +366,7 @@ impl Fat32FileSystem {
             fsinfo_sector: if fsinfo_sector < reserved_sectors { fsinfo_sector } else { 0 },
             writer: Arc::new(std::sync::Mutex::new(write::WriteState::default())),
             directories: Arc::default(),
+            chains: Arc::default(),
             clock: || 0,
         })
     }
@@ -486,27 +491,17 @@ impl Fat32FileSystem {
         if size as u64 > self.volume.size() {
             return Err(Fat32Error::InvalidFileSize(entry.size));
         }
-        if size == 0 {
-            return Ok(Vec::new());
-        }
         // No more than its clusters hold: the entry's size is the disk's
-        // number, up to 4 GiB for a file of one cluster (#352).
-        let chain = self.cluster_chain(entry.cluster)?;
-        let cluster_bytes = self.sectors_per_cluster as usize * self.bytes_per_sector as usize;
-        if chain.len().saturating_mul(cluster_bytes) < size {
-            return Err(Fat32Error::BrokenChain(entry.cluster));
-        }
-        let mut contents = Vec::with_capacity(size);
-        for cluster in chain {
-            let cluster_data = self.read_cluster(cluster)?;
-            let remaining = size - contents.len();
-            if remaining == 0 {
-                break;
+        // number, up to 4 GiB for a file of one cluster (#352): checked
+        // before the bytes are made.
+        if size > 0 {
+            let clusters = if entry.cluster < 2 { 0 } else { self.extents(entry.cluster)?.clusters() as usize };
+            if clusters.saturating_mul(self.sectors_per_cluster as usize * self.bytes_per_sector as usize) < size {
+                return Err(Fat32Error::BrokenChain(entry.cluster));
             }
-            let take = remaining.min(cluster_data.len());
-            contents.extend_from_slice(&cluster_data[..take]);
         }
-        if contents.len() != size {
+        let mut contents = vec![0u8; size];
+        if self.read_entry_at(entry, 0, &mut contents)? != size {
             return Err(Fat32Error::BrokenChain(entry.cluster));
         }
         Ok(contents)

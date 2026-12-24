@@ -1,6 +1,7 @@
-//! Files, through the system (`System`): read whole when first opened,
-//! shared by every handle open on them (`open_files`), written back whole
-//! when flushed or when a handle that changed them is dropped.
+//! Files, through the system (`System`): read a part at a time as they are
+//! read, shared by every handle open on them (`open_files`), what handles
+//! write kept in pages (`file_pages`) and written back when flushed or
+//! when a handle that changed them is dropped.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -23,6 +24,10 @@ fn text(path: &impl AsRef<Path>) -> &str {
 }
 
 pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+    // Open now: as its handles have made it.
+    if let Some(shared) = OPEN.get_file(text(&path), identity(text(&path))) {
+        return lock(&shared).read_all(&Drives).ok_or_else(failed);
+    }
     system().read_file(text(&path)).ok_or_else(not_found)
 }
 
@@ -31,6 +36,14 @@ pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
 }
 
 pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    // Open now: through its handles' contents, which would otherwise
+    // read the drive's new bytes as theirs.
+    if let Some(shared) = OPEN.get_file(text(&path), identity(text(&path))) {
+        let mut open = lock(&shared);
+        open.set_len(0);
+        open.write_at(&Drives, 0, contents.as_ref(), false).ok_or_else(failed)?;
+        return flush_contents(&mut open);
+    }
     OPEN.writing(&[text(&path)], || system().write_file(text(&path), contents.as_ref())).then_some(()).ok_or_else(failed)
 }
 
@@ -63,6 +76,33 @@ pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
 /// The files open now, shared by their handles.
 static OPEN: super::super::open_files::OpenFiles = super::super::open_files::OpenFiles::new();
 
+fn lock(shared: &super::super::open_files::Shared) -> super::sync::MutexGuard<'_, super::super::open_files::Contents> {
+    shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner)
+}
+
+/// Where open files' bytes are: the system's drives.
+struct Drives;
+
+impl super::super::open_files::Store for Drives {
+    fn read_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Option<usize> {
+        system().read_file_at(path, offset, buffer)
+    }
+    fn write_whole(&self, path: &str, data: &[u8]) -> bool {
+        system().write_file(path, data)
+    }
+}
+
+/// The file at `path` is about to go from its drive (deleted, or
+/// replaced by a rename) with no other name left: its handles keep what
+/// it held, read into memory first.
+fn detach(path: &str, linked: Option<(u64, u64)>) {
+    if linked.is_none() {
+        if let Some(shared) = OPEN.get(path) {
+            lock(&shared).detach(&Drives);
+        }
+    }
+}
+
 /// The file open by the name `path` if it has other names (hard links) on
 /// its drive: told before `path` goes, so that it can be found a name it
 /// still has after (`remaining`).
@@ -80,6 +120,7 @@ fn remaining(linked: Option<(u64, u64)>) -> Option<String> {
 pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
     let path = text(&path);
     let linked = linked(path);
+    detach(path, linked);
     if !OPEN.writing(&[path], || system().remove(path)) {
         return Err(not_found());
     }
@@ -110,11 +151,17 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     // What open handles wrote goes along (written back first, so the
     // file renamed has it), open by this name or another of the file's.
     let (from, to) = (text(&from), text(&to));
-    if let Some(shared) = OPEN.get_file(from, identity(from)) {
-        flush_contents(&mut shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner))?;
+    let moving = OPEN.get_file(from, identity(from));
+    if let Some(shared) = &moving {
+        flush_contents(&mut lock(shared))?;
     }
-    // A file replaced that has other names lives on through them.
+    // A file replaced that has other names lives on through them; one
+    // that has none, its handles keep reading (not the file renamed, by
+    // another spelling or name).
     let linked = linked(to);
+    if !OPEN.get(to).is_some_and(|there| moving.as_ref().is_some_and(|moving| super::sync::Arc::ptr_eq(moving, &there))) {
+        detach(to, linked);
+    }
     if !OPEN.writing(&[from, to], || system().rename(from, to)) {
         return Err(failed());
     }
@@ -134,11 +181,9 @@ pub fn hard_link(original: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Resu
 }
 
 pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
-    // (Open by this name or another of the file's.)
-    let data = match OPEN.get_file(text(&from), identity(text(&from))) {
-        Some(shared) => shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner).data.clone(),
-        None => read(from)?,
-    };
+    // (Open by this name or another of the file's: as its handles have
+    // made it, `read`.)
+    let data = read(from)?;
     write(to, &data)?;
     Ok(data.len() as u64)
 }
@@ -266,7 +311,7 @@ pub fn metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     // A file open now (by this name or another of its) is as long as its
     // handles have made it.
     if let Some(shared) = OPEN.get_file(text(&path), info.file) {
-        info.size = shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner).data.len() as u64;
+        info.size = lock(&shared).len();
     }
     Ok(Metadata { info, times_of: None })
 }
@@ -396,9 +441,9 @@ fn flush_contents(contents: &mut super::super::open_files::Contents) -> io::Resu
         // (Counted as a write of the file itself too: an open of another
         // of its names reading it meanwhile reads it again.)
         let file = contents.file.map(super::super::open_files::file_key);
-        let path = contents.path.as_str();
-        let keys: Vec<&str> = core::iter::once(path).chain(file.as_deref()).collect();
-        OPEN.writing(&keys, || system().write_file(path, &contents.data)).then_some(()).ok_or_else(failed)?;
+        let path = contents.path.clone();
+        let keys: Vec<&str> = core::iter::once(path.as_str()).chain(file.as_deref()).collect();
+        return OPEN.writing(&keys, || contents.flush(&Drives)).then_some(()).ok_or_else(failed);
     }
     contents.dirty = false;
     Ok(())
@@ -436,7 +481,7 @@ impl File {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         let (size, dirty, identity) = {
             let contents = file.contents();
-            (contents.data.len() as u64, contents.dirty, contents.file)
+            (contents.len(), contents.dirty, contents.file)
         };
         Ok(Metadata {
             info: super::FileInfo {
@@ -472,11 +517,8 @@ impl File {
         if !file.writable {
             return Err(Error::from(ErrorKind::PermissionDenied));
         }
-        let mut contents = file.contents();
-        // (A program's size: past what the kernel's heap can give, the
-        // disk is full, not the kernel stopped, #352.)
-        crate::sized::resize(&mut contents.data, size).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
-        contents.dirty = true;
+        // (A program's size takes no memory: the pages it changes do.)
+        file.contents().set_len(size);
         Ok(())
     }
     pub fn sync_all(&self) -> io::Result<()> {
@@ -519,14 +561,8 @@ impl File {
 impl Read for &File {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
-        let position = file.position as usize;
-        let n = {
-            let contents = file.contents();
-            let start = position.min(contents.data.len());
-            let n = buffer.len().min(contents.data.len() - start);
-            buffer[..n].copy_from_slice(&contents.data[start..start + n]);
-            n
-        };
+        let position = file.position;
+        let n = file.contents().read_at(&Drives, position, buffer).ok_or_else(failed)?;
         file.position += n as u64;
         Ok(n)
     }
@@ -539,7 +575,7 @@ impl Write for &File {
             return Err(Error::from(ErrorKind::PermissionDenied));
         }
         let (position, append) = (file.position, file.append);
-        let end = file.contents().write_at(position, buffer, append).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+        let end = file.contents().write_at(&Drives, position, buffer, append).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
         file.position = end;
         Ok(buffer.len())
     }
@@ -553,7 +589,7 @@ impl Seek for &File {
         let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         let position = match from {
             SeekFrom::Start(offset) => offset as i64,
-            SeekFrom::End(offset) => file.contents().data.len() as i64 + offset,
+            SeekFrom::End(offset) => file.contents().len() as i64 + offset,
             SeekFrom::Current(offset) => file.position as i64 + offset,
         };
         if position < 0 {
@@ -647,10 +683,11 @@ impl OpenOptions {
         let identity = info.and_then(|i| i.file);
         let contents = OPEN
             .open(path.as_str(), identity, || {
+                // (Its size only: its bytes are read when asked for.)
                 found = true;
-                system().read_file(path.as_str()).or_else(|| {
+                system().info(path.as_str()).filter(|info| !info.directory).map(|info| info.size).or_else(|| {
                     found = false;
-                    (self.create || self.create_new).then(Vec::new)
+                    (self.create || self.create_new).then_some(0)
                 })
             })
             .ok_or_else(not_found)?;
@@ -662,12 +699,12 @@ impl OpenOptions {
             }
             if !found || (self.truncate && writable) {
                 if found {
-                    contents.data.clear();
+                    contents.set_len(0);
                 }
                 contents.dirty = writable;
             }
             if self.append {
-                let end = contents.data.len() as u64;
+                let end = contents.len();
                 drop(contents);
                 file.position = end;
             }

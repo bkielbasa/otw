@@ -294,6 +294,16 @@ pub trait FileSystem: Send + Sync {
     /// The entry at `path` (the root: a directory with no name).
     fn info(&self, path: &str) -> Result<FsEntry, FsError>;
     fn read_file(&self, path: &str) -> Result<Vec<u8>, FsError>;
+    /// Up to `buffer.len()` bytes of the file at `path` from `offset`:
+    /// how many (0 at or past its end). Read whole and cut where a file
+    /// system reads no parts.
+    fn read_file_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        let data = self.read_file(path)?;
+        let start = (offset.min(data.len() as u64)) as usize;
+        let n = buffer.len().min(data.len() - start);
+        buffer[..n].copy_from_slice(&data[start..start + n]);
+        Ok(n)
+    }
     fn write_file(&self, path: &str, data: &[u8]) -> Result<(), FsError>;
     fn create_dir(&self, path: &str) -> Result<(), FsError>;
     fn remove(&self, path: &str) -> Result<(), FsError>;
@@ -354,6 +364,10 @@ impl FileSystem for Fat32FileSystem {
 
     fn read_file(&self, path: &str) -> Result<Vec<u8>, FsError> {
         Ok(Fat32FileSystem::read_file(self, path)?)
+    }
+
+    fn read_file_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        Ok(Fat32FileSystem::read_at(self, path, offset, buffer)?)
     }
 
     fn write_file(&self, path: &str, data: &[u8]) -> Result<(), FsError> {
@@ -451,6 +465,12 @@ impl FileSystem for NtfsFileSystem {
 
     fn read_file(&self, path: &str) -> Result<Vec<u8>, FsError> {
         Ok(NtfsFileSystem::read_file(self, path)?)
+    }
+
+    fn read_file_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        let data = NtfsFileSystem::read_file_at(self, path, offset, buffer.len())?;
+        buffer[..data.len()].copy_from_slice(&data);
+        Ok(data.len())
     }
 
     fn write_file(&self, path: &str, data: &[u8]) -> Result<(), FsError> {

@@ -403,6 +403,24 @@ impl System for Kernel {
         Some(data)
     }
 
+    fn read_file_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Option<usize> {
+        if let Some((fs, rest)) = self.other(path) {
+            return fs.read_file_at(&rest, offset, buffer).ok();
+        }
+        let path = on_drive(path)?;
+        if let Some(entry) = self.files.lock().get(&key(&path)) {
+            let (_, data) = entry.as_ref()?;
+            let start = offset.min(data.len() as u64) as usize;
+            let n = buffer.len().min(data.len() - start);
+            buffer[..n].copy_from_slice(&data[start..start + n]);
+            return Some(n);
+        }
+        let started = crate::apic::now_us();
+        let n = self.drive.as_ref()?.read_at(&path, offset, buffer).ok()?;
+        crate::disk_stats::PART_READS.add(n as u64, crate::apic::now_us() - started);
+        Some(n)
+    }
+
     fn write_file(&self, path: &str, data: &[u8]) -> bool {
         if let Some((fs, rest)) = self.other(path) {
             return Self::other_result("writing", path, fs.write_file(&rest, data));

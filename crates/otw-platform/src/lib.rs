@@ -158,6 +158,7 @@ mod host_env;
 pub mod barrier;
 pub mod bluetooth;
 pub mod bound_tcp;
+pub mod file_pages;
 pub mod filetime;
 pub mod int_float;
 pub mod lines;

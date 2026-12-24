@@ -509,6 +509,7 @@ impl Fat32FileSystem {
             return Ok(());
         }
         state.changing(first);
+        self.forget_chain(first);
         let clusters = self.cluster_chain(first)?;
         let changes: Vec<(u32, u32)> = clusters.iter().map(|&c| (c, 0)).collect();
         self.set_fat(&changes)?;
@@ -753,6 +754,7 @@ impl Fat32FileSystem {
     /// new data, which a copy beside the old would not; there was no room
     /// for that copy.
     fn replace_in_place(&self, state: &mut Writing<'_>, parent: u32, found: &Found, data: &[u8], now: (u16, u16)) -> Result<(), Fat32Error> {
+        self.forget_chain(found.entry.cluster);
         let old = self.cluster_chain(found.entry.cluster)?;
         let needed = data.len().div_ceil(self.cluster_bytes());
         let kept = needed.min(old.len());
@@ -952,6 +954,7 @@ impl Fat32FileSystem {
     /// kernel in `EFI\BOOT` on a partition with no room for a copy.
     pub fn link(&self, from: &str, to: &str, free_old: bool) -> Result<(), Fat32Error> {
         let mut state = self.lock_writer()?;
+        self.forget_chains();
         let source = self.find(from)?;
         if source.entry.is_directory() {
             return Err(Fat32Error::IsADirectory(from.to_string()));
@@ -991,6 +994,7 @@ impl Fat32FileSystem {
     /// another entry holds them ([`Self::link`]).
     pub fn forget(&self, path: &str) -> Result<(), Fat32Error> {
         let state = self.lock_writer()?;
+        self.forget_chains();
         let found = self.find(path)?;
         if found.entry.is_directory() {
             return Err(Fat32Error::IsADirectory(path.to_string()));
@@ -1005,6 +1009,7 @@ impl Fat32FileSystem {
     /// Only while nothing else writes the volume.
     pub fn free_lost_clusters(&self) -> Result<u32, Fat32Error> {
         let mut state = self.lock_writer()?;
+        self.forget_chains();
         let fat = self.fat_entries()?;
         let end = self.cluster_count + 2;
         let mut reached = vec![false; end as usize];
