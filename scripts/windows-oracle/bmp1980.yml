@@ -1,0 +1,38 @@
+# IDWriteBitmapRenderTarget: its vtable slots and what Windows answers (#1980).
+name: bmp1980
+on:
+  push:
+    branches: [ci-1980]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $libs = "dwrite.lib", "gdi32.lib", "user32.lib"
+          cl /nologo /W3 /EHsc /MT /DT2 /DT3 bmp1980.cpp @libs /Febin/bmp1980-x64.exe *> out\build.txt
+          if ($LASTEXITCODE) { cl /nologo /W3 /EHsc /MT /DT2 bmp1980.cpp @libs /Febin/bmp1980-x64.exe *>> out\build.txt }
+          if ($LASTEXITCODE) { cl /nologo /W3 /EHsc /MT bmp1980.cpp @libs /Febin/bmp1980-x64.exe *>> out\build.txt }
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\bmp1980-x64.exe > out\bmp1980-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\bmp1980-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bmp1980-${{ matrix.os }}
+          path: scripts/windows-oracle/out

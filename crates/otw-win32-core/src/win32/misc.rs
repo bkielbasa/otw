@@ -920,7 +920,7 @@ pub fn dispatch(
         // ChildWindowFromPointEx(parent, POINT, flags)
         "ChildWindowFromPointEx" => crate::win32::user::child_window_from_point(&ctx.shared.borrow().gui, args[0], args[1] as i32, args[2] as i32, args[3]),
         "InvalidateRgn" => call(ctx, memory, "USER32.dll", "InvalidateRect", &[args[0], 0, args[2]]),
-        "GetUpdateRgn" => 1, // NULLREGION
+        "GetUpdateRgn" => crate::win32::user::get_update_rgn(ctx, memory, args[0], args[1], args[2] != 0),
         "SetMenuDefaultItem" | "SetKeyboardState" => 1,
         // CopyImage(image, type, cx, cy, flags): the same image.
         "CopyImage" => args[0],

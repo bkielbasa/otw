@@ -24,6 +24,23 @@ pub(super) fn analyse(
     mode: u32,
     origin: (f32, f32),
 ) -> Option<Object> {
+    let m: [f32; 6] = if transform != 0 {
+        let bytes = memory.read_bytes_at(transform, 24)?;
+        std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4])))
+    } else {
+        IDENTITY
+    };
+    let rendered = render_run(ctx, memory, run, pixels_per_dip, m, origin)?;
+    Some(Object::Analysis { rendered, aliased: mode == 1 })
+}
+
+/// A DWRITE_MATRIX that changes nothing.
+pub(super) const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+/// A glyph run drawn into coverage at `origin` (DIPs), in pixels of
+/// `pixels_per_dip` and then through the matrix `m`: None for a run
+/// whose face is not OTW's.
+pub(super) fn render_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, run: u64, pixels_per_dip: f32, m: [f32; 6], origin: (f32, f32)) -> Option<fonts::Rendered> {
     // DWRITE_GLYPH_RUN: face, em size, count, indices, advances, offsets
     // (pointers of the process's size), the run and its arrays at their
     // whole addresses (a 64-bit program's may be above 4 GiB, #1666).
@@ -36,12 +53,6 @@ pub(super) fn analyse(
     let db = db_of(ctx, set);
     let data = face_data(ctx, &db, face);
     let coords = coords_of(ctx, face_va as u32, &data);
-    let m: [f32; 6] = if transform != 0 {
-        let bytes = memory.read_bytes_at(transform, 24)?;
-        std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4])))
-    } else {
-        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
-    };
     let ppd = if pixels_per_dip > 0.0 { pixels_per_dip } else { 1.0 };
     let scale = em * ppd / data.units_per_em as f32;
     let mut glyphs = Vec::with_capacity(count.min(4096));
@@ -68,8 +79,7 @@ pub(super) fn analyse(
     // Font units to pixels with the transform's 2×2 part (font y is up:
     // the y components are negated in `render`).
     let s = [scale * m[0], -scale * m[1], -scale * m[2], scale * m[3]];
-    let rendered = fonts::render_at(&data, &glyphs, s, &coords);
-    Some(Object::Analysis { rendered, aliased: mode == 1 })
+    Some(fonts::render_at(&data, &glyphs, s, &coords))
 }
 
 /// Hand figures to a program's ID2D1SimplifiedGeometrySink: SetFillMode,

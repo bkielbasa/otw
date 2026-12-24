@@ -15,7 +15,8 @@
 //! simple shaping and placements, `analyzer`) and number substitutions;
 //! text formats and text layouts of simple left-to-right text up to
 //! IDWriteTextLayout4, drawn through the program's renderer (`text`,
-//! `layout`, `draw`, #1948).
+//! `layout`, `draw`, #1948); GDI interop's bitmap render targets, glyph
+//! runs drawn into a memory DC's DIB (`target`, #1980).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -36,6 +37,7 @@ mod loader;
 mod text;
 mod layout;
 mod draw;
+mod target;
 #[cfg(test)]
 mod core_tests;
 #[cfg(test)]
@@ -159,6 +161,8 @@ enum Object {
     TextLayout,
     Typography,
     InlineObject,
+    /// A bitmap render target (#1980): what it holds is `State::targets`'.
+    BitmapTarget,
 }
 
 impl Object {
@@ -187,6 +191,7 @@ impl Object {
             Object::TextLayout => Kind::TextLayout,
             Object::Typography => Kind::Typography,
             Object::InlineObject => Kind::InlineObject,
+            Object::BitmapTarget => Kind::BitmapTarget,
         }
     }
 }
@@ -261,6 +266,8 @@ pub struct State {
     /// The text formats, layouts, typographies and trimming signs, by
     /// object.
     items: HashMap<u32, text::Item>,
+    /// The bitmap render targets, by object.
+    targets: HashMap<u32, target::Target>,
 }
 
 impl std::fmt::Debug for State {
@@ -333,6 +340,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if refs == Some(0) && matches!(object_here, Object::TextFormat | Object::TextLayout | Object::Typography | Object::InlineObject) {
                 drop(shared);
                 text::released(ctx, this);
+                return ok(0);
+            }
+            // A bitmap render target's DC and bitmap go with it (Sublime
+            // Text makes one about once a second).
+            if refs == Some(0) && matches!(object_here, Object::BitmapTarget) {
+                drop(shared);
+                target::released(ctx, memory, this);
                 return ok(0);
             }
             return ok(refs.unwrap_or(0).max(1) as u64);
@@ -1577,6 +1591,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 ok(S_OK)
             }
             _ => ok(E_INVALIDARG),
+        },
+        // ── Bitmap render targets (#1980) ──
+        (Object::Interop, "CreateBitmapRenderTarget") => ok(target::create(ctx, memory, a)),
+        (Object::BitmapTarget, method) => match target::call(ctx, memory, method, a) {
+            text::Answer::Value(value) => ok(value),
+            text::Answer::Float(value) => {
+                if memory.ptr_size() == 4 {
+                    // In EAX, for `RESULT_FLOAT_THIS`.
+                    return Some(ApiOutcome::new(value.to_bits(), count));
+                }
+                memory.set_xmm0(value.to_bits() as u64);
+                ok(0)
+            }
         },
         // ── Text analysis (#439) ──
         (Object::Factory, "CreateTextAnalyzer") => {

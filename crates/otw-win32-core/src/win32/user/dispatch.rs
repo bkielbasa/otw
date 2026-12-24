@@ -1077,25 +1077,7 @@ pub(super) fn dispatch_call(
                 let _ = write_rect(memory, args[1], bounds);
             }
             if args[2] != 0 && !bounds.is_empty() {
-                let erase = ctx
-                    .shared
-                    .borrow()
-                    .gui
-                    .window(args[0])
-                    .map(|w| w.erase)
-                    .unwrap_or(false);
-                if erase {
-                    let hdc = crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), DcTarget::Window {
-                        hwnd: args[0],
-                        client: true,
-                        paint: None,
-                    });
-                    send(ctx, memory, args[0], WM_ERASEBKGND, hdc, 0);
-                    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
-                    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(args[0]) {
-                        w.erase = false;
-                    }
-                }
+                erase_if_pending(ctx, memory, args[0]);
             }
             ok((!bounds.is_empty()) as u32)
         }

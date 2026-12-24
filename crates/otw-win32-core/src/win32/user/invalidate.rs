@@ -301,6 +301,47 @@ pub fn end_paint(ctx: &ApiContext, hwnd: u32, hdc: u32) {
     crate::win32::see_through::update_holes(&mut shared, hwnd);
 }
 
+/// GetUpdateRect's and GetUpdateRgn's `erase`: the window's background
+/// erased now (WM_ERASEBKGND) if its update asks for that, once.
+pub fn erase_if_pending(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let erase = ctx.shared.borrow().gui.window(hwnd).map(|w| w.erase).unwrap_or(false);
+    if !erase {
+        return;
+    }
+    let hdc = crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), DcTarget::Window { hwnd, client: true, paint: None });
+    send(ctx, memory, hwnd, WM_ERASEBKGND, hdc, 0);
+    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.erase = false;
+    }
+}
+
+/// GetUpdateRgn(hwnd, hrgn, erase): the window's update region (client
+/// coordinates) copied into the region `hrgn`; NULLREGION, SIMPLEREGION
+/// or COMPLEXREGION, ERROR (0) without such a window or region. Sublime
+/// Text selects it as its paint DC's clip before blitting its frame
+/// (#1980): a stub that left the region empty clipped every frame away.
+pub fn get_update_rgn(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hrgn: u32, erase: bool) -> u32 {
+    let region = {
+        let shared = ctx.shared.borrow();
+        let Some(window) = shared.gui.window(hwnd) else { return 0 };
+        let rects = window.update.rects.iter().map(|r| rtl::client_rect_flip(window, *r)).collect();
+        crate::win32::gfx::Region { rects }
+    };
+    let kind = crate::win32::gdi::region_kind(&region);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        match shared.gdi.objects.get_mut(&hrgn) {
+            Some(crate::win32::gdi::GdiObject::Region(target)) => *target = region,
+            _ => return 0,
+        }
+    }
+    if erase && kind != 1 {
+        erase_if_pending(ctx, memory, hwnd);
+    }
+    kind
+}
+
 /// Send WM_PAINT now if the window has a pending update.
 pub fn update_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let needs = {
@@ -332,3 +373,7 @@ pub fn update_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) 
         );
     }
 }
+
+#[cfg(test)]
+#[path = "invalidate_tests.rs"]
+mod tests;

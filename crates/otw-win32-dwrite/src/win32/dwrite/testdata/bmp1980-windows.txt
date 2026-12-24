@@ -1,0 +1,141 @@
+slot interop CreateFontFromLOGFONT=3
+slot interop ConvertFontToLOGFONT=4
+slot interop ConvertFontFaceToLOGFONT=5
+slot interop CreateFontFaceFromHdc=6
+slot interop CreateBitmapRenderTarget=7
+slot interop1 CreateFontFromLOGFONT=8
+slot interop1 GetFontSignature(face)=9
+slot interop1 GetFontSignature(font)=10
+slot interop1 GetMatchingFontsByLOGFONT=11
+iid IDWriteGdiInterop=1edd9491-9853-4299-898f-6432983b6f3a
+iid IDWriteGdiInterop1=4556be70-3abd-4f70-90be-421780a6f515
+slot target DrawGlyphRun=3
+slot target GetMemoryDC=4
+slot target GetPixelsPerDip=5
+slot target SetPixelsPerDip=6
+slot target GetCurrentTransform=7
+slot target SetCurrentTransform=8
+slot target GetSize=9
+slot target Resize=10
+slot target1 GetTextAntialiasMode=11
+slot target1 SetTextAntialiasMode=12
+iid IDWriteBitmapRenderTarget=5e5a32a3-8dff-4773-9ff6-0696eab77267
+iid IDWriteBitmapRenderTarget1=791e8298-3ef3-4230-9880-c9bdecc42064
+slot target2 GetBitmapData=13
+iid IDWriteBitmapRenderTarget2=c553a742-fc01-44da-a66e-b8b9ed6c3995
+slot target3 GetPaintFeatureLevel=14
+slot target3 DrawPaintGlyphRun=15
+slot target3 DrawGlyphRunWithColorSupport=16
+iid IDWriteBitmapRenderTarget3=aeec37db-c337-40f1-8e2a-9a41b167b238
+interop QI IDWriteGdiInterop1=00000000
+create 0x0: hr=00000000 target=1
+0x0: dc=1 bitmap=1 getobject=32 type=7 w=1 h=1 widthbytes=2 planes=1 bpp=1 bits=0 bi.size=0 bi.w=0 bi.h=0 bi.bpp=0 bi.compression=0 bi.sizeimage=0 bi.clrused=0 masks=0,0,0 section=0000000000000000 offset=0
+0x0: dc type=10 mapmode=1 graphicsmode=2 bkmode=2 textcolor=000000 bkcolor=ffffff textalign=0 layout=0 font=1 pen=1 brush=1
+0x0: ppd=1 transform=00000000 1 0 0 1 0 0 size=00000000 0x0
+create 0x5: hr=00000000 target=1
+0x5: dc=1 bitmap=1 getobject=32 type=7 w=1 h=1 widthbytes=2 planes=1 bpp=1 bits=0 bi.size=0 bi.w=0 bi.h=0 bi.bpp=0 bi.compression=0 bi.sizeimage=0 bi.clrused=0 masks=0,0,0 section=0000000000000000 offset=0
+0x5: dc type=10 mapmode=1 graphicsmode=2 bkmode=2 textcolor=000000 bkcolor=ffffff textalign=0 layout=0 font=1 pen=1 brush=1
+create huge: hr=80004005 target=0
+create screen dc 3x2: hr=00000000
+screen 3x2: dc=1 bitmap=1 getobject=104 type=7 w=3 h=2 widthbytes=12 planes=1 bpp=32 bits=1 bi.size=40 bi.w=3 bi.h=2 bi.bpp=32 bi.compression=0 bi.sizeimage=24 bi.clrused=0 masks=0,0,0 section=0000000000000000 offset=0
+screen 3x2: dc type=10 mapmode=1 graphicsmode=2 bkmode=2 textcolor=000000 bkcolor=ffffff textalign=0 layout=0 font=1 pen=1 brush=1
+screen 3x2: pixels=6 nonzero=0 first=00000000
+create lometric dc 3x2: hr=00000000
+lometric 3x2: dc=1 bitmap=1 getobject=104 type=7 w=3 h=2 widthbytes=12 planes=1 bpp=32 bits=1 bi.size=40 bi.w=3 bi.h=2 bi.bpp=32 bi.compression=0 bi.sizeimage=24 bi.clrused=0 masks=0,0,0 section=0000000000000000 offset=0
+lometric 3x2: dc type=10 mapmode=1 graphicsmode=2 bkmode=2 textcolor=000000 bkcolor=ffffff textalign=0 layout=0 font=1 pen=1 brush=1
+lometric 3x2: pixels=6 nonzero=0 first=00000000
+create 2x2: hr=00000000
+2x2: dc=1 bitmap=1 getobject=104 type=7 w=2 h=2 widthbytes=8 planes=1 bpp=32 bits=1 bi.size=40 bi.w=2 bi.h=2 bi.bpp=32 bi.compression=0 bi.sizeimage=16 bi.clrused=0 masks=0,0,0 section=0000000000000000 offset=0
+2x2: dc type=10 mapmode=1 graphicsmode=2 bkmode=2 textcolor=000000 bkcolor=ffffff textalign=0 layout=0 font=1 pen=1 brush=1
+2x2: pixels=4 nonzero=0 first=00000000
+2x2: ppd=1 transform=00000000 1 0 0 1 0 0 size=00000000 2x2
+2x2: memory dc again same=1
+target QI IDWriteBitmapRenderTarget=00000000 same=1
+target QI IDWriteBitmapRenderTarget1=00000000 same=1
+target QI IDWriteBitmapRenderTarget2=00000000 same=1
+target QI IDWriteBitmapRenderTarget3=80004002 same=0
+antialias default=0
+antialias set 1=00000000 get=0
+antialias set 2=80070057 get=1
+antialias set 0=00000000 get=1
+bitmapdata: hr=00000000 2x2 same_bits=1
+ppd set 2=00000000 get=1
+ppd set 0=80070057 get=2
+ppd set -1=80070057 get=2
+ppd set 1.5=00000000 get=2
+ppd set 1=00000000 get=1.5
+transform set=00000000
+after transform: ppd=1 transform=00000000 2 0.5 0 3 10 20 size=00000000 2x2
+transform set null=00000000
+after null transform: ppd=1 transform=00000000 1 0 0 1 0 0 size=00000000 2x2
+transform set singular=00000000
+after singular: ppd=1 transform=00000000 0 0 0 0 1 1 size=00000000 2x2
+gettransform null=c0000005 getsize null=c0000005
+resize 5x3: hr=00000000 same_dc=1 same_bitmap=0 old_bitmap_type=7
+5x3: dc=1 bitmap=1 getobject=104 type=7 w=5 h=3 widthbytes=20 planes=1 bpp=32 bits=1 bi.size=40 bi.w=5 bi.h=3 bi.bpp=32 bi.compression=0 bi.sizeimage=60 bi.clrused=0 masks=0,0,0 section=0000000000000000 offset=0
+5x3: dc type=10 mapmode=1 graphicsmode=2 bkmode=2 textcolor=000000 bkcolor=ffffff textalign=0 layout=0 font=1 pen=1 brush=1
+5x3: pixels=15 nonzero=4 first=11223344
+5x3: ppd=1 transform=00000000 1 0 0 1 0 0 size=00000000 5x3
+resize same: hr=00000000 same_bitmap=1
+5x3 again: dc=1 bitmap=1 getobject=104 type=7 w=5 h=3 widthbytes=20 planes=1 bpp=32 bits=1 bi.size=40 bi.w=5 bi.h=3 bi.bpp=32 bi.compression=0 bi.sizeimage=60 bi.clrused=0 masks=0,0,0 section=0000000000000000 offset=0
+5x3 again: dc type=10 mapmode=1 graphicsmode=2 bkmode=2 textcolor=000000 bkcolor=ffffff textalign=0 layout=0 font=1 pen=1 brush=1
+5x3 again: pixels=15 nonzero=15 first=55667788
+resize 0x0: hr=00000000
+resized 0x0: dc=1 bitmap=1 getobject=32 type=7 w=1 h=1 widthbytes=2 planes=1 bpp=1 bits=0 bi.size=0 bi.w=0 bi.h=0 bi.bpp=0 bi.compression=0 bi.sizeimage=0 bi.clrused=0 masks=0,0,0 section=0000000000000000 offset=0
+resized 0x0: dc type=10 mapmode=1 graphicsmode=2 bkmode=2 textcolor=000000 bkcolor=ffffff textalign=0 layout=0 font=1 pen=1 brush=1
+resized 0x0: ppd=1 transform=00000000 1 0 0 1 0 0 size=00000000 0x0
+resize 4x0: hr=00000000
+resize huge: hr=80004005
+after huge: ppd=1 transform=00000000 1 0 0 1 0 0 size=00000000 4x0
+params default: gamma=1.8 contrast=0.5 cleartype=1 geometry=1 mode=0
+arial upem=2048 ascent=1854 descent=434
+H 20 at 4,30 default: hr=00000000 box=5,15,18,30
+H 20 at 4,30 default: changed=102 outside_box=0 exact=0 exact_rgb=0 alpha_kept=102 alpha_ff=0 alpha_0=102 subpixel=102
+H 20 at 4,30 default over grey: hr=00000000 box=5,15,18,30
+H 20 at 4,30 default over grey: changed=117 outside_box=0 exact=0 exact_rgb=0 alpha_kept=117 alpha_ff=0 alpha_0=0 subpixel=93
+H 20 at 4,30 gray: hr=00000000 box=5,15,18,30
+H 20 at 4,30 gray: changed=89 outside_box=0 exact=0 exact_rgb=0 alpha_kept=89 alpha_ff=0 alpha_0=89 subpixel=76
+H 20 at 4,30 aliased: hr=00000000 box=5,15,16,30
+H 20 at 4,30 aliased: changed=74 outside_box=0 exact=74 exact_rgb=74 alpha_kept=74 alpha_ff=0 alpha_0=74 subpixel=0
+H 20 at 4,30 natural rgb: hr=00000000 box=5,15,18,30
+H 20 at 4,30 natural rgb: changed=117 outside_box=0 exact=33 exact_rgb=33 alpha_kept=117 alpha_ff=0 alpha_0=117 subpixel=84
+H 20 at 4,30 gdi classic: hr=00000000 box=5,15,16,30
+H 20 at 4,30 gdi classic: changed=100 outside_box=0 exact=18 exact_rgb=18 alpha_kept=100 alpha_ff=0 alpha_0=100 subpixel=82
+H 20 at 4.5,30.5 default: hr=00000000 box=5,15,18,31
+H 20 at 4.5,30.5 default: changed=129 outside_box=0 exact=0 exact_rgb=0 alpha_kept=129 alpha_ff=0 alpha_0=129 subpixel=129
+Hi 20 at 4,30 default: hr=00000000 box=5,15,22,30
+Hi 20 at 4,30 default: changed=141 outside_box=0 exact=0 exact_rgb=0 alpha_kept=141 alpha_ff=0 alpha_0=141 subpixel=141
+space 20: hr=00000000 box=4,30,4,30
+space 20: changed=0 outside_box=0 exact=0 exact_rgb=0 alpha_kept=0 alpha_ff=0 alpha_0=0 subpixel=0
+H at -30,30 (outside): hr=00000000 box=-29,15,-16,30
+H at -30,30 (outside): changed=0 outside_box=0 exact=0 exact_rgb=0 alpha_kept=0 alpha_ff=0 alpha_0=0 subpixel=0
+H at 55,30 (clipped): hr=00000000 box=56,15,69,30
+H at 55,30 (clipped): changed=55 outside_box=0 exact=0 exact_rgb=0 alpha_kept=55 alpha_ff=0 alpha_0=55 subpixel=55
+H white: hr=00000000 box=5,15,18,30
+H white: changed=117 outside_box=0 exact=24 exact_rgb=24 alpha_kept=117 alpha_ff=0 alpha_0=117 subpixel=87
+H null params: hr=80070057 box=0,0,0,0
+H null params: changed=0 outside_box=0 exact=0 exact_rgb=0 alpha_kept=0 alpha_ff=0 alpha_0=0 subpixel=0
+H 10 ppd 2: hr=00000000 box=5,15,18,30
+H 10 ppd 2: changed=102 outside_box=0 exact=0 exact_rgb=0 alpha_kept=102 alpha_ff=0 alpha_0=102 subpixel=102
+H 20 transform +10,+5: hr=00000000 box=15,20,28,35
+H 20 transform +10,+5: changed=102 outside_box=0 exact=0 exact_rgb=0 alpha_kept=102 alpha_ff=0 alpha_0=102 subpixel=102
+H 10 transform x2: hr=00000000 box=5,15,18,30
+H 10 transform x2: changed=102 outside_box=0 exact=0 exact_rgb=0 alpha_kept=102 alpha_ff=0 alpha_0=102 subpixel=102
+H 20 target grayscale: hr=00000000 box=5,15,17,30
+H 20 target grayscale: changed=89 outside_box=0 exact=38 exact_rgb=38 alpha_kept=0 alpha_ff=38 alpha_0=0 subpixel=0
+H 20 target grayscale over grey: hr=00000000 box=5,15,17,30
+H 20 target grayscale over grey: changed=89 outside_box=0 exact=38 exact_rgb=38 alpha_kept=0 alpha_ff=38 alpha_0=0 subpixel=0
+draw null run: hr=80070057
+draw null box: hr=00000000
+draw 0 glyphs: hr=00000000 box=4,30,4,30
+draw null face: hr=80070057 box=0,0,0,0
+draw em 0: hr=00000000 box=4,30,4,30
+H into 0x0: hr=00000000 box=-7,-7,-7,-7
+bullet Segoe UI: has=1
+bullet Tahoma: has=1
+bullet Arial: has=1
+bullet Consolas: has=1
+bullet Microsoft Sans Serif: has=1
+bullet MS Sans Serif: no family
+caption font Segoe UI height=-12: glyphs=2 bullet=0087 x=005b
+exit=0

@@ -207,6 +207,14 @@ fn method_args(kind: Kind, method: &str) -> Option<usize> {
             "Draw" => 7,
             _ => return None,
         },
+        (Kind::BitmapTarget, name) => match name {
+            "GetMemoryDC" | "GetPixelsPerDip" | "GetTextAntialiasMode" => 0,
+            "SetPixelsPerDip" | "GetCurrentTransform" | "SetCurrentTransform" | "GetSize" | "SetTextAntialiasMode"
+            | "GetBitmapData" => 1,
+            "Resize" => 2,
+            "DrawGlyphRun" => 7,
+            _ => return None,
+        },
     })
 }
 
@@ -278,7 +286,7 @@ pub(super) fn float_result(name: &str) -> bool {
     if let Some(method) = name.strip_prefix("DW_TextFormat_").or_else(|| name.strip_prefix("DW_TextLayout_")) {
         return text::float_result(method);
     }
-    matches!(name, "DW_Params_GetGamma" | "DW_Params_GetEnhancedContrast" | "DW_Params_GetClearTypeLevel")
+    matches!(name, "DW_Params_GetGamma" | "DW_Params_GetEnhancedContrast" | "DW_Params_GetClearTypeLevel" | "DW_BitmapTarget_GetPixelsPerDip")
 }
 
 /// The machine code a 32-bit program's vtable entry of a FLOAT getter

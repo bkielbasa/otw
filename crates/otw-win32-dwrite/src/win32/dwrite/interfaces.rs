@@ -30,6 +30,7 @@ pub(super) enum Kind {
     TextLayout,
     Typography,
     InlineObject,
+    BitmapTarget,
 }
 
 /// IDWriteTextFormat's methods, which IDWriteTextLayout begins with too.
@@ -454,10 +455,25 @@ pub(super) fn methods(kind: Kind) -> &'static [&'static str] {
         Kind::TextLayout => text_methods(true),
         Kind::Typography => &["AddFontFeature", "GetFontFeatureCount", "GetFontFeature"],
         Kind::InlineObject => &["Draw", "GetMetrics", "GetOverhangMetrics", "GetBreakConditions"],
+        // IDWriteBitmapRenderTarget to IDWriteBitmapRenderTarget2 (#1980,
+        // in the slots `bmp1980.cpp` measured).
+        Kind::BitmapTarget => &[
+            "DrawGlyphRun",
+            "GetMemoryDC",
+            "GetPixelsPerDip",
+            "SetPixelsPerDip",
+            "GetCurrentTransform",
+            "SetCurrentTransform",
+            "GetSize",
+            "Resize",
+            "GetTextAntialiasMode",
+            "SetTextAntialiasMode",
+            "GetBitmapData",
+        ],
     }
 }
 
-pub(super) const KINDS: [Kind; 23] = [
+pub(super) const KINDS: [Kind; 24] = [
     Kind::Factory,
     Kind::Collection,
     Kind::Family,
@@ -481,6 +497,7 @@ pub(super) const KINDS: [Kind; 23] = [
     Kind::TextLayout,
     Kind::Typography,
     Kind::InlineObject,
+    Kind::BitmapTarget,
 ];
 
 pub(super) fn prefix(kind: Kind) -> String {
@@ -576,6 +593,13 @@ pub(super) fn interfaces(kind: Kind) -> &'static [&'static str] {
         ],
         Kind::Typography => &["55f1112b-1dc2-4b3c-9541-f46894ed85b6"],
         Kind::InlineObject => &["8339fde3-106f-47ab-8373-1c6295eb10b3"],
+        // IDWriteBitmapRenderTarget, 1 and 2 (Server 2025 answers 2,
+        // Server 2022 does not; neither answers 3).
+        Kind::BitmapTarget => &[
+            "5e5a32a3-8dff-4773-9ff6-0696eab77267",
+            "791e8298-3ef3-4230-9880-c9bdecc42064",
+            "c553a742-fc01-44da-a66e-b8b9ed6c3995",
+        ],
     }
 }
 
