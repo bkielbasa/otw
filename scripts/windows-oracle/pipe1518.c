@@ -2409,6 +2409,133 @@ static void round1579(void)
     printf("x-done\n");
 }
 
+/* Round n1838 (#1838, `pipe1518 n1838` alone): SetNamedPipeHandleState,
+ * GetNamedPipeHandleState and GetNamedPipeInfo of handles that are no
+ * pipe (INVALID_HANDLE_VALUE, as SumatraPDF's installer passes after a
+ * CreateFile of a pipe no one serves; NULL; a file; an event), and of
+ * anonymous and named pipes with each read and wait mode, NULL modes and
+ * the collection arguments; what PIPE_NOWAIT then does to a read. */
+static void n_set(const char *label, HANDLE h, int has_mode, DWORD m, int collect)
+{
+    DWORD count = 7, timeout = 9;
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = SetNamedPipeHandleState(h, has_mode ? &m : NULL, collect ? &count : NULL, collect ? &timeout : NULL);
+    res(label, ret, GetLastError());
+    printf(" count=%lu timeout=%lu\n", count, timeout);
+}
+
+static void n_state(const char *label, HANDLE h, int collect)
+{
+    DWORD st = 0xdead, inst = 0xdead, count = 0xdead, timeout = 0xdead;
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = GetNamedPipeHandleState(h, &st, &inst, collect ? &count : NULL, collect ? &timeout : NULL, NULL, 0);
+    res(label, ret, GetLastError());
+    printf(" state=0x%lx instances=%lu count=0x%lx timeout=0x%lx\n", st, inst, count, timeout);
+}
+
+static void n_handle(const char *p, HANDLE h)
+{
+    char l[96];
+    DWORD modes[] = { 0, 1, 2, 3 };
+    int i;
+    for (i = 0; i < 4; i++) {
+        sprintf(l, "%s-set%lu", p, modes[i]);
+        n_set(l, h, 1, modes[i], 0);
+    }
+    sprintf(l, "%s-setnull", p);
+    n_set(l, h, 0, 0, 0);
+    sprintf(l, "%s-setcollect", p);
+    n_set(l, h, 0, 0, 1);
+    sprintf(l, "%s-state", p);
+    n_state(l, h, 0);
+    sprintf(l, "%s-info", p);
+    info(l, h);
+}
+
+/* Every mode on one pipe end, then the state it was left in. */
+static void n_end(const char *p, HANDLE h)
+{
+    char l[96];
+    DWORD modes[] = { 0, 1, 2, 3, 4, 8 };
+    int i;
+    for (i = 0; i < 6; i++) {
+        sprintf(l, "%s-set%lu", p, modes[i]);
+        n_set(l, h, 1, modes[i], 0);
+        sprintf(l, "%s-set%lu-state", p, modes[i]);
+        n_state(l, h, 0);
+    }
+    sprintf(l, "%s-setnull", p);
+    n_set(l, h, 0, 0, 0);
+    sprintf(l, "%s-setcollect", p);
+    n_set(l, h, 0, 0, 1);
+    sprintf(l, "%s-set1-collect", p);
+    n_set(l, h, 1, 1, 1);
+    sprintf(l, "%s-state-collect", p);
+    n_state(l, h, 1);
+    sprintf(l, "%s-set0", p);
+    n_set(l, h, 1, 0, 0);
+}
+
+static void round1838(void)
+{
+    char nm[MAX_PATH], path[MAX_PATH];
+    HANDLE f, e, r, w, s, c;
+    SetLastError(0xdead);
+    f = CreateFileA("\\\\.\\pipe\\LOCAL\\n1838-no-one", GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    res("n-open-unserved", f != INVALID_HANDLE_VALUE, GetLastError());
+    printf(" invalid=%d\n", f == INVALID_HANDLE_VALUE);
+    n_handle("n-invalid", INVALID_HANDLE_VALUE);
+    n_handle("n-null", NULL);
+    GetTempPathA(MAX_PATH, path);
+    strcat(path, "n1838.tmp");
+    f = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    n_handle("n-file", f);
+    CloseHandle(f);
+    e = CreateEventA(NULL, TRUE, FALSE, NULL);
+    n_handle("n-event", e);
+    CloseHandle(e);
+    if (!CreatePipe(&r, &w, NULL, 0)) {
+        printf("n-anon-failed gle=%lu\n", GetLastError());
+        return;
+    }
+    n_end("n-anon-read", r);
+    n_end("n-anon-write", w);
+    n_set("n-anon-read-nowait", r, 1, PIPE_NOWAIT, 0);
+    rd("n-anon-read-nowait-empty", r, 16);
+    wr("n-anon-write-ab", w, "ab", 2);
+    rd("n-anon-read-nowait-ab", r, 16);
+    n_set("n-anon-write-nowait", w, 1, PIPE_NOWAIT, 0);
+    wr("n-anon-write-nowait-cd", w, "cd", 2);
+    rd("n-anon-read-nowait-cd", r, 16);
+    n_set("n-anon-read-wait", r, 1, PIPE_WAIT, 0);
+    n_state("n-anon-read-wait-state", r, 0);
+    CloseHandle(w);
+    rd("n-anon-read-broken", r, 16);
+    CloseHandle(r);
+    s = server(nm, 0, PIPE_TYPE_BYTE, 16);
+    n_set("n-byte-server-unconnected-nowait", s, 1, PIPE_NOWAIT, 0);
+    rd("n-byte-server-unconnected-read", s, 16);
+    n_set("n-byte-server-unconnected-wait", s, 1, PIPE_WAIT, 0);
+    c = client("n-byte-client-open", nm, 0);
+    n_end("n-byte-server", s);
+    n_end("n-byte-client", c);
+    n_set("n-byte-client-nowait", c, 1, PIPE_NOWAIT, 0);
+    rd("n-byte-client-nowait-empty", c, 16);
+    done(s, c);
+    s = server(nm, 0, PIPE_TYPE_MESSAGE | PIPE_READMODE_BYTE, 16);
+    c = client("n-msg-client-open", nm, 0);
+    n_end("n-msg-server", s);
+    n_end("n-msg-client", c);
+    n_set("n-msg-client-msgnowait", c, 1, PIPE_READMODE_MESSAGE | PIPE_NOWAIT, 0);
+    n_state("n-msg-client-msgnowait-state", c, 0);
+    info("n-msg-client-info", c);
+    rd("n-msg-client-msgnowait-empty", c, 16);
+    done(s, c);
+    printf("n-done\n");
+}
+
 int main(int argc, char **argv)
 {
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
@@ -2422,6 +2549,11 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "x1579")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         round1579();
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "n1838")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        round1838();
         return 0;
     }
     sync_messages();

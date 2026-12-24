@@ -1,0 +1,157 @@
+n-open-unserved ret=0 gle=2 invalid=1
+n-invalid-set0 ret=0 gle=6 count=7 timeout=9
+n-invalid-set1 ret=0 gle=6 count=7 timeout=9
+n-invalid-set2 ret=0 gle=6 count=7 timeout=9
+n-invalid-set3 ret=0 gle=6 count=7 timeout=9
+n-invalid-setnull ret=1 gle=0 count=7 timeout=9
+n-invalid-setcollect ret=0 gle=6 count=7 timeout=9
+n-invalid-state ret=0 gle=6 state=0xdead instances=57005 count=0xdead timeout=0xdead
+n-invalid-info ret=0 gle=6 flags=0xdead out=57005 in=57005 max=57005
+n-null-set0 ret=0 gle=6 count=7 timeout=9
+n-null-set1 ret=0 gle=6 count=7 timeout=9
+n-null-set2 ret=0 gle=6 count=7 timeout=9
+n-null-set3 ret=0 gle=6 count=7 timeout=9
+n-null-setnull ret=1 gle=0 count=7 timeout=9
+n-null-setcollect ret=0 gle=6 count=7 timeout=9
+n-null-state ret=0 gle=6 state=0xdead instances=57005 count=0xdead timeout=0xdead
+n-null-info ret=0 gle=6 flags=0xdead out=57005 in=57005 max=57005
+n-file-set0 ret=0 gle=87 count=7 timeout=9
+n-file-set1 ret=0 gle=87 count=7 timeout=9
+n-file-set2 ret=0 gle=87 count=7 timeout=9
+n-file-set3 ret=0 gle=87 count=7 timeout=9
+n-file-setnull ret=1 gle=0 count=7 timeout=9
+n-file-setcollect ret=0 gle=87 count=7 timeout=9
+n-file-state ret=0 gle=87 state=0xdead instances=57005 count=0xdead timeout=0xdead
+n-file-info ret=0 gle=87 flags=0xdead out=57005 in=57005 max=57005
+n-event-set0 ret=0 gle=6 count=7 timeout=9
+n-event-set1 ret=0 gle=6 count=7 timeout=9
+n-event-set2 ret=0 gle=6 count=7 timeout=9
+n-event-set3 ret=0 gle=6 count=7 timeout=9
+n-event-setnull ret=1 gle=0 count=7 timeout=9
+n-event-setcollect ret=0 gle=6 count=7 timeout=9
+n-event-state ret=0 gle=6 state=0xdead instances=57005 count=0xdead timeout=0xdead
+n-event-info ret=0 gle=6 flags=0xdead out=57005 in=57005 max=57005
+n-anon-read-set0 ret=1 gle=0 count=7 timeout=9
+n-anon-read-set0-state ret=1 gle=0 state=0x0 instances=1 count=0xdead timeout=0xdead
+n-anon-read-set1 ret=1 gle=0 count=7 timeout=9
+n-anon-read-set1-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-read-set2 ret=0 gle=87 count=7 timeout=9
+n-anon-read-set2-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-read-set3 ret=0 gle=87 count=7 timeout=9
+n-anon-read-set3-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-read-set4 ret=0 gle=87 count=7 timeout=9
+n-anon-read-set4-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-read-set8 ret=0 gle=87 count=7 timeout=9
+n-anon-read-set8-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-read-setnull ret=1 gle=0 count=7 timeout=9
+n-anon-read-setcollect ret=0 gle=87 count=7 timeout=9
+n-anon-read-set1-collect ret=0 gle=87 count=7 timeout=9
+n-anon-read-state-collect ret=0 gle=87 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-read-set0 ret=1 gle=0 count=7 timeout=9
+n-anon-write-set0 ret=1 gle=0 count=7 timeout=9
+n-anon-write-set0-state ret=1 gle=0 state=0x0 instances=1 count=0xdead timeout=0xdead
+n-anon-write-set1 ret=1 gle=0 count=7 timeout=9
+n-anon-write-set1-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-write-set2 ret=0 gle=87 count=7 timeout=9
+n-anon-write-set2-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-write-set3 ret=0 gle=87 count=7 timeout=9
+n-anon-write-set3-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-write-set4 ret=0 gle=87 count=7 timeout=9
+n-anon-write-set4-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-write-set8 ret=0 gle=87 count=7 timeout=9
+n-anon-write-set8-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-write-setnull ret=1 gle=0 count=7 timeout=9
+n-anon-write-setcollect ret=0 gle=87 count=7 timeout=9
+n-anon-write-set1-collect ret=0 gle=87 count=7 timeout=9
+n-anon-write-state-collect ret=0 gle=87 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-anon-write-set0 ret=1 gle=0 count=7 timeout=9
+n-anon-read-nowait ret=1 gle=0 count=7 timeout=9
+n-anon-read-nowait-empty ret=0 gle=232 n=0 data=""
+n-anon-write-ab ret=1 gle=0 n=2
+n-anon-read-nowait-ab ret=1 gle=0 n=2 data="ab"
+n-anon-write-nowait ret=1 gle=0 count=7 timeout=9
+n-anon-write-nowait-cd ret=1 gle=0 n=2
+n-anon-read-nowait-cd ret=1 gle=0 n=2 data="cd"
+n-anon-read-wait ret=1 gle=0 count=7 timeout=9
+n-anon-read-wait-state ret=1 gle=0 state=0x0 instances=1 count=0xdead timeout=0xdead
+n-anon-read-broken ret=0 gle=109 n=0 data=""
+n-byte-server-unconnected-nowait ret=1 gle=0 count=7 timeout=9
+n-byte-server-unconnected-read ret=0 gle=536 n=0 data=""
+n-byte-server-unconnected-wait ret=1 gle=0 count=7 timeout=9
+n-byte-client-open ret=1 gle=0
+n-byte-server-set0 ret=1 gle=0 count=7 timeout=9
+n-byte-server-set0-state ret=1 gle=0 state=0x0 instances=1 count=0xdead timeout=0xdead
+n-byte-server-set1 ret=1 gle=0 count=7 timeout=9
+n-byte-server-set1-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-server-set2 ret=0 gle=87 count=7 timeout=9
+n-byte-server-set2-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-server-set3 ret=0 gle=87 count=7 timeout=9
+n-byte-server-set3-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-server-set4 ret=0 gle=87 count=7 timeout=9
+n-byte-server-set4-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-server-set8 ret=0 gle=87 count=7 timeout=9
+n-byte-server-set8-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-server-setnull ret=1 gle=0 count=7 timeout=9
+n-byte-server-setcollect ret=0 gle=87 count=7 timeout=9
+n-byte-server-set1-collect ret=0 gle=87 count=7 timeout=9
+n-byte-server-state-collect ret=0 gle=87 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-server-set0 ret=1 gle=0 count=7 timeout=9
+n-byte-client-set0 ret=1 gle=0 count=7 timeout=9
+n-byte-client-set0-state ret=1 gle=0 state=0x0 instances=1 count=0xdead timeout=0xdead
+n-byte-client-set1 ret=1 gle=0 count=7 timeout=9
+n-byte-client-set1-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-client-set2 ret=0 gle=87 count=7 timeout=9
+n-byte-client-set2-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-client-set3 ret=0 gle=87 count=7 timeout=9
+n-byte-client-set3-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-client-set4 ret=0 gle=87 count=7 timeout=9
+n-byte-client-set4-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-client-set8 ret=0 gle=87 count=7 timeout=9
+n-byte-client-set8-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-client-setnull ret=1 gle=0 count=7 timeout=9
+n-byte-client-setcollect ret=0 gle=87 count=7 timeout=9
+n-byte-client-set1-collect ret=0 gle=87 count=7 timeout=9
+n-byte-client-state-collect ret=0 gle=87 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-byte-client-set0 ret=1 gle=0 count=7 timeout=9
+n-byte-client-nowait ret=1 gle=0 count=7 timeout=9
+n-byte-client-nowait-empty ret=0 gle=232 n=0 data=""
+n-msg-client-open ret=1 gle=0
+n-msg-server-set0 ret=1 gle=0 count=7 timeout=9
+n-msg-server-set0-state ret=1 gle=0 state=0x0 instances=1 count=0xdead timeout=0xdead
+n-msg-server-set1 ret=1 gle=0 count=7 timeout=9
+n-msg-server-set1-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-msg-server-set2 ret=1 gle=0 count=7 timeout=9
+n-msg-server-set2-state ret=1 gle=0 state=0x2 instances=1 count=0xdead timeout=0xdead
+n-msg-server-set3 ret=1 gle=0 count=7 timeout=9
+n-msg-server-set3-state ret=1 gle=0 state=0x3 instances=1 count=0xdead timeout=0xdead
+n-msg-server-set4 ret=0 gle=87 count=7 timeout=9
+n-msg-server-set4-state ret=1 gle=0 state=0x3 instances=1 count=0xdead timeout=0xdead
+n-msg-server-set8 ret=0 gle=87 count=7 timeout=9
+n-msg-server-set8-state ret=1 gle=0 state=0x3 instances=1 count=0xdead timeout=0xdead
+n-msg-server-setnull ret=1 gle=0 count=7 timeout=9
+n-msg-server-setcollect ret=0 gle=87 count=7 timeout=9
+n-msg-server-set1-collect ret=0 gle=87 count=7 timeout=9
+n-msg-server-state-collect ret=0 gle=87 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-msg-server-set0 ret=1 gle=0 count=7 timeout=9
+n-msg-client-set0 ret=1 gle=0 count=7 timeout=9
+n-msg-client-set0-state ret=1 gle=0 state=0x0 instances=1 count=0xdead timeout=0xdead
+n-msg-client-set1 ret=1 gle=0 count=7 timeout=9
+n-msg-client-set1-state ret=1 gle=0 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-msg-client-set2 ret=1 gle=0 count=7 timeout=9
+n-msg-client-set2-state ret=1 gle=0 state=0x2 instances=1 count=0xdead timeout=0xdead
+n-msg-client-set3 ret=1 gle=0 count=7 timeout=9
+n-msg-client-set3-state ret=1 gle=0 state=0x3 instances=1 count=0xdead timeout=0xdead
+n-msg-client-set4 ret=0 gle=87 count=7 timeout=9
+n-msg-client-set4-state ret=1 gle=0 state=0x3 instances=1 count=0xdead timeout=0xdead
+n-msg-client-set8 ret=0 gle=87 count=7 timeout=9
+n-msg-client-set8-state ret=1 gle=0 state=0x3 instances=1 count=0xdead timeout=0xdead
+n-msg-client-setnull ret=1 gle=0 count=7 timeout=9
+n-msg-client-setcollect ret=0 gle=87 count=7 timeout=9
+n-msg-client-set1-collect ret=0 gle=87 count=7 timeout=9
+n-msg-client-state-collect ret=0 gle=87 state=0x1 instances=1 count=0xdead timeout=0xdead
+n-msg-client-set0 ret=1 gle=0 count=7 timeout=9
+n-msg-client-msgnowait ret=1 gle=0 count=7 timeout=9
+n-msg-client-msgnowait-state ret=1 gle=0 state=0x3 instances=1 count=0xdead timeout=0xdead
+n-msg-client-info ret=1 gle=0 flags=0x4 out=16 in=16 max=4
+n-msg-client-msgnowait-empty ret=0 gle=232 n=0 data=""
+n-done

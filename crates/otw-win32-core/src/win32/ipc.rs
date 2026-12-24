@@ -1182,7 +1182,19 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // mode only of a message pipe, no other bit (`pipe1518.c
             // byte-client-msgmode`, `anon-msgmode`, `msg-server-bad-mode`:
             // ERROR_INVALID_PARAMETER).
-            let (pipe, side) = pipe_end(ctx, p(0))?;
+            // Nothing to set: TRUE, whatever the handle; a handle that is
+            // no pipe: ERROR_INVALID_HANDLE, a file's
+            // ERROR_INVALID_PARAMETER (SumatraPDF's installer sets the
+            // read mode of the INVALID_HANDLE_VALUE a CreateFile of a pipe
+            // no one serves gave it, and goes on, #1838); the collection
+            // count and timeout are a remote client's: on a local pipe's
+            // either end ERROR_INVALID_PARAMETER, a valid mode given with
+            // them set all the same (`pipe1518.c` round n1838,
+            // `n-msg-*-set1-collect`).
+            if p(1) == 0 && p(2) == 0 && p(3) == 0 {
+                return ok(1);
+            }
+            let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error(ctx, p(0)), 0) };
             if p(1) != 0 {
                 let mode = memory.read_u32(p(1)).unwrap_or(0);
                 let set = kobj::with(|k| {
@@ -1198,14 +1210,19 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     return fail(ERROR_INVALID_PARAMETER, 0);
                 }
             }
+            if p(2) != 0 || p(3) != 0 {
+                return fail(ERROR_INVALID_PARAMETER, 0);
+            }
             ok(1)
         }
         "GetNamedPipeHandleStateW" | "GetNamedPipeHandleStateA" => {
             // (pipe, &state, &instances, &max collection count, &collect
             // timeout, user name, its size): this end's modes, and the
             // instances its name has open now, as both ends see them
-            // (`pipe1518.c inst3-*`).
-            let (pipe, side) = pipe_end(ctx, p(0))?;
+            // (`pipe1518.c inst3-*`). A handle that is no pipe: as
+            // SetNamedPipeHandleState's, its outputs untouched (round
+            // n1838).
+            let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error(ctx, p(0)), 0) };
             if let Some(code) = disconnect::query_error(pipe, side, false) {
                 return fail(code, 0);
             }
@@ -1219,6 +1236,12 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if p(i) != 0 {
                     let _ = memory.write_u32(p(i), value);
                 }
+            }
+            // (The collection count and timeout are a remote client's:
+            // asked of a local pipe, FALSE with ERROR_INVALID_PARAMETER,
+            // the state and instances given all the same, round n1838.)
+            if p(3) != 0 || p(4) != 0 {
+                return fail(ERROR_INVALID_PARAMETER, 0);
             }
             ok(1)
         }
@@ -1238,8 +1261,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // (pipe, &flags, &out size, &in size, &max instances): the
             // server's end PIPE_SERVER_END (1), a message pipe's
             // PIPE_TYPE_MESSAGE (4); an anonymous pipe's read end is its
-            // "server" end (`pipe1518.c *-info`).
-            let (pipe, side) = pipe_end(ctx, p(0))?;
+            // "server" end (`pipe1518.c *-info`). No pipe: as
+            // SetNamedPipeHandleState's (round n1838).
+            let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error(ctx, p(0)), 0) };
             if let Some(code) = disconnect::query_error(pipe, side, false) {
                 return fail(code, 0);
             }
@@ -2693,6 +2717,7 @@ mod cancel;
 mod disconnect;
 pub use disconnect::flush_error;
 mod message;
+mod not_pipe;
 mod quota;
 mod turn;
 mod wait_named;
