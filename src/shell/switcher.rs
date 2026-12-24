@@ -34,7 +34,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::icons::{self, Bitmap, Builtin};
+use super::icons::{self, Bitmap, Art};
 use super::panel::{self, Scale};
 use super::{Focus, Key, Shell, Task};
 use crate::win32::gfx::{Rect, Rgb};
@@ -776,12 +776,12 @@ impl Shell {
             }
             // The window's own icon; else its program's.
             let icon = |size: i32| match item.entry {
-                Entry::Explorer => icons::builtin(Builtin::Folder),
+                Entry::Explorer => icons::Picture::Art(Art::FolderOpen),
                 Entry::Window(..) => self.window_icon(item.icon.as_ref(), &item.program, &item.path, size),
             };
             let color = if on { theme::on_accent() } else { theme::text_secondary() };
             if !pictured {
-                icons::draw(p, &icon(ICON), cell.left + (cell.width() - s.px(ICON)) / 2, cell.top + s.px(10), s.px(ICON), false);
+                icon(ICON).draw(p, cell.left + (cell.width() - s.px(ICON)) / 2, cell.top + s.px(10), s.px(ICON));
                 let room = cell.width() - s.px(12);
                 let label = panel::fit(&item.label, room, on, panel::TEXT, s);
                 let width = panel::width(&label, on, panel::TEXT, s);
@@ -802,10 +802,10 @@ impl Shell {
                         }
                     }
                 }
-                None => icons::draw(p, &icon(ICON), room.left + (room.width() - s.px(ICON)) / 2, room.top + (room.height() - s.px(ICON)) / 2, s.px(ICON), false),
+                None => icon(ICON).draw(p, room.left + (room.width() - s.px(ICON)) / 2, room.top + (room.height() - s.px(ICON)) / 2, s.px(ICON)),
             }
             let line = room.bottom + s.px(8);
-            icons::draw(p, &icon(SMALL_ICON), room.left, line, s.px(SMALL_ICON), false);
+            icon(SMALL_ICON).draw(p, room.left, line, s.px(SMALL_ICON));
             let label = panel::fit(&item.label, room.width() - s.px(SMALL_ICON + 6), on, panel::TEXT, s);
             panel::text(p, room.left + s.px(SMALL_ICON + 6), line + s.px(1), &label, color, on, panel::TEXT, s);
         }

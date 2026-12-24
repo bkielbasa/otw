@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use super::form::{self, BUTTON_H};
-use super::icons::{self, Builtin};
+use super::icons::Art;
 use super::{about::size_text, fit, Button, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, taskbar_height};
 use crate::platform::load;
 use crate::win32::gfx::Rect;
@@ -514,7 +514,7 @@ impl Window {
 
     /// Drawn as laid out, at 100 % ([`Self::area`]).
     fn paint_zoomed(&self, p: &mut Painter<'_>, active: bool) {
-        Shell::paint_frame(p, self.area(), self.caption_rect(), "Task Manager", Some(&icons::builtin(Builtin::Tasks)), active, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+        Shell::paint_frame(p, self.area(), self.caption_rect(), "Task Manager", Some(Art::TaskManager), active, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
         for tab in TABS {
             form::choice(p, self.tab_rect(tab), tab.label(), self.tab == tab, true);
         }

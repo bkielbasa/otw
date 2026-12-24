@@ -417,8 +417,8 @@ impl Centre {
                         theme::rounded(p, r, s.px(4), theme::menu_hot());
                     }
                     let Some((app, list)) = view.groups.get(g as usize) else { continue };
-                    let icon = list.first().and_then(|n| n.icon.clone()).unwrap_or_else(|| icons::builtin(list.first().map_or(icons::Builtin::Program, |n| n.glyph)));
-                    icons::draw(p, &icon, r.left + s.px(4), r.top + (r.height() - s.px(ICON)) / 2, s.px(ICON), false);
+                    let icon = list.first().and_then(|n| n.icon.clone()).map_or_else(|| icons::Picture::Art(list.first().map_or(icons::Art::Program, |n| n.glyph)), icons::Picture::Bitmap);
+                    icon.draw(p, r.left + s.px(4), r.top + (r.height() - s.px(ICON)) / 2, s.px(ICON));
                     let label = format!("{} ({})", app.name, list.len());
                     let left = r.left + s.px(4 + ICON + 8);
                     let chevron_w = s.px(24);

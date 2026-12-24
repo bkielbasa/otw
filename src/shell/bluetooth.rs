@@ -17,7 +17,7 @@ use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
 use super::form::{self, BUTTON_H, SWITCH_H};
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::{fit, settings::Section, Key, Mods, Shell};
 use crate::platform::bluetooth::{self, Address, DeviceKind, DeviceStatus, Prompt, Request, Status};
 use crate::win32::gfx::Rect;
@@ -141,15 +141,15 @@ pub fn ordered(status: &Status) -> Vec<DeviceStatus> {
 }
 
 /// A device's icon, by its kind.
-pub fn kind_icon(kind: DeviceKind) -> Builtin {
+pub fn kind_icon(kind: DeviceKind) -> Art {
     match kind {
-        DeviceKind::Keyboard | DeviceKind::Combo => Builtin::Keyboard,
-        DeviceKind::Mouse => Builtin::Mouse,
-        DeviceKind::Gamepad => Builtin::Gamepad,
-        DeviceKind::Audio => Builtin::Headphones,
-        DeviceKind::Phone => Builtin::Phone,
-        DeviceKind::Computer => Builtin::Computer,
-        DeviceKind::Other => Builtin::Bluetooth,
+        DeviceKind::Keyboard | DeviceKind::Combo => Art::Keyboard,
+        DeviceKind::Mouse => Art::Mouse,
+        DeviceKind::Gamepad => Art::Gamepad,
+        DeviceKind::Audio => Art::Headphones,
+        DeviceKind::Phone => Art::Phone,
+        DeviceKind::Computer => Art::Computer,
+        DeviceKind::Other => Art::Bluetooth,
     }
 }
 
@@ -402,7 +402,7 @@ impl Page {
             };
             theme::rounded_box(p, row, 4, theme::well(), theme::border());
             let text_width = row.width() - 24 - ACTION_W;
-            icons::draw(p, &icons::builtin(kind_icon(device.kind)), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
+            icons::show(p, kind_icon(device.kind), row.left + 8, row.top + (row.height() - 16) / 2, 16);
             let text_width = text_width - 24;
             p.utext(row.left + 34, row.top + 4, &fit(&device_name(device), text_width), theme::text(), device.connected);
             let mut detail = format!("{} - {}", device.kind.label(), device_state(device));
@@ -479,11 +479,11 @@ pub fn tip_of(status: &Status) -> String {
 /// The icon for the adapter `status`, told apart by shape as well as
 /// colour: the rune alone when off, on a blue oval when on, between two
 /// dots when something is connected.
-pub fn tray_icon(status: &Status) -> Builtin {
+pub fn tray_icon(status: &Status) -> Art {
     match (status.powered, status.devices.iter().any(|d| d.connected)) {
-        (false, _) => Builtin::BluetoothOff,
-        (true, false) => Builtin::Bluetooth,
-        (true, true) => Builtin::BluetoothConnected,
+        (false, _) => Art::BluetoothOff,
+        (true, false) => Art::Bluetooth,
+        (true, true) => Art::BluetoothConnected,
     }
 }
 
@@ -507,7 +507,7 @@ impl Shell {
 
     pub(super) fn paint_bluetooth_icon(&self, p: &mut Painter<'_>) {
         if let Some(rect) = self.bluetooth_icon_rect() {
-            icons::draw(p, &icons::builtin(tray_icon(&tray_status())), rect.left, rect.top, rect.width(), false);
+            icons::show(p, tray_icon(&tray_status()), rect.left, rect.top, rect.width());
         }
     }
 
@@ -714,11 +714,11 @@ mod tests {
         assert_eq!(joined(&["A".into(), "B".into(), "C".into()]), "A, B and C");
         // The tip and the icon: off, on, on with devices (by name).
         let off = Status { powered: false, ..status() };
-        assert_eq!((tip_of(&off), tray_icon(&off)), ("Bluetooth: off".to_string(), Builtin::BluetoothOff));
+        assert_eq!((tip_of(&off), tray_icon(&off)), ("Bluetooth: off".to_string(), Art::BluetoothOff));
         let mut on = status();
         on.devices.iter_mut().for_each(|d| d.connected = false);
-        assert_eq!((tip_of(&on), tray_icon(&on)), ("Bluetooth: on".to_string(), Builtin::Bluetooth));
-        assert_eq!((tip_of(&status()), tray_icon(&status())), ("Bluetooth: on, MX Keys connected".to_string(), Builtin::BluetoothConnected));
+        assert_eq!((tip_of(&on), tray_icon(&on)), ("Bluetooth: on".to_string(), Art::Bluetooth));
+        assert_eq!((tip_of(&status()), tray_icon(&status())), ("Bluetooth: on, MX Keys connected".to_string(), Art::BluetoothConnected));
         on.devices.iter_mut().for_each(|d| d.connected = true);
         assert_eq!(tip_of(&on), "Bluetooth: on, Headphones, Unknown device (DA:7D:1A:00:00:02) and 2 more connected");
         // Found: the strongest first; paired: as the adapter keeps them.

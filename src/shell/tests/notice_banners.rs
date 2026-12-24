@@ -127,7 +127,7 @@ fn the_bell_opens_the_centre_by_mouse_and_win_n_and_the_keyboard_uses_and_clears
     let mut f = fixture("notice-centre");
     let now = crate::shell::now();
     f.shell.post_notice(program_notice("TRAYW.EXE", "Download done").token(9).action(notice::Action::Program));
-    f.shell.post_notice(notice::Notice::new(notice::App::bluetooth(), "Keyboard connected", "").glyph(icons::Builtin::Keyboard).action(notice::Action::Settings(settings::Section::Bluetooth)));
+    f.shell.post_notice(notice::Notice::new(notice::App::bluetooth(), "Keyboard connected", "").glyph(icons::Art::Keyboard).action(notice::Action::Settings(settings::Section::Bluetooth)));
     f.shell.tick_notice(now);
     f.shell.take_notice_events();
     // The bell: right of the clock, inside the notification area.

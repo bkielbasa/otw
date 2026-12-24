@@ -12,7 +12,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::super::icons::Builtin;
+use super::super::icons::Art;
 use super::super::recycle::{self, Item};
 use super::super::volume::{join, VolPath};
 use super::fuzzy;
@@ -65,7 +65,7 @@ fn empty_action(summary: &Summary) -> Action {
 /// read-only disk).
 pub fn commands(summary: Option<&Summary>) -> Vec<Entry> {
     let Some(summary) = summary else { return Vec::new() };
-    let icon = Icon::Builtin(Builtin::RecycleBin);
+    let icon = Icon::Art(Art::RecycleBin);
     let mut bin = Entry::new("command:recycle-bin", Kind::Command, "Recycle Bin", icon.clone())
         .subtitle(if summary.count == 0 { "What you delete waits here; it is empty now" } else { "What you deleted: restore it, or empty the bin" })
         .keywords(&["trash", "wastebasket", "deleted files", "undelete", "recycle"])
@@ -137,13 +137,13 @@ pub fn listing(items: &[Item], query: &str, bin: &VolPath, now: i64) -> Listing 
     let heading = if summary.count == 0 { String::from("Recycle Bin (empty)") } else { format!("Recycle Bin ({})", summary.text()) };
     if found.is_empty() {
         let title = if items.is_empty() { String::from("The Recycle Bin is empty") } else { format!("Nothing in the Recycle Bin matches \"{query}\"") };
-        let note = Entry::new("bin:none", Kind::Command, title, Icon::Builtin(Builtin::RecycleBin)).subtitle("What you delete in the folder window or on the desktop goes there");
+        let note = Entry::new("bin:none", Kind::Command, title, Icon::Art(Art::RecycleBin)).subtitle("What you delete in the folder window or on the desktop goes there");
         listing.insert_section(&heading, vec![Shown::plain(note)], &[]);
     } else {
         listing.insert_section(&heading, found, &[]);
     }
     if summary.count > 0 {
-        let empty = Entry::new("command:empty-bin", Kind::Command, "Empty Recycle Bin", Icon::Builtin(Builtin::RecycleBin))
+        let empty = Entry::new("command:empty-bin", Kind::Command, "Empty Recycle Bin", Icon::Art(Art::RecycleBin))
             .subtitle(format!("Delete {} for good ({})", recycle::count_text(summary.count), recycle::size_text(summary.size)))
             .action(empty_action(&summary).keys("Enter"));
         listing.insert_section("More", vec![Shown::plain(empty)], &[]);

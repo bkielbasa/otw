@@ -15,7 +15,7 @@ use crate::{
 };
 
 use super::{
-    icons::{self, Bitmap},
+    icons::{self, Art, Picture},
     panel::Scale,
     volume::VolPath,
 };
@@ -97,7 +97,9 @@ pub struct Item {
     pub kind: Kind,
     pub enabled: bool,
     pub default: bool,
-    pub icon: Option<Bitmap>,
+    /// Its icon: a program's bitmap or one of OTW's own (drawn at the
+    /// menu's scale with its edges anti-aliased).
+    pub icon: Option<Picture>,
     pub overlay: bool,
 }
 
@@ -151,10 +153,15 @@ impl Item {
         self
     }
 
-    pub fn icon(mut self, icon: Bitmap, overlay: bool) -> Self {
-        self.icon = Some(icon);
+    pub fn icon(mut self, icon: impl Into<Picture>, overlay: bool) -> Self {
+        self.icon = Some(icon.into());
         self.overlay = overlay;
         self
+    }
+
+    /// The item with one of OTW's own icons.
+    pub fn art(self, art: Art) -> Self {
+        self.icon(art, false)
     }
 
     fn selectable(&self) -> bool {
@@ -649,7 +656,7 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
         let icon_x = row.left + s.px(6);
         if let Some(icon) = &item.icon {
             let icon_y = row.top + (row.height() - icon_size) / 2;
-            icons::draw(p, icon, icon_x, icon_y, icon_size, false);
+            icon.draw(p, icon_x, icon_y, icon_size);
             if item.overlay {
                 icons::draw_shortcut_overlay(p, icon_x, icon_y, icon_size);
             }
@@ -724,6 +731,41 @@ mod tests {
         let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, screen.0, screen.1)), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         paint(&mut p, menu);
         (0..screen.1).flat_map(|y| (0..screen.0).map(move |x| (x, y))).filter(|&(x, y)| surface.get(x, y) != blank).collect()
+    }
+
+    /// An item with one of OTW's icons draws it at the menu's scale, its
+    /// edges blended with the menu (#1822): at 100, 125 and 150 % the icon's
+    /// square is `size` pixels and holds pixels neither the menu's colour
+    /// nor the icon's (anti-aliased, not a 16-pixel picture made larger).
+    #[test]
+    fn an_item_draws_otws_icon_anti_aliased_at_the_menus_scale() {
+        let screen = (800, 600);
+        for (dpi, size) in [(96, 16), (120, 20), (144, 24)] {
+            let s = Scale::from_dpi(Some(dpi));
+            let menu = Menu::open_scaled(vec![Item::command("Shut Down...", Command::ShutDown).art(Art::Power)], Style::Icons, Anchor::Point(100, 100), screen, s);
+            let mut surface = crate::win32::gfx::Surface::new(screen.0, screen.1, 24);
+            let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, screen.0, screen.1)), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
+            paint(&mut p, &menu);
+            let row = menu.item_rect("Shut Down...").unwrap();
+            let (x0, y0) = (row.left + s.px(6), row.top + (row.height() - size) / 2);
+            let menu_colour = theme::surface();
+            let ink = theme::text();
+            let mut blended = 0;
+            let mut drawn = 0;
+            for y in y0 - 1..y0 + size + 1 {
+                for x in x0 - 1..x0 + size + 1 {
+                    let c = surface.get(x, y).unwrap();
+                    let inside = (x0..x0 + size).contains(&x) && (y0..y0 + size).contains(&y);
+                    if c != menu_colour {
+                        assert!(inside, "drawn outside its square at {dpi} dpi: ({x}, {y})");
+                        drawn += 1;
+                        blended += i32::from(c != ink);
+                    }
+                }
+            }
+            assert!(drawn >= size * 2 && blended >= 4, "{dpi} dpi: {drawn} drawn, {blended} blended");
+        }
+        assert!(Item::command("x", Command::Run).art(Art::Folder).icon == Some(Picture::Art(Art::Folder)));
     }
 
     #[test]

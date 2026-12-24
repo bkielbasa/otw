@@ -172,7 +172,7 @@ fn the_bluetooth_panel_connects_a_device_and_notices_say_when_one_comes_by_itsel
     };
     report(&status);
     // The icon: on, nothing connected (the rune on its oval).
-    assert_eq!(bluetooth::tray_icon(&status), icons::Builtin::Bluetooth);
+    assert_eq!(bluetooth::tray_icon(&status), icons::Art::Bluetooth);
     assert!(!f.shell.tick_bluetooth_notices(crate::shell::now()), "the first look is not news");
     // The panel from the icon; Connect asks the adapter, and what the user
     // asked is no notice.
@@ -185,7 +185,7 @@ fn the_bluetooth_panel_connects_a_device_and_notices_say_when_one_comes_by_itsel
     report(&status);
     assert!(!f.shell.tick_bluetooth_notices(crate::shell::now()));
     assert_eq!(bluetooth::tray_tip(), "Bluetooth: on, Keyboard connected");
-    assert_eq!(bluetooth::tray_icon(&status), icons::Builtin::BluetoothConnected);
+    assert_eq!(bluetooth::tray_icon(&status), icons::Art::BluetoothConnected);
     press(&mut f.shell, Key::Escape);
     // It goes by itself: a short notice naming it, which opens Settings.
     status.devices[0].connected = false;
@@ -193,7 +193,7 @@ fn the_bluetooth_panel_connects_a_device_and_notices_say_when_one_comes_by_itsel
     assert!(f.shell.tick_bluetooth_notices(crate::shell::now() + bt_panel::ASKED_FOR));
     f.shell.tick_notice(crate::shell::now());
     let card = f.shell.notices().banners[0].notice.clone();
-    assert_eq!((card.title.as_str(), card.glyph, card.seconds, card.sound, card.app.id.as_str()), ("Keyboard disconnected", icons::Builtin::Keyboard, Some(updates::NOTICE_SECONDS), false, notice::BLUETOOTH));
+    assert_eq!((card.title.as_str(), card.glyph, card.seconds, card.sound, card.app.id.as_str()), ("Keyboard disconnected", icons::Art::Keyboard, Some(updates::NOTICE_SECONDS), false, notice::BLUETOOTH));
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
     let rect = f.shell.banner_rect(card.id).unwrap();
@@ -235,7 +235,37 @@ fn a_shortcut_shows_the_icon_it_names_or_its_targets() {
         std::fs::write(disk(&f, &format!("{name}.lnk")), lnk::write(&link)).unwrap();
         let (icon, shortcut) = f.shell.icon_for(&parse_path(&format!("\\{name}.lnk")), false, 32, 0);
         assert!(shortcut);
+        let icon = icon.bitmap().cloned().expect("the program's own icon");
         assert_eq!((icon.width, icon.pixels[0]), (32, Some(color)), "{name}");
+    }
+}
+
+/// What has no icon of its own shows OTW's for its kind, drawn at the size
+/// asked for (#1822): never a small bitmap made larger. A program without
+/// one shows the set's window.
+#[test]
+fn a_file_without_an_icon_of_its_own_shows_otws_for_its_kind_at_any_size() {
+    let f = fixture("kind-icons");
+    for (name, body) in [("notes.txt", &b"hello"[..]), ("photo.bmp", b"BM"), ("pack.zip", b"PK"), ("data.xyz", b"?"), ("empty.exe", b"MZ")] {
+        std::fs::write(disk(&f, name), body).unwrap();
+    }
+    std::fs::create_dir_all(disk(&f, "Folder")).unwrap();
+    std::fs::write(disk(&f, "gone.lnk"), lnk::write(&lnk::ShellLink { target: "C:\\gone.exe".into(), ..Default::default() })).unwrap();
+    let expected = [
+        ("notes.txt", false, Art::Document),
+        ("photo.bmp", false, Art::Picture),
+        ("pack.zip", false, Art::Archive),
+        ("data.xyz", false, Art::File),
+        ("empty.exe", false, Art::Program),
+        ("Folder", true, Art::Folder),
+    ];
+    for size in [16, 20, 24, 32, 40, 48] {
+        for (name, dir, art) in expected {
+            assert_eq!(f.shell.icon_for(&parse_path(&format!("\\{name}")), dir, size, 0), (Picture::Art(art), false), "{name} at {size}");
+        }
+        // A shortcut to a program that is not there: the set's window,
+        // with the arrow.
+        assert_eq!(f.shell.icon_for(&parse_path("\\gone.lnk"), false, size, 0), (Picture::Art(Art::Program), true));
     }
 }
 
@@ -398,7 +428,7 @@ fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
     let at = center(item(&f, quick::Id::Mute));
     click(&mut f.shell, at);
     assert!(master().1);
-    assert_eq!(sound::tray_icon(master().0, master().1), icons::Builtin::SpeakerMuted);
+    assert_eq!(sound::tray_icon(master().0, master().1), icons::Art::SpeakerMuted);
     assert!(f.shell.wheel(slider.left + 4, slider.top + 4, 1));
     assert!(!master().1);
     let volume = master().0;

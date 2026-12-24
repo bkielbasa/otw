@@ -279,10 +279,11 @@ impl Shell {
 
     /// The icon of a button, `size` pixels (16 or 32): a pinned one keeps
     /// its pin's icon when the program runs (it does not change under the
-    /// pointer); else its first window's.
-    pub(super) fn dock_icon(&self, group: &Group, tasks: &[Task], size: i32) -> Bitmap {
-        if let Some(icon) = Pin::builtin(&group.key).and_then(|p| p.builtin_icon()) {
-            return icons::builtin(icon);
+    /// pointer); else its first window's. The shell's own and the App
+    /// Center show OTW's own icon (#1815).
+    pub(super) fn dock_icon(&self, group: &Group, tasks: &[Task], size: i32) -> Picture {
+        if let Some(art) = pins::art_of(&group.key) {
+            return Picture::Art(art);
         }
         if let Some(pin) = group.pin.as_ref().filter(|p| !p.launch.is_empty()) {
             return self.icon_for(&volume::from_guest(&pin.launch), false, size, 0).0;
@@ -292,7 +293,7 @@ impl Shell {
             _ => None,
         }) {
             Some(task) => self.window_icon(task.icon.as_ref(), &task.program, &task.path, size),
-            None => icons::builtin(Builtin::Program),
+            None => Picture::Art(Art::Program),
         }
     }
 
@@ -300,10 +301,7 @@ impl Shell {
     /// and the App Center, else [`Self::dock_icon`] (a program without
     /// one of its own: the set's window).
     pub(super) fn dock_picture(&self, group: &Group, tasks: &[Task], size: i32) -> Picture {
-        match pins::art_of(&group.key) {
-            Some(art) => Picture::Art(art),
-            None => Picture::of_bitmap(self.dock_icon(group, tasks, size)),
-        }
+        self.dock_icon(group, tasks, size)
     }
 
     // ── Painting ─────────────────────────────────────────────────────────
@@ -416,7 +414,7 @@ impl Shell {
                 PointerOutcome::Handled
             }
             (None, Button::Right) => {
-                self.dock_open_menu(EMPTY, vec![Item::command("Taskbar settings", Command::Dock(Action::TaskbarSettings)).icon(icons::builtin(Builtin::Settings), false)], (x, x), false);
+                self.dock_open_menu(EMPTY, vec![Item::command("Taskbar settings", Command::Dock(Action::TaskbarSettings)).art(Art::Settings)], (x, x), false);
                 PointerOutcome::Handled
             }
             _ => PointerOutcome::Handled,
@@ -474,7 +472,7 @@ impl Shell {
         let title = if window.title.is_empty() { window.name.clone() } else { window.title.clone() };
         let icon = match window.source {
             Source::Task(index) => self.dock.tasks.get(index).map(|t| self.window_icon(t.icon.as_ref(), &t.program, &t.path, self.menu_icon_size())),
-            _ => Pin::builtin(&window.key).and_then(|p| p.builtin_icon()).map(icons::builtin),
+            _ => pins::art_of(&window.key).map(Picture::Art),
         };
         let mut item = Item::command(&title.replace('&', "&&"), Command::Dock(Action::Show(target)));
         if let Some(icon) = icon {
@@ -507,12 +505,12 @@ impl Shell {
         let (items, rect) = match hit {
             Hit::Menu => (
                 vec![
-                    Item::command("Explorer", Command::Explore(Vec::new())).icon(icons::builtin(Builtin::Computer), false),
-                    Item::command("Settings", Command::Settings(None)).icon(icons::builtin(Builtin::Settings), false),
-                    Item::command("Task Manager", Command::TaskManager).icon(icons::builtin(Builtin::Tasks), false),
-                    Item::command("Run...", Command::Run).icon(icons::builtin(Builtin::Run), false),
+                    Item::command("Explorer", Command::Explore(Vec::new())).art(Art::Computer),
+                    Item::command("Settings", Command::Settings(None)).art(Art::Settings),
+                    Item::command("Task Manager", Command::TaskManager).art(Art::TaskManager),
+                    Item::command("Run...", Command::Run).art(Art::Run),
                     Item::separator(),
-                    Item::command("Taskbar settings", Command::Dock(Action::TaskbarSettings)).icon(icons::builtin(Builtin::Settings), false),
+                    Item::command("Taskbar settings", Command::Dock(Action::TaskbarSettings)).art(Art::Settings),
                 ],
                 layout.menu,
             ),

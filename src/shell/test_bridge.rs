@@ -10,7 +10,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::{Shell, TRAY_SLOT};
 use crate::win32::gfx::Rect;
 use crate::win32::user::Painter;
@@ -43,7 +43,7 @@ impl Shell {
 
     pub(super) fn paint_bridge_icon(&self, p: &mut Painter<'_>) {
         if let Some(rect) = self.bridge_icon_rect() {
-            icons::draw(p, &icons::builtin(Builtin::Computer), rect.left, rect.top, 16, false);
+            icons::show(p, Art::Bridge, rect.left, rect.top, 16);
         }
     }
 

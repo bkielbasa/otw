@@ -41,7 +41,7 @@ use crate::shell::glyphs::{self, Draw};
 
 use std::time::{Duration, Instant};
 
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::volume::{join, parse_path, VolPath, Volume};
 use super::{fit, form, wrap, Edit, Key, Mods};
 use crate::update::boot::{self, Notice};
@@ -95,7 +95,7 @@ pub trait Host {
 pub struct Toast {
     pub title: String,
     pub text: String,
-    pub icon: Builtin,
+    pub icon: Art,
     /// The Settings page a click on it opens.
     pub opens: super::settings::Section,
     /// How long its card stays ([`TOAST_SECONDS`]).
@@ -105,7 +105,7 @@ pub struct Toast {
 impl Toast {
     /// An update's notification.
     pub fn new(title: &str, text: &str) -> Self {
-        Self { title: title.into(), text: text.into(), icon: Builtin::Update, opens: super::settings::Section::Updates, seconds: TOAST_SECONDS }
+        Self { title: title.into(), text: text.into(), icon: Art::Update, opens: super::settings::Section::Updates, seconds: TOAST_SECONDS }
     }
 
     /// As a notice, with a button to the page.
@@ -1229,7 +1229,7 @@ impl Page {
         p.utext(check.left + (check.width() - glyphs::width(label)) / 2, check.top + 5, label, if v.can_check { theme::text() } else { theme::text_disabled() }, false);
         let mut y = self.rows_top();
         for row in &v.rows {
-            icons::draw(p, &icons::builtin(Builtin::Update), left, y + 1, 16, false);
+            icons::show(p, Art::Update, left, y + 1, 16);
             let [title, details] = row_lines(row, width - 24);
             p.utext(left + 24, y + 2, &title, theme::text(), true);
             p.utext(left + 24, y + 18, &details, theme::text_dim(), false);
@@ -1245,7 +1245,7 @@ impl Page {
             };
             let mut x = button.left + (button.width() - glyphs::width(label)) / 2;
             if shield {
-                icons::draw(p, &icons::builtin(Builtin::Shield), button.left + 8, button.top + (button.height() - 16) / 2, 16, false);
+                icons::show(p, Art::Shield, button.left + 8, button.top + (button.height() - 16) / 2, 16);
                 x = button.left + 30 + (button.width() - 30 - 8 - glyphs::width(label)) / 2;
             }
             p.utext(x, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);

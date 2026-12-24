@@ -501,7 +501,7 @@ impl Panel {
         if self.embedded {
             p.fill(r, theme::surface());
         } else {
-            Shell::paint_frame(p, r, self.caption_rect(), "User Accounts", None, true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+            Shell::paint_frame(p, r, self.caption_rect(), "User Accounts", Some(super::icons::Art::Page(super::icons::Page::Users)), true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
         }
         let (left, right, top) = (self.left(), self.right(), self.top());
         p.utext(left, top, "User Accounts", theme::text(), true);

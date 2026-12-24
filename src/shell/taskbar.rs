@@ -18,7 +18,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::Draw;
 
-use super::icons::{self, Bitmap, Builtin};
+use super::icons::{self, Bitmap, Art};
 use super::notify_settings::{file_name, Store};
 use super::panel::{self, Scale};
 use super::{fit, Key, Mods, Shell};
@@ -234,8 +234,8 @@ impl Page {
         }
         for (index, row) in self.rows.iter().enumerate() {
             let (Some(rect), Some(switch)) = (self.row_rect(index), self.switch_rect(index)) else { continue };
-            let icon = row.icon.clone().unwrap_or_else(|| icons::builtin(Builtin::Program));
-            icons::draw(p, &icon, rect.left + 4, rect.top + (rect.height() - 16) / 2, 16, false);
+            let icon = row.icon.clone().map_or(icons::Picture::Art(Art::Program), icons::Picture::Bitmap);
+            icon.draw(p, rect.left + 4, rect.top + (rect.height() - 16) / 2, 16);
             let text_w = switch.left - 10 - (rect.left + 30);
             let color = if self.show_all { theme::text_dim() } else { theme::text() };
             p.utext(rect.left + 30, rect.top + 2, &fit(&row.name, text_w), color, false);

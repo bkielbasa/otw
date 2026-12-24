@@ -11,7 +11,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::super::icons::Builtin;
+use super::super::icons::Art;
 use super::super::settings::Section;
 use super::model::{Action, Do, Entry, Hotkey, Icon, Kind, System};
 
@@ -53,7 +53,7 @@ pub struct Command {
     pub title: &'static str,
     pub subtitle: &'static str,
     pub keywords: &'static [&'static str],
-    pub icon: Builtin,
+    pub icon: Art,
     pub make: fn(&Context) -> Option<Vec<Action>>,
 }
 
@@ -70,14 +70,14 @@ fn shut_down_question(ctx: &Context) -> String {
 }
 
 pub static COMMANDS: &[Command] = &[
-    Command { id: "lock", title: "Lock", subtitle: "Lock the computer", keywords: &["lock screen", "away"], icon: Builtin::Shield, make: |c| c.user.then(|| vec![system("Lock", System::Lock)]) },
-    Command { id: "logoff", title: "Log off", subtitle: "End your session; programs are asked to close", keywords: &["sign out", "log out", "logout", "signout"], icon: Builtin::Run, make: |c| c.user.then(|| vec![system("Log off", System::LogOff)]) },
+    Command { id: "lock", title: "Lock", subtitle: "Lock the computer", keywords: &["lock screen", "away"], icon: Art::Lock, make: |c| c.user.then(|| vec![system("Lock", System::Lock)]) },
+    Command { id: "logoff", title: "Log off", subtitle: "End your session; programs are asked to close", keywords: &["sign out", "log out", "logout", "signout"], icon: Art::Run, make: |c| c.user.then(|| vec![system("Log off", System::LogOff)]) },
     Command {
         id: "sleep",
         title: "Sleep",
         subtitle: "Put the computer to sleep",
         keywords: &["suspend", "standby"],
-        icon: Builtin::ShutDown,
+        icon: Art::Power,
         make: |c| c.can_sleep.then(|| vec![system("Sleep", System::Sleep).confirm("Put the computer to sleep?")]),
     },
     Command {
@@ -85,7 +85,7 @@ pub static COMMANDS: &[Command] = &[
         title: "Restart",
         subtitle: "Restart the computer",
         keywords: &["reboot", "reset"],
-        icon: Builtin::ShutDown,
+        icon: Art::Power,
         make: |c| {
             let question = match &c.staged {
                 Some(version) => format!("Restart the computer now? OTW {version} is installed as it starts."),
@@ -99,18 +99,18 @@ pub static COMMANDS: &[Command] = &[
         title: "Shut down",
         subtitle: "Turn the computer off",
         keywords: &["power off", "turn off", "poweroff", "halt"],
-        icon: Builtin::ShutDown,
+        icon: Art::Power,
         make: |c| Some(vec![system("Shut down", System::ShutDown).confirm(&shut_down_question(c))]),
     },
-    Command { id: "taskmgr", title: "Task Manager", subtitle: "Programs and processes running", keywords: &["processes", "end task", "kill", "taskmgr", "performance", "cpu", "memory"], icon: Builtin::Tasks, make: |_| Some(vec![system("Open Task Manager", System::TaskManager)]) },
-    Command { id: "run", title: "Run...", subtitle: "Open a program, folder or document by name", keywords: &["run dialog", "execute"], icon: Builtin::Run, make: |_| Some(vec![system("Open Run", System::Run)]) },
-    Command { id: "explorer", title: "Windows Explorer", subtitle: "Files and folders", keywords: &["file explorer", "my computer", "this pc", "files"], icon: Builtin::Computer, make: |_| Some(vec![system("Open Explorer", System::Explorer)]) },
+    Command { id: "taskmgr", title: "Task Manager", subtitle: "Programs and processes running", keywords: &["processes", "end task", "kill", "taskmgr", "performance", "cpu", "memory"], icon: Art::TaskManager, make: |_| Some(vec![system("Open Task Manager", System::TaskManager)]) },
+    Command { id: "run", title: "Run...", subtitle: "Open a program, folder or document by name", keywords: &["run dialog", "execute"], icon: Art::Run, make: |_| Some(vec![system("Open Run", System::Run)]) },
+    Command { id: "explorer", title: "Windows Explorer", subtitle: "Files and folders", keywords: &["file explorer", "my computer", "this pc", "files"], icon: Art::Computer, make: |_| Some(vec![system("Open Explorer", System::Explorer)]) },
     Command {
         id: "bluetooth",
         title: "Bluetooth",
         subtitle: "Turn the radio on or off",
         keywords: &["bt", "toggle bluetooth", "radio"],
-        icon: Builtin::Bluetooth,
+        icon: Art::Bluetooth,
         make: |c| {
             let on = c.bluetooth?;
             Some(vec![
@@ -124,7 +124,7 @@ pub static COMMANDS: &[Command] = &[
         title: "Airplane mode",
         subtitle: "Every radio off, or back on",
         keywords: &["flight mode", "aeroplane mode", "radios off"],
-        icon: Builtin::Airplane,
+        icon: Art::Airplane,
         make: |c| {
             let on = c.airplane?;
             Some(vec![Action::new(if on { "Turn airplane mode off" } else { "Turn airplane mode on" }, Do::Airplane(!on)).keys("Enter")])
@@ -135,7 +135,7 @@ pub static COMMANDS: &[Command] = &[
         title: "Wi-Fi",
         subtitle: "Turn the radio on or off",
         keywords: &["wifi", "wlan", "wireless", "toggle wi-fi", "radio"],
-        icon: Builtin::Network,
+        icon: Art::Network,
         make: |c| {
             let on = c.wifi?;
             Some(vec![
@@ -149,7 +149,7 @@ pub static COMMANDS: &[Command] = &[
         title: "Do not disturb",
         subtitle: "Hold notices in the notification centre, or let them show",
         keywords: &["dnd", "focus", "quiet", "notifications", "silence", "toggle do not disturb"],
-        icon: Builtin::BellOff,
+        icon: Art::BellOff,
         make: |c| {
             let on = c.dnd?;
             Some(vec![
@@ -163,7 +163,7 @@ pub static COMMANDS: &[Command] = &[
         title: "Launcher shortcut",
         subtitle: "The keys that open this launcher",
         keywords: &["hotkey", "alt space", "launcher settings", "keyboard shortcut"],
-        icon: Builtin::Keyboard,
+        icon: Art::Keyboard,
         make: |c| {
             let mut actions: Vec<Action> = Hotkey::PRESETS
                 .into_iter()
@@ -181,7 +181,7 @@ pub static COMMANDS: &[Command] = &[
         title: "Launcher search engine",
         subtitle: "Which site \"Search the web\" opens",
         keywords: &["web search", "google", "duckduckgo", "bing", "search engine"],
-        icon: Builtin::Network,
+        icon: Art::Network,
         make: |c| {
             let mut actions: Vec<Action> = super::prefs::ENGINES
                 .iter()
@@ -199,7 +199,7 @@ pub static COMMANDS: &[Command] = &[
         title: "Take a screenshot",
         subtitle: "A region, a window or the full screen: copied and saved in Pictures\\Screenshots",
         keywords: &["screen capture", "snip", "snipping tool", "print screen", "prtsc", "screengrab", "capture screen", "grab"],
-        icon: Builtin::Picture,
+        icon: Art::Picture,
         make: |_| {
             use crate::shell::capture::Mode;
             Some(vec![
@@ -216,10 +216,10 @@ pub static COMMANDS: &[Command] = &[
         title: "Clipboard history",
         subtitle: "What you copied lately, to paste again (Win+V)",
         keywords: &["clip", "paste", "copy history", "win+v", "pinned clips"],
-        icon: Builtin::TextDocument,
+        icon: Art::Document,
         make: |_| Some(vec![Action::new("Open clipboard history", Do::ClipHistory).keys("Enter"), Action::new("Clipboard settings", Do::Settings(Section::Clipboard)).keys("Ctrl+Enter")]),
     },
-    Command { id: "launcher-clear", title: "Clear launcher history", subtitle: "Forget which results you picked", keywords: &["forget", "privacy", "reset ranking"], icon: Builtin::Keyboard, make: |_| Some(vec![Action::new("Clear history", Do::ClearHistory).keys("Enter").confirm("Forget which results you picked for what you typed?")]) },
+    Command { id: "launcher-clear", title: "Clear launcher history", subtitle: "Forget which results you picked", keywords: &["forget", "privacy", "reset ranking"], icon: Art::Keyboard, make: |_| Some(vec![Action::new("Clear history", Do::ClearHistory).keys("Enter").confirm("Forget which results you picked for what you typed?")]) },
 ];
 
 /// The commands offered in `ctx`, as results.
@@ -228,7 +228,7 @@ pub fn commands(ctx: &Context) -> Vec<Entry> {
         .iter()
         .filter_map(|c| {
             let actions = (c.make)(ctx)?;
-            let mut entry = Entry::new(format!("command:{}", c.id), Kind::Command, c.title, Icon::Builtin(c.icon)).subtitle(c.subtitle).keywords(c.keywords);
+            let mut entry = Entry::new(format!("command:{}", c.id), Kind::Command, c.title, Icon::Art(c.icon)).subtitle(c.subtitle).keywords(c.keywords);
             entry.actions = actions;
             match c.id {
                 "bluetooth" => entry.accessory = if ctx.bluetooth == Some(true) { "On".into() } else { "Off".into() },
@@ -276,7 +276,7 @@ pub fn settings(sections: &[Section]) -> Vec<Entry> {
         .iter()
         .filter(|p| sections.contains(&p.section))
         .map(|p| {
-            Entry::new(format!("settings:{}", p.title.to_ascii_lowercase()), Kind::Setting, p.title, Icon::Builtin(p.section.icon()))
+            Entry::new(format!("settings:{}", p.title.to_ascii_lowercase()), Kind::Setting, p.title, Icon::Art(p.section.icon()))
                 .subtitle(format!("Settings - {}", p.section.summary()))
                 .keywords(p.keywords)
                 // Default apps is a tab of Apps' page (#592).
@@ -284,14 +284,14 @@ pub fn settings(sections: &[Section]) -> Vec<Entry> {
         })
         .collect();
     out.push(
-        Entry::new("settings:all", Kind::Setting, "Settings", Icon::Builtin(Builtin::Settings))
+        Entry::new("settings:all", Kind::Setting, "Settings", Icon::Art(Art::Settings))
             .subtitle("Every setting of the computer")
             .keywords(&["control panel", "preferences", "options"])
             .action(Action::new("Open Settings", Do::System(System::AllSettings)).keys("Enter")),
     );
     if sections.contains(&Section::Apps) {
         out.push(
-            Entry::new("settings:startup apps", Kind::Setting, "Startup apps", Icon::Builtin(Builtin::Program))
+            Entry::new("settings:startup apps", Kind::Setting, "Startup apps", Icon::Art(Art::Program))
                 .subtitle("Settings - What starts when you log on")
                 .keywords(&["autostart", "startup", "run at logon"])
                 .action(Action::new("Open in Settings", Do::System(System::StartupApps)).keys("Enter")),
@@ -368,7 +368,7 @@ pub fn quicklinks(links: &[Quicklink], query: &str) -> Vec<Entry> {
         .iter()
         .map(|link| {
             let id = format!("quicklink:{}", link.name.to_ascii_lowercase());
-            let icon = Icon::Builtin(if link.target.contains("://") { Builtin::Network } else { Builtin::Run });
+            let icon = Icon::Art(if link.target.contains("://") { Art::Network } else { Art::Run });
             let mut entry = Entry::new(id, Kind::Quicklink, link.name.clone(), icon);
             if link.takes_query() && first.eq_ignore_ascii_case(&link.name) && !rest.is_empty() {
                 // Typed with its query: found whatever the fuzzy match says.
@@ -398,7 +398,7 @@ pub fn quicklink_adder(query: &str) -> Option<Entry> {
         return None;
     }
     let rest = rest.trim();
-    let icon = Icon::Builtin(Builtin::Network);
+    let icon = Icon::Art(Art::Network);
     let Some((name, target)) = rest.split_once(' ').map(|(n, t)| (n.trim(), t.trim())).filter(|(n, t)| !n.is_empty() && !t.is_empty()) else {
         return Some(
             Entry::new("command:quicklink-add", Kind::Command, "Add a quicklink", icon)

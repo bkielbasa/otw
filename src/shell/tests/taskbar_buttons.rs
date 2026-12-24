@@ -271,16 +271,16 @@ fn a_pinned_button_keeps_its_pins_icon_and_the_window_list_shows_each_windows() 
     f.shell.observe_tasks(&tasks);
     let fox = |shell: &Shell| shell.dock_groups(&tasks).into_iter().find(|g| g.key == FOX.to_uppercase()).unwrap();
     // Not pinned: its window's own icon.
-    assert_eq!(f.shell.dock_icon(&fox(&f.shell), &tasks, 16), solid(16, 0xFF0000));
+    assert_eq!(f.shell.dock_icon(&fox(&f.shell), &tasks, 16), Picture::Bitmap(solid(16, 0xFF0000)));
     // Pinned: its file's, as before it started (no jump when it starts).
     f.shell.dock_action(dock::Action::Pin(pins::Place::Taskbar, dock::Pin::program(FOX, FOX, "Fox"), true));
     let file = f.shell.dock_icon(&fox(&f.shell), &[], 16);
     assert_eq!(f.shell.dock_icon(&fox(&f.shell), &tasks, 16), file);
-    assert_ne!(file, solid(16, 0xFF0000));
+    assert_ne!(file, Picture::Bitmap(solid(16, 0xFF0000)));
     // The windows' list: each one by its own icon.
     let at = center(button(&f.shell, &tasks, &FOX.to_uppercase()));
     press_at(&mut f.shell, at, Button::Left, &tasks);
     let menu = &f.shell.menu.as_ref().unwrap().menu;
     assert_eq!(menu.labels(), ["Home", "News"]);
-    assert!(menu.items().iter().all(|i| i.icon == Some(solid(16, 0xFF0000))));
+    assert!(menu.items().iter().all(|i| i.icon == Some(Picture::Bitmap(solid(16, 0xFF0000)))));
 }

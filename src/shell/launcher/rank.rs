@@ -210,12 +210,12 @@ mod tests {
     use crate::platform as std;
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
-    use super::super::super::icons::Builtin;
+    use super::super::super::icons::Art;
     use super::super::model::Icon;
     use super::*;
 
     fn entry(kind: Kind, title: &str) -> Entry {
-        Entry::new(format!("{kind:?}:{title}"), kind, title, Icon::Builtin(Builtin::Program))
+        Entry::new(format!("{kind:?}:{title}"), kind, title, Icon::Art(Art::Program))
     }
 
     fn titles(listing: &Listing) -> Vec<String> {

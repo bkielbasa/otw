@@ -24,7 +24,7 @@ pub mod model;
 pub mod page;
 pub mod view;
 
-use super::icons::{self, Bitmap, Builtin};
+use super::icons::{self, Art};
 use super::settings::Section;
 use super::volume::{parse_path, VolPath};
 use super::{Button, Focus, Key, Mods, PointerOutcome, Shell};
@@ -471,15 +471,15 @@ impl Shell {
 
     /// The item's little picture in the list: a file's own icon, else the
     /// kind's.
-    fn clip_icon(&self, item: &Item) -> Bitmap {
+    fn clip_icon(&self, item: &Item) -> icons::Picture {
         match item.content {
             model::Content::Files => match item.files.first() {
                 Some(path) => self.icon_for(&super::volume::from_guest(path), false, 32, 0).0,
-                None => icons::builtin(Builtin::Document),
+                None => icons::Picture::Art(Art::File),
             },
-            model::Content::Link => icons::builtin(Builtin::Network),
-            model::Content::Image => icons::builtin(Builtin::Picture),
-            model::Content::Text => icons::builtin(Builtin::TextDocument),
+            model::Content::Link => icons::Picture::Art(Art::Network),
+            model::Content::Image => icons::Picture::Art(Art::Picture),
+            model::Content::Text => icons::Picture::Art(Art::Document),
         }
     }
 
@@ -592,10 +592,10 @@ impl Shell {
     fn clip_entry(&self, item: &Item, now: i64) -> Entry {
         let icon = match &item.thumb {
             Some(thumb) => Icon::Bitmap(model::square(thumb)),
-            None => Icon::Builtin(match item.content {
-                model::Content::Link => Builtin::Network,
-                model::Content::Files => Builtin::Document,
-                _ => Builtin::TextDocument,
+            None => Icon::Art(match item.content {
+                model::Content::Link => Art::Network,
+                model::Content::Files => Art::File,
+                _ => Art::Document,
             }),
         };
         let when = model::ago(now, item.last);
@@ -635,7 +635,7 @@ impl Shell {
         listing.insert_section("Pinned", pinned.into_iter().map(Shown::plain).collect(), &[]);
         listing.insert_section("Clipboard history", rest.into_iter().map(Shown::plain).collect(), &[]);
         let on = self.cliphist.on;
-        let open = Entry::new("command:clipboard", LauncherKind::Command, if on { "Open clipboard history" } else { "Clipboard history is off" }, Icon::Builtin(Builtin::TextDocument))
+        let open = Entry::new("command:clipboard", LauncherKind::Command, if on { "Open clipboard history" } else { "Clipboard history is off" }, Icon::Art(Art::Document))
             .subtitle(if on { "Win+V: every item, with previews" } else { "Turn it on to keep what you copy (Win+V)" })
             .action(Action::new(if on { "Open clipboard history" } else { "Turn on..." }, Do::ClipHistory).keys("Enter"))
             .action(Action::new("Clipboard settings", Do::Settings(Section::Clipboard)).keys("Ctrl+Enter"));

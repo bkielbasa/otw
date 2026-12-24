@@ -659,7 +659,7 @@ impl Shell {
     fn paint_program_icon(&self, p: &mut Painter<'_>, index: usize, x: i32, y: i32, size: i32) {
         match self.tray.get(index).and_then(|t| t.icon.as_ref()) {
             Some(icon) => icons::draw(p, icon, x, y, size, false),
-            None => icons::draw(p, &icons::builtin(icons::Builtin::Program), x, y, size, false),
+            None => icons::show(p, icons::Art::Program, x, y, size),
         }
     }
 

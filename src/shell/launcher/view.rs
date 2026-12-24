@@ -24,7 +24,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::super::icons::{self, Bitmap};
+use super::super::icons::{self, Picture};
 use super::super::panel::{self, Scale};
 use super::super::{Edit, Key, Look, Mods};
 use super::model::{Action, Do, Entry, Icon, Kind};
@@ -432,7 +432,7 @@ impl Launcher {
 
     /// Draw it; `icon` gives a result's icon (and whether it is a
     /// shortcut's, for the arrow).
-    pub fn paint(&self, p: &mut Painter<'_>, icon: &dyn Fn(&Icon) -> (Bitmap, bool)) {
+    pub fn paint(&self, p: &mut Painter<'_>, icon: &dyn Fn(&Icon) -> (Picture, bool)) {
         let s = self.scale;
         let r = self.rect();
         // A soft shadow, then the window.
@@ -485,7 +485,7 @@ impl Launcher {
         Look { x, y: r.top + (r.height() - h) / 2, width: r.right - s.px(PAD) - x, size }
     }
 
-    fn paint_list(&self, p: &mut Painter<'_>, icon: &dyn Fn(&Icon) -> (Bitmap, bool)) {
+    fn paint_list(&self, p: &mut Painter<'_>, icon: &dyn Fn(&Icon) -> (Picture, bool)) {
         let s = self.scale;
         let list = self.list_rect();
         if self.listing.rows.is_empty() {
@@ -524,13 +524,13 @@ impl Launcher {
         }
     }
 
-    fn paint_item(&self, p: &mut Painter<'_>, rect: Rect, entry: &Entry, positions: &[usize], selected: bool, icon: &dyn Fn(&Icon) -> (Bitmap, bool)) {
+    fn paint_item(&self, p: &mut Painter<'_>, rect: Rect, entry: &Entry, positions: &[usize], selected: bool, icon: &dyn Fn(&Icon) -> (Picture, bool)) {
         let s = self.scale;
         let size = s.px(ICON);
         let ix = rect.left + s.px(8);
         let iy = rect.top + (rect.height() - size) / 2;
-        let (bitmap, overlay) = icon(&entry.icon);
-        icons::draw(p, &bitmap, ix, iy, size, false);
+        let (picture, overlay) = icon(&entry.icon);
+        picture.draw(p, ix, iy, size);
         if overlay {
             icons::draw_shortcut_overlay(p, ix, iy, size);
         }
@@ -661,13 +661,13 @@ mod tests {
     use crate::platform as std;
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
-    use super::super::super::icons::Builtin;
+    use super::super::super::icons::Art;
     use super::super::model::System;
     use super::super::rank::{self, Shown};
     use super::*;
 
     fn entry(title: &str, actions: Vec<Action>) -> Entry {
-        let mut e = Entry::new(format!("id:{title}"), Kind::Program, title, Icon::Builtin(Builtin::Program));
+        let mut e = Entry::new(format!("id:{title}"), Kind::Program, title, Icon::Art(Art::Program));
         e.actions = actions;
         e
     }
@@ -806,7 +806,7 @@ mod tests {
         l.key(Key::Escape, Mods::default());
         let mut surface = crate::win32::gfx::Surface::new(1024, 768, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        l.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() }, &|_| (icons::builtin(Builtin::Program), false));
+        l.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() }, &|_| (Picture::Art(Art::Program), false));
         // Typing clears it.
         assert_eq!(l.key(Key::Char('x'), Mods::default()), Outcome::Query);
         assert!(l.note.is_none());
@@ -858,7 +858,7 @@ mod tests {
         let draw = |l: &Launcher, surface: &mut crate::win32::gfx::Surface| {
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
             let mut p = Painter { surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
-            l.paint(&mut p, &|_| (icons::builtin(Builtin::Program), false));
+            l.paint(&mut p, &|_| (Picture::Art(Art::Program), false));
         };
         draw(&l, &mut surface);
         l.key(Key::Tab, Mods::default());

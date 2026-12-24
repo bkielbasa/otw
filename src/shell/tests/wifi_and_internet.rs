@@ -128,7 +128,7 @@ fn a_sign_in_page_is_announced_once_and_its_notice_opens_it() {
     assert_eq!(told.len(), 1, "told");
     assert_eq!((told[0].app.name.as_str(), told[0].title.as_str()), ("Network", "Sign in to TrainWiFi"));
     assert_eq!(told[0].action, notice::Action::Open(url.into()));
-    assert!(told[0].icon.is_some(), "the network's icon, as on the taskbar");
+    assert!(matches!(told[0].glyph, Art::Wifi { badge: crate::shell::icons::Badge::NoInternet, .. }), "the network's icon, as on the taskbar: {:?}", told[0].glyph);
     // Once per network, not at every check.
     net_ticks(&mut f.shell, start + Duration::from_secs(60), 3);
     assert_eq!(network_notices(&f.shell).len(), 1);
@@ -269,7 +269,7 @@ fn a_sign_in_page_found_on_the_logon_screen_is_told_after_logging_on() {
     assert_eq!(told.len(), 1, "told now");
     assert_eq!((told[0].title.as_str(), &told[0].action), ("Sign in to the network", &notice::Action::Open("http://portal.hotel.test/login".into())));
     let cable = icons::network(wlan::Shown::Cable(wlan::Reach::SignIn), crate::platform::wifi::status().present);
-    assert_eq!(told[0].icon.as_ref().map(|i| &i.pixels), Some(&cable.pixels), "the cable's icon, as on the taskbar");
+    assert_eq!(told[0].glyph, cable, "the cable's icon, as on the taskbar");
     // The cable out and in again: told again.
     let card = CardStatus { driver: "virtio-net".into(), link: true, address: Some((std::net::Ipv4Addr::new(10, 0, 2, 15), 24)), ..CardStatus::default() };
     crate::win32::netcfg::set_test_cards(Some(vec![CardStatus { link: false, address: None, ..card.clone() }]));

@@ -16,7 +16,6 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::shell::icon_art::Art;
-use crate::shell::icons::Builtin;
 use crate::win32::registry;
 
 /// Where the pins and the taskbar's alignment are kept, under the user's
@@ -39,13 +38,13 @@ pub const HELP: &str = "shell:help";
 pub const APP_CENTER: &str = "C:\\Program Files\\App Center\\app-center-gui.exe";
 
 /// The shell's own things that can be pinned: key, name, icon.
-pub const BUILTINS: &[(&str, &str, Builtin)] = &[
-    (EXPLORER, "Explorer", Builtin::Computer),
-    (SETTINGS, "Settings", Builtin::Settings),
-    (TERMINAL, "Terminal", Builtin::Program),
-    (TASK_MANAGER, "Task Manager", Builtin::Tasks),
-    (RUN, "Run...", Builtin::Run),
-    (HELP, "Help", Builtin::TextDocument),
+pub const BUILTINS: &[(&str, &str, Art)] = &[
+    (EXPLORER, "Explorer", Art::Computer),
+    (SETTINGS, "Settings", Art::Settings),
+    (TERMINAL, "Terminal", Art::Terminal),
+    (TASK_MANAGER, "Task Manager", Art::TaskManager),
+    (RUN, "Run...", Art::Run),
+    (HELP, "Help", Art::Help),
 ];
 
 /// A pinned program.
@@ -77,12 +76,12 @@ impl Pin {
     }
 
     /// The icon of one of the shell's own.
-    pub fn builtin_icon(&self) -> Option<Builtin> {
+    pub fn builtin_icon(&self) -> Option<Art> {
         BUILTINS.iter().find(|(k, ..)| *k == self.key).map(|(.., icon)| *icon)
     }
 
-    /// The icon of OTW's own set it shows at the sizes larger than a
-    /// list's (#1815): the shell's own, and the App Center.
+    /// The icon of OTW's own set it shows (#1815): the shell's own, and
+    /// the App Center.
     pub fn art(&self) -> Option<Art> {
         art_of(&self.key)
     }

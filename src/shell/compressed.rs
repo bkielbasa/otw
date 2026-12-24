@@ -354,7 +354,7 @@ impl Shell {
         let job = &window.job;
         let r = super::panel::Scale::shell().logical(self.job_rect());
         let caption = Rect::new(r.left + 3, r.top + 3, r.right - 3, r.top + 3 + CAPTION);
-        Self::paint_frame(p, r, caption, &job.title, None, true, &[]);
+        Self::paint_frame(p, r, caption, &job.title, Some(Art::Archive), true, &[]);
         let verb = if job.title.starts_with("Compressing") { "Compressing" } else { "Extracting" };
         let line = fit(&format!("{verb} {}", job.current), WIDTH - 32);
         p.utext(r.left + 16, r.top + 3 + CAPTION + 12, &line, theme::text(), false);

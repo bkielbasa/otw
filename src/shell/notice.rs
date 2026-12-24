@@ -40,7 +40,7 @@ use crate::platform::prelude::*;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use super::icons::{Bitmap, Builtin};
+use super::icons::{self, Art, Bitmap};
 use super::settings::{Section, SECTIONS};
 
 /// How long a card stays when nothing says longer (Windows' default for
@@ -164,7 +164,7 @@ pub struct Notice {
     /// A picture under the text (a screenshot's thumbnail); not kept in
     /// the list across restarts, but made again from its file (#617).
     pub picture: Option<Bitmap>,
-    pub glyph: Builtin,
+    pub glyph: Art,
     pub title: String,
     pub text: String,
     /// What a click on it does.
@@ -195,7 +195,7 @@ impl Notice {
             app,
             icon: None,
             picture: None,
-            glyph: Builtin::Program,
+            glyph: Art::Program,
             title: title.into(),
             text: text.into(),
             action: Action::Nothing,
@@ -210,7 +210,7 @@ impl Notice {
         }
     }
 
-    pub fn glyph(mut self, glyph: Builtin) -> Self {
+    pub fn glyph(mut self, glyph: Art) -> Self {
         self.glyph = glyph;
         self
     }
@@ -872,24 +872,24 @@ impl Board {
 // ── Kept across restarts ─────────────────────────────────────────────────
 
 /// The pictures a kept notice may name.
-const GLYPHS: &[Builtin] = &[
-    Builtin::Program,
-    Builtin::Update,
-    Builtin::Bluetooth,
-    Builtin::BluetoothConnected,
-    Builtin::BluetoothOff,
-    Builtin::Keyboard,
-    Builtin::Mouse,
-    Builtin::Headphones,
-    Builtin::Gamepad,
-    Builtin::Phone,
-    Builtin::Network,
-    Builtin::NoNetwork,
-    Builtin::Speaker,
-    Builtin::Shield,
-    Builtin::Settings,
-    Builtin::Computer,
-    Builtin::Picture,
+const GLYPHS: &[Art] = &[
+    Art::Program,
+    Art::Update,
+    Art::Bluetooth,
+    Art::BluetoothConnected,
+    Art::BluetoothOff,
+    Art::Keyboard,
+    Art::Mouse,
+    Art::Headphones,
+    Art::Gamepad,
+    Art::Phone,
+    Art::Network,
+    Art::Wired(icons::Badge::Off),
+    Art::Speaker,
+    Art::Shield,
+    Art::Settings,
+    Art::Computer,
+    Art::Picture,
 ];
 
 fn escape(text: &str) -> String {
@@ -1007,7 +1007,8 @@ pub fn load(text: &str) -> Vec<Notice> {
         if id.is_empty() {
             continue;
         }
-        let glyph = GLYPHS.iter().copied().find(|g| format!("{g:?}") == *glyph).unwrap_or(Builtin::Program);
+        // (A cable crossed out was kept as "NoNetwork" before #1822.)
+        let glyph = GLYPHS.iter().copied().find(|g| format!("{g:?}") == *glyph).or_else(|| (*glyph == "NoNetwork").then_some(Art::Wired(icons::Badge::Off))).unwrap_or(Art::Program);
         let mut notice = Notice::new(App::new(&unescape(id), &unescape(name)), &unescape(title), &unescape(text))
             .glyph(glyph)
             .action(parse_action(action))
@@ -1340,14 +1341,14 @@ mod tests {
     fn the_list_survives_a_restart() {
         let list = vec![
             n("TRAYW.EXE", "Tab\there").arrived(1_700_000_000).token(4).action(Action::Program),
-            Notice::new(App::updates(), "Updates are ready", "OTW 0.9.0.\nClick to install. C:\\x").glyph(Builtin::Update).action(Action::Settings(Section::Updates)).arrived(1_700_000_100),
+            Notice::new(App::updates(), "Updates are ready", "OTW 0.9.0.\nClick to install. C:\\x").glyph(Art::Update).action(Action::Settings(Section::Updates)).arrived(1_700_000_100),
         ];
         let text = save(&list);
         let back = load(&text);
         assert_eq!(back.len(), 2);
         assert_eq!((back[0].app.id.as_str(), back[0].app.name.as_str(), back[0].title.as_str()), ("trayw.exe", "TRAYW", "Tab\there"));
         assert_eq!((back[0].token, back[0].action.clone(), back[0].arrived), (None, Action::Nothing, 1_700_000_000), "a program's answer does not survive");
-        assert_eq!((back[1].glyph, back[1].action.clone(), back[1].text.as_str()), (Builtin::Update, Action::Settings(Section::Updates), "OTW 0.9.0.\nClick to install. C:\\x"));
+        assert_eq!((back[1].glyph, back[1].action.clone(), back[1].text.as_str()), (Art::Update, Action::Settings(Section::Updates), "OTW 0.9.0.\nClick to install. C:\\x"));
         assert!(load("something else\nx").is_empty());
         assert_eq!(load(&format!("{HEADER}\nbroken line\n\t\t\t\t\t\t0\n")).len(), 0);
         let mut board = Board::default();
@@ -1368,18 +1369,18 @@ mod tests {
         let old = load(&format!("{HEADER}\na.exe\tA\t\tTitle\tText\t\t5\n"));
         assert_eq!((old.len(), old[0].seen), (1, false));
         // A network's sign-in notice keeps the page it opens (#497).
-        let portal = Notice::new(App::network(), "Sign in to TrainWiFi", "").glyph(Builtin::Network).action(Action::Open("http://portal.train/a\tb".into()));
+        let portal = Notice::new(App::network(), "Sign in to TrainWiFi", "").glyph(Art::Network).action(Action::Open("http://portal.train/a\tb".into()));
         let back = load(&save(&[portal]));
         assert_eq!((back[0].app.clone(), back[0].action.clone()), (App::network(), Action::Open("http://portal.train/a\tb".into())));
 
         // A screenshot's notice keeps the file it opens, and its glyph;
         // its thumbnail is not kept (#504).
         let shot = Notice::new(App::screenshots(), "Screenshot saved", "Screenshot 2026-12-17 101530.png")
-            .glyph(Builtin::Picture)
+            .glyph(Art::Picture)
             .picture(crate::win32::icon::IconImage { width: 1, height: 1, pixels: vec![Some(0)] })
             .action(Action::OpenFile("C:\\Users\\a\\Pictures\\Screenshots\\Screenshot 2026-12-17 101530.png".into()));
         let back = load(&save(&[shot.clone()]));
-        assert_eq!((back[0].action.clone(), back[0].glyph, back[0].picture.is_none()), (shot.action, Builtin::Picture, true));
+        assert_eq!((back[0].action.clone(), back[0].glyph, back[0].picture.is_none()), (shot.action, Art::Picture, true));
     }
 
     #[test]
@@ -1387,7 +1388,7 @@ mod tests {
         // A screenshot's (#504, #615): each button with its file.
         let path = "C:\\Users\\a\\Pictures\\Screenshots\\Shot\tA\\b.png".to_string();
         let shot = Notice::new(App::screenshots(), "Screenshot copied and saved", "b.png")
-            .glyph(Builtin::Picture)
+            .glyph(Art::Picture)
             .action(Action::OpenFile(path.clone()))
             .choice("Edit", Action::Edit(path.clone()))
             .choice("Copy", Action::CopyPicture(path.clone()))

@@ -8,7 +8,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::super::icons::Builtin;
+use super::super::icons::Art;
 use super::super::settings::Section;
 use super::super::volume::VolPath;
 use super::super::{Key, Mods};
@@ -69,7 +69,7 @@ impl Kind {
 /// own icon, a folder).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Icon {
-    Builtin(Builtin),
+    Art(Art),
     Path { path: VolPath, dir: bool },
     /// A picture of its own (a copied picture's thumbnail).
     Bitmap(super::super::icons::Bitmap),

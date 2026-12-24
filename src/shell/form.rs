@@ -7,7 +7,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::{paint_edit_box, Edit};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -40,7 +40,7 @@ pub fn button(p: &mut Painter<'_>, rect: Rect, label: &str, default: bool, enabl
 /// "Change settings", with the shield: asks for an administrator.
 pub fn unlock_button(p: &mut Painter<'_>, rect: Rect) {
     theme::rounded(p, rect, 4, theme::accent_strong());
-    icons::draw(p, &icons::builtin(Builtin::Shield), rect.left + 8, rect.top + (rect.height() - 16) / 2, 16, false);
+    icons::show(p, Art::Shield, rect.left + 8, rect.top + (rect.height() - 16) / 2, 16);
     let label = "Change settings";
     p.utext(rect.left + 30 + (rect.width() - 30 - 8 - glyphs::width(label)) / 2, rect.top + (rect.height() - 13) / 2, label, 0xFFFFFF, false);
 }

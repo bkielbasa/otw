@@ -16,7 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::{about, account, apps, bluetooth, datetime, display, fit, firewall, network, notify_page, personalise, sound, taskbar, updates, users, Button, Edit, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, taskbar_height};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
@@ -155,26 +155,28 @@ impl Section {
         }
     }
 
-    pub fn icon(self) -> Builtin {
-        match self {
-            Self::Account => Builtin::User,
-            Self::Personalise => Builtin::Picture,
-            Self::Taskbar => Builtin::Display,
-            Self::Users => Builtin::Shield,
-            Self::Display => Builtin::Display,
-            Self::Sound => Builtin::Speaker,
-            Self::Notifications => Builtin::Bell,
-            Self::Clipboard => Builtin::TextDocument,
-            Self::Launcher => Builtin::Keyboard,
-            Self::DateTime => Builtin::Clock,
-            Self::Keyboard => Builtin::Keyboard,
-            Self::Network => Builtin::Network,
-            Self::Bluetooth => Builtin::Bluetooth,
-            Self::Apps => Builtin::Program,
-            Self::Firewall => Builtin::Firewall,
-            Self::Updates => Builtin::Update,
-            Self::About => Builtin::Computer,
-        }
+    /// Its icon: its own symbol on a tile of its colour (#1822).
+    pub fn icon(self) -> Art {
+        use crate::shell::icons::Page;
+        Art::Page(match self {
+            Self::Account => Page::Account,
+            Self::Personalise => Page::Personalise,
+            Self::Taskbar => Page::Taskbar,
+            Self::Users => Page::Users,
+            Self::Display => Page::Display,
+            Self::Sound => Page::Sound,
+            Self::Notifications => Page::Notifications,
+            Self::Clipboard => Page::Clipboard,
+            Self::Launcher => Page::Launcher,
+            Self::DateTime => Page::DateTime,
+            Self::Keyboard => Page::Keyboard,
+            Self::Network => Page::Network,
+            Self::Bluetooth => Page::Bluetooth,
+            Self::Apps => Page::Apps,
+            Self::Firewall => Page::Firewall,
+            Self::Updates => Page::Updates,
+            Self::About => Page::About,
+        })
     }
 
     /// Whether the section changes the computer for everyone, and so
@@ -513,7 +515,7 @@ impl Window {
 
     /// Drawn as laid out, at 100 % ([`Self::area`]).
     fn paint_zoomed(&self, p: &mut Painter<'_>) {
-        Shell::paint_frame(p, self.area(), self.caption_rect(), "Settings", Some(&icons::builtin(Builtin::Settings)), true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+        Shell::paint_frame(p, self.area(), self.caption_rect(), "Settings", Some(Art::Settings), true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
         let nav = self.nav_rect();
         p.fill(nav, theme::well());
         for &section in &self.sections {
@@ -523,7 +525,7 @@ impl Window {
             if section == self.section {
                 theme::rounded(p, row, 4, theme::selection());
             }
-            icons::draw(p, &icons::builtin(section.icon()), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
+            icons::show(p, section.icon(), row.left + 8, row.top + (row.height() - 16) / 2, 16);
             p.utext(row.left + 32, row.top + (row.height() - 13) / 2, section.title(), theme::text(), section == self.section);
         }
         match self.section {
@@ -558,7 +560,7 @@ impl Window {
         p.utext(left, top + 44, "Changing these settings needs an administrator's permission.", theme::text(), false);
         let button = self.unlock_rect();
         theme::rounded(p, button, 4, theme::accent_strong());
-        icons::draw(p, &icons::builtin(Builtin::Shield), button.left + 8, button.top + (button.height() - 16) / 2, 16, false);
+        icons::show(p, Art::Shield, button.left + 8, button.top + (button.height() - 16) / 2, 16);
         let label = "Change settings";
         p.utext(button.left + 30 + (button.width() - 30 - 8 - glyphs::width(label)) / 2, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
     }

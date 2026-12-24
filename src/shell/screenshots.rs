@@ -34,7 +34,7 @@ use crate::platform::prelude::*;
 use std::time::{Duration, Instant};
 
 use super::capture::{self, Frozen, Mode, Options, Outcome, Session, Shot};
-use super::icons::Builtin;
+use super::icons::Art;
 use super::markup::{self, Editor};
 use super::notice::{Action, App, Notice};
 use super::volume::{join, VolPath};
@@ -428,7 +428,7 @@ impl Shell {
             }
             Err(why) => Notice::new(App::screenshots(), "Screenshot copied", &format!("{size}. It could not be saved: {why}")),
         };
-        self.post_notice(notice.glyph(Builtin::Picture).picture(thumbnail).silent());
+        self.post_notice(notice.glyph(Art::Picture).picture(thumbnail).silent());
         if let (true, Some(path)) = (edit, saved) {
             self.open_markup_with(&path, image);
         }

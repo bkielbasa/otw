@@ -29,7 +29,7 @@ use crate::shell::glyphs::{self, Draw};
 
 use super::fold;
 use super::form::{self, BUTTON_H, FIELD_H};
-use super::icons::{self, Bitmap, Builtin};
+use super::icons::{self, Bitmap, Art};
 use super::{about::size_text, fit, Edit, Key, Mods};
 use crate::win32::assoc::{self, Handler};
 use crate::win32::gfx::Rect;
@@ -655,8 +655,8 @@ impl Page {
             if self.selected.as_ref() == Some(&app.key) {
                 p.fill(Rect::new(row.left + 1, row.top + 1, row.right - 1, row.bottom - 1), theme::selection());
             }
-            let icon = self.icons.iter().find(|(k, _)| *k == app.key).map(|(_, b)| b.clone()).unwrap_or_else(|| icons::builtin(Builtin::Program));
-            icons::draw(p, &icon, row.left + 8, row.top + (ROW - 16) / 2, 16, false);
+            let icon = self.icons.iter().find(|(k, _)| *k == app.key).map_or(icons::Picture::Art(Art::Program), |(_, b)| icons::Picture::Bitmap(b.clone()));
+            icon.draw(p, row.left + 8, row.top + (ROW - 16) / 2, 16);
             let right_column = 170;
             let text_width = row.width() - 40 - right_column;
             p.utext(row.left + 34, row.top + 5, &fit(&app.name, text_width), theme::text(), true);
@@ -771,7 +771,7 @@ impl Shell {
                 let (file, _) = a.icon.clone()?;
                 let path = parse_path(&file);
                 self.volume.as_ref().filter(|v| v.exists(&path))?;
-                Some((a.key.clone(), self.icon_for(&path, false, 16, 0).0))
+                Some((a.key.clone(), self.icon_for(&path, false, 16, 0).0.bitmap()?.clone()))
             })
             .collect();
         // (Programs uninstalled since are left out.)

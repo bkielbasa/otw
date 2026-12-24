@@ -161,11 +161,11 @@ impl Shell {
                 );
             }
             let (image, overlay) = match &icon.target {
-                Target::Computer => (icons::builtin(Builtin::Computer), false),
+                Target::Computer => (Picture::Art(Art::Computer), false),
                 Target::Path(path) => self.icon_for(path, icon.is_dir, source, 0),
             };
             let at = self.icon_image_rect(index);
-            icons::draw(p, &image, at.left, at.top, at.width(), false);
+            image.draw(p, at.left, at.top, at.width());
             if overlay {
                 icons::draw_shortcut_overlay(p, at.left, at.top, at.width());
             }
@@ -214,7 +214,7 @@ impl Shell {
         r: Rect,
         caption: Rect,
         title: &str,
-        icon: Option<&Bitmap>,
+        icon: Option<Art>,
         active: bool,
         buttons: &[(Rect, u8)],
     ) {
@@ -226,7 +226,7 @@ impl Shell {
         p.outline(r, theme::frame_outline(active));
         let mut text_x = caption.left + 6;
         if let Some(icon) = icon {
-            icons::draw(p, icon, caption.left + 2, caption.top + 1, 16, false);
+            icons::show(p, icon, caption.left + 2, caption.top + 1, 16);
             text_x = caption.left + 23;
         }
         let limit = buttons
@@ -271,7 +271,7 @@ impl Shell {
             r,
             Self::caption_rect(e),
             &title,
-            Some(&icons::builtin(Builtin::Folder)),
+            Some(Art::FolderOpen),
             active,
             &[
                 (Self::close_rect(e), theme::GLYPH_CLOSE),
@@ -322,18 +322,7 @@ impl Shell {
         theme::rounded_box(p, address, 3, theme::well(), theme::border());
         let address_text = volume.map(|v| v.guest_path(&e.path)).unwrap_or_default();
         with_clip(p, address.inflate(-3, -2), |p| {
-            icons::draw(
-                p,
-                &icons::builtin(if e.path.is_empty() {
-                    Builtin::Drive
-                } else {
-                    Builtin::Folder
-                }),
-                address.left + 4,
-                address.top + 2,
-                16,
-                false,
-            );
+            icons::show(p, if e.path.is_empty() { Art::Drive } else { Art::FolderOpen }, address.left + 4, address.top + 2, 16);
             p.utext(
                 address.left + 24,
                 address.top + 4,
@@ -398,7 +387,7 @@ impl Shell {
                 }
                 let path = join(&e.path, &entry.name);
                 let (icon, overlay) = self.icon_for(&path, entry.is_dir, 16, 0);
-                icons::draw(p, &icon, rows.left + 3, top, 16, false);
+                icon.draw(p, rows.left + 3, top, 16);
                 if overlay {
                     icons::draw_shortcut_overlay(p, rows.left + 3, top, 16);
                 }
@@ -524,10 +513,10 @@ impl Shell {
     pub(super) fn paint_tray(&self, p: &mut Painter<'_>) {
         let tray = self.tray_rect();
         if let Some(rect) = self.update_icon_rect() {
-            icons::draw(p, &icons::builtin(Builtin::Update), rect.left, rect.top, rect.width(), false);
+            icons::show(p, Art::Update, rect.left, rect.top, rect.width());
         }
         if let (Some(rect), Some(shown)) = (self.network_icon_rect(), self.network_icon()) {
-            icons::draw(p, &icons::network(shown, crate::platform::wifi::status().present), rect.left, rect.top, rect.width(), false);
+            icons::show(p, icons::network(shown, crate::platform::wifi::status().present), rect.left, rect.top, rect.width());
         }
         self.paint_bluetooth_icon(p);
         self.paint_speaker_icon(p);
@@ -621,10 +610,10 @@ impl Shell {
     /// the small one and the large one), else its program's file's
     /// (`program`: its file name; `path`: its whole path), else the one
     /// every program without an icon has.
-    pub(super) fn window_icon(&self, icon: Option<&(Bitmap, Bitmap)>, program: &str, path: &str, size: i32) -> Bitmap {
+    pub(super) fn window_icon(&self, icon: Option<&(Bitmap, Bitmap)>, program: &str, path: &str, size: i32) -> Picture {
         match icon {
-            Some((small, large)) => if size <= 16 { small.clone() } else { large.clone() },
-            None if program.is_empty() && path.is_empty() => icons::builtin(Builtin::Program),
+            Some((small, large)) => Picture::Bitmap(if size <= 16 { small.clone() } else { large.clone() }),
+            None if program.is_empty() && path.is_empty() => Picture::Art(Art::Program),
             None => self.program_icon_sized(program, path, size),
         }
     }
@@ -632,7 +621,7 @@ impl Shell {
     /// Icon of the running program, `size` pixels, read from its file:
     /// the one at `path` (its whole path, when known), else found by its
     /// file name in the system folder or the volume's root.
-    pub(super) fn program_icon_sized(&self, name: &str, path: &str, size: i32) -> Bitmap {
+    pub(super) fn program_icon_sized(&self, name: &str, path: &str, size: i32) -> Picture {
         let exists = |path: &VolPath| self.volume.as_ref().is_some_and(|v| v.exists(path));
         let whole = Some(volume::from_guest(path)).filter(|p| !p.is_empty() && exists(p));
         let path = whole.unwrap_or_else(|| {
@@ -652,7 +641,7 @@ impl Shell {
             }
             let program = parse_path(&crate::win32::assoc::split_command(&choice.command).0);
             let icon = self.icon_for(&program, false, 32, 0).0;
-            icons::draw(p, &icon, row.left + 6, row.top + (row.height() - 32) / 2, 32, false);
+            icon.draw(p, row.left + 6, row.top + (row.height() - 32) / 2, 32);
             with_clip(p, row.inflate(-2, 0), |p| {
                 p.utext(row.left + 48, row.top + (row.height() - 13) / 2, &choice.name, theme::text(), index == chooser.selected);
             });
@@ -676,12 +665,23 @@ impl Shell {
     fn paint_dialog_zoomed(&self, p: &mut Painter<'_>, dialog: &Dialog) {
         let r = dialog.area();
         let caption = Rect::new(r.left + 3, r.top + 3, r.right - 3, r.top + 3 + CAPTION);
+        // Its caption's icon says what it is (#1822).
+        let icon = match dialog.kind {
+            DialogKind::Message => Art::Info,
+            DialogKind::Confirm(_) | DialogKind::ChooseUrl(_) => Art::Help,
+            DialogKind::Run(_) => Art::Run,
+            DialogKind::Prompt(_) => Art::Shield,
+            DialogKind::Extract { .. } => Art::Archive,
+            DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Conflict(_) => Art::Warning,
+            DialogKind::Stopped => Art::Error,
+            DialogKind::SaveAs { .. } => Art::FolderOpen,
+        };
         Self::paint_frame(
             p,
             r,
             caption,
             &dialog.title,
-            None,
+            Some(icon),
             true,
             &[(Self::dialog_close_rect(dialog), theme::GLYPH_CLOSE)],
         );
@@ -739,7 +739,7 @@ impl Shell {
             let width = glyphs::mnemonic_width(label);
             let mut x = rect.left + (rect.width() - width) / 2;
             if matches!(&dialog.kind, DialogKind::Confirm(Confirmed::Elevate(..))) && button == DialogButton::Yes {
-                icons::draw(p, &icons::builtin(Builtin::Shield), rect.left + 8, rect.top + (rect.height() - 16) / 2, 16, false);
+                icons::show(p, Art::Shield, rect.left + 8, rect.top + (rect.height() - 16) / 2, 16);
                 x = rect.left + 28 + (rect.width() - 28 - 6 - width) / 2;
             }
             p.umnemonic(x, rect.top + 5, label, text);

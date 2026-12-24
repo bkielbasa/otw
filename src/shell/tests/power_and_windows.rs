@@ -173,7 +173,7 @@ fn every_layer_paints() {
         .shell
         .icon_for(&parse_path("\\WINDOWS\\NOTEPAD.EXE"), false, 16, 0);
     if crate::test_binary("win95/NOTEPAD.EXE").is_some() {
-        assert_ne!(icon, icons::builtin(Builtin::Program));
+        assert_ne!(icon, icons::Picture::Art(Art::Program));
     }
     assert!(row < f.shell.visible_rows(e));
 }

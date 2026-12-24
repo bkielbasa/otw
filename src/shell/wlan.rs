@@ -766,10 +766,9 @@ impl Shell {
                 };
                 // A notice from "Network" (#499): the network's icon as the
                 // taskbar shows it; a click opens the page.
-                let icon = self.network_shown().map(|shown| super::icons::network(shown, wifi.present));
+                let glyph = self.network_shown().map_or(super::icons::Art::Network, |shown| super::icons::network(shown, wifi.present));
                 let notice = super::notice::Notice::new(super::notice::App::network(), &format!("Sign in to {name}"), "This network needs you to sign in before you can use the internet. Click to open its page.")
-                    .glyph(super::icons::Builtin::Network)
-                    .icon(icon)
+                    .glyph(glyph)
                     .action(super::notice::Action::Open(url.clone()))
                     .seconds(super::updates::TOAST_SECONDS);
                 self.post_notice(notice);

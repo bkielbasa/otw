@@ -27,7 +27,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::super::icons::{self, Bitmap};
+use super::super::icons::{Bitmap, Picture};
 use super::super::panel::{self, Scale};
 use super::super::{Edit, Key, Look, Mods};
 use super::model::{self, Content, Filter, History, Item};
@@ -688,7 +688,7 @@ impl Panel {
 
     /// Draw it; `icon` gives an item's picture for the list (a file's
     /// icon), when it has no thumbnail.
-    pub fn paint(&self, p: &mut Painter<'_>, history: &History, icon: &dyn Fn(&Item) -> Bitmap) {
+    pub fn paint(&self, p: &mut Painter<'_>, history: &History, icon: &dyn Fn(&Item) -> Picture) {
         let s = self.scale;
         let r = self.rect();
         theme::rounded(p, Rect::new(r.left + s.px(2), r.top + s.px(4), r.right + s.px(2), r.bottom + s.px(6)), s.px(12), 0x050506);
@@ -760,7 +760,7 @@ impl Panel {
         }
     }
 
-    fn paint_list(&self, p: &mut Painter<'_>, history: &History, icon: &dyn Fn(&Item) -> Bitmap) {
+    fn paint_list(&self, p: &mut Painter<'_>, history: &History, icon: &dyn Fn(&Item) -> Picture) {
         let s = self.scale;
         let list = self.list_rect();
         if self.rows.is_empty() {
@@ -808,18 +808,18 @@ impl Panel {
 
     /// The item's little picture: its thumbnail, a colour's swatch, or an
     /// icon; fitted in `size` at (x, y).
-    fn paint_badge(&self, p: &mut Painter<'_>, x: i32, y: i32, size: i32, item: &Item, icon: &dyn Fn(&Item) -> Bitmap) {
+    fn paint_badge(&self, p: &mut Painter<'_>, x: i32, y: i32, size: i32, item: &Item, icon: &dyn Fn(&Item) -> Picture) {
         if let Some(thumb) = &item.thumb {
             draw_fitted(p, thumb, Rect::sized(x, y, size, size));
         } else if let Some(colour) = item.colour() {
             theme::rounded_box(p, Rect::sized(x + 2, y + 2, size - 4, size - 4), self.px(4), colour, theme::border());
         } else {
             let inner = size * 2 / 3;
-            icons::draw(p, &icon(item), x + (size - inner) / 2, y + (size - inner) / 2, inner, false);
+            icon(item).draw(p, x + (size - inner) / 2, y + (size - inner) / 2, inner);
         }
     }
 
-    fn paint_row(&self, p: &mut Painter<'_>, rect: Rect, item: &Item, selected: bool, buttons: bool, icon: &dyn Fn(&Item) -> Bitmap) {
+    fn paint_row(&self, p: &mut Painter<'_>, rect: Rect, item: &Item, selected: bool, buttons: bool, icon: &dyn Fn(&Item) -> Picture) {
         let s = self.scale;
         let size = s.px(THUMB);
         let ix = rect.left + s.px(6);
@@ -845,7 +845,7 @@ impl Panel {
         }
     }
 
-    fn paint_preview(&self, p: &mut Painter<'_>, area: Rect, item: &Item, icon: &dyn Fn(&Item) -> Bitmap) {
+    fn paint_preview(&self, p: &mut Painter<'_>, area: Rect, item: &Item, icon: &dyn Fn(&Item) -> Picture) {
         let s = self.scale;
         let inner = Rect::new(area.left + s.px(14), area.top + s.px(10), area.right - s.px(14), area.bottom - s.px(8));
         // The details at the bottom: from, when, what.
@@ -890,7 +890,7 @@ impl Panel {
                         break;
                     }
                     let one = item.file(path);
-                    icons::draw(p, &icon(&one), room.left, y, s.px(16), false);
+                    icon(&one).draw(p, room.left, y, s.px(16));
                     let shown = panel::fit(path, room.width() - s.px(22), false, panel::TEXT, s);
                     panel::text(p, room.left + s.px(22), y, &shown, theme::text(), false, panel::TEXT, s);
                     y += line + s.px(4);
@@ -1288,7 +1288,7 @@ mod tests {
         let draw = |p: &Panel, surface: &mut crate::win32::gfx::Surface| {
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
             let mut painter = Painter { surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
-            p.paint(&mut painter, &h, &|_| icons::builtin(icons::Builtin::TextDocument));
+            p.paint(&mut painter, &h, &|_| Picture::Art(crate::shell::icons::Art::Document));
         };
         let mut p = panel(&h);
         draw(&p, &mut surface);
@@ -1327,7 +1327,7 @@ mod tests {
             {
                 let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
                 let mut painter = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
-                p.paint(&mut painter, &h, &|_| icons::builtin(icons::Builtin::TextDocument));
+                p.paint(&mut painter, &h, &|_| Picture::Art(crate::shell::icons::Art::Document));
             }
             let (_, row) = p.row_rects()[0];
             (surface, row, h.get(id).unwrap().title())

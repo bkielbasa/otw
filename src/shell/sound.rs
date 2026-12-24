@@ -27,7 +27,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::{fit, Key, Mods, Shell};
 use crate::audio::mixer::{self, Mixer};
 use crate::win32::gfx::Rect;
@@ -420,11 +420,11 @@ impl Mic {
     }
 
     /// Its picture: struck through while muted.
-    pub fn icon(&self) -> Builtin {
+    pub fn icon(&self) -> Art {
         if self.muted {
-            Builtin::MicrophoneMuted
+            Art::MicrophoneMuted
         } else {
-            Builtin::Microphone
+            Art::Microphone
         }
     }
 
@@ -439,14 +439,17 @@ impl Mic {
     }
 }
 
-/// The speaker's picture for a master volume.
-pub fn tray_icon(volume: f32, muted: bool) -> Builtin {
+/// The speaker's picture for a master volume: one wave up to a third, two
+/// up to two thirds, three above; a cross when muted or at nothing.
+pub fn tray_icon(volume: f32, muted: bool) -> Art {
     if muted || volume <= 0.0 {
-        Builtin::SpeakerMuted
-    } else if volume < 0.5 {
-        Builtin::SpeakerLow
+        Art::SpeakerMuted
+    } else if volume < 1.0 / 3.0 {
+        Art::SpeakerLow
+    } else if volume < 2.0 / 3.0 {
+        Art::SpeakerMid
     } else {
-        Builtin::Speaker
+        Art::Speaker
     }
 }
 
@@ -484,7 +487,7 @@ impl Shell {
     pub(super) fn paint_speaker_icon(&self, p: &mut Painter<'_>) {
         if let Some(rect) = self.speaker_icon_rect() {
             let (volume, muted) = mixer::with(|m| (m.volume, m.muted));
-            icons::draw(p, &icons::builtin(tray_icon(volume, muted)), rect.left, rect.top, rect.width(), false);
+            icons::show(p, tray_icon(volume, muted), rect.left, rect.top, rect.width());
         }
     }
 
@@ -504,7 +507,7 @@ impl Shell {
 
     pub(super) fn paint_microphone_icon(&self, p: &mut Painter<'_>) {
         if let Some(rect) = self.microphone_icon_rect() {
-            icons::draw(p, &icons::builtin(self.mic_seen.icon()), rect.left, rect.top, rect.width(), false);
+            icons::show(p, self.mic_seen.icon(), rect.left, rect.top, rect.width());
         }
     }
 
@@ -640,11 +643,12 @@ mod tests {
 
     #[test]
     fn the_speaker_shows_the_volume() {
-        assert_eq!(tray_icon(1.0, false), Builtin::Speaker);
-        assert_eq!(tray_icon(0.5, false), Builtin::Speaker);
-        assert_eq!(tray_icon(0.3, false), Builtin::SpeakerLow);
-        assert_eq!(tray_icon(0.0, false), Builtin::SpeakerMuted);
-        assert_eq!(tray_icon(0.8, true), Builtin::SpeakerMuted);
+        assert_eq!(tray_icon(1.0, false), Art::Speaker);
+        assert_eq!(tray_icon(0.7, false), Art::Speaker);
+        assert_eq!(tray_icon(0.5, false), Art::SpeakerMid);
+        assert_eq!(tray_icon(0.3, false), Art::SpeakerLow);
+        assert_eq!(tray_icon(0.0, false), Art::SpeakerMuted);
+        assert_eq!(tray_icon(0.8, true), Art::SpeakerMuted);
         assert_eq!(tray_tip(0.42, false), "Speakers: 42 %");
         assert_eq!(tray_tip(0.42, true), "Speakers: muted");
     }
@@ -689,12 +693,12 @@ mod tests {
         assert!(!idle.shown());
         let muted = Mic { muted: true, ..idle.clone() };
         assert!(muted.shown());
-        assert_eq!((muted.icon(), muted.tip()), (Builtin::MicrophoneMuted, "Microphone muted".to_owned()));
+        assert_eq!((muted.icon(), muted.tip()), (Art::MicrophoneMuted, "Microphone muted".to_owned()));
         // No card: nothing to mute, so muted alone shows nothing.
         assert!(!Mic { present: false, ..muted.clone() }.shown());
         let one = Mic { recording: vec![(7, "firefox.exe".into())], ..idle.clone() };
         assert!(one.shown());
-        assert_eq!((one.icon(), one.tip()), (Builtin::Microphone, "firefox.exe is using your microphone".to_owned()));
+        assert_eq!((one.icon(), one.tip()), (Art::Microphone, "firefox.exe is using your microphone".to_owned()));
         let two = Mic { muted: true, recording: vec![(7, "firefox.exe".into()), (9, "SNDREC32.EXE".into())], ..idle.clone() };
         assert_eq!(two.tip(), "firefox.exe and SNDREC32.EXE are using your microphone\nMicrophone muted");
         let three = Mic { recording: vec![(1, "a".into()), (2, "b".into()), (3, "c".into())], ..idle };

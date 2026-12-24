@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use super::{
     fold::{self, Fold},
-    icons::{self, Builtin},
+    icons::{self, Art, Picture},
     popup::{Command, Item},
     volume::{extension, join, path_text, VolPath},
     stem, Shell, Target,
@@ -55,7 +55,7 @@ pub struct Candidate {
     pub command: Command,
     /// The file it opens, for its icon.
     pub path: Option<VolPath>,
-    pub icon: Option<Builtin>,
+    pub icon: Option<Art>,
     pub source: Source,
 }
 
@@ -237,58 +237,63 @@ impl Shell {
         }
         // The shell's own commands, as the Menu button's menu has them.
         let mut builtins = vec![
-            ("Run...", Command::Run, Builtin::Run),
-            ("Settings", Command::Settings(None), Builtin::Settings),
-            ("Task Manager", Command::TaskManager, Builtin::Tasks),
-            ("Apps", Command::Settings(Some(super::settings::Section::Apps)), Builtin::Program),
-            ("Uninstall a program", Command::Settings(Some(super::settings::Section::Apps)), Builtin::Program),
-            ("Default apps", Command::AppsTab(super::apps::Tab::Defaults), Builtin::Program),
-            ("Startup apps", Command::AppsTab(super::apps::Tab::Startup), Builtin::Program),
-            ("Firewall", Command::Firewall, Builtin::Shield),
-            ("Display settings", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
-            ("Personalisation", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),
-            ("Desktop background", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),
-            ("Screen resolution", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
+            ("Run...", Command::Run, Art::Run),
+            ("Settings", Command::Settings(None), Art::Settings),
+            ("Task Manager", Command::TaskManager, Art::TaskManager),
+            ("Apps", Command::Settings(Some(super::settings::Section::Apps)), Art::Program),
+            ("Uninstall a program", Command::Settings(Some(super::settings::Section::Apps)), Art::Program),
+            ("Default apps", Command::AppsTab(super::apps::Tab::Defaults), Art::Page(icons::Page::Apps)),
+            ("Startup apps", Command::AppsTab(super::apps::Tab::Startup), Art::Page(icons::Page::Apps)),
+            ("Firewall", Command::Firewall, Art::Page(icons::Page::Firewall)),
+            ("Display settings", Command::Settings(Some(super::settings::Section::Display)), Art::Display),
+            ("Personalisation", Command::Settings(Some(super::settings::Section::Personalise)), Art::Picture),
+            ("Desktop background", Command::Settings(Some(super::settings::Section::Personalise)), Art::Picture),
+            ("Screen resolution", Command::Settings(Some(super::settings::Section::Display)), Art::Display),
             // #597: Settings → Taskbar, by the words people use for it.
-            ("Taskbar settings", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
-            ("Notification area icons", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
-            ("System tray icons", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
-            ("Show hidden icons", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
+            ("Taskbar settings", Command::Settings(Some(super::settings::Section::Taskbar)), Art::Display),
+            ("Notification area icons", Command::Settings(Some(super::settings::Section::Taskbar)), Art::Display),
+            ("System tray icons", Command::Settings(Some(super::settings::Section::Taskbar)), Art::Display),
+            ("Show hidden icons", Command::Settings(Some(super::settings::Section::Taskbar)), Art::Display),
             // #505: Settings → Keyboard, by the words people use for it.
-            ("Keyboard layouts", Command::Settings(Some(super::settings::Section::Keyboard)), Builtin::Keyboard),
-            ("Keyboard settings", Command::Settings(Some(super::settings::Section::Keyboard)), Builtin::Keyboard),
-            ("Input language", Command::Settings(Some(super::settings::Section::Keyboard)), Builtin::Keyboard),
-            ("Language and region", Command::Settings(Some(super::settings::Section::Keyboard)), Builtin::Keyboard),
-            ("Sound", Command::Settings(Some(super::settings::Section::Sound)), Builtin::Speaker),
-            ("Volume", Command::Settings(Some(super::settings::Section::Sound)), Builtin::Speaker),
-            ("Date and time", Command::Settings(Some(super::settings::Section::DateTime)), Builtin::Clock),
-            ("Time zone", Command::Settings(Some(super::settings::Section::DateTime)), Builtin::Clock),
-            ("Network", Command::Settings(Some(super::settings::Section::Network)), Builtin::Network),
-            ("Proxy settings", Command::Settings(Some(super::settings::Section::Network)), Builtin::Network),
-            ("Bluetooth", Command::Settings(Some(super::settings::Section::Bluetooth)), Builtin::Bluetooth),
-            ("About this computer", Command::Settings(Some(super::settings::Section::About)), Builtin::Computer),
-            ("Updates", Command::Settings(Some(super::settings::Section::Updates)), Builtin::Update),
-            ("Check for updates", Command::Settings(Some(super::settings::Section::Updates)), Builtin::Update),
-            ("Restart...", Command::Restart, Builtin::ShutDown),
-            ("Shut Down...", Command::ShutDown, Builtin::ShutDown),
-            ("Help", Command::About, Builtin::TextDocument),
+            ("Keyboard layouts", Command::Settings(Some(super::settings::Section::Keyboard)), Art::Keyboard),
+            ("Keyboard settings", Command::Settings(Some(super::settings::Section::Keyboard)), Art::Keyboard),
+            ("Input language", Command::Settings(Some(super::settings::Section::Keyboard)), Art::Keyboard),
+            ("Language and region", Command::Settings(Some(super::settings::Section::Keyboard)), Art::Keyboard),
+            ("Sound", Command::Settings(Some(super::settings::Section::Sound)), Art::Speaker),
+            ("Volume", Command::Settings(Some(super::settings::Section::Sound)), Art::Speaker),
+            ("Date and time", Command::Settings(Some(super::settings::Section::DateTime)), Art::Clock),
+            ("Time zone", Command::Settings(Some(super::settings::Section::DateTime)), Art::Clock),
+            ("Network", Command::Settings(Some(super::settings::Section::Network)), Art::Network),
+            ("Proxy settings", Command::Settings(Some(super::settings::Section::Network)), Art::Network),
+            ("Bluetooth", Command::Settings(Some(super::settings::Section::Bluetooth)), Art::Bluetooth),
+            ("About this computer", Command::Settings(Some(super::settings::Section::About)), Art::Computer),
+            ("Updates", Command::Settings(Some(super::settings::Section::Updates)), Art::Update),
+            ("Check for updates", Command::Settings(Some(super::settings::Section::Updates)), Art::Update),
+            ("Restart...", Command::Restart, Art::Power),
+            ("Shut Down...", Command::ShutDown, Art::Power),
+            ("Help", Command::About, Art::Help),
         ];
         if self.accounts.is_some() {
-            builtins.push(("User Accounts", Command::Users, Builtin::Shield));
+            builtins.push(("User Accounts", Command::Users, Art::Page(icons::Page::Users)));
         }
         if self.accounts.is_some() && self.user.is_some() {
             let account = Command::Settings(Some(super::settings::Section::Account));
-            builtins.push(("Your account", account.clone(), Builtin::User));
-            builtins.push(("Change your password", account, Builtin::User));
+            builtins.push(("Your account", account.clone(), Art::User));
+            builtins.push(("Change your password", account, Art::User));
         }
         if self.user.is_some() {
-            builtins.push(("Lock", Command::Lock, Builtin::Shield));
-            builtins.push(("Log Off", Command::LogOff, Builtin::Run));
+            builtins.push(("Lock", Command::Lock, Art::Lock));
+            builtins.push(("Log Off", Command::LogOff, Art::Run));
         }
         if self.volume.is_some() {
-            builtins.insert(0, ("Windows Explorer", Command::Explore(Vec::new()), Builtin::Computer));
+            builtins.insert(0, ("Windows Explorer", Command::Explore(Vec::new()), Art::Computer));
         }
         for (name, command, icon) in builtins {
+            // A page of Settings shows by its page's icon.
+            let icon = match &command {
+                Command::Settings(Some(section)) => section.icon(),
+                _ => icon,
+            };
             out.push(Candidate {
                 name: name.into(),
                 command,
@@ -336,7 +341,7 @@ impl Shell {
         // offered to run as typed, as Windows' search runs a command.
         let run = self.runnable(query).then(|| {
             let typed = query.trim();
-            Item::command(&format!("Run \"{}\"", typed.replace('&', "&&")), Command::RunText(typed.to_string())).icon(icons::builtin(Builtin::Run), false)
+            Item::command(&format!("Run \"{}\"", typed.replace('&', "&&")), Command::RunText(typed.to_string())).art(Art::Run)
         });
         if found.is_empty() {
             return vec![run.unwrap_or_else(|| Item::command("No programs found", Command::Refresh).enabled(false))];
@@ -346,8 +351,8 @@ impl Shell {
             .map(|c| {
                 let (icon, overlay) = match (&c.path, c.icon) {
                     (Some(path), _) => self.icon_for(path, false, self.menu_icon_size(), 0),
-                    (None, Some(builtin)) => (icons::builtin(builtin), false),
-                    (None, None) => (icons::builtin(Builtin::Program), false),
+                    (None, Some(art)) => (Picture::Art(art), false),
+                    (None, None) => (Picture::Art(Art::Program), false),
                 };
                 let item = Item::command(&c.name.replace('&', "&&"), c.command.clone())
                     .icon(icon, overlay);

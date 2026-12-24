@@ -87,12 +87,15 @@ impl Shell {
         }
     }
 
-    pub(super) fn icon_for(&self, path: &[String], is_dir: bool, size: i32, depth: usize) -> (Bitmap, bool) {
+    /// The icon of a file or folder at `path`, `size` pixels: a program's
+    /// own (from its file, a shortcut's icon location), else OTW's for its
+    /// kind (#1822); and whether a shortcut's arrow goes over it.
+    pub(super) fn icon_for(&self, path: &[String], is_dir: bool, size: i32, depth: usize) -> (Picture, bool) {
         if is_dir {
-            return (icons::builtin(Builtin::Folder), false);
+            return (Picture::Art(Art::Folder), false);
         }
         let name = path.last().map(String::as_str).unwrap_or("");
-        let builtin = |icon| (icons::builtin(icon), false);
+        let builtin = |icon| (Picture::Art(icon), false);
         match extension(name).as_str() {
             "EXE" => {
                 let key = format!("{}:{size}", path_text(path).to_ascii_lowercase());
@@ -106,25 +109,23 @@ impl Shell {
                     self.icon_cache.borrow_mut().insert(key, icon.clone());
                     icon
                 });
-                (
-                    icon.unwrap_or_else(|| icons::builtin(Builtin::Program)),
-                    false,
-                )
+                (icon.map_or(Picture::Art(Art::Program), Picture::Bitmap), false)
             }
             "LNK" if depth < 4 => match self.link_icon(path, size) {
-                Some(icon) => (icon, true),
+                Some(icon) => (Picture::Bitmap(icon), true),
                 None => match self.resolve_link(path) {
                     Some((target, _)) => {
                         let dir = self.volume.as_ref().is_some_and(|v| v.is_dir(&target));
                         (self.icon_for(&target, dir, size, depth + 1).0, true)
                     }
-                    None => builtin(Builtin::Document),
+                    None => builtin(Art::File),
                 },
             },
-            "TXT" | "INI" | "INF" | "LOG" | "BAT" => builtin(Builtin::TextDocument),
-            "BMP" => builtin(Builtin::Picture),
-            "COM" | "PIF" => builtin(Builtin::Program),
-            _ => builtin(Builtin::Document),
+            "TXT" | "INI" | "INF" | "LOG" | "BAT" => builtin(Art::Document),
+            "BMP" | "PNG" | "JPG" | "JPEG" | "GIF" | "ICO" => builtin(Art::Picture),
+            "ZIP" | "CAB" | "7Z" => builtin(Art::Archive),
+            "COM" | "PIF" => builtin(Art::Program),
+            _ => builtin(Art::File),
         }
     }
 

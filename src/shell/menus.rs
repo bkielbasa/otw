@@ -23,11 +23,11 @@ impl Shell {
             vec![
                 Item::command("&Folder", Command::NewFolder)
                     .enabled(writable)
-                    .icon(icons::builtin(Builtin::Folder), false),
+                    .art(Art::Folder),
                 Item::separator(),
                 Item::command("Text Document", Command::NewTextDocument)
                     .enabled(writable)
-                    .icon(icons::builtin(Builtin::TextDocument), false),
+                    .art(Art::Document),
             ],
         )
         .enabled(writable)
@@ -130,7 +130,7 @@ impl Shell {
                 let folder = self.volume.as_ref().is_some_and(|v| v.is_dir(&path));
                 let mut items = vec![Item::command("&Open", Command::OpenSelection).default_item()];
                 if self.starts_program(&path) {
-                    items.push(Item::command("Run as &administrator", Command::RunAsAdmin(path.clone())).icon(icons::builtin(Builtin::Shield), false));
+                    items.push(Item::command("Run as &administrator", Command::RunAsAdmin(path.clone())).art(Art::Shield));
                 } else if !folder {
                     items.extend(self.open_with_menu(&path));
                 }
@@ -138,7 +138,7 @@ impl Shell {
                     items.push(Item::command("&Explore", Command::Explore(path.clone())));
                 }
                 if !folder && crate::win32::wallpaper::is_picture(path.last().map(String::as_str).unwrap_or("")) {
-                    items.push(Item::command("Set as desktop &background", Command::SetWallpaper(path.clone())).icon(icons::builtin(Builtin::Picture), false));
+                    items.push(Item::command("Set as desktop &background", Command::SetWallpaper(path.clone())).art(Art::Picture));
                 }
                 let zip = !folder && extension(path.last().map(String::as_str).unwrap_or("")) == "ZIP";
                 if zip {
@@ -171,8 +171,8 @@ impl Shell {
                 ];
                 // The desktop itself: its screen's settings.
                 if place == Place::Desktop {
-                    items.push(Item::command("&Display settings", Command::Settings(Some(settings::Section::Display))).icon(icons::builtin(Builtin::Display), false));
-                    items.push(Item::command("Per&sonalise", Command::Settings(Some(settings::Section::Personalise))).icon(icons::builtin(Builtin::Picture), false));
+                    items.push(Item::command("&Display settings", Command::Settings(Some(settings::Section::Display))).art(Art::Display));
+                    items.push(Item::command("Per&sonalise", Command::Settings(Some(settings::Section::Personalise))).art(Art::Picture));
                 }
                 items.push(Item::command("P&roperties", Command::Properties));
                 items

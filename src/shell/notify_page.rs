@@ -18,7 +18,7 @@ use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
 use super::form::{self, BUTTON_H, SWITCH_H, SWITCH_W};
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::notice::{App, AppPrefs, Prefs};
 use super::panel::{self, Focus, Item, KeyAct, Role};
 use super::{fit, settings::Section, Key, Mods};
@@ -305,8 +305,8 @@ impl Page {
         for (i, (app, _)) in self.apps.iter().enumerate().skip(self.first).take(self.visible_rows()) {
             let row = Rect::sized(left, heading + 24 + (i - self.first) as i32 * APP_ROW, width, APP_ROW - 4);
             theme::rounded_box(p, row, 4, theme::well(), theme::border());
-            let glyph = if app.own() { if app.id == super::notice::BLUETOOTH { Builtin::Bluetooth } else { Builtin::Update } } else { Builtin::Program };
-            icons::draw(p, &icons::builtin(glyph), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
+            let glyph = if app.own() { if app.id == super::notice::BLUETOOTH { Art::Bluetooth } else { Art::Update } } else { Art::Program };
+            icons::show(p, glyph, row.left + 8, row.top + (row.height() - 16) / 2, 16);
             let name_w = items.iter().find(|it| it.id == Id::AppOn(i as u16)).map_or(width, |it| it.rect.left - row.left - 44);
             p.utext(row.left + 32, row.top + (row.height() - 13) / 2, &fit(&app.name, name_w), theme::text(), false);
         }

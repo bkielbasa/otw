@@ -535,16 +535,12 @@ fn every_state_fits_on_the_screen_and_paints_at_every_scale() {
 
 #[test]
 fn the_signal_is_drawn_as_a_fan_of_four_steps_told_apart_by_shape() {
-    let pixels = wifi_pixels(16);
-    for ring in 0..4u8 {
-        assert!(pixels.iter().filter(|(_, _, r)| *r == ring).count() >= 2, "ring {ring}");
-    }
-    // Each step lights more of the fan.
-    let lit = |bars: u8| pixels.iter().filter(|(_, _, r)| *r < bars).count();
-    assert!(lit(1) < lit(2) && lit(2) < lit(3) && lit(3) < lit(4) && lit(4) == pixels.len());
+    // Each step lights more of the fan (the rest of it is dimmed).
+    let lit = |bars: u8| -> u32 { crate::shell::icon_art::render(icons::Art::Wifi { bars, badge: icons::Badge::None }, 16, 0xFFFFFF).pixels.iter().map(|p| u32::from(p.1)).sum() };
+    assert!(lit(0) < lit(1) && lit(1) < lit(2) && lit(2) < lit(3) && lit(3) < lit(4), "{:?}", (0..=4).map(lit).collect::<Vec<_>>());
     // The icon: a badge for no internet, a cross for disconnected.
     use crate::shell::wlan::{Reach, Shown};
-    let differs = |a: Shown, b: Shown| icons::network(a, true).pixels != icons::network(b, true).pixels;
+    let differs = |a: Shown, b: Shown| icons::network(a, true) != icons::network(b, true);
     assert!(differs(Shown::Wifi { bars: 4, reach: Reach::Internet }, Shown::Wifi { bars: 4, reach: Reach::NoInternet }));
     assert!(differs(Shown::Wifi { bars: 2, reach: Reach::Internet }, Shown::Wifi { bars: 3, reach: Reach::Internet }));
     assert!(differs(Shown::Cable(Reach::Internet), Shown::Cable(Reach::SignIn)));

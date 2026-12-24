@@ -3,8 +3,11 @@
 //! a 32-unit square, rendered at whatever size it is drawn at with 4x4
 //! samples a pixel, so it is crisp and anti-aliased at 16, 24, 32 or 48
 //! pixels alike instead of a 16-pixel picture made larger. The set itself
-//! is in [`set`]; the taskbar's buttons, the Menu's tiles, lists and band
-//! draw these where a builtin's 16-pixel [`Builtin`] bitmap was stretched.
+//! is in [`set`] (the first pictures), [`files`] (files, places and a
+//! dialog's icons), [`symbols`] (line symbols in the ink: the notification
+//! area's, the quick settings', the kinds of device) and [`pages`] (the
+//! pages of Settings on their tiles). Everything the shell shows of its own
+//! is one of these (#1822); the older 16-pixel pixel art is gone.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -14,11 +17,14 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::shell::icons::{Bitmap, Builtin};
+use crate::shell::icons::Bitmap;
 use crate::win32::gfx::Rgb;
 use crate::win32::user::Painter;
 
+mod files;
+mod pages;
 mod set;
+mod symbols;
 #[cfg(test)]
 mod tests;
 
@@ -59,58 +65,208 @@ pub enum Art {
     User,
     /// A window (a program with no icon of its own).
     Program,
+
+    // Files and places (#1822), in colour.
+    /// A disk drive.
+    Drive,
+    /// A folder opened, a sheet in it (a folder shown open).
+    FolderOpen,
+    /// A blank sheet with its corner folded (a file of no known kind).
+    File,
+    /// A photograph: hills under a sun.
+    Picture,
+    /// A folder with a zip down its front (an archive).
+    Archive,
+    /// A waste bin (the Recycle Bin).
+    RecycleBin,
+    /// The arrow on a shortcut's icon (drawn over it, in a corner).
+    Shortcut,
+
+    // A dialog's icons, in colour.
+    /// An "i" on a blue disc.
+    Info,
+    /// A "!" on an amber triangle.
+    Warning,
+    /// A cross on a red disc.
+    Error,
+    /// A shield in two blues (asking for an administrator's rights).
+    Shield,
+
+    // Symbols, drawn in the ink (the text's colour) as Power is.
+    /// A globe (the internet, a web link).
+    Network,
+    /// A screen on a cable (a wired network), with what it says of it.
+    Wired(Badge),
+    /// Wi-Fi's fan: `bars` of 0-4 lit (0: all dim, looking), the rest
+    /// dim, with what it says of the connection.
+    Wifi { bars: u8, badge: Badge },
+    Airplane,
+    /// A loudspeaker with three waves (loud), two, one (quiet), or a
+    /// cross (muted).
+    Speaker,
+    SpeakerMid,
+    SpeakerLow,
+    SpeakerMuted,
+    Microphone,
+    /// The microphone struck through.
+    MicrophoneMuted,
+    Bell,
+    /// The bell struck through (do not disturb).
+    BellOff,
+    /// The Bluetooth rune (on), dim (off), between two dots (connected).
+    Bluetooth,
+    BluetoothOff,
+    BluetoothConnected,
+    Moon,
+    Sun,
+    /// A person with arms held wide.
+    Accessibility,
+    Keyboard,
+    Mouse,
+    Headphones,
+    Gamepad,
+    Phone,
+    /// Two arrows each way (the kernel's test bridge).
+    Bridge,
+    /// Two arrows round a circle (updates, a restart).
+    Update,
+    Clock,
+    /// A screen on its foot.
+    Display,
+    /// A frame's corners round a lens (a screenshot).
+    Screenshot,
+
+    /// A page of Settings: its symbol in white on a tile of its colour.
+    Page(Page),
 }
 
-/// Every icon of the set.
-pub const ALL: [Art; 14] = [
-    Art::Computer,
-    Art::Folder,
-    Art::Documents,
-    Art::Document,
-    Art::AppCenter,
-    Art::Settings,
-    Art::Terminal,
-    Art::TaskManager,
-    Art::Run,
-    Art::Help,
-    Art::Power,
-    Art::Lock,
-    Art::User,
-    Art::Program,
+/// What a network's symbol says over it, in its lower right corner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Badge {
+    None,
+    /// Connected, but the internet is not there (a "!" on amber).
+    NoInternet,
+    /// Not connected (a cross).
+    Off,
+}
+
+/// The pages of Settings, each its own symbol and colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Page {
+    Account,
+    Personalise,
+    Taskbar,
+    Users,
+    Display,
+    Sound,
+    Notifications,
+    Clipboard,
+    Launcher,
+    DateTime,
+    Keyboard,
+    Network,
+    Bluetooth,
+    Apps,
+    Firewall,
+    Updates,
+    About,
+}
+
+/// Every page of Settings.
+pub const PAGES: [Page; 17] = [
+    Page::Account,
+    Page::Personalise,
+    Page::Taskbar,
+    Page::Users,
+    Page::Display,
+    Page::Sound,
+    Page::Notifications,
+    Page::Clipboard,
+    Page::Launcher,
+    Page::DateTime,
+    Page::Keyboard,
+    Page::Network,
+    Page::Bluetooth,
+    Page::Apps,
+    Page::Firewall,
+    Page::Updates,
+    Page::About,
 ];
 
-impl Art {
-    /// The 16-pixel bitmap of the older set that stands for it where a
-    /// bitmap is needed (a popup menu's item).
-    pub fn legacy(self) -> Builtin {
-        match self {
-            Art::Computer => Builtin::Computer,
-            Art::Folder | Art::Documents => Builtin::Folder,
-            Art::Document | Art::Help => Builtin::TextDocument,
-            Art::AppCenter | Art::Terminal | Art::Program => Builtin::Program,
-            Art::Settings => Builtin::Settings,
-            Art::TaskManager => Builtin::Tasks,
-            Art::Run => Builtin::Run,
-            Art::Power => Builtin::ShutDown,
-            Art::Lock => Builtin::Shield,
-            Art::User => Builtin::User,
-        }
+/// Every icon of the set (each network symbol with every badge, Wi-Fi at
+/// every level).
+pub fn all() -> Vec<Art> {
+    let mut out = vec![
+        Art::Computer,
+        Art::Folder,
+        Art::Documents,
+        Art::Document,
+        Art::AppCenter,
+        Art::Settings,
+        Art::Terminal,
+        Art::TaskManager,
+        Art::Run,
+        Art::Help,
+        Art::Power,
+        Art::Lock,
+        Art::User,
+        Art::Program,
+        Art::Drive,
+        Art::FolderOpen,
+        Art::File,
+        Art::Picture,
+        Art::Archive,
+        Art::RecycleBin,
+        Art::Shortcut,
+        Art::Info,
+        Art::Warning,
+        Art::Error,
+        Art::Shield,
+        Art::Network,
+    ];
+    for badge in [Badge::None, Badge::NoInternet, Badge::Off] {
+        out.push(Art::Wired(badge));
     }
+    for bars in 0..=4 {
+        out.push(Art::Wifi { bars, badge: Badge::None });
+    }
+    out.extend([Art::Wifi { bars: 3, badge: Badge::NoInternet }, Art::Wifi { bars: 0, badge: Badge::Off }]);
+    out.extend([
+        Art::Airplane,
+        Art::Speaker,
+        Art::SpeakerMid,
+        Art::SpeakerLow,
+        Art::SpeakerMuted,
+        Art::Microphone,
+        Art::MicrophoneMuted,
+        Art::Bell,
+        Art::BellOff,
+        Art::Bluetooth,
+        Art::BluetoothOff,
+        Art::BluetoothConnected,
+        Art::Moon,
+        Art::Sun,
+        Art::Accessibility,
+        Art::Keyboard,
+        Art::Mouse,
+        Art::Headphones,
+        Art::Gamepad,
+        Art::Phone,
+        Art::Bridge,
+        Art::Update,
+        Art::Clock,
+        Art::Display,
+        Art::Screenshot,
+    ]);
+    out.extend(PAGES.map(Art::Page));
+    out
+}
 
-    /// The one drawn for a builtin bitmap, where the set has one.
-    pub fn of(builtin: Builtin) -> Option<Art> {
-        Some(match builtin {
-            Builtin::Computer => Art::Computer,
-            Builtin::Folder => Art::Folder,
-            Builtin::Document | Builtin::TextDocument => Art::Document,
-            Builtin::Settings => Art::Settings,
-            Builtin::Tasks => Art::TaskManager,
-            Builtin::Run => Art::Run,
-            Builtin::ShutDown => Art::Power,
-            Builtin::User => Art::User,
-            Builtin::Program => Art::Program,
-            _ => return None,
-        })
+impl Art {
+    /// Whether it is a symbol drawn in the ink (it follows the text's
+    /// colour, so it reads on both looks).
+    pub fn is_symbol(self) -> bool {
+        set::layers(self).iter().any(|l| matches!(l.paint, Paint::Ink | Paint::Faint))
     }
 }
 
@@ -139,6 +295,9 @@ pub enum Paint {
     Fill(Rgb),
     /// The colour the icon is drawn with (a symbol's: the text's).
     Ink,
+    /// The ink, dimmed (a part that is not lit: a Wi-Fi fan's arcs beyond
+    /// its signal).
+    Faint,
     /// Makes what is under it transparent again (a hole, a gap).
     Cut,
 }
@@ -235,6 +394,20 @@ impl Shape {
             Shape::Poly(points) => points.iter().fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |(l, t, r, b), &(x, y)| (l.min(x), t.min(y), r.max(x), b.max(y))),
         }
     }
+
+    /// The shape made `k` times as large about (0, 0), then moved by
+    /// (dx, dy).
+    pub fn scaled(&self, k: f32, dx: f32, dy: f32) -> Shape {
+        let (x, y) = (|v: f32| v * k + dx, |v: f32| v * k + dy);
+        match self {
+            Shape::Rect { x0, y0, x1, y1, r } => Shape::Rect { x0: x(*x0), y0: y(*y0), x1: x(*x1), y1: y(*y1), r: r * k },
+            Shape::Circle { cx, cy, r } => Shape::Circle { cx: x(*cx), cy: y(*cy), r: r * k },
+            Shape::Ring { cx, cy, r, w } => Shape::Ring { cx: x(*cx), cy: y(*cy), r: r * k, w: w * k },
+            Shape::Arc { cx, cy, r, w, from, sweep } => Shape::Arc { cx: x(*cx), cy: y(*cy), r: r * k, w: w * k, from: *from, sweep: *sweep },
+            Shape::Line { x0, y0, x1, y1, w } => Shape::Line { x0: x(*x0), y0: y(*y0), x1: x(*x1), y1: y(*y1), w: w * k },
+            Shape::Poly(points) => Shape::Poly(points.iter().map(|&(px, py)| (x(px), y(py))).collect()),
+        }
+    }
 }
 
 // ── Rendering ────────────────────────────────────────────────────────────
@@ -268,7 +441,10 @@ pub fn rasterise(layers: &[Layer], size: i32, ink: Rgb) -> Image {
             (to(a).max(0) - 1, to(b).max(0) - 1, (to(c) + 1).min(size - 1), (to(d) + 1).min(size - 1))
         })
         .collect();
-    let total = (SAMPLES * SAMPLES) as u32;
+    // A sample of a solid paint counts `FULL`, of the dimmed ink `DIM`.
+    const FULL: u32 = 5;
+    const DIM: u32 = 2;
+    let total = (SAMPLES * SAMPLES) as u32 * FULL;
     for py in 0..size {
         for px in 0..size {
             let relevant: Vec<usize> = (0..layers.len()).filter(|&i| {
@@ -288,17 +464,18 @@ pub fn rasterise(layers: &[Layer], size: i32, ink: Rgb) -> Image {
                         let layer = &layers[i];
                         if layer.shape.contains(x, y) && layer.clip.as_ref().is_none_or(|c| c.contains(x, y)) {
                             colour = match layer.paint {
-                                Paint::Fill(c) => Some(c),
-                                Paint::Ink => Some(ink),
+                                Paint::Fill(c) => Some((c, FULL)),
+                                Paint::Ink => Some((ink, FULL)),
+                                Paint::Faint => Some((ink, DIM)),
                                 Paint::Cut => None,
                             };
                         }
                     }
-                    if let Some(c) = colour {
-                        count += 1;
-                        sum[0] += (c >> 16) & 0xFF;
-                        sum[1] += (c >> 8) & 0xFF;
-                        sum[2] += c & 0xFF;
+                    if let Some((c, weight)) = colour {
+                        count += weight;
+                        sum[0] += ((c >> 16) & 0xFF) * weight;
+                        sum[1] += ((c >> 8) & 0xFF) * weight;
+                        sum[2] += (c & 0xFF) * weight;
                     }
                 }
             }
@@ -381,14 +558,29 @@ pub enum Picture {
     Art(Art),
 }
 
+impl From<Bitmap> for Picture {
+    fn from(bitmap: Bitmap) -> Picture {
+        Picture::Bitmap(bitmap)
+    }
+}
+
+impl From<Art> for Picture {
+    fn from(art: Art) -> Picture {
+        Picture::Art(art)
+    }
+}
+
 impl Picture {
-    /// A program's bitmap; the generic program's builtin one is drawn as
-    /// the set's window instead.
+    /// A program's bitmap.
     pub fn of_bitmap(bitmap: Bitmap) -> Picture {
-        if bitmap == crate::shell::icons::builtin(Builtin::Program) {
-            Picture::Art(Art::Program)
-        } else {
-            Picture::Bitmap(bitmap)
+        Picture::Bitmap(bitmap)
+    }
+
+    /// The program's bitmap it is, if it is one.
+    pub fn bitmap(&self) -> Option<&Bitmap> {
+        match self {
+            Picture::Bitmap(bitmap) => Some(bitmap),
+            Picture::Art(_) => None,
         }
     }
 

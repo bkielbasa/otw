@@ -14,7 +14,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::volume::{Entry, VolPath};
 use super::{fit, with_clip, Key, Mods};
 use crate::win32::gfx::{Rect, Surface};
@@ -384,8 +384,8 @@ impl Page {
             for index in chooser.scroll..chooser.entries.len() {
                 let Some(row) = self.entry_rect(index) else { break };
                 let entry = &chooser.entries[index];
-                let icon = if entry.is_dir { Builtin::Folder } else { Builtin::Picture };
-                icons::draw(p, &icons::builtin(icon), row.left + 6, row.top + 3, 16, false);
+                let icon = if entry.is_dir { Art::Folder } else { Art::Picture };
+                icons::show(p, icon, row.left + 6, row.top + 3, 16);
                 p.utext(row.left + 28, row.top + (ROW - 13) / 2, &fit(&entry.name, row.width() - 34), theme::text(), false);
             }
         });

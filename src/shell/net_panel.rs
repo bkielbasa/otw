@@ -955,7 +955,7 @@ impl Quick {
                 theme::rounded_box(p, r, s.px(6), theme::well(), theme::border());
                 let card = wlan::cables(&self.snap.cards, &self.snap.net.wifi).get(n as usize).map(|c| (*c).clone()).unwrap_or_default();
                 let icon = icons::network(if card.link && card.address.is_some() { wlan::Shown::Cable(wlan::Reach::of(&self.snap.net.connectivity)) } else { wlan::Shown::Disconnected }, false);
-                icons::draw(p, &icon, r.left + s.px(10), r.top + (r.height() - s.px(16)) / 2, s.px(16), false);
+                icons::show(p, icon, r.left + s.px(10), r.top + (r.height() - s.px(16)) / 2, s.px(16));
                 let room = r.width() - s.px(MORE_W) - s.px(48);
                 panel::text(p, r.left + s.px(36), r.top + s.px(5), &panel::fit(&item.name, room, true, TEXT, s), theme::text(), true, TEXT, s);
                 panel::text(p, r.left + s.px(36), r.top + s.px(23), &panel::fit(&item.state, room, false, TEXT, s), theme::text_secondary(), false, TEXT, s);
@@ -966,7 +966,7 @@ impl Quick {
                     State::Connected(link) => wifi::bars(link.signal),
                     _ => 0,
                 };
-                wifi_glyph(p, Rect::sized(r.left + s.px(10), r.top + (r.height() - s.px(18)) / 2, s.px(18), s.px(18)), bars, theme::on_accent(), 0x7C8BAA);
+                wifi_glyph(p, Rect::sized(r.left + s.px(10), r.top + (r.height() - s.px(18)) / 2, s.px(18), s.px(18)), bars, theme::on_accent());
                 let room = self.current_text_room(r);
                 panel::text(p, r.left + s.px(36), r.top + s.px(7), &panel::fit(&item.name, room, true, TEXT, s), theme::on_accent(), true, TEXT, s);
                 panel::text(p, r.left + s.px(36), r.top + s.px(26), &panel::fit(&item.state, room, false, TEXT, s), theme::on_accent(), false, TEXT, s);
@@ -979,7 +979,7 @@ impl Quick {
                 let entry = self.net_entry(key);
                 let (bars, secured) = entry.as_ref().map_or((0, false), |e| (wifi::bars(e.signal), !e.security.open()));
                 let glyph = Rect::sized(r.left + s.px(10), r.top + (r.height() - s.px(18)) / 2, s.px(18), s.px(18));
-                wifi_glyph(p, glyph, bars, theme::text(), theme::border());
+                wifi_glyph(p, glyph, bars, theme::text());
                 if secured {
                     lock(p, Rect::sized(glyph.right - s.px(6), glyph.bottom - s.px(8), s.px(7), s.px(8)), s);
                 }
@@ -1142,45 +1142,11 @@ fn speed_words(bits: u64) -> String {
 }
 
 /// Wi-Fi's fan in `rect`: a dot and three arcs, the first `bars` of the
-/// four in `lit`, the rest in `dim` (so the level is told by shape).
-pub fn wifi_glyph(p: &mut Painter<'_>, rect: Rect, bars: u8, lit: Rgb, dim: Rgb) {
-    for (x, y, ring) in wifi_pixels(rect.width().min(rect.height())) {
-        p.pixel(rect.left + x, rect.top + y, if ring < bars { lit } else { dim });
-    }
-}
-
-/// The fan's pixels in a square of `size`: (x, y, ring 0-3).
-pub fn wifi_pixels(size: i32) -> Vec<(i32, i32, u8)> {
-    let mut out = Vec::new();
-    let size_f = size as f32;
-    let (cx, base) = (size_f / 2.0, size_f - 1.0);
-    let step = size_f / 4.0;
-    let thick = (step * 0.55).max(1.0);
-    for y in 0..size {
-        for x in 0..size {
-            let dx = x as f32 + 0.5 - cx;
-            let dy = base - (y as f32 + 0.5) + 0.5;
-            if dy < 0.0 {
-                continue;
-            }
-            let d = (dx * dx + dy * dy).sqrt();
-            // Inside the fan's quarter (45 degrees each side).
-            if dx.abs() > dy + 0.5 {
-                continue;
-            }
-            if d < step * 0.75 {
-                out.push((x, y, 0));
-                continue;
-            }
-            for ring in 1..4u8 {
-                let outer = step * (ring as f32 + 1.0);
-                if d <= outer && d > outer - thick {
-                    out.push((x, y, ring));
-                }
-            }
-        }
-    }
-    out
+/// four in `lit`, the rest dimmed (so the level is told by shape), drawn
+/// as the notification area's (#1822).
+pub fn wifi_glyph(p: &mut Painter<'_>, rect: Rect, bars: u8, lit: Rgb) {
+    let art = crate::shell::icons::Art::Wifi { bars, badge: crate::shell::icons::Badge::None };
+    crate::shell::icon_art::draw(p, art, rect.left, rect.top, rect.width().min(rect.height()), lit);
 }
 
 /// A padlock: a shackle over a body.

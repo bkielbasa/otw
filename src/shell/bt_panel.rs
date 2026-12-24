@@ -35,7 +35,7 @@ use crate::platform::prelude::*;
 use std::time::{Duration, Instant};
 
 use super::bluetooth as bt;
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::panel::{self, Item, Role, TEXT};
 use super::quick::{Id, Outcome, Quick, View};
 use super::settings::Section;
@@ -825,7 +825,7 @@ impl Quick {
     fn paint_bt_device(&self, p: &mut Painter<'_>, r: Rect, device: &DeviceStatus, name: &str, lines: &[(String, crate::win32::gfx::Rgb)], buttons: i32, enabled: bool) {
         let s = self.scale;
         let size = s.px(16);
-        icons::draw(p, &icons::builtin(bt::kind_icon(device.kind)), r.left + s.px(10), r.top + (r.height() - size) / 2, size, false);
+        icons::show(p, bt::kind_icon(device.kind), r.left + s.px(10), r.top + (r.height() - size) / 2, size);
         let text_left = r.left + s.px(34);
         let room = r.width() - s.px(34) - buttons;
         let fg = if enabled { theme::text() } else { theme::text_disabled() };
@@ -891,7 +891,7 @@ fn kind_name(kind: DeviceKind, address: Address) -> String {
 pub struct Notice {
     pub title: String,
     pub text: String,
-    pub icon: Builtin,
+    pub icon: Art,
 }
 
 /// Watches the connected devices, to tell the user about those that come
@@ -935,7 +935,7 @@ impl Watcher {
         let names: Vec<String> = list.iter().map(|(_, name, ..)| name.clone()).collect();
         let (icon, text) = match list.as_slice() {
             [(_, _, kind, battery)] => (bt::kind_icon(*kind), if what == "connected" { battery.clone().unwrap_or_default() } else { String::new() }),
-            _ => (Builtin::BluetoothConnected, String::new()),
+            _ => (Art::BluetoothConnected, String::new()),
         };
         Some(Notice { title: format!("{} {what}", bt::joined(&names)), text, icon })
     }
@@ -1073,8 +1073,8 @@ mod tests {
         assert_eq!(panel::describe(&item(&quick, Part::Toggle(0))), "Disconnect Headphones, button");
         assert_eq!(panel::describe(&item(&quick, Part::Toggle(1))), "Connect Keyboard, button");
         assert_eq!(quick.bt_label(Part::Toggle(0)), "Disconnect");
-        assert_eq!(bt::kind_icon(DeviceKind::Audio), Builtin::Headphones);
-        assert_eq!(bt::kind_icon(DeviceKind::Keyboard), Builtin::Keyboard);
+        assert_eq!(bt::kind_icon(DeviceKind::Audio), Art::Headphones);
+        assert_eq!(bt::kind_icon(DeviceKind::Keyboard), Art::Keyboard);
         paints(&quick);
     }
 
@@ -1445,7 +1445,7 @@ mod tests {
         status.devices[1].connected = true;
         status.devices[1].battery = Some(60);
         let notice = watcher.see(&status, start).unwrap();
-        assert_eq!(notice, Notice { title: "Keyboard connected".into(), text: "Battery 60 %".into(), icon: Builtin::Keyboard });
+        assert_eq!(notice, Notice { title: "Keyboard connected".into(), text: "Battery 60 %".into(), icon: Art::Keyboard });
         // Both go (the adapter's radio stopped by itself): one notice.
         let mut gone = status.clone();
         gone.devices.iter_mut().for_each(|d| d.connected = false);

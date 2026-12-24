@@ -115,7 +115,7 @@ use crate::{
 };
 use crate::win32::cursor::{self, Shape};
 use compressed::zip_entries;
-use icons::{Bitmap, Builtin};
+use icons::{Art, Bitmap, Picture};
 use popup::{Anchor, Command, Item, Menu, Outcome, Style};
 use text_box::TextAt;
 pub use text_box::ShellCaret;

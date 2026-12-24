@@ -29,7 +29,7 @@ use std::time::Instant;
 
 use super::banner::{self, Id as Part};
 use super::centre::{self, Centre};
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::notice::{self, Action, App, AppPrefs, Board, Hours, Notice, Prefs, Quiet, Route};
 use super::notify_page;
 use super::panel::{self, Focus, KeyAct};
@@ -876,7 +876,7 @@ impl Shell {
         let quiet = self.notify.quiet.is_some();
         let icon = s.px(16);
         let (x, y) = (rect.left + (rect.width() - icon) / 2 - s.px(2), rect.top + (rect.height() - icon) / 2);
-        icons::draw(p, &icons::builtin(if quiet { Builtin::BellOff } else { Builtin::Bell }), x, y, icon, false);
+        icons::show(p, if quiet { Art::BellOff } else { Art::Bell }, x, y, icon);
         // The count of new ones, as a number on the accent (never by
         // colour alone).
         let count = self.notify.board.unseen();

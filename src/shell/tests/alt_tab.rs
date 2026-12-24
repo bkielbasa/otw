@@ -289,11 +289,12 @@ fn a_window_shows_by_its_own_icon_or_its_programs_wherever_that_is() {
         // A file that is not there: the icon every program has.
         Task { path: "C:\\Gone\\gone.exe".into(), program: "gone.exe".into(), ..switcher_task("Gone", 0x30, true) },
     ];
-    let generic = icons::builtin(Builtin::Program);
-    assert_eq!(f.shell.window_icon(tasks[0].icon.as_ref(), "editor.exe", &tasks[0].path, 16).pixels[0], Some(0xFF0000));
-    assert_eq!(f.shell.window_icon(tasks[0].icon.as_ref(), "editor.exe", &tasks[0].path, 32).pixels[0], Some(0x00FF00));
-    assert_eq!(f.shell.window_icon(None, "editor.exe", &tasks[1].path, 16).pixels[0], Some(0x0000FF));
-    assert_eq!(f.shell.window_icon(None, "editor.exe", &tasks[1].path, 32).pixels[0], Some(0x0000FF));
+    let generic = icons::Picture::Art(Art::Program);
+    let pixel = |icon: icons::Picture| icon.bitmap().map(|b| b.pixels[0]);
+    assert_eq!(pixel(f.shell.window_icon(tasks[0].icon.as_ref(), "editor.exe", &tasks[0].path, 16)), Some(Some(0xFF0000)));
+    assert_eq!(pixel(f.shell.window_icon(tasks[0].icon.as_ref(), "editor.exe", &tasks[0].path, 32)), Some(Some(0x00FF00)));
+    assert_eq!(pixel(f.shell.window_icon(None, "editor.exe", &tasks[1].path, 16)), Some(Some(0x0000FF)));
+    assert_eq!(pixel(f.shell.window_icon(None, "editor.exe", &tasks[1].path, 32)), Some(Some(0x0000FF)));
     assert_eq!(f.shell.window_icon(None, "gone.exe", &tasks[2].path, 16), generic);
     assert_eq!(f.shell.window_icon(None, "", "", 16), generic);
     // A program in the system folder is found by its name, as before.

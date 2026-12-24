@@ -24,7 +24,7 @@ use super::bt_panel;
 use super::clock::{self, Calendar};
 use super::net_panel::{self, NetSnap, NetUi};
 pub use super::clock::ClockText;
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::panel::{self, Focus, Item, KeyAct, Point, Role, Scale, TEXT};
 use super::settings::Section;
 use super::{sound, Key, Mods};
@@ -326,13 +326,28 @@ pub fn output_snaps(outputs: &crate::audio::outputs::Outputs) -> Vec<OutputSnap>
     outputs.present().into_iter().map(|o| OutputSnap { id: o.id.clone(), label: o.label(), kind: o.kind }).collect()
 }
 
+/// The symbol a tile shows (#1822): the Wi-Fi tile's as the notification
+/// area's, with its signal.
+fn tile_art(tile: Tile, snap: &Snapshot) -> Art {
+    match tile {
+        Tile::Network => Art::Wired(super::icons::Badge::None),
+        Tile::Wifi => super::icons::network(net_panel_icon(snap), true),
+        Tile::Bluetooth => Art::Bluetooth,
+        Tile::Airplane => Art::Airplane,
+        Tile::Screenshot => Art::Screenshot,
+        Tile::DarkMode => Art::Moon,
+        Tile::NightLight => Art::Sun,
+        Tile::Accessibility => Art::Accessibility,
+    }
+}
+
 /// The picture of an output's kind.
-pub fn output_icon(kind: crate::audio::outputs::Kind) -> Builtin {
+pub fn output_icon(kind: crate::audio::outputs::Kind) -> Art {
     use crate::audio::outputs::Kind as Out;
     match kind {
-        Out::Headphones | Out::Bluetooth => Builtin::Headphones,
-        Out::Hdmi | Out::DisplayPort => Builtin::Display,
-        Out::Speakers | Out::LineOut | Out::Usb => Builtin::Speaker,
+        Out::Headphones | Out::Bluetooth => Art::Headphones,
+        Out::Hdmi | Out::DisplayPort => Art::Display,
+        Out::Speakers | Out::LineOut | Out::Usb => Art::Speaker,
     }
 }
 
@@ -1309,18 +1324,10 @@ impl Quick {
                     p.outline(whole_rect, theme::accent());
                 }
                 let size = s.px(16);
-                let bitmap = match tile {
-                    Tile::Network => icons::builtin(Builtin::Network),
-                    Tile::Wifi => icons::network(net_panel_icon(&self.snap), true),
-                    Tile::Bluetooth => icons::builtin(Builtin::Bluetooth),
-                    Tile::Airplane => icons::builtin(Builtin::Airplane),
-                    Tile::Screenshot => icons::builtin(Builtin::Picture),
-                    Tile::DarkMode => icons::builtin(Builtin::Moon),
-                    Tile::NightLight => icons::builtin(Builtin::Sun),
-                    Tile::Accessibility => icons::builtin(Builtin::Accessibility),
-                };
-                icons::draw(p, &bitmap, r.left + s.px(10), r.top + s.px(9), size, false);
+                let art = tile_art(tile, &self.snap);
                 let (fg, dim) = if on { (theme::on_accent(), theme::on_accent()) } else { (theme::text(), theme::text_secondary()) };
+                // The symbol in the tile's text colour (on the accent when on).
+                crate::shell::icon_art::draw(p, art, r.left + s.px(10), r.top + s.px(9), size, fg);
                 let max = r.width() - s.px(16);
                 panel::text(p, r.left + s.px(10), r.top + s.px(30), &panel::fit(&item.name, max, true, TEXT, s), fg, true, TEXT, s);
                 panel::text(p, r.left + s.px(10), r.top + s.px(46), &panel::fit(&item.state, max, false, TEXT, s), dim, false, TEXT, s);
@@ -1344,7 +1351,7 @@ impl Quick {
                 panel::face(p, r, self.snap.muted, hot, s);
                 let size = s.px(16);
                 let icon = sound::tray_icon(self.snap.volume, self.snap.muted);
-                icons::draw(p, &icons::builtin(icon), r.left + (r.width() - size) / 2, r.top + (r.height() - size) / 2, size, false);
+                icons::show(p, icon, r.left + (r.width() - size) / 2, r.top + (r.height() - size) / 2, size);
             }
             Id::Volume => {
                 panel::slider(p, r, self.snap.volume, self.snap.muted, s);
@@ -1363,7 +1370,7 @@ impl Quick {
                 }
                 let size = s.px(16);
                 if let Some(output) = self.snap.outputs.get(index as usize) {
-                    icons::draw(p, &icons::builtin(output_icon(output.kind)), r.left + s.px(12), r.top + (r.height() - size) / 2, size, false);
+                    icons::show(p, output_icon(output.kind), r.left + s.px(12), r.top + (r.height() - size) / 2, size);
                 }
                 let colour = if on { theme::on_accent() } else { theme::text() };
                 let max = r.width() - s.px(44);
@@ -1381,8 +1388,8 @@ impl Quick {
                 let muted = self.snap.mic.is_some_and(|(_, m)| m);
                 panel::face(p, r, muted, hot, s);
                 let size = s.px(16);
-                let icon = if muted { Builtin::MicrophoneMuted } else { Builtin::Microphone };
-                icons::draw(p, &icons::builtin(icon), r.left + (r.width() - size) / 2, r.top + (r.height() - size) / 2, size, false);
+                let icon = if muted { Art::MicrophoneMuted } else { Art::Microphone };
+                icons::show(p, icon, r.left + (r.width() - size) / 2, r.top + (r.height() - size) / 2, size);
             }
             Id::MicVolume => {
                 let (volume, muted) = self.snap.mic.unwrap_or((1.0, false));
@@ -1406,7 +1413,7 @@ impl Quick {
                     theme::rounded(p, r, s.px(6), theme::menu_hot());
                 }
                 let size = s.px(16);
-                icons::draw(p, &icons::builtin(Builtin::Settings), r.left + (r.width() - size) / 2, r.top + (r.height() - size) / 2, size, false);
+                icons::show(p, Art::Settings, r.left + (r.width() - size) / 2, r.top + (r.height() - size) / 2, size);
             }
             Id::Switch(switch) => {
                 if hot {
@@ -2071,7 +2078,7 @@ mod tests {
         assert!(quick.items().iter().any(|i| i.name == "No program is using your microphone."));
         assert_eq!(recording_words(&[(1, "a".into()), (2, "b".into()), (3, "c".into())]).as_deref(), Some("3 programs are using your microphone"));
         assert_eq!(recording_words(&[]), None);
-        assert_eq!([output_icon(crate::audio::outputs::Kind::Headphones), output_icon(crate::audio::outputs::Kind::DisplayPort)], [Builtin::Headphones, Builtin::Display]);
+        assert_eq!([output_icon(crate::audio::outputs::Kind::Headphones), output_icon(crate::audio::outputs::Kind::DisplayPort)], [Art::Headphones, Art::Display]);
     }
 
     #[test]

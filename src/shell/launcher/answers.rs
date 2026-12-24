@@ -7,7 +7,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::super::icons::Builtin;
+use super::super::icons::Art;
 use super::model::{Action, Do, Entry, Icon, Kind};
 use super::{calc, commands, dates, units};
 use crate::win32::clock::calendar::Date;
@@ -23,8 +23,8 @@ pub struct Now<'a> {
     pub format: &'a ClockFormat,
 }
 
-fn answer(id: &str, title: &str, subtitle: &str, copy: &str, icon: Builtin) -> Entry {
-    Entry::new(format!("answer:{id}"), Kind::Answer, title, Icon::Builtin(icon))
+fn answer(id: &str, title: &str, subtitle: &str, copy: &str, icon: Art) -> Entry {
+    Entry::new(format!("answer:{id}"), Kind::Answer, title, Icon::Art(icon))
         .subtitle(subtitle)
         .action(Action::new("Copy the answer", Do::Copy(copy.to_string())).keys("Enter"))
         .action(Action::new("Copy it all", Do::Copy(format!("{subtitle}: {title}"))).keys("Ctrl+Enter"))
@@ -38,18 +38,18 @@ pub fn answers(query: &str, now: &Now<'_>) -> Vec<Entry> {
         return Vec::new();
     }
     if let Some(conversion) = units::convert(query) {
-        return vec![answer("unit", &conversion.text, &conversion.sentence, &conversion.copy, Builtin::Tasks)];
+        return vec![answer("unit", &conversion.text, &conversion.sentence, &conversion.copy, Art::TaskManager)];
     }
     if let Some(value) = calc::evaluate(query) {
         let shown = calc::format(value, 12, true);
         let copy = calc::format(value, 12, false);
-        return vec![answer("sum", &shown, query, &copy, Builtin::Tasks)];
+        return vec![answer("sum", &shown, query, &copy, Art::TaskManager)];
     }
     let local = SystemTime::of_us(zone::to_local_us(now.own, now.utc_us));
     let today = Date::of_system(&local);
     let long = |d: Date| now.format.long_date(d.weekday() as usize, d.day as i32, (d.month - 1) as usize, d.year as i32);
     if let Some(a) = dates::answer(query, today, &long) {
-        return vec![answer("date", &a.title, &a.detail, &a.copy, Builtin::Clock)];
+        return vec![answer("date", &a.title, &a.detail, &a.copy, Art::Clock)];
     }
     if let Some(place) = dates::time_question(query) {
         let keys: Vec<(String, String)> = now.zones.iter().map(|z| (z.key.clone(), z.display.clone())).collect();
@@ -73,7 +73,7 @@ fn time_answer(name: &str, there: &Zone, now: &Now<'_>) -> Entry {
     let t = SystemTime::of_us(zone::to_local_us(there, now.utc_us));
     let date = now.format.long_date(t.weekday as usize, t.day as i32, (t.month as usize).saturating_sub(1), t.year as i32);
     let subtitle = if offset.is_empty() { format!("{name}, {date}") } else { format!("{name}, {date} ({offset})") };
-    answer("time", &time, &subtitle, &time, Builtin::Clock)
+    answer("time", &time, &subtitle, &time, Art::Clock)
 }
 
 /// The last rows for `query`: search the web (with `engine`, its name and
@@ -88,16 +88,16 @@ pub fn fallbacks(query: &str, engine: Option<(&str, &str)>) -> Vec<Entry> {
     if let Some(line) = query.strip_prefix('>') {
         let line = line.trim();
         if line.is_empty() {
-            return vec![Entry::new("fallback:cmd", Kind::Fallback, "Type a command to run", Icon::Builtin(Builtin::Run)).subtitle("It runs in the command prompt, which stays open with its output")];
+            return vec![Entry::new("fallback:cmd", Kind::Fallback, "Type a command to run", Icon::Art(Art::Run)).subtitle("It runs in the command prompt, which stays open with its output")];
         }
-        return vec![Entry::new("fallback:cmd", Kind::Fallback, format!("Run \"{line}\""), Icon::Builtin(Builtin::Run))
+        return vec![Entry::new("fallback:cmd", Kind::Fallback, format!("Run \"{line}\""), Icon::Art(Art::Run))
             .subtitle("In the command prompt (cmd), which stays open with its output")
             .action(Action::new("Run in the command prompt", Do::CommandLine(line.to_string())).keys("Enter"))
             .action(Action::new("Copy the command", Do::Copy(line.to_string())).keys("Ctrl+Enter"))];
     }
     let Some((name, template)) = engine else { return Vec::new() };
     let url = template.replace("{query}", &commands::encode(query));
-    vec![Entry::new("fallback:web", Kind::Fallback, format!("Search the web for \"{query}\""), Icon::Builtin(Builtin::Network))
+    vec![Entry::new("fallback:web", Kind::Fallback, format!("Search the web for \"{query}\""), Icon::Art(Art::Network))
         .subtitle(format!("{}, in your web browser; nothing is sent until you pick this", site_name(name, template)))
         .action(Action::new("Search the web", Do::Url(url.clone())).keys("Enter"))
         .action(Action::new("Copy the search's address", Do::Copy(url)).keys("Ctrl+Enter"))]

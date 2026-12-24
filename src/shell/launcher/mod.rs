@@ -48,7 +48,7 @@ pub mod rank;
 pub mod units;
 pub mod view;
 
-use super::icons::{self, Builtin};
+use super::icons::{self, Art};
 use super::popup::Command;
 use super::search::Source;
 use super::volume::{parse_path, path_text, VolPath};
@@ -412,7 +412,7 @@ impl Shell {
             let windows: Vec<&crate::win32::procs::Window> = info.windows.iter().filter(|w| w.visible && !w.title.trim().is_empty()).collect();
             for window in &windows {
                 let program = info.name().to_string();
-                let icon = if exe.is_empty() { Icon::Builtin(Builtin::Program) } else { Icon::Path { path: exe.clone(), dir: false } };
+                let icon = if exe.is_empty() { Icon::Art(Art::Program) } else { Icon::Path { path: exe.clone(), dir: false } };
                 let mut entry = Entry::new(format!("window:{}", program.to_ascii_lowercase()), Kind::Window, window.title.clone(), icon).subtitle(format!("{program} - running"));
                 entry.actions.push(Action::new("Switch to it", Do::SwitchTo { pid: info.pid, hwnd: window.hwnd }).keys("Enter"));
                 entry.actions.push(Action::new("Close the window", Do::CloseWindow { pid: info.pid, hwnd: window.hwnd }).keys("Ctrl+Enter"));
@@ -541,9 +541,9 @@ impl Shell {
     pub(super) fn paint_launcher(&self, p: &mut Painter<'_>) {
         if let Some(launcher) = &self.launcher.open {
             launcher.paint(p, &|icon| match icon {
-                Icon::Builtin(b) => (icons::builtin(*b), false),
+                Icon::Art(art) => (icons::Picture::Art(*art), false),
                 Icon::Path { path, dir } => self.icon_for(path, *dir, 32, 0),
-                Icon::Bitmap(bitmap) => (bitmap.clone(), false),
+                Icon::Bitmap(bitmap) => (icons::Picture::Bitmap(bitmap.clone()), false),
             });
         }
     }

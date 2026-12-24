@@ -10,7 +10,7 @@ use crate::platform::prelude::*;
 
 use super::layout::{Layout, COLUMNS};
 use crate::shell::dock::Pin;
-use crate::shell::icons::Builtin;
+use crate::shell::icons::Art;
 use crate::shell::popup::{Command, Item, Kind};
 use crate::shell::volume::VolPath;
 use crate::shell::Key;
@@ -47,7 +47,7 @@ pub struct Entry {
     pub command: Command,
     /// The file its icon is read from (None: `builtin`).
     pub file: Option<VolPath>,
-    pub builtin: Option<Builtin>,
+    pub builtin: Option<Art>,
     /// It starts a program: it can run as administrator.
     pub program: bool,
 }

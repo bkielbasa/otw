@@ -268,11 +268,11 @@ impl Shell {
     fn grid_user_menu(&mut self) {
         let Some(user) = self.user.clone() else { return };
         let mut items = vec![
-            Item::command("Lock", Command::Lock).icon(icons::builtin(Builtin::Shield), false),
-            Item::command(&format!("Log Off {}...", user.user.name.replace('&', "&&")), Command::LogOff).icon(icons::builtin(Builtin::Run), false),
+            Item::command("Lock", Command::Lock).art(Art::Lock),
+            Item::command(&format!("Log Off {}...", user.user.name.replace('&', "&&")), Command::LogOff).art(Art::Run),
         ];
         if self.accounts.is_some() {
-            items.push(Item::command("Your account", Command::Settings(Some(settings::Section::Account))).icon(icons::builtin(Builtin::User), false));
+            items.push(Item::command("Your account", Command::Settings(Some(settings::Section::Account))).art(Art::User));
         }
         let (rect, keyboard) = self.grid.as_ref().map(|p| (p.layout.user, p.keyboard)).unwrap_or_default();
         self.grid_popup(items, Anchor::Above(rect.left, rect.top - self.bar_scale().px(4)), keyboard);
@@ -286,10 +286,10 @@ impl Shell {
         };
         let mut items = Vec::new();
         if self.can_sleep {
-            items.push(Item::command("Sleep", Command::Sleep).icon(icons::builtin(Builtin::Moon), false));
+            items.push(Item::command("Sleep", Command::Sleep).art(Art::Moon));
         }
-        items.push(Item::command(&restart, Command::Restart).icon(icons::builtin(Builtin::Update), false));
-        items.push(Item::command("Shut Down...", Command::ShutDown).icon(icons::builtin(Builtin::ShutDown), false));
+        items.push(Item::command(&restart, Command::Restart).art(Art::Update));
+        items.push(Item::command("Shut Down...", Command::ShutDown).art(Art::Power));
         let (rect, keyboard) = self.grid.as_ref().map(|p| (p.layout.power, p.keyboard)).unwrap_or_default();
         let s = self.bar_scale();
         let width = Menu::open_scaled(items.clone(), Style::Icons, Anchor::Above(0, 0), self.screen, s).rect().width();
@@ -315,7 +315,7 @@ impl Shell {
         let on_taskbar = self.taskbar_pins().iter().any(|p| p.key == entry.pin.key);
         let mut items = vec![Item::command("Open", entry.command.clone()).default_item()];
         if let (true, Some(file)) = (entry.program, &entry.file) {
-            items.push(Item::command("Run as administrator", Command::RunAsAdmin(file.clone())).icon(icons::builtin(Builtin::Shield), false));
+            items.push(Item::command("Run as administrator", Command::RunAsAdmin(file.clone())).art(Art::Shield));
         }
         items.push(Item::separator());
         items.push(Item::command(if in_menu { "Unpin from Menu" } else { "Pin to Menu" }, Command::Dock(dock::Action::Pin(pins::Place::Menu, entry.pin.clone(), !in_menu))));
@@ -473,11 +473,8 @@ impl Shell {
             return (Picture::Art(art), false);
         }
         match (&entry.file, entry.builtin) {
-            (Some(file), _) => {
-                let (bitmap, overlay) = self.icon_for(file, false, source, 0);
-                (Picture::of_bitmap(bitmap), overlay)
-            }
-            (None, Some(builtin)) => (Art::of(builtin).map_or_else(|| Picture::Bitmap(icons::builtin(builtin)), Picture::Art), false),
+            (Some(file), _) => self.icon_for(file, false, source, 0),
+            (None, Some(art)) => (Picture::Art(art), false),
             (None, None) => (Picture::Art(Art::Program), false),
         }
     }
@@ -637,9 +634,9 @@ impl Shell {
                 },
                 _ => {
                     let item = &panel.results[n];
-                    if let Some(bitmap) = &item.icon {
+                    if let Some(picture) = &item.icon {
                         let (ix, iy) = (rect.left + s.px(16), rect.top + (rect.height() - icon) / 2);
-                        dock::paint::draw_icon(p, bitmap, ix, iy, icon);
+                        picture.draw(p, ix, iy, icon);
                         if item.overlay {
                             icons::draw_shortcut_overlay(p, ix, iy, icon);
                         }
