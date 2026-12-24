@@ -58,9 +58,10 @@ fn a_face_answers_idwritefontface1_to_5_with_the_methods_in_their_slots() {
     assert_eq!(slot("GetFontFaceReference"), 35);
     assert_eq!(slot("HasCharacter"), 43);
     assert_eq!(slot("AreGlyphsLocal"), 48);
-    // IDWriteFontFace4's overloads: the one without arguments first.
-    assert_eq!(slot("GetGlyphImageFormats"), 49);
-    assert_eq!(slot("GetGlyphImageFormatsOfGlyph"), 50);
+    // IDWriteFontFace4's overloads: the one of a glyph first, as MSVC
+    // calls them (`dwvt1906.cpp`, #1906).
+    assert_eq!(slot("GetGlyphImageFormatsOfGlyph"), 49);
+    assert_eq!(slot("GetGlyphImageFormats"), 50);
     assert_eq!(slot("ReleaseGlyphImageData"), 52);
     assert_eq!(slot("GetFontAxisValueCount"), 53);
     assert_eq!(slot("Equals"), 57);

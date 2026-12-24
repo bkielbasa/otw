@@ -1,0 +1,17 @@
+slot GetType=3
+slot GetGdiCompatibleGlyphMetrics=17
+slot IDWriteFontFace1::GetMetrics=18
+slot IDWriteFontFace1::GetRecommendedRenderingMode=27
+slot HasVerticalGlyphVariants=29
+slot IsColorFont=30
+slot IDWriteFontFace2::GetRecommendedRenderingMode=34
+slot GetFontFaceReference=35
+slot HasCharacter=43
+slot IDWriteFontFace3::GetRecommendedRenderingMode=44
+slot AreGlyphsLocal=48
+slot GetGlyphImageFormats()=50
+slot GetGlyphImageFormats(glyph)=49
+slot GetGlyphImageData=51
+slot ReleaseGlyphImageData=52
+slot GetFontAxisValueCount=53
+slot Equals=57

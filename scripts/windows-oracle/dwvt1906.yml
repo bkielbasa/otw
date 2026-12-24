@@ -1,0 +1,35 @@
+# The vtable slots MSVC calls for IDWriteFontFace4's GetGlyphImageFormats overloads (#1906).
+name: dwvt1906
+on:
+  push:
+    branches: [ci-1906]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /EHsc /MT dwvt1906.cpp /Febin/dwvt1906-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\dwvt1906-x64.exe > out\dwvt1906-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\dwvt1906-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dwvt1906-${{ matrix.os }}
+          path: scripts/windows-oracle/out

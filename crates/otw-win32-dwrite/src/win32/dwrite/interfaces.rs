@@ -216,10 +216,13 @@ pub(super) fn methods(kind: Kind) -> &'static [&'static str] {
             "AreCharactersLocal",
             "AreGlyphsLocal",
             // IDWriteFontFace4. Its two GetGlyphImageFormats are overloads
-            // of one class: MSVC puts the later-declared one (no
-            // arguments) first, as Wine's dwrite_3.idl has them.
-            "GetGlyphImageFormats",
+            // of one class: MSVC calls the one of a glyph through slot 49
+            // and the one without arguments through slot 50
+            // (`dwvt1906.cpp`, #1906; the other way round, Qt 6.11's call
+            // without arguments wrote its answer over its caller's return
+            // address and qBittorrent 5.3.1 jumped to 0x1).
             "GetGlyphImageFormatsOfGlyph",
+            "GetGlyphImageFormats",
             "GetGlyphImageData",
             "ReleaseGlyphImageData",
             // IDWriteFontFace5 (Firefox's font variations, #358)
@@ -416,3 +419,7 @@ pub(super) fn guid_bytes(text: &str) -> [u8; 16] {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "interfaces_tests.rs"]
+mod tests;
