@@ -215,6 +215,8 @@ pub struct Child {
     std_handles_duplicated: bool,
     /// STARTF_USESTDHANDLES gave them.
     std_given: bool,
+    /// STARTF_USESHOWWINDOW's show command (#1829).
+    startup_show: Option<u16>,
     /// Its parent's open files it inherits (those marked inheritable, or
     /// listed), kept by number (WiX's Burn passes its own file, opened
     /// inheritable, to the copy of itself it starts as
@@ -698,6 +700,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         std_none,
         std_handles_duplicated: duplicated,
         std_given: options.std_handles.is_some(),
+        startup_show: options.show,
         files,
         file_access,
         mappings,
@@ -739,6 +742,7 @@ impl Child {
             state.crt_no_std = self.std_none;
             state.std_handles_duplicated = self.std_handles_duplicated;
             state.std_given = self.std_given;
+            state.startup_show = self.startup_show;
             state.clipboard.system = self.clipboard.clone();
             for (handle, file, path) in self.files.drain(..) {
                 state.files.insert(handle, file);

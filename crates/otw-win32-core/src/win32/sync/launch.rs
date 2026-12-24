@@ -82,7 +82,8 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         standalone: false,
         std_handles,
         creation_flags: flags,
-        hidden: startup_hidden(memory, args[8]),
+        hidden: startup_show(memory, args[8]) == Some(0),
+        show: startup_show(memory, args[8]),
         title: if args[8] != 0 { startup_title(memory, args[8], wide) } else { None },
         sandbox,
         image64: None,
@@ -90,8 +91,6 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
     }
 }
 
-/// Whether a STARTUPINFO at `info` hides the program's window
-/// (`STARTF_USESHOWWINDOW` with `SW_HIDE`).
 /// STARTUPINFO's lpTitle: the title of the console window a program in a
 /// console of its own gets (`start "title" program`).
 pub(super) fn startup_title(memory: &mut dyn GuestMemory, info: u32, wide: bool) -> Option<String> {
@@ -107,14 +106,32 @@ pub(super) fn startup_title(memory: &mut dyn GuestMemory, info: u32, wide: bool)
     (!text.is_empty()).then_some(text)
 }
 
-fn startup_hidden(memory: &mut dyn GuestMemory, info: u32) -> bool {
+/// The show command a STARTUPINFO at `info` gives the program
+/// (`STARTF_USESHOWWINDOW`'s `wShowWindow`; `SW_HIDE` hides it).
+pub(super) fn startup_show(memory: &mut dyn GuestMemory, info: u32) -> Option<u16> {
     if info == 0 {
-        return false;
+        return None;
     }
     let x64 = memory.ptr_size() == 8;
     let flags = memory.read_u32(info + if x64 { 60 } else { 44 }).unwrap_or(0);
     let show = memory.read_bytes(info + if x64 { 64 } else { 48 }, 2).map_or(1, |b| u16::from_le_bytes([b[0], b[1]]));
-    flags & 1 != 0 && show == 0
+    (flags & STARTF_USESHOWWINDOW != 0).then_some(show)
+}
+
+/// STARTUPINFO's dwFlags: `wShowWindow` counts.
+pub const STARTF_USESHOWWINDOW: u32 = 0x1;
+
+/// GetStartupInfo: the process's STARTUPINFO at `at`, its size in `cb`;
+/// the show command it was started with (`STARTF_USESHOWWINDOW`, #1829),
+/// the rest zero.
+pub(crate) fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
+    // (The fields after cb: dwFlags is the 11th, wShowWindow the 12th.)
+    let mut values = [0u32; 12];
+    if let Some(show) = ctx.shared.borrow().startup_show {
+        values[10] = STARTF_USESHOWWINDOW;
+        values[11] = u32::from(show);
+    }
+    crate::win32::x64::write_struct(memory, &crate::win32::x64::STARTUPINFO, at, &values);
 }
 
 /// The standard handles a STARTUPINFO at `info` gives the program
@@ -168,9 +185,10 @@ fn elevation_program(path: &[u8]) -> Option<crate::win32::security::elevation::P
 
 /// Start the program `file` with `parameters` as ShellExecute does with
 /// `verb`: asking the user first when the program needs elevation or the
-/// verb is "runas". The new process's handle, or the error (file not
+/// verb is "runas". It gets `show` (nShow, or its shortcut's) in its
+/// STARTUPINFO (#1829). The new process's handle, or the error (file not
 /// found, `ERROR_CANCELLED` when the user said no).
-pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: &[u8], file: &[u8], parameters: &[u8], directory: &[u8]) -> Result<u32, u32> {
+pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: &[u8], file: &[u8], parameters: &[u8], directory: &[u8], show: u32) -> Result<u32, u32> {
     use crate::win32::security::elevation;
     let launcher = ctx.shared.borrow().launcher.0.clone().ok_or(2u32)?;
     let file = String::from_utf8_lossy(file).trim().trim_matches('"').as_bytes().to_vec();
@@ -182,7 +200,7 @@ pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: 
             arguments.push(b' ');
             arguments.extend_from_slice(parameters);
         }
-        return shell_start(ctx, memory, b"open", b"C:\\WINDOWS\\SYSTEM\\msiexec.exe", &arguments, directory);
+        return shell_start(ctx, memory, b"open", b"C:\\WINDOWS\\SYSTEM\\msiexec.exe", &arguments, directory, show);
     }
     let path = program_path(ctx, &file, b"").ok_or(2u32)?;
     let token = ctx.shared.borrow().token.clone();
@@ -232,6 +250,8 @@ pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: 
         // Finish starts the installed program.
         standalone: true,
         std_handles: None,
+        show: Some(show as u16),
+        hidden: show == 0,
         ..Default::default()
     };
     // The child gets the elevated token instead of this process's.

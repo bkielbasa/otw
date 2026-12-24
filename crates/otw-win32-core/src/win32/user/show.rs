@@ -37,7 +37,24 @@ pub(super) fn restore_rect(window: &GuestWindow) -> Option<Rect> {
     Some(Rect::sized(hi(pos), lo(pos), hi(size), lo(size)))
 }
 
+/// What SW_SHOWDEFAULT (10) does to a top-level window: the show command
+/// the process was started with (STARTUPINFO's wShowWindow with
+/// STARTF_USESHOWWINDOW: ShellExecute's nShow or its shortcut's, #1829),
+/// which a program's WinMain gets as nCmdShow too; without one,
+/// SW_SHOWDEFAULT as before. Any other command is itself.
+pub fn show_default(startup_show: Option<u16>, child: bool, cmd: u32) -> u32 {
+    match startup_show {
+        Some(show) if cmd == 10 && !child && show != 10 => u32::from(show),
+        _ => cmd,
+    }
+}
+
 pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd: u32, tell: bool) -> bool {
+    let cmd = {
+        let shared = ctx.shared.borrow();
+        let child = shared.gui.window(hwnd).is_some_and(|w| w.style & WS_CHILD != 0);
+        show_default(shared.startup_show, child, cmd)
+    };
     // (An MDI child minimized is an icon in its MDICLIENT; maximized from
     // there, it comes back from where it was first, #1057.)
     if cmd == 3 {
@@ -134,8 +151,14 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             mdi::maximized(ctx, memory, hwnd);
         }
         2 | 6 | 7 if !child => {
+            // (A hidden window is shown minimized: a program started with
+            // SW_SHOWMINNOACTIVE asking for SW_SHOWDEFAULT, #1829.)
+            if !was_visible && tell {
+                send(ctx, memory, hwnd, WM_SHOWWINDOW, 1, 0);
+            }
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 window.minimized = true;
+                window.visible = true;
             }
             ctx.shared.borrow_mut().gui.mark_dirty();
             // Gone from under the pointer (#699).

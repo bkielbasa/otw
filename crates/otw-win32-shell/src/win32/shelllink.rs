@@ -277,13 +277,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             write_ptr(memory, w[1], 0);
             ok(E_FAIL)
         }
-        "SetIDList" | "SetHotkey" | "SetShowCmd" | "SetRelativePath" | "Resolve" => ok(S_OK),
+        "SetIDList" | "SetHotkey" | "SetRelativePath" | "Resolve" => ok(S_OK),
         "GetHotkey" => {
             let _ = memory.write_bytes_at(w[1], &[0, 0]);
             ok(S_OK)
         }
+        // The show command its target starts with (#1829): SW_SHOWNORMAL,
+        // SW_SHOWMAXIMIZED or SW_SHOWMINNOACTIVE, kept in the file.
+        "SetShowCmd" => {
+            let show = args[1];
+            edit(ctx, &|link| link.show_command = if matches!(show, 3 | 7) { show } else { 0 });
+            ok(S_OK)
+        }
         "GetShowCmd" => {
-            put32(memory, w[1], 1); // SW_SHOWNORMAL
+            put32(memory, w[1], get(ctx).show());
             ok(S_OK)
         }
         "GetDescription" | "GetWorkingDirectory" | "GetArguments" => {
@@ -551,6 +558,28 @@ mod tests {
         let link = ctx.shared.borrow().ext.get::<ShellLinks>()[&object].link.clone();
         let saved = lnk::read(&lnk::write(&link)).unwrap();
         assert_eq!((saved.icon_location.as_str(), saved.icon_index), ("C:\\Firefox\\firefox.exe", 1));
+    }
+
+    /// #1829: SetShowCmd is kept and saved (the shortcut's target starts
+    /// so); GetShowCmd says it, SW_SHOWNORMAL for any other.
+    #[test]
+    fn the_show_command_set_is_kept_and_saved() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let out = 0x7000;
+        assert_eq!(create(&ctx, &mut memory, &IID_ISHELL_LINK_W, out), S_OK);
+        let this = memory.read_u32(out).unwrap();
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+        let object = this.wrapping_sub(scaled(&ctx, 0));
+        memory.write_bytes(0x7100, &crate::win32::nt6::testing::wide("C:\\Apps\\a.exe"));
+        assert_eq!(call(&mut memory, "ShellLinkW_SetPath", &[this, 0x7100]), S_OK);
+        for (set, got) in [(3, 3), (7, 7), (1, 1), (5, 1)] {
+            assert_eq!(call(&mut memory, "ShellLinkW_SetShowCmd", &[this, set]), S_OK);
+            assert_eq!(call(&mut memory, "ShellLinkW_GetShowCmd", &[this, 0x7400]), S_OK);
+            assert_eq!(memory.read_u32(0x7400), Some(got), "set {set}");
+            let link = ctx.shared.borrow().ext.get::<ShellLinks>()[&object].link.clone();
+            assert_eq!(lnk::read(&lnk::write(&link)).unwrap().show(), got);
+        }
     }
 
     #[test]

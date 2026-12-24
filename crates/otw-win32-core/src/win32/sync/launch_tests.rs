@@ -207,6 +207,80 @@ fn startup_info_gives_the_console_title() {
     assert_eq!(startup_title(&mut memory, 0x1000, true), None);
 }
 
+thread_local! {
+    /// What `ShowRecorder` was asked: the program and its show command.
+    static SHOWN: std::cell::RefCell<Vec<(String, Option<u16>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Records the program it is asked to start and the show command and
+/// hiding its STARTUPINFO gives it.
+struct ShowRecorder;
+
+impl crate::win32::Launcher for ShowRecorder {
+    fn start(&self, _parent: &ApiContext, path: &[u8], _command_line: &[u8], _directory: &[u8], options: crate::win32::LaunchOptions) -> Result<u32, String> {
+        SHOWN.with(|s| s.borrow_mut().push((String::from_utf8_lossy(path).into_owned(), options.show, options.hidden)));
+        Ok(0x7A8)
+    }
+}
+
+/// #1829: ShellExecute(Ex)'s nShow reaches the program it starts as its
+/// STARTUPINFO's show command (STARTF_USESHOWWINDOW, wShowWindow), and a
+/// shortcut's own show command when the caller passes SW_SHOWNORMAL, as
+/// Windows does (measured: pic1015.cpp `lnk`, notes/pic1015-1820.md);
+/// CreateProcess's STARTUPINFO's the same; the child's GetStartupInfo
+/// says it, in a 32-bit and a 64-bit program's layout.
+#[test]
+fn shell_execute_gives_the_program_its_show_command() {
+    use crate::kernel::pe::ImportName;
+    use crate::win32::nt6::testing::Sparse;
+    let root = crate::win32::crt::TestDir::drive("show1829").kept();
+    std::fs::create_dir_all(root.join("Apps")).unwrap();
+    std::fs::write(root.join("Apps/tool.exe"), b"MZ").unwrap();
+    let link = crate::win32::lnk::ShellLink { target: "C:\\Apps\\tool.exe".into(), show_command: 3, ..Default::default() };
+    std::fs::write(root.join("Apps/big.lnk"), crate::win32::lnk::write(&link)).unwrap();
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().launcher = crate::win32::LauncherSlot(Some(std::rc::Rc::new(ShowRecorder)));
+    SHOWN.with(|s| s.borrow_mut().clear());
+    let mut memory = Sparse::new(4);
+    let _ = memory.write_bytes(0x1000, b"C:\\Apps\\tool.exe\0");
+    let _ = memory.write_bytes(0x1100, b"C:\\Apps\\big.lnk\0");
+    let _ = memory.write_bytes(0x1200, b"open\0");
+    let mut shell_execute = |file: u32, n_show: u32| {
+        crate::win32::dispatch_with_memory(&ctx, &mut memory, "SHELL32.dll", &ImportName::ByName("ShellExecuteA".into()), &[0, 0x1200, file, 0, 0, n_show], 0);
+        SHOWN.with(|s| s.borrow_mut().pop()).expect("started")
+    };
+    let tool = "C:\\Apps\\tool.exe".to_string();
+    assert_eq!(shell_execute(0x1000, 1), (tool.clone(), Some(1), false));
+    assert_eq!(shell_execute(0x1000, 7), (tool.clone(), Some(7), false));
+    assert_eq!(shell_execute(0x1000, 0), (tool.clone(), Some(0), true), "SW_HIDE hides it");
+    assert_eq!(shell_execute(0x1100, 1), (tool.clone(), Some(3), false), "the shortcut's SW_SHOWMAXIMIZED");
+    assert_eq!(shell_execute(0x1100, 7), (tool, Some(7), false), "the caller's");
+    // CreateProcess's STARTUPINFO: wShowWindow only with
+    // STARTF_USESHOWWINDOW (dwFlags at 44, wShowWindow at 48).
+    let _ = memory.write_u32(0x2000 + 48, 3);
+    assert_eq!(startup_show(&mut memory, 0x2000), None);
+    let _ = memory.write_u32(0x2000 + 44, STARTF_USESHOWWINDOW);
+    assert_eq!(startup_show(&mut memory, 0x2000), Some(3));
+    // The child started so: its GetStartupInfo.
+    for (x64, flags_at, show_at) in [(false, 44, 48), (true, 60, 64)] {
+        let options = crate::win32::LaunchOptions { show: Some(3), ..Default::default() };
+        let mut child = crate::win32::spawn::prepare(&ctx, b"C:\\Apps\\tool.exe", b"tool.exe", b"", options, false);
+        let child = ApiContext { shared: child.state(), ..ApiContext::default() };
+        assert_eq!(child.shared.borrow().startup_show, Some(3));
+        let mut memory = Sparse::new(if x64 { 8 } else { 4 });
+        write_startup_info(&child, &mut memory, 0x3000);
+        assert_eq!(memory.read_u32(0x3000), Some(if x64 { 104 } else { 68 }), "cb");
+        assert_eq!(memory.read_u32(0x3000 + flags_at), Some(STARTF_USESHOWWINDOW));
+        assert_eq!(memory.read_bytes(0x3000 + show_at, 2), Some(vec![3, 0]));
+        // Started with none: none.
+        let none = ApiContext::default();
+        write_startup_info(&none, &mut memory, 0x3000);
+        assert_eq!(memory.read_u32(0x3000 + flags_at), Some(0));
+    }
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Windows' rundll32 run in place, in the caller (no programs can be
 /// started), stands for a process and thread whose ids are drawn as any
 /// other's (#1218): not made up from a handle, which could be a live

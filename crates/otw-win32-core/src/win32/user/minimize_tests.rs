@@ -291,3 +291,29 @@ fn the_window_activated_when_a_program_ends_is_the_top_one_not_minimized() {
     gui.windows[0].minimized = true;
     assert_eq!(gui.window_to_activate_next(), None, "every one minimized: none");
 }
+
+/// #1829: a program started with a show command (STARTUPINFO's
+/// wShowWindow: ShellExecute's nShow or its shortcut's) shows its main
+/// window so when it asks for SW_SHOWDEFAULT, as its WinMain's nCmdShow
+/// says (SW_SHOWMAXIMIZED: maximized and active; SW_SHOWMINNOACTIVE:
+/// minimized, not active; SW_HIDE: not on show); started with none, as
+/// before. Other commands, and children, are as they are.
+#[test]
+fn show_default_shows_as_the_program_was_started() {
+    assert_eq!(show_default(Some(3), false, 10), 3);
+    assert_eq!(show_default(Some(3), false, 5), 5, "only SW_SHOWDEFAULT");
+    assert_eq!(show_default(Some(3), true, 10), 10, "not a child");
+    assert_eq!(show_default(None, false, 10), 10);
+    assert_eq!(show_default(Some(10), false, 10), 10);
+    for (startup, visible, maximized, minimized, active) in [(Some(3), true, true, false, true), (Some(7), true, false, true, false), (Some(0), false, false, false, false), (None, true, false, false, true)] {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().startup_show = startup;
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, class: "Main".into(), style: FRAME_WINDOW, wndproc: PROGRAM_PROC, x: 50, y: 40, width: 400, height: 300, ..Default::default() });
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        show_window(&ctx, &mut program, 0x10, 10);
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(0x10).unwrap();
+        assert_eq!((window.visible, window.maximized, window.minimized, shared.gui.active_hwnd == 0x10), (visible, maximized, minimized, active), "started with {startup:?}");
+    }
+}

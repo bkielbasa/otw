@@ -287,7 +287,7 @@ pub(super) fn native(
             1
         }
         "GetStartupInfoW" => {
-            crate::win32::x64::write_struct(memory, &crate::win32::x64::STARTUPINFO, args[0], &[]);
+            crate::win32::sync::write_startup_info(ctx, memory, args[0]);
             0
         }
         "GetVersionExW" | "GetVersionExA" => {
@@ -1025,7 +1025,8 @@ pub(super) fn native(
             let parameters = if args[3] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[3])) };
             let directory = if args[4] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[4])) };
             // A shortcut: its target, with its arguments and folder (#1820).
-            let (file, parameters, directory) = crate::win32::lnk::for_shell_execute(ctx, file.into_bytes(), parameters, directory);
+            // (And its show command, #1829.)
+            let (file, parameters, directory, show) = crate::win32::lnk::for_shell_execute(ctx, file.into_bytes(), parameters, directory, args[5]);
             let file = String::from_utf8_lossy(&file).into_owned();
             // A folder: the shell's folder window (#122).
             if crate::win32::explorer::shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &directory) {
@@ -1040,7 +1041,7 @@ pub(super) fn native(
             }
             let file = String::from_utf8_lossy(&opened).into_owned();
             if opens && crate::win32::sync::is_program(file.as_bytes()) {
-                let started = crate::win32::sync::shell_start(ctx, memory, operation.as_bytes(), file.as_bytes(), &parameters, &directory);
+                let started = crate::win32::sync::shell_start(ctx, memory, operation.as_bytes(), file.as_bytes(), &parameters, &directory, show);
                 let (value, error) = crate::win32::security::elevation::shell_execute_result(started.map(|_| ()));
                 if error != 0 {
                     ctx.shared.borrow_mut().last_error = error;

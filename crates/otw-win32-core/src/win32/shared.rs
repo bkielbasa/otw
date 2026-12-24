@@ -285,6 +285,11 @@ pub struct SharedState {
     /// Its standard handles were given (STARTF_USESTDHANDLES): a console
     /// of its own at its start keeps them (#1224).
     pub std_given: bool,
+    /// The show command its STARTUPINFO gave it (STARTF_USESHOWWINDOW's
+    /// wShowWindow: CreateProcess's, ShellExecute's nShow or its
+    /// shortcut's, #1829): what GetStartupInfo says and ShowWindow's
+    /// SW_SHOWDEFAULT does. `None`: none.
+    pub startup_show: Option<u16>,
     /// No standard handle (Windows' NULL; its `std_handles` 0): GetStdHandle
     /// answers NULL and the value (-10, -11, -12) is no handle. Its parent
     /// gave it none (#1224), SetStdHandle NULL, or CloseHandle of the value
@@ -494,6 +499,7 @@ impl Default for SharedState {
             std_handles: [0; 3],
             std_handles_duplicated: false,
             std_given: false,
+            startup_show: None,
             std_none: [false; 3],
             crt_no_std: [false; 3],
             console_std_closed: [false; 3],

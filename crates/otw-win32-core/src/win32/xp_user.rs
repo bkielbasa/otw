@@ -910,7 +910,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 file
             };
             // A shortcut: its target, with its arguments and folder (#1820).
-            let (file, params, directory) = crate::win32::lnk::for_shell_execute(ctx, file, params, directory);
+            // (And its show command: nShow, or the shortcut's, #1829.)
+            let n_show = info.get32(memory, 7);
+            let (file, params, directory, show) = crate::win32::lnk::for_shell_execute(ctx, file, params, directory, n_show);
             // A folder opens in the shell's folder window (#122), an
             // `ms-settings:` link in Settings.
             if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
@@ -932,7 +934,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // other files have no program to open them yet.
             let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");
             if opens && crate::win32::sync::is_program(&file) {
-                let process = match crate::win32::sync::shell_start(ctx, memory, &verb, &file, &params, &directory) {
+                let process = match crate::win32::sync::shell_start(ctx, memory, &verb, &file, &params, &directory, show) {
                     Ok(process) => process,
                     Err(code) => {
                         // Declined: SE_ERR_ACCESSDENIED, ERROR_CANCELLED.

@@ -45,6 +45,10 @@ pub struct LaunchOptions {
     pub creation_flags: u32,
     /// Its window is to be hidden (STARTUPINFO's `SW_HIDE`).
     pub hidden: bool,
+    /// The show command its STARTUPINFO gives it (`STARTF_USESHOWWINDOW`
+    /// with `wShowWindow`): CreateProcess's caller's, ShellExecute's
+    /// nShow (#1829). `None`: none.
+    pub show: Option<u16>,
     /// The title of the console window it gets (STARTUPINFO's lpTitle).
     pub title: Option<String>,
     /// Its jobs, desktop and mitigations (`sandbox`).

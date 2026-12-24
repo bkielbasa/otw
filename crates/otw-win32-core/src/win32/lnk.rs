@@ -32,6 +32,38 @@ pub struct ShellLink {
     /// negative index names a resource id).
     pub icon_location: String,
     pub icon_index: i32,
+    /// The header's ShowCommand: SW_SHOWMAXIMIZED (3) or
+    /// SW_SHOWMINNOACTIVE (7); 0 for SW_SHOWNORMAL, which every other
+    /// value means ([`ShellLink::show`]).
+    pub show_command: u32,
+}
+
+/// SW_SHOWNORMAL.
+pub const SW_SHOWNORMAL: u32 = 1;
+
+impl ShellLink {
+    /// The show command the link's target starts with: SW_SHOWNORMAL,
+    /// SW_SHOWMAXIMIZED or SW_SHOWMINNOACTIVE (the only ones a shortcut
+    /// keeps; any other is SW_SHOWNORMAL).
+    pub fn show(&self) -> u32 {
+        match self.show_command {
+            3 | 7 => self.show_command,
+            _ => SW_SHOWNORMAL,
+        }
+    }
+}
+
+/// The show command a program started by ShellExecute(Ex) of a shortcut
+/// gets, the caller passing `n_show` (#1829): the shortcut's own when the
+/// caller passes SW_SHOWNORMAL, the caller's otherwise. As Windows does it
+/// (measured: pic1015.cpp `lnk`, notes/pic1015-1820.md: a SW_SHOWMAXIMIZED
+/// shortcut started with SW_SHOWNORMAL, SW_SHOWMINNOACTIVE and SW_HIDE).
+pub fn shell_execute_show(link: &ShellLink, n_show: u32) -> u32 {
+    if n_show == SW_SHOWNORMAL {
+        link.show()
+    } else {
+        n_show
+    }
 }
 
 fn put_string(out: &mut Vec<u8>, text: &str) {
@@ -61,7 +93,7 @@ pub fn write(link: &ShellLink) -> Vec<u8> {
     out.extend_from_slice(&[0u8; 24]); // creation, access, write times
     out.extend_from_slice(&0u32.to_le_bytes()); // file size
     out.extend_from_slice(&link.icon_index.to_le_bytes());
-    out.extend_from_slice(&1u32.to_le_bytes()); // SW_SHOWNORMAL
+    out.extend_from_slice(&link.show().to_le_bytes()); // ShowCommand
     out.extend_from_slice(&[0u8; 12]); // hot key, reserved
 
     // LinkInfo with a VolumeID and LocalBasePath.
@@ -183,6 +215,10 @@ pub fn read(bytes: &[u8]) -> Option<ShellLink> {
     link.arguments = arguments.unwrap_or_default();
     link.icon_location = icon.unwrap_or_default();
     link.icon_index = u32_at(bytes, 0x38)? as i32;
+    link.show_command = match u32_at(bytes, 0x3C)? {
+        show @ (3 | 7) => show,
+        _ => 0,
+    };
     if link.target.is_empty() {
         link.target = relative?;
     }
@@ -212,23 +248,27 @@ pub fn shell_execute_parts(link: &ShellLink, folder: &str, parameters: &str, dir
     (target, arguments, directory)
 }
 
-/// ShellExecute(Ex)'s file, parameters and directory (UTF-8 guest paths)
-/// for a program's process: a shortcut there is opened as its target
-/// (`shell_execute_parts`); anything else, or a link that cannot be read,
-/// stays as it was given.
-pub fn for_shell_execute(ctx: &crate::win32::ApiContext, file: Vec<u8>, parameters: Vec<u8>, directory: Vec<u8>) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+/// What ShellExecute(Ex) starts: the file, parameters and directory
+/// (UTF-8 guest paths) and the show command the program gets.
+pub type Started = (Vec<u8>, Vec<u8>, Vec<u8>, u32);
+
+/// ShellExecute(Ex)'s file, parameters, directory (UTF-8 guest paths) and
+/// show command `n_show` for a program's process: a shortcut there is
+/// opened as its target (`shell_execute_parts`, `shell_execute_show`);
+/// anything else, or a link that cannot be read, stays as it was given.
+pub fn for_shell_execute(ctx: &crate::win32::ApiContext, file: Vec<u8>, parameters: Vec<u8>, directory: Vec<u8>, n_show: u32) -> Started {
     if !is_link_path(&file) {
-        return (file, parameters, directory);
+        return (file, parameters, directory, n_show);
     }
     let path = String::from_utf8_lossy(&file).trim().trim_matches('"').to_string();
     let link = crate::win32::crt::host_path_in(ctx, path.as_bytes()).and_then(|host| std::fs::read(host).ok()).and_then(|bytes| read(&bytes));
     let Some(link) = link else {
-        return (file, parameters, directory);
+        return (file, parameters, directory, n_show);
     };
     let absolute = String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, path.as_bytes())).into_owned();
     let folder = absolute.rsplit_once('\\').map_or("", |(folder, _)| folder);
     let (target, arguments, directory) = shell_execute_parts(&link, folder, &String::from_utf8_lossy(&parameters), &String::from_utf8_lossy(&directory));
-    (target.into_bytes(), arguments.into_bytes(), directory.into_bytes())
+    (target.into_bytes(), arguments.into_bytes(), directory.into_bytes(), shell_execute_show(&link, n_show))
 }
 
 /// Whether `file` (a path as a program gave it) names a shortcut.
@@ -332,7 +372,7 @@ mod tests {
         std::fs::write(menu.join("broken.lnk"), b"not a link").unwrap();
         let ctx = crate::win32::ApiContext::default();
         let opened = |file: &str, params: &str| {
-            let (f, p, d) = for_shell_execute(&ctx, file.as_bytes().to_vec(), params.as_bytes().to_vec(), Vec::new());
+            let (f, p, d, _) = for_shell_execute(&ctx, file.as_bytes().to_vec(), params.as_bytes().to_vec(), Vec::new(), SW_SHOWNORMAL);
             (String::from_utf8(f).unwrap(), String::from_utf8(p).unwrap(), String::from_utf8(d).unwrap())
         };
         let started = ("C:\\Apps\\fonts.exe".to_string(), "--gui".to_string(), "C:\\Apps".to_string());
@@ -343,7 +383,42 @@ mod tests {
         assert_eq!(opened("broken.lnk", "").0, "broken.lnk");
         assert_eq!(opened("gone.lnk", "").0, "gone.lnk");
         assert_eq!(opened("C:\\Apps\\fonts.exe", "y"), ("C:\\Apps\\fonts.exe".into(), "y".into(), String::new()));
+        // #1829: the shortcut's show command, unless the caller gave one
+        // other than SW_SHOWNORMAL; a program's file: the caller's.
+        let maximized = ShellLink { show_command: 3, ..link };
+        std::fs::write(menu.join("big.lnk"), write(&maximized)).unwrap();
+        let show = |file: &str, n_show: u32| for_shell_execute(&ctx, file.as_bytes().to_vec(), Vec::new(), Vec::new(), n_show).3;
+        assert_eq!(show("big.lnk", SW_SHOWNORMAL), 3);
+        assert_eq!(show("big.lnk", 7), 7);
+        assert_eq!(show("big.lnk", 0), 0);
+        assert_eq!(show("OTW Fonts.lnk", SW_SHOWNORMAL), SW_SHOWNORMAL);
+        assert_eq!(show("C:\\Apps\\fonts.exe", 6), 6);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #1829: a shortcut keeps its ShowCommand (SW_SHOWMAXIMIZED,
+    /// SW_SHOWMINNOACTIVE); any other value in the header is
+    /// SW_SHOWNORMAL, and a link made without one says SW_SHOWNORMAL. The
+    /// program started gets the shortcut's when ShellExecute is given
+    /// SW_SHOWNORMAL, the caller's otherwise (measured: pic1015.cpp `lnk`,
+    /// SW_SHOWMAXIMIZED shortcut, nShow 1, 7 and 0).
+    #[test]
+    fn a_shortcuts_show_command_is_kept_and_given_to_its_target() {
+        let plain = ShellLink { target: "C:\\A.EXE".into(), ..Default::default() };
+        let bytes = write(&plain);
+        assert_eq!(u32_at(&bytes, 0x3C), Some(SW_SHOWNORMAL));
+        assert_eq!(read(&bytes).unwrap().show(), SW_SHOWNORMAL);
+        for show in [3, 7] {
+            let link = ShellLink { show_command: show, ..plain.clone() };
+            let bytes = write(&link);
+            assert_eq!(u32_at(&bytes, 0x3C), Some(show));
+            assert_eq!(read(&bytes), Some(link));
+        }
+        let mut odd = write(&plain);
+        odd[0x3C..0x40].copy_from_slice(&5u32.to_le_bytes());
+        assert_eq!(read(&odd).unwrap().show(), SW_SHOWNORMAL, "SW_SHOW in the header: normal");
+        let maximized = ShellLink { show_command: 3, ..plain };
+        assert_eq!([1, 7, 0].map(|n_show| shell_execute_show(&maximized, n_show)), [3, 7, 0]);
     }
 }

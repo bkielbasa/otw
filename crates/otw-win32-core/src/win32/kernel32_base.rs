@@ -191,8 +191,9 @@ pub(super) fn dispatch(
         // so SHELL32's AutoRun.inf probe must observe a missing file.
         "GetFileAttributesA" => ApiOutcome::new(INVALID_FILE_ATTRIBUTES, count),
         "GetStartupInfoA" => {
-            // STARTUPINFO, zeroed, in the process's layout.
-            crate::win32::x64::write_struct(memory, &crate::win32::x64::STARTUPINFO, args[0], &[]);
+            // STARTUPINFO, in the process's layout: the show command it
+            // was started with (#1829), the rest zero.
+            crate::win32::sync::write_startup_info(ctx, memory, args[0]);
             ApiOutcome::new(0, count)
         }
         "GetStdHandle" => {
