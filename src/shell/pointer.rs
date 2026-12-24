@@ -800,6 +800,11 @@ impl Shell {
             page.wheel(lines);
             return true;
         }
+        // Settings -> About: the whole page (#1843).
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::About).and_then(|w| w.about.as_mut()).filter(|p| p.rect.contains(at.0, at.1)) {
+            page.wheel(lines);
+            return true;
+        }
         if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Apps).and_then(|w| w.apps.as_mut()).filter(|p| p.rect.contains(at.0, at.1)) {
             page.wheel(lines);
             return true;

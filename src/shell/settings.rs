@@ -415,6 +415,7 @@ impl Window {
         }
         if let Some(page) = &mut self.about {
             page.rect = content;
+            page.scroll = page.scroll.min(page.max_scroll());
         }
         if let Some(page) = &mut self.updates {
             page.rect = content;
@@ -801,7 +802,12 @@ impl Shell {
                         self.keyboard_page_outcome(outcome);
                     }
                 }
-                Section::About => {}
+                Section::About => {
+                    // Its scroll bar (#1843).
+                    if let Some(page) = window.about.as_mut() {
+                        page.click(x, y);
+                    }
+                }
             },
         }
     }
@@ -864,6 +870,9 @@ impl Shell {
                     Some(outcome) => self.updates_outcome(outcome),
                 }
             }
+            // The page scrolls first (#1843): Up and Down go on to the
+            // next section at its top and bottom.
+            Section::About if window.about.as_mut().is_some_and(|page| page.key(key)) => {}
             Section::About => match key {
                 Key::Escape => self.close_settings(),
                 Key::Up | Key::Down => {

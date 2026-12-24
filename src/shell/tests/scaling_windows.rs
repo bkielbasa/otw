@@ -95,6 +95,72 @@ fn settings_and_every_page_are_at_the_scale_and_clicked_where_drawn() {
     }
 }
 
+/// #1843: the About page at 100, 125 and 150 % on a laptop's screen, with
+/// the long rows the bug report could not read: the rows below the
+/// window's bottom come into sight with the wheel over the page and with
+/// Page Down, and a press right after scrolling finds what is drawn there
+/// (a row, the scroll bar's track below its thumb).
+#[test]
+fn the_about_page_scrolls_to_every_row_at_each_scale() {
+    let screen = (1366, 768);
+    for (at, percent) in [(96, 100), (120, 125), (144, 150)] {
+        let mut f = scaled(&format!("about-scroll-{percent}"), at, screen);
+        let rows = crate::shell::about::tests::long_rows();
+        f.shell.set_facts(Box::new(move || rows.clone()));
+        f.shell.open_settings(Section::About);
+        // (The host's rows, then the Screen row.)
+        let count = f.shell.settings().unwrap().about.as_ref().unwrap().rows.len();
+        let page = |f: &Fixture| f.shell.settings().unwrap().about.as_ref().expect("made").scroll;
+        let (w, p) = { let w = f.shell.settings().unwrap(); (w.rect, w.about.as_ref().unwrap().rect) };
+        assert!(inside(w, work(screen)));
+        let rows_in_sight = |f: &Fixture| {
+            let w = f.shell.settings().unwrap();
+            let a = w.about.as_ref().unwrap();
+            (0..a.rows.len()).filter(|&i| a.row_top(i) >= a.rect.top && a.row_bottom(i) <= a.rect.bottom).collect::<Vec<_>>()
+        };
+        let mut seen: Vec<usize> = rows_in_sight(&f);
+        // The wheel over the middle of the page, on the screen.
+        let middle = { let w = f.shell.settings().unwrap(); w.on_screen(Rect::sized(p.left + p.width() / 2, p.top + p.height() / 2, 1, 1)) };
+        for _ in 0..40 {
+            f.shell.wheel(middle.left, middle.top, -1);
+            seen.extend(rows_in_sight(&f));
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen, (0..count).collect::<Vec<_>>(), "every row reached by the wheel at {percent} %");
+        let max = f.shell.settings().unwrap().about.as_ref().unwrap().max_scroll();
+        assert_eq!(page(&f), max, "the end at {percent} %");
+        // Right after scrolling, the last row is where a press finds it.
+        let w = f.shell.settings().unwrap();
+        let a = w.about.as_ref().unwrap();
+        let row = w.on_screen(Rect::new(a.rect.left + 20, a.row_top(count - 1), a.rect.left + 60, a.row_bottom(count - 1)));
+        let (x, y) = w.point(row.left, row.top + row.height() / 2);
+        assert_eq!(a.row_at(x, y), Some(count - 1), "at {percent} %");
+        // The keyboard: Home, then Page Down through to the end.
+        press(&mut f.shell, Key::Home);
+        assert_eq!(page(&f), 0);
+        let mut seen = rows_in_sight(&f);
+        for _ in 0..20 {
+            press(&mut f.shell, Key::PageDown);
+            seen.extend(rows_in_sight(&f));
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), count, "every row reached by Page Down at {percent} %");
+        // The scroll bar: a press on its track's last pixel, on the
+        // screen, below the thumb.
+        press(&mut f.shell, Key::Home);
+        assert!(max > 0, "longer than the window at {percent} %");
+        let w = f.shell.settings().unwrap();
+        let (track, _) = w.about.as_ref().unwrap().scroll_bar().expect("a scroll bar");
+        let track = w.on_screen(track);
+        click(&mut f.shell, last_pixel(track));
+        assert!(page(&f) > 0, "paged down by its track at {percent} %");
+        assert_eq!(f.shell.settings().unwrap().section, Section::About, "still About");
+        dpi::set_shell_dpi(96);
+    }
+}
+
 #[test]
 fn settings_is_painted_over_the_whole_of_its_rectangle() {
     let mut f = scaled("settings-scale-paint", 120, SCREEN);
