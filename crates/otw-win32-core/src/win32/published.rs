@@ -317,6 +317,10 @@ pub struct View {
     /// The scale its windows are stretched by (#1771): `windows` are in
     /// its logical units, a point of the screen is mapped to them.
     pub stretch: Option<u32>,
+    /// The band of the desktop's Z order each of `windows` is drawn in
+    /// (`zorder::band`, #1857): a topmost window is over every program's
+    /// others, one put at the bottom under them.
+    pub bands: Vec<u8>,
 }
 
 impl View {
@@ -325,8 +329,18 @@ impl View {
         let windows = shown.iter().map(|w| (Rect::sized(w.x, w.y, w.width, w.height), w.region.clone())).collect();
         let through = shown.iter().map(|w| crate::win32::see_through::mouse_through(w)).collect();
         let hwnds = shown.iter().map(|w| w.hwnd).collect();
+        let bands = shown.iter().map(|w| crate::win32::zorder::band(w)).collect();
         let stretch = crate::win32::virtualized::stretch(gui);
-        Self { shown: gui.shown.share(), background, windows, through, has_window: shows_a_window(gui), pid: 0, hwnds, stretch }
+        Self { shown: gui.shown.share(), background, windows, through, has_window: shows_a_window(gui), pid: 0, hwnds, stretch, bands }
+    }
+
+    /// The band of its window on top at (x, y), if one is there.
+    pub fn band_at(&self, x: i32, y: i32) -> Option<u8> {
+        self.window_at(x, y).map(|index| self.band(index))
+    }
+
+    fn band(&self, index: usize) -> u8 {
+        self.bands.get(index).copied().unwrap_or(crate::win32::zorder::NORMAL)
     }
 
     /// Whether one of its windows is at (x, y), as [`over`] finds it.
@@ -351,10 +365,20 @@ impl View {
     }
 }
 
+/// Which view (of `views`, back to front) has the window on top at (x, y)
+/// and which of its windows, as the desktop draws them (#1857): a window
+/// of a higher band (`zorder::band`) over any other, else the front
+/// program's.
+fn top_at(views: &[View], x: i32, y: i32) -> Option<(usize, usize)> {
+    let hits: Vec<(usize, usize)> = views.iter().enumerate().filter_map(|(at, v)| v.window_at(x, y).map(|index| (at, index))).collect();
+    let bands: Vec<u8> = hits.iter().map(|&(at, index)| views[at].band(index)).collect();
+    crate::win32::zorder::on_top(&bands).map(|at| hits[at])
+}
+
 /// The program window at (x, y) on the screen, as the views show it (the
-/// front program first): its process and top-level window.
+/// one drawn on top there): its process and top-level window.
 pub fn window_at(views: &[View], x: i32, y: i32) -> Option<(u32, u32)> {
-    views.iter().rev().find_map(|v| v.window_at(x, y).map(|index| (v.pid, v.hwnds.get(index).copied().unwrap_or(0))))
+    top_at(views, x, y).map(|(at, index)| (views[at].pid, views[at].hwnds.get(index).copied().unwrap_or(0)))
 }
 
 /// The program that is in DoDragDrop's loop, if any (it has the pointer).
@@ -374,24 +398,24 @@ pub fn over(views: &[View], x: i32, y: i32) -> bool {
     views.iter().any(|v| v.at(x, y))
 }
 
-/// The pointer's shape a program asks for: the front one with a window at
-/// `at`, or (None) the front program with a window, not one OTW runs in
-/// the background.
+/// The program whose pointer is shown: the one whose window is drawn on
+/// top at `at` ([`top_at`], #1857), or (None) the front program with a
+/// window, not one OTW runs in the background.
+fn pointing(views: &[View], at: Option<(i32, i32)>) -> Option<&View> {
+    match at {
+        Some((x, y)) => top_at(views, x, y).map(|(at, _)| &views[at]),
+        None => views.iter().rev().find(|v| !v.background && v.has_window),
+    }
+}
+
+/// The pointer's shape a program asks for ([`pointing`]).
 pub fn shape(views: &[View], at: Option<(i32, i32)>) -> Option<Shape> {
-    let view = views.iter().rev().find(|v| match at {
-        Some((x, y)) => v.at(x, y),
-        None => !v.background && v.has_window,
-    })?;
-    Some(view.shown.cursor())
+    Some(pointing(views, at)?.shown.cursor())
 }
 
 /// [`shape`], with the program's own cursor image: what the desktop draws.
 pub fn pointer(views: &[View], at: Option<(i32, i32)>) -> Option<Pointer> {
-    let view = views.iter().rev().find(|v| match at {
-        Some((x, y)) => v.at(x, y),
-        None => !v.background && v.has_window,
-    })?;
-    Some(view.shown.pointer())
+    Some(pointing(views, at)?.shown.pointer())
 }
 
 /// How long the desktop waits for a program's lock at most while the
@@ -632,6 +656,31 @@ mod tests {
         assert_eq!(shape(&views, Some((300, 300))), None, "over the desktop");
         assert!(over(&views, 60, 60));
         assert!(!over(&views, 300, 300));
+    }
+
+    /// #1857: the pointer's shape and the drop target are those of the
+    /// window drawn on top: a back program's topmost window over the
+    /// front program's, the front program's over one put at the bottom
+    /// (`zorder::band`).
+    #[test]
+    fn the_pointer_and_the_drop_target_follow_the_desktops_bands() {
+        use crate::win32::user::WS_EX_TOPMOST;
+        let view = |windows: Vec<GuestWindow>, cursor, pid| {
+            let mut v = View::of(&program(windows, cursor), false);
+            v.pid = pid;
+            v
+        };
+        let topmost = GuestWindow { ex_style: WS_EX_TOPMOST, ..window(1, 0, 0, 100, 100) };
+        let mut lowered = window(3, 60, 60, 100, 100);
+        crate::win32::zorder::set_lowered(&mut lowered, true);
+        let views = [view(vec![topmost, window(4, 140, 140, 50, 50)], Shape::IBeam, 10), view(vec![lowered, window(2, 50, 50, 100, 100)], Shape::Hand, 20)];
+        assert_eq!(shape(&views, Some((60, 60))), Some(Shape::IBeam), "the back program's topmost window");
+        assert_eq!(window_at(&views, 60, 60), Some((10, 1)));
+        assert_eq!(window_at(&views, 120, 120), Some((20, 2)), "the front program's");
+        assert_eq!(shape(&views, Some((155, 155))), Some(Shape::IBeam), "its other window over the front one's put at the bottom");
+        assert_eq!(window_at(&views, 155, 155), Some((10, 4)));
+        assert_eq!(views[1].band_at(155, 100), Some(crate::win32::zorder::BOTTOM));
+        assert_eq!(window_at(&views, 155, 100), Some((20, 3)), "where nothing is over it");
     }
 
     #[test]

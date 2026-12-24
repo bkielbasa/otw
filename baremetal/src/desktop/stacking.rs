@@ -47,7 +47,7 @@ pub(super) fn program_at(list: &[Running], kept: &alloc::collections::BTreeMap<u
         .filter(|(_, r)| on_screen(r))
         .filter_map(|(at, r)| match look_state(r, Look::Input) {
             Some(shared) => otw_vm::win32::virtualized::top_level_at(&shared.gui, x, y).map(|hwnd| (at, shared.gui.window(hwnd).map_or(otw_vm::win32::zorder::NORMAL, otw_vm::win32::zorder::band))),
-            None => kept.get(&r.id).is_some_and(|k| k.view.contains(x, y)).then_some((at, otw_vm::win32::zorder::NORMAL)),
+            None => kept.get(&r.id).and_then(|k| k.view.band_at(x, y)).map(|band| (at, band)),
         })
         .collect();
     let bands: Vec<u8> = hits.iter().map(|&(_, band)| band).collect();
