@@ -17,7 +17,7 @@ fn a_command_is_found_depth_first_in_order() {
     const NEW: u32 = 41001;
     {
         let mut shared = ctx.shared.borrow_mut();
-        let item = |flags: u32, id: u32, text: &str, submenu: u32| MenuItem { flags, id, text: text.encode_utf16().collect(), submenu };
+        let item = |flags: u32, id: u32, text: &str, submenu: u32| MenuItem { flags, id, text: text.encode_utf16().collect(), submenu, ..Default::default() };
         shared.gui.menus.insert(FILE, GuestMenu { items: vec![item(0, NEW, "&New\tCtrl+N", 0), item(0, 41002, "&Open", 0)], popup: true });
         shared.gui.menus.insert(BAR, GuestMenu { items: vec![item(super::MF_POPUP, FILE, "&File", FILE), item(0, NEW, "+", 0), item(0, FILE, "same as a handle", 0)], popup: false });
     }

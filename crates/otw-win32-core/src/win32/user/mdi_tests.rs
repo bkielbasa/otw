@@ -84,6 +84,8 @@ pub(super) struct Program<'a> {
     /// Another test's words for the messages (before the call, and after
     /// it with its result), in place of `describe`.
     pub(super) words: Option<Words>,
+    /// Styles the MDICLIENT is made with besides its own (#1555).
+    client_style: u32,
 }
 
 /// A test's words for a message: (program, after, hwnd, msg, wparam,
@@ -127,7 +129,8 @@ impl GuestMemory for Program<'_> {
                 self.frame = hwnd;
                 let ccs = self.block(&[self.window_menu, 0xFF00]);
                 let class_va = self.cstr("MDICLIENT");
-                self.client = create_window(ctx, self, CreateParams { ex_style: WS_EX_CLIENTEDGE, class: "MDIClient".into(), class_va, style: WS_CHILD | WS_CLIPCHILDREN | WS_VISIBLE, parent: hwnd, menu: 0xCAC, param: ccs, ..Default::default() });
+                let style = WS_CHILD | WS_CLIPCHILDREN | WS_VISIBLE | self.client_style;
+                self.client = create_window(ctx, self, CreateParams { ex_style: WS_EX_CLIENTEDGE, class: "MDIClient".into(), class_va, style, parent: hwnd, menu: 0xCAC, param: ccs, ..Default::default() });
                 0
             }
             FRAME_PROC => {
@@ -265,33 +268,36 @@ impl Program<'_> {
         let (fw, fh) = client_size(frame);
         out.push(format!("client at {},{} {}x{} client area {}x{} style {:08X} frame client {}x{}", client.x, client.y, client.width, client.height, cw, ch, reported_style(client), fw, fh));
         let bar = frame.menu;
-        out.extend(self.menu_lines("bar", &shared, bar));
-        out.extend(self.menu_lines("window menu", &shared, self.window_menu));
+        drop(shared);
+        out.extend(self.menu_lines("bar", bar));
+        let window_menu = self.window_menu;
+        out.extend(self.menu_lines("window menu", window_menu));
         out
     }
 
-    pub(super) fn menu_lines(&self, what: &str, shared: &SharedState, menu: u32) -> Vec<String> {
-        let items = shared.gui.menus.get(&menu).map(|m| m.items.clone()).unwrap_or_default();
-        let mut out = vec![format!("{what}: {} items", items.len())];
-        let merged = merged_child(shared, self.frame);
-        for (index, item) in items.iter().enumerate() {
-            let glyph = bar_glyph(shared, self.frame, item).filter(|_| menu == shared.gui.window(self.frame).map_or(0, |w| w.menu));
-            let bitmap = match glyph {
-                Some(BarGlyph::SystemMenu) => 1,
-                Some(BarGlyph::Button(g)) if g == crate::win32::theme::GLYPH_MINIMIZE => 3,
-                Some(BarGlyph::Button(g)) if g == crate::win32::theme::GLYPH_RESTORE => 2,
-                Some(BarGlyph::Button(_)) => 5,
-                None => 0,
-            };
-            let id = if item.submenu != 0 && glyph.is_none() { "(menu)".to_string() } else { format!("{:04X}", item.id) };
-            let sub = if item.submenu == 0 { "no" } else if item.submenu == self.window_menu { "window" } else { "yes" };
-            let data = if glyph == Some(BarGlyph::SystemMenu) { self.name(merged.unwrap_or(0)) } else { "0".into() };
-            out.push(format!(
-                " {index}: type {:04X} state {:04X} id {id} bitmap {bitmap} sub {sub} data {data} \"{}\"",
-                item.flags & (0x800 | 0x200 | 0x100 | 0x4 | 0x20 | 0x40 | 0x4000),
-                item.flags & (0x3 | 0x8 | 0x80 | 0x1000),
-                String::from_utf16_lossy(&item.text)
-            ));
+    /// A menu's items as the probe prints them, each asked of
+    /// GetMenuItemInfo (its type, state, id, bitmap, submenu, data and
+    /// text: a maximized child's items in the bar say their bitmaps and
+    /// the child, #1557).
+    pub(super) fn menu_lines(&mut self, what: &str, menu: u32) -> Vec<String> {
+        let ctx = self.ctx;
+        let call = |p: &mut Self, name: &str, args: &[u32]| crate::win32::menu::dispatch(ctx, p, name, args, args.len()).unwrap().value;
+        let count = call(self, "GetMenuItemCount", &[menu]) as i32;
+        let mut out = vec![format!("{what}: {count} items")];
+        for index in 0..count.max(0) as u32 {
+            // MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_STRING | MIIM_BITMAP
+            // | MIIM_SUBMENU | MIIM_DATA, a buffer of 128 characters.
+            let text = self.block(&[0; 64]);
+            let info = self.block(&[0; 12]);
+            crate::win32::x64::write_struct(&mut self.memory, &crate::win32::x64::MENUITEMINFO, info, &[0x1E7, 0, 0, 0, 0, 0, 0, 0, text, 128]);
+            call(self, "GetMenuItemInfoA", &[menu, index, 1, info]);
+            let field = |p: &mut Self, i: usize| crate::win32::x64::View::new(&p.memory, &crate::win32::x64::MENUITEMINFO, info).get32(&mut p.memory, i);
+            let (kind, state, id, submenu, data, bitmap) = (field(self, 2), field(self, 3), field(self, 4), field(self, 5), field(self, 8), field(self, 11));
+            let id = if submenu != 0 && bitmap == 0 { "(menu)".to_string() } else { format!("{id:04X}") };
+            let sub = if submenu == 0 { "no" } else if submenu == self.window_menu { "window" } else { "yes" };
+            let data = if data == 0 { "0".into() } else { self.name(data) };
+            let label = String::from_utf8_lossy(&read_cstr(self, text)).into_owned();
+            out.push(format!(" {index}: type {kind:04X} state {state:04X} id {id} bitmap {bitmap} sub {sub} data {data} \"{label}\""));
         }
         out
     }
@@ -347,7 +353,8 @@ impl Program<'_> {
 
 /// A context whose MDICLIENT and edit controls are OTW's.
 pub(super) fn context() -> ApiContext {
-    let procs = [(0x7F00_0100, "OTW_MDIClientProc"), (0x7F00_0200, "OTW_EditProc"), (0x7F00_0300, "DefWindowProcA")];
+    // (The dialog, list box and button: the More Windows dialog, #1554.)
+    let procs = [(0x7F00_0100, "OTW_MDIClientProc"), (0x7F00_0200, "OTW_EditProc"), (0x7F00_0300, "DefWindowProcA"), (0x7F00_0400, "DefDlgProcA"), (0x7F00_0500, "OTW_ListBoxProc"), (0x7F00_0600, "OTW_ButtonProc")];
     let ctx = ApiContext {
         procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
         builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
@@ -358,6 +365,12 @@ pub(super) fn context() -> ApiContext {
 }
 
 pub(super) fn program(ctx: &ApiContext) -> Program<'_> {
+    program_with(ctx, 0)
+}
+
+/// The probe's program, its MDICLIENT made with `client_style` too
+/// (mdi1557's scroll bars, #1555).
+pub(super) fn program_with(ctx: &ApiContext, client_style: u32) -> Program<'_> {
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.screen = (1024, 768);
@@ -365,7 +378,7 @@ pub(super) fn program(ctx: &ApiContext) -> Program<'_> {
             shared.gui.classes.push(GuestClass { name: name.into(), wndproc, background, ..Default::default() });
         }
     }
-    let mut p = Program { ctx, memory: Sparse::new(4), log: Vec::new(), logging: false, trail: Vec::new(), frame: 0, client: 0, other: 0, children: Vec::new(), edits: Vec::new(), bar: 0, window_menu: 0, strings: 0x60_0000, pending: Default::default(), words: None };
+    let mut p = Program { ctx, memory: Sparse::new(4), log: Vec::new(), logging: false, trail: Vec::new(), frame: 0, client: 0, other: 0, children: Vec::new(), edits: Vec::new(), bar: 0, window_menu: 0, strings: 0x60_0000, pending: Default::default(), words: None, client_style };
     let call = |p: &mut Program, name: &str, args: &[u32]| crate::win32::menu::dispatch(ctx, p, name, args, args.len()).unwrap().value;
     let bar = call(&mut p, "CreateMenu", &[]);
     p.bar = bar;

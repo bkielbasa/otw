@@ -73,6 +73,14 @@ mod api;
 mod dispatch;
 mod scroll;
 pub mod mdi;
+pub mod mdi_scroll;
+#[cfg(test)]
+mod mdi_scroll_tests;
+pub mod mdi_more;
+#[cfg(test)]
+mod mdi_more_tests;
+#[cfg(test)]
+mod mdi_bar_tests;
 mod mdi_keys;
 #[cfg(test)]
 mod mdi_keys_tests;

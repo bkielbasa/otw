@@ -1,0 +1,238 @@
+pointer 64 bits; SM_CXVSCROLL 17 SM_CYHSCROLL 17
+step two children, B maximized
+  bar: 6 items
+   0 all: ret 1 type 0000 state 0000 id 0000 sub sysB checked 0 unchecked 0 data childB bitmap 1 cch 0 ""
+   0 type: ret 1 type 0004 typedata 1 cch 0 bitmap 1 "(untouched)"
+   0 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0000 data childB hbmpItem field cccccccccccccccc
+   0 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0000 data childB typedata 1 hbmpItem field cccccccccccccccc "(untouched)"
+   0 GetMenuState 0914 GetMenuItemID -1 GetMenuString 0 "" GetSubMenu sysB
+   1 all: ret 1 type 0000 state 0000 id (menu) sub file checked 0 unchecked 0 data 0 bitmap 0 cch 5 "&File"
+   1 type: ret 1 type 0000 typedata buffer cch 5 bitmap 0 "&File"
+   1 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id (menu) data 0 hbmpItem field cccccccccccccccc
+   1 old size, MIIM_TYPE: ret 1 error 0 type 0000 id (menu) data 0 typedata buffer hbmpItem field cccccccccccccccc "&File"
+   1 GetMenuState 0110 GetMenuItemID -1 GetMenuString 5 "&File" GetSubMenu file
+   2 all: ret 1 type 0000 state 0000 id (menu) sub window checked 0 unchecked 0 data 0 bitmap 0 cch 7 "&Window"
+   2 type: ret 1 type 0000 typedata buffer cch 7 bitmap 0 "&Window"
+   2 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id (menu) data 0 hbmpItem field cccccccccccccccc
+   2 old size, MIIM_TYPE: ret 1 error 0 type 0000 id (menu) data 0 typedata buffer hbmpItem field cccccccccccccccc "&Window"
+   2 GetMenuState 0510 GetMenuItemID -1 GetMenuString 7 "&Window" GetSubMenu window
+   3 all: ret 1 type 4100 state 0000 id F020 sub 0 checked 0 unchecked 0 data 0 bitmap 3 cch 0 ""
+   3 type: ret 1 type 4104 typedata 3 cch 0 bitmap 3 "(untouched)"
+   3 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 4100 id F020 data 0 hbmpItem field cccccccccccccccc
+   3 old size, MIIM_TYPE: ret 1 error 0 type 4104 id F020 data 0 typedata 3 hbmpItem field cccccccccccccccc "(untouched)"
+   3 GetMenuState 20004104 GetMenuItemID 61472 GetMenuString 0 "" GetSubMenu 0
+   4 all: ret 1 type 4100 state 0000 id F120 sub 0 checked 0 unchecked 0 data 0 bitmap 2 cch 0 ""
+   4 type: ret 1 type 4104 typedata 2 cch 0 bitmap 2 "(untouched)"
+   4 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 4100 id F120 data 0 hbmpItem field cccccccccccccccc
+   4 old size, MIIM_TYPE: ret 1 error 0 type 4104 id F120 data 0 typedata 2 hbmpItem field cccccccccccccccc "(untouched)"
+   4 GetMenuState 20004104 GetMenuItemID 61728 GetMenuString 0 "" GetSubMenu 0
+   5 all: ret 1 type 4100 state 0000 id F060 sub 0 checked 0 unchecked 0 data 0 bitmap 5 cch 0 ""
+   5 type: ret 1 type 4104 typedata 5 cch 0 bitmap 5 "(untouched)"
+   5 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 4100 id F060 data 0 hbmpItem field cccccccccccccccc
+   5 old size, MIIM_TYPE: ret 1 error 0 type 4104 id F060 data 0 typedata 5 hbmpItem field cccccccccccccccc "(untouched)"
+   5 GetMenuState 20004104 GetMenuItemID 61536 GetMenuString 0 "" GetSubMenu 0
+step A activated, maximized
+  bar: 6 items
+   0 all: ret 1 type 0000 state 0000 id 0000 sub sysA checked 0 unchecked 0 data childA bitmap 1 cch 0 ""
+   0 type: ret 1 type 0004 typedata 1 cch 0 bitmap 1 "(untouched)"
+   0 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0000 data childA hbmpItem field cccccccccccccccc
+   0 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0000 data childA typedata 1 hbmpItem field cccccccccccccccc "(untouched)"
+   0 GetMenuState 0914 GetMenuItemID -1 GetMenuString 0 "" GetSubMenu sysA
+   1 all: ret 1 type 0000 state 0000 id (menu) sub file checked 0 unchecked 0 data 0 bitmap 0 cch 5 "&File"
+   1 type: ret 1 type 0000 typedata buffer cch 5 bitmap 0 "&File"
+   1 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id (menu) data 0 hbmpItem field cccccccccccccccc
+   1 old size, MIIM_TYPE: ret 1 error 0 type 0000 id (menu) data 0 typedata buffer hbmpItem field cccccccccccccccc "&File"
+   1 GetMenuState 0110 GetMenuItemID -1 GetMenuString 5 "&File" GetSubMenu file
+   2 all: ret 1 type 0000 state 0000 id (menu) sub window checked 0 unchecked 0 data 0 bitmap 0 cch 7 "&Window"
+   2 type: ret 1 type 0000 typedata buffer cch 7 bitmap 0 "&Window"
+   2 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id (menu) data 0 hbmpItem field cccccccccccccccc
+   2 old size, MIIM_TYPE: ret 1 error 0 type 0000 id (menu) data 0 typedata buffer hbmpItem field cccccccccccccccc "&Window"
+   2 GetMenuState 0510 GetMenuItemID -1 GetMenuString 7 "&Window" GetSubMenu window
+   3 all: ret 1 type 4100 state 0000 id F020 sub 0 checked 0 unchecked 0 data 0 bitmap 3 cch 0 ""
+   3 type: ret 1 type 4104 typedata 3 cch 0 bitmap 3 "(untouched)"
+   3 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 4100 id F020 data 0 hbmpItem field cccccccccccccccc
+   3 old size, MIIM_TYPE: ret 1 error 0 type 4104 id F020 data 0 typedata 3 hbmpItem field cccccccccccccccc "(untouched)"
+   3 GetMenuState 20004104 GetMenuItemID 61472 GetMenuString 0 "" GetSubMenu 0
+   4 all: ret 1 type 4100 state 0000 id F120 sub 0 checked 0 unchecked 0 data 0 bitmap 2 cch 0 ""
+   4 type: ret 1 type 4104 typedata 2 cch 0 bitmap 2 "(untouched)"
+   4 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 4100 id F120 data 0 hbmpItem field cccccccccccccccc
+   4 old size, MIIM_TYPE: ret 1 error 0 type 4104 id F120 data 0 typedata 2 hbmpItem field cccccccccccccccc "(untouched)"
+   4 GetMenuState 20004104 GetMenuItemID 61728 GetMenuString 0 "" GetSubMenu 0
+   5 all: ret 1 type 4100 state 0000 id F060 sub 0 checked 0 unchecked 0 data 0 bitmap 5 cch 0 ""
+   5 type: ret 1 type 4104 typedata 5 cch 0 bitmap 5 "(untouched)"
+   5 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 4100 id F060 data 0 hbmpItem field cccccccccccccccc
+   5 old size, MIIM_TYPE: ret 1 error 0 type 4104 id F060 data 0 typedata 5 hbmpItem field cccccccccccccccc "(untouched)"
+   5 GetMenuState 20004104 GetMenuItemID 61536 GetMenuString 0 "" GetSubMenu 0
+step restored
+  bar: 2 items
+   0 all: ret 1 type 0000 state 0000 id (menu) sub file checked 0 unchecked 0 data 0 bitmap 0 cch 5 "&File"
+   0 type: ret 1 type 0000 typedata buffer cch 5 bitmap 0 "&File"
+   0 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id (menu) data 0 hbmpItem field cccccccccccccccc
+   0 old size, MIIM_TYPE: ret 1 error 0 type 0000 id (menu) data 0 typedata buffer hbmpItem field cccccccccccccccc "&File"
+   0 GetMenuState 0110 GetMenuItemID -1 GetMenuString 5 "&File" GetSubMenu file
+   1 all: ret 1 type 0000 state 0000 id (menu) sub window checked 0 unchecked 0 data 0 bitmap 0 cch 7 "&Window"
+   1 type: ret 1 type 0000 typedata buffer cch 7 bitmap 0 "&Window"
+   1 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id (menu) data 0 hbmpItem field cccccccccccccccc
+   1 old size, MIIM_TYPE: ret 1 error 0 type 0000 id (menu) data 0 typedata buffer hbmpItem field cccccccccccccccc "&Window"
+   1 GetMenuState 0510 GetMenuItemID -1 GetMenuString 7 "&Window" GetSubMenu window
+step a menu of the probe's own
+  AppendMenu string 1
+  AppendMenu MF_BITMAP bm1 1
+  AppendMenu MF_OWNERDRAW 1234 1
+  AppendMenu MF_BITMAP HBMMENU_MBAR_CLOSE 1
+  InsertMenuItem mask 00E2 type 0000 id 5 returned 1
+  InsertMenuItem mask 0082 type 0000 id 6 returned 1
+  InsertMenuItem mask 0012 type 0004 id 7 returned 1
+  InsertMenuItem mask 0182 type 0000 id 8 returned 1
+  InsertMenuItem mask 0162 type 0100 id 9 returned 1
+  own: 9 items
+   0 all: ret 1 type 0000 state 0000 id 0001 sub 0 checked 0 unchecked 0 data 0 bitmap 0 cch 3 "one"
+   0 type: ret 1 type 0000 typedata buffer cch 3 bitmap 0 "one"
+   0 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0001 data 0 hbmpItem field cccccccccccccccc
+   0 old size, MIIM_TYPE: ret 1 error 0 type 0000 id 0001 data 0 typedata buffer hbmpItem field cccccccccccccccc "one"
+   0 GetMenuState 0000 GetMenuItemID 1 GetMenuString 3 "one" GetSubMenu 0
+   1 all: ret 1 type 0004 state 0000 id 0002 sub 0 checked 0 unchecked 0 data 0 bitmap bm1 cch 0 ""
+   1 type: ret 1 type 0004 typedata bm1 cch 0 bitmap bm1 "(untouched)"
+   1 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0004 id 0002 data 0 hbmpItem field cccccccccccccccc
+   1 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0002 data 0 typedata bm1 hbmpItem field cccccccccccccccc "(untouched)"
+   1 GetMenuState 0004 GetMenuItemID 2 GetMenuString 0 "" GetSubMenu 0
+   2 all: ret 1 type 0100 state 0000 id 0003 sub 0 checked 0 unchecked 0 data 1234 bitmap 0 cch 0 ""
+   2 type: ret 1 type 0100 typedata 0 cch 0 bitmap 0 "(untouched)"
+   2 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0100 id 0003 data 1234 hbmpItem field cccccccccccccccc
+   2 old size, MIIM_TYPE: ret 1 error 0 type 0100 id 0003 data 1234 typedata 0 hbmpItem field cccccccccccccccc "(untouched)"
+   2 GetMenuState 0100 GetMenuItemID 3 GetMenuString 0 "" GetSubMenu 0
+   3 all: ret 1 type 0004 state 0000 id 0004 sub 0 checked 0 unchecked 0 data 0 bitmap 5 cch 0 ""
+   3 type: ret 1 type 0004 typedata 5 cch 0 bitmap 5 "(untouched)"
+   3 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0004 id 0004 data 0 hbmpItem field cccccccccccccccc
+   3 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0004 data 0 typedata 5 hbmpItem field cccccccccccccccc "(untouched)"
+   3 GetMenuState 20000004 GetMenuItemID 4 GetMenuString 0 "" GetSubMenu 0
+   4 all: ret 1 type 0000 state 0000 id 0005 sub 0 checked 0 unchecked 0 data 5678 bitmap 2 cch 4 "five"
+   4 type: ret 1 type 0004 typedata 2 cch 4 bitmap 2 "(untouched)"
+   4 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0005 data 5678 hbmpItem field cccccccccccccccc
+   4 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0005 data 5678 typedata 2 hbmpItem field cccccccccccccccc "(untouched)"
+   4 GetMenuState 20000000 GetMenuItemID 5 GetMenuString 4 "five" GetSubMenu 0
+   5 all: ret 1 type 0000 state 0000 id 0006 sub 0 checked 0 unchecked 0 data 0 bitmap 1 cch 0 ""
+   5 type: ret 1 type 0004 typedata 1 cch 0 bitmap 1 "(untouched)"
+   5 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0006 data 0 hbmpItem field cccccccccccccccc
+   5 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0006 data 0 typedata 1 hbmpItem field cccccccccccccccc "(untouched)"
+   5 GetMenuState 20000004 GetMenuItemID 6 GetMenuString 0 "" GetSubMenu 0
+   6 all: ret 1 type 0004 state 0000 id 0007 sub 0 checked 0 unchecked 0 data 0 bitmap bm2 cch 0 ""
+   6 type: ret 1 type 0004 typedata bm2 cch 0 bitmap bm2 "(untouched)"
+   6 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0004 id 0007 data 0 hbmpItem field cccccccccccccccc
+   6 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0007 data 0 typedata bm2 hbmpItem field cccccccccccccccc "(untouched)"
+   6 GetMenuState 0004 GetMenuItemID 7 GetMenuString 0 "" GetSubMenu 0
+   7 all: ret 1 type 0000 state 0000 id 0008 sub 0 checked 0 unchecked 0 data 0 bitmap bm1 cch 0 ""
+   7 type: ret 1 type 0004 typedata bm1 cch 0 bitmap bm1 "(untouched)"
+   7 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0008 data 0 hbmpItem field cccccccccccccccc
+   7 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0008 data 0 typedata bm1 hbmpItem field cccccccccccccccc "(untouched)"
+   7 GetMenuState 0004 GetMenuItemID 8 GetMenuString 0 "" GetSubMenu 0
+   8 all: ret 1 type 0100 state 0000 id 0009 sub 0 checked 0 unchecked 0 data 9999 bitmap 0 cch 4 "nine"
+   8 type: ret 1 type 0100 typedata 0 cch 4 bitmap 0 "(untouched)"
+   8 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0100 id 0009 data 9999 hbmpItem field cccccccccccccccc
+   8 old size, MIIM_TYPE: ret 1 error 0 type 0100 id 0009 data 9999 typedata 0 hbmpItem field cccccccccccccccc "(untouched)"
+   8 GetMenuState 0100 GetMenuItemID 9 GetMenuString 4 "nine" GetSubMenu 0
+step SetMenuItemInfo
+  SetMenuItemInfo 0 mask 00A0 type 0000 returned 1
+  SetMenuItemInfo 1 mask 0040 type 0000 returned 1
+  SetMenuItemInfo 2 mask 0020 type 0000 returned 1
+  SetMenuItemInfo 4 mask 0080 type 0000 returned 1
+  SetMenuItemInfo 6 mask 0010 type 0000 returned 1
+  SetMenuItemInfo 7 mask 0010 type 0004 returned 1
+  own: 9 items
+   0 all: ret 1 type 0000 state 0000 id 0001 sub 0 checked 0 unchecked 0 data abcd bitmap 8 cch 3 "one"
+   0 type: ret 1 type 0000 typedata buffer cch 3 bitmap 8 "one"
+   0 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0001 data abcd hbmpItem field cccccccccccccccc
+   0 old size, MIIM_TYPE: ret 1 error 0 type 0000 id 0001 data abcd typedata buffer hbmpItem field cccccccccccccccc "one"
+   0 GetMenuState 20000000 GetMenuItemID 1 GetMenuString 3 "one" GetSubMenu 0
+   1 all: ret 1 type 0004 state 0000 id 0002 sub 0 checked 0 unchecked 0 data 0 bitmap bm1 cch 3 "two"
+   1 type: ret 1 type 0004 typedata bm1 cch 3 bitmap bm1 "(untouched)"
+   1 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0004 id 0002 data 0 hbmpItem field cccccccccccccccc
+   1 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0002 data 0 typedata bm1 hbmpItem field cccccccccccccccc "(untouched)"
+   1 GetMenuState 0004 GetMenuItemID 2 GetMenuString 3 "two" GetSubMenu 0
+   2 all: ret 1 type 0100 state 0000 id 0003 sub 0 checked 0 unchecked 0 data 4321 bitmap 0 cch 0 ""
+   2 type: ret 1 type 0100 typedata 0 cch 0 bitmap 0 "(untouched)"
+   2 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0100 id 0003 data 4321 hbmpItem field cccccccccccccccc
+   2 old size, MIIM_TYPE: ret 1 error 0 type 0100 id 0003 data 4321 typedata 0 hbmpItem field cccccccccccccccc "(untouched)"
+   2 GetMenuState 0100 GetMenuItemID 3 GetMenuString 0 "" GetSubMenu 0
+   3 all: ret 1 type 0004 state 0000 id 0004 sub 0 checked 0 unchecked 0 data 0 bitmap 5 cch 0 ""
+   3 type: ret 1 type 0004 typedata 5 cch 0 bitmap 5 "(untouched)"
+   3 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0004 id 0004 data 0 hbmpItem field cccccccccccccccc
+   3 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0004 data 0 typedata 5 hbmpItem field cccccccccccccccc "(untouched)"
+   3 GetMenuState 20000004 GetMenuItemID 4 GetMenuString 0 "" GetSubMenu 0
+   4 all: ret 1 type 0000 state 0000 id 0005 sub 0 checked 0 unchecked 0 data 5678 bitmap 0 cch 4 "five"
+   4 type: ret 1 type 0000 typedata buffer cch 4 bitmap 0 "five"
+   4 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0005 data 5678 hbmpItem field cccccccccccccccc
+   4 old size, MIIM_TYPE: ret 1 error 0 type 0000 id 0005 data 5678 typedata buffer hbmpItem field cccccccccccccccc "five"
+   4 GetMenuState 0000 GetMenuItemID 5 GetMenuString 4 "five" GetSubMenu 0
+   5 all: ret 1 type 0000 state 0000 id 0006 sub 0 checked 0 unchecked 0 data 0 bitmap 1 cch 0 ""
+   5 type: ret 1 type 0004 typedata 1 cch 0 bitmap 1 "(untouched)"
+   5 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0006 data 0 hbmpItem field cccccccccccccccc
+   5 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0006 data 0 typedata 1 hbmpItem field cccccccccccccccc "(untouched)"
+   5 GetMenuState 20000004 GetMenuItemID 6 GetMenuString 0 "" GetSubMenu 0
+   6 all: ret 1 type 0000 state 0000 id 0007 sub 0 checked 0 unchecked 0 data 0 bitmap 0 cch 5 "seven"
+   6 type: ret 1 type 0000 typedata buffer cch 5 bitmap 0 "seven"
+   6 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0007 data 0 hbmpItem field cccccccccccccccc
+   6 old size, MIIM_TYPE: ret 1 error 0 type 0000 id 0007 data 0 typedata buffer hbmpItem field cccccccccccccccc "seven"
+   6 GetMenuState 0000 GetMenuItemID 7 GetMenuString 5 "seven" GetSubMenu 0
+   7 all: ret 1 type 0004 state 0000 id 0008 sub 0 checked 0 unchecked 0 data 0 bitmap bm2 cch 0 ""
+   7 type: ret 1 type 0004 typedata bm2 cch 0 bitmap bm2 "(untouched)"
+   7 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0004 id 0008 data 0 hbmpItem field cccccccccccccccc
+   7 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0008 data 0 typedata bm2 hbmpItem field cccccccccccccccc "(untouched)"
+   7 GetMenuState 0004 GetMenuItemID 8 GetMenuString 0 "" GetSubMenu 0
+   8 all: ret 1 type 0100 state 0000 id 0009 sub 0 checked 0 unchecked 0 data 9999 bitmap 0 cch 4 "nine"
+   8 type: ret 1 type 0100 typedata 0 cch 4 bitmap 0 "(untouched)"
+   8 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0100 id 0009 data 9999 hbmpItem field cccccccccccccccc
+   8 old size, MIIM_TYPE: ret 1 error 0 type 0100 id 0009 data 9999 typedata 0 hbmpItem field cccccccccccccccc "(untouched)"
+   8 GetMenuState 0100 GetMenuItemID 9 GetMenuString 4 "nine" GetSubMenu 0
+step ModifyMenu
+  ModifyMenu 0 MF_STRING 1
+  ModifyMenu 1 MF_BITMAP bm2 1
+  ModifyMenu 2 MF_STRING 1
+  ModifyMenu 3 MF_OWNERDRAW 77 1
+  own: 9 items
+   0 all: ret 1 type 0000 state 0000 id 0001 sub 0 checked 0 unchecked 0 data abcd bitmap 0 cch 3 "uno"
+   0 type: ret 1 type 0000 typedata buffer cch 3 bitmap 0 "uno"
+   0 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0001 data abcd hbmpItem field cccccccccccccccc
+   0 old size, MIIM_TYPE: ret 1 error 0 type 0000 id 0001 data abcd typedata buffer hbmpItem field cccccccccccccccc "uno"
+   0 GetMenuState 0000 GetMenuItemID 1 GetMenuString 3 "uno" GetSubMenu 0
+   1 all: ret 1 type 0004 state 0000 id 0002 sub 0 checked 0 unchecked 0 data 0 bitmap bm2 cch 0 ""
+   1 type: ret 1 type 0004 typedata bm2 cch 0 bitmap bm2 "(untouched)"
+   1 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0004 id 0002 data 0 hbmpItem field cccccccccccccccc
+   1 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0002 data 0 typedata bm2 hbmpItem field cccccccccccccccc "(untouched)"
+   1 GetMenuState 0004 GetMenuItemID 2 GetMenuString 0 "" GetSubMenu 0
+   2 all: ret 1 type 0000 state 0000 id 0003 sub 0 checked 0 unchecked 0 data 4321 bitmap 0 cch 4 "tres"
+   2 type: ret 1 type 0000 typedata buffer cch 4 bitmap 0 "tres"
+   2 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0003 data 4321 hbmpItem field cccccccccccccccc
+   2 old size, MIIM_TYPE: ret 1 error 0 type 0000 id 0003 data 4321 typedata buffer hbmpItem field cccccccccccccccc "tres"
+   2 GetMenuState 0000 GetMenuItemID 3 GetMenuString 4 "tres" GetSubMenu 0
+   3 all: ret 1 type 0100 state 0000 id 0004 sub 0 checked 0 unchecked 0 data 77 bitmap 5 cch 0 ""
+   3 type: ret 1 type 0104 typedata 5 cch 0 bitmap 5 "(untouched)"
+   3 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0100 id 0004 data 77 hbmpItem field cccccccccccccccc
+   3 old size, MIIM_TYPE: ret 1 error 0 type 0104 id 0004 data 77 typedata 5 hbmpItem field cccccccccccccccc "(untouched)"
+   3 GetMenuState 20000104 GetMenuItemID 4 GetMenuString 0 "" GetSubMenu 0
+   4 all: ret 1 type 0000 state 0000 id 0005 sub 0 checked 0 unchecked 0 data 5678 bitmap 0 cch 4 "five"
+   4 type: ret 1 type 0000 typedata buffer cch 4 bitmap 0 "five"
+   4 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0005 data 5678 hbmpItem field cccccccccccccccc
+   4 old size, MIIM_TYPE: ret 1 error 0 type 0000 id 0005 data 5678 typedata buffer hbmpItem field cccccccccccccccc "five"
+   4 GetMenuState 0000 GetMenuItemID 5 GetMenuString 4 "five" GetSubMenu 0
+   5 all: ret 1 type 0000 state 0000 id 0006 sub 0 checked 0 unchecked 0 data 0 bitmap 1 cch 0 ""
+   5 type: ret 1 type 0004 typedata 1 cch 0 bitmap 1 "(untouched)"
+   5 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0006 data 0 hbmpItem field cccccccccccccccc
+   5 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0006 data 0 typedata 1 hbmpItem field cccccccccccccccc "(untouched)"
+   5 GetMenuState 20000004 GetMenuItemID 6 GetMenuString 0 "" GetSubMenu 0
+   6 all: ret 1 type 0000 state 0000 id 0007 sub 0 checked 0 unchecked 0 data 0 bitmap 0 cch 5 "seven"
+   6 type: ret 1 type 0000 typedata buffer cch 5 bitmap 0 "seven"
+   6 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0000 id 0007 data 0 hbmpItem field cccccccccccccccc
+   6 old size, MIIM_TYPE: ret 1 error 0 type 0000 id 0007 data 0 typedata buffer hbmpItem field cccccccccccccccc "seven"
+   6 GetMenuState 0000 GetMenuItemID 7 GetMenuString 5 "seven" GetSubMenu 0
+   7 all: ret 1 type 0004 state 0000 id 0008 sub 0 checked 0 unchecked 0 data 0 bitmap bm2 cch 0 ""
+   7 type: ret 1 type 0004 typedata bm2 cch 0 bitmap bm2 "(untouched)"
+   7 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0004 id 0008 data 0 hbmpItem field cccccccccccccccc
+   7 old size, MIIM_TYPE: ret 1 error 0 type 0004 id 0008 data 0 typedata bm2 hbmpItem field cccccccccccccccc "(untouched)"
+   7 GetMenuState 0004 GetMenuItemID 8 GetMenuString 0 "" GetSubMenu 0
+   8 all: ret 1 type 0100 state 0000 id 0009 sub 0 checked 0 unchecked 0 data 9999 bitmap 0 cch 4 "nine"
+   8 type: ret 1 type 0100 typedata 0 cch 4 bitmap 0 "(untouched)"
+   8 old size 72, MIIM_BITMAP asked: ret 1 error 0 type 0100 id 0009 data 9999 hbmpItem field cccccccccccccccc
+   8 old size, MIIM_TYPE: ret 1 error 0 type 0100 id 0009 data 9999 typedata 0 hbmpItem field cccccccccccccccc "(untouched)"
+   8 GetMenuState 0100 GetMenuItemID 9 GetMenuString 4 "nine" GetSubMenu 0
+done

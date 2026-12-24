@@ -1,0 +1,647 @@
+pointer 64 bits; SM_CXVSCROLL 17 SM_CYHSCROLL 17
+step nine children
+  window menu: 12 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0000 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0008 "&9 India"
+step a tenth, hidden
+ after a tenth, hidden:
+  active childJ maximized 0 focus childJ z-order: childJ childI childH childG childF childE childD childC childB childA
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0000 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0008 "&9 Juliet"
+   12: id FF09 state 0000 "&More Windows..."
+step the tenth shown
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0000 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0008 "&9 Juliet"
+   12: id FF09 state 0000 "&More Windows..."
+step the tenth hidden again, an eleventh
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0000 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0008 "&9 Kilo"
+   12: id FF09 state 0000 "&More Windows..."
+step a twelfth, minimized, a thirteenth without a title, the third disabled, Charlie activated
+ after Charlie activated, Bravo disabled:
+  active childC maximized 0 focus childC z-order: childC childM childK childJ childI childH childG childF childE childD childB childA childL
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0008 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0000 "&9 "
+   12: id FF09 state 0000 "&More Windows..."
+step More Windows, index 1 and OK
+  msg frame WM_COMMAND ff09 0
+  msg frame WM_CANCELMODE
+  msg frame WM_ENABLE
+  msg frame WM_NCACTIVATE 0 20180
+  msg client WM_NCACTIVATE 0 20180
+  msg childC WM_NCACTIVATE 0 20180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childC WM_KILLFOCUS ?ListBox
+  msg frame WM_ENTERIDLE 0 ?#32770
+  msg frame WM_ENTERIDLE 0 ?#32770
+  dialog "Select Window" style 94CC00C4 ex 00010101 at 138,184 (frame at 100,100) 346x267 client 330x228 owner frame parent frame base units 6x13 defid (menu) focus ListBox100
+  frame enabled 0 foreground dialog
+  control ListBox100 class ListBox id 100 style 50000101 ex 00000204 at 8,8 315x179 visible 1 enabled 1 ""
+   list: count 11 cursel 9 top 0 caret 9 item height 13
+   0: data 0 "Delta"
+   1: data 0 "alpha"
+   2: data 0 "Charlie"
+   3: data 0 "Echo"
+   4: data 0 "foxtrot"
+   5: data 0 "Golf"
+   6: data 0 "Hotel"
+   7: data 0 ""
+   8: data 0 "India"
+   9: data 0 "Lima"
+   10: data 0 "Kilo"
+  control Button1 class Button id 1 style 50010001 ex 00000004 at 90,195 60x24 visible 1 enabled 1 "OK"
+  control Button2 class Button id 2 style 50010000 ex 00000004 at 180,195 60x24 visible 1 enabled 1 "Cancel"
+  (list index 1 selected, OK clicked)
+  msg frame WM_ENABLE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg frame WM_NCACTIVATE 1 20180
+  msg client WM_NCACTIVATE 1 20180
+  msg childC WM_NCACTIVATE 1 20180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_SETFOCUS dialog
+  msg frame WM_KILLFOCUS client
+  msg client WM_SETFOCUS frame
+  msg client WM_KILLFOCUS childC
+  msg childC WM_SETFOCUS client
+  msg client WM_MDIACTIVATE childB 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg childB WM_CHILDACTIVATE 0 0
+  msg childC WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childC WM_MDIACTIVATE childC childB
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childC WM_KILLFOCUS client
+  msg client WM_SETFOCUS childC
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_MDIACTIVATE childC childB
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  returned 0
+ after index 1 and OK:
+  active childB maximized 0 focus childB z-order: childB childC childM childK childJ childI childH childG childF childE childD childA childL
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0008 "&2 alpha"
+   5: id FF02 state 0000 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0000 "&9 "
+   12: id FF09 state 0000 "&More Windows..."
+step More Windows, a double click on index 2
+  msg frame WM_COMMAND ff09 0
+  msg frame WM_CANCELMODE
+  msg frame WM_ENABLE
+  msg frame WM_NCACTIVATE 0 30180
+  msg client WM_NCACTIVATE 0 30180
+  msg childB WM_NCACTIVATE 0 30180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_KILLFOCUS ?ListBox
+  msg frame WM_ENTERIDLE 0 ?#32770
+  dialog "Select Window" style 94CC00C4 ex 00010101 at 138,184 (frame at 100,100) 346x267 client 330x228 owner frame parent frame base units 6x13 defid (menu) focus ListBox100
+  frame enabled 0 foreground dialog
+  control ListBox100 class ListBox id 100 style 50000101 ex 00000204 at 8,8 315x179 visible 1 enabled 1 ""
+   list: count 11 cursel 9 top 0 caret 9 item height 13
+   0: data 0 "Delta"
+   1: data 0 "alpha"
+   2: data 0 "Charlie"
+   3: data 0 "Echo"
+   4: data 0 "foxtrot"
+   5: data 0 "Golf"
+   6: data 0 "Hotel"
+   7: data 0 ""
+   8: data 0 "India"
+   9: data 0 "Lima"
+   10: data 0 "Kilo"
+  control Button1 class Button id 1 style 50010001 ex 00000004 at 90,195 60x24 visible 1 enabled 1 "OK"
+  control Button2 class Button id 2 style 50010000 ex 00000004 at 180,195 60x24 visible 1 enabled 1 "Cancel"
+  (list index 2 double-clicked)
+  msg frame WM_ENABLE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg frame WM_NCACTIVATE 1 30180
+  msg client WM_NCACTIVATE 1 30180
+  msg childB WM_NCACTIVATE 1 30180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_SETFOCUS dialog
+  msg frame WM_KILLFOCUS client
+  msg client WM_SETFOCUS frame
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg client WM_MDIACTIVATE childC 0
+  msg childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg childC WM_CHILDACTIVATE 0 0
+  msg childB WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_MDIACTIVATE childB childC
+  msg childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childC WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_KILLFOCUS childC
+  msg childC WM_SETFOCUS client
+  msg childC WM_MDIACTIVATE childB childC
+  msg client WM_MDIGETACTIVE
+  msg childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  returned 0
+  msg childC 0x0202
+ after a double click on index 2:
+  active childC maximized 0 focus childC z-order: childC childB childM childK childJ childI childH childG childF childE childD childA childL
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0008 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0000 "&9 "
+   12: id FF09 state 0000 "&More Windows..."
+step More Windows, index 3 and Cancel
+  msg frame WM_COMMAND ff09 0
+  msg frame WM_CANCELMODE
+  msg frame WM_ENABLE
+  msg frame WM_NCACTIVATE 0 40180
+  msg client WM_NCACTIVATE 0 40180
+  msg childC WM_NCACTIVATE 0 40180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childC WM_KILLFOCUS ?ListBox
+  msg frame WM_ENTERIDLE 0 ?#32770
+  msg frame WM_ENTERIDLE 0 ?#32770
+  dialog "Select Window" style 94CC00C4 ex 00010101 at 138,184 (frame at 100,100) 346x267 client 330x228 owner frame parent frame base units 6x13 defid (menu) focus ListBox100
+  frame enabled 0 foreground dialog
+  control ListBox100 class ListBox id 100 style 50000101 ex 00000204 at 8,8 315x179 visible 1 enabled 1 ""
+   list: count 11 cursel 9 top 0 caret 9 item height 13
+   0: data 0 "Delta"
+   1: data 0 "alpha"
+   2: data 0 "Charlie"
+   3: data 0 "Echo"
+   4: data 0 "foxtrot"
+   5: data 0 "Golf"
+   6: data 0 "Hotel"
+   7: data 0 ""
+   8: data 0 "India"
+   9: data 0 "Lima"
+   10: data 0 "Kilo"
+  control Button1 class Button id 1 style 50010001 ex 00000004 at 90,195 60x24 visible 1 enabled 1 "OK"
+  control Button2 class Button id 2 style 50010000 ex 00000004 at 180,195 60x24 visible 1 enabled 1 "Cancel"
+  (list index 3 selected, Cancel clicked)
+  msg frame WM_ENABLE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg frame WM_NCACTIVATE 1 40180
+  msg client WM_NCACTIVATE 1 40180
+  msg childC WM_NCACTIVATE 1 40180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_SETFOCUS dialog
+  msg frame WM_KILLFOCUS client
+  msg client WM_SETFOCUS frame
+  msg client WM_KILLFOCUS childC
+  msg childC WM_SETFOCUS client
+  returned 0
+ after index 3 and Cancel:
+  active childC maximized 0 focus childC z-order: childC childB childM childK childJ childI childH childG childF childE childD childA childL
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0008 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0000 "&9 "
+   12: id FF09 state 0000 "&More Windows..."
+step More Windows, Down, Down, Enter
+  msg frame WM_COMMAND ff09 0
+  msg frame WM_CANCELMODE
+  msg frame WM_ENABLE
+  msg frame WM_NCACTIVATE 0 50180
+  msg client WM_NCACTIVATE 0 50180
+  msg childC WM_NCACTIVATE 0 50180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childC WM_KILLFOCUS ?ListBox
+  msg frame WM_ENTERIDLE 0 ?#32770
+  msg frame WM_ENTERIDLE 0 ?#32770
+  dialog "Select Window" style 94CC00C4 ex 00010101 at 138,184 (frame at 100,100) 346x267 client 330x228 owner frame parent frame base units 6x13 defid (menu) focus ListBox100
+  frame enabled 0 foreground dialog
+  control ListBox100 class ListBox id 100 style 50000101 ex 00000204 at 8,8 315x179 visible 1 enabled 1 ""
+   list: count 11 cursel 9 top 0 caret 9 item height 13
+   0: data 0 "Delta"
+   1: data 0 "alpha"
+   2: data 0 "Charlie"
+   3: data 0 "Echo"
+   4: data 0 "foxtrot"
+   5: data 0 "Golf"
+   6: data 0 "Hotel"
+   7: data 0 ""
+   8: data 0 "India"
+   9: data 0 "Lima"
+   10: data 0 "Kilo"
+  control Button1 class Button id 1 style 50010001 ex 00000004 at 90,195 60x24 visible 1 enabled 1 "OK"
+  control Button2 class Button id 2 style 50010000 ex 00000004 at 180,195 60x24 visible 1 enabled 1 "Cancel"
+  (keys: Down, Down, Enter)
+  msg frame WM_ENABLE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg frame WM_NCACTIVATE 1 50180
+  msg client WM_NCACTIVATE 1 50180
+  msg childC WM_NCACTIVATE 1 50180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_SETFOCUS dialog
+  msg frame WM_KILLFOCUS client
+  msg client WM_SETFOCUS frame
+  msg client WM_KILLFOCUS childC
+  msg childC WM_SETFOCUS client
+  msg client WM_MDIACTIVATE childJ 0
+  msg childJ WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg childJ WM_CHILDACTIVATE 0 0
+  msg childC WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childC WM_MDIACTIVATE childC childJ
+  msg childJ WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childJ WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childC WM_KILLFOCUS client
+  msg client WM_SETFOCUS childC
+  msg client WM_KILLFOCUS childJ
+  msg childJ WM_SETFOCUS client
+  msg childJ WM_MDIACTIVATE childC childJ
+  msg childJ WM_WINDOWPOSCHANGED 104,104 476x233 flags 180B
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  returned 0
+  msg childJ 0x0101
+ after Down, Down, Enter:
+  active childJ maximized 0 focus childJ z-order: childJ childC childB childM childK childI childH childG childF childE childD childA childL
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0000 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0008 "&9 Juliet"
+   12: id FF09 state 0000 "&More Windows..."
+step More Windows, Escape
+  msg frame WM_COMMAND ff09 0
+  msg frame WM_CANCELMODE
+  msg frame WM_ENABLE
+  msg frame WM_NCACTIVATE 0 60180
+  msg client WM_NCACTIVATE 0 60180
+  msg childJ WM_NCACTIVATE 0 60180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childJ WM_KILLFOCUS ?ListBox
+  msg frame WM_ENTERIDLE 0 ?#32770
+  msg frame WM_ENTERIDLE 0 ?#32770
+  dialog "Select Window" style 94CC00C4 ex 00010101 at 138,184 (frame at 100,100) 346x267 client 330x228 owner frame parent frame base units 6x13 defid (menu) focus ListBox100
+  frame enabled 0 foreground dialog
+  control ListBox100 class ListBox id 100 style 50000101 ex 00000204 at 8,8 315x179 visible 1 enabled 1 ""
+   list: count 11 cursel 9 top 0 caret 9 item height 13
+   0: data 0 "Delta"
+   1: data 0 "alpha"
+   2: data 0 "Charlie"
+   3: data 0 "Echo"
+   4: data 0 "foxtrot"
+   5: data 0 "Golf"
+   6: data 0 "Hotel"
+   7: data 0 "India"
+   8: data 0 ""
+   9: data 0 "Lima"
+   10: data 0 "Kilo"
+  control Button1 class Button id 1 style 50010001 ex 00000004 at 90,195 60x24 visible 1 enabled 1 "OK"
+  control Button2 class Button id 2 style 50010000 ex 00000004 at 180,195 60x24 visible 1 enabled 1 "Cancel"
+  (keys: Escape)
+  msg frame WM_ENABLE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg frame WM_NCACTIVATE 1 60180
+  msg client WM_NCACTIVATE 1 60180
+  msg childJ WM_NCACTIVATE 1 60180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_SETFOCUS dialog
+  msg frame WM_KILLFOCUS client
+  msg client WM_SETFOCUS frame
+  msg client WM_KILLFOCUS childJ
+  msg childJ WM_SETFOCUS client
+  returned 0
+  msg childJ 0x0101
+ after Escape:
+  active childJ maximized 0 focus childJ z-order: childJ childC childB childM childK childI childH childG childF childE childD childA childL
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0000 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0008 "&9 Juliet"
+   12: id FF09 state 0000 "&More Windows..."
+step More Windows, no selection and OK
+  msg frame WM_COMMAND ff09 0
+  msg frame WM_CANCELMODE
+  msg frame WM_ENABLE
+  msg frame WM_NCACTIVATE 0 70180
+  msg client WM_NCACTIVATE 0 70180
+  msg childJ WM_NCACTIVATE 0 70180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childJ WM_KILLFOCUS ?ListBox
+  msg frame WM_ENTERIDLE 0 ?#32770
+  msg frame WM_ENTERIDLE 0 ?#32770
+  dialog "Select Window" style 94CC00C4 ex 00010101 at 138,184 (frame at 100,100) 346x267 client 330x228 owner frame parent frame base units 6x13 defid (menu) focus ListBox100
+  frame enabled 0 foreground dialog
+  control ListBox100 class ListBox id 100 style 50000101 ex 00000204 at 8,8 315x179 visible 1 enabled 1 ""
+   list: count 11 cursel 9 top 0 caret 9 item height 13
+   0: data 0 "Delta"
+   1: data 0 "alpha"
+   2: data 0 "Charlie"
+   3: data 0 "Echo"
+   4: data 0 "foxtrot"
+   5: data 0 "Golf"
+   6: data 0 "Hotel"
+   7: data 0 "India"
+   8: data 0 ""
+   9: data 0 "Lima"
+   10: data 0 "Kilo"
+  control Button1 class Button id 1 style 50010001 ex 00000004 at 90,195 60x24 visible 1 enabled 1 "OK"
+  control Button2 class Button id 2 style 50010000 ex 00000004 at 180,195 60x24 visible 1 enabled 1 "Cancel"
+  (no selection, OK clicked)
+  msg frame WM_ENABLE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg frame WM_NCACTIVATE 1 70180
+  msg client WM_NCACTIVATE 1 70180
+  msg childJ WM_NCACTIVATE 1 70180
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_SETFOCUS dialog
+  msg frame WM_KILLFOCUS client
+  msg client WM_SETFOCUS frame
+  msg client WM_KILLFOCUS childJ
+  msg childJ WM_SETFOCUS client
+  returned 0
+ after no selection and OK:
+  active childJ maximized 0 focus childJ z-order: childJ childC childB childM childK childI childH childG childF childE childD childA childL
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0000 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0000 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0008 "&9 Juliet"
+   12: id FF09 state 0000 "&More Windows..."
+step the active child maximized
+ after the active child maximized:
+  active childJ maximized 1 focus childJ z-order: childJ childC childB childM childK childI childH childG childF childE childD childA childL
+step More Windows, maximized, index 0 and OK
+  msg frame WM_COMMAND ff09 0
+  msg frame WM_CANCELMODE
+  msg frame WM_ENABLE
+  msg frame WM_NCACTIVATE 0 80180
+  msg client WM_NCACTIVATE 0 80180
+  msg childJ WM_NCACTIVATE 0 80180
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childJ WM_KILLFOCUS ?ListBox
+  msg frame WM_ENTERIDLE 0 ?#32770
+  msg frame WM_ENTERIDLE 0 ?#32770
+  dialog "Select Window" style 94CC00C4 ex 00010101 at 138,184 (frame at 100,100) 346x267 client 330x228 owner frame parent frame base units 6x13 defid (menu) focus ListBox100
+  frame enabled 0 foreground dialog
+  control ListBox100 class ListBox id 100 style 50000101 ex 00000204 at 8,8 315x179 visible 1 enabled 1 ""
+   list: count 12 cursel 9 top 0 caret 9 item height 13
+   0: data 0 "Delta"
+   1: data 0 "alpha"
+   2: data 0 "Charlie"
+   3: data 0 "Echo"
+   4: data 0 "foxtrot"
+   5: data 0 "Golf"
+   6: data 0 "Hotel"
+   7: data 0 "Juliet"
+   8: data 0 "India"
+   9: data 0 ""
+   10: data 0 "Lima"
+   11: data 0 "Kilo"
+  control Button1 class Button id 1 style 50010001 ex 00000004 at 90,195 60x24 visible 1 enabled 1 "OK"
+  control Button2 class Button id 2 style 50010000 ex 00000004 at 180,195 60x24 visible 1 enabled 1 "Cancel"
+  (list index 0 selected, OK clicked)
+  msg frame WM_ENABLE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg frame WM_NCACTIVATE 1 80180
+  msg client WM_NCACTIVATE 1 80180
+  msg childJ WM_NCACTIVATE 1 80180
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg frame WM_ACTIVATE
+  msg frame WM_SETFOCUS dialog
+  msg frame WM_KILLFOCUS client
+  msg client WM_SETFOCUS frame
+  msg client WM_KILLFOCUS childJ
+  msg childJ WM_SETFOCUS client
+  msg client WM_MDIACTIVATE childA 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg childA WM_CHILDACTIVATE 0 0
+  msg childJ WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childJ WM_MDIACTIVATE childJ childA
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_WINDOWPOSCHANGING -8,-31 596x376 flags 8020
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg childA WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED -8,-31 596x376 flags 8024
+  msg childA WM_MOVE 0 0,0
+  msg childA WM_SIZE 2 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childJ WM_SETREDRAW
+  msg childJ WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg childJ WM_NCCALCSIZE 1 (pointer)
+  msg childJ WM_WINDOWPOSCHANGED -8,-31 596x376 flags 183F
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childJ WM_WINDOWPOSCHANGING 104,104 476x233 flags 8074
+  msg childJ WM_GETMINMAXINFO
+  msg childJ WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childJ WM_WINDOWPOSCHANGED 104,104 476x233 flags 8074
+  msg childJ WM_MOVE 0 112,135
+  msg childJ WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childJ WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childJ WM_SETREDRAW
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED -8,-31 596x376 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childA WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childJ WM_KILLFOCUS client
+  msg client WM_SETFOCUS childJ
+  msg client WM_KILLFOCUS childA
+  msg childA WM_SETFOCUS client
+  msg childA WM_MDIACTIVATE childJ childA
+  msg childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  returned 0
+ after maximized, index 0 and OK:
+  active childA maximized 1 focus childA z-order: childA childJ childC childB childM childK childI childH childG childF childE childD childL
+  window menu: 13 items
+   0: id 0064 state 0000 "&Tile"
+   1: id 0065 state 0000 "&Cascade"
+   2: id 0000 state 0803 ""
+   3: id FF00 state 0008 "&1 Delta"
+   4: id FF01 state 0000 "&2 alpha"
+   5: id FF02 state 0000 "&3 Charlie"
+   6: id FF03 state 0000 "&4 Bravo"
+   7: id FF04 state 0000 "&5 Echo"
+   8: id FF05 state 0000 "&6 foxtrot"
+   9: id FF06 state 0000 "&7 Golf"
+   10: id FF07 state 0000 "&8 Hotel"
+   11: id FF08 state 0000 "&9 Juliet"
+   12: id FF09 state 0000 "&More Windows..."
+step the dialog's template
+  caption "Select Window"
+  resource #9: DLGTEMPLATEEX style 80CC00C0 ex 00000000 items 3 at 20,20 220x140 menu "" class "" caption "Select Window" font 8 weight 0 italic 0 charset 0 "MS Shell Dlg"
+   item 0: id 100 class #131 style 50B00101 ex 00000000 at 5,5 210x110 text ""
+   item 1: id 1 class #128 style 50010001 ex 00000000 at 60,120 40x15 text "OK"
+   item 2: id 2 class #128 style 50010000 ex 00000000 at 120,120 40x15 text "Cancel"
+done

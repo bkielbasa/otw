@@ -136,8 +136,25 @@ fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, plan: &Plan, hwnd: u32,
     set_window_pos(ctx, memory, hwnd, 0, rect.left, rect.top, rect.width(), rect.height(), flags);
 }
 
+/// Arrange an MDICLIENT's children with its scroll bars hidden first and
+/// no recalculation of them posted (#1555, mdi1557 round s); others as
+/// they are.
+fn without_bars(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, f: impl FnOnce(&mut dyn GuestMemory) -> u32) -> u32 {
+    if !is_client(ctx, parent) {
+        return f(memory);
+    }
+    super::mdi_scroll::quietly(ctx, parent, || {
+        super::mdi_scroll::hide(ctx, memory, parent);
+        f(memory)
+    })
+}
+
 /// TileWindows: how many were tiled.
 pub fn tile(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, how: u32, rect: Option<Rect>, kids: Option<Vec<u32>>) -> u32 {
+    without_bars(ctx, memory, parent, |memory| tile_now(ctx, memory, parent, how, rect, kids))
+}
+
+fn tile_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, how: u32, rect: Option<Rect>, kids: Option<Vec<u32>>) -> u32 {
     let plan = plan(ctx, memory, parent, how, rect, kids);
     let a = plan.area;
     for (&w, r) in plan.windows.iter().zip(tile_rects(plan.windows.len(), how, a.width(), a.height())) {
@@ -148,6 +165,10 @@ pub fn tile(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, how: u3
 
 /// CascadeWindows: how many were cascaded.
 pub fn cascade(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, how: u32, rect: Option<Rect>, kids: Option<Vec<u32>>) -> u32 {
+    without_bars(ctx, memory, parent, |memory| cascade_now(ctx, memory, parent, how, rect, kids))
+}
+
+fn cascade_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, how: u32, rect: Option<Rect>, kids: Option<Vec<u32>>) -> u32 {
     let zorder = how & MDITILE_ZORDER != 0;
     let mut plan = plan(ctx, memory, parent, how, rect, kids);
     if zorder {

@@ -123,6 +123,11 @@ pub fn def_dlg_proc(
             crate::win32::filedlg::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
             0
         }
+        // The MDI "More Windows..." dialog (#1554).
+        WM_COMMAND if crate::win32::user::mdi_more::is_dialog(ctx, hwnd) => {
+            crate::win32::user::mdi_more::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
+            0
+        }
         WM_COMMAND if is_msgbox => {
             if hi(wparam) == 0 {
                 end_dialog(ctx, hwnd, lo(wparam) as u32);

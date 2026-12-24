@@ -226,7 +226,7 @@ fn parse_items_ex(
             flags: (kind | state) & 0xFFFF & !(MF_POPUP | 0x80),
             id,
             text,
-            submenu: 0,
+            ..MenuItem::default()
         };
         if flags & 0x01 != 0 {
             *cursor += 4; // the popup's help ID
@@ -639,9 +639,9 @@ pub fn dispatch(
                     .get(&item.submenu)
                     .map(|m| m.items.len() as u32)
                     .unwrap_or(0);
-                ok((count << 8) | (item.flags & 0xFF))
+                ok((count << 8) | (menu_state(item) & 0xFF))
             } else {
-                ok(item.flags & 0xFFFF)
+                ok(menu_state(item))
             }
         }
         "GetMenuStringA" | "GetMenuStringW" => {
@@ -718,11 +718,16 @@ pub fn dispatch(
             } else {
                 Vec::new()
             };
+            // lpNewItem whole: an MF_BITMAP item's bitmap, an
+            // MF_OWNERDRAW one's data (#1557).
+            let whole = crate::win32::x64::whole_arg(ctx, args, if name.starts_with("AppendMenu") { 3 } else { 4 });
             let item = MenuItem {
                 flags: flags & !(MF_BYPOSITION) & 0xFFFF,
                 id: if flags & MF_POPUP != 0 { 0 } else { id },
                 text,
                 submenu: if flags & MF_POPUP != 0 { id } else { 0 },
+                bitmap: if flags & MF_BITMAP != 0 { whole } else { 0 },
+                data: if flags & MF_OWNERDRAW != 0 { whole } else { 0 },
             };
             if name.starts_with("ModifyMenu") {
                 let Some((target, index)) = locate(ctx, menu, position, flags) else {
@@ -730,6 +735,15 @@ pub fn dispatch(
                 };
                 let mut shared = ctx.shared.borrow_mut();
                 let slot = &mut shared.gui.menus.get_mut(&target).unwrap().items[index];
+                // (An owner-drawn item keeps its bitmap and text, the
+                // others their data: mdi1557 round m.)
+                let mut item = item;
+                if flags & MF_OWNERDRAW != 0 {
+                    item.bitmap = slot.bitmap;
+                    item.text = slot.text.clone();
+                } else {
+                    item.data = slot.data;
+                }
                 *slot = keep_submenu(slot, item);
                 shared.gui.mark_dirty();
                 return ok(1);

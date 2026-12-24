@@ -54,6 +54,7 @@ const MIIM_CHECKMARKS: u32 = 0x8;
 const MIIM_TYPE: u32 = 0x10;
 const MIIM_DATA: u32 = 0x20;
 pub(super) const MIIM_STRING: u32 = 0x40;
+const MIIM_BITMAP: u32 = 0x80;
 const MIIM_FTYPE: u32 = 0x100;
 
 /// An item's type flags (MFT_*: bitmap, owner-drawn, separator, breaks,
@@ -72,33 +73,100 @@ pub(super) fn set_mii(memory: &mut dyn GuestMemory, info: u32, index: usize, val
     crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).set(memory, index, value);
 }
 
-/// The text a MENUITEMINFO sets: with MIIM_STRING, or MIIM_TYPE of a
-/// string item (MFT_STRING).
-fn info_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32, mask: u32, kind: u32, wide: bool) -> Option<Vec<u16>> {
-    let string = mask & MIIM_STRING != 0 || (mask & MIIM_TYPE != 0 && kind & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0);
+/// A pointer-sized MENUITEMINFO field whole (dwItemData, hbmpItem, a
+/// bitmap in dwTypeData).
+fn mii_wide(memory: &mut dyn GuestMemory, info: u32, index: usize) -> u64 {
+    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).get(memory, index)
+}
+
+fn set_mii_wide(memory: &mut dyn GuestMemory, info: u32, index: usize, value: u64) {
+    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).set_wide(memory, index, value);
+}
+
+/// The mask a MENUITEMINFO of its cbSize can say: the old one (44 bytes,
+/// 72 in a 64-bit process) has no hbmpItem, and MIIM_BITMAP is left
+/// out (the field after it is not written, mdi1557 round m).
+fn usable_mask(memory: &mut dyn GuestMemory, info: u32) -> u32 {
+    let mask = mii(memory, info, 1);
+    let full = crate::win32::x64::MENUITEMINFO.size(memory.ptr_size() == 8);
+    if mii(memory, info, 0) < full {
+        mask & !MIIM_BITMAP
+    } else {
+        mask
+    }
+}
+
+/// hbmpItem values below this are HBMMENU_* (HBMMENU_CALLBACK -1 too).
+fn magic_bitmap(bitmap: u64) -> bool {
+    (bitmap as i64) >= -1 && bitmap != 0 && bitmap < 12
+}
+
+/// Whether MIIM_TYPE shows an item as a bitmap one (MFT_BITMAP added, its
+/// hbmpItem in dwTypeData, its text not given): one made a bitmap item,
+/// or one with a bitmap other than HBMMENU_POPUP_CLOSE .. _MINIMIZE (8 to
+/// 11), text or not (mdi1557 rounds m and x: a maximized child's items in
+/// the frame's bar say MFT_BITMAP there, not to MIIM_FTYPE).
+fn type_shows_bitmap(item: &MenuItem) -> bool {
+    item.flags & MF_BITMAP != 0 || (item.bitmap != 0 && !(8..=11).contains(&item.bitmap))
+}
+
+/// GetMenuState's flags of an item: its type and state, MF_BITMAP when it
+/// was made a bitmap item or has a bitmap and no text, 0x20000000 when its
+/// bitmap is an HBMMENU_* value (mdi1557 rounds m and x). (A submenu's
+/// item: the low byte of these.)
+pub(super) fn menu_state(item: &MenuItem) -> u32 {
+    let mut flags = item.flags & 0xFFFF;
+    if item.flags & MF_BITMAP != 0 || (item.bitmap != 0 && item.text.is_empty()) {
+        flags |= MF_BITMAP;
+    }
+    if magic_bitmap(item.bitmap) {
+        flags |= 0x2000_0000;
+    }
+    flags
+}
+
+/// What a MENUITEMINFO sets of an item's text and bitmap: the text with
+/// MIIM_STRING, or MIIM_TYPE of a string item (MFT_STRING, which takes
+/// the bitmap away); the bitmap with MIIM_BITMAP, or MIIM_TYPE with
+/// MFT_BITMAP (from dwTypeData). None: left as it was.
+fn info_text_and_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32, mask: u32, kind: u32, wide: bool) -> (Option<Vec<u16>>, Option<u64>) {
+    let typed_string = mask & MIIM_TYPE != 0 && kind & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0;
+    let string = mask & MIIM_STRING != 0 || typed_string;
     let va = mii(memory, info, 9);
-    (string && va >= 0x10000).then(|| read_text(ctx, memory, va, wide))
+    let text = (string && va >= 0x10000).then(|| read_text(ctx, memory, va, wide));
+    let bitmap = if mask & MIIM_TYPE != 0 && kind & MF_BITMAP != 0 {
+        Some(mii_wide(memory, info, 9))
+    } else if mask & MIIM_BITMAP != 0 {
+        Some(mii_wide(memory, info, 11))
+    } else if typed_string {
+        Some(0)
+    } else {
+        None
+    };
+    (text, bitmap)
 }
 
 /// InsertMenuItem(menu, item, by position, MENUITEMINFO*): an item of the
-/// info's type, state, ID or submenu and text, before the item named (at
-/// the end when there is none).
+/// info's type, state, ID or submenu, text, bitmap and data, before the
+/// item named (at the end when there is none).
 pub(super) fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
     let info = args[3];
-    let mask = mii(memory, info, 1);
+    let mask = usable_mask(memory, info);
     let kind = if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 { mii(memory, info, 2) } else { 0 };
     let state = if mask & MIIM_STATE != 0 { mii(memory, info, 3) } else { 0 };
     let id = if mask & MIIM_ID != 0 { mii(memory, info, 4) } else { 0 };
     let submenu = if mask & MIIM_SUBMENU != 0 { mii(memory, info, 5) } else { 0 };
-    let text = info_text(ctx, memory, info, mask, kind, wide);
+    let data = if mask & MIIM_DATA != 0 { mii_wide(memory, info, 8) } else { 0 };
+    let (text, bitmap) = info_text_and_bitmap(ctx, memory, info, mask, kind, wide);
+    let bitmap = bitmap.unwrap_or(0);
     let mut flags = (kind & TYPE_FLAGS) | (state & STATE_FLAGS);
     if submenu != 0 {
         flags |= MF_POPUP;
     }
-    if text.is_none() && flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 {
+    if text.is_none() && bitmap == 0 && flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 {
         flags |= MF_SEPARATOR; // nothing to show: a separator
     }
-    let item = MenuItem { flags, id, text: text.unwrap_or_default(), submenu };
+    let item = MenuItem { flags, id, text: text.unwrap_or_default(), submenu, bitmap, data };
     let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
     let location = locate(ctx, args[0], args[1], by);
     let mut shared = ctx.shared.borrow_mut();
@@ -114,12 +182,13 @@ pub(super) fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
 /// named (by command, in submenus too) takes what the mask says.
 pub(super) fn set_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
     let info = args[3];
-    let mask = mii(memory, info, 1);
+    let mask = usable_mask(memory, info);
     let kind = mii(memory, info, 2);
     let state = mii(memory, info, 3);
     let id = mii(memory, info, 4);
     let submenu = mii(memory, info, 5);
-    let text = info_text(ctx, memory, info, mask, kind, wide);
+    let data = mii_wide(memory, info, 8);
+    let (text, bitmap) = info_text_and_bitmap(ctx, memory, info, mask, kind, wide);
     let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
     let Some((menu, index)) = locate(ctx, args[0], args[1], by) else { return 0 };
     let mut shared = ctx.shared.borrow_mut();
@@ -129,6 +198,12 @@ pub(super) fn set_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     }
     if let Some(text) = text {
         item.text = text;
+    }
+    if let Some(bitmap) = bitmap {
+        item.bitmap = bitmap;
+    }
+    if mask & MIIM_DATA != 0 {
+        item.data = data;
     }
     if mask & MIIM_STATE != 0 {
         item.flags = (item.flags & !STATE_FLAGS) | (state & STATE_FLAGS);
@@ -165,11 +240,13 @@ pub(super) fn get_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     let item = locate(ctx, args[0], args[1], by).and_then(|(menu, index)| ctx.shared.borrow().gui.menus.get(&menu).and_then(|m| m.items.get(index).cloned()));
     let Some(item) = item else { return 0 };
     let info = args[3];
-    let mask = mii(memory, info, 1);
+    let mask = usable_mask(memory, info);
     let kind = item.flags & TYPE_FLAGS;
     let state = item.flags & STATE_FLAGS;
+    // (MIIM_TYPE alone: a bitmap shown is MFT_BITMAP, round m.)
+    let typed_bitmap = mask & MIIM_TYPE != 0 && mask & MIIM_FTYPE == 0 && type_shows_bitmap(&item);
     if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 {
-        set_mii(memory, info, 2, kind);
+        set_mii(memory, info, 2, if typed_bitmap { kind | MF_BITMAP } else { kind });
     }
     if mask & MIIM_STATE != 0 {
         set_mii(memory, info, 3, state);
@@ -185,16 +262,32 @@ pub(super) fn get_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
         set_mii(memory, info, 7, 0);
     }
     if mask & MIIM_DATA != 0 {
-        set_mii(memory, info, 8, 0);
+        set_mii_wide(memory, info, 8, item.data);
     }
-    if mask & (MIIM_TYPE | MIIM_STRING) != 0 {
-        if kind & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 {
-            let (va, capacity) = (mii(memory, info, 9), mii(memory, info, 10));
-            let (count, _) = give_text(ctx, memory, &item.text, va, capacity, wide);
-            set_mii(memory, info, 10, count);
-        } else {
-            set_mii(memory, info, 10, 0);
-        }
+    // (MIIM_TYPE gives hbmpItem too, in a structure that has it: round m.)
+    let has_bitmap_field = mii(memory, info, 0) >= crate::win32::x64::MENUITEMINFO.size(memory.ptr_size() == 8);
+    if mask & MIIM_BITMAP != 0 || (mask & MIIM_TYPE != 0 && has_bitmap_field) {
+        set_mii_wide(memory, info, 11, item.bitmap);
+    }
+    // The text: MIIM_STRING's whatever the item's type; MIIM_TYPE's of a
+    // string item, or for a bitmap or owner-drawn one its bitmap in
+    // dwTypeData and the text's length in cch (round m).
+    let typed_other = mask & MIIM_TYPE != 0 && mask & MIIM_STRING == 0 && (typed_bitmap || kind & (MF_BITMAP | MF_OWNERDRAW) != 0);
+    if typed_other {
+        set_mii_wide(memory, info, 9, item.bitmap);
+        let length = text_length(ctx, memory, &item.text, wide);
+        set_mii(memory, info, 10, length);
+    } else if mask & MIIM_STRING != 0 || (mask & MIIM_TYPE != 0 && kind & MF_SEPARATOR == 0) {
+        let (va, capacity) = (mii(memory, info, 9), mii(memory, info, 10));
+        let (count, _) = give_text(ctx, memory, &item.text, va, capacity, wide);
+        set_mii(memory, info, 10, count);
+    } else if mask & MIIM_TYPE != 0 {
+        set_mii(memory, info, 10, 0);
     }
     1
+}
+
+/// An item's text's length in the caller's characters.
+fn text_length(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: &[u16], wide: bool) -> u32 {
+    give_text(ctx, memory, units, 0, 0, wide).0
 }

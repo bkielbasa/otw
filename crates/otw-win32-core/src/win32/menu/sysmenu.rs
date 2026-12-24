@@ -121,7 +121,7 @@ pub(super) fn sys_place(ctx: &ApiContext, hwnd: u32, sys: u32, hilite: bool) -> 
     };
     let flags = MF_POPUP | if hilite { MF_HILITE } else { 0 };
     if let Some(record) = ctx.shared.borrow_mut().gui.menus.get_mut(&menu) {
-        record.items = vec![MenuItem { flags, id: 0, text: Vec::new(), submenu: sys }];
+        record.items = vec![MenuItem { flags, id: 0, text: Vec::new(), submenu: sys, ..Default::default() }];
     }
     menu
 }
@@ -166,6 +166,7 @@ pub fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
                 id,
                 text: text.encode_utf16().collect(),
                 submenu: 0,
+                ..Default::default()
             });
         }
         if let Some(window) = shared.gui.window_mut(hwnd) {

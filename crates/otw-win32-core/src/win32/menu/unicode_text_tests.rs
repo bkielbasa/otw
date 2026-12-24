@@ -287,7 +287,7 @@ fn menu_labels_past_the_code_page_are_drawn_with_their_own_glyphs() {
     // The bar: a window with a menu bar of one label.
     let shot = |label: &str| {
         let mut shared = ctx.shared.borrow_mut();
-        shared.gui.menus.insert(0x6000, GuestMenu { items: vec![MenuItem { flags: 0, id: 1, text: units(label), submenu: 0 }], popup: false });
+        shared.gui.menus.insert(0x6000, GuestMenu { items: vec![MenuItem { flags: 0, id: 1, text: units(label), submenu: 0, ..Default::default() }], popup: false });
         shared.gui.windows.retain(|w| w.hwnd != 0x20);
         shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, menu: 0x6000, style: crate::win32::user::WS_CAPTION | crate::win32::user::WS_VISIBLE, visible: true, width: 300, height: 100, ..Default::default() });
         crate::win32::user::paint_nc(&mut shared, 0x20);

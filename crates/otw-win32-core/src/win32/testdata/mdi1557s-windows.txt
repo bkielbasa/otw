@@ -1,0 +1,3553 @@
+pointer 64 bits; SM_CXVSCROLL 17 SM_CYHSCROLL 17
+round both bars: client style 00300000
+ after made:
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA at 10,10 200x150
+  msg client WM_MDICREATE
+  msg ?Mdi1557Child WM_GETMINMAXINFO
+  msg childA WM_NCCREATE 10,10 200x150 style 54CF0000 ex 00000140
+  msg childA WM_NCCALCSIZE 0 (pointer)
+  msg childA WM_CREATE 10,10 200x150 style 54CF0000 ex 00000140
+  msg childA WM_SIZE 0 184,111
+  msg childA WM_MOVE 0 18,41
+  msg client WM_PARENTNOTIFY
+  msg childA WM_SHOWWINDOW 1 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 10,10 200x150 flags 1857
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg childA WM_CHILDACTIVATE 0 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childA WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg client WM_SETFOCUS client
+  msg client WM_KILLFOCUS childA
+  msg childA WM_SETFOCUS client
+  msg childA WM_MDIACTIVATE 0 childA
+ after the call:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA made:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 450,10
+  msg childA WM_WINDOWPOSCHANGING 450,10 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 450,10 200x150 flags 0815
+  msg childA WM_MOVE 0 458,41
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 450,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,320
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 450,10:
+  childA: 450,10 200x150 style 54CF0000
+  client 580x320 window 584x341 style 52100000
+  horz: ret 1 error 0 min 0 max 82 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 39 page 40 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 450,250
+  msg childA WM_WINDOWPOSCHANGING 450,250 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 450,250 200x150 flags 0815
+  msg childA WM_MOVE 0 458,281
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 450,250 200x150 style 54CF0000
+  client 580x320 window 584x341 style 52100000
+  horz: ret 1 error 0 min 0 max 82 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 39 page 40 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 450,250:
+  childA: 450,250 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 82 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 50 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA moved to 10,10
+  msg childA WM_WINDOWPOSCHANGING 10,10 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 10,10 200x150 flags 0815
+  msg childA WM_MOVE 0 18,41
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 10,10 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 82 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 50 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 10,10:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to -100,-50
+  msg childA WM_WINDOWPOSCHANGING -100,-50 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED -100,-50 200x150 flags 0815
+  msg childA WM_MOVE 0 -92,-19
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: -100,-50 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to -100,-50:
+  childA: -100,-50 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min -13 max 70 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min -7 max 39 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA moved to 500,300
+  msg childA WM_WINDOWPOSCHANGING 500,300 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 500,300 200x150 flags 0815
+  msg childA WM_MOVE 0 508,331
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min -13 max 70 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min -7 max 39 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 500,300:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_LINEDOWN
+  msg client WM_HSCROLL 1 0
+  msg childA WM_MOVE 0 484,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 3 track 3; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_LINEDOWN:
+  childA: 476,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 3 track 3; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_LINEDOWN again
+  msg client WM_HSCROLL 1 0
+  msg childA WM_MOVE 0 460,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 452,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 6 track 6; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_LINEDOWN again:
+  childA: 452,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 6 track 6; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_LINEUP
+  msg client WM_HSCROLL 0 0
+  msg childA WM_MOVE 0 484,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 3 track 3; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_LINEUP:
+  childA: 476,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 3 track 3; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_PAGEDOWN
+  msg client WM_HSCROLL 3 0
+  msg childA WM_MOVE 0 364,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_PAGEDOWN:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_PAGEUP
+  msg client WM_HSCROLL 2 0
+  msg childA WM_MOVE 0 508,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_PAGEUP:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_THUMBTRACK 30
+  msg client WM_HSCROLL 1e0005 0
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_THUMBTRACK 30:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_THUMBPOSITION 40
+  msg client WM_HSCROLL 280004 0
+  msg childA WM_MOVE 0 364,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_THUMBPOSITION 40:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_BOTTOM
+  msg client WM_HSCROLL 7 0
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_BOTTOM:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_TOP
+  msg client WM_HSCROLL 6 0
+  msg childA WM_MOVE 0 508,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_TOP:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_ENDSCROLL
+  msg client WM_HSCROLL 8 0
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_ENDSCROLL:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_VSCROLL SB_LINEDOWN
+  msg client WM_VSCROLL 1 0
+  msg childA WM_MOVE 0 508,307
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,276 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 3 track 3; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_VSCROLL SB_LINEDOWN:
+  childA: 500,276 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 3 track 3; bar info 1 state 00000000
+step WM_VSCROLL SB_PAGEDOWN
+  msg client WM_VSCROLL 3 0
+  msg childA WM_MOVE 0 508,187
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_VSCROLL SB_PAGEDOWN:
+  childA: 500,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+step WM_VSCROLL SB_THUMBPOSITION 5
+  msg client WM_VSCROLL 50004 0
+  msg childA WM_MOVE 0 508,291
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,260 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 5 track 5; bar info 1 state 00000000
+ after WM_VSCROLL SB_THUMBPOSITION 5:
+  childA: 500,260 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 5 track 5; bar info 1 state 00000000
+step WM_VSCROLL SB_BOTTOM
+  msg client WM_VSCROLL 7 0
+  msg childA WM_MOVE 0 508,187
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_VSCROLL SB_BOTTOM:
+  childA: 500,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+step WM_VSCROLL SB_TOP
+  msg client WM_VSCROLL 6 0
+  msg childA WM_MOVE 0 508,331
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_VSCROLL SB_TOP:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB made, CW_USEDEFAULT
+  msg client WM_MDICREATE
+  msg ?Mdi1557Child WM_GETMINMAXINFO
+  msg childB WM_NCCREATE 26,26 459x216 style 54CF0000 ex 00000140
+  msg childB WM_NCCALCSIZE 0 (pointer)
+  msg childB WM_CREATE 26,26 459x216 style 54CF0000 ex 00000140
+  msg childB WM_SIZE 0 443,177
+  msg childB WM_MOVE 0 34,57
+  msg client WM_PARENTNOTIFY
+  msg childB WM_SHOWWINDOW 1 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 1857
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg childB WM_CHILDACTIVATE 0 0
+  msg childA WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_MDIACTIVATE childA childB
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_KILLFOCUS client
+  msg client WM_SETFOCUS childA
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_MDIACTIVATE childA childB
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB made:
+  childA: 500,300 200x150 style 54CF0000
+  childB: 26,26 459x216 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB maximized
+  msg client WM_MDIMAXIMIZE childB
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_WINDOWPOSCHANGING -8,-31 579x359 flags 8020
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg childB WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED -8,-31 579x359 flags 8024
+  msg childB WM_MOVE 0 0,0
+  msg childB WM_SIZE 2 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED -8,-31 579x359 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  childB: -8,-31 579x359 style 55C70000 zoomed
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg childB WM_WINDOWPOSCHANGING -8,-31 596x376 flags 0014
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED -8,-31 596x376 flags 1016
+  msg childB WM_SIZE 2 580,337
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB maximized:
+  childA: 500,300 200x150 style 54CF0000
+  childB: -8,-31 596x376 style 55C70000 zoomed
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childB restored
+  msg client WM_MDIRESTORE childB
+  msg childB WM_WINDOWPOSCHANGING 26,26 459x216 flags 8020
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg childB WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 8024
+  msg childB WM_MOVE 0 34,57
+  msg childB WM_SIZE 0 443,177
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB restored:
+  childA: 500,300 200x150 style 54CF0000
+  childB: 26,26 459x216 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_MDITILE
+  msg client WM_MDITILE 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGING 0,0 290x337 flags 0114
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg childA WM_WINDOWPOSCHANGING 290,0 290x337 flags 0114
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 0,0 290x337 flags 0114
+  msg childB WM_MOVE 0 8,31
+  msg childB WM_SIZE 0 274,298
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 290,0 290x337 flags 0114
+  msg childA WM_MOVE 0 298,31
+  msg childA WM_SIZE 0 274,298
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 290,0 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+ after WM_MDITILE:
+  childA: 290,0 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 500,300
+  msg childA WM_WINDOWPOSCHANGING 500,300 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 500,300 290x337 flags 0815
+  msg childA WM_MOVE 0 508,331
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 500,300:
+  childA: 500,300 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 99 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 80 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_MDICASCADE
+  msg client WM_MDICASCADE 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 0114
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg childB WM_WINDOWPOSCHANGING 26,26 476x233 flags 0114
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 0114
+  msg childA WM_MOVE 0 8,31
+  msg childA WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 0114
+  msg childB WM_MOVE 0 34,57
+  msg childB WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 26,26 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 99 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 80 page 40 pos 0 track 0; bar info 1 state 00008000
+ after WM_MDICASCADE:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 26,26 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 99 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 80 page 40 pos 0 track 0; bar info 1 state 00008000
+step childB moved to 450,200
+  msg childB WM_WINDOWPOSCHANGING 450,200 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 450,200 476x233 flags 0815
+  msg childB WM_MOVE 0 458,231
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 99 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 80 page 40 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB moved to 450,200:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA minimized
+  msg childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 8174
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 0,309 160x28 flags 8134
+  msg childA WM_MOVE 0 0,309
+  msg childA WM_SIZE 1 0,0
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA minimized:
+  childA: 0,309 160x28 style 74CF0000 iconic
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_MDIICONARRANGE
+  msg client WM_MDIICONARRANGE
+  msg childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg childA WM_GETMINMAXINFO
+  msg client WM_MDICALCCHILDSCROLL 1 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after WM_MDIICONARRANGE:
+  childA: 0,309 160x28 style 74CF0000 iconic
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA restored
+  msg childA WM_QUERYOPEN
+  msg childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 8120
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg childA WM_CHILDACTIVATE 0 0
+  msg childB WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_MDIACTIVATE childB childA
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childA WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_KILLFOCUS childA
+  msg childA WM_SETFOCUS client
+  msg childA WM_MDIACTIVATE childB childA
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 8120
+  msg childA WM_MOVE 0 8,31
+  msg childA WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA restored:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA moved to 20,20
+  msg childA WM_WINDOWPOSCHANGING 20,20 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 20,20 476x233 flags 0815
+  msg childA WM_MOVE 0 28,51
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 20,20:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB moved to 30,30
+  msg childB WM_WINDOWPOSCHANGING 30,30 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 30,30 476x233 flags 0815
+  msg childB WM_MOVE 0 38,61
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB moved to 30,30:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step the frame sized to 300x250
+  msg frame WM_WINDOWPOSCHANGING 0,0 300x250 flags 0016
+  msg frame WM_GETMINMAXINFO
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 300x250 flags 1016
+  msg frame WM_SIZE 0 284,191
+  msg client WM_WINDOWPOSCHANGING 0,0 284x191 flags 0014
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 284x191 flags 1016
+  msg client WM_SIZE 0 280,187
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 280x187 window 284x191 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 284x191 flags 1037
+  msg client WM_SIZE 0 263,170
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after the frame sized to 300x250:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 263x170 window 284x191 style 52300000
+  horz: ret 1 error 0 min 0 max 64 page 33 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 33 page 22 pos 0 track 0; bar info 1 state 00000000
+step the frame sized to 600x400
+  msg frame WM_WINDOWPOSCHANGING 0,0 600x400 flags 0016
+  msg frame WM_GETMINMAXINFO
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1016
+  msg frame WM_SIZE 0 584,341
+  msg client WM_WINDOWPOSCHANGING 0,0 584x341 flags 0014
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1016
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after the frame sized to 600x400:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  CalcChildScroll missing ScrollChildren exported
+step ScrollChildren WM_HSCROLL SB_LINEDOWN
+  msg childA WM_MOVE 0 484,331
+  msg childB WM_MOVE 0 14,61
+ after ScrollChildren WM_HSCROLL SB_LINEDOWN:
+  childA: 476,300 476x233 style 54CF0000
+  childB: 6,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after ScrollChildren WM_HSCROLL SB_LINEDOWN, later:
+  childA: 476,300 476x233 style 54CF0000
+  childB: 6,30 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 119 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 67 page 40 pos 0 track 0; bar info 1 state 00000000
+step ScrollChildren WM_VSCROLL SB_PAGEDOWN
+  msg childA WM_MOVE 0 484,107
+  msg childB WM_MOVE 0 14,-163
+ after ScrollChildren WM_VSCROLL SB_PAGEDOWN:
+  childA: 476,76 476x233 style 54CF0000
+  childB: 6,-194 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 119 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 67 page 40 pos 28 track 28; bar info 1 state 00000000
+step childA destroyed
+  msg client WM_MDIDESTROY childA
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_CHILDACTIVATE 0 0
+  msg childA WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_MDIACTIVATE childA childB
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_KILLFOCUS client
+  msg client WM_SETFOCUS childA
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_MDIACTIVATE childA childB
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 6,-194 476x233 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg client WM_PARENTNOTIFY
+  msg childA WM_SHOWWINDOW 0 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097
+  msg childA WM_WINDOWPOSCHANGED 476,76 476x233 flags 1897
+  msg childA WM_DESTROY
+  msg childA WM_NCDESTROY
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,337
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA destroyed:
+  childB: 6,-194 476x233 style 54CF0000
+  client 563x337 window 584x341 style 52200000
+  horz: ret 1 error 0 min 0 max 70 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min -25 max 39 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB destroyed
+  msg client WM_MDIDESTROY childB
+  msg childB WM_SHOWWINDOW 0 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097
+  msg childB WM_WINDOWPOSCHANGED 6,-194 476x233 flags 1897
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_MDIACTIVATE childB 0
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_MDIREFRESHMENU
+  msg client WM_PARENTNOTIFY
+  msg childB WM_DESTROY
+  msg childB WM_NCDESTROY
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB destroyed:
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+round no bars: client style 00000000
+ after made:
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA at 10,10 200x150
+  msg client WM_MDICREATE
+  msg ?Mdi1557Child WM_GETMINMAXINFO
+  msg childA WM_NCCREATE 10,10 200x150 style 54CF0000 ex 00000140
+  msg childA WM_NCCALCSIZE 0 (pointer)
+  msg childA WM_CREATE 10,10 200x150 style 54CF0000 ex 00000140
+  msg childA WM_SIZE 0 184,111
+  msg childA WM_MOVE 0 18,41
+  msg client WM_PARENTNOTIFY
+  msg childA WM_SHOWWINDOW 1 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 10,10 200x150 flags 1857
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg childA WM_CHILDACTIVATE 0 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childA WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg client WM_SETFOCUS client
+  msg client WM_KILLFOCUS childA
+  msg childA WM_SETFOCUS client
+  msg childA WM_MDIACTIVATE 0 childA
+ after the call:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after childA made:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 450,10
+  msg childA WM_WINDOWPOSCHANGING 450,10 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 450,10 200x150 flags 0815
+  msg childA WM_MOVE 0 458,41
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 450,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after childA moved to 450,10:
+  childA: 450,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 450,250
+  msg childA WM_WINDOWPOSCHANGING 450,250 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 450,250 200x150 flags 0815
+  msg childA WM_MOVE 0 458,281
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 450,250 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after childA moved to 450,250:
+  childA: 450,250 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 10,10
+  msg childA WM_WINDOWPOSCHANGING 10,10 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 10,10 200x150 flags 0815
+  msg childA WM_MOVE 0 18,41
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after childA moved to 10,10:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to -100,-50
+  msg childA WM_WINDOWPOSCHANGING -100,-50 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED -100,-50 200x150 flags 0815
+  msg childA WM_MOVE 0 -92,-19
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: -100,-50 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after childA moved to -100,-50:
+  childA: -100,-50 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 500,300
+  msg childA WM_WINDOWPOSCHANGING 500,300 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 500,300 200x150 flags 0815
+  msg childA WM_MOVE 0 508,331
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after childA moved to 500,300:
+  childA: 500,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_LINEDOWN
+  msg client WM_HSCROLL 1 0
+  msg childA WM_MOVE 0 484,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_LINEDOWN:
+  childA: 476,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_LINEDOWN again
+  msg client WM_HSCROLL 1 0
+  msg childA WM_MOVE 0 460,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 452,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_LINEDOWN again:
+  childA: 452,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_LINEUP
+  msg client WM_HSCROLL 0 0
+  msg childA WM_MOVE 0 484,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_LINEUP:
+  childA: 476,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_PAGEDOWN
+  msg client WM_HSCROLL 3 0
+  msg childA WM_MOVE 0 492,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 484,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_PAGEDOWN:
+  childA: 484,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_PAGEUP
+  msg client WM_HSCROLL 2 0
+  msg childA WM_MOVE 0 484,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_PAGEUP:
+  childA: 476,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_THUMBTRACK 30
+  msg client WM_HSCROLL 1e0005 0
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_THUMBTRACK 30:
+  childA: 476,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_THUMBPOSITION 40
+  msg client WM_HSCROLL 280004 0
+  msg childA WM_MOVE 0 164,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 156,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_THUMBPOSITION 40:
+  childA: 156,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_BOTTOM
+  msg client WM_HSCROLL 7 0
+  msg childA WM_MOVE 0 -1436,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: -1444,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_BOTTOM:
+  childA: -1444,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_TOP
+  msg client WM_HSCROLL 6 0
+  msg childA WM_MOVE 0 16356,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_TOP:
+  childA: 360726492,300 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_ENDSCROLL
+  msg client WM_HSCROLL 8 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_ENDSCROLL:
+  childA: 360726492,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_VSCROLL SB_LINEDOWN
+  msg client WM_VSCROLL 1 0
+  msg childA WM_MOVE 0 16356,307
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,276 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 3 track 3; bar info 1 state 00000000
+ after WM_VSCROLL SB_LINEDOWN:
+  childA: 360726492,276 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 3 track 3; bar info 1 state 00000000
+step WM_VSCROLL SB_PAGEDOWN
+  msg client WM_VSCROLL 3 0
+  msg childA WM_MOVE 0 16356,187
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+ after WM_VSCROLL SB_PAGEDOWN:
+  childA: 360726492,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+step WM_VSCROLL SB_THUMBPOSITION 5
+  msg client WM_VSCROLL 50004 0
+  msg childA WM_MOVE 0 16356,291
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,260 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 5 track 5; bar info 1 state 00000000
+ after WM_VSCROLL SB_THUMBPOSITION 5:
+  childA: 360726492,260 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 5 track 5; bar info 1 state 00000000
+step WM_VSCROLL SB_BOTTOM
+  msg client WM_VSCROLL 7 0
+  msg childA WM_MOVE 0 16356,187
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+ after WM_VSCROLL SB_BOTTOM:
+  childA: 360726492,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+step WM_VSCROLL SB_TOP
+  msg client WM_VSCROLL 6 0
+  msg childA WM_MOVE 0 16356,331
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_VSCROLL SB_TOP:
+  childA: 360726492,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB made, CW_USEDEFAULT
+  msg client WM_MDICREATE
+  msg ?Mdi1557Child WM_GETMINMAXINFO
+  msg childB WM_NCCREATE 26,26 459x216 style 54CF0000 ex 00000140
+  msg childB WM_NCCALCSIZE 0 (pointer)
+  msg childB WM_CREATE 26,26 459x216 style 54CF0000 ex 00000140
+  msg childB WM_SIZE 0 443,177
+  msg childB WM_MOVE 0 34,57
+  msg client WM_PARENTNOTIFY
+  msg childB WM_SHOWWINDOW 1 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 1857
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg childB WM_CHILDACTIVATE 0 0
+  msg childA WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_MDIACTIVATE childA childB
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_KILLFOCUS client
+  msg client WM_SETFOCUS childA
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_MDIACTIVATE childA childB
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after childB made:
+  childA: 360726492,300 200x150 style 54CF0000
+  childB: 26,26 459x216 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB maximized
+  msg client WM_MDIMAXIMIZE childB
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_WINDOWPOSCHANGING -8,-31 579x359 flags 8020
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg childB WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED -8,-31 579x359 flags 8024
+  msg childB WM_MOVE 0 0,0
+  msg childB WM_SIZE 2 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED -8,-31 579x359 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 360726492,300 200x150 style 54CF0000
+  childB: -8,-31 579x359 style 55C70000 zoomed
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after childB maximized:
+  childA: 360726492,300 200x150 style 54CF0000
+  childB: -8,-31 579x359 style 55C70000 zoomed
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB restored
+  msg client WM_MDIRESTORE childB
+  msg childB WM_WINDOWPOSCHANGING 26,26 459x216 flags 8020
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg childB WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 8024
+  msg childB WM_MOVE 0 34,57
+  msg childB WM_SIZE 0 443,177
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after childB restored:
+  childA: 360726492,300 200x150 style 54CF0000
+  childB: 26,26 459x216 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_MDITILE
+  msg client WM_MDITILE 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGING 0,0 290x337 flags 0114
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg childA WM_WINDOWPOSCHANGING 290,0 290x337 flags 0114
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 0,0 290x337 flags 0114
+  msg childB WM_MOVE 0 8,31
+  msg childB WM_SIZE 0 274,298
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 290,0 290x337 flags 0114
+  msg childA WM_MOVE 0 298,31
+  msg childA WM_SIZE 0 274,298
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 290,0 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+ after WM_MDITILE:
+  childA: 290,0 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 500,300
+  msg childA WM_WINDOWPOSCHANGING 500,300 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 500,300 290x337 flags 0815
+  msg childA WM_MOVE 0 508,331
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+ after childA moved to 500,300:
+  childA: 500,300 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step WM_MDICASCADE
+  msg client WM_MDICASCADE 0 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 0114
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg childB WM_WINDOWPOSCHANGING 26,26 476x233 flags 0114
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 0114
+  msg childA WM_MOVE 0 8,31
+  msg childA WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 0114
+  msg childB WM_MOVE 0 34,57
+  msg childB WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 26,26 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+ after WM_MDICASCADE:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 26,26 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step childB moved to 450,200
+  msg childB WM_WINDOWPOSCHANGING 450,200 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 450,200 476x233 flags 0815
+  msg childB WM_MOVE 0 458,231
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+ after childB moved to 450,200:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step childA minimized
+  msg childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 8174
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 0,309 160x28 flags 8134
+  msg childA WM_MOVE 0 0,309
+  msg childA WM_SIZE 1 0,0
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after childA minimized:
+  childA: 0,309 160x28 style 74CF0000 iconic
+  childB: 450,200 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step WM_MDIICONARRANGE
+  msg client WM_MDIICONARRANGE
+  msg childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg childA WM_GETMINMAXINFO
+ after WM_MDIICONARRANGE:
+  childA: 0,309 160x28 style 74CF0000 iconic
+  childB: 450,200 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step childA restored
+  msg childA WM_QUERYOPEN
+  msg childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 8120
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg childA WM_CHILDACTIVATE 0 0
+  msg childB WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_MDIACTIVATE childB childA
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childA WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_KILLFOCUS childA
+  msg childA WM_SETFOCUS client
+  msg childA WM_MDIACTIVATE childB childA
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 8120
+  msg childA WM_MOVE 0 8,31
+  msg childA WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after childA restored:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 20,20
+  msg childA WM_WINDOWPOSCHANGING 20,20 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 20,20 476x233 flags 0815
+  msg childA WM_MOVE 0 28,51
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+ after childA moved to 20,20:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step childB moved to 30,30
+  msg childB WM_WINDOWPOSCHANGING 30,30 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 30,30 476x233 flags 0815
+  msg childB WM_MOVE 0 38,61
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+ after childB moved to 30,30:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step the frame sized to 300x250
+  msg frame WM_WINDOWPOSCHANGING 0,0 300x250 flags 0016
+  msg frame WM_GETMINMAXINFO
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 300x250 flags 1016
+  msg frame WM_SIZE 0 284,191
+  msg client WM_WINDOWPOSCHANGING 0,0 284x191 flags 0014
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 284x191 flags 1016
+  msg client WM_SIZE 0 280,187
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 280x187 window 284x191 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+ after the frame sized to 300x250:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 280x187 window 284x191 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step the frame sized to 600x400
+  msg frame WM_WINDOWPOSCHANGING 0,0 600x400 flags 0016
+  msg frame WM_GETMINMAXINFO
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1016
+  msg frame WM_SIZE 0 584,341
+  msg client WM_WINDOWPOSCHANGING 0,0 584x341 flags 0014
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1016
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the frame sized to 600x400:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+  CalcChildScroll missing ScrollChildren exported
+step ScrollChildren WM_HSCROLL SB_LINEDOWN
+  msg childA WM_MOVE 0 484,331
+  msg childB WM_MOVE 0 14,61
+ after ScrollChildren WM_HSCROLL SB_LINEDOWN:
+  childA: 476,300 476x233 style 54CF0000
+  childB: 6,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 3 track 3; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after ScrollChildren WM_HSCROLL SB_LINEDOWN, later:
+  childA: 476,300 476x233 style 54CF0000
+  childB: 6,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 3 track 3; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00008000
+step ScrollChildren WM_VSCROLL SB_PAGEDOWN
+  msg childA WM_MOVE 0 484,187
+  msg childB WM_MOVE 0 14,-83
+ after ScrollChildren WM_VSCROLL SB_PAGEDOWN:
+  childA: 476,156 476x233 style 54CF0000
+  childB: 6,-114 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 3 track 3; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00008000
+step childA destroyed
+  msg client WM_MDIDESTROY childA
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_CHILDACTIVATE 0 0
+  msg childA WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_MDIACTIVATE childA childB
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_KILLFOCUS client
+  msg client WM_SETFOCUS childA
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_MDIACTIVATE childA childB
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 6,-114 476x233 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg client WM_PARENTNOTIFY
+  msg childA WM_SHOWWINDOW 0 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097
+  msg childA WM_WINDOWPOSCHANGED 476,156 476x233 flags 1897
+  msg childA WM_DESTROY
+  msg childA WM_NCDESTROY
+ after childA destroyed:
+  childB: 6,-114 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 3 track 3; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00008000
+step childB destroyed
+  msg client WM_MDIDESTROY childB
+  msg childB WM_SHOWWINDOW 0 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097
+  msg childB WM_WINDOWPOSCHANGED 6,-114 476x233 flags 1897
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_MDIACTIVATE childB 0
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_MDIREFRESHMENU
+  msg client WM_PARENTNOTIFY
+  msg childB WM_DESTROY
+  msg childB WM_NCDESTROY
+ after childB destroyed:
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 45090837 page 73 pos 3 track 3; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00008000
+round vertical only: client style 00200000
+ after made:
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA at 10,10 200x150
+  msg client WM_MDICREATE
+  msg ?Mdi1557Child WM_GETMINMAXINFO
+  msg childA WM_NCCREATE 10,10 200x150 style 54CF0000 ex 00000140
+  msg childA WM_NCCALCSIZE 0 (pointer)
+  msg childA WM_CREATE 10,10 200x150 style 54CF0000 ex 00000140
+  msg childA WM_SIZE 0 184,111
+  msg childA WM_MOVE 0 18,41
+  msg client WM_PARENTNOTIFY
+  msg childA WM_SHOWWINDOW 1 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 10,10 200x150 flags 1857
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg childA WM_CHILDACTIVATE 0 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childA WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg client WM_SETFOCUS client
+  msg client WM_KILLFOCUS childA
+  msg childA WM_SETFOCUS client
+  msg childA WM_MDIACTIVATE 0 childA
+ after the call:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA made:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 450,10
+  msg childA WM_WINDOWPOSCHANGING 450,10 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 450,10 200x150 flags 0815
+  msg childA WM_MOVE 0 458,41
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 450,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_STYLECHANGING -16 52100000 52000000
+  msg client WM_STYLECHANGED -16 52100000 52000000
+  msg client WM_STYLECHANGING -16 52000000 52100000
+  msg client WM_STYLECHANGED -16 52000000 52100000
+  msg client WM_STYLECHANGING -16 52100000 52100000
+  msg client WM_STYLECHANGED -16 52100000 52100000
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 450,10:
+  childA: 450,10 200x150 style 54CF0000
+  client 580x320 window 584x341 style 52100000
+  horz: ret 1 error 0 min 0 max 82 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 42 page 43 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 450,250
+  msg childA WM_WINDOWPOSCHANGING 450,250 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 450,250 200x150 flags 0815
+  msg childA WM_MOVE 0 458,281
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 450,250 200x150 style 54CF0000
+  client 580x320 window 584x341 style 52100000
+  horz: ret 1 error 0 min 0 max 82 page 73 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 42 page 43 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 450,250:
+  childA: 450,250 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 82 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 50 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA moved to 10,10
+  msg childA WM_WINDOWPOSCHANGING 10,10 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 10,10 200x150 flags 0815
+  msg childA WM_MOVE 0 18,41
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 10,10 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 82 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 50 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 10,10:
+  childA: 10,10 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to -100,-50
+  msg childA WM_WINDOWPOSCHANGING -100,-50 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED -100,-50 200x150 flags 0815
+  msg childA WM_MOVE 0 -92,-19
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: -100,-50 200x150 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_STYLECHANGING -16 52300000 52200000
+  msg client WM_STYLECHANGED -16 52300000 52200000
+  msg client WM_STYLECHANGING -16 52200000 52300000
+  msg client WM_STYLECHANGED -16 52200000 52300000
+  msg client WM_STYLECHANGING -16 52300000 52300000
+  msg client WM_STYLECHANGED -16 52300000 52300000
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to -100,-50:
+  childA: -100,-50 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min -13 max 70 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min -7 max 42 page 43 pos 0 track 0; bar info 1 state 00000000
+step childA moved to 500,300
+  msg childA WM_WINDOWPOSCHANGING 500,300 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 500,300 200x150 flags 0815
+  msg childA WM_MOVE 0 508,331
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min -13 max 70 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min -7 max 42 page 43 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 500,300:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_LINEDOWN
+  msg client WM_HSCROLL 1 0
+  msg childA WM_MOVE 0 484,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 3 track 3; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_LINEDOWN:
+  childA: 476,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 3 track 3; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_LINEDOWN again
+  msg client WM_HSCROLL 1 0
+  msg childA WM_MOVE 0 460,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 452,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 6 track 6; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_LINEDOWN again:
+  childA: 452,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 6 track 6; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_LINEUP
+  msg client WM_HSCROLL 0 0
+  msg childA WM_MOVE 0 484,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 3 track 3; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_LINEUP:
+  childA: 476,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 3 track 3; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_PAGEDOWN
+  msg client WM_HSCROLL 3 0
+  msg childA WM_MOVE 0 364,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_PAGEDOWN:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_PAGEUP
+  msg client WM_HSCROLL 2 0
+  msg childA WM_MOVE 0 508,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_PAGEUP:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_THUMBTRACK 30
+  msg client WM_HSCROLL 1e0005 0
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_THUMBTRACK 30:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_THUMBPOSITION 40
+  msg client WM_HSCROLL 280004 0
+  msg childA WM_MOVE 0 364,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_HSCROLL SB_THUMBPOSITION 40:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_BOTTOM
+  msg client WM_HSCROLL 7 0
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_BOTTOM:
+  childA: 356,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 18 track 18; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_TOP
+  msg client WM_HSCROLL 6 0
+  msg childA WM_MOVE 0 508,331
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_TOP:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_HSCROLL SB_ENDSCROLL
+  msg client WM_HSCROLL 8 0
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_HSCROLL SB_ENDSCROLL:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_VSCROLL SB_LINEDOWN
+  msg client WM_VSCROLL 1 0
+  msg childA WM_MOVE 0 508,307
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,276 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 3 track 3; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_VSCROLL SB_LINEDOWN:
+  childA: 500,276 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 3 track 3; bar info 1 state 00000000
+step WM_VSCROLL SB_PAGEDOWN
+  msg client WM_VSCROLL 3 0
+  msg childA WM_MOVE 0 508,187
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_VSCROLL SB_PAGEDOWN:
+  childA: 500,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+step WM_VSCROLL SB_THUMBPOSITION 5
+  msg client WM_VSCROLL 50004 0
+  msg childA WM_MOVE 0 508,291
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,260 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 5 track 5; bar info 1 state 00000000
+ after WM_VSCROLL SB_THUMBPOSITION 5:
+  childA: 500,260 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 5 track 5; bar info 1 state 00000000
+step WM_VSCROLL SB_BOTTOM
+  msg client WM_VSCROLL 7 0
+  msg childA WM_MOVE 0 508,187
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+  msg client WM_MDIGETACTIVE
+ after WM_VSCROLL SB_BOTTOM:
+  childA: 500,156 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+step WM_VSCROLL SB_TOP
+  msg client WM_VSCROLL 6 0
+  msg childA WM_MOVE 0 508,331
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+ after WM_VSCROLL SB_TOP:
+  childA: 500,300 200x150 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB made, CW_USEDEFAULT
+  msg client WM_MDICREATE
+  msg ?Mdi1557Child WM_GETMINMAXINFO
+  msg childB WM_NCCREATE 26,26 459x216 style 54CF0000 ex 00000140
+  msg childB WM_NCCALCSIZE 0 (pointer)
+  msg childB WM_CREATE 26,26 459x216 style 54CF0000 ex 00000140
+  msg childB WM_SIZE 0 443,177
+  msg childB WM_MOVE 0 34,57
+  msg client WM_PARENTNOTIFY
+  msg childB WM_SHOWWINDOW 1 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 1857
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg childB WM_CHILDACTIVATE 0 0
+  msg childA WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_MDIACTIVATE childA childB
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_KILLFOCUS client
+  msg client WM_SETFOCUS childA
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_MDIACTIVATE childA childB
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB made:
+  childA: 500,300 200x150 style 54CF0000
+  childB: 26,26 459x216 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB maximized
+  msg client WM_MDIMAXIMIZE childB
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_WINDOWPOSCHANGING -8,-31 579x359 flags 8020
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg childB WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED -8,-31 579x359 flags 8024
+  msg childB WM_MOVE 0 0,0
+  msg childB WM_SIZE 2 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED -8,-31 579x359 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 200x150 style 54CF0000
+  childB: -8,-31 579x359 style 55C70000 zoomed
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg childB WM_WINDOWPOSCHANGING -8,-31 596x376 flags 0014
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED -8,-31 596x376 flags 1016
+  msg childB WM_SIZE 2 580,337
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB maximized:
+  childA: 500,300 200x150 style 54CF0000
+  childB: -8,-31 596x376 style 55C70000 zoomed
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childB restored
+  msg client WM_MDIRESTORE childB
+  msg childB WM_WINDOWPOSCHANGING 26,26 459x216 flags 8020
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg childB WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 8024
+  msg childB WM_MOVE 0 34,57
+  msg childB WM_SIZE 0 443,177
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 459x216 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_STYLECHANGING -16 52300000 52200000
+  msg client WM_STYLECHANGED -16 52300000 52200000
+  msg client WM_STYLECHANGING -16 52200000 52300000
+  msg client WM_STYLECHANGED -16 52200000 52300000
+  msg client WM_STYLECHANGING -16 52300000 52300000
+  msg client WM_STYLECHANGED -16 52300000 52300000
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB restored:
+  childA: 500,300 200x150 style 54CF0000
+  childB: 26,26 459x216 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 43 pos 0 track 0; bar info 1 state 00000000
+step WM_MDITILE
+  msg client WM_MDITILE 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGING 0,0 290x337 flags 0114
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg childA WM_WINDOWPOSCHANGING 290,0 290x337 flags 0114
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 0,0 290x337 flags 0114
+  msg childB WM_MOVE 0 8,31
+  msg childB WM_SIZE 0 274,298
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 290,0 290x337 flags 0114
+  msg childA WM_MOVE 0 298,31
+  msg childA WM_SIZE 0 274,298
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 290,0 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 43 pos 0 track 0; bar info 1 state 00008000
+ after WM_MDITILE:
+  childA: 290,0 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 43 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 500,300
+  msg childA WM_WINDOWPOSCHANGING 500,300 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 500,300 290x337 flags 0815
+  msg childA WM_MOVE 0 508,331
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 88 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 57 page 43 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 500,300:
+  childA: 500,300 290x337 style 54CF0000
+  childB: 0,0 290x337 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 99 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 80 page 43 pos 0 track 0; bar info 1 state 00000000
+step WM_MDICASCADE
+  msg client WM_MDICASCADE 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 0114
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg childB WM_WINDOWPOSCHANGING 26,26 476x233 flags 0114
+  msg childB WM_GETMINMAXINFO
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 0114
+  msg childA WM_MOVE 0 8,31
+  msg childA WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 0114
+  msg childB WM_MOVE 0 34,57
+  msg childB WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg childB WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 26,26 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 99 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 80 page 43 pos 0 track 0; bar info 1 state 00008000
+ after WM_MDICASCADE:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 26,26 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 99 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 80 page 43 pos 0 track 0; bar info 1 state 00008000
+step childB moved to 450,200
+  msg childB WM_WINDOWPOSCHANGING 450,200 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 450,200 476x233 flags 0815
+  msg childB WM_MOVE 0 458,231
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 1 error 0 min 0 max 99 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min 0 max 80 page 43 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB moved to 450,200:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 43 pos 0 track 0; bar info 1 state 00000000
+step childA minimized
+  msg childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 8174
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 0,309 160x28 flags 8134
+  msg childA WM_MOVE 0 0,309
+  msg childA WM_SIZE 1 0,0
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_CHILDACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA minimized:
+  childA: 0,309 160x28 style 74CF0000 iconic
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_MDIICONARRANGE
+  msg client WM_MDIICONARRANGE
+  msg childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg childA WM_GETMINMAXINFO
+  msg client WM_MDICALCCHILDSCROLL 1 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after WM_MDIICONARRANGE:
+  childA: 0,309 160x28 style 74CF0000 iconic
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA restored
+  msg childA WM_QUERYOPEN
+  msg childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 8120
+  msg childA WM_GETMINMAXINFO
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg childA WM_CHILDACTIVATE 0 0
+  msg childB WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_MDIACTIVATE childB childA
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childA WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_KILLFOCUS childA
+  msg childA WM_SETFOCUS client
+  msg childA WM_MDIACTIVATE childB childA
+  msg client WM_MDIGETACTIVE
+  msg childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 8120
+  msg childA WM_MOVE 0 8,31
+  msg childA WM_SIZE 0 460,194
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA restored:
+  childA: 0,0 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA moved to 20,20
+  msg childA WM_WINDOWPOSCHANGING 20,20 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 20,20 476x233 flags 0815
+  msg childA WM_MOVE 0 28,51
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 20,20:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 450,200 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB moved to 30,30
+  msg childB WM_WINDOWPOSCHANGING 30,30 0x0 flags 0015
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 30,30 476x233 flags 0815
+  msg childB WM_MOVE 0 38,61
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB moved to 30,30:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step the frame sized to 300x250
+  msg frame WM_WINDOWPOSCHANGING 0,0 300x250 flags 0016
+  msg frame WM_GETMINMAXINFO
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 300x250 flags 1016
+  msg frame WM_SIZE 0 284,191
+  msg client WM_WINDOWPOSCHANGING 0,0 284x191 flags 0014
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 284x191 flags 1016
+  msg client WM_SIZE 0 280,187
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 280x187 window 284x191 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_STYLECHANGING -16 52300000 52200000
+  msg client WM_STYLECHANGED -16 52300000 52200000
+  msg client WM_STYLECHANGING -16 52200000 52300000
+  msg client WM_STYLECHANGED -16 52200000 52300000
+  msg client WM_STYLECHANGING -16 52300000 52300000
+  msg client WM_STYLECHANGED -16 52300000 52300000
+  msg client WM_WINDOWPOSCHANGED 0,0 284x191 flags 1037
+  msg client WM_SIZE 0 263,170
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 284x191 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after the frame sized to 300x250:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 263x170 window 284x191 style 52300000
+  horz: ret 1 error 0 min 0 max 64 page 33 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 33 page 24 pos 0 track 0; bar info 1 state 00000000
+step the frame sized to 600x400
+  msg frame WM_WINDOWPOSCHANGING 0,0 600x400 flags 0016
+  msg frame WM_GETMINMAXINFO
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1016
+  msg frame WM_SIZE 0 584,341
+  msg client WM_WINDOWPOSCHANGING 0,0 584x341 flags 0014
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1016
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after the frame sized to 600x400:
+  childA: 20,20 476x233 style 54CF0000
+  childB: 30,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  CalcChildScroll missing ScrollChildren exported
+step ScrollChildren WM_HSCROLL SB_LINEDOWN
+  msg childA WM_MOVE 0 484,331
+  msg childB WM_MOVE 0 14,61
+ after ScrollChildren WM_HSCROLL SB_LINEDOWN:
+  childA: 476,300 476x233 style 54CF0000
+  childB: 6,30 476x233 style 54CF0000
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_STYLECHANGING -16 52300000 52200000
+  msg client WM_STYLECHANGED -16 52300000 52200000
+  msg client WM_STYLECHANGING -16 52200000 52300000
+  msg client WM_STYLECHANGED -16 52200000 52300000
+  msg client WM_STYLECHANGING -16 52300000 52300000
+  msg client WM_STYLECHANGED -16 52300000 52300000
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after ScrollChildren WM_HSCROLL SB_LINEDOWN, later:
+  childA: 476,300 476x233 style 54CF0000
+  childB: 6,30 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 119 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 67 page 43 pos 0 track 0; bar info 1 state 00000000
+step ScrollChildren WM_VSCROLL SB_PAGEDOWN
+  msg childA WM_MOVE 0 484,131
+  msg childB WM_MOVE 0 14,-139
+ after ScrollChildren WM_VSCROLL SB_PAGEDOWN:
+  childA: 476,100 476x233 style 54CF0000
+  childB: 6,-170 476x233 style 54CF0000
+  client 563x320 window 584x341 style 52300000
+  horz: ret 1 error 0 min 0 max 119 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 67 page 43 pos 25 track 25; bar info 1 state 00000000
+step childA destroyed
+  msg client WM_MDIDESTROY childA
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_CHILDACTIVATE 0 0
+  msg childA WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_MDIACTIVATE childA childB
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_NCACTIVATE 1 0
+  msg client WM_MDIGETACTIVE
+  msg childA WM_KILLFOCUS client
+  msg client WM_SETFOCUS childA
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_MDIACTIVATE childA childB
+  msg client WM_MDIGETACTIVE
+  msg childB WM_WINDOWPOSCHANGED 6,-170 476x233 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg client WM_PARENTNOTIFY
+  msg childA WM_SHOWWINDOW 0 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097
+  msg childA WM_WINDOWPOSCHANGED 476,100 476x233 flags 1897
+  msg childA WM_DESTROY
+  msg childA WM_NCDESTROY
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,337
+  msg client WM_MDIGETACTIVE
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1837
+  msg client WM_MDIGETACTIVE
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA destroyed:
+  childB: 6,-170 476x233 style 54CF0000
+  client 563x337 window 584x341 style 52200000
+  horz: ret 1 error 0 min 0 max 70 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min -22 max 39 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB destroyed
+  msg client WM_MDIDESTROY childB
+  msg childB WM_SHOWWINDOW 0 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097
+  msg childB WM_WINDOWPOSCHANGED 6,-170 476x233 flags 1897
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIGETACTIVE
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_NCACTIVATE 0 0
+  msg client WM_MDIGETACTIVE
+  msg childB WM_MDIACTIVATE childB 0
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_MDIREFRESHMENU
+  msg client WM_PARENTNOTIFY
+  msg childB WM_DESTROY
+  msg childB WM_NCDESTROY
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB destroyed:
+  client 580x337 window 584x341 style 52000000
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+round both bars, MDIS_ALLCHILDSTYLES: client style 00300001
+ after made:
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA at 10,10 200x150
+  msg client WM_MDICREATE
+  msg childA WM_NCCREATE 10,10 200x150 style 44000000 ex 00000040
+  msg childA WM_NCCALCSIZE 0 (pointer)
+  msg childA WM_CREATE 10,10 200x150 style 44000000 ex 00000040
+  msg childA WM_SIZE 0 200,150
+  msg childA WM_MOVE 0 10,10
+  msg client WM_PARENTNOTIFY
+ after the call:
+  childA: 10,10 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA made:
+  childA: 10,10 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 450,10
+  msg childA WM_WINDOWPOSCHANGING 450,10 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 450,10 200x150 flags 081D
+  msg childA WM_MOVE 0 450,10
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 450,10 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 450,10:
+  childA: 450,10 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 450,250
+  msg childA WM_WINDOWPOSCHANGING 450,250 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 450,250 200x150 flags 081D
+  msg childA WM_MOVE 0 450,250
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 450,250 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 450,250:
+  childA: 450,250 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 10,10
+  msg childA WM_WINDOWPOSCHANGING 10,10 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 10,10 200x150 flags 081D
+  msg childA WM_MOVE 0 10,10
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 10,10 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 10,10:
+  childA: 10,10 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to -100,-50
+  msg childA WM_WINDOWPOSCHANGING -100,-50 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED -100,-50 200x150 flags 081D
+  msg childA WM_MOVE 0 -100,-50
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: -100,-50 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to -100,-50:
+  childA: -100,-50 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 500,300
+  msg childA WM_WINDOWPOSCHANGING 500,300 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 500,300 200x150 flags 081D
+  msg childA WM_MOVE 0 500,300
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 500,300:
+  childA: 500,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_LINEDOWN
+  msg client WM_HSCROLL 1 0
+  msg childA WM_MOVE 0 476,300
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_LINEDOWN:
+  childA: 476,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_LINEDOWN again
+  msg client WM_HSCROLL 1 0
+  msg childA WM_MOVE 0 452,300
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 452,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_LINEDOWN again:
+  childA: 452,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_LINEUP
+  msg client WM_HSCROLL 0 0
+  msg childA WM_MOVE 0 476,300
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_LINEUP:
+  childA: 476,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_PAGEDOWN
+  msg client WM_HSCROLL 3 0
+  msg childA WM_MOVE 0 484,300
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 484,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_PAGEDOWN:
+  childA: 484,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_PAGEUP
+  msg client WM_HSCROLL 2 0
+  msg childA WM_MOVE 0 476,300
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_PAGEUP:
+  childA: 476,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_THUMBTRACK 30
+  msg client WM_HSCROLL 1e0005 0
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 476,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_THUMBTRACK 30:
+  childA: 476,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_THUMBPOSITION 40
+  msg client WM_HSCROLL 280004 0
+  msg childA WM_MOVE 0 156,300
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 156,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_THUMBPOSITION 40:
+  childA: 156,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_BOTTOM
+  msg client WM_HSCROLL 7 0
+  msg childA WM_MOVE 0 -1444,300
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: -1444,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_BOTTOM:
+  childA: -1444,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_TOP
+  msg client WM_HSCROLL 6 0
+  msg childA WM_MOVE 0 16348,300
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_TOP:
+  childA: 360726492,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_HSCROLL SB_ENDSCROLL
+  msg client WM_HSCROLL 8 0
+  ret client WM_HSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_HSCROLL SB_ENDSCROLL:
+  childA: 360726492,300 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_VSCROLL SB_LINEDOWN
+  msg client WM_VSCROLL 1 0
+  msg childA WM_MOVE 0 16348,276
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,276 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_VSCROLL SB_LINEDOWN:
+  childA: 360726492,276 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_VSCROLL SB_PAGEDOWN
+  msg client WM_VSCROLL 3 0
+  msg childA WM_MOVE 0 16348,284
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,284 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_VSCROLL SB_PAGEDOWN:
+  childA: 360726492,284 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_VSCROLL SB_THUMBPOSITION 5
+  msg client WM_VSCROLL 50004 0
+  msg childA WM_MOVE 0 16348,244
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,244 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_VSCROLL SB_THUMBPOSITION 5:
+  childA: 360726492,244 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_VSCROLL SB_BOTTOM
+  msg client WM_VSCROLL 7 0
+  msg childA WM_MOVE 0 16348,-1356
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,-1356 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_VSCROLL SB_BOTTOM:
+  childA: 360726492,-1356 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_VSCROLL SB_TOP
+  msg client WM_VSCROLL 6 0
+  msg childA WM_MOVE 0 16348,16436
+  ret client WM_VSCROLL 0
+  returned 0
+ after the call:
+  childA: 360726492,360726580 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_VSCROLL SB_TOP:
+  childA: 360726492,360726580 200x150 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childB made, CW_USEDEFAULT
+  msg client WM_MDICREATE
+  msg childB WM_NCCREATE 26,26 476x233 style 44000000 ex 00000040
+  msg childB WM_NCCALCSIZE 0 (pointer)
+  msg childB WM_CREATE 26,26 476x233 style 44000000 ex 00000040
+  msg childB WM_SIZE 0 476,233
+  msg childB WM_MOVE 0 26,26
+  msg client WM_PARENTNOTIFY
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB made:
+  childA: 360726492,360726580 200x150 style 44000000
+  childB: 26,26 476x233 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childB maximized
+  msg client WM_MDIMAXIMIZE childB
+ after the call:
+  childA: 360726492,360726580 200x150 style 44000000
+  childB: 26,26 476x233 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after childB maximized:
+  childA: 360726492,360726580 200x150 style 44000000
+  childB: 26,26 476x233 style 44000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childB restored
+  msg client WM_MDIRESTORE childB
+  msg childB WM_SHOWWINDOW 1 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 1857
+  msg client WM_MDIGETACTIVE
+ after childB restored:
+  childA: 360726492,360726580 200x150 style 44000000
+  childB: 26,26 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_MDITILE
+  msg client WM_MDITILE 0 0
+ after the call:
+  childA: 360726492,360726580 200x150 style 44000000
+  childB: 26,26 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_MDITILE:
+  childA: 360726492,360726580 200x150 style 44000000
+  childB: 26,26 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childA moved to 500,300
+  msg childA WM_WINDOWPOSCHANGING 500,300 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 500,300 200x150 flags 081D
+  msg childA WM_MOVE 0 500,300
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 200x150 style 44000000
+  childB: 26,26 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 500,300:
+  childA: 500,300 200x150 style 44000000
+  childB: 26,26 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step WM_MDICASCADE
+  msg client WM_MDICASCADE 0 0
+ after the call:
+  childA: 500,300 200x150 style 44000000
+  childB: 26,26 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+ after WM_MDICASCADE:
+  childA: 500,300 200x150 style 44000000
+  childB: 26,26 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step childB moved to 450,200
+  msg childB WM_WINDOWPOSCHANGING 450,200 0x0 flags 0015
+  msg childB WM_WINDOWPOSCHANGED 450,200 476x233 flags 0815
+  msg childB WM_MOVE 0 450,200
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 500,300 200x150 style 44000000
+  childB: 450,200 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB moved to 450,200:
+  childA: 500,300 200x150 style 44000000
+  childB: 450,200 476x233 style 54000000
+  client 563x320 window 584x341 style 52300001
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA minimized
+  msg childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 8170
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg childA WM_WINDOWPOSCHANGED 0,309 160x28 flags 8170
+  msg childA WM_MOVE 0 0,309
+  msg childA WM_SIZE 1 0,0
+  msg childB WM_CHILDACTIVATE 0 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_NCACTIVATE 1 0
+  msg client WM_SETFOCUS client
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_MDIACTIVATE 0 childB
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA minimized:
+  childA: 0,309 160x28 style 74000000 iconic
+  childB: 450,200 476x233 style 54000000
+  client 563x320 window 584x341 style 52300001
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step WM_MDIICONARRANGE
+  msg client WM_MDIICONARRANGE
+  msg childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg client WM_MDICALCCHILDSCROLL 1 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after WM_MDIICONARRANGE:
+  childA: 0,309 160x28 style 74000000 iconic
+  childB: 450,200 476x233 style 54000000
+  client 563x320 window 584x341 style 52300001
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA restored
+  msg childA WM_QUERYOPEN
+  msg childA WM_WINDOWPOSCHANGING 500,300 200x150 flags 8120
+  msg childA WM_NCCALCSIZE 1 (pointer)
+  msg childA WM_CHILDACTIVATE 0 0
+  msg childB WM_NCACTIVATE 0 0
+  msg childB WM_MDIACTIVATE childB childA
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childA WM_NCACTIVATE 1 0
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_KILLFOCUS childA
+  msg childA WM_SETFOCUS client
+  msg childA WM_MDIACTIVATE childB childA
+  msg childA WM_WINDOWPOSCHANGED 500,300 200x150 flags 8120
+  msg childA WM_MOVE 0 500,300
+  msg childA WM_SIZE 0 200,150
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA restored:
+  childA: 500,300 200x150 style 54000000
+  childB: 450,200 476x233 style 54000000
+  client 563x320 window 584x341 style 52300001
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step childA moved to 20,20
+  msg childA WM_WINDOWPOSCHANGING 20,20 0x0 flags 0015
+  msg childA WM_WINDOWPOSCHANGED 20,20 200x150 flags 0815
+  msg childA WM_MOVE 0 20,20
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 200x150 style 54000000
+  childB: 450,200 476x233 style 54000000
+  client 563x320 window 584x341 style 52300001
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA moved to 20,20:
+  childA: 20,20 200x150 style 54000000
+  childB: 450,200 476x233 style 54000000
+  client 563x320 window 584x341 style 52300001
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB moved to 30,30
+  msg childB WM_WINDOWPOSCHANGING 30,30 0x0 flags 0015
+  msg childB WM_WINDOWPOSCHANGED 30,30 476x233 flags 0815
+  msg childB WM_MOVE 0 30,30
+  msg client WM_MDIGETACTIVE
+ after the call:
+  childA: 20,20 200x150 style 54000000
+  childB: 30,30 476x233 style 54000000
+  client 563x320 window 584x341 style 52300001
+  horz: ret 1 error 0 min 0 max 116 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 55 page 40 pos 0 track 0; bar info 1 state 00000000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB moved to 30,30:
+  childA: 20,20 200x150 style 54000000
+  childB: 30,30 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+step the frame sized to 300x250
+  msg frame WM_WINDOWPOSCHANGING 0,0 300x250 flags 0016
+  msg frame WM_GETMINMAXINFO
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 300x250 flags 1016
+  msg frame WM_SIZE 0 284,191
+  msg client WM_WINDOWPOSCHANGING 0,0 284x191 flags 0014
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 284x191 flags 1016
+  msg client WM_SIZE 0 280,187
+ after the call:
+  childA: 20,20 200x150 style 54000000
+  childB: 30,30 476x233 style 54000000
+  client 280x187 window 284x191 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 284x191 flags 1037
+  msg client WM_SIZE 0 263,170
+  ret client WM_MDICALCCHILDSCROLL 0
+ after the frame sized to 300x250:
+  childA: 20,20 200x150 style 54000000
+  childB: 30,30 476x233 style 54000000
+  client 263x170 window 284x191 style 52300001
+  horz: ret 1 error 0 min 0 max 64 page 33 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 33 page 22 pos 0 track 0; bar info 1 state 00000000
+step the frame sized to 600x400
+  msg frame WM_WINDOWPOSCHANGING 0,0 600x400 flags 0016
+  msg frame WM_GETMINMAXINFO
+  msg frame WM_NCCALCSIZE 1 (pointer)
+  msg frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1016
+  msg frame WM_SIZE 0 584,341
+  msg client WM_WINDOWPOSCHANGING 0,0 584x341 flags 0014
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1016
+  msg client WM_SIZE 0 563,320
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  ret client WM_MDICALCCHILDSCROLL 0
+ after the frame sized to 600x400:
+  childA: 20,20 200x150 style 54000000
+  childB: 30,30 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  CalcChildScroll missing ScrollChildren exported
+step ScrollChildren WM_HSCROLL SB_LINEDOWN
+  msg childA WM_MOVE 0 476,300
+  msg childB WM_MOVE 0 6,30
+ after ScrollChildren WM_HSCROLL SB_LINEDOWN:
+  childA: 476,300 200x150 style 54000000
+  childB: 6,30 476x233 style 54000000
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,320
+  ret client WM_MDICALCCHILDSCROLL 0
+ after ScrollChildren WM_HSCROLL SB_LINEDOWN, later:
+  childA: 476,300 200x150 style 54000000
+  childB: 6,30 476x233 style 54000000
+  client 563x320 window 584x341 style 52300001
+  horz: ret 1 error 0 min 0 max 85 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 0 track 0; bar info 1 state 00000000
+step ScrollChildren WM_VSCROLL SB_PAGEDOWN
+  msg childA WM_MOVE 0 476,156
+  msg childB WM_MOVE 0 6,-114
+ after ScrollChildren WM_VSCROLL SB_PAGEDOWN:
+  childA: 476,156 200x150 style 54000000
+  childB: 6,-114 476x233 style 54000000
+  client 563x320 window 584x341 style 52300001
+  horz: ret 1 error 0 min 0 max 85 page 71 pos 0 track 0; bar info 1 state 00000000
+  vert: ret 1 error 0 min 0 max 57 page 40 pos 18 track 18; bar info 1 state 00000000
+step childA destroyed
+  msg client WM_MDIDESTROY childA
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_CHILDACTIVATE 0 0
+  msg childA WM_NCACTIVATE 0 0
+  msg childA WM_MDIACTIVATE childA childB
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg childB WM_NCACTIVATE 1 0
+  msg childA WM_KILLFOCUS client
+  msg client WM_SETFOCUS childA
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_MDIACTIVATE childA childB
+  msg childB WM_WINDOWPOSCHANGED 6,-114 476x233 flags 1803
+  msg client WM_MDIGETACTIVE
+  msg client WM_MDIREFRESHMENU
+  msg client WM_PARENTNOTIFY
+  msg childA WM_SHOWWINDOW 0 0
+  msg childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097
+  msg childA WM_WINDOWPOSCHANGED 476,156 200x150 flags 1897
+  msg client WM_MDIGETACTIVE
+  msg childA WM_DESTROY
+  msg childA WM_NCDESTROY
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 563,337
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childA destroyed:
+  childB: 6,-114 476x233 style 54000000
+  client 563x337 window 584x341 style 52200001
+  horz: ret 1 error 0 min 0 max 70 page 71 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 1 error 0 min -15 max 39 page 40 pos 0 track 0; bar info 1 state 00000000
+step childB destroyed
+  msg client WM_MDIDESTROY childB
+  msg childB WM_SHOWWINDOW 0 0
+  msg childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097
+  msg childB WM_WINDOWPOSCHANGED 6,-114 476x233 flags 1897
+  msg client WM_MDIGETACTIVE
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_KILLFOCUS childB
+  msg childB WM_SETFOCUS client
+  msg childB WM_NCACTIVATE 0 0
+  msg childB WM_MDIACTIVATE childB 0
+  msg childB WM_KILLFOCUS client
+  msg client WM_SETFOCUS childB
+  msg client WM_MDIREFRESHMENU
+  msg client WM_PARENTNOTIFY
+  msg childB WM_DESTROY
+  msg childB WM_NCDESTROY
+  msg client WM_MDICALCCHILDSCROLL 0 0
+  msg client WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg client WM_NCCALCSIZE 1 (pointer)
+  msg client WM_WINDOWPOSCHANGED 0,0 584x341 flags 1037
+  msg client WM_SIZE 0 580,337
+  ret client WM_MDICALCCHILDSCROLL 0
+ after childB destroyed:
+  client 580x337 window 584x341 style 52000001
+  horz: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+  vert: ret 0 error 1447 min 0 max 0 page 0 pos 0 track 0; bar info 1 state 00008000
+done

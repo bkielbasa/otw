@@ -659,6 +659,10 @@ pub struct MenuItem {
     /// The item's text, UTF-16 (#771).
     pub text: Vec<u16>,
     pub submenu: u32,
+    /// hbmpItem: a bitmap or an HBMMENU_* value (#1557).
+    pub bitmap: u64,
+    /// dwItemData: the program's value for the item, whole (#1557).
+    pub data: u64,
 }
 
 /// A menu bar or popup menu.

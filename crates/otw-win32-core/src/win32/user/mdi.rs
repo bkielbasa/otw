@@ -37,8 +37,10 @@
 //!   WS_SYSMENU, and puts its system menu (HBMMENU_SYSTEM) first in the
 //!   frame's menu bar and its minimize, restore and close buttons last
 //!   (MFT_RIGHTJUSTIFY | MFT_OWNERDRAW, SC_MINIMIZE, SC_RESTORE,
-//!   SC_CLOSE); the frame's title is "Frame - [Child]". A child made
-//!   while one is maximized restores it and is not maximized.
+//!   SC_CLOSE, hbmpItem HBMMENU_MBAR_MINIMIZE, _RESTORE and _CLOSE; the
+//!   system item's dwItemData is the child: mdi1557 round m, replayed by
+//!   `mdi_bar_tests`); the frame's title is "Frame - [Child]". A child
+//!   made while one is maximized restores it and is not maximized.
 //! - A minimized child is SM_CXMINIMIZED x SM_CYMINIMIZED at the
 //!   MDICLIENT's bottom, in the first place no other icon takes; the
 //!   active one minimized hands the activation to the next one in the
@@ -46,7 +48,12 @@
 //! - The Window menu lists the children in the order of their ids after
 //!   a separator, "&1 Title" and on, the active one checked; past nine,
 //!   the active one is the ninth (it takes that id, the ones after it one
-//!   more) and "&More Windows..." is the tenth item.
+//!   more) and "&More Windows..." is the tenth item, which opens the
+//!   dialog of `mdi_more`. Hidden children are listed; WM_MDIREFRESHMENU
+//!   leaves the disabled ones out and numbers the rest in turn, and an
+//!   activation keeps the list as it is but for the active child's item
+//!   (mdi1557 rounds w and x).
+//! - The MDICLIENT's scroll bars are `mdi_scroll`'s (mdi1557 round s).
 //! - DefFrameProc: WM_COMMAND of a listed child's id activates it, a
 //!   system command goes to a maximized child as WM_SYSCOMMAND,
 //!   WM_SETFOCUS gives the focus to the MDICLIENT, WM_SIZE sizes it to
@@ -103,6 +110,11 @@ const SWP_NOCOPYBITS: u32 = 0x100;
 const HWND_BOTTOM: u32 = 1;
 /// The flags tile, cascade and icon arrange place children with.
 pub(super) const ARRANGED: u32 = SWP_NOCOPYBITS | SWP_NOACTIVATE | SWP_NOZORDER;
+/// The bar items' hbmpItem values.
+const HBMMENU_SYSTEM: u64 = 1;
+const HBMMENU_MBAR_RESTORE: u64 = 2;
+const HBMMENU_MBAR_MINIMIZE: u64 = 3;
+const HBMMENU_MBAR_CLOSE: u64 = 5;
 /// The children the Window menu lists by number.
 const LISTED: usize = 9;
 
@@ -192,6 +204,12 @@ fn children(ctx: &ApiContext, client: u32) -> Vec<u32> {
     kids.into_iter().map(|(_, hwnd)| hwnd).collect()
 }
 
+/// The children of `client` in the order of their ids, and its first
+/// child's id (the More Windows dialog, #1554).
+pub(super) fn kids_by_id(ctx: &ApiContext, client_hwnd: u32) -> (Vec<u32>, u32) {
+    (children(ctx, client_hwnd), client(ctx, client_hwnd).map_or(0, |c| c.first_id))
+}
+
 /// The children of `client` from the top of the z-order down.
 pub(super) fn z_order(ctx: &ApiContext, client: u32) -> Vec<u32> {
     let shared = ctx.shared.borrow();
@@ -212,6 +230,15 @@ pub(super) fn shape(ctx: &ApiContext, hwnd: u32) -> Shape {
 
 pub(super) fn area(ctx: &ApiContext, client: u32) -> (i32, i32) {
     ctx.shared.borrow().gui.window(client).map_or((0, 0), client_size)
+}
+
+/// Where icons go: the client area with the room of the scroll bars it
+/// shows (an icon sits under a horizontal bar, mdi1557 round s).
+fn icon_area(ctx: &ApiContext, client: u32) -> (i32, i32) {
+    let (width, height) = area(ctx, client);
+    let style = ctx.shared.borrow().gui.window(client).map_or(0, |w| w.style);
+    let bar = bar_width(ctx, client);
+    (width + if style & WS_VSCROLL != 0 { bar } else { 0 }, height + if style & WS_HSCROLL != 0 { bar } else { 0 })
 }
 
 /// The places CW_USEDEFAULT gives the `n`-th child, in a client area
@@ -307,6 +334,7 @@ pub fn create_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd:
     if asked & WS_MINIMIZE != 0 {
         show_window(ctx, memory, hwnd, 6);
     }
+    super::mdi_scroll::post_calc(ctx, client_hwnd);
     if is_window(ctx, hwnd) { hwnd } else { 0 }
 }
 
@@ -372,11 +400,11 @@ pub fn activate_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwn
         if carried || c.merged.is_some() {
             unmerge(ctx, memory, client_hwnd);
         }
-        refresh_menu(ctx, client_hwnd);
+        relabel_menu(ctx, client_hwnd);
         return;
     }
     keep_listed(ctx, client_hwnd, child);
-    refresh_menu(ctx, client_hwnd);
+    relabel_menu(ctx, client_hwnd);
     // (A maximized child hands its state on.)
     if carried && !shape(ctx, child).maximized {
         // (An icon is asked first, and takes the focus as it opens.)
@@ -494,6 +522,7 @@ pub fn child_gone(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u
     renumber(ctx, client_hwnd, &kids);
     refresh_menu(ctx, client_hwnd);
     redraw_bar(ctx, memory, c.frame);
+    super::mdi_scroll::post_calc(ctx, client_hwnd);
 }
 
 // ── Maximized and minimized children ─────────────────────────────────────
@@ -642,11 +671,13 @@ fn minimize(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32, hw
         let shared = ctx.shared.borrow();
         children(ctx, client_hwnd).iter().filter(|&&w| w != hwnd).filter_map(|&w| shared.gui.window(w)).filter(|w| w.minimized).map(|w| (w.x, w.y)).collect()
     };
-    let (x, y) = icon_place(area(ctx, client_hwnd), &taken);
+    let (x, y) = icon_place(icon_area(ctx, client_hwnd), &taken);
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
         w.minimized = true;
     }
-    set_window_pos(ctx, memory, hwnd, 0, x, y, ICON_SIZE.0, ICON_SIZE.1, SWP_STATECHANGED | SWP_NOCOPYBITS | 0x40 | SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER);
+    // (To the bottom of the z-order: flags 8170, without SWP_NOZORDER,
+    // mdi1057; the icon last in the order after, mdi1557 round w.)
+    set_window_pos(ctx, memory, hwnd, 1, x, y, ICON_SIZE.0, ICON_SIZE.1, SWP_STATECHANGED | SWP_NOCOPYBITS | 0x40 | SWP_FRAMECHANGED | SWP_NOACTIVATE);
     let focused = {
         let shared = ctx.shared.borrow();
         let mut at = shared.gui.focus_hwnd;
@@ -684,11 +715,12 @@ fn icon_place(area: (i32, i32), taken: &[(i32, i32)]) -> (i32, i32) {
 // ── Arranging ────────────────────────────────────────────────────────────
 
 /// WM_MDIICONARRANGE: the minimized children in a row at the bottom, from
-/// the top of the z-order. The top of the icons' rows (the area's height
-/// with none).
+/// the bottom of the z-order (where minimizing puts them, the one
+/// minimized last first: mdi1057). The top of the icons' rows (the area's
+/// height with none).
 pub(super) fn arrange_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32) -> i32 {
-    let area = area(ctx, client_hwnd);
-    let icons: Vec<u32> = z_order(ctx, client_hwnd).into_iter().filter(|&w| {
+    let area = icon_area(ctx, client_hwnd);
+    let icons: Vec<u32> = z_order(ctx, client_hwnd).into_iter().rev().filter(|&w| {
         let s = shape(ctx, w);
         s.minimized && s.visible
     }).collect();
@@ -750,7 +782,9 @@ pub fn list_items(ctx: &ApiContext, client_hwnd: u32) -> Vec<MenuItem> {
     let Some(c) = client(ctx, client_hwnd) else { return Vec::new() };
     let shared = ctx.shared.borrow();
     let kids: Vec<&GuestWindow> = {
-        let mut kids: Vec<&GuestWindow> = shared.gui.windows.iter().filter(|w| w.parent == client_hwnd && w.style & WS_CHILD != 0 && w.ex_style & WS_EX_MDICHILD != 0 && w.visible).collect();
+        // (Hidden ones too, disabled ones not, their items numbered in
+        // turn: mdi1557 round x.)
+        let mut kids: Vec<&GuestWindow> = shared.gui.windows.iter().filter(|w| w.parent == client_hwnd && w.style & WS_CHILD != 0 && w.ex_style & WS_EX_MDICHILD != 0 && !w.disabled).collect();
         kids.sort_by_key(|w| w.id);
         kids
     };
@@ -760,10 +794,10 @@ pub fn list_items(ctx: &ApiContext, client_hwnd: u32) -> Vec<MenuItem> {
     let mut items = vec![MenuItem { flags: MF_SEPARATOR | MF_GRAYED_DISABLED, ..Default::default() }];
     for (index, w) in kids.iter().take(LISTED).enumerate() {
         let text = format!("&{} {}", index + 1, w.title);
-        items.push(MenuItem { flags: if w.hwnd == c.active { MF_CHECKED } else { 0 }, id: c.first_id + index as u32, text: text.encode_utf16().collect(), submenu: 0 });
+        items.push(MenuItem { flags: if w.hwnd == c.active { MF_CHECKED } else { 0 }, id: c.first_id + index as u32, text: text.encode_utf16().collect(), ..Default::default() });
     }
     if kids.len() > LISTED {
-        items.push(MenuItem { flags: 0, id: c.first_id + LISTED as u32, text: "&More Windows...".encode_utf16().collect(), submenu: 0 });
+        items.push(MenuItem { flags: 0, id: c.first_id + LISTED as u32, text: "&More Windows...".encode_utf16().collect(), ..Default::default() });
     }
     items
 }
@@ -788,6 +822,41 @@ fn refresh_menu(ctx: &ApiContext, client_hwnd: u32) {
     }
     let listed = if c.window_menu != 0 && ctx.shared.borrow().gui.menus.contains_key(&c.window_menu) { count } else { 0 };
     update(ctx, client_hwnd, |c| c.listed_in = (c.window_menu, listed));
+}
+
+/// An activation's change to the list: its items kept, the one with the
+/// active child's id named after it (a child past the ninth takes the
+/// ninth's id) and the only one checked. A disabled child listed before
+/// stays listed (mdi1557 round w), and the items of a list that
+/// WM_MDIREFRESHMENU made without a disabled one stay as they are
+/// (round x).
+fn relabel_menu(ctx: &ApiContext, client_hwnd: u32) {
+    let Some(c) = client(ctx, client_hwnd) else { return };
+    let (menu, count) = c.listed_in;
+    if count == 0 || menu != c.window_menu {
+        refresh_menu(ctx, client_hwnd);
+        return;
+    }
+    let active = {
+        let shared = ctx.shared.borrow();
+        shared.gui.window(c.active).map(|w| (w.id, w.title.clone()))
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(record) = shared.gui.menus.get_mut(&menu) else { return };
+    let from = record.items.len().saturating_sub(count);
+    for item in &mut record.items[from..] {
+        if item.flags & MF_SEPARATOR != 0 || item.id < c.first_id || item.id >= c.first_id + LISTED as u32 {
+            continue;
+        }
+        match &active {
+            Some((id, title)) if *id == item.id => {
+                item.text = format!("&{} {}", item.id - c.first_id + 1, title).encode_utf16().collect();
+                item.flags |= MF_CHECKED;
+            }
+            _ => item.flags &= !MF_CHECKED,
+        }
+    }
+    shared.gui.mark_dirty();
 }
 
 fn frame_menu(ctx: &ApiContext, frame: u32) -> u32 {
@@ -840,9 +909,12 @@ fn merge(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32, child
     {
         let mut shared = ctx.shared.borrow_mut();
         if let Some(menu) = shared.gui.menus.get_mut(&bar) {
-            menu.items.insert(0, MenuItem { flags: MF_POPUP, id: 0, text: Vec::new(), submenu: sys });
-            for id in [SC_MINIMIZE, SC_RESTORE, SC_CLOSE] {
-                menu.items.push(MenuItem { flags: MF_BUTTON, id, text: Vec::new(), submenu: 0 });
+            // (GetMenuItemInfo: the system menu's bitmap HBMMENU_SYSTEM and
+            // the child its data; the buttons HBMMENU_MBAR_MINIMIZE,
+            // _RESTORE and _CLOSE, mdi1057.)
+            menu.items.insert(0, MenuItem { flags: MF_POPUP, id: 0, text: Vec::new(), submenu: sys, bitmap: HBMMENU_SYSTEM, data: child as u64 });
+            for (id, bitmap) in [(SC_MINIMIZE, HBMMENU_MBAR_MINIMIZE), (SC_RESTORE, HBMMENU_MBAR_RESTORE), (SC_CLOSE, HBMMENU_MBAR_CLOSE)] {
+                menu.items.push(MenuItem { flags: MF_BUTTON, id, text: Vec::new(), submenu: 0, bitmap, data: 0 });
             }
         }
     }
@@ -985,6 +1057,7 @@ pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         mdi.clients.retain(|c| c.hwnd != hwnd);
         mdi.clients.push(Client { hwnd, frame, window_menu, first_id, ..Default::default() });
         drop(mdi);
+        super::mdi_scroll::created(ctx, hwnd);
         return def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     }
     if client(ctx, hwnd).is_none() {
@@ -996,8 +1069,15 @@ pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
     match msg {
         WM_NCDESTROY => {
             state(ctx).clients.retain(|c| c.hwnd != hwnd);
+            super::mdi_scroll::forget(ctx, hwnd);
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
+        // (Its scroll bars, #1555.)
+        super::mdi_scroll::WM_MDICALCCHILDSCROLL => {
+            super::mdi_scroll::calc(ctx, memory, hwnd);
+            0
+        }
+        WM_HSCROLL | WM_VSCROLL => super::mdi_scroll::scroll(ctx, memory, hwnd, msg == WM_VSCROLL, wparam),
         WM_MDICREATE => {
             if lparam == 0 {
                 return 0;
@@ -1059,6 +1139,8 @@ pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         WM_MDICASCADE => super::arrange::cascade(ctx, memory, hwnd, wparam, None, None),
         WM_MDIICONARRANGE => {
             arrange_icons(ctx, memory, hwnd);
+            // (Sent, wParam 1: mdi1557 round s.)
+            send(ctx, memory, hwnd, super::mdi_scroll::WM_MDICALCCHILDSCROLL, 1, 0);
             0
         }
         WM_MDISETMENU => set_menu(ctx, memory, hwnd, wparam, lparam),
@@ -1090,6 +1172,7 @@ pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                 let (l, t, r, b) = ctx.shared.borrow().gui.window(child).map_or((0, 0, 0, 0), nc_insets);
                 set_window_pos(ctx, memory, child, 0, -l, -t, cw + l + r, ch + t + b, SWP_NOZORDER | SWP_NOACTIVATE);
             }
+            super::mdi_scroll::post_calc(ctx, hwnd);
             result
         }
         WM_PARENTNOTIFY if matches!(wparam & 0xFFFF, WM_LBUTTONDOWN | WM_RBUTTONDOWN | 0x0207) => {
@@ -1130,6 +1213,15 @@ pub fn child_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         WM_CLOSE => {
             send(ctx, memory, client_hwnd, WM_MDIDESTROY, hwnd, 0);
             0
+        }
+        WM_WINDOWPOSCHANGED => {
+            // (Moved, sized or shown: the MDICLIENT's bars are worked out
+            // again, #1555.)
+            if lparam != 0 {
+                let flags = View::new(memory, &crate::win32::x64::WINDOWPOS, lparam).get32(memory, 6);
+                super::mdi_scroll::child_placed(ctx, client_hwnd, flags);
+            }
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         WM_SETTEXT => {
             let result = def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
@@ -1183,9 +1275,10 @@ pub fn frame_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cli
         WM_COMMAND => {
             let id = wparam & 0xFFFF;
             let kids = children(ctx, client_hwnd);
-            let listed = kids.iter().filter(|&&w| shape(ctx, w).visible).count();
-            // ("More Windows...": its dialog is #1554.)
+            let listed = kids.iter().filter(|&&w| !shape(ctx, w).disabled).count();
+            // ("More Windows...": its dialog, #1554.)
             if listed > LISTED && id == c.first_id + LISTED as u32 {
+                super::mdi_more::run(ctx, memory, hwnd, client_hwnd);
                 return 0;
             }
             let child = {

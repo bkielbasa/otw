@@ -210,6 +210,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "AdjustWindowRect" => 3,
         "AdjustWindowRectEx" => 4,
         "TranslateMDISysAccel" => 2,
+        "ScrollChildren" => 4,
         "TileWindows" | "CascadeWindows" => 5,
         "TileChildWindows" | "CascadeChildWindows" => 2,
         "ArrangeIconicWindows" => 1,
