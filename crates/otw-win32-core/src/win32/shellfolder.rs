@@ -31,6 +31,29 @@ const IID_IUNKNOWN: [u8; 16] = guid(0);
 const IID_ISHELLFOLDER: [u8; 16] = guid(0x0002_14E6);
 const IID_IENUMIDLIST: [u8; 16] = guid(0x0002_14F2);
 const IID_IPERSISTFOLDER: [u8; 16] = guid(0x0002_14EA);
+/// {93F2F68C-1D1B-11D3-A30E-00C04F79ABD1}
+const IID_ISHELLFOLDER2: [u8; 16] =
+    [0x8C, 0xF6, 0xF2, 0x93, 0x1B, 0x1D, 0xD3, 0x11, 0xA3, 0x0E, 0x00, 0xC0, 0x4F, 0x79, 0xAB, 0xD1];
+
+/// What a folder object asked for as `IShellFolder` or `IShellFolder2`
+/// may be given as.
+fn is_folder_iid(iid: &[u8; 16]) -> bool {
+    *iid == IID_IUNKNOWN || *iid == IID_ISHELLFOLDER || *iid == IID_ISHELLFOLDER2
+}
+
+/// The path of My Computer's folder object (CSIDL_DRIVES): not a
+/// file-system path; it holds the drives.
+const MY_COMPUTER_PATH: &str = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+
+/// A folder's path as file-system paths below it start: the desktop's
+/// (empty) for My Computer, whose items are the drives as the desktop's.
+fn fs_base(base: &str) -> &str {
+    if base == MY_COMPUTER_PATH {
+        ""
+    } else {
+        base
+    }
+}
 
 const fn guid(data1: u32) -> [u8; 16] {
     let d = data1.to_le_bytes();
@@ -95,6 +118,16 @@ pub const METHODS: &[&str] = &[
     "ShellFolder_GetUIObjectOf",
     "ShellFolder_GetDisplayNameOf",
     "ShellFolder_SetNameOf",
+    // IShellFolder2's own methods, after IShellFolder's: a program that
+    // asks for IShellFolder2 (Double Commander's drive list, #2003) calls
+    // them through the same vtable.
+    "ShellFolder_GetDefaultSearchGUID",
+    "ShellFolder_EnumSearches",
+    "ShellFolder_GetDefaultColumn",
+    "ShellFolder_GetDefaultColumnState",
+    "ShellFolder_GetDetailsEx",
+    "ShellFolder_GetDetailsOf",
+    "ShellFolder_MapColumnToSCID",
     "EnumIDList_QueryInterface",
     "EnumIDList_AddRef",
     "EnumIDList_Release",
@@ -126,10 +159,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
     let (_, method) = name.split_once('_')?;
     Some(match method {
         "AddRef" | "Release" | "Reset" => 1,
-        "Skip" | "Clone" => 2,
-        "QueryInterface" => 3,
+        "Skip" | "Clone" | "GetDefaultSearchGUID" | "EnumSearches" => 2,
+        "QueryInterface" | "GetDefaultColumnState" | "MapColumnToSCID" => 3,
         "EnumObjects" | "CreateViewObject" | "GetAttributesOf" | "CompareIDs" | "GetDisplayNameOf"
-        | "Next" => 4,
+        | "Next" | "GetDefaultColumn" | "GetDetailsEx" | "GetDetailsOf" => 4,
         "BindToObject" | "BindToStorage" => 5,
         "SetNameOf" => 6,
         "ParseDisplayName" | "GetUIObjectOf" => 7,
@@ -407,10 +440,20 @@ fn bind(
         free(ctx, slot);
         return result;
     }
-    let Some(path) = items_path(base, &items) else {
+    // My Computer, below the desktop: the folder of the drives (#2003:
+    // Double Commander lists its drives by it).
+    if base.is_empty() && matches!(items.as_slice(), [(ITEM_REGITEM, data)] if is_my_computer(data)) {
+        if !is_folder_iid(&wanted) {
+            return E_NOINTERFACE;
+        }
+        let object = folder(ctx, memory, MY_COMPUTER_PATH);
+        write_ptr(memory, out, u64::from(object));
+        return S_OK;
+    }
+    let Some(path) = items_path(fs_base(base), &items) else {
         return E_INVALIDARG;
     };
-    if wanted != IID_ISHELLFOLDER && wanted != IID_IUNKNOWN {
+    if !is_folder_iid(&wanted) {
         return E_NOINTERFACE;
     }
     if !is_dir(&path) {
@@ -472,7 +515,7 @@ fn write_strret(ctx: &ApiContext, memory: &mut dyn GuestMemory, strret: u64, tex
 
 /// The items of a folder, sorted, as ID lists of one item.
 fn list_folder(path: &str) -> Vec<Vec<u8>> {
-    if path.is_empty() {
+    if fs_base(path).is_empty() {
         return vec![item(ITEM_DRIVE, b"C:\\\0")];
     }
     let Some(host) = crate::win32::crt::host_path(path.as_bytes()) else {
@@ -518,10 +561,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, method_name: &str, args: &[u32], w: &[u64]) -> u32 {
     use crate::win32::nt6::typeinfo::{read_ptr, write_ptr};
     let this = args[0];
+    // (My Computer's items are the drives, named as the desktop's.)
+    let folder_path = base;
+    let base = fs_base(base);
     match method_name {
         "QueryInterface" => {
             let iid = read_guid(memory, w[1]);
-            if iid == IID_IUNKNOWN || iid == IID_ISHELLFOLDER {
+            if is_folder_iid(&iid) {
                 if let Some(folder) = ctx.shared.borrow_mut().shell_folders.get_mut(&this) {
                     folder.refs += 1;
                 }
@@ -583,7 +629,7 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
             // (window, flags, &enumerator)
             const SHCONTF_FOLDERS: u32 = 0x20;
             const SHCONTF_NONFOLDERS: u32 = 0x40;
-            let items: Vec<Vec<u8>> = list_folder(base)
+            let items: Vec<Vec<u8>> = list_folder(folder_path)
                 .into_iter()
                 .filter(|item| {
                     let folder = item[2] == ITEM_FOLDER || item[2] == ITEM_DRIVE;
@@ -599,7 +645,7 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
             S_OK
         }
         // (The ID list, IID and out pointer whole, #1653.)
-        "BindToObject" => bind(ctx, memory, base, w[1], w[3], w[4]),
+        "BindToObject" => bind(ctx, memory, folder_path, w[1], w[3], w[4]),
         "BindToStorage" | "CreateViewObject" => {
             let out = if method_name == "BindToStorage" { w[4] } else { w[3] };
             write_ptr(memory, out, 0);
@@ -638,7 +684,7 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
         "GetDisplayNameOf" => {
             // (pidl, flags, STRRET*)
             let items = read_items_at(memory, w[1]);
-            if base.is_empty() {
+            if folder_path.is_empty() {
                 let name = match items.as_slice() {
                     [] => Some("Desktop"),
                     [(ITEM_REGITEM, data)] if is_my_computer(data) => Some("My Computer"),
@@ -665,6 +711,12 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
             if w[5] != 0 {
                 write_ptr(memory, w[5], 0);
             }
+            E_NOTIMPL
+        }
+        // IShellFolder2: no searches and no detail columns; a caller
+        // falls back on GetDisplayNameOf (Double Commander's item names).
+        "EnumSearches" => {
+            write_ptr(memory, w[1], 0);
             E_NOTIMPL
         }
         _ => E_NOTIMPL,
@@ -979,7 +1031,7 @@ pub fn bind_to_parent_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, pidl: u
     let parent_size: u32 = items.iter().take(items.len().saturating_sub(1)).map(|(_, data)| data.len() as u32 + 3).sum();
     let wanted = read_guid(memory, iid);
     let status = if parent_size == 0 {
-        if wanted != IID_ISHELLFOLDER && wanted != IID_IUNKNOWN {
+        if !is_folder_iid(&wanted) {
             return E_NOINTERFACE;
         }
         let object = desktop(ctx, memory);
@@ -1383,3 +1435,7 @@ mod tests {
         assert_eq!(m.read_bytes(OUT as u32, 56), Some(vec![0; 56]), "nothing at the low halves");
     }
 }
+
+#[cfg(test)]
+#[path = "shellfolder_folder2_tests.rs"]
+mod folder2_tests;
