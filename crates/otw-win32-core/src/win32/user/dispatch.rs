@@ -1846,6 +1846,20 @@ pub(super) fn dispatch_call(
             let at = (a(5), a(6), a(7), a(8));
             ok(gray_string(ctx, memory, hdc, brush, output_proc, data, length, at))
         }
+        // DrawStateA: DrawStateW's text in the code page (#2003).
+        "DrawStateA" => {
+            let kind = args[9] & 0xF;
+            if kind != painting::DST_TEXT && kind != painting::DST_PREFIXTEXT {
+                return ok(0);
+            }
+            let bytes = match a(4) {
+                -1 => Vec::new(),
+                0 => read_cstr(memory, args[3]),
+                length => memory.read_bytes(args[3], length.max(0) as usize).unwrap_or_default(),
+            };
+            let text = crate::win32::unicode::ansi_to_wide(&bytes);
+            ok(painting::draw_state_text(ctx, memory, args[0], &text, a(5), a(6), args[9]))
+        }
         "TabbedTextOutA" | "GetTabbedTextExtentA" => {
             // (The text and the tab stops at their whole addresses, #2028.)
             let (hdc, text_va, length) = if name == "TabbedTextOutA" {

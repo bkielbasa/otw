@@ -367,7 +367,7 @@ fn plan(name: &str) -> Option<Plan> {
         "CharUpperW" | "CharLowerW" => Native(1),
         "SetWindowLongW" | "CallWindowProcW" | "DefWindowProcW" | "SendMessageW" | "SendDlgItemMessageW"
         | "RegisterClassW" | "RegisterClassExW" | "GetClassInfoW" | "GetClassInfoExW" | "CreateDialogIndirectParamW"
-        | "SetWindowsHookExW" | "SystemParametersInfoW" | "GrayStringW" | "GetClassLongW" | "GetClassLongA"
+        | "SetWindowsHookExW" | "SystemParametersInfoW" | "GrayStringW" | "DrawStateW" | "GetClassLongW" | "GetClassLongA"
         | "FindWindowExW" | "FindWindowExA" | "MonitorFromWindow" | "GetMonitorInfoW"
         | "GetMonitorInfoA" | "CopyIcon" | "DefDlgProcW" | "DialogBoxIndirectParamW" => Native(match name {
             "CallWindowProcW" | "SendDlgItemMessageW" | "CreateDialogIndirectParamW" | "DialogBoxIndirectParamW" => 5,
@@ -375,6 +375,7 @@ fn plan(name: &str) -> Option<Plan> {
             | "FindWindowExA" | "DefDlgProcW" => 4,
             "SetWindowLongW" | "GetClassInfoW" | "GetClassInfoExW" => 3,
             "GrayStringW" => 9,
+            "DrawStateW" => 10,
             "GetClassLongW" | "GetClassLongA" | "MonitorFromWindow" | "GetMonitorInfoW" | "GetMonitorInfoA" => 2,
             _ => 1,
         }),

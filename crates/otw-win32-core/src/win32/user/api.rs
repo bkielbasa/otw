@@ -195,6 +195,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
             _ => 3,
         },
         "GrayStringA" => 9,
+        "DrawStateA" => 10,
         // (buffer, format, ...): cdecl, so as many values as a format
         // may use are read (the caller pops them).
         "wsprintfA" => 2 + WSPRINTF_VALUES,

@@ -1,0 +1,36 @@
+# DrawStateW of text: what it draws, in which colours, against DrawTextW (#2003).
+name: state2003
+on:
+  push:
+    branches: [ci-2003]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT state2003.c user32.lib gdi32.lib /Febin/state2003.exe *> out\build.txt
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\state2003.exe > out\state2003-${{ matrix.arch }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\state2003-${{ matrix.arch }}.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: state2003-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

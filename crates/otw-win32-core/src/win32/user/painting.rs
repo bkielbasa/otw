@@ -800,6 +800,111 @@ pub fn scroll_range_empty(min: i32, max: i32, page: u32) -> bool {
     max <= min || (page > 0 && (max as i64 - min as i64 + 1) <= page as i64)
 }
 
+/// DrawState's image types and effects (`uFlags`).
+pub const DST_TEXT: u32 = 0x1;
+pub const DST_PREFIXTEXT: u32 = 0x2;
+pub const DSS_DISABLED: u32 = 0x20;
+pub const DSS_HIDEPREFIX: u32 = 0x200;
+pub const DSS_PREFIXONLY: u32 = 0x400;
+
+/// The DrawTextW flags DrawState draws a text with (Windows, #2003, probe
+/// state2003): DT_NOCLIP from its point, whatever cx and cy, on one
+/// line; DST_TEXT shows '&' (DT_NOPREFIX); DSS_HIDEPREFIX and
+/// DSS_PREFIXONLY are DT_HIDEPREFIX and DT_PREFIXONLY.
+pub fn draw_state_text_flags(flags: u32) -> u32 {
+    const DT_SINGLELINE: u32 = 0x20;
+    const DT_NOCLIP: u32 = 0x100;
+    const DT_NOPREFIX: u32 = 0x800;
+    const DT_HIDEPREFIX: u32 = 0x10_0000;
+    const DT_PREFIXONLY: u32 = 0x20_0000;
+    let mut text_flags = DT_NOCLIP | DT_SINGLELINE;
+    if flags & 0xF == DST_TEXT {
+        text_flags |= DT_NOPREFIX;
+    }
+    if flags & DSS_HIDEPREFIX != 0 {
+        text_flags |= DT_HIDEPREFIX;
+    }
+    if flags & DSS_PREFIXONLY != 0 {
+        text_flags |= DT_PREFIXONLY;
+    }
+    text_flags
+}
+
+/// DrawState of a text (DST_TEXT, DST_PREFIXTEXT), as Windows draws it
+/// (#2003, probe state2003; Lazarus's TBitBtn draws its caption so):
+/// DSS_NORMAL is DrawTextW's picture at (x, y) in the DC's colours and
+/// background mode; DSS_DISABLED is embossed, the text in
+/// COLOR_3DHILIGHT one pixel right and down and in COLOR_3DSHADOW over
+/// it at (x, y), no background, whatever the mode. The DC's colours and
+/// mode stay. Other effects (DSS_UNION, DSS_MONO) are drawn as
+/// DSS_NORMAL. Always TRUE, an empty text too.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_state_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, text: &[u16], x: i32, y: i32, flags: u32) -> u32 {
+    let call = |memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]| -> u32 {
+        crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
+    };
+    if text.is_empty() {
+        return 1;
+    }
+    let text_flags = draw_state_text_flags(flags);
+    let units = text.len() as u32;
+    let va = scratch(ctx, units * 2 + 2 + 16);
+    let rect = va + units * 2 + 2;
+    crate::win32::unicode::write_wide(memory, va, text, true);
+    let put_rect = |memory: &mut dyn GuestMemory, r: [i32; 4]| {
+        let _ = memory.write_bytes(rect, &r.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+    };
+    if flags & DSS_DISABLED == 0 {
+        put_rect(memory, [x, y, x, y]);
+        call(memory, "USER32.dll", "DrawTextW", &[hdc, va, units, rect, text_flags]);
+        free_scratch(ctx, va);
+        return 1;
+    }
+    // The text's size, then the text white on black in a monochrome
+    // bitmap, blitted twice (DSPDxax: its white pixels the brush's
+    // colour, the others as they were).
+    const DT_CALCRECT: u32 = 0x400;
+    put_rect(memory, [0, 0, 0, 0]);
+    call(memory, "USER32.dll", "DrawTextW", &[hdc, va, units, rect, text_flags | DT_CALCRECT]);
+    let size = memory.read_bytes(rect + 8, 8).unwrap_or_default();
+    let (cx, cy) = match size.as_slice() {
+        [a, b, c, d, e, f, g, h] => (i32::from_le_bytes([*a, *b, *c, *d]), i32::from_le_bytes([*e, *f, *g, *h])),
+        _ => (0, 0),
+    };
+    if cx > 0 && cy > 0 {
+        let memdc = call(memory, "GDI32.dll", "CreateCompatibleDC", &[hdc]);
+        let bitmap = call(memory, "GDI32.dll", "CreateBitmap", &[cx as u32, cy as u32, 1, 1, 0]);
+        let old_bitmap = call(memory, "GDI32.dll", "SelectObject", &[memdc, bitmap]);
+        let black = call(memory, "GDI32.dll", "GetStockObject", &[4]); // BLACK_BRUSH
+        let old_brush = call(memory, "GDI32.dll", "SelectObject", &[memdc, black]);
+        call(memory, "GDI32.dll", "PatBlt", &[memdc, 0, 0, cx as u32, cy as u32, 0x00F0_0021]); // PATCOPY
+        call(memory, "GDI32.dll", "SelectObject", &[memdc, old_brush]);
+        call(memory, "GDI32.dll", "SetTextColor", &[memdc, 0xFF_FFFF]);
+        call(memory, "GDI32.dll", "SetBkMode", &[memdc, 1]); // TRANSPARENT
+        let font = call(memory, "GDI32.dll", "GetCurrentObject", &[hdc, 6]); // OBJ_FONT
+        let old_font = if font != 0 { call(memory, "GDI32.dll", "SelectObject", &[memdc, font]) } else { 0 };
+        put_rect(memory, [0, 0, 0, 0]);
+        call(memory, "USER32.dll", "DrawTextW", &[memdc, va, units, rect, text_flags]);
+        if old_font != 0 {
+            call(memory, "GDI32.dll", "SelectObject", &[memdc, old_font]);
+        }
+        let fg = call(memory, "GDI32.dll", "SetTextColor", &[hdc, 0]);
+        let bg = call(memory, "GDI32.dll", "SetBkColor", &[hdc, 0xFF_FFFF]);
+        let saved_brush = call(memory, "GDI32.dll", "SelectObject", &[hdc, gdi::SYSBRUSH_BASE + 20 * 4]); // COLOR_3DHILIGHT
+        call(memory, "GDI32.dll", "BitBlt", &[hdc, (x + 1) as u32, (y + 1) as u32, cx as u32, cy as u32, memdc, 0, 0, 0x00E2_0746]);
+        call(memory, "GDI32.dll", "SelectObject", &[hdc, gdi::SYSBRUSH_BASE + 16 * 4]); // COLOR_3DSHADOW
+        call(memory, "GDI32.dll", "BitBlt", &[hdc, x as u32, y as u32, cx as u32, cy as u32, memdc, 0, 0, 0x00E2_0746]);
+        call(memory, "GDI32.dll", "SelectObject", &[hdc, saved_brush]);
+        call(memory, "GDI32.dll", "SetTextColor", &[hdc, fg]);
+        call(memory, "GDI32.dll", "SetBkColor", &[hdc, bg]);
+        call(memory, "GDI32.dll", "SelectObject", &[memdc, old_bitmap]);
+        call(memory, "GDI32.dll", "DeleteObject", &[bitmap]);
+        call(memory, "GDI32.dll", "DeleteDC", &[memdc]);
+    }
+    free_scratch(ctx, va);
+    1
+}
+
 /// GrayString, drawn as Windows draws it, through GDI calls (so a
 /// metafile DC records them, #359): the text (or the output procedure's
 /// drawing) white on black in a monochrome bitmap of a memory DC, ANDed

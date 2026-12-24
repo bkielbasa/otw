@@ -1,0 +1,92 @@
+COLOR_3DHILIGHT=FFFFFF COLOR_3DSHADOW=A0A0A0 COLOR_GRAYTEXT=6D6D6D
+prefix &Ok wdata=0 transparent: ret=1 box=(3,8)-(18,19) changed=96 colours=AC8FED:2,2D00FF:2,0000FF:10,002DED:2
+  after: text=FF0000 bk=0000FF mode=1
+  same as DrawTextW(len -1, flags 0x100): 1
+prefix &Ok wdata=3 transparent: ret=1 box=(3,8)-(18,19) changed=96 colours=AC8FED:2,2D00FF:2,0000FF:10,002DED:2
+  after: text=FF0000 bk=0000FF mode=1
+  same as DrawTextW(len 3, flags 0x100): 1
+prefix &Ok wdata=2 transparent: ret=1 box=(3,8)-(12,19) changed=58 colours=AC8FED:2,2D00FF:2,0000FF:10,002DED:2
+  after: text=FF0000 bk=0000FF mode=1
+  same as DrawTextW(len 2, flags 0x100): 1
+prefix &Ok wdata=-1 transparent: ret=1 box=(120,40)-(0,0) changed=0 colours=
+  after: text=FF0000 bk=0000FF mode=1
+  same as DrawTextW(len -1, flags 0x100): 0
+text &Ok wdata=0 transparent: ret=1 box=(4,8)-(24,17) changed=129 colours=C8ACE4:14,2D2DF6:1,2D51DB:1,AC8FED:2
+  after: text=FF0000 bk=0000FF mode=1
+  same as DrawTextW(len -1, flags 0x900): 1
+prefix &Ok hideprefix transparent: ret=1 box=(3,8)-(18,17) changed=88 colours=AC8FED:2,2D00FF:2,0000FF:2,002DED:2
+  after: text=FF0000 bk=0000FF mode=1
+  same as DrawTextW(len -1, flags 0x100100): 1
+prefix &Ok prefixonly transparent: ret=1 box=(4,18)-(12,19) changed=8 colours=0000FF:8
+  after: text=FF0000 bk=0000FF mode=1
+  same as DrawTextW(len -1, flags 0x200100): 1
+prefix &Ok cx=8 cy=6 transparent: ret=1 box=(3,8)-(18,19) changed=96 colours=AC8FED:2,2D00FF:2,0000FF:10,002DED:2
+  after: text=FF0000 bk=0000FF mode=1
+  same as DrawTextW(len -1, flags 0x100): 1
+prefix &Ok disabled transparent: ret=1 box=(4,8)-(19,20) changed=84 colours=A0A0A0:45,FFFFFF:39
+  after: text=FF0000 bk=0000FF mode=1
+prefix &Ok disabled hideprefix transparent: ret=1 box=(5,8)-(19,18) changed=68 colours=A0A0A0:37,FFFFFF:31
+  after: text=FF0000 bk=0000FF mode=1
+prefix &Ok union transparent: ret=1 box=(4,8)-(14,19) changed=19 colours=000000:19
+  after: text=FF0000 bk=0000FF mode=1
+prefix empty transparent: ret=1 box=(120,40)-(0,0) changed=0 colours=
+  after: text=FF0000 bk=0000FF mode=1
+prefix two lines transparent: ret=1 box=(3,8)-(18,17) changed=95 colours=C88FED:2,0000F6:3,71ACC8:6,C8ACE4:13
+  after: text=FF0000 bk=0000FF mode=1
+  same as DrawTextW(len -1, flags 0x100): 0
+prefix &Ok wdata=0 opaque: ret=1 box=(3,6)-(19,19) changed=208 colours=FF0000:112,DB00B6:2,3A00FF:3,0000FF:10
+  after: text=FF0000 bk=0000FF mode=2
+  same as DrawTextW(len -1, flags 0x100): 1
+prefix &Ok wdata=3 opaque: ret=1 box=(3,6)-(19,19) changed=208 colours=FF0000:112,DB00B6:2,3A00FF:3,0000FF:10
+  after: text=FF0000 bk=0000FF mode=2
+  same as DrawTextW(len 3, flags 0x100): 1
+prefix &Ok wdata=2 opaque: ret=1 box=(3,6)-(13,19) changed=130 colours=FF0000:72,DB00B6:2,3A00FF:2,0000FF:10
+  after: text=FF0000 bk=0000FF mode=2
+  same as DrawTextW(len 2, flags 0x100): 1
+prefix &Ok wdata=-1 opaque: ret=1 box=(120,40)-(0,0) changed=0 colours=
+  after: text=FF0000 bk=0000FF mode=2
+  same as DrawTextW(len -1, flags 0x100): 0
+text &Ok wdata=0 opaque: ret=1 box=(3,6)-(25,19) changed=286 colours=FF0000:157,FF0090:14,3A00DB:4,3A0066:1
+  after: text=FF0000 bk=0000FF mode=2
+  same as DrawTextW(len -1, flags 0x900): 1
+prefix &Ok hideprefix opaque: ret=1 box=(2,6)-(19,19) changed=221 colours=FF0000:133,DB00B6:2,3A00FF:3,0000FF:2
+  after: text=FF0000 bk=0000FF mode=2
+  same as DrawTextW(len -1, flags 0x100100): 1
+prefix &Ok prefixonly opaque: ret=1 box=(4,18)-(12,19) changed=8 colours=0000FF:8
+  after: text=FF0000 bk=0000FF mode=2
+  same as DrawTextW(len -1, flags 0x200100): 1
+prefix &Ok cx=8 cy=6 opaque: ret=1 box=(3,6)-(19,19) changed=208 colours=FF0000:112,DB00B6:2,3A00FF:3,0000FF:10
+  after: text=FF0000 bk=0000FF mode=2
+  same as DrawTextW(len -1, flags 0x100): 1
+prefix &Ok disabled opaque: ret=1 box=(4,8)-(19,20) changed=84 colours=A0A0A0:45,FFFFFF:39
+  after: text=FF0000 bk=0000FF mode=2
+prefix &Ok disabled hideprefix opaque: ret=1 box=(5,8)-(19,18) changed=68 colours=A0A0A0:37,FFFFFF:31
+  after: text=FF0000 bk=0000FF mode=2
+prefix &Ok union opaque: ret=1 box=(4,8)-(14,19) changed=19 colours=000000:19
+  after: text=FF0000 bk=0000FF mode=2
+prefix empty opaque: ret=1 box=(120,40)-(0,0) changed=0 colours=
+  after: text=FF0000 bk=0000FF mode=2
+prefix two lines opaque: ret=1 box=(3,6)-(19,19) changed=208 colours=FF0000:113,FF00B6:2,0000DB:3,900000:6
+  after: text=FF0000 bk=0000FF mode=2
+  same as DrawTextW(len -1, flags 0x100): 0
+  ..............................
+  ..............................
+  ..............................
+  ..............................
+  ....ssss...s..................
+  ...s.hhhs..sh.................
+  ...sh...sh.sh.................
+  ...sh...sh.sh.s...............
+  ...sh...sh.shs.h..............
+  ...sh...sh.ss.h...............
+  ...sh...sh.shs................
+  ...sh...sh.sh.s...............
+  ....ssss.h.sh..s..............
+  .....hhhh...h...h.............
+  ..ssssssss....................
+  ...hhhhhhhh...................
+  ..............................
+  ..............................
+  ..............................
+  ..............................
+exit=0

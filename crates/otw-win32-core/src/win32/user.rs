@@ -48,6 +48,8 @@ mod frame_tests;
 mod capture_tests;
 #[cfg(test)]
 mod movesize_tests;
+#[cfg(test)]
+mod drawstate_tests;
 mod geometry;
 mod painting;
 mod zoom;

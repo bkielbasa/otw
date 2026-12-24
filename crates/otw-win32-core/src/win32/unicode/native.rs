@@ -841,6 +841,25 @@ pub(super) fn native(
             0x42 | 0x43 => crate::win32::access::system_parameter(ctx, memory, args[0], w(2), args[3], true).unwrap_or(0),
             _ => call_a(ctx, memory, dll, "SystemParametersInfoA", args, caller),
         },
+        // DrawStateW(hdc, brush, output proc, lData, wData, x, y, cx, cy,
+        // flags) of a text: wData its length, 0 up to its NUL; -1 draws
+        // nothing and is TRUE (Windows, #2003). Icons, bitmaps and
+        // output procedures are not drawn yet (FALSE).
+        "DrawStateW" => {
+            use crate::win32::user::{DST_PREFIXTEXT, DST_TEXT};
+            let kind = args[9] & 0xF;
+            if kind == DST_TEXT || kind == DST_PREFIXTEXT {
+                let length = args[4] as i32;
+                let text = match length {
+                    -1 => Vec::new(),
+                    0 => counted(memory, w(3), u32::MAX),
+                    _ => counted(memory, w(3), args[4]),
+                };
+                crate::win32::user::draw_state_text(ctx, memory, args[0], &text, args[5] as i32, args[6] as i32, args[9])
+            } else {
+                0
+            }
+        }
         "GrayStringW" => {
             // lpData is a string only without an output procedure.
             let mut a_args = args.to_vec();
