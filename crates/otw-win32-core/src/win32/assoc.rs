@@ -182,6 +182,16 @@ pub fn friendly(file: &str) -> String {
     out
 }
 
+/// What the shell calls files of extension `ext` (`.txt`) for the user
+/// (SHGetFileInfo's type name, #1921): the class's FriendlyTypeName when
+/// it is a plain text (an indirect `@file,-id` one is not read), else the
+/// class's own name for itself (its default value). None when no class
+/// is registered or it names itself nothing.
+pub fn type_name(ext: &str, hkcu: &str) -> Option<String> {
+    let prog_id = prog_id(ext, hkcu)?;
+    class_value(hkcu, &prog_id, "FriendlyTypeName").filter(|name| !name.starts_with('@')).or_else(|| class_value(hkcu, &prog_id, ""))
+}
+
 /// The program that opens `ext` for the user, with how (None: nothing
 /// opens it).
 pub fn default_handler(ext: &str, hkcu: &str) -> Option<Handler> {

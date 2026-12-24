@@ -143,6 +143,7 @@ pub mod empty_path;
 pub mod shell;
 pub mod shellpath;
 pub mod shellfolder;
+pub mod shfileinfo;
 pub mod spawn;
 pub mod mapped_file;
 pub mod xp;

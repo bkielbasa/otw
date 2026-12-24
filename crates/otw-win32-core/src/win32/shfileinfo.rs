@@ -1,0 +1,233 @@
+//! SHGetFileInfo (#1920, #1921): what the shell says of a file or folder
+//! (its kind's name, its image in the system image lists, its icon), as
+//! file managers ask it for each row they list (WinSCP 6.7.2's panels:
+//! SHGFI_SYSICONINDEX | SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES, the
+//! image then given to the list view through LVN_GETDISPINFO).
+//!
+//! What Windows answers (`scripts/windows-oracle/shfi1920.c`, run
+//! 51640235765, Windows Server 2025, x86 and x64 alike; kept as
+//! `testdata/shfi1920-windows.txt`):
+//!
+//! - With SHGFI_SYSICONINDEX the system image list (the small one with
+//!   SHGFI_SMALLICON), else 1; every asked part filled in the one call.
+//! - hIcon, dwAttributes and both names cleared when not asked; iIcon
+//!   left as it was unless SHGFI_SYSICONINDEX or SHGFI_ICON asks it.
+//! - The system image list's first images are the shell's own, at fixed
+//!   places (SHGetStockIconInfo's iSysImageIndex): a file of no known
+//!   kind 0, of a known kind 1, a program 2, a folder 3 (SHGFI_OPENICON
+//!   too), an open folder 4, a fixed drive 8. A registered kind's own
+//!   icon is added after them (OTW draws it as a known kind's, 1).
+//! - SHGFI_USEFILEATTRIBUTES takes the kind from the name and the
+//!   attributes given (FILE_ATTRIBUTE_DIRECTORY: a folder), whatever is
+//!   on disk; without it, from the file.
+//! - The kind's name: "File folder" for a folder, "Local Disk" for a
+//!   drive, a registered extension's class's name, "ZZQ File" for an
+//!   extension nobody registered (upper case), "File" for no extension.
+//!   The kinds Windows registers itself are in [`WINDOWS_KINDS`]
+//!   (Microsoft's wording, kept as the values measured).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::{
+    kernel::pe::ImportName,
+    win32::{
+        crt,
+        icon::{shell_icon, ShellIcon},
+        unicode, ApiContext, GuestMemory,
+    },
+};
+
+pub const SHGFI_SMALLICON: u32 = 0x1;
+pub const SHGFI_PIDL: u32 = 0x8;
+pub const SHGFI_USEFILEATTRIBUTES: u32 = 0x10;
+pub const SHGFI_ICON: u32 = 0x100;
+pub const SHGFI_DISPLAYNAME: u32 = 0x200;
+pub const SHGFI_TYPENAME: u32 = 0x400;
+pub const SHGFI_ATTRIBUTES: u32 = 0x800;
+pub const SHGFI_SYSICONINDEX: u32 = 0x4000;
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+
+/// An image of the system image lists: one of the shell's own, or a
+/// system icon (LoadIcon's IDI_*) SHGetStockIconInfo hands out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemImage {
+    Shell(ShellIcon),
+    Idi(u32),
+}
+
+/// The system image lists' images, by index: the shell's own where
+/// Windows has them (0-4, the drives 5-8), then the message boxes' icons
+/// SHGetStockIconInfo serves (Inno Setup 6's setup asks SIID_ERROR's,
+/// then ImageList_GetIcon of it, #1865).
+pub const SYSTEM_IMAGES: [SystemImage; 13] = [
+    SystemImage::Shell(ShellIcon::Document),
+    SystemImage::Shell(ShellIcon::KnownDocument),
+    SystemImage::Idi(32512), // IDI_APPLICATION
+    SystemImage::Shell(ShellIcon::Folder),
+    SystemImage::Shell(ShellIcon::OpenFolder),
+    // 5-7: the removable drives (5.25" and 3.5" floppies, removable),
+    // 8 a fixed one.
+    SystemImage::Shell(ShellIcon::Drive),
+    SystemImage::Shell(ShellIcon::Drive),
+    SystemImage::Shell(ShellIcon::Drive),
+    SystemImage::Shell(ShellIcon::Drive),
+    SystemImage::Idi(32514), // IDI_QUESTION
+    SystemImage::Idi(32515), // IDI_WARNING
+    SystemImage::Idi(32516), // IDI_INFORMATION
+    SystemImage::Idi(32513), // IDI_ERROR
+];
+
+/// The system image index of a file of no known kind, of a known kind, a
+/// program, a folder and a fixed drive.
+pub const DOCUMENT: u32 = 0;
+pub const KNOWN_DOCUMENT: u32 = 1;
+pub const APPLICATION: u32 = 2;
+pub const FOLDER: u32 = 3;
+pub const DRIVE: u32 = 8;
+
+/// The system image list index of the icon LoadIcon gives for `idi`.
+pub fn system_icon_index(idi: u32) -> u32 {
+    SYSTEM_IMAGES.iter().position(|&image| image == SystemImage::Idi(idi)).map_or(u32::MAX, |at| at as u32)
+}
+
+/// A new icon handle of system image `image`.
+pub fn icon_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: SystemImage) -> u32 {
+    match image {
+        SystemImage::Idi(idi) => call(ctx, memory, "USER32.dll", "LoadIconW", &[0, idi]),
+        SystemImage::Shell(kind) => {
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_user_handle();
+            shared.gui.icons.insert(handle, shell_icon(kind));
+            handle
+        }
+    }
+}
+
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
+        .map(|o| o.value)
+        .unwrap_or(0)
+}
+
+/// The kinds of file Windows registers itself: their extension, name and
+/// system image (Windows Server 2025, shfi1920.c; Microsoft's names, kept
+/// as measured). A class the registry has for the extension comes first.
+pub const WINDOWS_KINDS: &[(&str, &str, u32)] = &[
+    (".exe", "Application", APPLICATION),
+    (".com", "MS-DOS Application", APPLICATION),
+    (".dll", "Application extension", KNOWN_DOCUMENT),
+    (".sys", "System file", KNOWN_DOCUMENT),
+    (".txt", "Text Document", KNOWN_DOCUMENT),
+    (".log", "Text Document", KNOWN_DOCUMENT),
+    (".bat", "Windows Batch File", KNOWN_DOCUMENT),
+    (".cmd", "Windows Command Script", KNOWN_DOCUMENT),
+    (".ini", "Configuration settings", KNOWN_DOCUMENT),
+    (".inf", "Setup Information", KNOWN_DOCUMENT),
+    (".lnk", "Shortcut", DOCUMENT),
+    (".chm", "Compiled HTML Help file", KNOWN_DOCUMENT),
+    (".hlp", "Help file", KNOWN_DOCUMENT),
+];
+
+/// What the shell says a file is: its kind's name and its image in the
+/// system image lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kind {
+    pub name: String,
+    pub image: u32,
+}
+
+/// Whether `path` is a drive's root (`C:`, `C:\`).
+fn is_drive_root(path: &str) -> bool {
+    let bytes = path.trim_end_matches(['\\', '/']).as_bytes();
+    bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic()
+}
+
+/// The kind of `path`, a folder when `is_dir`, for the user whose key is
+/// `hkcu`: see the module's notes.
+pub fn kind_of(path: &str, is_dir: bool, hkcu: &str) -> Kind {
+    let kind = |name: &str, image| Kind { name: name.to_string(), image };
+    if is_drive_root(path) {
+        return kind("Local Disk", DRIVE);
+    }
+    if is_dir {
+        return kind("File folder", FOLDER);
+    }
+    let Some(ext) = crate::win32::assoc::extension(path) else {
+        return kind("File", DOCUMENT);
+    };
+    let windows = WINDOWS_KINDS.iter().find(|(known, ..)| *known == ext);
+    if let Some(name) = crate::win32::assoc::type_name(&ext, hkcu) {
+        return Kind { name, image: windows.map_or(KNOWN_DOCUMENT, |w| w.2) };
+    }
+    match windows {
+        Some(&(_, name, image)) => kind(name, image),
+        None => Kind { name: format!("{} File", ext[1..].to_uppercase()), image: DOCUMENT },
+    }
+}
+
+/// SHGetFileInfoW/A(path, attributes, SHFILEINFO*, size, flags): see the
+/// module's notes. `system_list` gives system image list `which` (0
+/// large, 1 small).
+pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32], system_list: impl Fn(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> u32 {
+    let (attributes, info, flags) = (args[1], args[2], args[4]);
+    let answer = |memory: &mut dyn GuestMemory| if flags & SHGFI_SYSICONINDEX != 0 { system_list(ctx, memory, flags & SHGFI_SMALLICON) } else { 1 };
+    // SHGFI_PIDL: the first argument is an ID list, not a path (read as
+    // one, WinSCP's drive C: was named by two CJK characters, the list's
+    // bytes, #1879).
+    let path = if args[0] == 0 {
+        Vec::new()
+    } else if flags & SHGFI_PIDL != 0 {
+        let listed = if args[0] >= 0x10000 { crate::win32::shellfolder::pidl_path(memory, args[0]) } else { None };
+        listed.map(String::into_bytes).unwrap_or_default()
+    } else if wide {
+        crt::wide_path(&unicode::read_wstr(memory, args[0]))
+    } else {
+        crt::read_path(ctx, memory, args[0])
+    };
+    if info == 0 || path.is_empty() {
+        return answer(memory);
+    }
+    let text = String::from_utf8_lossy(&path).into_owned();
+    let is_dir = if flags & SHGFI_USEFILEATTRIBUTES != 0 { attributes & FILE_ATTRIBUTE_DIRECTORY != 0 } else { crt::host_path_in(ctx, &path).is_some_and(|p| p.is_dir()) };
+    let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    let kind = kind_of(&text, is_dir, &hkcu);
+    // SHFILEINFO: hIcon (pointer-sized), iIcon, dwAttributes, then
+    // szDisplayName[260] and szTypeName[80].
+    let ptr = memory.ptr_size();
+    let char_size = if wide { 2 } else { 1 };
+    let names_at = info + ptr + 8;
+    let type_at = names_at + 260 * char_size;
+    let icon = if flags & SHGFI_ICON != 0 { icon_handle(ctx, memory, SYSTEM_IMAGES[kind.image as usize]) } else { 0 };
+    let _ = memory.write_ptr(info, u64::from(icon));
+    if flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) != 0 {
+        let _ = memory.write_u32(info + ptr, kind.image);
+    }
+    // (SHGFI_ATTRIBUTES: the SFGAO_ flags Windows gave a folder and a
+    // file of the probe's.)
+    let sfgao = match (flags & SHGFI_ATTRIBUTES != 0, is_dir) {
+        (false, _) => 0,
+        (true, true) => 0x7080_017F,
+        (true, false) => 0x4040_0177,
+    };
+    let _ = memory.write_u32(info + ptr + 4, sfgao);
+    let display = if flags & SHGFI_DISPLAYNAME != 0 { crate::win32::shellfolder::display_name(&text).into_bytes() } else { Vec::new() };
+    let type_name = if flags & SHGFI_TYPENAME != 0 { kind.name.into_bytes() } else { Vec::new() };
+    for (index, (va, text, room)) in [(names_at, display, 260usize), (type_at, type_name, 80)].into_iter().enumerate() {
+        // (The name whole to a W caller, in the code page to an A one.)
+        if wide {
+            let units = crt::path_wide(&text);
+            unicode::write_wide(memory, va, &units[..units.len().min(room - 1)], true);
+        } else {
+            let text = if index == 0 { crt::path_out(ctx, memory, &text) } else { text };
+            let _ = memory.write_bytes(va, &[&text[..text.len().min(room - 1)], b"\0"].concat());
+        }
+    }
+    answer(memory)
+}
+
+#[cfg(test)]
+#[path = "shfileinfo_tests.rs"]
+mod tests;

@@ -1,0 +1,40 @@
+name: shfi1920
+on:
+  push:
+    branches: [ci-1920]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: SHGetFileInfo (#1920)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 shfi1920.c shell32.lib comctl32.lib ole32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "shfi1920.exe > out\shfi1920.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\shfi1920.txt | Select-Object -Last 10
+          Write-Host "shfi1920.exe exited with $code"
+          cl /nologo /W3 lvimg1920.c user32.lib gdi32.lib comctl32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "lvimg1920.exe > out\lvimg1920.txt 2>&1"
+          Write-Host "lvimg1920.exe exited with $LASTEXITCODE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shfi1920-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

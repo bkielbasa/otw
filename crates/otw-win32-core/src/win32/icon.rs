@@ -454,6 +454,127 @@ pub fn system_icon(id: u32) -> Option<Icon> {
         ),
         _ => return None,
     };
+    Some(from_art(art))
+}
+
+/// The shell's own icons in the system image list (SHGetFileInfo's
+/// indexes for a file of no kind, one of a known kind, a folder, an open
+/// folder and a drive, #1920): OTW's drawings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellIcon {
+    Document,
+    KnownDocument,
+    Folder,
+    OpenFolder,
+    Drive,
+}
+
+/// The icon of `kind`.
+pub fn shell_icon(kind: ShellIcon) -> Icon {
+    let art = match kind {
+        // A sheet of paper with a folded corner.
+        ShellIcon::Document => concat!(
+            "..kkkkkkkkk.....",
+            "..kwwwwwwwkk....",
+            "..kwwwwwwwkwk...",
+            "..kwwwwwwwkwwk..",
+            "..kwwwwwwwkkkkk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kkkkkkkkkkkkk.",
+        ),
+        // The sheet with lines of text.
+        ShellIcon::KnownDocument => concat!(
+            "..kkkkkkkkk.....",
+            "..kwwwwwwwkk....",
+            "..kwwwwwwwkwk...",
+            "..kwbbbbbwkwwk..",
+            "..kwwwwwwwkkkkk.",
+            "..kwbbbbbbbbbwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwbbbbbbbbbwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwbbbbbbbbbwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwbbbbbbbbbwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kwbbbbbbwwwwk.",
+            "..kwwwwwwwwwwwk.",
+            "..kkkkkkkkkkkkk.",
+        ),
+        // A yellow folder with a tab.
+        ShellIcon::Folder => concat!(
+            "................",
+            "................",
+            ".kkkkk..........",
+            "kyyyyyk.........",
+            "kyyyyyykkkkkkkk.",
+            "kyyyyyyyyyyyyyyk",
+            "kyyyyyyyyyyyyyyk",
+            "kyyyyyyyyyyyyyyk",
+            "kyyyyyyyyyyyyyyk",
+            "kyyyyyyyyyyyyyyk",
+            "kyyyyyyyyyyyyyyk",
+            "kyyyyyyyyyyyyyyk",
+            "kyyyyyyyyyyyyyyk",
+            "kkkkkkkkkkkkkkkk",
+            "................",
+            "................",
+        ),
+        // The folder open: its front tilted.
+        ShellIcon::OpenFolder => concat!(
+            "................",
+            "................",
+            ".kkkkk..........",
+            "kyyyyyk.........",
+            "kyyyyyykkkkkkk..",
+            "kyyyyyyyyyyyyyk.",
+            "kyyyykkkkkkkkkkk",
+            "kyyykyyyyyyyyyyk",
+            "kyyykyyyyyyyyyk.",
+            "kyykyyyyyyyyyyk.",
+            "kyykyyyyyyyyyk..",
+            "kykyyyyyyyyyyk..",
+            "kykyyyyyyyyyk...",
+            "kkkkkkkkkkkkk...",
+            "................",
+            "................",
+        ),
+        // A grey box with a green light.
+        ShellIcon::Drive => concat!(
+            "................",
+            "................",
+            "................",
+            "................",
+            "................",
+            "..kkkkkkkkkkkk..",
+            ".kwwwwwwwwwwwwk.",
+            "kggggggggggggggk",
+            "kggggggggggggggk",
+            "kggggggggggggGGk",
+            "kggggggggggggGGk",
+            "kggggggggggggggk",
+            "kkkkkkkkkkkkkkkk",
+            "................",
+            "................",
+            "................",
+        ),
+    };
+    // (A folder's yellow is a softer one than the warning sign's.)
+    from_art(&art.replace('y', "o"))
+}
+
+/// 16x16 art (k black, w white, b blue, y yellow, o a folder's yellow, r
+/// red, g grey, G green, anything else clear) drawn at both sizes.
+fn from_art(art: &str) -> Icon {
     let pixels = art
         .bytes()
         .map(|code| match code {
@@ -463,6 +584,8 @@ pub fn system_icon(id: u32) -> Option<Icon> {
             b'y' => Some(0xFFFF00),
             b'r' => Some(0xFF0000),
             b'g' => Some(0x808080),
+            b'G' => Some(0x00C000),
+            b'o' => Some(0xF0C850),
             _ => None,
         })
         .collect();
@@ -471,10 +594,10 @@ pub fn system_icon(id: u32) -> Option<Icon> {
         height: 16,
         pixels,
     };
-    Some(Icon {
+    Icon {
         large: scale(&small, 32),
         small,
-    })
+    }
 }
 
 /// An icon handle's image `width` pixels wide (the small one for 16 or

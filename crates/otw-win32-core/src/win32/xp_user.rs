@@ -16,6 +16,7 @@ use crate::{
         gfx::{self, Rect, Rgb},
         read_cstr,
         security::FileOp,
+        shfileinfo::{system_icon_index, SYSTEM_IMAGES},
         unicode, ApiContext, ApiOutcome, GuestMemory,
     },
 };
@@ -92,18 +93,6 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, a
 /// SYSSMALL, JUMBO and 5), as Windows has them (run 51515553840).
 const SYSTEM_LIST_SIZES: [u32; 6] = [32, 16, 48, 16, 256, 12];
 
-/// The system image lists' images, by index (LoadIcon's IDI_*): a file's
-/// (SHGetFileInfo's index 0), then the stock icons SHGetStockIconInfo
-/// serves. Windows has more, in an order of its own; a program takes an
-/// index from the shell and asks the list for its image (Inno Setup 6's
-/// setup asks SIID_ERROR's, then ImageList_GetIcon of it, #1865).
-const SYSTEM_ICONS: [u32; 5] = [32512, 32514, 32515, 32516, 32513];
-
-/// The system image list index of the icon LoadIcon gives for `idi`.
-fn system_icon_index(idi: u32) -> u32 {
-    SYSTEM_ICONS.iter().position(|&known| known == idi).map_or(u32::MAX, |at| at as u32)
-}
-
 /// The SHIL_ lists past the two `system_image_lists` (SHGetImageList).
 #[derive(Default)]
 struct MoreSystemLists([u32; 4]);
@@ -119,12 +108,13 @@ fn system_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32)
     let size = SYSTEM_LIST_SIZES[at];
     let handle = call(ctx, memory, "COMCTL32.dll", "ImageList_Create", &[size, size, 0x21, 4, 4]);
     // The shell's own references: two (SHGetImageList's first answer
-    // holds three on Windows, run 51529322496). Its images: the system
-    // icons SHGetFileInfo's and SHGetStockIconInfo's indexes name.
+    // holds three on Windows, run 51529322496). Its images: the shell's
+    // and the system icons SHGetFileInfo's and SHGetStockIconInfo's
+    // indexes name.
     if handle != 0 {
         call(ctx, memory, "COMCTL32.dll", "OTW_IL_AddRef", &[handle]);
-        for idi in SYSTEM_ICONS {
-            let icon = call(ctx, memory, "USER32.dll", "LoadIconW", &[0, idi]);
+        for image in SYSTEM_IMAGES {
+            let icon = crate::win32::shfileinfo::icon_handle(ctx, memory, image);
             call(ctx, memory, "COMCTL32.dll", "ImageList_ReplaceIcon", &[handle, u32::MAX, icon]);
         }
     }
@@ -1100,57 +1090,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "SHGetImageList" => ok(get_image_list(ctx, memory, args[0], args[1], args[2])),
         "SHGetFileInfoW" | "SHGetFileInfoA" => {
-            // SHGetFileInfo(path, attributes, SHFILEINFO*, size, flags)
-            let wide = name.ends_with('W');
-            let flags = args[4];
-            if flags & 0x4000 != 0 {
-                // SHGFI_SYSICONIMAGELIST: the system image list.
-                let list = system_image_list(ctx, memory, flags & 0x1);
-                if args[2] != 0 {
-                    let _ = memory.write_u32(args[2] + 4, 0);
-                }
-                return ok(list);
-            }
-            // SHGFI_PIDL: the first argument is an ID list, not a path
-            // (read as one, WinSCP's drive C: was named by two CJK
-            // characters, the list's bytes, #1879).
-            let path = if flags & 0x8 != 0 {
-                let listed = if args[0] >= 0x10000 { crate::win32::shellfolder::pidl_path(memory, args[0]) } else { None };
-                listed.map(String::into_bytes).unwrap_or_default()
-            } else if wide {
-                crt::wide_path(&unicode::read_wstr(memory, args[0]))
-            } else {
-                crt::read_path(ctx, memory, args[0])
-            };
-            if args[2] == 0 {
-                return ok(1);
-            }
-            let display = crate::win32::shellfolder::display_name(&String::from_utf8_lossy(&path)).into_bytes();
-            let is_dir = crt::host_path_in(ctx, &path).is_some_and(|p| p.is_dir());
-            let kind: &[u8] = if is_dir { b"File Folder" } else { b"File" };
-            let (name_size, type_size) = (260usize, 80usize);
-            let char_size = if wide { 2 } else { 1 };
-            // SHFILEINFO: hIcon (pointer-sized), iIcon, dwAttributes,
-            // then the names.
-            let names_at = 8 + memory.ptr_size() as usize;
-            let mut info = vec![0u8; names_at + (name_size + type_size) * char_size];
-            let attributes: u32 = if is_dir { 0x2000_0000 } else { 0 };
-            info[names_at - 4..names_at].copy_from_slice(&attributes.to_le_bytes());
-            let _ = memory.write_bytes(args[2], &info);
-            let name_va = args[2] + names_at as u32;
-            let type_va = name_va + (name_size * char_size) as u32;
-            for (index, (va, text)) in [(name_va, &display[..]), (type_va, kind)].into_iter().enumerate() {
-                // (The name whole to a W caller, in the code page to an A one.)
-                if wide {
-                    let units = crt::path_wide(text);
-                    unicode::write_wide(memory, va, &units[..units.len().min(259)], true);
-                } else {
-                    let text = if index == 0 { crt::path_out(ctx, memory, text) } else { text.to_vec() };
-                    let text = &text[..text.len().min(259)];
-                    let _ = memory.write_bytes(va, &[text, b"\0"].concat());
-                }
-            }
-            ok(1)
+            // SHGetFileInfo(path, attributes, SHFILEINFO*, size, flags):
+            // `shfileinfo` (#1920, #1921).
+            ok(crate::win32::shfileinfo::get_file_info(ctx, memory, name.ends_with('W'), args, system_image_list))
         }
         "SHGetStockIconInfo" => {
             // SHGetStockIconInfo(siid, flags, SHSTOCKICONINFO*): Qt's message
