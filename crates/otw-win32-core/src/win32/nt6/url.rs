@@ -37,7 +37,7 @@ pub const URL_ESCAPE_SEGMENT_ONLY: u32 = 0x0000_2000;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "PathIsURLW" | "PathRemoveBackslashW" | "StrToIntW" => 1,
+        "PathIsURLW" | "PathRemoveBackslashW" => 1,
         "StrCmpW" | "StrCmpIW" | "StrChrW" | "StrChrIW" | "StrCmpLogicalW" => 2,
         "StrCmpNW" | "StrCmpNIW" | "StrRChrW" => 3,
         "UrlCanonicalizeW" | "UrlUnescapeW" | "UrlEscapeW" | "PathCreateFromUrlW" | "UrlCreateFromPathW" => 4,
@@ -117,7 +117,6 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
             }
             s.iter().rposition(|&u| u == p(2) as u16).map_or(0, |at| p(0) as u64 + 2 * at as u64)
         }
-        "StrToIntW" => str_to_int(&text(memory, p(0))) as i64 as u64,
         // (path): the backslash ending it gone, unless it is a root; the
         // end of the path.
         "PathRemoveBackslashW" => {
@@ -201,21 +200,6 @@ pub fn scheme(url: &str) -> Option<&str> {
         && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
         && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
     .then_some(scheme)
-}
-
-/// `StrToInt`: an optional sign and the decimal digits that follow it.
-pub fn str_to_int(text: &str) -> i32 {
-    let (negative, digits) = match text.as_bytes().first() {
-        Some(b'-') => (true, &text[1..]),
-        Some(b'+') => (false, &text[1..]),
-        _ => (false, text),
-    };
-    let value = digits.bytes().take_while(u8::is_ascii_digit).fold(0i32, |n, d| n.wrapping_mul(10).wrapping_add((d - b'0') as i32));
-    if negative {
-        value.wrapping_neg()
-    } else {
-        value
-    }
 }
 
 /// Whether `text` is a DOS path: `C:\...`, `C:/...` or `\\server\share`.
@@ -587,9 +571,6 @@ mod tests {
         assert_eq!(unescape("a%20b%2fc?x=%20", true), "a b/c?x=%20");
         assert_eq!(unescape("a%20b%2fc?x=%20", false), "a b/c?x= ");
         assert_eq!(unescape("100%", false), "100%");
-        assert_eq!(str_to_int("-42abc"), -42);
-        assert_eq!(str_to_int("+7"), 7);
-        assert_eq!(str_to_int(" 5"), 0, "no blanks skipped");
         assert!(scheme("C:\\x").is_none());
         assert_eq!(scheme("file:///C:/x"), Some("file"));
     }

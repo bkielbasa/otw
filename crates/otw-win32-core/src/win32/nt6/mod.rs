@@ -66,6 +66,7 @@ pub mod proxyargs;
 pub mod proxymgr;
 pub mod psmidl;
 pub mod psreg;
+mod strtoint;
 mod url;
 pub mod roiid;
 pub mod rot;
@@ -154,6 +155,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| clr::arg_count(name))
         .or_else(|| netfx::arg_count(name))
         .or_else(|| url::arg_count(name))
+        .or_else(|| strtoint::arg_count(name))
         .or_else(|| roiid::arg_count(name))
         .or_else(|| nls::arg_count(name))
         .or_else(|| mui::arg_count(name))
@@ -206,6 +208,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| clr::call(ctx, memory, name, &a))
         .or_else(|| netfx::call(ctx, memory, name, &a))
         .or_else(|| url::call(ctx, memory, name, &a))
+        .or_else(|| strtoint::call(ctx, memory, name, &a))
         .or_else(|| roiid::call(ctx, memory, name, &a))
         .or_else(|| nls::call(ctx, memory, name, &a))
         .or_else(|| mui::call(ctx, memory, name, &a))
