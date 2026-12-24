@@ -984,6 +984,15 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
             ok(secs as u64)
         }
+        // A 32-bit time_t (GIMP's Inno Setup script imports it, #2003):
+        // -1 past January 2038, where it cannot say the time.
+        "_time32" => {
+            let secs = time32(now().0);
+            if p(0) != 0 {
+                let _ = memory.write_bytes(p(0), &secs.to_le_bytes());
+            }
+            ok(u64::from(secs as u32))
+        }
         "clock" => {
             let started = state(ctx, |s| *s.started.get_or_insert_with(std::time::Instant::now));
             ok(started.elapsed().as_millis() as u64)

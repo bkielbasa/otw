@@ -15,6 +15,12 @@ pub(super) fn now() -> (i64, u32) {
     (us.div_euclid(1_000_000), (us.rem_euclid(1_000_000) / 1000) as u32)
 }
 
+/// A time in seconds as a 32-bit time_t (`_time32`): -1 where it does
+/// not fit (past 03:14:07 UTC on 19 January 2038, or before 1901).
+pub(super) fn time32(secs: i64) -> i32 {
+    i32::try_from(secs).unwrap_or(-1)
+}
+
 /// struct tm of local time (the machine's zone), tm_isdst set.
 pub(super) fn local_broken_down(utc: i64) -> [i32; 9] {
     let (local, daylight) = crate::win32::clock::api::crt_local(utc);
