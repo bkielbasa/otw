@@ -47,6 +47,7 @@ pub mod io_routines;
 pub mod dirwatch;
 pub mod modern;
 pub mod smallapi;
+pub mod strret;
 pub mod uxtheme;
 pub mod native;
 pub mod x64;

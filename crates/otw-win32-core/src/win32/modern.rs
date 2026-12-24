@@ -60,7 +60,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "DecryptFileW" => 2,
         "SystemFunction040" | "SystemFunction041" => 3,
         // (condition mask as two stack slots, type mask, condition)
-        "VerSetConditionMask" | "IUnknown_QueryService" => 4,
+        "VerSetConditionMask" | "IUnknown_QueryService" | "StrRetToBufW" => 4,
         // (info, type mask, condition mask as two stack slots)
         "RtlVerifyVersionInfo" => 4,
         "InitiateSystemShutdownExW" => 6,
@@ -898,6 +898,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let path = unicode::read_wstr(memory, args[0]);
             let absolute = path.first() == Some(&(b'\\' as u16)) || path.get(1) == Some(&(b':' as u16));
             ok(u32::from(!absolute))
+        }
+        // (STRRET, item, buffer, size): Double Commander's (#1913).
+        "StrRetToBufW" => {
+            let w = crate::win32::x64::whole_args(ctx, &args[..4]);
+            ok(crate::win32::strret::to_buf_w(ctx, memory, w[0], w[1], w[2], args[3]))
         }
         // (path): `\`, `X:\`, `\\server` and `\\server\share` with nothing
         // after (#1852, `api1852.c root`); NULL FALSE.
