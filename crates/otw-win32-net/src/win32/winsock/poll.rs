@@ -149,7 +149,10 @@ fn ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: us
 fn poll_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     let thread = memory.current_thread();
     let timeout = args[2] as i32;
-    let deadline = match ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.remove(&thread) {
+    // (Taken out first: a `match` on it would hold the borrow through
+    // `ended`, which borrows again, #1906.)
+    let pending = ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.remove(&thread);
+    let deadline = match pending {
         Some(super::select::PendingSelect { ended: Some(end), .. }) => return ended(ctx, memory, args, count, end),
         Some(pending) => pending.deadline,
         None if timeout < 0 => None,

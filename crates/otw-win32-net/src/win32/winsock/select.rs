@@ -167,7 +167,10 @@ fn closed_outcome(shared: &mut SharedState, memory: &mut dyn GuestMemory, args: 
 
 fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     let thread = memory.current_thread();
-    let deadline = match ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.remove(&thread) {
+    // (Taken out first: a `match` on it would hold the borrow through
+    // `ended`, which borrows again, #1906.)
+    let pending = ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.remove(&thread);
+    let deadline = match pending {
         Some(PendingSelect { ended: Some(end), .. }) => return ended(ctx, memory, args, count, end),
         Some(pending) => pending.deadline,
         None if args[4] == 0 => None,
@@ -268,3 +271,7 @@ pub(super) fn select_poll(
     let _ = write_fd_set(memory, args[3], &ready_except);
     Some(ok(shared.ext.get_mut::<WinSockState>(), total as u32, count))
 }
+
+#[cfg(test)]
+#[path = "select_tests.rs"]
+mod tests;
