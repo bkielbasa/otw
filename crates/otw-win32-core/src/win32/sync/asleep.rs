@@ -33,6 +33,10 @@
 //! (yet) stopped, is read and set in the same shape where its runner
 //! reads a thread in its call ([`sleeps`]: the bare-metal kernel's), as
 //! Windows answers without SuspendThread first (round 1603, #1603).
+//! A wait for messages is in win32u's stub of its USER32 call
+//! (`nt::win32u`), USER32's return address at its stack pointer where
+//! Windows has one there ([`frame`]); a blocking read's naps in NtReadFile's
+//! ([`reads`]; round 1602, #1602). (ARM64: not measured, left as it was.)
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -40,43 +44,120 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::Wait;
-use crate::kernel::memory::FullRegisters;
+use crate::kernel::memory::{FullRegisters, GuestMemoryAt};
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
-/// The NTDLL function Windows waits in for `wait`: one handle
+/// The system call stub Windows has a waiting thread in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stub {
+    /// NTDLL's stub of the function.
+    Ntdll(&'static str),
+    /// win32u's stub of the function (a wait for messages, #1602).
+    Win32u(&'static str),
+}
+
+/// The win32u functions Windows waits for messages in (`ctx1108.c` round
+/// 1602): GetMessage's, ...
+pub const GET_MESSAGE: &str = "NtUserGetMessage";
+/// ... MsgWaitForMultipleObjects' and MsgWaitForMultipleObjectsEx's, ...
+pub const MSG_WAIT: &str = "NtUserMsgWaitForMultipleObjectsEx";
+/// ... and WaitMessage's.
+pub const WAIT_MESSAGE: &str = "NtUserWaitMessage";
+
+/// Whether Windows' USER32 calls win32u's `function` itself, so that a
+/// thread waiting in it has USER32's return address at its stack pointer
+/// (round 1602, Server 2025: "[sp] USER32"): GetMessage's; MsgWait's of a
+/// 32-bit process (a 64-bit one's USER32 jumps to it: "[sp] image");
+/// never WaitMessage's.
+fn through_user32(function: &str, x64: bool) -> bool {
+    function == GET_MESSAGE || (function == MSG_WAIT && !x64)
+}
+
+/// The stub Windows waits in for `wait` of `thread`: one handle
 /// NtWaitForSingleObject, more NtWaitForMultipleObjects, none
-/// NtDelayExecution (Sleep, SleepEx); the waits OTW makes for critical
-/// sections, slim locks and addresses are given NtWaitForSingleObject
-/// (all in NTDLL, as every wait measured). None for a wait that takes
-/// messages: Windows' is win32u's, which OTW has not.
-fn wait_function(wait: &Wait) -> Option<&'static str> {
+/// NtDelayExecution (Sleep, SleepEx), or NtReadFile while the thread is
+/// in a blocking read ([`reads`]: its naps); the waits OTW makes for
+/// critical sections, slim locks and addresses are given
+/// NtWaitForSingleObject (all in NTDLL, as every wait measured); a wait
+/// for messages win32u's function of its call. None for a wait for
+/// messages OTW does not know the call of.
+fn stub_of(ctx: &ApiContext, thread: Option<u32>, wait: &Wait) -> Option<Stub> {
     if wait.messages {
-        return None;
+        return wait.win32u.map(Stub::Win32u);
     }
     let other = wait.section != 0 || wait.srw != 0 || wait.wake_key != 0 || wait.address != 0;
-    Some(match wait.handles.len() {
-        0 if !other => "NtDelayExecution",
+    Some(Stub::Ntdll(match wait.handles.len() {
+        0 if !other => thread.and_then(|t| ctx.shared.borrow().sync.reads.get(&t).copied()).unwrap_or("NtDelayExecution"),
         0 | 1 => "NtWaitForSingleObject",
         _ => "NtWaitForMultipleObjects",
-    })
+    }))
+}
+
+/// The calling thread is in a blocking read (a pipe's ReadFile, a
+/// console's): until [`read_over`], its naps are NtReadFile's wait, as
+/// Windows has such a thread (round 1602: "read: pc ntdll NtReadFile",
+/// "conread: pc ntdll NtReadFile").
+pub fn reads(ctx: &ApiContext, thread: u32) {
+    ctx.shared.borrow_mut().sync.reads.insert(thread, "NtReadFile");
+}
+
+/// The calling thread's blocking read is over.
+pub fn read_over(ctx: &ApiContext, thread: u32) {
+    ctx.shared.borrow_mut().sync.reads.remove(&thread);
 }
 
 /// `full`, the registers of a thread in a wait where its call returns,
 /// as Windows gives them: the PC past the `syscall` of the wait's stub
 /// in NTDLL, the stack pointer at the return address, x64's Rax the
 /// service number and x86's Eax 0 (`ctx1108.c` round 1570, "kind ...").
-/// Unchanged for a wait OTW has no stub for (messages, ARM64).
+/// Unchanged for a wait OTW has no stub for (ARM64).
 pub fn shape(ctx: &ApiContext, wait: &Wait, full: &mut FullRegisters) {
-    shape_in(ctx, wait_function(wait), full);
+    shape_in(ctx, stub_of(ctx, None, wait), full);
 }
 
-/// [`shape`] for a wait in NTDLL's `function` (None: unchanged).
-fn shape_in(ctx: &ApiContext, function: Option<&str>, full: &mut FullRegisters) {
-    let Some((pc, service)) = function.and_then(|name| crate::win32::nt::service_stub_return(ctx, name)) else { return };
+/// [`shape`] for a wait in `stub` (None: unchanged). In win32u's stub
+/// of a function USER32 calls ([`through_user32`]), the stack pointer is
+/// at USER32's return address ([`frame`]), the program's past it.
+fn shape_in(ctx: &ApiContext, stub: Option<Stub>, full: &mut FullRegisters) {
     let x64 = ctx.shared.borrow().x64;
+    let (found, user32) = match stub {
+        Some(Stub::Ntdll(name)) => (crate::win32::nt::service_stub_return(ctx, name), false),
+        Some(Stub::Win32u(name)) => (crate::win32::nt::win32u::win32u_stub_return(ctx, name), through_user32(name, x64)),
+        None => return,
+    };
+    let Some((pc, service)) = found else { return };
+    let size = if x64 { 8 } else { 4 };
     full.rip = u64::from(pc);
-    full.gpr[4] = full.gpr[4].wrapping_sub(if x64 { 8 } else { 4 });
+    full.gpr[4] = full.gpr[4].wrapping_sub(if user32 { 2 * size } else { size });
     full.gpr[0] = if x64 { u64::from(service) } else { 0 };
+}
+
+/// Where USER32's call of win32u's stub returns (`memory::USER32_RETURN`)
+/// in this process.
+pub fn user32_return(ctx: &ApiContext) -> Option<u32> {
+    let user32 = crate::win32::kernel32::process_module_handle(ctx, "user32.dll")?;
+    Some(user32 + crate::kernel::memory::USER32_RETURN)
+}
+
+/// The calling thread, at its call (its registers at the call's thunk,
+/// the return address at its stack pointer), is about to wait in `wait`:
+/// for a wait Windows has in a win32u stub USER32 calls, USER32's return
+/// address goes under the program's, where [`shape`] has the stack
+/// pointer, so that a stack walk from the context goes through USER32 to
+/// the program, as on Windows ("[sp] USER32"; x64 "walk USER32 image").
+/// (Below the stack pointer, which nothing of the thread's uses while it
+/// is in the call; written again each time it waits, as a callback run
+/// meanwhile may have used it.)
+pub(super) fn frame(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, wait: &Wait) {
+    let x64 = ctx.shared.borrow().x64;
+    let Some(Stub::Win32u(function)) = stub_of(ctx, Some(thread), wait) else { return };
+    if !through_user32(function, x64) || memory.is_arm64() {
+        return;
+    }
+    let Some(back) = user32_return(ctx) else { return };
+    let Some(at_call) = crate::win32::nt6::current_registers(memory, x64, false) else { return };
+    let at = at_call.gpr[4].wrapping_sub(if x64 { 8 } else { 4 });
+    let _ = memory.write_ptr_at(at, u64::from(back));
 }
 
 /// The waiting thread, asked to stop, has been parked by its runner
@@ -85,13 +166,15 @@ fn shape_in(ctx: &ApiContext, function: Option<&str>, full: &mut FullRegisters) 
 /// Windows' shape (once). (Taking turns, it comes off the CPU, where
 /// [`registers`] reads it.)
 pub(super) fn note_parked(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, wait: &Wait) {
+    frame(ctx, memory, thread, wait);
     if crate::kernel::suspend::parked(thread).is_none() && memory.others_running() {
         let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
         let Some(mut full) = crate::win32::nt6::current_registers(memory, x64, arm64) else { return };
         crate::kernel::memory::at_call_return(&mut full, x64 || arm64, arm64, &mut |at| u32::try_from(at).ok().and_then(|at| memory.read_ptr(at)));
         crate::kernel::suspend::park(thread, full, true);
     }
-    crate::kernel::suspend::reshape(thread, |full| shape(ctx, wait, full));
+    let stub = stub_of(ctx, Some(thread), wait);
+    crate::kernel::suspend::reshape(thread, |full| shape_in(ctx, stub, full));
 }
 
 /// The calling thread, on a CPU of its own, is about to sleep in `wait`
@@ -102,7 +185,8 @@ pub(super) fn note_parked(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread
 /// its call (the bare-metal kernel's: its registers at the call), not
 /// where the call returns.
 pub(super) fn sleeps(ctx: &ApiContext, thread: u32, wait: &Wait) {
-    ctx.shared.borrow_mut().sync.sleeping.insert(thread, wait_function(wait));
+    let stub = stub_of(ctx, Some(thread), wait);
+    ctx.shared.borrow_mut().sync.sleeping.insert(thread, stub);
 }
 
 /// The calling thread has taken its process's lock back from its sleep
@@ -128,15 +212,15 @@ pub(super) fn registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32)
     if let Some(parked) = crate::kernel::suspend::parked(id).filter(|p| p.in_call) {
         return Some(parked.registers);
     }
-    let function = {
+    let stub = {
         let shared = ctx.shared.borrow();
         match shared.sync.waits.get(&id) {
-            Some(wait) => wait_function(wait),
+            Some(wait) => stub_of(ctx, Some(id), wait),
             None => *shared.sync.sleeping.get(&id)?,
         }
     };
     let mut full = memory.thread_registers(id)?;
-    shape_in(ctx, function, &mut full);
+    shape_in(ctx, stub, &mut full);
     Some(full)
 }
 

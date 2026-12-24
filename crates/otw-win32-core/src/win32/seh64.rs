@@ -379,6 +379,9 @@ fn module_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option<
     let pc = image_view(ctx, memory, pc);
     let mut bases = vec![ctx.image_base];
     bases.extend(ctx.modules.borrow().iter().map(|m| m.image_base));
+    // win32u's stubs have their function table (a waiting thread's
+    // stack walk, #1602).
+    bases.push(crate::kernel::memory::WIN32U_HANDLE64);
     for base in bases {
         if base == 0 || pc < base as u64 {
             continue;

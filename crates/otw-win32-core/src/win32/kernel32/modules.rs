@@ -17,7 +17,10 @@ fn system_module(name: &str) -> Option<u32> {
         "winspool" => 0xBFA8_0000,
         "comctl32" => 0xBFA0_0000,
         "kernel32" => crate::kernel::memory::KERNEL32_HANDLE32,
-        "user32" => 0xBFF6_0000,
+        "user32" => crate::kernel::memory::USER32_HANDLE32,
+        // The image of the system call stubs USER32's message waits are
+        // in (`nt::win32u`, #1602).
+        "win32u" => crate::kernel::memory::WIN32U_HANDLE32,
         "gdi32" => 0xBFF3_0000,
         "advapi32" => 0xBFEF_0000,
         "shell32" => 0xBFE0_0000,
@@ -137,7 +140,8 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
     Some(match handle {
         0xBFF7_0000 | crate::kernel::memory::KERNEL32_HANDLE64 => "KERNEL32.dll",
         KERNELBASE_HANDLE | crate::kernel::memory::KERNELBASE_HANDLE64 => "KERNELBASE.dll",
-        0xBFF6_0000 => "USER32.dll",
+        crate::kernel::memory::USER32_HANDLE32 | crate::kernel::memory::USER32_HANDLE64 => "USER32.dll",
+        crate::kernel::memory::WIN32U_HANDLE32 | crate::kernel::memory::WIN32U_HANDLE64 => "win32u.dll",
         0xBFF3_0000 => "GDI32.dll",
         0xBFEF_0000 => "ADVAPI32.dll",
         0xBFE0_0000 => "SHELL32.dll",
@@ -293,6 +297,9 @@ pub fn process_module_handle(ctx: &ApiContext, name: &str) -> Option<u32> {
     Some(match handle {
         0xBFF7_0000 => crate::kernel::memory::KERNEL32_HANDLE64,
         KERNELBASE_HANDLE => crate::kernel::memory::KERNELBASE_HANDLE64,
+        // Their images of headers (and stubs, #1602) above KERNELBASE's.
+        crate::kernel::memory::USER32_HANDLE32 => crate::kernel::memory::USER32_HANDLE64,
+        crate::kernel::memory::WIN32U_HANDLE32 => crate::kernel::memory::WIN32U_HANDLE64,
         _ => handle,
     })
 }

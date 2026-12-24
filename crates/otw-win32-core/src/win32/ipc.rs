@@ -641,6 +641,8 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
             }
             None => {
                 cancel::block(ctx, memory, handle);
+                // (In NtReadFile's stub as on Windows, until `cancel::unblock`, #1602.)
+                sync::asleep::reads(ctx, memory.current_thread());
                 if sync::nap_off_cpu(ctx, memory, 5) {
                     return Read::Again;
                 }

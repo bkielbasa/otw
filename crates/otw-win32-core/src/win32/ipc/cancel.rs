@@ -96,6 +96,7 @@ pub(super) fn cancelled(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
     }
     b.remove(at);
     drop(b);
+    sync::asleep::read_over(ctx, thread);
     turn::release(ctx, memory);
     true
 }
@@ -104,6 +105,7 @@ pub(super) fn cancelled(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
 pub(super) fn unblock(ctx: &ApiContext, memory: &dyn GuestMemory) {
     let (pid, thread) = me(ctx, memory);
     blocked().retain(|x| x.pid != pid || x.thread != thread);
+    sync::asleep::read_over(ctx, thread);
     turn::release(ctx, memory);
 }
 

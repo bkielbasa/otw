@@ -59,10 +59,15 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
         return;
     }
     let _doing = std::doing("wait: park for messages");
+    // (Read meanwhile as Windows has a thread in GetMessage, #1602.)
+    let wait = Wait { messages: true, win32u: Some(super::asleep::GET_MESSAGE), ..Wait::default() };
+    super::asleep::frame(ctx, memory, thread, &wait);
+    super::asleep::sleeps(ctx, thread, &wait);
     crate::kernel::lock::unlocked(|| {
         memory.sync_memory();
         crate::win32::kobj::park(std::time::Duration::from_millis(ms))
     });
+    super::asleep::woke(ctx, thread);
     memory.sync_memory();
 }
 
@@ -520,6 +525,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         }
         first_look = false;
         drop(doing);
+        // (Its frames as Windows' while it is off the CPU, #1602.)
+        super::asleep::frame(ctx, memory, thread, &wait);
         if memory.suspend_thread() {
             ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
             return Outcome::Suspended;
@@ -632,7 +639,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // Until another process changes something, or a while.
             let _ = generation;
             let doing = std::doing("wait: park");
-            // (Read meanwhile in Windows' shape, #1603.)
+            // (Read meanwhile in Windows' shape, #1603, its frames as
+            // Windows', #1602.)
+            super::asleep::frame(ctx, memory, thread, &wait);
             super::asleep::sleeps(ctx, thread, &wait);
             crate::kernel::lock::unlocked(|| {
                 // Keep up with other threads' memory changes meanwhile,

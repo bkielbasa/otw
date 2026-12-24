@@ -83,7 +83,7 @@ const WINDOWS_DLLS: &[&str] = &[
     "netutils", "newdev", "ninput", "normaliz", "ntdsapi", "odbc32", "olecli32", "oledlg", "olepro32", "olesvr32",
     "olethk32", "opengl32", "pdh", "rasapi32", "rasman", "resutils", "riched20", "rometadata", "rsaenh", "samlib",
     "schannel", "sechost", "sfc", "sfc_os", "shdocvw", "slc", "srvcli", "sxs", "tapi32", "tbs",
-    "twinapi", "url", "vssapi", "wbemprox", "wimgapi", "win32u", "windowscodecs", "winnsi", "winscard", "winsta",
+    "twinapi", "url", "vssapi", "wbemprox", "wimgapi", "windowscodecs", "winnsi", "winscard", "winsta",
     "wintypes", "winusb", "wkscli", "wlanapi", "wldap32", "ws2help", "wsnmp32", "xaudio2_8", "xaudio2_9",
     "xinput9_1_0", "xmllite",
 ];

@@ -82,13 +82,14 @@ fn a_thread_asleep_in_a_wait_it_was_not_suspended_in_is_read_in_its_stub() {
                 assert_eq!(kept_line(kept, &format!("{kind} exit")), format!("{kind} exit 100"));
             }
         }
-        // (A wait for messages is win32u's on Windows, which OTW has not,
-        // #1602: where its call returns, as a thread off the CPU.)
-        assert_eq!(kept_pc(kept, "nosusp message:"), "win32u NtUserGetMessage");
+        // A wait for messages is in win32u's stub of its call (#1602,
+        // `win32u_waits_tests`).
         let waiter = 0x1603_0020 + u32::from(wide);
         let mut m = Views::new(if wide { 8 } else { 4 });
-        let (ctx, mut w) = asleep(&mut m, wide, 0x1603_0001, waiter, &Wait { messages: true, ..Wait::default() });
-        assert_eq!(super::stopped_registers(&ctx, &mut w, waiter), Some(returning(wide)));
+        let (ctx, mut w) = asleep(&mut m, wide, 0x1603_0001, waiter, &Wait { messages: true, win32u: Some(asleep::GET_MESSAGE), ..Wait::default() });
+        let full = super::stopped_registers(&ctx, &mut w, waiter).expect("read");
+        assert_eq!(stub_of(&ctx, full.rip), kept_pc(kept, "nosusp message:"));
+        asleep::woke(&ctx, waiter);
     }
 }
 

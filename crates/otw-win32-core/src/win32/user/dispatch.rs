@@ -1129,7 +1129,7 @@ pub(super) fn dispatch_call(
                 get_message_hooks(ctx, memory, args[0], true);
                 return ok((message.message != WM_QUIT) as u32);
             }
-            if crate::win32::sync::suspend_for_messages(ctx, memory) {
+            if crate::win32::sync::suspend_for_messages(ctx, memory, crate::win32::sync::asleep::GET_MESSAGE) {
                 return ok(1);
             }
             let message = fetch_message(ctx, memory, args[1], args[2], args[3], true, true);
@@ -1199,7 +1199,7 @@ pub(super) fn dispatch_call(
                 // message comes, as in GetMessage: NSIS's Banner plug-in
                 // waits so on a thread of its own while the installer's
                 // goes on (Firefox's uninstaller hung with its banner).
-                if crate::win32::sync::suspend_for_messages(ctx, memory) {
+                if crate::win32::sync::suspend_for_messages(ctx, memory, crate::win32::sync::asleep::WAIT_MESSAGE) {
                     return ok(1);
                 }
                 if !memory.has_host() {

@@ -235,7 +235,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ctx.shared.borrow_mut().last_error = super::refuse::ERROR_INVALID_PARAMETER;
                 return ok(WAIT_FAILED);
             }
-            let spec = Wait { handles, all, messages, alertable, ..Wait::default() };
+            // (Both MsgWait calls are in win32u's NtUserMsgWaitForMultipleObjectsEx, #1602.)
+            let win32u = messages.then_some(super::asleep::MSG_WAIT);
+            let spec = Wait { handles, all, messages, win32u, alertable, ..Wait::default() };
             if !messages {
                 let outcome = wait(ctx, memory, spec, timeout);
                 return ok(finish(ctx, memory, outcome));

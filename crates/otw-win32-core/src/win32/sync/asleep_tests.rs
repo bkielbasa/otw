@@ -95,10 +95,14 @@ pub(super) fn process(wide: bool, m: &mut Views) -> ApiContext {
     ctx
 }
 
-/// The NTDLL function whose system call stub `pc` is in, named as
-/// `ctx1108.c` names the PC's module and function ("pc ntdll
-/// NtWaitForSingleObject"), or "other".
+/// The NTDLL or win32u function whose system call stub `pc` is in, named
+/// as `ctx1108.c` names the PC's module and function ("pc ntdll
+/// NtWaitForSingleObject", "pc win32u NtUserGetMessage"), or "other".
 pub(super) fn stub_of(ctx: &ApiContext, pc: u64) -> String {
+    let mut win32u = crate::win32::nt::win32u::WIN32U_EXPORTS.iter().map(|&(name, _)| name);
+    if let Some(name) = win32u.find(|name| crate::win32::nt::win32u::win32u_stub_return(ctx, name).is_some_and(|(at, _)| u64::from(at) == pc)) {
+        return format!("win32u {name}");
+    }
     let services = ctx.shared.borrow().nt.services.clone();
     let image = u64::from(crate::kernel::memory::NTDLL_HANDLE)..u64::from(crate::kernel::memory::NTDLL_HANDLE) + u64::from(crate::kernel::memory::NTDLL_SIZE);
     if !image.contains(&pc) {
@@ -152,9 +156,12 @@ fn a_thread_in_each_kind_of_wait_is_in_ntdlls_stub_of_it() {
             }
             assert_eq!(full.gpr[3], 0xDC, "the other registers as they are");
         }
-        // A wait for messages is win32u's on Windows, which OTW has not:
-        // where the call returns, as before.
-        assert_eq!(kept_pc(kept, "kind message:"), "win32u NtUserGetMessage");
+        // A wait for messages is in win32u's stub of its call (#1602;
+        // its USER32 frame: `win32u_waits_tests`); one whose call OTW
+        // does not know is left where the call returns.
+        let mut full = returning(wide);
+        asleep::shape(&ctx, &Wait { messages: true, win32u: Some(asleep::GET_MESSAGE), ..Wait::default() }, &mut full);
+        assert_eq!(stub_of(&ctx, full.rip), kept_pc(kept, "kind message:"));
         let mut full = returning(wide);
         asleep::shape(&ctx, &Wait { messages: true, ..Wait::default() }, &mut full);
         assert_eq!(full, returning(wide));

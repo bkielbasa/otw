@@ -96,6 +96,9 @@ pub struct Wait {
     deadline: Option<u64>,
     /// Messages also end the wait.
     messages: bool,
+    /// A wait for messages: the win32u function Windows waits in for the
+    /// USER32 call making it (`asleep::GET_MESSAGE`, ..., #1602).
+    win32u: Option<&'static str>,
     /// WaitOnAddress: the address and the value it had; a different value
     /// ends the wait.
     address: u64,
@@ -175,7 +178,10 @@ pub struct SyncState {
     /// Threads asleep in a wait on a CPU of their own (without the
     /// process's lock), by thread: the NTDLL function Windows has them
     /// in (`asleep::sleeps`), None for a wait it has no stub for.
-    pub(crate) sleeping: HashMap<u32, Option<&'static str>>,
+    pub(crate) sleeping: HashMap<u32, Option<asleep::Stub>>,
+    /// Threads in a blocking read (a pipe's or a console's ReadFile), by
+    /// thread: the NTDLL function Windows has them in (`asleep::reads`).
+    pub(crate) reads: HashMap<u32, &'static str>,
     /// The waits of threads put back on the CPU, while they run: the call
     /// they make again keeps its deadline. (Only then: a thread that goes on
     /// does not wait any more, whatever it does next.)
@@ -410,13 +416,18 @@ fn name_arg(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<String>
 /// Take the running thread off the CPU until a message comes for it, if
 /// it can come off (another thread is under it): GetMessage is then made
 /// again when it next runs. A thread that cannot (the first, or one that
-/// is inside a callback) waits where it is.
-pub fn suspend_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+/// is inside a callback) waits where it is. `win32u`: the function
+/// Windows waits in for the call (`asleep::GET_MESSAGE`,
+/// `asleep::WAIT_MESSAGE`, #1602).
+pub fn suspend_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, win32u: &'static str) -> bool {
     let thread = memory.current_thread();
+    let wait = Wait { messages: true, win32u: Some(win32u), timeout: INFINITE, ..Wait::default() };
+    // (Its frames as Windows' while it is off the CPU: written before it
+    // comes off, while its registers are at the call.)
+    asleep::frame(ctx, memory, thread, &wait);
     if !memory.suspend_thread() {
         return false;
     }
-    let wait = Wait { messages: true, timeout: INFINITE, ..Wait::default() };
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
     true
 }
@@ -608,6 +619,8 @@ mod remote_thread_tests;
 mod asleep_tests;
 #[cfg(all(test, feature = "std"))]
 mod unsuspended_tests;
+#[cfg(all(test, feature = "std"))]
+mod win32u_waits_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,

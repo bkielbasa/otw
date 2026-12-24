@@ -33,6 +33,37 @@ pub const KERNEL32_SIZE64: u32 = 0x1_0000;
 pub const KERNELBASE_HANDLE64: u32 = KERNEL32_HANDLE64 + KERNEL32_SIZE64;
 /// The size of KERNELBASE's image in a 64-bit process.
 pub const KERNELBASE_SIZE64: u32 = 0x1_0000;
+/// win32u's module handle in a 64-bit process, above KERNELBASE's: the
+/// system call stubs of USER32's message waits (`win32::nt::win32u`),
+/// where Windows has a thread waiting for messages (#1602).
+pub const WIN32U_HANDLE64: u32 = KERNELBASE_HANDLE64 + KERNELBASE_SIZE64;
+/// The size of win32u's image, and of USER32's, in a 64-bit process.
+pub const USER_IMAGE_SIZE64: u32 = 0x1_0000;
+/// USER32's module handle in a 64-bit process, above win32u's: headers
+/// and the place its GetMessage calls win32u's stub from
+/// ([`USER32_RETURN`]).
+pub const USER32_HANDLE64: u32 = WIN32U_HANDLE64 + USER_IMAGE_SIZE64;
+/// win32u's handle in a 32-bit process (in the system DLLs' span; moved
+/// down with it for a large-address-aware one, `system_handle32`).
+pub const WIN32U_HANDLE32: u32 = 0xBE20_0000;
+/// USER32's handle in a 32-bit process (Windows 95's address).
+pub const USER32_HANDLE32: u32 = 0xBFF6_0000;
+/// Where USER32's image has the return address of its call of win32u's
+/// NtUserGetMessage (x86: and NtUserMsgWaitForMultipleObjectsEx), which a
+/// thread waiting for messages has at its stack pointer, as on Windows
+/// (`ctx1108.c` round 1602): a `ret` with no function table entry, a leaf
+/// whose return address, at the stack pointer past it, is the program's
+/// call.
+pub const USER32_RETURN: u32 = 0x7FE0;
+/// USER32's code there: `ret`.
+pub const USER32_RETURN_CODE: [u8; 1] = [0xC3];
+
+/// USER32's image of headers with its code at [`USER32_RETURN`].
+fn user32_image(mut headers: Vec<u8>) -> Vec<u8> {
+    headers.resize(USER32_RETURN as usize, 0);
+    headers.extend_from_slice(&USER32_RETURN_CODE);
+    headers
+}
 
 /// Where Windows maps KUSER_SHARED_DATA, the page of system facts every
 /// process can read (installers read the Windows version from it).
@@ -116,25 +147,29 @@ pub fn kernel32_headers_for(machine: u16) -> Vec<u8> {
 }
 
 /// The images of the subsystem's DLLs an x64 process has from its
-/// start, each (base, size, headers): NTDLL's, KERNEL32's and
-/// KERNELBASE's.
-pub fn system_images64() -> [(u32, u32, Vec<u8>); 3] {
+/// start, each (base, size, headers): NTDLL's, KERNEL32's, KERNELBASE's,
+/// win32u's and USER32's.
+pub fn system_images64() -> [(u32, u32, Vec<u8>); 5] {
     system_images64_for(super::pe::IMAGE_FILE_MACHINE_AMD64)
 }
 
 /// The images of the subsystem's DLLs a 64-bit process of `machine` has
-/// from its start, each (base, size, headers): NTDLL's, KERNEL32's and
-/// KERNELBASE's.
-pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 3] {
+/// from its start, each (base, size, headers): NTDLL's, KERNEL32's,
+/// KERNELBASE's, win32u's and USER32's.
+pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 5] {
     let mut kernelbase = image_headers_for(machine, KERNELBASE_HANDLE64, KERNELBASE_SIZE64);
+    let mut user32 = image_headers_for(machine, USER32_HANDLE64, USER_IMAGE_SIZE64);
     if machine == super::pe::IMAGE_FILE_MACHINE_AMD64 {
         kernelbase.resize(RAISE_RETURN64 as usize, 0);
         kernelbase.extend_from_slice(&RAISE_EXCEPTION_RETURN64);
+        user32 = user32_image(user32);
     }
     [
         (NTDLL_HANDLE, NTDLL_SIZE, ntdll_headers_for(machine)),
         (KERNEL32_HANDLE64, KERNEL32_SIZE64, kernel32_headers_for(machine)),
         (KERNELBASE_HANDLE64, KERNELBASE_SIZE64, kernelbase),
+        (WIN32U_HANDLE64, USER_IMAGE_SIZE64, image_headers_for(machine, WIN32U_HANDLE64, USER_IMAGE_SIZE64)),
+        (USER32_HANDLE64, USER_IMAGE_SIZE64, user32),
     ]
 }
 
@@ -159,18 +194,18 @@ pub const KERNELBASE_HANDLE32: u32 = 0xBE38_0000;
 pub const SYSTEM_IMAGE32_SIZE: u32 = 0x1_0000;
 
 /// The images of the subsystem's DLLs a 32-bit process has from its start,
-/// each (base, size, headers): NTDLL's, KERNEL32's and KERNELBASE's, at
-/// the handles GetModuleHandle gives for them. Programs read a module's
-/// headers at its handle: 32-bit Firefox's mozglue checks NTDLL's
-/// `MZ`/`PE` signatures and SizeOfImage before `main` (#172).
-pub fn system_images32() -> [(u32, u32, Vec<u8>); 3] {
+/// each (base, size, headers): NTDLL's, KERNEL32's, KERNELBASE's, win32u's
+/// and USER32's, at the handles GetModuleHandle gives for them. Programs
+/// read a module's headers at its handle: 32-bit Firefox's mozglue checks
+/// NTDLL's `MZ`/`PE` signatures and SizeOfImage before `main` (#172).
+pub fn system_images32() -> [(u32, u32, Vec<u8>); 5] {
     system_images32_for(false)
 }
 
 /// The same for a 32-bit process that is large address aware or not:
 /// its KERNEL32 and KERNELBASE are elsewhere (`system_handle32`).
-pub fn system_images32_for(large_address_aware: bool) -> [(u32, u32, Vec<u8>); 3] {
-    [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32].map(|handle| {
+pub fn system_images32_for(large_address_aware: bool) -> [(u32, u32, Vec<u8>); 5] {
+    [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32, WIN32U_HANDLE32, USER32_HANDLE32].map(|handle| {
         let base = system_handle32(handle, large_address_aware);
         let mut bytes = image_headers32(base, SYSTEM_IMAGE32_SIZE);
         let code: &[u8] = match handle {
@@ -181,6 +216,9 @@ pub fn system_images32_for(large_address_aware: bool) -> [(u32, u32, Vec<u8>); 3
         if !code.is_empty() {
             bytes.resize(RAISE_RETURN32 as usize, 0);
             bytes.extend_from_slice(code);
+        }
+        if handle == USER32_HANDLE32 {
+            bytes = user32_image(bytes);
         }
         (base, SYSTEM_IMAGE32_SIZE, bytes)
     })
@@ -2468,7 +2506,7 @@ mod tests {
         // mozglue reads NTDLL's headers at its module handle and checks
         // MZ, PE, the PE32 magic and SizeOfImage >= 0x138 (#172).
         let bases: Vec<u32> = system_images32().iter().map(|image| image.0).collect();
-        assert_eq!(bases, [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32]);
+        assert_eq!(bases, [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32, WIN32U_HANDLE32, USER32_HANDLE32]);
         for (base, size, headers) in system_images32() {
             let image = super::super::pe::PeImage::parse(headers.clone()).expect("headers parse");
             assert_eq!(image.machine, super::super::pe::IMAGE_FILE_MACHINE_I386);

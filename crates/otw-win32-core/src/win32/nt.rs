@@ -26,11 +26,14 @@ mod rtl;
 mod rtl_native;
 mod hstring;
 mod exports;
+pub mod win32u;
 mod security;
 mod remote;
 mod thread_info;
 #[cfg(test)]
 pub(crate) mod thread_info_tests;
+#[cfg(test)]
+mod win32u_tests;
 #[cfg(test)]
 mod system_tests;
 #[cfg(test)]

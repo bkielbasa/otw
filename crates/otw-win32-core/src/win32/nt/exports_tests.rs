@@ -498,7 +498,7 @@ fn a_32_bit_process_has_headers_at_the_handles_get_module_handle_gives() {
     // GetModuleHandle says the DLLs are (#172).
     let (ctx, mut memory) = with_thunks(false);
     let bases: Vec<u32> = crate::kernel::memory::system_images32().iter().map(|image| image.0).collect();
-    let handles: Vec<u32> = ["ntdll.dll", "kernel32.dll", "kernelbase.dll"].iter().map(|name| module_handle(&ctx, &mut memory, name)).collect();
+    let handles: Vec<u32> = ["ntdll.dll", "kernel32.dll", "kernelbase.dll", "win32u.dll", "user32.dll"].iter().map(|name| module_handle(&ctx, &mut memory, name)).collect();
     assert_eq!(handles, bases);
 }
 

@@ -1,0 +1,61 @@
+arch x64
+r1602 message: get -> 1
+r1602 message: pc win32u NtUserGetMessage+0x14 [sp] USER32 after GetMessageW
+r1602 message: flags 0x10001f pc other sp stack base-sp 0xc78 sp&15 8 rax 0x1004 rbx stack rcx stack rdx 0 rsi 0 rdi other rbp 0 r8 0 r9 0 r10 stack r11 stack r12 0 r15 0
+r1602 message: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+r1602 message: exit 4294967295
+r1602 msgwait: get -> 1
+r1602 msgwait: pc win32u NtUserMsgWaitForMultipleObjectsEx+0x14 [sp] image
+r1602 msgwait: flags 0x10001f pc other sp stack base-sp 0x8c8 sp&15 8 rax 0x14d3 rbx other rcx 0x1 rdx stack rsi 0 rdi other rbp 0 r8 other r9 0x1cff r10 0x1 r11 0x1 r12 0 r15 0
+r1602 msgwait: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+r1602 msgwait: exit 100
+r1602 msgwait0: get -> 1
+r1602 msgwait0: pc win32u NtUserMsgWaitForMultipleObjectsEx+0x14 [sp] image
+r1602 msgwait0: flags 0x10001f pc other sp stack base-sp 0xc28 sp&15 8 rax 0x14d3 rbx other rcx 0 rdx 0 rsi 0 rdi other rbp 0 r8 other r9 0x1cff r10 0 r11 0 r12 0 r15 0
+r1602 msgwait0: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+r1602 msgwait0: exit 4294967295
+r1602 msgwaitold: get -> 1
+r1602 msgwaitold: pc win32u NtUserMsgWaitForMultipleObjectsEx+0x14 [sp] image
+r1602 msgwaitold: flags 0x10001f pc other sp stack base-sp 0xb58 sp&15 8 rax 0x14d3 rbx other rcx 0x1 rdx stack rsi 0 rdi other rbp 0 r8 other r9 0x1cff r10 0x1 r11 0x1 r12 0 r15 0
+r1602 msgwaitold: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+r1602 msgwaitold: exit 100
+r1602 waitmessage: get -> 1
+r1602 waitmessage: pc win32u NtUserWaitMessage+0x14 [sp] image
+r1602 waitmessage: flags 0x10001f pc other sp stack base-sp 0x4a8 sp&15 8 rax 0x100a rbx other rcx 0 rdx image rsi 0 rdi other rbp 0 r8 other r9 0 r10 0 r11 0 r12 0 r15 0
+r1602 waitmessage: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+r1602 waitmessage: exit 4294967295
+r1602 read: get -> 1
+r1602 read: pc ntdll NtReadFile+0x14 [sp] KERNELBASE after ReadFile
+r1602 read: flags 0x10001f pc ntdll sp stack base-sp 0x868 sp&15 8 rax 0x6 rbx stack rcx 0xf8 rdx 0 rsi 0 rdi 0xf8 rbp 0 r8 0 r9 0 r10 0xf8 r11 0xf8 r12 0 r15 0
+r1602 read: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+r1602 read: exit 4294967295
+r1602 conread: get -> 1
+r1602 conread: pc ntdll NtReadFile+0x14 [sp] KERNELBASE after ReadFile
+r1602 conread: flags 0x10001f pc ntdll sp stack base-sp 0x5e8 sp&15 8 rax 0x6 rbx stack rcx 0x104 rdx 0 rsi 0 rdi 0x104 rbp 0 r8 0 r9 0 r10 0x104 r11 0x104 r12 0 r15 0
+r1602 conread: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+r1602 conread: exit 4294967295
+r1602 conreadw: get -> 1
+r1602 conreadw: pc ntdll NtDeviceIoControlFile+0x14 [sp] KERNELBASE after ReadConsoleW
+r1602 conreadw: flags 0x10001f pc ntdll sp stack base-sp 0xe78 sp&15 8 rax 0x7 rbx 0x4 rcx 0x4 rdx 0 rsi stack rdi 0x4 rbp other r8 0 r9 0 r10 0x4 r11 0x4 r12 stack r15 stack
+r1602 conreadw: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+r1602 conreadw: exit 4294967295
+r1602 sockread: get -> 0
+r1602 sockread: pc other [sp] 0
+r1602 sockread: flags 0x10001f pc other sp other base-sp 0x33333360be663334 sp&15 12 rax other rbx other rcx other rdx other rsi other rdi other rbp other r8 other r9 other r10 other r11 other r12 other r15 other
+r1602 sockread: cs 0xcccc ds 0xcccc es 0xcccc fs 0xcccc gs 0xcccc ss 0xcccc eflags 0xcccccccc mxcsr 0xcccccccc fltcw 0xcccc fltmx 0xcccccccc dr0 cccccccccccccccc dr6 cccccccccccccccc dr7 cccccccccccccccc
+r1602 sockread: exit 410
+r1602 recv: get -> 1
+r1602 recv: pc ntdll NtWaitForSingleObject+0x14 [sp] mswsock
+r1602 recv: flags 0x10001f pc ntdll sp stack base-sp 0x728 sp&15 8 rax 0x4 rbx 0 rcx 0x110 rdx stack rsi 0 rdi 0 rbp stack r8 0 r9 stack r10 0x110 r11 0x110 r12 0x100 r15 0x110
+r1602 recv: cs 0x33 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x246 mxcsr 0x1f80 fltcw 0x27f fltmx 0x1f80 dr0 0 dr6 0 dr7 0
+r1602 recv: exit 4294967295
+r1602 walk message: pc win32u NtUserGetMessage+0x14 pdata 1 walk USER32 image
+r1602 walk message: exit 300
+r1602 walk msgwait0: pc win32u NtUserMsgWaitForMultipleObjectsEx+0x14 pdata 1 walk image
+r1602 walk msgwait0: exit 100
+r1602 walk waitmessage: pc win32u NtUserWaitMessage+0x14 pdata 1 walk image
+r1602 walk waitmessage: exit 300
+r1602 walk read: pc ntdll NtReadFile+0x14 pdata 1 walk KERNELBASE image
+r1602 walk read: exit 400
+done
+exit=0

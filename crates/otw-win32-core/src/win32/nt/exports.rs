@@ -41,10 +41,12 @@ pub(crate) const NTDLL_EXPORTS: &[&str] = &[
     "NtQueryValueKey", "NtEnumerateValueKey", "NtQueryKey", "NtEnumerateKey",
     // A thread's own GetThreadContext is inside the first (#1722).
     "NtGetContextThread", "NtSetContextThread",
+    // A thread in a blocking ReadFile of a pipe or a console is in it (#1602).
+    "NtReadFile",
 ];
 
 /// The size of each export's stub in NTDLL's image.
-const STUB_SIZE: u32 = 32;
+pub(crate) const STUB_SIZE: u32 = 32;
 
 /// The stub of export `index`: for the native system calls (`Nt…`,
 /// `Zw…`) Windows' own system call stub, `mov r10, rcx; mov eax, index;
@@ -100,6 +102,10 @@ pub fn service_stub_return(ctx: &ApiContext, name: &str) -> Option<(u32, u32)> {
 /// export's function, called as a system service (so that what OTW does
 /// on a sandbox's behalf does not call the sandbox's interception again).
 pub fn service_thunk(ctx: &ApiContext, service: u32) -> Option<u32> {
+    // (win32k's table: a stub of win32u's, its USER32 function, #1602.)
+    if let Some(user) = super::win32u::win32k_service(service) {
+        return crate::win32::kernel32::import_thunk(ctx, "user32.dll", user);
+    }
     let name = *ctx.shared.borrow().nt.services.get(service as usize)?;
     crate::win32::kernel32::import_thunk(ctx, SERVICE_DLL, name)
 }
@@ -121,6 +127,8 @@ pub fn ntdll_exports(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         return;
     }
     ctx.shared.borrow_mut().nt.exports_written = true;
+    // win32u's stubs of USER32's message waits (#1602).
+    super::win32u::write_win32u(ctx, memory);
     if !ctx.shared.borrow().x64 {
         let services = write_exports32(ctx, memory, NTDLL_HANDLE, "ntdll.dll", NTDLL_EXPORTS);
         ctx.shared.borrow_mut().nt.services = services;
@@ -198,7 +206,7 @@ pub const STUB_SIZE32: u32 = 16;
 /// Where a 32-bit system DLL's image has its table of system services
 /// (the thunk of each export, by service number, up to the code of
 /// `kernel::memory::RAISE_RETURN32`)...
-const SERVICE_TABLE32: u32 = 0x7000;
+pub(crate) const SERVICE_TABLE32: u32 = 0x7000;
 /// ... and the routine its system call stubs call (WOW64's
 /// `Wow64SystemServiceCall` in Windows).
 pub const SERVICE_CALL32: u32 = 0x7FF0;

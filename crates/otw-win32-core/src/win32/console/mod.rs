@@ -940,7 +940,10 @@ pub fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, l
     let Target::Input(console) = target else { return Some(Err(ERROR_INVALID_HANDLE)) };
     let (me, thread) = (pid(ctx), memory.current_thread());
     cancel::begin(me, thread, handle);
+    // (Its naps in NtReadFile's stub as on Windows, #1602.)
+    crate::win32::sync::asleep::reads(ctx, thread);
     let read = read_narrow(ctx, memory, console, len, true);
+    crate::win32::sync::asleep::read_over(ctx, thread);
     if cancel::end(me, thread, console, Zombie::Text) {
         return Some(Err(ERROR_OPERATION_ABORTED));
     }

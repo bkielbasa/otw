@@ -13,9 +13,11 @@
  * by its name). Prints relations, not addresses: a register is named by
  * what it equals ("entry", "peb", "stack", "ntdll", "image", "0") or
  * printed when small. */
+#include <winsock2.h>
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#pragma comment(lib, "ws2_32.lib")
 
 #ifdef _WIN64
 #define ARCH "x64"
@@ -494,14 +496,17 @@ static void wow64(const wchar_t *exe64) {
 
 static VOID CALLBACK apc_nop(ULONG_PTR p) { (void)p; }
 
-static ULONG_PTR m_lo[5], m_hi[5];
-static const char *m_name[5] = {"ntdll", "win32u", "KERNELBASE", "KERNEL32", "USER32"};
+#define MODULES 7
+static ULONG_PTR m_lo[MODULES], m_hi[MODULES];
+static const char *m_name[MODULES] = {"ntdll", "win32u", "KERNELBASE", "KERNEL32", "USER32", "mswsock", "WS2_32"};
 
 static void learn_modules(void) {
-    static const wchar_t *names[5] = {L"ntdll.dll", L"win32u.dll", L"kernelbase.dll", L"kernel32.dll", L"user32.dll"};
+    static const wchar_t *names[MODULES] = {L"ntdll.dll", L"win32u.dll", L"kernelbase.dll", L"kernel32.dll", L"user32.dll", L"mswsock.dll", L"ws2_32.dll"};
     int i;
     LoadLibraryW(L"user32.dll");
-    for (i = 0; i < 5; i++) {
+    LoadLibraryW(L"ws2_32.dll");
+    LoadLibraryW(L"mswsock.dll");
+    for (i = 0; i < MODULES; i++) {
         HMODULE h = GetModuleHandleW(names[i]);
         if (!h) continue;
         m_lo[i] = (ULONG_PTR)h;
@@ -511,7 +516,7 @@ static void learn_modules(void) {
 
 static const char *module_of(ULONG_PTR v) {
     int i;
-    for (i = 0; i < 5; i++)
+    for (i = 0; i < MODULES; i++)
         if (v >= m_lo[i] && v < m_hi[i]) return m_name[i];
     if (v >= c_base && v < c_base + c_size) return "image";
     return v ? "other" : "0";
@@ -820,6 +825,219 @@ static void round1603(const wchar_t *exe) {
     set_child_unsuspended(exe, "nosusp set integer", PC_INTEGER);
     set_child_unsuspended(exe, "nosusp set unchanged", UNCHANGED_FULL);
     own_unsuspended(1);
+}
+
+/* Round 1602 (#1602): the other waits a UI or I/O thread sleeps in,
+ * read without SuspendThread as round 1603's: MsgWaitForMultipleObjectsEx
+ * with a handle and with none, MsgWaitForMultipleObjects, WaitMessage,
+ * GetMessage again; a blocking ReadFile of a pipe, of a console's input
+ * (and ReadConsoleW), of a socket, and recv. For each the PC's module and
+ * the export it is in (the nearest one at or below it), what is at the
+ * stack pointer (its module and nearest export); x64: for a thread of
+ * the probe's own process suspended in each, whether its PC has a
+ * function table entry and the modules a virtual unwind from its context
+ * goes through to the image. `ctx1108.exe round1602`. */
+static const char *nearest(ULONG_PTR pc, ULONG_PTR *off) {
+    int i;
+    for (i = 0; i < MODULES; i++) {
+        BYTE *base = (BYTE *)m_lo[i];
+        IMAGE_NT_HEADERS *nt;
+        IMAGE_DATA_DIRECTORY *d;
+        IMAGE_EXPORT_DIRECTORY *ex;
+        DWORD *fns, *names, best = 0, k, rva = (DWORD)(pc - m_lo[i]);
+        WORD *ords;
+        const char *name = NULL;
+        if (!base || pc < m_lo[i] || pc >= m_hi[i]) continue;
+        nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+        d = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+        if (!d->VirtualAddress) return NULL;
+        ex = (IMAGE_EXPORT_DIRECTORY *)(base + d->VirtualAddress);
+        fns = (DWORD *)(base + ex->AddressOfFunctions);
+        names = (DWORD *)(base + ex->AddressOfNames);
+        ords = (WORD *)(base + ex->AddressOfNameOrdinals);
+        for (k = 0; k < ex->NumberOfNames; k++) {
+            DWORD f = fns[ords[k]];
+            /* (Not a forwarder; of two names at one address the first, Nt before Zw.) */
+            if (f >= d->VirtualAddress && f < d->VirtualAddress + d->Size) continue;
+            if (f <= rva && (f > best || !name)) {
+                best = f;
+                name = (const char *)(base + names[k]);
+            }
+        }
+        *off = rva - best;
+        return name;
+    }
+    return NULL;
+}
+
+static void say_where(const char *tag, HANDLE process, CONTEXT *c) {
+    ULONG_PTR off = 0, at = rd(process, SP(c), sizeof(ULONG_PTR));
+    const char *fn = nearest(PC(c), &off);
+    printf("%s: pc %s", tag, module_of(PC(c)));
+    if (fn) printf(" %s+0x%lx", fn, (unsigned long)off);
+    printf(" [sp] %s", module_of(at));
+    fn = nearest(at, &off);
+    if (fn) printf(" after %s", fn);
+    printf("\n");
+}
+
+static void where_child(const wchar_t *exe, const char *tag, const wchar_t *mode) {
+    const wchar_t *name = ev_name();
+    HANDLE ev = CreateEventW(NULL, FALSE, FALSE, name);
+    PROCESS_INFORMATION pi = start_waiting(exe, mode, name);
+    CONTEXT *c = fresh(CONTEXT_ALL);
+    BOOL ok = GetThreadContext(pi.hThread, c);
+    printf("%s: get -> %d\n", tag, ok);
+    say_where(tag, pi.hProcess, c);
+    say_context(tag, c);
+    SetEvent(ev);
+    printf("%s: exit %lu\n", tag, finish(&pi, 2000));
+    CloseHandle(ev);
+}
+
+/* A connected TCP socket on the loopback (the accepting end), or
+ * INVALID_SOCKET. */
+static SOCKET sock_pair(void) {
+    WSADATA w;
+    SOCKET l, c;
+    struct sockaddr_in a;
+    int len = sizeof a;
+    if (WSAStartup(MAKEWORD(2, 2), &w)) return INVALID_SOCKET;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    l = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (bind(l, (struct sockaddr *)&a, sizeof a) || listen(l, 1) || getsockname(l, (struct sockaddr *)&a, &len)) return INVALID_SOCKET;
+    c = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (connect(c, (struct sockaddr *)&a, sizeof a)) return INVALID_SOCKET;
+    return accept(l, NULL, NULL);
+}
+
+/* Round 1602's waits in a child: the result + 100 (300, 400...) as the exit code. */
+static int wait1602(const wchar_t *mode, const wchar_t *name) {
+    HANDLE ev = OpenEventW(SYNCHRONIZE, FALSE, name);
+    char b[4];
+    wchar_t wb[4];
+    DWORD n;
+    MSG m;
+    if (!wcscmp(mode, L"msgwait")) return 100 + MsgWaitForMultipleObjectsEx(1, &ev, INFINITE, QS_ALLINPUT, 0);
+    if (!wcscmp(mode, L"msgwait0")) return 100 + MsgWaitForMultipleObjectsEx(0, NULL, INFINITE, QS_ALLINPUT, 0);
+    if (!wcscmp(mode, L"msgwaitold")) return 100 + MsgWaitForMultipleObjects(1, &ev, FALSE, INFINITE, QS_ALLINPUT);
+    if (!wcscmp(mode, L"waitmessage")) {
+        WaitMessage();
+        return 300;
+    }
+    if (!wcscmp(mode, L"getmessage")) {
+        GetMessageW(&m, NULL, 0, 0);
+        return 300;
+    }
+    if (!wcscmp(mode, L"conread") || !wcscmp(mode, L"conreadw")) {
+        HANDLE in;
+        FreeConsole();
+        if (!AllocConsole()) return 501;
+        in = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        if (in == INVALID_HANDLE_VALUE) return 502;
+        if (!wcscmp(mode, L"conreadw")) return ReadConsoleW(in, wb, 1, &n, NULL) ? 400 : 410;
+        return ReadFile(in, b, 1, &n, NULL) ? 400 : 410;
+    }
+    if (!wcscmp(mode, L"sockread") || !wcscmp(mode, L"recv")) {
+        SOCKET s = sock_pair();
+        if (s == INVALID_SOCKET) return 503;
+        if (!wcscmp(mode, L"recv")) return recv(s, b, 1, 0) == 1 ? 420 : 430;
+        return ReadFile((HANDLE)s, b, 1, &n, NULL) ? 400 : 410;
+    }
+    return 99;
+}
+
+#ifdef _WIN64
+static HANDLE own_pipe, own_pipe_w;
+
+static DWORD WINAPI own_kind(LPVOID p) {
+    int k = (int)(ULONG_PTR)p;
+    MSG m;
+    char b[4];
+    DWORD n;
+    if (k == 0) {
+        GetMessageW(&m, NULL, 0, 0);
+        return 300;
+    }
+    if (k == 1) return 100 + MsgWaitForMultipleObjectsEx(0, NULL, INFINITE, QS_ALLINPUT, 0);
+    if (k == 2) {
+        WaitMessage();
+        return 300;
+    }
+    ReadFile(own_pipe, b, 1, &n, NULL);
+    return 400;
+}
+
+/* A thread of the probe's own process waiting in kind `k` (GetMessage,
+ * MsgWaitForMultipleObjectsEx, WaitMessage, a pipe's ReadFile),
+ * suspended: its PC, and a virtual unwind from its context to the image
+ * ("leaf" a frame with no function table entry, its return address at
+ * the stack pointer). */
+static void own_walk(const char *tag, int k) {
+    HANDLE t;
+    DWORD id, code = 0, n;
+    CONTEXT *c = fresh(CONTEXT_ALL);
+    ULONG64 base, frame;
+    ULONG_PTR off;
+    PRUNTIME_FUNCTION f;
+    PVOID data;
+    const char *fn;
+    int i;
+    if (k == 3) CreatePipe(&own_pipe, &own_pipe_w, NULL, 0);
+    t = CreateThread(NULL, 0, own_kind, (LPVOID)(ULONG_PTR)k, 0, &id);
+    learn(GetCurrentProcess(), t);
+    Sleep(500);
+    SuspendThread(t);
+    GetThreadContext(t, c);
+    fn = nearest(c->Rip, &off);
+    printf("%s: pc %s", tag, module_of(c->Rip));
+    if (fn) printf(" %s+0x%lx", fn, (unsigned long)off);
+    printf(" pdata %d walk", RtlLookupFunctionEntry(c->Rip, &base, NULL) != NULL);
+    for (i = 0; i < 8; i++) {
+        f = RtlLookupFunctionEntry(c->Rip, &base, NULL);
+        if (f) {
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c->Rip, f, c, &data, &frame, NULL);
+        } else {
+            c->Rip = *(ULONG64 *)c->Rsp;
+            c->Rsp += 8;
+        }
+        printf(" %s%s", f ? "" : "leaf>", module_of(c->Rip));
+        if (!strcmp(module_of(c->Rip), "image") || !c->Rip) break;
+    }
+    printf("\n");
+    ResumeThread(t);
+    if (k == 3)
+        WriteFile(own_pipe_w, "x", 1, &n, NULL);
+    else
+        PostThreadMessageW(id, WM_USER, 0, 0);
+    if (WaitForSingleObject(t, 2000) != WAIT_OBJECT_0) TerminateThread(t, 7);
+    WaitForSingleObject(t, 1000);
+    GetExitCodeThread(t, &code);
+    printf("%s: exit %lu\n", tag, code);
+    CloseHandle(t);
+}
+#endif
+
+static void round1602(const wchar_t *exe) {
+    learn_modules();
+    where_child(exe, "r1602 message", L"getmessage");
+    where_child(exe, "r1602 msgwait", L"msgwait");
+    where_child(exe, "r1602 msgwait0", L"msgwait0");
+    where_child(exe, "r1602 msgwaitold", L"msgwaitold");
+    where_child(exe, "r1602 waitmessage", L"waitmessage");
+    where_child(exe, "r1602 read", L"read");
+    where_child(exe, "r1602 conread", L"conread");
+    where_child(exe, "r1602 conreadw", L"conreadw");
+    where_child(exe, "r1602 sockread", L"sockread");
+    where_child(exe, "r1602 recv", L"recv");
+#ifdef _WIN64
+    own_walk("r1602 walk message", 0);
+    own_walk("r1602 walk msgwait0", 1);
+    own_walk("r1602 walk waitmessage", 2);
+    own_walk("r1602 walk read", 3);
+#endif
 }
 
 /* Round 1105 (#1105, #1106): SetThreadContext of the calling thread (a
@@ -1571,6 +1789,10 @@ int wmain(int argc, wchar_t **argv) {
         ReadFile(r, b, 1, &n, NULL);
         return 400;
     }
+    if (argc > 2 && (!wcscmp(argv[1], L"msgwait") || !wcscmp(argv[1], L"msgwait0") || !wcscmp(argv[1], L"msgwaitold") || !wcscmp(argv[1], L"waitmessage") ||
+                     !wcscmp(argv[1], L"getmessage") || !wcscmp(argv[1], L"conread") || !wcscmp(argv[1], L"conreadw") || !wcscmp(argv[1], L"sockread") ||
+                     !wcscmp(argv[1], L"recv")))
+        return wait1602(argv[1], argv[2]);
     if (argc > 1 && !wcscmp(argv[1], L"tell")) return (int)(ULONG_PTR)GetProcAddress(ntdll, "RtlUserThreadStart");
     if (argc > 1 && !wcscmp(argv[1], L"rva")) return (int)((ULONG_PTR)alt42 - (ULONG_PTR)GetModuleHandleW(NULL));
     if (argc > 1 && !wcscmp(argv[1], L"spinsrva")) return (int)((ULONG_PTR)&spins - (ULONG_PTR)GetModuleHandleW(NULL));
@@ -1586,6 +1808,11 @@ int wmain(int argc, wchar_t **argv) {
     printf("arch %s\n", ARCH);
     if (argc > 1 && !wcscmp(argv[1], L"round1603")) {
         round1603(exe);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !wcscmp(argv[1], L"round1602")) {
+        round1602(exe);
         printf("done\n");
         return 0;
     }
