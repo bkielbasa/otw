@@ -107,6 +107,13 @@ pub const AS_DATAFILE: u32 = 0x2 | 0x20 | 0x40;
 /// it needs looked for in its own folder first (not the program's).
 pub const WITH_ALTERED_SEARCH_PATH: u32 = 0x8;
 
+/// `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`: the folder of a DLL given by its
+/// path is searched first for what it needs, as with
+/// [`WITH_ALTERED_SEARCH_PATH`]. OBS Studio loads its plugins so
+/// (`0x1100`, with `_SEARCH_DEFAULT_DIRS`); obs-browser.dll needs
+/// libcef.dll from its own folder (#1916).
+pub const SEARCH_DLL_LOAD_DIR: u32 = 0x100;
+
 /// The folders of the DLLs being loaded with an altered search path, by
 /// process: where `find_dll` looks first while they and what they import
 /// load.
@@ -123,7 +130,7 @@ pub fn load_library(
     flags: u32,
 ) -> Result<u32, u32> {
     let trimmed = requested.trim();
-    if flags & WITH_ALTERED_SEARCH_PATH == 0 || !trimmed.contains(['\\', '/', ':']) {
+    if flags & (WITH_ALTERED_SEARCH_PATH | SEARCH_DLL_LOAD_DIR) == 0 || !trimmed.contains(['\\', '/', ':']) {
         return load_library_from(ctx, memory, trimmed, flags);
     }
     let path = crt::absolute(ctx, trimmed.as_bytes());
@@ -970,6 +977,12 @@ mod tests {
         assert!(!altered_folders().contains_key(&pid), "the folder is forgotten afterwards");
         // A bare name has no folder of its own to look in.
         assert_eq!(load_library(&ctx, &mut Unmapped, "AccessibleMarshal.dll", WITH_ALTERED_SEARCH_PATH), Err(126));
+        // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | _SEARCH_DEFAULT_DIRS, as OBS
+        // Studio loads its plugins (obs-browser.dll needs libcef.dll from
+        // its own folder, #1916): the same.
+        assert_eq!(load_library(&ctx, &mut Unmapped, dll, 0x1100), Err(8));
+        assert_eq!(load_library(&ctx, &mut Unmapped, dll, 0x1000), Err(126), "the default folders alone");
+        assert!(!altered_folders().contains_key(&pid));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }
