@@ -33,7 +33,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::platform::fs_watch;
-use crate::win32::{kobj, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{kobj, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_PATH_NOT_FOUND: u32 = 3;
@@ -96,9 +96,11 @@ fn set_error(ctx: &ApiContext, code: u32) {
 struct Request {
     handle: u32,
     watch: u64,
-    buffer: u32,
+    /// The program's buffer and OVERLAPPED whole: a 64-bit program's may
+    /// be above 4 GiB (#1979).
+    buffer: u64,
     len: u32,
-    overlapped: u32,
+    overlapped: u64,
 }
 
 /// This process's calls under way.
@@ -365,7 +367,9 @@ fn take_for(watch: u64, len: u32) -> Option<(u64, Vec<u8>)> {
 /// (folder handle, buffer, its length, watch subtree, filter, &bytes,
 /// OVERLAPPED, completion routine)
 fn read_changes(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], count: usize) -> Option<ApiOutcome> {
-    let (handle, buffer, len, subtree, filter, returned, overlapped, routine) = (a[0], a[1], a[2], a[3] != 0, a[4], a[5], a[6], a[7]);
+    // (The buffer, the count, the OVERLAPPED and the routine whole, #1979.)
+    let w = |i: usize| crate::win32::x64::whole_arg(ctx, a, i);
+    let (handle, buffer, len, subtree, filter, returned, overlapped, routine) = (a[0], w(1), a[2], a[3] != 0, a[4], w(5), w(6), w(7));
     let fail = |code: u32| {
         set_error(ctx, code);
         Some(ApiOutcome::new(0, count))
@@ -389,9 +393,9 @@ fn read_changes(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], count
         loop {
             if let Some((status, bytes)) = take_for(watch, len) {
                 waiting().retain(|w| (w.0, w.1) != (me, thread));
-                let _ = memory.write_bytes(buffer, &bytes);
+                let _ = memory.write_bytes_at(buffer, &bytes);
                 if returned != 0 {
-                    let _ = memory.write_u32(returned, bytes.len() as u32);
+                    let _ = memory.write_u32_at(returned, bytes.len() as u32);
                 }
                 return match status {
                     STATUS_DELETE_PENDING => fail(ERROR_ACCESS_DENIED),
@@ -423,7 +427,7 @@ fn read_changes(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], count
     }
     crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
     if routine != 0 {
-        crate::win32::io_routines::watch(ctx, memory, handle, overlapped, u64::from(routine), 0, crate::win32::io_routines::Kind::File, false);
+        crate::win32::io_routines::watch(ctx, memory, handle, overlapped, routine, 0, crate::win32::io_routines::Kind::File, false);
     }
     ctx.shared.borrow_mut().ext.get_mut::<Requests>().0.push(request);
     poll(ctx, memory);
@@ -432,7 +436,7 @@ fn read_changes(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], count
 
 /// End an overlapped call.
 fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request, status: u64, bytes: &[u8]) {
-    let _ = memory.write_bytes(request.buffer, bytes);
+    let _ = memory.write_bytes_at(request.buffer, bytes);
     crate::win32::kernel32::end_handle_io(ctx, memory, request.handle, request.overlapped, status, bytes.len() as u32, false, false);
     crate::win32::kernel32::quiet_event(ctx, request.overlapped, false);
 }
@@ -477,7 +481,7 @@ pub fn has_pending(ctx: &ApiContext) -> bool {
 
 /// Whether `handle`'s call on `overlapped` is under way (a wait for it
 /// in GetOverlappedResult waits).
-pub fn is_pending(ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
+pub fn is_pending(ctx: &ApiContext, handle: u32, overlapped: u64) -> bool {
     COUNT.load(Ordering::Relaxed) != 0
         && ctx.shared.borrow().ext.find::<Requests>().is_some_and(|r| r.0.iter().any(|q| q.handle == handle && q.overlapped == overlapped))
 }
@@ -494,7 +498,7 @@ pub fn over(pid: u32, thread: u32) -> bool {
 
 /// End `handle`'s calls under way (`overlapped`'s alone, if given) with
 /// `status`. Whether there were any.
-fn end_calls(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>, status: u64) -> bool {
+fn end_calls(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u64>, status: u64) -> bool {
     let ended: Vec<Request> = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(requests) = shared.ext.find_mut::<Requests>() else { return false };
@@ -515,7 +519,7 @@ fn end_calls(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overla
 /// CancelIo / CancelIoEx of `handle`: its calls end with
 /// STATUS_CANCELLED. Whether it had any (else CancelIoEx fails with
 /// ERROR_NOT_FOUND, the caller's to say).
-pub fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> bool {
+pub fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u64>) -> bool {
     COUNT.load(Ordering::Relaxed) != 0 && end_calls(ctx, memory, handle, overlapped, STATUS_CANCELLED)
 }
 

@@ -1434,7 +1434,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 // #1517.)
                 let leaf = !pipe && crate::win32::dlls::registry::io_pending(ctx, p(0), p(1));
                 // (A folder's ReadDirectoryChangesW under way, #1831.)
-                let watching = !pipe && !leaf && crate::win32::dirwatch::is_pending(ctx, p(0), p(1));
+                let watching = !pipe && !leaf && crate::win32::dirwatch::is_pending(ctx, p(0), arg(1));
                 if pipe || watching {
                     poll(ctx, memory);
                 } else if leaf {
@@ -1523,16 +1523,18 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         }
         "CancelIo" | "CancelIoEx" => {
             // (A ReadFileEx's or WriteFileEx's runs on OTW's own, #1584.)
-            let overlapped = (name == "CancelIoEx" && arg(1) != 0).then(|| crate::win32::io_routines::runs_on(ctx, p(1)));
-            // A pipe's operation is under its whole OVERLAPPED (#1961).
-            let whole = overlapped.map(|o| if o == p(1) { arg(1) } else { u64::from(o) });
+            // (Whole: a pipe's operation is under its whole OVERLAPPED,
+            // #1961, a folder's and a ReadFileEx's too, #1979.)
+            let whole = (name == "CancelIoEx" && arg(1) != 0).then(|| crate::win32::io_routines::runs_on(ctx, arg(1)));
+            // (A socket's are still kept under 32-bit ones.)
+            let overlapped = whole.map(|o| o as u32);
             if pipe_end(ctx, p(0)).is_none() {
                 // A console's blocking read (`pipe1518.c x-con-*`, #1579).
                 if name == "CancelIoEx" && overlapped.is_none() && crate::win32::console::is_console(ctx, p(0)) {
                     return if crate::win32::console::cancel_reads(ctx, Some(p(0)), None) { ok(1) } else { fail(1168, 0) };
                 }
                 // A folder's ReadDirectoryChangesW (#1831).
-                if crate::win32::dirwatch::cancel(ctx, memory, p(0), overlapped) {
+                if crate::win32::dirwatch::cancel(ctx, memory, p(0), whole) {
                     return ok(1);
                 }
                 // A file's, a folder's or a console's, nothing under way

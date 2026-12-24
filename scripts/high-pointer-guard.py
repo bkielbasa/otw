@@ -115,6 +115,8 @@ GUARDED = {
     "InterlockedPushEntrySList", "InterlockedPopEntrySList", "InterlockedFlushSList", "QueryDepthSList",
     "RtlInterlockedPushEntrySList", "RtlInterlockedPopEntrySList", "RtlInterlockedFlushSList",
     "RtlQueryDepthSList",
+    # KERNEL32: completion routines' and folder watches' OVERLAPPEDs (#1979).
+    "ReadFileEx", "WriteFileEx", "ReadDirectoryChangesW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).

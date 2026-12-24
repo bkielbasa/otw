@@ -51,7 +51,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const STATUS_PENDING: u64 = 0x103;
 const ERROR_IO_PENDING: u32 = 997;
@@ -73,7 +73,9 @@ struct Watched {
     thread: u32,
     routine: u64,
     handle: u32,
-    overlapped: u32,
+    /// The program's, whole: a 64-bit program's may be above 4 GiB
+    /// (#1979).
+    overlapped: u64,
     /// Its hEvent, kept aside.
     event: u64,
     kind: Kind,
@@ -93,26 +95,26 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// The hEvent field of an OVERLAPPED.
-fn event_field(memory: &dyn GuestMemory, overlapped: u32) -> u32 {
-    overlapped + 2 * memory.ptr_size() + 8
+fn event_field(memory: &dyn GuestMemory, overlapped: u64) -> u64 {
+    overlapped + 2 * u64::from(memory.ptr_size()) + 8
 }
 
 /// Keep `overlapped`'s hEvent aside (the field 0) while an operation with
 /// a routine runs: its value.
-pub fn hide_event(memory: &mut dyn GuestMemory, overlapped: u32) -> u64 {
+pub fn hide_event(memory: &mut dyn GuestMemory, overlapped: u64) -> u64 {
     let at = event_field(memory, overlapped);
-    let event = memory.read_ptr(at).unwrap_or(0);
+    let event = memory.read_ptr_at(at).unwrap_or(0);
     if event != 0 {
-        let _ = memory.write_ptr(at, 0);
+        let _ = memory.write_ptr_at(at, 0);
     }
     event
 }
 
 /// Put back the hEvent [`hide_event`] kept aside.
-pub fn show_event(memory: &mut dyn GuestMemory, overlapped: u32, event: u64) {
+pub fn show_event(memory: &mut dyn GuestMemory, overlapped: u64, event: u64) {
     if event != 0 {
         let at = event_field(memory, overlapped);
-        let _ = memory.write_ptr(at, event);
+        let _ = memory.write_ptr_at(at, event);
     }
 }
 
@@ -122,7 +124,8 @@ pub fn show_event(memory: &mut dyn GuestMemory, overlapped: u32, event: u64) {
 /// after what ends meanwhile: a datagram's send, which Windows ends after
 /// the receive it fed, #1530).
 #[allow(clippy::too_many_arguments)]
-pub fn watch(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, routine: u64, event: u64, kind: Kind, now: bool) {
+pub fn watch(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: impl Into<u64>, routine: u64, event: u64, kind: Kind, now: bool) {
+    let overlapped = overlapped.into();
     let thread = memory.current_thread();
     ctx.shared.borrow_mut().ext.get_mut::<IoRoutines>().0.push(Watched { thread, routine, handle, overlapped, event, kind, orphaned: false, shadow: None });
     if now {
@@ -160,8 +163,8 @@ pub fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let size = memory.ptr_size();
     let mut under_way = Vec::new();
     for op in watched {
-        let runs_on = op.shadow.unwrap_or(op.overlapped);
-        let status = memory.read_ptr(runs_on).unwrap_or(0);
+        let runs_on = op.shadow.map_or(op.overlapped, u64::from);
+        let status = memory.read_ptr_at(runs_on).unwrap_or(0);
         if op.orphaned {
             if status == STATUS_PENDING {
                 cancel(ctx, memory, op.handle, runs_on);
@@ -181,11 +184,12 @@ pub fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
             end_shadow(ctx, memory, shadow, op.overlapped);
         }
         crate::win32::kernel32::quiet_event(ctx, op.overlapped, false);
-        let bytes = memory.read_ptr(op.overlapped + size).unwrap_or(0) as u32;
+        let bytes = memory.read_ptr_at(op.overlapped + u64::from(size)).unwrap_or(0) as u32;
         show_event(memory, op.overlapped, op.event);
+        // (The routine is handed the program's OVERLAPPED whole.)
         let args: Vec<u64> = match op.kind {
-            Kind::File => vec![u64::from(win32_error(status)), u64::from(bytes), u64::from(op.overlapped)],
-            Kind::Socket(error_of) => vec![u64::from(error_of(status)), u64::from(bytes), u64::from(op.overlapped), 0],
+            Kind::File => vec![u64::from(win32_error(status)), u64::from(bytes), op.overlapped],
+            Kind::Socket(error_of) => vec![u64::from(error_of(status)), u64::from(bytes), op.overlapped, 0],
         };
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             eprintln!("[apc] thread {}: completion routine {:#x}{args:x?} queued", op.thread, op.routine);
@@ -201,30 +205,30 @@ pub fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 
 /// An operation on `shadow` is over: what it ended with goes to the
 /// program's `overlapped` (Internal, InternalHigh), `shadow` freed.
-fn end_shadow(ctx: &ApiContext, memory: &mut dyn GuestMemory, shadow: u32, overlapped: u32) {
+fn end_shadow(ctx: &ApiContext, memory: &mut dyn GuestMemory, shadow: u32, overlapped: u64) {
     let size = memory.ptr_size();
     let (status, bytes) = (memory.read_ptr(shadow).unwrap_or(0), memory.read_ptr(shadow + size).unwrap_or(0));
-    let _ = memory.write_ptr(overlapped, status);
-    let _ = memory.write_ptr(overlapped + size, bytes);
+    let _ = memory.write_ptr_at(overlapped, status);
+    let _ = memory.write_ptr_at(overlapped + u64::from(size), bytes);
     ctx.shared.borrow_mut().heap.free(shadow);
 }
 
-/// The OVERLAPPED an operation of the program's `overlapped` runs on
-/// (CancelIoEx of it, #1584): OTW's own for a ReadFileEx or WriteFileEx
+/// The OVERLAPPED an operation of the program's `overlapped` (whole) runs
+/// on (CancelIoEx of it, #1584): OTW's own for a ReadFileEx or WriteFileEx
 /// under way, else `overlapped`.
-pub fn runs_on(ctx: &ApiContext, overlapped: u32) -> u32 {
+pub fn runs_on(ctx: &ApiContext, overlapped: u64) -> u64 {
     let shared = ctx.shared.borrow();
     let Some(routines) = shared.ext.find::<IoRoutines>() else { return overlapped };
-    routines.0.iter().find(|op| op.overlapped == overlapped).and_then(|op| op.shadow).unwrap_or(overlapped)
+    routines.0.iter().find(|op| op.overlapped == overlapped).and_then(|op| op.shadow).map_or(overlapped, u64::from)
 }
 
 /// CancelIoEx(handle, overlapped), as the program's call goes.
-fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32) {
+fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u64) {
     let import = crate::kernel::pe::ImportName::ByName("CancelIoEx".into());
     let args = if memory.ptr_size() == 8 {
-        crate::kernel::syscall::Args::new(vec![u64::from(handle), u64::from(overlapped)], true)
+        crate::kernel::syscall::Args::new(vec![u64::from(handle), overlapped], true)
     } else {
-        crate::kernel::syscall::Args::narrow(&[handle, overlapped])
+        crate::kernel::syscall::Args::narrow(&[handle, overlapped as u32])
     };
     let _ = crate::kernel::syscall::SystemCalls::call(ctx, memory, "KERNEL32.dll", &import, &args, 0);
 }
@@ -246,7 +250,9 @@ pub fn thread_ended(ctx: &ApiContext, thread: u32) {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
-    let (handle, buffer, length, overlapped, routine) = (arg(0) as u32, arg(1) as u32, arg(2) as u32, arg(3) as u32, arg(4));
+    // The buffer and the OVERLAPPED whole: a 64-bit program's may be above
+    // 4 GiB (#1979).
+    let (handle, buffer, length, overlapped, routine) = (arg(0) as u32, arg(1), arg(2) as u32, arg(3), arg(4));
     if overlapped == 0 {
         // (Not measured: Windows needs one.)
         ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
@@ -262,24 +268,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let shadow = if anonymous { None } else { ctx.shared.borrow_mut().heap.alloc(32) };
     let runs_on = match shadow {
         Some(shadow) => {
-            let offsets = memory.read_bytes(overlapped + 2 * size, 8).unwrap_or_else(|| vec![0; 8]);
+            let offsets = memory.read_bytes_at(overlapped + 2 * u64::from(size), 8).unwrap_or_else(|| vec![0; 8]);
             let _ = memory.write_bytes(shadow, &[0; 32]);
             let _ = memory.write_bytes(shadow + 2 * size, &offsets);
-            shadow
+            u64::from(shadow)
         }
         None => overlapped,
     };
     // (A call that fails at once leaves the OVERLAPPED as it was.)
-    let fields = (memory.read_ptr(overlapped).unwrap_or(0), memory.read_ptr(overlapped + size).unwrap_or(0));
+    let fields = (memory.read_ptr_at(overlapped).unwrap_or(0), memory.read_ptr_at(overlapped + u64::from(size)).unwrap_or(0));
     let event = if shadow.is_some() { 0 } else { hide_event(memory, overlapped) };
     let plain = if name == "ReadFileEx" { "ReadFile" } else { "WriteFile" };
     let import = crate::kernel::pe::ImportName::ByName(plain.into());
-    let plain_args = [handle, buffer, length, 0, runs_on];
+    let plain_args = [u64::from(handle), buffer, u64::from(length), 0, runs_on];
     // (As the program's own call goes, to whichever handle it is.)
     let args = if memory.ptr_size() == 8 {
-        crate::kernel::syscall::Args::new(plain_args.iter().map(|&a| u64::from(a)).collect(), true)
+        crate::kernel::syscall::Args::new(plain_args.to_vec(), true)
     } else {
-        crate::kernel::syscall::Args::narrow(&plain_args)
+        crate::kernel::syscall::Args::narrow(&plain_args.map(|a| a as u32))
     };
     let outcome = crate::kernel::syscall::SystemCalls::call(ctx, memory, "KERNEL32.dll", &import, &args, 0);
     let done = outcome.is_some_and(|o| o.value != 0);
@@ -291,8 +297,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 ctx.shared.borrow_mut().heap.free(shadow);
             }
             None => {
-                let _ = memory.write_ptr(overlapped, fields.0);
-                let _ = memory.write_ptr(overlapped + size, fields.1);
+                let _ = memory.write_ptr_at(overlapped, fields.0);
+                let _ = memory.write_ptr_at(overlapped + u64::from(size), fields.1);
                 show_event(memory, overlapped, event);
             }
         }
@@ -313,3 +319,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 #[cfg(test)]
 #[path = "io_routines_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "io_routines_high_tests.rs"]
+mod high_tests;
