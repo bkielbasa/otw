@@ -1,0 +1,23 @@
+roinit hr=00000000
+iid IKeyCredentialManagerStatics 6aac468b-0ef1-4ce0-8290-4106da6a63b5
+iid IAsyncOperation<bool> cdb5efb3-5788-509d-9be1-71ccb8a3362a
+iid IAsyncOperationCompletedHandler<bool> c1d3d1a2-ae17-5a5f-b5a2-bdcc8844889a
+iid IAsyncInfo 00000036-0000-0000-c000-000000000046
+factory-statics hr=00000000
+factory-activation hr=00000000
+activate-instance hr=80004001
+issupported hr=00000000 op=nonzero
+qi-asyncinfo hr=00000000
+qi-agile hr=00000000
+status-at-once=0
+put-completed hr=00000000 calls-at-once=0
+status=1 handler-calls=1 handler-status=1 handler-on-caller-thread=0
+put-completed-again hr=80000018
+get-completed hr=00000000 same=0
+results hr=00000000 value=0
+errorcode=00000000 id-nonzero=1
+class hr=00000000 name=Windows.Foundation.IAsyncOperation`1<Boolean>
+trust=0
+close hr=00000000
+results-after-close hr=8000000e
+exit=0

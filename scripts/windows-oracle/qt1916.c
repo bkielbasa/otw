@@ -18,6 +18,7 @@
  *
  * - fcukp: RtlFormatCurrentUserKeyPath (OBS Studio's chrome_elf.dll):
  *   its text against the token's user SID, lengths, terminator, heap.
+ * - sspm: SetSearchPathMode's flags in turn (OBS Studio's helpers).
  *
  * Sizes are printed as nonzero only (they differ between Windows
  * versions); errors as numbers.
@@ -61,6 +62,21 @@ typedef struct {
 } Counted;
 typedef LONG(WINAPI *FormatFn)(Counted *);
 typedef void(WINAPI *FreeFn)(Counted *);
+
+/* SetSearchPathMode, which OBS Studio and its get-graphics-offsets helpers
+ * call first: each flag combination in order (the last makes the mode
+ * permanent, then nothing changes it), the answer and the last error. */
+static void search_path_mode(void)
+{
+    static const DWORD flags[] = { 0, 0x1, 0x10000, 0x10001, 0x8000, 0x2, 0x1 | 0x8000, 0x10000, 0x1, 0x1 | 0x8000 };
+    size_t i;
+    for (i = 0; i < sizeof(flags) / sizeof(flags[0]); i++) {
+        BOOL ok;
+        SetLastError(0xbeef);
+        ok = SetSearchPathMode(flags[i]);
+        printf("sspm %lx ok=%d error=%lu\n", flags[i], ok, ok ? 0 : GetLastError());
+    }
+}
 
 /* RtlFormatCurrentUserKeyPath, which Chromium's chrome_elf.dll (OBS
  * Studio's browser plugin) calls: the text, set against the token's user
@@ -214,5 +230,6 @@ int main(void)
     ordinals();
     stock();
     current_user_key();
+    search_path_mode();
     return 0;
 }

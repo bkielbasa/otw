@@ -11,6 +11,11 @@
 //! interface pointers are the process's pointer size, and 32-bit callers'
 //! methods are `stdcall`, each taking its own number of stack slots
 //! (`arg_count32`).
+//!
+//! `Windows.Security.Credentials.KeyCredentialManager` (`keycred`) says
+//! Windows Hello is not there, through an IAsyncOperation<bool>.
+
+mod keycred;
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -29,15 +34,34 @@ const REGDB_E_CLASSNOTREG: u64 = 0x8004_0154;
 /// The one class served.
 pub const UI_SETTINGS: &str = "Windows.UI.ViewManagement.UISettings";
 
+/// Windows Hello's key credentials (`keycred`): KeePassXC 2.8 asks
+/// whether they are supported before it unlocks a database (#1916).
+pub const KEY_CREDENTIAL_MANAGER: &str = keycred::CLASS;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
     Factory,
     Settings,
     Settings2,
     Settings3,
+    /// KeyCredentialManager's activation factory and statics.
+    CredFactory,
+    CredStatics,
+    /// An IAsyncOperation<bool> already completed, and its IAsyncInfo.
+    AsyncBool,
+    AsyncInfo,
 }
 
-const KINDS: [Kind; 4] = [Kind::Factory, Kind::Settings, Kind::Settings2, Kind::Settings3];
+const KINDS: [Kind; 8] = [
+    Kind::Factory,
+    Kind::Settings,
+    Kind::Settings2,
+    Kind::Settings3,
+    Kind::CredFactory,
+    Kind::CredStatics,
+    Kind::AsyncBool,
+    Kind::AsyncInfo,
+];
 
 const INSPECTABLE: [&str; 6] = ["QueryInterface", "AddRef", "Release", "GetIids", "GetRuntimeClassName", "GetTrustLevel"];
 
@@ -61,6 +85,10 @@ fn methods(kind: Kind) -> &'static [&'static str] {
         ],
         Kind::Settings2 => &["TextScaleFactor", "AddTextScaleFactorChanged", "RemoveTextScaleFactorChanged"],
         Kind::Settings3 => &["GetColorValue", "AddColorValuesChanged", "RemoveColorValuesChanged"],
+        Kind::CredFactory => &["ActivateInstance"],
+        Kind::CredStatics => keycred::STATICS,
+        Kind::AsyncBool => keycred::OPERATION,
+        Kind::AsyncInfo => keycred::INFO,
     }
 }
 
@@ -72,6 +100,10 @@ fn iid(kind: Kind) -> &'static str {
         Kind::Settings => "85361600-1c63-4627-bcb1-3a89e0bc9c55",
         Kind::Settings2 => "bad82401-2721-44f9-bb91-2bb228be442f",
         Kind::Settings3 => "03021be4-5254-4781-8194-5168f7d06d7b",
+        Kind::CredFactory => "00000035-0000-0000-c000-000000000046",
+        Kind::CredStatics => keycred::STATICS_IID,
+        Kind::AsyncBool => keycred::OPERATION_IID,
+        Kind::AsyncInfo => keycred::INFO_IID,
     }
 }
 
@@ -98,6 +130,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn arg_count32(name: &str) -> Option<usize> {
     if let Some(rest) = name.strip_prefix("WR_") {
         let (_, method) = rest.split_once('_')?;
+        if let Some(count) = keycred::arg_count32(method) {
+            return Some(count);
+        }
         return Some(match method {
             "AddRef" | "Release" => 1,
             "QueryInterface" | "GetIids" | "UIElementColor" | "GetColorValue" => 3,
@@ -139,6 +174,22 @@ fn settings_interface(iid: &[u8]) -> Option<Kind> {
     [Kind::Settings, Kind::Settings2, Kind::Settings3].into_iter().find(|&k| iid == guid_bytes(self::iid(k)))
 }
 
+/// The interface of the KeyCredentialManager factory an IID names.
+fn cred_interface(iid: &[u8]) -> Option<Kind> {
+    if [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT, self::iid(Kind::CredFactory)].iter().any(|g| iid == guid_bytes(g)) {
+        return Some(Kind::CredFactory);
+    }
+    (iid == guid_bytes(self::iid(Kind::CredStatics))).then_some(Kind::CredStatics)
+}
+
+/// The interface of an asynchronous operation an IID names.
+fn operation_interface(iid: &[u8]) -> Option<Kind> {
+    if [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT, self::iid(Kind::AsyncBool)].iter().any(|g| iid == guid_bytes(g)) {
+        return Some(Kind::AsyncBool);
+    }
+    (iid == guid_bytes(self::iid(Kind::AsyncInfo))).then_some(Kind::AsyncInfo)
+}
+
 /// A Windows.UI.Color (A, R, G, B) for a UIColorType: a light theme
 /// (black on white) with Windows' default accent, #0078D7, lighter and
 /// darker in steps.
@@ -169,6 +220,8 @@ pub struct State {
     /// Event handlers registered (their tokens), never called: the
     /// colours do not change.
     next_token: u64,
+    /// The asynchronous operations handed out, by object.
+    operations: HashMap<u32, keycred::Operation>,
 }
 
 fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
@@ -210,11 +263,21 @@ fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u64) {
 
 /// RoGetActivationFactory(class, iid, &factory).
 pub fn activation_factory(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: &str, iid: u32, out: u32) -> u64 {
+    let wanted = memory.read_bytes(iid, 16).unwrap_or_default();
+    if class == KEY_CREDENTIAL_MANAGER {
+        let Some(kind) = cred_interface(&wanted) else {
+            put_ptr(memory, out, 0);
+            return E_NOINTERFACE;
+        };
+        let factory = interface(ctx, memory, 0, Kind::CredFactory);
+        let va = interface(ctx, memory, factory, kind);
+        put_ptr(memory, out, va as u64);
+        return S_OK;
+    }
     if class != UI_SETTINGS {
         put_ptr(memory, out, 0);
         return REGDB_E_CLASSNOTREG;
     }
-    let wanted = memory.read_bytes(iid, 16).unwrap_or_default();
     let known = [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT, self::iid(Kind::Factory)].iter().any(|g| wanted == guid_bytes(g));
     if !known {
         put_ptr(memory, out, 0);
@@ -239,13 +302,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if std::env::var_os("OTW_TRACE_COM").is_some() {
         eprintln!("[winrt] {kind:?}.{method}");
     }
+    if let Some(value) = keycred::call(ctx, memory, object, kind, method, a) {
+        return ok(value);
+    }
     match method {
         "QueryInterface" => {
             let wanted = memory.read_bytes(p(1), 16).unwrap_or_default();
-            let found = if kind == Kind::Factory {
-                [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT, self::iid(Kind::Factory)].iter().any(|g| wanted == guid_bytes(g)).then_some(Kind::Factory)
-            } else {
-                settings_interface(&wanted)
+            let found = match kind {
+                Kind::Factory => [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT, self::iid(Kind::Factory)].iter().any(|g| wanted == guid_bytes(g)).then_some(Kind::Factory),
+                Kind::CredFactory | Kind::CredStatics => cred_interface(&wanted),
+                Kind::AsyncBool | Kind::AsyncInfo => operation_interface(&wanted),
+                _ => settings_interface(&wanted),
             };
             match found {
                 Some(found) => {

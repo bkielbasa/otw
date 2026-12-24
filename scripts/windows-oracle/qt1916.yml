@@ -40,6 +40,10 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\x64\qt1916.exe > out\qt1916-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\qt1916-x64.txt
+          cl /nologo /W3 /MT /EHsc qt1916w.cpp runtimeobject.lib /Febin/x64/qt1916w.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\x64\qt1916w.exe > out\qt1916w-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\qt1916w-x64.txt
           exit 0
       - uses: actions/upload-artifact@v4
         with:

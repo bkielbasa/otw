@@ -164,7 +164,7 @@ impl crate::win32::dlls::Dll for Com {
         if toast::is_class(class) {
             return Some(toast::activation_factory(ctx, memory, class, iid, out));
         }
-        (class == winrt::UI_SETTINGS).then(|| winrt::activation_factory(ctx, memory, class, iid, out))
+        (class == winrt::UI_SETTINGS || class == winrt::KEY_CREDENTIAL_MANAGER).then(|| winrt::activation_factory(ctx, memory, class, iid, out))
     }
 
     fn late32_arg_count(&self, _dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
