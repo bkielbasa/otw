@@ -141,6 +141,9 @@ GUARDED = {
     "GetSecurityInfo", "GetNamedSecurityInfoW", "CreateWaitableTimerExW", "CreateWaitableTimerExA",
     "CreateWaitableTimerW", "CreateWaitableTimerA", "OpenWaitableTimerW", "OpenWaitableTimerA",
     "SetWaitableTimer", "SetWaitableTimerEx", "EventRegister", "RegisterTraceGuidsW",
+    # KERNEL32: a file's information, links and locks (#2007).
+    "SetFileInformationByHandle", "CreateHardLinkW", "CreateHardLinkA", "CreateSymbolicLinkW",
+    "CreateSymbolicLinkA", "LockFileEx", "UnlockFileEx",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).

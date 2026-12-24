@@ -108,6 +108,13 @@ pub fn read_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Vec
     path_in(ctx, memory, bytes)
 }
 
+/// [`read_path`] at a whole address: a 64-bit program's text may be
+/// above 4 GiB (#2007).
+pub fn read_path_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
+    let bytes = crate::win32::read_cstr_at(memory, va);
+    path_in(ctx, memory, bytes)
+}
+
 /// A path (UTF-8) as an A function gives it: in the code page for the
 /// program's call, a best fit or '?' for what it lacks, as Windows gives
 /// it (#707).

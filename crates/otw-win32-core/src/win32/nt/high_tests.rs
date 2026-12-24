@@ -383,6 +383,56 @@ fn objects_sections_descriptors_and_timers_reach_names_and_outs_above_4_gib() {
 }
 
 #[test]
+fn a_file_s_information_renames_links_and_locks_reach_structures_above_4_gib() {
+    // The files family (#2007): SetFileInformationByHandle's information,
+    // CreateHardLink's names and LockFileEx's OVERLAPPED whole. Qt's
+    // QSaveFile renames through the handle; Rust's std deletes so.
+    let drive = crate::win32::crt::TestDir::drive("files_2007");
+    let (ctx, mut m) = x64();
+    let kernel32 = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, "KERNEL32.dll", name, args);
+    let name = put_wide(&mut m, HEAP, "C:\\Two.txt");
+    let file = kernel32(&mut m, "CreateFile2", &[name, 0xC001_0000, 7, 2, 0]);
+    assert_ne!(file as u32, u32::MAX, "made");
+    // FileDispositionInfo's BOOLEAN: pending, then not.
+    let deleting = |m: &mut High| {
+        assert_eq!(kernel32(m, "GetFileInformationByHandleEx", &[file, 1, HEAP + 0x300, 24]), 1);
+        m.read_bytes_at(HEAP + 0x314, 1).unwrap()[0]
+    };
+    for pending in [1u8, 0] {
+        let _ = m.write_bytes_at(HEAP + 0x200, &[pending]);
+        assert_eq!(kernel32(&mut m, "SetFileInformationByHandle", &[file, 4, HEAP + 0x200, 1]), 1);
+        assert_eq!(deleting(&mut m), pending);
+    }
+    // FILE_RENAME_INFO: ReplaceIfExists, RootDirectory, FileNameLength,
+    // FileName.
+    let target: Vec<u16> = "C:\\Three.txt".encode_utf16().collect();
+    let mut info = vec![0u8; 20];
+    info[16..20].copy_from_slice(&(target.len() as u32 * 2).to_le_bytes());
+    info.extend(target.iter().chain([&0]).flat_map(|u| u.to_le_bytes()));
+    let _ = m.write_bytes_at(HEAP + 0x400, &info);
+    assert_eq!(kernel32(&mut m, "SetFileInformationByHandle", &[file, 3, HEAP + 0x400, info.len() as u64]), 1, "error {}", ctx.shared.borrow().last_error);
+    assert!(drive.join("Three.txt").exists() && !drive.join("Two.txt").exists());
+    // LockFileEx at the OVERLAPPED's offset 100: unlocked there only.
+    let overlapped = |m: &mut High, at: u64, offset: u32| {
+        let _ = m.write_bytes_at(at, &[0; 32]);
+        let _ = m.write_u32_at(at + 16, offset);
+        at
+    };
+    let locked_at = overlapped(&mut m, HEAP + 0x500, 100);
+    assert_eq!(kernel32(&mut m, "LockFileEx", &[file, 2, 0, 1, 0, locked_at]), 1);
+    let elsewhere = overlapped(&mut m, HEAP + 0x540, 0);
+    assert_eq!(kernel32(&mut m, "UnlockFileEx", &[file, 0, 1, 0, elsewhere]), 0, "nothing locked at 0");
+    assert_eq!(kernel32(&mut m, "UnlockFileEx", &[file, 0, 1, 0, locked_at]), 1);
+    assert_eq!(kernel32(&mut m, "CloseHandle", &[file]), 1);
+    // CreateHardLinkW(new, existing, security).
+    let new = put_wide(&mut m, HEAP + 0x600, "C:\\Link.txt");
+    let existing = put_wide(&mut m, HEAP + 0x700, "C:\\Three.txt");
+    assert_eq!(kernel32(&mut m, "CreateHardLinkW", &[new, existing, 0]), 1, "error {}", ctx.shared.borrow().last_error);
+    assert!(drive.join("Link.txt").exists());
+    low_half_untouched(&m);
+}
+
+#[test]
 fn an_slist_above_4_gib_pushes_and_pops_its_entries_whole() {
     // The header and the entries in a heap above 4 GiB (#1963): cut, the
     // header was read at the low half and the entries' addresses lost

@@ -36,7 +36,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 #[cfg(test)]
 #[path = "rename_tests.rs"]
@@ -104,7 +104,7 @@ pub fn on_ntfs(ctx: &ApiContext, path: &[u8]) -> bool {
 
 /// SetFileInformationByHandle(handle, FileRenameInfo or FileRenameInfoEx,
 /// `info`, `size`): Ok, or the Win32 error.
-pub fn set_by_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, ex: bool, info: u32, size: u32) -> Result<(), u32> {
+pub fn set_by_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, ex: bool, info: u64, size: u32) -> Result<(), u32> {
     let ptr = memory.ptr_size();
     // ReplaceIfExists (or Flags) padded to a pointer, RootDirectory,
     // FileNameLength, FileName[1], the whole padded to a pointer.
@@ -117,14 +117,16 @@ pub fn set_by_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
     if ex && !ntfs {
         return Err(ERROR_INVALID_PARAMETER);
     }
-    let first = memory.read_u32(info).unwrap_or(0);
+    // (The information whole: a 64-bit program's may be above 4 GiB,
+    // #2007.)
+    let first = memory.read_u32_at(info).unwrap_or(0);
     if ex && first & !KNOWN_FLAGS != 0 {
         return Err(ERROR_NOT_SUPPORTED);
     }
-    if memory.read_ptr(info + ptr).unwrap_or(0) != 0 {
+    if memory.read_ptr_at(info + u64::from(ptr)).unwrap_or(0) != 0 {
         return Err(if ntfs { ERROR_INVALID_PARAMETER } else { ERROR_INVALID_NAME });
     }
-    let units = crate::win32::unicode::read_wstr(memory, info + 2 * ptr + 4);
+    let units = crate::win32::unicode::read_wstr_at(memory, info + u64::from(2 * ptr + 4));
     let name = String::from_utf16_lossy(&units);
     let how = if ex { How::of_flags(first, ntfs) } else { How { replace: first & 0xFF != 0, ntfs, ..How::default() } };
     rename_open(ctx, handle, &win32_name(&name), how)

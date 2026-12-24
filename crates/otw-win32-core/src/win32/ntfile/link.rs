@@ -166,9 +166,10 @@ fn win32_error(status: u32) -> u32 {
 /// attributes): 1, or 0 and the last error. The existing file is looked
 /// up first (ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND; a folder
 /// ERROR_ACCESS_DENIED), then the link made.
-pub fn create_hard_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, new: u32, existing: u32) -> u32 {
-    let read = |memory: &mut dyn GuestMemory, va: u32| {
-        if wide { crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, va)) } else { crate::win32::crt::read_path(ctx, memory, va) }
+pub fn create_hard_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, new: u64, existing: u64) -> u32 {
+    // (The names whole: a 64-bit program's may be above 4 GiB, #2007.)
+    let read = |memory: &mut dyn GuestMemory, va: u64| {
+        if wide { crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr_at(memory, va)) } else { crate::win32::crt::read_path_at(ctx, memory, va) }
     };
     let (to, from) = (read(memory, new), read(memory, existing));
     // (A share's names: what the link says of them, before the file is

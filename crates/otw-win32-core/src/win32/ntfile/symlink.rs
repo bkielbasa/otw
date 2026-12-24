@@ -334,9 +334,10 @@ pub(crate) fn make_symbolic_link(ctx: &ApiContext, link: &[u8], target: &str, fl
 
 /// CreateSymbolicLinkW or CreateSymbolicLinkA(link, target, flags): 1
 /// (the last error 0), or 0 and the last error.
-pub fn create_symbolic_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, link: u32, target: u32, flags: u32) -> u32 {
-    let read = |memory: &mut dyn GuestMemory, va: u32| {
-        if wide { crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, va)) } else { crate::win32::crt::read_path(ctx, memory, va) }
+pub fn create_symbolic_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, link: u64, target: u64, flags: u32) -> u32 {
+    // (The names whole: a 64-bit program's may be above 4 GiB, #2007.)
+    let read = |memory: &mut dyn GuestMemory, va: u64| {
+        if wide { crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr_at(memory, va)) } else { crate::win32::crt::read_path_at(ctx, memory, va) }
     };
     let (link, target) = (read(memory, link), read(memory, target));
     let target = String::from_utf8_lossy(&target).into_owned();

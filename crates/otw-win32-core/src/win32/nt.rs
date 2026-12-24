@@ -678,10 +678,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (#1819): a read-only file is ERROR_ACCESS_DENIED unless
             // ignored, a folder with anything in it ERROR_DIR_NOT_EMPTY.
             if (p(1) == 4 && p(3) >= 1) || (p(1) == 21 && p(3) >= 4) {
+                // (The information whole, #2007.)
                 let (delete, posix, ignore_read_only) = if p(1) == 4 {
-                    (memory.read_bytes(p(2), 1).is_some_and(|b| b[0] != 0), false, false)
+                    (memory.read_bytes_at(arg(2), 1).is_some_and(|b| b[0] != 0), false, false)
                 } else {
-                    let flags = memory.read_u32(p(2)).unwrap_or(0);
+                    let flags = memory.read_u32_at(arg(2)).unwrap_or(0);
                     (flags & 1 != 0, flags & 2 != 0, flags & 0x10 != 0)
                 };
                 let pid = ctx.shared.borrow().pid;
@@ -727,7 +728,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // FileRenameInfo, FileRenameInfoEx: the open file renamed
             // through its handle, as Qt's QSaveFile commits (#1887).
             if matches!(p(1), 3 | 22) {
-                return match crate::win32::ntfile::rename::set_by_handle(ctx, memory, p(0), p(1) == 22, p(2), p(3)) {
+                return match crate::win32::ntfile::rename::set_by_handle(ctx, memory, p(0), p(1) == 22, arg(2), p(3)) {
                     Ok(()) => ok(1),
                     Err(code) => {
                         set_error(ctx, code);
@@ -849,10 +850,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         // (new name, existing file, security attributes), #1657.
-        "CreateHardLinkW" | "CreateHardLinkA" => ok(u64::from(crate::win32::ntfile::link::create_hard_link(ctx, memory, name == "CreateHardLinkW", p(0), p(1)))),
+        "CreateHardLinkW" | "CreateHardLinkA" => ok(u64::from(crate::win32::ntfile::link::create_hard_link(ctx, memory, name == "CreateHardLinkW", arg(0), arg(1)))),
         // (link, target, flags), #1680.
         "CreateSymbolicLinkW" | "CreateSymbolicLinkA" => {
-            ok(u64::from(crate::win32::ntfile::symlink::create_symbolic_link(ctx, memory, name == "CreateSymbolicLinkW", p(0), p(1), p(2))))
+            ok(u64::from(crate::win32::ntfile::symlink::create_symbolic_link(ctx, memory, name == "CreateSymbolicLinkW", arg(0), arg(1), p(2))))
         }
         "AttachConsole"
         => {
@@ -2143,13 +2144,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let locking = name == "LockFileEx";
             let first = if locking { 3 } else { 2 };
             let length = arg(first) & 0xFFFF_FFFF | (arg(first + 1) & 0xFFFF_FFFF) << 32;
-            let overlapped = p(first + 2);
+            // (The OVERLAPPED whole, #2007.)
+            let overlapped = arg(first + 2);
             if overlapped == 0 {
                 set_error(ctx, 87);
                 return ok(0);
             }
-            let at = overlapped + 2 * size;
-            let start = memory.read_u32(at).unwrap_or(0) as u64 | (memory.read_u32(at + 4).unwrap_or(0) as u64) << 32;
+            let at = overlapped + u64::from(2 * size);
+            let start = memory.read_u32_at(at).unwrap_or(0) as u64 | (memory.read_u32_at(at + 4).unwrap_or(0) as u64) << 32;
             let exclusive = locking && p(1) & 2 != 0;
             match lock_range(ctx, p(0), start, length, locking.then_some(exclusive)) {
                 Ok(()) => ok(1),
