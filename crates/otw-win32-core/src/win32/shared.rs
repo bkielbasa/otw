@@ -29,25 +29,40 @@ pub struct FindSearch {
 /// (`kobj::Object::File`). A host file per open guest file, not two
 /// (#1500); and the copies share one position, as DuplicateHandle's do
 /// on Windows (one file object).
+///
+/// The flag: a folder the guest opened to write (CreateFile with
+/// FILE_FLAG_BACKUP_SEMANTICS and GENERIC_WRITE), which the host holds
+/// open for reading only (it opens no directory to write) but which
+/// answers as a handle with write access (#1854); its copies too.
 #[derive(Clone, Debug)]
-pub struct SharedFile(std::sync::Arc<std::fs::File>);
+pub struct SharedFile(std::sync::Arc<std::fs::File>, bool);
 
 impl SharedFile {
     /// The host file itself, for another holder of the same file object.
     pub fn shared(&self) -> std::sync::Arc<std::fs::File> {
         self.0.clone()
     }
+
+    /// This one, a folder opened to write (#1854).
+    pub fn folder_to_write(self) -> SharedFile {
+        SharedFile(self.0, true)
+    }
+
+    /// Whether this is a folder opened to write (#1854).
+    pub fn is_folder_to_write(&self) -> bool {
+        self.1
+    }
 }
 
 impl From<std::fs::File> for SharedFile {
     fn from(file: std::fs::File) -> SharedFile {
-        SharedFile(std::sync::Arc::new(file))
+        SharedFile(std::sync::Arc::new(file), false)
     }
 }
 
 impl From<std::sync::Arc<std::fs::File>> for SharedFile {
     fn from(file: std::sync::Arc<std::fs::File>) -> SharedFile {
-        SharedFile(file)
+        SharedFile(file, false)
     }
 }
 

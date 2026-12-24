@@ -31,10 +31,9 @@ const UNSET: u32 = 0xcdcd_cdcd;
 const INVALID: u32 = u32::MAX;
 const THREAD: u32 = 0xFFFF_FFFE;
 
-/// The lines OTW answers otherwise, and why: a folder CreateFile opened
-/// for writing is opened for reading on the host (no host opens a
-/// directory to write), so OTW cannot tell it from one opened to read.
-const APART: &[&str] = &["nb-dirw-setstate", "nb-dirw-transact"];
+/// The lines OTW answers otherwise, and why (none now: a folder opened to
+/// write, held to read on the host, answers as opened to write, #1854).
+const APART: &[&str] = &[];
 
 struct Round {
     ctx: ApiContext,

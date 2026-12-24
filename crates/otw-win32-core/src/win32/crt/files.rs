@@ -60,7 +60,7 @@ pub fn open_file_with(
     let paths = Paths::of(ctx);
     // The file is read (whole, on the bare-metal kernel) without the
     // process's lock; the handle is made with it.
-    let file = crate::win32::slow::io(ctx, || {
+    let (file, folder) = crate::win32::slow::io(ctx, || {
         // Opening one that is there: not there is "not found" first (#162).
         let resolve = || if create { paths.resolve(path, op) } else { paths.resolve_existing(path, op) };
         // (Emptied as it is opened: no copy of what a drive shows, #933.)
@@ -68,9 +68,12 @@ pub fn open_file_with(
         if truncate && !(must_not_exist && host.exists()) {
             replace_shown(&host);
         }
-        open_host_with(&host, read, write, create, truncate, must_not_exist, append)
+        let folder = !must_not_exist && host.is_dir();
+        open_host_with(&host, read, write, create, truncate, must_not_exist, append).map(|file| (file, folder))
     })?;
-    register_file(ctx, file)
+    let handle = register_file(ctx, file)?;
+    keep_folder_access(ctx, handle, folder, write || append);
+    Ok(handle)
 }
 
 /// Open a host file (no process state: what `open_file` does without the
@@ -451,9 +454,23 @@ pub fn appends(ctx: &ApiContext, handle: u32) -> bool {
 }
 
 /// Whether the open file `handle` was opened to write: a writable mapping
-/// of it needs that (CreateFileMapping's ERROR_ACCESS_DENIED, #1369).
+/// of it needs that (CreateFileMapping's ERROR_ACCESS_DENIED, #1369). A
+/// folder opened to write was (#1854), though the host holds it to read.
 pub fn opened_to_write(ctx: &ApiContext, handle: u32) -> bool {
-    ctx.shared.borrow().files.get(&handle).is_some_and(|f| host_writable(f))
+    ctx.shared.borrow().files.get(&handle).is_some_and(|f| f.is_folder_to_write() || host_writable(f))
+}
+
+/// Keep the open file `handle` as a folder opened to write when it is a
+/// folder (`folder`) and the guest asked to write it (`write`): the host
+/// opened it to read (`open_host_with`), its handle has write access (#1854).
+pub fn keep_folder_access(ctx: &ApiContext, handle: u32, folder: bool, write: bool) {
+    if !(folder && write) {
+        return;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    if let Some(file) = shared.files.remove(&handle) {
+        shared.files.insert(handle, file.folder_to_write());
+    }
 }
 
 /// Whether the open file `handle` was opened to read: any mapping of it

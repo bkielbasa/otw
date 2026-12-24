@@ -713,16 +713,21 @@ fn dispatch_call(
                 if let Some(attributes) = attributes {
                     let _ = crate::win32::fileattr::set(&host, attributes);
                 }
-                Ok((share_key, file, made))
+                Ok((share_key, file, made, !null_device && host.is_dir()))
             });
             let opened = match opened {
-                Ok((share_key, file, made)) => {
+                Ok((share_key, file, made, folder)) => {
                     // A new file: its creator owns it, and it has the DACL
                     // its SECURITY_ATTRIBUTES give, if any (#530).
                     if made && !null_device {
                         crate::win32::security::api::secure_new_file(ctx, memory, &path, args[3]);
                     }
-                    file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file)).map(|handle| (share_key, handle, made))
+                    let handle = file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file));
+                    // (A folder opened to write, held to read: #1854.)
+                    if let Ok(handle) = handle {
+                        crt::keep_folder_access(ctx, handle, folder, write);
+                    }
+                    handle.map(|handle| (share_key, handle, made))
                 }
                 Err(Failed::Resolve(code)) => {
                     // A sandboxed process: its broker may open it for it

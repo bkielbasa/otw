@@ -92,6 +92,35 @@ fn the_nul_device_reads_empty_and_takes_writes() {
     assert!(!is_null_handle(&ctx, handle));
 }
 
+/// #1854: a folder opened to write is held to read on the host (no host
+/// opens a directory to write) but answers as opened to write, and so
+/// does a copy of its handle; one opened to read does not.
+#[test]
+fn a_folder_opened_to_write_answers_as_opened_to_write() {
+    let drive = TestDir::drive("folder-write");
+    std::fs::create_dir_all(drive.join("Work")).unwrap();
+    let ctx = ApiContext::default();
+    let written = open_file(&ctx, b"C:\\Work", true, true, false, false, false).unwrap();
+    let read = open_file(&ctx, b"C:\\Work", true, false, false, false, false).unwrap();
+    assert!(opened_to_write(&ctx, written));
+    assert!(!opened_to_write(&ctx, read));
+    let copy = {
+        let mut shared = ctx.shared.borrow_mut();
+        let file = shared.files.get(&written).cloned().unwrap();
+        let copy = shared.alloc_kernel_handle().unwrap();
+        shared.files.insert(copy, file);
+        copy
+    };
+    assert!(opened_to_write(&ctx, copy), "a copy of the handle");
+    // A file is as the host holds it.
+    std::fs::write(drive.join("Work").join("a.txt"), b"x").unwrap();
+    let file = open_file(&ctx, b"C:\\Work\\a.txt", true, false, false, false, false).unwrap();
+    assert!(!opened_to_write(&ctx, file));
+    for handle in [written, read, copy, file] {
+        assert!(close_file(&ctx, handle));
+    }
+}
+
 #[test]
 fn strtol_handles_bases() {
     assert_eq!(parse_long(b"  -42xyz", 10), (-42, 5));
