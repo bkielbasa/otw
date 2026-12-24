@@ -494,6 +494,10 @@ struct Binds<'a> {
     /// once per draw (a pixel shader reads them for every pixel).
     constants: [Option<&'a [u8]>; 14],
     views: std::borrow::Cow<'a, [BoundView<'a>]>,
+    /// (view, sampler) pairs sampled so far, with the level they read when
+    /// that is worked out once (`fast::Level`, #1946): the first eight, in
+    /// place (a band allocates nothing, #394).
+    levels: core::cell::RefCell<[Option<(u32, u32, Option<fast::Level<'a>>)>; 8]>,
 }
 
 /// A shader resource view slot and the resource it views (`Binds`).
@@ -632,7 +636,35 @@ impl<'a> Binds<'a> {
             let buffer = resources.get(&cb.resource).and_then(Resource::buffer)?;
             Some(buffer.get((cb.first as usize).saturating_mul(16)..).unwrap_or(&[]))
         });
-        Binds { resources, stage, decoded: core::cell::RefCell::new(HashMap::new()), uavs, constants, views }
+        Binds { resources, stage, decoded: core::cell::RefCell::new(HashMap::new()), uavs, constants, views, levels: core::cell::RefCell::new([None; 8]) }
+    }
+
+    /// The level a sample of view `texture` through `sampler` reads when
+    /// it is the same for every sample (see `sample`'s `lod_unseen`).
+    fn level(&self, texture: u32, sampler: u32) -> Option<fast::Level<'a>> {
+        if let Some(found) = self.levels.borrow().iter().flatten().find(|l| l.0 == texture && l.1 == sampler) {
+            return found.2;
+        }
+        let level = (|| {
+            let (view, resource) = (*self.views.get(texture as usize)?)?;
+            let t = resource.texture()?;
+            let s = self.stage.samplers.get(sampler as usize).copied().flatten().unwrap_or_default();
+            let first = view.first_mip.min(t.mips - 1);
+            let mips = if view.mips == 0 || view.mips == u32::MAX { t.mips - first } else { view.mips.min(t.mips - first) };
+            let lod_unseen = mips == 1 && s.filter & 0x40 == 0 && (s.filter & 0x4 != 0) == (s.filter & 0x10 != 0);
+            if !lod_unseen {
+                return None;
+            }
+            let (level, next, weight, linear) = mip_levels(&s, 0.0 + s.mip_bias, mips);
+            if !(weight <= 0.0 || next == level) {
+                return None;
+            }
+            fast::Level::of(self.stage, view, t, &s, first + level, linear)
+        })();
+        if let Some(free) = self.levels.borrow_mut().iter_mut().find(|l| l.is_none()) {
+            *free = Some((texture, sampler, level));
+        }
+        level
     }
 
     fn view(&self, slot: u32) -> Option<(&View, &Resource)> {
@@ -741,6 +773,11 @@ impl Bindings for Binds<'_> {
     }
 
     fn sample(&self, texture: u32, sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        if compare.is_none() {
+            if let Some(level) = self.level(texture, sampler) {
+                return level.sample(coord, offset);
+            }
+        }
         let Some((view, resource)) = self.view(texture) else { return [0.0; 4] };
         let Some(t) = resource.texture() else { return [0.0; 4] };
         let s = self.stage.samplers.get(sampler as usize).copied().flatten().unwrap_or_default();

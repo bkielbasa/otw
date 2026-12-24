@@ -353,6 +353,12 @@ fn the_gradient_case_draws_a_gradient() {
     assert!(colours.len() >= 16, "{} colours", colours.len());
 }
 
+/// The nanoseconds this thread has run on a processor (Linux's
+/// schedstat), for the bench.
+fn on_cpu() -> Option<u64> {
+    std::fs::read_to_string("/proc/thread-self/schedstat").ok()?.split_whitespace().next()?.parse().ok()
+}
+
 #[test]
 #[ignore = "a benchmark: `cargo test --profile profiling webrender_bench -- --ignored --nocapture` (BENCH_CASE=name for one shader)"]
 fn webrender_bench() {
@@ -360,19 +366,31 @@ fn webrender_bench() {
     // processor, then once on all of them.
     let threads = crate::platform::parallel::threads();
     let only = std::env::var("BENCH_CASE").ok();
-    let (width, height) = (1920, 1080);
+    // BENCH_RUNS=n: the best of n (a loaded host's time varies by draw);
+    // BENCH_SIZE=w,h: another target.
+    let runs = std::env::var("BENCH_RUNS").ok().and_then(|n| n.parse().ok()).unwrap_or(3);
+    let size = std::env::var("BENCH_SIZE").ok().and_then(|s| s.split_once(',').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))));
+    let (width, height): (u32, u32) = size.unwrap_or((1920, 1080));
     let pixels = f64::from(width * height);
     for case in cases() {
         if only.as_deref().is_some_and(|o| o != case.name) {
             continue;
         }
         let mut best = f64::MAX;
+        let mut best_cpu = f64::MAX;
         let mut hash = 0;
-        for _ in 0..3 {
+        for _ in 0..runs {
+            let before = on_cpu();
             let (h, took) = run(&case, (width, height), 1, true);
+            if let (Some(a), Some(b)) = (before, on_cpu()) {
+                best_cpu = best_cpu.min((b - a) as f64 / pixels);
+            }
             hash = h;
             best = best.min(took.as_secs_f64());
         }
+        // On a loaded host the time on the processor says more than the
+        // time on the clock.
+        println!("[bench] {:<14} on the processor {best_cpu:6.1} ns a pixel", case.name);
         let (_, parallel) = run(&case, (width, height), threads, true);
         // The program's shape: its instructions, by opcode.
         let ps = compile(case.ps, "ps_5_0");

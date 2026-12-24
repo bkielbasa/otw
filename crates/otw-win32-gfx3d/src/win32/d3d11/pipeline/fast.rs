@@ -7,7 +7,68 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{Primitive, PsInput, Stage, Vertex};
+use super::{format, sample_2d, Address, Primitive, PsInput, RasterSampler, Sampler, Stage, Texture, Vertex, View};
+
+/// The one level a sample of a 2D view reads when its level of detail
+/// cannot change it (`Binds::sample`'s `lod_unseen`: one level, filtered
+/// alike magnified or minified), with what `Binds::sample_level` works
+/// out for every sample found once per band (#1946): the view's format,
+/// the level's size, bytes and rows, the filter. Not for what
+/// `sample_level` does more for (planes, block compression, arrays, 1D,
+/// 3D and cube views, comparisons, gathers).
+#[derive(Clone, Copy)]
+pub(super) struct Level<'a> {
+    data: &'a [u8],
+    format: u32,
+    w: u32,
+    h: u32,
+    size: usize,
+    row: usize,
+    sampler: RasterSampler,
+}
+
+impl<'a> Level<'a> {
+    /// Level `mip` of `view` of `t` sampled through `s`, `linear` or not.
+    pub(super) fn of(stage: &Stage, view: &View, t: &'a Texture, s: &Sampler, mip: u32, linear: bool) -> Option<Level<'a>> {
+        if plain(stage) {
+            return None;
+        }
+        let format = view.format_of(t);
+        let mip = mip.min(t.mips - 1);
+        let (w, h, _) = t.mip_size(mip);
+        if t.plane(format, mip).is_some() || t.is_compressed() || matches!(view.dimension, 2 | 3 | 5 | 8 | 9 | 10) {
+            return None;
+        }
+        let data = t.data.get(t.subresource(mip, view.first_slice.min(t.array - 1)))?;
+        let size = t.element_size();
+        let sampler = RasterSampler { linear, address_u: Address::from_d3d(s.address[0]), address_v: Address::from_d3d(s.address[1]), border: s.border };
+        Some(Level { data, format, w, h, size, row: w as usize * size, sampler })
+    }
+
+    /// What `Binds::sample` gives for a sample of it at `coord`: its one
+    /// tap of `sample_level`, with the same arithmetic (the tap's offset
+    /// along a zero axis, the sum over one tap) so that every bit is the
+    /// same, a -0.0 coordinate included.
+    #[inline]
+    pub(super) fn sample(&self, coord: [f32; 4], offset: [i32; 3]) -> [f32; 4] {
+        let along = (0.0f32 + 0.5) / 1.0 - 0.5;
+        let mut at = coord;
+        at[0] += 0.0 * along;
+        at[1] += 0.0 * along;
+        let (w, h) = (self.w, self.h);
+        let (u, v) = (at[0] + offset[0] as f32 / w as f32, at[1] + offset[1] as f32 / h as f32);
+        let fetch = |x: i32, y: i32| -> [f32; 4] {
+            let at = y as usize * self.row + x as usize * self.size;
+            self.data.get(at..at + self.size).map(|b| format::read_f32(self.format, b)).unwrap_or([0.0; 4])
+        };
+        let texel = sample_2d(&self.sampler, w as i32, h as i32, u, v, &fetch);
+        let mut sum = [0.0f32; 4];
+        for i in 0..4 {
+            sum[i] += texel[i] / 1.0;
+        }
+        sum
+    }
+}
 
 /// Whether the fast paths are off for a draw with this pixel stage (only
 /// ever in tests, `Stage::plain`: the reference the fast paths are
