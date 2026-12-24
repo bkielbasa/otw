@@ -1,0 +1,7 @@
+open file=1 folder=1
+file code=000900a8 size=16384 ok=0 err=4390 got=cdcdcdcd
+file code=000900a8 size=4 ok=0 err=4390 got=cdcdcdcd
+file code=000900a8 size=0 ok=0 err=1784 got=cdcdcdcd
+folder code=000900a8 size=16384 ok=0 err=4390 got=cdcdcdcd
+folder code=000900a8 size=0 ok=0 err=1784 got=cdcdcdcd
+file-unknown code=00090ffc size=16384 ok=0 err=1 got=cdcdcdcd

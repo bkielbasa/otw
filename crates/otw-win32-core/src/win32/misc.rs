@@ -561,8 +561,27 @@ pub fn dispatch(
             0
         }
         "WaitForMultipleObjectsEx" => 0,
-        // Reparse points' FSCTLs (#1680); no other control code is offered.
-        "DeviceIoControl" => crate::win32::ntfile::symlink::device_io_control(ctx, memory, args).unwrap_or(0),
+        // (handle, code, in, in size, out, out size, &returned, overlapped).
+        // Reparse points' FSCTLs (#1680). Any other code fails: on a file or
+        // folder (`device_io_tests`, #1926; Git's readlink asks every file
+        // it stats) FSCTL_GET_REPARSE_POINT with no out buffer
+        // ERROR_INVALID_USER_BUFFER, of one that is no reparse point
+        // ERROR_NOT_A_REPARSE_POINT, any other code ERROR_INVALID_FUNCTION;
+        // *returned untouched.
+        "DeviceIoControl" => {
+            let file = ctx.shared.borrow().file_paths.contains_key(&args[0]);
+            if file && args[1] == 0x0009_00A8 && args[4] == 0 {
+                ctx.shared.borrow_mut().last_error = 1784;
+                0
+            } else if let Some(answer) = crate::win32::ntfile::symlink::device_io_control(ctx, memory, args) {
+                answer
+            } else {
+                if file {
+                    ctx.shared.borrow_mut().last_error = if args[1] == 0x0009_00A8 { 4390 } else { 1 };
+                }
+                0
+            }
+        }
         "FileTimeToDosDateTime" => {
             // (FILETIME*, &date, &time)
             let low = memory.read_u32(args[0]).unwrap_or(0) as u64;
@@ -2100,6 +2119,10 @@ pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, to: 
         Ok(()) => 1,
     }
 }
+
+#[cfg(test)]
+#[path = "device_io_tests.rs"]
+mod device_io_tests;
 
 #[cfg(test)]
 mod tests {
