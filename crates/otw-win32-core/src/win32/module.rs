@@ -591,6 +591,12 @@ impl FileInParts {
     fn open(host: &std::path::Path, len: u64) -> Option<Self> {
         Some(Self { file: std::sync::Arc::new(std::sync::Mutex::new(std::fs::File::open(host).ok()?)), len })
     }
+
+    /// A handle of its own (its own position) to the open file `file`.
+    pub fn of(file: &std::fs::File) -> Option<Self> {
+        let len = file.metadata().ok()?.len();
+        Some(Self { file: std::sync::Arc::new(std::sync::Mutex::new(file.try_clone().ok()?)), len })
+    }
 }
 
 impl crate::kernel::pe::ReadAt for FileInParts {

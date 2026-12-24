@@ -838,6 +838,14 @@ fn map_shared_file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u3
         format!("view {} {} {:?} {offset:#x}+{length:#x}", String::from_utf8_lossy(path).to_ascii_lowercase(), metadata.len(), metadata.modified().ok())
     };
     let pages = crate::kernel::memory::shared_pages(&identity, || {
+        // Its pages read from the file as they are touched (#1953:
+        // Firefox maps its two omni.ja archives, 101 MB, and reads the
+        // zip entries it needs), through a handle of its own.
+        let open = ctx.shared.borrow().files.get(&file).and_then(|f| crate::win32::module::FileInParts::of(f));
+        if let Some(open) = open {
+            let source = crate::kernel::lazy_pages::FileRangeSource::new(Box::new(open), u64::from(offset), length as usize);
+            return crate::kernel::memory::SharedPages::lazy(length as usize, Box::new(source));
+        }
         let mut pages = crate::kernel::memory::SharedPages::new(length as usize)?;
         read_file_into(ctx, file, offset, length, &mut |at, bytes| {
             pages.write(at, bytes);
@@ -1068,6 +1076,13 @@ mod tests {
         assert_ne!(at, 0);
         assert_ne!(view(&second, &mut second_memory), 0);
         assert!(std::sync::Arc::ptr_eq(&first_memory.shared[0].1, &second_memory.shared[0].1), "the same pages");
+        // Read from the file as its pages are touched (#1953): nothing yet,
+        // then the run of the page read.
+        let pages = first_memory.shared[0].1.clone();
+        assert!(pages.is_lazy());
+        assert_eq!(pages.filled_count(), 0, "nothing of the file read when mapped");
+        assert_eq!(first_memory.read_bytes(at + 0x10, 4).unwrap(), contents[0x10..0x14]);
+        assert_eq!(pages.filled_count(), crate::kernel::memory::FILL_RUN.min(pages.len() / 0x1000));
         assert_eq!(first_memory.read_bytes(at, contents.len()).unwrap(), contents);
         assert!(first_memory.bytes.is_empty(), "nothing copied into the process");
     }
