@@ -353,8 +353,13 @@ impl Shell {
     /// is not the one shown, because time went on, jumped (set by hand or
     /// by a time server, or after sleep), the zone or daylight saving
     /// changed, or the user changed how it is written.
+    ///
+    /// Not while a secure screen (log-on, locked, UAC, Ctrl+Alt+Del) has the
+    /// whole screen: the taskbar is not painted then, so the shown clock
+    /// would never catch up, and every step would ask for a frame (#1801).
+    /// The step that closes the screen asks for one itself.
     pub fn clock_changed(&self) -> bool {
-        self.clock_shown.get() != Some(self.clock_now())
+        !self.secure_shown() && self.clock_shown.get() != Some(self.clock_now())
     }
 
     /// The Menu button: the first of the taskbar's square buttons (#1797).

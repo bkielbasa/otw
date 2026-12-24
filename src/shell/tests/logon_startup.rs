@@ -353,3 +353,21 @@ fn the_clock_shows_other_clocks_and_its_calendar_works_by_keys_wheel_and_shift_c
     assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::DateTime));
     clock_prefs(Prefs::default());
 }
+
+#[test]
+fn the_clock_does_not_ask_for_frames_while_a_secure_screen_hides_the_taskbar() {
+    use crate::win32::clock;
+    let mut f = fixture("clock-secure");
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    f.shell.security_options();
+    assert!(f.shell.secure_shown());
+    let before = clock::now_us();
+    clock::set_now_us(before + 3_600_000_000);
+    // The taskbar is not painted under the screen: no frame for the clock,
+    // however many steps ask (#1801).
+    for _ in 0..100 {
+        assert!(!f.shell.clock_changed());
+    }
+    clock::set_now_us(before);
+}
