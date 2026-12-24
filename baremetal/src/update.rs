@@ -108,6 +108,14 @@ unsafe fn try_staged(image: uefi::Handle, system: *mut uefi::SystemTable, marker
 pub fn after_disks() {
     let what = AFTER.swap(NOTHING, Ordering::SeqCst);
     if what == NOTHING {
+        // PREVIOUS.EFI left a second name of BOOTX64.EFI's clusters by a
+        // cut and an older kernel's rollback (#1792); the clean-up and
+        // the rollback below do this themselves.
+        match crate::vga::esp().map(|esp| boot::untangle(&esp)) {
+            Some(Ok(true)) => log!("OTW kernel: EFI\\OTW\\PREVIOUS.EFI was a second name of the installed kernel: removed"),
+            Some(Err(why)) => log!("OTW kernel: the kernel files' names could not be tidied: {why}"),
+            _ => {}
+        }
         return;
     }
     let Some(esp) = crate::vga::esp() else {

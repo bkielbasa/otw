@@ -476,7 +476,27 @@ pub fn clean_up(files: &dyn Files) -> Result<(), String> {
     files.remove(STAGED_SYM)?;
     files.remove(STAGED)?;
     files.remove(MARKER)?;
-    files.remove(TRIAL)
+    files.remove(TRIAL)?;
+    untangle(files).map(|_| ())
+}
+
+/// Drop `PREVIOUS.EFI` (`PREVIOUS.SYM`) when it is a second name of the
+/// installed kernel's (`KERNEL.SYM`'s) clusters, the clusters kept (#1792).
+/// A cut right after [`install`] linked it leaves that; the next start
+/// tries the update again, and when that fails its attempts, a rollback
+/// that does not untangle (OTW 0.5.0's, which cannot change) left the two
+/// names: harmless to OTW, but a cross-link to fsck.fat or chkdsk, and a
+/// foreign tool deleting one name would free the other's clusters. Called
+/// by [`clean_up`] and at each start. Returns whether a name was dropped.
+pub fn untangle(files: &dyn Files) -> Result<bool, String> {
+    let mut dropped = false;
+    for (second, installed) in [(PREVIOUS, BOOT_FILE), (PREVIOUS_SYM, KERNEL_SYM)] {
+        if files.same_data(second, installed) {
+            files.remove(second)?;
+            dropped = true;
+        }
+    }
+    Ok(dropped)
 }
 
 /// The staged symbol file, if the marker names one and it is the one

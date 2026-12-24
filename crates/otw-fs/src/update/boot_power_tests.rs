@@ -248,6 +248,86 @@ fn a_cut_anywhere_in_staging_leaves_the_installed_kernel_and_room_to_stage_again
     }
 }
 
+/// Install with a cut after each write in turn; then the new kernel fails
+/// every trial and the old one rolls back (with OTW 0.5.0's files when
+/// `by_0_5_0`). Returns in how many cuts PREVIOUS.EFI was left a second
+/// name of BOOTX64.EFI's clusters, and checks each volume once
+/// [`untangle`] ran (in the rollback, or at a later start).
+fn every_cut_then_rolled_back(k: &Kernels, staged: &[u8], by_0_5_0: bool) -> usize {
+    let count = {
+        let volume = Cut::new(staged.to_vec(), usize::MAX);
+        install(&Fat32FileSystem::from_volume(volume.clone()).unwrap(), NEW).unwrap();
+        volume.writes.load(Ordering::SeqCst)
+    };
+    let mut crossed = 0;
+    for cut in 0..count {
+        let volume = Cut::new(staged.to_vec(), cut);
+        let _ = install(&Fat32FileSystem::from_volume(volume.clone()).unwrap(), NEW);
+        let fs = mount(volume.image.image());
+        if fs.read_file(BOOT_FILE).unwrap() != k.old {
+            continue; // Installed already: the new kernel boots.
+        }
+        // The new kernel never reaches its desktop again: each start counts
+        // a trial, the last rolls back.
+        let mut settled = false;
+        for _ in 0..8 {
+            let marker = staged_marker(&fs);
+            let attempts = fs.read_file(TRIAL).map(|t| parse_attempts(&t)).unwrap_or(0);
+            match decide(OLD, false, marker.as_deref(), attempts) {
+                Decision::Boot => {
+                    settled = true;
+                    break;
+                }
+                Decision::Try { attempts } => fs.write_file(TRIAL, &attempts_text(attempts)).unwrap(),
+                Decision::RollBack if by_0_5_0 => roll_back(&Release050(&fs), &marker.unwrap()).unwrap(),
+                Decision::RollBack => roll_back(&fs, &marker.unwrap()).unwrap(),
+                Decision::CleanUp if by_0_5_0 => clean_up(&Release050(&fs)).unwrap(),
+                Decision::CleanUp => clean_up(&fs).unwrap(),
+            }
+        }
+        assert!(settled, "cut {cut}: the starts never settled");
+        assert_eq!(fs.read_file(BOOT_FILE).unwrap(), k.old, "cut {cut}");
+        assert_eq!(refused(&fs), [NEW], "cut {cut}");
+        if fs.same_data(PREVIOUS, BOOT_FILE) || fs.same_data(PREVIOUS_SYM, KERNEL_SYM) {
+            assert!(by_0_5_0, "cut {cut}: this OTW's rollback left a cross-link");
+            crossed += 1;
+            // What the next start of a kernel of this OTW does.
+            assert_eq!(untangle(&fs), Ok(true), "cut {cut}");
+        }
+        assert_eq!(untangle(&fs), Ok(false), "cut {cut}: nothing left to untangle");
+        assert!(!fs.same_data(PREVIOUS, BOOT_FILE) && !fs.same_data(PREVIOUS_SYM, KERNEL_SYM), "cut {cut}");
+        assert_eq!(fs.read_file(KERNEL_SYM).unwrap(), k.old_symbols, "cut {cut}");
+        let report = fs.check().unwrap();
+        let problems: Vec<_> = report.problems.iter().filter(|p| !p.starts_with("FAT copy 1 differs")).collect();
+        assert!(problems.is_empty(), "cut {cut}: {problems:?}");
+    }
+    crossed
+}
+
+fn staged_marker(fs: &Fat32FileSystem) -> Option<String> {
+    staged(fs).map(|m| m.version)
+}
+
+#[test]
+fn a_cut_after_previous_is_linked_and_a_rollback_by_0_5_0_leave_no_cross_link_after_the_next_start() {
+    let k = kernels();
+    let staged = staged_esp(&k, |fs| {
+        assert_eq!(stage_with_symbols(fs, &k.new, Some(&k.new_symbols), NEW), Ok(true));
+    });
+    // The case of #1792 happens (PREVIOUS.EFI linked, BOOTX64.EFI not yet
+    // replaced), and is undone.
+    assert!(every_cut_then_rolled_back(&k, &staged, true) > 0);
+}
+
+#[test]
+fn a_cut_after_previous_is_linked_and_a_rollback_by_this_otw_leave_no_cross_link() {
+    let k = kernels();
+    let staged = staged_esp(&k, |fs| {
+        assert_eq!(stage_with_symbols(fs, &k.new, Some(&k.new_symbols), NEW), Ok(true));
+    });
+    assert_eq!(every_cut_then_rolled_back(&k, &staged, false), 0);
+}
+
 #[test]
 fn installing_needs_no_room_beside_the_staged_kernel() {
     // The ESP full but for the staged kernel: installing still works (the
