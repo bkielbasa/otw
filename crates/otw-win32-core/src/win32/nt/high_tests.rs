@@ -619,3 +619,42 @@ fn display_modes_session_input_and_url_strings_reach_buffers_above_4_gib() {
     assert_eq!(out(&mut m, "SHLWAPI.dll", "PathIsURLW", &[url]), 1);
     low_half_untouched(&m);
 }
+
+#[test]
+fn copy_file2_copy_file_ex_and_replace_file_take_paths_and_parameters_above_4_gib() {
+    // CopyFile2 handed CopyFileW its paths cut, CopyFileExW and
+    // ReplaceFileW theirs reordered (so never found whole), and
+    // COPYFILE2_EXTENDED_PARAMETERS was not read (#2019).
+    let drive = crate::win32::crt::TestDir::drive("copyfile2_2019");
+    std::fs::write(drive.join("From.txt"), b"one").unwrap();
+    let (ctx, mut m) = x64();
+    let kernel32 = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, "KERNEL32.dll", name, args);
+    let from = put_wide(&mut m, HEAP, "C:\\From.txt");
+    let to = put_wide(&mut m, HEAP + 0x100, "C:\\To.txt");
+    assert_eq!(kernel32(&mut m, "CopyFile2", &[from, to, 0]), 0, "S_OK");
+    assert_eq!(std::fs::read(drive.join("To.txt")).unwrap(), b"one");
+    // COPYFILE2_EXTENDED_PARAMETERS { dwSize, dwCopyFlags, pfCancel,
+    // pProgressRoutine, pvCallbackContext } above 4 GiB: with
+    // COPY_FILE_FAIL_IF_EXISTS the copy is refused, without it made.
+    std::fs::write(drive.join("From.txt"), b"two").unwrap();
+    let params = HEAP + 0x200;
+    m.write_bytes_at(params, &[0; 32]).unwrap();
+    m.write_u32_at(params, 32).unwrap();
+    m.write_u32_at(params + 4, 1).unwrap();
+    assert_ne!(kernel32(&mut m, "CopyFile2", &[from, to, params]), 0, "a failure HRESULT");
+    assert_eq!(std::fs::read(drive.join("To.txt")).unwrap(), b"one", "kept");
+    m.write_u32_at(params + 4, 0).unwrap();
+    assert_eq!(kernel32(&mut m, "CopyFile2", &[from, to, params]), 0);
+    assert_eq!(std::fs::read(drive.join("To.txt")).unwrap(), b"two");
+    // CopyFileExW(from, to, progress, data, &cancel, flags).
+    let other = put_wide(&mut m, HEAP + 0x300, "C:\\Other.txt");
+    assert_eq!(kernel32(&mut m, "CopyFileExW", &[from, other, 0, 0, 0, 0]), 1, "error {}", ctx.shared.borrow().last_error);
+    assert_eq!(std::fs::read(drive.join("Other.txt")).unwrap(), b"two");
+    // ReplaceFileW(replaced, replacement, backup, flags, 0, 0).
+    std::fs::write(drive.join("New.txt"), b"three").unwrap();
+    let replacement = put_wide(&mut m, HEAP + 0x400, "C:\\New.txt");
+    assert_eq!(kernel32(&mut m, "ReplaceFileW", &[other, replacement, 0, 0, 0, 0]), 1, "error {}", ctx.shared.borrow().last_error);
+    assert_eq!(std::fs::read(drive.join("Other.txt")).unwrap(), b"three");
+    assert!(!drive.join("New.txt").exists());
+    low_half_untouched(&m);
+}

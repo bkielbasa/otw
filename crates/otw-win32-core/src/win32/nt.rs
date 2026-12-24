@@ -1633,8 +1633,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let handle = crate::win32::x64::as_call(ctx, &wide, || win32(ctx, memory, "KERNEL32.dll", "CreateFileW", &narrow));
             ok(crate::kernel::syscall::widen(handle))
         }
+        // (from, to, COPYFILE2_EXTENDED_PARAMETERS or NULL): the paths and
+        // the parameters whole (#2019); of these, dwCopyFlags'
+        // COPY_FILE_FAIL_IF_EXISTS (1, at 4) counts (the progress routine
+        // is not called).
         "CopyFile2" => {
-            let done = win32(ctx, memory, "KERNEL32.dll", "CopyFileW", &[p(0), p(1), 0]);
+            let fail_if_exists = if arg(2) != 0 { memory.read_u32_at(arg(2) + 4).unwrap_or(0) & 1 } else { 0 };
+            let done = win32_whole(ctx, memory, "KERNEL32.dll", "CopyFileW", &[arg(0), arg(1), u64::from(fail_if_exists)]);
             ok(if done != 0 { 0 } else { 0x8007_0002 })
         }
         "GetFileInformationByHandle" => {

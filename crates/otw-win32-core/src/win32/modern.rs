@@ -458,10 +458,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             set_error(ctx, 38); // ERROR_HANDLE_EOF: no alternate streams
             ok(INVALID)
         }
-        "CopyFileExW" => ok(call(ctx, memory, "KERNEL32.dll", "CopyFileW", &[args[0], args[1], args[5] & 1])),
+        // (from, to, progress, its data, &cancel, flags): the paths whole
+        // to CopyFileW (#2019).
+        "CopyFileExW" => {
+            let whole = [crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 1), u64::from(args[5] & 1)];
+            ok(crate::win32::x64::with_whole(ctx, &whole, || call(ctx, memory, "KERNEL32.dll", "CopyFileW", &[args[0], args[1], args[5] & 1])))
+        }
         // ReplaceFile(replaced, replacement, backup, ...): the replacement
         // takes the replaced file's place.
-        "ReplaceFileW" => ok(call(ctx, memory, "KERNEL32.dll", "MoveFileExW", &[args[1], args[0], 1])),
+        // (The two paths whole, #2019.)
+        "ReplaceFileW" => {
+            let whole = [crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 0), 1];
+            ok(crate::win32::x64::with_whole(ctx, &whole, || call(ctx, memory, "KERNEL32.dll", "MoveFileExW", &[args[1], args[0], 1])))
+        }
         // A socket's receives end cancelled (#1517), a folder watch's
         // calls (#1831); a file or console with none under way TRUE, no
         // handle ERROR_INVALID_HANDLE (#1851): `ipc`'s CancelIo, which

@@ -182,6 +182,8 @@ GUARDED = {
     "CreateJobObjectW", "CreateJobObjectA", "OpenJobObjectW", "OpenJobObjectA",
     "GetNamedPipeClientProcessId", "GetNamedPipeServerProcessId",
     "GetNamedPipeClientSessionId", "GetNamedPipeServerSessionId",
+    # KERNEL32: copies (#2019).
+    "CopyFile2", "CopyFileExW", "ReplaceFileW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
