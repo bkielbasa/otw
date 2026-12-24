@@ -40,7 +40,7 @@ use std::{
     sync::{Mutex, MutexGuard, OnceLock},
 };
 
-use crate::win32::{native, ApiContext, GuestMemory};
+use crate::win32::{native, ApiContext, GuestMemory, GuestMemoryAt};
 
 pub const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
 pub const E_NOTIMPL: u32 = 0x8000_4001;
@@ -314,12 +314,62 @@ pub fn stub(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
         eprintln!("[stub] {function} returns {value:#x} ({kind:?})");
         report(&program(ctx), &function);
     }
+    if never_returns(name) {
+        // Every call: what follows the call in the program is likely its
+        // compiler's int3 (#2030), and the crash there names no function.
+        let back = match memory.full_registers() {
+            Some(regs) if memory.is_arm64() => regs.arm64_x[30],
+            Some(regs) => memory.read_u64_at(regs.gpr[4]).unwrap_or(0),
+            None => 0,
+        };
+        eprintln!("{}", ran_past(&function, back));
+    }
     if let Some(error) = error {
         ctx.shared.borrow_mut().last_error = error;
         let teb = memory.current_tib();
         let _ = memory.write_u32(teb + native::TEB_LAST_ERROR, error);
     }
     value
+}
+
+/// Functions Windows declares as never returning (DECLSPEC_NORETURN,
+/// `__declspec(noreturn)`): a compiler puts nothing usable after a call
+/// to one, often an int3.
+const NO_RETURN: &[&str] = &[
+    "ExitProcess",
+    "ExitThread",
+    "FreeLibraryAndExitThread",
+    "FatalExit",
+    "RaiseFailFastException",
+    "RtlExitUserProcess",
+    "RtlExitUserThread",
+    "RtlRaiseStatus",
+    "_CxxThrowException",
+    "abort",
+    "exit",
+    "_exit",
+    "_Exit",
+    "quick_exit",
+    "longjmp",
+    "terminate",
+    "?terminate@@YAXXZ",
+    "__std_terminate",
+    "_invalid_parameter_noinfo_noreturn",
+    "_amsg_exit",
+];
+
+/// Whether `name` never returns on Windows.
+pub fn never_returns(name: &str) -> bool {
+    NO_RETURN.contains(&name)
+}
+
+/// The log line of a stub of a function that never returns, which
+/// returned to `back` all the same.
+pub fn ran_past(function: &str, back: u64) -> String {
+    format!(
+        "[stub] {function} never returns on Windows, but OTW lacks it: the program runs on past its call, at {back:#x} \
+         (a compiler leaves an int3 or other code there; a crash at {back:#x} is this stub's)"
+    )
 }
 
 /// Every process's stubbed functions so far: (pid, program, function,
@@ -457,6 +507,19 @@ mod tests {
         assert_eq!(Fallback::NtStatus.value(), (0xC000_0002, None));
         assert_eq!(Fallback::Win32Error.value(), (120, None));
         assert_eq!(Fallback::ConfigRet.value(), (0x34, None));
+    }
+
+    #[test]
+    fn a_stub_of_a_function_that_never_returns_says_where_the_program_runs_on() {
+        // #2030: 7zG.exe's _CxxThrowException, stubbed, returned into the
+        // int3 after its call; the crash named no function.
+        assert!(never_returns("_CxxThrowException"));
+        assert!(never_returns("ExitProcess"));
+        assert!(!never_returns("RaiseException"), "it returns when a handler continues");
+        assert!(!never_returns("OpenThread"));
+        let line = ran_past("msvcrt.dll!_CxxThrowException", 0x46_FCE7);
+        assert!(line.contains("msvcrt.dll!_CxxThrowException never returns"), "{line}");
+        assert!(line.contains("0x46fce7"), "{line}");
     }
 
     #[test]

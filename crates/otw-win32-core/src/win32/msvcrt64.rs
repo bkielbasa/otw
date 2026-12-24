@@ -7,8 +7,10 @@
 //! (`__iob_func`), its exit and lock functions, the printf and scanf
 //! functions in their MSVCRT forms (the values after the format, or a
 //! `va_list`, with `%s` in the wide ones meaning a wide string), the
-//! string functions the UCRT part lacks, `setjmp`/`longjmp` and the C
-//! language handler (`__C_specific_handler`, `seh64`).
+//! string functions the UCRT part lacks, `setjmp`/`longjmp`, the C
+//! language handler (`__C_specific_handler`, `seh64`) and C++ exceptions
+//! (`_CxxThrowException`, `__CxxFrameHandler3`, `seh64::cxx_frame`) for
+//! programs MSVC built against the system's MSVCRT (7-Zip, #2030).
 //!
 //! In x64 code a function taking a variable number of arguments gets them
 //! as any other: the first four in registers, the rest on the stack, a
@@ -120,6 +122,8 @@ fn alias(name: &str) -> Option<&'static str> {
         "_utime" => "_utime64",
         "_wutime" => "_wutime64",
         "_futime" => "_futime64",
+        // std::terminate().
+        "?terminate@@YAXXZ" => "terminate",
         _ => return None,
     })
 }
@@ -154,6 +158,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         return Some(f.fixed + sized + if f.variadic { VARIADIC_SLOTS } else { 0 });
     }
     own_arg_count(name)
+        .or_else(|| seh64::cxx_arg_count(name))
         .or_else(|| ucrt::arg_count(alias(name).unwrap_or(name)))
         .or_else(|| seh64::arg_count(name).filter(|_| name == "__C_specific_handler"))
 }
@@ -185,6 +190,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    // C++ exceptions: `throw`, `catch` (#2030).
+    if seh64::cxx_arg_count(name).is_some() {
+        return seh64::cxx_call(ctx, memory, name, a);
+    }
     if let Some(length) = ucrt::runtime::msvcrt_length(ctx, memory, name, a) {
         return Some(ApiOutcome::wide(length, count));
     }

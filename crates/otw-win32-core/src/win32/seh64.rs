@@ -35,6 +35,7 @@ use crate::{
 };
 
 mod c_handler;
+mod cxx_frame;
 mod dispatch;
 mod rtl_unwind;
 mod unwind;
@@ -44,6 +45,8 @@ mod arm64_tests;
 mod c_handler_tests;
 #[cfg(test)]
 mod collided_tests;
+#[cfg(test)]
+mod cxx_frame_tests;
 #[cfg(test)]
 mod dispatch_high_tests;
 #[cfg(test)]
@@ -64,6 +67,7 @@ mod unhandled_tests;
 mod unwind_tests;
 
 pub use self::{dispatch::*, unwind::*};
+pub use self::cxx_frame::{arg_count as cxx_arg_count, call as cxx_call};
 use self::{c_handler::*, rtl_unwind::*};
 
 const UNW_FLAG_EHANDLER: u32 = 1;
@@ -119,6 +123,9 @@ pub struct State {
     /// alone (`raise_to_vectored`), whose handlers ran in guest code and
     /// are done: the call, made again, goes on from there (`raised_before`).
     raised: Vec<Raised>,
+    /// C++ exceptions of programs on the system's MSVCRT: the catch
+    /// blocks running, the unwinds to a catch (#2030).
+    cxx: cxx_frame::Cxx,
 }
 
 /// A raise to the vectored handlers alone that is done (see `State::raised`).
@@ -175,7 +182,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "OTW_DispatchException64" | "RtlRestoreContext" => 2,
         HANDLER_RETURN => 0,
-        "RtlCaptureContext" | "RtlRaiseException" | "SetUnhandledExceptionFilter" | "UnhandledExceptionFilter" => 1,
+        "RtlCaptureContext" | "RtlRaiseException" | "SetUnhandledExceptionFilter" | "UnhandledExceptionFilter" | cxx_frame::CATCH_BLOCK => 1,
         "RtlLookupFunctionEntry" => 3,
         "RtlVirtualUnwind" => 8,
         "RtlUnwindEx" => 6,
@@ -711,6 +718,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "__C_specific_handler" => ok(c_specific_handler(ctx, memory, arg(0), arg(1), arg(2), arg(3))),
+        // A C++ catch block, run by an unwind's consolidation (#2030).
+        cxx_frame::CATCH_BLOCK => ok(cxx_frame::call_catch_block(ctx, memory, arg(0))),
         "RtlRestoreContext" => {
             let arm64 = memory.is_arm64();
             let regs = ctx_read_at(memory, arg(0));
