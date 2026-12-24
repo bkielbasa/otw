@@ -1173,4 +1173,31 @@ mod tests {
         assert_eq!(entry.name, "Żółw 🐢.txt");
         assert_eq!(entry.short_name.as_deref(), Some("OW~1.TXT"));
     }
+
+    #[test]
+    fn find_type_and_copy_of_a_big_file_give_the_process_s_lock_up_as_they_go() {
+        // #1842: `find /c /v ""` of a 96 MB installer kept CMD.EXE's lock
+        // for seconds (the desktop called it not responding): the file was
+        // read whole, then its lines looked at with the lock held. Now
+        // each part is read without the lock (ReadFile's disk part), and
+        // between two only that part's lines are looked at; `copy` copies
+        // without it (CopyFile's).
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let root = crate::win32::crt::TestDir::drive("cmdhost-big").kept();
+        // 1 MiB, its lines ending at LFs and NULs.
+        let big: Vec<u8> = (0..1u32 << 20).map(|i| if i % 97 == 0 { b'\n' } else { (i % 251) as u8 }).collect();
+        let lines = big.iter().filter(|&&b| b == b'\n' || b == 0).count() + usize::from(!matches!(big.last(), Some(b'\n' | 0)));
+        std::fs::write(root.join("big.bin"), &big).unwrap();
+        ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
+        let (_hold, _scope) = crate::win32::slow::testing::enter(&ctx, "OTW_Cmd");
+        let mut host = Win32Host::new(&ctx, &mut memory);
+        for (line, parts) in [("/c find /c /v \"\" C:\\big.bin > C:\\count.txt", 32), ("/c type C:\\big.bin > C:\\typed.bin", 32), ("/c copy C:\\big.bin C:\\copy.bin > nul", 1)] {
+            crate::win32::cmd::Cmd::new(&mut host).main(line);
+            let released = crate::win32::slow::take_released();
+            assert!(released.len() >= parts && released.iter().all(|r| *r), "{line}: {released:?}");
+        }
+        assert_eq!(std::fs::read_to_string(root.join("count.txt")).unwrap(), format!("\r\n---------- C:\\BIG.BIN: {lines}\r\n"));
+        assert_eq!(std::fs::read(root.join("typed.bin")).unwrap(), big);
+        assert_eq!(std::fs::read(root.join("copy.bin")).unwrap(), big);
+    }
 }

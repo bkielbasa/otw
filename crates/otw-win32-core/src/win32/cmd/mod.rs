@@ -31,6 +31,7 @@ mod env;
 mod exec;
 mod expand;
 mod files;
+mod find;
 pub mod host;
 mod net;
 mod parse;

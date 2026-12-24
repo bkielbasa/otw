@@ -15,6 +15,9 @@ use super::host::{attr, DirEntry, Error, OpenMode};
 use super::path::{self, has_wildcards, is_root, split_ext};
 use super::{Cmd, Handle, Io};
 
+/// How much of a file `type` and `copy` read at once (#1842).
+const PART: usize = 64 * 1024;
+
 /// Argument words, with the switches (`/s`, `/a:h`, lower case, without
 /// their `/`) apart from the other words (quotes kept).
 pub(super) struct Args {
@@ -187,10 +190,40 @@ impl Cmd<'_> {
             .collect()
     }
 
+    /// What is left to read from `from`, written to `to` a part at a time
+    /// as it is read (`type`, `copy file con`, #1842: a 96 MB file was
+    /// read whole first). Each part goes up to its last LF, the rest with
+    /// the next: a character the console's decoding would cut in two
+    /// stays whole (a part with none is written at 1 MiB). The first write
+    /// that fails ends it, with its error.
+    pub(super) fn pass_on(&mut self, from: Handle, to: Handle) -> Result<(), Error> {
+        let mut buffer = vec![0u8; PART];
+        let mut held: Vec<u8> = Vec::new();
+        while let Ok(n) = self.host.read(from, &mut buffer) {
+            if n == 0 {
+                break;
+            }
+            held.extend_from_slice(&buffer[..n]);
+            let cut = match held.iter().rposition(|&b| b == b'\n') {
+                Some(at) => at + 1,
+                None if held.len() >= 1 << 20 => held.len(),
+                None => continue,
+            };
+            let rest = held.split_off(cut);
+            self.host.write(to, &held)?;
+            held = rest;
+        }
+        if held.is_empty() {
+            Ok(())
+        } else {
+            self.host.write(to, &held)
+        }
+    }
+
     /// Everything left to read from a stream.
     pub(super) fn read_all(&mut self, handle: Handle) -> Vec<u8> {
         let mut data = Vec::new();
-        let mut buf = vec![0u8; 4096];
+        let mut buf = vec![0u8; PART];
         while let Ok(n) = self.host.read(handle, &mut buf) {
             if n == 0 {
                 break;
@@ -200,11 +233,17 @@ impl Cmd<'_> {
         data
     }
 
-    pub(super) fn read_file(&mut self, full: &str) -> Result<Vec<u8>, Error> {
+    /// The file `full` opened to read (a folder is refused, as reading it
+    /// is).
+    fn open_to_read(&mut self, full: &str) -> Result<Handle, Error> {
         if self.is_dir(full) {
             return Err(Error::AccessDenied);
         }
-        let handle = self.host.open(full, OpenMode::Read)?;
+        self.host.open(full, OpenMode::Read)
+    }
+
+    pub(super) fn read_file(&mut self, full: &str) -> Result<Vec<u8>, Error> {
+        let handle = self.open_to_read(full)?;
         let data = self.read_all(handle);
         self.host.close(handle);
         Ok(data)
@@ -508,13 +547,16 @@ impl Cmd<'_> {
                 code = 1;
             }
             for file in files {
-                match self.read_file(&file) {
-                    Ok(data) => {
+                // (Read and written a part at a time, #1842.)
+                match self.open_to_read(&file) {
+                    Ok(handle) => {
                         if several {
                             let name = format!("\r\n{}\r\n\r\n\r\n", path::file_name(&file));
                             self.errln_raw(io, &name);
                         }
-                        if let Err(error) = self.host.write(io.stdout, &data) {
+                        let passed = self.pass_on(handle, io.stdout);
+                        self.host.close(handle);
+                        if let Err(error) = passed {
                             self.output_failed(io, &error);
                             if reader_gone(&error) {
                                 gone = true;
@@ -606,9 +648,10 @@ impl Cmd<'_> {
         }
         if groups.get(1).and_then(|g| g.first()).is_some_and(|d| is_con(d)) {
             for file in &files {
-                match self.read_file(file) {
-                    Ok(data) => {
-                        let _ = self.host.write(io.stdout, &data);
+                match self.open_to_read(file) {
+                    Ok(handle) => {
+                        let _ = self.pass_on(handle, io.stdout);
+                        self.host.close(handle);
                     }
                     Err(error) => {
                         self.errln(io, error.message());

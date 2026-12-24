@@ -688,6 +688,63 @@ verify
 verify off
 verify x
 echo el=%errorlevel%
+rem Round 7 (#1842): what find counts and prints for "" and for files
+rem that are not text (NULs, Ctrl+Z, CR or LF alone, a long line).
+echo == find-empty-string
+type nul > f0.txt
+call :hex1842 f1.txt "61 0d 0a 62 0d 0a 63"
+call :hex1842 f2.txt "61 0a 62 0a 63 0a"
+call :hex1842 f3.dat "4d 5a 00 00 90 00 0a 00 00 1a 00 78 79 7a 0d 0a 00 41 42"
+call :hex1842 f4.txt "61 0d 0a 1a 0d 0a 62 0d 0a"
+call :hex1842 f6.dat "78 00 79 0d 0a 7a 0d 0a"
+call :hex1842 f7.txt "61 0d 62 0d 63"
+set s1842=xxxxxxxxxx
+for /l %%i in (1,1,9) do call set s1842=%%s1842%%%%s1842%%
+> f5.txt (echo %s1842%& echo end)
+set s1842=
+for %%f in (f0.txt f1.txt f2.txt f3.dat f4.txt f5.txt f6.dat f7.txt) do (
+  echo -- %%f
+  find /c /v "" %%f
+  call echo el=%%^errorlevel%%
+  find /c "" %%f
+  call echo el=%%^errorlevel%%
+)
+echo -- lines
+find /v "" f3.dat
+find /v "" f4.txt
+find /v "" f7.txt
+find /n /v "" f6.dat
+echo -- hits
+find /c "AB" f3.dat
+find /c "xyz" f3.dat
+find /c "y" f6.dat
+find /c "b" f4.txt
+find /c "end" f5.txt
+find /c "c" f7.txt
+echo -- stdin
+find /c /v "" < f3.dat
+type f3.dat | find /c /v ""
+find /c /v "" < f4.txt
+echo -- exe
+find /c /v "" %SystemRoot%\System32\notepad.exe
+powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('%SystemRoot%\System32\notepad.exe'); 'bytes=' + $b.Length + ' lf=' + ($b | ? {$_ -eq 10}).Count + ' nul=' + ($b | ? {$_ -eq 0}).Count + ' firstsub=' + [Array]::IndexOf($b,[byte]26) + ' firstlf=' + [Array]::IndexOf($b,[byte]10)"
+rem LF alone ("a\nb\nc\n" counted 1): of an odd and an even length, a
+rem UTF-16 file with and without its BOM.
+echo == find-lf
+call :hex1842 g1.txt "61 0a 62 0a 63"
+call :hex1842 g2.txt "61 62 0a 63 64 0a 65 66 0a"
+call :hex1842 g3.txt "61 62 63 64 0a 65 66 67 68 0a"
+call :hex1842 g4.txt "61 0a 62 0a 63 0a 64 0a"
+call :hex1842 g5.txt "ff fe 61 00 0d 00 0a 00 62 00 0d 00 0a 00"
+call :hex1842 g6.txt "61 00 0d 00 0a 00 62 00 0d 00 0a 00"
+call :hex1842 g7.txt "61 00 0a 00 62 00"
+call :hex1842 g8.txt "41 42 0a 00 43 44 0a"
+for %%f in (g1.txt g2.txt g3.txt g4.txt g5.txt g6.txt g7.txt g8.txt) do (
+  echo -- %%f
+  find /c /v "" %%f
+  find /n /v "" %%f
+  find /c /v "" < %%f
+)
 echo == end
 rem A batch file called with its name cut at a / does not come back
 rem (run 51330440715): the last line this file runs.
@@ -705,3 +762,9 @@ goto :eof
 
 :exit1659
 exit /b %1
+
+:hex1842
+rem Makes %1 of the bytes %2 (hex, blank-separated).
+> h1842.hex echo %~2
+certutil -f -decodehex h1842.hex %1 > nul
+goto :eof

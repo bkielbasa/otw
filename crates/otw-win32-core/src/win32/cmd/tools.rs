@@ -9,7 +9,6 @@ use crate::platform::prelude::*;
 
 use super::control::split_text_lines;
 use super::exec::split_words;
-use super::files::Args;
 use super::path::{self, has_wildcards};
 use super::{Cmd, Io};
 
@@ -176,20 +175,8 @@ impl Cmd<'_> {
         let mut inputs = Vec::new();
         let mut ok = true;
         for name in names {
-            let full = self.full_path(name);
-            let files: Vec<String> = if has_wildcards(&full) {
-                let prefix_len = path::unquote(name).rfind(['\\', ':']).map(|i| i + 1).unwrap_or(0);
-                let prefix = path::unquote(name)[..prefix_len].to_string();
-                let found: Vec<String> =
-                    self.glob(&full, 0).into_iter().filter(|e| !e.meta.is_dir()).map(|e| e.name).collect();
-                found.into_iter().map(|n| format!("{prefix}{n}")).collect()
-            } else {
-                vec![path::unquote(name)]
-            };
-            if files.is_empty() {
-                self.errln(io, &missing(&path::unquote(name)));
-                ok = false;
-            }
+            let files = self.input_names(name, io, missing);
+            ok &= !files.is_empty();
             for file in files {
                 let full = self.full_path(&file);
                 match self.read_text(&full) {
@@ -204,57 +191,23 @@ impl Cmd<'_> {
         (inputs, ok)
     }
 
-    /// `find [/v] [/c] [/n] [/i] "string" [files]`.
-    pub(super) fn find(&mut self, args: &str, io: Io) -> i32 {
-        let args = Args::parse(args);
-        let Some(first) = args.words.first().filter(|w| w.starts_with('"') && w.len() >= 2 && w.ends_with('"')) else {
-            self.errln(io, "FIND: Parameter format not correct");
-            return 2;
-        };
-        let needle = first[1..first.len() - 1].replace("\"\"", "\"");
-        let (invert, count, number, ignore_case) = (args.has("v"), args.has("c"), args.has("n"), args.has("i"));
-        let files = args.words[1..].to_vec();
-        let (inputs, ok) = self.inputs(&files, io, &|name| format!("File not found - {}", name.to_uppercase()));
-        let mut found_any = false;
-        for (name, text) in inputs {
-            let mut out = String::new();
-            let mut hits = 0;
-            for (i, line) in split_text_lines(&text).iter().enumerate() {
-                let found = if ignore_case {
-                    line.to_lowercase().contains(&needle.to_lowercase())
-                } else {
-                    line.contains(&needle)
-                };
-                if found == invert {
-                    continue;
-                }
-                hits += 1;
-                if !count {
-                    if number {
-                        out.push_str(&format!("[{}]", i + 1));
-                    }
-                    out.push_str(line);
-                    out.push_str("\r\n");
-                }
-            }
-            found_any |= hits > 0;
-            let header = if name.is_empty() {
-                String::new()
-            } else if count {
-                format!("\r\n---------- {}: {hits}\r\n", name.to_uppercase())
-            } else {
-                format!("\r\n---------- {}\r\n", name.to_uppercase())
-            };
-            let body = if count && name.is_empty() { format!("{hits}\r\n") } else { out };
-            self.out(io, &format!("{header}{body}"));
-        }
-        if !ok {
-            2
-        } else if found_any {
-            0
+    /// The files `name` names (a wildcard's, by the name as typed up to
+    /// its folder, and the file's): none, reported with `missing`, when it
+    /// matches none.
+    pub(super) fn input_names(&mut self, name: &str, io: Io, missing: &dyn Fn(&str) -> String) -> Vec<String> {
+        let full = self.full_path(name);
+        let files: Vec<String> = if has_wildcards(&full) {
+            let prefix_len = path::unquote(name).rfind(['\\', ':']).map(|i| i + 1).unwrap_or(0);
+            let prefix = path::unquote(name)[..prefix_len].to_string();
+            let found: Vec<String> = self.glob(&full, 0).into_iter().filter(|e| !e.meta.is_dir()).map(|e| e.name).collect();
+            found.into_iter().map(|n| format!("{prefix}{n}")).collect()
         } else {
-            1
+            vec![path::unquote(name)]
+        };
+        if files.is_empty() {
+            self.errln(io, &missing(&path::unquote(name)));
         }
+        files
     }
 
     /// `findstr [/i] [/v] [/n] [/b] [/e] [/x] [/l] [/r] [/m] [/c:"text"]

@@ -983,6 +983,177 @@ VERIFY is on.
 An incorrect parameter was
 entered for the command.
 el=1
+== find-empty-string
+-- f0.txt
+
+---------- F0.TXT: 0
+el=1
+
+---------- F0.TXT: 0
+el=1
+-- f1.txt
+
+---------- F1.TXT: 3
+el=0
+
+---------- F1.TXT: 0
+el=1
+-- f2.txt
+
+---------- F2.TXT: 1
+el=0
+
+---------- F2.TXT: 0
+el=1
+-- f3.dat
+
+---------- F3.DAT: 10
+el=0
+
+---------- F3.DAT: 0
+el=1
+-- f4.txt
+
+---------- F4.TXT: 3
+el=0
+
+---------- F4.TXT: 0
+el=1
+-- f5.txt
+
+---------- F5.TXT: 2
+el=0
+
+---------- F5.TXT: 0
+el=1
+-- f6.dat
+
+---------- F6.DAT: 3
+el=0
+
+---------- F6.DAT: 0
+el=1
+-- f7.txt
+
+---------- F7.TXT: 1
+el=0
+
+---------- F7.TXT: 0
+el=1
+-- lines
+
+---------- F3.DAT
+MZ
+
+�
+
+
+
+
+xyz
+
+AB
+
+---------- F4.TXT
+a
+
+b
+
+---------- F7.TXT
+abc
+
+---------- F6.DAT
+[1]x
+[2]y
+[3]z
+-- hits
+
+---------- F3.DAT: 1
+
+---------- F3.DAT: 1
+
+---------- F6.DAT: 1
+
+---------- F4.TXT: 1
+
+---------- F5.TXT: 1
+
+---------- F7.TXT: 1
+-- stdin
+10
+10
+3
+-- exe
+
+---------- C:\WINDOWS\SYSTEM32\NOTEPAD.EXE: 83038
+bytes=360448 lf=722 nul=82317 firstsub=6318 firstlf=119
+== find-lf
+-- g1.txt
+
+---------- G1.TXT: 3
+
+---------- G1.TXT
+[1]a
+[2]b
+[3]c
+3
+-- g2.txt
+
+---------- G2.TXT: 3
+
+---------- G2.TXT
+[1]ab
+[2]cd
+[3]ef
+3
+-- g3.txt
+
+---------- G3.TXT: 2
+
+---------- G3.TXT
+[1]abcd
+[2]efgh
+2
+-- g4.txt
+
+---------- G4.TXT: 1
+
+---------- G4.TXT
+[1]੡੢੣੤
+1
+-- g5.txt
+
+---------- G5.TXT: 2
+
+---------- G5.TXT
+[1]a
+[2]b
+2
+-- g6.txt
+
+---------- G6.TXT: 2
+
+---------- G6.TXT
+[1]a
+[2]b
+2
+-- g7.txt
+
+---------- G7.TXT: 2
+
+---------- G7.TXT
+[1]a
+[2]b
+2
+-- g8.txt
+
+---------- G8.TXT: 3
+
+---------- G8.TXT
+[1]AB
+[2]
+[3]CD
+3
 == end
 [b1656.cmd] [/x] [/x y]
 exit=0
