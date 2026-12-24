@@ -2,7 +2,6 @@
 //! (GPT, or an MBR), and a partition as a volume (FAT32, NTFS), read
 //! through a cache and written through it to the disk.
 
-use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
@@ -244,7 +243,7 @@ pub fn flush_all() {
 /// Mount the NTFS volumes on a disk (read-only unless that is safe).
 pub fn find_ntfs(disk: &Arc<dyn Disk>) {
     for partition in ntfs_partitions(disk) {
-        let volume = Arc::new(PartitionVolume::new(&partition));
+        let volume = Arc::new(partition_volume(&partition));
         let place = alloc::format!("{} at sector {}", disk.name(), partition.first_lba);
         match otw_vm::ntfs::NtfsFileSystem::from_volume(volume) {
             Ok(fs) => {
@@ -267,105 +266,62 @@ pub fn take_found() -> Vec<(String, alloc::boxed::Box<dyn otw_vm::filesystem::Fi
     core::mem::take(&mut *FOUND.lock())
 }
 
-const BLOCK: u64 = 64 * 1024;
-const CACHE_BLOCKS: usize = 512; // 32 MiB
-
-/// A partition as bytes, read a block at a time and kept in a cache;
-/// writes go to the disk at once (and to the cache).
-pub struct PartitionVolume {
+/// A partition's sectors on its disk, read and written whole (counted in
+/// `disk_stats`); the file systems see it through a cache
+/// ([`PartitionVolume`]).
+pub struct PartitionDisk {
     disk: Arc<dyn Disk>,
     offset: u64,
     size: u64,
-    cache: SpinLock<Cache>,
 }
 
-struct Cache {
-    /// Blocks by index: when last used, the bytes.
-    blocks: BTreeMap<u64, (u64, Arc<Vec<u8>>)>,
-    clock: u64,
-    /// Writes so far: a block read from the disk while one was made may
-    /// be old, and is not kept.
-    writes: u64,
+/// A partition as bytes: its disk's sectors read a block at a time and
+/// kept in a cache as large as the memory lets (`cache_limit`); writes go
+/// to the disk at once (and to the cache).
+pub type PartitionVolume = fat32::CachedVolume<PartitionDisk>;
+
+pub fn partition_volume(partition: &Partition) -> PartitionVolume {
+    let sector = partition.disk.sector_size();
+    let disk = PartitionDisk {
+        disk: partition.disk.clone(),
+        offset: partition.first_lba * sector as u64,
+        size: (partition.last_lba + 1 - partition.first_lba) * sector as u64,
+    };
+    fat32::CachedVolume::new(disk, sector, cache_limit)
 }
 
-impl Cache {
-    fn insert(&mut self, index: u64, data: Arc<Vec<u8>>) {
-        if !self.blocks.contains_key(&index) && self.blocks.len() >= CACHE_BLOCKS {
-            // Drop the least recently used block.
-            if let Some(oldest) = self.blocks.iter().min_by_key(|(_, (used, _))| *used).map(|(&k, _)| k) {
-                self.blocks.remove(&oldest);
-            }
-        }
-        self.clock += 1;
-        let clock = self.clock;
-        self.blocks.insert(index, (clock, data));
+/// The least a partition's cache keeps, and the most.
+const CACHE_LEAST: usize = 32 << 20;
+const CACHE_MOST: usize = 1 << 30;
+
+/// What a partition's cache may keep (#1806): an eighth of the memory,
+/// from 32 MiB to 1 GiB (a USB stick's random reads cost milliseconds
+/// each, the memory a 16 GiB laptop has to spare much less), and 32 MiB
+/// while less than an eighth of the memory is free (programs need it
+/// more). It was 32 MiB: Firefox's xul.dll alone is 172 MB.
+fn cache_limit() -> usize {
+    let (total, free) = crate::memory();
+    if free < total / 8 {
+        CACHE_LEAST
+    } else {
+        (total / 8).clamp(CACHE_LEAST, CACHE_MOST)
     }
 }
 
-impl PartitionVolume {
-    pub fn new(partition: &Partition) -> Self {
-        let sector = partition.disk.sector_size() as u64;
-        Self {
-            disk: partition.disk.clone(),
-            offset: partition.first_lba * sector,
-            size: (partition.last_lba + 1 - partition.first_lba) * sector,
-            cache: SpinLock::new(Cache { blocks: BTreeMap::new(), clock: 0, writes: 0 }),
-        }
-    }
-
-    /// A block's length in bytes (the last may be shorter), whole sectors.
-    fn block_length(&self, index: u64) -> usize {
-        let sector = self.disk.sector_size() as u64;
-        (BLOCK.min(self.size - index * BLOCK).div_ceil(sector) * sector) as usize
-    }
-
-    fn block(&self, index: u64) -> Result<Arc<Vec<u8>>, fat32::Fat32Error> {
-        let writes = {
-            let mut cache = self.cache.lock();
-            cache.clock += 1;
-            let clock = cache.clock;
-            if let Some(entry) = cache.blocks.get_mut(&index) {
-                entry.0 = clock;
-                return Ok(entry.1.clone());
-            }
-            cache.writes
-        };
-        let sector = self.disk.sector_size() as u64;
-        let start = index * BLOCK;
-        let length = self.block_length(index);
-        let mut data = vec![0u8; length];
-        let started = crate::apic::now_us();
-        self.disk
-            .read((self.offset + start) / sector, &mut data)
-            .map_err(|_| fat32::Fat32Error::OutOfBounds(start, length))?;
-        crate::disk_stats::DISK_READS.add(length as u64, crate::apic::now_us() - started);
-        let data = Arc::new(data);
-        let mut cache = self.cache.lock();
-        if cache.writes == writes {
-            cache.insert(index, data.clone());
-        }
-        Ok(data)
-    }
-}
-
-impl fat32::Volume for PartitionVolume {
+impl fat32::Volume for PartitionDisk {
     fn size(&self) -> u64 {
         self.size
     }
 
+    /// (Whole sectors from a sector's start, as the cache reads.)
     fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), fat32::Fat32Error> {
         if offset + buffer.len() as u64 > self.size {
             return Err(fat32::Fat32Error::OutOfBounds(offset, buffer.len()));
         }
-        let mut done = 0;
-        while done < buffer.len() {
-            let at = offset + done as u64;
-            let block = self.block(at / BLOCK)?;
-            let within = (at % BLOCK) as usize;
-            let n = (buffer.len() - done).min(block.len() - within);
-            buffer[done..done + n].copy_from_slice(&block[within..within + n]);
-            done += n;
-        }
+        let sector = self.disk.sector_size() as u64;
+        let started = crate::apic::now_us();
+        self.disk.read((self.offset + offset) / sector, buffer).map_err(|_| fat32::Fat32Error::OutOfBounds(offset, buffer.len()))?;
+        crate::disk_stats::DISK_READS.add(buffer.len() as u64, crate::apic::now_us() - started);
         Ok(())
     }
 
@@ -373,44 +329,15 @@ impl fat32::Volume for PartitionVolume {
         self.disk.writable()
     }
 
+    /// (Whole sectors from a sector's start, as the cache writes.)
     fn write_at(&self, offset: u64, data: &[u8]) -> Result<(), fat32::Fat32Error> {
         if offset + data.len() as u64 > self.size {
             return Err(fat32::Fat32Error::OutOfBounds(offset, data.len()));
         }
-        let sector = self.disk.sector_size();
-        let mut done = 0;
-        while done < data.len() {
-            let at = offset + done as u64;
-            let index = at / BLOCK;
-            let within = (at % BLOCK) as usize;
-            let length = self.block_length(index);
-            let n = (data.len() - done).min(length - within);
-            // The block with the new bytes in: read first unless all new.
-            let mut block = if within == 0 && n == length {
-                Vec::new()
-            } else {
-                self.block(index)?.as_ref().clone()
-            };
-            block.resize(length, 0);
-            block[within..within + n].copy_from_slice(&data[done..done + n]);
-            // The sectors that changed go to the disk.
-            let first = within / sector * sector;
-            let end = (within + n).div_ceil(sector) * sector;
-            let lba = (self.offset + index * BLOCK + first as u64) / sector as u64;
-            {
-                let mut cache = self.cache.lock();
-                cache.writes += 1;
-            }
-            let started = crate::apic::now_us();
-            self.disk.write(lba, &block[first..end]).map_err(fat32::Fat32Error::Io)?;
-            crate::disk_stats::DISK_WRITES.add((end - first) as u64, crate::apic::now_us() - started);
-            {
-                let mut cache = self.cache.lock();
-                cache.writes += 1;
-                cache.insert(index, Arc::new(block));
-            }
-            done += n;
-        }
+        let sector = self.disk.sector_size() as u64;
+        let started = crate::apic::now_us();
+        self.disk.write((self.offset + offset) / sector, data).map_err(fat32::Fat32Error::Io)?;
+        crate::disk_stats::DISK_WRITES.add(data.len() as u64, crate::apic::now_us() - started);
         Ok(())
     }
 

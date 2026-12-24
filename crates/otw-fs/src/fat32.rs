@@ -6,11 +6,13 @@
 //! builds it too, over a disk instead of an image in memory (`Volume`); its
 //! drive C: keeps what programs write there.
 
+mod cache;
 mod check;
 mod format;
 mod parts;
 mod write;
 
+pub use cache::{CachedVolume, BLOCK};
 pub use check::CheckReport;
 pub use format::format;
 pub use write::{slots_for_name, MemoryVolume};

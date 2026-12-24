@@ -607,13 +607,13 @@ fn look_at(disk: &Arc<dyn disk::Disk>, usb: bool, boot_partition: Option<[u8; 16
         // another system's): where the screen mode for the next start
         // is kept, and where the boot path reads it.
         if found.boot_partition.is_none() && partition.type_guid == disk::ESP && Some(partition.unique_guid) == boot_partition {
-            let volume = Arc::new(disk::PartitionVolume::new(&partition));
+            let volume = Arc::new(disk::partition_volume(&partition));
             if let Ok(fs) = disk::fat32::Fat32FileSystem::from_volume(volume) {
                 found.boot_partition = Some((fs, partition.first_lba));
             }
         }
         if found.drive_c.is_none() && partition.name == "OTW-C" {
-            let volume = Arc::new(disk::PartitionVolume::new(&partition));
+            let volume = Arc::new(disk::partition_volume(&partition));
             match disk::fat32::Fat32FileSystem::from_volume(volume) {
                 Ok(fs) => found.drive_c = Some(fs),
                 Err(error) => log!("OTW kernel: drive C: on {} cannot be read: {error}", disk.name()),
