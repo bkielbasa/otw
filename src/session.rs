@@ -106,7 +106,7 @@ impl Session {
         let generation = {
             let clipboard = self.clipboard.borrow();
             let mut state = shared.borrow_mut();
-            state.gui.screen = screen;
+            crate::win32::virtualized::set_host_screen(&mut state.gui, screen);
             state.clipboard.entries = clipboard.entries.clone();
             state.clipboard.generation = clipboard.generation;
             clipboard.generation

@@ -152,6 +152,9 @@ impl ApiContext {
         *shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>() = crate::win32::dpi::ProcessDpi::from_manifest(manifest.as_deref());
         // (Its stock fonts at its DPI, #1773.)
         crate::win32::nt::stock_fonts_at_process_dpi(&mut shared.borrow_mut());
+        // (Its screen: logical when it is unaware and the scale is above
+        // 100 %, #1771.)
+        crate::win32::virtualized::refresh(&mut shared.borrow_mut().gui);
         {
             // UAC virtualization: an old 32-bit program, unelevated, that
             // does not say what it needs (no requestedExecutionLevel).

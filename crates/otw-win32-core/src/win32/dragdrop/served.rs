@@ -25,7 +25,9 @@ pub(super) struct Served {
 /// window's thread: what its target answers (the effect, or
 /// [`NO_TARGET`]).
 pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, message: u32, len: u32, lparam: u32) -> u32 {
-    let Some(payload) = memory.read_bytes(lparam, len as usize).and_then(|b| Payload::decode(&b)) else { return NO_TARGET };
+    let Some(mut payload) = memory.read_bytes(lparam, len as usize).and_then(|b| Payload::decode(&b)) else { return NO_TARGET };
+    // (The screen's point, as this program sees it, #1771.)
+    payload.at = crate::win32::virtualized::program_point(&ctx.shared.borrow().gui, payload.at);
     if trace() {
         eprintln!("[dragdrop] serve {message:#x} for {hwnd:#x} at {:?} keys {:#x} allowed {:#x}, {} formats", payload.at, payload.keys, payload.allowed, payload.entries.len());
     }

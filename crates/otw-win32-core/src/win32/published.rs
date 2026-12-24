@@ -314,6 +314,9 @@ pub struct View {
     /// of `windows`: what a drag over it is told of ([`window_at`]).
     pub pid: u32,
     pub hwnds: Vec<u32>,
+    /// The scale its windows are stretched by (#1771): `windows` are in
+    /// its logical units, a point of the screen is mapped to them.
+    pub stretch: Option<u32>,
 }
 
 impl View {
@@ -322,7 +325,8 @@ impl View {
         let windows = shown.iter().map(|w| (Rect::sized(w.x, w.y, w.width, w.height), w.region.clone())).collect();
         let through = shown.iter().map(|w| crate::win32::see_through::mouse_through(w)).collect();
         let hwnds = shown.iter().map(|w| w.hwnd).collect();
-        Self { shown: gui.shown.share(), background, windows, through, has_window: shows_a_window(gui), pid: 0, hwnds }
+        let stretch = crate::win32::virtualized::stretch(gui);
+        Self { shown: gui.shown.share(), background, windows, through, has_window: shows_a_window(gui), pid: 0, hwnds, stretch }
     }
 
     /// Whether one of its windows is at (x, y), as [`over`] finds it.
@@ -334,8 +338,13 @@ impl View {
         self.window_at(x, y).is_some()
     }
 
-    /// Which of its top-level windows is at (x, y), the front one first.
+    /// Which of its top-level windows is at (x, y) of the screen, the
+    /// front one first.
     fn window_at(&self, x: i32, y: i32) -> Option<usize> {
+        let (x, y) = match self.stretch {
+            Some(dpi) => crate::win32::virtualized::point_to_logical((x, y), dpi),
+            None => (x, y),
+        };
         self.windows.iter().zip(&self.through).enumerate().rev().find_map(|(index, ((r, region), through))| {
             (r.contains(x, y) && region.as_ref().is_none_or(|region| region.contains(x - r.left, y - r.top)) && !through.at(x - r.left, y - r.top)).then_some(index)
         })

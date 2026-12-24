@@ -1212,8 +1212,10 @@ pub fn dispatch(
                 106 => 20,      // NUMRESERVED
                 108 => 24,      // COLORRES
                 110..=115 => 0, // printer physical metrics
-                117 => screen_h, // DESKTOPVERTRES (#1454)
-                118 => screen_w, // DESKTOPHORZRES
+                // DESKTOPVERTRES and DESKTOPHORZRES (#1454): the physical
+                // screen, also to a DPI-unaware program (#1771).
+                117 => crate::win32::virtualized::host_screen(&ctx.shared.borrow().gui).1,
+                118 => crate::win32::virtualized::host_screen(&ctx.shared.borrow().gui).0,
                 _ => 0,
             };
             ok(value as u32)

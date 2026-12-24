@@ -96,7 +96,9 @@ impl Desktop {
             if d.user {
                 foreground::shell_allows(d.owner.pid);
             }
-            shared.gui.tray_input(d.owner.hwnd, d.owner.id, d.input, d.at)
+            // (At its own point: logical for a DPI-unaware program, #1771.)
+            let at = otw_vm::win32::virtualized::program_point(&shared.gui, d.at);
+            shared.gui.tray_input(d.owner.hwnd, d.owner.id, d.input, at)
         };
         if trace() && d.input != notifyicon::TrayInput::Mouse(0x200) {
             log!("OTW kernel: [tray] {:?} at {:?} to window {:#x} icon {} of pid {:#x}: {sent}", d.input, d.at, d.owner.hwnd, d.owner.id, d.owner.pid);

@@ -47,7 +47,8 @@ jobs:
             @("m-pm", "bin\dpi23-pm.exe", "state"),
             @("m-pmv2", "bin\dpi23-pmv2.exe", "ctx2"),
             @("m-both", "bin\dpi23-both.exe", "state"),
-            @("m-false", "bin\dpi23-false.exe", "aware")
+            @("m-false", "bin\dpi23-false.exe", "aware"),
+            @("virt", "bin\dpi23.exe", "virt")
           )
           foreach ($r in $runs) {
             $f = "out\dpi23-$($r[0]).txt"

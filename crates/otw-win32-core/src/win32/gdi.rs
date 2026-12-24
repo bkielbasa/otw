@@ -23,6 +23,7 @@ pub mod printer;
 pub mod rtlrun;
 pub mod scaled;
 pub mod screen;
+pub mod stretched;
 mod colors;
 mod compose;
 mod dib;

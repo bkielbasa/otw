@@ -211,10 +211,11 @@ pub(super) const WSPRINTF_VALUES: usize = 16;
 /// sees the new size at once (GetSystemMetrics, the work area), and each
 /// top-level window is told when its thread next looks for messages.
 pub fn screen_changed(gui: &mut GuiState, width: i32, height: i32) {
-    if gui.screen == (width, height) {
+    // (Its view of it: logical for a DPI-unaware program, #1771.)
+    let before = gui.screen;
+    if crate::win32::virtualized::set_host_screen(gui, (width, height)) == before {
         return;
     }
-    gui.screen = (width, height);
     screen_changed_session(gui);
     gui.display_pending = gui.windows.iter().filter(|w| w.parent == 0 && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
     gui.mark_dirty();

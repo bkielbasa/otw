@@ -691,7 +691,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         directory: directory.to_vec(),
         token,
         environment: options.environment,
-        screen: state.gui.screen,
+        // (The physical screen: the child has its own awareness, #1771.)
+        screen: crate::win32::virtualized::host_screen(&state.gui),
         script,
         std_handles,
         std_none,
@@ -719,7 +720,7 @@ impl Child {
             state.pid = self.pid;
             state.helper = self.helper;
             state.token = self.token.clone();
-            state.gui.screen = self.screen;
+            crate::win32::virtualized::set_host_screen(&mut state.gui, self.screen);
             // (Some even when empty: none would read OTW_INPUT afresh.)
             state.gui.script = Some(VecDeque::new());
             // What it is lent waits for it where its parent can take it back

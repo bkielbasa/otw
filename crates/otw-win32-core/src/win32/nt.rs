@@ -1752,6 +1752,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "SetProcessDPIAware" => {
             ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_aware();
             stock_fonts_at_process_dpi(&mut ctx.shared.borrow_mut());
+            // (Its screen is the physical one now, #1771.)
+            crate::win32::virtualized::refresh(&mut ctx.shared.borrow_mut().gui);
             ok(1)
         }
         // The calling thread's awareness, as Windows answers it.
@@ -1766,6 +1768,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             let set = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_context(context);
             stock_fonts_at_process_dpi(&mut ctx.shared.borrow_mut());
+            crate::win32::virtualized::refresh(&mut ctx.shared.borrow_mut().gui);
             match set {
                 Ok(()) => ok(1),
                 Err(code) => {
@@ -1816,6 +1819,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "SetProcessDpiAwareness" => {
             let result = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_awareness(p(0) as u32);
             stock_fonts_at_process_dpi(&mut ctx.shared.borrow_mut());
+            crate::win32::virtualized::refresh(&mut ctx.shared.borrow_mut().gui);
             ok(u64::from(result))
         }
         // The DPI of a DPI_AWARENESS_CONTEXT (dpi23.c): 96 unaware, the

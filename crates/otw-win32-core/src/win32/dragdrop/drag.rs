@@ -79,7 +79,8 @@ impl Drag {
 
     fn under_at(&self, ctx: &ApiContext) -> Under {
         let me = ctx.shared.borrow().pid;
-        let (x, y) = self.at;
+        // (The screen's point: the drag's is the program's own, #1771.)
+        let (x, y) = crate::win32::virtualized::host_point(&ctx.shared.borrow().gui, self.at);
         match over_at(x, y) {
             Some(Over::Nothing) => Under::None,
             Some(Over::Shell) => Under::Shell,
@@ -118,7 +119,9 @@ impl Drag {
     /// source (each file's FileContents, #680). A drop is waited for as
     /// long as the shell's (Windows' Drop is done when it returns).
     fn remote(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, hwnd: u32, message: u32, entries: Vec<(ClipFormat, Vec<u8>)>) -> Option<u32> {
-        let payload = self.payload(entries);
+        let mut payload = self.payload(entries);
+        // (At the screen's point; the target maps it to its own, #1771.)
+        payload.at = crate::win32::virtualized::host_point(&ctx.shared.borrow().gui, payload.at);
         let (session, data) = (self.session, self.data);
         let files = virtual_files(self.copy.as_deref().unwrap_or_default());
         let wait = if message == DRAG_DROP { SHELL_WAIT_MS } else { REMOTE_WAIT_MS };
@@ -266,7 +269,8 @@ impl Drag {
                 if trace() {
                     eprintln!("[dragdrop] dropped on the shell: {:?}, effect {effect:#x}", files_of(&entries));
                 }
-                with_shell_drops(|drops| drops.push(ShellDrop { id, at: self.at, keys: self.keys, effect, entries }));
+                let at = crate::win32::virtualized::host_point(&ctx.shared.borrow().gui, self.at);
+                with_shell_drops(|drops| drops.push(ShellDrop { id, at, keys: self.keys, effect, entries }));
                 self.effect = effect;
                 wait_for_shell(ctx, memory, id);
             }

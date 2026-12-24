@@ -94,7 +94,9 @@ pub fn modes_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: 
             if !is_display(&device) || p(2) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            let screen = ctx.shared.borrow().gui.screen;
+            // (The display's mode: physical, also for a DPI-unaware
+            // program, #1771.)
+            let screen = crate::win32::virtualized::host_screen(&ctx.shared.borrow().gui);
             let current = adapter::current(screen);
             let chosen = match p(1) {
                 ENUM_CURRENT => Some(current),
@@ -529,7 +531,7 @@ fn change_display(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: &str, 
     if !is_display(device) {
         return DISP_CHANGE_BADPARAM;
     }
-    let screen = ctx.shared.borrow().gui.screen;
+    let screen = crate::win32::virtualized::host_screen(&ctx.shared.borrow().gui);
     let current = adapter::current(screen);
     let wanted = if devmode == 0 {
         // Back to the registry's mode: the one kept, else the start's.

@@ -15,7 +15,9 @@ use otw_vm::shell::volume::Volume;
 use otw_vm::shell::{Button, Key, Layer, Mods, PointerOutcome, Shell, Task};
 use otw_vm::win32::cursor::{Pointer, Shape};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
-use otw_vm::win32::user::{shown_rects, top_level_at, WHEEL_DELTA, WS_CHILD};
+use otw_vm::win32::user::{shown_rects, WHEEL_DELTA, WS_CHILD};
+// (At a point of the screen: a DPI-unaware program's windows are mapped, #1771.)
+use otw_vm::win32::virtualized::top_level_at;
 use otw_vm::win32::llhook::{self, Info};
 use otw_vm::win32::{KeyOrigin, RawInput, SharedState};
 
@@ -202,6 +204,8 @@ struct Shot {
     ghost: otw_vm::shell::taskmgr::Ghost,
     /// It does not respond (washed out).
     hung: bool,
+    /// Stretched by this DPI (a DPI-unaware program's, #1771).
+    stretch: Option<u32>,
 }
 
 /// What the last frame took of a program under its lock: its windows, its
@@ -330,7 +334,7 @@ fn settle_owed(screen: (i32, i32)) {
         let input = r.owed.take_input();
         let mut any = !input.is_empty() || deactivated;
         for event in input {
-            shared.gui.push_input(event);
+            otw_vm::win32::virtualized::push_input(&mut shared.gui, event);
         }
         if r.owed.left.swap(false, Ordering::AcqRel) {
             any |= otw_vm::win32::user::pointer_left_program(&mut shared.gui);
@@ -358,6 +362,8 @@ pub struct Desktop {
     /// surface is copied again (with its program's lock) only once it
     /// changed (#277).
     copies: otw_vm::win32::gdi::SurfaceCopies,
+    /// DPI-unaware programs' windows, stretched to the screen's scale (#1771).
+    stretched: otw_vm::win32::gdi::stretched::StretchedWindows,
     /// The taskbar's buttons as the last frame showed them (a click picks
     /// one of these).
     tasks: Vec<Task>,
@@ -510,6 +516,7 @@ pub fn run(system: &System) -> ! {
         background: Surface::new(width as i32, height as i32, 24),
         background_stale: true,
         copies: otw_vm::win32::gdi::SurfaceCopies::default(),
+        stretched: Default::default(),
         tasks: Vec::new(),
         views: Vec::new(),
         screen: ScreenCopy::new(&screen),
@@ -812,7 +819,7 @@ pub fn program_started(program: &Program, lock: &alloc::sync::Arc<otw_vm::kernel
     let desktop = DESKTOP.load(Ordering::SeqCst);
     if !desktop.is_null() {
         let desktop = unsafe { &*desktop };
-        program.borrow_mut().gui.screen = (desktop.width, desktop.height);
+        otw_vm::win32::virtualized::set_host_screen(&mut program.borrow_mut().gui, (desktop.width, desktop.height));
     }
     // What it reads from the screen DC is what the desktop shows (#919).
     program.borrow_mut().gdi.shown = Some(read_shown);
@@ -1216,7 +1223,7 @@ impl Desktop {
             return None;
         }
         let (ox, oy) = otw_vm::win32::user::client_screen_origin(&shared.gui, hwnd);
-        Some(Rect::sized(ox + x, oy + y, 2, h.max(1)))
+        Some(otw_vm::win32::virtualized::host_rect(&shared.gui, Rect::sized(ox + x, oy + y, 2, h.max(1))))
     }
 
     /// The pointer's shape: the shell's over its own parts, else that of
@@ -1348,8 +1355,11 @@ impl Desktop {
                 };
                 let mut view = otw_vm::win32::published::View::of(&shared.gui, r.background);
                 view.pid = shared.pid;
+                let stretch = view.stretch;
                 if front == Some(r.id) {
                     active_hwnd = Some((r.id, shared.gui.active_hwnd));
+                    // (Its own view of the screen: logical when stretched.)
+                    let (screen_w, screen_h) = otw_vm::win32::virtualized::program_screen((screen_w, screen_h), stretch);
                     front_full = shared
                         .gui
                         .windows
@@ -1404,19 +1414,20 @@ impl Desktop {
                     // (Only what the frame shows of it: not VLC's surface
                     // under its video.)
                     copies.update(r.id, window.hwnd, drawn, started, surface, &shot.reads(surface.bounds(), !hung));
-                    its_shots.push(Shot {
-                        program: r.id,
-                        hwnd: window.hwnd,
-                        x: window.x,
-                        y: window.y,
-                        // Where it shows: its surface, inside its window
-                        // region if it has one (SetWindowRgn, #259); the
-                        // desktop elsewhere.
-                        place: shown_rects(window, surface.width, surface.height),
-                        shot,
-                        ghost: otw_vm::shell::taskmgr::Ghost::of(window),
-                        hung,
-                    });
+                    // Where it shows: its surface, inside its window region
+                    // if it has one (SetWindowRgn, #259); the desktop
+                    // elsewhere. Stretched: scaled, at its physical place.
+                    let place = shown_rects(window, surface.width, surface.height);
+                    let mut ghost = otw_vm::shell::taskmgr::Ghost::of(window);
+                    let ((x, y), place) = match stretch {
+                        Some(dpi) => {
+                            let r = otw_vm::win32::virtualized::rect_to_physical(Rect::sized(ghost.x, ghost.y, ghost.width, ghost.height), dpi);
+                            (ghost.x, ghost.y, ghost.width, ghost.height) = (r.left, r.top, r.width(), r.height());
+                            otw_vm::win32::gdi::stretched::place(window.x, window.y, &place, dpi)
+                        }
+                        None => ((window.x, window.y), place),
+                    };
+                    its_shots.push(Shot { program: r.id, hwnd: window.hwnd, x, y, place, shot, ghost, hung, stretch });
                 }
                 // (Its rows shared, not copied.)
                 let ink = shared.gdi.ink.clone();
@@ -1447,7 +1458,8 @@ impl Desktop {
         self.targets = targets;
         self.active_target = active_target;
         // Then, without the locks, the windows back to front.
-        for Shot { program, hwnd, x, y, place, shot, ghost, hung } in shots {
+        let stretched = &mut self.stretched;
+        for Shot { program, hwnd, x, y, place, shot, ghost, hung, stretch } in shots {
             let Some(surface) = copies.get(program, hwnd) else { continue };
             if let (Some(room), Some(&(_, pid))) = (picture_room, pids.iter().find(|(id, _)| *id == program)) {
                 // (With its layer: a video's frame is not in the surface.)
@@ -1465,7 +1477,14 @@ impl Desktop {
                 let covered: Vec<Rect> = drawn.iter().chain(&ghosted).copied().collect();
                 otw_vm::win32::gdi::put_behind(frame, background, &place, &covered, &drawn, &mut layers);
             }
-            let layer = shot.compose(surface, frame, x, y, !hung);
+            let layer = match stretch {
+                // (Its layer and caret in the stretched picture, #1771.)
+                Some(dpi) => {
+                    stretched.compose(program, hwnd, shot, surface, frame, x, y, dpi, &place);
+                    None
+                }
+                None => shot.compose(surface, frame, x, y, !hung),
+            };
             drawn.extend(place);
             if let Some(layer) = layer {
                 layers.push((layer, x, y, drawn.len()));
@@ -1484,6 +1503,7 @@ impl Desktop {
                 otw_vm::shell::taskmgr::ghost(frame, &ghost);
             }
         }
+        stretched.sweep();
         let t2 = apic::now_us();
         // (Each under the windows drawn after it.)
         for (layer, x, y, after) in &layers {
@@ -1722,7 +1742,7 @@ impl Desktop {
                 }
                 return;
             };
-            shared.gui.push_input(event);
+            otw_vm::win32::virtualized::push_input(&mut shared.gui, event);
             shared.pid
         };
         otw_vm::win32::kobj::wake(pid, otw_vm::win32::kobj::KEY_MESSAGES);
@@ -1829,7 +1849,7 @@ impl Desktop {
         if crate::profile::on() && matches!(event, RawInput::Key { vk: 0x0D, down: true, .. }) {
             log!("OTW kernel: [profile] Enter pressed");
         }
-        shared.gui.push_input(event);
+        otw_vm::win32::virtualized::push_input(&mut shared.gui, event);
         // Its threads waiting for messages sleep until woken (#176).
         let pid = shared.pid;
         drop(shared);

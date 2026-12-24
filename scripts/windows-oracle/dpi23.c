@@ -14,6 +14,8 @@
  *                        threadN (SetThreadDpiAwarenessContext(-N)),
  *                        fonts1773 (the stock fonts, dialog base units and
  *                        System font files, #1773: see `fonts1773`)
+ *   dpi23.exe virt       DPI virtualization at the monitor scales the
+ *                        runner takes (#1771, `virtualized`)
  */
 #define WINVER 0x0A00
 #define _WIN32_WINNT 0x0A00
@@ -136,6 +138,154 @@ static void tables(void) {
     }
 }
 
+/* DPI virtualization (#1771): an unaware program's view of a screen whose
+ * scale is above 100 %. The runner's scale is 100 % and its system DPI
+ * changes only at a new sign-in, but the monitor's own scale (what an
+ * unaware window is stretched by) follows Settings' slider at once; the
+ * slider is SystemParametersInfo 0x9F (SPI_SETLOGICALDPIOVERRIDE, not
+ * documented: a step relative to the recommended scale). The screen is
+ * made 1920 x 1080 first where it can be (1024 x 768 offers only 100 %). */
+static void unaware_thread(void) { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE); }
+static void aware_thread(void) { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+
+static void rect(const char *name, RECT r) { printf("%s %ld %ld %ld %ld\n", name, r.left, r.top, r.right, r.bottom); }
+
+static void view(const char *who, HWND w) {
+    RECT r, work;
+    MONITORINFO mi;
+    POINT p;
+    HDC dc = GetDC(NULL);
+    POINT origin = {0, 0};
+    HMONITOR m = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    DEVMODEW dm;
+    printf("(%s)\n", who);
+    printf("SM_CXSCREEN %d SM_CYSCREEN %d SM_CXVIRTUALSCREEN %d SM_CXMAXIMIZED %d SM_CYMAXIMIZED %d SM_CXFULLSCREEN %d\n", GetSystemMetrics(SM_CXSCREEN),
+           GetSystemMetrics(SM_CYSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CXMAXIMIZED), GetSystemMetrics(SM_CYMAXIMIZED),
+           GetSystemMetrics(SM_CXFULLSCREEN));
+    printf("HORZRES %d VERTRES %d DESKTOPHORZRES %d DESKTOPVERTRES %d LOGPIXELSX %d\n", GetDeviceCaps(dc, HORZRES), GetDeviceCaps(dc, VERTRES),
+           GetDeviceCaps(dc, DESKTOPHORZRES), GetDeviceCaps(dc, DESKTOPVERTRES), GetDeviceCaps(dc, LOGPIXELSX));
+    ReleaseDC(NULL, dc);
+    memset(&dm, 0, sizeof dm);
+    dm.dmSize = sizeof dm;
+    if (EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dm)) printf("EnumDisplaySettings %lu %lu\n", dm.dmPelsWidth, dm.dmPelsHeight);
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    rect("SPI_GETWORKAREA", work);
+    mi.cbSize = sizeof mi;
+    if (GetMonitorInfoW(m, &mi)) {
+        rect("rcMonitor", mi.rcMonitor);
+        rect("rcWork", mi.rcWork);
+    }
+    GetCursorPos(&p);
+    printf("GetCursorPos %ld %ld\n", p.x, p.y);
+    if (w) {
+        GetWindowRect(w, &r);
+        rect("GetWindowRect", r);
+        GetClientRect(w, &r);
+        rect("GetClientRect", r);
+        p.x = 0;
+        p.y = 0;
+        ClientToScreen(w, &p);
+        printf("ClientToScreen(0,0) %ld %ld\n", p.x, p.y);
+    }
+}
+
+static void virtualized(void) {
+    DEVMODEW dm;
+    UINT mx = 0, my = 0;
+    int step, i;
+    HMONITOR m;
+    memset(&dm, 0, sizeof dm);
+    dm.dmSize = sizeof dm;
+    dm.dmPelsWidth = 1920;
+    dm.dmPelsHeight = 1080;
+    dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+    printf("[virtualized]\n");
+    printf("ChangeDisplaySettings 1920x1080 -> %ld\n", ChangeDisplaySettingsW(&dm, 0));
+    for (step = 0; step <= 4; step++) {
+        int now = 0;
+        HWND w;
+        BOOL set;
+        aware_thread();
+        set = SystemParametersInfoW(0x9F, (UINT)step, NULL, SPIF_SENDCHANGE);
+        Sleep(1500);
+        SystemParametersInfoW(0x9E, 0, &now, 0);
+        POINT origin = {0, 0};
+        m = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+        GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mx, &my);
+        printf("[step %d] set %d override %d monitor dpi %u system dpi %u\n", step, set, now, mx, GetDpiForSystem());
+        if (step > 0 && mx == 96) continue;
+        unaware_thread();
+        w = CreateWindowExW(0, L"dpi23", L"virt", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 101, 57, 333, 222, NULL, NULL, GetModuleHandleW(NULL), NULL);
+        printf("window context %d GetDpiForWindow %u\n", context_number(GetWindowDpiAwarenessContext(w)), GetDpiForWindow(w));
+        SetCursorPos(101, 57);
+        view("unaware", w);
+        aware_thread();
+        view("per monitor v2", w);
+        {
+            POINT p;
+            GetPhysicalCursorPos(&p);
+            printf("GetPhysicalCursorPos %ld %ld\n", p.x, p.y);
+        }
+        /* Logical to physical: the unaware thread places the window at
+         * (v, v) sized v x v; the aware one reads its rectangle. */
+        printf("logical->physical");
+        for (i = 1; i <= 14; i++) {
+            RECT r;
+            unaware_thread();
+            SetWindowPos(w, NULL, i, i, 200 + i, 150 + i, SWP_NOZORDER | SWP_NOACTIVATE);
+            aware_thread();
+            GetWindowRect(w, &r);
+            printf(" %d:%ld,%ld,%ld,%ld", i, r.left, r.top, r.right, r.bottom);
+        }
+        printf("\n");
+        /* Physical to logical: the other way round. */
+        printf("physical->logical");
+        for (i = 1; i <= 14; i++) {
+            RECT r;
+            aware_thread();
+            SetWindowPos(w, NULL, i, i, 250 + i, 190 + i, SWP_NOZORDER | SWP_NOACTIVATE);
+            unaware_thread();
+            GetWindowRect(w, &r);
+            printf(" %d:%ld,%ld,%ld,%ld", i, r.left, r.top, r.right, r.bottom);
+        }
+        printf("\n");
+        /* The pointer, both ways. */
+        printf("cursor logical->physical");
+        for (i = 1; i <= 14; i++) {
+            POINT p;
+            unaware_thread();
+            SetCursorPos(i, i);
+            aware_thread();
+            GetCursorPos(&p);
+            printf(" %d:%ld,%ld", i, p.x, p.y);
+        }
+        printf("\n");
+        printf("cursor physical->logical");
+        for (i = 1; i <= 14; i++) {
+            POINT p;
+            aware_thread();
+            SetCursorPos(i, i);
+            unaware_thread();
+            GetCursorPos(&p);
+            printf(" %d:%ld,%ld", i, p.x, p.y);
+        }
+        printf("\n");
+        printf("LogicalToPhysicalPointForPerMonitorDPI");
+        for (i = 1; i <= 14; i++) {
+            POINT p = {i, i};
+            aware_thread();
+            LogicalToPhysicalPointForPerMonitorDPI(w, &p);
+            printf(" %d:%ld,%ld", i, p.x, p.y);
+        }
+        printf("\n");
+        unaware_thread();
+        DestroyWindow(w);
+    }
+    aware_thread();
+    SystemParametersInfoW(0x9F, 0, NULL, SPIF_SENDCHANGE);
+    ChangeDisplaySettingsW(NULL, 0);
+}
+
 int main(int argc, char **argv) {
     WNDCLASSW wc;
     int i;
@@ -157,6 +307,10 @@ int main(int argc, char **argv) {
         if (strcmp(a, "fonts1773") == 0) {
             fonts1773();
             continue;
+        }
+        if (strcmp(a, "virt") == 0) {
+            virtualized();
+            return 0;
         }
         if (strcmp(a, "aware") == 0) {
             BOOL r = SetProcessDPIAware();

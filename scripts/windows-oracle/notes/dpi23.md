@@ -1,7 +1,7 @@
 ---
 program: dpi23.c
-issues: [23, 1773]
-prints: "(#23) a program's DPI awareness from its manifest and the awareness calls, the DPI and metrics it is told, and GetSystemMetricsForDpi, SystemParametersInfoForDpi and AdjustWindowRectExForDpi at 96 to 240 DPI"
+issues: [23, 1773, 1771]
+prints: "(#23) a program's DPI awareness from its manifest and the awareness calls, the DPI and metrics it is told, and GetSystemMetricsForDpi, SystemParametersInfoForDpi and AdjustWindowRectExForDpi at 96 to 240 DPI; (#1771, `virt`) an unaware window's rectangles, the pointer and the screen as unaware and per-monitor threads see them, at each monitor scale the runner takes"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/dpi23-windows.txt
   - crates/otw-win32-core/src/win32/testdata/dpi1773-windows.txt
@@ -16,11 +16,14 @@ kept_as:
 
 The runner's own scale is 100 % (96 DPI) and a new one would take a new
 sign-in, so what a program is told at another system DPI is not measured:
-the ...ForDpi functions give Windows' metrics at each DPI instead.
+the ...ForDpi functions give Windows' metrics at each DPI instead. The
+`virt` round (#1771) tries the monitor's scale, which follows Settings'
+slider without a new sign-in; on the runners it does not change (below).
 
 ## Runs
 
 - 51410963156 (2026-12-23, branch `ci-23`, Server 2025 and 2022): kept. The two agree but for the work area (Server 2022's taskbar is 8 pixels lower: SM_CYFULLSCREEN, SM_CYMAXIMIZED) and index 93, which has no SM_ name.
+- 51446078836 (2026-12-23, branch `ci-1771`, Server 2025 and 2022, `dpi23.exe virt` only, built by a trimmed workflow): not kept. ChangeDisplaySettings to 1920 x 1080 worked, but SystemParametersInfo 0x9F (Settings' scale slider) answered TRUE at every step and changed nothing: SPI 0x9E read 0 back and GetDpiForMonitor stayed 96. So DPI virtualization itself was not measured; at 100 % an unaware and a per-monitor-v2 thread see the same screen, work area, window rectangles and pointer, and every mapping is the identity. OTW's virtualization (`win32/virtualized.rs`, #1771) follows Microsoft's documentation instead.
 
 ## What Windows does
 

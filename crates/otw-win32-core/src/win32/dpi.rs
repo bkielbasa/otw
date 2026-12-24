@@ -49,7 +49,7 @@
 //! an unaware thread or window is told 96 everywhere (GetDpiForSystem,
 //! GetDpiForWindow, LOGPIXELSX/Y, its metrics), a DPI aware one the system
 //! DPI. Windows stretches an unaware program's windows to the scale (DPI
-//! virtualization); OTW shows them as they are, at 100 %, for now (#1771).
+//! virtualization), and so does OTW (`virtualized`, #1771).
 
 #[allow(unused_imports)]
 use crate::platform as std;

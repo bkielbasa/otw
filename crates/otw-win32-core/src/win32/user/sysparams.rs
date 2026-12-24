@@ -100,7 +100,8 @@ pub struct KeptParameters {
 pub fn work_area(gui: &GuiState) -> Rect {
     gui.ext.find::<KeptParameters>().and_then(|kept| kept.work_area).unwrap_or_else(|| {
         let (sw, sh) = gui.screen;
-        Rect::new(0, 0, sw, sh - taskbar_height())
+        // (A DPI-unaware program's is logical, #1771.)
+        Rect::new(0, 0, sw, sh - crate::win32::virtualized::taskbar_height(gui))
     })
 }
 

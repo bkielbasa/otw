@@ -13,6 +13,7 @@ use crate::platform::prelude::*;
 
 pub mod adapter;
 pub mod dpi;
+pub mod virtualized;
 pub mod caret;
 pub mod assoc;
 pub mod userchoice;
