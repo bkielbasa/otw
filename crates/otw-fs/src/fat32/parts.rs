@@ -79,24 +79,29 @@ impl Chains {
 }
 
 /// A file's reads: where the next one starts if it reads on, how far
-/// ahead of it the volume was asked for, and how far it is asked.
+/// ahead of it the volume was asked for, how far it is asked, and how
+/// many bytes have been read on in a row since the last jump.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Stream {
     next: u64,
     ahead: u64,
     window: u64,
+    run: u64,
 }
 
 /// How far ahead a file read on from where its last read ended is read:
 /// at first, and at most (the window doubles with each read that goes
 /// on). Half of it read, the next half is asked for, a command at a time.
+/// Nothing is read ahead until a run of reads on has read this much (a
+/// file read twice in a row, a header and then a check, is not).
 pub const AHEAD_LEAST: u64 = 256 * 1024;
 pub const AHEAD_MOST: u64 = 2 * super::MOST_AT_ONCE;
 
 impl Stream {
     /// A file `size` bytes long read `n` bytes from `offset`: the part of
     /// it to ask the volume for now (with the read itself, if any of it
-    /// is in it), if it reads on from where its last read ended.
+    /// is in it), if it reads on from where its last read ended and the
+    /// run of reads on has come to `AHEAD_LEAST`.
     fn read(&mut self, offset: u64, n: u64, size: u64) -> Option<(u64, u64)> {
         let end = offset + n;
         let reading_on = self.next == offset;
@@ -104,6 +109,12 @@ impl Stream {
         if !reading_on {
             self.ahead = end;
             self.window = 0;
+            self.run = n;
+            return None;
+        }
+        self.run += n;
+        if self.run < AHEAD_LEAST {
+            self.ahead = end;
             return None;
         }
         self.window = (self.window * 2).clamp(AHEAD_LEAST, AHEAD_MOST);
@@ -223,7 +234,7 @@ impl Fat32FileSystem {
             if chains.streams.len() >= Chains::STREAMS && !chains.streams.contains_key(&entry.cluster) {
                 chains.streams.clear();
             }
-            let stream = chains.streams.entry(entry.cluster).or_insert(Stream { next: u64::MAX, ahead: 0, window: 0 });
+            let stream = chains.streams.entry(entry.cluster).or_insert(Stream { next: u64::MAX, ahead: 0, window: 0, run: 0 });
             stream.read(offset, n as u64, size)
         };
         if let Some((from, to)) = ahead {

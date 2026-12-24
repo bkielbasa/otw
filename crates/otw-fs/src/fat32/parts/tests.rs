@@ -104,14 +104,25 @@ fn extents_join_neighbouring_clusters_and_find_any() {
 #[test]
 fn a_file_read_on_is_asked_for_ahead_and_a_jump_asks_for_nothing() {
     let size = 16u64 << 20;
-    let mut stream = Stream { next: u64::MAX, ahead: 0, window: 0 };
+    let mut stream = Stream { next: u64::MAX, ahead: 0, window: 0, run: 0 };
     assert_eq!(stream.read(0, 4096, size), None, "a first read: nothing ahead");
-    assert_eq!(stream.read(4096, 4096, size), Some((4096, 8192 + AHEAD_LEAST)));
+    // Read on: nothing ahead while the run of reads on is short of
+    // AHEAD_LEAST.
+    let mut at = 4096;
+    while at + 4096 < AHEAD_LEAST {
+        assert_eq!(stream.read(at, 4096, size), None, "a run short of AHEAD_LEAST at {at}");
+        at += 4096;
+    }
+    // The run comes to AHEAD_LEAST: the ask starts where the volume was
+    // asked up to, and runs a window on from the read.
+    assert_eq!(stream.read(at, 4096, size), Some((AHEAD_LEAST - 4096, 2 * AHEAD_LEAST)));
+    at += 4096;
     // Read on to the end: what is asked for follows on, never more than
     // the most at a time ahead, up to the end and no further.
-    let mut asked = vec![(4096, 8192 + AHEAD_LEAST)];
-    for at in (8192..size).step_by(4096) {
+    let mut asked = vec![(AHEAD_LEAST - 4096, 2 * AHEAD_LEAST)];
+    while at < size {
         asked.extend(stream.read(at, 4096, size));
+        at += 4096;
     }
     for pair in asked.windows(2) {
         assert_eq!(pair[0].1, pair[1].0, "follows on: {pair:?}");
@@ -119,9 +130,22 @@ fn a_file_read_on_is_asked_for_ahead_and_a_jump_asks_for_nothing() {
     }
     assert_eq!(asked.last().unwrap().1, size);
     assert!(asked.len() < 24, "{} asks for 16 MiB", asked.len());
-    // A jump: nothing, the window back to none.
+    // A jump: nothing, the window back to none, the run back to the read.
     assert_eq!(stream.read(1 << 20, 4096, size), None);
     assert_eq!(stream.window, 0);
+    assert_eq!(stream.run, 4096);
+}
+
+#[test]
+fn a_file_read_twice_in_a_row_is_not_read_ahead() {
+    // A header read, then a check of a few KiB after it (Firefox's
+    // updater, its hash checks): the volume is asked for nothing past
+    // what is read, not 256 KiB past it.
+    let size = 16u64 << 20;
+    let mut stream = Stream { next: u64::MAX, ahead: 0, window: 0, run: 0 };
+    assert_eq!(stream.read(0, 4096, size), None);
+    assert_eq!(stream.read(4096, 4096, size), None, "a second read in a row asks for nothing ahead");
+    assert_eq!(stream.read(8192, 4096, size), None, "nor a third, the run still short of AHEAD_LEAST");
 }
 
 #[test]
