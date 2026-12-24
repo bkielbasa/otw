@@ -599,7 +599,11 @@ pub fn idle_wait_counts(ctx: &ApiContext, memory: &dyn GuestMemory, thread: u32,
         return false;
     }
     let shared = ctx.shared.borrow();
-    shows_window(&shared.gui, thread)
+    // A thread told WM_QUIT that hid its windows instead (qBittorrent
+    // closes to the tray: Qt's quit asks its windows to close, and its
+    // window hides and refuses, #1906) still waits for nothing: the next
+    // Quit finds them hidden and ends it, the one after ends the process.
+    shows_window(&shared.gui, thread) || (shared.gui.idle_exits > 0 && shared.gui.quit_thread == thread)
 }
 
 /// Whether `thread` has a top-level window shown.

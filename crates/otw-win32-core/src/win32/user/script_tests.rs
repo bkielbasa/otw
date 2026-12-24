@@ -498,6 +498,30 @@ fn shown_x64_program() -> ApiContext {
     ctx
 }
 
+/// qBittorrent closes to the tray: told WM_QUIT, Qt asks its window to
+/// close and it hides instead (#1906). Its thread waiting for messages
+/// still counts, so the next Quit (which it takes, its window hidden) and
+/// the end after it come; another thread's wait does not.
+#[test]
+fn a_thread_told_to_quit_that_hid_its_window_still_counts() {
+    let memory = Sparse(Default::default(), 1);
+    let ctx = shown_x64_program();
+    ctx.shared.borrow_mut().gui.windows[0].visible = false;
+    assert!(!idle_wait_counts(&ctx, &memory, 1, true, 0), "hidden before any Quit: a background program");
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows[0].visible = true;
+        assert_eq!(idle_round(&mut shared.gui, 1, Some(1)), IdleRound::Quit);
+        shared.gui.windows[0].visible = false;
+    }
+    assert!(idle_wait_counts(&ctx, &memory, 1, true, 0));
+    assert!(!idle_wait_counts(&ctx, &memory, 2, true, 0));
+    assert!(!idle_wait_counts(&ctx, &memory, 1, true, 1), "a wait for handles waits for them");
+    let mut shared = ctx.shared.borrow_mut();
+    assert_eq!(idle_round(&mut shared.gui, 1, Some(1)), IdleRound::Quit);
+    assert_eq!(idle_round(&mut shared.gui, 1, Some(1)), IdleRound::End);
+}
+
 #[test]
 fn which_waits_for_messages_count_as_idle() {
     let memory = Sparse(Default::default(), 1);
