@@ -16,14 +16,18 @@
  *   (the icon's location), then SHDefExtractIconW of that place at 32
  *   pixels and GetIconInfo of what it gave.
  *
+ * - fcukp: RtlFormatCurrentUserKeyPath (OBS Studio's chrome_elf.dll):
+ *   its text against the token's user SID, lengths, terminator, heap.
+ *
  * Sizes are printed as nonzero only (they differ between Windows
  * versions); errors as numbers.
  *
- * cl /nologo /W3 /MT qt1916.c version.lib user32.lib
+ * cl /nologo /W3 /MT qt1916.c version.lib user32.lib advapi32.lib
  */
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <sddl.h>
 #include <stdio.h>
 #include <wchar.h>
 
@@ -48,6 +52,51 @@ static void copy_to(const wchar_t *from, const wchar_t *folder, const wchar_t *n
     swprintf(to, MAX_PATH, L"%s\\%s", folder, name);
     if (!CopyFileW(from, to, FALSE))
         printf("copy %ls failed %lu\n", to, GetLastError());
+}
+
+typedef struct {
+    USHORT Length;
+    USHORT MaximumLength;
+    wchar_t *Buffer;
+} Counted;
+typedef LONG(WINAPI *FormatFn)(Counted *);
+typedef void(WINAPI *FreeFn)(Counted *);
+
+/* RtlFormatCurrentUserKeyPath, which Chromium's chrome_elf.dll (OBS
+ * Studio's browser plugin) calls: the text, set against the token's user
+ * SID, the lengths, the terminator, where the buffer is from. */
+static void current_user_key(void)
+{
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    FormatFn format = (FormatFn)GetProcAddress(ntdll, "RtlFormatCurrentUserKeyPath");
+    FreeFn release = (FreeFn)GetProcAddress(ntdll, "RtlFreeUnicodeString");
+    Counted text;
+    LONG status;
+    HANDLE token;
+    BYTE user[256];
+    DWORD got = 0;
+    wchar_t *sid = NULL, expected[300];
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
+    GetTokenInformation(token, TokenUser, user, sizeof(user), &got);
+    ConvertSidToStringSidW(((TOKEN_USER *)user)->User.Sid, &sid);
+    swprintf(expected, 300, L"\\REGISTRY\\USER\\%s", sid);
+    memset(&text, 0xAB, sizeof(text));
+    status = format(&text);
+    printf("fcukp status=%08lx same-as-user=%d length-is-text=%d max-minus-length=%d nul=%d heap=%d\n",
+        (unsigned long)status,
+        text.Buffer && text.Length == wcslen(expected) * 2 && !memcmp(text.Buffer, expected, text.Length),
+        text.Buffer && text.Length == wcslen(expected) * 2,
+        (int)text.MaximumLength - (int)text.Length,
+        text.Buffer && text.MaximumLength > text.Length && text.Buffer[text.Length / 2] == 0,
+        text.Buffer && HeapValidate(GetProcessHeap(), 0, text.Buffer));
+    if (text.Buffer) {
+        wchar_t prefix[32] = { 0 };
+        wcsncpy(prefix, text.Buffer, 15);
+        printf("fcukp prefix=%ls\n", prefix);
+    }
+    release(&text);
+    printf("fcukp freed length=%d max=%d buffer=%s\n", text.Length, text.MaximumLength, text.Buffer ? "nonzero" : "0");
+    LocalFree(sid);
 }
 
 static void ordinals(void)
@@ -164,5 +213,6 @@ int main(void)
     printf("msvcp140-loaded-after=%d shlwapi-loaded-after=%d vfiapp-loaded-after=%d\n", GetModuleHandleW(L"msvcp140.dll") != NULL, GetModuleHandleW(L"shlwapi.dll") != NULL, GetModuleHandleW(L"vfiapp.dll") != NULL);
     ordinals();
     stock();
+    current_user_key();
     return 0;
 }

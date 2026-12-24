@@ -23,7 +23,7 @@ jobs:
         working-directory: scripts/windows-oracle
         run: |
           New-Item -ItemType Directory -Force bin\x86, out | Out-Null
-          cl /nologo /W3 /MT qt1916.c version.lib user32.lib /Febin/x86/qt1916.exe
+          cl /nologo /W3 /MT qt1916.c version.lib user32.lib advapi32.lib /Febin/x86/qt1916.exe
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\x86\qt1916.exe > out\qt1916-x86.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\qt1916-x86.txt
@@ -36,7 +36,7 @@ jobs:
         working-directory: scripts/windows-oracle
         run: |
           New-Item -ItemType Directory -Force bin\x64 | Out-Null
-          cl /nologo /W3 /MT qt1916.c version.lib user32.lib /Febin/x64/qt1916.exe
+          cl /nologo /W3 /MT qt1916.c version.lib user32.lib advapi32.lib /Febin/x64/qt1916.exe
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\x64\qt1916.exe > out\qt1916-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\qt1916-x64.txt

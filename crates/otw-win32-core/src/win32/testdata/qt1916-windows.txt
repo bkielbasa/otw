@@ -38,3 +38,6 @@ stock-79-extract2 hr=00000000 small=nonzero
 stock-80 hr=00000000 icon=0 sysindex=-1 iIcon=-98 file=imageres.dll
 stock-80-extract hr=00000000 icon=nonzero getinfo=1
 stock-80-extract2 hr=00000000 small=nonzero
+fcukp status=00000000 same-as-user=1 length-is-text=1 max-minus-length=52 nul=1 heap=1
+fcukp prefix=\REGISTRY\USER\
+fcukp freed length=0 max=0 buffer=0

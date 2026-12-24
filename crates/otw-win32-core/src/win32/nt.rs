@@ -248,7 +248,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "DeleteProcThreadAttributeList" | "InterlockedFlushSList" | "InterlockedPopEntrySList" | "QueryDepthSList"
         | "RemoveVectoredExceptionHandler" | "RtlRemoveVectoredExceptionHandler" | "RtlRemoveVectoredContinueHandler"
         | "OutputDebugStringA" | "OutputDebugStringW" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError" | "UnregisterWait"
-        | "RtlQueryPerformanceCounter" | "RtlFreeUnicodeString" | "RtlFreeAnsiString" | "RtlAcquireSRWLockExclusive"
+        | "RtlQueryPerformanceCounter" | "RtlFreeUnicodeString" | "RtlFreeAnsiString" | "RtlFormatCurrentUserKeyPath" | "RtlAcquireSRWLockExclusive"
         | "RtlAcquireSRWLockShared" | "RtlReleaseSRWLockExclusive" | "RtlReleaseSRWLockShared" | "RtlInitializeSRWLock"
         | "RtlWakeAllConditionVariable" | "RtlWakeConditionVariable" | "RtlRunOnceInitialize" | "AttachConsole"
         | "WindowsDeleteString" | "SetDefaultDllDirectories"
@@ -1083,6 +1083,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             write_counted(memory, arg(0), 0, 0, 0);
             ok(0)
+        }
+        // (UNICODE_STRING*): "\REGISTRY\USER\<the user's SID>", in a
+        // buffer of the process heap that RtlFreeUnicodeString frees,
+        // NUL-terminated (`qt1916-windows.txt` `fcukp`; Windows leaves
+        // more room after it). Chromium's chrome_elf.dll (OBS Studio's
+        // browser plugin) reads it: the stub's untouched string was a
+        // NULL buffer it read (#1916).
+        "RtlFormatCurrentUserKeyPath" => {
+            let sid = crate::win32::security::handles::effective(ctx).user.sid.to_string();
+            let text: Vec<u16> = format!("\\REGISTRY\\USER\\{sid}").encode_utf16().collect();
+            let bytes = text.len() as u32 * 2;
+            let buffer = alloc(ctx, bytes + 2);
+            if buffer == 0 {
+                return ok(0xC000_0017); // STATUS_NO_MEMORY
+            }
+            unicode::write_wide(memory, buffer, &text, true);
+            write_counted(memory, p(0), bytes as u16, (bytes + 2) as u16, buffer);
+            ok(STATUS_SUCCESS)
         }
         "RtlDuplicateUnicodeString" => {
             // (flags, source, destination): 1 = terminate.

@@ -22,3 +22,33 @@ fn aces_are_added_to_an_acl_while_it_has_room() {
     assert_eq!(super::call(&ctx, &mut memory, "AddAccessAllowedAce", &[0x100, 2, 0x1000_0000, 0x200]).unwrap().wide, Some(0));
     assert_eq!(ctx.shared.borrow().last_error, 1344);
 }
+
+#[test]
+fn the_current_users_key_path_is_registry_user_and_the_users_sid() {
+    // Chromium's chrome_elf.dll (OBS Studio's browser plugin, #1916)
+    // reads RtlFormatCurrentUserKeyPath's string; the stub left it as it
+    // was and the plugin read a NULL buffer. Windows (`qt1916-windows.txt`
+    // `fcukp`): S_OK, the user's SID, NUL-terminated, from the process
+    // heap; RtlFreeUnicodeString empties it.
+    use crate::win32::GuestMemory;
+    let windows = include_str!("../testdata/qt1916-windows.txt");
+    assert!(windows.contains("fcukp status=00000000 same-as-user=1 length-is-text=1"));
+    assert!(windows.contains("nul=1 heap=1") && windows.contains("fcukp freed length=0 max=0 buffer=0"));
+    for (ctx, mut memory) in [crate::win32::nt6::testing::x64(), crate::win32::nt6::testing::x86()] {
+        let wide = memory.ptr_size() == 8;
+        let sid = crate::win32::security::handles::effective(&ctx).user.sid.to_string();
+        let _ = memory.write_bytes(0x300, &[0xAB; 16]);
+        assert_eq!(super::call(&ctx, &mut memory, "RtlFormatCurrentUserKeyPath", &[0x300]).unwrap().value, 0);
+        let header = memory.read_bytes(0x300, 16).unwrap();
+        let (length, maximum) = (u16::from_le_bytes([header[0], header[1]]) as usize, u16::from_le_bytes([header[2], header[3]]) as usize);
+        let buffer = if wide { u64::from_le_bytes(header[8..16].try_into().unwrap()) as u32 } else { u32::from_le_bytes(header[4..8].try_into().unwrap()) };
+        let text = format!("\\REGISTRY\\USER\\{sid}");
+        assert_eq!(length, text.len() * 2, "wide={wide}");
+        assert!(maximum > length);
+        let units: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        assert_eq!(memory.read_bytes(buffer, units.len()).unwrap(), units, "wide={wide}: {text}, NUL-terminated");
+        super::call(&ctx, &mut memory, "RtlFreeUnicodeString", &[0x300]).unwrap();
+        let header = memory.read_bytes(0x300, if wide { 16 } else { 8 }).unwrap();
+        assert!(header[..4].iter().all(|&b| b == 0) && header[if wide { 8 } else { 4 }..].iter().all(|&b| b == 0), "emptied");
+    }
+}
