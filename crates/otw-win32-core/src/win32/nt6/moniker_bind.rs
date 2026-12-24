@@ -191,6 +191,10 @@ pub(super) fn bind_to_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, thi
             hr
         }
         Kind::File { path, .. } => {
+            // The running object first, wherever it was registered (#1794).
+            if let Some(found) = super::rot::bind_running(ctx, memory, this, iid, out) {
+                return found.unwrap_or(0);
+            }
             if !file_exists(ctx, &path) {
                 return MK_E_CANTOPENFILE;
             }
@@ -276,8 +280,9 @@ pub(super) fn is_running(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u
             release(ctx, memory, whole);
             hr
         }
-        // Not in the running object table.
-        Kind::File { .. } | Kind::Anti(_) | Kind::New { .. } => S_FALSE,
+        // In the running object table or not (#1794).
+        Kind::File { .. } => super::rot::is_running(ctx, memory, this),
+        Kind::Anti(_) | Kind::New { .. } => S_FALSE,
     }
 }
 

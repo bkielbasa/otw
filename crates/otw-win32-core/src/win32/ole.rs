@@ -208,6 +208,9 @@ fn oleaut32_ordinal(name: &str) -> Option<u16> {
         "VariantClear" => 9,
         "GetErrorInfo" => 200,
         "SetErrorInfo" => 201,
+        "RegisterActiveObject" => 33,
+        "RevokeActiveObject" => 34,
+        "GetActiveObject" => 35,
         _ => return None,
     })
 }
@@ -249,7 +252,7 @@ pub fn import_as_named<'a>(dll: &str, name: &'a ImportName) -> &'a ImportName {
 fn oleaut32_args(ordinal: u16) -> Option<usize> {
     Some(match ordinal {
         2 | 6 | 7 | 8 | 9 | 16 | 17 | 18 | 21 | 22 | 24 | 37 | 38 | 39 | 149 => 1,
-        3 | 4 | 10 | 11 | 23 | 27 | 36 | 40 | 150 | 200 | 201 => 2,
+        3 | 4 | 10 | 11 | 23 | 27 | 34 | 36 | 40 | 150 | 200 | 201 => 2,
         5 | 15 | 19 | 20 | 25 | 26 | 31 | 35 => 3,
         12 | 29 | 32 | 33 => 4,
         28 => 5,
@@ -649,6 +652,13 @@ pub fn dispatch(
                 ok(1)
             }
             201 => ok(0),
+            // RegisterActiveObject(object, clsid, flags, &cookie),
+            // RevokeActiveObject(cookie, reserved), GetActiveObject(clsid,
+            // reserved, &object): the running object table's (#1794).
+            33 => ok(crate::win32::nt6::rot::register_active(ctx, memory, w[0], w[1], u64::from(args[2]), w[3]) as u32),
+            34 => ok(crate::win32::nt6::rot::revoke_active(ctx, memory, args[0]) as u32),
+            // (0 when the thread came off the CPU: the call is made again.)
+            35 => ok(crate::win32::nt6::rot::get_active(ctx, memory, w[0], w[2]).unwrap_or(0) as u32),
             // DispGetParam, DispGetIDsOfNames, DispInvoke,
             // CreateDispTypeInfo, CreateStdDispatch: through the type
             // description (`nt6::typeinfo`, #603, #624).
@@ -804,17 +814,8 @@ pub fn dispatch(
                     ok(S_OK)
                 }
                 "Rot_AddRef" | "Rot_Release" => ok(1),
-                "Rot_IsRunning" => ok(S_FALSE),
-                "Rot_EnumRunning" => ok(E_NOTIMPL),
-                "Rot_Register" => {
-                    let mut shared = ctx.shared.borrow_mut();
-                    let cookie = shared.alloc_handle();
-                    drop(shared);
-                    out32(memory, w[4], cookie);
-                    ok(S_OK)
-                }
-                "Rot_Revoke" | "Rot_NoteChangeTime" => ok(S_OK),
-                "Rot_GetObject" | "Rot_GetTimeOfLastChange" => ok(0x8004_01E3), // MK_E_UNAVAILABLE
+                // The session's table (`nt6::rot`, #1794).
+                _ if name.starts_with("Rot_") => ok(crate::win32::nt6::rot::method(ctx, memory, name, &w).unwrap_or(u64::from(E_NOTIMPL)) as u32),
                 "GetRunningObjectTable" => {
                     let existing = ctx.shared.borrow().rot;
                     let object = if existing != 0 {

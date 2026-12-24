@@ -64,6 +64,7 @@ pub mod psmidl;
 pub mod psreg;
 mod url;
 pub mod roiid;
+pub mod rot;
 pub mod typecomp;
 pub mod typeinfo;
 pub mod typelib;
