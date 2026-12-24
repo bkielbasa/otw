@@ -763,6 +763,15 @@ pub fn reset_event(sync: &mut SyncState, handle: u32) {
     }
 }
 
+/// Whether an event is set (an OVERLAPPED's that the program set itself,
+/// #1913); not an event: false.
+pub fn event_is_set(sync: &SyncState, handle: u32) -> bool {
+    if let Some(&pid) = sync.shared.get(&handle) {
+        return crate::win32::kobj::with(|k| matches!(k.get(pid, handle), Some(crate::win32::kobj::Object::Event { signaled: true, .. })));
+    }
+    matches!(sync.objects.get(&handle), Some(Object::Event { signaled: true, .. }))
+}
+
 /// The process a process handle of this process names (not a started
 /// program's thread handle: on Windows GetProcessId of one fails, #1327).
 pub fn process_id(ctx: &ApiContext, handle: u32) -> Option<u32> {

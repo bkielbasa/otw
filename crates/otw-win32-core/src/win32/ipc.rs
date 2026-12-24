@@ -1473,6 +1473,21 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if !wait {
                     return fail(ERROR_IO_INCOMPLETE, 0);
                 }
+                // Waiting is for its event: one the program set itself
+                // over an operation still under way (CPython's
+                // multiprocessing.Pipe, after an overlapped
+                // ConnectNamedPipe's ERROR_PIPE_CONNECTED) ends the wait at
+                // once: TRUE, ERROR_IO_PENDING, InternalHigh's count
+                // (`pipe1913.c result-wait-event-set`, #1913).
+                let event = memory.read_ptr(overlapped_fields(memory, p(1)).2).unwrap_or(0) as u32 & !1;
+                if event != 0 && sync::event_is_set(&ctx.shared.borrow().sync, event) {
+                    let bytes = memory.read_ptr(high).unwrap_or(0) as u32;
+                    if p(2) != 0 {
+                        let _ = memory.write_u32(p(2), bytes);
+                    }
+                    set_error(ctx, ERROR_IO_PENDING);
+                    return ok(1);
+                }
                 if !pipe && !leaf && !watching {
                     return fail(ERROR_OPERATION_ABORTED, 0);
                 }
@@ -2820,6 +2835,8 @@ mod high_tests;
 mod invalid_handle_tests;
 #[cfg(test)]
 mod message_tests;
+#[cfg(test)]
+mod overlapped1913_tests;
 #[cfg(test)]
 #[path = "ipc/socket_error_tests.rs"]
 mod socket_error_tests;

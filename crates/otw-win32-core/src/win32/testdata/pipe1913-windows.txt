@@ -1,0 +1,8 @@
+client open
+connect-connected -> ret=0 err=535 internal=0x103 high=0 n=0
+event after connect: clear
+result-nowait -> ret=0 err=996 internal=0x103 high=0 n=77
+result-wait-event-set -> ret=1 err=997 internal=0x103 high=0 n=0
+hand-pending-event-set -> ret=1 err=997 internal=0x103 high=5 n=5
+hand-pending-nowait -> ret=0 err=996 internal=0x103 high=5 n=77
+hand-broken -> ret=0 err=109 internal=0xc000014b high=5 n=5
