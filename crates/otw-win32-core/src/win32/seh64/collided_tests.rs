@@ -102,7 +102,7 @@ impl GuestMemory for Nested {
             let context = self.read_u64(args[3] as u32 + 0x28).unwrap() as u32;
             let rsp = self.read_u64(context + 0x98).unwrap();
             self.contexts.push(rsp);
-            c_specific_handler(&ctx, self, args[0] as u32, args[1], args[2] as u32, args[3] as u32)
+            c_specific_handler(&ctx, self, args[0], args[1], args[2], args[3])
         } else if func == self.raw && func != 0 {
             let record = args[0] as u32;
             let (code, flags) = (self.read_u32(record).unwrap(), self.read_u32(record + 4).unwrap());
@@ -378,7 +378,7 @@ fn a_walk_from_a_termination_handler_goes_on_at_the_frame_being_unwound() {
     frame.rip = BASE + 0x3015;
     frame.gpr[4] = inner;
     ctx_write(&mut memory, context, &frame, false);
-    ctx.shared.borrow_mut().seh.collided.push((call_sp, Collided { context, unwound: false, levels: vec![0x0090_0000], dc }));
+    ctx.shared.borrow_mut().seh.collided.push((call_sp, Collided { context: context.into(), unwound: false, levels: vec![0x0090_0000], dc: dc.into() }));
     // The handler changes the record before the walk reaches it (CoreCLR
     // puts the resume frame's nonvolatile registers in before it calls
     // a catch): the walk goes on with the record as it is then.
@@ -392,7 +392,7 @@ fn a_walk_from_a_termination_handler_goes_on_at_the_frame_being_unwound() {
     assert_eq!((regs.rip, regs.gpr[4], unwound), (frame.rip, inner, false), "the frame being unwound");
     assert_eq!(regs.gpr[5], 0x0012_3450, "the unwind's context record as the handler left it");
     assert_eq!(levels, vec![0x0090_0000], "the unwind's own levels");
-    assert_eq!(collided.map(|c| c.dc), Some(dc));
+    assert_eq!(collided.map(|c| c.dc), Some(dc.into()));
     // From there the walk goes on out as usual.
     let step = step(&ctx, &mut memory, UNW_FLAG_UHANDLER, &regs, unwound, &mut levels).unwrap();
     assert_eq!((step.frame, step.next.rip, step.next.gpr[4]), (inner, BASE + 0x2015, middle));

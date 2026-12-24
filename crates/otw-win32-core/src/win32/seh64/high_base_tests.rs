@@ -44,7 +44,7 @@ fn a_fault_at_the_high_address_finds_its_handler_there() {
     regs.rip = HIGH + 0x1050;
     regs.gpr[4] = SP;
     crate::kernel::context64::write(&mut memory, CONTEXT, &regs);
-    dispatch_and_finish(&ctx, &mut memory, RECORD, CONTEXT, 4);
+    dispatch_and_finish(&ctx, &mut memory, RECORD.into(), CONTEXT.into(), 4);
     assert_eq!(memory.calls.len(), 1, "the program's handler: {:x?}", memory.calls);
     let (handler, args) = memory.calls[0].clone();
     assert_eq!(handler, HIGH + 0x1800, "called where the program runs");

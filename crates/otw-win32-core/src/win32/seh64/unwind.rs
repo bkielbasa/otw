@@ -21,7 +21,7 @@ fn opcode_slots(op: u8, info: u8) -> u32 {
 /// Undo an epilog the instruction pointer is in, if it is in one: `add
 /// rsp`/`lea rsp`, pops of nonvolatile registers, then `ret` or a jump.
 fn unwind_epilog(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, begin: u64, end: u64, saved: &mut Saved) -> bool {
-    let code = memory.read_bytes(regs.rip as u32, 64).unwrap_or_default();
+    let code = rd_bytes(memory, regs.rip, 64).unwrap_or_default();
     let at = |k: usize| code.get(k).copied().unwrap_or(0);
     let mut k = 0usize;
     let mut rsp = regs.gpr[4];
@@ -209,7 +209,7 @@ pub fn virtual_unwind_saved(
             let (op, op_info) = (op_byte & 0xF, op_byte >> 4);
             let slots = opcode_slots(op, op_info);
             let slot = |memory: &mut dyn GuestMemory, n: u32| {
-                memory.read_bytes((info + 4 + (i + n) as u64 * 2) as u32, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0)
+                rd_bytes(memory, info + 4 + (i + n) as u64 * 2, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0)
             };
             if prolog_offset >= code_offset {
                 match op {
@@ -244,7 +244,8 @@ pub fn virtual_unwind_saved(
                         } else {
                             frame + (slot(memory, 1) as u64 | (slot(memory, 2) as u64) << 16)
                         };
-                        let bytes = memory.read_bytes(at as u32, 16).unwrap_or_else(|| vec![0; 16]);
+                        // (The whole address: a stack above 4 GiB, #2006.)
+                        let bytes = rd_bytes(memory, at, 16).unwrap_or_else(|| vec![0; 16]);
                         regs.xmm[op_info as usize].copy_from_slice(&bytes);
                         saved.xmm[op_info as usize] = Some(at);
                     }
@@ -372,25 +373,26 @@ pub(super) fn step(
 }
 
 /// The current frame's registers, as `step` will see them: `regs` after
-/// following callback boundaries.
+/// following callback boundaries. The dispatcher context and the context
+/// at their whole addresses (a stack above 4 GiB, #2006).
 pub(super) fn fill_dispatcher_context(
     memory: &mut dyn GuestMemory,
-    dc: u32,
+    dc: u64,
     regs: &FullRegisters,
     step: &Step,
     target_ip: u64,
-    context: u32,
+    context: u64,
 ) {
     if memory.is_arm64() {
         let mut bytes = vec![0u8; DISPATCHER_CONTEXT_ARM64_ALLOC as usize];
-        let nonvol_va = (dc + DISPATCHER_CONTEXT_ARM64_SIZE) as u64;
+        let nonvol_va = dc + u64::from(DISPATCHER_CONTEXT_ARM64_SIZE);
         for (index, value) in [
             step.control_pc,
             step.base,
             step.entry,
             step.frame,
             target_ip,
-            context as u64,
+            context,
             step.handler,
             step.data,
             0,
@@ -409,17 +411,17 @@ pub(super) fn fill_dispatcher_context(
         for i in 0..8 {
             bytes[nv + 96 + i * 8..nv + 96 + (i + 1) * 8].copy_from_slice(&regs.v[8 + i][..8]);
         }
-        let _ = memory.write_bytes(dc, &bytes);
+        let _ = memory.write_bytes_at(dc, &bytes);
         return;
     }
     let mut bytes = vec![0u8; DISPATCHER_CONTEXT_SIZE as usize];
-    for (index, value) in [regs.rip, step.base, step.entry, step.frame, target_ip, context as u64, step.handler, step.data, 0]
+    for (index, value) in [regs.rip, step.base, step.entry, step.frame, target_ip, context, step.handler, step.data, 0]
         .into_iter()
         .enumerate()
     {
         bytes[index * 8..index * 8 + 8].copy_from_slice(&value.to_le_bytes());
     }
-    let _ = memory.write_bytes(dc, &bytes);
+    let _ = memory.write_bytes_at(dc, &bytes);
 }
 
 /// Follow callback boundaries so `regs` is a real guest frame (the
@@ -456,7 +458,7 @@ pub(super) fn settle(
         let Some(level) = levels.pop() else { return false };
         let unwinding = ctx.shared.borrow().seh.collided.iter().rev().find(|(at, _)| *at == level).map(|(_, c)| c.clone());
         if let Some(unwinding) = unwinding {
-            *regs = ctx_read(memory, unwinding.context);
+            *regs = ctx_read_at(memory, unwinding.context);
             if trace() {
                 eprintln!("[eh64] collided unwind: on at {:#x} sp {:#x}", reg_pc(arm64, regs), reg_sp(arm64, regs));
             }

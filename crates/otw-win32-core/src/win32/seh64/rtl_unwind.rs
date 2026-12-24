@@ -9,11 +9,13 @@ use super::*;
 
 /// Resume at `regs` after an unwind; a consolidation (C++ catch) or long
 /// jump record changes where.
-pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegisters, unwound: bool, record: u32) {
+/// (The record, and a long jump's buffer, at their whole addresses: a
+/// 64-bit program's may be on a stack above 4 GiB, #2006.)
+pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegisters, unwound: bool, record: u64) {
     let arm64 = memory.is_arm64();
-    let code = memory.read_u32(record).unwrap_or(0);
-    let count = memory.read_u32(record + 0x18).unwrap_or(0);
-    let info = |memory: &mut dyn GuestMemory, i: u32| memory.read_u64(record + 0x20 + i * 8).unwrap_or(0);
+    let code = rd32(memory, record);
+    let count = rd32(memory, record + 0x18);
+    let info = |memory: &mut dyn GuestMemory, i: u64| rd64(memory, record + 0x20 + i * 8);
     if code == STATUS_UNWIND_CONSOLIDATE && count >= 1 {
         // The callback (the C++ runtime's, which runs the catch block)
         // runs with the target frame's nonvolatile registers and returns
@@ -36,7 +38,7 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
         if trace() {
             eprintln!("[eh64] consolidate: callback {callback:#x}");
         }
-        let result = memory.call_guest_at(callback, &[record as u64]);
+        let result = memory.call_guest_at(callback, &[record]);
         {
             let mut shared = ctx.shared.borrow_mut();
             if let Some(index) = shared.seh.boundaries.iter().rposition(|(a, _)| *a == at) {
@@ -50,21 +52,21 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
         let Some(continuation) = result else { return };
         set_reg_pc(arm64, &mut regs, continuation);
     } else if code == STATUS_LONGJUMP && count >= 1 {
-        let buffer = info(memory, 0) as u32;
-        let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u64(buffer + offset).unwrap_or(0);
+        let buffer = info(memory, 0);
+        let read = |memory: &mut dyn GuestMemory, offset: u64| rd64(memory, buffer + offset);
         if arm64 {
             // ARM64 _JUMP_BUFFER: Frame, X19..X28, Fp, Lr, Sp, Fpcr, Fpsr, D8..D15.
             for i in 0..10usize {
-                regs.arm64_x[19 + i] = read(memory, 0x08 + (i as u32) * 8);
+                regs.arm64_x[19 + i] = read(memory, 0x08 + (i as u64) * 8);
             }
             regs.arm64_x[29] = read(memory, 0x58);
             regs.arm64_x[30] = read(memory, 0x60);
             regs.arm64_pc = regs.arm64_x[30];
             regs.arm64_sp = read(memory, 0x68);
-            regs.fpcr = memory.read_u32(buffer + 0x70).unwrap_or(0);
-            regs.fpsr = memory.read_u32(buffer + 0x74).unwrap_or(0);
+            regs.fpcr = rd32(memory, buffer + 0x70);
+            regs.fpsr = rd32(memory, buffer + 0x74);
             for i in 0..8usize {
-                let d = read(memory, 0x78 + (i as u32) * 8);
+                let d = read(memory, 0x78 + (i as u64) * 8);
                 regs.v[8 + i][..8].copy_from_slice(&d.to_le_bytes());
             }
         } else {
@@ -75,7 +77,7 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
             }
             regs.rip = read(memory, 0x50);
             for index in 0..10 {
-                let bytes = memory.read_bytes(buffer + 0x60 + index * 16, 16).unwrap_or_else(|| vec![0; 16]);
+                let bytes = rd_bytes(memory, buffer + 0x60 + index * 16, 16).unwrap_or_else(|| vec![0; 16]);
                 regs.xmm[6 + index as usize].copy_from_slice(&bytes);
             }
         }
@@ -83,13 +85,13 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
     if trace() {
         eprintln!("[eh64] resume at {:#x} sp {:#x}", reg_pc(arm64, &regs), reg_sp(arm64, &regs));
     }
-    forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs) as u32);
+    forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs));
     memory.request_resume_full(regs);
 }
 
 /// RtlUnwindEx: call the termination handlers of every frame up to the
-/// target, then resume at `target_ip` in it.
-pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, target_ip: u64, record: u32, value: u64) {
+/// target, then resume at `target_ip` in it. The record whole (#2006).
+pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, target_ip: u64, record: u64, value: u64) {
     let arm64 = memory.is_arm64();
     let regs = caller(memory);
     let unwound = arm64;
@@ -97,11 +99,11 @@ pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_fram
         record
     } else {
         let block = alloc(ctx, context64::RECORD_SIZE);
-        let _ = memory.write_bytes(block, &context64::record(STATUS_UNWIND, 0, reg_pc(arm64, &regs), &[]));
+        let _ = memory.write_bytes_at(block, &context64::record(STATUS_UNWIND, 0, reg_pc(arm64, &regs), &[]));
         block
     };
-    let flags = memory.read_u32(record + 4).unwrap_or(0);
-    let _ = memory.write_u32(record + 4, flags | EH_UNWINDING | if target_frame == 0 { EH_EXIT_UNWIND } else { 0 });
+    let flags = rd32(memory, record + 4);
+    let _ = memory.write_u32_at(record + 4, flags | EH_UNWINDING | if target_frame == 0 { EH_EXIT_UNWIND } else { 0 });
     let Walked::Done(mut regs, unwound, reached) = walk_unwinding(ctx, memory, regs, unwound, target_frame, target_ip, record, false) else {
         return;
     };
@@ -140,7 +142,7 @@ pub(super) fn walk_unwinding(
     mut unwound: bool,
     target_frame: u64,
     target_ip: u64,
-    record: u32,
+    record: u64,
     dispositions: bool,
 ) -> Walked {
     let arm64 = memory.is_arm64();
@@ -157,15 +159,15 @@ pub(super) fn walk_unwinding(
         // Past a collided unwind: the frame the other unwind was in, its
         // handler called again from that unwind's scope index, the record
         // marked EXCEPTION_COLLIDED_UNWIND.
-        let scope_index = collided.take().map(|c: Collided| rd32(memory, (c.dc + DC_SCOPE_INDEX) as u64));
+        let scope_index = collided.take().map(|c: Collided| rd32(memory, c.dc + u64::from(DC_SCOPE_INDEX)));
         if target_frame != 0 && step.frame > target_frame && step.base != 0 {
             eprintln!("[eh64] unwind passed its target frame {target_frame:#x} (at {:#x})", step.frame);
             break;
         }
         let at_target = step.frame == target_frame;
         if at_target {
-            let flags = memory.read_u32(record + 4).unwrap_or(0);
-            let _ = memory.write_u32(record + 4, flags | EH_TARGET_UNWIND);
+            let flags = rd32(memory, record + 4);
+            let _ = memory.write_u32_at(record + 4, flags | EH_TARGET_UNWIND);
         }
         if step.handler != 0 {
             if trace() {
@@ -178,19 +180,19 @@ pub(super) fn walk_unwinding(
                     if arm64 { regs.arm64_x[29] } else { regs.gpr[5] }
                 );
             }
-            ctx_write(memory, work, &regs, unwound);
+            ctx_write_at(memory, work, &regs, unwound);
             fill_dispatcher_context(memory, dc, &regs, &step, target_ip, work);
-            let _ = memory.write_u32(dc + DC_SCOPE_INDEX, scope_index.unwrap_or(0));
+            let _ = memory.write_u32_at(dc + u64::from(DC_SCOPE_INDEX), scope_index.unwrap_or(0));
             if scope_index.is_some() {
-                let flags = memory.read_u32(record + 4).unwrap_or(0);
-                let _ = memory.write_u32(record + 4, flags | EH_COLLIDED_UNWIND);
+                let flags = rd32(memory, record + 4);
+                let _ = memory.write_u32_at(record + 4, flags | EH_COLLIDED_UNWIND);
             }
             // A walk that reaches this call (an exception raised in a
             // termination handler) collides with this unwind.
             let at = memory.full_registers().map(|r| reg_sp(arm64, &r) as u32).unwrap_or(0);
             let unwinding = Collided { context: work, unwound, levels: levels_here, dc };
             ctx.shared.borrow_mut().seh.collided.push((at, unwinding));
-            let answer = memory.call_guest_at(step.handler, &[record as u64, step.frame, work as u64, dc as u64]);
+            let answer = memory.call_guest_at(step.handler, &[record, step.frame, work, dc]);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 if let Some(index) = shared.seh.collided.iter().rposition(|(a, _)| *a == at) {
@@ -202,8 +204,8 @@ pub(super) fn walk_unwinding(
                 release(ctx, dc);
                 return Walked::TookOver;
             }
-            let flags = memory.read_u32(record + 4).unwrap_or(0);
-            let _ = memory.write_u32(record + 4, flags & !EH_COLLIDED_UNWIND);
+            let flags = rd32(memory, record + 4);
+            let _ = memory.write_u32_at(record + 4, flags & !EH_COLLIDED_UNWIND);
             // (ExceptionContinueSearch is 1; a call not made answers nothing.)
             match answer.map(|answer| answer as u32) {
                 Some(answer) if dispositions && answer != 1 => {

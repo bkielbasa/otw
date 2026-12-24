@@ -63,7 +63,7 @@ impl GuestMemory for Arm64Recorded {
             self.regs.arm64_sp = (sp_at_call - 0x80) as u64;
             self.regs.arm64_x[30] = SENTINEL_BASE as u64;
             let ctx = SHARED_TEST_CTX.with(|c| c.borrow().clone().unwrap());
-            let res = c_specific_handler(&ctx, self, args[0] as u32, args[1], args[2] as u32, args[3] as u32);
+            let res = c_specific_handler(&ctx, self, args[0], args[1], args[2], args[3]);
             self.levels.pop();
             self.regs = saved_regs;
             if self.resumed.is_some() {

@@ -13,13 +13,13 @@ fn finally_blocks_run_while_unwinding() {
     let ctx = ApiContext::default();
     let mut memory = Recorded::default();
     setup(&mut memory, 0x110, CScope { begin: 0x100, end: 0x200, handler: 0x500, jump: 0 }, EH_UNWINDING);
-    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0, DC), 1);
+    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD.into(), 0x7000, 0, DC.into()), 1);
     assert_eq!(memory.calls, vec![(BASE + 0x500, vec![1, 0x7000])]);
     assert_eq!(memory.read_u32(DC + 0x48), Some(1), "the scope is done");
     // Outside the range: nothing runs.
     let mut memory = Recorded::default();
     setup(&mut memory, 0x210, CScope { begin: 0x100, end: 0x200, handler: 0x500, jump: 0 }, EH_UNWINDING);
-    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0, DC), 1);
+    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD.into(), 0x7000, 0, DC.into()), 1);
     assert!(memory.calls.is_empty());
 }
 
@@ -29,18 +29,18 @@ fn filters_decide_while_dispatching() {
     // The filter says EXCEPTION_CONTINUE_SEARCH (0): look further out.
     let mut memory = Recorded::default();
     setup(&mut memory, 0x110, CScope { begin: 0x100, end: 0x200, handler: 0x600, jump: 0x180 }, 0);
-    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC), 1);
+    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD.into(), 0x7000, 0x5000, DC.into()), 1);
     assert_eq!(memory.calls.len(), 1);
     assert_eq!(memory.calls[0].0, BASE + 0x600);
     assert_eq!(memory.calls[0].1[1], 0x7000, "the frame goes second");
     // EXCEPTION_CONTINUE_EXECUTION (-1): resume where it happened.
     let mut memory = Recorded { verdict: u32::MAX as u64, ..Recorded::default() };
     setup(&mut memory, 0x110, CScope { begin: 0x100, end: 0x200, handler: 0x600, jump: 0x180 }, 0);
-    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC), 0);
+    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD.into(), 0x7000, 0x5000, DC.into()), 0);
     // A __finally is not asked while dispatching.
     let mut memory = Recorded::default();
     setup(&mut memory, 0x110, CScope { begin: 0x100, end: 0x200, handler: 0x500, jump: 0 }, 0);
-    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0, DC), 1);
+    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD.into(), 0x7000, 0, DC.into()), 1);
     assert!(memory.calls.is_empty());
 }
 
@@ -58,7 +58,7 @@ fn handlers_and_filters_above_4_gib_are_called_at_their_whole_address() {
         setup(&mut memory, 0x110, scope, flags);
         memory.write_u64(DC, high_base + 0x110).unwrap();
         memory.write_u64(DC + 8, high_base).unwrap();
-        c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC);
+        c_specific_handler(&ctx, &mut memory, RECORD.into(), 0x7000, 0x5000, DC.into());
         assert_eq!(memory.calls.len(), 1);
         assert_eq!(memory.calls[0].0, high_base + scope.handler as u64);
     }
@@ -71,7 +71,7 @@ fn handlers_and_filters_above_4_gib_are_called_at_their_whole_address() {
     assert_eq!(set.wide, Some(0), "no filter before");
     assert_eq!(arg_count("SetUnhandledExceptionFilter"), Some(1));
     memory.write_u32(RECORD, 0xE043_4352).unwrap();
-    dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+    dispatch_and_finish(&ctx, &mut memory, RECORD.into(), 0x4000, 4);
     let called: Vec<u64> = memory.calls.iter().map(|(f, _)| *f).collect();
     assert_eq!(called, vec![HIGH, HIGH + 0x40]);
     // The previous filter comes back whole.

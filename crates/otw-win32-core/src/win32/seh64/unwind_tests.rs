@@ -120,7 +120,7 @@ fn a_fault_in_a_machine_code_leaf_reaches_the_callers_handler() {
         regs.rip = AT + 3;
         regs.gpr[4] = SP;
         crate::kernel::context64::write(&mut memory, CONTEXT, &regs);
-        dispatch_and_finish(&ctx, &mut memory, RECORD, CONTEXT, 4);
+        dispatch_and_finish(&ctx, &mut memory, RECORD.into(), CONTEXT.into(), 4);
         memory.calls
     };
     let calls = dispatched(true);
@@ -190,7 +190,7 @@ fn a_cold_piece_of_a_function_is_looked_up_and_unwound_as_the_function() {
     regs.rip = BASE + 0x1A02;
     regs.gpr[4] = S;
     crate::kernel::context64::write(&mut memory, CONTEXT, &regs);
-    dispatch_and_finish(&ctx, &mut memory, RECORD, CONTEXT, 4);
+    dispatch_and_finish(&ctx, &mut memory, RECORD.into(), CONTEXT.into(), 4);
     let (handler, args) = memory.calls[0].clone();
     assert_eq!(handler, BASE + 0x1800);
     assert_eq!(args[1], S, "the frame");

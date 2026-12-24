@@ -198,6 +198,10 @@ GUARDED = {
     "WSASend", "WSARecv", "WSASendTo", "WSARecvFrom", "WSASendMsg", "WSARecvMsg",
     "WSAIoctl", "WSAGetOverlappedResult", "AcceptEx", "GetAcceptExSockaddrs", "ConnectEx",
     "DisconnectEx", "TransmitFile", "TransmitPackets", "ioctlsocket",
+    # ntdll / KERNEL32: the exception dispatch's record, context and dispatcher
+    # context, RtlUnwindEx's record, the C language handler's (#2006). (Not
+    # RaiseException: its name is a 32-bit program's too, kernel32.rs.)
+    "OTW_DispatchException64", "RtlUnwindEx", "RtlUnwind", "__C_specific_handler",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
@@ -241,6 +245,10 @@ TEMPLATES = [
     # A RECT or a POINT in and out (#2019).
     (r"\b(?:read_rect|write_rect|read_point|write_point|write_points|read_points)\(\s*memory\s*,\s*{cut}\s*[,)+]"),
     (r"\badjust_window_rect_(?:with\(\s*&\w+\s*,|for_dpi\()\s*memory\s*,\s*{cut}\s*[,)+]"),
+    # The dispatch, the unwind and the C language handler, any argument
+    # cut (#2006).
+    (r"\b(?:dispatch_and_finish|c_specific_handler|unwind|restore|forget_left)\(\s*ctx\s*,[^;]*?"
+               r"(?:{cut}|reg_sp\([^)]*\)\s+as\s+u32)\s*[,)]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')
@@ -596,6 +604,17 @@ def self_test():
     found = check_text("x.rs", literals)
     assert [f.split(":")[1] for f in found] == ["4", "8", "11", "13", "18"], found
     assert "hands a cut argument on" in found[3] and "hands" in found[4], found
+    # The dispatch's record and context cut, and handed whole (#2006).
+    dispatch = '''
+        "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0) as u32, arg(1) as u32, count)),
+        "__C_specific_handler" => ok(c_specific_handler(ctx, memory, arg(0), arg(1), arg(2) as u32, arg(3))),
+        "RtlUnwindEx" => {
+            unwind(ctx, memory, arg(0), arg(1), arg(2), arg(3));
+            forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs) as u32);
+        }
+'''
+    found = check_text("x.rs", dispatch)
+    assert len(found) == 3 and "x.rs:2" in found[0] and "x.rs:3" in found[1] and "x.rs:6" in found[2], found
     print("high-pointer-guard self-test: ok")
 
 

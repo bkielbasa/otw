@@ -45,6 +45,8 @@ mod c_handler_tests;
 #[cfg(test)]
 mod collided_tests;
 #[cfg(test)]
+mod dispatch_high_tests;
+#[cfg(test)]
 mod exit_unwind_tests;
 #[cfg(test)]
 mod guest_run_tests;
@@ -156,13 +158,13 @@ struct Collided {
     /// it, as CoreCLR does when it fixes the nonvolatile registers before
     /// it calls a catch), whether unwound to a call, and the callback
     /// levels the unwind's walk had left there.
-    context: u32,
+    context: u64,
     unwound: bool,
     levels: Vec<u32>,
     /// The unwind's dispatcher context: its ScopeIndex is read when the
     /// walk collides (the language handler moves it on before each
     /// termination handler it calls).
-    dc: u32,
+    dc: u64,
 }
 
 fn trace() -> bool {
@@ -244,6 +246,7 @@ fn dc_alloc_size(arm64: bool) -> u32 {
     if arm64 { DISPATCHER_CONTEXT_ARM64_ALLOC } else { DISPATCHER_CONTEXT_SIZE }
 }
 
+#[cfg(test)]
 fn ctx_read(memory: &mut dyn GuestMemory, va: u32) -> FullRegisters {
     ctx_read_at(memory, u64::from(va))
 }
@@ -257,6 +260,7 @@ fn ctx_read_at(memory: &mut dyn GuestMemory, va: u64) -> FullRegisters {
     if arm64 { context_arm64::decode(&bytes) } else { context64::decode(&bytes) }
 }
 
+#[cfg(test)]
 fn ctx_write(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters, unwound_to_call: bool) {
     ctx_write_at(memory, u64::from(va), regs, unwound_to_call);
 }
@@ -321,12 +325,16 @@ fn is_arm64_base(memory: &mut dyn GuestMemory, base: u64) -> bool {
     memory.is_arm64()
 }
 
-fn alloc(ctx: &ApiContext, size: u32) -> u32 {
-    ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0)
+/// A block of the process's heap (below 4 GiB), as a whole address.
+fn alloc(ctx: &ApiContext, size: u32) -> u64 {
+    u64::from(ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0))
 }
 
-fn release(ctx: &ApiContext, va: u32) {
-    ctx.shared.borrow_mut().heap.free(va);
+/// A block [`alloc`] gave back (none for one on a stack above 4 GiB).
+fn release(ctx: &ApiContext, va: u64) {
+    if let Ok(va) = u32::try_from(va) {
+        ctx.shared.borrow_mut().heap.free(va);
+    }
 }
 
 // ── Function tables ──────────────────────────────────────────────────────
@@ -594,7 +602,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     match name {
-        "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0) as u32, arg(1) as u32, count)),
+        // (The record and the context whole: on a stack above 4 GiB, #2006.)
+        "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0), arg(1), count)),
         HANDLER_RETURN => Some(handler_returned(ctx, memory, count)),
         // The whole address: a filter above 4 GiB is called there (#271).
         "SetUnhandledExceptionFilter" => ok(std::mem::replace(&mut ctx.shared.borrow_mut().unhandled_filter, arg(0))),
@@ -697,18 +706,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(handler)
         }
         "RtlUnwindEx" | "RtlUnwind" => {
-            unwind(ctx, memory, arg(0), arg(1), arg(2) as u32, arg(3));
+            // (The record whole, #2006.)
+            unwind(ctx, memory, arg(0), arg(1), arg(2), arg(3));
             ok(0)
         }
-        "__C_specific_handler" => ok(c_specific_handler(ctx, memory, arg(0) as u32, arg(1), arg(2) as u32, arg(3) as u32)),
+        "__C_specific_handler" => ok(c_specific_handler(ctx, memory, arg(0), arg(1), arg(2), arg(3))),
         "RtlRestoreContext" => {
             let arm64 = memory.is_arm64();
             let regs = ctx_read_at(memory, arg(0));
             let unwound = arm64 && (rd32(memory, arg(0)) & unwind_arm64::CONTEXT_UNWOUND_TO_CALL != 0);
             if arg(1) != 0 {
-                restore(ctx, memory, regs, unwound, arg(1) as u32);
+                restore(ctx, memory, regs, unwound, arg(1));
             } else {
-                forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs) as u32);
+                forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs));
                 memory.request_resume_full(regs);
             }
             ok(0)

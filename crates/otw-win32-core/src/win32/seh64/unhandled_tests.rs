@@ -15,7 +15,7 @@ fn an_exception_no_frame_takes_goes_to_the_top_level_filter() {
     ctx.shared.borrow_mut().unhandled_filter = 0x8800;
     let mut memory = Recorded::default();
     memory.write_u32(RECORD, 0xE043_4352).unwrap();
-    let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+    let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD.into(), 0x4000, 4);
     assert_eq!(outcome.exit_code, Some(0xE043_4352), "EXCEPTION_CONTINUE_SEARCH: the process ends");
     let (filter, args) = memory.calls.last().cloned().unwrap();
     assert_eq!(filter, 0x8800);
@@ -97,7 +97,7 @@ fn the_c_runtimes_64_bit_frame_reaches_the_top_level_filter() {
     // down, ExceptionContinueExecution (0) to the dispatcher.
     let mut memory = CrtFrame::new(&ctx, 8, BASE + 0x600, u32::MAX);
     setup(&mut memory, 0x110, scope, 0);
-    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC), 0);
+    assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD.into(), 0x7000, 0x5000, DC.into()), 0);
     assert_eq!(memory.answers, [eh::EXCEPTION_CONTINUE_EXECUTION]);
     assert_eq!(memory.calls.len(), 1);
     assert_eq!(memory.calls[0].0, HIGH);
@@ -107,13 +107,13 @@ fn the_c_runtimes_64_bit_frame_reaches_the_top_level_filter() {
     // __except block runs and the process would end).
     let mut memory = CrtFrame::new(&ctx, 8, BASE + 0x600, 0);
     setup(&mut memory, 0x110, scope, 0);
-    c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC);
+    c_specific_handler(&ctx, &mut memory, RECORD.into(), 0x7000, 0x5000, DC.into());
     assert_eq!((memory.answers.as_slice(), memory.calls.len()), ([1].as_slice(), 1));
     // None set: the same, nothing called.
     ctx.shared.borrow_mut().unhandled_filter = 0;
     let mut memory = CrtFrame::new(&ctx, 8, BASE + 0x600, u32::MAX);
     setup(&mut memory, 0x110, scope, 0);
-    c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC);
+    c_specific_handler(&ctx, &mut memory, RECORD.into(), 0x7000, 0x5000, DC.into());
     assert_eq!((memory.answers.as_slice(), memory.calls.len()), ([1].as_slice(), 0));
 }
 
@@ -246,13 +246,13 @@ fn the_continue_handlers_follow_a_vectored_handler_or_the_filter_that_continues(
     // are skipped; the continue handlers run until one continues.
     let mut memory = Recorded { continuing: vec![0x5000, 0x6100], ..Default::default() };
     memory.write_u32(RECORD, 0xC000_0005).unwrap();
-    let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+    let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD.into(), 0x4000, 4);
     assert_eq!(outcome.exit_code, None);
     assert_eq!(calls(&memory), [0x5000, 0x6000, 0x6100]);
     // No frame takes it, the filter continues: the continue handlers too.
     let mut memory = Recorded { continuing: vec![0x8800], ..Default::default() };
     memory.write_u32(RECORD, 0xC000_0005).unwrap();
-    let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+    let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD.into(), 0x4000, 4);
     assert_eq!(outcome.exit_code, None);
     assert_eq!(calls(&memory), [0x5000, 0x5100, 0x8800, 0x6000, 0x6100, 0x6200]);
     // Each saw the same EXCEPTION_POINTERS.
@@ -261,7 +261,7 @@ fn the_continue_handlers_follow_a_vectored_handler_or_the_filter_that_continues(
     // The filter has the process end: no continue handler.
     let mut memory = Recorded::default();
     memory.write_u32(RECORD, 0xC000_0005).unwrap();
-    let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+    let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD.into(), 0x4000, 4);
     assert_eq!(outcome.exit_code, Some(0xC000_0005));
     assert_eq!(calls(&memory), [0x5000, 0x5100, 0x8800]);
 }

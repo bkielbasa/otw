@@ -12,17 +12,17 @@ use super::*;
 /// the function's scope table (the handler data) lists the guarded ranges,
 /// each with its filter or termination handler and the `__except` block
 /// to go on at. Returns an `EXCEPTION_DISPOSITION`.
-pub(super) fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, frame: u64, context: u32, dc: u32) -> u64 {
+pub(super) fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64, frame: u64, context: u64, dc: u64) -> u64 {
     const CONTINUE_EXECUTION: u64 = 0;
     const CONTINUE_SEARCH: u64 = 1;
-    let base = rd64(memory, dc as u64 + 8);
-    let control_pc = rd64(memory, dc as u64);
-    let target_ip = rd64(memory, dc as u64 + 0x20);
-    let table = rd64(memory, dc as u64 + 0x38);
-    let first = rd32(memory, dc as u64 + 0x48);
-    let flags = rd32(memory, record as u64 + 4);
+    let base = rd64(memory, dc + 8);
+    let control_pc = rd64(memory, dc);
+    let target_ip = rd64(memory, dc + 0x20);
+    let table = rd64(memory, dc + 0x38);
+    let first = rd32(memory, dc + 0x48);
+    let flags = rd32(memory, record + 4);
     let funclet_frame = if memory.is_arm64() {
-        let nonvol = rd64(memory, dc as u64 + 0x50);
+        let nonvol = rd64(memory, dc + 0x50);
         if nonvol != 0 {
             rd64(memory, nonvol + 10 * 8)
         } else {
@@ -46,7 +46,7 @@ pub(super) fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory,
             if scope.jump != 0 {
                 continue; // an __except block
             }
-            let _ = memory.write_u32(dc + 0x48, index as u32 + 1);
+            let _ = memory.write_u32_at(dc + 0x48, index as u32 + 1);
             memory.call_guest_at(base + scope.handler as u64, &[1, funclet_frame]);
             // An exception it raised was taken further out (a collided
             // unwind): this unwind is over.
@@ -64,9 +64,9 @@ pub(super) fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory,
             // EXCEPTION_EXECUTE_HANDLER (1) without a filter; else ask it,
             // given { record, context }.
             let pointers = alloc(ctx, 16);
-            let _ = memory.write_u64(pointers, record as u64);
-            let _ = memory.write_u64(pointers + 8, context as u64);
-            let verdict = memory.call_guest_at(base + scope.handler as u64, &[pointers as u64, funclet_frame]).unwrap_or(0) as i32;
+            let _ = memory.write_u64_at(pointers, record);
+            let _ = memory.write_u64_at(pointers + 8, context);
+            let verdict = memory.call_guest_at(base + scope.handler as u64, &[pointers, funclet_frame]).unwrap_or(0) as i32;
             release(ctx, pointers);
             match verdict {
                 -1 => return CONTINUE_EXECUTION,
@@ -77,7 +77,7 @@ pub(super) fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory,
         if trace() {
             eprintln!("[eh64] __C_specific_handler: __except at {:#x}", base + scope.jump as u64);
         }
-        let code = rd32(memory, record as u64);
+        let code = rd32(memory, record);
         unwind(ctx, memory, frame, base + scope.jump as u64, record, code as u64);
         return CONTINUE_SEARCH;
     }
