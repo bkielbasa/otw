@@ -258,24 +258,35 @@ pub fn new_handle(ctx: &ApiContext) -> u32 {
 
 /// Text in UTF-16 or ANSI, terminated, at `va`.
 pub fn write_text(memory: &mut dyn GuestMemory, va: u32, text: &str, wide: bool) {
-    if wide {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        crate::win32::unicode::write_wide(memory, va, &units, true);
-    } else {
-        let mut bytes = crate::win32::unicode::string_to_cp(text);
-        bytes.push(0);
-        let _ = memory.write_bytes(va, &bytes);
-    }
+    write_text_at(memory, u64::from(va), text, wide);
 }
 
 pub fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+    read_text_at(memory, u64::from(va), wide)
+}
+
+/// [`write_text`] at a whole address: a 64-bit program's may be above
+/// 4 GiB (#1963).
+pub fn write_text_at(memory: &mut dyn GuestMemory, va: u64, text: &str, wide: bool) {
+    if wide {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        crate::win32::unicode::write_wide_at(memory, va, &units, true);
+    } else {
+        let mut bytes = crate::win32::unicode::string_to_cp(text);
+        bytes.push(0);
+        let _ = memory.write_bytes_at(va, &bytes);
+    }
+}
+
+/// [`read_text`] at a whole address (#1963).
+pub fn read_text_at(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
     if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
     } else {
-        String::from_utf8_lossy(&crate::win32::read_cstr(memory, va)).into_owned()
+        String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, va)).into_owned()
     }
 }
 

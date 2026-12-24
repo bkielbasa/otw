@@ -8,7 +8,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -26,8 +26,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     Some(match name {
+        // The outs are whole here: a 64-bit program's may be above 4 GiB
+        // (#1963).
         "GetNumaHighestNodeNumber" => {
-            let _ = memory.write_u32(p(0), 0);
+            let _ = memory.write_u32_at(a[0], 0);
             1
         }
         "GetNumaNodeProcessorMask" => {
@@ -35,13 +37,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) as u8 != 0 {
                 return Some(0);
             }
-            let _ = memory.write_u64(p(1), crate::win32::processor_mask(crate::win32::processor_count(ctx, memory.ptr_size() == 8)));
+            let _ = memory.write_u64_at(a[1], crate::win32::processor_mask(crate::win32::processor_count(ctx, memory.ptr_size() == 8)));
             1
         }
         // (processor, &node): node 0, for each processor there is.
         "GetNumaProcessorNode" => {
             let known = u32::from(p(0) as u8) < crate::win32::processor_count(ctx, memory.ptr_size() == 8);
-            let _ = memory.write_bytes(p(1), &[if known { 0 } else { 0xFF }]);
+            let _ = memory.write_bytes_at(a[1], &[if known { 0 } else { 0xFF }]);
             u64::from(known)
         }
         "GetLargePageMinimum" => 0,
@@ -74,14 +76,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NeedCurrentDirectoryForExePathW" | "NeedCurrentDirectoryForExePathA" => 1,
         // (process, &result, ...): not in a job.
         "IsProcessInJob" => {
-            let _ = memory.write_u32(p(2), 0);
+            let _ = memory.write_u32_at(a[2], 0);
             1
         }
         "GetSystemTimeAdjustment" => {
             // 15.625 ms ticks, no adjustment.
-            let _ = memory.write_u32(p(0), 156_250);
-            let _ = memory.write_u32(p(1), 156_250);
-            let _ = memory.write_u32(p(2), 1);
+            let _ = memory.write_u32_at(a[0], 156_250);
+            let _ = memory.write_u32_at(a[1], 156_250);
+            let _ = memory.write_u32_at(a[2], 1);
             1
         }
         "GetThreadTimes" => {
@@ -90,9 +92,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // process's thread (OpenThread): when that process started.
             if let Some(pid) = crate::win32::sync::remote_thread_process(ctx, a[0] as u32) {
                 let created = crate::win32::procs::find(pid).map_or(0, |info| crate::win32::clock::filetime_of_us(info.created));
-                for (va, value) in [(p(1), created), (p(2), 0), (p(3), 0), (p(4), 0)] {
+                for (va, value) in [(a[1], created), (a[2], 0), (a[3], 0), (a[4], 0)] {
                     if va != 0 {
-                        let _ = memory.write_u64(va, value);
+                        let _ = memory.write_u64_at(va, value);
                     }
                 }
                 return Some(1);

@@ -20,7 +20,7 @@ use crate::platform::prelude::*;
 use std::{collections::BTreeMap, sync::Mutex};
 
 use super::{fail, own_process};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -89,30 +89,30 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (&namespace, &present): NTSTATUS. Present when the loader would
         // load it: an api-ms-win-/ext-ms-win- set it has a host for.
         "ApiSetQueryApiSetPresence" => {
-            if p(0) == 0 || p(1) == 0 {
+            if a[0] == 0 || a[1] == 0 {
                 return Some(STATUS_INVALID_PARAMETER);
             }
-            let set = unicode_string(memory, p(0));
-            let _ = memory.write_bytes(p(1), &[api_set_present(&set) as u8]);
+            let set = unicode_string(memory, a[0]);
+            let _ = memory.write_bytes_at(a[1], &[api_set_present(&set) as u8]);
             STATUS_SUCCESS
         }
         // (&namespace, &in schema, &present): the name without ".dll".
         "ApiSetQueryApiSetPresenceEx" => {
-            if p(0) == 0 || p(1) == 0 || p(2) == 0 {
+            if a[0] == 0 || a[1] == 0 || a[2] == 0 {
                 return Some(STATUS_INVALID_PARAMETER);
             }
-            let set = unicode_string(memory, p(0));
+            let set = unicode_string(memory, a[0]);
             if set.contains('.') {
                 return Some(STATUS_INVALID_PARAMETER);
             }
             let present = api_set_present(&set) as u8;
-            let _ = memory.write_bytes(p(1), &[present]);
-            let _ = memory.write_bytes(p(2), &[present]);
+            let _ = memory.write_bytes_at(a[1], &[present]);
+            let _ = memory.write_bytes_at(a[2], &[present]);
             STATUS_SUCCESS
         }
         // (name): BOOL.
         "IsApiSetImplemented" => {
-            let set = super::read_text(memory, p(0), false);
+            let set = super::read_text_at(memory, a[0], false);
             u64::from(!set.contains('.') && api_set_present(&set))
         }
 
@@ -166,7 +166,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // time counts sleep, as the unbiased one does not; OTW's machine
         // does not sleep).
         "QueryInterruptTime" | "QueryInterruptTimePrecise" => {
-            let _ = memory.write_u64(p(0), crate::win32::clock::uptime_us() * 10);
+            let _ = memory.write_u64_at(a[0], crate::win32::clock::uptime_us() * 10);
             0
         }
 
@@ -192,8 +192,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // whole) and StackBase.
         "GetCurrentThreadStackLimits" => {
             let (low, high) = stack_limits(memory);
-            let _ = memory.write_ptr(p(0), low);
-            let _ = memory.write_ptr(p(1), high);
+            // The outs whole: on a stack above 4 GiB (#1963).
+            let _ = memory.write_ptr_at(a[0], low);
+            let _ = memory.write_ptr_at(a[1], high);
             0
         }
 
@@ -341,11 +342,11 @@ fn image_dll_characteristics(memory: &mut dyn GuestMemory, base: u32) -> u16 {
     memory.read_bytes(base.wrapping_add(header).wrapping_add(24 + 70), 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
 }
 
-/// The text of a UNICODE_STRING at `va`.
-fn unicode_string(memory: &mut dyn GuestMemory, va: u32) -> String {
-    let length = memory.read_bytes(va, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]])) as usize;
-    let buffer = if memory.ptr_size() == 8 { memory.read_u64(va + 8).unwrap_or(0) as u32 } else { memory.read_u32(va + 4).unwrap_or(0) };
-    let bytes = memory.read_bytes(buffer, length & !1).unwrap_or_default();
+/// The text of a UNICODE_STRING at `va`, it and its buffer whole (#1963).
+fn unicode_string(memory: &mut dyn GuestMemory, va: u64) -> String {
+    let length = memory.read_u16_at(va).unwrap_or(0) as usize;
+    let buffer = if memory.ptr_size() == 8 { memory.read_u64_at(va + 8).unwrap_or(0) } else { u64::from(memory.read_u32_at(va + 4).unwrap_or(0)) };
+    let bytes = memory.read_bytes_at(buffer, length & !1).unwrap_or_default();
     let units: Vec<u16> = bytes.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     String::from_utf16_lossy(&units)
 }

@@ -42,7 +42,7 @@ use crate::platform::prelude::*;
 use super::{pid, refuse, set_error, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_BAD_LENGTH, ERROR_FILE_NOT_FOUND, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, ERROR_NOT_ENOUGH_QUOTA};
 use crate::win32::{
     kobj::{self, Kernel, Object},
-    ApiContext, ApiOutcome, GuestMemory,
+    ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
 };
 
 pub const LIMIT_ACTIVE_PROCESS: u32 = 0x8;
@@ -398,7 +398,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             });
             match inside {
                 Ok(inside) => {
-                    let _ = memory.write_u32(p(2), u32::from(inside));
+                    // The out whole (#1963).
+                    let _ = memory.write_u32_at(args.get(2).copied().unwrap_or(0), u32::from(inside));
                     ok(1)
                 }
                 Err(code) => fail(code),

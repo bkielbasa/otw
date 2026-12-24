@@ -103,6 +103,14 @@ GUARDED = {
     "RtlCaptureContext", "RtlLookupFunctionEntry", "RtlVirtualUnwind", "RtlRestoreContext",
     "RtlRaiseException", "InitializeContext", "CopyContext", "LocateXStateFeature",
     "RtlAddGrowableFunctionTable",
+    # KERNEL32 / PSAPI / ntdll: the process, processor and clock queries (#1963).
+    "GetCurrentThreadStackLimits", "QueryInterruptTime", "QueryInterruptTimePrecise",
+    "ApiSetQueryApiSetPresence", "ApiSetQueryApiSetPresenceEx", "IsApiSetImplemented",
+    "GetNumaHighestNodeNumber", "GetNumaNodeProcessorMask", "GetNumaProcessorNode",
+    "IsProcessInJob", "GetSystemTimeAdjustment", "GetThreadTimes",
+    "K32GetProcessMemoryInfo", "GetProcessMemoryInfo", "K32QueryWorkingSet", "QueryWorkingSet",
+    "GetProcessShutdownParameters", "GetVolumePathNameW", "GetVolumePathNameA",
+    "GetLogicalProcessorInformation", "QueryMemoryResourceNotification",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).

@@ -8,7 +8,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{fail, own_process, win32};
-use crate::win32::{vmem, ApiContext, GuestMemory};
+use crate::win32::{vmem, ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -48,7 +48,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let counters = counters(ctx, memory);
             let bytes = counters.bytes(size, p(2) >= extended);
-            let _ = memory.write_bytes(p(1), &bytes);
+            // The buffers here are whole: a 64-bit program's may be above
+            // 4 GiB (#1963).
+            let _ = memory.write_bytes_at(a[1], &bytes);
             1
         }
         // (process, buffer, size): PSAPI_WORKING_SET_INFORMATION, the
@@ -64,7 +66,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(fail(ctx, ERROR_BAD_LENGTH));
             }
             let pages = vmem::working_set(ctx, memory, true);
-            let _ = memory.write_ptr(p(1), pages.len() as u64);
+            let _ = memory.write_ptr_at(a[1], pages.len() as u64);
             if (p(2) as u64) < size as u64 * (pages.len() as u64 + 1) {
                 return Some(fail(ctx, ERROR_BAD_LENGTH));
             }
@@ -72,7 +74,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             for page in &pages {
                 bytes.extend_from_slice(&working_set_entry(page).to_le_bytes()[..size as usize]);
             }
-            let _ = memory.write_bytes(p(1) + size, &bytes);
+            let _ = memory.write_bytes_at(a[1] + u64::from(size), &bytes);
             1
         }
         // A process OTW starts has no console.
@@ -87,14 +89,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "GetProcessShutdownParameters" => {
             let (level, flags) = ctx.shared.borrow().nt6.shutdown.unwrap_or((0x280, 0));
-            let _ = memory.write_u32(p(0), level);
-            let _ = memory.write_u32(p(1), flags);
+            let _ = memory.write_u32_at(a[0], level);
+            let _ = memory.write_u32_at(a[1], flags);
             1
         }
         // (path, buffer, length in characters)
         "GetVolumePathNameW" | "GetVolumePathNameA" => {
             let wide = name.ends_with('W');
-            let path = super::read_text(memory, p(0), wide);
+            let path = super::read_text_at(memory, a[0], wide);
             if path.is_empty() {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
@@ -103,19 +105,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if super::text_units(&root, wide) + 1 > p(2) {
                 return Some(fail(ctx, ERROR_FILENAME_EXCED_RANGE));
             }
-            super::write_text(memory, p(1), &root, wide);
+            super::write_text_at(memory, a[1], &root, wide);
             1
         }
         // (buffer, &length): one entry per relationship.
         "GetLogicalProcessorInformation" => {
             let entries = processor_information(memory.ptr_size(), crate::win32::processor_count(ctx, memory.ptr_size() == 8));
             let needed = entries.len() as u32;
-            let room = memory.read_u32(p(1)).unwrap_or(0);
-            let _ = memory.write_u32(p(1), needed);
-            if p(0) == 0 || room < needed {
+            let room = memory.read_u32_at(a[1]).unwrap_or(0);
+            let _ = memory.write_u32_at(a[1], needed);
+            if a[0] == 0 || room < needed {
                 return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
             }
-            let _ = memory.write_bytes(p(0), &entries);
+            let _ = memory.write_bytes_at(a[0], &entries);
             1
         }
         // (type): LowMemoryResourceNotification 0, High 1. An event:
@@ -128,14 +130,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             win32(ctx, memory, "KERNEL32.dll", "CreateEventW", &[0, 1, p(0), 0]) as u64
         }
         "QueryMemoryResourceNotification" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let state = win32(ctx, memory, "KERNEL32.dll", "WaitForSingleObject", &[p(0), 0]);
             if state == u32::MAX {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             }
-            let _ = memory.write_u32(p(1), u32::from(state == 0));
+            let _ = memory.write_u32_at(a[1], u32::from(state == 0));
             1
         }
         _ => return None,
@@ -324,6 +326,9 @@ pub fn processor_entries(size: u32, caches: &[(u8, u8, u16, u32, u32)], processo
     out.extend(entry(all, 3, [0; 16]));
     out
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

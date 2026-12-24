@@ -580,7 +580,8 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 private: info.private,
                 peak_private: info.peak_private,
             };
-            let _ = memory.write_bytes(p(1), &counters.bytes(size, p(2) >= extended));
+            // The buffer whole (#1963).
+            let _ = memory.write_bytes_at(a[1], &counters.bytes(size, p(2) >= extended));
             1
         }
         // (process, &creation, &exit, &kernel, &user)
