@@ -353,7 +353,8 @@ fn get_key_state_answers_as_windows_does_for_each_side() {
 /// owns, active, with the focus on its edit box 0x22.
 fn main_window_under_a_modal_dialog(ctx: &ApiContext) {
     let mut shared = ctx.shared.borrow_mut();
-    let window = |hwnd: u32, class: &str| GuestWindow { hwnd, class: class.into(), wndproc: PROGRAM_PROC, visible: true, width: 300, height: 200, ..Default::default() };
+    // (Each was active once: the owner before its dialog.)
+    let window = |hwnd: u32, class: &str| GuestWindow { hwnd, class: class.into(), wndproc: PROGRAM_PROC, visible: true, width: 300, height: 200, props: vec![(ACTIVATED_PROP.into(), 1)], ..Default::default() };
     shared.gui.windows.push(GuestWindow { disabled: true, ..window(0x10, "Qt653QWindowIcon") });
     shared.gui.windows.push(GuestWindow { owner: 0x10, ..window(0x20, "#32770") });
     shared.gui.windows.push(GuestWindow { parent: 0x20, style: WS_CHILD, ..window(0x22, "Edit") });
@@ -419,7 +420,9 @@ fn an_active_owned_window_that_goes_passes_the_activation_to_its_owner_if_it_can
         // Still disabled: not the owner, but the next window that can be.
         let ctx = ApiContext::default();
         main_window_under_a_modal_dialog(&ctx);
-        ctx.shared.borrow_mut().gui.windows.insert(0, GuestWindow { hwnd: 0x30, wndproc: PROGRAM_PROC, visible: true, ..Default::default() });
+        // (One that was active once: #1832, a window never active is not
+        // given the activation.)
+        ctx.shared.borrow_mut().gui.windows.insert(0, GuestWindow { hwnd: 0x30, wndproc: PROGRAM_PROC, visible: true, props: vec![(ACTIVATED_PROP.into(), 1)], ..Default::default() });
         if destroy {
             destroy_window(&ctx, &mut program, 0x20);
         } else {

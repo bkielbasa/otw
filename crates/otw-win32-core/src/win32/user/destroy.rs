@@ -478,9 +478,12 @@ fn finish_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// owner's top-level window if that can be activated, else the topmost
 /// window that can (on show, enabled, not a menu), else none. (Owned by a
 /// window that is still disabled, it is not the owner: a modal dialog's
-/// owner is enabled again before the dialog goes.)
+/// owner is enabled again before the dialog goes.) Only a window that was
+/// active once: Windows passes over windows never activated (shown with
+/// SW_SHOWNOACTIVATE), even right below (measured, sendmsg.c `after`,
+/// notes/sendmsg-1812.md; #1832).
 pub fn other_window(gui: &GuiState, hwnd: u32, owner: u32) -> Option<u32> {
-    let can_activate = |w: &GuestWindow| can_take_activation(w, hwnd);
+    let can_activate = |w: &GuestWindow| can_take_activation(w, hwnd) && was_activated(w);
     if owner != 0 {
         let top = gui.top_level_for(owner).unwrap_or(owner);
         if gui.window(top).is_some_and(|w| can_activate(w)) {
@@ -488,6 +491,14 @@ pub fn other_window(gui: &GuiState, hwnd: u32, owner: u32) -> Option<u32> {
         }
     }
     gui.windows.iter().rev().find(|w| can_activate(w) && !w.minimized).map(|w| w.hwnd)
+}
+
+/// The property a top-level window gets as it is first activated.
+pub const ACTIVATED_PROP: &str = "otw_activated";
+
+/// Whether top-level window `w` was ever the active window.
+pub fn was_activated(w: &GuestWindow) -> bool {
+    w.props.iter().any(|(name, _)| name == ACTIVATED_PROP)
 }
 
 /// Whether window `w` can be activated in place of `hwnd`, which goes: a

@@ -1205,7 +1205,11 @@ impl GuiState {
         }
         self.active_hwnd = top;
         if let Some(index) = self.windows.iter().position(|window| window.hwnd == top) {
-            let window = self.windows.remove(index);
+            let mut window = self.windows.remove(index);
+            // (Activated: given the activation back later, #1832.)
+            if !crate::win32::user::was_activated(&window) {
+                window.props.push((crate::win32::user::ACTIVATED_PROP.into(), 1));
+            }
             self.windows.push(window);
         }
         self.enqueue(GuestMessage {

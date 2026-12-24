@@ -491,7 +491,7 @@ impl Shell {
             Command::Minimize => {
                 if let Some(explorer) = self.explorer.as_mut() {
                     explorer.minimized = true;
-                    self.leave_shell_window();
+                    self.minimize_shell_window();
                 }
             }
             Command::Maximize => {

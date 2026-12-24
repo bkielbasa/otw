@@ -148,35 +148,27 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             if !minimized {
                 set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, MIN_MAX_SWP | 0x0010);
             }
-            // A minimized window gives up the activation: the next top-level
-            // window of the program gets it, or none does.
+            // A minimized window gives up the activation: the next window
+            // in Z order that can take it, its owner first
+            // (`foreground::next_on_minimize`, #1832), or none does.
             let was_active = ctx.shared.borrow().gui.active_hwnd == hwnd;
             if cmd != 7 && was_active {
-                let next = {
-                    let shared = ctx.shared.borrow();
-                    shared
-                        .gui
-                        .windows
-                        .iter()
-                        .rev()
-                        .find(|w| {
-                            w.hwnd != hwnd
-                                && w.parent == 0
-                                && w.owner == 0
-                                && w.visible
-                                && !w.minimized
-                                && w.style & WS_CHILD == 0
-                                && w.style & WS_CAPTION == WS_CAPTION
-                        })
-                        .map(|w| w.hwnd)
-                };
                 // Nor is it the foreground window any more: a dialog of the
                 // shell's that comes and goes, or another program that ends,
                 // does not bring it back (#698).
                 let pid = ctx.shared.borrow().pid;
-                crate::win32::foreground::window_gone(pid, hwnd);
+                let had_foreground = crate::win32::foreground::window_gone(pid, hwnd);
+                let next = {
+                    let shared = ctx.shared.borrow();
+                    let owner = shared.gui.window(hwnd).map_or(0, |w| w.owner);
+                    crate::win32::foreground::next_on_minimize(&shared.gui, pid, hwnd, owner, had_foreground)
+                };
                 match next {
-                    Some(next) => activate(ctx, memory, next, 1),
+                    Some(crate::win32::foreground::Next::Own(next)) => activate(ctx, memory, next, 1),
+                    Some(crate::win32::foreground::Next::Other { pid, hwnd: window }) => {
+                        deactivate_program(ctx, memory);
+                        crate::win32::kobj::with(|k| crate::win32::xmsg::queue_activate(k, pid, window, crate::win32::foreground::HAND_ON_TOP));
+                    }
                     None => deactivate_program(ctx, memory),
                 }
             }
@@ -582,7 +574,17 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             return;
         }
     }
-    ctx.shared.borrow_mut().gui.active_hwnd = top;
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.active_hwnd = top;
+        // (Once activated, it may be given the activation back when the
+        // active window is hidden or destroyed: `other_window`, #1832.)
+        if let Some(window) = shared.gui.window_mut(top) {
+            if !was_activated(window) {
+                window.props.push((ACTIVATED_PROP.into(), 1));
+            }
+        }
+    }
     if previous == 0 {
         send(ctx, memory, top, WM_ACTIVATEAPP, 1, 0);
     }

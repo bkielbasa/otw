@@ -341,3 +341,50 @@ fn the_program_under_the_folder_window_or_settings_is_active_again_when_it_goes(
     f.shell.execute(Command::Close, Place::Explorer);
     assert!(f.shell.has_focus() && f.shell.focus == Focus::Desktop);
 }
+
+/// #1832: on Windows a minimized window hands the activation to the next
+/// window in Z order. The folder window in use is over the programs'
+/// windows and Settings: minimized, it gives the program's window it was
+/// opened over the keyboard back, else Settings (opened before it, under
+/// it), else the desktop. Minimized while Settings is in use, it leaves
+/// Settings in use.
+#[test]
+fn the_folder_window_minimized_hands_on_to_the_window_under_it() {
+    use crate::shell::activation::{Activation, Change};
+    let logo = |c| (Key::Char(c), Mods { logo: true, ..Mods::default() });
+    let mut f = fixture("minimize-z");
+    // Over the program in use.
+    let program = (0x40, 0x1_0010);
+    let mut a = Activation::default();
+    f.shell.focus_program();
+    assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, program, 1), Change::None);
+    let (key, mods) = logo('e');
+    assert!(f.shell.key(key, mods));
+    assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, program, 1), Change::Deactivate);
+    f.shell.execute(Command::Minimize, Place::Explorer);
+    assert!(!f.shell.has_focus());
+    assert_eq!(a.step(f.shell.has_focus(), f.shell.dialog_over_program(), true, (0, 0), 1), Change::GiveBack { pid: 0x40, hwnd: 0x1_0010 });
+    f.shell.explorer = None;
+    // From the desktop, Settings open: Settings.
+    f.shell.focus_desktop();
+    let (key, mods) = logo('i');
+    assert!(f.shell.key(key, mods));
+    let (key, mods) = logo('e');
+    assert!(f.shell.key(key, mods));
+    assert!(f.shell.foreground_explorer());
+    f.shell.execute(Command::Minimize, Place::Explorer);
+    assert_eq!(f.shell.focus, Focus::Settings, "the next window down");
+    assert!(f.shell.has_focus());
+    // Minimized from its button while Settings is in use: Settings stays.
+    f.shell.explorer.as_mut().unwrap().minimized = false;
+    f.shell.execute(Command::Minimize, Place::Explorer);
+    assert_eq!(f.shell.focus, Focus::Settings);
+    // Nothing else: the desktop.
+    f.shell.close_settings();
+    f.shell.explorer = None;
+    f.shell.focus_desktop();
+    let (key, mods) = logo('e');
+    assert!(f.shell.key(key, mods));
+    f.shell.execute(Command::Minimize, Place::Explorer);
+    assert_eq!(f.shell.focus, Focus::Desktop);
+}

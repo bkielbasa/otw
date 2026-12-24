@@ -298,6 +298,47 @@ pub fn next_after(gui: &crate::win32::GuiState, pid: u32, hwnd: u32, owner: u32,
     crate::win32::user::other_window(gui, hwnd, owner).map(Next::Own)
 }
 
+/// `Kind::Activate`'s wParam for a process asked to activate its top
+/// window in Z order that can be (the window above it was minimized,
+/// #1832); with none, the next process is asked (`hand_on`).
+pub const HAND_ON_TOP: u32 = 3;
+
+/// The window this process's top-level windows (`gui.windows`, bottom to
+/// top) have on top in Z order that can be activated in place of `hwnd`:
+/// on show, enabled, not minimized, not owned by `hwnd` (minimized with
+/// it), never-activated ones too.
+pub fn top_that_can_take(gui: &crate::win32::GuiState, hwnd: u32) -> Option<u32> {
+    gui.windows.iter().rev().find(|w| crate::win32::user::can_take_activation(w, hwnd) && !w.minimized && (hwnd == 0 || w.owner != hwnd)).map(|w| w.hwnd)
+}
+
+/// Which window becomes the active one when process `pid`'s active window
+/// `hwnd` (owned by `owner`) is minimized, `foreground`: it had the
+/// foreground. As Windows does it (measured, sendmsg.c's `after` round,
+/// notes/sendmsg-1812.md: owned-minimize, history-z-minimize,
+/// other-minimize): the next window in Z order that can be activated, an
+/// owned window's owner first, windows never activated too; not the order
+/// windows were active in. A program's windows are together in OTW's Z
+/// order (the session raises a program as a whole), so this process's
+/// come first; below them the program that had the foreground before
+/// (when this one had it) activates its top window (`HAND_ON_TOP`). None:
+/// nothing is left, the desktop has it.
+pub fn next_on_minimize(gui: &crate::win32::GuiState, pid: u32, hwnd: u32, owner: u32, foreground: bool) -> Option<Next> {
+    if owner != 0 {
+        let top = gui.top_level_for(owner).unwrap_or(owner);
+        if gui.window(top).is_some_and(|w| crate::win32::user::can_take_activation(w, hwnd) && !w.minimized) {
+            return Some(Next::Own(top));
+        }
+    }
+    if let Some(next) = top_that_can_take(gui, hwnd) {
+        return Some(Next::Own(next));
+    }
+    if !foreground {
+        return None;
+    }
+    let recent = kobj::with(|k| k.recent_but(pid, hwnd));
+    recent.into_iter().find(|&(p, _)| p != pid).map(|(pid, hwnd)| Next::Other { pid, hwnd })
+}
+
 /// Which program gets the keyboard, of the programs on the desktop
 /// (back to front: each one's process and whether it shows a top-level
 /// window): the foreground process if it shows a window; else the front

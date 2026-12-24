@@ -1228,6 +1228,26 @@ impl Shell {
         self.over_program = false;
     }
 
+    /// The folder window in use was minimized: as on Windows, the next
+    /// window in Z order that can be activated is (#1832, measured:
+    /// sendmsg.c `after`, notes/sendmsg-1812.md), not the one active
+    /// before. The folder window in use is over the programs' windows,
+    /// Settings (not in use) under them: the program's window it was
+    /// opened over, else Settings when it shows, else the desktop.
+    fn minimize_shell_window(&mut self) {
+        if self.focus != Focus::Explorer {
+            return;
+        }
+        if self.over_program {
+            self.focus = Focus::Program;
+            self.over_program = false;
+        } else if self.settings.is_some() {
+            self.focus_settings();
+        } else {
+            self.focus_desktop();
+        }
+    }
+
     /// The folder window is the one in use.
     fn focus_explorer(&mut self) {
         self.note_over_program();
