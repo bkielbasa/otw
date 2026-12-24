@@ -17,9 +17,31 @@ fn draw_button_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, w
     if let Some(list) = extras.list.filter(|l| l.list != 0) {
         let call = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(ctx, memory, "COMCTL32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value);
         let count = call(memory, "ImageList_GetImageCount", &[list.list]);
-        // PBS_NORMAL 1, PBS_DISABLED 4: an image a state, else the one.
-        let index = if count >= 4 && disabled { 3 } else { 0 };
-        call(memory, "ImageList_Draw", &[list.list, index, hdc, x as u32, y as u32, 0]);
+        let Some((index, alpha)) = list_image_for(count, disabled) else { return };
+        if alpha == 255 {
+            call(memory, "ImageList_Draw", &[list.list, index, hdc, x as u32, y as u32, 0]);
+            return;
+        }
+        // IMAGELISTDRAWPARAMS (comctl32 6's): cbSize, himl, i, hdcDst
+        // (the list and the DC pointer-sized), x, y, cx, cy, xBitmap,
+        // yBitmap, rgbBk, rgbFg, fStyle, dwRop, fState, Frame, crEffect.
+        let p = memory.ptr_size();
+        let dc_at = (2 * p + 4).next_multiple_of(p);
+        let rest = dc_at + p;
+        let size = (rest + 13 * 4).next_multiple_of(p);
+        let block = crate::win32::user::scratch(ctx, size);
+        let _ = memory.write_bytes(block, &vec![0; size as usize]);
+        let _ = memory.write_u32(block, size);
+        let _ = memory.write_u32(block + p, list.list);
+        let _ = memory.write_u32(block + 2 * p, index);
+        let _ = memory.write_u32(block + dc_at, hdc);
+        let _ = memory.write_u32(block + rest, x as u32);
+        let _ = memory.write_u32(block + rest + 4, y as u32);
+        // ILS_ALPHA, at the opacity in Frame.
+        let _ = memory.write_u32(block + rest + 40, 0x8);
+        let _ = memory.write_u32(block + rest + 44, alpha);
+        call(memory, "ImageList_DrawIndirect", &[block]);
+        crate::win32::user::free_scratch(ctx, block);
         return;
     }
     let (kind, handle) = extras.image;
@@ -46,6 +68,23 @@ fn draw_button_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, w
         };
         gfx::blit(target.surface, target.clip, Some(&source), &params);
     });
+}
+
+/// Which image of a BCM_SETIMAGELIST list of `count` images a button
+/// draws, and at what opacity (255 opaque), or none (#1907;
+/// `split1867.c` round 3, Server 2025 and 2022): enabled the first;
+/// disabled, with one image that one at 128 (half the face shows
+/// through: red on #F9F9F9 is #FC7C7C), with four or more the
+/// PBS_DISABLED one (the fourth) as it is, with two or three none (there
+/// is no fourth to draw).
+pub(super) fn list_image_for(count: u32, disabled: bool) -> Option<(u32, u32)> {
+    match (disabled, count) {
+        (_, 0) => None,
+        (false, _) => Some((0, 255)),
+        (true, 1) => Some((0, 128)),
+        (true, 2 | 3) => None,
+        (true, _) => Some((3, 255)),
+    }
 }
 
 /// Where BUTTON_IMAGELIST_ALIGN_CENTER puts an image `size` in `rect`

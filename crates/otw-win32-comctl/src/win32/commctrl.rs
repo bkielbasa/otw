@@ -309,41 +309,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 read(memory, field(7)),
                 read(memory, field(8)),
             ];
-            dispatch(ctx, memory, "ImageList_DrawEx", &draw).and_then(|outcome| ok(outcome.value))
+            // fState and Frame (comctl32 6's, after dwRop; not in an
+            // older, shorter structure): ILS_ALPHA draws the image at
+            // Frame's opacity (#1907).
+            const ILS_ALPHA: u32 = 0x8;
+            let size = read(memory, 0);
+            let alpha = if size >= field(12) && read(memory, field(10)) & ILS_ALPHA != 0 { read(memory, field(11)) & 0xFF } else { 255 };
+            ok(draw_listed(ctx, memory, "ImageList_DrawEx", &draw, alpha))
         }
-        "ImageList_Draw" | "ImageList_DrawEx" => {
-            // Draw(list, index, dc, x, y, style), DrawEx(list, index, dc, x, y, dx, dy, bk, fg, style)
-            let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| Some((l.images.get(args[1] as usize).cloned()?, l.flags)));
-            let Some((mut image, flags)) = image else { return ok(0) };
-            // ILC_MIRROR: the images are drawn as they are on a mirrored
-            // DC, not reflected (comctl32 5 on Windows Server 2022 and
-            // 2025; ILD_MIRROR there changes nothing: the MIRROR guest's
-            // "leftovers", run 50496433591, #845).
-            if flags & ILC_MIRROR != 0 && ctx.shared.borrow().gdi.dcs.get(&args[2]).is_some_and(|dc| dc.attrs.mirrored()) {
-                image = reflected(&image);
-            }
-            // ILD_MASK: a list with a mask (ILC_MASK) draws its mask as
-            // SRCAND does, black where the image shows and the DC kept
-            // where it does not; one without a mask draws its image (#1880:
-            // scripts/windows-oracle/winscp1878.c's mask1880 lines, Server
-            // 2025 and 2022). The Delphi VCL draws an image so into a
-            // monochrome bitmap to make the mask of the copy it puts on a
-            // button (WinSCP's Login button), which was drawn whole into
-            // it: the copy showed only the image's darkest pixels. (Windows'
-            // mask of alpha images added without one is all black, their
-            // alpha alone making them see-through, which the copy keeps;
-            // OTW keeps no alpha in a list, its see-through pixels are the
-            // mask here, and the copy is see-through where Windows' is.)
-            const ILD_MASK: u32 = 0x10;
-            const ILC_MASK: u32 = 0x1;
-            let style = if name == "ImageList_DrawEx" { args[9] } else { args[5] };
-            if style & ILD_MASK != 0 && flags & ILC_MASK != 0 {
-                image.pixels.iter_mut().for_each(|pixel| *pixel = pixel.map(|_| 0));
-            }
-            let size = if name == "ImageList_DrawEx" { Some((args[5] as i32, args[6] as i32)) } else { None };
-            draw_image(ctx, memory, args[2], args[3] as i32, args[4] as i32, &image, size, false);
-            ok(1)
-        }
+        "ImageList_Draw" | "ImageList_DrawEx" => ok(draw_listed(ctx, memory, name, args, 255)),
         "DrawIcon" => {
             if let Some(image) = icon_image(ctx, args[3], 32) {
                 draw_image(ctx, memory, args[0], args[1] as i32, args[2] as i32, &image, None, false);
@@ -435,4 +409,42 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         _ => None,
     }
+}
+
+/// ImageList_Draw(list, index, dc, x, y, style) or (`name`
+/// "ImageList_DrawEx") ImageList_DrawEx(list, index, dc, x, y, dx, dy,
+/// bk, fg, style), at the opacity `alpha` (255 opaque; ILS_ALPHA's Frame,
+/// #1907): 1 drawn, 0 when the list has no such image.
+fn draw_listed(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], alpha: u32) -> u32 {
+    let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| Some((l.images.get(args[1] as usize).cloned()?, l.flags)));
+    let Some((mut image, flags)) = image else { return 0 };
+    // ILC_MIRROR: the images are drawn as they are on a mirrored
+    // DC, not reflected (comctl32 5 on Windows Server 2022 and
+    // 2025; ILD_MIRROR there changes nothing: the MIRROR guest's
+    // "leftovers", run 50496433591, #845).
+    if flags & ILC_MIRROR != 0 && ctx.shared.borrow().gdi.dcs.get(&args[2]).is_some_and(|dc| dc.attrs.mirrored()) {
+        image = reflected(&image);
+    }
+    // ILD_MASK: a list with a mask (ILC_MASK) draws its mask as
+    // SRCAND does, black where the image shows and the DC kept
+    // where it does not; one without a mask draws its image (#1880:
+    // scripts/windows-oracle/winscp1878.c's mask1880 lines, Server
+    // 2025 and 2022). The Delphi VCL draws an image so into a
+    // monochrome bitmap to make the mask of the copy it puts on a
+    // button (WinSCP's Login button), which was drawn whole into
+    // it: the copy showed only the image's darkest pixels. (Windows'
+    // mask of alpha images added without one is all black, their
+    // alpha alone making them see-through, which the copy keeps;
+    // OTW keeps no alpha in a list, its see-through pixels are the
+    // mask here, and the copy is see-through where Windows' is.)
+    const ILD_MASK: u32 = 0x10;
+    const ILC_MASK: u32 = 0x1;
+    let ex = name == "ImageList_DrawEx";
+    let style = if ex { args[9] } else { args[5] };
+    if style & ILD_MASK != 0 && flags & ILC_MASK != 0 {
+        image.pixels.iter_mut().for_each(|pixel| *pixel = pixel.map(|_| 0));
+    }
+    let size = if ex { Some((args[5] as i32, args[6] as i32)) } else { None };
+    crate::win32::icon::draw_image_at(ctx, memory, args[2], args[3] as i32, args[4] as i32, &image, size, false, alpha);
+    1
 }

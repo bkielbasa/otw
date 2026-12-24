@@ -214,3 +214,50 @@ fn image_list_draw_indirect_draws_as_draw_ex_does() {
         assert_eq!(dispatch(&ctx, &mut memory, "ImageList_DrawIndirect", &[at]).unwrap().value, 0, "no such image");
     }
 }
+
+#[test]
+fn image_list_draw_indirect_with_ils_alpha_mixes_the_image_with_the_dc_at_frames_opacity() {
+    // fState ILS_ALPHA, Frame 128 (#1907: how a disabled button draws its
+    // one image; split1867.c round 3: red over #F9F9F9 is #FC7C7C, over
+    // #CCCCCC #E66666), in a 32-bit and a 64-bit program's
+    // IMAGELISTDRAWPARAMS. Without ILS_ALPHA, or in the shorter (pre-6)
+    // structure, the image as it is.
+    for ptr in [4u32, 8] {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+        let gdi = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value
+        };
+        let dc = gdi(&mut memory, "CreateCompatibleDC", &[0]);
+        let bitmap = gdi(&mut memory, "CreateBitmap", &[4, 1, 1, 32, 0]);
+        gdi(&mut memory, "SelectObject", &[dc, bitmap]);
+        for (x, under) in [0xF9_F9F9, 0xCC_CCCC, 0xF9_F9F9, 0xF9_F9F9].into_iter().enumerate() {
+            // (Grey: the same as a COLORREF.)
+            gdi(&mut memory, "SetPixel", &[dc, x as u32, 0, under]);
+        }
+        let list = dispatch(&ctx, &mut memory, "ImageList_Create", &[1, 1, 0x20, 1, 1]).unwrap().value;
+        ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&list).unwrap().push(vec![IconImage { width: 1, height: 1, pixels: vec![Some(0xFF_0000)] }]);
+        let at = 0x800;
+        let dc_at = if ptr == 8 { 24 } else { 12 };
+        let rest = dc_at + ptr;
+        let draw = |memory: &mut crate::win32::nt6::testing::Sparse, size: u32, x: u32, state: u32| {
+            let _ = memory.write_bytes(at, &[0; 96]);
+            memory.write_u32(at, size).unwrap();
+            memory.write_u32(at + ptr, list).unwrap();
+            memory.write_u32(at + dc_at, dc).unwrap();
+            memory.write_u32(at + rest, x).unwrap();
+            memory.write_u32(at + rest + 40, state).unwrap();
+            memory.write_u32(at + rest + 44, 128).unwrap();
+            assert_eq!(dispatch(&ctx, memory, "ImageList_DrawIndirect", &[at]).unwrap().value, 1);
+        };
+        let full = (rest + 52).next_multiple_of(ptr);
+        draw(&mut memory, full, 0, 0x8);
+        draw(&mut memory, full, 1, 0x8);
+        draw(&mut memory, full, 2, 0);
+        draw(&mut memory, rest + 40, 3, 0x8);
+        let shared = ctx.shared.borrow();
+        let surface = shared.gdi.bitmap_surface(bitmap).unwrap();
+        let got: Vec<u32> = (0..4).map(|x| surface.get(x, 0).unwrap() & 0xFF_FFFF).collect();
+        assert_eq!(got, [0xFC_7C7C, 0xE6_6666, 0xFF_0000, 0xFF_0000], "{ptr}-byte pointers");
+    }
+}

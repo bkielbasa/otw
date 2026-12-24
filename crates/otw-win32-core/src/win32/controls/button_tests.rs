@@ -220,6 +220,21 @@ fn a_buttons_image_note_and_shield_messages_answer_as_windows() {
     assert_eq!(memory.read_u32(at - 0x8000 + 0x9000 + 16), Some(2));
 }
 
+/// #1907: the image of a BCM_SETIMAGELIST list a button draws
+/// (`split1867.c` round 3, Server 2025 and 2022): enabled the first;
+/// disabled, a list of one its image at half opacity (WinSCP's Login
+/// button before a host is typed), of four, five or six the fourth
+/// (PBS_DISABLED) as it is, of two or three none at all.
+#[test]
+fn a_disabled_button_draws_its_lists_one_image_at_half_opacity_or_the_fourth() {
+    for count in 1..=6 {
+        assert_eq!(super::button::list_image_for(count, false), Some((0, 255)), "{count} enabled");
+    }
+    let disabled: Vec<Option<(u32, u32)>> = (0..=6).map(|count| super::button::list_image_for(count, true)).collect();
+    assert_eq!(disabled, [None, Some((0, 128)), None, None, Some((3, 255)), Some((3, 255)), Some((3, 255))]);
+    assert_eq!(super::button::list_image_for(0, false), None, "an empty list");
+}
+
 /// #959: a command link's title and note break as DrawText's
 /// DT_WORDBREAK without DT_EDITCONTROL: a word too wide whole on a
 /// line of its own, the text's last word cut to the letters that fit.

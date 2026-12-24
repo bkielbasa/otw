@@ -146,6 +146,33 @@ static HIMAGELIST red_list(int size) {
     return list;
 }
 
+/* An image list of `count` images `size` wide (round 3, #1907): image N
+ * filled with colour N (red, green, blue, yellow, cyan, magenta) and a
+ * middle square of black (the first: blue), to see greying. */
+static HIMAGELIST colour_list(int size, int count) {
+    static const COLORREF fill[] = {RGB(255, 0, 0), RGB(0, 255, 0), RGB(0, 0, 255), RGB(255, 255, 0), RGB(0, 255, 255), RGB(255, 0, 255)};
+    HIMAGELIST list = ImageList_Create(size, size, ILC_COLOR32, count, 1);
+    HDC screen = GetDC(NULL);
+    HDC mem = CreateCompatibleDC(screen);
+    int n;
+    for (n = 0; n < count; n++) {
+        HBITMAP bmp = CreateCompatibleBitmap(screen, size, size);
+        HBITMAP old = SelectObject(mem, bmp);
+        RECT all = {0, 0, size, size}, mid = {size / 4, size / 4, size - size / 4, size - size / 4};
+        HBRUSH outer = CreateSolidBrush(fill[n]), inner = CreateSolidBrush(n == 0 ? RGB(0, 0, 255) : RGB(0, 0, 0));
+        FillRect(mem, &all, outer);
+        FillRect(mem, &mid, inner);
+        SelectObject(mem, old);
+        ImageList_Add(list, bmp, NULL);
+        DeleteObject(outer);
+        DeleteObject(inner);
+        DeleteObject(bmp);
+    }
+    DeleteDC(mem);
+    ReleaseDC(NULL, screen);
+    return list;
+}
+
 int main(void) {
     INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_STANDARD_CLASSES};
     WNDCLASSW wc = {0};
@@ -176,6 +203,18 @@ int main(void) {
         {"push-center-m35", BS_PUSHBUTTON, L"       Login", 108, 25, 10},
         {"push-left-m0-1", BS_PUSHBUTTON, L"Login", 108, 25, 11},
         {"defsplit-center-m42", BS_DEFSPLITBUTTON, L"       Login", 108, 25, 12},
+        /* Round 3 (#1907): disabled with an image list: WinSCP's Login
+         * button (one image, a red square with a blue middle), and lists
+         * of 2, 4, 5 and 6 images (image N filled with colour N: red,
+         * green, blue, yellow, cyan, magenta, each with a black middle). */
+        {"defsplit-center-m35-disabled", BS_DEFSPLITBUTTON, L"       Login", 108, 25, 13},
+        {"push-left-one-disabled", BS_PUSHBUTTON, L"Login", 108, 25, 14},
+        {"push-left-one-enabled", BS_PUSHBUTTON, L"Login", 108, 25, 15},
+        {"push-left-two-disabled", BS_PUSHBUTTON, L"Login", 108, 25, 16},
+        {"push-left-four-disabled", BS_PUSHBUTTON, L"Login", 108, 25, 17},
+        {"push-left-five-disabled", BS_PUSHBUTTON, L"Login", 108, 25, 18},
+        {"push-left-six-disabled", BS_PUSHBUTTON, L"Login", 108, 25, 19},
+        {"push-left-six-enabled", BS_PUSHBUTTON, L"Login", 108, 25, 20},
     };
     InitCommonControlsEx(&icc);
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
@@ -194,7 +233,15 @@ int main(void) {
         g_button = b;
         SendMessageW(b, WM_SETFONT, (WPARAM)font, FALSE);
         printf("case %s style=%#lx %dx%d\n", cases[i].name, GetWindowLongW(b, GWL_STYLE) & 0xFFFF, cases[i].w, cases[i].h);
-        if (cases[i].kind >= 8) {
+        if (cases[i].kind >= 13) {
+            static const int count[] = {1, 1, 1, 2, 4, 5, 6, 6};
+            int k = cases[i].kind - 13;
+            BUTTON_IMAGELIST bil = {colour_list(20, count[k]), {k == 0 ? -35 : 0, k == 0 ? 1 : 0, 0, 0}, k == 0 ? BUTTON_IMAGELIST_ALIGN_CENTER : BUTTON_IMAGELIST_ALIGN_LEFT};
+            printf("  setimagelist=%ld images=%d\n", (long)SendMessageW(b, BCM_SETIMAGELIST, 0, (LPARAM)&bil), count[k]);
+            if (cases[i].kind != 15 && cases[i].kind != 20) {
+                EnableWindow(b, FALSE);
+            }
+        } else if (cases[i].kind >= 8) {
             static const int left[] = {-35, 0, -35, 0, -42};
             BUTTON_IMAGELIST bil = {list20, {left[cases[i].kind - 8], cases[i].kind == 9 ? 0 : 1, 0, 0}, cases[i].kind == 11 ? BUTTON_IMAGELIST_ALIGN_LEFT : BUTTON_IMAGELIST_ALIGN_CENTER};
             printf("  setimagelist=%ld margins=%ld,%ld align=%u\n", (long)SendMessageW(b, BCM_SETIMAGELIST, 0, (LPARAM)&bil), bil.margin.left, bil.margin.top, bil.uAlign);
