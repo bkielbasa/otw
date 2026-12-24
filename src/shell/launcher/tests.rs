@@ -583,3 +583,19 @@ fn clearing_history_on_the_page_can_be_undone() {
     assert!(page(&f).undo.is_none());
     assert_eq!(page(&f).cleared.as_deref(), Some("Put back 1 learned pick."));
 }
+
+/// #1820: Alt+Space finds a Start Menu shortcut a program made while the
+/// session went on (the next time it opens), and starts its target.
+#[test]
+fn a_shortcut_added_to_the_start_menu_meanwhile_is_found() {
+    let mut f = fixture("new-link");
+    search(&mut f.shell, "orchid");
+    assert!(!titles(&f.shell).iter().any(|t| t == "Orchid"));
+    press(&mut f.shell, Key::Escape);
+    let folder = f.root.join("C/WINDOWS/Start Menu/Programs");
+    std::fs::create_dir_all(&folder).unwrap();
+    let bytes = crate::win32::lnk::write(&crate::win32::lnk::ShellLink { target: "C:\\WINDOWS\\MSPAINT.EXE".into(), ..Default::default() });
+    std::fs::write(folder.join("Orchid.lnk"), bytes).unwrap();
+    search(&mut f.shell, "orchid");
+    assert_eq!(first(&f.shell), (Kind::Program, "Orchid".to_string()));
+}

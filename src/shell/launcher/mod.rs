@@ -275,6 +275,8 @@ impl Shell {
         if !self.hidden_parts().contains(&prefs::Part::Files) {
             self.start_index();
         }
+        // (Shortcuts put in the Start Menu meanwhile, #1820.)
+        self.search_index_check();
         self.launcher.entries = self.gather_entries();
         let mut launcher = view::Launcher::new(self.screen, self.panel_scale(), &self.launcher_hotkey().label());
         launcher.took_us = started.elapsed().as_micros() as u64;

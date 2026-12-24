@@ -56,6 +56,8 @@ pub(super) fn dispatch(
             let (file, directory) = (crate::win32::crt::path_in(ctx, memory, file), crate::win32::crt::path_in(ctx, memory, directory));
             // (The parameters as the child's command line is kept: UTF-8, #726.)
             let parameters = crate::win32::crt::path_in(ctx, memory, parameters);
+            // A shortcut: its target, with its arguments and folder (#1820).
+            let (file, parameters, directory) = crate::win32::lnk::for_shell_execute(ctx, file, parameters, directory);
             if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
                 // A folder: the shell's folder window (#122).
                 return Some(ApiOutcome::new(42, count));

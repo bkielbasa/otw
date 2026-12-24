@@ -189,6 +189,54 @@ pub fn read(bytes: &[u8]) -> Option<ShellLink> {
     Some(link)
 }
 
+/// What ShellExecuteEx opens for shortcut `link`, kept in folder `folder`
+/// (a guest path), when the caller gave `parameters` and `directory`
+/// (#1820): the link's target (one relative to the link's folder, there),
+/// its arguments with the caller's after them (a space between), and its
+/// working directory, else the caller's. As Windows does it (measured:
+/// scripts/windows-oracle/pic1015.cpp's `lnk` round, notes/lnk1820.md):
+/// lpParameters are added, lpDirectory counts only for a link without a
+/// working directory.
+pub fn shell_execute_parts(link: &ShellLink, folder: &str, parameters: &str, directory: &str) -> (String, String, String) {
+    let target = if link.target.contains(':') || link.target.starts_with('\\') {
+        link.target.clone()
+    } else {
+        format!("{}\\{}", folder.trim_end_matches('\\'), link.target)
+    };
+    let arguments = match (link.arguments.is_empty(), parameters.is_empty()) {
+        (_, true) => link.arguments.clone(),
+        (true, false) => parameters.to_string(),
+        (false, false) => format!("{} {parameters}", link.arguments),
+    };
+    let directory = if link.working_dir.is_empty() { directory.to_string() } else { link.working_dir.clone() };
+    (target, arguments, directory)
+}
+
+/// ShellExecute(Ex)'s file, parameters and directory (UTF-8 guest paths)
+/// for a program's process: a shortcut there is opened as its target
+/// (`shell_execute_parts`); anything else, or a link that cannot be read,
+/// stays as it was given.
+pub fn for_shell_execute(ctx: &crate::win32::ApiContext, file: Vec<u8>, parameters: Vec<u8>, directory: Vec<u8>) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    if !is_link_path(&file) {
+        return (file, parameters, directory);
+    }
+    let path = String::from_utf8_lossy(&file).trim().trim_matches('"').to_string();
+    let link = crate::win32::crt::host_path_in(ctx, path.as_bytes()).and_then(|host| std::fs::read(host).ok()).and_then(|bytes| read(&bytes));
+    let Some(link) = link else {
+        return (file, parameters, directory);
+    };
+    let absolute = String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, path.as_bytes())).into_owned();
+    let folder = absolute.rsplit_once('\\').map_or("", |(folder, _)| folder);
+    let (target, arguments, directory) = shell_execute_parts(&link, folder, &String::from_utf8_lossy(&parameters), &String::from_utf8_lossy(&directory));
+    (target.into_bytes(), arguments.into_bytes(), directory.into_bytes())
+}
+
+/// Whether `file` (a path as a program gave it) names a shortcut.
+pub fn is_link_path(file: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(file);
+    text.trim().trim_matches('"').to_ascii_lowercase().ends_with(".lnk")
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -244,5 +292,58 @@ mod tests {
         }
         assert_eq!(read(&bytes).unwrap().target, "..\\APP.EXE");
         assert_eq!(read(b"not a link"), None);
+    }
+
+    /// #1820, as Windows starts a shortcut (pic1015.cpp `lnk`, Server 2022
+    /// and 2025 the same): the link's arguments, then the caller's
+    /// lpParameters; the link's working directory over lpDirectory, which
+    /// counts only for a link without one; a relative target from the
+    /// link's folder.
+    #[test]
+    fn shell_execute_of_a_link_starts_its_target_as_windows_does() {
+        let full = ShellLink { target: "C:\\P\\probe.exe".into(), arguments: "echo \"a b\" c".into(), working_dir: "C:\\T\\work".into(), ..Default::default() };
+        let parts = |link: &ShellLink, params: &str, dir: &str| shell_execute_parts(link, "C:\\T", params, dir);
+        assert_eq!(parts(&full, "", ""), ("C:\\P\\probe.exe".into(), "echo \"a b\" c".into(), "C:\\T\\work".into()));
+        assert_eq!(parts(&full, "extra x", "").1, "echo \"a b\" c extra x");
+        assert_eq!(parts(&full, "", "C:\\Temp").2, "C:\\T\\work", "the link's directory wins");
+        // cmd's `start "" full.lnk extra x` hands " extra x" on.
+        assert_eq!(parts(&full, " extra x", "").1, "echo \"a b\" c  extra x");
+        let bare = ShellLink { target: "C:\\P\\probe.exe".into(), arguments: "echo".into(), ..Default::default() };
+        assert_eq!(parts(&bare, "", "C:\\Temp").2, "C:\\Temp", "no directory of its own: the caller's");
+        assert_eq!(parts(&bare, "", "").2, "", "nor given: the caller's current one");
+        assert_eq!(parts(&bare, "extra x", "").1, "echo extra x");
+        let relative = ShellLink { target: "App\\run.exe".into(), ..Default::default() };
+        assert_eq!(parts(&relative, "", "").0, "C:\\T\\App\\run.exe");
+        assert!(is_link_path(b"\"C:\\Start\\OTW Fonts.LNK\"") && !is_link_path(b"C:\\a.exe"));
+    }
+
+    /// cmd's `start "" "...\OTW Fonts.lnk"` (#1820): ShellExecuteEx gets the
+    /// shortcut, quoted or by a name relative to the current folder, and
+    /// opens its target with its arguments in its folder; a file that is
+    /// no shortcut, or one that is not there, goes on as given (and fails
+    /// as before).
+    #[test]
+    fn shell_execute_reads_the_shortcut_from_the_drive() {
+        let root = crate::win32::crt::TestDir::drive("lnk1820").kept();
+        let menu = root.join("Users/Me/Start Menu/Programs");
+        std::fs::create_dir_all(&menu).unwrap();
+        let link = ShellLink { target: "C:\\Apps\\fonts.exe".into(), arguments: "--gui".into(), working_dir: "C:\\Apps".into(), ..Default::default() };
+        std::fs::write(menu.join("OTW Fonts.lnk"), write(&link)).unwrap();
+        std::fs::write(menu.join("broken.lnk"), b"not a link").unwrap();
+        let ctx = crate::win32::ApiContext::default();
+        let opened = |file: &str, params: &str| {
+            let (f, p, d) = for_shell_execute(&ctx, file.as_bytes().to_vec(), params.as_bytes().to_vec(), Vec::new());
+            (String::from_utf8(f).unwrap(), String::from_utf8(p).unwrap(), String::from_utf8(d).unwrap())
+        };
+        let started = ("C:\\Apps\\fonts.exe".to_string(), "--gui".to_string(), "C:\\Apps".to_string());
+        assert_eq!(opened("\"C:\\Users\\Me\\Start Menu\\Programs\\OTW Fonts.lnk\"", ""), started);
+        assert_eq!(opened("C:\\Users\\Me\\Start Menu\\Programs\\OTW Fonts.lnk", "x").1, "--gui x");
+        ctx.shared.borrow_mut().current_dir = b"C:\\Users\\Me\\Start Menu\\Programs".to_vec();
+        assert_eq!(opened("OTW Fonts.lnk", ""), started);
+        assert_eq!(opened("broken.lnk", "").0, "broken.lnk");
+        assert_eq!(opened("gone.lnk", "").0, "gone.lnk");
+        assert_eq!(opened("C:\\Apps\\fonts.exe", "y"), ("C:\\Apps\\fonts.exe".into(), "y".into(), String::new()));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

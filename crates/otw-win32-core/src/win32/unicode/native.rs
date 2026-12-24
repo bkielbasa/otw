@@ -1024,6 +1024,9 @@ pub(super) fn native(
             // (The parameters too: the program's command line whole, #726.)
             let parameters = if args[3] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[3])) };
             let directory = if args[4] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[4])) };
+            // A shortcut: its target, with its arguments and folder (#1820).
+            let (file, parameters, directory) = crate::win32::lnk::for_shell_execute(ctx, file.into_bytes(), parameters, directory);
+            let file = String::from_utf8_lossy(&file).into_owned();
             // A folder: the shell's folder window (#122).
             if crate::win32::explorer::shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &directory) {
                 return ok(42);

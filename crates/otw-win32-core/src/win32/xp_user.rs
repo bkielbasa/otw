@@ -909,6 +909,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 file
             };
+            // A shortcut: its target, with its arguments and folder (#1820).
+            let (file, params, directory) = crate::win32::lnk::for_shell_execute(ctx, file, params, directory);
             // A folder opens in the shell's folder window (#122), an
             // `ms-settings:` link in Settings.
             if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {

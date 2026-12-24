@@ -49,6 +49,8 @@ impl Shell {
         self.tray_focus = None;
         self.menu = None;
         self.dock.focus = None;
+        // (Its search finds shortcuts put in the Start Menu meanwhile, #1820.)
+        self.search_index_check();
         let layout = self.grid_layout();
         self.grid = Some(Panel::new(layout, self.grid_tiles(), state::rows(self.grid_all())));
     }

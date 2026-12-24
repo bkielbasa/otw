@@ -36,6 +36,19 @@ pub enum Source {
     Drive,
 }
 
+/// What the search can find, with what the Start Menu's folders held when
+/// it was gathered (#1820): a shortcut a program puts there during the
+/// session is found the next time the Menu or the launcher opens.
+pub struct Index {
+    start_menu: Vec<(String, bool, u64)>,
+    candidates: Vec<Candidate>,
+}
+
+/// How many entries of the Start Menu's folders are compared when the Menu
+/// or the launcher opens (a bound on the look; more than that and the
+/// index is gathered again each time).
+const START_MENU_ENTRIES: usize = 4000;
+
 #[derive(Clone, Debug)]
 pub struct Candidate {
     pub name: String,
@@ -127,11 +140,47 @@ impl Shell {
     /// files change (`refresh`).
     pub(super) fn search_candidates(&self) -> Vec<Candidate> {
         if let Some(cached) = self.search_index.borrow().as_ref() {
-            return cached.clone();
+            return cached.candidates.clone();
         }
-        let index = self.gather_candidates();
-        *self.search_index.borrow_mut() = Some(index.clone());
-        index
+        let start_menu = self.start_menu_listing();
+        let candidates = self.gather_candidates();
+        *self.search_index.borrow_mut() = Some(Index { start_menu, candidates: candidates.clone() });
+        candidates
+    }
+
+    /// The Menu or the launcher opens: the index goes when the Start Menu's
+    /// folders (the user's and everyone's, as deep as they are searched)
+    /// changed since it was gathered: a shortcut added, removed, renamed or
+    /// rewritten. There is no change notification from the file layer to
+    /// wait for, so they are listed again here, bounded; the expensive part,
+    /// the scan of the drive, is only made again when they changed.
+    pub(super) fn search_index_check(&self) {
+        let same = self.search_index.borrow().as_ref().is_none_or(|index| index.start_menu.len() < START_MENU_ENTRIES && index.start_menu == self.start_menu_listing());
+        if !same {
+            self.search_index.borrow_mut().take();
+        }
+    }
+
+    /// Every entry of the Start Menu's folders, as deep as the search
+    /// looks: its path, whether a folder, its size; at most
+    /// `START_MENU_ENTRIES`.
+    fn start_menu_listing(&self) -> Vec<(String, bool, u64)> {
+        let mut out = Vec::new();
+        let Some(volume) = &self.volume else { return out };
+        let mut pending: Vec<(VolPath, usize)> = self.places.programs.iter().map(|dir| (dir.clone(), 0)).collect();
+        while let Some((dir, depth)) = pending.pop() {
+            for entry in volume.list(&dir).unwrap_or_default() {
+                if out.len() >= START_MENU_ENTRIES {
+                    return out;
+                }
+                let path = join(&dir, &entry.name);
+                out.push((path_text(&path), entry.is_dir, entry.size));
+                if entry.is_dir && depth < SCAN_DEPTH {
+                    pending.push((path, depth + 1));
+                }
+            }
+        }
+        out
     }
 
     fn gather_candidates(&self) -> Vec<Candidate> {

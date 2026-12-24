@@ -23,6 +23,7 @@
 #include <windows.data.xml.dom.h>
 #include <windows.foundation.collections.h>
 #include <stdio.h>
+#include <string.h>
 #include <string>
 #include <shobjidl.h>
 #include <shlobj.h>
@@ -171,7 +172,14 @@ static void show(IToastNotifier *notifier, IToastNotificationFactory *toasts, co
     Sleep(1000);
 }
 
-int main() {
+static int lnk_round();
+static int lnk_echo();
+
+int main(int argc, char **argv) {
+    if (argc >= 2 && !strcmp(argv[1], "lnk"))
+        return lnk_round();
+    if (argc >= 2 && !strcmp(argv[1], "echo"))
+        return lnk_echo();
     setvbuf(stdout, nullptr, _IONBF, 0);
     event_seen = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -239,5 +247,137 @@ int main() {
         printf(" %ls", tag.GetRawBuffer(nullptr));
     }
     printf("\ndone\n");
+    return 0;
+}
+
+/* #1820, a round of its own: `pic1015.exe lnk`. What ShellExecuteEx does
+ * with a shortcut (.lnk) whose target is a program: the target's command
+ * line, current directory and STARTUPINFO's show command (the target is
+ * this program, `pic1015.exe echo ...`, which writes them down), with and
+ * without lpParameters, lpDirectory, a show command of the caller's and
+ * the shortcut's own, and through cmd's `start`. The probe's path is
+ * printed as <exe>, its folder as <dir>. */
+static std::wstring lnk_dir;
+
+static std::wstring lnk_replace(std::wstring text, const std::wstring &what, const wchar_t *with) {
+    for (size_t at; !what.empty() && (at = text.find(what)) != std::wstring::npos;)
+        text.replace(at, what.size(), with);
+    return text;
+}
+
+static int lnk_echo() {
+    STARTUPINFOW si = {sizeof si};
+    wchar_t cwd[MAX_PATH];
+    GetStartupInfoW(&si);
+    GetCurrentDirectoryW(MAX_PATH, cwd);
+    wchar_t temp[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    std::wstring file = std::wstring(temp) + L"otw-lnk1820\\echo.txt";
+    FILE *f = _wfopen(file.c_str(), L"w, ccs=UTF-8");
+    if (!f)
+        return 1;
+    fwprintf(f, L"line=[%ls] cwd=[%ls] flags=%#lx show=%d\n", GetCommandLineW(), cwd, si.dwFlags, si.wShowWindow);
+    fclose(f);
+    return 0;
+}
+
+static HRESULT lnk_make(const std::wstring &path, const wchar_t *args, const wchar_t *work, int show) {
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    ComPtr<IShellLinkW> sl;
+    HRESULT h = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&sl));
+    if (FAILED(h)) return h;
+    sl->SetPath(exe);
+    sl->SetArguments(args);
+    if (work)
+        sl->SetWorkingDirectory(work);
+    sl->SetShowCmd(show);
+    ComPtr<IPersistFile> file;
+    sl.As(&file);
+    return file->Save(path.c_str(), TRUE);
+}
+
+static void lnk_report(const char *name, BOOL ok, DWORD error, HANDLE process) {
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring echo = lnk_dir + L"\\echo.txt";
+    if (process) {
+        WaitForSingleObject(process, 10000);
+        CloseHandle(process);
+    } else {
+        Sleep(3000);
+    }
+    std::wstring text = L"(nothing)";
+    FILE *f = _wfopen(echo.c_str(), L"r, ccs=UTF-8");
+    if (f) {
+        wchar_t line[2048] = L"";
+        fgetws(line, 2048, f);
+        fclose(f);
+        text = line;
+        while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r'))
+            text.pop_back();
+    }
+    DeleteFileW(echo.c_str());
+    text = lnk_replace(text, exe, L"<exe>");
+    text = lnk_replace(text, lnk_dir, L"<dir>");
+    printf("%s: ok=%d error=%lu process=%d | %ls\n", name, ok, ok ? 0 : error, process != nullptr, text.c_str());
+}
+
+static void lnk_run(const char *name, const std::wstring &file, const wchar_t *verb, const wchar_t *params, const wchar_t *directory, int show) {
+    SHELLEXECUTEINFOW info = {sizeof info};
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = verb;
+    info.lpFile = file.c_str();
+    info.lpParameters = params;
+    info.lpDirectory = directory;
+    info.nShow = show;
+    BOOL ok = ShellExecuteExW(&info);
+    DWORD error = GetLastError();
+    lnk_report(name, ok, error, ok ? info.hProcess : nullptr);
+}
+
+static int lnk_round() {
+    wchar_t temp[MAX_PATH];
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    GetTempPathW(MAX_PATH, temp);
+    lnk_dir = std::wstring(temp) + L"otw-lnk1820";
+    CreateDirectoryW(lnk_dir.c_str(), nullptr);
+    CreateDirectoryW((lnk_dir + L"\\work").c_str(), nullptr);
+    CreateDirectoryW((lnk_dir + L"\\other").c_str(), nullptr);
+    std::wstring full = lnk_dir + L"\\full.lnk", bare = lnk_dir + L"\\bare.lnk";
+    printf("make full %08lx\n", lnk_make(full, L"echo \"a b\" c", (lnk_dir + L"\\work").c_str(), SW_SHOWMAXIMIZED));
+    printf("make bare %08lx\n", lnk_make(bare, L"echo", nullptr, SW_SHOWNORMAL));
+    SetCurrentDirectoryW((lnk_dir + L"\\other").c_str());
+    lnk_run("full", full, nullptr, nullptr, nullptr, SW_SHOWNORMAL);
+    lnk_run("full open", full, L"open", nullptr, nullptr, SW_SHOWNORMAL);
+    lnk_run("full params", full, nullptr, L"extra x", nullptr, SW_SHOWNORMAL);
+    lnk_run("full directory", full, nullptr, nullptr, temp, SW_SHOWNORMAL);
+    lnk_run("full show-min", full, nullptr, nullptr, nullptr, SW_SHOWMINNOACTIVE);
+    lnk_run("full show-hide", full, nullptr, nullptr, nullptr, SW_HIDE);
+    lnk_run("bare", bare, nullptr, nullptr, nullptr, SW_SHOWNORMAL);
+    lnk_run("bare show-min", bare, nullptr, nullptr, nullptr, SW_SHOWMINNOACTIVE);
+    lnk_run("bare directory", bare, nullptr, nullptr, temp, SW_SHOWNORMAL);
+    lnk_run("bare params", bare, nullptr, L"extra x", nullptr, SW_SHOWNORMAL);
+    {
+        /* cmd's start (cmd /c start "" "full.lnk" [extra]). */
+        static const wchar_t *tails[] = {L"", L" extra x"};
+        for (int i = 0; i < 2; i++) {
+            std::wstring command = L"cmd.exe /c start \"\" \"" + full + L"\"" + tails[i];
+            STARTUPINFOW si = {sizeof si};
+            PROCESS_INFORMATION pi;
+            BOOL ok = CreateProcessW(nullptr, &command[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+            DWORD code = 0;
+            if (ok) {
+                WaitForSingleObject(pi.hProcess, 10000);
+                GetExitCodeProcess(pi.hProcess, &code);
+                CloseHandle(pi.hProcess);
+                CloseHandle(pi.hThread);
+            }
+            printf("cmd exit %lu: ", code);
+            lnk_report(i ? "cmd start params" : "cmd start", ok, GetLastError(), nullptr);
+        }
+    }
+    printf("end\n");
     return 0;
 }

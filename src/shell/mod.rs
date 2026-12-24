@@ -603,7 +603,7 @@ pub struct Shell {
     screen: (i32, i32),
     icon_cache: RefCell<HashMap<String, Option<Bitmap>>>,
     /// What the Menu button's search can find, gathered when first needed.
-    search_index: RefCell<Option<Vec<search::Candidate>>>,
+    search_index: RefCell<Option<search::Index>>,
     /// Names of the programs running, kept up to date by the window system.
     pub running: Vec<String>,
     /// Set when the user confirms Shut Down.

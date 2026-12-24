@@ -168,3 +168,28 @@ fn the_bands_documents_and_power_light_under_the_pointer_and_say_what_they_are()
         assert_eq!(surface.get(tip.left + tip.width() / 2, tip.top + 1), Some(theme::raised()), "{label}: the tip");
     }
 }
+
+/// #1820: a shortcut a program puts in the Start Menu's Programs during
+/// the session (everyone's, or the user's) is found by the Menu's search
+/// the next time the Menu opens, and one removed is found no more, without
+/// logging on again.
+#[test]
+fn the_search_finds_a_shortcut_added_to_the_start_menu_meanwhile() {
+    let mut f = fixture("grid-new-link");
+    let search = |f: &mut Fixture, text: &str| -> Vec<String> {
+        press(&mut f.shell, Key::Logo);
+        type_text(&mut f.shell, text);
+        let labels = f.shell.grid_labels();
+        press(&mut f.shell, Key::Escape);
+        assert!(!f.shell.grid_open());
+        labels
+    };
+    assert!(!search(&mut f, "orchid").iter().any(|l| l == "Orchid"), "not there yet");
+    // (The Start Menu of a drive without accounts: C:\WINDOWS's.)
+    let link = disk(&f, "WINDOWS/Start Menu/Programs/Orchid.lnk");
+    let bytes = crate::win32::lnk::write(&crate::win32::lnk::ShellLink { target: "C:\\WINDOWS\\NOTEPAD.EXE".into(), ..Default::default() });
+    std::fs::write(&link, bytes).unwrap();
+    assert!(search(&mut f, "orchid").iter().any(|l| l == "Orchid"), "found the next time the Menu opens");
+    std::fs::remove_file(&link).unwrap();
+    assert!(!search(&mut f, "orchid").iter().any(|l| l == "Orchid"), "and gone once it is");
+}
