@@ -155,6 +155,16 @@ pub mod env {
 }
 #[cfg(feature = "std")]
 mod host_env;
+/// The standard library's `fs`, its changes to folders told to the
+/// folder watches (#1831: see `host_fs`).
+#[cfg(feature = "std")]
+pub mod fs {
+    pub use ::std::fs::*;
+    pub use super::host_fs::{copy, create_dir, create_dir_all, hard_link, remove_dir, remove_dir_all, remove_file, rename, set_permissions, write};
+}
+#[cfg(feature = "std")]
+mod host_fs;
+pub mod fs_watch;
 pub mod barrier;
 pub mod bluetooth;
 pub mod bound_tcp;

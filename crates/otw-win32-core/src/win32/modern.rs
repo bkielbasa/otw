@@ -41,6 +41,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SystemParametersInfoForDpi" | "SetCoalescableTimer" => 5,
         "GetDateFormatEx" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" => 7,
         "ReadDirectoryChangesW" => 8,
+        "FindFirstChangeNotificationA" => 3,
         "CompareStringEx" | "LCMapStringEx" => 9,
         "AlphaBlend" | "TransparentBlt" => 11,
         "GradientFill" => 6,
@@ -370,13 +371,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // A socket's receives end cancelled (#1517); the rest has none
         // under way. TRUE with none too.
         "CancelIo" => {
+            crate::win32::dirwatch::cancel(ctx, memory, args[0], None);
             crate::win32::dlls::registry::cancel_io(ctx, memory, args[0], None);
             ok(1)
         }
-        "ReadDirectoryChangesW" => {
-            set_error(ctx, 50);
-            ok(0)
-        }
+        // Folder change notifications (#1831).
+        "ReadDirectoryChangesW" | "FindFirstChangeNotificationA" => crate::win32::dirwatch::dispatch(ctx, memory, name, args),
         "Process32FirstW" | "Process32NextW" => {
             set_error(ctx, 18); // ERROR_NO_MORE_FILES
             ok(0)

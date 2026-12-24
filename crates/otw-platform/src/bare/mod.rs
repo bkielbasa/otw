@@ -526,6 +526,7 @@ pub mod env {
 pub mod path;
 
 pub mod fs;
+mod fs_told;
 
 pub mod io;
 

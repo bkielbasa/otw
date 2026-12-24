@@ -197,14 +197,8 @@ pub(super) fn native(
             }
         }
         "SetPriorityClass" => 1,
-        // Changes in a directory are not watched: the program looks
-        // again itself (7-Zip refreshes when asked).
-        "FindFirstChangeNotificationW" => {
-            set_last_error(ctx, 50); // ERROR_NOT_SUPPORTED
-            u32::MAX
-        }
-        "FindNextChangeNotification" => 0,
-        "FindCloseChangeNotification" => 1,
+        // Folder change notifications (#1831).
+        "FindNextChangeNotification" | "FindCloseChangeNotification" => return crate::win32::dirwatch::dispatch(ctx, memory, name, args),
         // (buffer length in characters, buffer): "C:\\", "D:\\" when
         // there is one, then an empty string; the length without the last
         // zero, or what is needed when the buffer is too small.

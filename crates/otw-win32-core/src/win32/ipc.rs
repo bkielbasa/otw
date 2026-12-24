@@ -426,8 +426,10 @@ fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlap
 /// Finish the overlapped operations whose data or peer has come. Returns
 /// whether any finished.
 pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    // (A folder's ReadDirectoryChangesW under way, #1831.)
+    let watched = crate::win32::dirwatch::poll(ctx, memory);
     let packets = kobj::take_packets(pid(ctx));
-    let posted = !packets.is_empty();
+    let posted = !packets.is_empty() || watched;
     for (port, bytes, key, overlapped) in packets {
         if trace(ctx) {
             eprintln!("[ipc {}] packet for port {port:#x}: {bytes} key {key:#x} overlapped {overlapped:#x}", pid(ctx));
@@ -502,13 +504,14 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 
 /// Whether there are overlapped operations waiting.
 pub fn has_pending(ctx: &ApiContext) -> bool {
-    !ctx.shared.borrow().ipc.pending.is_empty() || turn::waiting(pid(ctx)) || wait_named::waiting(pid(ctx))
+    !ctx.shared.borrow().ipc.pending.is_empty() || turn::waiting(pid(ctx)) || wait_named::waiting(pid(ctx)) || crate::win32::dirwatch::has_pending(ctx)
 }
 
 /// Whether thread `thread`, off the CPU in a pipe call that waits for an
-/// instance to listen or for its handle's turn, may go on (#1577, #1578).
+/// instance to listen or for its handle's turn, may go on (#1577, #1578),
+/// or in a ReadDirectoryChangesW for a change (#1831).
 pub fn wait_over(ctx: &ApiContext, thread: u32) -> bool {
-    turn::over(pid(ctx), thread) || wait_named::over(pid(ctx), thread)
+    turn::over(pid(ctx), thread) || wait_named::over(pid(ctx), thread) || crate::win32::dirwatch::over(pid(ctx), thread)
 }
 
 /// Wait a moment for another process (the thread gives way to others);
@@ -1376,7 +1379,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 // (A socket's receive under way ends in its leaf's poll,
                 // #1517.)
                 let leaf = !pipe && crate::win32::dlls::registry::io_pending(ctx, p(0), p(1));
-                if pipe {
+                // (A folder's ReadDirectoryChangesW under way, #1831.)
+                let watching = !pipe && !leaf && crate::win32::dirwatch::is_pending(ctx, p(0), p(1));
+                if pipe || watching {
                     poll(ctx, memory);
                 } else if leaf {
                     crate::win32::dlls::registry::poll(ctx, &mut *memory);
@@ -1402,6 +1407,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                         // A message longer than the buffer, its bytes
                         // counted (`pipe1518.c ov-read4-result`, #1518).
                         STATUS_BUFFER_OVERFLOW => fail(ERROR_MORE_DATA, 0),
+                        // A folder's ReadDirectoryChangesW (#1831,
+                        // `dir1831.c`): more changed than it holds (TRUE,
+                        // 0 bytes), its handle closed; its folder deleted.
+                        crate::win32::dirwatch::STATUS_NOTIFY_ENUM_DIR | crate::win32::dirwatch::STATUS_NOTIFY_CLEANUP => ok(1),
+                        crate::win32::dirwatch::STATUS_DELETE_PENDING => fail(5, 0),
                         _ if pipe => fail(ERROR_BROKEN_PIPE, 0),
                         _ => fail(ERROR_GEN_FAILURE, 0),
                     };
@@ -1409,7 +1419,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if !wait {
                     return fail(ERROR_IO_INCOMPLETE, 0);
                 }
-                if !pipe && !leaf {
+                if !pipe && !leaf && !watching {
                     return fail(ERROR_OPERATION_ABORTED, 0);
                 }
                 // Off the CPU while it waits, if it can (the call is made
@@ -1449,6 +1459,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 // A console's blocking read (`pipe1518.c x-con-*`, #1579).
                 if name == "CancelIoEx" && overlapped.is_none() && crate::win32::console::is_console(ctx, p(0)) {
                     return if crate::win32::console::cancel_reads(ctx, Some(p(0)), None) { ok(1) } else { fail(1168, 0) };
+                }
+                // A folder's ReadDirectoryChangesW (#1831).
+                if crate::win32::dirwatch::cancel(ctx, memory, p(0), overlapped) {
+                    return ok(1);
                 }
                 // A socket's receives (#1517) and blocking calls (#1579);
                 // CancelIoEx(socket, NULL) with nothing under way is

@@ -383,12 +383,35 @@ pub struct Kernel {
     pub embed: crate::win32::embed::Shared,
 }
 
+static KERNEL: OnceLock<Mutex<Kernel>> = OnceLock::new();
+
 fn kernel() -> MutexGuard<'static, Kernel> {
-    static KERNEL: OnceLock<Mutex<Kernel>> = OnceLock::new();
     KERNEL
         .get_or_init(|| Mutex::new(Kernel::default()))
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// [`with`], unless the kernel's objects are locked now (by this thread
+/// too: the file layer tells of a change from wherever it makes it, a
+/// handle's file dropped here among them, #1831): None then.
+pub fn try_with<R>(f: impl FnOnce(&mut Kernel) -> R) -> Option<R> {
+    let (result, woken, gone) = {
+        let mut kernel = match KERNEL.get_or_init(|| Mutex::new(Kernel::default())).try_lock() {
+            Ok(kernel) => kernel,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        let result = f(&mut kernel);
+        (result, kernel.take_woken(), core::mem::take(&mut kernel.gone))
+    };
+    for (pid, key) in woken {
+        wake(pid, key);
+    }
+    for id in gone {
+        crate::win32::security::object_acl::forget(&crate::win32::security::object_acl::Object::Kernel(id));
+    }
+    Some(result)
 }
 
 /// How many handles are revoked (`Kernel::revoke`): a process looks for

@@ -1,0 +1,51 @@
+c-create n=22 [0:1:a.txt]
+c-create-all n=38 [0:1:MixedCase.TXT]
+c-write n=22 [0:3:a.txt]
+c-write-size n=22 [0:3:a.txt]
+c-write-filename none internal=0x103
+c-attr n=22 [0:3:a.txt]
+c-attr-all n=22 [0:3:a.txt]
+c-rename n=46 [24:4:a.txt] [0:5:c.txt]
+c-rename-replace n=38 [0:2:MixedCase.TXT]
+c-delete n=38 [0:2:MixedCase.TXT]
+c-mkdir-filename none internal=0x103
+c-mkdir n=20 [0:1:sub2]
+c-sub-notree none internal=0x103
+c-sub-tree n=18 [0:3:sub]
+c-move-out n=30 [0:2:sub\y.txt]
+c-rmdir n=18 [0:2:sub]
+c-between-1 n=16 [0:1:f1]
+c-between-2-at-once internal=0x0
+c-between-2 n=32 [16:1:f2] [0:1:f3]
+c-small n=0
+c-small2 n=52 [0:1:long-name-number-one]
+c-small3 n=52 [0:1:long-name-number-two]
+c-small3-next n=0
+c-filter0 ret=0 gle=87
+c-cancel-pending internal=0x103
+c-cancel ret=0 gle=995 n=0 internal=0xc0000120
+c-close wait=0 internal=0x10b high=0
+c-gone-rmdir ret=1 gle=0
+c-gone ret=0 gle=5 n=0 internal=0xc0000056
+c-gone-again-arm ret=0 gle=5
+c-on-file ret=0 gle=87
+c-sync ret=1 gle=0  n=22 [0:1:sync1]
+c-sync-queued ret=1  n=22 [0:1:sync2]
+c-port ret=1 n=22 key=0x55 ours=1 event=0  n=22 [0:1:port1]
+c-apc ret=1 before=0 sleep=192 calls=1 err=0 bytes=20 event=258  n=20 [0:1:apc1]
+w-filter0 invalid=1 gle=87
+w-missing invalid=1 gle=2
+w-file invalid=1 gle=267
+w-start wait=258
+w-after-1 wait=0
+w-still wait=0
+w-next ret=1
+w-after-next wait=0
+w-next2 ret=1
+w-after-next2 wait=258
+w-write-not-filtered wait=258
+w-subtree-not wait=258
+w-close ret=1
+w-next-closed ret=0 gle=57005
+w-subtree-write wait=0
+end

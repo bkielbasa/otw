@@ -382,6 +382,9 @@ impl ApiContext {
         dlls::registry::poll(self, memory);
         // Completion routines of I/O that ended meanwhile, queued (#1530).
         crate::win32::io_routines::look(self, memory);
+        // Folder watches' events the file layer could not set at once
+        // (#1831).
+        crate::win32::dirwatch::drain();
         self.shared.borrow_mut().current_thread = memory.current_thread();
         // What other processes asked of this one's memory.
         remote::serve(self, memory);

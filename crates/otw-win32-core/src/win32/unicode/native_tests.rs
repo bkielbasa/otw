@@ -119,9 +119,9 @@ fn functions_7zip_file_manager_needs() {
     let ctx = ApiContext::default();
     let mut m = Flat(vec![0; 0x200]);
     let call = |m: &mut Flat, name: &str, args: &[u32]| native(&ctx, m, "KERNEL32.dll", name, args, args.len(), 0).unwrap().value;
-    // Directories are not watched: the program refreshes itself.
-    assert_eq!(call(&mut m, "FindFirstChangeNotificationW", &[0x100, 0, 1]), u32::MAX);
-    assert_eq!(call(&mut m, "FindCloseChangeNotification", &[u32::MAX]), 1);
+    // (Folder change notifications are `dirwatch`'s, #1831: an A call
+    // wrapped.)
+    assert!(matches!(plan("FindFirstChangeNotificationW"), Some(Plan::Wrap("FindFirstChangeNotificationA", _))));
     assert_eq!(call(&mut m, "SetPriorityClass", &[u32::MAX, 0x80]), 1);
     let path: Vec<u8> = "C:\\no such file.7z".encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
     let _ = m.write_bytes(0x100, &path);

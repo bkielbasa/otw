@@ -288,7 +288,7 @@ fn plan(name: &str) -> Option<Plan> {
         // (from, to, progress routine, its data, flags): moved at once.
         "MoveFileWithProgressW" => Wrap("MoveFileWithProgressA", &[Path(0), Path(1)]),
         "GetCompressedFileSizeW" | "SetPriorityClass" => Native(2),
-        "FindFirstChangeNotificationW" => Native(3),
+        "FindFirstChangeNotificationW" => Wrap("FindFirstChangeNotificationA", &[Path(0)]),
         "FindNextChangeNotification" | "FindCloseChangeNotification" => Native(1),
         "MoveFileW" => Wrap("MoveFileA", &[Path(0), Path(1)]),
         // (directory, prefix, unique, buffer of MAX_PATH characters)

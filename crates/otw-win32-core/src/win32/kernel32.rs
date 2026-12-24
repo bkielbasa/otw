@@ -150,6 +150,11 @@ pub fn dispatch(
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {
+    // A folder's ReadDirectoryChangesW under way ends as its handle
+    // closes (#1831).
+    if name == "CloseHandle" && !args.is_empty() {
+        crate::win32::dirwatch::closing(ctx, memory, args[0]);
+    }
     let outcome = dispatch_call(ctx, memory, name, args);
     // A handle closed: its value is handed out again once nothing names
     // it (#1466).

@@ -36,6 +36,7 @@ pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
 }
 
 pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let _told = super::fs_told::Told::write(text(&path));
     // Open now: through its handles' contents, which would otherwise
     // read the drive's new bytes as theirs.
     if let Some(shared) = OPEN.get_file(text(&path), identity(text(&path))) {
@@ -49,6 +50,7 @@ pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<(
 
 pub fn create_dir(path: impl AsRef<Path>) -> io::Result<()> {
     let path = path.as_ref();
+    let _told = super::fs_told::Told::create_dir(path.as_str());
     // The errors programs tell apart (Windows: ERROR_ALREADY_EXISTS,
     // ERROR_PATH_NOT_FOUND).
     if system().info(path.as_str()).is_some() {
@@ -125,6 +127,7 @@ fn remaining(linked: Option<(u64, u64)>) -> Option<String> {
 
 pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
     let path = text(&path);
+    let _told = super::fs_told::Told::remove(path);
     let linked = linked(path);
     detach(path, linked);
     if !OPEN.writing(&[path], || system().remove(path)) {
@@ -157,6 +160,7 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     // What open handles wrote goes along (written back first, so the
     // file renamed has it), open by this name or another of the file's.
     let (from, to) = (text(&from), text(&to));
+    let _told = super::fs_told::Told::rename(from, to);
     let moving = OPEN.get_file(from, identity(from));
     if let Some(shared) = &moving {
         flush_contents(&mut lock(shared))?;
@@ -180,6 +184,7 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
 /// by both names.
 pub fn hard_link(original: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
     let (from, to) = (text(&original), text(&link));
+    let _told = super::fs_told::Told::link(to);
     if let Some(shared) = OPEN.get_file(from, identity(from)) {
         flush_contents(&mut shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner))?;
     }
@@ -344,6 +349,7 @@ pub fn set_permissions(path: impl AsRef<Path>, permissions: Permissions) -> io::
 /// Set the FILE_ATTRIBUTE_* flags the drive keeps (read-only, hidden,
 /// system, archive) of the file or directory at `path` (not `std`'s).
 pub fn set_attributes(path: impl AsRef<Path>, attributes: u32) -> io::Result<()> {
+    let _told = super::fs_told::Told::attributes(text(&path));
     if system().set_attributes(text(&path), attributes) {
         Ok(())
     } else if system().info(text(&path)).is_none() {
@@ -448,6 +454,7 @@ fn flush_contents(contents: &mut super::super::open_files::Contents) -> io::Resu
         // of its names reading it meanwhile reads it again.)
         let file = contents.file.map(super::super::open_files::file_key);
         let path = contents.path.clone();
+        let _told = super::fs_told::Told::write(&path);
         let keys: Vec<&str> = core::iter::once(path.as_str()).chain(file.as_deref()).collect();
         return OPEN.writing(&keys, || contents.flush(&Drives)).then_some(()).ok_or_else(failed);
     }
@@ -509,6 +516,7 @@ impl File {
         let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         file.flush()?;
         let filetime = |time: Option<SystemTime>| time.map(|t| t.filetime());
+        let _told = super::fs_told::Told::times(file.path.as_str(), times.created.is_some(), times.accessed.is_some(), times.modified.is_some());
         system()
             .set_times(file.path.as_str(), filetime(times.created), filetime(times.accessed), filetime(times.modified))
             .map_err(Error::from)

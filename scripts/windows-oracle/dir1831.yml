@@ -1,0 +1,55 @@
+# Folder change notifications (#1831), and pipe1518's round n1838 (#1838).
+name: dir1831
+on:
+  push:
+    branches: [ci-1838]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT pipe1518.c /Febin/pipe1518-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\pipe1518-x86.exe n1838 > out\pipe1518-n1838-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\pipe1518-n1838-x86.txt
+          cl /nologo /W3 /MT dir1831.c /Febin/dir1831-x86.exe
+          if ($LASTEXITCODE) { exit 0 }
+          cmd /c "bin\dir1831-x86.exe > out\dir1831-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\dir1831-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT pipe1518.c /Febin/pipe1518-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\pipe1518-x64.exe n1838 > out\pipe1518-n1838-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\pipe1518-n1838-x64.txt
+          cl /nologo /W3 /MT dir1831.c /Febin/dir1831-x64.exe
+          if ($LASTEXITCODE) { exit 0 }
+          cmd /c "bin\dir1831-x64.exe > out\dir1831-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\dir1831-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dir1831-${{ matrix.os }}
+          path: scripts/windows-oracle/out
