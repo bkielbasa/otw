@@ -1,4 +1,4 @@
-//! COM servers: MSXML (`msxml`, `xml`), the Task Scheduler (`taskschd`), WinRT (`winrt`, `toast`), component categories (`catmgr`), bind contexts (`bindctx`), OLE pictures (`picture`) and structured storage (`storage`); OLEAUT32's SAFEARRAYs, error objects and VARIANT conversions (`oleaut`).
+//! COM servers: MSXML (`msxml`, `xml`), the Task Scheduler (`taskschd`), WinRT (`winrt`, `toast`), component categories (`catmgr`), DirectShow's device enumerator (`devenum`), bind contexts (`bindctx`), OLE pictures (`picture`) and structured storage (`storage`); OLEAUT32's SAFEARRAYs, error objects and VARIANT conversions (`oleaut`).
 //!
 //! A DLL family outside the Win32 core (#405): it registers with the core
 //! (`win32::dlls::registry`), which never names it. Its modules keep the
@@ -47,6 +47,7 @@ pub mod win32 {
     pub mod picture;
     pub mod storage;
     pub mod netlistmgr;
+    pub mod devenum;
     pub mod oleaut;
 
     // What the core's `win32` imports for its children (`super::...`).
