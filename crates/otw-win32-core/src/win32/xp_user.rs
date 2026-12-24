@@ -70,7 +70,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CreateAcceleratorTableA" | "CharLowerBuffW" | "CharUpperBuffW" | "GetTextMetricsW" | "ResetDCW"
         | "StartDocW" | "MapVirtualKeyA" | "MapVirtualKeyW" => 2,
         "MapVirtualKeyExW" | "MapVirtualKeyExA" | "GetKeyNameTextW" | "GetKeyNameTextA" | "AttachThreadInput"
-        | "SetClassLongW" | "SetClassLongA" | "ExtractIconW" | "ExtractIconA" | "IsTextUnicode" | "SHGetStockIconInfo" => 3,
+        | "SetClassLongW" | "SetClassLongA" | "ExtractIconW" | "ExtractIconA" | "IsTextUnicode" | "SHGetStockIconInfo" | "SHGetImageList" => 3,
         "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo" | "MenuItemFromPoint"
         | "DrawFrameControl" | "GetSystemPaletteEntries"
         | "DragQueryFileW" | "DragQueryFileA" | "MessageBoxW" => 4,
@@ -86,6 +86,63 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, a
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
         .map(|o| o.value)
         .unwrap_or(0)
+}
+
+/// The icon size of each SHIL_ list (SHIL_LARGE, SMALL, EXTRALARGE,
+/// SYSSMALL, JUMBO and 5), as Windows has them (run 51515553840).
+const SYSTEM_LIST_SIZES: [u32; 6] = [32, 16, 48, 16, 256, 12];
+
+/// The SHIL_ lists past the two `system_image_lists` (SHGetImageList).
+#[derive(Default)]
+struct MoreSystemLists([u32; 4]);
+
+/// The system image list `which` (a SHIL_ number), made at first use:
+/// SHGetFileInfo's large and small lists are SHIL_LARGE's and SHIL_SMALL's.
+fn system_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32) -> u32 {
+    let at = which as usize;
+    let made = if at < 2 { ctx.shared.borrow().system_image_lists[at] } else { ctx.shared.borrow_mut().ext.get_mut::<MoreSystemLists>().0[at - 2] };
+    if made != 0 {
+        return made;
+    }
+    let size = SYSTEM_LIST_SIZES[at];
+    let handle = call(ctx, memory, "COMCTL32.dll", "ImageList_Create", &[size, size, 0x21, 4, 4]);
+    let mut shared = ctx.shared.borrow_mut();
+    if at < 2 {
+        shared.system_image_lists[at] = handle;
+    } else {
+        shared.ext.get_mut::<MoreSystemLists>().0[at - 2] = handle;
+    }
+    handle
+}
+
+/// SHGetImageList(list, riid, ppv): the system image list as IImageList,
+/// IImageList2 or IUnknown, the same pointer each time; another
+/// interface is E_NOINTERFACE and a list past SHIL_LAST E_INVALIDARG,
+/// `ppv` NULL. (OTW's image list is its HIMAGELIST, not an object with
+/// IImageList's methods.)
+fn get_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, riid: u32, out: u32) -> u32 {
+    const E_INVALIDARG: u32 = 0x8007_0057;
+    const E_NOINTERFACE: u32 = 0x8000_4002;
+    const IIDS: [[u8; 16]; 3] = [
+        // IID_IImageList {46EB5926-582E-4017-9FDF-E8998DAA0950}
+        [0x26, 0x59, 0xEB, 0x46, 0x2E, 0x58, 0x17, 0x40, 0x9F, 0xDF, 0xE8, 0x99, 0x8D, 0xAA, 0x09, 0x50],
+        // IID_IImageList2 {192B9D83-50FC-457B-90A0-2B82A8B5DAE1}
+        [0x83, 0x9D, 0x2B, 0x19, 0xFC, 0x50, 0x7B, 0x45, 0x90, 0xA0, 0x2B, 0x82, 0xA8, 0xB5, 0xDA, 0xE1],
+        // IID_IUnknown {00000000-0000-0000-C000-000000000046}
+        [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46],
+    ];
+    if out == 0 {
+        return E_INVALIDARG;
+    }
+    let (result, list) = if which as usize >= SYSTEM_LIST_SIZES.len() {
+        (E_INVALIDARG, 0)
+    } else if !memory.read_bytes(riid, 16).is_some_and(|iid| IIDS.iter().any(|known| iid == known)) {
+        (E_NOINTERFACE, 0)
+    } else {
+        (0, system_image_list(ctx, memory, which))
+    };
+    let _ = memory.write_ptr(out, u64::from(list));
+    result
 }
 
 fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
@@ -992,22 +1049,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             op.set(memory, 5, 0);
             ok(result)
         }
+        "SHGetImageList" => ok(get_image_list(ctx, memory, args[0], args[1], args[2])),
         "SHGetFileInfoW" | "SHGetFileInfoA" => {
             // SHGetFileInfo(path, attributes, SHFILEINFO*, size, flags)
             let wide = name.ends_with('W');
             let flags = args[4];
             if flags & 0x4000 != 0 {
                 // SHGFI_SYSICONIMAGELIST: the system image list.
-                let small = flags & 0x1 != 0;
-                let list = ctx.shared.borrow().system_image_lists[usize::from(small)];
-                let list = if list != 0 {
-                    list
-                } else {
-                    let size = if small { 16 } else { 32 };
-                    let handle = call(ctx, memory, "COMCTL32.dll", "ImageList_Create", &[size, size, 0x21, 4, 4]);
-                    ctx.shared.borrow_mut().system_image_lists[usize::from(small)] = handle;
-                    handle
-                };
+                let list = system_image_list(ctx, memory, flags & 0x1);
                 if args[2] != 0 {
                     let _ = memory.write_u32(args[2] + 4, 0);
                 }

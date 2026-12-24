@@ -50,6 +50,8 @@ mod toolbar_size_tests;
 mod toolbar_string_tests;
 #[cfg(test)]
 mod toolbar_width_tests;
+#[cfg(test)]
+mod system_lists_tests;
 pub use self::{imagelist::*, subclass::*, toolbar::*, toolbar_proc::*, statusbar::*};
 use self::toolbar_paint::*;
 

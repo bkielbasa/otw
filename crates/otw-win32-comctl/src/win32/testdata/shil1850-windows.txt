@@ -1,0 +1,37 @@
+SHGetFileInfo large made small made
+SHGetImageList(0, IImageList) -> hr=00000000 err=0 p=set large=1 small=0 icon=32x32 count>0=1
+  again -> hr=00000000 same=1
+  IImageList2 -> hr=00000000 p=set same=1
+  IUnknown -> hr=00000000 p=set same=1
+  IStream -> hr=80004002 p=NULL
+SHGetImageList(1, IImageList) -> hr=00000000 err=0 p=set large=0 small=1 icon=16x16 count>0=1
+  again -> hr=00000000 same=1
+  IImageList2 -> hr=00000000 p=set same=1
+  IUnknown -> hr=00000000 p=set same=1
+  IStream -> hr=80004002 p=NULL
+SHGetImageList(2, IImageList) -> hr=00000000 err=0 p=set large=0 small=0 icon=48x48 count>0=1
+  again -> hr=00000000 same=1
+  IImageList2 -> hr=00000000 p=set same=1
+  IUnknown -> hr=00000000 p=set same=1
+  IStream -> hr=80004002 p=NULL
+SHGetImageList(3, IImageList) -> hr=00000000 err=0 p=set large=0 small=0 icon=16x16 count>0=1
+  again -> hr=00000000 same=1
+  IImageList2 -> hr=00000000 p=set same=1
+  IUnknown -> hr=00000000 p=set same=1
+  IStream -> hr=80004002 p=NULL
+SHGetImageList(4, IImageList) -> hr=00000000 err=0 p=set large=0 small=0 icon=256x256 count>0=1
+  again -> hr=00000000 same=1
+  IImageList2 -> hr=00000000 p=set same=1
+  IUnknown -> hr=00000000 p=set same=1
+  IStream -> hr=80004002 p=NULL
+SHGetImageList(5, IImageList) -> hr=00000000 err=0 p=set large=0 small=0 icon=12x12 count>0=1
+  again -> hr=00000000 same=1
+  IImageList2 -> hr=00000000 p=set same=1
+  IUnknown -> hr=00000000 p=set same=1
+  IStream -> hr=80004002 p=NULL
+SHGetImageList(6, IImageList) -> hr=80070057 err=0 p=NULL large=0 small=0 icon=-1x-1 count>0=-1
+  again -> hr=80070057 same=1
+  IImageList2 -> hr=80070057 p=NULL same=1
+  IUnknown -> hr=80070057 p=NULL same=1
+  IStream -> hr=80070057 p=NULL
+SHGetImageList(-1) -> hr=00000000
