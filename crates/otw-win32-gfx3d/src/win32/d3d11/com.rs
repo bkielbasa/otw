@@ -477,6 +477,27 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
                 "GetType",
                 "GetContextFlags",
                 "FinishCommandList",
+                // ID3D11DeviceContext1 (#1873: Qt 6's Direct3D 11 RHI
+                // needs it, and binds its uniforms at offsets)
+                "CopySubresourceRegion1",
+                "UpdateSubresource1",
+                "DiscardResource",
+                "DiscardView",
+                "VSSetConstantBuffers1",
+                "HSSetConstantBuffers1",
+                "DSSetConstantBuffers1",
+                "GSSetConstantBuffers1",
+                "PSSetConstantBuffers1",
+                "CSSetConstantBuffers1",
+                "VSGetConstantBuffers1",
+                "HSGetConstantBuffers1",
+                "DSGetConstantBuffers1",
+                "GSGetConstantBuffers1",
+                "PSGetConstantBuffers1",
+                "CSGetConstantBuffers1",
+                "SwapDeviceContextState",
+                "ClearView",
+                "DiscardView1",
             ],
         ]),
         Kind::Buffer | Kind::Texture1D | Kind::Texture2D | Kind::Texture3D => {
@@ -982,6 +1003,16 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "DrawAuto" | "ClearState" | "Flush" | "GetContextFlags" => 0,
         "CopySubresourceRegion" => 8,
         "UpdateSubresource" => 6,
+        // ID3D11DeviceContext1: the copies with their flags; (start,
+        // count, buffers, &first constants, &constant counts); (view,
+        // colour, rects, count); (view, rects, count); (state, &previous)
+        "CopySubresourceRegion1" => 9,
+        "UpdateSubresource1" => 7,
+        "DiscardResource" | "DiscardView" => 1,
+        _ if method.ends_with("ConstantBuffers1") => 5,
+        "ClearView" => 4,
+        "DiscardView1" => 3,
+        "SwapDeviceContextState" => 2,
         // The stages' Set/Get of shaders (shader, class instances, count),
         // constant buffers, resources, samplers (start, count, array), and
         // CSGetUnorderedAccessViews (start, count, array).
@@ -1166,7 +1197,12 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         ],
         Kind::Device => &[ID3D11DEVICE, ID3D11DEVICE1],
         Kind::DxgiDevice => &[IDXGIOBJECT, IDXGIDEVICE, IDXGIDEVICE1, IDXGIDEVICE2, IDXGIDEVICE3],
-        Kind::Context => &[ID3D11DEVICECHILD, "c0bfa96c-e089-44fb-8eaf-26f8796190da"],
+        Kind::Context => &[
+            ID3D11DEVICECHILD,
+            "c0bfa96c-e089-44fb-8eaf-26f8796190da",
+            // ID3D11DeviceContext1 (#1873)
+            "bb2c6faa-b5fb-4082-8e6b-388b8cfa90e1",
+        ],
         Kind::SwapChain => &[
             IDXGIOBJECT,
             IDXGIDEVICESUBOBJECT,
@@ -1333,7 +1369,9 @@ mod tests {
         let total = |k| 3 + methods(k).len();
         // ID3D11Device1's seven after ID3D11Device's.
         assert_eq!(total(Kind::Device), 50);
-        assert_eq!(total(Kind::Context), 115);
+        // ID3D11DeviceContext1's nineteen after ID3D11DeviceContext's
+        // 115 (#1873).
+        assert_eq!(total(Kind::Context), 134);
         assert_eq!(total(Kind::Factory), 30);
         assert_eq!(total(Kind::Adapter), 19);
         // IDXGIOutput6 (#391).
@@ -1423,6 +1461,10 @@ mod tests {
         assert_eq!(at(Kind::Context, "OMSetRenderTargets"), 33);
         assert_eq!(at(Kind::Context, "ClearRenderTargetView"), 50);
         assert_eq!(at(Kind::Context, "ClearState"), 110);
+        assert_eq!(at(Kind::Context, "CopySubresourceRegion1"), 115);
+        assert_eq!(at(Kind::Context, "VSSetConstantBuffers1"), 119);
+        assert_eq!(at(Kind::Context, "PSSetConstantBuffers1"), 123);
+        assert_eq!(at(Kind::Context, "ClearView"), 132);
         assert_eq!(at(Kind::SwapChain, "Present"), 8);
         assert_eq!(at(Kind::SwapChain, "GetBuffer"), 9);
         assert_eq!(at(Kind::Factory, "CreateSwapChainForHwnd"), 15);
@@ -1498,6 +1540,10 @@ mod tests {
         assert_eq!(arg_count(Kind::Context, "DrawIndexed"), Some(3));
         assert_eq!(arg_count(Kind::Context, "ClearDepthStencilView"), Some(4));
         assert_eq!(arg_count(Kind::Context, "CopySubresourceRegion"), Some(8));
+        assert_eq!(arg_count(Kind::Context, "CopySubresourceRegion1"), Some(9));
+        assert_eq!(arg_count(Kind::Context, "VSSetConstantBuffers1"), Some(5));
+        assert_eq!(arg_count(Kind::Context, "CSGetConstantBuffers1"), Some(5));
+        assert_eq!(arg_count(Kind::Context, "ClearView"), Some(4));
         assert_eq!(arg_count(Kind::Context, "PSSetShaderResources"), Some(3));
         assert_eq!(arg_count(Kind::Context, "CSSetUnorderedAccessViews"), Some(4));
         assert_eq!(arg_count(Kind::Context, "GetType"), Some(0));

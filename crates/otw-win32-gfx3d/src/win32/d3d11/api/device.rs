@@ -505,10 +505,12 @@ pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &st
                 }
             }
         }
-        // ID3D11DeviceContext1 and the newer states are not there.
+        // The immediate context is an ID3D11DeviceContext1 too (#1873);
+        // the newer states are not there.
         "GetImmediateContext1" => {
-            put_ptr(memory, p(1), 0);
-            S_OK
+            let context = context_of(ctx, this);
+            give(ctx, memory, p(1), context);
+            0
         }
         "CreateDeferredContext1" | "CreateBlendState1" | "CreateRasterizerState1" => {
             put_ptr(memory, p(2), 0);
@@ -552,6 +554,13 @@ pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &st
                 // D3D11_FEATURE_THREADING: DriverConcurrentCreates 1,
                 // DriverCommandLists 0 (Windows without a GPU, #1821).
                 out[0..4].copy_from_slice(&1u32.to_le_bytes());
+            }
+            if feature == 5 && size >= 32 {
+                // D3D11_FEATURE_D3D11_OPTIONS: ConstantBufferOffsetting
+                // (the eighth BOOL), which *SetConstantBuffers1 serves:
+                // Qt 6's Direct3D 11 RHI needs it (#1873). ClearView, the
+                // discards and partial updates stay off.
+                out[28..32].copy_from_slice(&1u32.to_le_bytes());
             }
             if feature == 2 {
                 // D3D11_FEATURE_FORMAT_SUPPORT: { format, support }

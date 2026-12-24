@@ -818,8 +818,89 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             copy_region(ctx, p(1), p(2), [0; 3], p(3), p(4), None);
             0
         }
-        "UpdateSubresource" => {
+        // ID3D11DeviceContext1's copies take D3D11_COPY_FLAGS after the
+        // same arguments: no overwrite and discard promise only that the
+        // program does not mind, which a copy made at once keeps (#1873).
+        "UpdateSubresource" | "UpdateSubresource1" => {
             update_subresource(ctx, memory, a);
+            0
+        }
+        "CopySubresourceRegion1" => {
+            let region = (p(8) != 0).then(|| [0, 4, 8, 12, 16, 20].map(|o| u32_at(memory, p(8) + o)));
+            copy_region(ctx, p(1), p(2), [p(3), p(4), p(5)], p(6), p(7), region);
+            0
+        }
+        // What a discarded resource or view holds is undefined after it:
+        // keeping it is one of the answers.
+        "DiscardResource" | "DiscardView" | "DiscardView1" => 0,
+        "VSSetConstantBuffers1" | "PSSetConstantBuffers1" | "GSSetConstantBuffers1" | "HSSetConstantBuffers1"
+        | "DSSetConstantBuffers1" | "CSSetConstantBuffers1" => {
+            // (start, count, buffers, &first constants, &constant counts):
+            // bound as *SetConstantBuffers binds them, each read from its
+            // first constant (16 bytes each) on. The counts only bound
+            // what the shader may read, which its own declarations do.
+            set_stage(ctx, memory, c, &method[..method.len() - 1], a);
+            let (start, count, firsts) = (p(1), p(2), p(4));
+            if firsts != 0 && start.checked_add(count).is_some_and(|end| end <= SLOTS) {
+                let values: Vec<u32> = (0..count.min(128)).map(|i| u32_at(memory, firsts + i * 4)).collect();
+                with_pipeline(ctx, c, |pl| {
+                    let stage = stage_mut(pl, &method[..2]);
+                    for (i, first) in values.into_iter().enumerate() {
+                        if let Some(Some(cb)) = stage.constants.get_mut(start as usize + i) {
+                            cb.first = first;
+                        }
+                    }
+                });
+            }
+            0
+        }
+        "VSGetConstantBuffers1" | "PSGetConstantBuffers1" | "GSGetConstantBuffers1" | "HSGetConstantBuffers1"
+        | "DSGetConstantBuffers1" | "CSGetConstantBuffers1" => {
+            // (start, count, &buffers, &first constants, &constant counts),
+            // each array optional: a buffer bound by *SetConstantBuffers
+            // starts at 0 and has 4096 constants.
+            let (start, count) = (p(1), p(2).min(128));
+            if p(3) != 0 {
+                get_bound(ctx, memory, c, bound_slot(&method[..method.len() - 1]), start, count, p(3));
+            }
+            let firsts: Vec<Option<u32>> = with_pipeline(ctx, c, |pl| {
+                let stage = stage_mut(pl, &method[..2]);
+                (start..start.saturating_add(count)).map(|i| stage.constants.get(i as usize).copied().flatten().map(|cb| cb.first)).collect()
+            })
+            .unwrap_or_default();
+            for (i, first) in firsts.into_iter().enumerate() {
+                if p(4) != 0 {
+                    let _ = memory.write_u32(p(4) + i as u32 * 4, first.unwrap_or(0));
+                }
+                if p(5) != 0 {
+                    let _ = memory.write_u32(p(5) + i as u32 * 4, if first.is_some() { 4096 } else { 0 });
+                }
+            }
+            0
+        }
+        "ClearView" => {
+            // (view, colour, rects, count): a render target view with no
+            // rectangles is cleared whole, as ClearRenderTargetView does.
+            // The device says it has no ClearView (D3D11_FEATURE_D3D11_
+            // OPTIONS), so a program asks for rectangles only after
+            // ignoring that; those are not cleared.
+            if p(4) == 0 {
+                if let Some(view) = view_of(ctx, p(1)) {
+                    let color = [0, 4, 8, 12].map(|o| f32_at(memory, p(2) + o));
+                    let mut shared = ctx.shared.borrow_mut();
+                    pipeline::clear_render_target(&mut shared.ext.get_mut::<State>().resources, &view, color);
+                }
+            } else if trace() {
+                eprintln!("[d3d] Context.ClearView of {} rectangles: not done", p(4));
+            }
+            0
+        }
+        "SwapDeviceContextState" => {
+            // (state, &previous): no device context states are made
+            // (CreateDeviceContextState fails).
+            if p(2) != 0 {
+                put_ptr(memory, p(2), 0);
+            }
             0
         }
         "ClearRenderTargetView" => {

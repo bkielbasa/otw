@@ -1125,3 +1125,5 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod context1_tests;
