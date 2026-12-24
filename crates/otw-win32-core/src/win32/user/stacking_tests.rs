@@ -191,3 +191,30 @@ fn a_window_put_under_another_programs_window_goes_right_under_it() {
         end_process(ctx);
     }
 }
+
+/// #1859 (measured, notes/zorder1858.md): WindowFromPoint over another
+/// process's windows honours their window regions, goes through a
+/// layered WS_EX_TRANSPARENT one, and answers the child window there,
+/// not a disabled one.
+#[test]
+fn window_from_point_over_another_process_finds_its_region_see_through_and_child() {
+    let (a, ours) = program("OTW_Hit_A", &[(0, 0)]);
+    let (b, theirs) = program("OTW_Hit_B", &[(50, 50), (0, 0)]);
+    let (a1, [b1, b2]) = (ours[0], [theirs[0], theirs[1]]);
+    let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid(&b)));
+    let child = create_window(&b, &mut memory, CreateParams { class: "OTW_Hit_B".into(), style: WS_CHILD | WS_VISIBLE, parent: b1, x: 10, y: 10, width: 20, height: 20, ..CreateParams::default() });
+    b.shared.borrow_mut().gui.window_mut(b2).unwrap().region = Some(crate::win32::gfx::Region::from_rect(crate::win32::gfx::Rect::new(0, 0, 30, 30)));
+    crate::win32::zorder::publish(&b);
+    let at = |x: u32, y: u32| call(&a, "WindowFromPoint", &[x, y]);
+    assert_eq!(at(10, 10), b2, "inside its region");
+    assert_eq!(at(65, 65), child, "outside it: the child window of the one under it");
+    assert_eq!(at(90, 90), b1);
+    assert_eq!(at(40, 40), a1, "over none of B's");
+    b.shared.borrow_mut().gui.window_mut(b2).unwrap().ex_style |= crate::win32::see_through::WS_EX_LAYERED | crate::win32::see_through::WS_EX_TRANSPARENT;
+    b.shared.borrow_mut().gui.window_mut(child).unwrap().disabled = true;
+    crate::win32::zorder::publish(&b);
+    assert_eq!(at(10, 10), a1, "the mouse goes through it");
+    assert_eq!(at(65, 65), b1, "not a disabled child");
+    end_process(&a);
+    end_process(&b);
+}

@@ -33,6 +33,7 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
+use crate::win32::gfx::{Rect, Region};
 use crate::win32::kobj::{self, Kernel};
 use crate::win32::GuestWindow;
 
@@ -64,6 +65,66 @@ impl Entry {
     }
 }
 
+/// What `WindowFromPoint` needs of another process's top-level window
+/// (#1859), in that process's own (logical) units: where it is hit and its
+/// child windows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hit {
+    pub hwnd: u32,
+    /// Its window rectangle and client area on the screen.
+    pub rect: Rect,
+    pub client: Rect,
+    /// Its window region (`SetWindowRgn`), relative to the window.
+    pub region: Option<Region>,
+    /// Where the mouse goes through it (a layered window, #337).
+    pub through: crate::win32::see_through::Through,
+    /// Its visible child windows, each one after its parent, siblings
+    /// bottom to top.
+    pub children: Vec<Node>,
+}
+
+/// A child window of a [`Hit`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Node {
+    pub hwnd: u32,
+    /// Its parent: the index of another node, or `None` for the top-level
+    /// window.
+    pub parent: Option<usize>,
+    pub rect: Rect,
+    pub client: Rect,
+    pub region: Option<Region>,
+    pub enabled: bool,
+}
+
+impl Hit {
+    /// The window at screen point (x, y), as WindowFromPoint finds it
+    /// (measured, scripts/windows-oracle/notes/zorder1858.md): not outside
+    /// its window region nor where the mouse goes through it, the deepest
+    /// child there that is on show and enabled (a disabled one is passed
+    /// over), else the window itself. `None`: it is not hit there.
+    pub fn at(&self, x: i32, y: i32) -> Option<u32> {
+        let r = self.rect;
+        if !r.contains(x, y) || self.region.as_ref().is_some_and(|region| !region.contains(x - r.left, y - r.top)) || self.through.at(x - r.left, y - r.top) {
+            return None;
+        }
+        let (mut current, mut client) = (None::<usize>, self.client);
+        'down: for _ in 0..32 {
+            if !client.contains(x, y) {
+                break;
+            }
+            for (index, node) in self.children.iter().enumerate().rev() {
+                let inside = node.rect.contains(x, y) && node.region.as_ref().is_none_or(|region| region.contains(x - node.rect.left, y - node.rect.top));
+                if node.parent == current && node.enabled && inside {
+                    (current, client) = (Some(index), node.client);
+                    continue 'down;
+                }
+            }
+            break;
+        }
+        Some(current.map_or(self.hwnd, |index| self.children[index].hwnd))
+    }
+}
+
 /// The kernel's part: the programs' order and each one's windows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stack {
@@ -71,6 +132,9 @@ pub struct Stack {
     programs: Vec<u32>,
     /// Each process's top-level windows, bottom to top.
     windows: HashMap<u32, Vec<Entry>>,
+    /// Each process's top-level windows on show, as WindowFromPoint hits
+    /// them (#1859).
+    hits: HashMap<u32, Vec<Hit>>,
     /// When each minimized window was minimized (a count).
     minimized: HashMap<u32, u64>,
     next_minimized: u64,
@@ -126,6 +190,17 @@ impl Stack {
         self.windows.insert(pid, windows);
     }
 
+    /// Process `pid`'s top-level windows on show as WindowFromPoint hits
+    /// them (#1859).
+    pub fn publish_hits(&mut self, pid: u32, hits: Vec<Hit>) {
+        self.hits.insert(pid, hits);
+    }
+
+    /// How process `pid`'s top-level window `hwnd` is hit, if it told.
+    pub fn hit(&self, pid: u32, hwnd: u32) -> Option<&Hit> {
+        self.hits.get(&pid)?.iter().find(|h| h.hwnd == hwnd)
+    }
+
     /// Process `pid` ended.
     pub fn forget(&mut self, pid: u32) {
         if let Some(list) = self.windows.remove(&pid) {
@@ -134,6 +209,7 @@ impl Stack {
                 self.lowered.retain(|&h| h != entry.hwnd);
             }
         }
+        self.hits.remove(&pid);
         let before = self.programs.len();
         self.programs.retain(|&p| p != pid);
         if self.programs.len() != before {
@@ -290,6 +366,50 @@ pub fn entries(gui: &crate::win32::GuiState) -> Vec<Entry> {
         .collect()
 }
 
+/// This process's top-level windows on show as WindowFromPoint hits
+/// them from another process (#1859), with their child windows.
+pub fn hits(gui: &crate::win32::GuiState) -> Vec<Hit> {
+    use crate::win32::user::{client_size, nc_insets, rtl, WS_CHILD};
+    let mut children: HashMap<u32, Vec<&GuestWindow>> = HashMap::new();
+    for w in gui.windows.iter().filter(|w| w.parent != 0 && w.style & WS_CHILD != 0 && w.visible) {
+        children.entry(w.parent).or_default().push(w);
+    }
+    let client_of = |w: &GuestWindow, left: i32, top: i32| {
+        let (l, t, _, _) = nc_insets(w);
+        let (cw, ch) = client_size(w);
+        Rect::sized(left + l, top + t, cw, ch)
+    };
+    gui.windows
+        .iter()
+        .filter(|w| stacked(w) && w.visible && !w.minimized)
+        .map(|top| {
+            let mut nodes: Vec<Node> = Vec::new();
+            // (Each parent's children, parents first: a queue of the nodes
+            // whose children are still to be added.)
+            let mut queue: Vec<(Option<usize>, &GuestWindow, Rect)> = vec![(None, top, client_of(top, top.x, top.y))];
+            while let Some((parent, window, client)) = queue.pop() {
+                for child in children.get(&window.hwnd).into_iter().flatten() {
+                    let rect = Rect::sized(client.left + rtl::child_left(window, child), client.top + child.y, child.width, child.height);
+                    let node = Node { hwnd: child.hwnd, parent, rect, client: client_of(child, rect.left, rect.top), region: child.region.clone(), enabled: !child.disabled };
+                    queue.push((Some(nodes.len()), child, node.client));
+                    nodes.push(node);
+                }
+                if nodes.len() > 4096 {
+                    break;
+                }
+            }
+            Hit {
+                hwnd: top.hwnd,
+                rect: Rect::sized(top.x, top.y, top.width, top.height),
+                client: client_of(top, top.x, top.y),
+                region: top.region.clone(),
+                through: crate::win32::see_through::mouse_through(top),
+                children: nodes,
+            }
+        })
+        .collect()
+}
+
 /// Tell the kernel this process's windows' order when it changed.
 pub fn publish(ctx: &crate::win32::ApiContext) {
     publish_state(&mut ctx.shared.borrow_mut());
@@ -298,14 +418,19 @@ pub fn publish(ctx: &crate::win32::ApiContext) {
 /// [`publish`], of the process's state at hand.
 pub fn publish_state(shared: &mut crate::win32::SharedState) {
     let list = entries(&shared.gui);
+    let hits = hits(&shared.gui);
     // (A process that never had a window takes no place among the
     // programs.)
-    if list == shared.gui.stacked {
+    if list == shared.gui.stacked && hits == shared.gui.stacked_hits {
         return;
     }
     let pid = shared.pid;
-    kobj::with(|k| k.stack.publish(pid, list.clone()));
+    kobj::with(|k| {
+        k.stack.publish(pid, list.clone());
+        k.stack.publish_hits(pid, hits.clone());
+    });
     shared.gui.stacked = list;
+    shared.gui.stacked_hits = hits;
 }
 
 /// Where SetWindowPos puts top-level window `hwnd` of process `me` when
@@ -425,11 +550,24 @@ pub fn draw_order<T>(windows: &mut [T], band: impl Fn(&T) -> u8) {
 }
 
 /// `WindowFromPoint`'s answer when another process's window is over this
-/// one's at (x, y): that top-level window (0: this process's, or none,
-/// is on top there).
+/// one's at (x, y): that window, as it is hit there ([`Hit::at`]: its
+/// window region, a layered window the mouse goes through, the child
+/// window there, #1859). 0: this process's, or none, is on top there.
 pub fn other_at(ctx: &crate::win32::ApiContext, x: i32, y: i32) -> u32 {
     let me = ctx.shared.borrow().pid;
-    order(ctx).into_iter().find(|(_, e)| e.visible && !e.minimized && e.contains(x, y)).filter(|&(pid, _)| pid != me).map_or(0, |(_, e)| e.hwnd)
+    let order = order(ctx);
+    kobj::with(|k| {
+        for (pid, e) in order.iter().filter(|(_, e)| e.visible && !e.minimized && e.contains(x, y)) {
+            let hit = match k.stack.hit(*pid, e.hwnd) {
+                Some(hit) => hit.at(x, y),
+                None => Some(e.hwnd),
+            };
+            if let Some(hwnd) = hit {
+                return if *pid == me { 0 } else { hwnd };
+            }
+        }
+        0
+    })
 }
 
 /// The top-level windows of the desktop for EnumWindows, the top first:

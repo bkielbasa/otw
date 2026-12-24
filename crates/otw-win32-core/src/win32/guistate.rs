@@ -948,6 +948,8 @@ pub struct GuiState {
     /// The top-level windows as last told to the kernel's desktop Z order
     /// (`zorder::publish`, #1846).
     pub stacked: Vec<crate::win32::zorder::Entry>,
+    /// How its windows on show are hit, as last told to it (#1859).
+    pub stacked_hits: Vec<crate::win32::zorder::Hit>,
 }
 
 impl Default for GuiState {
@@ -1052,6 +1054,7 @@ impl Default for GuiState {
             retyped_dead: 0,
             published: Vec::new(),
             stacked: Vec::new(),
+            stacked_hits: Vec::new(),
         }
     }
 }

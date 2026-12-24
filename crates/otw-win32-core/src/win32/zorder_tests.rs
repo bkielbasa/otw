@@ -177,6 +177,38 @@ fn a_program_goes_right_under_another() {
     assert_eq!((stack.programs(), stack.changes), ([c, b, a].as_slice(), changes), "already there, or under no program: no change");
 }
 
+/// #1859: another process's window is hit as WindowFromPoint finds it
+/// (measured, notes/zorder1858.md): inside its window region, not where
+/// a layered WS_EX_TRANSPARENT window lets the mouse through, at its
+/// deepest child there on show and enabled (a disabled one passed over).
+#[test]
+fn another_processs_window_is_hit_in_its_region_and_at_its_child_there() {
+    use crate::win32::see_through::{WS_EX_LAYERED, WS_EX_TRANSPARENT};
+    use crate::win32::user::{WS_CHILD, WS_POPUP};
+    let popup = |hwnd, x, y, width, height| GuestWindow { hwnd, style: WS_POPUP, visible: true, x, y, width, height, ..Default::default() };
+    let child = |hwnd, parent, x, y, width, height| GuestWindow { parent, style: WS_CHILD, ..popup(hwnd, x, y, width, height) };
+    let mut gui = crate::win32::GuiState::default();
+    gui.windows.push(popup(0xB1, 200, 200, 400, 300));
+    gui.windows.push(child(0xC1, 0xB1, 250, 150, 100, 40));
+    gui.windows.push(child(0xC2, 0xC1, 10, 10, 20, 20));
+    gui.windows.push(GuestWindow { visible: false, ..child(0xC3, 0xB1, 0, 0, 50, 50) });
+    gui.windows.push(GuestWindow { region: Some(Region::from_rect(Rect::new(0, 0, 100, 100))), ..popup(0xB2, 250, 250, 400, 300) });
+    gui.windows.push(GuestWindow { ex_style: WS_EX_LAYERED | WS_EX_TRANSPARENT, ..popup(0xB3, 300, 120, 200, 60) });
+    gui.windows.push(GuestWindow { minimized: true, ..popup(0xB4, 0, 0, 50, 50) });
+    let hits = hits(&gui);
+    assert_eq!(hits.iter().map(|h| h.hwnd).collect::<Vec<_>>(), [0xB1, 0xB2, 0xB3], "those on show");
+    let at = |index: usize, x, y| hits[index].at(x, y);
+    assert_eq!(at(1, 260, 260), Some(0xB2), "inside its region");
+    assert_eq!(at(1, 580, 480), None, "outside it");
+    assert_eq!(at(0, 580, 480), Some(0xB1));
+    assert_eq!(at(0, 500, 370), Some(0xC1), "its child");
+    assert_eq!(at(0, 465, 365), Some(0xC2), "the child's child");
+    assert_eq!(at(0, 210, 210), Some(0xB1), "not a hidden child");
+    assert_eq!(at(2, 400, 170), None, "layered, WS_EX_TRANSPARENT: the mouse goes through");
+    gui.window_mut(0xC1).unwrap().disabled = true;
+    assert_eq!(super::hits(&gui)[0].at(500, 370), Some(0xB1), "a disabled child is passed over");
+}
+
 /// A process tells its windows (bottom to top, not children, not
 /// message-only) once they changed; one that never had a window takes no
 /// place among the programs.
