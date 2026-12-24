@@ -89,15 +89,18 @@ pub(super) fn block(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) {
 /// note goes.
 pub(super) fn cancelled(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
     let (pid, thread) = me(ctx, memory);
-    let mut b = blocked();
+    let b = blocked();
     let Some(at) = b.iter().position(|x| x.pid == pid && x.thread == thread) else { return false };
     if !b[at].cancelled {
         return false;
     }
-    b.remove(at);
     drop(b);
     sync::asleep::read_over(ctx, thread);
+    // (Its end goes first, its note after: at no moment is the end held
+    // by a call that no longer shows as cancelled, which a test looking
+    // between the two took for one still waiting.)
     turn::release(ctx, memory);
+    blocked().retain(|x| x.pid != pid || x.thread != thread);
     true
 }
 
@@ -172,6 +175,13 @@ pub(super) fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, handl
             return Some(Err(ERROR_OPERATION_ABORTED));
         }
     }
+}
+
+/// Whether the blocking pipe read or connect of thread `thread` of `pid`
+/// was cancelled and has not yet returned (a test's look).
+#[cfg(test)]
+pub(super) fn is_cancelled_blocked(pid: u32, thread: u32) -> bool {
+    blocked().iter().any(|x| x.pid == pid && x.thread == thread && x.cancelled)
 }
 
 /// Whether thread `thread` of process `pid` waits in a blocking pipe read

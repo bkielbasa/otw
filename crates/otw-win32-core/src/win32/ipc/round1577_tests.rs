@@ -69,7 +69,15 @@ impl Q {
             let writing = holds && kobj::with(|k| k.pipes.values().any(|p| (0..2).any(|to| p.stalled[to].iter().any(|s| s.pid == pid && s.thread == thread && !s.cancelled && !p.stall_done(to, s)))));
             // (A call whose turn came is about to go, as it has gone on
             // Windows by the probe's Sleep(300).)
-            let queued = turn::is_queued(pid, thread) && !turn::over(pid, thread);
+            // (A call queued behind one that was cancelled goes once that
+            // returns: its thread, not yet back on the CPU, does not make
+            // the queued one wait, as it has not on Windows by the
+            // Sleep(200).)
+            let ending = |(p, t): (u32, u32)| {
+                cancel::is_cancelled_blocked(p, t) || kobj::with(|k| k.pipes.values().any(|pipe| (0..2).any(|to| pipe.stalled[to].iter().any(|s| s.pid == p && s.thread == t && s.cancelled))))
+            };
+            let behind_ending = turn::holders_ahead_of(pid, thread).into_iter().any(ending);
+            let queued = turn::is_queued(pid, thread) && !turn::over(pid, thread) && !behind_ending;
             if writing || cancel::is_blocked(pid, thread) || queued || wait_named::is_waiting(pid, thread) {
                 return true;
             }
@@ -199,9 +207,17 @@ impl Me {
     }
 
     fn wnpt(&mut self, label: &str, ms: u32, expect: u32) {
-        let began = std::time::Instant::now();
+        // Whether it answered at once is whether it began a wait, not how
+        // fast the host was; one that did wait ended with its timeout.
+        let (before, began) = (wait_named::begun(), std::time::Instant::now());
         let (ret, gle) = self.checked("WaitNamedPipeA", &[NAME, u64::from(ms)], false);
-        let line = Self::res(label, ret, gle) + &format!(" took={}", took(began.elapsed().as_millis(), expect));
+        let took = if wait_named::begun() == before {
+            "none"
+        } else {
+            assert!(began.elapsed().as_millis() + 20 >= u128::from(expect), "{label}: timed out early");
+            "timeout"
+        };
+        let line = Self::res(label, ret, gle) + &format!(" took={took}");
         self.lines.push(line);
     }
 

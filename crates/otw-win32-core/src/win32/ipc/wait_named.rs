@@ -114,6 +114,8 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, t
                     ms => ms,
                 };
                 let deadline = (ms != NMPWAIT_WAIT_FOREVER).then(|| std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms)));
+                #[cfg(test)]
+                BEGUN.with(|b| b.set(b.get() + 1));
                 let mut w = waits();
                 w.retain(|(p, t, _, _)| *p != pid || *t != thread);
                 w.push((pid, thread, name.clone(), deadline));
@@ -156,6 +158,19 @@ pub(super) fn over(pid: u32, thread: u32) -> bool {
     }
     let name = waits().iter().find(|(p, t, _, _)| *p == pid && *t == thread).map(|(_, _, n, _)| n.clone());
     name.is_some_and(|name| now(&name).is_some())
+}
+
+#[cfg(test)]
+::std::thread_local! {
+    /// How many waits this thread has begun (a test tells a call that
+    /// answered at once from one that waited without a clock).
+    static BEGUN: ::std::cell::Cell<u32> = const { ::std::cell::Cell::new(0) };
+}
+
+/// The waits this thread has begun so far (a test's look).
+#[cfg(test)]
+pub(super) fn begun() -> u32 {
+    BEGUN.with(|b| b.get())
 }
 
 /// Whether thread `thread` of `pid` waits in WaitNamedPipe (a test's look).
