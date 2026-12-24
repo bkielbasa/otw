@@ -12,7 +12,9 @@ use crate::platform::prelude::*;
 pub fn signature(name: &str) -> Option<&'static str> {
     Some(match name {
         // ── Start-up and memory ──
-        "GdiplusShutdown" | "GdipAlloc" | "GdipFree" | "GdiplusNotificationHook" | "GdiplusNotificationUnhook" => "p",
+        "GdiplusShutdown" | "GdipAlloc" | "GdipFree" | "GdiplusNotificationHook" | "GdiplusNotificationUnhook"
+        // GdiplusStartupOutput's hooks (`api::startup`).
+        | "OTW_NotificationHook" | "OTW_NotificationUnhook" => "p",
         "GdiplusStartup" => "ppp",
         // An HPALETTE, not a status.
         "GdipCreateHalftonePalette" => "",

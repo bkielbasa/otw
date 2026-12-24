@@ -285,6 +285,8 @@ pub struct State {
     generic: [u32; 2],
     /// Multi-frame saves under way (SaveFlag MultiFrame), by image.
     pub saves: HashMap<u32, Saving>,
+    /// GdiplusStartup's tokens and the notification hooks taken (#1849).
+    session: api::Session,
 }
 
 /// A multi-frame file being saved: its encoder, where it goes, the pages

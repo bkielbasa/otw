@@ -21,8 +21,10 @@ mod matrices;
 mod paths;
 mod pens;
 mod regions;
+mod startup;
+pub use self::startup::Session;
 pub use self::{fonts_api::*, images::*};
-use self::{brushes::*, drawing::*, formats::*, graphics::*, matrices::*, paths::*, pens::*, regions::*};
+use self::{brushes::*, drawing::*, formats::*, graphics::*, matrices::*, paths::*, pens::*, regions::*, startup::startup};
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> u32 {
     let int = name.ends_with('I');
@@ -116,48 +118,4 @@ fn put_bool(memory: &mut dyn GuestMemory, va: u64, value: bool) -> u32 {
     }
     write_u32(memory, va, u32::from(value));
     OK
-}
-
-// ── Start-up ─────────────────────────────────────────────────────────────
-
-fn startup(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
-    Some(match name {
-        // (&token, input, &output): nothing runs in the background. A
-        // program that asks for no background thread gets the hooks it is
-        // to call instead.
-        "GdiplusStartup" => {
-            if a.p(0) == 0 || a.p(1) == 0 {
-                return Some(INVALID_PARAMETER);
-            }
-            write_pointer(memory, a.p(0), 1);
-            let size = memory.ptr_size();
-            let suppress = read_dword(memory, a.p(1) + 2 * u64::from(size)).unwrap_or(0) != 0;
-            if a.p(2) != 0 {
-                let thunk = |name: &str| if suppress && size == 4 { crate::win32::kernel32::import_thunk(ctx, "gdiplus.dll", name).unwrap_or(0) } else { 0 };
-                let (hook, unhook) = (thunk("GdiplusNotificationHook"), thunk("GdiplusNotificationUnhook"));
-                write_pointer(memory, a.p(2), u64::from(hook));
-                write_pointer(memory, a.p(2) + u64::from(size), u64::from(unhook));
-            }
-            OK
-        }
-        "GdiplusNotificationHook" => {
-            write_pointer(memory, a.p(0), 1);
-            OK
-        }
-        "GdiplusNotificationUnhook" | "GdiplusShutdown" => OK,
-        // GDI's halftone palette; Windows Forms asks for it when it paints
-        // (Graphics.GetHalftonePalette).
-        "GdipCreateHalftonePalette" => {
-            gdi::dispatch(ctx, memory, &crate::kernel::pe::ImportName::ByName("CreateHalftonePalette".into()), &[0])
-                .map_or(0, |outcome| outcome.value)
-        }
-        "GdipAlloc" => ctx.shared.borrow_mut().heap.alloc(a.u(0).max(1)).unwrap_or(0),
-        "GdipFree" => {
-            if a.u(0) != 0 {
-                ctx.shared.borrow_mut().heap.free(a.u(0));
-            }
-            OK
-        }
-        _ => return None,
-    })
 }

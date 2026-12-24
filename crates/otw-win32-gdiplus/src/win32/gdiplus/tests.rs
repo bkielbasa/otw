@@ -822,6 +822,7 @@ fn winforms_makes_its_default_font_from_a_logfont() {
     // unit and height; ToHfont reads the LOGFONT back. A 64-bit program.
     let (ctx, mut m) = x64();
     let status = |ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]| call(ctx, m, name, args).unwrap().wide.unwrap() as u32;
+    let _ = m.write_u32(0x110, 1);
     assert_eq!(status(&ctx, &mut m, "GdiplusStartup", &[0x100, 0x110, 0x120]), OK);
     assert_ne!(m.read_u64(0x100), Some(0), "a token");
     let mut lf = vec![0u8; 92];
@@ -862,6 +863,7 @@ fn a_logfont_of_a_substituted_name_is_the_font_it_stands_for() {
     // Microsoft Sans Serif (FontSubstitutes), as on Windows.
     let (ctx, mut m) = x64();
     let status = |ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]| call(ctx, m, name, args).unwrap().wide.unwrap() as u32;
+    let _ = m.write_u32(0x110, 1);
     assert_eq!(status(&ctx, &mut m, "GdiplusStartup", &[0x100, 0x110, 0x120]), OK);
     for (name, family) in [("MS Shell Dlg", "Microsoft Sans Serif"), ("MS Shell Dlg 2", "Tahoma"), ("Segoe UI", "Segoe UI")] {
         let mut lf = vec![0u8; 92];
