@@ -1364,10 +1364,14 @@ impl Kernel {
             match self.processes.get(&to) {
                 Some(process) if process.exit.is_some() => to = process.parent,
                 Some(_) => break,
-                // The Linux runner's first program (1) is not among the
-                // processes started; 0 is no process.
+                // The headless runner's first program (`tid::first_program`,
+                // no longer 1 since #1931) is not among the processes
+                // started; 0 is no process. (#2034: with `1` here, the
+                // input an elevated or helper child gave back to it was
+                // dropped, and msiexec's last message box waited for an
+                // Enter that never came.)
                 None => {
-                    if to != 1 {
+                    if to != crate::win32::tid::first_program() {
                         return;
                     }
                     break;
@@ -2389,6 +2393,10 @@ fn wake_shared() {
     });
     count(1, n as u64);
 }
+
+#[cfg(test)]
+#[path = "kobj_script_tests.rs"]
+mod script_tests;
 
 #[cfg(test)]
 mod tests {
