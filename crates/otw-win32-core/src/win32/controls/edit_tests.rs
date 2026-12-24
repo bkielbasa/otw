@@ -1009,3 +1009,147 @@ fn em_getsel_answers_makelong_of_the_positions_cut_to_16_bits_as_on_windows() {
     }
     assert_eq!(replayed, 11 + 5);
 }
+
+/// #1878: WM_PAINT with a DC in wParam draws the edit into that DC and
+/// leaves the window invalid, as Windows' edit does (winscp1878.c's
+/// `wmpaint-dc` lines, Server 2025 and 2022: "22" inked in the DC, the
+/// update region still there). The Delphi VCL paints a double-buffered
+/// control so: WinSCP's Port number field was drawn into its window,
+/// which the VCL had validated, and its memory DC copied over it empty.
+#[test]
+fn wm_paint_with_a_dc_draws_into_it_and_leaves_the_window_invalid() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::default();
+    for style in [0x4 | 0x80 | 0x2, 0x80] {
+        let hwnd = edit_with_font(&ctx, &mut memory, style, 66, 17, 0, b"22");
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            w.update = gfx::Region::from_rect(Rect::new(0, 0, 66, 17));
+        }
+        let target = ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(66, 17, 24), dib: None }));
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
+        let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
+        call(&mut memory, "SelectObject", &[hdc, target]);
+        call(&mut memory, "PatBlt", &[hdc, 0, 0, 66, 17, 0x0000_0042]);
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, user::WM_PAINT, hdc, 0), 0);
+        let shared = ctx.shared.borrow();
+        let s = shared.gdi.bitmap_surface(target).unwrap();
+        // (The DC was black: the edit's white background, and its black
+        // text in it, columns of both.)
+        let pixel = |x: i32, y: i32| s.get(x, y).map_or(0, |p| p & 0xFF_FFFF);
+        let glyphs = (0..66).filter(|&x| (1..16).any(|y| pixel(x, y) == 0xFF_FFFF) && (1..16).any(|y| pixel(x, y) == 0)).count();
+        assert!(pixel(33, 1) == 0xFF_FFFF && glyphs >= 2, "style {style:#x}: drawn into the DC ({glyphs} glyph columns)");
+        assert!(!shared.gui.window(hwnd).unwrap().update.is_empty(), "style {style:#x}: still invalid");
+    }
+}
+
+/// #1878: EM_SETRECT and EM_SETRECTNP set a multiline edit's formatting
+/// rectangle, as Windows (Server 2025 and 2022, x86 and x64,
+/// scripts/windows-oracle/winscp1878.c): the rectangle given, the
+/// border's inset in from its sides, and from its top and bottom when it
+/// is a line and the two insets high; not the margins, though a later
+/// EM_SETMARGINS moves it in by what they grow; NULL and WM_SIZE give back
+/// the client area's; a relative one (wParam 1) changes nothing; a
+/// single-line edit ignores both. Delphi's TUpDownEdit, WinSCP's Port
+/// number field, sends EM_SETRECTNP (0, 0, ClientWidth - 19, ClientHeight
+/// + 1) to its right-aligned multiline edit: its text ends there, left of
+/// the arrows over the edit's right (it drew under them, unseen).
+#[test]
+fn em_setrect_gives_a_multiline_edit_its_formatting_rectangle_as_on_windows() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::default();
+    let get_rect = |memory: &mut Sparse, hwnd: u32| {
+        edit_proc(&ctx, memory, hwnd, 0x00B2, 0, 0x5000);
+        let bytes = memory.read_bytes(0x5000, 16).unwrap();
+        let got: Vec<i32> = bytes.chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        [got[0], got[1], got[2], got[3]]
+    };
+    let set_rect = |memory: &mut Sparse, hwnd: u32, msg: u32, relative: u32, rect: Option<[i32; 4]>| {
+        let at = rect.map_or(0, |r| {
+            let bytes: Vec<u8> = r.iter().flat_map(|v| v.to_le_bytes()).collect();
+            memory.write_bytes(0x5100, &bytes).unwrap();
+            0x5100
+        });
+        edit_proc(&ctx, memory, hwnd, msg, relative, at);
+    };
+    let x_of = |memory: &mut Sparse, hwnd: u32, index: u32| edit_proc(&ctx, memory, hwnd, 0x00D6, index, 0) as u16 as i16 as i32;
+    let y_of = |memory: &mut Sparse, hwnd: u32, index: u32| (edit_proc(&ctx, memory, hwnd, 0x00D6, index, 0) >> 16) as u16 as i16 as i32;
+    // (ES_MULTILINE | ES_AUTOHSCROLL | ES_RIGHT; the System font, 16 high.)
+    const MULTI_RIGHT: u32 = 0x4 | 0x80 | 0x2;
+    let edit = |memory: &mut Sparse, hwnd: u32, style: u32, ex_style: u32, border: bool| {
+        let edge = if ex_style & 0x200 != 0 { 4 } else { 0 };
+        let mut window = crate::win32::GuestWindow { hwnd, class: "Edit".into(), style, ex_style, width: 70 + edge, height: 21 + edge, ..Default::default() };
+        window.control.border = border;
+        ctx.shared.borrow_mut().gui.windows.push(window);
+        memory.write_bytes(0x3000, b"22\0").unwrap();
+        edit_proc(&ctx, memory, hwnd, WM_SETTEXT, 0, 0x3000);
+    };
+
+    // No edge: the rectangle as given; the line ends at its right.
+    edit(&mut memory, 0x400, MULTI_RIGHT, 0, false);
+    let default = get_rect(&mut memory, 0x400);
+    let advance = x_of(&mut memory, 0x400, 1) - x_of(&mut memory, 0x400, 0);
+    assert_eq!(x_of(&mut memory, 0x400, 0), 70 - 2 * advance, "at the client area's right first");
+    set_rect(&mut memory, 0x400, 0x00B4, 0, Some([0, 0, 51, 22]));
+    assert_eq!(get_rect(&mut memory, 0x400), [0, 0, 51, 22]);
+    assert_eq!(x_of(&mut memory, 0x400, 0), 51 - 2 * advance, "ends at the rectangle's right");
+    set_rect(&mut memory, 0x400, 0x00B3, 0, Some([5, 3, 40, 18]));
+    assert_eq!(get_rect(&mut memory, 0x400), [5, 3, 40, 18]);
+    assert_eq!((x_of(&mut memory, 0x400, 0), y_of(&mut memory, 0x400, 0)), (40 - 2 * advance, 3));
+    set_rect(&mut memory, 0x400, 0x00B3, 1, Some([2, 1, -3, 0]));
+    assert_eq!(get_rect(&mut memory, 0x400), [5, 3, 40, 18], "a relative one changes nothing");
+    edit_proc(&ctx, &mut memory, 0x400, 0x00D3, 3, make_long(4, 6));
+    assert_eq!(get_rect(&mut memory, 0x400), [9, 3, 34, 18], "margins move it in");
+    set_rect(&mut memory, 0x400, 0x00B4, 0, Some([5, 3, 40, 18]));
+    assert_eq!(get_rect(&mut memory, 0x400), [5, 3, 40, 18], "and are not applied to a new one");
+    assert_eq!(edit_proc(&ctx, &mut memory, 0x400, 0x00D4, 0, 0), make_long(4, 6));
+    edit_proc(&ctx, &mut memory, 0x400, 0x00D3, 3, 0);
+    edit_proc(&ctx, &mut memory, 0x400, user::WM_SIZE, 0, make_long(70, 21));
+    assert_eq!(get_rect(&mut memory, 0x400), default, "a WM_SIZE gives back the client area's");
+    set_rect(&mut memory, 0x400, 0x00B4, 0, Some([-5, -4, 200, 100]));
+    assert_eq!(get_rect(&mut memory, 0x400), [-5, -4, 200, 100]);
+    set_rect(&mut memory, 0x400, 0x00B4, 0, None);
+    assert_eq!(get_rect(&mut memory, 0x400), default, "so does NULL");
+
+    // WS_EX_CLIENTEDGE (client area 70 x 21 here): a pixel in, from the
+    // top and bottom too when there is room for a line and two pixels.
+    edit(&mut memory, 0x500, MULTI_RIGHT, 0x200, false);
+    set_rect(&mut memory, 0x500, 0x00B4, 0, Some([0, 0, 51, 22]));
+    assert_eq!(get_rect(&mut memory, 0x500), [1, 1, 50, 21]);
+    set_rect(&mut memory, 0x500, 0x00B4, 0, Some([5, 3, 40, 18]));
+    assert_eq!(get_rect(&mut memory, 0x500), [6, 3, 39, 18], "15 high: no room for 16 and 2");
+    set_rect(&mut memory, 0x500, 0x00B4, 0, Some([-5, -4, 200, 100]));
+    assert_eq!(get_rect(&mut memory, 0x500), [-4, -3, 199, 99]);
+    // Its own WS_BORDER line: two pixels in.
+    edit(&mut memory, 0x600, MULTI_RIGHT, 0, true);
+    set_rect(&mut memory, 0x600, 0x00B4, 0, Some([0, 0, 51, 22]));
+    assert_eq!(get_rect(&mut memory, 0x600), [2, 2, 49, 20]);
+    set_rect(&mut memory, 0x600, 0x00B4, 0, Some([5, 3, 40, 18]));
+    assert_eq!(get_rect(&mut memory, 0x600), [7, 3, 38, 18]);
+    // A single-line edit keeps its own.
+    edit(&mut memory, 0x700, 0x80 | 0x2, 0x200, false);
+    let single = get_rect(&mut memory, 0x700);
+    set_rect(&mut memory, 0x700, 0x00B4, 0, Some([0, 0, 47, 18]));
+    set_rect(&mut memory, 0x700, 0x00B3, 0, Some([0, 0, 47, 18]));
+    assert_eq!(get_rect(&mut memory, 0x700), single);
+
+    // WinSCP's Port number field: 98 x 19 inside its edge, its arrows 15
+    // wide at its right; the text drawn inside the rectangle, ending at
+    // its right.
+    let port = edit_with_font(&ctx, &mut memory, 0x4600_00C6 | 0x0001_0100, 98, 19, 0, b"22");
+    edit_proc(&ctx, &mut memory, port, user::WM_SIZE, 0, make_long(98, 19));
+    set_rect(&mut memory, port, 0x00B4, 0, Some([0, 0, 98 - 15 - 2, 20]));
+    edit_proc(&ctx, &mut memory, port, 0x00B1, 2, 2);
+    edit_proc(&ctx, &mut memory, port, 0x00B7, 0, 0);
+    let advance = x_of(&mut memory, port, 1) - x_of(&mut memory, port, 0);
+    assert_eq!(x_of(&mut memory, port, 0), 80 - 2 * advance);
+    let target = ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(98, 19, 24), dib: None }));
+    let call = |memory: &mut Sparse, name: &str, args: &[u32]| gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
+    let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
+    call(&mut memory, "SelectObject", &[hdc, target]);
+    edit_paint(&ctx, &mut memory, port, hdc);
+    let shared = ctx.shared.borrow();
+    let s = shared.gdi.bitmap_surface(target).unwrap();
+    let background = s.get(0, 18).unwrap();
+    let ink: Vec<i32> = (0..98).filter(|&x| (0..19).any(|y| s.get(x, y) != Some(background))).collect();
+    assert!(!ink.is_empty() && ink[0] >= 80 - 2 * advance - 1 && *ink.last().unwrap() < 80, "{ink:?}");
+}

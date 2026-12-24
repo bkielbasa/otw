@@ -421,6 +421,9 @@ pub(super) fn edit_rect_x(w: &crate::win32::GuestWindow) -> (i32, i32) {
     let (inset, (left, right)) = (edit_inset(w), edit_set_margins(w));
     let width = client_size(w).0;
     if w.style & 0x4 != 0 {
+        if let Some(rect) = w.control.format_rect {
+            return (rect.left, rect.right);
+        }
         return (inset + left, width - inset - right);
     }
     let width = if width > 0 { width } else { w.control.format_width.unwrap_or(EDIT_EMPTY_FORMAT_WIDTH) };
@@ -450,6 +453,9 @@ pub(super) fn edit_margins(w: &crate::win32::GuestWindow) -> (i32, i32) {
 /// or 17 high at 0 (#862: run 50366315121). The text is not centred in
 /// a tall field.
 pub(super) fn edit_text_top(w: &crate::win32::GuestWindow, client_height: i32, line_height: i32) -> i32 {
+    if let Some(rect) = w.control.format_rect.filter(|_| w.style & 0x4 != 0) {
+        return rect.top;
+    }
     let inset = edit_inset(w);
     if client_height >= line_height + 2 * inset {
         inset

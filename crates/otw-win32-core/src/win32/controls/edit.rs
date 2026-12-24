@@ -540,6 +540,17 @@ fn edit_window_proc(
     let multiline = style & 0x4 != 0;
     let readonly = style & 0x800 != 0;
     match msg {
+        // WM_PAINT with a DC in wParam: drawn into that DC, the window
+        // left invalid, as Windows' edit does (#1878: winscp1878.c's
+        // `wmpaint-dc` lines). The Delphi VCL paints a double-buffered
+        // control so, into its memory DC, which it then copies to the
+        // window it has validated: WinSCP's Port number field, drawn into
+        // the window instead and cut to its empty update region, showed
+        // nothing.
+        WM_PAINT if wparam != 0 => {
+            edit_paint(ctx, memory, hwnd, wparam);
+            0
+        }
         WM_PAINT => {
             let ps = user::scratch(ctx, 80);
             let hdc = user::begin_paint(ctx, memory, hwnd, ps);
@@ -968,6 +979,12 @@ fn edit_window_proc(
                 let margins = (side(1, left, current.0, default.0), side(2, right, current.1, default.1));
                 if let Some(w) = shared.gui.window_mut(hwnd) {
                     w.control.margins = Some(margins);
+                    // (A rectangle EM_SETRECT set moves in by what the
+                    // margins grew: Windows, #1878.)
+                    if let Some(rect) = w.control.format_rect.as_mut() {
+                        rect.left += margins.0 - current.0;
+                        rect.right -= margins.1 - current.1;
+                    }
                 }
             }
             edit_sync_scroll(ctx, hwnd);
@@ -1005,6 +1022,42 @@ fn edit_window_proc(
             let (index, line) = EditLayout::of(&shared, w).hit(lparam as u16 as i16 as i32, (lparam >> 16) as u16 as i16 as i32);
             make_long(index as i32, line as i32)
         }
+        // EM_SETRECT, EM_SETRECTNP (no redraw): a multiline edit's
+        // formatting rectangle, which a single-line edit ignores. As
+        // Windows (#1878: scripts/windows-oracle/winscp1878.c, Server 2025
+        // and 2022): the rectangle given, its border's inset in from the
+        // sides, and from the top and bottom when it is a line and the two
+        // insets high; the margins not applied (EM_SETMARGINS later moves
+        // it in by what they grow); NULL, and the next WM_SIZE, give back
+        // the client area's; one relative to the current (wParam 1)
+        // changes nothing there. Delphi's TUpDownEdit (WinSCP's Port
+        // number field) ends its right-aligned text left of its arrows so.
+        0x00B3 | 0x00B4 => {
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(w) = shared.gui.window(hwnd) else {
+                    return 0;
+                };
+                if w.style & 0x4 == 0 || wparam != 0 {
+                    return 0;
+                }
+                let inset = edit_inset(w);
+                let height = edit_font(&shared, w).height;
+                let rect = if lparam != 0 { gdi::read_rect(memory, lparam) } else { None };
+                let rect = rect.map(|r| {
+                    let down = if r.bottom - r.top >= height + 2 * inset { inset } else { 0 };
+                    Rect::new(r.left + inset, r.top + down, r.right - inset, r.bottom - down)
+                });
+                if let Some(w) = shared.gui.window_mut(hwnd) {
+                    w.control.format_rect = rect;
+                }
+            }
+            edit_sync_scroll(ctx, hwnd);
+            if msg == 0x00B3 {
+                redraw(ctx, hwnd);
+            }
+            0
+        }
         // EM_GETRECT: the formatting rectangle, inside the margins.
         0x00B2 => {
             let rect = {
@@ -1015,6 +1068,12 @@ fn edit_window_proc(
                 let layout = EditLayout::of(&shared, w);
                 let ch = client_size(w).1;
                 let (left, right) = edit_rect_x(w);
+                if let Some(rect) = w.control.format_rect.filter(|_| layout.multiline) {
+                    if lparam != 0 {
+                        let _ = gdi::write_rect(memory, lparam, rect);
+                    }
+                    return 0;
+                }
                 // (A multiline one's ends with its last whole line; a
                 // single-line one's with its line, or the client area.)
                 let lines = if layout.multiline { ((ch - 2 * layout.y) / layout.font.height.max(1)).max(1) } else { 1 };
@@ -1168,10 +1227,12 @@ fn edit_window_proc(
         // formatting rectangle keeps, #1000.)
         user::WM_SIZE => {
             let width = (lparam & 0xFFFF) as i32;
-            if width > 0 {
-                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                if width > 0 {
                     w.control.format_width = Some(width);
                 }
+                // (EM_SETRECT's rectangle gives way to the client area's.)
+                w.control.format_rect = None;
             }
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }

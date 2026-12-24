@@ -147,6 +147,10 @@ pub struct ControlState {
     /// one; a single-line edit whose client area is empty keeps its
     /// formatting rectangle that wide (#1000). None: never had one.
     pub format_width: Option<i32>,
+    /// EDIT: a multiline one's formatting rectangle as EM_SETRECT or
+    /// EM_SETRECTNP set it (inside its border's inset), until a WM_SIZE
+    /// or a NULL rectangle; None: its client area's (#1878).
+    pub format_rect: Option<crate::win32::gfx::Rect>,
     /// EDIT: made with WS_BORDER (and no WS_EX_CLIENTEDGE), it dropped
     /// the style and draws the border itself, inside its client area
     /// (#862).
