@@ -157,12 +157,188 @@ static void icons1991(void) {
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
 }
 
+/* Round 2016 (`shfi1920.exe icons2016`): what decides the image a program
+ * asked by its full path with SHGFI_USEFILEATTRIBUTES gets (round 1991 saw a
+ * new one, 60, for a program that exists), and which flags fill
+ * dwAttributes (SHGFI_ICON alone gave 0x40000145). Copies of cmd.exe in a
+ * folder of their own, asked by name and from the disk, in varied order. */
+static void icons2016(void) {
+    WCHAR dir[MAX_PATH], path[MAX_PATH], cmd[MAX_PATH], self[MAX_PATH], rel[MAX_PATH];
+    GetTempPathW(MAX_PATH, dir);
+    lstrcatW(dir, L"p2016");
+    CreateDirectoryW(dir, NULL);
+    wsprintfW(path, L"%s\\sub", dir);
+    CreateDirectoryW(path, NULL);
+    GetSystemDirectoryW(cmd, MAX_PATH);
+    lstrcatW(cmd, L"\\cmd.exe");
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    static const WCHAR *copies[] = {L"e.exe", L"f.exe", L"g.exe", L"h.exe", L"i.exe", L"j.exe"};
+    for (int i = 0; i < 6; i++) {
+        wsprintfW(path, L"%s\\%s", dir, copies[i]);
+        CopyFileW(cmd, path, FALSE);
+    }
+    wsprintfW(path, L"%s\\noicon.exe", dir);
+    CopyFileW(self, path, FALSE);
+    wsprintfW(path, L"%s\\x.txt", dir);
+    HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD n;
+    WriteFile(h, "x", 1, &n, NULL);
+    CloseHandle(h);
+    kind(L".zz1", L"otw2016.one", REG_SZ, L"%1");
+    wsprintfW(path, L"%s\\d.zz1", dir);
+    CopyFileW(cmd, path, FALSE);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+    printf("icons2016:\n");
+    count("start");
+    #define PATH_OF(name) (wsprintfW(path, L"%s\\%s", dir, name), path)
+    #define BY_NAME (SMALL_LIST | SHGFI_USEFILEATTRIBUTES | SHGFI_TYPENAME)
+    ask("attrs e.exe first", PATH_OF(L"e.exe"), FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs e.exe first");
+    ask("attrs e.exe again", PATH_OF(L"e.exe"), FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs e.exe again");
+    ask("real e.exe", PATH_OF(L"e.exe"), 0, SMALL_LIST | SHGFI_TYPENAME);
+    count("real e.exe");
+    ask("attrs e.exe after real", PATH_OF(L"e.exe"), FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs e.exe after real");
+    ask("real f.exe", PATH_OF(L"f.exe"), 0, SMALL_LIST | SHGFI_TYPENAME);
+    count("real f.exe");
+    ask("attrs f.exe after real", PATH_OF(L"f.exe"), FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs f.exe after real");
+    ask("attrs g.exe zero", PATH_OF(L"g.exe"), 0, BY_NAME);
+    count("attrs g.exe zero");
+    ask("attrs g.exe archive", PATH_OF(L"g.exe"), FILE_ATTRIBUTE_ARCHIVE, BY_NAME);
+    count("attrs g.exe archive");
+    ask("attrs h.exe no type", PATH_OF(L"h.exe"), FILE_ATTRIBUTE_NORMAL, SMALL_LIST | SHGFI_USEFILEATTRIBUTES);
+    count("attrs h.exe no type");
+    ask("attrs h.exe large", PATH_OF(L"h.exe"), FILE_ATTRIBUTE_NORMAL, SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES);
+    ask("attrs i.exe icon", PATH_OF(L"i.exe"), FILE_ATTRIBUTE_NORMAL, SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES);
+    count("attrs i.exe icon");
+    ask("attrs noicon.exe", PATH_OF(L"noicon.exe"), FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs noicon.exe");
+    ask("attrs missing.exe", PATH_OF(L"missing.exe"), FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs missing.exe");
+    ask("attrs missing dir", L"C:\\otw-no-dir-2016\\z.exe", FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs missing dir");
+    ask("attrs bare e.exe", L"e.exe", FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs bare e.exe");
+    ask("attrs bare cmd.exe", L"cmd.exe", FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs bare cmd.exe");
+    SetCurrentDirectoryW(dir);
+    ask("attrs bare j.exe in its folder", L"j.exe", FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs bare j.exe in its folder");
+    ask("attrs relative sub", L".\\j.exe", FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs relative");
+    ask("attrs system cmd.exe", cmd, FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs system cmd.exe");
+    ask("real system cmd.exe", cmd, 0, SMALL_LIST | SHGFI_TYPENAME);
+    count("real system cmd.exe");
+    ask("attrs d.zz1", PATH_OF(L"d.zz1"), FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs d.zz1");
+    ask("attrs x.txt", PATH_OF(L"x.txt"), FILE_ATTRIBUTE_NORMAL, BY_NAME);
+    count("attrs x.txt");
+    ask("attrs folder", PATH_OF(L"sub"), FILE_ATTRIBUTE_DIRECTORY, BY_NAME);
+    count("attrs folder");
+    /* dwAttributes of what is asked. */
+    static const struct { const char *what; const WCHAR *name; DWORD attributes; UINT flags; } parts[] = {
+        {"flags icon small", L"e.exe", 0, SHGFI_ICON | SHGFI_SMALLICON},
+        {"flags icon large", L"e.exe", 0, SHGFI_ICON},
+        {"flags icon+index", L"e.exe", 0, SHGFI_ICON | SHGFI_SYSICONINDEX},
+        {"flags icon+type", L"e.exe", 0, SHGFI_ICON | SHGFI_TYPENAME},
+        {"flags icon+display", L"e.exe", 0, SHGFI_ICON | SHGFI_DISPLAYNAME},
+        {"flags icon+attributes", L"e.exe", 0, SHGFI_ICON | SHGFI_ATTRIBUTES},
+        {"flags icon by name", L"e.exe", FILE_ATTRIBUTE_NORMAL, SHGFI_ICON | SHGFI_USEFILEATTRIBUTES},
+        {"flags icon txt", L"x.txt", 0, SHGFI_ICON},
+        {"flags icon txt by name", L"x.txt", FILE_ATTRIBUTE_NORMAL, SHGFI_ICON | SHGFI_USEFILEATTRIBUTES},
+        {"flags icon folder", L"sub", 0, SHGFI_ICON},
+        {"flags icon folder by name", L"sub", FILE_ATTRIBUTE_DIRECTORY, SHGFI_ICON | SHGFI_USEFILEATTRIBUTES},
+        {"flags icon missing", L"missing.exe", 0, SHGFI_ICON},
+        {"flags icon noicon", L"noicon.exe", 0, SHGFI_ICON},
+        {"flags icon zz1", L"d.zz1", 0, SHGFI_ICON},
+        {"flags icon unknown ext", L"x.zzq", FILE_ATTRIBUTE_NORMAL, SHGFI_ICON | SHGFI_USEFILEATTRIBUTES},
+        {"flags index real", L"e.exe", 0, SHGFI_SYSICONINDEX},
+        {"flags index+type real", L"e.exe", 0, SHGFI_SYSICONINDEX | SHGFI_TYPENAME},
+        {"flags openicon", L"sub", 0, SHGFI_ICON | SHGFI_OPENICON},
+        {"flags selected", L"e.exe", 0, SHGFI_ICON | SHGFI_SELECTED},
+        {"flags linkoverlay", L"e.exe", 0, SHGFI_ICON | SHGFI_LINKOVERLAY},
+        {"flags iconlocation", L"e.exe", 0, SHGFI_ICONLOCATION},
+        {"flags exetype", L"e.exe", 0, SHGFI_EXETYPE},
+        {"flags attributes only", L"e.exe", 0, SHGFI_ATTRIBUTES},
+        {"flags attributes by name", L"e.exe", FILE_ATTRIBUTE_NORMAL, SHGFI_ATTRIBUTES | SHGFI_USEFILEATTRIBUTES},
+        {"flags type only", L"e.exe", 0, SHGFI_TYPENAME},
+    };
+    for (int i = 0; i < sizeof parts / sizeof *parts; i++)
+        ask(parts[i].what, PATH_OF(parts[i].name), parts[i].attributes, parts[i].flags);
+    ask("flags icon empty", L"", 0, SHGFI_ICON);
+    ask("flags icon+attributes folder", PATH_OF(L"sub"), 0, SHGFI_ICON | SHGFI_ATTRIBUTES);
+    ask("flags linkoverlay+attributes", PATH_OF(L"e.exe"), 0, SHGFI_ICON | SHGFI_LINKOVERLAY | SHGFI_ATTRIBUTES);
+    ask("flags linkoverlay folder", PATH_OF(L"sub"), 0, SHGFI_ICON | SHGFI_LINKOVERLAY);
+    /* Spellings of one file's path (the temporary folder's name has an 8.3
+     * component): k.exe by name short, long, again; real short, long. l.exe
+     * real long first. */
+    {
+        WCHAR lng[MAX_PATH], dirs[MAX_PATH];
+        GetLongPathNameW(dir, lng, MAX_PATH);
+        GetShortPathNameW(dir, dirs, MAX_PATH);
+        printf("spellings: short==long %d\n", !lstrcmpW(dirs, lng));
+        static const WCHAR *more[] = {L"k.exe", L"l.exe", L"m.exe"};
+        for (int i = 0; i < 3; i++) {
+            wsprintfW(path, L"%s\\%s", dir, more[i]);
+            CopyFileW(cmd, path, FALSE);
+        }
+        WCHAR a[MAX_PATH];
+        wsprintfW(a, L"%s\\k.exe", dirs);
+        ask("spell k.exe attrs short", a, FILE_ATTRIBUTE_NORMAL, BY_NAME);
+        count("spell k.exe attrs short");
+        wsprintfW(a, L"%s\\k.exe", lng);
+        ask("spell k.exe attrs long", a, FILE_ATTRIBUTE_NORMAL, BY_NAME);
+        count("spell k.exe attrs long");
+        wsprintfW(a, L"%s\\K.EXE", lng);
+        ask("spell k.exe attrs upper", a, FILE_ATTRIBUTE_NORMAL, BY_NAME);
+        count("spell k.exe attrs upper");
+        wsprintfW(a, L"%s\\sub\\..\\k.exe", lng);
+        ask("spell k.exe attrs dotdot", a, FILE_ATTRIBUTE_NORMAL, BY_NAME);
+        count("spell k.exe attrs dotdot");
+        wsprintfW(a, L"%s/k.exe", lng);
+        ask("spell k.exe attrs slash", a, FILE_ATTRIBUTE_NORMAL, BY_NAME);
+        count("spell k.exe attrs slash");
+        wsprintfW(a, L"%s\\k.exe", dirs);
+        ask("spell k.exe real short", a, 0, SMALL_LIST | SHGFI_TYPENAME);
+        count("spell k.exe real short");
+        wsprintfW(a, L"%s\\k.exe", lng);
+        ask("spell k.exe real long", a, 0, SMALL_LIST | SHGFI_TYPENAME);
+        count("spell k.exe real long");
+        wsprintfW(a, L"%s\\L.EXE", lng);
+        ask("spell l.exe real upper", a, 0, SMALL_LIST | SHGFI_TYPENAME);
+        count("spell l.exe real upper");
+        wsprintfW(a, L"%s\\l.exe", lng);
+        ask("spell l.exe real long", a, 0, SMALL_LIST | SHGFI_TYPENAME);
+        count("spell l.exe real long");
+        wsprintfW(a, L"%s\\l.exe", dirs);
+        ask("spell l.exe real short", a, 0, SMALL_LIST | SHGFI_TYPENAME);
+        count("spell l.exe real short");
+        wsprintfW(a, L"%s\\l.exe", lng);
+        ask("spell l.exe attrs long", a, FILE_ATTRIBUTE_NORMAL, BY_NAME);
+        count("spell l.exe attrs long");
+        wsprintfW(a, L"%s\\m.exe", lng);
+        ask("spell m.exe icon attrs long", a, FILE_ATTRIBUTE_NORMAL, SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES);
+        ask("spell m.exe attrs long", a, FILE_ATTRIBUTE_NORMAL, BY_NAME);
+        count("spell m.exe attrs long");
+    }
+    SetCurrentDirectoryW(L"C:\\");
+    unkind(L".zz1", L"otw2016.one");
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+}
+
 int main(int argc, char **argv) {
     SHFILEINFOW info;
     WCHAR dir[MAX_PATH], path[MAX_PATH];
     CoInitialize(NULL);
     small_list = SHGetFileInfoW(L"", 0, &info, sizeof info, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
     large_list = SHGetFileInfoW(L"", 0, &info, sizeof info, SHGFI_SYSICONINDEX);
+    if (argc > 1 && !strcmp(argv[1], "icons2016")) {
+        icons2016();
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "icons1991")) {
         icons1991();
         return 0;

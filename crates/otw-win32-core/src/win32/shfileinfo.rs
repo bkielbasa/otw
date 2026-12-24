@@ -20,6 +20,12 @@
 //!   known kind's, 1). The icons files bring (a program's own, a class's
 //!   `DefaultIcon`) are added from 50 on as they are met, each source
 //!   once, to both lists (round `icons1991`, run 51661825719: `file_image`).
+//!   A program asked by attributes alone is the same image when its whole
+//!   path names a file that is there (round `icons2016`, run 51679705243:
+//!   `own_icon_key`); a bare or relative name, a file that is not there or
+//!   has no icons gets 2.
+//! - SHGFI_ICON without SHGFI_ATTRIBUTES (or with SHGFI_LINKOVERLAY: none)
+//!   fills dwAttributes with 0x40000145 for a file, 0x7080014D for a folder.
 //! - SHGFI_USEFILEATTRIBUTES takes the kind from the name and the
 //!   attributes given (FILE_ATTRIBUTE_DIRECTORY: a folder), whatever is
 //!   on disk; without it, from the file.
@@ -51,6 +57,7 @@ pub const SHGFI_DISPLAYNAME: u32 = 0x200;
 pub const SHGFI_TYPENAME: u32 = 0x400;
 pub const SHGFI_ATTRIBUTES: u32 = 0x800;
 pub const SHGFI_SYSICONINDEX: u32 = 0x4000;
+const SHGFI_LINKOVERLAY: u32 = 0x8000;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 
 /// An image of the system image lists: one of the shell's own, or a
@@ -176,23 +183,48 @@ fn image_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: String, icon:
     Some(FIRST_ADDED + at)
 }
 
+/// Where a file's own icon is kept among the images, if the file brings
+/// one (Windows, `shfi1920.c` round `icons2016`, run 51679705243): a file
+/// that is there, and for a name asked by attributes alone (`by_name`)
+/// spelled with its whole path (`C:\...`; a bare or relative name brings
+/// none). One image per file whatever the spelling (case, `/`, `..`, an
+/// 8.3 alias when asked from the disk); a name asked by attributes alone
+/// with an 8.3 alias in its path (the runner's `RUNNER~1`) is an image of
+/// its own, as the text. None: the file brings no icon of its own.
+fn own_icon_key(ctx: &ApiContext, path: &[u8], by_name: bool) -> Option<String> {
+    let given = path.strip_prefix(b"\\\\?\\").unwrap_or(path);
+    if by_name && !(given.len() >= 3 && given[1] == b':' && given[0].is_ascii_alphabetic() && (given[2] == b'\\' || given[2] == b'/')) {
+        return None;
+    }
+    let full = crt::full_path_name_for(ctx, path);
+    if !crt::host_path_in(ctx, &full).is_some_and(|p| p.is_file()) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&full).into_owned();
+    let long = crate::win32::fileattr::convert_guest(ctx, &full, crate::win32::fileattr::Form::Long).ok()?;
+    if by_name && !long.eq_ignore_ascii_case(&text) {
+        return Some(format!("named:{}", text.to_lowercase()));
+    }
+    Some(format!("own:{}", long.to_lowercase()))
+}
+
 /// The image a file (`path`, `text` as text) brings, if it brings one
-/// (Windows, `shfi1920.c` round `icons1991`): a program read from the
-/// drive (not by name alone, `real`) its first icon group, one per file,
-/// a program without icons the shell's (2); a file whose class's
-/// `DefaultIcon` is `%1` its own first icon group, else none of a known
-/// kind (0); a `DefaultIcon` naming a file and group that image, one per
-/// place however it is spelled (`FILE`, `FILE,0` and `"FILE",0` are
-/// one), whether the file has it or not (then the document's image).
-fn file_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u8], text: &str, real: bool, hkcu: &str, system_list: &dyn Fn(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> Option<u32> {
+/// (Windows, `shfi1920.c` rounds `icons1991` and `icons2016`): a program
+/// that is there (read from the drive, or named by its whole path) its
+/// first icon group, one per file, a program without icons, or not there,
+/// the shell's (2); a file whose class's `DefaultIcon` is `%1` its own
+/// first icon group, else none of a known kind (0); a `DefaultIcon`
+/// naming a file and group that image, one per place however it is
+/// spelled (`FILE`, `FILE,0` and `"FILE",0` are one), whether the file
+/// has it or not (then the document's image).
+fn file_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u8], text: &str, by_name: bool, hkcu: &str, system_list: &dyn Fn(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> Option<u32> {
     let ext = crate::win32::assoc::extension(text)?;
     let program = ext == ".exe";
     let place = if program { IconPlace::TheFile } else { icon_place(&crate::win32::assoc::default_icon(&ext, hkcu)?)? };
     let fallback = if program { APPLICATION } else { DOCUMENT };
     match place {
-        IconPlace::TheFile if !real => Some(fallback),
         IconPlace::TheFile => {
-            let key = format!("own:{}", String::from_utf8_lossy(&crt::absolute(ctx, path)).to_lowercase());
+            let Some(key) = own_icon_key(ctx, path, by_name) else { return Some(fallback) };
             let path = path.to_vec();
             Some(image_from(ctx, memory, key, move |ctx, memory| crate::win32::xp_user::file_icon(ctx, memory, &path, 0), system_list).unwrap_or(fallback))
         }
@@ -326,7 +358,7 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     let mut kind = kind_of(&text, is_dir, &hkcu);
     // (A program's own icon, a class's DefaultIcon, #1991.)
     if flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) != 0 && !is_dir && !is_drive_root(&text) {
-        if let Some(image) = file_image(ctx, memory, &path, &text, flags & SHGFI_USEFILEATTRIBUTES == 0, &hkcu, &system_list) {
+        if let Some(image) = file_image(ctx, memory, &path, &text, flags & SHGFI_USEFILEATTRIBUTES != 0, &hkcu, &system_list) {
             kind.image = image;
         }
     }
@@ -343,10 +375,14 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     }
     // (SHGFI_ATTRIBUTES: the SFGAO_ flags Windows gave a folder and a
     // file of the probe's.)
-    let sfgao = match (flags & SHGFI_ATTRIBUTES != 0, is_dir) {
-        (false, _) => 0,
-        (true, true) => 0x7080_017F,
-        (true, false) => 0x4040_0177,
+    // (SHGFI_ICON alone gave a part of them, a folder's 0x7080014D and a
+    // file's 0x40000145, and none with SHGFI_LINKOVERLAY, #2016.)
+    let sfgao = match (flags & SHGFI_ATTRIBUTES != 0, flags & SHGFI_ICON != 0 && flags & SHGFI_LINKOVERLAY == 0, is_dir) {
+        (true, _, true) => 0x7080_017F,
+        (true, _, false) => 0x4040_0177,
+        (false, true, true) => 0x7080_014D,
+        (false, true, false) => 0x4000_0145,
+        (false, false, _) => 0,
     };
     let _ = memory.write_u32(info + ptr + 4, sfgao);
     let display = if flags & SHGFI_DISPLAYNAME != 0 { crate::win32::shellfolder::display_name(&text).into_bytes() } else { Vec::new() };

@@ -1,0 +1,102 @@
+icons2016:
+  count after start: 50
+attrs e.exe first attrs=0080 flags=4411 ret=small-list iIcon=50 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs e.exe first: 51
+attrs e.exe again attrs=0080 flags=4411 ret=small-list iIcon=50 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs e.exe again: 51
+real e.exe attrs=0000 flags=4401 ret=small-list iIcon=51 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after real e.exe: 52
+attrs e.exe after real attrs=0080 flags=4411 ret=small-list iIcon=50 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs e.exe after real: 52
+real f.exe attrs=0000 flags=4401 ret=small-list iIcon=52 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after real f.exe: 53
+attrs f.exe after real attrs=0080 flags=4411 ret=small-list iIcon=53 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs f.exe after real: 54
+attrs g.exe zero attrs=0000 flags=4411 ret=small-list iIcon=54 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs g.exe zero: 55
+attrs g.exe archive attrs=0020 flags=4411 ret=small-list iIcon=54 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs g.exe archive: 55
+attrs h.exe no type attrs=0080 flags=4011 ret=small-list iIcon=55 dwAttributes=00000000 hIcon=null display="" type=""
+  count after attrs h.exe no type: 56
+attrs h.exe large attrs=0080 flags=4010 ret=large-list iIcon=55 dwAttributes=00000000 hIcon=null display="" type=""
+attrs i.exe icon attrs=0080 flags=0111 ret=1 iIcon=56 dwAttributes=40000145 hIcon=icon display="" type=""
+  count after attrs i.exe icon: 57
+attrs noicon.exe attrs=0080 flags=4411 ret=small-list iIcon=2 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs noicon.exe: 57
+attrs missing.exe attrs=0080 flags=4411 ret=small-list iIcon=2 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs missing.exe: 57
+attrs missing dir attrs=0080 flags=4411 ret=small-list iIcon=2 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs missing dir: 57
+attrs bare e.exe attrs=0080 flags=4411 ret=small-list iIcon=2 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs bare e.exe: 57
+attrs bare cmd.exe attrs=0080 flags=4411 ret=small-list iIcon=2 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs bare cmd.exe: 57
+attrs bare j.exe in its folder attrs=0080 flags=4411 ret=small-list iIcon=2 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs bare j.exe in its folder: 57
+attrs relative sub attrs=0080 flags=4411 ret=small-list iIcon=2 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs relative: 57
+attrs system cmd.exe attrs=0080 flags=4411 ret=small-list iIcon=57 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after attrs system cmd.exe: 58
+real system cmd.exe attrs=0000 flags=4401 ret=small-list iIcon=57 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after real system cmd.exe: 58
+attrs d.zz1 attrs=0080 flags=4411 ret=small-list iIcon=58 dwAttributes=00000000 hIcon=null display="" type="ZZ1 File"
+  count after attrs d.zz1: 59
+attrs x.txt attrs=0080 flags=4411 ret=small-list iIcon=59 dwAttributes=00000000 hIcon=null display="" type="Text Document"
+  count after attrs x.txt: 60
+attrs folder attrs=0010 flags=4411 ret=small-list iIcon=3 dwAttributes=00000000 hIcon=null display="" type="File folder"
+  count after attrs folder: 60
+flags icon small attrs=0000 flags=0101 ret=1 iIcon=51 dwAttributes=40000145 hIcon=icon display="" type=""
+flags icon large attrs=0000 flags=0100 ret=1 iIcon=51 dwAttributes=40000145 hIcon=icon display="" type=""
+flags icon+index attrs=0000 flags=4100 ret=large-list iIcon=51 dwAttributes=40000145 hIcon=icon display="" type=""
+flags icon+type attrs=0000 flags=0500 ret=1 iIcon=51 dwAttributes=40000145 hIcon=icon display="" type="Application"
+flags icon+display attrs=0000 flags=0300 ret=1 iIcon=51 dwAttributes=40000145 hIcon=icon display="e" type=""
+flags icon+attributes attrs=0000 flags=0900 ret=1 iIcon=51 dwAttributes=40400177 hIcon=icon display="" type=""
+flags icon by name attrs=0080 flags=0110 ret=1 iIcon=50 dwAttributes=40000145 hIcon=icon display="" type=""
+flags icon txt attrs=0000 flags=0100 ret=1 iIcon=59 dwAttributes=40000145 hIcon=icon display="" type=""
+flags icon txt by name attrs=0080 flags=0110 ret=1 iIcon=59 dwAttributes=40000145 hIcon=icon display="" type=""
+flags icon folder attrs=0000 flags=0100 ret=1 iIcon=3 dwAttributes=7080014d hIcon=icon display="" type=""
+flags icon folder by name attrs=0010 flags=0110 ret=1 iIcon=3 dwAttributes=7080014d hIcon=icon display="" type=""
+flags icon missing attrs=0000 flags=0100 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+flags icon noicon attrs=0000 flags=0100 ret=1 iIcon=2 dwAttributes=40000145 hIcon=icon display="" type=""
+flags icon zz1 attrs=0000 flags=0100 ret=1 iIcon=60 dwAttributes=40000145 hIcon=icon display="" type=""
+flags icon unknown ext attrs=0080 flags=0110 ret=1 iIcon=0 dwAttributes=40000145 hIcon=icon display="" type=""
+flags index real attrs=0000 flags=4000 ret=large-list iIcon=51 dwAttributes=00000000 hIcon=null display="" type=""
+flags index+type real attrs=0000 flags=4400 ret=large-list iIcon=51 dwAttributes=00000000 hIcon=null display="" type="Application"
+flags openicon attrs=0000 flags=0102 ret=1 iIcon=3 dwAttributes=7080014d hIcon=icon display="" type=""
+flags selected attrs=0000 flags=10100 ret=1 iIcon=51 dwAttributes=40000145 hIcon=icon display="" type=""
+flags linkoverlay attrs=0000 flags=8100 ret=1 iIcon=51 dwAttributes=00000000 hIcon=icon display="" type=""
+flags iconlocation attrs=0000 flags=1000 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+flags exetype attrs=0000 flags=2000 ret=17744 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+flags attributes only attrs=0000 flags=0800 ret=1 iIcon=-858993460 dwAttributes=40400177 hIcon=null display="" type=""
+flags attributes by name attrs=0080 flags=0810 ret=1 iIcon=-858993460 dwAttributes=40400177 hIcon=null display="" type=""
+flags type only attrs=0000 flags=0400 ret=1 iIcon=-858993460 dwAttributes=00000000 hIcon=null display="" type="Application"
+flags icon empty attrs=0000 flags=0100 ret=1 iIcon=3 dwAttributes=7080014d hIcon=icon display="" type=""
+flags icon+attributes folder attrs=0000 flags=0900 ret=1 iIcon=3 dwAttributes=7080017f hIcon=icon display="" type=""
+flags linkoverlay+attributes attrs=0000 flags=8900 ret=1 iIcon=51 dwAttributes=40400177 hIcon=icon display="" type=""
+flags linkoverlay folder attrs=0000 flags=8100 ret=1 iIcon=3 dwAttributes=00000000 hIcon=icon display="" type=""
+spellings: short==long 0
+spell k.exe attrs short attrs=0080 flags=4411 ret=small-list iIcon=61 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell k.exe attrs short: 62
+spell k.exe attrs long attrs=0080 flags=4411 ret=small-list iIcon=62 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell k.exe attrs long: 63
+spell k.exe attrs upper attrs=0080 flags=4411 ret=small-list iIcon=62 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell k.exe attrs upper: 63
+spell k.exe attrs dotdot attrs=0080 flags=4411 ret=small-list iIcon=62 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell k.exe attrs dotdot: 63
+spell k.exe attrs slash attrs=0080 flags=4411 ret=small-list iIcon=62 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell k.exe attrs slash: 63
+spell k.exe real short attrs=0000 flags=4401 ret=small-list iIcon=62 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell k.exe real short: 63
+spell k.exe real long attrs=0000 flags=4401 ret=small-list iIcon=62 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell k.exe real long: 63
+spell l.exe real upper attrs=0000 flags=4401 ret=small-list iIcon=63 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell l.exe real upper: 64
+spell l.exe real long attrs=0000 flags=4401 ret=small-list iIcon=63 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell l.exe real long: 64
+spell l.exe real short attrs=0000 flags=4401 ret=small-list iIcon=63 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell l.exe real short: 64
+spell l.exe attrs long attrs=0080 flags=4411 ret=small-list iIcon=63 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell l.exe attrs long: 64
+spell m.exe icon attrs long attrs=0080 flags=0111 ret=1 iIcon=64 dwAttributes=40000145 hIcon=icon display="" type=""
+spell m.exe attrs long attrs=0080 flags=4411 ret=small-list iIcon=64 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after spell m.exe attrs long: 65
