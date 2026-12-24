@@ -17,7 +17,6 @@ const FIND_ENDSWITH: u32 = 0x0020_0000;
 const FIND_FROMEND: u32 = 0x0080_0000;
 const CAL_RETURN_NUMBER: u32 = 0x2000_0000;
 const CAL_GREGORIAN: u32 = 1;
-const ENUM_ALL_CALENDARS: u32 = 0xFFFF_FFFF;
 
 /// Where 32-bit ARM programs' system files would be, as
 /// GetSystemWow64Directory2 names the folder (OTW runs none).
@@ -116,6 +115,11 @@ fn locale_type(caltype: u32) -> Option<u32> {
 
 /// A Gregorian calendar value as text (CAL_* type), or None.
 fn calendar_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, caltype: u32) -> Option<String> {
+    locale_calendar_text(ctx, memory, crate::win32::modern::LOCALE_USER_DEFAULT, caltype)
+}
+
+/// [`calendar_text`] of the locale `lcid`.
+pub(super) fn locale_calendar_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, lcid: u32, caltype: u32) -> Option<String> {
     match caltype & !CAL_RETURN_NUMBER {
         1 => Some("1".into()),                 // CAL_ICALINTVALUE
         2 => Some("Gregorian Calendar".into()), // CAL_SCALNAME
@@ -128,7 +132,7 @@ fn calendar_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, caltype: u32) -
             let lctype = locale_type(other)?;
             // The locale's text, through a scratch buffer.
             let scratch = ctx.shared.borrow_mut().heap.alloc(256 * 2).unwrap_or(0);
-            let length = crate::win32::modern::get_locale_info(ctx, memory, crate::win32::modern::LOCALE_USER_DEFAULT, lctype, scratch, 256, true);
+            let length = crate::win32::modern::get_locale_info(ctx, memory, lcid, lctype, scratch, 256, true);
             let text = (length > 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, scratch)));
             ctx.shared.borrow_mut().heap.free(scratch);
             text
@@ -280,19 +284,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             give_text(ctx, memory, &text, p(4), p(5))
         }
         "EnumCalendarInfoExEx" => {
-            // (callback, locale, calendar, reserved, type, lparam): the
-            // Gregorian calendar's one value of that type. The callback is
-            // (text, calendar, reserved, lparam).
-            if p(2) != CAL_GREGORIAN && p(2) != ENUM_ALL_CALENDARS {
-                return Some(1);
-            }
-            let Some(text) = calendar_text(ctx, memory, p(4)) else {
-                return Some(fail(ctx, 1004));
-            };
-            let va = guest_text(ctx, memory, &text);
-            memory.call_guest_at(a[0], &[va as u64, CAL_GREGORIAN as u64, 0, a[5]]);
-            ctx.shared.borrow_mut().heap.free(va);
-            1
+            // (callback, locale, calendar, reserved, type, lparam): as
+            // EnumCalendarInfo (`calendar`), the locale by name. The
+            // callback is (text, calendar, reserved, lparam).
+            let locale = if p(1) == 0 { String::new() } else { String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(1))) };
+            let lcid = super::calendar::lcid_of_name(&locale);
+            super::calendar::enumerate(ctx, memory, super::calendar::Callback::ExEx(a[0], a[5]), lcid, p(2), p(4))
         }
         "EnumTimeFormatsEx" => {
             // (callback, locale, flags, lparam): TIME_NOSECONDS (2) asks

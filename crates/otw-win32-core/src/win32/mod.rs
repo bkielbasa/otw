@@ -450,8 +450,7 @@ const NT_FOR_32_BIT: &[&str] = &[
     "GetThreadIOPendingFlag",
     "GetFileInformationByHandle", "GetFileInformationByHandleEx", "CreateHardLinkW", "CreateHardLinkA", "GlobalMemoryStatusEx", "IsWow64Process", "HeapSetInformation",
     "CommandLineToArgvW", "InterlockedFlushSList", "InitializeAcl", "SetSecurityDescriptorOwner",
-    "SetSecurityDescriptorGroup", "GetUserPreferredUILanguages", "GetThreadPreferredUILanguages",
-    "GetUserDefaultPreferredUILanguages", "LCIDToLocaleName", "LocaleNameToLCID",
+    "SetSecurityDescriptorGroup", "LCIDToLocaleName", "LocaleNameToLCID",
     "SHGetPropertyStoreFromParsingName", "SHStrDupW", "SHStrDupA",
     // Another process's memory (`remote`; misc's Win95-era answer, "no
     // other process", failed it with ERROR_NO_MORE_FILES): 32-bit

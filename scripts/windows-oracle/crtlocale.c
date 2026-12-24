@@ -15,7 +15,9 @@
  * (#942: PART is basic, reads, or uN for the Nth Unicode mode, each of
  * those in a process of its own), `crtlocale.exe DLL dbcs` the
  * conversions of the double-byte locales .932, .936, .949 and .950 and
- * of .1253's bytes that are no character (#963).
+ * of .1253's bytes that are no character (#963), `crtlocale.exe DLL mui`
+ * prints KERNEL32's UI languages, GetCPInfoEx, GetSystemWindowsDirectory and
+ * EnumCalendarInfo (#1850).
  *
  * Every line is `op key=value ... => key=value ...`; bytes and UTF-16
  * units are in hex, buffers are filled with 0xCC first and printed whole.
@@ -1300,6 +1302,351 @@ static void dbcs(void)
     remove(TMP);
 }
 
+/* ---- `crtlocale.exe DLL mui` (#1850): KERNEL32's UI languages, as the
+ * Delphi run-time (Inno Setup's) asks them at start, GetCPInfoEx,
+ * GetSystemWindowsDirectory and EnumCalendarInfo. Lists print as text, a
+ * NUL as `|`, a unit never written (0xCCCC) as `~`. */
+typedef BOOL (WINAPI *MUI_GET)(DWORD, PULONG, PZZWSTR, PULONG);
+typedef BOOL (WINAPI *MUI_SET)(DWORD, PCZZWSTR, PULONG);
+static MUI_GET mui_thread_get, mui_process_get, mui_user_get, mui_system_get;
+static MUI_SET mui_thread_set, mui_process_set;
+static LANGID (WINAPI *mui_thread_lang)(void);
+static LANGID (WINAPI *mui_set_thread_lang)(LANGID);
+static int cal_calls, cal_stop;
+
+static void mui_list(const wchar_t *units, ULONG count)
+{
+    ULONG i;
+    printf(" list=");
+    for (i = 0; i < count && i < 128; i++)
+        if (units[i] == 0)
+            printf("|");
+        else if (units[i] == 0xCCCC)
+            printf("~");
+        else
+            printf("%c", (char)units[i]);
+}
+
+/* One Get call: with no buffer and size 0, then with a buffer of `room`. */
+static void mui_get(const char *fn, MUI_GET get_fn, DWORD flags, ULONG room)
+{
+    wchar_t buffer[128];
+    ULONG count = 77, size = 0;
+    BOOL ok;
+    if (!get_fn) {
+        printf("%s missing\n", fn);
+        return;
+    }
+    SetLastError(0);
+    ok = get_fn(flags, &count, NULL, &size);
+    printf("%s flags=%#lx buffer=null size=0 => ret=%d err=%lu count=%lu size=%lu\n", fn, flags, ok, GetLastError(), count, size);
+    memset(buffer, 0xCC, sizeof buffer);
+    count = 77;
+    size = room;
+    SetLastError(0);
+    ok = get_fn(flags, &count, buffer, &size);
+    printf("%s flags=%#lx size=%lu => ret=%d err=%lu count=%lu size=%lu", fn, flags, room, ok, GetLastError(), count, size);
+    mui_list(buffer, room < 40 ? room + 2 : 40);
+    printf("\n");
+}
+
+static void mui_set(const char *fn, MUI_SET set_fn, DWORD flags, const wchar_t *list, int with_count)
+{
+    ULONG count = 77;
+    BOOL ok;
+    SetLastError(0);
+    ok = set_fn(flags, list, with_count ? &count : NULL);
+    printf("%s flags=%#lx list=", fn, flags);
+    if (!list)
+        printf("null");
+    else {
+        const wchar_t *at = list;
+        while (*at) {
+            printf("%ls|", at);
+            at += wcslen(at) + 1;
+        }
+    }
+    printf(" => ret=%d err=%lu count=%lu thread=%04x\n", ok, GetLastError(), with_count ? count : 0, mui_thread_lang ? mui_thread_lang() : 0);
+}
+
+/* The thread's lists in every format a program asks them in. */
+static void mui_thread_lists(void)
+{
+    static const DWORD FLAGS[] = {0, 0x4, 0x8, 0x44, 0x48, 0x34, 0x38, 0x24, 0x28, 0x14, 0x18, 0x0c, 0x64, 0x10};
+    int i;
+    printf("GetThreadUILanguage => %04x\n", mui_thread_lang());
+    for (i = 0; i < (int)(sizeof FLAGS / sizeof *FLAGS); i++)
+        mui_get("GetThreadPreferredUILanguages", mui_thread_get, FLAGS[i], 64);
+}
+
+static DWORD WINAPI mui_other_thread(void *unused)
+{
+    (void)unused;
+    printf("# another thread\n");
+    printf("GetThreadUILanguage => %04x\n", mui_thread_lang());
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x38, 64);
+    return 0;
+}
+
+static BOOL CALLBACK cal_proc_w(LPWSTR text)
+{
+    printf(" [%ls]", text);
+    return ++cal_calls < cal_stop;
+}
+
+static BOOL CALLBACK cal_proc_ex_w(LPWSTR text, CALID calendar)
+{
+    printf(" [%lu:%ls]", calendar, text);
+    return ++cal_calls < cal_stop;
+}
+
+static BOOL CALLBACK cal_proc_a(LPSTR text)
+{
+    printf(" [%s]", text);
+    return ++cal_calls < cal_stop;
+}
+
+static void calendar(const char *fn, LCID lcid, CALID cal, CALTYPE type, int stop)
+{
+    BOOL ok;
+    cal_calls = 0;
+    cal_stop = stop;
+    printf("%s lcid=%04lx cal=%#lx type=%#lx stop=%d =>", fn, lcid, cal, type, stop);
+    SetLastError(0);
+    if (!strcmp(fn, "EnumCalendarInfoW"))
+        ok = EnumCalendarInfoW(cal_proc_w, lcid, cal, type);
+    else if (!strcmp(fn, "EnumCalendarInfoExW"))
+        ok = EnumCalendarInfoExW(cal_proc_ex_w, lcid, cal, type);
+    else
+        ok = EnumCalendarInfoA(cal_proc_a, lcid, cal, type);
+    printf(" ret=%d err=%lu calls=%d\n", ok, GetLastError(), cal_calls);
+}
+
+static void code_pages(void)
+{
+    static const UINT PAGES[] = {0, 1, 2, 3, 1252, 1250, 437, 850, 932, 65001, 65000, 1200, 12345,
+        852, 866, 936, 949, 950, 1251, 1253, 20127, 28591, 10000};
+    int i;
+    for (i = 0; i < (int)(sizeof PAGES / sizeof *PAGES); i++) {
+        CPINFOEXW w;
+        CPINFOEXA a;
+        BOOL ok;
+        memset(&w, 0xCC, sizeof w);
+        SetLastError(0);
+        ok = GetCPInfoExW(PAGES[i], 0, &w);
+        printf("GetCPInfoExW cp=%u => ret=%d err=%lu", PAGES[i], ok, GetLastError());
+        if (ok) {
+            printf(" max=%u", w.MaxCharSize);
+            hexb("default", w.DefaultChar, MAX_DEFAULTCHAR);
+            hexb("lead", w.LeadByte, MAX_LEADBYTES);
+            printf(" udefault=%04x cp=%u name=[%ls]", (unsigned)w.UnicodeDefaultChar, w.CodePage, w.CodePageName);
+            hexw("after", w.CodePageName + wcslen(w.CodePageName), 2);
+        }
+        printf("\n");
+        memset(&a, 0xCC, sizeof a);
+        SetLastError(0);
+        ok = GetCPInfoExA(PAGES[i], 0, &a);
+        printf("GetCPInfoExA cp=%u => ret=%d err=%lu", PAGES[i], ok, GetLastError());
+        if (ok)
+            printf(" max=%u udefault=%04x cp=%u name=[%s]", a.MaxCharSize, (unsigned)a.UnicodeDefaultChar, a.CodePage, a.CodePageName);
+        printf("\n");
+    }
+    {
+        CPINFOEXW w;
+        SetLastError(0);
+        printf("GetCPInfoExW cp=1252 flags=1 => ret=%d", GetCPInfoExW(1252, 1, &w));
+        printf(" err=%lu\n", GetLastError());
+        SetLastError(0);
+        printf("GetCPInfoExW cp=1252 info=null => ret=%d", GetCPInfoExW(1252, 0, NULL));
+        printf(" err=%lu\n", GetLastError());
+    }
+    printf("sizeof CPINFOEXW=%u CPINFOEXA=%u\n", (unsigned)sizeof(CPINFOEXW), (unsigned)sizeof(CPINFOEXA));
+}
+
+static void windows_folders(void)
+{
+    static const UINT SIZES[] = {0, 1, 5, 10, 11, 260};
+    int i;
+    for (i = 0; i < (int)(sizeof SIZES / sizeof *SIZES); i++) {
+        wchar_t w[300];
+        char a[300];
+        UINT ret;
+        wmemset(w, 0xCCCC, 300);
+        memset(a, 0xCC, 300);
+        SetLastError(0);
+        ret = GetSystemWindowsDirectoryW(SIZES[i] ? w : NULL, SIZES[i]);
+        printf("GetSystemWindowsDirectoryW size=%u => ret=%u err=%lu", SIZES[i], ret, GetLastError());
+        mui_list(w, 14);
+        printf("\n");
+        SetLastError(0);
+        ret = GetSystemWindowsDirectoryA(SIZES[i] ? a : NULL, SIZES[i]);
+        printf("GetSystemWindowsDirectoryA size=%u => ret=%u err=%lu", SIZES[i], ret, GetLastError());
+        hexb("bytes", (unsigned char *)a, 14);
+        printf("\n");
+        SetLastError(0);
+        ret = GetWindowsDirectoryW(SIZES[i] ? w : NULL, SIZES[i]);
+        printf("GetWindowsDirectoryW size=%u => ret=%u err=%lu\n", SIZES[i], ret, GetLastError());
+    }
+}
+
+static void mui(void)
+{
+    HMODULE k32 = GetModuleHandleA("kernel32.dll");
+    HANDLE thread;
+    mui_thread_get = (MUI_GET)GetProcAddress(k32, "GetThreadPreferredUILanguages");
+    mui_process_get = (MUI_GET)GetProcAddress(k32, "GetProcessPreferredUILanguages");
+    mui_user_get = (MUI_GET)GetProcAddress(k32, "GetUserPreferredUILanguages");
+    mui_system_get = (MUI_GET)GetProcAddress(k32, "GetSystemPreferredUILanguages");
+    mui_thread_set = (MUI_SET)GetProcAddress(k32, "SetThreadPreferredUILanguages");
+    mui_process_set = (MUI_SET)GetProcAddress(k32, "SetProcessPreferredUILanguages");
+    mui_thread_lang = (LANGID (WINAPI *)(void))GetProcAddress(k32, "GetThreadUILanguage");
+    mui_set_thread_lang = (LANGID (WINAPI *)(LANGID))GetProcAddress(k32, "SetThreadUILanguage");
+    printf("# mui user=%04x system=%04x thread_locale=%04lx\n", GetUserDefaultUILanguage(), GetSystemDefaultUILanguage(), GetThreadLocale());
+    printf("# start\n");
+    mui_thread_lists();
+    mui_get("GetUserPreferredUILanguages", mui_user_get, 0x8, 64);
+    mui_get("GetUserPreferredUILanguages", mui_user_get, 0x4, 64);
+    mui_get("GetUserPreferredUILanguages", mui_user_get, 0, 64);
+    mui_get("GetSystemPreferredUILanguages", mui_system_get, 0x8, 64);
+    mui_get("GetSystemPreferredUILanguages", mui_system_get, 0x4, 64);
+    mui_get("GetProcessPreferredUILanguages", mui_process_get, 0x8, 64);
+    mui_get("GetProcessPreferredUILanguages", mui_process_get, 0x4, 64);
+    printf("# buffer sizes\n");
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x8, 2);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x8, 6);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x8, 7);
+    {
+        ULONG count = 77, size = 10;
+        BOOL ok;
+        SetLastError(0);
+        ok = mui_thread_get(0x8, &count, NULL, &size);
+        printf("GetThreadPreferredUILanguages flags=0x8 buffer=null size=10 => ret=%d err=%lu count=%lu size=%lu\n", ok, GetLastError(), count, size);
+    }
+    printf("# the Delphi run-time's: the user's language by ID, then the lists\n");
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x4, L"0409\0", 1);
+    mui_thread_lists();
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0, NULL, 1);
+    mui_thread_lists();
+    printf("# another language\n");
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x4, L"0415\0", 1);
+    mui_thread_lists();
+    thread = CreateThread(NULL, 0, mui_other_thread, NULL, 0, NULL);
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x8, L"de-DE\0fr-FR\0", 1);
+    mui_thread_lists();
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x8, L"en\0", 1);
+    mui_thread_lists();
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x8, L"de-de\0", 1);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x8, L"pl-PL\0de-DE\0fr-FR\0ru-RU\0cs-CZ\0uk-UA\0ja-JP\0", 1);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x8, L"pl-PL\0pl-PL\0en-US\0", 1);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x38, 64);
+    printf("# what is no language\n");
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x8, L"xx-XX\0", 1);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x8, L"xx-XX\0de-DE\0", 1);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x4, L"zz\0", 1);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x4, L"0400\0", 1);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x4, L"1234\0", 1);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x4, L"0007\0", 1);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x4, L"0407\0", 0);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0xc, L"0407\0", 1);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x8, L"\0", 1);
+    mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    printf("# filters\n");
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x100, NULL, 0);
+    mui_thread_lists();
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x100, NULL, 1);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x200, NULL, 0);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x1, NULL, 0);
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x108, L"de-DE\0", 1);
+    mui_thread_lists();
+    mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0, NULL, 1);
+    printf("# SetThreadUILanguage\n");
+    if (mui_set_thread_lang) {
+        static const LANGID IDS[] = {0x0415, 0x0409, 0, 0x1234, 0x0400, 0x0007, 0x0c0c};
+        int i;
+        for (i = 0; i < (int)(sizeof IDS / sizeof *IDS); i++) {
+            LANGID ret;
+            SetLastError(0);
+            ret = mui_set_thread_lang(IDS[i]);
+            printf("SetThreadUILanguage id=%04x => ret=%04x err=%lu thread=%04x\n", IDS[i], ret, GetLastError(), mui_thread_lang());
+            mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+            mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x38, 64);
+        }
+        mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0, NULL, 1);
+        mui_get("GetThreadPreferredUILanguages", mui_thread_get, 0x48, 64);
+    }
+    printf("# the process's\n");
+    if (mui_process_set) {
+        mui_set("SetProcessPreferredUILanguages", mui_process_set, 0x8, L"pl-PL\0de-DE\0", 1);
+        mui_get("GetProcessPreferredUILanguages", mui_process_get, 0x8, 64);
+        mui_get("GetProcessPreferredUILanguages", mui_process_get, 0x4, 64);
+        mui_thread_lists();
+        mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0x8, L"fr-FR\0", 1);
+        mui_thread_lists();
+        mui_set("SetThreadPreferredUILanguages", mui_thread_set, 0, NULL, 1);
+        mui_set("SetProcessPreferredUILanguages", mui_process_set, 0x4, L"0419\0", 1);
+        mui_get("GetProcessPreferredUILanguages", mui_process_get, 0x8, 64);
+        mui_set("SetProcessPreferredUILanguages", mui_process_set, 0x100, NULL, 0);
+        mui_set("SetProcessPreferredUILanguages", mui_process_set, 0x8, L"xx-XX\0", 1);
+        mui_set("SetProcessPreferredUILanguages", mui_process_set, 0x8, NULL, 1);
+        mui_get("GetProcessPreferredUILanguages", mui_process_get, 0x8, 64);
+        mui_thread_lists();
+    }
+    printf("# code pages\n");
+    code_pages();
+    printf("# windows folders\n");
+    windows_folders();
+    printf("# calendars\n");
+    {
+        static const CALTYPE TYPES[] = {1, 2, 3, 4, 5, 6, 47, 48, 0x2000002f, 0x20000030, 0x20000001, 57, 33, 999, 0x80000005};
+        static const LCID LCIDS[] = {0x0409, 0x0400, 0x0800, 0x0415, 0x0411, 0x0404, 0x0412};
+        int i, j;
+        for (j = 0; j < (int)(sizeof LCIDS / sizeof *LCIDS); j++) {
+            calendar("EnumCalendarInfoW", LCIDS[j], ENUM_ALL_CALENDARS, 4, 99);
+            calendar("EnumCalendarInfoW", LCIDS[j], ENUM_ALL_CALENDARS, 3, 99);
+            calendar("EnumCalendarInfoExW", LCIDS[j], ENUM_ALL_CALENDARS, 2, 99);
+            calendar("EnumCalendarInfoExW", LCIDS[j], ENUM_ALL_CALENDARS, 5, 99);
+        }
+        for (i = 0; i < (int)(sizeof TYPES / sizeof *TYPES); i++) {
+            calendar("EnumCalendarInfoW", 0x0409, 1, TYPES[i], 99);
+            calendar("EnumCalendarInfoW", 0x0409, ENUM_ALL_CALENDARS, TYPES[i], 99);
+        }
+        calendar("EnumCalendarInfoW", 0x0409, ENUM_ALL_CALENDARS, 5, 1);
+        calendar("EnumCalendarInfoW", 0x0409, 2, 4, 99);
+        calendar("EnumCalendarInfoW", 0x0409, 3, 4, 99);
+        calendar("EnumCalendarInfoW", 0x0409, 99, 4, 99);
+        calendar("EnumCalendarInfoW", 0x0409, 0, 4, 99);
+        calendar("EnumCalendarInfoW", 0x1234, 1, 4, 99);
+        calendar("EnumCalendarInfoA", 0x0409, ENUM_ALL_CALENDARS, 4, 99);
+        calendar("EnumCalendarInfoA", 0x0409, 1, 6, 99);
+        calendar("EnumCalendarInfoA", 0x0415, 1, 21, 99);
+        calendar("EnumCalendarInfoW", 0x0415, 1, 21, 99);
+        calendar("EnumCalendarInfoExW", 0x0409, 1, 6, 99);
+        {
+            static const CALTYPE MORE[] = {7, 13, 14, 21, 32, 34, 45, 49, 55, 56, 0x20000030};
+            for (i = 0; i < (int)(sizeof MORE / sizeof *MORE); i++) {
+                calendar("EnumCalendarInfoW", 0x0409, 1, MORE[i], 99);
+                calendar("EnumCalendarInfoW", 0x0409, 2, MORE[i], 99);
+            }
+            calendar("EnumCalendarInfoW", 0x0000, 1, 4, 99);
+            calendar("EnumCalendarInfoW", 0x007F, ENUM_ALL_CALENDARS, 5, 99);
+            calendar("EnumCalendarInfoW", 0x0809, ENUM_ALL_CALENDARS, 5, 99);
+        }
+        SetLastError(0);
+        printf("EnumCalendarInfoW proc=null => ret=%d", EnumCalendarInfoW(NULL, 0x409, 1, 4));
+        printf(" err=%lu\n", GetLastError());
+    }
+}
+
 int main(int argc, char **argv)
 {
     static const struct { int category; const char *name; } CREATED[] = {
@@ -1363,6 +1710,11 @@ int main(int argc, char **argv)
     }
     if (argc > 2 && !strcmp(argv[2], "dbcs")) {
         dbcs();
+        return 0;
+    }
+    /* `crtlocale.exe DLL mui` (#1850). */
+    if (argc > 2 && !strcmp(argv[2], "mui")) {
+        mui();
         return 0;
     }
 

@@ -1,0 +1,614 @@
+# dll=ucrtbase pointer=32
+# mui user=0409 system=0409 thread_locale=0409
+# start
+GetThreadUILanguage => 0409
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetUserPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetUserPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=1 size=7 list=en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetUserPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=1 size=6
+GetUserPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=1 size=6 list=0409||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetUserPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetUserPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=1 size=7 list=en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetSystemPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetSystemPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=1 size=7 list=en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetSystemPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=1 size=6
+GetSystemPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=1 size=6 list=0409||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetProcessPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=77 size=2
+GetProcessPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=77 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetProcessPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=77 size=2
+GetProcessPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=77 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# buffer sizes
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=2 => ret=0 err=122 count=2 size=10 list=||~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=6 => ret=0 err=122 count=2 size=10 list=||~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=7 => ret=0 err=122 count=2 size=10 list=||-US|~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=10 => ret=0 err=87 count=77 size=10
+# the Delphi run-time's: the user's language by ID, then the lists
+SetThreadPreferredUILanguages flags=0x4 list=0409| => ret=1 err=0 count=1 thread=0409
+GetThreadUILanguage => 0409
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=1 size=6
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=1 size=6 list=0409||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0 list=null => ret=1 err=0 count=77 thread=0409
+GetThreadUILanguage => 0409
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# another language
+SetThreadPreferredUILanguages flags=0x4 list=0415| => ret=1 err=0 count=1 thread=0415
+GetThreadUILanguage => 0415
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=3 size=16
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=3 size=16 list=pl-PL|en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=3 size=16
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=3 size=16 list=0415|0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=3 size=16
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=3 size=16 list=pl-PL|en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=1 size=6
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=1 size=6 list=0415||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=pl-PL||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=4 size=21
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=4 size=21 list=0415|0015|0409|0009||~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=4 size=19
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=4 size=19 list=pl-PL|pl|en-US|en||~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=3 size=16
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=3 size=16 list=0415|0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=3 size=16
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=3 size=16 list=pl-PL|en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=4 size=21
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=4 size=21 list=0415|0015|0409|0009||~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=4 size=19
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=4 size=19 list=pl-PL|pl|en-US|en||~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=4 size=19
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=4 size=19 list=pl-PL|pl|en-US|en||~~~~~~~~~~~~~~~~~~~~~
+# another thread
+GetThreadUILanguage => 0409
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x8 list=de-DE|fr-FR| => ret=1 err=0 count=2 thread=0407
+GetThreadUILanguage => 0407
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=4 size=22
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=4 size=22 list=de-DE|fr-FR|en-US|en||~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=4 size=21
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=4 size=21 list=0407|040C|0409|0009||~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=4 size=22
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=4 size=22 list=de-DE|fr-FR|en-US|en||~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=2 size=11 list=0407|040C||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=2 size=13
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=2 size=13 list=de-DE|fr-FR||~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=6 size=31
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=6 size=31 list=0407|0007|040C|000C|0409|0009||~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=6 size=28
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=6 size=28 list=de-DE|de|fr-FR|fr|en-US|en||~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=4 size=21
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=4 size=21 list=0407|040C|0409|0009||~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=4 size=22
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=4 size=22 list=de-DE|fr-FR|en-US|en||~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=6 size=31
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=6 size=31 list=0407|0007|040C|000C|0409|0009||~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=6 size=28
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=6 size=28 list=de-DE|de|fr-FR|fr|en-US|en||~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=6 size=28
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=6 size=28 list=de-DE|de|fr-FR|fr|en-US|en||~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x8 list=en| => ret=1 err=0 count=1 thread=0009
+GetThreadUILanguage => 0009
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=2 size=10 list=en|en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=2 size=11 list=0009|0409||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=2 size=10 list=en|en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=1 size=6
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=1 size=6 list=0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=4
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=4 list=en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=2 size=11 list=0009|0409||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en|en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=2 size=11 list=0009|0409||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=2 size=10 list=en|en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=2 size=11 list=0009|0409||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=2 size=10 list=en|en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=2 size=10 list=en|en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x8 list=de-de| => ret=1 err=0 count=1 thread=0407
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=de-DE||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x8 list=pl-PL|de-DE|fr-FR|ru-RU|cs-CZ|uk-UA|ja-JP| => ret=1 err=0 count=5 thread=0415
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=5 size=31
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=5 size=31 list=pl-PL|de-DE|fr-FR|ru-RU|cs-CZ||~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x8 list=pl-PL|pl-PL|en-US| => ret=1 err=0 count=2 thread=0415
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=2 size=13
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=2 size=13 list=pl-PL|en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=4 size=19
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=4 size=19 list=pl-PL|pl|en-US|en||~~~~~~~~~~~~~~~~~~~~~
+# what is no language
+SetThreadPreferredUILanguages flags=0x8 list=xx-XX| => ret=0 err=31 count=77 thread=0415
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=2 size=13
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=2 size=13 list=pl-PL|en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x8 list=xx-XX|de-DE| => ret=1 err=0 count=1 thread=0407
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=de-DE||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x4 list=zz| => ret=0 err=31 count=77 thread=0407
+SetThreadPreferredUILanguages flags=0x4 list=0400| => ret=0 err=50 count=77 thread=0407
+SetThreadPreferredUILanguages flags=0x4 list=1234| => ret=0 err=31 count=77 thread=0407
+SetThreadPreferredUILanguages flags=0x4 list=0007| => ret=1 err=0 count=1 thread=0007
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=4
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=4 list=de||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x4 list=0407| => ret=1 err=0 count=0 thread=0407
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=de-DE||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0xc list=0407| => ret=0 err=87 count=77 thread=0407
+SetThreadPreferredUILanguages flags=0x8 list= => ret=1 err=0 count=77 thread=0409
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# filters
+SetThreadPreferredUILanguages flags=0x100 list=null => ret=1 err=0 count=0 thread=0409
+GetThreadUILanguage => 0409
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x100 list=null => ret=1 err=0 count=77 thread=0409
+SetThreadPreferredUILanguages flags=0x200 list=null => ret=1 err=0 count=0 thread=0409
+SetThreadPreferredUILanguages flags=0x1 list=null => ret=1 err=0 count=0 thread=0409
+SetThreadPreferredUILanguages flags=0x108 list=de-DE| => ret=0 err=87 count=77 thread=0409
+GetThreadUILanguage => 0409
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0 list=null => ret=1 err=0 count=77 thread=0409
+# SetThreadUILanguage
+SetThreadUILanguage id=0415 => ret=0415 err=0 thread=0415
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=pl-PL||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=4 size=19
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=4 size=19 list=pl-PL|pl|en-US|en||~~~~~~~~~~~~~~~~~~~~~
+SetThreadUILanguage id=0409 => ret=0409 err=0 thread=0409
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadUILanguage id=0000 => ret=0409 err=0 thread=0409
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadUILanguage id=1234 => ret=0409 err=2 thread=0409
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadUILanguage id=0400 => ret=0409 err=50 thread=0409
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=en-US||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadUILanguage id=0007 => ret=0007 err=0 thread=0007
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=4
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=4 list=de||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=3 size=13
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=3 size=13 list=de|en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetThreadUILanguage id=0c0c => ret=0c0c err=0 thread=0c0c
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=fr-CA||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=4 size=19
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=4 size=19 list=fr-CA|fr|en-US|en||~~~~~~~~~~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0 list=null => ret=1 err=0 count=77 thread=0409
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# the process's
+SetProcessPreferredUILanguages flags=0x8 list=pl-PL|de-DE| => ret=1 err=0 count=2 thread=0415
+GetProcessPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=13
+GetProcessPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=2 size=13 list=pl-PL|de-DE||~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetProcessPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetProcessPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=2 size=11 list=0415|0407||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadUILanguage => 0415
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=4 size=22
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=4 size=22 list=pl-PL|de-DE|en-US|en||~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=4 size=21
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=4 size=21 list=0415|0407|0409|0009||~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=4 size=22
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=4 size=22 list=pl-PL|de-DE|en-US|en||~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=6 size=31
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=6 size=31 list=0415|0015|0407|0007|0409|0009||~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=6 size=28
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=6 size=28 list=pl-PL|pl|de-DE|de|en-US|en||~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=4 size=21
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=4 size=21 list=0415|0407|0409|0009||~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=4 size=22
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=4 size=22 list=pl-PL|de-DE|en-US|en||~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=6 size=31
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=6 size=31 list=0415|0015|0407|0007|0409|0009||~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=6 size=28
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=6 size=28 list=pl-PL|pl|de-DE|de|en-US|en||~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=6 size=28
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=6 size=28 list=pl-PL|pl|de-DE|de|en-US|en||~~~~~~~~~~~~
+SetThreadPreferredUILanguages flags=0x8 list=fr-FR| => ret=1 err=0 count=1 thread=040c
+GetThreadUILanguage => 040c
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=5 size=28
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=5 size=28 list=fr-FR|pl-PL|de-DE|en-US|en||~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=5 size=26
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=5 size=26 list=040C|0415|0407|0409|0009||~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=5 size=28
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=5 size=28 list=fr-FR|pl-PL|de-DE|en-US|en||~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=1 size=6
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=1 size=6 list=040C||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=1 size=7 list=fr-FR||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=8 size=41
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=8 size=41 list=040C|000C|0415|0015|0407|0007|0409|0009|
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=8 size=37
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=8 size=37 list=fr-FR|fr|pl-PL|pl|de-DE|de|en-US|en||~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=5 size=26
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=5 size=26 list=040C|0415|0407|0409|0009||~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=5 size=28
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=5 size=28 list=fr-FR|pl-PL|de-DE|en-US|en||~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=8 size=41
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=8 size=41 list=040C|000C|0415|0015|0407|0007|0409|0009|
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=8 size=37
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=8 size=37 list=fr-FR|fr|pl-PL|pl|de-DE|de|en-US|en||~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=8 size=37
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=8 size=37 list=fr-FR|fr|pl-PL|pl|de-DE|de|en-US|en||~~~
+SetThreadPreferredUILanguages flags=0 list=null => ret=1 err=0 count=77 thread=0415
+SetProcessPreferredUILanguages flags=0x4 list=0419| => ret=1 err=0 count=1 thread=0409
+GetProcessPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=1 size=7
+GetProcessPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=1 size=7 list=ru-RU||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+SetProcessPreferredUILanguages flags=0x100 list=null => ret=0 err=87 count=0 thread=0409
+SetProcessPreferredUILanguages flags=0x8 list=xx-XX| => ret=0 err=31 count=77 thread=0409
+SetProcessPreferredUILanguages flags=0x8 list=null => ret=1 err=0 count=77 thread=0409
+GetProcessPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=77 size=2
+GetProcessPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=77 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadUILanguage => 0409
+GetThreadPreferredUILanguages flags=0 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x4 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x4 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x8 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x8 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x44 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x44 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x48 buffer=null size=0 => ret=1 err=0 count=0 size=2
+GetThreadPreferredUILanguages flags=0x48 size=64 => ret=1 err=0 count=0 size=2 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x34 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x34 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x38 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x38 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x24 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x24 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x28 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x28 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x14 buffer=null size=0 => ret=1 err=0 count=2 size=11
+GetThreadPreferredUILanguages flags=0x14 size=64 => ret=1 err=0 count=2 size=11 list=0409|0009||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x18 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x18 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0xc buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0xc size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x64 buffer=null size=0 => ret=0 err=87 count=77 size=0
+GetThreadPreferredUILanguages flags=0x64 size=64 => ret=0 err=87 count=77 size=64 list=||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GetThreadPreferredUILanguages flags=0x10 buffer=null size=0 => ret=1 err=0 count=2 size=10
+GetThreadPreferredUILanguages flags=0x10 size=64 => ret=1 err=0 count=2 size=10 list=en-US|en||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# code pages
+GetCPInfoExW cp=0 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=1252 name=[1252  (ANSI - Latin I)] after=0000,cccc
+GetCPInfoExA cp=0 => ret=1 err=0 max=1 udefault=003f cp=1252 name=[1252  (ANSI - Latin I)]
+GetCPInfoExW cp=1 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=437 name=[437   (OEM - United States)] after=0000,cccc
+GetCPInfoExA cp=1 => ret=1 err=0 max=1 udefault=003f cp=437 name=[437   (OEM - United States)]
+GetCPInfoExW cp=2 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=10000 name=[10000 (MAC - Roman)] after=0000,cccc
+GetCPInfoExA cp=2 => ret=1 err=0 max=1 udefault=003f cp=10000 name=[10000 (MAC - Roman)]
+GetCPInfoExW cp=3 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=1252 name=[1252  (ANSI - Latin I)] after=0000,cccc
+GetCPInfoExA cp=3 => ret=1 err=0 max=1 udefault=003f cp=1252 name=[1252  (ANSI - Latin I)]
+GetCPInfoExW cp=1252 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=1252 name=[1252  (ANSI - Latin I)] after=0000,cccc
+GetCPInfoExA cp=1252 => ret=1 err=0 max=1 udefault=003f cp=1252 name=[1252  (ANSI - Latin I)]
+GetCPInfoExW cp=1250 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=1250 name=[1250  (ANSI - Central Europe)] after=0000,cccc
+GetCPInfoExA cp=1250 => ret=1 err=0 max=1 udefault=003f cp=1250 name=[1250  (ANSI - Central Europe)]
+GetCPInfoExW cp=437 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=437 name=[437   (OEM - United States)] after=0000,cccc
+GetCPInfoExA cp=437 => ret=1 err=0 max=1 udefault=003f cp=437 name=[437   (OEM - United States)]
+GetCPInfoExW cp=850 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=850 name=[850   (OEM - Multilingual Latin I)] after=0000,cccc
+GetCPInfoExA cp=850 => ret=1 err=0 max=1 udefault=003f cp=850 name=[850   (OEM - Multilingual Latin I)]
+GetCPInfoExW cp=932 => ret=1 err=0 max=2 default=3f00 lead=819fe0fc0000000000000000 udefault=30fb cp=932 name=[932   (ANSI/OEM - Japanese Shift-JIS)] after=0000,cccc
+GetCPInfoExA cp=932 => ret=1 err=0 max=2 udefault=30fb cp=932 name=[932   (ANSI/OEM - Japanese Shift-JIS)]
+GetCPInfoExW cp=65001 => ret=1 err=0 max=4 default=3f00 lead=000000000000000000000000 udefault=fffd cp=65001 name=[65001 (UTF-8)] after=0000,cccc
+GetCPInfoExA cp=65001 => ret=1 err=0 max=4 udefault=fffd cp=65001 name=[65001 (UTF-8)]
+GetCPInfoExW cp=65000 => ret=1 err=0 max=5 default=3f00 lead=000000000000000000000000 udefault=fffd cp=65000 name=[65000 (UTF-7)] after=0000,cccc
+GetCPInfoExA cp=65000 => ret=1 err=0 max=5 udefault=fffd cp=65000 name=[65000 (UTF-7)]
+GetCPInfoExW cp=1200 => ret=0 err=87
+GetCPInfoExA cp=1200 => ret=0 err=87
+GetCPInfoExW cp=12345 => ret=0 err=87
+GetCPInfoExA cp=12345 => ret=0 err=87
+GetCPInfoExW cp=852 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=852 name=[852   (OEM - Latin II)] after=0000,cccc
+GetCPInfoExA cp=852 => ret=1 err=0 max=1 udefault=003f cp=852 name=[852   (OEM - Latin II)]
+GetCPInfoExW cp=866 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=866 name=[866   (OEM - Russian)] after=0000,cccc
+GetCPInfoExA cp=866 => ret=1 err=0 max=1 udefault=003f cp=866 name=[866   (OEM - Russian)]
+GetCPInfoExW cp=936 => ret=1 err=0 max=2 default=3f00 lead=81fe00000000000000000000 udefault=003f cp=936 name=[936   (ANSI/OEM - Simplified Chinese GBK)] after=0000,cccc
+GetCPInfoExA cp=936 => ret=1 err=0 max=2 udefault=003f cp=936 name=[936   (ANSI/OEM - Simplified Chinese GBK)]
+GetCPInfoExW cp=949 => ret=1 err=0 max=2 default=3f00 lead=81fe00000000000000000000 udefault=003f cp=949 name=[949   (ANSI/OEM - Korean)] after=0000,cccc
+GetCPInfoExA cp=949 => ret=1 err=0 max=2 udefault=003f cp=949 name=[949   (ANSI/OEM - Korean)]
+GetCPInfoExW cp=950 => ret=1 err=0 max=2 default=3f00 lead=81fe00000000000000000000 udefault=003f cp=950 name=[950   (ANSI/OEM - Traditional Chinese Big5)] after=0000,cccc
+GetCPInfoExA cp=950 => ret=1 err=0 max=2 udefault=003f cp=950 name=[950   (ANSI/OEM - Traditional Chinese Big5)]
+GetCPInfoExW cp=1251 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=1251 name=[1251  (ANSI - Cyrillic)] after=0000,cccc
+GetCPInfoExA cp=1251 => ret=1 err=0 max=1 udefault=003f cp=1251 name=[1251  (ANSI - Cyrillic)]
+GetCPInfoExW cp=1253 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=1253 name=[1253  (ANSI - Greek)] after=0000,cccc
+GetCPInfoExA cp=1253 => ret=1 err=0 max=1 udefault=003f cp=1253 name=[1253  (ANSI - Greek)]
+GetCPInfoExW cp=20127 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=20127 name=[20127 (US-ASCII)] after=0000,cccc
+GetCPInfoExA cp=20127 => ret=1 err=0 max=1 udefault=003f cp=20127 name=[20127 (US-ASCII)]
+GetCPInfoExW cp=28591 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=28591 name=[28591 (ISO 8859-1 Latin I)] after=0000,cccc
+GetCPInfoExA cp=28591 => ret=1 err=0 max=1 udefault=003f cp=28591 name=[28591 (ISO 8859-1 Latin I)]
+GetCPInfoExW cp=10000 => ret=1 err=0 max=1 default=3f00 lead=000000000000000000000000 udefault=003f cp=10000 name=[10000 (MAC - Roman)] after=0000,cccc
+GetCPInfoExA cp=10000 => ret=1 err=0 max=1 udefault=003f cp=10000 name=[10000 (MAC - Roman)]
+GetCPInfoExW cp=1252 flags=1 => ret=0 err=1004
+GetCPInfoExW cp=1252 info=null => ret=0 err=87
+sizeof CPINFOEXW=544 CPINFOEXA=284
+# windows folders
+GetSystemWindowsDirectoryW size=0 => ret=11 err=0 list=~~~~~~~~~~~~~~
+GetSystemWindowsDirectoryA size=0 => ret=11 err=0 bytes=cccccccccccccccccccccccccccc
+GetWindowsDirectoryW size=0 => ret=11 err=0
+GetSystemWindowsDirectoryW size=1 => ret=11 err=0 list=~~~~~~~~~~~~~~
+GetSystemWindowsDirectoryA size=1 => ret=11 err=0 bytes=cccccccccccccccccccccccccccc
+GetWindowsDirectoryW size=1 => ret=11 err=0
+GetSystemWindowsDirectoryW size=5 => ret=11 err=0 list=~~~~~~~~~~~~~~
+GetSystemWindowsDirectoryA size=5 => ret=11 err=0 bytes=cccccccccccccccccccccccccccc
+GetWindowsDirectoryW size=5 => ret=11 err=0
+GetSystemWindowsDirectoryW size=10 => ret=11 err=0 list=~~~~~~~~~~~~~~
+GetSystemWindowsDirectoryA size=10 => ret=11 err=0 bytes=cccccccccccccccccccccccccccc
+GetWindowsDirectoryW size=10 => ret=11 err=0
+GetSystemWindowsDirectoryW size=11 => ret=10 err=0 list=C:\Windows|~~~
+GetSystemWindowsDirectoryA size=11 => ret=10 err=0 bytes=433a5c57696e646f777300cccccc
+GetWindowsDirectoryW size=11 => ret=10 err=0
+GetSystemWindowsDirectoryW size=260 => ret=10 err=0 list=C:\Windows|~~~
+GetSystemWindowsDirectoryA size=260 => ret=10 err=0 bytes=433a5c57696e646f777300cccccc
+GetWindowsDirectoryW size=260 => ret=10 err=0
+# calendars
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x4 stop=99 => [A.D.] [A.D.] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x3 stop=99 => ret=1 err=0 calls=0
+EnumCalendarInfoExW lcid=0409 cal=0xffffffff type=0x2 stop=99 => [1:Gregorian Calendar] [2:Gregorian Calendar] ret=1 err=0 calls=2
+EnumCalendarInfoExW lcid=0409 cal=0xffffffff type=0x5 stop=99 => [1:M/d/yyyy] [1:M/d/yy] [1:MM/dd/yy] [1:MM/dd/yyyy] [1:yy/MM/dd] [1:yyyy-MM-dd] [1:dd-MMM-yy] [2:M/d/yyyy] [2:M/d/yy] [2:MM/dd/yy] [2:MM/dd/yyyy] ret=1 err=0 calls=11
+EnumCalendarInfoW lcid=0400 cal=0xffffffff type=0x4 stop=99 => [A.D.] [A.D.] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0400 cal=0xffffffff type=0x3 stop=99 => ret=1 err=0 calls=0
+EnumCalendarInfoExW lcid=0400 cal=0xffffffff type=0x2 stop=99 => [1:Gregorian Calendar] [2:Gregorian Calendar] ret=1 err=0 calls=2
+EnumCalendarInfoExW lcid=0400 cal=0xffffffff type=0x5 stop=99 => [1:M/d/yyyy] [1:M/d/yy] [1:MM/dd/yy] [1:MM/dd/yyyy] [1:yy/MM/dd] [1:yyyy-MM-dd] [1:dd-MMM-yy] [2:M/d/yyyy] [2:M/d/yy] [2:MM/dd/yy] [2:MM/dd/yyyy] ret=1 err=0 calls=11
+EnumCalendarInfoW lcid=0800 cal=0xffffffff type=0x4 stop=99 => [A.D.] [A.D.] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0800 cal=0xffffffff type=0x3 stop=99 => ret=1 err=0 calls=0
+EnumCalendarInfoExW lcid=0800 cal=0xffffffff type=0x2 stop=99 => [1:Gregorian Calendar] [2:Gregorian Calendar] ret=1 err=0 calls=2
+EnumCalendarInfoExW lcid=0800 cal=0xffffffff type=0x5 stop=99 => [1:M/d/yyyy] [1:M/d/yy] [1:MM/dd/yy] [1:MM/dd/yyyy] [1:yy/MM/dd] [1:yyyy-MM-dd] [1:dd-MMM-yy] [2:M/d/yyyy] [2:M/d/yy] [2:MM/dd/yy] [2:MM/dd/yyyy] ret=1 err=0 calls=11
+EnumCalendarInfoW lcid=0415 cal=0xffffffff type=0x4 stop=99 => [n.e.] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0415 cal=0xffffffff type=0x3 stop=99 => ret=1 err=0 calls=0
+EnumCalendarInfoExW lcid=0415 cal=0xffffffff type=0x2 stop=99 => [1:kalendarz gregoria ret=1 err=0 calls=1
+EnumCalendarInfoExW lcid=0415 cal=0xffffffff type=0x5 stop=99 => [1:d.MM.yyyy] [1:d MMM yyyy] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0411 cal=0xffffffff type=0x4 stop=99 => [ [ [ [ [ [ [A.D.] ret=1 err=0 calls=7
+EnumCalendarInfoW lcid=0411 cal=0xffffffff type=0x3 stop=99 => [2019] [1989] [1926] [1912] [1868] ret=1 err=0 calls=5
+EnumCalendarInfoExW lcid=0411 cal=0xffffffff type=0x2 stop=99 => [1: [3: [2: ret=1 err=0 calls=3
+EnumCalendarInfoExW lcid=0411 cal=0xffffffff type=0x5 stop=99 => [1:yyyy/MM/dd] [1:yy/MM/dd] [1:yy/M/d] [1:yyyy/M/d] [1:yyyy-MM-dd] [3:ggy' [3:ggy/M/d] [3:ggy' [3:y/M/d] [3:ggy/MM/dd] [3:yyyy/MM/dd] [2:M/d/yyyy] [2:M/d/yy] [2:MM/dd/yy] [2:MM/dd/yyyy] ret=1 err=0 calls=15
+EnumCalendarInfoW lcid=0404 cal=0xffffffff type=0x4 stop=99 => [ [A.D.] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0404 cal=0xffffffff type=0x3 stop=99 => ret=1 err=0 calls=0
+EnumCalendarInfoExW lcid=0404 cal=0xffffffff type=0x2 stop=99 => [1: [2: ret=1 err=0 calls=2
+EnumCalendarInfoExW lcid=0404 cal=0xffffffff type=0x5 stop=99 => [1:yyyy/M/d] [1:yyyy/MM/dd] [1:yyyy-MM-dd] [2:M/d/yyyy] [2:M/d/yy] [2:MM/dd/yy] [2:MM/dd/yyyy] ret=1 err=0 calls=7
+EnumCalendarInfoW lcid=0412 cal=0xffffffff type=0x4 stop=99 => [ [ [A.D.] ret=1 err=0 calls=3
+EnumCalendarInfoW lcid=0412 cal=0xffffffff type=0x3 stop=99 => [2333] ret=1 err=0 calls=1
+EnumCalendarInfoExW lcid=0412 cal=0xffffffff type=0x2 stop=99 => [1: [5: [2: ret=1 err=0 calls=3
+EnumCalendarInfoExW lcid=0412 cal=0xffffffff type=0x5 stop=99 => [1:yyyy-MM-dd] [1:yy-MM-dd] [1:yy-M-d] [1:yyyy-M-d] [5:gg yyyy-MM-dd] [2:M/d/yyyy] [2:M/d/yy] [2:MM/dd/yy] [2:MM/dd/yyyy] ret=1 err=0 calls=9
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x1 stop=99 => [1] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x1 stop=99 => [1] [2] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x2 stop=99 => [Gregorian Calendar] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x2 stop=99 => [Gregorian Calendar] [Gregorian Calendar] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x3 stop=99 => ret=1 err=0 calls=0
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x3 stop=99 => ret=1 err=0 calls=0
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x4 stop=99 => [A.D.] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x4 stop=99 => [A.D.] [A.D.] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x5 stop=99 => [M/d/yyyy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] [yy/MM/dd] [yyyy-MM-dd] [dd-MMM-yy] ret=1 err=0 calls=7
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x5 stop=99 => [M/d/yyyy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] [yy/MM/dd] [yyyy-MM-dd] [dd-MMM-yy] [M/d/yyyy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] ret=1 err=0 calls=11
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x6 stop=99 => [dddd, MMMM d, yyyy] [MMMM d, yyyy] [dddd, d MMMM, yyyy] [d MMMM, yyyy] ret=1 err=0 calls=4
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x6 stop=99 => [dddd, MMMM d, yyyy] [MMMM d, yyyy] [dddd, d MMMM, yyyy] [d MMMM, yyyy] [dddd, MMMM dd, yyyy] [MMMM dd, yyyy] ret=1 err=0 calls=6
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x2f stop=99 => [MMMM yyyy] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x2f stop=99 => [MMMM yyyy] [MMMM, yyyy] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x30 stop=99 => [2049] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x30 stop=99 => [2049] [2049] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x2000002f stop=99 => [MMMM yyyy] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x2000002f stop=99 => [MMMM yyyy] [MMMM, yyyy] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x20000030 stop=99 => [2049] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x20000030 stop=99 => [2049] [2049] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x20000001 stop=99 => [1] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x20000001 stop=99 => [1] [2] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x39 stop=99 => [AD] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x39 stop=99 => [AD] [AD] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x21 stop=99 => ret=1 err=0 calls=0
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x21 stop=99 => ret=1 err=0 calls=0
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x3e7 stop=99 => ret=0 err=1004 calls=0
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x3e7 stop=99 => ret=0 err=1004 calls=0
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x80000005 stop=99 => [M/d/yyyy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] [yy/MM/dd] [yyyy-MM-dd] [dd-MMM-yy] ret=1 err=0 calls=7
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x80000005 stop=99 => [M/d/yyyy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] [yy/MM/dd] [yyyy-MM-dd] [dd-MMM-yy] [M/d/yyyy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] ret=1 err=0 calls=11
+EnumCalendarInfoW lcid=0409 cal=0xffffffff type=0x5 stop=1 => [M/d/yyyy] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x4 stop=99 => [A.D.] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x3 type=0x4 stop=99 => ret=0 err=87 calls=0
+EnumCalendarInfoW lcid=0409 cal=0x63 type=0x4 stop=99 => ret=0 err=87 calls=0
+EnumCalendarInfoW lcid=0409 cal=0 type=0x4 stop=99 => ret=0 err=87 calls=0
+EnumCalendarInfoW lcid=1234 cal=0x1 type=0x4 stop=99 => ret=0 err=87 calls=0
+EnumCalendarInfoA lcid=0409 cal=0xffffffff type=0x4 stop=99 => [A.D.] [A.D.] ret=1 err=0 calls=2
+EnumCalendarInfoA lcid=0409 cal=0x1 type=0x6 stop=99 => [dddd, MMMM d, yyyy] [MMMM d, yyyy] [dddd, d MMMM, yyyy] [d MMMM, yyyy] ret=1 err=0 calls=4
+EnumCalendarInfoW lcid=0415 cal=0x1 type=0x15 stop=99 => [stycze ret=1 err=0 calls=1
+EnumCalendarInfoExW lcid=0409 cal=0x1 type=0x6 stop=99 => [1:dddd, MMMM d, yyyy] [1:MMMM d, yyyy] [1:dddd, d MMMM, yyyy] [1:d MMMM, yyyy] ret=1 err=0 calls=4
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x7 stop=99 => [Monday] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x7 stop=99 => [Monday] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0xd stop=99 => [Sunday] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0xd stop=99 => [Sunday] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0xe stop=99 => [Mon] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0xe stop=99 => [Mon] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x15 stop=99 => [January] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x15 stop=99 => [January] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x20 stop=99 => [December] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x20 stop=99 => [December] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x22 stop=99 => [Jan] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x22 stop=99 => [Jan] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x2d stop=99 => [Dec] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x2d stop=99 => [Dec] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x31 stop=99 => [Mo] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x31 stop=99 => [Mo] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x37 stop=99 => [Su] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x37 stop=99 => [Su] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x38 stop=99 => [MMMM d] [M/d] [MMM d] ret=1 err=0 calls=3
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x38 stop=99 => [MMMM dd] [M/d] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0409 cal=0x1 type=0x20000030 stop=99 => [2049] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0409 cal=0x2 type=0x20000030 stop=99 => [2049] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=0000 cal=0x1 type=0x4 stop=99 => [A.D.] ret=1 err=0 calls=1
+EnumCalendarInfoW lcid=007f cal=0xffffffff type=0x5 stop=99 => [MM/dd/yyyy] [yyyy-MM-dd] ret=1 err=0 calls=2
+EnumCalendarInfoW lcid=0809 cal=0xffffffff type=0x5 stop=99 => [dd/MM/yyyy] [dd/MM/yy] [d/M/yy] [d.M.yy] [yyyy-MM-dd] [M/d/yyyy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] ret=1 err=0 calls=9
+EnumCalendarInfoW proc=null => ret=0 err=87

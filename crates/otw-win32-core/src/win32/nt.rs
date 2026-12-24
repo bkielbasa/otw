@@ -359,7 +359,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetGuiResources" => 2,
         "GlobalMemoryStatusEx" | "IsValidSecurityDescriptor" => 1,
         "GetSystemCpuSetInformation" => 5,
-        "GetUserPreferredUILanguages" | "GetThreadPreferredUILanguages" | "GetUserDefaultPreferredUILanguages" => 4,
         "LCIDToLocaleName" => 4,
         "LocaleNameToLCID" => 2,
         "GetDisplayConfigBufferSizes" => 3,
@@ -2365,22 +2364,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 entry[15] = index as u8;
             }
             let _ = memory.write_bytes(p(0), &sets);
-            ok(1)
-        }
-        "GetUserPreferredUILanguages" | "GetThreadPreferredUILanguages" | "GetUserDefaultPreferredUILanguages" => {
-            // (flags, &count, buffer, &size): "en-US", a double-NUL list.
-            let mut list: Vec<u16> = "en-US".encode_utf16().collect();
-            list.extend([0, 0]);
-            let _ = memory.write_u32(p(1), 1);
-            let capacity = memory.read_u32(p(3)).unwrap_or(0);
-            let _ = memory.write_u32(p(3), list.len() as u32);
-            if p(2) != 0 {
-                if capacity < list.len() as u32 {
-                    set_error(ctx, 122);
-                    return ok(0);
-                }
-                unicode::write_wide(memory, p(2), &list, false);
-            }
             ok(1)
         }
         "LCIDToLocaleName" => {

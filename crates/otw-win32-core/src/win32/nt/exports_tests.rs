@@ -189,6 +189,28 @@ fn get_proc_address_finds_what_firefox_looks_up_at_start() {
 }
 
 #[test]
+fn get_proc_address_finds_the_ui_language_functions_delphi_calls() {
+    // The Delphi run-time (Inno Setup 6's setup stub, 32-bit) looks these
+    // up in kernel32.dll at start and calls them without checking for
+    // NULL: GetThreadUILanguage's 0 was a call to address 0 (#1850). The
+    // rest are what it and other programs import of the same family.
+    for x64 in [false, true] {
+        let (ctx, mut memory) = with_thunks(x64);
+        let kernel32 = module_handle(&ctx, &mut memory, "kernel32.dll");
+        assert_ne!(kernel32, 0);
+        for name in [
+            "GetThreadPreferredUILanguages", "SetThreadPreferredUILanguages", "GetThreadUILanguage", "SetThreadUILanguage",
+            "GetProcessPreferredUILanguages", "SetProcessPreferredUILanguages", "GetUserPreferredUILanguages",
+            "GetSystemPreferredUILanguages", "GetCPInfoExW", "GetCPInfoExA", "GetSystemWindowsDirectoryW",
+            "GetSystemWindowsDirectoryA", "EnumCalendarInfoW", "EnumCalendarInfoA", "EnumCalendarInfoExW", "EnumCalendarInfoExA",
+            "EnumCalendarInfoExEx",
+        ] {
+            assert_ne!(proc_address(&ctx, &mut memory, kernel32, name), 0, "{name} ({} bits)", if x64 { 64 } else { 32 });
+        }
+    }
+}
+
+#[test]
 fn kernel32_does_not_export_wait_on_address_as_on_windows() {
     // VLC 3's libvlccore (DllMain) looks WaitOnAddress,
     // WakeByAddressAll and WakeByAddressSingle up in KERNEL32; only
