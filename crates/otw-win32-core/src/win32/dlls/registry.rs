@@ -310,6 +310,18 @@ pub trait Dll: Sync {
         None
     }
 
+    /// The leaf's `handle` (a socket) is now bound to this process's
+    /// `port` with `key` (#1574): what another process that has it too
+    /// posts its I/O's packets to.
+    fn bound_to_port(&self, _ctx: &ApiContext, _handle: u32, _port: u32, _key: u64) {}
+
+    /// The port another process bound the leaf's `handle` to (that
+    /// process, the port, the key; a socket it shares with this one,
+    /// #1574). `None`: bound by no other process, or not the leaf's.
+    fn port_elsewhere(&self, _ctx: &ApiContext, _handle: u32) -> Option<(u32, u32, u64)> {
+        None
+    }
+
     /// CancelIo (`overlapped` None) or CancelIoEx of the leaf's `handle`
     /// (#1517): whether anything was cancelled. `None`: not the leaf's.
     fn cancel_io(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _handle: u32, _overlapped: Option<u32>) -> Option<bool> {
@@ -445,6 +457,18 @@ pub fn overlapped_handle(ctx: &ApiContext, handle: u32) -> Option<bool> {
 /// [`Dll::cancel_io`] of the leaf whose `handle` is.
 pub fn cancel_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> Option<bool> {
     dlls().iter().find_map(|leaf| leaf.cancel_io(ctx, memory, handle, overlapped))
+}
+
+/// [`Dll::bound_to_port`] of every leaf.
+pub fn bound_to_port(ctx: &ApiContext, handle: u32, port: u32, key: u64) {
+    for leaf in dlls() {
+        leaf.bound_to_port(ctx, handle, port, key);
+    }
+}
+
+/// [`Dll::port_elsewhere`] of the leaf whose `handle` is.
+pub fn port_elsewhere(ctx: &ApiContext, handle: u32) -> Option<(u32, u32, u64)> {
+    dlls().iter().find_map(|leaf| leaf.port_elsewhere(ctx, handle))
 }
 
 /// [`Dll::cancel_thread`] of every leaf: whether any cancelled a call.

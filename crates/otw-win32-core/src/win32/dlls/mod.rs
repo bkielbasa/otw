@@ -26,7 +26,7 @@ use crate::kernel::pe::{ImportName, PeImage};
 pub mod registry;
 pub mod state;
 
-pub use registry::{bind_to_port, dlls, register, Answer, Dll};
+pub use registry::{bind_to_port, bound_to_port, dlls, port_elsewhere, register, Answer, Dll};
 pub use state::Ext;
 
 /// `STATUS_DLL_NOT_FOUND`: a process whose DLL is missing ends with it.

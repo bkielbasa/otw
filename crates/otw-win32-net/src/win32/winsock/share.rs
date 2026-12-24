@@ -30,13 +30,15 @@
 //! object handed out (`kobj`'s [`Object::Leaf`](crate::win32::kobj::Object),
 //! which the receiving process's WinSock takes in when it first uses the
 //! handle, or as it is made for an inherited one) each hold it, and the host
-//! closes it with the last. Not done: the packets of a shared socket's I/O
-//! in a process other than the one whose port it is bound to go to no port
-//! (Windows posts them to that port, `share-iocp`, #1574), and a stream socket
-//! handed out before it is bound or connected is each process's own from then
-//! on (it has no host socket yet). A shared host socket stays non-blocking
-//! on the host (each process's calls wait as they do for every blocking
-//! socket), so that one process's wait never holds up another's call.
+//! closes it with the last. The process that bound it to a port, the port
+//! and the key are kept with the host socket ([`Live`]): another process's
+//! overlapped I/O of it ends there (its OVERLAPPED written, its event set)
+//! and posts its packet to that port (`share-iocp-packet0`, #1574). Not
+//! done: a stream socket handed out before it is bound or connected is
+//! each process's own from then on (it has no host socket yet). A shared
+//! host socket stays non-blocking on the host (each process's calls wait
+//! as they do for every blocking socket), so that one process's wait never
+//! holds up another's call.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -58,6 +60,9 @@ pub(super) struct Live {
     nonblocking: AtomicBool,
     /// Bound to a completion port (by any process).
     port_bound: AtomicBool,
+    /// The process that bound it, its port and the key (#1574): where
+    /// the packets of every process's I/O of it go.
+    binding: std::sync::Mutex<Option<(u32, u32, u64)>>,
     /// A UDP socket's datagrams taken off the host socket and not yet read
     /// (`hold_datagrams`, #1618), in order, with where each came from.
     held: std::sync::Mutex<VecDeque<(Vec<u8>, SocketAddr)>>,
@@ -214,7 +219,11 @@ struct Given {
 /// too), its host socket shared from now on; `None`: no socket.
 pub(super) fn share(ctx: &ApiContext, handle: u32) -> Option<(&'static str, LeafObject)> {
     let socket = file_handle::socket_of(ctx, handle);
+    // (The port this process bound it to, before it had a host socket
+    // too: the other process's packets go there, #1574.)
+    let mine = crate::win32::kernel32::handle_port(ctx, handle).or_else(|| crate::win32::kernel32::handle_port(ctx, socket));
     let mut shared = ctx.shared.borrow_mut();
+    let pid = shared.pid;
     if !shared.stand_ins.contains_key(&handle) {
         return None;
     }
@@ -228,6 +237,9 @@ pub(super) fn share(ctx: &ApiContext, handle: u32) -> Option<(&'static str, Leaf
     if let Some((live, _)) = entry.kind.live() {
         live.nonblocking.store(entry.nonblocking, Relaxed);
         live.port_bound.fetch_or(entry.port_bound, Relaxed);
+        if let Some((port, key)) = mine {
+            *live.binding.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((pid, port, key));
+        }
     }
     // Shared now: non-blocking on the host.
     set_system_nonblocking(entry, entry.nonblocking);
@@ -346,6 +358,29 @@ pub(super) fn port_bound(entry: &mut SocketEntry, bind: bool) -> bool {
         }
     }
     bound
+}
+
+/// The socket `handle` names (or its copy) is bound to this process's
+/// `port` with `key`: every process's I/O of it posts there (#1574).
+pub(super) fn bound(ctx: &ApiContext, handle: u32, port: u32, key: u64) {
+    let socket = file_handle::socket_of(ctx, handle);
+    let mut shared = ctx.shared.borrow_mut();
+    let pid = shared.pid;
+    let Some((live, _)) = shared.ext.find_mut::<WinSockState>().and_then(|state| state.entry(socket)).and_then(|entry| entry.kind.live()) else {
+        return;
+    };
+    *live.binding.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((pid, port, key));
+}
+
+/// The process, port and key another process bound the socket `handle`
+/// names to, if one did (#1574).
+pub(super) fn bound_elsewhere(ctx: &ApiContext, handle: u32) -> Option<(u32, u32, u64)> {
+    let socket = file_handle::socket_of(ctx, handle);
+    let mut shared = ctx.shared.borrow_mut();
+    let pid = shared.pid;
+    let (live, _) = shared.ext.find_mut::<WinSockState>()?.entry(socket)?.kind.live()?;
+    let binding = *live.binding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    binding.filter(|&(owner, ..)| owner != pid)
 }
 
 /// WSADuplicateSocketA/W(socket, pid, &info), and WSASocketA/W taking a

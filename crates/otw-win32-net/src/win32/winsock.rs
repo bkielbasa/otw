@@ -2285,6 +2285,14 @@ impl crate::win32::dlls::Dll for Network {
         file_object::of(ctx, handle) // (a wait on a socket, #1552)
     }
 
+    fn bound_to_port(&self, ctx: &ApiContext, handle: u32, port: u32, key: u64) {
+        share::bound(ctx, handle, port, key);
+    }
+
+    fn port_elsewhere(&self, ctx: &ApiContext, handle: u32) -> Option<(u32, u32, u64)> {
+        share::bound_elsewhere(ctx, handle)
+    }
+
     fn overlapped_handle(&self, ctx: &ApiContext, handle: u32) -> Option<bool> {
         let socket = file_handle::socket_of(ctx, handle); // (a copy's, #1553)
         ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&socket).map(|entry| !entry.synchronous)

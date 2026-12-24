@@ -276,10 +276,21 @@ pub(super) fn post_file_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
 /// `key` by CreateIoCompletionPort or BindIoCompletionCallback (the leaf
 /// checked it may be: [`crate::win32::dlls::Dll::bind_to_port`]).
 pub fn bind_handle_port(ctx: &ApiContext, handle: u32, port: u32, key: u64) {
-    let mut shared = ctx.shared.borrow_mut();
-    let ports = shared.ext.get_mut::<FilePorts>();
-    let file = ports.open_file(handle);
-    ports.bound.insert(file, (port, key));
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let ports = shared.ext.get_mut::<FilePorts>();
+        let file = ports.open_file(handle);
+        ports.bound.insert(file, (port, key));
+    }
+    // (A process it shares the socket with posts there too, #1574.)
+    crate::win32::dlls::bound_to_port(ctx, handle, port, key);
+}
+
+/// The port and key a leaf's `handle` (a socket) is bound to in this
+/// process, while the port is open (#1574: what a socket handed to
+/// another process takes along).
+pub fn handle_port(ctx: &ApiContext, handle: u32) -> Option<(u32, u64)> {
+    port_of(ctx, handle)
 }
 
 /// SetFileCompletionNotificationModes of a leaf's overlapped handle (a
@@ -378,7 +389,25 @@ pub fn end_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
     if !done_in_call && event == 0 {
         crate::win32::sync::set_file_signalled(ctx, handle, true);
     }
-    let posts = event & 1 == 0 && !skipped && port_of(ctx, handle).is_some();
+    let local = port_of(ctx, handle);
+    // Bound by another process that has the socket too: the packet goes
+    // to that process's port, the OVERLAPPED (this process's) written now
+    // (`bind1246.c share-iocp-packet0`, #1574).
+    let me = ctx.shared.borrow().pid;
+    let elsewhere = if local.is_none() { crate::win32::dlls::port_elsewhere(ctx, handle).filter(|&(owner, ..)| owner != me) } else { None };
+    if let Some((owner, port, key)) = elsewhere {
+        if quiet {
+            let _ = memory.write_ptr(overlapped, status);
+            let _ = memory.write_ptr(overlapped + memory.ptr_size(), u64::from(bytes));
+        } else {
+            finish_overlapped_as(ctx, memory, overlapped, status, bytes);
+        }
+        if event & 1 == 0 {
+            crate::win32::kobj::with(|k| k.post_packet(owner, (port, bytes, key, u64::from(overlapped))));
+        }
+        return;
+    }
+    let posts = event & 1 == 0 && !skipped && local.is_some();
     if may_defer && posts && event == 0 {
         let _ = memory.write_ptr(overlapped, STATUS_PENDING);
         ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().deferred.insert(u64::from(overlapped), (status, bytes));

@@ -485,8 +485,8 @@ fn wsaduplicatesocket_hands_a_socket_over_as_on_windows() {
 
 /// A socket its parent bound to a completion port: the child cannot bind
 /// it again (ERROR_INVALID_PARAMETER); its overlapped WSASend and WSARecv
-/// with an event are done in the child (`share-iocp-`). Windows posts
-/// their packets to the parent's port; OTW posts none (#1574).
+/// with an event are done in the child (`share-iocp-`), and their packets
+/// go to the parent's port with its key (`share-iocp-packet0`, #1574).
 #[test]
 fn a_shared_sockets_port_is_the_one_it_was_bound_to_as_on_windows() {
     if !outbound_sockets_permitted() {
@@ -522,9 +522,21 @@ fn a_shared_sockets_port_is_the_one_it_was_bound_to_as_on_windows() {
             assert_eq!(format!("{label} ret={r} gle={gle} event={waited} result={result} bytes={bytes}{got}"), windows(label), "{x64}");
         }
         child.end();
-        // (Windows: two packets with the key 77, `share-iocp-packet0`, `-packet1`.)
-        let (taken, gle) = parent.k32("GetQueuedCompletionStatus", &[port, u64::from(N), u64::from(OUT), u64::from(OUT + 8), 0]);
-        assert_eq!((taken, gle), (0, 258), "{x64}: OTW posts no packet of the child's I/O to its parent's port");
+        // The child's two packets, in the parent's port, with its key and
+        // the child's OVERLAPPED; then none.
+        for i in 0..3 {
+            parent.m.write_u32(N, 0xdead).unwrap();
+            let _ = parent.m.write_ptr(OUT, 0xdead);
+            let _ = parent.m.write_ptr(OUT + 8, 0);
+            let (taken, gle) = parent.k32("GetQueuedCompletionStatus", &[port, u64::from(N), u64::from(OUT), u64::from(OUT + 8), 0]);
+            let (bytes, key, ov) = (parent.m.read_u32(N).unwrap(), parent.m.read_ptr(OUT).unwrap(), parent.m.read_ptr(OUT + 8).unwrap());
+            if taken != 0 {
+                assert_eq!(ov, u64::from(OV), "{x64}: the child's OVERLAPPED");
+            }
+            let ov = if ov != 0 { "set" } else { "null" };
+            let label = format!("share-iocp-packet{i}");
+            assert_eq!(format!("{label} ret={taken} gle={gle} bytes={bytes} key={key} ov={ov}"), windows(&label), "{x64}");
+        }
         assert_eq!(format!("share-iocp-peer {}", peer(&mut c)), windows("share-iocp-peer"), "{x64}");
         parent.ws2("closesocket", &[a]);
     }
