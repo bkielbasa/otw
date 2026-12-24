@@ -611,10 +611,20 @@ fn program_identity(ctx: &ApiContext, shared: &SharedState) -> String {
     ctx.modules.borrow().first().map(|m| m.name.clone()).unwrap_or_default()
 }
 
-/// The function a WSOCK32 (or 16-bit-era WINSOCK) export ordinal names;
-/// WinINet imports WSOCK32 by ordinal.
+/// The function a WSOCK32 (or 16-bit-era WINSOCK) or WS2_32 export ordinal
+/// names; WinINet imports WSOCK32 by ordinal, CPython's _socket.pyd WS2_32.
+/// They differ at 10 to 12 (WS2_32: ioctlsocket, inet_addr, inet_ntoa), and
+/// WS2_32 has no WSARecvEx (`ord1913.c`, #1913).
 pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
-    if !dll.eq_ignore_ascii_case("wsock32.dll") && !dll.eq_ignore_ascii_case("winsock.dll") && !dll.eq_ignore_ascii_case("ws2_32.dll") {
+    if dll.eq_ignore_ascii_case("ws2_32.dll") {
+        match ordinal {
+            10 => return Some("ioctlsocket"),
+            11 => return Some("inet_addr"),
+            12 => return Some("inet_ntoa"),
+            1107 => return None,
+            _ => {}
+        }
+    } else if !dll.eq_ignore_ascii_case("wsock32.dll") && !dll.eq_ignore_ascii_case("winsock.dll") {
         return None;
     }
     Some(match ordinal {
@@ -2367,6 +2377,8 @@ mod cmsg; // (#1550)
 use self::share::Host;
 pub(crate) mod ex;
 
+#[cfg(test)]
+mod ordinal_tests;
 #[cfg(test)]
 mod overlapped_tests;
 #[cfg(test)]
