@@ -93,6 +93,11 @@ pub(super) fn init_teb64(uc: &mut Unicorn<'_, ()>, teb: u32, top: u32, bottom: u
         uc.mem_write((teb + offset) as u64, &value.to_le_bytes())
             .map_err(|error| RunError::Unicorn("initialising the TEB", error))?;
     }
+    // PEB.LoaderLock: a critical section nobody holds (#1851).
+    for (offset, value) in crate::layout::peb64_loader_lock(peb as u64) {
+        uc.mem_write(peb as u64 + offset, &value.to_le_bytes())
+            .map_err(|error| RunError::Unicorn("initialising the PEB", error))?;
+    }
     uc.reg_write(Reg::GS_BASE, teb as u64)
         .map_err(|error| RunError::Unicorn("setting the GS base", error))
 }

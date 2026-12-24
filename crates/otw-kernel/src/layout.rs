@@ -64,6 +64,24 @@ pub fn thread_tib32(first: &[u8], top: u32, bottom: u32, tib: u32, client_id: Op
 /// Where a 32-bit TEB keeps its first 64 TLS slots (fs:[0xE10]).
 pub const TIB32_TLS_SLOTS: usize = 0xE10;
 
+/// A 64-bit PEB's LoaderLock: the pointer to the loader's critical
+/// section.
+pub const PEB64_LOADER_LOCK: u64 = 0x110;
+/// Where in the PEB's tail OTW keeps that critical section: after the
+/// RTL_USER_PROCESS_PARAMETERS at 0x400 (0x440 bytes), before the clock
+/// at 0xC00.
+pub const PEB64_LOADER_LOCK_SECTION: u64 = 0x900;
+
+/// The (offset in the PEB, value) pairs that give a 64-bit PEB at `peb`
+/// its LoaderLock: an RTL_CRITICAL_SECTION nobody holds (LockCount -1,
+/// RecursionCount 0, no OwningThread at +0x10). OTW's loader takes no lock
+/// a program can see; code that asks whether its thread holds the loader
+/// lock (Audacity 4's, as it starts, reads the section's OwningThread)
+/// found a NULL pointer (#1851).
+pub fn peb64_loader_lock(peb: u64) -> [(u64, u64); 2] {
+    [(PEB64_LOADER_LOCK, peb + PEB64_LOADER_LOCK_SECTION), (PEB64_LOADER_LOCK_SECTION + 8, u64::from(u32::MAX))]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +130,23 @@ mod tests {
         assert_eq!(word(&page, TIB32_TLS_SLOTS + 8 * 4), 0);
         assert!(page[TIB32_TLS_SLOTS..TIB32_TLS_SLOTS + 64 * 4].iter().all(|&b| b == 0));
         assert_eq!(word(&page, TIB32_TLS_SLOTS + 64 * 4), 7, "past the slots: copied");
+    }
+
+    #[test]
+    fn a_64_bit_pebs_loader_lock_is_a_critical_section_nobody_holds() {
+        let peb = 0x7FFF_2000u64;
+        let mut block = vec![0u8; 0x1000];
+        for (offset, value) in peb64_loader_lock(peb) {
+            block[offset as usize..offset as usize + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        let qword = |at: u64| u64::from_le_bytes(block[at as usize..at as usize + 8].try_into().unwrap());
+        let section = qword(0x110) - peb;
+        assert_eq!(section, PEB64_LOADER_LOCK_SECTION);
+        assert!(section >= 0x400 + 0x440 && section + 0x28 <= 0xC00, "between the process parameters and the clock");
+        assert_eq!(qword(section), 0, "no DebugInfo");
+        assert_eq!(word(&block, section as usize + 8) as i32, -1, "LockCount: not held");
+        assert_eq!(word(&block, section as usize + 0xC), 0, "RecursionCount");
+        assert_eq!(qword(section + 0x10), 0, "no OwningThread");
     }
 
     #[test]

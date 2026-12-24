@@ -248,6 +248,10 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         runner.init_teb64(tib, STACK_TOP as u64, X64_STACK_LOW, runner.first_thread.get());
         let peb = tib + 0x2000;
         runner.write(peb + 0x20, &(peb + 0x400).to_le_bytes());
+        // LoaderLock: a critical section nobody holds (#1851).
+        for (offset, value) in layout::peb64_loader_lock(peb) {
+            runner.write(peb + offset, &value.to_le_bytes());
+        }
         Arch::init_peb64(&runner, peb);
     } else {
         // The PEB in the TIB's page, its ProcessParameters an all-zero
