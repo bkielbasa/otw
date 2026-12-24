@@ -2032,6 +2032,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         }
         "DuplicateHandle" => {
             // (source process, handle, target process, &new, access, inherit, options)
+            // The new handle at its whole address: Chromium's is in its
+            // heap above 4 GiB.
             let source = process_of(ctx, p(0));
             let target = process_of(ctx, p(2));
             let (Some(source), Some(target)) = (source, target) else {
@@ -2130,8 +2132,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle {:#x} of {source} into {target} = {new:x?}", p(1));
                 }
-                if p(3) != 0 {
-                    let _ = memory.write_ptr(p(3), new.unwrap_or(0) as u64);
+                if arg(3) != 0 {
+                    let _ = memory.write_ptr_at(arg(3), new.unwrap_or(0) as u64);
                 }
                 return ok(u64::from(new.is_some()));
             }
@@ -2185,8 +2187,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle thread {id} {:#x} into {target} = {new:#x}", p(1));
                 }
-                if p(3) != 0 {
-                    let _ = memory.write_ptr(p(3), new as u64);
+                if arg(3) != 0 {
+                    let _ = memory.write_ptr_at(arg(3), new as u64);
                 }
                 return ok(1);
             }
@@ -2198,8 +2200,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if close_source && p(1) != u32::MAX {
                     sync::close(ctx, p(1));
                 }
-                if p(3) != 0 {
-                    let _ = memory.write_ptr(p(3), new as u64);
+                if arg(3) != 0 {
+                    let _ = memory.write_ptr_at(arg(3), new as u64);
                 }
                 return ok(1);
             }
@@ -2211,8 +2213,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                         if trace(ctx) {
                             eprintln!("[ipc {me}] DuplicateHandle {:#x} out of {source} into {target} = {new:#x}", p(1));
                         }
-                        if p(3) != 0 {
-                            let _ = memory.write_ptr(p(3), u64::from(new));
+                        if arg(3) != 0 {
+                            let _ = memory.write_ptr_at(arg(3), u64::from(new));
                         }
                         return ok(1);
                     }
@@ -2238,8 +2240,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle {kind} {:#x} into {target} = {new:#x}", p(1));
                 }
-                if p(3) != 0 {
-                    let _ = memory.write_ptr(p(3), u64::from(new));
+                if arg(3) != 0 {
+                    let _ = memory.write_ptr_at(arg(3), u64::from(new));
                 }
                 return ok(1);
             }
@@ -2273,8 +2275,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle {kind:?} {:#x} into {target} = {new:x?}", p(1));
                 }
-                if p(3) != 0 {
-                    let _ = memory.write_ptr(p(3), new.unwrap_or(0) as u64);
+                if arg(3) != 0 {
+                    let _ = memory.write_ptr_at(arg(3), new.unwrap_or(0) as u64);
                 }
                 return ok(u64::from(new.is_some()));
             }
@@ -2300,8 +2302,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle mapping {:#x} into {target} = {new:#x}", p(1));
                 }
-                if p(3) != 0 {
-                    let _ = memory.write_ptr(p(3), new as u64);
+                if arg(3) != 0 {
+                    let _ = memory.write_ptr_at(arg(3), new as u64);
                 }
                 return ok(1);
             }
@@ -2350,8 +2352,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     if trace(ctx) {
                         eprintln!("[ipc {me}] DuplicateHandle file {:#x} into {target} = {new:#x}", p(1));
                     }
-                    if p(3) != 0 {
-                        let _ = memory.write_ptr(p(3), new as u64);
+                    if arg(3) != 0 {
+                        let _ = memory.write_ptr_at(arg(3), new as u64);
                     }
                     return ok(1);
                 }
@@ -2367,8 +2369,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle key {:#x} of {source} into {target} = {copy:#x}", p(1));
                 }
-                if p(3) != 0 {
-                    let _ = memory.write_ptr(p(3), u64::from(copy));
+                if arg(3) != 0 {
+                    let _ = memory.write_ptr_at(arg(3), u64::from(copy));
                 }
                 return ok(1);
             }

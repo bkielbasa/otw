@@ -138,3 +138,25 @@ fn an_overlapped_files_read_and_write_complete_through_overlapped_structures_abo
     call(&ctx, &mut m, "CloseHandle", &[port]);
     low_half_untouched(&m);
 }
+
+/// DuplicateHandle's new handle goes to its whole address: Chromium
+/// duplicates GetCurrentThread's pseudo handle into its heap above 4 GiB
+/// at start, and a handle written at the low half left it garbage.
+#[test]
+fn duplicate_handle_writes_the_new_handle_above_4_gib() {
+    let (ctx, mut m) = x64();
+    const DUPLICATE_SAME_ACCESS: u64 = 2;
+    let me = u64::MAX;
+    // GetCurrentThread's pseudo handle, then an event's.
+    assert_eq!(call(&ctx, &mut m, "DuplicateHandle", &[me, u64::MAX - 1, me, HEAP + 0x900, 0, 0, DUPLICATE_SAME_ACCESS]), 1);
+    let thread = m.read_u64_at(HEAP + 0x900).unwrap();
+    assert!(thread != 0 && thread < 0x1_0000_0000, "{thread:#x}");
+    let event = call(&ctx, &mut m, "CreateEventW", &[0, 1, 0, 0]);
+    assert_ne!(event, 0);
+    assert_eq!(call(&ctx, &mut m, "DuplicateHandle", &[me, event, me, STACK + 0x908, 0, 0, DUPLICATE_SAME_ACCESS]), 1);
+    let copy = m.read_u64_at(STACK + 0x908).unwrap();
+    assert!(copy != 0 && copy != event, "{copy:#x}");
+    assert_eq!(call(&ctx, &mut m, "SetEvent", &[copy]), 1);
+    assert_eq!(call(&ctx, &mut m, "WaitForSingleObject", &[event, 0]), 0, "the same event");
+    low_half_untouched(&m);
+}

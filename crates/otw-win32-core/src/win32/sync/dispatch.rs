@@ -831,7 +831,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "InitializeCriticalSection" | "InitializeCriticalSectionAndSpinCount" | "InitializeCriticalSectionEx" | "ReinitializeCriticalSection" => {
             let mut section = vec![0u8; if memory.ptr_size() == 8 { 40 } else { 24 }];
             section[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
-            let _ = memory.write_bytes(args[0], &section);
+            // (At its whole address: a 64-bit program's may be above 4 GiB.)
+            let _ = memory.write_bytes_at(crate::win32::x64::whole_arg(ctx, args, 0), &section);
             ok(1)
         }
         "DeleteCriticalSection" => ok(0),

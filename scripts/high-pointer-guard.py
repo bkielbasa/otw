@@ -55,7 +55,11 @@ GUARDED = {
     # KERNEL32: OVERLAPPED structures and completion ports (#1961).
     "GetOverlappedResult", "GetOverlappedResultEx", "GetQueuedCompletionStatus",
     "GetQueuedCompletionStatusEx", "ConnectNamedPipe", "TransactNamedPipe",
-    "PostQueuedCompletionStatus", "CreateIoCompletionPort",
+    "PostQueuedCompletionStatus", "CreateIoCompletionPort", "DuplicateHandle",
+    # KERNEL32: the lock initialisers (Chromium's locks above 4 GiB).
+    "InitializeCriticalSection", "InitializeCriticalSectionEx",
+    "InitializeSRWLock", "InitializeConditionVariable", "InitOnceInitialize",
+    "InitializeSListHead",
     # ADVAPI32: the registry (#1962).
     "RegCreateKeyExW", "RegOpenKeyExW", "RegSetValueExW", "RegQueryValueExW",
     "RegEnumValueW", "RegEnumKeyExW", "RegQueryInfoKeyW", "RegGetValueW",

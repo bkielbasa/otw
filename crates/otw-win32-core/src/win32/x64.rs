@@ -1134,13 +1134,16 @@ fn dispatch(
 
 /// Functions with a 64-bit form of their own.
 fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
-    let call = |memory: &mut dyn GuestMemory, function: &'static str, narrow: &[u32]| {
-        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", ImportName::named(function), narrow, 0)
-            .map(|o| widen(o.value))
-            .unwrap_or(0)
-    };
     Some(match name {
-        "InitializeCriticalSectionEx" => call(memory, "InitializeCriticalSection", &[args[0] as u32]).max(1),
+        // At the section's whole address (InitializeCriticalSection's
+        // CRITICAL_SECTION, its LockCount -1): Chromium's are in its heap
+        // above 4 GiB.
+        "InitializeCriticalSectionEx" => {
+            let mut section = [0u8; 40];
+            section[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+            let _ = memory.write_bytes_at(args[0], &section);
+            1
+        }
         // VerSetConditionMask(mask, type bit, condition): three bits per type.
         "VerSetConditionMask" => {
             let (mut mask, types, condition) = (args[0], args[1] as u32, args[2] & 7);

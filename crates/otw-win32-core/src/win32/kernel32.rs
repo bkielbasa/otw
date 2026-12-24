@@ -1354,8 +1354,11 @@ fn dispatch_call(
                     let _ = dispatch(ctx, memory, "CloseHandle", &[args[1]]);
                 }
             }
-            if args[3] != 0 {
-                let _ = memory.write_ptr(args[3], crate::kernel::syscall::widen(duplicate));
+            // (The new handle at its whole address: Chromium's is in its
+            // heap above 4 GiB.)
+            let out = crate::win32::x64::whole_arg(ctx, args, 3);
+            if out != 0 {
+                let _ = memory.write_ptr_at(out, crate::kernel::syscall::widen(duplicate));
             }
             ok(1)
         }

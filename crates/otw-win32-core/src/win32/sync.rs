@@ -538,6 +538,8 @@ pub fn live_threads(sync: &SyncState) -> impl Iterator<Item = u32> + '_ {
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
+mod high_tests;
+#[cfg(test)]
 mod launch_tests;
 #[cfg(test)]
 mod terminate_tests;

@@ -16,7 +16,7 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 const S_OK: u32 = 0;
@@ -234,15 +234,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(value)
         }
         "FlsFree" => ok(call(ctx, memory, "KERNEL32.dll", "TlsFree", &[args[0]])),
+        // (The initialisers write at the whole address: Chromium's locks
+        // and condition variables are in its heap above 4 GiB, and one
+        // written at the low half cleared other memory.)
         "InitializeSListHead" => {
-            let _ = memory.write_bytes(args[0], &[0u8; 16]);
+            let _ = memory.write_bytes_at(crate::win32::x64::whole_arg(ctx, args, 0), &[0u8; 16]);
             ok(0)
         }
         // Slim reader/writer locks (see sync.rs and native.rs: 64-bit
         // programs take and give them back in their own code and come here
         // to wait) and condition variables.
         "InitializeSRWLock" | "InitializeConditionVariable" => {
-            let _ = memory.write_ptr(args[0], 0);
+            let _ = memory.write_ptr_at(crate::win32::x64::whole_arg(ctx, args, 0), 0);
             ok(0)
         }
         "AcquireSRWLockExclusive" | "AcquireSRWLockShared" => {
@@ -292,7 +295,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // One-time initialisation (win32::once).
         "InitOnceInitialize" => {
-            let _ = memory.write_ptr(args[0], 0);
+            let _ = memory.write_ptr_at(crate::win32::x64::whole_arg(ctx, args, 0), 0);
             ok(0)
         }
         "InitOnceBeginInitialize" => {

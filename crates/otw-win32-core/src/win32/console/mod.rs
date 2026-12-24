@@ -2376,8 +2376,8 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                         s.opens.insert((me, new), open);
                         new
                     });
-                    if p(3) != 0 {
-                        let _ = memory.write_ptr(p(3), new as u64);
+                    if arg(3) != 0 {
+                        let _ = memory.write_ptr_at(arg(3), new as u64);
                     }
                     if p(6) & 1 != 0 {
                         if let Some(i) = std_handle_index(p(1)) {
