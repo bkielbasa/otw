@@ -46,6 +46,8 @@ use self::{blit::*, blend::*};
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
+mod window_from_dc_tests;
+#[cfg(test)]
 mod text_tests;
 #[cfg(test)]
 mod ellipsis_tests;
@@ -1690,6 +1692,25 @@ pub fn window_of_dc(shared: &SharedState, hdc: u32) -> Option<u32> {
     match &shared.gdi.dcs.get(&hdc)?.target {
         DcTarget::Window { hwnd, .. } => Some(*hwnd),
         _ => None,
+    }
+}
+
+/// The screen DCs GetDC(NULL) and GetWindowDC(NULL) gave and ReleaseDC
+/// has not taken back: the desktop's, where CreateDC's of the display is
+/// no window's.
+#[derive(Default)]
+pub struct DesktopDcs(pub std::collections::BTreeSet<u32>);
+
+/// WindowFromDC (`wfdc1851.c`, Server 2025 and 2022, 32- and 64-bit): the
+/// window a DC from GetDC, GetWindowDC, GetDCEx or BeginPaint draws on,
+/// the desktop for GetDC(NULL)'s; 0 for a memory DC, CreateDC's of the
+/// display, a DC released, ended or of a window destroyed, and a handle
+/// that is no DC. The last error is left as it was.
+pub fn window_from_dc(shared: &SharedState, hdc: u32) -> u32 {
+    match shared.gdi.dcs.get(&hdc).map(|dc| &dc.target) {
+        Some(DcTarget::Window { hwnd, .. }) if shared.gui.window(*hwnd).is_some() => *hwnd,
+        Some(DcTarget::Screen) if shared.ext.get::<DesktopDcs>().0.contains(&hdc) => crate::win32::user::DESKTOP_HWND,
+        _ => 0,
     }
 }
 

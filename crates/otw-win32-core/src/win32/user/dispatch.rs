@@ -900,12 +900,20 @@ pub(super) fn dispatch_call(
             } else {
                 return ok(0);
             };
+            let screen = matches!(target, DcTarget::Screen);
+            let mut shared = ctx.shared.borrow_mut();
             // (Mirrored for a WS_EX_LAYOUTRTL window, #805.)
-            ok(crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), target))
+            let dc = crate::win32::gdi::mirror::window_dc(&mut shared, target);
+            // The screen's DC from here is the desktop's (WindowFromDC).
+            if screen && dc != 0 {
+                shared.ext.get_mut::<crate::win32::gdi::DesktopDcs>().0.insert(dc);
+            }
+            ok(dc)
         }
         "ReleaseDC" => {
             let mut shared = ctx.shared.borrow_mut();
             shared.gdi.dcs.remove(&args[1]);
+            shared.ext.get_mut::<crate::win32::gdi::DesktopDcs>().0.remove(&args[1]);
             crate::win32::see_through::update_holes(&mut shared, args[0]);
             ok(1)
         }

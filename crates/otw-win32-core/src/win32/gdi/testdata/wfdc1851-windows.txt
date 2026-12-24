@@ -1,0 +1,21 @@
+wfdc-made 1
+wfdc-getdc window=top gle=57005
+wfdc-after-releasedc window=null gle=57005
+wfdc-getwindowdc window=top gle=57005
+wfdc-getdcex-window window=top gle=57005
+wfdc-getdcex-child-parentclip window=child gle=57005
+wfdc-getdc-child window=child gle=57005
+wfdc-getdc-owndc window=owndc gle=57005
+wfdc-owndc-after-releasedc window=owndc gle=57005
+wfdc-getdc-classdc window=classdc gle=57005
+wfdc-getdc-null window=desktop gle=57005
+wfdc-getwindowdc-null window=desktop gle=57005
+wfdc-compatible window=null gle=57005
+wfdc-createdc-display window=null gle=57005
+wfdc-null window=null gle=57005
+wfdc-bad window=null gle=57005
+wfdc-beginpaint window=top gle=57005
+wfdc-after-endpaint window=null gle=57005
+wfdc-painted 1
+wfdc-after-destroywindow window=null gle=57005
+end

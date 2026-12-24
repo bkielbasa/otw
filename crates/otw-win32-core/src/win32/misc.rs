@@ -736,7 +736,9 @@ pub fn dispatch(
             total
         }
         "GetQueueStatus" => 0,
-        "WindowFromDC" => 0,
+        // Qt's OpenGL setup asks for the window of the DC GetDC gave it
+        // and gives up on NULL (Audacity 4, #1851).
+        "WindowFromDC" => crate::win32::gdi::window_from_dc(&ctx.shared.borrow(), args[0]),
         "ValidateRgn" => call(ctx, memory, "USER32.dll", "ValidateRect", &[args[0], 0]),
         "ScrollDC" => {
             if args[6] != 0 {
