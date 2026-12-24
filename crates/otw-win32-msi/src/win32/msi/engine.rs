@@ -49,6 +49,9 @@ use super::{
 };
 use crate::win32::cab::{CabError, CabSet};
 
+mod ini;
+mod search;
+
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
 pub const REG_BINARY: u32 = 3;
@@ -100,6 +103,11 @@ pub trait System {
     /// Set a file's attributes (FILE_ATTRIBUTE_* read-only, hidden,
     /// system), as the File table's msidbFileAttributes ask (#773).
     fn set_attributes(&mut self, _path: &str, _attributes: u32) {}
+    /// The names of a folder's subfolders (AppSearch's DrLocator searches
+    /// below a folder, #38).
+    fn list_dirs(&mut self, _dir: &str) -> Vec<String> {
+        Vec::new()
+    }
     /// The registry string of a key's value, if it is one.
     fn reg_string(&mut self, key: &str, name: &str) -> Option<String> {
         let (kind, data) = self.reg_get(key, name)?;
@@ -836,6 +844,8 @@ impl Session {
                 }
             }
             "WriteEnvironmentStrings" | "RemoveEnvironmentStrings" => self.environment(sys, action == "RemoveEnvironmentStrings"),
+            "WriteIniValues" => self.write_ini(sys)?,
+            "RemoveIniValues" => self.remove_ini(sys)?,
             "RegisterProduct" | "PublishProduct" | "PublishFeatures" | "RegisterUser" => {
                 if action == "PublishProduct" {
                     self.publish(sys);
@@ -843,23 +853,14 @@ impl Session {
             }
             "UnpublishFeatures" | "ProcessComponents" | "InstallInitialize" | "InstallExecute" | "InstallExecuteAgain"
             | "ValidateProductID" | "MigrateFeatureStates" | "AllocateRegistrySpace" | "ResolveSource" | "ScheduleReboot"
-            | "SelfRegModules" | "SelfUnregModules" | "RegisterTypeLibraries" | "UnregisterTypeLibraries" | "RegisterClassInfo"
+            | "RegisterTypeLibraries" | "UnregisterTypeLibraries" | "RegisterClassInfo"
             | "UnregisterClassInfo" | "RegisterProgIdInfo" | "UnregisterProgIdInfo" | "RegisterExtensionInfo"
-            | "UnregisterExtensionInfo" | "RegisterMIMEInfo" | "UnregisterMIMEInfo" | "RegisterFonts" | "UnregisterFonts"
-            | "InstallServices" | "StartServices" | "StopServices" | "DeleteServices" | "BindImage" | "IsolateComponents"
-            | "MsiPublishAssemblies" | "MsiUnpublishAssemblies" | "PatchFiles" | "MoveFiles" | "WriteIniValues"
-            | "RemoveIniValues" | "RemoveDuplicateFiles" | "SetODBCFolders" | "InstallODBC" | "RemoveODBC"
+            | "UnregisterExtensionInfo" | "RegisterMIMEInfo" | "UnregisterMIMEInfo"
+            | "BindImage" | "IsolateComponents"
+            | "MsiPublishAssemblies" | "MsiUnpublishAssemblies" | "PatchFiles"
+            | "SetODBCFolders" | "InstallODBC" | "RemoveODBC"
             | "MsiConfigureServices" | "PublishComponents" | "UnpublishComponents" | "RegisterComPlus"
-            | "UnregisterComPlus" | "CCPSearch" | "RMCCPSearch" | "InstallSFPCatalogFile" | "CreateFolders2" => {
-                if matches!(action, "SelfRegModules" | "InstallServices" | "WriteIniValues") && self.db.table(match action {
-                    "SelfRegModules" => "SelfReg",
-                    "InstallServices" => "ServiceInstall",
-                    _ => "IniFile",
-                }).is_some_and(|t| !t.rows.is_empty())
-                {
-                    self.note(format!("{action}: not done by OTW"));
-                }
-            }
+            | "UnregisterComPlus" | "CCPSearch" | "RMCCPSearch" | "InstallSFPCatalogFile" | "CreateFolders2" => {}
             "ForceReboot" => self.reboot = true,
             "InstallFinalize" => {
                 self.undo.clear();
@@ -980,56 +981,10 @@ impl Session {
         let db = self.db.clone();
         for record in db.records("AppSearch") {
             let (property, signature) = (record.str("Property"), record.str("Signature_"));
-            if let Some(locator) = self.db.records("RegLocator").into_iter().find(|r| r.str("Signature_") == signature) {
-                let root = match locator.int("Root") {
-                    Some(0) => "HKEY_CLASSES_ROOT",
-                    Some(1) => "HKEY_CURRENT_USER",
-                    Some(3) => "HKEY_USERS",
-                    _ => "HKEY_LOCAL_MACHINE",
-                };
-                let key = format!("{root}\\{}", self.format(locator.str("Key")));
-                let name = self.format(locator.str("Name"));
-                // Type 2: the raw value; 0 a folder, 1 a file it names.
-                let kind = locator.int("Type").unwrap_or(0) & 0x0F;
-                // msidbLocatorType64bit: the 64-bit view; else the 32-bit
-                // one, then (a key from before OTW kept the views apart)
-                // the 64-bit one.
-                let views = if locator.int("Type").unwrap_or(0) & 0x10 != 0 {
-                    vec![key]
-                } else {
-                    let mut views = vec![crate::win32::registry::wow64_key(&key)];
-                    if views[0] != key {
-                        views.push(key);
-                    }
-                    views
-                };
-                if let Some(value) = views.iter().find_map(|key| sys.reg_string(key, &name)) {
-                    let found = match kind {
-                        2 => Some(value),
-                        _ => {
-                            let path = value.trim_matches('"').to_string();
-                            sys.exists(&path).then_some(path)
-                        }
-                    };
-                    if let Some(found) = found {
-                        self.note(format!("AppSearch: {property} = {found}"));
-                        self.set_prop(property, &found);
-                    }
-                }
-            } else if let Some(locator) = self.db.records("CompLocator").into_iter().find(|r| r.str("Signature_") == signature) {
-                // An installed component's key path, a file (Type 1, the
-                // default) or a folder (0): with a Signature row, its file
-                // in that folder; without, the folder itself. Python's
-                // Tcl/Tk package finds python.exe so (#1876).
-                if let Some(found) = self.component_search(sys, locator.str("ComponentId"), locator.int("Type").unwrap_or(1), signature) {
-                    self.note(format!("AppSearch: {property} = {found}"));
-                    self.set_prop(property, &found);
-                }
-            } else if let Some(locator) = self.db.records("DrLocator").into_iter().find(|r| r.str("Signature_") == signature) {
-                let path = self.format(locator.str("Path"));
-                if !path.is_empty() && sys.exists(&path) {
-                    self.set_prop(property, &with_slash(&path));
-                }
+            // (`search`: RegLocator, CompLocator, IniLocator, DrLocator.)
+            if let Some(found) = self.locate(sys, signature, 0) {
+                self.note(format!("AppSearch: {property} = {found}"));
+                self.set_prop(property, &found);
             }
         }
     }

@@ -196,6 +196,26 @@ impl Ini {
     }
 }
 
+// ── For OTW's own code: Windows Installer's IniFile tables (#38) ──
+
+/// The value of `key` in `section` of an INI file's bytes, as
+/// GetPrivateProfileString reads it.
+pub fn value_in(raw: &[u8], section: &str, key: &str) -> Option<String> {
+    Ini::parse(raw).get(section, key)
+}
+
+/// An INI file's bytes with `key` of `section` set (`Some`) or deleted
+/// (`None`), as WritePrivateProfileString edits them; with `drop_empty`, a
+/// section left without keys goes too.
+pub fn edited(raw: &[u8], section: &str, key: &str, value: Option<&str>, drop_empty: bool) -> Vec<u8> {
+    let mut ini = Ini::parse(raw);
+    ini.set(section, key, value);
+    if drop_empty && ini.section(section).is_some() && ini.entries(section).is_empty() {
+        ini.remove_section(section);
+    }
+    ini.render()
+}
+
 /// The guest path of a profile file name.
 fn file_path(ctx: &ApiContext, name: &[u8]) -> Vec<u8> {
     let bare = !name.iter().any(|&b| matches!(b, b'\\' | b'/' | b':'));
@@ -572,6 +592,20 @@ mod tests {
         assert_eq!(ini.sections(), vec!["One".to_string(), "Two".to_string(), "Three".to_string()]);
         ini.remove_section("two");
         assert_eq!(ini.sections().len(), 2);
+    }
+
+    /// What Windows Installer's IniFile tables use (#38): a key set in a
+    /// new file and section, read back, deleted with its section.
+    #[test]
+    fn edits_for_otws_own_code() {
+        let raw = edited(b"", "Paths", "Home", Some("C:\\App"), false);
+        assert_eq!(raw, b"[Paths]\r\nHome=C:\\App\r\n".to_vec());
+        assert_eq!(value_in(&raw, "paths", "HOME").as_deref(), Some("C:\\App"));
+        let two = edited(&raw, "Other", "k", Some("v"), false);
+        assert_eq!(edited(&two, "Paths", "Home", None, true), b"[Other]\r\nk=v\r\n".to_vec());
+        // Without `drop_empty` the section stays.
+        assert_eq!(edited(&raw, "Paths", "Home", None, false), b"[Paths]\r\n".to_vec());
+        assert_eq!(value_in(&raw, "Paths", "Missing"), None);
     }
 
     #[test]

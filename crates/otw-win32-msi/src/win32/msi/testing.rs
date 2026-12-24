@@ -88,6 +88,10 @@ impl System for MemSystem {
             .map(String::from)
             .collect()
     }
+    fn list_dirs(&mut self, dir: &str) -> Vec<String> {
+        let prefix = format!("{}\\", norm(dir));
+        self.dirs.iter().filter_map(|d| d.strip_prefix(&prefix)).filter(|name| !name.is_empty() && !name.contains('\\')).map(String::from).collect()
+    }
     fn reg_get(&mut self, key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
         self.value(key, name).cloned()
     }

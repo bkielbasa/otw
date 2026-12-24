@@ -420,6 +420,11 @@ impl System for OtwSystem<'_> {
             .filter(|name| engine::wildcard(pattern, name))
             .collect()
     }
+    fn list_dirs(&mut self, dir: &str) -> Vec<String> {
+        let Some(host) = self.host(dir, crate::win32::security::FileOp::Read) else { return Vec::new() };
+        let Ok(entries) = std::fs::read_dir(host) else { return Vec::new() };
+        entries.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+    }
     fn reg_get(&mut self, key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
         let (kind, data) = crate::win32::registry::query(key, name)?;
         Some((kind, from_registry(kind, data)))
@@ -1008,6 +1013,9 @@ impl System for Showing<'_, '_> {
     }
     fn list(&mut self, dir: &str, pattern: &str) -> Vec<String> {
         self.sys.list(dir, pattern)
+    }
+    fn list_dirs(&mut self, dir: &str) -> Vec<String> {
+        self.sys.list_dirs(dir)
     }
     fn reg_get(&mut self, key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
         self.sys.reg_get(key, name)
