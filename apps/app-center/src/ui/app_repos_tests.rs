@@ -115,3 +115,46 @@ fn a_repository_that_failed_is_a_quiet_note_and_the_page_is_one_tab_away() {
     app.on_event(Event::IndexLoaded(Ok((Index::default(), IndexOrigin::Downloaded))));
     assert_eq!(app.on_event(Event::ReposChanged(Ok(()))), [Effect::LoadIndex { refresh: true }]);
 }
+
+#[test]
+fn otw_s_catalogue_says_where_each_program_was_checked_in_results_and_details() {
+    use crate::otw_repo::tests::CATALOGUE_INDEX;
+    let otw = crate::repos::Repository::otw_at(Some(B), Some(&crate::repos::key_hex(&crate::otw_repo::tests::public(4))), true);
+    let packages = parse_index(CATALOGUE_INDEX.as_bytes(), B).unwrap().packages(&otw);
+    let mut app = loaded(packages, vec![status(OTW, RepoState::Ok, 3)]);
+    let rows: Vec<(String, String)> = (0..app.row_count()).map(|i| app.row(i).unwrap()).map(|r| (r.id.clone(), r.subtitle())).collect();
+    assert_eq!(
+        rows,
+        [
+            ("Example.Setup".to_string(), "Example · OTW catalogue · not tested on OTW".to_string()),
+            ("Example.Tool".into(), "Example · OTW catalogue · checked on OTW 0.5".into()),
+            ("Example.Viewer".into(), "Example · OTW catalogue · checked on OTW 0.5".into()),
+        ]
+    );
+    let facts = |app: &mut App, row: usize| {
+        app.select_row(row);
+        let fx = app.timer(Timer::Details);
+        let Effect::FetchDetails { package } = &fx[0] else { panic!("{fx:?}") };
+        let details = crate::details::Details::new(*package.manifest.clone().unwrap(), &[], &Preferences::default());
+        app.on_event(Event::DetailsLoaded { id: package.key(), result: Ok(details) });
+        let DetailsView::Package(v) = app.details_view() else { panic!() };
+        v.facts.into_iter().map(|f| (f.label, f.value)).filter(|(l, _)| ["On OTW", "Checked on", "Notes"].contains(&l.as_str())).collect::<Vec<_>>()
+    };
+    let pair = |l: &str, v: &str| (l.to_string(), v.to_string());
+    assert_eq!(facts(&mut app, 1), [pair("On OTW", "Works"), pair("Checked on", "OTW 0.5")]);
+    assert_eq!(
+        facts(&mut app, 2),
+        [pair("On OTW", "Works, with notes"), pair("Checked on", "OTW 0.5"), pair("Notes", "Its settings window is slow to open.")]
+    );
+    assert_eq!(facts(&mut app, 0), [pair("On OTW", "Listed, not tested on OTW")]);
+}
+
+#[test]
+fn a_result_without_a_check_reads_as_before() {
+    let app = loaded(two_repos(), vec![status(A, RepoState::Ok, 1), status(B, RepoState::Ok, 1)]);
+    let r = app.row(0).unwrap();
+    assert_eq!((r.checked.as_deref(), r.subtitle().as_str()), (None, "Tester · Dev PC"));
+    let mut no_publisher = r.clone();
+    no_publisher.publisher.clear();
+    assert_eq!(no_publisher.subtitle(), "1.0 · Dev PC");
+}

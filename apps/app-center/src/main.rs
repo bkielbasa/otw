@@ -656,6 +656,15 @@ fn print_manifest(m: &Manifest) {
     field("Homepage:", m.homepage.as_deref());
     field("Release notes:", m.release_notes_url.as_deref());
     field("Summary:", m.short_description.as_deref());
+    // What OTW's catalogue says of it on OTW (#1804).
+    if let Some(c) = &m.otw_check {
+        let checked = c.checked_on.as_deref().filter(|_| c.status != app_center::manifest::CheckStatus::Untested);
+        field("On OTW:", Some(&match checked {
+            Some(v) => format!("{} (checked on OTW {v})", c.status.label()),
+            None => c.status.label().to_string(),
+        }));
+        field("Notes:", c.notes.as_deref());
+    }
     if !m.tags.is_empty() {
         println!("  {:<15}{}", "Tags:", m.tags.join(", "));
     }

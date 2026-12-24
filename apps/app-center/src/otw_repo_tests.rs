@@ -228,3 +228,87 @@ fn addresses_are_made_whole() {
         assert!(resolve_url("http://a", bad).is_err(), "{bad:?}");
     }
 }
+
+/// The index scripts/catalogue.py builds (its self-test's made-up
+/// programs; the self-test checks this file is what `build` writes).
+pub const CATALOGUE_INDEX: &str = include_str!("../testdata/otw-catalogue/index.json");
+
+#[test]
+fn otw_s_catalogue_as_catalogue_py_builds_it_is_listed_and_resolved() {
+    use crate::manifest::{CheckStatus, OtwCheck};
+    const BASE: &str = "https://bkielbasa.github.io/otw/apps";
+    let cache = temp_dir("otw-catalogue");
+    let mut src = crate::source::tests::fake_source(&cache);
+    publish(&mut src.fetch, BASE, 4, CATALOGUE_INDEX);
+    // The built-in entry, as a build given the address and key has it.
+    let otw = Repository::otw_at(Some(BASE), Some(&repos::key_hex(&public(4))), true);
+    let loaded = load(&src.fetch, &otw, &cache, 1);
+    assert_eq!(loaded.status.state, RepoState::Ok, "{}", loaded.status.text);
+    assert_eq!(loaded.status.text, "3 programs (index serial 7)");
+    let ids: Vec<&str> = loaded.packages.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["Example.Setup", "Example.Tool", "Example.Viewer"]);
+    assert!(loaded.packages.iter().all(|p| p.repo_name() == repos::OTW_NAME && p.repo_id() == Some(repos::OTW)));
+    let check = |id: &str| loaded.packages.iter().find(|p| p.id == id).unwrap().manifest.as_ref().unwrap().otw_check.clone();
+    assert_eq!(check("Example.Tool"), Some(OtwCheck { status: CheckStatus::Works, checked_on: Some("0.5".into()), notes: None }));
+    assert_eq!(
+        check("Example.Viewer"),
+        Some(OtwCheck {
+            status: CheckStatus::WorksWithNotes,
+            checked_on: Some("0.5".into()),
+            notes: Some("Its settings window is slow to open.".into())
+        })
+    );
+    assert_eq!(check("Example.Setup").unwrap().status, CheckStatus::Untested);
+
+    // Resolved as the details page and `app-center show` resolve it: the
+    // installer for this computer, with the switches the catalogue gives.
+    let prefs = crate::select::Preferences { arch: Arch::X64, ..Default::default() };
+    let tool = loaded.packages.iter().find(|p| p.id == "Example.Tool").unwrap();
+    let d = crate::details::fetch(&src, tool, None, &prefs).unwrap();
+    assert_eq!(d.manifest.version, "1.10");
+    let i = d.installer().unwrap();
+    assert_eq!((i.architecture.clone(), i.installer_type.as_str()), (Some(Arch::X64), "nullsoft"));
+    assert_eq!(i.url, "https://example.test/dl/tool-1.10-x64.exe");
+    assert_eq!((i.silent_switch.as_deref(), i.scope.as_deref(), i.product_code.as_deref()), (Some("/S"), Some("machine"), Some("Example Tool")));
+    assert_eq!(i.size, Some(182));
+    // A 32-bit computer gets the 32-bit one.
+    let x86 = crate::select::Preferences { arch: Arch::X86, ..Default::default() };
+    let d = crate::details::fetch(&src, tool, None, &x86).unwrap();
+    assert!(d.installer().unwrap().url.ends_with("tool-1.10-x86.exe"));
+    let viewer = loaded.packages.iter().find(|p| p.id == "Example.Viewer").unwrap();
+    let d = crate::details::fetch(&src, viewer, None, &prefs).unwrap();
+    let i = d.installer().unwrap();
+    assert!(i.is_portable());
+    assert_eq!((i.nested_files[0].relative_path.as_str(), i.commands.as_slice()), ("viewer-2.0/viewer.exe", &["viewer".to_string()][..]));
+    let setup = loaded.packages.iter().find(|p| p.id == "Example.Setup").unwrap();
+    let d = crate::details::fetch(&src, setup, None, &prefs).unwrap();
+    assert_eq!(d.installer().unwrap().silent_switch.as_deref(), Some("/quiet /norestart"));
+    std::fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+fn a_program_s_otw_check_is_read_and_a_later_status_is_passed_over() {
+    use crate::manifest::{CheckStatus, OtwCheck};
+    let with = |otw: &str| {
+        let p = program_json("Hello", "1.0", b"x");
+        let p = format!("{}, \"otw\": {otw}}}", &p[..p.len() - 1]);
+        parse_index(index_json(1, &[p]).as_bytes(), LAN).map(|i| i.programs[0].manifest.otw_check.clone())
+    };
+    assert_eq!(
+        with("{\"status\": \"works-with-notes\", \"checked_on\": \"0.6.1\", \"notes\": \"Slow to start.\\nFine after.\", \"later\": 1}").unwrap(),
+        Some(OtwCheck { status: CheckStatus::WorksWithNotes, checked_on: Some("0.6.1".into()), notes: Some("Slow to start.\nFine after.".into()) })
+    );
+    assert_eq!(with("{\"status\": \"untested\"}").unwrap().unwrap().status, CheckStatus::Untested);
+    assert_eq!(with("null").unwrap(), None);
+    // A status of a later catalogue: the index is read, the check is not shown.
+    assert_eq!(with("{\"status\": \"works-on-arm\"}").unwrap(), None);
+    // Damaged: the whole index is refused, as for any field.
+    assert!(with("\"works\"").unwrap_err().contains("\"otw\" is not an object"));
+    assert!(with("{}").unwrap_err().contains("no \"status\""));
+    assert!(with("{\"status\": 1}").unwrap_err().contains("not text"));
+    let long = "x".repeat(MAX_NOTES + 1);
+    assert!(with(&format!("{{\"status\": \"works\", \"notes\": \"{long}\"}}")).unwrap_err().contains("longer than"));
+    // Without one (an added repository's index): none.
+    let plain = parse_index(index_json(1, &[program_json("Hello", "1.0", b"x")]).as_bytes(), LAN).unwrap();
+    assert_eq!(plain.programs[0].manifest.otw_check, None);
+}

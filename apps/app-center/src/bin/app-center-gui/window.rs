@@ -1299,12 +1299,9 @@ impl Canvas<'_, '_> {
                     Align::Right,
                 );
             }
-            // Which repository it is from, beside its publisher.
-            let sub = if row.publisher.is_empty() {
-                format!("{} · {}", row.version, row.repo)
-            } else {
-                format!("{} · {}", row.publisher, row.repo)
-            };
+            // Which repository it is from, beside its publisher, and where
+            // it was checked when its repository says.
+            let sub = row.subtitle();
             p.text_in(
                 Rect::new(tx, sub_top, right - bw, sub_top + small_h),
                 &sub,

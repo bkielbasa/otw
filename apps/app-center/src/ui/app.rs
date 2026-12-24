@@ -17,7 +17,7 @@ use crate::details::Details;
 use crate::download::Downloaded;
 use crate::error::{Error, Result};
 use crate::index::{Index, Package};
-use crate::manifest::Installer;
+use crate::manifest::{CheckStatus, Installer};
 use crate::search;
 use crate::select::Preferences;
 use crate::source::{IndexOrigin, IndexProgress};
@@ -291,9 +291,25 @@ pub struct RowView {
     pub id: String,
     /// The repository it is from.
     pub repo: String,
+    /// "checked on OTW 0.5" when its repository says (OTW's catalogue,
+    /// #1804).
+    pub checked: Option<String>,
     pub selected: bool,
     pub downloaded: bool,
     pub downloading: bool,
+}
+
+impl RowView {
+    /// The row's second line: its publisher (or version), its repository
+    /// and, when said, where it was checked.
+    pub fn subtitle(&self) -> String {
+        let first = if self.publisher.is_empty() { &self.version } else { &self.publisher };
+        let mut out = join_nonempty(&[first, &self.repo]);
+        if let Some(c) = &self.checked {
+            out = join_nonempty(&[&out, c]);
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1285,6 +1301,7 @@ impl App {
             version: p.latest_version.clone(),
             id: p.id.clone(),
             repo: p.repo_label().to_string(),
+            checked: p.manifest.as_ref().and_then(|m| m.otw_check.as_ref()).map(|c| c.short()),
             selected: self.list.selected == Some(row),
             downloaded: matches!(self.finished.get(&p.key()), Some(Finished::Saved(_))),
             downloading: self.download.as_ref().is_some_and(|d| d.id == p.key()),
@@ -1625,6 +1642,16 @@ impl App {
         view.facts.push(fact("Version", &m.version));
         view.facts.push(fact("Publisher", publisher));
         view.facts.push(fact("Repository", p.repo_name()));
+        // What OTW's catalogue says of it on OTW (#1804).
+        if let Some(c) = &m.otw_check {
+            view.facts.push(fact("On OTW", c.status.label()));
+            if let Some(v) = c.checked_on.as_deref().filter(|_| c.status != CheckStatus::Untested) {
+                view.facts.push(fact("Checked on", &format!("OTW {v}")));
+            }
+            if let Some(n) = c.notes.as_deref() {
+                view.facts.push(fact("Notes", n));
+            }
+        }
         if let Some(l) = m.license.as_deref().filter(|l| !l.is_empty()) {
             view.facts.push(fact("License", l));
         }

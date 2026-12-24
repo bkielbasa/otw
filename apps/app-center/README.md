@@ -214,11 +214,14 @@ has no Win32 in it and is unit-tested on Linux; the binary
 
 ## Repositories
 
-Programs come from repositories (#1803): OTW's own catalogue (on; not
-published yet, #1804), winget's community catalogue (off by default; `repo
-enable community`, `--community` or `--source URL`) and added ones in OTW's
-signed format. The format, the trust model and publishing one:
-[docs/app-center.md](../../docs/app-center.md).
+Programs come from repositories (#1803): OTW's own catalogue (on; its
+programs say which OTW they were checked on, #1804; built from
+`catalogue/`, [docs/app-catalogue.md](../../docs/app-catalogue.md)),
+winget's community catalogue (off by default; `repo enable community`,
+`--community` or `--source URL`) and added ones in OTW's signed format. The
+format, the trust model and publishing one:
+[docs/app-center.md](../../docs/app-center.md). A development build reads a
+test catalogue when built with `OTW_CATALOGUE_URL` and `OTW_CATALOGUE_KEY`.
 
 ```
 app-center repo list

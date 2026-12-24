@@ -7,7 +7,7 @@ command line.
 
 | Repository | What it is | Default |
 |---|---|---|
-| **OTW catalogue** | OTW's own catalogue, in the signed format below. Built in: switched off and on, never removed. Its address and key are constants (`OTW_CATALOGUE_URL`, `OTW_CATALOGUE_KEY` in `apps/app-center/src/repos.rs`); until it is published (#1804) the page says "Not published yet" and nothing is fetched. | on |
+| **OTW catalogue** | OTW's own catalogue of programs checked on OTW, in the signed format below ([app-catalogue.md](app-catalogue.md): what is in it, how it is refreshed and published). Built in: switched off and on, never removed. Its address and key are constants (`OTW_CATALOGUE_URL`, `OTW_CATALOGUE_KEY` in `apps/app-center/src/repos.rs`, which a build given those variables takes instead, #1804); until it is published the page says "Not published yet" and nothing is fetched. | on |
 | **Community catalogue (winget, not checked on OTW)** | winget's community catalogue (`https://cdn.winget.microsoft.com/cache`), read as before. Thousands of programs, none of them tried on OTW. Built in. | off |
 | Added repositories | A name, a base address and an Ed25519 public key. Anyone can publish one from a static file server ([Publishing](#publishing-a-repository-in-five-commands)). | on when added |
 
@@ -101,7 +101,8 @@ Ed25519 signature of `index.json`'s exact bytes:
          "sha256": "<64 hex digits>", "kind": "exe", "silent": "/quiet /norestart", "scope": "machine"}
       ],
       "uninstall": {"product_code": "ExampleTool", "display_name": "Example Tool",
-                    "publisher": "Example", "display_version": "1.2.0"}
+                    "publisher": "Example", "display_version": "1.2.0"},
+      "otw": {"status": "works-with-notes", "checked_on": "0.5", "notes": "Slow to start the first time."}
     }
   ]
 }
@@ -129,6 +130,16 @@ Ed25519 signature of `index.json`'s exact bytes:
   registry (its key or MSI product code, the name, publisher and version),
   as a winget manifest's `ProductCode` and `AppsAndFeaturesEntries` do; it is
   how the program is found after it installed, for updates and uninstalling.
+- `otw` (optional, added in #1804, still format 1: an older App Center
+  passes it over) says how the program fared on OTW: `status` is `works`,
+  `works-with-notes` or `untested`, `checked_on` the OTW version it was last
+  seen working on, `notes` at most 600 characters. Results show "checked on
+  OTW 0.5" (or "not tested on OTW") after the repository; the details show
+  "On OTW", "Checked on" and "Notes"; `app-center show` prints them. A
+  `status` this App Center does not know (a later one) is passed over with
+  the object; an `otw` of the wrong type refuses the index like any other
+  damage. OTW's catalogue gives it for every program; other repositories
+  may.
 
 The code: `apps/app-center/src/otw_repo.rs` (format, signature, rollback),
 `repos.rs` (the list), `catalog.rs` (all repositories in one index),
@@ -196,5 +207,7 @@ fingerprint) and then the same with `--key <64 hex digits>`.
 `add` takes `--kind`, `--silent`, `--exe`, `--alias`, `--arch`,
 `--description`, `--homepage`, `--license` and `--product-code` too; the kind
 comes from the file's name when not given (`.zip`: portable, its first
-`.exe`). Run `publish` after every `add`: it raises the serial. `self-test`
-checks the script in a scratch folder with a scratch HOME.
+`.exe`). Run `publish` after every `add`: it raises the serial. `sign DIR
+[--key PEM]` signs an `index.json` made another way (OTW's catalogue,
+[app-catalogue.md](app-catalogue.md)). `self-test` checks the script in a
+scratch folder with a scratch HOME.

@@ -38,11 +38,25 @@ pub const FILE: &str = "C:\\ProgramData\\OTW\\app-repositories.txt";
 /// OTW's own catalogue: its id and name.
 pub const OTW: &str = "otw";
 pub const OTW_NAME: &str = "OTW catalogue";
-/// Where OTW's catalogue is and the key its index is signed with (64 hex
-/// digits). TODO(#1804): set both once the catalogue is published; until
-/// then the entry says "not published yet" and nothing is fetched.
-pub const OTW_CATALOGUE_URL: Option<&str> = None;
-pub const OTW_CATALOGUE_KEY: Option<&str> = None;
+/// Where OTW's catalogue is published and the key its index is signed
+/// with (64 hex digits): set by the owner once it is published
+/// (docs/app-catalogue.md, "Publishing"); until then the entry says "not
+/// published yet" and nothing is fetched.
+const PUBLISHED_URL: Option<&str> = None;
+const PUBLISHED_KEY: Option<&str> = None;
+/// The catalogue this App Center reads: the published one, unless the
+/// build was given `OTW_CATALOGUE_URL` and `OTW_CATALOGUE_KEY` (a
+/// development build pointed at a test catalogue, #1804; empty is unset).
+pub const OTW_CATALOGUE_URL: Option<&str> = built_or(option_env!("OTW_CATALOGUE_URL"), PUBLISHED_URL);
+pub const OTW_CATALOGUE_KEY: Option<&str> = built_or(option_env!("OTW_CATALOGUE_KEY"), PUBLISHED_KEY);
+
+/// `from_build` when it was given and is not empty, else `published`.
+pub const fn built_or(from_build: Option<&'static str>, published: Option<&'static str>) -> Option<&'static str> {
+    match from_build {
+        Some(v) if !v.is_empty() => Some(v),
+        _ => published,
+    }
+}
 /// The winget community catalogue: its id and name.
 pub const COMMUNITY: &str = "community";
 pub const COMMUNITY_NAME: &str = "Community catalogue (winget, not checked on OTW)";

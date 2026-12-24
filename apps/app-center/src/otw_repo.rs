@@ -20,7 +20,7 @@ use crate::error::{Error, Result};
 use crate::hash;
 use crate::index::{Package, RepoLabel};
 use crate::json::{self, Value};
-use crate::manifest::{Arch, ArpEntry, Installer, Manifest, NestedFile};
+use crate::manifest::{Arch, ArpEntry, CheckStatus, Installer, Manifest, NestedFile, OtwCheck};
 use crate::repos::{self, Repository};
 use crate::source::Fetch;
 use std::path::{Path, PathBuf};
@@ -36,6 +36,8 @@ pub const MAX_INFO: usize = 16 << 10;
 pub const MAX_ICON: usize = 512 << 10;
 pub const MAX_PROGRAMS: usize = 5000;
 pub const MAX_INSTALLERS: usize = 16;
+/// The longest `otw.notes` taken (#1804).
+pub const MAX_NOTES: usize = 600;
 /// The largest installer an index may name (4 GiB).
 pub const MAX_INSTALLER: u64 = 4 << 30;
 
@@ -315,6 +317,7 @@ fn program(v: &Value, base: &str, n: usize) -> Res<Program> {
             .map(String::from)
             .collect(),
     };
+    let otw_check = otw_check(v, &what)?;
     Ok(Program {
         manifest: Manifest {
             id,
@@ -329,9 +332,28 @@ fn program(v: &Value, base: &str, n: usize) -> Res<Program> {
             release_notes_url: None,
             tags,
             installers,
+            otw_check,
         },
         icon,
     })
+}
+
+/// A program's `otw` object (#1804): how it fared on OTW, as OTW's
+/// catalogue says. `status` is `works`, `works-with-notes` or `untested`;
+/// a word this App Center does not know (a later one) is passed over
+/// like an unknown field, as is the whole object then. `checked_on` is
+/// the OTW version it was last seen working on, `notes` a few sentences.
+fn otw_check(v: &Value, what: &str) -> Res<Option<OtwCheck>> {
+    let o = match v.get("otw") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(o) if o.is_object() => o,
+        Some(_) => return Err(format!("{what}'s \"otw\" is not an object")),
+    };
+    let w = format!("{what}'s \"otw\"");
+    let status = required(o, "status", 32, &w)?;
+    let checked_on = text(o, "checked_on", 32, &w)?.map(String::from);
+    let notes = text(o, "notes", MAX_NOTES, &w)?.map(String::from);
+    Ok(CheckStatus::parse(status).map(|status| OtwCheck { status, checked_on, notes }))
 }
 
 /// Reads a signed index (`bytes` checked with [`verify`] first): its

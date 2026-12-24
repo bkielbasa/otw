@@ -136,10 +136,14 @@ fn the_file_is_changed_whole() {
 
 #[test]
 fn otw_s_catalogue_is_not_published_until_its_address_and_key_are_set() {
-    // TODO(#1804): the constants are still unset.
-    assert_eq!((OTW_CATALOGUE_URL, OTW_CATALOGUE_KEY), (None, None));
-    let otw = Repository::otw(true);
-    assert!(!otw.published() && otw.enabled && otw.base.is_empty());
+    // Not published yet (#1804), and this build was not pointed at a
+    // test catalogue: unset. (The tests are run without OTW_CATALOGUE_URL
+    // and OTW_CATALOGUE_KEY; a build given them is the next test's.)
+    if option_env!("OTW_CATALOGUE_URL").is_none_or(str::is_empty) {
+        assert_eq!((OTW_CATALOGUE_URL, OTW_CATALOGUE_KEY), (None, None));
+        let otw = Repository::otw(true);
+        assert!(!otw.published() && otw.enabled && otw.base.is_empty());
+    }
     assert!(Repository::community(false).published());
     // Set (as a later release will): published, at that address.
     let set = Repository::otw_at(Some("https://apps.example.test/otw/"), Some(KEY), true);
@@ -148,4 +152,25 @@ fn otw_s_catalogue_is_not_published_until_its_address_and_key_are_set() {
     // An address without a key (or a bad key) is not published.
     assert!(!Repository::otw_at(Some("https://a.test"), None, true).published());
     assert!(!Repository::otw_at(Some("https://a.test"), Some("00"), true).published());
+}
+
+#[test]
+fn a_build_given_a_test_catalogue_reads_it_else_the_published_one() {
+    const PUB: Option<&str> = Some("https://bkielbasa.github.io/otw/apps");
+    // Given at build time: that one, over the published one or none.
+    assert_eq!(built_or(Some("http://127.0.0.1:8766"), PUB), Some("http://127.0.0.1:8766"));
+    assert_eq!(built_or(Some("http://127.0.0.1:8766"), None), Some("http://127.0.0.1:8766"));
+    // Not given, or given empty (`OTW_CATALOGUE_URL= cargo build`): the
+    // published one, which may be none yet.
+    assert_eq!(built_or(None, PUB), PUB);
+    assert_eq!(built_or(Some(""), PUB), PUB);
+    assert_eq!(built_or(None, None), None);
+    assert_eq!(built_or(Some(""), None), None);
+    // A dev build's pair makes OTW's catalogue published at that address.
+    let dev = Repository::otw_at(built_or(Some("http://127.0.0.1:8766/"), None), built_or(Some(KEY), None), true);
+    assert!(dev.published());
+    assert_eq!((dev.base.as_str(), dev.key, dev.name.as_str()), ("http://127.0.0.1:8766", key(), OTW_NAME));
+    // Whatever this build was given is what the built-in entry uses.
+    let built = Repository::otw(true);
+    assert_eq!(built.published(), OTW_CATALOGUE_URL.is_some() && OTW_CATALOGUE_KEY.is_some_and(|k| parse_key(k).is_ok()));
 }

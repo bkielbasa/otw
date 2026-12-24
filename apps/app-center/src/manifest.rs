@@ -222,6 +222,58 @@ pub struct Manifest {
     pub release_notes_url: Option<String>,
     pub tags: Vec<String>,
     pub installers: Vec<Installer>,
+    /// What OTW's catalogue says of the program on OTW (#1804); none for
+    /// winget's programs and repositories that do not say.
+    pub otw_check: Option<OtwCheck>,
+}
+
+/// How a program fared on OTW, as a catalogue's index says it (#1804).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtwCheck {
+    pub status: CheckStatus,
+    /// The OTW version it was last seen working on ("0.5").
+    pub checked_on: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckStatus {
+    Works,
+    WorksWithNotes,
+    /// Listed, but nobody tried it on OTW.
+    Untested,
+}
+
+impl CheckStatus {
+    /// The index's word for it ("works", "works-with-notes", "untested").
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "works" => Some(Self::Works),
+            "works-with-notes" => Some(Self::WorksWithNotes),
+            "untested" => Some(Self::Untested),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Works => "Works",
+            Self::WorksWithNotes => "Works, with notes",
+            Self::Untested => "Listed, not tested on OTW",
+        }
+    }
+}
+
+impl OtwCheck {
+    /// The short line a result shows: "checked on OTW 0.5", "not tested
+    /// on OTW".
+    pub fn short(&self) -> String {
+        match (self.status, self.checked_on.as_deref()) {
+            (CheckStatus::Untested, _) => "not tested on OTW".into(),
+            (_, Some(v)) => format!("checked on OTW {v}"),
+            (_, None) => "checked on OTW".into(),
+        }
+    }
 }
 
 /// The text of a scalar YAML value, whatever type YAML gave it.
@@ -373,6 +425,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
         release_notes_url: opt(root, "ReleaseNotesUrl"),
         tags: string_list(&root["Tags"]),
         installers,
+        otw_check: None,
         id,
         version,
     })
