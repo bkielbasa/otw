@@ -106,6 +106,8 @@ fn not_mailslot(ctx: &ApiContext, handle: u32) -> u32 {
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = super::arg_count(name)?;
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A buffer or out whole (#1919).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let fail = |code: u32, value: u64| {
         set_error(ctx, code);
@@ -209,13 +211,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         // (handle, buffer, length, &written, overlapped)
         "WriteFile" => {
             let (slot, writer) = handle_of(ctx, p(0))?;
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), 0);
+            if w(3) != 0 {
+                let _ = memory.write_u32_at(w(3), 0);
             }
             if writer != Some(true) {
                 return fail(ERROR_ACCESS_DENIED, 0);
             }
-            let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
+            let bytes = memory.read_bytes_at(w(1), p(2) as usize).unwrap_or_default();
             let written = kobj::with(|k| {
                 let s = k.mailslots.get_mut(&slot).ok_or(ERROR_HANDLE_EOF)?;
                 if s.max != 0 && bytes.len() as u32 > s.max {
@@ -228,8 +230,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 return fail(code, 0);
             }
             kobj::notify();
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), p(2));
+            if w(3) != 0 {
+                let _ = memory.write_u32_at(w(3), p(2));
             }
             set_error(ctx, 0);
             ok(1)
@@ -237,13 +239,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         // (handle, buffer, length, &read, overlapped)
         "ReadFile" => {
             let (slot, writer) = handle_of(ctx, p(0))?;
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), 0);
+            if w(3) != 0 {
+                let _ = memory.write_u32_at(w(3), 0);
             }
             if writer.is_some() {
                 return fail(ERROR_ACCESS_DENIED, 0);
             }
-            read(ctx, memory, slot, (p(0), p(1), p(2), p(3))).map_or_else(|code| fail(code, 0), ok)
+            read(ctx, memory, slot, (p(0), w(1), p(2), w(3))).map_or_else(|code| fail(code, 0), ok)
         }
         _ => None,
     }
@@ -252,7 +254,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
 /// A read of mailslot `slot` through `handle` into `buffer` (`len`
 /// bytes), its count at `done`: Ok(1) read, Ok(0) the thread came off the
 /// CPU to wait (the call is made again), Err(error).
-fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buffer, len, done): (u32, u32, u32, u32)) -> Result<u64, u32> {
+fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buffer, len, done): (u32, u64, u32, u64)) -> Result<u64, u32> {
     let thread = memory.current_thread();
     loop {
         let taken = kobj::with(|k| {
@@ -274,9 +276,9 @@ fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buff
             }
             Ok(Some(message)) => {
                 ctx.shared.borrow_mut().ipc.mailslot_reads.remove(&(thread, handle));
-                let _ = memory.write_bytes(buffer, &message);
+                let _ = memory.write_bytes_at(buffer, &message);
                 if done != 0 {
-                    let _ = memory.write_u32(done, message.len() as u32);
+                    let _ = memory.write_u32_at(done, message.len() as u32);
                 }
                 set_error(ctx, 0);
                 return Ok(1);

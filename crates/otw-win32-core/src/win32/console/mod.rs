@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 pub use cancel::cancel_reads;
 use cancel::Zombie;
@@ -2292,13 +2292,15 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
             // handles of a process with none go on as before).
             let target = target_of(ctx, if name == "DuplicateHandle" { p(1) } else { handle })?;
             match name {
+                // (The buffer and the count whole: a 64-bit program's may
+                // be above 4 GiB, #1919.)
                 "WriteFile" => {
-                    let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
+                    let bytes = memory.read_bytes_at(arg(1), p(2) as usize).unwrap_or_default();
                     match target {
                         Target::Screen(..) => {
                             write_bytes(ctx, memory, handle, &bytes);
-                            if p(3) != 0 {
-                                let _ = memory.write_u32(p(3), p(2));
+                            if arg(3) != 0 {
+                                let _ = memory.write_u32_at(arg(3), p(2));
                             }
                             ok(1)
                         }
@@ -2312,15 +2314,15 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                 }
                 "ReadFile" => match read_bytes(ctx, memory, handle, p(2) as usize)? {
                     Ok(bytes) => {
-                        let _ = memory.write_bytes(p(1), &bytes);
-                        if p(3) != 0 {
-                            let _ = memory.write_u32(p(3), bytes.len() as u32);
+                        let _ = memory.write_bytes_at(arg(1), &bytes);
+                        if arg(3) != 0 {
+                            let _ = memory.write_u32_at(arg(3), bytes.len() as u32);
                         }
                         ok(1)
                     }
                     Err(ERROR_OPERATION_ABORTED) => {
-                        if p(3) != 0 {
-                            let _ = memory.write_u32(p(3), 0);
+                        if arg(3) != 0 {
+                            let _ = memory.write_u32_at(arg(3), 0);
                         }
                         ctx.shared.borrow_mut().last_error = ERROR_OPERATION_ABORTED;
                         ok(0)

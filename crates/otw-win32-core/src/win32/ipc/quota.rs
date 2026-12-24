@@ -276,21 +276,22 @@ pub(super) fn wait_here(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, t
 /// its count at `done`, its OVERLAPPED at `overlapped`. A blocking one
 /// that comes off the CPU to wait is made again: its bytes are not
 /// written twice (`State::writing`).
-pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (pipe, side): (u64, usize), (buffer, len): (u32, u32), done: u32, overlapped: u32) -> Read {
+/// `buffer` and `done` are whole addresses (#1919).
+pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (pipe, side): (u64, usize), (buffer, len): (u64, u32), done: u64, overlapped: u32) -> Read {
     let to = 1 - side;
     let thread = memory.current_thread();
     let again = if overlapped == 0 { ctx.shared.borrow().ipc.writing.get(&(thread, handle)).copied() } else { None };
     let id = match again {
         Some(id) => id,
         None => {
-            let bytes = memory.read_bytes(buffer, len as usize).unwrap_or_default();
+            let bytes = memory.read_bytes_at(buffer, len as usize).unwrap_or_default();
             let me = pid(ctx);
             let stalled = Stalled { pid: me, thread, handle, blocking: overlapped == 0, ..Stalled::default() };
             match put((pipe, side), &bytes, stalled) {
                 Err(code) => return Read::Failed(code),
                 Ok(Put::Done(written)) => {
                     if done != 0 {
-                        let _ = memory.write_u32(done, written as u32);
+                        let _ = memory.write_u32_at(done, written as u32);
                     }
                     complete(ctx, memory, handle, overlapped, STATUS_SUCCESS, written as u32, true);
                     return Read::Done;
@@ -335,7 +336,7 @@ pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
         return match failed {
             None => {
                 if done != 0 {
-                    let _ = memory.write_u32(done, len);
+                    let _ = memory.write_u32_at(done, len);
                 }
                 Read::Done
             }

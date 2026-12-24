@@ -519,9 +519,11 @@ pub fn cancel_timer_routine(ctx: &ApiContext, handle: u32) {
 }
 
 /// SECURITY_ATTRIBUTES.bInheritHandle of `attributes` (none: FALSE).
-pub fn inherits(memory: &mut dyn GuestMemory, attributes: u32) -> bool {
+pub fn inherits(memory: &mut dyn GuestMemory, attributes: impl Into<u64>) -> bool {
+    // (A whole address: a 64-bit program's may be above 4 GiB, #1919.)
+    let attributes = attributes.into();
     let at = if memory.ptr_size() == 8 { 16 } else { 8 };
-    attributes != 0 && memory.read_u32(attributes + at).unwrap_or(0) != 0
+    attributes != 0 && crate::win32::GuestMemoryAt::read_u32_at(memory, attributes + at).unwrap_or(0) != 0
 }
 
 /// A handle CreateEvent/Mutex/Semaphore or OpenEvent/Mutex/Semaphore

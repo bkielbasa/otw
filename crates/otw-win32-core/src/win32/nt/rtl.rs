@@ -8,23 +8,25 @@ use crate::platform::prelude::*;
 use super::*;
 
 /// A UNICODE_STRING / ANSI_STRING: Length, MaximumLength, Buffer.
-pub(super) fn read_counted(memory: &mut dyn GuestMemory, va: u32) -> (u16, u16, u32) {
-    let bytes = memory.read_bytes(va, 4).unwrap_or_else(|| vec![0; 4]);
-    let buffer = memory.read_ptr(va + memory.ptr_size()).unwrap_or(0) as u32;
+/// The structure and its buffer at whole addresses: the MSYS2 runtime's
+/// are above 4 GiB (#1919).
+pub(super) fn read_counted(memory: &mut dyn GuestMemory, va: u64) -> (u16, u16, u64) {
+    let bytes = memory.read_bytes_at(va, 4).unwrap_or_else(|| vec![0; 4]);
+    let buffer = memory.read_ptr_at(va + u64::from(memory.ptr_size())).unwrap_or(0);
     (u16::from_le_bytes([bytes[0], bytes[1]]), u16::from_le_bytes([bytes[2], bytes[3]]), buffer)
 }
 
-pub(super) fn write_counted(memory: &mut dyn GuestMemory, va: u32, length: u16, maximum: u16, buffer: u32) {
+pub(super) fn write_counted(memory: &mut dyn GuestMemory, va: u64, length: u16, maximum: u16, buffer: u64) {
     let mut bytes = length.to_le_bytes().to_vec();
     bytes.extend_from_slice(&maximum.to_le_bytes());
-    let _ = memory.write_bytes(va, &bytes);
-    let size = memory.ptr_size();
-    let _ = memory.write_ptr(va + size, buffer as u64);
+    let _ = memory.write_bytes_at(va, &bytes);
+    let size = u64::from(memory.ptr_size());
+    let _ = memory.write_ptr_at(va + size, buffer);
 }
 
-pub(super) fn unicode_string(memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
+pub(super) fn unicode_string(memory: &mut dyn GuestMemory, va: u64) -> Vec<u16> {
     let (length, _, buffer) = read_counted(memory, va);
-    let bytes = memory.read_bytes(buffer, length as usize).unwrap_or_default();
+    let bytes = memory.read_bytes_at(buffer, length as usize).unwrap_or_default();
     bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 

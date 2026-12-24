@@ -9,7 +9,7 @@ use crate::{
     win32::crt,
     win32::security::FileOp,
     win32::user::{self, ResName},
-    win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory},
+    win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 mod modules;
@@ -903,12 +903,15 @@ fn dispatch_call(
         }
         "ReadFile" | "_lread" => {
             let overlapped = if name == "ReadFile" { args[4] } else { 0 };
+            // The buffer and the count whole: a 64-bit program's may be
+            // above 4 GiB (#1919).
+            let (buffer, read_at) = (crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 3));
             // A FILE_FLAG_OVERLAPPED handle: every read with an OVERLAPPED
             // pends; one without is refused (#1206).
             let pending = name == "ReadFile" && is_overlapped_file(ctx, args[0]);
             if pending && overlapped == 0 {
-                if args[3] != 0 {
-                    let _ = memory.write_u32(args[3], 0);
+                if read_at != 0 {
+                    let _ = memory.write_u32_at(read_at, 0);
                 }
                 set_error(ctx, ERROR_INVALID_PARAMETER);
                 return ok(0);
@@ -928,8 +931,8 @@ fn dispatch_call(
                     post_file_packet(ctx, memory, args[0], overlapped, 0, false);
                     return ok(pend(ctx, memory, args[0], args[3], kept));
                 }
-                if name == "ReadFile" && args[3] != 0 {
-                    let _ = memory.write_u32(args[3], 0);
+                if name == "ReadFile" && read_at != 0 {
+                    let _ = memory.write_u32_at(read_at, 0);
                 }
                 set_error(ctx, crate::win32::locks::ERROR_LOCK_VIOLATION);
                 return ok(if name == "ReadFile" { 0 } else { INVALID });
@@ -956,8 +959,8 @@ fn dispatch_call(
                 if let Some(before) = before.filter(|_| moved_bytes(ctx, args[0])) {
                     crt::seek_file(ctx, args[0], before as i64, 0);
                 }
-                if args[3] != 0 {
-                    let _ = memory.write_u32(args[3], 0);
+                if read_at != 0 {
+                    let _ = memory.write_u32_at(read_at, 0);
                 }
                 if pending {
                     finish_pending_read(ctx, memory, args[0], overlapped, STATUS_END_OF_FILE, 0);
@@ -971,7 +974,7 @@ fn dispatch_call(
             if let Some(bytes) = &bytes {
                 note_moved_bytes(ctx, args[0], bytes.len());
                 if pending {
-                    let _ = memory.write_bytes(args[1], bytes);
+                    let _ = memory.write_bytes_at(buffer, bytes);
                     finish_pending_read(ctx, memory, args[0], overlapped, 0, bytes.len() as u32);
                     post_file_packet(ctx, memory, args[0], overlapped, bytes.len() as u32, false);
                     return ok(pend(ctx, memory, args[0], args[3], kept));
@@ -980,10 +983,10 @@ fn dispatch_call(
             }
             match bytes {
                 Some(bytes) => {
-                    let _ = memory.write_bytes(args[1], &bytes);
+                    let _ = memory.write_bytes_at(buffer, &bytes);
                     if name == "ReadFile" {
-                        if args[3] != 0 {
-                            let _ = memory.write_u32(args[3], bytes.len() as u32);
+                        if read_at != 0 {
+                            let _ = memory.write_u32_at(read_at, bytes.len() as u32);
                         }
                         ok(1)
                     } else {
@@ -1004,7 +1007,10 @@ fn dispatch_call(
             ok(if ended != 0 { 0 } else { u32::MAX })
         }
         "WriteFile" | "_lwrite" => {
-            let Some(bytes) = memory.read_bytes(args[1], args[2] as usize) else {
+            // The buffer and the count whole: a 64-bit program's may be
+            // above 4 GiB (#1919).
+            let written_at = crate::win32::x64::whole_arg(ctx, args, 3);
+            let Some(bytes) = memory.read_bytes_at(crate::win32::x64::whole_arg(ctx, args, 1), args[2] as usize) else {
                 return ok(0);
             };
             let overlapped = if name == "WriteFile" { args[4] } else { 0 };
@@ -1014,8 +1020,8 @@ fn dispatch_call(
             // #1206).
             let overlapped_file = name == "WriteFile" && is_overlapped_file(ctx, args[0]);
             if overlapped_file && overlapped == 0 {
-                if args[3] != 0 {
-                    let _ = memory.write_u32(args[3], 0);
+                if written_at != 0 {
+                    let _ = memory.write_u32_at(written_at, 0);
                 }
                 set_error(ctx, ERROR_INVALID_PARAMETER);
                 return ok(0);
@@ -1033,8 +1039,8 @@ fn dispatch_call(
                 if crt::appends(ctx, args[0]) {
                     crt::seek_file(ctx, args[0], 0, 2);
                 }
-                if name == "WriteFile" && args[3] != 0 {
-                    let _ = memory.write_u32(args[3], 0);
+                if name == "WriteFile" && written_at != 0 {
+                    let _ = memory.write_u32_at(written_at, 0);
                 }
                 // Refused at once on a FILE_FLAG_OVERLAPPED handle: the
                 // OVERLAPPED keeps the STATUS_PENDING the call put in
@@ -1085,8 +1091,8 @@ fn dispatch_call(
             match written {
                 Some(count) => {
                     if name == "WriteFile" {
-                        if args[3] != 0 {
-                            let _ = memory.write_u32(args[3], count as u32);
+                        if written_at != 0 {
+                            let _ = memory.write_u32_at(written_at, count as u32);
                         }
                         ok(1)
                     } else {
@@ -1963,7 +1969,10 @@ fn dispatch_call(
             // lpDefaultChar, lpUsedDefaultChar.) No string, a length of
             // 0, a destination's size without one or below 0: an error
             // (as MultiByteToWideChar).
-            if args[2] == 0 || args[3] == 0 || (args[4] == 0 && args[5] != 0) || (args[5] as i32) < 0 {
+            // The pointers whole: a 64-bit program's may be above 4 GiB
+            // (#1919).
+            let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+            if w(2) == 0 || args[3] == 0 || (w(4) == 0 && args[5] != 0) || (args[5] as i32) < 0 {
                 ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
                 return ok(0);
             }
@@ -1971,7 +1980,7 @@ fn dispatch_call(
             let units: Vec<u16> = if length < 0 {
                 let mut units = Vec::new();
                 let mut offset = 0;
-                while let Some(bytes) = memory.read_bytes(args[2] + offset, 2) {
+                while let Some(bytes) = memory.read_bytes_at(w(2) + offset, 2) {
                     let unit = u16::from_le_bytes([bytes[0], bytes[1]]);
                     units.push(unit);
                     offset += 2;
@@ -1982,7 +1991,7 @@ fn dispatch_call(
                 units
             } else {
                 memory
-                    .read_bytes(args[2], length as usize * 2)
+                    .read_bytes_at(w(2), length as usize * 2)
                     .unwrap_or_default()
                     .chunks_exact(2)
                     .map(|c| u16::from_le_bytes([c[0], c[1]]))
@@ -1995,7 +2004,7 @@ fn dispatch_call(
             } else {
                 units.into_iter().filter(|&unit| unit != 0xFEFF).collect()
             };
-            let default = if args[6] != 0 { memory.read_bytes(args[6], 1).map(|b| b[0]) } else { None };
+            let default = if w(6) != 0 { memory.read_bytes_at(w(6), 1).map(|b| b[0]) } else { None };
             // The code page asked for (without OTW's symbols, #695), its
             // best fits (#707).
             let (bytes, used) = match crate::win32::unicode::wide_to_multibyte(args[0], args[1], &units, default) {
@@ -2005,8 +2014,8 @@ fn dispatch_call(
                     return ok(0);
                 }
             };
-            if args[7] != 0 {
-                let _ = memory.write_u32(args[7], u32::from(used));
+            if w(7) != 0 {
+                let _ = memory.write_u32_at(w(7), u32::from(used));
             }
             if args[5] == 0 {
                 return ok(bytes.len() as u32);
@@ -2020,11 +2029,11 @@ fn dispatch_call(
                         fits -= 1;
                     }
                 }
-                let _ = memory.write_bytes(args[4], &bytes[..fits]);
+                let _ = memory.write_bytes_at(w(4), &bytes[..fits]);
                 ctx.shared.borrow_mut().last_error = 122;
                 return ok(0);
             }
-            let _ = memory.write_bytes(args[4], &bytes);
+            let _ = memory.write_bytes_at(w(4), &bytes);
             ok(bytes.len() as u32)
         }
         _ => {
@@ -2060,3 +2069,5 @@ mod empty_path_tests;
 mod shown_tests;
 #[cfg(test)]
 mod common_tests;
+#[cfg(test)]
+mod high_tests;

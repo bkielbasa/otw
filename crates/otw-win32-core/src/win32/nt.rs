@@ -17,7 +17,7 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{unicode, vmem, ApiContext, ApiOutcome, GuestMemory},
+    win32::{unicode, vmem, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 mod system;
@@ -47,6 +47,8 @@ mod rtl_tests;
 mod debug_string_tests;
 #[cfg(test)]
 mod create_file2_tests;
+#[cfg(test)]
+mod high_tests;
 
 pub use self::{system::*, debug_string::*, hstring::*, exports::*, security::*};
 use self::{rtl::*, remote::*};
@@ -1056,78 +1058,83 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             win32(ctx, memory, "KERNEL32.dll", "QueryPerformanceCounter", &[p(0)]);
             ok(1)
         }
+        // The strings and their buffers at whole addresses: the MSYS2
+        // runtime's are above 4 GiB (#1919).
         "RtlInitUnicodeString" | "RtlInitAnsiString" => {
-            let length = if p(1) == 0 {
+            let length = if arg(1) == 0 {
                 0
             } else if name == "RtlInitUnicodeString" {
-                unicode::read_wstr(memory, p(1)).len() * 2
+                unicode::read_wstr_at(memory, arg(1)).len() * 2
             } else {
-                crate::win32::read_cstr(memory, p(1)).len()
+                crate::win32::read_cstr_at(memory, arg(1)).len()
             };
             let unit = if name == "RtlInitUnicodeString" { 2 } else { 1 };
-            let maximum = if p(1) == 0 { 0 } else { length + unit };
-            write_counted(memory, p(0), length as u16, maximum as u16, p(1));
+            let maximum = if arg(1) == 0 { 0 } else { length + unit };
+            write_counted(memory, arg(0), length as u16, maximum as u16, arg(1));
             ok(0)
         }
         "RtlFreeUnicodeString" | "RtlFreeAnsiString" => {
-            let (_, _, buffer) = read_counted(memory, p(0));
-            if buffer != 0 {
-                ctx.shared.borrow_mut().heap.free(buffer);
+            let (_, _, buffer) = read_counted(memory, arg(0));
+            // (Only OTW's heap blocks, below 4 GiB, are freed here.)
+            if let Ok(buffer) = u32::try_from(buffer) {
+                if buffer != 0 {
+                    ctx.shared.borrow_mut().heap.free(buffer);
+                }
             }
-            write_counted(memory, p(0), 0, 0, 0);
+            write_counted(memory, arg(0), 0, 0, 0);
             ok(0)
         }
         "RtlDuplicateUnicodeString" => {
             // (flags, source, destination): 1 = terminate.
-            let text = unicode_string(memory, p(1));
+            let text = unicode_string(memory, arg(1));
             let terminate = arg(0) & 1 != 0;
             let bytes = text.len() as u32 * 2 + if terminate { 2 } else { 0 };
             let buffer = alloc(ctx, bytes.max(2));
             unicode::write_wide(memory, buffer, &text, terminate);
-            write_counted(memory, p(2), (text.len() * 2) as u16, bytes as u16, buffer);
+            write_counted(memory, arg(2), (text.len() * 2) as u16, bytes as u16, u64::from(buffer));
             ok(STATUS_SUCCESS)
         }
         "RtlAnsiStringToUnicodeString" => {
             // (destination, source, allocate)
-            let (length, _, buffer) = read_counted(memory, p(1));
-            let bytes = memory.read_bytes(buffer, length as usize).unwrap_or_default();
+            let (length, _, buffer) = read_counted(memory, arg(1));
+            let bytes = memory.read_bytes_at(buffer, length as usize).unwrap_or_default();
             let text = unicode::ansi_to_wide(&bytes);
             let target = if arg(2) != 0 {
-                let block = alloc(ctx, text.len() as u32 * 2 + 2);
-                write_counted(memory, p(0), (text.len() * 2) as u16, (text.len() * 2 + 2) as u16, block);
+                let block = u64::from(alloc(ctx, text.len() as u32 * 2 + 2));
+                write_counted(memory, arg(0), (text.len() * 2) as u16, (text.len() * 2 + 2) as u16, block);
                 block
             } else {
-                let (_, maximum, block) = read_counted(memory, p(0));
+                let (_, maximum, block) = read_counted(memory, arg(0));
                 if (maximum as usize) < text.len() * 2 {
                     return ok(0x8000_0005); // STATUS_BUFFER_OVERFLOW
                 }
-                let _ = memory.write_bytes(p(0), &((text.len() * 2) as u16).to_le_bytes());
+                let _ = memory.write_bytes_at(arg(0), &((text.len() * 2) as u16).to_le_bytes());
                 block
             };
-            unicode::write_wide(memory, target, &text, true);
+            unicode::write_wide_at(memory, target, &text, true);
             ok(STATUS_SUCCESS)
         }
         "RtlUnicodeStringToAnsiString" => {
             // (As RtlUnicodeToMultiByteN: best fits, #777.)
-            let text = unicode::wide_to_cp(unicode::ACP, &unicode_string(memory, p(1)));
+            let text = unicode::wide_to_cp(unicode::ACP, &unicode_string(memory, arg(1)));
             let target = if arg(2) != 0 {
-                let block = alloc(ctx, text.len() as u32 + 1);
-                write_counted(memory, p(0), text.len() as u16, text.len() as u16 + 1, block);
+                let block = u64::from(alloc(ctx, text.len() as u32 + 1));
+                write_counted(memory, arg(0), text.len() as u16, text.len() as u16 + 1, block);
                 block
             } else {
-                let (_, _, block) = read_counted(memory, p(0));
-                let _ = memory.write_bytes(p(0), &(text.len() as u16).to_le_bytes());
+                let (_, _, block) = read_counted(memory, arg(0));
+                let _ = memory.write_bytes_at(arg(0), &(text.len() as u16).to_le_bytes());
                 block
             };
             let mut bytes = text;
             bytes.push(0);
-            let _ = memory.write_bytes(target, &bytes);
+            let _ = memory.write_bytes_at(target, &bytes);
             ok(STATUS_SUCCESS)
         }
         "RtlCompareUnicodeString" | "RtlEqualUnicodeString" => {
             let fold = |u: u16| if arg(2) != 0 { unicode_upper(u) } else { u };
-            let x: Vec<u16> = unicode_string(memory, p(0)).into_iter().map(fold).collect();
-            let y: Vec<u16> = unicode_string(memory, p(1)).into_iter().map(fold).collect();
+            let x: Vec<u16> = unicode_string(memory, arg(0)).into_iter().map(fold).collect();
+            let y: Vec<u16> = unicode_string(memory, arg(1)).into_iter().map(fold).collect();
             if name == "RtlEqualUnicodeString" {
                 return ok(u64::from(x == y));
             }
@@ -1326,7 +1333,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "AllocateLocallyUniqueId" => {
             static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0x1_0000);
             let luid = NEXT.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
-            ok(memory.write_u64(p(0), luid).is_some() as u64)
+            ok(memory.write_u64_at(arg(0), luid).is_some() as u64)
         }
         "GetGuiResources" => ok(16),
         // ── Synchronisation objects with the Vista signatures ──
@@ -1607,7 +1614,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             bytes.extend_from_slice(&links.to_le_bytes());
             bytes.extend_from_slice(&((index >> 32) as u32).to_le_bytes());
             bytes.extend_from_slice(&(index as u32).to_le_bytes());
-            let _ = memory.write_bytes(p(1), &bytes);
+            // (At the whole address: a 64-bit program's buffer may be
+            // above 4 GiB, #1919.)
+            let _ = memory.write_bytes_at(arg(1), &bytes);
             ok(1)
         }
         "SearchPathW" => {
@@ -1621,10 +1630,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let needed = bases.len() as u32 * size;
             for (index, base) in bases.iter().enumerate() {
                 if (index as u32 + 1) * size <= p(2) {
-                    let _ = memory.write_ptr(p(1) + index as u32 * size, *base as u64);
+                    let _ = memory.write_ptr_at(arg(1) + u64::from(index as u32 * size), *base as u64);
                 }
             }
-            let _ = memory.write_u32(p(3), needed);
+            let _ = memory.write_u32_at(arg(3), needed);
             ok(1)
         }
         // ── Exceptions ──
@@ -1726,7 +1735,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if (p(2) as usize) <= text.len() {
                 return ok(text.len() as u64 + 1);
             }
-            unicode::write_wide(memory, p(1), &text, true);
+            unicode::write_wide_at(memory, arg(1), &text, true);
             ok(text.len() as u64)
         }
         // (file, class, buffer, size): basic, standard, attribute-tag and
@@ -1794,7 +1803,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         14 => (2, 0),
                         _ => (2, 1),
                     };
-                    let status = crate::win32::ntfile::query_directory(ctx, memory, &[u64::from(p(0)), 0, 0, 0, 0, u64::from(p(2)), u64::from(p(3)), class, 0, 0, restart]);
+                    let status = crate::win32::ntfile::query_directory(ctx, memory, &[u64::from(p(0)), 0, 0, 0, 0, arg(2), u64::from(p(3)), class, 0, 0, restart]);
                     let code = match status {
                         0 => return ok(1),
                         0x8000_0006 | 0xC000_000F => 18,
@@ -1815,7 +1824,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 24); // ERROR_BAD_LENGTH
                 return ok(0);
             }
-            let _ = memory.write_bytes(p(2), &bytes);
+            let _ = memory.write_bytes_at(arg(2), &bytes);
             ok(1)
         }
         // The screen's scale (#23, `dpi`): an unaware thread or window is
@@ -2006,12 +2015,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RtlGetLastNtStatus" => ok(0),
         "LdrLoadDll" => {
             // (search path, flags, &name, &handle)
-            let name = unicode_string(memory, p(2));
+            let name = unicode_string(memory, arg(2));
             let text = alloc(ctx, name.len() as u32 * 2 + 2);
             unicode::write_wide(memory, text, &name, true);
             let handle = win32(ctx, memory, "KERNEL32.dll", "LoadLibraryW", &[text]);
             ctx.shared.borrow_mut().heap.free(text);
-            let _ = memory.write_ptr(p(3), handle as u64);
+            let _ = memory.write_ptr_at(arg(3), handle as u64);
             ok(if handle != 0 { STATUS_SUCCESS } else { 0xC000_0135 })
         }
         "LdrUnloadDll" => ok(STATUS_SUCCESS),
@@ -2323,10 +2332,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // what it translated of the old code.
         "VirtualProtect" if vmem::owns_high(ctx, arg(0)) => {
             high_protection_changed(memory, arg(0), arg(1));
-            let _ = memory.write_u32(p(3), 4);
+            let _ = memory.write_u32_at(arg(3), 4);
             ok(1)
         }
-        "VirtualProtect" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualProtect", &[p(0), p(1), p(2), p(3)]) as u64),
+        // (The old protection's DWORD whole, #1919.)
+        "VirtualProtect" => ok(crate::win32::x64::with_whole(ctx, &a[..4.min(a.len())], || win32(ctx, memory, "KERNEL32.dll", "VirtualProtect", &[p(0), p(1), p(2), p(3)])) as u64),
         // A high reservation, or the high view of a program mapped at its
         // base above 4 GiB as well as low (#129, #1449). (VirtualProtect
         // there reaches the image through the low view, which gives the
@@ -2342,10 +2352,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let width = if wide { 8 } else { 4 };
                     bytes[offset..offset + width].copy_from_slice(&value.to_le_bytes()[..width]);
                 }
-                let _ = memory.write_bytes(p(1), &bytes);
+                let _ = memory.write_bytes_at(arg(1), &bytes);
                 ok(48)
             }
-            None => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualQuery", &[p(0), p(1), p(2), 0]) as u64),
+            // (The MEMORY_BASIC_INFORMATION's address whole, #1919.)
+            None => ok(crate::win32::x64::with_whole(ctx, &[arg(0), arg(1), arg(2), 0], || win32(ctx, memory, "KERNEL32.dll", "VirtualQuery", &[p(0), p(1), p(2), 0])) as u64),
         },
         "GlobalMemoryStatusEx" => {
             let (total, free) = crate::platform::load::memory().unwrap_or((2 << 30, 1 << 30));
@@ -2460,12 +2471,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // the end of the ACL, if it has room.
         "AddAccessAllowedAce" | "AddAccessDeniedAce" | "AddAccessAllowedAceEx" | "AddMandatoryAce" => {
             let (kind, flags, mask, sid) = match name {
-                "AddAccessAllowedAce" => (0u8, 0u8, p(2), p(3)),
-                "AddAccessDeniedAce" => (1, 0, p(2), p(3)),
-                "AddAccessAllowedAceEx" => (0, p(2) as u8, p(3), p(4)),
-                _ => (0x11, p(2) as u8, p(3), p(4)), // SYSTEM_MANDATORY_LABEL_ACE
+                "AddAccessAllowedAce" => (0u8, 0u8, p(2), arg(3)),
+                "AddAccessDeniedAce" => (1, 0, p(2), arg(3)),
+                "AddAccessAllowedAceEx" => (0, p(2) as u8, p(3), arg(4)),
+                _ => (0x11, p(2) as u8, p(3), arg(4)), // SYSTEM_MANDATORY_LABEL_ACE
             };
-            match append_ace(memory, p(0), kind, flags, mask, sid) {
+            match append_ace(memory, arg(0), kind, flags, mask, sid) {
                 Ok(()) => ok(1),
                 Err(code) => {
                     set_error(ctx, code);
@@ -2476,7 +2487,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (absolute descriptor, SID, defaulted): the pointer kept in it.
         "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" => {
             let ptr64 = memory.ptr_size() == 8;
-            let head = memory.read_bytes(p(0), 4).unwrap_or_default();
+            let head = memory.read_bytes_at(arg(0), 4).unwrap_or_default();
             if head.first() != Some(&1) || head[3] & 0x80 != 0 {
                 set_error(ctx, 1338); // ERROR_INVALID_SECURITY_DESCR
                 return ok(0);
@@ -2493,24 +2504,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (true, true) => 8,
                 (false, true) => 16,
             };
-            let _ = memory.write_bytes(p(0) + 2, &control.to_le_bytes());
-            let _ = memory.write_ptr(p(0) + field, arg(1));
+            let _ = memory.write_bytes_at(arg(0) + 2, &control.to_le_bytes());
+            let _ = memory.write_ptr_at(arg(0) + field, arg(1));
             ok(1)
         }
         "IsValidSid" => ok(1),
         "GetLengthSid" => {
-            let count = memory.read_bytes(p(0) + 1, 1).and_then(|b| b.first().copied()).unwrap_or(0) as u64;
+            let count = memory.read_bytes_at(arg(0) + 1, 1).and_then(|b| b.first().copied()).unwrap_or(0) as u64;
             ok(8 + 4 * count)
         }
         "CopySid" => {
-            let count = memory.read_bytes(p(2) + 1, 1).and_then(|b| b.first().copied()).unwrap_or(0) as u32;
+            let count = memory.read_bytes_at(arg(2) + 1, 1).and_then(|b| b.first().copied()).unwrap_or(0) as u32;
             let length = 8 + 4 * count;
             if p(0) < length {
                 set_error(ctx, 122);
                 return ok(0);
             }
-            let bytes = memory.read_bytes(p(2), length as usize).unwrap_or_default();
-            let _ = memory.write_bytes(p(1), &bytes);
+            let bytes = memory.read_bytes_at(arg(2), length as usize).unwrap_or_default();
+            let _ = memory.write_bytes_at(arg(1), &bytes);
             ok(1)
         }
         // ── Windows Runtime: not there ──

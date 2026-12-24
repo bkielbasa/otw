@@ -18,7 +18,7 @@ use crate::platform::prelude::*;
 
 use super::{describe, find, now, put, snapshot, Info, Module};
 use crate::platform::load;
-use crate::win32::{clock, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{clock, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -551,10 +551,11 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             }
             let needed = info.modules.len() as u32 * size;
             let room = (p(2) / size) as usize;
+            // (The array and the count whole: #1919.)
             for (index, module) in info.modules.iter().take(room).enumerate() {
-                let _ = memory.write_ptr(p(1) + index as u32 * size, module.base);
+                let _ = memory.write_ptr_at(a[1] + index as u64 * u64::from(size), module.base);
             }
-            let _ = memory.write_u32(p(3), needed);
+            let _ = memory.write_u32_at(a[3], needed);
             1
         }
         // (process, counters, size)

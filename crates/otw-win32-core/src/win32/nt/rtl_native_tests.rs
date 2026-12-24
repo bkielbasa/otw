@@ -24,11 +24,11 @@ fn rtl(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u64]) -> u64 {
 fn ustring(memory: &mut Sparse, at: u32, text: &str, buffer: u32, room: u16) {
     let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
     memory.write_bytes(buffer, &units).unwrap();
-    write_counted(memory, at, units.len() as u16, room, buffer);
+    write_counted(memory, u64::from(at), units.len() as u16, room, u64::from(buffer));
 }
 
 fn text_of(memory: &mut Sparse, at: u32) -> String {
-    String::from_utf16_lossy(&unicode_string(memory, at))
+    String::from_utf16_lossy(&unicode_string(memory, u64::from(at)))
 }
 
 #[test]

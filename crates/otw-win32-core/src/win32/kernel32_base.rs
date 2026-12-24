@@ -386,7 +386,10 @@ pub(super) fn dispatch(
             // fits are answered without the lock, `lockless`, #256:
             // the same conversion, `unicode::utf8_to_wide`.)
             let utf8 = args[0] == crate::win32::unicode::CP_UTF8;
-            if args[2] == 0 || args[3] == 0 {
+            // The source and the destination whole: a 64-bit program's
+            // may be above 4 GiB (#1919).
+            let (source_at, destination) = (crate::win32::x64::whole_arg(ctx, args, 2), crate::win32::x64::whole_arg(ctx, args, 4));
+            if source_at == 0 || args[3] == 0 {
                 ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
                 ApiOutcome::new(0, count)
             } else if args[1] & !0xF != 0 || (!utf8 && args[1] & 3 == 3) {
@@ -401,9 +404,9 @@ pub(super) fn dispatch(
                 // terminator among them included); -1 converts through the
                 // terminator.
                 let mut source = if (args[3] as i32) < 0 {
-                    crate::kernel::memory::read_long_cstr(memory, args[2])
+                    crate::kernel::memory::read_long_cstr_at(memory, source_at)
                 } else {
-                    memory.read_bytes(args[2], args[3] as usize).unwrap_or_default()
+                    memory.read_bytes_at(source_at, args[3] as usize).unwrap_or_default()
                 };
                 if (args[3] as i32) < 0 {
                     source.push(0);
@@ -439,7 +442,6 @@ pub(super) fn dispatch(
                 // error there: what fits is written and counted.
                 let (mut units, last) = if !utf8 && args[1] & 2 != 0 { crate::win32::unicode::to_composite(&units) } else { (units, 1) };
                 let capacity = args[5];
-                let destination = args[4];
                 if capacity != 0 && (capacity as usize) < units.len() && capacity as usize + last > units.len() {
                     units.truncate(capacity as usize);
                 }
@@ -469,13 +471,13 @@ pub(super) fn dispatch(
                     // 50482772179; #935).
                     if destination != 0 {
                         let wide: Vec<u8> = units[..capacity as usize].iter().flat_map(|u| u.to_le_bytes()).collect();
-                        let _ = memory.write_bytes(destination, &wide);
+                        let _ = memory.write_bytes_at(destination, &wide);
                     }
                     ctx.shared.borrow_mut().last_error = 122; // ERROR_INSUFFICIENT_BUFFER
                     ApiOutcome::new(0, count)
                 } else {
                     let wide: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-                    let _ = memory.write_bytes(destination, &wide);
+                    let _ = memory.write_bytes_at(destination, &wide);
                     ApiOutcome::new(needed, count)
                 }
             }

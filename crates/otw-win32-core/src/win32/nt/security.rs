@@ -10,8 +10,9 @@ use super::*;
 /// Add an ACE (type, flags, mask, the SID at `sid`) after the ACL's
 /// entries: ERROR_ALLOTTED_SPACE_EXCEEDED when it has no room,
 /// ERROR_INVALID_ACL / ERROR_INVALID_SID for what is not one.
-pub fn append_ace(memory: &mut dyn GuestMemory, acl: u32, kind: u8, flags: u8, mask: u32, sid: u32) -> Result<(), u32> {
-    let head = memory.read_bytes(acl, 8).ok_or(1336u32)?;
+/// The ACL and the SID at whole addresses (#1919).
+pub fn append_ace(memory: &mut dyn GuestMemory, acl: u64, kind: u8, flags: u8, mask: u32, sid: u64) -> Result<(), u32> {
+    let head = memory.read_bytes_at(acl, 8).ok_or(1336u32)?;
     if !matches!(head[0], 2 | 4) {
         return Err(1336);
     }
@@ -19,18 +20,18 @@ pub fn append_ace(memory: &mut dyn GuestMemory, acl: u32, kind: u8, flags: u8, m
     let count = u16::from_le_bytes([head[4], head[5]]);
     let mut used = 8u32;
     for _ in 0..count {
-        let ace = memory.read_bytes(acl + used, 4).ok_or(1336u32)?;
+        let ace = memory.read_bytes_at(acl + u64::from(used), 4).ok_or(1336u32)?;
         let length = u16::from_le_bytes([ace[2], ace[3]]) as u32;
         if length < 4 || used + length > size {
             return Err(1336);
         }
         used += length;
     }
-    let sub = memory.read_bytes(sid + 1, 1).ok_or(1337u32)?[0] as usize;
+    let sub = memory.read_bytes_at(sid + 1, 1).ok_or(1337u32)?[0] as usize;
     if sub > 15 {
         return Err(1337);
     }
-    let sid_bytes = memory.read_bytes(sid, 8 + 4 * sub).ok_or(1337u32)?;
+    let sid_bytes = memory.read_bytes_at(sid, 8 + 4 * sub).ok_or(1337u32)?;
     let length = 8 + sid_bytes.len() as u32;
     if used + length > size {
         return Err(1344);
@@ -39,9 +40,9 @@ pub fn append_ace(memory: &mut dyn GuestMemory, acl: u32, kind: u8, flags: u8, m
     ace.extend_from_slice(&(length as u16).to_le_bytes());
     ace.extend_from_slice(&mask.to_le_bytes());
     ace.extend_from_slice(&sid_bytes);
-    memory.write_bytes(acl + used, &ace).ok_or(998u32)?;
+    memory.write_bytes_at(acl + u64::from(used), &ace).ok_or(998u32)?;
     // A mandatory label needs revision 2 at least; an object ACE 4.
-    memory.write_bytes(acl + 4, &(count + 1).to_le_bytes()).ok_or(998u32)?;
+    memory.write_bytes_at(acl + 4, &(count + 1).to_le_bytes()).ok_or(998u32)?;
     Ok(())
 }
 

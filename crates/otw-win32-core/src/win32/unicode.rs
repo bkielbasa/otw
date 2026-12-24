@@ -52,7 +52,7 @@ pub use self::{multibyte::*, codepage::*, text::*, chars::*, messages::*, counts
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{collate, dispatch_with_memory, read_cstr, ApiContext, ApiOutcome, GuestMemory},
+    win32::{collate, dispatch_with_memory, read_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 // ── Text ─────────────────────────────────────────────────────────────────
@@ -461,6 +461,9 @@ fn wrap(
         &mut spilled
     };
     let mut outputs = Vec::new();
+    // The program's strings and buffers at their whole addresses: a 64-bit
+    // program's may be above 4 GiB (#1919).
+    let whole = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     // Functions with a window's text: its UTF-16 form passes (#668).
     let keeps_wide = matches!(a_name, "SetWindowTextA" | "SetDlgItemTextA" | "GetWindowTextA" | "GetDlgItemTextA" | "CreateWindowExA");
     let mut offered = None;
@@ -477,39 +480,39 @@ fn wrap(
             continue;
         }
         match *param {
-            P::In(index) if keeps_wide && args[index] >= 0x10000 && (a_name != "CreateWindowExA" || index == 2) => {
+            P::In(index) if keeps_wide && whole(index) >= 0x10000 && (a_name != "CreateWindowExA" || index == 2) => {
                 // (A window's text: an EDIT keeps what the code page lacks.)
-                let units = read_wstr(memory, args[index]);
+                let units = read_wstr_at(memory, whole(index));
                 let ansi = wide_to_ansi(&units);
                 a_args[index] = temps.bytes(ctx, memory, &ansi);
                 offered = offer_wide_arg(ctx, &ansi, &units);
             }
             // LoadImageW's name with LR_LOADFROMFILE: a file's path.
             P::In(1) if a_name == "LoadImageA" && args.get(5).is_some_and(|flags| flags & 0x10 != 0) => {
-                a_args[1] = path_arg(ctx, memory, &mut temps, args[1]);
+                a_args[1] = path_arg_at(ctx, memory, &mut temps, whole(1));
             }
-            P::In(index) => a_args[index] = ansi_arg(ctx, memory, &mut temps, args[index]),
-            P::Path(index) => a_args[index] = path_arg(ctx, memory, &mut temps, args[index]),
+            P::In(index) => a_args[index] = ansi_arg_at(ctx, memory, &mut temps, whole(index)),
+            P::Path(index) => a_args[index] = path_arg_at(ctx, memory, &mut temps, whole(index)),
             P::Counted(index, length) => {
-                let va = args[index];
+                let va = whole(index);
                 if va >= 0x10000 {
                     let units = if args[length] as i32 >= 0 {
-                        read_wide_n(memory, va, args[length] as usize)
+                        read_wide_n_at(memory, va, args[length] as usize)
                     } else {
-                        read_wstr(memory, va)
+                        read_wstr_at(memory, va)
                     };
                     a_args[index] = temps.bytes(ctx, memory, &wide_to_ansi(&units));
                 }
             }
             P::Out(index, size) => {
-                if args[index] != 0 {
+                if whole(index) != 0 {
                     // The program's count may be anything (#348): the ANSI
                     // copy has room for TEXT_LARGEST characters at most,
                     // and the ANSI function is told so.
                     let capacity = args[size].min(TEXT_LARGEST);
                     a_args[size] = capacity;
                     a_args[index] = temps.zeroed(ctx, memory, capacity + 1);
-                    outputs.push((args[index], a_args[index], capacity));
+                    outputs.push((whole(index), a_args[index], capacity));
                 }
             }
         }
@@ -535,10 +538,10 @@ fn wrap(
         if keeps_wide && original != 0 && capacity != 0 {
             let mut units = reply_units(ctx, &ansi);
             units.truncate(capacity as usize - 1);
-            write_wide(memory, original, &units, true);
+            write_wide_at(memory, original, &units, true);
             continue;
         }
-        store_wide(memory, original, &ansi, capacity);
+        store_wide_at(memory, original, &ansi, capacity);
     }
     temps.free(ctx);
     outcome.arg_count = count;
@@ -580,9 +583,10 @@ fn a_path_out(
 /// characters: its length when it fits (written, with its NUL), else the
 /// room it needs, NUL included (nothing written), as GetCurrentDirectoryW,
 /// GetTempPathW and GetFullPathNameW give it.
-pub fn give_path(memory: &mut dyn GuestMemory, buffer: u32, capacity: u32, path: &[u16]) -> u32 {
+/// `buffer` is the program's whole address (#1919).
+pub fn give_path(memory: &mut dyn GuestMemory, buffer: u64, capacity: u32, path: &[u16]) -> u32 {
     if buffer != 0 && (path.len() as u32) < capacity {
-        write_wide(memory, buffer, path, true);
+        write_wide_at(memory, buffer, path, true);
         path.len() as u32
     } else {
         path.len() as u32 + 1

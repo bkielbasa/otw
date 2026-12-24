@@ -24,7 +24,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::ntnative::{free, kernel, object, wide_text};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const STATUS_SUCCESS: u32 = 0;
 /// OBJ_OPENIF's success when the object was there.
@@ -89,20 +89,22 @@ pub fn win32_name(native: &str) -> String {
     native.to_string()
 }
 
-/// OBJECT_ATTRIBUTES' Attributes and SecurityDescriptor.
-fn attributes_of(memory: &mut dyn GuestMemory, attributes: u32) -> (u32, u64) {
+/// OBJECT_ATTRIBUTES' Attributes and SecurityDescriptor. Every address of
+/// the program's here is whole: the MSYS2 runtime's structures are above
+/// 4 GiB (#1919).
+fn attributes_of(memory: &mut dyn GuestMemory, attributes: u64) -> (u32, u64) {
     if attributes == 0 {
         return (0, 0);
     }
-    let ptr = memory.ptr_size();
-    let flags = memory.read_u32(attributes + 3 * ptr).unwrap_or(0);
-    let descriptor = memory.read_ptr(attributes + 4 * ptr).unwrap_or(0);
+    let ptr = u64::from(memory.ptr_size());
+    let flags = memory.read_u32_at(attributes + 3 * ptr).unwrap_or(0);
+    let descriptor = memory.read_ptr_at(attributes + 4 * ptr).unwrap_or(0);
     (flags, descriptor)
 }
 
 /// The object's KERNEL32 name: Ok(None) for none, Err(status) for a root
 /// that is no object directory of the process's.
-fn object_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u32) -> Result<Option<String>, u32> {
+fn object_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) -> Result<Option<String>, u32> {
     let (root, name) = object(memory, attributes);
     let Some(name) = name.filter(|n| !n.is_empty()) else {
         return Ok(None);
@@ -171,7 +173,7 @@ fn last_error(ctx: &ApiContext) -> u32 {
 /// collision). `name_last`: the name is the last argument (CreateEvent,
 /// CreateMutex, CreateSemaphore, CreateFileMapping), else the third
 /// (Open*: access, inherit, name).
-fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: &str, out: u32, attributes: u32, args: &[u32], creates: bool) -> u32 {
+fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: &str, out: u64, attributes: u64, args: &[u32], creates: bool) -> u32 {
     let key = match object_key(ctx, memory, attributes) {
         Ok(key) => key,
         Err(status) => return status,
@@ -208,7 +210,7 @@ fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: &str, out: u32
         kernel(ctx, memory, "CloseHandle", &[handle]);
         return STATUS_OBJECT_NAME_COLLISION;
     }
-    let _ = memory.write_ptr(out, u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     if existed {
         STATUS_OBJECT_NAME_EXISTS
     } else {
@@ -235,9 +237,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (&major, &minor, &build): the real version, as RtlGetVersion's.
         "RtlGetNtVersionNumbers" => {
             let version = crate::win32::unicode::os_version(ctx);
-            for (at, value) in [(p(0), version.major), (p(1), version.minor), (p(2), 0xF000_0000 | version.build)] {
+            for (at, value) in [(arg(0), version.major), (arg(1), version.minor), (arg(2), 0xF000_0000 | version.build)] {
                 if at != 0 {
-                    let _ = memory.write_u32(at, value);
+                    let _ = memory.write_u32_at(at, value);
                 }
             }
             Some(ApiOutcome::wide(0, count))
@@ -246,7 +248,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // directory; what is made through it is named in it. Every
         // directory is there to make (OBJ_OPENIF or not).
         "NtCreateDirectoryObject" => {
-            let (root, path) = object(memory, p(2));
+            let (root, path) = object(memory, arg(2));
             let Some(path) = path.filter(|p| !p.is_empty()) else {
                 return done(STATUS_INVALID_PARAMETER);
             };
@@ -265,20 +267,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return done(STATUS_NO_MEMORY);
             }
             ctx.shared.borrow_mut().nt.directories.insert(handle, path);
-            let _ = memory.write_ptr(p(0), u64::from(handle));
+            let _ = memory.write_ptr_at(arg(0), u64::from(handle));
             done(STATUS_SUCCESS)
         }
         // (&handle, access, attributes, type: 0 notification (manual
         // reset), 1 synchronization, initially signalled).
-        "NtCreateEvent" => done(make(ctx, memory, "CreateEventW", p(0), p(2), &[u32::from(p(3) == 0), u32::from(p(4) & 0xFF != 0)], true)),
+        "NtCreateEvent" => done(make(ctx, memory, "CreateEventW", arg(0), arg(2), &[u32::from(p(3) == 0), u32::from(p(4) & 0xFF != 0)], true)),
         // (&handle, access, attributes, initially owned).
-        "NtCreateMutant" => done(make(ctx, memory, "CreateMutexW", p(0), p(2), &[u32::from(p(3) & 0xFF != 0)], true)),
+        "NtCreateMutant" => done(make(ctx, memory, "CreateMutexW", arg(0), arg(2), &[u32::from(p(3) & 0xFF != 0)], true)),
         // (&handle, access, attributes, initial count, maximum).
         "NtCreateSemaphore" => {
             if (p(4) as i32) <= 0 || (p(3) as i32) < 0 || p(3) > p(4) {
                 return done(STATUS_INVALID_PARAMETER);
             }
-            done(make(ctx, memory, "CreateSemaphoreW", p(0), p(2), &[p(3), p(4)], true))
+            done(make(ctx, memory, "CreateSemaphoreW", arg(0), arg(2), &[p(3), p(4)], true))
         }
         // (&handle, access, attributes, &maximum size or NULL, page
         // protection, SEC_ flags, file or NULL): CreateFileMapping's
@@ -287,15 +289,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(5) & SEC_IMAGE != 0 {
                 return done(STATUS_NOT_IMPLEMENTED);
             }
-            let size = if p(3) != 0 { memory.read_u64(p(3)).unwrap_or(0) } else { 0 };
+            let size = if arg(3) != 0 { memory.read_u64_at(arg(3)).unwrap_or(0) } else { 0 };
             let file = if p(6) == 0 { u32::MAX } else { p(6) };
             // (CreateFileMapping's arguments after its security
             // attributes and before its name; the file goes first.)
-            let key = match object_key(ctx, memory, p(2)) {
+            let key = match object_key(ctx, memory, arg(2)) {
                 Ok(key) => key,
                 Err(status) => return done(status),
             };
-            let (flags, descriptor) = attributes_of(memory, p(2));
+            let (flags, descriptor) = attributes_of(memory, arg(2));
             let security = security_attributes(ctx, memory, flags & OBJ_INHERIT != 0, descriptor);
             let text = key.as_deref().map_or(0, |key| wide_text(ctx, memory, key));
             ctx.shared.borrow_mut().last_error = 0;
@@ -314,14 +316,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 kernel(ctx, memory, "CloseHandle", &[handle]);
                 return done(STATUS_OBJECT_NAME_COLLISION);
             }
-            let _ = memory.write_ptr(p(0), u64::from(handle));
+            let _ = memory.write_ptr_at(arg(0), u64::from(handle));
             done(if existed { STATUS_OBJECT_NAME_EXISTS } else { STATUS_SUCCESS })
         }
         // (&handle, access, attributes).
-        "NtOpenEvent" => done(make(ctx, memory, "OpenEventW", p(0), p(2), &[p(1)], false)),
-        "NtOpenMutant" => done(make(ctx, memory, "OpenMutexW", p(0), p(2), &[p(1)], false)),
-        "NtOpenSemaphore" => done(make(ctx, memory, "OpenSemaphoreW", p(0), p(2), &[p(1)], false)),
-        "NtOpenSection" => done(make(ctx, memory, "OpenFileMappingW", p(0), p(2), &[p(1)], false)),
+        "NtOpenEvent" => done(make(ctx, memory, "OpenEventW", arg(0), arg(2), &[p(1)], false)),
+        "NtOpenMutant" => done(make(ctx, memory, "OpenMutexW", arg(0), arg(2), &[p(1)], false)),
+        "NtOpenSemaphore" => done(make(ctx, memory, "OpenSemaphoreW", arg(0), arg(2), &[p(1)], false)),
+        "NtOpenSection" => done(make(ctx, memory, "OpenFileMappingW", arg(0), arg(2), &[p(1)], false)),
         // (event, &previous state or NULL).
         "NtSetEvent" | "NtResetEvent" | "NtPulseEvent" | "NtClearEvent" => {
             let before = previous(ctx, p(0));
@@ -333,8 +335,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if kernel(ctx, memory, function, &[p(0)]) == 0 {
                 return done(handle_status(last_error(ctx)));
             }
-            if name != "NtClearEvent" && p(1) != 0 {
-                let _ = memory.write_u32(p(1), before);
+            if name != "NtClearEvent" && arg(1) != 0 {
+                let _ = memory.write_u32_at(arg(1), before);
             }
             done(STATUS_SUCCESS)
         }
@@ -349,7 +351,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (semaphore, count, &previous count or NULL).
         "NtReleaseSemaphore" => {
-            if kernel(ctx, memory, "ReleaseSemaphore", &[p(0), p(1), p(2)]) == 0 {
+            // (The previous count through a slot of OTW's, then to the
+            // program's whole address.)
+            let previous = if arg(2) != 0 { ctx.shared.borrow_mut().heap.alloc(4).unwrap_or(0) } else { 0 };
+            let released = kernel(ctx, memory, "ReleaseSemaphore", &[p(0), p(1), previous]) != 0;
+            if previous != 0 {
+                let count = memory.read_u32(previous).unwrap_or(0);
+                if released {
+                    let _ = memory.write_u32_at(arg(2), count);
+                }
+                free(ctx, previous);
+            }
+            if !released {
                 return done(handle_status(last_error(ctx)));
             }
             done(STATUS_SUCCESS)
@@ -360,7 +373,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // the object manager compares names without case (any case of
         // `\SystemRoot` is found: OBJ_CASE_INSENSITIVE is the default).
         "NtOpenSymbolicLinkObject" => {
-            let (root, path) = object(memory, p(2));
+            let (root, path) = object(memory, arg(2));
             let system_root = root == 0 && path.is_some_and(|path| path.eq_ignore_ascii_case("\\SystemRoot"));
             done(if !system_root {
                 STATUS_OBJECT_NAME_NOT_FOUND
@@ -374,7 +387,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // Cygwin's spinlock on its shared memory times its wait with it:
         // without it the wait never ends.
         "NtQuerySystemTime" => {
-            if memory.write_u64(p(0), crate::win32::clock::now_filetime()).is_none() {
+            if memory.write_u64_at(arg(0), crate::win32::clock::now_filetime()).is_none() {
                 return done(0xC000_0005); // STATUS_ACCESS_VIOLATION
             }
             done(STATUS_SUCCESS)

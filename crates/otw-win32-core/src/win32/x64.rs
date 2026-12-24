@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use crate::{
     kernel::{pe::ImportName, syscall::widen},
-    win32::{ApiContext, ApiOutcome, GuestMemory},
+    win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 mod derived;
@@ -107,7 +107,8 @@ impl Layout {
 /// process it belongs to: field `i` is at its 32-bit or 64-bit offset, and
 /// pointer-sized fields are 4 or 8 bytes.
 pub struct View {
-    va: u32,
+    /// Whole: a 64-bit program's structure may be above 4 GiB (#1919).
+    va: u64,
     offsets: Vec<u32>,
     fields: &'static [F],
     x64: bool,
@@ -115,24 +116,34 @@ pub struct View {
 
 impl View {
     pub fn new(memory: &dyn GuestMemory, layout: &Layout, va: u32) -> Self {
+        Self::new_at(memory, layout, u64::from(va))
+    }
+
+    /// A view of a structure at a whole address (#1919).
+    pub fn new_at(memory: &dyn GuestMemory, layout: &Layout, va: u64) -> Self {
         let x64 = memory.ptr_size() == 8;
         Self { va, offsets: layout.offsets(x64).0, fields: layout.fields, x64 }
     }
 
-    /// The address of field `index`.
+    /// The address of field `index` (below 4 GiB).
     pub fn at(&self, index: usize) -> u32 {
-        self.va + self.offsets[index]
+        self.at_whole(index) as u32
+    }
+
+    /// The whole address of field `index`.
+    pub fn at_whole(&self, index: usize) -> u64 {
+        self.va + u64::from(self.offsets[index])
     }
 
     /// Field `index` (pointer-sized fields in full).
     pub fn get(&self, memory: &mut dyn GuestMemory, index: usize) -> u64 {
-        let at = self.va + self.offsets[index];
+        let at = self.at_whole(index);
         match self.fields[index] {
-            F::P if self.x64 => memory.read_u64(at).unwrap_or(0),
-            F::Q => memory.read_u64(at).unwrap_or(0),
-            F::W => memory.read_bytes(at, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64).unwrap_or(0),
-            F::B => memory.read_bytes(at, 1).map(|b| b[0] as u64).unwrap_or(0),
-            _ => memory.read_u32(at).unwrap_or(0) as u64,
+            F::P if self.x64 => memory.read_u64_at(at).unwrap_or(0),
+            F::Q => memory.read_u64_at(at).unwrap_or(0),
+            F::W => memory.read_bytes_at(at, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64).unwrap_or(0),
+            F::B => memory.read_bytes_at(at, 1).map(|b| b[0] as u64).unwrap_or(0),
+            _ => memory.read_u32_at(at).unwrap_or(0) as u64,
         }
     }
 
@@ -144,19 +155,19 @@ impl View {
     /// Set field `index`; a pointer-sized field is written in full (the
     /// value widened as a 32-bit result would be).
     pub fn set(&self, memory: &mut dyn GuestMemory, index: usize, value: u32) {
-        let at = self.va + self.offsets[index];
+        let at = self.at_whole(index);
         match self.fields[index] {
             F::P if self.x64 => {
-                let _ = memory.write_u64(at, widen(value));
+                let _ = memory.write_u64_at(at, widen(value));
             }
             F::W => {
-                let _ = memory.write_bytes(at, &(value as u16).to_le_bytes());
+                let _ = memory.write_bytes_at(at, &(value as u16).to_le_bytes());
             }
             F::B => {
-                let _ = memory.write_bytes(at, &[value as u8]);
+                let _ = memory.write_bytes_at(at, &[value as u8]);
             }
             _ => {
-                let _ = memory.write_u32(at, value);
+                let _ = memory.write_u32_at(at, value);
             }
         }
     }
@@ -164,13 +175,13 @@ impl View {
     /// Set a pointer-sized field to a full 64-bit value (in a 32-bit
     /// process, its low half).
     pub fn set_wide(&self, memory: &mut dyn GuestMemory, index: usize, value: u64) {
-        let at = self.va + self.offsets[index];
+        let at = self.at_whole(index);
         match self.fields[index] {
             F::Q => {
-                let _ = memory.write_u64(at, value);
+                let _ = memory.write_u64_at(at, value);
             }
             F::P if self.x64 => {
-                let _ = memory.write_u64(at, value);
+                let _ = memory.write_u64_at(at, value);
             }
             _ => self.set(memory, index, value as u32),
         }
@@ -180,12 +191,17 @@ impl View {
 /// Fill a structure in the process's layout: zeroed, then its first fields
 /// set to `values` in order; a sized structure gets its size first.
 pub fn write_struct(memory: &mut dyn GuestMemory, layout: &Layout, va: u32, values: &[u32]) {
+    write_struct_at(memory, layout, u64::from(va), values);
+}
+
+/// `write_struct` at a whole address (#1919).
+pub fn write_struct_at(memory: &mut dyn GuestMemory, layout: &Layout, va: u64, values: &[u32]) {
     if va == 0 {
         return;
     }
     let x64 = memory.ptr_size() == 8;
-    let _ = memory.write_bytes(va, &vec![0u8; layout.size(x64) as usize]);
-    let view = View::new(memory, layout, va);
+    let _ = memory.write_bytes_at(va, &vec![0u8; layout.size(x64) as usize]);
+    let view = View::new_at(memory, layout, va);
     let first = usize::from(layout.sized);
     if layout.sized {
         view.set(memory, 0, layout.size(x64));
@@ -544,6 +560,22 @@ pub fn whole_args(ctx: &ApiContext, narrow: &[u32]) -> Vec<u64> {
             _ => u64::from(low),
         })
         .collect()
+}
+
+/// Argument `index` of `narrow` whole, as [`whole_args`] gives it, with
+/// nothing allocated: what a handler of the 32-bit subsystem takes a
+/// 64-bit program's pointer argument as, to read and write through it
+/// above 4 GiB (`GuestMemoryAt`, #1919). 0 past the arguments.
+pub fn whole_arg(ctx: &ApiContext, narrow: &[u32], index: usize) -> u64 {
+    let Some(&low) = narrow.get(index) else {
+        return 0;
+    };
+    let shared = ctx.shared.borrow();
+    let wide = &shared.wide_data.args;
+    match wide.get(index) {
+        Some(&value) if wide.len() == narrow.len() && value as u32 == low => value,
+        _ => u64::from(low),
+    }
 }
 
 /// Run `f` as a call of OTW's own whose arguments are `values` (a method

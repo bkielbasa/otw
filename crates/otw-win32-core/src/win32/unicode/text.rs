@@ -285,14 +285,87 @@ pub fn write_wide(memory: &mut dyn GuestMemory, va: u32, units: &[u16], nul: boo
     let _ = memory.write_bytes(va, &bytes);
 }
 
+// ── At whole addresses ──────────────────────────────────────────────────
+//
+// A 64-bit program's strings and buffers may lie above 4 GiB, where their
+// address cut to 32 bits is other memory (#1919): these take the address
+// whole (`x64::whole_arg`); below 4 GiB each is its 32-bit form.
+
+/// `read_wstr` at a whole address.
+pub fn read_wstr_at(memory: &mut dyn GuestMemory, va: u64) -> Vec<u16> {
+    if let Ok(low) = u32::try_from(va) {
+        return read_wstr(memory, low);
+    }
+    let mut units = Vec::new();
+    let mut at = va;
+    while units.len() < 32768 {
+        // (Each piece within its page: a string ending just before an
+        // unmapped page is read whole.)
+        let piece = ((0x1000 - (at & 0xFFF)).min(64) & !1).max(2);
+        let Some(bytes) = memory.read_bytes_at(at, piece as usize) else {
+            break;
+        };
+        for pair in bytes.chunks_exact(2) {
+            let unit = u16::from_le_bytes([pair[0], pair[1]]);
+            if unit == 0 {
+                return units;
+            }
+            units.push(unit);
+        }
+        at = at.wrapping_add(piece);
+    }
+    units
+}
+
+/// `read_wide_n` at a whole address.
+pub fn read_wide_n_at(memory: &mut dyn GuestMemory, va: u64, count: usize) -> Vec<u16> {
+    memory
+        .read_bytes_at(va, count.min(32768) * 2)
+        .unwrap_or_default()
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect()
+}
+
+/// `write_wide` at a whole address.
+pub fn write_wide_at(memory: &mut dyn GuestMemory, va: u64, units: &[u16], nul: bool) {
+    if let Ok(low) = u32::try_from(va) {
+        return write_wide(memory, low, units, nul);
+    }
+    let mut bytes: Vec<u8> = units.iter().flat_map(|unit| unit.to_le_bytes()).collect();
+    if nul {
+        bytes.extend_from_slice(&[0, 0]);
+    }
+    let _ = memory.write_bytes_at(va, &bytes);
+}
+
 /// Copy an ANSI string to a UTF-16 buffer of `capacity` characters
 /// (including the NUL), truncating like Win32.
-pub(super) fn store_wide(memory: &mut dyn GuestMemory, va: u32, ansi: &[u8], capacity: u32) {
+pub(super) fn store_wide_at(memory: &mut dyn GuestMemory, va: u64, ansi: &[u8], capacity: u32) {
     if va == 0 || capacity == 0 {
         return;
     }
     let count = ansi.len().min(capacity as usize - 1);
-    write_wide(memory, va, &ansi_to_wide(&ansi[..count]), true);
+    write_wide_at(memory, va, &ansi_to_wide(&ansi[..count]), true);
+}
+
+/// `ansi_arg` of a string at a whole address (a resource or atom name
+/// passes through).
+pub(super) fn ansi_arg_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u64) -> u32 {
+    if va < 0x10000 {
+        return va as u32;
+    }
+    let text = wide_to_ansi(&read_wstr_at(memory, va));
+    temps.bytes(ctx, memory, &text)
+}
+
+/// `path_arg` of a path at a whole address.
+pub(super) fn path_arg_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u64) -> u32 {
+    if va < 0x10000 {
+        return va as u32;
+    }
+    let path = crate::win32::crt::wide_path(&read_wstr_at(memory, va));
+    temps.bytes(ctx, memory, &path)
 }
 
 /// Guest heap blocks that live for one call.

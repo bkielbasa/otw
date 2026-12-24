@@ -19,7 +19,7 @@ use crate::win32::{
     kobj::{self, Object},
     security::object_acl,
     sync::{self, inherits},
-    ApiContext, ApiOutcome, GuestMemory,
+    ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
 };
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
@@ -58,7 +58,7 @@ const STATUS_FILE_LOCK_CONFLICT: u64 = 0xC000_0054;
 
 #[derive(Clone, Debug)]
 enum Op {
-    Read { buffer: u32, len: u32 },
+    Read { buffer: u64, len: u32 },
     Connect,
     /// A write waiting for room in its reader's buffer (`quota`, #1542):
     /// write `id` into side `to` of `pipe`, `len` bytes.
@@ -501,7 +501,7 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let finished = !done.is_empty();
     for (op, status, bytes, n) in done {
         if let Op::Read { buffer, .. } = op.op {
-            let _ = memory.write_bytes(buffer, &bytes);
+            let _ = memory.write_bytes_at(buffer, &bytes);
         }
         if trace(ctx) {
             eprintln!("[ipc {}] {:?} on {:#x} done: {status:#x}, {n} bytes", pid(ctx), op.op, op.handle);
@@ -588,7 +588,9 @@ enum Read {
 /// what fits, ERROR_MORE_DATA, the count; overlapped STATUS_BUFFER_OVERFLOW
 /// and, when the end is bound to a port, ERROR_IO_PENDING (`pipe1518.c
 /// msg-read4`, `ov-read4`, `port-read4`).
-fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pipe, mut side): (u64, usize), (buffer, len): (u32, u32), done: u32, overlapped: u32) -> Read {
+/// `buffer` and `done` are whole addresses: a 64-bit program's may be
+/// above 4 GiB (#1919).
+fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pipe, mut side): (u64, usize), (buffer, len): (u64, u32), done: u64, overlapped: u32) -> Read {
     // (Its count is 0 until it is done: ReadFile's caller sets it.)
     // (Noted as waiting while it waits, `handed`, #1905.)
     let reader = (pid(ctx), if overlapped == 0 { memory.current_thread() } else { overlapped });
@@ -605,12 +607,12 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
         match read {
             Some(Ok(taken)) => {
                 let n = taken.bytes.len() as u32;
-                let _ = memory.write_bytes(buffer, &taken.bytes);
+                let _ = memory.write_bytes_at(buffer, &taken.bytes);
                 let more = taken.left > 0;
                 // (An overlapped read too short for its message says 0, as
                 // one that pends: `pipe1518.c ov-read4`.)
                 if done != 0 && !(more && overlapped != 0) {
-                    let _ = memory.write_u32(done, n);
+                    let _ = memory.write_u32_at(done, n);
                 }
                 let status = if more { STATUS_BUFFER_OVERFLOW } else { STATUS_SUCCESS };
                 complete(ctx, memory, handle, overlapped, status, n, true);
@@ -681,7 +683,7 @@ fn transact(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option
     }
     // (An overlapped one that pends leaves its count alone, `pipe1518.c
     // transact-ov`; done at once, it is the OVERLAPPED's.)
-    let read = read_end(ctx, memory, handle, (pipe, side), (output, output_len), if overlapped == 0 { done } else { 0 }, overlapped);
+    let read = read_end(ctx, memory, handle, (pipe, side), (u64::from(output), output_len), if overlapped == 0 { u64::from(done) } else { 0 }, overlapped);
     if overlapped != 0 && done != 0 && matches!(read, Read::Done) {
         let (_, high, _) = overlapped_fields(memory, overlapped);
         let bytes = memory.read_ptr(high).unwrap_or(0) as u32;
@@ -1007,14 +1009,15 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let (Some(read), Some(write)) = (read, write) else {
                 return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
             };
-            if inherits(memory, p(2)) {
+            // (The attributes and the outs whole: #1919.)
+            if inherits(memory, arg(2)) {
                 kobj::with(|k| {
                     k.set_inheritable(me, read, true);
                     k.set_inheritable(me, write, true);
                 });
             }
-            let _ = memory.write_ptr(p(0), read as u64);
-            let _ = memory.write_ptr(p(1), write as u64);
+            let _ = memory.write_ptr_at(arg(0), read as u64);
+            let _ = memory.write_ptr_at(arg(1), write as u64);
             if trace(ctx) {
                 eprintln!("[ipc {me}] CreatePipe = {read:#x} (read), {write:#x} (write)");
             }
@@ -1355,10 +1358,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // The count is 0 until it is done: a read that pends says 0
             // (`eof1191.c share1258`, #1258); a cancelled TransactNamedPipe
             // leaves its own alone (`pipe1518.c c-transact`, #1571).
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), 0);
+            // (The buffer and the count whole: #1919.)
+            if a.get(3).is_some_and(|&at| at != 0) {
+                let _ = memory.write_u32_at(a[3], 0);
             }
-            match read_end(ctx, memory, p(0), (pipe, side), (p(1), p(2)), p(3), p(4)) {
+            match read_end(ctx, memory, p(0), (pipe, side), (a.get(1).copied().unwrap_or(0), p(2)), a.get(3).copied().unwrap_or(0), p(4)) {
                 Read::Done => {
                     set_error(ctx, 0);
                     ok(1)
@@ -1388,10 +1392,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // 0 written if it fails (a broken pipe, #1258), or until it is
             // done (one larger than the room in its reader's buffer
             // waits, #1542).
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), 0);
+            if a.get(3).is_some_and(|&at| at != 0) {
+                let _ = memory.write_u32_at(a[3], 0);
             }
-            match quota::write_end(ctx, memory, p(0), end, (p(1), p(2)), p(3), p(4)) {
+            match quota::write_end(ctx, memory, p(0), end, (a.get(1).copied().unwrap_or(0), p(2)), a.get(3).copied().unwrap_or(0), p(4)) {
                 Read::Done => {
                     set_error(ctx, 0);
                     ok(1)

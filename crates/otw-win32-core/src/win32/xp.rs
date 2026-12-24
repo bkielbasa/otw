@@ -10,7 +10,7 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::eh,
-    win32::{ApiContext, ApiOutcome, GuestMemory},
+    win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -242,7 +242,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // (A view takes only what its own protection allows, #1378.)
             match crate::win32::vmem::virtual_protect(ctx, memory, args[0], args[1], args[2]) {
                 Ok(old) => {
-                    let _ = memory.write_u32(args[3], old);
+                    // (The program's DWORD whole, #1919.)
+                    let _ = memory.write_u32_at(crate::win32::x64::whole_arg(ctx, args, 3), old);
                     ok(1)
                 }
                 Err(refusal) => {
@@ -329,7 +330,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ctx.shared.borrow_mut().last_error = 24; // ERROR_BAD_LENGTH
                 return ok(0);
             }
-            crate::win32::x64::write_struct(memory, &layout, args[1], &values);
+            // (At the whole address: a 64-bit program's may be above
+            // 4 GiB, #1919.)
+            crate::win32::x64::write_struct_at(memory, &layout, crate::win32::x64::whole_arg(ctx, args, 1), &values);
             ok(size_of)
         }
         "CreateFileMappingA" | "CreateFileMappingW" => {

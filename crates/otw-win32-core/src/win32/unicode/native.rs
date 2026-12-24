@@ -106,7 +106,7 @@ pub fn lstrcmp(a: u32, b: u32, mut read: impl FnMut(u32) -> Vec<u16>, flags: u32
 /// LCMapString(LCMAP_SORTKEY) of `text` into `buffer` (`capacity` bytes):
 /// the key's length in bytes with its last 0, or that needed when
 /// `capacity` is 0; 0 and ERROR_INSUFFICIENT_BUFFER when it does not fit.
-pub fn give_sort_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u16], flags: u32, buffer: u32, capacity: u32) -> u32 {
+pub fn give_sort_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u16], flags: u32, buffer: u64, capacity: u32) -> u32 {
     let flags = flags & collate::nls::COMPARE_FLAGS;
     let key = collate::nls::sort_key(text, flags);
     let bytes = key.bytes();
@@ -117,16 +117,17 @@ pub fn give_sort_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u16
         set_last_error(ctx, ERROR_INSUFFICIENT_BUFFER);
         return 0;
     }
-    let _ = memory.write_bytes(buffer, bytes);
+    let _ = memory.write_bytes_at(buffer, bytes);
     bytes.len() as u32
 }
 
 /// A counted UTF-16 argument (`-1` = NUL-terminated).
-fn counted(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u16> {
+/// `va` whole (#1919).
+fn counted(memory: &mut dyn GuestMemory, va: u64, count: u32) -> Vec<u16> {
     if count as i32 >= 0 {
-        read_wide_n(memory, va, count as usize)
+        read_wide_n_at(memory, va, count as usize)
     } else {
-        read_wstr(memory, va)
+        read_wstr_at(memory, va)
     }
 }
 
@@ -154,6 +155,9 @@ pub(super) fn native(
 ) -> Option<ApiOutcome> {
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let mut temps = Temps::default();
+    // A pointer argument whole: a 64-bit program's buffers may be above
+    // 4 GiB, with no low mirror (#1919).
+    let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     let value = match name {
         // ── KERNEL32 ──
         // CompareStringW's order in the user's locale (lstrcmpiW without
@@ -181,12 +185,12 @@ pub(super) fn native(
         }
         // (path, &high): the size the file takes, which is its size here.
         "GetCompressedFileSizeW" => {
-            let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
+            let path = crate::win32::crt::wide_path(&read_wstr_at(memory, w(0)));
             match crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::metadata(host).ok()) {
                 Some(metadata) if metadata.is_file() => {
                     let size = metadata.len();
-                    if args[1] != 0 {
-                        let _ = memory.write_u32(args[1], (size >> 32) as u32);
+                    if w(1) != 0 {
+                        let _ = memory.write_u32_at(w(1), (size >> 32) as u32);
                     }
                     size as u32
                 }
@@ -239,8 +243,8 @@ pub(super) fn native(
             // character it lacks as its best fit (#783); OTW's own call in
             // UTF-8 (`crt::text_in`, `crt::path_out`).
             let wide = name.ends_with('W');
-            let key = if wide { String::from_utf16_lossy(&read_wstr(memory, args[0])) } else { {
-                let bytes = read_cstr(memory, args[0]);
+            let key = if wide { String::from_utf16_lossy(&read_wstr_at(memory, w(0))) } else { {
+                let bytes = crate::win32::read_cstr_at(memory, w(0));
                 crate::win32::crt::text_in(ctx, memory, &bytes)
             } };
             match crate::win32::env::get(ctx, &key) {
@@ -248,15 +252,15 @@ pub(super) fn native(
                     let units: Vec<u16> = value.encode_utf16().collect();
                     let bytes = if wide { Vec::new() } else { crate::win32::crt::path_out(ctx, memory, value.as_bytes()) };
                     let length = if wide { units.len() } else { bytes.len() } as u32;
-                    if args[1] == 0 || args[2] <= length {
+                    if w(1) == 0 || args[2] <= length {
                         length + 1
                     } else {
                         if wide {
-                            write_wide(memory, args[1], &units, true);
+                            write_wide_at(memory, w(1), &units, true);
                         } else {
                             let mut bytes = bytes;
                             bytes.push(0);
-                            let _ = memory.write_bytes(args[1], &bytes);
+                            let _ = memory.write_bytes_at(w(1), &bytes);
                         }
                         set_last_error(ctx, 0);
                         length
@@ -271,16 +275,16 @@ pub(super) fn native(
         "SetEnvironmentVariableW" | "SetEnvironmentVariableA" => {
             // (An A caller's name and value in the code page, #783.)
             let wide = name.ends_with('W');
-            let read = |memory: &mut dyn GuestMemory, va: u32| {
+            let read = |memory: &mut dyn GuestMemory, va: u64| {
                 if wide {
-                    String::from_utf16_lossy(&read_wstr(memory, va))
+                    String::from_utf16_lossy(&read_wstr_at(memory, va))
                 } else {
-                    let bytes = read_cstr(memory, va);
+                    let bytes = crate::win32::read_cstr_at(memory, va);
                     crate::win32::crt::text_in(ctx, memory, &bytes)
                 }
             };
-            let key = read(memory, args[0]);
-            let value = (args[1] != 0).then(|| read(memory, args[1]));
+            let key = read(memory, w(0));
+            let value = (w(1) != 0).then(|| read(memory, w(1)));
             crate::win32::env::set(ctx, &key, value.as_deref());
             1
         }
@@ -300,18 +304,18 @@ pub(super) fn native(
         // CSTR_EQUAL or CSTR_GREATER_THAN; 0 with the last error for flags
         // it does not take or a NULL string (#700).
         "CompareStringW" => {
-            let text = |memory: &mut dyn GuestMemory, va: u32, count: u32| (va != 0).then(|| counted(memory, va, count));
-            let (a, b) = (text(memory, args[2], args[3]), text(memory, args[4], args[5]));
+            let text = |memory: &mut dyn GuestMemory, va: u64, count: u32| (va != 0).then(|| counted(memory, va, count));
+            let (a, b) = (text(memory, w(2), args[3]), text(memory, w(4), args[5]));
             compare_string(ctx, args[1], a.as_deref(), b.as_deref())
         }
         // LCMAP_SORTKEY: the key's bytes (their count, the last one 0;
         // the count needed for a capacity of 0) (#700).
         "LCMapStringW" if args[1] & LCMAP_SORTKEY != 0 => {
-            let text = counted(memory, args[2], args[3]);
-            give_sort_key(ctx, memory, &text, args[1], args[4], args[5])
+            let text = counted(memory, w(2), args[3]);
+            give_sort_key(ctx, memory, &text, args[1], w(4), args[5])
         }
         "LCMapStringW" => {
-            let mut text = counted(memory, args[2], args[3]);
+            let mut text = counted(memory, w(2), args[3]);
             if args[3] as i32 == -1 {
                 text.push(0);
             }
@@ -325,17 +329,17 @@ pub(super) fn native(
                 set_last_error(ctx, 122);
                 0
             } else {
-                write_wide(memory, args[4], &text, false);
+                write_wide_at(memory, w(4), &text, false);
                 text.len() as u32
             }
         }
         "CompareStringA" | "LCMapStringA" | "GetStringTypeA" => {
             // The ANSI forms over the wide implementations (Latin-1).
-            let narrow = |memory: &mut dyn GuestMemory, va: u32, count: u32| -> Vec<u16> {
+            let narrow = |memory: &mut dyn GuestMemory, va: u64, count: u32| -> Vec<u16> {
                 let bytes = if count as i32 == -1 {
-                    read_cstr(memory, va)
+                    crate::win32::read_cstr_at(memory, va)
                 } else {
-                    memory.read_bytes(va, count as usize).unwrap_or_default()
+                    memory.read_bytes_at(va, count as usize).unwrap_or_default()
                 };
                 ansi_to_wide(&bytes)
             };
@@ -348,16 +352,16 @@ pub(super) fn native(
                         set_last_error(ctx, ERROR_INVALID_FLAGS);
                         return ok(0);
                     }
-                    let a = (args[2] != 0).then(|| narrow(memory, args[2], args[3]));
-                    let b = (args[4] != 0).then(|| narrow(memory, args[4], args[5]));
+                    let a = (w(2) != 0).then(|| narrow(memory, w(2), args[3]));
+                    let b = (w(4) != 0).then(|| narrow(memory, w(4), args[5]));
                     compare_string(ctx, args[1], a.as_deref(), b.as_deref())
                 }
                 "LCMapStringA" if args[1] & LCMAP_SORTKEY != 0 => {
-                    let text = narrow(memory, args[2], args[3]);
-                    give_sort_key(ctx, memory, &text, args[1], args[4], args[5])
+                    let text = narrow(memory, w(2), args[3]);
+                    give_sort_key(ctx, memory, &text, args[1], w(4), args[5])
                 }
                 "LCMapStringA" => {
-                    let mut text = narrow(memory, args[2], args[3]);
+                    let mut text = narrow(memory, w(2), args[3]);
                     if args[3] as i32 == -1 {
                         text.push(0);
                     }
@@ -372,39 +376,40 @@ pub(super) fn native(
                         set_last_error(ctx, 122);
                         0
                     } else {
-                        let _ = memory.write_bytes(args[4], &bytes);
+                        let _ = memory.write_bytes_at(w(4), &bytes);
                         bytes.len() as u32
                     }
                 }
                 _ => {
                     // GetStringTypeA(locale, info type, text, count, types)
-                    let text = narrow(memory, args[2], args[3]);
+                    let text = narrow(memory, w(2), args[3]);
                     let flags: Vec<u8> = text.iter().flat_map(|&u| string_type(u).to_le_bytes()).collect();
-                    let _ = memory.write_bytes(args[4], &flags);
+                    let _ = memory.write_bytes_at(w(4), &flags);
                     1
                 }
             }
         }
         "GetStringTypeW" => {
-            let text = counted(memory, args[1], args[2]);
+            let text = counted(memory, w(1), args[2]);
             let flags: Vec<u8> = text.iter().flat_map(|&u| string_type(u).to_le_bytes()).collect();
-            let _ = memory.write_bytes(args[3], &flags);
+            let _ = memory.write_bytes_at(w(3), &flags);
             1
         }
         "FormatMessageW" => crate::win32::misc::format_message(ctx, memory, args, true),
         "WinExec" => 33,
         // Paths given back whole, their lengths in UTF-16 units (#706).
         "GetFullPathNameW" => {
-            let path = path_arg(ctx, memory, &mut temps, args[0]);
+            let path = path_arg_at(ctx, memory, &mut temps, w(0));
             let (value, full) = a_path_out(ctx, memory, dll, "GetFullPathNameA", &[path, 0, 0, 0], 2, Some(1), caller);
             if value == 0 {
                 0
             } else {
-                let result = give_path(memory, args[2], args[1], &full);
-                if args[3] != 0 && result < args[1] {
-                    // lpFilePart: the last path component.
+                let result = give_path(memory, w(2), args[1], &full);
+                if w(3) != 0 && result < args[1] {
+                    // lpFilePart: the last path component, a pointer of
+                    // the process's width.
                     let start = full.iter().rposition(|&u| u == b'\\' as u16).map(|i| i + 1).unwrap_or(0);
-                    let _ = memory.write_u32(args[3], args[2] + start as u32 * 2);
+                    let _ = memory.write_ptr_at(w(3), w(2) + start as u64 * 2);
                 }
                 result
             }
@@ -412,7 +417,7 @@ pub(super) fn native(
         "GetCurrentDirectoryW" | "GetTempPathW" => {
             let a_name = if name == "GetCurrentDirectoryW" { "GetCurrentDirectoryA" } else { "GetTempPathA" };
             let (value, path) = a_path_out(ctx, memory, dll, a_name, &[0, 0], 1, Some(0), caller);
-            if value == 0 { 0 } else { give_path(memory, args[1], args[0], &path) }
+            if value == 0 { 0 } else { give_path(memory, w(1), args[0], &path) }
         }
         "GetModuleFileNameW" => {
             let (value, path) = a_path_out(ctx, memory, dll, "GetModuleFileNameA", &[args[0], 0, 0], 1, Some(2), caller);
@@ -422,28 +427,28 @@ pub(super) fn native(
                 set_last_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
                 0
             } else if (path.len() as u32) < args[2] {
-                write_wide(memory, args[1], &path, true);
+                write_wide_at(memory, w(1), &path, true);
                 path.len() as u32
             } else {
                 // Cut to the buffer, with its NUL, as Windows XP and later.
-                write_wide(memory, args[1], &path[..args[2] as usize - 1], true);
+                write_wide_at(memory, w(1), &path[..args[2] as usize - 1], true);
                 set_last_error(ctx, 122);
                 args[2]
             }
         }
         // (directory, prefix, unique, buffer of MAX_PATH characters)
         "GetTempFileNameW" => {
-            let (directory, prefix) = (path_arg(ctx, memory, &mut temps, args[0]), path_arg(ctx, memory, &mut temps, args[1]));
+            let (directory, prefix) = (path_arg_at(ctx, memory, &mut temps, w(0)), path_arg_at(ctx, memory, &mut temps, w(1)));
             let (value, path) = a_path_out(ctx, memory, dll, "GetTempFileNameA", &[directory, prefix, args[2], 0], 3, None, caller);
-            if value != 0 && args[3] != 0 {
-                write_wide(memory, args[3], &path[..path.len().min(259)], true);
+            if value != 0 && w(3) != 0 {
+                write_wide_at(memory, w(3), &path[..path.len().min(259)], true);
             }
             value
         }
         "FindResourceExW" => {
             // FindResourceExW(module, type, name, language) -> FindResourceA(module, name, type)
-            let kind = ansi_arg(ctx, memory, &mut temps, args[1]);
-            let resource = ansi_arg(ctx, memory, &mut temps, args[2]);
+            let kind = ansi_arg_at(ctx, memory, &mut temps, w(1));
+            let resource = ansi_arg_at(ctx, memory, &mut temps, w(2));
             call_a(ctx, memory, dll, "FindResourceA", &[args[0], resource, kind], caller)
         }
         "FindFirstFileW" | "FindNextFileW" => {
@@ -451,7 +456,7 @@ pub(super) fn native(
             // the name as the search found it (UTF-8), whole (#706).
             let data = temps.zeroed(ctx, memory, 320);
             let (a_name, first) = if name == "FindFirstFileW" {
-                ("FindFirstFileA", path_arg(ctx, memory, &mut temps, args[0]))
+                ("FindFirstFileA", path_arg_at(ctx, memory, &mut temps, w(0)))
             } else {
                 ("FindNextFileA", args[0])
             };
@@ -471,12 +476,12 @@ pub(super) fn native(
                 };
                 // cAlternateFileName: the 8.3 name (ASCII), if any.
                 let short: Vec<u16> = ansi[304..318].iter().take_while(|&&b| b != 0).map(|&b| u16::from(b)).collect();
-                let _ = memory.write_bytes(args[1], &find_data_wide(&ansi[..44], &units, &short));
+                let _ = memory.write_bytes_at(w(1), &find_data_wide(&ansi[..44], &units, &short));
             }
             result
         }
         "GetFileAttributesExW" => {
-            let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
+            let path = crate::win32::crt::wide_path(&read_wstr_at(memory, w(0)));
             // A share's file (#479).
             if let Some(done) = crate::win32::netfs::attributes_ex(ctx, memory, &path, args[2]) {
                 return ok(done);
@@ -498,7 +503,7 @@ pub(super) fn native(
                     // (through its interception of NtQueryFullAttributesFile).
                     let text = String::from_utf8_lossy(&path).into_owned();
                     if let Some(found) = (code == 5).then(|| crate::win32::ntfile::brokered_attributes(ctx, memory, &text)).flatten() {
-                        let _ = memory.write_bytes(args[2], &found.win32_data());
+                        let _ = memory.write_bytes_at(w(2), &found.win32_data());
                         set_last_error(ctx, 0);
                         1
                     } else {
@@ -519,7 +524,7 @@ pub(super) fn native(
                     let size = if link { 0 } else { meta.len() };
                     data.extend_from_slice(&((size >> 32) as u32).to_le_bytes());
                     data.extend_from_slice(&(size as u32).to_le_bytes());
-                    let _ = memory.write_bytes(args[2], &data);
+                    let _ = memory.write_bytes_at(w(2), &data);
                     1
                 }
             }
@@ -536,12 +541,23 @@ pub(super) fn native(
                     .map(|(base, _)| base)
                     .unwrap_or(ctx.image_base)
             } else {
-                let module = if name == "GetModuleHandleExA" { args[1] } else { ansi_arg(ctx, memory, &mut temps, args[1]) };
+                let module = if name == "GetModuleHandleExA" {
+                    // (The name copied low when the program's is high.)
+                    match w(1) {
+                        high if high > u64::from(u32::MAX) => {
+                            let bytes = crate::win32::read_cstr_at(memory, high);
+                            temps.bytes(ctx, memory, &bytes)
+                        }
+                        _ => args[1],
+                    }
+                } else {
+                    ansi_arg_at(ctx, memory, &mut temps, w(1))
+                };
                 call_a(ctx, memory, dll, "GetModuleHandleA", &[module], caller)
             };
             // (Where it runs: the high base of a program mapped twice, #1470.)
             let public = crate::win32::vmem::images::public_base(memory, module);
-            let _ = memory.write_ptr(args[2], public);
+            let _ = memory.write_ptr_at(w(2), public);
             u32::from(module != 0)
         }
         // ── USER32 ──
@@ -777,8 +793,8 @@ pub(super) fn native(
         "GrayStringW" => {
             // lpData is a string only without an output procedure.
             let mut a_args = args.to_vec();
-            if args[2] == 0 && args[3] >= 0x10000 {
-                let text = counted(memory, args[3], if args[4] == 0 { u32::MAX } else { args[4] });
+            if args[2] == 0 && w(3) >= 0x10000 {
+                let text = counted(memory, w(3), if args[4] == 0 { u32::MAX } else { args[4] });
                 a_args[3] = temps.bytes(ctx, memory, &wide_to_ansi(&text));
             }
             call_a(ctx, memory, dll, "GrayStringA", &a_args, caller)

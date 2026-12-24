@@ -143,7 +143,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             bytes.extend_from_slice(&1u32.to_le_bytes());
             bytes.extend_from_slice(&0u32.to_le_bytes());
             bytes.extend_from_slice(&(pipe as u32).to_le_bytes());
-            let _ = memory.write_bytes(p(1), &bytes);
+            let _ = memory.write_bytes_at(a.get(1).copied().unwrap_or(0), &bytes);
             ok(1)
         }
         _ => {

@@ -13,7 +13,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::kernel::pe::ImportName;
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const STATUS_SUCCESS: u32 = 0;
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
@@ -69,11 +69,13 @@ const STATUS_INVALID_PARAMETER_MIX: u32 = 0xC000_0030;
 /// at once). Every Nt call taking its timeout so (the waits,
 /// NtDelayExecution, NtSignalAndWaitForSingleObject, NtWaitForKeyedEvent)
 /// reads it here.
-pub(crate) fn timeout_milliseconds(memory: &mut dyn GuestMemory, at: u32) -> u32 {
+/// `at` is the program's whole address (#1919).
+pub(crate) fn timeout_milliseconds(memory: &mut dyn GuestMemory, at: impl Into<u64>) -> u32 {
+    let at = at.into();
     if at == 0 {
         return u32::MAX;
     }
-    let timeout = memory.read_u64(at).unwrap_or(0) as i64;
+    let timeout = memory.read_u64_at(at).unwrap_or(0) as i64;
     native_timeout_ms(timeout, crate::win32::clock::now_filetime())
 }
 
@@ -83,6 +85,12 @@ pub(crate) fn timeout_milliseconds(memory: &mut dyn GuestMemory, at: u32) -> u32
 fn native_timeout_ms(timeout: i64, now: u64) -> u32 {
     let units = if timeout < 0 { timeout.unsigned_abs() } else { (timeout as u64).saturating_sub(now) };
     units.div_ceil(10_000).min(u64::from(u32::MAX - 1)) as u32
+}
+
+/// VirtualAlloc, VirtualFree or VirtualProtect as a 64-bit program calls
+/// it (`nt`'s, which serves reservations above 4 GiB), its value whole.
+fn virtual_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> u64 {
+    crate::win32::nt::call(ctx, memory, name, args).map_or(0, |o| o.wide.unwrap_or(u64::from(o.value)))
 }
 
 pub(crate) fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
@@ -106,23 +114,48 @@ pub(crate) fn free(ctx: &ApiContext, at: u32) {
     ctx.shared.borrow_mut().heap.free(at);
 }
 
-/// OBJECT_ATTRIBUTES' root handle and name.
-pub(crate) fn object(memory: &mut dyn GuestMemory, attributes: u32) -> (u32, Option<String>) {
-    let ptr = memory.ptr_size();
+/// The pointer-sized value in `slot` to the program's `out` (its whole
+/// address), if any; the slot freed.
+fn give_slot(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u32, out: Option<u64>) {
+    if slot == 0 {
+        return;
+    }
+    if let Some(out) = out.filter(|&out| out != 0) {
+        let value = memory.read_ptr(slot).unwrap_or(0);
+        let _ = memory.write_ptr_at(out, value);
+    }
+    free(ctx, slot);
+}
+
+/// A slot for what a call gives through the program's out pointer `out`,
+/// or 0 (NULL, which the call refuses as before) for none.
+fn slot_for(ctx: &ApiContext, out: u64) -> u32 {
+    if out == 0 {
+        0
+    } else {
+        slot(ctx)
+    }
+}
+
+/// OBJECT_ATTRIBUTES' root handle and name. The structure, its
+/// UNICODE_STRING and the string's buffer at their whole addresses: a
+/// 64-bit program's may be above 4 GiB (the MSYS2 runtime's are, #1919).
+pub(crate) fn object(memory: &mut dyn GuestMemory, attributes: u64) -> (u32, Option<String>) {
+    let ptr = u64::from(memory.ptr_size());
     if attributes == 0 {
         return (0, None);
     }
-    let root = memory.read_ptr(attributes + ptr).unwrap_or(0) as u32;
-    let name = memory.read_ptr(attributes + 2 * ptr).unwrap_or(0) as u32;
+    let root = memory.read_ptr_at(attributes + ptr).unwrap_or(0) as u32;
+    let name = memory.read_ptr_at(attributes + 2 * ptr).unwrap_or(0);
     if name == 0 {
         return (root, None);
     }
-    let Some(head) = memory.read_bytes(name, 2) else {
+    let Some(head) = memory.read_bytes_at(name, 2) else {
         return (root, None);
     };
     let length = u16::from_le_bytes([head[0], head[1]]) as usize;
-    let buffer = memory.read_ptr(name + ptr).unwrap_or(0) as u32;
-    let units: Vec<u16> = memory.read_bytes(buffer, length).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let buffer = memory.read_ptr_at(name + ptr).unwrap_or(0);
+    let units: Vec<u16> = memory.read_bytes_at(buffer, length).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     (root, Some(String::from_utf16_lossy(&units)))
 }
 
@@ -166,13 +199,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let p = |i: usize| arg(i) as u32;
     let done = |status: u32| Some(ApiOutcome::wide(u64::from(status), count));
     let ptr = memory.ptr_size();
+    // The program's pointers whole (`arg`): a 64-bit program's structures
+    // and outs may be above 4 GiB (#1919). What KERNEL32 and ADVAPI32 give
+    // through an out pointer goes to a slot of OTW's first (`slot`).
     match name {
         // (&handle, access, attributes, &CLIENT_ID{process, thread}).
         "NtOpenProcess" | "NtOpenThread" => {
-            if p(3) == 0 {
+            if arg(3) == 0 {
                 return done(STATUS_INVALID_PARAMETER);
             }
-            let id = memory.read_ptr(p(3) + if name == "NtOpenThread" { ptr } else { 0 }).unwrap_or(0) as u32;
+            let id = memory.read_ptr_at(arg(3) + if name == "NtOpenThread" { u64::from(ptr) } else { 0 }).unwrap_or(0) as u32;
             let open = if name == "NtOpenThread" { "OpenThread" } else { "OpenProcess" };
             let handle = kernel(ctx, memory, open, &[p(1), 0, id]);
             if handle == 0 {
@@ -180,19 +216,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let denied = ctx.shared.borrow().last_error == 5;
                 return done(if denied { 0xC000_0022 } else { STATUS_INVALID_PARAMETER }); // STATUS_ACCESS_DENIED
             }
-            let _ = memory.write_ptr(p(0), u64::from(handle));
+            let _ = memory.write_ptr_at(arg(0), u64::from(handle));
             done(STATUS_SUCCESS)
         }
         // (process, access, [attributes,] &token).
         "NtOpenProcessToken" | "NtOpenProcessTokenEx" => {
-            let out = if name == "NtOpenProcessToken" { p(2) } else { p(3) };
-            let opened = win32(ctx, memory, "ADVAPI32.dll", "OpenProcessToken", &[p(0), p(1), out]) != 0;
+            let out = if name == "NtOpenProcessToken" { arg(2) } else { arg(3) };
+            let token = slot_for(ctx, out);
+            let opened = win32(ctx, memory, "ADVAPI32.dll", "OpenProcessToken", &[p(0), p(1), token]) != 0;
+            give_slot(ctx, memory, token, opened.then_some(out));
             done(if opened { STATUS_SUCCESS } else { STATUS_INVALID_HANDLE })
         }
         // (thread, access, as self, [attributes,] &token).
         "NtOpenThreadToken" | "NtOpenThreadTokenEx" => {
-            let out = if name == "NtOpenThreadToken" { p(3) } else { p(4) };
-            if win32(ctx, memory, "ADVAPI32.dll", "OpenThreadToken", &[p(0), p(1), p(2), out]) != 0 {
+            let out = if name == "NtOpenThreadToken" { arg(3) } else { arg(4) };
+            let token = slot_for(ctx, out);
+            let opened = win32(ctx, memory, "ADVAPI32.dll", "OpenThreadToken", &[p(0), p(1), p(2), token]) != 0;
+            give_slot(ctx, memory, token, opened.then_some(out));
+            if opened {
                 return done(STATUS_SUCCESS);
             }
             done(if last_error(ctx) == 1008 { STATUS_NO_TOKEN } else { STATUS_INVALID_HANDLE })
@@ -204,7 +245,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(1) != 5 {
                 return done(STATUS_SUCCESS);
             }
-            let token = memory.read_ptr(p(2)).unwrap_or(0) as u32;
+            let token = memory.read_ptr_at(arg(2)).unwrap_or(0) as u32;
             let thread = slot(ctx);
             let _ = memory.write_ptr(thread, u64::from(p(0)));
             let set = win32(ctx, memory, "ADVAPI32.dll", "SetThreadToken", &[thread, token]) != 0;
@@ -214,7 +255,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (token, class, buffer, length, &length needed): GetTokenInformation
         // (#1894: the MSYS2 runtime asks for its user and primary group).
         "NtQueryInformationToken" => {
-            if win32(ctx, memory, "ADVAPI32.dll", "GetTokenInformation", &[p(0), p(1), p(2), p(3), p(4)]) != 0 {
+            // (ADVAPI32 takes the buffer and the count whole, `with_whole`.)
+            let given = crate::win32::x64::with_whole(ctx, &[arg(0), arg(1), arg(2), arg(3), arg(4)], || {
+                win32(ctx, memory, "ADVAPI32.dll", "GetTokenInformation", &[p(0), p(1), p(2), p(3), p(4)])
+            });
+            if given != 0 {
                 return done(STATUS_SUCCESS);
             }
             done(match last_error(ctx) {
@@ -230,7 +275,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // lacks is STATUS_NOT_ALL_ASSIGNED, a success (ERROR_NOT_ALL_ASSIGNED).
         "NtAdjustPrivilegesToken" => {
             ctx.shared.borrow_mut().last_error = 0;
-            if win32(ctx, memory, "ADVAPI32.dll", "AdjustTokenPrivileges", &[p(0), p(1), p(2), p(3), p(4), p(5)]) == 0 {
+            let adjusted = crate::win32::x64::with_whole(ctx, &[arg(0), arg(1), arg(2), arg(3), arg(4), arg(5)], || {
+                win32(ctx, memory, "ADVAPI32.dll", "AdjustTokenPrivileges", &[p(0), p(1), p(2), p(3), p(4), p(5)])
+            });
+            if adjusted == 0 {
                 return done(match last_error(ctx) {
                     122 => 0xC000_0023,
                     5 => STATUS_ACCESS_DENIED,
@@ -244,7 +292,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (&section, access, attributes): only the sections other
         // processes made by name (`kobj`); not \KnownDlls.
         "NtOpenSection" => {
-            let (root, name) = object(memory, p(2));
+            let (root, name) = object(memory, arg(2));
             // A name in an object directory (Cygwin's, #1894): `ntobject`.
             if root != 0 {
                 return crate::win32::ntobject::call(ctx, memory, "NtOpenSection", a);
@@ -269,14 +317,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if let Some(granted) = access::on_open(access::Kind::Section, p(1)) {
                 access::set_of(ctx, access::Kind::Section, handle, granted);
             }
-            let _ = memory.write_ptr(p(0), u64::from(handle));
+            let _ = memory.write_ptr_at(arg(0), u64::from(handle));
             done(STATUS_SUCCESS)
         }
         // (&key, access, attributes[, options]) and NtCreateKey (&key,
         // access, attributes, title index, class, options, &disposition):
         // RegOpenKeyEx and RegCreateKeyEx.
         "NtOpenKey" | "NtOpenKeyEx" | "NtCreateKey" => {
-            let (root, key_name) = object(memory, p(2));
+            let (root, key_name) = object(memory, arg(2));
             let key_name = key_name.unwrap_or_default();
             let (hkey, subkey) = if root != 0 {
                 (root, key_name)
@@ -288,8 +336,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             let text = wide_text(ctx, memory, &subkey);
             let out = slot(ctx);
+            let disposition = if name == "NtCreateKey" { slot_for(ctx, arg(6)) } else { 0 };
             let error = if name == "NtCreateKey" {
-                let disposition = if p(6) != 0 { p(6) } else { 0 };
                 win32(ctx, memory, "ADVAPI32.dll", "RegCreateKeyExW", &[hkey, text, 0, 0, p(5), p(1), 0, out, disposition])
             } else {
                 win32(ctx, memory, "ADVAPI32.dll", "RegOpenKeyExW", &[hkey, text, 0, p(1), out])
@@ -297,8 +345,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let key = memory.read_ptr(out).unwrap_or(0);
             free(ctx, text);
             free(ctx, out);
+            if disposition != 0 {
+                // (A DWORD, in the slot's low half.)
+                let value = memory.read_u32(disposition).unwrap_or(0);
+                if error == 0 {
+                    let _ = memory.write_u32_at(arg(6), value);
+                }
+                free(ctx, disposition);
+            }
             if error == 0 {
-                let _ = memory.write_ptr(p(0), key);
+                let _ = memory.write_ptr_at(arg(0), key);
             }
             done(registry_status(error))
         }
@@ -312,14 +368,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) != u32::MAX {
                 return done(STATUS_INVALID_HANDLE);
             }
-            let base = memory.read_ptr(p(1)).unwrap_or(0) as u32;
-            let size = memory.read_ptr(p(3)).unwrap_or(0) as u32;
-            let at = win32(ctx, memory, "KERNEL32.dll", "VirtualAlloc", &[base, size, p(4), p(5)]);
+            // The base and size whole, as VirtualAlloc takes them (a
+            // reservation above 4 GiB, #1919).
+            let base = memory.read_ptr_at(arg(1)).unwrap_or(0);
+            let size = memory.read_ptr_at(arg(3)).unwrap_or(0);
+            let at = virtual_call(ctx, memory, "VirtualAlloc", &[base, size, arg(4), arg(5)]);
             if at == 0 {
                 return done(0xC000_0017); // STATUS_NO_MEMORY
             }
-            let _ = memory.write_ptr(p(1), u64::from(at));
-            let _ = memory.write_ptr(p(3), u64::from((size + 0xFFF) & !0xFFF));
+            let _ = memory.write_ptr_at(arg(1), at);
+            let _ = memory.write_ptr_at(arg(3), (size + 0xFFF) & !0xFFF);
             done(STATUS_SUCCESS)
         }
         // (process, &base, &size, type).
@@ -327,9 +385,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) != u32::MAX {
                 return done(STATUS_INVALID_HANDLE);
             }
-            let base = memory.read_ptr(p(1)).unwrap_or(0) as u32;
-            let size = memory.read_ptr(p(2)).unwrap_or(0) as u32;
-            let freed = win32(ctx, memory, "KERNEL32.dll", "VirtualFree", &[base, size, p(3)]) != 0;
+            let base = memory.read_ptr_at(arg(1)).unwrap_or(0);
+            let size = memory.read_ptr_at(arg(2)).unwrap_or(0);
+            let freed = virtual_call(ctx, memory, "VirtualFree", &[base, size, arg(3)]) != 0;
             done(if freed { STATUS_SUCCESS } else { STATUS_INVALID_PARAMETER })
         }
         // (process, &base, &size, protection, &old).
@@ -337,20 +395,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) != u32::MAX {
                 return done(STATUS_INVALID_HANDLE);
             }
-            let base = memory.read_ptr(p(1)).unwrap_or(0) as u32;
-            let size = memory.read_ptr(p(2)).unwrap_or(0) as u32;
+            let base = memory.read_ptr_at(arg(1)).unwrap_or(0);
+            let size = memory.read_ptr_at(arg(2)).unwrap_or(0);
             // A view's refusals have their own status (#1378).
-            if let Some(Err(refusal)) = crate::win32::vmem::views::check_protect(ctx, base, size, p(3)) {
-                return done(refusal.status.unwrap_or(STATUS_INVALID_PARAMETER));
+            if let (Ok(low), Ok(length)) = (u32::try_from(base), u32::try_from(size)) {
+                if let Some(Err(refusal)) = crate::win32::vmem::views::check_protect(ctx, low, length, p(3)) {
+                    return done(refusal.status.unwrap_or(STATUS_INVALID_PARAMETER));
+                }
             }
-            let changed = win32(ctx, memory, "KERNEL32.dll", "VirtualProtect", &[base, size, p(3), p(4)]) != 0;
+            let changed = virtual_call(ctx, memory, "VirtualProtect", &[base, size, arg(3), arg(4)]) != 0;
             done(if changed { STATUS_SUCCESS } else { STATUS_INVALID_PARAMETER })
         }
         // (handle, alertable, &timeout): the one wait, alertable (#1412:
         // the calls queued end it with STATUS_USER_APC, NtAlertThread with
         // STATUS_ALERTED).
         "NtWaitForSingleObject" => {
-            let milliseconds = timeout_milliseconds(memory, p(2));
+            let milliseconds = timeout_milliseconds(memory, arg(2));
             let alertable = p(1) & 0xFF != 0;
             let result = crate::win32::sync::native::wait_objects(ctx, memory, vec![p(0)], false, alertable, milliseconds);
             // (STATUS_INVALID_HANDLE, or STATUS_ACCESS_DENIED for a handle
@@ -366,10 +426,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !(1..=64).contains(&p(0)) {
                 return done(STATUS_INVALID_PARAMETER_1);
             }
-            let milliseconds = timeout_milliseconds(memory, p(4));
+            let milliseconds = timeout_milliseconds(memory, arg(4));
             let all = p(2) == 0;
             let alertable = p(3) & 0xFF != 0;
-            let handles: Vec<u32> = (0..p(0)).map(|i| memory.read_ptr(p(1) + i * ptr).unwrap_or(0) as u32).collect();
+            let handles: Vec<u32> = (0..p(0)).map(|i| memory.read_ptr_at(arg(1) + u64::from(i * ptr)).unwrap_or(0) as u32).collect();
             if all && crate::win32::sync::refuse::names_twice(ctx, &handles) {
                 return done(STATUS_INVALID_PARAMETER_MIX);
             }
@@ -378,8 +438,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (alertable, &interval): a positive interval is a system time.
         "NtDelayExecution" => {
-            let milliseconds = timeout_milliseconds(memory, p(1));
-            let yield_only = p(1) != 0 && memory.read_u64(p(1)) == Some(0);
+            let milliseconds = timeout_milliseconds(memory, arg(1));
+            let yield_only = arg(1) != 0 && memory.read_u64_at(arg(1)) == Some(0);
             done(crate::win32::sync::native::delay(ctx, memory, p(0) & 0xFF != 0, milliseconds, yield_only))
         }
         // (thread).
