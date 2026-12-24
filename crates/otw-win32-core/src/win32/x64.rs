@@ -439,6 +439,10 @@ pub fn code_args(name: &str, args: &[u64]) -> &'static [usize] {
         "EnumSystemLocalesA" | "EnumSystemLocalesW" | "EnumSystemCodePagesA" | "EnumSystemCodePagesW" | "EnumUILanguagesA"
         | "EnumUILanguagesW" | "EnumDateFormatsA" | "EnumDateFormatsW" | "EnumTimeFormatsA" | "EnumTimeFormatsW"
         | "EnumCalendarInfoA" | "EnumCalendarInfoW" => &[0],
+        // ── Cabinets: FDICreate's alloc, free, open, read, write, close and
+        // seek; FDICopy's notify and decrypt (#1903) ──
+        "FDICreate" => &[0, 1, 2, 3, 4, 5, 6],
+        "FDICopy" => &[4, 5],
         // ── Services ──
         "RegisterServiceCtrlHandlerA" | "RegisterServiceCtrlHandlerW" | "RegisterServiceCtrlHandlerExA"
         | "RegisterServiceCtrlHandlerExW" => &[1],

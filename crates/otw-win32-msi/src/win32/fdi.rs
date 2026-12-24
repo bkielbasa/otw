@@ -101,7 +101,10 @@ pub struct Job {
     /// The cabinet's folder (as given, ending in a separator or empty).
     path: Vec<u8>,
     callback: u32,
-    user: u32,
+    /// The program's own pointer, whole (a 64-bit one may lie above 4 GiB).
+    user: u64,
+    /// The process is 64-bit: its FDINOTIFICATION is laid out for that.
+    x64: bool,
     phase: Phase,
     /// The cabinet being read, and its handle.
     handle: u32,
@@ -131,15 +134,19 @@ fn free(ctx: &ApiContext, va: u32) {
     }
 }
 
-/// FDINOTIFICATION (40 bytes in a 32-bit process): cb, psz1, psz2, psz3,
-/// pv, hf, date, time, attribs, setID, iCabinet, iFolder, fdie.
+/// FDINOTIFICATION: `LONG cb`, the pointers `psz1`, `psz2`, `psz3` and
+/// `pv`, `INT_PTR hf`, the USHORTs date, time, attribs, setID, iCabinet
+/// and iFolder, and `FDIERROR fdie`. 40 bytes in a 32-bit process; 64 in
+/// a 64-bit one, where cb has 4 bytes of padding after it and the
+/// pointers and hf take 8 bytes each (psz1 at 8, hf at 40, date at 48):
+/// Total Commander's x64 installer read psz1 at 8 (#1903).
 #[derive(Default)]
 struct Notification {
     cb: u32,
     psz1: u32,
     psz2: u32,
     psz3: u32,
-    pv: u32,
+    pv: u64,
     hf: u32,
     date: u16,
     time: u16,
@@ -150,10 +157,20 @@ struct Notification {
 }
 
 impl Notification {
-    fn bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(40);
-        for value in [self.cb, self.psz1, self.psz2, self.psz3, self.pv, self.hf] {
-            bytes.extend_from_slice(&value.to_le_bytes());
+    fn bytes(&self, x64: bool) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(64);
+        bytes.extend_from_slice(&self.cb.to_le_bytes());
+        // A handle is sign-extended as INT_PTR (-1 stays -1).
+        let hf = i64::from(self.hf as i32) as u64;
+        if x64 {
+            bytes.extend_from_slice(&[0; 4]);
+            for value in [u64::from(self.psz1), u64::from(self.psz2), u64::from(self.psz3), self.pv, hf] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        } else {
+            for value in [self.psz1, self.psz2, self.psz3, self.pv as u32, self.hf] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
         }
         for value in [self.date, self.time, self.attribs, self.set_id, self.cabinet, self.folder] {
             bytes.extend_from_slice(&value.to_le_bytes());
@@ -174,7 +191,8 @@ impl Job {
             context,
             path,
             callback: args[4],
-            user: args[6],
+            user: crate::win32::x64::whole(ctx, args[6]),
+            x64: ctx.shared.borrow().x64,
             phase: Phase::Open,
             handle: 0,
             data: Vec::new(),
@@ -214,7 +232,7 @@ impl Job {
     }
 
     fn notify(&self, memory: &mut dyn GuestMemory, kind: u32, n: &Notification) -> Action {
-        let _ = memory.write_bytes(self.notification, &n.bytes());
+        let _ = memory.write_bytes(self.notification, &n.bytes(self.x64));
         Action::Call(self.callback, vec![kind, self.notification])
     }
 
@@ -534,16 +552,63 @@ mod tests {
     const SEEK: u32 = 0x104;
     const NOTIFY: u32 = 0x105;
 
-    /// Play the program's side: a cabinet behind handle 7, files written
-    /// to handles from 20 on, `skip` names left out.
     fn run(skip: &[&str]) -> (Action, Vec<(String, Vec<u8>)>, Vec<u32>) {
+        let (action, files, kinds, _) = run_in(false, b"", skip);
+        (action, files, kinds)
+    }
+
+    /// The user's pointer FDICopy is given (a 64-bit one above 4 GiB).
+    const USER32: u64 = 0x99;
+    const USER64: u64 = 0x1_2345_6780;
+
+    /// FDINOTIFICATION's fields as a 32- or a 64-bit program reads them.
+    struct Fields {
+        block: Vec<u8>,
+        x64: bool,
+    }
+
+    impl Fields {
+        fn at(&self, at: usize, size: usize) -> u64 {
+            self.block[at..at + size].iter().rev().fold(0, |value, &b| value << 8 | u64::from(b))
+        }
+        fn pointer(&self, index: usize) -> u64 {
+            if self.x64 { self.at(8 + 8 * index, 8) } else { self.at(4 + 4 * index, 4) }
+        }
+        fn cb(&self) -> u64 {
+            self.at(0, 4)
+        }
+        /// psz1, psz2, psz3, pv, hf.
+        fn psz(&self, n: usize) -> u64 {
+            self.pointer(n - 1)
+        }
+        fn pv(&self) -> u64 {
+            self.pointer(3)
+        }
+        fn hf(&self) -> u64 {
+            self.pointer(4)
+        }
+        /// date, time, attribs, setID, iCabinet, iFolder.
+        fn short(&self, index: usize) -> u64 {
+            self.at(if self.x64 { 48 } else { 24 } + 2 * index, 2)
+        }
+    }
+
+    /// Play the program's side: a cabinet behind handle 7 in folder
+    /// `path`, files written to handles from 20 on, `skip` names left out;
+    /// CABINET_INFO's psz1, psz2, psz3 as read.
+    fn run_in(x64: bool, path: &[u8], skip: &[&str]) -> (Action, Vec<(String, Vec<u8>)>, Vec<u32>, Vec<Vec<u8>>) {
         let ctx = ApiContext::default();
-        let mut memory = Sparse::new(4);
+        ctx.shared.borrow_mut().x64 = x64;
+        let mut memory = Sparse::new(if x64 { 8 } else { 4 });
         let cab = cabinet();
         let context = Context { open: OPEN, read: READ, write: WRITE, close: CLOSE, seek: SEEK, erf: 0x3000 };
         let _ = memory.write_bytes(0x2000, b"container\0");
-        let _ = memory.write_bytes(0x2100, b"\0");
-        let mut job = Job::new(&ctx, &mut memory, context, &[1, 0x2000, 0x2100, 0, NOTIFY, 0, 0x99]);
+        let _ = memory.write_bytes(0x2100, &[path, b"\0"].concat());
+        let user = if x64 { USER64 } else { USER32 };
+        let args = [1, 0x2000, 0x2100, 0, NOTIFY, 0, user as u32];
+        let wide = [1, 0x2000, 0x2100, 0, u64::from(NOTIFY), 0, user];
+        let mut job = crate::win32::x64::as_call(&ctx, &wide, || Job::new(&ctx, &mut memory, context, &args));
+        let mut info = Vec::new();
         let mut action = job.start(&ctx, &mut memory);
         let (mut position, mut files, mut kinds) = (0usize, Vec::<(String, Vec<u8>)>::new(), Vec::new());
         let mut next_handle = 20;
@@ -551,7 +616,7 @@ mod tests {
             let Action::Call(function, ref args) = action else { break };
             let result = match function {
                 OPEN => {
-                    assert_eq!(crate::win32::read_cstr(&mut memory, args[0]), b"container");
+                    assert_eq!(crate::win32::read_cstr(&mut memory, args[0]), [path, b"container"].concat());
                     7
                 }
                 SEEK => {
@@ -573,12 +638,21 @@ mod tests {
                 }
                 NOTIFY => {
                     kinds.push(args[0]);
-                    let block = memory.read_bytes(args[1], 40).unwrap();
-                    let field = |at: usize| u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]]);
-                    assert_eq!(field(16), 0x99, "the user's pointer comes back");
+                    let f = Fields { block: memory.read_bytes(args[1], if x64 { 64 } else { 40 }).unwrap(), x64 };
+                    assert_eq!(f.pv(), user, "the user's pointer comes back whole");
+                    assert_eq!(f.at(if x64 { 60 } else { 36 }, 4), 0, "fdie");
                     match args[0] {
+                        CABINET_INFO => {
+                            info = (1..=3).map(|n| crate::win32::read_cstr(&mut memory, f.psz(n) as u32)).collect();
+                            assert!((1..=3).all(|n| f.psz(n) != 0), "three strings");
+                            assert_eq!((f.short(3), f.short(4)), (0x1234, 0), "setID, iCabinet");
+                            0
+                        }
                         COPY_FILE => {
-                            let name = String::from_utf8(crate::win32::read_cstr(&mut memory, field(4))).unwrap();
+                            let name = String::from_utf8(crate::win32::read_cstr(&mut memory, f.psz(1) as u32)).unwrap();
+                            let size = if name == "a.txt" { 5 } else { 6 };
+                            assert_eq!(f.cb(), size, "{name}'s size");
+                            assert_eq!((f.short(0), f.short(1), f.short(2), f.short(5)), (0x5021, 0x6000, 0x20, 0), "date, time, attribs, folder");
                             if skip.contains(&name.as_str()) {
                                 0
                             } else {
@@ -588,7 +662,7 @@ mod tests {
                             }
                         }
                         CLOSE_FILE_INFO => {
-                            assert_eq!(field(20), next_handle, "the file's handle comes back");
+                            assert_eq!(f.hf(), u64::from(next_handle), "the file's handle comes back");
                             1
                         }
                         _ => 0,
@@ -599,7 +673,43 @@ mod tests {
             action = job.step(&ctx, &mut memory, result);
         }
         job.finish(&ctx);
-        (action, files, kinds)
+        (action, files, kinds, info)
+    }
+
+    #[test]
+    fn a_64_bit_program_gets_the_x64_notification() {
+        // Total Commander's x64 installer reads psz1 at offset 8 in its
+        // CABINET_INFO handler; the 32-bit layout had psz2's slot there,
+        // and it read a NULL (#1903).
+        for x64 in [false, true] {
+            let (action, files, kinds, info) = run_in(x64, b"C:\\setup\\", &[]);
+            assert_eq!(action, Action::Finish(1), "x64 {x64}");
+            assert_eq!(files.len(), 2, "x64 {x64}");
+            assert_eq!(kinds, [CABINET_INFO, COPY_FILE, CLOSE_FILE_INFO, COPY_FILE, CLOSE_FILE_INFO]);
+            // No next cabinet, no next disk: empty strings; then the path.
+            assert_eq!(info, [b"".to_vec(), b"".to_vec(), b"C:\\setup\\".to_vec()], "x64 {x64}");
+        }
+    }
+
+    #[test]
+    fn callbacks_above_4_gib_become_thunks() {
+        // FDICreate's alloc, free, open, read, write, close and seek;
+        // FDICopy's notify and decrypt.
+        assert_eq!(crate::win32::x64::code_args("FDICreate", &[]), [0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(crate::win32::x64::code_args("FDICopy", &[]), [4, 5]);
+    }
+
+    #[test]
+    fn notifications_have_their_windows_sizes_and_offsets() {
+        let n = Notification { cb: 1, psz1: 2, psz2: 3, psz3: 4, pv: 5, hf: u32::MAX, date: 6, folder: 7, ..Default::default() };
+        let (narrow, wide) = (n.bytes(false), n.bytes(true));
+        assert_eq!((narrow.len(), wide.len()), (40, 64));
+        let at = |bytes: &[u8], at: usize, size: usize| bytes[at..at + size].iter().rev().fold(0u64, |v, &b| v << 8 | u64::from(b));
+        assert_eq!([0, 4, 8, 12, 16, 20].map(|o| at(&narrow, o, 4)), [1, 2, 3, 4, 5, 0xFFFF_FFFF]);
+        assert_eq!([0, 8, 16, 24, 32].map(|o| at(&wide, o, 8)), [1, 2, 3, 4, 5]);
+        assert_eq!(at(&wide, 40, 8), u64::MAX, "INT_PTR -1");
+        assert_eq!((at(&narrow, 24, 2), at(&narrow, 34, 2)), (6, 7));
+        assert_eq!((at(&wide, 48, 2), at(&wide, 58, 2)), (6, 7));
     }
 
     #[test]
