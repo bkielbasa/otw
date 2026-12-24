@@ -54,7 +54,8 @@ pub struct Entry {
     /// It was put at the bottom (SetWindowPos(HWND_BOTTOM), [`lowered`]):
     /// under every program's other windows.
     pub lowered: bool,
-    /// Where it is on the screen: x, y, width, height.
+    /// Where it is on the screen: x, y, width, height (physical: a
+    /// DPI-stretched program's as the desktop draws it, #1860).
     pub rect: (i32, i32, i32, i32),
 }
 
@@ -81,6 +82,9 @@ pub struct Hit {
     /// Its visible child windows, each one after its parent, siblings
     /// bottom to top.
     pub children: Vec<Node>,
+    /// The scale its process is stretched by (#1771): a point of the
+    /// screen is mapped to its units.
+    pub stretch: Option<u32>,
 }
 
 /// A child window of a [`Hit`].
@@ -103,6 +107,10 @@ impl Hit {
     /// child there that is on show and enabled (a disabled one is passed
     /// over), else the window itself. `None`: it is not hit there.
     pub fn at(&self, x: i32, y: i32) -> Option<u32> {
+        let (x, y) = match self.stretch {
+            Some(dpi) => crate::win32::virtualized::point_to_logical((x, y), dpi),
+            None => (x, y),
+        };
         let r = self.rect;
         if !r.contains(x, y) || self.region.as_ref().is_some_and(|region| !region.contains(x - r.left, y - r.top)) || self.through.at(x - r.left, y - r.top) {
             return None;
@@ -347,8 +355,10 @@ pub fn set_lowered(w: &mut GuestWindow, lowered: bool) {
 }
 
 /// This process's top-level windows as the desktop's order has them,
-/// bottom to top.
+/// bottom to top; their rectangles as the desktop draws them (a
+/// DPI-stretched program's physical, #1860).
 pub fn entries(gui: &crate::win32::GuiState) -> Vec<Entry> {
+    let stretch = crate::win32::virtualized::stretch(gui);
     gui.windows
         .iter()
         .filter(|w| stacked(w))
@@ -361,7 +371,13 @@ pub fn entries(gui: &crate::win32::GuiState) -> Vec<Entry> {
             activatable: crate::win32::user::can_take_activation(w, 0),
             activated: crate::win32::user::was_activated(w),
             lowered: band(w) == BOTTOM,
-            rect: (w.x, w.y, w.width, w.height),
+            rect: match stretch {
+                Some(dpi) => {
+                    let r = crate::win32::virtualized::rect_to_physical(Rect::sized(w.x, w.y, w.width, w.height), dpi);
+                    (r.left, r.top, r.width(), r.height())
+                }
+                None => (w.x, w.y, w.width, w.height),
+            },
         })
         .collect()
 }
@@ -370,6 +386,7 @@ pub fn entries(gui: &crate::win32::GuiState) -> Vec<Entry> {
 /// them from another process (#1859), with their child windows.
 pub fn hits(gui: &crate::win32::GuiState) -> Vec<Hit> {
     use crate::win32::user::{client_size, nc_insets, rtl, WS_CHILD};
+    let stretch = crate::win32::virtualized::stretch(gui);
     let mut children: HashMap<u32, Vec<&GuestWindow>> = HashMap::new();
     for w in gui.windows.iter().filter(|w| w.parent != 0 && w.style & WS_CHILD != 0 && w.visible) {
         children.entry(w.parent).or_default().push(w);
@@ -405,6 +422,7 @@ pub fn hits(gui: &crate::win32::GuiState) -> Vec<Hit> {
                 region: top.region.clone(),
                 through: crate::win32::see_through::mouse_through(top),
                 children: nodes,
+                stretch,
             }
         })
         .collect()
@@ -550,11 +568,19 @@ pub fn draw_order<T>(windows: &mut [T], band: impl Fn(&T) -> u8) {
 }
 
 /// `WindowFromPoint`'s answer when another process's window is over this
-/// one's at (x, y): that window, as it is hit there ([`Hit::at`]: its
-/// window region, a layered window the mouse goes through, the child
-/// window there, #1859). 0: this process's, or none, is on top there.
+/// one's at (x, y) (this process's units): that window, as it is hit
+/// there ([`Hit::at`]: its window region, a layered window the mouse goes
+/// through, the child window there, #1859; a DPI-stretched program's
+/// where it is drawn, #1860). 0: this process's, or none, is on top there.
 pub fn other_at(ctx: &crate::win32::ApiContext, x: i32, y: i32) -> u32 {
-    let me = ctx.shared.borrow().pid;
+    let (me, stretch) = {
+        let shared = ctx.shared.borrow();
+        (shared.pid, crate::win32::virtualized::stretch(&shared.gui))
+    };
+    let (x, y) = match stretch {
+        Some(dpi) => crate::win32::virtualized::point_to_physical((x, y), dpi),
+        None => (x, y),
+    };
     let order = order(ctx);
     kobj::with(|k| {
         for (pid, e) in order.iter().filter(|(_, e)| e.visible && !e.minimized && e.contains(x, y)) {

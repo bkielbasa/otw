@@ -209,6 +209,38 @@ fn another_processs_window_is_hit_in_its_region_and_at_its_child_there() {
     assert_eq!(super::hits(&gui)[0].at(500, 370), Some(0xB1), "a disabled child is passed over");
 }
 
+/// #1860: a DPI-stretched program's windows are in the desktop's order
+/// where the desktop draws them (physical), and another program's
+/// WindowFromPoint finds them there; a stretched asker's point is mapped
+/// to the screen first.
+#[test]
+fn a_stretched_programs_windows_are_where_they_are_drawn() {
+    crate::win32::dpi::set_system_dpi(120);
+    let stretched = crate::win32::ApiContext::default();
+    let asker = crate::win32::ApiContext::default();
+    let (s, a) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+    stretched.shared.borrow_mut().pid = s;
+    asker.shared.borrow_mut().pid = a;
+    asker.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_aware();
+    stretched.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, visible: true, x: 100, y: 100, width: 200, height: 100, ..Default::default() });
+    publish(&stretched);
+    assert_eq!(kobj::with(|k| k.stack.find(0x10)).map(|(_, e)| e.rect), Some((125, 125, 250, 125)), "logical (100, 100) 200 x 100 at 125 %");
+    assert_eq!(other_at(&asker, 125, 125), 0x10);
+    assert_eq!(other_at(&asker, 374, 249), 0x10);
+    assert_eq!(other_at(&asker, 124, 125), 0);
+    assert_eq!(other_at(&asker, 375, 249), 0);
+    // Another stretched program asks in its logical units.
+    let other = crate::win32::ApiContext::default();
+    other.shared.borrow_mut().pid = kobj::with(|k| k.new_pid(1, false));
+    assert_eq!(other_at(&other, 299, 199), 0x10);
+    assert_eq!(other_at(&other, 301, 201), 0);
+    crate::win32::dpi::set_system_dpi(96);
+    for ctx in [&stretched, &asker, &other] {
+        let pid = ctx.shared.borrow().pid;
+        kobj::with(|k| k.end(pid, 0));
+    }
+}
+
 /// A process tells its windows (bottom to top, not children, not
 /// message-only) once they changed; one that never had a window takes no
 /// place among the programs.
