@@ -660,8 +660,9 @@ fn set_free(ctx: &ApiContext, thread: u32, free: bool) {
 /// single-threaded apartment whose objects other apartments call: the
 /// wait in short pieces, the calls made into the apartment carried out
 /// between them (COWAIT_WAITALL 1, COWAIT_ALERTABLE 2; RPC_S_CALLPENDING
-/// when the time is up).
-pub fn co_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, timeout: u32, count: u32, handles: u32, out: u32) -> u64 {
+/// when the time is up). The handles' array and the index's out are whole
+/// addresses: a 64-bit program's may be above 4 GiB (#2019).
+pub fn co_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, timeout: u32, count: u32, handles: u64, out: u64) -> u64 {
     const RPC_S_CALLPENDING: u64 = 0x8001_0115;
     let start = ctx.shared.borrow().ticks();
     loop {
@@ -676,18 +677,26 @@ pub fn co_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, timeo
                 other => other,
             }
         } else {
-            super::win32(ctx, memory, "KERNEL32.dll", "WaitForMultipleObjectsEx", &[count, handles, flags & 1, piece, alertable])
+            wait_for_multiple(ctx, memory, count, handles, flags & 1, piece, alertable)
         };
         match result {
             0x102 if left > piece => continue,
             0x102 => return RPC_S_CALLPENDING,
             u32::MAX => return 0x8007_0006,
             index => {
-                let _ = memory.write_u32(out, index);
+                let _ = crate::win32::GuestMemoryAt::write_u32_at(memory, out, index);
                 return 0;
             }
         }
     }
+}
+
+/// WaitForMultipleObjectsEx(count, handles, all, timeout, alertable) with
+/// the handles' array whole (#2019).
+pub fn wait_for_multiple(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u32, handles: u64, all: u32, timeout: u32, alertable: u32) -> u32 {
+    let narrow = [count, handles as u32, all, timeout, alertable];
+    let wide = [u64::from(count), handles, u64::from(all), u64::from(timeout), u64::from(alertable)];
+    crate::win32::x64::with_whole(ctx, &wide, || super::win32(ctx, memory, "KERNEL32.dll", "WaitForMultipleObjectsEx", &narrow))
 }
 
 /// Whether calls wait for the calling thread's apartment (a wait of its

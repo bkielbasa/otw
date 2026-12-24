@@ -191,6 +191,9 @@ GUARDED = {
     "ValidateRect", "RedrawWindow", "GetUpdateRect", "ScrollWindow", "ScrollWindowEx",
     "AdjustWindowRect", "AdjustWindowRectEx", "AdjustWindowRectExForDpi", "ClientToScreen",
     "ScreenToClient", "MapWindowPoints", "GetCursorPos", "GetCaretPos",
+    # KERNEL32 / OLE32: the waits' handles arrays (#2019).
+    "WaitForMultipleObjects", "WaitForMultipleObjectsEx", "MsgWaitForMultipleObjects",
+    "MsgWaitForMultipleObjectsEx", "CoWaitForMultipleHandles",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).

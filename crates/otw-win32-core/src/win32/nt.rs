@@ -2145,7 +2145,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (count, handles, timeout, wake mask, flags: 1 = wait for all)
         "MsgWaitForMultipleObjectsEx" => {
-            ok(win32(ctx, memory, "USER32.dll", "MsgWaitForMultipleObjectsEx", &[p(0), p(1), p(2), p(3), p(4)]) as u64)
+            // (The handles' array whole, #2019.)
+            ok(win32_whole(ctx, memory, "USER32.dll", "MsgWaitForMultipleObjectsEx", &[arg(0), arg(1), arg(2), arg(3), arg(4)]) as u64)
         }
         // LockFileEx(file, flags, reserved, length low, high, overlapped)
         // and UnlockFileEx(file, reserved, length low, high, overlapped):

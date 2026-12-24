@@ -198,7 +198,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // A single-threaded apartment's objects called from another
             // meanwhile run as it waits (#1622).
             if crate::win32::nt6::apartment::window_of(ctx, memory.current_thread()).is_some() {
-                return Some(crate::win32::nt6::apartment::co_wait(ctx, memory, flags, p(1), p(2), p(3), p(4)));
+                return Some(crate::win32::nt6::apartment::co_wait(ctx, memory, flags, p(1), p(2), a[3], a[4]));
             }
             // (No handles: a wait for the time alone, as before
             // WaitForMultipleObjects refused a count of 0, #1373.)
@@ -208,7 +208,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     other => other,
                 }
             } else {
-                win32(ctx, memory, "KERNEL32.dll", "WaitForMultipleObjectsEx", &[p(2), p(3), flags & 1, p(1), u32::from(flags & 2 != 0)])
+                // (The handles' array whole, #2019.)
+                crate::win32::nt6::apartment::wait_for_multiple(ctx, memory, p(2), a[3], flags & 1, p(1), u32::from(flags & 2 != 0))
             };
             match result {
                 0x102 => RPC_S_CALLPENDING,

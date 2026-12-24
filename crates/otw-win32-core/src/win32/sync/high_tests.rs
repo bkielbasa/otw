@@ -337,3 +337,32 @@ fn file_mappings_and_jobs_take_their_names_and_attributes_above_4_gib_whole() {
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }
+
+#[test]
+fn waits_read_their_handles_arrays_above_4_gib_whole() {
+    // WaitForMultipleObjects(Ex) and CoWaitForMultipleHandles read the
+    // handles' array at its low half (#2019): a 64-bit program's array on
+    // a stack above 4 GiB waited for other handles, or none.
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let first = call(&ctx, &mut m, "CreateEventW", &[0, 1, 0, 0]);
+    let second = call(&ctx, &mut m, "CreateEventW", &[0, 1, 1, 0]);
+    let array = HEAP + 0x100;
+    m.write_u64_at(array, first).unwrap();
+    m.write_u64_at(array + 8, second).unwrap();
+    // The second is set: WAIT_OBJECT_0 + 1, at once.
+    assert_eq!(call(&ctx, &mut m, "WaitForMultipleObjects", &[2, array, 0, 0]), 1);
+    assert_eq!(call(&ctx, &mut m, "WaitForMultipleObjectsEx", &[2, array, 0, 0, 0]), 1);
+    // Both, for all: WAIT_TIMEOUT.
+    assert_eq!(call(&ctx, &mut m, "WaitForMultipleObjects", &[2, array, 1, 0]), 0x102);
+    // CoWaitForMultipleHandles(flags, timeout, count, handles, &index).
+    let index = HEAP + 0x200;
+    m.write_u32_at(index, 0xAAAA_AAAA).unwrap();
+    let outcome = SystemCalls::call(&ctx, &mut m, "ole32.dll", &ImportName::ByName("CoWaitForMultipleHandles".into()), &Args::new(vec![0, 0, 2, array, index], true), 0);
+    let outcome = outcome.expect("CoWaitForMultipleHandles handled");
+    assert_eq!(outcome.wide.unwrap_or(u64::from(outcome.value)), 0, "S_OK");
+    assert_eq!(m.read_u32_at(index), Some(1), "the second, at the whole address");
+    let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}
