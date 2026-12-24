@@ -69,7 +69,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::kernel::pe::ImportName;
 use crate::win32::waits::{BLOCK_SIZE, CALLBACK, COMPLETION, CONTEXT, EXITED, FLAGS, STOP, THREAD, TIMEOUT};
-use crate::win32::{own_code, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{own_code, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// WT_EXECUTEONLYONCE.
 const EXECUTE_ONLY_ONCE: u64 = 8;
@@ -356,7 +356,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (&timer, queue, callback, parameter, due time, period, flags)
         "CreateTimerQueueTimer" => {
-            if p(0) == 0 || arg(2) == 0 {
+            if arg(0) == 0 || arg(2) == 0 {
                 return fail(ERROR_INVALID_PARAMETER);
             }
             if p(1) != 0 && !ctx.shared.borrow().timer_queues.queues.contains(&p(1)) {
@@ -368,7 +368,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(ERROR_NOT_ENOUGH_MEMORY);
             };
             ctx.shared.borrow_mut().timer_queues.timers.insert(timer, p(1));
-            let _ = memory.write_ptr(p(0), u64::from(timer));
+            let _ = memory.write_ptr_at(arg(0), u64::from(timer));
             ok(1)
         }
         // (queue, timer, due time, period)
@@ -492,7 +492,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "SetThreadpoolTimer" => {
             let timer = p(0);
             if is_pool(ctx, memory, timer, Kind::PoolTimer) {
-                let due_at = due_at(ctx, memory, p(1));
+                let due_at = due_at(ctx, memory, arg(1));
                 set_due(ctx, memory, timer, due_at, p(2));
             }
             ok(0)
@@ -515,7 +515,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(crate::win32::waits::raise_in_call(ctx, memory, raised, 0, count));
             }
             if is_pool(ctx, memory, wait, Kind::PoolWait) {
-                let due_at = if p(1) == 0 { IDLE } else { due_at(ctx, memory, p(2)) };
+                let due_at = if p(1) == 0 { IDLE } else { due_at(ctx, memory, arg(2)) };
                 set_handle(memory, wait, 2, p(1));
                 pin_wait(ctx, wait, p(1));
                 set_due(ctx, memory, wait, due_at, 0);
@@ -648,11 +648,12 @@ fn clear_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) {
 
 /// When a FILETIME at `at` comes (NULL: never): negative, in that many
 /// 100 ns from now; else at that time since 1601.
-fn due_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> u64 {
+/// `at` whole: a 64-bit program's FILETIME may be above 4 GiB (#1963).
+fn due_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64) -> u64 {
     if at == 0 {
         return IDLE;
     }
-    let time = memory.read_u64(at).unwrap_or(0) as i64;
+    let time = memory.read_u64_at(at).unwrap_or(0) as i64;
     let delay = if time < 0 { time.unsigned_abs() } else { (time as u64).saturating_sub(crate::win32::apc::file_time_now()) };
     ctx.shared.borrow().ticks() + delay.div_ceil(10_000)
 }
@@ -1205,3 +1206,5 @@ mod mmtimer;
 mod tests;
 #[cfg(test)]
 mod io_tests;
+#[cfg(test)]
+mod high_tests;

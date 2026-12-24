@@ -168,6 +168,10 @@ pub mod testing {
     //! A runner whose thread's registers, and where it is told to go on,
     //! are noted: what the tests of the built-in threads look at.
 
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
     use crate::kernel::memory::{FullRegisters, Registers};
     use crate::win32::{GuestMemory, Resume};
 
@@ -186,6 +190,8 @@ pub mod testing {
         pub thread: u32,
         pub suspends: bool,
         pub suspended: bool,
+        /// Memory above 4 GiB (a 64-bit program's heap, #1963).
+        pub high: std::collections::BTreeMap<u64, u8>,
     }
 
     impl Noting {
@@ -202,6 +208,7 @@ pub mod testing {
                 thread: 7,
                 suspends: false,
                 suspended: false,
+                high: Default::default(),
             }
         }
 
@@ -237,6 +244,23 @@ pub mod testing {
         }
         fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
             self.memory.write_u32(va, value)
+        }
+        fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+            match u32::try_from(va) {
+                Ok(low) => self.memory.read_bytes(low, len),
+                Err(_) => Some((0..len as u64).map(|i| self.high.get(&(va + i)).copied().unwrap_or(0)).collect()),
+            }
+        }
+        fn write_bytes_at(&mut self, va: u64, data: &[u8]) -> Option<()> {
+            match u32::try_from(va) {
+                Ok(low) => self.memory.write_bytes(low, data),
+                Err(_) => {
+                    for (i, &b) in data.iter().enumerate() {
+                        self.high.insert(va + i as u64, b);
+                    }
+                    Some(())
+                }
+            }
         }
         fn ptr_size(&self) -> u32 {
             if self.wide { 8 } else { 4 }

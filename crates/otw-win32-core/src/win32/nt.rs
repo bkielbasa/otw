@@ -1582,13 +1582,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RegisterWaitForSingleObject" if crate::win32::waits::refused(ctx, p(1)).is_some() => {
             let status = crate::win32::waits::refused(ctx, p(1)).unwrap_or(0);
             let wait = crate::win32::waits::register_dead(ctx, memory, arg(2), arg(3)).unwrap_or(0);
-            let _ = memory.write_ptr(p(0), u64::from(wait));
+            let _ = memory.write_ptr_at(arg(0), u64::from(wait));
             let raised = crate::win32::waits::HandleException { status, handle: p(1), wait, callback: arg(2) };
             Some(crate::win32::waits::raise_in_call(ctx, memory, raised, 1, count))
         }
         "RegisterWaitForSingleObject" => match crate::win32::waits::register(ctx, memory, p(1), arg(2), arg(3), p(4), p(5)) {
             Some(wait) => {
-                let _ = memory.write_ptr(p(0), u64::from(wait));
+                let _ = memory.write_ptr_at(arg(0), u64::from(wait));
                 ok(1)
             }
             None => {

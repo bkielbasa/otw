@@ -81,6 +81,11 @@ GUARDED = {
     "GetUserNameW", "GetUserNameA", "LookupAccountSidW", "LookupAccountSidA",
     "LookupAccountNameW", "LookupAccountNameA", "CopySid", "GetLengthSid",
     "SetSecurityDescriptorOwner", "SetSecurityDescriptorGroup",
+    # KERNEL32: the timer queues, registered waits and the thread pool (#1963).
+    "QueueUserAPC", "QueueUserWorkItem", "CreateTimerQueueTimer", "RegisterWaitForSingleObject",
+    "CreateThreadpoolWork", "SubmitThreadpoolWork", "TrySubmitThreadpoolCallback",
+    "CreateThreadpoolTimer", "SetThreadpoolTimer", "CreateThreadpoolWait", "SetThreadpoolWait",
+    "LeaveCriticalSectionWhenCallbackReturns",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
@@ -95,6 +100,8 @@ PATTERNS = [
     # The lock calls, which take a lock's address (#1982).
     re.compile(r"\b(?:srw_acquire|srw_release|srw_try|enter_section|leave_section|wake|wait_on_address)"
                r"\(\s*(?:ctx\s*,\s*)?(?:memory\s*,\s*)?" + CUT + r"\s*[,)+]"),
+    # A thread-pool due time, a one-time initialisation (#1963).
+    re.compile(r"\b(?:due_at|once::begin|once::complete)\(\s*ctx\s*,\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')
@@ -202,6 +209,15 @@ def self_test():
 '''
     found = check_text("x.rs", locks)
     assert len(found) == 2 and "x.rs:2" in found[0] and "x.rs:3" in found[1], found
+    # A thread-pool timer's due time cut, and taken whole.
+    pool = '''
+        "SetThreadpoolTimer" => {
+            let due_at = due_at(ctx, memory, p(1));
+            let again = due_at(ctx, memory, arg(1));
+        }
+'''
+    found = check_text("x.rs", pool)
+    assert len(found) == 1 and "x.rs:3" in found[0], found
     print("high-pointer-guard self-test: ok")
 
 
