@@ -36,6 +36,10 @@ pub(super) struct WriteState {
     /// Whether the FSInfo sector's free count was marked unknown (it is
     /// not kept up to date).
     fsinfo_cleared: bool,
+    /// Free clusters promised to files that grew in memory and are not
+    /// written back yet (`Fat32FileSystem::promise`, #1834): kept back
+    /// from every other promise.
+    promised: u64,
 }
 
 /// The writer's state while it writes: the directories it changes are
@@ -470,28 +474,108 @@ impl Fat32FileSystem {
     /// the clusters when the size is set, and refuses one it cannot hold
     /// then (STATUS_DISK_FULL: fastfat's FatSetEndOfFileInfo, in
     /// Microsoft's driver samples); here they are taken when the file is
-    /// written back, and asked about when it is set.
+    /// written back, and asked about when it is set. Clusters promised to
+    /// other files (`promise`) are not free for it.
     pub fn can_grow(&self, from: u64, to: u64) -> Result<bool, Fat32Error> {
         if to > u32::MAX as u64 {
             return Ok(false);
         }
-        let cluster = self.cluster_size() as u64;
-        let more = to.div_ceil(cluster).saturating_sub(from.div_ceil(cluster));
+        let more = self.clusters_between(from, to);
         if more == 0 {
             return Ok(true);
         }
-        if more > self.cluster_count as u64 {
-            return Ok(false);
+        let state = self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.has_free(&state, state.promised + more)
+    }
+
+    /// The clusters a file `to` bytes long takes beyond one `from` bytes
+    /// long (none if it is not longer). Added up over neighbouring spans
+    /// they are the clusters of the whole span: what `promise` keeps for
+    /// a file grown a span at a time `unpromise` gives back a span at a
+    /// time.
+    fn clusters_between(&self, from: u64, to: u64) -> u64 {
+        let cluster = self.cluster_size() as u64;
+        to.div_ceil(cluster).saturating_sub(from.div_ceil(cluster))
+    }
+
+    /// Room for a file `from` bytes long (on the volume, or as far as
+    /// promised already) to grow to `to` bytes, promised (#1834): the
+    /// clusters it needs more must be free beyond those promised to other
+    /// files already, and are then kept back from every later promise
+    /// until `unpromise` gives them back (the file written back, which
+    /// took them, or cut or deleted). Windows' FAT takes the clusters at
+    /// the write that needs them (fastfat's FatCommonWrite calls
+    /// FatAddFileAllocation before it writes, and the write fails with
+    /// STATUS_DISK_FULL, nothing written, when there are not enough);
+    /// here the file's changes are held in memory and its clusters taken
+    /// when it is written back, so they are promised at the write, and
+    /// two files cannot both be given the last free space. Where the
+    /// promise reaches (`to` rounded up to whole clusters: a file growing
+    /// a line at a time asks again only past it), or None (nothing
+    /// promised) when there is no room, or the file would be 4 GiB or
+    /// more.
+    pub fn promise(&self, from: u64, to: u64) -> Result<Option<u64>, Fat32Error> {
+        if to > u32::MAX as u64 {
+            return Ok(None);
+        }
+        let cluster = self.cluster_size() as u64;
+        let reach = to.div_ceil(cluster) * cluster;
+        let more = self.clusters_between(from, to);
+        if more == 0 {
+            return Ok(Some(reach));
         }
         let mut state = self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let hint = state.next_free;
-        let found = self.free_clusters(&mut *state, more as usize);
-        state.next_free = hint;
-        match found {
-            Ok(_) => Ok(true),
-            Err(Fat32Error::Full) => Ok(false),
-            Err(error) => Err(error),
+        if !self.has_free(&state, state.promised + more)? {
+            return Ok(None);
         }
+        state.promised += more;
+        Ok(Some(reach))
+    }
+
+    /// Give back what `promise` kept for a file between `from` and `to`
+    /// bytes long.
+    pub fn unpromise(&self, from: u64, to: u64) {
+        let less = self.clusters_between(from, to);
+        if less > 0 {
+            let mut state = self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.promised = state.promised.saturating_sub(less);
+        }
+    }
+
+    /// The clusters promised to files now (`promise`).
+    pub fn promised_clusters(&self) -> u64 {
+        self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).promised
+    }
+
+    /// Whether `count` clusters are free (not marked used), looked for as
+    /// `free_clusters` looks (from where the next is taken, then from the
+    /// start), no further than that many are found, none taken.
+    fn has_free(&self, state: &WriteState, count: u64) -> Result<bool, Fat32Error> {
+        if count == 0 {
+            return Ok(true);
+        }
+        if count > self.cluster_count as u64 {
+            return Ok(false);
+        }
+        let last = self.cluster_count + 2;
+        let start = state.next_free.clamp(2, last - 1);
+        let fat_start = self.reserved_sectors as u64 * self.bytes_per_sector as u64;
+        const CHUNK: u32 = 16 * 1024;
+        let mut found = 0u64;
+        for (from, to) in [(start, last), (2, start)] {
+            let mut cluster = from;
+            while cluster < to {
+                let n = CHUNK.min(to - cluster);
+                let mut data = vec![0u8; n as usize * 4];
+                self.volume.read_at(fat_start + cluster as u64 * 4, &mut data)?;
+                found += data.chunks_exact(4).filter(|entry| u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & 0x0FFF_FFFF == 0).count() as u64;
+                if found >= count {
+                    return Ok(true);
+                }
+                cluster += n;
+            }
+        }
+        Ok(false)
     }
 
     /// `count` free clusters (not yet marked used).
@@ -1259,6 +1343,9 @@ impl Fat32FileSystem {
         self.volume.flush()
     }
 }
+
+#[cfg(test)]
+mod room_tests;
 
 #[cfg(test)]
 mod tests {

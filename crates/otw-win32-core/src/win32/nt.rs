@@ -1966,6 +1966,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // A message pipe's message longer than the buffer: what
                 // fitted, counted (#1518).
                 (false, false) if ctx.shared.borrow().last_error == 234 => 0x8000_0005, // STATUS_BUFFER_OVERFLOW
+                // No room on the drive for what it adds (#1834).
+                (false, true) if ctx.shared.borrow().last_error == 112 => 0xC000_007F, // STATUS_DISK_FULL
                 (false, _) => 0xC000_0185, // STATUS_IO_DEVICE_ERROR
             };
             if let Some(before) = before.filter(|_| status == 0xC000_0011 && crate::win32::kernel32::moved_bytes(ctx, p(0))) {

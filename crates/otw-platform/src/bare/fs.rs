@@ -101,6 +101,12 @@ impl super::super::open_files::Store for Drives {
     fn sync(&self, path: &str) -> bool {
         system().sync_drive(path)
     }
+    fn promise(&self, path: &str, from: u64, to: u64) -> Option<u64> {
+        system().promise(path, from, to)
+    }
+    fn unpromise(&self, path: &str, from: u64, to: u64) {
+        system().unpromise(path, from, to)
+    }
 }
 
 /// The file at `path` is about to go from its drive (deleted, or
@@ -624,9 +630,14 @@ impl File {
 }
 
 /// A handle's write into the file's contents: where it ends. Its first
-/// change not written back starts the time it may be held (#1826).
+/// change not written back starts the time it may be held (#1826). One
+/// that makes the file longer than its drive has room for is refused,
+/// nothing written: `StorageFull` (WriteFile's ERROR_DISK_FULL, #1834).
 fn write_contents(contents: &mut super::super::open_files::Contents, position: u64, bytes: &[u8], append: bool) -> io::Result<u64> {
-    let end = contents.write_at(&Drives, position, bytes, append).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+    let end = contents.write(&Drives, position, bytes, append).map_err(|refused| match refused {
+        crate::file_pages::Refused::Full => Error::from(ErrorKind::StorageFull),
+        crate::file_pages::Refused::Unreadable => Error::from(ErrorKind::OutOfMemory),
+    })?;
     contents.changed(system().now_us());
     Ok(end)
 }

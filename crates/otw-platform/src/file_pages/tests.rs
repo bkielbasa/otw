@@ -294,12 +294,49 @@ fn a_held_change_is_due_a_while_after_the_first_and_not_before() {
     assert!(!contents.due(u64::MAX, None));
 }
 
-/// A drive with room for files of up to `most` bytes, saying what it was
-/// asked.
+/// The bytes of a cluster of [`Space`].
+const CLUSTER: u64 = 4096;
+
+fn clusters(from: u64, to: u64) -> u64 {
+    to.div_ceil(CLUSTER).saturating_sub(from.div_ceil(CLUSTER))
+}
+
+/// A drive's free clusters, promised as FAT32's are
+/// (`Fat32FileSystem::promise`), saying what it was asked.
+#[derive(Default)]
+struct Space {
+    free: Mutex<u64>,
+    promised: Mutex<u64>,
+    asked: Mutex<Vec<(u64, u64)>>,
+}
+
+impl Space {
+    fn with(free: u64) -> Self {
+        Self { free: Mutex::new(free), ..Self::default() }
+    }
+    fn now(&self) -> (u64, u64) {
+        (*self.free.lock().unwrap(), *self.promised.lock().unwrap())
+    }
+}
+
+/// A file on a drive of [`Space`]: written back, it takes the clusters
+/// it grows by and gives back those it is cut by.
 struct Room<'a> {
     drive: &'a Drive,
-    most: u64,
-    asked: Mutex<Vec<(u64, u64)>>,
+    space: &'a Space,
+}
+
+impl Room<'_> {
+    /// The file made `size` bytes long on the drive, if there is room.
+    fn resize(&self, size: u64) -> bool {
+        let old = self.drive.data().len() as u64;
+        let mut free = self.space.free.lock().unwrap();
+        if clusters(old, size) > *free {
+            return false;
+        }
+        *free = *free - clusters(old, size) + clusters(size, old);
+        true
+    }
 }
 
 impl Store for Room<'_> {
@@ -307,14 +344,26 @@ impl Store for Room<'_> {
         self.drive.read_at(path, offset, buffer)
     }
     fn write_whole(&self, path: &str, data: &[u8]) -> bool {
-        self.drive.write_whole(path, data)
+        self.resize(data.len() as u64) && self.drive.write_whole(path, data)
     }
     fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
-        self.drive.write_parts(path, size, parts)
+        self.resize(size) && self.drive.write_parts(path, size, parts)
     }
-    fn can_hold(&self, _: &str, on_drive: u64, size: u64) -> bool {
-        self.asked.lock().unwrap().push((on_drive, size));
-        size <= self.most
+    fn can_hold(&self, _: &str, from: u64, to: u64) -> bool {
+        *self.space.promised.lock().unwrap() + clusters(from, to) <= *self.space.free.lock().unwrap()
+    }
+    fn promise(&self, _: &str, from: u64, to: u64) -> Option<u64> {
+        self.space.asked.lock().unwrap().push((from, to));
+        let mut promised = self.space.promised.lock().unwrap();
+        if *promised + clusters(from, to) > *self.space.free.lock().unwrap() {
+            return None;
+        }
+        *promised += clusters(from, to);
+        Some(to.div_ceil(CLUSTER) * CLUSTER)
+    }
+    fn unpromise(&self, _: &str, from: u64, to: u64) {
+        let mut promised = self.space.promised.lock().unwrap();
+        *promised = promised.checked_sub(clusters(from, to)).expect("gave back what was not promised");
     }
 }
 
@@ -323,25 +372,103 @@ fn a_size_the_drive_cannot_hold_is_refused_at_once_and_changes_nothing() {
     // #1828: SetEndOfFile past the free space said yes, and the flush
     // (or the close) failed later; Windows refuses it at the call.
     let drive = Drive::with(pattern(1 << 20, 5));
-    let room = Room { drive: &drive, most: 2 << 20, asked: Mutex::new(Vec::new()) };
+    let space = Space::with((1 << 20) / CLUSTER);
+    let room = Room { drive: &drive, space: &space };
     let mut contents = Contents::on_drive("/places.sqlite", None, 1 << 20);
     contents.write_at(&room, 10, b"held", false).unwrap();
     assert!(!contents.resize(&room, 3 << 20));
-    assert_eq!(room.asked.lock().unwrap().as_slice(), [(1 << 20, 3 << 20)], "asked with what the drive holds now");
+    assert_eq!(space.asked.lock().unwrap().as_slice(), [(1 << 20, 3 << 20)], "asked with what the drive holds now");
     assert_eq!(contents.len(), 1 << 20, "unchanged");
     let mut model = pattern(1 << 20, 5);
     model[10..14].copy_from_slice(b"held");
     assert_eq!(contents.read_all(&room).unwrap(), model);
-    // What fits is set.
+    // What fits is set, and kept for it (#1834).
     assert!(contents.resize(&room, 2 << 20));
     assert_eq!(contents.len(), 2 << 20);
+    assert_eq!(space.now(), (256, 256));
+    assert!(contents.can_hold(&room, 2 << 20), "promised: no more to ask");
+    assert!(!contents.can_hold(&room, (2 << 20) + 1));
     // Cut shorter: nothing to ask.
-    room.asked.lock().unwrap().clear();
+    space.asked.lock().unwrap().clear();
     assert!(contents.resize(&room, 100));
     assert_eq!(contents.len(), 100);
-    assert!(room.asked.lock().unwrap().is_empty());
+    assert!(space.asked.lock().unwrap().is_empty());
     assert!(contents.flush(&room));
     assert_eq!(drive.data(), &model[..100]);
+    assert_eq!(space.now(), (511, 0), "what it gave back free, nothing promised");
+}
+
+#[test]
+fn a_write_past_the_free_space_is_refused_at_once_and_changes_nothing() {
+    // #1834: WriteFile making a file longer than the drive has room for
+    // said yes, and the write-back failed later (at a flush, the close or
+    // the lazy writer), where the program cannot see it. Windows' FAT
+    // takes the clusters before it writes, and the write fails with
+    // ERROR_DISK_FULL, nothing written.
+    let drive = Drive::with(pattern(1 << 20, 5));
+    let space = Space::with(16);
+    let room = Room { drive: &drive, space: &space };
+    let mut contents = Contents::on_drive("/download.part", None, 1 << 20);
+    assert_eq!(contents.write(&room, 1 << 20, &[1; 16 * 4096], false), Ok((1 << 20) + 16 * 4096));
+    assert_eq!(space.now(), (16, 16));
+    let before = contents.read_all(&room).unwrap();
+    assert_eq!(contents.write(&room, (1 << 20) + 16 * 4096, b"x", false), Err(Refused::Full));
+    assert_eq!(contents.write(&room, 0, b"x", true), Err(Refused::Full), "appending");
+    assert_eq!(contents.len(), (1 << 20) + 16 * 4096, "the file as it was");
+    assert_eq!(contents.read_all(&room).unwrap(), before);
+    assert_eq!(space.now(), (16, 16), "the free count as it was");
+    // Within the file: no room needed.
+    assert_eq!(contents.write(&room, 0, b"x", false), Ok(1));
+    // Written back: the clusters taken, nothing promised any more.
+    assert!(contents.flush(&room));
+    assert_eq!(space.now(), (0, 0));
+    assert_eq!(drive.data().len(), (1 << 20) + 16 * 4096);
+}
+
+#[test]
+fn a_file_written_a_line_at_a_time_asks_for_room_once_a_cluster() {
+    let drive = Drive::with(Vec::new());
+    let space = Space::with(4);
+    let room = Room { drive: &drive, space: &space };
+    let mut contents = Contents::on_drive("/log.txt", None, 0);
+    for _ in 0..50 {
+        contents.write(&room, 0, &[b'.'; 100], true).unwrap();
+    }
+    assert_eq!(space.asked.lock().unwrap().as_slice(), [(0, 100), (4096, 4100)], "5000 bytes: two clusters, two asks");
+    assert_eq!(space.now(), (4, 2));
+    assert!(contents.flush(&room));
+    assert_eq!(space.now(), (2, 0));
+}
+
+#[test]
+fn two_files_cannot_both_be_promised_the_last_free_clusters() {
+    // The room each write asks for is kept for it until it is written
+    // back: a second file asking meanwhile finds it taken.
+    let (first, second) = (Drive::with(Vec::new()), Drive::with(Vec::new()));
+    let space = Space::with(4);
+    let (a, b) = (Room { drive: &first, space: &space }, Room { drive: &second, space: &space });
+    let mut one = Contents::on_drive("/one.bin", None, 0);
+    let mut two = Contents::on_drive("/two.bin", None, 0);
+    assert!(one.write(&a, 0, &[1; 3 * 4096], false).is_ok());
+    assert_eq!(two.write(&b, 0, &[2; 2 * 4096], false), Err(Refused::Full), "one cluster left, not two");
+    assert!(!two.resize(&b, 2 * 4096), "nor by a size set");
+    assert!(two.write(&b, 0, &[2; 4096], false).is_ok(), "the last one");
+    assert_eq!(space.now(), (4, 4));
+    assert_eq!(one.write(&a, 3 * 4096, b"x", false), Err(Refused::Full));
+    // Each written back takes what it was promised: both fit.
+    assert!(two.flush(&b));
+    assert!(one.flush(&a));
+    assert_eq!(space.now(), (0, 0));
+    assert_eq!((first.data(), second.data()), (vec![1; 3 * 4096], vec![2; 4096]));
+    // A file deleted while open gives back what it was promised.
+    let space = Space::with(4);
+    let room = Room { drive: &first, space: &space };
+    let mut gone = Contents::on_drive("/gone.tmp", None, 3 * 4096);
+    gone.write(&room, 3 * 4096, &[3; 4096], false).unwrap();
+    assert_eq!(space.now(), (4, 1));
+    gone.deleted = true;
+    assert!(gone.flush(&room));
+    assert_eq!(space.now(), (4, 0));
 }
 
 #[test]

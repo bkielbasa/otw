@@ -463,6 +463,22 @@ impl System for Kernel {
         }
     }
 
+    /// Drive C:'s free clusters, promised (#1834); files in memory and
+    /// other drives keep no promise. (A FAT that cannot be read: said yes,
+    /// as the write-back would fail all the same.)
+    fn promise(&self, path: &str, from: u64, to: u64) -> Option<u64> {
+        match (self.writable_drive(), on_drive(path)) {
+            (Some(drive), Some(_)) => drive.promise(from, to).unwrap_or(Some(to)),
+            _ => Some(u64::MAX),
+        }
+    }
+
+    fn unpromise(&self, path: &str, from: u64, to: u64) {
+        if let (Some(drive), Some(_)) = (self.writable_drive(), on_drive(path)) {
+            drive.unpromise(from, to);
+        }
+    }
+
     /// Drive C:'s disk cache flushed (#1833); files in memory and the
     /// other drives (written to as they are changed) have nothing held.
     fn sync_drive(&self, path: &str) -> bool {

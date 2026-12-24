@@ -48,6 +48,26 @@ pub trait Store {
     fn sync(&self, _path: &str) -> bool {
         true
     }
+    /// Room for the file at `path` to grow from `from` bytes (on its
+    /// drive, or as far as promised already) to `to`, kept for it until
+    /// [`Store::unpromise`] (#1834): where the promise reaches (`to` or
+    /// further: whole clusters), or None when the drive has no room.
+    fn promise(&self, _path: &str, _from: u64, _to: u64) -> Option<u64> {
+        Some(u64::MAX)
+    }
+    /// Give back what [`Store::promise`] kept between `from` and `to`
+    /// bytes: the file written back (its clusters taken), cut or deleted.
+    fn unpromise(&self, _path: &str, _from: u64, _to: u64) {}
+}
+
+/// Why a write was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// The drive has no room for what it adds (ERROR_DISK_FULL, #1834).
+    Full,
+    /// What the file holds where it writes part of a page could not be
+    /// read.
+    Unreadable,
 }
 
 /// How long a change an open file holds may wait before it is written
@@ -107,6 +127,10 @@ pub struct Contents {
     size: u64,
     /// How long it is on its drive (as last looked up or written back).
     on_drive: u64,
+    /// How long its drive has promised it room to be (#1834,
+    /// [`Store::promise`]): what the clusters from `on_drive` to here are
+    /// kept for until it is written back. At or below `on_drive`: none.
+    promised: u64,
     /// How much of the file on its drive is still its: below, its bytes
     /// are the drive's where no page holds them; above, zeros (the file
     /// was cut shorter since, or is longer than on the drive).
@@ -118,7 +142,66 @@ pub struct Contents {
 impl Contents {
     /// The file at `path` on its drive, `size` bytes long there.
     pub fn on_drive(path: &str, file: Option<(u64, u64)>, size: u64) -> Self {
-        Self { path: path.into(), file, size, on_drive: size, valid: size, ..Self::default() }
+        Self { path: path.into(), file, size, on_drive: size, valid: size, promised: size, ..Self::default() }
+    }
+
+    /// How long the file may be with no more room asked of its drive.
+    fn room(&self) -> u64 {
+        self.promised.max(self.on_drive)
+    }
+
+    /// Room on its drive for the file to be `size` bytes long: what it was
+    /// promised, or promised now (#1834, [`Store::promise`]: asked only
+    /// past what was promised before, which is whole clusters, so a log
+    /// written a line at a time asks once a cluster). False, nothing
+    /// changed, if the drive has none.
+    fn make_room(&mut self, store: &dyn Store, size: u64) -> bool {
+        if size <= self.room() {
+            return true;
+        }
+        match store.promise(&self.path, self.room(), size) {
+            Some(reach) => {
+                self.promised = reach.max(size);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The file went from `old` bytes long on its drive to `on_drive`
+    /// (written back): what the drive kept for it settled (#1834). Grown,
+    /// the clusters it took are no longer promised; cut, it is promised
+    /// again what it is to grow to (the clusters it gave back may go to
+    /// another file meanwhile).
+    fn settle(&mut self, store: &dyn Store, old: u64) {
+        let new = self.on_drive;
+        if new >= old {
+            let taken = new.min(self.promised);
+            if taken > old {
+                store.unpromise(&self.path, old, taken);
+            }
+            self.promised = self.promised.max(new);
+        } else {
+            if self.promised > old {
+                store.unpromise(&self.path, old, self.promised);
+            }
+            self.promised = new;
+            if self.size > new {
+                if let Some(reach) = store.promise(&self.path, new, self.size) {
+                    self.promised = reach.max(self.size);
+                }
+            }
+        }
+    }
+
+    /// What the drive still keeps for the file past `keep` bytes, given
+    /// back: it will not need it (written back whole, or deleted).
+    fn give_back(&mut self, store: &dyn Store, keep: u64) {
+        let keep = keep.max(self.on_drive);
+        if self.promised > keep {
+            store.unpromise(&self.path, keep, self.promised);
+        }
+        self.promised = keep;
     }
 
     /// How long the file is.
@@ -193,10 +276,22 @@ impl Contents {
     /// the C library's `_O_APPEND`: every write goes to the end, wherever
     /// the handle's position is, #580); past the end, the gap is zeros.
     /// The position after the write, or `None` if the file cannot grow
-    /// that far or what it holds could not be read.
+    /// that far or what it holds could not be read ([`Contents::write`]).
     pub fn write_at(&mut self, store: &dyn Store, position: u64, bytes: &[u8], append: bool) -> Option<u64> {
+        self.write(store, position, bytes, append).ok()
+    }
+
+    /// [`Contents::write_at`], saying why not: a write that makes the
+    /// file longer than its drive has room for is refused before anything
+    /// is written (#1834, [`Refused::Full`]), as Windows' WriteFile fails
+    /// with ERROR_DISK_FULL then (FAT: the clusters are taken before the
+    /// data is written, fastfat's FatCommonWrite).
+    pub fn write(&mut self, store: &dyn Store, position: u64, bytes: &[u8], append: bool) -> Result<u64, Refused> {
         let start = if append { self.size } else { position };
-        let end = start.checked_add(bytes.len() as u64)?;
+        let end = start.checked_add(bytes.len() as u64).ok_or(Refused::Full)?;
+        if end > self.size && !self.make_room(store, end) {
+            return Err(Refused::Full);
+        }
         let page = PAGE as u64;
         let mut done = 0;
         while done < bytes.len() {
@@ -207,7 +302,7 @@ impl Contents {
             if within == 0 && take == PAGE {
                 self.pages.insert(index, bytes[done..done + PAGE].to_vec().into_boxed_slice());
             } else {
-                self.page(store, index)?[within..within + take].copy_from_slice(&bytes[done..done + take]);
+                self.page(store, index).ok_or(Refused::Unreadable)?[within..within + take].copy_from_slice(&bytes[done..done + take]);
             }
             done += take;
         }
@@ -217,27 +312,28 @@ impl Contents {
         if self.size > WHOLE && self.held() > HELD {
             self.flush(store);
         }
-        Some(end)
+        Ok(end)
     }
 
     /// [`Contents::set_len`], if the file's drive can hold it (#1828):
-    /// made longer, the store is asked first, and false (nothing changed)
-    /// if it cannot, as Windows refuses SetEndOfFile then (it takes the
-    /// clusters at once). Asked, not kept for it: another file may take
-    /// the room before this one is written back, which then fails as
-    /// before.
+    /// made longer, room for it is promised first (#1834,
+    /// [`Store::promise`]), and false (nothing changed) if there is none,
+    /// as Windows refuses SetEndOfFile then (it takes the clusters at
+    /// once). What is promised is kept for it until it is written back:
+    /// another file cannot take it meanwhile.
     pub fn resize(&mut self, store: &dyn Store, size: u64) -> bool {
-        if !self.can_hold(store, size) {
+        if size > self.size && !self.make_room(store, size) {
             return false;
         }
         self.set_len(size);
         true
     }
 
-    /// Whether the file could be `size` bytes long: no longer than now,
-    /// or its drive has room (an allocation asked for, #1828).
+    /// Whether the file could be `size` bytes long: no longer than now or
+    /// than promised, or its drive has room beyond that (an allocation
+    /// asked for, #1828; asked, not promised).
     pub fn can_hold(&self, store: &dyn Store, size: u64) -> bool {
-        size <= self.size || store.can_hold(&self.path, self.on_drive, size)
+        size <= self.size.max(self.room()) || store.can_hold(&self.path, self.room(), size)
     }
 
     /// Make the file `size` bytes long: cut, or grown by zeros.
@@ -273,6 +369,10 @@ impl Contents {
     /// new copy for the old); a bigger one, the pages that changed and
     /// its length.
     pub fn flush(&mut self, store: &dyn Store) -> bool {
+        if self.deleted {
+            // (Never written back: what was promised for it given back.)
+            self.give_back(store, 0);
+        }
         if self.dirty && !self.deleted {
             if self.size <= WHOLE {
                 let Some(data) = self.read_all(store) else { return false };
@@ -286,7 +386,9 @@ impl Contents {
                     if !store.write_parts(&self.path, self.valid, &[]) {
                         return false;
                     }
+                    let old = self.on_drive;
                     self.on_drive = self.valid;
+                    self.settle(store, old);
                 }
                 // The pages that changed, neighbours joined.
                 let page = PAGE as u64;
@@ -306,7 +408,11 @@ impl Contents {
             }
             self.pages.clear();
             self.valid = self.size;
+            let old = self.on_drive;
             self.on_drive = self.size;
+            self.settle(store, old);
+            // (All of it on the drive: nothing more to keep.)
+            self.give_back(store, self.size);
         }
         self.dirty = false;
         self.since = None;

@@ -263,18 +263,29 @@ fn read_from(file: &std::fs::File, at: Option<u64>, length: usize) -> Option<Vec
 /// `bytes` written to `file` at `at` (or its position, or its end for a
 /// handle that appends), the position moved past them: in one step under
 /// the open file's lock (`File::write_from`, bare metal).
+/// Err the Win32 error: ERROR_DISK_FULL when the drive has no room for
+/// what the write adds (nothing written, #1834), else 0.
 #[cfg(not(feature = "std"))]
-fn write_to(file: &std::fs::File, at: Option<u64>, bytes: &[u8]) -> Option<()> {
-    file.write_from(at, bytes).ok().map(|_| ())
+fn write_to(file: &std::fs::File, at: Option<u64>, bytes: &[u8]) -> Result<(), u32> {
+    file.write_from(at, bytes).map(|_| ()).map_err(|error| write_error(&error))
 }
 
 #[cfg(feature = "std")]
-fn write_to(file: &std::fs::File, at: Option<u64>, bytes: &[u8]) -> Option<()> {
+fn write_to(file: &std::fs::File, at: Option<u64>, bytes: &[u8]) -> Result<(), u32> {
     let mut file = file;
     if let Some(at) = at {
-        file.seek(SeekFrom::Start(at)).ok()?;
+        file.seek(SeekFrom::Start(at)).map_err(|_| 0u32)?;
     }
-    file.write_all(bytes).ok()
+    file.write_all(bytes).map_err(|error| write_error(&error))
+}
+
+/// The Win32 error a write's failure is (ERROR_DISK_FULL), or 0.
+fn write_error(error: &std::io::Error) -> u32 {
+    if error.kind() == std::io::ErrorKind::StorageFull {
+        112
+    } else {
+        0
+    }
 }
 
 pub fn write_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8]) -> Option<usize> {
@@ -285,9 +296,10 @@ pub fn write_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, b
 /// handle's position: its disk part (a page read to change part of it,
 /// changes held past `file_pages::HELD` written back) without the
 /// process's lock in WriteFile, in one step with the position, as
-/// [`read_file_at`] (#1825).
-pub fn write_file_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8], at: Option<u64>) -> Option<usize> {
-    write_any(ctx, memory, handle, bytes, at)?.ok()
+/// [`read_file_at`] (#1825). Err the Win32 error of a write that failed
+/// with one (ERROR_DISK_FULL, a pipe's), else 0.
+pub fn write_file_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8], at: Option<u64>) -> Result<usize, u32> {
+    write_any(ctx, memory, handle, bytes, at).unwrap_or(Err(0))
 }
 
 /// [`write_file`], with the Win32 error of a pipe's write that failed
@@ -325,10 +337,15 @@ fn write_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes:
         crate::win32::mapped_file::before_file_io(ctx, handle, at, bytes.len() as u64);
     }
     let file = ctx.shared.borrow().files.get(&handle)?.shared();
-    if views {
-        write_to(&file, at, bytes)?;
-    } else {
-        crate::win32::slow::io(ctx, move || write_to(&file, at, bytes))?;
+    let written = if views { write_to(&file, at, bytes) } else { crate::win32::slow::io(ctx, move || write_to(&file, at, bytes)) };
+    match written {
+        Ok(()) => {}
+        Err(0) => return None,
+        // No room on the drive (#1834): the thread's last error too.
+        Err(code) => {
+            ctx.shared.borrow_mut().last_error = code;
+            return Some(Err(code));
+        }
     }
     if let Some(at) = mapped {
         crate::win32::mapped_file::after_file_write(ctx, handle, at, bytes);

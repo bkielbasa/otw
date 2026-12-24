@@ -114,6 +114,16 @@ pub trait System: Send + Sync {
     fn can_hold(&self, _path: &str, _on_drive: u64, _size: u64) -> bool {
         true
     }
+    /// Room for the file at `path`, `from` bytes long on its drive (or as
+    /// far as promised already), to grow to `to` bytes there, kept for it
+    /// until `unpromise` (#1834): where the promise reaches (at least
+    /// `to`), or None if its drive has no room. `u64::MAX` where there is
+    /// no limit to keep.
+    fn promise(&self, _path: &str, _from: u64, _to: u64) -> Option<u64> {
+        Some(u64::MAX)
+    }
+    /// Give back what `promise` kept between `from` and `to` bytes.
+    fn unpromise(&self, _path: &str, _from: u64, _to: u64) {}
     /// What was written to the drive of `path` is on its medium when this
     /// returns (its disk's write cache flushed: FlushFileBuffers, #1833):
     /// whether it is.

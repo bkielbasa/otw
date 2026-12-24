@@ -1014,6 +1014,8 @@ fn dispatch_call(
                 set_error(ctx, crate::win32::locks::ERROR_LOCK_VIOLATION);
                 return ok(if name == "WriteFile" { 0 } else { INVALID });
             }
+            // (ERROR_DISK_FULL, when the drive had no room, #1834.)
+            let mut refused = 0;
             let written = if (args[0] as i32) <= -10 && (args[0] as i32) >= -12 {
                 use std::io::Write;
                 let mut stdout = std::io::stdout().lock();
@@ -1032,7 +1034,7 @@ fn dispatch_call(
                 }
                 // (At the OVERLAPPED's offset in the write's own step, #1825.)
                 let at = if overlapped != 0 && !bytes.is_empty() { crt::seek_file(ctx, args[0], 0, 1) } else { None };
-                let written = crt::write_file_at(ctx, memory, args[0], &bytes, at);
+                let written = crt::write_file_at(ctx, memory, args[0], &bytes, at).map_err(|code| refused = code).ok();
                 if let Some(count) = written.filter(|_| views) {
                     let end = crt::seek_file(ctx, args[0], 0, 1).unwrap_or(0);
                     crate::win32::mapped_file::after_write(ctx, memory, args[0], end.saturating_sub(count as u64), &bytes[..count]);
@@ -1060,7 +1062,7 @@ fn dispatch_call(
                     }
                 }
                 None => {
-                    set_error(ctx, 6);
+                    set_error(ctx, if refused == 112 { 112 } else { 6 });
                     ok(if name == "WriteFile" { 0 } else { INVALID })
                 }
             }
