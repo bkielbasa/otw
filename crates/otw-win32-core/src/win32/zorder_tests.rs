@@ -118,10 +118,63 @@ fn the_desktop_draws_and_hits_the_topmost_band_over_the_rest() {
     let mut windows = vec![(1, 0), (2, 1), (3, 0), (4, 0), (5, 1)];
     draw_order(&mut windows, |&(_, band)| band);
     assert_eq!(windows.iter().map(|w| w.0).collect::<Vec<_>>(), [1, 3, 4, 2, 5]);
-    assert_eq!(on_top(&[false, true, false]), Some(1), "a back program's topmost window");
-    assert_eq!(on_top(&[false, false]), Some(1), "the front program's");
-    assert_eq!(on_top(&[true, true]), Some(1));
+    assert_eq!(on_top(&[NORMAL, TOPMOST, NORMAL]), Some(1), "a back program's topmost window");
+    assert_eq!(on_top(&[NORMAL, NORMAL]), Some(1), "the front program's");
+    assert_eq!(on_top(&[TOPMOST, TOPMOST]), Some(1));
     assert_eq!(on_top(&[]), None);
+    // (#1858) A window put at the bottom is under a back program's other
+    // window, and drawn under it.
+    assert_eq!(on_top(&[NORMAL, BOTTOM]), Some(0));
+    let mut windows = vec![(1, NORMAL), (2, BOTTOM), (3, TOPMOST), (4, BOTTOM)];
+    draw_order(&mut windows, |&(_, band)| band);
+    assert_eq!(windows.iter().map(|w| w.0).collect::<Vec<_>>(), [2, 4, 1, 3]);
+}
+
+/// #1858: windows put at the bottom (SetWindowPos(HWND_BOTTOM)) are under
+/// every program's other windows, above the minimized ones, the last put
+/// there lowest; one put right under another there goes there; one
+/// brought up again leaves them.
+#[test]
+fn windows_put_at_the_bottom_are_under_every_programs_others() {
+    let (a, b) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+    let mut stack = Stack::default();
+    let lowered = |hwnd| Entry { lowered: true, ..shown(hwnd) };
+    stack.publish(a, vec![lowered(0xA1), shown(0xA2)]);
+    stack.publish(b, vec![Entry { minimized: true, ..shown(0xB3) }, lowered(0xB2), shown(0xB1)]);
+    assert_eq!(hwnds(&stack), [0xB1, 0xA2, 0xA1, 0xB2, 0xB3], "the front program's at the bottom under the back one's others");
+    stack.to_bottom(0xA1);
+    assert_eq!(hwnds(&stack), [0xB1, 0xA2, 0xB2, 0xA1, 0xB3], "put at the bottom again: the lowest");
+    stack.lower_under(0xA2, 0xB2);
+    stack.publish(a, vec![lowered(0xA2), lowered(0xA1)]);
+    assert_eq!(hwnds(&stack), [0xB1, 0xB2, 0xA2, 0xA1, 0xB3], "right under B2");
+    stack.publish(a, vec![lowered(0xA1), shown(0xA2)]);
+    assert_eq!(hwnds(&stack), [0xB1, 0xA2, 0xB2, 0xA1, 0xB3], "brought up");
+    stack.publish(a, vec![shown(0xA2)]);
+    stack.publish(a, vec![shown(0xA2), lowered(0xA1)]);
+    assert_eq!(hwnds(&stack), [0xB1, 0xA2, 0xB2, 0xA1, 0xB3], "destroyed and made again: put at the bottom anew");
+    assert_eq!(stack.find(0xB2), Some((b, lowered(0xB2))));
+    assert_eq!(stack.find(0xC1), None);
+}
+
+/// #1858: a program goes right under another (its window put under one
+/// of the other's), whether that raises it or lowers it.
+#[test]
+fn a_program_goes_right_under_another() {
+    let (a, b, c) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false), k.new_pid(1, false)));
+    let mut stack = Stack::default();
+    for pid in [a, b, c] {
+        stack.publish(pid, vec![shown(pid)]);
+    }
+    let changes = stack.changes;
+    stack.place_under(a, c);
+    assert_eq!(stack.programs(), [b, a, c]);
+    assert!(stack.changes > changes);
+    stack.place_under(c, b);
+    assert_eq!(stack.programs(), [c, b, a]);
+    let changes = stack.changes;
+    stack.place_under(c, b);
+    stack.place_under(a, 0x7777);
+    assert_eq!((stack.programs(), stack.changes), ([c, b, a].as_slice(), changes), "already there, or under no program: no change");
 }
 
 /// A process tells its windows (bottom to top, not children, not

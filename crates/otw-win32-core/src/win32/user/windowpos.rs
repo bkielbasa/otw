@@ -355,28 +355,68 @@ pub fn set_window_pos_framed(
         }
         if flags & SWP_NOZORDER == 0 {
             if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == hwnd) {
-                let window = shared.gui.windows.remove(index);
+                let mut window = shared.gui.windows.remove(index);
+                let bottom = |windows: &[GuestWindow]| {
+                    // Before the first sibling.
+                    windows
+                        .iter()
+                        .position(|w| {
+                            (w.parent == parent && child && w.style & WS_CHILD != 0)
+                                || (!child && w.style & WS_CHILD == 0)
+                        })
+                        .unwrap_or(0)
+                };
+                // Of a top-level window: whether it is at the bottom of the
+                // desktop's Z order after (#1858), under every program's
+                // other windows (measured, notes/zorder1858.md).
+                let mut lowered = None;
                 let position = match after {
                     1 => {
-                        // HWND_BOTTOM: before the first sibling.
-                        shared
-                            .gui
-                            .windows
-                            .iter()
-                            .position(|w| {
-                                (w.parent == parent && child && w.style & WS_CHILD != 0)
-                                    || (!child && w.style & WS_CHILD == 0)
-                            })
-                            .unwrap_or(0)
+                        // HWND_BOTTOM; a topmost window is topmost no more
+                        // (SetWindowPos' documentation).
+                        if !child {
+                            window.ex_style &= !WS_EX_TOPMOST;
+                            crate::win32::zorder::to_bottom(hwnd);
+                            lowered = Some(true);
+                        }
+                        bottom(&shared.gui.windows)
                     }
-                    0 | 0xFFFF_FFFF | 0xFFFF_FFFE => shared.gui.windows.len(),
-                    other => shared
-                        .gui
-                        .windows
-                        .iter()
-                        .position(|w| w.hwnd == other)
-                        .unwrap_or(shared.gui.windows.len()),
+                    0 | 0xFFFF_FFFF | 0xFFFF_FFFE => {
+                        lowered = Some(false);
+                        shared.gui.windows.len()
+                    }
+                    other => match shared.gui.windows.iter().position(|w| w.hwnd == other) {
+                        Some(at) => {
+                            // (Right under one of its own: at the bottom
+                            // when that one is.)
+                            let under_lowered = crate::win32::zorder::lowered(&shared.gui.windows[at]);
+                            if !child && under_lowered {
+                                crate::win32::zorder::lower_under(hwnd, other);
+                            }
+                            lowered = Some(under_lowered);
+                            at
+                        }
+                        // Another process's window (#1858).
+                        None if !child => match crate::win32::zorder::under_other(shared.pid, hwnd, other) {
+                            Some(crate::win32::zorder::Under::Top) | None => {
+                                lowered = Some(false);
+                                shared.gui.windows.len()
+                            }
+                            Some(crate::win32::zorder::Under::Bottom) => {
+                                lowered = Some(false);
+                                bottom(&shared.gui.windows)
+                            }
+                            Some(crate::win32::zorder::Under::Lowered) => {
+                                lowered = Some(true);
+                                bottom(&shared.gui.windows)
+                            }
+                        },
+                        None => shared.gui.windows.len(),
+                    },
                 };
+                if let (false, Some(lowered)) = (child, lowered) {
+                    crate::win32::zorder::set_lowered(&mut window, lowered);
+                }
                 let position = position.min(shared.gui.windows.len());
                 shared.gui.windows.insert(position, window);
                 if after == 0xFFFF_FFFF {

@@ -35,19 +35,21 @@ pub(super) fn follow_if_changed() -> bool {
 }
 
 /// Which program (of `list`, back to front) has the window on top at
-/// (x, y): a topmost window's over any other, else the front one's. A
+/// (x, y): one of a higher band (`zorder::band`: topmost over the rest,
+/// the rest over those put at the bottom) over any other, else the front
+/// one's. A
 /// program whose lock is busy is found by its windows as the last frame
 /// showed them (#563).
 pub(super) fn program_at(list: &[Running], kept: &alloc::collections::BTreeMap<u64, Kept>, x: i32, y: i32) -> Option<usize> {
-    let hits: Vec<(usize, bool)> = list
+    let hits: Vec<(usize, u8)> = list
         .iter()
         .enumerate()
         .filter(|(_, r)| on_screen(r))
         .filter_map(|(at, r)| match look_state(r, Look::Input) {
-            Some(shared) => otw_vm::win32::virtualized::top_level_at(&shared.gui, x, y).map(|hwnd| (at, shared.gui.window(hwnd).is_some_and(|w| otw_vm::win32::zorder::band(w) == 1))),
-            None => kept.get(&r.id).is_some_and(|k| k.view.contains(x, y)).then_some((at, false)),
+            Some(shared) => otw_vm::win32::virtualized::top_level_at(&shared.gui, x, y).map(|hwnd| (at, shared.gui.window(hwnd).map_or(otw_vm::win32::zorder::NORMAL, otw_vm::win32::zorder::band))),
+            None => kept.get(&r.id).is_some_and(|k| k.view.contains(x, y)).then_some((at, otw_vm::win32::zorder::NORMAL)),
         })
         .collect();
-    let bands: Vec<bool> = hits.iter().map(|&(_, topmost)| topmost).collect();
+    let bands: Vec<u8> = hits.iter().map(|&(_, band)| band).collect();
     otw_vm::win32::zorder::on_top(&bands).map(|at| hits[at].0)
 }

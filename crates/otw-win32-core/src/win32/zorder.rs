@@ -14,6 +14,8 @@
 //!   program's first,
 //! * then the other windows, the front program's first, each program's
 //!   in its own order,
+//! * then the windows put at the bottom (SetWindowPos(HWND_BOTTOM),
+//!   [`lowered`], #1858), the last put there at the bottom,
 //! * then the minimized ones, the last minimized at the bottom (Windows
 //!   puts a window it minimizes at the bottom of the Z order).
 //!
@@ -48,6 +50,9 @@ pub struct Entry {
     pub activatable: bool,
     /// It was active once (`user::was_activated`).
     pub activated: bool,
+    /// It was put at the bottom (SetWindowPos(HWND_BOTTOM), [`lowered`]):
+    /// under every program's other windows.
+    pub lowered: bool,
     /// Where it is on the screen: x, y, width, height.
     pub rect: (i32, i32, i32, i32),
 }
@@ -69,6 +74,8 @@ pub struct Stack {
     /// When each minimized window was minimized (a count).
     minimized: HashMap<u32, u64>,
     next_minimized: u64,
+    /// The windows put at the bottom ([`Entry::lowered`]), the top first.
+    lowered: Vec<u32>,
     /// Counts the changes of the programs' order (the desktop follows it).
     pub changes: u64,
 }
@@ -105,6 +112,15 @@ impl Stack {
         if let Some(gone) = before.map(|list| list.iter().filter(|e| !windows.iter().any(|w| w.hwnd == e.hwnd)).map(|e| e.hwnd).collect::<Vec<u32>>()) {
             for hwnd in gone {
                 self.minimized.remove(&hwnd);
+                self.lowered.retain(|&h| h != hwnd);
+            }
+        }
+        for entry in &windows {
+            let known = self.lowered.contains(&entry.hwnd);
+            if entry.lowered && !known {
+                self.lowered.push(entry.hwnd);
+            } else if !entry.lowered && known {
+                self.lowered.retain(|&h| h != entry.hwnd);
             }
         }
         self.windows.insert(pid, windows);
@@ -115,6 +131,7 @@ impl Stack {
         if let Some(list) = self.windows.remove(&pid) {
             for entry in list {
                 self.minimized.remove(&entry.hwnd);
+                self.lowered.retain(|&h| h != entry.hwnd);
             }
         }
         let before = self.programs.len();
@@ -122,6 +139,41 @@ impl Stack {
         if self.programs.len() != before {
             self.changes += 1;
         }
+    }
+
+    /// Process `pid` goes right under process `above` among the programs
+    /// (#1858).
+    pub fn place_under(&mut self, pid: u32, above: u32) {
+        if pid == 0 || pid == above || !self.programs.contains(&above) {
+            return;
+        }
+        let before = self.programs.clone();
+        self.programs.retain(|&p| p != pid);
+        let at = self.programs.iter().position(|&p| p == above).unwrap_or(0);
+        self.programs.insert(at, pid);
+        if self.programs != before {
+            self.changes += 1;
+        }
+    }
+
+    /// Window `hwnd` (put at the bottom) goes under every other window put
+    /// there: SetWindowPos(HWND_BOTTOM) (#1858).
+    pub fn to_bottom(&mut self, hwnd: u32) {
+        self.lowered.retain(|&h| h != hwnd);
+        self.lowered.push(hwnd);
+    }
+
+    /// Window `hwnd` (put at the bottom) goes right under `other`, put
+    /// there too (#1858).
+    pub fn lower_under(&mut self, hwnd: u32, other: u32) {
+        self.lowered.retain(|&h| h != hwnd);
+        let at = self.lowered.iter().position(|&h| h == other).map_or(self.lowered.len(), |at| at + 1);
+        self.lowered.insert(at, hwnd);
+    }
+
+    /// The process whose top-level window `hwnd` is, and its entry.
+    pub fn find(&self, hwnd: u32) -> Option<(u32, Entry)> {
+        self.windows.iter().find_map(|(&pid, list)| list.iter().find(|e| e.hwnd == hwnd).map(|&e| (pid, e)))
     }
 
     /// The processes, back to front.
@@ -143,20 +195,24 @@ impl Stack {
     /// Every top-level window there is with its process, the top first
     /// (see the module's order).
     pub fn order(&self) -> Vec<(u32, Entry)> {
-        let (mut topmost, mut normal, mut minimized) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut topmost, mut normal, mut lowered, mut minimized) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for &pid in self.programs.iter().rev() {
             for &entry in self.windows.get(&pid).into_iter().flatten().rev() {
                 if entry.minimized {
                     minimized.push((pid, entry));
                 } else if entry.topmost {
                     topmost.push((pid, entry));
+                } else if entry.lowered {
+                    lowered.push((pid, entry));
                 } else {
                     normal.push((pid, entry));
                 }
             }
         }
         minimized.sort_by_key(|(_, e)| self.minimized.get(&e.hwnd).copied().unwrap_or(0));
+        lowered.sort_by_key(|(_, e)| self.lowered.iter().position(|&h| h == e.hwnd).unwrap_or(usize::MAX));
         topmost.extend(normal);
+        topmost.extend(lowered);
         topmost.extend(minimized);
         topmost
     }
@@ -175,10 +231,43 @@ pub fn stacked(w: &GuestWindow) -> bool {
     (w.parent == 0 || w.style & crate::win32::user::WS_CHILD == 0) && w.owner != crate::win32::user::HWND_MESSAGE
 }
 
-/// The band a window is drawn in: 1 topmost (above every program's other
-/// windows), 0 the rest.
+/// The bands windows are drawn in, bottom to top: the windows put at the
+/// bottom ([`lowered`]), the rest, the topmost ones (above every
+/// program's other windows).
+pub const BOTTOM: u8 = 0;
+pub const NORMAL: u8 = 1;
+pub const TOPMOST: u8 = 2;
+
+/// The band a window is drawn in.
 pub fn band(w: &GuestWindow) -> u8 {
-    u8::from(w.ex_style & crate::win32::user::WS_EX_TOPMOST != 0)
+    if w.ex_style & crate::win32::user::WS_EX_TOPMOST != 0 {
+        TOPMOST
+    } else if lowered(w) {
+        BOTTOM
+    } else {
+        NORMAL
+    }
+}
+
+/// The property a top-level window has while it is at the bottom of the
+/// desktop's Z order (#1858).
+pub const LOWERED_PROP: &str = "otw_lowered";
+
+/// Whether top-level window `w` was put at the bottom of the desktop's Z
+/// order, under every program's other windows (SetWindowPos(HWND_BOTTOM),
+/// or under such a window), and not brought up since (measured,
+/// scripts/windows-oracle/notes/zorder1858.md: it stays there while
+/// another window of its program is activated).
+pub fn lowered(w: &GuestWindow) -> bool {
+    w.props.iter().any(|(name, _)| name == LOWERED_PROP)
+}
+
+/// Window `w` is put at the bottom, or (`false`) brought up again.
+pub fn set_lowered(w: &mut GuestWindow, lowered: bool) {
+    w.props.retain(|(name, _)| name != LOWERED_PROP);
+    if lowered {
+        w.props.push((LOWERED_PROP.into(), 1));
+    }
 }
 
 /// This process's top-level windows as the desktop's order has them,
@@ -192,9 +281,10 @@ pub fn entries(gui: &crate::win32::GuiState) -> Vec<Entry> {
             owner: w.owner,
             visible: w.visible,
             minimized: w.minimized,
-            topmost: band(w) == 1,
+            topmost: band(w) == TOPMOST,
             activatable: crate::win32::user::can_take_activation(w, 0),
             activated: crate::win32::user::was_activated(w),
+            lowered: band(w) == BOTTOM,
             rect: (w.x, w.y, w.width, w.height),
         })
         .collect()
@@ -202,18 +292,80 @@ pub fn entries(gui: &crate::win32::GuiState) -> Vec<Entry> {
 
 /// Tell the kernel this process's windows' order when it changed.
 pub fn publish(ctx: &crate::win32::ApiContext) {
-    let (pid, list) = {
-        let shared = ctx.shared.borrow();
-        let list = entries(&shared.gui);
-        // (A process that never had a window takes no place among the
-        // programs.)
-        if list == shared.gui.stacked {
-            return;
-        }
-        (shared.pid, list)
-    };
+    publish_state(&mut ctx.shared.borrow_mut());
+}
+
+/// [`publish`], of the process's state at hand.
+pub fn publish_state(shared: &mut crate::win32::SharedState) {
+    let list = entries(&shared.gui);
+    // (A process that never had a window takes no place among the
+    // programs.)
+    if list == shared.gui.stacked {
+        return;
+    }
+    let pid = shared.pid;
     kobj::with(|k| k.stack.publish(pid, list.clone()));
-    ctx.shared.borrow_mut().gui.stacked = list;
+    shared.gui.stacked = list;
+}
+
+/// Where SetWindowPos puts top-level window `hwnd` of process `me` when
+/// its hWndInsertAfter is `other`, another process's top-level window
+/// (#1858). Windows puts it right under `other`, with the foreground or
+/// without (measured, scripts/windows-oracle/notes/zorder1858.md). The
+/// desktop draws a program's windows together, so its program goes right
+/// under `other`'s; it is on top of its program's windows when `other`'s
+/// program was in front, at the bottom of them when behind. Under a
+/// window put at the bottom it is put at the bottom too, right under it.
+/// `None`: `other` is not another process's window the order has.
+pub fn under_other(me: u32, hwnd: u32, other: u32) -> Option<Under> {
+    kobj::with(|k| {
+        let (pid, entry) = k.stack.find(other).filter(|&(pid, _)| pid != me && k.running(pid))?;
+        if entry.lowered {
+            k.stack.lower_under(hwnd, other);
+            return Some(Under::Lowered);
+        }
+        if entry.topmost {
+            return Some(Under::Top);
+        }
+        let in_front = k.stack.program_rank(pid) > k.stack.program_rank(me);
+        k.stack.place_under(me, pid);
+        Some(if in_front { Under::Top } else { Under::Bottom })
+    })
+}
+
+/// [`under_other`]'s answer: where the window goes among its program's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Under {
+    Top,
+    Bottom,
+    /// At the bottom of them, put at the bottom of the desktop's order.
+    Lowered,
+}
+
+/// SetWindowPos(HWND_BOTTOM) of top-level window `hwnd`: under every
+/// window put at the bottom before.
+pub fn to_bottom(hwnd: u32) {
+    kobj::with(|k| k.stack.to_bottom(hwnd));
+}
+
+/// SetWindowPos(hwnd, `other`) of top-level window `hwnd` when `other`,
+/// of its own process, is put at the bottom: right under it there.
+pub fn lower_under(hwnd: u32, other: u32) {
+    kobj::with(|k| k.stack.lower_under(hwnd, other));
+}
+
+/// SetWindowPos(HWND_TOP) or BringWindowToTop of process `pid`'s window
+/// on show when `pid` may not take the foreground: Windows puts it right
+/// under the foreground window (measured, notes/zorder1858.md:
+/// bg-a2-top), so its program goes right under the foreground program,
+/// if that raises it.
+pub fn raise_under_foreground(pid: u32) {
+    kobj::with(|k| {
+        let fg = k.foreground.pid;
+        if fg != 0 && fg != pid && k.running(fg) && k.stack.program_rank(fg) > k.stack.program_rank(pid) + 1 {
+            k.stack.place_under(pid, fg);
+        }
+    });
 }
 
 /// The desktop's Z order now, the top first, this process's windows as
@@ -258,11 +410,11 @@ pub fn next_below(me: u32, hwnd: u32) -> Option<(u32, u32)> {
 }
 
 /// Of the windows the desktop has at a point (`hits`: each program's,
-/// back to front, with whether it is topmost), the one on top: a topmost
-/// window over any other, else the front program's (`None`: no hits).
-pub fn on_top(hits: &[bool]) -> Option<usize> {
+/// back to front, with its [`band`]), the one on top: one of a higher
+/// band over any other, else the front program's (`None`: no hits).
+pub fn on_top(hits: &[u8]) -> Option<usize> {
     let best = hits.iter().copied().max()?;
-    hits.iter().rposition(|&topmost| topmost == best)
+    hits.iter().rposition(|&band| band == best)
 }
 
 /// The windows the desktop draws (each one's band, back to front by

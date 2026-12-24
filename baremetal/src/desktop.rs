@@ -207,7 +207,7 @@ struct Shot {
     hung: bool,
     /// Stretched by this DPI (a DPI-unaware program's, #1771).
     stretch: Option<u32>,
-    /// Its band of the desktop's Z order (`zorder::band`: 1 topmost).
+    /// Its band of the desktop's Z order (`zorder::band`, bottom first).
     band: u8,
 }
 

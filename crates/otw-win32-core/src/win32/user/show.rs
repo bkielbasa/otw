@@ -539,7 +539,9 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     {
         let mut shared = ctx.shared.borrow_mut();
         if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == top) {
-            let window = shared.gui.windows.remove(index);
+            let mut window = shared.gui.windows.remove(index);
+            // (At the top: no longer at the bottom, #1858.)
+            crate::win32::zorder::set_lowered(&mut window, false);
             shared.gui.windows.push(window);
         }
         let owned: Vec<u32> = shared
@@ -551,7 +553,8 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             .collect();
         for popup in owned {
             if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == popup) {
-                let window = shared.gui.windows.remove(index);
+                let mut window = shared.gui.windows.remove(index);
+                crate::win32::zorder::set_lowered(&mut window, false);
                 shared.gui.windows.push(window);
             }
         }

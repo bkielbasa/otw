@@ -123,3 +123,71 @@ fn a_window_brought_to_the_top_brings_its_program_to_the_front_if_it_may() {
     end_process(&a);
     end_process(&b);
 }
+
+const KEEP: u32 = 0x0001 | 0x0002 | 0x0010;
+const HWND_BOTTOM: u32 = 1;
+
+/// #1858 (measured, scripts/windows-oracle/notes/zorder1858.md):
+/// SetWindowPos(HWND_BOTTOM) puts a window under every other program's
+/// windows, with the foreground or without, and the foreground stays; it
+/// stays there while its program comes to the front, until it is brought
+/// up; a topmost window put there is topmost no more.
+#[test]
+fn a_window_put_at_the_bottom_goes_under_every_other_programs_windows() {
+    let (a, ours) = program("OTW_Bottom_A", &[(0, 0), (20, 20)]);
+    let (b, theirs) = program("OTW_Bottom_B", &[(50, 50), (70, 70)]);
+    let ([a1, a2], [b1, b2]) = ([ours[0], ours[1]], [theirs[0], theirs[1]]);
+    let asker = another_process();
+    let order = || crate::win32::zorder::enum_windows(&asker);
+    crate::win32::kobj::with(|k| k.set_foreground(pid(&b), b2));
+    assert_eq!(order(), [b2, b1, a2, a1]);
+    call(&a, "SetWindowPos", &[a2, HWND_BOTTOM, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [b2, b1, a1, a2], "without the foreground (bg-a2-bottom)");
+    crate::win32::kobj::with(|k| k.set_foreground(pid(&a), a1));
+    assert_eq!(order(), [a1, b2, b1, a2], "its program in front: still at the bottom (fg-a1-activated)");
+    call(&a, "SetWindowPos", &[a1, HWND_BOTTOM, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [b2, b1, a2, a1], "the foreground window too, the last put there lowest");
+    assert_eq!(crate::win32::kobj::with(|k| k.foreground_window()), a1, "and it keeps the foreground");
+    call(&a, "SetWindowPos", &[a2, 0, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [a2, b2, b1, a1], "brought up");
+    call(&b, "SetWindowPos", &[b1, u32::MAX, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [b1, a2, b2, a1]);
+    call(&b, "SetWindowPos", &[b1, HWND_BOTTOM, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [a2, b2, a1, b1], "a topmost one too");
+    assert_eq!(b.shared.borrow().gui.window(b1).unwrap().ex_style & WS_EX_TOPMOST, 0, "topmost no more");
+    for ctx in [&a, &b, &asker] {
+        end_process(ctx);
+    }
+}
+
+/// #1858 (measured, notes/zorder1858.md): SetWindowPos(hwnd, another
+/// process's window) puts it right under that window, without the
+/// foreground too: its program goes right under that program (the
+/// desktop draws a program's windows together), past one between; under
+/// a window put at the bottom it is put at the bottom, right under it.
+/// HWND_TOP without the foreground puts it right under the foreground
+/// program (bg-a2-top).
+#[test]
+fn a_window_put_under_another_programs_window_goes_right_under_it() {
+    let (a, ours) = program("OTW_Under_A", &[(0, 0), (20, 20)]);
+    let (c, cs) = program("OTW_Under_C", &[(40, 40)]);
+    let (b, theirs) = program("OTW_Under_B", &[(50, 50), (70, 70)]);
+    let ([a1, a2], c1, [b1, b2]) = ([ours[0], ours[1]], cs[0], [theirs[0], theirs[1]]);
+    let asker = another_process();
+    let order = || crate::win32::zorder::enum_windows(&asker);
+    crate::win32::kobj::with(|k| k.set_foreground(pid(&b), b2));
+    assert_eq!(order(), [b2, b1, c1, a2, a1]);
+    call(&a, "SetWindowPos", &[a1, b2, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [b2, b1, a1, a2, c1], "raised past C, on top of its own");
+    call(&a, "SetWindowPos", &[a2, c1, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [b2, b1, c1, a1, a2], "lowered under C, under its own");
+    call(&b, "SetWindowPos", &[b1, HWND_BOTTOM, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [b2, c1, a1, a2, b1]);
+    call(&a, "SetWindowPos", &[a1, b1, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [b2, c1, a2, b1, a1], "right under B1, at the bottom");
+    call(&a, "SetWindowPos", &[a2, 0, 0, 0, 0, 0, KEEP]);
+    assert_eq!(order(), [b2, a2, c1, b1, a1], "HWND_TOP without the foreground: right under B");
+    for ctx in [&a, &b, &c, &asker] {
+        end_process(ctx);
+    }
+}

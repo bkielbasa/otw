@@ -1236,6 +1236,8 @@ impl GuiState {
             if !crate::win32::user::was_activated(&window) {
                 window.props.push((crate::win32::user::ACTIVATED_PROP.into(), 1));
             }
+            // (At the top: no longer at the bottom, #1858.)
+            crate::win32::zorder::set_lowered(&mut window, false);
             self.windows.push(window);
         }
         self.enqueue(GuestMessage {

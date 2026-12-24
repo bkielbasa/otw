@@ -281,7 +281,8 @@ fn changes_stacking(name: &str) -> bool {
 /// to HWND_TOP or HWND_TOPMOST and BringWindowToTop of a top-level window
 /// on show bring its program to the front, as far as the program may take
 /// the foreground (SetWindowPos' documentation: "the process that owns
-/// the window must have SetForegroundWindow permission").
+/// the window must have SetForegroundWindow permission"); else right
+/// under the foreground program (#1858).
 fn stacking_changed(ctx: &ApiContext, name: &str, args: &[u32]) {
     const SWP_NOZORDER: u32 = 0x0004;
     const HWND_TOPMOST: u32 = u32::MAX;
@@ -299,12 +300,10 @@ fn stacking_changed(ctx: &ApiContext, name: &str, args: &[u32]) {
         let shown = shared.gui.window(args[0]).is_some_and(|w| crate::win32::zorder::stacked(w) && w.visible && !w.minimized);
         (shared.pid, shown)
     };
-    if shown {
-        crate::win32::kobj::with(|k| {
-            if k.may_take_foreground(pid) {
-                k.stack.raise(pid);
-            }
-        });
+    // (One that may not: right under the foreground program, as Windows
+    // puts it right under the foreground window, notes/zorder1858.md.)
+    if shown && !crate::win32::kobj::with(|k| k.may_take_foreground(pid).then(|| k.stack.raise(pid)).is_some()) {
+        crate::win32::zorder::raise_under_foreground(pid);
     }
 }
 
