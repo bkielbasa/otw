@@ -1084,7 +1084,7 @@ impl Desktop {
         }
         let interactive = self.input.buttons != 0 || now.saturating_sub(self.pointer_moved_at) < frames::INTERACTIVE_AFTER_US;
         let caret_due = self.caret_due.is_some_and(|due| otw_vm::win32::caret::now_us() >= due);
-        if running && frames::program_frame_due(now, self.last_frame, interactive, || programs_changed() || caret_due) {
+        if running && frames::program_frame_due(now, self.last_frame, interactive, self.shell.secure_shown(), || programs_changed() || caret_due) {
             self.dirty = true;
         }
         let programs_drawn = self.dirty && running;

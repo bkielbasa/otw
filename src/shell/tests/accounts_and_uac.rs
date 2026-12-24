@@ -385,6 +385,48 @@ fn a_windows_installer_package_opens_with_msiexec() {
     assert!(launch.arguments.starts_with("/i \"") && launch.arguments.to_ascii_lowercase().contains("downloads\\app.msi\""), "{}", launch.arguments);
 }
 
+/// While the consent screen shows and nothing changes, none of what the
+/// desktop asks each step wants a frame (#1801: it drew the same frame about
+/// 215 times a second).
+#[test]
+fn a_still_consent_screen_asks_for_no_frames() {
+    use crate::win32::clock;
+    let mut f = fixture("uac-still");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    admin_program(&f, "SETUP/INSTALL.EXE");
+    f.shell.open_path(parse_path("C:\\SETUP\\INSTALL.EXE"), 0);
+    assert!(f.shell.elevation_shown().is_some());
+    let mut surface = Surface::new(1024, 700, 24);
+    // The steps the screen came up in may ask; it is painted.
+    for _ in 0..3 {
+        f.shell.poll_prompts();
+        f.shell.tick();
+        f.shell.paint(&mut surface, Layer::Background, &[]);
+        f.shell.paint(&mut surface, Layer::Top, &[]);
+    }
+    let start = clock::now_us();
+    let mut asked = Vec::new();
+    for step in 0..200i64 {
+        // A millisecond a step, past a minute (the clock's).
+        clock::set_now_us(start + step * 1_000 + if step >= 100 { 61_000_000 } else { 0 });
+        crate::shell::test_time::pass(core::time::Duration::from_millis(if step == 100 { 61_000 } else { 1 }));
+        if f.shell.clock_changed() {
+            asked.push((step, "clock"));
+        }
+        if f.shell.poll_prompts() {
+            asked.push((step, "prompts"));
+        }
+        if f.shell.tick() {
+            asked.push((step, "tick"));
+        }
+    }
+    clock::set_now_us(start);
+    assert!(asked.is_empty(), "frames asked for: {asked:?}");
+    assert!(f.shell.elevation_shown().is_some(), "still asked");
+    end_accounts();
+}
+
 #[test]
 fn an_administrator_consents_before_a_program_gets_full_rights() {
     let mut f = fixture("uac-consent");

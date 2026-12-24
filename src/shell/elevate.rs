@@ -143,8 +143,13 @@ impl Screen {
     }
 
     pub fn layout(&self, screen: (i32, i32)) -> Layout {
+        self.layout_of(screen, self.lines().len())
+    }
+
+    /// The layout for `lines` lines of text (painting wraps them once).
+    fn layout_of(&self, screen: (i32, i32), lines: usize) -> Layout {
         let s = self.scale();
-        let lines = self.lines().len() as i32;
+        let lines = lines as i32;
         let credentials = self.mode == Mode::Credentials;
         let tiles = if credentials { self.admins.len() as i32 } else { 0 };
         let text_top = s.px(HEADER + 16) + lines * s.px(15) + s.px(12);
@@ -244,7 +249,8 @@ impl Screen {
             let dim = ((shade >> 16 & 0xFF) / 3) << 16 | ((shade >> 8 & 0xFF) / 3) << 8 | (shade & 0xFF) / 3;
             p.hline(0, screen.0, y, dim);
         }
-        let layout = self.layout(screen);
+        let lines = self.lines();
+        let layout = self.layout_of(screen, lines.len());
         let s = self.scale();
         let size = s.text(13);
         let card = layout.card;
@@ -255,7 +261,7 @@ impl Screen {
         p.utext_sized(card.left + s.px(24), card.top + s.px(10), "User Account Control", 0xFFFFFF, true, size);
         let inner = card.left + s.px(24);
         let width = card.width() - s.px(48);
-        for (index, (line, color, bold)) in self.lines().iter().enumerate() {
+        for (index, (line, color, bold)) in lines.iter().enumerate() {
             p.utext_sized(inner, card.top + s.px(HEADER + 16) + index as i32 * s.px(15), line, *color, *bold, size);
         }
         for (index, (name, rect)) in self.admins.iter().zip(&layout.tiles).enumerate() {
@@ -266,8 +272,8 @@ impl Screen {
             }
             let text_y = rect.top + (rect.height() - size) / 2;
             p.utext_sized(rect.left + s.px(10), text_y, name, theme::text(), false, size);
-            let note = String::from("Administrator");
-            p.utext_sized(rect.right - s.px(8) - glyphs::width_sized(&note, false, size), text_y, &note, theme::text_dim(), false, size);
+            let note = "Administrator";
+            p.utext_sized(rect.right - s.px(8) - glyphs::width_sized(note, false, size), text_y, note, theme::text_dim(), false, size);
         }
         if let Some(field) = layout.field {
             p.utext_sized(field.left, field.top - s.px(16), "Password", theme::text_dim(), false, size);
@@ -288,8 +294,8 @@ impl Screen {
             } else {
                 theme::rounded_box(p, rect, s.px(4), theme::raised(), theme::border());
             }
-            let text = String::from(label);
-            p.utext_sized(rect.left + (rect.width() - glyphs::width_sized(&text, false, size)) / 2, rect.top + (rect.height() - size) / 2, &text, if default { 0xFFFFFF } else { theme::text() }, false, size);
+            let text = label;
+            p.utext_sized(rect.left + (rect.width() - glyphs::width_sized(text, false, size)) / 2, rect.top + (rect.height() - size) / 2, text, if default { 0xFFFFFF } else { theme::text() }, false, size);
         }
     }
 }

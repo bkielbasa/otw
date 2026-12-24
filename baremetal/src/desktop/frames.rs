@@ -37,8 +37,13 @@ pub const HEARTBEAT_US: u64 = 1_000_000;
 /// `last_frame`: `interactive` when the user moved the pointer or holds a
 /// button since then (a window dragged follows at the display's rate),
 /// `changed` when a program changed what it shows (asked only when the
-/// period has passed: asking clears it).
-pub fn program_frame_due(now: u64, last_frame: u64, interactive: bool, changed: impl FnOnce() -> bool) -> bool {
+/// period has passed: asking clears it). None while `hidden`: a secure
+/// screen (log-on, locked, User Account Control) covers every program, so
+/// their changes show nothing new; the step that closes it draws (#1801).
+pub fn program_frame_due(now: u64, last_frame: u64, interactive: bool, hidden: bool, changed: impl FnOnce() -> bool) -> bool {
+    if hidden {
+        return false;
+    }
     let since = now.saturating_sub(last_frame);
     let period = if interactive { INTERACTIVE_PERIOD_US } else { IDLE_PERIOD_US };
     since >= period && (since >= HEARTBEAT_US || changed())
@@ -281,22 +286,37 @@ mod tests {
     #[test]
     fn a_dragged_window_gets_a_frame_each_refresh_and_an_animation_thirty_a_second() {
         let yes = || true;
-        assert!(!program_frame_due(100_000, 90_000, true, yes), "10 ms after a frame: not yet");
-        assert!(program_frame_due(117_000, 100_000, true, yes), "17 ms: the next refresh");
-        assert!(!program_frame_due(117_000, 100_000, false, yes), "by itself: 30 a second");
-        assert!(program_frame_due(134_000, 100_000, false, yes));
-        assert!(!program_frame_due(134_000, 100_000, true, || false), "nothing changed");
-        assert!(program_frame_due(1_200_000, 100_000, false, || false), "once a second in any case");
+        assert!(!program_frame_due(100_000, 90_000, true, false, yes), "10 ms after a frame: not yet");
+        assert!(program_frame_due(117_000, 100_000, true, false, yes), "17 ms: the next refresh");
+        assert!(!program_frame_due(117_000, 100_000, false, false, yes), "by itself: 30 a second");
+        assert!(program_frame_due(134_000, 100_000, false, false, yes));
+        assert!(!program_frame_due(134_000, 100_000, true, false, || false), "nothing changed");
+        assert!(program_frame_due(1_200_000, 100_000, false, false, || false), "once a second in any case");
     }
 
     #[test]
     fn the_programs_are_asked_only_when_the_period_has_passed() {
         let mut asked = false;
-        program_frame_due(105_000, 100_000, true, || {
+        program_frame_due(105_000, 100_000, true, false, || {
             asked = true;
             true
         });
         assert!(!asked, "asking clears their flag: not before a frame can follow");
+    }
+
+    #[test]
+    fn programs_under_a_secure_screen_get_no_frames() {
+        // #1801: under the UAC prompt the programs' drawing (and the
+        // heartbeat) recomposed a screen that showed none of it.
+        let asked = core::cell::Cell::new(false);
+        let changed = || {
+            asked.set(true);
+            true
+        };
+        assert!(!program_frame_due(5_000_000, 100_000, true, true, changed), "not even the heartbeat");
+        assert!(!program_frame_due(134_000, 100_000, false, true, changed));
+        assert!(!asked.get(), "their flag stays for the frame after the screen closes");
+        assert!(program_frame_due(134_000, 100_000, false, false, changed), "closed: they are shown again");
     }
 
     #[test]
