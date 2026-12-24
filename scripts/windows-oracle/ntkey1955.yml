@@ -1,0 +1,36 @@
+name: ntkey1955
+on:
+  push:
+    branches: [ci-1955]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: NTDLL key calls (#1955)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 ntkey1955.c advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "ntkey1955.exe > out\ntkey1955.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\ntkey1955.txt | Select-Object -Last 10
+          Write-Host "ntkey1955.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ntkey1955-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

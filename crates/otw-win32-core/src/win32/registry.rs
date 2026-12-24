@@ -45,6 +45,8 @@ mod regedit;
 mod api;
 mod broker;
 mod views;
+/// Open keys as NTDLL's key calls see them (#1955).
+pub mod native;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]

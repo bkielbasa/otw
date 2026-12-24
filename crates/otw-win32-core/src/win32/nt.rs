@@ -232,6 +232,7 @@ fn locked_file(ctx: &ApiContext, pid: u32, handle: u32, guest: &[u8]) -> String 
 pub fn arg_count(name: &str) -> Option<usize> {
     if let Some(count) = crate::win32::ntfile::arg_count(name)
         .or_else(|| crate::win32::ntnative::arg_count(name))
+        .or_else(|| crate::win32::ntkey::arg_count(name))
         .or_else(|| crate::win32::ntobject::arg_count(name))
         .or_else(|| rtl_native::arg_count(name))
         .or_else(|| crate::win32::keyed::arg_count(name))
@@ -486,6 +487,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     if crate::win32::ntnative::arg_count(name).is_some() {
         return crate::win32::ntnative::call(ctx, memory, name, a);
+    }
+    if crate::win32::ntkey::arg_count(name).is_some() {
+        return crate::win32::ntkey::call(ctx, memory, name, a);
     }
     if crate::win32::ntobject::arg_count(name).is_some() {
         return crate::win32::ntobject::call(ctx, memory, name, a);
