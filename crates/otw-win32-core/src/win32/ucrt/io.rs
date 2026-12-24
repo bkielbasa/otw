@@ -222,11 +222,20 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
         },
         "_commit" => match fd_of(ctx, p(0) as i32) {
+            // FlushFileBuffers of the descriptor's handle (#1833): failed
+            // (a descriptor not open to write), -1 with errno EBADF and
+            // _doserrno its error, as the C runtime's _commit leaves them.
             Some(Fd::File(handle)) => {
-                if let Some(file) = ctx.shared.borrow_mut().files.get_mut(&handle) {
-                    let _ = file.flush();
+                let refused = crate::win32::sync::access::file_denies(ctx, handle, crate::win32::sync::access::FILE_WRITE_DATA | crate::win32::sync::access::FILE_APPEND_DATA);
+                match if refused { Err(5) } else { crt::flush_file(ctx, handle) } {
+                    Ok(()) => ok(0),
+                    Err(code) => {
+                        set_errno(ctx, memory, EBADF);
+                        let block = super::errno_block(ctx, memory);
+                        let _ = memory.write_u32(block + 4, code);
+                        signed(-1)
+                    }
                 }
-                ok(0)
             }
             Some(Fd::Std(_)) => ok(0),
             None => {

@@ -463,6 +463,15 @@ impl System for Kernel {
         }
     }
 
+    /// Drive C:'s disk cache flushed (#1833); files in memory and the
+    /// other drives (written to as they are changed) have nothing held.
+    fn sync_drive(&self, path: &str) -> bool {
+        match (self.writable_drive(), on_drive(path)) {
+            (Some(drive), Some(rest)) => drive.sync().map_or_else(|e| note_failure("flushing", &rest, e), |()| true),
+            _ => true,
+        }
+    }
+
     fn info(&self, path: &str) -> Option<FileInfo> {
         if let Some((fs, rest)) = self.other(path) {
             return fs.info(&rest).ok().map(|e| file_info(e, self.boot_filetime(), letter(path)));

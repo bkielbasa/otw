@@ -439,4 +439,10 @@ impl<V: Volume> Volume for CachedVolume<V> {
     fn flush(&self) -> Result<(), Fat32Error> {
         self.inner.flush()
     }
+
+    /// (Writes go through to the volume at once: nothing of the cache's
+    /// to write first.)
+    fn sync(&self) -> Result<(), Fat32Error> {
+        self.inner.sync()
+    }
 }

@@ -348,6 +348,15 @@ impl fat32::Volume for PartitionDisk {
         flush_soon(&self.disk);
         Ok(())
     }
+
+    /// The disk's cache flushed now, not by the writer task a while
+    /// later (a program's FlushFileBuffers, #1833).
+    fn sync(&self) -> Result<(), fat32::Fat32Error> {
+        let started = crate::apic::now_us();
+        let flushed = self.disk.flush().map_err(fat32::Fat32Error::Io);
+        crate::disk_stats::FLUSHES.add(0, crate::apic::now_us() - started);
+        flushed
+    }
 }
 
 /// Memory for a device to read into or from: whole, aligned pages below

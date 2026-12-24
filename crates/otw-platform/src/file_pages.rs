@@ -43,6 +43,11 @@ pub trait Store {
     fn can_hold(&self, _path: &str, _on_drive: u64, _size: u64) -> bool {
         true
     }
+    /// What was written back to the drive of `path` is on its medium when
+    /// this returns (its disk's cache flushed, #1833): whether it is.
+    fn sync(&self, _path: &str) -> bool {
+        true
+    }
 }
 
 /// How long a change an open file holds may wait before it is written

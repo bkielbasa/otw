@@ -149,7 +149,7 @@ pub fn untagged(ctx: &ApiContext, name: &str, args: &crate::kernel::syscall::Arg
 
 /// Whether `handle` is an object that is no file: a pseudo handle, or an
 /// event, mutex, semaphore, timer, process or thread.
-fn is_no_file(ctx: &ApiContext, handle: u32) -> bool {
+pub(crate) fn is_no_file(ctx: &ApiContext, handle: u32) -> bool {
     if handle >= 0xFFFF_FFFE {
         return true;
     }

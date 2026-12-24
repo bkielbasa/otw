@@ -49,6 +49,13 @@ pub trait Volume: Send + Sync {
     fn flush(&self) -> Result<(), Fat32Error> {
         Ok(())
     }
+    /// `flush`, done before it returns: what was written is on the medium
+    /// then (a program's FlushFileBuffers, #1833). `flush` may only ask
+    /// for it to happen soon (the kernel's disks: a while later, from the
+    /// lazy writer).
+    fn sync(&self) -> Result<(), Fat32Error> {
+        self.flush()
+    }
     /// `length` bytes from `offset` will be read soon (a file read from
     /// start to end): a volume that keeps what it reads may read them now,
     /// in one command with their neighbours (#1827).

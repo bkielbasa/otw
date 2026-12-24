@@ -114,6 +114,12 @@ pub trait System: Send + Sync {
     fn can_hold(&self, _path: &str, _on_drive: u64, _size: u64) -> bool {
         true
     }
+    /// What was written to the drive of `path` is on its medium when this
+    /// returns (its disk's write cache flushed: FlushFileBuffers, #1833):
+    /// whether it is.
+    fn sync_drive(&self, _path: &str) -> bool {
+        true
+    }
     fn info(&self, path: &str) -> Option<FileInfo>;
     /// Whether the drive of `path` tells its files apart from their names
     /// (`FileInfo::file`: it has hard links); else a file is its path, and

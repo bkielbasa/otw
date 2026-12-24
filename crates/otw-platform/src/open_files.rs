@@ -245,6 +245,36 @@ impl OpenFiles {
         result
     }
 
+    /// Write back what `contents`' handles changed (`Contents::flush`), as
+    /// a write of the file on the disk (`writing`: of its name and of the
+    /// file itself, so that an open of another of its names reading it
+    /// meanwhile reads it again): whether it was.
+    pub fn flush(&self, contents: &mut Contents, store: &dyn Store) -> bool {
+        if !contents.dirty || contents.deleted {
+            return contents.flush(store);
+        }
+        let file = contents.file.map(file_key);
+        let path = contents.path.clone();
+        let keys: Vec<&str> = core::iter::once(path.as_str()).chain(file.as_deref()).collect();
+        self.writing(&keys, || contents.flush(store))
+    }
+
+    /// FlushFileBuffers of the open file `shared` (#1833): what its
+    /// handles changed written back ([`OpenFiles::flush`]), then its
+    /// drive's cache flushed (`Store::sync`) with the file's lock let go,
+    /// so that its other handles go on meanwhile. Whether both were: then
+    /// every change made before the call is on the medium.
+    pub fn sync(&self, shared: &Shared, store: &dyn Store) -> bool {
+        let path = {
+            let mut contents = lock(shared);
+            if !self.flush(&mut contents, store) {
+                return false;
+            }
+            contents.path.clone()
+        };
+        store.sync(&path)
+    }
+
     /// `from` was renamed `to`: its open handles now write to `to`, and an
     /// open file that was at `to` (replaced) is gone, unless it was the
     /// same file by another name. `replaced`: a name the file replaced

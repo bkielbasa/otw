@@ -401,6 +401,30 @@ pub fn set_size(ctx: &ApiContext, handle: u32, size: u64, allocation: bool) -> R
     }
 }
 
+/// FlushFileBuffers of `handle` (#1833): when the open file `handle` is,
+/// what its handles changed written back and its drive's cache flushed
+/// before this returns (`File::sync_all`), the disk part without the
+/// process's lock in FlushFileBuffers and the calls like it (`slow::io`),
+/// as ReadFile's and WriteFile's: Err(ERROR_IO_DEVICE) if that failed.
+/// No handle at all, or an event's, a process's: Err(ERROR_INVALID_HANDLE)
+/// (`no_handle`, #1223). Another that is no open file (a console, a pipe,
+/// NUL): nothing to do. The refusals are here, not only in
+/// `no_handle::refused`, as a 32-bit program's call does not go by it.
+pub fn flush_file(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
+    let Some(file) = ctx.shared.borrow().files.get(&handle).map(|file| file.shared()) else {
+        use crate::win32::no_handle;
+        return if no_handle::is_no_handle(ctx, handle) || no_handle::is_no_file(ctx, handle) { Err(6) } else { Ok(()) };
+    };
+    // Without the right to write: ERROR_ACCESS_DENIED, nothing done (its
+    // NtFlushBuffersFile's STATUS_ACCESS_DENIED, `ntfile1599.c`).
+    use crate::win32::sync::access;
+    if access::file_denies(ctx, handle, access::FILE_WRITE_DATA | access::FILE_APPEND_DATA) {
+        return Err(5);
+    }
+    // (Hosted: the host file's data on its disk, `fdatasync`.)
+    crate::win32::slow::io(ctx, move || file.sync_data()).map_err(|_| 1117)
+}
+
 /// Whether every write of `handle` goes to the end of the file, wherever
 /// its position is: a handle opened with FILE_APPEND_DATA alone, by
 /// `_O_APPEND` or by fopen's "a" (the host's own append mode, #580,

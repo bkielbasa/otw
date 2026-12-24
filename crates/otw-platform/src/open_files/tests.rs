@@ -385,3 +385,91 @@ fn the_files_due_to_be_written_back_are_found_once_each_and_busy_ones_left() {
     assert!(files.due(u64::MAX, None).is_empty());
     assert_eq!(disk.0.lock().unwrap()[&key("/a.log")], b"xaaa");
 }
+
+/// A drive of one file that says what it was asked to write and to flush,
+/// and whether the file's contents were free (not locked) each time.
+#[derive(Default)]
+struct Counted {
+    data: Mutex<Vec<u8>>,
+    /// Each write: the size it set and its parts' (offset, length).
+    writes: Mutex<Vec<(u64, Vec<(u64, usize)>)>>,
+    /// Each flush of the drive's cache: how many writes came before it,
+    /// and whether the contents were free meanwhile.
+    syncs: Mutex<Vec<(usize, bool)>>,
+    /// Writes fail.
+    broken: std::sync::atomic::AtomicBool,
+    watched: Mutex<Option<Shared>>,
+}
+
+impl Counted {
+    fn with(data: Vec<u8>) -> Self {
+        Self { data: Mutex::new(data), ..Self::default() }
+    }
+    fn free(&self) -> bool {
+        self.watched.lock().unwrap().as_ref().is_none_or(|shared| shared.try_lock().is_ok())
+    }
+}
+
+impl Store for Counted {
+    fn read_at(&self, _: &str, offset: u64, buffer: &mut [u8]) -> Option<usize> {
+        let data = self.data.lock().unwrap();
+        let start = (offset as usize).min(data.len());
+        let n = buffer.len().min(data.len() - start);
+        buffer[..n].copy_from_slice(&data[start..start + n]);
+        Some(n)
+    }
+    fn write_whole(&self, _: &str, data: &[u8]) -> bool {
+        self.write_parts("", data.len() as u64, &[(0, data)])
+    }
+    fn write_parts(&self, _: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
+        if self.broken.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
+        self.writes.lock().unwrap().push((size, parts.iter().map(|&(at, bytes)| (at, bytes.len())).collect()));
+        crate::file_pages::patch(&mut self.data.lock().unwrap(), size, parts)
+    }
+    fn sync(&self, _: &str) -> bool {
+        let free = self.free();
+        let writes = self.writes.lock().unwrap().len();
+        self.syncs.lock().unwrap().push((writes, free));
+        true
+    }
+}
+
+fn pattern(len: usize, seed: u8) -> Vec<u8> {
+    (0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed)).collect()
+}
+
+#[test]
+fn a_sync_writes_back_exactly_the_held_pages_then_flushes_the_drive() {
+    // #1833: FlushFileBuffers did nothing, and SQLite's commit (Firefox's
+    // places.sqlite) stayed in memory up to 4 s. The pages held are
+    // written back, then the drive's cache is flushed, the file's lock
+    // let go meanwhile (its other handles go on).
+    const SIZE: usize = 1 << 20;
+    let drive = Counted::with(pattern(SIZE, 1));
+    let files = OpenFiles::new();
+    let shared = files.open("/C/places.sqlite", None, || Some(SIZE as u64)).unwrap();
+    *drive.watched.lock().unwrap() = Some(shared.clone());
+    lock(&shared).write_at(&drive, 3 * 4096 + 10, b"commit", false).unwrap();
+    lock(&shared).write_at(&drive, 200 * 4096, &[7; 4096], false).unwrap();
+    assert!(files.sync(&shared, &drive));
+    assert_eq!(drive.writes.lock().unwrap().as_slice(), [(SIZE as u64, vec![(3 * 4096, 4096), (200 * 4096, 4096)])], "the two pages");
+    assert_eq!(drive.syncs.lock().unwrap().as_slice(), [(1, true)], "flushed after, the file free");
+    let mut model = pattern(SIZE, 1);
+    model[3 * 4096 + 10..3 * 4096 + 16].copy_from_slice(b"commit");
+    model[200 * 4096..201 * 4096].fill(7);
+    assert_eq!(*drive.data.lock().unwrap(), model);
+    assert!(!lock(&shared).dirty);
+    // Nothing held: nothing written, the drive flushed all the same.
+    assert!(files.sync(&shared, &drive));
+    assert_eq!(drive.writes.lock().unwrap().len(), 1);
+    assert_eq!(drive.syncs.lock().unwrap().len(), 2);
+    // A write-back that fails: the sync fails, the drive is not flushed,
+    // the change is kept.
+    lock(&shared).write_at(&drive, 0, b"x", false).unwrap();
+    drive.broken.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(!files.sync(&shared, &drive));
+    assert_eq!(drive.syncs.lock().unwrap().len(), 2);
+    assert!(lock(&shared).dirty);
+}

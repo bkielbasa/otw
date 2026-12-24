@@ -1222,6 +1222,14 @@ impl Fat32FileSystem {
 const CLEAN_SHUTDOWN: u32 = 0x0800_0000;
 
 impl Fat32FileSystem {
+    /// What was written to the volume is on its medium when this returns
+    /// (`Volume::sync`: a disk's write cache written out): a program's
+    /// FlushFileBuffers (#1833). The file system itself keeps nothing
+    /// back: its writes reach the volume as they are made.
+    pub fn sync(&self) -> Result<(), Fat32Error> {
+        self.volume.sync()
+    }
+
     /// Whether the volume was shut down cleanly (FAT[1]'s bit).
     pub fn cleanly_shut_down(&self) -> Result<bool, Fat32Error> {
         let mut entry = [0u8; 4];

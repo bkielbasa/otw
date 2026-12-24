@@ -98,6 +98,9 @@ impl super::super::open_files::Store for Drives {
     fn can_hold(&self, path: &str, on_drive: u64, size: u64) -> bool {
         system().can_hold(path, on_drive, size)
     }
+    fn sync(&self, path: &str) -> bool {
+        system().sync_drive(path)
+    }
 }
 
 /// The file at `path` is about to go from its drive (deleted, or
@@ -449,17 +452,9 @@ struct OpenFile {
 }
 
 fn flush_contents(contents: &mut super::super::open_files::Contents) -> io::Result<()> {
-    if contents.dirty && !contents.deleted {
-        // (Counted as a write of the file itself too: an open of another
-        // of its names reading it meanwhile reads it again.)
-        let file = contents.file.map(super::super::open_files::file_key);
-        let path = contents.path.clone();
-        let _told = super::fs_told::Told::write(&path);
-        let keys: Vec<&str> = core::iter::once(path.as_str()).chain(file.as_deref()).collect();
-        return OPEN.writing(&keys, || contents.flush(&Drives)).then_some(()).ok_or_else(failed);
-    }
-    contents.dirty = false;
-    Ok(())
+    // (A folder watching this file hears of the write-back, #1831.)
+    let _told = (contents.dirty && !contents.deleted).then(|| super::fs_told::Told::write(&contents.path));
+    OPEN.flush(contents, &Drives).then_some(()).ok_or_else(failed)
 }
 
 impl core::fmt::Debug for File {
@@ -546,8 +541,13 @@ impl File {
     pub fn can_hold(&self, size: u64) -> bool {
         self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).contents().can_hold(&Drives, size)
     }
+    /// FlushFileBuffers (#1833): what the file's handles changed written
+    /// back, then its drive's cache flushed, before it returns
+    /// (`OpenFiles::sync`). The handle's own lock is not kept meanwhile:
+    /// this moves nothing of the handle's.
     pub fn sync_all(&self) -> io::Result<()> {
-        self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).flush()
+        let contents = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).contents.clone();
+        OPEN.sync(&contents, &Drives).then_some(()).ok_or_else(failed)
     }
     pub fn sync_data(&self) -> io::Result<()> {
         self.sync_all()

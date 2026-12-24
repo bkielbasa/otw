@@ -117,6 +117,13 @@ const FILE_CALLS: &[&str] = &[
     "NtWriteFile",
     "ZwReadFile",
     "ZwWriteFile",
+    // A file's held changes written back and its drive's cache flushed
+    // (#1833): every other thread of a program that flushes often (SQLite
+    // at each commit) waited for the disk.
+    "FlushFileBuffers",
+    "NtFlushBuffersFile",
+    "ZwFlushBuffersFile",
+    "_commit",
 ];
 
 /// While it lives, the thread is in one of [`FILE_CALLS`].
@@ -963,5 +970,36 @@ mod call_tests {
         assert_eq!(last_error(&ctx), 32);
         call(&ctx, &mut memory, "CloseHandle", &[open]);
         assert_eq!(call(&ctx, &mut memory, "DeleteFileA", &[OTHER]).0, 1);
+    }
+
+    #[test]
+    fn a_file_is_flushed_to_its_disk_without_the_lock_and_only_by_a_handle_that_writes() {
+        // #1833: FlushFileBuffers said yes and did nothing, so SQLite's
+        // commit stayed in memory for up to 4 s. Now the held changes are
+        // written back and the drive's cache flushed, the disk work done
+        // without the process's lock, as ReadFile's and WriteFile's.
+        let drive = Drive::new("flush");
+        std::fs::write(drive.0.join("Profile/places.sqlite"), b"SQLite format 3\0").unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        text(&mut memory, PATH, "C:\\Profile\\places.sqlite");
+        // GENERIC_READ | GENERIC_WRITE, sharing read and write, OPEN_EXISTING.
+        let (writer, _) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0xC000_0000, 3, 0, 3, 0x80, 0]);
+        memory.write_bytes(DATA, b"commit");
+        assert_eq!(call(&ctx, &mut memory, "WriteFile", &[writer, DATA, 6, 0, 0]).0, 1);
+        assert_eq!(call(&ctx, &mut memory, "FlushFileBuffers", &[writer]), (1, vec![true]), "flushed, without the lock");
+        assert_eq!(std::fs::read(drive.0.join("Profile/places.sqlite")).unwrap(), b"commit format 3\0");
+        // GENERIC_READ only: ERROR_ACCESS_DENIED, nothing done (the right
+        // to write is what NtFlushBuffersFile asks for, ntfile1599.c).
+        let (reader, _) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0x8000_0000, 3, 0, 3, 0x80, 0]);
+        assert_ne!(reader, u32::MAX);
+        assert_eq!(call(&ctx, &mut memory, "FlushFileBuffers", &[reader]), (0, vec![]));
+        assert_eq!(last_error(&ctx), 5);
+        // No handle at all: ERROR_INVALID_HANDLE, as before.
+        assert_eq!(call(&ctx, &mut memory, "FlushFileBuffers", &[0x7654]).0, 0);
+        assert_eq!(last_error(&ctx), 6);
+        for handle in [writer, reader] {
+            call(&ctx, &mut memory, "CloseHandle", &[handle]);
+        }
     }
 }

@@ -1136,7 +1136,16 @@ fn dispatch_call(
             trace_io(ctx, args[0], format_args!("set end at {position:?}: {done}"));
             ok(done as u32)
         }
-        "FlushFileBuffers" => ok(1),
+        // What the file's handles changed is on the disk when it returns
+        // (#1833; a handle without the right to write is refused,
+        // `crt::flush_file`; a console's, NUL's before, `no_handle::refused`).
+        "FlushFileBuffers" => match crt::flush_file(ctx, args[0]) {
+            Ok(()) => ok(1),
+            Err(code) => {
+                set_error(ctx, code);
+                ok(0)
+            }
+        },
         // (file, offset low, high, length low, high): an exclusive lock
         // that does not wait.
         "LockFile" | "UnlockFile" => {
