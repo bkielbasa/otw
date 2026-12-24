@@ -1,0 +1,22 @@
+r2-page 4096
+ws-r2-min19 ret=1 gle=48879 get=1 min=81920 max=67108864 flags=10
+ws-r2-min20 ret=1 gle=48879 get=1 min=81920 max=67108864 flags=10
+ws-r2-min21 ret=1 gle=48879 get=1 min=86016 max=67108864 flags=10
+ws-r2-max12 ret=0 gle=87 get=1 min=86016 max=67108864 flags=10
+ws-r2-max-eq-min ret=1 gle=48879 get=1 min=81920 max=81920 flags=10
+ws-r2-max-min1 ret=1 gle=48879 get=1 min=81920 max=86016 flags=10
+ws-r2-max-min12 ret=1 gle=48879 get=1 min=81920 max=131072 flags=10
+ws-r2-max-min13 ret=1 gle=48879 get=1 min=81920 max=135168 flags=10
+ws-r2-max-min-big ret=1 gle=48879 get=1 min=81920 max=1073741824 flags=10
+ws-r2-min-minus1 ret=0 gle=87 get=1 min=81920 max=1073741824 flags=10
+ws-r2-max-minus1 ret=1 gle=48879 get=1 min=4194304 max=140737488289792 flags=10
+ws-r2-min-0 ret=0 gle=87 get=1 min=4194304 max=140737488289792 flags=10
+ws-r2-max-0 ret=0 gle=87 get=1 min=4194304 max=140737488289792 flags=10
+ws-r2-max-enable-min-enable ret=1 gle=48879 get=1 min=4194304 max=67108864 flags=5
+ws-r2-minus1-flags ret=1 gle=48879 get=1 min=4194304 max=67108864 flags=5
+ws-r2-max-both ret=0 gle=87 get=1 min=4194304 max=67108864 flags=5
+r2-get-plain ret=1 gle=48879 min=4194304 max=67108864
+r2-get-null ret=0 gle=6
+r2-get-child ret=1 gle=48879 min=204800 max=1413120 flags=10
+r2-set-child ret=1 gle=48879
+x86 ws-r2-max-minus1 ret=1 gle=48879 get=1 min=4194304 max=4294967295 flags=10

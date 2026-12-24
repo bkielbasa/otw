@@ -1,0 +1,59 @@
+s2a-v4 ret=0 wsa=0 len=16 bytes=02000000010203040000000000000000
+s2a-v4-port ret=0 wsa=0 len=16 bytes=02000050010203040000000000000000
+s2a-v4-port0 ret=-1 wsa=10022 len=16 bytes=00000000010203040000000000000000
+s2a-v4-port-big ret=-1 wsa=10022 len=16 bytes=00000000010203040000000000000000
+s2a-v4-port-empty ret=-1 wsa=10022 len=16 bytes=00000000010203040000000000000000
+s2a-v4-short ret=0 wsa=0 len=16 bytes=02000000010200030000000000000000
+s2a-v4-one ret=0 wsa=0 len=16 bytes=02000000010203040000000000000000
+s2a-v4-hex ret=0 wsa=0 len=16 bytes=020000007f0000010000000000000000
+s2a-v4-octal ret=0 wsa=0 len=16 bytes=02000000080000010000000000000000
+s2a-v4-space ret=-1 wsa=10022 len=16 bytes=00000000000000000000000000000000
+s2a-v4-trail ret=-1 wsa=10022 len=16 bytes=00000000010203040000000000000000
+s2a-v4-name ret=-1 wsa=10022 len=16 bytes=00000000000000000000000000000000
+s2a-v4-empty ret=-1 wsa=10022 len=16 bytes=00000000000000000000000000000000
+s2a-v4-room8 ret=-1 wsa=10014 len=16 bytes=cccccccccccccccc
+s2a-v4-room15 ret=-1 wsa=10014 len=16 bytes=cccccccccccccccccccccccccccccc
+s2a-v4-room28 ret=0 wsa=0 len=16 bytes=02000000010203040000000000000000cccccccccccccccccccccccc
+s2a-v4-as-v6 ret=-1 wsa=10022 len=28 bytes=00000000000000000102030000000000000000000000000000000000
+s2a-v6 ret=0 wsa=0 len=28 bytes=17000000000000000000000000000000000000000000000100000000
+s2a-v6-full ret=0 wsa=0 len=28 bytes=170000000000000020010db80000000000080800200c417a00000000
+s2a-v6-port ret=0 wsa=0 len=28 bytes=170001bb000000000000000000000000000000000000000100000000
+s2a-v6-brackets ret=0 wsa=0 len=28 bytes=17000000000000000000000000000000000000000000000100000000
+s2a-v6-scope ret=0 wsa=0 len=28 bytes=1700000000000000fe80000000000000000000000000000105000000
+s2a-v6-scope-port ret=0 wsa=0 len=28 bytes=1700005000000000fe80000000000000000000000000000105000000
+s2a-v6-mapped ret=0 wsa=0 len=28 bytes=170000000000000000000000000000000000ffff0102030400000000
+s2a-v6-room16 ret=-1 wsa=10014 len=28 bytes=cccccccccccccccccccccccccccccccc
+s2a-v6-room27 ret=-1 wsa=10014 len=28 bytes=cccccccccccccccccccccccccccccccccccccccccccccccccccccc
+s2a-v6-as-v4 ret=-1 wsa=10022 len=16 bytes=00000000000000000000000000000000
+s2a-v6-bad ret=-1 wsa=10022 len=28 bytes=00000000000000000001000200000000000000000000000000000000
+s2a-unspec-v4 ret=-1 wsa=10022 len=28 bytes=cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+s2a-unspec-v6 ret=-1 wsa=10022 len=28 bytes=cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+s2a-family17 ret=-1 wsa=10022 len=28 bytes=cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+s2a-A-v4-port ret=0 wsa=0 len=16 bytes=02000050010203040000000000000000
+s2a-A-v6-port ret=0 wsa=0 len=28 bytes=170001bb000000000000000000000000000000000000000100000000
+s2a-A-bad ret=-1 wsa=10022 len=16 bytes=00000000000000000000000000000000
+s2a-null-out ret=-1 wsa=10014 len=16
+a2s-v4 ret=0 wsa=0 len=8 text=1.2.3.4
+a2s-v4-port ret=0 wsa=0 len=11 text=1.2.3.4:80
+a2s-v4-room10 ret=-1 wsa=10014 len=11 text=(first 0023)
+a2s-v4-room11 ret=0 wsa=0 len=11 text=1.2.3.4:80
+a2s-v4-room0 ret=-1 wsa=10014 len=11 text=(first 0023)
+a2s-v4-addrlen8 ret=-1 wsa=10014 len=64 text=(first 0023)
+a2s-v4-addrlen15 ret=-1 wsa=10014 len=64 text=(first 0023)
+a2s-v4-addrlen28 ret=0 wsa=0 len=11 text=1.2.3.4:80
+a2s-v4-zero-junk ret=0 wsa=0 len=11 text=1.2.3.4:80
+a2s-A-v4-port ret=0 wsa=0 len=11 text=1.2.3.4:80
+a2s-A-v4-room10 ret=-1 wsa=10014 len=11 text=(first 23)
+a2s-v6 ret=0 wsa=0 len=4 text=::1
+a2s-v6-port ret=0 wsa=0 len=10 text=[::1]:443
+a2s-v6-scope ret=0 wsa=0 len=10 text=fe80::1%5
+a2s-v6-scope-port ret=0 wsa=0 len=15 text=[fe80::1%5]:80
+a2s-v6-flow ret=0 wsa=0 len=15 text=[fe80::1%5]:80
+a2s-v6-addrlen24 ret=-1 wsa=10014 len=64 text=(first 0023)
+a2s-v6-addrlen16 ret=-1 wsa=10014 len=64 text=(first 0023)
+a2s-v6-room5 ret=-1 wsa=10014 len=15 text=(first 0023)
+a2s-A-v6-scope-port ret=0 wsa=0 len=15 text=[fe80::1%5]:80
+a2s-v6-mapped ret=0 wsa=0 len=15 text=::ffff:1.0.0.4
+a2s-family17 ret=-1 wsa=10022 len=64 text=(first 0023)
+a2s-null-addr ret=-1 wsa=10022 len=64
+a2s-null-buf ret=-1 wsa=10014 len=64

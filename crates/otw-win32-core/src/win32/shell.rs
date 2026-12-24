@@ -27,7 +27,11 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
     }
     Some(match ordinal {
         2 => "SHChangeNotifyRegister",
+        // Named exports with ordinals of their own (`api1906.c` `ord-*`,
+        // #1906: qBittorrent imports SHDefExtractIconW by ordinal 6).
+        3 => "SHDefExtractIconA",
         4 => "SHChangeNotifyDeregister",
+        6 => "SHDefExtractIconW",
         16 => "ILFindLastID",
         17 => "ILRemoveLastID",
         18 => "ILClone",
@@ -643,6 +647,31 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn named_exports_have_their_windows_ordinals() {
+        // `api1906.c` `ord-*` (#1906): SHELL32's ordinals 2 to 6, the
+        // export table's own names; 5 has none.
+        let windows = include_str!("testdata/api1906-windows.txt");
+        for line in windows.lines().filter(|l| l.starts_with("ord-") && l.contains(" name=")) {
+            let (ordinal, name) = line["ord-".len()..].split_once(" name=").unwrap();
+            assert_eq!(ordinal_name("shell32.dll", ordinal.parse().unwrap()), Some(name), "{line}");
+        }
+        assert!(windows.contains("ord-6-is-SHDefExtractIconW=1"));
+        assert_eq!(ordinal_name("SHELL32.DLL", 6), Some("SHDefExtractIconW"));
+        assert_eq!(ordinal_name("shell32.dll", 5), None);
+        // Imported by ordinal, they are their names' imports, in 32- and
+        // 64-bit processes alike (qBittorrent's #6 got a stub, #1906).
+        use crate::kernel::pe::ImportName;
+        for (ordinal, name) in [(3, "SHDefExtractIconA"), (6, "SHDefExtractIconW")] {
+            let import = ImportName::Ordinal(ordinal);
+            assert_eq!(crate::win32::ole::import_as_named("SHELL32.dll", &import).as_str(), Some(name));
+            assert_eq!(crate::win32::arg_count("SHELL32.dll", &import), Some(6), "#{ordinal} for 32-bit callers");
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = true;
+            assert_eq!(crate::win32::x64::arg_count(&ctx, "SHELL32.dll", &import), Some(6), "#{ordinal} for 64-bit callers");
+        }
+    }
 
     #[test]
     fn guids_parse_and_format() {

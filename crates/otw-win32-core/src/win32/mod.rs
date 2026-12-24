@@ -468,6 +468,9 @@ const NT_FOR_32_BIT: &[&str] = &[
 /// NT 6 functions (`nt6`) for 32-bit programs too.
 const NT6_FOR_32_BIT: &[&str] = &[
     "GetVolumePathNameW", "CoInitializeSecurity", "IsValidLocaleName",
+    // A volume's GUID name and the working set's limits (#1906).
+    "GetVolumeNameForVolumeMountPointW", "GetVolumeNameForVolumeMountPointA",
+    "SetProcessWorkingSetSizeEx", "GetProcessWorkingSetSizeEx", "GetProcessWorkingSetSize",
     // URLMON's feature controls (the WebBrowser control's host sets them).
     "CoInternetSetFeatureEnabled", "CoInternetIsFeatureEnabled",
     // Windows 8 and 10 functions programs look up at start (#108, #116):

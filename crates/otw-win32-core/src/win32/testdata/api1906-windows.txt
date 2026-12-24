@@ -1,0 +1,35 @@
+vol-root ret=1 gle=234 text=\\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\
+vol-root-big ret=1 gle=234 text=\\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\
+vol-root-lower ret=1 gle=234 text=\\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\
+vol-nobackslash ret=0 gle=123 text=(first 0000)
+vol-folder ret=0 gle=4390 text=(first 0000)
+vol-folder-noslash ret=0 gle=123 text=(first 0000)
+vol-nodrive ret=0 gle=2 text=(first 0000)
+vol-room49 ret=0 gle=206 text=(first 0000)
+vol-room48 ret=0 gle=206 text=(first 0000)
+vol-room10 ret=0 gle=206 text=(first 0000)
+vol-room0 ret=0 gle=87 text=(first 0023)
+vol-volume ret=0 gle=123 text=(first 0000)
+vol-of-volume ret=1 gle=234 text=\\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\
+vol-A-root ret=1 gle=234 len=49
+ws-minus1 ret=1 gle=48879 get=1 min=204800 max=1413120 flags=10
+ws-sizes ret=1 gle=48879 get=1 min=4194304 max=67108864 flags=10
+ws-disable ret=1 gle=48879 get=1 min=4194304 max=67108864 flags=10
+ws-enable-max ret=1 gle=48879 get=1 min=4194304 max=67108864 flags=6
+ws-min-both ret=0 gle=87 get=1 min=4194304 max=67108864 flags=6
+ws-badflag ret=0 gle=87 get=1 min=4194304 max=67108864 flags=6
+ws-min-over-max ret=0 gle=87 get=1 min=4194304 max=67108864 flags=6
+ws-zero-zero ret=0 gle=87 get=1 min=4194304 max=67108864 flags=6
+ws-tiny ret=0 gle=87 get=1 min=4194304 max=67108864 flags=6
+ws-null-handle ret=0 gle=6 get=1 min=4194304 max=67108864 flags=6
+ws-bad-handle ret=0 gle=6 get=1 min=4194304 max=67108864 flags=6
+ws-plain-minus1 ret=1 gle=48879
+ord-base 2
+ord-2 name=SHChangeNotifyRegister
+ord-3 name=SHDefExtractIconA
+ord-4 name=SHChangeNotifyDeregister
+ord-5 noname same=0
+ord-6 name=SHDefExtractIconW
+ord-7 noname same=0
+ord-8 noname same=0
+ord-6-is-SHDefExtractIconW=1

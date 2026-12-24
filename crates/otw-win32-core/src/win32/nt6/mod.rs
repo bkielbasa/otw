@@ -50,6 +50,8 @@ mod locale_names;
 mod nls;
 mod path;
 mod process;
+mod volume;
+pub mod working_set;
 mod sspi;
 mod minidump;
 mod mui;
@@ -124,10 +126,14 @@ pub struct State {
     pub wer: wer::State,
     /// DBGHELP's symbol handler (`dbghelp`).
     pub dbghelp: crate::win32::dbghelp::State,
+    /// SetProcessWorkingSetSizeEx's limits, once set (`working_set`).
+    pub working_set: Option<working_set::Limits>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
     process::arg_count(name)
+        .or_else(|| volume::arg_count(name))
+        .or_else(|| working_set::arg_count(name))
         .or_else(|| geo::arg_count(name))
         .or_else(|| display::arg_count(name))
         // The leaves' (WinINet, IP Helper, DNS, WinHTTP, URLMON;
@@ -184,6 +190,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         return Some(outcome);
     }
     let value = process::call(ctx, memory, name, &a)
+        .or_else(|| volume::call(ctx, memory, name, &a))
+        .or_else(|| working_set::call(ctx, memory, name, &a))
         .or_else(|| geo::call(ctx, memory, name, &a))
         .or_else(|| display::call(ctx, memory, name, &a))
         .or_else(|| crate::win32::dlls::registry::nt6_call(ctx, memory, name, &a))

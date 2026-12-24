@@ -245,6 +245,11 @@ pub fn import_as_named<'a>(dll: &str, name: &'a ImportName) -> &'a ImportName {
                 None => name,
             }
         }
+        // SHELL32's named exports that have ordinals of their own
+        // (`api1906.c` `ord-*`): qBittorrent 5.3.1 imports
+        // SHDefExtractIconW as ordinal 6 (#1906).
+        ImportName::Ordinal(3) if dll.eq_ignore_ascii_case("shell32.dll") => ImportName::named("SHDefExtractIconA"),
+        ImportName::Ordinal(6) if dll.eq_ignore_ascii_case("shell32.dll") => ImportName::named("SHDefExtractIconW"),
         _ => name,
     }
 }
