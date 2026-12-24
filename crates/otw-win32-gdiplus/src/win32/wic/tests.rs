@@ -462,3 +462,72 @@ fn a_32_bit_programs_stream_is_sought_with_its_move_in_two_slots() {
     // A 64-bit program's: the move in one register.
     assert_eq!(seek_start_args(8), [0, 0, 0]);
 }
+
+#[test]
+fn co_create_instance_of_the_imaging_factory_gives_the_factory() {
+    // #1874: Double Commander makes CLSID_WICImagingFactory through COM at
+    // start and stops on REGDB_E_CLASSNOTREG.
+    use crate::win32::dlls::Dll;
+    let (ctx, mut memory) = x64();
+    let iid = OUT + 0x200;
+    memory.write_bytes(iid, &guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70")).unwrap();
+    let clsid = guid(CLSID_IMAGING_FACTORY);
+    assert_eq!(DLL.create_instance(&ctx, &mut memory, &clsid, 0, iid, OUT), Some(S_OK as u32));
+    let made = ptr(&mut memory, OUT);
+    assert_eq!(made, factory(&ctx, &mut memory), "the one factory");
+    // Through its vtable, as the program goes on.
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Factory_CreateStream", &[made, OUT.into()]), S_OK);
+    // An interface it has not: E_NOINTERFACE, NULL.
+    memory.write_bytes(iid, &guid("00000121-a8f2-4877-ba0a-fd2b6645fb94")).unwrap();
+    assert_eq!(DLL.create_instance(&ctx, &mut memory, &clsid, 0, iid, OUT), Some(E_NOINTERFACE as u32));
+    assert_eq!(ptr(&mut memory, OUT), 0);
+    // Aggregated: CLASS_E_NOAGGREGATION. Another class, or a 32-bit
+    // program (WIC's methods are counted for 64-bit callers only): not WIC's.
+    assert_eq!(DLL.create_instance(&ctx, &mut memory, &clsid, 0x5000, iid, OUT), Some(0x8004_0110));
+    assert_eq!(DLL.create_instance(&ctx, &mut memory, &guid("00000000-0000-0000-0000-000000000001"), 0, iid, OUT), None);
+    let (ctx32, mut memory32) = crate::win32::nt6::testing::x86();
+    assert_eq!(DLL.create_instance(&ctx32, &mut memory32, &clsid, 0, iid, OUT), None);
+}
+
+#[test]
+fn the_component_enumerator_lists_the_decoders() {
+    // #1874: Double Commander lists WIC's decoders (WICDecoder) at start,
+    // each one's file extensions.
+    let (ctx, mut memory) = x64();
+    let factory = factory(&ctx, &mut memory);
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Factory_CreateComponentEnumerator", &[factory, 1, 0, OUT.into()]), S_OK);
+    let list = ptr(&mut memory, OUT);
+    let items = OUT + 0x100;
+    let fetched = OUT + 0x80;
+    let mut extensions = Vec::new();
+    loop {
+        let result = wic(&ctx, &mut memory, "WIC_Enumerator_Next", &[list, 1, items.into(), fetched.into()]);
+        if u32_at(&mut memory, fetched) == 0 {
+            assert_eq!(result, S_FALSE, "the end");
+            break;
+        }
+        assert_eq!(result, S_OK);
+        let info = ptr(&mut memory, items);
+        assert_eq!(wic(&ctx, &mut memory, "WIC_CodecInfo_GetComponentType", &[info, OUT.into()]), S_OK);
+        assert_eq!(u32_at(&mut memory, OUT), 1, "WICDecoder");
+        let text = OUT + 0x400;
+        assert_eq!(wic(&ctx, &mut memory, "WIC_CodecInfo_GetFileExtensions", &[info, 64, text.into(), OUT.into()]), S_OK);
+        let units: Vec<u16> = memory.read_bytes(text, 128).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        extensions.push(String::from_utf16_lossy(&units).to_ascii_lowercase());
+    }
+    assert_eq!(extensions.len(), CODECS.len());
+    assert!(extensions.iter().any(|e| e.contains(".png")), "{extensions:?}");
+    // Reset, Skip and Clone as IEnumUnknown's: all of them, fewer than asked.
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Enumerator_Reset", &[list]), S_OK);
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Enumerator_Skip", &[list, 1]), S_OK);
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Enumerator_Clone", &[list, OUT.into()]), S_OK);
+    let copy = ptr(&mut memory, OUT);
+    let many = CODECS.len() as u64 + 5;
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Enumerator_Next", &[copy, many, items.into(), fetched.into()]), S_FALSE);
+    assert_eq!(u32_at(&mut memory, fetched) as usize, CODECS.len() - 1);
+    // Encoders: none to list.
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Factory_CreateComponentEnumerator", &[factory, 2, 0, OUT.into()]), S_OK);
+    let encoders = ptr(&mut memory, OUT);
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Enumerator_Next", &[encoders, 1, items.into(), fetched.into()]), S_FALSE);
+    assert_eq!(u32_at(&mut memory, fetched), 0);
+}

@@ -84,7 +84,30 @@ impl crate::win32::dlls::Dll for Wic {
     fn entry_points(&self, entries: &mut Vec<(String, String)>) {
         entries.extend(entry_names().into_iter().map(|name| (DLL_NAME.to_owned(), name)));
     }
+
+    /// CoCreateInstance(CLSID_WICImagingFactory or ...Factory2): the
+    /// factory WICCreateImagingFactory_Proxy gives, for 64-bit programs.
+    /// Double Commander's Free Pascal start makes one and stops on
+    /// REGDB_E_CLASSNOTREG (#1874).
+    fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u32, out: u32) -> Option<u32> {
+        if ![CLSID_IMAGING_FACTORY, CLSID_IMAGING_FACTORY2].iter().any(|c| clsid == guid(c)) || !ctx.shared.borrow().x64 {
+            return None;
+        }
+        if outer != 0 {
+            put_ptr(memory, out.into(), 0);
+            return Some(0x8004_0110); // CLASS_E_NOAGGREGATION
+        }
+        let made = factory(ctx, memory);
+        let result = method_call(ctx, memory, made.into(), Object::Factory, "QueryInterface", &[made.into(), iid.into(), out.into()]);
+        method_call(ctx, memory, made.into(), Object::Factory, "Release", &[made.into()]);
+        Some(result as u32)
+    }
 }
+
+/// CLSID_WICImagingFactory (WIC 1, as `CLSID_WICImagingFactory1` too) and
+/// CLSID_WICImagingFactory2.
+const CLSID_IMAGING_FACTORY: &str = "cacaf262-9370-4615-a13b-9f5539da4c0a";
+const CLSID_IMAGING_FACTORY2: &str = "317d06e8-5f24-433d-bdf7-79ce68d8abc2";
 
 // ── Interfaces ──
 
@@ -215,6 +238,9 @@ const PALETTE: &[&str] = &[
 const COLOR_CONTEXT: &[&str] =
     &["InitializeFromFilename", "InitializeFromMemory", "InitializeFromExifColorSpace", "GetType", "GetProfileBytes", "GetExifColorSpace"];
 
+/// IEnumUnknown's: CreateComponentEnumerator's list.
+const ENUMERATOR: &[&str] = &["Next", "Skip", "Reset", "Clone"];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
     Factory,
@@ -231,9 +257,10 @@ enum Kind {
     CodecInfo,
     PixelInfo,
     ColorContext,
+    Enumerator,
 }
 
-const KINDS: [Kind; 14] = [
+const KINDS: [Kind; 15] = [
     Kind::Factory,
     Kind::Stream,
     Kind::Decoder,
@@ -248,6 +275,7 @@ const KINDS: [Kind; 14] = [
     Kind::CodecInfo,
     Kind::PixelInfo,
     Kind::ColorContext,
+    Kind::Enumerator,
 ];
 
 /// An interface's methods after IUnknown's, in vtable order.
@@ -266,6 +294,7 @@ fn methods(kind: Kind) -> Vec<&'static str> {
         Kind::CodecInfo => joined(COMPONENT, CODEC_EXTRA),
         Kind::PixelInfo => joined(COMPONENT, PIXEL_EXTRA),
         Kind::ColorContext => COLOR_CONTEXT.to_vec(),
+        Kind::Enumerator => ENUMERATOR.to_vec(),
     }
 }
 
@@ -310,6 +339,7 @@ fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::CodecInfo => &["23bc3f0a-698b-4357-886b-f24d50671334", "e87a44c4-b76e-4c47-8b09-298eb12a2714", "d8cd007f-d08f-4191-9bfc-236ea7f0e4b5"],
         Kind::PixelInfo => &["23bc3f0a-698b-4357-886b-f24d50671334", "e8eda601-3d48-431a-ab44-69059be88bbe", "a9db33a2-af5f-43c7-b679-74f5984b5aa4"],
         Kind::ColorContext => &["3c613a02-34b2-44ea-9a7c-45aea9c6fd6d"],
+        Kind::Enumerator => &["00000100-0000-0000-c000-000000000046"],
     }
 }
 
@@ -515,6 +545,9 @@ enum Object {
     CodecInfo(usize),
     PixelInfo(Guid),
     ColorContext,
+    /// The codecs (indices into CODECS) a component enumerator lists, and
+    /// how many it has given.
+    Enumerator { codecs: Rc<Vec<usize>>, at: usize },
 }
 
 impl Object {
@@ -534,6 +567,7 @@ impl Object {
             Object::CodecInfo(_) => Kind::CodecInfo,
             Object::PixelInfo(_) => Kind::PixelInfo,
             Object::ColorContext => Kind::ColorContext,
+            Object::Enumerator { .. } => Kind::Enumerator,
         }
     }
 }
@@ -1288,6 +1322,16 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             put_ptr(memory, arg(2), u64::from(info));
             S_OK
         }
+        // (component types, options, &enumerator): the decoders' infos
+        // for WICDecoder (1); OTW has no encoders, converters or metadata
+        // handlers to list. Double Commander lists the decoders at start
+        // and stops without (#1874).
+        (Object::Factory, "CreateComponentEnumerator") => {
+            let codecs = if arg(1) & 1 != 0 { (0..CODECS.len()).collect() } else { Vec::new() };
+            let list = new_object(ctx, memory, Object::Enumerator { codecs: Rc::new(codecs), at: 0 });
+            put_ptr(memory, arg(3), u64::from(list));
+            S_OK
+        }
         (Object::Factory, "CreatePalette") => {
             let palette = new_object(ctx, memory, Object::Palette { colors: Vec::new(), kind: 0 });
             put_ptr(memory, arg(1), u64::from(palette));
@@ -1769,6 +1813,34 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             S_OK
         }
         (Object::ColorContext, _) => E_NOTIMPL,
+        // IEnumUnknown: (count, &items, &fetched); S_FALSE when fewer.
+        (Object::Enumerator { codecs, at }, "Next") => {
+            let wanted = arg(1) as usize;
+            let given: Vec<usize> = codecs.iter().skip(at).take(wanted).copied().collect();
+            for (i, &codec) in given.iter().enumerate() {
+                let info = new_object(ctx, memory, Object::CodecInfo(codec));
+                put_ptr(memory, arg(2) + 8 * i as u64, u64::from(info));
+            }
+            if arg(3) != 0 {
+                put32(memory, arg(3), given.len() as u32);
+            }
+            set_object(ctx, this as u32, Object::Enumerator { codecs: codecs.clone(), at: at + given.len() });
+            if given.len() == wanted { S_OK } else { S_FALSE }
+        }
+        (Object::Enumerator { codecs, at }, "Skip") => {
+            let to = (at + arg(1) as usize).min(codecs.len());
+            set_object(ctx, this as u32, Object::Enumerator { codecs: codecs.clone(), at: to });
+            if to - at == arg(1) as usize { S_OK } else { S_FALSE }
+        }
+        (Object::Enumerator { codecs, .. }, "Reset") => {
+            set_object(ctx, this as u32, Object::Enumerator { codecs, at: 0 });
+            S_OK
+        }
+        (Object::Enumerator { codecs, at }, "Clone") => {
+            let copy = new_object(ctx, memory, Object::Enumerator { codecs, at });
+            put_ptr(memory, arg(1), u64::from(copy));
+            S_OK
+        }
 
         (_, _) => {
             if trace() {
