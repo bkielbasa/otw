@@ -52,6 +52,86 @@ fn resource_root(image: &PeImage) -> Option<usize> {
     image.rva_to_offset(rva)
 }
 
+/// The most header bytes [`resources_only`] reads (a PE header may start
+/// anywhere the DOS header's 0x3C says).
+const MOST_HEADER: usize = 64 * 1024;
+
+/// The headers and the resource section of a program file `size` bytes
+/// long, read through `read` (bytes at an offset into a buffer: how many),
+/// laid out as a small PE that [`PeImage::parse`] takes and [`find`],
+/// [`names`], [`manifest`] and [`version_strings`] read from: no other
+/// section of the file is read (#1889). The shell showed a program's icon
+/// by reading all of it: Firefox's 93 MB installer, whose resources are
+/// its first 100 KB. In the copy only the resource section has bytes (its
+/// export and import directories are cleared: they are not there). None:
+/// not a PE file.
+pub fn resources_only(size: u64, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Option<Vec<u8>> {
+    let mut fetch = |offset: u64, length: usize| -> Vec<u8> {
+        let length = length.min(size.saturating_sub(offset) as usize);
+        let mut buffer = vec![0u8; length];
+        let n = read(offset, &mut buffer).min(length);
+        buffer.truncate(n);
+        buffer
+    };
+    let mut head = fetch(0, 4096);
+    if !head.starts_with(b"MZ") {
+        return None;
+    }
+    let pe = u32_at(&head, 0x3C)? as usize;
+    // The section table's end: COFF header (20 bytes) after the signature,
+    // the optional header, 40 bytes a section.
+    let table_end = |head: &[u8]| -> Option<(usize, usize, usize)> {
+        let optional_size = u16_at(head, pe + 20)?;
+        let sections = u16_at(head, pe + 6)?;
+        let table = pe + 24 + optional_size;
+        Some((table, sections, table + sections * 40))
+    };
+    if head.len() < pe + 26 || table_end(&head)?.2 > head.len() {
+        let wanted = if head.len() < pe + 26 { pe + 26 } else { table_end(&head)?.2 };
+        if wanted > MOST_HEADER {
+            return None;
+        }
+        head = fetch(0, wanted);
+    }
+    let (table, sections, end) = table_end(&head)?;
+    let mut out = head.get(..end)?.to_vec();
+    if out.get(pe..pe + 4) != Some(b"PE\0\0".as_slice()) {
+        return None;
+    }
+    let optional = pe + 24;
+    let directories = optional + if u16_at(&out, optional)? == 0x20B { 112 } else { 96 };
+    let count = u32_at(&out, directories.checked_sub(4)?)? as usize;
+    // (Exports and imports point into sections not read.)
+    for directory in 0..count.min(2) {
+        if let Some(entry) = out.get_mut(directories + directory * 8..directories + directory * 8 + 8) {
+            entry.fill(0);
+        }
+    }
+    let rva = if count >= 3 { u32_at(&out, directories + 16).unwrap_or(0) } else { 0 };
+    let start = (end + 0x1FF) & !0x1FF;
+    let mut kept = None;
+    for index in 0..sections {
+        let header = table + index * 40;
+        let (virtual_size, address, raw_size, raw_offset) = (u32_at(&out, header + 8)?, u32_at(&out, header + 12)?, u32_at(&out, header + 16)?, u32_at(&out, header + 20)?);
+        let holds = rva != 0 && kept.is_none() && rva >= address && (rva as u64) < address as u64 + virtual_size.max(raw_size) as u64;
+        let (new_size, new_offset) = if holds {
+            let bytes = fetch(raw_offset as u64, raw_size as usize);
+            let length = bytes.len() as u32;
+            kept = Some(bytes);
+            (length, start as u32)
+        } else {
+            (0, 0)
+        };
+        out[header + 16..header + 20].copy_from_slice(&new_size.to_le_bytes());
+        out[header + 20..header + 24].copy_from_slice(&new_offset.to_le_bytes());
+    }
+    if let Some(bytes) = kept {
+        out.resize(start, 0);
+        out.extend_from_slice(&bytes);
+    }
+    Some(out)
+}
+
 /// A directory's entries as (id, offset from the root, is a subdirectory);
 /// named entries (strings) have their high bit set in the id.
 fn entries(bytes: &[u8], root: usize, offset: usize) -> Vec<(u32, usize, bool)> {
@@ -515,6 +595,88 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use super::testing::*;
+
+    /// `image_with`'s file with a 1 MiB code section first in the file
+    /// (the resources moved after it, at the same RVA), the import
+    /// directory pointing into the code, and `overlay` bytes after all (an
+    /// installer's archive): what each read asked for is kept.
+    fn big_program(is64: bool, resources: &[(u32, u32, Vec<u8>)], overlay: usize) -> Vec<u8> {
+        const CODE: usize = 1 << 20;
+        let small = image_with(is64, resources);
+        let pe = 0x40;
+        let optional = pe + 24;
+        let table = optional + if is64 { 240 } else { 224 };
+        let directories = optional + if is64 { 112 } else { 96 };
+        let rsrc = small[0x200..].to_vec();
+        let mut file = small[..0x200].to_vec();
+        file.extend(vec![0xCCu8; CODE]);
+        file.extend_from_slice(&rsrc);
+        file.extend(vec![0x7Au8; overlay]);
+        file[pe + 6..pe + 8].copy_from_slice(&2u16.to_le_bytes());
+        file[table + 20..table + 24].copy_from_slice(&((0x200 + CODE) as u32).to_le_bytes());
+        let code = table + 40;
+        file[code..code + 8].copy_from_slice(b".text\0\0\0");
+        file[code + 8..code + 12].copy_from_slice(&(CODE as u32).to_le_bytes());
+        file[code + 12..code + 16].copy_from_slice(&0x10_0000u32.to_le_bytes());
+        file[code + 16..code + 20].copy_from_slice(&(CODE as u32).to_le_bytes());
+        file[code + 20..code + 24].copy_from_slice(&0x200u32.to_le_bytes());
+        file[optional + 56..optional + 60].copy_from_slice(&0x20_0000u32.to_le_bytes());
+        file[directories + 8..directories + 12].copy_from_slice(&0x10_0010u32.to_le_bytes());
+        file
+    }
+
+    #[test]
+    fn a_program_s_resources_are_read_without_its_other_sections_or_overlay() {
+        for is64 in [false, true] {
+            let icon = vec![0x42u8; 3000];
+            let file = big_program(is64, &[(3, 1, icon.clone()), (RT_MANIFEST, 1, manifest_text("asInvoker").into_bytes())], 4 << 20);
+            let mut asked: Vec<(u64, usize)> = Vec::new();
+            let mut read = |offset: u64, buffer: &mut [u8]| {
+                asked.push((offset, buffer.len()));
+                let from = (offset as usize).min(file.len());
+                let n = buffer.len().min(file.len() - from);
+                buffer[..n].copy_from_slice(&file[from..from + n]);
+                n
+            };
+            let compact = resources_only(file.len() as u64, &mut read).expect("a PE file");
+            let image = PeImage::parse(compact.clone()).expect("the copy parses (its imports cleared)");
+            assert_eq!(image.is64, is64);
+            assert_eq!(find(&image, 3, Some(1)), Some(&icon[..]));
+            assert_eq!(execution_level(&manifest(&image).unwrap()), Some(ExecutionLevel::AsInvoker));
+            let bytes: usize = asked.iter().map(|&(_, n)| n).sum();
+            assert!(bytes < 16 * 1024, "headers and resources only: {asked:?}");
+            assert!(compact.len() < 16 * 1024);
+            let code = 0x200u64..0x200 + (1 << 20);
+            // (The first read takes a page for the headers.)
+            assert!(asked.iter().all(|&(at, n)| at + n as u64 <= code.start.max(4096) || at >= code.end), "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_program_has_no_resources_view() {
+        let text = b"just some text, longer than a header would be".repeat(10);
+        let mut read = |offset: u64, buffer: &mut [u8]| {
+            let from = (offset as usize).min(text.len());
+            let n = buffer.len().min(text.len() - from);
+            buffer[..n].copy_from_slice(&text[from..from + n]);
+            n
+        };
+        assert_eq!(resources_only(text.len() as u64, &mut read), None);
+        let mut nothing = |_: u64, _: &mut [u8]| 0;
+        assert_eq!(resources_only(0, &mut nothing), None);
+        // A PE without resources: its headers, nothing found in them.
+        let mut plain = image_with(true, &[]);
+        let directories = 0x40 + 24 + 112;
+        plain[directories + 16..directories + 24].fill(0);
+        let mut read = |offset: u64, buffer: &mut [u8]| {
+            let from = (offset as usize).min(plain.len());
+            let n = buffer.len().min(plain.len() - from);
+            buffer[..n].copy_from_slice(&plain[from..from + n]);
+            n
+        };
+        let compact = resources_only(plain.len() as u64, &mut read).expect("a PE file");
+        assert!(names(&PeImage::parse(compact).unwrap(), 3).is_empty());
+    }
 
     #[test]
     fn manifests_and_their_levels_are_read_from_the_resources() {

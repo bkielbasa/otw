@@ -104,7 +104,7 @@ impl Shell {
                     let icon = self
                         .volume
                         .as_ref()
-                        .and_then(|v| v.read(path).ok())
+                        .and_then(|v| v.read_resources(path))
                         .and_then(|b| icons::from_pe(&b, size));
                     self.icon_cache.borrow_mut().insert(key, icon.clone());
                     icon
@@ -166,7 +166,7 @@ impl Shell {
         let key = format!("{}:{size}:{}", path_text(&file).to_ascii_lowercase(), link.icon_index);
         let cached = self.icon_cache.borrow().get(&key).cloned();
         cached.unwrap_or_else(|| {
-            let icon = volume.read(&file).ok().and_then(|bytes| icons::from_pe_at(&bytes, size, link.icon_index));
+            let icon = volume.read_resources(&file).and_then(|bytes| icons::from_pe_at(&bytes, size, link.icon_index));
             self.icon_cache.borrow_mut().insert(key, icon.clone());
             icon
         })

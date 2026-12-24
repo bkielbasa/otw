@@ -384,6 +384,37 @@ impl Volume {
         }
     }
 
+    /// The headers and resources of the program file at `path` (its icons,
+    /// manifest, version), read in parts, not the whole file (#1889:
+    /// showing Firefox's installer in the launcher read all its 93 MB).
+    pub fn read_resources(&self, path: &[String]) -> Option<Vec<u8>> {
+        use crate::kernel::resources::resources_only;
+        match self {
+            Self::Host(_) => {
+                use std::io::{Read, Seek, SeekFrom};
+                let mut file = fs::File::open(self.host_path(path)?).ok()?;
+                let size = file.metadata().ok()?.len();
+                resources_only(size, &mut |offset, buffer| {
+                    if file.seek(SeekFrom::Start(offset)).is_err() {
+                        return 0;
+                    }
+                    let mut done = 0;
+                    while done < buffer.len() {
+                        match file.read(&mut buffer[done..]) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => done += n,
+                        }
+                    }
+                    done
+                })
+            }
+            Self::Image(fs) => {
+                let entry = fs.entry(&path_text(path)).ok()?;
+                resources_only(entry.size as u64, &mut |offset, buffer| fs.read_entry_at(&entry, offset, buffer).unwrap_or(0))
+            }
+        }
+    }
+
     pub fn write(&self, path: &[String], bytes: &[u8]) -> Result<(), String> {
         let host = self.host_path_to_change(path).ok_or(READ_ONLY)?;
         if !crate::win32::crt::own_to_replace(&host) {
