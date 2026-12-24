@@ -90,7 +90,11 @@ impl Probe {
         let bytes = self.m.read_bytes(BUF, n).unwrap();
         let mut out = String::new();
         for (i, b) in bytes.iter().enumerate() {
-            if time.is_some_and(|t| (t..t + 8).contains(&i)) && *b != 0xCC {
+            // (A time's byte may be 0xCC by chance: with an answer written,
+            // success or STATUS_BUFFER_OVERFLOW, every byte of it inside
+            // the buffer is the time's.)
+            let written = (status == 0 || status == 0x8000_0005) && i < length as usize;
+            if time.is_some_and(|t| (t..t + 8).contains(&i)) && (*b != 0xCC || written) {
                 out.push('T');
             } else {
                 out.push_str(&format!("{b:02X}"));
