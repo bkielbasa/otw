@@ -42,6 +42,7 @@ pub mod win32 {
     pub mod commdlg;
     pub mod webbrowser;
     pub mod appassoc;
+    pub mod taskbar;
 
     // What the core's `win32` imports for its children (`super::...`).
     #[allow(unused_imports)]

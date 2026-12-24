@@ -399,23 +399,28 @@ impl crate::win32::dlls::Dll for Shell {
     }
 
     fn entry_points(&self, entries: &mut Vec<(String, String)>) {
-        use crate::win32::{appassoc, filedialog, webbrowser};
-        let names = SHELL_LINK_METHODS.iter().chain(filedialog::methods()).chain(webbrowser::methods()).copied().chain(appassoc::methods());
+        use crate::win32::{appassoc, filedialog, taskbar, webbrowser};
+        let names = SHELL_LINK_METHODS.iter().chain(filedialog::methods()).chain(webbrowser::methods()).copied().chain(appassoc::methods()).chain(taskbar::methods());
         entries.extend(names.map(|name| ("OLE32.dll".to_owned(), name.to_owned())));
     }
 
     fn ole_arg_count(&self, dll: &str, name: &str) -> Option<usize> {
-        use crate::win32::{appassoc, filedialog, webbrowser};
+        use crate::win32::{appassoc, filedialog, taskbar, webbrowser};
         match dll {
-            "ole32.dll" => arg_count(name).or_else(|| filedialog::arg_count(name)).or_else(|| webbrowser::arg_count(name)).or_else(|| appassoc::arg_count(name)),
+            "ole32.dll" => arg_count(name)
+                .or_else(|| filedialog::arg_count(name))
+                .or_else(|| webbrowser::arg_count(name))
+                .or_else(|| appassoc::arg_count(name))
+                .or_else(|| taskbar::arg_count(name)),
             "comdlg32.dll" if name == "ChooseColorA" => Some(1),
             _ => None,
         }
     }
 
     fn ole_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], count: usize) -> crate::win32::dlls::Answer<ApiOutcome> {
-        use crate::win32::{appassoc, commdlg, filedialog, webbrowser};
+        use crate::win32::{appassoc, commdlg, filedialog, taskbar, webbrowser};
         match dll {
+            "ole32.dll" if taskbar::arg_count(name).is_some() => Some(taskbar::dispatch(ctx, memory, name, args)),
             "ole32.dll" if arg_count(name).is_some() => Some(dispatch(ctx, memory, name, args)),
             "ole32.dll" if filedialog::arg_count(name).is_some() => Some(filedialog::dispatch(ctx, memory, name, args)),
             "ole32.dll" if webbrowser::arg_count(name).is_some() => Some(webbrowser::dispatch(ctx, memory, name, args)),
@@ -439,6 +444,10 @@ impl crate::win32::dlls::Dll for Shell {
         if appassoc::is_class(clsid) {
             let iid = iid_bytes(memory);
             return Some(appassoc::create(ctx, memory, clsid, &iid, out));
+        }
+        if crate::win32::taskbar::is_class(clsid) {
+            let iid = iid_bytes(memory);
+            return Some(crate::win32::taskbar::create(ctx, memory, &iid, out));
         }
         if clsid == CLSID_SHELL_LINK.as_slice() {
             let iid = iid_bytes(memory);
