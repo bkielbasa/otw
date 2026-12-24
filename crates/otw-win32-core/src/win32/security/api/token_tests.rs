@@ -388,3 +388,25 @@ fn names_and_sids_are_looked_up() {
     assert_eq!(sid_of_name(&token, "BUILTIN\\Users").unwrap().0.to_string(), sid::USERS);
     assert!(sid_of_name(&token, "ELSEWHERE\\Alice").is_none());
 }
+
+/// MapGenericMask as Windows has it (#1885, tbird1885.c, the files'
+/// GENERIC_MAPPING): each generic bit becomes its rights and goes, every
+/// other bit stays.
+#[test]
+fn map_generic_mask_maps_and_clears_only_the_generic_bits() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::default();
+    for (i, word) in [0x0012_0089u32, 0x0012_0116, 0x0012_00A0, 0x001F_01FF].into_iter().enumerate() {
+        memory.write_u32(0x200 + 4 * i as u32, word).unwrap();
+    }
+    for (mask, mapped) in [
+        (0x8000_0000u32, 0x0012_0089u32), (0x4000_0000, 0x0012_0116), (0x2000_0000, 0x0012_00A0), (0x1000_0000, 0x001F_01FF),
+        (0xF000_0000, 0x001F_01FF), (0x0200_0000, 0x0200_0000), (0x0100_0000, 0x0100_0000), (0x0C00_0000, 0x0C00_0000),
+        (0x00E0_0000, 0x00E0_0000), (0x0000_FFFF, 0x0000_FFFF), (0xFFFF_FFFF, 0x0FFF_FFFF), (0x8000_0001, 0x0012_0089), (0, 0),
+    ] {
+        memory.write_u32(0x100, mask).unwrap();
+        let outcome = dispatch(&ctx, &mut memory, "MapGenericMask", &[0x100, 0x200]).unwrap();
+        assert_eq!(outcome.arg_count, 2);
+        assert_eq!(memory.read_u32(0x100), Some(mapped), "{mask:#010x}");
+    }
+}

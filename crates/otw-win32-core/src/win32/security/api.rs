@@ -86,6 +86,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "LookupAccountSidA" | "LookupAccountSidW" | "LookupAccountNameA" | "LookupAccountNameW" => 7,
         "AllocateAndInitializeSid" => 11,
         "AccessCheck" => 8,
+        "MapGenericMask" => 2,
         "CreatePrivateObjectSecurity" | "ConvertToAutoInheritPrivateObjectSecurity" | "SetPrivateObjectSecurityEx" => 6,
         "CreatePrivateObjectSecurityEx" => 8,
         "CreatePrivateObjectSecurityWithMultipleInheritance" => 9,
@@ -1028,6 +1029,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_u32(args[7], allowed as u32);
             set_error(ctx, if allowed { 0 } else { ACCESS_DENIED });
             1
+        }
+        // MapGenericMask(&mask, &GENERIC_MAPPING), no result: each generic
+        // bit set becomes its rights and is cleared, every other bit
+        // stays, the reserved and MAXIMUM_ALLOWED ones too (#1885,
+        // tbird1885.c: 0xFFFFFFFF became 0x0FFFFFFF). Thunderbird imports it.
+        "MapGenericMask" => {
+            if let (Some(mask), Some(words)) = (memory.read_u32(args[0]), memory.read_bytes(args[1], 16)) {
+                let word = |i: usize| u32::from_le_bytes([words[i * 4], words[i * 4 + 1], words[i * 4 + 2], words[i * 4 + 3]]);
+                let mapping = super::object_acl::Mapping { read: word(0), write: word(1), execute: word(2), all: word(3) };
+                let _ = memory.write_u32(args[0], mapping.map(mask));
+            }
+            0
         }
         "CreatePrivateObjectSecurity"
         | "CreatePrivateObjectSecurityEx"

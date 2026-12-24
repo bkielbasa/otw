@@ -155,6 +155,8 @@ pub struct State {
     thread_parameter_handler: u64,
     /// `_umask`'s mask.
     umask: u32,
+    /// `_setmaxstdio`'s limit of streams (#1885); 0: the default, 512.
+    max_streams: u32,
     /// The streams `_popen` made and the process handle of each (`process`).
     popen: HashMap<u32, u32>,
     /// setlocale's locales (`locale`): LC_CTYPE converts wide text to

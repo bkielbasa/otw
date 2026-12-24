@@ -144,6 +144,19 @@ mod tests {
     }
 
     #[test]
+    fn map_generic_mask_reaches_32_bit_callers() {
+        // Thunderbird imports it (#1885): two stack slots, the mask mapped.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(4);
+        for (i, word) in [0x0012_0089u32, 0x0012_0116, 0x0012_00A0, 0x001F_01FF].into_iter().enumerate() {
+            m.write_u32(0x200 + 4 * i as u32, word).unwrap();
+        }
+        m.write_u32(0x100, 0xFFFF_FFFF).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "ADVAPI32.dll", "MapGenericMask", &[0x100, 0x200]).1, 2);
+        assert_eq!(m.read_u32(0x100), Some(0x0FFF_FFFF));
+    }
+
+    #[test]
     fn query_unbiased_interrupt_time_reaches_32_bit_firefox() {
         // #166: mozglue's initialiser, through the API set and KERNEL32.
         let ctx = ApiContext::default();

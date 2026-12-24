@@ -465,6 +465,20 @@ mod tests {
     }
 
     #[test]
+    fn setmaxstdio_reaches_32_bit_callers() {
+        // Thunderbird imports it (#1885); Windows' 32-bit UCRT answers as
+        // its 64-bit one (tbird1885.c).
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new();
+        assert_eq!(arg_count("_setmaxstdio"), Some(1));
+        assert_eq!(call(&ctx, &mut m, "_getmaxstdio", &[]).unwrap().value, 512);
+        assert_eq!(call(&ctx, &mut m, "_setmaxstdio", &[2048]).unwrap().value, 2048);
+        assert_eq!(call(&ctx, &mut m, "_setmaxstdio", &[u32::MAX]).unwrap().value, u32::MAX, "-1: EINVAL");
+        assert_eq!(call(&ctx, &mut m, "_setmaxstdio", &[8193]).unwrap().value, u32::MAX);
+        assert_eq!(call(&ctx, &mut m, "_getmaxstdio", &[]).unwrap().value, 2048);
+    }
+
+    #[test]
     fn sixty_four_bit_integers_come_from_two_slots_and_go_back_in_edx_eax() {
         let ctx = ApiContext::default();
         let mut m = Sparse::new();

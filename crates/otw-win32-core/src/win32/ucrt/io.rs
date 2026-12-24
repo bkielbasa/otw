@@ -18,7 +18,8 @@ const WEOF: u64 = 0xFFFF;
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "getchar" | "getwchar" | "_fgetchar" | "_fgetwchar" | "_flushall" | "_fcloseall" => 0,
+        "getchar" | "getwchar" | "_fgetchar" | "_fgetwchar" | "_flushall" | "_fcloseall" | "_getmaxstdio" => 0,
+        "_setmaxstdio" => 1,
         "getc" | "getwc" | "_putchar_nolock" | "putwchar" | "_fputchar" | "_fputwchar" | "clearerr" | "_telli64"
         | "_tell" | "_commit" | "_eof" | "_filelength" | "_filelengthi64" | "_umask" | "_unlink" | "_wunlink"
         | "_rmdir" | "_wmkdir" | "_mktemp" | "_wmktemp" | "_putws" | "_get_fmode" | "_fgetc_nolock"
@@ -360,6 +361,17 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             write_units(memory, p(0), &name, wide, true);
             ok(arg(0))
         }
+        // ── The limit of streams (#1885, tbird1885.c) ──
+        "_getmaxstdio" => ok(u64::from(max_streams(ctx))),
+        "_setmaxstdio" => match set_max_streams(ctx, p(0) as i32) {
+            Ok(limit) => ok(u64::from(limit)),
+            Err(errno) => {
+                if let Some(errno) = errno {
+                    set_errno(ctx, memory, errno);
+                }
+                signed(-1)
+            }
+        },
         _ => None,
     }
 }
@@ -424,6 +436,36 @@ fn change_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, size: i6
     }
     crate::win32::kernel32::after_handle_write(ctx, handle);
     0
+}
+
+/// The UCRT's limit of streams open at once: 512 until `_setmaxstdio`
+/// changes it.
+fn max_streams(ctx: &ApiContext) -> u32 {
+    match state(ctx, |s| s.max_streams) {
+        0 => 512,
+        limit => limit,
+    }
+}
+
+/// `_setmaxstdio(limit)`, as Windows' UCRT has it (#1885, tbird1885.c,
+/// 32- and 64-bit alike): any limit from 3 (the standard streams,
+/// `_IOB_ENTRIES`) to 8192 is taken and given back; one outside that is
+/// EINVAL (`Err(Some)`). One below the streams open (the three standard
+/// ones always count) is refused with errno left alone (`Err(None)`):
+/// with 40 more streams open, 30 failed, 50 was taken.
+fn set_max_streams(ctx: &ApiContext, limit: i32) -> Result<u32, Option<u32>> {
+    if !(3..=8192).contains(&limit) {
+        return Err(Some(EINVAL));
+    }
+    let open = state(ctx, |s| {
+        let standard: Vec<u32> = (0..3).filter_map(|i| s.statics.get(&format!("iob{i}")).copied()).collect();
+        3 + s.streams.iter().filter(|(va, stream)| !stream.msvcrt && !standard.contains(va)).count()
+    });
+    if (limit as usize) < open {
+        return Err(None);
+    }
+    state(ctx, |s| s.max_streams = limit as u32);
+    Ok(limit as u32)
 }
 
 /// Another descriptor for what `fd` is: its own handle to an open file.
@@ -530,6 +572,48 @@ mod tests {
             assert_eq!(m.read_u32(file + 0x1C), Some(index), "_file");
             assert_eq!(value(&ctx, &mut m, "_fileno", &[file as u64]), index as u64);
         }
+    }
+
+    /// Windows' answers (tbird1885.c, Server 2022 and 2025, 32- and 64-bit
+    /// alike): `_setmaxstdio(n)`'s result and errno, `_getmaxstdio` after.
+    #[test]
+    fn setmaxstdio_takes_3_to_8192_as_windows_does() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        assert_eq!(value(&ctx, &mut m, "_getmaxstdio", &[]), 512);
+        for (limit, ret, errno, max) in [
+            (2048i64, 2048i64, 0u32, 2048u64), (8192, 8192, 0, 8192), (8193, -1, 22, 8192), (512, 512, 0, 512),
+            (20, 20, 0, 20), (19, 19, 0, 19), (4, 4, 0, 4), (3, 3, 0, 3), (2, -1, 22, 3), (0, -1, 22, 3),
+            (-1, -1, 22, 3), (600, 600, 0, 600), (513, 513, 0, 513), (100_000, -1, 22, 513),
+        ] {
+            let errno_at = errno_block(&ctx, &mut m);
+            m.write_u32(errno_at, 0);
+            // A 32-bit caller's -1 is 0xFFFFFFFF in its slot.
+            let got = value(&ctx, &mut m, "_setmaxstdio", &[limit as u32 as u64]);
+            assert_eq!(got as u32 as i32 as i64, ret, "_setmaxstdio({limit})");
+            assert_eq!(m.read_u32(errno_at), Some(errno), "errno of _setmaxstdio({limit})");
+            assert_eq!(value(&ctx, &mut m, "_getmaxstdio", &[]), max, "after _setmaxstdio({limit})");
+        }
+    }
+
+    #[test]
+    fn setmaxstdio_keeps_a_limit_above_the_streams_open() {
+        // With 40 streams open besides the standard ones, Windows refused
+        // 20 and 30 (errno left alone) and took 50; closed again, 20.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let stdout = value(&ctx, &mut m, "__acrt_iob_func", &[1]);
+        assert_ne!(stdout, 0);
+        let opened: Vec<u32> = (0..40).map(|_| new_stream(&ctx, &mut m, 1)).collect();
+        let errno_at = errno_block(&ctx, &mut m);
+        for (limit, ret) in [(20i64, -1i64), (30, -1), (50, 50)] {
+            m.write_u32(errno_at, 0);
+            assert_eq!(value(&ctx, &mut m, "_setmaxstdio", &[limit as u64]) as u32 as i32 as i64, ret, "{limit}");
+            assert_eq!(m.read_u32(errno_at), Some(0));
+        }
+        assert_eq!(value(&ctx, &mut m, "_getmaxstdio", &[]), 50);
+        state(&ctx, |s| opened.iter().for_each(|va| { s.streams.remove(va); }));
+        assert_eq!(value(&ctx, &mut m, "_setmaxstdio", &[20]), 20);
     }
 
     #[test]
