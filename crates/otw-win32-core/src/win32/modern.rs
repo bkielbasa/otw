@@ -393,7 +393,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_u32(args[3], length);
             ok(u32::from(length != 0))
         }
-        "GetFinalPathNameByHandleW" | "GetFileInformationByHandleEx" => {
+        // The final path is nt's, the one implementation 64-bit programs
+        // reach (#1959): a 32-bit call goes to it too, with its arguments
+        // widened.
+        "GetFinalPathNameByHandleW" => {
+            let wide: Vec<u64> = args[..count].iter().map(|&a| u64::from(a)).collect();
+            crate::win32::nt::call(ctx, memory, name, &wide).map(|o| ApiOutcome::new(o.wide.map_or(o.value, |w| w as u32), count))
+        }
+        "GetFileInformationByHandleEx" => {
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
             ok(0)
         }

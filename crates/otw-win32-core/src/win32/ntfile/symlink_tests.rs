@@ -383,3 +383,24 @@ fn host_links_say_their_kind_and_target() {
         assert_eq!(decode(shown), None, "{shown:?}");
     }
 }
+
+/// GetFinalPathNameByHandleW through a link (#1959): a 32-bit and a
+/// 64-bit process get the same final path, the one `nt` gives.
+#[test]
+fn final_path_is_one_implementation_in_both_bitnesses() {
+    let mut got = Vec::new();
+    for wide in [true, false] {
+        let mut me = me("ntf1959f", wide);
+        let tf = path("t-file.txt");
+        assert_eq!(sym(&mut me, &path("s-file"), &tf, 0), (1, 0));
+        let (followed, _) = open(&mut me, &path("s-file"), GENERIC_READ, 0);
+        assert_ne!(followed, INVALID);
+        let n = me.call("GetFinalPathNameByHandleW", &[u64::from(followed), u64::from(DATA), 260, 0]) as usize;
+        assert_ne!(n, 0, "final path gle {}", gle(&me));
+        let units: Vec<u16> = me.m.read_bytes(DATA, n * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        got.push(String::from_utf16_lossy(&units));
+        me.call("CloseHandle", &[u64::from(followed)]);
+    }
+    assert_eq!(got[0], got[1], "32-bit and 64-bit");
+    assert_eq!(got[0], format!("\\\\?\\{}", path("t-file.txt")));
+}
