@@ -11,7 +11,7 @@ use super::db::{self, Value};
 use super::engine::System;
 
 /// Files by lower-cased path; registry keys by lower-cased path.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct MemSystem {
     pub files: BTreeMap<String, Vec<u8>>,
     pub dirs: Vec<String>,

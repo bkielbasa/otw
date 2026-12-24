@@ -9,8 +9,8 @@
 //!   decides each feature (its level against INSTALLLEVEL, `Condition`
 //!   rows, `ADDLOCAL`, `REMOVE`) and component (in a chosen feature, its
 //!   `Condition`).
-//! - The standard actions: AppSearch (`RegLocator`, `Signature`/
-//!   `DrLocator`), LaunchConditions, FindRelatedProducts and
+//! - The standard actions: AppSearch (`RegLocator`, `CompLocator`,
+//!   `Signature`/`DrLocator`), LaunchConditions, FindRelatedProducts and
 //!   RemoveExistingProducts (`Upgrade`), CreateFolders, InstallFiles (from
 //!   the package's cabinets, embedded `#name` or beside it, or its source
 //!   tree), RemoveFiles, WriteRegistryValues and RemoveRegistryValues,
@@ -1016,12 +1016,43 @@ impl Session {
                         self.set_prop(property, &found);
                     }
                 }
+            } else if let Some(locator) = self.db.records("CompLocator").into_iter().find(|r| r.str("Signature_") == signature) {
+                // An installed component's key path, a file (Type 1, the
+                // default) or a folder (0): with a Signature row, its file
+                // in that folder; without, the folder itself. Python's
+                // Tcl/Tk package finds python.exe so (#1876).
+                if let Some(found) = self.component_search(sys, locator.str("ComponentId"), locator.int("Type").unwrap_or(1), signature) {
+                    self.note(format!("AppSearch: {property} = {found}"));
+                    self.set_prop(property, &found);
+                }
             } else if let Some(locator) = self.db.records("DrLocator").into_iter().find(|r| r.str("Signature_") == signature) {
                 let path = self.format(locator.str("Path"));
                 if !path.is_empty() && sys.exists(&path) {
                     self.set_prop(property, &with_slash(&path));
                 }
             }
+        }
+    }
+
+    /// What a CompLocator search finds (see `app_search`).
+    fn component_search(&self, sys: &mut dyn System, component: &str, kind: i32, signature: &str) -> Option<String> {
+        let (_, key_path) = products::component(sys, component, None)?;
+        if key_path.is_empty() || key_path.starts_with(|c: char| c.is_ascii_digit()) {
+            return None; // a registry key path
+        }
+        let folder = if kind & 1 == 0 || key_path.ends_with('\\') {
+            with_slash(&key_path)
+        } else {
+            with_slash(key_path.rsplit_once('\\')?.0)
+        };
+        match self.db.records("Signature").into_iter().find(|r| r.str("Signature") == signature) {
+            Some(file) => {
+                let name = file.str("FileName");
+                let name = name.rsplit('|').next().unwrap_or(name);
+                let path = format!("{folder}{name}");
+                sys.exists(&path).then_some(path)
+            }
+            None => sys.exists(folder.trim_end_matches('\\')).then_some(folder),
         }
     }
 

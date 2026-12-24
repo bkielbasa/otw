@@ -456,3 +456,52 @@ fn a_custom_action_type_says_when_it_runs() {
     assert_eq!(Execution::of(1 | 0x600), Execution::Commit);
     assert_eq!(Execution::of(0x100 | 0x200), Execution::Immediate);
 }
+
+/// A package whose launch condition needs FOUND, which a CompLocator
+/// search sets from `component`'s key path: with `file`, that file beside
+/// it (a Signature row); without, its folder.
+fn searching_package(component: &str, file: Option<&str>, kind: Option<i32>) -> Vec<u8> {
+    use super::db;
+    use testing::{i, s};
+    let (component, file) = (component.to_string(), file.map(str::to_string));
+    testing::package_with("{6A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D}", "1.0", true, true, move |tables, _| {
+        for (name, _, rows) in tables.iter_mut() {
+            if *name == "LaunchCondition" {
+                rows.push(vec![s("FOUND"), s("No runtime was detected.")]);
+            }
+        }
+        tables.push(("AppSearch", vec![db::string_column("Property", true, false), db::string_column("Signature_", true, false)], vec![vec![s("FOUND"), s("RuntimeDll")]]));
+        tables.push((
+            "CompLocator",
+            vec![db::string_column("Signature_", true, false), db::string_column("ComponentId", false, false), db::int_column("Type", 2, false, true)],
+            vec![vec![s("RuntimeDll"), s(&component), kind.map_or(db::Value::Null, i)]],
+        ));
+        if let Some(file) = file {
+            tables.push(("Signature", vec![db::string_column("Signature", true, false), db::string_column("FileName", false, false)], vec![vec![s("RuntimeDll"), s(&file)]]));
+        }
+    })
+}
+
+#[test]
+fn app_search_finds_a_file_beside_an_installed_components_key_path() {
+    // #1876: Python's Tcl/Tk package looks for python.exe through the
+    // component of the executables package (ComponentSearch, FileSearch)
+    // and stops with "No Python 3.15 installation was detected" without.
+    let runtime = "{B33258FD-750C-3B42-8BE4-535B48E97DB4}";
+    let mut sys = MemSystem::default();
+    assert_eq!(install(&mut sys, testing::package(PRODUCT, "14.44.35211", true), &[]).0, ERROR_SUCCESS);
+    sys.files.insert("c:\\windows\\system\\other.dll".into(), b"MZ".to_vec());
+    sys.dirs.push("c:\\windows\\system".into());
+    // The file named in Signature (short|long), in the key path's folder.
+    let (_, session) = install(&mut sys.clone(), searching_package(runtime, Some("OTHER~1.DLL|other.dll"), None), &[]);
+    assert_eq!(session.prop("FOUND"), "C:\\WINDOWS\\SYSTEM\\other.dll", "{:#?}", session.log);
+    // A file that is not there, or a component nobody installed: nothing
+    // found, and the launch condition stops the install.
+    let (result, session) = install(&mut sys.clone(), searching_package(runtime, Some("missing.dll"), None), &[]);
+    assert_eq!((result, session.prop("FOUND")), (ERROR_INSTALL_FAILURE, String::new()));
+    let (result, _) = install(&mut sys.clone(), searching_package("{00000000-1111-2222-3333-444444444444}", Some("other.dll"), None), &[]);
+    assert_eq!(result, ERROR_INSTALL_FAILURE);
+    // No Signature row and Type 1: the key path's folder.
+    let (_, session) = install(&mut sys.clone(), searching_package(runtime, None, Some(1)), &[]);
+    assert_eq!(session.prop("FOUND"), "C:\\WINDOWS\\SYSTEM\\");
+}
