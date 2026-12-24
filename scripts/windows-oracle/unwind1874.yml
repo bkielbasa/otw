@@ -1,0 +1,36 @@
+name: unwind1874
+on:
+  push:
+    branches: [ci-1874]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: What RtlVirtualUnwind writes (#1874)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 unwind1874.c /O2
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "unwind1874.exe > out\unwind1874.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\unwind1874.txt | Select-Object -Last 10
+          Write-Host "unwind1874.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unwind1874-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

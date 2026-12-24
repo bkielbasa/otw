@@ -316,6 +316,58 @@ fn rtl_virtual_unwind_says_where_each_restored_register_was_saved() {
 }
 
 #[test]
+fn rtl_virtual_unwind_writes_only_the_registers_into_the_context() {
+    // Free Pascal's runtime (Double Commander) unwinds into a context
+    // buffer shorter than a CONTEXT, with its function's return address
+    // right after it; a whole CONTEXT written back sent the program to 0.
+    // Windows writes only the registers (unwind1874.c, run 51534452806).
+    let ctx = ApiContext::default();
+    let mut memory = Recorded::default();
+    let entry = function_saving_registers(&mut memory);
+    const S: u64 = 0x8_0000;
+    let mut regs = FullRegisters::default();
+    regs.rip = BASE + 0x5040;
+    regs.gpr[4] = S;
+    regs.gpr[5] = S + 0x10;
+    memory.write_u64((S + 0x48) as u32, 0xB3).unwrap(); // rbx
+    memory.write_u64((S + 0x58) as u32, BASE + 0x9999).unwrap(); // return address
+    const CONTEXT: u32 = 0x1_0000;
+    memory.write_bytes(CONTEXT, &[0xCD; 0x5D0]).unwrap();
+    let encoded = crate::kernel::context64::encode(&regs);
+    memory.write_bytes(CONTEXT + 0x78, &encoded[0x78..0x100]).unwrap();
+    memory.write_bytes(CONTEXT + 0x1A0, &encoded[0x1A0..0x2A0]).unwrap();
+    call(&ctx, &mut memory, "RtlVirtualUnwind", &[0, BASE, regs.rip, entry, CONTEXT as u64, 0, 0, 0]).unwrap();
+    let after = memory.read_bytes(CONTEXT, 0x5D0).unwrap();
+    assert!(after[..0x78].iter().all(|&b| b == 0xCD), "the header and the debug registers are left alone");
+    assert!(after[0x100..0x1A0].iter().all(|&b| b == 0xCD), "FltSave's header");
+    assert!(after[0x2A0..].iter().all(|&b| b == 0xCD), "past the XMM registers: nothing");
+    let unwound = crate::kernel::context64::decode(&after);
+    assert_eq!((unwound.rip, unwound.gpr[4], unwound.gpr[3]), (BASE + 0x9999, S + 0x60, 0xB3));
+}
+
+#[test]
+fn rtl_capture_context_writes_what_windows_writes_and_no_more() {
+    // Free Pascal's fpc_RaiseException captures into a TContext 0x60
+    // bytes shorter than a CONTEXT, its return address after it. Windows
+    // writes 0x30-0x48, 0x78-0x1A0 and 0x200-0x2A0 (unwind1874.c round 2,
+    // run 51565746780), with ContextFlags 0x10000F; XMM0 to XMM5
+    // (0x1A0-0x200) held the probe's fill, so OTW writes them too.
+    let ctx = ApiContext::default();
+    let mut memory = Recorded::default();
+    const CONTEXT: u32 = 0x1_0000;
+    memory.write_bytes(CONTEXT, &[0xCD; 0x5D0]).unwrap();
+    call(&ctx, &mut memory, "RtlCaptureContext", &[CONTEXT as u64]).unwrap();
+    let after = memory.read_bytes(CONTEXT, 0x5D0).unwrap();
+    let written: Vec<bool> = after.iter().map(|&b| b != 0xCD).collect();
+    for (from, to, expected) in
+        [(0, 0x30, false), (0x48, 0x78, false), (0x2A0, 0x5D0, false), (0x78, 0x100, true), (0x1A0, 0x2A0, true)]
+    {
+        assert!(written[from..to].iter().all(|&w| w == expected), "{from:#x}-{to:#x}");
+    }
+    assert_eq!(memory.read_u32(CONTEXT + 0x30).unwrap(), 0x10_000F);
+}
+
+#[test]
 fn an_epilogs_pops_say_where_the_registers_were() {
     // Inside an epilog the unwind reads the pops' slots: those are
     // the registers' places too.

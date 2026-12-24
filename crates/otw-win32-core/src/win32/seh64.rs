@@ -262,6 +262,37 @@ fn ctx_write(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters, unwoun
     }
 }
 
+/// RtlVirtualUnwind's x64 answer into the caller's context: the
+/// registers an unwind restores (the integer ones and RIP, the XMM ones
+/// in FltSave), nothing else. Windows writes no more (unwind1874.c, run
+/// 51534452806: of a buffer it was given, only RBX, RSP and RIP changed,
+/// and ContextFlags); a whole CONTEXT written over Free Pascal's shorter
+/// one overwrote its function's return address, and Double Commander
+/// jumped to 0 when it raised its first exception. Registers the unwind
+/// left alone are written back as they were read.
+fn write_unwound(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters) {
+    let bytes = crate::kernel::context64::encode(regs);
+    let _ = memory.write_bytes(va + 0x78, &bytes[0x78..0x100]);
+    let _ = memory.write_bytes(va + 0x1A0, &bytes[0x1A0..0x2A0]);
+}
+
+/// RtlCaptureContext's x64 context: ContextFlags to EFlags, the integer
+/// registers, RIP, FltSave's header and x87 area and the XMM registers,
+/// as Windows writes them (unwind1874.c round 2, run 51565746780: bytes
+/// 0x30-0x48, 0x78-0x1A0 and 0x200-0x2A0, nothing past them; XMM0 to
+/// XMM5 still held the probe's fill from its memcpy, so their bytes
+/// could not show). Free
+/// Pascal's TContext leaves out FltSave's 96 reserved bytes, so a whole
+/// CONTEXT written into its fpc_RaiseException's overwrote that
+/// function's return address and every exception Double Commander
+/// raised went unhandled.
+fn write_captured(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters) {
+    let bytes = crate::kernel::context64::encode(regs);
+    for (from, to) in [(0x30, 0x48), (0x78, 0x2A0)] {
+        let _ = memory.write_bytes(va + from as u32, &bytes[from..to]);
+    }
+}
+
 fn is_arm64_base(memory: &mut dyn GuestMemory, base: u64) -> bool {
     if base != 0 {
         let pe = rd32(memory, base + 0x3C) as u64;
@@ -601,7 +632,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "RtlCaptureContext" => {
             let regs = caller(memory);
-            ctx_write(memory, arg(0) as u32, &regs, true);
+            if memory.is_arm64() {
+                ctx_write(memory, arg(0) as u32, &regs, true);
+            } else {
+                write_captured(memory, arg(0) as u32, &regs);
+            }
             ok(0)
         }
         "RtlLookupFunctionEntry" => match lookup(ctx, memory, arg(0)) {
@@ -625,7 +660,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             set_reg_pc(arm64, &mut regs, arg(2));
             let mut saved = Saved::default();
             let (handler, data, frame) = virtual_unwind_saved(memory, arg(0) as u32, arg(1), arg(3), &mut regs, &mut saved);
-            ctx_write(memory, arg(4) as u32, &regs, true);
+            if arm64 {
+                ctx_write(memory, arg(4) as u32, &regs, true);
+            } else {
+                write_unwound(memory, arg(4) as u32, &regs);
+            }
             // Where the frame kept the registers it restored: CoreCLR
             // reads them back from there to resume after a catch.
             if arg(7) != 0 {
