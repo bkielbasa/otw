@@ -102,6 +102,29 @@ fn extents_join_neighbouring_clusters_and_find_any() {
 }
 
 #[test]
+fn a_file_read_on_is_asked_for_ahead_and_a_jump_asks_for_nothing() {
+    let size = 16u64 << 20;
+    let mut stream = Stream { next: u64::MAX, ahead: 0, window: 0 };
+    assert_eq!(stream.read(0, 4096, size), None, "a first read: nothing ahead");
+    assert_eq!(stream.read(4096, 4096, size), Some((4096, 8192 + AHEAD_LEAST)));
+    // Read on to the end: what is asked for follows on, never more than
+    // the most at a time ahead, up to the end and no further.
+    let mut asked = vec![(4096, 8192 + AHEAD_LEAST)];
+    for at in (8192..size).step_by(4096) {
+        asked.extend(stream.read(at, 4096, size));
+    }
+    for pair in asked.windows(2) {
+        assert_eq!(pair[0].1, pair[1].0, "follows on: {pair:?}");
+        assert!(pair[1].1 - pair[1].0 <= AHEAD_MOST);
+    }
+    assert_eq!(asked.last().unwrap().1, size);
+    assert!(asked.len() < 24, "{} asks for 16 MiB", asked.len());
+    // A jump: nothing, the window back to none.
+    assert_eq!(stream.read(1 << 20, 4096, size), None);
+    assert_eq!(stream.window, 0);
+}
+
+#[test]
 fn reads_in_parts_equal_the_whole_file_across_clusters_and_fragments() {
     let (_, fs, data) = fragmented();
     let entry = fs.entry("/frag.bin").unwrap();

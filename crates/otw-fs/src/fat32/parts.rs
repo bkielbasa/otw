@@ -67,11 +67,53 @@ impl Extents {
 pub(super) struct Chains {
     by_first: BTreeMap<u32, Arc<Extents>>,
     generation: u64,
+    /// Files being read, by first cluster (read ahead, #1827).
+    streams: BTreeMap<u32, Stream>,
 }
 
 impl Chains {
     /// How many chains are kept at most (then all are let go).
     const KEPT: usize = 4096;
+    /// How many files' reads are followed at most (then all are let go).
+    const STREAMS: usize = 64;
+}
+
+/// A file's reads: where the next one starts if it reads on, how far
+/// ahead of it the volume was asked for, and how far it is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Stream {
+    next: u64,
+    ahead: u64,
+    window: u64,
+}
+
+/// How far ahead a file read on from where its last read ended is read:
+/// at first, and at most (the window doubles with each read that goes
+/// on). Half of it read, the next half is asked for, a command at a time.
+pub const AHEAD_LEAST: u64 = 256 * 1024;
+pub const AHEAD_MOST: u64 = 2 * super::MOST_AT_ONCE;
+
+impl Stream {
+    /// A file `size` bytes long read `n` bytes from `offset`: the part of
+    /// it to ask the volume for now (with the read itself, if any of it
+    /// is in it), if it reads on from where its last read ended.
+    fn read(&mut self, offset: u64, n: u64, size: u64) -> Option<(u64, u64)> {
+        let end = offset + n;
+        let reading_on = self.next == offset;
+        self.next = end;
+        if !reading_on {
+            self.ahead = end;
+            self.window = 0;
+            return None;
+        }
+        self.window = (self.window * 2).clamp(AHEAD_LEAST, AHEAD_MOST);
+        if self.ahead >= (end + self.window / 2).min(size) {
+            return None;
+        }
+        let (from, to) = (self.ahead.max(offset), (end + self.window).min(size));
+        self.ahead = to;
+        (from < to).then_some((from, to))
+    }
 }
 
 impl Fat32FileSystem {
@@ -174,6 +216,19 @@ impl Fat32FileSystem {
         }
         let extents = self.extents(entry.cluster)?;
         let cluster_bytes = self.sectors_per_cluster as u64 * self.bytes_per_sector as u64;
+        // Read on from where the last read ended: what follows is asked
+        // for too, with this read in one command where they neighbour.
+        let ahead = {
+            let mut chains = self.chains();
+            if chains.streams.len() >= Chains::STREAMS && !chains.streams.contains_key(&entry.cluster) {
+                chains.streams.clear();
+            }
+            let stream = chains.streams.entry(entry.cluster).or_insert(Stream { next: u64::MAX, ahead: 0, window: 0 });
+            stream.read(offset, n as u64, size)
+        };
+        if let Some((from, to)) = ahead {
+            self.prefetch(&extents, cluster_bytes, from, to);
+        }
         let mut done = 0;
         while done < n {
             let at = offset + done as u64;
@@ -184,5 +239,19 @@ impl Fat32FileSystem {
             done += take;
         }
         Ok(n)
+    }
+
+    /// Ask the volume for the file's bytes `from`..`to` (its `extents`),
+    /// a run of neighbouring clusters at a time.
+    fn prefetch(&self, extents: &Extents, cluster_bytes: u64, from: u64, to: u64) {
+        let mut at = from;
+        while at < to {
+            let Some((cluster, run)) = extents.find((at / cluster_bytes) as u32) else { return };
+            let Ok(place) = self.cluster_offset(cluster) else { return };
+            let within = at % cluster_bytes;
+            let take = (run as u64 * cluster_bytes - within).min(to - at);
+            self.volume.prefetch(place + within, take);
+            at += take;
+        }
     }
 }

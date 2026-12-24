@@ -12,7 +12,7 @@ mod format;
 mod parts;
 mod write;
 
-pub use cache::{CachedVolume, BLOCK};
+pub use cache::{share_of_memory, CachedVolume, BLOCK, CACHE_LEAST, CACHE_MOST, MOST_AT_ONCE};
 pub use check::CheckReport;
 pub use format::format;
 pub use write::{slots_for_name, MemoryVolume};
@@ -49,6 +49,10 @@ pub trait Volume: Send + Sync {
     fn flush(&self) -> Result<(), Fat32Error> {
         Ok(())
     }
+    /// `length` bytes from `offset` will be read soon (a file read from
+    /// start to end): a volume that keeps what it reads may read them now,
+    /// in one command with their neighbours (#1827).
+    fn prefetch(&self, _offset: u64, _length: u64) {}
 }
 
 impl Volume for Vec<u8> {

@@ -290,22 +290,12 @@ pub fn partition_volume(partition: &Partition) -> PartitionVolume {
     fat32::CachedVolume::new(disk, sector, cache_limit)
 }
 
-/// The least a partition's cache keeps, and the most.
-const CACHE_LEAST: usize = 32 << 20;
-const CACHE_MOST: usize = 1 << 30;
-
-/// What a partition's cache may keep (#1806): an eighth of the memory,
-/// from 32 MiB to 1 GiB (a USB stick's random reads cost milliseconds
-/// each, the memory a 16 GiB laptop has to spare much less), and 32 MiB
-/// while less than an eighth of the memory is free (programs need it
-/// more). It was 32 MiB: Firefox's xul.dll alone is 172 MB.
-fn cache_limit() -> usize {
+/// What a partition's cache may keep, keeping `kept` (`fat32::share_of_memory`,
+/// #1806, #1827): up to a quarter of the memory while a quarter stays
+/// free. It was 32 MiB: Firefox's xul.dll alone is 172 MB.
+fn cache_limit(kept: usize) -> usize {
     let (total, free) = crate::memory();
-    if free < total / 8 {
-        CACHE_LEAST
-    } else {
-        (total / 8).clamp(CACHE_LEAST, CACHE_MOST)
-    }
+    fat32::share_of_memory(total, free, kept)
 }
 
 impl fat32::Volume for PartitionDisk {
