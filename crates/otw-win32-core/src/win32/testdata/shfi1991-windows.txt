@@ -1,0 +1,41 @@
+icons1991:
+  count after start: 50
+real b.exe attrs=0000 flags=4401 ret=small-list iIcon=50 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after real b.exe: 51
+real b.exe attrs=0000 flags=4401 ret=small-list iIcon=50 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after real b.exe: 51
+real c.exe attrs=0000 flags=4401 ret=small-list iIcon=51 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after real c.exe: 52
+real B2.EXE attrs=0000 flags=4401 ret=small-list iIcon=52 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after real B2.EXE: 53
+real noicon.exe attrs=0000 flags=4401 ret=small-list iIcon=2 dwAttributes=00000000 hIcon=null display="" type="Application"
+  count after real noicon.exe: 53
+real x.zz1 attrs=0000 flags=4401 ret=small-list iIcon=0 dwAttributes=00000000 hIcon=null display="" type="ZZ1 File"
+  count after real x.zz1: 53
+real d.zz1 attrs=0000 flags=4401 ret=small-list iIcon=53 dwAttributes=00000000 hIcon=null display="" type="ZZ1 File"
+  count after real d.zz1: 54
+real x.zz2 attrs=0000 flags=4401 ret=small-list iIcon=54 dwAttributes=00000000 hIcon=null display="" type="ZZ2 File"
+  count after real x.zz2: 55
+real x.zz3 attrs=0000 flags=4401 ret=small-list iIcon=54 dwAttributes=00000000 hIcon=null display="" type="ZZ3 File"
+  count after real x.zz3: 55
+real x.zz4 attrs=0000 flags=4401 ret=small-list iIcon=54 dwAttributes=00000000 hIcon=null display="" type="ZZ4 File"
+  count after real x.zz4: 55
+real x.zz5 attrs=0000 flags=4401 ret=small-list iIcon=55 dwAttributes=00000000 hIcon=null display="" type="ZZ5 File"
+  count after real x.zz5: 56
+real x.zz6 attrs=0000 flags=4401 ret=small-list iIcon=56 dwAttributes=00000000 hIcon=null display="" type="ZZ6 File"
+  count after real x.zz6: 57
+real x.zz7 attrs=0000 flags=4401 ret=small-list iIcon=57 dwAttributes=00000000 hIcon=null display="" type="ZZ7 File"
+  count after real x.zz7: 58
+real x.zz8 attrs=0000 flags=4401 ret=small-list iIcon=58 dwAttributes=00000000 hIcon=null display="" type="ZZ8 File"
+  count after real x.zz8: 59
+real x.zz9 attrs=0000 flags=4401 ret=small-list iIcon=59 dwAttributes=00000000 hIcon=null display="" type="ZZ9 File"
+  count after real x.zz9: 60
+real x.zz2 attrs=0000 flags=4401 ret=small-list iIcon=54 dwAttributes=00000000 hIcon=null display="" type="ZZ2 File"
+  count after real x.zz2: 60
+real b.exe large attrs=0000 flags=4000 ret=large-list iIcon=50 dwAttributes=00000000 hIcon=null display="" type=""
+real b.exe icon attrs=0000 flags=0101 ret=1 iIcon=50 dwAttributes=40000145 hIcon=icon display="" type=""
+attrs b.exe attrs=0080 flags=4011 ret=small-list iIcon=60 dwAttributes=00000000 hIcon=null display="" type=""
+name y.zz2 attrs=0080 flags=4011 ret=small-list iIcon=54 dwAttributes=00000000 hIcon=null display="" type=""
+name y.zz1 attrs=0080 flags=4011 ret=small-list iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+real system cmd.exe attrs=0000 flags=4001 ret=small-list iIcon=61 dwAttributes=00000000 hIcon=null display="" type=""
+  count after all: 62

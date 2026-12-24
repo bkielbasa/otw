@@ -192,6 +192,13 @@ pub fn type_name(ext: &str, hkcu: &str) -> Option<String> {
     class_value(hkcu, &prog_id, "FriendlyTypeName").filter(|name| !name.starts_with('@')).or_else(|| class_value(hkcu, &prog_id, ""))
 }
 
+/// The icon the class of `ext`'s files names for them (its `DefaultIcon`
+/// key's default value: `FILE,INDEX`, `FILE` or `%1`), if it names one.
+pub fn default_icon(ext: &str, hkcu: &str) -> Option<String> {
+    let prog_id = prog_id(ext, hkcu)?;
+    class_value(hkcu, &format!("{prog_id}\\DefaultIcon"), "")
+}
+
 /// The program that opens `ext` for the user, with how (None: nothing
 /// opens it).
 pub fn default_handler(ext: &str, hkcu: &str) -> Option<Handler> {

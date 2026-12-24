@@ -117,6 +117,16 @@ fn system_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32)
             let icon = crate::win32::shfileinfo::icon_handle(ctx, memory, image);
             call(ctx, memory, "COMCTL32.dll", "ImageList_ReplaceIcon", &[handle, u32::MAX, icon]);
         }
+        // (Up to the first image files bring, 50 as on Windows, then those
+        // the process met already, #1991.)
+        let document = crate::win32::shfileinfo::SystemImage::Shell(crate::win32::icon::ShellIcon::Document);
+        for _ in SYSTEM_IMAGES.len() as u32..crate::win32::shfileinfo::FIRST_ADDED {
+            let icon = crate::win32::shfileinfo::icon_handle(ctx, memory, document);
+            call(ctx, memory, "COMCTL32.dll", "ImageList_ReplaceIcon", &[handle, u32::MAX, icon]);
+        }
+        for icon in crate::win32::shfileinfo::added_icons(ctx) {
+            call(ctx, memory, "COMCTL32.dll", "ImageList_ReplaceIcon", &[handle, u32::MAX, icon]);
+        }
     }
     let mut shared = ctx.shared.borrow_mut();
     if at < 2 {
@@ -125,6 +135,15 @@ fn system_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32)
         shared.ext.get_mut::<MoreSystemLists>().0[at - 2] = handle;
     }
     handle
+}
+
+/// The system image lists made so far.
+pub(crate) fn system_lists(ctx: &ApiContext) -> Vec<u32> {
+    let mut shared = ctx.shared.borrow_mut();
+    let mut lists = shared.system_image_lists.to_vec();
+    lists.extend(shared.ext.get_mut::<MoreSystemLists>().0);
+    lists.retain(|&list| list != 0);
+    lists
 }
 
 /// Whether `list` is one of the system image lists (ImageList_Destroy
@@ -467,6 +486,14 @@ impl IconFile {
             }
         }
     }
+}
+
+/// A new icon handle (32 and 16 pixels) of `file`'s icon group `index`
+/// (its place, or -its resource id); None for a file without it.
+pub(crate) fn file_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[u8], index: i32) -> Option<u32> {
+    let source = icon_file(ctx, memory, file).ok()?;
+    let place = source.position(index)?;
+    source.handle(ctx, memory, place, 32).map(|(handle, _)| handle)
 }
 
 /// `PrivateExtractIcons(file, index, cx, cy, icons, ids, count, flags)`:

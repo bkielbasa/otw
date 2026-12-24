@@ -190,3 +190,122 @@ fn an_icon_of_the_kind_and_the_list_for_no_path() {
     let (answer, (icon, image, attributes, ..)) = ask(8, true, "", 0, 0x4001);
     assert_eq!((answer, icon, image, attributes), (SMALL, 0xCCCC_CCCC_CCCC_CCCC, 0xCCCC_CCCC, 0xCCCC_CCCC));
 }
+
+/// What Windows printed for the icons files bring (`shfi1920.c
+/// icons1991`, run 51661825719; x86 and x64 the same).
+const WINDOWS_ICONS: &str = include_str!("testdata/shfi1991-windows.txt");
+
+/// A program file with one icon group: a 32-pixel image of one colour.
+fn program_with_icon(is64: bool, rgb: u32) -> Vec<u8> {
+    let mut dib = Vec::new();
+    for value in [40u32, 32, 64] {
+        dib.extend(value.to_le_bytes());
+    }
+    dib.extend(1u16.to_le_bytes());
+    dib.extend(32u16.to_le_bytes());
+    dib.extend([0u8; 24]);
+    for _ in 0..32 * 32 {
+        dib.extend([rgb as u8, (rgb >> 8) as u8, (rgb >> 16) as u8, 0xFF]);
+    }
+    dib.extend(vec![0u8; 4 * 32]);
+    let mut group = vec![0, 0, 1, 0, 1, 0, 32, 32, 0, 0, 1, 0, 32, 0];
+    group.extend((dib.len() as u32).to_le_bytes());
+    group.extend(1u16.to_le_bytes());
+    crate::kernel::resources::testing::image_with(is64, &[(3, 1, dib), (14, 1, group)])
+}
+
+/// The probe's folder on a drive of the test's: copies of a program with
+/// an icon (b.exe, c.exe, B2.EXE, d.zz1), one without (noicon.exe), and
+/// files of kinds x.zz1 to x.zz9 whose classes' DefaultIcon are `%1`,
+/// `b.exe,0`, `b.exe`, `"b.exe",0`, `b.exe,1`, a file not there, another
+/// not there (Windows': cmd.exe), `noicon.exe,0` and `c.exe,0`; a
+/// process asking of them (its user's classes).
+fn icons_probe(x64: bool) -> (ApiContext, Sparse, crate::win32::crt::TestDir) {
+    let drive = crate::win32::crt::TestDir::drive(if x64 { "shfi1991w" } else { "shfi1991n" });
+    let dir = drive.join("p1991");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, rgb) in [("b.exe", 0x11), ("c.exe", 0x22), ("B2.EXE", 0x33), ("d.zz1", 0x44)] {
+        std::fs::write(dir.join(name), program_with_icon(x64, rgb)).unwrap();
+    }
+    std::fs::write(dir.join("noicon.exe"), crate::kernel::resources::testing::image_with(x64, &[])).unwrap();
+    for n in 1..=9 {
+        std::fs::write(dir.join(format!("x.zz{n}")), b"x").unwrap();
+    }
+    let ctx = ApiContext::default();
+    let classes = format!("{}\\Software\\Classes", ctx.shared.borrow().token.hkcu().join("\\"));
+    for (n, icon) in ["%1", "C:\\p1991\\b.exe,0", "C:\\p1991\\b.exe", "\"C:\\p1991\\b.exe\",0", "C:\\p1991\\b.exe,1", "C:\\p1991\\missing.exe,0", "C:\\WINDOWS\\System32\\cmd.exe,0", "C:\\p1991\\noicon.exe,0", "C:\\p1991\\c.exe,0"].into_iter().enumerate() {
+        let class = format!("otw1991.{}", n + 1);
+        crate::win32::registry::set_string(&format!("{classes}\\.zz{}", n + 1), "", class.as_bytes());
+        crate::win32::registry::set_string(&format!("{classes}\\{class}\\DefaultIcon"), "", icon.as_bytes());
+    }
+    (ctx, Sparse::new(if x64 { 8 } else { 4 }), drive)
+}
+
+/// SHGetFileInfoW(path, attributes, .., flags): iIcon, hIcon and the type
+/// name.
+fn shell_ask(ctx: &ApiContext, memory: &mut Sparse, path: &str, attributes: u32, flags: u32) -> (u32, u64, String) {
+    unicode::write_wide(memory, PATH, &unicode::ansi_to_wide(path.as_bytes()), true);
+    let ptr = memory.ptr_size();
+    let size = ptr + 8 + 340 * 2;
+    memory.write_bytes(INFO, &vec![0xCC; size as usize]).unwrap();
+    crate::win32::dispatch_with_memory(ctx, memory, "SHELL32.dll", &crate::kernel::pe::ImportName::ByName("SHGetFileInfoW".into()), &[PATH, attributes, INFO, size, flags], 0).unwrap();
+    let kind = String::from_utf16_lossy(&unicode::read_wstr(memory, INFO + ptr + 8 + 520));
+    (memory.read_u32(INFO + ptr).unwrap(), memory.read_ptr(INFO).unwrap(), kind)
+}
+
+/// Each file brings its icon to the system image lists as Windows'
+/// shell adds them: a program its own (one image per file, the same
+/// each time it is asked, one without icons the shell's 2); a kind whose
+/// DefaultIcon is `%1` the file's own if it has one (else 0); a
+/// DefaultIcon naming a file and group one image for each place however
+/// it is spelled, a group or file that is not there too; from 50 on, in
+/// the order met. 32- and 64-bit alike.
+#[test]
+fn files_bring_their_icons_in_windows_order() {
+    for x64 in [false, true] {
+        let (ctx, mut memory, _drive) = icons_probe(x64);
+        let mut replayed = 0;
+        let mut lines = WINDOWS_ICONS.lines();
+        while let Some(line) = lines.next() {
+            let (Some(end), true) = (line.find(" attrs="), line.starts_with("real ") && line.contains(" flags=4401 ")) else { continue };
+            let name = &line["real ".len()..end];
+            if name.contains(' ') {
+                continue;
+            }
+            let (image, _, kind) = shell_ask(&ctx, &mut memory, &format!("C:\\p1991\\{name}"), 0, 0x4401);
+            assert_eq!(image.to_string(), field(line, "iIcon"), "x64 {x64}: {line}");
+            assert_eq!(kind, field(line, "type"), "x64 {x64}: {line}");
+            let count = lines.next().and_then(|l| l.rsplit(": ").next()).unwrap();
+            assert_eq!((FIRST_ADDED + added_icons(&ctx).len() as u32).to_string(), count, "x64 {x64}: after {name}");
+            replayed += 1;
+        }
+        assert_eq!(replayed, 16);
+        // The large list's index is the small one's; SHGFI_ICON an icon
+        // of the image; by name, the class's place, `%1` none.
+        for (what, path, attributes, flags) in [("real b.exe large", "C:\\p1991\\b.exe", 0, 0x4000), ("real b.exe icon", "C:\\p1991\\b.exe", 0, 0x101), ("name y.zz2", "y.zz2", 0x80, 0x4011), ("name y.zz1", "y.zz1", 0x80, 0x4011)] {
+            let line = WINDOWS_ICONS.lines().find(|l| l.starts_with(&format!("{what} "))).unwrap();
+            let (image, icon, _) = shell_ask(&ctx, &mut memory, path, attributes, flags);
+            assert_eq!(image.to_string(), field(line, "iIcon"), "x64 {x64}: {line}");
+            assert_eq!(icon != 0, field(line, "hIcon") == "icon", "x64 {x64}: {line}");
+        }
+        // (The icon is the program's: its one colour.)
+        let (_, icon, _) = shell_ask(&ctx, &mut memory, "C:\\p1991\\c.exe", 0, 0x100);
+        let pixels = ctx.shared.borrow().gui.icons.get(&(icon as u32)).unwrap().large.pixels.clone();
+        assert!(pixels.iter().all(|&p| p.map(|p| p & 0xFF_FFFF) == Some(0x22)), "x64 {x64}");
+    }
+}
+
+/// DefaultIcon's spellings: `%1`, a file, a file and a group (by place
+/// or -resource id), quoted or not; nothing for an empty one.
+#[test]
+fn default_icon_places() {
+    let at = |file: &str, index| Some(IconPlace::At(file.into(), index));
+    assert_eq!(icon_place("%1"), Some(IconPlace::TheFile));
+    assert_eq!(icon_place("\"%1\""), Some(IconPlace::TheFile));
+    assert_eq!(icon_place("C:\\a b\\x.exe"), at("C:\\a b\\x.exe", 0));
+    assert_eq!(icon_place("C:\\a\\x.exe,0"), at("C:\\a\\x.exe", 0));
+    assert_eq!(icon_place(" C:\\a\\x.dll , -102 "), at("C:\\a\\x.dll", -102));
+    assert_eq!(icon_place("\"C:\\a,b\\x.exe\",3"), at("C:\\a,b\\x.exe", 3));
+    assert_eq!(icon_place("C:\\a,b\\x.ico"), at("C:\\a,b\\x.ico", 0));
+    assert_eq!(icon_place(""), None);
+}
