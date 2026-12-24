@@ -229,6 +229,16 @@ GUARDED = {
     "AppContainerRegisterSid", "AppContainerUnregisterSid", "AppContainerLookupMoniker",
     "DeriveCapabilitySidsFromName", "RtlDeriveCapabilitySidsFromName", "CreateAppContainerToken",
     "NtCreateLowBoxToken", "RegSetKeySecurity", "RegGetKeySecurity",
+    # KERNEL32 / USER32 / GDI32 / SHLWAPI / SHELL32 / OLE32: the W
+    # functions OTW does in UTF-16, their strings and outs (#2028).
+    "lstrcmpW", "lstrcmpiW", "lstrcpyW", "lstrcpynW", "lstrcatW", "GetLogicalDriveStringsW",
+    "CharUpperW", "CharLowerW", "CharNextW", "RegisterClassW", "RegisterClassExW",
+    "SystemParametersInfoW", "GetMonitorInfoW", "GetMonitorInfoA", "CreateFontIndirectW",
+    "GetObjectW", "EnumFontFamiliesExW", "PathFindFileNameW", "PathFindExtensionW", "PathIsUNCW",
+    "PathStripToRootW", "PathFileExistsW", "PathRemoveFileSpecW", "PathAddBackslashW",
+    "PathQuoteSpacesW", "PathUnquoteSpacesW", "PathAppendW", "PathCombineW",
+    "SHGetSpecialFolderLocation", "SHGetPathFromIDListW", "SHGetSpecialFolderPathW",
+    "SHGetFolderPathW", "ShellExecuteW", "CoCreateGuid",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

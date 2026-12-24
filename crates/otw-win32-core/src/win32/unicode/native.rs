@@ -123,9 +123,11 @@ pub fn compare_string(ctx: &ApiContext, lcid: u32, flags: u32, a: Option<&[u16]>
 }
 
 /// lstrcmp(i)W/A: -1, 0 or 1 as CompareString with `flags`; a NULL
-/// string is before every other one, and two are equal.
-pub fn lstrcmp(a: u32, b: u32, mut read: impl FnMut(u32) -> Vec<u16>, flags: u32) -> u32 {
-    match (a, b) {
+/// string is before every other one, and two are equal. The strings'
+/// addresses as the caller has them (whole for a 64-bit program's, whose
+/// may be above 4 GiB with a low half of 0, #2028).
+pub fn lstrcmp<A: Copy + Into<u64>>(a: A, b: A, mut read: impl FnMut(A) -> Vec<u16>, flags: u32) -> u32 {
+    match (a.into(), b.into()) {
         (0, 0) => 0,
         (0, _) => u32::MAX,
         (_, 0) => 1,
@@ -198,23 +200,25 @@ pub(super) fn native(
         // case): -1, 0, 1; NULL before any string (#700).
         "lstrcmpW" | "lstrcmpiW" => {
             let flags = if name == "lstrcmpiW" { collate::nls::NORM_IGNORECASE } else { 0 };
-            lstrcmp(args[0], args[1], |va| read_wstr(memory, va), flags)
+            lstrcmp(w(0), w(1), |va| read_wstr_at(memory, va), flags)
         }
+        // (The strings whole, #2028; the result, the destination, comes
+        // back whole through `x64::derived`.)
         "lstrcpyW" => {
-            let text = read_wstr(memory, args[1]);
-            write_wide(memory, args[0], &text, true);
+            let text = read_wstr_at(memory, w(1));
+            write_wide_at(memory, w(0), &text, true);
             args[0]
         }
         "lstrcpynW" => {
-            let text = read_wstr(memory, args[1]);
+            let text = read_wstr_at(memory, w(1));
             let max = (args[2] as usize).saturating_sub(1);
-            write_wide(memory, args[0], &text[..text.len().min(max)], true);
+            write_wide_at(memory, w(0), &text[..text.len().min(max)], true);
             args[0]
         }
         "lstrcatW" => {
-            let mut text = read_wstr(memory, args[0]);
-            text.extend(read_wstr(memory, args[1]));
-            write_wide(memory, args[0], &text, true);
+            let mut text = read_wstr_at(memory, w(0));
+            text.extend(read_wstr_at(memory, w(1)));
+            write_wide_at(memory, w(0), &text, true);
             args[0]
         }
         // (path, &high): the size the file takes, which is its size here.
@@ -248,7 +252,7 @@ pub(super) fn native(
             let units: Vec<u16> = crate::win32::crt::drive_strings().into_iter().map(u16::from).collect();
             if args[0] as usize >= units.len() {
                 let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-                let _ = memory.write_bytes(args[1], &bytes);
+                let _ = memory.write_bytes_at(w(1), &bytes);
                 (units.len() - 1) as u32
             } else {
                 units.len() as u32
@@ -591,16 +595,19 @@ pub(super) fn native(
         // ── USER32 ──
         "CharUpperW" | "CharLowerW" => {
             let upper = name == "CharUpperW";
-            if args[0] < 0x10000 {
+            // (A character by value under 0x10000, else the string,
+            // whole: a 64-bit program's may be above 4 GiB with a low
+            // half under 0x10000, #2028.)
+            if w(0) < 0x10000 {
                 case_map(args[0] as u16, upper) as u32
             } else {
-                let text: Vec<u16> = read_wstr(memory, args[0]).into_iter().map(|u| case_map(u, upper)).collect();
-                write_wide(memory, args[0], &text, true);
+                let text: Vec<u16> = read_wstr_at(memory, w(0)).into_iter().map(|u| case_map(u, upper)).collect();
+                write_wide_at(memory, w(0), &text, true);
                 args[0]
             }
         }
         "CharNextW" => {
-            let unit = read_wide_n(memory, args[0], 1);
+            let unit = read_wide_n_at(memory, w(0), 1);
             if unit.first().copied().unwrap_or(0) == 0 {
                 args[0]
             } else {
@@ -668,7 +675,7 @@ pub(super) fn native(
             let ex = name == "RegisterClassExW";
             let (layout, first) = crate::win32::x64::window_class(ex);
             let size = layout.size(memory.ptr_size() == 8) as usize;
-            let class = memory.read_bytes(args[0], size).unwrap_or_else(|| vec![0; size]);
+            let class = memory.read_bytes_at(w(0), size).unwrap_or_else(|| vec![0; size]);
             let copy = temps.bytes(ctx, memory, &class);
             let view = crate::win32::x64::View::new(memory, &layout, copy);
             let procedure = view.get_code(ctx, memory, first + 1);
@@ -703,10 +710,11 @@ pub(super) fn native(
             mark_unicode(ctx, args[1]);
             call_a(ctx, memory, dll, "SetWindowsHookExA", args, caller)
         }
+        // (pvParam whole: a 64-bit program's may be above 4 GiB, #2028.)
         "SystemParametersInfoW" => match args[0] {
             // SPI_GETNONCLIENTMETRICS: five LOGFONTs in NONCLIENTMETRICS.
             0x29 => {
-                let size = memory.read_u32(args[2]).unwrap_or(500);
+                let size = memory.read_u32_at(w(2)).unwrap_or(500);
                 let temp = temps.zeroed(ctx, memory, 344);
                 let _ = memory.write_u32(temp, 344);
                 let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x29, 344, temp, 0], caller);
@@ -725,15 +733,15 @@ pub(super) fn native(
                     // iPaddedBorderWidth (#896), or the one set (#1523).
                     wide[500..504].copy_from_slice(&ansi[340..344]);
                 }
-                let _ = memory.write_bytes(args[2], &wide);
+                let _ = memory.write_bytes_at(w(2), &wide);
                 result
             }
             // SPI_SETNONCLIENTMETRICS: a NONCLIENTMETRICSW of 504 bytes or
             // 500 (without iPaddedBorderWidth); FALSE for another size or
             // none, the last error left alone (#1523).
             0x2A => {
-                let size = if args[2] == 0 { 0 } else { memory.read_u32(args[2]).unwrap_or(0) };
-                match (size == 500 || size == 504).then(|| memory.read_bytes(args[2], size as usize)).flatten() {
+                let size = if w(2) == 0 { 0 } else { memory.read_u32_at(w(2)).unwrap_or(0) };
+                match (size == 500 || size == 504).then(|| memory.read_bytes_at(w(2), size as usize)).flatten() {
                     Some(wide) => {
                         let mut ansi = wide[..24].to_vec();
                         ansi.extend(logfont_w_to_a(&wide[24..116]));
@@ -757,12 +765,12 @@ pub(super) fn native(
                 let temp = temps.zeroed(ctx, memory, 60);
                 let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x1F, 60, temp, 0], caller);
                 let ansi = memory.read_bytes(temp, 60).unwrap_or_else(|| vec![0; 60]);
-                let _ = memory.write_bytes(args[2], &logfont_a_to_w(&ansi));
+                let _ = memory.write_bytes_at(w(2), &logfont_a_to_w(&ansi));
                 result
             }
             // SPI_SETICONTITLELOGFONT: a LOGFONTW (#1201).
-            0x22 => match memory.read_bytes(args[2], 92) {
-                Some(wide) if args[2] != 0 => {
+            0x22 => match memory.read_bytes_at(w(2), 92) {
+                Some(wide) if w(2) != 0 => {
                     let temp = temps.zeroed(ctx, memory, 60);
                     let _ = memory.write_bytes(temp, &logfont_w_to_a(&wide));
                     call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x22, 60, temp, args[3]], caller)
@@ -772,11 +780,11 @@ pub(super) fn native(
             // SPI_GETICONMETRICS, SPI_SETICONMETRICS: ICONMETRICSW is
             // four numbers and a LOGFONTW, 108 bytes that it must say
             // (#1201).
-            0x2D | 0x2E if args[2] == 0 || memory.read_u32(args[2]) != Some(108) => 0,
+            0x2D | 0x2E if w(2) == 0 || memory.read_u32_at(w(2)) != Some(108) => 0,
             0x2D | 0x2E => {
                 let temp = temps.zeroed(ctx, memory, 76);
                 if args[0] == 0x2E {
-                    let wide = memory.read_bytes(args[2], 108).unwrap_or_else(|| vec![0; 108]);
+                    let wide = memory.read_bytes_at(w(2), 108).unwrap_or_else(|| vec![0; 108]);
                     let mut ansi = wide[..16].to_vec();
                     ansi.extend(logfont_w_to_a(&wide[16..]));
                     let _ = memory.write_bytes(temp, &ansi);
@@ -788,7 +796,7 @@ pub(super) fn native(
                     let mut wide = ansi[..16].to_vec();
                     wide[..4].copy_from_slice(&108u32.to_le_bytes());
                     wide.extend(logfont_a_to_w(&ansi[16..]));
-                    let _ = memory.write_bytes(args[2], &wide);
+                    let _ = memory.write_bytes_at(w(2), &wide);
                 }
                 result
             }
@@ -804,13 +812,13 @@ pub(super) fn native(
             // SPI_GETDESKWALLPAPER: uiParam is the buffer's size in
             // characters; the path whole, not its code-page form (#782).
             0x73 => {
-                if args[2] == 0 || args[1] == 0 {
+                if w(2) == 0 || args[1] == 0 {
                     0
                 } else {
                     let size = args[1].min(32768);
                     let (result, mut wide) = a_path_out(ctx, memory, dll, "SystemParametersInfoA", &[0x73, 0, 0, args[3]], 2, Some(1), caller);
                     wide.truncate(size as usize - 1);
-                    write_wide(memory, args[2], &wide, true);
+                    write_wide_at(memory, w(2), &wide, true);
                     result
                 }
             }
@@ -881,18 +889,19 @@ pub(super) fn native(
         "GetMonitorInfoW" | "GetMonitorInfoA" => {
             // MONITORINFO: rcMonitor, rcWork, dwFlags (MONITORINFOF_PRIMARY).
             let (width, height) = ctx.shared.borrow().gui.screen;
-            let size = memory.read_u32(args[1]).unwrap_or(40);
+            // (The MONITORINFO whole, #2028.)
+            let size = memory.read_u32_at(w(1)).unwrap_or(40);
             let mut info = Vec::new();
             let work = crate::win32::user::work_area(&ctx.shared.borrow().gui);
             for value in [0, 0, width, height, work.left, work.top, work.right, work.bottom, 1] {
                 info.extend_from_slice(&(value as u32).to_le_bytes());
             }
-            let _ = memory.write_bytes(args[1] + 4, &info);
+            let _ = memory.write_bytes_at(w(1) + 4, &info);
             if size >= 72 {
                 if name == "GetMonitorInfoW" {
-                    write_wide(memory, args[1] + 40, &"\\\\.\\DISPLAY1".encode_utf16().collect::<Vec<_>>(), true);
+                    write_wide_at(memory, w(1) + 40, &"\\\\.\\DISPLAY1".encode_utf16().collect::<Vec<_>>(), true);
                 } else {
-                    let _ = memory.write_bytes(args[1] + 40, b"\\\\.\\DISPLAY1\0");
+                    let _ = memory.write_bytes_at(w(1) + 40, b"\\\\.\\DISPLAY1\0");
                 }
             }
             1
@@ -900,7 +909,7 @@ pub(super) fn native(
         "CopyIcon" => args[0],
         // ── GDI32 ──
         "CreateFontIndirectW" => {
-            let wide = memory.read_bytes(args[0], 92).unwrap_or_else(|| vec![0; 92]);
+            let wide = memory.read_bytes_at(w(0), 92).unwrap_or_else(|| vec![0; 92]);
             let font = temps.bytes(ctx, memory, &logfont_w_to_a(&wide));
             call_a(ctx, memory, dll, "CreateFontIndirectA", &[font], caller)
         }
@@ -910,14 +919,14 @@ pub(super) fn native(
             // (An extended pen with nine style entries is 60 bytes too.)
             let font = matches!(ctx.shared.borrow().gdi.objects.get(&args[0]), Some(crate::win32::gdi::GdiObject::Font(_)));
             if size == 60 && font {
-                if args[2] == 0 {
+                if w(2) == 0 {
                     92
                 } else {
                     let temp = temps.zeroed(ctx, memory, 60);
                     call_a(ctx, memory, dll, "GetObjectA", &[args[0], 60, temp], caller);
                     let ansi = memory.read_bytes(temp, 60).unwrap_or_else(|| vec![0; 60]);
                     let wide = logfont_a_to_w(&ansi);
-                    let _ = memory.write_bytes(args[2], &wide[..wide.len().min(args[1] as usize)]);
+                    let _ = memory.write_bytes_at(w(2), &wide[..wide.len().min(args[1] as usize)]);
                     (args[1]).min(92)
                 }
             } else {
@@ -925,34 +934,37 @@ pub(super) fn native(
             }
         }
         "EnumFontFamiliesExW" => {
-            let filter = (args[1] != 0).then(|| {
-                let face = memory.read_bytes(args[1] + 28, 64).unwrap_or_default();
+            // (The LOGFONTW whole, #2028.)
+            let filter = (w(1) != 0).then(|| {
+                let face = memory.read_bytes_at(w(1) + 28, 64).unwrap_or_default();
                 let units: Vec<u16> = face.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
                 wide_to_ansi(&units)
             });
             // lfCharSet (DEFAULT_CHARSET where no LOGFONT is given).
-            let charset = if args[1] != 0 { memory.read_bytes(args[1] + 23, 1).map_or(1, |b| b[0]) } else { 1 };
+            let charset = if w(1) != 0 { memory.read_bytes_at(w(1) + 23, 1).map_or(1, |b| b[0]) } else { 1 };
             let request = crate::win32::gdi::EnumRequest::new(crate::win32::gdi::EnumCall::Ex, filter, charset);
             crate::win32::gdi::enum_font_families(ctx, memory, &request, args[2], args[3], true)
         }
         // ── SHLWAPI ──
+        // (The paths whole, #2028; a pointer into one comes back whole
+        // through `x64::derived`.)
         "PathFindFileNameW" => {
-            let path = read_wstr(memory, args[0]);
+            let path = read_wstr_at(memory, w(0));
             let start = path.iter().rposition(|&u| u == b'\\' as u16 || u == b'/' as u16 || u == b':' as u16).map(|i| i + 1).unwrap_or(0);
             args[0] + start as u32 * 2
         }
         "PathFindExtensionW" => {
-            let path = read_wstr(memory, args[0]);
+            let path = read_wstr_at(memory, w(0));
             let name_start = path.iter().rposition(|&u| u == b'\\' as u16).map(|i| i + 1).unwrap_or(0);
             let dot = path[name_start..].iter().rposition(|&u| u == b'.' as u16).map(|i| i + name_start);
             args[0] + dot.unwrap_or(path.len()) as u32 * 2
         }
         "PathIsUNCW" => {
-            let path = read_wstr(memory, args[0]);
+            let path = read_wstr_at(memory, w(0));
             u32::from(path.starts_with(&[b'\\' as u16, b'\\' as u16]))
         }
         "PathStripToRootW" => {
-            let path = read_wstr(memory, args[0]);
+            let path = read_wstr_at(memory, w(0));
             let root: Vec<u16> = if path.len() >= 2 && path[1] == b':' as u16 {
                 let mut root = path[..2].to_vec();
                 root.push(b'\\' as u16);
@@ -960,63 +972,63 @@ pub(super) fn native(
             } else {
                 path.iter().take_while(|&&u| u != b'\\' as u16).copied().collect()
             };
-            write_wide(memory, args[0], &root, true);
+            write_wide_at(memory, w(0), &root, true);
             u32::from(!root.is_empty())
         }
         "PathFileExistsW" => {
-            let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
+            let path = crate::win32::crt::wide_path(&read_wstr_at(memory, w(0)));
             u32::from(crate::win32::crt::host_path_in(ctx, &path).is_some_and(|p| p.exists()))
         }
         "PathRemoveFileSpecW" => {
-            let path = read_wstr(memory, args[0]);
+            let path = read_wstr_at(memory, w(0));
             match path.iter().rposition(|&u| u == b'\\' as u16) {
                 Some(index) => {
                     let keep = if index == 2 && path.get(1) == Some(&(b':' as u16)) { 3 } else { index };
-                    write_wide(memory, args[0], &path[..keep], true);
+                    write_wide_at(memory, w(0), &path[..keep], true);
                     u32::from(keep < path.len())
                 }
                 None => 0,
             }
         }
         "PathAddBackslashW" => {
-            let mut path = read_wstr(memory, args[0]);
+            let mut path = read_wstr_at(memory, w(0));
             if path.last() != Some(&(b'\\' as u16)) {
                 path.push(b'\\' as u16);
-                write_wide(memory, args[0], &path, true);
+                write_wide_at(memory, w(0), &path, true);
             }
             args[0] + path.len() as u32 * 2
         }
         // A path with a space in quotes (it fits in MAX_PATH), as a
         // command line or a service's ImagePath wants it; and back.
         "PathQuoteSpacesW" => {
-            let path = read_wstr(memory, args[0]);
+            let path = read_wstr_at(memory, w(0));
             if path.contains(&(b' ' as u16)) && path.len() + 3 <= 260 {
                 let quoted: Vec<u16> = [b'"' as u16].into_iter().chain(path).chain([b'"' as u16]).collect();
-                write_wide(memory, args[0], &quoted, true);
+                write_wide_at(memory, w(0), &quoted, true);
                 1
             } else {
                 0
             }
         }
         "PathUnquoteSpacesW" => {
-            let path = read_wstr(memory, args[0]);
+            let path = read_wstr_at(memory, w(0));
             if path.len() >= 2 && path.first() == Some(&(b'"' as u16)) && path.last() == Some(&(b'"' as u16)) {
-                write_wide(memory, args[0], &path[1..path.len() - 1], true);
+                write_wide_at(memory, w(0), &path[1..path.len() - 1], true);
                 1
             } else {
                 0
             }
         }
         "PathAppendW" | "PathCombineW" => {
-            let (target, first, second) = if name == "PathAppendW" { (args[0], args[0], args[1]) } else { (args[0], args[1], args[2]) };
-            let mut path = read_wstr(memory, first);
-            let more = read_wstr(memory, second);
+            let (target, first, second) = if name == "PathAppendW" { (0, 0, 1) } else { (0, 1, 2) };
+            let mut path = read_wstr_at(memory, w(first));
+            let more = read_wstr_at(memory, w(second));
             if !path.is_empty() && path.last() != Some(&(b'\\' as u16)) && more.first() != Some(&(b'\\' as u16)) {
                 path.push(b'\\' as u16);
             }
             path.extend(more);
-            write_wide(memory, target, &path, true);
-            if name == "PathAppendW" { 1 } else { target }
+            write_wide_at(memory, w(target), &path, true);
+            if name == "PathAppendW" { 1 } else { args[target] }
         }
         // ── SHELL32 ──
         "SHGetSpecialFolderLocation" => {
@@ -1027,29 +1039,31 @@ pub(super) fn native(
             }) {
                 Some(list) => {
                     let pidl = crate::win32::shellfolder::alloc_list(ctx, memory, &list);
-                    let _ = memory.write_ptr(args[2], u64::from(pidl));
+                    let _ = memory.write_ptr_at(w(2), u64::from(pidl));
                     0
                 }
                 None => {
-                    let _ = memory.write_ptr(args[2], 0);
+                    let _ = memory.write_ptr_at(w(2), 0);
                     0x8000_4005 // E_FAIL
                 }
             }
         }
-        "SHGetPathFromIDListW" => match pidl_path(memory, args[0]) {
+        // (The list is OTW's, in the process heap.)
+        "SHGetPathFromIDListW" => match pidl_path(memory, args[0]) { // guard: values (an item list OTW made)
             Some(path) => {
-                // (The whole name, #703: not through the code page.)
-                write_wide(memory, args[1], &path.encode_utf16().collect::<Vec<_>>(), true);
+                // (The whole name, #703: not through the code page; at
+                // the buffer's whole address, #2028.)
+                write_wide_at(memory, w(1), &path.encode_utf16().collect::<Vec<_>>(), true);
                 1
             }
             None => 0,
         },
         "SHGetSpecialFolderPathW" | "SHGetFolderPathW" => {
-            let (csidl, out) = if name == "SHGetFolderPathW" { (args[1] & 0xFF, args[4]) } else { (args[2] & 0xFF, args[1]) };
+            let (csidl, out) = if name == "SHGetFolderPathW" { (args[1] & 0xFF, w(4)) } else { (args[2] & 0xFF, w(1)) };
             match special_folder(ctx, csidl) {
                 Some(path) => {
                     let _ = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write).map(std::fs::create_dir_all);
-                    write_wide(memory, out, &path.encode_utf16().collect::<Vec<_>>(), true);
+                    write_wide_at(memory, out, &path.encode_utf16().collect::<Vec<_>>(), true);
                     if name == "SHGetFolderPathW" { 0 } else { 1 }
                 }
                 None => {
@@ -1066,13 +1080,14 @@ pub(super) fn native(
         // Text imports it, #1914.)
         "SHChangeNotify" | "SHAddToRecentDocs" => 0,
         "ShellExecuteW" => {
-            let operation = String::from_utf8_lossy(&wide_to_ansi(&read_wstr(memory, args[1]))).into_owned();
+            // (The texts at their whole addresses, #2028.)
+            let operation = if w(1) == 0 { String::new() } else { String::from_utf8_lossy(&wide_to_ansi(&read_wstr_at(memory, w(1)))).into_owned() };
             // (The file and the folder are paths: UTF-8, whole, #706.)
-            let file = String::from_utf16_lossy(&read_wstr(memory, args[2]));
+            let file = String::from_utf16_lossy(&read_wstr_at(memory, w(2)));
             let opens = operation.is_empty() || operation.eq_ignore_ascii_case("open") || operation.eq_ignore_ascii_case("runas");
             // (The parameters too: the program's command line whole, #726.)
-            let parameters = if args[3] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[3])) };
-            let directory = if args[4] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[4])) };
+            let parameters = if w(3) == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr_at(memory, w(3))) };
+            let directory = if w(4) == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr_at(memory, w(4))) };
             // A shortcut: its target, with its arguments and folder (#1820).
             // (And its show command, #1829.)
             let (file, parameters, directory, show, link) = crate::win32::lnk::for_shell_execute(ctx, file.into_bytes(), parameters, directory, args[5]);
@@ -1119,7 +1134,7 @@ pub(super) fn native(
                 state ^= state << 17;
                 bytes.push(state as u8);
             }
-            let _ = memory.write_bytes(args[0], &bytes);
+            let _ = memory.write_bytes_at(w(0), &bytes);
             0
         }
         "LresultFromObject" => 0,

@@ -46,6 +46,8 @@ mod hook_tests;
 mod codepage_tests;
 #[cfg(test)]
 mod multibyte_tests;
+#[cfg(test)]
+mod high_tests;
 
 pub use dbcs::{dbcs, Dbcs};
 pub use self::{multibyte::*, codepage::*, text::*, chars::*, messages::*, counts::*, native::*, version::*};

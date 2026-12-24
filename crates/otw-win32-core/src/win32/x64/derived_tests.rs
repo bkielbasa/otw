@@ -5,22 +5,59 @@ use crate::platform::prelude::*;
 use super::*;
 use crate::kernel::pe::ImportName;
 use crate::kernel::syscall::Args;
-use crate::win32::nt6::testing::{guest_string, x64, Sparse};
+use crate::win32::nt6::testing::{guest_string, Sparse};
 use crate::win32::GuestMemory;
 
 /// A 64-bit image above 4 GiB, and its low alias the subsystem reads it at.
 const HIGH: u64 = 0x1_4000_0000;
 const LOW: u32 = 0x4000_0000;
 
-fn call(ctx: &crate::win32::ApiContext, memory: &mut Sparse, dll: &str, name: &str, args: &[u64]) -> u64 {
+/// The image at HIGH, the same bytes as its low alias at LOW: a function
+/// that reads its argument whole (#2028) and one that still reads it at
+/// its low half see the same string.
+struct Aliased(Sparse);
+
+impl Aliased {
+    fn at(va: u64) -> Option<u32> {
+        if (HIGH..HIGH + 0x1000_0000).contains(&va) { Some(LOW + (va - HIGH) as u32) } else { u32::try_from(va).ok() }
+    }
+}
+
+impl GuestMemory for Aliased {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.0.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.0.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.0.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        self.0.ptr_size()
+    }
+    fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+        self.0.read_bytes(Self::at(va)?, len)
+    }
+    fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+        self.0.write_bytes(Self::at(va)?, bytes)
+    }
+}
+
+fn x64() -> (crate::win32::ApiContext, Aliased) {
+    let (ctx, memory) = crate::win32::nt6::testing::x64();
+    (ctx, Aliased(memory))
+}
+
+fn call(ctx: &crate::win32::ApiContext, memory: &mut Aliased, dll: &str, name: &str, args: &[u64]) -> u64 {
     let args = Args::from_wide(args, true);
     let outcome = crate::win32::x64::call(ctx, memory, dll, &ImportName::ByName(name.into()), &args, 0);
     outcome.unwrap_or_else(|| panic!("{name} not handled")).wide.unwrap_or_else(|| panic!("{name}: no wide result"))
 }
 
-/// `text` (as `function` takes it) at `offset` into the image (where the
-/// subsystem reads it, its low alias).
-fn put(memory: &mut Sparse, function: &str, offset: u32, text: &str) -> u64 {
+/// `text` (as `function` takes it) at `offset` into the image (its low
+/// alias, where a function that cuts the address reads it).
+fn put(memory: &mut Aliased, function: &str, offset: u32, text: &str) -> u64 {
     memory.write_bytes(LOW + offset, &guest_string(function, text)).unwrap();
     HIGH + u64::from(offset)
 }
