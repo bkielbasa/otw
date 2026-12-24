@@ -65,6 +65,61 @@ fn an_ilc_mirror_lists_images_are_not_reflected_on_a_mirrored_dc() {
     }
 }
 
+/// #1880 (scripts/windows-oracle/winscp1878.c's mask1880 lines, Server
+/// 2025 and 2022, x86 and x64): ILD_MASK draws a list's mask as SRCAND
+/// does, black where the image shows, the DC kept where it is
+/// see-through, into a colour or a monochrome bitmap; a list without
+/// ILC_MASK draws its image. The Delphi VCL copies an image so (an
+/// ILD_NORMAL draw for its colours, an ILD_MASK one into a monochrome
+/// bitmap for its mask, then ImageList_Add of the two): WinSCP's Login
+/// button image, drawn whole into the monochrome bitmap, kept only its
+/// darkest pixels, a green square's outline.
+#[test]
+fn ild_mask_draws_a_lists_mask_as_srcand() {
+    for ptr in [4u32, 8] {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+        let gdi = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value
+        };
+        let dc = gdi(&mut memory, "CreateCompatibleDC", &[0]);
+        let colour = gdi(&mut memory, "CreateBitmap", &[3, 1, 1, 32, 0]);
+        let mono = gdi(&mut memory, "CreateBitmap", &[3, 1, 1, 1, 0]);
+        const WHITENESS: u32 = 0x00FF_0062;
+        const BLACKNESS: u32 = 0x0000_0042;
+        const ILD_MASK: u32 = 0x10;
+        // A see-through pixel, a green one, a white one.
+        let pixels = vec![None, Some(0x00_FF00), Some(0xFF_FFFF)];
+        for (flags, ex) in [(0x21u32, false), (0x21, true), (0x20, false)] {
+            let list = dispatch(&ctx, &mut memory, "ImageList_Create", &[3, 1, flags, 1, 1]).unwrap().value;
+            ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&list).unwrap().push(vec![IconImage { width: 3, height: 1, pixels: pixels.clone() }]);
+            for (bitmap, fill, want) in [
+                (colour, WHITENESS, if flags & 1 != 0 { [0xFF_FFFF, 0, 0] } else { [0xFF_FFFF, 0x00_FF00, 0xFF_FFFF] }),
+                (colour, BLACKNESS, if flags & 1 != 0 { [0, 0, 0] } else { [0, 0x00_FF00, 0xFF_FFFF] }),
+                (mono, WHITENESS, [0xFF_FFFF, 0, 0]),
+            ] {
+                // (A colour image into a monochrome bitmap is GDI's
+                // conversion, not this.)
+                if bitmap == mono && flags & 1 == 0 {
+                    continue;
+                }
+                gdi(&mut memory, "SelectObject", &[dc, bitmap]);
+                gdi(&mut memory, "PatBlt", &[dc, 0, 0, 3, 1, fill]);
+                let drew = if ex {
+                    dispatch(&ctx, &mut memory, "ImageList_DrawEx", &[list, 0, dc, 0, 0, 0, 0, CLR_NONE, CLR_DEFAULT, ILD_MASK])
+                } else {
+                    dispatch(&ctx, &mut memory, "ImageList_Draw", &[list, 0, dc, 0, 0, ILD_MASK])
+                };
+                assert_eq!(drew.unwrap().value, 1);
+                let got: Vec<u32> = (0..3).map(|x| gdi(&mut memory, "GetPixel", &[dc, x, 0]) & 0xFF_FFFF).collect();
+                // (GetPixel answers COLORREFs: white and black read the same.)
+                let want: Vec<u32> = want.iter().map(|&rgb| crate::win32::gfx::rgb_to_colorref(rgb)).collect();
+                assert_eq!(got, want, "{ptr}-byte pointers, flags {flags:#x}, DrawEx {ex}, bitmap {bitmap:#x}, fill {fill:#x}");
+            }
+        }
+    }
+}
+
 #[test]
 fn bitmaps_split_into_images() {
     let list = ImageList { width: 2, height: 1, ..ImageList::default() };
