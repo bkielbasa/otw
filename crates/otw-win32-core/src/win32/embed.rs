@@ -36,7 +36,8 @@ pub struct Geometry {
     pub client: (i32, i32),
     /// The window's rectangle on the screen (left, top, right, bottom).
     pub rect: (i32, i32, i32, i32),
-    /// It and its ancestors are visible.
+    /// It and its ancestors are visible (IsWindowVisible: a minimized
+    /// window is, #1855).
     pub visible: bool,
 }
 
@@ -152,13 +153,13 @@ pub fn geometry_of(hwnd: u32) -> Option<Geometry> {
 
 /// The geometry of this process's windows: the top-level ones, or all.
 pub fn geometry_list(gui: &crate::win32::GuiState, all: bool) -> Vec<(u32, Geometry)> {
-    use crate::win32::user::{client_size, is_visible_chain, window_screen_rect, WS_CHILD};
+    use crate::win32::user::{client_size, is_window_visible, window_screen_rect, WS_CHILD};
     gui.windows
         .iter()
         .filter(|w| all || w.parent == 0 || w.style & WS_CHILD == 0)
         .map(|w| {
             let r = window_screen_rect(gui, w.hwnd);
-            (w.hwnd, Geometry { client: client_size(w), rect: (r.left, r.top, r.right, r.bottom), visible: is_visible_chain(gui, w.hwnd) })
+            (w.hwnd, Geometry { client: client_size(w), rect: (r.left, r.top, r.right, r.bottom), visible: is_window_visible(gui, w.hwnd) })
         })
         .collect()
 }

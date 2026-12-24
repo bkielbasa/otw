@@ -226,7 +226,7 @@ pub(super) fn dispatch_call(
             if let Some(geometry) = foreign_geometry(ctx, args[0]) {
                 return ok(geometry.visible as u32);
             }
-            ok(is_visible_chain(&ctx.shared.borrow().gui, args[0]) as u32)
+            ok(is_window_visible(&ctx.shared.borrow().gui, args[0]) as u32)
         }
         "IsWindowEnabled" => ok(ctx
             .shared
@@ -242,12 +242,14 @@ pub(super) fn dispatch_call(
             .window(args[0])
             .map(|w| w.minimized)
             .unwrap_or(false) as u32),
+        // (A window minimized from maximized is not, until it is restored
+        // to maximized: `maximized` keeps where it goes back to, #1855.)
         "IsZoomed" => ok(ctx
             .shared
             .borrow()
             .gui
             .window(args[0])
-            .map(|w| w.maximized)
+            .map(|w| w.maximized && !w.minimized)
             .unwrap_or(false) as u32),
         "EnableWindow" => ok(enable_window(ctx, memory, args[0], args[1] != 0) as u32),
         "SetWindowTextA" => {
@@ -799,9 +801,12 @@ pub(super) fn dispatch_call(
             // (A maximized window's normal place is where SW_RESTORE puts
             // it, #996, #954: run 50504955567's "normal 20 20 220 170".)
             let normal = restore_rect(window).filter(|_| window.maximized).unwrap_or(Rect::sized(window.x, window.y, window.width, window.height));
+            // WPF_RESTORETOMAXIMIZED: maximized, or minimized from there
+            // (#1855, `minmax1855.c`: flags 2 with show 3 and with show 2).
+            let flags = if window.maximized { 2 } else { 0 };
             let values = [
                 44u32,
-                0,
+                flags,
                 show,
                 u32::MAX,
                 u32::MAX,

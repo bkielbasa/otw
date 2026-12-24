@@ -34,11 +34,13 @@ pub struct CreateParams {
 
 /// A window's style as GetWindowLong(GWL_STYLE) gives it: the bits OTW
 /// keeps apart (WS_VISIBLE, WS_DISABLED, WS_MAXIMIZE, WS_MINIMIZE) in.
+/// A window minimized from maximized has WS_MINIMIZE alone (#1855,
+/// `minmax1855.c`: `max=0` while minimized, `max=1` once restored).
 pub fn full_style(window: &GuestWindow) -> u32 {
     window.style
         | if window.visible { WS_VISIBLE } else { 0 }
         | if window.disabled { WS_DISABLED } else { 0 }
-        | if window.maximized { WS_MAXIMIZE } else { 0 }
+        | if window.maximized && !window.minimized { WS_MAXIMIZE } else { 0 }
         | if window.minimized { WS_MINIMIZE } else { 0 }
 }
 

@@ -150,7 +150,9 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             ctx.shared.borrow_mut().gui.fit_maximized = 0;
             mdi::maximized(ctx, memory, hwnd);
         }
-        2 | 6 | 7 if !child => {
+        // (SW_FORCEMINIMIZE of a window of the caller's: SW_MINIMIZE,
+        // #1855, `minmax1855.c` `*-forceminimize`.)
+        2 | 6 | 7 | 11 if !child => {
             // (A hidden window is shown minimized: a program started with
             // SW_SHOWMINNOACTIVE asking for SW_SHOWDEFAULT, #1829.)
             if !was_visible && tell {
@@ -197,56 +199,16 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             }
             return was_visible;
         }
-        // (A child maximized too, #996.)
+        // (A child maximized too, #996. SW_SHOWNOACTIVATE restores a
+        // minimized window as SW_RESTORE does, unactivated, #1855.)
         1 | 9 if (!child && minimized) || maximized => {
-            // Restored from the taskbar or its button: the program may
-            // refuse (WM_QUERYOPEN). A window minimized from maximized is
-            // maximized again (WPF_RESTORETOMAXIMIZED).
-            if minimized && send(ctx, memory, hwnd, WM_QUERYOPEN, 0, 0) == 0 {
+            if !restore_window(ctx, memory, hwnd, child, cmd != 1) {
                 return was_visible;
             }
-            let restore = {
-                let mut shared = ctx.shared.borrow_mut();
-                let window = shared.gui.window_mut(hwnd);
-                window.map(|w| {
-                    let to_max = w.minimized && w.maximized;
-                    w.minimized = false;
-                    let was_max = w.maximized && !to_max;
-                    w.maximized = to_max;
-                    let pos = w
-                        .props
-                        .iter()
-                        .find(|(n, _)| n == "OTW_RESTORE")
-                        .map(|(_, v)| *v);
-                    let size = w
-                        .props
-                        .iter()
-                        .find(|(n, _)| n == "OTW_RESTORE_SIZE")
-                        .map(|(_, v)| *v);
-                    (was_max, pos, size)
-                })
-            };
-            if let Some((true, Some(pos), Some(size))) = restore {
-                set_window_pos(
-                    ctx,
-                    memory,
-                    hwnd,
-                    0,
-                    hi(pos),
-                    lo(pos),
-                    hi(size),
-                    lo(size),
-                    if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
-                );
-                mdi::restored(ctx, memory, hwnd);
-            } else {
-                // Back from the taskbar in place: WM_WINDOWPOSCHANGED with
-                // SWP_FRAMECHANGED (Firefox learns from it that it is no
-                // longer minimized and presents again, #683), WM_SIZE
-                // SIZE_RESTORED (or SIZE_MAXIMIZED) through DefWindowProc,
-                // and the whole window repainted.
-                set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, MIN_MAX_SWP);
-                invalidate_all(&mut ctx.shared.borrow_mut().gui, hwnd);
+        }
+        4 if !child && minimized => {
+            if !restore_window(ctx, memory, hwnd, child, true) {
+                return was_visible;
             }
         }
         _ => {}
@@ -395,6 +357,57 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
         activate_told(ctx, memory, hwnd, 1, if was_visible { PosTold::Nothing } else { PosTold::Changing });
     }
     was_visible
+}
+
+/// A minimized or maximized window restored (SW_RESTORE, SW_SHOWNORMAL,
+/// SW_SHOWNOACTIVATE of a minimized one): false when the program refused
+/// (WM_QUERYOPEN), nothing changed. Restored from the taskbar or its
+/// button, a window minimized from maximized is maximized again
+/// (WPF_RESTORETOMAXIMIZED) when `to_max` (SW_RESTORE, SW_SHOWNOACTIVATE,
+/// SC_RESTORE); SW_SHOWNORMAL and OpenIcon put it at its normal size
+/// (#1855: Windows Server 2025 and 2022, `minmax1855.c`, run 51544999553,
+/// the `max-*-restore`, `-shownoactivate`, `-screstore`, `-shownormal`
+/// and `-openicon` lines).
+fn restore_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, child: bool, to_max: bool) -> bool {
+    let minimized = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.minimized);
+    if minimized && send(ctx, memory, hwnd, WM_QUERYOPEN, 0, 0) == 0 {
+        return false;
+    }
+    let restore = {
+        let mut shared = ctx.shared.borrow_mut();
+        let window = shared.gui.window_mut(hwnd);
+        window.map(|w| {
+            let to_max = to_max && w.minimized && w.maximized;
+            w.minimized = false;
+            let was_max = w.maximized && !to_max;
+            w.maximized = to_max;
+            let prop = |name: &str| w.props.iter().find(|(n, _)| n == name).map(|(_, v)| *v);
+            (was_max, prop("OTW_RESTORE"), prop("OTW_RESTORE_SIZE"))
+        })
+    };
+    if let Some((true, Some(pos), Some(size))) = restore {
+        set_window_pos(
+            ctx,
+            memory,
+            hwnd,
+            0,
+            hi(pos),
+            lo(pos),
+            hi(size),
+            lo(size),
+            if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
+        );
+        mdi::restored(ctx, memory, hwnd);
+    } else {
+        // Back from the taskbar in place: WM_WINDOWPOSCHANGED with
+        // SWP_FRAMECHANGED (Firefox learns from it that it is no
+        // longer minimized and presents again, #683), WM_SIZE
+        // SIZE_RESTORED (or SIZE_MAXIMIZED) through DefWindowProc,
+        // and the whole window repainted.
+        set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, MIN_MAX_SWP);
+        invalidate_all(&mut ctx.shared.borrow_mut().gui, hwnd);
+    }
+    true
 }
 
 /// Whether a top-level window is one the user can see: on show and with

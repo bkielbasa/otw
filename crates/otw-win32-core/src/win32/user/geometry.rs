@@ -316,7 +316,9 @@ pub fn window_screen_rect(gui: &GuiState, hwnd: u32) -> Rect {
     Rect::sized(x, y, w, h)
 }
 
-/// A window and all its ancestors are visible.
+/// A window and all its ancestors are visible and drawn: none of them a
+/// minimized top-level window (IsWindowVisible's answer is
+/// [`is_window_visible`]'s).
 pub fn is_visible_chain(gui: &GuiState, hwnd: u32) -> bool {
     let mut current = hwnd;
     for _ in 0..32 {
@@ -325,6 +327,29 @@ pub fn is_visible_chain(gui: &GuiState, hwnd: u32) -> bool {
         };
         // (An MDI child minimized is an icon in its MDICLIENT, #1057.)
         if !window.visible || (window.minimized && window.ex_style & super::mdi::WS_EX_MDICHILD == 0) {
+            return false;
+        }
+        if window.parent == 0 || window.style & WS_CHILD == 0 {
+            return true;
+        }
+        current = window.parent;
+    }
+    false
+}
+
+/// IsWindowVisible: a window and all its ancestors have WS_VISIBLE. A
+/// minimized window keeps it, and so do its children (#1855: Windows
+/// Server 2025 and 2022, `minmax1855.c`, run 51544999553:
+/// `visible=1` and `child-visible=1` after each minimizing command);
+/// [`is_visible_chain`] is whether it is drawn, which a minimized
+/// top-level window is not.
+pub fn is_window_visible(gui: &GuiState, hwnd: u32) -> bool {
+    let mut current = hwnd;
+    for _ in 0..32 {
+        let Some(window) = gui.window(current) else {
+            return false;
+        };
+        if !window.visible {
             return false;
         }
         if window.parent == 0 || window.style & WS_CHILD == 0 {

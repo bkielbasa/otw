@@ -134,19 +134,7 @@ fn run(x64: bool) {
     let windows: Vec<&str> = WINDOWS.lines().filter(|l| l.starts_with("icon-")).collect();
     let ours: Vec<&str> = out.lines().collect();
     for (i, (w, o)) in windows.iter().zip(&ours).enumerate() {
-        // (OTW's IsWindowVisible says FALSE of a minimized window, which
-        // Windows' says TRUE of, and its IsZoomed TRUE of one minimized
-        // from maximized, Windows' FALSE; that one OTW's SW_SHOWNORMAL
-        // maximizes again (and it stays so once hidden), Windows' restores
-        // to its normal size: these lines differ in that alone, #1855.)
-        let mut o = o.to_string();
-        if ["icon-minimized ", "icon-max-minimized "].iter().any(|p| w.starts_with(p)) {
-            o = o.replace("visible=0", "visible=1");
-        }
-        if ["icon-max-minimized ", "icon-max-after ", "icon-hidden-after "].iter().any(|p| w.starts_with(p)) {
-            o = o.replace("zoomed=1", "zoomed=0");
-        }
-        assert_eq!(o, *w, "line {}", i + 1);
+        assert_eq!(o, w, "line {}", i + 1);
     }
     assert_eq!(ours.len(), windows.len());
 }

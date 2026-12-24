@@ -1,0 +1,76 @@
+start-max vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+start-normal vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-minimize vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-minimize child-visible=1
+normal-minimize-restore vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-minimize-shownormal vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-minimize-show vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-minimize-showna vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-minimize-shownoactivate vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-minimize-openicon vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-minimize-screstore vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminimized vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-showminimized child-visible=1
+normal-showminimized-restore vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminimized-shownormal vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminimized-show vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-showminimized-showna vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-showminimized-shownoactivate vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminimized-openicon vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminimized-screstore vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminnoactive vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-showminnoactive child-visible=1
+normal-showminnoactive-restore vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminnoactive-shownormal vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminnoactive-show vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-showminnoactive-showna vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-showminnoactive-shownoactivate vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminnoactive-openicon vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-showminnoactive-screstore vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-forceminimize vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-forceminimize child-visible=1
+normal-forceminimize-restore vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-forceminimize-shownormal vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-forceminimize-show vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-forceminimize-showna vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=0 show=2 atmax=0
+normal-forceminimize-shownoactivate vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-forceminimize-openicon vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+normal-forceminimize-screstore vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=0 show=1 atmax=0
+max-minimize vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-minimize child-visible=1
+max-minimize-restore vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-minimize-shownormal vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=2 show=1 atmax=0
+max-minimize-show vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-minimize-showna vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-minimize-shownoactivate vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-minimize-openicon vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=2 show=1 atmax=0
+max-minimize-screstore vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-showminimized vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-showminimized child-visible=1
+max-showminimized-restore vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-showminimized-shownormal vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=2 show=1 atmax=0
+max-showminimized-show vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-showminimized-showna vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-showminimized-shownoactivate vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-showminimized-openicon vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=2 show=1 atmax=0
+max-showminimized-screstore vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-showminnoactive vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-showminnoactive child-visible=1
+max-showminnoactive-restore vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-showminnoactive-shownormal vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=2 show=1 atmax=0
+max-showminnoactive-show vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-showminnoactive-showna vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-showminnoactive-shownoactivate vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-showminnoactive-openicon vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=2 show=1 atmax=0
+max-showminnoactive-screstore vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-forceminimize vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-forceminimize child-visible=1
+max-forceminimize-restore vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-forceminimize-shownormal vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=2 show=1 atmax=0
+max-forceminimize-show vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-forceminimize-showna vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0
+max-forceminimize-shownoactivate vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-forceminimize-openicon vis=1 min=0 max=0 iconic=0 zoomed=0 visible=1 flags=2 show=1 atmax=0
+max-forceminimize-screstore vis=1 min=0 max=1 iconic=0 zoomed=1 visible=1 flags=2 show=3 atmax=1
+max-min-hide vis=0 min=1 max=0 iconic=1 zoomed=0 visible=0 flags=2 show=2 atmax=0
+max-min-hide-show vis=1 min=1 max=0 iconic=1 zoomed=0 visible=1 flags=2 show=2 atmax=0

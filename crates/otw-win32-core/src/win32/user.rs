@@ -106,6 +106,8 @@ mod activation_tests;
 #[cfg(test)]
 mod minimize_tests;
 #[cfg(test)]
+mod minmax1855_tests;
+#[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
 mod script_tests;
