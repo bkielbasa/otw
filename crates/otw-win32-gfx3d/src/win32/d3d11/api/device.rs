@@ -548,6 +548,11 @@ pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &st
                 return E_INVALIDARG;
             }
             let mut out = vec![0u8; size as usize];
+            if feature == 1 && size >= 8 {
+                // D3D11_FEATURE_THREADING: DriverConcurrentCreates 1,
+                // DriverCommandLists 0 (Windows without a GPU, #1821).
+                out[0..4].copy_from_slice(&1u32.to_le_bytes());
+            }
             if feature == 2 {
                 // D3D11_FEATURE_FORMAT_SUPPORT: { format, support }
                 let format = u32_at(memory, data);

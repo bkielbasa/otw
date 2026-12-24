@@ -62,6 +62,12 @@ const DXGI_ERROR_FRAME_STATISTICS_DISJOINT: u64 = 0x887A_000B;
 /// The feature level the device offers.
 pub const FEATURE_LEVEL: u32 = 0xB000;
 
+/// D3D11_CREATE_DEVICE_VIDEO_SUPPORT.
+const CREATE_VIDEO_SUPPORT: u32 = 0x800;
+
+/// D3D_DRIVER_TYPE_WARP.
+const DRIVER_TYPE_WARP: u32 = 5;
+
 /// The user-mode driver's version, 10.0.19041.1 as four 16-bit parts (the
 /// software adapter's, as Windows 10 2004 reports it).
 const DRIVER_VERSION: u64 = (10 << 48) | (19041 << 16) | 1;
@@ -70,9 +76,10 @@ const DRIVER_VERSION: u64 = (10 << 48) | (19041 << 16) | 1;
 #[derive(Clone, Debug)]
 enum Object {
     Factory,
-    Adapter,
+    /// An adapter of `adapters`: 0 the display one, 1 the software one.
+    Adapter(u32),
     Output,
-    Device { context: u32, dxgi: u32, flags: u32 },
+    Device { context: u32, dxgi: u32, flags: u32, adapter: u32 },
     DxgiDevice { device: u32 },
     Context { device: u32 },
     SwapChain(SwapChain),
@@ -158,7 +165,7 @@ impl Object {
     fn kind(&self) -> Kind {
         match self {
             Object::Factory => Kind::Factory,
-            Object::Adapter => Kind::Adapter,
+            Object::Adapter(_) => Kind::Adapter,
             Object::Output => Kind::Output,
             Object::Device { .. } => Kind::Device,
             Object::DxgiDevice { .. } => Kind::DxgiDevice,
@@ -278,7 +285,7 @@ pub struct State {
     /// taken out of `resources` (`off_lock`).
     drawing: bool,
     factory: Option<u32>,
-    adapter: Option<u32>,
+    adapters: [Option<u32>; 2],
     output: Option<u32>,
 }
 
@@ -472,11 +479,14 @@ fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, va: u32) {
 }
 
 fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
+    if kind == Kind::Adapter {
+        return adapter_object(ctx, memory, 0);
+    }
     let existing = {
         let shared = ctx.shared.borrow();
         match kind {
             Kind::Factory => shared.ext.get::<State>().factory,
-            Kind::Adapter => shared.ext.get::<State>().adapter,
+            Kind::Adapter => None,
             _ => shared.ext.get::<State>().output,
         }
     };
@@ -485,17 +495,54 @@ fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 
     }
     let object = match kind {
         Kind::Factory => Object::Factory,
-        Kind::Adapter => Object::Adapter,
+        Kind::Adapter => Object::Adapter(0),
         _ => Object::Output,
     };
     let va = new_object(ctx, memory, object);
     let mut shared = ctx.shared.borrow_mut();
     match kind {
         Kind::Factory => shared.ext.get_mut::<State>().factory = Some(va),
-        Kind::Adapter => shared.ext.get_mut::<State>().adapter = Some(va),
+        Kind::Adapter => {}
         _ => shared.ext.get_mut::<State>().output = Some(va),
     }
     va
+}
+
+/// The adapter object `index` (0 or 1), made when first asked for.
+fn adapter_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32) -> u32 {
+    let index = index.min(1);
+    if let Some(va) = ctx.shared.borrow().ext.get::<State>().adapters[index as usize] {
+        return va;
+    }
+    let va = new_object(ctx, memory, Object::Adapter(index));
+    ctx.shared.borrow_mut().ext.get_mut::<State>().adapters[index as usize] = Some(va);
+    va
+}
+
+/// The adapter D3D11CreateDevice makes a device on (measured on Windows
+/// without a GPU, #1821): the one given, else the software one for WARP
+/// and the display one for any other driver type.
+fn device_adapter_for(ctx: &ApiContext, adapter: u32, driver_type: u32) -> u32 {
+    if adapter != 0 {
+        return adapter_index(ctx, adapter);
+    }
+    u32::from(driver_type == DRIVER_TYPE_WARP)
+}
+
+/// Which adapter an adapter object is (0 for anything else).
+fn adapter_index(ctx: &ApiContext, va: u32) -> u32 {
+    match object(ctx, va) {
+        Some(Object::Adapter(index)) => index,
+        _ => 0,
+    }
+}
+
+/// The adapter a device was made on.
+fn device_adapter(ctx: &ApiContext, device: u32) -> u32 {
+    match object(ctx, device) {
+        Some(Object::Device { adapter, .. }) => adapter,
+        _ => 0,
+    }
 }
 
 fn new_resource(ctx: &ApiContext, resource: Resource) -> u32 {
@@ -515,8 +562,14 @@ fn resource_id(ctx: &ApiContext, va: u32) -> Option<u32> {
     }
 }
 
+#[cfg(test)]
 fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32) -> (u32, u32) {
-    let device = new_object(ctx, memory, Object::Device { context: 0, dxgi: 0, flags });
+    create_device_on(ctx, memory, flags, 0)
+}
+
+/// A device on adapter `adapter` (0 the display one, 1 the software one).
+fn create_device_on(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, adapter: u32) -> (u32, u32) {
+    let device = new_object(ctx, memory, Object::Device { context: 0, dxgi: 0, flags, adapter });
     let context = new_object(ctx, memory, Object::Context { device });
     let dxgi = new_object(ctx, memory, Object::DxgiDevice { device });
     let mut shared = ctx.shared.borrow_mut();
@@ -746,6 +799,18 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
                 }
                 return DXGI_ERROR_UNSUPPORTED;
             }
+            // Windows without a GPU driver cannot make a video device
+            // (D3D11_CREATE_DEVICE_VIDEO_SUPPORT; measured, #1821).
+            if p(3) & CREATE_VIDEO_SUPPORT != 0 {
+                for out in [device_out, context_out] {
+                    put_ptr(memory, out, 0);
+                }
+                if with_swap_chain {
+                    put_ptr(memory, p(8), 0);
+                }
+                return DXGI_ERROR_UNSUPPORTED;
+            }
+            let adapter = device_adapter_for(ctx, p(0), p(1));
             let (levels, level_count) = (p(4), p(5));
             let level = if levels == 0 || level_count == 0 {
                 FEATURE_LEVEL
@@ -761,7 +826,7 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             if device_out == 0 && context_out == 0 && !with_swap_chain {
                 return S_FALSE;
             }
-            let (device, context) = create_device(ctx, memory, p(3));
+            let (device, context) = create_device_on(ctx, memory, p(3), adapter);
             if with_swap_chain && p(8) != 0 {
                 let desc = swap_chain_desc(memory, p(7));
                 let hr = create_swap_chain(ctx, memory, device, desc, p(8));
@@ -936,7 +1001,7 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
             // compositor device, lets the lock go, and later refuses to
             // fill a video texture on a device whose fresh lock says it
             // is unprotected (#391).
-            Object::DxgiDevice { .. } | Object::Factory | Object::Adapter | Object::Output | Object::Multithread { .. } => {}
+            Object::DxgiDevice { .. } | Object::Factory | Object::Adapter(_) | Object::Output | Object::Multithread { .. } => {}
             Object::Blob { data, .. } => {
                 let data = *data;
                 state.objects.remove(&this);

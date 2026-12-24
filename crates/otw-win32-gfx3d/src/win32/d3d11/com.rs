@@ -220,8 +220,27 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
                 "UnregisterOcclusionStatus",
                 "CreateSwapChainForComposition",
             ],
+            // IDXGIFactory3 to IDXGIFactory6 (#1821)
+            &["GetCreationFlags"],
+            &["EnumAdapterByLuid", "EnumWarpAdapter"],
+            &["CheckFeatureSupport"],
+            &["EnumAdapterByGpuPreference"],
         ]),
-        Kind::Adapter => join(&[&OBJECT, &["EnumOutputs", "GetDesc", "CheckInterfaceSupport", "GetDesc1", "GetDesc2"]]),
+        Kind::Adapter => join(&[
+            &OBJECT,
+            &["EnumOutputs", "GetDesc", "CheckInterfaceSupport", "GetDesc1", "GetDesc2"],
+            // IDXGIAdapter3
+            &[
+                "RegisterHardwareContentProtectionTeardownStatusEvent",
+                "UnregisterHardwareContentProtectionTeardownStatus",
+                "QueryVideoMemoryInfo",
+                "SetVideoMemoryReservation",
+                "RegisterVideoMemoryBudgetChangeNotificationEvent",
+                "UnregisterVideoMemoryBudgetChangeNotification",
+            ],
+            // IDXGIAdapter4
+            &["GetDesc3"],
+        ]),
         Kind::Output => join(&[
             &OBJECT,
             &[
@@ -866,7 +885,7 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "GetSharedHandle" | "GetUsage" => 1,
         // A resource's (dimension out); a context's has none.
         "GetType" => if kind == Kind::Context { 0 } else { 1 },
-        "GetDesc" | "GetDesc1" | "GetDesc2" | "GetResource" => 1,
+        "GetDesc" | "GetDesc1" | "GetDesc2" | "GetDesc3" | "GetResource" => 1,
         "GetDataSize" | "GetEvictionPriority" | "GetBufferPointer" | "GetBufferSize" => 0,
         "SetEvictionPriority" => 1,
         "GetClassInstance" => 3,
@@ -884,6 +903,17 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "RegisterStereoStatusWindow" | "RegisterOcclusionStatusWindow" => 3,
         "UnregisterStereoStatus" | "UnregisterOcclusionStatus" => 1,
         "CreateSwapChainForComposition" => 4,
+        // IDXGIFactory3 to 6 (GetCreationFlags takes none): (LUID by value (two slots), iid, &adapter),
+        // (iid, &adapter), (feature, data, size), (index, preference, iid,
+        // &adapter)
+        "EnumAdapterByLuid" => 4,
+        "EnumWarpAdapter" => 2,
+        "EnumAdapterByGpuPreference" => 4,
+        // IDXGIAdapter3: (event, &cookie), (cookie), (node, group, &info),
+        // (node, group, bytes), (event, &cookie), (cookie)
+        "RegisterHardwareContentProtectionTeardownStatusEvent" | "RegisterVideoMemoryBudgetChangeNotificationEvent" => 2,
+        "UnregisterHardwareContentProtectionTeardownStatus" | "UnregisterVideoMemoryBudgetChangeNotification" => 1,
+        "QueryVideoMemoryInfo" | "SetVideoMemoryReservation" => 3,
         // IDXGIFactoryMedia: (device, surface handle, desc, [decode
         // buffers,] output, &swap chain)
         "CreateSwapChainForCompositionSurfaceHandle" => 5,
@@ -1078,6 +1108,12 @@ pub const IDXGIFACTORY2: &str = "50c83a1c-e072-4c48-87b0-3630fa36a6d0";
 pub const IDXGIADAPTER: &str = "2411e7e1-12ac-4ccf-bd14-9798e8534dc0";
 pub const IDXGIADAPTER1: &str = "29038f61-3839-4626-91fd-086879011a05";
 pub const IDXGIADAPTER2: &str = "0aa1ae0a-fa0e-4b84-8644-e05ff8e5acb5";
+pub const IDXGIADAPTER3: &str = "645967a4-1392-4310-a798-8053ce3e93fd";
+pub const IDXGIADAPTER4: &str = "3c8d99d1-4fbf-4181-a82c-af66bf7bd24e";
+pub const IDXGIFACTORY3: &str = "25483823-cd46-4c7d-86ca-47aa95b837bd";
+pub const IDXGIFACTORY4: &str = "1bc6ea02-ef36-464f-bf0c-21ca39e5168a";
+pub const IDXGIFACTORY5: &str = "7632e1f5-ee65-4dca-87fd-84cd75f8838d";
+pub const IDXGIFACTORY6: &str = "c1b6694f-ff09-44a9-b03c-77900a0a1d17";
 pub const ID3D10BLOB: &str = "8ba5fb08-5195-40e2-ac58-0d989c3a0102";
 pub const ID3D11TEXTURE2D: &str = "6f15aaf2-d208-4e89-9ab4-489535d34f9c";
 pub const IDXGIDEVICESUBOBJECT: &str = "3d3e0379-f9de-4d58-bb6c-18d62992f1a6";
@@ -1116,8 +1152,8 @@ pub const ID3D11VIDEOCONTEXT2: &str = "c4e7374c-6243-4d1b-ae87-52b4f740e261";
 /// The interfaces an object answers QueryInterface for with itself.
 pub fn interfaces(kind: Kind) -> &'static [&'static str] {
     match kind {
-        Kind::Factory => &[IDXGIOBJECT, IDXGIFACTORY, IDXGIFACTORY1, IDXGIFACTORY2],
-        Kind::Adapter => &[IDXGIOBJECT, IDXGIADAPTER, IDXGIADAPTER1, IDXGIADAPTER2],
+        Kind::Factory => &[IDXGIOBJECT, IDXGIFACTORY, IDXGIFACTORY1, IDXGIFACTORY2, IDXGIFACTORY3, IDXGIFACTORY4, IDXGIFACTORY5, IDXGIFACTORY6],
+        Kind::Adapter => &[IDXGIOBJECT, IDXGIADAPTER, IDXGIADAPTER1, IDXGIADAPTER2, IDXGIADAPTER3, IDXGIADAPTER4],
         Kind::Output => &[
             IDXGIOBJECT,
             IDXGIOUTPUT,
@@ -1298,8 +1334,8 @@ mod tests {
         // ID3D11Device1's seven after ID3D11Device's.
         assert_eq!(total(Kind::Device), 50);
         assert_eq!(total(Kind::Context), 115);
-        assert_eq!(total(Kind::Factory), 25);
-        assert_eq!(total(Kind::Adapter), 12);
+        assert_eq!(total(Kind::Factory), 30);
+        assert_eq!(total(Kind::Adapter), 19);
         // IDXGIOutput6 (#391).
         assert_eq!(total(Kind::Output), 29);
         // IDXGISwapChain4 (#391).

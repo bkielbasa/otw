@@ -4,6 +4,9 @@ use super::*;
 
 // ── DXGI ────────────────────────────────────────────────────────────────
 
+/// The adapters DXGI lists.
+const ADAPTERS: u32 = 2;
+
 fn write_wide(memory: &mut dyn GuestMemory, at: u32, text: &str, capacity: usize) {
     let mut units: Vec<u16> = text.encode_utf16().take(capacity - 1).collect();
     units.resize(capacity, 0);
@@ -11,9 +14,23 @@ fn write_wide(memory: &mut dyn GuestMemory, at: u32, text: &str, capacity: usize
     let _ = memory.write_bytes(at, &bytes);
 }
 
-/// DXGI_ADAPTER_DESC(1/2) of the software adapter: its three memory
-/// sizes are SIZE_Ts (8 bytes for a 64-bit program, 4 for a 32-bit one).
-fn adapter_desc(memory: &mut dyn GuestMemory, at: u32, version: u32) {
+/// The adapters' LUIDs: distinct and the same for the whole run.
+pub(super) fn adapter_luid(index: u32) -> u64 {
+    0x4F_5457 + u64::from(index)
+}
+
+/// The adapters' shared system memory: half the memory, as Windows
+/// reports it for its Basic Render Driver (8587180032 of 16 GB, #1821).
+pub(super) fn shared_memory(total: Option<u64>) -> u64 {
+    total.unwrap_or(2 << 30) / 2
+}
+
+/// DXGI_ADAPTER_DESC(1/2/3) of adapter `index` (0 the display one, 1 the
+/// software one, as Windows without a GPU lists them, #1821): its three
+/// memory sizes are SIZE_Ts (8 bytes for a 64-bit program, 4 for a 32-bit
+/// one). `version` 0 to 3 is the structure's number less one (DESC3's
+/// flags are DXGI_ADAPTER_FLAG3's).
+pub(super) fn adapter_desc(memory: &mut dyn GuestMemory, at: u32, version: u32, index: u32) {
     let p = ptr(memory);
     // After the description, the IDs (16 bytes), the sizes and the LUID.
     let sizes = 272;
@@ -30,10 +47,23 @@ fn adapter_desc(memory: &mut dyn GuestMemory, at: u32, version: u32) {
     write_wide(memory, at, crate::win32::gpu::DESCRIPTION, 128);
     let _ = memory.write_u32(at + 256, crate::win32::gpu::VENDOR); // Microsoft
     let _ = memory.write_u32(at + 260, crate::win32::gpu::DEVICE); // Basic Render Driver
-    let _ = memory.write_ptr(at + sizes + 2 * p, 256 << 20); // shared system memory
-    let _ = memory.write_u32(at + luid, 0x4F54_57); // LUID
+    // A 32-bit program's SIZE_T holds 4 GB at most.
+    let shared = shared_memory(crate::platform::load::memory().map(|(total, _)| total)).min(if p == 8 { u64::MAX } else { u64::from(u32::MAX) });
+    let _ = memory.write_ptr(at + sizes + 2 * p, shared);
+    let _ = memory.write_bytes(at + luid, &adapter_luid(index).to_le_bytes());
+    let software = index == 1;
     if version >= 1 {
-        let _ = memory.write_u32(at + flags, 2); // DXGI_ADAPTER_FLAG_SOFTWARE
+        let flag = match version {
+            1 | 2 => u32::from(software) * 2, // DXGI_ADAPTER_FLAG_SOFTWARE
+            // ACG compatible, monitored and non-monitored fences, and software
+            _ => 0x2C | u32::from(software) * 2,
+        };
+        let _ = memory.write_u32(at + flags, flag);
+    }
+    if version >= 2 {
+        // Instruction-level preemption, graphics and compute.
+        let _ = memory.write_u32(at + flags + 4, 4);
+        let _ = memory.write_u32(at + flags + 8, 4);
     }
 }
 
@@ -189,7 +219,11 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             // above a device or output.
             let parent = match kind {
                 Kind::Adapter | Kind::SwapChain => singleton(ctx, memory, Kind::Factory),
-                Kind::DxgiDevice | Kind::Output => singleton(ctx, memory, Kind::Adapter),
+                Kind::DxgiDevice => match object(ctx, this) {
+                    Some(Object::DxgiDevice { device }) => adapter_object(ctx, memory, device_adapter(ctx, device)),
+                    _ => singleton(ctx, memory, Kind::Adapter),
+                },
+                Kind::Output => singleton(ctx, memory, Kind::Adapter),
                 _ => {
                     put_ptr(memory, p(2), 0);
                     return E_NOINTERFACE;
@@ -198,14 +232,49 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             query(ctx, memory, parent, p(1), p(2))
         }
         (Kind::Factory, "EnumAdapters" | "EnumAdapters1") => {
-            if p(1) != 0 {
+            if p(1) >= ADAPTERS {
                 put_ptr(memory, p(2), 0);
                 return DXGI_ERROR_NOT_FOUND;
             }
-            let adapter = singleton(ctx, memory, Kind::Adapter);
+            let adapter = adapter_object(ctx, memory, p(1));
             give(ctx, memory, p(2), adapter);
             S_OK
         }
+        // (index, GPU preference, iid, &adapter): the preference changes
+        // nothing, Windows without a GPU lists the same two.
+        (Kind::Factory, "EnumAdapterByGpuPreference") => {
+            if p(1) >= ADAPTERS {
+                put_ptr(memory, p(4), 0);
+                return DXGI_ERROR_NOT_FOUND;
+            }
+            let adapter = adapter_object(ctx, memory, p(1));
+            query(ctx, memory, adapter, p(3), p(4))
+        }
+        // (LUID, iid, &adapter): the LUID is one 64-bit argument for a
+        // 64-bit caller and two stack slots for a 32-bit one.
+        (Kind::Factory, "EnumAdapterByLuid") => {
+            let (luid, iid, out) = if ptr(memory) == 8 {
+                (a.get(1).copied().unwrap_or(0), p(2), p(3))
+            } else {
+                (u64::from(p(1)) | u64::from(p(2)) << 32, p(3), p(4))
+            };
+            match (0..ADAPTERS).find(|&index| adapter_luid(index) == luid) {
+                Some(index) => {
+                    let adapter = adapter_object(ctx, memory, index);
+                    query(ctx, memory, adapter, iid, out)
+                }
+                None => {
+                    put_ptr(memory, out, 0);
+                    DXGI_ERROR_NOT_FOUND
+                }
+            }
+        }
+        // (iid, &adapter): the software adapter.
+        (Kind::Factory, "EnumWarpAdapter") => {
+            let adapter = adapter_object(ctx, memory, 1);
+            query(ctx, memory, adapter, p(1), p(2))
+        }
+        (Kind::Factory, "GetCreationFlags") => 0,
         (Kind::Factory, "MakeWindowAssociation" | "RegisterOcclusionStatusWindow" | "RegisterStereoStatusWindow") => S_OK,
         (Kind::Factory, "GetWindowAssociation") => {
             put_ptr(memory, p(1), 0);
@@ -239,7 +308,8 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             DXGI_ERROR_UNSUPPORTED
         }
         (Kind::Adapter, "EnumOutputs") => {
-            if p(1) != 0 {
+            // The software adapter has none.
+            if p(1) != 0 || adapter_index(ctx, this) != 0 {
                 put_ptr(memory, p(2), 0);
                 return DXGI_ERROR_NOT_FOUND;
             }
@@ -247,13 +317,14 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             give(ctx, memory, p(2), output);
             S_OK
         }
-        (Kind::Adapter, "GetDesc" | "GetDesc1" | "GetDesc2") => {
+        (Kind::Adapter, "GetDesc" | "GetDesc1" | "GetDesc2" | "GetDesc3") => {
             let version = match method {
                 "GetDesc" => 0,
                 "GetDesc1" => 1,
-                _ => 2,
+                "GetDesc2" => 2,
+                _ => 3,
             };
-            adapter_desc(memory, p(1), version);
+            adapter_desc(memory, p(1), version, adapter_index(ctx, this));
             S_OK
         }
         // (iid, &user-mode driver version): Windows answers for the DXGI
@@ -391,7 +462,8 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
         }
         (Kind::Output, _) => E_NOTIMPL,
         (Kind::DxgiDevice, "GetAdapter") => {
-            let adapter = singleton(ctx, memory, Kind::Adapter);
+            let device = device_of(ctx, this).unwrap_or(0);
+            let adapter = adapter_object(ctx, memory, device_adapter(ctx, device));
             give(ctx, memory, p(1), adapter);
             S_OK
         }
@@ -573,3 +645,6 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
         _ => E_NOTIMPL,
     }
 }
+
+#[cfg(test)]
+mod tests;
