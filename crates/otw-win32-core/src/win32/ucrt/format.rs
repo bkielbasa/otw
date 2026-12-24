@@ -184,7 +184,116 @@ pub(super) fn format_noting(
     ctype: locale::Ctype,
     lost: &mut bool,
 ) -> Result<Vec<u16>, Vec<u16>> {
+    format_from(memory, fmt, va, wide, legacy_wide, ctype, lost, false)
+}
+
+/// The number of a positional parameter (`2$` of `%2$s` or `*2$`) at
+/// `fmt[*i]`, `*i` past it; None (and `*i` as it was) when there is none.
+fn take_position(fmt: &[u16], i: &mut usize) -> Option<usize> {
+    let mut k = *i;
+    let mut n = 0usize;
+    while fmt.get(k).is_some_and(|&u| (b'0' as u16..=b'9' as u16).contains(&u)) {
+        n = n.saturating_mul(10).saturating_add(usize::from(fmt[k] - b'0' as u16));
+        k += 1;
+    }
+    if k == *i || n == 0 || fmt.get(k) != Some(&(b'$' as u16)) {
+        return None;
+    }
+    *i = k + 1;
+    Some(n)
+}
+
+/// Where in the `va_list` each positional parameter of `fmt` is (byte
+/// offsets, the first parameter's first), from the sizes its conversions
+/// give them: the `printf_p` family's `%2$s %1$d` (Microsoft's
+/// "printf_p positional parameters"). None when `fmt` has none.
+fn positions(fmt: &[u16], slot: u32) -> Option<Vec<u32>> {
+    let mut sizes: std::collections::BTreeMap<usize, u32> = std::collections::BTreeMap::new();
+    let at = |k: usize| fmt.get(k).copied().unwrap_or(0);
+    let mut i = 0;
+    while i < fmt.len() {
+        if fmt[i] != b'%' as u16 {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let number = take_position(fmt, &mut i);
+        while matches!(at(i) as u8, b'-' | b'+' | b' ' | b'#' | b'0') && at(i) < 0x80 {
+            i += 1;
+        }
+        for _ in 0..2 {
+            if at(i) == b'.' as u16 {
+                i += 1;
+            }
+            if at(i) == b'*' as u16 {
+                i += 1;
+                if let Some(m) = take_position(fmt, &mut i) {
+                    sizes.insert(m, 4);
+                }
+            }
+            while (b'0' as u16..=b'9' as u16).contains(&at(i)) {
+                i += 1;
+            }
+        }
+        let mut size = 4;
+        loop {
+            match at(i) as u8 {
+                _ if at(i) >= 0x80 => break,
+                b'l' if at(i + 1) == b'l' as u16 => {
+                    size = 8;
+                    i += 1;
+                }
+                b'L' | b'q' | b'j' => size = 8,
+                b'z' | b't' => size = slot,
+                b'I' if at(i + 1) == b'6' as u16 && at(i + 2) == b'4' as u16 => {
+                    size = 8;
+                    i += 2;
+                }
+                b'I' if at(i + 1) == b'3' as u16 && at(i + 2) == b'2' as u16 => i += 2,
+                b'I' => size = slot,
+                b'h' | b'l' | b'w' => {}
+                _ => break,
+            }
+            i += 1;
+        }
+        let size = match at(i) as u8 {
+            b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => 8,
+            b'p' | b's' | b'S' | b'Z' | b'n' => slot,
+            b'c' | b'C' => 4,
+            _ => size,
+        };
+        i += 1;
+        if let Some(n) = number {
+            sizes.insert(n, size);
+        }
+    }
+    let last = *sizes.keys().next_back()?;
+    let mut offsets = Vec::with_capacity(last);
+    let mut offset = 0;
+    for n in 1..=last {
+        offsets.push(offset);
+        offset += sizes.get(&n).copied().unwrap_or(slot).max(slot);
+    }
+    Some(offsets)
+}
+
+/// [`format_noting`]; `positional`: the `printf_p` family's, whose format
+/// may number its parameters ([`positions`]).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn format_from(
+    memory: &mut dyn GuestMemory,
+    fmt: &[u16],
+    va: u32,
+    wide: bool,
+    legacy_wide: bool,
+    ctype: locale::Ctype,
+    lost: &mut bool,
+    positional: bool,
+) -> Result<Vec<u16>, Vec<u16>> {
     let slot = memory.ptr_size();
+    let offsets = if positional { positions(fmt, slot) } else { None };
+    // The parameter numbered `n`'s place.
+    let place = |n: usize| va + offsets.as_ref().and_then(|o| o.get(n.wrapping_sub(1)).copied()).unwrap_or(0);
     let mut args = VaList { at: va, slot };
     let mut out: Vec<u16> = Vec::new();
     let mut i = 0;
@@ -197,6 +306,11 @@ pub(super) fn format_noting(
             continue;
         }
         i += 1;
+        if offsets.is_some() {
+            if let Some(n) = take_position(fmt, &mut i) {
+                args.at = place(n);
+            }
+        }
         let (mut left, mut plus, mut space, mut alternate, mut zero) = (false, false, false, false, false);
         loop {
             match at(i) as u8 {
@@ -210,13 +324,20 @@ pub(super) fn format_noting(
             i += 1;
         }
         let mut width = 0usize;
+        // (`*3$`: the width is the third parameter.)
+        let star = |i: &mut usize, args: &mut VaList, memory: &mut dyn GuestMemory| {
+            *i += 1;
+            match offsets.is_some().then(|| take_position(fmt, i)).flatten() {
+                Some(m) => VaList { at: place(m), slot }.next(memory, 4) as u32 as i32,
+                None => args.next(memory, 4) as u32 as i32,
+            }
+        };
         if at(i) == b'*' as u16 {
-            let w = args.next(memory, 4) as u32 as i32;
+            let w = star(&mut i, &mut args, memory);
             if w < 0 {
                 left = true;
             }
             width = w.unsigned_abs() as usize;
-            i += 1;
         } else {
             while (at(i) as u8).is_ascii_digit() && at(i) < 0x80 {
                 width = width.saturating_mul(10).saturating_add((at(i) - b'0' as u16) as usize);
@@ -227,9 +348,8 @@ pub(super) fn format_noting(
         if at(i) == b'.' as u16 {
             i += 1;
             if at(i) == b'*' as u16 {
-                let p = args.next(memory, 4) as u32 as i32;
+                let p = star(&mut i, &mut args, memory);
                 precision = if p < 0 { None } else { Some(p as usize) };
-                i += 1;
             } else {
                 let mut p = 0usize;
                 while (at(i) as u8).is_ascii_digit() && at(i) < 0x80 {
@@ -490,3 +610,7 @@ pub(super) fn write_units(memory: &mut dyn GuestMemory, va: u32, units: &[u16], 
 pub(super) fn read_format(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if wide { wstr(memory, va) } else { cstr(memory, va).into_iter().map(u16::from).collect() }
 }
+
+#[cfg(test)]
+#[path = "positional_tests.rs"]
+mod positional_tests;

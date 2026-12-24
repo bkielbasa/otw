@@ -109,7 +109,8 @@ fn signature(name: &str) -> Option<(&'static str, Returns)> {
         "__stdio_common_vfprintf" | "__stdio_common_vfwprintf" | "__stdio_common_vfprintf_s"
         | "__stdio_common_vfwprintf_s" | "__stdio_common_vfscanf" | "__stdio_common_vfwscanf" => ("qiiii", Int),
         "__stdio_common_vsprintf" | "__stdio_common_vswprintf" | "__stdio_common_vsprintf_s"
-        | "__stdio_common_vswprintf_s" | "__stdio_common_vsscanf" | "__stdio_common_vswscanf" => ("qiiiii", Int),
+        | "__stdio_common_vswprintf_s" | "__stdio_common_vsscanf" | "__stdio_common_vswscanf"
+        | "__stdio_common_vsprintf_p" | "__stdio_common_vswprintf_p" => ("qiiiii", Int),
         "__stdio_common_vsnprintf_s" | "__stdio_common_vsnwprintf_s" => ("qiiiiii", Int),
         _ => return None,
     })

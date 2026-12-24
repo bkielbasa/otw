@@ -1707,9 +1707,14 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         // ── Formatted output and input ──
+        // (The `_p` ones, `_vsprintf_p`'s, as the plain ones but for
+        // their formats' numbered parameters, `%2$s`; Audacity 4's
+        // startup formats with them.)
         "__stdio_common_vsprintf" | "__stdio_common_vswprintf" | "__stdio_common_vsprintf_s"
-        | "__stdio_common_vswprintf_s" | "__stdio_common_vsnprintf_s" | "__stdio_common_vsnwprintf_s" => {
+        | "__stdio_common_vswprintf_s" | "__stdio_common_vsnprintf_s" | "__stdio_common_vsnwprintf_s"
+        | "__stdio_common_vsprintf_p" | "__stdio_common_vswprintf_p" => {
             let wide = name.contains("vsw") || name.contains("vsnw");
+            let positional = name.ends_with("_p");
             let options = arg(0);
             let (buffer, capacity) = (p(1), arg(2));
             let snprintf_s = name.contains("vsn");
@@ -1720,7 +1725,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // (In the locale given, the current one for NULL: #796.)
             let ctype = ctype_of(ctx, arg(fmt_at + 1));
             let mut lost = false;
-            let (text, failed) = match format_noting(memory, &fmt, p(va_at), wide, options & 4 != 0, ctype, &mut lost) {
+            let (text, failed) = match format_from(memory, &fmt, p(va_at), wide, options & 4 != 0, ctype, &mut lost, positional) {
                 Ok(text) => (output_for(&text, wide), false),
                 Err(before) => (output_for(&before, wide), true),
             };

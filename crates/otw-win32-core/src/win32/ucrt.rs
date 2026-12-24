@@ -267,7 +267,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "__stdio_common_vfprintf" | "__stdio_common_vfwprintf" | "__stdio_common_vfprintf_s"
         | "__stdio_common_vfwprintf_s" | "__stdio_common_vfscanf" | "__stdio_common_vfwscanf" => 5,
         "_beginthreadex" | "__stdio_common_vsprintf" | "__stdio_common_vswprintf" | "__stdio_common_vsprintf_s"
-        | "__stdio_common_vswprintf_s" | "__stdio_common_vsscanf" | "__stdio_common_vswscanf" => 6,
+        | "__stdio_common_vswprintf_s" | "__stdio_common_vsscanf" | "__stdio_common_vswscanf"
+        | "__stdio_common_vsprintf_p" | "__stdio_common_vswprintf_p" => 6,
         "__stdio_common_vsnprintf_s" | "__stdio_common_vsnwprintf_s" => 7,
         "_splitpath_s" | "_wsplitpath_s" => 9,
         "_seh_filter_exe" | "_seh_filter_dll" => 2,
