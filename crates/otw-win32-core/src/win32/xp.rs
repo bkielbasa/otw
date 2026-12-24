@@ -356,7 +356,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             if image {
-                match image_of_file(ctx, file) {
+                match image_of_file(ctx, file, true) {
                     Some(pe) => size = pe.size_of_image,
                     None => {
                         ctx.shared.borrow_mut().last_error = 193;
@@ -446,10 +446,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     }
                 },
             };
-            if image {
+            if image && map_image_view_in_parts(ctx, memory, file, view, room) {
+                // Its pages laid out from the file as they are touched.
+            } else if image {
                 // The image laid out at the view, relocated there as
                 // Windows' memory manager does, its header naming the base.
-                let laid_out = image_of_file(ctx, file).and_then(|mut pe| {
+                let laid_out = image_of_file(ctx, file, false).and_then(|mut pe| {
                     pe.image_base = view;
                     crate::kernel::loader::map_image("view", &pe).ok()
                 });
@@ -771,8 +773,44 @@ pub const ERROR_MAPPED_ALIGNMENT: u32 = 1132;
 /// SEC_IMAGE in CreateFileMapping's protection.
 pub const SEC_IMAGE: u32 = 0x0100_0000;
 
-/// The executable image an open file holds, if it is one.
-fn image_of_file(ctx: &ApiContext, file: u32) -> Option<crate::kernel::pe::PeImage> {
+/// Files from this size up mapped as an image (SEC_IMAGE) are read in
+/// parts: their headers to make the mapping, their pages as a view's are
+/// touched (#1973), as a big DLL's (#1952).
+const IMAGE_IN_PARTS_FROM: u64 = 1 << 20;
+
+/// A big native executable's image an open file holds, parsed from its
+/// headers (and the file, open to be read in parts); None for any other
+/// file (read whole: `image_of_file`).
+fn image_in_parts(ctx: &ApiContext, file: u32) -> Option<(crate::kernel::pe::PeImage, crate::win32::module::FileInParts)> {
+    let open = ctx.shared.borrow().files.get(&file).and_then(|f| crate::win32::module::FileInParts::of(f))?;
+    if crate::kernel::pe::ReadAt::len(&open) < IMAGE_IN_PARTS_FROM {
+        return None;
+    }
+    let image = crate::kernel::pe::PeImage::parse_file(&open).ok()?;
+    // (A .NET assembly is read whole, as the loader reads it.)
+    (crate::kernel::pe::data_directory(&image.bytes, crate::kernel::pe::CLR_DIRECTORY) == Some((0, 0))).then_some((image, open))
+}
+
+/// A view of an image mapping laid out at `view` from its file as its
+/// pages are touched, shared by nothing else (it is relocated for its own
+/// address). False where that cannot be (the whole file is read instead).
+fn map_image_view_in_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, view: u32, room: u32) -> bool {
+    if !memory.can_share_pages() || view & 0xFFF != 0 {
+        return false;
+    }
+    let Some((image, open)) = image_in_parts(ctx, file) else { return false };
+    let Some(source) = crate::kernel::lazy_pages::ImageViewSource::new("view", &image, view, Box::new(open)) else { return false };
+    let size = room.min(image.size_of_image.next_multiple_of(0x1000)) as usize;
+    crate::kernel::memory::SharedPages::lazy(size, Box::new(source)).is_some_and(|pages| memory.map_shared_pages(view, &std::sync::Arc::new(pages)))
+}
+
+/// The executable image an open file holds, if it is one; with
+/// `headers_only` a big native one is parsed from its headers alone
+/// (what a mapping's size needs).
+fn image_of_file(ctx: &ApiContext, file: u32, headers_only: bool) -> Option<crate::kernel::pe::PeImage> {
+    if let Some((image, _)) = image_in_parts(ctx, file).filter(|_| headers_only) {
+        return Some(image);
+    }
     let length = ctx.shared.borrow().files.get(&file).and_then(|f| f.metadata().ok())?.len();
     let mut bytes = vec![0u8; usize::try_from(length).ok()?];
     let read = read_file_into(ctx, file, 0, length as u32, &mut |at, part| {
@@ -1132,6 +1170,38 @@ mod tests {
         let ctx = opened(&path);
         let flat = view(&ctx, &mut memory);
         assert_eq!(memory.read_bytes(flat + 0x200, 0x180).unwrap(), file[0x200..0x380]);
+    }
+
+    #[test]
+    fn a_big_images_view_is_laid_out_as_its_pages_are_touched() {
+        // Firefox maps its 172 MB xul.dll with CreateFileMapping(SEC_IMAGE)
+        // to prefetch it: the file was read whole twice and laid out into
+        // the view (#1973). A big native image's view is filled from its
+        // file as it is touched, the bytes the whole layout has.
+        let dir = crate::win32::crt::TestDir::new("xp-sec-image-parts").kept();
+        let path = dir.join("big.dll");
+        let mut file = crate::kernel::pe::testing::pe(true, true, &[("KERNEL32.dll", &["Sleep"])], &["one"]);
+        file.resize(IMAGE_IN_PARTS_FROM as usize + 4096, 0x5A);
+        std::fs::write(&path, &file).unwrap();
+        let laid_out = |sharing: bool| {
+            let ctx = opened(&path);
+            let mut memory = Process { sharing, ..Default::default() };
+            let mapping = dispatch(&ctx, &mut memory, "CreateFileMappingW", &[0x500, 0, SEC_IMAGE | 2, 0, 0, 0]).unwrap().value;
+            let size = ctx.shared.borrow().file_mappings[&mapping].1;
+            let at = dispatch(&ctx, &mut memory, "MapViewOfFile", &[mapping, 4, 0, 0, 0]).unwrap().value;
+            assert_ne!(at, 0);
+            // (Its headers' run is read for VirtualQuery's answers.)
+            let lazy = memory.shared.first().map(|(_, pages)| (pages.is_lazy(), (1..pages.len() / 0x1000).all(|i| pages.run_of(i).start == 0 || pages.filled(i).is_none())));
+            (size, lazy, memory.read_bytes(at, size as usize).unwrap(), at)
+        };
+        let (size, lazy, bytes, at) = laid_out(true);
+        let image = crate::kernel::pe::PeImage::parse(file.clone()).unwrap();
+        assert_eq!(size, image.size_of_image, "SizeOfImage, from the headers alone");
+        assert_eq!(lazy, Some((true, true)), "nothing past its headers laid out when mapped");
+        let (_, eager, whole, eager_at) = laid_out(false);
+        assert_eq!((eager, eager_at), (None, at), "without shared pages: laid out at once, at the same place");
+        assert_eq!(bytes, whole, "the same image");
+        assert_eq!(bytes[..2], *b"MZ");
     }
 
     #[test]

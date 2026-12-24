@@ -171,8 +171,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
 
         // ── Memory ──
-        // (process, count, ranges, flags): a hint. OTW maps memory whole;
-        // there is nothing to read in ahead.
+        // (process, count, ranges, flags): a hint, taken as one. Windows
+        // reads the ranges' pages in; OTW reads a mapped file's pages when
+        // they are touched. Firefox prefetches its whole 172 MB xul.dll
+        // mapped as an image (and parts of omni.ja): reading it in made a
+        // cold start on a 35 MB/s disk 10 s instead of 7 s, as it touches
+        // half of it (#1973).
         "PrefetchVirtualMemory" => {
             if a[3] != 0 || (a[1] != 0 && p(2) == 0) {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));

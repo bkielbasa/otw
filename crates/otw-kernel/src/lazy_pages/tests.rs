@@ -233,6 +233,34 @@ fn a_run_reads_beyond_itself_only_the_bytes_of_a_fixup_over_its_edge() {
 }
 
 #[test]
+fn an_image_view_filled_a_run_at_a_time_is_the_view_laid_out_whole() {
+    // CreateFileMapping(SEC_IMAGE)'s view (#1973): what `map_image` lays
+    // out at the view's address, its header naming it, for PE32 and
+    // PE32+ (linked below and above 4 GiB), moved and not.
+    for (is64, high) in [(false, false), (true, false), (true, true)] {
+        let mut file = big_dll(is64, 40);
+        if high {
+            put32(&mut file, 0x58 + 28, 1);
+        }
+        let whole = PeImage::parse(file.clone()).unwrap();
+        let own = (whole.preferred_base <= u64::from(u32::MAX)).then_some(whole.preferred_base as u32);
+        for view in own.into_iter().chain([0x2345_0000]) {
+            let mut at = whole.clone();
+            at.image_base = view;
+            let expected = crate::loader::map_image("view", &at).unwrap();
+            let counted = Counted::new(file.clone());
+            let image = PeImage::parse_file(&counted).unwrap();
+            let source = ImageViewSource::new("view", &image, view, Box::new(counted.clone())).unwrap();
+            let pages = SharedPages::lazy(expected.len(), Box::new(source)).unwrap();
+            assert_eq!(pages.filled_count(), 0, "nothing laid out when mapped");
+            for index in (0..pages.len() / PAGE).rev() {
+                assert_eq!(page_bytes(&pages, index), expected[index * PAGE..(index + 1) * PAGE], "64-bit {is64} high {high} at {view:#x}, page {index}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_touch_reads_its_run_and_untouched_pages_nothing() {
     let file: Vec<u8> = (0..(1 << 20) + 100).map(|i: usize| (i * 7 + 3) as u8).collect();
     let counted = Counted::new(file.clone());
