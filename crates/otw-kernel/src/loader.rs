@@ -701,9 +701,27 @@ impl ImageLayout {
     pub fn window(&self, start: usize, end: usize, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Option<Vec<u8>> {
         let end = end.min(self.size).max(start);
         // A fixup may start up to 7 bytes before the window and reach into
-        // it: lay out those bytes too, apply it, give only the window.
-        let from = start.saturating_sub(8);
-        let mut bytes = self.raw(from, end + 8, read)?;
+        // it, or start in it and reach past its end: lay out the bytes it
+        // covers too, apply it, give only the window. Only those: a run's
+        // neighbours are other 64 KiB blocks of the file, read from the
+        // disk for nothing otherwise (#1973).
+        let place = |fixup: u32| ((fixup & !DIR64) as usize, if fixup & DIR64 != 0 { 8 } else { 4 });
+        let (mut from, mut to) = (start, end);
+        let near = self.fixups.partition_point(|&at| ((at & !DIR64) as usize) < start.saturating_sub(7));
+        for &fixup in self.fixups[near..].iter().take_while(|&&at| ((at & !DIR64) as usize) < start) {
+            let (at, width) = place(fixup);
+            if at + width > start && (width == 4 || self.is64) {
+                from = from.min(at);
+            }
+        }
+        let near = self.fixups.partition_point(|&at| ((at & !DIR64) as usize) < end.saturating_sub(7).max(start));
+        for &fixup in self.fixups[near..].iter().take_while(|&&at| ((at & !DIR64) as usize) < end) {
+            let (at, width) = place(fixup);
+            if width == 4 || self.is64 {
+                to = to.max(at + width);
+            }
+        }
+        let mut bytes = self.raw(from, to, read)?;
         let first = self.fixups.partition_point(|&at| ((at & !DIR64) as usize) < from);
         for &fixup in self.fixups[first..].iter().take_while(|&&at| ((at & !DIR64) as usize) < end) {
             let at = (fixup & !DIR64) as usize - from;

@@ -186,7 +186,7 @@ fn a_dll_parsed_through_its_file_reads_its_headers_and_tables_only() {
         assert_eq!(*image.bytes, file[..whole.size_of_headers as usize], "its headers kept");
         assert!(counted.bytes_read() <= 32 * 1024, "{:?}", counted.reads());
         // Laid out at another base: the relocation table read, then one
-        // code page touched reads its run (and the 8 bytes before it).
+        // code page touched reads its run (and of a fixup over its edge).
         let before = counted.bytes_read();
         let source = ImageSource::new("big.dll", &image, 0x2345_0000, Box::new(counted.clone())).unwrap();
         let pages = SharedPages::lazy(source.size(), Box::new(source)).unwrap();
@@ -199,6 +199,36 @@ fn a_dll_parsed_through_its_file_reads_its_headers_and_tables_only() {
         let overlay = file.len() as u64 - 0x10000;
         assert!(counted.reads().iter().all(|&(at, n)| at + n as u64 <= overlay), "never the overlay");
         assert!(counted.bytes_read() < file.len() / 8);
+    }
+}
+
+#[test]
+fn a_run_reads_beyond_itself_only_the_bytes_of_a_fixup_over_its_edge() {
+    // A run's neighbours are other blocks of the file (#1973): a fill read
+    // 8 bytes on each side, a 64 KiB block from the disk for each.
+    for is64 in [false, true] {
+        let file = big_dll(is64, 40);
+        let counted = Counted::new(file.clone());
+        let image = PeImage::parse_file(&counted).unwrap();
+        let source = ImageSource::new("big.dll", &image, 0x2345_0000, Box::new(counted.clone())).unwrap();
+        let pages = SharedPages::lazy(source.size(), Box::new(source)).unwrap();
+        // The second run: a fixup from the first run's last page reaches
+        // into it (8 bytes from 0xFFC, 4 from 0xFFE), all of it code.
+        let before = counted.bytes_read();
+        pages.page(FILL_RUN).unwrap();
+        let reach = if is64 { 4 } else { 2 };
+        assert_eq!(counted.bytes_read() - before, FILL_RUN * PAGE + reach, "64-bit {is64}: {:?}", counted.reads());
+        // The third: no fixup near, its own bytes only (code, then the
+        // relocation section, then nothing in the file).
+        let before = counted.bytes_read();
+        pages.page(2 * FILL_RUN).unwrap();
+        assert!(counted.bytes_read() - before <= FILL_RUN * PAGE, "64-bit {is64}: {:?}", counted.reads());
+        // Still the image laid out whole.
+        let whole = PeImage::parse(file.clone()).unwrap();
+        let expected = eager(&whole, 0x2345_0000);
+        for index in FILL_RUN..(3 * FILL_RUN).min(pages.len() / PAGE) {
+            assert_eq!(page_bytes(&pages, index), expected[index * PAGE..(index + 1) * PAGE], "64-bit {is64}, page {index}");
+        }
     }
 }
 
