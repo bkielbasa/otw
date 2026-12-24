@@ -635,13 +635,7 @@ impl crate::kernel::pe::ReadAt for FileInParts {
 /// kind: its guest path and contents. GetFileVersionInfoSizeW finds
 /// "msvcp140.dll" in the system folder this way (OBS Studio, #1916).
 pub(crate) fn find_data_file(ctx: &ApiContext, name: &str) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>)> {
-    let found = find_dll(ctx, name, None, &mut |_| false)?;
-    // (A big one found to be read in parts has its first page alone.)
-    let bytes = match &found.file {
-        Some(_) => read_dll(&found.host, false)?.0,
-        None => found.bytes.clone(),
-    };
-    Some((found.guest, bytes))
+    find_dll(ctx, name, None, &mut |_| false, false).map(|found| (found.guest, found.bytes))
 }
 
 /// Big DLLs as last read, by host path, with the size and time of the file
