@@ -424,11 +424,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(S_OK);
             }
             let bytes = crate::win32::crt::host_path_in(ctx, path.as_bytes())
-                .and_then(|host| crate::win32::slow::blocking(ctx, || std::fs::read(host).ok()));
+                .and_then(|host| crate::win32::slow::blocking(ctx, || program_font(&host)));
             match bytes {
                 Some(bytes) => {
                     let key = path.to_uppercase();
-                    let added = add_set(ctx, vec![(path, std::sync::Arc::new(bytes), Origin::Local)]);
+                    let added = add_set(ctx, vec![(path, bytes, Origin::Local)]);
                     ctx.shared.borrow_mut().ext.get_mut::<State>().paths.insert(key, added);
                     let object = new_object(ctx, memory, added, Object::File(0));
                     put_ptr(memory, arg(3), object);
@@ -1222,10 +1222,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(..), "ReleaseGlyphImageData") => ok(0),
         // ── Variable fonts' axes and instances (#374) ──
         (Object::Face(face, _) | Object::Reference(face, _) | Object::Resource(face), "GetFontAxisValueCount" | "GetFontAxisCount") => {
-            ok(face_data(ctx, db, face).axes().len() as u64)
+            // From `fvar` alone, not the face's whole file (#1993).
+            ok(axes_of(ctx, db, face).len() as u64)
         }
         (Object::Face(face, _) | Object::Resource(face), "HasVariations") => {
-            ok(u64::from(face_data(ctx, db, face).axes().iter().any(|a| a.min < a.max)))
+            // Firefox asks it of every face it makes (#1993).
+            ok(u64::from(axes_of(ctx, db, face).iter().any(|a| a.min < a.max)))
         }
         (Object::Face(face, _) | Object::Reference(face, _) | Object::Resource(face), "GetFontAxisValues" | "GetDefaultFontAxisValues") => {
             // (&values, count): DWRITE_FONT_AXIS_VALUEs, a tag and a FLOAT,

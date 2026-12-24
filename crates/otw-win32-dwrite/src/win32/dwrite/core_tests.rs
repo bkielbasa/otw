@@ -32,6 +32,23 @@ fn a_faces_file_is_read_and_parsed_without_the_lock_once() {
 }
 
 #[test]
+fn a_faces_tables_and_axes_are_handed_out_without_reading_its_whole_file() {
+    // Firefox asks every face it lists for tables, HasVariations, and
+    // makes Noto Emoji's named instances: each read the font whole
+    // (#1993). The face's data stays unparsed; the bytes are its file's.
+    let db = committed_fonts();
+    let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+    let emoji = db.families[db.family_index("Noto Emoji").expect("Noto Emoji")].faces[0];
+    let (cmap, length) = font_table(&ctx, &mut memory, SYSTEM, &db, emoji, b"cmap").expect("a cmap table");
+    let axes = axes_of(&ctx, &db, emoji);
+    assert!(!axes.is_empty(), "Noto Emoji varies");
+    assert!(db.cached_face_data(emoji).is_none(), "parsed");
+    let parsed = db.face_data(emoji);
+    assert_eq!(memory.read_bytes(cmap, length as usize).unwrap(), parsed.table(b"cmap").unwrap());
+    assert_eq!(format!("{axes:?}"), format!("{:?}", parsed.axes()));
+}
+
+#[test]
 fn a_font_table_is_copied_once_and_handed_out_again() {
     // A glyf or CFF table can be megabytes; Windows hands out a
     // pointer into the font file, valid until ReleaseFontTable (#110).

@@ -467,6 +467,27 @@ fn a_bundled_font_is_read_from_its_path_once_and_found_again_through_its_key() {
 }
 
 #[test]
+fn a_bundled_font_is_read_once_for_every_process_while_it_stays_as_it_is() {
+    // Each of Firefox's six processes read its Twemoji Mozilla again
+    // (#1993): 8.8 MB at a start for a 1.5 MB file.
+    let dir = crate::win32::crt::TestDir::new("dwrite-program-font");
+    let path = dir.join("Bundled.ttf");
+    let font = three_fonts().swap_remove(2);
+    std::fs::write(&path, &font).unwrap();
+    let first = program_font(&path).expect("read");
+    assert_eq!(*first, font);
+    let again = program_font(&path).expect("read");
+    assert!(std::sync::Arc::ptr_eq(&first, &again), "read again");
+    // Another file there (another size): read again.
+    let other = three_fonts().swap_remove(0);
+    assert_ne!(other.len(), font.len());
+    std::fs::write(&path, &other).unwrap();
+    assert_eq!(*program_font(&path).expect("read"), other);
+    std::fs::remove_file(&path).unwrap();
+    assert!(program_font(&path).is_none());
+}
+
+#[test]
 fn a_font_database_of_bytes_groups_its_faces_by_family_without_aliases() {
     let fonts = three_fonts();
     let db = FontDb::from_bytes(vec![

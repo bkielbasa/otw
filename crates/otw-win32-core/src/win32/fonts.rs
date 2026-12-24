@@ -13,9 +13,15 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use std::collections::HashMap;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
+
+mod files;
+#[cfg(test)]
+mod files_tests;
+mod index;
+pub use files::{Disk, FontFiles};
+use index::Stamp;
 
 #[derive(Debug)]
 pub struct FontFile {
@@ -79,6 +85,21 @@ pub struct FontDb {
     pub families: Vec<Family>,
     data: Mutex<HashMap<usize, Arc<Vec<u8>>>>,
     parsed: Mutex<HashMap<usize, Arc<FaceData>>>,
+    /// Where the files are read from.
+    io: Arc<dyn FontFiles>,
+    /// Tables read alone, of files not read whole (`table`).
+    tables: Mutex<Tables>,
+}
+
+/// A table's place in its file and its bytes.
+pub type Table = (usize, Arc<Vec<u8>>);
+
+/// Tables read alone and the table directories they were found in, by
+/// file and face index in it.
+#[derive(Default)]
+struct Tables {
+    directories: HashMap<(usize, u32), Arc<HashMap<[u8; 4], (usize, usize)>>>,
+    read: HashMap<(usize, u32, [u8; 4]), Option<Table>>,
 }
 
 /// The fonts, found once.
@@ -131,22 +152,27 @@ pub fn runner_keeps_font_dirs(host_font_dirs: Option<&str>) -> bool {
     host_font_dirs == Some("1")
 }
 
-fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>, depth: usize) {
+/// The font files under `dir`, in name order, with their sizes and write
+/// times as the folder lists them (nothing of a file is read).
+fn walk(dir: &std::path::Path, out: &mut Vec<(PathBuf, Stamp)>, depth: usize) {
     if depth > 8 {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
+    // A link (a host's) is what it links to.
+    let listed = |e: &std::fs::DirEntry| e.metadata().ok().filter(|m| !m.file_type().is_symlink()).or_else(|| std::fs::metadata(e.path()).ok());
+    let mut entries: Vec<_> = entries.flatten().filter_map(|e| Some((e.path(), listed(&e)?))).collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for (path, metadata) in entries {
+        if metadata.is_dir() {
             walk(&path, out, depth + 1);
         } else if path
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("ttc"))
         {
-            out.push(path);
+            let written = metadata.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| (d.as_nanos() / 100) as u64);
+            out.push((path, Stamp { size: metadata.len(), written }));
         }
     }
 }
@@ -169,45 +195,6 @@ pub(crate) fn table_directory(data: &[u8], offset: usize) -> HashMap<[u8; 4], (u
         tables.insert([tag[0], tag[1], tag[2], tag[3]], (be32(data, at + 8) as usize, be32(data, at + 12) as usize));
     }
     tables
-}
-
-/// Read only what describing a file needs: its header and the small tables.
-fn read_headers(path: &std::path::Path) -> Option<(Vec<u8>, u64)> {
-    let mut file = std::fs::File::open(path).ok()?;
-    let size = file.metadata().ok()?.len();
-    // Small tables sit early in most files, but to keep it simple and
-    // correct the whole file is read when it is small; big ones are read
-    // table by table.
-    if size <= 4 << 20 {
-        let mut data = Vec::new();
-        file.read_to_end(&mut data).ok()?;
-        return Some((data, size));
-    }
-    let mut data = vec![0u8; size as usize];
-    let mut header = vec![0u8; 12 + 64 * 16];
-    file.read_exact(&mut header[..12]).ok()?;
-    let mut offsets = vec![0usize];
-    if &header[..4] == b"ttcf" {
-        let mut more = vec![0u8; 4 * 64];
-        let count = be32(&header, 8) as usize;
-        file.read_exact(&mut more[..(4 * count.min(64))]).ok()?;
-        data[..12].copy_from_slice(&header[..12]);
-        data[12..12 + 4 * count.min(64)].copy_from_slice(&more[..4 * count.min(64)]);
-        offsets = (0..count.min(64)).map(|i| be32(&more, i * 4) as usize).collect();
-    }
-    for offset in offsets {
-        file.seek(SeekFrom::Start(offset as u64)).ok()?;
-        let mut directory = vec![0u8; 12 + 64 * 16];
-        let n = file.read(&mut directory).ok()?;
-        data[offset..offset + n].copy_from_slice(&directory[..n]);
-        for (tag, (at, length)) in table_directory(&data, offset) {
-            if matches!(&tag, b"name" | b"OS/2" | b"head" | b"hhea" | b"maxp" | b"post" | b"cmap" | b"fvar" | b"avar" | b"MVAR") && at + length <= data.len() {
-                file.seek(SeekFrom::Start(at as u64)).ok()?;
-                file.read_exact(&mut data[at..at + length]).ok()?;
-            }
-        }
-    }
-    Some((data, size))
 }
 
 /// The best English name with this ID.
@@ -627,7 +614,18 @@ fn families_of(faces: &[Face]) -> Vec<Family> {
 }
 
 fn build() -> FontDb {
-    FontDb::load(&font_dirs())
+    FontDb::load_with(&font_dirs(), Arc::new(Disk), index_path().as_deref())
+}
+
+/// Where the faces of the fonts folder are kept between starts (#1993):
+/// beside the registry, in drive C:'s C:\WINDOWS. None in unit tests
+/// (each lists the fonts afresh).
+fn index_path() -> Option<PathBuf> {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return None;
+    }
+    Some(crate::win32::crt::drive_root().join("WINDOWS").join("OTWFONTS.IDX"))
 }
 
 /// OTW's own set of fonts: on bare metal drive C:'s C:\WINDOWS\FONTS, on a
@@ -642,29 +640,43 @@ fn own_fonts_dir() -> PathBuf {
 impl FontDb {
     /// The fonts of these folders.
     pub fn load(dirs: &[PathBuf]) -> FontDb {
-        let mut paths = Vec::new();
-        for dir in dirs {
-            walk(dir, &mut paths, 0);
-        }
-        Self::from_paths(paths)
+        Self::load_with(dirs, Arc::new(Disk), None)
     }
 
-    fn from_paths(paths: Vec<PathBuf>) -> FontDb {
+    /// The fonts of these folders, their files read through `io`. With
+    /// an `index` (#1993), a file it has at the same size and write time
+    /// is not read: its faces are the index's; the others' headers are
+    /// read, and the index is written again when it changed.
+    pub fn load_with(dirs: &[PathBuf], io: Arc<dyn FontFiles>, index: Option<&std::path::Path>) -> FontDb {
+    let mut paths = Vec::new();
+    for dir in dirs {
+        walk(dir, &mut paths, 0);
+    }
+    let kept_bytes = index.and_then(|at| io.read(at)).unwrap_or_default();
+    let kept = index::decode(&kept_bytes).unwrap_or_default();
+    let mut now = index::Index::new();
     let mut files = Vec::new();
     let mut faces = Vec::new();
     let mut names: HashMap<String, usize> = HashMap::new();
-    for path in paths {
-        let Some((data, size)) = read_headers(&path) else { continue };
-        let offsets: Vec<usize> =
-            if data.starts_with(b"ttcf") { (0..be32(&data, 8) as usize).map(|i| be32(&data, 12 + i * 4) as usize).collect() } else { vec![0] };
+    for (path, stamp) in paths {
         let file = files.len();
-        let mut found = Vec::new();
-        for (index, offset) in offsets.into_iter().enumerate() {
-            found.extend(describe_all(&data, file, offset, index as u32));
+        let key = path.to_string_lossy().into_owned();
+        let found: Vec<Face> = match kept.get(&key) {
+            Some((was, listed)) if *was == stamp => listed.iter().map(|face| Face { file, ..face.clone() }).collect(),
+            _ => {
+                let Some(data) = files::read_headers(&*io, &path, stamp.size) else { continue };
+                let offsets: Vec<usize> =
+                    if data.starts_with(b"ttcf") { (0..be32(&data, 8) as usize).map(|i| be32(&data, 12 + i * 4) as usize).collect() } else { vec![0] };
+                offsets.into_iter().enumerate().flat_map(|(index, offset)| describe_all(&data, file, offset, index as u32)).collect()
+            }
+        };
+        if index.is_some() {
+            now.insert(key, (stamp, found.clone()));
         }
         if found.is_empty() {
             continue;
         }
+        let size = stamp.size;
         // A unique name in the guest's fonts folder.
         let base = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().to_uppercase();
         let count = names.entry(base.clone()).or_insert(0);
@@ -680,11 +692,17 @@ impl FontDb {
             faces.push(face);
         }
     }
+    if let Some(at) = index {
+        let bytes = index::encode(&now);
+        if bytes != kept_bytes {
+            io.write(at, &bytes);
+        }
+    }
     let families = families_of(&faces);
     if std::env::var_os("OTW_TRACE_FONTS").is_some() {
         eprintln!("[fonts] {} files, {} faces, {} families", files.len(), faces.len(), families.len());
     }
-    FontDb { files, faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) }
+    FontDb { files, faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()), io, tables: Mutex::new(Tables::default()) }
     }
 
     /// A database of font files a program handed over (their bytes, and
@@ -692,7 +710,7 @@ impl FontDb {
     /// is read from disk; the families are the faces' own (no aliases).
     /// Files with no face DirectWrite reads stay, with no faces.
     pub fn from_bytes(files: Vec<(String, Arc<Vec<u8>>)>) -> FontDb {
-        let mut db = FontDb { files: Vec::new(), faces: Vec::new(), families: Vec::new(), data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) };
+        let mut db = FontDb { files: Vec::new(), faces: Vec::new(), families: Vec::new(), data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()), io: Arc::new(Disk), tables: Mutex::new(Tables::default()) };
         for (name, data) in files {
             let file = db.files.len();
             let offsets: Vec<usize> = if data.starts_with(b"ttcf") {
@@ -720,7 +738,7 @@ impl FontDb {
         }
         let bytes = self.files.get(file).and_then(|f| match f.embedded {
             Some(bytes) => Some(bytes.to_vec()),
-            None => std::fs::read(&f.path).ok(),
+            None => self.io.read(&f.path),
         });
         let bytes = Arc::new(bytes.unwrap_or_default());
         self.data.lock().expect("font cache").entry(file).or_insert(bytes).clone()
@@ -745,6 +763,64 @@ impl FontDb {
         self.parsed.lock().expect("font cache").get(&face).cloned()
     }
 
+    /// Table `tag` of `face`'s font: its place in the file and its bytes
+    /// (those `FaceData::table` has), each read once. A file not read
+    /// whole yet stays so: its table directory and the table are read
+    /// alone (#1993: Firefox asks every face it lists for its tables and
+    /// whether it varies, and that read every font file whole at its
+    /// start). None when the face has no such table.
+    pub fn table(&self, face: usize, tag: &[u8; 4]) -> Option<Table> {
+        let info = self.faces.get(face)?;
+        let key = (info.file, info.index, *tag);
+        if let Some(found) = self.tables.lock().expect("font cache").read.get(&key) {
+            return found.clone();
+        }
+        let file = self.files.get(info.file)?;
+        let whole = self.data.lock().expect("font cache").get(&info.file).cloned();
+        // A file in memory (read, OTW's own, a program's bytes) is not
+        // read again.
+        let in_memory = whole.is_some() || file.embedded.is_some() || file.path.as_os_str().is_empty();
+        let found = if in_memory {
+            let data = whole.unwrap_or_else(|| self.file_data(info.file));
+            let offset = if data.starts_with(b"ttcf") { be32(&data, 12 + info.index as usize * 4) as usize } else { 0 };
+            table_directory(&data, offset).get(tag).and_then(|&(at, length)| Some((at, Arc::new(data.get(at..at + length)?.to_vec()))))
+        } else {
+            let cached = self.tables.lock().expect("font cache").directories.get(&(info.file, info.index)).cloned();
+            let directory = match cached {
+                Some(directory) => directory,
+                None => {
+                    let directory = Arc::new(files::read_directory(&*self.io, &file.path, file.size, info.index).unwrap_or_default());
+                    self.tables.lock().expect("font cache").directories.insert((info.file, info.index), directory.clone());
+                    directory
+                }
+            };
+            directory.get(tag).and_then(|&(at, length)| Some((at, Arc::new(files::read_span(&*self.io, &file.path, at, length)?))))
+        };
+        self.tables.lock().expect("font cache").read.entry(key).or_insert(found).clone()
+    }
+
+    /// `table`'s answer when it reads nothing (the table was read, or
+    /// its file is in memory); None when it would read.
+    pub fn cached_table(&self, face: usize, tag: &[u8; 4]) -> Option<Option<Table>> {
+        let info = self.faces.get(face)?;
+        if let Some(found) = self.tables.lock().expect("font cache").read.get(&(info.file, info.index, *tag)) {
+            return Some(found.clone());
+        }
+        let in_memory = self.data.lock().expect("font cache").contains_key(&info.file);
+        in_memory.then(|| self.table(face, tag))
+    }
+
+    /// Whether `face`'s font varies: an `fvar` axis with a range
+    /// (DirectWrite's HasVariations), from that table alone.
+    pub fn varies(&self, face: usize) -> bool {
+        self.axes(face).iter().any(|a| a.min < a.max)
+    }
+
+    /// The `fvar` axes of `face`'s font, from that table alone.
+    pub fn axes(&self, face: usize) -> Vec<Axis> {
+        self.table(face, b"fvar").map(|(_, fvar)| crate::win32::fontvar::axes(&fvar)).unwrap_or_default()
+    }
+
     /// A database of OTW's own caption font alone, nothing read or parsed
     /// yet (for tests).
     #[cfg(any(test, feature = "testing"))]
@@ -753,7 +829,7 @@ impl FontDb {
         let file = FontFile { path: PathBuf::new(), guest_name: "OTWCAPTION.TTF".into(), size: CAPTION_FONT.len() as u64, embedded: Some(CAPTION_FONT) };
         let faces = vec![face];
         let families = families_of(&faces);
-        FontDb { files: vec![file], faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) }
+        FontDb { files: vec![file], faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()), io: Arc::new(Disk), tables: Mutex::new(Tables::default()) }
     }
 
     /// A family by its name, or by the name it stands for (`substitute`).
@@ -1770,7 +1846,7 @@ mod tests {
 
     fn db_of(faces: Vec<Face>) -> FontDb {
         let families = families_of(&faces);
-        FontDb { files: Vec::new(), faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) }
+        FontDb { files: Vec::new(), faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()), io: Arc::new(Disk), tables: Mutex::new(Tables::default()) }
     }
 
     /// The full names of the faces a name finds.

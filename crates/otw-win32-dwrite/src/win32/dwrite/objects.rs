@@ -94,7 +94,9 @@ pub(super) fn canonical(ctx: &ApiContext, set: usize, face: usize, values: Vec<f
     if values.is_empty() {
         return (face, values);
     }
-    let defaults: Vec<f32> = face_data(ctx, &db, face).axes().iter().map(|a| a.default).collect();
+    // From `fvar` alone (#1993: Firefox's CreateFontFace of each of Noto
+    // Emoji's named instances read its 2 MB whole).
+    let defaults: Vec<f32> = axes_of(ctx, &db, face).iter().map(|a| a.default).collect();
     let values = if values == defaults { Vec::new() } else { values };
     (db.instance_face(face, &values), values)
 }
@@ -200,6 +202,37 @@ pub(super) fn add_set(ctx: &ApiContext, files: Vec<(String, std::sync::Arc<Vec<u
     shared.ext.get_mut::<State>().sets.len()
 }
 
+/// Table `tag` of `face`: the table alone, not the face's whole file
+/// (#1993), a read done without the process's lock (#110).
+pub(super) fn table_of(ctx: &ApiContext, db: &FontDb, face: usize, tag: &[u8; 4]) -> Option<fonts::Table> {
+    db.cached_table(face, tag).unwrap_or_else(|| crate::win32::slow::blocking(ctx, || db.table(face, tag)))
+}
+
+/// The `fvar` axes of `face`, from that table alone.
+pub(super) fn axes_of(ctx: &ApiContext, db: &FontDb, face: usize) -> Vec<fonts::Axis> {
+    table_of(ctx, db, face, b"fvar").map(|(_, fvar)| crate::win32::fontvar::axes(&fvar)).unwrap_or_default()
+}
+
+/// A program's own font file (CreateFontFileReference of a file outside
+/// the fonts folder): read once for every process while its size and
+/// write time stay (#1993: each of Firefox's six processes read its
+/// bundled Twemoji Mozilla, 1.5 MB, again).
+pub(super) fn program_font(host: &std::path::Path) -> Option<std::sync::Arc<Vec<u8>>> {
+    type Read = std::collections::HashMap<std::path::PathBuf, ((u64, Option<std::time::SystemTime>), std::sync::Arc<Vec<u8>>)>;
+    static READ: std::sync::OnceLock<std::sync::Mutex<Read>> = std::sync::OnceLock::new();
+    let metadata = std::fs::metadata(host).ok()?;
+    let stamp = (metadata.len(), metadata.modified().ok());
+    let read = READ.get_or_init(Default::default);
+    if let Some((was, bytes)) = read.lock().expect("program fonts").get(host) {
+        if *was == stamp {
+            return Some(bytes.clone());
+        }
+    }
+    let bytes = std::sync::Arc::new(std::fs::read(host).ok()?);
+    read.lock().expect("program fonts").insert(host.to_path_buf(), (stamp, bytes.clone()));
+    Some(bytes)
+}
+
 /// A face's tables, cmap and metrics. On a face's first use (by any
 /// process: the font cache is shared, and locked on its own) its file is
 /// read and parsed, slow work done without the process's lock (#110).
@@ -211,10 +244,9 @@ pub(super) fn face_data(ctx: &ApiContext, db: &FontDb, face: usize) -> std::sync
 /// when the face has no such table. Copied once per process and font-file
 /// place (faces of a collection share tables), then handed out again.
 pub(super) fn font_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, db: &FontDb, face: usize, tag: &[u8; 4]) -> Option<(u32, u32)> {
-    let data = face_data(ctx, db, face);
-    let &(at, length) = data.tables.get(tag)?;
-    let table = data.table(tag)?;
-    let key = (set, db.faces[face].file, at, length);
+    let (at, table) = table_of(ctx, db, face, tag)?;
+    let table = table.as_slice();
+    let key = (set, db.faces[face].file, at, table.len());
     if let Some(&copied) = ctx.shared.borrow().ext.get::<State>().tables.get(&key) {
         return Some(copied);
     }

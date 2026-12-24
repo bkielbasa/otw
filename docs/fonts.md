@@ -84,6 +84,16 @@ hosts' nix shell names DejaVu and Liberation only: a runner that read
 those had no Droid Sans Fallback to link to, and drew Chinese and Japanese
 as boxes, #774); `OTW_HOST_FONT_DIRS=1` keeps it.
 
+Listing the fonts reads no font file whole (#1993): a face is described
+from its table directory and the small tables (`name`, `OS/2`, `head`,
+`hhea`, `maxp`, `fvar`, `avar`, `MVAR`, the header of `post` and `cmap`'s
+encoding records), and the descriptions are kept in
+`C:\WINDOWS\OTWFONTS.IDX` by path, size and write time, so a later start
+reads no font file to list them. A DirectWrite font table, `HasVariations`
+and a variable font's axes are read table by table; a face's file is read
+whole, in one read, when its glyphs are first needed. A program's own font
+file (Firefox's Twemoji Mozilla) is read once for all its processes.
+
 OTW writes the result into
 `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes`
 (Calibri = Carlito, MS Shell Dlg 2 = Tahoma, ...) for programs that read
