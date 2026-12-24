@@ -48,7 +48,11 @@ pub const SYSTEM_PID: u32 = 4;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "IsHungAppWindow" => 1,
+        "IsHungAppWindow" | "EmptyWorkingSet" | "K32EmptyWorkingSet" | "InitializeProcessForWsWatch" | "K32InitializeProcessForWsWatch" => 1,
+        "EnumDeviceDrivers" | "K32EnumDeviceDrivers" | "GetDeviceDriverBaseNameW" | "GetDeviceDriverBaseNameA" | "K32GetDeviceDriverBaseNameW"
+        | "K32GetDeviceDriverBaseNameA" | "GetDeviceDriverFileNameW" | "GetDeviceDriverFileNameA" | "K32GetDeviceDriverFileNameW"
+        | "K32GetDeviceDriverFileNameA" => 3,
+        "GetModuleInformation" | "K32GetModuleInformation" => 4,
         "CreateToolhelp32Snapshot" | "Process32First" | "Process32Next" | "Process32FirstW" | "Process32NextW" | "Thread32First" | "Thread32Next"
         | "Module32First" | "Module32Next" | "Module32FirstW" | "Module32NextW" | "GetProcessHandleCount" => 2,
         "EnumProcesses" | "K32EnumProcesses" | "GetProcessMemoryInfo" | "K32GetProcessMemoryInfo" | "GetSystemTimes" | "GetProcessImageFileNameW"
@@ -475,6 +479,61 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             }
             write_cut(memory, p(2), room, &text, wide);
             let _ = memory.write_u32(p(3), units);
+            1
+        }
+        // (process, &MODULEINFO, bytes): the module's base, size and entry
+        // point; a buffer too small is ERROR_INSUFFICIENT_BUFFER, a
+        // process or module there is not ERROR_INVALID_HANDLE
+        // (`psapi1850.c`). WinSCP's JCL looks it up at start (#1850).
+        "GetModuleInformation" | "K32GetModuleInformation" => {
+            let Some(pid) = target(ctx, a[0]) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            let Some(info) = info_of(ctx, memory, pid) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            let named = |m: &&super::Module| m.base == a[1] || (m.base >> 32 != 0 && m.base as u32 == a[1] as u32);
+            let module = if a[1] == 0 { info.modules.first() } else { info.modules.iter().find(named) };
+            let Some(module) = module.cloned() else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            if p(3) < 3 * size {
+                return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
+            }
+            // The entry point from the image's own headers, where this
+            // process can read them.
+            let mut entry = 0;
+            if pid == ctx.shared.borrow().pid {
+                let base = module.base as u32;
+                let headers = base.wrapping_add(memory.read_u32(base + 0x3C).unwrap_or(0));
+                let at = memory.read_u32(headers + 0x28).unwrap_or(0);
+                if memory.read_u32(headers) == Some(0x4550) && at != 0 {
+                    entry = module.base + u64::from(at);
+                }
+            }
+            let _ = memory.write_ptr(p(2), module.base);
+            let _ = memory.write_u32(p(2) + size, module.size);
+            let _ = memory.write_ptr(p(2) + 2 * size, entry);
+            1
+        }
+        // (bases, bytes, &needed): the kernel's drivers. OTW loads no
+        // drivers: none (Windows lists ntoskrnl.exe, hal.dll and the
+        // others, each base an address, `psapi1850.c`).
+        "EnumDeviceDrivers" | "K32EnumDeviceDrivers" => {
+            let _ = memory.write_u32(p(2), 0);
+            1
+        }
+        // (base, buffer, characters): of no driver, as Windows answers an
+        // address that is none: 0, ERROR_INVALID_HANDLE.
+        "GetDeviceDriverBaseNameW" | "GetDeviceDriverBaseNameA" | "K32GetDeviceDriverBaseNameW" | "K32GetDeviceDriverBaseNameA"
+        | "GetDeviceDriverFileNameW" | "GetDeviceDriverFileNameA" | "K32GetDeviceDriverFileNameW" | "K32GetDeviceDriverFileNameA" => {
+            fail(ctx, ERROR_INVALID_HANDLE)
+        }
+        // (process): nothing to trim or watch; TRUE of a process.
+        "EmptyWorkingSet" | "K32EmptyWorkingSet" | "InitializeProcessForWsWatch" | "K32InitializeProcessForWsWatch" => {
+            if target(ctx, a[0]).is_none() {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            }
             1
         }
         // (process, modules, bytes, &needed[, filter])

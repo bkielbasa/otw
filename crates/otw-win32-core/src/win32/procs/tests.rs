@@ -656,3 +656,69 @@ fn past_the_snapshot_cap_the_oldest_snapshot_goes_not_the_lowest_value() {
     assert_eq!(call(&ctx, &mut memory, "Process32First", &[lowest, BUFFER as u64]), 1);
     ended(ctx.shared.borrow().pid);
 }
+
+#[test]
+fn module_information_drivers_and_working_sets_as_windows_answers() {
+    // WinSCP's JCL looks these up at start and calls them (#1850,
+    // `psapi1850.c`): MODULEINFO of 12 or 24 bytes; no drivers in OTW;
+    // a handle that is no process or module: ERROR_INVALID_HANDLE.
+    let windows = include_str!("../testdata/psapi1850-windows.txt");
+    for line in [
+        "GetModuleInformation(kernel32, short) -> ret=0 err=122",
+        "GetModuleInformation(bogus module) -> ret=0 err=6",
+        "GetModuleInformation(bogus process) -> ret=0 err=6",
+        "GetDeviceDriverBaseNameW(bogus) -> n=0 err=6",
+        "GetDeviceDriverFileNameA(bogus) -> n=0 err=6",
+        "EmptyWorkingSet(self) -> ret=1 err=0",
+        "EmptyWorkingSet(bogus) -> ret=0 err=6",
+        "InitializeProcessForWsWatch(self) -> ret=1 err=0",
+        "InitializeProcessForWsWatch(bogus) -> ret=0 err=6",
+    ] {
+        assert!(windows.contains(line), "{line}");
+    }
+    for x64 in [false, true] {
+        let (ctx, mut memory) = process(x64, "C:\\SPY.EXE", "Spy");
+        let ptr = if x64 { 8 } else { 4 };
+        let target = other("TARGET.EXE", user("ann", 1001, false, false), 0);
+        let handle = crate::win32::sync::open_process(&ctx, target.pid) as u64;
+        let error = |ctx: &ApiContext| ctx.shared.borrow().last_error;
+        let _ = memory.write_bytes(BUFFER, &[0xCC; 32]);
+        assert_eq!(call(&ctx, &mut memory, "K32GetModuleInformation", &[handle, 0x40_0000, BUFFER as u64, 3 * ptr]), 1);
+        assert_eq!(memory.read_u32(BUFFER), Some(0x40_0000), "lpBaseOfDll");
+        assert_eq!(memory.read_u32(BUFFER + ptr as u32), Some(0x2_0000), "SizeOfImage");
+        assert_eq!(memory.read_u32(BUFFER + 2 * ptr as u32), Some(0), "another process's entry point is not read");
+        assert_eq!(call(&ctx, &mut memory, "GetModuleInformation", &[handle, 0, BUFFER as u64, 3 * ptr]), 1, "NULL: a module of it");
+        assert_eq!(call(&ctx, &mut memory, "GetModuleInformation", &[handle, 0x40_0000, BUFFER as u64, 3 * ptr - 1]), 0);
+        assert_eq!(error(&ctx), 122);
+        assert_eq!(call(&ctx, &mut memory, "GetModuleInformation", &[handle, 0x1234_0000, BUFFER as u64, 3 * ptr]), 0);
+        assert_eq!(error(&ctx), 6);
+        assert_eq!(call(&ctx, &mut memory, "GetModuleInformation", &[0x1234, 0x40_0000, BUFFER as u64, 3 * ptr]), 0);
+        assert_eq!(error(&ctx), 6);
+        // This process: its entry point from the headers in memory.
+        let me = u64::MAX;
+        if call(&ctx, &mut memory, "GetModuleInformation", &[me, 0, BUFFER as u64, 3 * ptr]) == 1 {
+            let base = memory.read_u32(BUFFER).unwrap();
+            memory.write_u32(base + 0x3C, 0x80).unwrap();
+            memory.write_u32(base + 0x80, 0x4550).unwrap();
+            memory.write_u32(base + 0x80 + 0x28, 0x1234).unwrap();
+            assert_eq!(call(&ctx, &mut memory, "GetModuleInformation", &[me, u64::from(base), BUFFER as u64, 3 * ptr]), 1);
+            assert_eq!(memory.read_u32(BUFFER + 2 * ptr as u32), Some(base + 0x1234), "EntryPoint");
+        }
+        // No drivers.
+        memory.write_u32(OUT, 0x5555).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "EnumDeviceDrivers", &[0, 0, OUT as u64]), 1);
+        assert_eq!(memory.read_u32(OUT), Some(0));
+        for name in ["GetDeviceDriverBaseNameW", "K32GetDeviceDriverBaseNameA", "GetDeviceDriverFileNameA", "K32GetDeviceDriverFileNameW"] {
+            assert_eq!(call(&ctx, &mut memory, name, &[0x1234, BUFFER as u64, 260]), 0, "{name}");
+            assert_eq!(error(&ctx), 6);
+        }
+        for name in ["EmptyWorkingSet", "K32EmptyWorkingSet", "InitializeProcessForWsWatch", "K32InitializeProcessForWsWatch"] {
+            assert_eq!(call(&ctx, &mut memory, name, &[me]), 1, "{name}");
+            assert_eq!(call(&ctx, &mut memory, name, &[handle]), 1, "{name}");
+            assert_eq!(call(&ctx, &mut memory, name, &[0x1234]), 0, "{name}");
+            assert_eq!(error(&ctx), 6);
+        }
+        ended(target.pid);
+        ended(ctx.shared.borrow().pid);
+    }
+}

@@ -1,0 +1,39 @@
+kernel32 K32EnumDeviceDrivers exported
+kernel32 K32GetDeviceDriverBaseNameW exported
+kernel32 K32GetDeviceDriverBaseNameA exported
+kernel32 K32GetDeviceDriverFileNameW exported
+kernel32 K32GetDeviceDriverFileNameA exported
+kernel32 K32GetModuleInformation exported
+kernel32 K32EmptyWorkingSet exported
+kernel32 K32InitializeProcessForWsWatch exported
+EnumDeviceDrivers(NULL, 0) -> ret=1 err=0 needed=1036
+EnumDeviceDrivers(1 slot) -> ret=1 err=0 needed=1036 first=address second=untouched
+EnumDeviceDrivers(1024 slots) -> ret=1 err=0 needed>0=1 slot=4
+  driver 0 address=nonzero base W -> n=12 err=0 name=ntoskrnl.exe
+  driver 0 base A -> n=12 err=0 name=ntoskrnl.exe
+  driver 0 file W -> n=33 err=0 name=\SystemRoot\system32\ntoskrnl.exe
+  driver 0 file A -> n=33 err=0 name=\SystemRoot\system32\ntoskrnl.exe
+  driver 0 base W, 3 chars -> n=3 err=0 units=006e 0074 006f 5555
+  driver 1 address=nonzero base W -> n=7 err=0 name=hal.dll
+  driver 1 base A -> n=7 err=0 name=hal.dll
+  driver 1 file W -> n=28 err=0 name=\SystemRoot\system32\hal.dll
+  driver 1 file A -> n=28 err=0 name=\SystemRoot\system32\hal.dll
+  driver 1 base W, 3 chars -> n=3 err=0 units=0068 0061 006c 5555
+  driver 2 address=nonzero base W -> n=6 err=0 name=kd.dll
+  driver 2 base A -> n=6 err=0 name=kd.dll
+  driver 2 file W -> n=27 err=0 name=\SystemRoot\system32\kd.dll
+  driver 2 file A -> n=27 err=0 name=\SystemRoot\system32\kd.dll
+  driver 2 base W, 3 chars -> n=3 err=0 units=006b 0064 002e 5555
+GetDeviceDriverBaseNameW(bogus) -> n=0 err=6
+GetDeviceDriverFileNameA(bogus) -> n=0 err=6
+GetDeviceDriverBaseNameW(NULL) -> n=0 err=6
+GetModuleInformation(NULL) -> ret=1 err=0 base=exe:0 size>0=1 entry=set
+GetModuleInformation(exe) -> ret=1 err=0 base=exe:1 size>0=1 entry in image=1
+GetModuleInformation(kernel32) -> ret=1 err=0 base=k32:1 size>0=1
+GetModuleInformation(kernel32, short) -> ret=0 err=122
+GetModuleInformation(bogus module) -> ret=0 err=6
+GetModuleInformation(bogus process) -> ret=0 err=6
+EmptyWorkingSet(self) -> ret=1 err=0
+EmptyWorkingSet(bogus) -> ret=0 err=6
+InitializeProcessForWsWatch(self) -> ret=1 err=0
+InitializeProcessForWsWatch(bogus) -> ret=0 err=6
