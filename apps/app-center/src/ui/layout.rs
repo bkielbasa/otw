@@ -24,9 +24,16 @@ pub const STATUS_HEIGHT: i32 = 32;
 pub const PADDING: i32 = 24;
 pub const SEARCH_HEIGHT: i32 = 40;
 pub const SEARCH_MAX_WIDTH: i32 = 680;
-pub const BRAND_WIDTH: i32 = 190;
-/// The Discover / Updates / Installed switch.
-pub const TABS_WIDTH: i32 = 330;
+pub const BRAND_WIDTH: i32 = 170;
+/// The Discover / Updates / Installed / Repositories switch.
+pub const TABS_WIDTH: i32 = 430;
+/// The pages in the switch, in its order.
+pub const PAGES: [super::app::Page; 4] = [
+    super::app::Page::Discover,
+    super::app::Page::Updates,
+    super::app::Page::Installed,
+    super::app::Page::Repositories,
+];
 /// The widest the Updates page's content gets.
 pub const PAGE_MAX_WIDTH: i32 = 1000;
 pub const REFRESH_WIDTH: i32 = 104;
@@ -38,7 +45,8 @@ pub const LIST_CAPTION_HEIGHT: i32 = 44;
 pub const SCROLLBAR_WIDTH: i32 = 6;
 pub const DETAILS_PADDING: i32 = 36;
 /// The smallest window client area that still lays out sensibly.
-pub const MIN_WIDTH: i32 = 920;
+/// (1000: room for the four pages' switch and a search box, #1803.)
+pub const MIN_WIDTH: i32 = 1000;
 pub const MIN_HEIGHT: i32 = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -164,6 +172,23 @@ pub fn compute(width: i32, height: i32) -> Layout {
     }
 }
 
+/// How wide each page's cell in the switch is, in parts: "Repositories"
+/// is the longest label.
+const TAB_PARTS: [i32; 4] = [10, 10, 10, 13];
+
+/// Cell `i` of the page switch `tabs`: [`TAB_PARTS`] of it, the last to
+/// its end.
+pub fn tab_cell(tabs: Rect, i: usize) -> Rect {
+    let total: i32 = TAB_PARTS.iter().sum();
+    let edge = |k: usize| tabs.left + tabs.width() * TAB_PARTS[..k].iter().sum::<i32>() / total;
+    Rect::new(
+        edge(i),
+        tabs.top,
+        if i + 1 == PAGES.len() { tabs.right } else { edge(i + 1) },
+        tabs.bottom,
+    )
+}
+
 /// Lays out a row of buttons starting at (`x`, `y`) for labels that are
 /// `label_widths` wide; buttons that would pass `max_right` wrap to a new
 /// row.
@@ -202,7 +227,7 @@ mod tests {
 
     #[test]
     fn header_controls_do_not_overlap() {
-        for w in [MIN_WIDTH, 900, 1280, 2560] {
+        for w in [MIN_WIDTH, 1100, 1280, 2560] {
             let l = compute(w, 700);
             assert!(l.brand.right <= l.tabs.left, "{w}");
             assert!(l.tabs.right + BUTTON_GAP <= l.search.left, "{w}");

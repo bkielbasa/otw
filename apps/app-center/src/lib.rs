@@ -17,6 +17,7 @@
 
 pub mod arp_version;
 pub mod batch;
+pub mod catalog;
 pub mod cli;
 pub mod details;
 pub mod download;
@@ -24,12 +25,16 @@ pub mod error;
 pub mod fetch;
 pub mod hash;
 pub mod index;
+pub mod json;
 pub mod manifest;
 pub mod mszip;
 pub mod nested;
 pub mod net_failure;
 pub mod normalize;
+pub mod otw_repo;
 pub mod portable;
+pub mod portable_install;
+pub mod repos;
 pub mod search;
 pub mod select;
 pub mod source;

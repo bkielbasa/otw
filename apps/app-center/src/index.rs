@@ -30,6 +30,20 @@ pub struct Package {
     /// [`crate::normalize`] does ("mozillafirefox", "mozillafirefox(X64)").
     pub norm_names: Vec<String>,
     pub norm_publishers: Vec<String>,
+    /// The repository it is from when that is OTW's catalogue or an added
+    /// one ([`crate::otw_repo`]); `None`: the community (winget) catalogue.
+    pub repo: Option<RepoLabel>,
+    /// A program of an added repository: its manifest, from the repository's
+    /// signed index (there is nothing more to fetch).
+    pub manifest: Option<Box<crate::manifest::Manifest>>,
+}
+
+/// Which added repository a package is from: its id (base address) and
+/// name.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RepoLabel {
+    pub id: String,
+    pub name: String,
 }
 
 impl Package {
@@ -37,9 +51,41 @@ impl Package {
     /// "Mozilla.Firefox"): winget identifiers are `Publisher.Package`, and
     /// the index has no other publisher name.
     pub fn publisher_hint(&self) -> &str {
+        if let Some(m) = &self.manifest {
+            return &m.publisher;
+        }
         match self.id.split_once('.') {
             Some((publisher, rest)) if !publisher.is_empty() && !rest.is_empty() => publisher,
             _ => "",
+        }
+    }
+
+    /// The id of the repository it is from (`None`: the community catalogue).
+    pub fn repo_id(&self) -> Option<&str> {
+        self.repo.as_ref().map(|r| r.id.as_str())
+    }
+
+    /// The repository's name, for labels.
+    pub fn repo_name(&self) -> &str {
+        self.repo
+            .as_ref()
+            .map(|r| r.name.as_str())
+            .unwrap_or(crate::repos::COMMUNITY_NAME)
+    }
+
+    /// The repository's name, short, for a row of results: "Community"
+    /// for the community catalogue.
+    pub fn repo_label(&self) -> &str {
+        self.repo.as_ref().map(|r| r.name.as_str()).unwrap_or("Community")
+    }
+
+    /// What tells it apart from a package of the same id in another
+    /// repository: its id, and for an added repository's `@` and that
+    /// repository's address.
+    pub fn key(&self) -> String {
+        match &self.repo {
+            None => self.id.clone(),
+            Some(r) => format!("{}@{}", self.id, r.id),
         }
     }
 
@@ -148,14 +194,42 @@ impl Index {
                 upgrade_codes: upgrade_codes.remove(&rowid).unwrap_or_default(),
                 norm_names: norm_names.remove(&rowid).unwrap_or_default(),
                 norm_publishers: norm_publishers.remove(&rowid).unwrap_or_default(),
+                repo: None,
+                manifest: None,
             });
         }
         Ok(Index { packages })
     }
 
-    /// Finds a package by its identifier, ignoring case like winget does.
+    /// Finds a package by its identifier, ignoring case like winget does:
+    /// the first repository's in the list's order.
     pub fn get(&self, id: &str) -> Option<&Package> {
         self.packages.iter().find(|p| p.id.eq_ignore_ascii_case(id))
+    }
+
+    /// The package of `id` in the repository `repo` (`None`, "" or
+    /// "community": the community catalogue), and nowhere else.
+    pub fn get_in(&self, id: &str, repo: Option<&str>) -> Option<&Package> {
+        let repo = repo.filter(|r| !r.is_empty() && *r != crate::repos::COMMUNITY);
+        self.packages
+            .iter()
+            .find(|p| p.id.eq_ignore_ascii_case(id) && p.repo_id() == repo)
+    }
+
+    /// The package whose [`Package::key`] is `key`.
+    pub fn by_key(&self, key: &str) -> Option<&Package> {
+        match key.split_once('@') {
+            Some((id, repo)) if repo.contains("://") || repo == crate::repos::OTW => self.get_in(id, Some(repo)),
+            _ => self.get_in(key, None),
+        }
+    }
+
+    /// Every package of `id`, one per repository.
+    pub fn all_of(&self, id: &str) -> Vec<&Package> {
+        self.packages
+            .iter()
+            .filter(|p| p.id.eq_ignore_ascii_case(id))
+            .collect()
     }
 }
 

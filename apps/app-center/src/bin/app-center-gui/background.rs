@@ -199,6 +199,14 @@ impl Background {
     }
 
     fn start_check(&mut self) {
+        // A source given (APP_CENTER_SOURCE) switches the community
+        // catalogue on, as --source does on the command line.
+        fn with_source(mut repos: app_center::repos::Repositories) -> app_center::repos::Repositories {
+            if std::env::var_os("APP_CENTER_SOURCE").is_some() {
+                repos.community().enabled = true;
+            }
+            repos
+        }
         self.checking = true;
         // SAFETY: plain call.
         unsafe {
@@ -212,7 +220,8 @@ impl Background {
                 let source = Source::new(&base, Http::new(), default_cache_dir());
                 let state = State::load(&upgrade::default_state_file())?;
                 let apps = app_center::winsys::installed_apps();
-                find_updates(&source, &apps, &state)
+                let (repos, _) = app_center::repos::load_file(&app_center::repos::list_file());
+                find_updates(&source, &with_source(repos), &apps, &state)
             })()
             .map_err(|e| e.to_string());
             if tx.send(result).is_ok() {

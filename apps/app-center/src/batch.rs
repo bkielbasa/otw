@@ -230,10 +230,16 @@ fn prepare<F: Fetch>(
     entry: &PlanEntry,
     downloads: &Path,
 ) -> Result<(Launch, std::path::PathBuf, Option<crate::nested::Unpacked>)> {
-    let package = trusted
-        .index
-        .get(&entry.id)
-        .ok_or_else(|| Error::NotFound(format!("{} is not in the package index", entry.id)))?;
+    let package = match entry.id.split_once('@') {
+        // A repository's program ("Hello@<short id>", upgrade::Elevated):
+        // in that repository of the helper's own index only.
+        Some((id, short)) => trusted.index.packages.iter().find(|p| {
+            p.id.eq_ignore_ascii_case(id)
+                && p.repo_id().map(crate::repos::short_id).as_deref() == Some(short)
+        }),
+        None => trusted.index.get_in(&entry.id, None),
+    }
+    .ok_or_else(|| Error::NotFound(format!("{} is not in the package index", entry.id)))?;
     let previous = match &entry.key {
         None => None,
         Some(key) => Some(

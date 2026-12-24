@@ -26,6 +26,9 @@ ureq = { version = "2.12", default-features = false, features = ["tls"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
 rustls-pki-types = "1"
 webpki-roots = "0.26"
+# Ed25519, for the signed indexes of added repositories (src/otw_repo.rs):
+# the ring that rustls above already builds, no crate of its own.
+ring = { version = "0.17", default-features = false }
 # The installed programs and how each uninstalls: the list OTW's Settings →
 # Apps shows too (crates/installed-programs, MIT, no dependencies).
 installed-programs = { path = "../../crates/installed-programs" }

@@ -357,8 +357,18 @@ impl<F: Fetch> Source<F> {
         }
     }
 
-    /// All versions of a package, newest first.
+    /// All versions of a package, newest first (a program of an added
+    /// repository has one: its index's).
     pub fn versions(&self, package: &Package) -> Result<Vec<VersionEntry>> {
+        if let Some(m) = &package.manifest {
+            return Ok(vec![VersionEntry {
+                version: m.version.clone(),
+                relative_path: String::new(),
+                sha256: String::new(),
+                arp_min: None,
+                arp_max: None,
+            }]);
+        }
         let url = util::join(&self.base, &package.version_data_path()?);
         let raw = self.fetch.get(&url)?;
         let actual = hash::sha256_hex(&raw);
@@ -402,6 +412,23 @@ impl<F: Fetch> Source<F> {
                     })
             }
         }
+    }
+
+    /// The versions of `package` and the manifest of `version` (or the
+    /// newest): from the source, or for a program of an added repository
+    /// the one its signed index gave.
+    pub fn manifest_of(
+        &self,
+        package: &Package,
+        version: Option<&str>,
+    ) -> Result<(Vec<VersionEntry>, Manifest)> {
+        let versions = self.versions(package)?;
+        let entry = Self::pick_version(&versions, version)?;
+        let manifest = match &package.manifest {
+            Some(m) => (**m).clone(),
+            None => self.manifest(entry)?,
+        };
+        Ok((versions, manifest))
     }
 
     /// The merged manifest of one version, checked against its SHA-256.

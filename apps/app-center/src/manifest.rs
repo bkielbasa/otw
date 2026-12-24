@@ -129,6 +129,9 @@ pub struct Installer {
     /// `ElevationRequirement`: elevatesSelf, elevationRequired,
     /// elevationProhibited.
     pub elevation: Option<String>,
+    /// Its size in bytes, where a signed index gives it
+    /// ([`crate::otw_repo`]): a download that grows past it is stopped.
+    pub size: Option<u64>,
 }
 
 /// A `NestedInstallerFiles` item: a file in a zip installer.
@@ -339,6 +342,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
             },
             url,
             sha256: opt(item, "InstallerSha256").unwrap_or_default(),
+            size: None,
             scope: opt(item, "Scope").or_else(|| root_scope.clone()),
             locale: opt(item, "InstallerLocale").or_else(|| root_locale.clone()),
             silent_switch: switch(item).or_else(|| root_switch.clone()),

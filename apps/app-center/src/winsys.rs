@@ -18,7 +18,8 @@ use windows_sys::Win32::Security::Authorization::{
 use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW,
+    RegSetValueExW, HKEY,
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD,
     REG_EXPAND_SZ, REG_SZ,
 };
@@ -374,8 +375,11 @@ pub fn run_batch_helper(args: &batch::HelperArgs) -> u32 {
     };
     let load = || {
         let src = Source::new(DEFAULT_SOURCE, Http::trusted(), safe.join("index"));
-        let (index, _) = src.index(true)?;
-        Ok((src, index))
+        // The repositories in the administrators' list (#1803), each index
+        // checked against the key there; the plan names only which.
+        let (repos, _) = crate::repos::load_file(std::path::Path::new(crate::repos::FILE));
+        let catalog = crate::catalog::load(&src, &repos, true, crate::catalog::now(), &mut |_| {})?;
+        Ok((src, catalog.index))
     };
     let failed = batch::run_helper(args, load, &Preferences::default(), &safe, &mut Windows);
     let _ = std::fs::remove_dir_all(&safe);
@@ -385,10 +389,47 @@ pub fn run_batch_helper(args: &batch::HelperArgs) -> u32 {
     }
 }
 
+/// Changes the administrators' list of app repositories (#1803): this
+/// program again, elevated (User Account Control asks), with
+/// `--repo-change` and the change; it checks every field again and writes
+/// [`crate::repos::FILE`]. `Ok` once written; [`Error::Declined`] when
+/// the user said no.
+pub fn change_repos_elevated(change: &crate::repos::Change) -> Result<()> {
+    let exe = std::env::current_exe()?;
+    let args: Vec<String> = std::iter::once("--repo-change".to_string())
+        .chain(change.to_args().iter().map(|a| quote_arg(a)))
+        .collect();
+    let process = start(&exe.display().to_string(), &args.join(" "), true)?;
+    match wait(process, &mut || {}) {
+        0 => Ok(()),
+        code => Err(Error::Launch(format!(
+            "the list of app repositories was not changed (the helper ended with {code}; is {} damaged?)",
+            crate::repos::FILE
+        ))),
+    }
+}
+
+/// The `--repo-change` helper's side: the change, checked, made in the
+/// administrators' file. Its exit code: 0 made, 1 refused.
+fn run_repo_helper(args: &[String]) -> i32 {
+    let made = crate::repos::Change::from_args(args)
+        .and_then(|change| crate::repos::change_file(std::path::Path::new(crate::repos::FILE), &change));
+    match made {
+        Ok(_) => 0,
+        Err(why) => {
+            eprintln!("app-center: {why}");
+            1
+        }
+    }
+}
+
 /// When this program was started as the batch helper, does that work and
 /// gives the exit code; `None` otherwise.
 pub fn helper_main() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--repo-change") {
+        return Some(run_repo_helper(&args[2..]));
+    }
     let helper = batch::helper_args(&args)?;
     Some(run_batch_helper(&helper).min(i32::MAX as u32) as i32)
 }
@@ -436,9 +477,48 @@ fn set_values(hive: Hive, path: &str, values: &[(String, RegValue)]) -> Result<(
     result
 }
 
+/// This user's uninstall keys.
+const USER_UNINSTALL: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+
 impl System for Windows {
     fn installed_apps(&self) -> Vec<InstalledApp> {
         installed_apps()
+    }
+
+    fn create_uninstall_key(&mut self, key: &str, values: &[(String, RegValue)]) -> Result<()> {
+        let path = format!("{USER_UNINSTALL}\\{key}");
+        let wpath = wide(&path);
+        let mut handle: HKEY = 0;
+        // SAFETY: wpath is NUL-terminated; handle is written on success.
+        let status = unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                wpath.as_ptr(),
+                0,
+                std::ptr::null(),
+                0,
+                KEY_SET_VALUE,
+                std::ptr::null(),
+                &mut handle,
+                std::ptr::null_mut(),
+            )
+        };
+        if status != 0 {
+            return Err(Error::Io(std::io::Error::from_raw_os_error(status as i32)));
+        }
+        // SAFETY: created above.
+        unsafe { RegCloseKey(handle) };
+        set_values(Hive::CurrentUser, &path, values)
+    }
+
+    fn delete_uninstall_key(&mut self, key: &str) -> Result<()> {
+        let wpath = wide(&format!("{USER_UNINSTALL}\\{key}"));
+        // SAFETY: wpath is NUL-terminated.
+        let status = unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, wpath.as_ptr()) };
+        if status != 0 {
+            return Err(Error::Io(std::io::Error::from_raw_os_error(status as i32)));
+        }
+        Ok(())
     }
 
     fn uninstall_values(&self, app: &InstalledApp) -> Vec<(String, RegValue)> {

@@ -318,6 +318,7 @@ pub fn update_all<F: Fetch>(
                     Some(&r.job.previous),
                     &r.planned.installer,
                 ),
+                repo: r.job.package.repo_id().map(String::from),
             }),
         };
         finish(report, r.job, result);

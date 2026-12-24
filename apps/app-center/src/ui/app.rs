@@ -9,6 +9,7 @@
 
 use super::format::{self, Message};
 use super::installed::{Installed, InstalledView};
+use super::repos::{Field, Repos, ReposView};
 use super::scroll::{ListState, Scroll};
 use super::text_input::TextInput;
 use super::updates::{Checked, Updates, UpdatesView};
@@ -99,6 +100,24 @@ pub enum Event {
     UpdatesDone,
     /// The Installed page's: the list, and uninstalling.
     Installed(super::installed::Event),
+    /// The repositories' list and how each one's refresh went (sent with
+    /// each load of the index, before [`Event::IndexLoaded`]).
+    Repositories {
+        list: crate::repos::Repositories,
+        damaged: Option<String>,
+        statuses: Vec<crate::otw_repo::RepoStatus>,
+    },
+    /// "Get key" answered.
+    RepoKey {
+        base: String,
+        result: std::result::Result<crate::otw_repo::Info, String>,
+    },
+    /// A change to the list was made, or why not.
+    ReposChanged(std::result::Result<(), String>),
+    /// How installing a program of a repository goes.
+    InstallStep { key: String, text: String },
+    /// It ended: what to say, or why it failed.
+    InstallFinished { key: String, result: Result<String> },
 }
 
 /// What the window has to do.
@@ -154,6 +173,13 @@ pub enum Effect {
         program: installed_programs::Program,
         quiet: bool,
     },
+    /// Fetch `<base>/otw-apps.json`; report [`Event::RepoKey`].
+    GetRepoKey { base: String },
+    /// Make the change (elevated); report [`Event::ReposChanged`].
+    ChangeRepos(crate::repos::Change),
+    /// Install a repository's program silently on a thread; report
+    /// [`Event::InstallStep`]s and [`Event::InstallFinished`].
+    Install { package: Package },
 }
 
 /// The window's pages.
@@ -163,6 +189,8 @@ pub enum Page {
     Discover,
     Updates,
     Installed,
+    /// Where apps come from (#1803).
+    Repositories,
 }
 
 /// What a button or link does.
@@ -192,6 +220,19 @@ pub enum Action {
     Uninstall(String),
     ConfirmUninstall(String),
     KeepInstalled(String),
+    /// Install the selected program (a repository's, in OTW's format).
+    Install,
+    /// The Repositories page ([`super::repos`]).
+    RepoRefresh,
+    /// Switch the repository of this id on (true) or off.
+    RepoSwitch(String, bool),
+    RepoRemove(String),
+    RepoAddForm,
+    RepoField(Field),
+    RepoGetKey,
+    RepoAdd,
+    RepoCancel,
+    RepoConfirm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,6 +289,8 @@ pub struct RowView {
     pub publisher: String,
     pub version: String,
     pub id: String,
+    /// The repository it is from.
+    pub repo: String,
     pub selected: bool,
     pub downloaded: bool,
     pub downloading: bool,
@@ -320,6 +363,12 @@ pub struct App {
     page: Page,
     pub updates: Updates,
     pub installed: Installed,
+    pub repos: Repos,
+    /// The repository program being installed: its key and what it is
+    /// doing.
+    installing: Option<(String, String)>,
+    /// How each install ended (by package key).
+    install_done: HashMap<String, std::result::Result<String, Message>>,
     index_state: IndexState,
     /// A refresh is running while an older index stays usable.
     refreshing: bool,
@@ -358,6 +407,9 @@ impl App {
             page: Page::Discover,
             updates: Updates::new(),
             installed: Installed::new(),
+            repos: Repos::new(),
+            installing: None,
+            install_done: HashMap::new(),
             index_state: IndexState::Loading(None),
             refreshing: false,
             search: TextInput::new(),
@@ -441,9 +493,11 @@ impl App {
             || self.download.is_some()
             || self.updates.busy()
             || self.installed.busy()
+            || self.repos.busy()
+            || self.installing.is_some()
             || self
                 .selected_package()
-                .is_some_and(|p| matches!(self.details.get(&p.id), Some(DetailState::Loading)))
+                .is_some_and(|p| matches!(self.details.get(&p.key()), Some(DetailState::Loading)))
     }
 
     fn package(&self, row: usize) -> Option<&Package> {
@@ -456,7 +510,7 @@ impl App {
     }
 
     fn selected_details(&self) -> Option<&Details> {
-        match self.details.get(&self.selected_package()?.id)? {
+        match self.details.get(&self.selected_package()?.key())? {
             DetailState::Ready(d) => Some(d),
             _ => None,
         }
@@ -472,6 +526,19 @@ impl App {
     /// Enter in the search box: search now.
     pub fn submit(&mut self) -> Vec<Effect> {
         self.run_search(true)
+    }
+
+    /// Ctrl+Enter on Discover: the selected app's first button that may be
+    /// pressed (Install for a repository's program, else Download), so
+    /// that it needs no pointer.
+    pub fn press_first_button(&mut self) -> Vec<Effect> {
+        let DetailsView::Package(v) = self.details_view() else {
+            return Vec::new();
+        };
+        match v.buttons.into_iter().find(|b| b.enabled) {
+            Some(b) => self.action(&b.action),
+            None => Vec::new(),
+        }
     }
 
     /// Escape: clears the search and goes back to the featured apps.
@@ -496,10 +563,17 @@ impl App {
             return Vec::new();
         }
         let results: Vec<usize> = if query.is_empty() {
-            FEATURED
+            let featured: Vec<usize> = FEATURED
                 .iter()
                 .filter_map(|id| index.packages.iter().position(|p| p.id == *id))
-                .collect()
+                .collect();
+            // Only repositories' programs (the community catalogue off):
+            // the first of them.
+            if featured.is_empty() {
+                (0..index.packages.len().min(50)).collect()
+            } else {
+                featured
+            }
         } else {
             search::search(index, &query)
                 .iter()
@@ -507,13 +581,13 @@ impl App {
                 .map(|h| position(index, h.package))
                 .collect()
         };
-        let previous = self.selected_package().map(|p| p.id.clone());
+        let previous = self.selected_package().map(Package::key);
         self.searched = wanted;
         self.results = results;
         self.list.reset(self.results.len());
         // Keep the selected app selected if it is still listed.
         let keep = previous.and_then(|id| {
-            (0..self.results.len()).find(|&r| self.package(r).is_some_and(|p| p.id == id))
+            (0..self.results.len()).find(|&r| self.package(r).is_some_and(|p| p.key() == id))
         });
         if self.results.is_empty() {
             self.details_scroll.scroll_to(0);
@@ -528,7 +602,7 @@ impl App {
     fn selection_changed(&mut self) -> Vec<Effect> {
         self.details_scroll.scroll_to(0);
         match self.selected_package() {
-            Some(p) if !self.details.contains_key(&p.id) => {
+            Some(p) if !self.details.contains_key(&p.key()) => {
                 vec![Effect::StartTimer(Timer::Details, DETAILS_DEBOUNCE_MS)]
             }
             _ => Vec::new(),
@@ -583,12 +657,11 @@ impl App {
                 let Some(p) = self.selected_package() else {
                     return Vec::new();
                 };
-                if self.details.contains_key(&p.id) {
+                if self.details.contains_key(&p.key()) {
                     return Vec::new();
                 }
                 let package = p.clone();
-                self.details
-                    .insert(package.id.clone(), DetailState::Loading);
+                self.details.insert(package.key(), DetailState::Loading);
                 vec![Effect::FetchDetails { package }]
             }
         }
@@ -616,7 +689,7 @@ impl App {
                     packages: index.packages.len(),
                     origin,
                 };
-                let selected = self.selected_package().map(|p| p.id.clone());
+                let selected = self.selected_package().map(Package::key);
                 self.index = Some(Arc::new(index));
                 // Old positions mean nothing in the new index.
                 self.results.clear();
@@ -624,6 +697,17 @@ impl App {
                     kind: Kind::Success,
                     text: "The list of apps is up to date.".into(),
                 });
+                // A repository that failed: a quiet note (its row on the
+                // Repositories page says why).
+                if let Some(note) = crate::catalog::Catalog::note(&self.repos.statuses) {
+                    self.status = Some(StatusLine {
+                        kind: Kind::Warning,
+                        text: note,
+                    });
+                }
+                if self.repos.message.as_ref().is_some_and(|(k, _)| *k != Kind::Error) {
+                    self.repos.message = None;
+                }
                 if refreshed {
                     self.details
                         .retain(|_, d| matches!(d, DetailState::Ready(_)));
@@ -631,7 +715,7 @@ impl App {
                 let mut effects = self.run_search(true);
                 if let Some(id) = selected {
                     if let Some(row) = (0..self.results.len())
-                        .find(|&r| self.package(r).is_some_and(|p| p.id == id))
+                        .find(|&r| self.package(r).is_some_and(|p| p.key() == id))
                     {
                         self.list.select(row);
                         effects = self.selection_changed();
@@ -756,6 +840,53 @@ impl App {
                 });
                 self.updates.batch_done()
             }
+            Event::Repositories {
+                list,
+                damaged,
+                statuses,
+            } => {
+                self.repos.loaded(list, damaged, statuses);
+                Vec::new()
+            }
+            Event::RepoKey { base, result } => {
+                self.repos.key_fetched(&base, result);
+                Vec::new()
+            }
+            Event::ReposChanged(result) => {
+                let fx = self.repos.changed(result);
+                self.load_again(fx)
+            }
+            Event::InstallStep { key, text } => {
+                if let Some(i) = self.installing.as_mut().filter(|(k, _)| *k == key) {
+                    i.1 = text;
+                }
+                Vec::new()
+            }
+            Event::InstallFinished { key, result } => {
+                self.installing = None;
+                let name = self
+                    .index
+                    .as_ref()
+                    .and_then(|i| i.by_key(&key))
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| key.clone());
+                let done = result.map_err(|e| format::friendly_error(&e));
+                self.status = Some(match &done {
+                    Ok(text) => StatusLine {
+                        kind: Kind::Success,
+                        text: text.clone(),
+                    },
+                    Err(m) => StatusLine {
+                        kind: Kind::Error,
+                        text: format!("{name} was not installed: {}", m.title),
+                    },
+                });
+                self.install_done.insert(key, done);
+                // What is installed changed.
+                let mut fx = self.updates.start_check();
+                fx.extend(self.installed.start_list(false));
+                fx
+            }
             Event::Installed(e) => {
                 // A program gone: the Updates page no longer offers it.
                 if self.installed.on_event(e)
@@ -812,7 +943,7 @@ impl App {
                 let Some(p) = self.selected_package().cloned() else {
                     return Vec::new();
                 };
-                self.details.insert(p.id.clone(), DetailState::Loading);
+                self.details.insert(p.key(), DetailState::Loading);
                 vec![Effect::FetchDetails { package: p }]
             }
             Action::ShowPage(page) => self.show_page(*page),
@@ -834,6 +965,19 @@ impl App {
             | Action::Uninstall(_)
             | Action::ConfirmUninstall(_)
             | Action::KeepInstalled(_) => self.installed_action(action),
+            Action::Install => self.start_install(),
+            Action::RepoRefresh
+            | Action::RepoSwitch(..)
+            | Action::RepoRemove(_)
+            | Action::RepoAddForm
+            | Action::RepoField(_)
+            | Action::RepoGetKey
+            | Action::RepoAdd
+            | Action::RepoCancel
+            | Action::RepoConfirm => {
+                let fx = self.repos.action(action);
+                self.load_again(fx)
+            }
             Action::RefreshIndex => {
                 let running = self.refreshing || matches!(self.index_state, IndexState::Loading(_));
                 // A load that stalled may be tried again beside it.
@@ -858,6 +1002,51 @@ impl App {
                 vec![Effect::LoadIndex { refresh: true }]
             }
         }
+    }
+
+    /// `effects`, a load of the index among them made as Refresh makes
+    /// one (so that one already running is not started twice).
+    fn load_again(&mut self, effects: Vec<Effect>) -> Vec<Effect> {
+        let mut out = Vec::new();
+        for e in effects {
+            match e {
+                Effect::LoadIndex { .. } => out.extend(self.action(&Action::RefreshIndex)),
+                other => out.push(other),
+            }
+        }
+        out
+    }
+
+    /// Installs the selected program, when it is a repository's and has an
+    /// installer that runs unattended.
+    fn start_install(&mut self) -> Vec<Effect> {
+        if self.installing.is_some() || self.updates.running() || self.installed.running() {
+            self.report(Kind::Warning, "Wait for the program being installed or removed to finish.");
+            return Vec::new();
+        }
+        let Some(p) = self.selected_package().cloned() else {
+            return Vec::new();
+        };
+        if p.repo.is_none() || self.selected_details().and_then(Details::installer).is_none() {
+            return Vec::new();
+        }
+        self.install_done.remove(&p.key());
+        self.installing = Some((p.key(), "Starting...".into()));
+        self.status = None;
+        vec![Effect::Install { package: p }]
+    }
+
+    /// The empty start page's words: nothing switched on gave programs.
+    fn empty_text(&self) -> Option<(String, String)> {
+        let index = self.index.as_ref()?;
+        if !index.packages.is_empty() {
+            return None;
+        }
+        crate::catalog::empty_text(&self.repos.statuses)
+    }
+
+    pub fn repos_view(&self) -> ReposView {
+        self.repos.view()
     }
 
     // ── Pages and the keyboard on the Updates page ─────────────────────
@@ -886,13 +1075,23 @@ impl App {
         self.show_page(match self.page {
             Page::Discover => Page::Updates,
             Page::Updates => Page::Installed,
-            Page::Installed => Page::Discover,
+            Page::Installed => Page::Repositories,
+            Page::Repositories => Page::Discover,
         })
     }
 
     /// Enter or Space on the Updates page: the focused control (or, with
     /// none, the first).
     pub fn activate_focus(&mut self) -> Vec<Effect> {
+        if self.page == Page::Repositories {
+            return match self.repos.focus.clone() {
+                Some(a) => self.action(&a),
+                None => {
+                    self.repos.focus_next(true);
+                    Vec::new()
+                }
+            };
+        }
         if self.page == Page::Installed {
             return match self.installed.focus.clone() {
                 Some(a) => self.action(&a),
@@ -953,7 +1152,7 @@ impl App {
     }
 
     fn saved_for_selected(&self) -> Option<&Downloaded> {
-        match self.finished.get(&self.selected_package()?.id)? {
+        match self.finished.get(&self.selected_package()?.key())? {
             Finished::Saved(d) => Some(d),
             Finished::Failed(_) => None,
         }
@@ -971,7 +1170,7 @@ impl App {
         };
         let id = self
             .selected_package()
-            .map(|p| p.id.clone())
+            .map(Package::key)
             .unwrap_or_default();
         let effect = Effect::Download {
             id: id.clone(),
@@ -1042,6 +1241,10 @@ impl App {
                     "Try a shorter or different name.".into(),
                     None,
                 ),
+                None if self.empty_text().is_some() => {
+                    let (title, detail) = self.empty_text().unwrap_or_default();
+                    (title, detail, None)
+                }
                 None => (
                     "Find an app".into(),
                     "Type a name in the search box above.".into(),
@@ -1070,7 +1273,7 @@ impl App {
 
     pub fn row(&self, row: usize) -> Option<RowView> {
         let p = self.package(row)?;
-        let publisher = match self.details.get(&p.id) {
+        let publisher = match self.details.get(&p.key()) {
             Some(DetailState::Ready(d)) if !d.manifest.publisher.is_empty() => {
                 d.manifest.publisher.clone()
             }
@@ -1081,9 +1284,10 @@ impl App {
             publisher,
             version: p.latest_version.clone(),
             id: p.id.clone(),
+            repo: p.repo_label().to_string(),
             selected: self.list.selected == Some(row),
-            downloaded: matches!(self.finished.get(&p.id), Some(Finished::Saved(_))),
-            downloading: self.download.as_ref().is_some_and(|d| d.id == p.id),
+            downloaded: matches!(self.finished.get(&p.key()), Some(Finished::Saved(_))),
+            downloading: self.download.as_ref().is_some_and(|d| d.id == p.key()),
         })
     }
 
@@ -1114,6 +1318,20 @@ impl App {
                     };
                 }
             }
+        }
+        if self.page == Page::Repositories {
+            if let Some((kind, text)) = &self.repos.message {
+                return StatusLine {
+                    kind: *kind,
+                    text: text.clone(),
+                };
+            }
+        }
+        if let Some((_, text)) = &self.installing {
+            return StatusLine {
+                kind: Kind::Info,
+                text: text.clone(),
+            };
         }
         if let Some(d) = &self.download {
             let pct = format::fraction(d.done, d.total)
@@ -1182,6 +1400,20 @@ impl App {
                         enabled: true,
                     }),
                 },
+                IndexState::Ready { .. } if self.empty_text().is_some() => {
+                    let (title, detail) = self.empty_text().unwrap_or_default();
+                    DetailsView::Placeholder {
+                        title,
+                        detail,
+                        progress: None,
+                        button: Some(ButtonView {
+                            label: "Repositories".into(),
+                            action: Action::ShowPage(Page::Repositories),
+                            style: ButtonStyle::Primary,
+                            enabled: true,
+                        }),
+                    }
+                }
                 IndexState::Ready { .. } => DetailsView::Placeholder {
                     title: "Select an app".into(),
                     detail: "Choose an app from the list to see what it is and download it.".into(),
@@ -1201,7 +1433,7 @@ impl App {
             description: None,
             facts: Vec::new(),
         };
-        match self.details.get(&p.id) {
+        match self.details.get(&p.key()) {
             None | Some(DetailState::Loading) => {
                 view.loading = true;
             }
@@ -1241,8 +1473,8 @@ impl App {
             .filter(|s| !s.trim().is_empty() && Some(s) != view.summary.as_ref());
 
         // Buttons, progress and notices.
-        let ours = self.download.as_ref().filter(|a| a.id == p.id);
-        let other = self.download.as_ref().filter(|a| a.id != p.id);
+        let ours = self.download.as_ref().filter(|a| a.id == p.key());
+        let other = self.download.as_ref().filter(|a| a.id != p.key());
         let button = |label: &str, action: Action, style: ButtonStyle, enabled: bool| ButtonView {
             label: label.into(),
             action,
@@ -1281,7 +1513,41 @@ impl App {
                 label,
             });
         } else {
-            match (&d.choice, self.finished.get(&p.id)) {
+            // A repository's program installs here (unattended, checked
+            // against its signed index).
+            if p.repo.is_some() && d.choice.is_ok() {
+                let installing = self.installing.as_ref().filter(|(k, _)| *k == p.key());
+                view.buttons.push(button(
+                    if installing.is_some() { "Installing..." } else { "Install" },
+                    Action::Install,
+                    ButtonStyle::Primary,
+                    self.installing.is_none(),
+                ));
+                if let Some((_, text)) = installing {
+                    view.progress = Some(ProgressView {
+                        fraction: None,
+                        label: text.clone(),
+                    });
+                }
+                match self.install_done.get(&p.key()) {
+                    Some(Ok(text)) => {
+                        view.notice = Some(Notice {
+                            kind: Kind::Success,
+                            title: "Installed".into(),
+                            detail: text.clone(),
+                        })
+                    }
+                    Some(Err(m)) => {
+                        view.notice = Some(Notice {
+                            kind: Kind::Error,
+                            title: format!("Not installed: {}", m.title),
+                            detail: m.detail.clone(),
+                        })
+                    }
+                    None => {}
+                }
+            }
+            match (&d.choice, self.finished.get(&p.key())) {
                 (Err(no), _) => {
                     let msg = format::no_choice_message(no);
                     view.notice = Some(Notice {
@@ -1358,6 +1624,7 @@ impl App {
         // Facts.
         view.facts.push(fact("Version", &m.version));
         view.facts.push(fact("Publisher", publisher));
+        view.facts.push(fact("Repository", p.repo_name()));
         if let Some(l) = m.license.as_deref().filter(|l| !l.is_empty()) {
             view.facts.push(fact("License", l));
         }
@@ -1639,6 +1906,7 @@ mod tests {
             shown.iter().all(|l| [
                 "Version",
                 "Publisher",
+                "Repository",
                 "License",
                 "Homepage",
                 "Release notes"
@@ -1911,3 +2179,9 @@ mod tests {
 #[cfg(test)]
 #[path = "app_stall_tests.rs"]
 mod stall_tests;
+
+/// Repositories in the window (#1803): labels, the empty start page,
+/// installing a repository's program, the page.
+#[cfg(test)]
+#[path = "app_repos_tests.rs"]
+mod repos_tests;

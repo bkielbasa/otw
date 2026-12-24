@@ -452,7 +452,8 @@ mod tests {
             [Record {
                 id: "VideoLAN.VLC".into(),
                 version: "3.0.21".into(),
-                key: "VLC media player".into()
+                key: "VLC media player".into(),
+                repo: String::new(),
             }]
         );
         // Uninstalled elsewhere (Settings → Apps): forgotten when listed.

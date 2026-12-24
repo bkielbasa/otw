@@ -212,6 +212,21 @@ All the state and what is shown lives in the library's `ui` module, which
 has no Win32 in it and is unit-tested on Linux; the binary
 (`src/bin/app-center-gui/`) only paints it and feeds it input.
 
+## Repositories
+
+Programs come from repositories (#1803): OTW's own catalogue (on; not
+published yet, #1804), winget's community catalogue (off by default; `repo
+enable community`, `--community` or `--source URL`) and added ones in OTW's
+signed format. The format, the trust model and publishing one:
+[docs/app-center.md](../../docs/app-center.md).
+
+```
+app-center repo list
+app-center repo add <address> <name> [--key HEX]
+app-center repo remove|enable|disable <name or address>
+app-center install <id> --repo <name>
+```
+
 ## Where the data comes from
 
 winget's default source, `winget`, is a static file tree on

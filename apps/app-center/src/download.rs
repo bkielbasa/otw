@@ -72,6 +72,13 @@ pub fn download_cancellable(
                 break;
             }
             out.write_all(&buf[..n])?;
+            if installer.size.is_some_and(|size| out.written() > size) {
+                return Err(Error::Untrusted(format!(
+                    "{} is larger than the {} bytes its signed index gives",
+                    installer.url,
+                    installer.size.unwrap_or(0)
+                )));
+            }
             progress(out.written(), response.length);
         }
         let size = out.written();

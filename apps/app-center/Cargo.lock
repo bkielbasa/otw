@@ -15,6 +15,7 @@ dependencies = [
  "dlmalloc",
  "installed-programs",
  "miniz_oxide",
+ "ring",
  "rustls",
  "rustls-pki-types",
  "sha2",

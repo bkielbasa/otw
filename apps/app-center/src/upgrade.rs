@@ -143,6 +143,14 @@ impl<'a> Matcher<'a> {
         let mut names: HashMap<&str, Vec<usize>> = HashMap::new();
         let mut publishers: HashMap<&str, Vec<usize>> = HashMap::new();
         for (i, p) in index.packages.iter().enumerate() {
+            // An added repository's programs update only what was
+            // installed from it (recorded), never a program found by its
+            // name or product code: a repository could otherwise claim
+            // another publisher's program. OTW's catalogue and the
+            // community's are matched as winget matches.
+            if p.repo_id().is_some_and(|r| r != crate::repos::OTW) {
+                continue;
+            }
             for c in p.product_codes.iter().chain(&p.upgrade_codes) {
                 codes.entry(c.to_lowercase()).or_default().push(i);
             }
@@ -193,8 +201,13 @@ impl<'a> Matcher<'a> {
             .iter()
             .find(|r| r.key.eq_ignore_ascii_case(&app.key))
         {
-            if let Some(p) = self.index.get(&r.id) {
+            if let Some(p) = self.index.get_in(&r.id, Some(&r.repo)) {
                 return Some((p, MatchedBy::Recorded));
+            }
+            if !r.repo.is_empty() {
+                // Updates come from the repository it was installed from
+                // only; that one is switched off or did not answer.
+                return None;
             }
         }
         let by_name = self.by_name(app);
@@ -358,6 +371,9 @@ pub struct Record {
     pub id: String,
     pub version: String,
     pub key: String,
+    /// The added repository it was installed from (its address); empty:
+    /// the built-in catalogue.
+    pub repo: String,
 }
 
 /// The App Center's own notes: what it installed, the pinned packages and
@@ -381,6 +397,13 @@ impl State {
                     id: id.into(),
                     version: version.into(),
                     key: key.into(),
+                    repo: String::new(),
+                }),
+                ["installed", id, version, key, repo] => state.records.push(Record {
+                    id: id.into(),
+                    version: version.into(),
+                    key: key.into(),
+                    repo: repo.into(),
                 }),
                 ["pin", id] => {
                     state.pins.insert(id.to_lowercase());
@@ -398,7 +421,13 @@ impl State {
     pub fn to_text(&self) -> String {
         let mut out = String::from("# App Center: installed programs, pins and skipped versions\n");
         for r in &self.records {
-            out.push_str(&format!("installed\t{}\t{}\t{}\n", r.id, r.version, r.key));
+            // The repository only when it is not the built-in catalogue: an
+            // older App Center then still reads the line.
+            if r.repo.is_empty() {
+                out.push_str(&format!("installed\t{}\t{}\t{}\n", r.id, r.version, r.key));
+            } else {
+                out.push_str(&format!("installed\t{}\t{}\t{}\t{}\n", r.id, r.version, r.key, r.repo));
+            }
         }
         for id in &self.pins {
             out.push_str(&format!("pin\t{id}\n"));
@@ -452,11 +481,18 @@ impl State {
     /// Notes that `id` `version` was installed under `key` (one record per
     /// key).
     pub fn record(&mut self, id: &str, version: &str, key: &str) {
+        self.record_from(id, version, key, None);
+    }
+
+    /// [`State::record`], from the added repository `repo` (`None`: the
+    /// built-in catalogue).
+    pub fn record_from(&mut self, id: &str, version: &str, key: &str, repo: Option<&str>) {
         self.records.retain(|r| !r.key.eq_ignore_ascii_case(key));
         self.records.push(Record {
             id: id.into(),
             version: version.into(),
             key: key.into(),
+            repo: repo.unwrap_or("").into(),
         });
         // Installing a version ends skipping it.
         if self.skipped(id) == Some(version) {
@@ -604,6 +640,19 @@ pub trait System {
         )))
     }
 
+    /// Makes the uninstall key `key` of this user (HKEY_CURRENT_USER) with
+    /// `values`: a portable program the App Center put in place
+    /// ([`crate::portable_install`]).
+    fn create_uninstall_key(&mut self, key: &str, values: &[(String, RegValue)]) -> Result<()> {
+        let _ = values;
+        Err(Error::Unsupported(format!("the uninstall entry {key} cannot be made here")))
+    }
+
+    /// Deletes this user's uninstall key `key`.
+    fn delete_uninstall_key(&mut self, key: &str) -> Result<()> {
+        Err(Error::Unsupported(format!("the uninstall entry {key} cannot be removed here")))
+    }
+
     /// Runs installers that need an administrator's rights one after the
     /// other, asking for those rights once for all of them where the
     /// system can, telling `report` as each is checked, starts and ends.
@@ -651,7 +700,13 @@ impl Elevated {
     pub fn new(planned: &Planned, previous: Option<&InstalledApp>, launch: Launch) -> Elevated {
         Elevated {
             entry: crate::batch::PlanEntry {
-                id: planned.id.clone(),
+                // A repository's program is named by its id and the
+                // repository's short id ("Hello@0123456789abcdef"): the
+                // helper looks for it there only.
+                id: match &planned.repo {
+                    Some(repo) => format!("{}@{}", planned.id, crate::repos::short_id(repo)),
+                    None => planned.id.clone(),
+                },
                 version: planned.version.clone(),
                 key: previous.map(|p| p.key.clone()),
                 arch: planned.installer.architecture.clone(),
@@ -721,6 +776,8 @@ pub struct Installed {
     pub version: String,
     /// The program's uninstall entry afterwards, if one was found.
     pub app: Option<InstalledApp>,
+    /// The added repository it came from (`None`: the built-in catalogue).
+    pub repo: Option<String>,
 }
 
 /// Progress of [`install`], for the front end to show.
@@ -747,6 +804,9 @@ pub enum Step {
 pub struct Planned {
     pub id: String,
     pub name: String,
+    pub publisher: String,
+    /// The repository it is from ([`Package::repo_id`]).
+    pub repo: Option<String>,
     pub version: String,
     pub installer: Installer,
 }
@@ -801,9 +861,7 @@ pub fn plan<F: Fetch>(
     previous: Option<&InstalledApp>,
     prefs: &Preferences,
 ) -> Result<Planned> {
-    let versions = src.versions(package)?;
-    let entry = Source::<F>::pick_version(&versions, version)?;
-    let manifest = src.manifest(entry)?;
+    let (_, manifest) = src.manifest_of(package, version)?;
     let candidates = installers_for(&manifest, previous);
     let mut prefs = prefs.clone();
     if let Some(arch) = previous.and_then(|p| p.arch.clone()) {
@@ -814,7 +872,19 @@ pub fn plan<F: Fetch>(
     let installer = choice.installer.clone();
     if installer.is_portable() {
         // Its files are put in place by the App Center itself, over the
-        // version winget installed.
+        // version winget installed; a new one only from a repository in
+        // OTW's format, which says which exe to link
+        // ([`crate::portable_install`]).
+        if previous.is_none() && package.repo.is_some() {
+            return Ok(Planned {
+                id: manifest.id,
+                name: manifest.name,
+                publisher: manifest.publisher,
+                repo: package.repo_id().map(String::from),
+                version: manifest.version,
+                installer,
+            });
+        }
         if !previous.is_some_and(|p| p.portable) {
             return Err(Error::Unsupported(format!(
                 "{} {}: a portable program is updated here, not installed",
@@ -830,6 +900,8 @@ pub fn plan<F: Fetch>(
         return Ok(Planned {
             id: manifest.id,
             name: manifest.name,
+            publisher: manifest.publisher,
+            repo: package.repo_id().map(String::from),
             version: manifest.version,
             installer,
         });
@@ -847,6 +919,8 @@ pub fn plan<F: Fetch>(
     Ok(Planned {
         id: manifest.id,
         name: manifest.name,
+        publisher: manifest.publisher,
+        repo: package.repo_id().map(String::from),
         version: manifest.version,
         installer,
     })
@@ -872,8 +946,13 @@ pub fn find_after(
     if found.is_some() {
         return found;
     }
+    // Matched as a package of the built-in catalogue would be (the
+    // matcher leaves added repositories' programs out).
     let one = Index {
-        packages: vec![package.clone()],
+        packages: vec![Package {
+            repo: None,
+            ..package.clone()
+        }],
     };
     let matcher = Matcher::new(&one);
     apps.iter()
@@ -933,6 +1012,18 @@ pub fn install<F: Fetch>(
                     },
                 )
             }
+            None if package.repo.is_some() => crate::portable_install::Places::of_user().and_then(|places| {
+                step(Step::Replacing {
+                    name: planned.name.clone(),
+                });
+                crate::portable_install::install(
+                    system,
+                    &places,
+                    &planned,
+                    &done.path,
+                    package.repo_id().unwrap_or(""),
+                )
+            }),
             None => Err(Error::Unsupported(
                 "a portable program is updated here, not installed".into(),
             )),
@@ -1006,12 +1097,13 @@ fn finish_install(
         &planned.installer,
     );
     if let Some(app) = &found {
-        state.record(&planned.id, &planned.version, &app.key);
+        state.record_from(&planned.id, &planned.version, &app.key, package.repo_id());
     }
     Installed {
         id: planned.id,
         version: planned.version,
         app: found,
+        repo: package.repo_id().map(String::from),
     }
 }
 
@@ -1630,7 +1722,8 @@ pub(crate) mod tests {
             [Record {
                 id: "Notepad++.Notepad++".into(),
                 version: "8.9.9.1".into(),
-                key: "Notepad++".into()
+                key: "Notepad++".into(),
+                repo: String::new(),
             }]
         );
         assert!(!dir.join("dl").join("npp.x64.exe").exists());
@@ -2009,3 +2102,9 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+/// Programs of repositories (#1803): updates from the one a program came
+/// from, installers checked against the signed index.
+#[cfg(test)]
+#[path = "upgrade_repo_tests.rs"]
+mod repo_tests;

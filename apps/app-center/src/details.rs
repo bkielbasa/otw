@@ -64,9 +64,7 @@ pub fn fetch<F: Fetch>(
     version: Option<&str>,
     prefs: &Preferences,
 ) -> Result<Details> {
-    let versions = src.versions(package)?;
-    let entry = Source::<F>::pick_version(&versions, version)?;
-    let manifest = src.manifest(entry)?;
+    let (versions, manifest) = src.manifest_of(package, version)?;
     Ok(Details::new(manifest, &versions, prefs))
 }
 

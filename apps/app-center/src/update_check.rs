@@ -295,15 +295,18 @@ pub fn notice(updates: &[Available]) -> Notice {
     }
 }
 
-/// The check itself: the package index (downloaded when a day old; the
-/// cached one when offline), the installed programs matched to it, each
-/// registry version mapped to a package version. Nothing is installed.
+/// The check itself: the repositories switched on in `repos` (the
+/// community index downloaded when a day old, the cached one when
+/// offline; OTW's and the added ones' signed indexes), the installed
+/// programs matched to them, each registry version mapped to a package
+/// version. Nothing is installed.
 pub fn find_updates<F: Fetch>(
     source: &Source<F>,
+    repos: &crate::repos::Repositories,
     apps: &[InstalledApp],
     state: &State,
 ) -> Result<Vec<Available>> {
-    let (index, _) = source.index(false)?;
+    let index = crate::catalog::load(source, repos, false, crate::catalog::now(), &mut |_| {})?.index;
     Ok(upgrade::available_updates_mapped(&index, apps, state, &mut |p| {
         arp_version::version_list(source, p).unwrap_or_default()
     }))
@@ -524,7 +527,10 @@ mod tests {
             app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.8"),
             app("7-Zip", "7-Zip 26.06 (x64)", "Igor Pavlov", "26.06"),
         ];
-        let ups = find_updates(&src, &apps, &State::default()).unwrap();
+        // The community catalogue is off by default (#1804): on here.
+        let mut repos = crate::repos::Repositories::new();
+        repos.community().enabled = true;
+        let ups = find_updates(&src, &repos, &apps, &State::default()).unwrap();
         let ids: Vec<&str> = ups.iter().map(|u| u.id.as_str()).collect();
         assert_eq!(ids, ["Notepad++.Notepad++"]);
         let mut r = Record::default();
@@ -533,7 +539,7 @@ mod tests {
         // as a failure (no notice).
         let empty = temp_dir("update-check-offline");
         let offline = Source::new(&format!("{BASE}/"), FakeFetch::default(), empty.clone());
-        assert!(find_updates(&offline, &apps, &State::default()).is_err());
+        assert!(find_updates(&offline, &repos, &apps, &State::default()).is_err());
         std::fs::remove_dir_all(cache).unwrap();
         let _ = std::fs::remove_dir_all(empty);
     }

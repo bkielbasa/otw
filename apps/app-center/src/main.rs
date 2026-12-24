@@ -1,7 +1,10 @@
 //! The `app-center` command-line front end.
 
-use app_center::cli::{self, human_size, Command, Options};
-use app_center::index::Index;
+use app_center::catalog;
+use app_center::cli::{self, human_size, Command, Options, RepoCommand};
+use app_center::index::{Index, Package};
+use app_center::otw_repo;
+use app_center::repos::{self, Change, Kind, Repositories};
 use app_center::manifest::{Manifest, VersionEntry};
 use app_center::select::{self, Preferences};
 use app_center::source::{default_cache_dir, Http, IndexOrigin, Source, DEFAULT_SOURCE};
@@ -40,17 +43,97 @@ fn main() {
     }
 }
 
-fn load_index(src: &Source<Http>, refresh: bool) -> Result<Index> {
+/// Every repository switched on, in one index; what failed is said on
+/// the error output, and an empty one says what to do.
+fn load_index(src: &Source<Http>, repos: &Repositories, refresh: bool) -> Result<Index> {
     let started = Instant::now();
-    let (index, origin) = src.index(refresh)?;
-    if origin == IndexOrigin::Downloaded {
+    let catalog = catalog::load(src, repos, refresh, catalog::now(), &mut |_| {})?;
+    let community_on = repos.list.iter().any(|r| r.kind == Kind::Community && r.enabled);
+    if catalog.origin == IndexOrigin::Downloaded && community_on {
         eprintln!(
-            "Downloaded the package index ({} packages) in {:.1}s.",
-            index.packages.len(),
+            "Loaded the package index ({} packages) in {:.1}s.",
+            catalog.index.packages.len(),
             started.elapsed().as_secs_f32()
         );
     }
-    Ok(index)
+    for status in catalog.statuses.iter().filter(|s| s.failed()) {
+        eprintln!("app-center: {}: {}", status.name, status.text);
+    }
+    if let Some((title, text)) = catalog::empty_text(&catalog.statuses) {
+        eprintln!("app-center: {title}. {}", text.replace("open Repositories (Ctrl+R) and ", "run 'app-center repo enable community' to "));
+    }
+    Ok(catalog.index)
+}
+
+/// The package a user means, in repository `repo` (an id) when given.
+fn pick<'a>(index: &'a Index, repo: Option<&str>, query: &str) -> Result<&'a Package> {
+    match repo {
+        None => resolve(index, query),
+        Some(repo) => index
+            .get_in(query, Some(repo))
+            .ok_or_else(|| Error::NotFound(format!("{query} is not in the repository {repo}"))),
+    }
+}
+
+/// `repo ...`: the list, or a change to it (an administrator's).
+fn run_repo(src: &Source<Http>, command: RepoCommand) -> Result<()> {
+    let path = repos::list_file();
+    let (list, damaged) = repos::load_file(&path);
+    if let Some(why) = &damaged {
+        eprintln!("app-center: {why}");
+    }
+    let id_of = |what: &str| -> Result<String> {
+        list.find_named(what)
+            .map(|i| list.list[i].id().to_string())
+            .ok_or_else(|| Error::NotFound(format!("no repository is called {what:?} (see 'app-center repo list')")))
+    };
+    let change = match command {
+        RepoCommand::List => {
+            for r in &list.list {
+                let state = if !r.enabled { "off" } else if r.published() { "on" } else { "on (not published yet)" };
+                let address = if r.kind == Kind::Community { DEFAULT_SOURCE } else { r.base.as_str() };
+                println!("{:<4} {:<10} {}  {}", state, r.id().chars().take(10).collect::<String>(), r.name, address);
+                if r.kind == Kind::Added {
+                    println!("     key fingerprint {}", r.fingerprint());
+                } else if r.kind == Kind::Community {
+                    println!("     {}", repos::COMMUNITY_NOTE);
+                }
+            }
+            println!("List: {}", path.display());
+            return Ok(());
+        }
+        RepoCommand::Add { base, name, key } => {
+            let base = repos::parse_base(&base).map_err(Error::Usage)?;
+            let name = repos::parse_name(&name).map_err(Error::Usage)?;
+            let Some(key) = key else {
+                // Nothing is trusted by being fetched: shown, to be compared.
+                let info = otw_repo::get_info(&src.fetch, &base).map_err(Error::Http)?;
+                println!("{base} says it is {:?}, with the key", info.name);
+                println!("  {}", repos::key_hex(&info.key));
+                println!("Fingerprint: {}", repos::fingerprint(&info.key));
+                println!("Compare the fingerprint with the publisher's; to add it:");
+                println!("  app-center repo add {base} {name} --key {}", repos::key_hex(&info.key));
+                return Ok(());
+            };
+            let key = repos::parse_key(&key).map_err(Error::Usage)?;
+            Change::Add { name, base, key }
+        }
+        RepoCommand::Remove(what) => Change::Remove(id_of(&what)?),
+        RepoCommand::Enable(what) => Change::Switch(id_of(&what)?, true),
+        RepoCommand::Disable(what) => Change::Switch(id_of(&what)?, false),
+    };
+    println!("{}.", change.describe(&list));
+    match repos::change_file(&path, &change) {
+        Ok(_) => {}
+        #[cfg(windows)]
+        Err(why) if why.contains("could not be written") => {
+            println!("Asking for an administrator's rights...");
+            app_center::winsys::change_repos_elevated(&change)?;
+        }
+        Err(why) => return Err(Error::Usage(why)),
+    }
+    println!("Done.");
+    Ok(())
 }
 
 fn run(opts: Options) -> Result<()> {
@@ -59,13 +142,42 @@ fn run(opts: Options) -> Result<()> {
         Http::new(),
         opts.cache.clone().unwrap_or_else(default_cache_dir),
     );
+    let (mut repos, damaged) = repos::load_file(&repos::list_file());
+    if let (Some(why), false) = (&damaged, matches!(opts.command, Command::Repo(_))) {
+        eprintln!("app-center: {why}");
+    }
+    if opts.community {
+        repos.community().enabled = true;
+    }
+    let repo = match &opts.repo {
+        None => None,
+        Some(what) => {
+            let at = repos
+                .find_named(what)
+                .ok_or_else(|| Error::Usage(format!("no repository is called {what:?} (see 'app-center repo list')")))?;
+            // The one asked for is used even when it is switched off.
+            repos.list[at].enabled = true;
+            Some(repos.list[at].id().to_string())
+        }
+    };
+    let repo = repo.as_deref();
     match opts.command {
+        Command::Repo(command) => run_repo(&src, command),
+        Command::RemovePortable { key, quiet } => {
+            let mut sys = system()?;
+            let places = app_center::portable_install::Places::of_user()?;
+            app_center::portable_install::remove(sys.as_mut(), &places, &key)?;
+            if !quiet {
+                println!("Removed {key}.");
+            }
+            Ok(())
+        }
         Command::Help => {
             print!("{}", cli::USAGE);
             Ok(())
         }
         Command::Update => {
-            let index = load_index(&src, true)?;
+            let index = load_index(&src, &repos, true)?;
             println!(
                 "Index updated: {} packages, cached in {}.",
                 index.packages.len(),
@@ -74,7 +186,7 @@ fn run(opts: Options) -> Result<()> {
             Ok(())
         }
         Command::Search { query, limit } => {
-            let index = load_index(&src, opts.refresh)?;
+            let index = load_index(&src, &repos, opts.refresh)?;
             let hits = search::search(&index, &query);
             if hits.is_empty() {
                 println!("No package matches {query:?}.");
@@ -100,18 +212,19 @@ fn run(opts: Options) -> Result<()> {
                 .unwrap_or(7)
                 .max(7);
             println!(
-                "{:<w_name$}  {:<w_id$}  {:<w_ver$}  Match",
+                "{:<w_name$}  {:<w_id$}  {:<w_ver$}  Match       Repository",
                 "Name", "Id", "Version"
             );
-            println!("{}", "-".repeat(w_name + w_id + w_ver + 13));
+            println!("{}", "-".repeat(w_name + w_id + w_ver + 30));
             for h in shown {
                 let name: String = h.package.name.chars().take(40).collect();
                 println!(
-                    "{:<w_name$}  {:<w_id$}  {:<w_ver$}  {}",
+                    "{:<w_name$}  {:<w_id$}  {:<w_ver$}  {:<10}  {}",
                     name,
                     h.package.id,
                     h.package.latest_version,
-                    h.kind.label()
+                    h.kind.label(),
+                    h.package.repo_name()
                 );
             }
             if hits.len() > shown.len() {
@@ -125,12 +238,11 @@ fn run(opts: Options) -> Result<()> {
             arch,
             all_versions,
         } => {
-            let index = load_index(&src, opts.refresh)?;
-            let package = resolve(&index, &id)?;
-            let versions = src.versions(package)?;
-            let entry = Source::<Http>::pick_version(&versions, version.as_deref())?;
-            let manifest = src.manifest(entry)?;
+            let index = load_index(&src, &repos, opts.refresh)?;
+            let package = pick(&index, repo, &id)?;
+            let (versions, manifest) = src.manifest_of(package, version.as_deref())?;
             print_manifest(&manifest);
+            println!("  {:<15}{}", "Repository:", package.repo_name());
             print_installers(
                 &manifest,
                 &Preferences {
@@ -142,7 +254,7 @@ fn run(opts: Options) -> Result<()> {
             Ok(())
         }
         Command::List => {
-            let index = load_index(&src, opts.refresh)?;
+            let index = load_index(&src, &repos, opts.refresh)?;
             let sys = system()?;
             let (state, _) = load_state()?;
             let mut apps = sys.installed_apps();
@@ -186,8 +298,8 @@ fn run(opts: Options) -> Result<()> {
             Ok(())
         }
         Command::Install { id, version, arch } => {
-            let index = load_index(&src, opts.refresh)?;
-            let package = resolve(&index, &id)?;
+            let index = load_index(&src, &repos, opts.refresh)?;
+            let package = pick(&index, repo, &id)?;
             let mut sys = system()?;
             let (mut state, path) = load_state()?;
             let prefs = Preferences {
@@ -207,7 +319,7 @@ fn run(opts: Options) -> Result<()> {
             result
         }
         Command::Upgrade { id, all } => {
-            let index = load_index(&src, opts.refresh)?;
+            let index = load_index(&src, &repos, opts.refresh)?;
             let mut sys = system()?;
             let (mut state, path) = load_state()?;
             let updates =
@@ -216,7 +328,7 @@ fn run(opts: Options) -> Result<()> {
                 });
             let chosen: Vec<&upgrade::Available> = match (&id, all) {
                 (Some(id), _) => {
-                    let package = resolve(&index, id)?;
+                    let package = pick(&index, repo, id)?;
                     let found: Vec<_> = updates.iter().filter(|u| u.id == package.id).collect();
                     if found.is_empty() {
                         println!(
@@ -314,7 +426,7 @@ fn run(opts: Options) -> Result<()> {
                     Progress::Finished { key, result } => match result {
                         Ok(done) => {
                             if let Some(app) = &done.app {
-                                state.record(&done.id, &done.version, &app.key);
+                                state.record_from(&done.id, &done.version, &app.key, done.repo.as_deref());
                             }
                             println!("Updated {key} to {}.", done.version);
                         }
@@ -333,8 +445,8 @@ fn run(opts: Options) -> Result<()> {
             Ok(())
         }
         Command::Pin { id, pinned } => {
-            let index = load_index(&src, opts.refresh)?;
-            let package = resolve(&index, &id)?;
+            let index = load_index(&src, &repos, opts.refresh)?;
+            let package = pick(&index, repo, &id)?;
             let (mut state, path) = load_state()?;
             state.pin(&package.id, pinned);
             state.save(&path)?;
@@ -350,8 +462,8 @@ fn run(opts: Options) -> Result<()> {
             Ok(())
         }
         Command::Skip { id, version } => {
-            let index = load_index(&src, opts.refresh)?;
-            let package = resolve(&index, &id)?;
+            let index = load_index(&src, &repos, opts.refresh)?;
+            let package = pick(&index, repo, &id)?;
             let (mut state, path) = load_state()?;
             let version = version.unwrap_or_else(|| package.latest_version.clone());
             state.skip(&package.id, &version);
@@ -369,11 +481,9 @@ fn run(opts: Options) -> Result<()> {
             dir,
             any_type,
         } => {
-            let index = load_index(&src, opts.refresh)?;
-            let package = resolve(&index, &id)?;
-            let versions = src.versions(package)?;
-            let entry = Source::<Http>::pick_version(&versions, version.as_deref())?;
-            let manifest = src.manifest(entry)?;
+            let index = load_index(&src, &repos, opts.refresh)?;
+            let package = pick(&index, repo, &id)?;
+            let (_, manifest) = src.manifest_of(package, version.as_deref())?;
             let prefs = Preferences {
                 arch,
                 allow_packaged: any_type,

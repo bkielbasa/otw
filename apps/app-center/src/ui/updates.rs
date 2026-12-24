@@ -383,7 +383,7 @@ impl Updates {
             Progress::Finished { result, .. } => match result {
                 Ok(done) => {
                     if let Some(app) = &done.app {
-                        self.state.record(&done.id, &done.version, &app.key);
+                        self.state.record_from(&done.id, &done.version, &app.key, done.repo.as_deref());
                         effects.push(Effect::SaveState(self.state.clone()));
                         // Its name as the new version gives it ("7-Zip 26.06
                         // (x64)"); "from" keeps the old version.
@@ -1075,6 +1075,7 @@ mod tests {
                     version: version.into(),
                     ..npp_app(version)
                 }),
+                repo: None,
             }),
         })
     }
@@ -1339,6 +1340,7 @@ mod tests {
                     "Igor Pavlov",
                     "26.06",
                 )),
+                repo: None,
             }),
         }));
         app.on_event(finished(NPP, "8.9.9.1"));
@@ -1548,6 +1550,8 @@ mod tests {
         assert_eq!(app.page(), Page::Updates);
         app.next_page();
         assert_eq!(app.page(), Page::Installed);
+        app.next_page();
+        assert_eq!(app.page(), Page::Repositories);
         app.next_page();
         assert_eq!(app.page(), Page::Discover);
         app.next_page();

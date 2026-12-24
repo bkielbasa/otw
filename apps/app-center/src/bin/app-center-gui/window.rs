@@ -49,6 +49,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// The Installed page's painting and keys.
 mod installed;
+/// The Repositories page's painting and keys.
+mod repos;
 
 const TIMER_SEARCH: usize = 1;
 const TIMER_DETAILS: usize = 2;
@@ -339,6 +341,11 @@ impl Gui {
                 Effect::Uninstall { id, program, quiet } => {
                     self.workers.uninstall(id, program, quiet)
                 }
+                Effect::GetRepoKey { base } => self.workers.get_repo_key(base),
+                Effect::ChangeRepos(change) => self.workers.change_repos(change),
+                Effect::Install { package } => {
+                    self.workers.install(package, self.app.prefs().clone())
+                }
                 Effect::SaveState(state) => {
                     if let Err(e) = state.save(&default_state_file()) {
                         self.app.report(
@@ -423,6 +430,8 @@ impl Gui {
             0x31 if ctrl => Some(self.app.show_page(Page::Discover)),
             0x32 if ctrl => Some(self.app.show_page(Page::Updates)),
             0x33 if ctrl => Some(self.app.show_page(Page::Installed)),
+            // Ctrl+4, Ctrl+R: the repositories.
+            0x34 | 0x52 if ctrl => Some(self.app.show_page(Page::Repositories)),
             _ => None,
         };
         if let Some(fx) = page_fx {
@@ -437,6 +446,12 @@ impl Gui {
         }
         if self.app.page() == Page::Installed {
             if let Some(fx) = self.installed_key(vk, ctrl) {
+                self.run(fx);
+                return true;
+            }
+        }
+        if self.app.page() == Page::Repositories {
+            if let Some(fx) = self.repos_key(vk, ctrl) {
                 self.run(fx);
                 return true;
             }
@@ -490,6 +505,7 @@ impl Gui {
                 }
                 return true;
             }
+            VK_RETURN if ctrl => app.press_first_button(),
             VK_RETURN => app.submit(),
             VK_ESCAPE => app.clear_search(),
             VK_F5 => app.action(&Action::RefreshIndex),
@@ -524,6 +540,14 @@ impl Gui {
             u if u < 0x20 || u == 0x7F => return,
             u => String::from_utf16_lossy(&[u]),
         };
+        if self.app.page() == Page::Repositories && self.app.repos.focused_field().is_some() {
+            // Typing in the Add form's field.
+            if self.app.repos.type_text(&c) {
+                self.restart_caret();
+                self.invalidate();
+            }
+            return;
+        }
         if self.app.page() != Page::Discover {
             // Space presses the focused button there; other typing goes
             // to the search box on the Discover page.
@@ -637,6 +661,11 @@ impl Gui {
         }
         if self.app.page() == Page::Installed {
             self.app.installed.focus = None;
+        }
+        // A click on a field of the Add form gives it the keyboard (on
+        // button up); elsewhere the ring goes.
+        if self.app.page() == Page::Repositories && !matches!(target, Some(Target::Button(Action::RepoField(_)))) {
+            self.app.repos.focus = None;
         }
         self.pressed = target;
         self.invalidate();
@@ -928,6 +957,7 @@ impl Gui {
             focus: match app.page() {
                 Page::Updates => app.updates.focus.clone(),
                 Page::Installed => app.installed.focus.clone(),
+                Page::Repositories => app.repos.focus.clone(),
                 Page::Discover => None,
             },
             focus_rect: None,
@@ -936,6 +966,8 @@ impl Gui {
         c.p.fill(c.l.client, t::BACKGROUND);
         if updates {
             c.updates_page(app);
+        } else if app.page() == Page::Repositories {
+            c.repos_page(app, *caret_on && *focused);
         } else if paged {
             c.installed_page(app);
         } else {
@@ -981,6 +1013,7 @@ impl Gui {
             focus: match app.page() {
                 Page::Updates => app.updates.focus.clone(),
                 Page::Installed => app.installed.focus.clone(),
+                Page::Repositories => app.repos.focus.clone(),
                 Page::Discover => None,
             },
             focus_rect: None,
@@ -1012,6 +1045,7 @@ impl Gui {
 fn page_scroll(app: &mut App) -> &mut app_center::ui::scroll::Scroll {
     match app.page() {
         Page::Installed => &mut app.installed.scroll,
+        Page::Repositories => &mut app.repos.scroll,
         _ => &mut app.updates.scroll,
     }
 }
@@ -1265,10 +1299,11 @@ impl Canvas<'_, '_> {
                     Align::Right,
                 );
             }
+            // Which repository it is from, beside its publisher.
             let sub = if row.publisher.is_empty() {
-                row.version.clone()
+                format!("{} · {}", row.version, row.repo)
             } else {
-                row.publisher.clone()
+                format!("{} · {}", row.publisher, row.repo)
             };
             p.text_in(
                 Rect::new(tx, sub_top, right - bw, sub_top + small_h),
@@ -1608,23 +1643,9 @@ impl Canvas<'_, '_> {
         let (p, l) = (self.p, self.l);
         let r = l.tabs;
         p.round_rect(r, 10, t::RAISED, Some(t::BORDER));
-        let third = r.width() / 3;
         let count = app.updates.count();
-        for (i, page) in [Page::Discover, Page::Updates, Page::Installed]
-            .into_iter()
-            .enumerate()
-        {
-            let cell = Rect::new(
-                r.left + i as i32 * third,
-                r.top,
-                if i == 2 {
-                    r.right
-                } else {
-                    r.left + (i as i32 + 1) * third
-                },
-                r.bottom,
-            )
-            .inset(4, 4);
+        for (i, page) in layout::PAGES.into_iter().enumerate() {
+            let cell = layout::tab_cell(r, i).inset(4, 4);
             let action = Action::ShowPage(page);
             let target = Target::Button(action.clone());
             let active = app.page() == page;
@@ -1637,6 +1658,7 @@ impl Canvas<'_, '_> {
                 Page::Discover => "Discover",
                 Page::Updates => "Updates",
                 Page::Installed => "Installed",
+                Page::Repositories => "Repositories",
             };
             let font = if active { Font::Strong } else { Font::Button };
             let color = if active { t::TEXT } else { t::TEXT_MUTED };
@@ -1931,9 +1953,10 @@ impl Canvas<'_, '_> {
             kind_color(s.kind),
         );
         let hint = match app.page() {
-            Page::Discover => "Enter: search   F5: refresh   Ctrl+Tab: updates",
+            Page::Discover => "Enter: search   Ctrl+Enter: install   F5: refresh   Ctrl+Tab: updates",
             Page::Updates => "Tab: move   Enter: press   Ctrl+U: update all   Ctrl+Tab: installed",
-            Page::Installed => "Tab: move   Enter: press   F5: refresh   Ctrl+Tab: discover",
+            Page::Installed => "Tab: move   Enter: press   F5: refresh   Ctrl+Tab: repositories",
+            Page::Repositories => "Tab: move   Enter: press   F5: refresh   Esc: back",
         };
         let hw = p.text_width(hint, Font::Small);
         let show_hint = l.status.width() > hw + 400;

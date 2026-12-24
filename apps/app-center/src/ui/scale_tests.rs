@@ -142,5 +142,5 @@ fn hit_tests_agree_with_the_painted_rectangles() {
 /// The least window: as large on the screen as the least layout needs.
 #[test]
 fn the_least_window_grows_with_the_scale() {
-    assert_eq!((Scale::new(120).px(layout::MIN_WIDTH), Scale::new(120).px(layout::MIN_HEIGHT)), (1150, 625));
+    assert_eq!((Scale::new(120).px(layout::MIN_WIDTH), Scale::new(120).px(layout::MIN_HEIGHT)), (1250, 625));
 }

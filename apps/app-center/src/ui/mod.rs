@@ -9,6 +9,7 @@ pub mod geom;
 pub mod installed;
 pub mod kept;
 pub mod layout;
+pub mod repos;
 pub mod scale;
 pub mod scroll;
 pub mod shape;

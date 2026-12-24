@@ -1,0 +1,151 @@
+use super::*;
+
+const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+const LAN: &str = "http://192.168.1.3:8766";
+
+fn key() -> [u8; 32] {
+    parse_key(KEY).unwrap()
+}
+
+#[test]
+fn the_list_round_trips_and_starts_with_the_catalogues() {
+    let mut repos = Repositories::new();
+    // OTW's catalogue on, the community's off (#1804).
+    assert_eq!((repos.list[0].kind, repos.list[0].enabled, repos.list[0].id()), (Kind::Otw, true, OTW));
+    assert_eq!((repos.list[1].kind, repos.list[1].enabled, repos.list[1].id()), (Kind::Community, false, COMMUNITY));
+    assert!(repos.list.iter().all(Repository::builtin));
+    repos.apply(&Change::Add { name: "Dev PC".into(), base: format!("{LAN}/"), key: key() }).unwrap();
+    repos.apply(&Change::Add { name: "Mac".into(), base: "https://mac.local/apps".into(), key: key() }).unwrap();
+    repos.apply(&Change::Switch(OTW.into(), false)).unwrap();
+    repos.apply(&Change::Switch(COMMUNITY.into(), true)).unwrap();
+    repos.apply(&Change::Switch("https://mac.local/apps/".into(), false)).unwrap();
+    let text = repos.text();
+    assert!(text.contains(&format!("\notw=off\ncommunity=on\nrepo=on {KEY} {LAN} Dev PC\nrepo=off {KEY} https://mac.local/apps Mac\n")), "{text}");
+    let back = Repositories::parse(text.as_bytes()).unwrap();
+    assert_eq!(back, repos);
+    assert_eq!(back.list[2].base, LAN, "no '/' at the end");
+    assert_eq!(back.find_named("dev pc"), Some(2));
+    assert_eq!(back.find_short(&back.list[3].short_id()), Some(3));
+    assert_eq!(back.list[2].short_id().len(), 16);
+    assert_eq!(Repositories::parse(b"# x\n\n  otw=on\r\ncommunity=off\n").unwrap(), Repositories::new());
+}
+
+#[test]
+fn a_damaged_list_is_the_built_in_ones_as_they_start() {
+    for bad in [
+        &b"otw=maybe\n"[..],
+        b"builtin=on\n",
+        b"repo=on 0011 http://a/b X\n",
+        b"repo=on 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff ftp://a/b X\n",
+        b"repo=on 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff http://a/b\n",
+        b"repo=maybe 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff http://a/b X\n",
+        b"something else\n",
+        b"\xff\xfe",
+    ] {
+        assert!(Repositories::parse(bad).is_err(), "{bad:?}");
+        let (list, why) = Repositories::load(Some(bad));
+        assert_eq!(list, Repositories::new());
+        assert!(why.unwrap().contains("only OTW's catalogue"));
+    }
+    let (list, why) = Repositories::load(Some(b"otw=off\ncommunity=on\nrepo=on zz http://a X\n"));
+    assert!(list.list[0].enabled && !list.list[1].enabled && why.is_some());
+    assert_eq!(Repositories::load(None), (Repositories::new(), None));
+    let twice = format!("repo=on {KEY} {LAN} A\nrepo=off {KEY} {LAN}/ B\n");
+    assert!(Repositories::parse(twice.as_bytes()).is_err());
+}
+
+#[test]
+fn the_built_in_ones_cannot_be_removed_others_can() {
+    let mut repos = Repositories::new();
+    assert!(repos.apply(&Change::Remove(OTW.into())).unwrap_err().contains("cannot be removed"));
+    assert!(repos.apply(&Change::Remove(COMMUNITY.into())).unwrap_err().contains("cannot be removed"));
+    repos.apply(&Change::Add { name: "Dev PC".into(), base: LAN.into(), key: key() }).unwrap();
+    assert!(repos.apply(&Change::Add { name: "Again".into(), base: LAN.into(), key: key() }).unwrap_err().contains("already"));
+    repos.apply(&Change::Remove(LAN.into())).unwrap();
+    assert_eq!(repos, Repositories::new());
+    assert!(repos.apply(&Change::Remove(LAN.into())).is_err());
+    assert!(repos.apply(&Change::Switch(LAN.into(), true)).is_err());
+}
+
+#[test]
+fn what_may_be_typed() {
+    assert_eq!(parse_base(" http://192.168.1.3:8766/ ").unwrap(), LAN);
+    for bad in ["192.168.1.3:8766", "ftp://x/y", "http://", "http:///x", "http://a b", "http://a\"b", &format!("http://{}", "a".repeat(MAX_BASE))] {
+        assert!(parse_base(bad).is_err(), "{bad:?}");
+    }
+    // The address as the form starts it says what is missing.
+    assert_eq!(parse_base("http://").unwrap_err(), "The address has no computer name.");
+    assert_eq!(parse_base("https://apps.test/b//").unwrap(), "https://apps.test/b");
+    assert_eq!(parse_name("  Dev PC ").unwrap(), "Dev PC");
+    assert!(parse_name("").is_err() && parse_name("a\nb").is_err() && parse_name("a\"b").is_err());
+    assert!(parse_name(&"x".repeat(MAX_NAME + 1)).is_err());
+    assert_eq!(parse_key(&KEY.to_ascii_uppercase()).unwrap(), key());
+    assert_eq!(parse_key("0011 2233 4455 6677 8899 aabb ccdd eeff 0011 2233 4455 6677 8899 aabb ccdd eeff").unwrap(), key());
+    assert!(parse_key(&KEY[..62]).unwrap_err().contains("has 62"));
+    assert!(parse_key(&format!("{}zz", &KEY[..62])).is_err());
+    assert!(parse_key(&format!("{}+f", &KEY[..62])).is_err());
+    assert!(parse_key(&format!("{}é", &KEY[..63])).is_err());
+}
+
+#[test]
+fn a_fingerprint_is_the_key_s_sha256_in_fours() {
+    let f = fingerprint(&key());
+    assert_eq!(f.split(' ').count(), 16);
+    assert!(f.split(' ').all(|g| g.len() == 4));
+    assert_eq!(f.replace(' ', ""), crate::hash::sha256_hex(&key()));
+}
+
+#[test]
+fn changes_go_through_the_helper_s_arguments_checked_again() {
+    let list = Repositories::new();
+    for change in [
+        Change::Add { name: "Dev PC".into(), base: LAN.into(), key: key() },
+        Change::Remove(LAN.into()),
+        Change::Switch(OTW.into(), false),
+        Change::Switch(COMMUNITY.into(), true),
+        Change::Switch(LAN.into(), true),
+    ] {
+        assert_eq!(Change::from_args(&change.to_args()).unwrap(), change);
+    }
+    let add = Change::Add { name: "Dev PC".into(), base: LAN.into(), key: key() };
+    let said = add.describe(&list);
+    assert!(said.contains("\"Dev PC\"") && said.contains(LAN) && said.contains(&fingerprint(&key())), "{said}");
+    let s = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(Change::from_args(&s(&["add", "00", LAN, "X"])).is_err());
+    assert!(Change::from_args(&s(&["add", KEY, "file://x", "X"])).is_err());
+    assert!(Change::from_args(&s(&["remove", "C:\\x"])).is_err());
+    assert!(Change::from_args(&s(&["drop", LAN])).is_err());
+}
+
+#[test]
+fn the_file_is_changed_whole() {
+    let dir = std::env::temp_dir().join(format!("app-center-test-repos-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("app-repositories.txt");
+    let list = change_file(&path, &Change::Add { name: "Dev PC".into(), base: LAN.into(), key: key() }).unwrap();
+    assert_eq!(load_file(&path).0, list);
+    assert!(change_file(&path, &Change::Remove(COMMUNITY.into())).is_err());
+    change_file(&path, &Change::Switch(LAN.into(), false)).unwrap();
+    assert!(!load_file(&path).0.list[2].enabled);
+    // A damaged file is not written over.
+    std::fs::write(&path, "garbage\n").unwrap();
+    assert!(change_file(&path, &Change::Switch(LAN.into(), true)).unwrap_err().contains("could not be read"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "garbage\n");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn otw_s_catalogue_is_not_published_until_its_address_and_key_are_set() {
+    // TODO(#1804): the constants are still unset.
+    assert_eq!((OTW_CATALOGUE_URL, OTW_CATALOGUE_KEY), (None, None));
+    let otw = Repository::otw(true);
+    assert!(!otw.published() && otw.enabled && otw.base.is_empty());
+    assert!(Repository::community(false).published());
+    // Set (as a later release will): published, at that address.
+    let set = Repository::otw_at(Some("https://apps.example.test/otw/"), Some(KEY), true);
+    assert!(set.published());
+    assert_eq!((set.base.as_str(), set.key, set.id()), ("https://apps.example.test/otw", key(), OTW));
+    // An address without a key (or a bad key) is not published.
+    assert!(!Repository::otw_at(Some("https://a.test"), None, true).published());
+    assert!(!Repository::otw_at(Some("https://a.test"), Some("00"), true).published());
+}

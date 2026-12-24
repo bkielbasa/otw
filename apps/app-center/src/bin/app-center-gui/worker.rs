@@ -3,6 +3,7 @@
 
 use app_center::details;
 use app_center::download;
+use app_center::{catalog, otw_repo, repos};
 use app_center::error::Error;
 use app_center::index::{Index, Package};
 use app_center::manifest::Installer;
@@ -156,7 +157,13 @@ impl Workers {
         let (mailbox, source) = (self.mailbox.clone(), self.source.clone());
         std::thread::spawn(move || {
             let mut throttle = Throttle { last: None };
-            let result = source.index_with_progress(refresh, &mut |p| {
+            // The list as the administrators keep it; a source given
+            // (APP_CENTER_SOURCE) switches the community catalogue on.
+            let (mut list, damaged) = repos::load_file(&repos::list_file());
+            if std::env::var_os("APP_CENTER_SOURCE").is_some() {
+                list.community().enabled = true;
+            }
+            let result = catalog::load(&source, &list, refresh, catalog::now(), &mut |p| {
                 let last = match p {
                     IndexProgress::Downloading { done, total } => Some(done) == total,
                     _ => true,
@@ -165,7 +172,13 @@ impl Workers {
                     mailbox.send(Event::IndexProgress(p));
                 }
             });
-            mailbox.send(Event::IndexLoaded(result));
+            let statuses = result.as_ref().map(|c| c.statuses.clone()).unwrap_or_default();
+            mailbox.send(Event::Repositories {
+                list,
+                damaged,
+                statuses,
+            });
+            mailbox.send(Event::IndexLoaded(result.map(|c| (c.index, c.origin))));
         });
     }
 
@@ -174,9 +187,85 @@ impl Workers {
         std::thread::spawn(move || {
             let result = details::fetch(&source, &package, None, &prefs);
             mailbox.send(Event::DetailsLoaded {
-                id: package.id,
+                id: package.key(),
                 result,
             });
+        });
+    }
+
+    /// "Get key": what the repository at `base` says about itself.
+    pub fn get_repo_key(&self, base: String) {
+        let (mailbox, source) = (self.mailbox.clone(), self.source.clone());
+        std::thread::spawn(move || {
+            let result = otw_repo::get_info(&source.fetch, &base);
+            mailbox.send(Event::RepoKey { base, result });
+        });
+    }
+
+    /// Changes the list of repositories: this program again, elevated.
+    pub fn change_repos(&self, change: repos::Change) {
+        let mailbox = self.mailbox.clone();
+        std::thread::spawn(move || {
+            let result = app_center::winsys::change_repos_elevated(&change).map_err(|e| match e {
+                Error::Declined => "the administrator's permission was not given.".to_string(),
+                other => other.to_string(),
+            });
+            mailbox.send(Event::ReposChanged(result));
+        });
+    }
+
+    /// Installs a repository's program silently ([`upgrade::install`]),
+    /// telling the window each step.
+    pub fn install(&self, package: Package, prefs: Preferences) {
+        let (mailbox, source) = (self.mailbox.clone(), self.source.clone());
+        std::thread::spawn(move || {
+            let key = package.key();
+            let dir = source.cache_dir.join("installers");
+            let mut system = app_center::winsys::Windows;
+            let path = upgrade::default_state_file();
+            let mut throttle = Throttle { last: None };
+            let result = State::load(&path).and_then(|mut state| {
+                let done = upgrade::install(
+                    &source,
+                    &mut system,
+                    &mut state,
+                    &package,
+                    None,
+                    None,
+                    &prefs,
+                    &dir,
+                    &mut |step| {
+                        let text = match step {
+                            upgrade::Step::Downloading { .. } => format!("Downloading {}...", package.name),
+                            upgrade::Step::Downloaded { done, total } => {
+                                if !throttle.due(Some(done) == total) {
+                                    return;
+                                }
+                                format!(
+                                    "Downloading {}: {}",
+                                    package.name,
+                                    app_center::ui::format::progress_label(done, total)
+                                )
+                            }
+                            upgrade::Step::Running { .. } => {
+                                format!("Checked against the repository's signed list. Installing {}...", package.name)
+                            }
+                            upgrade::Step::Replacing { .. } => {
+                                format!("Checked against the repository's signed list. Putting {} in place...", package.name)
+                            }
+                        };
+                        mailbox.send(Event::InstallStep { key: key.clone(), text });
+                    },
+                )?;
+                state.save(&path)?;
+                Ok(format!(
+                    "{} {} is installed, from {}. Find it in the Menu.",
+                    package.name,
+                    done.version,
+                    package.repo_name()
+                ))
+            });
+            mailbox.send(Event::InstallFinished { key, result });
         });
     }
 
