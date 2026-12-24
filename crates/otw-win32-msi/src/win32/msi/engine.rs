@@ -51,6 +51,7 @@ use crate::win32::cab::{CabError, CabSet};
 
 mod ini;
 mod search;
+mod selfreg;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -592,6 +593,9 @@ impl Session {
                 self.running = Some(script);
                 return step;
             }
+            if self.rolling_back {
+                self.rollback(sys);
+            }
             self.rolling_back = false;
             let Some((action, condition)) = self.queue.pop() else {
                 // A sequence without InstallFinalize: the script ends here.
@@ -627,6 +631,9 @@ impl Session {
         // A rollback action's failure stops nothing: the install has
         // failed already.
         let ignore = ignore || self.rolling_back;
+        if code != 0 {
+            selfreg::failed(self, action, code);
+        }
         self.running = None;
         match code {
             0 | 1 if !ignore => Step::Next,
@@ -646,7 +653,6 @@ impl Session {
     /// the rollback script runs them (#673): `Step::Next` until they have.
     pub fn fail(&mut self, sys: &mut dyn System, action: &str, code: u32) -> Step {
         self.note(format!("action {action} failed ({code}); rolling back"));
-        self.rollback(sys);
         self.queue.clear();
         self.commits.clear();
         self.running = None;
@@ -658,8 +664,12 @@ impl Session {
         }
         self.result = code;
         if self.due.is_empty() {
+            self.rollback(sys);
             Step::Done(code)
         } else {
+            // The rollback actions run first, while what the install
+            // changed is still there (a module registered is unregistered
+            // before its file goes); then the changes are undone.
             self.rolling_back = true;
             Step::Next
         }
@@ -846,6 +856,7 @@ impl Session {
             "WriteEnvironmentStrings" | "RemoveEnvironmentStrings" => self.environment(sys, action == "RemoveEnvironmentStrings"),
             "WriteIniValues" => self.write_ini(sys)?,
             "RemoveIniValues" => self.remove_ini(sys)?,
+            "SelfRegModules" | "SelfUnregModules" => self.self_reg(action == "SelfUnregModules"),
             "RegisterProduct" | "PublishProduct" | "PublishFeatures" | "RegisterUser" => {
                 if action == "PublishProduct" {
                     self.publish(sys);
