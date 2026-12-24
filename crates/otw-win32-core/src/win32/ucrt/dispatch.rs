@@ -672,14 +672,20 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             };
             ok(if bits == 32 && !unsigned { result as i32 as i64 as u64 } else { result })
         }
-        "strtod" | "strtof" | "wcstod" | "wcstof" | "atof" => {
-            let wide = name.starts_with('w');
+        // The `_l` forms (#1884) take a locale: read in the C locale's way
+        // (its decimal point the only one OTW knows), as `_wcstod_l` with
+        // the C locale, or NULL, reads (`api1884.c` `wcstod-l-*`).
+        "strtod" | "strtof" | "wcstod" | "wcstof" | "atof" | "_strtod_l" | "_strtof_l" | "_wcstod_l" | "_wcstof_l" => {
+            let wide = name.contains("wcs");
             let text = units_at(memory, arg(0), wide);
-            let (value, used) = parse_float(&text);
+            let (value, used, range) = parse::parse_float_ranged(&text);
+            if range && name != "atof" {
+                set_errno(ctx, memory, ERANGE);
+            }
             if name != "atof" && arg(1) != 0 {
                 let _ = memory.write_ptr(p(1), arg(0) + used as u64 * if wide { 2 } else { 1 });
             }
-            if name.ends_with('f') && name != "atof" {
+            if name.trim_end_matches("_l").ends_with('f') && name != "atof" {
                 memory.set_xmm0((value as f32).to_bits() as u64);
             } else {
                 memory.set_xmm0(value.to_bits());

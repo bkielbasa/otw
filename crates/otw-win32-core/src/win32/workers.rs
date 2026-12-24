@@ -97,7 +97,9 @@ const KIND: u32 = BLOCK_SIZE + 0xC;
 /// event (a registered wait's: its object), and a thread-pool wait's
 /// object (0: none set).
 const HANDLES: u32 = BLOCK_SIZE + 0x10;
-const TIMER_BLOCK: u32 = BLOCK_SIZE + 0x28;
+/// A timeSetEvent timer's id (`mmtimer`).
+const MM_ID: u32 = BLOCK_SIZE + 0x28;
+const TIMER_BLOCK: u32 = BLOCK_SIZE + 0x30;
 const NEVER: u64 = u64::MAX;
 const IDLE: u64 = u64::MAX - 1;
 
@@ -122,6 +124,9 @@ enum Kind {
     /// time the object is signalled or the timeout runs out, until
     /// unregistered (or once, with WT_EXECUTEONLYONCE).
     RegisteredWait = 3,
+    /// timeSetEvent (#1884): `callback(id, 0, user, 0, 0)`, or its event
+    /// set or pulsed (`mmtimer`); ends after its one call if one-shot.
+    MmTimer = 4,
 }
 
 impl Kind {
@@ -136,6 +141,7 @@ fn kind_of(memory: &mut dyn GuestMemory, block: u32) -> Kind {
         Some(1) => Kind::PoolTimer,
         Some(2) => Kind::PoolWait,
         Some(3) => Kind::RegisteredWait,
+        Some(4) => Kind::MmTimer,
         _ => Kind::QueueTimer,
     }
 }
@@ -155,6 +161,10 @@ pub struct Queues {
     /// The completion port BindIoCompletionCallback binds handles to (0:
     /// none made yet), the key of each binding its callback.
     io_port: u32,
+    /// The timeSetEvent timers, by id (their blocks), and the last id
+    /// given (`mmtimer`, #1884).
+    mm_timers: HashMap<u32, u32>,
+    last_mm_id: u32,
 }
 
 /// The wait `block` waits on `value` from now on (0: none): its value is
@@ -254,7 +264,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "ReleaseSemaphoreWhenCallbackReturns" | "BindIoCompletionCallback" => 3,
         "ChangeTimerQueueTimer" | "SetThreadpoolTimer" => 4,
         "CreateTimerQueueTimer" => 7,
-        _ => return None,
+        _ => return mmtimer::arg_count(name),
     })
 }
 
@@ -268,6 +278,10 @@ fn set_error(ctx: &ApiContext, code: u32) {
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    // WINMM's timers (#1884).
+    if let Some(outcome) = mmtimer::call(ctx, memory, name, a) {
+        return Some(outcome);
+    }
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
@@ -873,6 +887,7 @@ fn callback_args(memory: &mut dyn GuestMemory, block: u32, result: u32, instance
         Kind::PoolTimer => vec![instance, context, object],
         Kind::PoolWait => vec![instance, context, object, u64::from(result)],
         Kind::RegisteredWait => vec![context, u64::from(result == WAIT_TIMEOUT)],
+        Kind::MmTimer => vec![u64::from(memory.read_u32(block + MM_ID).unwrap_or(0)), 0, context, 0, 0],
     }
 }
 
@@ -929,6 +944,11 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
             }
             Next::Fire(result) => {
                 let callback = memory.read_u64(block + CALLBACK).unwrap_or(0);
+                // A timeSetEvent timer's event, or no function: nothing of
+                // the program's runs (#1884).
+                if mmtimer::fired_without_call(ctx, memory, block, callback) {
+                    continue;
+                }
                 busy(ctx, memory, block);
                 let pooled = matches!(kind_of(memory, block), Kind::PoolTimer | Kind::PoolWait);
                 let instance = if pooled { new_instance(ctx, memory, block) } else { 0 };
@@ -1179,6 +1199,7 @@ fn end_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> bool
     !instance.disassociated
 }
 
+mod mmtimer;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

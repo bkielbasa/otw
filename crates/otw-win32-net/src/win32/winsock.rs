@@ -696,7 +696,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "send" | "recv" | "WSARecvEx" | "WSAAsyncSelect" => 4,
         "select" | "setsockopt" | "getsockopt" | "WSAAsyncGetHostByName" => 5,
         "sendto" | "recvfrom" => 6,
-        "WSAAsyncGetHostByAddr" => 7,
+        "WSAAsyncGetHostByAddr" | "WSAConnect" => 7,
         _ => return super::ws2::arg_count(name).or_else(|| overlapped::arg_count(name)).or_else(|| events::arg_count(name)),
     })
 }
@@ -713,6 +713,21 @@ pub fn dispatch(
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
+    }
+    // WSAConnect(socket, name, length, caller data, callee data, QoS, group
+    // QoS) (#1884): connect, the connect data and the QoS asked for left
+    // aside (a TCP connection has none: the callee's data comes back
+    // empty), as Windows answers (`api1884.c` `wsac-*`); a name shorter
+    // than an IPv4 address's or none WSAEFAULT.
+    if name == "WSAConnect" {
+        if args[1] == 0 || args[2] < 16 {
+            return Some(fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEFAULT, count));
+        }
+        if args[4] != 0 {
+            let _ = memory.write_u32(args[4], 0);
+        }
+        let outcome = dispatch(ctx, memory, &ImportName::ByName("connect".into()), &args[..3])?;
+        return Some(ApiOutcome { arg_count: count, ..outcome });
     }
     // (The socket as the program named it: a copy's value, #1594.)
     let asked = args.first().copied().unwrap_or(0);
@@ -2321,6 +2336,9 @@ mod overlapped_tests;
 mod ports_tests;
 #[cfg(test)]
 mod bound_connect_tests;
+#[cfg(test)]
+#[path = "winsock/wsaconnect_tests.rs"]
+mod wsaconnect_tests;
 #[cfg(test)]
 #[path = "winsock/msgsize_tests.rs"]
 mod msgsize_tests;

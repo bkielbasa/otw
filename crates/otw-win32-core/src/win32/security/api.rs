@@ -17,6 +17,7 @@ use crate::win32::{read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory};
 
 mod token_info;
 mod objects;
+mod build_sd;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -78,7 +79,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ConvertStringSecurityDescriptorToSecurityDescriptorA" => 4,
         "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" | "SetSecurityInfo" => 7,
         "GetNamedSecurityInfoW" | "GetNamedSecurityInfoA" => 8,
-        "CreateRestrictedToken" => 9,
+        "CreateRestrictedToken" | "BuildSecurityDescriptorW" | "BuildSecurityDescriptorA" => 9,
         "DuplicateToken" | "GetUserProfileDirectoryW" | "GetUserProfileDirectoryA" => 3,
         "DuplicateTokenEx" => 6,
         "AdjustTokenPrivileges" => 6,
@@ -1186,6 +1187,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             Err(code) => code,
         },
+        // A self-relative descriptor of trustees and entries (#1884).
+        "BuildSecurityDescriptorW" | "BuildSecurityDescriptorA" => build_sd::build_security_descriptor(ctx, memory, args, wide),
         // (token, flags, disable count, SID_AND_ATTRIBUTES, delete count,
         // privileges, restrict count, SID_AND_ATTRIBUTES, &new token): a
         // new primary token the access checks hold to what was taken away

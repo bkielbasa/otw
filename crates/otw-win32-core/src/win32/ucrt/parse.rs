@@ -121,13 +121,114 @@ fn is_space(unit: u16) -> bool {
 
 /// Parse a floating-point number as strtod does: (value, consumed).
 pub(super) fn parse_float(text: &[u16]) -> (f64, usize) {
+    let (value, used, _) = parse_float_ranged(text);
+    (value, used)
+}
+
+/// [`parse_float`], and whether the value is out of range (ERANGE): an
+/// infinity or a zero the digits did not say (`api1884.c` `wcstod-*`:
+/// `1e400` inf, `-1e-400` -0, both ERANGE; `4.9e-324`, the least
+/// denormal, not).
+pub(super) fn parse_float_ranged(text: &[u16]) -> (f64, usize, bool) {
+    let (value, used) = parse_float_text(text);
+    let lower: String = text[..used]
+        .iter()
+        .map(|&u| if u < 0x80 { (u as u8 as char).to_ascii_lowercase() } else { unicode_digit(u).map_or('\u{80}', |d| char::from(b'0' + d)) })
+        .collect();
+    let infinity = lower.contains("inf");
+    let nan = lower.contains("nan");
+    let digits_zero = {
+        // The mantissa's digits (a hex one's after its 0x), up to the exponent.
+        let body = lower.trim_start().trim_start_matches(['+', '-']);
+        let (body, hex) = match body.strip_prefix("0x") {
+            Some(rest) => (rest, true),
+            None => (body, false),
+        };
+        let mantissa: String = body.chars().take_while(|&c| if hex { c != 'p' } else { c != 'e' }).collect();
+        mantissa.chars().all(|c| c == '0' || c == '.')
+    };
+    let range = !nan && ((value.is_infinite() && !infinity) || (value == 0.0 && !digits_zero));
+    (value, used, range)
+}
+
+/// A hexadecimal number's value after its `0x` at `i` (sign `negative`):
+/// (value, consumed up to), or None when no hex digit follows.
+fn parse_hex_float(at: &dyn Fn(usize) -> char, mut i: usize, negative: bool) -> Option<(f64, usize)> {
+    let mut mantissa: u64 = 0;
+    let mut exponent: i64 = 0;
+    let mut digits = 0;
+    let mut point = false;
+    loop {
+        let c = at(i);
+        if c == '.' && !point {
+            point = true;
+            i += 1;
+            continue;
+        }
+        let Some(d) = c.to_digit(16) else { break };
+        if mantissa >> 56 == 0 {
+            mantissa = mantissa * 16 + u64::from(d);
+            if point {
+                exponent -= 4;
+            }
+        } else if !point {
+            exponent += 4;
+        }
+        digits += 1;
+        i += 1;
+    }
+    if digits == 0 {
+        return None;
+    }
+    if at(i) == 'p' {
+        let mut j = i + 1;
+        let minus = at(j) == '-';
+        if at(j) == '+' || at(j) == '-' {
+            j += 1;
+        }
+        if at(j).is_ascii_digit() {
+            let mut e: i64 = 0;
+            while at(j).is_ascii_digit() {
+                e = (e * 10 + i64::from(at(j).to_digit(10).unwrap_or(0))).min(100_000);
+                j += 1;
+            }
+            exponent += if minus { -e } else { e };
+            i = j;
+        }
+    }
+    let value = mantissa as f64 * 2f64.powi(exponent.clamp(-2000, 2000) as i32);
+    Some((if negative { -value } else { value }, i))
+}
+
+/// The value of a digit of another script wcstod reads as its digit
+/// (`api1884.c` `r2-wcstod`: Arabic-Indic, Extended Arabic-Indic,
+/// Devanagari, Bengali, Thai and fullwidth ones, also in an exponent and
+/// after `0x`); only those measured.
+fn unicode_digit(unit: u16) -> Option<u8> {
+    [0x0660u16, 0x06F0, 0x0966, 0x09E6, 0x0E50, 0xFF10]
+        .iter()
+        .find(|&&zero| (zero..zero + 10).contains(&unit))
+        .map(|&zero| (unit - zero) as u8)
+}
+
+fn parse_float_text(text: &[u16]) -> (f64, usize) {
     let mut i = 0;
     while i < text.len() && is_space(text[i]) {
         i += 1;
     }
     let start = i;
     let mut s = String::new();
-    let at = |k: usize| text.get(k).map(|&u| (u as u8 as char).to_ascii_lowercase()).unwrap_or('\0');
+    // (A unit beyond ASCII is none of the characters looked for, unless a
+    // digit: U+0130 was a '0' cut to its low byte.)
+    let at = |k: usize| {
+        text.get(k)
+            .map(|&u| match (u < 0x80, unicode_digit(u)) {
+                (true, _) => (u as u8 as char).to_ascii_lowercase(),
+                (false, Some(d)) => char::from(b'0' + d),
+                (false, None) => '\u{80}',
+            })
+            .unwrap_or('\0')
+    };
     if at(i) == '+' || at(i) == '-' {
         s.push(at(i));
         i += 1;
@@ -140,7 +241,23 @@ pub(super) fn parse_float(text: &[u16]) -> (f64, usize) {
         return (if s == "-" { f64::NEG_INFINITY } else { f64::INFINITY }, i + 3);
     }
     if word(i, "nan") {
+        // `nan(chars)`: the characters taken too (`api1884.c` `nan(123)`).
+        let mut j = i + 3;
+        if at(j) == '(' {
+            j += 1;
+            while at(j).is_ascii_alphanumeric() || at(j) == '_' {
+                j += 1;
+            }
+            if at(j) == ')' {
+                return (f64::NAN, j + 1);
+            }
+        }
         return (f64::NAN, i + 3);
+    }
+    // Hexadecimal (`0x1p3` 8, `0x1.8P-1` 0.75); `0x` and no digit is the
+    // 0 before it.
+    if at(i) == '0' && at(i + 1) == 'x' {
+        return parse_hex_float(&at, i + 2, s == "-").unwrap_or((if s == "-" { -0.0 } else { 0.0 }, i + 1));
     }
     let mut digits = 0;
     while at(i).is_ascii_digit() {

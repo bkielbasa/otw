@@ -41,6 +41,7 @@ pub mod win32 {
     pub mod cryptapi;
     pub mod cng_agree;
     pub mod cng_cipher;
+    pub mod cng_context;
     pub mod cng_curve;
     pub mod cng_crypt;
     pub mod cng_hmac;

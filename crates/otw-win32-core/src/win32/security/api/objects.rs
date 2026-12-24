@@ -525,50 +525,61 @@ pub(super) fn build_trustee(memory: &mut dyn GuestMemory, at: u32, ptr: u32, for
     let _ = memory.write_ptr(at + ptr + 12 + if ptr == 8 { 4 } else { 0 }, u64::from(name));
 }
 
-pub(super) fn set_entries_in_acl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> Result<u32, u32> {
-    use super::super::acl;
+/// The SID of the TRUSTEE at `at` (multiple trustee, its operation, form,
+/// type, name): ERROR_NONE_MAPPED for a name no account has,
+/// ERROR_INVALID_PARAMETER for what names none.
+pub(super) fn trustee_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, wide: bool) -> Result<Sid, u32> {
     let ptr = crate::win32::ptr_size(ctx);
-    // EXPLICIT_ACCESS: permissions, mode, inheritance, then the TRUSTEE
-    // (multiple trustee, its operation, form, type, name).
+    let multiple = memory.read_ptr(at).unwrap_or(0);
+    let form = memory.read_u32(at + ptr + 4).unwrap_or(0);
+    let name = memory.read_ptr(at + ptr + 12 + if ptr == 8 { 4 } else { 0 }).unwrap_or(0) as u32;
+    if multiple != 0 {
+        return Err(INVALID_PARAMETER);
+    }
+    let sid = match form {
+        // TRUSTEE_IS_SID
+        0 => read_sid(memory, name),
+        // TRUSTEE_IS_NAME: an account, or CURRENT_USER.
+        1 => {
+            let token = token(ctx);
+            let text = read_text(memory, name, wide);
+            if text.eq_ignore_ascii_case("CURRENT_USER") {
+                Some(token.user.sid.clone())
+            } else {
+                sid_of_name(&token, &text).map(|(sid, _, _)| sid)
+            }
+            .ok_or(NONE_MAPPED)
+            .map(Some)?
+        }
+        // TRUSTEE_IS_OBJECTS_AND_SID: the SID after the two GUIDs.
+        3 => {
+            let sid = memory.read_ptr(name + if ptr == 8 { 40 } else { 36 }).unwrap_or(0) as u32;
+            read_sid(memory, sid)
+        }
+        _ => None,
+    };
+    sid.ok_or(INVALID_PARAMETER)
+}
+
+/// The `count` EXPLICIT_ACCESS entries at `list` (permissions, mode,
+/// inheritance, then the TRUSTEE).
+pub(super) fn explicit_entries(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u32, list: u32, wide: bool) -> Result<Vec<super::super::acl::Entry>, u32> {
+    let ptr = crate::win32::ptr_size(ctx);
     let (entry_size, trustee) = if ptr == 8 { (48, 16) } else { (32, 12) };
-    let token = token(ctx);
     let mut entries = Vec::new();
-    for index in 0..args[0].min(1024) {
-        let at = args[1] + index * entry_size;
+    for index in 0..count.min(1024) {
+        let at = list + index * entry_size;
         let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(at + offset).unwrap_or(0);
         let (permissions, mode, inheritance) = (read(memory, 0), read(memory, 4), read(memory, 8));
-        let multiple = memory.read_ptr(at + trustee).unwrap_or(0);
-        let form = read(memory, trustee + ptr + 4);
-        let name = memory.read_ptr(at + trustee + ptr + 12 + if ptr == 8 { 4 } else { 0 }).unwrap_or(0) as u32;
-        if multiple != 0 {
-            return Err(INVALID_PARAMETER);
-        }
-        let sid = match form {
-            // TRUSTEE_IS_SID
-            0 => read_sid(memory, name),
-            // TRUSTEE_IS_NAME: an account, or CURRENT_USER.
-            1 => {
-                let text = read_text(memory, name, wide);
-                if text.eq_ignore_ascii_case("CURRENT_USER") {
-                    Some(token.user.sid.clone())
-                } else {
-                    sid_of_name(&token, &text).map(|(sid, _, _)| sid)
-                }
-                .ok_or(NONE_MAPPED)
-                .map(Some)?
-            }
-            // TRUSTEE_IS_OBJECTS_AND_SID: the SID after the two GUIDs.
-            3 => {
-                let sid = memory.read_ptr(name + if ptr == 8 { 40 } else { 36 }).unwrap_or(0) as u32;
-                read_sid(memory, sid)
-            }
-            _ => None,
-        };
-        let Some(trustee_sid) = sid else {
-            return Err(INVALID_PARAMETER);
-        };
-        entries.push(acl::Entry { permissions, mode, inheritance, trustee: trustee_sid });
+        let trustee = trustee_sid(ctx, memory, at + trustee, wide)?;
+        entries.push(super::super::acl::Entry { permissions, mode, inheritance, trustee });
     }
+    Ok(entries)
+}
+
+pub(super) fn set_entries_in_acl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> Result<u32, u32> {
+    use super::super::acl;
+    let entries = explicit_entries(ctx, memory, args[0], args[1], wide)?;
     let old = if args[2] != 0 {
         let size = memory.read_bytes(args[2] + 2, 2).map_or(8, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
         let bytes = memory.read_bytes(args[2], size.max(8)).unwrap_or_default();

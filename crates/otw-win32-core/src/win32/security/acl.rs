@@ -175,33 +175,42 @@ pub struct Entry {
 }
 
 /// SetEntriesInAcl: `old` with `entries` applied, in canonical order.
+/// The new ACEs come before the old explicit ones, in the entries' order;
+/// an entry for a trustee an ACE of the same kind and flags has already
+/// adds its rights to that one (`api1884.c` `r2-seia merge`, `grant-same`).
 pub fn set_entries(old: &[Ace], entries: &[Entry]) -> Result<Vec<Ace>, u32> {
-    let mut explicit: Vec<Ace> = old.iter().filter(|a| !a.inherited()).cloned().collect();
+    let mut kept: Vec<Ace> = old.iter().filter(|a| !a.inherited()).cloned().collect();
+    let mut fresh: Vec<Ace> = Vec::new();
     let inherited: Vec<Ace> = old.iter().filter(|a| a.inherited()).cloned().collect();
     let of = |ace: &Ace, trustee: &Sid| ace.kind <= ACCESS_DENIED && ace.sid.as_ref() == Some(trustee);
     for entry in entries {
         // grfInheritance: the ACE flags OBJECT_INHERIT, CONTAINER_INHERIT,
         // NO_PROPAGATE_INHERIT and INHERIT_ONLY.
         let flags = (entry.inheritance & 0x0F) as u8;
-        let add = |explicit: &mut Vec<Ace>, kind: u8| {
-            match explicit.iter_mut().find(|a| a.kind == kind && a.flags == flags && of(a, &entry.trustee)) {
+        let add = |fresh: &mut Vec<Ace>, kept: &mut Vec<Ace>, kind: u8| {
+            match fresh.iter_mut().chain(kept.iter_mut()).find(|a| a.kind == kind && a.flags == flags && of(a, &entry.trustee)) {
                 Some(existing) => existing.mask |= entry.permissions,
-                None => explicit.push(Ace::new(kind, flags, entry.permissions, entry.trustee.clone())),
+                None => fresh.push(Ace::new(kind, flags, entry.permissions, entry.trustee.clone())),
             }
         };
         match entry.mode {
             NOT_USED_ACCESS => {}
-            GRANT_ACCESS => add(&mut explicit, ACCESS_ALLOWED),
+            GRANT_ACCESS => add(&mut fresh, &mut kept, ACCESS_ALLOWED),
             SET_ACCESS => {
-                explicit.retain(|a| !of(a, &entry.trustee));
-                add(&mut explicit, ACCESS_ALLOWED);
+                kept.retain(|a| !of(a, &entry.trustee));
+                fresh.retain(|a| !of(a, &entry.trustee));
+                add(&mut fresh, &mut kept, ACCESS_ALLOWED);
             }
-            DENY_ACCESS => add(&mut explicit, ACCESS_DENIED),
-            REVOKE_ACCESS => explicit.retain(|a| !of(a, &entry.trustee)),
+            DENY_ACCESS => add(&mut fresh, &mut kept, ACCESS_DENIED),
+            REVOKE_ACCESS => {
+                kept.retain(|a| !of(a, &entry.trustee));
+                fresh.retain(|a| !of(a, &entry.trustee));
+            }
             // Audit modes belong to system ACLs.
             _ => return Err(ERROR_INVALID_PARAMETER),
         }
     }
+    let explicit: Vec<Ace> = fresh.into_iter().chain(kept).collect();
     let mut out: Vec<Ace> = explicit.iter().filter(|a| a.kind == ACCESS_DENIED).cloned().collect();
     out.extend(explicit.into_iter().filter(|a| a.kind != ACCESS_DENIED));
     out.extend(inherited);

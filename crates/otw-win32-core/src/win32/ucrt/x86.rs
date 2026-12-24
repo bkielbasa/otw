@@ -96,6 +96,8 @@ fn signature(name: &str) -> Option<(&'static str, Returns)> {
         "scalbnf" | "modff" => ("fi", Float),
         "strtod" | "wcstod" => ("ii", Double),
         "strtof" | "wcstof" => ("ii", Float),
+        "_strtod_l" | "_wcstod_l" => ("iii", Double),
+        "_strtof_l" | "_wcstof_l" => ("iii", Float),
         "atof" | "nan" => ("i", Double),
         "nanf" => ("i", Float),
         "_difftime64" => ("qq", Double),

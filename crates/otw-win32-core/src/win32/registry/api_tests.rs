@@ -276,3 +276,32 @@ fn reg_get_key_security_gives_what_windows_shows_and_labels_hold() {
     crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn reg_open_current_user_gives_a_new_handle_of_the_users_hive_each_time() {
+    // As `api1884.c` `rocu-*` printed (#1884).
+    let root = drive("open-current-user");
+    let mut app = Calls::new(user(1000, false));
+    let key = app.create(HKCU, "Software\\Otw1884").unwrap();
+    assert_eq!(app.set(key, "Colour", "blue"), SUCCESS);
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().token = app.token.clone();
+    let mut m = Flat(vec![0; 0x1000]);
+    let open = |m: &mut Flat, access: u32, out: u32| dispatch(&ctx, m, "RegOpenCurrentUser", &[access, out]).unwrap().value;
+    // KEY_READ, KEY_ALL_ACCESS: two handles, neither HKCU itself.
+    assert_eq!(open(&mut m, 0x2_0019, 0x10), SUCCESS);
+    assert_eq!(open(&mut m, 0xF_003F, 0x14), SUCCESS);
+    let (a, b) = (m.read_u32(0x10).unwrap(), m.read_u32(0x14).unwrap());
+    assert!(a != HKCU && b != HKCU && a != b && a & 0x8000_0000 == 0, "{a:#x} {b:#x}");
+    // Its Software is the user's.
+    let _ = m.write_bytes(NAME, b"Software\\Otw1884\0");
+    assert_eq!(dispatch(&ctx, &mut m, "RegOpenKeyExA", &[a, NAME, 0, 0x2_0019, 0x18]).unwrap().value, SUCCESS);
+    assert_eq!(dispatch(&ctx, &mut m, "RegCloseKey", &[a]).unwrap().value, SUCCESS);
+    assert_eq!(dispatch(&ctx, &mut m, "RegCloseKey", &[b]).unwrap().value, SUCCESS);
+    // No access asked: ERROR_ACCESS_DENIED; no out pointer: ERROR_INVALID_PARAMETER.
+    assert_eq!(open(&mut m, 0, 0x10), ACCESS_DENIED);
+    assert_ne!(m.read_u32(0x10).unwrap(), HKCU);
+    assert_eq!(open(&mut m, 0x2_0019, 0), 87);
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(root);
+}

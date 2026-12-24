@@ -188,7 +188,8 @@ fn cng_arg_count(name: &str) -> Option<usize> {
         "BCryptGetProperty" => 6,
         "BCryptCreateHash" | "BCryptHash" => 7,
         // The symmetric keys, KDFs and HMACs (#1611).
-        _ => return crate::win32::cng_keys::arg_count(name),
+        // The configuration contexts (#1884).
+        _ => return crate::win32::cng_keys::arg_count(name).or_else(|| crate::win32::cng_context::arg_count(name)),
     })
 }
 
@@ -235,6 +236,9 @@ fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> String {
 
 /// BCRYPT's hashing. Every function returns an NTSTATUS.
 fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    if let Some(status) = crate::win32::cng_context::call(ctx, memory, name, args) {
+        return status;
+    }
     if let Some(status) = crate::win32::cng_keys::call(ctx, memory, name, args) {
         return status;
     }

@@ -30,7 +30,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "IsOS" => 1,
         "GetTickCount64" | "AreFileApisANSI" | "SetFileApisToOEM" | "SetFileApisToANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "UnregisterApplicationRestart" => 0,
         "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathIsRootW" | "PathIsRootA" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
-        "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
+        "SHDeleteKeyA" | "SHDeleteKeyW" | "DwmEnableBlurBehindWindow" => 2,
         "SHDeleteValueA" | "SHDeleteValueW" => 3,
         "SHSetValueA" | "SHSetValueW" => 6,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "Shell_NotifyIconGetRect" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" => 2,
@@ -926,6 +926,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // ── The DWM (buffered painting and visual styles: uxtheme.rs) ──
         "DwmSetWindowAttribute" => ok(E_FAIL),
+        // (window, &DWM_BLURBEHIND): S_OK for a top-level window, shown or
+        // not, with flags of DWM_BB_ENABLE, DWM_BB_BLURREGION and
+        // DWM_BB_TRANSITIONONMAXIMIZED; E_INVALIDARG for no flags or others,
+        // no structure, and no window, a child, the desktop (`api1884.c`
+        // `dwm-*`, #1884). Nothing is blurred: the window is drawn as it
+        // was.
+        "DwmEnableBlurBehindWindow" => {
+            let flags = if args[1] == 0 { 0 } else { memory.read_u32(args[1]).unwrap_or(0) };
+            let window = args[0] != 0 && call(ctx, memory, "USER32.dll", "IsWindow", &[args[0]]) != 0;
+            let child = window && call(ctx, memory, "USER32.dll", "GetWindowLongW", &[args[0], (-16i32) as u32]) & 0x4000_0000 != 0;
+            let desktop = args[0] == call(ctx, memory, "USER32.dll", "GetDesktopWindow", &[]);
+            if flags == 0 || flags & !0x7 != 0 || !window || child || desktop {
+                return ok(E_INVALIDARG);
+            }
+            ok(S_OK)
+        }
         // (&colour, &opaque blend): the accent's colorization colour, as
         // WM_DWMCOLORIZATIONCOLORCHANGED tells it (#1030), blended
         // opaquely as Windows' is.
@@ -1945,3 +1961,6 @@ mod tests {
 #[cfg(test)]
 #[path = "modern_api1852_tests.rs"]
 mod api1852_tests;
+#[cfg(test)]
+#[path = "modern_api1884_tests.rs"]
+mod api1884_tests;

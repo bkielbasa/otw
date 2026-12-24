@@ -13,6 +13,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     let base = name.strip_suffix('A').or_else(|| name.strip_suffix('W')).unwrap_or(name);
     Some(match base {
         "RegCloseKey" | "RegFlushKey" => 1,
+        "RegOpenCurrentUser" => 2,
         "RegDeleteKey" | "RegDeleteValue" | "RegDeleteTree" => 2,
         "RegOpenKey" | "RegCreateKey" | "RegRenameKey" => 3,
         "RegQueryValue" | "RegEnumKey" => 4,
@@ -141,6 +142,20 @@ pub fn dispatch(
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
+    }
+    // RegOpenCurrentUser(access, &key) (#1884): a handle of its own to the
+    // user's hive, a new one each time; no access asked ERROR_ACCESS_DENIED,
+    // no out pointer ERROR_INVALID_PARAMETER (`api1884.c` `rocu-*`).
+    if name == "RegOpenCurrentUser" {
+        if args[1] == 0 {
+            return Some(ApiOutcome::new(INVALID_PARAMETER, count));
+        }
+        if args[0] == 0 {
+            let _ = memory.write_ptr(args[1], 0);
+            return Some(ApiOutcome::new(ACCESS_DENIED, count));
+        }
+        let opened = dispatch(ctx, memory, "RegOpenKeyExW", &[0x8000_0001, 0, 0, args[0], args[1]])?;
+        return Some(ApiOutcome::new(opened.value, count));
     }
     // RegRenameKey has only a Unicode form.
     let wide = name.ends_with('W') || name == "RegRenameKey";

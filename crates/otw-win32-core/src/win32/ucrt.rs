@@ -53,6 +53,8 @@ mod stream_tests;
 mod strings;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wcstod_tests;
 mod time;
 
 pub use args::*;
@@ -261,6 +263,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "strncat_s" | "wcsncat_s" | "_ltow_s" | "_itow_s" | "_itoa_s" | "_ultow_s" | "_ui64tow_s" => 4,
         "_invoke_watson" => 5,
         "strtod" | "strtof" | "wcstod" | "wcstof" => 2,
+        "_strtod_l" | "_strtof_l" | "_wcstod_l" | "_wcstof_l" => 3,
         "fwrite" | "fread" | "_ltoa_s" | "_i64tow_s" | "mbsrtowcs" | "setvbuf" | "_get_stream_buffer_pointers"
         | "qsort" | "strftime" | "wcsftime" => 4,
         "_sopen_s" | "_wsopen_s" | "bsearch" | "_Strftime" | "_Wcsftime"
