@@ -38,7 +38,10 @@ fn measured(dll: &str) -> (BTreeMap<u16, BTreeSet<&'static str>>, BTreeSet<&'sta
 fn check(dll: &str) {
     let (ordinals, missing) = measured(dll);
     assert!(ordinals.len() >= 48, "{dll}: the measurements are there");
-    let otw: BTreeMap<u16, &str> = (1..=1200).filter_map(|n| ordinal_name(dll, n).map(|name| (n, name))).collect();
+    // WSOCK32's 1140 to 1142 (TransmitFile, AcceptEx, GetAcceptExSockaddrs)
+    // are not among the names this probe asked for: `ord1967` measured
+    // them, and `ordinals_tests.rs` checks them.
+    let otw: BTreeMap<u16, &str> = (1..=1200).filter(|n| !(1140..=1142).contains(n)).filter_map(|n| ordinal_name(dll, n).map(|name| (n, name))).collect();
     // Every ordinal OTW knows is the function Windows exports there.
     for (&n, &name) in &otw {
         assert!(ordinals.get(&n).is_some_and(|names| names.contains(name)), "{dll} #{n}: OTW {name}, Windows {:?}", ordinals.get(&n));
