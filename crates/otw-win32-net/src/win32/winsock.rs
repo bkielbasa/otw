@@ -131,6 +131,8 @@ struct SocketEntry {
     host_shared: bool,
     /// SIO_UDP_CONNRESET FALSE (#1546).
     reports_off: bool,
+    /// The control messages asked for, IP_PKTINFO and the like (#1550).
+    control: cmsg::Asked,
 }
 
 /// How many peers a socket remembers.
@@ -544,6 +546,7 @@ impl WinSockState {
                 claim: None,
                 host_shared: false,
                 reports_off: false,
+                control: cmsg::Asked::default(),
             },
         );
     }
@@ -1150,6 +1153,17 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
                     Err(code) => fail(shared.ext.get_mut::<WinSockState>(), code, count),
                 });
             }
+            // IP_PKTINFO and the other options a datagram's control
+            // messages come of (#1550).
+            let value = memory.read_bytes(args[3], args[4].min(4) as usize).unwrap_or_default();
+            let entry = shared.ext.get_mut::<WinSockState>().entry(args[0]).unwrap();
+            let udp = matches!(entry.kind, GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. });
+            if let Some(set) = cmsg::set_option(&mut entry.control, udp, args[1], args[2], &value) {
+                return Some(match set {
+                    Ok(()) => ok(shared.ext.get_mut::<WinSockState>(), 0, count),
+                    Err(code) => fail(shared.ext.get_mut::<WinSockState>(), code, count),
+                });
+            }
             // SO_RCVTIMEO (level SOL_SOCKET): milliseconds, 0 for ever.
             // Other options are taken and change nothing.
             if args[1] == 0xFFFF && args[2] == SO_RCVTIMEO && args[4] >= 4 {
@@ -1196,7 +1210,21 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
                 },
                 (0xFFFF, SO_RCVTIMEO) => entry.receive_timeout.map_or(0, |timeout| timeout.as_millis() as u32),
                 (0xFFFF, option) if stream_end::get_option(entry, option).is_some() => stream_end::get_option(entry, option).unwrap_or(0),
-                _ => 0,
+                // IP_PKTINFO and the like (#1550): refused of a TCP socket
+                // with the length 0.
+                (level, option) => {
+                    let udp = matches!(entry.kind, GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. });
+                    match cmsg::get_option(&entry.control, udp, level, option) {
+                        Some(Err(code)) => {
+                            if args[4] != 0 {
+                                let _ = memory.write_u32(args[4], 0);
+                            }
+                            return Some(fail(shared.ext.get_mut::<WinSockState>(), code, count));
+                        }
+                        Some(Ok(value)) => value,
+                        None => 0,
+                    }
+                }
             };
             if args[4] != 0 {
                 let _ = memory.write_u32(args[3], value);
@@ -2335,6 +2363,7 @@ mod binds; // (#1575)
 pub(crate) mod unreachable; // (#1546)
 mod address_wait; // (#1706)
 mod retry; // (#1736)
+mod cmsg; // (#1550)
 use self::share::Host;
 pub(crate) mod ex;
 

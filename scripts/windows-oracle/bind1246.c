@@ -1667,9 +1667,16 @@ static void cl1715(void);
 static void sp1699(void);
 static void cm1785(void);
 static void rm1786(void);
+static void pk1550(void);
 
 int main(int argc, char **argv)
 {
+    /* (`bind1246 pk1550`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "pk1550")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        pk1550();
+        return 0;
+    }
     if (argc > 1 && !strncmp(argv[1], "share-", 6))
         return share_child(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "ra-child"))
@@ -9088,4 +9095,352 @@ static void rm1786(void)
     closesocket(u);
     closesocket(v);
     printf("rm-done\n");
+}
+
+/* Round pk1550 (#1550): the control data WSARecvMsg gives with the packet
+ * information and the other per-datagram options QUIC stacks ask for. A
+ * blocking WSARecvMsg of a datagram "pk" into a 128-byte control buffer
+ * filled with 0xCC, the socket bound to the wildcard, to 127.0.0.1 or to the
+ * machine's own address ("own", the first IPv4 address of its name that is
+ * not 127.x), sent to 127.0.0.1, 127.0.0.2 or the own address. Each line:
+ * the return, error, count, flags, Control.len, the sender, each message
+ * (level, type, cmsg_len and offset; packet information as its address and
+ * interface index, "lo" GetBestInterface of 127.0.0.1, "ownif" that of the
+ * own address; other data as hex), and the raw bytes when no own address is
+ * in them. Then setsockopt/getsockopt of IP_PKTINFO, IP_RECVECN, IP_RECVTOS,
+ * IP_TOS, IP_DONTFRAGMENT, IP_MTU_DISCOVER and the IPv6 options on an IPv4
+ * socket, an IPv6 socket's IPV6_PKTINFO and IPV6_RECVTCLASS from ::1, and a
+ * control buffer with room for the first message only. Loopback only. */
+#include <iphlpapi.h>
+#pragma comment(lib, "iphlpapi.lib")
+#ifndef IP_RECVTOS
+#define IP_RECVTOS 40
+#endif
+#ifndef IP_MTU_DISCOVER
+#define IP_MTU_DISCOVER 71
+#endif
+#ifndef IPV6_RECVTCLASS
+#define IPV6_RECVTCLASS 40
+#endif
+
+static LPFN_WSARECVMSG pk_recvmsg;
+static ULONG pk_own, pk_lo_if, pk_own_if;
+
+static const char *pk_addr(ULONG a, char *out)
+{
+    unsigned char *b = (unsigned char *)&a;
+    if (pk_own && a == pk_own)
+        return "own";
+    sprintf(out, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+    return out;
+}
+
+static const char *pk_if(ULONG i, char *out)
+{
+    if (i == pk_lo_if)
+        return "lo";
+    if (i == pk_own_if)
+        return "ownif";
+    sprintf(out, "%lu", (unsigned long)i);
+    return out;
+}
+
+static SOCKET pk_udp(ULONG address, struct sockaddr_in *sa)
+{
+    SOCKET u = socket(AF_INET, SOCK_DGRAM, 0);
+    int len = sizeof *sa;
+    DWORD ms = 2000;
+    ZeroMemory(sa, sizeof *sa);
+    sa->sin_family = AF_INET;
+    sa->sin_addr.s_addr = address;
+    bind(u, (struct sockaddr *)sa, sizeof *sa);
+    getsockname(u, (struct sockaddr *)sa, &len);
+    setsockopt(u, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof ms);
+    return u;
+}
+
+static void pk_opt(const char *label, SOCKET u, int level, int name, DWORD value)
+{
+    int r = setsockopt(u, level, name, (const char *)&value, sizeof value), r2, gle2;
+    DWORD got = 0xdeadbeef;
+    int len = sizeof got;
+    int gle = r ? WSAGetLastError() : 0;
+    r2 = getsockopt(u, level, name, (char *)&got, &len);
+    gle2 = r2 ? WSAGetLastError() : 0;
+    printf("pk-opt-%s set=%d gle=%d get=%d gle=%d value=0x%lx len=%d\n", label, r, gle, r2, gle2, (unsigned long)got, len);
+}
+
+/* A datagram to `to` (port of r) from s, received by r into `room` bytes. */
+static void pk_case(const char *label, SOCKET r, SOCKET s, ULONG to, ULONG room)
+{
+    unsigned char ctl[128];
+    char data[16], t1[32], t2[32];
+    struct sockaddr_in from, dest, mine;
+    int mlen = sizeof mine, ret, gle, raw = 1;
+    WSABUF wb;
+    WSAMSG m;
+    DWORD n = 0xdead;
+    WSACMSGHDR *h;
+    ULONG i;
+    getsockname(r, (struct sockaddr *)&mine, &mlen);
+    ZeroMemory(&dest, sizeof dest);
+    dest.sin_family = AF_INET;
+    dest.sin_addr.s_addr = to;
+    dest.sin_port = mine.sin_port;
+    sendto(s, "pk", 2, 0, (struct sockaddr *)&dest, sizeof dest);
+    Sleep(50);
+    memset(ctl, 0xCC, sizeof ctl);
+    memset(&from, 0, sizeof from);
+    wb.buf = data;
+    wb.len = sizeof data;
+    ZeroMemory(&m, sizeof m);
+    m.name = (struct sockaddr *)&from;
+    m.namelen = sizeof from;
+    m.lpBuffers = &wb;
+    m.dwBufferCount = 1;
+    m.Control.buf = (char *)ctl;
+    m.Control.len = room;
+    ret = pk_recvmsg(r, &m, &n, NULL, NULL);
+    gle = ret ? WSAGetLastError() : 0;
+    printf("pk-%s ret=%d gle=%d bytes=%lu flags=0x%lx ctllen=%lu from=%s msgs=", label, ret, gle, (unsigned long)n,
+           (unsigned long)m.dwFlags, (unsigned long)m.Control.len, pk_addr(from.sin_addr.s_addr, t1));
+    /* (Only what a receive that took a datagram wrote: one that failed
+     * leaves the WSAMSG as it was, 0xCC headers.) */
+    if (ret == 0 && m.Control.len <= room) {
+        for (h = WSA_CMSG_FIRSTHDR(&m); h; h = WSA_CMSG_NXTHDR(&m, h)) {
+            unsigned char *d = WSA_CMSG_DATA(h);
+            printf("[at=%u level=%d type=%d len=%lu", (unsigned)((unsigned char *)h - ctl), h->cmsg_level, h->cmsg_type,
+                   (unsigned long)h->cmsg_len);
+            if (h->cmsg_level == IPPROTO_IP && h->cmsg_type == IP_PKTINFO) {
+                IN_PKTINFO *p = (IN_PKTINFO *)d;
+                printf(" addr=%s if=%s", pk_addr(p->ipi_addr.s_addr, t1), pk_if(p->ipi_ifindex, t2));
+                if (pk_own && p->ipi_addr.s_addr == pk_own)
+                    raw = 0;
+            } else if (h->cmsg_level == IPPROTO_IPV6 && h->cmsg_type == IPV6_PKTINFO) {
+                IN6_PKTINFO *p = (IN6_PKTINFO *)d;
+                printf(" addr6=");
+                for (i = 0; i < 16; i++)
+                    printf("%02x", p->ipi6_addr.s6_addr[i]);
+                printf(" if=%s", pk_if(p->ipi6_ifindex, t2));
+            } else {
+                printf(" data=");
+                for (i = 0; i < h->cmsg_len - WSA_CMSG_LEN(0); i++)
+                    printf("%02x", d[i]);
+            }
+            printf("]");
+        }
+    }
+    printf(" raw=");
+    if (raw)
+        for (i = 0; i < (m.Control.len < sizeof ctl ? m.Control.len : sizeof ctl) + 4 && i < sizeof ctl; i++)
+            printf("%02x", ctl[i]);
+    else
+        printf("(own)");
+    printf("\n");
+}
+
+/* An overlapped WSARecvMsg (an event) into `room` bytes of control
+ * buffer, the datagram there first or (`pend`) sent after the call: the
+ * call, then once it ended WSAGetOverlappedResult's answer, Internal and
+ * the WSAMSG. */
+static void pk_ov(const char *label, SOCKET r, SOCKET s, ULONG to, ULONG room, int pend)
+{
+    unsigned char ctl[128];
+    char data[16];
+    struct sockaddr_in from, dest, mine;
+    int mlen = sizeof mine, ret, gle;
+    WSABUF wb;
+    WSAMSG m;
+    WSAOVERLAPPED ov;
+    DWORD n = 0xdead, n2 = 0xdead, flags = 0, i, at;
+    BOOL ok;
+    getsockname(r, (struct sockaddr *)&mine, &mlen);
+    ZeroMemory(&dest, sizeof dest);
+    dest.sin_family = AF_INET;
+    dest.sin_addr.s_addr = to;
+    dest.sin_port = mine.sin_port;
+    if (!pend) {
+        sendto(s, "pk", 2, 0, (struct sockaddr *)&dest, sizeof dest);
+        Sleep(50);
+    }
+    memset(ctl, 0xCC, sizeof ctl);
+    wb.buf = data;
+    wb.len = sizeof data;
+    ZeroMemory(&m, sizeof m);
+    m.name = (struct sockaddr *)&from;
+    m.namelen = sizeof from;
+    m.lpBuffers = &wb;
+    m.dwBufferCount = 1;
+    m.Control.buf = (char *)ctl;
+    m.Control.len = room;
+    ZeroMemory(&ov, sizeof ov);
+    ov.hEvent = WSACreateEvent();
+    ret = pk_recvmsg(r, &m, &n, &ov, NULL);
+    gle = ret ? WSAGetLastError() : 0;
+    printf("pk-%s ret=%d gle=%d bytes=%lu flags=0x%lx ctllen=%lu\n", label, ret, gle, (unsigned long)n, (unsigned long)m.dwFlags,
+           (unsigned long)m.Control.len);
+    if (pend) {
+        sendto(s, "pk", 2, 0, (struct sockaddr *)&dest, sizeof dest);
+        Sleep(50);
+    }
+    at = WaitForSingleObject(ov.hEvent, 2000);
+    ok = WSAGetOverlappedResult(r, &ov, &n2, FALSE, &flags);
+    printf("pk-%s-result wait=%lu ok=%d gle=%d bytes=%lu flags=0x%lx internal=0x%lx high=%lu ctllen=%lu msgflags=0x%lx raw=", label,
+           (unsigned long)at, ok, ok ? 0 : WSAGetLastError(), (unsigned long)n2, (unsigned long)flags, (unsigned long)ov.Internal,
+           (unsigned long)ov.InternalHigh, (unsigned long)m.Control.len, (unsigned long)m.dwFlags);
+    for (i = 0; i < room + 4 && i < sizeof ctl; i++)
+        printf("%02x", ctl[i]);
+    printf("\n");
+    WSACloseEvent(ov.hEvent);
+}
+
+static void pk_v6(void)
+{
+    SOCKET r = socket(AF_INET6, SOCK_DGRAM, 0), s = socket(AF_INET6, SOCK_DGRAM, 0);
+    struct sockaddr_in6 a;
+    int len = sizeof a, one = 1, r1, r2, ret, gle;
+    unsigned char ctl[128];
+    char data[16];
+    WSABUF wb;
+    WSAMSG m;
+    DWORD n = 0xdead, ms = 2000;
+    ULONG i;
+    ZeroMemory(&a, sizeof a);
+    a.sin6_family = AF_INET6;
+    a.sin6_addr.s6_addr[15] = 1;
+    bind(r, (struct sockaddr *)&a, sizeof a);
+    getsockname(r, (struct sockaddr *)&a, &len);
+    setsockopt(r, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof ms);
+    r1 = setsockopt(r, IPPROTO_IPV6, IPV6_PKTINFO, (const char *)&one, sizeof one);
+    r2 = setsockopt(r, IPPROTO_IPV6, IPV6_RECVTCLASS, (const char *)&one, sizeof one);
+    printf("pk-v6-opts pktinfo=%d tclass=%d gle=%d\n", r1, r2, (r1 || r2) ? WSAGetLastError() : 0);
+    sendto(s, "pk", 2, 0, (struct sockaddr *)&a, sizeof a);
+    Sleep(50);
+    memset(ctl, 0xCC, sizeof ctl);
+    wb.buf = data;
+    wb.len = sizeof data;
+    ZeroMemory(&m, sizeof m);
+    m.name = (struct sockaddr *)&a;
+    m.namelen = sizeof a;
+    m.lpBuffers = &wb;
+    m.dwBufferCount = 1;
+    m.Control.buf = (char *)ctl;
+    m.Control.len = sizeof ctl;
+    ret = pk_recvmsg(r, &m, &n, NULL, NULL);
+    gle = ret ? WSAGetLastError() : 0;
+    printf("pk-v6 ret=%d gle=%d bytes=%lu flags=0x%lx ctllen=%lu raw=", ret, gle, (unsigned long)n, (unsigned long)m.dwFlags,
+           (unsigned long)m.Control.len);
+    for (i = 0; i < m.Control.len + 4 && i < sizeof ctl; i++)
+        printf("%02x", ctl[i]);
+    printf(" lo=%s\n", pk_lo_if == 1 ? "1" : "other");
+    closesocket(r);
+    closesocket(s);
+}
+
+static void pk1550(void)
+{
+    WSADATA wsa;
+    GUID g = WSAID_WSARECVMSG;
+    DWORD got = 0;
+    struct sockaddr_in ra, sa;
+    struct addrinfo hints, *list = NULL, *ai;
+    char host[256];
+    SOCKET r, s, t;
+    ULONG lo = htonl(INADDR_LOOPBACK), lo2 = htonl(0x7f000002);
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    t = socket(AF_INET, SOCK_DGRAM, 0);
+    if (WSAIoctl(t, SIO_GET_EXTENSION_FUNCTION_POINTER, &g, sizeof g, &pk_recvmsg, sizeof pk_recvmsg, &got, NULL, NULL))
+        pk_recvmsg = NULL;
+    closesocket(t);
+    printf("pk-start recvmsg=%d\n", pk_recvmsg != NULL);
+    if (!pk_recvmsg)
+        return;
+    ZeroMemory(&hints, sizeof hints);
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    if (!gethostname(host, sizeof host) && !getaddrinfo(host, NULL, &hints, &list))
+        for (ai = list; ai && !pk_own; ai = ai->ai_next) {
+            ULONG a = ((struct sockaddr_in *)ai->ai_addr)->sin_addr.s_addr;
+            if ((ntohl(a) >> 24) != 127)
+                pk_own = a;
+        }
+    if (list)
+        freeaddrinfo(list);
+    GetBestInterface(lo, &pk_lo_if);
+    if (pk_own)
+        GetBestInterface(pk_own, &pk_own_if);
+    printf("pk-machine own=%d lo_if=%lu own_if_is_lo=%d\n", pk_own != 0, (unsigned long)pk_lo_if, pk_own_if == pk_lo_if);
+
+    /* Bound to the wildcard. */
+    r = pk_udp(INADDR_ANY, &ra);
+    s = pk_udp(INADDR_ANY, &sa);
+    pk_opt("pktinfo", r, IPPROTO_IP, IP_PKTINFO, 1);
+    pk_case("any-lo", r, s, lo, 128);
+    pk_case("any-lo2", r, s, lo2, 128);
+    if (pk_own)
+        pk_case("any-own", r, s, pk_own, 128);
+    pk_opt("pktinfo-2", r, IPPROTO_IP, IP_PKTINFO, 2);
+    pk_case("any-lo-2", r, s, lo, 128);
+    pk_opt("pktinfo-off", r, IPPROTO_IP, IP_PKTINFO, 0);
+    pk_case("any-lo-off", r, s, lo, 128);
+    closesocket(s);
+    /* A sender bound to 127.0.0.1 and to the own address. */
+    s = pk_udp(lo, &sa);
+    pk_opt("pktinfo-on", r, IPPROTO_IP, IP_PKTINFO, 1);
+    pk_case("any-lo-from-lo", r, s, lo, 128);
+    if (pk_own)
+        pk_case("any-own-from-lo", r, s, pk_own, 128);
+    closesocket(s);
+    if (pk_own) {
+        s = pk_udp(pk_own, &sa);
+        pk_case("any-own-from-own", r, s, pk_own, 128);
+        pk_case("any-lo-from-own", r, s, lo, 128);
+        closesocket(s);
+    }
+    closesocket(r);
+    /* Bound to 127.0.0.1 and to the own address. */
+    s = pk_udp(INADDR_ANY, &sa);
+    r = pk_udp(lo, &ra);
+    pk_opt("lo-pktinfo", r, IPPROTO_IP, IP_PKTINFO, 1);
+    pk_case("lo-lo", r, s, lo, 128);
+    closesocket(r);
+    if (pk_own) {
+        r = pk_udp(pk_own, &ra);
+        pk_opt("own-pktinfo", r, IPPROTO_IP, IP_PKTINFO, 1);
+        pk_case("own-own", r, s, pk_own, 128);
+        closesocket(r);
+    }
+    /* The other options, alone and together (their order). */
+    r = pk_udp(lo, &ra);
+    pk_opt("recvtos", r, IPPROTO_IP, IP_RECVTOS, 1);
+    pk_case("tos", r, s, lo, 128);
+    pk_opt("tos-pktinfo", r, IPPROTO_IP, IP_PKTINFO, 1);
+    pk_opt("tos-recvecn", r, IPPROTO_IP, IP_RECVECN, 1);
+    pk_case("tos-pktinfo-ecn", r, s, lo, 128);
+    pk_opt("sender-tos", s, IPPROTO_IP, IP_TOS, 0x28);
+    pk_case("tos-sent", r, s, lo, 128);
+    pk_case("room-first", r, s, lo, sizeof(void *) == 8 ? 24 : 20);
+    pk_case("room-two", r, s, lo, sizeof(void *) == 8 ? 48 : 36);
+    pk_case("room-header", r, s, lo, sizeof(void *) == 8 ? 16 : 12);
+    pk_case("room-mid", r, s, lo, sizeof(void *) == 8 ? 20 : 16);
+    pk_case("room-4", r, s, lo, 4);
+    pk_ov("ov-room-8", r, s, lo, 8, 0);
+    pk_ov("ov-room-8-pend", r, s, lo, 8, 1);
+    pk_ov("ov-room-full", r, s, lo, 128, 0);
+    pk_opt("recvtos-off", r, IPPROTO_IP, IP_RECVTOS, 0);
+    pk_opt("recvecn-off", r, IPPROTO_IP, IP_RECVECN, 0);
+    pk_opt("dontfragment", r, IPPROTO_IP, IP_DONTFRAGMENT, 1);
+    pk_opt("dontfragment-off", r, IPPROTO_IP, IP_DONTFRAGMENT, 0);
+    pk_opt("mtu-discover", r, IPPROTO_IP, IP_MTU_DISCOVER, 1);
+    pk_opt("v6-pktinfo-on-v4", r, IPPROTO_IPV6, IPV6_PKTINFO, 1);
+    pk_opt("v6-recvtclass-on-v4", r, IPPROTO_IPV6, IPV6_RECVTCLASS, 1);
+    pk_case("after-opts", r, s, lo, 128);
+    closesocket(r);
+    closesocket(s);
+    /* A TCP socket's IP_PKTINFO. */
+    t = socket(AF_INET, SOCK_STREAM, 0);
+    pk_opt("tcp-pktinfo", t, IPPROTO_IP, IP_PKTINFO, 1);
+    closesocket(t);
+    pk_v6();
+    printf("pk-done\n");
 }

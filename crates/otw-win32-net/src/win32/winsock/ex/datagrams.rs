@@ -14,7 +14,8 @@
 //! - Cancelled, or the socket closed under it: STATUS_CANCELLED.
 //! - WSARecvMsg writes the sender's length and the flags (0; MSG_TRUNC of
 //!   a datagram longer than the buffers, `ms1665`, #1665) into the WSAMSG,
-//!   and Control.len 0: no control data (`cm1785`, #1785); a NULL control
+//!   and the control messages the socket asked for (`cmsg`, #1550), with
+//!   none Control.len 0 (`cm1785`, #1785); a NULL control
 //!   buffer with a length, or one of length 0, is WSAEFAULT. Of a TCP
 //!   socket it is WSAEINVAL. Without an OVERLAPPED a datagram
 //!   longer than the buffer fails with WSAEMSGSIZE, its start there and
@@ -37,6 +38,7 @@ const STATUS_BUFFER_OVERFLOW: u64 = 0x8000_0005;
 const STATUS_PORT_UNREACHABLE: u64 = 0xC000_023F;
 const MSG_PEEK: u32 = 0x02;
 const MSG_TRUNC: u32 = 0x0100;
+const MSG_CTRUNC: u32 = 0x0200;
 
 /// A datagram receive under way.
 pub(in super::super) struct Receive {
@@ -93,17 +95,40 @@ pub(super) fn control_refused(length: u32, buffer: u64) -> bool {
     (buffer == 0) != (length == 0)
 }
 
-/// A datagram taken by WSARecvMsg: the control data it got, none (OTW
-/// keeps no IP_PKTINFO or IP_RECVECN of a datagram), so Control.len 0 and
-/// the buffer left as it was, as Windows does for a socket without those
-/// options (`bind1246 cm1785`: `-none`). Firefox's QUIC code walks the
-/// control data by each header's length: Control.len left as the program
-/// passed it, over bytes never written, was a header of length 0 it
-/// walked for good, one processor spinning and its socket thread stuck
-/// (#1785).
-fn no_control_data(memory: &mut dyn GuestMemory, message: u32) {
-    let (length_at, ..) = control(memory, message);
-    let _ = memory.write_u32(length_at, 0);
+/// A datagram from `from` taken by WSARecvMsg of `socket`: the control
+/// messages it asked for (IP_PKTINFO and the like, `cmsg`, #1550) into
+/// the WSAMSG's Control and Control.len their length; whether they fit
+/// (else MSG_CTRUNC). Without those options Control.len is 0 and the
+/// buffer left as it was (`bind1246 cm1785`: `-none`): Firefox's QUIC
+/// code walks the control data by each header's length, and Control.len
+/// left as the program passed it, over bytes never written, was a header
+/// of length 0 it walked for good, one processor spinning and its socket
+/// thread stuck (#1785).
+fn control_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: u32, socket: u32, from: Option<SocketAddrV4>) -> bool {
+    let (length_at, room, buffer) = control(memory, message);
+    let (asked, local) = ctx.shared.borrow().ext.find::<WinSockState>().and_then(|state| state.sockets.get(&socket)).map_or_else(Default::default, |entry| (entry.control, entry.local_addr));
+    let messages = if asked.any() {
+        let from = from.unwrap_or(SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 0));
+        let (to, interface) = super::super::cmsg::destination(&crate::win32::nt6::net::adapters(), local, from);
+        super::super::cmsg::messages(&asked, memory.ptr_size() == 8, to, interface)
+    } else {
+        Vec::new()
+    };
+    let (written, fits) = super::super::cmsg::fitted(&messages, room, memory.ptr_size() == 8);
+    if buffer != 0 && !written.is_empty() {
+        let _ = memory.write_bytes(buffer as u32, written);
+    }
+    let _ = memory.write_u32(length_at, messages.len() as u32);
+    fits
+}
+
+/// The sender a receive wrote at `from` (0: none asked for).
+fn sender(memory: &mut dyn GuestMemory, from: u32) -> Option<SocketAddrV4> {
+    if from == 0 {
+        None
+    } else {
+        read_sockaddr(memory, from)
+    }
 }
 
 fn read_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Call {
@@ -286,13 +311,17 @@ fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, rece
             let _ = memory.write_u32(receive.from_length, 16);
         }
     }
-    // (WSARecvMsg's flags say MSG_TRUNC of a datagram cut, #1665.)
+    // (WSARecvMsg's flags say MSG_TRUNC of a datagram cut, #1665, and
+    // MSG_CTRUNC of control messages cut, which ends it as a datagram cut
+    // does: `pk-ov-room-8`, #1550.)
+    let mut cut = !rest.is_empty();
     if receive.message != 0 {
+        let fits = control_data(ctx, memory, receive.message, socket, ipv4(from));
         let (.., flags_at) = message(memory, receive.message);
-        let _ = memory.write_u32(flags_at, if rest.is_empty() { 0 } else { MSG_TRUNC });
-        no_control_data(memory, receive.message);
+        let _ = memory.write_u32(flags_at, if rest.is_empty() { 0 } else { MSG_TRUNC } | if fits { 0 } else { MSG_CTRUNC });
+        cut |= !fits;
     }
-    Tried::Done(bytes, !rest.is_empty())
+    Tried::Done(bytes, cut)
 }
 
 /// A receive under way tried.
@@ -312,19 +341,32 @@ pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, 
 /// waiting as it does.
 fn receive_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, count: usize) -> ApiOutcome {
     let (va, length) = call.buffers.first().copied().unwrap_or((0, 0));
-    let (from, from_length) = if call.address != 0 && call.address_length != 0 { (call.address, call.address_length) } else { (0, 0) };
+    let (mut from, mut from_length) = if call.address != 0 && call.address_length != 0 { (call.address, call.address_length) } else { (0, 0) };
+    // (The sender, for the control messages, even when the program asked
+    // for no name: #1550.)
+    let mut temp = 0;
+    if from == 0 && call.message != 0 {
+        temp = ctx.shared.borrow_mut().heap.alloc(20).unwrap_or(0);
+        if temp != 0 {
+            let _ = memory.write_u32(temp + 16, 16);
+            (from, from_length) = (temp, temp + 16);
+        }
+    }
     let outcome = waiting_call(ctx, memory, "recvfrom", &[call.socket, va, length, call.flags, from, from_length], 6);
+    let sent_by = sender(memory, from);
+    if temp != 0 {
+        ctx.shared.borrow_mut().heap.free(temp);
+    }
     if outcome.value == SOCKET_ERROR {
         let code = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
         // A datagram longer than the buffer: its start there and its bytes
         // said; WSARecvMsg's flags MSG_TRUNC, WSARecvFrom's 0 (`ms1665
-        // wsarecvfrom`, `wsarecvmsg`, #1665).
+        // wsarecvfrom`, `wsarecvmsg`, #1665), its control messages given
+        // (`rm-trunc-pktinfo`).
         if code == WSAEMSGSIZE {
-            if call.message != 0 {
-                no_control_data(memory, call.message);
-            }
+            let fits = call.message == 0 || control_data(ctx, memory, call.message, call.socket, sent_by);
             if call.flags_at != 0 {
-                let _ = memory.write_u32(call.flags_at, if call.message != 0 { MSG_TRUNC } else { 0 });
+                let _ = memory.write_u32(call.flags_at, if call.message != 0 { MSG_TRUNC } else { 0 } | if fits { 0 } else { MSG_CTRUNC });
             }
             if call.bytes != 0 {
                 let _ = memory.write_u32(call.bytes, length);
@@ -332,14 +374,17 @@ fn receive_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, coun
         }
         return error(ctx, code, SOCKET_ERROR, count);
     }
+    // Control messages short of room: WSAEMSGSIZE, MSG_CTRUNC, the
+    // datagram taken and its bytes said (`pk-room-first`, #1550).
+    let fits = call.message == 0 || control_data(ctx, memory, call.message, call.socket, sent_by);
     if call.flags_at != 0 {
-        let _ = memory.write_u32(call.flags_at, 0);
-    }
-    if call.message != 0 {
-        no_control_data(memory, call.message);
+        let _ = memory.write_u32(call.flags_at, if fits { 0 } else { MSG_CTRUNC });
     }
     if call.bytes != 0 {
         let _ = memory.write_u32(call.bytes, outcome.value);
+    }
+    if !fits {
+        return error(ctx, WSAEMSGSIZE, SOCKET_ERROR, count);
     }
     error(ctx, 0, 0, count)
 }

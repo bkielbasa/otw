@@ -1,0 +1,49 @@
+pk-start recvmsg=1
+pk-machine own=1 lo_if=1 own_if_is_lo=0
+pk-opt-pktinfo set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-any-lo ret=0 gle=0 bytes=2 flags=0x0 ctllen=24 from=127.0.0.1 msgs=[at=0 level=0 type=19 len=24 addr=127.0.0.1 if=lo] raw=180000000000000000000000130000007f00000101000000cccccccc
+pk-any-lo2 ret=0 gle=0 bytes=2 flags=0x0 ctllen=24 from=127.0.0.1 msgs=[at=0 level=0 type=19 len=24 addr=127.0.0.2 if=lo] raw=180000000000000000000000130000007f00000201000000cccccccc
+pk-any-own ret=0 gle=0 bytes=2 flags=0x0 ctllen=24 from=own msgs=[at=0 level=0 type=19 len=24 addr=own if=ownif] raw=(own)
+pk-opt-pktinfo-2 set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-any-lo-2 ret=0 gle=0 bytes=2 flags=0x0 ctllen=24 from=127.0.0.1 msgs=[at=0 level=0 type=19 len=24 addr=127.0.0.1 if=lo] raw=180000000000000000000000130000007f00000101000000cccccccc
+pk-opt-pktinfo-off set=0 gle=0 get=0 gle=0 value=0x0 len=4
+pk-any-lo-off ret=0 gle=0 bytes=2 flags=0x0 ctllen=0 from=127.0.0.1 msgs= raw=cccccccc
+pk-opt-pktinfo-on set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-any-lo-from-lo ret=0 gle=0 bytes=2 flags=0x0 ctllen=24 from=127.0.0.1 msgs=[at=0 level=0 type=19 len=24 addr=127.0.0.1 if=lo] raw=180000000000000000000000130000007f00000101000000cccccccc
+pk-any-own-from-lo ret=-1 gle=10060 bytes=57005 flags=0x0 ctllen=128 from=0.0.0.0 msgs= raw=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+pk-any-own-from-own ret=0 gle=0 bytes=2 flags=0x0 ctllen=24 from=own msgs=[at=0 level=0 type=19 len=24 addr=own if=ownif] raw=(own)
+pk-any-lo-from-own ret=-1 gle=10060 bytes=57005 flags=0x0 ctllen=128 from=0.0.0.0 msgs= raw=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+pk-opt-lo-pktinfo set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-lo-lo ret=0 gle=0 bytes=2 flags=0x0 ctllen=24 from=127.0.0.1 msgs=[at=0 level=0 type=19 len=24 addr=127.0.0.1 if=lo] raw=180000000000000000000000130000007f00000101000000cccccccc
+pk-opt-own-pktinfo set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-own-own ret=0 gle=0 bytes=2 flags=0x0 ctllen=24 from=own msgs=[at=0 level=0 type=19 len=24 addr=own if=ownif] raw=(own)
+pk-opt-recvtos set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-tos ret=0 gle=0 bytes=2 flags=0x0 ctllen=24 from=127.0.0.1 msgs=[at=0 level=0 type=3 len=20 data=00000000] raw=140000000000000000000000030000000000000000000000cccccccc
+pk-opt-tos-pktinfo set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-opt-tos-recvecn set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-tos-pktinfo-ecn ret=0 gle=0 bytes=2 flags=0x0 ctllen=72 from=127.0.0.1 msgs=[at=0 level=0 type=19 len=24 addr=127.0.0.1 if=lo][at=24 level=0 type=50 len=20 data=00000000][at=48 level=0 type=3 len=20 data=00000000] raw=180000000000000000000000130000007f00000101000000140000000000000000000000320000000000000000000000140000000000000000000000030000000000000000000000cccccccc
+pk-opt-sender-tos set=0 gle=0 get=0 gle=0 value=0x28 len=4
+pk-tos-sent ret=0 gle=0 bytes=2 flags=0x0 ctllen=72 from=127.0.0.1 msgs=[at=0 level=0 type=19 len=24 addr=127.0.0.1 if=lo][at=24 level=0 type=50 len=20 data=00000000][at=48 level=0 type=3 len=20 data=00000000] raw=180000000000000000000000130000007f00000101000000140000000000000000000000320000000000000000000000140000000000000000000000030000000000000000000000cccccccc
+pk-room-first ret=-1 gle=10040 bytes=2 flags=0x200 ctllen=72 from=127.0.0.1 msgs= raw=180000000000000000000000130000007f00000101000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+pk-room-two ret=-1 gle=10040 bytes=2 flags=0x200 ctllen=72 from=127.0.0.1 msgs= raw=180000000000000000000000130000007f00000101000000140000000000000000000000320000000000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+pk-room-header ret=-1 gle=10040 bytes=2 flags=0x200 ctllen=72 from=127.0.0.1 msgs= raw=18000000000000000000000013000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+pk-room-mid ret=-1 gle=10040 bytes=2 flags=0x200 ctllen=72 from=127.0.0.1 msgs= raw=180000000000000000000000130000007f000001cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+pk-room-4 ret=-1 gle=10040 bytes=2 flags=0x200 ctllen=72 from=127.0.0.1 msgs= raw=18000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+pk-ov-room-8 ret=-1 gle=997 bytes=57005 flags=0x200 ctllen=72
+pk-ov-room-8-result wait=0 ok=0 gle=10040 bytes=2 flags=0x0 internal=0x80000005 high=2 ctllen=72 msgflags=0x200 raw=1800000000000000cccccccc
+pk-ov-room-8-pend ret=-1 gle=997 bytes=57005 flags=0x0 ctllen=8
+pk-ov-room-8-pend-result wait=0 ok=0 gle=10040 bytes=2 flags=0x0 internal=0x80000005 high=2 ctllen=72 msgflags=0x200 raw=1800000000000000cccccccc
+pk-ov-room-full ret=0 gle=0 bytes=2 flags=0x0 ctllen=72
+pk-ov-room-full-result wait=0 ok=1 gle=0 bytes=2 flags=0x0 internal=0x0 high=2 ctllen=72 msgflags=0x0 raw=180000000000000000000000130000007f00000101000000140000000000000000000000320000000000000000000000140000000000000000000000030000000000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+pk-opt-recvtos-off set=0 gle=0 get=0 gle=0 value=0x0 len=4
+pk-opt-recvecn-off set=0 gle=0 get=0 gle=0 value=0x0 len=4
+pk-opt-dontfragment set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-opt-dontfragment-off set=0 gle=0 get=0 gle=0 value=0x0 len=4
+pk-opt-mtu-discover set=-1 gle=10022 get=0 gle=0 value=0x0 len=4
+pk-opt-v6-pktinfo-on-v4 set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-opt-v6-recvtclass-on-v4 set=0 gle=0 get=0 gle=0 value=0x1 len=4
+pk-after-opts ret=0 gle=0 bytes=2 flags=0x0 ctllen=48 from=127.0.0.1 msgs=[at=0 level=0 type=19 len=24 addr=127.0.0.1 if=lo][at=24 level=0 type=3 len=20 data=00000000] raw=180000000000000000000000130000007f00000101000000140000000000000000000000030000000000000000000000cccccccc
+pk-opt-tcp-pktinfo set=-1 gle=10022 get=-1 gle=10022 value=0xdeadbeef len=0
+pk-v6-opts pktinfo=0 tclass=0 gle=0
+pk-v6 ret=0 gle=0 bytes=2 flags=0x0 ctllen=64 raw=24000000000000002900000013000000000000000000000000000000000000010100000000000000140000000000000029000000270000000000000000000000cccccccc lo=1
+pk-done
