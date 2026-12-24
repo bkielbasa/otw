@@ -311,7 +311,7 @@ pub fn dispatch(
         // (code page, byte): a lead byte of a double-byte code page (#934).
         "IsDBCSLeadByteEx" => u32::from(crate::win32::unicode::dbcs(args[0]).is_some_and(|table| table.is_lead(args[1] as u8))),
         // OpenProcess(access, inherit, id): this process (others: ipc).
-        "OpenProcess" if args[2] == 1 || args[2] == ctx.shared.borrow().pid => 0xFFFF_FFFF,
+        "OpenProcess" if args[2] & !3 == ctx.shared.borrow().pid => 0xFFFF_FFFF,
         "OpenProcess" => {
             ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER: no such process
             0

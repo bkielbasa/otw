@@ -63,7 +63,7 @@ fn programs_run_at_the_top_side_by_side_have_first_threads_of_their_own() {
     use crate::kernel::syscall::SystemCalls;
     let (a, b) = (ApiContext::default(), ApiContext::default());
     for ctx in [&a, &b] {
-        ctx.shared.borrow_mut().pid = 1;
+        ctx.shared.borrow_mut().pid = crate::win32::tid::first_program();
     }
     let a_main = a.first_thread_id();
     let b_main = b.first_thread_id();

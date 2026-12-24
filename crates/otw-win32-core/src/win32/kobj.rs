@@ -1482,7 +1482,7 @@ impl Kernel {
                     None => break,
                 }
             }
-            running && ancestor == 1
+            running && ancestor == crate::win32::tid::first_program()
         })
     }
 
@@ -1515,7 +1515,7 @@ impl Kernel {
     pub fn running(&self, pid: u32) -> bool {
         match self.processes.get(&pid) {
             Some(process) => process.exit.is_none(),
-            None => pid == 1,
+            None => pid == crate::win32::tid::first_program(),
         }
     }
 
@@ -2061,7 +2061,7 @@ pub fn known_process(pid: u32) -> bool {
 
 /// Whether another process ended this one.
 pub fn terminated(pid: u32) -> bool {
-    pid != 1 && with(|k| k.processes.get(&pid).is_some_and(|p| p.terminated))
+    pid != crate::win32::tid::first_program() && with(|k| k.processes.get(&pid).is_some_and(|p| p.terminated))
 }
 
 /// A count of changes other processes may wait for (data written to a
@@ -2505,7 +2505,9 @@ mod tests {
         assert_eq!(k.window_process(0x1002), None);
         k.remove_window(two);
         assert_eq!(k.window_process(two), None);
-        assert!(k.running(first) && k.running(1));
+        // (The headless runner's first program, which no table has, runs.)
+        assert!(k.running(first) && k.running(crate::win32::tid::first_program()));
+        assert!(!k.running(1), "an id no process has");
         k.end(first, 0);
         assert!(!k.running(first));
         assert_eq!(k.window_process(one), None, "a process's windows go with it");

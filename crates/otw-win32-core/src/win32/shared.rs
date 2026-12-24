@@ -283,7 +283,8 @@ pub struct SharedState {
     pub sync: sync::SyncState,
     /// Starts programs for CreateProcess.
     pub launcher: LauncherSlot,
-    /// The process id (1 for the first program; processes started to run
+    /// The process id (`tid::first_program` for the headless runner's
+    /// first program, one that differs from run to run; processes started to run
     /// alongside it get their own). In OTW's unit tests each new state
     /// is a process of its own ([`test_process`]).
     pub pid: u32,
@@ -388,7 +389,7 @@ pub struct SharedState {
 
 /// The process a unit test's new state is: one of its own, which the
 /// kernel knows and runs, and which ends when the state goes (None
-/// outside the unit tests: process 1, the first program).
+/// outside the unit tests: the first program, `tid::first_program`).
 ///
 /// The tests run side by side in one host process, and the kernel's
 /// tables are one for all of them: open files' share modes and locks,
@@ -520,7 +521,7 @@ impl Default for SharedState {
             jobs: jobs::JobState::default(),
             sync: sync::SyncState::default(),
             launcher: LauncherSlot::default(),
-            pid: test_process.unwrap_or(1),
+            pid: test_process.unwrap_or_else(crate::win32::tid::first_program),
             #[cfg(any(test, feature = "testing"))]
             test_process: test_process.unwrap_or(0),
             helper: false,

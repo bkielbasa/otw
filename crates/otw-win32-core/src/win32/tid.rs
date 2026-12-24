@@ -31,11 +31,50 @@ use std::{
 /// Ids start above this (as `kobj`'s process ids always did).
 const FIRST_ID: u32 = 0x1000;
 
+/// How far above [`FIRST_ID`] a boot's (or a host process's) ids may
+/// start, in steps of 4: up to 0x11000, among the ids a freshly booted
+/// Windows gives its programs.
+const SPREAD: u32 = 0x4000;
+
 static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// Where this boot's ids start: [`FIRST_ID`] and a multiple of 4 below
+/// `SPREAD` steps, picked once from the clock and the processor's cycle
+/// counter. On Windows a program does not get the id it had the boot
+/// before; with ids that started at one value every boot (and the
+/// headless runner's first program always process 1), a program found
+/// the id in its own stale lock file alive (#1931: KeePassXC's QLockFile
+/// took it as another instance's and quit).
+fn base() -> u32 {
+    static BASE: OnceLock<u32> = OnceLock::new();
+    *BASE.get_or_init(|| {
+        let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
+        start_from(clock ^ crate::win32::nt::cpu_counter().rotate_left(23))
+    })
+}
+
+/// The first id for a seed ([`base`]).
+fn start_from(seed: u64) -> u32 {
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    FIRST_ID + (z % u64::from(SPREAD)) as u32 * 4
+}
 
 /// A new process or thread id: unique in the system, a multiple of 4.
 pub fn next_id() -> u32 {
-    FIRST_ID + NEXT.fetch_add(4, Ordering::SeqCst) + 4
+    base() + NEXT.fetch_add(4, Ordering::SeqCst) + 4
+}
+
+/// The id of the headless runner's first program: every program a host
+/// process runs at the top (several at once when tests run side by
+/// side), taken from the counter the first time it is asked for, so that
+/// it is not the same from run to run either (#1931). No other process
+/// or thread gets it.
+pub fn first_program() -> u32 {
+    static FIRST: OnceLock<u32> = OnceLock::new();
+    *FIRST.get_or_init(next_id)
 }
 
 #[derive(Default)]
@@ -147,6 +186,10 @@ pub fn threads_of(pid: u32) -> Vec<u32> {
     threads.sort_unstable();
     threads
 }
+
+#[cfg(test)]
+#[path = "tid_tests.rs"]
+mod start_tests;
 
 #[cfg(test)]
 mod tests {

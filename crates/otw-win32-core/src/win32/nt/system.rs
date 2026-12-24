@@ -20,6 +20,22 @@ pub fn write_random(memory: &mut dyn GuestMemory, va: u64, len: u64) -> Option<(
     Some(())
 }
 
+/// The processor's cycle counter (0 on another architecture).
+pub fn cpu_counter() -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: RDTSC is present on every x86_64 processor.
+    return unsafe { core::arch::x86_64::_rdtsc() };
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: CNTVCT_EL0 is readable in user mode and kernel mode.
+    return unsafe {
+        let count: u64;
+        core::arch::asm!("mrs {}, cntvct_el0", out(reg) count, options(nomem, nostack, preserves_flags));
+        count
+    };
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    0
+}
+
 pub fn fill_random(bytes: &mut [u8], salt: u32) {
     let from_host = std::fs::File::open("/dev/urandom").ok().and_then(|mut file| {
         use std::io::Read;
@@ -27,20 +43,6 @@ pub fn fill_random(bytes: &mut [u8], salt: u32) {
     });
     if from_host.is_some() {
         return;
-    }
-    fn cpu_counter() -> u64 {
-        #[cfg(target_arch = "x86_64")]
-        // SAFETY: RDTSC is present on every x86_64 processor.
-        return unsafe { core::arch::x86_64::_rdtsc() };
-        #[cfg(target_arch = "aarch64")]
-        // SAFETY: CNTVCT_EL0 is readable in user mode and kernel mode.
-        return unsafe {
-            let count: u64;
-            core::arch::asm!("mrs {}, cntvct_el0", out(reg) count, options(nomem, nostack, preserves_flags));
-            count
-        };
-        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-        0
     }
     #[cfg(target_arch = "x86_64")]
     let rdrand = core::arch::x86_64::__cpuid(1).ecx & (1 << 30) != 0;

@@ -2397,9 +2397,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         }
         // ── Processes ──
         "OpenProcess" => {
-            // (access, inherit, id)
-            let wanted = p(2);
-            if wanted != 1 && wanted != me && !kobj::known_process(wanted) {
+            // (access, inherit, id): the id's low two bits are not looked
+            // at, and 0 to 3 is no process (`pid1931.c`, #1931).
+            let wanted = p(2) & !3;
+            if wanted != crate::win32::tid::first_program() && wanted != me && !kobj::known_process(wanted) {
                 return fail(87, 0);
             }
             // The handle keeps the access asked for; asking for none is
@@ -2413,7 +2414,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             }
             // (One that is inheritable is a child's way to watch this
             // process, even when it is this process itself, #299.)
+            // (Its success leaves the last error alone, `pid1931.c`.)
+            let error = ctx.shared.borrow().last_error;
             let handle = sync::open_process(ctx, wanted);
+            set_error(ctx, error);
             crate::win32::spawn::set_own_inheritable(ctx, handle, p(1) != 0);
             sync::access::set(ctx, handle, granted);
             ok(handle as u64)

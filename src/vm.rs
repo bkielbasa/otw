@@ -156,7 +156,7 @@ impl Vm {
     /// 1) left running once it ended stopped, waited for or left
     /// (`leftovers`, #762). For another process it is [`Vm::run`].
     pub fn run_then(&self, leftovers: win32::spawn::Leftovers) -> Result<RunResult, RunError> {
-        let first = self.api_ctx.shared.borrow().pid == 1;
+        let first = self.api_ctx.shared.borrow().pid == win32::tid::first_program();
         if first {
             win32::spawn::new_run();
         }

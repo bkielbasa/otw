@@ -57,10 +57,11 @@ pub fn wait_for_script_holders(poll: std::time::Duration) {
     }
 }
 
-/// A new run of the headless runner: its first program (process 1, as the
-/// last run's was) starts with none of the scripted input the last run's
-/// programs gave back to process 1 (#383: a test that runs one installer
-/// after another in one process).
+/// A new run of the headless runner: its first program (process
+/// [`first_program`](crate::win32::tid::first_program), "process 1" below,
+/// as the last run's was) starts with none of the scripted input the last
+/// run's programs gave back to process 1 (#383: a test that runs one
+/// installer after another in one process).
 ///
 /// Nor is it the parent of what the last run's process 1 started and left
 /// running (#761): the new process only has the old one's id. Those
@@ -77,9 +78,10 @@ pub fn new_run() {
 }
 
 fn new_run_in(k: &mut kobj::Kernel) {
-    k.scripts.remove(&1);
+    let first = crate::win32::tid::first_program();
+    k.scripts.remove(&first);
     for (&pid, process) in k.processes.iter_mut() {
-        if pid != 1 && process.parent == 1 {
+        if pid != first && process.parent == first {
             process.parent = 0;
         }
     }
@@ -121,7 +123,10 @@ pub fn leftovers_in(k: &kobj::Kernel) -> Vec<(u32, String)> {
     let mut found: Vec<(u32, String)> = k
         .processes
         .iter()
-        .filter(|&(&pid, p)| pid != 1 && p.exit.is_none() && crate::win32::foreground::descends(k, pid, 1))
+        .filter(|&(&pid, p)| {
+            let first = crate::win32::tid::first_program();
+            pid != first && p.exit.is_none() && crate::win32::foreground::descends(k, pid, first)
+        })
         .map(|(&pid, p)| (pid, p.image.clone()))
         .collect();
     found.sort_unstable();
@@ -183,7 +188,7 @@ pub fn wait_for_descendants(poll: std::time::Duration) {
     let mut last = Vec::new();
     loop {
         let since = kobj::generation();
-        let running = kobj::with(|k| k.descendants_running(1));
+        let running = kobj::with(|k| k.descendants_running(crate::win32::tid::first_program()));
         if running.is_empty() {
             return;
         }

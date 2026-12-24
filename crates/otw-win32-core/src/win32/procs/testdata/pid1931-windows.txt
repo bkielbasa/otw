@@ -1,0 +1,20 @@
+# pid1931.c (#1931) on Windows Server 2025 and 2022, x86 and x64 alike (run 51638350363). err=48879 is 0xBEEF, the last error left alone.
+# Not kept: OpenProcess of an ended child after its last handle was closed, which some runs opened (exit code kept) and some failed with 87.
+self multiple_of_4_above_4=yes
+running multiple_of_4_above_4=yes differs_from_self=yes
+running open=ok err=48879 exitcode_ret=1 exitcode=259 exitcode_err=0
+running-ended-handles-open open=ok err=48879 exitcode_ret=1 exitcode=3 exitcode_err=0
+ended own-handle exitcode=7
+ended-handles-open open=ok err=48879 exitcode_ret=1 exitcode=7 exitcode_err=0
+ended-thread-handle-open open=ok err=48879 exitcode_ret=1 exitcode=7 exitcode_err=0
+two-children multiple_of_4_above_4=yes,yes differ=yes
+id-0 open=fail err=87
+id-1 open=fail err=87
+id-2 open=fail err=87
+id-3 open=fail err=87
+id-7ffffffc open=fail err=87
+id-fffffffc open=fail err=87
+self open=ok err=48879 exitcode_ret=1 exitcode=259 exitcode_err=0
+self+1 open=ok err=48879 exitcode_ret=1 exitcode=259 exitcode_err=0
+self+2 open=ok err=48879 exitcode_ret=1 exitcode=259 exitcode_err=0
+self+3 open=ok err=48879 exitcode_ret=1 exitcode=259 exitcode_err=0

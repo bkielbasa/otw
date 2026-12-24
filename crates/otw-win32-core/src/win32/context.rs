@@ -728,9 +728,9 @@ impl SystemCalls for ApiContext {
 
     fn first_thread_id(&self) -> u32 {
         let pid = self.shared.borrow().pid;
-        // Process 1 is every program the headless runner runs at the top,
-        // and each has a first thread of its own (#594).
-        let id = if pid == 1 { tid::first_thread_anew(pid) } else { tid::first_thread(pid) };
+        // One process id is every program the headless runner runs at the
+        // top, and each has a first thread of its own (#594).
+        let id = if pid == tid::first_program() { tid::first_thread_anew(pid) } else { tid::first_thread(pid) };
         self.shared.borrow_mut().main_thread = id;
         id
     }

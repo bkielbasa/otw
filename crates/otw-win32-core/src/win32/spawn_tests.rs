@@ -1140,11 +1140,12 @@ fn a_new_run_drops_what_the_last_runs_programs_gave_back_to_process_1() {
     // #383: kept in the kernel objects, which outlive a run in one
     // process (a test that runs vc_redist, then an installer, then the
     // program), it was taken up by the next run's first program.
+    let first = crate::win32::tid::first_program();
     let mut k = kobj::Kernel::default();
-    k.scripts.insert(1, Script::default());
+    k.scripts.insert(first, Script::default());
     k.scripts.insert(0x100c, Script { commands: ["d"].map(String::from).into(), wait: 0, until: None });
     new_run_in(&mut k);
-    assert!(!k.scripts.contains_key(&1));
+    assert!(!k.scripts.contains_key(&first));
     assert!(k.scripts.contains_key(&0x100c), "a running program's is its own");
 }
 
@@ -1155,26 +1156,27 @@ fn a_new_runs_first_program_is_not_the_parent_of_what_the_last_one_left_running(
     // next run's Notepad++, process 1 again, found 0x1014's window in
     // front, took it for its child's and handed it its whole script:
     // its own window never had its Alt+F4.
+    let first = crate::win32::tid::first_program();
     let mut k = kobj::Kernel::default();
-    k.processes.insert(1, kobj::Process { exit: Some(0), ..Default::default() });
-    k.processes.insert(0x1014, kobj::Process { parent: 1, ..Default::default() });
+    k.processes.insert(first, kobj::Process { exit: Some(0), ..Default::default() });
+    k.processes.insert(0x1014, kobj::Process { parent: first, ..Default::default() });
     k.processes.insert(0x1020, kobj::Process { parent: 0x1014, ..Default::default() });
     k.set_foreground(0x1014, 0x201000);
-    assert_eq!(script_destination(&k, 1, "k 13"), Some(0x1014), "the family it was");
+    assert_eq!(script_destination(&k, first, "k 13"), Some(0x1014), "the family it was");
     new_run_in(&mut k);
     // The new process 1.
-    k.processes.insert(1, kobj::Process::default());
-    assert!(!crate::win32::foreground::descends(&k, 0x1014, 1));
-    assert!(!crate::win32::foreground::descends(&k, 0x1020, 1));
+    k.processes.insert(first, kobj::Process::default());
+    assert!(!crate::win32::foreground::descends(&k, 0x1014, first));
+    assert!(!crate::win32::foreground::descends(&k, 0x1020, first));
     assert!(crate::win32::foreground::descends(&k, 0x1020, 0x1014), "their own family stays");
-    assert_eq!(script_destination(&k, 1, "k 13"), None);
+    assert_eq!(script_destination(&k, first, "k 13"), None);
     // The desktop has the foreground: the new program's window takes it.
     assert_eq!((k.foreground.pid, k.foreground.hwnd), (0, 0));
-    assert!(k.take_foreground(1, 0x1000));
+    assert!(k.take_foreground(first, 0x1000));
     // What it starts in this run is its family.
-    k.processes.insert(0x1030, kobj::Process { parent: 1, ..Default::default() });
+    k.processes.insert(0x1030, kobj::Process { parent: first, ..Default::default() });
     k.set_foreground(0x1030, 0x202000);
-    assert_eq!(script_destination(&k, 1, "k 13"), Some(0x1030));
+    assert_eq!(script_destination(&k, first, "k 13"), Some(0x1030));
 }
 
 #[test]
@@ -1194,12 +1196,13 @@ fn a_run_stops_what_its_first_program_left_running_and_names_it() {
     // one of them lost its lock halfway (#1210).
     assert_eq!(Leftovers::default(), Leftovers::Stop, "unless the caller asks to wait or leave them");
     let [npp, helper, service, done] = [(); 4].map(|()| crate::win32::tid::next_id());
+    let first = crate::win32::tid::first_program();
     let mut k = kobj::Kernel::default();
-    k.processes.insert(1, kobj::Process { exit: Some(0), image: "npp.Installer.exe".into(), ..Default::default() });
-    k.processes.insert(npp, kobj::Process { parent: 1, image: "notepad++.exe".into(), ..Default::default() });
+    k.processes.insert(first, kobj::Process { exit: Some(0), image: "npp.Installer.exe".into(), ..Default::default() });
+    k.processes.insert(npp, kobj::Process { parent: first, image: "notepad++.exe".into(), ..Default::default() });
     k.processes.insert(helper, kobj::Process { parent: npp, suspended: true, image: "helper.exe".into(), ..Default::default() });
     k.processes.insert(service, kobj::Process { parent: 0, image: "msiexec.exe".into(), ..Default::default() });
-    k.processes.insert(done, kobj::Process { parent: 1, exit: Some(0), image: "done.exe".into(), ..Default::default() });
+    k.processes.insert(done, kobj::Process { parent: first, exit: Some(0), image: "done.exe".into(), ..Default::default() });
     let left = vec![(npp, "notepad++.exe".to_string()), (helper, "helper.exe".to_string())];
     assert_eq!(leftovers_in(&k), left);
     assert_eq!(stop_leftovers_in(&mut k), left, "what was stopped, named");
@@ -1217,7 +1220,7 @@ fn a_run_stops_what_its_first_program_left_running_and_names_it() {
     assert!(stop_leftovers_in(&mut k).is_empty(), "nothing is stopped twice");
     // The next run then starts with nothing of this one's running.
     new_run_in(&mut k);
-    k.processes.insert(1, kobj::Process::default());
+    k.processes.insert(first, kobj::Process::default());
     assert!(leftovers_in(&k).is_empty());
 }
 
@@ -1266,7 +1269,8 @@ fn the_headless_runner_waits_for_the_program_holding_the_script_its_first_one_le
         0
     }
     let (ctx, mut memory) = parent(child);
-    ctx.shared.borrow_mut().pid = 1;
+    let first = crate::win32::tid::first_program();
+    ctx.shared.borrow_mut().pid = first;
     ctx.shared.borrow_mut().gui.script = Some(["t 60", "s shot.ppm", "q"].map(String::from).into());
     let (process, _) = create_process(&ctx, &mut memory, false, 0, None);
     let pid = call(&ctx, &mut memory, "GetProcessId", &[process]);
@@ -1289,7 +1293,7 @@ fn the_headless_runner_waits_for_the_program_holding_the_script_its_first_one_le
     // (Another test running as process 1 meanwhile may have taken it
     // first: either way none is left.)
     let _ = reclaim_script(&ctx);
-    assert!(kobj::with(|k| !k.scripts.contains_key(&1)));
+    assert!(kobj::with(|k| !k.scripts.contains_key(&first)));
 }
 
 #[test]
@@ -1297,7 +1301,7 @@ fn a_program_started_without_scripted_input_left_is_not_waited_for() {
     // Nothing to play: the headless runner ends with its first program,
     // as before (a program left running is not waited for).
     let (ctx, _) = parent(|_, _| 0);
-    ctx.shared.borrow_mut().pid = 1;
+    ctx.shared.borrow_mut().pid = crate::win32::tid::first_program();
     ctx.shared.borrow_mut().gui.script = Some(Default::default());
     let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
     assert!(!kobj::with(|k| k.script_holders.contains(&child.pid)));
