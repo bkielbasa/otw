@@ -1,0 +1,536 @@
+icuuc.dll loaded pointer=8
+icu.dll loaded icuin.dll loaded dbgeng.dll loaded
+DebugCreate(IUnknown) -> 00000000 object=untouched
+DebugCreate(IDebugClient) -> 00000000 object=untouched
+DebugCreate(bogus) -> 80004002 object=untouched
+u_errorName(0)=U_ZERO_ERROR
+u_errorName(1)=U_ILLEGAL_ARGUMENT_ERROR
+u_errorName(2)=U_MISSING_RESOURCE_ERROR
+u_errorName(3)=U_INVALID_FORMAT_ERROR
+u_errorName(4)=U_FILE_ACCESS_ERROR
+u_errorName(5)=U_INTERNAL_PROGRAM_ERROR
+u_errorName(6)=U_MESSAGE_PARSE_ERROR
+u_errorName(7)=U_MEMORY_ALLOCATION_ERROR
+u_errorName(8)=U_INDEX_OUTOFBOUNDS_ERROR
+u_errorName(9)=U_PARSE_ERROR
+u_errorName(10)=U_INVALID_CHAR_FOUND
+u_errorName(11)=U_TRUNCATED_CHAR_FOUND
+u_errorName(12)=U_ILLEGAL_CHAR_FOUND
+u_errorName(13)=U_INVALID_TABLE_FORMAT
+u_errorName(14)=U_INVALID_TABLE_FILE
+u_errorName(15)=U_BUFFER_OVERFLOW_ERROR
+u_errorName(16)=U_UNSUPPORTED_ERROR
+u_errorName(-122)=U_AMBIGUOUS_ALIAS_WARNING u_errorName(-128)=U_USING_FALLBACK_WARNING
+default=ibm-5348_P100-1997 count=232
+O "UTF-8" -> err=0 open name=UTF-8(0) mime=UTF-8(0) iana=UTF-8(0) max=3 min=1 subst(0) =ef bf bd aliases=14 UTF-8 ibm-1208 ibm-1209 ibm-5304 mime-of-alias=UTF-8(0)
+O "utf8" -> err=0 open name=UTF-8(0) mime=UTF-8(0) iana=UTF-8(0) max=3 min=1 subst(0) =ef bf bd aliases=14 UTF-8 ibm-1208 ibm-1209 ibm-5304 mime-of-alias=UTF-8(0)
+O "UTF8" -> err=0 open name=UTF-8(0) mime=UTF-8(0) iana=UTF-8(0) max=3 min=1 subst(0) =ef bf bd aliases=14 UTF-8 ibm-1208 ibm-1209 ibm-5304 mime-of-alias=UTF-8(0)
+O "utf-8" -> err=0 open name=UTF-8(0) mime=UTF-8(0) iana=UTF-8(0) max=3 min=1 subst(0) =ef bf bd aliases=14 UTF-8 ibm-1208 ibm-1209 ibm-5304 mime-of-alias=UTF-8(0)
+O "UTF-16" -> err=0 open name=UTF-16(0) mime=UTF-16(0) iana=UTF-16(0) max=2 min=2 subst(0) =fd ff aliases=7 UTF-16 ISO-10646-UCS-2 ibm-1204 ibm-1205 mime-of-alias=UTF-16(0)
+O "UTF-16LE" -> err=0 open name=UTF-16LE(0) mime=UTF-16LE(0) iana=UTF-16LE(0) max=2 min=2 subst(0) =fd ff aliases=17 UTF-16LE x-utf-16le UnicodeLittleUnmarked ibm-1202 mime-of-alias=UTF-16LE(0)
+O "UTF-16BE" -> err=0 open name=UTF-16BE(0) mime=UTF-16BE(0) iana=UTF-16BE(0) max=2 min=2 subst(0) =ff fd aliases=21 UTF-16BE x-utf-16be UnicodeBigUnmarked ibm-1200 mime-of-alias=UTF-16BE(0)
+O "UTF16_PlatformEndian" -> err=0 open name=UTF-16LE(0) mime=UTF-16LE(0) iana=UTF-16LE(0) max=2 min=2 subst(0) =fd ff aliases=17 UTF-16LE x-utf-16le UnicodeLittleUnmarked ibm-1202 mime-of-alias=(null)(0)
+O "UTF-32" -> err=0 open name=UTF-32(0) mime=UTF-32(0) iana=UTF-32(0) max=4 min=4 subst(0) =fd ff 00 00 aliases=6 UTF-32 ISO-10646-UCS-4 ibm-1236 ibm-1237 mime-of-alias=UTF-32(0)
+O "UTF-32LE" -> err=0 open name=UTF-32LE(0) mime=(null)(0) iana=UTF-32LE(0) max=4 min=4 subst(0) =fd ff 00 00 aliases=4 UTF-32LE UTF32_LittleEndian ibm-1234 ibm-1235 mime-of-alias=(null)(0)
+O "UTF-32BE" -> err=0 open name=UTF-32BE(0) mime=(null)(0) iana=UTF-32BE(0) max=4 min=4 subst(0) =00 00 ff fd aliases=5 UTF-32BE UTF32_BigEndian ibm-1232 ibm-1233 mime-of-alias=(null)(0)
+O "ISO-8859-1" -> err=0 open name=ISO-8859-1(0) mime=ISO-8859-1(0) iana=ISO_8859-1:1987(0) max=1 min=1 subst(0) =1a aliases=11 ISO-8859-1 ibm-819 IBM819 cp819 mime-of-alias=ISO-8859-1(0)
+O "latin1" -> err=0 open name=ISO-8859-1(0) mime=ISO-8859-1(0) iana=ISO_8859-1:1987(0) max=1 min=1 subst(0) =1a aliases=11 ISO-8859-1 ibm-819 IBM819 cp819 mime-of-alias=ISO-8859-1(0)
+O "l1" -> err=0 open name=ISO-8859-1(0) mime=ISO-8859-1(0) iana=ISO_8859-1:1987(0) max=1 min=1 subst(0) =1a aliases=11 ISO-8859-1 ibm-819 IBM819 cp819 mime-of-alias=ISO-8859-1(0)
+O "iso_8859-1" -> err=0 open name=ISO-8859-1(0) mime=ISO-8859-1(0) iana=ISO_8859-1:1987(0) max=1 min=1 subst(0) =1a aliases=11 ISO-8859-1 ibm-819 IBM819 cp819 mime-of-alias=ISO-8859-1(0)
+O "ISO8859_1" -> err=0 open name=ISO-8859-1(0) mime=ISO-8859-1(0) iana=ISO_8859-1:1987(0) max=1 min=1 subst(0) =1a aliases=11 ISO-8859-1 ibm-819 IBM819 cp819 mime-of-alias=ISO-8859-1(0)
+O "8859_1" -> err=0 open name=ISO-8859-1(0) mime=ISO-8859-1(0) iana=ISO_8859-1:1987(0) max=1 min=1 subst(0) =1a aliases=11 ISO-8859-1 ibm-819 IBM819 cp819 mime-of-alias=ISO-8859-1(0)
+O "US-ASCII" -> err=0 open name=US-ASCII(0) mime=US-ASCII(0) iana=ANSI_X3.4-1968(0) max=1 min=1 subst(0) =1a aliases=16 US-ASCII ASCII ANSI_X3.4-1968 ANSI_X3.4-1986 mime-of-alias=US-ASCII(0)
+O "ascii" -> err=0 open name=US-ASCII(0) mime=US-ASCII(0) iana=ANSI_X3.4-1968(0) max=1 min=1 subst(0) =1a aliases=16 US-ASCII ASCII ANSI_X3.4-1968 ANSI_X3.4-1986 mime-of-alias=US-ASCII(0)
+O "ANSI_X3.4-1968" -> err=0 open name=US-ASCII(0) mime=US-ASCII(0) iana=ANSI_X3.4-1968(0) max=1 min=1 subst(0) =1a aliases=16 US-ASCII ASCII ANSI_X3.4-1968 ANSI_X3.4-1986 mime-of-alias=US-ASCII(0)
+O "windows-1252" -> err=-122 open name=ibm-5348_P100-1997(0) mime=(null)(0) iana=windows-1252(0) max=1 min=1 subst(0) =1a aliases=4 ibm-5348_P100-1997 ibm-5348 windows-1252 cp1252 mime-of-alias=(null)(-122)
+O "cp1252" -> err=0 open name=ibm-5348_P100-1997(0) mime=(null)(0) iana=windows-1252(0) max=1 min=1 subst(0) =1a aliases=4 ibm-5348_P100-1997 ibm-5348 windows-1252 cp1252 mime-of-alias=(null)(0)
+O "ibm-5348" -> err=0 open name=ibm-5348_P100-1997(0) mime=(null)(0) iana=windows-1252(0) max=1 min=1 subst(0) =1a aliases=4 ibm-5348_P100-1997 ibm-5348 windows-1252 cp1252 mime-of-alias=(null)(0)
+O "windows-1250" -> err=-122 open name=ibm-5346_P100-1998(0) mime=(null)(0) iana=windows-1250(0) max=1 min=1 subst(0) =1a aliases=4 ibm-5346_P100-1998 ibm-5346 windows-1250 cp1250 mime-of-alias=(null)(-122)
+O "cp1250" -> err=0 open name=ibm-5346_P100-1998(0) mime=(null)(0) iana=windows-1250(0) max=1 min=1 subst(0) =1a aliases=4 ibm-5346_P100-1998 ibm-5346 windows-1250 cp1250 mime-of-alias=(null)(0)
+O "windows-1251" -> err=-122 open name=ibm-5347_P100-1998(0) mime=(null)(0) iana=windows-1251(0) max=1 min=1 subst(0) =1a aliases=5 ibm-5347_P100-1998 ibm-5347 windows-1251 cp1251 mime-of-alias=(null)(-122)
+O "cp1251" -> err=0 open name=ibm-5347_P100-1998(0) mime=(null)(0) iana=windows-1251(0) max=1 min=1 subst(0) =1a aliases=5 ibm-5347_P100-1998 ibm-5347 windows-1251 cp1251 mime-of-alias=(null)(0)
+O "windows-1253" -> err=-122 open name=ibm-5349_P100-1998(0) mime=(null)(0) iana=windows-1253(0) max=1 min=1 subst(0) =1a aliases=4 ibm-5349_P100-1998 ibm-5349 windows-1253 cp1253 mime-of-alias=(null)(-122)
+O "Shift_JIS" -> err=-122 open name=ibm-943_P15A-2003(0) mime=Shift_JIS(0) iana=Shift_JIS(0) max=2 min=1 subst(0) =fc fc aliases=19 ibm-943_P15A-2003 ibm-943 Shift_JIS MS_Kanji mime-of-alias=Shift_JIS(-122)
+O "SJIS" -> err=0 open name=ibm-943_P15A-2003(0) mime=Shift_JIS(0) iana=Shift_JIS(0) max=2 min=1 subst(0) =fc fc aliases=19 ibm-943_P15A-2003 ibm-943 Shift_JIS MS_Kanji mime-of-alias=Shift_JIS(0)
+O "windows-31j" -> err=0 open name=ibm-943_P15A-2003(0) mime=Shift_JIS(0) iana=Shift_JIS(0) max=2 min=1 subst(0) =fc fc aliases=19 ibm-943_P15A-2003 ibm-943 Shift_JIS MS_Kanji mime-of-alias=Shift_JIS(0)
+O "cp932" -> err=-122 open name=ibm-943_P15A-2003(0) mime=Shift_JIS(0) iana=Shift_JIS(0) max=2 min=1 subst(0) =fc fc aliases=19 ibm-943_P15A-2003 ibm-943 Shift_JIS MS_Kanji mime-of-alias=Shift_JIS(-122)
+O "MS932" -> err=0 open name=ibm-943_P15A-2003(0) mime=Shift_JIS(0) iana=Shift_JIS(0) max=2 min=1 subst(0) =fc fc aliases=19 ibm-943_P15A-2003 ibm-943 Shift_JIS MS_Kanji mime-of-alias=Shift_JIS(0)
+O "windows-932" -> err=0 open name=ibm-943_P15A-2003(0) mime=Shift_JIS(0) iana=Shift_JIS(0) max=2 min=1 subst(0) =fc fc aliases=19 ibm-943_P15A-2003 ibm-943 Shift_JIS MS_Kanji mime-of-alias=Shift_JIS(0)
+O "GBK" -> err=0 open name=windows-936-2000(0) mime=(null)(0) iana=GBK(0) max=2 min=1 subst(0) =3f aliases=5 windows-936-2000 GBK CP936 MS936 mime-of-alias=(null)(0)
+O "cp936" -> err=0 open name=windows-936-2000(0) mime=(null)(0) iana=GBK(0) max=2 min=1 subst(0) =3f aliases=5 windows-936-2000 GBK CP936 MS936 mime-of-alias=(null)(0)
+O "windows-936" -> err=-122 open name=windows-936-2000(0) mime=(null)(0) iana=GBK(0) max=2 min=1 subst(0) =3f aliases=5 windows-936-2000 GBK CP936 MS936 mime-of-alias=(null)(-122)
+O "GB2312" -> err=0 open name=ibm-1383_P110-1999(0) mime=GB2312(0) iana=GB2312(0) max=2 min=1 subst(0) =a1 a1 aliases=10 ibm-1383_P110-1999 ibm-1383 GB2312 csGB2312 mime-of-alias=GB2312(0)
+O "GB18030" -> err=0 open name=gb18030(0) mime=GB18030(0) iana=gb18030(0) max=4 min=1 subst(0) =1a aliases=4 gb18030 ibm-1392 windows-54936 GB18030 mime-of-alias=GB18030(0)
+O "Big5" -> err=0 open name=windows-950-2000(0) mime=Big5(0) iana=Big5(0) max=2 min=1 subst(0) =3f aliases=7 windows-950-2000 Big5 csBig5 windows-950 mime-of-alias=Big5(0)
+O "cp950" -> err=0 open name=ibm-950_P110-1999(0) mime=(null)(0) iana=(null)(0) max=2 min=1 subst(0) =c8 fe aliases=5 ibm-950_P110-1999 ibm-950 cp950 950 mime-of-alias=(null)(0)
+O "windows-950" -> err=-122 open name=windows-950-2000(0) mime=Big5(0) iana=Big5(0) max=2 min=1 subst(0) =3f aliases=7 windows-950-2000 Big5 csBig5 windows-950 mime-of-alias=Big5(-122)
+O "EUC-KR" -> err=0 open name=ibm-970_P110_P110-2006_U2(0) mime=EUC-KR(0) iana=EUC-KR(0) max=2 min=1 subst(0) =af fe aliases=13 ibm-970_P110_P110-2006_U2 ibm-970 EUC-KR KS_C_5601-1987 mime-of-alias=EUC-KR(0)
+O "cp949" -> err=0 open name=ibm-949_P110-1999(0) mime=(null)(0) iana=(null)(0) max=2 min=1 subst(0) =af fe aliases=6 ibm-949_P110-1999 ibm-949 cp949 949 mime-of-alias=(null)(0)
+O "windows-949" -> err=-122 open name=windows-949-2000(0) mime=KSC_5601(0) iana=(null)(0) max=2 min=1 subst(0) =3f aliases=10 windows-949-2000 windows-949 KS_C_5601-1987 KS_C_5601-1989 mime-of-alias=KSC_5601(-122)
+O "KS_C_5601-1987" -> err=-122 open name=windows-949-2000(0) mime=KSC_5601(0) iana=(null)(0) max=2 min=1 subst(0) =3f aliases=10 windows-949-2000 windows-949 KS_C_5601-1987 KS_C_5601-1989 mime-of-alias=KSC_5601(-122)
+O "IBM437" -> err=0 open name=ibm-437_P100-1995(0) mime=(null)(0) iana=IBM437(0) max=1 min=1 subst(0) =7f aliases=7 ibm-437_P100-1995 ibm-437 IBM437 cp437 mime-of-alias=(null)(0)
+O "cp437" -> err=0 open name=ibm-437_P100-1995(0) mime=(null)(0) iana=IBM437(0) max=1 min=1 subst(0) =7f aliases=7 ibm-437_P100-1995 ibm-437 IBM437 cp437 mime-of-alias=(null)(0)
+O "437" -> err=0 open name=ibm-437_P100-1995(0) mime=(null)(0) iana=IBM437(0) max=1 min=1 subst(0) =7f aliases=7 ibm-437_P100-1995 ibm-437 IBM437 cp437 mime-of-alias=(null)(0)
+O "IBM850" -> err=0 open name=ibm-850_P100-1995(0) mime=IBM850(0) iana=IBM850(0) max=1 min=1 subst(0) =7f aliases=7 ibm-850_P100-1995 ibm-850 IBM850 cp850 mime-of-alias=IBM850(0)
+O "cp850" -> err=0 open name=ibm-850_P100-1995(0) mime=IBM850(0) iana=IBM850(0) max=1 min=1 subst(0) =7f aliases=7 ibm-850_P100-1995 ibm-850 IBM850 cp850 mime-of-alias=IBM850(0)
+O "IBM852" -> err=0 open name=ibm-852_P100-1995(0) mime=(null)(0) iana=IBM852(0) max=1 min=1 subst(0) =7f aliases=7 ibm-852_P100-1995 ibm-852 IBM852 cp852 mime-of-alias=(null)(0)
+O "IBM866" -> err=0 open name=ibm-866_P100-1995(0) mime=IBM866(0) iana=IBM866(0) max=1 min=1 subst(0) =7f aliases=7 ibm-866_P100-1995 ibm-866 IBM866 cp866 mime-of-alias=IBM866(0)
+O "cp866" -> err=0 open name=ibm-866_P100-1995(0) mime=IBM866(0) iana=IBM866(0) max=1 min=1 subst(0) =7f aliases=7 ibm-866_P100-1995 ibm-866 IBM866 cp866 mime-of-alias=IBM866(0)
+O "KOI8-R" -> err=0 open name=ibm-878_P100-1996(0) mime=KOI8-R(0) iana=KOI8-R(0) max=1 min=1 subst(0) =1a aliases=7 ibm-878_P100-1996 ibm-878 KOI8-R koi8 mime-of-alias=KOI8-R(0)
+O "ISO-8859-2" -> err=0 open name=ibm-912_P100-1995(0) mime=ISO-8859-2(0) iana=ISO_8859-2:1987(0) max=1 min=1 subst(0) =1a aliases=12 ibm-912_P100-1995 ibm-912 ISO-8859-2 ISO_8859-2:1987 mime-of-alias=ISO-8859-2(0)
+O "ISO-8859-5" -> err=0 open name=ibm-915_P100-1995(0) mime=ISO-8859-5(0) iana=ISO_8859-5:1988(0) max=1 min=1 subst(0) =1a aliases=11 ibm-915_P100-1995 ibm-915 ISO-8859-5 cyrillic mime-of-alias=ISO-8859-5(0)
+O "ISO-8859-15" -> err=0 open name=ibm-923_P100-1998(0) mime=ISO-8859-15(0) iana=ISO-8859-15(0) max=1 min=1 subst(0) =1a aliases=13 ibm-923_P100-1998 ibm-923 ISO-8859-15 Latin-9 mime-of-alias=ISO-8859-15(0)
+O "EUC-JP" -> err=0 open name=euc-jp-2007(0) mime=EUC-JP(0) iana=Extended_UNIX_Code_Packed_Format_for_Japanese(0) max=3 min=1 subst(0) =f4 fe aliases=7 euc-jp-2007 EUC-JP Extended_UNIX_Code_Packed_Format_for_Japanese csEUCPkdFmtJapanese mime-of-alias=EUC-JP(0)
+O "ISO-2022-JP" -> err=-122 open name=ISO_2022,locale=ja,version=0(0) mime=ISO-2022-JP(0) iana=ISO-2022-JP(0) max=6 min=1 subst(0) =1a aliases=5 ISO_2022,locale=ja,version=0 ISO-2022-JP csISO2022JP x-windows-iso2022jp mime-of-alias=ISO-2022-JP(0)
+O "windows-1254" -> err=-122 open name=ibm-5350_P100-1998(0) mime=(null)(0) iana=windows-1254(0) max=1 min=1 subst(0) =1a aliases=4 ibm-5350_P100-1998 ibm-5350 windows-1254 cp1254 mime-of-alias=(null)(-122)
+O "windows-1257" -> err=-122 open name=ibm-9449_P100-2002(0) mime=(null)(0) iana=windows-1257(0) max=1 min=1 subst(0) =1a aliases=4 ibm-9449_P100-2002 ibm-9449 windows-1257 cp1257 mime-of-alias=(null)(-122)
+O "x-mac-roman" -> err=0 open name=macos-0_2-10.2(0) mime=macintosh(0) iana=macintosh(0) max=1 min=1 subst(0) =3f aliases=7 macos-0_2-10.2 macintosh mac csMacintosh mime-of-alias=macintosh(0)
+O "macintosh" -> err=0 open name=macos-0_2-10.2(0) mime=macintosh(0) iana=macintosh(0) max=1 min=1 subst(0) =3f aliases=7 macos-0_2-10.2 macintosh mac csMacintosh mime-of-alias=macintosh(0)
+O "nonsense-codec" -> err=4 NULL
+O "" -> err=1 NULL
+O "(null)" -> err=0 open name=ibm-5348_P100-1997(0) mime=(null)(0) iana=windows-1252(0) max=1 min=1 subst(0) =1a aliases=4 ibm-5348_P100-1997 ibm-5348 windows-1252 cp1252 mime-of-alias=(null)(1)
+C UTF-8
+F UTF-8:text room=300 flush=1 -> err=0 read=11 wrote=24 bytes=41 c3 a9 e2 82 ac c4 85 e4 b8 ad c2 a0 ef bf bd f0 9f 98 80 ef bf bd 42 pending=0
+T UTF-8:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T UTF-8:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C utf8
+F utf8:text room=300 flush=1 -> err=0 read=11 wrote=24 bytes=41 c3 a9 e2 82 ac c4 85 e4 b8 ad c2 a0 ef bf bd f0 9f 98 80 ef bf bd 42 pending=0
+T utf8:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T utf8:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C UTF8
+F UTF8:text room=300 flush=1 -> err=0 read=11 wrote=24 bytes=41 c3 a9 e2 82 ac c4 85 e4 b8 ad c2 a0 ef bf bd f0 9f 98 80 ef bf bd 42 pending=0
+T UTF8:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T UTF8:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C utf-8
+F utf-8:text room=300 flush=1 -> err=0 read=11 wrote=24 bytes=41 c3 a9 e2 82 ac c4 85 e4 b8 ad c2 a0 ef bf bd f0 9f 98 80 ef bf bd 42 pending=0
+T utf-8:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T utf-8:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C UTF-16
+F UTF-16:text room=300 flush=1 -> err=0 read=11 wrote=24 bytes=ff fe 41 00 e9 00 ac 20 05 01 2d 4e a0 00 fd ff 3d d8 00 de fd ff 42 00 pending=0
+T UTF-16:upper room=300 flush=1 -> err=0 read=128 wrote=64 units=8081 8283 8485 8687 8889 8a8b 8c8d 8e8f 9091 9293 9495 9697 9899 9a9b 9c9d 9e9f a0a1 a2a3 a4a5 a6a7 a8a9 aaab acad aeaf b0b1 b2b3 b4b5 b6b7 b8b9 babb bcbd bebf c0c1 c2c3 c4c5 c6c7 c8c9 cacb cccd cecf d0d1 d2d3 d4d5 d6d7 fffd dadb dcdd fffd e0e1 e2e3 e4e5 e6e7 e8e9 eaeb eced eeef f0f1 f2f3 f4f5 f6f7 f8f9 fafb fcfd feff pending=0
+T UTF-16:tail room=300 flush=1 -> err=0 read=11 wrote=6 units=8081 8d8f 909d a0a4 aad2 fffd offsets=0 2 4 6 8 10 pending=0
+C UTF-16LE
+F UTF-16LE:text room=300 flush=1 -> err=0 read=11 wrote=22 bytes=41 00 e9 00 ac 20 05 01 2d 4e a0 00 fd ff 3d d8 00 de fd ff 42 00 pending=0
+T UTF-16LE:upper room=300 flush=1 -> err=0 read=128 wrote=64 units=8180 8382 8584 8786 8988 8b8a 8d8c 8f8e 9190 9392 9594 9796 9998 9b9a 9d9c 9f9e a1a0 a3a2 a5a4 a7a6 a9a8 abaa adac afae b1b0 b3b2 b5b4 b7b6 b9b8 bbba bdbc bfbe c1c0 c3c2 c5c4 c7c6 c9c8 cbca cdcc cfce d1d0 d3d2 d5d4 d7d6 fffd dbda dddc fffd e1e0 e3e2 e5e4 e7e6 e9e8 ebea edec efee f1f0 f3f2 f5f4 f7f6 f9f8 fbfa fdfc fffe pending=0
+T UTF-16LE:tail room=300 flush=1 -> err=0 read=11 wrote=6 units=8180 8f8d 9d90 a4a0 d2aa fffd offsets=0 2 4 6 8 10 pending=0
+C UTF-16BE
+F UTF-16BE:text room=300 flush=1 -> err=0 read=11 wrote=22 bytes=00 41 00 e9 20 ac 01 05 4e 2d 00 a0 ff fd d8 3d de 00 ff fd 00 42 pending=0
+T UTF-16BE:upper room=300 flush=1 -> err=0 read=128 wrote=64 units=8081 8283 8485 8687 8889 8a8b 8c8d 8e8f 9091 9293 9495 9697 9899 9a9b 9c9d 9e9f a0a1 a2a3 a4a5 a6a7 a8a9 aaab acad aeaf b0b1 b2b3 b4b5 b6b7 b8b9 babb bcbd bebf c0c1 c2c3 c4c5 c6c7 c8c9 cacb cccd cecf d0d1 d2d3 d4d5 d6d7 fffd dadb dcdd fffd e0e1 e2e3 e4e5 e6e7 e8e9 eaeb eced eeef f0f1 f2f3 f4f5 f6f7 f8f9 fafb fcfd feff pending=0
+T UTF-16BE:tail room=300 flush=1 -> err=0 read=11 wrote=6 units=8081 8d8f 909d a0a4 aad2 fffd offsets=0 2 4 6 8 10 pending=0
+C UTF16_PlatformEndian
+F UTF16_PlatformEndian:text room=300 flush=1 -> err=0 read=11 wrote=22 bytes=41 00 e9 00 ac 20 05 01 2d 4e a0 00 fd ff 3d d8 00 de fd ff 42 00 pending=0
+T UTF16_PlatformEndian:upper room=300 flush=1 -> err=0 read=128 wrote=64 units=8180 8382 8584 8786 8988 8b8a 8d8c 8f8e 9190 9392 9594 9796 9998 9b9a 9d9c 9f9e a1a0 a3a2 a5a4 a7a6 a9a8 abaa adac afae b1b0 b3b2 b5b4 b7b6 b9b8 bbba bdbc bfbe c1c0 c3c2 c5c4 c7c6 c9c8 cbca cdcc cfce d1d0 d3d2 d5d4 d7d6 fffd dbda dddc fffd e1e0 e3e2 e5e4 e7e6 e9e8 ebea edec efee f1f0 f3f2 f5f4 f7f6 f9f8 fbfa fdfc fffe pending=0
+T UTF16_PlatformEndian:tail room=300 flush=1 -> err=0 read=11 wrote=6 units=8180 8f8d 9d90 a4a0 d2aa fffd offsets=0 2 4 6 8 10 pending=0
+C UTF-32
+F UTF-32:text room=300 flush=1 -> err=0 read=11 wrote=44 bytes=ff fe 00 00 41 00 00 00 e9 00 00 00 ac 20 00 00 05 01 00 00 2d 4e 00 00 a0 00 00 00 fd ff 00 00 00 f6 01 00 fd ff 00 00 42 00 00 00 pending=0
+T UTF-32:upper room=300 flush=1 -> err=0 read=128 wrote=32 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T UTF-32:tail room=300 flush=1 -> err=0 read=11 wrote=3 units=fffd fffd fffd offsets=0 4 8 pending=0
+C UTF-32LE
+F UTF-32LE:text room=300 flush=1 -> err=0 read=11 wrote=40 bytes=41 00 00 00 e9 00 00 00 ac 20 00 00 05 01 00 00 2d 4e 00 00 a0 00 00 00 fd ff 00 00 00 f6 01 00 fd ff 00 00 42 00 00 00 pending=0
+T UTF-32LE:upper room=300 flush=1 -> err=0 read=128 wrote=32 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T UTF-32LE:tail room=300 flush=1 -> err=0 read=11 wrote=3 units=fffd fffd fffd offsets=0 4 8 pending=0
+C UTF-32BE
+F UTF-32BE:text room=300 flush=1 -> err=0 read=11 wrote=40 bytes=00 00 00 41 00 00 00 e9 00 00 20 ac 00 00 01 05 00 00 4e 2d 00 00 00 a0 00 00 ff fd 00 01 f6 00 00 00 ff fd 00 00 00 42 pending=0
+T UTF-32BE:upper room=300 flush=1 -> err=0 read=128 wrote=32 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T UTF-32BE:tail room=300 flush=1 -> err=0 read=11 wrote=3 units=fffd fffd fffd offsets=0 4 8 pending=0
+C ISO-8859-1
+F ISO-8859-1:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 1a 1a 1a a0 1a 1a 1a 42 pending=0
+T ISO-8859-1:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 008e 008f 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T ISO-8859-1:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0080 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C latin1
+F latin1:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 1a 1a 1a a0 1a 1a 1a 42 pending=0
+T latin1:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 008e 008f 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T latin1:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0080 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C l1
+F l1:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 1a 1a 1a a0 1a 1a 1a 42 pending=0
+T l1:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 008e 008f 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T l1:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0080 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C iso_8859-1
+F iso_8859-1:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 1a 1a 1a a0 1a 1a 1a 42 pending=0
+T iso_8859-1:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 008e 008f 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T iso_8859-1:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0080 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C ISO8859_1
+F ISO8859_1:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 1a 1a 1a a0 1a 1a 1a 42 pending=0
+T ISO8859_1:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 008e 008f 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T ISO8859_1:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0080 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C 8859_1
+F 8859_1:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 1a 1a 1a a0 1a 1a 1a 42 pending=0
+T 8859_1:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 008e 008f 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T 8859_1:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0080 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C US-ASCII
+F US-ASCII:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 1a 1a 1a 1a 1a 1a 1a 1a 42 pending=0
+T US-ASCII:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T US-ASCII:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C ascii
+F ascii:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 1a 1a 1a 1a 1a 1a 1a 1a 42 pending=0
+T ascii:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T ascii:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C ANSI_X3.4-1968
+F ANSI_X3.4-1968:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 1a 1a 1a 1a 1a 1a 1a 1a 42 pending=0
+T ANSI_X3.4-1968:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T ANSI_X3.4-1968:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C windows-1252
+F windows-1252:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 80 1a 1a a0 1a 1a 1a 42 pending=0
+T windows-1252:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=20ac 0081 201a 0192 201e 2026 2020 2021 02c6 2030 0160 2039 0152 008d 017d 008f 0090 2018 2019 201c 201d 2022 2013 2014 02dc 2122 0161 203a 0153 009d 017e 0178 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T windows-1252:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C cp1252
+F cp1252:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 80 1a 1a a0 1a 1a 1a 42 pending=0
+T cp1252:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=20ac 0081 201a 0192 201e 2026 2020 2021 02c6 2030 0160 2039 0152 008d 017d 008f 0090 2018 2019 201c 201d 2022 2013 2014 02dc 2122 0161 203a 0153 009d 017e 0178 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T cp1252:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C ibm-5348
+F ibm-5348:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 80 1a 1a a0 1a 1a 1a 42 pending=0
+T ibm-5348:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=20ac 0081 201a 0192 201e 2026 2020 2021 02c6 2030 0160 2039 0152 008d 017d 008f 0090 2018 2019 201c 201d 2022 2013 2014 02dc 2122 0161 203a 0153 009d 017e 0178 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T ibm-5348:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C windows-1250
+F windows-1250:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 80 b9 1a a0 1a 1a 1a 42 pending=0
+T windows-1250:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=20ac 0081 201a 0083 201e 2026 2020 2021 0088 2030 0160 2039 015a 0164 017d 0179 0090 2018 2019 201c 201d 2022 2013 2014 0098 2122 0161 203a 015b 0165 017e 017a 00a0 02c7 02d8 0141 00a4 0104 00a6 00a7 00a8 00a9 015e 00ab 00ac 00ad 00ae 017b 00b0 00b1 02db 0142 00b4 00b5 00b6 00b7 00b8 0105 015f 00bb 013d 02dd 013e 017c 0154 00c1 00c2 0102 00c4 0139 0106 00c7 010c 00c9 0118 00cb 011a 00cd 00ce 010e 0110 0143 0147 00d3 00d4 0150 00d6 00d7 0158 016e 00da 0170 00dc 00dd 0162 00df 0155 00e1 00e2 0103 00e4 013a 0107 00e7 010d 00e9 0119 00eb 011b 00ed 00ee 010f 0111 0144 0148 00f3 00f4 0151 00f6 00f7 0159 016f 00fa 0171 00fc 00fd 0163 02d9 pending=0
+T windows-1250:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 0164 0179 0090 0165 00a0 00a4 015e 0147 02d9 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C cp1250
+F cp1250:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 80 b9 1a a0 1a 1a 1a 42 pending=0
+T cp1250:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=20ac 0081 201a 0083 201e 2026 2020 2021 0088 2030 0160 2039 015a 0164 017d 0179 0090 2018 2019 201c 201d 2022 2013 2014 0098 2122 0161 203a 015b 0165 017e 017a 00a0 02c7 02d8 0141 00a4 0104 00a6 00a7 00a8 00a9 015e 00ab 00ac 00ad 00ae 017b 00b0 00b1 02db 0142 00b4 00b5 00b6 00b7 00b8 0105 015f 00bb 013d 02dd 013e 017c 0154 00c1 00c2 0102 00c4 0139 0106 00c7 010c 00c9 0118 00cb 011a 00cd 00ce 010e 0110 0143 0147 00d3 00d4 0150 00d6 00d7 0158 016e 00da 0170 00dc 00dd 0162 00df 0155 00e1 00e2 0103 00e4 013a 0107 00e7 010d 00e9 0119 00eb 011b 00ed 00ee 010f 0111 0144 0148 00f3 00f4 0151 00f6 00f7 0159 016f 00fa 0171 00fc 00fd 0163 02d9 pending=0
+T cp1250:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 0164 0179 0090 0165 00a0 00a4 015e 0147 02d9 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C windows-1251
+F windows-1251:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 1a 88 1a 1a a0 1a 1a 1a 42 pending=0
+T windows-1251:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0402 0403 201a 0453 201e 2026 2020 2021 20ac 2030 0409 2039 040a 040c 040b 040f 0452 2018 2019 201c 201d 2022 2013 2014 0098 2122 0459 203a 045a 045c 045b 045f 00a0 040e 045e 0408 00a4 0490 00a6 00a7 0401 00a9 0404 00ab 00ac 00ad 00ae 0407 00b0 00b1 0406 0456 0491 00b5 00b6 00b7 0451 2116 0454 00bb 0458 0405 0455 0457 0410 0411 0412 0413 0414 0415 0416 0417 0418 0419 041a 041b 041c 041d 041e 041f 0420 0421 0422 0423 0424 0425 0426 0427 0428 0429 042a 042b 042c 042d 042e 042f 0430 0431 0432 0433 0434 0435 0436 0437 0438 0439 043a 043b 043c 043d 043e 043f 0440 0441 0442 0443 0444 0445 0446 0447 0448 0449 044a 044b 044c 044d 044e 044f pending=0
+T windows-1251:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0402 0403 040c 040f 0452 045c 00a0 00a4 0404 0422 044f offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C cp1251
+F cp1251:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 1a 88 1a 1a a0 1a 1a 1a 42 pending=0
+T cp1251:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0402 0403 201a 0453 201e 2026 2020 2021 20ac 2030 0409 2039 040a 040c 040b 040f 0452 2018 2019 201c 201d 2022 2013 2014 0098 2122 0459 203a 045a 045c 045b 045f 00a0 040e 045e 0408 00a4 0490 00a6 00a7 0401 00a9 0404 00ab 00ac 00ad 00ae 0407 00b0 00b1 0406 0456 0491 00b5 00b6 00b7 0451 2116 0454 00bb 0458 0405 0455 0457 0410 0411 0412 0413 0414 0415 0416 0417 0418 0419 041a 041b 041c 041d 041e 041f 0420 0421 0422 0423 0424 0425 0426 0427 0428 0429 042a 042b 042c 042d 042e 042f 0430 0431 0432 0433 0434 0435 0436 0437 0438 0439 043a 043b 043c 043d 043e 043f 0440 0441 0442 0443 0444 0445 0446 0447 0448 0449 044a 044b 044c 044d 044e 044f pending=0
+T cp1251:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0402 0403 040c 040f 0452 045c 00a0 00a4 0404 0422 044f offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C windows-1253
+F windows-1253:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 1a 80 1a 1a a0 1a 1a 1a 42 pending=0
+T windows-1253:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=20ac 0081 201a 0192 201e 2026 2020 2021 0088 2030 008a 2039 008c 008d 008e 008f 0090 2018 2019 201c 201d 2022 2013 2014 0098 2122 009a 203a 009c 009d 009e 009f 00a0 0385 0386 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 2015 00b0 00b1 00b2 00b3 0384 00b5 00b6 00b7 0388 0389 038a 00bb 038c 00bd 038e 038f 0390 0391 0392 0393 0394 0395 0396 0397 0398 0399 039a 039b 039c 039d 039e 039f 03a0 03a1 fffd 03a3 03a4 03a5 03a6 03a7 03a8 03a9 03aa 03ab 03ac 03ad 03ae 03af 03b0 03b1 03b2 03b3 03b4 03b5 03b6 03b7 03b8 03b9 03ba 03bb 03bc 03bd 03be 03bf 03c0 03c1 03c2 03c3 03c4 03c5 03c6 03c7 03c8 03c9 03ca 03cb 03cc 03cd 03ce fffd pending=0
+T windows-1253:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 008d 008f 0090 009d 00a0 00a4 00aa fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C Shift_JIS
+F Shift_JIS:text room=300 flush=1 -> err=0 read=11 wrote=18 bytes=41 fc fc fc fc fc fc 92 86 fc fc fc fc fc fc fc fc 42 pending=0
+T Shift_JIS:upper room=300 flush=1 -> err=0 read=128 wrote=98 units=001a 2260 30e4 fffd 32a7 708e 65e7 514b 7f72 846c 706f 6953 5229 5292 5c46 64bc 6cdb ff61 ff62 ff63 ff64 ff65 ff66 ff67 ff68 ff69 ff6a ff6b ff6c ff6d ff6e ff6f ff70 ff71 ff72 ff73 ff74 ff75 ff76 ff77 ff78 ff79 ff7a ff7b ff7c ff7d ff7e ff7f ff80 ff81 ff82 ff83 ff84 ff85 ff86 ff87 ff88 ff89 ff8a ff8b ff8c ff8d ff8e ff8f ff90 ff91 ff92 ff93 ff94 ff95 ff96 ff97 ff98 ff99 ff9a ff9b ff9c ff9d ff9e ff9f 73ee 7ca4 849f 8dda 97dc fffd fffd 2170 e0b0 e22a e3a4 e51e e698 6d87 001a 001a 001a 001a pending=0
+T Shift_JIS:tail room=300 flush=1 -> err=0 read=11 wrote=8 units=001a 2033 7f72 64d2 ff64 ff6a ff92 001a offsets=0 1 3 5 7 8 9 10 pending=0
+C SJIS
+F SJIS:text room=300 flush=1 -> err=0 read=11 wrote=18 bytes=41 fc fc fc fc fc fc 92 86 fc fc fc fc fc fc fc fc 42 pending=0
+T SJIS:upper room=300 flush=1 -> err=0 read=128 wrote=98 units=001a 2260 30e4 fffd 32a7 708e 65e7 514b 7f72 846c 706f 6953 5229 5292 5c46 64bc 6cdb ff61 ff62 ff63 ff64 ff65 ff66 ff67 ff68 ff69 ff6a ff6b ff6c ff6d ff6e ff6f ff70 ff71 ff72 ff73 ff74 ff75 ff76 ff77 ff78 ff79 ff7a ff7b ff7c ff7d ff7e ff7f ff80 ff81 ff82 ff83 ff84 ff85 ff86 ff87 ff88 ff89 ff8a ff8b ff8c ff8d ff8e ff8f ff90 ff91 ff92 ff93 ff94 ff95 ff96 ff97 ff98 ff99 ff9a ff9b ff9c ff9d ff9e ff9f 73ee 7ca4 849f 8dda 97dc fffd fffd 2170 e0b0 e22a e3a4 e51e e698 6d87 001a 001a 001a 001a pending=0
+T SJIS:tail room=300 flush=1 -> err=0 read=11 wrote=8 units=001a 2033 7f72 64d2 ff64 ff6a ff92 001a offsets=0 1 3 5 7 8 9 10 pending=0
+C windows-31j
+F windows-31j:text room=300 flush=1 -> err=0 read=11 wrote=18 bytes=41 fc fc fc fc fc fc 92 86 fc fc fc fc fc fc fc fc 42 pending=0
+T windows-31j:upper room=300 flush=1 -> err=0 read=128 wrote=98 units=001a 2260 30e4 fffd 32a7 708e 65e7 514b 7f72 846c 706f 6953 5229 5292 5c46 64bc 6cdb ff61 ff62 ff63 ff64 ff65 ff66 ff67 ff68 ff69 ff6a ff6b ff6c ff6d ff6e ff6f ff70 ff71 ff72 ff73 ff74 ff75 ff76 ff77 ff78 ff79 ff7a ff7b ff7c ff7d ff7e ff7f ff80 ff81 ff82 ff83 ff84 ff85 ff86 ff87 ff88 ff89 ff8a ff8b ff8c ff8d ff8e ff8f ff90 ff91 ff92 ff93 ff94 ff95 ff96 ff97 ff98 ff99 ff9a ff9b ff9c ff9d ff9e ff9f 73ee 7ca4 849f 8dda 97dc fffd fffd 2170 e0b0 e22a e3a4 e51e e698 6d87 001a 001a 001a 001a pending=0
+T windows-31j:tail room=300 flush=1 -> err=0 read=11 wrote=8 units=001a 2033 7f72 64d2 ff64 ff6a ff92 001a offsets=0 1 3 5 7 8 9 10 pending=0
+C cp932
+F cp932:text room=300 flush=1 -> err=0 read=11 wrote=18 bytes=41 fc fc fc fc fc fc 92 86 fc fc fc fc fc fc fc fc 42 pending=0
+T cp932:upper room=300 flush=1 -> err=0 read=128 wrote=98 units=001a 2260 30e4 fffd 32a7 708e 65e7 514b 7f72 846c 706f 6953 5229 5292 5c46 64bc 6cdb ff61 ff62 ff63 ff64 ff65 ff66 ff67 ff68 ff69 ff6a ff6b ff6c ff6d ff6e ff6f ff70 ff71 ff72 ff73 ff74 ff75 ff76 ff77 ff78 ff79 ff7a ff7b ff7c ff7d ff7e ff7f ff80 ff81 ff82 ff83 ff84 ff85 ff86 ff87 ff88 ff89 ff8a ff8b ff8c ff8d ff8e ff8f ff90 ff91 ff92 ff93 ff94 ff95 ff96 ff97 ff98 ff99 ff9a ff9b ff9c ff9d ff9e ff9f 73ee 7ca4 849f 8dda 97dc fffd fffd 2170 e0b0 e22a e3a4 e51e e698 6d87 001a 001a 001a 001a pending=0
+T cp932:tail room=300 flush=1 -> err=0 read=11 wrote=8 units=001a 2033 7f72 64d2 ff64 ff6a ff92 001a offsets=0 1 3 5 7 8 9 10 pending=0
+C MS932
+F MS932:text room=300 flush=1 -> err=0 read=11 wrote=18 bytes=41 fc fc fc fc fc fc 92 86 fc fc fc fc fc fc fc fc 42 pending=0
+T MS932:upper room=300 flush=1 -> err=0 read=128 wrote=98 units=001a 2260 30e4 fffd 32a7 708e 65e7 514b 7f72 846c 706f 6953 5229 5292 5c46 64bc 6cdb ff61 ff62 ff63 ff64 ff65 ff66 ff67 ff68 ff69 ff6a ff6b ff6c ff6d ff6e ff6f ff70 ff71 ff72 ff73 ff74 ff75 ff76 ff77 ff78 ff79 ff7a ff7b ff7c ff7d ff7e ff7f ff80 ff81 ff82 ff83 ff84 ff85 ff86 ff87 ff88 ff89 ff8a ff8b ff8c ff8d ff8e ff8f ff90 ff91 ff92 ff93 ff94 ff95 ff96 ff97 ff98 ff99 ff9a ff9b ff9c ff9d ff9e ff9f 73ee 7ca4 849f 8dda 97dc fffd fffd 2170 e0b0 e22a e3a4 e51e e698 6d87 001a 001a 001a 001a pending=0
+T MS932:tail room=300 flush=1 -> err=0 read=11 wrote=8 units=001a 2033 7f72 64d2 ff64 ff6a ff92 001a offsets=0 1 3 5 7 8 9 10 pending=0
+C windows-932
+F windows-932:text room=300 flush=1 -> err=0 read=11 wrote=18 bytes=41 fc fc fc fc fc fc 92 86 fc fc fc fc fc fc fc fc 42 pending=0
+T windows-932:upper room=300 flush=1 -> err=0 read=128 wrote=98 units=001a 2260 30e4 fffd 32a7 708e 65e7 514b 7f72 846c 706f 6953 5229 5292 5c46 64bc 6cdb ff61 ff62 ff63 ff64 ff65 ff66 ff67 ff68 ff69 ff6a ff6b ff6c ff6d ff6e ff6f ff70 ff71 ff72 ff73 ff74 ff75 ff76 ff77 ff78 ff79 ff7a ff7b ff7c ff7d ff7e ff7f ff80 ff81 ff82 ff83 ff84 ff85 ff86 ff87 ff88 ff89 ff8a ff8b ff8c ff8d ff8e ff8f ff90 ff91 ff92 ff93 ff94 ff95 ff96 ff97 ff98 ff99 ff9a ff9b ff9c ff9d ff9e ff9f 73ee 7ca4 849f 8dda 97dc fffd fffd 2170 e0b0 e22a e3a4 e51e e698 6d87 001a 001a 001a 001a pending=0
+T windows-932:tail room=300 flush=1 -> err=0 read=11 wrote=8 units=001a 2033 7f72 64d2 ff64 ff6a ff92 001a offsets=0 1 3 5 7 8 9 10 pending=0
+C GBK
+F GBK:text room=300 flush=1 -> err=0 read=11 wrote=12 bytes=41 a8 a6 80 3f d6 d0 3f 3f 3f 3f 42 pending=0
+T GBK:upper room=300 flush=1 -> err=0 read=128 wrote=65 units=20ac 4e97 510e 5397 5672 589b 5abd 5d15 5f41 61ad 6442 667c 68d9 6ac4 6d14 6f6a 715a 3001 ffe5 30a6 0416 2506 e069 e127 e1e5 8f88 7092 5200 72af 8d2d 60a3 9a84 5777 8c05 5a9a 724c 4fa8 5892 9882 81c0 95f2 5ca9 91c9 7f69 68d5 4edd 572e 8489 54d9 5f95 6c85 5f50 73b7 6b9b 8171 770d 9573 8031 7bdd 8c8a 9f2c e2eb e3a9 e467 f8f5 pending=0
+T GBK:tail room=300 flush=1 -> err=0 read=11 wrote=7 units=20ac 4eb6 5f41 6f6c 304a fffd f8f5 offsets=0 1 3 5 7 9 10 pending=0
+C cp936
+F cp936:text room=300 flush=1 -> err=0 read=11 wrote=12 bytes=41 a8 a6 80 3f d6 d0 3f 3f 3f 3f 42 pending=0
+T cp936:upper room=300 flush=1 -> err=0 read=128 wrote=65 units=20ac 4e97 510e 5397 5672 589b 5abd 5d15 5f41 61ad 6442 667c 68d9 6ac4 6d14 6f6a 715a 3001 ffe5 30a6 0416 2506 e069 e127 e1e5 8f88 7092 5200 72af 8d2d 60a3 9a84 5777 8c05 5a9a 724c 4fa8 5892 9882 81c0 95f2 5ca9 91c9 7f69 68d5 4edd 572e 8489 54d9 5f95 6c85 5f50 73b7 6b9b 8171 770d 9573 8031 7bdd 8c8a 9f2c e2eb e3a9 e467 f8f5 pending=0
+T cp936:tail room=300 flush=1 -> err=0 read=11 wrote=7 units=20ac 4eb6 5f41 6f6c 304a fffd f8f5 offsets=0 1 3 5 7 9 10 pending=0
+C windows-936
+F windows-936:text room=300 flush=1 -> err=0 read=11 wrote=12 bytes=41 a8 a6 80 3f d6 d0 3f 3f 3f 3f 42 pending=0
+T windows-936:upper room=300 flush=1 -> err=0 read=128 wrote=65 units=20ac 4e97 510e 5397 5672 589b 5abd 5d15 5f41 61ad 6442 667c 68d9 6ac4 6d14 6f6a 715a 3001 ffe5 30a6 0416 2506 e069 e127 e1e5 8f88 7092 5200 72af 8d2d 60a3 9a84 5777 8c05 5a9a 724c 4fa8 5892 9882 81c0 95f2 5ca9 91c9 7f69 68d5 4edd 572e 8489 54d9 5f95 6c85 5f50 73b7 6b9b 8171 770d 9573 8031 7bdd 8c8a 9f2c e2eb e3a9 e467 f8f5 pending=0
+T windows-936:tail room=300 flush=1 -> err=0 read=11 wrote=7 units=20ac 4eb6 5f41 6f6c 304a fffd f8f5 offsets=0 1 3 5 7 9 10 pending=0
+C GB2312
+F GB2312:text room=300 flush=1 -> err=0 read=11 wrote=17 bytes=41 a8 a6 a1 a1 a1 a1 d6 d0 1a a1 a1 a1 a1 a1 a1 42 pending=0
+T GB2312:upper room=300 flush=1 -> err=0 read=128 wrote=81 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 001a 001a 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 001a 3001 ffe5 30a6 0416 2506 e10d e1cb e289 8f88 7092 5200 72af 8d2d 60a3 9a84 5777 8c05 5a9a 724c 4fa8 5892 9882 81c0 95f2 5ca9 91c9 7f69 68d5 4edd 572e 8489 54d9 5f95 6c85 5f50 73b7 6b9b 8171 770d 9573 8031 7bdd 8c8a 9f2c e394 e452 e510 001a pending=0
+T GB2312:tail room=300 flush=1 -> err=0 read=11 wrote=9 units=0080 0081 008d 001a 0090 009d 001a 304a fffd offsets=0 1 2 3 4 5 6 7 9 pending=0
+C GB18030
+F GB18030:text room=300 flush=1 -> err=0 read=11 wrote=25 bytes=41 a8 a6 a2 e3 81 30 8c 32 d6 d0 81 30 84 32 84 31 a4 37 94 39 fc 36 1a 42 pending=0
+T GB18030:upper room=300 flush=1 -> err=0 read=128 wrote=65 units=fffd 4e97 510e 5397 5672 589b 5abd 5d15 5f41 61ad 6442 667c 68d9 6ac4 6d14 6f6a 715a 3001 ffe5 30a6 0416 2506 e069 e127 e1e5 8f88 7092 5200 72af 8d2d 60a3 9a84 5777 8c05 5a9a 724c 4fa8 5892 9882 81c0 95f2 5ca9 91c9 7f69 68d5 4edd 572e 8489 54d9 5f95 6c85 5f50 73b7 6b9b 8171 770d 9573 8031 7bdd 8c8a 9f2c e2eb e3a9 e467 fffd pending=0
+T GB18030:tail room=300 flush=1 -> err=0 read=11 wrote=6 units=fffd 4eb6 5f41 6f6c 304a fffd offsets=0 1 3 5 7 9 pending=0
+C Big5
+F Big5:text room=300 flush=1 -> err=0 read=11 wrote=12 bytes=41 3f a3 e1 3f a4 a4 3f 3f 3f 3f 42 pending=0
+T Big5:upper room=300 flush=1 -> err=0 read=128 wrote=65 units=0080 fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fe5c 3113 5b83 593e 5e1a 578b 964b 79e3 6372 9677 7d6e 6ea2 5283 905e 8768 8783 8b1d 85e5 9f6a f775 5734 4f6e 8fd3 73bf 65c2 8872 6b36 8db9 6b39 8a58 68f0 846e 6475 8720 6a09 8ce5 6fcb 930e 81bc 7014 56a6 9ec0 861c 8832 256d e137 e273 f8f8 pending=0
+T Big5:tail room=300 flush=1 -> err=0 read=11 wrote=7 units=0080 fffd fffd fffd 4e91 fffd f8f8 offsets=0 1 3 5 7 9 10 pending=0
+C cp950
+F cp950:text room=300 flush=1 -> err=0 read=11 wrote=16 bytes=41 7f c8 fe c8 fe a4 a4 7f c8 fe c8 fe c8 fe 42 pending=0
+T cp950:upper room=300 flush=1 -> err=0 read=128 wrote=65 units=001a f6b2 f6f4 f736 f778 f7ba f7fc fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fe5c 3113 5b83 593e 5e1a 578b 964b 79e3 6372 9677 7d6e 6ea2 5283 905e 8768 8783 8b1d 85e5 9f6a 30cc 5734 4f6e 8fd3 73bf 65c2 8872 6b36 8db9 6b39 8a58 68f0 846e 6475 8720 6a09 8ce5 6fcb 930e 81bc 7014 56a6 9ec0 861c 8832 f837 e137 e273 001a pending=0
+T cp950:tail room=300 flush=1 -> err=0 read=11 wrote=7 units=001a f6bd fffd fffd 4e91 001a 001a offsets=0 1 3 5 7 9 10 pending=0
+C windows-950
+F windows-950:text room=300 flush=1 -> err=0 read=11 wrote=12 bytes=41 3f a3 e1 3f a4 a4 3f 3f 3f 3f 42 pending=0
+T windows-950:upper room=300 flush=1 -> err=0 read=128 wrote=65 units=0080 fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fe5c 3113 5b83 593e 5e1a 578b 964b 79e3 6372 9677 7d6e 6ea2 5283 905e 8768 8783 8b1d 85e5 9f6a f775 5734 4f6e 8fd3 73bf 65c2 8872 6b36 8db9 6b39 8a58 68f0 846e 6475 8720 6a09 8ce5 6fcb 930e 81bc 7014 56a6 9ec0 861c 8832 256d e137 e273 f8f8 pending=0
+T windows-950:tail room=300 flush=1 -> err=0 read=11 wrote=7 units=0080 fffd fffd fffd 4e91 fffd f8f8 offsets=0 1 3 5 7 9 10 pending=0
+C EUC-KR
+F EUC-KR:text room=300 flush=1 -> err=0 read=11 wrote=16 bytes=41 1a af fe af fe f1 e9 1a af fe af fe af fe 42 pending=0
+T EUC-KR:upper room=300 flush=1 -> err=0 read=128 wrote=81 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 001a 001a 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 001a 3001 ff04 2175 33a4 00f8 30ac fffd fffd ad49 b0ab b3c5 b807 bb54 bee4 c2ad c624 c88c ccd0 d0ec d53d e029 76d6 8aa5 570b 55ab 6207 5006 5398 63cf 767d 7e43 55c7 98e1 5bb8 81c6 9810 9685 81ba f9fa 7a7d 589e 5f69 5145 5742 6c86 6a3a 8a70 001a pending=0
+T EUC-KR:tail room=300 flush=1 -> err=0 read=11 wrote=9 units=0080 0081 008d 001a 0090 009d 001a 313a fffd offsets=0 1 2 3 4 5 6 7 9 pending=0
+C cp949
+F cp949:text room=300 flush=1 -> err=0 read=11 wrote=16 bytes=41 7f af fe af fe f1 e9 7f af fe af fe af fe 42 pending=0
+T cp949:upper room=300 flush=1 -> err=0 read=128 wrote=72 units=00a2 00ac 005c 203e 00a6 001a 001a 001a 001a 001a 001a 001a 001a 001a 001a fffd fffd fffd fffd fffd fffd fffd fffd fffd 3001 ff04 2175 33a4 00f8 30ac fffd fffd ad49 b0ab b3c5 b807 bb54 bee4 c2ad c624 c88c ccd0 d0ec d53d e029 76d6 8aa5 570b 55ab 6207 5006 5398 63cf 767d 7e43 55c7 98e1 5bb8 81c6 9810 9685 81ba f9fa 7a7d 589e 5f69 5145 5742 6c86 6a3a 8a70 001a pending=0
+T cp949:tail room=300 flush=1 -> err=0 read=11 wrote=7 units=00a2 00ac 001a fffd fffd 313a fffd offsets=0 1 2 3 5 7 9 pending=0
+C windows-949
+F windows-949:text room=300 flush=1 -> err=0 read=11 wrote=12 bytes=41 3f a2 e6 3f f1 e9 3f 3f 3f 3f 42 pending=0
+T windows-949:upper room=300 flush=1 -> err=0 read=128 wrote=65 units=0080 ac57 ae42 b00a b1e0 b3b7 b576 b70b b8d3 baa4 bc6e be2d bfd5 c19e c36b c506 c71d 3001 ff04 2175 33a4 00f8 30ac fffd fffd ad49 b0ab b3c5 b807 bb54 bee4 c2ad c624 c88c ccd0 d0ec d53d e029 76d6 8aa5 570b 55ab 6207 5006 5398 63cf 767d 7e43 55c7 98e1 5bb8 81c6 9810 9685 81ba f9fa 7a7d 589e 5f69 5145 5742 6c86 6a3a 8a70 f8f7 pending=0
+T windows-949:tail room=300 flush=1 -> err=0 read=11 wrote=7 units=0080 ac64 b8d3 c508 313a fffd f8f7 offsets=0 1 3 5 7 9 10 pending=0
+C KS_C_5601-1987
+F KS_C_5601-1987:text room=300 flush=1 -> err=0 read=11 wrote=12 bytes=41 3f a2 e6 3f f1 e9 3f 3f 3f 3f 42 pending=0
+T KS_C_5601-1987:upper room=300 flush=1 -> err=0 read=128 wrote=65 units=0080 ac57 ae42 b00a b1e0 b3b7 b576 b70b b8d3 baa4 bc6e be2d bfd5 c19e c36b c506 c71d 3001 ff04 2175 33a4 00f8 30ac fffd fffd ad49 b0ab b3c5 b807 bb54 bee4 c2ad c624 c88c ccd0 d0ec d53d e029 76d6 8aa5 570b 55ab 6207 5006 5398 63cf 767d 7e43 55c7 98e1 5bb8 81c6 9810 9685 81ba f9fa 7a7d 589e 5f69 5145 5742 6c86 6a3a 8a70 f8f7 pending=0
+T KS_C_5601-1987:tail room=300 flush=1 -> err=0 read=11 wrote=7 units=0080 ac64 b8d3 c508 313a fffd f8f7 offsets=0 1 3 5 7 9 10 pending=0
+C IBM437
+F IBM437:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 82 7f 7f 7f ff 7f 7f 7f 42 pending=0
+T IBM437:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=00c7 00fc 00e9 00e2 00e4 00e0 00e5 00e7 00ea 00eb 00e8 00ef 00ee 00ec 00c4 00c5 00c9 00e6 00c6 00f4 00f6 00f2 00fb 00f9 00ff 00d6 00dc 00a2 00a3 00a5 20a7 0192 00e1 00ed 00f3 00fa 00f1 00d1 00aa 00ba 00bf 2310 00ac 00bd 00bc 00a1 00ab 00bb 2591 2592 2593 2502 2524 2561 2562 2556 2555 2563 2551 2557 255d 255c 255b 2510 2514 2534 252c 251c 2500 253c 255e 255f 255a 2554 2569 2566 2560 2550 256c 2567 2568 2564 2565 2559 2558 2552 2553 256b 256a 2518 250c 2588 2584 258c 2590 2580 03b1 00df 0393 03c0 03a3 03c3 03bc 03c4 03a6 0398 03a9 03b4 221e 03c6 03b5 2229 2261 00b1 2265 2264 2320 2321 00f7 2248 00b0 2219 00b7 221a 207f 00b2 25a0 00a0 pending=0
+T IBM437:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=00c7 00fc 00ec 00c5 00c9 00a5 00e1 00f1 00ac 2565 00a0 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C cp437
+F cp437:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 82 7f 7f 7f ff 7f 7f 7f 42 pending=0
+T cp437:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=00c7 00fc 00e9 00e2 00e4 00e0 00e5 00e7 00ea 00eb 00e8 00ef 00ee 00ec 00c4 00c5 00c9 00e6 00c6 00f4 00f6 00f2 00fb 00f9 00ff 00d6 00dc 00a2 00a3 00a5 20a7 0192 00e1 00ed 00f3 00fa 00f1 00d1 00aa 00ba 00bf 2310 00ac 00bd 00bc 00a1 00ab 00bb 2591 2592 2593 2502 2524 2561 2562 2556 2555 2563 2551 2557 255d 255c 255b 2510 2514 2534 252c 251c 2500 253c 255e 255f 255a 2554 2569 2566 2560 2550 256c 2567 2568 2564 2565 2559 2558 2552 2553 256b 256a 2518 250c 2588 2584 258c 2590 2580 03b1 00df 0393 03c0 03a3 03c3 03bc 03c4 03a6 0398 03a9 03b4 221e 03c6 03b5 2229 2261 00b1 2265 2264 2320 2321 00f7 2248 00b0 2219 00b7 221a 207f 00b2 25a0 00a0 pending=0
+T cp437:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=00c7 00fc 00ec 00c5 00c9 00a5 00e1 00f1 00ac 2565 00a0 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C 437
+F 437:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 82 7f 7f 7f ff 7f 7f 7f 42 pending=0
+T 437:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=00c7 00fc 00e9 00e2 00e4 00e0 00e5 00e7 00ea 00eb 00e8 00ef 00ee 00ec 00c4 00c5 00c9 00e6 00c6 00f4 00f6 00f2 00fb 00f9 00ff 00d6 00dc 00a2 00a3 00a5 20a7 0192 00e1 00ed 00f3 00fa 00f1 00d1 00aa 00ba 00bf 2310 00ac 00bd 00bc 00a1 00ab 00bb 2591 2592 2593 2502 2524 2561 2562 2556 2555 2563 2551 2557 255d 255c 255b 2510 2514 2534 252c 251c 2500 253c 255e 255f 255a 2554 2569 2566 2560 2550 256c 2567 2568 2564 2565 2559 2558 2552 2553 256b 256a 2518 250c 2588 2584 258c 2590 2580 03b1 00df 0393 03c0 03a3 03c3 03bc 03c4 03a6 0398 03a9 03b4 221e 03c6 03b5 2229 2261 00b1 2265 2264 2320 2321 00f7 2248 00b0 2219 00b7 221a 207f 00b2 25a0 00a0 pending=0
+T 437:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=00c7 00fc 00ec 00c5 00c9 00a5 00e1 00f1 00ac 2565 00a0 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C IBM850
+F IBM850:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 82 7f 7f 7f ff 7f 7f 7f 42 pending=0
+T IBM850:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=00c7 00fc 00e9 00e2 00e4 00e0 00e5 00e7 00ea 00eb 00e8 00ef 00ee 00ec 00c4 00c5 00c9 00e6 00c6 00f4 00f6 00f2 00fb 00f9 00ff 00d6 00dc 00f8 00a3 00d8 00d7 0192 00e1 00ed 00f3 00fa 00f1 00d1 00aa 00ba 00bf 00ae 00ac 00bd 00bc 00a1 00ab 00bb 2591 2592 2593 2502 2524 00c1 00c2 00c0 00a9 2563 2551 2557 255d 00a2 00a5 2510 2514 2534 252c 251c 2500 253c 00e3 00c3 255a 2554 2569 2566 2560 2550 256c 00a4 00f0 00d0 00ca 00cb 00c8 0131 00cd 00ce 00cf 2518 250c 2588 2584 00a6 00cc 2580 00d3 00df 00d4 00d2 00f5 00d5 00b5 00fe 00de 00da 00db 00d9 00fd 00dd 00af 00b4 00ad 00b1 2017 00be 00b6 00a7 00f7 00b8 00b0 00a8 00b7 00b9 00b3 00b2 25a0 00a0 pending=0
+T IBM850:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=00c7 00fc 00ec 00c5 00c9 00d8 00e1 00f1 00ac 00ca 00a0 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C cp850
+F cp850:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 82 7f 7f 7f ff 7f 7f 7f 42 pending=0
+T cp850:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=00c7 00fc 00e9 00e2 00e4 00e0 00e5 00e7 00ea 00eb 00e8 00ef 00ee 00ec 00c4 00c5 00c9 00e6 00c6 00f4 00f6 00f2 00fb 00f9 00ff 00d6 00dc 00f8 00a3 00d8 00d7 0192 00e1 00ed 00f3 00fa 00f1 00d1 00aa 00ba 00bf 00ae 00ac 00bd 00bc 00a1 00ab 00bb 2591 2592 2593 2502 2524 00c1 00c2 00c0 00a9 2563 2551 2557 255d 00a2 00a5 2510 2514 2534 252c 251c 2500 253c 00e3 00c3 255a 2554 2569 2566 2560 2550 256c 00a4 00f0 00d0 00ca 00cb 00c8 0131 00cd 00ce 00cf 2518 250c 2588 2584 00a6 00cc 2580 00d3 00df 00d4 00d2 00f5 00d5 00b5 00fe 00de 00da 00db 00d9 00fd 00dd 00af 00b4 00ad 00b1 2017 00be 00b6 00a7 00f7 00b8 00b0 00a8 00b7 00b9 00b3 00b2 25a0 00a0 pending=0
+T cp850:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=00c7 00fc 00ec 00c5 00c9 00d8 00e1 00f1 00ac 00ca 00a0 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C IBM852
+F IBM852:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 82 7f a5 7f ff 7f 7f 7f 42 pending=0
+T IBM852:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=00c7 00fc 00e9 00e2 00e4 016f 0107 00e7 0142 00eb 0150 0151 00ee 0179 00c4 0106 00c9 0139 013a 00f4 00f6 013d 013e 015a 015b 00d6 00dc 0164 0165 0141 00d7 010d 00e1 00ed 00f3 00fa 0104 0105 017d 017e 0118 0119 fffd 017a 010c 015f 00ab 00bb 2591 2592 2593 2502 2524 00c1 00c2 011a 015e 2563 2551 2557 255d 017b 017c 2510 2514 2534 252c 251c 2500 253c 0102 0103 255a 2554 2569 2566 2560 2550 256c 00a4 0111 0110 010e 00cb 010f 0147 00cd 00ce 011b 2518 250c 2588 2584 0162 016e 2580 00d3 00df 00d4 0143 0144 0148 0160 0161 0154 00da 0155 0170 00fd 00dd 0163 00b4 00ad 02dd 02db 02c7 02d8 00a7 00f7 00b8 00b0 00a8 02d9 0171 0158 0159 25a0 00a0 pending=0
+T IBM852:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=00c7 00fc 0179 0106 00c9 0141 00e1 0104 fffd 010e 00a0 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C IBM866
+F IBM866:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 7f 7f 7f 7f ff 7f 7f 7f 42 pending=0
+T IBM866:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0410 0411 0412 0413 0414 0415 0416 0417 0418 0419 041a 041b 041c 041d 041e 041f 0420 0421 0422 0423 0424 0425 0426 0427 0428 0429 042a 042b 042c 042d 042e 042f 0430 0431 0432 0433 0434 0435 0436 0437 0438 0439 043a 043b 043c 043d 043e 043f 2591 2592 2593 2502 2524 2561 2562 2556 2555 2563 2551 2557 255d 255c 255b 2510 2514 2534 252c 251c 2500 253c 255e 255f 255a 2554 2569 2566 2560 2550 256c 2567 2568 2564 2565 2559 2558 2552 2553 256b 256a 2518 250c 2588 2584 258c 2590 2580 0440 0441 0442 0443 0444 0445 0446 0447 0448 0449 044a 044b 044c 044d 044e 044f 0401 0451 0404 0454 0407 0457 040e 045e 00b0 2219 00b7 221a 2116 00a4 25a0 00a0 pending=0
+T IBM866:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0410 0411 041d 041f 0420 042d 0430 0434 043a 2565 00a0 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C cp866
+F cp866:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 7f 7f 7f 7f ff 7f 7f 7f 42 pending=0
+T cp866:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0410 0411 0412 0413 0414 0415 0416 0417 0418 0419 041a 041b 041c 041d 041e 041f 0420 0421 0422 0423 0424 0425 0426 0427 0428 0429 042a 042b 042c 042d 042e 042f 0430 0431 0432 0433 0434 0435 0436 0437 0438 0439 043a 043b 043c 043d 043e 043f 2591 2592 2593 2502 2524 2561 2562 2556 2555 2563 2551 2557 255d 255c 255b 2510 2514 2534 252c 251c 2500 253c 255e 255f 255a 2554 2569 2566 2560 2550 256c 2567 2568 2564 2565 2559 2558 2552 2553 256b 256a 2518 250c 2588 2584 258c 2590 2580 0440 0441 0442 0443 0444 0445 0446 0447 0448 0449 044a 044b 044c 044d 044e 044f 0401 0451 0404 0454 0407 0457 040e 045e 00b0 2219 00b7 221a 2116 00a4 25a0 00a0 pending=0
+T cp866:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0410 0411 041d 041f 0420 042d 0430 0434 043a 2565 00a0 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C KOI8-R
+F KOI8-R:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 1a 1a 1a 1a 9a 1a 1a 1a 42 pending=0
+T KOI8-R:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=2500 2502 250c 2510 2514 2518 251c 2524 252c 2534 253c 2580 2584 2588 258c 2590 2591 2592 2593 2320 25a0 2219 221a 2248 2264 2265 00a0 2321 00b0 00b2 00b7 00f7 2550 2551 2552 0451 2553 2554 2555 2556 2557 2558 2559 255a 255b 255c 255d 255e 255f 2560 2561 0401 2562 2563 2564 2565 2566 2567 2568 2569 256a 256b 256c 00a9 044e 0430 0431 0446 0434 0435 0444 0433 0445 0438 0439 043a 043b 043c 043d 043e 043f 044f 0440 0441 0442 0443 0436 0432 044c 044b 0437 0448 044d 0449 0447 044a 042e 0410 0411 0426 0414 0415 0424 0413 0425 0418 0419 041a 041b 041c 041d 041e 041f 042f 0420 0421 0422 0423 0416 0412 042c 042b 0417 0428 042d 0429 0427 042a pending=0
+T KOI8-R:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=2500 2502 2588 2590 2591 00b2 2550 2553 2559 0440 042a offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C ISO-8859-2
+F ISO-8859-2:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 1a b1 1a a0 1a 1a 1a 42 pending=0
+T ISO-8859-2:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 008e 008f 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 00a0 0104 02d8 0141 00a4 013d 015a 00a7 00a8 0160 015e 0164 0179 00ad 017d 017b 00b0 0105 02db 0142 00b4 013e 015b 02c7 00b8 0161 015f 0165 017a 02dd 017e 017c 0154 00c1 00c2 0102 00c4 0139 0106 00c7 010c 00c9 0118 00cb 011a 00cd 00ce 010e 0110 0143 0147 00d3 00d4 0150 00d6 00d7 0158 016e 00da 0170 00dc 00dd 0162 00df 0155 00e1 00e2 0103 00e4 013a 0107 00e7 010d 00e9 0119 00eb 011b 00ed 00ee 010f 0111 0144 0148 00f3 00f4 0151 00f6 00f7 0159 016f 00fa 0171 00fc 00fd 0163 02d9 pending=0
+T ISO-8859-2:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0080 0081 008d 008f 0090 009d 00a0 00a4 015e 0147 02d9 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C ISO-8859-5
+F ISO-8859-5:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 1a 1a 1a 1a a0 1a 1a 1a 42 pending=0
+T ISO-8859-5:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 008e 008f 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 00a0 0401 0402 0403 0404 0405 0406 0407 0408 0409 040a 040b 040c 00ad 040e 040f 0410 0411 0412 0413 0414 0415 0416 0417 0418 0419 041a 041b 041c 041d 041e 041f 0420 0421 0422 0423 0424 0425 0426 0427 0428 0429 042a 042b 042c 042d 042e 042f 0430 0431 0432 0433 0434 0435 0436 0437 0438 0439 043a 043b 043c 043d 043e 043f 0440 0441 0442 0443 0444 0445 0446 0447 0448 0449 044a 044b 044c 044d 044e 044f 2116 0451 0452 0453 0454 0455 0456 0457 0458 0459 045a 045b 045c 00a7 045e 045f pending=0
+T ISO-8859-5:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0080 0081 008d 008f 0090 009d 00a0 0404 040a 0432 045f offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C ISO-8859-15
+F ISO-8859-15:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 a4 1a 1a a0 1a 1a 1a 42 pending=0
+T ISO-8859-15:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 008e 008f 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 00a0 00a1 00a2 00a3 20ac 00a5 0160 00a7 0161 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 017d 00b5 00b6 00b7 017e 00b9 00ba 00bb 0152 0153 0178 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 00f0 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 00fd 00fe 00ff pending=0
+T ISO-8859-15:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=0080 0081 008d 008f 0090 009d 00a0 20ac 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C EUC-JP
+F EUC-JP:text room=300 flush=1 -> err=0 read=11 wrote=20 bytes=41 8f ab b1 f4 fe 8f ab a8 c3 e6 f4 fe f4 fe f4 fe f4 fe 42 pending=0
+T EUC-JP:upper room=300 flush=1 -> err=0 read=128 wrote=81 units=0080 0081 0082 0083 0084 0085 0086 0087 0088 0089 008a 008b 008c 008d 001a 001a 0090 0091 0092 0093 0094 0095 0096 0097 0098 0099 009a 009b 009c 009d 009e 009f 001a 3001 fffd 30a6 0416 fffd fffd 246d fffd 6e26 6168 507d 4fc2 676d 7e82 5f93 795e 758e 56e3 514e 6ce2 54c1 5317 6d0b 6900 51ab 5616 5b5b 5fe4 63a3 6840 6bf3 70d9 75f0 9083 7e59 827e 8709 8b16 9087 95dc 9ad3 9f61 fffd fffd 5dd0 9115 fffd 001a pending=0
+T EUC-JP:tail room=300 flush=1 -> err=0 read=11 wrote=9 units=0080 0081 008d 001a 0090 009d 001a 304a fffd offsets=0 1 2 3 4 5 6 7 9 pending=0
+C ISO-2022-JP
+F ISO-2022-JP:text room=300 flush=1 -> err=0 read=11 wrote=17 bytes=41 1a 1a 1a 1b 24 42 43 66 1b 28 42 1a 1a 1a 1a 42 pending=0
+T ISO-2022-JP:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd pending=0
+T ISO-2022-JP:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C windows-1254
+F windows-1254:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 80 1a 1a a0 1a 1a 1a 42 pending=0
+T windows-1254:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=20ac 0081 201a 0192 201e 2026 2020 2021 02c6 2030 0160 2039 0152 008d 008e 008f 0090 2018 2019 201c 201d 2022 2013 2014 02dc 2122 0161 203a 0153 009d 009e 0178 00a0 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 011e 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 0130 015e 00df 00e0 00e1 00e2 00e3 00e4 00e5 00e6 00e7 00e8 00e9 00ea 00eb 00ec 00ed 00ee 00ef 011f 00f1 00f2 00f3 00f4 00f5 00f6 00f7 00f8 00f9 00fa 00fb 00fc 0131 015f 00ff pending=0
+T windows-1254:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C windows-1257
+F windows-1257:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 80 e0 1a a0 1a 1a 1a 42 pending=0
+T windows-1257:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=20ac 0081 201a 0083 201e 2026 2020 2021 0088 2030 008a 2039 008c 00a8 02c7 00b8 0090 2018 2019 201c 201d 2022 2013 2014 0098 2122 009a 203a 009c 00af 02db 009f 00a0 fffd 00a2 00a3 00a4 fffd 00a6 00a7 00d8 00a9 0156 00ab 00ac 00ad 00ae 00c6 00b0 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00f8 00b9 0157 00bb 00bc 00bd 00be 00e6 0104 012e 0100 0106 00c4 00c5 0118 0112 010c 00c9 0179 0116 0122 0136 012a 013b 0160 0143 0145 00d3 014c 00d5 00d6 00d7 0172 0141 015a 016a 00dc 017b 017d 00df 0105 012f 0101 0107 00e4 00e5 0119 0113 010d 00e9 017a 0117 0123 0137 012b 013c 0161 0144 0146 00f3 014d 00f5 00f6 00f7 0173 0142 015b 016b 00fc 017c 017e 02d9 pending=0
+T windows-1257:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 00a8 00b8 0090 00af 00a0 00a4 0156 0145 02d9 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C x-mac-roman
+F x-mac-roman:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 8e db 3f 3f ca 3f 3f 3f 42 pending=0
+T x-mac-roman:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=00c4 00c5 00c7 00c9 00d1 00d6 00dc 00e1 00e0 00e2 00e4 00e3 00e5 00e7 00e9 00e8 00ea 00eb 00ed 00ec 00ee 00ef 00f1 00f3 00f2 00f4 00f6 00f5 00fa 00f9 00fb 00fc 2020 00b0 00a2 00a3 00a7 2022 00b6 00df 00ae 00a9 2122 00b4 00a8 2260 00c6 00d8 221e 00b1 2264 2265 00a5 00b5 2202 2211 220f 03c0 222b 00aa 00ba 03a9 00e6 00f8 00bf 00a1 00ac 221a 0192 2248 2206 00ab 00bb 2026 00a0 00c0 00c3 00d5 0152 0153 2013 2014 201c 201d 2018 2019 00f7 25ca 00ff 0178 2044 20ac 2039 203a fb01 fb02 2021 00b7 201a 201e 2030 00c2 00ca 00c1 00cb 00c8 00cd 00ce 00cf 00cc 00d3 00d4 f8ff 00d2 00da 00db 00d9 0131 02c6 02dc 00af 02d8 02d9 02da 00b8 02dd 02db 02c7 pending=0
+T x-mac-roman:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=00c4 00c5 00e7 00e8 00ea 00f9 2020 00a7 2122 201c 02c7 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+C macintosh
+F macintosh:text room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 8e db 3f 3f ca 3f 3f 3f 42 pending=0
+T macintosh:upper room=300 flush=1 -> err=0 read=128 wrote=128 units=00c4 00c5 00c7 00c9 00d1 00d6 00dc 00e1 00e0 00e2 00e4 00e3 00e5 00e7 00e9 00e8 00ea 00eb 00ed 00ec 00ee 00ef 00f1 00f3 00f2 00f4 00f6 00f5 00fa 00f9 00fb 00fc 2020 00b0 00a2 00a3 00a7 2022 00b6 00df 00ae 00a9 2122 00b4 00a8 2260 00c6 00d8 221e 00b1 2264 2265 00a5 00b5 2202 2211 220f 03c0 222b 00aa 00ba 03a9 00e6 00f8 00bf 00a1 00ac 221a 0192 2248 2206 00ab 00bb 2026 00a0 00c0 00c3 00d5 0152 0153 2013 2014 201c 201d 2018 2019 00f7 25ca 00ff 0178 2044 20ac 2039 203a fb01 fb02 2021 00b7 201a 201e 2030 00c2 00ca 00c1 00cb 00c8 00cd 00ce 00cf 00cc 00d3 00d4 f8ff 00d2 00da 00db 00d9 0131 02c6 02dc 00af 02d8 02d9 02da 00b8 02dd 02db 02c7 pending=0
+T macintosh:tail room=300 flush=1 -> err=0 read=11 wrote=11 units=00c4 00c5 00e7 00e8 00ea 00f9 2020 00a7 2122 201c 02c7 offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+T utf8 A+lead room=300 flush=0 -> err=0 read=2 wrote=1 units=0041 offsets=0 pending=1
+T utf8 trail+B room=300 flush=1 -> err=0 read=2 wrote=2 units=00e9 0042 offsets=0 2 pending=0
+T utf8 A+lead flush room=300 flush=1 -> err=0 read=2 wrote=2 units=0041 fffd offsets=0 1 pending=0
+T utf8 then room=300 flush=1 -> err=0 read=1 wrote=1 units=0042 offsets=0 pending=0
+T utf8 smile room1 room=1 flush=1 -> err=15 read=4 wrote=1 units=d83d offsets=0 pending=0
+T utf8 smile next room=300 flush=1 -> err=0 read=1 wrote=2 units=de00 005a offsets=-1 0 pending=0
+T utf8 AeB room2 room=2 flush=1 -> err=15 read=3 wrote=2 units=0041 00e9 offsets=0 1 pending=0
+T utf8 AeB room2 next room=300 flush=1 -> err=0 read=1 wrote=1 units=0042 offsets=0 pending=0
+T utf8 bad room=300 flush=1 -> err=0 read=14 wrote=13 units=0061 fffd 0062 fffd 0063 fffd 0064 fffd fffd fffd fffd fffd 0065 offsets=0 1 2 3 4 5 7 8 9 10 11 12 13 pending=0
+T utf8 smile 3 bytes room=300 flush=0 -> err=0 read=3 wrote=0 units=- offsets=- pending=3
+T utf8 after reset room=300 flush=1 -> err=0 read=2 wrote=2 units=fffd 005a offsets=0 1 pending=0
+F utf8 wide room=300 flush=1 -> err=0 read=6 wrote=11 bytes=78 c3 a9 e4 b8 ad f0 9f 98 80 79 offsets=0 1 1 2 2 2 3 3 3 3 5 pending=0
+F utf8 wide room2 room=2 flush=1 -> err=15 read=2 wrote=2 bytes=78 c3 offsets=0 1 pending=0
+F utf8 wide room2 next room=300 flush=1 -> err=0 read=4 wrote=9 bytes=a9 e4 b8 ad f0 9f 98 80 79 offsets=-1 0 0 0 1 1 1 1 3 pending=0
+F utf8 split room=300 flush=0 -> err=0 read=2 wrote=1 bytes=70 offsets=0 pending=1
+F utf8 rest room=300 flush=1 -> err=0 read=2 wrote=5 bytes=f0 9f 98 80 71 offsets=-1 -1 -1 -1 1 pending=0
+F utf8 split flush room=300 flush=1 -> err=0 read=2 wrote=4 bytes=70 ef bf bd offsets=0 1 1 1 pending=0
+F utf8 room0 room=0 flush=1 -> err=15 read=0 wrote=0 bytes=- pending=0
+A failure on entry -> err=15 read=0 wrote=0
+A NULL converter -> err=1
+A target==limit -> err=15 read=0
+A target>limit -> err=1
+A source>limit -> err=1
+A NULL target -> err=1
+A empty -> err=0 wrote=0
+A getStandardName(UTF-8, NULL) -> (null) err=0
+A getStandardName(bogus, MIME) -> (null) err=0
+A getStandardName(UTF-8, bogus) -> (null) err=0
+A close(NULL) ok
+T sjis a+lead room=300 flush=0 -> err=0 read=2 wrote=1 units=0061 offsets=0 pending=1
+T sjis trail+b room=300 flush=1 -> err=0 read=2 wrote=2 units=3042 0062 offsets=-1 1 pending=0
+T sjis a+lead flush room=300 flush=1 -> err=0 read=2 wrote=2 units=0061 001a offsets=0 1 pending=0
+F sjis wide room=300 flush=1 -> err=0 read=6 wrote=8 bytes=78 fc fc 92 86 fc fc 79 offsets=0 1 1 2 2 3 3 5 pending=0
+K UTF-8 default toU=other context=NULL fromU=other context=NULL
+K setToUCallBack err=0 old=other oldcontext=NULL
+K setFromUCallBack err=0 old=other
+K setToUCallBack(NULL olds) err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=c3 source-left=12 target-left=299 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=ff source-left=10 target-left=297 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=2 units=e4 b8 source-left=7 target-left=295 offsets=set
+  cbToUWriteUChars -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=c0 source-left=5 target-left=291 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=80 source-left=4 target-left=290 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=ed source-left=3 target-left=289 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=a0 source-left=2 target-left=288 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=80 source-left=1 target-left=287 offsets=set
+  substitute -> err=0
+T cb bad room=300 flush=1 -> err=0 read=14 wrote=15 units=0061 fffd 0062 fffd 0063 003c 003e 0021 0064 fffd fffd fffd fffd fffd 0065 offsets=0 1 2 3 4 5 5 5 7 8 9 10 11 12 13 pending=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=c3 source-left=12 target-left=2 offsets=set
+  substitute -> err=0
+T cb bad room3 room=3 flush=1 -> err=15 read=3 wrote=3 units=0061 fffd 0062 offsets=0 1 2 pending=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=80 source-left=10 target-left=300 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=81 source-left=9 target-left=299 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=8d source-left=8 target-left=298 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=8f source-left=7 target-left=297 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=90 source-left=6 target-left=296 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=9d source-left=5 target-left=295 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=a0 source-left=4 target-left=294 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=a4 source-left=3 target-left=293 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=aa source-left=2 target-left=292 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=d2 source-left=1 target-left=291 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=ff source-left=0 target-left=290 offsets=set
+  substitute -> err=0
+T cb tail room=300 flush=1 -> err=0 read=11 wrote=11 units=fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd fffd offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+  toU callback context=mine size=56 flush=1 reason=1 err=12 length=1 units=82 source-left=0 target-left=299 offsets=set
+  substitute -> err=0
+T cb lead only room=300 flush=1 -> err=0 read=2 wrote=2 units=0061 fffd offsets=0 1 pending=0
+  fromU callback context=mine size=56 flush=1 reason=1 err=12 length=1 cp=d800 units=d800
+  substitute -> err=0
+F cb text room=300 flush=1 -> err=0 read=11 wrote=24 bytes=41 c3 a9 e2 82 ac c4 85 e4 b8 ad c2 a0 ef bf bd f0 9f 98 80 ef bf bd 42 offsets=0 1 1 2 2 2 3 3 4 4 4 5 5 6 6 6 7 7 7 7 9 9 9 10 pending=0
+F cb text room3 room=3 flush=1 -> err=15 read=2 wrote=3 bytes=41 c3 a9 offsets=0 1 1 pending=0
+K reset
+  toU callback context=mine size=56 flush=1 reason=3 err=0 length=0 units=- source-left=0 target-left=0 offsets=NULL
+  fromU callback context=mine size=56 flush=1 reason=3 err=0 length=0 cp=0 units=-
+K close
+  toU callback context=mine size=56 flush=1 reason=4 err=0 length=0 units=- source-left=0 target-left=0 offsets=NULL
+  fromU callback context=mine size=56 flush=1 reason=4 err=0 length=0 cp=0 units=-
+K windows-1252 default toU=other context=NULL fromU=other context=NULL
+K setToUCallBack err=0 old=other oldcontext=NULL
+K setFromUCallBack err=0 old=other
+K setToUCallBack(NULL olds) err=0
+T cb bad room=300 flush=1 -> err=0 read=14 wrote=14 units=0061 00c3 0062 00ff 0063 00e4 00b8 0064 00c0 20ac 00ed 00a0 20ac 0065 offsets=0 1 2 3 4 5 6 7 8 9 10 11 12 13 pending=0
+T cb bad room3 room=3 flush=1 -> err=15 read=3 wrote=3 units=0061 00c3 0062 offsets=0 1 2 pending=0
+T cb tail room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+T cb lead only room=300 flush=1 -> err=0 read=2 wrote=2 units=0061 201a offsets=0 1 pending=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=1 cp=105 units=0105
+  substitute -> err=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=1 cp=4e2d units=4e2d
+  cbFromUWriteUChars -> err=0 read=3
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=1 cp=fffd units=fffd
+  substitute -> err=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=2 cp=1f600 units=d83d de00
+  substitute -> err=0
+  fromU callback context=mine size=56 flush=1 reason=1 err=12 length=1 cp=d800 units=d800
+  substitute -> err=0
+F cb text room=300 flush=1 -> err=0 read=11 wrote=12 bytes=41 e9 80 1a 5b 3f 5d a0 1a 1a 1a 42 offsets=0 1 2 3 4 4 4 5 6 7 9 10 pending=0
+F cb text room3 room=3 flush=1 -> err=15 read=3 wrote=3 bytes=41 e9 80 offsets=0 1 2 pending=0
+K reset
+  toU callback context=mine size=56 flush=1 reason=3 err=0 length=0 units=- source-left=0 target-left=0 offsets=NULL
+  fromU callback context=mine size=56 flush=1 reason=3 err=0 length=0 cp=0 units=-
+K close
+  toU callback context=mine size=56 flush=1 reason=4 err=0 length=0 units=- source-left=0 target-left=0 offsets=NULL
+  fromU callback context=mine size=56 flush=1 reason=4 err=0 length=0 cp=0 units=-
+K Shift_JIS default toU=other context=NULL fromU=other context=NULL
+K setToUCallBack err=0 old=other oldcontext=NULL
+K setFromUCallBack err=0 old=other
+K setToUCallBack(NULL olds) err=0
+  toU callback context=mine size=56 flush=1 reason=0 err=10 length=1 units=ff source-left=10 target-left=297 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=0 err=10 length=1 units=80 source-left=4 target-left=292 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=0 err=10 length=1 units=80 source-left=1 target-left=290 offsets=set
+  substitute -> err=0
+T cb bad room=300 flush=1 -> err=0 read=14 wrote=12 units=0061 ff83 0062 001a 0063 8373 0064 ff80 001a 605d 001a 0065 offsets=0 1 2 3 4 5 7 8 9 10 12 13 pending=0
+T cb bad room3 room=3 flush=1 -> err=15 read=3 wrote=3 units=0061 ff83 0062 offsets=0 1 2 pending=0
+  toU callback context=mine size=56 flush=1 reason=0 err=10 length=1 units=80 source-left=10 target-left=300 offsets=set
+  substitute -> err=0
+  toU callback context=mine size=56 flush=1 reason=0 err=10 length=1 units=ff source-left=0 target-left=293 offsets=set
+  substitute -> err=0
+T cb tail room=300 flush=1 -> err=0 read=11 wrote=8 units=001a 2033 7f72 64d2 ff64 ff6a ff92 001a offsets=0 1 3 5 7 8 9 10 pending=0
+  toU callback context=mine size=56 flush=1 reason=1 err=11 length=1 units=82 source-left=0 target-left=299 offsets=set
+  substitute -> err=0
+T cb lead only room=300 flush=1 -> err=0 read=2 wrote=2 units=0061 001a offsets=0 1 pending=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=1 cp=e9 units=00e9
+  substitute -> err=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=1 cp=20ac units=20ac
+  substitute -> err=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=1 cp=105 units=0105
+  substitute -> err=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=1 cp=a0 units=00a0
+  substitute -> err=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=1 cp=fffd units=fffd
+  substitute -> err=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=2 cp=1f600 units=d83d de00
+  substitute -> err=0
+  fromU callback context=mine size=56 flush=1 reason=1 err=12 length=1 cp=d800 units=d800
+  substitute -> err=0
+F cb text room=300 flush=1 -> err=0 read=11 wrote=18 bytes=41 fc fc fc fc fc fc 92 86 fc fc fc fc fc fc fc fc 42 offsets=0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 9 9 10 pending=0
+  fromU callback context=mine size=56 flush=1 reason=0 err=10 length=1 cp=e9 units=00e9
+  substitute -> err=0
+F cb text room3 room=3 flush=1 -> err=15 read=2 wrote=3 bytes=41 fc fc offsets=0 1 1 pending=0
+K reset
+  toU callback context=mine size=56 flush=1 reason=3 err=0 length=0 units=- source-left=0 target-left=0 offsets=NULL
+  fromU callback context=mine size=56 flush=1 reason=3 err=0 length=0 cp=0 units=-
+K close
+  toU callback context=mine size=56 flush=1 reason=4 err=0 length=0 units=- source-left=0 target-left=0 offsets=NULL
+  fromU callback context=mine size=56 flush=1 reason=4 err=0 length=0 cp=0 units=-
+S set ? err=0
+F subst ? room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 80 3f 3f a0 3f 3f 3f 42 pending=0
+S set ab err=1
+F subst ab room=300 flush=1 -> err=0 read=11 wrote=10 bytes=41 e9 80 3f 3f a0 3f 3f 3f 42 pending=0
+F stop room=300 flush=1 -> err=10 read=4 wrote=3 bytes=41 e9 80 offsets=0 1 2 pending=0
+F skip room=300 flush=1 -> err=0 read=11 wrote=5 bytes=41 e9 80 a0 42 offsets=0 1 2 5 10 pending=0
+T stop room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+T skip room=300 flush=1 -> err=0 read=11 wrote=11 units=20ac 0081 008d 008f 0090 009d 00a0 00a4 00aa 00d2 00ff offsets=0 1 2 3 4 5 6 7 8 9 10 pending=0
+T utf8 stop room=300 flush=1 -> err=12 read=2 wrote=1 units=0061 offsets=0 pending=0
+T utf8 stop truncated room=300 flush=1 -> err=11 read=2 wrote=1 units=0041 offsets=0 pending=0
+N "UTF-8" "utf8" -> 0
+N "UTF-8" "u*T@f08" -> 0
+N "UTF-8" "Utf 8" -> 0
+N "utf-8" "utf-9" -> <0
+N "ibm-0437" "ibm437" -> 0
+N "ibm-437" "ibm-4370" -> <0
+N "a10" "a1" -> >0
+N "abc" "abd" -> <0
+N "abd" "abc" -> >0
+N "ab" "abc" -> <0
+N "" "x" -> <0
+N "iso-8859-1" "ISO_8859_1" -> 0
+N "x0" "x" -> >0
+N "0" "" -> >0
+done
+exit 0

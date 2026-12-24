@@ -331,6 +331,17 @@ mod tests {
         assert!(missing.is_empty(), "not the system's: {missing:?}");
     }
 
+    /// #1875: qBittorrent 5.3.1 (Qt 6 built against Windows' ICU) imports
+    /// icuuc.dll and dbgeng.dll, both in System32 of Windows 10 and later
+    /// (icu.dll is the combined ICU of 1903 on).
+    #[test]
+    fn windows_icu_and_the_debugger_engine_are_the_systems() {
+        for dll in ["icuuc.dll", "ICUUC.DLL", "icu.dll", "dbgeng.dll"] {
+            assert!(builtin_dll(dll), "{dll}");
+        }
+        assert!(!builtin_dll("icuuc72.dll"), "a program's own ICU is its own");
+    }
+
     #[test]
     fn a_program_whose_dll_is_nowhere_does_not_start() {
         let program = image(&[("KERNEL32.dll", &["Sleep"]), ("MSVCP140.dll", &["_Thrd_yield"])], &[]);

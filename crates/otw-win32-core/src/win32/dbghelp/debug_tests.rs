@@ -87,3 +87,23 @@ fn a_process_that_debugs_nothing_has_no_debug_object() {
         }
     }
 }
+
+#[test]
+fn debug_create_gives_no_engine_and_a_null_object() {
+    // DBGENG's DebugCreate: Windows has the engine and answers
+    // E_NOINTERFACE (0x80004002) for an interface it has not
+    // ("DebugCreate(bogus) -> 80004002", icu1875.c, run 51530066778); OTW
+    // has none, so every interface is one it has not (#1875).
+    for wide in [true, false] {
+        let (ctx, mut memory) = process(wide);
+        memory.put64(OUT, 0x5555_5555_5555_5555);
+        assert_eq!(call(&ctx, &mut memory, "DebugCreate", &[0x9100, OUT]).0, 0x8000_4002);
+        if wide {
+            assert_eq!(memory.u64_at(OUT), 0, "the object NULL");
+        } else {
+            assert_eq!(memory.u64_at(OUT), 0x5555_5555_0000_0000, "a 32-bit pointer NULL, the rest left");
+        }
+        assert_eq!(call(&ctx, &mut memory, "DebugCreate", &[0x9100, 0]).0, 0x8000_4002, "no out pointer");
+    }
+    assert_eq!(arg_count("DebugCreate"), Some(2));
+}

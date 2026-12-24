@@ -21,6 +21,7 @@ use crate::win32::{ApiContext, GuestMemory};
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
+const E_NOINTERFACE: u32 = 0x8000_4002;
 
 const STATUS_SUCCESS: u32 = 0;
 const STATUS_INFO_LENGTH_MISMATCH: u32 = 0xC000_0004;
@@ -35,7 +36,7 @@ pub const PROCESS_DEBUG_FLAGS: u32 = 31;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "DebugActiveProcess" | "DebugActiveProcessStop" | "DebugSetProcessKillOnExit" | "DebugBreakProcess" => 1,
-        "CheckRemoteDebuggerPresent" | "WaitForDebugEvent" | "WaitForDebugEventEx" => 2,
+        "CheckRemoteDebuggerPresent" | "WaitForDebugEvent" | "WaitForDebugEventEx" | "DebugCreate" => 2,
         "ContinueDebugEvent" => 3,
         _ => return None,
     })
@@ -48,6 +49,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         0
     };
     Some(match name {
+        // DBGENG's DebugCreate(riid, &object): OTW has no debugger
+        // engine, so no interface: E_NOINTERFACE, the object NULL, what
+        // Windows answers for an interface it has not ("DebugCreate(bogus)
+        // -> 80004002", icu1875.c). A program asks for one to print a
+        // stack (qBittorrent's Boost.Stacktrace on a crash) and prints
+        // none when it gets none (#1875).
+        "DebugCreate" => {
+            if arg(1) != 0 {
+                if wide_process(memory) {
+                    wr64(memory, arg(1), 0);
+                } else {
+                    wr32(memory, arg(1), 0);
+                }
+            }
+            u64::from(E_NOINTERFACE)
+        }
         "CheckRemoteDebuggerPresent" => {
             if arg(0) == 0 || arg(1) == 0 {
                 fail(ERROR_INVALID_PARAMETER)
