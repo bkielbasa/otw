@@ -233,7 +233,7 @@ pub fn take(ctx: &ApiContext) -> bool {
             // The window above this program's was minimized (#1832): its
             // top window in Z order that can be activated is, if nobody
             // took the foreground meanwhile; with none, the next program
-            // is asked.
+            // in the desktop's Z order is asked (#1861).
             Kind::Activate if message.wparam == crate::win32::foreground::HAND_ON_TOP => {
                 let free = kobj::with(|k| k.foreground.hwnd == 0 || !k.running(k.foreground.pid));
                 if !free {
@@ -245,10 +245,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                         shared.gui.pending_restore = false;
                         shared.gui.mark_dirty();
                     }
-                    None => {
-                        let me = shared.pid;
-                        kobj::with(|k| k.hand_on(me, 0));
-                    }
+                    None => crate::win32::foreground::hand_on_below(&mut shared),
                 }
             }
             Kind::Activate => {

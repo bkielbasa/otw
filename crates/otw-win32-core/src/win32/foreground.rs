@@ -309,6 +309,22 @@ pub fn next_after(gui: &crate::win32::GuiState, pid: u32, hwnd: u32, owner: u32,
 /// #1832); with none, the next process is asked (`hand_on`).
 pub const HAND_ON_TOP: u32 = 3;
 
+/// This process was asked to activate its top window (`HAND_ON_TOP`) and
+/// has none that can be: as Windows gives the activation to the next
+/// window in Z order (notes/sendmsg-1812.md: other-minimize), the next
+/// program in the desktop's Z order with a window that can be is asked in
+/// turn (#1861), this one's windows told first (so none asks it again);
+/// a program the desktop's order does not know: the one that had the
+/// foreground before. None: the desktop has it.
+pub fn hand_on_below(shared: &mut crate::win32::SharedState) {
+    crate::win32::zorder::publish_state(shared);
+    let me = shared.pid;
+    let next = crate::win32::zorder::next_below(me, 0).or_else(|| kobj::with(|k| k.recent_but(me, 0).into_iter().find(|&(p, _)| p != me && !k.stack.knows(p))));
+    if let Some((pid, hwnd)) = next {
+        kobj::with(|k| crate::win32::xmsg::queue_activate(k, pid, hwnd, HAND_ON_TOP));
+    }
+}
+
 /// The window this process's top-level windows (`gui.windows`, bottom to
 /// top) have on top in Z order that can be activated in place of `hwnd`:
 /// on show, enabled, not minimized, not owned by `hwnd` (minimized with

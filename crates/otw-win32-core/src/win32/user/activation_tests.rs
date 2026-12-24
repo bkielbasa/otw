@@ -1042,3 +1042,35 @@ fn the_last_window_minimized_hands_on_to_the_next_program_in_the_desktops_z_orde
         super::screen_tests::end_process(other);
     }
 }
+
+/// #1861: a program asked to activate its top window (the window above it
+/// was minimized) that has none that can be hands on to the next program
+/// in the desktop's Z order, as Windows takes the next window in Z order,
+/// not to the program that had the foreground last.
+#[test]
+fn a_program_with_no_window_to_activate_hands_on_down_the_desktops_z_order() {
+    let program_of = |hwnd: u32| {
+        let other = super::screen_tests::another_process();
+        other.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd, class: "Theirs".into(), style: WS_POPUP | WS_CAPTION, visible: true, width: 300, height: 200, ..Default::default() });
+        crate::win32::zorder::publish(&other);
+        other
+    };
+    let (d, c, b) = (program_of(0x70), program_of(0x60), program_of(0x50));
+    let pid_of = |ctx: &ApiContext| ctx.shared.borrow().pid;
+    // D had the foreground last; C and B were brought over it since.
+    crate::win32::kobj::with(|k| k.set_foreground(pid_of(&d), 0x70));
+    crate::win32::zorder::raise(pid_of(&c));
+    crate::win32::zorder::raise(pid_of(&b));
+    crate::win32::kobj::with(|k| k.foreground.hwnd = 0);
+    // B's window can no longer be activated (not told yet).
+    b.shared.borrow_mut().gui.window_mut(0x50).unwrap().disabled = true;
+    crate::win32::kobj::with(|k| crate::win32::xmsg::queue_activate(k, pid_of(&b), 0, crate::win32::foreground::HAND_ON_TOP));
+    assert!(crate::win32::xmsg::take(&b));
+    assert_eq!(b.shared.borrow().gui.pending_activate, None);
+    assert!(!crate::win32::xmsg::take(&d), "not the one that had the foreground last");
+    assert!(crate::win32::xmsg::take(&c));
+    assert_eq!(c.shared.borrow().gui.pending_activate, Some(0x60), "the next in Z order");
+    for other in [&b, &c, &d] {
+        super::screen_tests::end_process(other);
+    }
+}
