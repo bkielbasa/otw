@@ -171,6 +171,7 @@ pub fn serves(dll: &str, name: &str) -> Option<usize> {
         "crypt32.dll" => crypt32_arg_count(name)
             .or_else(|| crate::win32::register::arg_count(dll, name))
             .or_else(|| crate::win32::crypt32_private::arg_count(name))
+            .or_else(|| crate::win32::crypt32_string::arg_count(name))
             .or_else(|| crate::win32::crypt32_oid::arg_count(name))
             .or_else(|| crate::win32::crypt32_oidfunc::arg_count(name)),
         "wintrust.dll" => crate::win32::register::arg_count(dll, name),
@@ -511,6 +512,9 @@ pub fn dispatch_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, n
     }
     if crate::win32::crypt32_private::arg_count(name).is_some() {
         return crate::win32::crypt32_private::call(ctx, memory, name, args);
+    }
+    if crate::win32::crypt32_string::arg_count(name).is_some() {
+        return crate::win32::crypt32_string::call(ctx, memory, name, args);
     }
     if crate::win32::crypt32_oid::arg_count(name).is_some() {
         return crate::win32::crypt32_oid::call(ctx, memory, name, args);

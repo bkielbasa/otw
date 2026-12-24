@@ -1,0 +1,1270 @@
+W flags=0 len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=0 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=0 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=0 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=0 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=0 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=0 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=0 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=0 len=0 in="48656c6c6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="48656C6C6F" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=0 len=0 in="  " buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="AAAA" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="AB" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=0 len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=1 len=0 in="SGVsbG8=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="SGVsbG8=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=1 len=0 in="SGVsbG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=1 len=0 in="SGVsbG8" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="SGVsbG8" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=1 len=0 in="SGVsbG8" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=1 len=0 in="SGVs bG8=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="SGVs bG8=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=1 len=0 in="SGVs bG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=1 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="SGVsbG8=\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=1 len=0 in="SGVsbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=1 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="SGVs\r\nbG8=\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=1 len=0 in="SGVs\r\nbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=1 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="SGVsbG8=xyz" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=1 len=0 in="SGVsbG8=xyz" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=1 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="SGVsbG8=SGk=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=1 len=0 in="SGVsbG8=SGk=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=1 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=1 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=1 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=1 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=1 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=1 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="48656c6c6f" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=1 len=0 in="48656c6c6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=1 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="48656C6C6F" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e82e82e8cc
+W flags=1 len=0 in="48656C6C6F" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=1 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="48 65 6c 6c 6f" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=1 len=0 in="48 65 6c 6c 6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=1 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=1 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=1 len=0 in="486" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="486" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=e3cecc
+W flags=1 len=0 in="486" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=1 len=0 in="4865zz" buf=NULL -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="4865zz" buf=4 -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=e3ceb9cfcc
+W flags=1 len=0 in="4865zz" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=1 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=14 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=14 -> ret=1 err=0 size=14 skip=0 fmt=1 bytes=d34d34e3ceb9e9ce9ce9f1de965acc
+W flags=1 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=13 -> ret=0 err=234 size=13 skip=0 fmt=0 bytes=cccccccccccccccccccccccccccc
+W flags=1 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=11 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=11 -> ret=1 err=0 size=11 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9f1de965acc
+W flags=1 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=10 -> ret=0 err=234 size=10 skip=0 fmt=0 bytes=cccccccccccccccccccccc
+W flags=1 len=0 in="Hello" buf=NULL -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="Hello" buf=4 -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=1de965a4cc
+W flags=1 len=0 in="Hello" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=1 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=1 len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=cc
+W flags=1 len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=cc
+W flags=1 len=0 in="AA==" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="AA==" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=00cc
+W flags=1 len=0 in="AA==" buf=0 -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=cc
+W flags=1 len=0 in="AAA=" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="AAA=" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=0000cc
+W flags=1 len=0 in="AAA=" buf=1 -> ret=0 err=13 size=1 skip=0 fmt=0 bytes=cccc
+W flags=1 len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=3 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="AAAA" buf=3 -> ret=1 err=0 size=3 skip=0 fmt=1 bytes=000000cc
+W flags=1 len=0 in="AAAA" buf=2 -> ret=0 err=234 size=2 skip=0 fmt=0 bytes=cccccc
+W flags=1 len=0 in="A" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="A" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=04cc
+W flags=1 len=0 in="A" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=1 len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=00cc
+W flags=1 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=1 len=0 in="ABC" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+W flags=1 len=0 in="ABC" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=0010cc
+W flags=1 len=0 in="ABC" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=2 len=0 in="SGVsbG8=" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="SGVsbG8=" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=53cc
+W flags=2 len=0 in="SGVsbG8=" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="SGVsbG8" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="SGVsbG8" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=53cc
+W flags=2 len=0 in="SGVsbG8" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="SGVs bG8=" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="SGVs bG8=" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=53cc
+W flags=2 len=0 in="SGVs bG8=" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="SGVsbG8=\r\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=53cc
+W flags=2 len=0 in="SGVsbG8=\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="SGVs\r\nbG8=\r\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=53cc
+W flags=2 len=0 in="SGVs\r\nbG8=\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="SGVsbG8=xyz" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=53cc
+W flags=2 len=0 in="SGVsbG8=xyz" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="SGVsbG8=SGk=" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=53cc
+W flags=2 len=0 in="SGVsbG8=SGk=" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="S=GVsbG8" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="S=GVsbG8" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=53cc
+W flags=2 len=0 in="S=GVsbG8" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=2dcc
+W flags=2 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=2dcc
+W flags=2 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=2dcc
+W flags=2 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=2dcc
+W flags=2 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="48656c6c6f" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=34cc
+W flags=2 len=0 in="48656c6c6f" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="48656C6C6F" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=34cc
+W flags=2 len=0 in="48656C6C6F" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="48 65 6c 6c 6f" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=34cc
+W flags=2 len=0 in="48 65 6c 6c 6f" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=34cc
+W flags=2 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="486" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="486" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=34cc
+W flags=2 len=0 in="486" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="4865zz" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="4865zz" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=34cc
+W flags=2 len=0 in="4865zz" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=30cc
+W flags=2 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=34cc
+W flags=2 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="Hello" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="Hello" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=48cc
+W flags=2 len=0 in="Hello" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="  " buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="  " buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=20cc
+W flags=2 len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="\r\n" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=0dcc
+W flags=2 len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="AA==" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="AA==" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=41cc
+W flags=2 len=0 in="AA==" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="AAA=" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="AAA=" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=41cc
+W flags=2 len=0 in="AAA=" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="AAAA" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=41cc
+W flags=2 len=0 in="AAAA" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="A" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="A" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=41cc
+W flags=2 len=0 in="A" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=41cc
+W flags=2 len=0 in="AB" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=2 len=0 in="ABC" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=
+W flags=2 len=0 in="ABC" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=2 bytes=41cc
+W flags=2 len=0 in="ABC" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=2 bytes=cc
+W flags=3 len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=3 bytes=
+W flags=3 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=3 bytes=48656c6c6fcc
+W flags=3 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=3 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=3 bytes=
+W flags=3 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=3 bytes=48656c6c6fcc
+W flags=3 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=3 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=3 bytes=
+W flags=3 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=3 bytes=48656c6c6fcc
+W flags=3 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=3 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=3 bytes=
+W flags=3 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=3 bytes=48656c6c6fcc
+W flags=3 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=3 len=0 in="48656c6c6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="48656C6C6F" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=3 len=0 in="  " buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="AAAA" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="AB" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=3 len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+W flags=4 len=0 in="48656c6c6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=4 len=0 in="48656c6c6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=4 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+W flags=4 len=0 in="48656C6C6F" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=4 len=0 in="48656C6C6F" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=4 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+W flags=4 len=0 in="48 65 6c 6c 6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=4 len=0 in="48 65 6c 6c 6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=4 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+W flags=4 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=4 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=4 len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=4 len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=
+W flags=4 len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=cc
+W flags=4 len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=
+W flags=4 len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=cc
+W flags=4 len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=4 bytes=
+W flags=4 len=0 in="AAAA" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=4 bytes=aaaacc
+W flags=4 len=0 in="AAAA" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=aacc
+W flags=4 len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=4 len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=4 bytes=
+W flags=4 len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=4 bytes=abcc
+W flags=4 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=4 len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="48656c6c6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="48656C6C6F" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=5 bytes=
+W flags=5 len=0 in="48 65 6c 6c 6f" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=5 bytes=48656c6c6fcc
+W flags=5 len=0 in="48 65 6c 6c 6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=5 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=5 bytes=
+W flags=5 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=5 bytes=48656c6c6fcc
+W flags=5 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=5 len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=5 bytes=
+W flags=5 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=5 bytes=48656c6c6fcc
+W flags=5 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=5 len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=5 len=0 in="  " buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="AAAA" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=5 len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=5 bytes=
+W flags=5 len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=5 bytes=abcc
+W flags=5 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=5 len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=6 len=0 in="SGVsbG8=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="SGVsbG8=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=6 len=0 in="SGVsbG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="SGVsbG8" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="SGVsbG8" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=6 len=0 in="SGVsbG8" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="SGVs bG8=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="SGVs bG8=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=6 len=0 in="SGVs bG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="SGVsbG8=\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=6 len=0 in="SGVsbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="SGVs\r\nbG8=\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=6 len=0 in="SGVs\r\nbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="SGVsbG8=xyz" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=6 len=0 in="SGVsbG8=xyz" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="SGVsbG8=SGk=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=6 len=0 in="SGVsbG8=SGk=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=6 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=6 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=6 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=6 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=6 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=6 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=6 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=6 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=6 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=6 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="48656c6c6f" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=6 len=0 in="48656c6c6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=6 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="48656C6C6F" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e82e82e8cc
+W flags=6 len=0 in="48656C6C6F" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=6 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="48 65 6c 6c 6f" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=6 len=0 in="48 65 6c 6c 6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=6 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=6 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=6 len=0 in="486" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="486" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=e3cecc
+W flags=6 len=0 in="486" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=6 len=0 in="4865zz" buf=NULL -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="4865zz" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=e3ceb9cfcc
+W flags=6 len=0 in="4865zz" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=6 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=14 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=14 -> ret=1 err=13 size=14 skip=0 fmt=1 bytes=d34d34e3ceb9e9ce9ce9f1de965acc
+W flags=6 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=13 -> ret=0 err=234 size=13 skip=0 fmt=0 bytes=cccccccccccccccccccccccccccc
+W flags=6 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=11 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=11 -> ret=1 err=13 size=11 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9f1de965acc
+W flags=6 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=10 -> ret=0 err=234 size=10 skip=0 fmt=0 bytes=cccccccccccccccccccccc
+W flags=6 len=0 in="Hello" buf=NULL -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="Hello" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=1de965a4cc
+W flags=6 len=0 in="Hello" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=6 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=6 len=0 in="  " buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="  " buf=0 -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=cc
+W flags=6 len=0 in="\r\n" buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="\r\n" buf=0 -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=cc
+W flags=6 len=0 in="AA==" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="AA==" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=00cc
+W flags=6 len=0 in="AA==" buf=0 -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=cc
+W flags=6 len=0 in="AAA=" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="AAA=" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=0000cc
+W flags=6 len=0 in="AAA=" buf=1 -> ret=0 err=13 size=1 skip=0 fmt=0 bytes=cccc
+W flags=6 len=0 in="AAAA" buf=NULL -> ret=1 err=13 size=3 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="AAAA" buf=3 -> ret=1 err=13 size=3 skip=0 fmt=1 bytes=000000cc
+W flags=6 len=0 in="AAAA" buf=2 -> ret=0 err=234 size=2 skip=0 fmt=0 bytes=cccccc
+W flags=6 len=0 in="A" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="A" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=04cc
+W flags=6 len=0 in="A" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=6 len=0 in="AB" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="AB" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=00cc
+W flags=6 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=6 len=0 in="ABC" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+W flags=6 len=0 in="ABC" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=0010cc
+W flags=6 len=0 in="ABC" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=7 len=0 in="SGVsbG8=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="SGVsbG8=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=7 len=0 in="SGVsbG8=" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="SGVsbG8" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="SGVsbG8" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=7 len=0 in="SGVsbG8" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="SGVs bG8=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="SGVs bG8=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=7 len=0 in="SGVs bG8=" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="SGVsbG8=\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=7 len=0 in="SGVsbG8=\r\n" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="SGVs\r\nbG8=\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=7 len=0 in="SGVs\r\nbG8=\r\n" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="SGVsbG8=xyz" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=7 len=0 in="SGVsbG8=xyz" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="SGVsbG8=SGk=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=7 len=0 in="SGVsbG8=SGk=" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=1784 size=0 skip=0 fmt=0 bytes=
+W flags=7 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=7 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=7 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=7 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=7 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=7 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=7 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=7 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=7 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=4 -> ret=0 err=1784 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=7 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="48656c6c6f" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=7 len=0 in="48656c6c6f" buf=6 -> ret=0 err=1784 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=7 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="48656C6C6F" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e82e82e8cc
+W flags=7 len=0 in="48656C6C6F" buf=6 -> ret=0 err=1784 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=7 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="48 65 6c 6c 6f" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=7 len=0 in="48 65 6c 6c 6f" buf=6 -> ret=0 err=1784 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=7 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=7 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=6 -> ret=0 err=1784 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=7 len=0 in="486" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="486" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=e3cecc
+W flags=7 len=0 in="486" buf=1 -> ret=0 err=1784 size=1 skip=0 fmt=0 bytes=cccc
+W flags=7 len=0 in="4865zz" buf=NULL -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="4865zz" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=e3ceb9cfcc
+W flags=7 len=0 in="4865zz" buf=3 -> ret=0 err=1784 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=7 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=14 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=14 -> ret=1 err=13 size=14 skip=0 fmt=1 bytes=d34d34e3ceb9e9ce9ce9f1de965acc
+W flags=7 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=13 -> ret=0 err=1784 size=13 skip=0 fmt=0 bytes=cccccccccccccccccccccccccccc
+W flags=7 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=11 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=11 -> ret=1 err=13 size=11 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9f1de965acc
+W flags=7 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=10 -> ret=0 err=1784 size=10 skip=0 fmt=0 bytes=cccccccccccccccccccccc
+W flags=7 len=0 in="Hello" buf=NULL -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="Hello" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=1de965a4cc
+W flags=7 len=0 in="Hello" buf=3 -> ret=0 err=1784 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=7 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=7 len=0 in="  " buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="  " buf=0 -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=cc
+W flags=7 len=0 in="\r\n" buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="\r\n" buf=0 -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=cc
+W flags=7 len=0 in="AA==" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="AA==" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=00cc
+W flags=7 len=0 in="AA==" buf=0 -> ret=0 err=1784 size=0 skip=0 fmt=0 bytes=cc
+W flags=7 len=0 in="AAA=" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="AAA=" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=0000cc
+W flags=7 len=0 in="AAA=" buf=1 -> ret=0 err=1784 size=1 skip=0 fmt=0 bytes=cccc
+W flags=7 len=0 in="AAAA" buf=NULL -> ret=1 err=13 size=3 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="AAAA" buf=3 -> ret=1 err=13 size=3 skip=0 fmt=1 bytes=000000cc
+W flags=7 len=0 in="AAAA" buf=2 -> ret=0 err=1784 size=2 skip=0 fmt=0 bytes=cccccc
+W flags=7 len=0 in="A" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="A" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=04cc
+W flags=7 len=0 in="A" buf=0 -> ret=0 err=1784 size=0 skip=0 fmt=0 bytes=cc
+W flags=7 len=0 in="AB" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="AB" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=00cc
+W flags=7 len=0 in="AB" buf=0 -> ret=0 err=1784 size=0 skip=0 fmt=0 bytes=cc
+W flags=7 len=0 in="ABC" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+W flags=7 len=0 in="ABC" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=0010cc
+W flags=7 len=0 in="ABC" buf=1 -> ret=0 err=1784 size=1 skip=0 fmt=0 bytes=cccc
+W flags=8 len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=4 bytes=
+W flags=8 len=0 in="48656c6c6f" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=8 len=0 in="48656c6c6f" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=8 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=4 bytes=
+W flags=8 len=0 in="48656C6C6F" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=8 len=0 in="48656C6C6F" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=8 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=4 bytes=
+W flags=8 len=0 in="48 65 6c 6c 6f" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=8 len=0 in="48 65 6c 6c 6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=8 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=4 bytes=
+W flags=8 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=8 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=8 len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=11 bytes=
+W flags=8 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=11 bytes=48656c6c6fcc
+W flags=8 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=00004865cc
+W flags=8 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=5 bytes=
+W flags=8 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=5 bytes=48656c6c6fcc
+W flags=8 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=8 len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=8 len=0 in="  " buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=4 bytes=
+W flags=8 len=0 in="  " buf=0 -> ret=1 err=13 size=0 skip=0 fmt=4 bytes=cc
+W flags=8 len=0 in="\r\n" buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=4 bytes=
+W flags=8 len=0 in="\r\n" buf=0 -> ret=1 err=13 size=0 skip=0 fmt=4 bytes=cc
+W flags=8 len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="AAAA" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=4 bytes=
+W flags=8 len=0 in="AAAA" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=4 bytes=aaaacc
+W flags=8 len=0 in="AAAA" buf=1 -> ret=0 err=13 size=1 skip=0 fmt=0 bytes=aacc
+W flags=8 len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=8 len=0 in="AB" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=4 bytes=
+W flags=8 len=0 in="AB" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=4 bytes=abcc
+W flags=8 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=8 len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=9 bytes=
+W flags=9 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=9 bytes=48656c6c6fcc
+W flags=9 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=9 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=9 bytes=
+W flags=9 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=9 bytes=48656c6c6fcc
+W flags=9 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=9 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=9 bytes=
+W flags=9 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=9 bytes=48656c6c6fcc
+W flags=9 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=9 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=9 bytes=
+W flags=9 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=9 bytes=48656c6c6fcc
+W flags=9 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=9 len=0 in="48656c6c6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="48656C6C6F" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=9 len=0 in="  " buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="AAAA" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="AB" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=9 len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="48656c6c6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="48656C6C6F" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=a len=0 in="  " buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="AAAA" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="AB" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=a len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="48656c6c6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="48656C6C6F" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=11 bytes=
+W flags=b len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=11 bytes=48656c6c6fcc
+W flags=b len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=b len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=b len=0 in="  " buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="AAAA" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="AB" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=b len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+W flags=c len=0 in="48656c6c6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+W flags=c len=0 in="48656c6c6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=c len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+W flags=c len=0 in="48656C6C6F" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+W flags=c len=0 in="48656C6C6F" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=c len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+W flags=c len=0 in="48 65 6c 6c 6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+W flags=c len=0 in="48 65 6c 6c 6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=c len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+W flags=c len=0 in="48 65\r\n6c 6c 6f\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+W flags=c len=0 in="48 65\r\n6c 6c 6f\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=c len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=c len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=
+W flags=c len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=cc
+W flags=c len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=
+W flags=c len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=cc
+W flags=c len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=12 bytes=
+W flags=c len=0 in="AAAA" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=12 bytes=aaaacc
+W flags=c len=0 in="AAAA" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=aacc
+W flags=c len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=c len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=12 bytes=
+W flags=c len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=12 bytes=abcc
+W flags=c len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=c len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=d len=0 in="SGVsbG8=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=d len=0 in="SGVsbG8=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=d len=0 in="SGVsbG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=d len=0 in="SGVsbG8" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=13 bytes=
+W flags=d len=0 in="SGVsbG8" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=13 bytes=48656c6c6fcc
+W flags=d len=0 in="SGVsbG8" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=d len=0 in="SGVs bG8=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=d len=0 in="SGVs bG8=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=d len=0 in="SGVs bG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=d len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=d len=0 in="SGVsbG8=\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=d len=0 in="SGVsbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=d len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=d len=0 in="SGVs\r\nbG8=\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=d len=0 in="SGVs\r\nbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=d len=0 in="SGVsbG8=xyz" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=d len=0 in="SGVsbG8=xyz" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=d len=0 in="SGVsbG8=xyz" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=d len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=d len=0 in="SGVsbG8=SGk=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=d len=0 in="SGVsbG8=SGk=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=d len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=d len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=d len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=d len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=d len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=d len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=13 bytes=
+W flags=d len=0 in="48656c6c6f" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=13 bytes=e3ceb9e9ce9ce9cc
+W flags=d len=0 in="48656c6c6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=d len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=13 bytes=
+W flags=d len=0 in="48656C6C6F" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=13 bytes=e3ceb9e82e82e8cc
+W flags=d len=0 in="48656C6C6F" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=d len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=13 bytes=
+W flags=d len=0 in="48 65 6c 6c 6f" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=13 bytes=e3ceb9e9ce9ce9cc
+W flags=d len=0 in="48 65 6c 6c 6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=d len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=13 bytes=
+W flags=d len=0 in="48 65\r\n6c 6c 6f\r\n" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=13 bytes=e3ceb9e9ce9ce9cc
+W flags=d len=0 in="48 65\r\n6c 6c 6f\r\n" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=d len=0 in="486" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=13 bytes=
+W flags=d len=0 in="486" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=13 bytes=e3cecc
+W flags=d len=0 in="486" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=d len=0 in="4865zz" buf=NULL -> ret=1 err=0 size=4 skip=0 fmt=13 bytes=
+W flags=d len=0 in="4865zz" buf=4 -> ret=1 err=0 size=4 skip=0 fmt=13 bytes=e3ceb9cfcc
+W flags=d len=0 in="4865zz" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=d len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=14 skip=0 fmt=13 bytes=
+W flags=d len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=14 -> ret=1 err=0 size=14 skip=0 fmt=13 bytes=d34d34e3ceb9e9ce9ce9f1de965acc
+W flags=d len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=13 -> ret=0 err=234 size=13 skip=0 fmt=0 bytes=cccccccccccccccccccccccccccc
+W flags=d len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=11 skip=0 fmt=13 bytes=
+W flags=d len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=11 -> ret=1 err=0 size=11 skip=0 fmt=13 bytes=e3ceb9e9ce9ce9f1de965acc
+W flags=d len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=10 -> ret=0 err=234 size=10 skip=0 fmt=0 bytes=cccccccccccccccccccccc
+W flags=d len=0 in="Hello" buf=NULL -> ret=1 err=0 size=4 skip=0 fmt=13 bytes=
+W flags=d len=0 in="Hello" buf=4 -> ret=1 err=0 size=4 skip=0 fmt=13 bytes=1de965a4cc
+W flags=d len=0 in="Hello" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=d len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=d len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=13 bytes=
+W flags=d len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=13 bytes=cc
+W flags=d len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=13 bytes=
+W flags=d len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=13 bytes=cc
+W flags=d len=0 in="AA==" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+W flags=d len=0 in="AA==" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=00cc
+W flags=d len=0 in="AA==" buf=0 -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=cc
+W flags=d len=0 in="AAA=" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+W flags=d len=0 in="AAA=" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=0000cc
+W flags=d len=0 in="AAA=" buf=1 -> ret=0 err=13 size=1 skip=0 fmt=0 bytes=cccc
+W flags=d len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=3 skip=0 fmt=13 bytes=
+W flags=d len=0 in="AAAA" buf=3 -> ret=1 err=0 size=3 skip=0 fmt=13 bytes=000000cc
+W flags=d len=0 in="AAAA" buf=2 -> ret=0 err=234 size=2 skip=0 fmt=0 bytes=cccccc
+W flags=d len=0 in="A" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=13 bytes=
+W flags=d len=0 in="A" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=13 bytes=04cc
+W flags=d len=0 in="A" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=d len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=13 bytes=
+W flags=d len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=13 bytes=00cc
+W flags=d len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=d len=0 in="ABC" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=13 bytes=
+W flags=d len=0 in="ABC" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=13 bytes=0010cc
+W flags=d len=0 in="ABC" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=20000001 len=0 in="SGVsbG8=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="SGVsbG8=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000001 len=0 in="SGVsbG8=" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000001 len=0 in="SGVsbG8" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="SGVsbG8" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000001 len=0 in="SGVsbG8" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000001 len=0 in="SGVs bG8=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="SGVs bG8=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000001 len=0 in="SGVs bG8=" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000001 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="SGVsbG8=\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000001 len=0 in="SGVsbG8=\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000001 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="SGVs\r\nbG8=\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000001 len=0 in="SGVs\r\nbG8=\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000001 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000001 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000001 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000001 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000001 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000001 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000001 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000001 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="48656c6c6f" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=20000001 len=0 in="48656c6c6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=20000001 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="48656C6C6F" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e82e82e8cc
+W flags=20000001 len=0 in="48656C6C6F" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=20000001 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="48 65 6c 6c 6f" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=20000001 len=0 in="48 65 6c 6c 6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=20000001 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=20000001 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=20000001 len=0 in="486" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="486" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=e3cecc
+W flags=20000001 len=0 in="486" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=20000001 len=0 in="4865zz" buf=NULL -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="4865zz" buf=4 -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=e3ceb9cfcc
+W flags=20000001 len=0 in="4865zz" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=20000001 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=14 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=14 -> ret=1 err=0 size=14 skip=0 fmt=1 bytes=d34d34e3ceb9e9ce9ce9f1de965acc
+W flags=20000001 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=13 -> ret=0 err=234 size=13 skip=0 fmt=0 bytes=cccccccccccccccccccccccccccc
+W flags=20000001 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=11 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=11 -> ret=1 err=0 size=11 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9f1de965acc
+W flags=20000001 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=10 -> ret=0 err=234 size=10 skip=0 fmt=0 bytes=cccccccccccccccccccccc
+W flags=20000001 len=0 in="Hello" buf=NULL -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="Hello" buf=4 -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=1de965a4cc
+W flags=20000001 len=0 in="Hello" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=20000001 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=20000001 len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=cc
+W flags=20000001 len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=cc
+W flags=20000001 len=0 in="AA==" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="AA==" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=00cc
+W flags=20000001 len=0 in="AA==" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=20000001 len=0 in="AAA=" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="AAA=" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=0000cc
+W flags=20000001 len=0 in="AAA=" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=20000001 len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=3 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="AAAA" buf=3 -> ret=1 err=0 size=3 skip=0 fmt=1 bytes=000000cc
+W flags=20000001 len=0 in="AAAA" buf=2 -> ret=0 err=234 size=2 skip=0 fmt=0 bytes=cccccc
+W flags=20000001 len=0 in="A" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="A" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=04cc
+W flags=20000001 len=0 in="A" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=20000001 len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=00cc
+W flags=20000001 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=20000001 len=0 in="ABC" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+W flags=20000001 len=0 in="ABC" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=0010cc
+W flags=20000001 len=0 in="ABC" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=2000000c len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+W flags=2000000c len=0 in="48656c6c6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+W flags=2000000c len=0 in="48656c6c6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=2000000c len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+W flags=2000000c len=0 in="48656C6C6F" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+W flags=2000000c len=0 in="48656C6C6F" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=2000000c len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+W flags=2000000c len=0 in="48 65 6c 6c 6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+W flags=2000000c len=0 in="48 65 6c 6c 6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=2000000c len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+W flags=2000000c len=0 in="48 65\r\n6c 6c 6f\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+W flags=2000000c len=0 in="48 65\r\n6c 6c 6f\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=2000000c len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=2000000c len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=
+W flags=2000000c len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=cc
+W flags=2000000c len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=
+W flags=2000000c len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=cc
+W flags=2000000c len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=12 bytes=
+W flags=2000000c len=0 in="AAAA" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=12 bytes=aaaacc
+W flags=2000000c len=0 in="AAAA" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=aacc
+W flags=2000000c len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2000000c len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=12 bytes=
+W flags=2000000c len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=12 bytes=abcc
+W flags=2000000c len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=2000000c len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+W flags=20000004 len=0 in="48656c6c6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=20000004 len=0 in="48656c6c6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=20000004 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+W flags=20000004 len=0 in="48656C6C6F" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=20000004 len=0 in="48656C6C6F" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=20000004 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+W flags=20000004 len=0 in="48 65 6c 6c 6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=20000004 len=0 in="48 65 6c 6c 6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=20000004 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+W flags=20000004 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+W flags=20000004 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+W flags=20000004 len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=20000004 len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=
+W flags=20000004 len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=cc
+W flags=20000004 len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=
+W flags=20000004 len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=cc
+W flags=20000004 len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=4 bytes=
+W flags=20000004 len=0 in="AAAA" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=4 bytes=aaaacc
+W flags=20000004 len=0 in="AAAA" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=aacc
+W flags=20000004 len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000004 len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=4 bytes=
+W flags=20000004 len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=4 bytes=abcc
+W flags=20000004 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=20000004 len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000006 len=0 in="SGVsbG8=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="SGVsbG8=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000006 len=0 in="SGVsbG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000006 len=0 in="SGVsbG8" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="SGVsbG8" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000006 len=0 in="SGVsbG8" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000006 len=0 in="SGVs bG8=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="SGVs bG8=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000006 len=0 in="SGVs bG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000006 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="SGVsbG8=\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000006 len=0 in="SGVsbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000006 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="SGVs\r\nbG8=\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=20000006 len=0 in="SGVs\r\nbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000006 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000006 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000006 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=20000006 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=20000006 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=20000006 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000006 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=20000006 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=20000006 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000006 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=20000006 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=20000006 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000006 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+W flags=20000006 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+W flags=20000006 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=20000006 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="48656c6c6f" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=20000006 len=0 in="48656c6c6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=20000006 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="48656C6C6F" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e82e82e8cc
+W flags=20000006 len=0 in="48656C6C6F" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=20000006 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="48 65 6c 6c 6f" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=20000006 len=0 in="48 65 6c 6c 6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=20000006 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+W flags=20000006 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+W flags=20000006 len=0 in="486" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="486" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=e3cecc
+W flags=20000006 len=0 in="486" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+W flags=20000006 len=0 in="4865zz" buf=NULL -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="4865zz" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=e3ceb9cfcc
+W flags=20000006 len=0 in="4865zz" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=20000006 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=14 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=14 -> ret=1 err=13 size=14 skip=0 fmt=1 bytes=d34d34e3ceb9e9ce9ce9f1de965acc
+W flags=20000006 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=13 -> ret=0 err=234 size=13 skip=0 fmt=0 bytes=cccccccccccccccccccccccccccc
+W flags=20000006 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=11 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=11 -> ret=1 err=13 size=11 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9f1de965acc
+W flags=20000006 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=10 -> ret=0 err=234 size=10 skip=0 fmt=0 bytes=cccccccccccccccccccccc
+W flags=20000006 len=0 in="Hello" buf=NULL -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="Hello" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=1de965a4cc
+W flags=20000006 len=0 in="Hello" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+W flags=20000006 len=0 in="" buf=NULL -> ret=0 err=87 size=21845 skip=30583 fmt=30583 bytes=
+W flags=20000006 len=0 in="  " buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="  " buf=0 -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=cc
+W flags=20000006 len=0 in="\r\n" buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="\r\n" buf=0 -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=cc
+W flags=20000006 len=0 in="AA==" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="AA==" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=00cc
+W flags=20000006 len=0 in="AA==" buf=0 -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=cc
+W flags=20000006 len=0 in="AAA=" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="AAA=" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=0000cc
+W flags=20000006 len=0 in="AAA=" buf=1 -> ret=0 err=13 size=1 skip=0 fmt=0 bytes=cccc
+W flags=20000006 len=0 in="AAAA" buf=NULL -> ret=1 err=13 size=3 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="AAAA" buf=3 -> ret=1 err=13 size=3 skip=0 fmt=1 bytes=000000cc
+W flags=20000006 len=0 in="AAAA" buf=2 -> ret=0 err=234 size=2 skip=0 fmt=0 bytes=cccccc
+W flags=20000006 len=0 in="A" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="A" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=04cc
+W flags=20000006 len=0 in="A" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=20000006 len=0 in="AB" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="AB" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=00cc
+W flags=20000006 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+W flags=20000006 len=0 in="ABC" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+W flags=20000006 len=0 in="ABC" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=0010cc
+W flags=20000006 len=0 in="ABC" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+A flags=1 len=0 in="SGVsbG8=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="SGVsbG8=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=1 len=0 in="SGVsbG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+A flags=4 len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="SGVsbG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="SGVsbG8=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="SGVsbG8=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=7 len=0 in="SGVsbG8=" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=53475673cc
+A flags=1 len=0 in="SGVsbG8" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="SGVsbG8" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=1 len=0 in="SGVsbG8" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=cccccccccc
+A flags=4 len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="SGVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="SGVsbG8" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="SGVsbG8" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=7 len=0 in="SGVsbG8" buf=4 -> ret=1 err=234 size=4 skip=0 fmt=2 bytes=53475673cc
+A flags=1 len=0 in="SGVs bG8=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="SGVs bG8=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=1 len=0 in="SGVs bG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+A flags=4 len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="SGVs bG8=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="SGVs bG8=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="SGVs bG8=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=7 len=0 in="SGVs bG8=" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=53475673cc
+A flags=1 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="SGVsbG8=\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=1 len=0 in="SGVsbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+A flags=4 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="SGVsbG8=\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="SGVsbG8=\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=7 len=0 in="SGVsbG8=\r\n" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=53475673cc
+A flags=1 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="SGVs\r\nbG8=\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=1 len=0 in="SGVs\r\nbG8=\r\n" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+A flags=4 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="SGVs\r\nbG8=\r\n" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="SGVs\r\nbG8=\r\n" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=7 len=0 in="SGVs\r\nbG8=\r\n" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=53475673cc
+A flags=1 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="SGVsbG8=xyz" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=1 len=0 in="SGVsbG8=xyz" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+A flags=4 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="SGVsbG8=xyz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="SGVsbG8=xyz" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="SGVsbG8=xyz" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=7 len=0 in="SGVsbG8=xyz" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=53475673cc
+A flags=1 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="SGVsbG8=SGk=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=1 len=0 in="SGVsbG8=SGk=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+A flags=4 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="SGVsbG8=SGk=" buf=NULL -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="SGVsbG8=SGk=" buf=5 -> ret=1 err=13 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+A flags=7 len=0 in="SGVsbG8=SGk=" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=53475673cc
+A flags=1 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=4 len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="S=GVsbG8" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="S=GVsbG8" buf=NULL -> ret=1 err=13 size=8 skip=0 fmt=2 bytes=
+A flags=7 len=0 in="S=GVsbG8" buf=8 -> ret=1 err=13 size=8 skip=0 fmt=2 bytes=533d475673624738cc
+A flags=7 len=0 in="S=GVsbG8" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=2 bytes=533d4756736247cc
+A flags=1 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=4 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+A flags=7 len=0 in="-----BEGIN CERTIFICATE-----\r\nSGVsbG8=\r\n-----END CERTIFICATE-----\r\n" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=2d2d2d2dcc
+A flags=1 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=4 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+A flags=7 len=0 in="-----BEGIN NEW CERTIFICATE REQUEST-----\nSGVsbG8=\n-----END NEW CERTIFICATE REQUEST-----\n" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=2d2d2d2dcc
+A flags=1 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=4 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+A flags=7 len=0 in="-----BEGIN X509 CRL-----\r\nSGVsbG8=\r\n-----END X509 CRL-----\r\n" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=2d2d2d2dcc
+A flags=1 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=4 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=0 bytes=48656c6c6fcc
+A flags=7 len=0 in="-----BEGIN FOO-----\r\nSGVsbG8=\r\n-----END FOO-----\r\n" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=2 bytes=2d2d2d2dcc
+A flags=1 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="48656c6c6f" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+A flags=1 len=0 in="48656c6c6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+A flags=4 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+A flags=4 len=0 in="48656c6c6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+A flags=4 len=0 in="48656c6c6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+A flags=c len=0 in="48656c6c6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+A flags=c len=0 in="48656c6c6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+A flags=c len=0 in="48656c6c6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+A flags=7 len=0 in="48656c6c6f" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="48656c6c6f" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+A flags=7 len=0 in="48656c6c6f" buf=6 -> ret=1 err=234 size=6 skip=0 fmt=2 bytes=343836353663cc
+A flags=1 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="48656C6C6F" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e82e82e8cc
+A flags=1 len=0 in="48656C6C6F" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+A flags=4 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+A flags=4 len=0 in="48656C6C6F" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+A flags=4 len=0 in="48656C6C6F" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+A flags=c len=0 in="48656C6C6F" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+A flags=c len=0 in="48656C6C6F" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+A flags=c len=0 in="48656C6C6F" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+A flags=7 len=0 in="48656C6C6F" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="48656C6C6F" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e82e82e8cc
+A flags=7 len=0 in="48656C6C6F" buf=6 -> ret=1 err=234 size=6 skip=0 fmt=2 bytes=343836353643cc
+A flags=1 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="48 65 6c 6c 6f" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+A flags=1 len=0 in="48 65 6c 6c 6f" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+A flags=4 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+A flags=4 len=0 in="48 65 6c 6c 6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+A flags=4 len=0 in="48 65 6c 6c 6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+A flags=c len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+A flags=c len=0 in="48 65 6c 6c 6f" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+A flags=c len=0 in="48 65 6c 6c 6f" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+A flags=7 len=0 in="48 65 6c 6c 6f" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="48 65 6c 6c 6f" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+A flags=7 len=0 in="48 65 6c 6c 6f" buf=6 -> ret=1 err=234 size=6 skip=0 fmt=2 bytes=343820363520cc
+A flags=1 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=7 -> ret=1 err=0 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+A flags=1 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=6 -> ret=0 err=234 size=6 skip=0 fmt=0 bytes=cccccccccccccc
+A flags=4 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=
+A flags=4 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=4 bytes=48656c6c6fcc
+A flags=4 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+A flags=c len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=
+A flags=c len=0 in="48 65\r\n6c 6c 6f\r\n" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=12 bytes=48656c6c6fcc
+A flags=c len=0 in="48 65\r\n6c 6c 6f\r\n" buf=4 -> ret=0 err=234 size=4 skip=0 fmt=0 bytes=48656c6ccc
+A flags=7 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=NULL -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=7 -> ret=1 err=13 size=7 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9cc
+A flags=7 len=0 in="48 65\r\n6c 6c 6f\r\n" buf=6 -> ret=1 err=234 size=6 skip=0 fmt=2 bytes=34382036350dcc
+A flags=1 len=0 in="486" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="486" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=e3cecc
+A flags=1 len=0 in="486" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+A flags=4 len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="486" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="486" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=e3cecc
+A flags=7 len=0 in="486" buf=1 -> ret=1 err=234 size=1 skip=0 fmt=2 bytes=34cc
+A flags=1 len=0 in="4865zz" buf=NULL -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="4865zz" buf=4 -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=e3ceb9cfcc
+A flags=1 len=0 in="4865zz" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+A flags=4 len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="4865zz" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="4865zz" buf=NULL -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="4865zz" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=e3ceb9cfcc
+A flags=7 len=0 in="4865zz" buf=3 -> ret=1 err=234 size=3 skip=0 fmt=2 bytes=343836cc
+A flags=1 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=14 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=14 -> ret=1 err=0 size=14 skip=0 fmt=1 bytes=d34d34e3ceb9e9ce9ce9f1de965acc
+A flags=1 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=13 -> ret=0 err=234 size=13 skip=0 fmt=0 bytes=cccccccccccccccccccccccccccc
+A flags=4 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=14 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=14 -> ret=1 err=13 size=14 skip=0 fmt=1 bytes=d34d34e3ceb9e9ce9ce9f1de965acc
+A flags=7 len=0 in="0000  48 65 6c 6c 6f                                    Hello\r\n" buf=13 -> ret=1 err=234 size=13 skip=0 fmt=2 bytes=30303030202034382036352036cc
+A flags=1 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=0 size=11 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=11 -> ret=1 err=0 size=11 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9f1de965acc
+A flags=1 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=10 -> ret=0 err=234 size=10 skip=0 fmt=0 bytes=cccccccccccccccccccccc
+A flags=4 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=NULL -> ret=1 err=13 size=11 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=11 -> ret=1 err=13 size=11 skip=0 fmt=1 bytes=e3ceb9e9ce9ce9f1de965acc
+A flags=7 len=0 in="48 65 6c 6c 6f                                    Hello\r\n" buf=10 -> ret=1 err=234 size=10 skip=0 fmt=2 bytes=34382036352036632036cc
+A flags=1 len=0 in="Hello" buf=NULL -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="Hello" buf=4 -> ret=1 err=0 size=4 skip=0 fmt=1 bytes=1de965a4cc
+A flags=1 len=0 in="Hello" buf=3 -> ret=0 err=234 size=3 skip=0 fmt=0 bytes=cccccccc
+A flags=4 len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="Hello" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="Hello" buf=NULL -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="Hello" buf=4 -> ret=1 err=13 size=4 skip=0 fmt=1 bytes=1de965a4cc
+A flags=7 len=0 in="Hello" buf=3 -> ret=1 err=234 size=3 skip=0 fmt=2 bytes=48656ccc
+A flags=1 len=0 in="" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=cc
+A flags=4 len=0 in="" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=
+A flags=4 len=0 in="" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=cc
+A flags=c len=0 in="" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=
+A flags=c len=0 in="" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=cc
+A flags=7 len=0 in="" buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="" buf=0 -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=cc
+A flags=1 len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=cc
+A flags=4 len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=
+A flags=4 len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=cc
+A flags=c len=0 in="  " buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=
+A flags=c len=0 in="  " buf=0 -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=cc
+A flags=7 len=0 in="  " buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="  " buf=0 -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=cc
+A flags=1 len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=1 bytes=cc
+A flags=4 len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=
+A flags=4 len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=4 bytes=cc
+A flags=c len=0 in="\r\n" buf=NULL -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=
+A flags=c len=0 in="\r\n" buf=0 -> ret=1 err=0 size=0 skip=0 fmt=12 bytes=cc
+A flags=7 len=0 in="\r\n" buf=NULL -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="\r\n" buf=0 -> ret=1 err=13 size=0 skip=0 fmt=1 bytes=cc
+A flags=1 len=0 in="AA==" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="AA==" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=00cc
+A flags=1 len=0 in="AA==" buf=0 -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=cc
+A flags=4 len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="AA==" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="AA==" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="AA==" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=00cc
+A flags=7 len=0 in="AA==" buf=0 -> ret=1 err=13 size=0 skip=0 fmt=2 bytes=cc
+A flags=1 len=0 in="AAA=" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="AAA=" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=0000cc
+A flags=1 len=0 in="AAA=" buf=1 -> ret=0 err=13 size=1 skip=0 fmt=0 bytes=cccc
+A flags=4 len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="AAA=" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="AAA=" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="AAA=" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=0000cc
+A flags=7 len=0 in="AAA=" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=2 bytes=41cc
+A flags=1 len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=3 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="AAAA" buf=3 -> ret=1 err=0 size=3 skip=0 fmt=1 bytes=000000cc
+A flags=1 len=0 in="AAAA" buf=2 -> ret=0 err=234 size=2 skip=0 fmt=0 bytes=cccccc
+A flags=4 len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=4 bytes=
+A flags=4 len=0 in="AAAA" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=4 bytes=aaaacc
+A flags=4 len=0 in="AAAA" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=aacc
+A flags=c len=0 in="AAAA" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=12 bytes=
+A flags=c len=0 in="AAAA" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=12 bytes=aaaacc
+A flags=c len=0 in="AAAA" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=aacc
+A flags=7 len=0 in="AAAA" buf=NULL -> ret=1 err=13 size=3 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="AAAA" buf=3 -> ret=1 err=13 size=3 skip=0 fmt=1 bytes=000000cc
+A flags=7 len=0 in="AAAA" buf=2 -> ret=1 err=234 size=2 skip=0 fmt=2 bytes=4141cc
+A flags=1 len=0 in="A" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="A" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=04cc
+A flags=1 len=0 in="A" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+A flags=4 len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="A" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="A" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="A" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=04cc
+A flags=7 len=0 in="A" buf=0 -> ret=1 err=234 size=0 skip=0 fmt=2 bytes=cc
+A flags=1 len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=1 bytes=00cc
+A flags=1 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+A flags=4 len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=4 bytes=
+A flags=4 len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=4 bytes=abcc
+A flags=4 len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+A flags=c len=0 in="AB" buf=NULL -> ret=1 err=0 size=1 skip=0 fmt=12 bytes=
+A flags=c len=0 in="AB" buf=1 -> ret=1 err=0 size=1 skip=0 fmt=12 bytes=abcc
+A flags=c len=0 in="AB" buf=0 -> ret=0 err=234 size=0 skip=0 fmt=0 bytes=cc
+A flags=7 len=0 in="AB" buf=NULL -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="AB" buf=1 -> ret=1 err=13 size=1 skip=0 fmt=1 bytes=00cc
+A flags=7 len=0 in="AB" buf=0 -> ret=1 err=234 size=0 skip=0 fmt=2 bytes=cc
+A flags=1 len=0 in="ABC" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=
+A flags=1 len=0 in="ABC" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=1 bytes=0010cc
+A flags=1 len=0 in="ABC" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=cccc
+A flags=4 len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=c len=0 in="ABC" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+A flags=7 len=0 in="ABC" buf=NULL -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=
+A flags=7 len=0 in="ABC" buf=2 -> ret=1 err=13 size=2 skip=0 fmt=1 bytes=0010cc
+A flags=7 len=0 in="ABC" buf=1 -> ret=1 err=234 size=1 skip=0 fmt=2 bytes=41cc
+W flags=1 len=8 in="SGVsbG8=" buf=NULL -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=
+W flags=1 len=8 in="SGVsbG8=" buf=5 -> ret=1 err=0 size=5 skip=0 fmt=1 bytes=48656c6c6fcc
+W flags=1 len=8 in="SGVsbG8=" buf=4 -> ret=0 err=13 size=4 skip=0 fmt=0 bytes=cccccccccc
+W flags=1 len=4 in="SGVs" buf=NULL -> ret=1 err=0 size=3 skip=0 fmt=1 bytes=
+W flags=1 len=4 in="SGVs" buf=3 -> ret=1 err=0 size=3 skip=0 fmt=1 bytes=48656ccc
+W flags=1 len=4 in="SGVs" buf=2 -> ret=0 err=234 size=2 skip=0 fmt=0 bytes=cccccc
+W flags=c len=4 in="4865" buf=NULL -> ret=1 err=0 size=2 skip=0 fmt=12 bytes=
+W flags=c len=4 in="4865" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=12 bytes=4865cc
+W flags=c len=4 in="4865" buf=1 -> ret=0 err=234 size=1 skip=0 fmt=0 bytes=48cc
+W flags=c len=3 in="486" buf=NULL -> ret=0 err=13 size=0 skip=0 fmt=0 bytes=
+W flags=2 len=3 in="Hel" buf=NULL -> ret=1 err=0 size=3 skip=0 fmt=2 bytes=
+W flags=2 len=3 in="Hel" buf=3 -> ret=1 err=0 size=3 skip=0 fmt=2 bytes=480065cc
+W flags=2 len=3 in="Hel" buf=2 -> ret=1 err=0 size=2 skip=0 fmt=2 bytes=4800cc
+null size -> ret=0 err=87
+null text -> ret=0 err=87 size=16
+no skip and flags -> ret=1 err=0 size=5
+flags 40000001 -> ret=0 err=13 size=16 skip=0 fmt=0
