@@ -171,3 +171,21 @@ fn an_objects_dacl_is_set_and_read_back_by_handle() {
         assert_eq!(crate::win32::security::descriptor::to_sddl(&bytes, 4).unwrap(), "D:P(A;;GA;;;WD)");
     }
 }
+
+/// NTDLL's critical section calls are KERNEL32's, with an NTSTATUS
+/// (TryEnter a BOOLEAN): the MSYS2 runtime enters one itself (#1988).
+#[test]
+fn ntdlls_critical_section_calls_are_kernel32s() {
+    for ptr in [4, 8] {
+        let (ctx, mut m) = process(ptr);
+        let cs = 0x3000u64;
+        m.write_bytes(cs as u32, &[0xAB; 40]).unwrap();
+        assert_eq!(rtl(&ctx, &mut m, "RtlInitializeCriticalSection", &[cs]), 0, "{ptr}");
+        assert_eq!(rtl(&ctx, &mut m, "RtlEnterCriticalSection", &[cs]), 0, "{ptr}");
+        assert_eq!(rtl(&ctx, &mut m, "RtlTryEnterCriticalSection", &[cs]), 1, "its owner enters again: {ptr}");
+        assert_eq!(rtl(&ctx, &mut m, "RtlLeaveCriticalSection", &[cs]), 0, "{ptr}");
+        assert_eq!(rtl(&ctx, &mut m, "RtlLeaveCriticalSection", &[cs]), 0, "{ptr}");
+        assert_eq!(rtl(&ctx, &mut m, "RtlDeleteCriticalSection", &[cs]), 0, "{ptr}");
+        assert_eq!(rtl(&ctx, &mut m, "RtlInitializeCriticalSectionAndSpinCount", &[cs, 4000]), 0, "{ptr}");
+    }
+}

@@ -31,6 +31,7 @@ const ACCESS_DENIED_ACE_TYPE: u8 = 1;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "RtlUpcaseUnicodeChar" | "RtlLengthSid" | "RtlSubAuthorityCountSid" | "RtlIdentifierAuthoritySid" => 1,
+        name if critical_section(name).is_some() => if name == "RtlInitializeCriticalSectionAndSpinCount" { 2 } else { 1 },
         "RtlCopyUnicodeString" | "RtlAppendUnicodeToString" | "RtlAppendUnicodeStringToString" | "RtlCreateUnicodeStringFromAsciiz"
         | "RtlEqualSid" | "RtlEqualPrefixSid" | "RtlSubAuthoritySid" | "RtlCreateSecurityDescriptor" | "RtlFirstFreeAce" => 2,
         "RtlUpcaseUnicodeString" | "RtlDowncaseUnicodeString" | "RtlPrefixUnicodeString" | "RtlCopySid" | "RtlInitializeSid"
@@ -203,12 +204,38 @@ fn free(ctx: &ApiContext, at: u32) {
     ctx.shared.borrow_mut().heap.free(at);
 }
 
+/// NTDLL's critical section calls, which KERNEL32's are (the MSYS2
+/// runtime calls RtlEnterCriticalSection itself, #1988; a 64-bit
+/// program's contended section reaches them from OTW's own code).
+fn critical_section(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "RtlEnterCriticalSection" => "EnterCriticalSection",
+        "RtlLeaveCriticalSection" => "LeaveCriticalSection",
+        "RtlTryEnterCriticalSection" => "TryEnterCriticalSection",
+        "RtlInitializeCriticalSection" => "InitializeCriticalSection",
+        "RtlInitializeCriticalSectionAndSpinCount" => "InitializeCriticalSectionAndSpinCount",
+        "RtlDeleteCriticalSection" => "DeleteCriticalSection",
+        _ => return None,
+    })
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let value = |v: u64| Some(ApiOutcome::wide(v, count));
     let done = |status: u32| Some(ApiOutcome::wide(u64::from(status), count));
+    if let Some(kernel) = critical_section(name) {
+        let args: Vec<u32> = (0..count).map(p).collect();
+        let mut outcome = crate::win32::sync::dispatch(ctx, memory, kernel, &args)?;
+        // TryEnter's BOOLEAN as it is; the others an NTSTATUS, success.
+        if kernel != "TryEnterCriticalSection" {
+            outcome.value = 0;
+        }
+        outcome.wide = Some(u64::from(outcome.value));
+        outcome.arg_count = count;
+        return Some(outcome);
+    }
     match name {
         // ── Counted strings ──
         "RtlUpcaseUnicodeChar" => value(u64::from(crate::win32::modern::simple_upper(p(0) as u16))),

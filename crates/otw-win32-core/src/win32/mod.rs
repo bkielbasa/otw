@@ -657,6 +657,10 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = security::lsa::arg_count(name) {
         return Some(count);
     }
+    // NETAPI32's, which its autoloader looks up the same way (#1988).
+    if let Some(count) = security::netapi::arg_count(name) {
+        return Some(count);
+    }
     if let Some(count) = services::api::arg_count(name) {
         return Some(count);
     }
@@ -1080,6 +1084,9 @@ pub fn dispatch_forwarded(
         }
         if security::lsa::arg_count(text).is_some() {
             return security::lsa::dispatch(ctx, memory, text, args);
+        }
+        if security::netapi::arg_count(text).is_some() {
+            return security::netapi::dispatch(ctx, memory, text, args);
         }
         if services::api::arg_count(text).is_some() {
             return services::api::dispatch(ctx, memory, text, args);

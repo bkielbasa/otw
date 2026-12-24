@@ -1,0 +1,19 @@
+NtSetValueKey sz-with-nul st=0x00000000 query=0 type=0x1 size=6 data=680069000000
+NtSetValueKey sz-no-nul st=0x00000000 query=0 type=0x1 size=4 data=68006900
+NtSetValueKey sz-odd st=0x00000000 query=0 type=0x1 size=5 data=6800690000
+NtSetValueKey dword st=0x00000000 query=0 type=0x4 size=4 data=04000000
+NtSetValueKey dword-short st=0x00000000 query=0 type=0x4 size=2 data=0400
+NtSetValueKey odd-type st=0x00000000 query=0 type=0x12345 size=4 data=04000000
+NtSetValueKey title-index st=0x00000000 query=0 type=0x3 size=4 data=04000000
+NtSetValueKey empty-data-null st=0x00000000 query=0 type=0x3 size=0 data=
+NtSetValueKey null-data-size4 st=0xC0000005
+NtSetValueKey default st=0x00000000 query=0 type=0x1 size=6 data=680069000000
+NtSetValueKey name-odd-length st=0xC000000D
+NtSetValueKey name-backslash st=0x00000000 query=0 type=0x4 size=4 data=04000000
+NtSetValueKey name-not-terminated st=0x00000000 query=0 type=0x4 size=4 data=04000000
+NtSetValueKey replace-kind st=0x00000000 query=0 type=0x4 size=4 data=04000000
+NtSetValueKey null-name st=0xC0000005
+NtSetValueKey null-handle st=0xC0000008
+NtSetValueKey hkcu st=0xC0000008
+NtSetValueKey read-only-handle st=0xC0000022
+values=11

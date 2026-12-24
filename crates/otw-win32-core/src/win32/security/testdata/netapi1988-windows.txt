@@ -1,0 +1,902 @@
+bits=32
+user rid<1000
+sizes x32: ui0=4 ui1=32 ui2=96 ui3=116 ui4=116 ui10=16 ui20=20 ui23=20 ui24=20 lg0=4 lg1=8 lgu0=4 gu0=4 gu1=8 dci=48
+NetUserGetInfo self level=0 status=0 buf=set size=32
+ [0]
+  usri0_name@0 ->8 len=11 "<user>" (=user)
+ free=0
+NetUserGetInfo self level=1 status=0 buf=set size=176
+ [0]
+  usri1_name@0 ->152 len=11 "<user>" (=user)
+  usri1_password@4 NULL
+  usri1_password_age@8 dword=nonzero
+  usri1_priv@12 dword=0x2
+  usri1_home_dir@16 ->150 len=0 ""
+  usri1_comment@20 ->40 len=54
+  usri1_flags@24 dword=0x201
+  usri1_script_path@28 ->38 len=0 ""
+ free=0
+NetUserGetInfo self level=2 status=0 buf=set size=272
+ [0]
+  usri2_name@0 ->210 len=11 "<user>" (=user)
+  usri2_password@4 NULL
+  usri2_password_age@8 dword=nonzero
+  usri2_priv@12 dword=0x2
+  usri2_home_dir@16 ->208 len=0 ""
+  usri2_comment@20 ->98 len=54
+  usri2_flags@24 dword=0x201
+  usri2_script_path@28 ->96 len=0 ""
+  usri2_auth_flags@32 dword=0x0
+  usri2_full_name@36 ->270 len=0
+  usri2_usr_comment@40 ->268 len=0 ""
+  usri2_parms@44 ->266 len=0 ""
+  usri2_workstations@48 ->264 len=0 ""
+  usri2_last_logon@52 dword=nonzero
+  usri2_last_logoff@56 dword=0
+  usri2_acct_expires@60 dword=0xffffffff
+  usri2_max_storage@64 dword=0xffffffff
+  usri2_units_per_week@68 dword=0xa8
+  usri2_logon_hours@72 ->243 all-ff=1
+  usri2_bad_pw_count@76 dword=0
+  usri2_num_logons@80 dword=nonzero
+  usri2_logon_server@84 ->234 len=3 "\\*"
+  usri2_country_code@88 dword=0x0
+  usri2_code_page@92 dword=0x0
+ free=0
+NetUserGetInfo self level=3 status=0 buf=set size=296
+ [0]
+  usri3_name@0 ->230 len=11 "<user>" (=user)
+  usri3_password@4 NULL
+  usri3_password_age@8 dword=nonzero
+  usri3_priv@12 dword=0x2
+  usri3_home_dir@16 ->228 len=0 ""
+  usri3_comment@20 ->118 len=54
+  usri3_flags@24 dword=0x201
+  usri3_script_path@28 ->116 len=0 ""
+  usri3_auth_flags@32 dword=0x0
+  usri3_full_name@36 ->290 len=0
+  usri3_usr_comment@40 ->288 len=0 ""
+  usri3_parms@44 ->286 len=0 ""
+  usri3_workstations@48 ->284 len=0 ""
+  usri3_last_logon@52 dword=nonzero
+  usri3_last_logoff@56 dword=0
+  usri3_acct_expires@60 dword=0xffffffff
+  usri3_max_storage@64 dword=0xffffffff
+  usri3_units_per_week@68 dword=0xa8
+  usri3_logon_hours@72 ->263 all-ff=1
+  usri3_bad_pw_count@76 dword=0
+  usri3_num_logons@80 dword=nonzero
+  usri3_logon_server@84 ->254 len=3 "\\*"
+  usri3_country_code@88 dword=0x0
+  usri3_code_page@92 dword=0x0
+  usri3_user_id@96 dword=nonzero
+  usri3_primary_group_id@100 dword=0x201
+  usri3_profile@104 ->294 len=0 ""
+  usri3_home_dir_drive@108 ->292 len=0 ""
+  usri3_password_expired@112 dword=0x0
+ free=0
+NetUserGetInfo self level=4 status=0 buf=set size=328
+ [0]
+  usri4_name@0 ->234 len=11 "<user>" (=user)
+  usri4_password@4 NULL
+  usri4_password_age@8 dword=nonzero
+  usri4_priv@12 dword=0x2
+  usri4_home_dir@16 ->232 len=0 ""
+  usri4_comment@20 ->122 len=54
+  usri4_flags@24 dword=0x201
+  usri4_script_path@28 ->120 len=0 ""
+  usri4_auth_flags@32 dword=0x0
+  usri4_full_name@36 ->294 len=0
+  usri4_usr_comment@40 ->292 len=0 ""
+  usri4_parms@44 ->290 len=0 ""
+  usri4_workstations@48 ->288 len=0 ""
+  usri4_last_logon@52 dword=nonzero
+  usri4_last_logoff@56 dword=0
+  usri4_acct_expires@60 dword=0xffffffff
+  usri4_max_storage@64 dword=0xffffffff
+  usri4_units_per_week@68 dword=0xa8
+  usri4_logon_hours@72 ->267 all-ff=1
+  usri4_bad_pw_count@76 dword=0
+  usri4_num_logons@80 dword=nonzero
+  usri4_logon_server@84 ->258 len=3 "\\*"
+  usri4_country_code@88 dword=0x0
+  usri4_code_page@92 dword=0x0
+  usri4_user_sid@96 ->300 subs=5 in-domain=1 rid=500 length=28
+  usri4_primary_group_id@100 dword=0x201
+  usri4_profile@104 ->298 len=0 ""
+  usri4_home_dir_drive@108 ->296 len=0 ""
+  usri4_password_expired@112 dword=0x0
+ free=0
+NetUserGetInfo self level=10 status=0 buf=set size=160
+ [0]
+  usri10_name@0 ->136 len=11 "<user>" (=user)
+  usri10_comment@4 ->26 len=54
+  usri10_usr_comment@8 ->24 len=0 ""
+  usri10_full_name@12 ->22 len=0
+ free=0
+NetUserGetInfo self level=11 status=0 buf=set size=256
+ free=0
+NetUserGetInfo self level=20 status=0 buf=set size=160
+ [0]
+  usri20_name@0 ->136 len=11 "<user>" (=user)
+  usri20_full_name@4 ->134 len=0
+  usri20_comment@8 ->24 len=54
+  usri20_flags@12 dword=0x201
+  usri20_user_id@16 dword=nonzero
+ free=0
+NetUserGetInfo self level=23 status=0 buf=set size=184
+ [0]
+  usri23_name@0 ->132 len=11 "<user>" (=user)
+  usri23_full_name@4 ->130 len=0
+  usri23_comment@8 ->20 len=54
+  usri23_flags@12 dword=0x201
+  usri23_user_sid@16 ->156 subs=5 in-domain=1 rid=500 length=28
+ free=0
+NetUserGetInfo self level=24 status=0 buf=set size=56
+ [0]
+  usri24_internet_identity@0 dword=0x0
+  usri24_flags@4 dword=0x0
+  usri24_internet_provider_name@8 ->54 len=0 ""
+  usri24_internet_principal_name@12 ->52 len=0 ""
+  usri24_user_sid@16 ->24 subs=5 in-domain=1 rid=500 length=28
+ free=0
+NetUserGetInfo self level=5 status=124 buf=NULL size=0
+NetUserGetInfo self level=99 status=124 buf=NULL size=0
+NetUserGetInfo self-upper level=3 status=0 buf=set size=296
+ [0]
+  usri3_name@0 ->230 len=11 "<user>" (=user)
+  usri3_password@4 NULL
+  usri3_password_age@8 dword=nonzero
+  usri3_priv@12 dword=0x2
+  usri3_home_dir@16 ->228 len=0 ""
+  usri3_comment@20 ->118 len=54
+  usri3_flags@24 dword=0x201
+  usri3_script_path@28 ->116 len=0 ""
+  usri3_auth_flags@32 dword=0x0
+  usri3_full_name@36 ->290 len=0
+  usri3_usr_comment@40 ->288 len=0 ""
+  usri3_parms@44 ->286 len=0 ""
+  usri3_workstations@48 ->284 len=0 ""
+  usri3_last_logon@52 dword=nonzero
+  usri3_last_logoff@56 dword=0
+  usri3_acct_expires@60 dword=0xffffffff
+  usri3_max_storage@64 dword=0xffffffff
+  usri3_units_per_week@68 dword=0xa8
+  usri3_logon_hours@72 ->263 all-ff=1
+  usri3_bad_pw_count@76 dword=0
+  usri3_num_logons@80 dword=nonzero
+  usri3_logon_server@84 ->254 len=3 "\\*"
+  usri3_country_code@88 dword=0x0
+  usri3_code_page@92 dword=0x0
+  usri3_user_id@96 dword=nonzero
+  usri3_primary_group_id@100 dword=0x201
+  usri3_profile@104 ->294 len=0 ""
+  usri3_home_dir_drive@108 ->292 len=0 ""
+  usri3_password_expired@112 dword=0x0
+ free=0
+NetUserGetInfo Administrator level=3 status=2221 buf=NULL size=0
+NetUserGetInfo Guest level=3 status=0 buf=set size=288
+ [0]
+  usri3_name@0 ->234 len=5 "Guest"
+  usri3_password@4 NULL
+  usri3_password_age@8 dword=0
+  usri3_priv@12 dword=0x0
+  usri3_home_dir@16 ->232 len=0 ""
+  usri3_comment@20 ->118 len=56
+  usri3_flags@24 dword=0x10263
+  usri3_script_path@28 ->116 len=0 ""
+  usri3_auth_flags@32 dword=0x0
+  usri3_full_name@36 ->282 len=0
+  usri3_usr_comment@40 ->280 len=0 ""
+  usri3_parms@44 ->278 len=0 ""
+  usri3_workstations@48 ->276 len=0 ""
+  usri3_last_logon@52 dword=0
+  usri3_last_logoff@56 dword=0
+  usri3_acct_expires@60 dword=0xffffffff
+  usri3_max_storage@64 dword=0xffffffff
+  usri3_units_per_week@68 dword=0xa8
+  usri3_logon_hours@72 ->255 all-ff=1
+  usri3_bad_pw_count@76 dword=0
+  usri3_num_logons@80 dword=0
+  usri3_logon_server@84 ->246 len=3 "\\*"
+  usri3_country_code@88 dword=0x0
+  usri3_code_page@92 dword=0x0
+  usri3_user_id@96 dword=nonzero
+  usri3_primary_group_id@100 dword=0x201
+  usri3_profile@104 ->286 len=0 ""
+  usri3_home_dir_drive@108 ->284 len=0 ""
+  usri3_password_expired@112 dword=0x0
+ free=0
+NetUserGetInfo Guest level=24 status=0 buf=set size=56
+ [0]
+  usri24_internet_identity@0 dword=0x0
+  usri24_flags@4 dword=0x0
+  usri24_internet_provider_name@8 ->54 len=0 ""
+  usri24_internet_principal_name@12 ->52 len=0 ""
+  usri24_user_sid@16 ->24 subs=5 in-domain=1 rid=501 length=28
+ free=0
+NetUserGetInfo unknown level=3 status=2221 buf=NULL size=0
+NetUserGetInfo unknown-bad-level level=99 status=2221 buf=NULL size=0
+NetUserGetInfo empty-name level=3 status=2221 buf=NULL size=0
+NetUserGetInfo null-name level=3 status=2202 buf=NULL size=0
+NetUserGetInfo domain-prefixed level=3 status=2221 buf=NULL size=0
+NetUserGetInfo empty-server level=3 status=0 buf=set size=296
+ [0]
+  usri3_name@0 ->230 len=11 "<user>" (=user)
+  usri3_password@4 NULL
+  usri3_password_age@8 dword=nonzero
+  usri3_priv@12 dword=0x2
+  usri3_home_dir@16 ->228 len=0 ""
+  usri3_comment@20 ->118 len=54
+  usri3_flags@24 dword=0x201
+  usri3_script_path@28 ->116 len=0 ""
+  usri3_auth_flags@32 dword=0x0
+  usri3_full_name@36 ->290 len=0
+  usri3_usr_comment@40 ->288 len=0 ""
+  usri3_parms@44 ->286 len=0 ""
+  usri3_workstations@48 ->284 len=0 ""
+  usri3_last_logon@52 dword=nonzero
+  usri3_last_logoff@56 dword=0
+  usri3_acct_expires@60 dword=0xffffffff
+  usri3_max_storage@64 dword=0xffffffff
+  usri3_units_per_week@68 dword=0xa8
+  usri3_logon_hours@72 ->263 all-ff=1
+  usri3_bad_pw_count@76 dword=0
+  usri3_num_logons@80 dword=nonzero
+  usri3_logon_server@84 ->254 len=3 "\\*"
+  usri3_country_code@88 dword=0x0
+  usri3_code_page@92 dword=0x0
+  usri3_user_id@96 dword=nonzero
+  usri3_primary_group_id@100 dword=0x201
+  usri3_profile@104 ->294 len=0 ""
+  usri3_home_dir_drive@108 ->292 len=0 ""
+  usri3_password_expired@112 dword=0x0
+ free=0
+NetUserGetInfo server-\\computer level=3 status=0 buf=set size=296
+ [0]
+  usri3_name@0 ->230 len=11 "<user>" (=user)
+  usri3_password@4 NULL
+  usri3_password_age@8 dword=nonzero
+  usri3_priv@12 dword=0x2
+  usri3_home_dir@16 ->228 len=0 ""
+  usri3_comment@20 ->118 len=54
+  usri3_flags@24 dword=0x201
+  usri3_script_path@28 ->116 len=0 ""
+  usri3_auth_flags@32 dword=0x0
+  usri3_full_name@36 ->290 len=0
+  usri3_usr_comment@40 ->288 len=0 ""
+  usri3_parms@44 ->286 len=0 ""
+  usri3_workstations@48 ->284 len=0 ""
+  usri3_last_logon@52 dword=nonzero
+  usri3_last_logoff@56 dword=0
+  usri3_acct_expires@60 dword=0xffffffff
+  usri3_max_storage@64 dword=0xffffffff
+  usri3_units_per_week@68 dword=0xa8
+  usri3_logon_hours@72 ->263 all-ff=1
+  usri3_bad_pw_count@76 dword=0
+  usri3_num_logons@80 dword=nonzero
+  usri3_logon_server@84 ->254 len=3 "\\*"
+  usri3_country_code@88 dword=0x0
+  usri3_code_page@92 dword=0x0
+  usri3_user_id@96 dword=nonzero
+  usri3_primary_group_id@100 dword=0x201
+  usri3_profile@104 ->294 len=0 ""
+  usri3_home_dir_drive@108 ->292 len=0 ""
+  usri3_password_expired@112 dword=0x0
+ free=0
+NetUserGetInfo server-computer level=3 status=0 buf=set size=296
+ [0]
+  usri3_name@0 ->230 len=11 "<user>" (=user)
+  usri3_password@4 NULL
+  usri3_password_age@8 dword=nonzero
+  usri3_priv@12 dword=0x2
+  usri3_home_dir@16 ->228 len=0 ""
+  usri3_comment@20 ->118 len=54
+  usri3_flags@24 dword=0x201
+  usri3_script_path@28 ->116 len=0 ""
+  usri3_auth_flags@32 dword=0x0
+  usri3_full_name@36 ->290 len=0
+  usri3_usr_comment@40 ->288 len=0 ""
+  usri3_parms@44 ->286 len=0 ""
+  usri3_workstations@48 ->284 len=0 ""
+  usri3_last_logon@52 dword=nonzero
+  usri3_last_logoff@56 dword=0
+  usri3_acct_expires@60 dword=0xffffffff
+  usri3_max_storage@64 dword=0xffffffff
+  usri3_units_per_week@68 dword=0xa8
+  usri3_logon_hours@72 ->263 all-ff=1
+  usri3_bad_pw_count@76 dword=0
+  usri3_num_logons@80 dword=nonzero
+  usri3_logon_server@84 ->254 len=3 "\\*"
+  usri3_country_code@88 dword=0x0
+  usri3_code_page@92 dword=0x0
+  usri3_user_id@96 dword=nonzero
+  usri3_primary_group_id@100 dword=0x201
+  usri3_profile@104 ->294 len=0 ""
+  usri3_home_dir_drive@108 ->292 len=0 ""
+  usri3_password_expired@112 dword=0x0
+ free=0
+NetUserGetInfo server-\\localhost level=3 status=0 buf=set size=296
+ [0]
+  usri3_name@0 ->230 len=11 "<user>" (=user)
+  usri3_password@4 NULL
+  usri3_password_age@8 dword=nonzero
+  usri3_priv@12 dword=0x2
+  usri3_home_dir@16 ->228 len=0 ""
+  usri3_comment@20 ->118 len=54
+  usri3_flags@24 dword=0x201
+  usri3_script_path@28 ->116 len=0 ""
+  usri3_auth_flags@32 dword=0x0
+  usri3_full_name@36 ->290 len=0
+  usri3_usr_comment@40 ->288 len=0 ""
+  usri3_parms@44 ->286 len=0 ""
+  usri3_workstations@48 ->284 len=0 ""
+  usri3_last_logon@52 dword=nonzero
+  usri3_last_logoff@56 dword=0
+  usri3_acct_expires@60 dword=0xffffffff
+  usri3_max_storage@64 dword=0xffffffff
+  usri3_units_per_week@68 dword=0xa8
+  usri3_logon_hours@72 ->263 all-ff=1
+  usri3_bad_pw_count@76 dword=0
+  usri3_num_logons@80 dword=nonzero
+  usri3_logon_server@84 ->254 len=3 "\\*"
+  usri3_country_code@88 dword=0x0
+  usri3_code_page@92 dword=0x0
+  usri3_user_id@96 dword=nonzero
+  usri3_primary_group_id@100 dword=0x201
+  usri3_profile@104 ->294 len=0 ""
+  usri3_home_dir_drive@108 ->292 len=0 ""
+  usri3_password_expired@112 dword=0x0
+ free=0
+NetUserGetInfo server-\\127.0.0.1 level=3 status=0 buf=set size=296
+ [0]
+  usri3_name@0 ->230 len=11 "<user>" (=user)
+  usri3_password@4 NULL
+  usri3_password_age@8 dword=nonzero
+  usri3_priv@12 dword=0x2
+  usri3_home_dir@16 ->228 len=0 ""
+  usri3_comment@20 ->118 len=54
+  usri3_flags@24 dword=0x201
+  usri3_script_path@28 ->116 len=0 ""
+  usri3_auth_flags@32 dword=0x0
+  usri3_full_name@36 ->290 len=0
+  usri3_usr_comment@40 ->288 len=0 ""
+  usri3_parms@44 ->286 len=0 ""
+  usri3_workstations@48 ->284 len=0 ""
+  usri3_last_logon@52 dword=nonzero
+  usri3_last_logoff@56 dword=0
+  usri3_acct_expires@60 dword=0xffffffff
+  usri3_max_storage@64 dword=0xffffffff
+  usri3_units_per_week@68 dword=0xa8
+  usri3_logon_hours@72 ->263 all-ff=1
+  usri3_bad_pw_count@76 dword=0
+  usri3_num_logons@80 dword=nonzero
+  usri3_logon_server@84 ->254 len=3 "\\*"
+  usri3_country_code@88 dword=0x0
+  usri3_code_page@92 dword=0x0
+  usri3_user_id@96 dword=nonzero
+  usri3_primary_group_id@100 dword=0x201
+  usri3_profile@104 ->294 len=0 ""
+  usri3_home_dir_drive@108 ->292 len=0 ""
+  usri3_password_expired@112 dword=0x0
+ free=0
+NetUserGetInfo server-\\nosuchhost level=3 status=1722 buf=NULL size=0
+NetUserGetInfo null-out raised 0xC0000005
+NetLocalGroupGetInfo Administrators level=0 status=0 buf=set size=34
+ [0]
+  lgrpi0_name@0 ->4 len=14 "Administrators"
+ free=0
+NetLocalGroupGetInfo Administrators level=1 status=0 buf=set size=190
+ [0]
+  lgrpi1_name@0 ->160 len=14 "Administrators"
+  lgrpi1_comment@4 ->8 len=75
+ free=0
+NetLocalGroupGetInfo administrators level=1 status=0 buf=set size=190
+ [0]
+  lgrpi1_name@0 ->160 len=14 "Administrators"
+  lgrpi1_comment@4 ->8 len=75
+ free=0
+NetLocalGroupGetInfo Administrators level=1002 status=0 buf=set size=156
+ [0]
+  lgrpi1002_comment@0 ->4 len=75
+ free=0
+NetLocalGroupGetInfo Administrators level=2 status=124 buf=untouched size=0
+NetLocalGroupGetInfo Users level=1 status=0 buf=set size=236
+ [0]
+  lgrpi1_name@0 ->224 len=5 "Users"
+  lgrpi1_comment@4 ->8 len=107
+ free=0
+NetLocalGroupGetInfo BUILTIN\Users level=1 status=2220 buf=untouched size=0
+NetLocalGroupGetInfo unknown level=1 status=2220 buf=untouched size=0
+NetLocalGroupGetInfo user-as-group level=1 status=1376 buf=untouched size=0
+NetLocalGroupGetInfo Everyone level=1 status=2220 buf=untouched size=0
+NetLocalGroupGetInfo server-\\nosuchhost level=1 status=1722 buf=untouched size=0
+NetUserGetLocalGroups indirect read=1 total=1
+NetUserGetLocalGroups indirect status=0 buf=set size=16384 count=1
+ [0]
+  lgrui0_name@0 ->16354 len=14 "Administrators"
+ free=0
+NetUserGetLocalGroups direct read=1 total=1
+NetUserGetLocalGroups direct status=0 buf=set size=16384 count=1
+ [0]
+  lgrui0_name@0 ->16354 len=14 "Administrators"
+ free=0
+NetUserGetLocalGroups level1 status=124 buf=NULL size=0
+NetUserGetLocalGroups unknown read=0 total=0
+NetUserGetLocalGroups unknown status=2221 buf=NULL size=0
+NetUserGetLocalGroups small read=0 total=0
+NetUserGetLocalGroups small status=2123 buf=NULL size=0
+NetUserGetGroups 0 read=1 total=1
+NetUserGetGroups 0 status=0 buf=set size=16384 count=1
+ [0]
+  grui0_name@0 ->16374 len=4 "None"
+ free=0
+NetUserGetGroups 1 read=1 total=1
+NetUserGetGroups 1 status=0 buf=set size=16384 count=1
+ [0]
+  grui1_name@0 ->16374 len=4 "None"
+  grui1_attributes@4 dword=0x7
+ free=0
+DsGetDcNameW status=1355 out=NULL
+DsGetDcNameW WORKGROUP status=1355 out=NULL
+NetGetDCName status=2453 out=NULL
+NetGetAnyDCName status=1722 out=NULL
+DsEnumerateDomainTrustsW status=1722 out=NULL count=0x0
+NetApiBufferAllocate 10 status=0 out=set size-status=0 size=10 aligned8=1
+NetApiBufferReallocate 100 status=0
+NetApiBufferSize after realloc size=100
+NetApiBufferFree status=0
+NetApiBufferAllocate 0 status=0 out=set size-status=0 size=0 free=0
+NetApiBufferFree NULL status=0
+NetApiBufferSize NULL status=87 size=0xdead
+bits=64
+user rid<1000
+sizes x64: ui0=8 ui1=56 ui2=152 ui3=184 ui4=192 ui10=32 ui20=32 ui23=40 ui24=32 lg0=8 lg1=16 lgu0=8 gu0=8 gu1=16 dci=80
+NetUserGetInfo self level=0 status=0 buf=set size=32
+ [0]
+  usri0_name@0 ->8 len=11 "<user>" (=user)
+ free=0
+NetUserGetInfo self level=1 status=0 buf=set size=200
+ [0]
+  usri1_name@0 ->176 len=11 "<user>" (=user)
+  usri1_password@8 NULL
+  usri1_password_age@16 dword=nonzero
+  usri1_priv@20 dword=0x2
+  usri1_home_dir@24 ->174 len=0 ""
+  usri1_comment@32 ->64 len=54
+  usri1_flags@40 dword=0x201
+  usri1_script_path@48 ->62 len=0 ""
+ free=0
+NetUserGetInfo self level=2 status=0 buf=set size=328
+ [0]
+  usri2_name@0 ->266 len=11 "<user>" (=user)
+  usri2_password@8 NULL
+  usri2_password_age@16 dword=nonzero
+  usri2_priv@20 dword=0x2
+  usri2_home_dir@24 ->264 len=0 ""
+  usri2_comment@32 ->154 len=54
+  usri2_flags@40 dword=0x201
+  usri2_script_path@48 ->152 len=0 ""
+  usri2_auth_flags@56 dword=0x0
+  usri2_full_name@64 ->326 len=0
+  usri2_usr_comment@72 ->324 len=0 ""
+  usri2_parms@80 ->322 len=0 ""
+  usri2_workstations@88 ->320 len=0 ""
+  usri2_last_logon@96 dword=nonzero
+  usri2_last_logoff@100 dword=0
+  usri2_acct_expires@104 dword=0xffffffff
+  usri2_max_storage@108 dword=0xffffffff
+  usri2_units_per_week@112 dword=0xa8
+  usri2_logon_hours@120 ->299 all-ff=1
+  usri2_bad_pw_count@128 dword=0
+  usri2_num_logons@132 dword=nonzero
+  usri2_logon_server@136 ->290 len=3 "\\*"
+  usri2_country_code@144 dword=0x0
+  usri2_code_page@148 dword=0x0
+ free=0
+NetUserGetInfo self level=3 status=0 buf=set size=368
+ [0]
+  usri3_name@0 ->302 len=11 "<user>" (=user)
+  usri3_password@8 NULL
+  usri3_password_age@16 dword=nonzero
+  usri3_priv@20 dword=0x2
+  usri3_home_dir@24 ->300 len=0 ""
+  usri3_comment@32 ->190 len=54
+  usri3_flags@40 dword=0x201
+  usri3_script_path@48 ->188 len=0 ""
+  usri3_auth_flags@56 dword=0x0
+  usri3_full_name@64 ->362 len=0
+  usri3_usr_comment@72 ->360 len=0 ""
+  usri3_parms@80 ->358 len=0 ""
+  usri3_workstations@88 ->356 len=0 ""
+  usri3_last_logon@96 dword=nonzero
+  usri3_last_logoff@100 dword=0
+  usri3_acct_expires@104 dword=0xffffffff
+  usri3_max_storage@108 dword=0xffffffff
+  usri3_units_per_week@112 dword=0xa8
+  usri3_logon_hours@120 ->335 all-ff=1
+  usri3_bad_pw_count@128 dword=0
+  usri3_num_logons@132 dword=nonzero
+  usri3_logon_server@136 ->326 len=3 "\\*"
+  usri3_country_code@144 dword=0x0
+  usri3_code_page@148 dword=0x0
+  usri3_user_id@152 dword=nonzero
+  usri3_primary_group_id@156 dword=0x201
+  usri3_profile@160 ->366 len=0 ""
+  usri3_home_dir_drive@168 ->364 len=0 ""
+  usri3_password_expired@176 dword=0x0
+ free=0
+NetUserGetInfo self level=4 status=0 buf=set size=400
+ [0]
+  usri4_name@0 ->306 len=11 "<user>" (=user)
+  usri4_password@8 NULL
+  usri4_password_age@16 dword=nonzero
+  usri4_priv@20 dword=0x2
+  usri4_home_dir@24 ->304 len=0 ""
+  usri4_comment@32 ->194 len=54
+  usri4_flags@40 dword=0x201
+  usri4_script_path@48 ->192 len=0 ""
+  usri4_auth_flags@56 dword=0x0
+  usri4_full_name@64 ->366 len=0
+  usri4_usr_comment@72 ->364 len=0 ""
+  usri4_parms@80 ->362 len=0 ""
+  usri4_workstations@88 ->360 len=0 ""
+  usri4_last_logon@96 dword=nonzero
+  usri4_last_logoff@100 dword=0
+  usri4_acct_expires@104 dword=0xffffffff
+  usri4_max_storage@108 dword=0xffffffff
+  usri4_units_per_week@112 dword=0xa8
+  usri4_logon_hours@120 ->339 all-ff=1
+  usri4_bad_pw_count@128 dword=0
+  usri4_num_logons@132 dword=nonzero
+  usri4_logon_server@136 ->330 len=3 "\\*"
+  usri4_country_code@144 dword=0x0
+  usri4_code_page@148 dword=0x0
+  usri4_user_sid@152 ->372 subs=5 in-domain=1 rid=500 length=28
+  usri4_primary_group_id@160 dword=0x201
+  usri4_profile@168 ->370 len=0 ""
+  usri4_home_dir_drive@176 ->368 len=0 ""
+  usri4_password_expired@184 dword=0x0
+ free=0
+NetUserGetInfo self level=10 status=0 buf=set size=176
+ [0]
+  usri10_name@0 ->152 len=11 "<user>" (=user)
+  usri10_comment@8 ->42 len=54
+  usri10_usr_comment@16 ->40 len=0 ""
+  usri10_full_name@24 ->38 len=0
+ free=0
+NetUserGetInfo self level=11 status=0 buf=set size=304
+ free=0
+NetUserGetInfo self level=20 status=0 buf=set size=168
+ [0]
+  usri20_name@0 ->144 len=11 "<user>" (=user)
+  usri20_full_name@8 ->142 len=0
+  usri20_comment@16 ->32 len=54
+  usri20_flags@24 dword=0x201
+  usri20_user_id@28 dword=nonzero
+ free=0
+NetUserGetInfo self level=23 status=0 buf=set size=208
+ [0]
+  usri23_name@0 ->156 len=11 "<user>" (=user)
+  usri23_full_name@8 ->154 len=0
+  usri23_comment@16 ->44 len=54
+  usri23_flags@24 dword=0x201
+  usri23_user_sid@32 ->180 subs=5 in-domain=1 rid=500 length=28
+ free=0
+NetUserGetInfo self level=24 status=0 buf=set size=64
+ [0]
+  usri24_internet_identity@0 dword=0x0
+  usri24_flags@4 dword=0x0
+  usri24_internet_provider_name@8 ->62 len=0 ""
+  usri24_internet_principal_name@16 ->60 len=0 ""
+  usri24_user_sid@24 ->32 subs=5 in-domain=1 rid=500 length=28
+ free=0
+NetUserGetInfo self level=5 status=124 buf=NULL size=0
+NetUserGetInfo self level=99 status=124 buf=NULL size=0
+NetUserGetInfo self-upper level=3 status=0 buf=set size=368
+ [0]
+  usri3_name@0 ->302 len=11 "<user>" (=user)
+  usri3_password@8 NULL
+  usri3_password_age@16 dword=nonzero
+  usri3_priv@20 dword=0x2
+  usri3_home_dir@24 ->300 len=0 ""
+  usri3_comment@32 ->190 len=54
+  usri3_flags@40 dword=0x201
+  usri3_script_path@48 ->188 len=0 ""
+  usri3_auth_flags@56 dword=0x0
+  usri3_full_name@64 ->362 len=0
+  usri3_usr_comment@72 ->360 len=0 ""
+  usri3_parms@80 ->358 len=0 ""
+  usri3_workstations@88 ->356 len=0 ""
+  usri3_last_logon@96 dword=nonzero
+  usri3_last_logoff@100 dword=0
+  usri3_acct_expires@104 dword=0xffffffff
+  usri3_max_storage@108 dword=0xffffffff
+  usri3_units_per_week@112 dword=0xa8
+  usri3_logon_hours@120 ->335 all-ff=1
+  usri3_bad_pw_count@128 dword=0
+  usri3_num_logons@132 dword=nonzero
+  usri3_logon_server@136 ->326 len=3 "\\*"
+  usri3_country_code@144 dword=0x0
+  usri3_code_page@148 dword=0x0
+  usri3_user_id@152 dword=nonzero
+  usri3_primary_group_id@156 dword=0x201
+  usri3_profile@160 ->366 len=0 ""
+  usri3_home_dir_drive@168 ->364 len=0 ""
+  usri3_password_expired@176 dword=0x0
+ free=0
+NetUserGetInfo Administrator level=3 status=2221 buf=NULL size=0
+NetUserGetInfo Guest level=3 status=0 buf=set size=360
+ [0]
+  usri3_name@0 ->306 len=5 "Guest"
+  usri3_password@8 NULL
+  usri3_password_age@16 dword=0
+  usri3_priv@20 dword=0x0
+  usri3_home_dir@24 ->304 len=0 ""
+  usri3_comment@32 ->190 len=56
+  usri3_flags@40 dword=0x10263
+  usri3_script_path@48 ->188 len=0 ""
+  usri3_auth_flags@56 dword=0x0
+  usri3_full_name@64 ->354 len=0
+  usri3_usr_comment@72 ->352 len=0 ""
+  usri3_parms@80 ->350 len=0 ""
+  usri3_workstations@88 ->348 len=0 ""
+  usri3_last_logon@96 dword=0
+  usri3_last_logoff@100 dword=0
+  usri3_acct_expires@104 dword=0xffffffff
+  usri3_max_storage@108 dword=0xffffffff
+  usri3_units_per_week@112 dword=0xa8
+  usri3_logon_hours@120 ->327 all-ff=1
+  usri3_bad_pw_count@128 dword=0
+  usri3_num_logons@132 dword=0
+  usri3_logon_server@136 ->318 len=3 "\\*"
+  usri3_country_code@144 dword=0x0
+  usri3_code_page@148 dword=0x0
+  usri3_user_id@152 dword=nonzero
+  usri3_primary_group_id@156 dword=0x201
+  usri3_profile@160 ->358 len=0 ""
+  usri3_home_dir_drive@168 ->356 len=0 ""
+  usri3_password_expired@176 dword=0x0
+ free=0
+NetUserGetInfo Guest level=24 status=0 buf=set size=64
+ [0]
+  usri24_internet_identity@0 dword=0x0
+  usri24_flags@4 dword=0x0
+  usri24_internet_provider_name@8 ->62 len=0 ""
+  usri24_internet_principal_name@16 ->60 len=0 ""
+  usri24_user_sid@24 ->32 subs=5 in-domain=1 rid=501 length=28
+ free=0
+NetUserGetInfo unknown level=3 status=2221 buf=NULL size=0
+NetUserGetInfo unknown-bad-level level=99 status=2221 buf=NULL size=0
+NetUserGetInfo empty-name level=3 status=2221 buf=NULL size=0
+NetUserGetInfo null-name level=3 status=2202 buf=NULL size=0
+NetUserGetInfo domain-prefixed level=3 status=2221 buf=NULL size=0
+NetUserGetInfo empty-server level=3 status=0 buf=set size=368
+ [0]
+  usri3_name@0 ->302 len=11 "<user>" (=user)
+  usri3_password@8 NULL
+  usri3_password_age@16 dword=nonzero
+  usri3_priv@20 dword=0x2
+  usri3_home_dir@24 ->300 len=0 ""
+  usri3_comment@32 ->190 len=54
+  usri3_flags@40 dword=0x201
+  usri3_script_path@48 ->188 len=0 ""
+  usri3_auth_flags@56 dword=0x0
+  usri3_full_name@64 ->362 len=0
+  usri3_usr_comment@72 ->360 len=0 ""
+  usri3_parms@80 ->358 len=0 ""
+  usri3_workstations@88 ->356 len=0 ""
+  usri3_last_logon@96 dword=nonzero
+  usri3_last_logoff@100 dword=0
+  usri3_acct_expires@104 dword=0xffffffff
+  usri3_max_storage@108 dword=0xffffffff
+  usri3_units_per_week@112 dword=0xa8
+  usri3_logon_hours@120 ->335 all-ff=1
+  usri3_bad_pw_count@128 dword=0
+  usri3_num_logons@132 dword=nonzero
+  usri3_logon_server@136 ->326 len=3 "\\*"
+  usri3_country_code@144 dword=0x0
+  usri3_code_page@148 dword=0x0
+  usri3_user_id@152 dword=nonzero
+  usri3_primary_group_id@156 dword=0x201
+  usri3_profile@160 ->366 len=0 ""
+  usri3_home_dir_drive@168 ->364 len=0 ""
+  usri3_password_expired@176 dword=0x0
+ free=0
+NetUserGetInfo server-\\computer level=3 status=0 buf=set size=368
+ [0]
+  usri3_name@0 ->302 len=11 "<user>" (=user)
+  usri3_password@8 NULL
+  usri3_password_age@16 dword=nonzero
+  usri3_priv@20 dword=0x2
+  usri3_home_dir@24 ->300 len=0 ""
+  usri3_comment@32 ->190 len=54
+  usri3_flags@40 dword=0x201
+  usri3_script_path@48 ->188 len=0 ""
+  usri3_auth_flags@56 dword=0x0
+  usri3_full_name@64 ->362 len=0
+  usri3_usr_comment@72 ->360 len=0 ""
+  usri3_parms@80 ->358 len=0 ""
+  usri3_workstations@88 ->356 len=0 ""
+  usri3_last_logon@96 dword=nonzero
+  usri3_last_logoff@100 dword=0
+  usri3_acct_expires@104 dword=0xffffffff
+  usri3_max_storage@108 dword=0xffffffff
+  usri3_units_per_week@112 dword=0xa8
+  usri3_logon_hours@120 ->335 all-ff=1
+  usri3_bad_pw_count@128 dword=0
+  usri3_num_logons@132 dword=nonzero
+  usri3_logon_server@136 ->326 len=3 "\\*"
+  usri3_country_code@144 dword=0x0
+  usri3_code_page@148 dword=0x0
+  usri3_user_id@152 dword=nonzero
+  usri3_primary_group_id@156 dword=0x201
+  usri3_profile@160 ->366 len=0 ""
+  usri3_home_dir_drive@168 ->364 len=0 ""
+  usri3_password_expired@176 dword=0x0
+ free=0
+NetUserGetInfo server-computer level=3 status=0 buf=set size=368
+ [0]
+  usri3_name@0 ->302 len=11 "<user>" (=user)
+  usri3_password@8 NULL
+  usri3_password_age@16 dword=nonzero
+  usri3_priv@20 dword=0x2
+  usri3_home_dir@24 ->300 len=0 ""
+  usri3_comment@32 ->190 len=54
+  usri3_flags@40 dword=0x201
+  usri3_script_path@48 ->188 len=0 ""
+  usri3_auth_flags@56 dword=0x0
+  usri3_full_name@64 ->362 len=0
+  usri3_usr_comment@72 ->360 len=0 ""
+  usri3_parms@80 ->358 len=0 ""
+  usri3_workstations@88 ->356 len=0 ""
+  usri3_last_logon@96 dword=nonzero
+  usri3_last_logoff@100 dword=0
+  usri3_acct_expires@104 dword=0xffffffff
+  usri3_max_storage@108 dword=0xffffffff
+  usri3_units_per_week@112 dword=0xa8
+  usri3_logon_hours@120 ->335 all-ff=1
+  usri3_bad_pw_count@128 dword=0
+  usri3_num_logons@132 dword=nonzero
+  usri3_logon_server@136 ->326 len=3 "\\*"
+  usri3_country_code@144 dword=0x0
+  usri3_code_page@148 dword=0x0
+  usri3_user_id@152 dword=nonzero
+  usri3_primary_group_id@156 dword=0x201
+  usri3_profile@160 ->366 len=0 ""
+  usri3_home_dir_drive@168 ->364 len=0 ""
+  usri3_password_expired@176 dword=0x0
+ free=0
+NetUserGetInfo server-\\localhost level=3 status=0 buf=set size=368
+ [0]
+  usri3_name@0 ->302 len=11 "<user>" (=user)
+  usri3_password@8 NULL
+  usri3_password_age@16 dword=nonzero
+  usri3_priv@20 dword=0x2
+  usri3_home_dir@24 ->300 len=0 ""
+  usri3_comment@32 ->190 len=54
+  usri3_flags@40 dword=0x201
+  usri3_script_path@48 ->188 len=0 ""
+  usri3_auth_flags@56 dword=0x0
+  usri3_full_name@64 ->362 len=0
+  usri3_usr_comment@72 ->360 len=0 ""
+  usri3_parms@80 ->358 len=0 ""
+  usri3_workstations@88 ->356 len=0 ""
+  usri3_last_logon@96 dword=nonzero
+  usri3_last_logoff@100 dword=0
+  usri3_acct_expires@104 dword=0xffffffff
+  usri3_max_storage@108 dword=0xffffffff
+  usri3_units_per_week@112 dword=0xa8
+  usri3_logon_hours@120 ->335 all-ff=1
+  usri3_bad_pw_count@128 dword=0
+  usri3_num_logons@132 dword=nonzero
+  usri3_logon_server@136 ->326 len=3 "\\*"
+  usri3_country_code@144 dword=0x0
+  usri3_code_page@148 dword=0x0
+  usri3_user_id@152 dword=nonzero
+  usri3_primary_group_id@156 dword=0x201
+  usri3_profile@160 ->366 len=0 ""
+  usri3_home_dir_drive@168 ->364 len=0 ""
+  usri3_password_expired@176 dword=0x0
+ free=0
+NetUserGetInfo server-\\127.0.0.1 level=3 status=0 buf=set size=368
+ [0]
+  usri3_name@0 ->302 len=11 "<user>" (=user)
+  usri3_password@8 NULL
+  usri3_password_age@16 dword=nonzero
+  usri3_priv@20 dword=0x2
+  usri3_home_dir@24 ->300 len=0 ""
+  usri3_comment@32 ->190 len=54
+  usri3_flags@40 dword=0x201
+  usri3_script_path@48 ->188 len=0 ""
+  usri3_auth_flags@56 dword=0x0
+  usri3_full_name@64 ->362 len=0
+  usri3_usr_comment@72 ->360 len=0 ""
+  usri3_parms@80 ->358 len=0 ""
+  usri3_workstations@88 ->356 len=0 ""
+  usri3_last_logon@96 dword=nonzero
+  usri3_last_logoff@100 dword=0
+  usri3_acct_expires@104 dword=0xffffffff
+  usri3_max_storage@108 dword=0xffffffff
+  usri3_units_per_week@112 dword=0xa8
+  usri3_logon_hours@120 ->335 all-ff=1
+  usri3_bad_pw_count@128 dword=0
+  usri3_num_logons@132 dword=nonzero
+  usri3_logon_server@136 ->326 len=3 "\\*"
+  usri3_country_code@144 dword=0x0
+  usri3_code_page@148 dword=0x0
+  usri3_user_id@152 dword=nonzero
+  usri3_primary_group_id@156 dword=0x201
+  usri3_profile@160 ->366 len=0 ""
+  usri3_home_dir_drive@168 ->364 len=0 ""
+  usri3_password_expired@176 dword=0x0
+ free=0
+NetUserGetInfo server-\\nosuchhost level=3 status=1722 buf=NULL size=0
+NetUserGetInfo null-out raised 0xC0000005
+NetLocalGroupGetInfo Administrators level=0 status=0 buf=set size=38
+ [0]
+  lgrpi0_name@0 ->8 len=14 "Administrators"
+ free=0
+NetLocalGroupGetInfo Administrators level=1 status=0 buf=set size=198
+ [0]
+  lgrpi1_name@0 ->168 len=14 "Administrators"
+  lgrpi1_comment@8 ->16 len=75
+ free=0
+NetLocalGroupGetInfo administrators level=1 status=0 buf=set size=198
+ [0]
+  lgrpi1_name@0 ->168 len=14 "Administrators"
+  lgrpi1_comment@8 ->16 len=75
+ free=0
+NetLocalGroupGetInfo Administrators level=1002 status=0 buf=set size=160
+ [0]
+  lgrpi1002_comment@0 ->8 len=75
+ free=0
+NetLocalGroupGetInfo Administrators level=2 status=124 buf=untouched size=0
+NetLocalGroupGetInfo Users level=1 status=0 buf=set size=244
+ [0]
+  lgrpi1_name@0 ->232 len=5 "Users"
+  lgrpi1_comment@8 ->16 len=107
+ free=0
+NetLocalGroupGetInfo BUILTIN\Users level=1 status=2220 buf=untouched size=0
+NetLocalGroupGetInfo unknown level=1 status=2220 buf=untouched size=0
+NetLocalGroupGetInfo user-as-group level=1 status=1376 buf=untouched size=0
+NetLocalGroupGetInfo Everyone level=1 status=2220 buf=untouched size=0
+NetLocalGroupGetInfo server-\\nosuchhost level=1 status=1722 buf=untouched size=0
+NetUserGetLocalGroups indirect read=1 total=1
+NetUserGetLocalGroups indirect status=0 buf=set size=16384 count=1
+ [0]
+  lgrui0_name@0 ->16354 len=14 "Administrators"
+ free=0
+NetUserGetLocalGroups direct read=1 total=1
+NetUserGetLocalGroups direct status=0 buf=set size=16384 count=1
+ [0]
+  lgrui0_name@0 ->16354 len=14 "Administrators"
+ free=0
+NetUserGetLocalGroups level1 status=124 buf=NULL size=0
+NetUserGetLocalGroups unknown read=0 total=0
+NetUserGetLocalGroups unknown status=2221 buf=NULL size=0
+NetUserGetLocalGroups small read=0 total=0
+NetUserGetLocalGroups small status=2123 buf=NULL size=0
+NetUserGetGroups 0 read=1 total=1
+NetUserGetGroups 0 status=0 buf=set size=16384 count=1
+ [0]
+  grui0_name@0 ->16374 len=4 "None"
+ free=0
+NetUserGetGroups 1 read=1 total=1
+NetUserGetGroups 1 status=0 buf=set size=16384 count=1
+ [0]
+  grui1_name@0 ->16374 len=4 "None"
+  grui1_attributes@8 dword=0x7
+ free=0
+DsGetDcNameW status=1355 out=NULL
+DsGetDcNameW WORKGROUP status=1355 out=NULL
+NetGetDCName status=2453 out=NULL
+NetGetAnyDCName status=1722 out=NULL
+DsEnumerateDomainTrustsW status=1722 out=NULL count=0x0
+NetApiBufferAllocate 10 status=0 out=set size-status=0 size=10 aligned8=1
+NetApiBufferReallocate 100 status=0
+NetApiBufferSize after realloc size=100
+NetApiBufferFree status=0
+NetApiBufferAllocate 0 status=0 out=set size-status=0 size=0 free=0
+NetApiBufferFree NULL status=0
+NetApiBufferSize NULL status=87 size=0xdead

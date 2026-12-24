@@ -1,0 +1,34 @@
+name: netapi1988
+on:
+  push:
+    branches: [ci-1988]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: NETAPI32 on a workgroup machine and NtSetValueKey (#1988)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 netapi1988.c netapi32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "netapi1988.exe > out\netapi1988.txt 2>&1"
+          Write-Host "netapi1988.exe exited with $LASTEXITCODE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netapi1988-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

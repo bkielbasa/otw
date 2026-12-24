@@ -1,6 +1,6 @@
 //! NTDLL's key calls on an open key (#1955): NtQueryValueKey,
-//! NtEnumerateValueKey, NtQueryKey and NtEnumerateKey (and their Zw
-//! names), which the MSYS2 runtime (MinGit's `msys-2.0.dll`) reads the
+//! NtEnumerateValueKey, NtQueryKey and NtEnumerateKey, and NtSetValueKey
+//! (#1988; and their Zw names), which the MSYS2 runtime (MinGit's `msys-2.0.dll`) reads the
 //! registry with. The key is the registry's (`registry::native`); this
 //! file lays its answers out as Windows does, measured by
 //! `scripts/windows-oracle/ntkey1955.c` (Server 2025 and 2022, 32- and
@@ -34,11 +34,15 @@ const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
 const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
 const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
+const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
+const STATUS_NO_MEMORY: u32 = 0xC000_0017;
+const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "NtQueryKey" | "ZwQueryKey" => 5,
-        "NtQueryValueKey" | "ZwQueryValueKey" | "NtEnumerateValueKey" | "ZwEnumerateValueKey" | "NtEnumerateKey" | "ZwEnumerateKey" => 6,
+        "NtQueryValueKey" | "ZwQueryValueKey" | "NtEnumerateValueKey" | "ZwEnumerateValueKey" | "NtEnumerateKey" | "ZwEnumerateKey"
+        | "NtSetValueKey" | "ZwSetValueKey" => 6,
         _ => return None,
     })
 }
@@ -210,11 +214,60 @@ fn unicode_string(memory: &mut dyn GuestMemory, at: u64) -> Option<String> {
     Some(String::from_utf16_lossy(&units))
 }
 
+/// NtSetValueKey(key, &name, title index, type, data, size) (#1988), as
+/// measured (`netapi1988.c`, Server 2025, x86 and x64 alike): the value
+/// is set as RegSetValueExW sets it, the title index ignored, any type
+/// taken; no name or data that cannot be read (a NULL one of a non-zero
+/// size) STATUS_ACCESS_VIOLATION; a name of an odd length
+/// STATUS_INVALID_PARAMETER; no key, or a predefined one (HKEY_CURRENT_USER),
+/// STATUS_INVALID_HANDLE. (Windows keeps a string's bytes as given; OTW
+/// keeps strings with their terminator, so one set without it reads back
+/// with it.)
+fn set_value(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let name_at = arg(1);
+    if name_at == 0 {
+        return STATUS_ACCESS_VIOLATION;
+    }
+    let Some(length) = memory.read_u16_at(name_at) else { return STATUS_ACCESS_VIOLATION };
+    if length % 2 == 1 {
+        return STATUS_INVALID_PARAMETER;
+    }
+    let Some(value_name) = unicode_string(memory, name_at) else { return STATUS_ACCESS_VIOLATION };
+    let (data, size) = (arg(4), arg(5) as u32);
+    if size != 0 && (data == 0 || memory.read_bytes_at(data, size as usize).is_none()) {
+        return STATUS_ACCESS_VIOLATION;
+    }
+    let handle = arg(0) as u32;
+    if let Err(status) = native::open_key(ctx, handle, memory.ptr_size() == 4) {
+        return status;
+    }
+    // RegSetValueExW(key, name, 0, type, data, size): its arguments where
+    // NtSetValueKey has them, the name terminated in a block of its own.
+    let text: Vec<u8> = value_name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    let Some(block) = ctx.shared.borrow_mut().heap.alloc(text.len() as u32) else { return STATUS_NO_MEMORY };
+    let _ = memory.write_bytes(block, &text);
+    let args = [handle, block, 0, arg(3) as u32, data as u32, size];
+    let whole = [u64::from(handle), u64::from(block), 0, u64::from(arg(3) as u32), data, u64::from(size)];
+    let set = || crate::win32::registry::dispatch(ctx, memory, "RegSetValueExW", &args).map_or(1, |o| o.value);
+    let code = crate::win32::x64::with_whole(ctx, &whole, set);
+    ctx.shared.borrow_mut().heap.free(block);
+    match code {
+        0 => STATUS_SUCCESS,
+        5 => STATUS_ACCESS_DENIED,
+        6 => STATUS_INVALID_HANDLE,
+        _ => STATUS_INVALID_PARAMETER,
+    }
+}
+
 /// The status of key call `name` (`a`: its arguments, whole).
 fn status(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> u32 {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let x86 = memory.ptr_size() == 4;
     let base = name.trim_start_matches("Nt").trim_start_matches("Zw");
+    if base == "SetValueKey" {
+        return set_value(ctx, memory, a);
+    }
     // (key, name | index, class, buffer, length, &result); NtQueryKey
     // (key, class, buffer, length, &result).
     let (class, buffer, length, result) = match base {
@@ -283,3 +336,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 #[cfg(test)]
 #[path = "ntkey_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ntkey_set_tests.rs"]
+mod set_tests;

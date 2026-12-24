@@ -216,7 +216,7 @@ fn policy(ctx: &ApiContext, class: u32, access: u32) -> Result<Policy, (u32, boo
 /// starts with when it is a local account's (`S-1-5-21-a-b-c-rid`, the
 /// accounts store's machine id, or the runner's built-in user's when
 /// drive C: has no store), else the store's.
-fn account_domain(ctx: &ApiContext) -> Sid {
+pub(super) fn account_domain(ctx: &ApiContext) -> Sid {
     let user = super::handles::effective(ctx).user.sid;
     let machine = if user.authority == 5 && user.sub.len() == 5 && user.sub[0] == 21 {
         [user.sub[1], user.sub[2], user.sub[3]]
