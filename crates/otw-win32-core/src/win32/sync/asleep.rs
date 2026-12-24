@@ -29,7 +29,10 @@
 //! one taking turns off the CPU in its wait), in that shape
 //! ([`shape`]); registers set are kept (`kernel::suspend`) until the
 //! wait ends ([`wait_ended`]) and taken up as its call returns
-//! ([`land`]).
+//! ([`land`]). A thread asleep in its wait on a CPU of its own, not
+//! (yet) stopped, is read and set in the same shape where its runner
+//! reads a thread in its call ([`sleeps`]: the bare-metal kernel's), as
+//! Windows answers without SuspendThread first (round 1603, #1603).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -64,7 +67,12 @@ fn wait_function(wait: &Wait) -> Option<&'static str> {
 /// service number and x86's Eax 0 (`ctx1108.c` round 1570, "kind ...").
 /// Unchanged for a wait OTW has no stub for (messages, ARM64).
 pub fn shape(ctx: &ApiContext, wait: &Wait, full: &mut FullRegisters) {
-    let Some((pc, service)) = wait_function(wait).and_then(|name| crate::win32::nt::service_stub_return(ctx, name)) else { return };
+    shape_in(ctx, wait_function(wait), full);
+}
+
+/// [`shape`] for a wait in NTDLL's `function` (None: unchanged).
+fn shape_in(ctx: &ApiContext, function: Option<&str>, full: &mut FullRegisters) {
+    let Some((pc, service)) = function.and_then(|name| crate::win32::nt::service_stub_return(ctx, name)) else { return };
     let x64 = ctx.shared.borrow().x64;
     full.rip = u64::from(pc);
     full.gpr[4] = full.gpr[4].wrapping_sub(if x64 { 8 } else { 4 });
@@ -86,16 +94,49 @@ pub(super) fn note_parked(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread
     crate::kernel::suspend::reshape(thread, |full| shape(ctx, wait, full));
 }
 
+/// The calling thread, on a CPU of its own, is about to sleep in `wait`
+/// without its process's lock: until it [`woke`], a thread reading or
+/// setting its registers meanwhile (GetThreadContext without
+/// SuspendThread first, or before it has seen its suspension, #1603)
+/// finds it in Windows' shape for the wait, as its runner reads it in
+/// its call (the bare-metal kernel's: its registers at the call), not
+/// where the call returns.
+pub(super) fn sleeps(ctx: &ApiContext, thread: u32, wait: &Wait) {
+    ctx.shared.borrow_mut().sync.sleeping.insert(thread, wait_function(wait));
+}
+
+/// The calling thread has taken its process's lock back from its sleep
+/// in a wait ([`sleeps`]).
+pub(super) fn woke(ctx: &ApiContext, thread: u32) {
+    ctx.shared.borrow_mut().sync.sleeping.remove(&thread);
+}
+
+/// Whether thread `id` is in a wait whose registers are read and set
+/// here (off the CPU in it taking turns, or asleep in it on a CPU of its
+/// own): SetThreadContext parks it from those (`set_off_cpu`) rather
+/// than waiting for it to park itself.
+pub(super) fn in_wait(ctx: &ApiContext, id: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    shared.sync.waits.contains_key(&id) || shared.sync.sleeping.contains_key(&id)
+}
+
 /// Thread `id`'s registers while it waits: those kept while it is
 /// stopped in its wait (parked, maybe changed since), or, off the CPU in
-/// its wait taking turns, as its runner reads them, in Windows' shape.
+/// its wait taking turns or asleep in it on a CPU of its own
+/// ([`sleeps`]), as its runner reads them, in Windows' shape.
 pub(super) fn registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> Option<FullRegisters> {
     if let Some(parked) = crate::kernel::suspend::parked(id).filter(|p| p.in_call) {
         return Some(parked.registers);
     }
-    let wait = ctx.shared.borrow().sync.waits.get(&id).cloned()?;
+    let function = {
+        let shared = ctx.shared.borrow();
+        match shared.sync.waits.get(&id) {
+            Some(wait) => wait_function(wait),
+            None => *shared.sync.sleeping.get(&id)?,
+        }
+    };
     let mut full = memory.thread_registers(id)?;
-    shape(ctx, &wait, &mut full);
+    shape_in(ctx, function, &mut full);
     Some(full)
 }
 

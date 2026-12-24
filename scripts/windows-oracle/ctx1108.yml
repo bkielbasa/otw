@@ -27,6 +27,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\ctx1108-x86.exe > out\ctx1108-x86.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\ctx1108-x86.txt
+          cmd /c "bin\ctx1108-x86.exe round1603 > out\ctx1603-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\ctx1603-x86.txt
           exit 0
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -40,6 +42,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\ctx1108-x64.exe > out\ctx1108-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\ctx1108-x64.txt
+          cmd /c "bin\ctx1108-x64.exe round1603 > out\ctx1603-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\ctx1603-x64.txt
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()

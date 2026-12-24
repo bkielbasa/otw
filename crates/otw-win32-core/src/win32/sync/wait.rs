@@ -632,6 +632,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // Until another process changes something, or a while.
             let _ = generation;
             let doing = std::doing("wait: park");
+            // (Read meanwhile in Windows' shape, #1603.)
+            super::asleep::sleeps(ctx, thread, &wait);
             crate::kernel::lock::unlocked(|| {
                 // Keep up with other threads' memory changes meanwhile,
                 // without the lock. Not again once it is taken back: the
@@ -645,6 +647,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 memory.sync_memory();
                 crate::win32::kobj::park(std::time::Duration::from_millis(remaining.max(1)))
             });
+            super::asleep::woke(ctx, thread);
             drop(doing);
         }
     }

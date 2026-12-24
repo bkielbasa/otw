@@ -715,6 +715,113 @@ static void asleep(const wchar_t *exe) {
     set_own(UNCHANGED_FULL);
 }
 
+/* Round 1603 (#1603): the same of a thread in a wait that was NOT
+ * suspended first (GetThreadContext and SetThreadContext alone, as a
+ * sampling profiler or a hang monitor may): where its PC is, whether it
+ * is left suspended, whether the wait goes on, and where a PC set lands
+ * and when. `ctx1108.exe round1603`. */
+static void get_unsuspended(const char *tag, HANDLE process, HANDLE thread, const char *dll, const char *fn) {
+    ULONG_PTR f = (ULONG_PTR)GetProcAddress(GetModuleHandleA(dll), fn), off;
+    CONTEXT *c = fresh(CONTEXT_ALL);
+    BOOL ok = GetThreadContext(thread, c);
+    DWORD r;
+    off = PC(c) - f;
+    printf("%s: get -> %d pc %s", tag, ok, module_of(PC(c)));
+    if (f && off < 0x40)
+        printf(" %s+0x%lx", fn, (unsigned long)off);
+    else
+        printf(" not-in-%s", fn);
+    printf(" [sp] %s", module_of(rd(process, SP(c), sizeof(ULONG_PTR))));
+    r = SuspendThread(thread);
+    printf(" then suspend -> %ld", (long)r);
+    r = ResumeThread(thread);
+    printf(" resume -> %ld\n", (long)r);
+    say_context(tag, c);
+}
+
+static void get_child(const wchar_t *exe, const char *tag, const wchar_t *mode, const char *dll, const char *fn) {
+    const wchar_t *name = ev_name();
+    HANDLE ev = CreateEventW(NULL, FALSE, FALSE, name);
+    PROCESS_INFORMATION pi = start_waiting(exe, mode, name);
+    get_unsuspended(tag, pi.hProcess, pi.hThread, dll, fn);
+    /* (Still in its wait: the event ends an event wait, exit 100.) */
+    SetEvent(ev);
+    printf("%s: exit %lu\n", tag, finish(&pi, 2000));
+    CloseHandle(ev);
+}
+
+static void set_unsuspended(const char *tag, HANDLE process, HANDLE thread, HANDLE ev, int how) {
+    CONTEXT *c = fresh(CONTEXT_FULL);
+    ULONG_PTR seen[SLOTS] = {0};
+    BOOL ok;
+    int early, l;
+    plant(process);
+    GetThreadContext(thread, c);
+    c->ContextFlags = how == UNCHANGED_FULL ? CONTEXT_FULL : how == PC_INTEGER ? CONTEXT_CONTROL | CONTEXT_INTEGER : CONTEXT_CONTROL;
+    if (how != UNCHANGED_FULL) PC(c) = stub_at;
+    if (how == PC_INTEGER) {
+#ifdef _WIN64
+        c->Rax = 0x55, c->Rcx = 0x1111, c->Rbx = 0x3333, c->Rdx = 0x4444;
+#else
+        c->Eax = 0x55, c->Ecx = 0x1111, c->Ebx = 0x3333, c->Edx = 0x4444;
+#endif
+    }
+    ok = SetThreadContext(thread, c);
+    printf("%s: set -> %d error %lu", tag, ok, ok ? 0 : GetLastError());
+    printf(" suspend -> %ld", (long)SuspendThread(thread));
+    printf(" resume -> %ld\n", (long)ResumeThread(thread));
+    early = landed(process, 500, seen);
+    SetEvent(ev);
+    l = early || landed(process, 3000, seen);
+    say_seen(tag, c, early, l, seen);
+    printf(" event %s", WaitForSingleObject(ev, 0) == WAIT_OBJECT_0 ? "unconsumed" : "consumed");
+}
+
+static void set_child_unsuspended(const wchar_t *exe, const char *tag, int how) {
+    const wchar_t *name = ev_name();
+    HANDLE ev = CreateEventW(NULL, FALSE, FALSE, name);
+    PROCESS_INFORMATION pi = start_waiting(exe, L"event", name);
+    set_unsuspended(tag, pi.hProcess, pi.hThread, ev, how);
+    printf(" exit %lu\n", finish(&pi, 2000));
+    CloseHandle(ev);
+}
+
+static void own_unsuspended(int set) {
+    HANDLE ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    HANDLE t = CreateThread(NULL, 0, own_waiter, ev, 0, NULL);
+    DWORD code = 0;
+    learn(GetCurrentProcess(), t);
+    c_base = (ULONG_PTR)GetModuleHandleW(NULL);
+    Sleep(500);
+    if (set) {
+        set_unsuspended("nosusp own control", GetCurrentProcess(), t, ev, PC_CONTROL);
+    } else {
+        get_unsuspended("nosusp own event", GetCurrentProcess(), t, "ntdll.dll", "NtWaitForSingleObject");
+        SetEvent(ev);
+        printf("nosusp own event:");
+    }
+    if (WaitForSingleObject(t, 1000) != WAIT_OBJECT_0) TerminateThread(t, 7);
+    WaitForSingleObject(t, 1000);
+    GetExitCodeThread(t, &code);
+    printf(" exit %lu\n", code);
+    CloseHandle(t);
+    CloseHandle(ev);
+}
+
+static void round1603(const wchar_t *exe) {
+    learn_modules();
+    get_child(exe, "nosusp event", L"event", "ntdll.dll", "NtWaitForSingleObject");
+    get_child(exe, "nosusp multi", L"multi", "ntdll.dll", "NtWaitForMultipleObjects");
+    get_child(exe, "nosusp alert", L"alert", "ntdll.dll", "NtDelayExecution");
+    get_child(exe, "nosusp message", L"message", "win32u.dll", "NtUserGetMessage");
+    get_child(exe, "nosusp read", L"read", "ntdll.dll", "NtReadFile");
+    own_unsuspended(0);
+    set_child_unsuspended(exe, "nosusp set control", PC_CONTROL);
+    set_child_unsuspended(exe, "nosusp set integer", PC_INTEGER);
+    set_child_unsuspended(exe, "nosusp set unchanged", UNCHANGED_FULL);
+    own_unsuspended(1);
+}
+
 /* Round 1105 (#1105, #1106): SetThreadContext of the calling thread (a
  * child of the probe does it to itself and a recording stub, or its own
  * code, stores the registers it then has: CONTEXT_CONTROL, with
@@ -1477,6 +1584,11 @@ int wmain(int argc, wchar_t **argv) {
     GetModuleFileNameW(NULL, exe, MAX_PATH);
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("arch %s\n", ARCH);
+    if (argc > 1 && !wcscmp(argv[1], L"round1603")) {
+        round1603(exe);
+        printf("done\n");
+        return 0;
+    }
     created_suspended(exe);
     running(exe);
     waiting(exe);

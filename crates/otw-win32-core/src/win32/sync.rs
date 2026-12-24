@@ -172,6 +172,10 @@ pub struct SyncState {
     now: u64,
     /// Waits of threads that are off the CPU.
     pub(crate) waits: HashMap<u32, Wait>,
+    /// Threads asleep in a wait on a CPU of their own (without the
+    /// process's lock), by thread: the NTDLL function Windows has them
+    /// in (`asleep::sleeps`), None for a wait it has no stub for.
+    pub(crate) sleeping: HashMap<u32, Option<&'static str>>,
     /// The waits of threads put back on the CPU, while they run: the call
     /// they make again keeps its deadline. (Only then: a thread that goes on
     /// does not wait any more, whatever it does next.)
@@ -602,6 +606,8 @@ mod native_tests;
 mod remote_thread_tests;
 #[cfg(all(test, feature = "std"))]
 mod asleep_tests;
+#[cfg(all(test, feature = "std"))]
+mod unsuspended_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,

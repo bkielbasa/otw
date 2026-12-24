@@ -378,7 +378,9 @@ pub fn set_stopped_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id:
         ask_to_stop(ctx, memory, id);
     }
     let read = wait_stopped(ctx, memory, id).is_some();
-    let in_call = read && memory.others_running() && !ctx.shared.borrow().sync.waits.contains_key(&id);
+    // (In a call on a CPU of its own, read at once: it parks itself as it
+    // sees its suspension, unless it is asleep in a wait, set here, #1603.)
+    let in_call = read && memory.others_running() && !super::asleep::in_wait(ctx, id);
     let set = match crate::kernel::suspend::parked(id).or_else(|| in_call.then(|| wait_parked(id)).flatten()) {
         Some(parked) => {
             let mut registers = parked.registers;

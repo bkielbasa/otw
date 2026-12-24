@@ -1,0 +1,35 @@
+arch x86
+nosusp event: get -> 1 pc ntdll NtWaitForSingleObject+0xc [sp] KERNELBASE then suspend -> 0 resume -> 1
+nosusp event: flags 0x1003f pc ntdll sp stack base-sp 0x5c8 sp&15 8 eax 0 ebx 0 ecx 0 edx 0 esi other edi 0x124 ebp stack
+nosusp event: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+nosusp event: exit 100
+nosusp multi: get -> 1 pc ntdll NtWaitForMultipleObjects+0xc [sp] KERNELBASE then suspend -> 0 resume -> 1
+nosusp multi: flags 0x1003f pc ntdll sp stack base-sp 0xabc sp&15 4 eax 0 ebx 0 ecx 0 edx 0 esi 0x2 edi other ebp stack
+nosusp multi: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x206 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+nosusp multi: exit 100
+nosusp alert: get -> 1 pc ntdll NtDelayExecution+0xc [sp] ntdll then suspend -> 0 resume -> 1
+nosusp alert: flags 0x1003f pc ntdll sp stack base-sp 0x674 sp&15 12 eax 0 ebx stack ecx 0 edx 0 esi teb edi stack ebp stack
+nosusp alert: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+nosusp alert: exit 4294967295
+nosusp message: get -> 1 pc win32u NtUserGetMessage+0xc [sp] USER32 then suspend -> 0 resume -> 1
+nosusp message: flags 0x1003f pc other sp stack base-sp 0x6b0 sp&15 0 eax 0 ebx peb ecx 0 edx 0 esi stack edi entry ebp stack
+nosusp message: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x216 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+nosusp message: exit 4294967295
+nosusp read: get -> 1 pc ntdll NtReadFile+0xc [sp] KERNELBASE then suspend -> 0 resume -> 1
+nosusp read: flags 0x1003f pc ntdll sp stack base-sp 0x620 sp&15 0 eax 0 ebx 0x128 ecx 0 edx 0 esi stack edi 0 ebp stack
+nosusp read: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x212 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+nosusp read: exit 4294967295
+nosusp own event: get -> 1 pc ntdll NtWaitForSingleObject+0xc [sp] KERNELBASE then suspend -> 0 resume -> 1
+nosusp own event: flags 0x1003f pc ntdll sp stack base-sp 0x798 sp&15 8 eax image ebx 0 ecx 0 edx 0 esi image edi 0x140 ebp stack
+nosusp own event: cs 0x23 ds 0x2b es 0x2b fs 0x53 gs 0x2b ss 0x2b eflags 0x202 fcw 0x27f ftag 0xffff extmx 0x1f80 dr0 0 dr6 0 dr7 0
+nosusp own event: exit 100
+nosusp set control: set -> 1 error 0 suspend -> 0 resume -> 1
+nosusp set control: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0 rdx 0 event consumed exit 4294967295
+nosusp set integer: set -> 1 error 0 suspend -> 0 resume -> 1
+nosusp set integer: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0x3333 rdx 0 event consumed exit 4294967295
+nosusp set unchanged: set -> 1 error 0 suspend -> 0 resume -> 1
+nosusp set unchanged: early 0 landed 0 event consumed exit 100
+nosusp own control: set -> 1 error 0 suspend -> 0 resume -> 1
+nosusp own control: early 0 landed 1 rax 0 rcx other sp-same 1 rbx-same 1 rbx 0 rdx 0 event consumed exit 7
+done
+exit=0
