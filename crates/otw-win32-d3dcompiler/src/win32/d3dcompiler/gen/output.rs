@@ -12,6 +12,9 @@ impl Gen {
 
     /// The bytecode of the program generated.
     pub fn finish(mut self) -> R<Vec<u8>> {
+        if self.stage != Stage::Hull && self.flags & optimize::SKIP_OPTIMIZATION == 0 {
+            self.max_temp = optimize::optimize(&mut self.program, self.max_temp);
+        }
         self.program.temp_count = self.max_temp;
         // Whether constant buffers are indexed at run time.
         for o in &self.program.operands {

@@ -28,6 +28,7 @@ use super::types::{
 };
 use otw_shader::dxbc::{file, op, Instruction, Operand, Program, Relative, Stage};
 
+mod optimize;
 mod output;
 mod program;
 mod statements;

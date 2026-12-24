@@ -60,9 +60,12 @@ VS_OUTPUT main(float4 p : POSITION)
 }
 "#;
 
+/// Compiled as Firefox compiles them (the bench takes other D3DCOMPILE
+/// flags from BENCH_FLAGS: 4 skips the compiler's optimizations, #1945).
 fn compile(source: &str, target: &str) -> Arc<Shader> {
     let defines = [("ANGLE_ENABLE_LOOP_FLATTEN".to_string(), "1".to_string())];
-    let code = crate::win32::d3dcompiler::compile(source, &defines, "main", target, 0).unwrap_or_else(|e| panic!("{target}: {e}"));
+    let flags = std::env::var("BENCH_FLAGS").ok().and_then(|f| f.parse().ok()).unwrap_or(0);
+    let code = crate::win32::d3dcompiler::compile(source, &defines, "main", target, flags).unwrap_or_else(|e| panic!("{target}: {e}"));
     Arc::new(Shader::parse(&code).unwrap())
 }
 
@@ -381,6 +384,13 @@ fn webrender_bench() {
             }
         }
         opcodes.sort_by_key(|o| core::cmp::Reverse(o.1));
+        // BENCH_LISTING=1: the program as D3DDisassemble lists it.
+        if std::env::var_os("BENCH_LISTING").is_some() {
+            let defines = [("ANGLE_ENABLE_LOOP_FLATTEN".to_string(), "1".to_string())];
+            let flags = std::env::var("BENCH_FLAGS").ok().and_then(|f| f.parse().ok()).unwrap_or(0);
+            let code = crate::win32::d3dcompiler::compile(case.ps, &defines, "main", "ps_5_0", flags).unwrap();
+            println!("{}", crate::win32::d3dcompiler::disassemble(&code, 0, None).unwrap_or_default());
+        }
         println!(
             "[bench] {:<14} {} instructions, {} planned, quads {}, by opcode {opcodes:?}",
             case.name,
