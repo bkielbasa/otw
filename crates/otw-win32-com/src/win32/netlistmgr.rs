@@ -601,6 +601,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 fetched += 1;
                 position += 1;
             }
+            // The slots it has nothing for: NULL (`nlm1851.c`, Server 2025
+            // and 2022, 32- and 64-bit). Qt's network information asks
+            // for one until the slot it gets is NULL (#1851).
+            let size = memory.ptr_size();
+            for slot in (fetched..wanted.min(fetched + 4096)).filter(|_| p(1) != 0) {
+                put_ptr(memory, p(1) + u64::from(slot * size), 0);
+            }
             if let Some(o) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
                 o.position = position;
             }

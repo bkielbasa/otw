@@ -314,3 +314,79 @@ fn a_64_bit_program_s_pointers_above_4_gib_reach_the_manager_whole() {
     assert_eq!(method(&mut m, point, "Unadvise", &[u64::from(cookie)]), S_OK);
     assert!(m.take_calls().iter().any(|(at, args)| *at == sink[2] && args[..] == [SINK]), "Release");
 }
+
+/// `nlm1851.c` (#1851) replayed against what Windows printed
+/// (`testdata/nlm1851-windows.txt`, Server 2025 x64; 2022 and x86 the
+/// same): an enumerator with nothing more gives S_FALSE, a count of 0 and
+/// a NULL slot, and so again; the slot is not left as it was (Qt's network
+/// information asked for networks until it got a NULL one, for ever).
+/// Its `-two` lines (Next(2) after a Reset) and the runner's counts are
+/// not replayed.
+fn enumerators_end(ptr_size: u32) {
+    const KEPT: u64 = 0x1234;
+    const UNSET: u32 = 0xcdcd_cdcd;
+    const SLOT: u32 = 0x2200;
+    const COUNT: u32 = 0x2300;
+    on_network(true);
+    let (ctx, mut m) = process(ptr_size);
+    create(&ctx, &mut m, &guid_bytes(&nlm(0)), 0x2000);
+    let manager = ptr(&mut m, 0x2000);
+    let mut out = String::new();
+    let slot = |m: &mut Program| match m.read_ptr(SLOT).unwrap() {
+        0 => "null",
+        KEPT => "kept",
+        _ => "obj",
+    };
+    for (label, flags, counted) in [("all", 3u64, true), ("all-nocount", 3, false), ("connected", 1, false)] {
+        let hr = method(&ctx, &mut m, manager, "GetNetworks", &[flags, 0x2100]);
+        out += &format!("nlm-{label}-get hr=0x{hr:08x}\n");
+        let list = ptr(&mut m, 0x2100);
+        for round in 0..3 {
+            m.write_ptr(SLOT, KEPT).unwrap();
+            m.write_u32(COUNT, UNSET).unwrap();
+            let hr = method(&ctx, &mut m, list, "Next", &[1, u64::from(SLOT), if counted { u64::from(COUNT) } else { 0 }]);
+            if hr == S_OK && slot(&mut m) == "obj" {
+                continue;
+            }
+            let state = slot(&mut m);
+            if counted {
+                out += &format!("nlm-{label}-end hr=0x{hr:08x} fetched={} slot={state}\n", m.read_u32(COUNT).unwrap());
+            } else {
+                out += &format!("nlm-{label}-end hr=0x{hr:08x} slot={state}\n");
+            }
+            m.write_ptr(SLOT, KEPT).unwrap();
+            let hr = method(&ctx, &mut m, list, "Next", &[1, u64::from(SLOT), if counted { u64::from(COUNT) } else { 0 }]);
+            out += &format!("nlm-{label}-again hr=0x{hr:08x} slot={}\n", slot(&mut m));
+            assert!(round > 0, "the one network first");
+            break;
+        }
+    }
+    let hr = method(&ctx, &mut m, manager, "GetNetworkConnections", &[0x2100]);
+    out += &format!("nlm-conn-get hr=0x{hr:08x}\n");
+    let list = ptr(&mut m, 0x2100);
+    for _ in 0..3 {
+        m.write_ptr(SLOT, KEPT).unwrap();
+        let hr = method(&ctx, &mut m, list, "Next", &[1, u64::from(SLOT), 0]);
+        if hr == S_OK && slot(&mut m) == "obj" {
+            continue;
+        }
+        out += &format!("nlm-conn-end hr=0x{hr:08x} slot={}\n", slot(&mut m));
+        break;
+    }
+    let windows: Vec<&str> = include_str!("testdata/nlm1851-windows.txt")
+        .lines()
+        .filter(|l| ["-get ", "-end ", "-again "].iter().any(|k| l.contains(k)))
+        .collect();
+    let ours: Vec<&str> = out.lines().collect();
+    assert_eq!(ours, windows);
+}
+
+#[test]
+fn an_enumerator_at_its_end_gives_s_false_and_a_null_slot_64() {
+    enumerators_end(8);
+}
+
+#[test]
+fn an_enumerator_at_its_end_gives_s_false_and_a_null_slot_32() {
+    enumerators_end(4);
+}

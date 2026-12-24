@@ -1,0 +1,21 @@
+nlm-init hr=0x00000000
+nlm-create hr=0x00000000
+nlm-all-get hr=0x00000000
+nlm-all-end hr=0x00000001 fetched=0 slot=null
+nlm-all-again hr=0x00000001 slot=null
+items all=1
+nlm-all-two hr=0x00000000 (two networks)
+nlm-all-nocount-get hr=0x00000000
+nlm-all-nocount-end hr=0x00000001 slot=null
+nlm-all-nocount-again hr=0x00000001 slot=null
+items all-nocount=1
+nlm-all-nocount-two hr=0x00000000 (two networks)
+nlm-connected-get hr=0x00000000
+nlm-connected-end hr=0x00000001 slot=null
+nlm-connected-again hr=0x00000001 slot=null
+items connected=1
+nlm-connected-two hr=0x00000000 (two networks)
+nlm-conn-get hr=0x00000000
+nlm-conn-end hr=0x00000001 slot=null
+items conn=1
+end
