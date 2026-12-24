@@ -716,15 +716,50 @@ fn theme_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: impl Into<T
 
 /// Draw a part into the DC: its rectangle and clip rectangle in logical
 /// coordinates.
-fn draw_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, look: &Look, rect: Rect, clip: Option<Rect>) {
+/// `opaque`: the part's own image (DrawThemeBackground), alpha 255 where
+/// drawn into a surface with an alpha byte.
+fn draw_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, look: &Look, rect: Rect, clip: Option<Rect>, opaque: bool) {
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
         let mut region = target.clip.clone();
         if let Some(clip) = clip {
             region = region.intersect_rect(&dctx.rect(clip.left, clip.top, clip.right, clip.bottom));
         }
+        // Into a surface with an alpha byte (a 32-bit DIB section) the
+        // part comes opaque where it is drawn, as Windows' style images
+        // do (radio1970: 255 over a cleared buffer and over an opaque
+        // one), not with GDI's alpha 0: Qt's windowsvista style draws its
+        // radio buttons so, into its backing store or a cleared buffer
+        // whose alpha it then reads (#1970, OBS Studio's wizard).
+        let alpha = opaque && target.surface.alpha;
+        let earlier = if alpha { target.surface.drawn.replace(vec![0; target.surface.pixels.len().div_ceil(64)]) } else { None };
         let mut painter = Painter { surface: target.surface, clip: region, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         draw::draw(&mut painter, look, device);
+        if alpha {
+            opaque_where_drawn(target.surface, earlier);
+        }
+    });
+}
+
+/// Alpha 255 on the pixels a part drew (noted in `surface.drawn`), then
+/// the notes as they were before (`earlier`) and these with them.
+fn opaque_where_drawn(surface: &mut gfx::Surface, earlier: Option<Vec<u64>>) {
+    let Some(drawn) = surface.drawn.take() else { return };
+    for (word_index, &word) in drawn.iter().enumerate() {
+        let mut bits = word;
+        while bits != 0 {
+            let index = word_index * 64 + bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            if let Some(pixel) = surface.pixels.get_mut(index) {
+                *pixel |= 0xFF00_0000;
+            }
+        }
+    }
+    surface.drawn = earlier.map(|mut old| {
+        for (old, new) in old.iter_mut().zip(&drawn) {
+            *old |= new;
+        }
+        old
     });
 }
 
@@ -751,7 +786,7 @@ fn draw_edge(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect: Rec
         text: look::INK,
     };
     if lines > 0 {
-        draw_background(ctx, memory, hdc, &look, rect, None);
+        draw_background(ctx, memory, hdc, &look, rect, None, false);
     }
     let inset = lines.min(1);
     let [l, t, r, b] = look.sides.map(i32::from);
@@ -992,7 +1027,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             match part_look(class, int(2), int(3)) {
                 Some(look) => {
-                    draw_background(ctx, memory, args[1], &look, rect, clip);
+                    draw_background(ctx, memory, args[1], &look, rect, clip, true);
                     S_OK
                 }
                 None => E_PROP_ID_UNSUPPORTED,
@@ -1308,3 +1343,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod radio_tests;

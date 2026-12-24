@@ -1,0 +1,162 @@
+open hwnd=yes theme=yes
+size part=2 state=1 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=2 state=1 1
+props part=2 state=1 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=2 state=1 captionmargins hr=0 origin=4
+origin part=2 state=1 glyphtype hr=0 origin=4
+origin part=2 state=1 bordersize hr=0 origin=4
+origin part=2 state=1 transparentcolor hr=0 origin=4
+region part=2 state=1 hr=0 kind=3 box=(0,0,13,13) rects=9
+draw part=2 state=1 on=clear hr=0 alpha255=113 alpha0=24 alpha-other=32
+draw part=2 state=1 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=2 state=2 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=2 state=2 1
+props part=2 state=2 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=2 state=2 captionmargins hr=0 origin=4
+origin part=2 state=2 glyphtype hr=0 origin=4
+origin part=2 state=2 bordersize hr=0 origin=4
+origin part=2 state=2 transparentcolor hr=0 origin=4
+region part=2 state=2 hr=0 kind=3 box=(0,0,13,13) rects=9
+draw part=2 state=2 on=clear hr=0 alpha255=113 alpha0=24 alpha-other=32
+draw part=2 state=2 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=2 state=3 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=2 state=3 1
+props part=2 state=3 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=2 state=3 captionmargins hr=0 origin=4
+origin part=2 state=3 glyphtype hr=0 origin=4
+origin part=2 state=3 bordersize hr=0 origin=4
+origin part=2 state=3 transparentcolor hr=0 origin=4
+region part=2 state=3 hr=0 kind=3 box=(0,0,13,13) rects=9
+draw part=2 state=3 on=clear hr=0 alpha255=113 alpha0=24 alpha-other=32
+draw part=2 state=3 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=2 state=4 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=2 state=4 1
+props part=2 state=4 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=2 state=4 captionmargins hr=0 origin=4
+origin part=2 state=4 glyphtype hr=0 origin=4
+origin part=2 state=4 bordersize hr=0 origin=4
+origin part=2 state=4 transparentcolor hr=0 origin=4
+region part=2 state=4 hr=0 kind=3 box=(0,0,13,13) rects=9
+draw part=2 state=4 on=clear hr=0 alpha255=113 alpha0=24 alpha-other=32
+draw part=2 state=4 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=2 state=5 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=2 state=5 1
+props part=2 state=5 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=2 state=5 captionmargins hr=0 origin=4
+origin part=2 state=5 glyphtype hr=0 origin=4
+origin part=2 state=5 bordersize hr=0 origin=4
+origin part=2 state=5 transparentcolor hr=0 origin=4
+region part=2 state=5 hr=0 kind=3 box=(0,0,13,13) rects=9
+draw part=2 state=5 on=clear hr=0 alpha255=113 alpha0=24 alpha-other=32
+draw part=2 state=5 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=2 state=6 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=2 state=6 1
+props part=2 state=6 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=2 state=6 captionmargins hr=0 origin=4
+origin part=2 state=6 glyphtype hr=0 origin=4
+origin part=2 state=6 bordersize hr=0 origin=4
+origin part=2 state=6 transparentcolor hr=0 origin=4
+region part=2 state=6 hr=0 kind=3 box=(0,0,13,13) rects=9
+draw part=2 state=6 on=clear hr=0 alpha255=113 alpha0=24 alpha-other=32
+draw part=2 state=6 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=2 state=7 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=2 state=7 1
+props part=2 state=7 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=2 state=7 captionmargins hr=0 origin=4
+origin part=2 state=7 glyphtype hr=0 origin=4
+origin part=2 state=7 bordersize hr=0 origin=4
+origin part=2 state=7 transparentcolor hr=0 origin=4
+region part=2 state=7 hr=0 kind=3 box=(0,0,13,13) rects=9
+draw part=2 state=7 on=clear hr=0 alpha255=113 alpha0=24 alpha-other=32
+draw part=2 state=7 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=2 state=8 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=2 state=8 1
+props part=2 state=8 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=2 state=8 captionmargins hr=0 origin=4
+origin part=2 state=8 glyphtype hr=0 origin=4
+origin part=2 state=8 bordersize hr=0 origin=4
+origin part=2 state=8 transparentcolor hr=0 origin=4
+region part=2 state=8 hr=0 kind=3 box=(0,0,13,13) rects=9
+draw part=2 state=8 on=clear hr=0 alpha255=113 alpha0=24 alpha-other=32
+draw part=2 state=8 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=3 state=1 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=3 state=1 1
+props part=3 state=1 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=3 state=1 captionmargins hr=0 origin=4
+origin part=3 state=1 glyphtype hr=0 origin=4
+origin part=3 state=1 bordersize hr=0 origin=4
+origin part=3 state=1 transparentcolor hr=0 origin=4
+region part=3 state=1 hr=0 kind=3 box=(0,0,13,13) rects=5
+draw part=3 state=1 on=clear hr=0 alpha255=149 alpha0=4 alpha-other=16
+draw part=3 state=1 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=3 state=2 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=3 state=2 1
+props part=3 state=2 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=3 state=2 captionmargins hr=0 origin=4
+origin part=3 state=2 glyphtype hr=0 origin=4
+origin part=3 state=2 bordersize hr=0 origin=4
+origin part=3 state=2 transparentcolor hr=0 origin=4
+region part=3 state=2 hr=0 kind=3 box=(0,0,13,13) rects=5
+draw part=3 state=2 on=clear hr=0 alpha255=149 alpha0=4 alpha-other=16
+draw part=3 state=2 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=3 state=3 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=3 state=3 1
+props part=3 state=3 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=3 state=3 captionmargins hr=0 origin=4
+origin part=3 state=3 glyphtype hr=0 origin=4
+origin part=3 state=3 bordersize hr=0 origin=4
+origin part=3 state=3 transparentcolor hr=0 origin=4
+region part=3 state=3 hr=0 kind=3 box=(0,0,13,13) rects=5
+draw part=3 state=3 on=clear hr=0 alpha255=149 alpha0=4 alpha-other=16
+draw part=3 state=3 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=3 state=4 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=3 state=4 1
+props part=3 state=4 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=3 state=4 captionmargins hr=0 origin=4
+origin part=3 state=4 glyphtype hr=0 origin=4
+origin part=3 state=4 bordersize hr=0 origin=4
+origin part=3 state=4 transparentcolor hr=0 origin=4
+region part=3 state=4 hr=0 kind=3 box=(0,0,13,13) rects=5
+draw part=3 state=4 on=clear hr=0 alpha255=149 alpha0=4 alpha-other=16
+draw part=3 state=4 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=3 state=5 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=3 state=5 1
+props part=3 state=5 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=3 state=5 captionmargins hr=0 origin=4
+origin part=3 state=5 glyphtype hr=0 origin=4
+origin part=3 state=5 bordersize hr=0 origin=4
+origin part=3 state=5 transparentcolor hr=0 origin=4
+region part=3 state=5 hr=0 kind=3 box=(0,0,13,13) rects=5
+draw part=3 state=5 on=clear hr=0 alpha255=149 alpha0=4 alpha-other=16
+draw part=3 state=5 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=3 state=6 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=3 state=6 1
+props part=3 state=6 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=3 state=6 captionmargins hr=0 origin=4
+origin part=3 state=6 glyphtype hr=0 origin=4
+origin part=3 state=6 bordersize hr=0 origin=4
+origin part=3 state=6 transparentcolor hr=0 origin=4
+region part=3 state=6 hr=0 kind=3 box=(0,0,13,13) rects=5
+draw part=3 state=6 on=clear hr=0 alpha255=149 alpha0=4 alpha-other=16
+draw part=3 state=6 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=3 state=7 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=3 state=7 1
+props part=3 state=7 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=3 state=7 captionmargins hr=0 origin=4
+origin part=3 state=7 glyphtype hr=0 origin=4
+origin part=3 state=7 bordersize hr=0 origin=4
+origin part=3 state=7 transparentcolor hr=0 origin=4
+region part=3 state=7 hr=0 kind=3 box=(0,0,13,13) rects=5
+draw part=3 state=7 on=clear hr=0 alpha255=149 alpha0=4 alpha-other=16
+draw part=3 state=7 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+size part=3 state=8 true=0/13x13 draw100x40=0/13x13 true-screen-dc=0/13x13
+transparent part=3 state=8 1
+props part=3 state=8 borderonly=0x80070490/77 transparentcolor=0x80070490/0x77777777 glyphtype=0x80070490/77 bgtype=0/0
+origin part=3 state=8 captionmargins hr=0 origin=4
+origin part=3 state=8 glyphtype hr=0 origin=4
+origin part=3 state=8 bordersize hr=0 origin=4
+origin part=3 state=8 transparentcolor hr=0 origin=4
+region part=3 state=8 hr=0 kind=3 box=(0,0,13,13) rects=5
+draw part=3 state=8 on=clear hr=0 alpha255=149 alpha0=4 alpha-other=16
+draw part=3 state=8 on=opaque hr=0 alpha255=169 alpha0=0 alpha-other=0
+exit=0

@@ -1,0 +1,35 @@
+# The visual style's radio button and check box as Qt's windowsvista style draws them (#1970), radio1970.c.
+name: radio1970
+on:
+  push:
+    branches: [ci-1966]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: radio1970
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 radio1970.c uxtheme.lib user32.lib gdi32.lib /Febin/radio1970.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\radio1970.exe > out\radio1970.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\radio1970.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radio1970-${{ matrix.os }}
+          path: scripts/windows-oracle/out
