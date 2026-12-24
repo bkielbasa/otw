@@ -144,7 +144,9 @@ impl ApiContext {
         shared.borrow_mut().arm64 = image.main().is_arm64();
         shared.borrow_mut().native_arm64 = crate::win32::SharedState::KERNEL_ARM64 || image.main().is_arm64();
         shared.borrow_mut().large_address_aware = !image.main().is64 && image.main().large_address_aware();
-        shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
+        // (Or a DLL it brings calls the native API: msys-2.0.dll, #1894.)
+        shared.borrow_mut().needs_nt = !image.main().is64
+            && (unicode::needs_nt(image.main()) || image.modules.iter().any(|module| unicode::imports_native_calls(&module.image)));
         shared.borrow_mut().supported_os = image.main().supported_os().into_iter().max();
         let manifest = crate::kernel::resources::manifest(image.main());
         shared.borrow_mut().uxtheme.themed = manifest.as_deref().is_some_and(uxtheme::manifest_uses_common_controls_6);

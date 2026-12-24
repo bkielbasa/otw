@@ -31,6 +31,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtOpenThreadTokenEx" => 5,
         "NtSetInformationThread" => 4,
         "NtImpersonateAnonymousToken" => 1,
+        "NtQueryInformationToken" => 5,
+        "NtAdjustPrivilegesToken" => 6,
         "NtOpenSection" => 3,
         "NtOpenKey" => 3,
         "NtOpenKeyEx" => 4,
@@ -83,7 +85,7 @@ fn native_timeout_ms(timeout: i64, now: u64) -> u32 {
     units.div_ceil(10_000).min(u64::from(u32::MAX - 1)) as u32
 }
 
-fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+pub(crate) fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
     if let Some(outcome) = crate::win32::ipc::call(ctx, memory, name, &wide) {
         return outcome.value;
@@ -100,12 +102,12 @@ fn slot(ctx: &ApiContext) -> u32 {
     ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0)
 }
 
-fn free(ctx: &ApiContext, at: u32) {
+pub(crate) fn free(ctx: &ApiContext, at: u32) {
     ctx.shared.borrow_mut().heap.free(at);
 }
 
 /// OBJECT_ATTRIBUTES' root handle and name.
-fn object(memory: &mut dyn GuestMemory, attributes: u32) -> (u32, Option<String>) {
+pub(crate) fn object(memory: &mut dyn GuestMemory, attributes: u32) -> (u32, Option<String>) {
     let ptr = memory.ptr_size();
     if attributes == 0 {
         return (0, None);
@@ -139,7 +141,7 @@ pub fn registry_key(native: &str) -> Option<(u32, String)> {
     None
 }
 
-fn wide_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
+pub(crate) fn wide_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
     let at = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2).unwrap_or(0);
     let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
@@ -209,12 +211,44 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             free(ctx, thread);
             done(if set { STATUS_SUCCESS } else { STATUS_INVALID_HANDLE })
         }
+        // (token, class, buffer, length, &length needed): GetTokenInformation
+        // (#1894: the MSYS2 runtime asks for its user and primary group).
+        "NtQueryInformationToken" => {
+            if win32(ctx, memory, "ADVAPI32.dll", "GetTokenInformation", &[p(0), p(1), p(2), p(3), p(4)]) != 0 {
+                return done(STATUS_SUCCESS);
+            }
+            done(match last_error(ctx) {
+                122 => 0xC000_0023, // STATUS_BUFFER_TOO_SMALL
+                24 => 0xC000_0004,  // STATUS_INFO_LENGTH_MISMATCH
+                87 => 0xC000_0003,  // STATUS_INVALID_INFO_CLASS
+                5 => STATUS_ACCESS_DENIED,
+                _ => STATUS_INVALID_HANDLE,
+            })
+        }
+        // (token, disable all, &new state, length, &previous state,
+        // &length needed): AdjustTokenPrivileges; a privilege the token
+        // lacks is STATUS_NOT_ALL_ASSIGNED, a success (ERROR_NOT_ALL_ASSIGNED).
+        "NtAdjustPrivilegesToken" => {
+            ctx.shared.borrow_mut().last_error = 0;
+            if win32(ctx, memory, "ADVAPI32.dll", "AdjustTokenPrivileges", &[p(0), p(1), p(2), p(3), p(4), p(5)]) == 0 {
+                return done(match last_error(ctx) {
+                    122 => 0xC000_0023,
+                    5 => STATUS_ACCESS_DENIED,
+                    _ => STATUS_INVALID_HANDLE,
+                });
+            }
+            done(if last_error(ctx) == 1300 { 0x0000_0106 } else { STATUS_SUCCESS })
+        }
         // (thread): there is no anonymous logon to act as.
         "NtImpersonateAnonymousToken" => done(STATUS_ACCESS_DENIED),
         // (&section, access, attributes): only the sections other
         // processes made by name (`kobj`); not \KnownDlls.
         "NtOpenSection" => {
-            let (_, name) = object(memory, p(2));
+            let (root, name) = object(memory, p(2));
+            // A name in an object directory (Cygwin's, #1894): `ntobject`.
+            if root != 0 {
+                return crate::win32::ntobject::call(ctx, memory, "NtOpenSection", a);
+            }
             let Some(name) = name else {
                 return done(STATUS_INVALID_PARAMETER);
             };

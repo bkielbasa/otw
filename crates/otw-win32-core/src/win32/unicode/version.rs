@@ -43,6 +43,16 @@ pub fn needs_nt(image: &crate::kernel::pe::PeImage) -> bool {
     })
 }
 
+/// Whether an image calls NTDLL's native system calls (`Nt*`), which
+/// Windows 95 has none of: the MSYS2 and Cygwin runtime (msys-2.0.dll)
+/// does, and a 32-bit program built on it (MinGit's dash.exe, ls.exe)
+/// imports only that DLL, with an older subsystem version (#1894).
+pub fn imports_native_calls(image: &crate::kernel::pe::PeImage) -> bool {
+    image.imports.iter().any(|dll| {
+        dll.dll.eq_ignore_ascii_case("ntdll.dll") && dll.names.iter().any(|name| name.as_str().is_some_and(|n| n.starts_with("Nt") && n.len() > 2 && n.as_bytes()[2].is_ascii_uppercase()))
+    })
+}
+
 /// The Windows version programs are told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OsVersion {

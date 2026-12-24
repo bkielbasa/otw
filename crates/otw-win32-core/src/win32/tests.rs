@@ -180,6 +180,11 @@ fn nt_functions_32_bit_programs_call() {
     assert_eq!(by_name("GetFileInformationByHandle"), Some(2));
     assert_eq!(by_name("CreateHardLinkW"), Some(3));
     assert_eq!(by_name("GlobalMemoryStatusEx"), Some(1));
+    // The MSYS2 runtime's GetProcAddress of ADVAPI32's LSA functions (#1894).
+    let advapi = |name: &str| super::arg_count("ADVAPI32.dll", &super::ImportName::ByName(name.into()));
+    assert_eq!(advapi("LsaOpenPolicy"), Some(4));
+    assert_eq!(advapi("LsaClose"), Some(1));
+    assert_eq!(advapi("LsaFreeMemory"), Some(1));
 }
 
 /// A 32-bit stdcall function pops its arguments: a wrong count leaves

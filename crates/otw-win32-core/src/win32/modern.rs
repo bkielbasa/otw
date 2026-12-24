@@ -163,7 +163,7 @@ fn write_wide(memory: &mut dyn GuestMemory, va: u32, text: &[u16]) {
 
 /// A unit's simple upper case (one unit for one: "ß" stays), as
 /// RtlUpcaseUnicodeChar gives it.
-fn simple_upper(unit: u16) -> u16 {
+pub(crate) fn simple_upper(unit: u16) -> u16 {
     let Some(c) = char::from_u32(unit as u32) else { return unit };
     let mut upper = c.to_uppercase();
     match (upper.next(), upper.next()) {

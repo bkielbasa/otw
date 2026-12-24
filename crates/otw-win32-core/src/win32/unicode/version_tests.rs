@@ -33,6 +33,17 @@ fn unicode_programs_need_nt() {
 }
 
 #[test]
+fn a_dll_making_native_calls_needs_nt() {
+    // msys-2.0.dll (#1894): NtCreateEvent and the like.
+    assert!(imports_native_calls(&importing("ntdll.dll", "NtCreateEvent")));
+    assert!(imports_native_calls(&importing("NTDLL.DLL", "NtQueryInformationToken")));
+    assert!(!imports_native_calls(&importing("ntdll.dll", "RtlUnwind")));
+    assert!(!imports_native_calls(&importing("ntdll.dll", "Ntohs")));
+    assert!(!imports_native_calls(&importing("MYLIB.dll", "NtCreateEvent")));
+    assert!(!imports_native_calls(&hello()));
+}
+
+#[test]
 fn a_header_asking_for_windows_2000_needs_nt() {
     let mut image = hello();
     let pe = u32::from_le_bytes(image.bytes[0x3C..0x40].try_into().unwrap()) as usize;

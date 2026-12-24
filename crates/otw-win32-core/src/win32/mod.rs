@@ -37,6 +37,7 @@ pub mod access;
 pub mod remote;
 pub mod ntfile;
 pub mod ntnative;
+pub mod ntobject;
 pub mod own_code;
 pub mod keyed;
 pub mod ktm;
@@ -637,6 +638,10 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         return Some(count);
     }
     if let Some(count) = security::api::arg_count(name) {
+        return Some(count);
+    }
+    // The MSYS2 runtime looks LsaOpenPolicy up in a 32-bit process (#1894).
+    if let Some(count) = security::lsa::arg_count(name) {
         return Some(count);
     }
     if let Some(count) = services::api::arg_count(name) {

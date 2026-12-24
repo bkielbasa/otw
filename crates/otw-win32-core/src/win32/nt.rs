@@ -23,6 +23,7 @@ use crate::{
 mod system;
 mod debug_string;
 mod rtl;
+mod rtl_native;
 mod hstring;
 mod exports;
 mod security;
@@ -96,6 +97,9 @@ pub struct State {
     pub apartments: HashMap<u32, u32>,
     /// Each module's delay-loaded imports, (dll in lower case, name).
     pub delay_imports: HashMap<u32, std::collections::HashSet<(String, String)>>,
+    /// Object directory handles (NtCreateDirectoryObject) and their
+    /// native paths (`ntobject`, #1894).
+    pub directories: HashMap<u32, String>,
 }
 
 /// The delay-load imports a mapped module declares.
@@ -226,6 +230,8 @@ fn locked_file(ctx: &ApiContext, pid: u32, handle: u32, guest: &[u8]) -> String 
 pub fn arg_count(name: &str) -> Option<usize> {
     if let Some(count) = crate::win32::ntfile::arg_count(name)
         .or_else(|| crate::win32::ntnative::arg_count(name))
+        .or_else(|| crate::win32::ntobject::arg_count(name))
+        .or_else(|| rtl_native::arg_count(name))
         .or_else(|| crate::win32::keyed::arg_count(name))
         .or_else(|| crate::win32::workers::arg_count(name))
         .or_else(|| crate::win32::io_routines::arg_count(name))
@@ -478,6 +484,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     if crate::win32::ntnative::arg_count(name).is_some() {
         return crate::win32::ntnative::call(ctx, memory, name, a);
+    }
+    if crate::win32::ntobject::arg_count(name).is_some() {
+        return crate::win32::ntobject::call(ctx, memory, name, a);
+    }
+    if rtl_native::arg_count(name).is_some() {
+        return rtl_native::call(ctx, memory, name, a);
     }
     if crate::win32::keyed::arg_count(name).is_some() {
         return crate::win32::keyed::call(ctx, memory, name, a);
@@ -1981,8 +1993,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // Native calls for what OTW does not offer through them.
         "NtQuerySection" | "NtSetInformationProcess" | "NtQuerySystemInformation"
         | "NtOpenDirectoryObject" | "NtQueryDirectoryObject" | "NtCreateFile"
-        | "NtDeviceIoControlFile" | "NtFsControlFile" | "NtCancelIoFileEx" | "LdrResolveDelayLoadedAPI"
-        | "NtCreateSection" => ok(STATUS_NOT_IMPLEMENTED),
+        | "NtDeviceIoControlFile" | "NtFsControlFile" | "NtCancelIoFileEx" | "LdrResolveDelayLoadedAPI" => ok(STATUS_NOT_IMPLEMENTED),
         "RtlGetLastNtStatus" => ok(0),
         "LdrLoadDll" => {
             // (search path, flags, &name, &handle)
