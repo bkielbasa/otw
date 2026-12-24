@@ -137,6 +137,7 @@ pub mod rpcrt4;
 pub mod regsvr32;
 pub mod services;
 pub mod sandbox;
+pub mod empty_path;
 pub mod shell;
 pub mod shellpath;
 pub mod shellfolder;

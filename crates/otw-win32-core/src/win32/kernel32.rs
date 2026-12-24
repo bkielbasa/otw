@@ -674,6 +674,11 @@ fn dispatch_call(
                 if !create && !host.exists() && !null_device && own.is_none() {
                     return Err(Failed::Missing);
                 }
+                // A folder only with FILE_FLAG_BACKUP_SEMANTICS, else
+                // ERROR_ACCESS_DENIED (`empty1915.c`, #1915).
+                if !null_device && host.is_dir() && args[5] & 0x0200_0000 == 0 {
+                    return Err(Failed::Open(5));
+                }
                 // Share modes (`shares`): checked before the file is
                 // touched (an open that truncates must not, if it may not
                 // open).
@@ -2049,6 +2054,8 @@ mod ports_tests;
 mod delete_tests;
 #[cfg(test)]
 mod attr_tests;
+#[cfg(test)]
+mod empty_path_tests;
 #[cfg(test)]
 mod shown_tests;
 #[cfg(test)]

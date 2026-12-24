@@ -468,6 +468,17 @@ impl ApiContext {
                 self.shared.borrow_mut().stand_ins.remove(&handle);
             }
         }
+        // A path function of "" or NULL fails before anything is looked
+        // up, in both widths (#1915).
+        if let Some(text) = name.as_str() {
+            if let Some(outcome) = empty_path::call(self, memory, text, args.wide(0)) {
+                if args.x64() {
+                    let error = self.shared.borrow().last_error;
+                    let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
+                }
+                return Some(outcome);
+            }
+        }
         if args.x64() {
             // Each thread has its own last error, in its TEB (where the
             // program's own GetLastError and SetLastError read and write

@@ -345,6 +345,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // out; the section is as big as its image (the .NET Framework
             // maps its assemblies so). Not a PE: ERROR_BAD_EXE_FORMAT.
             let image = file != 0 && args[2] & SEC_IMAGE != 0;
+            // A folder's handle: ERROR_BAD_EXE_FORMAT, with a size or
+            // none (`empty1915.c`, #1915).
+            let folder = file != 0 && ctx.shared.borrow().files.get(&file).and_then(|f| f.metadata().ok()).is_some_and(|m| m.is_dir());
+            if folder {
+                ctx.shared.borrow_mut().last_error = 193;
+                return ok(0);
+            }
             if image {
                 match image_of_file(ctx, file) {
                     Some(pe) => size = pe.size_of_image,
