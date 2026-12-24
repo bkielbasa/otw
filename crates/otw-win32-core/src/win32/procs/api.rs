@@ -202,21 +202,23 @@ fn no_best_fit(text: &str) -> Vec<u8> {
 /// Write `text` into a buffer of `room` characters, cut to fit and
 /// terminated (an A function's in the code page, `text_units`); returns
 /// the characters written (without the zero).
-fn write_cut(memory: &mut dyn GuestMemory, va: u32, room: u32, text: &str, wide: bool) -> u32 {
+fn write_cut(memory: &mut dyn GuestMemory, va: u64, room: u32, text: &str, wide: bool) -> u32 {
     if room == 0 || va == 0 {
         return 0;
     }
+    // (At the whole address: a 64-bit program's buffer may be above
+    // 4 GiB, #2007.)
     if wide {
         let mut units: Vec<u16> = text.encode_utf16().collect();
         units.truncate(room as usize - 1);
-        crate::win32::unicode::write_wide(memory, va, &units, true);
+        crate::win32::unicode::write_wide_at(memory, va, &units, true);
         units.len() as u32
     } else {
         let mut bytes = crate::win32::unicode::string_to_cp(text);
         bytes.truncate(room as usize - 1);
         let n = bytes.len() as u32;
         bytes.push(0);
-        let _ = memory.write_bytes(va, &bytes);
+        let _ = memory.write_bytes_at(va, &bytes);
         n
     }
 }
@@ -312,8 +314,8 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             for id in ids.iter().take(room) {
                 bytes.extend_from_slice(&id.to_le_bytes());
             }
-            let _ = memory.write_bytes(p(0), &bytes);
-            let _ = memory.write_u32(p(2), bytes.len() as u32);
+            let _ = memory.write_bytes_at(a[0], &bytes);
+            let _ = memory.write_u32_at(a[2], bytes.len() as u32);
             1
         }
         // (flags, process)
@@ -374,11 +376,11 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 return Some(0);
             };
             let entry = process_entry(&info, size, wide);
-            let given = memory.read_u32(p(1)).unwrap_or(0);
+            let given = memory.read_u32_at(a[1]).unwrap_or(0);
             if (given as usize) < entry.len() - if wide { 520 } else { 260 } + 2 {
                 return Some(fail(ctx, ERROR_BAD_LENGTH));
             }
-            let _ = memory.write_bytes(p(1), &entry[..entry.len().min(given as usize)]);
+            let _ = memory.write_bytes_at(a[1], &entry[..entry.len().min(given as usize)]);
             1
         }
         "Thread32First" | "Thread32Next" => {
@@ -388,7 +390,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             };
             let mut l = Layout::new(size);
             l.u32(28).u32(0).u32(thread).u32(owner).u32(8).u32(0).u32(0);
-            let _ = memory.write_bytes(p(1), &l.end(4));
+            let _ = memory.write_bytes_at(a[1], &l.end(4));
             1
         }
         "Module32First" | "Module32Next" | "Module32FirstW" | "Module32NextW" => {
@@ -405,7 +407,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             };
             l.u32(total).u32(1).u32(pid).u32(0xFFFF).u32(0xFFFF).ptr(module.base).u32(module.size).ptr(module.base);
             l.raw(&field(&module.name, 256, wide)).raw(&field(&module.path, 260, wide));
-            let _ = memory.write_bytes(p(1), &l.end(size as usize));
+            let _ = memory.write_bytes_at(a[1], &l.end(size as usize));
             1
         }
         // (process, module, buffer, characters)
@@ -421,7 +423,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
             let text = if name.contains("BaseName") { module.name } else { module.path };
-            let written = write_cut(memory, p(2), p(3), &text, wide);
+            let written = write_cut(memory, a[2], p(3), &text, wide);
             if text_units(&text, wide) >= p(3) {
                 set_error(ctx, ERROR_INSUFFICIENT_BUFFER);
             }
@@ -439,7 +441,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 Ok(text) => text,
                 Err(status) => return Some(fail(ctx, mapped_name::win32_error(status))),
             };
-            let written = write_cut(memory, p(2), p(3), &text, wide);
+            let written = write_cut(memory, a[2], p(3), &text, wide);
             if text_units(&text, wide) >= p(3) {
                 set_error(ctx, ERROR_INSUFFICIENT_BUFFER);
                 return Some(u64::from(p(3)));
@@ -455,7 +457,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             if text_units(&text, wide) >= p(2) {
                 return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
             }
-            write_cut(memory, p(1), p(2), &text, wide) as u64
+            write_cut(memory, a[1], p(2), &text, wide) as u64
         }
         // (process, flags, buffer, &characters)
         "QueryFullProcessImageNameW" | "QueryFullProcessImageNameA" => {
@@ -463,7 +465,8 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
             let text = if p(1) & 1 != 0 { device_path(&info.path) } else { info.path.clone() };
-            let room = memory.read_u32(p(3)).unwrap_or(0);
+            // (The buffer and the count whole, #2007.)
+            let room = memory.read_u32_at(a[3]).unwrap_or(0);
             if !wide {
                 // The A function converts without best fit, unlike the
                 // other A functions here: what the code page lacks is '?'
@@ -474,16 +477,16 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 }
                 let units = bytes.len() as u32;
                 bytes.push(0);
-                let _ = memory.write_bytes(p(2), &bytes);
-                let _ = memory.write_u32(p(3), units);
+                let _ = memory.write_bytes_at(a[2], &bytes);
+                let _ = memory.write_u32_at(a[3], units);
                 return Some(1);
             }
             let units = text_units(&text, wide);
             if units >= room {
                 return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
             }
-            write_cut(memory, p(2), room, &text, wide);
-            let _ = memory.write_u32(p(3), units);
+            write_cut(memory, a[2], room, &text, wide);
+            let _ = memory.write_u32_at(a[3], units);
             1
         }
         // (process, &MODULEINFO, bytes): the module's base, size and entry
@@ -516,16 +519,16 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                     entry = module.base + u64::from(at);
                 }
             }
-            let _ = memory.write_ptr(p(2), module.base);
-            let _ = memory.write_u32(p(2) + size, module.size);
-            let _ = memory.write_ptr(p(2) + 2 * size, entry);
+            let _ = memory.write_ptr_at(a[2], module.base);
+            let _ = memory.write_u32_at(a[2] + u64::from(size), module.size);
+            let _ = memory.write_ptr_at(a[2] + u64::from(2 * size), entry);
             1
         }
         // (bases, bytes, &needed): the kernel's drivers. OTW loads no
         // drivers: none (Windows lists ntoskrnl.exe, hal.dll and the
         // others, each base an address, `psapi1850.c`).
         "EnumDeviceDrivers" | "K32EnumDeviceDrivers" => {
-            let _ = memory.write_u32(p(2), 0);
+            let _ = memory.write_u32_at(a[2], 0);
             1
         }
         // (base, buffer, characters): of no driver, as Windows answers an
@@ -590,9 +593,10 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
             let (user, kernel) = times(&info);
-            for (va, value) in [(p(1), clock::filetime_of_us(info.created)), (p(2), 0), (p(3), kernel), (p(4), user)] {
+            // (The four FILETIMEs whole, #2007.)
+            for (va, value) in [(a[1], clock::filetime_of_us(info.created)), (a[2], 0), (a[3], kernel), (a[4], user)] {
                 if va != 0 {
-                    let _ = memory.write_u64(va, value);
+                    let _ = memory.write_u64_at(va, value);
                 }
             }
             1
@@ -600,9 +604,9 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
         // (&idle, &kernel, &user)
         "GetSystemTimes" => {
             let ((idle, kernel, user), _) = system_times();
-            for (va, value) in [(p(0), idle), (p(1), kernel), (p(2), user)] {
+            for (va, value) in [(a[0], idle), (a[1], kernel), (a[2], user)] {
                 if va != 0 {
-                    let _ = memory.write_u64(va, value);
+                    let _ = memory.write_u64_at(va, value);
                 }
             }
             1
@@ -611,7 +615,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             let Some(info) = target(ctx, a[0]).and_then(|pid| info_of(ctx, memory, pid)) else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
-            let _ = memory.write_u32(p(1), info.handles);
+            let _ = memory.write_u32_at(a[1], info.handles);
             1
         }
         "IsHungAppWindow" => {

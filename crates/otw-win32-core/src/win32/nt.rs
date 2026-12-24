@@ -401,6 +401,13 @@ fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &'stat
         .unwrap_or(0)
 }
 
+/// [`win32`] handed `wide`, a 64-bit program's arguments whole (#2007):
+/// the function called finds them (`x64::whole_arg`), not this call's.
+fn win32_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &'static str, wide: &[u64]) -> u32 {
+    let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+    crate::win32::x64::as_call(ctx, wide, || win32(ctx, memory, dll, name, &narrow))
+}
+
 /// CreateFileW's dwFlagsAndAttributes, lpSecurityAttributes and
 /// hTemplateFile for CreateFile2's CREATEFILE2_EXTENDED_PARAMETERS at
 /// `params` (#1239): CreateFile2 is CreateFileW with dwFlagsAndAttributes
@@ -567,7 +574,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "GetCurrentProcessorNumber" => ok(0),
         "GetCurrentProcessorNumberEx" => {
-            let _ = memory.write_bytes(p(0), &[0u8; 4]);
+            let _ = memory.write_bytes_at(arg(0), &[0u8; 4]);
             ok(0)
         }
         // A handle that names no thread (a process's, NULL, a closed one, a
@@ -595,11 +602,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 6); // ERROR_INVALID_HANDLE
                 return ok(0);
             }
-            if p(1) == 0 {
+            if arg(1) == 0 {
                 set_error(ctx, 998); // ERROR_NOACCESS
                 return ok(0);
             }
-            let _ = memory.write_u32(p(1), 0);
+            let _ = memory.write_u32_at(arg(1), 0);
             ok(1)
         }
         "GetProcessId" => {
@@ -620,30 +627,31 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 5);
                 return ok(0);
             }
-            ok(win32(ctx, memory, "KERNEL32.dll", "GetModuleFileNameW", &[p(1), p(2), p(3)]) as u64)
+            ok(win32_whole(ctx, memory, "KERNEL32.dll", "GetModuleFileNameW", &[arg(1), arg(2), arg(3)]) as u64)
         }
         "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" => {
             let ticks = ctx.shared.borrow().ticks();
-            let _ = memory.write_u64(p(0), ticks * 10_000);
+            let _ = memory.write_u64_at(arg(0), ticks * 10_000);
             ok(1)
         }
+        // (process, &creation, &exit, &kernel, &user): the four FILETIMEs
+        // whole (#2007).
         "GetProcessTimes" => {
-            win32(ctx, memory, "KERNEL32.dll", "GetSystemTimeAsFileTime", &[p(1)]);
             for index in 2..5 {
-                let _ = memory.write_u64(p(index), 0);
+                let _ = memory.write_u64_at(arg(index), 0);
             }
-            let start = memory.read_u64(p(1)).unwrap_or(0).saturating_sub(ctx.shared.borrow().started.elapsed().as_micros() as u64 * 10);
-            let _ = memory.write_u64(p(1), start);
+            let start = crate::win32::clock::now_filetime().saturating_sub(ctx.shared.borrow().started.elapsed().as_micros() as u64 * 10);
+            let _ = memory.write_u64_at(arg(1), start);
             ok(1)
         }
         "GetProcessHandleCount" => {
-            let _ = memory.write_u32(p(1), 32);
+            let _ = memory.write_u32_at(arg(1), 32);
             ok(1)
         }
         "GetProcessHeaps" => {
             let heap = win32(ctx, memory, "KERNEL32.dll", "GetProcessHeap", &[]);
-            if arg(0) >= 1 && p(1) != 0 {
-                let _ = memory.write_ptr(p(1), crate::kernel::syscall::widen(heap));
+            if arg(0) >= 1 && arg(1) != 0 {
+                let _ = memory.write_ptr_at(arg(1), crate::kernel::syscall::widen(heap));
             }
             ok(1)
         }
@@ -652,7 +660,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // programs check.
         "IsWow64Process" => {
             let wow64 = { let shared = ctx.shared.borrow(); !shared.x64 && shared.needs_nt };
-            let _ = memory.write_u32(p(1), u32::from(wow64));
+            let _ = memory.write_u32_at(arg(1), u32::from(wow64));
             ok(1)
         }
         "SetThreadAffinityMask" => ok(1),
@@ -761,13 +769,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "GetLogicalProcessorInformationEx" => {
             // (relationship, buffer, &length)
             let records = processor_information(p(0), size == 8, crate::win32::processor_count(ctx, size == 8));
-            let length = memory.read_u32(p(2)).unwrap_or(0);
-            let _ = memory.write_u32(p(2), records.len() as u32);
-            if p(1) == 0 || (length as usize) < records.len() {
+            let length = memory.read_u32_at(arg(2)).unwrap_or(0);
+            let _ = memory.write_u32_at(arg(2), records.len() as u32);
+            if arg(1) == 0 || (length as usize) < records.len() {
                 set_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
                 return ok(0);
             }
-            let _ = memory.write_bytes(p(1), &records);
+            let _ = memory.write_bytes_at(arg(1), &records);
             ok(1)
         }
         // (thread, &context): the registers of a thread of this process
@@ -799,8 +807,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (x64, arm64) = if wow64 { (false, false) } else { (size == 8, memory.is_arm64()) };
             // (ContextFlags it refuses: CONTEXT_XSTATE with no CONTEXT_EX,
             // x64's CONTEXT_KERNEL_CET, #1105.)
-            let flags = memory.read_u32(p(1) + if x64 && !arm64 { 0x30 } else { 0 }).unwrap_or(0);
-            if let Err(error) = crate::win32::nt6::thread_ctx::check_flags(memory, p(1), flags, x64, arm64, get) {
+            // (The CONTEXT whole: Chromium's crash handler and CoreCLR
+            // keep theirs on heaps above 4 GiB, #2007.)
+            let context = arg(1);
+            let flags = memory.read_u32_at(context + if x64 && !arm64 { 0x30 } else { 0 }).unwrap_or(0);
+            if let Err(error) = crate::win32::nt6::thread_ctx::check_flags(memory, context, flags, x64, arm64, get) {
                 set_error(ctx, error);
                 return ok(0);
             }
@@ -808,9 +819,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Some(pid) if get => crate::win32::sync::other_registers(ctx, memory, pid, id, wow64).and_then(|mut full| {
                     // (Its debug registers, kept by thread id, #1106.)
                     crate::win32::nt6::ctx_state::load_debug(&mut full, id, x64 || arm64, false);
-                    if crate::win32::nt6::write_context(memory, &full, p(1), x64, arm64, false) { Ok(()) } else { Err(998) }
+                    if crate::win32::nt6::write_context(memory, &full, context, x64, arm64, false) { Ok(()) } else { Err(998) }
                 }),
-                Some(pid) => match crate::win32::nt6::given_context(memory, p(1), x64, arm64) {
+                Some(pid) => match crate::win32::nt6::given_context(memory, context, x64, arm64) {
                     Some((context, parts)) => {
                         let debug = (!arm64 && flags & crate::win32::nt6::ctx_state::CONTEXT_DEBUG_REGISTERS != 0).then(|| context.clone());
                         let done = crate::win32::sync::set_other_registers(ctx, memory, pid, id, context, parts, x64, arm64, wow64);
@@ -823,11 +834,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 },
                 // (WOW64's of its own 64-bit thread.)
                 None if wow64 && size == 8 => Err(87), // ERROR_INVALID_PARAMETER
-                None if get => crate::win32::nt6::thread_context(ctx, memory, id, p(1)).then_some(()).ok_or(50),
+                None if get => crate::win32::nt6::thread_context(ctx, memory, id, context).then_some(()).ok_or(50),
                 // The calling thread itself goes on from the context as
                 // Windows has it (#1105).
-                None if id == memory.current_thread() => crate::win32::nt6::thread_ctx::set_own(ctx, memory, p(1)),
-                None => crate::win32::nt6::set_thread_context(ctx, memory, id, p(1)).then_some(()).ok_or(50),
+                None if id == memory.current_thread() => crate::win32::nt6::thread_ctx::set_own(ctx, memory, context),
+                None => crate::win32::nt6::set_thread_context(ctx, memory, id, context).then_some(()).ok_or(50),
             };
             match done {
                 Ok(()) => ok(1),
@@ -951,10 +962,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // on Windows, #1327), InheritedFromUniqueProcessId.
             let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, size == 8));
             for (index, value) in [0x103u64, peb, mask, 8, u64::from(target), u64::from(ctx.shared.borrow().pid)].into_iter().enumerate() {
-                let _ = memory.write_ptr(p(2) + index as u32 * size, value);
+                let _ = memory.write_ptr_at(arg(2) + u64::from(index as u32 * size), value);
             }
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), 6 * size);
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), 6 * size);
             }
             ok(STATUS_SUCCESS)
         }
@@ -972,13 +983,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             handles.sort_unstable();
             handles.dedup();
             let bytes: Vec<u8> = handles.iter().flat_map(|h| h.to_le_bytes()).collect();
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), bytes.len() as u32);
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), bytes.len() as u32);
             }
             if (p(3) as usize) < bytes.len() {
                 return ok(0xC000_0004); // STATUS_INFO_LENGTH_MISMATCH
             }
-            let _ = memory.write_bytes(p(2), &bytes);
+            let _ = memory.write_bytes_at(arg(2), &bytes);
             ok(STATUS_SUCCESS)
         }
         "NtQueryInformationProcess" => {
@@ -992,10 +1003,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, size == 8));
             let values = [0x103u64, peb, mask, 8, u64::from(ctx.shared.borrow().pid), 0];
             for (index, value) in values.into_iter().enumerate() {
-                let _ = memory.write_ptr(p(2) + index as u32 * size, value);
+                let _ = memory.write_ptr_at(arg(2) + u64::from(index as u32 * size), value);
             }
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), 6 * size);
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), 6 * size);
             }
             ok(STATUS_SUCCESS)
         }
@@ -2409,10 +2420,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             const SIZE: u32 = 32;
             let processors = crate::win32::processor_count(ctx, size == 8);
             let total = SIZE * processors;
-            if p(2) != 0 {
-                let _ = memory.write_u32(p(2), total);
+            if arg(2) != 0 {
+                let _ = memory.write_u32_at(arg(2), total);
             }
-            if p(0) == 0 || (p(1) as u32) < total {
+            if arg(0) == 0 || (p(1) as u32) < total {
                 set_error(ctx, 122);
                 return ok(0);
             }
@@ -2426,7 +2437,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 entry[14] = index as u8;
                 entry[15] = index as u8;
             }
-            let _ = memory.write_bytes(p(0), &sets);
+            let _ = memory.write_bytes_at(arg(0), &sets);
             ok(1)
         }
         "LCIDToLocaleName" => {

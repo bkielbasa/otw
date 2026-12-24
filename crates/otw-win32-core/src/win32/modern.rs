@@ -398,9 +398,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "RegisterApplicationRestart" | "UnregisterApplicationRestart" => ok(S_OK),
         "GetApplicationRestartSettings" => ok(0x8007_0490), // HRESULT(ERROR_NOT_FOUND)
         "QueryFullProcessImageNameW" => {
-            let capacity = memory.read_u32(args[3]).unwrap_or(0);
-            let length = call(ctx, memory, "KERNEL32.dll", "GetModuleFileNameW", &[0, args[2], capacity]);
-            let _ = memory.write_u32(args[3], length);
+            // (The buffer and the count whole, #2007.)
+            let (buffer, count_at) = (crate::win32::x64::whole_arg(ctx, args, 2), crate::win32::x64::whole_arg(ctx, args, 3));
+            let capacity = memory.read_u32_at(count_at).unwrap_or(0);
+            let length = crate::win32::x64::as_call(ctx, &[0, buffer, u64::from(capacity)], || call(ctx, memory, "KERNEL32.dll", "GetModuleFileNameW", &[0, buffer as u32, capacity]));
+            let _ = memory.write_u32_at(count_at, length);
             ok(u32::from(length != 0))
         }
         // The final path is nt's, the one implementation 64-bit programs

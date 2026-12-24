@@ -180,7 +180,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     let mut a = args.to_vec();
     a.resize(count.max(args.len()), 0);
     if name == "RaiseFailFastException" {
-        return Some(clr::fail_fast(memory, a[0] as u32));
+        return Some(clr::fail_fast(memory, a[0]));
     }
     if name == "BaseThreadInitThunk" {
         return win10::thread_returned(ctx, memory, a[0]);

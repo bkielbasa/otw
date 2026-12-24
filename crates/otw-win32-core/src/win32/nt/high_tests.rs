@@ -8,7 +8,7 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
-use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use crate::kernel::{memory::FullRegisters, pe::ImportName, syscall::{Args, SystemCalls}};
 use crate::win32::{nt6::testing::High, unicode, ApiContext, GuestMemory, GuestMemoryAt};
 
 /// The MSYS2 runtime's heap: its low half is 0.
@@ -20,7 +20,7 @@ fn x64() -> (ApiContext, High) {
     (ctx, High::new())
 }
 
-fn call(ctx: &ApiContext, m: &mut High, dll: &str, name: &str, args: &[u64]) -> u64 {
+fn call(ctx: &ApiContext, m: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u64]) -> u64 {
     let outcome = SystemCalls::call(ctx, m, dll, &ImportName::ByName(name.into()), &Args::new(args.to_vec(), true), 0);
     let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
     outcome.wide.unwrap_or(u64::from(outcome.value))
@@ -134,6 +134,157 @@ fn create_file2_opens_a_name_and_parameters_above_4_gib() {
     }
     let missing = put_wide(&mut m, HEAP + 0x100, "C:\\Missing.txt");
     assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "CreateFile2", &[missing, 0x8000_0000, 7, 3, 0]) as u32, u32::MAX);
+    low_half_untouched(&m);
+}
+
+/// A 64-bit thread whose stack is above 4 GiB (the MSYS2 runtime's at
+/// 0x6_0000_0000): its registers at the call, where it goes on.
+struct Thread {
+    m: High,
+    at_call: FullRegisters,
+    resumed: Option<FullRegisters>,
+}
+
+const STACK: u64 = 0x6_0000_0F00;
+const RETURN: u64 = 0x1_4000_1234;
+
+impl Thread {
+    fn new() -> Self {
+        let mut m = High::new();
+        let _ = m.write_u64_at(STACK, RETURN);
+        let mut at_call = FullRegisters { rip: 0x7000_0010, eflags: 0x246, ..FullRegisters::default() };
+        at_call.gpr[4] = STACK;
+        Thread { m, at_call, resumed: None }
+    }
+}
+
+impl GuestMemory for Thread {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.m.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.m.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.m.write_u32(va, value)
+    }
+    fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+        self.m.read_bytes_at(va, len)
+    }
+    fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+        self.m.write_bytes_at(va, bytes)
+    }
+    fn ptr_size(&self) -> u32 {
+        8
+    }
+    fn current_thread(&self) -> u32 {
+        1
+    }
+    fn full_registers(&mut self) -> Option<FullRegisters> {
+        Some(self.at_call.clone())
+    }
+    fn request_resume_full(&mut self, registers: FullRegisters) {
+        self.resumed = Some(registers);
+    }
+}
+
+#[test]
+fn thread_contexts_and_process_queries_reach_outs_above_4_gib() {
+    // GetThreadContext / SetThreadContext of the calling thread with the
+    // CONTEXT on a heap above 4 GiB (#2007): Chromium's crash handler and
+    // CoreCLR's suspension. Cut, ContextFlags was read at the low half.
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut t = Thread::new();
+    let context = HEAP + 0x1_0000;
+    let _ = t.write_bytes_at(context, &[0xCC; 0x4D0]);
+    let _ = t.write_u32_at(context + 0x30, 0x10_0003); // CONTEXT_CONTROL | CONTEXT_INTEGER
+    let current = u64::MAX - 1;
+    assert_eq!(call(&ctx, &mut t, "KERNEL32.dll", "GetThreadContext", &[current, context]), 1, "error {}", ctx.shared.borrow().last_error);
+    assert_eq!(t.read_u32_at(context + 0x30).unwrap() & 0x10_0003, 0x10_0003);
+    // Rsp and Rip where the call returns: read off the stack above 4 GiB.
+    assert_eq!(t.read_u64_at(context + 0x98), Some(STACK + 8));
+    assert_eq!(t.read_u64_at(context + 0xF8), Some(RETURN));
+    // SetThreadContext: the thread goes on at the CONTEXT's Rip.
+    let _ = t.write_u64_at(context + 0xF8, 0x1_4000_5678);
+    let _ = t.write_u32_at(context + 0x30, 0x10_0001);
+    assert_eq!(call(&ctx, &mut t, "KERNEL32.dll", "SetThreadContext", &[current, context]), 1, "error {}", ctx.shared.borrow().last_error);
+    assert_eq!(t.resumed.as_ref().map(|r| r.rip), Some(0x1_4000_5678));
+    low_half_untouched(&t.m);
+
+    let (ctx, mut m) = x64();
+    let process = u64::MAX;
+    let kernel32 = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, "KERNEL32.dll", name, args);
+    // GetProcessTimes: four FILETIMEs, the exit time 0 while it runs.
+    let times = HEAP + 0x100;
+    let _ = m.write_bytes_at(times, &[0xEE; 32]);
+    assert_eq!(kernel32(&mut m, "GetProcessTimes", &[process, times, times + 8, times + 16, times + 24]), 1);
+    for out in [times, times + 16, times + 24] {
+        assert_ne!(m.read_u64_at(out), Some(0xEEEE_EEEE_EEEE_EEEE), "{out:#x}");
+    }
+    assert_eq!(m.read_u64_at(times + 8), Some(0));
+    // The flags, counts and numbers each written whole.
+    for (name, args, out) in [
+        ("GetThreadIOPendingFlag", [current, HEAP + 0x200], HEAP + 0x200),
+        ("IsWow64Process", [process, HEAP + 0x210], HEAP + 0x210),
+        ("GetProcessHandleCount", [process, HEAP + 0x220], HEAP + 0x220),
+        ("GetThreadIdealProcessorEx", [current, HEAP + 0x230], HEAP + 0x230),
+    ] {
+        let _ = m.write_u32_at(out, 0xEEEE_EEEE);
+        assert_eq!(kernel32(&mut m, name, &args), 1, "{name}");
+        assert_ne!(m.read_u32_at(out), Some(0xEEEE_EEEE), "{name}");
+    }
+    let _ = m.write_u32_at(HEAP + 0x240, 0xEEEE_EEEE);
+    kernel32(&mut m, "GetCurrentProcessorNumberEx", &[HEAP + 0x240]);
+    assert_eq!(m.read_u32_at(HEAP + 0x240), Some(0));
+    assert_eq!(kernel32(&mut m, "QueryUnbiasedInterruptTime", &[HEAP + 0x248]), 1);
+    assert_eq!(kernel32(&mut m, "GetProcessHeaps", &[1, HEAP + 0x250]), 1);
+    assert_ne!(m.read_u64_at(HEAP + 0x250), Some(0), "the heap");
+    // The group affinity, the cycle times, the NUMA node (CoreCLR).
+    let _ = m.write_bytes_at(HEAP + 0x300, &[0xEE; 16]);
+    assert_eq!(kernel32(&mut m, "GetThreadGroupAffinity", &[current, HEAP + 0x300]), 1);
+    assert_ne!(m.read_u64_at(HEAP + 0x300), Some(0xEEEE_EEEE_EEEE_EEEE), "the mask");
+    assert_eq!(m.read_u16_at(HEAP + 0x308), Some(0), "group 0");
+    let _ = m.write_bytes_at(HEAP + 0x320, &[0xEE; 16]);
+    assert_eq!(kernel32(&mut m, "SetThreadGroupAffinity", &[current, HEAP + 0x300, HEAP + 0x320]), 1);
+    assert_eq!(m.read_u16_at(HEAP + 0x328), Some(0), "the previous affinity's group");
+    let _ = m.write_bytes_at(HEAP + 0x340, &4u16.to_le_bytes());
+    assert_eq!(kernel32(&mut m, "GetProcessGroupAffinity", &[process, HEAP + 0x340, HEAP + 0x344]), 1);
+    assert_eq!(m.read_u16_at(HEAP + 0x340), Some(1));
+    for name in ["QueryThreadCycleTime", "QueryProcessCycleTime"] {
+        let _ = m.write_u64_at(HEAP + 0x350, u64::MAX);
+        assert_eq!(kernel32(&mut m, name, &[current, HEAP + 0x350]), 1, "{name}");
+        assert_ne!(m.read_u64_at(HEAP + 0x350), Some(u64::MAX), "{name}");
+    }
+    let _ = m.write_u32_at(HEAP + 0x360, 0xEEEE_EEEE);
+    assert_eq!(kernel32(&mut m, "GetNumaProcessorNodeEx", &[HEAP + 0x240, HEAP + 0x360]), 1);
+    assert_eq!(m.read_u16_at(HEAP + 0x360), Some(0));
+    // The processors: their records and CPU sets, the lengths whole.
+    let _ = m.write_u32_at(HEAP + 0x400, 0x1000);
+    assert_eq!(kernel32(&mut m, "GetLogicalProcessorInformationEx", &[0xFFFF, HEAP + 0x1000, HEAP + 0x400]), 1);
+    let length = m.read_u32_at(HEAP + 0x400).unwrap();
+    assert!(length > 0 && length < 0x1000);
+    let record = m.read_u32_at(HEAP + 0x1004).unwrap();
+    assert!(record > 0 && record <= length, "a record's size, {record}");
+    assert_eq!(kernel32(&mut m, "GetSystemCpuSetInformation", &[0, 0, HEAP + 0x410, process, 0]), 0);
+    let needed = m.read_u32_at(HEAP + 0x410).unwrap();
+    assert!(needed >= 32);
+    assert_eq!(kernel32(&mut m, "GetSystemCpuSetInformation", &[HEAP + 0x2000, u64::from(needed), HEAP + 0x410, process, 0]), 1);
+    assert_eq!(m.read_u32_at(HEAP + 0x2000), Some(32));
+    // NtQueryInformationProcess: the basic information and the handles.
+    assert_eq!(ntdll(&ctx, &mut m, "NtQueryInformationProcess", &[process, 0, HEAP + 0x500, 48, HEAP + 0x5F0]), 0);
+    assert_eq!(m.read_u64_at(HEAP + 0x500), Some(0x103), "STATUS_PENDING");
+    assert_eq!(m.read_u64_at(HEAP + 0x520), Some(u64::from(ctx.shared.borrow().pid)));
+    assert_eq!(m.read_u32_at(HEAP + 0x5F0), Some(48));
+    let _ = m.write_u32_at(HEAP + 0x5F0, 0);
+    assert_eq!(ntdll(&ctx, &mut m, "NtQueryInformationProcess", &[process, 58, HEAP + 0x600, 0x100, HEAP + 0x5F0]), 0);
+    assert!(m.read_u32_at(HEAP + 0x5F0).is_some());
+    // QueryFullProcessImageNameW: the path and its length.
+    let _ = m.write_u32_at(HEAP + 0x700, 260);
+    if kernel32(&mut m, "QueryFullProcessImageNameW", &[process, 0, HEAP + 0x800, HEAP + 0x700]) == 1 {
+        let length = m.read_u32_at(HEAP + 0x700).unwrap() as usize;
+        assert_eq!(wide(&mut m, HEAP + 0x800).len(), length);
+    }
     low_half_untouched(&m);
 }
 

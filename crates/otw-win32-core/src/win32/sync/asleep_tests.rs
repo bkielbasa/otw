@@ -219,7 +219,7 @@ fn a_thread_of_the_process_off_the_cpu_in_its_wait_is_read_and_moved_as_its_wait
     w.off_cpu = Some((waiter, returning(true)));
     w.write_bytes(BUFFER, &[0xCC; 0x4D0]).unwrap();
     w.write_u32(BUFFER + 0x30, 0x10_0003).unwrap();
-    assert!(crate::win32::nt6::thread_context(&ctx, &mut w, waiter, BUFFER));
+    assert!(crate::win32::nt6::thread_context(&ctx, &mut w, waiter, u64::from(BUFFER)));
     let pc = w.read_u64(BUFFER + 0xF8).unwrap();
     let sp = w.read_u64(BUFFER + 0x98).unwrap();
     assert_eq!(stub_of(&ctx, pc), kept_pc(KEPT64, "kind event:"));
@@ -227,9 +227,9 @@ fn a_thread_of_the_process_off_the_cpu_in_its_wait_is_read_and_moved_as_its_wait
     // Its PC set (CONTEXT_CONTROL).
     w.write_u64(BUFFER + 0xF8, 0x60_0000).unwrap();
     w.write_u32(BUFFER + 0x30, 0x10_0001).unwrap();
-    assert!(crate::win32::nt6::set_thread_context(&ctx, &mut w, waiter, BUFFER), "{}", kept_line(KEPT64, "own control: suspend"));
+    assert!(crate::win32::nt6::set_thread_context(&ctx, &mut w, waiter, u64::from(BUFFER)), "{}", kept_line(KEPT64, "own control: suspend"));
     w.write_u32(BUFFER + 0x30, 0x10_0001).unwrap();
-    assert!(crate::win32::nt6::thread_context(&ctx, &mut w, waiter, BUFFER));
+    assert!(crate::win32::nt6::thread_context(&ctx, &mut w, waiter, u64::from(BUFFER)));
     assert_eq!(w.read_u64(BUFFER + 0xF8), Some(0x60_0000), "read back as set");
     // Its turn: the wait made again takes the event, and the call goes
     // on where it was moved.

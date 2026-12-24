@@ -202,7 +202,7 @@ fn debug_registers_set_are_kept_by_thread_and_read_back_as_windows_reads_them() 
         let _ = memory.write_u32(at + flags_at as u32, CONTEXT_DEBUG_REGISTERS);
         let mut full = FullRegisters::default();
         load_debug(&mut full, id, x64, false);
-        assert!(write_context(&mut memory, &full, at, x64, false, false));
+        assert!(write_context(&mut memory, &full, u64::from(at), x64, false, false));
         let read = |memory: &mut crate::win32::nt6::testing::Sparse, i: usize| {
             let bytes = memory.read_bytes(at + (dr_at + step * i) as u32, step).unwrap();
             bytes.iter().rev().fold(0u64, |value, &b| value << 8 | u64::from(b))

@@ -37,7 +37,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::kernel::memory::FullRegisters;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 pub const CONTEXT_CONTROL: u32 = 0x1;
 pub const CONTEXT_INTEGER: u32 = 0x2;
@@ -79,9 +79,9 @@ fn layout(x64: bool, arm64: bool) -> (u32, u32) {
 
 /// CONTEXT_EX, after the CONTEXT: (All, Legacy, XState), each an offset
 /// from it and a length.
-fn context_ex(memory: &mut dyn GuestMemory, at: u32, x64: bool, arm64: bool) -> Option<[(i32, u32); 3]> {
-    let ex = at.checked_add(layout(x64, arm64).0)?;
-    let bytes = memory.read_bytes(ex, 24)?;
+fn context_ex(memory: &mut dyn GuestMemory, at: u64, x64: bool, arm64: bool) -> Option<[(i32, u32); 3]> {
+    let ex = at.checked_add(u64::from(layout(x64, arm64).0))?;
+    let bytes = memory.read_bytes_at(ex, 24)?;
     let word = |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4]));
     Some([(word(0) as i32, word(1)), (word(2) as i32, word(3)), (word(4) as i32, word(5))])
 }
@@ -91,7 +91,7 @@ fn context_ex(memory: &mut dyn GuestMemory, at: u32, x64: bool, arm64: bool) -> 
 /// CONTEXT_EX after it naming the CONTEXT and an XSAVE area (else
 /// ERROR_INVALID_PARAMETER); x64's CONTEXT_KERNEL_CET is not given
 /// (ERROR_NOT_SUPPORTED). (ARM64's flags are taken as they come.)
-pub fn check_flags(memory: &mut dyn GuestMemory, at: u32, flags: u32, x64: bool, arm64: bool, get: bool) -> Result<(), u32> {
+pub fn check_flags(memory: &mut dyn GuestMemory, at: u64, flags: u32, x64: bool, arm64: bool, get: bool) -> Result<(), u32> {
     if arm64 {
         return Ok(());
     }
@@ -112,13 +112,13 @@ pub fn check_flags(memory: &mut dyn GuestMemory, at: u32, flags: u32, x64: bool,
 /// feature saved beyond the legacy state the CONTEXT holds (Mask 0), the
 /// compacted form of the legacy features (Server 2025's
 /// 0x8000000000000003).
-pub fn write_xstate(memory: &mut dyn GuestMemory, at: u32, x64: bool, arm64: bool) {
+pub fn write_xstate(memory: &mut dyn GuestMemory, at: u64, x64: bool, arm64: bool) {
     let Some([_, _, xstate]) = context_ex(memory, at, x64, arm64) else { return };
-    let ex = at + layout(x64, arm64).0;
-    let header = ex.wrapping_add_signed(xstate.0);
+    let ex = at + u64::from(layout(x64, arm64).0);
+    let header = ex.wrapping_add_signed(i64::from(xstate.0));
     let mut bytes = vec![0u8; 64];
     bytes[8..16].copy_from_slice(&0x8000_0000_0000_0003u64.to_le_bytes());
-    let _ = memory.write_bytes(header, &bytes);
+    let _ = memory.write_bytes_at(header, &bytes);
 }
 
 /// The ContextFlags GetThreadContext writes back for `flags`: the parts it
@@ -224,13 +224,15 @@ pub fn own_get_landing(here: &FullRegisters, set: &FullRegisters, flags: u32, x6
 /// SetThreadContext of the calling thread with the CONTEXT at `at`: the
 /// thread goes on from it as Windows has it (above). Err: the Win32
 /// error.
-pub fn set_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Result<(), u32> {
+pub fn set_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64) -> Result<(), u32> {
     let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
     let (given, parts) = super::given_context(memory, at, x64, arm64).ok_or(ERROR_NOACCESS)?;
     let flags = u32::from_le_bytes(given[layout(x64, arm64).1 as usize..][..4].try_into().unwrap_or([0; 4]));
     check_flags(memory, at, flags, x64, arm64, false)?;
     let Some(mut here) = super::current_registers(memory, x64, arm64) else { return Err(ERROR_NOT_SUPPORTED) };
-    crate::kernel::memory::at_call_return(&mut here, x64 || arm64, arm64, &mut |va| u32::try_from(va).ok().and_then(|va| memory.read_ptr(va)));
+    // (The return address whole: a 64-bit thread's stack may be above
+    // 4 GiB, #2007.)
+    crate::kernel::memory::at_call_return(&mut here, x64 || arm64, arm64, &mut |va| memory.read_ptr_at(va));
     if !x64 && !arm64 {
         // (stdcall: the call's two arguments go too.)
         here.gpr[4] += 8;
@@ -246,7 +248,7 @@ pub fn set_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Resul
         // `ret` past NtGetContextThread's system call runs with the status
         // 0, and returns through the SetThreadContext call whose return
         // address is there now, TRUE.
-        let mut read = |va: u64| u32::try_from(va).ok().and_then(|va| memory.read_ptr(va));
+        let mut read = |va: u64| memory.read_ptr_at(va);
         own_get_landing(&here, &set, flags, x64, &mut read)
     } else {
         own_landing(&here, &set, flags, x64, arm64)

@@ -46,42 +46,44 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     Some(match name {
         // ── Processor groups: one group, with the processors the program's
         // threads run on ──
+        // (Every out whole: CoreCLR's are on its heaps and stacks, which
+        // a 64-bit process may have above 4 GiB, #2007.)
         "GetProcessGroupAffinity" => {
             // (process, &count in/out, groups)
-            let room = memory.read_bytes(p(1), 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
-            let _ = memory.write_bytes(p(1), &1u16.to_le_bytes());
+            let room = memory.read_u16_at(a[1]).unwrap_or(0);
+            let _ = memory.write_bytes_at(a[1], &1u16.to_le_bytes());
             if room < 1 {
                 return Some(fail(ctx, 122)); // ERROR_INSUFFICIENT_BUFFER
             }
-            let _ = memory.write_bytes(p(2), &0u16.to_le_bytes());
+            let _ = memory.write_bytes_at(a[2], &0u16.to_le_bytes());
             1
         }
         "GetThreadGroupAffinity" => {
             // GROUP_AFFINITY: mask, group, reserved.
-            write_group_affinity(ctx, memory, p(1));
+            write_group_affinity(ctx, memory, a[1]);
             1
         }
         "SetThreadGroupAffinity" => {
             // (thread, new, &previous)
-            if p(2) != 0 {
-                write_group_affinity(ctx, memory, p(2));
+            if a[2] != 0 {
+                write_group_affinity(ctx, memory, a[2]);
             }
             1
         }
         "GetThreadIdealProcessorEx" => {
             // PROCESSOR_NUMBER: group 0, number 0.
-            let _ = memory.write_u32(p(1), 0);
+            let _ = memory.write_u32_at(a[1], 0);
             1
         }
         "SetThreadIdealProcessorEx" => {
-            if p(2) != 0 {
-                let _ = memory.write_u32(p(2), 0);
+            if a[2] != 0 {
+                let _ = memory.write_u32_at(a[2], 0);
             }
             1
         }
         "GetNumaProcessorNodeEx" => {
             // (&processor number, &node)
-            let _ = memory.write_bytes(p(1), &0u16.to_le_bytes());
+            let _ = memory.write_bytes_at(a[1], &0u16.to_le_bytes());
             1
         }
         "VirtualAllocExNuma" => {
@@ -95,7 +97,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // nanoseconds stands in for the CPU's cycles (the JIT times
             // its phases with them).
             let cycles = ctx.shared.borrow().started.elapsed().as_nanos() as u64;
-            let _ = memory.write_u64(p(1), cycles);
+            let _ = memory.write_u64_at(a[1], cycles);
             1
         }
         // Kept for the thread, for GetThreadErrorMode (#1941).
@@ -185,7 +187,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (CoGetContextToken and CoGetObjectContext are `objctx`'s.)
         "CoRegisterInitializeSpy" => {
             // The spy is kept but never told: (spy, &cookie).
-            let _ = memory.write_u64(p(1), 1);
+            let _ = memory.write_u64_at(a[1], 1);
             S_OK
         }
         "CoRevokeInitializeSpy" => S_OK,
@@ -212,7 +214,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 0x102 => RPC_S_CALLPENDING,
                 u32::MAX => 0x8007_0006,
                 index => {
-                    let _ = memory.write_u32(p(4), index);
+                    let _ = memory.write_u32_at(a[4], index);
                     S_OK
                 }
             }
@@ -223,16 +225,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 /// RaiseFailFastException(record, context, flags): the process ends at
 /// once with the record's code (STATUS_FAIL_FAST_EXCEPTION without one).
-pub fn fail_fast(memory: &mut dyn GuestMemory, record: u32) -> crate::win32::ApiOutcome {
+pub fn fail_fast(memory: &mut dyn GuestMemory, record: u64) -> crate::win32::ApiOutcome {
     const STATUS_FAIL_FAST_EXCEPTION: u32 = 0xC000_0602;
-    let code = if record != 0 { memory.read_u32(record).unwrap_or(STATUS_FAIL_FAST_EXCEPTION) } else { STATUS_FAIL_FAST_EXCEPTION };
+    let code = if record != 0 { memory.read_u32_at(record).unwrap_or(STATUS_FAIL_FAST_EXCEPTION) } else { STATUS_FAIL_FAST_EXCEPTION };
     eprintln!("[clr] RaiseFailFastException {code:#x}");
     crate::win32::ApiOutcome { value: code, wide: Some(code as u64), arg_count: 3, exit_code: Some(code) }
 }
 
 /// GROUP_AFFINITY: every processor of group 0 the program's threads run
 /// on (#468), the group (0), reserved words.
-fn write_group_affinity(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) {
+fn write_group_affinity(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) {
     let mut bytes = vec![0u8; 16];
     let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, memory.ptr_size() == 8));
     if memory.ptr_size() == 8 {
@@ -240,7 +242,7 @@ fn write_group_affinity(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32)
     } else {
         bytes[..4].copy_from_slice(&(mask as u32).to_le_bytes());
     }
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va, &bytes);
 }
 
 use crate::win32::sync::ObjectKind;

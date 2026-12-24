@@ -130,7 +130,7 @@ fn the_calling_thread_set_with_control_goes_on_at_the_new_pc_with_the_registers_
     for (flags, tag) in [(CONTEXT_CONTROL, "self control"), (CONTEXT_CONTROL | CONTEXT_INTEGER, "self control+integer")] {
         let mut own = Own::new(true);
         write_set(&mut own, flags);
-        assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+        assert_eq!(set_own(&ctx, &mut own, u64::from(CONTEXT)), Ok(()));
         let full = own.full.clone().expect("it goes on elsewhere");
         let line = kept(KEPT64, &format!("{tag}: get"));
         let regs = kept(KEPT64, &format!("{tag} regs:"));
@@ -154,7 +154,7 @@ fn the_calling_thread_set_with_control_goes_on_at_the_new_pc_with_the_registers_
     for (flags, tag) in [(CONTEXT_CONTROL, "self control"), (CONTEXT_CONTROL | CONTEXT_INTEGER, "self control+integer")] {
         let mut own = Own::new(false);
         write_set(&mut own, flags);
-        assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+        assert_eq!(set_own(&ctx, &mut own, u64::from(CONTEXT)), Ok(()));
         let resume = own.resume.expect("it goes on elsewhere");
         let line = kept(KEPT32, &format!("{tag}: get"));
         let [eax, ebx, ecx, edx, esi, edi] = resume.regs.unwrap();
@@ -179,7 +179,7 @@ fn the_calling_thread_set_without_control_returns_true_with_the_registers_set() 
     // function keeps as set; the PC and stack pointer where it returns.
     let mut own = Own::new(true);
     write_set(&mut own, CONTEXT_INTEGER);
-    assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+    assert_eq!(set_own(&ctx, &mut own, u64::from(CONTEXT)), Ok(()));
     let full = own.full.clone().unwrap();
     let line = kept(KEPT64, "self integer: get");
     assert_eq!((full.rip, full.gpr[4]), (RETURN, SP + 8), "{line}");
@@ -193,7 +193,7 @@ fn the_calling_thread_set_without_control_returns_true_with_the_registers_set() 
     // the stdcall's arguments gone.
     let mut own = Own::new(false);
     write_set(&mut own, CONTEXT_INTEGER);
-    assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+    assert_eq!(set_own(&ctx, &mut own, u64::from(CONTEXT)), Ok(()));
     let resume = own.resume.unwrap();
     let line = kept(KEPT32, "self integer: get");
     let [eax, ebx, ecx, edx, esi, edi] = resume.regs.unwrap();
@@ -206,7 +206,7 @@ fn the_calling_thread_set_without_control_returns_true_with_the_registers_set() 
     let mut own = Own::new(true);
     write_set(&mut own, 0);
     assert!(kept(KEPT64, "flags set self").ends_with("set 1 error 0"));
-    assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+    assert_eq!(set_own(&ctx, &mut own, u64::from(CONTEXT)), Ok(()));
     assert!(own.full.is_none() && own.resume.is_none());
 }
 
@@ -225,7 +225,7 @@ fn context_flags_are_refused_and_answered_as_on_windows() {
             let ok = rest.split_whitespace().nth(1).unwrap() == "1";
             // (The error in decimal.)
             let error: u32 = word(rest, "error").parse().unwrap();
-            let checked = check_flags(&mut memory, CONTEXT, flags, x64, false, get);
+            let checked = check_flags(&mut memory, u64::from(CONTEXT), flags, x64, false, get);
             assert_eq!(checked, if ok { Ok(()) } else { Err(error) }, "{line}");
             if get && ok {
                 let in_call = head.starts_with("flags self") || head.starts_with("flags waiting");
@@ -280,13 +280,13 @@ fn a_context_from_initialize_context_takes_xstate_and_gets_its_header() {
     assert_eq!(memory.read_u32(0x100), Some(0x56F));
     let context = memory.read_u64(0x108).unwrap() as u32;
     assert_eq!(context, 0x4_0000);
-    assert_eq!(check_flags(&mut memory, context, flags as u32, true, false, true), Ok(()));
+    assert_eq!(check_flags(&mut memory, u64::from(context), flags as u32, true, false, true), Ok(()));
     // A plain CONTEXT (zeros after it): ERROR_INVALID_PARAMETER.
     assert_eq!(check_flags(&mut memory, 0x6_0000, flags as u32, true, false, true), Err(87));
     // The header GetThreadContext writes ("context_ex legacy get 1 ...
     // header 00 00 00 00 00 00 00 00 03 00 00 00 00 00 00 80 ...").
     let _ = memory.write_bytes(context + 0x4D0 + 48, &[0xEE; 64]);
-    write_xstate(&mut memory, context, true, false);
+    write_xstate(&mut memory, u64::from(context), true, false);
     let line = kept(KEPT64, "context_ex legacy get 1 error 0 flags 0x10005f");
     let header: Vec<u8> = line.split_whitespace().skip_while(|w| *w != "header").skip(1).map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
     assert_eq!(memory.read_bytes(context + 0x4D0 + 48, header.len()).unwrap(), header);
@@ -349,7 +349,7 @@ fn the_calling_threads_own_context_set_back_returns_true_once() {
             let (pc_at, sp_at) = if x64 { (0xF8, 0x98) } else { (0xB8, 0xC4) };
             put(&mut own, pc_at, pc);
             put(&mut own, sp_at, SP);
-            assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()), "{tag}");
+            assert_eq!(set_own(&ctx, &mut own, u64::from(CONTEXT)), Ok(()), "{tag}");
             match own.full.clone() {
                 // x64's FULL has its x87 and SSE state: the thread goes on
                 // where the call returns, TRUE.
@@ -371,7 +371,7 @@ fn the_calling_threads_own_context_set_back_returns_true_once() {
     let _ = own.memory.write_u64(CONTEXT + 0xF8, pc);
     let _ = own.memory.write_u64(CONTEXT + 0x98, SP + 0x40);
     let _ = own.memory.write_u64(SP as u32 + 0x40, 0x40_2222);
-    assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+    assert_eq!(set_own(&ctx, &mut own, u64::from(CONTEXT)), Ok(()));
     let full = own.full.unwrap();
     assert_eq!((full.rip, full.gpr[4], full.gpr[0]), (0x40_2222, SP + 0x48, 1));
 }
@@ -391,7 +391,7 @@ fn a_32_bit_threads_own_x87_and_sse_state_set_is_applied() {
     write_set(&mut own, 0x8);
     let _ = own.memory.write_bytes(CONTEXT + 0x1C, &cw.to_le_bytes());
     let _ = own.memory.write_u32(CONTEXT + 0x1C + 8, 0xFFFF);
-    assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+    assert_eq!(set_own(&ctx, &mut own, u64::from(CONTEXT)), Ok(()));
     let full = own.full.clone().expect("its x87 state applied");
     assert_eq!(full.x87_image()[..2], cw.to_le_bytes(), "{line}");
     assert_eq!((full.rip, full.gpr[4], full.gpr[0]), (RETURN, SP + 12, 1));
@@ -406,7 +406,7 @@ fn a_32_bit_threads_own_x87_and_sse_state_set_is_applied() {
     area[160..164].copy_from_slice(&0x1234_5678u32.to_le_bytes());
     let _ = own.memory.write_bytes(CONTEXT + 0xCC, &area);
     assert!(line.contains("ext 7f 0c") && line.contains("c0 1f"), "{line}");
-    assert_eq!(set_own(&ctx, &mut own, CONTEXT), Ok(()));
+    assert_eq!(set_own(&ctx, &mut own, u64::from(CONTEXT)), Ok(()));
     let full = own.full.expect("its SSE state applied");
     assert_eq!(full.x87_image()[..2], 0xC7Fu16.to_le_bytes());
     assert_eq!(full.mxcsr, 0x1FC0);

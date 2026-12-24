@@ -117,6 +117,22 @@ GUARDED = {
     "RtlQueryDepthSList",
     # KERNEL32: completion routines' and folder watches' OVERLAPPEDs (#1979).
     "ReadFileEx", "WriteFileEx", "ReadDirectoryChangesW",
+    # KERNEL32 / ntdll / PSAPI: thread contexts, process and thread
+    # queries, processor groups and cycle times (#2007).
+    "GetThreadContext", "SetThreadContext", "Wow64GetThreadContext", "Wow64SetThreadContext",
+    "GetProcessTimes", "GetThreadIOPendingFlag", "GetCurrentProcessorNumberEx",
+    "QueryUnbiasedInterruptTime", "QueryUnbiasedInterruptTimePrecise", "GetProcessHandleCount",
+    "GetProcessHeaps", "IsWow64Process", "GetLogicalProcessorInformationEx",
+    "NtQueryInformationProcess", "GetSystemCpuSetInformation", "K32GetModuleFileNameExW",
+    "GetProcessGroupAffinity", "GetThreadGroupAffinity", "SetThreadGroupAffinity",
+    "GetThreadIdealProcessorEx", "SetThreadIdealProcessorEx", "GetNumaProcessorNodeEx",
+    "QueryThreadCycleTime", "QueryProcessCycleTime", "QueryFullProcessImageNameW",
+    "QueryFullProcessImageNameA", "EnumProcesses", "K32EnumProcesses", "Process32First",
+    "Process32Next", "Process32FirstW", "Process32NextW", "Thread32First", "Thread32Next",
+    "Module32First", "Module32Next", "Module32FirstW", "Module32NextW",
+    "GetModuleFileNameExW", "GetModuleFileNameExA", "GetModuleBaseNameW", "GetModuleBaseNameA",
+    "GetMappedFileNameW", "GetMappedFileNameA", "GetProcessImageFileNameW", "GetProcessImageFileNameA",
+    "GetModuleInformation", "K32GetModuleInformation", "EnumDeviceDrivers", "GetSystemTimes",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
@@ -138,6 +154,11 @@ PATTERNS = [
     re.compile(r"\.write_pointers\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
     # An SList header (#1963).
     re.compile(r"\b(?:slist|set_slist)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    # A thread's CONTEXT, a text cut to fit, a GROUP_AFFINITY (#2007).
+    re.compile(r"\b(?:check_flags|given_context|write_cut|write_group_affinity)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    re.compile(r"\bwrite_context\(\s*memory\s*,\s*&\w+\s*,\s*" + CUT + r"\s*[,)+]"),
+    re.compile(r"\b(?:thread_context|set_thread_context)\(\s*ctx\s*,\s*memory\s*,\s*\w+\s*,\s*" + CUT + r"\s*[,)+]"),
+    re.compile(r"\bset_own\(\s*ctx\s*,\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')
@@ -265,6 +286,17 @@ def self_test():
 '''
     found = check_text("x.rs", unwind)
     assert len(found) == 2 and "x.rs:3" in found[0] and "x.rs:4" in found[1], found
+    # A thread's CONTEXT cut; a count beside a whole buffer is no address.
+    contexts = '''
+        "GetThreadContext" => {
+            let _ = crate::win32::nt6::thread_context(ctx, memory, id, p(1));
+            let _ = crate::win32::nt6::thread_ctx::set_own(ctx, memory, arg(1));
+            let _ = write_context(memory, &full, p(1), x64, arm64, false);
+            let written = write_cut(memory, a[2], p(3), &text, wide);
+        }
+'''
+    found = check_text("x.rs", contexts)
+    assert len(found) == 2 and "x.rs:3" in found[0] and "x.rs:5" in found[1], found
     print("high-pointer-guard self-test: ok")
 
 

@@ -17,7 +17,7 @@ use crate::platform::prelude::*;
 
 use super::{alloc, fail, own_process, win32};
 use crate::kernel::{context64, context_arm64, memory::FullRegisters};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -482,12 +482,12 @@ pub fn crash_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, c
 /// ContextFlags name are written ([`context_parts`]; the others stay as
 /// the caller left them), and ContextFlags gets the processor's bit.
 /// False when they cannot be read.
-pub fn thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, at: u32) -> bool {
+pub fn thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, at: u64) -> bool {
     let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
     let current = id == memory.current_thread();
     let full = if current {
         current_registers(memory, x64, arm64).map(|mut full| {
-            crate::kernel::memory::at_call_return(&mut full, x64 || arm64, arm64, &mut |va| u32::try_from(va).ok().and_then(|va| memory.read_ptr(va)));
+            crate::kernel::memory::at_call_return(&mut full, x64 || arm64, arm64, &mut |va| memory.read_ptr_at(va));
             // (Inside NTDLL's NtGetContextThread, as on Windows, #1722.)
             super::thread_ctx::shape_own(ctx, &mut full, x64);
             full
@@ -509,12 +509,12 @@ pub fn thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, a
 /// (another process's thread too, #1108; WOW64's from a 64-bit caller),
 /// the bits it does not know dropped and CONTEXT_EXCEPTION_REQUEST
 /// answered (`in_call`: the thread is in a system call, #1105).
-pub fn write_context(memory: &mut dyn GuestMemory, full: &FullRegisters, at: u32, x64: bool, arm64: bool, in_call: bool) -> bool {
-    let flags_at = context_flags_at(x64, arm64);
-    let Some(flags) = memory.read_u32(at + flags_at) else { return false };
+pub fn write_context(memory: &mut dyn GuestMemory, full: &FullRegisters, at: u64, x64: bool, arm64: bool, in_call: bool) -> bool {
+    let flags_at = u64::from(context_flags_at(x64, arm64));
+    let Some(flags) = memory.read_u32_at(at + flags_at) else { return false };
     let bytes = full_context(full, x64, arm64);
     for (from, to) in context_parts(flags, x64, arm64) {
-        if memory.write_bytes(at + from as u32, &bytes[from..to]).is_none() {
+        if memory.write_bytes_at(at + from as u64, &bytes[from..to]).is_none() {
             return false;
         }
     }
@@ -522,14 +522,14 @@ pub fn write_context(memory: &mut dyn GuestMemory, full: &FullRegisters, at: u32
         super::thread_ctx::write_xstate(memory, at, x64, arm64);
     }
     let answer = super::thread_ctx::answered_flags(flags, context_kind(x64, arm64), x64, arm64, in_call);
-    memory.write_u32(at + flags_at, answer).is_some()
+    memory.write_u32_at(at + flags_at, answer).is_some()
 }
 
 /// The CONTEXT at `at` SetThreadContext is given (laid out as `x64` and
 /// `arm64` say) and the byte ranges of it that it changes
 /// ([`settable_parts`]), for another process's thread (#1108).
-pub fn given_context(memory: &mut dyn GuestMemory, at: u32, x64: bool, arm64: bool) -> Option<(Vec<u8>, Vec<(usize, usize)>)> {
-    let given = memory.read_bytes(at, context_size(x64, arm64))?;
+pub fn given_context(memory: &mut dyn GuestMemory, at: u64, x64: bool, arm64: bool) -> Option<(Vec<u8>, Vec<(usize, usize)>)> {
+    let given = memory.read_bytes_at(at, context_size(x64, arm64))?;
     let flags = u32::from_le_bytes(given[context_flags_at(x64, arm64) as usize..][..4].try_into().unwrap_or([0; 4]));
     Some((given, settable_parts(flags, x64, arm64)))
 }
@@ -543,10 +543,10 @@ pub fn given_context(memory: &mut dyn GuestMemory, at: u32, x64: bool, arm64: bo
 /// for it (#1106). Segment registers are not changed. The thread must be
 /// stopped in its own code (suspended, or running: stopped for the
 /// change, see `sync::set_stopped_registers`).
-pub fn set_thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, at: u32) -> bool {
+pub fn set_thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, at: u64) -> bool {
     let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
     let size = context_size(x64, arm64);
-    let Some(given) = memory.read_bytes(at, size) else { return false };
+    let Some(given) = memory.read_bytes_at(at, size) else { return false };
     let flags = u32::from_le_bytes(given[context_flags_at(x64, arm64) as usize..][..4].try_into().unwrap_or([0; 4]));
     let parts = settable_parts(flags, x64, arm64);
     let set = crate::win32::sync::set_stopped_registers(ctx, memory, id, |registers| {
