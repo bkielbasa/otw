@@ -293,3 +293,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 #[cfg(test)]
 #[path = "addr_text_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "addr_text_calls_tests.rs"]
+mod calls_tests;
