@@ -166,6 +166,41 @@ const SID_ALIASES: &[(&str, &str)] = &[
     ("ME", super::sid::MEDIUM_INTEGRITY),
     ("HI", super::sid::HIGH_INTEGRITY),
     ("SI", super::sid::SYSTEM_INTEGRITY),
+    // The rest Windows Server 2025 knows (testdata/sddl1913-windows.txt;
+    // LA and LG, the machine's own accounts, are left out). OWNER RIGHTS
+    // first: CPython's `os.mkdir(path, 0o700)` (tempfile.mkdtemp) gives
+    // the owner, SYSTEM and Administrators the folder (#1913).
+    ("OW", "S-1-3-4"),
+    ("NU", "S-1-5-2"),
+    ("ED", "S-1-5-9"),
+    ("PS", "S-1-5-10"),
+    ("WR", "S-1-5-33"),
+    ("AO", "S-1-5-32-548"),
+    ("SO", "S-1-5-32-549"),
+    ("PO", "S-1-5-32-550"),
+    ("BO", "S-1-5-32-551"),
+    ("RE", "S-1-5-32-552"),
+    ("RU", "S-1-5-32-554"),
+    ("RD", "S-1-5-32-555"),
+    ("NO", "S-1-5-32-556"),
+    ("MU", "S-1-5-32-558"),
+    ("LU", "S-1-5-32-559"),
+    ("IS", "S-1-5-32-568"),
+    ("CY", "S-1-5-32-569"),
+    ("ER", "S-1-5-32-573"),
+    ("CD", "S-1-5-32-574"),
+    ("RA", "S-1-5-32-575"),
+    ("ES", "S-1-5-32-576"),
+    ("MS", "S-1-5-32-577"),
+    ("HA", "S-1-5-32-578"),
+    ("AA", "S-1-5-32-579"),
+    ("RM", "S-1-5-32-580"),
+    ("HO", "S-1-5-32-584"),
+    ("SH", "S-1-5-32-585"),
+    ("UD", "S-1-5-84-0-0-0-0-0"),
+    ("MP", "S-1-16-8448"),
+    ("AS", "S-1-18-1"),
+    ("SS", "S-1-18-2"),
 ];
 
 /// The SID an SDDL string names: an alias (`BA`, `SY`, ...) or `S-1-...`.
@@ -466,6 +501,39 @@ mod tests {
         assert!(from_sddl("D:(A;;FA;;;S-1-5-21-1-2-3-1000)").is_some());
         assert!(from_sddl("D:(X;;FA").is_none());
         assert!(from_sddl("Q:BA").is_none());
+    }
+
+    /// CPython's `os.mkdir(path, 0o700)` (every `tempfile.mkdtemp`) asks
+    /// for this descriptor; OWNER RIGHTS (`OW`) was not known and the
+    /// conversion failed with ERROR_INVALID_ACL (#1913).
+    #[test]
+    fn cpythons_private_folder_descriptor_parses() {
+        let text = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)";
+        let bytes = from_sddl(text).unwrap();
+        let p = parts(&bytes, 0, false).unwrap();
+        assert_eq!(p.control & (SE_DACL_PRESENT | SE_DACL_PROTECTED), SE_DACL_PRESENT | SE_DACL_PROTECTED);
+        let aces = crate::win32::security::acl::parse(&bytes[p.dacl as usize..]).unwrap();
+        assert_eq!(aces[2].sid, Sid::parse("S-1-3-4"));
+        assert_eq!(to_sddl(&bytes, DACL_SECURITY_INFORMATION).as_deref(), Some(text));
+    }
+
+    /// Every two-letter alias ConvertStringSidToSidW took on Windows Server
+    /// 2025 (`scripts/windows-oracle/sddl1913.c`), each to its SID; the
+    /// machine's own accounts' (S-1-5-21-*) aside. No other pair is one.
+    #[test]
+    fn sddl_aliases_name_the_sids_windows_gives_them() {
+        let measured = include_str!("testdata/sddl1913-windows.txt");
+        let mut known = 0;
+        for line in measured.lines().filter(|l| !l.starts_with("sddl ")) {
+            let (alias, sid) = line.split_once(" -> ").unwrap();
+            if sid.ends_with('*') {
+                continue;
+            }
+            assert_eq!(sddl_sid(alias).map(|s| s.to_string()).as_deref(), Some(sid), "{alias}");
+            known += 1;
+        }
+        assert_eq!(known, SID_ALIASES.len());
+        assert!(from_sddl("D:(A;;FA;;;QQ)").is_none());
     }
 
     #[test]
