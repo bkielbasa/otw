@@ -16,6 +16,19 @@ fn character_classes_of_the_c_locale() {
 }
 
 #[test]
+fn getpid_is_the_process_s_id() {
+    // CPython's multiprocessing compares a handle's owner with os.getpid()
+    // to tell whether to duplicate it into a child (#1913).
+    for pid in [0x1234, 0x2468] {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = pid;
+        let mut m = Sparse::default();
+        let outcome = call(&ctx, &mut m, "_getpid", &[]).unwrap();
+        assert_eq!(outcome.wide.unwrap_or(u64::from(outcome.value)), u64::from(pid));
+    }
+}
+
+#[test]
 fn getenv_s_gives_the_value_and_the_size_it_needs() {
     // Qt reads its settings (QT_QPA_PLATFORM, ...) with _wgetenv_s.
     assert_eq!(getenv_s_result(None, 8, true), (0, vec![0, 0]));

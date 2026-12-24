@@ -1093,7 +1093,10 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             );
             outcome.map(|o| ApiOutcome { arg_count: count, ..o })
         }
-        "_getpid" => ok(1),
+        // (The process's id, GetCurrentProcessId's: a constant made
+        // CPython's multiprocessing children take their parent's handles
+        // for their own, #1913.)
+        "_getpid" => ok(u64::from(ctx.shared.borrow().pid)),
         "_getdrives" => ok(crt::drive_letters() as u64),
         // ── Files and descriptors ──
         "__acrt_iob_func" => ok(standard_stream(ctx, memory, p(0).min(2)) as u64),
