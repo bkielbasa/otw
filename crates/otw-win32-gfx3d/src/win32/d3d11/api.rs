@@ -239,6 +239,21 @@ struct SwapChain {
     /// The composition surface handle (its `surface_handles` id) it was
     /// made for with IDXGIFactoryMedia, 0 for none (#379).
     surface: u32,
+    /// With DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT (#1965):
+    /// the swap chain's own handle to its frame latency semaphore and
+    /// its maximum frame latency; None without the flag.
+    waitable: Option<Waitable>,
+}
+
+/// A swap chain's frame latency waitable object (#1965), as Windows
+/// keeps it (`flw1965`): a semaphore at 1 to start, one more for each
+/// Present, the rise for a higher maximum latency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Waitable {
+    /// The swap chain's handle to the semaphore, in the program's
+    /// process; GetFrameLatencyWaitableObject gives out copies.
+    semaphore: u32,
+    latency: u32,
 }
 
 /// What a context has bound, as objects (for the Get* methods).
@@ -830,6 +845,8 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             if with_swap_chain && p(8) != 0 {
                 let desc = swap_chain_desc(memory, p(7));
                 let hr = create_swap_chain(ctx, memory, device, desc, p(8));
+                let flags = dxgi::swap_chain_desc_flags(memory, p(7));
+                let hr = dxgi::with_flags(ctx, memory, p(8), flags, hr);
                 if hr != S_OK {
                     return hr;
                 }
@@ -1045,9 +1062,10 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
             }
             // A swap chain holds its back buffer and its device.
             Object::SwapChain(chain) => {
-                let (buffer, device) = (chain.buffer, chain.device);
+                let (buffer, device, waitable) = (chain.buffer, chain.device, chain.waitable);
                 state.objects.remove(&this);
                 drop(shared);
+                dxgi::drop_waitable(ctx, waitable);
                 release(ctx, buffer);
                 release(ctx, device);
             }

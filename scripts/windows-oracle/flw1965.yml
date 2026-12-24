@@ -1,0 +1,34 @@
+# What IDXGISwapChain2's frame latency waitable object is (#1965), on a
+# WARP device (GitHub's runners have no GPU).
+name: flw1965
+on:
+  push:
+    branches: [ci-1965]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT flw1965.c dxgi.lib d3d11.lib user32.lib /Feflw1965.exe
+          cmd /c "flw1965.exe > out\flw1965.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\flw1965.txt
+          Get-Content out\flw1965.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flw1965-${{ matrix.os }}
+          path: scripts/windows-oracle/out

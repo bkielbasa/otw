@@ -120,6 +120,13 @@ pub(super) fn swap_chain_desc(memory: &mut dyn GuestMemory, at: u32) -> (u32, u3
     (le32(&desc, 0), le32(&desc, 4), le32(&desc, 16), le32(&desc, 40), hwnd)
 }
 
+/// DXGI_SWAP_CHAIN_DESC's Flags: after the window, Windowed and
+/// SwapEffect (at 64 for a 64-bit program, 56 for a 32-bit one).
+pub(super) fn swap_chain_desc_flags(memory: &mut dyn GuestMemory, at: u32) -> u32 {
+    let desc = bytes(memory, at, 72);
+    if ptr(memory) == 8 { le32(&desc, 64) } else { le32(&desc, 56) }
+}
+
 /// A swap chain for a window: (width, height, format, buffer count, window).
 /// Whether a swap chain's buffers may be `width` by `height`: D3D11's
 /// 16384 a side (#351; they were any u32, made at once).
@@ -139,10 +146,49 @@ pub(super) fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     let buffer = making(ctx, device_of(ctx, device), || back_buffer(ctx, memory, width, height, format));
     // The chain's reference on its device, given back with the chain.
     add_ref(ctx, device);
-    let chain = SwapChain { device, hwnd, buffer, width, height, format, count, presents: 0, alpha: 0, surface: 0 };
+    let chain = SwapChain { device, hwnd, buffer, width, height, format, count, presents: 0, alpha: 0, surface: 0, waitable: None };
     let va = new_object(ctx, memory, Object::SwapChain(chain));
     put_ptr(memory, out, va);
     S_OK
+}
+
+/// DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.
+const FRAME_LATENCY_WAITABLE_OBJECT: u32 = 0x40;
+
+/// The swap chain at `out` (made with S_OK) takes its DXGI_SWAP_CHAIN_FLAG
+/// `flags`: with FRAME_LATENCY_WAITABLE_OBJECT a frame latency semaphore
+/// at 1 (OBS Studio's preview, #1965). Gives back `hr`.
+pub(super) fn with_flags(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, flags: u32, hr: u64) -> u64 {
+    if hr != S_OK || flags & FRAME_LATENCY_WAITABLE_OBJECT == 0 {
+        return hr;
+    }
+    let this = get_ptr(memory, out);
+    let pid = ctx.shared.borrow().pid;
+    let object = crate::win32::kobj::Object::Semaphore { count: 1, max: i32::MAX as u32 };
+    let Some(semaphore) = crate::win32::kobj::with(|k| k.create(pid, object)) else {
+        return hr;
+    };
+    if let Some((Object::SwapChain(c), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
+        c.waitable = Some(Waitable { semaphore, latency: 1 });
+    }
+    hr
+}
+
+/// `count` more frames may be queued, on `waitable`'s semaphore: one for
+/// a Present, the rise for a higher maximum latency.
+fn frames_free(ctx: &ApiContext, waitable: Option<Waitable>, count: u32) {
+    if let Some(w) = waitable.filter(|_| count > 0) {
+        let pid = ctx.shared.borrow().pid;
+        let _ = crate::win32::kobj::with(|k| k.release_semaphore(pid, w.semaphore, count));
+    }
+}
+
+/// The swap chain let go of its semaphore (its last Release).
+pub(super) fn drop_waitable(ctx: &ApiContext, waitable: Option<Waitable>) {
+    if let Some(w) = waitable {
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::kobj::with(|k| k.close(pid, w.semaphore));
+    }
 }
 
 /// A swap chain no window shows, only DirectComposition (#206): for
@@ -160,6 +206,7 @@ pub(super) fn composition_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMem
         return DXGI_ERROR_INVALID_CALL;
     }
     let hr = create_swap_chain(ctx, memory, device, (width, height, le32(&desc, 8), le32(&desc, 28), 0), out);
+    let hr = with_flags(ctx, memory, out, le32(&desc, 44), hr);
     let chain = get_ptr(memory, out);
     if let Some((Object::SwapChain(c), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&chain) {
         c.alpha = le32(&desc, 40);
@@ -171,6 +218,8 @@ pub(super) fn composition_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMem
 pub(super) fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32) -> u64 {
     let Some(Object::SwapChain(chain)) = object(ctx, this) else { return E_INVALIDARG };
     let Some(id) = resource_id(ctx, chain.buffer) else { return E_FAIL };
+    // Shown at once: the frame is off the queue.
+    frames_free(ctx, chain.waitable, 1);
     if chain.hwnd == 0 {
         // A composition swap chain: its visuals' targets show it.
         if let Some((Object::SwapChain(chain), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
@@ -284,7 +333,9 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             // (device, desc, &swap chain)
             let Some(device) = device_of(ctx, p(1)) else { return E_INVALIDARG };
             let desc = swap_chain_desc(memory, p(2));
-            create_swap_chain(ctx, memory, device, desc, p(3))
+            let hr = create_swap_chain(ctx, memory, device, desc, p(3));
+            let flags = swap_chain_desc_flags(memory, p(2));
+            with_flags(ctx, memory, p(3), flags, hr)
         }
         (Kind::Factory, "CreateSwapChainForHwnd") => {
             // (device, hwnd, desc1, fullscreen desc, output, &swap chain)
@@ -292,7 +343,9 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             // DXGI_SWAP_CHAIN_DESC1: width, height, format, stereo,
             // samples (2), usage, buffer count, ...
             let desc = bytes(memory, p(3), 48);
-            create_swap_chain(ctx, memory, device, (le32(&desc, 0), le32(&desc, 4), le32(&desc, 8), le32(&desc, 28), p(2)), p(6))
+            let hr = create_swap_chain(ctx, memory, device, (le32(&desc, 0), le32(&desc, 4), le32(&desc, 8), le32(&desc, 28), p(2)), p(6));
+            // (Flags at 44.)
+            with_flags(ctx, memory, p(6), le32(&desc, 44), hr)
         }
         (Kind::Factory, "IsCurrent") => 1,
         (Kind::Factory, "IsWindowedStereoEnabled") => 0,
@@ -611,7 +664,36 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
         "GetBackgroundColor" | "GetRotation" | "GetCoreWindow" => E_NOTIMPL,
         // IDXGISwapChain2, 3, 4 (#391): Firefox's DCSurfaceVideo sets its
         // video swap chain's colour space.
-        "SetSourceSize" | "SetMaximumFrameLatency" | "SetMatrixTransform" | "SetHDRMetaData" => S_OK,
+        "SetSourceSize" | "SetMatrixTransform" | "SetHDRMetaData" => S_OK,
+        // The frame latency (#1965, `flw1965`): only a swap chain made
+        // with FRAME_LATENCY_WAITABLE_OBJECT has one, 1 to start; any
+        // but 0 is taken (17 too), and a rise lets that many more frames
+        // be queued at once. A lower one takes none back.
+        "SetMaximumFrameLatency" => {
+            let Some(w) = chain.waitable else { return DXGI_ERROR_INVALID_CALL };
+            if p(1) == 0 {
+                return DXGI_ERROR_INVALID_CALL;
+            }
+            frames_free(ctx, chain.waitable, p(1).saturating_sub(w.latency));
+            if let Some((Object::SwapChain(c), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
+                c.waitable = Some(Waitable { latency: p(1), ..w });
+            }
+            S_OK
+        }
+        "GetMaximumFrameLatency" => {
+            let Some(w) = chain.waitable else { return DXGI_ERROR_INVALID_CALL };
+            if p(1) != 0 {
+                let _ = memory.write_u32(p(1), w.latency);
+            }
+            S_OK
+        }
+        // A new handle each time, to the one semaphore; the program
+        // closes it. NULL without the flag.
+        "GetFrameLatencyWaitableObject" => {
+            let Some(w) = chain.waitable else { return 0 };
+            let pid = ctx.shared.borrow().pid;
+            crate::win32::kobj::with(|k| k.duplicate(pid, w.semaphore, pid, None)).map_or(0, u64::from)
+        }
         "GetSourceSize" => {
             if p(1) != 0 {
                 let _ = memory.write_u32(p(1), chain.width);
@@ -621,13 +703,6 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             }
             S_OK
         }
-        "GetMaximumFrameLatency" => {
-            if p(1) != 0 {
-                let _ = memory.write_u32(p(1), 1);
-            }
-            S_OK
-        }
-        "GetFrameLatencyWaitableObject" => 0,
         "GetMatrixTransform" => DXGI_ERROR_INVALID_CALL,
         "GetCurrentBackBufferIndex" => 0,
         // (colour space, &DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG):
@@ -648,3 +723,5 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod latency_tests;

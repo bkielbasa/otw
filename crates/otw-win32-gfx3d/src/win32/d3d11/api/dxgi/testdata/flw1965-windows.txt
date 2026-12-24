@@ -1,0 +1,50 @@
+device=0x00000000
+device1.get=0x00000000 value=3
+waitable.create=0x00000000
+waitable.qi2=0x00000000
+waitable.initial.get=0x00000000 value=1
+waitable.handle=nonzero again=other
+waitable.fresh.type=Semaphore
+waitable.wait0[0]=0x0
+waitable.wait0[1]=0x102
+waitable.wait0[2]=0x102
+waitable.drained.type=Semaphore
+waitable.present=0x00000000
+waitable.wait_after_present=0x0
+waitable.wait0_after=0x102
+waitable.three_presents.drained=3
+waitable.set(0)=0x887a0001
+waitable.after_set(0).get=0x00000000 value=1
+waitable.set(1)=0x00000000
+waitable.after_set(1).get=0x00000000 value=1
+waitable.set(2)=0x00000000
+waitable.after_set(2).get=0x00000000 value=2
+waitable.set(16)=0x00000000
+waitable.after_set(16).get=0x00000000 value=16
+waitable.set(17)=0x00000000
+waitable.after_set(17).get=0x00000000 value=17
+waitable.set(3)=0x00000000
+waitable.after_set(3).get=0x00000000 value=3
+waitable.after_sets.drained=16
+waitable.five_presents_at_3.drained=5
+waitable.close=1
+waitable.close_again=1
+waitable.after_close=nonzero
+waitable.reopened.type=Semaphore
+plain.create=0x00000000
+plain.qi2=0x00000000
+plain.initial.get=0x887a0001 value=57005
+plain.handle=null
+plain.set(0)=0x887a0001
+plain.after_set(0).get=0x887a0001 value=57005
+plain.set(1)=0x887a0001
+plain.after_set(1).get=0x887a0001 value=57005
+plain.set(2)=0x887a0001
+plain.after_set(2).get=0x887a0001 value=57005
+plain.set(16)=0x887a0001
+plain.after_set(16).get=0x887a0001 value=57005
+plain.set(17)=0x887a0001
+plain.after_set(17).get=0x887a0001 value=57005
+plain.set(3)=0x887a0001
+plain.after_set(3).get=0x887a0001 value=57005
+device1.get_end=0x00000000 value=3
