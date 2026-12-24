@@ -17,9 +17,10 @@ pub const USER_HANDLES: u32 = 0x0050_0000;
 pub struct FindSearch {
     pub entries: Vec<(Vec<u8>, std::fs::Metadata)>,
     pub next: usize,
-    /// Each entry's FILE_ATTRIBUTE_* flags and 8.3 name (empty: none
-    /// other than its name), as far as they were found (#772, #773).
-    pub details: Vec<(u32, String)>,
+    /// Each entry's FILE_ATTRIBUTE_* flags, 8.3 name (empty: none other
+    /// than its name) and reparse tag (0: none), as far as they were found
+    /// (#772, #773, #1680).
+    pub details: Vec<(u32, String, u32)>,
 }
 
 /// An open file of a process's handle table (`SharedState::files`): one

@@ -51,15 +51,16 @@ pub(crate) fn dot_entries(dir: &[u8]) -> Vec<&'static [u8]> {
     }
 }
 
-/// Fill a WIN32_FIND_DATAA for a host directory entry: its attributes
-/// and 8.3 name (cAlternateFileName, empty for a name that is one) as
+/// Fill a WIN32_FIND_DATAA for a host directory entry: its attributes,
+/// 8.3 name (cAlternateFileName, empty for a name that is one) and
+/// reparse tag (dwReserved0; a link is 0 bytes, #1680) as
 /// `fileattr::details` found them.
 pub(super) fn write_find_data(
     memory: &mut dyn GuestMemory,
     va: u32,
     name: &[u8],
     metadata: &std::fs::Metadata,
-    (attributes, short): (u32, &str),
+    (attributes, short, tag): (u32, &str, u32),
 ) {
     let mut bytes = vec![0u8; 320];
     bytes[0..4].copy_from_slice(&attributes.to_le_bytes());
@@ -67,9 +68,10 @@ pub(super) fn write_find_data(
     bytes[4..12].copy_from_slice(&created.to_le_bytes());
     bytes[12..20].copy_from_slice(&accessed.to_le_bytes());
     bytes[20..28].copy_from_slice(&written.to_le_bytes());
-    let size = if metadata.is_dir() { 0 } else { metadata.len() };
+    let size = if metadata.is_dir() || tag != 0 { 0 } else { metadata.len() };
     bytes[28..32].copy_from_slice(&((size >> 32) as u32).to_le_bytes());
     bytes[32..36].copy_from_slice(&(size as u32).to_le_bytes());
+    bytes[36..40].copy_from_slice(&tag.to_le_bytes());
     let n = name.len().min(259);
     bytes[44..44 + n].copy_from_slice(&name[..n]);
     let short = short.as_bytes();

@@ -555,7 +555,8 @@ pub fn dispatch(
             0
         }
         "WaitForMultipleObjectsEx" => 0,
-        "DeviceIoControl" => 0,
+        // Reparse points' FSCTLs (#1680); no other control code is offered.
+        "DeviceIoControl" => crate::win32::ntfile::symlink::device_io_control(ctx, memory, args).unwrap_or(0),
         "FileTimeToDosDateTime" => {
             // (FILETIME*, &date, &time)
             let low = memory.read_u32(args[0]).unwrap_or(0) as u64;

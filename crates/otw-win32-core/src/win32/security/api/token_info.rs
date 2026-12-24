@@ -157,6 +157,9 @@ pub fn privileges(token: &Token) -> Vec<(u32, u32)> {
         }
         // Enabled by default: making sections in `Global\` (#438).
         list.push((privilege_luid("SeCreateGlobalPrivilege"), 3));
+        // Held, not enabled: CreateSymbolicLink enables it itself
+        // (`ntfile1599.c link1680p`, #1680).
+        list.push((privilege_luid("SeCreateSymbolicLinkPrivilege"), 0));
     }
     list
 }

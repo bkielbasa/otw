@@ -65,6 +65,10 @@ pub fn created(given: u32, there: Option<u32>, replaced: bool) -> Result<u32, u3
 /// its metadata), as GetFileAttributes gives them: FILE_ATTRIBUTE_NORMAL
 /// for a file with none.
 pub fn of(host: &Path, metadata: &std::fs::Metadata) -> u32 {
+    // A link's own metadata: the link's attributes (#1680).
+    if let Some(own) = metadata.file_type().is_symlink().then(|| crate::win32::ntfile::symlink::own(host)).flatten() {
+        return own.attributes();
+    }
     let flags = if metadata.is_dir() { DIRECTORY } else { 0 } | kept_of(host, metadata);
     if flags == 0 {
         NORMAL
@@ -332,12 +336,12 @@ fn entry_named<'a>(listed: &'a [(String, Option<String>)], component: &str) -> O
         .or_else(|| listed.iter().find(|(_, short)| short.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(component))))
 }
 
-/// The attributes and 8.3 names (empty: none but its name) of entries a
-/// search of the folder `dir` found (`.` and `..` among them), for
-/// FindFirstFile's WIN32_FIND_DATA and NtQueryDirectoryFile's
-/// FILE_BOTH_DIR_INFORMATION. The folder is listed for the 8.3 names only
-/// when an entry needs one.
-pub fn details(dir: &Path, entries: &[(Vec<u8>, std::fs::Metadata)]) -> Vec<(u32, String)> {
+/// The attributes, 8.3 names (empty: none but its name) and reparse tags
+/// (a link's, #1680; else 0) of entries a search of the folder `dir`
+/// found (`.` and `..` among them), for FindFirstFile's WIN32_FIND_DATA
+/// and NtQueryDirectoryFile's FILE_BOTH_DIR_INFORMATION. The folder is
+/// listed for the 8.3 names only when an entry needs one.
+pub fn details(dir: &Path, entries: &[(Vec<u8>, std::fs::Metadata)]) -> Vec<(u32, String, u32)> {
     let dots = |name: &[u8]| name == b"." || name == b"..";
     let needs_short = entries.iter().any(|(name, _)| !dots(name) && !otw_fs::filesystem::fits_short(&String::from_utf8_lossy(name)));
     let listed = if needs_short { folder_short_names(dir) } else { Vec::new() };
@@ -351,7 +355,10 @@ pub fn details(dir: &Path, entries: &[(Vec<u8>, std::fs::Metadata)]) -> Vec<(u32
                 _ => dir.join(&*text),
             };
             let short = if dots(name) { String::new() } else { short_name_in(&listed, &text).unwrap_or_default() };
-            (of(&path, metadata), short)
+            match (!dots(name)).then(|| crate::win32::ntfile::symlink::own(&path)).flatten() {
+                Some(own) => (own.attributes(), short, own.tag()),
+                None => (of(&path, metadata), short, 0),
+            }
         })
         .collect()
 }

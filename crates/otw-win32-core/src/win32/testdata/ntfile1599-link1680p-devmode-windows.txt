@@ -1,0 +1,27 @@
+pointer 8, Zw same 1
+p developer mode: 0 value 0x1
+y keep: 1 gle 0 | after 0x420
+y keep dir: 1 gle 0 | after 0x410
+p start: elevation type 1 symlink privilege attributes 0
+p disable: 1 gle 0
+p disabled: elevation type 1 symlink privilege attributes 0
+y privilege disabled: 1 gle 0 | after 0x420
+p remove: 1 gle 0
+p removed: elevation type 1 symlink privilege absent
+y no privilege: 0 gle 1314 | after 0xffffffff
+y no privilege dir: 0 gle 1314 | after 0xffffffff
+y no privilege unprivileged flag: 1 gle 0 | after 0x420
+d no privilege unprivileged flag: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x3000003 size 0 "s-np2"
+d no privilege unprivileged flag followed: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d no privilege unprivileged flag own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-np2" | opened "\\?\C:<T>\s-np2" | get 1 gle 0 n 0x104 tag 0xa000000c len 252 res 0 flags 0 sub 116+124 print 0+116 s "\??\C:<T>\t-file.txt" p "C:<T>\t-file.txt"
+y no privilege dir unprivileged flag: 1 gle 0 | after 0x410
+y no privilege flag 4: 0 gle 1314 | after 0xffffffff
+y no privilege missing folder: 0 gle 1314 | after 0xffffffff
+y no privilege name taken: 0 gle 1314 | after 0x420
+j no privilege symlink by fsctl: 1 gle 0 n 0
+j no privilege junction: 0 gle 4394 n 0xdead
+d no privilege junction: attrs 0x410 ex 0x410 size 0 | find 0x410 r0 0xa000000c r1 0x1 size 0 "j-np"
+d no privilege junction followed: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\t-dir" | opened "\\?\C:<T>\t-dir" | get 0 gle 4390 n 0xdead
+d no privilege junction own: attrs 0x410 size 0 links 1 | 35: 0 attributes 0x410 tag 0xa000000c | final "\\?\C:<T>\j-np" | opened "\\?\C:<T>\j-np" | get 1 gle 0 n 0xf4 tag 0xa000000c len 236 res 0 flags 0 sub 0+114 print 116+106 s "\??\C:<T>\t-dir" p "C:<T>\t-dir"
+x no privilege delete link: 1 gle 48879
+c no privilege through link: | "inside"

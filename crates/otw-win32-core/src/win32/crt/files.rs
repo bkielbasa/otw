@@ -380,7 +380,8 @@ pub fn file_size(ctx: &ApiContext, handle: u32) -> Option<u64> {
         return Some(0);
     }
     let shared = ctx.shared.borrow();
-    shared.files.get(&handle)?.metadata().ok().map(|m| m.len())
+    // (A handle on a link itself: 0 bytes, #1680.)
+    shared.files.get(&handle)?.metadata().ok().map(|m| if m.file_type().is_symlink() { 0 } else { m.len() })
 }
 
 /// Whether the open file could be `size` bytes long, its drive having

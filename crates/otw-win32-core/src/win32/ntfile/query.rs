@@ -102,6 +102,8 @@ pub(crate) fn kind_of(ctx: &ApiContext, handle: u32) -> Result<Kind, u32> {
         shared.files.get(&handle).map(|file| file.metadata().is_ok_and(|m| m.is_dir()))
     };
     if let Some(directory) = directory {
+        // (A handle on a folder's link itself is a folder's, #1680.)
+        let directory = directory || super::symlink::own_of_handle(ctx, handle).is_some_and(|own| own.directory());
         return Ok(if directory { Kind::Directory } else { Kind::File });
     }
     if crate::win32::no_handle::is_no_handle(ctx, handle) {
@@ -116,6 +118,8 @@ pub(crate) struct Facts {
     /// Creation, last access, last write and change times.
     pub times: [u64; 4],
     pub attributes: u32,
+    /// The reparse tag of a handle on a link itself (#1680; 0: none).
+    pub tag: u32,
     pub allocation: u64,
     pub size: u64,
     pub links: u32,
@@ -204,7 +208,7 @@ fn access_of(ctx: &ApiContext, handle: u32, kind: Kind) -> u32 {
 /// The handle's facts (its file's, for a file or folder).
 pub(crate) fn facts(ctx: &ApiContext, handle: u32, kind: Kind) -> Facts {
     let pid = ctx.shared.borrow().pid;
-    let mut facts = Facts { access: access_of(ctx, handle, kind), mode: mode_of(ctx, handle, kind) & !DELETE_ON_CLOSE, pid, ..Facts::default() };
+    let mut facts = Facts { access: access_of(ctx, handle, kind), mode: mode_of(ctx, handle, kind) & !(DELETE_ON_CLOSE | OPEN_REPARSE), pid, ..Facts::default() };
     match kind {
         Kind::File | Kind::Directory => {
             let metadata = ctx.shared.borrow().files.get(&handle).and_then(|f| f.metadata().ok());
@@ -212,8 +216,11 @@ pub(crate) fn facts(ctx: &ApiContext, handle: u32, kind: Kind) -> Facts {
                 let (created, accessed, written) = crate::win32::kernel32::handle_times(ctx, handle, metadata);
                 facts.times = [created, accessed, written, written];
                 facts.attributes = crate::win32::fileattr::of_handle(ctx, handle, metadata);
-                facts.directory = metadata.is_dir();
-                facts.size = if facts.directory { 0 } else { metadata.len() };
+                // A handle on a link itself: 0 bytes, its tag (#1680).
+                let link = super::symlink::own_of_handle(ctx, handle);
+                facts.tag = link.as_ref().map_or(0, super::symlink::Own::tag);
+                facts.directory = kind == Kind::Directory;
+                facts.size = if facts.directory || link.is_some() { 0 } else { metadata.len() };
                 facts.allocation = (facts.size + 4095) & !4095;
                 let (pending, kept) = crate::win32::shares::with(|s| (s.delete_pending((pid, handle)), s.pending_name((pid, handle))));
                 facts.delete_pending = pending;
@@ -290,6 +297,15 @@ fn pipe_facts(pipe: u64, side: usize, named: bool) -> (PipeFacts, String) {
 
 /// FILE_DELETE_ON_CLOSE in a kept mode: the handle was asked DELETE.
 const DELETE_ON_CLOSE: u32 = 0x1000;
+/// FILE_OPEN_REPARSE_POINT (FILE_FLAG_OPEN_REPARSE_POINT) in a kept mode,
+/// never reported: the handle is on a link itself, not its target
+/// (`symlink`, #1680).
+pub(crate) const OPEN_REPARSE: u32 = 0x0020_0000;
+
+/// Whether `handle` was opened with FILE_FLAG_OPEN_REPARSE_POINT.
+pub(crate) fn opens_reparse(ctx: &ApiContext, handle: u32) -> bool {
+    mode_note(ctx, handle).is_some_and(|mode| mode & OPEN_REPARSE != 0)
+}
 const SYNCHRONOUS: u32 = 0x10 | 0x20;
 
 /// Each handle's kept mode (FileModeInformation: what it was opened with,
@@ -310,7 +326,7 @@ pub struct FileModes {
 /// the access).
 pub fn mode_of_flags(flags: u32) -> u32 {
     let mut mode = 0;
-    for (flag, bit) in [(0x8000_0000u32, 0x2u32), (0x0800_0000, 0x4), (0x2000_0000, 0x8), (0x0400_0000, DELETE_ON_CLOSE)] {
+    for (flag, bit) in [(0x8000_0000u32, 0x2u32), (0x0800_0000, 0x4), (0x2000_0000, 0x8), (0x0400_0000, DELETE_ON_CLOSE), (OPEN_REPARSE, OPEN_REPARSE)] {
         if flags & flag != 0 {
             mode |= bit;
         }
@@ -390,7 +406,7 @@ pub(crate) fn set_mode(ctx: &ApiContext, handle: u32, kind: Kind, mode: u32) -> 
         return STATUS_INVALID_PARAMETER;
     }
     if matches!(kind, Kind::File | Kind::Directory | Kind::Nul) {
-        note_mode(ctx, handle, Some(current & (0x8 | DELETE_ON_CLOSE) | mode));
+        note_mode(ctx, handle, Some(current & (0x8 | DELETE_ON_CLOSE | OPEN_REPARSE) | mode));
     }
     0
 }
@@ -545,7 +561,7 @@ pub(crate) fn answer(class: u32, kind: Kind, facts: &Facts, ptr: u32) -> Result<
             put32(&mut bytes, 48, facts.attributes);
             bytes
         }
-        35 if disk => [facts.attributes, 0].iter().flat_map(|v| v.to_le_bytes()).collect(),
+        35 if disk => [facts.attributes, facts.tag].iter().flat_map(|v| v.to_le_bytes()).collect(),
         // FileIoCompletionNotificationInformation: none kept here.
         41 if disk => vec![0; 4],
         // IoPriorityNormal (2); a pipe's end without the right to read

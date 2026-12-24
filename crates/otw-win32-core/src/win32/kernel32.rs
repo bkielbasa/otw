@@ -661,12 +661,17 @@ fn dispatch_call(
                 // TRUNCATE_EXISTING): a file a drive only shows is not
                 // copied first (#933).
                 let host = if truncate { crt::replacing_whole(resolve) } else { resolve() }.map_err(Failed::Resolve)?;
-                let made = create && !host.exists();
+                // FILE_FLAG_OPEN_REPARSE_POINT on a link: the link itself,
+                // there whether its target is or not (#1680).
+                let own = (args[5] & crate::win32::ntfile::symlink::FILE_FLAG_OPEN_REPARSE_POINT != 0 && matches!(disposition, 3 | 4))
+                    .then(|| crate::win32::ntfile::symlink::own(&host))
+                    .flatten();
+                let made = create && !host.exists() && own.is_none();
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
                 }
                 // (NUL is there to open, and shared by any: `std1209.c`.)
-                if !create && !host.exists() && !null_device {
+                if !create && !host.exists() && !null_device && own.is_none() {
                     return Err(Failed::Missing);
                 }
                 // Share modes (`shares`): checked before the file is
@@ -700,6 +705,8 @@ fn dispatch_call(
                 };
                 let file = if null_device {
                     None
+                } else if own.is_some() {
+                    Some(crate::win32::ntfile::symlink::open_own(&host).map_err(Failed::Open)?)
                 } else {
                     if truncate {
                         // (After the checks above: a call they refuse
@@ -1352,7 +1359,8 @@ fn dispatch_call(
             // (A file whose deletion is pending: ERROR_ACCESS_DENIED, #1241.)
             let attributes = |host: std::path::PathBuf| match crate::win32::shares::with(|s| s.is_pending(&host.to_string_lossy())) {
                 true => Err(5),
-                false => Ok(crate::win32::fileattr::of_path(&host)),
+                // (A link's own, not its target's: #1680.)
+                false => Ok(crate::win32::ntfile::symlink::attributes_of_name(&host)),
             };
             match crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).and_then(attributes)) {
                 Ok(Some(attributes)) => ok(attributes),
@@ -1408,8 +1416,14 @@ fn dispatch_call(
             let paths = crt::Paths::of(ctx);
             let result = crate::win32::slow::io(ctx, || {
                 let host = paths.resolve(&path, FileOp::Delete).map_err(|code| (code, false))?;
+                // A link, not its target: a file's (a folder's is
+                // RemoveDirectory's), #1680.
+                let link = crate::win32::ntfile::symlink::own(&host);
+                if link.as_ref().is_some_and(crate::win32::ntfile::symlink::Own::directory) {
+                    return Err((5, false));
+                }
                 // Not a read-only file (#773).
-                if crate::win32::fileattr::read_only(&host) {
+                if link.is_none() && crate::win32::fileattr::read_only(&host) {
                     return Err((5, false));
                 }
                 // Not while a handle that does not share delete has it.
@@ -1535,15 +1549,22 @@ fn dispatch_call(
             let op = if name == "CreateDirectoryA" { FileOp::CreateFolder } else { FileOp::Delete };
             let creating = name == "CreateDirectoryA";
             let result = crate::win32::slow::io(ctx, || {
-                paths.resolve(&path, op).map(|p| {
+                paths.resolve(&path, op).and_then(|p| {
                     if creating {
-                        std::fs::create_dir(p)
+                        Ok(std::fs::create_dir(p))
                     } else {
-                        let removed = std::fs::remove_dir(&p);
+                        // A folder's link or junction, not what is in its
+                        // target; a file's link is no folder:
+                        // ERROR_DIRECTORY (#1680).
+                        let removed = match crate::win32::ntfile::symlink::own(&p) {
+                            Some(link) if link.directory() => std::fs::remove_file(&p),
+                            Some(_) => return Err(267),
+                            None => std::fs::remove_dir(&p),
+                        };
                         if removed.is_ok() {
                             crt::note_deleted(&p);
                         }
-                        removed
+                        Ok(removed)
                     }
                 })
             });
@@ -1599,11 +1620,11 @@ fn dispatch_call(
                     set_error(ctx, 18); // ERROR_NO_MORE_FILES
                     return ok(0);
                 };
-                let (attributes, short) = search.details.get(search.next).cloned().unwrap_or_default();
+                let (attributes, short, tag) = search.details.get(search.next).cloned().unwrap_or_default();
                 search.next += 1;
                 drop(shared);
                 let entry_name = crt::path_out(ctx, memory, &entry_name);
-                write_find_data(memory, args[1], &entry_name, &metadata, (attributes, &short));
+                write_find_data(memory, args[1], &entry_name, &metadata, (attributes, &short, tag));
                 return ok(1);
             }
             let path = crt::read_path(ctx, memory, args[0]);
@@ -1701,7 +1722,7 @@ fn dispatch_call(
             match entries.first() {
                 Some((entry_name, metadata)) => {
                     let entry_name = crt::path_out(ctx, memory, entry_name);
-                    write_find_data(memory, args[1], &entry_name, metadata, (details[0].0, &details[0].1));
+                    write_find_data(memory, args[1], &entry_name, metadata, (details[0].0, &details[0].1, details[0].2));
                     let mut shared = ctx.shared.borrow_mut();
                     let Some(handle) = shared.alloc_kernel_handle() else { return ok(INVALID) };
                     shared.finds.insert(handle, crate::win32::FindSearch { entries, next: 1, details });

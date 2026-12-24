@@ -483,7 +483,11 @@ pub(super) fn native(
             }
             let paths = crate::win32::crt::Paths::of(ctx);
             let found = crate::win32::slow::io(ctx, || {
-                paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(&p).ok().map(|m| (crate::win32::fileattr::of(&p, &m), m)))
+                // (A link: its own attributes and times, 0 bytes, #1680.)
+                paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| match crate::win32::ntfile::symlink::own(&p) {
+                    Some(link) => std::fs::symlink_metadata(&p).ok().map(|m| (link.attributes(), m, true)),
+                    None => std::fs::metadata(&p).ok().map(|m| (crate::win32::fileattr::of(&p, &m), m, false)),
+                })
             });
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] GetFileAttributesExW {:?}: {}", String::from_utf8_lossy(&path), if matches!(found, Ok(Some(_))) { "there" } else { "not there" });
@@ -506,14 +510,15 @@ pub(super) fn native(
                     set_last_error(ctx, 2);
                     0
                 }
-                Ok(Some((attributes, meta))) => {
+                Ok(Some((attributes, meta, link))) => {
                     let (created, accessed, written) = crate::win32::kernel32::metadata_times(&meta);
                     let mut data = attributes.to_le_bytes().to_vec();
                     for time in [created, accessed, written] {
                         data.extend_from_slice(&time.to_le_bytes());
                     }
-                    data.extend_from_slice(&((meta.len() >> 32) as u32).to_le_bytes());
-                    data.extend_from_slice(&(meta.len() as u32).to_le_bytes());
+                    let size = if link { 0 } else { meta.len() };
+                    data.extend_from_slice(&((size >> 32) as u32).to_le_bytes());
+                    data.extend_from_slice(&(size as u32).to_le_bytes());
                     let _ = memory.write_bytes(args[2], &data);
                     1
                 }

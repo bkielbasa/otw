@@ -264,7 +264,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FlushInstructionCache" | "NtFlushInstructionCache" | "ZwFlushInstructionCache"
         | "RtlCompareMemory" | "RtlRunOnceComplete" | "RtlCompareUnicodeString" | "RtlEqualUnicodeString"
         | "RtlDuplicateUnicodeString" | "RtlAnsiStringToUnicodeString" | "RtlUnicodeStringToAnsiString"
-        | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateHardLinkA" | "CreateSymbolicLinkW"
+        | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateHardLinkA" | "CreateSymbolicLinkW" | "CreateSymbolicLinkA"
         | "SetHandleInformation" | "CopyFile2" | "GetLogicalProcessorInformationEx"
         | "RtlAddFunctionTable" | "RoGetActivationFactory" => 3,
         "RtlCaptureStackBackTrace" | "RtlRunOnceBeginInitialize" | "RtlRunOnceExecuteOnce" | "RtlReAllocateHeap"
@@ -833,7 +833,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (new name, existing file, security attributes), #1657.
         "CreateHardLinkW" | "CreateHardLinkA" => ok(u64::from(crate::win32::ntfile::link::create_hard_link(ctx, memory, name == "CreateHardLinkW", p(0), p(1)))),
-        "CreateSymbolicLinkW" | "AttachConsole"
+        // (link, target, flags), #1680.
+        "CreateSymbolicLinkW" | "CreateSymbolicLinkA" => {
+            ok(u64::from(crate::win32::ntfile::symlink::create_symbolic_link(ctx, memory, name == "CreateSymbolicLinkW", p(0), p(1), p(2))))
+        }
+        "AttachConsole"
         => {
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
             ok(0)
@@ -1714,7 +1718,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 6);
                 return ok(0);
             };
-            let absolute = crate::win32::crt::absolute(ctx, &path);
+            // (Through links: the target's, #1680.)
+            let absolute = crate::win32::ntfile::symlink::final_path(ctx, p(0), crate::win32::crt::absolute(ctx, &path));
             let mut text: Vec<u16> = if p(3) & 0xF == 0 { r"\\?\".encode_utf16().collect() } else { Vec::new() };
             // (OTW's paths are UTF-8: the name whole, #706.)
             text.extend(crate::win32::crt::path_wide(&absolute));
@@ -1733,6 +1738,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(0);
             };
             let attributes = crate::win32::fileattr::of_handle(ctx, p(0), &metadata);
+            // A handle on a link itself: 0 bytes, its tag (#1680).
+            let link = crate::win32::ntfile::symlink::own_of_handle(ctx, p(0));
             let mut bytes = Vec::new();
             match p(1) {
                 0 => {
@@ -1746,7 +1753,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     bytes.extend_from_slice(&[0; 4]);
                 }
                 1 => {
-                    let size = if metadata.is_dir() { 0 } else { metadata.len() };
+                    let size = if metadata.is_dir() || link.is_some() { 0 } else { metadata.len() };
                     bytes.extend_from_slice(&((size + 4095) & !4095).to_le_bytes());
                     bytes.extend_from_slice(&size.to_le_bytes());
                     // A file being deleted (FILE_FLAG_DELETE_ON_CLOSE,
@@ -1766,7 +1773,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 9 => {
                     bytes.extend_from_slice(&attributes.to_le_bytes());
-                    bytes.extend_from_slice(&0u32.to_le_bytes());
+                    bytes.extend_from_slice(&link.as_ref().map_or(0, |link| link.tag()).to_le_bytes());
                 }
                 18 => {
                     let inode = crate::win32::shares::identity(&metadata).map_or(metadata.len() ^ 0x5A5A, |(_, file)| file);
@@ -1990,10 +1997,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(status)
         }
         "NtQueryInformationThread" => ok(u64::from(thread_info::query(ctx, memory, a))),
+        // Reparse points' FSCTLs (#1680); the others are not offered.
+        "NtFsControlFile" => ok(crate::win32::ntfile::symlink::fs_control(ctx, memory, a).map_or(STATUS_NOT_IMPLEMENTED, u64::from)),
         // Native calls for what OTW does not offer through them.
         "NtQuerySection" | "NtSetInformationProcess" | "NtQuerySystemInformation"
         | "NtOpenDirectoryObject" | "NtQueryDirectoryObject" | "NtCreateFile"
-        | "NtDeviceIoControlFile" | "NtFsControlFile" | "NtCancelIoFileEx" | "LdrResolveDelayLoadedAPI" => ok(STATUS_NOT_IMPLEMENTED),
+        | "NtDeviceIoControlFile" | "NtCancelIoFileEx" | "LdrResolveDelayLoadedAPI" => ok(STATUS_NOT_IMPLEMENTED),
         "RtlGetLastNtStatus" => ok(0),
         "LdrLoadDll" => {
             // (search path, flags, &name, &handle)

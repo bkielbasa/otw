@@ -1,0 +1,143 @@
+pointer 8, Zw same 1
+p start: elevation type 1 symlink privilege attributes 0
+d target file: attrs 0x20 ex 0x20 size 6 | find 0x20 r0 0 r1 0 size 6 "t-file.txt"
+d target file followed: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d target file own: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d target dir: attrs 0x10 ex 0x10 size 0 | find 0x10 r0 0 r1 0 size 0 "t-dir"
+d target dir followed: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\t-dir" | opened "\\?\C:<T>\t-dir" | get 0 gle 4390 n 0xdead
+d target dir own: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\t-dir" | opened "\\?\C:<T>\t-dir" | get 0 gle 4390 n 0xdead
+y file: 1 gle 0 | after 0x420
+d file: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x5000005 size 0 "s-file"
+d file followed: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d file own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-file" | opened "\\?\C:<T>\s-file" | get 1 gle 0 n 0x104 tag 0xa000000c len 252 res 0 flags 0 sub 116+124 print 0+116 s "\??\C:<T>\t-file.txt" p "C:<T>\t-file.txt"
+c file: | "target"
+y dir: 1 gle 0 | after 0x410
+d dir: attrs 0x410 ex 0x410 size 0 | find 0x410 r0 0xa000000c r1 0x5000005 size 0 "s-dir"
+d dir followed: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\t-dir" | opened "\\?\C:<T>\t-dir" | get 0 gle 4390 n 0xdead
+d dir own: attrs 0x410 size 0 links 1 | 35: 0 attributes 0x410 tag 0xa000000c | final "\\?\C:<T>\s-dir" | opened "\\?\C:<T>\s-dir" | get 1 gle 0 n 0xf0 tag 0xa000000c len 232 res 0 flags 0 sub 106+114 print 0+106 s "\??\C:<T>\t-dir" p "C:<T>\t-dir"
+c dir in: | "inside"d dir in: attrs 0x20 ex 0x20 size 6 | find 0x20 r0 0x7ff6 r1 0x2 size 6 "in.txt"
+d dir in followed: attrs 0x20 size 6 links 1 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-dir\in.txt" | opened "\\?\C:<T>\t-dir\in.txt" | get 0 gle 4390 n 0xdead
+d dir in own: attrs 0x20 size 6 links 1 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-dir\in.txt" | opened "\\?\C:<T>\t-dir\in.txt" | get 0 gle 4390 n 0xdead
+ | listed 3
+y again: 0 gle 183 | after 0x420
+y again onto dir: 0 gle 5 | after 0x410
+y missing folder: 0 gle 3 | after 0xffffffff
+y unprivileged flag: 1 gle 0 | after 0x420
+d file2: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x5000005 size 0 "s-file2"
+d file2 followed: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d file2 own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-file2" | opened "\\?\C:<T>\s-file2" | get 1 gle 0 n 0x104 tag 0xa000000c len 252 res 0 flags 0 sub 116+124 print 0+116 s "\??\C:<T>\t-file.txt" p "C:<T>\t-file.txt"
+y dir unprivileged flag: 1 gle 0 | after 0x410
+d dir2: attrs 0x410 ex 0x410 size 0 | find 0x410 r0 0xa000000c r1 0x5000005 size 0 "s-dir2"
+d dir2 followed: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\t-dir" | opened "\\?\C:<T>\t-dir" | get 0 gle 4390 n 0xdead
+d dir2 own: attrs 0x410 size 0 links 1 | 35: 0 attributes 0x410 tag 0xa000000c | final "\\?\C:<T>\s-dir2" | opened "\\?\C:<T>\s-dir2" | get 1 gle 0 n 0xf0 tag 0xa000000c len 232 res 0 flags 0 sub 106+114 print 0+106 s "\??\C:<T>\t-dir" p "C:<T>\t-dir"
+y flag 4: 1 gle 0 | after 0x420
+y flags ff: 1 gle 0 | after 0x410
+y relative: 1 gle 0 | after 0x420
+d relative: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x5000005 size 0 "s-rel"
+d relative followed: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d relative own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-rel" | opened "\\?\C:<T>\s-rel" | get 1 gle 0 n 0x3c tag 0xa000000c len 52 res 0 flags 1 sub 20+20 print 0+20 s "t-file.txt" p "t-file.txt"
+c relative: | "target"
+y up: 1 gle 0 | after 0x420
+d up: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x5000005 size 0 "s-up"
+d up followed: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d up own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-up" | opened "\\?\C:<T>\s-up" | get 1 gle 0 n 0x68 tag 0xa000000c len 96 res 0 flags 1 sub 42+42 print 0+42 s "..\ntf1599\t-file.txt" p "..\ntf1599\t-file.txt"
+y forward: 1 gle 0 | after 0x420
+d forward: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x5000005 size 0 "s-fwd"
+d forward followed: open gle 123
+d forward own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-fwd" | opened "\\?\C:<T>\s-fwd" | get 1 gle 0 n 0x44 tag 0xa000000c len 60 res 0 flags 1 sub 24+24 print 0+24 s "t-dir/in.txt" p "t-dir/in.txt"
+c forward: | open gle 123
+y root relative: 1 gle 0 | after 0x420
+d root relative: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x5000005 size 0 "s-root"
+d root relative followed: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d root relative own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-root" | opened "\\?\C:<T>\s-root" | get 1 gle 0 n 0xf4 tag 0xa000000c len 236 res 0 flags 1 sub 112+112 print 0+112 s "<T>\t-file.txt" p "<T>\t-file.txt"
+y nt target: 1 gle 0 | after 0x420
+d nt target: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x5000005 size 0 "s-nt"
+d nt target followed: open gle 123
+d nt target own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-nt" | opened "\\?\C:<T>\s-nt" | get 1 gle 0 n 0x10c tag 0xa000000c len 260 res 0 flags 1 sub 124+124 print 0+124 s "\??\C:<T>\t-file.txt" p "\??\C:<T>\t-file.txt"
+y long target: 1 gle 0 | after 0x420
+d long target: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x5000005 size 0 "s-dos"
+d long target followed: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d long target own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-dos" | opened "\\?\C:<T>\s-dos" | get 1 gle 0 n 0x10c tag 0xa000000c len 260 res 0 flags 0 sub 124+124 print 0+124 s "\??\C:<T>\t-file.txt" p "\\?\C:<T>\t-file.txt"
+y empty target: 0 gle 4392 | after 0xffffffff
+y empty link: 0 gle 3 | after 0xffffffff
+y dangling: 1 gle 0 | after 0x420
+d dangling: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0 size 0 "s-dangle"
+d dangling followed: open gle 2
+d dangling own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-dangle" | opened "\\?\C:<T>\s-dangle" | get 1 gle 0 n 0x108 tag 0xa000000c len 256 res 0 flags 0 sub 118+126 print 0+118 s "\??\C:<T>\missing.txt" p "C:<T>\missing.txt"
+y file to dir: 1 gle 0 | after 0x420
+d file to dir: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x5000005 size 0 "s-ftod"
+d file to dir followed: open gle 5
+d file to dir own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-ftod" | opened "\\?\C:<T>\s-ftod" | get 1 gle 0 n 0xf0 tag 0xa000000c len 232 res 0 flags 0 sub 106+114 print 0+106 s "\??\C:<T>\t-dir" p "C:<T>\t-dir"
+y dir to file: 1 gle 0 | after 0x410
+d dir to file: attrs 0x410 ex 0x410 size 0 | find 0x410 r0 0xa000000c r1 0x5000005 size 0 "s-dtof"
+d dir to file followed: open gle 267
+d dir to file own: attrs 0x410 size 0 links 1 | 35: 0 attributes 0x410 tag 0xa000000c | final "\\?\C:<T>\s-dtof" | opened "\\?\C:<T>\s-dtof" | get 1 gle 0 n 0x104 tag 0xa000000c len 252 res 0 flags 0 sub 116+124 print 0+116 s "\??\C:<T>\t-file.txt" p "C:<T>\t-file.txt"
+x a: 1 gle 0
+d a: attrs 0x420 ex 0x420 size 0 | find 0x420 r0 0xa000000c r1 0x24846000 size 0 "s-a"
+d a followed: attrs 0x20 size 6 links 2 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-file.txt" | opened "\\?\C:<T>\t-file.txt" | get 0 gle 4390 n 0xdead
+d a own: attrs 0x420 size 0 links 1 | 35: 0 attributes 0x420 tag 0xa000000c | final "\\?\C:<T>\s-a" | opened "\\?\C:<T>\s-a" | get 1 gle 0 n 0x104 tag 0xa000000c len 252 res 0 flags 0 sub 116+124 print 0+116 s "\??\C:<T>\t-file.txt" p "C:<T>\t-file.txt"
+c written through: | "TARGET"
+x copy: 1 gle 0
+d copy: attrs 0x20 ex 0x20 size 6 | find 0x20 r0 0 r1 0 size 6 "c-copy.txt"
+d copy followed: attrs 0x20 size 6 links 1 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\c-copy.txt" | opened "\\?\C:<T>\c-copy.txt" | get 0 gle 4390 n 0xdead
+d copy own: attrs 0x20 size 6 links 1 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\c-copy.txt" | opened "\\?\C:<T>\c-copy.txt" | get 0 gle 4390 n 0xdead
+x delete file link: 1 gle 48879 | link 0xffffffff target 0x20
+x delete dir link: 0 gle 5 | link 0x410
+x remove dir link: 1 gle 48879 | link 0xffffffff target in 0x20
+x remove file link: 0 gle 267 | link 0x420
+x delete dangling: 1 gle 48879 | link 0xffffffff
+x remove dir to file: 1 gle 48879 | link 0xffffffff
+x delete file to dir: 1 gle 48879 | link 0xffffffff
+x readonly link: link 0x401 target 0x20
+x readonly link delete: 0 gle 5
+j junction: 1 gle 0 n 0 | after 0x410
+j junction again: 1 gle 0 n 0
+ | small 8 0 gle 122 n 0xdead
+ | small 16 0 gle 122 n 0xdead
+ | small 20 0 gle 122 n 0xdead
+ | small one short 0 gle 234 n 0xef tag 0xa0000003 len 232 res 0 sub 0+114 print 116+106 s "\??\C:<T>\t-dir" p "C:<T>\t-dir" nul 0
+ | exact 1 gle 0 n 0xf0 tag 0xa0000003 len 232 res 0 sub 0+114 print 116+106 s "\??\C:<T>\t-dir" p "C:<T>\t-dir" nul 0
+d junction: attrs 0x410 ex 0x410 size 0 | find 0x410 r0 0xa0000003 r1 0 size 0 "j-dir"
+d junction followed: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\t-dir" | opened "\\?\C:<T>\t-dir" | get 0 gle 4390 n 0xdead
+d junction own: attrs 0x410 size 0 links 1 | 35: 0 attributes 0x410 tag 0xa0000003 | final "\\?\C:<T>\j-dir" | opened "\\?\C:<T>\j-dir" | get 1 gle 0 n 0xf0 tag 0xa0000003 len 232 res 0 sub 0+114 print 116+106 s "\??\C:<T>\t-dir" p "C:<T>\t-dir" nul 0
+c junction in: | "inside"d junction in: attrs 0x20 ex 0x20 size 6 | find 0x20 r0 0x7ff6 r1 0x2 size 6 "in.txt"
+d junction in followed: attrs 0x20 size 6 links 1 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-dir\in.txt" | opened "\\?\C:<T>\t-dir\in.txt" | get 0 gle 4390 n 0xdead
+d junction in own: attrs 0x20 size 6 links 1 | 35: 0 attributes 0x20 tag 0 | final "\\?\C:<T>\t-dir\in.txt" | opened "\\?\C:<T>\t-dir\in.txt" | get 0 gle 4390 n 0xdead
+j delete symlink tag: 0 gle 4394 n 0xdead
+j delete short: 0 gle 4392 n 0xdead
+j delete: 1 gle 0 n 0 | after 0x10
+j delete again: 0 gle 4390 n 0xdead
+j junction for delete long: 1 gle 0 n 0
+j delete long: 1 gle 0 n 0 | after 0x10
+ | get plain dir 0 gle 4390 n 0xdead
+d junction deleted: attrs 0x10 ex 0x10 size 0 | find 0x10 r0 0 r1 0 size 0 "j-dir"
+d junction deleted followed: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\j-dir" | opened "\\?\C:<T>\j-dir" | get 0 gle 4390 n 0xdead
+d junction deleted own: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\j-dir" | opened "\\?\C:<T>\j-dir" | get 0 gle 4390 n 0xdead
+j junction on full dir: 0 gle 145 n 0xdead
+j junction on file: 0 gle 267 n 0xdead | after 0x20
+ | get plain file 0 gle 4390 n 0xdead
+j junction relative: 1 gle 0 n 0
+j junction length short: 0 gle 4392 n 0xdead
+j junction bad data length: 0 gle 4392 n 0xdead
+j junction header only: 0 gle 4392 n 0xdead
+d junction relative: attrs 0x410 ex 0x410 size 0 | find 0x410 r0 0xa0000003 r1 0x1 size 0 "j-rel"
+d junction relative followed: open gle 123
+d junction relative own: attrs 0x410 size 0 links 1 | 35: 0 attributes 0x410 tag 0xa0000003 | final "\\?\C:<T>\j-rel" | opened "\\?\C:<T>\j-rel" | get 1 gle 0 n 0x28 tag 0xa0000003 len 32 res 0 sub 0+10 print 12+10 s "t-dir" p "t-dir" nul 0
+j junction read handle: 0 gle 4392 n 0xdead
+j junction write attributes handle: 0 gle 4392 n 0xdead
+j symlink by fsctl: 1 gle 0 n 0
+d symlink by fsctl: attrs 0x410 ex 0x410 size 0 | find 0x410 r0 0xa000000c r1 0x1 size 0 "j-sym"
+d symlink by fsctl followed: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\t-dir" | opened "\\?\C:<T>\t-dir" | get 0 gle 4390 n 0xdead
+d symlink by fsctl own: attrs 0x410 size 0 links 1 | 35: 0 attributes 0x410 tag 0xa000000c | final "\\?\C:<T>\j-sym" | opened "\\?\C:<T>\j-sym" | get 1 gle 0 n 0xf4 tag 0xa000000c len 236 res 0 flags 0 sub 0+114 print 116+106 s "\??\C:<T>\t-dir" p "C:<T>\t-dir"
+j junction made again: 1 gle 0 n 0
+x delete junction: 0 gle 5
+x remove junction: 1 gle 48879 | junction 0xffffffff target in 0x20
+y keep: 1 gle 0 | after 0x420
+y keep dir: 1 gle 0 | after 0x410
+y fat: 0 gle 1 | after 0xffffffff
+y fat unprivileged: 0 gle 1 | after 0xffffffff
+y fat to c: 0 gle 1 | after 0xffffffff
+y c to fat: 1 gle 0 | after 0x420
+c to fat: | "fat"
+j fat junction: 0 gle 1 n 0xdead
+ | fat get 0 gle 1 n 0xdead

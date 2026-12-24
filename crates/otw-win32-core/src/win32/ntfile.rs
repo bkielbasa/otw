@@ -26,6 +26,8 @@ use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 pub mod link;
 pub mod query;
 pub mod rename;
+pub mod reparse;
+pub mod symlink;
 pub mod set;
 pub mod volume;
 #[cfg(test)]
@@ -341,7 +343,7 @@ fn directory_class(class: u32) -> Option<DirectoryClass> {
 
 /// One entry of a directory listing in `class`'s layout, NextEntryOffset
 /// 0, its length a multiple of 8 when another follows.
-fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &std::fs::Metadata, (attributes, short): (u32, String)) -> Vec<u8> {
+fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &std::fs::Metadata, (attributes, short, tag): (u32, String, u32)) -> Vec<u8> {
     let units: Vec<u16> = String::from_utf8_lossy(name).encode_utf16().collect();
     let mut bytes = vec![0u8; class.name_at + units.len() * 2];
     bytes[4..8].copy_from_slice(&index.to_le_bytes());
@@ -352,11 +354,16 @@ fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &s
         for (at, time) in [(8, created), (16, accessed), (24, written), (32, written)] {
             put64(&mut bytes, at, time);
         }
-        let size = if metadata.is_dir() { 0 } else { metadata.len() };
+        let size = if metadata.is_dir() || tag != 0 { 0 } else { metadata.len() };
         put64(&mut bytes, 40, size);
         put64(&mut bytes, 48, (size + 4095) & !4095);
         put32(&mut bytes, 56, attributes);
         put32(&mut bytes, 60, units.len() as u32 * 2);
+        // EaSize, where the class has it: a reparse point's tag
+        // ([MS-FSCC] 2.4, #1680).
+        if class.name_at > 64 {
+            put32(&mut bytes, 64, tag);
+        }
     } else {
         put32(&mut bytes, 8, units.len() as u32 * 2);
     }
@@ -514,6 +521,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let mut flags = file_attributes | if folder { 0x0200_0000 } else { 0 };
             // FILE_DELETE_ON_CLOSE: FILE_FLAG_DELETE_ON_CLOSE (#1241).
             flags |= if options & 0x1000 != 0 { 0x0400_0000 } else { 0 };
+            // FILE_OPEN_REPARSE_POINT: FILE_FLAG_OPEN_REPARSE_POINT (#1680).
+            flags |= options & symlink::FILE_FLAG_OPEN_REPARSE_POINT;
             // A pipe or NUL opened without FILE_SYNCHRONOUS_IO_ALERT or
             // _NONALERT does overlapped I/O: CreateFile's
             // FILE_FLAG_OVERLAPPED, so that it binds to a completion port
@@ -557,7 +566,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // Its options as FileModeInformation gives them back (a file's
             // or NUL's: `query`, #1599).
             if ctx.shared.borrow().files.contains_key(&handle) || crate::win32::crt::is_null_handle(ctx, handle) {
-                query::note_mode(ctx, handle, Some(options & (0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x1000)));
+                query::note_mode(ctx, handle, Some(options & (0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x1000 | query::OPEN_REPARSE)));
             }
             // OBJ_INHERIT (2) in OBJECT_ATTRIBUTES.Attributes: inheritable
             // (#298).

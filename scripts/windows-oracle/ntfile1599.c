@@ -17,7 +17,8 @@
  * cl /nologo /W3 /MT ntfile1599.c
  *
  * Rounds (an argument; at the end of the file): `sock1596` the same calls
- * and KERNEL32's on sockets (#1596), `link1657` hard links (#1657).
+ * and KERNEL32's on sockets (#1596), `link1657` hard links (#1657),
+ * `link1680` symbolic links, junctions and links over UNC paths (#1680).
  */
 #include <winsock2.h>
 #include <windows.h>
@@ -468,6 +469,9 @@ static void modes(void) {
 
 static void sock1596(void);
 static void link1657(void);
+static void link1680(void);
+void link1680u(void);
+void link1680p(void);
 
 int main(int argc, char **argv) {
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
@@ -494,6 +498,9 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         if (!strcmp(argv[1], "sock1596")) sock1596();
         if (!strcmp(argv[1], "link1657")) link1657();
+        if (!strcmp(argv[1], "link1680")) link1680();
+        if (!strcmp(argv[1], "link1680u")) link1680u();
+        if (!strcmp(argv[1], "link1680p")) link1680p();
         return 0;
     }
 
@@ -958,3 +965,474 @@ static void link1657(void) {
     links_of(h); printf("\n");
     CloseHandle(h);
 }
+
+/* Round link1680 (#1680): symbolic links and junctions on a local drive,
+ * on FAT32 (R:), and over UNC paths (`\\localhost\C$` and a server that
+ * is not there); with the token's SeCreateSymbolicLinkPrivilege, then
+ * without it. Three processes (each its own watchdog): `link1680`
+ * (local), `link1680u` (UNC), `link1680p` (the privilege removed).
+ * Lines: `y CASE: R gle E` CreateSymbolicLink, `d CASE: ...` what
+ * GetFileAttributes(Ex), FindFirstFile and a handle (followed, and with
+ * FILE_FLAG_OPEN_REPARSE_POINT: `own`) say of a name, `j CASE: R gle E n
+ * N` FSCTL_SET/DELETE_REPARSE_POINT, `| get R gle E n N tag ...`
+ * FSCTL_GET_REPARSE_POINT, `l`/`s` as in link1657, `p` the privilege. */
+#pragma comment(lib, "advapi32.lib")
+
+static unsigned char rp[16384];
+
+/* A wide string, the temporary folder (without its drive) as <T>. */
+static void pw(const WCHAR *s, size_t n) {
+    size_t t = wcslen(temp_nodrive), i = 0;
+    putchar('"');
+    while (i < n) {
+        if (n - i >= t && _wcsnicmp(s + i, temp_nodrive, t) == 0) { printf("<T>"); i += t; continue; }
+        if (s[i] >= 32 && s[i] < 127) putchar((char)s[i]); else printf("\\u%04x", s[i]);
+        i++;
+    }
+    putchar('"');
+}
+
+static USHORT u16(const unsigned char *at) { USHORT v; memcpy(&v, at, 2); return v; }
+
+static void decode_reparse(const unsigned char *b, DWORD n) {
+    ULONG tag, at, i;
+    USHORT so, sl, po, pl;
+    WCHAR name[2048];
+    if (n < 8) return;
+    tag = u32(b);
+    printf(" tag %#lx len %u res %u", tag, u16(b + 4), u16(b + 6));
+    if ((tag == 0xA0000003 || tag == 0xA000000C) && n >= 16) {
+        so = u16(b + 8); sl = u16(b + 10); po = u16(b + 12); pl = u16(b + 14);
+        at = 16;
+        if (tag == 0xA000000C && n >= 20) { printf(" flags %lu", u32(b + 16)); at = 20; }
+        printf(" sub %u+%u print %u+%u", so, sl, po, pl);
+        if (at + so + sl <= n && sl < sizeof name) { memcpy(name, b + at + so, sl); printf(" s "); pw(name, sl / 2); }
+        if (at + po + pl <= n && pl < sizeof name) { memcpy(name, b + at + po, pl); printf(" p "); pw(name, pl / 2); }
+        if (tag == 0xA0000003 && at + so + sl + 2 <= n) printf(" nul %u", u16(b + at + so + sl));
+    } else {
+        printf(" bytes");
+        for (i = 8; i < n && i < 40; i++) printf(" %02x", b[i]);
+    }
+}
+
+static void get_reparse(const char *what, HANDLE h, DWORD size) {
+    DWORD n = 0xdead, e;
+    BOOL r;
+    memset(rp, 0xCC, sizeof rp);
+    SetLastError(0xbeef);
+    r = DeviceIoControl(h, FSCTL_GET_REPARSE_POINT, NULL, 0, rp, size, &n, NULL);
+    e = r ? 0 : GetLastError();
+    printf(" | %s %d gle %lu n %#lx", what, r, e, n);
+    if (r || e == ERROR_MORE_DATA) decode_reparse(rp, r ? n : size);
+}
+
+static void opened(HANDLE h) {
+    BY_HANDLE_FILE_INFORMATION bh;
+    WCHAR fin[1024];
+    DWORD n;
+    if (h == INVALID_HANDLE_VALUE) { printf(" open gle %lu\n", GetLastError()); return; }
+    if (GetFileInformationByHandle(h, &bh)) printf(" attrs %#lx size %lu links %lu", bh.dwFileAttributes, bh.nFileSizeLow, bh.nNumberOfLinks);
+    else printf(" byhandle gle %lu", GetLastError());
+    after(h, 35);
+    n = GetFinalPathNameByHandleW(h, fin, 1024, 0);
+    if (n && n < 1024) { printf(" | final "); pw(fin, n); } else printf(" | final gle %lu", GetLastError());
+    n = GetFinalPathNameByHandleW(h, fin, 1024, FILE_NAME_OPENED);
+    if (n && n < 1024) { printf(" | opened "); pw(fin, n); } else printf(" | opened gle %lu", GetLastError());
+    get_reparse("get", h, sizeof rp);
+    printf("\n");
+    CloseHandle(h);
+}
+
+/* What the calls a program makes say of `path`. */
+static void describe(const char *what, const WCHAR *path) {
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    WIN32_FIND_DATAW fd;
+    HANDLE f;
+    printf("d %s: attrs %#lx", what, GetFileAttributesW(path));
+    if (GetFileAttributesExW(path, GetFileExInfoStandard, &fa)) printf(" ex %#lx size %lu", fa.dwFileAttributes, fa.nFileSizeLow);
+    else printf(" ex gle %lu", GetLastError());
+    f = FindFirstFileW(path, &fd);
+    if (f != INVALID_HANDLE_VALUE) {
+        printf(" | find %#lx r0 %#lx r1 %#lx size %lu ", fd.dwFileAttributes, fd.dwReserved0, fd.dwReserved1, fd.nFileSizeLow);
+        pw(fd.cFileName, wcslen(fd.cFileName));
+        FindClose(f);
+    } else {
+        printf(" | find gle %lu", GetLastError());
+    }
+    printf("\n");
+    printf("d %s followed:", what);
+    opened(CreateFileW(path, GENERIC_READ, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL));
+    printf("d %s own:", what);
+    opened(CreateFileW(path, GENERIC_READ, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL));
+}
+
+static void sym(const char *what, const WCHAR *link, const WCHAR *target, DWORD flags) {
+    BOOLEAN r;
+    SetLastError(0xbeef);
+    r = CreateSymbolicLinkW(link, target, flags);
+    printf("y %s: %d gle %lu", what, r, GetLastError());
+    printf(" | after %#lx\n", GetFileAttributesW(link));
+}
+
+/* A call's result and last error (taken before anything else runs). */
+static void xr(const char *what, BOOL r) {
+    DWORD e = GetLastError();
+    printf("x %s: %d gle %lu", what, r, e);
+}
+
+static ULONG mount_data(unsigned char *b, ULONG tag, const WCHAR *sub, const WCHAR *print, ULONG flags) {
+    USHORT sl = (USHORT)(wcslen(sub) * 2), pl = (USHORT)(wcslen(print) * 2), len, so = 0, po, z = 0;
+    ULONG at = tag == 0xA000000C ? 20 : 16;
+    po = (USHORT)(sl + 2);
+    len = (USHORT)(at - 8 + sl + 2 + pl + 2);
+    memset(b, 0, at + sl + pl + 8);
+    memcpy(b, &tag, 4); memcpy(b + 4, &len, 2); memcpy(b + 6, &z, 2);
+    memcpy(b + 8, &so, 2); memcpy(b + 10, &sl, 2); memcpy(b + 12, &po, 2); memcpy(b + 14, &pl, 2);
+    if (at == 20) memcpy(b + 16, &flags, 4);
+    memcpy(b + at, sub, sl);
+    memcpy(b + at + po, print, pl);
+    return 8 + len;
+}
+
+static void set_reparse(const char *what, HANDLE h, const unsigned char *b, ULONG n) {
+    DWORD out = 0xdead;
+    BOOL r;
+    SetLastError(0xbeef);
+    r = DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, (void *)b, n, NULL, 0, &out, NULL);
+    printf("j %s: %d gle %lu n %#lx", what, r, r ? 0 : GetLastError(), out);
+}
+
+static void del_reparse(const char *what, HANDLE h, ULONG tag, ULONG n) {
+    unsigned char b[32];
+    DWORD out = 0xdead;
+    BOOL r;
+    memset(b, 0, sizeof b);
+    memcpy(b, &tag, 4);
+    SetLastError(0xbeef);
+    r = DeviceIoControl(h, FSCTL_DELETE_REPARSE_POINT, b, n, NULL, 0, &out, NULL);
+    printf("j %s: %d gle %lu n %#lx", what, r, r ? 0 : GetLastError(), out);
+}
+
+static HANDLE own_dir(const WCHAR *path, DWORD access) {
+    return CreateFileW(path, access, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+}
+
+static const WCHAR *L80[] = { L"s-file", L"s-dir", L"s-file2", L"s-dir2", L"s-bad4", L"s-badff", L"s-rel", L"s-up", L"s-fwd", L"s-dangle",
+    L"s-ftod", L"s-dtof", L"s-root", L"s-nt", L"s-dos", L"s-a", L"s-empty", L"s-keep", L"s-keepdir", L"s-unc", L"s-uncrel", L"s-tounc",
+    L"s-nosuch", L"s-np0", L"s-np1", L"s-np2", L"s-np3", L"s-dis", L"j-dir", L"j-full", L"j-file", L"j-rel", L"j-sym", L"j-ro", L"j-unc",
+    L"j-np", L"h-u1.txt", L"h-u2.txt", L"h-u3.txt", L"h-u4.txt", L"h-u5.txt", L"h-u6.txt", L"h-u7.txt", L"h-u8.txt", L"c-copy.txt" };
+
+static void l80_setup(void) {
+    WCHAR t[MAX_PATH];
+    HANDLE h;
+    size_t i;
+    for (i = 0; i < sizeof L80 / sizeof L80[0]; i++) {
+        lpath(t, L80[i]);
+        SetFileAttributesW(t, FILE_ATTRIBUTE_NORMAL);
+        if (!RemoveDirectoryW(t)) DeleteFileW(t);
+    }
+    lpath(t, L"j-full\\x.txt"); DeleteFileW(t);
+    lpath(t, L"j-full"); RemoveDirectoryW(t);
+    lpath(t, L"t-file.txt"); CloseHandle(made(t, "target"));
+    lpath(t, L"t-dir"); CreateDirectoryW(t, NULL);
+    lpath(t, L"t-dir\\in.txt"); CloseHandle(made(t, "inside"));
+    h = NULL; (void)h;
+}
+
+static void privilege(const char *what) {
+    HANDLE tok;
+    LUID l;
+    DWORD n, i;
+    unsigned char tb[4096];
+    TOKEN_PRIVILEGES *tp = (TOKEN_PRIVILEGES *)tb;
+    TOKEN_ELEVATION_TYPE et = 0;
+    int found = 0;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok);
+    LookupPrivilegeValueW(NULL, L"SeCreateSymbolicLinkPrivilege", &l);
+    GetTokenInformation(tok, TokenElevationType, &et, sizeof et, &n);
+    printf("p %s: elevation type %d", what, (int)et);
+    if (GetTokenInformation(tok, TokenPrivileges, tb, sizeof tb, &n)) {
+        for (i = 0; i < tp->PrivilegeCount; i++) {
+            if (tp->Privileges[i].Luid.LowPart == l.LowPart && tp->Privileges[i].Luid.HighPart == l.HighPart) {
+                printf(" symlink privilege attributes %#lx", tp->Privileges[i].Attributes);
+                found = 1;
+            }
+        }
+    }
+    if (!found) printf(" symlink privilege absent");
+    printf("\n");
+    CloseHandle(tok);
+}
+
+static void adjust(const char *what, DWORD attributes) {
+    HANDLE tok;
+    TOKEN_PRIVILEGES tp;
+    BOOL r;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &tok);
+    tp.PrivilegeCount = 1;
+    LookupPrivilegeValueW(NULL, L"SeCreateSymbolicLinkPrivilege", &tp.Privileges[0].Luid);
+    tp.Privileges[0].Attributes = attributes;
+    SetLastError(0xbeef);
+    r = AdjustTokenPrivileges(tok, FALSE, &tp, 0, NULL, NULL);
+    printf("p %s: %d gle %lu\n", what, r, GetLastError());
+    CloseHandle(tok);
+}
+
+static void l80_local(void) {
+    WCHAR tf[MAX_PATH], td[MAX_PATH], t[MAX_PATH], t2[MAX_PATH];
+    char la[MAX_PATH], ta[MAX_PATH];
+    HANDLE h;
+    WIN32_FIND_DATAW fd;
+    int count;
+    ULONG n;
+    lpath(tf, L"t-file.txt"); lpath(td, L"t-dir");
+    privilege("start");
+    describe("target file", tf);
+    describe("target dir", td);
+    /* Absolute file and folder links. */
+    lpath(t, L"s-file"); sym("file", t, tf, 0); describe("file", t); printf("c file:"); content(t); printf("\n");
+    lpath(t, L"s-dir"); sym("dir", t, td, 1); describe("dir", t);
+    lpath(t, L"s-dir\\in.txt"); printf("c dir in:"); content(t); describe("dir in", t);
+    lpath(t, L"s-dir\\*"); count = 0; h = FindFirstFileW(t, &fd);
+    if (h != INVALID_HANDLE_VALUE) { do count++; while (FindNextFileW(h, &fd)); FindClose(h); }
+    printf(" | listed %d\n", count);
+    lpath(t, L"s-file"); sym("again", t, tf, 0);
+    lpath(t, L"s-dir"); sym("again onto dir", t, tf, 0);
+    lpath(t, L"nofolder\\s-x"); sym("missing folder", t, tf, 0);
+    lpath(t, L"s-file2"); sym("unprivileged flag", t, tf, 2); describe("file2", t);
+    lpath(t, L"s-dir2"); sym("dir unprivileged flag", t, td, 3); describe("dir2", t);
+    lpath(t, L"s-bad4"); sym("flag 4", t, tf, 4);
+    lpath(t, L"s-badff"); sym("flags ff", t, tf, 0xFFFFFFFF);
+    /* Relative, up and forward-slash targets. */
+    lpath(t, L"s-rel"); sym("relative", t, L"t-file.txt", 0); describe("relative", t); printf("c relative:"); content(t); printf("\n");
+    lpath(t, L"s-up"); sym("up", t, L"..\\ntf1599\\t-file.txt", 0); describe("up", t);
+    lpath(t, L"s-fwd"); sym("forward", t, L"t-dir/in.txt", 0); describe("forward", t); printf("c forward:"); content(t); printf("\n");
+    swprintf(t2, MAX_PATH, L"%s\\t-file.txt", temp_nodrive);
+    lpath(t, L"s-root"); sym("root relative", t, t2, 0); describe("root relative", t);
+    swprintf(t2, MAX_PATH, L"\\??\\%s", tf);
+    lpath(t, L"s-nt"); sym("nt target", t, t2, 0); describe("nt target", t);
+    swprintf(t2, MAX_PATH, L"\\\\?\\%s", tf);
+    lpath(t, L"s-dos"); sym("long target", t, t2, 0); describe("long target", t);
+    lpath(t, L"s-empty"); sym("empty target", t, L"", 0);
+    sym("empty link", L"", tf, 0);
+    /* Dangling, and file and folder kinds crossed. */
+    lpath(t, L"s-dangle"); lpath(t2, L"missing.txt"); sym("dangling", t, t2, 0); describe("dangling", t);
+    lpath(t, L"s-ftod"); sym("file to dir", t, td, 0); describe("file to dir", t);
+    lpath(t, L"s-dtof"); sym("dir to file", t, tf, 1); describe("dir to file", t);
+    /* CreateSymbolicLinkA. */
+    lpath(t, L"s-a");
+    WideCharToMultiByte(CP_ACP, 0, t, -1, la, MAX_PATH, NULL, NULL);
+    WideCharToMultiByte(CP_ACP, 0, tf, -1, ta, MAX_PATH, NULL, NULL);
+    SetLastError(0xbeef);
+    xr("a", CreateSymbolicLinkA(la, ta, 0)); printf("\n");
+    describe("a", t);
+    /* A link written through, copied. */
+    lpath(t, L"s-file"); h = CreateFileW(t, GENERIC_WRITE, 7, NULL, OPEN_EXISTING, 0, NULL);
+    WriteFile(h, "TARGET", 6, &n, NULL); CloseHandle(h);
+    printf("c written through:"); content(tf); printf("\n");
+    lpath(t2, L"c-copy.txt"); SetLastError(0xbeef); xr("copy", CopyFileW(t, t2, FALSE)); printf("\n"); describe("copy", t2);
+    /* Deleting links. */
+    lpath(t, L"s-file"); SetLastError(0xbeef); xr("delete file link", DeleteFileW(t)); printf(" | link %#lx target %#lx\n", GetFileAttributesW(t), GetFileAttributesW(tf));
+    lpath(t, L"s-dir"); SetLastError(0xbeef); xr("delete dir link", DeleteFileW(t)); printf(" | link %#lx\n", GetFileAttributesW(t));
+    SetLastError(0xbeef); xr("remove dir link", RemoveDirectoryW(t)); lpath(t2, L"t-dir\\in.txt"); printf(" | link %#lx target in %#lx\n", GetFileAttributesW(t), GetFileAttributesW(t2));
+    lpath(t, L"s-file2"); SetLastError(0xbeef); xr("remove file link", RemoveDirectoryW(t)); printf(" | link %#lx\n", GetFileAttributesW(t));
+    lpath(t, L"s-dangle"); SetLastError(0xbeef); xr("delete dangling", DeleteFileW(t)); printf(" | link %#lx\n", GetFileAttributesW(t));
+    lpath(t, L"s-dtof"); SetLastError(0xbeef); xr("remove dir to file", RemoveDirectoryW(t)); printf(" | link %#lx\n", GetFileAttributesW(t));
+    lpath(t, L"s-ftod"); SetLastError(0xbeef); xr("delete file to dir", DeleteFileW(t)); printf(" | link %#lx\n", GetFileAttributesW(t));
+    lpath(t, L"s-rel"); SetFileAttributesW(t, FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_REPARSE_POINT);
+    printf("x readonly link: link %#lx target %#lx\n", GetFileAttributesW(t), GetFileAttributesW(tf));
+    SetLastError(0xbeef); xr("readonly link delete", DeleteFileW(t)); printf("\n");
+    SetFileAttributesW(t, FILE_ATTRIBUTE_NORMAL);
+    SetFileAttributesW(tf, FILE_ATTRIBUTE_NORMAL);
+    /* Junctions (FSCTL_SET_REPARSE_POINT on an empty folder). */
+    swprintf(t2, MAX_PATH, L"\\??\\%s", td);
+    lpath(t, L"j-dir"); CreateDirectoryW(t, NULL);
+    h = own_dir(t, GENERIC_WRITE);
+    n = mount_data(rp, 0xA0000003, t2, td, 0);
+    set_reparse("junction", h, rp, n); printf(" | after %#lx\n", GetFileAttributesW(t));
+    set_reparse("junction again", h, rp, n); printf("\n");
+    get_reparse("small 8", h, 8); printf("\n");
+    get_reparse("small 16", h, 16); printf("\n");
+    get_reparse("small 20", h, 20); printf("\n");
+    get_reparse("small one short", h, n - 1); printf("\n");
+    get_reparse("exact", h, n); printf("\n");
+    CloseHandle(h);
+    describe("junction", t);
+    lpath(t, L"j-dir\\in.txt"); printf("c junction in:"); content(t); describe("junction in", t);
+    lpath(t, L"j-dir"); h = own_dir(t, GENERIC_WRITE);
+    del_reparse("delete symlink tag", h, 0xA000000C, 8); printf("\n");
+    del_reparse("delete short", h, 0xA0000003, 4); printf("\n");
+    del_reparse("delete", h, 0xA0000003, 8); printf(" | after %#lx\n", GetFileAttributesW(t));
+    del_reparse("delete again", h, 0xA0000003, 8); printf("\n");
+    n = mount_data(rp, 0xA0000003, t2, td, 0); set_reparse("junction for delete long", h, rp, n); printf("\n");
+    del_reparse("delete long", h, 0xA0000003, 24); printf(" | after %#lx\n", GetFileAttributesW(t));
+    get_reparse("get plain dir", h, sizeof rp); printf("\n");
+    CloseHandle(h);
+    describe("junction deleted", t);
+    lpath(t, L"j-full"); CreateDirectoryW(t, NULL); lpath(t2, L"j-full\\x.txt"); CloseHandle(made(t2, "x"));
+    lpath(t, L"j-full"); h = own_dir(t, GENERIC_WRITE);
+    swprintf(t2, MAX_PATH, L"\\??\\%s", td); n = mount_data(rp, 0xA0000003, t2, td, 0);
+    set_reparse("junction on full dir", h, rp, n); printf("\n");
+    CloseHandle(h);
+    lpath(t, L"j-file"); CloseHandle(made(t, "f")); h = CreateFileW(t, GENERIC_WRITE, 7, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    set_reparse("junction on file", h, rp, n); printf(" | after %#lx\n", GetFileAttributesW(t));
+    get_reparse("get plain file", h, sizeof rp); printf("\n");
+    CloseHandle(h);
+    lpath(t, L"j-rel"); CreateDirectoryW(t, NULL); h = own_dir(t, GENERIC_WRITE);
+    n = mount_data(rp, 0xA0000003, L"t-dir", L"t-dir", 0); set_reparse("junction relative", h, rp, n); printf("\n");
+    swprintf(t2, MAX_PATH, L"\\??\\%s", td);
+    n = mount_data(rp, 0xA0000003, t2, td, 0); set_reparse("junction length short", h, rp, n - 4); printf("\n");
+    rp[4] = 0xFF; set_reparse("junction bad data length", h, rp, n); printf("\n");
+    n = mount_data(rp, 0xA0000003, t2, td, 0); set_reparse("junction header only", h, rp, 8); printf("\n");
+    CloseHandle(h);
+    describe("junction relative", t);
+    lpath(t, L"j-ro"); CreateDirectoryW(t, NULL); h = own_dir(t, GENERIC_READ);
+    set_reparse("junction read handle", h, rp, n); printf("\n");
+    CloseHandle(h);
+    h = own_dir(t, FILE_WRITE_ATTRIBUTES);
+    set_reparse("junction write attributes handle", h, rp, n); printf("\n");
+    CloseHandle(h);
+    lpath(t, L"j-sym"); CreateDirectoryW(t, NULL); h = own_dir(t, GENERIC_WRITE);
+    n = mount_data(rp, 0xA000000C, t2, td, 0); set_reparse("symlink by fsctl", h, rp, n); printf("\n");
+    CloseHandle(h);
+    describe("symlink by fsctl", t);
+    lpath(t, L"j-dir"); h = own_dir(t, GENERIC_WRITE);
+    n = mount_data(rp, 0xA0000003, t2, td, 0); set_reparse("junction made again", h, rp, n); printf("\n");
+    CloseHandle(h);
+    SetLastError(0xbeef); xr("delete junction", DeleteFileW(t)); printf("\n");
+    SetLastError(0xbeef); xr("remove junction", RemoveDirectoryW(t)); lpath(t2, L"t-dir\\in.txt"); printf(" | junction %#lx target in %#lx\n", GetFileAttributesW(t), GetFileAttributesW(t2));
+    /* Links kept for link1680u. */
+    lpath(t, L"s-keep"); sym("keep", t, tf, 0);
+    lpath(t, L"s-keepdir"); sym("keep dir", t, td, 1);
+    /* FAT32 (R:). */
+    if (exists(L"R:\\")) {
+        CloseHandle(made(L"R:\\y.txt", "fat"));
+        DeleteFileW(L"R:\\ys.txt");
+        sym("fat", L"R:\\ys.txt", L"R:\\y.txt", 0);
+        sym("fat unprivileged", L"R:\\ys.txt", L"R:\\y.txt", 2);
+        sym("fat to c", L"R:\\ys.txt", tf, 0);
+        lpath(t, L"s-tofat"); DeleteFileW(t); sym("c to fat", t, L"R:\\y.txt", 0); printf("c to fat:"); content(t); printf("\n"); DeleteFileW(t);
+        CreateDirectoryW(L"R:\\yj", NULL);
+        h = own_dir(L"R:\\yj", GENERIC_WRITE);
+        n = mount_data(rp, 0xA0000003, L"\\??\\R:\\", L"R:\\", 0); set_reparse("fat junction", h, rp, n); printf("\n");
+        get_reparse("fat get", h, sizeof rp); printf("\n");
+        CloseHandle(h);
+        RemoveDirectoryW(L"R:\\yj");
+    } else {
+        printf("y fat volume: absent\n");
+    }
+}
+
+/* `\??\UNC\localhost\C$<T>\name`, or the server's. */
+static ULONG link_info_raw(const WCHAR *nt, ULONG flags_or_replace, int ex) {
+    ULONG at = ptr8() ? 16 : 8, len = (ULONG)wcslen(nt) * 2;
+    memset(buf, 0, sizeof buf);
+    if (ex) memcpy(buf, &flags_or_replace, 4); else buf[0] = (unsigned char)flags_or_replace;
+    memcpy(buf + at, &len, 4);
+    memcpy(buf + at + 4, nt, len);
+    return at + 4 + len;
+}
+
+static void l80_unc(void) {
+    WCHAR U[MAX_PATH], tf[MAX_PATH], td[MAX_PATH], t[MAX_PATH], t2[MAX_PATH], nt[MAX_PATH], fin[1024];
+    const WCHAR *N = L"\\\\nosuch1680.invalid\\share";
+    HANDLE h, hu;
+    BOOL r;
+    DWORD n;
+    ULONG len;
+    lpath(tf, L"t-file.txt"); lpath(td, L"t-dir");
+    swprintf(U, MAX_PATH, L"\\\\localhost\\C$%s", temp_nodrive);
+    n = GetFileAttributesW(U);
+    printf("u share: %#lx gle %lu\n", n, n == INVALID_FILE_ATTRIBUTES ? GetLastError() : 0);
+    swprintf(t, MAX_PATH, L"%s\\s-unc", U); sym("unc link", t, tf, 0);
+    lpath(t, L"s-unc"); describe("unc link seen locally", t);
+    swprintf(t, MAX_PATH, L"%s\\s-unc", U); describe("unc link", t);
+    swprintf(t, MAX_PATH, L"%s\\s-uncrel", U); sym("unc link relative", t, L"t-file.txt", 0); printf("c unc link relative:"); content(t); printf("\n");
+    lpath(t, L"s-uncrel"); describe("unc link relative seen locally", t);
+    swprintf(t2, MAX_PATH, L"%s\\t-file.txt", U);
+    lpath(t, L"s-tounc"); sym("unc target", t, t2, 0); describe("unc target", t); printf("c unc target:"); content(t); printf("\n");
+    /* Local links reached over the share. */
+    swprintf(t, MAX_PATH, L"%s\\s-keep", U); describe("keep over unc", t); printf("c keep over unc:"); content(t); printf("\n");
+    swprintf(t, MAX_PATH, L"%s\\s-keepdir\\in.txt", U); printf("c keep dir over unc:"); content(t); printf("\n");
+    swprintf(t, MAX_PATH, L"%s\\s-rel", U); printf("c relative over unc:"); content(t); printf("\n");
+    /* Hard links. */
+    swprintf(t, MAX_PATH, L"%s\\h-u1.txt", U); r = CreateHardLinkW(t, t2, NULL); lresult("unc to unc", r); printf(" | exists %d\n", exists(t));
+    swprintf(t, MAX_PATH, L"%s\\h-u2.txt", U); r = CreateHardLinkW(t, tf, NULL); lresult("unc to local", r); printf(" | exists %d\n", exists(t));
+    lpath(t, L"h-u3.txt"); r = CreateHardLinkW(t, t2, NULL); lresult("local to unc", r); printf(" | exists %d\n", exists(t));
+    h = CreateFileW(tf, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
+    swprintf(nt, MAX_PATH, L"\\??\\UNC\\localhost\\C$%s\\h-u4.txt", temp_nodrive);
+    len = link_info_raw(nt, 0, 0); set("link local handle to unc", h, buf, len, 11); lpath(t, L"h-u4.txt"); printf(" | exists %d\n", exists(t));
+    hu = CreateFileW(t2, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
+    if (hu == INVALID_HANDLE_VALUE) printf("u open over unc: gle %lu\n", GetLastError());
+    n = GetFinalPathNameByHandleW(hu, fin, 1024, 0);
+    printf("u final:"); if (n && n < 1024) pw(fin, n); else printf(" gle %lu", GetLastError());
+    n = GetFinalPathNameByHandleW(hu, fin, 1024, FILE_NAME_OPENED);
+    printf(" | opened "); if (n && n < 1024) pw(fin, n); else printf(" gle %lu", GetLastError());
+    links_of(hu); printf("\n");
+    swprintf(nt, MAX_PATH, L"\\??\\UNC\\localhost\\C$%s\\h-u5.txt", temp_nodrive);
+    len = link_info_raw(nt, 0, 0); set("link unc handle to unc", hu, buf, len, 11); lpath(t, L"h-u5.txt"); printf(" | exists %d\n", exists(t));
+    swprintf(nt, MAX_PATH, L"\\??\\UNC\\localhost\\C$%s\\h-u7.txt", temp_nodrive);
+    len = link_info_raw(nt, 0, 1); set("linkex unc handle to unc", hu, buf, len, 72); lpath(t, L"h-u7.txt"); printf(" | exists %d\n", exists(t));
+    lpath(t, L"h-u6.txt"); swprintf(nt, MAX_PATH, L"\\??\\%s", t);
+    len = link_info_raw(nt, 0, 0); set("link unc handle to local", hu, buf, len, 11); printf(" | exists %d\n", exists(t));
+    len = link_info_raw(L"h-u8.txt", 0, 0); set("link unc handle to bare name", hu, buf, len, 11); printf("\n");
+    swprintf(nt, MAX_PATH, L"\\??\\UNC\\nosuch1680.invalid\\share\\h.txt");
+    len = link_info_raw(nt, 0, 0); set("link local handle to no server", h, buf, len, 11); printf("\n");
+    CloseHandle(hu);
+    CloseHandle(h);
+    /* A junction and FSCTL_GET_REPARSE_POINT over the share. */
+    swprintf(t, MAX_PATH, L"%s\\j-unc", U); CreateDirectoryW(t, NULL); h = own_dir(t, GENERIC_WRITE);
+    if (h == INVALID_HANDLE_VALUE) printf("u junction open: gle %lu\n", GetLastError());
+    swprintf(t2, MAX_PATH, L"\\??\\%s", td); len = mount_data(rp, 0xA0000003, t2, td, 0); set_reparse("junction over unc", h, rp, len); printf("\n");
+    CloseHandle(h);
+    lpath(t, L"j-unc"); describe("junction over unc seen locally", t);
+    /* A server that is not there. */
+    swprintf(t, MAX_PATH, L"%s\\s.txt", N); sym("no server link", t, tf, 0);
+    swprintf(t2, MAX_PATH, L"%s\\t.txt", N); lpath(t, L"s-nosuch"); sym("no server target", t, t2, 0); describe("no server target", t);
+    swprintf(t, MAX_PATH, L"%s\\h.txt", N); r = CreateHardLinkW(t, tf, NULL); lresult("no server hard link", r); printf("\n");
+    r = CreateHardLinkW(tf, t, NULL); lresult("hard link from no server", r); printf("\n");
+}
+
+static void l80_unprivileged(void) {
+    WCHAR tf[MAX_PATH], td[MAX_PATH], t[MAX_PATH], t2[MAX_PATH], dev[64];
+    DWORD v = 0xdead, size = sizeof v;
+    LONG e;
+    HANDLE h;
+    ULONG n;
+    lpath(tf, L"t-file.txt"); lpath(td, L"t-dir");
+    e = RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock", L"AllowDevelopmentWithoutDevLicense", RRF_RT_REG_DWORD, NULL, &v, &size);
+    printf("p developer mode: %ld value %#lx\n", e, v);
+    (void)dev;
+    l80_setup();
+    lpath(t, L"s-keep"); sym("keep", t, tf, 0);
+    lpath(t, L"s-keepdir"); sym("keep dir", t, td, 1);
+    privilege("start");
+    adjust("disable", 0);
+    privilege("disabled");
+    lpath(t, L"s-dis"); sym("privilege disabled", t, tf, 0);
+    adjust("remove", SE_PRIVILEGE_REMOVED);
+    privilege("removed");
+    lpath(t, L"s-np0"); sym("no privilege", t, tf, 0);
+    lpath(t, L"s-np1"); sym("no privilege dir", t, td, 1);
+    lpath(t, L"s-np2"); sym("no privilege unprivileged flag", t, tf, 2); describe("no privilege unprivileged flag", t);
+    lpath(t, L"s-np3"); sym("no privilege dir unprivileged flag", t, td, 3);
+    lpath(t, L"s-np0"); sym("no privilege flag 4", t, tf, 4);
+    lpath(t, L"nofolder\\s-x"); sym("no privilege missing folder", t, tf, 0);
+    lpath(t, L"s-keep"); sym("no privilege name taken", t, tf, 0);
+    lpath(t, L"j-np"); CreateDirectoryW(t, NULL); h = own_dir(t, GENERIC_WRITE);
+    swprintf(t2, MAX_PATH, L"\\??\\%s", td);
+    n = mount_data(rp, 0xA000000C, t2, td, 0); set_reparse("no privilege symlink by fsctl", h, rp, n); printf("\n");
+    n = mount_data(rp, 0xA0000003, t2, td, 0); set_reparse("no privilege junction", h, rp, n); printf("\n");
+    CloseHandle(h);
+    describe("no privilege junction", t);
+    lpath(t, L"s-keep"); SetLastError(0xbeef); xr("no privilege delete link", DeleteFileW(t)); printf("\n");
+    printf("c no privilege through link:"); lpath(t, L"s-keepdir\\in.txt"); content(t); printf("\n");
+}
+
+static void link1680(void) {
+    l80_setup();
+    l80_local();
+}
+
+void link1680u(void) { l80_unc(); }
+void link1680p(void) { l80_unprivileged(); }

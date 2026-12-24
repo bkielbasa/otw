@@ -23,6 +23,13 @@
 //!   attributes, links), and CreateHardLink links a file open without
 //!   sharing.
 //!
+//! On shares (`ntfile1599.c link1680u`, #1680): `\\localhost\C$` links
+//! as a drive does, a share and a drive are STATUS_NOT_SAME_DEVICE
+//! (ERROR_NOT_SAME_DEVICE), a server that is not there
+//! STATUS_BAD_NETWORK_PATH (ERROR_BAD_NETPATH) whichever side it is on.
+//! OTW's SMB client makes no links: two names on shares it reaches are
+//! STATUS_NOT_SUPPORTED.
+//!
 //! The collision, the denial and the folder's status are written in the
 //! IO_STATUS_BLOCK too (`set`), the others not.
 
@@ -42,6 +49,8 @@ pub(crate) const STATUS_FILE_IS_A_DIRECTORY: u32 = 0xC000_00BA;
 pub(crate) const STATUS_NOT_SAME_DEVICE: u32 = 0xC000_00D4;
 pub(crate) const STATUS_INVALID_DEVICE_REQUEST: u32 = 0xC000_0010;
 pub(crate) const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
+pub(crate) const STATUS_BAD_NETWORK_PATH: u32 = 0xC000_00BE;
+pub(crate) const STATUS_BAD_NETWORK_NAME: u32 = 0xC000_00CC;
 
 /// The drive letter of an absolute guest path (None: a share's).
 fn drive(absolute: &[u8]) -> Option<u8> {
@@ -69,8 +78,10 @@ fn status_of_error(error: &std::io::Error) -> u32 {
 /// NTSTATUS it fails with.
 pub(crate) fn link(ctx: &ApiContext, from: &[u8], to: &[u8], replace: bool) -> Result<(), u32> {
     let (from, to) = (crate::win32::crt::absolute(ctx, from), crate::win32::crt::absolute(ctx, to));
+    if let Some(status) = on_shares(ctx, &from, &to) {
+        return Err(status);
+    }
     let (Some(a), Some(b)) = (drive(&from), drive(&to)) else {
-        // (A share's files: not measured.)
         return Err(STATUS_NOT_SUPPORTED);
     };
     if a != b {
@@ -111,9 +122,35 @@ pub(crate) fn link(ctx: &ApiContext, from: &[u8], to: &[u8], replace: bool) -> R
     })
 }
 
+/// What a link between `from` and `to` (absolute guest paths) is when
+/// either is on a share (`ntfile1599.c link1680u`, #1680): a share that
+/// is not reached STATUS_BAD_NETWORK_PATH (whichever side), a share and a
+/// drive STATUS_NOT_SAME_DEVICE, two names on shares OTW reaches
+/// STATUS_NOT_SUPPORTED (Windows links them there; OTW's SMB client makes
+/// no links). None: both on drives.
+fn on_shares(ctx: &ApiContext, from: &[u8], to: &[u8]) -> Option<u32> {
+    let (a, b) = (super::symlink::network_error(ctx, from), super::symlink::network_error(ctx, to));
+    let unreached = |error: u32| match error {
+        50 => None,
+        53 => Some(STATUS_BAD_NETWORK_PATH),
+        67 => Some(STATUS_BAD_NETWORK_NAME),
+        _ => Some(STATUS_ACCESS_DENIED),
+    };
+    if let Some(status) = a.and_then(unreached).or_else(|| b.and_then(unreached)) {
+        return Some(status);
+    }
+    match (a, b) {
+        (None, None) => None,
+        (Some(_), Some(_)) => Some(STATUS_NOT_SUPPORTED),
+        _ => Some(STATUS_NOT_SAME_DEVICE),
+    }
+}
+
 /// The Win32 error CreateHardLink fails with for a link's NTSTATUS.
 fn win32_error(status: u32) -> u32 {
     match status {
+        STATUS_BAD_NETWORK_PATH => 53,
+        STATUS_BAD_NETWORK_NAME => 67,
         STATUS_OBJECT_NAME_COLLISION => 183,
         STATUS_NOT_SAME_DEVICE => 17,
         STATUS_INVALID_DEVICE_REQUEST => 1,
@@ -134,7 +171,12 @@ pub fn create_hard_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bo
         if wide { crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, va)) } else { crate::win32::crt::read_path(ctx, memory, va) }
     };
     let (to, from) = (read(memory, new), read(memory, existing));
-    let found = {
+    // (A share's names: what the link says of them, before the file is
+    // looked for, #1680.)
+    let shared = on_shares(ctx, &crate::win32::crt::absolute(ctx, &from), &crate::win32::crt::absolute(ctx, &to));
+    let found = if let Some(status) = shared {
+        Err(win32_error(status))
+    } else {
         let paths = crate::win32::crt::Paths::of(ctx);
         let from = from.clone();
         crate::win32::slow::io(ctx, move || {

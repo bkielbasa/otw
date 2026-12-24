@@ -1,0 +1,27 @@
+pointer 8, Zw same 1
+p developer mode: 0 value 0
+y keep: 1 gle 0 | after 0x420
+y keep dir: 1 gle 0 | after 0x410
+p start: elevation type 1 symlink privilege attributes 0
+p disable: 1 gle 0
+p disabled: elevation type 1 symlink privilege attributes 0
+y privilege disabled: 1 gle 0 | after 0x420
+p remove: 1 gle 0
+p removed: elevation type 1 symlink privilege absent
+y no privilege: 0 gle 1314 | after 0xffffffff
+y no privilege dir: 0 gle 1314 | after 0xffffffff
+y no privilege unprivileged flag: 0 gle 1314 | after 0xffffffff
+d no privilege unprivileged flag: attrs 0xffffffff ex gle 2 | find gle 2
+d no privilege unprivileged flag followed: open gle 2
+d no privilege unprivileged flag own: open gle 2
+y no privilege dir unprivileged flag: 0 gle 1314 | after 0xffffffff
+y no privilege flag 4: 0 gle 1314 | after 0xffffffff
+y no privilege missing folder: 0 gle 1314 | after 0xffffffff
+y no privilege name taken: 0 gle 1314 | after 0x420
+j no privilege symlink by fsctl: 0 gle 1314 n 0xdead
+j no privilege junction: 1 gle 0 n 0
+d no privilege junction: attrs 0x410 ex 0x410 size 0 | find 0x410 r0 0xa0000003 r1 0x1 size 0 "j-np"
+d no privilege junction followed: attrs 0x10 size 0 links 1 | 35: 0 attributes 0x10 tag 0 | final "\\?\C:<T>\t-dir" | opened "\\?\C:<T>\t-dir" | get 0 gle 4390 n 0xdead
+d no privilege junction own: attrs 0x410 size 0 links 1 | 35: 0 attributes 0x410 tag 0xa0000003 | final "\\?\C:<T>\j-np" | opened "\\?\C:<T>\j-np" | get 1 gle 0 n 0xf0 tag 0xa0000003 len 232 res 0 sub 0+114 print 116+106 s "\??\C:<T>\t-dir" p "C:<T>\t-dir" nul 0
+x no privilege delete link: 1 gle 48879
+c no privilege through link: | "inside"

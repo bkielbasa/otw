@@ -453,7 +453,7 @@ const NT_FOR_32_BIT: &[&str] = &[
     "OpenWaitableTimerW", "OpenWaitableTimerA",
     // .NET's thread pool asks it of its workers.
     "GetThreadIOPendingFlag",
-    "GetFileInformationByHandle", "GetFileInformationByHandleEx", "CreateHardLinkW", "CreateHardLinkA", "GlobalMemoryStatusEx", "IsWow64Process", "HeapSetInformation",
+    "GetFileInformationByHandle", "GetFileInformationByHandleEx", "CreateHardLinkW", "CreateHardLinkA", "CreateSymbolicLinkW", "CreateSymbolicLinkA", "GlobalMemoryStatusEx", "IsWow64Process", "HeapSetInformation",
     "CommandLineToArgvW", "InterlockedFlushSList", "InitializeAcl", "SetSecurityDescriptorOwner",
     "SetSecurityDescriptorGroup", "LCIDToLocaleName", "LocaleNameToLCID",
     "SHGetPropertyStoreFromParsingName", "SHStrDupW", "SHStrDupA",

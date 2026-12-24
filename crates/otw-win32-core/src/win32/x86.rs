@@ -192,7 +192,7 @@ mod tests {
             ("api-ms-win-core-file-l1-2-0.dll", "CreateFile2", 5), ("kernel32.dll", "CreateIoCompletionPort", 4),
             ("kernel32.dll", "CreateMemoryResourceNotification", 1), ("kernel32.dll", "CreateRemoteThread", 7),
             ("api-ms-win-core-synch-l1-1-0.dll", "CreateSemaphoreExW", 6),
-            ("KERNEL32.dll", "CreateSymbolicLinkW", 3),
+            ("KERNEL32.dll", "CreateSymbolicLinkW", 3), ("KERNEL32.dll", "CreateSymbolicLinkA", 3),
             ("api-ms-win-core-threadpool-l1-2-0.dll", "CreateThreadpoolTimer", 3),
             ("api-ms-win-core-threadpool-l1-2-0.dll", "CreateThreadpoolWait", 3),
             ("kernel32.dll", "CreateWaitableTimerExA", 4), ("kernel32.dll", "CreateWaitableTimerExW", 4),
