@@ -85,27 +85,32 @@ pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
 
 fn with_routine(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Option<ApiOutcome> {
     let (at, routine_at, count_at) = slots(name)?;
-    let (socket, overlapped, routine) = (args[0], args[at], args[routine_at]);
+    // (The OVERLAPPED, the routine and the count whole: a 64-bit
+    // program's may be above 4 GiB, #1979.)
+    let (socket, overlapped, routine) = (args[0], whole_arg(ctx, args, at), whole_arg(ctx, args, routine_at));
     if overlapped == 0 || routine == 0 {
         return None;
     }
     let synchronous = ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&socket).map(|entry| entry.synchronous)?;
     let ioctl = name == "WSAIoctl";
     if !ioctl && !synchronous && crate::win32::kernel32::handle_port_bound(ctx, socket) {
-        let _ = memory.write_ptr(overlapped, STATUS_PENDING);
+        let _ = memory.write_ptr_at(overlapped, STATUS_PENDING);
         set_last_error(ctx, WSAEINVAL);
         return Some(ApiOutcome::new(SOCKET_ERROR, count));
     }
-    let counted = args[count_at];
+    let counted = whole_arg(ctx, args, count_at);
     let datagram_send = matches!(name, "WSASendTo" | "WSASendMsg");
-    let kept = if datagram_send && counted != 0 { memory.read_u32(counted) } else { None };
+    let kept = if datagram_send && counted != 0 { memory.read_u32_at(counted) } else { None };
     // Its hEvent the program's throughout (#1584).
     crate::win32::kernel32::quiet_event(ctx, overlapped, true);
     let event = 0;
     // The call as without the routine.
     let mut plain = args.to_vec();
     plain[routine_at] = 0;
-    let outcome = super::super::dispatch(ctx, memory, &ImportName::ByName(name.into()), &plain)?;
+    // (Its whole arguments too, the routine none.)
+    let mut whole = crate::win32::x64::whole_args(ctx, args);
+    whole[routine_at] = 0;
+    let outcome = crate::win32::x64::as_call(ctx, &whole, || super::super::dispatch(ctx, memory, &ImportName::ByName(name.into()), &plain))?;
     let error = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
     if outcome.value != 0 && error != WSA_IO_PENDING {
         crate::win32::kernel32::quiet_event(ctx, overlapped, false);
@@ -113,16 +118,16 @@ fn with_routine(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     if synchronous || ioctl {
         // Done in the call: the OVERLAPPED says so (WSAIoctl's 0 bytes).
-        let bytes = if ioctl || counted == 0 { 0 } else { memory.read_u32(counted).unwrap_or(0) };
-        let size = memory.ptr_size();
-        let _ = memory.write_ptr(overlapped, 0);
-        let _ = memory.write_ptr(overlapped + size, u64::from(bytes));
+        let bytes = if ioctl || counted == 0 { 0 } else { memory.read_u32_at(counted).unwrap_or(0) };
+        let size = u64::from(memory.ptr_size());
+        let _ = memory.write_ptr_at(overlapped, 0);
+        let _ = memory.write_ptr_at(overlapped + size, u64::from(bytes));
     }
     let now = !(datagram_send && outcome.value == 0);
-    io_routines::watch(ctx, memory, socket, overlapped, u64::from(routine), event, io_routines::Kind::Socket(super::wsa_error), now);
+    io_routines::watch(ctx, memory, socket, overlapped, routine, event, io_routines::Kind::Socket(super::wsa_error), now);
     if datagram_send && outcome.value == 0 {
         if let Some(kept) = kept {
-            let _ = memory.write_u32(counted, kept);
+            let _ = memory.write_u32_at(counted, kept);
         }
         set_last_error(ctx, WSA_IO_PENDING);
         return Some(ApiOutcome::new(SOCKET_ERROR, count));

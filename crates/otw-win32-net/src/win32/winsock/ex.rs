@@ -99,7 +99,8 @@ pub(crate) struct Ex {
 /// gets its packet.
 struct Op {
     socket: u32,
-    overlapped: u32,
+    /// Whole: a 64-bit program's may be above 4 GiB (#1979).
+    overlapped: u64,
     kind: Kind,
 }
 
@@ -141,7 +142,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Option<ApiOutcome> {
     match name {
         "AcceptEx" => Some(accept::accept_ex(ctx, memory, args, count)),
-        "GetAcceptExSockaddrs" => Some(accept::sockaddrs(memory, args, count)),
+        "GetAcceptExSockaddrs" => Some(accept::sockaddrs(ctx, memory, args, count)),
         "ConnectEx" => Some(connect::connect_ex(ctx, memory, args, count)),
         "DisconnectEx" => Some(connect::disconnect_ex(ctx, memory, args, count)),
         "WSARecvFrom" | "WSASendTo" | "WSARecvMsg" | "WSASendMsg" => Some(datagrams::call(ctx, memory, name, args, count)),
@@ -189,20 +190,22 @@ fn pends(ctx: &ApiContext, op: Op, value: u32, count: usize) -> ApiOutcome {
 /// &pointer, its size, &returned, overlapped, routine).
 pub(crate) fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> ApiOutcome {
     let size = memory.ptr_size();
-    let (input, input_length, output, output_length) = (args[2], args[3], args[4], args[5]);
+    // (The GUID, the pointer's place and the count whole, #1979.)
+    let (input, input_length, output, output_length) = (whole_arg(ctx, args, 2), args[3], whole_arg(ctx, args, 4), args[5]);
+    let returned = whole_arg(ctx, args, 6);
     if input == 0 || input_length < 16 || output == 0 || output_length < size {
         return error(ctx, WSAEFAULT, SOCKET_ERROR, 9);
     }
-    let wanted = memory.read_bytes(input, 16).unwrap_or_default();
+    let wanted = memory.read_bytes_at(input, 16).unwrap_or_default();
     let Some(&(_, dll, function)) = FUNCTIONS.iter().find(|(id, ..)| id[..] == wanted[..]) else {
         return error(ctx, WSAEINVAL, SOCKET_ERROR, 9);
     };
     let Some(thunk) = crate::win32::kernel32::dynamic_thunk(ctx, dll, function) else {
         return error(ctx, WSAEINVAL, SOCKET_ERROR, 9);
     };
-    let _ = memory.write_ptr(output, u64::from(thunk));
-    if args[6] != 0 {
-        let _ = memory.write_u32(args[6], size);
+    let _ = memory.write_ptr_at(output, u64::from(thunk));
+    if returned != 0 {
+        let _ = memory.write_u32_at(returned, size);
     }
     error(ctx, 0, 0, 9)
 }
@@ -308,7 +311,7 @@ pub(super) fn busy(ctx: &ApiContext) -> bool {
 
 /// Whether `overlapped`'s operation of `socket` (or with it as AcceptEx's
 /// accept socket) is under way.
-pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u32) -> bool {
+pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u64) -> bool {
     ctx.shared.borrow().ext.find::<Ex>().is_some_and(|ex| ex.ops.iter().any(|op| op.overlapped == overlapped && (op.socket == socket || accept::of(&op.kind) == Some(socket))))
 }
 
@@ -332,7 +335,7 @@ fn cancel_where(ctx: &ApiContext, memory: &mut dyn GuestMemory, ours: impl Fn(&O
 
 /// CancelIo or CancelIoEx of `socket`: its operations (AcceptEx's are its
 /// listener's, not its accept socket's) end cancelled.
-pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: Option<u32>) -> bool {
+pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: Option<u64>) -> bool {
     // (A synchronous TransmitFile's or TransmitPackets' too, #1646.)
     let synchronous = overlapped.is_none() && transmit::cancel_synchronous(ctx, socket);
     synchronous | cancel_where(ctx, memory, |op| op.socket == socket && overlapped.is_none_or(|o| o == op.overlapped))

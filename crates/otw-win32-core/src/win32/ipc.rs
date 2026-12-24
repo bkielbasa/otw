@@ -1432,7 +1432,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             loop {
                 // (A socket's receive under way ends in its leaf's poll,
                 // #1517.)
-                let leaf = !pipe && crate::win32::dlls::registry::io_pending(ctx, p(0), p(1));
+                let leaf = !pipe && crate::win32::dlls::registry::io_pending(ctx, p(0), arg(1));
                 // (A folder's ReadDirectoryChangesW under way, #1831.)
                 let watching = !pipe && !leaf && crate::win32::dirwatch::is_pending(ctx, p(0), arg(1));
                 if pipe || watching {
@@ -1524,10 +1524,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         "CancelIo" | "CancelIoEx" => {
             // (A ReadFileEx's or WriteFileEx's runs on OTW's own, #1584.)
             // (Whole: a pipe's operation is under its whole OVERLAPPED,
-            // #1961, a folder's and a ReadFileEx's too, #1979.)
+            // #1961, a folder's, a ReadFileEx's and a socket's too, #1979.)
             let whole = (name == "CancelIoEx" && arg(1) != 0).then(|| crate::win32::io_routines::runs_on(ctx, arg(1)));
-            // (A socket's are still kept under 32-bit ones.)
-            let overlapped = whole.map(|o| o as u32);
+            let overlapped = whole;
             if pipe_end(ctx, p(0)).is_none() {
                 // A console's blocking read (`pipe1518.c x-con-*`, #1579).
                 if name == "CancelIoEx" && overlapped.is_none() && crate::win32::console::is_console(ctx, p(0)) {

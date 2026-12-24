@@ -14,7 +14,7 @@ use crate::platform::prelude::*;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const SOCKET_ERROR: u32 = u32::MAX;
 const AF_INET: u32 = 2;
@@ -92,22 +92,26 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
                 return Some(crate::win32::winsock::ex::lookup(ctx, memory, args));
             }
             // (Nothing written to the count of bytes returned, #1546.)
+            // (The input, the output and the count whole: a 64-bit
+            // program's may be above 4 GiB, #1979.)
+            let counted = crate::win32::x64::whole_arg(ctx, args, 6);
             if args[1] == crate::win32::winsock::unreachable::SIO_UDP_CONNRESET {
-                let code = crate::win32::winsock::unreachable::control(ctx, memory, args[0], args[2], args[3]).err().unwrap_or(0);
+                let input = crate::win32::x64::whole_arg(ctx, args, 2);
+                let code = crate::win32::winsock::unreachable::control(ctx, memory, args[0], input, args[3]).err().unwrap_or(0);
                 set_error(code);
                 return Some(ApiOutcome::new(if code == 0 { 0 } else { SOCKET_ERROR }, count));
             }
             match ioctl(ctx, memory, args, &socket) {
                 Ok(returned) => {
-                    if args[6] != 0 {
-                        let _ = memory.write_u32(args[6], returned);
+                    if counted != 0 {
+                        let _ = memory.write_u32_at(counted, returned);
                     }
                     set_error(0);
                     0
                 }
                 Err((code, returned)) => {
-                    if args[6] != 0 {
-                        let _ = memory.write_u32(args[6], returned);
+                    if counted != 0 {
+                        let _ = memory.write_u32_at(counted, returned);
                     }
                     set_error(code);
                     SOCKET_ERROR
@@ -339,7 +343,9 @@ pub fn ipv6_text(bytes: &[u8]) -> String {
 /// Carry out a socket control code: the bytes returned, or the error and
 /// the bytes the output needs.
 fn ioctl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], socket: &Socket) -> Result<u32, (u32, u32)> {
-    let (input, input_length, output, output_length) = (args[2], args[3], args[4], args[5]);
+    // (Whole, #1979.)
+    let (input, output) = (crate::win32::x64::whole_arg(ctx, args, 2), crate::win32::x64::whole_arg(ctx, args, 4));
+    let (input_length, output_length) = (args[3], args[5]);
     let size = memory.ptr_size();
     match args[1] {
         FIONBIO | FIONREAD => {
@@ -359,7 +365,7 @@ fn ioctl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], socket: &
             if output == 0 || output_length < size {
                 return Err((WSAEFAULT, size));
             }
-            let _ = memory.write_ptr(output, args[0] as u64);
+            let _ = memory.write_ptr_at(output, args[0] as u64);
             Ok(size)
         }
         // SOCKET_ADDRESS_LIST: the machine's own addresses.
@@ -369,7 +375,7 @@ fn ioctl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], socket: &
             if output == 0 || output_length < bytes.len() as u32 {
                 return Err((WSAEFAULT, bytes.len() as u32));
             }
-            let _ = memory.write_bytes(output, &bytes);
+            let _ = memory.write_bytes_at(output, &bytes);
             Ok(bytes.len() as u32)
         }
         // The host's TCP keeps its own keep-alive timing; OTW cannot set it.
@@ -386,7 +392,7 @@ fn ioctl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], socket: &
 
 /// A SOCKET_ADDRESS_LIST at `at`: the count, one SOCKET_ADDRESS
 /// (lpSockaddr, iSockaddrLength) per address, then the SOCKADDR_INs.
-pub fn address_list(addresses: &[Ipv4Addr], at: u32, size: u32) -> Vec<u8> {
+pub fn address_list(addresses: &[Ipv4Addr], at: u64, size: u32) -> Vec<u8> {
     let entry = 2 * size;
     let header = size; // iAddressCount, padded to the entries' alignment
     let sockaddrs = header + entry * addresses.len() as u32;
@@ -395,7 +401,7 @@ pub fn address_list(addresses: &[Ipv4Addr], at: u32, size: u32) -> Vec<u8> {
     for (index, address) in addresses.iter().enumerate() {
         let entry_at = (header + entry * index as u32) as usize;
         let sockaddr_at = sockaddrs + 16 * index as u32;
-        bytes[entry_at..entry_at + size as usize].copy_from_slice(&(at as u64 + sockaddr_at as u64).to_le_bytes()[..size as usize]);
+        bytes[entry_at..entry_at + size as usize].copy_from_slice(&(at + sockaddr_at as u64).to_le_bytes()[..size as usize]);
         bytes[entry_at + size as usize..entry_at + size as usize + 4].copy_from_slice(&16u32.to_le_bytes());
         let s = sockaddr_at as usize;
         bytes[s..s + 2].copy_from_slice(&(AF_INET as u16).to_le_bytes());

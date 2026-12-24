@@ -124,7 +124,7 @@ pub(super) fn wanted(input: Option<Vec<u8>>) -> Result<bool, u32> {
 /// WSAIoctl(socket, SIO_UDP_CONNRESET, input, its length): 0 or the
 /// error. A socket not bound yet keeps it for the host socket it gets
 /// ([`adopt`]).
-pub(crate) fn control(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, input: u32, length: u32) -> Result<(), u32> {
+pub(crate) fn control(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, input: u64, length: u32) -> Result<(), u32> {
     let mut shared = ctx.shared.borrow_mut();
     let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) else {
         return Err(super::WSAENOTSOCK);
@@ -132,7 +132,7 @@ pub(crate) fn control(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u3
     if !matches!(entry.kind, GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. }) {
         return Err(super::WSAEINVAL);
     }
-    let bytes = (input != 0).then(|| memory.read_bytes(input, length.min(4) as usize).unwrap_or_default());
+    let bytes = (input != 0).then(|| memory.read_bytes_at(input, length.min(4) as usize).unwrap_or_default());
     let on = wanted(bytes)?;
     entry.reports_off = !on;
     adopt(entry);

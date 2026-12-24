@@ -56,11 +56,12 @@ pub(super) struct Unsent {
     bytes: Vec<u8>,
     /// How much of `bytes` went already.
     at: usize,
-    /// Overlapped sends made meanwhile: their OVERLAPPED and bytes.
-    queued: VecDeque<(u32, Vec<u8>)>,
+    /// Overlapped sends made meanwhile: their OVERLAPPED (whole: a 64-bit
+    /// program's may be above 4 GiB, #1979) and bytes.
+    queued: VecDeque<(u64, Vec<u8>)>,
     /// Overlapped sends taken since the last poll: their OVERLAPPED, how
     /// they ended and their count.
-    ended: Vec<(u32, u64, u32)>,
+    ended: Vec<(u64, u64, u32)>,
     /// A shutdown asked while bytes were kept: done once they are out.
     shut: Option<Shutdown>,
     /// The host's socket failed taking them: the next send's error.
@@ -224,7 +225,7 @@ pub(super) fn length(entry: &SocketEntry, length: u32) -> usize {
 /// An overlapped WSASend of `bytes` (gathered from its buffers): done in
 /// the call (`Some`, `send`'s outcome), or queued behind what the socket
 /// keeps (`None`: it pends). A non-blocking socket's takes all at once.
-pub(super) fn overlapped_send(shared: &mut SharedState, socket: u32, overlapped: u32, bytes: Vec<u8>, count: usize) -> Option<ApiOutcome> {
+pub(super) fn overlapped_send(shared: &mut SharedState, socket: u32, overlapped: u64, bytes: Vec<u8>, count: usize) -> Option<ApiOutcome> {
     if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) {
         if matches!(entry.kind, GuestSocket::TcpStream(_)) && entry.unsent.failed.is_none() {
             if entry.nonblocking {
@@ -311,20 +312,20 @@ pub(super) fn busy(ctx: &ApiContext) -> bool {
 }
 
 /// Whether `socket`'s overlapped send of `overlapped` is queued.
-pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u32) -> bool {
+pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u64) -> bool {
     let shared = ctx.shared.borrow();
     shared.ext.find::<WinSockState>().and_then(|state| state.sockets.get(&socket)).is_some_and(|entry| entry.unsent.queued.iter().any(|&(o, _)| o == overlapped))
 }
 
 /// CancelIo or CancelIoEx: `socket`'s overlapped sends still queued (of
 /// `overlapped` only, if given) end cancelled: whether there were any.
-pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: Option<u32>) -> bool {
-    let cancelled: Vec<u32> = {
+pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: Option<u64>) -> bool {
+    let cancelled: Vec<u64> = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(entry) = shared.ext.find_mut::<WinSockState>().and_then(|state| state.entry(socket)) else {
             return false;
         };
-        let ours = |o: u32| overlapped.is_none_or(|wanted| wanted == o);
+        let ours = |o: u64| overlapped.is_none_or(|wanted| wanted == o);
         let cancelled = entry.unsent.queued.iter().map(|&(o, _)| o).filter(|&o| ours(o)).collect();
         entry.unsent.queued.retain(|&(o, _)| !ours(o));
         cancelled
@@ -344,9 +345,10 @@ fn must_wait(ctx: &ApiContext, name: &str, args: &[u32]) -> Option<bool> {
     if !matches!(entry.kind, GuestSocket::TcpStream(_)) {
         return None;
     }
+    // (Whole: an OVERLAPPED whose low half is 0 is one, #1979.)
     let overlapped = match name {
-        "WSASend" => args.get(5).is_some_and(|&o| o != 0),
-        "WSASendTo" => args.get(7).is_some_and(|&o| o != 0),
+        "WSASend" => whole_arg_in(&shared, args, 5) != 0,
+        "WSASendTo" => whole_arg_in(&shared, args, 7) != 0,
         _ => false,
     };
     if overlapped && !entry.synchronous {
@@ -470,7 +472,7 @@ fn closing(
     poll(ctx, memory);
     // A close that resets the connection (SO_LINGER on, data unread,
     // #1649): what was kept is dropped, its overlapped sends end aborted.
-    let dropped: Vec<u32> = {
+    let dropped: Vec<u64> = {
         let mut shared = ctx.shared.borrow_mut();
         match shared.ext.find_mut::<WinSockState>().and_then(|state| state.entry(socket)) {
             Some(entry) => {

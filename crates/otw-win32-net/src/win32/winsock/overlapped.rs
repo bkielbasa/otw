@@ -37,6 +37,11 @@
 //!
 //! The receives under way are tried again in the leaf's poll, which every
 //! call and every wait of the process makes.
+//!
+//! A 64-bit program's OVERLAPPED, WSABUF array, buffers, count and flags
+//! may be above 4 GiB (the MSYS2 runtime's heap, #1979): they are kept and
+//! used whole (`whole_arg`); a 64-bit WSABUF is 16 bytes (the length,
+//! padding, the pointer).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -64,9 +69,9 @@ const STATUS_BUFFER_OVERFLOW: u64 = 0x8000_0005;
 #[derive(Clone)]
 struct Receive {
     socket: u32,
-    overlapped: u32,
+    overlapped: u64,
     /// Its WSABUFs (address, length).
-    buffers: Vec<(u32, u32)>,
+    buffers: Vec<(u64, u32)>,
     /// Its flags (MSG_PEEK).
     flags: u32,
     /// Ended in the call with a datagram longer than its buffers (the
@@ -110,7 +115,8 @@ pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
     }
     match name {
         "WSAGetOverlappedResult" => Some(result(ctx, memory, args, count)),
-        "WSASend" | "WSARecv" if args[5] != 0 => {
+        // (An OVERLAPPED whose low half is 0 is one: whole, #1979.)
+        "WSASend" | "WSARecv" if whole_arg(ctx, args, 5) != 0 => {
             let overlapped = ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&args[0]).is_some_and(|entry| !entry.synchronous);
             overlapped.then(|| call(ctx, memory, name, args, count))
         }
@@ -118,56 +124,59 @@ pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
     }
 }
 
-/// The WSABUFs (address, length) of an array of `count`.
-pub(super) fn buffers(memory: &mut dyn GuestMemory, array: u32, count: u32) -> Vec<(u32, u32)> {
+/// The WSABUFs (address, length) of an array of `count` at `array`: 8
+/// bytes each in a 32-bit process, 16 in a 64-bit one (the length, 4
+/// bytes of padding, the pointer), all at their whole addresses.
+pub(super) fn buffers(memory: &mut dyn GuestMemory, array: impl Into<u64>, count: u32) -> Vec<(u64, u32)> {
+    let array = array.into();
     let x64 = memory.ptr_size() == 8;
-    let stride = if x64 { 16 } else { 8 };
-    (0..count.min(64))
+    let stride: u64 = if x64 { 16 } else { 8 };
+    (0..u64::from(count.min(64)))
         .map(|i| {
             let at = array + i * stride;
-            let length = memory.read_u32(at).unwrap_or(0);
-            let va = memory.read_ptr(at + if x64 { 8 } else { 4 }).unwrap_or(0) as u32;
+            let length = memory.read_u32_at(at).unwrap_or(0);
+            let va = memory.read_ptr_at(at + if x64 { 8 } else { 4 }).unwrap_or(0);
             (va, length)
         })
         .collect()
 }
 
 /// The bytes of the buffers together.
-fn gathered(memory: &mut dyn GuestMemory, buffers: &[(u32, u32)]) -> Vec<u8> {
+pub(super) fn gathered(memory: &mut dyn GuestMemory, buffers: &[(u64, u32)]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for &(va, length) in buffers {
         let length = (length as usize).min((256 << 20) - bytes.len().min(256 << 20));
-        bytes.extend(memory.read_bytes(va, length).unwrap_or_default());
+        bytes.extend(memory.read_bytes_at(va, length).unwrap_or_default());
     }
     bytes
 }
 
 /// `send` of the buffers together (not copied into the process's heap:
 /// 32 MB is sent whole, #1620).
-fn send_gathered(shared: &mut SharedState, memory: &mut dyn GuestMemory, socket: u32, buffers: &[(u32, u32)], _flags: u32, count: usize) -> ApiOutcome {
+fn send_gathered(shared: &mut SharedState, memory: &mut dyn GuestMemory, socket: u32, buffers: &[(u64, u32)], _flags: u32, count: usize) -> ApiOutcome {
     let bytes = gathered(memory, buffers);
     send_given(shared, socket, &bytes, count)
 }
 
 /// `bytes` put in the buffers in order (scatter): how many went.
-fn scatter(memory: &mut dyn GuestMemory, bytes: &[u8], buffers: &[(u32, u32)]) -> u32 {
+pub(super) fn scatter(memory: &mut dyn GuestMemory, bytes: &[u8], buffers: &[(u64, u32)]) -> u32 {
     let mut rest = bytes;
     for &(va, length) in buffers {
         let (piece, after) = rest.split_at((length as usize).min(rest.len()));
-        let _ = memory.write_bytes(va, piece);
+        let _ = memory.write_bytes_at(va, piece);
         rest = after;
     }
     (bytes.len() - rest.len()) as u32
 }
 
 /// The buffers' length together (16 MB at most, as `recv`'s).
-fn total(buffers: &[(u32, u32)]) -> u32 {
+fn total(buffers: &[(u64, u32)]) -> u32 {
     buffers.iter().map(|&(_, length)| length).fold(0, u32::saturating_add).min(16 * 1024 * 1024)
 }
 
 /// `recv` of up to `length` bytes into the buffers (scatter): its outcome,
 /// and the bytes put in them (a datagram cut, WSAEMSGSIZE: its start).
-fn recv_scattered(shared: &mut SharedState, memory: &mut dyn GuestMemory, socket: u32, buffers: &[(u32, u32)], length: u32, flags: u32, count: usize) -> (ApiOutcome, u32) {
+fn recv_scattered(shared: &mut SharedState, memory: &mut dyn GuestMemory, socket: u32, buffers: &[(u64, u32)], length: u32, flags: u32, count: usize) -> (ApiOutcome, u32) {
     let temp = shared.heap.alloc(length.max(1)).unwrap_or(0);
     let outcome = recv(shared, memory, &[socket, temp, length, flags], count);
     let cut = outcome.value == SOCKET_ERROR && shared.ext.get::<WinSockState>().last_error == WSAEMSGSIZE;
@@ -184,28 +193,30 @@ fn recv_scattered(shared: &mut SharedState, memory: &mut dyn GuestMemory, socket
 /// bytes said, the flags 0 (`bind1246.c ms1665 wsarecv`, `wsarecv-two`,
 /// #1665).
 pub(super) fn gather_call(shared: &mut SharedState, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> ApiOutcome {
-    let buffers = buffers(memory, args[1], args[2]);
+    // (The array, the count and the flags whole, #1979.)
+    let (array, counted, flags_at) = (whole_arg_in(shared, args, 1), whole_arg_in(shared, args, 3), whole_arg_in(shared, args, 4));
+    let buffers = buffers(memory, array, args[2]);
     let outcome = if name == "WSASend" {
         send_gathered(shared, memory, args[0], &buffers, args[4], count)
     } else {
-        let flags = if args[4] != 0 { memory.read_u32(args[4]).unwrap_or(0) } else { 0 };
+        let flags = if flags_at != 0 { memory.read_u32_at(flags_at).unwrap_or(0) } else { 0 };
         let (outcome, got) = recv_scattered(shared, memory, args[0], &buffers, total(&buffers), flags, count);
-        if args[4] != 0 {
-            let _ = memory.write_u32(args[4], 0);
+        if flags_at != 0 {
+            let _ = memory.write_u32_at(flags_at, 0);
         }
         // (With an OVERLAPPED the count is left: it says the bytes,
         // `synchronous_overflow`.)
-        let overlapped = args.get(5).is_some_and(|&overlapped| overlapped != 0);
-        if outcome.value == SOCKET_ERROR && shared.ext.get::<WinSockState>().last_error == WSAEMSGSIZE && args[3] != 0 && !overlapped {
-            let _ = memory.write_u32(args[3], got);
+        let overlapped = whole_arg_in(shared, args, 5) != 0;
+        if outcome.value == SOCKET_ERROR && shared.ext.get::<WinSockState>().last_error == WSAEMSGSIZE && counted != 0 && !overlapped {
+            let _ = memory.write_u32_at(counted, got);
         }
         outcome
     };
     if outcome.value == SOCKET_ERROR {
         return ApiOutcome::new(SOCKET_ERROR, count);
     }
-    if args[3] != 0 {
-        let _ = memory.write_u32(args[3], outcome.value);
+    if counted != 0 {
+        let _ = memory.write_u32_at(counted, outcome.value);
     }
     ApiOutcome::new(0, count)
 }
@@ -218,15 +229,15 @@ pub(super) fn gather_call(shared: &mut SharedState, memory: &mut dyn GuestMemory
 /// sync-wsarecv-ov`, #1681). The rest of its outcomes are left as they
 /// were (not measured).
 pub(super) fn synchronous_overflow(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], outcome: ApiOutcome) -> ApiOutcome {
-    if name != "WSARecv" || args.len() < 6 || args[5] == 0 || outcome.value != SOCKET_ERROR {
+    if name != "WSARecv" || args.len() < 6 || whole_arg(ctx, args, 5) == 0 || outcome.value != SOCKET_ERROR {
         return outcome;
     }
     let cut = ctx.shared.borrow().ext.get::<WinSockState>().last_error == WSAEMSGSIZE;
     if !cut {
         return outcome;
     }
-    let (socket, overlapped) = (args[0], args[5]);
-    let got = total(&buffers(memory, args[1], args[2]));
+    let (socket, overlapped) = (args[0], whole_arg(ctx, args, 5));
+    let got = total(&buffers(memory, whole_arg(ctx, args, 1), args[2]));
     crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
     crate::win32::kernel32::end_handle_io(ctx, memory, socket, overlapped, STATUS_BUFFER_OVERFLOW, got, true, false);
     // (SOCKET_ERROR still: the error is WSA_IO_PENDING.)
@@ -235,8 +246,10 @@ pub(super) fn synchronous_overflow(ctx: &ApiContext, memory: &mut dyn GuestMemor
 }
 
 fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> ApiOutcome {
-    let (socket, overlapped) = (args[0], args[5]);
-    let buffers = buffers(memory, args[1], args[2]);
+    // (The OVERLAPPED, the array, the count and the flags whole, #1979.)
+    let (socket, overlapped) = (args[0], whole_arg(ctx, args, 5));
+    let (counted, flags_at) = (whole_arg(ctx, args, 3), whole_arg(ctx, args, 4));
+    let buffers = buffers(memory, whole_arg(ctx, args, 1), args[2]);
     crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
     // A connection reset stays so: each call after fails at once (the
     // host's socket says it once, then that it ended).
@@ -255,16 +268,16 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
         if outcome.value == SOCKET_ERROR {
             return outcome;
         }
-        if args[3] != 0 {
-            let _ = memory.write_u32(args[3], outcome.value);
+        if counted != 0 {
+            let _ = memory.write_u32_at(counted, outcome.value);
         }
         crate::win32::kernel32::end_handle_io(ctx, memory, socket, overlapped, 0, outcome.value, true, false);
         set_last_error(ctx, 0);
         return ApiOutcome::new(0, count);
     }
-    let flags = if args[4] != 0 { memory.read_u32(args[4]).unwrap_or(0) } else { 0 };
-    if args[4] != 0 {
-        let _ = memory.write_u32(args[4], 0);
+    let flags = if flags_at != 0 { memory.read_u32_at(flags_at).unwrap_or(0) } else { 0 };
+    if flags_at != 0 {
+        let _ = memory.write_u32_at(flags_at, 0);
     }
     let mut receive = Receive { socket, overlapped, buffers, flags, overflow: None };
     // One made after another under way waits behind it.
@@ -275,8 +288,8 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
             // and ends at the next poll (`ms1665 ov-wsarecv`, #1665).
             Tried::Overflow(bytes) => receive.overflow = Some(bytes),
             Tried::Done(bytes) => {
-                if args[3] != 0 {
-                    let _ = memory.write_u32(args[3], bytes);
+                if counted != 0 {
+                    let _ = memory.write_u32_at(counted, bytes);
                 }
                 crate::win32::kernel32::end_handle_io(ctx, memory, socket, overlapped, 0, bytes, true, bytes == 0);
                 set_last_error(ctx, 0);
@@ -380,7 +393,7 @@ pub(super) fn busy(ctx: &ApiContext) -> bool {
 }
 
 /// Whether `socket`'s receive of `overlapped` is under way.
-pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u32) -> bool {
+pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u64) -> bool {
     ctx.shared.borrow().ext.find::<Receives>().is_some_and(|receives| receives.0.iter().any(|r| r.socket == socket && r.overlapped == overlapped))
         || super::ex::pending(ctx, socket, overlapped)
         || super::stream_send::pending(ctx, socket, overlapped)
@@ -388,7 +401,7 @@ pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u32) -> bool {
 
 /// End `socket`'s receives under way (of `overlapped` only, if given)
 /// with `status`: whether there were any.
-fn end_receives(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: Option<u32>, status: u64) -> bool {
+fn end_receives(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: Option<u64>, status: u64) -> bool {
     let ended: Vec<Receive> = {
         let mut shared = ctx.shared.borrow_mut();
         let receives = &mut shared.ext.get_mut::<Receives>().0;
@@ -404,7 +417,7 @@ fn end_receives(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, ove
 }
 
 /// CancelIo or CancelIoEx of a socket: its receives end cancelled.
-pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: Option<u32>) -> Option<bool> {
+pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: Option<u64>) -> Option<bool> {
     if !ctx.shared.borrow().ext.get::<WinSockState>().sockets.contains_key(&socket) {
         return None;
     }
@@ -453,18 +466,20 @@ fn result(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: u
         set_last_error(ctx, WSAENOTSOCK);
         return ApiOutcome::new(0, count);
     }
-    let size = memory.ptr_size();
+    let size = u64::from(memory.ptr_size());
+    // (The OVERLAPPED, the count and the flags whole, #1979.)
+    let (overlapped, counted, flags_at) = (whole_arg(ctx, args, 1), whole_arg(ctx, args, 2), whole_arg(ctx, args, 4));
     loop {
         poll(ctx, memory);
-        let status = memory.read_ptr(args[1]).unwrap_or(0);
+        let status = memory.read_ptr_at(overlapped).unwrap_or(0);
         if status != STATUS_PENDING {
-            let bytes = memory.read_ptr(args[1] + size).unwrap_or(0) as u32;
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], bytes);
+            let bytes = memory.read_ptr_at(overlapped + size).unwrap_or(0) as u32;
+            if counted != 0 {
+                let _ = memory.write_u32_at(counted, bytes);
             }
             // (A datagram longer than the buffers leaves the flags: #1531.)
-            if args[4] != 0 && status != STATUS_BUFFER_OVERFLOW {
-                let _ = memory.write_u32(args[4], 0);
+            if flags_at != 0 && status != STATUS_BUFFER_OVERFLOW {
+                let _ = memory.write_u32_at(flags_at, 0);
             }
             let error = wsa_error(status);
             set_last_error(ctx, error);

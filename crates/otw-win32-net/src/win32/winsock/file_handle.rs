@@ -254,7 +254,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     };
     let ok = |value: u64, count: usize| Some(ApiOutcome::wide(value, count));
     match name {
-        "ReadFile" | "WriteFile" => Some(read_write(ctx, memory, name == "ReadFile", socket, synchronous, [arg(1), arg(2), arg(3), arg(4)].map(|a| a as u32))),
+        // (The buffer, the count and the OVERLAPPED whole, #1979.)
+        "ReadFile" | "WriteFile" => Some(read_write(ctx, memory, name == "ReadFile", socket, synchronous, [arg(1), arg(2), arg(3), arg(4)])),
         "GetFileType" => ok(FILE_TYPE_PIPE, 1),
         "CloseHandle" => {
             // (Its blocked calls end as CloseHandle's do, `blocking`, #1715.)
@@ -349,9 +350,12 @@ fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, socket
 }
 
 /// ReadFile or WriteFile(socket, buffer, length, &count, overlapped).
-fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket: u32, synchronous: bool, [buffer, length, count, overlapped]: [u32; 4]) -> ApiOutcome {
+/// The buffer, the count and the OVERLAPPED are whole: a 64-bit program's
+/// may be above 4 GiB (#1979).
+fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket: u32, synchronous: bool, [buffer, length, count, overlapped]: [u64; 4]) -> ApiOutcome {
+    let length = length as u32;
     if count != 0 {
-        let _ = memory.write_u32(count, 0);
+        let _ = memory.write_u32_at(count, 0);
     }
     if !synchronous && overlapped == 0 {
         return failed(ctx, ERROR_INVALID_PARAMETER, 5);
@@ -364,10 +368,29 @@ fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket
         // They wait, non-blocking or not (`sync-nb-read`).
         let was = blocking(ctx, socket, false);
         let name = if read { "recv" } else { "send" };
-        let outcome = super::dispatch(ctx, memory, &ImportName::ByName(name.into()), &[socket, buffer, length, 0]);
+        // (A buffer above 4 GiB through a block of the process's heap.)
+        let bounce = u32::try_from(buffer).is_err().then(|| ctx.shared.borrow_mut().heap.alloc(length.max(1))).flatten();
+        if let (Some(temp), false) = (bounce, read) {
+            let bytes = memory.read_bytes_at(buffer, length as usize).unwrap_or_default();
+            let _ = memory.write_bytes(temp, &bytes);
+        }
+        let at = bounce.unwrap_or(buffer as u32);
+        let outcome = super::dispatch(ctx, memory, &ImportName::ByName(name.into()), &[socket, at, length, 0]);
         blocking(ctx, socket, was);
         let bytes = outcome.map(|outcome| outcome.value).unwrap_or(SOCKET_ERROR);
         let error = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
+        if let Some(temp) = bounce {
+            let got = match bytes {
+                SOCKET_ERROR if error == WSAEMSGSIZE => length,
+                SOCKET_ERROR => 0,
+                got => got.min(length),
+            };
+            if read && got != 0 {
+                let bytes = memory.read_bytes(temp, got as usize).unwrap_or_default();
+                let _ = memory.write_bytes_at(buffer, &bytes);
+            }
+            ctx.shared.borrow_mut().heap.free(temp);
+        }
         if bytes == SOCKET_ERROR && error == WSAECONNRESET {
             ctx.shared.borrow_mut().ext.get_mut::<Handles>().reset.insert(socket);
         }
@@ -380,12 +403,12 @@ fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket
                 crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
                 crate::win32::kernel32::end_handle_io(ctx, memory, socket, overlapped, STATUS_BUFFER_OVERFLOW, length, true, false);
             } else if count != 0 {
-                let _ = memory.write_u32(count, length);
+                let _ = memory.write_u32_at(count, length);
             }
         }
         if bytes != SOCKET_ERROR {
             if count != 0 {
-                let _ = memory.write_u32(count, bytes);
+                let _ = memory.write_u32_at(count, bytes);
             }
             // Its OVERLAPPED says how it ended, its event set.
             if overlapped != 0 {
@@ -399,21 +422,23 @@ fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket
         let x64 = memory.ptr_size() == 8;
         let temp = ctx.shared.borrow_mut().heap.alloc(24).unwrap_or(0);
         let _ = memory.write_u32(temp, length);
-        let _ = memory.write_ptr(temp + if x64 { 8 } else { 4 }, u64::from(buffer));
+        let _ = memory.write_ptr(temp + if x64 { 8 } else { 4 }, buffer);
         let _ = memory.write_u32(temp + 16, 0);
         let name = if read { "WSARecv" } else { "WSASend" };
         let flags = if read { temp + 16 } else { 0 };
-        let args = [socket, temp, 1, count, flags, overlapped, 0];
+        let args = [socket, temp, 1, count as u32, flags, overlapped as u32, 0];
+        // (And whole: the count and the OVERLAPPED may be above 4 GiB.)
+        let whole = [u64::from(socket), u64::from(temp), 1, count, u64::from(flags), overlapped, 0];
         // ReadFile and WriteFile are the I/O manager's: the file object's
         // event unset as they start, set as they end without an hEvent, in
         // the call too (`dup1553 readfile-event`, `readfile-noevent`, #1552;
         // `ms1665 wf-event-done-set`, `wf-noevent-done-unset`, #1597).
         file_object::pended(ctx, socket);
-        let outcome = overlapped::dispatch(ctx, memory, name, &args, 7).map_or(SOCKET_ERROR, |outcome| outcome.value);
+        let outcome = crate::win32::x64::as_call(ctx, &whole, || overlapped::dispatch(ctx, memory, name, &args, 7)).map_or(SOCKET_ERROR, |outcome| outcome.value);
         ctx.shared.borrow_mut().heap.free(temp);
         if outcome == SOCKET_ERROR && ctx.shared.borrow().ext.get::<WinSockState>().last_error == 997 {
             file_object::pended(ctx, socket);
-        } else if outcome != SOCKET_ERROR && memory.read_ptr(overlapped + 2 * memory.ptr_size() + 8).unwrap_or(1) == 0 {
+        } else if outcome != SOCKET_ERROR && memory.read_ptr_at(overlapped + 2 * u64::from(memory.ptr_size()) + 8).unwrap_or(1) == 0 {
             file_object::ended(ctx, socket);
         }
         outcome
@@ -437,7 +462,7 @@ pub(super) fn stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle
     let length = length.min(64 << 10) as u32;
     let buffer = ctx.shared.borrow_mut().heap.alloc(length + 4)?;
     let count = buffer + length;
-    let done = read_write(ctx, memory, true, socket, synchronous, [buffer, length, count, 0]).value != 0;
+    let done = read_write(ctx, memory, true, socket, synchronous, [buffer, length, count, 0].map(u64::from)).value != 0;
     let read = done.then(|| memory.read_u32(count).and_then(|bytes| memory.read_bytes(buffer, bytes as usize))).flatten();
     ctx.shared.borrow_mut().heap.free(buffer);
     Some(read)

@@ -324,7 +324,9 @@ pub trait Dll: Sync {
 
     /// CancelIo (`overlapped` None) or CancelIoEx of the leaf's `handle`
     /// (#1517): whether anything was cancelled. `None`: not the leaf's.
-    fn cancel_io(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _handle: u32, _overlapped: Option<u32>) -> Option<bool> {
+    /// The OVERLAPPED is whole: a 64-bit program's may be above 4 GiB
+    /// (#1979).
+    fn cancel_io(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _handle: u32, _overlapped: Option<u64>) -> Option<bool> {
         None
     }
 
@@ -335,8 +337,9 @@ pub trait Dll: Sync {
     }
 
     /// Whether the leaf's `handle` has the I/O of `overlapped` under way,
-    /// to end when the leaf's [`Dll::poll`] sees it end (#1517).
-    fn io_pending(&self, _ctx: &ApiContext, _handle: u32, _overlapped: u32) -> bool {
+    /// to end when the leaf's [`Dll::poll`] sees it end (#1517); the
+    /// OVERLAPPED whole (#1979).
+    fn io_pending(&self, _ctx: &ApiContext, _handle: u32, _overlapped: u64) -> bool {
         false
     }
 
@@ -455,7 +458,7 @@ pub fn overlapped_handle(ctx: &ApiContext, handle: u32) -> Option<bool> {
 }
 
 /// [`Dll::cancel_io`] of the leaf whose `handle` is.
-pub fn cancel_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> Option<bool> {
+pub fn cancel_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u64>) -> Option<bool> {
     dlls().iter().find_map(|leaf| leaf.cancel_io(ctx, memory, handle, overlapped))
 }
 
@@ -477,7 +480,7 @@ pub fn cancel_thread(ctx: &ApiContext, thread: u32) -> bool {
 }
 
 /// Whether a leaf has `handle`'s I/O of `overlapped` under way.
-pub fn io_pending(ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
+pub fn io_pending(ctx: &ApiContext, handle: u32, overlapped: u64) -> bool {
     dlls().iter().any(|leaf| leaf.io_pending(ctx, handle, overlapped))
 }
 

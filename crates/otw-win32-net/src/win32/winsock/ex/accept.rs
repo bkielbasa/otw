@@ -30,7 +30,8 @@ const ROOM: u32 = 32;
 /// An AcceptEx under way.
 pub(in super::super) struct Accept {
     accept: u32,
-    buffer: u32,
+    /// Whole: a 64-bit program's may be above 4 GiB (#1979).
+    buffer: u64,
     data: u32,
     local: u32,
     remote: u32,
@@ -49,7 +50,7 @@ pub(super) fn of(kind: &Kind) -> Option<u32> {
 /// AcceptEx(listener, accept socket, buffer, data length, local address
 /// length, remote address length, &received, overlapped): FALSE.
 pub(super) fn accept_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
-    let (listener, accept, overlapped) = (args[0], args[1], args[7]);
+    let (listener, accept, overlapped) = (args[0], args[1], whole_arg(ctx, args, 7));
     let (listening, fresh) = {
         let shared = ctx.shared.borrow();
         let sockets = &shared.ext.get::<WinSockState>().sockets;
@@ -65,7 +66,7 @@ pub(super) fn accept_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[
     if !listening || !fresh {
         return error(ctx, WSAEINVAL, 0, count);
     }
-    let accept = Accept { accept, buffer: args[2], data: args[3], local: args[4], remote: args[5], made: false };
+    let accept = Accept { accept, buffer: whole_arg(ctx, args, 2), data: args[3], local: args[4], remote: args[5], made: false };
     pends(ctx, Op { socket: listener, overlapped, kind: Kind::Accept(accept) }, 0, count)
 }
 
@@ -136,41 +137,41 @@ pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, listener: u32
             Err(error) => return Step::Ends(status_of(io_error_code(&error)), 0),
         }
     }
-    let _ = memory.write_bytes(accept.buffer, &bytes);
+    let _ = memory.write_bytes_at(accept.buffer, &bytes);
     let (local, remote) = {
         let shared = ctx.shared.borrow();
         let entry = shared.ext.get::<WinSockState>().sockets.get(&accept.accept);
         (entry.and_then(|e| e.local_addr).unwrap_or(ANY), entry.and_then(|e| e.remote_addr).unwrap_or(ANY))
     };
-    let at = accept.buffer + accept.data;
+    let at = accept.buffer + u64::from(accept.data);
     write_address(memory, at, accept.local, local, true);
-    write_address(memory, at + accept.local, accept.remote, remote, false);
+    write_address(memory, at + u64::from(accept.local), accept.remote, remote, false);
     Step::Ends(0, bytes.len() as u32)
 }
 
 /// An address in its block of `length` bytes at `at` (`local`: the first).
-fn write_address(memory: &mut dyn GuestMemory, at: u32, length: u32, address: SocketAddrV4, local: bool) {
+fn write_address(memory: &mut dyn GuestMemory, at: u64, length: u32, address: SocketAddrV4, local: bool) {
     if memory.ptr_size() == 8 {
         let _ = write_sockaddr(memory, at, address);
-        let _ = memory.write_bytes(at + length - 2, &16u16.to_le_bytes());
+        let _ = memory.write_bytes_at(at + u64::from(length) - 2, &16u16.to_le_bytes());
     } else {
         let start = if local {
-            let _ = memory.write_u32(at, 0);
+            let _ = memory.write_u32_at(at, 0);
             at + 4
         } else {
             at
         };
-        let _ = memory.write_u32(start, 1);
-        let _ = memory.write_bytes(start + 4, &14u16.to_le_bytes());
+        let _ = memory.write_u32_at(start, 1);
+        let _ = memory.write_bytes_at(start + 4, &14u16.to_le_bytes());
         let _ = write_sockaddr(memory, start + 6, address);
     }
 }
 
 /// An address's place and length in its block of `length` at `at`.
-fn read_address(memory: &mut dyn GuestMemory, at: u32, length: u32, local: bool) -> (u32, u32) {
-    let u16_at = |memory: &mut dyn GuestMemory, va: u32| memory.read_bytes(va, 2).map_or(0, |b| u32::from(u16::from_le_bytes([b[0], b[1]])));
+fn read_address(memory: &mut dyn GuestMemory, at: u64, length: u32, local: bool) -> (u64, u32) {
+    let u16_at = |memory: &mut dyn GuestMemory, va: u64| memory.read_u16_at(va).map_or(0, u32::from);
     if memory.ptr_size() == 8 {
-        (at, u16_at(memory, at + length.max(2) - 2))
+        (at, u16_at(memory, at + u64::from(length.max(2)) - 2))
     } else {
         let start = if local { at + 4 } else { at };
         (start + 6, u16_at(memory, start + 4) + 2)
@@ -178,17 +179,19 @@ fn read_address(memory: &mut dyn GuestMemory, at: u32, length: u32, local: bool)
 }
 
 /// GetAcceptExSockaddrs(buffer, data length, local length, remote length,
-/// &local, &its length, &remote, &its length).
-pub(super) fn sockaddrs(memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
-    let at = args[0] + args[1];
+/// &local, &its length, &remote, &its length), the buffer and the outs
+/// whole (#1979).
+pub(super) fn sockaddrs(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
+    let w = |i: usize| whole_arg(ctx, args, i);
+    let at = w(0) + u64::from(args[1]);
     let (local, local_length) = read_address(memory, at, args[2], true);
-    let (remote, remote_length) = read_address(memory, at + args[2], args[3], false);
-    for (pointer, length, value, size) in [(args[4], args[5], local, local_length), (args[6], args[7], remote, remote_length)] {
+    let (remote, remote_length) = read_address(memory, at + u64::from(args[2]), args[3], false);
+    for (pointer, length, value, size) in [(w(4), w(5), local, local_length), (w(6), w(7), remote, remote_length)] {
         if pointer != 0 {
-            let _ = memory.write_ptr(pointer, u64::from(value));
+            let _ = memory.write_ptr_at(pointer, value);
         }
         if length != 0 {
-            let _ = memory.write_u32(length, size);
+            let _ = memory.write_u32_at(length, size);
         }
     }
     ApiOutcome::new(0, count)

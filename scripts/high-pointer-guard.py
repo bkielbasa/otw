@@ -194,10 +194,16 @@ GUARDED = {
     # KERNEL32 / OLE32: the waits' handles arrays (#2019).
     "WaitForMultipleObjects", "WaitForMultipleObjectsEx", "MsgWaitForMultipleObjects",
     "MsgWaitForMultipleObjectsEx", "CoWaitForMultipleHandles",
+    # WS2_32 / MSWSOCK: the sockets' OVERLAPPEDs, buffers, counts and flags (#1979).
+    "WSASend", "WSARecv", "WSASendTo", "WSARecvFrom", "WSASendMsg", "WSARecvMsg",
+    "WSAIoctl", "WSAGetOverlappedResult", "AcceptEx", "GetAcceptExSockaddrs", "ConnectEx",
+    "DisconnectEx", "TransmitFile", "TransmitPackets", "ioctlsocket",
 }
 
-# Where they are answered (the 32-bit subsystem's Win32 layer).
-ROOTS = ["crates/otw-win32-core/src/win32"]
+# Where they are answered (the 32-bit subsystem's Win32 layer, and the
+# network leaf's WinSock).
+ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-net/src/win32/winsock",
+         "crates/otw-win32-net/src/win32/winsock.rs", "crates/otw-win32-net/src/win32/ws2.rs"]
 
 CUT = r"(?:p\(\d+\)|args\[\d+\]|arg\(\d+\)\s+as\s+u32)"
 # A cut argument as the address of a memory access or of a string helper;

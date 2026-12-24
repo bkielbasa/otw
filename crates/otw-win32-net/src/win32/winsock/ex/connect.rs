@@ -72,8 +72,8 @@ pub(super) fn again(reused: bool, failed: Option<u32>, waited: Duration) -> bool
 pub(in super::super) struct Connect {
     /// Refused in the call: the error, and when.
     failed: Option<(u32, Instant)>,
-    /// The data to send first (address, length).
-    data: (u32, u32),
+    /// The data to send first (address, whole, #1979; length).
+    data: (u64, u32),
 }
 
 /// The NTSTATUS of a connection that failed with a WinSock error.
@@ -97,7 +97,8 @@ pub(super) fn connect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &
 
 /// `connect_ex`, the tries' pauses timed by `clock` (tests give theirs).
 pub(super) fn connect_ex_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize, clock: &dyn super::super::retry::Clock) -> ApiOutcome {
-    let (socket, overlapped) = (args[0], args[6]);
+    // (The name, the data and the OVERLAPPED whole, #1979.)
+    let (socket, overlapped, name) = (args[0], whole_arg(ctx, args, 6), whole_arg(ctx, args, 1));
     let bound = {
         let shared = ctx.shared.borrow();
         let state = shared.ext.get::<WinSockState>();
@@ -118,7 +119,7 @@ pub(super) fn connect_ex_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
         Ok(reused) => reused,
         Err(code) => return error(ctx, code, 0, count),
     };
-    if args[2] < 16 || read_sockaddr(memory, args[1]).is_none() {
+    if args[2] < 16 || read_sockaddr(memory, name).is_none() {
         return error(ctx, WSAEFAULT, 0, count);
     }
     // Started without waiting, the socket's own blocking mode kept; tried
@@ -133,7 +134,9 @@ pub(super) fn connect_ex_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
                 return ControlFlow::Break(None);
             };
             let nonblocking = std::mem::replace(&mut entry.nonblocking, true);
-            let outcome = super::super::connect(&mut shared, memory, &args[..3], 0);
+            // (connect's arguments, the name whole.)
+            let whole = [u64::from(socket), name, u64::from(args[2])];
+            let outcome = crate::win32::x64::as_call_in(&mut shared, &whole, |shared| super::super::connect(shared, memory, &args[..3], 0));
             let state = shared.ext.get_mut::<WinSockState>();
             let code = state.last_error;
             if let Some(entry) = state.entry(socket) {
@@ -148,7 +151,7 @@ pub(super) fn connect_ex_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
         }
         ControlFlow::Break(code.map(|code| (code, Instant::now())))
     });
-    let connect = Connect { failed, data: (args[3], args[4]) };
+    let connect = Connect { failed, data: (whole_arg(ctx, args, 3), args[4]) };
     pends(ctx, Op { socket, overlapped, kind: Kind::Connect(connect) }, 0, count)
 }
 
@@ -157,7 +160,7 @@ pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, 
     if let Some((code, when)) = connect.failed {
         return if when.elapsed() < ANSWER { Step::Waits } else { Step::Ends(connect_status(code), 0) };
     }
-    let data = memory.read_bytes(connect.data.0, connect.data.1.min(16 * 1024 * 1024) as usize).unwrap_or_default();
+    let data = memory.read_bytes_at(connect.data.0, connect.data.1.min(16 * 1024 * 1024) as usize).unwrap_or_default();
     {
         let mut shared = ctx.shared.borrow_mut();
         let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) else {
@@ -184,7 +187,7 @@ pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, 
 
 /// DisconnectEx(socket, overlapped, flags, reserved): FALSE.
 pub(super) fn disconnect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
-    let (socket, overlapped, flags) = (args[0], args[1], args[2]);
+    let (socket, overlapped, flags) = (args[0], whole_arg(ctx, args, 1), args[2]);
     if !ctx.shared.borrow().ext.get::<WinSockState>().sockets.contains_key(&socket) {
         return error(ctx, WSAENOTSOCK, 0, count);
     }

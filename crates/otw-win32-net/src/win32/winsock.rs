@@ -23,8 +23,10 @@ use std::{
 use crate::{
     kernel::pe::ImportName,
     win32::firewall::{self, Transport},
-    win32::{ApiContext, ApiOutcome, GuestMemory, GuestMessage, SharedState},
+    win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt, GuestMessage, SharedState},
 };
+// (A 64-bit program's pointers above 4 GiB taken whole, #1979.)
+use crate::win32::x64::{whole_arg, whole_arg_in};
 
 mod names;
 mod select;
@@ -806,9 +808,11 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
         return super::ws2::dispatch(ctx, memory, name, args);
     }
     if WAITING_CALLS.contains(&name.as_str()) {
+        // (Its whole arguments as it was made, after the wait too, #1979.)
+        let whole = crate::win32::x64::whole_args(ctx, args);
         let outcome = waiting_call(ctx, memory, name, args, count);
         // (A synchronous socket's WSARecv with an OVERLAPPED, #1681.)
-        return Some(overlapped::synchronous_overflow(ctx, memory, name, args, outcome));
+        return Some(crate::win32::x64::as_call(ctx, &whole, || overlapped::synchronous_overflow(ctx, memory, name, args, outcome)));
     }
     if name == "connect" {
         // (Before the machine has an address: waited for without the
@@ -817,7 +821,11 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
         // the lock too, #1736.)
         let machine = address_wait::Running::new();
         let clock = retry::Running::new();
-        let outcome = address_wait::connect(ctx, memory, args[0], count, &machine, |ctx, memory| retry::connect(ctx, memory, &clock, |ctx, memory| dispatch_once(ctx, memory, name, args, count)))?;
+        // (Each try with the call's whole arguments, #1979.)
+        let whole = crate::win32::x64::whole_args(ctx, args);
+        let outcome = address_wait::connect(ctx, memory, args[0], count, &machine, |ctx, memory| {
+            retry::connect(ctx, memory, &clock, |ctx, memory| crate::win32::x64::as_call(ctx, &whole, || dispatch_once(ctx, memory, name, args, count)))
+        })?;
         return Some(connect_waiting(ctx, memory, args, count, outcome));
     }
     let outcome = dispatch_once(ctx, memory, name, args, count);
@@ -913,6 +921,9 @@ fn waiting_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 
 fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> ApiOutcome {
     let started = Instant::now();
+    // The call's whole arguments, as it was made: each try sees them, not
+    // those of a call another thread made while this one slept (#1979).
+    let whole = crate::win32::x64::whole_args(ctx, args);
     loop {
         // (Before the socket is looked at again: closed, its value may be
         // a new socket's, #1715.)
@@ -926,7 +937,7 @@ fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u
             }
             None => (false, None),
         };
-        let outcome = dispatch_once(ctx, memory, &name.to_string(), args, count).unwrap_or_else(|| ApiOutcome::new(SOCKET_ERROR, count));
+        let outcome = crate::win32::x64::as_call(ctx, &whole, || dispatch_once(ctx, memory, &name.to_string(), args, count)).unwrap_or_else(|| ApiOutcome::new(SOCKET_ERROR, count));
         let shared = ctx.shared.borrow();
         if let Some(entry) = shared.ext.get::<WinSockState>().sockets.get(&args[0]) {
             set_system_nonblocking(entry, entry.nonblocking);
@@ -1565,8 +1576,10 @@ fn peer_name(
     ok(shared.ext.get_mut::<WinSockState>(), 0, count)
 }
 
-fn read_sockaddr(memory: &mut dyn GuestMemory, va: u32) -> Option<SocketAddrV4> {
-    let bytes = memory.read_bytes(va, 16)?;
+/// The SOCKADDR_IN at `va` (whole: a 64-bit program's may be above 4 GiB,
+/// #1979).
+fn read_sockaddr(memory: &mut dyn GuestMemory, va: impl Into<u64>) -> Option<SocketAddrV4> {
+    let bytes = memory.read_bytes_at(va.into(), 16)?;
     if u16::from_le_bytes([bytes[0], bytes[1]]) != AF_INET {
         return None;
     }
@@ -1577,14 +1590,14 @@ fn read_sockaddr(memory: &mut dyn GuestMemory, va: u32) -> Option<SocketAddrV4> 
 
 fn write_sockaddr(
     memory: &mut dyn GuestMemory,
-    va: u32,
+    va: impl Into<u64>,
     address: SocketAddrV4,
 ) -> Option<()> {
     let mut bytes = [0u8; 16];
     bytes[0..2].copy_from_slice(&AF_INET.to_le_bytes());
     bytes[2..4].copy_from_slice(&address.port().to_be_bytes());
     bytes[4..8].copy_from_slice(&address.ip().octets());
-    memory.write_bytes(va, &bytes)
+    memory.write_bytes_at(va.into(), &bytes)
 }
 
 fn bind(
@@ -1664,7 +1677,8 @@ fn connect(
     count: usize,
 ) -> ApiOutcome {
     shared.ext.get_mut::<WinSockState>().closing = false;
-    let Some(address) = read_sockaddr(memory, args[1]) else {
+    // (The name whole: ConnectEx's may be above 4 GiB, #1979.)
+    let Some(address) = read_sockaddr(memory, whole_arg_in(shared, args, 1)) else {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
     };
     if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&args[0]) {
@@ -2087,9 +2101,12 @@ fn ioctlsocket(
     if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&args[0]) {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count);
     }
+    // (The value's place whole: a 64-bit program's may be above 4 GiB,
+    // #1979.)
+    let value = whole_arg_in(shared, args, 2);
     match args[1] {
         FIONBIO => {
-            let enabled = memory.read_u32(args[2]).unwrap_or(0) != 0;
+            let enabled = memory.read_u32_at(value).unwrap_or(0) != 0;
             let result = match &mut shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap().kind {
                 GuestSocket::TcpListener { listener, .. } => listener.set_nonblocking(enabled),
                 GuestSocket::TcpStream(stream) => stream.set_nonblocking(enabled),
@@ -2126,7 +2143,7 @@ fn ioctlsocket(
                 }
                 _ => 0,
             };
-            match memory.write_u32(args[2], available as u32) {
+            match memory.write_u32_at(value, available as u32) {
                 Some(()) => ok(shared.ext.get_mut::<WinSockState>(), 0, count),
                 None => fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count),
             }
@@ -2153,9 +2170,11 @@ pub fn socket(ctx: &ApiContext, handle: u32) -> Option<super::ws2::Socket> {
 }
 
 /// ioctlsocket(socket, command, &value): 0, or the WinSock error.
-pub fn ioctlsocket_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, command: u32, value: u32) -> u32 {
+/// The value's place whole (WSAIoctl's may be above 4 GiB, #1979).
+pub fn ioctlsocket_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, command: u32, value: u64) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
-    let outcome = ioctlsocket(&mut shared, memory, &[handle, command, value], 3);
+    let whole = [u64::from(handle), u64::from(command), value];
+    let outcome = crate::win32::x64::as_call_in(&mut shared, &whole, |shared| ioctlsocket(shared, memory, &[handle, command, value as u32], 3));
     if outcome.value == SOCKET_ERROR { shared.ext.get_mut::<WinSockState>().last_error } else { 0 }
 }
 
@@ -2284,11 +2303,11 @@ impl crate::win32::dlls::Dll for Network {
         overlapped::busy(ctx) || events::busy(ctx) || stream_send::busy(ctx)
     }
 
-    fn io_pending(&self, ctx: &ApiContext, handle: u32, overlapped: u32) -> bool {
+    fn io_pending(&self, ctx: &ApiContext, handle: u32, overlapped: u64) -> bool {
         overlapped::pending(ctx, file_handle::socket_of(ctx, handle), overlapped)
     }
 
-    fn cancel_io(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> Option<bool> {
+    fn cancel_io(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u64>) -> Option<bool> {
         let socket = file_handle::socket_of(ctx, handle);
         let cancelled = overlapped::cancel(ctx, memory, socket, overlapped)?;
         // (And its blocking calls, #1579.)
@@ -2389,6 +2408,8 @@ pub(crate) mod ex;
 mod ordinal_tests;
 #[cfg(test)]
 mod overlapped_tests;
+#[cfg(test)]
+mod high_tests; // (#1979)
 #[cfg(test)]
 mod ports_tests;
 #[cfg(test)]

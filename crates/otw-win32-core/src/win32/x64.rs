@@ -567,10 +567,14 @@ pub fn whole_args(ctx: &ApiContext, narrow: &[u32]) -> Vec<u64> {
 /// 64-bit program's pointer argument as, to read and write through it
 /// above 4 GiB (`GuestMemoryAt`, #1919). 0 past the arguments.
 pub fn whole_arg(ctx: &ApiContext, narrow: &[u32], index: usize) -> u64 {
+    whole_arg_in(&ctx.shared.borrow(), narrow, index)
+}
+
+/// [`whole_arg`] for a handler that holds the process's state borrowed.
+pub fn whole_arg_in(shared: &crate::win32::SharedState, narrow: &[u32], index: usize) -> u64 {
     let Some(&low) = narrow.get(index) else {
         return 0;
     };
-    let shared = ctx.shared.borrow();
     let wide = &shared.wide_data.args;
     match wide.get(index) {
         Some(&value) if wide.len() == narrow.len() && value as u32 == low => value,
@@ -585,6 +589,14 @@ pub fn as_call<R>(ctx: &ApiContext, values: &[u64], f: impl FnOnce() -> R) -> R 
     let saved = std::mem::replace(&mut ctx.shared.borrow_mut().wide_data.args, values.to_vec());
     let result = f();
     ctx.shared.borrow_mut().wide_data.args = saved;
+    result
+}
+
+/// [`as_call`] for a handler that holds the process's state borrowed.
+pub fn as_call_in<R>(shared: &mut crate::win32::SharedState, values: &[u64], f: impl FnOnce(&mut crate::win32::SharedState) -> R) -> R {
+    let saved = std::mem::replace(&mut shared.wide_data.args, values.to_vec());
+    let result = f(shared);
+    shared.wide_data.args = saved;
     result
 }
 

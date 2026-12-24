@@ -40,15 +40,16 @@ const MSG_PEEK: u32 = 0x02;
 const MSG_TRUNC: u32 = 0x0100;
 const MSG_CTRUNC: u32 = 0x0200;
 
-/// A datagram receive under way.
+/// A datagram receive under way. Its places are whole: a 64-bit program's
+/// may be above 4 GiB (#1979).
 pub(in super::super) struct Receive {
-    buffers: Vec<(u32, u32)>,
+    buffers: Vec<(u64, u32)>,
     flags: u32,
     /// Where the sender goes, and its length (0: not asked for).
-    from: u32,
-    from_length: u32,
+    from: u64,
+    from_length: u64,
     /// WSARecvMsg's WSAMSG (0: WSARecvFrom).
-    message: u32,
+    message: u64,
     /// Ended in the call with a datagram longer than the buffers (the
     /// bytes put in them): it ends so at the next poll (#1665).
     overflow: Option<u32>,
@@ -56,36 +57,37 @@ pub(in super::super) struct Receive {
 
 /// What a call was given: the socket, the buffers, the flags (WSARecvFrom:
 /// their address), the address and where its length is (WSASendTo: the
-/// length), `&bytes`, the OVERLAPPED and WSARecvMsg's WSAMSG.
+/// length), `&bytes`, the OVERLAPPED and WSARecvMsg's WSAMSG; the places
+/// whole (#1979).
 struct Call {
     socket: u32,
-    buffers: Vec<(u32, u32)>,
+    buffers: Vec<(u64, u32)>,
     flags: u32,
-    flags_at: u32,
-    address: u32,
-    address_length: u32,
-    bytes: u32,
-    overlapped: u32,
-    message: u32,
+    flags_at: u64,
+    address: u64,
+    address_length: u64,
+    bytes: u64,
+    overlapped: u64,
+    message: u64,
 }
 
 /// A WSAMSG's fields: the name, where its length is, the WSABUFs and their
 /// count, and where the flags are.
-fn message(memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u32, u32, u32) {
+fn message(memory: &mut dyn GuestMemory, at: u64) -> (u64, u64, u64, u32, u64) {
     if memory.ptr_size() == 8 {
-        let name = memory.read_ptr(at).unwrap_or(0) as u32;
-        let buffers = memory.read_ptr(at + 16).unwrap_or(0) as u32;
-        (name, at + 8, buffers, memory.read_u32(at + 24).unwrap_or(0), at + 48)
+        let name = memory.read_ptr_at(at).unwrap_or(0);
+        let buffers = memory.read_ptr_at(at + 16).unwrap_or(0);
+        (name, at + 8, buffers, memory.read_u32_at(at + 24).unwrap_or(0), at + 48)
     } else {
-        let read = |memory: &mut dyn GuestMemory, va: u32| memory.read_u32(va).unwrap_or(0);
-        (read(memory, at), at + 4, read(memory, at + 8), read(memory, at + 12), at + 24)
+        let read = |memory: &mut dyn GuestMemory, va: u64| memory.read_u32_at(va).unwrap_or(0);
+        (u64::from(read(memory, at)), at + 4, u64::from(read(memory, at + 8)), read(memory, at + 12), at + 24)
     }
 }
 
 /// A WSAMSG's Control: where its length is, the length, the buffer.
-fn control(memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u64) {
-    let (length_at, buffer) = if memory.ptr_size() == 8 { (at + 32, memory.read_ptr(at + 40).unwrap_or(0)) } else { (at + 16, u64::from(memory.read_u32(at + 20).unwrap_or(0))) };
-    (length_at, memory.read_u32(length_at).unwrap_or(0), buffer)
+fn control(memory: &mut dyn GuestMemory, at: u64) -> (u64, u32, u64) {
+    let (length_at, buffer) = if memory.ptr_size() == 8 { (at + 32, memory.read_ptr_at(at + 40).unwrap_or(0)) } else { (at + 16, u64::from(memory.read_u32_at(at + 20).unwrap_or(0))) };
+    (length_at, memory.read_u32_at(length_at).unwrap_or(0), buffer)
 }
 
 /// Whether WSARecvMsg refuses a WSAMSG's Control with WSAEFAULT: a NULL
@@ -104,7 +106,7 @@ pub(super) fn control_refused(length: u32, buffer: u64) -> bool {
 /// left as the program passed it, over bytes never written, was a header
 /// of length 0 it walked for good, one processor spinning and its socket
 /// thread stuck (#1785).
-fn control_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: u32, socket: u32, from: Option<SocketAddrV4>) -> bool {
+fn control_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: u64, socket: u32, from: Option<SocketAddrV4>) -> bool {
     let (length_at, room, buffer) = control(memory, message);
     let (asked, local) = ctx.shared.borrow().ext.find::<WinSockState>().and_then(|state| state.sockets.get(&socket)).map_or_else(Default::default, |entry| (entry.control, entry.local_addr));
     let messages = if asked.any() {
@@ -116,14 +118,14 @@ fn control_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: u32, so
     };
     let (written, fits) = super::super::cmsg::fitted(&messages, room, memory.ptr_size() == 8);
     if buffer != 0 && !written.is_empty() {
-        let _ = memory.write_bytes(buffer as u32, written);
+        let _ = memory.write_bytes_at(buffer, written);
     }
-    let _ = memory.write_u32(length_at, messages.len() as u32);
+    let _ = memory.write_u32_at(length_at, messages.len() as u32);
     fits
 }
 
 /// The sender a receive wrote at `from` (0: none asked for).
-fn sender(memory: &mut dyn GuestMemory, from: u32) -> Option<SocketAddrV4> {
+fn sender(memory: &mut dyn GuestMemory, from: u64) -> Option<SocketAddrV4> {
     if from == 0 {
         None
     } else {
@@ -131,38 +133,39 @@ fn sender(memory: &mut dyn GuestMemory, from: u32) -> Option<SocketAddrV4> {
     }
 }
 
-fn read_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Call {
-    let read = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { 0 } else { memory.read_u32(va).unwrap_or(0) };
+fn read_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Call {
+    let read = |memory: &mut dyn GuestMemory, va: u64| if va == 0 { 0 } else { memory.read_u32_at(va).unwrap_or(0) };
+    let w = |i: usize| whole_arg(ctx, args, i);
     match name {
         // (socket, WSABUF[], count, &bytes, &flags, from, &from length, overlapped, routine)
         "WSARecvFrom" => Call {
             socket: args[0],
-            buffers: super::super::overlapped::buffers(memory, args[1], args[2]),
-            flags: read(memory, args[4]),
-            flags_at: args[4],
-            address: args[5],
-            address_length: args[6],
-            bytes: args[3],
-            overlapped: args[7],
+            buffers: super::super::overlapped::buffers(memory, w(1), args[2]),
+            flags: read(memory, w(4)),
+            flags_at: w(4),
+            address: w(5),
+            address_length: w(6),
+            bytes: w(3),
+            overlapped: w(7),
             message: 0,
         },
         // (socket, WSABUF[], count, &bytes, flags, to, to length, overlapped, routine)
         "WSASendTo" => Call {
             socket: args[0],
-            buffers: super::super::overlapped::buffers(memory, args[1], args[2]),
+            buffers: super::super::overlapped::buffers(memory, w(1), args[2]),
             flags: args[4],
             flags_at: 0,
-            address: args[5],
-            address_length: args[6],
-            bytes: args[3],
-            overlapped: args[7],
+            address: w(5),
+            address_length: u64::from(args[6]),
+            bytes: w(3),
+            overlapped: w(7),
             message: 0,
         },
         // (socket, WSAMSG, &bytes, overlapped, routine) and (socket,
         // WSAMSG, flags, &bytes, overlapped, routine)
         _ => {
             let receive = name == "WSARecvMsg";
-            let (name_at, length_at, array, count, flags_at) = message(memory, args[1]);
+            let (name_at, length_at, array, count, flags_at) = message(memory, w(1));
             let buffers = super::super::overlapped::buffers(memory, array, count);
             Call {
                 socket: args[0],
@@ -170,10 +173,10 @@ fn read_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Call {
                 flags: if receive { read(memory, flags_at) } else { args[2] },
                 flags_at: if receive { flags_at } else { 0 },
                 address: name_at,
-                address_length: if receive { length_at } else { read(memory, length_at) },
-                bytes: if receive { args[2] } else { args[3] },
-                overlapped: if receive { args[3] } else { args[4] },
-                message: if receive { args[1] } else { 0 },
+                address_length: if receive { length_at } else { u64::from(read(memory, length_at)) },
+                bytes: if receive { w(2) } else { w(3) },
+                overlapped: if receive { w(3) } else { w(4) },
+                message: if receive { w(1) } else { 0 },
             }
         }
     }
@@ -196,16 +199,21 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let Some(kind) = kind else {
         return error(ctx, WSAENOTSOCK, SOCKET_ERROR, count);
     };
-    let call = read_call(memory, name, args);
-    // A TCP socket's WSARecvFrom and WSASendTo are WSARecv and WSASend.
+    let call = read_call(ctx, memory, name, args);
+    // A TCP socket's WSARecvFrom and WSASendTo are WSARecv and WSASend
+    // (their whole arguments too, #1979).
     if kind == SOCK_STREAM && matches!(name, "WSARecvFrom" | "WSASendTo") {
-        let as_stream = [args[0], args[1], args[2], args[3], args[4], args[7], args[8]];
+        let picked = [0, 1, 2, 3, 4, 7, 8];
+        let as_stream = picked.map(|i| args[i]);
+        let whole = picked.map(|i| whole_arg(ctx, args, i));
         let name = if receive { "WSARecv" } else { "WSASend" };
-        return super::super::overlapped::dispatch(ctx, memory, name, &as_stream, count)
-            .unwrap_or_else(|| super::super::overlapped::gather_call(&mut ctx.shared.borrow_mut(), memory, name, &as_stream, count));
+        return crate::win32::x64::as_call(ctx, &whole, || {
+            super::super::overlapped::dispatch(ctx, memory, name, &as_stream, count)
+                .unwrap_or_else(|| super::super::overlapped::gather_call(&mut ctx.shared.borrow_mut(), memory, name, &as_stream, count))
+        });
     }
     if receive {
-        if call.address != 0 && call.address_length != 0 && memory.read_u32(call.address_length).unwrap_or(0) < 16 {
+        if call.address != 0 && call.address_length != 0 && memory.read_u32_at(call.address_length).unwrap_or(0) < 16 {
             return error(ctx, WSAEFAULT, SOCKET_ERROR, count);
         }
         if call.message != 0 && kind == SOCK_DGRAM {
@@ -228,7 +236,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         return send(ctx, memory, &call, count, true);
     }
     if call.flags_at != 0 && call.message == 0 {
-        let _ = memory.write_u32(call.flags_at, 0);
+        let _ = memory.write_u32_at(call.flags_at, 0);
     }
     let receive = Receive {
         buffers: call.buffers,
@@ -245,7 +253,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             Tried::Failed(code) => return error(ctx, code, SOCKET_ERROR, count),
             Tried::Done(bytes, false) => {
                 if call.bytes != 0 {
-                    let _ = memory.write_u32(call.bytes, bytes);
+                    let _ = memory.write_u32_at(call.bytes, bytes);
                 }
                 crate::win32::kernel32::end_handle_io(ctx, memory, args[0], call.overlapped, 0, bytes, true, false);
                 return error(ctx, 0, 0, count);
@@ -299,7 +307,7 @@ fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, rece
     let mut bytes = 0;
     for &(va, length) in &receive.buffers {
         let (piece, after) = rest.split_at((length as usize).min(rest.len()));
-        let _ = memory.write_bytes(va, piece);
+        let _ = memory.write_bytes_at(va, piece);
         bytes += piece.len() as u32;
         rest = after;
     }
@@ -308,7 +316,7 @@ fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, rece
             let _ = write_sockaddr(memory, receive.from, from);
         }
         if receive.from_length != 0 {
-            let _ = memory.write_u32(receive.from_length, 16);
+            let _ = memory.write_u32_at(receive.from_length, 16);
         }
     }
     // (WSARecvMsg's flags say MSG_TRUNC of a datagram cut, #1665, and
@@ -318,7 +326,7 @@ fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, rece
     if receive.message != 0 {
         let fits = control_data(ctx, memory, receive.message, socket, ipv4(from));
         let (.., flags_at) = message(memory, receive.message);
-        let _ = memory.write_u32(flags_at, if rest.is_empty() { 0 } else { MSG_TRUNC } | if fits { 0 } else { MSG_CTRUNC });
+        let _ = memory.write_u32_at(flags_at,if rest.is_empty() { 0 } else { MSG_TRUNC } | if fits { 0 } else { MSG_CTRUNC });
         cut |= !fits;
     }
     Tried::Done(bytes, cut)
@@ -341,24 +349,46 @@ pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, 
 /// waiting as it does.
 fn receive_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, count: usize) -> ApiOutcome {
     let (va, length) = call.buffers.first().copied().unwrap_or((0, 0));
-    let (mut from, mut from_length) = if call.address != 0 && call.address_length != 0 { (call.address, call.address_length) } else { (0, 0) };
-    // (The sender, for the control messages, even when the program asked
-    // for no name: #1550.)
-    let mut temp = 0;
-    if from == 0 && call.message != 0 {
-        temp = ctx.shared.borrow_mut().heap.alloc(20).unwrap_or(0);
-        if temp != 0 {
-            let _ = memory.write_u32(temp + 16, 16);
-            (from, from_length) = (temp, temp + 16);
-        }
+    let asked = call.address != 0 && call.address_length != 0;
+    // recvfrom into a block of the process's heap, then what it wrote
+    // copied to the program's places: a 64-bit program's buffer, sender
+    // and its length may be above 4 GiB (#1979). (The sender, for the
+    // control messages, even when the program asked for no name: #1550.)
+    let length = length.min(16 * 1024 * 1024);
+    let room = (length + 3) & !3;
+    let Some(temp) = ctx.shared.borrow_mut().heap.alloc(room + 20) else {
+        return error(ctx, WSAENOBUFS, SOCKET_ERROR, count);
+    };
+    let (at, from_at) = (temp + room, temp + room + 16);
+    let before = if asked {
+        let mut bytes = memory.read_bytes_at(call.address, 16).unwrap_or_else(|| vec![0; 16]);
+        bytes.extend(memory.read_u32_at(call.address_length).unwrap_or(0).to_le_bytes());
+        bytes
+    } else {
+        [[0; 16].as_slice(), &16u32.to_le_bytes()].concat()
+    };
+    let _ = memory.write_bytes(at, &before);
+    let (from, from_length) = if asked || call.message != 0 { (at, from_at) } else { (0, 0) };
+    let buffer = if va == 0 { 0 } else { temp };
+    let outcome = waiting_call(ctx, memory, "recvfrom", &[call.socket, buffer, length, call.flags, from, from_length], 6);
+    let code = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
+    let got = match outcome.value {
+        SOCKET_ERROR if code == WSAEMSGSIZE => length,
+        SOCKET_ERROR => 0,
+        got => got.min(length),
+    };
+    if buffer != 0 && got != 0 {
+        let bytes = memory.read_bytes(temp, got as usize).unwrap_or_default();
+        let _ = memory.write_bytes_at(va, &bytes);
     }
-    let outcome = waiting_call(ctx, memory, "recvfrom", &[call.socket, va, length, call.flags, from, from_length], 6);
-    let sent_by = sender(memory, from);
-    if temp != 0 {
-        ctx.shared.borrow_mut().heap.free(temp);
+    let after = memory.read_bytes(at, 20).unwrap_or_default();
+    if asked && after != before {
+        let _ = memory.write_bytes_at(call.address, &after[..16]);
+        let _ = memory.write_bytes_at(call.address_length, &after[16..]);
     }
+    let sent_by = if from == 0 { None } else { sender(memory, u64::from(at)) };
+    ctx.shared.borrow_mut().heap.free(temp);
     if outcome.value == SOCKET_ERROR {
-        let code = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
         // A datagram longer than the buffer: its start there and its bytes
         // said; WSARecvMsg's flags MSG_TRUNC, WSARecvFrom's 0 (`ms1665
         // wsarecvfrom`, `wsarecvmsg`, #1665), its control messages given
@@ -366,10 +396,10 @@ fn receive_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, coun
         if code == WSAEMSGSIZE {
             let fits = call.message == 0 || control_data(ctx, memory, call.message, call.socket, sent_by);
             if call.flags_at != 0 {
-                let _ = memory.write_u32(call.flags_at, if call.message != 0 { MSG_TRUNC } else { 0 } | if fits { 0 } else { MSG_CTRUNC });
+                let _ = memory.write_u32_at(call.flags_at, if call.message != 0 { MSG_TRUNC } else { 0 } | if fits { 0 } else { MSG_CTRUNC });
             }
             if call.bytes != 0 {
-                let _ = memory.write_u32(call.bytes, length);
+                let _ = memory.write_u32_at(call.bytes, length);
             }
         }
         return error(ctx, code, SOCKET_ERROR, count);
@@ -378,10 +408,10 @@ fn receive_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, coun
     // datagram taken and its bytes said (`pk-room-first`, #1550).
     let fits = call.message == 0 || control_data(ctx, memory, call.message, call.socket, sent_by);
     if call.flags_at != 0 {
-        let _ = memory.write_u32(call.flags_at, if fits { 0 } else { MSG_CTRUNC });
+        let _ = memory.write_u32_at(call.flags_at, if fits { 0 } else { MSG_CTRUNC });
     }
     if call.bytes != 0 {
-        let _ = memory.write_u32(call.bytes, outcome.value);
+        let _ = memory.write_u32_at(call.bytes, outcome.value);
     }
     if !fits {
         return error(ctx, WSAEMSGSIZE, SOCKET_ERROR, count);
@@ -392,15 +422,25 @@ fn receive_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, coun
 /// A send of the buffers together to the address (or the socket's peer),
 /// done in the call; `overlapped`: its packet posted.
 fn send(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, count: usize, overlapped: bool) -> ApiOutcome {
-    let mut bytes = Vec::new();
-    for &(va, length) in &call.buffers {
-        bytes.extend(memory.read_bytes(va, length as usize).unwrap_or_default());
-    }
+    let bytes = super::super::overlapped::gathered(memory, &call.buffers);
     let outcome = {
+        // (The bytes and the destination copied to the process's heap for
+        // sendto: a 64-bit program's may be above 4 GiB, #1979.)
         let mut shared = ctx.shared.borrow_mut();
-        let temp = shared.heap.alloc(bytes.len().max(1) as u32).unwrap_or(0);
+        let room = (bytes.len() as u32 + 3) & !3;
+        let address_length = call.address_length.min(128) as u32;
+        let temp = shared.heap.alloc(room + address_length.max(1)).unwrap_or(0);
         let _ = memory.write_bytes(temp, &bytes);
-        let outcome = sendto(&mut shared, memory, &[call.socket, temp, bytes.len() as u32, call.flags, call.address, call.address_length], 6);
+        let address = match (call.address, memory.read_bytes_at(call.address, address_length as usize)) {
+            (0, _) => 0,
+            (_, Some(to)) => {
+                let _ = memory.write_bytes(temp + room, &to);
+                temp + room
+            }
+            // (One that cannot be read, as sendto finds it.)
+            (_, None) => call.address as u32,
+        };
+        let outcome = sendto(&mut shared, memory, &[call.socket, temp, bytes.len() as u32, call.flags, address, call.address_length as u32], 6);
         shared.heap.free(temp);
         outcome
     };
@@ -409,7 +449,7 @@ fn send(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, count: usiz
         return error(ctx, code, SOCKET_ERROR, count);
     }
     if call.bytes != 0 {
-        let _ = memory.write_u32(call.bytes, outcome.value);
+        let _ = memory.write_u32_at(call.bytes, outcome.value);
     }
     if overlapped {
         crate::win32::kernel32::end_handle_io(ctx, memory, call.socket, call.overlapped, 0, outcome.value, true, false);

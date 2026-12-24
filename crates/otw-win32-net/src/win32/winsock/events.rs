@@ -383,7 +383,8 @@ pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
         "WSAAsyncSelect" => Some(select(ctx, args[0], asked, Some(Notify::Message { window: args[1], message: args[2] }), args[3], count)),
         "WSAEnumNetworkEvents" => Some(enumerate(ctx, memory, args, count)),
         "WSAPoll" => Some(super::poll::poll(ctx, memory, args, count)),
-        "ioctlsocket" if args[1] == FIONBIO && memory.read_u32(args[2]) == Some(0) && refuses_blocking(ctx, args[0], asked) => {
+        // (The value's place whole, #1979.)
+        "ioctlsocket" if args[1] == FIONBIO && memory.read_u32_at(whole_arg(ctx, args, 2)) == Some(0) && refuses_blocking(ctx, args[0], asked) => {
             let mut shared = ctx.shared.borrow_mut();
             Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEINVAL, count))
         }

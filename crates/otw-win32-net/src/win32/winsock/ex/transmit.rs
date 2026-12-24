@@ -146,7 +146,7 @@ fn refuse(ctx: &ApiContext, code: u32, count: usize) -> ApiOutcome {
 }
 
 /// The call's start: WSAENOTSOCK, or its OVERLAPPED marked pending.
-fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: u32) -> bool {
+fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: u64) -> bool {
     if !ctx.shared.borrow().ext.get::<WinSockState>().sockets.contains_key(&socket) {
         return false;
     }
@@ -181,30 +181,30 @@ fn file_piece(ctx: &ApiContext, handle: u32, at: u64, count: u32) -> Result<Resu
 /// TransmitFile(socket, file, bytes to write, bytes per send, overlapped,
 /// buffers, flags): TRUE, or FALSE (WSA_IO_PENDING for one that pends).
 pub(super) fn transmit_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
-    let (socket, file, bytes, overlapped, buffers, flags) = (args[0], args[1], args[2], args[4], args[5], args[6]);
+    // (The OVERLAPPED, the buffers and what they point to whole, #1979.)
+    let (socket, file, bytes, overlapped, buffers, flags) = (args[0], args[1], args[2], whole_arg(ctx, args, 4), whole_arg(ctx, args, 5), args[6]);
     if !begin(ctx, memory, socket, overlapped) {
         return refuse(ctx, WSAENOTSOCK, count);
     }
     if let Some(code) = refused(ctx, socket, flags, false) {
         return refuse(ctx, code, count);
     }
-    let size = memory.ptr_size();
+    let size = u64::from(memory.ptr_size());
     // TRANSMIT_FILE_BUFFERS: Head, HeadLength, Tail, TailLength (pointer
     // aligned).
-    let buffer = |memory: &mut dyn GuestMemory, at: u32| {
-        let pointer = memory.read_ptr(at).unwrap_or(0) as u32;
-        let length = memory.read_u32(at + size).unwrap_or(0);
-        if buffers == 0 || pointer == 0 { Vec::new() } else { memory.read_bytes(pointer, length as usize).unwrap_or_default() }
+    let buffer = |memory: &mut dyn GuestMemory, at: u64| {
+        if buffers == 0 {
+            return Vec::new();
+        }
+        let pointer = memory.read_ptr_at(at).unwrap_or(0);
+        let length = memory.read_u32_at(at + size).unwrap_or(0);
+        if pointer == 0 { Vec::new() } else { memory.read_bytes_at(pointer, length as usize).unwrap_or_default() }
     };
     let (head, tail) = (buffer(memory, buffers), buffer(memory, buffers + 2 * size));
     let mut pieces = VecDeque::from([Piece::Bytes(head)]);
     let mut ends = None;
     if file != 0 {
-        let at = if overlapped == 0 {
-            0
-        } else {
-            u64::from(memory.read_u32(overlapped + 2 * size + 4).unwrap_or(0)) << 32 | u64::from(memory.read_u32(overlapped + 2 * size).unwrap_or(0))
-        };
+        let at = if overlapped == 0 { 0 } else { u64::from(memory.read_u32_at(overlapped + 2 * size + 4).unwrap_or(0)) << 32 | u64::from(memory.read_u32_at(overlapped + 2 * size).unwrap_or(0)) };
         match file_piece(ctx, file, at, bytes) {
             Ok(Ok(piece)) => pieces.push_back(piece),
             Ok(Err(code)) => return refuse(ctx, code, count),
@@ -219,7 +219,8 @@ pub(super) fn transmit_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, args
 /// TransmitPackets(socket, elements, their count, bytes per send,
 /// overlapped, flags).
 pub(super) fn transmit_packets(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
-    let (socket, elements, n, overlapped, flags) = (args[0], args[1], args[2], args[4], args[5]);
+    // (The elements, their buffers and the OVERLAPPED whole, #1979.)
+    let (socket, elements, n, overlapped, flags) = (args[0], whole_arg(ctx, args, 1), args[2], whole_arg(ctx, args, 4), args[5]);
     if !begin(ctx, memory, socket, overlapped) {
         return refuse(ctx, WSAENOTSOCK, count);
     }
@@ -233,20 +234,20 @@ pub(super) fn transmit_packets(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
     for i in 0..n {
         // TRANSMIT_PACKETS_ELEMENT: flags, length, then (8-aligned) the
         // offset and the file, or the buffer: 24 bytes in either size.
-        let at = elements + i * 24;
-        let kind = memory.read_u32(at).unwrap_or(0);
-        let length = memory.read_u32(at + 4).unwrap_or(0);
+        let at = elements + u64::from(i) * 24;
+        let kind = memory.read_u32_at(at).unwrap_or(0);
+        let length = memory.read_u32_at(at + 4).unwrap_or(0);
         match kind & !TP_ELEMENT_EOP {
             TP_ELEMENT_MEMORY => {
-                let buffer = memory.read_ptr(at + 8).unwrap_or(0) as u32;
-                pieces.push_back(Piece::Bytes(memory.read_bytes(buffer, length as usize).unwrap_or_default()));
+                let buffer = memory.read_ptr_at(at + 8).unwrap_or(0);
+                pieces.push_back(Piece::Bytes(memory.read_bytes_at(buffer, length as usize).unwrap_or_default()));
             }
             TP_ELEMENT_FILE => {
-                let offset = u64::from(memory.read_u32(at + 8).unwrap_or(0)) | u64::from(memory.read_u32(at + 12).unwrap_or(0)) << 32;
+                let offset = memory.read_u64_at(at + 8).unwrap_or(0);
                 if (offset as i64) < 0 {
                     return refuse(ctx, ERROR_INVALID_PARAMETER, count);
                 }
-                let handle = memory.read_ptr(at + 16).unwrap_or(0) as u32;
+                let handle = memory.read_ptr_at(at + 16).unwrap_or(0) as u32;
                 match file_piece(ctx, handle, offset, length) {
                     Ok(Ok(piece)) => pieces.push_back(piece),
                     Ok(Err(code)) => return refuse(ctx, code, count),
@@ -265,7 +266,7 @@ pub(super) fn transmit_packets(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
 }
 
 /// Send it all in the call (no OVERLAPPED), or pend.
-fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: u32, mut transmit: Transmit, count: usize) -> ApiOutcome {
+fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, overlapped: u64, mut transmit: Transmit, count: usize) -> ApiOutcome {
     if overlapped != 0 {
         // (What the connection takes now is sent in the call; it ends in
         // the poll all the same, as on Windows, where it always pends.)
