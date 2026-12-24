@@ -144,6 +144,12 @@ GUARDED = {
     # KERNEL32: a file's information, links and locks (#2007).
     "SetFileInformationByHandle", "CreateHardLinkW", "CreateHardLinkA", "CreateSymbolicLinkW",
     "CreateSymbolicLinkA", "LockFileEx", "UnlockFileEx",
+    # The clock, the DPI, the displays, the devices, names and locales (#2007).
+    "RtlQueryPerformanceCounter", "GetUserDefaultLocaleName", "LCIDToLocaleName",
+    "GetDpiForMonitor", "GetProcessDpiAwareness", "DwmGetCompositionTimingInfo",
+    "EnumDisplayDevicesW", "SetupDiGetClassDevsW", "SetupDiEnumDeviceInfo",
+    "SetupDiGetDeviceRegistryPropertyW", "GetComputerNameExW", "GetComputerNameExA",
+    "timeGetDevCaps", "CoGetApartmentType",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).

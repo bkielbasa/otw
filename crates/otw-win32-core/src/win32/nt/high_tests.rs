@@ -433,6 +433,58 @@ fn a_file_s_information_renames_links_and_locks_reach_structures_above_4_gib() {
 }
 
 #[test]
+fn time_display_device_and_system_queries_write_their_outs_above_4_gib() {
+    // The time and system information family (#2007): Qt 6 and Chromium
+    // ask for the DPI, the displays, the computer's name and the locale
+    // into buffers on their heaps.
+    let (ctx, mut m) = x64();
+    let mut out = |m: &mut High, dll: &str, name: &str, args: &[u64]| call(&ctx, m, dll, name, args);
+    let _ = m.write_u64_at(HEAP + 0x100, u64::MAX);
+    out(&mut m, "ntdll.dll", "RtlQueryPerformanceCounter", &[HEAP + 0x100]);
+    assert_ne!(m.read_u64_at(HEAP + 0x100), Some(u64::MAX));
+    assert_eq!(out(&mut m, "KERNEL32.dll", "GetUserDefaultLocaleName", &[HEAP + 0x200, 85]), 6);
+    assert_eq!(wide(&mut m, HEAP + 0x200), "en-US");
+    assert_eq!(out(&mut m, "KERNEL32.dll", "LCIDToLocaleName", &[0x409, HEAP + 0x240, 85, 0]), 6);
+    assert_eq!(wide(&mut m, HEAP + 0x240), "en-US");
+    // GetDpiForMonitor(monitor, type, &x, &y), GetProcessDpiAwareness.
+    assert_eq!(out(&mut m, "SHCORE.dll", "GetDpiForMonitor", &[0x1_0001, 0, HEAP + 0x300, HEAP + 0x304]), 0);
+    assert!(m.read_u32_at(HEAP + 0x300).unwrap() >= 96 && m.read_u32_at(HEAP + 0x304) == m.read_u32_at(HEAP + 0x300));
+    let _ = m.write_u32_at(HEAP + 0x308, 0xEEEE_EEEE);
+    assert_eq!(out(&mut m, "SHCORE.dll", "GetProcessDpiAwareness", &[0, HEAP + 0x308]), 0);
+    assert!(m.read_u32_at(HEAP + 0x308).unwrap() <= 2);
+    // DWM_TIMING_INFO: its size says how much; the rate 60 Hz.
+    let _ = m.write_u32_at(HEAP + 0x400, 0x120);
+    assert_eq!(out(&mut m, "dwmapi.dll", "DwmGetCompositionTimingInfo", &[0, HEAP + 0x400]), 0);
+    assert_eq!(m.read_u32_at(HEAP + 0x404), Some(60));
+    // EnumDisplayDevicesW(NULL, 0, &DISPLAY_DEVICEW, 0): one display.
+    let _ = m.write_u32_at(HEAP + 0x1000, 840);
+    assert_eq!(out(&mut m, "USER32.dll", "EnumDisplayDevicesW", &[0, 0, HEAP + 0x1000, 0]), 1);
+    assert_eq!(wide(&mut m, HEAP + 0x1004), r"\\.\DISPLAY1");
+    assert_eq!(m.read_u32_at(HEAP + 0x1000 + 324), Some(5));
+    // The graphics adapter's device information and a property of it.
+    let set = u64::from(crate::win32::gpu::DEVICE_SET);
+    let _ = m.write_u32_at(HEAP + 0x500, 32);
+    assert_eq!(out(&mut m, "SETUPAPI.dll", "SetupDiEnumDeviceInfo", &[set, 0, HEAP + 0x500]), 1);
+    assert_eq!(m.read_bytes_at(HEAP + 0x504, 16).unwrap(), crate::win32::gpu::class_guid());
+    assert_eq!(m.read_u32_at(HEAP + 0x514), Some(1), "DevInst");
+    if out(&mut m, "SETUPAPI.dll", "SetupDiGetDeviceRegistryPropertyW", &[set, HEAP + 0x500, 0, HEAP + 0x540, HEAP + 0x2000, 0x400, HEAP + 0x544]) == 1 {
+        assert!(m.read_u32_at(HEAP + 0x544).unwrap() > 0, "the size");
+        assert!(!wide(&mut m, HEAP + 0x2000).is_empty());
+    }
+    // GetComputerNameExW(ComputerNameNetBIOS, buffer, &size).
+    let _ = m.write_u32_at(HEAP + 0x600, 64);
+    assert_eq!(out(&mut m, "KERNEL32.dll", "GetComputerNameExW", &[0, HEAP + 0x640, HEAP + 0x600]), 1);
+    assert_eq!(wide(&mut m, HEAP + 0x640).len() as u32, m.read_u32_at(HEAP + 0x600).unwrap());
+    // timeGetDevCaps(&caps, size): 1 ms to 1,000,000 ms.
+    assert_eq!(out(&mut m, "WINMM.dll", "timeGetDevCaps", &[HEAP + 0x700, 8]), 0);
+    assert_eq!((m.read_u32_at(HEAP + 0x700), m.read_u32_at(HEAP + 0x704)), (Some(1), Some(1_000_000)));
+    // CoGetApartmentType(&type, &qualifier) of a thread with no COM.
+    out(&mut m, "ole32.dll", "CoGetApartmentType", &[HEAP + 0x710, HEAP + 0x714]);
+    assert_eq!(m.read_u32_at(HEAP + 0x710), Some(u32::MAX));
+    low_half_untouched(&m);
+}
+
+#[test]
 fn an_slist_above_4_gib_pushes_and_pops_its_entries_whole() {
     // The header and the entries in a heap above 4 GiB (#1963): cut, the
     // header was read at the low half and the entries' addresses lost

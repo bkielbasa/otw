@@ -873,7 +873,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if (arg(1) as usize) <= name.len() {
                 return ok(0);
             }
-            unicode::write_wide(memory, p(0), &name, true);
+            unicode::write_wide_at(memory, arg(0), &name, true);
             ok(name.len() as u64 + 1)
         }
         "InitializeProcThreadAttributeList" => {
@@ -1074,8 +1074,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "RtlNtStatusToDosError" => ok(u64::from(dos_error(p(0)))),
+        // (QueryPerformanceCounter's microseconds, at the whole address,
+        // #2007.)
         "RtlQueryPerformanceCounter" => {
-            win32(ctx, memory, "KERNEL32.dll", "QueryPerformanceCounter", &[p(0)]);
+            let _ = memory.write_u64_at(arg(0), crate::win32::clock::uptime_us());
             ok(1)
         }
         // The strings and their buffers at whole addresses: the MSYS2
@@ -1881,8 +1883,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // told 96, an aware one the system DPI (one display: its DPI too).
         "GetDpiForMonitor" => {
             let dpi = crate::win32::dpi::thread_dpi(&ctx.shared.borrow(), memory.current_thread());
-            let _ = memory.write_u32(p(2), dpi);
-            let _ = memory.write_u32(p(3), dpi);
+            let _ = memory.write_u32_at(arg(2), dpi);
+            let _ = memory.write_u32_at(arg(3), dpi);
             ok(0)
         }
         "GetDpiForSystem" => ok(u64::from(crate::win32::dpi::thread_dpi(&ctx.shared.borrow(), memory.current_thread()))),
@@ -1975,10 +1977,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let shared = ctx.shared.borrow();
             let context = crate::win32::dpi::thread_context(&shared, memory.current_thread());
             drop(shared);
-            if p(1) == 0 {
+            if arg(1) == 0 {
                 return ok(u64::from(crate::win32::dpi::E_INVALIDARG));
             }
-            let _ = memory.write_u32(p(1), crate::win32::dpi::awareness_of(context));
+            let _ = memory.write_u32_at(arg(1), crate::win32::dpi::awareness_of(context));
             ok(0)
         }
         "GetSystemMetricsForDpi" => {
@@ -2119,8 +2121,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             bytes[28..36].copy_from_slice(&vblank.to_le_bytes());
             bytes[36..44].copy_from_slice(&(now / period).to_le_bytes());
             bytes[48..56].copy_from_slice(&vblank.to_le_bytes());
-            let size = memory.read_u32(p(1)).unwrap_or(0).clamp(0, 0x120) as usize;
-            let _ = memory.write_bytes(p(1), &bytes[..size.max(44)]);
+            let size = memory.read_u32_at(arg(1)).unwrap_or(0).clamp(0, 0x120) as usize;
+            let _ = memory.write_bytes_at(arg(1), &bytes[..size.max(44)]);
             ok(0)
         }
         // The next frame of a 60 Hz display.
@@ -2172,8 +2174,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (class GUID, enumerator, parent window, flags): the one device
         // there is, the graphics adapter (`gpu`), when asked for.
         "SetupDiGetClassDevsW" => {
-            let class = (p(0) != 0).then(|| memory.read_bytes(p(0), 16)).flatten().and_then(|guid| <[u8; 16]>::try_from(guid.as_slice()).ok());
-            let enumerator = (p(1) != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr(memory, p(1))));
+            // (The GUID and the enumerator whole, #2007.)
+            let class = (arg(0) != 0).then(|| memory.read_bytes_at(arg(0), 16)).flatten().and_then(|guid| <[u8; 16]>::try_from(guid.as_slice()).ok());
+            let enumerator = (arg(1) != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr_at(memory, arg(1))));
             if crate::win32::gpu::lists_adapter(class, enumerator.as_deref(), p(3)) {
                 ok(crate::win32::gpu::DEVICE_SET as u64)
             } else {
@@ -2188,9 +2191,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 259); // ERROR_NO_MORE_ITEMS
                 return ok(0);
             }
-            let _ = memory.write_bytes(p(2) + 4, &crate::win32::gpu::class_guid());
-            let _ = memory.write_u32(p(2) + 20, 1);
-            let _ = memory.write_ptr(p(2) + 24, 0);
+            let _ = memory.write_bytes_at(arg(2) + 4, &crate::win32::gpu::class_guid());
+            let _ = memory.write_u32_at(arg(2) + 20, 1);
+            let _ = memory.write_ptr_at(arg(2) + 24, 0);
             ok(1)
         }
         // (set, SP_DEVINFO_DATA, property, &type, buffer, buffer size,
@@ -2201,17 +2204,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 13); // ERROR_INVALID_DATA: no such property
                 return ok(0);
             };
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), kind);
+            if arg(3) != 0 {
+                let _ = memory.write_u32_at(arg(3), kind);
             }
-            if p(6) != 0 {
-                let _ = memory.write_u32(p(6), data.len() as u32);
+            if arg(6) != 0 {
+                let _ = memory.write_u32_at(arg(6), data.len() as u32);
             }
-            if p(4) == 0 || (p(5) as usize) < data.len() {
+            if arg(4) == 0 || (p(5) as usize) < data.len() {
                 set_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
                 return ok(0);
             }
-            let _ = memory.write_bytes(p(4), &data);
+            let _ = memory.write_bytes_at(arg(4), &data);
             ok(1)
         }
         "SetWinEventHook" => ok(0x3E70),
@@ -2223,26 +2226,27 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RegisterDeviceNotificationW" => ok(0xDE70),
         "EnumDisplayDevicesW" => {
             // (device, index, DISPLAY_DEVICEW, flags): one display.
-            if p(0) != 0 || p(1) != 0 {
+            if arg(0) != 0 || p(1) != 0 {
                 return ok(0);
             }
-            let info = p(2);
-            let size = memory.read_u32(info).unwrap_or(840);
-            let _ = memory.write_bytes(info + 4, &vec![0u8; size.saturating_sub(4).min(836) as usize]);
+            // (The DISPLAY_DEVICEW whole, #2007.)
+            let info = arg(2);
+            let size = memory.read_u32_at(info).unwrap_or(840);
+            let _ = memory.write_bytes_at(info + 4, &vec![0u8; size.saturating_sub(4).min(836) as usize]);
             let name: Vec<u16> = r"\\.\DISPLAY1".encode_utf16().collect();
-            unicode::write_wide(memory, info + 4, &name, true);
+            unicode::write_wide_at(memory, info + 4, &name, true);
             // The screen's adapter the device manager describes (`gpu`):
             // the Basic Display Driver's description, hardware ID and
             // video key (DXGI's renderer, the Basic Render Driver, is no
             // display device, as on Windows).
             let string: Vec<u16> = crate::win32::gpu::DISPLAY_DESCRIPTION.encode_utf16().collect();
-            unicode::write_wide(memory, info + 68, &string, true);
-            let _ = memory.write_u32(info + 324, 0x5); // ATTACHED_TO_DESKTOP | PRIMARY_DEVICE
+            unicode::write_wide_at(memory, info + 68, &string, true);
+            let _ = memory.write_u32_at(info + 324, 0x5); // ATTACHED_TO_DESKTOP | PRIMARY_DEVICE
             if size >= 840 {
                 let id: Vec<u16> = crate::win32::gpu::DEVICE_ID.encode_utf16().collect();
-                unicode::write_wide(memory, info + 328, &id, true);
+                unicode::write_wide_at(memory, info + 328, &id, true);
                 let key: Vec<u16> = crate::win32::gpu::DEVICE_KEY.encode_utf16().collect();
-                unicode::write_wide(memory, info + 584, &key, true);
+                unicode::write_wide_at(memory, info + 584, &key, true);
             }
             ok(1)
         }
@@ -2312,16 +2316,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 _ => crate::win32::netcfg::computer_name(),
             };
             let text = text.as_str();
-            let capacity = memory.read_u32(p(2)).unwrap_or(0);
-            let _ = memory.write_u32(p(2), if (capacity as usize) > text.len() { text.len() } else { text.len() + 1 } as u32);
-            if p(1) == 0 || (capacity as usize) <= text.len() {
+            // (The buffer and the size whole, #2007.)
+            let capacity = memory.read_u32_at(arg(2)).unwrap_or(0);
+            let _ = memory.write_u32_at(arg(2), if (capacity as usize) > text.len() { text.len() } else { text.len() + 1 } as u32);
+            if arg(1) == 0 || (capacity as usize) <= text.len() {
                 set_error(ctx, 234); // ERROR_MORE_DATA
                 return ok(0);
             }
             if name.ends_with('W') {
-                unicode::write_wide(memory, p(1), &text.encode_utf16().collect::<Vec<_>>(), true);
+                unicode::write_wide_at(memory, arg(1), &text.encode_utf16().collect::<Vec<_>>(), true);
             } else {
-                let _ = memory.write_bytes(p(1), &[text.as_bytes(), &[0]].concat());
+                let _ = memory.write_bytes_at(arg(1), &[text.as_bytes(), &[0]].concat());
             }
             ok(1)
         }
@@ -2450,10 +2455,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "LCIDToLocaleName" => {
             let text: Vec<u16> = "en-US".encode_utf16().collect();
-            if p(1) == 0 || p(2) == 0 {
+            if arg(1) == 0 || p(2) == 0 {
                 return ok(text.len() as u64 + 1);
             }
-            unicode::write_wide(memory, p(1), &text, true);
+            unicode::write_wide_at(memory, arg(1), &text, true);
             ok(text.len() as u64 + 1)
         }
         "LocaleNameToLCID" => ok(0x409),
@@ -2465,8 +2470,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "timeGetTime" => ok(ctx.shared.borrow().ticks() & 0xFFFF_FFFF),
         "timeBeginPeriod" | "timeEndPeriod" => ok(0),
         "timeGetDevCaps" => {
-            let _ = memory.write_u32(p(0), 1);
-            let _ = memory.write_u32(p(0) + 4, 1_000_000);
+            let _ = memory.write_u32_at(arg(0), 1);
+            let _ = memory.write_u32_at(arg(0) + 4, 1_000_000);
             ok(0)
         }
         // Event tracing: registered, nothing is written.
@@ -2509,8 +2514,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Some((kind, qualifier)) => (kind, qualifier, 0),
                 None => (u32::MAX, 0, 0x8004_01F0), // CO_E_NOTINITIALIZED
             };
-            let _ = memory.write_u32(p(0), kind);
-            let _ = memory.write_u32(p(1), qualifier);
+            let _ = memory.write_u32_at(arg(0), kind);
+            let _ = memory.write_u32_at(arg(1), qualifier);
             ok(hr)
         }
         // ── Security: descriptors are accepted, nothing is enforced ──
