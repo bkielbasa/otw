@@ -734,7 +734,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let target = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
             let _ = memory.write_u64(target, 0);
             let inherit = u32::from(p(5) & 2 != 0);
-            let duplicated = kernel(ctx, memory, "DuplicateHandle", &[p(0), p(1), p(2), target, p(4), inherit, p(6)]) != 0;
+            let duplicated = kernel(ctx, memory, "DuplicateHandle", &[p(0), p(1), p(2), target, p(4), inherit, p(6)]) != 0; // guard: values (handles, access, options)
             if duplicated && arg(3) != 0 {
                 let handle = memory.read_ptr(target).unwrap_or(0);
                 let _ = memory.write_ptr_at(arg(3), handle);

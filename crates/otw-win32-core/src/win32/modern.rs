@@ -349,7 +349,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 Begin::Pending => {}
                 _ => return ok(0),
             }
-            let result = memory.call_guest(args[1], &[args[0], args[2], args[3]]).unwrap_or(0);
+            let result = memory.call_guest(args[1], &[args[0], args[2], args[3]]).unwrap_or(0); // guard: values (a 32-bit program's)
             let context = if result != 0 && w(3) != 0 { memory.read_ptr_at(w(3)).unwrap_or(0) & !3 } else { 0 };
             let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
             let _ = crate::win32::once::complete(ctx, memory, w(0), flags, context);

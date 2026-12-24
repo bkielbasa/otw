@@ -160,3 +160,29 @@ fn duplicate_handle_writes_the_new_handle_above_4_gib() {
     assert_eq!(call(&ctx, &mut m, "WaitForSingleObject", &[event, 0]), 0, "the same event");
     low_half_untouched(&m);
 }
+
+#[test]
+fn a_pipe_ends_file_information_and_process_ids_are_written_at_whole_addresses() {
+    // GetFileInformationByHandleEx and GetNamedPipeServerProcessId of a
+    // pipe end wrote their buffer's low half (#2020: the buffer was bound
+    // to a cut argument first, which the guard did not see).
+    let (ctx, mut m) = x64();
+    let name: Vec<u16> = "\\\\.\\pipe\\otw2020info".encode_utf16().collect();
+    unicode::write_wide_at(&mut m, HEAP + 0x100, &name, true);
+    let pipe = call(&ctx, &mut m, "CreateNamedPipeW", &[HEAP + 0x100, 3, 0, 1, 4096, 4096, 0, 0]);
+    assert_ne!(pipe, u64::MAX);
+    // FileStandardInfo (24 bytes) and FileNameInfo (the length, `\otw2020info`).
+    let _ = m.write_bytes_at(HEAP + 0x200, &[0xAA; 0x100]);
+    assert_eq!(call(&ctx, &mut m, "GetFileInformationByHandleEx", &[pipe, 1, HEAP + 0x200, 24]), 1);
+    assert_eq!(m.read_bytes_at(HEAP + 0x200 + 24, 1).unwrap(), [0xAA], "nothing past it");
+    assert_eq!(m.read_u32_at(HEAP + 0x200 + 16), Some(1), "one link");
+    assert_eq!(call(&ctx, &mut m, "GetFileInformationByHandleEx", &[pipe, 2, HEAP + 0x240, 64]), 1);
+    let shown: Vec<u8> = "\\otw2020info".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(m.read_u32_at(HEAP + 0x240), Some(shown.len() as u32));
+    assert_eq!(m.read_bytes_at(HEAP + 0x244, shown.len()).unwrap(), shown);
+    // The server's process id at the whole address.
+    let _ = m.write_u32_at(HEAP + 0x300, 0xAAAA_AAAA);
+    assert_eq!(call(&ctx, &mut m, "GetNamedPipeServerProcessId", &[pipe, HEAP + 0x300]), 1);
+    assert_ne!(m.read_u32_at(HEAP + 0x300), Some(0xAAAA_AAAA));
+    low_half_untouched(&m);
+}

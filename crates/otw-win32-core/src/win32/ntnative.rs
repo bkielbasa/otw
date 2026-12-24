@@ -337,10 +337,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let text = wide_text(ctx, memory, &subkey);
             let out = slot(ctx);
             let disposition = if name == "NtCreateKey" { slot_for(ctx, arg(6)) } else { 0 };
+            // (p(1) the access, p(5) the options: values.)
             let error = if name == "NtCreateKey" {
-                win32(ctx, memory, "ADVAPI32.dll", "RegCreateKeyExW", &[hkey, text, 0, 0, p(5), p(1), 0, out, disposition])
+                win32(ctx, memory, "ADVAPI32.dll", "RegCreateKeyExW", &[hkey, text, 0, 0, p(5), p(1), 0, out, disposition]) // guard: values
             } else {
-                win32(ctx, memory, "ADVAPI32.dll", "RegOpenKeyExW", &[hkey, text, 0, p(1), out])
+                win32(ctx, memory, "ADVAPI32.dll", "RegOpenKeyExW", &[hkey, text, 0, p(1), out]) // guard: values
             };
             let key = memory.read_ptr(out).unwrap_or(0);
             free(ctx, text);

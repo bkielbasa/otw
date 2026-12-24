@@ -13,6 +13,8 @@ address again: `memory.read_u32(args[2])`, `write_wide(memory, p(1), ..)`.
 Usage:
   scripts/high-pointer-guard.py [--root DIR]   check the tree
   scripts/high-pointer-guard.py --self-test    check the checker
+  scripts/high-pointer-guard.py --all          list every function's cut
+                                               pointers (what to fix next)
 """
 
 import argparse
@@ -178,33 +180,34 @@ GUARDED = {
 ROOTS = ["crates/otw-win32-core/src/win32"]
 
 CUT = r"(?:p\(\d+\)|args\[\d+\]|arg\(\d+\)\s+as\s+u32)"
-# A cut argument as the address of a memory access or of a string helper.
-PATTERNS = [
-    re.compile(r"memory\.(?:read|write|fill)_(?:u8|u16|u32|u64|ptr|bytes)\(\s*" + CUT + r"\s*[,)+]"),
-    re.compile(r"\b(?:read_wstr|read_wide_n|write_wide|store_wide|read_cstr|read_long_cstr|write_cstr"
-               r"|unicode_string|read_counted|write_counted|write_struct|read_sid|sid_bytes|units|text|put)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+# A cut argument as the address of a memory access or of a string helper;
+# `{cut}` is a cut argument, or a local bound to one in the arm (#2020).
+TEMPLATES = [
+    (r"memory\.(?:read|write|fill)_(?:u8|u16|u32|u64|ptr|bytes)\(\s*{cut}\s*[,)+]"),
+    (r"\b(?:read_wstr|read_wide_n|write_wide|store_wide|read_cstr|read_long_cstr|write_cstr"
+               r"|unicode_string|read_counted|write_counted|write_struct|read_sid|sid_bytes|units|text|put)\(\s*memory\s*,\s*{cut}\s*[,)+]"),
     # The lock calls, which take a lock's address (#1982).
-    re.compile(r"\b(?:srw_acquire|srw_release|srw_try|enter_section|leave_section|wake|wait_on_address)"
-               r"\(\s*(?:ctx\s*,\s*)?(?:memory\s*,\s*)?" + CUT + r"\s*[,)+]"),
+    (r"\b(?:srw_acquire|srw_release|srw_try|enter_section|leave_section|wake|wait_on_address)"
+               r"\(\s*(?:ctx\s*,\s*)?(?:memory\s*,\s*)?{cut}\s*[,)+]"),
     # A thread-pool due time, a one-time initialisation (#1963).
-    re.compile(r"\b(?:due_at|once::begin|once::complete)\(\s*ctx\s*,\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    (r"\b(?:due_at|once::begin|once::complete)\(\s*ctx\s*,\s*memory\s*,\s*{cut}\s*[,)+]"),
     # A CONTEXT and the context pointers (#1963).
-    re.compile(r"\b(?:ctx_read|ctx_write|write_captured|write_unwound|rd_bytes|rd32|rd64)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
-    re.compile(r"\.write_pointers\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    (r"\b(?:ctx_read|ctx_write|write_captured|write_unwound|rd_bytes|rd32|rd64)\(\s*memory\s*,\s*{cut}\s*[,)+]"),
+    (r"\.write_pointers\(\s*memory\s*,\s*{cut}\s*[,)+]"),
     # An SList header (#1963).
-    re.compile(r"\b(?:slist|set_slist)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    (r"\b(?:slist|set_slist)\(\s*memory\s*,\s*{cut}\s*[,)+]"),
     # A thread's CONTEXT, a text cut to fit, a GROUP_AFFINITY (#2007).
-    re.compile(r"\b(?:check_flags|given_context|write_cut|write_group_affinity|section_basic_information|timer_name|inherits)"
-               r"\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
-    re.compile(r"\bwrite_context\(\s*memory\s*,\s*&\w+\s*,\s*" + CUT + r"\s*[,)+]"),
-    re.compile(r"\b(?:thread_context|set_thread_context)\(\s*ctx\s*,\s*memory\s*,\s*\w+\s*,\s*" + CUT + r"\s*[,)+]"),
-    re.compile(r"\bset_own\(\s*ctx\s*,\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    (r"\b(?:check_flags|given_context|write_cut|write_group_affinity|section_basic_information|timer_name|inherits)"
+               r"\(\s*memory\s*,\s*{cut}\s*[,)+]"),
+    (r"\bwrite_context\(\s*memory\s*,\s*&\w+\s*,\s*{cut}\s*[,)+]"),
+    (r"\b(?:thread_context|set_thread_context)\(\s*ctx\s*,\s*memory\s*,\s*\w+\s*,\s*{cut}\s*[,)+]"),
+    (r"\bset_own\(\s*ctx\s*,\s*memory\s*,\s*{cut}\s*[,)+]"),
     # A mapped file's name (#2007).
-    re.compile(r"\binformation\(\s*memory\s*,\s*name\s*,\s*" + CUT + r"\s*[,)+]"),
+    (r"\binformation\(\s*memory\s*,\s*name\s*,\s*{cut}\s*[,)+]"),
     # A bitmap's header, an HSTRING, a result string's buffer, a device
     # name, a DEVMODE (#2007).
-    re.compile(r"\b(?:RtlBitmap::read|hstring_text|deliver|text_at|write_text|read_text)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
-    re.compile(r"\bchange_display\(\s*ctx\s*,\s*memory\s*,\s*&\w+\s*,\s*" + CUT + r"\s*[,)+]"),
+    (r"\b(?:RtlBitmap::read|hstring_text|deliver|text_at|write_text|read_text)\(\s*memory\s*,\s*{cut}\s*[,)+]"),
+    (r"\bchange_display\(\s*ctx\s*,\s*memory\s*,\s*&\w+\s*,\s*{cut}\s*[,)+]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')
@@ -238,16 +241,178 @@ def arms(lines):
         i = j if j > i + 1 else i + 1
 
 
-def check_text(path, text):
+_compiled = {}
+
+
+def patterns(bound):
+    """TEMPLATES with `{cut}` a cut argument or one of the names `bound`."""
+    key = tuple(sorted(bound))
+    if key not in _compiled:
+        cut = CUT if not key else r"(?:" + CUT + "|" + "|".join(r"\b" + re.escape(n) + r"\b" for n in key) + r")"
+        _compiled[key] = [re.compile(t.replace("{cut}", cut)) for t in TEMPLATES]
+    return _compiled[key]
+
+
+CUT_WHOLE = re.compile(r"\s*" + CUT + r"\s*")
+# A line that hands on values, not addresses, says so.
+VALUES = "guard: values"
+
+
+def split_top(text):
+    """`text` split at its commas outside brackets."""
+    parts, depth, start = [], 0, 0
+    for i, c in enumerate(text):
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    parts.append(text[start:])
+    return [p for p in parts if p.strip()]
+
+
+def closing(text, at):
+    """The index of the bracket closing the one at `at`, or None."""
+    depth = 0
+    for i in range(at, len(text)):
+        if text[i] in "([{":
+            depth += 1
+        elif text[i] in ")]}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return None
+
+
+def is_cut(text):
+    return CUT_WHOLE.fullmatch(text) is not None
+
+
+def literal_cuts(text):
+    """For a tuple `(..)` or array `[..]` literal, the positions holding a
+    cut argument: in a tuple its elements; in an array of tuples the
+    tuples' elements; in an array of plain elements, [None] if any is cut."""
+    text = text.strip()
+    if text.startswith("&"):
+        text = text[1:].strip()
+    if not text or text[0] not in "([" or closing(text, 0) != len(text) - 1:
+        return set()
+    items = split_top(text[1:-1])
+    if text[0] == "(":
+        return {i for i, item in enumerate(items) if is_cut(item)}
+    cuts = set()
+    for item in items:
+        item = item.strip()
+        if item.startswith("(") and closing(item, 0) == len(item) - 1:
+            cuts |= {i for i, e in enumerate(split_top(item[1:-1])) if is_cut(e)}
+        elif is_cut(item):
+            cuts.add(None)
+    return cuts
+
+
+def pattern_names(pattern):
+    """The names a `let`/`for` pattern binds, by position in a tuple
+    (None for a plain name)."""
+    pattern = pattern.strip()
+    if pattern.startswith("(") and pattern.endswith(")"):
+        out = {}
+        for i, part in enumerate(split_top(pattern[1:-1])):
+            m = re.fullmatch(r"\s*&?(?:mut\s+)?([a-z_]\w*)\s*", part)
+            if m and m.group(1) != "_":
+                out[i] = m.group(1)
+        return out
+    m = re.fullmatch(r"&?(?:mut\s+)?([a-z_]\w*)(?:\s*:\s*[\w\[\]; ]+)?", pattern)
+    return {None: m.group(1)} if m and m.group(1) != "_" else {}
+
+
+BINDING = re.compile(r"\b(let|for)\s+(\(.*?\)|&?(?:mut\s+)?[a-z_]\w*(?:\s*:\s*[\w\[\]; ]+?)?)\s*(=|in)\s*")
+
+
+def bound_names(code):
+    """The locals an arm's code binds to cut arguments (#2020): `let x =
+    p(3);`, `let (a, b) = (p(1), p(2));`, and the names a `for` takes from
+    a literal holding them (`for (at, v) in [(p(1), x), (p(2), y)]`), or
+    from a local bound to such a literal."""
+    names, literals = set(), {}
+    for m in BINDING.finditer(code):
+        rest = code[m.end():]
+        rest_s = rest.lstrip()
+        start = len(rest) - len(rest_s)
+        if rest_s[:1] in "([&":
+            at = start + (1 if rest_s[0] == "&" else 0)
+            end = closing(rest, at)
+            value = rest[start:end + 1] if end is not None else ""
+            cuts = literal_cuts(value)
+        else:
+            value = re.match(r"[\w.()\[\]]*", rest_s).group(0)
+            plain = re.match(r"\s*([a-z_]\w*)(?:\.(?:iter|into_iter)\(\))?\s*$", value)
+            if plain and plain.group(1) in literals:
+                cuts = literals[plain.group(1)]
+            else:
+                value = re.match(r"[^;{]*", rest_s).group(0)
+                cuts = {None} if is_cut(value) else set()
+                if m.group(1) == "for":
+                    cuts = set()
+        if not cuts:
+            continue
+        bound = pattern_names(m.group(2))
+        if m.group(1) == "let" and rest_s[:1] == "[" or (m.group(1) == "let" and rest_s[:2] == "&["):
+            # An array kept for a later `for`.
+            if None in bound:
+                literals[bound[None]] = cuts
+            continue
+        if m.group(1) == "let" and rest_s[:1] == "(":
+            names |= {name for i, name in bound.items() if i in cuts}
+            continue
+        names |= {name for i, name in bound.items() if i in cuts or (i is None and None in cuts)}
+    return names
+
+
+PASSED = re.compile(r"[(,]\s*&?(?:mut\s+)?\[")
+CALLEE = re.compile(r'"([A-Za-z0-9_]+)"')
+
+
+def passed_on(code):
+    """An array literal holding a cut argument, passed on (#2020): to a
+    function that takes its pointers whole (`forward(ctx, memory,
+    "CopyFileW", &[args[0], args[1], ..])`), or to the program's own
+    callback (`memory.call_guest(args[1], &[args[0], ..])`). Inside
+    `x64::with_whole` / `as_call` the callee sees them whole."""
+    if "with_whole(" in code or "as_call(" in code:
+        return False
+    for m in PASSED.finditer(code):
+        at = m.end() - 1
+        end = closing(code, at)
+        if end is None or None not in literal_cuts(code[at:end + 1]):
+            continue
+        before = code[:at]
+        callees = CALLEE.findall(before)
+        if re.search(r"\bcall_guest\w*\(", before) or (callees and callees[-1] in GUARDED):
+            return True
+    return False
+
+
+def check_text(path, text, survey=False):
+    """The cut pointers of the guarded functions' arms in `text` (every
+    arm's with `survey`)."""
     problems = []
     lines = text.splitlines()
     for names, first, body in arms(lines):
-        if not GUARDED.intersection(names):
+        if not survey and not GUARDED.intersection(names):
             continue
-        for offset, line in enumerate(body):
-            code = line.split("//", 1)[0]
-            if any(pattern.search(code) for pattern in PATTERNS):
-                problems.append(f"{path}:{first + offset + 1}: {'/'.join(n for n in names if n in GUARDED)} uses a cut argument as an address: {line.strip()}")
+        codes = [line.split("//", 1)[0] for line in body]
+        bound = bound_names("\n".join(codes))
+        found = patterns(bound)
+        guarded = "/".join(n for n in names if survey or n in GUARDED)
+        for offset, (line, code) in enumerate(zip(body, codes)):
+            if VALUES in line:
+                continue
+            if any(pattern.search(code) for pattern in found):
+                problems.append(f"{path}:{first + offset + 1}: {guarded} uses a cut argument as an address: {line.strip()}")
+            elif passed_on(code):
+                problems.append(f"{path}:{first + offset + 1}: {guarded} hands a cut argument on: {line.strip()}")
     return problems
 
 
@@ -256,16 +421,26 @@ def is_test(path):
     return base.endswith("_tests.rs") or base == "tests.rs" or "/tests/" in path or "/testing" in path
 
 
-def check_tree(root):
+def roots(root):
+    """The Win32 layer's sources: the subsystem's and each otw-win32 crate's."""
+    crates = os.path.join(root, "crates")
+    found = list(ROOTS)
+    if os.path.isdir(crates):
+        found += sorted(f"crates/{name}/src" for name in os.listdir(crates)
+                        if name.startswith("otw-win32-") and name != "otw-win32-core")
+    return found
+
+
+def check_tree(root, survey=False):
     problems = []
-    for top in ROOTS:
+    for top in roots(root):
         for folder, _, files in os.walk(os.path.join(root, top)):
             for name in sorted(files):
                 path = os.path.join(folder, name)
                 if not name.endswith(".rs") or is_test(path):
                     continue
                 with open(path, encoding="utf-8") as f:
-                    problems += check_text(os.path.relpath(path, root), f.read())
+                    problems += check_text(os.path.relpath(path, root), f.read(), survey)
     return problems
 
 
@@ -343,6 +518,51 @@ def self_test():
 '''
     found = check_text("x.rs", contexts)
     assert len(found) == 2 and "x.rs:3" in found[0] and "x.rs:5" in found[1], found
+    # A cut argument bound to a local first, then used as an address
+    # (#2020); a local bound whole, or to a count, passes.
+    bound = '''
+        "ReadFile" => {
+            let out = p(3);
+            let mut done: u32 = args[4];
+            let (name, attributes) = (p(0), w(1));
+            let whole = arg(2);
+            let count = p(2);
+            let _ = memory.write_ptr(out, 1);
+            let _ = memory.write_u32(done + 4, 1);
+            let _ = read_wstr(memory, name);
+            let _ = memory.read_u32(attributes);
+            let _ = memory.write_u32_at(whole, count);
+            let _ = memory.read_bytes(outer, 4);
+        }
+'''
+    found = check_text("x.rs", bound)
+    assert [f.split(":")[1] for f in found] == ["8", "9", "10"], found
+    # A cut argument inside a tuple or array literal: taken by a `for`,
+    # kept in a local for a later `for`, or passed on (#2020).
+    literals = '''
+        "GetProcessTimes" => {
+            for (at, value) in [(p(1), created), (w(2), exited), (p(3), kernel)] {
+                let _ = memory.write_u64(at, value);
+            }
+            let outs = [(p(1), 1u64), (p(2), 2)];
+            for (to, v) in outs {
+                let _ = memory.write_u32(to, v as u32);
+            }
+            for &at in &[p(4), p(5)] {
+                memory.write_u32(at, 0);
+            }
+            forward(ctx, memory, "ReadFile", &[args[0], args[1], 0]);
+            forward(ctx, memory, "ReadFile", &[w(0), w(1), 0]);
+            let size = [args[2], args[3]];
+            ok(win32(ctx, memory, "CloseHandle", &[args[0]]));
+            x64::with_whole(ctx, &whole, || win32(ctx, memory, "ReadFile", &[p(0), p(1)]));
+            let r = memory.call_guest(args[1], &[args[0], args[2]]);
+            ok(win32(ctx, memory, "WriteFile", &[args[0]])); // guard: values (a handle)
+        }
+'''
+    found = check_text("x.rs", literals)
+    assert [f.split(":")[1] for f in found] == ["4", "8", "11", "13", "18"], found
+    assert "hands a cut argument on" in found[3] and "hands" in found[4], found
     print("high-pointer-guard self-test: ok")
 
 
@@ -350,9 +570,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", default=".")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--all", action="store_true",
+                        help="list the cut pointers of every function's arm, guarded or not (a survey; never fails)")
     options = parser.parse_args()
     if options.self_test:
         self_test()
+        return 0
+    if options.all:
+        found = check_tree(options.root, survey=True)
+        for problem in found:
+            print(problem)
+        print(f"high-pointer-guard --all: {len(found)} cut pointer(s) in all functions' arms")
         return 0
     problems = check_tree(options.root)
     for problem in problems:

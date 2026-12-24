@@ -86,7 +86,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "GetFileInformationByHandleEx" => {
             let (pipe, side) = end?;
             let (shown, sizes, _, waiting) = facts(pipe);
-            let (buffer, size) = (p(2), p(3));
+            // The buffer whole: a 64-bit program's may be above 4 GiB.
+            let (buffer, size) = (a.get(2).copied().unwrap_or(0), p(3));
             let mut bytes = Vec::new();
             // FileStorageInfo ERROR_NOT_SUPPORTED; a buffer smaller than
             // the class's structure ERROR_BAD_LENGTH (`r2-pipe`).
@@ -117,9 +118,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 // name as fits (12 bytes: `\otw`, and ERROR_MORE_DATA).
                 2 => {
                     let units: Vec<u8> = shown.encode_utf16().flat_map(u16::to_le_bytes).collect();
-                    let _ = memory.write_u32(buffer, units.len() as u32);
+                    let _ = memory.write_u32_at(buffer, units.len() as u32);
                     let room = (size as usize - 4).min(units.len());
-                    let _ = memory.write_bytes(buffer + 4, &units[..room]);
+                    let _ = memory.write_bytes_at(buffer + 4, &units[..room]);
                     if room < units.len() {
                         return fail(ERROR_MORE_DATA);
                     }
@@ -130,7 +131,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 17 => bytes.extend_from_slice(&0u32.to_le_bytes()),
                 _ => return fail(ERROR_INVALID_PARAMETER),
             }
-            let _ = memory.write_bytes(buffer, &bytes);
+            let _ = memory.write_bytes_at(buffer, &bytes);
             ok(1)
         }
         // (file, &BY_HANDLE_FILE_INFORMATION)
@@ -166,7 +167,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 return fail(ERROR_NOT_FOUND);
             }
             let value = if name.ends_with("SessionId") { kobj::SESSION } else { process };
-            let _ = memory.write_u32(p(1), value);
+            let _ = memory.write_u32_at(a.get(1).copied().unwrap_or(0), value);
             ok(1)
         }
     }

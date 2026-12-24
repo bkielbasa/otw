@@ -510,7 +510,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // STATUS_THREADPOOL_HANDLE_EXCEPTION is raised in the caller,
             // as RegisterWaitForSingleObject's (#1382, measured).
             if let Some(status) = (p(1) != 0).then(|| crate::win32::waits::refused(ctx, p(1))).flatten() {
-                let callback = memory.read_u64(wait + CALLBACK).unwrap_or(0);
+                let callback = memory.read_u64(wait + CALLBACK).unwrap_or(0); // guard: values (OTW's own block, under 4 GiB)
                 let raised = crate::win32::waits::HandleException { status, handle: p(1), wait, callback };
                 return Some(crate::win32::waits::raise_in_call(ctx, memory, raised, 0, count));
             }
