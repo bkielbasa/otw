@@ -42,7 +42,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CertDeleteCertificateFromStore" => 1,
         "CertCreateCertificateContext" => 3,
-        "CertAddCertificateContextToStore" | "CertAddCertificateLinkToStore" => 4,
+        "CertAddCertificateContextToStore" | "CertAddCertificateLinkToStore" | "CertAddStoreToCollection" => 4,
         "CertAddEncodedCertificateToStore" | "CertSaveStore" | "CertFindCertificateInStore" => 6,
         "CryptHashPublicKeyInfo" => 7,
         _ => return None,
@@ -623,6 +623,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             1
         }
+        // (collection, sibling, flags, priority): the collection lists the
+        // sibling's certificates too, the same ones (their properties are
+        // shared), after what it has; closing the sibling leaves them
+        // there. CPython's `ssl.create_default_context` gathers each
+        // location's CA and ROOT stores in one collection, and failed with
+        // E_INVALIDARG when none could be added (#1913). (What is added to
+        // the sibling later is not seen through the collection.)
+        "CertAddStoreToCollection" => {
+            let known = |store: u32| store != 0 && ctx.shared.borrow().nt6.stores.contains(&store);
+            if !known(a[0]) || !known(a[1]) {
+                return Some(fail(ctx, E_INVALIDARG));
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let state = shared.ext.get_mut::<State>();
+            let sibling = state.stores.get(&a[1]).cloned().unwrap_or_default();
+            let list = state.stores.entry(a[0]).or_default();
+            for object in sibling {
+                if !list.contains(&object) {
+                    list.push(object);
+                }
+            }
+            1
+        }
         "CertSaveStore" => save(ctx, memory, &a),
         "CryptHashPublicKeyInfo" => hash_public_key_info(ctx, memory, &a),
         _ => return None,
@@ -643,6 +666,10 @@ pub fn close(ctx: &ApiContext, store: u32) {
 pub fn object_of_context(ctx: &ApiContext, context: u32) -> Option<usize> {
     ctx.shared.borrow().ext.get::<State>().contexts.get(&context).map(|&(_, object)| object)
 }
+
+#[cfg(test)]
+#[path = "certstore_tests.rs"]
+mod tests;
 
 /// CERT_SHA1_HASH_PROP_ID was computed for `object` (a serialized store
 /// keeps it).
