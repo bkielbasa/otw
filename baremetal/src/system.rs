@@ -439,6 +439,21 @@ impl System for Kernel {
         true
     }
 
+    fn write_file_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
+        // Drive C: changes the file where it is (#1806).
+        if let (Some(drive), Some(rest)) = (self.writable_drive(), on_drive(path)) {
+            let started = crate::apic::now_us();
+            let written = drive.write_parts(&rest, size, parts).map_or_else(|e| note_failure("writing", &rest, e), |()| true);
+            let bytes = parts.iter().map(|(_, part)| part.len() as u64).sum();
+            crate::disk_stats::PART_WRITES.add(bytes, crate::apic::now_us() - started);
+            return written;
+        }
+        // Elsewhere (another drive, files kept in memory): read, changed
+        // and written whole.
+        let Some(mut data) = self.read_file(path) else { return false };
+        otw_vm::platform::file_pages::patch(&mut data, size, parts) && self.write_file(path, &data)
+    }
+
     fn info(&self, path: &str) -> Option<FileInfo> {
         if let Some((fs, rest)) = self.other(path) {
             return fs.info(&rest).ok().map(|e| file_info(e, self.boot_filetime(), letter(path)));

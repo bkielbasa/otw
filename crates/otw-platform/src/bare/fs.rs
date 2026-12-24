@@ -90,6 +90,9 @@ impl super::super::open_files::Store for Drives {
     fn write_whole(&self, path: &str, data: &[u8]) -> bool {
         system().write_file(path, data)
     }
+    fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
+        system().write_file_parts(path, size, parts)
+    }
 }
 
 /// The file at `path` is about to go from its drive (deleted, or

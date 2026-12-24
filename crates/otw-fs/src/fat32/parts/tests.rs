@@ -173,3 +173,194 @@ fn four_kib_of_a_100_mib_file_read_without_the_rest() {
     assert_eq!(fs.read_at("/xul.dll", 3 << 20, &mut buffer), Ok(4096));
     assert_eq!(volume.take().0, 4096);
 }
+
+// ── Files changed in place (`write_parts`) ──
+
+/// The volume is sound: no problem a check finds (but the FAT's second
+/// copy behind the first, a cut between the two leaves on any FAT
+/// driver); what a cut left is only space lost, which
+/// `free_lost_clusters` gives back.
+fn sound(fs: &Fat32FileSystem) -> u32 {
+    let report = fs.check().unwrap();
+    let problems: Vec<_> = report.problems.iter().filter(|p| !p.starts_with("FAT copy 1 differs")).collect();
+    assert!(problems.is_empty(), "{problems:?}");
+    report.lost_clusters
+}
+
+fn clean(fs: &Fat32FileSystem) {
+    let report = fs.check().unwrap();
+    assert!(report.clean(), "{report:?}");
+}
+
+#[test]
+fn changes_in_place_equal_a_model_after_random_operations() {
+    for seed in 1..=6u64 {
+        let (_, fs, start) = fragmented();
+        let mut model = start;
+        let mut numbers = Numbers::new(seed * 7919);
+        for step in 0..60 {
+            let len = model.len() as u64;
+            let (size, parts): (u64, Vec<(u64, Vec<u8>)>) = match numbers.below(5) {
+                // Overwritten where it is.
+                0 | 1 => {
+                    let parts = (0..1 + numbers.below(4)).map(|i| {
+                        let at = numbers.below(len.max(1));
+                        let n = numbers.below((len - at.min(len)).min(3000) + 1) as usize;
+                        (at, bytes(seed * 1000 + step * 10 + i, n))
+                    });
+                    (len, parts.collect())
+                }
+                // Appended to.
+                2 => (len + 1 + numbers.below(5000), Vec::new()),
+                // Written past the end, a gap of zeros before.
+                3 => {
+                    let at = len + numbers.below(4000);
+                    let data = bytes(seed + step, 1 + numbers.below(4000) as usize);
+                    (at + data.len() as u64, vec![(at, data)])
+                }
+                // Cut.
+                _ => (numbers.below(len + 1), Vec::new()),
+            };
+            // An append's bytes are the new end.
+            let parts = if parts.is_empty() && size > len { vec![(len, bytes(step, (size - len) as usize))] } else { parts };
+            let borrowed: Vec<(u64, &[u8])> = parts.iter().map(|(at, data)| (*at, data.as_slice())).collect();
+            fs.write_parts("/frag.bin", size, &borrowed).unwrap();
+            model.resize(size as usize, 0);
+            for (at, data) in &parts {
+                let at = *at as usize;
+                let n = data.len().min(model.len().saturating_sub(at));
+                model[at..at + n].copy_from_slice(&data[..n]);
+            }
+            assert_eq!(fs.read_file("/frag.bin").unwrap(), model, "seed {seed} step {step}");
+            clean(&fs);
+        }
+        // Mounted again (nothing kept): the same.
+        let again = Fat32FileSystem::from_volume(fs.volume.clone()).unwrap();
+        assert_eq!(again.read_file("/frag.bin").unwrap(), model);
+    }
+}
+
+#[test]
+fn a_kib_rewritten_in_a_big_file_writes_that_kib_and_the_entry() {
+    let volume = Counted::new(format(16_384, 8, "C"));
+    let fs = mount(volume.clone());
+    let data = bytes(5, 4 << 20);
+    fs.write_file("/places.sqlite", &data).unwrap();
+    volume.take();
+    fs.write_parts("/places.sqlite", data.len() as u64, &[(1 << 20, &[9u8; 1024])]).unwrap();
+    let (_, written) = volume.take();
+    // The KiB, and the entry's 32 bytes (its size and time): not 4 MiB.
+    assert_eq!(written, 1024 + 32);
+    // Appended 1 KiB: the KiB, the new cluster's FAT sector and then the
+    // old last one's (in each FAT: the new is chained before the file's
+    // chain reaches it), the entry.
+    let size = data.len() as u64;
+    fs.write_parts("/places.sqlite", size + 1024, &[(size, &[8u8; 1024])]).unwrap();
+    let (_, written) = volume.take();
+    assert_eq!(written, 1024 + 4 * 512 + 32);
+    let mut expected = data;
+    expected[1 << 20..(1 << 20) + 1024].fill(9);
+    expected.extend_from_slice(&[8u8; 1024]);
+    assert_eq!(fs.read_file("/places.sqlite").unwrap(), expected);
+    clean(&fs);
+}
+
+#[test]
+fn an_empty_file_grown_and_cut_to_nothing_gives_its_clusters_back() {
+    let (_, fs, _) = fragmented();
+    fs.write_file("/new.bin", b"").unwrap();
+    let free = fs.free_cluster_count().unwrap();
+    let data = bytes(3, 5000);
+    fs.write_parts("/new.bin", 5000, &[(0, &data)]).unwrap();
+    assert_eq!(fs.read_file("/new.bin").unwrap(), data);
+    assert_eq!(fs.free_cluster_count().unwrap(), free - 10);
+    fs.write_parts("/new.bin", 0, &[]).unwrap();
+    assert_eq!(fs.entry("/new.bin").unwrap().cluster, 0);
+    assert_eq!(fs.free_cluster_count().unwrap(), free);
+    clean(&fs);
+    assert!(matches!(fs.write_parts("/none.bin", 1, &[]), Err(Fat32Error::NotFound(_))));
+    fs.create_dir("/dir").unwrap();
+    assert!(matches!(fs.write_parts("/dir", 1, &[]), Err(Fat32Error::IsADirectory(_))));
+    assert!(matches!(fs.write_parts("/new.bin", 1 << 32, &[]), Err(Fat32Error::TooLarge(_))));
+}
+
+/// A volume whose power goes after `budget` sectors written (each write
+/// lands a sector at a time, in order).
+struct Cut {
+    image: MemoryVolume,
+    budget: AtomicU64,
+}
+
+impl Volume for Cut {
+    fn size(&self) -> u64 {
+        self.image.size()
+    }
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), Fat32Error> {
+        self.image.read_at(offset, buffer)
+    }
+    fn writable(&self) -> bool {
+        true
+    }
+    fn write_at(&self, offset: u64, data: &[u8]) -> Result<(), Fat32Error> {
+        let mut done = 0;
+        while done < data.len() {
+            let at = offset + done as u64;
+            let n = ((512 - at % 512) as usize).min(data.len() - done);
+            if self.budget.load(Ordering::SeqCst) == 0 {
+                return Err(Fat32Error::Io("the power went"));
+            }
+            self.budget.fetch_sub(1, Ordering::SeqCst);
+            self.image.write_at(at, &data[done..done + n])?;
+            done += n;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn a_cut_after_any_sector_of_a_change_in_place_leaves_a_sound_volume() {
+    // Grown (new clusters), overwritten, and cut: at every sector the
+    // power may go, the volume is sound, the file is as long as before
+    // or after, and each byte of it is the old one or the new.
+    let (_, fs, old) = fragmented();
+    let image = fs.volume.clone();
+    let mut base = vec![0u8; image.size() as usize];
+    image.read_at(0, &mut base).unwrap();
+    let changes: [(u64, Vec<(u64, Vec<u8>)>); 3] = [
+        (old.len() as u64 + 9000, vec![(1000, bytes(1, 3000)), (old.len() as u64 + 100, bytes(2, 8000))]),
+        (old.len() as u64, vec![(0, bytes(3, 2000)), (40_000, bytes(4, 5000))]),
+        (7000, vec![(6000, bytes(5, 1000))]),
+    ];
+    for (size, parts) in &changes {
+        let borrowed: Vec<(u64, &[u8])> = parts.iter().map(|(at, data)| (*at, data.as_slice())).collect();
+        let mut new = old.clone();
+        new.resize(*size as usize, 0);
+        for (at, data) in parts {
+            new[*at as usize..*at as usize + data.len()].copy_from_slice(data);
+        }
+        let mut cut = 0;
+        loop {
+            let volume = Arc::new(Cut { image: MemoryVolume::new(base.clone()), budget: AtomicU64::new(cut) });
+            let fs = Fat32FileSystem::from_volume(volume.clone()).unwrap();
+            let done = fs.write_parts("/frag.bin", *size, &borrowed).is_ok();
+            // Started again from what is on the disk.
+            let after = Fat32FileSystem::from_volume(Arc::new(MemoryVolume::new(volume.image.image()))).unwrap();
+            sound(&after);
+            let data = after.read_file("/frag.bin").unwrap();
+            assert!(data.len() == old.len() || data.len() == new.len(), "cut {cut}: {} bytes", data.len());
+            for (i, &byte) in data.iter().enumerate() {
+                let was = old.get(i).copied().unwrap_or(0);
+                let will = new.get(i).copied().unwrap_or(0);
+                assert!(byte == was || byte == will, "cut {cut}: byte {i}");
+            }
+            after.free_lost_clusters().unwrap();
+            assert_eq!(sound(&after), 0, "cut {cut}: space left lost");
+            if done {
+                assert_eq!(data, new);
+                break;
+            }
+            cut += 1;
+        }
+        assert!(cut > 3, "the change took {cut} sectors");
+    }
+}

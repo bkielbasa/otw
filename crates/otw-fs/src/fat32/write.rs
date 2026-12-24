@@ -5,7 +5,9 @@
 //! step: a file's new clusters are filled and chained before its directory
 //! entry points at them, and its old ones are freed only after (on a
 //! volume without room for both, a replaced file's new contents go into
-//! its own clusters instead: `replace_in_place`). One writer
+//! its own clusters instead: `replace_in_place`). A file changed by its
+//! open handles is changed where it is (`write_parts`, #1806), each sector
+//! old or new at every step. One writer
 //! at a time (`WriteState`); readers do not wait.
 
 #[allow(unused_imports)]
@@ -1013,29 +1015,46 @@ impl Fat32FileSystem {
         let fat = self.fat_entries()?;
         let end = self.cluster_count + 2;
         let mut reached = vec![false; end as usize];
-        // A chain's clusters, to the first one reached already: whether
-        // `first` was new.
-        let mark = |reached: &mut Vec<bool>, first: u32| -> bool {
+        // A chain's clusters, to the first one reached already or `limit`
+        // of them: whether `first` was new, and the last one marked if the
+        // chain goes on past the limit (a file's chain longer than its
+        // size needs, a file growing in place cut off, #1806).
+        let mark = |reached: &mut Vec<bool>, first: u32, limit: u32| -> (bool, Option<u32>) {
             let new = (2..end).contains(&first) && !reached[first as usize];
-            let mut cluster = first;
+            let (mut cluster, mut last, mut count) = (first, None, 0u32);
             while (2..end).contains(&cluster) && !reached[cluster as usize] {
+                if count == limit {
+                    return (new, last);
+                }
                 reached[cluster as usize] = true;
+                (last, count) = (Some(cluster), count + 1);
                 cluster = fat[cluster as usize];
             }
-            new
+            (new, None)
         };
-        mark(&mut reached, self.root_cluster);
+        mark(&mut reached, self.root_cluster, u32::MAX);
+        let cluster_bytes = self.cluster_bytes() as u64;
+        let mut cuts = Vec::new();
         let mut stack = vec![self.root_cluster];
         while let Some(directory) = stack.pop() {
             for (entry, _) in self.read_directory_from_volume(directory)? {
                 if entry.name == "." || entry.name == ".." || entry.cluster < 2 {
                     continue;
                 }
+                let limit = if entry.is_directory() { u32::MAX } else { (entry.size as u64).div_ceil(cluster_bytes).max(1) as u32 };
                 // A directory once (a link of a file is reached twice).
-                if mark(&mut reached, entry.cluster) && entry.is_directory() {
+                let (new, cut) = mark(&mut reached, entry.cluster, limit);
+                if new && entry.is_directory() {
                     stack.push(entry.cluster);
                 }
+                cuts.extend(cut);
             }
+        }
+        // Chains longer than their files end where the files do, then
+        // what is past the ends is given back with the rest.
+        if !cuts.is_empty() {
+            let ends: Vec<(u32, u32)> = cuts.iter().map(|&c| (c, END_OF_CHAIN)).collect();
+            self.set_fat(&ends)?;
         }
         // Bad clusters (0x0FFFFFF7) stay marked.
         let lost: Vec<(u32, u32)> = (2..end).filter(|&c| fat[c as usize] != 0 && fat[c as usize] != 0x0FFF_FFF7 && !reached[c as usize]).map(|c| (c, 0)).collect();
@@ -1052,6 +1071,118 @@ impl Fat32FileSystem {
     pub fn allocated(&self, len: u64) -> u64 {
         let cluster = self.cluster_bytes() as u64;
         len.div_ceil(cluster) * cluster
+    }
+
+    // ── Files changed in place (#1806) ──
+
+    /// Write `bytes` at `offset` of a file whose clusters are `clusters`
+    /// (within them), a run of neighbouring clusters at a time.
+    fn write_range(&self, clusters: &[u32], offset: u64, bytes: &[u8]) -> Result<(), Fat32Error> {
+        let cluster_bytes = self.cluster_bytes() as u64;
+        let mut done = 0;
+        while done < bytes.len() {
+            let at = offset + done as u64;
+            let index = (at / cluster_bytes) as usize;
+            let first = *clusters.get(index).ok_or(Fat32Error::BrokenChain(index as u32))?;
+            let mut run = 1;
+            while clusters.get(index + run).is_some_and(|&next| next == first + run as u32) {
+                run += 1;
+            }
+            let within = at % cluster_bytes;
+            let take = ((run as u64 * cluster_bytes - within) as usize).min(bytes.len() - done);
+            self.volume.write_at(self.cluster_offset(first)? + within, &bytes[done..done + take])?;
+            done += take;
+        }
+        Ok(())
+    }
+
+    /// Change the file at `path` where it is (#1806): made `size` bytes
+    /// long (cut, or grown by the clusters it needs, zeros where `parts`
+    /// put nothing), `parts` (offset, bytes, within `size`) written over
+    /// its clusters, its entry's size and write time set once. Nothing
+    /// else of it is written: a file rewritten whole each time it was
+    /// changed (`write_file`) took a new chain, its directory entry
+    /// pointed at it and the old one given back, for 1 KiB changed in a
+    /// 66 MB download.
+    ///
+    /// The volume stays consistent at every write: what the file grows by
+    /// is filled and chained before its chain reaches it, the chain
+    /// reaches it before the entry says the file is longer (cut off in
+    /// between, the chain is longer than the file needs: `check` counts
+    /// the rest lost, `free_lost_clusters` gives it back), the entry says
+    /// the file is shorter before its chain is cut, and what is cut off is
+    /// given back last. The data is not kept whole as `write_file` keeps
+    /// it: cut off part-way, each sector written holds the old bytes or
+    /// the new.
+    pub fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> Result<(), Fat32Error> {
+        if size > u32::MAX as u64 {
+            return Err(Fat32Error::TooLarge(size));
+        }
+        let mut state = self.lock_writer()?;
+        let found = self.find(path)?;
+        if found.entry.is_directory() {
+            return Err(Fat32Error::IsADirectory(path.to_string()));
+        }
+        let cluster_bytes = self.cluster_bytes() as u64;
+        let first = found.entry.cluster;
+        self.forget_chain(first);
+        let chain = if first >= 2 { self.cluster_chain(first)? } else { Vec::new() };
+        let needed = size.div_ceil(cluster_bytes) as usize;
+        // (A chain longer than its file, left by a cut: the file's still.)
+        let kept = needed.min(chain.len());
+        let added = self.free_clusters(&mut state, needed - kept)?;
+        let mut clusters = chain[..kept].to_vec();
+        clusters.extend_from_slice(&added);
+        // Zeros where the file grows and no part goes (the old last
+        // cluster's bytes past its end, and new clusters, hold anything).
+        let mut spans: Vec<(u64, u64)> = parts.iter().map(|&(at, bytes)| (at, (at + bytes.len() as u64).min(size))).filter(|&(at, end)| at < end).collect();
+        spans.sort_unstable();
+        let mut at = (found.entry.size as u64).min(size);
+        let zeros = vec![0u8; (cluster_bytes as usize).max(64 * 1024)];
+        let fill = |from: u64, to: u64| -> Result<(), Fat32Error> {
+            let mut from = from;
+            while from < to {
+                let n = ((to - from) as usize).min(zeros.len());
+                self.write_range(&clusters, from, &zeros[..n])?;
+                from += n as u64;
+            }
+            Ok(())
+        };
+        for &(start, end) in &spans {
+            if start > at {
+                fill(at, start)?;
+            }
+            at = at.max(end);
+        }
+        fill(at, size)?;
+        for &(offset, bytes) in parts {
+            if offset < size {
+                let n = ((size - offset) as usize).min(bytes.len());
+                self.write_range(&clusters, offset, &bytes[..n])?;
+            }
+        }
+        // Grown: the new clusters chained, then the old chain to them.
+        if let Some(&first_added) = added.first() {
+            self.chain(&added)?;
+            if kept > 0 {
+                self.set_fat(&[(chain[kept - 1], first_added)])?;
+            }
+        }
+        let now = fat_time((self.clock)());
+        self.point_entry(&state, found.parent, &found, clusters.first().copied().unwrap_or(0), size as u32, now)?;
+        // Cut: the rest of the chain cut off and given back.
+        if kept < chain.len() {
+            if kept > 0 {
+                self.set_fat(&[(chain[kept - 1], END_OF_CHAIN)])?;
+            }
+            let freed: Vec<(u32, u32)> = chain[kept..].iter().map(|&c| (c, 0)).collect();
+            self.set_fat(&freed)?;
+            if let Some(&lowest) = chain[kept..].iter().min() {
+                state.next_free = state.next_free.min(lowest);
+            }
+        }
+        self.forget_chain(first);
+        self.volume.flush()
     }
 }
 

@@ -15,6 +15,8 @@ struct Drive {
     read: AtomicU64,
     written: AtomicU64,
     writes: AtomicU64,
+    /// Of the writes, those of the whole file.
+    whole: AtomicU64,
 }
 
 impl Drive {
@@ -42,8 +44,15 @@ impl Store for Drive {
     fn write_whole(&self, _: &str, data: &[u8]) -> bool {
         self.written.fetch_add(data.len() as u64, Ordering::SeqCst);
         self.writes.fetch_add(1, Ordering::SeqCst);
+        self.whole.fetch_add(1, Ordering::SeqCst);
         *self.data.lock().unwrap() = Some(data.to_vec());
         true
+    }
+    fn write_parts(&self, _: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
+        self.written.fetch_add(parts.iter().map(|(_, part)| part.len() as u64).sum(), Ordering::SeqCst);
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        let mut data = self.data.lock().unwrap();
+        patch(data.as_mut().unwrap(), size, parts)
     }
 }
 
@@ -113,7 +122,8 @@ fn pages_written_cover_the_drive_s_bytes_and_a_cut_reads_as_zeros_after() {
 fn random_writes_cuts_and_flushes_equal_a_model() {
     for seed in 1..=8u64 {
         let mut numbers = Numbers(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        let start = pattern(numbers.below(30_000) as usize, seed as u8);
+        // Half of them small (written back whole), half not (in parts).
+        let start = pattern(numbers.below(if seed % 2 == 0 { 30_000 } else { 700_000 }) as usize, seed as u8);
         let drive = Drive::with(start.clone());
         let mut contents = Contents::on_drive("/C/model.bin", None, start.len() as u64);
         let mut model = start;
@@ -178,4 +188,77 @@ fn a_file_not_changed_is_not_written_back() {
     contents.read_all(&drive).unwrap();
     assert!(contents.flush(&drive));
     assert_eq!(drive.writes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_kib_changed_in_a_big_file_writes_back_its_page_only() {
+    // Glean, SQLite: a few bytes changed in a big file, flushed. It was
+    // written back whole (Firefox: an IndexedDB file, 512 MB in 40).
+    let drive = Drive::with(pattern(10 << 20, 4));
+    let mut contents = Contents::on_drive("/C/places.sqlite", None, 10 << 20);
+    contents.write_at(&drive, 5 << 20, &[1; 1024], false).unwrap();
+    assert!(contents.flush(&drive));
+    assert_eq!(drive.written.load(Ordering::SeqCst), PAGE as u64);
+    assert_eq!(drive.whole.load(Ordering::SeqCst), 0);
+    // Appended: the new bytes only (the last page's whole).
+    drive.written.store(0, Ordering::SeqCst);
+    contents.write_at(&drive, 0, &[2; 100], true).unwrap();
+    assert!(contents.flush(&drive));
+    assert_eq!(drive.written.load(Ordering::SeqCst), 100);
+    let mut expected = pattern(10 << 20, 4);
+    expected[5 << 20..(5 << 20) + 1024].fill(1);
+    expected.extend_from_slice(&[2; 100]);
+    assert_eq!(drive.data(), expected);
+}
+
+#[test]
+fn a_small_file_is_written_back_whole() {
+    // Old or new after a cut, as before: a new copy for the old.
+    let drive = Drive::with(pattern(1000, 5));
+    let mut contents = Contents::on_drive("/C/data.safe.tmp", None, 1000);
+    contents.write_at(&drive, 10, b"glean", false).unwrap();
+    assert!(contents.flush(&drive));
+    assert_eq!(drive.whole.load(Ordering::SeqCst), 1);
+    assert_eq!(drive.written.load(Ordering::SeqCst), 1000);
+}
+
+#[test]
+fn a_big_file_cut_and_grown_is_cut_on_the_drive_first() {
+    let drive = Drive::with(pattern(1 << 20, 6));
+    let mut contents = Contents::on_drive("/C/update.mar", None, 1 << 20);
+    contents.set_len(300_000);
+    contents.set_len(900_000);
+    contents.write_at(&drive, 899_000, &[3; 1000], false).unwrap();
+    assert!(contents.flush(&drive));
+    let mut expected = pattern(1 << 20, 6);
+    expected.truncate(300_000);
+    expected.resize(900_000, 0);
+    expected[899_000..].fill(3);
+    assert_eq!(drive.data(), expected);
+    assert_eq!(drive.writes.load(Ordering::SeqCst), 2, "the cut, then the parts");
+}
+
+#[test]
+fn changes_held_past_the_limit_are_written_back_as_they_come() {
+    // A download written a piece at a time and closed at the end: what
+    // it holds stays bounded.
+    let drive = Drive::with(Vec::new());
+    let mut contents = Contents::on_drive("/C/update.mar", None, 0);
+    let piece = vec![7u8; 64 * 1024];
+    for _ in 0..(3 * HELD / piece.len()) {
+        contents.write_at(&drive, 0, &piece, true).unwrap();
+        assert!(contents.held() <= HELD + piece.len());
+    }
+    assert!(drive.writes.load(Ordering::SeqCst) >= 2);
+    assert!(contents.flush(&drive));
+    assert_eq!(drive.data(), vec![7u8; 3 * HELD]);
+}
+
+#[test]
+fn a_file_patched_whole_is_cut_or_grown_then_written_over() {
+    let mut data = b"0123456789".to_vec();
+    assert!(patch(&mut data, 4, &[(1, b"ab")]));
+    assert_eq!(data, b"0ab3");
+    assert!(patch(&mut data, 8, &[(6, b"xyz")]));
+    assert_eq!(data, b"0ab3\0\0xy");
 }

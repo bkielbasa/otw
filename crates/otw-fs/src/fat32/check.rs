@@ -173,6 +173,7 @@ impl Fat32FileSystem {
                 }
             }
         };
+        let mut beyond_ends = 0u32;
         let root_length = follow(self.root_cluster, "/", problems);
         report.used_clusters += root_length;
         let mut stack = vec![(self.root_cluster, String::new(), 0u32)];
@@ -212,14 +213,19 @@ impl Fat32FileSystem {
                         continue;
                     }
                     let length = follow(entry.cluster, &at, problems);
-                    report.used_clusters += length;
-                    if length != needed.max(1) {
+                    if length < needed.max(1) {
                         problems.push(format!("{at}: {} bytes in {length} clusters, not {}", entry.size, needed.max(1)));
                     }
+                    // Longer than it needs: a file growing in place cut
+                    // off before its entry said so (#1806); the rest is
+                    // space lost (`free_lost_clusters` gives it back).
+                    let beyond = length.saturating_sub(needed.max(1));
+                    report.used_clusters += length - beyond;
+                    beyond_ends += beyond;
                 }
             }
         }
-        report.lost_clusters = (2..end).filter(|&c| fat[c as usize] != 0 && !owner[c as usize]).count() as u32;
+        report.lost_clusters = (2..end).filter(|&c| fat[c as usize] != 0 && !owner[c as usize]).count() as u32 + beyond_ends;
         Ok(report)
     }
 }

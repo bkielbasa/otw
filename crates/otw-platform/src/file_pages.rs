@@ -7,7 +7,8 @@
 //! it from the disk (Firefox: 7.5 GB in its first three minutes, from a
 //! USB stick). Here a read takes from the drive what it asks for, and
 //! what handles write is kept in pages ([`PAGE`] bytes) over the drive's
-//! bytes until it is written back.
+//! bytes until it is written back: a small file whole, as a new copy, a
+//! bigger one in the parts that changed ([`WHOLE`]).
 //!
 //! Built in both builds (with `std` only for its tests).
 
@@ -33,6 +34,37 @@ pub trait Store {
     /// Make the file at `path` hold `data` (made, or replaced): whether
     /// it does.
     fn write_whole(&self, path: &str, data: &[u8]) -> bool;
+    /// Change the file at `path` where it is: `size` bytes long (cut, or
+    /// grown by zeros), then `parts` (offset, bytes) written over it:
+    /// whether it was.
+    fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool;
+}
+
+/// Files up to this size are written back whole, as a new copy that
+/// replaces the old in one step: cut off part-way (the power), the file is
+/// old or new, not part of each. Bigger ones are written back in the
+/// parts that changed (`Store::write_parts`).
+pub const WHOLE: u64 = 256 * 1024;
+
+/// Changes a file over [`WHOLE`] keeps in memory at most: past this they
+/// are written back (as Windows' lazy writer does), not only at a flush
+/// or the last close (a 66 MB download held whole until it closed).
+pub const HELD: usize = 8 << 20;
+
+/// `data` made `size` bytes long (cut, or grown by zeros), then `parts`
+/// (offset, bytes) written over it, as far as `size` goes: a file's
+/// `Store::write_parts` where its drive writes files whole. False if it
+/// cannot be that long.
+pub fn patch(data: &mut Vec<u8>, size: u64, parts: &[(u64, &[u8])]) -> bool {
+    if crate::sized::resize(data, size).is_none() {
+        return false;
+    }
+    for &(at, bytes) in parts {
+        let start = at.min(size) as usize;
+        let n = bytes.len().min(data.len() - start);
+        data[start..start + n].copy_from_slice(&bytes[..n]);
+    }
+    true
 }
 
 /// One open file's contents, shared by its handles.
@@ -51,6 +83,8 @@ pub struct Contents {
     pub deleted: bool,
     /// How long the file is, as its handles have made it.
     size: u64,
+    /// How long it is on its drive (as last looked up or written back).
+    on_drive: u64,
     /// How much of the file on its drive is still its: below, its bytes
     /// are the drive's where no page holds them; above, zeros (the file
     /// was cut shorter since, or is longer than on the drive).
@@ -62,7 +96,7 @@ pub struct Contents {
 impl Contents {
     /// The file at `path` on its drive, `size` bytes long there.
     pub fn on_drive(path: &str, file: Option<(u64, u64)>, size: u64) -> Self {
-        Self { path: path.into(), file, size, valid: size, ..Self::default() }
+        Self { path: path.into(), file, size, on_drive: size, valid: size, ..Self::default() }
     }
 
     /// How long the file is.
@@ -157,6 +191,10 @@ impl Contents {
         }
         self.size = self.size.max(end);
         self.dirty = true;
+        // Much held: written back now (kept if that fails).
+        if self.size > WHOLE && self.held() > HELD {
+            self.flush(store);
+        }
         Some(end)
     }
 
@@ -189,15 +227,44 @@ impl Contents {
     }
 
     /// Write what changed back to the drive (nothing if it was deleted):
-    /// whether it was.
+    /// whether it was. A file up to [`WHOLE`] bytes is written whole (a
+    /// new copy for the old); a bigger one, the pages that changed and
+    /// its length.
     pub fn flush(&mut self, store: &dyn Store) -> bool {
         if self.dirty && !self.deleted {
-            let Some(data) = self.read_all(store) else { return false };
-            if !store.write_whole(&self.path, &data) {
-                return false;
+            if self.size <= WHOLE {
+                let Some(data) = self.read_all(store) else { return false };
+                if !store.write_whole(&self.path, &data) {
+                    return false;
+                }
+            } else {
+                // Cut since, then grown again: cut on the drive first
+                // (what is past the cut is zeros now, not its bytes).
+                if self.valid < self.on_drive {
+                    if !store.write_parts(&self.path, self.valid, &[]) {
+                        return false;
+                    }
+                    self.on_drive = self.valid;
+                }
+                // The pages that changed, neighbours joined.
+                let page = PAGE as u64;
+                let mut runs: Vec<(u64, Vec<u8>)> = Vec::new();
+                for (&index, bytes) in &self.pages {
+                    let start = index * page;
+                    let n = (self.size - start).min(page) as usize;
+                    match runs.last_mut() {
+                        Some((at, run)) if *at + run.len() as u64 == start => run.extend_from_slice(&bytes[..n]),
+                        _ => runs.push((start, bytes[..n].to_vec())),
+                    }
+                }
+                let parts: Vec<(u64, &[u8])> = runs.iter().map(|(at, run)| (*at, run.as_slice())).collect();
+                if !store.write_parts(&self.path, self.size, &parts) {
+                    return false;
+                }
             }
             self.pages.clear();
             self.valid = self.size;
+            self.on_drive = self.size;
         }
         self.dirty = false;
         true

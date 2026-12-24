@@ -37,6 +37,10 @@ impl Store for Disk {
         self.set(path, data);
         true
     }
+    fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
+        let mut files = self.0.lock().unwrap();
+        files.get_mut(&key(path)).is_some_and(|data| crate::file_pages::patch(data, size, parts))
+    }
 }
 
 #[test]
@@ -220,6 +224,10 @@ impl Store for Drive {
         let record = self.names[key(path).as_str()];
         self.records.lock().unwrap().insert(record, data.to_vec());
         true
+    }
+    fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
+        let record = self.names[key(path).as_str()];
+        self.records.lock().unwrap().get_mut(&record).is_some_and(|data| crate::file_pages::patch(data, size, parts))
     }
 }
 

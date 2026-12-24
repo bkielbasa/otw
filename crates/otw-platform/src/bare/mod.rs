@@ -101,6 +101,14 @@ pub trait System: Send + Sync {
         Some(n)
     }
     fn write_file(&self, path: &str, data: &[u8]) -> bool;
+    /// Change the file at `path` where it is: `size` bytes long (cut, or
+    /// grown by zeros), then `parts` (offset, bytes) written over it;
+    /// whether it was. Read, changed and written whole where the system
+    /// writes no parts.
+    fn write_file_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
+        let Some(mut data) = self.read_file(path) else { return false };
+        crate::file_pages::patch(&mut data, size, parts) && self.write_file(path, &data)
+    }
     fn info(&self, path: &str) -> Option<FileInfo>;
     /// Whether the drive of `path` tells its files apart from their names
     /// (`FileInfo::file`: it has hard links); else a file is its path, and
