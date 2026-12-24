@@ -177,6 +177,8 @@ pub struct SharedState {
     /// NT keyed events and the releases kept for their keys.
     pub keyed: keyed::State,
     pub nt6: nt6::State,
+    /// Raw input's records, the pointer's frames, gestures (#1612).
+    pub rawinput: crate::win32::rawinput::State,
     pub seh: seh64::State,
     /// Fonts the program added (AddFontResourceEx, AddFontMemResourceEx).
     pub ttfont: ttfont::State,
@@ -485,6 +487,7 @@ impl Default for SharedState {
             nt: nt::State::default(),
             keyed: keyed::State::default(),
             nt6: nt6::State::default(),
+            rawinput: crate::win32::rawinput::State::default(),
             seh: seh64::State::default(),
             ttfont: ttfont::State::default(),
             edit_fonts: Default::default(),

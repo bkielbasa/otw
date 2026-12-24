@@ -16,6 +16,8 @@ use super::{fail, new_handle, set_error, win32};
 use crate::win32::{adapter, ApiContext, GuestMemory};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_ACCESS_DENIED: u32 = 5;
+const ERROR_INVALID_FLAGS: u32 = 1004;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
@@ -157,11 +159,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // A touch digitizer would send these windows WM_TOUCH; OTW has none
         // (GetSystemMetrics(SM_DIGITIZER) is 0), so they get mouse input.
         "RegisterTouchWindow" => {
+            // (The desktop window, another process's: ERROR_ACCESS_DENIED;
+            // flags beyond TWF_FINETOUCH and TWF_WANTPALM:
+            // ERROR_INVALID_FLAGS. raw1612.c, #1612.)
+            if p(0) != 0 && p(0) == win32(ctx, memory, "USER32.dll", "GetDesktopWindow", &[]) {
+                return Some(fail(ctx, ERROR_ACCESS_DENIED));
+            }
             if !is_window(ctx, memory, p(0)) {
                 return Some(fail(ctx, ERROR_INVALID_WINDOW_HANDLE));
             }
             if p(1) & !3 != 0 {
-                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+                return Some(fail(ctx, ERROR_INVALID_FLAGS));
             }
             ctx.shared.borrow_mut().nt6.touch.insert(p(0), p(1));
             1

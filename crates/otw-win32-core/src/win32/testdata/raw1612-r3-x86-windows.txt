@@ -1,0 +1,26 @@
+ptrsize=4
+msg 0x281 wparam=0x1 lparam=0xffffffffc000000f
+msg 0x282 wparam=0x2 lparam=0
+msg 0x200 wparam=0 lparam=0x9600c8
+msg 0x200 wparam=0 lparam=0x9600c8
+r3 data badhandle ret=-1 size=264 err=6
+r3 data null ret=-1 size=264 err=6
+reg mouse ok=1 err=0
+reg kbd ok=1 err=0
+r3-empty buffer query ret=0 size=0 err=0
+r3-empty buffer small ret=0 size=0 err=0
+r3-empty buffer badhdr ret=-1 size=4096 err=87
+r3-empty buffer ret=0 size=0 err=0
+r3-empty DefRawInputProc(0) ret=0 err=0
+r3-empty DefRawInputProc(1) ret=0 err=0
+r3-empty DefRawInputProc(badhdr) ret=-1 err=0
+r3-empty DefRawInputProc(null) ret=0 err=0
+SendInput key vk=0x48 scan=0 flags=0 ret=1
+SendInput mouse dx=1 dy=1 data=0 flags=0x1 ret=1
+r3 key-first query ret=0 size=40
+r3 took WM_INPUT wparam=0
+r3 data after DefWindowProc ret=32 err=0
+r3 after-take query ret=0 size=48
+SendInput key vk=0x48 scan=0 flags=0x2 ret=1
+r3 data after more input ret=-1 err=6
+exit=0

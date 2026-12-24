@@ -431,6 +431,8 @@ pub fn injected_inputs(gui: &GuiState, inputs: &[(Injected, u32, u64)]) -> Vec<(
 /// desktop they go to it, which carries them out as the hardware's (the
 /// shell's keys and clicks too, #831); else into this process's input.
 pub fn inject(ctx: &ApiContext, inputs: &[(Injected, u32, u64)]) {
+    // Their raw input first, made of the INPUTs as given (#1612).
+    crate::win32::rawinput::injected(ctx, inputs);
     let events = injected_inputs(&ctx.shared.borrow().gui, inputs);
     if events.is_empty() {
         return;

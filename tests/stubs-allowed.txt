@@ -16,11 +16,11 @@
 # LibreOffice 26.8.3 (soffice.bin, #482) shows its Start Center with
 # these failing: Direct2D's factory (#1, D2D1CreateFactory, an HRESULT
 # failure: its text is drawn with GDI), the DLL search order it asks for,
-# its exclusion from error reporting, touch gestures, a COM process id
-# (0) and a Winsock event (WSA_INVALID_EVENT: its pipe/socket code checks).
+# its exclusion from error reporting, a COM process id (0) and a Winsock
+# event (WSA_INVALID_EVENT: its pipe/socket code checks). (Its touch
+# gestures, SetGestureConfig, are OTW's since #1612.)
 d2d1.dll!#1
 KERNEL32.dll!SetSearchPathMode
 wer.dll!WerAddExcludedApplication
-USER32.dll!SetGestureConfig
 WS2_32.dll!WSACreateEvent
 ole32.dll!CoGetCurrentProcess

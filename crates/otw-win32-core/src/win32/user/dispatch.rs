@@ -28,6 +28,9 @@ pub(super) fn dispatch_call(
     if crate::win32::clipboard::arg_count(name).is_some() {
         return crate::win32::clipboard::dispatch(ctx, memory, name, args, count);
     }
+    if crate::win32::rawinput::arg_count(name).is_some() {
+        return crate::win32::rawinput::dispatch(ctx, memory, name, args, count);
+    }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let a = |i: usize| args[i] as i32;
     // The display's modes: one implementation for 32- and 64-bit programs.

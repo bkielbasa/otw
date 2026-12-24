@@ -86,6 +86,10 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                 let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
                 crate::win32::keystate::at_once(&mut ctx.shared.borrow_mut().gui, vk, down);
             }
+            // RIDEV_NOLEGACY: the mouse's raw input alone (#1612).
+            if crate::win32::rawinput::no_legacy(ctx, true) {
+                return false;
+            }
             let capture = ctx.shared.borrow().gui.capture;
             let captured = capture != 0 && is_window(ctx, capture);
             let (target, hit) = if captured {
@@ -95,6 +99,7 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                 let Some(top) = top else {
                     // Over none of its windows (#699).
                     pointer_gone(&mut ctx.shared.borrow_mut().gui);
+                    crate::win32::rawinput::pointer::left(&mut ctx.shared.borrow_mut());
                     return false;
                 };
                 let disabled = ctx
@@ -286,7 +291,10 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                 }
             }
             shared.gui.message_pos = (x, y);
-            shared.gui.queue.push_back(message);
+            // (EnableMouseInPointer: a pointer message in its place, #1612.)
+            for message in crate::win32::rawinput::pointer::messages(&mut shared, message, (x, y), hit == HTCLIENT) {
+                shared.gui.queue.push_back(message);
+            }
             true
         }
         RawInput::Wheel { x, y, delta, horizontal } => {
@@ -312,13 +320,19 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                 let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
                 eprintln!("[input] wheel {delta} at {x},{y} -> {target:#x} {class:?} (capture {capture:#x}, focus {:#x}, thread {})", shared.gui.focus_hwnd, memory.current_thread());
             }
+            if crate::win32::rawinput::registry::no_legacy(shared.pid, 2) {
+                return false;
+            }
             shared.gui.message_pos = (x, y);
-            shared.gui.queue.push_back(GuestMessage {
+            let message = GuestMessage {
                 hwnd: target,
                 message: if horizontal { WM_MOUSEHWHEEL } else { WM_MOUSEWHEEL },
                 wparam: (delta.clamp(-32768, 32767) as i16 as u16 as u32) << 16 | flags,
                 lparam: make_long(x, y),
-            });
+            };
+            for message in crate::win32::rawinput::pointer::messages(&mut shared, message, (x, y), true) {
+                shared.gui.queue.push_back(message);
+            }
             true
         }
         // The user switched the layout: a request for the window with the
@@ -369,6 +383,10 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             // message, its side in the lParam (#830).
             let key = vk & 0xFF;
             crate::win32::keystate::routed(&mut shared.gui, key, down);
+            // RIDEV_NOLEGACY: the keyboard's raw input alone (#1612).
+            if crate::win32::rawinput::registry::no_legacy(shared.pid, 6) {
+                return false;
+            }
             let vk = crate::win32::keystate::generic(key);
             let alt = shared.gui.async_keys[0x12] & 0x80 != 0;
             let ctrl = shared.gui.async_keys[0x11] & 0x80 != 0;

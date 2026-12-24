@@ -1,0 +1,720 @@
+ptrsize=8
+plain IsMouseInPointerEnabled=0 err=0
+plain GetPointerDevices ok=1 n=0 err=0
+plain GetPointerDevices buf ok=0 n=8 err=15299
+plain GetPointerType(0) ok=0 type=204 err=87
+plain GetPointerInfo(0) ok=0 err=87
+plain GetPointerType(1) ok=1 type=4 err=0
+plain GetPointerInfo(1) ok=0 err=87
+plain GetPointerType(2) ok=0 type=204 err=87
+plain GetPointerInfo(2) ok=0 err=87
+plain GetPointerType(1,null) ok=0 err=87
+plain GetPointerDeviceRects(null) ok=0 err=87
+plain GetPointerDevice(null) ok=0 err=87
+plain SkipPointerFrameMessages(1) ok=0 err=5
+sizeof RAWINPUTDEVICELIST=16 RAWINPUTHEADER=24 RAWINPUT=48 RAWMOUSE=24 RAWKEYBOARD=16 RAWHID=12 RID_DEVICE_INFO=32 RAWINPUTDEVICE=16
+list count ret=0 n=2 err=0
+list badsize ret=4294967295 err=87
+list small ret=-1 n=2 err=122
+list nullcount ret=4294967295 err=998
+list ret=2 n=32
+dev 0 type=0 handle=H
+  nameW query ret=0 size=104 err=0
+  nameW ret=104 size=512 name=N
+  nameW small ret=-1 size=104 err=122
+  nameA query ret=0 size=208
+  nameA ret=104 size=512
+  info query ret=0 size=32 err=0
+  info ret=32 size=32 type=0
+  info len=32: 20000000 00000000 00010000 05000000 00000000 00000000 00000000 00000000
+  info cbsize0 ret=32 size=32 err=0
+  info small ret=-1 size=32 err=122
+  preparsed query ret=0 size=0 err=0
+  badcmd ret=-1 size=0 err=87
+dev 1 type=1 handle=H
+  nameW query ret=0 size=127 err=0
+  nameW ret=127 size=512 name=N
+  nameW small ret=-1 size=127 err=122
+  nameA query ret=0 size=254
+  nameA ret=127 size=512
+  info query ret=0 size=32 err=0
+  info ret=32 size=32 type=1
+  info len=32: 20000000 01000000 51000000 00000000 01000000 0c000000 03000000 65000000
+  info cbsize0 ret=32 size=32 err=0
+  info small ret=-1 size=32 err=122
+  preparsed query ret=0 size=0 err=0
+  badcmd ret=-1 size=0 err=87
+info nullhandle ret=-1 size=32 err=6
+info badhandle ret=-1 size=32 err=6
+msg 0x281 wparam=0x1 lparam=0xc000000f
+msg 0x282 wparam=0x2 lparam=0
+msg 0x200 wparam=0 lparam=0x9600c8
+SM_DIGITIZER=0 SM_MAXIMUMTOUCHES=0 SM_TABLETPC=0 SM_MOUSEPRESENT=1 SM_CMOUSEBUTTONS=5 SM_MOUSEWHEELPRESENT=1 SM_MOUSEHORIZONTALWHEELPRESENT=0 SM_CONVERTIBLESLATEMODE=0 SM_SYSTEMDOCKED=0
+sizeof TOUCHINPUT=48 GESTUREINFO=56 GESTURECONFIG=12 POINTER_INFO=96 POINTER_TOUCH_INFO=144 POINTER_PEN_INFO=120 POINTER_DEVICE_INFO=1080 INPUT_TRANSFORM=64
+IsTouchWindow before ok=0 flags=0xcc err=0
+IsTouchWindow null ok=0 err=0
+RegisterTouchWindow ok=1 err=0
+IsTouchWindow after ok=1 flags=0
+RegisterTouchWindow fine ok=1 err=0 is=1 flags=0x3
+RegisterTouchWindow badflag ok=0 err=1004
+RegisterTouchWindow null ok=0 err=1400
+UnregisterTouchWindow ok=1 err=0 is=0
+UnregisterTouchWindow again ok=1 err=0
+UnregisterTouchWindow null ok=0 err=1400
+RegisterTouchWindow desktop ok=0 err=5 (desktop tid other)
+GetTouchInputInfo bad ok=0 err=6
+GetTouchInputInfo null ok=0 err=6
+GetTouchInputInfo badsize ok=0 err=87
+CloseTouchInputHandle bad ok=0 err=6
+CloseTouchInputHandle null ok=0 err=0
+GetGestureInfo bad ok=0 err=6
+GetGestureInfo null ok=0 err=6
+GetGestureInfo cbsize0 ok=0 err=87
+GetGestureExtraArgs bad ok=0 err=232
+CloseGestureInfoHandle bad ok=0 err=6
+CloseGestureInfoHandle null ok=0 err=0
+GetGestureConfig valid-default ok=1 n=5 err=0
+  id=3 want=0 block=0
+  id=4 want=0 block=0
+  id=5 want=0 block=0
+  id=6 want=0 block=0
+  id=7 want=0 block=0
+GetGestureConfig valid-default-ancestors ok=1 n=5 err=0
+  id=3 want=0 block=0
+  id=4 want=0 block=0
+  id=5 want=0 block=0
+  id=6 want=0 block=0
+  id=7 want=0 block=0
+msg 0x210 wparam=0x1 lparam=0x80218
+SetGestureConfig parent-block-zoom ok=1 err=0
+GetGestureConfig child ok=1 n=1 id=3 want=0 block=0
+GetGestureConfig child-ancestors ok=1 n=1 id=3 want=0 block=0x1
+msg 0x210 wparam=0x2 lparam=0x80218
+SetGestureConfig rotate-pat ok=1 err=0
+GetGestureConfig valid-after-rotate-pat ok=1 n=5 err=0
+  id=3 want=0 block=0x1
+  id=4 want=0 block=0
+  id=5 want=0x1 block=0
+  id=6 want=0 block=0
+  id=7 want=0 block=0x1
+SetGestureConfig tft-badbit ok=0 err=87
+GetGestureConfig valid-after-tft-badbit ok=1 n=5 err=0
+  id=3 want=0 block=0x1
+  id=4 want=0 block=0
+  id=5 want=0x1 block=0
+  id=6 want=0 block=0
+  id=7 want=0 block=0x1
+SetGestureConfig begin ok=0 err=87
+SetGestureConfig reserved1 ok=0 err=87
+GetGestureConfig badflag ok=0 err=1004
+GetGestureConfig default ok=0 n=8 err=87
+GetGestureConfig ids0 ok=0 n=8 err=87
+GetGestureConfig ancestors ok=1 n=3 err=0
+  id=3 want=0 block=0x1
+  id=4 want=0 block=0
+  id=5 want=0x1 block=0
+GetGestureConfig badsize ok=0 n=1 err=87
+GetGestureConfig n0 ok=0 n=0 err=87
+GetGestureConfig nullwin ok=0 n=1 err=1400
+SetGestureConfig pan ok=1 err=0
+GetGestureConfig after ok=0 n=8
+GetGestureConfig valid-after-pan ok=1 n=5 err=0
+  id=3 want=0 block=0x1
+  id=4 want=0x2 block=0x8
+  id=5 want=0x1 block=0
+  id=6 want=0 block=0
+  id=7 want=0 block=0x1
+SetGestureConfig all ok=1 err=0
+GetGestureConfig after-all ok=0 n=8
+GetGestureConfig valid-after-all ok=1 n=5 err=0
+  id=3 want=0x1 block=0
+  id=4 want=0x1f block=0
+  id=5 want=0x1 block=0
+  id=6 want=0x1 block=0
+  id=7 want=0x1 block=0
+SetGestureConfig badid ok=0 err=87
+SetGestureConfig badsize ok=0 err=87
+SetGestureConfig n0 ok=0 err=87
+SetGestureConfig nullwin ok=0 err=1400
+none registered count ret=0 n=0 err=0
+none registered ret=0 n=8
+reg badsize ok=0 err=87
+reg remove-hwnd ok=0 err=87
+reg remove-unreg ok=1 err=0
+reg sink-null ok=0 err=87
+reg exinputsink-null ok=0 err=87
+reg pageonly-usage ok=0 err=87
+reg pageonly ok=1 err=0
+pageonly registered count ret=0 n=1 err=0
+pageonly registered ret=1 n=8
+  page=0x1 usage=0 flags=0x20 target=win
+reg remove-pageonly ok=1 err=0
+reg excludeonly ok=1 err=0
+exclude registered count ret=0 n=1 err=0
+exclude registered ret=1 n=8
+  page=0x1 usage=0x2 flags=0x10 target=null
+reg remove-exclude ok=1 err=0
+reg badflag ok=0 err=1004
+reg nolegacy-kbd-hotkeys ok=1 err=0
+reg capture-without-nolegacy ok=0 err=1004
+reg capture-mouse ok=1 err=0
+reg nolegacy-hid ok=0 err=87
+reg badhwnd ok=0 err=87
+reg null-target ok=1 err=0
+null-target registered count ret=0 n=2 err=0
+null-target registered small ret=-1 n=2 err=122
+null-target registered ret=2 n=8
+  page=0x1 usage=0x2 flags=0 target=null
+  page=0x1 usage=0x6 flags=0x200 target=win
+reg mouse ok=1 err=0
+reg mouse-again ok=1 err=0
+reg pair-same ok=1 err=0
+mouse registered count ret=0 n=1 err=0
+mouse registered ret=1 n=8
+  page=0x1 usage=0x2 flags=0 target=win
+reg zero ok=0 err=0
+reg null1 ok=0 err=0
+registered badsize ret=-1 n=8 err=87
+== mouse moves, buttons, wheel
+SendInput mouse dx=5 dy=-3 data=0 flags=0x1 ret=1
+msg 0xfe wparam=0x1 lparam=H
+  device-change info ret=32 type=0
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0 btndata=0 rawbtn=0 x=5 y=-3 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 05000000 fdffffff 34120000
+msg 0x200 wparam=0 lparam=0x9500cc
+msg 0x200 wparam=0 lparam=0x9500cc
+SendInput mouse dx=0 dy=0 data=0 flags=0x2 ret=1
+SendInput mouse dx=0 dy=0 data=0 flags=0x4 ret=1
+SendInput mouse dx=0 dy=0 data=0 flags=0x18 ret=1
+SendInput mouse dx=0 dy=0 data=0 flags=0x20 ret=1
+SendInput mouse dx=0 dy=0 data=0 flags=0x40 ret=1
+SendInput mouse dx=0 dy=0 data=1 flags=0x80 ret=1
+SendInput mouse dx=0 dy=0 data=1 flags=0x100 ret=1
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x1 btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 01000000 00000000 00000000 00000000 34120000
+msg 0x201 wparam=0x1 lparam=0x9500cc
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x2 btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 02000000 00000000 00000000 00000000 34120000
+msg 0x202 wparam=0 lparam=0x9500cc
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0xc btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 0c000000 00000000 00000000 00000000 34120000
+msg 0x204 wparam=0x2 lparam=0x9500cc
+msg 0x205 wparam=0 lparam=0x9500cc
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x10 btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 10000000 00000000 00000000 00000000 34120000
+msg 0x207 wparam=0x10 lparam=0x9500cc
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x20 btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 20000000 00000000 00000000 00000000 34120000
+msg 0x208 wparam=0 lparam=0x9500cc
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x40 btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 40000000 00000000 00000000 00000000 34120000
+msg 0x20b wparam=0x10020 lparam=0x9500cc
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x80 btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 80000000 00000000 00000000 00000000 34120000
+msg 0x20c wparam=0x10000 lparam=0x9500cc
+SendInput mouse dx=0 dy=0 data=-120 flags=0x800 ret=1
+SendInput mouse dx=0 dy=0 data=60 flags=0x1000 ret=1
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x400 btndata=-120 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 000488ff 00000000 00000000 00000000 34120000
+msg 0x20a wparam=0xff880000 lparam=0xf90130
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x800 btndata=60 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 00083c00 00000000 00000000 00000000 34120000
+msg 0x20e wparam=0x3c0000 lparam=0xf90130
+== absolute moves
+SendInput mouse dx=32768 dy=32768 data=0 flags=0x8001 ret=1
+SendInput mouse dx=16384 dy=16384 data=0 flags=0xc001 ret=1
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0x1 btnflags=0 btndata=0 rawbtn=0 x=32768 y=32768 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 01000000 00000000 00000000 00800000 00800000 34120000
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0x3 btnflags=0 btndata=0 rawbtn=0 x=16384 y=16384 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 03000000 00000000 00000000 00400000 00400000 34120000
+msg 0x200 wparam=0 lparam=0x5c009c
+msg 0x200 wparam=0 lparam=0x9600c8
+== moves with button
+SendInput mouse dx=2 dy=2 data=0 flags=0x3 ret=1
+SendInput mouse dx=0 dy=0 data=0 flags=0x4 ret=1
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x1 btndata=0 rawbtn=0 x=2 y=2 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 01000000 00000000 02000000 02000000 34120000
+msg 0x200 wparam=0 lparam=0x9700c9
+msg 0x201 wparam=0x1 lparam=0x9700c9
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x2 btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 02000000 00000000 00000000 00000000 34120000
+msg 0x202 wparam=0 lparam=0x9700c9
+== keyboard
+reg keyboard ok=1 err=0
+SendInput key vk=0x41 scan=0 flags=0 ret=1
+SendInput key vk=0x41 scan=0 flags=0x2 ret=1
+SendInput key vk=0x42 scan=0x30 flags=0 ret=1
+SendInput key vk=0x42 scan=0x30 flags=0x2 ret=1
+SendInput key vk=0xa3 scan=0 flags=0 ret=1
+SendInput key vk=0xa3 scan=0 flags=0x2 ret=1
+SendInput key vk=0x11 scan=0x1d flags=0x1 ret=1
+SendInput key vk=0x11 scan=0x1d flags=0x3 ret=1
+SendInput key vk=0 scan=0x1e flags=0x8 ret=1
+SendInput key vk=0 scan=0x1e flags=0xa ret=1
+SendInput key vk=0 scan=0x104 flags=0x4 ret=1
+SendInput key vk=0 scan=0x104 flags=0x6 ret=1
+SendInput key vk=0x25 scan=0 flags=0x1 ret=1
+SendInput key vk=0x25 scan=0 flags=0x3 ret=1
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0 res=0 vkey=0x41 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000000 00004100 00010000 78560000
+msg 0x100 wparam=0x41 lparam=0x1
+msg 0x102 wparam=0x61 lparam=0x1
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0x1 res=0 vkey=0x41 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000100 00004100 01010000 78560000
+msg 0x101 wparam=0x41 lparam=0xc0000001
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0x30 flags=0 res=0 vkey=0x42 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 30000000 00004200 00010000 78560000
+msg 0x100 wparam=0x42 lparam=0x300001
+msg 0x102 wparam=0x62 lparam=0x300001
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0x30 flags=0x1 res=0 vkey=0x42 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 30000100 00004200 01010000 78560000
+msg 0x101 wparam=0x42 lparam=0xc0300001
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0 res=0 vkey=0x11 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000000 00001100 00010000 78560000
+msg 0x100 wparam=0x11 lparam=0x1
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0x1 res=0 vkey=0x11 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000100 00001100 01010000 78560000
+msg 0x101 wparam=0x11 lparam=0xc0000001
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0x1d flags=0x2 res=0 vkey=0x11 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 1d000200 00001100 00010000 78560000
+msg 0x100 wparam=0x11 lparam=0x11d0001
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0x1d flags=0x3 res=0 vkey=0x11 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 1d000300 00001100 01010000 78560000
+msg 0x101 wparam=0x11 lparam=0xc11d0001
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0x1e flags=0 res=0 vkey=0x41 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 1e000000 00004100 00010000 78560000
+msg 0x100 wparam=0x41 lparam=0x1e0001
+msg 0x102 wparam=0x61 lparam=0x1e0001
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0x1e flags=0x1 res=0 vkey=0x41 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 1e000100 00004100 01010000 78560000
+msg 0x101 wparam=0x41 lparam=0xc01e0001
+msg 0x100 wparam=0xe7 lparam=0x1
+msg 0x102 wparam=0x104 lparam=0x1
+msg 0x101 wparam=0xe7 lparam=0xc0000001
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0x2 res=0 vkey=0x25 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000200 00002500 00010000 78560000
+msg 0x100 wparam=0x25 lparam=0x1000001
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0x3 res=0 vkey=0x25 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000300 00002500 01010000 78560000
+msg 0x101 wparam=0x25 lparam=0xc1000001
+== GetRawInputBuffer with three moves waiting
+SendInput mouse dx=1 dy=1 data=0 flags=0x1 ret=1
+SendInput mouse dx=2 dy=2 data=0 flags=0x1 ret=1
+SendInput key vk=0x43 scan=0 flags=0 ret=1
+buf buffer query ret=0 size=48 err=0
+buf buffer small ret=-1 size=48 err=122
+buf buffer badhdr ret=-1 size=4096 err=87
+buf buffer ret=3 size=4096 err=0
+  rec 0 offset=0
+  rec len=56: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 01000000 01000000 34120000
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0 btndata=0 rawbtn=0 x=1 y=1 extra=0x1234
+  rec 1 offset=48
+  rec len=56: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 02000000 02000000 34120000
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0 btndata=0 rawbtn=0 x=2 y=2 extra=0x1234
+  rec 2 offset=96
+  rec len=48: 01000000 28000000 00000000 00000000 00000000 00000000 00000000 00004300 00010000 78560000
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0 res=0 vkey=0x43 msg=0x100 extra=0x5678
+  end offset=136
+buf DefRawInputProc(0) ret=0 err=0
+buf DefRawInputProc(1) ret=0 err=0
+buf DefRawInputProc(badhdr) ret=-1 err=0
+buf DefRawInputProc(null) ret=0 err=0
+  WM_INPUT left: 0
+SendInput key vk=0x43 scan=0 flags=0x2 ret=1
+== nolegacy
+reg mouse-nolegacy ok=1 err=0
+reg kbd-nolegacy ok=1 err=0
+SendInput mouse dx=3 dy=0 data=0 flags=0x1 ret=1
+SendInput mouse dx=0 dy=0 data=0 flags=0x2 ret=1
+SendInput mouse dx=0 dy=0 data=0 flags=0x4 ret=1
+SendInput key vk=0x44 scan=0 flags=0 ret=1
+SendInput key vk=0x44 scan=0 flags=0x2 ret=1
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0 btndata=0 rawbtn=0 x=3 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 03000000 00000000 34120000
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x1 btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 01000000 00000000 00000000 00000000 34120000
+WM_INPUT wparam=0
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=0 usFlags=0 btnflags=0x2 btndata=0 rawbtn=0 x=0 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 00000000 00000000 00000000 02000000 00000000 00000000 00000000 34120000
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0 res=0 vkey=0x44 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000000 00004400 00010000 78560000
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0x1 res=0 vkey=0x44 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000100 00004400 01010000 78560000
+== background (no inputsink)
+reg mouse ok=1 err=0
+reg kbd ok=1 err=0
+msg 0x281 wparam=0 lparam=0xc000000f
+msg 0x282 wparam=0x1 lparam=0
+msg 0x200 wparam=0 lparam=0x9800cd
+foreground other=1
+SendInput key vk=0x45 scan=0 flags=0 ret=1
+SendInput key vk=0x45 scan=0 flags=0x2 ret=1
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0 res=0 vkey=0x45 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000000 00004500 00010000 78560000
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0x1 res=0 vkey=0x45 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000100 00004500 01010000 78560000
+reg kbd-sink ok=1 err=0
+SendInput key vk=0x46 scan=0 flags=0 ret=1
+SendInput key vk=0x46 scan=0 flags=0x2 ret=1
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0 res=0 vkey=0x46 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000000 00004600 00010000 78560000
+WM_INPUT wparam=0
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=0 make=0 flags=0x1 res=0 vkey=0x46 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 00000000 00000000 00000100 00004600 01010000 78560000
+msg 0x281 wparam=0x1 lparam=0xc000000f
+msg 0x282 wparam=0x2 lparam=0
+msg 0x200 wparam=0 lparam=0x9800cd
+== another process in the background
+child flags=0 reg ok=1 err=0
+parent foreground=1
+SendInput key vk=0x47 scan=0 flags=0 ret=1
+SendInput key vk=0x47 scan=0 flags=0x2 ret=1
+SendInput mouse dx=1 dy=0 data=0 flags=0x1 ret=1
+child done
+child flags=0x100 reg ok=1 err=0
+parent foreground=1
+SendInput key vk=0x47 scan=0 flags=0 ret=1
+SendInput key vk=0x47 scan=0 flags=0x2 ret=1
+SendInput mouse dx=1 dy=0 data=0 flags=0x1 ret=1
+WM_INPUT wparam=1
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=1 make=0 flags=0 res=0 vkey=0x47 msg=0x100 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 01000000 00000000 00000000 00004700 00010000 78560000
+WM_INPUT wparam=1
+  query input ret=0 size=40 err=0
+  query header ret=0 size=24
+  header ret=24 type=1 dwsize=40
+  small ret=-1 size=40 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=40 size=256
+  raw type=1 size=40 dev=null wparam=1 make=0 flags=0x1 res=0 vkey=0x47 msg=0x101 extra=0x5678
+  bytes len=40: 01000000 28000000 00000000 00000000 01000000 00000000 00000100 00004700 01010000 78560000
+WM_INPUT wparam=1
+  query input ret=0 size=48 err=0
+  query header ret=0 size=24
+  header ret=24 type=0 dwsize=48
+  small ret=-1 size=48 err=122
+  badhdr ret=-1 size=256 err=87
+  badcmd ret=-1 size=256 err=87
+  read ret=48 size=256
+  raw type=0 size=48 dev=null wparam=1 usFlags=0 btnflags=0 btndata=0 rawbtn=0 x=1 y=0 extra=0x1234
+  bytes len=48: 00000000 30000000 00000000 00000000 01000000 00000000 00000000 00000000 00000000 01000000 00000000 34120000
+child done
+child flags=0x1000 reg ok=1 err=0
+parent foreground=1
+SendInput key vk=0x47 scan=0 flags=0 ret=1
+SendInput key vk=0x47 scan=0 flags=0x2 ret=1
+SendInput mouse dx=1 dy=0 data=0 flags=0x1 ret=1
+child done
+== remove
+reg remove-mouse ok=1 err=0
+reg remove-kbd ok=1 err=0
+removed registered count ret=0 n=0 err=0
+removed registered ret=0 n=8
+SendInput mouse dx=1 dy=0 data=0 flags=0x1 ret=1
+== devnotify
+reg devnotify ok=1 err=0
+msg 0xfe wparam=0x1 lparam=H
+  device-change info ret=32 type=0
+reg devnotify-kbd ok=1 err=0
+msg 0xfe wparam=0x1 lparam=H
+  device-change info ret=32 type=1
+devnotify registered count ret=0 n=2 err=0
+devnotify registered small ret=-1 n=2 err=122
+devnotify registered ret=2 n=8
+  page=0x1 usage=0x2 flags=0 target=win
+  page=0x1 usage=0x6 flags=0 target=win
+== destroy target
+msg 0x281 wparam=0 lparam=0xc000000f
+msg 0x282 wparam=0x1 lparam=0
+destroyed registered count ret=0 n=2 err=0
+destroyed registered small ret=-1 n=2 err=122
+destroyed registered ret=2 n=8
+  page=0x1 usage=0x2 flags=0 target=win
+  page=0x1 usage=0x6 flags=0 target=win
+exit=0

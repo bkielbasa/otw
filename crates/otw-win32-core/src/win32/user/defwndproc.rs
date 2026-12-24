@@ -24,6 +24,10 @@ pub fn def_window_proc(
     if let Some(result) = crate::win32::icon::def_window_proc(ctx, hwnd, msg, wparam, lparam) {
         return result;
     }
+    // A mouse's pointer message: its mouse message next (#1612).
+    if let Some(result) = crate::win32::rawinput::pointer::def_window_proc(ctx, memory.current_thread(), msg, wparam) {
+        return result;
+    }
     match msg {
         // WM_NOTIFYFORMAT: as the window takes its text (Wine's
         // DefWindowProc): a tooltip asks its tools' windows (#729).

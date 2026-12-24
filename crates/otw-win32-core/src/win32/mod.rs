@@ -93,6 +93,8 @@ pub mod kbdlayout;
 pub mod keystate;
 pub mod inputhook;
 pub mod llhook;
+/// Raw input, the pointer API for a mouse, touch and gestures (#1612).
+pub mod rawinput;
 pub mod kobj;
 /// Windows shell links (`.LNK`): MSI's shortcuts and the shell's.
 pub mod lnk;
@@ -486,7 +488,7 @@ const NT6_FOR_32_BIT: &[&str] = &[
     "SetProcessDEPPolicy", "GetProcessDEPPolicy", "GetSystemDEPPolicy", "IsUserCetAvailableInEnvironment",
     "QueryInterruptTime", "QueryInterruptTimePrecise", "PrefetchVirtualMemory", "VirtualAlloc2",
     "GetCurrentThreadStackLimits", "SetProcessInformation", "GetProcessInformation",
-    "GetPointerInfo", "GetPointerPenInfo", "GetPointerTouchInfo", "GetPointerType", "IsWindowArranged",
+    "IsWindowArranged",
     "SetInputScope", "SetInputScopes", "D3DKMTQueryStatistics", "CoIncrementMTAUsage", "CoDecrementMTAUsage",
     "MiniDumpWriteDump",
 ];

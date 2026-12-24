@@ -1233,6 +1233,8 @@ impl Kernel {
         }
         // Its low-level hooks go; nobody waits for them (#803).
         crate::win32::llhook::process_ended(pid);
+        // And its raw input registrations (#1612).
+        crate::win32::rawinput::registry::process_ended(pid);
         self.embed.process_ended(pid);
         self.windows.retain(|_, (owner, _)| *owner != pid);
         self.top_levels.retain(|w| w.pid != pid);

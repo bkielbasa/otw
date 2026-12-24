@@ -22,6 +22,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if crate::win32::clipboard::arg_count(name).is_some() {
         return crate::win32::clipboard::arg_count(name);
     }
+    if let Some(count) = crate::win32::rawinput::arg_count(name) {
+        return Some(count);
+    }
     Some(match name {
         "GetFocus"
         | "GetActiveWindow"

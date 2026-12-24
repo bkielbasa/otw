@@ -1911,12 +1911,12 @@ impl Desktop {
     /// the ones after it (#832).
     fn mouse_report(&mut self, to: Result<(i32, i32), (i32, i32)>, flags: u8, wheel: i32, pan: i32) -> bool {
         FRAMES.lock().unwrap().pointer_report(apic::now_us());
-        let flags = flags & 7;
-        let (width, height) = (self.width, self.height);
+        let (flags, width, height) = (flags & 7, self.width, self.height);
         let clamp = move |x: i32, y: i32| (x.clamp(0, width - 1), y.clamp(0, height - 1));
         let pointer = self.input.pointer;
         // The buttons this report changed, on the buttons as they are.
         let changed_buttons = flags ^ core::mem::replace(&mut self.input.reported_buttons, flags);
+        otw_vm::win32::rawinput::mouse_report(to, (width, height), changed_buttons, flags, wheel, pan); // The kernel's raw input hook (#1612).
         let buttons = (self.input.buttons & !changed_buttons) | (flags & changed_buttons);
         let reported_at = self.input.reported_at.take();
         if !HOLDING.load(Ordering::Acquire) && !llhook::active(llhook::WH_MOUSE_LL) {
@@ -2226,8 +2226,8 @@ impl Desktop {
             }
             return !released;
         }
-        // (The hooks get the left or right Shift, Ctrl, Alt and logo key
-        // and the key's own scan code, #830.)
+        otw_vm::win32::rawinput::key_report(scan, extended, released, self.input.keyboard.sided_key(scan, extended)); // The raw input hook (#1612).
+        // (The hooks get the left or right Shift, Ctrl, Alt and logo key and the key's own scan code, #830.)
         let event = self.input.keyboard.sided_key(scan, extended).map(|vk| (RawInput::Key { vk, down: !released, ch: None, origin: None, given: None }, Info { key: Some((u16::from(scan), extended)), ..Info::default() }));
         if self.hold(HeldEvent::Key { code, extended, injected: None }, event) {
             return false;

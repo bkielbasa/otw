@@ -206,6 +206,8 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         // The thread answers (`procs`: not "not responding").
         crate::win32::procs::pumped(ctx, memory, thread);
         advance_timed_script(ctx, memory);
+        // Raw input made for the process: its WM_INPUT messages (#1612).
+        crate::win32::rawinput::take_delivered(ctx);
         // Messages other threads sent to this thread's windows come first;
         // a PeekMessage with PM_QS_* flags that carried one out gives
         // nothing more (PM_QS_PAINT, round r1696, #1687).

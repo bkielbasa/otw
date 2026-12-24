@@ -1193,6 +1193,12 @@ pub fn send_callbacks(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 pub(super) fn get_message_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32, remove: bool) {
     if remove {
         crate::win32::nt6::message_taken(ctx, memory.current_thread());
+        // (A WM_INPUT's record and a pointer message's frame are the
+        // thread's now, #1612.)
+        if crate::win32::rawinput::watching(ctx) {
+            let message = read_message(memory, msg);
+            crate::win32::rawinput::taken(ctx, memory.current_thread(), &message);
+        }
     }
     if ctx.shared.borrow().gui.hooks.iter().any(|h| h.kind == WH_GETMESSAGE) {
         let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, u32::from(remove), msg);

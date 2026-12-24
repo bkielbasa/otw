@@ -1,10 +1,10 @@
 //! Functions of USER32, GDI32, MSCTF and OLE32 from Windows 8 and 10 that
-//! Firefox looks up at start (#108): pointer input, window arrangement
-//! (snapping), input scopes, the graphics kernel's statistics, the
-//! multithreaded apartment's usage count and WinRT activation in a DLL.
+//! Firefox looks up at start (#108): window arrangement (snapping), input
+//! scopes, the graphics kernel's statistics, the multithreaded
+//! apartment's usage count and WinRT activation in a DLL. (The pointer
+//! API is USER32's own, `rawinput::pointer`, #1612.)
 //!
-//! What OTW's desktop has: no pointer (WM_POINTER*) input, so no pointer
-//! id is valid; no snapping, so no window is arranged; no text services
+//! What OTW's desktop has: no snapping, so no window is arranged; no text services
 //! that read input scopes (they are kept per window); one display adapter,
 //! the software one DXGI describes, which has no video memory segments.
 
@@ -13,10 +13,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{alloc, fail, own_process};
+use super::{alloc, own_process};
 use crate::win32::{ApiContext, GuestMemory};
-
-const ERROR_INVALID_PARAMETER: u32 = 87;
 
 const S_OK: u64 = 0;
 const E_INVALIDARG: u64 = 0x8007_0057;
@@ -44,8 +42,7 @@ const RESULT_BYTES: usize = 0x100;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsWindowArranged" | "D3DKMTQueryStatistics" | "CoIncrementMTAUsage" | "CoDecrementMTAUsage" => 1,
-        "GetPointerInfo" | "GetPointerPenInfo" | "GetPointerTouchInfo" | "GetPointerType" | "SetInputScope"
-        | "DllGetActivationFactory" => 2,
+        "SetInputScope" | "DllGetActivationFactory" => 2,
         "SetInputScopes" => 7,
         _ => return None,
     })
@@ -54,9 +51,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     Some(match name {
-        // (pointer id, &information): no pointer messages are sent, so no
-        // id names a pointer.
-        "GetPointerInfo" | "GetPointerPenInfo" | "GetPointerTouchInfo" | "GetPointerType" => fail(ctx, ERROR_INVALID_PARAMETER),
         // (window): not snapped; OTW's desktop does not arrange windows.
         "IsWindowArranged" => 0,
         // (window, scopes, count, phrases, count, regular expression,
@@ -174,15 +168,11 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
-    use crate::win32::nt6::testing::{call, last_error, x64};
+    use crate::win32::nt6::testing::{call, x64};
 
     #[test]
-    fn no_pointer_and_no_arrangement() {
+    fn no_arrangement() {
         let (ctx, mut memory) = x64();
-        for name in ["GetPointerInfo", "GetPointerPenInfo", "GetPointerTouchInfo", "GetPointerType"] {
-            assert_eq!(call(&ctx, &mut memory, name, &[1, 0x1000]), 0, "{name}");
-            assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
-        }
         assert_eq!(call(&ctx, &mut memory, "IsWindowArranged", &[0x10010]), 0);
     }
 

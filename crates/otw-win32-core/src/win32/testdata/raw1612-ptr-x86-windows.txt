@@ -1,0 +1,214 @@
+ptrsize=4
+before IsMouseInPointerEnabled=0 err=0
+before GetPointerDevices ok=1 n=0 err=0
+before GetPointerDevices buf ok=0 n=8 err=15299
+before GetPointerType(0) ok=0 type=204 err=87
+before GetPointerInfo(0) ok=0 err=87
+before GetPointerType(1) ok=1 type=4 err=0
+before GetPointerInfo(1) ok=0 err=87
+before GetPointerType(2) ok=0 type=204 err=87
+before GetPointerInfo(2) ok=0 err=87
+before GetPointerType(1,null) ok=0 err=87
+before GetPointerDeviceRects(null) ok=0 err=87
+before GetPointerDevice(null) ok=0 err=87
+before SkipPointerFrameMessages(1) ok=0 err=5
+EnableMouseInPointer(TRUE) ok=1 err=0
+EnableMouseInPointer(TRUE) again ok=1 err=0
+EnableMouseInPointer(FALSE) after ok=0 err=5
+msg 0x281 wparam=0x1 lparam=0xffffffffc000000f
+msg 0x282 wparam=0x2 lparam=0
+msg 0x200 wparam=0 lparam=0x9600c8
+msg 0x200 wparam=0 lparam=0x9600c8
+enabled IsMouseInPointerEnabled=1 err=0
+enabled GetPointerDevices ok=1 n=0 err=0
+enabled GetPointerDevices buf ok=0 n=8 err=15299
+enabled GetPointerType(0) ok=0 type=204 err=87
+enabled GetPointerInfo(0) ok=0 err=87
+enabled GetPointerType(1) ok=1 type=4 err=0
+enabled GetPointerInfo(1) ok=0 err=87
+enabled GetPointerType(2) ok=0 type=204 err=87
+enabled GetPointerInfo(2) ok=0 err=87
+enabled GetPointerType(1,null) ok=0 err=87
+enabled GetPointerDeviceRects(null) ok=0 err=87
+enabled GetPointerDevice(null) ok=0 err=87
+enabled SkipPointerFrameMessages(1) ok=0 err=5
+== pointer move
+SendInput mouse dx=5 dy=-3 data=0 flags=0x1 ret=1
+msg 0x245 wparam=0x20020001 lparam=0xf80130
+  GetPointerType(1) ok=1 type=4 err=0
+  GetPointerInfo ok=1 err=0 type=4 id=1 frame=2 flags=0x22002 src=set target=win px=(304,248) hm=(8043,6562) raw=(304,248) hmraw=(8043,6562) time=set hist=1 in=0 keys=0 perf=set btn=0
+  info len=88: 04000000 01000000 02000000 02200200 ffffffff 10020300 30010000 f8000000 6b1f0000 a2190000 30010000 f8000000 6b1f0000 a2190000 6cb40300 01000000 00000000 00000000 3d61bc90 00000000 00000000 cccccccc
+  GetPointerPenInfo ok=1 err=0
+  GetPointerTouchInfo ok=1 err=0
+  GetPointerFrameInfo(null) ok=1 count=1 err=0
+  GetPointerFrameInfo ok=1 count=1 err=0 first=1
+  GetPointerFrameInfo(0) ok=0 count=0 err=87
+  GetPointerInfoHistory ok=1 count=1 err=0
+  GetPointerFrameInfoHistory ok=1 entries=1 pointers=1 err=0
+  GetPointerFrameTouchInfo ok=1 count=1 err=0
+  GetPointerFramePenInfo ok=1 count=1 err=0
+  GetPointerInputTransform ok=0 err=232
+  GetPointerDeviceRects(src) ok=1 err=0 dev=(0,0,27093,20320) disp=(0,0,1024,768) screen=(1024,768)
+  GetPointerDevice(src) ok=0 err=6
+  GetPointerDeviceProperties(src) ok=0 n=0 err=6
+  SkipPointerFrameMessages ok=1 err=0
+msg 0x200 wparam=0 lparam=0x9400cc
+== pointer press
+SendInput mouse dx=0 dy=0 data=0 flags=0x2 ret=1
+msg 0x246 wparam=0x20160001 lparam=0xf80130
+  GetPointerType(1) ok=1 type=4 err=0
+  GetPointerInfo ok=1 err=0 type=4 id=1 frame=3 flags=0x12016 src=set target=win px=(304,248) hm=(8043,6562) raw=(304,248) hmraw=(8043,6562) time=set hist=1 in=0 keys=0x1 perf=set btn=1
+  info len=88: 04000000 01000000 03000000 16200100 ffffffff 10020300 30010000 f8000000 6b1f0000 a2190000 30010000 f8000000 6b1f0000 a2190000 b5b50300 01000000 00000000 01000000 e365ee90 00000000 01000000 cccccccc
+  GetPointerPenInfo ok=1 err=0
+  GetPointerTouchInfo ok=1 err=0
+  GetPointerFrameInfo(null) ok=1 count=1 err=0
+  GetPointerFrameInfo ok=1 count=1 err=0 first=1
+  GetPointerFrameInfo(0) ok=0 count=0 err=87
+  GetPointerInfoHistory ok=1 count=1 err=0
+  GetPointerFrameInfoHistory ok=1 entries=1 pointers=1 err=0
+  GetPointerFrameTouchInfo ok=1 count=1 err=0
+  GetPointerFramePenInfo ok=1 count=1 err=0
+  GetPointerInputTransform ok=0 err=232
+  GetPointerDeviceRects(src) ok=1 err=0 dev=(0,0,27093,20320) disp=(0,0,1024,768) screen=(1024,768)
+  GetPointerDevice(src) ok=0 err=6
+  GetPointerDeviceProperties(src) ok=0 n=0 err=6
+  SkipPointerFrameMessages ok=1 err=0
+msg 0x201 wparam=0x1 lparam=0x9400cc
+== pointer move pressed
+SendInput mouse dx=4 dy=4 data=0 flags=0x1 ret=1
+msg 0x245 wparam=0x160001 lparam=0xfb0133
+  GetPointerType(1) ok=1 type=4 err=0
+  GetPointerInfo ok=1 err=0 type=4 id=1 frame=4 flags=0x20016 src=set target=win px=(307,251) hm=(8123,6641) raw=(307,251) hmraw=(8123,6641) time=set hist=1 in=0 keys=0x1 perf=set btn=0
+  info len=88: 04000000 01000000 04000000 16000200 ffffffff 10020300 33010000 fb000000 bb1f0000 f1190000 33010000 fb000000 bb1f0000 f1190000 edb60300 01000000 00000000 01000000 7b221e91 00000000 00000000 cccccccc
+  GetPointerPenInfo ok=1 err=0
+  GetPointerTouchInfo ok=1 err=0
+  GetPointerFrameInfo(null) ok=1 count=1 err=0
+  GetPointerFrameInfo ok=1 count=1 err=0 first=1
+  GetPointerFrameInfo(0) ok=0 count=0 err=87
+  GetPointerInfoHistory ok=1 count=1 err=0
+  GetPointerFrameInfoHistory ok=1 entries=1 pointers=1 err=0
+  GetPointerFrameTouchInfo ok=1 count=1 err=0
+  GetPointerFramePenInfo ok=1 count=1 err=0
+  GetPointerInputTransform ok=0 err=232
+  GetPointerDeviceRects(src) ok=1 err=0 dev=(0,0,27093,20320) disp=(0,0,1024,768) screen=(1024,768)
+  GetPointerDevice(src) ok=0 err=6
+  GetPointerDeviceProperties(src) ok=0 n=0 err=6
+  SkipPointerFrameMessages ok=1 err=0
+msg 0x200 wparam=0x1 lparam=0x9700cf
+== pointer release
+SendInput mouse dx=0 dy=0 data=0 flags=0x4 ret=1
+msg 0x247 wparam=0x20001 lparam=0xfb0133
+  GetPointerType(1) ok=1 type=4 err=0
+  GetPointerInfo ok=1 err=0 type=4 id=1 frame=5 flags=0x40002 src=set target=win px=(307,251) hm=(8123,6641) raw=(307,251) hmraw=(8123,6641) time=set hist=1 in=0 keys=0 perf=set btn=2
+  info len=88: 04000000 01000000 05000000 02000400 ffffffff 10020300 33010000 fb000000 bb1f0000 f1190000 33010000 fb000000 bb1f0000 f1190000 26b80300 01000000 00000000 00000000 2dee4d91 00000000 02000000 cccccccc
+  GetPointerPenInfo ok=1 err=0
+  GetPointerTouchInfo ok=1 err=0
+  GetPointerFrameInfo(null) ok=1 count=1 err=0
+  GetPointerFrameInfo ok=1 count=1 err=0 first=1
+  GetPointerFrameInfo(0) ok=0 count=0 err=87
+  GetPointerInfoHistory ok=1 count=1 err=0
+  GetPointerFrameInfoHistory ok=1 entries=1 pointers=1 err=0
+  GetPointerFrameTouchInfo ok=1 count=1 err=0
+  GetPointerFramePenInfo ok=1 count=1 err=0
+  GetPointerInputTransform ok=0 err=232
+  GetPointerDeviceRects(src) ok=1 err=0 dev=(0,0,27093,20320) disp=(0,0,1024,768) screen=(1024,768)
+  GetPointerDevice(src) ok=0 err=6
+  GetPointerDeviceProperties(src) ok=0 n=0 err=6
+  SkipPointerFrameMessages ok=1 err=0
+msg 0x202 wparam=0 lparam=0x9700cf
+== pointer right
+SendInput mouse dx=0 dy=0 data=0 flags=0x8 ret=1
+SendInput mouse dx=0 dy=0 data=0 flags=0x10 ret=1
+msg 0x246 wparam=0x20260001 lparam=0xfb0133
+  GetPointerType(1) ok=1 type=4 err=0
+  GetPointerInfo ok=1 err=0 type=4 id=1 frame=6 flags=0x12026 src=set target=win px=(307,251) hm=(8123,6641) raw=(307,251) hmraw=(8123,6641) time=set hist=1 in=0 keys=0x2 perf=set btn=3
+  info len=88: 04000000 01000000 06000000 26200100 ffffffff 10020300 33010000 fb000000 bb1f0000 f1190000 33010000 fb000000 bb1f0000 f1190000 5eb90300 01000000 00000000 02000000 25b17d91 00000000 03000000 cccccccc
+  GetPointerPenInfo ok=1 err=0
+  GetPointerTouchInfo ok=1 err=0
+  GetPointerFrameInfo(null) ok=1 count=1 err=0
+  GetPointerFrameInfo ok=1 count=1 err=0 first=1
+  GetPointerFrameInfo(0) ok=0 count=0 err=87
+  GetPointerInfoHistory ok=1 count=1 err=0
+  GetPointerFrameInfoHistory ok=1 entries=1 pointers=1 err=0
+  GetPointerFrameTouchInfo ok=1 count=1 err=0
+  GetPointerFramePenInfo ok=1 count=1 err=0
+  GetPointerInputTransform ok=0 err=232
+  GetPointerDeviceRects(src) ok=1 err=0 dev=(0,0,27093,20320) disp=(0,0,1024,768) screen=(1024,768)
+  GetPointerDevice(src) ok=0 err=6
+  GetPointerDeviceProperties(src) ok=0 n=0 err=6
+  SkipPointerFrameMessages ok=1 err=0
+msg 0x204 wparam=0x2 lparam=0x9700cf
+msg 0x247 wparam=0x20001 lparam=0xfb0133
+  GetPointerType(1) ok=1 type=4 err=0
+  GetPointerInfo ok=1 err=0 type=4 id=1 frame=7 flags=0x40002 src=set target=win px=(307,251) hm=(8123,6641) raw=(307,251) hmraw=(8123,6641) time=set hist=1 in=0 keys=0 perf=set btn=4
+  info len=88: 04000000 01000000 07000000 02000400 ffffffff 10020300 33010000 fb000000 bb1f0000 f1190000 33010000 fb000000 bb1f0000 f1190000 5eb90300 01000000 00000000 00000000 c8b67d91 00000000 04000000 cccccccc
+  GetPointerPenInfo ok=1 err=0
+  GetPointerTouchInfo ok=1 err=0
+  GetPointerFrameInfo(null) ok=1 count=1 err=0
+  GetPointerFrameInfo ok=1 count=1 err=0 first=1
+  GetPointerFrameInfo(0) ok=0 count=0 err=87
+  GetPointerInfoHistory ok=1 count=1 err=0
+  GetPointerFrameInfoHistory ok=1 entries=1 pointers=1 err=0
+  GetPointerFrameTouchInfo ok=1 count=1 err=0
+  GetPointerFramePenInfo ok=1 count=1 err=0
+  GetPointerInputTransform ok=0 err=232
+  GetPointerDeviceRects(src) ok=1 err=0 dev=(0,0,27093,20320) disp=(0,0,1024,768) screen=(1024,768)
+  GetPointerDevice(src) ok=0 err=6
+  GetPointerDeviceProperties(src) ok=0 n=0 err=6
+  SkipPointerFrameMessages ok=1 err=0
+msg 0x205 wparam=0 lparam=0x9700cf
+== pointer wheel
+SendInput mouse dx=0 dy=0 data=120 flags=0x800 ret=1
+msg 0x24e wparam=0x780001 lparam=0xfb0133
+  GetPointerType(1) ok=1 type=4 err=0
+  GetPointerInfo ok=1 err=0 type=4 id=1 frame=8 flags=0x82002 src=set target=win px=(307,251) hm=(8123,6641) raw=(307,251) hmraw=(8123,6641) time=set hist=1 in=120 keys=0 perf=set btn=0
+  info len=88: 04000000 01000000 08000000 02200800 ffffffff 10020300 33010000 fb000000 bb1f0000 f1190000 33010000 fb000000 bb1f0000 f1190000 97ba0300 01000000 78000000 00000000 a745ac91 00000000 00000000 cccccccc
+  GetPointerPenInfo ok=1 err=0
+  GetPointerTouchInfo ok=1 err=0
+  GetPointerFrameInfo(null) ok=1 count=1 err=0
+  GetPointerFrameInfo ok=1 count=1 err=0 first=1
+  GetPointerFrameInfo(0) ok=0 count=0 err=87
+  GetPointerInfoHistory ok=1 count=1 err=0
+  GetPointerFrameInfoHistory ok=1 entries=1 pointers=1 err=0
+  GetPointerFrameTouchInfo ok=1 count=1 err=0
+  GetPointerFramePenInfo ok=1 count=1 err=0
+  GetPointerInputTransform ok=0 err=232
+  GetPointerDeviceRects(src) ok=1 err=0 dev=(0,0,27093,20320) disp=(0,0,1024,768) screen=(1024,768)
+  GetPointerDevice(src) ok=0 err=6
+  GetPointerDeviceProperties(src) ok=0 n=0 err=6
+  SkipPointerFrameMessages ok=1 err=0
+msg 0x20a wparam=0x780000 lparam=0xfb0133
+== pointer leave
+SendInput mouse dx=65535 dy=65535 data=0 flags=0x8001 ret=1
+msg 0x24a wparam=0x20020001 lparam=0
+  GetPointerType(1) ok=1 type=4 err=0
+  GetPointerInfo ok=1 err=0 type=4 id=1 frame=8 flags=0x82002 src=set target=win px=(307,251) hm=(8123,6641) raw=(307,251) hmraw=(8123,6641) time=set hist=1 in=120 keys=0 perf=set btn=0
+  info len=88: 04000000 01000000 08000000 02200800 ffffffff 10020300 33010000 fb000000 bb1f0000 f1190000 33010000 fb000000 bb1f0000 f1190000 97ba0300 01000000 78000000 00000000 a745ac91 00000000 00000000 cccccccc
+  GetPointerPenInfo ok=1 err=0
+  GetPointerTouchInfo ok=1 err=0
+  GetPointerFrameInfo(null) ok=1 count=1 err=0
+  GetPointerFrameInfo ok=1 count=1 err=0 first=1
+  GetPointerFrameInfo(0) ok=0 count=0 err=87
+  GetPointerInfoHistory ok=1 count=1 err=0
+  GetPointerFrameInfoHistory ok=1 entries=1 pointers=1 err=0
+  GetPointerFrameTouchInfo ok=1 count=1 err=0
+  GetPointerFramePenInfo ok=1 count=1 err=0
+  GetPointerInputTransform ok=0 err=232
+  GetPointerDeviceRects(src) ok=1 err=0 dev=(0,0,27093,20320) disp=(0,0,1024,768) screen=(1024,768)
+  GetPointerDevice(src) ok=0 err=6
+  GetPointerDeviceProperties(src) ok=0 n=0 err=6
+  SkipPointerFrameMessages ok=1 err=0
+after IsMouseInPointerEnabled=1 err=0
+after GetPointerDevices ok=1 n=0 err=0
+after GetPointerDevices buf ok=0 n=8 err=15299
+after GetPointerType(0) ok=0 type=204 err=87
+after GetPointerInfo(0) ok=0 err=87
+after GetPointerType(1) ok=1 type=4 err=0
+after GetPointerInfo(1) ok=1 err=0
+after GetPointerType(2) ok=0 type=204 err=87
+after GetPointerInfo(2) ok=0 err=87
+after GetPointerType(1,null) ok=0 err=87
+after GetPointerDeviceRects(null) ok=0 err=87
+after GetPointerDevice(null) ok=0 err=87
+after SkipPointerFrameMessages(1) ok=1 err=0
+exit=0
