@@ -107,43 +107,7 @@ pub struct Row {
     pub elevated: bool,
 }
 
-/// Two readings of the processors' time make a percentage: what each
-/// process (and the machine) used since the last one.
-#[derive(Debug, Default)]
-pub struct Sampler {
-    last: Option<Reading>,
-}
-
-#[derive(Clone, Debug, Default)]
-struct Reading {
-    /// Microseconds of the clock, and of the processors (busy, all).
-    at: u64,
-    busy: u64,
-    total: u64,
-    processes: BTreeMap<u32, u64>,
-}
-
-impl Sampler {
-    /// Take a reading: (each process's share, the machine's), percent of
-    /// all the processors since the last reading (none the first time).
-    pub fn sample(&mut self, at: u64, cpus: usize, machine: Option<(u64, u64)>, processes: BTreeMap<u32, u64>) -> (BTreeMap<u32, f32>, f32) {
-        let (busy, total) = machine.unwrap_or((0, at * cpus as u64));
-        let now = Reading { at, busy, total, processes };
-        let mut shares = BTreeMap::new();
-        let mut machine_share = 0.0;
-        if let Some(last) = &self.last {
-            let span = (now.at.saturating_sub(last.at) * cpus.max(1) as u64).max(1) as f32;
-            for (pid, &time) in &now.processes {
-                let before = last.processes.get(pid).copied().unwrap_or(time);
-                shares.insert(*pid, (time.saturating_sub(before) as f32 * 100.0 / span).min(100.0));
-            }
-            let all = now.total.saturating_sub(last.total).max(1) as f32;
-            machine_share = if machine.is_some() { (now.busy.saturating_sub(last.busy) as f32 * 100.0 / all).min(100.0) } else { shares.values().sum::<f32>().min(100.0) };
-        }
-        self.last = Some(now);
-        (shares, machine_share)
-    }
-}
+pub use super::cpu_share::Sampler;
 
 /// The machine as the Performance tab shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -767,8 +731,10 @@ impl Shell {
             .filter(|i| i.pid != procs::api::IDLE_PID)
             .map(|i| (i.pid, load::process_times(i.pid).map_or(0, |(u, k)| u + k)))
             .collect();
-        let machine_times = load::cpu_times().map(|(all, _)| (all.busy(), all.total()));
-        let (mut shares, cpu) = window.sampler.sample(load::uptime_us(), cpus, machine_times, times);
+        let machine_times = load::cpu_times().map(|(all, _)| super::cpu_share::MachineTimes { busy: all.busy(), total: all.total() });
+        let sampled = window.sampler.sample(load::uptime_us(), cpus, machine_times, times);
+        let cpu = sampled.busy;
+        let mut shares = sampled.processes;
         shares.insert(procs::api::IDLE_PID, (100.0 - cpu).max(0.0));
         let (total, free) = load::memory().unwrap_or((0, 0));
         let used = if total > 0 { total - free } else { infos.iter().map(|i| i.private).sum() };
@@ -980,19 +946,6 @@ mod tests {
         w.show(&infos, &BTreeMap::new(), &|_| false, Machine::default());
         let names: Vec<&str> = w.rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["app2.exe", "app10.exe", "ÉCOLE.exe", "zebra.exe", "Żółw.exe"]);
-    }
-
-    #[test]
-    fn the_sampler_turns_processor_time_into_shares() {
-        let mut s = Sampler::default();
-        let (shares, cpu) = s.sample(1_000_000, 2, Some((0, 2_000_000)), BTreeMap::from([(8, 0)]));
-        assert!(shares.is_empty() && cpu == 0.0, "no share before a second reading");
-        // A second later: process 8 used half a processor of two (25%);
-        // the machine was busy 1 s of the 2 the processors had.
-        let (shares, cpu) = s.sample(2_000_000, 2, Some((1_000_000, 4_000_000)), BTreeMap::from([(8, 500_000), (12, 7)]));
-        assert_eq!(shares[&8], 25.0);
-        assert_eq!(shares[&12], 0.0, "new since the last reading");
-        assert_eq!(cpu, 50.0);
     }
 
     #[test]

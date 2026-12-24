@@ -484,8 +484,18 @@ fn heartbeat(ctx: &ApiContext) -> Arc<Heartbeat> {
 /// A thread of this process looks for messages (and, at most once a
 /// second, the process tells of itself: its windows change).
 pub fn pumped(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
+    looked(ctx, memory, thread, true);
+}
+
+/// As [`pumped`], for a look that keeps the thread answering only if
+/// `answers` (a PeekMessage with a message range or without input among
+/// its kinds does not, #2005: `user::fetch::look_answers`); the process
+/// tells of itself all the same.
+pub fn looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, answers: bool) {
     let at = now();
-    heartbeat(ctx).pumped(thread, at);
+    if answers {
+        heartbeat(ctx).pumped(thread, at);
+    }
     let due = {
         let mut shared = ctx.shared.borrow_mut();
         let local = &mut shared.procs;

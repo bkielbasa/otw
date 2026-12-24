@@ -83,6 +83,7 @@ pub mod startup;
 pub mod switcher;
 pub mod taskbar;
 pub mod taskmgr;
+pub mod cpu_share;
 mod tasks;
 pub mod test_bridge;
 mod text_box;

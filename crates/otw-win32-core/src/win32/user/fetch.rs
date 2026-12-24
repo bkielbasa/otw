@@ -191,6 +191,23 @@ pub fn peek_kinds(flags: u32) -> u32 {
     }
 }
 
+/// Whether a look for messages with `filter` and `kinds` keeps the
+/// thread's windows answering (IsHungAppWindow FALSE; #2005). Measured
+/// on Windows Server 2025 (scripts/windows-oracle/hung2005.c, runs
+/// 51665993361 and 51666617823, x64 and x86 alike;
+/// testdata/hung2005-windows.txt): a PeekMessage every 10 ms for 8 s
+/// keeps a window answering with no message range (any window or one,
+/// PM_REMOVE or PM_NOREMOVE, a message waiting or not) and with all the
+/// kinds or PM_QS_INPUT; it is not responding after 5 s all the same
+/// with a range (WM_APP+5 alone, nothing in it; WM_APP alone, a message
+/// in it), with PM_QS_POSTMESSAGE or PM_QS_SENDMESSAGE alone. So do
+/// GetQueueStatus, Sleep, WaitForSingleObject and a SendMessageTimeout
+/// to a thread that does not answer; a wait in MsgWaitForMultipleObjects
+/// or WaitMessage answers.
+pub fn look_answers(filter: MessageFilter, kinds: u32) -> bool {
+    filter.min == 0 && filter.max == 0 && kinds & QS_KINDS_INPUT != 0
+}
+
 /// [`fetch_message`] with `filter`, taking only the `kinds` of message
 /// PeekMessage's PM_QS_* flags name ([`peek_kinds`]). In Windows' order
 /// (ncmouse1600.c round r1696, run 51351884421, #1687): what other
@@ -202,9 +219,11 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
     let MessageFilter { hwnd, min, max } = filter;
     let mut idle_rounds = 0u32;
     let thread = memory.current_thread();
+    let answers = look_answers(filter, kinds);
     loop {
-        // The thread answers (`procs`: not "not responding").
-        crate::win32::procs::pumped(ctx, memory, thread);
+        // The thread answers (`procs`: not "not responding"), if the look
+        // is one that counts on Windows ([`look_answers`]).
+        crate::win32::procs::looked(ctx, memory, thread, answers);
         advance_timed_script(ctx, memory);
         // Raw input made for the process: its WM_INPUT messages (#1612).
         crate::win32::rawinput::take_delivered(ctx);
@@ -593,3 +612,7 @@ pub fn read_message(memory: &mut dyn GuestMemory, va: u32) -> GuestMessage {
 #[cfg(test)]
 #[path = "fetch_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hung_tests.rs"]
+mod hung_tests;

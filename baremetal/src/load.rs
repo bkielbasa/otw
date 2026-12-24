@@ -75,7 +75,9 @@ fn slot(pid: u32, take: bool) -> Option<usize> {
 
 /// A timer interrupt on CPU `cpu`: it was idle, or running process
 /// `pid`'s code (`user`) or the kernel's for it (`pid` 0: the kernel's
-/// own work, such as the desktop).
+/// own work, such as the desktop, charged to the System process as
+/// Windows charges its kernel threads, so the processes and System Idle
+/// Process add up to the machine's busy and idle time, #2005).
 pub fn tick(cpu: usize, idle: bool, user: bool, pid: u32) {
     let Some(counts) = CPUS.get(cpu) else { return };
     if idle {
@@ -83,10 +85,9 @@ pub fn tick(cpu: usize, idle: bool, user: bool, pid: u32) {
         return;
     }
     if user { &counts.user } else { &counts.kernel }.fetch_add(TICK_US, Ordering::Relaxed);
-    if pid != 0 {
-        if let Some(i) = slot(pid, true) {
-            if user { &USER[i] } else { &KERNEL[i] }.fetch_add(TICK_US, Ordering::Relaxed);
-        }
+    let pid = if pid == 0 { otw_vm::win32::procs::api::SYSTEM_PID } else { pid };
+    if let Some(i) = slot(pid, true) {
+        if user { &USER[i] } else { &KERNEL[i] }.fetch_add(TICK_US, Ordering::Relaxed);
     }
 }
 

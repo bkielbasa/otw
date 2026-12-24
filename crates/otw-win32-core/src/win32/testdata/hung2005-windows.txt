@@ -1,0 +1,24 @@
+hung2005: IsHungAppWindow by what the window's thread does (steps of 0.5 s from the case's start)
+busy                   hung=from-step-10 before4s=0 after=answers
+busy-posted            hung=from-step-10 before4s=0 after=answers
+sleep                  hung=from-step-10 before4s=0 after=answers
+wait                   hung=from-step-10 before4s=0 after=answers
+msgwait                hung=never before4s=0 after=answers
+msgwait-posted         hung=from-step-10 before4s=0 after=answers
+peek-noremove          hung=never before4s=0 after=answers
+peek-noremove-posted   hung=never before4s=0 after=answers
+peek-filter            hung=from-step-10 before4s=0 after=answers
+peek-filter-empty      hung=from-step-10 before4s=0 after=answers
+peek-filter-match      hung=from-step-10 before4s=0 after=answers
+peek-posted-kind       hung=from-step-10 before4s=0 after=answers
+peek-input-kind        hung=never before4s=0 after=answers
+peek-hwnd              hung=never before4s=0 after=answers
+peek-remove            hung=never before4s=0 after=answers
+peek-sent              hung=from-step-10 before4s=0 after=answers
+peek-once              hung=never before4s=0 after=answers
+getqueuestatus         hung=from-step-10 before4s=0 after=answers
+sending                hung=from-step-10 before4s=0 after=answers
+waitmessage            hung=never before4s=0 after=answers
+  click sent=2
+  ghost present title="hung2005 window" visible=1
+busy-input             hung=from-step-10 before4s=0 after=answers
