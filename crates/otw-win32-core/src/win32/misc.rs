@@ -63,6 +63,12 @@ fn known_folder(token: &crate::win32::security::Token, id: &[u8], wow64: bool) -
     if is("DFDF76A2-C82A-4D63-906A-5644AC457385") {
         return Some(crate::win32::security::profile::PUBLIC.to_string());
     }
+    // UserProgramFiles, `%LOCALAPPDATA%\Programs` (no CSIDL): Inno Setup's
+    // {userpf}, where VS Code's user installer installs; without it the
+    // installer ended with exit code 1 before its first file (#1915).
+    if is("5CD7AEE2-2219-4A67-B85D-6C9CE15660CB") {
+        return crate::win32::security::profile::special_folder(token, 0x1C).map(|local| format!("{local}\\Programs"));
+    }
     known.iter().find(|(text, _)| is(text)).and_then(|(_, c)| crate::win32::security::profile::special_folder(token, *c))
 }
 
@@ -2509,6 +2515,8 @@ mod tests {
         assert_eq!(known(&id("F7F1ED05-9F6D-47A2-AAAE-29D317C6F066")).as_deref(), Some("C:\\Program Files\\Common Files"));
         assert_eq!(known(&id("DE974D24-D9C6-4D3E-BF91-F4455120B917")).as_deref(), Some("C:\\Program Files (x86)\\Common Files"));
         assert_eq!(known(&id("905E63B6-C1BF-494E-B29C-65B732D3D21A")).as_deref(), Some("C:\\Program Files"));
+        // UserProgramFiles: Inno Setup's {userpf} (VS Code's user installer).
+        assert_eq!(known(&id("5CD7AEE2-2219-4A67-B85D-6C9CE15660CB")).as_deref(), Some("C:\\Users\\Alice\\AppData\\Local\\Programs"));
         // A 32-bit program under WOW64: ProgramFiles and ProgramFilesCommon
         // are the (x86) folders, the X64 ones the 64-bit folders (#483).
         let wow64 = |id: &[u8]| known_folder(&alice, id, true);
