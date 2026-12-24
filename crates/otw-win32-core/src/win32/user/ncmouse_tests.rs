@@ -622,6 +622,33 @@ fn a_window_that_eats_syscommand_gets_nothing_started() {
     }
 }
 
+/// The first click on an inactive window's minimize button both
+/// activates it and minimizes it (Windows eats no first click on a
+/// caption button), and a click that does not move on the frame's edge
+/// leaves the window's size alone (#1862: what looked like lost clicks in
+/// a VM was QEMU's PS/2 queue, 16 bytes, holding back all of a jump of
+/// the pointer past four packets of 127 until the next button event).
+#[test]
+fn the_first_click_on_an_inactive_windows_minimize_button_minimizes_it() {
+    let ctx = context();
+    let mut p = probe(&ctx);
+    begin(&mut p, false);
+    let at = parts(&p);
+    // Still, on the right edge: nothing changes.
+    deliver(&mut p, click(at.right, false));
+    assert_eq!(finish(&mut p, at.right, None, true).last().unwrap(), "after: 100,100,500,400 zoomed 0 iconic 0");
+    deactivate_program(&ctx, &mut p);
+    deliver(&mut p, Vec::new());
+    assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0, "another program has the foreground");
+    p.lines.clear();
+    p.logging = true;
+    deliver(&mut p, click(at.min, false));
+    p.logging = false;
+    let lines = finish(&mut p, at.min, None, true);
+    assert!(lines.iter().any(|l| l.contains("WM_SYSCOMMAND f020")), "{lines:?}");
+    assert!(lines.last().unwrap().ends_with("iconic 1"), "{lines:?}");
+}
+
 /// The custom title bar: SendMessage(WM_SYSCOMMAND, SC_MOVE | HTCAPTION,
 /// 0) from WM_LBUTTONDOWN starts the move loop at the pointer, and the
 /// window goes only as far as the pointer then.
