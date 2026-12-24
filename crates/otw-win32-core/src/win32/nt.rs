@@ -408,15 +408,15 @@ fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &'stat
 /// structure is four DWORDs (size, attributes, flags, QoS flags), then
 /// two pointers: at 16 and 20 in a 32-bit process, at 16 and 24 in a
 /// 64-bit one. No structure: none of them.
-fn create_file2_extended(memory: &mut dyn GuestMemory, params: u32) -> [u32; 3] {
+fn create_file2_extended(memory: &mut dyn GuestMemory, params: u64) -> [u64; 3] {
     if params == 0 {
         return [0; 3];
     }
-    let mut dword = |at: u32| memory.read_u32(params + at).unwrap_or(0);
+    let mut dword = |at: u64| memory.read_u32_at(params + at).unwrap_or(0);
     let flags = dword(4) | dword(8) | dword(12);
-    let security = memory.read_ptr(params + 16).unwrap_or(0) as u32;
-    let template = memory.read_ptr(params + 16 + memory.ptr_size()).unwrap_or(0) as u32;
-    [flags, security, template]
+    let security = memory.read_ptr_at(params + 16).unwrap_or(0);
+    let template = memory.read_ptr_at(params + 16 + u64::from(memory.ptr_size())).unwrap_or(0);
+    [u64::from(flags), security, template]
 }
 
 fn set_error(ctx: &ApiContext, code: u32) {
@@ -1600,8 +1600,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "CreateFile2" => {
             // (name, access, share, disposition, parameters): CreateFileW
             // with its flags and attributes given apart (#1239).
-            let [flags, security, template] = create_file2_extended(memory, p(4));
-            let handle = win32(ctx, memory, "KERNEL32.dll", "CreateFileW", &[p(0), p(1), p(2), security, p(3), flags, template]);
+            // The name, the parameters and what they point at whole
+            // (#1963): CreateFileW is handed its own call's arguments.
+            let [flags, security, template] = create_file2_extended(memory, arg(4));
+            let wide = [arg(0), arg(1), arg(2), security, arg(3), flags, template];
+            let narrow = wide.map(|value| value as u32);
+            let handle = crate::win32::x64::as_call(ctx, &wide, || win32(ctx, memory, "KERNEL32.dll", "CreateFileW", &narrow));
             ok(crate::kernel::syscall::widen(handle))
         }
         "CopyFile2" => {

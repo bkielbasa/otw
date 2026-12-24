@@ -94,6 +94,11 @@ GUARDED = {
     "IsWow64GuestMachineSupported", "GetSystemWow64Directory2W", "IsValidLocaleName",
     "ResolveLocaleName", "FindNLSStringEx", "FindNLSString", "FindStringOrdinal", "NormalizeString",
     "GetNLSVersionEx", "GetCalendarInfoEx", "EnumCalendarInfoExEx",
+    # KERNEL32 / api-ms-win-core-path: CreateFile2 and the PathCch functions (#1963).
+    "CreateFile2", "PathCchSkipRoot", "PathCchIsRoot", "PathIsUNCEx", "PathCchCombine",
+    "PathCchCombineEx", "PathCchAppend", "PathCchAppendEx", "PathCchCanonicalize",
+    "PathCchCanonicalizeEx", "PathCchRemoveBackslash", "PathCchAddBackslash",
+    "PathCchStripToRoot", "PathCchRemoveFileSpec",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).

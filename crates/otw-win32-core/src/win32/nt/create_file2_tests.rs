@@ -53,13 +53,13 @@ fn extended_parameters_are_create_file_w_s_flags_security_and_template() {
         let flags = FILE_FLAG_OVERLAPPED | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_BACKUP_SEMANTICS;
         let qos = SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
         m.write_bytes(AT, &extended(ptr_size, FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_TEMPORARY, flags, qos, 0x5000, 0x0070_0010)).unwrap();
-        let expected = [FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_TEMPORARY | flags | qos, 0x5000, 0x0070_0010];
-        assert_eq!(super::create_file2_extended(&mut m, AT), expected, "{ptr_size}-byte pointers");
+        let expected = [FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_TEMPORARY | flags | qos, 0x5000, 0x0070_0010].map(u64::from);
+        assert_eq!(super::create_file2_extended(&mut m, u64::from(AT)), expected, "{ptr_size}-byte pointers");
         // Flags alone, attributes alone.
         m.write_bytes(AT, &extended(ptr_size, 0, FILE_FLAG_OVERLAPPED, 0, 0, 0)).unwrap();
-        assert_eq!(super::create_file2_extended(&mut m, AT), [FILE_FLAG_OVERLAPPED, 0, 0]);
+        assert_eq!(super::create_file2_extended(&mut m, u64::from(AT)), [FILE_FLAG_OVERLAPPED, 0, 0].map(u64::from));
         m.write_bytes(AT, &extended(ptr_size, FILE_ATTRIBUTE_NORMAL, 0, 0, 0, 0)).unwrap();
-        assert_eq!(super::create_file2_extended(&mut m, AT), [FILE_ATTRIBUTE_NORMAL, 0, 0]);
+        assert_eq!(super::create_file2_extended(&mut m, u64::from(AT)), [FILE_ATTRIBUTE_NORMAL, 0, 0].map(u64::from));
         assert_eq!(super::create_file2_extended(&mut m, 0), [0, 0, 0], "no structure");
     }
 }

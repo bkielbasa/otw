@@ -8,7 +8,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{unicode, ApiContext, GuestMemory};
+use crate::win32::{unicode, ApiContext, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
 const E_INVALIDARG: u64 = 0x8007_0057;
@@ -33,32 +33,33 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-    let p = |i: usize| a[i] as u32;
-    let text = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { Vec::new() } else { unicode::read_wstr(memory, va) };
+    // The paths whole: a 64-bit program's may be above 4 GiB (#1963).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
+    let text = |memory: &mut dyn GuestMemory, va: u64| if va == 0 { Vec::new() } else { unicode::read_wstr_at(memory, va) };
     Some(match name {
         "PathCchSkipRoot" => {
-            if p(0) == 0 || p(1) == 0 {
+            if w(0) == 0 || w(1) == 0 {
                 return Some(E_INVALIDARG);
             }
-            let path = text(memory, p(0));
+            let path = text(memory, w(0));
             match root_length(&path) {
                 Some(length) => {
-                    let _ = memory.write_ptr(p(1), p(0) as u64 + 2 * length as u64);
+                    let _ = memory.write_ptr_at(w(1), w(0) + 2 * length as u64);
                     S_OK
                 }
                 None => E_INVALIDARG,
             }
         }
         "PathCchIsRoot" => {
-            let path = text(memory, p(0));
+            let path = text(memory, w(0));
             u64::from(!path.is_empty() && root_length(&path).is_some_and(|n| n == path.len()))
         }
         "PathIsUNCEx" => {
-            let path = text(memory, p(0));
+            let path = text(memory, w(0));
             match unc_server(&path) {
                 Some(at) => {
-                    if p(1) != 0 {
-                        let _ = memory.write_ptr(p(1), p(0) as u64 + 2 * at as u64);
+                    if w(1) != 0 {
+                        let _ = memory.write_ptr_at(w(1), w(0) + 2 * at as u64);
                     }
                     1
                 }
@@ -69,8 +70,8 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
             // Combine(out, size, first, second[, flags]); Append(path,
             // size, more[, flags]) into the path itself.
             let append = name.starts_with("PathCchAppend");
-            let (out, size) = (p(0), a[1]);
-            let (first, second) = if append { (p(0), p(2)) } else { (p(2), p(3)) };
+            let (out, size) = (w(0), a[1]);
+            let (first, second) = if append { (w(0), w(2)) } else { (w(2), w(3)) };
             if out == 0 || size == 0 || size > MAX_CCH {
                 return Some(E_INVALIDARG);
             }
@@ -78,16 +79,16 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
             put(memory, out, size, &canonical(&combine(&first, &second)))
         }
         "PathCchCanonicalize" | "PathCchCanonicalizeEx" => {
-            let (out, size) = (p(0), a[1]);
+            let (out, size) = (w(0), a[1]);
             if out == 0 || size == 0 || size > MAX_CCH {
                 return Some(E_INVALIDARG);
             }
-            let path = text(memory, p(2));
+            let path = text(memory, w(2));
             put(memory, out, size, &canonical(&path))
         }
         "PathCchRemoveBackslash" | "PathCchAddBackslash" | "PathCchStripToRoot" | "PathCchRemoveFileSpec" => {
             // (path, size): changed in place; S_FALSE (1) when nothing was.
-            let (path_va, size) = (p(0), a[1]);
+            let (path_va, size) = (w(0), a[1]);
             if path_va == 0 || size == 0 {
                 return Some(E_INVALIDARG);
             }
@@ -119,12 +120,12 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
 }
 
 /// Write `path` with its terminator if it fits in `size` units.
-fn put(memory: &mut dyn GuestMemory, out: u32, size: u64, path: &[u16]) -> u64 {
+fn put(memory: &mut dyn GuestMemory, out: u64, size: u64, path: &[u16]) -> u64 {
     if path.len() as u64 >= size {
-        unicode::write_wide(memory, out, &[], true);
+        unicode::write_wide_at(memory, out, &[], true);
         return E_INSUFFICIENT_BUFFER;
     }
-    unicode::write_wide(memory, out, path, true);
+    unicode::write_wide_at(memory, out, path, true);
     S_OK
 }
 
@@ -256,6 +257,9 @@ pub fn canonical(path: &[u16]) -> Vec<u16> {
     }
     out
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

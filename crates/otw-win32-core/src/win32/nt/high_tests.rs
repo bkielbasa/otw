@@ -112,3 +112,27 @@ fn rtl_strings_objects_memory_and_times_reach_structures_above_4_gib() {
     assert_ne!(m.read_u32_at(HEAP + 0x918).unwrap(), 0);
     low_half_untouched(&m);
 }
+
+#[test]
+fn create_file2_opens_a_name_and_parameters_above_4_gib() {
+    // CreateFile2(name, access, share, disposition, &parameters) hands
+    // CreateFileW its own call's arguments (#1963): the name was cut.
+    let drive = crate::win32::crt::TestDir::drive("createfile2_1963");
+    std::fs::write(drive.join("High.txt"), b"x").unwrap();
+    let (ctx, mut m) = x64();
+    let name = put_wide(&mut m, HEAP, "C:\\High.txt");
+    // CREATEFILE2_EXTENDED_PARAMETERS: size, attributes, flags, QoS flags,
+    // security attributes, template.
+    let params = HEAP + 0x200;
+    m.write_bytes_at(params, &[0; 0x28]).unwrap();
+    m.write_u32_at(params, 0x28).unwrap();
+    m.write_u32_at(params + 4, 0x80).unwrap();
+    for parameters in [0, params] {
+        let handle = call(&ctx, &mut m, "KERNEL32.dll", "CreateFile2", &[name, 0x8000_0000, 7, 3, parameters]);
+        assert_ne!(handle as u32, u32::MAX, "opened, parameters {parameters:#x}");
+        assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "CloseHandle", &[handle]), 1);
+    }
+    let missing = put_wide(&mut m, HEAP + 0x100, "C:\\Missing.txt");
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "CreateFile2", &[missing, 0x8000_0000, 7, 3, 0]) as u32, u32::MAX);
+    low_half_untouched(&m);
+}
