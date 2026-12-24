@@ -229,7 +229,7 @@ pub(super) fn page_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u
 /// small icons, one for each page that has one in page order, and each
 /// such page's tab its image (TCITEM.iImage); the others none. Nothing
 /// while no page has an icon.
-fn set_tab_icons(ctx: &ApiContext, sheet_hwnd: u32) {
+fn set_tab_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32) {
     let Some((tabs, icons, images)) = with_sheet(ctx, sheet_hwnd, |s| (s.tabs, s.pages.iter().map(|p| p.icon.clone()).collect::<Vec<_>>(), s.images)) else {
         return;
     };
@@ -240,7 +240,7 @@ fn set_tab_icons(ctx: &ApiContext, sheet_hwnd: u32) {
         images
     } else {
         // ImageList_Create(SM_CXSMICON, SM_CYSMICON, ILC_COLOR, 1, 1).
-        let list = crate::win32::commctrl::add_image_list(ctx, crate::win32::commctrl::ImageList::new(16, 16, 0, 1, 1));
+        let list = crate::win32::commctrl::add_image_list(ctx, memory, crate::win32::commctrl::ImageList::new(16, 16, 0, 1, 1));
         with_sheet(ctx, sheet_hwnd, |s| s.images = list);
         list
     };
@@ -575,7 +575,7 @@ pub(super) fn lay_out_tabs(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet
     // The pages' icons before the tabs are measured: an image widens its
     // tab (#766).
     with_sheet(ctx, sheet_hwnd, |s| s.tabs = tabs);
-    set_tab_icons(ctx, sheet_hwnd);
+    set_tab_icons(ctx, memory, sheet_hwnd);
     let (page_w, page_h) = controls::map_dialog_units(page_cx, page_cy, units);
     let (left, top, right, bottom) = crate::win32::tabs::frame_insets(ctx, tabs);
     // SWP_NOZORDER | SWP_NOACTIVATE.
@@ -889,7 +889,7 @@ fn add_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, han
     };
     if tabs != 0 {
         crate::win32::tabs::insert_tab(ctx, tabs, index, title);
-        set_tab_icons(ctx, sheet_hwnd);
+        set_tab_icons(ctx, memory, sheet_hwnd);
     }
     true
 }
@@ -927,7 +927,7 @@ fn remove_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, 
     }
     if sheet.tabs != 0 {
         crate::win32::tabs::delete_tab(ctx, sheet.tabs, index);
-        set_tab_icons(ctx, sheet_hwnd);
+        set_tab_icons(ctx, memory, sheet_hwnd);
     }
     sync_tab(ctx, sheet_hwnd);
     true

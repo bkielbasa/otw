@@ -483,7 +483,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     };
     let read = |memory: &mut dyn GuestMemory, stream: u64| -> u32 {
         let mut next = |n: usize| read_from(ctx, memory, stream, n).filter(|bytes| bytes.len() == n);
-        decode(&mut next).map_or(0, |list| add_image_list(ctx, list))
+        decode(&mut next).map_or(0, |list| add_image_list(ctx, memory, list))
     };
     Some(match name {
         "ImageList_Write" => u32::from(write(memory, args[0], VERSION_DOWNLEVEL, w[1]).unwrap_or(false)),

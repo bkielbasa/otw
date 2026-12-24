@@ -92,6 +92,18 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, a
 /// SYSSMALL, JUMBO and 5), as Windows has them (run 51515553840).
 const SYSTEM_LIST_SIZES: [u32; 6] = [32, 16, 48, 16, 256, 12];
 
+/// The system image lists' images, by index (LoadIcon's IDI_*): a file's
+/// (SHGetFileInfo's index 0), then the stock icons SHGetStockIconInfo
+/// serves. Windows has more, in an order of its own; a program takes an
+/// index from the shell and asks the list for its image (Inno Setup 6's
+/// setup asks SIID_ERROR's, then ImageList_GetIcon of it, #1865).
+const SYSTEM_ICONS: [u32; 5] = [32512, 32514, 32515, 32516, 32513];
+
+/// The system image list index of the icon LoadIcon gives for `idi`.
+fn system_icon_index(idi: u32) -> u32 {
+    SYSTEM_ICONS.iter().position(|&known| known == idi).map_or(u32::MAX, |at| at as u32)
+}
+
 /// The SHIL_ lists past the two `system_image_lists` (SHGetImageList).
 #[derive(Default)]
 struct MoreSystemLists([u32; 4]);
@@ -106,6 +118,16 @@ fn system_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32)
     }
     let size = SYSTEM_LIST_SIZES[at];
     let handle = call(ctx, memory, "COMCTL32.dll", "ImageList_Create", &[size, size, 0x21, 4, 4]);
+    // The shell's own references: two (SHGetImageList's first answer
+    // holds three on Windows, run 51529322496). Its images: the system
+    // icons SHGetFileInfo's and SHGetStockIconInfo's indexes name.
+    if handle != 0 {
+        call(ctx, memory, "COMCTL32.dll", "OTW_IL_AddRef", &[handle]);
+        for idi in SYSTEM_ICONS {
+            let icon = call(ctx, memory, "USER32.dll", "LoadIconW", &[0, idi]);
+            call(ctx, memory, "COMCTL32.dll", "ImageList_ReplaceIcon", &[handle, u32::MAX, icon]);
+        }
+    }
     let mut shared = ctx.shared.borrow_mut();
     if at < 2 {
         shared.system_image_lists[at] = handle;
@@ -115,11 +137,18 @@ fn system_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32)
     handle
 }
 
+/// Whether `list` is one of the system image lists (ImageList_Destroy
+/// leaves their images, as on Windows, run 51529322496).
+pub fn is_system_image_list(ctx: &ApiContext, list: u32) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    list != 0 && (shared.system_image_lists.contains(&list) || shared.ext.get_mut::<MoreSystemLists>().0.contains(&list))
+}
+
 /// SHGetImageList(list, riid, ppv): the system image list as IImageList,
-/// IImageList2 or IUnknown, the same pointer each time; another
+/// IImageList2 or IUnknown, the same pointer each time, a reference added
+/// (comctl32's image list is its IImageList object, #1865); another
 /// interface is E_NOINTERFACE and a list past SHIL_LAST E_INVALIDARG,
-/// `ppv` NULL. (OTW's image list is its HIMAGELIST, not an object with
-/// IImageList's methods.)
+/// `ppv` NULL.
 fn get_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, riid: u32, out: u32) -> u32 {
     const E_INVALIDARG: u32 = 0x8007_0057;
     const E_NOINTERFACE: u32 = 0x8000_4002;
@@ -139,7 +168,11 @@ fn get_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, ri
     } else if !memory.read_bytes(riid, 16).is_some_and(|iid| IIDS.iter().any(|known| iid == known)) {
         (E_NOINTERFACE, 0)
     } else {
-        (0, system_image_list(ctx, memory, which))
+        let list = system_image_list(ctx, memory, which);
+        if list != 0 {
+            call(ctx, memory, "COMCTL32.dll", "OTW_IL_AddRef", &[list]);
+        }
+        (0, list)
     };
     let _ = memory.write_ptr(out, u64::from(list));
     result
@@ -1136,11 +1169,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if wide_pointer {
                 let _ = memory.write_u32(info + icon_at + 4, 0);
             }
-            // iSysImageIndex, then where the icon is (SHGSI_ICONLOCATION):
-            // as on Windows, a resource of imageres.dll by a negative
-            // index, which SHDefExtractIcon gives (System.Drawing's
+            // iSysImageIndex (the icon's image in the system image
+            // lists), then where the icon is (SHGSI_ICONLOCATION): as on
+            // Windows, a resource of imageres.dll by a negative index,
+            // which SHDefExtractIcon gives (System.Drawing's
             // SystemIcons.GetStockIcon asks so, #171).
-            let _ = memory.write_u32(info + rest, u32::MAX);
+            const SHGSI_SYSICONINDEX: u32 = 0x4000;
+            let index = if args[1] & SHGSI_SYSICONINDEX != 0 { system_icon_index(idi) } else { u32::MAX };
+            let _ = memory.write_u32(info + rest, index);
             let _ = memory.write_u32(info + rest + 4, (-(idi as i32)) as u32);
             unicode::write_wide(memory, info + rest + 8, &unicode::ansi_to_wide(STOCK_ICON_FILE.as_bytes()), true);
             ok(0)

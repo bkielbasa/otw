@@ -784,7 +784,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // spacing, #1125.)
             let boxes = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0);
             if old & LVS_EX_CHECKBOXES == 0 && boxes {
-                note_check_boxes(ctx, hwnd);
+                note_check_boxes(ctx, memory, hwnd);
                 measure_small_rows(ctx, hwnd);
             } else if old & LVS_EX_CHECKBOXES != 0 && !boxes {
                 note_no_check_boxes(ctx, hwnd);

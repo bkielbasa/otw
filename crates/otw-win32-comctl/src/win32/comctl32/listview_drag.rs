@@ -407,5 +407,5 @@ pub(super) fn create_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
         let _ = memory.write_u32(at, bounds.left as u32);
         let _ = memory.write_u32(at + 4, bounds.top as u32);
     }
-    crate::win32::commctrl::add_image_list(ctx, list)
+    crate::win32::commctrl::add_image_list(ctx, memory, list)
 }

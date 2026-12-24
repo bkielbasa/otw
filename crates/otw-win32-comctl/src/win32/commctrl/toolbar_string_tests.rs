@@ -112,7 +112,7 @@ fn numbered_labels_follow_the_strings_as_on_windows() {
                 eprintln!("skipping: DejaVu Sans is not in the fonts folder");
                 return;
             }
-            let small = new_image_list(&ctx, 16, 16);
+            let small = new_image_list(&ctx, &mut memory, 16, 16);
             let blank = IconImage { width: 16, height: 16, pixels: vec![None; 256] };
             ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&small).unwrap().push(vec![blank; 3]);
             toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, f16, 0);

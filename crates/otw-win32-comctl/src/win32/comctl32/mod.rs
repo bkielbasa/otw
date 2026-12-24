@@ -147,6 +147,16 @@ impl crate::win32::dlls::Dll for CommonControls {
         90
     }
 
+    // An image list's IImageList methods (#1865).
+    fn entry_points(&self, entries: &mut Vec<(String, String)>) {
+        entries.extend(crate::win32::commctrl::imagelist_com::entry_names().map(|name| ("COMCTL32.dll".to_owned(), name.to_owned())));
+    }
+
+    // The image list vtable is on the process's heap.
+    fn reset_for_process(&self, shared: &mut crate::win32::SharedState) {
+        shared.ext.reset::<crate::win32::commctrl::imagelist_com::ListObjects>();
+    }
+
     fn ordinal_arg_count(&self, dll: &str, ordinal: u16) -> crate::win32::dlls::Answer<usize> {
         crate::win32::commctrl::ordinal_name(dll, ordinal).map(|named| crate::win32::commctrl::arg_count(named).or_else(|| crate::win32::taskdialog::arg_count(named)))
     }

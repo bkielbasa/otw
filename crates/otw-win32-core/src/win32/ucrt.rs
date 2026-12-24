@@ -211,7 +211,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "_get_initial_narrow_environment" | "_get_initial_wide_environment" | "__p___argc" | "__p___argv"
         | "__p___wargv" | "__p__environ" | "__p__wenviron" | "__p__commode" | "__p__fmode" | "_fpreset"
-        | "_get_wide_winmain_command_line" | "__p__acmdln" | "__p__wcmdln"
+        | "_get_wide_winmain_command_line" | "__p__acmdln" | "__p__wcmdln" | "__p__pgmptr" | "__p__wpgmptr"
         | "_get_narrow_winmain_command_line" | "_initialize_narrow_environment" | "_initialize_wide_environment"
         | "_cexit" | "_c_exit" | "abort" | "terminate" | "_errno" | "__doserrno" | "_invalid_parameter_noinfo"
         | "_invalid_parameter_noinfo_noreturn" | "_purecall" | "localeconv" | "__pctype_func" | "___lc_codepage_func"
@@ -236,7 +236,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_dtest" | "_fdtest" | "_ldtest" | "__std_exception_destroy" | "_msize" | "_ctime64" => 1,
         "_set_abort_behavior" | "_register_onexit_function" | "_initterm" | "_initterm_e"
         | "calloc" | "_calloc_base" | "realloc" | "_aligned_malloc" | "strcmp" | "wcscmp" | "_stricmp" | "strcoll" | "wcscoll"
-        | "_stricoll" | "_wcsicoll" | "_wcsicmp" | "strnlen" | "wcsnlen" | "__strncnt" | "strcpy" | "wcscpy" | "strcat" | "strcspn" | "strspn"
+        | "_stricoll" | "_wcsicoll" | "_wcsicmp" | "strnlen" | "wcsnlen" | "__strncnt" | "strcpy" | "wcscpy" | "strcat" | "wcscat" | "strcspn" | "strspn" | "wcscspn" | "wcsspn"
         | "strpbrk" | "wcspbrk" | "_towlower_l" | "_towupper_l" | "_gmtime64_s" | "_localtime64_s" | "setlocale"
         | "_wsetlocale" | "_create_locale" | "_putenv_s" | "_wputenv_s" | "fopen" | "_wfopen"
         | "fputc" | "fputs" | "fputwc" | "fgetpos" | "fsetpos" | "ungetc" | "ungetwc" | "setbuf" | "ftell"
@@ -248,7 +248,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "_set_errno" | "_set_doserrno" => 1,
         "_aligned_realloc" | "_aligned_offset_malloc"
         | "_recalloc" | "strcpy_s" | "wcscpy_s" | "strcat_s" | "wcscat_s" | "strncmp" | "wcsncmp" | "_strnicmp"
-        | "_wcsnicmp" | "strncpy" | "wcsncpy" | "strncat" | "strtol" | "strtoul" | "strtoll" | "strtoull"
+        | "_wcsnicmp" | "strncpy" | "wcsncpy" | "strncat" | "wcsncat" | "strtol" | "strtoul" | "strtoll" | "strtoull"
         | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull" | "_wcstoui64" | "_i64toa" | "_ui64toa" | "wcstombs"
         | "wcstok_s" | "_wcsicmp_l" | "_strcoll_l" | "_wcscoll_l" | "_stricoll_l" | "_wcsicoll_l" | "strerror_s" | "_wfullpath" | "_fullpath" | "_read"
         | "memcpy" | "memmove" | "memset" | "memcmp" | "memchr" | "_swab"

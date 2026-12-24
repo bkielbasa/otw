@@ -126,7 +126,7 @@ fn draw_insert_mark(p: &mut user::Painter<'_>, label_left: i32, label_right: i32
 
 pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // A check box tree's own list comes with its first paint (#984).
-    ensure_check_boxes(ctx, hwnd);
+    ensure_check_boxes(ctx, memory, hwnd);
     let style = style(ctx, hwnd);
     let (width, height) = client_size(ctx, hwnd);
     let row_height = item_height(ctx, hwnd);

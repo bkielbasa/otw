@@ -1,0 +1,115 @@
+pointer 4
+HIMAGELIST_QueryInterface found ImageList_CoCreateInstance found
+create: refs 1
+HIMAGELIST_QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+GetImageCount hr=00000000 n=0
+SetImageCount(3) hr=00000000 n=3 api=3
+GetIconSize hr=00000000 16x16
+SetBkColor hr=00000000 old=ffffffff
+GetBkColor hr=00000000 00030201 api=00030201
+Add(32x16) hr=00000000 i=3 n=5
+AddMasked hr=00000000 i=5
+Replace(0) hr=00000000
+Replace(99) hr=80070057
+GetIcon(0) hr=00000000 icon=set
+ReplaceIcon(-1) hr=00000000 i=6
+ReplaceIcon(0) hr=00000000 i=0
+GetIcon(99) hr=80070057 icon=untouched
+GetImageInfo(1) hr=00000000 rc=0,16,16,32 image=set mask=set
+GetImageInfo(99) hr=80004003
+GetImageRect(1) hr=00000000 rc=0,16,16,32
+GetImageRect(99) hr=80004005
+SetOverlayImage(1, 1) hr=00000000
+GetOverlayImage(1) hr=00000000 i=1
+GetOverlayImage(2) hr=00000000 i=-1
+GetItemFlags(0) hr=00000000 flags=00000001
+Clone hr=00000000 other=1 n=7 refs 1
+Clone Release -> 0
+Remove(99) hr=80070057
+Remove(0) hr=00000000 n=6
+SetIconSize(24) hr=00000000 n=0 24x24
+Remove(-1) hr=00000000 n=0
+GetIcon(0) of none hr=80070057
+done
+exit=0
+pointer 4
+HIMAGELIST_QueryInterface found ImageList_CoCreateInstance found
+create: refs 1
+HIMAGELIST_QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+AddRef: refs 2
+Destroy with 2 refs -> 1 refs 1 count 0
+Release -> 0
+Release of a new list -> 0
+Destroy of a new list -> 1
+Destroy(NULL) -> 0
+done
+exit=0
+pointer 4
+HIMAGELIST_QueryInterface found ImageList_CoCreateInstance found
+create: refs 1
+HIMAGELIST_QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+SHGetImageList(2) hr=00000000 refs 3
+SHGetImageList(2) hr=00000000 refs 4
+Release -> 3 refs 3
+Destroy of the system list -> 1 refs 2
+SHGetImageList(2) again hr=00000000 count>0 1
+its GetIcon(0) hr=00000000 icon=set
+ImageList_GetIcon(0) set
+done
+exit=0
+pointer 4
+HIMAGELIST_QueryInterface found ImageList_CoCreateInstance found
+create: refs 1
+HIMAGELIST_QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+ImageList_CoCreateInstance hr=00000000 p=set
+  refs 1
+  GetIconSize hr=00000000 0x0
+  GetImageCount hr=00000000 n=0
+  IImageList2::Initialize hr=00000000 20x20
+  Release -> 0
+ImageList_CoCreateInstance other class hr=80040154 p=NULL
+ImageList_CoCreateInstance IStream hr=80004002 p=NULL
+done
+exit=0
+pointer 4
+HIMAGELIST_QueryInterface found ImageList_CoCreateInstance found
+create: refs 1
+HIMAGELIST_QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+QueryInterface IImageList2 hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+QueryInterface IUnknown hr=00000000 same=1 null=0 refs 2
+HIMAGELIST_QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+QueryInterface IStream hr=80004002 same=0 null=1 refs 1
+HIMAGELIST_QueryInterface NULL hr=80004003 p=NULL
+done
+exit=0

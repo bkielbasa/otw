@@ -109,7 +109,7 @@ fn tb_sethotitem_and_anchor_highlighting() {
 #[test]
 fn the_hot_button_is_raised_and_shows_its_hot_image() {
     let (ctx, mut program) = hot_toolbar(4, TBSTYLE_FLAT, &HOT_BUTTONS);
-    let (normal, hot) = (solid_list(&ctx, &[0x0000FF, 0x0000FF, 0x0000FF]), solid_list(&ctx, &[0xFF0000, 0xFF0000, 0xFF0000]));
+    let (normal, hot) = (solid_list(&ctx, &mut program, &[0x0000FF, 0x0000FF, 0x0000FF]), solid_list(&ctx, &mut program, &[0xFF0000, 0xFF0000, 0xFF0000]));
     program.send(&ctx, 0x430, 0, normal);
     program.send(&ctx, 0x434, 0, hot);
     let r = program.rect_of(&ctx, 0);
@@ -392,7 +392,7 @@ fn a_marked_button_is_highlighted() {
     use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
     let buttons = [(0, 1, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Open", 0), (0, 2, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Save", 0)];
     let (ctx, mut program) = hot_toolbar(4, TBSTYLE_FLAT | TBSTYLE_LIST, &buttons);
-    let blue = solid_list(&ctx, &[0x0000FF]);
+    let blue = solid_list(&ctx, &mut program, &[0x0000FF]);
     program.send(&ctx, 0x430, 0, blue);
     assert_eq!(program.send(&ctx, 0x406, 2, 1), 1, "TB_MARKBUTTON");
     assert_eq!(program.send(&ctx, 0x406, 99, 1), 0, "no such button");
@@ -435,7 +435,7 @@ fn blendicon_and_usecdcolors_answers() {
     use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
     let buttons = [(0, 1, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Open", 0)];
     let (ctx, mut program) = hot_toolbar(4, TBSTYLE_FLAT | TBSTYLE_LIST, &buttons);
-    let list = solid_list(&ctx, &[0x0000FF]);
+    let list = solid_list(&ctx, &mut program, &[0x0000FF]);
     program.send(&ctx, 0x430, 0, list);
     let open = program.rect_of(&ctx, 0);
     program.answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);

@@ -254,10 +254,10 @@ pub(super) fn count(s: &Surface, r: Rect, colour: u32) -> usize {
 }
 
 /// An image list of `colours.len()` 16 x 15 images, each one colour.
-pub(super) fn solid_list(ctx: &ApiContext, colours: &[u32]) -> u32 {
+pub(super) fn solid_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, colours: &[u32]) -> u32 {
     let mut list = ImageList::new(16, 15, 0, 4, 4);
     list.push(colours.iter().map(|&c| IconImage { width: 16, height: 15, pixels: vec![Some(c); 16 * 15] }).collect());
-    add_image_list(ctx, list)
+    add_image_list(ctx, memory, list)
 }
 
 /// The toolbar invalidated and painted (its images go through the

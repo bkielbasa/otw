@@ -284,6 +284,37 @@ fn the_whole_command_line_is_there_for_mingws_winmain_start_up() {
     let slot = call(&ctx, &mut memory, "__p__wcmdln", &[]).unwrap().value as u32;
     let text = memory.read_u32(slot).unwrap();
     assert_eq!(memory.read_bytes(text, 4).unwrap(), b"\"\0C\0");
+    // _pgmptr and _wpgmptr through their functions: the program's whole
+    // path (Git for Windows' git.exe reads __p__wpgmptr's, #1865).
+    ctx.shared.borrow_mut().program_path = b"C:\\Git\\cmd\\git.exe".to_vec();
+    let slot = call(&ctx, &mut memory, "__p__pgmptr", &[]).unwrap().value as u32;
+    let text = memory.read_u32(slot).unwrap();
+    assert_eq!(read_cstr(&mut memory, text), b"C:\\Git\\cmd\\git.exe");
+    let slot = call(&ctx, &mut memory, "__p__wpgmptr", &[]).unwrap().value as u32;
+    let text = memory.read_u32(slot).unwrap();
+    assert_ne!(text, 0);
+    assert_eq!(memory.read_bytes(text, 6).unwrap(), b"C\0:\0\\\0");
+}
+
+/// wcscat, wcsncat, wcsspn and wcscspn as their narrow forms do, on
+/// UTF-16 (Git for Windows' git.exe launcher builds its command line with
+/// them, #1865: stubbed, it lost its arguments).
+#[test]
+fn the_wide_string_functions_join_and_span() {
+    let ctx = ApiContext::default();
+    let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+    let wide = |s: &str| s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let read = |memory: &mut crate::win32::nt6::testing::Sparse, va: u32| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va));
+    memory.write_bytes(0x1000, &wide("git.exe")).unwrap();
+    memory.write_bytes(0x2000, &wide(" --version")).unwrap();
+    assert_eq!(call(&ctx, &mut memory, "wcscat", &[0x1000, 0x2000]).unwrap().value, 0x1000);
+    assert_eq!(read(&mut memory, 0x1000), "git.exe --version");
+    assert_eq!(call(&ctx, &mut memory, "wcsncat", &[0x1000, 0x2000, 3]).unwrap().value, 0x1000);
+    assert_eq!(read(&mut memory, 0x1000), "git.exe --version --");
+    memory.write_bytes(0x3000, &wide(" -")).unwrap();
+    assert_eq!(call(&ctx, &mut memory, "wcsspn", &[0x2000, 0x3000]).unwrap().value, 3);
+    memory.write_bytes(0x3000, &wide("si")).unwrap();
+    assert_eq!(call(&ctx, &mut memory, "wcscspn", &[0x2000, 0x3000]).unwrap().value, 6);
 }
 
 #[test]

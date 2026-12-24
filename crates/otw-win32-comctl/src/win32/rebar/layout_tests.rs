@@ -31,7 +31,7 @@ fn a_bands_header_holds_its_gripper_and_label() {
     assert!(!header(&rebar, &band).gripper, "a fixed band cannot be moved");
     // RB_SETBARINFO's image list: a band's RBBIM_IMAGE in its header,
     // 2 pixels after it.
-    let list = crate::win32::commctrl::add_image_list(&ctx, crate::win32::commctrl::ImageList::new(16, 16, 0, 1, 1));
+    let list = crate::win32::commctrl::add_image_list(&ctx, &mut memory, crate::win32::commctrl::ImageList::new(16, 16, 0, 1, 1));
     for (at, value) in [(0x2_6000, 12), (0x2_6004, RBIM_IMAGELIST), (0x2_6008, list)] {
         let _ = memory.write_u32(at, value);
     }

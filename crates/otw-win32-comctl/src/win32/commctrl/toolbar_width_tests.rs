@@ -169,13 +169,13 @@ fn a_toolbars_autosize_buttons_keep_their_widths_as_on_windows() {
             ctx.shared.borrow_mut().uxtheme.themed = v6;
             toolbar_proc(&ctx, &mut memory, hwnd, user::WM_NCCREATE, 0, 0);
             toolbar_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
-            let images = |size: i32| {
-                let handle = new_image_list(&ctx, size, size);
+            let images = |memory: &mut dyn GuestMemory, size: i32| {
+                let handle = new_image_list(&ctx, memory, size, size);
                 let blank = IconImage { width: size, height: size, pixels: vec![None; (size * size) as usize] };
                 ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&handle).unwrap().push(vec![blank; 3]);
                 handle
             };
-            let f = Fonts { f16: font(&ctx, "DejaVu Sans", -16), f24: font(&ctx, "DejaVu Sans", -24), big: images(24), small: images(16) };
+            let f = Fonts { f16: font(&ctx, "DejaVu Sans", -16), f24: font(&ctx, "DejaVu Sans", -24), big: images(&mut memory, 24), small: images(&mut memory, 16) };
             if crate::win32::ttfont::handle_font(&ctx.shared.borrow(), f.f16).is_none_or(|font| font.face.win_family != "DejaVu Sans") {
                 eprintln!("skipping: DejaVu Sans is not in the fonts folder");
                 return;
@@ -238,7 +238,7 @@ fn a_toolbars_autosize_buttons_keep_their_widths_as_on_windows() {
                     "after the buttons" => four_buttons(&ctx, &mut memory, hwnd, labels),
                     "after TB_SETIMAGELIST 16 x 16" => drop(toolbar_proc(&ctx, &mut memory, hwnd, 0x430, 0, f.small)),
                     "after TB_SETIMAGELIST" => {
-                        mine = images(16);
+                        mine = images(&mut memory, 16);
                         toolbar_proc(&ctx, &mut memory, hwnd, 0x430, 0, mine);
                     }
                     "after it" => act(&ctx, &mut memory, hwnd, &f, action, labels),

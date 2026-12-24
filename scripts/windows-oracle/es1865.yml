@@ -1,0 +1,47 @@
+# RICHEDIT EDITSTREAM layout (#1865): es1865.c, x86
+# and x64 on Server 2025.
+name: es1865
+on:
+  push:
+    branches: [ci-1865]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT es1865.c user32.lib /Febin/es1865-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT es1865.c user32.lib /Febin/es1865-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($m in 'x86', 'x64') {
+            cmd /c "bin\es1865-$m.exe > out\es1865-$m.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\es1865-$m.txt"
+          }
+          Get-Content out\*.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: es1865
+          path: scripts/windows-oracle/out

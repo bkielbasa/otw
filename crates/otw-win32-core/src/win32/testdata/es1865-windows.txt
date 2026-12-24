@@ -1,0 +1,8 @@
+pointer 4 sizeof(EDITSTREAM) 12 dwCookie 0 dwError 4 pfnCallback 8
+callback cookie=1234 size=4092
+EM_STREAMIN -> 5 calls 1 error 0 text "hello"
+exit=0
+pointer 8 sizeof(EDITSTREAM) 20 dwCookie 0 dwError 8 pfnCallback 12
+callback cookie=1234 size=4092
+EM_STREAMIN -> 5 calls 1 error 0 text "hello"
+exit=0

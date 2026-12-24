@@ -687,7 +687,7 @@ pub(super) fn state_as_it_is(ctx: &ApiContext, hwnd: u32) {
 /// not; version 5 leaves it a list ("given 16 x 16 of 3"). So a change
 /// of view after the check boxes are turned off finds no state list
 /// ("Vsmall X32 C1 C0 Vlist" 43 x 43 and 51 x 16 in version 6).
-pub(super) fn note_check_boxes(ctx: &ApiContext, hwnd: u32) {
+pub(super) fn note_check_boxes(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let v6 = ctx.shared.borrow().uxtheme.themed;
     if v6 {
         with_list(ctx, hwnd, |list| {
@@ -710,7 +710,7 @@ pub(super) fn note_check_boxes(ctx: &ApiContext, hwnd: u32) {
     }
     let mut boxes = crate::win32::commctrl::ImageList::new(size.0, size.1, 0, 2, 1);
     boxes.images = vec![boxes.blank(); 2];
-    let boxes = crate::win32::commctrl::add_image_list(ctx, boxes);
+    let boxes = crate::win32::commctrl::add_image_list(ctx, memory, boxes);
     with_list(ctx, hwnd, |list| (list.images[2], list.box_images) = (boxes, boxes));
 }
 

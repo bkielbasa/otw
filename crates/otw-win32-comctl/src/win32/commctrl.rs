@@ -21,6 +21,7 @@ use crate::{
 };
 
 mod imagelist;
+pub mod imagelist_com;
 mod subclass;
 mod toolbar;
 mod toolbar_paint;
@@ -80,7 +81,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreateUpDownControl" => 12,
         "GetIconInfo" => 2,
         "OTW_SubclassProc" | "OTW_ToolbarProc" | "OTW_StatusProc" => 4,
-        _ => return None,
+        _ => return imagelist_com::arg_count(name),
     })
 }
 
@@ -128,6 +129,9 @@ fn create_window(
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    if imagelist_com::arg_count(name).is_some() {
+        return imagelist_com::dispatch(ctx, memory, name, args);
+    }
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -165,8 +169,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "ImageList_Write" | "ImageList_WriteEx" | "ImageList_Read" | "ImageList_ReadEx" => {
             crate::win32::imagelist_stream::dispatch(ctx, memory, name, args).and_then(|value| ok(value))
         }
-        "ImageList_Create" => ok(add_image_list(ctx, ImageList::new(args[0] as i32, args[1] as i32, args[2], args[3], args[4]))),
-        "ImageList_Destroy" => ok(u32::from(ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().remove(&args[0]).is_some())),
+        "ImageList_Create" => ok(add_image_list(ctx, memory, ImageList::new(args[0] as i32, args[1] as i32, args[2], args[3], args[4]))),
+        "ImageList_Destroy" => ok(imagelist_com::destroy(ctx, args[0])),
         "ImageList_GetImageCount" => ok(ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| l.images.len() as u32).unwrap_or(0)),
         "ImageList_SetImageCount" => {
             let mut shared = ctx.shared.borrow_mut();
@@ -263,11 +267,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(handle)
         }
         "ImageList_GetImageInfo" => {
-            // IMAGEINFO: no separate bitmaps; the rectangle is the image.
-            let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| (l.width, l.height));
-            let Some((w, h)) = size else { return ok(0) };
-            let _ = memory.write_bytes(args[2], &[0u8; 16]);
-            let _ = gdi::write_rect(memory, args[2] + 16, Rect::new(0, 0, w, h));
+            // IMAGEINFO(hbmImage, hbmMask pointer-sized, two ints, the
+            // rectangle): no separate bitmaps; the image's place in a
+            // column of them, as Windows has it (image 1 of a 16 x 16
+            // list at 0,16,16,32, run 51529322496). FALSE for no image.
+            let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| (l.width, l.height, l.images.len()));
+            let Some((w, h, _)) = size.filter(|s| (args[1] as usize) < s.2 && args[2] != 0) else { return ok(0) };
+            let rect_at = 2 * memory.ptr_size() + 8;
+            let _ = memory.write_bytes(args[2], &vec![0u8; rect_at as usize]);
+            let top = h.saturating_mul(args[1] as i32);
+            let _ = gdi::write_rect(memory, args[2] + rect_at, Rect::new(0, top, w, top.saturating_add(h)));
             ok(1)
         }
         "ImageList_DrawIndirect" => {

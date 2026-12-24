@@ -106,6 +106,15 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let text = runtime::static_text(ctx, memory, &line, wide);
             ok(runtime::static_slot(ctx, memory, if wide { "wcmdln" } else { "acmdln" }, text as u64) as u64)
         }
+        // The program's full path, as _pgmptr and _wpgmptr hold it (Git
+        // for Windows' git.exe, a UCRT program, reads it to find itself,
+        // #1865).
+        "__p__pgmptr" | "__p__wpgmptr" => {
+            let wide = name == "__p__wpgmptr";
+            let path = crate::win32::crt::path_wide(&ctx.shared.borrow().program_path.clone());
+            let text = runtime::static_text(ctx, memory, &path, wide);
+            ok(runtime::static_slot(ctx, memory, if wide { "wpgmptr" } else { "pgmptr" }, text as u64) as u64)
+        }
         "__p__commode" => ok(static_block(ctx, memory, "commode", 4) as u64),
         // The default file mode (0: text), which MinGW's start-up sets.
         "__p__fmode" => ok(static_block(ctx, memory, "fmode", 4) as u64),
@@ -403,16 +412,20 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let _ = memory.fill_bytes_at(arg(0).wrapping_add(text.len() as u64 * unit), 0, rest.min(usize::MAX as u64) as usize);
             ok(arg(0))
         }
-        "strcat" => {
-            let mut text = units_at(memory, arg(0), false);
-            text.extend(units_at(memory, arg(1), false));
-            write_units(memory, p(0), &text, false, true);
+        // (The wide forms: Git for Windows' git.exe launcher builds its
+        // command line with them, #1865.)
+        "strcat" | "wcscat" => {
+            let wide = name == "wcscat";
+            let mut text = units_at(memory, arg(0), wide);
+            text.extend(units_at(memory, arg(1), wide));
+            write_units(memory, p(0), &text, wide, true);
             ok(arg(0))
         }
-        "strncat" => {
-            let mut text = units_at(memory, arg(0), false);
-            text.extend(counted_units(memory, arg(1), arg(2), false));
-            write_units(memory, p(0), &text, false, true);
+        "strncat" | "wcsncat" => {
+            let wide = name == "wcsncat";
+            let mut text = units_at(memory, arg(0), wide);
+            text.extend(counted_units(memory, arg(1), arg(2), wide));
+            write_units(memory, p(0), &text, wide, true);
             ok(arg(0))
         }
         "strcpy_s" | "wcscpy_s" => {
@@ -448,15 +461,15 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let _ = memory.write_bytes(p(0), &bytes);
             ok(0)
         }
-        "strcspn" | "strspn" | "strpbrk" | "wcspbrk" => {
-            let wide = name == "wcspbrk";
+        "strcspn" | "strspn" | "strpbrk" | "wcspbrk" | "wcscspn" | "wcsspn" => {
+            let wide = name.starts_with("wcs");
             let (text, set) = (units_at(memory, arg(0), wide), units_at(memory, arg(1), wide));
             let position = match name {
-                "strspn" => text.iter().position(|u| !set.contains(u)).unwrap_or(text.len()),
+                "strspn" | "wcsspn" => text.iter().position(|u| !set.contains(u)).unwrap_or(text.len()),
                 _ => text.iter().position(|u| set.contains(u)).unwrap_or(text.len()),
             };
             match name {
-                "strcspn" | "strspn" => ok(position as u64),
+                "strcspn" | "strspn" | "wcscspn" | "wcsspn" => ok(position as u64),
                 _ => ok(if position < text.len() { arg(0) + position as u64 * if wide { 2 } else { 1 } } else { 0 }),
             }
         }

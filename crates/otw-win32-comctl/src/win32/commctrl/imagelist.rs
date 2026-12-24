@@ -94,9 +94,6 @@ impl ImageList {
 /// A process's image lists, by handle (in its state: `SharedState::ext`).
 pub type ImageLists = HashMap<u32, ImageList>;
 
-/// Image list handles share the GDI handle space but live here.
-const IMAGE_LIST_BASE: u32 = 0x00A1_0000;
-
 /// The most pixels an image list's images have in all: 16 Mi. Its
 /// image size and count are the program's (a count of 4 Gi, or images of
 /// 64 Ki a side, were made at once, #350).
@@ -108,18 +105,20 @@ pub(super) fn images_fit(width: i32, height: i32, count: usize) -> bool {
     area.max(1).checked_mul(count).is_some_and(|n| n <= IMAGE_LIST_PIXELS) && area <= IMAGE_LIST_PIXELS
 }
 
-pub(super) fn new_image_list(ctx: &ApiContext, width: i32, height: i32) -> u32 {
-    add_image_list(ctx, ImageList::new(width, height, 0, 0, 4))
+pub(super) fn new_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, width: i32, height: i32) -> u32 {
+    add_image_list(ctx, memory, ImageList::new(width, height, 0, 0, 4))
 }
 
-/// Give `list` a handle (0 if its images could not be kept).
-pub fn add_image_list(ctx: &ApiContext, list: ImageList) -> u32 {
+/// Give `list` a handle, its IImageList object's address
+/// (`imagelist_com`; 0 if its images could not be kept).
+pub fn add_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: ImageList) -> u32 {
     if !images_fit(list.width, list.height, list.images.len().max(1)) {
         return 0;
     }
-    let mut shared = ctx.shared.borrow_mut();
-    let handle = IMAGE_LIST_BASE + shared.alloc_handle();
-    shared.ext.get_mut::<ImageLists>().insert(handle, list);
+    let handle = super::imagelist_com::new_object(ctx, memory);
+    if handle != 0 {
+        ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().insert(handle, list);
+    }
     handle
 }
 
@@ -141,7 +140,7 @@ pub(super) fn list_of_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, bit
     let mut list = ImageList::new(cx, colour.height, ILC_COLOR32 | mask, 0, grow);
     let images = split(&list, &colour, None, transparent);
     list.push(images);
-    add_image_list(ctx, list)
+    add_image_list(ctx, memory, list)
 }
 
 /// ImageList_LoadImageW/A(instance, name, cx, grow, mask colour, type,
@@ -170,7 +169,7 @@ pub(super) fn load_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, wi
             let Some(image) = icon_image(ctx, icon, cx) else { return 0 };
             let mut list = ImageList::new(cx, cx, ILC_COLOR32 | ILC_MASK, 1, grow);
             list.push(vec![image]);
-            add_image_list(ctx, list)
+            add_image_list(ctx, memory, list)
         }
         _ => 0,
     }

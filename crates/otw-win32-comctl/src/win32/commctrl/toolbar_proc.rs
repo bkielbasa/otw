@@ -153,7 +153,7 @@ fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: 
     let list = if list != 0 {
         list
     } else {
-        let list = new_image_list(ctx, bw, bh);
+        let list = new_image_list(ctx, memory, bw, bh);
         with_toolbar(ctx, hwnd, |t| t.own_list = list);
         list
     };

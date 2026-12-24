@@ -151,7 +151,7 @@ pub(super) fn version6(ctx: &ApiContext) -> bool {
 }
 
 /// A TVS_CHECKBOXES tree without a state image list makes its own.
-pub(super) fn ensure_check_boxes(ctx: &ApiContext, hwnd: u32) {
+pub(super) fn ensure_check_boxes(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     if style(ctx, hwnd) & TVS_CHECKBOXES == 0 || with_tree(ctx, hwnd, |tree| tree.state_images != 0) {
         return;
     }
@@ -159,7 +159,7 @@ pub(super) fn ensure_check_boxes(ctx: &ApiContext, hwnd: u32) {
     let side = images[0].width;
     let mut list = crate::win32::commctrl::ImageList::new(side, side, 0x1 | 0x18, 3, 1); // ILC_MASK | ILC_COLOR24
     list.push(images);
-    let handle = crate::win32::commctrl::add_image_list(ctx, list);
+    let handle = crate::win32::commctrl::add_image_list(ctx, memory, list);
     with_tree(ctx, hwnd, |tree| {
         (tree.state_images, tree.own_states, tree.state_width) = (handle, handle, side);
     });
@@ -277,7 +277,7 @@ pub(super) fn toggle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 /// The style was given TVS_CHECKBOXES: the tree's own list, and state
 /// image 1 for every item without one.
 pub(super) fn check_boxes_added(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    ensure_check_boxes(ctx, hwnd);
+    ensure_check_boxes(ctx, memory, hwnd);
     let items = with_tree(ctx, hwnd, |tree| {
         let mut all: Vec<(u32, u32)> = tree.items.iter().map(|(&h, i)| (h, i.state)).collect();
         all.sort_unstable();

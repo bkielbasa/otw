@@ -672,13 +672,13 @@ fn a_toolbar_pads_and_sizes_its_buttons_by_its_images_as_windows() {
             ctx.shared.borrow_mut().uxtheme.themed = v6;
             toolbar_proc(&ctx, &mut memory, hwnd, user::WM_NCCREATE, 0, 0);
             toolbar_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
-            let images = |size: i32| {
-                let handle = new_image_list(&ctx, size, size);
+            let images = |memory: &mut dyn GuestMemory, size: i32| {
+                let handle = new_image_list(&ctx, memory, size, size);
                 let blank = IconImage { width: size, height: size, pixels: vec![None; (size * size) as usize] };
                 ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&handle).unwrap().push(vec![blank; 3]);
                 handle
             };
-            let (big, small) = (images(24), images(16));
+            let (big, small) = (images(&mut memory, 24), images(&mut memory, 16));
             let labels = name.contains("then labelled") || name.contains(", labels");
             let autosize = name.contains("BTNS_AUTOSIZE");
             let add = |memory: &mut crate::win32::nt6::testing::Sparse, std: u8, labels: bool, autosize: bool| {

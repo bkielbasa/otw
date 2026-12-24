@@ -242,7 +242,6 @@ pub const CWPSTRUCT: Layout = Layout::new(&[P, P, D, P]);
 pub const CWPRETSTRUCT: Layout = Layout::new(&[P, P, P, D, P]);
 /// CBTACTIVATESTRUCT (fMouse, hWndActive), HCBT_ACTIVATE's (#793).
 pub const CBTACTIVATESTRUCT: Layout = Layout::new(&[D, P]);
-pub const EDITSTREAM: Layout = Layout::new(&[P, D, P]);
 
 /// Arguments passed by value as 64-bit quantities (two 32-bit arguments in
 /// the subsystem's signature), by x64 argument index.
@@ -1545,12 +1544,14 @@ mod tests {
 
         #[test]
         fn a_rich_edit_stream_callback_above_4_gib_is_called_whole_with_its_cookie() {
-            // EDITSTREAM { DWORD_PTR cookie; DWORD error; callback }: the
-            // callback at offset 16 in a 64-bit process.
+            // EDITSTREAM { DWORD_PTR cookie; DWORD error; callback },
+            // packed to 4: the callback at offset 12 in a 64-bit process
+            // (`testdata/es1865-windows.txt`, #1865); something else after.
             let (ctx, mut memory) = memory();
             let stream = 0x7000;
             memory.write_bytes(stream, &0x1_0000_0042u64.to_le_bytes()).unwrap();
-            memory.write_bytes(stream + 16, &HIGH.to_le_bytes()).unwrap();
+            memory.write_bytes(stream + 12, &HIGH.to_le_bytes()).unwrap();
+            memory.write_bytes(stream + 20, &0x4006_1900u32.to_le_bytes()).unwrap();
             memory.result = 1; // an error: nothing read
             crate::win32::controls::rich_edit_proc(&ctx, &mut memory, HWND, 0x449, 1, stream);
             let (called, args) = memory.calls.first().cloned().expect("the callback is called");

@@ -1,0 +1,49 @@
+# COMCTL32 6's image list as an IImageList (#1865): il1865.c's parts, x86
+# and x64, each part in a process of its own, on Server 2025.
+name: il1865
+on:
+  push:
+    branches: [ci-1865]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT il1865.c comctl32.lib shell32.lib ole32.lib gdi32.lib user32.lib /Febin/il1865-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT il1865.c comctl32.lib shell32.lib ole32.lib gdi32.lib user32.lib /Febin/il1865-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($m in 'x86', 'x64') {
+            foreach ($p in 'methods', 'life', 'system', 'cocreate', 'null') {
+              cmd /c "bin\il1865-$m.exe $p >> out\il1865-$m.txt 2>&1"
+              "exit=$LASTEXITCODE" | Add-Content "out\il1865-$m.txt"
+            }
+          }
+          Get-Content out\*.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: il1865
+          path: scripts/windows-oracle/out
