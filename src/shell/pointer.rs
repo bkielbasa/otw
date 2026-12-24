@@ -221,9 +221,6 @@ impl Shell {
             let owner = open.owner;
             self.menu = None;
             // Clicking the button that opened a menu just closes it.
-            if owner == MenuOwner::Start && self.start_rect().contains(x, y) {
-                return PointerOutcome::Handled;
-            }
             if let MenuOwner::Bar(index) = owner {
                 if self
                     .bar_rects()
@@ -511,15 +508,6 @@ impl Shell {
         }
         if let Some(window) = &mut self.taskmgr {
             window.drag = None;
-        }
-        // Right-clicking a program in the Menu button's menu: Open, or Run
-        // as administrator.
-        if button == Button::Right {
-            let command = self.menu.as_ref().filter(|m| m.owner == MenuOwner::Start && m.menu.contains(x, y)).and_then(|m| m.menu.command_at(x, y));
-            if let Some(Command::Open(path)) = command {
-                self.program_menu(path, (x, y));
-                return PointerOutcome::Handled;
-            }
         }
         if let Some((index, pressed)) = self.tray_press.take() {
             if pressed == button {

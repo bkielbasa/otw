@@ -357,21 +357,6 @@ impl Shell {
         self.clock_shown.get() != Some(self.clock_now())
     }
 
-    pub(super) fn task_rects(&self, count: usize) -> Vec<Rect> {
-        let s = self.bar_scale();
-        let top = self.screen.1 - taskbar_height() + s.px(3);
-        let first = self.start_rect().right + s.px(8);
-        let available = self.tray_rect().left - s.px(8) - first;
-        let width = if count == 0 {
-            0
-        } else {
-            (available / count as i32).min(s.px(180))
-        };
-        (0..count)
-            .map(|i| Rect::sized(first + i as i32 * width, top, width - s.px(4), taskbar_height() - s.px(6)))
-            .collect()
-    }
-
     /// The Menu button: the first of the taskbar's square buttons (#1797).
     pub(super) fn start_rect(&self) -> Rect {
         self.dock_now().1.menu

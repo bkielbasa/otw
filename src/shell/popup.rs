@@ -1,4 +1,4 @@
-//! Cascading popup menus: the Menu button's menu (with its search field),
+//! Cascading popup menus: the taskbar buttons' and the Menu's menus,
 //! menu-bar dropdowns and context menus, drawn dark and flat. Pure layout
 //! and interaction state; the shell paints them with [`paint`].
 
@@ -182,17 +182,11 @@ impl Item {
 pub enum Style {
     /// Rows with 16x16 icons.
     Icons,
-    /// The Menu button's top level: a search field above tall rows.
-    Start,
     /// Plain text rows, like an application's menus.
     Plain,
 }
 
 const SEPARATOR_HEIGHT: i32 = 9;
-/// Space above the rows of the Menu button's menu, for the search field.
-pub const SEARCH_HEADER: i32 = 46;
-/// Width of the Menu button's menu.
-pub const START_WIDTH: i32 = 320;
 /// Room between a level's outline and its rows.
 const PAD: i32 = 4;
 
@@ -210,7 +204,6 @@ struct Level {
 
 fn row_height(style: Style) -> i32 {
     match style {
-        Style::Start => 28,
         Style::Icons => 22,
         Style::Plain => 20,
     }
@@ -218,7 +211,6 @@ fn row_height(style: Style) -> i32 {
 
 fn label_x(style: Style) -> i32 {
     match style {
-        Style::Start => PAD + 36,
         Style::Icons => PAD + 28,
         Style::Plain => PAD + 22,
     }
@@ -246,12 +238,8 @@ impl Level {
             .max()
             .unwrap_or(0);
         let gap = if accel_width > 0 { s.px(24) } else { 0 };
-        let mut width = s.px(label_x(style)) + label_width + gap + accel_width + s.px(24 + PAD);
+        let width = s.px(label_x(style)) + label_width + gap + accel_width + s.px(24 + PAD);
         let mut y = s.px(PAD);
-        if style == Style::Start {
-            width = width.max(s.px(START_WIDTH));
-            y += s.px(SEARCH_HEADER);
-        }
         let mut rows = Vec::with_capacity(items.len());
         let left = s.px(PAD);
         for item in &items {
@@ -296,7 +284,7 @@ pub enum Anchor {
     Point(i32, i32),
     /// Below a menu-bar item.
     Below(Rect),
-    /// Bottom-left at a point (the Start menu, above the taskbar).
+    /// Bottom-left at a point (over the taskbar).
     Above(i32, i32),
 }
 
@@ -318,8 +306,6 @@ pub enum Outcome {
 pub struct Menu {
     levels: Vec<Level>,
     screen: (i32, i32),
-    /// What is typed in the search field of the Menu button's menu.
-    pub search: String,
 }
 
 impl Menu {
@@ -346,20 +332,7 @@ impl Menu {
         Self {
             levels: vec![level],
             screen,
-            search: String::new(),
         }
-    }
-
-    /// The search field of a Menu-button menu, in screen coordinates.
-    pub fn search_rect(&self) -> Option<Rect> {
-        let level = self.levels.first().filter(|l| l.style == Style::Start)?;
-        let (r, s) = (level.rect, level.scale);
-        Some(Rect::new(
-            r.left + s.px(10),
-            r.top + s.px(10),
-            r.right - s.px(10),
-            r.top + s.px(SEARCH_HEADER - 6),
-        ))
     }
 
     /// The scale it is drawn at.
@@ -642,51 +615,8 @@ impl Menu {
 
 /// Draw every open level of a menu.
 pub fn paint(p: &mut Painter<'_>, menu: &Menu) {
-    for (index, level) in menu.levels.iter().enumerate() {
+    for level in &menu.levels {
         paint_level(p, level);
-        if index == 0 {
-            if let Some(rect) = menu.search_rect() {
-                paint_search(p, rect, &menu.search, level.scale);
-            }
-        }
-    }
-}
-
-/// The search field: a magnifier, then what is typed (or a hint) and the
-/// caret, at the menu's scale.
-fn paint_search(p: &mut Painter<'_>, rect: Rect, query: &str, s: Scale) {
-    theme::rounded_box(p, rect, s.px(4), theme::well(), theme::accent());
-    // Magnifier: a ring and a handle (its 100 % drawing, each pixel a
-    // square of the scale's).
-    let (cx, cy) = (rect.left + s.px(15), rect.top + rect.height() / 2 - s.px(1));
-    let dot = |p: &mut Painter<'_>, dx: i32, dy: i32| {
-        p.fill(Rect::new(cx + s.px(dx), cy + s.px(dy), cx + s.px(dx + 1), cy + s.px(dy + 1)), theme::text_dim());
-    };
-    for dy in -5..=5i32 {
-        for dx in -5..=5i32 {
-            let d = dx * dx + dy * dy;
-            if (13..=24).contains(&d) {
-                dot(p, dx, dy);
-            }
-        }
-    }
-    for i in 0..4 {
-        dot(p, 4 + i, 4 + i);
-        dot(p, 5 + i, 4 + i);
-    }
-    let size = s.text(13);
-    let x = rect.left + s.px(30);
-    let y = rect.top + (rect.height() - size) / 2;
-    let caret_bottom = y + s.px(14);
-    if query.is_empty() {
-        p.utext_sized(x, y, "Type to search", theme::text_dim(), false, size);
-        p.vline(x - 1, y - 1, caret_bottom, theme::text());
-    } else {
-        let w = |t: &str| glyphs::width_sized(t, false, size);
-        let shown = glyphs::fit_by(query, rect.width() - s.px(40), w);
-        p.utext_sized(x, y, &shown, theme::text(), false, size);
-        let caret = x + w(&shown).min(w(query));
-        p.vline(caret + 1, y - 1, caret_bottom, theme::text());
     }
 }
 
@@ -695,7 +625,7 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
     let s = level.scale;
     let size = s.text(13);
     let face = crate::win32::gfx::pick_face(size, false);
-    let radius = s.px(if level.style == Style::Start { 6 } else { 4 });
+    let radius = s.px(4);
     theme::rounded_box(p, full, radius, theme::surface(), theme::border());
     // The icons: the 32-pixel bitmap where the 16-pixel one would be
     // stretched (the menu's items were made with it, `Scale::icon_source`).
@@ -710,23 +640,13 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
         let hot = level.hot == Some(index);
         if hot {
             theme::rounded(p, row, s.px(3), theme::menu_hot());
-            if level.style == Style::Start {
-                // The match Enter starts: an accent mark at its left.
-                p.fill(
-                    Rect::new(row.left + s.px(1), row.top + s.px(7), row.left + s.px(3), row.bottom - s.px(7)),
-                    theme::accent(),
-                );
-            }
         }
         let color = if item.enabled {
             theme::text()
         } else {
             theme::text_disabled()
         };
-        let icon_x = match level.style {
-            Style::Start => row.left + s.px(12),
-            _ => row.left + s.px(6),
-        };
+        let icon_x = row.left + s.px(6);
         if let Some(icon) = &item.icon {
             let icon_y = row.top + (row.height() - icon_size) / 2;
             icons::draw(p, icon, icon_x, icon_y, icon_size, false);
@@ -740,10 +660,6 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
         if item.default && item.enabled {
             // Default items (the double-click action) are bold.
             p.utext_sized(text_x, text_y, &glyphs::plain(label), color, true, size);
-        } else if level.style == Style::Start {
-            // Typing searches here, so letters are not shortcuts: no
-            // underlines.
-            p.utext_in(face, text_x, text_y, &glyphs::plain(label), color);
         } else {
             p.umnemonic_in(face, text_x, text_y, label, color);
         }
@@ -789,20 +705,15 @@ mod tests {
             Item::command("&Run...", Command::Run),
             Item::command("Sh&ut Down...", Command::ShutDown),
         ];
-        Menu::open(items, Style::Start, Anchor::Above(2, 672), (1024, 700))
+        Menu::open(items, Style::Icons, Anchor::Above(2, 672), (1024, 700))
     }
 
     #[test]
-    fn start_menu_sits_above_the_taskbar() {
+    fn a_menu_above_a_point_ends_there() {
         let menu = sample();
         assert_eq!(menu.levels[0].rect.bottom, 672);
         assert_eq!(menu.levels[0].rect.left, 2);
-        assert_eq!(menu.rect().width(), START_WIDTH);
-        // The search field is at the top, above the first row.
-        let search = menu.search_rect().unwrap();
-        let programs = menu.item_rect("Programs").unwrap();
-        assert!(search.bottom <= programs.top);
-        assert!(menu.rect().contains(search.left, search.top));
+        assert_eq!(menu.item_rect("Programs").unwrap().top, menu.rect().top + PAD);
     }
 
     /// Draws `menu` on a surface of `screen` and gives the pixels that
@@ -826,15 +737,12 @@ mod tests {
                 Item::command("&Run...", Command::Run).accel("Win+R"),
                 Item::command("Sh&ut Down...", Command::ShutDown),
             ];
-            let mut start = Menu::open_scaled(items(), Style::Start, Anchor::Above(5, 1000), screen, s);
+            // (A menu over the taskbar, #1797: a program's windows.)
+            let mut start = Menu::open_scaled(items(), Style::Icons, Anchor::Above(5, 1000), screen, s);
             assert_eq!(start.scale(), s);
-            assert_eq!(start.rect().width(), START_WIDTH * percent / 100, "the Menu's width at {percent} %");
             assert_eq!(start.rect().bottom, 1000);
-            let search = start.search_rect().unwrap();
-            assert_eq!(search.height(), s.px(SEARCH_HEADER - 6) - s.px(10));
             let run = start.item_rect("Run...").unwrap();
-            assert_eq!(run.height(), crate::win32::dpi::scale(28, dpi), "a row of the Menu");
-            assert!(search.bottom <= start.item_rect("Programs").unwrap().top);
+            assert_eq!(run.height(), crate::win32::dpi::scale(22, dpi), "a row at {percent} %");
             // A click on the row's last pixel chooses it.
             assert_eq!(start.click(run.right - 1, run.bottom - 1), Outcome::Chosen(Command::Run));
             // Its submenu opens at the same scale, beside it, on the screen.
@@ -859,17 +767,6 @@ mod tests {
     }
 
     #[test]
-    fn other_menus_have_no_search_field() {
-        let menu = Menu::open(
-            vec![Item::command("&Open", Command::OpenSelection)],
-            Style::Icons,
-            Anchor::Point(10, 10),
-            (1024, 700),
-        );
-        assert!(menu.search_rect().is_none());
-    }
-
-    #[test]
     fn plain_labels_drop_mnemonic_marks() {
         assert_eq!(glyphs::plain("Sh&ut Down..."), "Shut Down...");
         assert_eq!(glyphs::plain("Tom && Jerry"), "Tom & Jerry");
@@ -884,7 +781,7 @@ mod tests {
                 Item::submenu("&Programs", vec![Item::command("Notepad", Command::Run)]),
                 Item::command("&Run...", Command::Run),
             ],
-            Style::Start,
+            Style::Icons,
             Anchor::Above(2, 672),
             (1024, 700),
         );

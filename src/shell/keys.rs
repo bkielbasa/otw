@@ -259,42 +259,6 @@ impl Shell {
         if self.grid_open() && self.menu.is_none() {
             return self.grid_key(key, mods);
         }
-        if let Some(open) = self.menu.as_ref().filter(|m| m.owner == MenuOwner::Start) {
-            // Ctrl+Shift+Enter: the highlighted program as administrator.
-            if key == Key::Enter && mods.ctrl && mods.shift {
-                match open.menu.hot_command() {
-                    Some(Command::Open(path)) => {
-                        self.menu = None;
-                        self.run_as_admin(path);
-                        return true;
-                    }
-                    Some(Command::RunText(text)) => {
-                        self.menu = None;
-                        self.run_command(&text, true);
-                        return true;
-                    }
-                    _ => {}
-                }
-            }
-            if !mods.ctrl && !mods.alt {
-                let mut query = open.menu.search.clone();
-                let edited = match key {
-                    Key::Char(ch) => {
-                        query.push(ch);
-                        true
-                    }
-                    Key::Backspace => query.pop().is_some(),
-                    _ => false,
-                };
-                if edited {
-                    self.open_start(query);
-                    return true;
-                }
-                if key == Key::Backspace {
-                    return true;
-                }
-            }
-        }
         if let Some(open) = &mut self.menu {
             let outcome = if key == Key::F10 || (key == Key::Char(' ') && mods.alt) {
                 Outcome::Dismiss
