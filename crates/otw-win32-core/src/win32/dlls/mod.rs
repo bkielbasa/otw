@@ -336,9 +336,10 @@ mod tests {
     /// (icu.dll is the combined ICU of 1903 on).
     #[test]
     fn windows_icu_and_the_debugger_engine_are_the_systems() {
-        for dll in ["icuuc.dll", "ICUUC.DLL", "icu.dll", "dbgeng.dll"] {
+        for dll in ["icuuc.dll", "ICUUC.DLL", "dbgeng.dll"] {
             assert!(builtin_dll(dll), "{dll}");
         }
+        assert!(!builtin_dll("icu.dll"), ".NET would take a partial icu.dll for the whole of ICU");
         assert!(!builtin_dll("icuuc72.dll"), "a program's own ICU is its own");
     }
 

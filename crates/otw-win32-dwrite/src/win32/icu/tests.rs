@@ -230,9 +230,11 @@ fn qts_imports_are_all_there() {
         "UCNV_FROM_U_CALLBACK_SUBSTITUTE", "UCNV_TO_U_CALLBACK_SUBSTITUTE",
     ] {
         assert!(arg_count(name).is_some(), "{name}");
-        for dll in ["icuuc.dll", "ICUUC.DLL", "icu.dll", "C:\\Windows\\System32\\icuuc.dll"] {
+        for dll in ["icuuc.dll", "ICUUC.DLL", "C:\\Windows\\System32\\icuuc.dll"] {
             assert!(crate::win32::dlls::registry::arg_count64(dll, &ImportName::ByName(name.into())).flatten().is_some(), "{dll}!{name}");
         }
     }
     assert!(!is_icu("icuuc72.dll") && !is_icu("icuin.dll"));
+    // .NET takes ICU over NLS when icu.dll loads, and needs all of it.
+    assert!(!is_icu("icu.dll"));
 }

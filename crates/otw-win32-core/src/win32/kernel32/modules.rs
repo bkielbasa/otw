@@ -108,9 +108,9 @@ fn system_module(name: &str) -> Option<u32> {
         // Uniscribe (`usp10` in the DirectWrite family's crate, #718).
         "usp10" => 0xBE30_0000,
         // ICU, part of Windows since 10 1703 (`icu` in the DirectWrite
-        // family's crate): icuuc.dll and the combined icu.dll (#1875).
+        // family's crate): icuuc.dll (#1875); not the combined icu.dll,
+        // which .NET would take for the whole of ICU.
         "icuuc" => 0xBE2C_0000,
-        "icu" => 0xBE28_0000,
         // The debugger engine (DebugCreate, `dbghelp::debug`, #1875).
         "dbgeng" => 0xBE24_0000,
         // The .NET Framework's shim (`mscoree.rs`), part of Windows.
@@ -228,7 +228,6 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE3C_0000 => "GLU32.dll",
         0xBE30_0000 => "USP10.dll",
         0xBE2C_0000 => "icuuc.dll",
-        0xBE28_0000 => "icu.dll",
         0xBE24_0000 => "dbgeng.dll",
         0xBE60_0000 => "MSCOREE.DLL",
         0xBE6C_0000 => "MSVCRT.dll",

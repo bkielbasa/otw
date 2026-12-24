@@ -556,11 +556,13 @@ pub struct Icu;
 
 pub static DLL: Icu = Icu;
 
-/// icuuc.dll, and icu.dll, which has its functions too.
+/// icuuc.dll only. Windows' combined icu.dll is left out on purpose: .NET
+/// loads it when it is there and then wants all of ICU (u_charsToUChars and
+/// the rest), which OTW does not have; without it .NET uses NLS.
 pub fn is_icu(dll: &str) -> bool {
     let stem = dll.rsplit(['\\', '/']).next().unwrap_or(dll);
     let stem = stem.strip_suffix(".dll").or_else(|| stem.strip_suffix(".DLL")).unwrap_or(stem);
-    stem.eq_ignore_ascii_case("icuuc") || stem.eq_ignore_ascii_case("icu")
+    stem.eq_ignore_ascii_case("icuuc")
 }
 
 impl crate::win32::dlls::Dll for Icu {
