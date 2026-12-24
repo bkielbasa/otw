@@ -102,14 +102,16 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// An ACL's bytes, as long as its header says it is.
-fn acl_bytes(memory: &mut dyn GuestMemory, acl: u32) -> Vec<u8> {
-    let head = memory.read_bytes(acl, 8).unwrap_or_default();
+/// An ACL's bytes, as long as its header says it is; `acl` whole (a
+/// 64-bit program's may be above 4 GiB, #2028).
+fn acl_bytes(memory: &mut dyn GuestMemory, acl: impl Into<u64>) -> Vec<u8> {
+    let acl = acl.into();
+    let head = memory.read_bytes_at(acl, 8).unwrap_or_default();
     if head.len() < 8 {
         return head;
     }
     let size = (u16::from_le_bytes([head[2], head[3]]) as usize).max(8);
-    memory.read_bytes(acl, size).unwrap_or(head)
+    memory.read_bytes_at(acl, size).unwrap_or(head)
 }
 
 fn set_error(ctx: &ApiContext, code: u32) {
@@ -435,7 +437,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let shared = ctx.shared.borrow();
                 Some((shared.pid, shared.current_thread))
             } else {
-                let handle = memory.read_ptr(args[0]).unwrap_or(0) as u32;
+                let handle = memory.read_ptr_at(w(0)).unwrap_or(0) as u32;
                 thread_of(ctx, handle)
             };
             let Some((pid, thread)) = thread else {
@@ -504,15 +506,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // objects keep no descriptors of their own (a sandboxed process
         // labels its process object so).
         // A kernel object's handle, or a file's or a key's.
-        "SetKernelObjectSecurity" => match set_from_descriptor(ctx, memory, any_handle_object(ctx, args[0]), args[1], args[2]) {
+        "SetKernelObjectSecurity" => match set_from_descriptor(ctx, memory, any_handle_object(ctx, args[0]), args[1], w(2)) {
             0 => 1,
             code => fail(ctx, code),
         },
         // (acl, index, &ace): where the ACE is in the ACL.
-        "GetAce" => match super::acl::spans(&acl_bytes(memory, args[0])) {
+        "GetAce" => match super::acl::spans(&acl_bytes(memory, w(0))) {
             Ok((spans, _)) => match spans.get(args[1] as usize) {
                 Some(&(at, _)) => {
-                    let _ = memory.write_ptr(args[2], args[0] as u64 + at as u64);
+                    let _ = memory.write_ptr_at(w(2), w(0) + at as u64);
                     1
                 }
                 None => fail(ctx, 87),
@@ -521,10 +523,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         },
         // (acl, index)
         "DeleteAce" => {
-            let mut acl = acl_bytes(memory, args[0]);
+            let mut acl = acl_bytes(memory, w(0));
             match super::acl::delete_ace(&mut acl, args[1] as usize) {
                 Ok(()) => {
-                    let _ = memory.write_bytes(args[0], &acl);
+                    let _ = memory.write_bytes_at(w(0), &acl);
                     1
                 }
                 Err(code) => fail(ctx, code),
@@ -532,11 +534,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (acl, revision, index, ACEs, their length)
         "AddAce" => {
-            let mut acl = acl_bytes(memory, args[0]);
-            let aces = memory.read_bytes(args[3], args[4] as usize).unwrap_or_default();
+            let mut acl = acl_bytes(memory, w(0));
+            let aces = memory.read_bytes_at(w(3), args[4] as usize).unwrap_or_default();
             match super::acl::add_aces(&mut acl, args[2], &aces) {
                 Ok(()) => {
-                    let _ = memory.write_bytes(args[0], &acl);
+                    let _ = memory.write_bytes_at(w(0), &acl);
                     1
                 }
                 Err(code) => fail(ctx, code),
@@ -545,18 +547,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (acl, &information, its length, class): AclRevisionInformation
         // (1) or AclSizeInformation (2: ACEs, bytes used, bytes free).
         "GetAclInformation" => {
-            let acl = acl_bytes(memory, args[0]);
+            let acl = acl_bytes(memory, w(0));
             match (super::acl::spans(&acl), args[3]) {
                 (Err(code), _) => fail(ctx, code),
                 (Ok(_), 1) if args[2] >= 4 => {
-                    let _ = memory.write_u32(args[1], acl[0] as u32);
+                    let _ = memory.write_u32_at(w(1), acl[0] as u32);
                     1
                 }
                 (Ok((spans, used)), 2) if args[2] >= 12 => {
                     let mut info = (spans.len() as u32).to_le_bytes().to_vec();
                     info.extend_from_slice(&(used as u32).to_le_bytes());
                     info.extend_from_slice(&((acl.len() - used) as u32).to_le_bytes());
-                    let _ = memory.write_bytes(args[1], &info);
+                    let _ = memory.write_bytes_at(w(1), &info);
                     1
                 }
                 (Ok(_), 1 | 2) => fail(ctx, 122), // ERROR_INSUFFICIENT_BUFFER
@@ -565,10 +567,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (acl): its header and entries parse, within its size.
         "IsValidAcl" => {
-            let head = memory.read_bytes(args[0], 8).unwrap_or_default();
+            let head = memory.read_bytes_at(w(0), 8).unwrap_or_default();
             let valid = head.len() == 8 && matches!(head[0], 2 | 4) && {
                 let size = u16::from_le_bytes([head[2], head[3]]) as usize;
-                size >= 8 && memory.read_bytes(args[0], size).is_some_and(|bytes| super::acl::parse(&bytes).is_ok())
+                size >= 8 && memory.read_bytes_at(w(0), size).is_some_and(|bytes| super::acl::parse(&bytes).is_ok())
             };
             if !valid {
                 set_error(ctx, 1336); // ERROR_INVALID_ACL
@@ -580,8 +582,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // The name after the pointer and three DWORDs (aligned).
             let name = if ptr == 8 { 24 } else { 16 };
             let mut trustee = vec![0u8; name + ptr as usize];
-            trustee[name..].copy_from_slice(&u64::from(args[1]).to_le_bytes()[..ptr as usize]);
-            let _ = memory.write_bytes(args[0], &trustee);
+            trustee[name..].copy_from_slice(&w(1).to_le_bytes()[..ptr as usize]);
+            let _ = memory.write_bytes_at(w(0), &trustee);
             0
         }
         "IsTokenRestricted" => match token_of(ctx, args[0]) {
@@ -590,7 +592,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         },
         // CheckTokenMembership(token or 0, sid, &is member).
         "CheckTokenMembership" => {
-            let Some(sid) = read_sid(memory, args[1]) else {
+            let Some(sid) = read_sid(memory, w(1)) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
             let token = if args[0] == 0 { Some(super::handles::effective(ctx)) } else { token_of(ctx, args[0]) };
@@ -598,7 +600,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
             let member = token.is_member(&sid);
-            let _ = memory.write_u32(args[2], u32::from(member));
+            let _ = memory.write_u32_at(w(2), u32::from(member));
             1
         }
         "IsUserAnAdmin" => is_user_an_admin(ctx),
@@ -731,7 +733,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // AllocateAndInitializeSid(&authority, count, s0..s7, &sid).
         "AllocateAndInitializeSid" => {
-            let authority = memory.read_bytes(args[0], 6).unwrap_or_default();
+            let authority = memory.read_bytes_at(w(0), 6).unwrap_or_default();
             let mut value = [0u8; 8];
             value[2..2 + authority.len().min(6)].copy_from_slice(&authority[..authority.len().min(6)]);
             let count_subs = (args[1] & 0xFF).min(8) as usize;
@@ -739,7 +741,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let bytes = sid.to_bytes();
             let block = alloc(ctx, bytes.len() as u32);
             let _ = memory.write_bytes(block, &bytes);
-            let _ = memory.write_ptr(args[10], u64::from(block));
+            let _ = memory.write_ptr_at(w(10), u64::from(block));
             u32::from(block != 0)
         }
         "FreeSid" => {
@@ -749,11 +751,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // USERENV's DeriveAppContainerSidFromAppContainerName(name, &sid):
         // the AppContainer's SID (FreeSid frees it).
         "DeriveAppContainerSidFromAppContainerName" => {
-            let name = read_text(memory, args[0], true);
-            if args[1] == 0 || name.is_empty() {
+            let name = read_text(memory, w(0), true);
+            if w(1) == 0 || name.is_empty() {
                 E_INVALIDARG
             } else {
-                write_new_sid(ctx, memory, args[1], &sid::app_container(&name));
+                write_new_sid(ctx, memory, w(1), &sid::app_container(&name));
                 0
             }
         }
@@ -761,8 +763,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // capabilities, count, &sid): registered, with its SID;
         // HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS) when it is already.
         "CreateAppContainerProfile" => {
-            let name = read_text(memory, args[0], true);
-            if name.is_empty() || args[5] == 0 {
+            let name = read_text(memory, w(0), true);
+            if name.is_empty() || w(5) == 0 {
                 E_INVALIDARG
             } else {
                 let package = sid::app_container(&name);
@@ -772,13 +774,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     // Its profile folder, in the caller's user's profile
                     // (#396).
                     super::app_container::create_profile(&token(ctx), &name);
-                    write_new_sid(ctx, memory, args[5], &package);
+                    write_new_sid(ctx, memory, w(5), &package);
                     0
                 }
             }
         }
         "DeleteAppContainerProfile" => {
-            let name = read_text(memory, args[0], true);
+            let name = read_text(memory, w(0), true);
             super::app_container::unregister(&sid::app_container(&name));
             super::app_container::delete_profile(&token(ctx), &name);
             0
@@ -788,19 +790,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // HRESULT_FROM_WIN32(ERROR_NOT_FOUND) for a package that is not
         // registered.
         "GetAppContainerFolderPath" => {
-            let package = Sid::parse(&read_text(memory, args[0], true));
+            let package = Sid::parse(&read_text(memory, w(0), true));
             match package.and_then(|package| super::app_container::moniker(&package)) {
-                _ if args[1] == 0 => E_INVALIDARG,
+                _ if w(1) == 0 => E_INVALIDARG,
                 Some(moniker) => {
                     let path = super::app_container::folder(&token(ctx), &moniker);
                     let units: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
                     let at = alloc(ctx, units.len() as u32);
                     let _ = memory.write_bytes(at, &units);
-                    let _ = memory.write_ptr(args[1], u64::from(at));
+                    let _ = memory.write_ptr_at(w(1), u64::from(at));
                     0
                 }
                 None => {
-                    let _ = memory.write_ptr(args[1], 0);
+                    let _ = memory.write_ptr_at(w(1), 0);
                     0x8007_0490
                 }
             }
@@ -810,7 +812,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (`AppContainerNamedObjects\<SID>`): the given SID's, else the
         // token's (NULL: the caller's) AppContainer's.
         "GetAppContainerNamedObjectPath" => {
-            let package = match read_sid(memory, args[1]) {
+            let package = match read_sid(memory, w(1)) {
                 Some(package) => Some(package),
                 None => {
                     let token = if args[0] == 0 { Some(token(ctx)) } else { token_of(ctx, args[0]) };
@@ -823,21 +825,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let path = super::app_container::named_object_path(&package);
             let units: Vec<u16> = path.encode_utf16().collect();
             let needed = units.len() as u32 + 1;
-            if args[4] != 0 {
-                let _ = memory.write_u32(args[4], needed);
+            if w(4) != 0 {
+                let _ = memory.write_u32_at(w(4), needed);
             }
-            if args[3] == 0 || args[2] < needed {
+            if w(3) == 0 || args[2] < needed {
                 return Some(ApiOutcome::new(fail(ctx, INSUFFICIENT_BUFFER), count));
             }
-            unicode::write_wide(memory, args[3], &units, true);
+            unicode::write_wide_at(memory, w(3), &units, true);
             1
         }
         // KERNELBASE's AppContainerRegisterSid(sid, moniker, display name)
         // and AppContainerUnregisterSid(sid): Chromium's sandbox makes its
         // AppContainer profiles with them.
-        "AppContainerRegisterSid" => match read_sid(memory, args[0]) {
+        "AppContainerRegisterSid" => match read_sid(memory, w(0)) {
             Some(package) => {
-                let moniker = read_text(memory, args[1], true);
+                let moniker = read_text(memory, w(1), true);
                 super::app_container::register(&package, &moniker);
                 // Windows makes its profile folder too (#396).
                 if !moniker.is_empty() {
@@ -848,19 +850,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             None => E_INVALIDARG,
         },
         "AppContainerUnregisterSid" => {
-            if let Some(package) = read_sid(memory, args[0]) {
+            if let Some(package) = read_sid(memory, w(0)) {
                 super::app_container::unregister(&package);
             }
             0
         }
         // AppContainerLookupMoniker(sid, &moniker): its name, to free
         // with AppContainerFreeMemory; HRESULT_FROM_WIN32(ERROR_NOT_FOUND).
-        "AppContainerLookupMoniker" => match read_sid(memory, args[0]).and_then(|package| super::app_container::moniker(&package)) {
-            Some(moniker) if args[1] != 0 => {
+        "AppContainerLookupMoniker" => match read_sid(memory, w(0)).and_then(|package| super::app_container::moniker(&package)) {
+            Some(moniker) if w(1) != 0 => {
                 let units: Vec<u8> = moniker.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
                 let at = alloc(ctx, units.len() as u32);
                 let _ = memory.write_bytes(at, &units);
-                let _ = memory.write_ptr(args[1], u64::from(at));
+                let _ = memory.write_ptr_at(w(1), u64::from(at));
                 0
             }
             Some(_) => E_INVALIDARG,
@@ -873,19 +875,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // DeriveCapabilitySidsFromName(name, &group SIDs, &count, &SIDs,
         // &count): one of each, LocalFree'd (each SID and both arrays).
         "DeriveCapabilitySidsFromName" => {
-            let name = read_text(memory, args[0], true);
-            if name.is_empty() || args.iter().take(5).skip(1).any(|&a| a == 0) {
+            let name = read_text(memory, w(0), true);
+            if name.is_empty() || (1..5).any(|i| w(i) == 0) {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
             let (capability, group) = sid::capability(&name);
             if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
                 eprintln!("[access] capability {name}: {capability}");
             }
-            for (list, count_at, sid) in [(args[1], args[2], group), (args[3], args[4], capability)] {
+            for (list, count_at, sid) in [(w(1), w(2), group), (w(3), w(4), capability)] {
                 let array = alloc(ctx, ptr);
                 write_new_sid(ctx, memory, array, &sid);
-                let _ = memory.write_ptr(list, u64::from(array));
-                let _ = memory.write_u32(count_at, 1);
+                let _ = memory.write_ptr_at(list, u64::from(array));
+                let _ = memory.write_u32_at(count_at, 1);
             }
             1
         }
@@ -893,19 +895,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // group SID, capability SID): both written into the caller's
         // buffers (SECURITY_MAX_SID_SIZE each). Chromium's Sid::FromNamedCapability.
         "RtlDeriveCapabilitySidsFromName" => {
-            let length = memory.read_bytes(args[0], 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
-            let buffer = memory.read_ptr(args[0] + ptr).unwrap_or(0) as u32;
-            let units: Vec<u16> = memory.read_bytes(buffer, length as usize).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            // (The UNICODE_STRING, its buffer and the outs whole, #2028.)
+            let length = memory.read_u16_at(w(0)).unwrap_or(0);
+            let buffer = memory.read_ptr_at(w(0) + u64::from(ptr)).unwrap_or(0);
+            let units: Vec<u16> = memory.read_bytes_at(buffer, length as usize).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             let name = String::from_utf16_lossy(&units);
-            if args[0] == 0 || name.is_empty() || args[1] == 0 || args[2] == 0 {
+            if w(0) == 0 || name.is_empty() || w(1) == 0 || w(2) == 0 {
                 return Some(ApiOutcome::new(0xC000_000D, count)); // STATUS_INVALID_PARAMETER
             }
             let (capability, group) = sid::capability(&name);
             if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
                 eprintln!("[access] capability {name}: {capability}");
             }
-            let _ = memory.write_bytes(args[1], &group.to_bytes());
-            let _ = memory.write_bytes(args[2], &capability.to_bytes());
+            let _ = memory.write_bytes_at(w(1), &group.to_bytes());
+            let _ = memory.write_bytes_at(w(2), &capability.to_bytes());
             0
         }
         // KERNELBASE's CreateAppContainerToken(token or NULL for the
@@ -913,15 +916,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // AccessToken::CreateAppContainer makes the CDM's token so.
         "CreateAppContainerToken" => {
             let existing = if args[0] == 0 { Some(token(ctx)) } else { token_of(ctx, args[0]) };
-            let package = memory.read_ptr(args[1]).and_then(|at| read_sid(memory, at as u32));
+            // (The SECURITY_CAPABILITIES, its SIDs and their list whole,
+            // #2028.)
+            let (caps, ptr) = (w(1), u64::from(ptr));
+            let package = if caps == 0 { None } else { memory.read_ptr_at(caps).and_then(|at| read_sid(memory, at)) };
             let (Some(existing), Some(package)) = (existing, package) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
-            let list = memory.read_ptr(args[1] + ptr).unwrap_or(0) as u32;
-            let listed = memory.read_u32(args[1] + 2 * ptr).unwrap_or(0).min(64);
-            let mut capabilities: Vec<Sid> = (0..listed)
+            let list = memory.read_ptr_at(caps + ptr).unwrap_or(0);
+            let listed = memory.read_u32_at(caps + 2 * ptr).unwrap_or(0).min(64);
+            let mut capabilities: Vec<Sid> = (0..u64::from(listed))
                 .filter_map(|i| {
-                    let at = memory.read_ptr(list + i * 2 * ptr)? as u32;
+                    let at = memory.read_ptr_at(list + i * 2 * ptr)?;
                     read_sid(memory, at)
                 })
                 .collect();
@@ -934,19 +940,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(handle) = super::handles::new_handle(ctx, lowbox) else {
                 return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
             };
-            let _ = memory.write_ptr(args[2], u64::from(handle));
+            let _ = memory.write_ptr_at(w(2), u64::from(handle));
             1
         }
         // NtCreateLowBoxToken(&token, existing, access, attributes,
         // package SID, capability count, capabilities (SID_AND_ATTRIBUTES),
         // handle count, handles): the token as an AppContainer's.
         "NtCreateLowBoxToken" => {
-            let (Some(existing), Some(package)) = (token_of(ctx, args[1]), read_sid(memory, args[4])) else {
+            let (Some(existing), Some(package)) = (token_of(ctx, args[1]), read_sid(memory, w(4))) else {
                 return Some(ApiOutcome::new(0xC000_000D, count)); // STATUS_INVALID_PARAMETER
             };
-            let capabilities = (0..args[5].min(64))
+            let capabilities = (0..u64::from(args[5].min(64)))
                 .filter_map(|i| {
-                    let at = memory.read_ptr(args[6] + i * 2 * ptr)? as u32;
+                    let at = memory.read_ptr_at(w(6) + i * 2 * u64::from(ptr))?;
                     read_sid(memory, at)
                 })
                 .collect();
@@ -954,10 +960,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(handle) = super::handles::new_handle(ctx, lowbox) else {
                 return Some(ApiOutcome::new(0xC000_009A, count)); // STATUS_INSUFFICIENT_RESOURCES
             };
-            let _ = memory.write_ptr(args[0], u64::from(handle));
+            let _ = memory.write_ptr_at(w(0), u64::from(handle));
             0
         }
-        "EqualSid" => u32::from(matches!((read_sid(memory, args[0]), read_sid(memory, args[1])), (Some(a), Some(b)) if a == b)),
+        "EqualSid" => u32::from(matches!((read_sid(memory, w(0)), read_sid(memory, w(1))), (Some(a), Some(b)) if a == b)),
         // Pointers into the SID itself.
         "GetSidSubAuthority" => args[0] + 8 + 4 * args[1],
         "GetSidSubAuthorityCount" => args[0] + 1,
@@ -969,12 +975,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
             let bytes = Sid::parse(text).expect("well-known SIDs parse").to_bytes();
-            let capacity = memory.read_u32(args[3]).unwrap_or(0);
-            let _ = memory.write_u32(args[3], bytes.len() as u32);
-            if args[2] == 0 || (capacity as usize) < bytes.len() {
+            let capacity = memory.read_u32_at(w(3)).unwrap_or(0);
+            let _ = memory.write_u32_at(w(3), bytes.len() as u32);
+            if w(2) == 0 || (capacity as usize) < bytes.len() {
                 fail(ctx, INSUFFICIENT_BUFFER)
             } else {
-                let _ = memory.write_bytes(args[2], &bytes);
+                let _ = memory.write_bytes_at(w(2), &bytes);
                 1
             }
         }
@@ -983,33 +989,33 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // Administrators as an elevated administrator's own).
         "IsWellKnownSid" => {
             let wanted = well_known_sid(args[1]).and_then(Sid::parse);
-            u32::from(wanted.is_some() && read_sid(memory, args[0]) == wanted)
+            u32::from(wanted.is_some() && read_sid(memory, w(0)) == wanted)
         }
         // ConvertSidToStringSid(sid, &string): LocalAlloc'd text.
         "ConvertSidToStringSidA" | "ConvertSidToStringSidW" => {
-            let Some(sid) = read_sid(memory, args[0]) else {
+            let Some(sid) = read_sid(memory, w(0)) else {
                 return Some(ApiOutcome::new(fail(ctx, 1337), count)); // ERROR_INVALID_SID
             };
             let text = sid.to_string();
             let block = alloc(ctx, (text.len() as u32 + 1) * if wide { 2 } else { 1 });
             write_text(memory, block, &text, wide);
-            let _ = memory.write_ptr(args[1], u64::from(block));
+            let _ = memory.write_ptr_at(w(1), u64::from(block));
             1
         }
         "ConvertStringSidToSidA" | "ConvertStringSidToSidW" => {
-            let text = read_text(memory, args[0], wide);
+            let text = read_text(memory, w(0), wide);
             let Some(sid) = Sid::parse(&text) else {
                 return Some(ApiOutcome::new(fail(ctx, 1337), count));
             };
             let bytes = sid.to_bytes();
             let block = alloc(ctx, bytes.len() as u32);
             let _ = memory.write_bytes(block, &bytes);
-            let _ = memory.write_ptr(args[1], u64::from(block));
+            let _ = memory.write_ptr_at(w(1), u64::from(block));
             1
         }
         // (descriptor, &owner or &group, &defaulted)
         "GetSecurityDescriptorOwner" | "GetSecurityDescriptorGroup" => {
-            let Some(parts) = descriptor_parts(ctx, memory, args[0]) else {
+            let Some(parts) = descriptor_parts(ctx, memory, w(0)) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
             };
             let (sid, defaulted) = if name.ends_with("Owner") {
@@ -1017,9 +1023,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 (parts.group, parts.control & descriptor::SE_GROUP_DEFAULTED != 0)
             };
-            let _ = memory.write_ptr(args[1], sid);
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], defaulted as u32);
+            let _ = memory.write_ptr_at(w(1), sid);
+            if w(2) != 0 {
+                let _ = memory.write_u32_at(w(2), defaulted as u32);
             }
             1
         }
@@ -1033,28 +1039,28 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(token) = token_of(ctx, args[1]) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
-            let Some(parts) = descriptor_parts(ctx, memory, args[0]) else {
+            let Some(parts) = descriptor_parts(ctx, memory, w(0)) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
             };
-            let words = memory.read_bytes(args[3], 16).filter(|_| args[3] != 0 && args[6] != 0 && args[7] != 0);
+            let words = memory.read_bytes_at(w(3), 16).filter(|_| w(3) != 0 && w(6) != 0 && w(7) != 0);
             let Some(words) = words else {
                 return Some(ApiOutcome::new(fail(ctx, NOACCESS), count));
             };
             let word = |i: usize| u32::from_le_bytes([words[i * 4], words[i * 4 + 1], words[i * 4 + 2], words[i * 4 + 3]]);
             let mapping = super::object_acl::Mapping { read: word(0), write: word(1), execute: word(2), all: word(3) };
             // The privileges used: none. The buffer must hold an empty set.
-            if args[5] != 0 {
-                if memory.read_u32(args[5]).unwrap_or(0) < PRIVILEGE_SET_SIZE || args[4] == 0 {
-                    let _ = memory.write_u32(args[5], PRIVILEGE_SET_SIZE);
+            if w(5) != 0 {
+                if memory.read_u32_at(w(5)).unwrap_or(0) < PRIVILEGE_SET_SIZE || w(4) == 0 {
+                    let _ = memory.write_u32_at(w(5), PRIVILEGE_SET_SIZE);
                     return Some(ApiOutcome::new(fail(ctx, INSUFFICIENT_BUFFER), count));
                 }
-                let _ = memory.write_bytes(args[4], &[0; 8]);
+                let _ = memory.write_bytes_at(w(4), &[0; 8]);
             }
-            let dacl = (parts.control & descriptor::SE_DACL_PRESENT != 0 && parts.dacl != 0).then(|| acl_bytes(memory, parts.dacl as u32));
-            let owner = read_sid(memory, parts.owner as u32);
+            let dacl = (parts.control & descriptor::SE_DACL_PRESENT != 0 && parts.dacl != 0).then(|| acl_bytes(memory, parts.dacl));
+            let owner = read_sid(memory, parts.owner);
             let (granted, allowed) = super::object_acl::access_check(&token, dacl.as_deref(), owner.as_ref(), args[2], mapping);
-            let _ = memory.write_u32(args[6], granted);
-            let _ = memory.write_u32(args[7], allowed as u32);
+            let _ = memory.write_u32_at(w(6), granted);
+            let _ = memory.write_u32_at(w(7), allowed as u32);
             set_error(ctx, if allowed { 0 } else { ACCESS_DENIED });
             1
         }
@@ -1063,10 +1069,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // stays, the reserved and MAXIMUM_ALLOWED ones too (#1885,
         // tbird1885.c: 0xFFFFFFFF became 0x0FFFFFFF). Thunderbird imports it.
         "MapGenericMask" => {
-            if let (Some(mask), Some(words)) = (memory.read_u32(args[0]), memory.read_bytes(args[1], 16)) {
+            if let (Some(mask), Some(words)) = (memory.read_u32_at(w(0)), memory.read_bytes_at(w(1), 16)) {
                 let word = |i: usize| u32::from_le_bytes([words[i * 4], words[i * 4 + 1], words[i * 4 + 2], words[i * 4 + 3]]);
                 let mapping = super::object_acl::Mapping { read: word(0), write: word(1), execute: word(2), all: word(3) };
-                let _ = memory.write_u32(args[0], mapping.map(mask));
+                let _ = memory.write_u32_at(w(0), mapping.map(mask));
             }
             0
         }
@@ -1085,7 +1091,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             Err(code) => fail(ctx, code),
         },
         "GetSecurityDescriptorDacl" | "GetSecurityDescriptorSacl" => {
-            let Some(parts) = descriptor_parts(ctx, memory, args[0]) else {
+            let Some(parts) = descriptor_parts(ctx, memory, w(0)) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
             };
             let (present, defaulted, acl) = if name.ends_with("Dacl") {
@@ -1094,22 +1100,23 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 (descriptor::SE_SACL_PRESENT, descriptor::SE_SACL_DEFAULTED, parts.sacl)
             };
             let is_present = parts.control & present != 0;
-            let _ = memory.write_u32(args[1], is_present as u32);
+            let _ = memory.write_u32_at(w(1), is_present as u32);
             // The other two are left alone when there is no list.
             if is_present {
-                let _ = memory.write_ptr(args[2], acl);
-                if args[3] != 0 {
-                    let _ = memory.write_u32(args[3], (parts.control & defaulted != 0) as u32);
+                let _ = memory.write_ptr_at(w(2), acl);
+                if w(3) != 0 {
+                    let _ = memory.write_u32_at(w(3), (parts.control & defaulted != 0) as u32);
                 }
             }
             1
         }
-        "GetSecurityDescriptorLength" => match descriptor_parts(ctx, memory, args[0]) {
+        "GetSecurityDescriptorLength" => match descriptor_parts(ctx, memory, w(0)) {
             Some(parts) => {
-                let mut sid_length = |at: u64| memory.read_bytes(at as u32 + 1, 1).map_or(0, |n| Sid::length(n[0] as usize) as u32);
+                // (Its parts at their whole addresses, #2028.)
+                let mut sid_length = |at: u64| memory.read_bytes_at(at + 1, 1).map_or(0, |n| Sid::length(n[0] as usize) as u32);
                 let owner = sid_length(parts.owner);
                 let group = sid_length(parts.group);
-                let mut acl = |at: u64| memory.read_bytes(at as u32, 4).unwrap_or_default();
+                let mut acl = |at: u64| memory.read_bytes_at(at, 4).unwrap_or_default();
                 let (sacl, dacl) = (acl(parts.sacl), acl(parts.dacl));
                 descriptor::length(
                     &parts,
@@ -1124,14 +1131,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (TRUSTEE_IS_NAME, of unknown type), not one of several.
         "BuildExplicitAccessWithNameW" | "BuildExplicitAccessWithNameA" => {
             for (offset, value) in [(0, args[2]), (4, args[3]), (8, args[4])] {
-                let _ = memory.write_u32(args[0] + offset, value);
+                let _ = memory.write_u32_at(w(0) + offset, value);
             }
-            build_trustee(memory, args[0] + 12, ptr, 1, args[1]);
+            // (The TRUSTEE after three DWORDs, aligned.)
+            build_trustee(memory, w(0) + if ptr == 8 { 16 } else { 12 }, ptr, 1, w(1));
             0
         }
         // BuildTrusteeWithName(&TRUSTEE, name).
         "BuildTrusteeWithNameW" | "BuildTrusteeWithNameA" => {
-            build_trustee(memory, args[0], ptr, 1, args[1]);
+            build_trustee(memory, w(0), ptr, 1, w(1));
             0
         }
         // The security of files and other named objects: what Windows
@@ -1156,19 +1164,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (`set_security`, #421, #452); the group and an audit SACL are
         // not. The error is the value.
         "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" => {
-            let text = read_text(memory, args[0], wide);
+            let text = read_text(memory, w(0), wide);
             let object = named_object(ctx, &text, args[1]);
-            set_security(ctx, memory, object, args[2], [args[3], args[5], args[6]], None)
+            set_security(ctx, memory, object, args[2], [w(3), w(5), w(6)], None)
         }
         "SetSecurityInfo" => {
             let object = handle_object(ctx, args[0], args[1]);
-            set_security(ctx, memory, object, args[2], [args[3], args[5], args[6]], None)
+            set_security(ctx, memory, object, args[2], [w(3), w(5), w(6)], None)
         }
         // (name, information, descriptor): TRUE, or FALSE and the error.
         "SetFileSecurityW" | "SetFileSecurityA" => {
-            let text = read_text(memory, args[0], wide);
+            let text = read_text(memory, w(0), wide);
             let object = named_object(ctx, &text, SE_FILE_OBJECT);
-            match set_from_descriptor(ctx, memory, object, args[1], args[2]) {
+            match set_from_descriptor(ctx, memory, object, args[1], w(2)) {
                 0 => 1,
                 code => fail(ctx, code),
             }
@@ -1178,30 +1186,30 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // programs print a file's descriptor so, #452).
         "ConvertSecurityDescriptorToStringSecurityDescriptorW" | "ConvertSecurityDescriptorToStringSecurityDescriptorA" => {
             let wide = name.ends_with('W');
-            let Some(text) = copy_descriptor(ctx, memory, args[0]).and_then(|bytes| descriptor::to_sddl(&bytes, args[2])) else {
+            let Some(text) = copy_descriptor(ctx, memory, w(0)).and_then(|bytes| descriptor::to_sddl(&bytes, args[2])) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
             };
             let units = text.chars().count() as u32 + 1;
             let block = alloc(ctx, if wide { units * 2 } else { units });
             write_text(memory, block, &text, wide);
-            let _ = memory.write_ptr(args[3], u64::from(block));
-            if args[4] != 0 {
-                let _ = memory.write_u32(args[4], units);
+            let _ = memory.write_ptr_at(w(3), u64::from(block));
+            if w(4) != 0 {
+                let _ = memory.write_u32_at(w(4), units);
             }
             1
         }
         // (string, revision, &descriptor, &size): the ANSI one (the wide
         // one is `modern`'s).
         "ConvertStringSecurityDescriptorToSecurityDescriptorA" => {
-            let text = read_text(memory, args[0], false);
+            let text = read_text(memory, w(0), false);
             let Some(bytes) = descriptor::from_sddl(&text) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_ACL), count));
             };
             let block = alloc(ctx, bytes.len() as u32);
             let _ = memory.write_bytes(block, &bytes);
-            let _ = memory.write_ptr(args[2], u64::from(block));
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], bytes.len() as u32);
+            let _ = memory.write_ptr_at(w(2), u64::from(block));
+            if w(3) != 0 {
+                let _ = memory.write_u32_at(w(3), bytes.len() as u32);
             }
             1
         }
@@ -1209,24 +1217,24 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // the self-relative descriptor GetNamedSecurityInfo would give;
         // too small a buffer, ERROR_INSUFFICIENT_BUFFER and the size.
         "GetFileSecurityW" | "GetFileSecurityA" => {
-            let text = read_text(memory, args[0], wide);
+            let text = read_text(memory, w(0), wide);
             if file_missing(ctx, &text) {
                 return Some(ApiOutcome::new(fail(ctx, 2), count));
             }
             let object = named_object(ctx, &text, SE_FILE_OBJECT);
             let bytes = shown_descriptor(ctx, object.as_ref(), args[1]);
-            let _ = memory.write_u32(args[4], bytes.len() as u32);
-            if args[3] < bytes.len() as u32 || args[2] == 0 {
+            let _ = memory.write_u32_at(w(4), bytes.len() as u32);
+            if args[3] < bytes.len() as u32 || w(2) == 0 {
                 return Some(ApiOutcome::new(fail(ctx, 122), count));
             }
-            let _ = memory.write_bytes(args[2], &bytes);
+            let _ = memory.write_bytes_at(w(2), &bytes);
             1
         }
         // (count, EXPLICIT_ACCESS entries, old ACL, &new ACL): the error
         // is the value. The new ACL is LocalAlloc'd, for the program to free.
         "SetEntriesInAclW" | "SetEntriesInAclA" => match set_entries_in_acl(ctx, memory, args, wide) {
             Ok(acl) => {
-                let _ = memory.write_ptr(args[3], u64::from(acl));
+                let _ = memory.write_ptr_at(w(3), u64::from(acl));
                 0
             }
             Err(code) => code,
@@ -1242,32 +1250,33 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
             // DISABLE_MAX_PRIVILEGE, SANDBOX_INERT, LUA_TOKEN, WRITE_RESTRICTED.
-            if args[1] & !0xF != 0 || args[8] == 0 {
+            if args[1] & !0xF != 0 || w(8) == 0 {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
-            let mut sids = |count: u32, at: u32| -> Option<Vec<Sid>> {
-                (0..count.min(256))
+            // (The SID_AND_ATTRIBUTES lists and their SIDs whole, #2028.)
+            let mut sids = |count: u32, at: u64| -> Option<Vec<Sid>> {
+                (0..u64::from(count.min(256)))
                     .map(|index| {
-                        let sid_at = memory.read_ptr(at + index * 2 * ptr)? as u32;
+                        let sid_at = memory.read_ptr_at(at + index * 2 * u64::from(ptr))?;
                         read_sid(memory, sid_at)
                     })
                     .collect()
             };
-            let (Some(deny_only), Some(restricting)) = (sids(args[2], args[3]), sids(args[6], args[7])) else {
+            let (Some(deny_only), Some(restricting)) = (sids(args[2], w(3)), sids(args[6], w(7))) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
             let new = token.restricted(&deny_only, args[1] & 1 != 0 || args[4] != 0, &restricting);
             let Some(handle) = super::handles::new_handle(ctx, new) else {
                 return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
             };
-            let _ = memory.write_ptr(args[8], u64::from(handle));
+            let _ = memory.write_ptr_at(w(8), u64::from(handle));
             1
         }
         // DuplicateToken(token, level, &new) and DuplicateTokenEx(token,
         // access, attributes, level, type, &new): a new token, the same as
         // the old, primary (type 1) or impersonating at the level asked.
         "DuplicateToken" | "DuplicateTokenEx" => {
-            let (out, level, primary) = if name == "DuplicateToken" { (args[2], args[1], false) } else { (args[5], args[3], args[4] == 1) };
+            let (out, level, primary) = if name == "DuplicateToken" { (w(2), args[1], false) } else { (w(5), args[3], args[4] == 1) };
             let Some(mut token) = token_of(ctx, args[0]) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
@@ -1278,7 +1287,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(handle) = super::handles::new_handle(ctx, token) else {
                 return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
             };
-            let _ = memory.write_ptr(out, u64::from(handle));
+            let _ = memory.write_ptr_at(out, u64::from(handle));
             1
         }
         // GetUserProfileDirectory(token, buffer, &size in characters): the
@@ -1286,7 +1295,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // the code page, a character it lacks as its best fit ("Łukasz"
         // as "Lukasz" in 1252), as Windows converts it (#716).
         "GetUserProfileDirectoryW" | "GetUserProfileDirectoryA" => {
-            if args[2] == 0 {
+            if w(2) == 0 {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
             let Some(token) = token_of(ctx, args[0]) else {
@@ -1296,9 +1305,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let units: Vec<u16> = profile.encode_utf16().collect();
             let ansi = if wide { Vec::new() } else { crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units) };
             let needed = if wide { units.len() } else { ansi.len() } as u32 + 1;
-            let room = memory.read_u32(args[2]).unwrap_or(0);
-            let _ = memory.write_u32(args[2], needed);
-            if args[1] == 0 || room < needed {
+            let room = memory.read_u32_at(w(2)).unwrap_or(0);
+            let _ = memory.write_u32_at(w(2), needed);
+            if w(1) == 0 || room < needed {
                 return Some(ApiOutcome::new(fail(ctx, INSUFFICIENT_BUFFER), count));
             }
             let bytes: Vec<u8> = if wide {
@@ -1306,7 +1315,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 ansi.into_iter().chain([0]).collect()
             };
-            let _ = memory.write_bytes(args[1], &bytes);
+            let _ = memory.write_bytes_at(w(1), &bytes);
             1
         }
         _ => return None,

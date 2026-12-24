@@ -8,11 +8,12 @@ use crate::platform::prelude::*;
 use super::*;
 
 /// A copy of `sid` in the process's heap, its address written at `out`.
-pub(super) fn write_new_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, sid: &Sid) {
+/// `out` whole (a 64-bit program's above 4 GiB, #2028).
+pub(super) fn write_new_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: impl Into<u64>, sid: &Sid) {
     let bytes = sid.to_bytes();
     let at = alloc(ctx, bytes.len() as u32);
     let _ = memory.write_bytes(at, &bytes);
-    let _ = memory.write_ptr(out, u64::from(at));
+    let _ = memory.write_ptr_at(out.into(), u64::from(at));
 }
 
 /// What GetTokenInformation returns for an information class, laid out

@@ -42,33 +42,37 @@ pub(super) fn build_security_descriptor(ctx: &ApiContext, memory: &mut dyn Guest
     if block == 0 {
         return 8; // ERROR_NOT_ENOUGH_MEMORY
     }
+    let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     let _ = memory.write_bytes(block, &bytes);
-    let _ = memory.write_u32(args[7], bytes.len() as u32);
-    let _ = memory.write_ptr(args[8], u64::from(block));
+    let _ = memory.write_u32_at(w(7), bytes.len() as u32);
+    let _ = memory.write_ptr_at(w(8), u64::from(block));
     0
 }
 
 /// The ACEs of the ACL at `at` (0: none).
-fn aces_at(memory: &mut dyn GuestMemory, at: u32) -> Result<Option<Vec<Ace>>, u32> {
+fn aces_at(memory: &mut dyn GuestMemory, at: u64) -> Result<Option<Vec<Ace>>, u32> {
     if at == 0 {
         return Ok(None);
     }
     Ok(Some(acl::parse(&acl_bytes(memory, at))?))
 }
 
+/// (The trustees, the entries, the old descriptor and its parts at their
+/// whole addresses: a 64-bit program's may be above 4 GiB, #2028.)
 fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> Result<Vec<u8>, u32> {
-    let old = descriptor_parts(ctx, memory, args[6]);
-    let at = |field: fn(&descriptor::Parts) -> u64| old.as_ref().map_or(0, field) as u32;
-    let owner = match args[0] {
+    let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+    let old = descriptor_parts(ctx, memory, w(6));
+    let at = |field: fn(&descriptor::Parts) -> u64| old.as_ref().map_or(0, field);
+    let owner = match w(0) {
         0 => read_sid(memory, at(|p| p.owner)),
         trustee => Some(trustee_sid(ctx, memory, trustee, wide)?),
     };
-    let group = match args[1] {
+    let group = match w(1) {
         0 => read_sid(memory, at(|p| p.group)),
         trustee => Some(trustee_sid(ctx, memory, trustee, wide)?),
     };
-    let entries = explicit_entries(ctx, memory, args[2], args[3], wide)?;
-    let audits = explicit_entries(ctx, memory, args[4], args[5], wide)?;
+    let entries = explicit_entries(ctx, memory, args[2], w(3), wide)?;
+    let audits = explicit_entries(ctx, memory, args[4], w(5), wide)?;
     let old_dacl = aces_at(memory, at(|p| p.dacl))?;
     let old_sacl = aces_at(memory, at(|p| p.sacl))?;
     let dacl = match (old_dacl, entries.is_empty()) {

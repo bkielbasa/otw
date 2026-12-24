@@ -64,12 +64,13 @@ pub fn handle_object(ctx: &ApiContext, handle: u32, kind: u32) -> Option<super::
     }
 }
 
-/// A program's descriptor at `at` (either layout) as a self-relative one.
-pub fn copy_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>> {
+/// A program's descriptor at `at` (either layout) as a self-relative one;
+/// it and its parts at their whole addresses (#2028).
+pub fn copy_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: impl Into<u64>) -> Option<Vec<u8>> {
     let parts = descriptor_parts(ctx, memory, at)?;
-    let owner = read_sid(memory, parts.owner as u32);
-    let group = read_sid(memory, parts.group as u32);
-    let mut list = |present: u16, at: u64| (parts.control & present != 0).then(|| if at == 0 { Vec::new() } else { read_acl(memory, at as u32).unwrap_or_default() });
+    let owner = read_sid(memory, parts.owner);
+    let group = read_sid(memory, parts.group);
+    let mut list = |present: u16, at: u64| (parts.control & present != 0).then(|| if at == 0 { Vec::new() } else { read_acl(memory, at).unwrap_or_default() });
     let dacl = list(descriptor::SE_DACL_PRESENT, parts.dacl);
     let sacl = list(descriptor::SE_SACL_PRESENT, parts.sacl);
     let control = parts.control & !(descriptor::SE_SELF_RELATIVE | descriptor::SE_DACL_PRESENT | descriptor::SE_SACL_PRESENT);
@@ -97,15 +98,15 @@ pub(super) fn read_acl(memory: &mut dyn GuestMemory, at: impl Into<u64>) -> Opti
 /// resets a per-user cached bundle's permissions with eight zero bytes
 /// it never initialized, and Windows takes them (#1876; acl1876.c, run
 /// 51532650365). The low-level calls (SetFileSecurity...) refuse them.
-fn lenient_acl(memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>> {
-    let revision = *memory.read_bytes(at, 1)?.first()?;
+fn lenient_acl(memory: &mut dyn GuestMemory, at: u64) -> Option<Vec<u8>> {
+    let revision = *memory.read_bytes_at(at, 1)?.first()?;
     (revision <= 4).then(|| super::super::acl::build(&[]))
 }
 
 /// SetSecurityInfo's and SetNamedSecurityInfo's work on a DACL alone:
 /// see [`set_security`].
-pub fn set_object_dacl(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::super::object_acl::Object>, information: u32, dacl: u32) -> u32 {
-    set_security(ctx, memory, object, information & !(descriptor::OWNER_SECURITY_INFORMATION | descriptor::LABEL_SECURITY_INFORMATION), [0, dacl, 0], None)
+pub fn set_object_dacl(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::super::object_acl::Object>, information: u32, dacl: impl Into<u64>) -> u32 {
+    set_security(ctx, memory, object, information & !(descriptor::OWNER_SECURITY_INFORMATION | descriptor::LABEL_SECURITY_INFORMATION), [0, dacl.into(), 0], None)
 }
 
 /// UNPROTECTED_DACL_SECURITY_INFORMATION: inherit from above again.
@@ -139,8 +140,9 @@ pub(super) const INVALID_LABEL: u32 = 1347;
 /// word. ERROR_ACCESS_DENIED when the process may not change it
 /// (`access::may_change_security`, #530: its owner, an elevated
 /// administrator, or one granted WRITE_DAC). Nothing changes unless all
-/// of it can. The error is the value.
-pub fn set_security(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::super::object_acl::Object>, information: u32, [owner_at, dacl_at, sacl_at]: [u32; 3], low_level: Option<u16>) -> u32 {
+/// of it can. The error is the value. The addresses are whole: a 64-bit
+/// program's may be above 4 GiB (#2028).
+pub fn set_security(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::super::object_acl::Object>, information: u32, [owner_at, dacl_at, sacl_at]: [u64; 3], low_level: Option<u16>) -> u32 {
     use super::super::object_acl::{self, Object};
     const OWNER: u32 = descriptor::OWNER_SECURITY_INFORMATION;
     const DACL: u32 = descriptor::DACL_SECURITY_INFORMATION;
@@ -268,15 +270,17 @@ fn store_dacl(memory: &mut dyn GuestMemory, object: super::super::object_acl::Ob
 
 /// [`set_security`] from a security descriptor (SetFileSecurity,
 /// SetKernelObjectSecurity, RegSetKeySecurity): its owner, its DACL (none
-/// present: a NULL DACL), its SACL's label, as `information` asks.
-pub fn set_from_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::super::object_acl::Object>, information: u32, at: u32) -> u32 {
+/// present: a NULL DACL), its SACL's label, as `information` asks. The
+/// descriptor and its parts at their whole addresses (#2028: a 64-bit
+/// program's above 4 GiB were cut to their low halves).
+pub fn set_from_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::super::object_acl::Object>, information: u32, at: impl Into<u64>) -> u32 {
     let Some(parts) = descriptor_parts(ctx, memory, at) else {
         return INVALID_SECURITY_DESCR;
     };
-    let present = |bit: u16, at: u64| if parts.control & bit != 0 { at as u32 } else { 0 };
+    let present = |bit: u16, at: u64| if parts.control & bit != 0 { at } else { 0 };
     let dacl = present(descriptor::SE_DACL_PRESENT, parts.dacl);
     let sacl = present(descriptor::SE_SACL_PRESENT, parts.sacl);
-    set_security(ctx, memory, object, information, [parts.owner as u32, dacl, sacl], Some(parts.control))
+    set_security(ctx, memory, object, information, [parts.owner, dacl, sacl], Some(parts.control))
 }
 
 /// The self-relative descriptor GetNamedSecurityInfo, GetSecurityInfo,
@@ -367,40 +371,42 @@ pub fn secure_new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object:
 /// mandatory label in its SACL, if no higher than the process's own
 /// level, is its label. Without one it inherits what the folders above
 /// it hand down.
-pub fn secure_new_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[u8], attributes: u32) {
+pub fn secure_new_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[u8], attributes: impl Into<u64>) {
     let Some(object) = super::super::object_acl::file(&String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, guest))) else {
         return;
     };
-    secure_new(ctx, memory, object, attributes);
+    secure_new(ctx, memory, object, attributes.into());
 }
 
 /// A registry key at `path` (its root spelled out) that RegCreateKeyEx
 /// just made, with the SECURITY_ATTRIBUTES at `attributes` (#538, #452):
 /// as [`secure_new_file`], its descriptor's DACL (nothing inherited),
 /// owner and label are kept.
-pub fn secure_new_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[String], attributes: u32) {
-    secure_new(ctx, memory, super::super::object_acl::key(path), attributes);
+pub fn secure_new_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[String], attributes: impl Into<u64>) {
+    secure_new(ctx, memory, super::super::object_acl::key(path), attributes.into());
 }
 
-fn secure_new(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::super::object_acl::Object, attributes: u32) {
+/// (The SECURITY_ATTRIBUTES, its descriptor and the descriptor's parts at
+/// their whole addresses, #2028.)
+fn secure_new(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::super::object_acl::Object, attributes: u64) {
     use super::super::object_acl;
     let token = token(ctx);
-    let ptr = crate::win32::ptr_size(ctx);
-    let descriptor = if attributes == 0 { 0 } else { memory.read_ptr(attributes + ptr).unwrap_or(0) as u32 };
+    let ptr = u64::from(crate::win32::ptr_size(ctx));
+    let descriptor = if attributes == 0 { 0 } else { memory.read_ptr_at(attributes + ptr).unwrap_or(0) };
     let parts = descriptor_parts(ctx, memory, descriptor);
     let owner = parts
         .as_ref()
-        .and_then(|parts| read_sid(memory, parts.owner as u32))
+        .and_then(|parts| read_sid(memory, parts.owner))
         .filter(|owner| token.is_admin() || (*owner == token.user.sid && !token.user_deny_only()))
         .unwrap_or_else(|| object_acl::default_owner(&token));
     if let Some(parts) = parts {
         if parts.control & descriptor::SE_DACL_PRESENT != 0 {
             // Inherits nothing; shown as its descriptor has it (#452).
-            let _ = store_dacl(memory, object.clone(), true, parts.control, parts.dacl as u32);
+            let _ = store_dacl(memory, object.clone(), true, parts.control, parts.dacl);
             object_acl::set_owner(object.clone(), owner.clone());
         }
         if parts.control & descriptor::SE_SACL_PRESENT != 0 && parts.sacl != 0 {
-            let label = read_acl(memory, parts.sacl as u32).as_deref().and_then(object_acl::label_of);
+            let label = read_acl(memory, parts.sacl).as_deref().and_then(object_acl::label_of);
             if let Some(label) = label.filter(|label| label.rid <= token.integrity_rid()) {
                 object_acl::set_label(object.clone(), label);
             }
@@ -411,7 +417,7 @@ fn secure_new(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::sup
 
 /// A program's descriptor at `at` taken apart (None for no pointer;
 /// ERROR_INVALID_SECURITY_DESCR for one that is not a descriptor).
-fn private_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Result<Option<super::super::private::Descriptor>, u32> {
+fn private_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64) -> Result<Option<super::super::private::Descriptor>, u32> {
     if at == 0 {
         return Ok(None);
     }
@@ -419,8 +425,8 @@ fn private_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -
 }
 
 /// A GENERIC_MAPPING a program passes.
-fn generic_mapping(memory: &mut dyn GuestMemory, at: u32) -> Result<super::super::object_acl::Mapping, u32> {
-    let words = memory.read_bytes(at, 16).filter(|_| at != 0).ok_or(NOACCESS)?;
+fn generic_mapping(memory: &mut dyn GuestMemory, at: u64) -> Result<super::super::object_acl::Mapping, u32> {
+    let words = memory.read_bytes_at(at, 16).filter(|_| at != 0).ok_or(NOACCESS)?;
     let word = |i: usize| u32::from_le_bytes([words[i * 4], words[i * 4 + 1], words[i * 4 + 2], words[i * 4 + 3]]);
     Ok(super::super::object_acl::Mapping { read: word(0), write: word(1), execute: word(2), all: word(3) })
 }
@@ -436,14 +442,14 @@ fn private_token(ctx: &ApiContext, handle: u32) -> Result<Token, u32> {
 
 /// A descriptor made for the program, in a block of the process heap
 /// (DestroyPrivateObjectSecurity frees it), its address put at `out`.
-fn give_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, descriptor: &super::super::private::Descriptor) -> Result<(), u32> {
+fn give_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, descriptor: &super::super::private::Descriptor) -> Result<(), u32> {
     let bytes = descriptor.to_bytes();
     let block = alloc(ctx, bytes.len() as u32);
     if block == 0 {
         return Err(8); // ERROR_NOT_ENOUGH_MEMORY
     }
     let _ = memory.write_bytes(block, &bytes);
-    memory.write_ptr(out, u64::from(block)).ok_or(NOACCESS)
+    memory.write_ptr_at(out, u64::from(block)).ok_or(NOACCESS)
 }
 
 /// CreatePrivateObjectSecurity, ...Ex, ...WithMultipleInheritance,
@@ -455,67 +461,70 @@ fn give_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, des
 /// the file's inherited entries are what its new folder hands down.
 pub(super) fn private_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Result<(), u32> {
     use super::super::private;
-    let ptr = crate::win32::ptr_size(ctx);
+    let ptr = u64::from(crate::win32::ptr_size(ctx));
+    // The pointers whole: a 64-bit program's may be above 4 GiB (#2028).
+    let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     match name {
         // (parent, creator, &new, [object type(s), count,] container,
         // [flags,] token, &GENERIC_MAPPING)
         "CreatePrivateObjectSecurity" | "CreatePrivateObjectSecurityEx" | "CreatePrivateObjectSecurityWithMultipleInheritance" => {
             let (types, container, flags, token, mapping) = match name {
-                "CreatePrivateObjectSecurity" => (Vec::new(), args[3], 0, args[4], args[5]),
+                "CreatePrivateObjectSecurity" => (Vec::new(), args[3], 0, args[4], w(5)),
                 "CreatePrivateObjectSecurityEx" => {
-                    let types = if args[3] == 0 { Vec::new() } else { vec![memory.read_bytes(args[3], 16).ok_or(NOACCESS)?] };
-                    (types, args[4], args[5], args[6], args[7])
+                    let types = if w(3) == 0 { Vec::new() } else { vec![memory.read_bytes_at(w(3), 16).ok_or(NOACCESS)?] };
+                    (types, args[4], args[5], args[6], w(7))
                 }
                 _ => {
                     let mut types = Vec::new();
-                    for i in 0..args[4].min(256) {
-                        let at = memory.read_ptr(args[3] + i * ptr).unwrap_or(0) as u32;
-                        types.push(memory.read_bytes(at, 16).filter(|_| at != 0).ok_or(NOACCESS)?);
+                    for i in 0..u64::from(args[4].min(256)) {
+                        let at = memory.read_ptr_at(w(3) + i * ptr).unwrap_or(0);
+                        types.push(memory.read_bytes_at(at, 16).filter(|_| at != 0).ok_or(NOACCESS)?);
                     }
-                    (types, args[5], args[6], args[7], args[8])
+                    (types, args[5], args[6], args[7], w(8))
                 }
             };
             let types: Vec<private::Guid> = types.into_iter().map(|g| g.try_into().unwrap_or([0; 16])).collect();
-            if args[2] == 0 {
+            if w(2) == 0 {
                 return Err(NOACCESS);
             }
-            let parent = private_descriptor(ctx, memory, args[0])?;
-            let creator = private_descriptor(ctx, memory, args[1])?;
+            let parent = private_descriptor(ctx, memory, w(0))?;
+            let creator = private_descriptor(ctx, memory, w(1))?;
             let mapping = generic_mapping(memory, mapping)?;
             let token = private_token(ctx, token)?;
             let request = private::NewObject { parent: parent.as_ref(), creator: creator.as_ref(), types: &types, container: container & 0xFF != 0, flags, mapping };
             let new = private::create(&request, &private::Subject { token: &token })?;
-            give_descriptor(ctx, memory, args[2], &new)
+            give_descriptor(ctx, memory, w(2), &new)
         }
         // (information, modification, &object's descriptor, [flags,]
         // &GENERIC_MAPPING, token): the object's descriptor replaced.
         "SetPrivateObjectSecurity" | "SetPrivateObjectSecurityEx" => {
-            let (flags, mapping, token) = if name.ends_with("Ex") { (args[3], args[4], args[5]) } else { (0, args[3], args[4]) };
-            let object_at = memory.read_ptr(args[2]).filter(|_| args[2] != 0).ok_or(NOACCESS)? as u32;
+            let (flags, mapping, token) = if name.ends_with("Ex") { (args[3], w(4), args[5]) } else { (0, w(3), args[4]) };
+            let object_at = memory.read_ptr_at(w(2)).filter(|_| w(2) != 0).ok_or(NOACCESS)?;
             let object = private_descriptor(ctx, memory, object_at)?.ok_or(INVALID_SECURITY_DESCR)?;
-            let modification = private_descriptor(ctx, memory, args[1])?.ok_or(INVALID_SECURITY_DESCR)?;
+            let modification = private_descriptor(ctx, memory, w(1))?.ok_or(INVALID_SECURITY_DESCR)?;
             let mapping = generic_mapping(memory, mapping)?;
             let token = private_token(ctx, token)?;
             let new = private::set(&object, args[0], &modification, flags, mapping, &private::Subject { token: &token })?;
-            give_descriptor(ctx, memory, args[2], &new)?;
-            ctx.shared.borrow_mut().heap.free(object_at);
+            give_descriptor(ctx, memory, w(2), &new)?;
+            // (A block of the process heap: OTW gave it.)
+            ctx.shared.borrow_mut().heap.free(object_at as u32);
             Ok(())
         }
         // (descriptor, information, buffer, its length, &needed)
         "GetPrivateObjectSecurity" => {
-            let object = private_descriptor(ctx, memory, args[0])?.ok_or(INVALID_SECURITY_DESCR)?;
+            let object = private_descriptor(ctx, memory, w(0))?.ok_or(INVALID_SECURITY_DESCR)?;
             let bytes = object.select(args[1]).to_bytes();
-            if args[4] != 0 {
-                let _ = memory.write_u32(args[4], bytes.len() as u32);
+            if w(4) != 0 {
+                let _ = memory.write_u32_at(w(4), bytes.len() as u32);
             }
-            if args[3] < bytes.len() as u32 || args[2] == 0 {
+            if args[3] < bytes.len() as u32 || w(2) == 0 {
                 return Err(INSUFFICIENT_BUFFER);
             }
-            memory.write_bytes(args[2], &bytes).ok_or(NOACCESS)
+            memory.write_bytes_at(w(2), &bytes).ok_or(NOACCESS)
         }
         // (&descriptor)
         "DestroyPrivateObjectSecurity" => {
-            let at = memory.read_ptr(args[0]).filter(|_| args[0] != 0).unwrap_or(0) as u32;
+            let at = memory.read_ptr_at(w(0)).filter(|_| w(0) != 0).unwrap_or(0) as u32;
             if at != 0 {
                 ctx.shared.borrow_mut().heap.free(at);
             }
@@ -524,12 +533,12 @@ pub(super) fn private_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, nam
         // (parent, current, &new, object type, is a directory (BOOLEAN),
         // &GENERIC_MAPPING)
         "ConvertToAutoInheritPrivateObjectSecurity" => {
-            let parent = private_descriptor(ctx, memory, args[0])?;
-            let current = private_descriptor(ctx, memory, args[1])?.ok_or(INVALID_SECURITY_DESCR)?;
-            let types: Vec<private::Guid> = if args[3] == 0 { Vec::new() } else { vec![memory.read_bytes(args[3], 16).ok_or(NOACCESS)?.try_into().unwrap_or([0; 16])] };
-            let mapping = generic_mapping(memory, args[5])?;
+            let parent = private_descriptor(ctx, memory, w(0))?;
+            let current = private_descriptor(ctx, memory, w(1))?.ok_or(INVALID_SECURITY_DESCR)?;
+            let types: Vec<private::Guid> = if w(3) == 0 { Vec::new() } else { vec![memory.read_bytes_at(w(3), 16).ok_or(NOACCESS)?.try_into().unwrap_or([0; 16])] };
+            let mapping = generic_mapping(memory, w(5))?;
             let new = private::convert_to_auto_inherit(parent.as_ref(), &current, &types, args[4] & 0xFF != 0, mapping);
-            give_descriptor(ctx, memory, args[2], &new)
+            give_descriptor(ctx, memory, w(2), &new)
         }
         _ => Err(CALL_NOT_IMPLEMENTED),
     }
@@ -539,22 +548,25 @@ pub(super) fn private_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, nam
 /// old ACL, the result in a LocalAlloc'd block.
 /// A TRUSTEE at `at`: no multiple trustee, form `form` (0 a SID, 1 a
 /// name), of unknown type, naming `name`.
-pub(super) fn build_trustee(memory: &mut dyn GuestMemory, at: u32, ptr: u32, form: u32, name: u32) {
-    let _ = memory.write_ptr(at, 0);
-    let _ = memory.write_u32(at + ptr, 0); // NO_MULTIPLE_TRUSTEE
-    let _ = memory.write_u32(at + ptr + 4, form);
-    let _ = memory.write_u32(at + ptr + 8, 0); // TRUSTEE_IS_UNKNOWN
-    let _ = memory.write_ptr(at + ptr + 12 + if ptr == 8 { 4 } else { 0 }, u64::from(name));
+/// `at` and `name` whole (a 64-bit program's above 4 GiB, #2028).
+pub(super) fn build_trustee(memory: &mut dyn GuestMemory, at: u64, ptr: u32, form: u32, name: u64) {
+    let ptr = u64::from(ptr);
+    let _ = memory.write_ptr_at(at, 0);
+    let _ = memory.write_u32_at(at + ptr, 0); // NO_MULTIPLE_TRUSTEE
+    let _ = memory.write_u32_at(at + ptr + 4, form);
+    let _ = memory.write_u32_at(at + ptr + 8, 0); // TRUSTEE_IS_UNKNOWN
+    let _ = memory.write_ptr_at(at + ptr + 12 + if ptr == 8 { 4 } else { 0 }, name);
 }
 
 /// The SID of the TRUSTEE at `at` (multiple trustee, its operation, form,
 /// type, name): ERROR_NONE_MAPPED for a name no account has,
-/// ERROR_INVALID_PARAMETER for what names none.
-pub(super) fn trustee_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, wide: bool) -> Result<Sid, u32> {
-    let ptr = crate::win32::ptr_size(ctx);
-    let multiple = memory.read_ptr(at).unwrap_or(0);
-    let form = memory.read_u32(at + ptr + 4).unwrap_or(0);
-    let name = memory.read_ptr(at + ptr + 12 + if ptr == 8 { 4 } else { 0 }).unwrap_or(0) as u32;
+/// ERROR_INVALID_PARAMETER for what names none. It and what it points
+/// to at their whole addresses (#2028).
+pub(super) fn trustee_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, wide: bool) -> Result<Sid, u32> {
+    let ptr = u64::from(crate::win32::ptr_size(ctx));
+    let multiple = memory.read_ptr_at(at).unwrap_or(0);
+    let form = memory.read_u32_at(at + ptr + 4).unwrap_or(0);
+    let name = memory.read_ptr_at(at + ptr + 12 + if ptr == 8 { 4 } else { 0 }).unwrap_or(0);
     if multiple != 0 {
         return Err(INVALID_PARAMETER);
     }
@@ -575,7 +587,7 @@ pub(super) fn trustee_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u3
         }
         // TRUSTEE_IS_OBJECTS_AND_SID: the SID after the two GUIDs.
         3 => {
-            let sid = memory.read_ptr(name + if ptr == 8 { 40 } else { 36 }).unwrap_or(0) as u32;
+            let sid = memory.read_ptr_at(name + if ptr == 8 { 40 } else { 36 }).unwrap_or(0);
             read_sid(memory, sid)
         }
         _ => None,
@@ -585,13 +597,13 @@ pub(super) fn trustee_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u3
 
 /// The `count` EXPLICIT_ACCESS entries at `list` (permissions, mode,
 /// inheritance, then the TRUSTEE).
-pub(super) fn explicit_entries(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u32, list: u32, wide: bool) -> Result<Vec<super::super::acl::Entry>, u32> {
+pub(super) fn explicit_entries(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u32, list: u64, wide: bool) -> Result<Vec<super::super::acl::Entry>, u32> {
     let ptr = crate::win32::ptr_size(ctx);
     let (entry_size, trustee) = if ptr == 8 { (48, 16) } else { (32, 12) };
     let mut entries = Vec::new();
-    for index in 0..count.min(1024) {
+    for index in 0..u64::from(count.min(1024)) {
         let at = list + index * entry_size;
-        let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(at + offset).unwrap_or(0);
+        let read = |memory: &mut dyn GuestMemory, offset: u64| memory.read_u32_at(at + offset).unwrap_or(0);
         let (permissions, mode, inheritance) = (read(memory, 0), read(memory, 4), read(memory, 8));
         let trustee = trustee_sid(ctx, memory, at + trustee, wide)?;
         entries.push(super::super::acl::Entry { permissions, mode, inheritance, trustee });
@@ -601,10 +613,12 @@ pub(super) fn explicit_entries(ctx: &ApiContext, memory: &mut dyn GuestMemory, c
 
 pub(super) fn set_entries_in_acl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> Result<u32, u32> {
     use super::super::acl;
-    let entries = explicit_entries(ctx, memory, args[0], args[1], wide)?;
-    let old = if args[2] != 0 {
-        let size = memory.read_bytes(args[2] + 2, 2).map_or(8, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
-        let bytes = memory.read_bytes(args[2], size.max(8)).unwrap_or_default();
+    // (The entries and the old ACL whole, #2028.)
+    let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+    let entries = explicit_entries(ctx, memory, args[0], w(1), wide)?;
+    let old = if w(2) != 0 {
+        let size = memory.read_bytes_at(w(2) + 2, 2).map_or(8, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+        let bytes = memory.read_bytes_at(w(2), size.max(8)).unwrap_or_default();
         acl::parse(&bytes)?
     } else {
         Vec::new()

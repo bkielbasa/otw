@@ -206,6 +206,29 @@ GUARDED = {
     # context, RtlUnwindEx's record, the C language handler's (#2006). (Not
     # RaiseException: its name is a 32-bit program's too, kernel32.rs.)
     "OTW_DispatchException64", "RtlUnwindEx", "RtlUnwind", "__C_specific_handler",
+    # ADVAPI32 / KERNELBASE / USERENV / ntdll: tokens, SIDs, ACLs,
+    # trustees, descriptors and private objects (#2028).
+    "SetThreadToken", "SetKernelObjectSecurity", "GetAce", "DeleteAce", "AddAce",
+    "GetAclInformation", "IsValidAcl", "BuildTrusteeWithSidW", "BuildTrusteeWithSidA",
+    "CheckTokenMembership", "AllocateAndInitializeSid", "EqualSid", "CreateWellKnownSid",
+    "IsWellKnownSid", "ConvertSidToStringSidW", "ConvertSidToStringSidA",
+    "ConvertStringSidToSidW", "ConvertStringSidToSidA", "GetSecurityDescriptorOwner",
+    "GetSecurityDescriptorGroup", "GetSecurityDescriptorDacl", "GetSecurityDescriptorSacl",
+    "GetSecurityDescriptorLength", "AccessCheck", "MapGenericMask",
+    "BuildExplicitAccessWithNameW", "BuildExplicitAccessWithNameA", "BuildTrusteeWithNameW",
+    "BuildTrusteeWithNameA", "SetNamedSecurityInfoW", "SetNamedSecurityInfoA", "SetSecurityInfo",
+    "SetFileSecurityW", "SetFileSecurityA", "GetFileSecurityW", "GetFileSecurityA",
+    "ConvertSecurityDescriptorToStringSecurityDescriptorW",
+    "ConvertSecurityDescriptorToStringSecurityDescriptorA",
+    "ConvertStringSecurityDescriptorToSecurityDescriptorA", "SetEntriesInAclW", "SetEntriesInAclA",
+    "BuildSecurityDescriptorW", "BuildSecurityDescriptorA", "CreateRestrictedToken",
+    "DuplicateToken", "DuplicateTokenEx", "GetUserProfileDirectoryW", "GetUserProfileDirectoryA",
+    "CreatePrivateObjectSecurity", "GetPrivateObjectSecurity", "DestroyPrivateObjectSecurity",
+    "DeriveAppContainerSidFromAppContainerName", "CreateAppContainerProfile",
+    "DeleteAppContainerProfile", "GetAppContainerFolderPath", "GetAppContainerNamedObjectPath",
+    "AppContainerRegisterSid", "AppContainerUnregisterSid", "AppContainerLookupMoniker",
+    "DeriveCapabilitySidsFromName", "RtlDeriveCapabilitySidsFromName", "CreateAppContainerToken",
+    "NtCreateLowBoxToken", "RegSetKeySecurity", "RegGetKeySecurity",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

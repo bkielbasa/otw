@@ -99,3 +99,45 @@ fn keys_are_made_set_read_listed_and_described_through_buffers_above_4_gib() {
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }
+
+/// RegSetKeySecurity takes a 64-bit program's descriptor above 4 GiB
+/// whole, and its DACL at the address the descriptor holds (an absolute
+/// one's pointer above 4 GiB, #2028); RegGetKeySecurity gives the key's
+/// back into a buffer above 4 GiB.
+#[test]
+fn a_keys_descriptor_and_its_dacl_above_4_gib_are_set_and_read_whole() {
+    use crate::win32::security::{acl, descriptor, sid::{self, Sid}};
+    use crate::win32::GuestMemory;
+    let _root = drive("high2028");
+    let token = user(1000, false);
+    super::set_current_user(&token.hkcu());
+    let ctx = ApiContext::default();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.x64 = true;
+        shared.token = token;
+    }
+    let mut m = High::new();
+    let path = put(&mut m, HEAP + 0x100, "Software\\Otw2028High");
+    assert_eq!(call(&ctx, &mut m, "RegCreateKeyExW", &[u64::from(HKCU), path, 0, 0, 0, 0xF_003F, 0, STACK + 0x10, 0]), 0);
+    let key = m.read_u64_at(STACK + 0x10).unwrap();
+    // An absolute SECURITY_DESCRIPTOR (SE_DACL_PRESENT) whose DACL
+    // pointer is above 4 GiB.
+    let dacl = acl::build(&[acl::Ace::new(0, 0, 0x1000_0000, Sid::parse(sid::USERS).unwrap())]);
+    let _ = m.write_bytes_at(HEAP + 0x2000, &dacl);
+    let mut absolute = vec![1, 0, 0x04, 0x00];
+    // (Padding, then the owner, group and SACL pointers.)
+    absolute.extend_from_slice(&[0; 28]);
+    absolute.extend_from_slice(&(HEAP + 0x2000).to_le_bytes());
+    let _ = m.write_bytes_at(HEAP + 0x1000, &absolute);
+    assert_eq!(call(&ctx, &mut m, "RegSetKeySecurity", &[key, 4, HEAP + 0x1000]), 0);
+    // RegGetKeySecurity(key, DACL_SECURITY_INFORMATION, buffer, &length).
+    let _ = m.write_u32_at(STACK + 0x20, 0x200);
+    assert_eq!(call(&ctx, &mut m, "RegGetKeySecurity", &[key, 4, HEAP + 0x3000, STACK + 0x20]), 0);
+    let length = m.read_u32_at(STACK + 0x20).unwrap() as usize;
+    let text = descriptor::to_sddl(&m.read_bytes_at(HEAP + 0x3000, length).unwrap(), 4).unwrap();
+    // (GENERIC_ALL is kept as the key's own rights, KEY_ALL_ACCESS.)
+    assert!(text.contains("(A;;KA;;;BU)"), "{text}");
+    let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}

@@ -450,7 +450,8 @@ pub fn dispatch(
         "RegSetKeySecurity" => {
             use crate::win32::security::api;
             let key = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY);
-            api::set_from_descriptor(ctx, memory, key, args[1], args[2])
+            // (The descriptor whole: a 64-bit program's may be above 4 GiB, #2028.)
+            api::set_from_descriptor(ctx, memory, key, args[1], crate::win32::x64::whole_arg(ctx, args, 2))
         }
         // (key, information, descriptor buffer, &its length): the
         // self-relative descriptor GetSecurityInfo would give (#452); too
@@ -461,12 +462,15 @@ pub fn dispatch(
                 return Some(ApiOutcome::new(6, count)); // ERROR_INVALID_HANDLE
             };
             let bytes = api::shown_descriptor(ctx, Some(&key), args[1]);
-            let room = memory.read_u32(args[3]).unwrap_or(0);
-            let _ = memory.write_u32(args[3], bytes.len() as u32);
-            if room < bytes.len() as u32 || args[2] == 0 {
+            // (The buffer and its length whole, #2028.)
+            use crate::win32::GuestMemoryAt;
+            let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+            let room = memory.read_u32_at(w(3)).unwrap_or(0);
+            let _ = memory.write_u32_at(w(3), bytes.len() as u32);
+            if room < bytes.len() as u32 || w(2) == 0 {
                 122 // ERROR_INSUFFICIENT_BUFFER
             } else {
-                let _ = memory.write_bytes(args[2], &bytes);
+                let _ = memory.write_bytes_at(w(2), &bytes);
                 0
             }
         }
