@@ -24,6 +24,22 @@ fn well_known_sid_types_follow_winnt_h() {
     assert!((0..100).filter_map(well_known_sid).all(|text| super::Sid::parse(text).is_some()));
 }
 
+/// IsWellKnownSid, as Git's safe.directory check asks it of a folder's
+/// owner (WinBuiltinAdministratorsSid, 26) before CheckTokenMembership
+/// (#1926): TRUE only for that type's SID.
+#[test]
+fn is_well_known_sid_names_the_types_sid_only() {
+    let ctx = ApiContext::default();
+    let mut m = Sparse::default();
+    let call = |m: &mut Sparse, args: &[u32]| dispatch(&ctx, m, "IsWellKnownSid", args).unwrap().value;
+    m.write_bytes(0x1000, &Sid::parse("S-1-5-32-544").unwrap().to_bytes()).unwrap();
+    m.write_bytes(0x1100, &Sid::parse("S-1-5-21-7-8-9-1000").unwrap().to_bytes()).unwrap();
+    assert_eq!(call(&mut m, &[0x1000, 26]), 1);
+    assert_eq!(call(&mut m, &[0x1000, 27]), 0);
+    assert_eq!(call(&mut m, &[0x1100, 26]), 0);
+    assert_eq!(call(&mut m, &[0x1000, 1000]), 0);
+}
+
 #[test]
 fn token_user_points_at_its_sid() {
     let token = alice(false);

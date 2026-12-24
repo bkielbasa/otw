@@ -66,7 +66,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtCreateLowBoxToken" => 9,
         "RtlDeriveCapabilitySidsFromName" | "CreateAppContainerToken" => 3,
         "ImpersonateLoggedOnUser" | "ImpersonateSelf" | "IsTokenRestricted" => 1,
-        "SetThreadToken" => 2,
+        "SetThreadToken" | "IsWellKnownSid" => 2,
         "SetTokenInformation" => 4,
         "CreateProcessAsUserW" | "CreateProcessAsUserA" => 11,
         "FreeSid" | "GetSidSubAuthorityCount" | "GetSidIdentifierAuthority" | "GetSecurityDescriptorLength" => 1,
@@ -975,6 +975,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let _ = memory.write_bytes(args[2], &bytes);
                 1
             }
+        }
+        // IsWellKnownSid(sid, type): whether it is that type's SID (#1926:
+        // Git's safe.directory check takes a folder owned by
+        // Administrators as an elevated administrator's own).
+        "IsWellKnownSid" => {
+            let wanted = well_known_sid(args[1]).and_then(Sid::parse);
+            u32::from(wanted.is_some() && read_sid(memory, args[0]) == wanted)
         }
         // ConvertSidToStringSid(sid, &string): LocalAlloc'd text.
         "ConvertSidToStringSidA" | "ConvertSidToStringSidW" => {
