@@ -1366,6 +1366,54 @@ fn views_of_a_video_texture_read_its_luma_or_its_chroma_plane() {
 }
 
 #[test]
+fn a_level_worked_out_once_samples_as_every_sample_did() {
+    // `Binds::sample` of a one-level view whose level of detail cannot
+    // matter reads a `fast::Level` found once (#1946): the same bits as the
+    // plain path, at the edges, past them, at -0.0, with offsets, for every
+    // address mode, point and linear.
+    let _lock = fast::PLAIN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut t = Texture::new(28, 5, 3, 1, 1, 1);
+    t.data[0] = (0..5 * 3 * 4).map(|i| (i * 37 % 251) as u8).collect();
+    let mut resources = HashMap::new();
+    resources.insert(1, texture(t));
+    let view = View { resource: 1, format: 28, dimension: 4, mips: 1, slices: 1, ..View::default() };
+    let mut samplers = [None; 16];
+    let mut slot = 0;
+    for filter in [0, 0x15] {
+        for address in [1, 2, 3, 4, 5] {
+            samplers[slot] = Some(Sampler { address: [address, address, address], border: [0.25, 0.5, 0.75, 1.0], ..sampler(filter) });
+            slot += 1;
+        }
+    }
+    let stage = Stage { resources: vec![Some(view)], samplers, ..Stage::default() };
+    let uavs = core::cell::RefCell::new(Uavs::new());
+    let coords = [-0.0f32, 0.0, 0.1, 0.5, 0.99, 1.0, -0.3, 1.7, 1.0 / 3.0];
+    let draw = |plain: bool| {
+        fast::set_plain(plain);
+        let binds = Binds::new(&resources, &stage, &uavs);
+        let mut out = Vec::new();
+        for s in 0..slot as u32 {
+            for &u in &coords {
+                for &v in &coords {
+                    for offset in [[0, 0, 0], [1, -2, 0], [-3, 1, 0]] {
+                        for lod in [Lod::Level(0.0), Lod::Level(2.5)] {
+                            out.push(binds.sample(0, s, [u, v, 0.0, 0.0], lod, None, offset).map(f32::to_bits));
+                        }
+                    }
+                }
+            }
+        }
+        fast::set_plain(false);
+        out
+    };
+    let (plain, fast) = (draw(true), draw(false));
+    assert_eq!(plain.len(), fast.len());
+    for (i, (p, f)) in plain.iter().zip(&fast).enumerate() {
+        assert_eq!(p, f, "sample {i}");
+    }
+}
+
+#[test]
 fn a_depth_stencil_clear_found_once_fills_as_the_per_texel_clear_on_random_texels() {
     // Seeded xorshift: the texels a clear finds are whatever was drawn.
     let mut seed = 0x1799_2026_u64;

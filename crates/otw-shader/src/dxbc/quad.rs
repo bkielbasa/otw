@@ -73,10 +73,11 @@ pub struct Quad {
     pub y_up: bool,
     /// r# by register, each by component then lane (`[component][lane]`,
     /// the other way round from `Lanes`): what the planned steps read and
-    /// write a component of the four lanes at a time (#1946).
+    /// write a component of the four lanes at a time (#1946). Past the
+    /// program's `temp_count` of them, the rest of the plan's bank (the
+    /// inputs, constants and immediates its steps read, `Plan`).
     temps: Vec<Lanes>,
-    /// The plan's constants for this run (`Plan::load_constants`).
-    constants: Vec<[u32; 4]>,
+    temp_count: usize,
     indexable: Vec<Vec<Lanes>>,
     frames: Vec<Frame>,
     /// Instructions one run may take before it is taken for a runaway
@@ -98,7 +99,7 @@ impl Quad {
             divergent: false,
             y_up: false,
             temps: Vec::new(),
-            constants: Vec::new(),
+            temp_count: 0,
             indexable: Vec::new(),
             frames: Vec::with_capacity(8),
             step_limit: STEP_LIMIT,
@@ -106,6 +107,11 @@ impl Quad {
         };
         quad.reset(shader);
         quad
+    }
+
+    /// Temporary `r` of the program (not the rest of the plan's bank).
+    fn temp(&self, r: u32) -> Option<&Lanes> {
+        self.temps[..self.temp_count].get(r as usize)
     }
 
     /// Made as `new(shader)` makes one, in the lists this one has (a
@@ -129,7 +135,8 @@ impl Quad {
         self.divergent = false;
         self.y_up = false;
         self.temps.clear();
-        self.temps.resize(p.temp_count as usize, [[0; 4]; 4]);
+        self.temp_count = p.temp_count as usize;
+        self.temps.resize(shader.plan.bank().max(self.temp_count), [[0; 4]; 4]);
         self.indexable.truncate(p.indexable.len());
         while self.indexable.len() < p.indexable.len() {
             self.indexable.push(Vec::new());
@@ -273,7 +280,7 @@ impl Machine<'_> {
         let Some(rel) = o.relative[dim] else { return o.index[dim] };
         let c = rel.component as usize & 3;
         let value = match rel.file {
-            file::TEMP => self.q.temps.get(rel.index[0] as usize).map_or(0, |r| r[c][l]),
+            file::TEMP => self.q.temp(rel.index[0]).map_or(0, |r| r[c][l]),
             file::INPUT => self.q.inputs[l].get(rel.index[0] as usize).map_or(0, |r| r[c]),
             file::INDEXABLE_TEMP => self.q.indexable.get(rel.index[0] as usize).and_then(|x| x.get(rel.index[1] as usize)).map_or(0, |r| r[l][c]),
             _ => 0,
@@ -285,9 +292,9 @@ impl Machine<'_> {
         match o.file {
             file::TEMP => {
                 if o.relative[0].is_none() {
-                    self.q.temps.get(o.index[0] as usize).map(transposed).unwrap_or_default()
+                    self.q.temp(o.index[0]).map(transposed).unwrap_or_default()
                 } else {
-                    core::array::from_fn(|l| self.q.temps.get(self.relative_index(o, 0, l) as usize).map_or([0; 4], |r| core::array::from_fn(|c| r[c][l])))
+                    core::array::from_fn(|l| self.q.temp(self.relative_index(o, 0, l)).map_or([0; 4], |r| core::array::from_fn(|c| r[c][l])))
                 }
             }
             file::INPUT => {
@@ -359,7 +366,7 @@ impl Machine<'_> {
         };
         match o.file {
             file::TEMP => {
-                if let Some(register) = self.q.temps.get_mut(o.index[0] as usize) {
+                if let Some(register) = self.q.temps[..self.q.temp_count].get_mut(o.index[0] as usize) {
                     if lanes == ALL && components == 0xF {
                         *register = transposed(&v);
                     } else {
@@ -504,9 +511,10 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
         return Ok(());
     }
     let step_limit = quad.step_limit;
-    let plan = if quad.plain { None } else { Some(&shader.plan) };
+    // (A quad made for another shader has no room for this one's bank.)
+    let plan = if quad.plain || quad.temps.len() < shader.plan.bank() { None } else { Some(&shader.plan) };
     if let Some(plan) = plan {
-        plan.load_constants(&mut quad.constants, bindings);
+        plan.fill(&mut quad.temps, &quad.inputs, bindings);
     }
     let mut m = Machine { program, q: quad, bindings, mask: start, derivatives: lanes.derivatives, pixels };
     let mut pc = 0usize;

@@ -8,18 +8,22 @@
 //! (float, integer and conversion arithmetic on temporaries, inputs,
 //! immediates and constants, written to a temporary or an output) the
 //! plan has that decided ahead: its operands' registers resolved, each
-//! opcode a loop of its own, and only the components written computed.
-//! Everything else (flow, resources, derivatives, relative addressing)
-//! runs as before. Each planned instruction does what `execute_quad`
-//! does for it, bit for bit: the same functions for the arithmetic
-//! (`float2`, `float1`, `int2`, `int1`, `dot`), the same modifiers, the
-//! same saturation and the same writes.
+//! opcode a function of its own, and only the components written
+//! computed. Everything else (flow, resources, derivatives, relative
+//! addressing) runs as before. Each planned instruction does what
+//! `execute_quad` does for it, bit for bit: the same functions for the
+//! arithmetic (`float2`, `float1`, `int2`, `int1`, `dot`), the same
+//! modifiers, the same saturation and the same writes.
 //!
-//! The steps work a component at a time across the four lanes (#1946):
-//! temporaries are kept by component (`Quad::temps`), so a source's
-//! component is one load and each loop is four lanes of the same
-//! operation; constants are read through the bindings once a quad
-//! (`Plan::load_constants`), not once a source.
+//! The steps work a component at a time across the four lanes (#1946).
+//! Every source is a register of one bank, kept by component then lane
+//! (`Quad::temps`): the program's temporaries first, then the inputs the
+//! steps read (copied in, by component, when a quad starts), the
+//! constants they read (read through the bindings once a quad, not once
+//! a source) and the immediates (all three filled when a quad starts).
+//! A source's component is then one load whatever it reads,
+//! each step's loop is four lanes of one operation, and a step is run
+//! through the function its opcode was given when it was planned.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -32,21 +36,14 @@ use super::super::{
 };
 use super::{Lanes, Machine};
 
-/// Where a planned source is read from.
-#[derive(Clone, Copy, Debug)]
+/// Where a source is read from, as planned (before the bank is laid out).
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Register {
     Temp(usize),
     Input(usize),
     Immediate([u32; 4]),
-    /// The plan's constant `k` (`Plan::constants`), read once a quad.
-    Constant(usize),
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Source {
-    from: Register,
-    swizzle: [u8; 4],
-    modifier: u8,
+    /// cb<slot>[index].
+    Constant(u32, u32),
 }
 
 /// Where a planned result is written.
@@ -56,42 +53,109 @@ enum To {
     Output(usize),
 }
 
-/// One planned instruction: its opcode, destination and its components,
-/// whether it saturates, and its sources.
+/// What runs a step.
+type Run = fn(&mut Machine<'_>, &Step);
+
+/// One planned instruction: the function that runs it, its destination
+/// and its components, whether it saturates, and its sources: their
+/// registers in the bank, swizzles and modifiers.
 #[derive(Clone, Copy, Debug)]
 pub struct Step {
-    opcode: u16,
+    run: Run,
     to: To,
     mask: u8,
     saturate: bool,
-    sources: [Source; 3],
-    /// A mov of a whole register as it is (all components, in order, no
-    /// modifier, no saturation).
-    copy: bool,
+    from: [u32; 3],
+    swizzle: [[u8; 4]; 3],
+    modifier: [u8; 3],
 }
 
 /// The plan of a program: each instruction's step, or None for one that
-/// runs as `execute_quad` decodes it.
+/// runs as `execute_quad` decodes it; and the bank's registers past the
+/// temporaries.
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
     steps: Vec<Option<Step>>,
-    /// The constant buffer registers planned steps read, cb<slot>[index]:
-    /// read through the bindings once a quad, not once a source (#1946).
+    temps: usize,
+    /// Input registers the steps read, with the components they read.
+    inputs: Vec<(usize, u8)>,
+    /// Constant buffer registers the steps read, cb<slot>[index].
     constants: Vec<(u32, u32)>,
+    immediates: Vec<[u32; 4]>,
 }
 
 impl Plan {
     /// The plan of `program`, instruction by instruction.
     pub fn of(program: &Program) -> Plan {
-        let mut constants = Vec::new();
-        let steps = program.instructions.iter().map(|ins| step(program, ins, &mut constants)).collect();
-        Plan { steps, constants }
+        let mut plan = Plan { temps: program.temp_count as usize, ..Plan::default() };
+        let planned: Vec<Option<(Run, To, u8, bool, [(Register, [u8; 4], u8); 3])>> = program.instructions.iter().map(|ins| step(program, ins)).collect();
+        // The bank: the registers the steps read past the temporaries.
+        for (_, _, _, _, sources) in planned.iter().flatten() {
+            for &(r, swizzle, _) in sources {
+                match r {
+                    Register::Input(i) => {
+                        let read = swizzle.iter().fold(0u8, |m, &c| m | 1 << c);
+                        match plan.inputs.iter_mut().find(|x| x.0 == i) {
+                            Some(x) => x.1 |= read,
+                            None => plan.inputs.push((i, read)),
+                        }
+                    }
+                    Register::Constant(slot, index) if !plan.constants.contains(&(slot, index)) => plan.constants.push((slot, index)),
+                    Register::Immediate(v) if !plan.immediates.contains(&v) => plan.immediates.push(v),
+                    _ => {}
+                }
+            }
+        }
+        let (t, i, c) = (plan.temps, plan.inputs.len(), plan.constants.len());
+        let place = |r: Register| -> u32 {
+            (match r {
+                Register::Temp(k) => k,
+                Register::Input(k) => t + plan.inputs.iter().position(|x| x.0 == k).unwrap_or(0),
+                Register::Constant(slot, index) => t + i + plan.constants.iter().position(|&x| x == (slot, index)).unwrap_or(0),
+                Register::Immediate(v) => t + i + c + plan.immediates.iter().position(|&x| x == v).unwrap_or(0),
+            }) as u32
+        };
+        plan.steps = planned
+            .iter()
+            .map(|p| {
+                p.map(|(run, to, mask, saturate, sources)| Step {
+                    run,
+                    to,
+                    mask,
+                    saturate,
+                    from: sources.map(|s| place(s.0)),
+                    swizzle: sources.map(|s| s.1),
+                    modifier: sources.map(|s| s.2),
+                })
+            })
+            .collect();
+        plan
     }
 
-    /// The constants the steps read, from `bindings` into `into`.
-    pub(super) fn load_constants(&self, into: &mut Vec<[u32; 4]>, bindings: &dyn super::Bindings) {
-        into.clear();
-        into.extend(self.constants.iter().map(|&(slot, index)| bindings.constant(slot, index)));
+    /// The bank's registers: the temporaries and what the steps read.
+    pub(super) fn bank(&self) -> usize {
+        self.temps + self.inputs.len() + self.constants.len() + self.immediates.len()
+    }
+
+    /// A quad's inputs, the constants and the immediates into `bank`,
+    /// before it runs.
+    pub(super) fn fill(&self, bank: &mut [Lanes], inputs: &[Vec<[u32; 4]>; 4], bindings: &dyn super::Bindings) {
+        let at = self.temps;
+        for (register, &(i, read)) in bank.iter_mut().skip(at).zip(&self.inputs) {
+            for c in 0..4 {
+                if read & (1 << c) != 0 {
+                    register[c] = core::array::from_fn(|l| inputs[l].get(i).map_or(0, |r| r[c]));
+                }
+            }
+        }
+        let at = at + self.inputs.len();
+        for (register, &(slot, index)) in bank.iter_mut().skip(at).zip(&self.constants) {
+            *register = bindings.constant(slot, index).map(|x| [x; 4]);
+        }
+        let at = at + self.constants.len();
+        for (register, v) in bank.iter_mut().skip(at).zip(&self.immediates) {
+            *register = v.map(|x| [x; 4]);
+        }
     }
 
     /// Instruction `pc`'s step, for a plan of `program`.
@@ -109,22 +173,69 @@ impl Plan {
     }
 }
 
-/// The sources an opcode has (after its destination), and whether it is
-/// planned at all.
-fn sources(opcode: u16) -> Option<usize> {
+/// The function that runs an opcode, and how many sources it has (after
+/// its destination); None for an opcode that is not planned.
+fn runner(opcode: u16) -> Option<(Run, usize)> {
     Some(match opcode {
-        op::MOV | op::FRC | op::EXP | op::LOG | op::RSQ | op::SQRT | op::RCP | op::ROUND_NE | op::ROUND_NI | op::ROUND_PI | op::ROUND_Z => 1,
-        op::INEG | op::NOT | op::COUNTBITS | op::FIRSTBIT_HI | op::FIRSTBIT_LO | op::FIRSTBIT_SHI | op::BFREV => 1,
-        op::FTOI | op::FTOU | op::ITOF | op::UTOF => 1,
-        op::ADD | op::MUL | op::DIV | op::MIN | op::MAX | op::EQ | op::NE | op::LT | op::GE | op::DP2 | op::DP3 | op::DP4 => 2,
-        op::IADD | op::AND | op::OR | op::XOR | op::ISHL | op::ISHR | op::USHR | op::IMIN | op::IMAX | op::UMIN | op::UMAX | op::IEQ
-        | op::INE | op::ILT | op::IGE | op::ULT | op::UGE => 2,
-        op::MAD | op::MOVC | op::IMAD | op::UMAD => 3,
+        op::MOV => (mov, 1),
+        op::FRC => (float_1::<{ op::FRC }>, 1),
+        op::EXP => (float_1::<{ op::EXP }>, 1),
+        op::LOG => (float_1::<{ op::LOG }>, 1),
+        op::RSQ => (float_1::<{ op::RSQ }>, 1),
+        op::SQRT => (float_1::<{ op::SQRT }>, 1),
+        op::RCP => (float_1::<{ op::RCP }>, 1),
+        op::ROUND_NE => (float_1::<{ op::ROUND_NE }>, 1),
+        op::ROUND_NI => (float_1::<{ op::ROUND_NI }>, 1),
+        op::ROUND_PI => (float_1::<{ op::ROUND_PI }>, 1),
+        op::ROUND_Z => (float_1::<{ op::ROUND_Z }>, 1),
+        op::INEG => (int_1::<{ op::INEG }>, 1),
+        op::NOT => (int_1::<{ op::NOT }>, 1),
+        op::COUNTBITS => (int_1::<{ op::COUNTBITS }>, 1),
+        op::FIRSTBIT_HI => (int_1::<{ op::FIRSTBIT_HI }>, 1),
+        op::FIRSTBIT_LO => (int_1::<{ op::FIRSTBIT_LO }>, 1),
+        op::FIRSTBIT_SHI => (int_1::<{ op::FIRSTBIT_SHI }>, 1),
+        op::BFREV => (int_1::<{ op::BFREV }>, 1),
+        op::FTOI => (ftoi, 1),
+        op::FTOU => (ftou, 1),
+        op::ITOF => (itof, 1),
+        op::UTOF => (utof, 1),
+        op::ADD => (float_2::<{ op::ADD }>, 2),
+        op::MUL => (float_2::<{ op::MUL }>, 2),
+        op::DIV => (float_2::<{ op::DIV }>, 2),
+        op::MIN => (float_2::<{ op::MIN }>, 2),
+        op::MAX => (float_2::<{ op::MAX }>, 2),
+        op::EQ => (float_2::<{ op::EQ }>, 2),
+        op::NE => (float_2::<{ op::NE }>, 2),
+        op::LT => (float_2::<{ op::LT }>, 2),
+        op::GE => (float_2::<{ op::GE }>, 2),
+        op::DP2 => (dp::<2>, 2),
+        op::DP3 => (dp::<3>, 2),
+        op::DP4 => (dp::<4>, 2),
+        op::IADD => (int_2::<{ op::IADD }>, 2),
+        op::AND => (int_2::<{ op::AND }>, 2),
+        op::OR => (int_2::<{ op::OR }>, 2),
+        op::XOR => (int_2::<{ op::XOR }>, 2),
+        op::ISHL => (int_2::<{ op::ISHL }>, 2),
+        op::ISHR => (int_2::<{ op::ISHR }>, 2),
+        op::USHR => (int_2::<{ op::USHR }>, 2),
+        op::IMIN => (int_2::<{ op::IMIN }>, 2),
+        op::IMAX => (int_2::<{ op::IMAX }>, 2),
+        op::UMIN => (int_2::<{ op::UMIN }>, 2),
+        op::UMAX => (int_2::<{ op::UMAX }>, 2),
+        op::IEQ => (int_2::<{ op::IEQ }>, 2),
+        op::INE => (int_2::<{ op::INE }>, 2),
+        op::ILT => (int_2::<{ op::ILT }>, 2),
+        op::IGE => (int_2::<{ op::IGE }>, 2),
+        op::ULT => (int_2::<{ op::ULT }>, 2),
+        op::UGE => (int_2::<{ op::UGE }>, 2),
+        op::MAD => (mad, 3),
+        op::MOVC => (movc, 3),
+        op::IMAD | op::UMAD => (imad, 3),
         _ => return None,
     })
 }
 
-fn source(program: &Program, o: &Operand, constants: &mut Vec<(u32, u32)>) -> Option<Source> {
+fn source(program: &Program, o: &Operand) -> Option<(Register, [u8; 4], u8)> {
     if o.relative.iter().any(Option::is_some) {
         return None;
     }
@@ -132,21 +243,15 @@ fn source(program: &Program, o: &Operand, constants: &mut Vec<(u32, u32)>) -> Op
         file::TEMP if (o.index[0] as usize) < program.temp_count as usize => Register::Temp(o.index[0] as usize),
         file::INPUT if o.dims == 1 => Register::Input(o.index[0] as usize),
         file::IMMEDIATE32 => Register::Immediate(o.value),
-        file::CONSTANT_BUFFER => {
-            let at = (o.index[0], o.index[1]);
-            let k = constants.iter().position(|&c| c == at).unwrap_or_else(|| {
-                constants.push(at);
-                constants.len() - 1
-            });
-            Register::Constant(k)
-        }
+        file::CONSTANT_BUFFER => Register::Constant(o.index[0], o.index[1]),
         _ => return None,
     };
-    Some(Source { from, swizzle: o.swizzle.map(|c| c & 3), modifier: o.modifier })
+    Some((from, o.swizzle.map(|c| c & 3), o.modifier))
 }
 
-fn step(program: &Program, ins: &Instruction, constants: &mut Vec<(u32, u32)>) -> Option<Step> {
-    let count = sources(ins.opcode)?;
+#[allow(clippy::type_complexity)]
+fn step(program: &Program, ins: &Instruction) -> Option<(Run, To, u8, bool, [(Register, [u8; 4], u8); 3])> {
+    let (run, count) = runner(ins.opcode)?;
     let ops = program.operands.get(ins.first as usize..ins.first as usize + ins.count as usize)?;
     if ops.len() != count + 1 {
         return None;
@@ -156,19 +261,23 @@ fn step(program: &Program, ins: &Instruction, constants: &mut Vec<(u32, u32)>) -
         return None;
     }
     let to = match dst.file {
-        file::TEMP => To::Temp(dst.index[0] as usize),
+        file::TEMP if (dst.index[0] as usize) < program.temp_count as usize => To::Temp(dst.index[0] as usize),
         file::OUTPUT => To::Output(dst.index[0] as usize),
         _ => return None,
     };
-    let unused = Source { from: Register::Immediate([0; 4]), swizzle: [0, 1, 2, 3], modifier: 0 };
-    let mut sources = [unused; 3];
-    // (The constants of an instruction left unplanned stay in the list:
-    // harmless.)
+    // An unused source: the first temporary (a program planned has one),
+    // never read.
+    let mut sources = [(Register::Temp(0), [0, 1, 2, 3], 0); 3];
     for (slot, o) in sources.iter_mut().zip(&ops[1..]) {
-        *slot = source(program, o, constants)?;
+        *slot = source(program, o)?;
     }
-    let copy = ins.opcode == op::MOV && dst.mask == 0xF && !ins.saturate && sources[0].swizzle == [0, 1, 2, 3] && sources[0].modifier == 0;
-    Some(Step { opcode: ins.opcode, to, mask: dst.mask, saturate: ins.saturate, sources, copy })
+    if count < 3 && program.temp_count == 0 {
+        // No temporary to point the unused sources at: an immediate.
+        for slot in sources.iter_mut().skip(count) {
+            *slot = (Register::Immediate([0; 4]), [0, 1, 2, 3], 0);
+        }
+    }
+    Some((run, to, dst.mask, ins.saturate, sources))
 }
 
 /// A source value with its modifiers, as `Machine::src` applies them
@@ -197,24 +306,70 @@ fn modified(x: u32, modifier: u8, int: bool) -> u32 {
     x
 }
 
+fn mov(m: &mut Machine<'_>, s: &Step) {
+    m.unary(s, false, s.saturate, |x| x)
+}
+
+fn float_1<const O: u16>(m: &mut Machine<'_>, s: &Step) {
+    m.unary(s, false, s.saturate, |x| float1(O, x))
+}
+
+fn int_1<const O: u16>(m: &mut Machine<'_>, s: &Step) {
+    m.unary(s, true, false, |x| int1(O, x))
+}
+
+fn float_2<const O: u16>(m: &mut Machine<'_>, s: &Step) {
+    m.binary(s, false, s.saturate, |x, y| float2(O, x, y))
+}
+
+fn int_2<const O: u16>(m: &mut Machine<'_>, s: &Step) {
+    m.binary(s, true, false, |x, y| int2(O, x, y))
+}
+
+fn ftoi(m: &mut Machine<'_>, s: &Step) {
+    m.unary(s, false, false, |x| (f(x) as i32) as u32)
+}
+
+fn ftou(m: &mut Machine<'_>, s: &Step) {
+    m.unary(s, false, false, |x| f(x) as u32)
+}
+
+fn itof(m: &mut Machine<'_>, s: &Step) {
+    m.unary(s, true, s.saturate, |x| b(x as i32 as f32))
+}
+
+fn utof(m: &mut Machine<'_>, s: &Step) {
+    m.unary(s, true, s.saturate, |x| b(x as f32))
+}
+
+fn mad(m: &mut Machine<'_>, s: &Step) {
+    m.ternary(s, false, false, s.saturate, |x, y, z| b(f(x) * f(y) + f(z)))
+}
+
+fn movc(m: &mut Machine<'_>, s: &Step) {
+    m.ternary(s, true, false, s.saturate, |c, x, y| if c != 0 { x } else { y })
+}
+
+fn imad(m: &mut Machine<'_>, s: &Step) {
+    m.ternary(s, true, true, false, |x, y, z| x.wrapping_mul(y).wrapping_add(z))
+}
+
+fn dp<const N: usize>(m: &mut Machine<'_>, s: &Step) {
+    m.dot(s, N)
+}
+
 impl Machine<'_> {
-    /// Component `c` of a planned source (through its swizzle) in the four
-    /// lanes, with its modifiers. Temporaries are kept by component
-    /// (`Quad::temps`), so a temporary's is one load.
+    /// Component `c` of source `k` (through its swizzle) in the four
+    /// lanes, with its modifiers: one load from the bank.
     #[inline(always)]
-    fn column(&self, s: &Source, c: usize, int: bool) -> [u32; 4] {
-        let ch = s.swizzle[c] as usize;
-        let v = match s.from {
-            Register::Temp(i) => match self.q.temps.get(i) {
-                Some(r) => r[ch],
-                None => [0; 4],
-            },
-            Register::Input(i) => core::array::from_fn(|l| self.q.inputs[l].get(i).map_or(0, |r| r[ch])),
-            Register::Immediate(v) => [v[ch]; 4],
-            Register::Constant(k) => [self.q.constants.get(k).map_or(0, |r| r[ch]); 4],
+    fn column(&self, s: &Step, k: usize, c: usize, int: bool) -> [u32; 4] {
+        let v = match self.q.temps.get(s.from[k] as usize) {
+            Some(r) => r[s.swizzle[k][c] as usize],
+            None => [0; 4],
         };
-        if s.modifier != 0 {
-            v.map(|x| modified(x, s.modifier, int))
+        let modifier = s.modifier[k];
+        if modifier != 0 {
+            v.map(|x| modified(x, modifier, int))
         } else {
             v
         }
@@ -266,8 +421,7 @@ impl Machine<'_> {
         let mut out: Lanes = [[0; 4]; 4];
         for c in 0..4 {
             if s.mask & (1 << c) != 0 {
-                let x = self.column(&s.sources[0], c, int);
-                out[c] = x.map(&g);
+                out[c] = self.column(s, 0, c, int).map(&g);
             }
         }
         self.put(s, &out, sat);
@@ -278,7 +432,7 @@ impl Machine<'_> {
         let mut out: Lanes = [[0; 4]; 4];
         for c in 0..4 {
             if s.mask & (1 << c) != 0 {
-                let (x, y) = (self.column(&s.sources[0], c, int), self.column(&s.sources[1], c, int));
+                let (x, y) = (self.column(s, 0, c, int), self.column(s, 1, c, int));
                 out[c] = core::array::from_fn(|l| g(x[l], y[l]));
             }
         }
@@ -292,7 +446,7 @@ impl Machine<'_> {
         let mut out: Lanes = [[0; 4]; 4];
         for c in 0..4 {
             if s.mask & (1 << c) != 0 {
-                let (x, y, z) = (self.column(&s.sources[0], c, int_first), self.column(&s.sources[1], c, int), self.column(&s.sources[2], c, int));
+                let (x, y, z) = (self.column(s, 0, c, int_first), self.column(s, 1, c, int), self.column(s, 2, c, int));
                 out[c] = core::array::from_fn(|l| g(x[l], y[l], z[l]));
             }
         }
@@ -304,76 +458,21 @@ impl Machine<'_> {
     #[inline(always)]
     fn dot(&mut self, s: &Step, n: usize) {
         let mut a = [[0.0f32; 4]; 4];
-        let mut b = [[0.0f32; 4]; 4];
+        let mut c = [[0.0f32; 4]; 4];
         for i in 0..n {
-            let (x, y) = (self.column(&s.sources[0], i, false), self.column(&s.sources[1], i, false));
+            let (x, y) = (self.column(s, 0, i, false), self.column(s, 1, i, false));
             for l in 0..4 {
                 a[l][i] = f(x[l]);
-                b[l][i] = f(y[l]);
+                c[l][i] = f(y[l]);
             }
         }
-        let d: [u32; 4] = core::array::from_fn(|l| dot(a[l], b[l], n));
+        let d: [u32; 4] = core::array::from_fn(|l| dot(a[l], c[l], n));
         self.put(s, &[d; 4], s.saturate);
     }
 
     /// Run a planned instruction.
+    #[inline(always)]
     pub(super) fn planned(&mut self, s: &Step) {
-        let sat = s.saturate;
-        macro_rules! float2 {
-            ($($o:ident)*) => {
-                match s.opcode {
-                    $(op::$o => return self.binary(s, false, sat, |x, y| float2(op::$o, x, y)),)*
-                    _ => {}
-                }
-            };
-        }
-        macro_rules! float1 {
-            ($($o:ident)*) => {
-                match s.opcode {
-                    $(op::$o => return self.unary(s, false, sat, |x| float1(op::$o, x)),)*
-                    _ => {}
-                }
-            };
-        }
-        macro_rules! int2 {
-            ($($o:ident)*) => {
-                match s.opcode {
-                    $(op::$o => return self.binary(s, true, false, |x, y| int2(op::$o, x, y)),)*
-                    _ => {}
-                }
-            };
-        }
-        macro_rules! int1 {
-            ($($o:ident)*) => {
-                match s.opcode {
-                    $(op::$o => return self.unary(s, true, false, |x| int1(op::$o, x)),)*
-                    _ => {}
-                }
-            };
-        }
-        // The most common first (most of what OTW's HLSL compiler emits
-        // is mov): a whole register copied needs no loop.
-        if s.copy {
-            let v: Lanes = core::array::from_fn(|c| self.column(&s.sources[0], c, false));
-            return self.put(s, &v, false);
-        }
-        match s.opcode {
-            op::MOV => return self.unary(s, false, sat, |x| x),
-            op::MAD => return self.ternary(s, false, false, sat, |x, y, z| b(f(x) * f(y) + f(z))),
-            op::MOVC => return self.ternary(s, true, false, sat, |c, x, y| if c != 0 { x } else { y }),
-            op::IMAD | op::UMAD => return self.ternary(s, true, true, false, |x, y, z| x.wrapping_mul(y).wrapping_add(z)),
-            op::DP2 => return self.dot(s, 2),
-            op::DP3 => return self.dot(s, 3),
-            op::DP4 => return self.dot(s, 4),
-            op::FTOI => return self.unary(s, false, false, |x| (f(x) as i32) as u32),
-            op::FTOU => return self.unary(s, false, false, |x| f(x) as u32),
-            op::ITOF => return self.unary(s, true, sat, |x| b(x as i32 as f32)),
-            op::UTOF => return self.unary(s, true, sat, |x| b(x as f32)),
-            _ => {}
-        }
-        float2!(ADD MUL DIV MIN MAX EQ NE LT GE);
-        float1!(FRC EXP LOG RSQ SQRT RCP ROUND_NE ROUND_NI ROUND_PI ROUND_Z);
-        int2!(IADD AND OR XOR ISHL ISHR USHR IMIN IMAX UMIN UMAX IEQ INE ILT IGE ULT UGE);
-        int1!(INEG NOT COUNTBITS FIRSTBIT_HI FIRSTBIT_LO FIRSTBIT_SHI BFREV);
+        (s.run)(self, s)
     }
 }
