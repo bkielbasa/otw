@@ -652,8 +652,11 @@ fn dispatch_call(
                 // Share modes (`shares`): checked before the file is
                 // touched (an open that truncates must not, if it may not
                 // open).
-                // (A folder only when it is to be deleted on close.)
-                let share_key = ((!host.is_dir() || delete_on_close) && !null_device).then(|| host.to_string_lossy().into_owned());
+                // (A folder only when it is to be deleted: on close, or by
+                // a disposition its handle's DELETE access may set, as
+                // Rust's std::fs::remove_dir_all deletes it, #1819.)
+                let deleting = delete_on_close || uses & crate::win32::shares::FILE_SHARE_DELETE != 0;
+                let share_key = ((!host.is_dir() || deleting) && !null_device).then(|| host.to_string_lossy().into_owned());
                 if let Some(key) = &share_key {
                     crate::win32::shares::with(|s| s.check(key, uses, share)).map_err(Failed::Sharing)?;
                 }

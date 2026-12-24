@@ -29,6 +29,8 @@ pub mod set;
 pub mod volume;
 #[cfg(test)]
 mod query_tests;
+#[cfg(test)]
+mod remove_tree_tests;
 
 pub const STATUS_SUCCESS: u64 = 0;
 pub const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
@@ -134,15 +136,52 @@ fn object_name(memory: &mut dyn GuestMemory, attributes: u32) -> Option<String> 
         return None;
     }
     let root = memory.read_ptr(attributes + ptr).unwrap_or(0);
+    if root != 0 {
+        return None;
+    }
+    relative_name(memory, attributes)
+}
+
+/// OBJECT_ATTRIBUTES' ObjectName as it is (relative to its RootDirectory,
+/// if it has one; empty when it has none).
+fn relative_name(memory: &mut dyn GuestMemory, attributes: u32) -> Option<String> {
+    let ptr = memory.ptr_size();
     let name = memory.read_ptr(attributes + 2 * ptr).unwrap_or(0) as u32;
-    if root != 0 || name == 0 {
+    if name == 0 {
         return None;
     }
     let length = memory.read_bytes(name, 2).map(|b| u16::from_le_bytes([b[0], b[1]]))?;
+    if length == 0 {
+        return Some(String::new());
+    }
     let buffer = memory.read_ptr(name + ptr)? as u32;
     let bytes = memory.read_bytes(buffer, length as usize)?;
     let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     Some(String::from_utf16_lossy(&units))
+}
+
+/// OBJECT_ATTRIBUTES' name as a path: [`object_name`], or a name relative
+/// to its RootDirectory, a folder handle of the process's, joined to that
+/// folder's path (an empty name: the folder itself). Rust's
+/// std::fs::remove_dir_all opens each entry so, and a folder to delete
+/// itself (#1819). None for a root that is no folder of the process's,
+/// or a relative name that starts with a backslash.
+fn object_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u32) -> Option<String> {
+    if attributes == 0 {
+        return None;
+    }
+    let ptr = memory.ptr_size();
+    let root = memory.read_ptr(attributes + ptr).unwrap_or(0) as u32;
+    if root == 0 {
+        return object_name(memory, attributes);
+    }
+    let name = relative_name(memory, attributes)?;
+    let folder = ctx.shared.borrow().file_paths.get(&root).cloned()?;
+    let folder = String::from_utf8_lossy(&folder).trim_end_matches('\\').to_string();
+    if name.starts_with('\\') {
+        return None;
+    }
+    Some(if name.is_empty() { folder } else { format!("{folder}\\{name}") })
 }
 
 fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
@@ -347,7 +386,7 @@ fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &s
 /// call goes on where the last one stopped. .NET's Directory.GetFiles
 /// and EnumerateFiles list folders this way (FileFullDirectoryInformation;
 /// ILSpy looks for its plugins with it, #58).
-fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+pub(crate) fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
     let (handle, status_at, buffer, length, class) = (p(0), p(4), p(5), p(6) as usize, p(7));
     let (single, file_name, restart) = (p(8) & 0xFF != 0, p(9), p(10) & 0xFF != 0);
@@ -456,7 +495,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtCreateFile" | "NtOpenFile" => {
             let (file_attributes, share, disposition, options) =
                 if name == "NtCreateFile" { (p(5), p(6), p(7), p(8)) } else { (0x80, p(4), 1, p(5)) };
-            let Some(native) = object_name(memory, p(2)) else {
+            let Some(native) = object_path(ctx, memory, p(2)) else {
                 return done(STATUS_OBJECT_NAME_INVALID);
             };
             let Some(path) = win32_path(&native) else {
@@ -465,8 +504,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(creation) = win32_disposition(disposition) else {
                 return done(STATUS_INVALID_PARAMETER);
             };
-            // A directory opens with FILE_FLAG_BACKUP_SEMANTICS.
-            let mut flags = file_attributes | if options & FILE_DIRECTORY_FILE != 0 { 0x0200_0000 } else { 0 };
+            // A directory opens with FILE_FLAG_BACKUP_SEMANTICS: one asked
+            // for (FILE_DIRECTORY_FILE), or any not asked to be a file
+            // (FILE_NON_DIRECTORY_FILE, 0x40) the native API opens,
+            // which CreateFile's rule does not bind (Rust's remove_dir_all
+            // opens its folders with neither, #1819).
+            let folder = options & FILE_DIRECTORY_FILE != 0 || (options & 0x40 == 0 && crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Read).is_ok_and(|host| host.is_dir()));
+            let mut flags = file_attributes | if folder { 0x0200_0000 } else { 0 };
             // FILE_DELETE_ON_CLOSE: FILE_FLAG_DELETE_ON_CLOSE (#1241).
             flags |= if options & 0x1000 != 0 { 0x0400_0000 } else { 0 };
             // A pipe or NUL opened without FILE_SYNCHRONOUS_IO_ALERT or

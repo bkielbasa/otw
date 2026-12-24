@@ -645,10 +645,34 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // times (#738); FileDispositionInfo (4) makes the file's deletion
         // pending, or not (#1241); the rest is taken as done.
         "SetFileInformationByHandle" => {
-            if p(1) == 4 && p(3) >= 1 {
-                let delete = memory.read_bytes(p(2), 1).is_some_and(|b| b[0] != 0);
+            // FileDispositionInfo (a BOOLEAN) and FileDispositionInfoEx
+            // (flags: DELETE 1, POSIX_SEMANTICS 2, IGNORE_READONLY_ATTRIBUTE
+            // 0x10), as Rust's std::fs::remove_dir_all deletes each entry
+            // (#1819): a read-only file is ERROR_ACCESS_DENIED unless
+            // ignored, a folder with anything in it ERROR_DIR_NOT_EMPTY.
+            if (p(1) == 4 && p(3) >= 1) || (p(1) == 21 && p(3) >= 4) {
+                let (delete, posix, ignore_read_only) = if p(1) == 4 {
+                    (memory.read_bytes(p(2), 1).is_some_and(|b| b[0] != 0), false, false)
+                } else {
+                    let flags = memory.read_u32(p(2)).unwrap_or(0);
+                    (flags & 1 != 0, flags & 2 != 0, flags & 0x10 != 0)
+                };
                 let pid = ctx.shared.borrow().pid;
-                return match crate::win32::shares::with(|s| s.set_disposition((pid, p(0)), delete)) {
+                if delete {
+                    if let Some(host) = crate::win32::shares::with(|s| s.host_path_of((pid, p(0)))) {
+                        let host = std::path::Path::new(&host);
+                        let refused = if host.is_dir() {
+                            std::fs::read_dir(host).is_ok_and(|mut entries| entries.next().is_some()).then_some(145)
+                        } else {
+                            (!ignore_read_only && crate::win32::fileattr::read_only(host)).then_some(5)
+                        };
+                        if let Some(code) = refused {
+                            set_error(ctx, code);
+                            return ok(0);
+                        }
+                    }
+                }
+                return match crate::win32::shares::with(|s| s.set_disposition_ex((pid, p(0)), delete, posix)) {
                     Some(Err(code)) => {
                         set_error(ctx, code);
                         ok(0)
@@ -1006,7 +1030,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             0xC000_0022 => 5,
             0xC000_0008 => 6,
             0xC000_0017 => 8,
+            0xC000_0033 => 123,
+            0xC000_0043 => 32,
             0xC000_007F => 112,
+            0xC000_0101 => 145,
+            0xC000_0121 => 5,
             0xC000_0002 => 50,
             0xC000_000D => 87,
             0xC000_0023 => 122,
@@ -1738,6 +1766,31 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     bytes.extend_from_slice(&0x4F54_5700u64.to_le_bytes());
                     bytes.extend_from_slice(&inode.to_le_bytes());
                     bytes.extend_from_slice(&0u64.to_le_bytes());
+                }
+                // A folder's entries, as many as fit, as NtQueryDirectoryFile
+                // gives them: FileIdBothDirectoryInfo (10) and
+                // FileFullDirectoryInfo (14), from the start again with
+                // their Restart classes (11, 15). Rust's
+                // std::fs::remove_dir_all walks a tree so (#1819); the end
+                // is ERROR_NO_MORE_FILES.
+                10 | 11 | 14 | 15 => {
+                    let (class, restart) = match p(1) {
+                        10 => (37, 0),
+                        11 => (37, 1),
+                        14 => (2, 0),
+                        _ => (2, 1),
+                    };
+                    let status = crate::win32::ntfile::query_directory(ctx, memory, &[u64::from(p(0)), 0, 0, 0, 0, u64::from(p(2)), u64::from(p(3)), class, 0, 0, restart]);
+                    let code = match status {
+                        0 => return ok(1),
+                        0x8000_0006 | 0xC000_000F => 18,
+                        0x8000_0005 => 234,
+                        0xC000_0008 => 6,
+                        0xC000_0022 => 5,
+                        _ => 87,
+                    };
+                    set_error(ctx, code);
+                    return ok(0);
                 }
                 _ => {
                     set_error(ctx, 50);

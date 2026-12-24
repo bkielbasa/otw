@@ -98,6 +98,11 @@ pub struct Shares {
     /// until their last handle closes, and every open, delete or move of
     /// it until then is ERROR_ACCESS_DENIED. The path to remove.
     pending: BTreeMap<String, String>,
+    /// Of those, the ones deleted the POSIX way (FileDispositionInfoEx's
+    /// FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, #1819), by key: the open
+    /// file ([`Open::object`]) whose close removes the name, whatever
+    /// other handles stay open (they read the file on, as deleted).
+    posix: BTreeMap<String, u64>,
     /// The last [`Open::object`] given.
     objects: u64,
 }
@@ -239,7 +244,7 @@ fn conflict(open: &Open, name: &str, uses: u32, share: u32) -> bool {
 
 impl Shares {
     pub const fn new() -> Self {
-        Self { files: BTreeMap::new(), pending: BTreeMap::new(), objects: 0 }
+        Self { files: BTreeMap::new(), pending: BTreeMap::new(), posix: BTreeMap::new(), objects: 0 }
     }
 
     /// Whether an open that `uses` the file and lets others do `share`
@@ -328,16 +333,34 @@ impl Shares {
     /// pending (`delete`) or not any more. ERROR_ACCESS_DENIED for a
     /// handle without delete access; None for a handle not here.
     pub fn set_disposition(&mut self, owner: Owner, delete: bool) -> Option<Result<(), u32>> {
+        self.set_disposition_ex(owner, delete, false)
+    }
+
+    /// FileDispositionInfoEx: as [`Shares::set_disposition`], `posix`
+    /// (FILE_DISPOSITION_FLAG_POSIX_SEMANTICS) the name removed as soon as
+    /// this open file's handles close, while other handles stay open
+    /// (`_FILE_DISPOSITION_INFORMATION_EX`, Microsoft Learn).
+    pub fn set_disposition_ex(&mut self, owner: Owner, delete: bool, posix: bool) -> Option<Result<(), u32>> {
         let (key, open) = self.files.iter().find_map(|(key, opens)| opens.iter().find(|o| o.owner == owner).map(|o| (key.clone(), o.clone())))?;
         if open.uses & FILE_SHARE_DELETE == 0 {
             return Some(Err(ERROR_ACCESS_DENIED));
         }
         if delete {
+            if posix {
+                self.posix.insert(key.clone(), open.object);
+            }
             self.pending.insert(key, open.path);
         } else {
+            self.posix.remove(&key);
             self.pending.remove(&key);
         }
         Some(Ok(()))
+    }
+
+    /// The host path of the file `owner`'s handle has open (the one a
+    /// deletion removes).
+    pub fn host_path_of(&self, owner: Owner) -> Option<String> {
+        self.files.values().find_map(|opens| opens.iter().find(|o| o.owner == owner).map(|o| o.path.clone()))
     }
 
     /// `path`'s name was removed (DeleteFile, the POSIX way): the handles
@@ -423,7 +446,17 @@ impl Shares {
                 // this was it: removed below).
                 self.pending.entry(key.clone()).or_insert_with(|| closing.path.clone());
             }
-            if opens.is_empty() {
+            // Deleted the POSIX way, the open file that deleted it closed
+            // (all its handles): the name goes now, the other handles read
+            // the file on, as deleted.
+            let posix = self.posix.get(key).is_some_and(|object| closed.iter().any(|c| c.object == *object) && !opens.iter().any(|o| o.object == *object));
+            if posix {
+                self.posix.remove(key);
+                for open in opens.iter_mut() {
+                    open.unlinked = true;
+                }
+            }
+            if opens.is_empty() || posix {
                 doomed.extend(self.pending.remove(key));
             }
         }
