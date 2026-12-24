@@ -121,6 +121,12 @@ pub fn win32_path(native: &str) -> Option<String> {
             if rest.len() >= 5 && rest[..5].eq_ignore_ascii_case("pipe\\") {
                 return Some(format!("\\\\.\\pipe\\{}", &rest[5..]));
             }
+            // A drive's volume (`\??\C:`, not the drive's current folder)
+            // and the disk (#1990).
+            let volume = matches!(rest.as_bytes(), [letter, b':'] if letter.is_ascii_alphabetic());
+            if volume || rest.get(..13).is_some_and(|head| head.eq_ignore_ascii_case("PhysicalDrive")) {
+                return Some(format!("\\\\.\\{rest}"));
+            }
             return Some(rest.to_string());
         }
     }
@@ -1427,6 +1433,10 @@ mod tests {
         assert_eq!(win32_path("\\Device\\NamedPipe\\a").as_deref(), Some("\\\\.\\pipe\\a"));
         assert_eq!(win32_path("\\??\\UNC\\server\\share").as_deref(), Some("\\\\server\\share"));
         assert_eq!(win32_path("\\Device\\KsecDD"), None);
+        // A volume and the disk are devices, not a drive's folder (#1990).
+        assert_eq!(win32_path("\\??\\C:").as_deref(), Some("\\\\.\\C:"));
+        assert_eq!(win32_path("\\??\\PhysicalDrive0").as_deref(), Some("\\\\.\\PhysicalDrive0"));
+        assert_eq!(win32_path("\\??\\C:\\").as_deref(), Some("C:\\"));
         assert_eq!(win32_path("C:\\a").as_deref(), Some("C:\\a"));
     }
 

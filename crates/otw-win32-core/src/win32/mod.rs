@@ -534,6 +534,8 @@ const HANDLES_FOR_32_BIT: &[&str] = &[
     "ReadFile", "WriteFile", "GetFileType", "CancelIo", "CancelIoEx", "TransactNamedPipe", "FlushFileBuffers",
     // A pipe end as a file (#1869).
     "GetFileInformationByHandleEx", "GetFileInformationByHandle",
+    // A volume or the disk (#1990).
+    "DeviceIoControl", "GetFileSize", "GetFileSizeEx", "GetVolumeInformationByHandleW", "GetFinalPathNameByHandleW",
 ];
 
 /// Whether a 32-bit program's call goes to `ipc` (see `PIPES_FOR_32_BIT`).

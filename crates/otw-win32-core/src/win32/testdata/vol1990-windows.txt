@@ -1,0 +1,800 @@
+elevated: administrator 1
+ open \\.\C: access 00000000 share 3 disposition 1 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 2 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 3 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 4 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\C: access 00020000 share 3 disposition 1 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 2 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 3 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 4 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\C: access 00000080 share 3 disposition 1 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 2 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 3 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 4 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\C: access 80000000 share 3 disposition 1 -> fail err 5
+ open \\.\C: access 80000000 share 3 disposition 2 -> fail err 5
+ open \\.\C: access 80000000 share 3 disposition 3 -> handle err 0
+ open \\.\C: access 80000000 share 3 disposition 4 -> handle err 183
+ open \\.\C: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\C: access c0000000 share 3 disposition 1 -> fail err 5
+ open \\.\C: access c0000000 share 3 disposition 2 -> fail err 5
+ open \\.\C: access c0000000 share 3 disposition 3 -> handle err 0
+ open \\.\C: access c0000000 share 3 disposition 4 -> handle err 183
+ open \\.\C: access c0000000 share 3 disposition 5 -> fail err 87
+ open \\.\c: access 00000000 share 3 disposition 1 -> handle err 0
+ open \\.\c: access 00000000 share 3 disposition 2 -> handle err 0
+ open \\.\c: access 00000000 share 3 disposition 3 -> handle err 0
+ open \\.\c: access 00000000 share 3 disposition 4 -> handle err 0
+ open \\.\c: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\c: access 00020000 share 3 disposition 1 -> handle err 0
+ open \\.\c: access 00020000 share 3 disposition 2 -> handle err 0
+ open \\.\c: access 00020000 share 3 disposition 3 -> handle err 0
+ open \\.\c: access 00020000 share 3 disposition 4 -> handle err 0
+ open \\.\c: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\c: access 00000080 share 3 disposition 1 -> handle err 0
+ open \\.\c: access 00000080 share 3 disposition 2 -> handle err 0
+ open \\.\c: access 00000080 share 3 disposition 3 -> handle err 0
+ open \\.\c: access 00000080 share 3 disposition 4 -> handle err 0
+ open \\.\c: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\c: access 80000000 share 3 disposition 1 -> fail err 5
+ open \\.\c: access 80000000 share 3 disposition 2 -> fail err 5
+ open \\.\c: access 80000000 share 3 disposition 3 -> handle err 0
+ open \\.\c: access 80000000 share 3 disposition 4 -> handle err 183
+ open \\.\c: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\c: access c0000000 share 3 disposition 1 -> fail err 5
+ open \\.\c: access c0000000 share 3 disposition 2 -> fail err 5
+ open \\.\c: access c0000000 share 3 disposition 3 -> handle err 0
+ open \\.\c: access c0000000 share 3 disposition 4 -> handle err 183
+ open \\.\c: access c0000000 share 3 disposition 5 -> fail err 87
+ open \\?\C: access 00000000 share 3 disposition 1 -> handle err 0
+ open \\?\C: access 00000000 share 3 disposition 2 -> handle err 0
+ open \\?\C: access 00000000 share 3 disposition 3 -> handle err 0
+ open \\?\C: access 00000000 share 3 disposition 4 -> handle err 0
+ open \\?\C: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\?\C: access 00020000 share 3 disposition 1 -> handle err 0
+ open \\?\C: access 00020000 share 3 disposition 2 -> handle err 0
+ open \\?\C: access 00020000 share 3 disposition 3 -> handle err 0
+ open \\?\C: access 00020000 share 3 disposition 4 -> handle err 0
+ open \\?\C: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\?\C: access 00000080 share 3 disposition 1 -> handle err 0
+ open \\?\C: access 00000080 share 3 disposition 2 -> handle err 0
+ open \\?\C: access 00000080 share 3 disposition 3 -> handle err 0
+ open \\?\C: access 00000080 share 3 disposition 4 -> handle err 0
+ open \\?\C: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\?\C: access 80000000 share 3 disposition 1 -> fail err 5
+ open \\?\C: access 80000000 share 3 disposition 2 -> fail err 5
+ open \\?\C: access 80000000 share 3 disposition 3 -> handle err 0
+ open \\?\C: access 80000000 share 3 disposition 4 -> handle err 183
+ open \\?\C: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\?\C: access c0000000 share 3 disposition 1 -> fail err 5
+ open \\?\C: access c0000000 share 3 disposition 2 -> fail err 5
+ open \\?\C: access c0000000 share 3 disposition 3 -> handle err 0
+ open \\?\C: access c0000000 share 3 disposition 4 -> handle err 183
+ open \\?\C: access c0000000 share 3 disposition 5 -> fail err 87
+ open \\.\C:\ access 00000000 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access 00000000 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access 00000000 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access 00000000 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\C:\ access 00020000 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access 00020000 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access 00020000 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access 00020000 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\C:\ access 00000080 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access 00000080 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access 00000080 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access 00000080 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\C:\ access 80000000 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access 80000000 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access 80000000 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access 80000000 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\C:\ access c0000000 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access c0000000 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access c0000000 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access c0000000 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access c0000000 share 3 disposition 5 -> fail err 3
+ open \\.\Q: access 00000000 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access 00000000 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access 00000000 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access 00000000 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\Q: access 00020000 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access 00020000 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access 00020000 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access 00020000 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\Q: access 00000080 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access 00000080 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access 00000080 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access 00000080 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\Q: access 80000000 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access 80000000 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access 80000000 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access 80000000 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\Q: access c0000000 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access c0000000 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access c0000000 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access c0000000 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access c0000000 share 3 disposition 5 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 1 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 2 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 3 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 4 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\A: access 00020000 share 3 disposition 1 -> fail err 2
+ open \\.\A: access 00020000 share 3 disposition 2 -> fail err 2
+ open \\.\A: access 00020000 share 3 disposition 3 -> fail err 2
+ open \\.\A: access 00020000 share 3 disposition 4 -> fail err 2
+ open \\.\A: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\A: access 00000080 share 3 disposition 1 -> fail err 2
+ open \\.\A: access 00000080 share 3 disposition 2 -> fail err 2
+ open \\.\A: access 00000080 share 3 disposition 3 -> fail err 2
+ open \\.\A: access 00000080 share 3 disposition 4 -> fail err 2
+ open \\.\A: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\A: access 80000000 share 3 disposition 1 -> fail err 2
+ open \\.\A: access 80000000 share 3 disposition 2 -> fail err 2
+ open \\.\A: access 80000000 share 3 disposition 3 -> fail err 2
+ open \\.\A: access 80000000 share 3 disposition 4 -> fail err 2
+ open \\.\A: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\A: access c0000000 share 3 disposition 1 -> fail err 2
+ open \\.\A: access c0000000 share 3 disposition 2 -> fail err 2
+ open \\.\A: access c0000000 share 3 disposition 3 -> fail err 2
+ open \\.\A: access c0000000 share 3 disposition 4 -> fail err 2
+ open \\.\A: access c0000000 share 3 disposition 5 -> fail err 2
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 1 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 2 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 3 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 4 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 1 -> handle err 0
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 2 -> handle err 0
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 3 -> handle err 0
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 4 -> handle err 0
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 1 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 2 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 3 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 4 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 1 -> fail err 87
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 2 -> fail err 87
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 3 -> handle err 0
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 4 -> fail err 87
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 1 -> fail err 87
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 2 -> fail err 87
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 3 -> handle err 0
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 4 -> fail err 87
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 5 -> fail err 1
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 1 -> handle err 0
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 2 -> handle err 0
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 3 -> handle err 0
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 4 -> handle err 0
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 1 -> handle err 0
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 2 -> handle err 0
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 3 -> handle err 0
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 4 -> handle err 0
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 1 -> handle err 0
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 2 -> handle err 0
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 3 -> handle err 0
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 4 -> handle err 0
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 1 -> fail err 87
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 2 -> fail err 87
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 3 -> handle err 0
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 4 -> fail err 87
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 1 -> fail err 87
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 2 -> fail err 87
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 3 -> handle err 0
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 4 -> fail err 87
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 5 -> fail err 1
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 5 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 1 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 2 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 3 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 4 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\C access 00020000 share 3 disposition 1 -> fail err 2
+ open \\.\C access 00020000 share 3 disposition 2 -> fail err 2
+ open \\.\C access 00020000 share 3 disposition 3 -> fail err 2
+ open \\.\C access 00020000 share 3 disposition 4 -> fail err 2
+ open \\.\C access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\C access 00000080 share 3 disposition 1 -> fail err 2
+ open \\.\C access 00000080 share 3 disposition 2 -> fail err 2
+ open \\.\C access 00000080 share 3 disposition 3 -> fail err 2
+ open \\.\C access 00000080 share 3 disposition 4 -> fail err 2
+ open \\.\C access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\C access 80000000 share 3 disposition 1 -> fail err 2
+ open \\.\C access 80000000 share 3 disposition 2 -> fail err 2
+ open \\.\C access 80000000 share 3 disposition 3 -> fail err 2
+ open \\.\C access 80000000 share 3 disposition 4 -> fail err 2
+ open \\.\C access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\C access c0000000 share 3 disposition 1 -> fail err 2
+ open \\.\C access c0000000 share 3 disposition 2 -> fail err 2
+ open \\.\C access c0000000 share 3 disposition 3 -> fail err 2
+ open \\.\C access c0000000 share 3 disposition 4 -> fail err 2
+ open \\.\C access c0000000 share 3 disposition 5 -> fail err 2
+ open \\.\C: access 00000000 share 0 disposition 3 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 3 backup -> handle err 0
+ open \\.\C: access 00020000 share 0 disposition 3 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 3 backup -> handle err 0
+ open \\.\C: access 00000080 share 0 disposition 3 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 3 backup -> handle err 0
+ open \\.\C: access 80000000 share 0 disposition 3 -> fail err 32
+ open \\.\C: access 80000000 share 3 disposition 3 backup -> handle err 0
+ handle \\.\C: access 00000000 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 1
+  GetFileSize INVALID high untouched err 1
+  GetVolumeInformationByHandleW 0 err 1 fs "" component 0 flags 00000000
+  GetFinalPathNameByHandleW 0 err 1 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 3
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 0 err 5 got untouched
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 3 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 1 err 0 got 32 extents 1 disk 0
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 1 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 1 got untouched
+  ReadFile 512 -> 0 err 5 got 0 oem ""
+  ReadFile 100 -> 0 err 5 got 0 oem ""
+ handle \\.\C: access 00020000 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 1
+  GetFileSize INVALID high untouched err 1
+  GetVolumeInformationByHandleW 0 err 1 fs "" component 0 flags 00000000
+  GetFinalPathNameByHandleW 0 err 1 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 3
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 0 err 5 got untouched
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 3 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 1 err 0 got 32 extents 1 disk 0
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 1 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 1 got untouched
+  ReadFile 512 -> 0 err 5 got 0 oem ""
+  ReadFile 100 -> 0 err 5 got 0 oem ""
+ handle \\.\C: access 00000080 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 1
+  GetFileSize INVALID high untouched err 1
+  GetVolumeInformationByHandleW 0 err 1 fs "" component 0 flags 00000000
+  GetFinalPathNameByHandleW 0 err 1 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 3
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 0 err 5 got untouched
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 3 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 1 err 0 got 32 extents 1 disk 0
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 1 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 1 got untouched
+  ReadFile 512 -> 0 err 5 got 0 oem ""
+  ReadFile 100 -> 0 err 5 got 0 oem ""
+ handle \\.\C: access 80000000 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 87
+  GetFileSize INVALID high untouched err 87
+  GetVolumeInformationByHandleW 1 err 0 fs "NTFS" component 255 flags 03e72eff
+  GetFinalPathNameByHandleW 0 err 87 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 1 err 0 got 0
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 1 err 0 got 0
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 3
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 1 err 0 got 8 length nonzero
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 3 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 1 err 0 got 32 extents 1 disk 0
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 1 err 0 got 0
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 1 err 0 got 96 bytes/sector 512 bytes/cluster 4096 bytes/record 1024 clusters/record 0
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 1 err 0 got 128 bytes/sector 512 bytes/cluster 4096 bytes/record 1024 clusters/record 0 extended size 32 version 3.1
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 122 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 1 got untouched
+  ReadFile 512 -> 1 err 0 got 512 oem "NTFS    "
+  ReadFile 100 -> 0 err 87 got 0 oem ""
+ handle \\.\PhysicalDrive0 access 00000000 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 1
+  GetFileSize INVALID high untouched err 1
+  GetVolumeInformationByHandleW 0 err 1 fs "" component 0 flags 00000000
+  GetFinalPathNameByHandleW 0 err 1 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 0
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 0 err 5 got untouched
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 0 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 0 err 1 got untouched
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 1 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 1 got untouched
+  ReadFile 512 -> 0 err 5 got 0 oem ""
+  ReadFile 100 -> 0 err 5 got 0 oem ""
+ handle \\.\PhysicalDrive0 access 80000000 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 1
+  GetFileSize INVALID high untouched err 1
+  GetVolumeInformationByHandleW 1 err 0 fs "RAW" component 0 flags 00000000
+  GetFinalPathNameByHandleW 0 err 1 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 1 err 0 got 0
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 1 err 0 got 0
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 0
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 1 err 0 got 8 length nonzero
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 0 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 0 err 1 got untouched
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 0 err 87 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 0 err 87 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 0 err 87 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 87 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 87 got untouched
+  ReadFile 512 -> 1 err 0 got 512 oem ""
+  ReadFile 100 -> 0 err 87 got 0 oem ""
+ GetFileAttributesW \\.\C: -> ffffffff err 87
+ GetFileAttributesW \\.\C:\ -> 00000016 err 0
+ GetFileAttributesW \\.\Q: -> ffffffff err 2
+ GetFileAttributesW \\.\PhysicalDrive0 -> ffffffff err 1
+ GetFileAttributesW C:\c: -> ffffffff err 123
+unprivileged: administrator 0
+ open \\.\C: access 00000000 share 3 disposition 1 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 2 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 3 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 4 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\C: access 00020000 share 3 disposition 1 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 2 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 3 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 4 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\C: access 00000080 share 3 disposition 1 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 2 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 3 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 4 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\C: access 80000000 share 3 disposition 1 -> fail err 5
+ open \\.\C: access 80000000 share 3 disposition 2 -> fail err 5
+ open \\.\C: access 80000000 share 3 disposition 3 -> fail err 5
+ open \\.\C: access 80000000 share 3 disposition 4 -> fail err 5
+ open \\.\C: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\C: access c0000000 share 3 disposition 1 -> fail err 5
+ open \\.\C: access c0000000 share 3 disposition 2 -> fail err 5
+ open \\.\C: access c0000000 share 3 disposition 3 -> fail err 5
+ open \\.\C: access c0000000 share 3 disposition 4 -> fail err 5
+ open \\.\C: access c0000000 share 3 disposition 5 -> fail err 5
+ open \\.\c: access 00000000 share 3 disposition 1 -> handle err 0
+ open \\.\c: access 00000000 share 3 disposition 2 -> handle err 0
+ open \\.\c: access 00000000 share 3 disposition 3 -> handle err 0
+ open \\.\c: access 00000000 share 3 disposition 4 -> handle err 0
+ open \\.\c: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\c: access 00020000 share 3 disposition 1 -> handle err 0
+ open \\.\c: access 00020000 share 3 disposition 2 -> handle err 0
+ open \\.\c: access 00020000 share 3 disposition 3 -> handle err 0
+ open \\.\c: access 00020000 share 3 disposition 4 -> handle err 0
+ open \\.\c: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\c: access 00000080 share 3 disposition 1 -> handle err 0
+ open \\.\c: access 00000080 share 3 disposition 2 -> handle err 0
+ open \\.\c: access 00000080 share 3 disposition 3 -> handle err 0
+ open \\.\c: access 00000080 share 3 disposition 4 -> handle err 0
+ open \\.\c: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\c: access 80000000 share 3 disposition 1 -> fail err 5
+ open \\.\c: access 80000000 share 3 disposition 2 -> fail err 5
+ open \\.\c: access 80000000 share 3 disposition 3 -> fail err 5
+ open \\.\c: access 80000000 share 3 disposition 4 -> fail err 5
+ open \\.\c: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\c: access c0000000 share 3 disposition 1 -> fail err 5
+ open \\.\c: access c0000000 share 3 disposition 2 -> fail err 5
+ open \\.\c: access c0000000 share 3 disposition 3 -> fail err 5
+ open \\.\c: access c0000000 share 3 disposition 4 -> fail err 5
+ open \\.\c: access c0000000 share 3 disposition 5 -> fail err 5
+ open \\?\C: access 00000000 share 3 disposition 1 -> handle err 0
+ open \\?\C: access 00000000 share 3 disposition 2 -> handle err 0
+ open \\?\C: access 00000000 share 3 disposition 3 -> handle err 0
+ open \\?\C: access 00000000 share 3 disposition 4 -> handle err 0
+ open \\?\C: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\?\C: access 00020000 share 3 disposition 1 -> handle err 0
+ open \\?\C: access 00020000 share 3 disposition 2 -> handle err 0
+ open \\?\C: access 00020000 share 3 disposition 3 -> handle err 0
+ open \\?\C: access 00020000 share 3 disposition 4 -> handle err 0
+ open \\?\C: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\?\C: access 00000080 share 3 disposition 1 -> handle err 0
+ open \\?\C: access 00000080 share 3 disposition 2 -> handle err 0
+ open \\?\C: access 00000080 share 3 disposition 3 -> handle err 0
+ open \\?\C: access 00000080 share 3 disposition 4 -> handle err 0
+ open \\?\C: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\?\C: access 80000000 share 3 disposition 1 -> fail err 5
+ open \\?\C: access 80000000 share 3 disposition 2 -> fail err 5
+ open \\?\C: access 80000000 share 3 disposition 3 -> fail err 5
+ open \\?\C: access 80000000 share 3 disposition 4 -> fail err 5
+ open \\?\C: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\?\C: access c0000000 share 3 disposition 1 -> fail err 5
+ open \\?\C: access c0000000 share 3 disposition 2 -> fail err 5
+ open \\?\C: access c0000000 share 3 disposition 3 -> fail err 5
+ open \\?\C: access c0000000 share 3 disposition 4 -> fail err 5
+ open \\?\C: access c0000000 share 3 disposition 5 -> fail err 5
+ open \\.\C:\ access 00000000 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access 00000000 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access 00000000 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access 00000000 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\C:\ access 00020000 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access 00020000 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access 00020000 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access 00020000 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\C:\ access 00000080 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access 00000080 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access 00000080 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access 00000080 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\C:\ access 80000000 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access 80000000 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access 80000000 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access 80000000 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\C:\ access c0000000 share 3 disposition 1 -> fail err 3
+ open \\.\C:\ access c0000000 share 3 disposition 2 -> fail err 3
+ open \\.\C:\ access c0000000 share 3 disposition 3 -> fail err 3
+ open \\.\C:\ access c0000000 share 3 disposition 4 -> fail err 3
+ open \\.\C:\ access c0000000 share 3 disposition 5 -> fail err 3
+ open \\.\Q: access 00000000 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access 00000000 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access 00000000 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access 00000000 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\Q: access 00020000 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access 00020000 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access 00020000 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access 00020000 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\Q: access 00000080 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access 00000080 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access 00000080 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access 00000080 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\Q: access 80000000 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access 80000000 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access 80000000 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access 80000000 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\Q: access c0000000 share 3 disposition 1 -> fail err 2
+ open \\.\Q: access c0000000 share 3 disposition 2 -> fail err 2
+ open \\.\Q: access c0000000 share 3 disposition 3 -> fail err 2
+ open \\.\Q: access c0000000 share 3 disposition 4 -> fail err 2
+ open \\.\Q: access c0000000 share 3 disposition 5 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 1 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 2 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 3 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 4 -> fail err 2
+ open \\.\A: access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\A: access 00020000 share 3 disposition 1 -> fail err 2
+ open \\.\A: access 00020000 share 3 disposition 2 -> fail err 2
+ open \\.\A: access 00020000 share 3 disposition 3 -> fail err 2
+ open \\.\A: access 00020000 share 3 disposition 4 -> fail err 2
+ open \\.\A: access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\A: access 00000080 share 3 disposition 1 -> fail err 2
+ open \\.\A: access 00000080 share 3 disposition 2 -> fail err 2
+ open \\.\A: access 00000080 share 3 disposition 3 -> fail err 2
+ open \\.\A: access 00000080 share 3 disposition 4 -> fail err 2
+ open \\.\A: access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\A: access 80000000 share 3 disposition 1 -> fail err 2
+ open \\.\A: access 80000000 share 3 disposition 2 -> fail err 2
+ open \\.\A: access 80000000 share 3 disposition 3 -> fail err 2
+ open \\.\A: access 80000000 share 3 disposition 4 -> fail err 2
+ open \\.\A: access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\A: access c0000000 share 3 disposition 1 -> fail err 2
+ open \\.\A: access c0000000 share 3 disposition 2 -> fail err 2
+ open \\.\A: access c0000000 share 3 disposition 3 -> fail err 2
+ open \\.\A: access c0000000 share 3 disposition 4 -> fail err 2
+ open \\.\A: access c0000000 share 3 disposition 5 -> fail err 2
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 1 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 2 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 3 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 4 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 1 -> handle err 0
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 2 -> handle err 0
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 3 -> handle err 0
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 4 -> handle err 0
+ open \\.\PhysicalDrive0 access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 1 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 2 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 3 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 4 -> handle err 0
+ open \\.\PhysicalDrive0 access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 1 -> fail err 5
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 2 -> fail err 5
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 3 -> fail err 5
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 4 -> fail err 5
+ open \\.\PhysicalDrive0 access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 1 -> fail err 5
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 2 -> fail err 5
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 3 -> fail err 5
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 4 -> fail err 5
+ open \\.\PhysicalDrive0 access c0000000 share 3 disposition 5 -> fail err 5
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 1 -> handle err 0
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 2 -> handle err 0
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 3 -> handle err 0
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 4 -> handle err 0
+ open \\.\physicaldrive0 access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 1 -> handle err 0
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 2 -> handle err 0
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 3 -> handle err 0
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 4 -> handle err 0
+ open \\.\physicaldrive0 access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 1 -> handle err 0
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 2 -> handle err 0
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 3 -> handle err 0
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 4 -> handle err 0
+ open \\.\physicaldrive0 access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 1 -> fail err 5
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 2 -> fail err 5
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 3 -> fail err 5
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 4 -> fail err 5
+ open \\.\physicaldrive0 access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 1 -> fail err 5
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 2 -> fail err 5
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 3 -> fail err 5
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 4 -> fail err 5
+ open \\.\physicaldrive0 access c0000000 share 3 disposition 5 -> fail err 5
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 1 -> fail err 2
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 2 -> fail err 2
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 3 -> fail err 2
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 4 -> fail err 2
+ open \\.\PhysicalDrive9 access c0000000 share 3 disposition 5 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 1 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 2 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 3 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 4 -> fail err 2
+ open \\.\C access 00000000 share 3 disposition 5 -> fail err 87
+ open \\.\C access 00020000 share 3 disposition 1 -> fail err 2
+ open \\.\C access 00020000 share 3 disposition 2 -> fail err 2
+ open \\.\C access 00020000 share 3 disposition 3 -> fail err 2
+ open \\.\C access 00020000 share 3 disposition 4 -> fail err 2
+ open \\.\C access 00020000 share 3 disposition 5 -> fail err 87
+ open \\.\C access 00000080 share 3 disposition 1 -> fail err 2
+ open \\.\C access 00000080 share 3 disposition 2 -> fail err 2
+ open \\.\C access 00000080 share 3 disposition 3 -> fail err 2
+ open \\.\C access 00000080 share 3 disposition 4 -> fail err 2
+ open \\.\C access 00000080 share 3 disposition 5 -> fail err 87
+ open \\.\C access 80000000 share 3 disposition 1 -> fail err 2
+ open \\.\C access 80000000 share 3 disposition 2 -> fail err 2
+ open \\.\C access 80000000 share 3 disposition 3 -> fail err 2
+ open \\.\C access 80000000 share 3 disposition 4 -> fail err 2
+ open \\.\C access 80000000 share 3 disposition 5 -> fail err 87
+ open \\.\C access c0000000 share 3 disposition 1 -> fail err 2
+ open \\.\C access c0000000 share 3 disposition 2 -> fail err 2
+ open \\.\C access c0000000 share 3 disposition 3 -> fail err 2
+ open \\.\C access c0000000 share 3 disposition 4 -> fail err 2
+ open \\.\C access c0000000 share 3 disposition 5 -> fail err 2
+ open \\.\C: access 00000000 share 0 disposition 3 -> handle err 0
+ open \\.\C: access 00000000 share 3 disposition 3 backup -> handle err 0
+ open \\.\C: access 00020000 share 0 disposition 3 -> handle err 0
+ open \\.\C: access 00020000 share 3 disposition 3 backup -> handle err 0
+ open \\.\C: access 00000080 share 0 disposition 3 -> handle err 0
+ open \\.\C: access 00000080 share 3 disposition 3 backup -> handle err 0
+ open \\.\C: access 80000000 share 0 disposition 3 -> fail err 5
+ open \\.\C: access 80000000 share 3 disposition 3 backup -> fail err 5
+ handle \\.\C: access 00000000 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 1
+  GetFileSize INVALID high untouched err 1
+  GetVolumeInformationByHandleW 0 err 1 fs "" component 0 flags 00000000
+  GetFinalPathNameByHandleW 0 err 1 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 3
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 0 err 5 got untouched
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 3 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 1 err 0 got 32 extents 1 disk 0
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 1 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 1 got untouched
+  ReadFile 512 -> 0 err 5 got 0 oem ""
+  ReadFile 100 -> 0 err 5 got 0 oem ""
+ handle \\.\C: access 00020000 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 1
+  GetFileSize INVALID high untouched err 1
+  GetVolumeInformationByHandleW 0 err 1 fs "" component 0 flags 00000000
+  GetFinalPathNameByHandleW 0 err 1 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 3
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 0 err 5 got untouched
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 3 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 1 err 0 got 32 extents 1 disk 0
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 1 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 1 got untouched
+  ReadFile 512 -> 0 err 5 got 0 oem ""
+  ReadFile 100 -> 0 err 5 got 0 oem ""
+ handle \\.\C: access 00000080 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 1
+  GetFileSize INVALID high untouched err 1
+  GetVolumeInformationByHandleW 0 err 1 fs "" component 0 flags 00000000
+  GetFinalPathNameByHandleW 0 err 1 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 3
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 0 err 5 got untouched
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 3 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 1 err 0 got 32 extents 1 disk 0
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 1 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 1 got untouched
+  ReadFile 512 -> 0 err 5 got 0 oem ""
+  ReadFile 100 -> 0 err 5 got 0 oem ""
+ handle \\.\C: access 80000000 -> fail err 5
+ handle \\.\PhysicalDrive0 access 00000000 -> handle err 0
+  GetFileType 1 err 57005
+  GetFileInformationByHandle 0 err 1
+  GetFileSize INVALID high untouched err 1
+  GetVolumeInformationByHandleW 0 err 1 fs "" component 0 flags 00000000
+  GetFinalPathNameByHandleW 0 err 1 ""
+  ioctl IOCTL_STORAGE_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_CHECK_VERIFY2 out 0 -> 1 err 0 got 0
+  ioctl IOCTL_DISK_CHECK_VERIFY out 0 -> 0 err 5 got untouched
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 12 -> 1 err 0 got 12 type 7 number 0 partition 0
+  ioctl IOCTL_STORAGE_GET_DEVICE_NUMBER out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 24 -> 1 err 0 got 24 media 12 cylinders nonzero tracks/cyl 255 sectors/track 63 bytes/sector 512
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY out 4 -> 0 err 122 got untouched
+  ioctl IOCTL_DISK_GET_DRIVE_GEOMETRY_EX out 256 -> 1 err 0 got 112 media 12 tracks/cyl 255 sectors/track 63 bytes/sector 512 size nonzero
+  ioctl IOCTL_DISK_GET_LENGTH_INFO out 8 -> 0 err 5 got untouched
+  ioctl IOCTL_DISK_GET_PARTITION_INFO_EX out 144 -> 1 err 0 got 144 style 1 number 0 length nonzero
+  ioctl IOCTL_DISK_IS_WRITABLE out 0 -> 1 err 0 got 0
+  ioctl IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS out 32 -> 0 err 1 got untouched
+  ioctl IOCTL_STORAGE_GET_HOTPLUG_INFO out 8 -> 1 err 0 got 8 size 8 media-removable 0 media-hotplug 0 device-hotplug 0
+  ioctl IOCTL_STORAGE_QUERY_PROPERTY out 1024 -> 1 err 0 got 396 version 40 size 396 type 0 removable 0 bus 17
+  ioctl FSCTL_IS_VOLUME_MOUNTED out 0 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 96 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 0 err 1 got untouched
+  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 4 -> 0 err 1 got untouched
+  ioctl unknown 0x00090FFC out 0 -> 0 err 1 got untouched
+  ReadFile 512 -> 0 err 5 got 0 oem ""
+  ReadFile 100 -> 0 err 5 got 0 oem ""
+ handle \\.\PhysicalDrive0 access 80000000 -> fail err 5
+ GetFileAttributesW \\.\C: -> ffffffff err 87
+ GetFileAttributesW \\.\C:\ -> 00000016 err 0
+ GetFileAttributesW \\.\Q: -> ffffffff err 2
+ GetFileAttributesW \\.\PhysicalDrive0 -> ffffffff err 1
+ GetFileAttributesW C:\c: -> ffffffff err 123

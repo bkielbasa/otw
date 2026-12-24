@@ -906,7 +906,7 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
     let shared = kobj::with(|k| match k.get(me, handle) {
         Some(Object::Section { .. } | Object::ReservedSection { .. } | Object::FileMapping { .. }) => Some("Section"),
         Some(Object::Thread { .. }) => Some("Thread"),
-        Some(Object::PipeEnd { .. } | Object::Mailslot { .. } | Object::MailslotFile { .. }) => Some("File"),
+        Some(Object::PipeEnd { .. } | Object::Mailslot { .. } | Object::MailslotFile { .. } | Object::Volume { .. }) => Some("File"),
         Some(Object::Process { .. }) => Some("Process"),
         // (A socket's is a file of \Device\Afd: `sock1529`.)
         Some(Object::File { .. } | Object::Leaf { .. }) => Some("File"),
@@ -940,6 +940,10 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    // A volume's or a disk's device and its handles (#1990).
+    if let Some(outcome) = volume::call(ctx, memory, name, a) {
+        return Some(outcome);
+    }
     let outcome = call_in_turn(ctx, memory, name, a);
     // (A CancelIoEx's mark on a call that was queued goes with it; a
     // handle closed while it waited for its turn through it, once it is
@@ -2837,6 +2841,7 @@ mod not_pipe;
 mod pipe_info;
 mod quota;
 mod turn;
+pub mod volume;
 mod wait_named;
 pub mod runtime_write;
 #[cfg(test)]

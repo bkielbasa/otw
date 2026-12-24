@@ -102,6 +102,9 @@ pub enum Object {
     /// A handle CreateFile opened to a mailslot, to write to it (`write`:
     /// with GENERIC_WRITE).
     MailslotFile { slot: u64, write: bool },
+    /// A handle CreateFile opened to a drive's volume or the disk (#1990):
+    /// `data` with a right to read or write its sectors.
+    Volume { device: crate::win32::ipc::volume::Device, data: bool },
 }
 
 /// A leaf's object shared between processes ([`Object::Leaf`]).
@@ -127,6 +130,7 @@ impl std::fmt::Debug for Object {
             Object::Leaf { kind, .. } => write!(f, "Leaf({kind})"),
             Object::Mailslot { slot } => write!(f, "Mailslot({slot})"),
             Object::MailslotFile { slot, write } => write!(f, "MailslotFile({slot}, write {write})"),
+            Object::Volume { device, data } => write!(f, "Volume({device:?}, data {data})"),
         }
     }
 }

@@ -1,0 +1,42 @@
+name: vol1990
+on:
+  push:
+    branches: [ci-1990]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Volume and disk device paths (#1990), the icons files bring (#1991), list views' image callbacks (#1992)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 vol1990.c advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "vol1990.exe > out\vol1990.txt 2>&1"
+          Write-Host "vol1990.exe exited with $LASTEXITCODE"
+          cl /nologo /W3 shfi1920.c shell32.lib comctl32.lib ole32.lib user32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "shfi1920.exe icons1991 > out\shfi1991.txt 2>&1"
+          Write-Host "shfi1920.exe icons1991 exited with $LASTEXITCODE"
+          cl /nologo /W3 lvimg1920.c user32.lib gdi32.lib comctl32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "lvimg1920.exe views1992 > out\lvimg1992.txt 2>&1"
+          Write-Host "lvimg1920.exe views1992 exited with $LASTEXITCODE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vol1990-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
