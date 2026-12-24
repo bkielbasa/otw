@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Guard the API functions that take a 64-bit program's pointers whole.
+
+A 64-bit program's buffers may be above 4 GiB with a low half of 0 (the
+64-bit MSYS2 runtime's heap is at 0x8_0000_0000, #1919). The 32-bit
+handlers see each argument cut to 32 bits (`args[N]`, `p(N)`); used as a
+guest address that writes the program's data at the wrong place. The
+functions listed in GUARDED were made to take their pointers whole
+(`x64::whole_arg`, `arg(N)` and the `GuestMemoryAt` / `*_at` helpers).
+This script fails when one of their match arms uses a cut argument as an
+address again: `memory.read_u32(args[2])`, `write_wide(memory, p(1), ..)`.
+
+Usage:
+  scripts/high-pointer-guard.py [--root DIR]   check the tree
+  scripts/high-pointer-guard.py --self-test    check the checker
+"""
+
+import argparse
+import os
+import re
+import sys
+
+# The functions whose pointer arguments are whole (#1919).
+GUARDED = {
+    # KERNEL32: modules, paths, files, the environment, conversions.
+    "GetModuleFileNameW", "GetModuleHandleExW", "GetModuleHandleExA",
+    "GetEnvironmentVariableW", "GetEnvironmentVariableA",
+    "SetEnvironmentVariableW", "SetEnvironmentVariableA",
+    "GetCurrentDirectoryW", "GetTempPathW", "GetFullPathNameW",
+    "GetTempFileNameW", "FindFirstFileW", "FindNextFileW",
+    "GetFileAttributesExW", "GetCompressedFileSizeW", "GetFinalPathNameByHandleW",
+    "GetFileInformationByHandle", "GetFileInformationByHandleEx",
+    "ReadFile", "WriteFile", "MultiByteToWideChar", "WideCharToMultiByte",
+    "VirtualQuery", "VirtualProtect", "K32EnumProcessModules", "EnumProcessModules",
+    "CreatePipe",
+    # ntdll: counted strings, objects, memory, times, SIDs and ACLs.
+    "RtlInitUnicodeString", "RtlInitAnsiString", "RtlDuplicateUnicodeString",
+    "RtlAnsiStringToUnicodeString", "RtlUnicodeStringToAnsiString",
+    "RtlCompareUnicodeString", "RtlEqualUnicodeString", "RtlCopyUnicodeString",
+    "RtlAppendUnicodeToString", "RtlAppendUnicodeStringToString",
+    "RtlPrefixUnicodeString", "RtlCreateUnicodeStringFromAsciiz",
+    "RtlLengthSid", "RtlCopySid", "RtlEqualSid", "RtlConvertSidToUnicodeString",
+    "RtlGetAce", "RtlFirstFreeAce", "RtlGetControlSecurityDescriptor",
+    "LdrLoadDll", "NtAllocateLocallyUniqueId", "NtQuerySystemTime",
+    "RtlGetNtVersionNumbers", "NtCreateDirectoryObject", "NtCreateSection",
+    "NtCreateEvent", "NtOpenEvent", "NtOpenProcess", "NtOpenThread",
+    "NtOpenKey", "NtOpenKeyEx", "NtCreateKey", "NtOpenSection",
+    "NtAllocateVirtualMemory", "NtFreeVirtualMemory", "NtProtectVirtualMemory",
+    # ADVAPI32: the token, SIDs, accounts.
+    "OpenProcessToken", "OpenThreadToken", "GetTokenInformation",
+    "AdjustTokenPrivileges", "LookupPrivilegeValueW", "LookupPrivilegeValueA",
+    "GetUserNameW", "GetUserNameA", "LookupAccountSidW", "LookupAccountSidA",
+    "LookupAccountNameW", "LookupAccountNameA", "CopySid", "GetLengthSid",
+    "SetSecurityDescriptorOwner", "SetSecurityDescriptorGroup",
+}
+
+# Where they are answered (the 32-bit subsystem's Win32 layer).
+ROOTS = ["crates/otw-win32-core/src/win32"]
+
+CUT = r"(?:p\(\d+\)|args\[\d+\])"
+# A cut argument as the address of a memory access or of a string helper.
+PATTERNS = [
+    re.compile(r"memory\.(?:read|write|fill)_(?:u8|u16|u32|u64|ptr|bytes)\(\s*" + CUT + r"\s*[,)+]"),
+    re.compile(r"\b(?:read_wstr|read_wide_n|write_wide|store_wide|read_cstr|read_long_cstr|write_cstr"
+               r"|unicode_string|read_counted|write_counted|write_struct|read_sid|sid_bytes)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+]
+
+ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')
+NAME = re.compile(r'"([A-Za-z0-9_]+)"')
+
+
+def indent(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+def arms(lines):
+    """(names, first line index, lines) for each match arm on names."""
+    i = 0
+    while i < len(lines):
+        m = ARM.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        depth = len(m.group(1))
+        names = NAME.findall(m.group(2))
+        body = [lines[i]]
+        j = i + 1
+        while j < len(lines):
+            line = lines[j]
+            stripped = line.strip()
+            if stripped and (indent(line) < depth or (indent(line) == depth and not stripped.startswith("}"))):
+                break
+            body.append(line)
+            j += 1
+        yield names, i, body
+        i = j if j > i + 1 else i + 1
+
+
+def check_text(path, text):
+    problems = []
+    lines = text.splitlines()
+    for names, first, body in arms(lines):
+        if not GUARDED.intersection(names):
+            continue
+        for offset, line in enumerate(body):
+            code = line.split("//", 1)[0]
+            if any(pattern.search(code) for pattern in PATTERNS):
+                problems.append(f"{path}:{first + offset + 1}: {'/'.join(n for n in names if n in GUARDED)} uses a cut argument as an address: {line.strip()}")
+    return problems
+
+
+def is_test(path):
+    base = os.path.basename(path)
+    return base.endswith("_tests.rs") or base == "tests.rs" or "/tests/" in path or "/testing" in path
+
+
+def check_tree(root):
+    problems = []
+    for top in ROOTS:
+        for folder, _, files in os.walk(os.path.join(root, top)):
+            for name in sorted(files):
+                path = os.path.join(folder, name)
+                if not name.endswith(".rs") or is_test(path):
+                    continue
+                with open(path, encoding="utf-8") as f:
+                    problems += check_text(os.path.relpath(path, root), f.read())
+    return problems
+
+
+def self_test():
+    bad = '''
+        "ReadFile" => {
+            let _ = memory.write_u32(args[3], 1);
+        }
+        "Other" => memory.write_u32(args[0], 1),
+'''
+    found = check_text("x.rs", bad)
+    assert len(found) == 1 and "ReadFile" in found[0] and "x.rs:3" in found[0], found
+    # The whole forms, a cut argument used as a value, and a comment pass.
+    good = '''
+        "ReadFile" | "Other" => {
+            let n = args[2] as usize;
+            let _ = memory.write_u32_at(w(3), 1);
+            // memory.write_u32(args[3], 1) was the bug.
+            unicode::write_wide_at(memory, w(1), &text, true);
+        }
+        "WriteFile" => ok(memory.write_u64_at(arg(0), 1).is_some() as u64),
+'''
+    assert check_text("x.rs", good) == [], check_text("x.rs", good)
+    # The string helpers and an arm's later lines are seen; the arm ends
+    # at the next one.
+    helpers = '''
+        "GetModuleFileNameW" => {
+            if x {
+                write_wide(memory, p(1), &units, true);
+            }
+        }
+        "Unguarded" => {
+            write_wide(memory, p(1), &units, true);
+        }
+        "RtlInitUnicodeString" if wide => done(unicode_string(memory, p(1)).len()),
+'''
+    found = check_text("x.rs", helpers)
+    assert len(found) == 2 and "x.rs:4" in found[0] and "RtlInitUnicodeString" in found[1], found
+    print("high-pointer-guard self-test: ok")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--root", default=".")
+    parser.add_argument("--self-test", action="store_true")
+    options = parser.parse_args()
+    if options.self_test:
+        self_test()
+        return 0
+    problems = check_tree(options.root)
+    for problem in problems:
+        print(problem)
+    if problems:
+        print(f"{len(problems)} cut pointer(s) in functions that take them whole (#1919): use x64::whole_arg / arg(N) and the *_at helpers")
+        return 1
+    print(f"high-pointer-guard: {len(GUARDED)} functions take their pointers whole")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
