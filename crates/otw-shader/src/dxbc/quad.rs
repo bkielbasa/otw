@@ -71,7 +71,12 @@ pub struct Quad {
     /// d/dy is taken upwards (OpenGL's window y, against the rows of
     /// lanes 0 1 above 2 3): its sign flips.
     pub y_up: bool,
+    /// r# by register, each by component then lane (`[component][lane]`,
+    /// the other way round from `Lanes`): what the planned steps read and
+    /// write a component of the four lanes at a time (#1946).
     temps: Vec<Lanes>,
+    /// The plan's constants for this run (`Plan::load_constants`).
+    constants: Vec<[u32; 4]>,
     indexable: Vec<Vec<Lanes>>,
     frames: Vec<Frame>,
     /// Instructions one run may take before it is taken for a runaway
@@ -93,6 +98,7 @@ impl Quad {
             divergent: false,
             y_up: false,
             temps: Vec::new(),
+            constants: Vec::new(),
             indexable: Vec::new(),
             frames: Vec::with_capacity(8),
             step_limit: STEP_LIMIT,
@@ -244,6 +250,12 @@ fn map1(x: Lanes, g: impl Fn(u32) -> u32) -> Lanes {
     x.map(|r| r.map(&g))
 }
 
+/// Lanes by component, or components by lane: the other way round.
+#[inline(always)]
+fn transposed(x: &Lanes) -> Lanes {
+    core::array::from_fn(|i| core::array::from_fn(|j| x[j][i]))
+}
+
 /// The derivatives (d/dx, d/dy) of `v` for lane `l`: its row's and its
 /// column's differences (`coarse`: the top row's and the left column's).
 /// As the pixel-at-a-time runs computed them: (neighbour - own) times 1
@@ -261,7 +273,7 @@ impl Machine<'_> {
         let Some(rel) = o.relative[dim] else { return o.index[dim] };
         let c = rel.component as usize & 3;
         let value = match rel.file {
-            file::TEMP => self.q.temps.get(rel.index[0] as usize).map_or(0, |r| r[l][c]),
+            file::TEMP => self.q.temps.get(rel.index[0] as usize).map_or(0, |r| r[c][l]),
             file::INPUT => self.q.inputs[l].get(rel.index[0] as usize).map_or(0, |r| r[c]),
             file::INDEXABLE_TEMP => self.q.indexable.get(rel.index[0] as usize).and_then(|x| x.get(rel.index[1] as usize)).map_or(0, |r| r[l][c]),
             _ => 0,
@@ -273,9 +285,9 @@ impl Machine<'_> {
         match o.file {
             file::TEMP => {
                 if o.relative[0].is_none() {
-                    self.q.temps.get(o.index[0] as usize).copied().unwrap_or_default()
+                    self.q.temps.get(o.index[0] as usize).map(transposed).unwrap_or_default()
                 } else {
-                    core::array::from_fn(|l| self.q.temps.get(self.relative_index(o, 0, l) as usize).map_or([0; 4], |r| r[l]))
+                    core::array::from_fn(|l| self.q.temps.get(self.relative_index(o, 0, l) as usize).map_or([0; 4], |r| core::array::from_fn(|c| r[c][l])))
                 }
             }
             file::INPUT => {
@@ -349,11 +361,15 @@ impl Machine<'_> {
             file::TEMP => {
                 if let Some(register) = self.q.temps.get_mut(o.index[0] as usize) {
                     if lanes == ALL && components == 0xF {
-                        *register = v;
+                        *register = transposed(&v);
                     } else {
                         for l in 0..4 {
                             if lanes & (1 << l) != 0 {
-                                put(&mut register[l], &v[l]);
+                                for c in 0..4 {
+                                    if components & (1 << c) != 0 {
+                                        register[c][l] = v[l][c];
+                                    }
+                                }
                             }
                         }
                     }
@@ -489,6 +505,9 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
     }
     let step_limit = quad.step_limit;
     let plan = if quad.plain { None } else { Some(&shader.plan) };
+    if let Some(plan) = plan {
+        plan.load_constants(&mut quad.constants, bindings);
+    }
     let mut m = Machine { program, q: quad, bindings, mask: start, derivatives: lanes.derivatives, pixels };
     let mut pc = 0usize;
     let mut steps = 0u32;

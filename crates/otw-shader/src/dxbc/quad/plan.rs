@@ -14,6 +14,12 @@
 //! does for it, bit for bit: the same functions for the arithmetic
 //! (`float2`, `float1`, `int2`, `int1`, `dot`), the same modifiers, the
 //! same saturation and the same writes.
+//!
+//! The steps work a component at a time across the four lanes (#1946):
+//! temporaries are kept by component (`Quad::temps`), so a source's
+//! component is one load and each loop is four lanes of the same
+//! operation; constants are read through the bindings once a quad
+//! (`Plan::load_constants`), not once a source.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -32,8 +38,8 @@ enum Register {
     Temp(usize),
     Input(usize),
     Immediate([u32; 4]),
-    /// cb<slot>[index].
-    Constant(u32, u32),
+    /// The plan's constant `k` (`Plan::constants`), read once a quad.
+    Constant(usize),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -69,12 +75,23 @@ pub struct Step {
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
     steps: Vec<Option<Step>>,
+    /// The constant buffer registers planned steps read, cb<slot>[index]:
+    /// read through the bindings once a quad, not once a source (#1946).
+    constants: Vec<(u32, u32)>,
 }
 
 impl Plan {
     /// The plan of `program`, instruction by instruction.
     pub fn of(program: &Program) -> Plan {
-        Plan { steps: program.instructions.iter().map(|ins| step(program, ins)).collect() }
+        let mut constants = Vec::new();
+        let steps = program.instructions.iter().map(|ins| step(program, ins, &mut constants)).collect();
+        Plan { steps, constants }
+    }
+
+    /// The constants the steps read, from `bindings` into `into`.
+    pub(super) fn load_constants(&self, into: &mut Vec<[u32; 4]>, bindings: &dyn super::Bindings) {
+        into.clear();
+        into.extend(self.constants.iter().map(|&(slot, index)| bindings.constant(slot, index)));
     }
 
     /// Instruction `pc`'s step, for a plan of `program`.
@@ -107,7 +124,7 @@ fn sources(opcode: u16) -> Option<usize> {
     })
 }
 
-fn source(program: &Program, o: &Operand) -> Option<Source> {
+fn source(program: &Program, o: &Operand, constants: &mut Vec<(u32, u32)>) -> Option<Source> {
     if o.relative.iter().any(Option::is_some) {
         return None;
     }
@@ -115,13 +132,20 @@ fn source(program: &Program, o: &Operand) -> Option<Source> {
         file::TEMP if (o.index[0] as usize) < program.temp_count as usize => Register::Temp(o.index[0] as usize),
         file::INPUT if o.dims == 1 => Register::Input(o.index[0] as usize),
         file::IMMEDIATE32 => Register::Immediate(o.value),
-        file::CONSTANT_BUFFER => Register::Constant(o.index[0], o.index[1]),
+        file::CONSTANT_BUFFER => {
+            let at = (o.index[0], o.index[1]);
+            let k = constants.iter().position(|&c| c == at).unwrap_or_else(|| {
+                constants.push(at);
+                constants.len() - 1
+            });
+            Register::Constant(k)
+        }
         _ => return None,
     };
     Some(Source { from, swizzle: o.swizzle.map(|c| c & 3), modifier: o.modifier })
 }
 
-fn step(program: &Program, ins: &Instruction) -> Option<Step> {
+fn step(program: &Program, ins: &Instruction, constants: &mut Vec<(u32, u32)>) -> Option<Step> {
     let count = sources(ins.opcode)?;
     let ops = program.operands.get(ins.first as usize..ins.first as usize + ins.count as usize)?;
     if ops.len() != count + 1 {
@@ -138,8 +162,10 @@ fn step(program: &Program, ins: &Instruction) -> Option<Step> {
     };
     let unused = Source { from: Register::Immediate([0; 4]), swizzle: [0, 1, 2, 3], modifier: 0 };
     let mut sources = [unused; 3];
+    // (The constants of an instruction left unplanned stay in the list:
+    // harmless.)
     for (slot, o) in sources.iter_mut().zip(&ops[1..]) {
-        *slot = source(program, o)?;
+        *slot = source(program, o, constants)?;
     }
     let copy = ins.opcode == op::MOV && dst.mask == 0xF && !ins.saturate && sources[0].swizzle == [0, 1, 2, 3] && sources[0].modifier == 0;
     Some(Step { opcode: ins.opcode, to, mask: dst.mask, saturate: ins.saturate, sources, copy })
@@ -172,46 +198,49 @@ fn modified(x: u32, modifier: u8, int: bool) -> u32 {
 }
 
 impl Machine<'_> {
-    /// A planned source's register in the four lanes, with its modifiers
-    /// (before its swizzle: a modifier changes every component alike).
+    /// Component `c` of a planned source (through its swizzle) in the four
+    /// lanes, with its modifiers. Temporaries are kept by component
+    /// (`Quad::temps`), so a temporary's is one load.
     #[inline(always)]
-    fn lanes(&self, s: &Source, int: bool) -> Lanes {
-        let mut v = match s.from {
-            Register::Temp(i) => self.q.temps.get(i).copied().unwrap_or_default(),
-            Register::Input(i) => core::array::from_fn(|l| self.q.inputs[l].get(i).copied().unwrap_or_default()),
-            Register::Immediate(v) => [v; 4],
-            Register::Constant(slot, index) => [self.bindings.constant(slot, index); 4],
+    fn column(&self, s: &Source, c: usize, int: bool) -> [u32; 4] {
+        let ch = s.swizzle[c] as usize;
+        let v = match s.from {
+            Register::Temp(i) => match self.q.temps.get(i) {
+                Some(r) => r[ch],
+                None => [0; 4],
+            },
+            Register::Input(i) => core::array::from_fn(|l| self.q.inputs[l].get(i).map_or(0, |r| r[ch])),
+            Register::Immediate(v) => [v[ch]; 4],
+            Register::Constant(k) => [self.q.constants.get(k).map_or(0, |r| r[ch]); 4],
         };
         if s.modifier != 0 {
-            for x in v.iter_mut().flatten() {
-                *x = modified(*x, s.modifier, int);
-            }
+            v.map(|x| modified(x, s.modifier, int))
+        } else {
+            v
         }
-        v
     }
 
-    /// Write the components of `v` the step's mask names, in the lanes
-    /// running, as `Machine::write` does.
+    /// Write the components of `v` (by component, then lane) the step's
+    /// mask names, in the lanes running, as `Machine::write` does.
     #[inline(always)]
     fn put(&mut self, s: &Step, v: &Lanes, sat: bool) {
         let (lanes, components) = (self.mask, s.mask);
-        let put = |register: &mut [u32; 4], value: &[u32; 4]| {
-            for c in 0..4 {
-                if components & (1 << c) != 0 {
-                    register[c] = if sat { saturate(value[c]) } else { value[c] };
-                }
-            }
-        };
         match s.to {
             To::Temp(i) => {
                 if let Some(register) = self.q.temps.get_mut(i) {
-                    if lanes == super::ALL && components == 0xF && !sat {
-                        *register = *v;
-                        return;
-                    }
-                    for l in 0..4 {
-                        if lanes & (1 << l) != 0 {
-                            put(&mut register[l], &v[l]);
+                    for c in 0..4 {
+                        if components & (1 << c) == 0 {
+                            continue;
+                        }
+                        let value = if sat { v[c].map(saturate) } else { v[c] };
+                        if lanes == super::ALL {
+                            register[c] = value;
+                        } else {
+                            for l in 0..4 {
+                                if lanes & (1 << l) != 0 {
+                                    register[c][l] = value[l];
+                                }
+                            }
                         }
                     }
                 }
@@ -220,7 +249,11 @@ impl Machine<'_> {
                 for l in 0..4 {
                     if lanes & (1 << l) != 0 {
                         if let Some(register) = self.q.outputs[l].get_mut(i) {
-                            put(register, &v[l]);
+                            for c in 0..4 {
+                                if components & (1 << c) != 0 {
+                                    register[c] = if sat { saturate(v[c][l]) } else { v[c][l] };
+                                }
+                            }
                         }
                     }
                 }
@@ -230,15 +263,11 @@ impl Machine<'_> {
 
     #[inline(always)]
     fn unary(&mut self, s: &Step, int: bool, sat: bool, g: impl Fn(u32) -> u32) {
-        let x = self.lanes(&s.sources[0], int);
-        let sx = s.sources[0].swizzle;
         let mut out: Lanes = [[0; 4]; 4];
         for c in 0..4 {
             if s.mask & (1 << c) != 0 {
-                let cx = sx[c] as usize;
-                for l in 0..4 {
-                    out[l][c] = g(x[l][cx]);
-                }
+                let x = self.column(&s.sources[0], c, int);
+                out[c] = x.map(&g);
             }
         }
         self.put(s, &out, sat);
@@ -246,15 +275,11 @@ impl Machine<'_> {
 
     #[inline(always)]
     fn binary(&mut self, s: &Step, int: bool, sat: bool, g: impl Fn(u32, u32) -> u32) {
-        let (x, y) = (self.lanes(&s.sources[0], int), self.lanes(&s.sources[1], int));
-        let (sx, sy) = (s.sources[0].swizzle, s.sources[1].swizzle);
         let mut out: Lanes = [[0; 4]; 4];
         for c in 0..4 {
             if s.mask & (1 << c) != 0 {
-                let (cx, cy) = (sx[c] as usize, sy[c] as usize);
-                for l in 0..4 {
-                    out[l][c] = g(x[l][cx], y[l][cy]);
-                }
+                let (x, y) = (self.column(&s.sources[0], c, int), self.column(&s.sources[1], c, int));
+                out[c] = core::array::from_fn(|l| g(x[l], y[l]));
             }
         }
         self.put(s, &out, sat);
@@ -264,15 +289,11 @@ impl Machine<'_> {
     /// condition), `int`: the other two.
     #[inline(always)]
     fn ternary(&mut self, s: &Step, int_first: bool, int: bool, sat: bool, g: impl Fn(u32, u32, u32) -> u32) {
-        let (x, y, z) = (self.lanes(&s.sources[0], int_first), self.lanes(&s.sources[1], int), self.lanes(&s.sources[2], int));
-        let (sx, sy, sz) = (s.sources[0].swizzle, s.sources[1].swizzle, s.sources[2].swizzle);
         let mut out: Lanes = [[0; 4]; 4];
         for c in 0..4 {
             if s.mask & (1 << c) != 0 {
-                let (cx, cy, cz) = (sx[c] as usize, sy[c] as usize, sz[c] as usize);
-                for l in 0..4 {
-                    out[l][c] = g(x[l][cx], y[l][cy], z[l][cz]);
-                }
+                let (x, y, z) = (self.column(&s.sources[0], c, int_first), self.column(&s.sources[1], c, int), self.column(&s.sources[2], c, int));
+                out[c] = core::array::from_fn(|l| g(x[l], y[l], z[l]));
             }
         }
         self.put(s, &out, sat);
@@ -282,15 +303,17 @@ impl Machine<'_> {
     /// every component written.
     #[inline(always)]
     fn dot(&mut self, s: &Step, n: usize) {
-        let (x, y) = (self.lanes(&s.sources[0], false), self.lanes(&s.sources[1], false));
-        let (sx, sy) = (s.sources[0].swizzle, s.sources[1].swizzle);
-        let mut out: Lanes = [[0; 4]; 4];
-        for l in 0..4 {
-            let a: [f32; 4] = core::array::from_fn(|i| f(x[l][sx[i] as usize]));
-            let c: [f32; 4] = core::array::from_fn(|i| f(y[l][sy[i] as usize]));
-            out[l] = [dot(a, c, n); 4];
+        let mut a = [[0.0f32; 4]; 4];
+        let mut b = [[0.0f32; 4]; 4];
+        for i in 0..n {
+            let (x, y) = (self.column(&s.sources[0], i, false), self.column(&s.sources[1], i, false));
+            for l in 0..4 {
+                a[l][i] = f(x[l]);
+                b[l][i] = f(y[l]);
+            }
         }
-        self.put(s, &out, s.saturate);
+        let d: [u32; 4] = core::array::from_fn(|l| dot(a[l], b[l], n));
+        self.put(s, &[d; 4], s.saturate);
     }
 
     /// Run a planned instruction.
@@ -331,7 +354,7 @@ impl Machine<'_> {
         // The most common first (most of what OTW's HLSL compiler emits
         // is mov): a whole register copied needs no loop.
         if s.copy {
-            let v = self.lanes(&s.sources[0], false);
+            let v: Lanes = core::array::from_fn(|c| self.column(&s.sources[0], c, false));
             return self.put(s, &v, false);
         }
         match s.opcode {
