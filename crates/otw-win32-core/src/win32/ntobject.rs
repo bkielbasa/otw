@@ -319,11 +319,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_ptr_at(arg(0), u64::from(handle));
             done(if existed { STATUS_OBJECT_NAME_EXISTS } else { STATUS_SUCCESS })
         }
-        // (&handle, access, attributes).
-        "NtOpenEvent" => done(make(ctx, memory, "OpenEventW", arg(0), arg(2), &[p(1)], false)),
-        "NtOpenMutant" => done(make(ctx, memory, "OpenMutexW", arg(0), arg(2), &[p(1)], false)),
-        "NtOpenSemaphore" => done(make(ctx, memory, "OpenSemaphoreW", arg(0), arg(2), &[p(1)], false)),
-        "NtOpenSection" => done(make(ctx, memory, "OpenFileMappingW", arg(0), arg(2), &[p(1)], false)),
+        // (&handle, access, attributes): the access a value.
+        "NtOpenEvent" => done(make(ctx, memory, "OpenEventW", arg(0), arg(2), &[p(1)], false)), // guard: values
+        "NtOpenMutant" => done(make(ctx, memory, "OpenMutexW", arg(0), arg(2), &[p(1)], false)), // guard: values
+        "NtOpenSemaphore" => done(make(ctx, memory, "OpenSemaphoreW", arg(0), arg(2), &[p(1)], false)), // guard: values
+        "NtOpenSection" => done(make(ctx, memory, "OpenFileMappingW", arg(0), arg(2), &[p(1)], false)), // guard: values
         // (event, &previous state or NULL).
         "NtSetEvent" | "NtResetEvent" | "NtPulseEvent" | "NtClearEvent" => {
             let before = previous(ctx, p(0));

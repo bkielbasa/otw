@@ -181,12 +181,14 @@ const NOACCESS: u32 = 998;
 const PRIVILEGE_SET_SIZE: u32 = 20;
 
 /// Where a program's security descriptor keeps its parts.
-fn descriptor_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<descriptor::Parts> {
+fn descriptor_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: impl Into<u64>) -> Option<descriptor::Parts> {
+    // (A whole address: a 64-bit program's may be above 4 GiB, #2019.)
+    let va = va.into();
     if va == 0 {
         return None;
     }
-    let head = memory.read_bytes(va, 40).or_else(|| memory.read_bytes(va, 20))?;
-    descriptor::parts(&head, va as u64, crate::win32::ptr_size(ctx) == 8)
+    let head = memory.read_bytes_at(va, 40).or_else(|| memory.read_bytes_at(va, 20))?;
+    descriptor::parts(&head, va, crate::win32::ptr_size(ctx) == 8)
 }
 
 /// The SID at `va`, a whole address (#1919).

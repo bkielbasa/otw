@@ -392,7 +392,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn name_arg(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
+/// An object's name at `va`, a whole address (#2019).
+fn name_arg(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<String> {
     if va == 0 {
         return None;
     }

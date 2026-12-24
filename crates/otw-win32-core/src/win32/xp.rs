@@ -380,8 +380,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if file != 0 && !image {
                 crate::win32::mapped_file::made(ctx, handle, file);
             }
-            // Inheritable as its SECURITY_ATTRIBUTES say (#1400).
-            crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, args[1]));
+            // Inheritable as its SECURITY_ATTRIBUTES say (#1400), read at
+            // their whole address (#2019).
+            let attributes = crate::win32::x64::whole_arg(ctx, args, 1);
+            crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, attributes));
             // The handle's rights follow the protection (#1368:
             // `sync::access`; an image's were not measured: every right).
             use crate::win32::sync::access;

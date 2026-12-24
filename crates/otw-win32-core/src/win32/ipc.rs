@@ -1812,7 +1812,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let Some(handle) = handle else {
                 return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, 0);
             };
-            if inherits(memory, p(1)) {
+            // (The attributes whole: a 64-bit program's may be above 4
+            // GiB, #2019.)
+            if inherits(memory, arg(1)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
             }
             // The handle's rights follow the protection (#1368: `access`).
@@ -1822,7 +1824,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if let Some(key) = &section_name {
                 kobj::secure_default(ctx, key, handle);
                 let id = kobj::with(|k| k.object_id(me, handle)).unwrap_or(0);
-                crate::win32::security::api::secure_new_object(ctx, memory, crate::win32::security::object_acl::Object::Kernel(id), p(1));
+                crate::win32::security::api::secure_new_object(ctx, memory, crate::win32::security::object_acl::Object::Kernel(id), arg(1));
             }
             if trace(ctx) {
                 eprintln!("[ipc {me}] CreateFileMapping {size:#x} {section_name:?} = {handle:#x}");

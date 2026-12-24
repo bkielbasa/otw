@@ -16,34 +16,37 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let wide = name.ends_with('W');
     let thread = memory.current_thread();
+    // A 64-bit program's name and SECURITY_ATTRIBUTES whole: they may be
+    // above 4 GiB (#2019).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         "GetCurrentThreadId" => ok(thread),
         "CreateEventA" | "CreateEventW" => {
             // (security, manual reset, initially signalled, name)
-            let name = name_arg(memory, args[3], wide);
+            let name = name_arg(memory, arg(3), wide);
             let handle = create(ctx, name, Object::Event { manual: args[1] != 0, signaled: args[2] != 0 });
-            secure_created(ctx, memory, handle, args[0]);
-            ok(inheritable(ctx, handle, inherits(memory, args[0])))
+            secure_created(ctx, memory, handle, arg(0));
+            ok(inheritable(ctx, handle, inherits(memory, arg(0))))
         }
         "CreateMutexA" | "CreateMutexW" => {
             // (security, initially owned, name)
-            let name = name_arg(memory, args[2], wide);
+            let name = name_arg(memory, arg(2), wide);
             let owned = args[1] != 0;
             let handle = create(
                 ctx,
                 name,
                 Object::Mutex { owner: if owned { thread } else { 0 }, count: u32::from(owned), abandoned: false },
             );
-            secure_created(ctx, memory, handle, args[0]);
-            ok(inheritable(ctx, handle, inherits(memory, args[0])))
+            secure_created(ctx, memory, handle, arg(0));
+            ok(inheritable(ctx, handle, inherits(memory, arg(0))))
         }
         "CreateSemaphoreA" | "CreateSemaphoreW" => {
             // (security, initial count, maximum, name)
-            let name = name_arg(memory, args[3], wide);
+            let name = name_arg(memory, arg(3), wide);
             let label = format!("{name:?}");
             let handle = create(ctx, name, Object::Semaphore { count: args[1], max: args[2].max(1) });
-            secure_created(ctx, memory, handle, args[0]);
-            let handle = inheritable(ctx, handle, inherits(memory, args[0]));
+            secure_created(ctx, memory, handle, arg(0));
+            let handle = inheritable(ctx, handle, inherits(memory, arg(0)));
             if trace_semaphores() {
                 let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
                 eprintln!("[sem] thread {} creates {handle:#x} {label} count {} max {}: {stack}", thread_label(thread), args[1], args[2]);
@@ -52,7 +55,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "OpenEventA" | "OpenEventW" | "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA" | "OpenSemaphoreW" => {
             // (access, inherit, name)
-            let object = name_arg(memory, args[2], wide);
+            let object = name_arg(memory, arg(2), wide);
             let kind = match name {
                 "OpenEventA" | "OpenEventW" => ObjectKind::Event,
                 "OpenMutexA" | "OpenMutexW" => ObjectKind::Mutex,

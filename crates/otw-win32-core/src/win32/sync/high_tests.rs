@@ -226,3 +226,114 @@ fn create_thread_writes_its_id_at_the_whole_address() {
     assert_eq!(t.read_u32_at(id_out), Some(0x701), "the id at the whole address");
     assert_eq!(t.written_low(), Vec::<u32>::new(), "nothing written at the low halves");
 }
+
+/// SECURITY_ATTRIBUTES at `at` (a 64-bit program's: length, the
+/// descriptor's pointer at 8, bInheritHandle at 16), its descriptor at
+/// `descriptor` (0: none).
+fn attributes(m: &mut High, at: u64, descriptor: u64, inherit: bool) -> u64 {
+    let _ = m.write_u32_at(at, 24);
+    let _ = m.write_u64_at(at + 8, descriptor);
+    let _ = m.write_u32_at(at + 16, u32::from(inherit));
+    at
+}
+
+/// A self-relative security descriptor at `at` whose DACL is empty: no
+/// one may open the object.
+fn empty_dacl(m: &mut High, at: u64) -> u64 {
+    // Revision 1, SE_SELF_RELATIVE | SE_DACL_PRESENT, the DACL at 20.
+    let mut bytes = vec![1, 0, 0x04, 0x80];
+    bytes.extend_from_slice(&[0; 12]);
+    bytes.extend_from_slice(&20u32.to_le_bytes());
+    // ACL revision 2, 8 bytes, no ACE.
+    bytes.extend_from_slice(&[2, 0, 8, 0, 0, 0, 0, 0]);
+    let _ = m.write_bytes_at(at, &bytes);
+    at
+}
+
+fn name_at(m: &mut High, at: u64, text: &str) -> u64 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    crate::win32::unicode::write_wide_at(m, at, &units, true);
+    at
+}
+
+#[test]
+fn named_objects_take_their_names_and_security_attributes_above_4_gib_whole() {
+    // CreateEventW/CreateMutexW/CreateSemaphoreW and their Ex and Open
+    // forms read the name and the SECURITY_ATTRIBUTES (and its
+    // descriptor) at their low halves (#2019): a 64-bit program whose
+    // name string is in its heap above 4 GiB got an unnamed object.
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    const EVENT_MODIFY_STATE: u64 = 2;
+    const SYNCHRONIZE: u64 = 0x10_0000;
+    let mut cases = Vec::new();
+    for (i, (create, open)) in [
+        ("CreateEventW", "OpenEventW"),
+        ("CreateEventExW", "OpenEventW"),
+        ("CreateMutexW", "OpenMutexW"),
+        ("CreateMutexExW", "OpenMutexW"),
+        ("CreateSemaphoreW", "OpenSemaphoreW"),
+        ("CreateSemaphoreExW", "OpenSemaphoreW"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let base = HEAP + 0x1000 * i as u64;
+        let name = name_at(&mut m, base, &format!("otw2019-{i}"));
+        let sa = attributes(&mut m, base + 0x100, 0, true);
+        let handle = match create {
+            "CreateEventW" => call(&ctx, &mut m, create, &[sa, 1, 0, name]),
+            "CreateEventExW" => call(&ctx, &mut m, create, &[sa, name, 1, 0x1F_0003]),
+            "CreateMutexW" => call(&ctx, &mut m, create, &[sa, 0, name]),
+            "CreateMutexExW" => call(&ctx, &mut m, create, &[sa, name, 0, 0x1F_0001]),
+            "CreateSemaphoreW" => call(&ctx, &mut m, create, &[sa, 1, 2, name]),
+            _ => call(&ctx, &mut m, create, &[sa, 1, 2, name, 0, 0x1F_0003]),
+        };
+        assert_ne!(handle, 0, "{create}");
+        // The same name, a second copy above 4 GiB, opens it: it was named.
+        let again = name_at(&mut m, base + 0x200, &format!("otw2019-{i}"));
+        let opened = call(&ctx, &mut m, open, &[SYNCHRONIZE, 0, again]);
+        assert_ne!(opened, 0, "{create}'s object opened by {open}: named");
+        cases.push((create, handle));
+    }
+    // bInheritHandle at the whole address: the handle is inheritable.
+    for (create, handle) in cases {
+        let _ = m.write_u32_at(0x2_0000, 0);
+        assert_eq!(call(&ctx, &mut m, "GetHandleInformation", &[handle, 0x2_0000]), 1);
+        assert_eq!(m.read_u32_at(0x2_0000).map(|flags| flags & 1), Some(1), "{create}: HANDLE_FLAG_INHERIT");
+    }
+    // The descriptor's (empty) DACL is the object's: opening it is denied.
+    let name = name_at(&mut m, HEAP + 0x8000, "otw2019-guarded");
+    let descriptor = empty_dacl(&mut m, HEAP + 0x8100);
+    let sa = attributes(&mut m, HEAP + 0x8200, descriptor, false);
+    assert_ne!(call(&ctx, &mut m, "CreateEventW", &[sa, 1, 0, name]), 0);
+    assert_eq!(call(&ctx, &mut m, "OpenEventW", &[EVENT_MODIFY_STATE, 0, name]), 0, "the empty DACL denies it");
+    assert_eq!(ctx.shared.borrow().last_error, 5, "ERROR_ACCESS_DENIED");
+    let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}
+
+#[test]
+fn file_mappings_and_jobs_take_their_names_and_attributes_above_4_gib_whole() {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    // CreateFileMappingW(INVALID_HANDLE_VALUE, sa, PAGE_READWRITE, 0, 4 KiB, name).
+    let name = name_at(&mut m, HEAP, "otw2019-section");
+    let sa = attributes(&mut m, HEAP + 0x100, 0, true);
+    let section = call(&ctx, &mut m, "CreateFileMappingW", &[u64::MAX, sa, 4, 0, 0x1000, name]);
+    assert_ne!(section, 0);
+    let _ = m.write_u32_at(0x2_0000, 0);
+    assert_eq!(call(&ctx, &mut m, "GetHandleInformation", &[section, 0x2_0000]), 1);
+    assert_eq!(m.read_u32_at(0x2_0000).map(|flags| flags & 1), Some(1), "HANDLE_FLAG_INHERIT");
+    // FILE_MAP_READ by the name.
+    assert_ne!(call(&ctx, &mut m, "OpenFileMappingW", &[4, 0, name]), 0);
+    // CreateJobObjectW(sa, name), OpenJobObjectW(JOB_OBJECT_QUERY, FALSE, name).
+    let job_name = name_at(&mut m, HEAP + 0x200, "otw2019-job");
+    assert_ne!(call(&ctx, &mut m, "CreateJobObjectW", &[0, job_name]), 0);
+    let again = name_at(&mut m, HEAP + 0x300, "otw2019-job");
+    assert_ne!(call(&ctx, &mut m, "OpenJobObjectW", &[4, 0, again]), 0, "named");
+    let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}

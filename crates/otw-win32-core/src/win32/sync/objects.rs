@@ -405,7 +405,7 @@ fn create_named(ctx: &ApiContext, name: &str, object: &Object) -> Option<u32> {
 /// A named object just made as `handle` with SECURITY_ATTRIBUTES at
 /// `attributes`: its descriptor's DACL is the object's (#421). Nothing
 /// for one that was there already or has no name.
-pub(super) fn secure_created(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, attributes: u32) {
+pub(super) fn secure_created(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, attributes: u64) {
     let (named, existed, pid) = {
         let shared = ctx.shared.borrow();
         (shared.sync.shared.contains_key(&handle), shared.last_error == ERROR_ALREADY_EXISTS, shared.pid)

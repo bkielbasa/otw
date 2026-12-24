@@ -1386,17 +1386,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Synchronisation objects with the Vista signatures ──
         "CreateEventExW" | "CreateEventExA" => {
             // (security, name, flags: 1 manual reset, 2 initially set, access)
+            // (The attributes and the name whole, #2019.)
             let function = if name.ends_with('W') { "CreateEventW" } else { "CreateEventA" };
-            ok(win32(ctx, memory, "KERNEL32.dll", function, &[p(0), p(2) & 1, (p(2) >> 1) & 1, p(1)]) as u64)
+            ok(win32_whole(ctx, memory, "KERNEL32.dll", function, &[arg(0), u64::from(p(2) & 1), u64::from((p(2) >> 1) & 1), arg(1)]) as u64)
         }
         // (security, name, flags: 1 CREATE_MUTEX_INITIAL_OWNER, access):
         // .NET's Mutex (ILSpy's settings lock, #58).
         "CreateMutexExW" | "CreateMutexExA" => {
             let function = if name.ends_with('W') { "CreateMutexW" } else { "CreateMutexA" };
-            ok(win32(ctx, memory, "KERNEL32.dll", function, &[p(0), p(2) & 1, p(1)]) as u64)
+            ok(win32_whole(ctx, memory, "KERNEL32.dll", function, &[arg(0), u64::from(p(2) & 1), arg(1)]) as u64)
         }
+        // (security, initial, maximum, name, flags, access)
         "CreateSemaphoreExW" => {
-            ok(win32(ctx, memory, "KERNEL32.dll", "CreateSemaphoreW", &[p(0), p(1), p(2), p(3)]) as u64)
+            ok(win32_whole(ctx, memory, "KERNEL32.dll", "CreateSemaphoreW", &[arg(0), u64::from(p(1)), u64::from(p(2)), arg(3)]) as u64)
         }
         // (security, name, flags: 1 manual reset, access)
         // A name makes it the session's; SECURITY_ATTRIBUTES' bInheritHandle

@@ -305,7 +305,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return done(STATUS_OBJECT_NAME_NOT_FOUND);
             }
             let text = wide_text(ctx, memory, &short);
-            let handle = kernel(ctx, memory, "OpenFileMappingW", &[p(1), 0, text]);
+            let handle = kernel(ctx, memory, "OpenFileMappingW", &[p(1), 0, text]); // guard: values (the access; the name is OTW's)
             free(ctx, text);
             if handle == 0 {
                 let denied = ctx.shared.borrow().last_error == 5;

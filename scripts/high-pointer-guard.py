@@ -174,6 +174,14 @@ GUARDED = {
     "StrChrW", "StrChrIW", "StrRChrW", "PathRemoveBackslashW", "UrlCanonicalizeW",
     "UrlEscapeW", "UrlUnescapeW", "UrlCombineW", "UrlGetPartW", "PathCreateFromUrlW",
     "UrlCreateFromPathW",
+    # KERNEL32: named objects, their names and SECURITY_ATTRIBUTES (#2019).
+    "CreateEventW", "CreateEventA", "CreateEventExW", "CreateEventExA", "OpenEventW", "OpenEventA",
+    "CreateMutexW", "CreateMutexA", "CreateMutexExW", "CreateMutexExA", "OpenMutexW", "OpenMutexA",
+    "CreateSemaphoreW", "CreateSemaphoreA", "CreateSemaphoreExW", "OpenSemaphoreW", "OpenSemaphoreA",
+    "CreateFileMappingW", "CreateFileMappingA", "OpenFileMappingW", "OpenFileMappingA",
+    "CreateJobObjectW", "CreateJobObjectA", "OpenJobObjectW", "OpenJobObjectA",
+    "GetNamedPipeClientProcessId", "GetNamedPipeServerProcessId",
+    "GetNamedPipeClientSessionId", "GetNamedPipeServerSessionId",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
@@ -208,6 +216,13 @@ TEMPLATES = [
     # name, a DEVMODE (#2007).
     (r"\b(?:RtlBitmap::read|hstring_text|deliver|text_at|write_text|read_text)\(\s*memory\s*,\s*{cut}\s*[,)+]"),
     (r"\bchange_display\(\s*ctx\s*,\s*memory\s*,\s*&\w+\s*,\s*{cut}\s*[,)+]"),
+    # A named object's name and SECURITY_ATTRIBUTES (#2019).
+    (r"\b(?:name_arg|name_in|read_name)\(\s*(?:ctx\s*,\s*)?memory\s*,\s*{cut}\s*[,)+]"),
+    (r"\bsecure_created\(\s*ctx\s*,\s*memory\s*,\s*\w+\s*,\s*{cut}\s*\)"),
+    (r"\bsecure_new_object\(\s*ctx\s*,\s*memory\s*,.*,\s*{cut}\s*\)"),
+    # A RECT or a POINT in and out (#2019).
+    (r"\b(?:read_rect|write_rect|read_point|write_point|write_points|read_points)\(\s*memory\s*,\s*{cut}\s*[,)+]"),
+    (r"\badjust_window_rect_(?:with\(\s*&\w+\s*,|for_dpi\()\s*memory\s*,\s*{cut}\s*[,)+]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')

@@ -82,10 +82,12 @@ pub fn any_handle_object(ctx: &ApiContext, handle: u32) -> Option<super::super::
 }
 
 /// An ACL a program holds at `at`, as long as its header says.
-pub(super) fn read_acl(memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>> {
-    let head = memory.read_bytes(at, 8)?;
+pub(super) fn read_acl(memory: &mut dyn GuestMemory, at: impl Into<u64>) -> Option<Vec<u8>> {
+    // (A whole address, #2019.)
+    let at = at.into();
+    let head = memory.read_bytes_at(at, 8)?;
     let size = u16::from_le_bytes([head[2], head[3]]) as usize;
-    (size >= 8).then(|| memory.read_bytes(at, size)).flatten()
+    (size >= 8).then(|| memory.read_bytes_at(at, size)).flatten()
 }
 
 /// The ACL SetNamedSecurityInfo and SetSecurityInfo make of one whose
@@ -248,7 +250,8 @@ pub fn set_security(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Opti
 
 /// [`set_security`] without the check: an object just made, its DACL at
 /// `dacl` (0: NULL) with the descriptor's `control`.
-fn store_dacl(memory: &mut dyn GuestMemory, object: super::super::object_acl::Object, protected: bool, control: u16, dacl: u32) -> u32 {
+fn store_dacl(memory: &mut dyn GuestMemory, object: super::super::object_acl::Object, protected: bool, control: u16, dacl: impl Into<u64>) -> u32 {
+    let dacl = dacl.into();
     let bytes = if dacl == 0 {
         None
     } else {
@@ -333,17 +336,21 @@ pub(super) fn file_missing(ctx: &ApiContext, name: &str) -> bool {
 /// the object's, and its SACL's mandatory label, if any, its label
 /// (#421, #438). A descriptor with no DACL (a label only, say) keeps the
 /// default one, as on Windows.
-pub fn secure_new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::super::object_acl::Object, attributes: u32) {
-    let ptr = crate::win32::ptr_size(ctx);
-    let descriptor = if attributes == 0 { 0 } else { memory.read_ptr(attributes + ptr).unwrap_or(0) as u32 };
+pub fn secure_new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::super::object_acl::Object, attributes: impl Into<u64>) {
+    // The SECURITY_ATTRIBUTES, its descriptor and the descriptor's ACLs
+    // at their whole addresses: a 64-bit program's may be above 4 GiB
+    // (#2019).
+    let attributes = attributes.into();
+    let ptr = u64::from(crate::win32::ptr_size(ctx));
+    let descriptor = if attributes == 0 { 0 } else { memory.read_ptr_at(attributes + ptr).unwrap_or(0) };
     let Some(parts) = descriptor_parts(ctx, memory, descriptor) else {
         return;
     };
     if parts.control & descriptor::SE_DACL_PRESENT != 0 {
-        let _ = store_dacl(memory, object.clone(), parts.control & SE_DACL_PROTECTED != 0, parts.control, parts.dacl as u32);
+        let _ = store_dacl(memory, object.clone(), parts.control & SE_DACL_PROTECTED != 0, parts.control, parts.dacl);
     }
     if parts.control & descriptor::SE_SACL_PRESENT != 0 && parts.sacl != 0 {
-        if let Some(label) = read_acl(memory, parts.sacl as u32).as_deref().and_then(super::super::object_acl::label_of) {
+        if let Some(label) = read_acl(memory, parts.sacl).as_deref().and_then(super::super::object_acl::label_of) {
             super::super::object_acl::set_label(object, label);
         }
     }

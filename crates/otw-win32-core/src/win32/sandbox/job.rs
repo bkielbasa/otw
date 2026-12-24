@@ -264,7 +264,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn read_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, wide: bool) -> Option<String> {
+/// A job's name at `at`, a whole address (#2019).
+fn read_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, wide: bool) -> Option<String> {
     if at == 0 {
         return None;
     }
@@ -290,7 +291,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     match name {
         "CreateJobObjectW" | "CreateJobObjectA" => {
             // (security attributes, name)
-            let name = read_name(ctx, memory, p(1), name.ends_with('W'));
+            let name = read_name(ctx, memory, args.get(1).copied().unwrap_or(0), name.ends_with('W'));
             let made = kobj::with(|k| {
                 if let Some(name) = &name {
                     if let Some(handle) = k.named(me, name) {
@@ -318,7 +319,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "OpenJobObjectW" | "OpenJobObjectA" => {
             // (access, inherit, name)
-            let Some(name) = read_name(ctx, memory, p(2), name.ends_with('W')) else {
+            let Some(name) = read_name(ctx, memory, args.get(2).copied().unwrap_or(0), name.ends_with('W')) else {
                 return fail(ERROR_INVALID_PARAMETER);
             };
             // A name another kind of object holds: ERROR_INVALID_HANDLE, as
