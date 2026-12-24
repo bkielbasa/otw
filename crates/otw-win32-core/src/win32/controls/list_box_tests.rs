@@ -283,3 +283,65 @@ fn the_wheel_scrolls_a_list_box_the_lines_the_setting_says() {
         assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x018E, 0, 0), expect);
     }
 }
+
+/// A list box of `style` (with WS_CHILD) under a program window, made.
+fn list_of(style: u32) -> (ApiContext, DrawItems) {
+    let ctx = ApiContext::default();
+    let mut program = DrawItems::default();
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+        hwnd: 0x30,
+        parent: 0x20,
+        id: 7,
+        class: "ListBox".into(),
+        style: WS_CHILD | style,
+        width: 200,
+        height: 100,
+        visible: true,
+        ..Default::default()
+    });
+    listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+    (ctx, program)
+}
+
+/// #1943: LB_SETCOUNT as Windows Server 2025 and 2022 answer it
+/// (scripts/windows-oracle/lbnodata1943.c, run 51596956624): an
+/// LBS_NODATA | LBS_OWNERDRAWFIXED list takes the count ("setcount-single
+/// 4 -> 0 count=4"), draws that many items with no data, and loses a
+/// selection past a smaller count ("getcursel after 2 -> -1"); every
+/// other list answers LB_ERR with ERROR_SETCOUNT_ON_BAD_LB (1433) and
+/// keeps what it has. Total Commander's file panels (style 0x2159, with
+/// LBS_HASSTRINGS) are such a list: the call fails, and it adds its
+/// items one by one ("addstring -> 0 count=1").
+#[test]
+fn only_a_list_without_data_takes_a_count() {
+    let set_count = |ctx: &ApiContext, program: &mut DrawItems, n: u32| listbox_proc(ctx, program, 0x30, 0x01A7, n, 0);
+    let count = |ctx: &ApiContext, program: &mut DrawItems| listbox_proc(ctx, program, 0x30, 0x018B, 0, 0);
+    // LBS_NODATA | OWNERDRAWFIXED | NOTIFY.
+    let (ctx, mut program) = list_of(0x2011);
+    assert_eq!((set_count(&ctx, &mut program, 4), count(&ctx, &mut program)), (0, 4));
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0186, 2, 0), 2, "LB_SETCURSEL");
+    program.drawn.clear();
+    let window = ctx.shared.borrow().gui.window(0x30).cloned().unwrap();
+    listbox_paint_owner_drawn(&ctx, &mut program, &window, 0x1234);
+    let rows: Vec<_> = program.drawn.iter().map(|(f, rect, data)| (f[2], f[3], f[4], *rect, *data)).collect();
+    assert_eq!(
+        rows,
+        [(0, 1, 0, (0, 0, 200, 16), 0), (1, 1, 0, (0, 16, 200, 32), 0), (2, 1, 1, (0, 32, 200, 48), 0), (3, 1, 0, (0, 48, 200, 64), 0)],
+        "draw-single"
+    );
+    assert_eq!((set_count(&ctx, &mut program, 2), count(&ctx, &mut program)), (0, 2));
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0188, 0, 0), u32::MAX, "the selection went with item 2");
+    // Total Commander's style, and the others Windows refuses.
+    for style in [0x2159, 0x1, 0x10, 0x50, 0x2000, 0x2012, 0x2020] {
+        let (ctx, mut program) = list_of(style);
+        ctx.shared.borrow_mut().last_error = 0;
+        assert_eq!(set_count(&ctx, &mut program, 3), u32::MAX, "style {style:#x}");
+        assert_eq!((count(&ctx, &mut program), ctx.shared.borrow().last_error), (0, 1433), "style {style:#x}");
+    }
+    let (ctx, mut program) = list_of(0x2159);
+    program.memory.write_bytes(0x1000, b"x\0").unwrap();
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, 0x1000), 0, "LB_ADDSTRING");
+    assert_eq!(set_count(&ctx, &mut program, 100), u32::MAX);
+    assert_eq!(count(&ctx, &mut program), 1, "kept");
+}

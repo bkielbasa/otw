@@ -13,6 +13,9 @@ pub(super) const LB_ITEM_HEIGHT: i32 = 14;
 pub(super) const LBS_OWNERDRAWFIXED: u32 = 0x10;
 pub(super) const LBS_OWNERDRAWVARIABLE: u32 = 0x20;
 pub(super) const LBS_DISABLENOSCROLL: u32 = 0x1000;
+pub(super) const LBS_NODATA: u32 = 0x2000;
+/// What LB_SETCOUNT sets for a list that is not one without data (#1943).
+const ERROR_SETCOUNT_ON_BAD_LB: u32 = 1433;
 pub(super) const ODT_LISTBOX: u32 = 2;
 pub(super) const ODT_COMBOBOX: u32 = 3;
 pub(super) const ODA_DRAWENTIRE: u32 = 1;
@@ -555,6 +558,42 @@ fn list_message_rest(
                 w.control.caret_item = 0;
                 w.control.marked.clear();
                 w.control.top = 0;
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        // LB_SETCOUNT (#1943, scripts/windows-oracle/lbnodata1943.c, run
+        // 51596956624): only a list without data (LBS_NODATA) that is
+        // owner-drawn with fixed rows, without LBS_HASSTRINGS and LBS_SORT,
+        // takes it: that many items with nothing in them, the selection
+        // past the new end gone. Any other list (Total Commander's file
+        // panels have LBS_HASSTRINGS too) answers LB_ERR with
+        // ERROR_SETCOUNT_ON_BAD_LB and keeps its items; the program then
+        // adds them one by one.
+        0x01A7 => {
+            let style = window_style(ctx, hwnd);
+            let wanted = LBS_NODATA | LBS_OWNERDRAWFIXED;
+            if style & (wanted | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_SORT) != wanted {
+                ctx.shared.borrow_mut().last_error = ERROR_SETCOUNT_ON_BAD_LB;
+                return Some(err);
+            }
+            // (LB_ERRSPACE for a count no list could hold.)
+            if wparam > 0x0100_0000 {
+                return Some(u32::MAX - 1);
+            }
+            let count = wparam as usize;
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.items.resize(count, (Vec::new(), 0, Vec::new()));
+                w.control.marked.retain(|&m| m < count);
+                if w.control.selected >= count as i32 {
+                    w.control.selected = -1;
+                }
+                if w.control.caret_item >= count as i32 {
+                    w.control.caret_item = 0;
+                }
+                if w.control.top >= count as i32 {
+                    w.control.top = 0;
+                }
             }
             redraw(ctx, hwnd);
             0
