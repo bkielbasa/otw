@@ -9,8 +9,11 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+// (Bare metal reads files through `File::read_from`, `files.rs`.)
+#[cfg(feature = "std")]
+use std::io::Read;
 use std::{
-    io::{Read, Seek, SeekFrom, Write},
+    io::{Seek, SeekFrom, Write},
     path::PathBuf,
 };
 

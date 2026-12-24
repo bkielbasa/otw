@@ -559,6 +559,46 @@ impl File {
     pub fn set_permissions(&self, _: Permissions) -> io::Result<()> {
         Ok(())
     }
+    /// Up to `length` bytes from `at` (the position moved there first)
+    /// or from the position, the position moved past them (not `std`'s):
+    /// one step under the handle's lock, so that another thread's read,
+    /// write or seek of the handle comes before or after it, never in
+    /// between, as Windows' file object lock has a synchronous handle's
+    /// I/O (#1825: a caller reads without its process's lock). No more
+    /// than the file has left is made room for.
+    pub fn read_from(&self, at: Option<u64>, length: usize) -> io::Result<Vec<u8>> {
+        let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
+        if let Some(at) = at {
+            file.position = at;
+        }
+        let position = file.position;
+        let read = {
+            let contents = file.contents();
+            let left = contents.len().saturating_sub(position);
+            let mut buffer = alloc::vec![0u8; (length as u64).min(left) as usize];
+            let n = contents.read_at(&Drives, position, &mut buffer).ok_or_else(failed)?;
+            buffer.truncate(n);
+            buffer
+        };
+        file.position += read.len() as u64;
+        Ok(read)
+    }
+    /// Write `bytes` at `at` (the position moved there first), at the
+    /// position, or at the end for a handle that appends, the position
+    /// moved past them (not `std`'s): one step, as [`File::read_from`].
+    pub fn write_from(&self, at: Option<u64>, bytes: &[u8]) -> io::Result<usize> {
+        let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
+        if !file.writable {
+            return Err(Error::from(ErrorKind::PermissionDenied));
+        }
+        if let Some(at) = at {
+            file.position = at;
+        }
+        let (position, append) = (file.position, file.append);
+        let end = file.contents().write_at(&Drives, position, bytes, append).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+        file.position = end;
+        Ok(bytes.len())
+    }
 }
 
 impl Read for &File {

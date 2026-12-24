@@ -47,7 +47,8 @@ thread_local! {
 }
 
 /// The calls whose file work may run without the process's lock: those
-/// that open, close, rename, delete, list or ask about files by name.
+/// that open, close, rename, delete, list or ask about files by name,
+/// and those that read and write open files.
 const FILE_CALLS: &[&str] = &[
     "CreateFileA",
     "CreateFileW",
@@ -103,6 +104,19 @@ const FILE_CALLS: &[&str] = &[
     "ZwQueryAttributesFile",
     "ZwQueryFullAttributesFile",
     "ZwSetInformationFile",
+    // Reads and writes of open files (#1825): a read the partition's
+    // cache does not have waits for the disk, a write may write held
+    // changes back. Each is its handle's own step (`crt::read_file_at`).
+    "ReadFile",
+    "WriteFile",
+    "_lread",
+    "_lwrite",
+    "_hread",
+    "_hwrite",
+    "NtReadFile",
+    "NtWriteFile",
+    "ZwReadFile",
+    "ZwWriteFile",
 ];
 
 /// While it lives, the thread is in one of [`FILE_CALLS`].
@@ -745,6 +759,73 @@ mod call_tests {
         // Closed, it no longer holds its share: the file opens again.
         let (again, _) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0x8000_0000, 1, 0, 3, 0x80, 0]);
         assert_ne!(again, u32::MAX);
+    }
+
+    #[test]
+    fn a_file_is_read_and_written_without_the_lock_each_at_its_place() {
+        // #1825: a ReadFile the partition's cache did not have waited for
+        // the disk (a USB stick: milliseconds) holding the process's lock,
+        // and Firefox's other threads with it.
+        let drive = Drive::new("readwrite");
+        std::fs::write(drive.0.join("Profile/places.sqlite"), b"0123456789abcdef").unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        text(&mut memory, PATH, "C:\\Profile\\places.sqlite");
+        let (handle, _) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0xC000_0000, 3, 0, 3, 0x80, 0]);
+        assert_ne!(handle, u32::MAX);
+        const COUNT: u32 = 0x3000;
+        const OVERLAPPED: u32 = 0x3100;
+        let (read, released) = call(&ctx, &mut memory, "ReadFile", &[handle, DATA, 4, COUNT, 0]);
+        assert_eq!(read, 1);
+        assert!(released.contains(&true), "read without the lock: {released:?}");
+        assert_eq!(memory.read_bytes(DATA, 4).unwrap(), b"0123");
+        // From an OVERLAPPED's offset on a synchronous handle (as SQLite
+        // reads its pages): there, the position past it after.
+        memory.write_u32(OVERLAPPED + 8, 10);
+        memory.write_u32(OVERLAPPED + 12, 0);
+        memory.write_u32(OVERLAPPED + 16, 0);
+        let (read, released) = call(&ctx, &mut memory, "ReadFile", &[handle, DATA, 3, COUNT, OVERLAPPED]);
+        assert_eq!(read, 1);
+        assert!(released.contains(&true), "{released:?}");
+        assert_eq!(memory.read_bytes(DATA, 3).unwrap(), b"abc");
+        assert_eq!(memory.read_u32(COUNT), Some(3));
+        assert_eq!(crate::win32::crt::seek_file(&ctx, handle, 0, 1), Some(13));
+        // Written the same way.
+        memory.write_bytes(DATA, b"XY");
+        memory.write_u32(OVERLAPPED + 8, 2);
+        let (written, released) = call(&ctx, &mut memory, "WriteFile", &[handle, DATA, 2, COUNT, OVERLAPPED]);
+        assert_eq!(written, 1);
+        assert!(released.contains(&true), "written without the lock: {released:?}");
+        assert_eq!(crate::win32::crt::seek_file(&ctx, handle, 0, 1), Some(4));
+        call(&ctx, &mut memory, "CloseHandle", &[handle]);
+        assert_eq!(std::fs::read(drive.0.join("Profile/places.sqlite")).unwrap(), b"01XY456789abcdef");
+    }
+
+    #[test]
+    fn another_thread_has_the_lock_while_a_read_waits_for_the_disk() {
+        // The disk read below goes on only once another thread of the
+        // process took the lock and gave it back: held across the read,
+        // the other thread would wait for it and the read would give up
+        // (after 10 s) with nothing seen.
+        let ctx = ApiContext::default();
+        let (lock, _hold, _scope) = testing::enter_with_lock(&ctx, "ReadFile");
+        let took = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (other, flag) = (lock.clone(), took.clone());
+        let thread = std::thread::spawn(move || {
+            other.acquire();
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            other.release();
+        });
+        let seen = io(&ctx, || {
+            let started = std::time::Instant::now();
+            while !took.load(std::sync::atomic::Ordering::SeqCst) && started.elapsed() < std::time::Duration::from_secs(10) {
+                std::thread::yield_now();
+            }
+            took.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        thread.join().unwrap();
+        assert!(seen, "the other thread never had the lock during the read");
+        assert!(crate::kernel::lock::holding());
     }
 
     #[test]

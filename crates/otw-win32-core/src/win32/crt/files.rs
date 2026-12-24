@@ -180,6 +180,23 @@ pub fn drop_file(ctx: &ApiContext, file: impl Send) {
 /// Read up to `length` bytes of `handle` (`memory`: the process's own,
 /// for what other processes ask of it while a pipe read waits, #1533).
 pub fn read_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, length: usize) -> Option<Vec<u8>> {
+    read_file_at(ctx, memory, handle, length, None)
+}
+
+/// [`read_file`] from `at` if given (an OVERLAPPED's offset), else from
+/// the handle's position, which moves past what was read.
+///
+/// The disk part runs without the process's lock in ReadFile and the
+/// calls like it (`slow::io`, #1825): a read the partition's cache does
+/// not have waits for the disk (milliseconds on a USB stick), and every
+/// other thread of the process waited with it. The read is the open
+/// file's own step meanwhile (its position taken, the bytes read and the
+/// position moved under the handle's lock, `read_from`), as Windows'
+/// file object lock serialises a synchronous handle's reads and writes:
+/// two threads reading one handle get one part each, in either order,
+/// never the same part twice. A file a view of which is kept is read
+/// with the lock (the views meet the read, #1401).
+pub fn read_file_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, length: usize, at: Option<u64>) -> Option<Vec<u8>> {
     if is_null_handle(ctx, handle) {
         return Some(Vec::new());
     }
@@ -196,13 +213,34 @@ pub fn read_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, le
         }
     }
     // What views of the file wrote there, in any process, is read (#1401).
-    if crate::win32::mapped_file::any_caches() {
-        if let Some(at) = seek_file(ctx, handle, 0, 1) {
-            crate::win32::mapped_file::before_file_io(ctx, handle, at, length as u64);
+    let views = crate::win32::mapped_file::any_caches();
+    if views {
+        if let Some(from) = at.or_else(|| seek_file(ctx, handle, 0, 1)) {
+            crate::win32::mapped_file::before_file_io(ctx, handle, from, length as u64);
         }
     }
-    let mut shared = ctx.shared.borrow_mut();
-    let file = shared.files.get_mut(&handle)?;
+    let file = ctx.shared.borrow().files.get(&handle)?.shared();
+    if views {
+        return read_from(&file, at, length);
+    }
+    crate::win32::slow::io(ctx, move || read_from(&file, at, length))
+}
+
+/// Up to `length` bytes of `file` from `at` (or its position), the
+/// position moved past them: in one step under the open file's lock
+/// (`File::read_from`, bare metal).
+#[cfg(not(feature = "std"))]
+fn read_from(file: &std::fs::File, at: Option<u64>, length: usize) -> Option<Vec<u8>> {
+    file.read_from(at, length.min(64 << 20)).ok()
+}
+
+/// (Hosted: the process keeps its lock, `slow::io`.)
+#[cfg(feature = "std")]
+fn read_from(file: &std::fs::File, at: Option<u64>, length: usize) -> Option<Vec<u8>> {
+    let mut file = file;
+    if let Some(at) = at {
+        file.seek(SeekFrom::Start(at)).ok()?;
+    }
     // No more than the file has left: a program reading a small file with
     // a big buffer does not have that much memory cleared for nothing.
     let left = match (file.stream_position(), file.metadata()) {
@@ -222,18 +260,44 @@ pub fn read_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, le
     Some(buffer)
 }
 
+/// `bytes` written to `file` at `at` (or its position, or its end for a
+/// handle that appends), the position moved past them: in one step under
+/// the open file's lock (`File::write_from`, bare metal).
+#[cfg(not(feature = "std"))]
+fn write_to(file: &std::fs::File, at: Option<u64>, bytes: &[u8]) -> Option<()> {
+    file.write_from(at, bytes).ok().map(|_| ())
+}
+
+#[cfg(feature = "std")]
+fn write_to(file: &std::fs::File, at: Option<u64>, bytes: &[u8]) -> Option<()> {
+    let mut file = file;
+    if let Some(at) = at {
+        file.seek(SeekFrom::Start(at)).ok()?;
+    }
+    file.write_all(bytes).ok()
+}
+
 pub fn write_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8]) -> Option<usize> {
     write_handle(ctx, memory, handle, bytes).ok()
+}
+
+/// [`write_file`] at `at` if given (an OVERLAPPED's offset), else at the
+/// handle's position: its disk part (a page read to change part of it,
+/// changes held past `file_pages::HELD` written back) without the
+/// process's lock in WriteFile, in one step with the position, as
+/// [`read_file_at`] (#1825).
+pub fn write_file_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8], at: Option<u64>) -> Option<usize> {
+    write_any(ctx, memory, handle, bytes, at)?.ok()
 }
 
 /// [`write_file`], with the Win32 error of a pipe's write that failed
 /// (also the thread's last error, as WriteFile leaves it); 0 for any
 /// other failure.
 pub fn write_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8]) -> Result<usize, u32> {
-    write_any(ctx, memory, handle, bytes).ok_or(0u32)?
+    write_any(ctx, memory, handle, bytes, None).ok_or(0u32)?
 }
 
-fn write_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8]) -> Option<Result<usize, u32>> {
+fn write_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8], at: Option<u64>) -> Option<Result<usize, u32>> {
     if is_null_handle(ctx, handle) {
         return Some(Ok(bytes.len()));
     }
@@ -255,14 +319,16 @@ fn write_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes:
     }
     // The file's views, in any process, meet the write (#1401): what they
     // wrote there goes first, what it wrote is in them after.
-    let mapped = crate::win32::mapped_file::any_caches().then(|| if appends(ctx, handle) { file_size(ctx, handle) } else { seek_file(ctx, handle, 0, 1) }).flatten();
+    let views = crate::win32::mapped_file::any_caches();
+    let mapped = views.then(|| if appends(ctx, handle) { file_size(ctx, handle) } else { at.or_else(|| seek_file(ctx, handle, 0, 1)) }).flatten();
     if let Some(at) = mapped {
         crate::win32::mapped_file::before_file_io(ctx, handle, at, bytes.len() as u64);
     }
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        let file = shared.files.get_mut(&handle)?;
-        file.write_all(bytes).ok()?;
+    let file = ctx.shared.borrow().files.get(&handle)?.shared();
+    if views {
+        write_to(&file, at, bytes)?;
+    } else {
+        crate::win32::slow::io(ctx, move || write_to(&file, at, bytes))?;
     }
     if let Some(at) = mapped {
         crate::win32::mapped_file::after_file_write(ctx, handle, at, bytes);
