@@ -25,8 +25,10 @@ pub const PERSIST: u64 = 2;
 pub const DISPATCH: u64 = 3;
 pub const CUSTOM: u64 = 4;
 pub const AUTO: u64 = 5;
+/// IClassFactory (#1793): CreateInstance is a test's hook's.
+pub const FACTORY: u64 = 6;
 /// Where an object's interfaces are: its IPersist (its IUnknown) first.
-const FACES: [(u64, u64); 4] = [(PERSIST, 0), (DISPATCH, 0x10), (CUSTOM, 0x20), (AUTO, 0x30)];
+const FACES: [(u64, u64); 5] = [(PERSIST, 0), (DISPATCH, 0x10), (CUSTOM, 0x20), (AUTO, 0x30), (FACTORY, 0x38)];
 /// The channel window's procedure, when the test gives the process one.
 pub const CHANNEL_ADDRESS: u32 = 0x7F00_0000;
 
@@ -129,7 +131,7 @@ impl World {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = ptr_size == 8;
         let mut world = Self { memory: Sparse::new(ptr_size), ctx, streams: BTreeMap::new(), objects: BTreeMap::new(), thread: 1, next: 0x5000_0000, xmm: [0; 4], floats: Vec::new(), hook: None, seen: BTreeMap::new(), created: Vec::new(), callback: None };
-        for kind in 1..=5 {
+        for kind in 1..=6 {
             for slot in 0..16 {
                 let at = VTABLES + kind as u32 * 0x100 + slot * ptr_size;
                 world.memory.write_ptr(at, FUNCTIONS + kind * 0x100 + u64::from(slot) * 8).unwrap();
@@ -226,7 +228,8 @@ impl World {
         self.objects.keys().find(|&&at| this >= at && this < at + 0x40).map(|&at| (at, this - at))
     }
 
-    fn query(&mut self, this: u64, riid: u64, out: u64) -> u64 {
+    /// QueryInterface of the object `this` is an interface of.
+    pub fn query(&mut self, this: u64, riid: u64, out: u64) -> u64 {
         let (object, _) = self.base(this).unwrap();
         let iid: [u8; 16] = self.memory.read_bytes(riid as u32, 16).unwrap().try_into().unwrap();
         let kind = match iid {
@@ -234,6 +237,7 @@ impl World {
             i if i == ole(0x2_0400) => Some(DISPATCH),
             ICUSTOM => Some(CUSTOM),
             IAUTO | IAUTO_REGISTERED | IARGS | IMIDL => Some(AUTO),
+            i if i == ole(1) => Some(FACTORY),
             _ => None,
         };
         let Some(kind) = kind else {

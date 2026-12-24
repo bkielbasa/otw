@@ -45,6 +45,7 @@ mod oledata;
 #[cfg(test)]
 mod ole_world;
 mod kernel;
+pub mod localsrv;
 mod locale_names;
 mod nls;
 mod path;

@@ -1,0 +1,54 @@
+ptr 8
+ls client elevated=1 level=3000 root=hklm
+ls unregistered hr=80040154 out=null started=0 took=short
+ls missing hr=80040154 out=null started=0 took=short
+ls empty hr=80040154 out=null started=0 took=short
+ls inproc-only hr=80040154 out=null started=0 took=short
+ls start hr=00000000 out=set started=1 took=short call=00000000 served=s0 kind=proxy quoted=1 line=[ls-server multi -Embedding] elevated=1 level=3000 reg=00000000
+ls again hr=00000000 out=set started=0 took=short call=00000000 served=s0 kind=proxy creates=2
+ls all hr=00000000 out=set started=0 took=short call=00000000 served=s0 kind=proxy
+ls classobject hr=00000000 started=0 kind=proxy create=00000000 lock=00000000 release=0
+ls running wait=1 quoted=1 line=[ls-server multi2] elevated=1 level=3000 reg=00000000
+ls running hr=00000000 out=set started=0 took=short call=00000000 served=s1 kind=proxy
+ls death call=800706ba
+ls after-death hr=00000000 out=set started=1 took=short call=00000000 served=s2 kind=proxy
+ls single-first hr=00000000 out=set started=1 took=short call=00000000 served=s3 kind=proxy
+ls single-second hr=00000000 out=set started=1 took=short call=00000000 served=s4 kind=proxy
+ls suspended hr=00000000 out=set started=1 took=seconds call=00000000 served=s5 kind=proxy resume=00000000
+ls revoke hr=00000000 old-call=00000000 served=s0
+ls after-revoke hr=00000000 out=set started=1 took=short call=00000000 served=s6 kind=proxy
+ls unquoted hr=00000000 out=set started=1 took=short call=00000000 served=s7 kind=proxy quoted=0 line=[ls-server unq -Embedding] elevated=1 level=3000 reg=00000000
+ls stopped hr=80080005 out=null started=1 took=short counts=10
+ls stopped-again hr=80080005 out=null started=1 took=short
+ls service hr=80070424 out=null started=0 took=short
+ls service-and-server hr=80070424 out=null started=0 took=short
+ls idle hr=80080005 out=null started=1 took=minutes seconds=90
+ls exit hr=80080005 out=null started=1 took=long seconds=30
+ls self-multiple register=00000000 inproc=00000000 same=1ls  hr=00000000 out=set started=0 took=short call=00000000 served=self kind=objls  hr=00000000 out=set started=0 took=short call=00000000 served=self kind=obj twice=00000000 revoke=00000000 revoke-again=00000000
+ls self-separate register=00000000 inproc=80040154 same=0ls  hr=00000000 out=set started=0 took=short call=00000000 served=self kind=objls  hr=00000000 out=set started=0 took=short call=00000000 served=self kind=obj twice=00000000 revoke=00000000 revoke-again=00000000
+ls self-single register=00000000 inproc=80040154 same=0ls  hr=00000000 out=set started=0 took=short call=00000000 served=self kind=objls  hr=80040154 out=null started=0 took=short twice=00000000 revoke=00000000 revoke-again=00000000
+ls self-inproc register=00000000ls  hr=80040154 out=null started=0 took=short revoke-unknown=00000000 addref=1,2 release=1,0
+ls servers=12
+ls server s0 line=[ls-server multi -Embedding] reg=00000000 served=4 cwd=[C:\Windows\system32]
+ls server s1 line=[ls-server multi2] reg=00000000 served=1 cwd=[PROBE-CWD]
+ls server s2 line=[ls-server multi2 -Embedding] reg=00000000 served=1 cwd=[C:\Windows\system32]
+ls server s3 line=[ls-server single -Embedding] reg=00000000 served=1 cwd=[C:\Windows\system32]
+ls server s4 line=[ls-server single -Embedding] reg=00000000 served=1 cwd=[C:\Windows\system32]
+ls server s5 line=[ls-server susp -Embedding] reg=00000000 served=1 cwd=[C:\Windows\system32]
+ls server s6 line=[ls-server multi -Embedding] reg=00000000 served=1 cwd=[C:\Windows\system32]
+ls server s7 line=[ls-server unq -Embedding] reg=00000000 served=1 cwd=[C:\Windows\system32]
+ls server s8 line=[ls-server stop -Embedding] reg=00000000 served=0 cwd=[C:\Windows\system32]
+ls server s9 line=[ls-server stop -Embedding] reg=00000000 served=0 cwd=[C:\Windows\system32]
+ls server s10 line=[ls-server idle -Embedding] reg=00000000 served=0 cwd=[C:\Windows\system32]
+ls server s11 line=[ls-server exit -Embedding] reg=00000000 served=0 cwd=[C:\Windows\system32]
+done
+rot table=00000000 weak=00000000 refs=+1 again=000401e7 refs=+1 distinct=1 anyclient=80004015 cookie=0 comp=00000000 class=00000000 item=00000000 null=80070057 note=00000000 time=00000000 same=1 time-unnoted=00000000 set=0 note-bad=80070057 revoke-bad=80070057 active=00000000 refs=+1 get-active=00000000 same=1
+ refs-b=+1
+rot self enum=00000000 [!Sheet1:4;clsid:17941794-1794-1794-1794-17941794DD01::7;!{17941794-1794-1794-1794-17941794DD02}:4;C:\Rot1794\Doc.txt!Sheet1:1;C:\Rot1794\Doc.txt:2;c:\rot1794\DOC.TXT:2;] others=0 get=00000000 same=1
+rot child table=00000000 running-file=00000000 running-upper=00000000 running-item=00000000 running-comp=00000000 running-class=00000000 get=00000000 call=parent get-comp=00000000 call=parent get-class=00000000 call=parent time=00000000 01d0179412345678
+rot child enum=00000000 [!Sheet1:4;clsid:17941794-1794-1794-1794-17941794DD01::7;!{17941794-1794-1794-1794-17941794DD02}:4;C:\Rot1794\Doc.txt!Sheet1:1;C:\Rot1794\Doc.txt:2;c:\rot1794\DOC.TXT:2;] others=0 active=00000000 call=parent bind=00000000 call=parent mk-running=00000000 revoke-parents=80070057 register=00000000
+rot after-child running-file=00000000 running-childs=00000000 get-childs=00000000 call=other
+rot death running=00000001 get=800401e3 later=00000001 gone-after=at-once enum=00000000 [!Sheet1:4;clsid:17941794-1794-1794-1794-17941794DD01::7;!{17941794-1794-1794-1794-17941794DD02}:4;C:\Rot1794\Doc.txt!Sheet1:1;C:\Rot1794\Doc.txt:2;c:\rot1794\DOC.TXT:2;] others=0
+rot revoke 00000000 00000000 00000000 00000000 00000000 again=80070057 refs-b=+0 running-file=00000001 revoke-active=00000000 get-active=800401e3 refs=+0
+rot order enum=00000000 [C:\Rot1794\File10.txt:2;C:\Rot1794\File7.txt:2;clsid:17941794-1794-1794-1794-17941794DD18::7;clsid:17941794-1794-1794-1794-17941794DD1B::7;clsid:17941794-1794-1794-1794-17941794DD15::7;clsid:17941794-1794-1794-1794-17941794DD12::7;C:\Rot1794\File4.txt:2;!Rot1794Item3:4;!Rot1794Item0:4;C:\Rot1794\File1.txt:2;!Rot1794Item6:4;!Rot1794Item9:4;] others=0 refs-b=+1
+done

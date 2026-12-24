@@ -72,7 +72,23 @@
  *           count, QueryInterface, IDispatch::Invoke with a BSTR, a child
  *           not looking at its messages (the call waits; a message sent or
  *           posted to the caller meanwhile), CoDisconnectObject in the
- *           child, the child's death with a proxy held, its data after.
+ *           child, the child's death with a proxy held, its data after;
+ *   ls      (#1793, also alone with `com1622 ls`) CoCreateInstance and
+ *           CoGetClassObject with CLSCTX_LOCAL_SERVER of classes whose
+ *           LocalServer32 is this program (`com1622 ls-server MODE`):
+ *           not registered, a missing program, no command line, a server
+ *           COM starts (the command line it gets, its token), one already
+ *           running, REGCLS_SINGLEUSE, REGCLS_SUSPENDED resumed later, a
+ *           server that revokes its class, dies, or ends before it
+ *           registers; the process's own LOCAL_SERVER registrations (each
+ *           REGCLS flavour) had in the process; CoAddRefServerProcess;
+ *   rot     (#1794, also alone with `com1622 rot`) the running object
+ *           table between this process and a child (`com1622 rot-child`):
+ *           Register's flags and answers for file, item, composite and
+ *           class monikers, IsRunning, GetObject (a call through it),
+ *           NoteChangeTime / GetTimeOfLastChange, EnumRunning's order,
+ *           RegisterActiveObject / GetActiveObject, a file moniker's
+ *           BindToObject, the child's entry once the child is dead.
  *
  *   cl /nologo /W3 /MT com1622.c
  *   com1622.exe > com1622.txt
@@ -86,6 +102,7 @@
 #include <oleauto.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdarg.h>
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "oleaut32.lib")
 #pragma comment(lib, "uuid.lib")
@@ -2750,6 +2767,746 @@ death:
     CloseHandle(pi.hThread);
 }
 
+/* ------------------------------------------------------- ls and rot */
+
+/* (#1793) Out-of-process activation: classes whose LocalServer32 is this
+ * program (`com1622 ls-server MODE`); what CoCreateInstance and
+ * CoGetClassObject with CLSCTX_LOCAL_SERVER do for each. (#1794) The
+ * running object table between this process and a child of it
+ * (`com1622 rot-child`). Both share a mapping of a fixed name: a server
+ * COM starts knows nothing of its client. */
+typedef struct LsShared {
+    LONG starts;
+    DWORD pid[16];
+    char line[16][200];
+    int elevated[16];
+    DWORD level[16];
+    HRESULT reghr[16], resumehr[16];
+    DWORD ran_pid;
+    LONG creates;
+    LONG served[16];
+    char cwd[16][120];
+    DWORD ran_server;
+    LONG command;
+    HRESULT command_hr;
+    DWORD parent_pid, rot_cookie;
+    LONG rotlen;
+    char rot[8192];
+} LsShared;
+
+static LsShared *ls;
+static HANDLE ls_registered, ls_quit;
+
+static const GUID CLSID_LS_UNREG = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x00}};
+static const GUID CLSID_LS_MULTI = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x01}};
+static const GUID CLSID_LS_MULTI2 = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x02}};
+static const GUID CLSID_LS_SINGLE = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x03}};
+static const GUID CLSID_LS_SUSP = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x04}};
+static const GUID CLSID_LS_EXIT = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x05}};
+static const GUID CLSID_LS_MISSING = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x06}};
+static const GUID CLSID_LS_EMPTY = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x07}};
+static const GUID CLSID_LS_UNQ = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x08}};
+static const GUID CLSID_LS_STOP = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x0a}};
+static const GUID CLSID_LS_IDLE = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x0b}};
+static const GUID CLSID_LS_SVC = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x0c}};
+static const GUID CLSID_LS_SVC2 = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x0d}};
+static const GUID APPID_LS_SVC = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0xa0}};
+static const GUID CLSID_LS_SELF = {0x17931793, 0x1793, 0x1793, {0x17, 0x93, 0x17, 0x93, 0x17, 0x93, 0xcc, 0x09}};
+static const GUID CLSID_ROT1794 = {0x17941794, 0x1794, 0x1794, {0x17, 0x94, 0x17, 0x94, 0x17, 0x94, 0xdd, 0x01}};
+static const GUID CLSID_ACTIVE1794 = {0x17941794, 0x1794, 0x1794, {0x17, 0x94, 0x17, 0x94, 0x17, 0x94, 0xdd, 0x02}};
+
+static int ls_open(int create) {
+    HANDLE m = create ? CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof *ls, "Local\\com1793m")
+                      : OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, "Local\\com1793m");
+    ls = m ? (LsShared *)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof *ls) : NULL;
+    ls_registered = CreateEventA(NULL, FALSE, FALSE, "Local\\com1793r");
+    ls_quit = CreateEventA(NULL, TRUE, FALSE, "Local\\com1793q");
+    return ls != NULL;
+}
+
+/* The process's elevation (-1: not known) and integrity level's RID. */
+static void ls_token(int *elevated, DWORD *level) {
+    HANDLE t;
+    TOKEN_ELEVATION e;
+    BYTE buf[256];
+    DWORD n;
+    *elevated = -1;
+    *level = 0;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t)) return;
+    if (GetTokenInformation(t, TokenElevation, &e, sizeof e, &n)) *elevated = (int)e.TokenIsElevated;
+    if (GetTokenInformation(t, TokenIntegrityLevel, buf, sizeof buf, &n)) {
+        PSID sid = ((TOKEN_MANDATORY_LABEL *)buf)->Label.Sid;
+        *level = *GetSidSubAuthority(sid, (DWORD)(*GetSidSubAuthorityCount(sid) - 1));
+    }
+    CloseHandle(t);
+}
+
+static void ls_hook(Obj *o) { ls->ran_pid = GetCurrentProcessId(); }
+
+/* The class factory every server registers: CreateInstance makes an Obj. */
+typedef struct Factory {
+    void **vt;
+    LONG refs;
+} Factory;
+static HRESULT STDMETHODCALLTYPE f_qi(void *t, REFIID r, void **p) {
+    *p = NULL;
+    if (!IsEqualGUID(r, &IID_IUnknown) && !IsEqualGUID(r, &IID_IClassFactory)) return E_NOINTERFACE;
+    *p = t;
+    InterlockedIncrement(&((Factory *)t)->refs);
+    return S_OK;
+}
+static ULONG STDMETHODCALLTYPE f_addref(void *t) { return InterlockedIncrement(&((Factory *)t)->refs); }
+static ULONG STDMETHODCALLTYPE f_release(void *t) { return InterlockedDecrement(&((Factory *)t)->refs); }
+static HRESULT STDMETHODCALLTYPE f_create(void *t, IUnknown *outer, REFIID r, void **p) {
+    Obj *o;
+    HRESULT hr;
+    *p = NULL;
+    InterlockedIncrement(&ls->creates);
+    {
+        LONG i;
+        for (i = 0; i < 16; i++)
+            if (ls->pid[i] == GetCurrentProcessId()) InterlockedIncrement(&ls->served[i]);
+    }
+    if (outer) return CLASS_E_NOAGGREGATION;
+    o = obj_new();
+    o->hook = ls_hook;
+    hr = obj_qi(o, r, p);
+    InterlockedDecrement(&o->refs);
+    return hr;
+}
+static HRESULT STDMETHODCALLTYPE f_lock(void *t, BOOL lock) { return S_OK; }
+static void *factory_vt[] = {(void *)f_qi, (void *)f_addref, (void *)f_release, (void *)f_create, (void *)f_lock};
+static Factory factory = {factory_vt, 1};
+
+static void ls_command_name(DWORD pid, char *name) { sprintf(name, "Local\\com1793c-%lu", (unsigned long)pid); }
+
+/* A server COM (or the probe) started: registers its mode's class, pumps
+ * its messages; revokes it when told. */
+static int ls_server(const char *mode) {
+    LONG i;
+    DWORD cookie = 0, flags = REGCLS_MULTIPLEUSE;
+    const GUID *clsid = &CLSID_LS_MULTI;
+    HRESULT hr;
+    char name[64];
+    HANDLE waits[2];
+    if (!ls_open(0)) return 2;
+    i = InterlockedIncrement(&ls->starts) - 1;
+    if (i < 16) {
+        strncpy(ls->line[i], GetCommandLineA(), sizeof ls->line[i] - 1);
+        ls->pid[i] = GetCurrentProcessId();
+        ls_token(&ls->elevated[i], &ls->level[i]);
+        GetCurrentDirectoryA(sizeof ls->cwd[i], ls->cwd[i]);
+    }
+    if (!strcmp(mode, "exit")) return 0;
+    if (!strcmp(mode, "idle")) {
+        WaitForSingleObject(ls_quit, 60000);
+        return 0;
+    }
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (!strcmp(mode, "multi2")) clsid = &CLSID_LS_MULTI2;
+    if (!strcmp(mode, "single")) clsid = &CLSID_LS_SINGLE, flags = REGCLS_SINGLEUSE;
+    if (!strcmp(mode, "susp")) clsid = &CLSID_LS_SUSP, flags = REGCLS_MULTIPLEUSE | REGCLS_SUSPENDED;
+    if (!strcmp(mode, "unq")) clsid = &CLSID_LS_UNQ;
+    if (!strcmp(mode, "stop")) clsid = &CLSID_LS_STOP;
+    hr = CoRegisterClassObject(clsid, (IUnknown *)&factory, CLSCTX_LOCAL_SERVER, flags, &cookie);
+    if (i < 16) ls->reghr[i] = hr;
+    if (flags & REGCLS_SUSPENDED) {
+        Sleep(1000);
+        hr = CoResumeClassObjects();
+        if (i < 16) ls->resumehr[i] = hr;
+    }
+    if (!strcmp(mode, "stop")) {
+        ULONG up = CoAddRefServerProcess(), down = CoReleaseServerProcess();
+        if (i < 16) ls->resumehr[i] = (HRESULT)(up * 16 + down);
+    }
+    SetEvent(ls_registered);
+    ls_command_name(GetCurrentProcessId(), name);
+    waits[0] = ls_quit;
+    waits[1] = CreateEventA(NULL, FALSE, FALSE, name);
+    for (;;) {
+        MSG msg;
+        DWORD w = MsgWaitForMultipleObjects(2, waits, FALSE, 60000, QS_ALLINPUT);
+        if (w == WAIT_OBJECT_0 || w == WAIT_TIMEOUT) break;
+        if (w == WAIT_OBJECT_0 + 1) {
+            if (ls->command == 1) ls->command_hr = CoRevokeClassObject(cookie);
+            SetEvent(ls_registered);
+            continue;
+        }
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+    }
+    CoUninitialize();
+    return 0;
+}
+
+static HKEY ls_root;
+static void ls_key(const GUID *clsid, WCHAR *key) {
+    WCHAR g[40];
+    StringFromGUID2(clsid, g, 40);
+    swprintf(key, 120, L"Software\\Classes\\CLSID\\%s", g);
+}
+/* `clsid`'s LocalServer32 (NULL: the key with no value). */
+static void ls_register(const GUID *clsid, const char *line) {
+    WCHAR key[160];
+    HKEY k;
+    ls_key(clsid, key);
+    wcscat(key, L"\\LocalServer32");
+    if (RegCreateKeyExW(ls_root, key, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL)) return;
+    if (line) RegSetValueExA(k, NULL, 0, REG_SZ, (const BYTE *)line, (DWORD)strlen(line) + 1);
+    RegCloseKey(k);
+}
+/* `clsid` named by AppID `appid`, whose LocalService is `service`. */
+static void ls_service(const GUID *clsid, const GUID *appid, const char *service) {
+    WCHAR key[160], g[40];
+    HKEY k;
+    StringFromGUID2(appid, g, 40);
+    ls_key(clsid, key);
+    if (!RegCreateKeyExW(ls_root, key, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL)) {
+        RegSetValueExW(k, L"AppID", 0, REG_SZ, (const BYTE *)g, (DWORD)(wcslen(g) + 1) * 2);
+        RegCloseKey(k);
+    }
+    swprintf(key, 160, L"Software\\Classes\\AppID\\%s", g);
+    if (!RegCreateKeyExW(ls_root, key, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL)) {
+        RegSetValueExA(k, "LocalService", 0, REG_SZ, (const BYTE *)service, (DWORD)strlen(service) + 1);
+        RegCloseKey(k);
+    }
+}
+static void ls_unregister(const GUID *clsid) {
+    WCHAR key[160];
+    ls_key(clsid, key);
+    RegDeleteTreeW(ls_root, key);
+}
+
+/* Which process `pid` is: this one, the n-th server started, none. */
+static const char *ls_who(DWORD pid) {
+    static char name[16];
+    LONG i;
+    if (pid == 0) return "none";
+    if (pid == GetCurrentProcessId()) return "self";
+    for (i = 0; i < ls->starts && i < 16; i++)
+        if (ls->pid[i] == pid) {
+            sprintf(name, "s%ld", i);
+            return name;
+        }
+    return "other";
+}
+static const char *ls_took(DWORD ms) { return ms < 700 ? "short" : ms < 5000 ? "seconds" : ms < 60000 ? "long" : "minutes"; }
+
+static IPersist *ls_activate(const char *label, const GUID *clsid, DWORD context) {
+    LONG before = ls->starts;
+    DWORD t0 = GetTickCount(), took;
+    IPersist *p = (IPersist *)(ULONG_PTR)1;
+    HRESULT hr = CoCreateInstance(clsid, NULL, context, &IID_IPersist, (void **)&p);
+    took = GetTickCount() - t0;
+    printf("ls %s hr=%08lx out=%s started=%ld took=%s", label, (unsigned long)hr, p == (IPersist *)(ULONG_PTR)1 ? "untouched" : p ? "set" : "null",
+           ls->starts - before, ls_took(took));
+    if (p == (IPersist *)(ULONG_PTR)1) p = NULL;
+    if (p) {
+        CLSID c;
+        ls->ran_pid = 0;
+        hr = IPersist_GetClassID(p, &c);
+        printf(" call=%08lx served=%s kind=%s", (unsigned long)hr, ls_who(ls->ran_pid), *(void ***)p == persist_vt ? "obj" : "proxy");
+    }
+    return p;
+}
+
+/* The server started last: its command line after the program, its token. */
+static void ls_last_server(void) {
+    LONG i = ls->starts - 1;
+    const char *tail;
+    if (i < 0 || i >= 16) return;
+    tail = strstr(ls->line[i], "ls-server");
+    printf(" quoted=%d line=[%s] elevated=%d level=%lx reg=%08lx", ls->line[i][0] == '"', tail ? tail : "?", ls->elevated[i], (unsigned long)ls->level[i],
+           (unsigned long)ls->reghr[i]);
+}
+
+static void ls_round(void) {
+    char self[MAX_PATH], line[2 * MAX_PATH], cmd[2 * MAX_PATH];
+    WCHAR probe[160];
+    HKEY k;
+    int elevated;
+    DWORD level, cookie = 0, cookie2 = 0, multi_pid;
+    IPersist *p1, *p2, *p3, *p4, *p5;
+    IClassFactory *cf = NULL;
+    HRESULT hr;
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    if (!ls_open(1)) {
+        printf("ls no-mapping\n");
+        return;
+    }
+    ls->parent_pid = GetCurrentProcessId();
+    GetModuleFileNameA(NULL, self, sizeof self);
+    ls_token(&elevated, &level);
+    ls_root = HKEY_LOCAL_MACHINE;
+    ls_key(&CLSID_LS_UNREG, probe);
+    if (RegCreateKeyExW(ls_root, probe, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL)) ls_root = HKEY_CURRENT_USER;
+    else {
+        RegCloseKey(k);
+        RegDeleteTreeW(ls_root, probe);
+    }
+    printf("ls client elevated=%d level=%lx root=%s\n", elevated, (unsigned long)level, ls_root == HKEY_LOCAL_MACHINE ? "hklm" : "hkcu");
+#define LS_LINE(mode) (sprintf(line, "\"%s\" ls-server %s", self, mode), line)
+    ls_register(&CLSID_LS_MULTI, LS_LINE("multi"));
+    ls_register(&CLSID_LS_MULTI2, LS_LINE("multi2"));
+    ls_register(&CLSID_LS_SINGLE, LS_LINE("single"));
+    ls_register(&CLSID_LS_SUSP, LS_LINE("susp"));
+    ls_register(&CLSID_LS_EXIT, LS_LINE("exit"));
+    ls_register(&CLSID_LS_MISSING, "\"C:\\nope1793\\nope1793.exe\" ls-server multi");
+    ls_register(&CLSID_LS_EMPTY, NULL);
+    sprintf(line, "%s ls-server unq", self);
+    ls_register(&CLSID_LS_UNQ, line);
+    ls_register(&CLSID_LS_STOP, LS_LINE("stop"));
+    ls_register(&CLSID_LS_IDLE, LS_LINE("idle"));
+    ls_service(&CLSID_LS_SVC, &APPID_LS_SVC, "Nope1793");
+    ls_service(&CLSID_LS_SVC2, &APPID_LS_SVC, "Nope1793");
+    ls_register(&CLSID_LS_SVC2, LS_LINE("multi"));
+
+    ls_activate("unregistered", &CLSID_LS_UNREG, CLSCTX_LOCAL_SERVER);
+    printf("\n");
+    ls_activate("missing", &CLSID_LS_MISSING, CLSCTX_LOCAL_SERVER);
+    printf("\n");
+    ls_activate("empty", &CLSID_LS_EMPTY, CLSCTX_LOCAL_SERVER);
+    printf("\n");
+    ls_activate("inproc-only", &CLSID_LS_MULTI, CLSCTX_INPROC_SERVER);
+    printf("\n");
+    /* Registered, not running: started (with what command line). */
+    p1 = ls_activate("start", &CLSID_LS_MULTI, CLSCTX_LOCAL_SERVER);
+    ls_last_server();
+    printf("\n");
+    multi_pid = ls->starts > 0 ? ls->pid[ls->starts - 1] : 0;
+    p2 = ls_activate("again", &CLSID_LS_MULTI, CLSCTX_LOCAL_SERVER);
+    printf(" creates=%ld\n", ls->creates);
+    if (p2) IPersist_Release(p2);
+    p2 = ls_activate("all", &CLSID_LS_MULTI, CLSCTX_ALL);
+    printf("\n");
+    if (p2) IPersist_Release(p2);
+    {
+        LONG before = ls->starts;
+        IUnknown *u = NULL;
+        hr = CoGetClassObject(&CLSID_LS_MULTI, CLSCTX_LOCAL_SERVER, NULL, &IID_IClassFactory, (void **)&cf);
+        printf("ls classobject hr=%08lx started=%ld kind=%s", (unsigned long)hr, ls->starts - before, cf ? (*(void ***)cf == factory_vt ? "obj" : "proxy") : "null");
+        if (cf) {
+            hr = IClassFactory_CreateInstance(cf, NULL, &IID_IUnknown, (void **)&u);
+            printf(" create=%08lx", (unsigned long)hr);
+            if (u) IUnknown_Release(u);
+            printf(" lock=%08lx", (unsigned long)IClassFactory_LockServer(cf, TRUE));
+            IClassFactory_LockServer(cf, FALSE);
+            printf(" release=%lu", IClassFactory_Release(cf));
+        }
+        printf("\n");
+    }
+    /* Registered by a running process COM did not start. */
+    sprintf(cmd, "\"%s\" ls-server multi2", self);
+    ResetEvent(ls_registered);
+    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        printf("ls running wait=%d", WaitForSingleObject(ls_registered, 10000) == WAIT_OBJECT_0);
+        ls_last_server();
+        printf("\n");
+        p3 = ls_activate("running", &CLSID_LS_MULTI2, CLSCTX_LOCAL_SERVER);
+        printf("\n");
+        /* That process dies: its object's calls, and the class again. */
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 10000);
+        if (p3) {
+            CLSID c;
+            printf("ls death call=%08lx\n", (unsigned long)IPersist_GetClassID(p3, &c));
+            IPersist_Release(p3);
+        }
+        p3 = ls_activate("after-death", &CLSID_LS_MULTI2, CLSCTX_LOCAL_SERVER);
+        printf("\n");
+        if (p3) IPersist_Release(p3);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+    /* REGCLS_SINGLEUSE: one activation each. */
+    p3 = ls_activate("single-first", &CLSID_LS_SINGLE, CLSCTX_LOCAL_SERVER);
+    printf("\n");
+    p4 = ls_activate("single-second", &CLSID_LS_SINGLE, CLSCTX_LOCAL_SERVER);
+    printf("\n");
+    if (p3) IPersist_Release(p3);
+    if (p4) IPersist_Release(p4);
+    /* REGCLS_SUSPENDED, resumed after a second. */
+    p4 = ls_activate("suspended", &CLSID_LS_SUSP, CLSCTX_LOCAL_SERVER);
+    if (ls->starts > 0) printf(" resume=%08lx", (unsigned long)ls->resumehr[ls->starts - 1]);
+    printf("\n");
+    if (p4) IPersist_Release(p4);
+    /* The multi server revokes its class: started again. */
+    if (multi_pid) {
+        char name[64];
+        HANDLE e;
+        ls_command_name(multi_pid, name);
+        e = OpenEventA(EVENT_ALL_ACCESS, FALSE, name);
+        ls->command = 1;
+        if (e) {
+            SetEvent(e);
+            WaitForSingleObject(ls_registered, 10000);
+            CloseHandle(e);
+        }
+        printf("ls revoke hr=%08lx", (unsigned long)ls->command_hr);
+        if (p1) {
+            CLSID c;
+            ls->ran_pid = 0;
+            hr = IPersist_GetClassID(p1, &c);
+            printf(" old-call=%08lx served=%s", (unsigned long)hr, ls_who(ls->ran_pid));
+        }
+        printf("\n");
+        p5 = ls_activate("after-revoke", &CLSID_LS_MULTI, CLSCTX_LOCAL_SERVER);
+        printf("\n");
+        if (p5) IPersist_Release(p5);
+    }
+    if (p1) IPersist_Release(p1);
+    p5 = ls_activate("unquoted", &CLSID_LS_UNQ, CLSCTX_LOCAL_SERVER);
+    ls_last_server();
+    printf("\n");
+    if (p5) IPersist_Release(p5);
+    /* A server whose CoReleaseServerProcess reached 0 after it registered. */
+    p5 = ls_activate("stopped", &CLSID_LS_STOP, CLSCTX_LOCAL_SERVER);
+    if (ls->starts > 0) printf(" counts=%lx", (unsigned long)ls->resumehr[ls->starts - 1]);
+    printf("\n");
+    if (p5) IPersist_Release(p5);
+    p5 = ls_activate("stopped-again", &CLSID_LS_STOP, CLSCTX_LOCAL_SERVER);
+    printf("\n");
+    if (p5) IPersist_Release(p5);
+    /* A class served by a service that is not there. */
+    p5 = ls_activate("service", &CLSID_LS_SVC, CLSCTX_LOCAL_SERVER);
+    printf("\n");
+    if (p5) IPersist_Release(p5);
+    p5 = ls_activate("service-and-server", &CLSID_LS_SVC2, CLSCTX_LOCAL_SERVER);
+    printf("\n");
+    if (p5) IPersist_Release(p5);
+    /* A server that runs and never registers. */
+    {
+        DWORD t0 = GetTickCount();
+        p5 = ls_activate("idle", &CLSID_LS_IDLE, CLSCTX_LOCAL_SERVER);
+        printf(" seconds=%lu\n", (GetTickCount() - t0 + 500) / 1000);
+        if (p5) IPersist_Release(p5);
+    }
+    /* A server that ends before it registers. */
+    {
+        DWORD t0 = GetTickCount();
+        p5 = ls_activate("exit", &CLSID_LS_EXIT, CLSCTX_LOCAL_SERVER);
+        printf(" seconds=%lu\n", (GetTickCount() - t0 + 500) / 1000);
+    }
+    if (p5) IPersist_Release(p5);
+    /* This process's own registrations. */
+    {
+        static const DWORD flavours[] = {REGCLS_MULTIPLEUSE, REGCLS_MULTI_SEPARATE, REGCLS_SINGLEUSE};
+        static const char *names[] = {"multiple", "separate", "single"};
+        int f;
+        for (f = 0; f < 3; f++) {
+            IUnknown *got = NULL;
+            hr = CoRegisterClassObject(&CLSID_LS_SELF, (IUnknown *)&factory, CLSCTX_LOCAL_SERVER, flavours[f], &cookie);
+            printf("ls self-%s register=%08lx", names[f], (unsigned long)hr);
+            hr = CoGetClassObject(&CLSID_LS_SELF, CLSCTX_INPROC_SERVER, NULL, &IID_IUnknown, (void **)&got);
+            printf(" inproc=%08lx same=%d", (unsigned long)hr, got == (IUnknown *)&factory);
+            if (got) IUnknown_Release(got);
+            p5 = ls_activate("", &CLSID_LS_SELF, CLSCTX_LOCAL_SERVER);
+            if (p5) IPersist_Release(p5);
+            p5 = ls_activate("", &CLSID_LS_SELF, CLSCTX_LOCAL_SERVER);
+            if (p5) IPersist_Release(p5);
+            hr = CoRegisterClassObject(&CLSID_LS_SELF, (IUnknown *)&factory, CLSCTX_LOCAL_SERVER, flavours[f], &cookie2);
+            printf(" twice=%08lx", (unsigned long)hr);
+            if (SUCCEEDED(hr)) CoRevokeClassObject(cookie2);
+            hr = CoRevokeClassObject(cookie);
+            printf(" revoke=%08lx", (unsigned long)hr);
+            hr = CoRevokeClassObject(cookie);
+            printf(" revoke-again=%08lx\n", (unsigned long)hr);
+        }
+        hr = CoRegisterClassObject(&CLSID_LS_SELF, (IUnknown *)&factory, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie);
+        printf("ls self-inproc register=%08lx", (unsigned long)hr);
+        p5 = ls_activate("", &CLSID_LS_SELF, CLSCTX_LOCAL_SERVER);
+        if (p5) IPersist_Release(p5);
+        CoRevokeClassObject(cookie);
+        printf(" revoke-unknown=%08lx", (unsigned long)CoRevokeClassObject(0x7FFF1793));
+        {
+            ULONG a1 = CoAddRefServerProcess(), a2 = CoAddRefServerProcess(), r1 = CoReleaseServerProcess(), r2 = CoReleaseServerProcess();
+            printf(" addref=%lu,%lu release=%lu,%lu\n", a1, a2, r1, r2);
+        }
+    }
+    SetEvent(ls_quit);
+    Sleep(500);
+    ls_unregister(&CLSID_LS_MULTI);
+    ls_unregister(&CLSID_LS_MULTI2);
+    ls_unregister(&CLSID_LS_SINGLE);
+    ls_unregister(&CLSID_LS_SUSP);
+    ls_unregister(&CLSID_LS_EXIT);
+    ls_unregister(&CLSID_LS_MISSING);
+    ls_unregister(&CLSID_LS_EMPTY);
+    ls_unregister(&CLSID_LS_UNQ);
+    ls_unregister(&CLSID_LS_STOP);
+    ls_unregister(&CLSID_LS_IDLE);
+    ls_unregister(&CLSID_LS_SVC);
+    ls_unregister(&CLSID_LS_SVC2);
+    {
+        WCHAR key[160], g[40];
+        StringFromGUID2(&APPID_LS_SVC, g, 40);
+        swprintf(key, 160, L"Software\\Classes\\AppID\\%s", g);
+        RegDeleteTreeW(ls_root, key);
+    }
+    printf("ls servers=%ld\n", ls->starts);
+    {
+        LONG i;
+        for (i = 0; i < ls->starts && i < 16; i++) {
+            const char *tail = strstr(ls->line[i], "ls-server");
+            char *dir = ls->cwd[i], *at = strstr(ls->cwd[i], "\\bin");
+            printf("ls server s%ld line=[%s] reg=%08lx served=%ld cwd=[%s]\n", i, tail ? tail : "?", (unsigned long)ls->reghr[i], ls->served[i],
+                   _strnicmp(dir, "C:\\Windows", 10) == 0 ? dir : at ? "PROBE-DIR" : strstr(dir, "windows-oracle") ? "PROBE-CWD" : "other");
+        }
+    }
+}
+
+/* -- rot (#1794) -- */
+
+static void rprintf(const char *f, ...) {
+    va_list a;
+    int n;
+    va_start(a, f);
+    n = _vsnprintf(ls->rot + ls->rotlen, sizeof ls->rot - 1 - (size_t)ls->rotlen, f, a);
+    va_end(a);
+    if (n > 0) ls->rotlen += n;
+}
+
+static void pump_wait(HANDLE h, DWORD ms) {
+    DWORD t0 = GetTickCount();
+    for (;;) {
+        MSG msg;
+        DWORD w = MsgWaitForMultipleObjects(1, &h, FALSE, 500, QS_ALLINPUT);
+        if (w == WAIT_OBJECT_0 || GetTickCount() - t0 > ms) return;
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+    }
+}
+
+/* The entries of the table that are the probe's, in its order, as
+ * "name:mksys" (the others counted). */
+static void rot_enum(IRunningObjectTable *rot, void (*out)(const char *, ...)) {
+    IEnumMoniker *e = NULL;
+    IMoniker *m;
+    IBindCtx *bc = NULL;
+    ULONG got;
+    int others = 0;
+    HRESULT hr = IRunningObjectTable_EnumRunning(rot, &e);
+    out(" enum=%08lx [", (unsigned long)hr);
+    CreateBindCtx(0, &bc);
+    while (e && IEnumMoniker_Next(e, 1, &m, &got) == S_OK) {
+        LPOLESTR name = NULL;
+        DWORD sys = 0;
+        IMoniker_GetDisplayName(m, bc, NULL, &name);
+        IMoniker_IsSystemMoniker(m, &sys);
+        if (name && (wcsstr(name, L"1794") || wcsstr(name, L"Sheet1") || wcsstr(name, L"Rot"))) out("%S:%lu;", name, (unsigned long)sys);
+        else others++;
+        if (name) CoTaskMemFree(name);
+        IMoniker_Release(m);
+    }
+    out("] others=%d", others);
+    if (e) IEnumMoniker_Release(e);
+    if (bc) IBindCtx_Release(bc);
+}
+static void rot_print(const char *f, ...) {
+    va_list a;
+    va_start(a, f);
+    vprintf(f, a);
+    va_end(a);
+}
+
+static void rot_monikers(IMoniker **file, IMoniker **upper, IMoniker **item, IMoniker **comp, IMoniker **cls) {
+    CreateFileMoniker(L"C:\\Rot1794\\Doc.txt", file);
+    CreateFileMoniker(L"c:\\rot1794\\DOC.TXT", upper);
+    CreateItemMoniker(L"!", L"Sheet1", item);
+    CreateGenericComposite(*file, *item, comp);
+    CreateClassMoniker(&CLSID_ROT1794, cls);
+}
+
+static const char *rot_call(IUnknown *u) {
+    IPersist *p = NULL;
+    CLSID c;
+    if (!u || FAILED(IUnknown_QueryInterface(u, &IID_IPersist, (void **)&p))) return "noiface";
+    ls->ran_pid = 0;
+    IPersist_GetClassID(p, &c);
+    IPersist_Release(p);
+    return ls->ran_pid == 0 ? "none" : ls->ran_pid == GetCurrentProcessId() ? "self" : ls->ran_pid == ls->parent_pid ? "parent" : "other";
+}
+
+static int rot_child(void) {
+    IRunningObjectTable *rot = NULL;
+    IMoniker *file, *upper, *item, *comp, *cls, *mine = NULL;
+    IUnknown *u = NULL;
+    IBindCtx *bc = NULL;
+    FILETIME ft = {0};
+    HRESULT hr;
+    DWORD cookie = 0;
+    Obj *c;
+    HANDLE told, ask;
+    if (!ls_open(0)) return 2;
+    told = OpenEventA(EVENT_ALL_ACCESS, FALSE, "Local\\com1794t");
+    ask = OpenEventA(EVENT_ALL_ACCESS, FALSE, "Local\\com1794a");
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    hr = GetRunningObjectTable(0, &rot);
+    rot_monikers(&file, &upper, &item, &comp, &cls);
+    rprintf("rot child table=%08lx", (unsigned long)hr);
+    rprintf(" running-file=%08lx running-upper=%08lx running-item=%08lx running-comp=%08lx running-class=%08lx", (unsigned long)IRunningObjectTable_IsRunning(rot, file),
+            (unsigned long)IRunningObjectTable_IsRunning(rot, upper), (unsigned long)IRunningObjectTable_IsRunning(rot, item),
+            (unsigned long)IRunningObjectTable_IsRunning(rot, comp), (unsigned long)IRunningObjectTable_IsRunning(rot, cls));
+    hr = IRunningObjectTable_GetObject(rot, upper, &u);
+    rprintf(" get=%08lx call=%s", (unsigned long)hr, rot_call(u));
+    if (u) IUnknown_Release(u), u = NULL;
+    hr = IRunningObjectTable_GetObject(rot, comp, &u);
+    rprintf(" get-comp=%08lx call=%s", (unsigned long)hr, rot_call(u));
+    if (u) IUnknown_Release(u), u = NULL;
+    hr = IRunningObjectTable_GetObject(rot, cls, &u);
+    rprintf(" get-class=%08lx call=%s", (unsigned long)hr, rot_call(u));
+    if (u) IUnknown_Release(u), u = NULL;
+    hr = IRunningObjectTable_GetTimeOfLastChange(rot, file, &ft);
+    rprintf(" time=%08lx %08lx%08lx", (unsigned long)hr, ft.dwHighDateTime, ft.dwLowDateTime);
+    rprintf("\nrot child");
+    rot_enum(rot, rprintf);
+    hr = GetActiveObject(&CLSID_ACTIVE1794, NULL, &u);
+    rprintf(" active=%08lx call=%s", (unsigned long)hr, rot_call(u));
+    if (u) IUnknown_Release(u), u = NULL;
+    CreateBindCtx(0, &bc);
+    hr = IMoniker_BindToObject(upper, bc, NULL, &IID_IPersist, (void **)&u);
+    rprintf(" bind=%08lx call=%s", (unsigned long)hr, rot_call(u));
+    if (u) IUnknown_Release(u), u = NULL;
+    hr = IMoniker_IsRunning(upper, bc, NULL, NULL);
+    rprintf(" mk-running=%08lx", (unsigned long)hr);
+    rprintf(" revoke-parents=%08lx", (unsigned long)IRunningObjectTable_Revoke(rot, ls->rot_cookie));
+    c = obj_new();
+    c->hook = ls_hook;
+    CreateFileMoniker(L"C:\\Rot1794\\Child.txt", &mine);
+    hr = IRunningObjectTable_Register(rot, ROTFLAGS_REGISTRATIONKEEPSALIVE, (IUnknown *)&c->persist, mine, &cookie);
+    rprintf(" register=%08lx\n", (unsigned long)hr);
+    SetEvent(told);
+    pump_wait(ask, 30000);
+    ExitProcess(0);
+    return 0;
+}
+
+static void rot_round(void) {
+    IRunningObjectTable *rot = NULL;
+    IMoniker *file, *upper, *item, *comp, *cls, *child = NULL;
+    IUnknown *u = NULL;
+    Obj *a = obj_new(), *b = obj_new();
+    DWORD c1 = 0, c2 = 0, c3 = 0, c4 = 0, c5 = 0, c6 = 0, c7 = 0, act = 0;
+    LONG r0;
+    HRESULT hr;
+    FILETIME ft = {0x12345678, 0x01D01794}, got = {0};
+    char self[MAX_PATH], cmd[2 * MAX_PATH];
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    HANDLE told, ask;
+    if (!ls_open(1)) {
+        printf("rot no-mapping\n");
+        return;
+    }
+    a->hook = ls_hook;
+    b->hook = ls_hook;
+    ls->parent_pid = GetCurrentProcessId();
+    ls->rotlen = 0;
+    told = CreateEventA(NULL, FALSE, FALSE, "Local\\com1794t");
+    ask = CreateEventA(NULL, FALSE, FALSE, "Local\\com1794a");
+    hr = GetRunningObjectTable(0, &rot);
+    rot_monikers(&file, &upper, &item, &comp, &cls);
+    r0 = a->refs;
+    printf("rot table=%08lx", (unsigned long)hr);
+    hr = IRunningObjectTable_Register(rot, 0, (IUnknown *)&a->persist, file, &c1);
+    printf(" weak=%08lx refs=%+ld", (unsigned long)hr, a->refs - r0);
+    hr = IRunningObjectTable_Register(rot, ROTFLAGS_REGISTRATIONKEEPSALIVE, (IUnknown *)&a->persist, upper, &c2);
+    printf(" again=%08lx refs=%+ld distinct=%d", (unsigned long)hr, a->refs - r0, c1 != c2);
+    hr = IRunningObjectTable_Register(rot, ROTFLAGS_REGISTRATIONKEEPSALIVE | ROTFLAGS_ALLOWANYCLIENT, (IUnknown *)&b->persist, item, &c3);
+    printf(" anyclient=%08lx cookie=%d", (unsigned long)hr, c3 != 0);
+    if (SUCCEEDED(hr)) IRunningObjectTable_Revoke(rot, c3);
+    printf(" comp=%08lx", (unsigned long)IRunningObjectTable_Register(rot, ROTFLAGS_REGISTRATIONKEEPSALIVE, (IUnknown *)&b->persist, comp, &c4));
+    printf(" class=%08lx", (unsigned long)IRunningObjectTable_Register(rot, ROTFLAGS_REGISTRATIONKEEPSALIVE, (IUnknown *)&b->persist, cls, &c5));
+    printf(" item=%08lx", (unsigned long)IRunningObjectTable_Register(rot, ROTFLAGS_REGISTRATIONKEEPSALIVE, (IUnknown *)&b->persist, item, &c6));
+    printf(" null=%08lx", (unsigned long)IRunningObjectTable_Register(rot, ROTFLAGS_REGISTRATIONKEEPSALIVE, NULL, item, &c7));
+    printf(" note=%08lx", (unsigned long)IRunningObjectTable_NoteChangeTime(rot, c1, &ft));
+    hr = IRunningObjectTable_GetTimeOfLastChange(rot, upper, &got);
+    printf(" time=%08lx same=%d", (unsigned long)hr, got.dwLowDateTime == ft.dwLowDateTime && got.dwHighDateTime == ft.dwHighDateTime);
+    got.dwLowDateTime = got.dwHighDateTime = 0;
+    hr = IRunningObjectTable_GetTimeOfLastChange(rot, comp, &got);
+    printf(" time-unnoted=%08lx set=%d", (unsigned long)hr, got.dwHighDateTime != 0);
+    printf(" note-bad=%08lx revoke-bad=%08lx", (unsigned long)IRunningObjectTable_NoteChangeTime(rot, 0x1794, &ft), (unsigned long)IRunningObjectTable_Revoke(rot, 0x1794));
+    hr = RegisterActiveObject((IUnknown *)&a->persist, &CLSID_ACTIVE1794, ACTIVEOBJECT_STRONG, &act);
+    printf(" active=%08lx refs=%+ld", (unsigned long)hr, a->refs - r0);
+    hr = GetActiveObject(&CLSID_ACTIVE1794, NULL, &u);
+    printf(" get-active=%08lx same=%d\n", (unsigned long)hr, u == (IUnknown *)&a->persist);
+    if (u) IUnknown_Release(u), u = NULL;
+    printf(" refs-b=%+ld\n", b->refs - 1);
+    printf("rot self");
+    rot_enum(rot, rot_print);
+    hr = IRunningObjectTable_GetObject(rot, upper, &u);
+    printf(" get=%08lx same=%d\n", (unsigned long)hr, u == (IUnknown *)&a->persist);
+    if (u) IUnknown_Release(u), u = NULL;
+    ls->rot_cookie = c1;
+    GetModuleFileNameA(NULL, self, sizeof self);
+    sprintf(cmd, "\"%s\" rot-child", self);
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        printf("rot no-child %lu\n", GetLastError());
+        return;
+    }
+    pump_wait(told, 30000);
+    printf("%s", ls->rot);
+    printf("rot after-child running-file=%08lx", (unsigned long)IRunningObjectTable_IsRunning(rot, file));
+    CreateFileMoniker(L"C:\\Rot1794\\Child.txt", &child);
+    printf(" running-childs=%08lx", (unsigned long)IRunningObjectTable_IsRunning(rot, child));
+    hr = IRunningObjectTable_GetObject(rot, child, &u);
+    printf(" get-childs=%08lx call=%s\n", (unsigned long)hr, rot_call(u));
+    if (u) IUnknown_Release(u), u = NULL;
+    /* The child ends without revoking its entry. */
+    SetEvent(ask);
+    WaitForSingleObject(pi.hProcess, 10000);
+    {
+        DWORD t0 = GetTickCount(), took = 0;
+        HRESULT first = IRunningObjectTable_IsRunning(rot, child), now = first;
+        hr = IRunningObjectTable_GetObject(rot, child, &u);
+        printf("rot death running=%08lx get=%08lx", (unsigned long)first, (unsigned long)hr);
+        if (u) IUnknown_Release(u), u = NULL;
+        while (now == S_OK && (took = GetTickCount() - t0) < 20000) {
+            Sleep(100);
+            now = IRunningObjectTable_IsRunning(rot, child);
+        }
+        printf(" later=%08lx gone-after=%s", (unsigned long)now, first != S_OK ? "at-once" : ls_took(took));
+        rot_enum(rot, rot_print);
+        printf("\n");
+    }
+    printf("rot revoke");
+    printf(" %08lx", (unsigned long)IRunningObjectTable_Revoke(rot, c1));
+    printf(" %08lx", (unsigned long)IRunningObjectTable_Revoke(rot, c2));
+    printf(" %08lx", (unsigned long)IRunningObjectTable_Revoke(rot, c4));
+    printf(" %08lx", (unsigned long)IRunningObjectTable_Revoke(rot, c5));
+    printf(" %08lx", (unsigned long)IRunningObjectTable_Revoke(rot, c6));
+    printf(" again=%08lx", (unsigned long)IRunningObjectTable_Revoke(rot, c1));
+    printf(" refs-b=%+ld", b->refs - 1);
+    printf(" running-file=%08lx", (unsigned long)IRunningObjectTable_IsRunning(rot, file));
+    hr = RevokeActiveObject(act, NULL);
+    printf(" revoke-active=%08lx", (unsigned long)hr);
+    hr = GetActiveObject(&CLSID_ACTIVE1794, NULL, &u);
+    printf(" get-active=%08lx refs=%+ld\n", (unsigned long)hr, a->refs - r0);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    /* EnumRunning's order: items, files and classes registered in turn. */
+    {
+        DWORD cookies[12];
+        WCHAR text[64];
+        int i;
+        for (i = 0; i < 12; i++) {
+            IMoniker *m = NULL;
+            GUID g = CLSID_ROT1794;
+            g.Data4[7] = (BYTE)(0x10 + i);
+            swprintf(text, 64, i % 3 == 0 ? L"Rot1794Item%d" : L"C:\\Rot1794\\File%d.txt", i);
+            if (i % 3 == 0) CreateItemMoniker(L"!", text, &m);
+            else if (i % 3 == 1) CreateFileMoniker(text, &m);
+            else CreateClassMoniker(&g, &m);
+            cookies[i] = 0;
+            IRunningObjectTable_Register(rot, ROTFLAGS_REGISTRATIONKEEPSALIVE, (IUnknown *)&b->persist, m, &cookies[i]);
+            IMoniker_Release(m);
+        }
+        printf("rot order");
+        rot_enum(rot, rot_print);
+        printf(" refs-b=%+ld\n", b->refs - 1);
+        for (i = 0; i < 12; i++) IRunningObjectTable_Revoke(rot, cookies[i]);
+    }
+}
+
 static DWORD WINAPI watchdog(void *p) {
     Sleep(360000);
     printf("watchdog\n");
@@ -2760,6 +3517,8 @@ static DWORD WINAPI watchdog(void *p) {
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     CreateThread(NULL, 0, watchdog, NULL, 0, NULL);
+    if (argc > 2 && !strcmp(argv[1], "ls-server")) return ls_server(argv[2]);
+    if (argc > 1 && !strcmp(argv[1], "rot-child")) return rot_child();
     if (argc > 2 && !strcmp(argv[1], "xp-child")) {
         CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
         return xp_child(argv[2]);
@@ -2768,6 +3527,13 @@ int main(int argc, char **argv) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     if (argc > 1 && !strcmp(argv[1], "ini")) {
         ini_round();
+        CoUninitialize();
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && (!strcmp(argv[1], "ls") || !strcmp(argv[1], "rot"))) {
+        if (!strcmp(argv[1], "ls")) ls_round();
+        else rot_round();
         CoUninitialize();
         printf("done\n");
         return 0;
@@ -2795,6 +3561,8 @@ int main(int argc, char **argv) {
     cbk_round();
     ini_round();
     xp_round(NULL);
+    ls_round();
+    rot_round();
     CoUninitialize();
     printf("done\n");
     return 0;

@@ -41,6 +41,7 @@ const OBJREF_CUSTOM: u32 = 4;
 
 const MSHCTX_INPROC: u32 = 3;
 const MSHLFLAGS_NORMAL: u32 = 0;
+const MSHLFLAGS_TABLESTRONG: u32 = 1;
 const MSHLFLAGS_TABLEWEAK: u32 = 2;
 
 /// {xxxxxxxx-0000-0000-C000-000000000046}
@@ -821,6 +822,19 @@ pub fn export(ctx: &ApiContext, iid: &[u8; 16], interface: u64, apartment: u32, 
     Named { pid: Some(pid(ctx)), id, identity, apartment, normal: true, borrowed: false }
 }
 
+/// A table-strong entry of the caller's apartment holding `object`'s
+/// interface `iid` (a reference of its own), for any process to have
+/// (#1793: a class object registered for other processes; #1794: an object
+/// in the running object table): its id and the OBJREF naming it. Let go
+/// with [`let_go`] (`data`).
+pub fn table_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> Result<(u64, Vec<u8>), u64> {
+    let (hr, interface) = query(ctx, memory, object, iid);
+    if hr != S_OK || interface == 0 {
+        return Err(if hr == S_OK { E_NOINTERFACE } else { hr });
+    }
+    standard_objref(ctx, memory, iid, interface, MSHLFLAGS_TABLESTRONG, None)
+}
+
 /// Entry `id` let go by the process that held it: a normal marshal's with
 /// its reference; with `data` (CoReleaseMarshalData) a table marshal's too.
 pub fn let_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, data: bool) {
@@ -889,6 +903,15 @@ pub fn import(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> R
         }
         None => Err(CO_E_OBJNOTCONNECTED),
     }
+}
+
+/// What the standard OBJREF `bytes` (one of [`objref`]'s) names, and its
+/// IID.
+pub fn named_of(bytes: &[u8]) -> Option<([u8; 16], Named)> {
+    if bytes.len() < 68 || u32_at(bytes, 0) != MEOW || u32_at(bytes, 4) != OBJREF_STANDARD {
+        return None;
+    }
+    Some((guid_of(bytes, 8), named(&bytes[24..64])))
 }
 
 /// CoReleaseMarshalData(stream).

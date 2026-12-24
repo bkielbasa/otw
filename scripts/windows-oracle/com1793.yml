@@ -1,0 +1,51 @@
+# OLE32: CLSCTX_LOCAL_SERVER activation and the running object table between processes (#1793, #1794): com1622.c's ls and rot rounds.
+name: com1793
+on:
+  push:
+    branches: [ci-1793]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT com1622.c /Febin/com1622-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($round in 'ls', 'rot') {
+            cmd /c "bin\com1622-x86.exe $round > out\com1793-$round-x86.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content out\com1793-$round-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT com1622.c /Febin/com1622-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($round in 'ls', 'rot') {
+            cmd /c "bin\com1622-x64.exe $round > out\com1793-$round-x64.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content out\com1793-$round-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: com1793-${{ matrix.os }}
+          path: scripts/windows-oracle/out

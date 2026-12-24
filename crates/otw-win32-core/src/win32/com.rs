@@ -7,8 +7,10 @@
 //! serves it. The DLL is loaded and its `DllGetClassObject` asked for the
 //! class factory, whose `CreateInstance` makes the object.
 //!
-//! Every object lives in the program's single apartment: there are no
-//! local (out-of-process) servers and nothing is marshalled.
+//! With CLSCTX_LOCAL_SERVER, a class with no server in the process is
+//! had from another process (`nt6::localsrv`, #1793): a class object
+//! registered there for CLSCTX_LOCAL_SERVER, or the class's
+//! `LocalServer32` started for it.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -47,6 +49,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "DllRegisterServer" => 0,
         "DllGetClassObject" => 3,
+        "CoResumeClassObjects" | "CoSuspendClassObjects" | "CoAddRefServerProcess" | "CoReleaseServerProcess" => 0,
         "CoRevokeClassObject" | "CoGetState" | "CoSetState" | "PropVariantClear" | "OleRun" => 1,
         "CoTaskMemRealloc" | "PropVariantCopy" | "FreePropVariantArray"
         | "StringFromCLSID" | "StringFromIID" => 2,
@@ -87,9 +90,8 @@ fn out_of_process(clsctx: u32, inproc_registered: bool, local_registered: bool) 
 /// a less privileged AppContainer without the `lpacCom` capability does
 /// not reach COM's activation service (RPCSS), so it makes no object out
 /// of its process (E_ACCESSDENIED); in-process servers it loads itself
-/// (#421). OTW runs no local servers: what such an activation would get
-/// here is the class's in-process stand-in, which an LPAC without
-/// `lpacCom` does not get either.
+/// (#421): neither a local server nor a class's in-process stand-in that
+/// OTW gives in its place.
 fn refused(ctx: &ApiContext, clsid: &[u8; 16], clsctx: u32) -> bool {
     let token = ctx.shared.borrow().token.clone();
     if !token.limits.app_container.as_ref().is_some_and(|ac| ac.lpac) || crate::win32::security::object_acl::has_capability(&token, "lpacCom") {
@@ -183,13 +185,8 @@ pub fn get_class_object(
     // The class it is treated as (CoTreatAsClass, #1624).
     let treated = crate::win32::nt6::olereg::treat_as(clsid);
     let clsid = treated.as_ref().unwrap_or(clsid);
-    let registered = ctx
-        .shared
-        .borrow()
-        .class_objects
-        .iter()
-        .find(|c| &c.clsid == clsid)
-        .map(|c| c.object);
+    // (One the process registered for its own activations, #1793.)
+    let registered = crate::win32::nt6::localsrv::own(ctx, clsid, crate::win32::nt6::localsrv::CLSCTX_INPROC_SERVER).map(|(_, object)| object);
     if let Some(object) = registered {
         return method(memory, object, 0, &[iid, out]).unwrap_or(E_NOINTERFACE);
     }
@@ -269,6 +266,31 @@ pub fn create_instance(
     result
 }
 
+/// CoCreateInstance (`instance`) or CoGetClassObject with `clsctx`: in
+/// the process first when that may be, then out of it (#1793), as Windows
+/// picks: an in-process registration or server, else the process's own
+/// CLSCTX_LOCAL_SERVER registration, else another process's.
+#[allow(clippy::too_many_arguments)]
+fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8; 16], clsctx: u32, outer: u64, iid: u64, out: u64, instance: bool) -> u32 {
+    use crate::win32::nt6::localsrv::{self, Want, CLSCTX_LOCAL_SERVER};
+    let local = clsctx & CLSCTX_LOCAL_SERVER != 0;
+    if clsctx & CLSCTX_INPROC != 0 || !local {
+        let hr = if instance { create_instance(ctx, memory, clsid, outer, iid, out) } else { get_class_object(ctx, memory, clsid, iid, out) };
+        if hr != REGDB_E_CLASSNOTREG || !local {
+            return hr;
+        }
+    }
+    write_ptr(memory, out, 0);
+    let wanted = read_guid(memory, iid);
+    let want = if instance { Want::Instance(wanted) } else { Want::ClassObject(wanted) };
+    // (0 when the thread came off the CPU: the call is made again.)
+    let hr = localsrv::local(ctx, memory, clsid, outer, want, out).unwrap_or(0) as u32;
+    if tracing() {
+        eprintln!("[com] {} out of the process ({clsctx:#x}): {hr:#010x}", shell::guid_text(clsid));
+    }
+    hr
+}
+
 pub fn dispatch(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -326,17 +348,18 @@ pub fn dispatch(
                 // shell's objects, ...).
                 result
             } else {
-                create_instance(ctx, memory, &clsid, a[1], a[3], a[4])
+                activate(ctx, memory, &clsid, args[2], a[1], a[3], a[4], true)
             }
         }
         "CoGetClassObject" => {
             // (clsid, context, server info, iid, out)
             let clsid = read_guid(memory, a[0]);
-            get_class_object(ctx, memory, &clsid, a[3], a[4])
+            activate(ctx, memory, &clsid, args[1], 0, a[3], a[4], false)
         }
         "CoRegisterClassObject" => {
             // (clsid, object, context, flags, &cookie): the object kept
-            // whole, held.
+            // whole, held; one for CLSCTX_LOCAL_SERVER in the session's
+            // table too (#1793).
             let clsid = read_guid(memory, a[0]);
             let _ = method(memory, a[1], 1, &[]);
             let cookie = ctx.shared.borrow_mut().alloc_handle();
@@ -345,9 +368,12 @@ pub fn dispatch(
                 object: a[1],
                 cookie,
             });
+            crate::win32::nt6::localsrv::registered(ctx, memory, cookie, &clsid, a[1], args[2], args[3]);
             let _ = memory.write_bytes_at(a[4], &cookie.to_le_bytes());
             S_OK
         }
+        // (S_OK for a cookie revoked before or never handed out too, as
+        // measured, #1793.)
         "CoRevokeClassObject" => {
             let removed = {
                 let mut shared = ctx.shared.borrow_mut();
@@ -355,10 +381,15 @@ pub fn dispatch(
                 index.map(|index| shared.class_objects.remove(index))
             };
             if let Some(class) = removed {
+                crate::win32::nt6::localsrv::revoked(ctx, memory, class.cookie);
                 let _ = method(memory, class.object, 2, &[]);
             }
             S_OK
         }
+        "CoResumeClassObjects" => crate::win32::nt6::localsrv::resume(ctx, false) as u32,
+        "CoSuspendClassObjects" => crate::win32::nt6::localsrv::resume(ctx, true) as u32,
+        "CoAddRefServerProcess" => crate::win32::nt6::localsrv::server_process(ctx, true) as u32,
+        "CoReleaseServerProcess" => crate::win32::nt6::localsrv::server_process(ctx, false) as u32,
         "OleRun" => {
             // IRunnableObject::Run(NULL) if the object has one; otherwise it
             // is already running.
@@ -621,8 +652,9 @@ mod tests {
         for (i, function) in [0x1_8000_1000u64, 0x1_8000_2000, 0x1_8000_3000].into_iter().enumerate() {
             memory.write_ptr(0x180 + 8 * i as u32, function).unwrap();
         }
-        // (clsid, object, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE, &cookie)
-        assert_eq!(dispatch(&ctx, &mut memory, "CoRegisterClassObject", &[0x10, 0x100, 4, 1, 0x40]).unwrap().value, S_OK);
+        // (clsid, object, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie;
+        // a CLSCTX_LOCAL_SERVER one is marshalled too, `nt6::localsrv`)
+        assert_eq!(dispatch(&ctx, &mut memory, "CoRegisterClassObject", &[0x10, 0x100, 1, 1, 0x40]).unwrap().value, S_OK);
         let cookie = memory.read_u32(0x40).unwrap();
         assert_eq!(memory.called, [(0x1_8000_2000, vec![0x100])], "AddRef");
         assert_eq!(dispatch(&ctx, &mut memory, "CoRevokeClassObject", &[cookie]).unwrap().value, S_OK);

@@ -29,6 +29,11 @@
 //! described as an array, a SAFEARRAY or a VT_BYREF VARIANT) is not
 //! carried: E_NOTIMPL.
 //!
+//! Out-of-process activation (#1793, `localsrv`) asks the server's class
+//! object to make its object there ([`create`]: IClassFactory::
+//! CreateInstance run in the class object's apartment, the object
+//! exported) and gives the client a proxy of it.
+//!
 //! The wire between the processes is the kernel's: a table every process
 //! sees ([`Wire`]), the calls in it addressed by process and apartment.
 
@@ -56,6 +61,7 @@ const S_OK: u64 = 0;
 const E_NOINTERFACE: u64 = 0x8000_4002;
 const E_OUTOFMEMORY: u64 = 0x8007_000E;
 const CO_E_OBJNOTCONNECTED: u64 = 0x8004_01FD;
+const IID_ICLASSFACTORY: [u8; 16] = [1, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
 
 const VT_BSTR: u16 = 8;
 const VT_DISPATCH: u16 = 9;
@@ -72,6 +78,9 @@ enum What {
     /// The entries let go (their proxies gone; `data`: CoReleaseMarshalData
     /// of a table marshal's too). Not answered.
     LetGo { entries: Vec<u64>, data: bool },
+    /// An object of the class whose class object `entry` holds, as `iid`
+    /// (its IClassFactory::CreateInstance there, #1793): a new entry.
+    Create { entry: u64, iid: [u8; 16] },
 }
 
 /// One call on the wire.
@@ -448,6 +457,12 @@ pub fn serve_one(ctx: &ApiContext, memory: &mut dyn GuestMemory, apartment: u32)
             return true;
         }
         What::Query { entry, iid } => run_query(ctx, memory, *entry, iid),
+        What::Create { entry, iid } => {
+            apartment::serving(ctx, thread, if call.sta_caller { call.thread } else { 0 }, true);
+            let reply = run_create(ctx, memory, *entry, iid);
+            apartment::served(ctx, thread);
+            reply
+        }
         What::Method { entry, slot, request, floats } => {
             apartment::serving(ctx, thread, if call.sta_caller { call.thread } else { 0 }, true);
             let reply = run_method(ctx, memory, *entry, usize::from(*slot), request, floats);
@@ -472,6 +487,66 @@ fn run_query(ctx: &ApiContext, memory: &mut dyn GuestMemory, entry: u64, iid: &[
     }
     let named = marshal::export(ctx, iid, found, apartment, identity);
     (S_OK, named_bytes(&named))
+}
+
+/// IClassFactory::CreateInstance(NULL, iid, &object) of the class object
+/// entry `entry` holds, run here for another process's activation: the new
+/// object's entry.
+fn run_create(ctx: &ApiContext, memory: &mut dyn GuestMemory, entry: u64, iid: &[u8; 16]) -> (u64, Vec<u8>) {
+    let Some((interface, _, apartment, _)) = marshal::entry_of(ctx, entry).filter(|e| e.0 != 0) else {
+        return (RPC_E_DISCONNECTED, Vec::new());
+    };
+    let (hr, factory) = marshal::query_any(ctx, memory, interface, &IID_ICLASSFACTORY);
+    if hr != S_OK || factory == 0 {
+        return (if hr == S_OK { E_NOINTERFACE } else { hr }, Vec::new());
+    }
+    let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(24) else {
+        release(ctx, memory, factory);
+        return (E_OUTOFMEMORY, Vec::new());
+    };
+    let (iid_at, out) = (u64::from(scratch), u64::from(scratch) + 16);
+    let _ = memory.write_bytes_at(iid_at, iid);
+    write_ptr(memory, out, 0);
+    let function = proxy::method(memory, factory, 3);
+    let hr = apartment::call_here(memory, function, &[factory, 0, iid_at, out], &[false; 4]) & 0xFFFF_FFFF;
+    let object = read_ptr(memory, out);
+    ctx.shared.borrow_mut().heap.free(scratch);
+    release(ctx, memory, factory);
+    if hr != S_OK || object == 0 {
+        return (if hr == S_OK { E_NOINTERFACE } else { hr }, Vec::new());
+    }
+    // (The object's reference the factory gave is the entry's.)
+    let identity = proxy::identity_of(ctx, memory, object);
+    let named = marshal::export(ctx, iid, object, apartment, identity);
+    (S_OK, named_bytes(&named))
+}
+
+/// An object of the class whose class object another process registered
+/// (`named`: its table entry there), as `iid`, made there (#1793): its
+/// HRESULT and a proxy of it. None when the thread came off the CPU asking
+/// that process (the call is made again).
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, named: &Named, iid: &[u8; 16]) -> Option<(u64, u64)> {
+    let pid = named.pid?;
+    if !super::psreg::has_marshaller(ctx, iid) {
+        return Some((E_NOINTERFACE, 0));
+    }
+    let key = Key { this: named.id, slot: usize::MAX - 2, args: iid.chunks(8).map(|c| u64::from_le_bytes(c.try_into().unwrap_or_default())).collect() };
+    let reply = ask(ctx, memory, pid, named.apartment, What::Create { entry: named.id, iid: *iid }, key)?;
+    Some(match reply {
+        Ok((S_OK, data)) if data.len() >= 20 => {
+            let entry = u64::from_le_bytes(data[0..8].try_into().unwrap_or_default());
+            let identity = u64::from_le_bytes(data[8..16].try_into().unwrap_or_default());
+            let apartment = u32::from_le_bytes(data[16..20].try_into().unwrap_or_default());
+            let mut made = Proxy::new(entry, *iid, apartment, identity);
+            made.remote = Some(Remote { pid });
+            match proxy::make_remote(ctx, memory, made) {
+                0 => (E_OUTOFMEMORY, 0),
+                at => (S_OK, at),
+            }
+        }
+        Ok((S_OK, _)) => (E_NOINTERFACE, 0),
+        Ok((hr, _)) | Err(hr) => (hr, 0),
+    })
 }
 
 fn run_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, entry: u64, slot: usize, request: &[u8], floats: &[bool; 4]) -> (u64, Vec<u8>) {
