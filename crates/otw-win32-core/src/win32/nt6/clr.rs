@@ -14,7 +14,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{fail, win32};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 /// The x64 CONTEXT: its size and where ContextFlags is.
 pub const CONTEXT_SIZE: u32 = 0x4D0;
@@ -107,8 +107,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "GetEnabledXStateFeatures" => XSTATE_LEGACY,
         "SetXStateFeaturesMask" => 1,
         "LocateXStateFeature" => {
-            if p(2) != 0 {
-                let _ = memory.write_u32(p(2), 0);
+            if a[2] != 0 {
+                let _ = memory.write_u32_at(a[2], 0);
             }
             0
         }
@@ -116,33 +116,36 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (buffer, flags, &context, &length): a CONTEXT aligned to 16
             // bytes in the buffer; asked with no buffer, the length needed.
             // After it the CONTEXT_EX Windows lays out, with CONTEXT_XSTATE
-            // the XSAVE area of the legacy state (#1105).
+            // the XSAVE area of the legacy state (#1105). Each pointer
+            // whole: a 64-bit program's buffer may be above 4 GiB (#1963).
             let x64 = memory.ptr_size() == 8;
             let (size, flags_at) = if x64 { (CONTEXT_SIZE, CONTEXT_FLAGS) } else { (0x2CC, 0) };
             let needed = super::thread_ctx::init_length(p(1), x64);
-            let room = memory.read_u32(p(3)).unwrap_or(0);
-            let _ = memory.write_u32(p(3), needed);
-            if p(0) == 0 || room < needed {
+            let room = memory.read_u32_at(a[3]).unwrap_or(0);
+            let _ = memory.write_u32_at(a[3], needed);
+            if a[0] == 0 || room < needed {
                 return Some(fail(ctx, 122));
             }
-            let context = (p(0) + 15) & !15;
-            let _ = memory.write_bytes(context, &vec![0u8; size as usize]);
-            let _ = memory.write_u32(context + flags_at, p(1));
-            let ex = super::thread_ctx::init_context_ex(context, p(1), x64);
-            let _ = memory.write_bytes(context + size, &ex);
+            let context = (a[0] + 15) & !15;
+            let _ = memory.write_bytes_at(context, &vec![0u8; size as usize]);
+            let _ = memory.write_u32_at(context + u64::from(flags_at), p(1));
+            // (Its offsets are relative: the low half aligns as the whole.)
+            let ex = super::thread_ctx::init_context_ex(context as u32, p(1), x64);
+            let end = context + u64::from(size);
+            let _ = memory.write_bytes_at(end, &ex);
             if p(1) & super::thread_ctx::CONTEXT_XSTATE != 0 {
-                let xstate = (context + size).wrapping_add(u32::from_le_bytes(ex[16..20].try_into().unwrap_or([0; 4])));
-                let _ = memory.write_bytes(xstate, &[0u8; 64]);
+                let offset = i32::from_le_bytes(ex[16..20].try_into().unwrap_or([0; 4]));
+                let _ = memory.write_bytes_at(end.wrapping_add_signed(i64::from(offset)), &[0u8; 64]);
             }
-            let _ = memory.write_ptr(p(2), context as u64);
+            let _ = memory.write_ptr_at(a[2], context);
             1
         }
         "CopyContext" => {
-            // (destination, flags, source)
-            let bytes = memory.read_bytes(p(2), CONTEXT_SIZE as usize).unwrap_or_default();
-            let flags = memory.read_u32(p(0) + CONTEXT_FLAGS).unwrap_or(p(1));
-            let _ = memory.write_bytes(p(0), &bytes);
-            let _ = memory.write_u32(p(0) + CONTEXT_FLAGS, flags);
+            // (destination, flags, source), both whole (#1963)
+            let bytes = memory.read_bytes_at(a[2], CONTEXT_SIZE as usize).unwrap_or_default();
+            let flags = memory.read_u32_at(a[0] + u64::from(CONTEXT_FLAGS)).unwrap_or(p(1));
+            let _ = memory.write_bytes_at(a[0], &bytes);
+            let _ = memory.write_u32_at(a[0] + u64::from(CONTEXT_FLAGS), flags);
             1
         }
         // ── Function tables the program looks up itself ──

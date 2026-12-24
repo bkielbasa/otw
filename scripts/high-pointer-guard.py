@@ -99,12 +99,16 @@ GUARDED = {
     "PathCchCombineEx", "PathCchAppend", "PathCchAppendEx", "PathCchCanonicalize",
     "PathCchCanonicalizeEx", "PathCchRemoveBackslash", "PathCchAddBackslash",
     "PathCchStripToRoot", "PathCchRemoveFileSpec",
+    # ntdll / KERNEL32: unwinding, contexts and function tables (#1963).
+    "RtlCaptureContext", "RtlLookupFunctionEntry", "RtlVirtualUnwind", "RtlRestoreContext",
+    "RtlRaiseException", "InitializeContext", "CopyContext", "LocateXStateFeature",
+    "RtlAddGrowableFunctionTable",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
 ROOTS = ["crates/otw-win32-core/src/win32"]
 
-CUT = r"(?:p\(\d+\)|args\[\d+\])"
+CUT = r"(?:p\(\d+\)|args\[\d+\]|arg\(\d+\)\s+as\s+u32)"
 # A cut argument as the address of a memory access or of a string helper.
 PATTERNS = [
     re.compile(r"memory\.(?:read|write|fill)_(?:u8|u16|u32|u64|ptr|bytes)\(\s*" + CUT + r"\s*[,)+]"),
@@ -115,6 +119,9 @@ PATTERNS = [
                r"\(\s*(?:ctx\s*,\s*)?(?:memory\s*,\s*)?" + CUT + r"\s*[,)+]"),
     # A thread-pool due time, a one-time initialisation (#1963).
     re.compile(r"\b(?:due_at|once::begin|once::complete)\(\s*ctx\s*,\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    # A CONTEXT and the context pointers (#1963).
+    re.compile(r"\b(?:ctx_read|ctx_write|write_captured|write_unwound|rd_bytes|rd32|rd64)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    re.compile(r"\.write_pointers\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')
@@ -231,6 +238,17 @@ def self_test():
 '''
     found = check_text("x.rs", pool)
     assert len(found) == 1 and "x.rs:3" in found[0], found
+    # A whole argument cut where it is used, a CONTEXT's address cut.
+    unwind = '''
+        "RtlVirtualUnwind" => {
+            let _ = memory.write_u64(arg(5) as u32, data);
+            write_unwound(memory, arg(4) as u32, &regs);
+            write_unwound(memory, arg(4), &regs);
+            let handler = arg(0) as u32;
+        }
+'''
+    found = check_text("x.rs", unwind)
+    assert len(found) == 2 and "x.rs:3" in found[0] and "x.rs:4" in found[1], found
     print("high-pointer-guard self-test: ok")
 
 

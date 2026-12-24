@@ -31,7 +31,7 @@ use crate::{
         memory::FullRegisters,
         unwind_arm64,
     },
-    win32::{ApiContext, ApiOutcome, GuestMemory},
+    win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 mod c_handler;
@@ -50,6 +50,8 @@ mod exit_unwind_tests;
 mod guest_run_tests;
 #[cfg(test)]
 mod high_base_tests;
+#[cfg(test)]
+mod high_tests;
 #[cfg(test)]
 mod noncontinuable_tests;
 #[cfg(test)]
@@ -243,22 +245,31 @@ fn dc_alloc_size(arm64: bool) -> u32 {
 }
 
 fn ctx_read(memory: &mut dyn GuestMemory, va: u32) -> FullRegisters {
-    if memory.is_arm64() {
-        context_arm64::read(memory, va)
-    } else {
-        context64::read(memory, va)
-    }
+    ctx_read_at(memory, u64::from(va))
+}
+
+/// A program's CONTEXT at its whole address: a 64-bit program's may be on
+/// a stack or heap above 4 GiB (#1963).
+fn ctx_read_at(memory: &mut dyn GuestMemory, va: u64) -> FullRegisters {
+    let arm64 = memory.is_arm64();
+    let size = ctx_size(arm64) as usize;
+    let bytes = rd_bytes(memory, va, size).unwrap_or_else(|| vec![0; size]);
+    if arm64 { context_arm64::decode(&bytes) } else { context64::decode(&bytes) }
 }
 
 fn ctx_write(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters, unwound_to_call: bool) {
+    ctx_write_at(memory, u64::from(va), regs, unwound_to_call);
+}
+
+fn ctx_write_at(memory: &mut dyn GuestMemory, va: u64, regs: &FullRegisters, unwound_to_call: bool) {
     if memory.is_arm64() {
-        context_arm64::write(memory, va, regs);
+        let _ = memory.write_bytes_at(va, &context_arm64::encode(regs));
         if unwound_to_call {
-            let flags = rd32(memory, va as u64);
-            let _ = memory.write_u32(va, flags | unwind_arm64::CONTEXT_UNWOUND_TO_CALL);
+            let flags = rd32(memory, va);
+            let _ = memory.write_u32_at(va, flags | unwind_arm64::CONTEXT_UNWOUND_TO_CALL);
         }
     } else {
-        context64::write(memory, va, regs);
+        let _ = memory.write_bytes_at(va, &context64::encode(regs));
     }
 }
 
@@ -270,10 +281,10 @@ fn ctx_write(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters, unwoun
 /// one overwrote its function's return address, and Double Commander
 /// jumped to 0 when it raised its first exception. Registers the unwind
 /// left alone are written back as they were read.
-fn write_unwound(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters) {
+fn write_unwound(memory: &mut dyn GuestMemory, va: u64, regs: &FullRegisters) {
     let bytes = crate::kernel::context64::encode(regs);
-    let _ = memory.write_bytes(va + 0x78, &bytes[0x78..0x100]);
-    let _ = memory.write_bytes(va + 0x1A0, &bytes[0x1A0..0x2A0]);
+    let _ = memory.write_bytes_at(va + 0x78, &bytes[0x78..0x100]);
+    let _ = memory.write_bytes_at(va + 0x1A0, &bytes[0x1A0..0x2A0]);
 }
 
 /// RtlCaptureContext's x64 context: ContextFlags to EFlags, the integer
@@ -286,10 +297,10 @@ fn write_unwound(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters) {
 /// CONTEXT written into its fpc_RaiseException's overwrote that
 /// function's return address and every exception Double Commander
 /// raised went unhandled.
-fn write_captured(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters) {
+fn write_captured(memory: &mut dyn GuestMemory, va: u64, regs: &FullRegisters) {
     let bytes = crate::kernel::context64::encode(regs);
     for (from, to) in [(0x30, 0x48), (0x78, 0x2A0)] {
-        let _ = memory.write_bytes(va + from as u32, &bytes[from..to]);
+        let _ = memory.write_bytes_at(va + from as u64, &bytes[from..to]);
     }
 }
 
@@ -597,7 +608,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let regs = if arm64 { caller(memory) } else { raised_in_kernelbase(memory) };
             let pc = reg_pc(arm64, &regs);
             let from = reg_pc(arm64, &caller(memory));
-            let params: Vec<u64> = (0..arg(2).min(15)).map(|i| memory.read_u64(arg(3) as u32 + i as u32 * 8).unwrap_or(0)).collect();
+            // The arguments whole: on a stack or heap above 4 GiB (#1963).
+            let params: Vec<u64> = (0..arg(2).min(15)).map(|i| rd64(memory, arg(3) + i * 8)).collect();
             // Of the flags only EXCEPTION_NONCONTINUABLE is kept (0xFFFFFFFF
             // gives 0x81); x64 adds EXCEPTION_SOFTWARE_ORIGINATE (#1431).
             let flags = (arg(1) as u32 & EH_NONCONTINUABLE) | if arm64 { 0 } else { EH_SOFTWARE_ORIGINATE };
@@ -617,7 +629,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "RtlRaiseException" => {
             let regs = caller(memory);
-            let mut bytes = memory.read_bytes(arg(0) as u32, context64::RECORD_SIZE as usize).unwrap_or_default();
+            let mut bytes = rd_bytes(memory, arg(0), context64::RECORD_SIZE as usize).unwrap_or_default();
             // The record as given (its chained record too),
             // EXCEPTION_SOFTWARE_ORIGINATE added on x64 (#1431), its
             // ExceptionAddress on x64 the context's Rip, the caller's
@@ -632,53 +644,55 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "RtlCaptureContext" => {
             let regs = caller(memory);
+            // The CONTEXT whole: on a stack or heap above 4 GiB (#1963).
             if memory.is_arm64() {
-                ctx_write(memory, arg(0) as u32, &regs, true);
+                ctx_write_at(memory, arg(0), &regs, true);
             } else {
-                write_captured(memory, arg(0) as u32, &regs);
+                write_captured(memory, arg(0), &regs);
             }
             ok(0)
         }
         "RtlLookupFunctionEntry" => match lookup(ctx, memory, arg(0)) {
             Some((base, entry)) => {
                 if arg(1) != 0 {
-                    let _ = memory.write_u64(arg(1) as u32, base);
+                    let _ = memory.write_u64_at(arg(1), base);
                 }
                 ok(entry)
             }
             None => {
                 if arg(1) != 0 {
-                    let _ = memory.write_u64(arg(1) as u32, 0);
+                    let _ = memory.write_u64_at(arg(1), 0);
                 }
                 ok(0)
             }
         },
         "RtlVirtualUnwind" => {
-            // (type, base, pc, entry, context, &data, &frame, pointers)
+            // (type, base, pc, entry, context, &data, &frame, pointers),
+            // each pointer whole (#1963).
             let arm64 = memory.is_arm64();
-            let mut regs = ctx_read(memory, arg(4) as u32);
+            let mut regs = ctx_read_at(memory, arg(4));
             set_reg_pc(arm64, &mut regs, arg(2));
             let mut saved = Saved::default();
             let (handler, data, frame) = virtual_unwind_saved(memory, arg(0) as u32, arg(1), arg(3), &mut regs, &mut saved);
             if arm64 {
-                ctx_write(memory, arg(4) as u32, &regs, true);
+                ctx_write_at(memory, arg(4), &regs, true);
             } else {
-                write_unwound(memory, arg(4) as u32, &regs);
+                write_unwound(memory, arg(4), &regs);
             }
             // Where the frame kept the registers it restored: CoreCLR
             // reads them back from there to resume after a catch.
             if arg(7) != 0 {
-                saved.write_pointers(memory, arg(7) as u32, arm64);
+                saved.write_pointers(memory, arg(7), arm64);
                 if trace() {
                     let caller = reg_pc(arm64, &caller(memory));
                     eprintln!("[eh64] RtlVirtualUnwind at {:#x} from {caller:#x}: saved {:x?}", arg(2), saved.gpr);
                 }
             }
             if arg(5) != 0 {
-                let _ = memory.write_u64(arg(5) as u32, data);
+                let _ = memory.write_u64_at(arg(5), data);
             }
             if arg(6) != 0 {
-                let _ = memory.write_u64(arg(6) as u32, frame);
+                let _ = memory.write_u64_at(arg(6), frame);
             }
             ok(handler)
         }
@@ -689,7 +703,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "__C_specific_handler" => ok(c_specific_handler(ctx, memory, arg(0) as u32, arg(1), arg(2) as u32, arg(3) as u32)),
         "RtlRestoreContext" => {
             let arm64 = memory.is_arm64();
-            let regs = ctx_read(memory, arg(0) as u32);
+            let regs = ctx_read_at(memory, arg(0));
             let unwound = arm64 && (rd32(memory, arg(0)) & unwind_arm64::CONTEXT_UNWOUND_TO_CALL != 0);
             if arg(1) != 0 {
                 restore(ctx, memory, regs, unwound, arg(1) as u32);

@@ -110,22 +110,23 @@ pub struct Saved {
 
 impl Saved {
     /// Write the addresses found into a KNONVOLATILE_CONTEXT_POINTERS
-    /// (ARM64: KNONVOLATILE_CONTEXT_POINTERS_ARM64) at `va`.
-    pub fn write_pointers(&self, memory: &mut dyn GuestMemory, va: u32, arm64: bool) {
+    /// (ARM64: KNONVOLATILE_CONTEXT_POINTERS_ARM64) at `va`, whole: a
+    /// 64-bit program's may be above 4 GiB (#1963).
+    pub fn write_pointers(&self, memory: &mut dyn GuestMemory, va: u64, arm64: bool) {
         if arm64 {
             for (offset, at) in self.arm64.pointers() {
-                let _ = memory.write_u64(va + offset, at);
+                let _ = memory.write_u64_at(va + u64::from(offset), at);
             }
             return;
         }
         for (index, at) in self.xmm.iter().enumerate() {
             if let Some(at) = at {
-                let _ = memory.write_u64(va + index as u32 * 8, *at);
+                let _ = memory.write_u64_at(va + index as u64 * 8, *at);
             }
         }
         for (index, at) in self.gpr.iter().enumerate() {
             if let Some(at) = at {
-                let _ = memory.write_u64(va + 0x80 + index as u32 * 8, *at);
+                let _ = memory.write_u64_at(va + 0x80 + index as u64 * 8, *at);
             }
         }
     }

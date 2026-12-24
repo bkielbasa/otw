@@ -1713,7 +1713,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 shared.nt.function_tables.push((arg(4), arg(1), p(2)));
                 shared.nt.function_tables.len() as u64
             };
-            let _ = memory.write_ptr(p(0), 0x6F00_0000 + index);
+            let _ = memory.write_ptr_at(arg(0), 0x6F00_0000 + index);
             ok(STATUS_SUCCESS)
         }
         "RtlGrowFunctionTable" => {
