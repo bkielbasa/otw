@@ -299,13 +299,14 @@ fn a_window_shows_by_its_own_icon_or_its_programs_wherever_that_is() {
     // A program in the system folder is found by its name, as before.
     assert_eq!(f.shell.window_icon(None, "NOTEPAD.EXE", "", 16), f.shell.icon_for(&parse_path("\\WINDOWS\\NOTEPAD.EXE"), false, 16, 0).0);
 
-    // The taskbar's buttons: red, then blue.
+    // The taskbar's buttons: green (the large icon, drawn at 24 since
+    // #1816), then blue.
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &tasks);
     // (After the pinned Explorer and Settings, #1797.)
     let rects: Vec<Rect> = f.shell.dock_button_rects(&tasks).into_iter().skip(2).map(|(_, r)| r).collect();
     let has = |surface: &Surface, r: Rect, color: u32| (r.top..r.bottom).any(|y| (r.left..r.right).any(|x| surface.get(x, y) == Some(color)));
-    assert!(has(&surface, rects[0], 0xFF0000) && !has(&surface, rects[0], 0x0000FF));
+    assert!(has(&surface, rects[0], 0x00FF00) && !has(&surface, rects[0], 0xFF0000) && !has(&surface, rects[0], 0x0000FF));
     assert!(has(&surface, rects[1], 0x0000FF) && !has(&surface, rects[1], 0xFF0000));
     assert!(!has(&surface, rects[2], 0x0000FF) && !has(&surface, rects[2], 0xFF0000));
 

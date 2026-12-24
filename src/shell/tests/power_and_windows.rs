@@ -81,7 +81,9 @@ fn shut_down_asks_first() {
 
 #[test]
 fn no_is_chosen_by_a_press_on_it_not_by_a_release() {
-    // #165, at the screen size it was seen at: No's centre is (1000, 554).
+    // #165, at the screen size it was seen at: No's centre was (1000, 554)
+    // over a 28-high taskbar; 544 over the 48-high one (#1816), the dialog
+    // centred in the work area.
     // QEMU's PS/2 mouse sent the press with the rest of a long move it had
     // held back, so the press came at (635, 554), outside the question,
     // and the release on No. As on Windows, that chooses nothing.
@@ -91,11 +93,11 @@ fn no_is_chosen_by_a_press_on_it_not_by_a_release() {
     f.shell.key(Key::F4, alt);
     assert_eq!(f.shell.dialog_title(), Some("Shut Down"));
     let no = f.shell.dialog_button_rect("No").unwrap();
-    assert_eq!(center(no), (1000, 554));
-    f.shell.pointer_move(635, 554);
-    f.shell.pointer_down(635, 554, Button::Left, false, &[]);
-    f.shell.pointer_move(1000, 554);
-    f.shell.pointer_up(1000, 554, Button::Left, false);
+    assert_eq!(center(no), (1000, 544));
+    f.shell.pointer_move(635, 544);
+    f.shell.pointer_down(635, 544, Button::Left, false, &[]);
+    f.shell.pointer_move(1000, 544);
+    f.shell.pointer_up(1000, 544, Button::Left, false);
     assert_eq!(f.shell.dialog_title(), Some("Shut Down"), "a press outside the question is not a click on No");
     // A click on No closes it, and nothing shuts down.
     click(&mut f.shell, center(no));

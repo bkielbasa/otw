@@ -208,4 +208,7 @@ fn a_display_change_drops_a_work_area_set() {
     assert_eq!(work_of(&ctx, &mut memory), [0, 0, 800, 600 - TASKBAR_HEIGHT], "the screen less the taskbar");
     screen_changed(&mut ctx.shared.borrow_mut().gui, 1024, 768);
     assert_eq!(work_of(&ctx, &mut memory), [0, 0, 1024, 768 - TASKBAR_HEIGHT]);
+    // 48 high as Windows 11's at 96 DPI (#1816): the work area a program
+    // asks for is the one it gets there.
+    assert_eq!(work_of(&ctx, &mut memory), [0, 0, 1024, 720]);
 }

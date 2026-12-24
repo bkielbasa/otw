@@ -333,8 +333,10 @@ pub const SYSTEM_FRAME: i32 = SIZE_FRAME + PADDED_BORDER;
 pub const SCROLL_SIZE: i32 = 17;
 /// Height of the shell's taskbar along the bottom of the screen at 100 %:
 /// the work area (SPI_GETWORKAREA, GetMonitorInfo, maximized windows) ends
-/// above it.
-pub const TASKBAR_HEIGHT: i32 = 28;
+/// above it. 48, Windows 11's own at 96 DPI (the windows-oracle's frame
+/// probe measured SM_CYMAXIMIZED as 768 - 48 + 16 there, #896): a program
+/// that fills the work area gets the room it gets on Windows (#1816).
+pub const TASKBAR_HEIGHT: i32 = 48;
 
 /// The taskbar's height on the screen: `TASKBAR_HEIGHT` at the shell's
 /// scale (#23).

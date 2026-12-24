@@ -887,22 +887,22 @@ fn the_taskbar_grows_with_the_scale() {
     let clock = f.shell.clock_rect();
     assert_eq!(taskbar_height(), TASKBAR_HEIGHT, "100 % by default");
     dpi::set_shell_dpi(144);
-    assert_eq!(taskbar_height(), 42);
-    // (#1797: square buttons, 24 at 100 %, centred: the Menu button,
-    // then the pinned Explorer and Settings, 4 apart at 100 %.)
+    assert_eq!(taskbar_height(), 72);
+    // (#1797, #1816: square buttons, 40 at 100 %, centred: the Menu
+    // button, then the pinned Explorer and Settings, 4 apart at 100 %.)
     let start = f.shell.start_rect();
-    assert_eq!(start, Rect::sized((w - 3 * 36 - 2 * 6) / 2, h - 42 + 3, 36, 36));
+    assert_eq!(start, Rect::sized((w - 3 * 60 - 2 * 6) / 2, h - 72 + 6, 60, 60));
     let tasks: Vec<Rect> = f.shell.dock_buttons().into_iter().map(|(_, r)| r).collect();
     assert_eq!(tasks.len(), 2);
-    assert_eq!((tasks[0].top, tasks[0].height(), tasks[0].width()), (start.top, start.height(), 36));
+    assert_eq!((tasks[0].top, tasks[0].height(), tasks[0].width()), (start.top, start.height(), 60));
     assert_eq!(tasks[0].left, start.right + 6);
     assert!(tasks[1].right <= f.shell.tray_rect().left);
     let tray = f.shell.tray_rect();
-    assert_eq!((tray.top, tray.bottom), (h - 42 + 5, h - 5));
+    assert_eq!((tray.top, tray.bottom), (h - 72 + 5, h - 5));
     assert!(f.shell.clock_rect().width() > clock.width(), "the clock's text is larger");
     assert!(f.shell.clock_rect().right <= w);
     let mut gui = crate::win32::GuiState::default();
     gui.screen = (w, h);
-    assert_eq!(user::work_area(&gui).bottom, h - 42, "programs' work area");
+    assert_eq!(user::work_area(&gui).bottom, h - 72, "programs' work area");
     dpi::set_shell_dpi(96);
 }

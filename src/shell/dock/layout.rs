@@ -14,8 +14,8 @@ use crate::platform::prelude::*;
 use crate::shell::panel::Scale;
 use crate::win32::gfx::Rect;
 
-/// A button's side at 100 %.
-pub const SIDE: i32 = 24;
+/// A button's side at 100 %: 40 in the 48-high taskbar (#1816).
+pub const SIDE: i32 = 40;
 /// Room between two buttons at 100 %.
 pub const GAP: i32 = 4;
 /// Room kept free at the screen's left edge, and before the notification

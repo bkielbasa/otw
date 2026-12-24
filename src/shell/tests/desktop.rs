@@ -158,7 +158,8 @@ fn only_the_front_window_in_use_is_marked_on_the_taskbar() {
     // (#1797: windows of no known program, a square button each after
     // the pinned ones; the mark under the icon.)
     let rects: Vec<Rect> = f.shell.dock_button_rects(&tasks).into_iter().skip(2).map(|(_, r)| r).collect();
-    let mark = |r: Rect| surface.get(r.left + r.width() / 2, r.bottom - 2);
+    // (#1816: a pill 3 high, 2 above the button's bottom: its middle row.)
+    let mark = |r: Rect| surface.get(r.left + r.width() / 2, r.bottom - 4);
     assert_ne!(mark(rects[0]), Some(theme::accent()));
     assert_eq!(mark(rects[1]), Some(theme::accent()));
 }
@@ -188,11 +189,14 @@ fn the_taskbar_clock_follows_the_zone_and_the_users_format() {
     let utc = clock::SystemTime::of_us(clock::now_us());
     let hour = clock::local_now().hour as i32;
     assert_eq!(hour, (utc.hour as i32 + 9) % 24);
-    // A 12-hour clock is wider, and the tray makes room for it.
+    // A 12-hour clock is wider, and the tray makes room for it (in the
+    // 48-high taskbar the time is over the date, #1816: room for the
+    // wider of the two).
     let narrow = f.shell.clock_rect().width();
     ClockFormat { twelve_hour: true, ..ClockFormat::default() }.save("HKEY_USERS\\.DEFAULT");
     assert!(f.shell.clock_format().twelve_hour);
-    assert!(f.shell.clock_rect().width() > narrow);
+    let time = crate::shell::glyphs::width_sized("88:88 PM", true, 13);
+    assert!(f.shell.clock_rect().width() >= narrow && f.shell.clock_rect().width() >= time + 16);
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
     zone::save(&zone::utc());

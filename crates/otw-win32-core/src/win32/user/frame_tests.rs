@@ -140,7 +140,7 @@ fn replay_adjust(oracle: &str) -> usize {
 fn the_frames_metrics_are_windows() {
     // Every metric frame883.c measured, but those of the taskbar's
     // height (SM_CYFULLSCREEN, SM_CYMAXIMIZED: Windows' is 48 high
-    // there, OTW's TASKBAR_HEIGHT).
+    // there, OTW's TASKBAR_HEIGHT, the same since #1816).
     let taskbar = |index: u32| matches!(index, 17 | 62);
     for (index, value) in windows_metrics() {
         if taskbar(index) {
@@ -339,8 +339,9 @@ fn frame_896s_windows_are_windows_at_every_pixel() {
 /// outside), the client area, WM_GETMINMAXINFO's given numbers, what
 /// shows (the work area), DefWindowProc's WM_NCCALCSIZE and WM_NCHITTEST
 /// along its caption, its sides, and from the screen's corner. OTW's
-/// taskbar is TASKBAR_HEIGHT high, Windows' 48: a window that fills the
-/// work area is that much higher here.
+/// taskbar is TASKBAR_HEIGHT high, Windows' 48 (the same since #1816, so
+/// `lower` is 0 and the numbers are Windows' own): a window that fills
+/// the work area is that much higher here.
 #[test]
 fn maximized_windows_hang_their_frame_over_the_work_area_as_on_windows() {
     let ends = ORACLE896.find("maximized windows (#896):").unwrap();

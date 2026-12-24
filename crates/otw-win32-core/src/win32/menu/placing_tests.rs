@@ -28,13 +28,13 @@ fn a_tracked_menu_keeps_to_its_point_and_stays_above_the_taskbar() {
     // the taskbar, not under it, whatever the program's flags.
     for flags in [0, 0x2, 0x20 | 0x2] {
         let (x, y) = place_tracked(1768, 1066, (120, 50), screen, flags);
-        assert!(y + 50 <= 1080 - 28, "{flags:#x}: {y}");
+        assert!(y + 50 <= 1080 - crate::win32::user::TASKBAR_HEIGHT, "{flags:#x}: {y}");
         assert_eq!(x, 1768.min(1920 - 120));
     }
     // Running past the bottom of the work area: turned upward.
     assert_eq!(place_tracked(300, 1000, (100, 200), screen, 0), (300, 800));
     // Too tall for either way: as low as it goes, never off the top.
-    assert_eq!(place_tracked(300, 100, (100, 1000), screen, 0), (300, 52));
+    assert_eq!(place_tracked(300, 100, (100, 1000), screen, 0), (300, 1080 - crate::win32::user::TASKBAR_HEIGHT - 1000));
     assert_eq!(place_tracked(300, 100, (100, 2000), screen, 0).1, 0);
 }
 

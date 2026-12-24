@@ -81,19 +81,20 @@ fn an_unaware_program_sees_a_logical_screen_and_an_aware_one_the_physical() {
     assert_eq!(stretch(&gui), Some(120));
     assert_eq!(gui.screen, (1536, 864));
     assert_eq!(host_screen(&gui), (1920, 1080));
-    // The taskbar is 35 physical pixels at 125 %: the work area ends at
-    // 1045, logical 836.
-    assert_eq!(crate::win32::user::taskbar_height(), 35);
-    assert_eq!(crate::win32::user::work_area(&gui), Rect::new(0, 0, 1536, 836));
-    assert_eq!(dpi::scale(836, 120), 1045);
+    // The taskbar is 60 physical pixels at 125 % (48 at 100 %, #1816):
+    // the work area ends at 1020, logical 816 (the logical taskbar 48,
+    // as at 100 %).
+    assert_eq!(crate::win32::user::taskbar_height(), 60);
+    assert_eq!(crate::win32::user::work_area(&gui), Rect::new(0, 0, 1536, 816));
+    assert_eq!(dpi::scale(816, 120), 1020);
     let gui = aware((1920, 1080));
     assert_eq!(stretch(&gui), None);
     assert_eq!(gui.screen, (1920, 1080));
-    assert_eq!(crate::win32::user::work_area(&gui), Rect::new(0, 0, 1920, 1045));
+    assert_eq!(crate::win32::user::work_area(&gui), Rect::new(0, 0, 1920, 1020));
     at(144);
     let gui = unaware((1920, 1080));
     assert_eq!(gui.screen, (1280, 720));
-    assert_eq!(crate::win32::user::work_area(&gui), Rect::new(0, 0, 1280, 692), "1080 - 42 = 1038 physical");
+    assert_eq!(crate::win32::user::work_area(&gui), Rect::new(0, 0, 1280, 672), "1080 - 72 = 1008 physical");
     // A screen not divisible by the scale: MulDiv's rounding (1366 / 1.25).
     at(120);
     assert_eq!(unaware((1366, 768)).screen, (1093, 614));
@@ -140,9 +141,9 @@ fn the_screen_apis_answer_an_unaware_program_in_logical_units() {
             memory.read_u32(0x2000 + 12).unwrap_or(0),
         )
     };
-    assert_eq!(told(&mut memory), (1536, 864, 1536, 1920, 836), "unaware");
+    assert_eq!(told(&mut memory), (1536, 864, 1536, 1920, 816), "unaware");
     let _ = crate::win32::nt::call(&ctx, &mut memory, "SetProcessDPIAware", &[]);
-    assert_eq!(told(&mut memory), (1920, 1080, 1920, 1920, 1045), "system aware");
+    assert_eq!(told(&mut memory), (1920, 1080, 1920, 1920, 1020), "system aware");
     at(96);
 }
 

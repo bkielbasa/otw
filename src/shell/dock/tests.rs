@@ -16,7 +16,7 @@ const SCALES: [Scale; 3] = [Scale(100), Scale(125), Scale(150)];
 
 fn bar(scale: Scale, centred: bool) -> Bar {
     let height = scale.px(crate::win32::user::TASKBAR_HEIGHT);
-    Bar { screen_width: 1024, top: 700 - height, height, tray_left: 1024 - scale.px(200), scale, centred }
+    Bar { screen_width: 1024, top: 700 - height, height, tray_left: 1024 - scale.px(120), scale, centred }
 }
 
 #[test]
@@ -194,4 +194,33 @@ fn icons_made_smaller_are_averaged_and_larger_ones_stay_sharp() {
     assert_eq!(at(8), Some(0));
     assert_eq!(at(9), None);
     assert_eq!(small.iter().filter(|(y, ..)| *y == 0).count(), 9);
+}
+
+#[test]
+fn the_bar_is_48_high_with_40_pixel_buttons_4_apart_and_24_pixel_icons_at_every_scale() {
+    // (#1816: Windows 11's taskbar height at 96 DPI.)
+    assert_eq!(crate::win32::user::TASKBAR_HEIGHT, 48);
+    for (s, height, side, gap, icon) in [(Scale(100), 48, 40, 4, 24), (Scale(125), 60, 50, 5, 30), (Scale(150), 72, 60, 6, 36)] {
+        let b = bar(s, true);
+        assert_eq!(b.height, height);
+        let l = layout::layout(b, 3);
+        let all: Vec<Rect> = std::iter::once(l.menu).chain(l.buttons.iter().copied()).collect();
+        for rect in &all {
+            assert_eq!((rect.width(), rect.height()), (side, side), "{s:?}");
+            // Centred in the bar's height.
+            assert_eq!(rect.top - b.top, b.top + b.height - rect.bottom, "{s:?}");
+            let at = super::paint::icon_rect(*rect, s);
+            assert_eq!(at.width(), icon);
+            assert!(at.left >= rect.left && at.right <= rect.right && at.top >= rect.top, "{s:?}");
+            assert_eq!(at.left - rect.left, rect.right - at.right, "centred across");
+        }
+        for pair in all.windows(2) {
+            assert_eq!(pair[1].left - pair[0].right, gap);
+        }
+        // The marks in proportion: 6 and 16 wide at 100 %, 3 high, 2 above
+        // the button's bottom.
+        let (running, _) = super::paint::mark_rect(all[1], Mark::Running, s).unwrap();
+        let (active, _) = super::paint::mark_rect(all[1], Mark::Active, s).unwrap();
+        assert_eq!((running.width(), active.width(), active.height(), all[1].bottom - active.bottom), (s.px(6), s.px(16), s.px(3), s.px(2)));
+    }
 }

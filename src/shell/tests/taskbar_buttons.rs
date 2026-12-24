@@ -226,7 +226,8 @@ fn marks_show_in_use_and_attention_and_the_hover_square_is_the_hit_rectangle() {
         f.shell.paint(&mut surface, Layer::Top, &tasks);
         let (bar, accent) = dock::paint::mark_rect(fox, dock::group::Mark::Active, s).unwrap();
         assert_eq!(accent, theme::accent());
-        assert_eq!(surface.get(bar.left + 1, bar.top), Some(theme::accent()), "{dpi_value}");
+        // (Its middle row: the pill's ends are rounded, #1816.)
+        assert_eq!(surface.get(bar.left + 1, bar.top + bar.height() / 2), Some(theme::accent()), "{dpi_value}");
         let (flash, colour) = dock::paint::mark_rect(edit, dock::group::Mark::Attention, s).unwrap();
         assert_eq!(surface.get(flash.left + flash.width() / 2, flash.top), Some(colour));
         assert_eq!(surface.get(edit.left + 1, edit.top + edit.height() / 2), Some(theme::taskbar_flash()), "lit while it wants attention");

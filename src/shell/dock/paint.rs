@@ -29,7 +29,7 @@ pub struct Look {
 }
 
 /// A button's icon side at 100 %.
-pub const ICON: i32 = 16;
+pub const ICON: i32 = 24;
 
 /// The rounded square behind a button: none when it is idle.
 pub fn background(mark: Mark, look: Look) -> Option<Rgb> {
@@ -44,30 +44,36 @@ pub fn background(mark: Mark, look: Look) -> Option<Rgb> {
     }
 }
 
-/// The mark under the icon: its rectangle and colour.
+/// The corners of a button's rounded square at 100 % (#1816).
+pub const RADIUS: i32 = 6;
+
+/// The mark under the icon: its rectangle and colour. A short pill for a
+/// program that runs, a long one for the one in use (#1816: in
+/// proportion to the 40-pixel button).
 pub fn mark_rect(rect: Rect, mark: Mark, s: Scale) -> Option<(Rect, Rgb)> {
     let (width, colour) = match mark {
         Mark::None => return None,
         Mark::Running => (s.px(6), theme::text_disabled()),
-        Mark::Active => (s.px(14), theme::accent()),
-        Mark::Attention => (s.px(14), theme::taskbar_flash_line()),
+        Mark::Active => (s.px(16), theme::accent()),
+        Mark::Attention => (s.px(16), theme::taskbar_flash_line()),
     };
-    let height = s.px(2).max(2);
+    let height = s.px(3);
     let mid = rect.left + rect.width() / 2;
-    let bottom = rect.bottom - s.px(1);
+    let bottom = rect.bottom - s.px(2);
     Some((Rect::new(mid - width / 2, bottom - height, mid - width / 2 + width, bottom), colour))
 }
 
-/// Where the icon of a button goes (`size` its side).
+/// Where the icon of a button goes: centred, a pixel above the middle to
+/// leave the mark room.
 pub fn icon_rect(rect: Rect, s: Scale) -> Rect {
     let size = s.px(ICON);
-    Rect::sized(rect.left + (rect.width() - size) / 2, rect.top + (rect.height() - size) / 2 - s.px(1), size, size)
+    Rect::sized(rect.left + (rect.width() - size) / 2, rect.top + (rect.height() - size) / 2 - s.px(2), size, size)
 }
 
 /// One program's button.
 pub fn button(p: &mut Painter<'_>, rect: Rect, icon: &Bitmap, mark: Mark, look: Look, s: Scale) {
     if let Some(fill) = background(mark, look) {
-        theme::rounded(p, rect, s.px(4), fill);
+        theme::rounded(p, rect, s.px(RADIUS), fill);
     }
     let at = icon_rect(rect, s);
     draw_icon(p, icon, at.left, at.top, at.width());
@@ -82,9 +88,11 @@ pub fn button(p: &mut Painter<'_>, rect: Rect, icon: &Bitmap, mark: Mark, look: 
 /// The Menu button: OTW's four squares in the accent.
 pub fn menu_button(p: &mut Painter<'_>, rect: Rect, look: Look, s: Scale) {
     if let Some(fill) = background(Mark::None, look) {
-        theme::rounded(p, rect, s.px(4), fill);
+        theme::rounded(p, rect, s.px(RADIUS), fill);
     }
-    let (cell, gap) = (s.px(6), s.px(2).max(1));
+    // Two by two squares 9 pixels each at 100 %: 20 across, as tall as a
+    // program's icon looks in its 24 (#1816).
+    let (cell, gap) = (s.px(9), s.px(2).max(1));
     let side = 2 * cell + gap;
     let (x, y) = (rect.left + (rect.width() - side) / 2, rect.top + (rect.height() - side) / 2);
     for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
@@ -99,9 +107,9 @@ pub fn menu_button(p: &mut Painter<'_>, rect: Rect, look: Look, s: Scale) {
 /// The chevron holding the programs that did not fit: an arrow up.
 pub fn chevron_button(p: &mut Painter<'_>, rect: Rect, look: Look, s: Scale) {
     if let Some(fill) = background(Mark::None, look) {
-        theme::rounded(p, rect, s.px(4), fill);
+        theme::rounded(p, rect, s.px(RADIUS), fill);
     }
-    let arm = s.px(4);
+    let arm = s.px(5);
     let thick = (s.0 / 100).max(1);
     let (cx, cy) = (rect.left + rect.width() / 2, rect.top + rect.height() / 2 - arm / 2);
     for i in 0..=arm {
