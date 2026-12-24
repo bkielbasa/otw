@@ -39,11 +39,11 @@ pub const FILE: &str = "C:\\ProgramData\\OTW\\app-repositories.txt";
 pub const OTW: &str = "otw";
 pub const OTW_NAME: &str = "OTW catalogue";
 /// Where OTW's catalogue is published and the key its index is signed
-/// with (64 hex digits): set by the owner once it is published
-/// (docs/app-catalogue.md, "Publishing"); until then the entry says "not
-/// published yet" and nothing is fetched.
-const PUBLISHED_URL: Option<&str> = None;
-const PUBLISHED_KEY: Option<&str> = None;
+/// with (64 hex digits), set by the owner when it was first published
+/// (docs/app-catalogue.md, "Publishing"). The key never changes: every
+/// later index is checked with it.
+const PUBLISHED_URL: Option<&str> = Some("https://bkielbasa.github.io/otw/apps");
+const PUBLISHED_KEY: Option<&str> = Some("22628bcb927fe3076bf0023e600390a34db71d0c655625c305c8997a06bae843");
 /// The catalogue this App Center reads: the published one, unless the
 /// build was given `OTW_CATALOGUE_URL` and `OTW_CATALOGUE_KEY` (a
 /// development build pointed at a test catalogue, #1804; empty is unset).

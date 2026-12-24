@@ -1,0 +1,172 @@
+{
+ "format": 1,
+ "serial": 1798075604,
+ "name": "OTW catalogue",
+ "attribution": "Versions, installer addresses, SHA-256 hashes and switches come from the winget community manifests, https://github.com/microsoft/winget-pkgs (MIT licence, Copyright (c) Microsoft Corporation), and each installer was downloaded and checked by OTW; names, descriptions and statuses are OTW's own. OTW hosts no installers: every address is its maker's.",
+ "refreshed_at": "2026-12-24T01:13:28Z",
+ "programs": [
+  {
+   "id": "7zip.7zip",
+   "name": "7-Zip",
+   "publisher": "Igor Pavlov",
+   "version": "26.06",
+   "description": "A file archiver: packs and unpacks 7z, zip and many other archive formats.",
+   "homepage": "https://www.7-zip.org/",
+   "license": "LGPL-2.1-or-later, parts BSD-3-Clause, with the unRAR restriction",
+   "tags": [
+    "archiver",
+    "zip",
+    "compression"
+   ],
+   "installers": [
+    {
+     "arch": "x64",
+     "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe",
+     "size": 1659704,
+     "sha256": "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec",
+     "kind": "exe",
+     "silent": "/S",
+     "scope": "machine",
+     "product_code": "7-Zip"
+    }
+   ],
+   "otw": {
+    "status": "untested",
+    "notes": "Nobody has tried it on OTW yet. If you do, tell us how it went in a program request on GitHub."
+   }
+  },
+  {
+   "id": "Mozilla.Firefox",
+   "name": "Firefox",
+   "publisher": "Mozilla",
+   "version": "162.0.2",
+   "description": "Mozilla's web browser.\nThe 64-bit and the 32-bit Windows builds both run on OTW; the App Center installs the one that fits this computer, in English (US).",
+   "homepage": "https://www.mozilla.org/firefox/",
+   "license": "MPL-2.0",
+   "tags": [
+    "browser",
+    "web"
+   ],
+   "installers": [
+    {
+     "arch": "x64",
+     "url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0.2/win64/en-US/Firefox%20Setup%20162.0.2.exe",
+     "size": 97443160,
+     "sha256": "5c5920bc40f1bc130adfefa1a97ccf39153f9fac7ebcacbb40788f605a7d7b93",
+     "kind": "nullsoft",
+     "silent": "/S /PreventRebootRequired=true",
+     "scope": "machine",
+     "product_code": "Mozilla Firefox"
+    },
+    {
+     "arch": "x86",
+     "url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0.2/win32/en-US/Firefox%20Setup%20162.0.2.exe",
+     "size": 85940680,
+     "sha256": "b0639cbb5d4ba0eab09f2868d042dd07a8efbf6d8134ea4a28bbcc5ead6082f0",
+     "kind": "nullsoft",
+     "silent": "/S /PreventRebootRequired=true",
+     "scope": "machine",
+     "product_code": "Mozilla Firefox"
+    }
+   ],
+   "otw": {
+    "status": "works",
+    "checked_on": "0.5"
+   }
+  },
+  {
+   "id": "TheDocumentFoundation.LibreOffice",
+   "name": "LibreOffice",
+   "publisher": "The Document Foundation",
+   "version": "26.8.4.1",
+   "description": "An office suite: documents, spreadsheets, presentations and drawings.\nIt opens and saves the OpenDocument formats and Microsoft Office's.",
+   "homepage": "https://www.libreoffice.org/",
+   "license": "MPL-2.0",
+   "tags": [
+    "office",
+    "word-processor",
+    "spreadsheet"
+   ],
+   "installers": [
+    {
+     "arch": "x64",
+     "url": "https://download.documentfoundation.org/libreoffice/stable/26.8.4/win/x86_64/LibreOffice_26.8.4_Win_x86-64.msi",
+     "size": 376360960,
+     "sha256": "ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db",
+     "kind": "msi",
+     "scope": "machine",
+     "product_code": "{7B904AE8-D9DD-40F2-8FC6-B4CEBE8A8F7B}"
+    }
+   ],
+   "uninstall": {
+    "upgrade_code": "{4B17E523-5D91-4E69-BD96-7FD81CFA81BB}"
+   },
+   "otw": {
+    "status": "works-with-notes",
+    "checked_on": "0.5",
+    "notes": "Its installer unpacks about 1.5 GB and asks for an administrator; installing takes several minutes."
+   }
+  },
+  {
+   "id": "Notepad++.Notepad++",
+   "name": "Notepad++",
+   "publisher": "Notepad++ Team",
+   "version": "8.9.9.1",
+   "description": "A text and source code editor with tabs, syntax colouring and plugins.\nThe 32-bit build is the one checked on OTW; it is installed on 64-bit computers too.",
+   "homepage": "https://notepad-plus-plus.org/",
+   "license": "GPL-3.0-or-later",
+   "tags": [
+    "editor",
+    "text",
+    "development"
+   ],
+   "installers": [
+    {
+     "arch": "x86",
+     "url": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.exe",
+     "size": 6897152,
+     "sha256": "8f6f564e628d35f20fdf0f38fa827f843c29b834c2e16f5e70091acac259df95",
+     "kind": "nullsoft",
+     "scope": "machine",
+     "product_code": "Notepad++"
+    }
+   ],
+   "otw": {
+    "status": "works",
+    "checked_on": "0.5"
+   }
+  },
+  {
+   "id": "VideoLAN.VLC",
+   "name": "VLC media player",
+   "publisher": "VideoLAN",
+   "version": "3.0.24",
+   "description": "A media player for most video and audio files.\nThe 64-bit build runs on OTW: it plays files opened from Explorer or its own menus.",
+   "homepage": "https://www.videolan.org/vlc/",
+   "license": "GPL-2.0-or-later",
+   "tags": [
+    "video",
+    "audio",
+    "media-player"
+   ],
+   "installers": [
+    {
+     "arch": "x64",
+     "url": "https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.exe",
+     "size": 46269360,
+     "sha256": "d711e1e1fe52052748c39080c7dce63f6b7e4c315efedf1774a3f1957b782ff3",
+     "kind": "nullsoft",
+     "scope": "machine",
+     "product_code": "VLC media player"
+    }
+   ],
+   "uninstall": {
+    "product_code": "VLC media player"
+   },
+   "otw": {
+    "status": "works",
+    "checked_on": "0.5"
+   }
+  }
+ ]
+}

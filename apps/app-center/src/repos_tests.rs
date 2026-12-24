@@ -135,17 +135,23 @@ fn the_file_is_changed_whole() {
 }
 
 #[test]
-fn otw_s_catalogue_is_not_published_until_its_address_and_key_are_set() {
-    // Not published yet (#1804), and this build was not pointed at a
-    // test catalogue: unset. (The tests are run without OTW_CATALOGUE_URL
-    // and OTW_CATALOGUE_KEY; a build given them is the next test's.)
+fn otw_s_catalogue_is_published_at_its_address_with_its_key() {
+    // Published (#1804), and this build was not pointed at a test
+    // catalogue: the owner's address and a key that parses. (The tests
+    // are run without OTW_CATALOGUE_URL and OTW_CATALOGUE_KEY; a build
+    // given them is the next test's.)
     if option_env!("OTW_CATALOGUE_URL").is_none_or(str::is_empty) {
-        assert_eq!((OTW_CATALOGUE_URL, OTW_CATALOGUE_KEY), (None, None));
+        assert_eq!(OTW_CATALOGUE_URL, Some("https://bkielbasa.github.io/otw/apps"));
+        assert!(OTW_CATALOGUE_KEY.is_some_and(|k| parse_key(k).is_ok()));
         let otw = Repository::otw(true);
-        assert!(!otw.published() && otw.enabled && otw.base.is_empty());
+        assert!(otw.published() && otw.enabled);
+        assert_eq!(otw.base, "https://bkielbasa.github.io/otw/apps");
     }
     assert!(Repository::community(false).published());
-    // Set (as a later release will): published, at that address.
+    // Neither set: not published, and nothing is fetched.
+    let unset = Repository::otw_at(None, None, true);
+    assert!(!unset.published() && unset.enabled && unset.base.is_empty());
+    // Set: published, at that address.
     let set = Repository::otw_at(Some("https://apps.example.test/otw/"), Some(KEY), true);
     assert!(set.published());
     assert_eq!((set.base.as_str(), set.key, set.id()), ("https://apps.example.test/otw", key(), OTW));
