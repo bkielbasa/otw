@@ -935,6 +935,23 @@ pub(super) fn icon_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     items
 }
 
+/// [`icon_items`] as a paint draws them: what the parent keeps of each
+/// item, its label and its image, asked in one LVN_GETDISPINFO, in the
+/// order the view paints (`backwards`: the last item first), as Windows
+/// does (`lvimg1920.c` round 1992: mask 3 for both, 2 for the image, 1 for
+/// the label; a virtual list's items both, #1992).
+pub(super) fn drawn_icon_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, backwards: bool) -> Vec<(Vec<u16>, i32, u32)> {
+    let count = with_list(ctx, hwnd, |list| list.items.len());
+    let mut items = vec![(Vec::new(), 0, 0); count];
+    let order: Vec<usize> = if backwards { (0..count).rev().collect() } else { (0..count).collect() };
+    for index in order {
+        let Some(state) = with_list(ctx, hwnd, |list| list.items.state(index)) else { continue };
+        let (label, image) = display_label(ctx, memory, hwnd, index);
+        items[index] = (label, image, state);
+    }
+    items
+}
+
 /// How an icon view lays its items out: the cells, the images' size,
 /// a label's height, the client's size and the image list it shows.
 pub(super) struct IconLayout {

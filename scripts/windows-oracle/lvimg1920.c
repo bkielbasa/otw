@@ -18,6 +18,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <stdio.h>
+#include <string.h>
 #pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 static int answer_image = 2, keep;
@@ -36,6 +37,9 @@ static LRESULT CALLBACK parent_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
                 wsprintfW(d->item.pszText, L"cb%d", d->item.iItem);
             if (keep)
                 d->item.mask |= LVIF_DI_SETITEM;
+        } else if (h->code == LVN_ODCACHEHINT) {
+            NMLVCACHEHINT *c = (NMLVCACHEHINT *)lparam;
+            printf("  ODCACHEHINT %d %d\n", c->iFrom, c->iTo);
         } else if (h->code == LVN_GETDISPINFOA) {
             printf("  GETDISPINFOA\n");
         }
@@ -90,7 +94,92 @@ static void paint(const char *what) {
     ReleaseDC(list, dc);
 }
 
-int main(void) {
+static HIMAGELIST solid_list(int size) {
+    HIMAGELIST images = ImageList_Create(size, size, ILC_COLOR32, 4, 0);
+    static const COLORREF solid[] = {RGB(255, 0, 0), RGB(0, 255, 0), RGB(0, 0, 255), RGB(255, 255, 0)};
+    HDC screen = GetDC(NULL);
+    for (int i = 0; i < 4; i++) {
+        HBITMAP bmp = CreateCompatibleBitmap(screen, size, size);
+        HDC mem = CreateCompatibleDC(screen);
+        HGDIOBJ old = SelectObject(mem, bmp);
+        HBRUSH brush = CreateSolidBrush(solid[i]);
+        RECT r = {0, 0, size, size};
+        FillRect(mem, &r, brush);
+        DeleteObject(brush);
+        SelectObject(mem, old);
+        DeleteDC(mem);
+        ImageList_Add(images, bmp, NULL);
+        DeleteObject(bmp);
+    }
+    ReleaseDC(NULL, screen);
+    return images;
+}
+
+/* Round 1992 (`lvimg1920.exe views1992`): an LVS_OWNERDATA list in the
+ * report, list, small and large icon views, and an ordinary list in the
+ * three views that are not the report: the same notifications, images
+ * drawn and LVM_GETITEM answers as round 1920 printed for the report. */
+static void views1992(HWND top) {
+    static const struct {
+        DWORD style;
+        const char *what;
+    } views[] = {
+        {LVS_REPORT | LVS_OWNERDATA, "ownerdata report"}, {LVS_LIST | LVS_OWNERDATA, "ownerdata list"},
+        {LVS_SMALLICON | LVS_OWNERDATA, "ownerdata smallicon"}, {LVS_ICON | LVS_OWNERDATA, "ownerdata icon"},
+        {LVS_LIST, "list"}, {LVS_SMALLICON, "smallicon"}, {LVS_ICON, "icon"},
+    };
+    HIMAGELIST small = solid_list(16), large = solid_list(32);
+    for (int v = 0; v < sizeof views / sizeof *views; v++) {
+        printf("view %s:\n", views[v].what);
+        list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | views[v].style, 0, 0, 400, 300, top, (HMENU)7, GetModuleHandleW(NULL), NULL);
+        SendMessageW(list, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)small);
+        SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)large);
+        LVCOLUMNW col = {LVCF_WIDTH | LVCF_TEXT, 0, 150, L"Name"};
+        SendMessageW(list, LVM_INSERTCOLUMNW, 0, (LPARAM)&col);
+        col.pszText = L"Type";
+        SendMessageW(list, LVM_INSERTCOLUMNW, 1, (LPARAM)&col);
+        if (views[v].style & LVS_OWNERDATA) {
+            printf("set item count 5:\n");
+            SendMessageW(list, LVM_SETITEMCOUNT, 5, 0);
+        } else {
+            static const struct {
+                UINT mask;
+                WCHAR *text;
+                int image;
+            } items[] = {
+                {LVIF_TEXT, L"no image", 0},
+                {LVIF_TEXT | LVIF_IMAGE, L"callback", I_IMAGECALLBACK},
+                {LVIF_TEXT | LVIF_IMAGE, LPSTR_TEXTCALLBACKW, I_IMAGECALLBACK},
+                {LVIF_TEXT | LVIF_IMAGE, LPSTR_TEXTCALLBACKW, 1},
+                {LVIF_TEXT | LVIF_IMAGE, L"none", I_IMAGENONE},
+            };
+            for (int i = 0; i < 5; i++) {
+                LVITEMW item = {0};
+                item.mask = items[i].mask;
+                item.iItem = i;
+                item.pszText = items[i].text;
+                item.iImage = items[i].image;
+                printf("insert %d:\n", i);
+                SendMessageW(list, LVM_INSERTITEMW, 0, (LPARAM)&item);
+            }
+        }
+        pump();
+        answer_image = 2;
+        get_items("get");
+        paint("paint");
+        pump();
+        answer_image = 3;
+        keep = 1;
+        paint("paint (answers 3 with LVIF_DI_SETITEM)");
+        keep = 0;
+        answer_image = 0;
+        paint("paint again (answers 0)");
+        DestroyWindow(list);
+        list = NULL;
+    }
+}
+
+int main(int argc, char **argv) {
     INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_LISTVIEW_CLASSES};
     InitCommonControlsEx(&icc);
     WNDCLASSW wc = {0};
@@ -102,6 +191,12 @@ int main(void) {
     HWND top = CreateWindowExW(0, L"lvimg1920", L"lvimg1920", WS_POPUP | WS_VISIBLE, 50, 50, 400, 300, NULL, NULL, wc.hInstance, NULL);
     list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT, 0, 0, 400, 300, top, (HMENU)7, wc.hInstance, NULL);
     printf("parent unicode %d\n", IsWindowUnicode(top));
+    if (argc > 1 && !strcmp(argv[1], "views1992")) {
+        DestroyWindow(list);
+        views1992(top);
+        DestroyWindow(top);
+        return 0;
+    }
     HIMAGELIST images = ImageList_Create(16, 16, ILC_COLOR32, 4, 0);
     static const COLORREF solid[] = {RGB(255, 0, 0), RGB(0, 255, 0), RGB(0, 0, 255), RGB(255, 255, 0)};
     HDC screen = GetDC(NULL);

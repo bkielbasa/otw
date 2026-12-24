@@ -341,7 +341,9 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let font = ListFont::of(ctx, hwnd).drawn();
     let themed = ctx.shared.borrow().uxtheme.themed;
     let explorer = themed && super::listview_layout::explorer_themed(ctx, hwnd);
-    let items = icon_items(ctx, memory, hwnd);
+    // (Each item's label and image the parent keeps asked together, in
+    // the order the view paints, #1992.)
+    let items = super::listview_layout::drawn_icon_items(ctx, memory, hwnd, paint_order(view));
     let widths: Vec<i32> = items.iter().map(|(label, ..)| font.width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     // The items whose cells are in the window: index, label, parts,
@@ -353,8 +355,6 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
         if at.top >= height || at.left >= width || at.bottom <= 0 || at.right <= 0 {
             continue;
         }
-        // (An image the parent keeps asked of it, #1920.)
-        let image = if image == I_IMAGECALLBACK { display_image(ctx, memory, hwnd, index) } else { image };
         let image = list_image(ctx, layout.list, image).1;
         shown.push((index, label, layout.item(index, widths[index]), state, lparams.get(index).copied().unwrap_or(0), image));
     }

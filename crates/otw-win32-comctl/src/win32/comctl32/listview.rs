@@ -154,9 +154,11 @@ impl VirtualRows {
 }
 
 impl Rows {
-    /// A virtual list's row: everything asked of the owner.
+    /// A virtual list's row: everything asked of the owner, its image too
+    /// (Windows asks it with the label, as for I_IMAGECALLBACK, in every
+    /// view; `lvimg1920.c` round 1992, #1992).
     fn owner_row(state: u32) -> ListItem {
-        ListItem { callback: u64::MAX, state, ..ListItem::default() }
+        ListItem { callback: u64::MAX, state, image: I_IMAGECALLBACK, ..ListItem::default() }
     }
 
     pub(super) fn is_virtual(&self) -> bool {

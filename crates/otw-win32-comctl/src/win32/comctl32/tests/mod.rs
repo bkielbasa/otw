@@ -21,6 +21,7 @@ use crate::win32::monthcal::{
 
 mod list_items;
 mod list_image_callback;
+mod list_image_views;
 mod list_header_edit;
 mod list_selection;
 mod list_columns;
