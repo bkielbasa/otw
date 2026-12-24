@@ -262,3 +262,47 @@ fn a_file_patched_whole_is_cut_or_grown_then_written_over() {
     assert!(patch(&mut data, 8, &[(6, b"xyz")]));
     assert_eq!(data, b"0ab3\0\0xy");
 }
+
+#[test]
+fn a_held_change_is_due_a_while_after_the_first_and_not_before() {
+    // #1826: a log written a little at a time reached the disk only when
+    // closed. Its first change starts the time; later ones do not put it
+    // off.
+    let drive = Drive::with(pattern(1 << 20, 3));
+    let mut contents = Contents::on_drive("/log.txt", None, 1 << 20);
+    assert!(!contents.due(10 * WRITE_BACK_AFTER_US, Some(WRITE_BACK_AFTER_US)), "nothing changed");
+    contents.write_at(&drive, 0, b"first", false).unwrap();
+    contents.changed(1_000);
+    for at in (1..10).map(|i| 1_000 + i * WRITE_BACK_AFTER_US / 10) {
+        contents.write_at(&drive, at, b"more", false).unwrap();
+        contents.changed(at);
+    }
+    assert!(!contents.due(1_000 + WRITE_BACK_AFTER_US - 1, Some(WRITE_BACK_AFTER_US)));
+    assert!(contents.due(1_000 + WRITE_BACK_AFTER_US, Some(WRITE_BACK_AFTER_US)));
+    // Stopping: due at once.
+    assert!(contents.due(1_000, None));
+    assert!(contents.flush(&drive));
+    assert_eq!(&drive.data()[..5], b"first");
+    assert_eq!(contents.since, None);
+    assert!(!contents.due(u64::MAX, None), "written back: nothing due");
+    // A new change starts a new time; a deleted file is never due.
+    contents.set_len(10);
+    contents.changed(50_000_000);
+    assert!(!contents.due(50_000_000 + WRITE_BACK_AFTER_US - 1, Some(WRITE_BACK_AFTER_US)));
+    assert!(contents.due(50_000_000 + WRITE_BACK_AFTER_US, Some(WRITE_BACK_AFTER_US)));
+    contents.deleted = true;
+    assert!(!contents.due(u64::MAX, None));
+}
+
+#[test]
+fn a_change_written_back_with_the_rest_held_starts_no_time() {
+    // More than HELD written: written back as it comes, nothing left to
+    // be due.
+    let drive = Drive::with(pattern(4 * HELD, 1));
+    let mut contents = Contents::on_drive("/big.bin", None, 4 * HELD as u64);
+    contents.write_at(&drive, 0, &pattern(HELD + PAGE, 9), false).unwrap();
+    contents.changed(7);
+    assert!(!contents.dirty);
+    assert_eq!(contents.since, None);
+    assert!(!contents.due(u64::MAX, None));
+}

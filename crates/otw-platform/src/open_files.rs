@@ -275,6 +275,31 @@ impl OpenFiles {
         }
     }
 
+    /// The open files due to be written back at `now_us`
+    /// ([`Contents::due`]: changes held `after_us` or more; any, if None),
+    /// each once whatever names it is open by. One busy now (a handle
+    /// reading or writing it) is left for the next time asked (the list
+    /// is not kept locked waiting for it), or, with no time given (the
+    /// machine stopping), given for the caller to wait for.
+    pub fn due(&self, now_us: u64, after_us: Option<u64>) -> Vec<Shared> {
+        let map = self.map();
+        let mut due: Vec<Shared> = Vec::new();
+        for weak in map.values() {
+            let Some(shared) = weak.upgrade() else { continue };
+            if due.iter().any(|other| Arc::ptr_eq(other, &shared)) {
+                continue;
+            }
+            let wanted = match shared.try_lock() {
+                Ok(contents) => contents.due(now_us, after_us),
+                Err(_) => after_us.is_none(),
+            };
+            if wanted {
+                due.push(shared);
+            }
+        }
+        due
+    }
+
     /// `path` was deleted: its open handles keep their contents (as on
     /// Windows and Linux) but no longer write them back, and opening the
     /// path again finds a new file. (One of a file's names: its other

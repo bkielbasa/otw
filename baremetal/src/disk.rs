@@ -187,18 +187,45 @@ static DISKS: SpinLock<Vec<Arc<dyn Disk>>> = SpinLock::new(Vec::new());
 
 pub fn register(disk: &Arc<dyn Disk>) {
     DISKS.lock().push(disk.clone());
+    start_writer();
 }
 
 /// Disks written to, each with when it is next flushed (`lazy_flush`).
 static WRITTEN: SpinLock<Vec<(Arc<dyn Disk>, Arc<LazyFlush>)>> = SpinLock::new(Vec::new());
 
+/// Whether the writer task runs.
+static WRITER: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// The kernel's lazy writer, a task started with the first disk: four
+/// times a second, open files' changes held a while are written back
+/// (`fs::write_back_held`, #1826: a file kept open and written a little
+/// at a time reached the disk only when closed), then disks written to a
+/// while ago have their caches flushed.
+fn start_writer() {
+    if WRITER.swap(true, core::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    crate::sched::spawn(|| loop {
+        crate::sched::sleep_us(lazy_flush::PERIOD_US / 4);
+        otw_vm::platform::fs::write_back_held(false);
+        let now = crate::apic::now_us();
+        let due: Vec<Arc<dyn Disk>> = WRITTEN.lock().iter().filter(|(_, f)| f.due(now) && f.take()).map(|(d, _)| d.clone()).collect();
+        for disk in due {
+            let started = crate::apic::now_us();
+            if let Err(error) = disk.flush() {
+                crate::log!("OTW kernel: disk {} cannot be flushed: {error}", disk.name());
+            }
+            crate::disk_stats::FLUSHES.add(0, crate::apic::now_us() - started);
+        }
+    });
+}
+
 /// A volume on `disk` asked for what it wrote to reach the medium: it does
-/// a while later, from a task of its own, not while the writer waits.
+/// a while later, from the writer task, not while the writer waits.
 fn flush_soon(disk: &Arc<dyn Disk>) {
     let now = crate::apic::now_us();
-    let first = {
+    {
         let mut written = WRITTEN.lock();
-        let first = written.is_empty();
         match written.iter().find(|(d, _)| Arc::ptr_eq(d, disk)) {
             Some((_, flush)) => flush.wrote(now),
             None => {
@@ -207,22 +234,8 @@ fn flush_soon(disk: &Arc<dyn Disk>) {
                 written.push((disk.clone(), flush));
             }
         }
-        first
-    };
-    if first {
-        crate::sched::spawn(|| loop {
-            crate::sched::sleep_us(lazy_flush::PERIOD_US / 4);
-            let now = crate::apic::now_us();
-            let due: Vec<Arc<dyn Disk>> = WRITTEN.lock().iter().filter(|(_, f)| f.due(now) && f.take()).map(|(d, _)| d.clone()).collect();
-            for disk in due {
-                let started = crate::apic::now_us();
-                if let Err(error) = disk.flush() {
-                    crate::log!("OTW kernel: disk {} cannot be flushed: {error}", disk.name());
-                }
-                crate::disk_stats::FLUSHES.add(0, crate::apic::now_us() - started);
-            }
-        });
     }
+    start_writer();
 }
 
 /// Have what was written to every disk reach its medium (out of the

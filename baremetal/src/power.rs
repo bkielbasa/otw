@@ -440,8 +440,13 @@ fn check_drive(drive: &otw_vm::fat32::Fat32FileSystem) {
     }
 }
 
-/// Put the file systems away and flush the disks.
+/// Put the file systems away and flush the disks: what open files' handles
+/// changed and still hold written back first (#1826).
 fn put_disks_away() {
+    let written = otw_vm::platform::fs::write_back_held(true);
+    if written > 0 {
+        log!("OTW kernel: {written} open files' changes written back");
+    }
     if let Some(drive) = DRIVE_C.lock().unwrap().as_ref() {
         match drive.mark_clean(true) {
             Ok(()) => log!("OTW kernel: drive C: marked clean"),

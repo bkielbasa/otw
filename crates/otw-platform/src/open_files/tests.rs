@@ -347,3 +347,41 @@ fn a_file_replaced_by_a_rename_lives_on_through_its_other_names() {
     assert!(Arc::ptr_eq(&files.get("/D/data.db").unwrap(), &moving));
     assert!(Arc::ptr_eq(&files.get("/D/link.db").unwrap(), &replaced));
 }
+
+#[test]
+fn the_files_due_to_be_written_back_are_found_once_each_and_busy_ones_left() {
+    // The kernel's flush task asks every second (#1826).
+    const AFTER: u64 = crate::file_pages::WRITE_BACK_AFTER_US;
+    let disk = Disk::with(&[("/a.log", b"aaaa"), ("/b.log", b"bbbb"), ("/c.log", b"cccc")]);
+    let files = OpenFiles::new();
+    // (a kept by its identity too, as a file its drive tells apart: found
+    // once all the same.)
+    let opened: Vec<Shared> = ["/a.log", "/b.log", "/c.log"]
+        .iter()
+        .enumerate()
+        .map(|(i, path)| files.open(path, (i == 0).then_some((1, 1)), || disk.size(path)).unwrap())
+        .collect();
+    // a: changed at 0; b: changed at 3 s; c: not changed.
+    for (shared, at) in [(&opened[0], 0), (&opened[1], 3_000_000)] {
+        let mut contents = lock(shared);
+        contents.write_at(&disk, 0, b"x", false).unwrap();
+        contents.changed(at);
+    }
+    let due = files.due(AFTER, Some(AFTER));
+    assert_eq!(due.len(), 1);
+    assert!(Arc::ptr_eq(&due[0], &opened[0]));
+    assert_eq!(files.due(3_000_000 + AFTER, Some(AFTER)).len(), 2);
+    // A handle reading b now: left for the next time; stopping, waited for.
+    let busy = lock(&opened[1]);
+    let due = files.due(3_000_000 + AFTER, Some(AFTER));
+    assert_eq!(due.len(), 1);
+    assert!(Arc::ptr_eq(&due[0], &opened[0]));
+    assert_eq!(files.due(0, None).len(), 2);
+    drop(busy);
+    // Written back: none due, even stopping.
+    for shared in &opened {
+        assert!(lock(shared).flush(&disk));
+    }
+    assert!(files.due(u64::MAX, None).is_empty());
+    assert_eq!(disk.0.lock().unwrap()[&key("/a.log")], b"xaaa");
+}

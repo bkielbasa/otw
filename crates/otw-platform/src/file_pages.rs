@@ -40,6 +40,14 @@ pub trait Store {
     fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool;
 }
 
+/// How long a change an open file holds may wait before it is written
+/// back, whatever its handles do (#1826): Windows' lazy writer runs every
+/// second and writes an eighth of the pages not written recently each
+/// time ("File Caching", Microsoft Learn), so a change reaches the disk
+/// within seconds of being made. A file written to all the time is still
+/// written back this long after its first change.
+pub const WRITE_BACK_AFTER_US: u64 = 4_000_000;
+
 /// Files up to this size are written back whole, as a new copy that
 /// replaces the old in one step: cut off part-way (the power), the file is
 /// old or new, not part of each. Bigger ones are written back in the
@@ -81,6 +89,10 @@ pub struct Contents {
     pub dirty: bool,
     /// Deleted while open: never written back.
     pub deleted: bool,
+    /// When (the system's clock, microseconds) the first change not yet
+    /// written back was made ([`Contents::changed`]): a while after, it
+    /// is written back whatever the handles do (#1826, [`Contents::due`]).
+    pub since: Option<u64>,
     /// How long the file is, as its handles have made it.
     size: u64,
     /// How long it is on its drive (as last looked up or written back).
@@ -267,7 +279,28 @@ impl Contents {
             self.on_drive = self.size;
         }
         self.dirty = false;
+        self.since = None;
         true
+    }
+
+    /// A handle changed the file at `now_us`: the first change since it
+    /// was last written back starts its time (`due`).
+    pub fn changed(&mut self, now_us: u64) {
+        if self.dirty && self.since.is_none() {
+            self.since = Some(now_us);
+        }
+    }
+
+    /// Whether it should be written back at `now_us`: it has changes
+    /// (and is not deleted), the first made `after_us` ago or more; with
+    /// no time given (the machine stopping), any changes at all.
+    pub fn due(&self, now_us: u64, after_us: Option<u64>) -> bool {
+        self.dirty
+            && !self.deleted
+            && match after_us {
+                None => true,
+                Some(after) => self.since.is_some_and(|since| now_us.saturating_sub(since) >= after),
+            }
     }
 
     /// The bytes held in pages of changes.

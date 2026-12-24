@@ -521,7 +521,9 @@ impl File {
             return Err(Error::from(ErrorKind::PermissionDenied));
         }
         // (A program's size takes no memory: the pages it changes do.)
-        file.contents().set_len(size);
+        let mut contents = file.contents();
+        contents.set_len(size);
+        contents.changed(system().now_us());
         Ok(())
     }
     pub fn sync_all(&self) -> io::Result<()> {
@@ -595,10 +597,52 @@ impl File {
             file.position = at;
         }
         let (position, append) = (file.position, file.append);
-        let end = file.contents().write_at(&Drives, position, bytes, append).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+        let end = write_contents(&mut file.contents(), position, bytes, append)?;
         file.position = end;
         Ok(bytes.len())
     }
+}
+
+/// A handle's write into the file's contents: where it ends. Its first
+/// change not written back starts the time it may be held (#1826).
+fn write_contents(contents: &mut super::super::open_files::Contents, position: u64, bytes: &[u8], append: bool) -> io::Result<u64> {
+    let end = contents.write_at(&Drives, position, bytes, append).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+    contents.changed(system().now_us());
+    Ok(end)
+}
+
+/// Write back what open files' handles changed (#1826): the files whose
+/// first change not yet written back was made
+/// `file_pages::WRITE_BACK_AFTER_US` or more ago, or, `all` (the machine
+/// stopping), every file with changes, waiting for one a handle is
+/// busy with. How many were written back. The kernel's lazy writer task
+/// asks four times a second, as Windows' lazy writer writes what was
+/// changed within seconds; a file whose write-back fails is tried again
+/// that long after.
+pub fn write_back_held(all: bool) -> usize {
+    let after = (!all).then_some(crate::file_pages::WRITE_BACK_AFTER_US);
+    let now = system().now_us();
+    let mut written = 0;
+    for shared in OPEN.due(now, after) {
+        let mut contents = if all {
+            lock(&shared)
+        } else {
+            // (Busy since it was found: the next time.)
+            match shared.try_lock() {
+                Ok(contents) => contents,
+                Err(_) => continue,
+            }
+        };
+        if !contents.due(now, after) {
+            continue;
+        }
+        if flush_contents(&mut contents).is_ok() {
+            written += 1;
+        } else {
+            contents.since = Some(now);
+        }
+    }
+    written
 }
 
 impl Read for &File {
@@ -618,7 +662,7 @@ impl Write for &File {
             return Err(Error::from(ErrorKind::PermissionDenied));
         }
         let (position, append) = (file.position, file.append);
-        let end = file.contents().write_at(&Drives, position, buffer, append).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+        let end = write_contents(&mut file.contents(), position, buffer, append)?;
         file.position = end;
         Ok(buffer.len())
     }
