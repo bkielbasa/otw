@@ -1,0 +1,67 @@
+window made
+uninitialized FlatSB_GetScrollProp(WSB_PROP_VSTYLE) -> ret=0 err=0 | vert min=0 max=100 page=0 pos=0 style=00200000
+  prop=21845
+uninitialized FlatSB_SetScrollProp(WSB_PROP_VSTYLE, FSB_FLAT_MODE, TRUE) -> ret=0 err=0 | vert min=0 max=100 page=0 pos=0 style=00200000
+uninitialized FlatSB_GetScrollProp(WSB_PROP_VSTYLE) again -> ret=0 err=0 | vert min=0 max=100 page=0 pos=0 style=00200000
+  prop=21845
+uninitialized FlatSB_GetScrollProp(WSB_PROP_CYVSCROLL) -> ret=0 err=0 | vert min=0 max=100 page=0 pos=0 style=00200000
+  prop=21845
+uninitialized FlatSB_SetScrollProp(WSB_PROP_VBKGCOLOR, 0x123456, FALSE) -> ret=0 err=0 | vert min=0 max=100 page=0 pos=0 style=00200000
+uninitialized FlatSB_SetScrollInfo(SB_VERT, 0..100 page 10 pos 20) -> ret=20 err=0 | vert min=0 max=100 page=10 pos=20 style=00200000
+uninitialized FlatSB_GetScrollInfo(SB_VERT) -> ret=1 err=0 | vert min=0 max=100 page=10 pos=20 style=00200000
+  info min=0 max=100 page=10 pos=20
+uninitialized FlatSB_SetScrollPos(SB_VERT, 30) -> ret=20 err=0 | vert min=0 max=100 page=10 pos=30 style=00200000
+uninitialized FlatSB_GetScrollPos(SB_VERT) -> ret=30 err=0 | vert min=0 max=100 page=10 pos=30 style=00200000
+uninitialized FlatSB_SetScrollRange(SB_VERT, 5, 50) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+uninitialized FlatSB_GetScrollRange(SB_VERT) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+  range 5..50
+uninitialized FlatSB_EnableScrollBar(SB_VERT, ESB_DISABLE_BOTH) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+uninitialized FlatSB_EnableScrollBar(SB_VERT, ESB_ENABLE_BOTH) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+uninitialized FlatSB_ShowScrollBar(SB_VERT, FALSE) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00000000
+uninitialized FlatSB_ShowScrollBar(SB_VERT, TRUE) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+InitializeFlatSB -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+initialized FlatSB_GetScrollProp(WSB_PROP_VSTYLE) -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+  prop=21845
+initialized FlatSB_SetScrollProp(WSB_PROP_VSTYLE, FSB_FLAT_MODE, TRUE) -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+initialized FlatSB_GetScrollProp(WSB_PROP_VSTYLE) again -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+  prop=21845
+initialized FlatSB_GetScrollProp(WSB_PROP_CYVSCROLL) -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+  prop=21845
+initialized FlatSB_SetScrollProp(WSB_PROP_VBKGCOLOR, 0x123456, FALSE) -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+initialized FlatSB_SetScrollInfo(SB_VERT, 0..100 page 10 pos 20) -> ret=20 err=0 | vert min=0 max=100 page=10 pos=20 style=00200000
+initialized FlatSB_GetScrollInfo(SB_VERT) -> ret=1 err=0 | vert min=0 max=100 page=10 pos=20 style=00200000
+  info min=0 max=100 page=10 pos=20
+initialized FlatSB_SetScrollPos(SB_VERT, 30) -> ret=20 err=0 | vert min=0 max=100 page=10 pos=30 style=00200000
+initialized FlatSB_GetScrollPos(SB_VERT) -> ret=30 err=0 | vert min=0 max=100 page=10 pos=30 style=00200000
+initialized FlatSB_SetScrollRange(SB_VERT, 5, 50) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+initialized FlatSB_GetScrollRange(SB_VERT) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+  range 5..50
+initialized FlatSB_EnableScrollBar(SB_VERT, ESB_DISABLE_BOTH) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+initialized FlatSB_EnableScrollBar(SB_VERT, ESB_ENABLE_BOTH) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+initialized FlatSB_ShowScrollBar(SB_VERT, FALSE) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00000000
+initialized FlatSB_ShowScrollBar(SB_VERT, TRUE) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+InitializeFlatSB again -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+UninitializeFlatSB -> ret=0x0 err=0
+uninitialized again FlatSB_GetScrollProp(WSB_PROP_VSTYLE) -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+  prop=21845
+uninitialized again FlatSB_SetScrollProp(WSB_PROP_VSTYLE, FSB_FLAT_MODE, TRUE) -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+uninitialized again FlatSB_GetScrollProp(WSB_PROP_VSTYLE) again -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+  prop=21845
+uninitialized again FlatSB_GetScrollProp(WSB_PROP_CYVSCROLL) -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+  prop=21845
+uninitialized again FlatSB_SetScrollProp(WSB_PROP_VBKGCOLOR, 0x123456, FALSE) -> ret=0 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+uninitialized again FlatSB_SetScrollInfo(SB_VERT, 0..100 page 10 pos 20) -> ret=20 err=0 | vert min=0 max=100 page=10 pos=20 style=00200000
+uninitialized again FlatSB_GetScrollInfo(SB_VERT) -> ret=1 err=0 | vert min=0 max=100 page=10 pos=20 style=00200000
+  info min=0 max=100 page=10 pos=20
+uninitialized again FlatSB_SetScrollPos(SB_VERT, 30) -> ret=20 err=0 | vert min=0 max=100 page=10 pos=30 style=00200000
+uninitialized again FlatSB_GetScrollPos(SB_VERT) -> ret=30 err=0 | vert min=0 max=100 page=10 pos=30 style=00200000
+uninitialized again FlatSB_SetScrollRange(SB_VERT, 5, 50) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+uninitialized again FlatSB_GetScrollRange(SB_VERT) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+  range 5..50
+uninitialized again FlatSB_EnableScrollBar(SB_VERT, ESB_DISABLE_BOTH) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+uninitialized again FlatSB_EnableScrollBar(SB_VERT, ESB_ENABLE_BOTH) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+uninitialized again FlatSB_ShowScrollBar(SB_VERT, FALSE) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00000000
+uninitialized again FlatSB_ShowScrollBar(SB_VERT, TRUE) -> ret=1 err=0 | vert min=5 max=50 page=10 pos=30 style=00200000
+InitializeFlatSB(destroyed) -> ret=1 err=0
+FlatSB_SetScrollProp(destroyed) -> ret=0 err=0
+UninitializeFlatSB(destroyed) -> ret=0x0 err=0

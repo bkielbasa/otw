@@ -159,7 +159,11 @@ impl crate::win32::dlls::Dll for CommonControls {
     }
 
     fn named32_arg_count(&self, _dll: &str, name: &str) -> crate::win32::dlls::Answer<usize> {
-        arg_count(name).or_else(|| crate::win32::commctrl::arg_count(name)).or_else(|| crate::win32::taskdialog::arg_count(name)).map(Some)
+        arg_count(name)
+            .or_else(|| crate::win32::commctrl::arg_count(name))
+            .or_else(|| crate::win32::taskdialog::arg_count(name))
+            .or_else(|| crate::win32::flatsb::arg_count(name))
+            .map(Some)
     }
 
     fn named32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &str, args: &[u32], _caller: u32) -> crate::win32::dlls::Answer<ApiOutcome> {
@@ -168,6 +172,9 @@ impl crate::win32::dlls::Dll for CommonControls {
         }
         if crate::win32::taskdialog::arg_count(name).is_some() {
             return Some(crate::win32::taskdialog::dispatch(ctx, memory, name, args));
+        }
+        if crate::win32::flatsb::arg_count(name).is_some() {
+            return Some(crate::win32::flatsb::dispatch(ctx, memory, name, args));
         }
         crate::win32::commctrl::arg_count(name).is_some().then(|| crate::win32::commctrl::dispatch(ctx, memory, name, args))
     }

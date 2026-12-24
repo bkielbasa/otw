@@ -42,6 +42,7 @@ pub mod win32 {
     pub mod listsort;
     pub mod listselect;
     pub mod commctrl;
+    pub mod flatsb;
     pub mod imagelist_stream;
     pub mod treeview;
     pub mod rebar;
