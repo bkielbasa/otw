@@ -80,6 +80,8 @@ const FIONBIO: u32 = 0x8004_667E;
 const SO_RCVTIMEO: u32 = 0x1006;
 const SO_TYPE: u32 = 0x1008;
 const FIONREAD: u32 = 0x4004_667F;
+/// The most FIONREAD of a stream socket counts (a peek's buffer).
+const FIONREAD_PEEK: usize = 256 * 1024;
 
 const FD_SETSIZE: usize = 64;
 const FD_READ: u16 = 0x0001;
@@ -2126,20 +2128,29 @@ fn ioctlsocket(
             }
         }
         FIONREAD => {
-            let mut probe = [0u8; 4096];
             let state = shared.ext.get_mut::<WinSockState>();
             let entry = state.sockets.get_mut(&args[0]).unwrap();
             let (view, nonblocking) = (entry_view(entry), entry.nonblocking);
             let available = match &mut entry.kind {
-                GuestSocket::TcpStream(stream) => stream.peek(&mut probe).unwrap_or(0),
+                // Never waits, whatever the socket's mode (`fion2022`): a
+                // peek of what is there, as much as the host holds (20000
+                // bytes on Windows), and 0 where there is nothing.
+                GuestSocket::TcpStream(stream) => {
+                    let mut probe = vec![0u8; FIONREAD_PEEK];
+                    let _ = stream.set_nonblocking(true);
+                    let bytes = stream.peek(&mut probe).unwrap_or(0);
+                    let _ = stream.set_nonblocking(nonblocking);
+                    bytes
+                }
                 // Every datagram's bytes (`rd-udp-fionread`: 3 and 4, 7).
                 GuestSocket::Udp(socket) => {
                     let _ = socket.set_nonblocking(true);
-                    let (_, bytes) = hold_datagrams(socket, &view, &state.program);
+                    let (held, bytes) = hold_datagrams(socket, &view, &state.program);
                     let _ = socket.set_nonblocking(nonblocking);
                     // A report and no datagram: 1 (`ra-udp unconnected`,
-                    // #1546).
-                    if bytes == 0 && socket.reports().pending() { 1 } else { bytes }
+                    // #1546); a lone empty datagram too (`udp-empty-datagram`,
+                    // #2022).
+                    if bytes == 0 && (held > 0 || socket.reports().pending()) { 1 } else { bytes }
                 }
                 _ => 0,
             };
@@ -2420,6 +2431,9 @@ mod wsaconnect_tests;
 #[cfg(test)]
 #[path = "winsock/msgsize_tests.rs"]
 mod msgsize_tests;
+#[cfg(test)]
+#[path = "winsock/fionread_tests.rs"]
+mod fionread_tests; // (#2022)
 #[cfg(test)]
 #[path = "winsock/ordinals_tests.rs"]
 mod ordinals_tests;

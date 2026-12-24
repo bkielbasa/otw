@@ -157,7 +157,11 @@ impl Probe {
     fn arrive(&mut self, s: u32, port: u16, texts: &[&[u8]]) {
         let before = self.fionread(s);
         self.send_to(port, texts);
-        let bytes = before + texts.iter().map(|t| t.len() as u32).sum::<u32>();
+        let mut bytes = before + texts.iter().map(|t| t.len() as u32).sum::<u32>();
+        // A lone empty datagram counts 1 (`fion2022`, #2022).
+        if bytes == 0 && !texts.is_empty() {
+            bytes = 1;
+        }
         let started = Instant::now();
         while self.fionread(s) != bytes || !self.readable(s) {
             if started.elapsed() > Duration::from_secs(5) {
