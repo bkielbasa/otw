@@ -1099,7 +1099,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(0xC000_0017); // STATUS_NO_MEMORY
             }
             unicode::write_wide(memory, buffer, &text, true);
-            write_counted(memory, p(0), bytes as u16, (bytes + 2) as u16, buffer);
+            write_counted(memory, arg(0), bytes as u16, (bytes + 2) as u16, u64::from(buffer));
             ok(STATUS_SUCCESS)
         }
         "RtlDuplicateUnicodeString" => {
