@@ -1371,7 +1371,6 @@ fn a_level_worked_out_once_samples_as_every_sample_did() {
     // matter reads a `fast::Level` found once (#1946): the same bits as the
     // plain path, at the edges, past them, at -0.0, with offsets, for every
     // address mode, point and linear.
-    let _lock = fast::PLAIN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut t = Texture::new(28, 5, 3, 1, 1, 1);
     t.data[0] = (0..5 * 3 * 4).map(|i| (i * 37 % 251) as u8).collect();
     let mut resources = HashMap::new();
@@ -1385,11 +1384,11 @@ fn a_level_worked_out_once_samples_as_every_sample_did() {
             slot += 1;
         }
     }
-    let stage = Stage { resources: vec![Some(view)], samplers, ..Stage::default() };
+    let stage_of = |plain: bool| Stage { resources: vec![Some(view.clone())], samplers, plain, ..Stage::default() };
     let uavs = core::cell::RefCell::new(Uavs::new());
     let coords = [-0.0f32, 0.0, 0.1, 0.5, 0.99, 1.0, -0.3, 1.7, 1.0 / 3.0];
     let draw = |plain: bool| {
-        fast::set_plain(plain);
+        let stage = stage_of(plain);
         let binds = Binds::new(&resources, &stage, &uavs);
         let mut out = Vec::new();
         for s in 0..slot as u32 {
@@ -1403,7 +1402,6 @@ fn a_level_worked_out_once_samples_as_every_sample_did() {
                 }
             }
         }
-        fast::set_plain(false);
         out
     };
     let (plain, fast) = (draw(true), draw(false));
