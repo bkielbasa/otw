@@ -1139,7 +1139,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (name, object type, information, &owner, &group, &DACL, &SACL,
         // &descriptor): the error is the value.
         "GetNamedSecurityInfoW" | "GetNamedSecurityInfoA" => {
-            let text = read_text(memory, args[0], wide);
+            // (The name whole: a 64-bit program's may be above 4 GiB, #2007.)
+            let text = read_text(memory, crate::win32::x64::whole_arg(ctx, args, 0), wide);
             if args[1] == SE_FILE_OBJECT && file_missing(ctx, &text) {
                 return Some(ApiOutcome::new(2, count)); // ERROR_FILE_NOT_FOUND
             }

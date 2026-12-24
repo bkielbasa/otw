@@ -249,10 +249,13 @@ pub(super) fn dispatch(
             ApiOutcome::cdecl(args[1])
         }
 
+        // (The addresses whole, as everywhere a 64-bit program's may be
+        // above 4 GiB, #2007.)
         "memcpy" => {
             let length = bounded_len(args[2]);
-            if let Some(bytes) = memory.read_bytes(args[1], length) {
-                let _ = memory.write_bytes(args[0], &bytes);
+            let (to, from) = (x64::whole_arg(ctx, args, 0), x64::whole_arg(ctx, args, 1));
+            if let Some(bytes) = memory.read_bytes_at(from, length) {
+                let _ = memory.write_bytes_at(to, &bytes);
             }
             ApiOutcome::cdecl(args[0])
         }
@@ -264,8 +267,8 @@ pub(super) fn dispatch(
         }
         "memcmp" => {
             let length = bounded_len(args[2]);
-            let left = memory.read_bytes(args[0], length).unwrap_or_default();
-            let right = memory.read_bytes(args[1], length).unwrap_or_default();
+            let left = memory.read_bytes_at(x64::whole_arg(ctx, args, 0), length).unwrap_or_default();
+            let right = memory.read_bytes_at(x64::whole_arg(ctx, args, 1), length).unwrap_or_default();
             let mut result = 0i32;
             for index in 0..length.max(left.len()).max(right.len()) {
                 let a = left.get(index).copied().unwrap_or(0);

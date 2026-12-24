@@ -18,7 +18,7 @@ use std::{
 };
 
 use crate::win32::security::{access, Decision, FileOp, Token};
-use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 mod dos_devices;
 mod drives;
@@ -403,8 +403,10 @@ pub fn dispatch(
             cdecl(length)
         }
         "memmove" => {
-            if let Some(bytes) = memory.read_bytes(args[1], (args[2] as usize).min(64 << 20)) {
-                let _ = memory.write_bytes(args[0], &bytes);
+            // (Both addresses whole for a 64-bit program, #2007.)
+            let (to, from) = (crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 1));
+            if let Some(bytes) = memory.read_bytes_at(from, (args[2] as usize).min(64 << 20)) {
+                let _ = memory.write_bytes_at(to, &bytes);
             }
             cdecl(args[0])
         }

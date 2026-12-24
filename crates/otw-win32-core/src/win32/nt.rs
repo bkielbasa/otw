@@ -530,9 +530,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         // ── C library functions NTDLL exports ──
+        // (Every address whole: a 64-bit program's may be above 4 GiB,
+        // #2007.)
         "memcpy" | "memmove" => {
-            let bytes = memory.read_bytes(p(1), arg(2) as usize).unwrap_or_default();
-            let _ = memory.write_bytes(p(0), &bytes);
+            let bytes = memory.read_bytes_at(arg(1), arg(2) as usize).unwrap_or_default();
+            let _ = memory.write_bytes_at(arg(0), &bytes);
             ok(arg(0))
         }
         "memset" => {
@@ -540,8 +542,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(arg(0))
         }
         "memcmp" => {
-            let x = memory.read_bytes(p(0), arg(2) as usize).unwrap_or_default();
-            let y = memory.read_bytes(p(1), arg(2) as usize).unwrap_or_default();
+            let x = memory.read_bytes_at(arg(0), arg(2) as usize).unwrap_or_default();
+            let y = memory.read_bytes_at(arg(1), arg(2) as usize).unwrap_or_default();
             ok(match x.cmp(&y) {
                 std::cmp::Ordering::Less => u32::MAX as u64,
                 std::cmp::Ordering::Equal => 0,
@@ -549,8 +551,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             })
         }
         "RtlCompareMemory" => {
-            let x = memory.read_bytes(p(0), arg(2) as usize).unwrap_or_default();
-            let y = memory.read_bytes(p(1), arg(2) as usize).unwrap_or_default();
+            let x = memory.read_bytes_at(arg(0), arg(2) as usize).unwrap_or_default();
+            let y = memory.read_bytes_at(arg(1), arg(2) as usize).unwrap_or_default();
             ok(x.iter().zip(&y).take_while(|(a, b)| a == b).count() as u64)
         }
         // ── Processor, time, processes ──
@@ -1326,34 +1328,35 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             call(ctx, memory, name, a)
         }
         // ── RTL bitmaps: RTL_BITMAP { ULONG SizeOfBitMap; PULONG Buffer } ──
+        // (The header and the buffer whole, #2007.)
         "RtlInitializeBitMap" => {
-            let _ = memory.write_u32(p(0), p(2));
-            let _ = memory.write_ptr(p(0) + memory.ptr_size(), p(1) as u64);
+            let _ = memory.write_u32_at(arg(0), p(2));
+            let _ = memory.write_ptr_at(arg(0) + u64::from(memory.ptr_size()), arg(1));
             ok(0)
         }
         "RtlClearAllBits" | "RtlSetAllBits" => {
-            let bitmap = RtlBitmap::read(memory, p(0));
+            let bitmap = RtlBitmap::read(memory, arg(0));
             bitmap.fill(memory, 0, bitmap.size, name == "RtlSetAllBits");
             ok(0)
         }
         "RtlClearBits" | "RtlSetBits" => {
-            let bitmap = RtlBitmap::read(memory, p(0));
+            let bitmap = RtlBitmap::read(memory, arg(0));
             bitmap.fill(memory, p(1), p(2), name == "RtlSetBits");
             ok(0)
         }
         "RtlAreBitsSet" | "RtlAreBitsClear" => {
-            let bitmap = RtlBitmap::read(memory, p(0));
+            let bitmap = RtlBitmap::read(memory, arg(0));
             let want = name == "RtlAreBitsSet";
             let (start, count) = (p(1), p(2));
             let all = count != 0 && start.checked_add(count).is_some_and(|end| end <= bitmap.size) && (start..start + count).all(|i| bitmap.get(memory, i) == want);
             ok(all as u64)
         }
         "RtlNumberOfSetBits" => {
-            let bitmap = RtlBitmap::read(memory, p(0));
+            let bitmap = RtlBitmap::read(memory, arg(0));
             ok((0..bitmap.size).filter(|&i| bitmap.get(memory, i)).count() as u64)
         }
         "RtlFindClearBits" | "RtlFindClearBitsAndSet" => {
-            let bitmap = RtlBitmap::read(memory, p(0));
+            let bitmap = RtlBitmap::read(memory, arg(0));
             match bitmap.find_clear(memory, p(1), p(2)) {
                 Some(index) => {
                     if name == "RtlFindClearBitsAndSet" {
@@ -2081,14 +2084,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "LdrUnloadDll" => ok(STATUS_SUCCESS),
         // No Direct3D or DXGI: programs draw in software.
         "CreateDXGIFactory" | "CreateDXGIFactory1" | "CreateDXGIFactory2" => {
-            let out = if name == "CreateDXGIFactory2" { p(2) } else { p(1) };
-            let _ = memory.write_ptr(out, 0);
+            let out = if name == "CreateDXGIFactory2" { arg(2) } else { arg(1) };
+            let _ = memory.write_ptr_at(out, 0);
             ok(0x887A_0004) // DXGI_ERROR_UNSUPPORTED
         }
         "D3D11CreateDevice" => {
             for index in [7, 9] {
-                if p(index) != 0 {
-                    let _ = memory.write_ptr(p(index), 0);
+                if arg(index) != 0 {
+                    let _ = memory.write_ptr_at(arg(index), 0);
                 }
             }
             ok(0x887A_0004)
@@ -2098,8 +2101,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // object, Direct3DCreate9 gives none, and WPF's composition
         // engine draws in software (#58).
         "Direct3DCreate9Ex" => {
-            if p(1) != 0 {
-                let _ = memory.write_ptr(p(1), 0);
+            if arg(1) != 0 {
+                let _ = memory.write_ptr_at(arg(1), 0);
             }
             ok(0x8876_086A) // D3DERR_NOTAVAILABLE
         }
@@ -2251,39 +2254,40 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "SHGetPropertyStoreForWindow" => {
-            let _ = memory.write_ptr(p(2), 0);
+            let _ = memory.write_ptr_at(arg(2), 0);
             ok(0x8000_4001)
         }
         // (path, bind context, flags, interface, &store): a file's
         // properties (a shortcut's AppUserModelID, set by Firefox's
         // installer) are not kept; E_NOTIMPL, as for a window's.
         "SHGetPropertyStoreFromParsingName" => {
-            let _ = memory.write_ptr(p(4), 0);
+            let _ = memory.write_ptr_at(arg(4), 0);
             ok(0x8000_4001)
         }
-        // (text, &copy): a copy in CoTaskMemAlloc'd memory, UTF-16.
+        // (text, &copy): a copy in CoTaskMemAlloc'd memory, UTF-16. (The
+        // text and the out whole, #2007.)
         "SHStrDupW" | "SHStrDupA" => {
-            if p(0) == 0 || p(1) == 0 {
+            if arg(0) == 0 || arg(1) == 0 {
                 return ok(0x8007_0057); // E_INVALIDARG
             }
             let units = if name == "SHStrDupW" {
-                unicode::read_wstr(memory, p(0))
+                unicode::read_wstr_at(memory, arg(0))
             } else {
-                unicode::ansi_to_wide(&crate::win32::read_cstr(memory, p(0)))
+                unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, arg(0)))
             };
             let copy = alloc(ctx, units.len() as u32 * 2 + 2);
             if copy == 0 {
-                let _ = memory.write_ptr(p(1), 0);
+                let _ = memory.write_ptr_at(arg(1), 0);
                 return ok(0x8007_000E); // E_OUTOFMEMORY
             }
             unicode::write_wide(memory, copy, &units, true);
-            let _ = memory.write_ptr(p(1), u64::from(copy));
+            let _ = memory.write_ptr_at(arg(1), u64::from(copy));
             ok(0)
         }
         // (id): kept for the process (its toasts' sender, #584).
         "SetCurrentProcessExplicitAppUserModelID" => {
-            let units = unicode::read_wstr(memory, p(0));
-            if p(0) == 0 || units.is_empty() {
+            let units = if arg(0) == 0 { Vec::new() } else { unicode::read_wstr_at(memory, arg(0)) };
+            if arg(0) == 0 || units.is_empty() {
                 return ok(0x8007_0057); // E_INVALIDARG
             }
             ctx.shared.borrow_mut().app_user_model_id = Some(String::from_utf16_lossy(&units));
@@ -2294,17 +2298,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "GetCurrentProcessExplicitAppUserModelID" => {
             let id = ctx.shared.borrow().app_user_model_id.clone();
             let Some(id) = id else {
-                let _ = memory.write_ptr(p(0), 0);
+                let _ = memory.write_ptr_at(arg(0), 0);
                 return ok(0x8000_4005);
             };
             let units: Vec<u16> = id.encode_utf16().collect();
             let copy = alloc(ctx, units.len() as u32 * 2 + 2);
             if copy == 0 {
-                let _ = memory.write_ptr(p(0), 0);
+                let _ = memory.write_ptr_at(arg(0), 0);
                 return ok(0x8007_000E); // E_OUTOFMEMORY
             }
             unicode::write_wide(memory, copy, &units, true);
-            let _ = memory.write_ptr(p(0), u64::from(copy));
+            let _ = memory.write_ptr_at(arg(0), u64::from(copy));
             ok(0)
         }
         "GetComputerNameExA" | "GetComputerNameExW" => {
@@ -2463,7 +2467,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "LocaleNameToLCID" => ok(0x409),
         "RoActivateInstance" => {
-            let _ = memory.write_ptr(p(1), 0);
+            let _ = memory.write_ptr_at(arg(1), 0);
             ok(0x8004_0154)
         }
         // WINMM's timer: milliseconds since start.
@@ -2487,7 +2491,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "CommandLineToArgvW" => {
             // (line, &count): one block of pointers then the strings.
-            let line = unicode::read_wstr(memory, p(0));
+            let line = if arg(0) == 0 { Vec::new() } else { unicode::read_wstr_at(memory, arg(0)) };
             // An empty line is the program's own path.
             let args = if line.is_empty() {
                 let own = crate::win32::command_line_text(ctx, memory);
@@ -2505,7 +2509,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 text += arg.len() as u32 * 2 + 2;
             }
             let _ = memory.write_ptr(block + args.len() as u32 * size, 0);
-            let _ = memory.write_u32(p(1), args.len() as u32);
+            let _ = memory.write_u32_at(arg(1), args.len() as u32);
             ok(block as u64)
         }
         "CoGetApartmentType" => {
@@ -2590,40 +2594,42 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // strings and hands them over.
         "WindowsCreateStringReference" | "WindowsCreateString" => {
             // (text, length, header, &string) / (text, length, &string)
+            // (The text, a caller's header and the out whole: a 64-bit
+            // program's may be above 4 GiB, #2007.)
             let (header, out) = if name == "WindowsCreateString" {
                 let block = alloc(ctx, 32 + p(1) * 2 + 2);
-                let text = memory.read_bytes(p(0), p(1) as usize * 2).unwrap_or_default();
+                let text = memory.read_bytes_at(arg(0), p(1) as usize * 2).unwrap_or_default();
                 let _ = memory.write_bytes(block + 32, &text);
                 let _ = memory.write_bytes(block + 32 + p(1) * 2, &[0, 0]);
                 let _ = memory.write_u32(block + 4, p(1));
                 let _ = memory.write_ptr(block + HSTRING_TEXT, (block + 32) as u64);
-                (block, p(2))
+                (u64::from(block), arg(2))
             } else {
-                let _ = memory.write_u32(p(2), 1);
-                let _ = memory.write_u32(p(2) + 4, p(1));
-                let _ = memory.write_ptr(p(2) + HSTRING_TEXT, arg(0));
-                (p(2), p(3))
+                let _ = memory.write_u32_at(arg(2), 1);
+                let _ = memory.write_u32_at(arg(2) + 4, p(1));
+                let _ = memory.write_ptr_at(arg(2) + u64::from(HSTRING_TEXT), arg(0));
+                (arg(2), arg(3))
             };
-            let _ = memory.write_ptr(out, if p(1) == 0 { 0 } else { header as u64 });
+            let _ = memory.write_ptr_at(out, if p(1) == 0 { 0 } else { header });
             ok(0)
         }
         "WindowsGetStringRawBuffer" => {
-            if p(0) == 0 {
-                if p(1) != 0 {
-                    let _ = memory.write_u32(p(1), 0);
+            if arg(0) == 0 {
+                if arg(1) != 0 {
+                    let _ = memory.write_u32_at(arg(1), 0);
                 }
                 return ok(static_empty(ctx, memory) as u64);
             }
-            if p(1) != 0 {
-                let length = memory.read_u32(p(0) + 4).unwrap_or(0);
-                let _ = memory.write_u32(p(1), length);
+            if arg(1) != 0 {
+                let length = memory.read_u32_at(arg(0) + 4).unwrap_or(0);
+                let _ = memory.write_u32_at(arg(1), length);
             }
-            ok(memory.read_ptr(p(0) + HSTRING_TEXT).unwrap_or(0))
+            ok(memory.read_ptr_at(arg(0) + u64::from(HSTRING_TEXT)).unwrap_or(0))
         }
         "WindowsDeleteString" => ok(0),
         // (class, iid, &factory): the classes OTW has (winrt).
         "RoGetActivationFactory" => {
-            let class = hstring_text(memory, p(0));
+            let class = hstring_text(memory, arg(0));
             if std::env::var_os("OTW_TRACE_COM").is_some() {
                 eprintln!("[winrt] RoGetActivationFactory {class}");
             }

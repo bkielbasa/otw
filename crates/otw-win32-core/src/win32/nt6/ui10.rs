@@ -101,7 +101,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if a[1] == 0 {
                 return Some(E_POINTER);
             }
-            let class = crate::win32::nt::hstring_text(memory, p(0));
+            let class = crate::win32::nt::hstring_text(memory, a[0]);
             // (The out pointer whole: a 64-bit program's may be above
             // 4 GiB, #1653.)
             use crate::win32::nt6::typeinfo::write_ptr;

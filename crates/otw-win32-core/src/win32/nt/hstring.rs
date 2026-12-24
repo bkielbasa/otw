@@ -30,14 +30,17 @@ pub fn new_hstring(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -
     block
 }
 
-/// The text of an HSTRING (null: empty).
-pub fn hstring_text(memory: &mut dyn GuestMemory, string: u32) -> String {
+/// The text of an HSTRING (null: empty). The header and the text whole:
+/// a 64-bit program's own (C++/WinRT's references) may be above 4 GiB
+/// (#2007).
+pub fn hstring_text(memory: &mut dyn GuestMemory, string: impl Into<u64>) -> String {
+    let string = string.into();
     if string == 0 {
         return String::new();
     }
-    let length = memory.read_u32(string + 4).unwrap_or(0).min(1 << 20);
-    let buffer = memory.read_ptr(string + HSTRING_TEXT).unwrap_or(0) as u32;
-    let units: Vec<u16> = memory.read_bytes(buffer, length as usize * 2).unwrap_or_default().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let length = memory.read_u32_at(string + 4).unwrap_or(0).min(1 << 20);
+    let buffer = memory.read_ptr_at(string + u64::from(HSTRING_TEXT)).unwrap_or(0);
+    let units: Vec<u16> = memory.read_bytes_at(buffer, length as usize * 2).unwrap_or_default().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     String::from_utf16_lossy(&units)
 }
 

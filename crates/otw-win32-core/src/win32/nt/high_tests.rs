@@ -505,3 +505,70 @@ fn an_slist_above_4_gib_pushes_and_pops_its_entries_whole() {
     assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "QueryDepthSList", &[head]), 0);
     low_half_untouched(&m);
 }
+
+#[test]
+fn memory_bitmaps_hstrings_and_shell_strings_are_read_and_written_above_4_gib() {
+    // The strings family (#2007): C++/WinRT's HSTRING references, the
+    // C library's memcpy, RTL bitmaps and the shell's string copies on a
+    // 64-bit heap above 4 GiB.
+    let (ctx, mut m) = x64();
+    let mut out = |m: &mut High, dll: &str, name: &str, args: &[u64]| call(&ctx, m, dll, name, args);
+    // memcpy(to, from, n), memcmp, RtlCompareMemory.
+    let _ = m.write_bytes_at(HEAP + 0x100, b"abcdef");
+    assert_eq!(out(&mut m, "ntdll.dll", "memcpy", &[HEAP + 0x180, HEAP + 0x100, 6]), HEAP + 0x180);
+    assert_eq!(m.read_bytes_at(HEAP + 0x180, 6).as_deref(), Some(&b"abcdef"[..]));
+    assert_eq!(out(&mut m, "ntdll.dll", "memcmp", &[HEAP + 0x100, HEAP + 0x180, 6]), 0);
+    let _ = m.write_bytes_at(HEAP + 0x184, b"X");
+    assert_eq!(out(&mut m, "ntdll.dll", "RtlCompareMemory", &[HEAP + 0x100, HEAP + 0x180, 6]), 4);
+    // RTL_BITMAP { size, buffer } with both above 4 GiB.
+    let _ = m.write_bytes_at(HEAP + 0x240, &[0; 8]);
+    out(&mut m, "ntdll.dll", "RtlInitializeBitMap", &[HEAP + 0x200, HEAP + 0x240, 64]);
+    assert_eq!(m.read_u64_at(HEAP + 0x208), Some(HEAP + 0x240));
+    out(&mut m, "ntdll.dll", "RtlSetBits", &[HEAP + 0x200, 3, 2]);
+    assert_eq!(m.read_bytes_at(HEAP + 0x240, 1).as_deref(), Some(&[0x18u8][..]));
+    assert_eq!(out(&mut m, "ntdll.dll", "RtlNumberOfSetBits", &[HEAP + 0x200]), 2);
+    // An HSTRING reference: the text, the header and the out above 4 GiB.
+    let text = put_wide(&mut m, HEAP + 0x300, "Windows.UI.ViewManagement.UISettings");
+    assert_eq!(out(&mut m, "combase.dll", "WindowsCreateStringReference", &[text, 36, HEAP + 0x380, HEAP + 0x3C0]), 0);
+    assert_eq!(m.read_u64_at(HEAP + 0x3C0), Some(HEAP + 0x380));
+    assert_eq!(crate::win32::nt::hstring_text(&mut m, HEAP + 0x380), "Windows.UI.ViewManagement.UISettings");
+    assert_eq!(out(&mut m, "combase.dll", "WindowsGetStringRawBuffer", &[HEAP + 0x380, HEAP + 0x3D0]), text);
+    assert_eq!(m.read_u32_at(HEAP + 0x3D0), Some(36));
+    // WindowsCreateString copies a text from above 4 GiB.
+    assert_eq!(out(&mut m, "combase.dll", "WindowsCreateString", &[text, 7, HEAP + 0x3E0]), 0);
+    let made = m.read_u64_at(HEAP + 0x3E0).unwrap();
+    assert_eq!(crate::win32::nt::hstring_text(&mut m, made), "Windows");
+    // SHStrDupW(text, &copy); the AppUserModelID kept and read back.
+    let _ = m.write_u64_at(HEAP + 0x400, u64::MAX);
+    let original = put_wide(&mut m, HEAP + 0x420, "copy me");
+    assert_eq!(out(&mut m, "SHLWAPI.dll", "SHStrDupW", &[original, HEAP + 0x400]), 0);
+    let copy = m.read_u64_at(HEAP + 0x400).unwrap();
+    assert_eq!(wide(&mut m, copy), "copy me");
+    let given = put_wide(&mut m, HEAP + 0x460, "OTW.High");
+    assert_eq!(out(&mut m, "SHELL32.dll", "SetCurrentProcessExplicitAppUserModelID", &[given]), 0);
+    assert_eq!(out(&mut m, "SHELL32.dll", "GetCurrentProcessExplicitAppUserModelID", &[HEAP + 0x4A0]), 0);
+    let id = m.read_u64_at(HEAP + 0x4A0).unwrap();
+    assert_eq!(wide(&mut m, id), "OTW.High");
+    // CommandLineToArgvW(line, &count).
+    let line = put_wide(&mut m, HEAP + 0x500, "prog.exe one");
+    let argv = out(&mut m, "SHELL32.dll", "CommandLineToArgvW", &[line, HEAP + 0x580]);
+    assert_eq!(m.read_u32_at(HEAP + 0x580), Some(2));
+    let second = m.read_u64_at(argv + 8).unwrap();
+    assert_eq!(wide(&mut m, second), "one");
+    // The graphics and WinRT factories OTW has none of: their outs NULL.
+    for (dll, name, args) in [
+        ("dxgi.dll", "CreateDXGIFactory1", vec![HEAP + 0x600, HEAP + 0x700]),
+        ("dxgi.dll", "CreateDXGIFactory2", vec![0, HEAP + 0x600, HEAP + 0x708]),
+        ("d3d9.dll", "Direct3DCreate9Ex", vec![32, HEAP + 0x710]),
+        ("combase.dll", "RoActivateInstance", vec![HEAP + 0x380, HEAP + 0x718]),
+        ("SHELL32.dll", "SHGetPropertyStoreForWindow", vec![0, HEAP + 0x600, HEAP + 0x720]),
+        ("SHELL32.dll", "SHGetPropertyStoreFromParsingName", vec![text, 0, 0, HEAP + 0x600, HEAP + 0x728]),
+        ("d3d11.dll", "D3D11CreateDevice", vec![0, 1, 0, 0, 0, 0, 7, HEAP + 0x730, HEAP + 0x738, HEAP + 0x740]),
+    ] {
+        let at = *args.iter().max().unwrap();
+        let _ = m.write_u64_at(at, u64::MAX);
+        out(&mut m, dll, name, &args);
+        assert_eq!(m.read_u64_at(at), Some(0), "{name}");
+    }
+    low_half_untouched(&m);
+}

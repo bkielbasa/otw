@@ -150,6 +150,17 @@ GUARDED = {
     "EnumDisplayDevicesW", "SetupDiGetClassDevsW", "SetupDiEnumDeviceInfo",
     "SetupDiGetDeviceRegistryPropertyW", "GetComputerNameExW", "GetComputerNameExA",
     "timeGetDevCaps", "CoGetApartmentType",
+    # Strings, bitmaps and HSTRINGs (#2007).
+    "memcpy", "memmove", "memcmp", "RtlCompareMemory", "RtlInitializeBitMap",
+    "RtlClearAllBits", "RtlSetAllBits", "RtlClearBits", "RtlSetBits", "RtlAreBitsSet",
+    "RtlAreBitsClear", "RtlNumberOfSetBits", "RtlFindClearBits", "RtlFindClearBitsAndSet",
+    "WindowsCreateStringReference", "WindowsCreateString", "WindowsGetStringRawBuffer",
+    "RoGetActivationFactory", "DllGetActivationFactory", "RoActivateInstance",
+    "SHStrDupW", "SHStrDupA", "SetCurrentProcessExplicitAppUserModelID",
+    "GetCurrentProcessExplicitAppUserModelID", "CommandLineToArgvW",
+    "SHGetPropertyStoreForWindow", "SHGetPropertyStoreFromParsingName",
+    "CreateDXGIFactory", "CreateDXGIFactory1", "CreateDXGIFactory2", "D3D11CreateDevice",
+    "Direct3DCreate9Ex",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
@@ -179,6 +190,10 @@ PATTERNS = [
     re.compile(r"\bset_own\(\s*ctx\s*,\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
     # A mapped file's name (#2007).
     re.compile(r"\binformation\(\s*memory\s*,\s*name\s*,\s*" + CUT + r"\s*[,)+]"),
+    # A bitmap's header, an HSTRING, a result string's buffer, a device
+    # name, a DEVMODE (#2007).
+    re.compile(r"\b(?:RtlBitmap::read|hstring_text|deliver|text_at|write_text|read_text)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+    re.compile(r"\bchange_display\(\s*ctx\s*,\s*memory\s*,\s*&\w+\s*,\s*" + CUT + r"\s*[,)+]"),
 ]
 
 ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')

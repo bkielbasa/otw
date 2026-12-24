@@ -339,10 +339,12 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         // The memory functions (vcruntime's; MinGW's UCRT programs import
         // them through api-ms-win-crt-private).
+        // (Every address whole: a 64-bit program's heap may be above
+        // 4 GiB, #2007.)
         "memcpy" | "memmove" => {
             let length = arg(2).min(1 << 30) as usize;
-            if let Some(bytes) = memory.read_bytes(p(1), length) {
-                let _ = memory.write_bytes(p(0), &bytes);
+            if let Some(bytes) = memory.read_bytes_at(arg(1), length) {
+                let _ = memory.write_bytes_at(arg(0), &bytes);
             }
             ok(arg(0))
         }
@@ -351,22 +353,22 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // last byte is left out.
         "_swab" => {
             let length = (arg(2) as i32).clamp(0, 1 << 30) as usize & !1;
-            if let Some(mut bytes) = memory.read_bytes(p(0), length) {
+            if let Some(mut bytes) = memory.read_bytes_at(arg(0), length) {
                 for pair in bytes.chunks_exact_mut(2) {
                     pair.swap(0, 1);
                 }
-                let _ = memory.write_bytes(p(1), &bytes);
+                let _ = memory.write_bytes_at(arg(1), &bytes);
             }
             ok(0)
         }
         "memset" => {
-            let _ = memory.fill_bytes(p(0), arg(1) as u8, arg(2).min(usize::MAX as u64) as usize);
+            let _ = memory.fill_bytes_at(arg(0), arg(1) as u8, arg(2).min(usize::MAX as u64) as usize);
             ok(arg(0))
         }
         "memcmp" => {
             let length = arg(2).min(1 << 30) as usize;
-            let a = memory.read_bytes(p(0), length).unwrap_or_default();
-            let b = memory.read_bytes(p(1), length).unwrap_or_default();
+            let a = memory.read_bytes_at(arg(0), length).unwrap_or_default();
+            let b = memory.read_bytes_at(arg(1), length).unwrap_or_default();
             let order = a.iter().zip(&b).find(|(x, y)| x != y).map_or(0i64, |(x, y)| i64::from(*x) - i64::from(*y));
             signed(order)
         }

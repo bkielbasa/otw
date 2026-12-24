@@ -30,31 +30,32 @@ pub(super) fn unicode_string(memory: &mut dyn GuestMemory, va: u64) -> Vec<u16> 
     bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 
-/// An RTL_BITMAP: its size in bits and its buffer of ULONGs.
+/// An RTL_BITMAP: its size in bits and its buffer of ULONGs. The header
+/// and the buffer whole: a 64-bit program's may be above 4 GiB (#2007).
 pub(super) struct RtlBitmap {
     pub(super) size: u32,
-    buffer: u32,
+    buffer: u64,
 }
 
 impl RtlBitmap {
-    pub(super) fn read(memory: &mut dyn GuestMemory, header: u32) -> Self {
-        let size = memory.read_u32(header).unwrap_or(0);
-        let buffer = memory.read_ptr(header + memory.ptr_size()).unwrap_or(0) as u32;
+    pub(super) fn read(memory: &mut dyn GuestMemory, header: u64) -> Self {
+        let size = memory.read_u32_at(header).unwrap_or(0);
+        let buffer = memory.read_ptr_at(header + u64::from(memory.ptr_size())).unwrap_or(0);
         Self { size, buffer }
     }
 
     pub(super) fn get(&self, memory: &mut dyn GuestMemory, bit: u32) -> bool {
-        bit < self.size && memory.read_bytes(self.buffer + bit / 8, 1).is_some_and(|b| b[0] >> (bit % 8) & 1 != 0)
+        bit < self.size && memory.read_bytes_at(self.buffer + u64::from(bit / 8), 1).is_some_and(|b| b[0] >> (bit % 8) & 1 != 0)
     }
 
     /// Set or clear `count` bits from `start` (those inside the map).
     pub(super) fn fill(&self, memory: &mut dyn GuestMemory, start: u32, count: u32, set: bool) {
         let end = start.saturating_add(count).min(self.size);
         for bit in start..end {
-            let at = self.buffer + bit / 8;
-            let byte = memory.read_bytes(at, 1).map_or(0, |b| b[0]);
+            let at = self.buffer + u64::from(bit / 8);
+            let byte = memory.read_bytes_at(at, 1).map_or(0, |b| b[0]);
             let mask = 1u8 << (bit % 8);
-            let _ = memory.write_bytes(at, &[if set { byte | mask } else { byte & !mask }]);
+            let _ = memory.write_bytes_at(at, &[if set { byte | mask } else { byte & !mask }]);
         }
     }
 
