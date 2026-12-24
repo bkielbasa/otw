@@ -1427,7 +1427,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // completes nothing more, as Windows cancels it.
             let pipe = pipe_end(ctx, p(0)).is_some();
             // (The OVERLAPPED and the count whole, #1961.)
-            let (internal, high, _) = overlapped_fields(memory, arg(1));
+            let (internal, high, event_at) = overlapped_fields(memory, arg(1));
             let wait = if name == "GetOverlappedResult" { p(3) != 0 } else { p(3) != 0 };
             loop {
                 // (A socket's receive under way ends in its leaf's poll,
@@ -1479,11 +1479,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 // ConnectNamedPipe's ERROR_PIPE_CONNECTED) ends the wait at
                 // once: TRUE, ERROR_IO_PENDING, InternalHigh's count
                 // (`pipe1913.c result-wait-event-set`, #1913).
-                let event = memory.read_ptr(overlapped_fields(memory, p(1)).2).unwrap_or(0) as u32 & !1;
+                let event = memory.read_ptr_at(event_at).unwrap_or(0) as u32 & !1;
                 if event != 0 && sync::event_is_set(&ctx.shared.borrow().sync, event) {
-                    let bytes = memory.read_ptr(high).unwrap_or(0) as u32;
-                    if p(2) != 0 {
-                        let _ = memory.write_u32(p(2), bytes);
+                    let bytes = memory.read_ptr_at(high).unwrap_or(0) as u32;
+                    if arg(2) != 0 {
+                        let _ = memory.write_u32_at(arg(2), bytes);
                     }
                     set_error(ctx, ERROR_IO_PENDING);
                     return ok(1);
