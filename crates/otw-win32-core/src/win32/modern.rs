@@ -40,7 +40,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" => 5,
         "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "ImmSetCompositionStringW" | "SHGetValueA" | "SHGetValueW" => 6,
-        "SystemParametersInfoForDpi" | "SetCoalescableTimer" => 5,
+        "SystemParametersInfoForDpi" | "SetCoalescableTimer" | "DwmDefWindowProc" => 5,
         "GetDateFormatEx" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" => 7,
         "ReadDirectoryChangesW" | "GetVolumeInformationByHandleW" => 8,
         "FindFirstChangeNotificationA" => 3,
@@ -1049,13 +1049,54 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // special colours); the frame bounds are the window's rectangle.
         // (Firefox takes a window it reads as cloaked for hidden, and then
         // stops drawing it.)
+        // DWMWA_CAPTION_BUTTON_BOUNDS: where the DWM has the caption
+        // buttons, in the window's coordinates; a buffer under a RECT is
+        // HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER) (#2004, dwm2004.c).
         "DwmGetWindowAttribute" => {
+            if args[1] == crate::win32::dwmcaption::DWMWA_CAPTION_BUTTON_BOUNDS {
+                if args[3] < 16 {
+                    return ok(0x8007_007A);
+                }
+                let bounds = ctx.shared.borrow().gui.window(args[0]).map(|w| crate::win32::dwmcaption::buttons(w).bounds);
+                if let Some(r) = bounds {
+                    for (i, v) in [r.left, r.top, r.right, r.bottom].into_iter().enumerate() {
+                        let _ = memory.write_u32(args[2] + 4 * i as u32, v as u32);
+                    }
+                    return ok(S_OK);
+                }
+            }
             let _ = memory.write_bytes(args[2], &vec![0u8; args[3].min(256) as usize]);
             const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
             if args[1] == DWMWA_EXTENDED_FRAME_BOUNDS && args[3] >= 16 {
                 call(ctx, memory, "USER32.dll", "GetWindowRect", &[args[0], args[2]]);
             }
             ok(S_OK)
+        }
+        // (window, message, wParam, lParam, &result): WM_NCHITTEST over a
+        // caption button the DWM draws on the window's glass is TRUE with
+        // the button's HT* in *result; anything else FALSE, the result
+        // left as it was (#2004, dwm2004.c: a click there is the
+        // program's DefWindowProc's).
+        "DwmDefWindowProc" => {
+            const WM_NCHITTEST: u32 = 0x84;
+            if args[1] != WM_NCHITTEST || args[4] == 0 {
+                return ok(0);
+            }
+            let (sx, sy) = (args[3] as u16 as i16 as i32, (args[3] >> 16) as u16 as i16 as i32);
+            let hit = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(args[0]).and_then(|w| {
+                    let (ox, oy) = crate::win32::user::window_screen_origin(&shared.gui, args[0]);
+                    crate::win32::dwmcaption::hit(w, sx - ox, sy - oy)
+                })
+            };
+            match hit {
+                Some(hit) => {
+                    let _ = memory.write_ptr(args[4], hit as i64 as u64);
+                    ok(1)
+                }
+                None => ok(0),
+            }
         }
         // Composition is on for 64-bit programs (Windows 8 and later
         // cannot turn it off), whose frame pacing waits on DwmFlush.

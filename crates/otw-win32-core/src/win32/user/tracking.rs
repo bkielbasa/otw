@@ -16,7 +16,8 @@ pub(super) fn track_caption_button(
     let rect_of = |ctx: &ApiContext| {
         let shared = ctx.shared.borrow();
         let window = shared.gui.window(hwnd)?;
-        let (close, max, min) = caption_buttons(window);
+        // (Those the DWM draws on the window's glass, #2004.)
+        let (close, max, min) = crate::win32::dwmcaption::pressed_buttons(window);
         let rect = match which {
             HTCLOSE => close,
             HTMAXBUTTON => max,

@@ -185,7 +185,9 @@ pub fn shoot_window_at(shared: &SharedState, top: u32, now_us: u64) -> Option<Wi
         shot
     });
     let (caret, caret_due) = crate::win32::caret::shoot(&shared.gui, top, now_us);
-    Some(WindowShot { look, shape, layer, caret, caret_due })
+    // (The caption buttons the DWM draws on its glass, #2004.)
+    let dwm = shared.gui.window(top).and_then(|window| crate::win32::dwmcaption::shoot(window, shared.gui.active_hwnd == top));
+    Some(WindowShot { look, shape, layer, caret, caret_due, dwm })
 }
 
 /// A top-level window as [`shoot_window`] took it, to compose with its
@@ -202,6 +204,8 @@ pub struct WindowShot {
     /// When the caret in it next blinks (None: none shows, or it does not
     /// blink).
     caret_due: Option<u64>,
+    /// The caption buttons the DWM draws over its glass (#2004).
+    dwm: Option<crate::win32::dwmcaption::Shot>,
 }
 
 impl WindowShot {
@@ -247,7 +251,7 @@ impl WindowShot {
     /// the desktop's copy of it) at `(x, y)` of `frame`, as
     /// [`compose_window`].
     pub fn compose(self, surface: &Surface, frame: &mut Surface, x: i32, y: i32, with_layer: bool) -> Option<LayerShot> {
-        let WindowShot { look, shape, layer, caret, .. } = self;
+        let WindowShot { look, shape, layer, caret, dwm, .. } = self;
         let whole = match &shape {
             Some(region) => region.intersect_rect(&surface.bounds()),
             None => Region::from_rect(surface.bounds()),
@@ -262,6 +266,9 @@ impl WindowShot {
             crate::win32::see_through::blend_surface(frame, surface, x, y, &whole, &look);
             if let Some(shot) = layer {
                 shot.blend_on(frame, x, y, &look);
+            }
+            if let Some(buttons) = &dwm {
+                buttons.draw_on(frame, x, y);
             }
             draw_caret(frame);
             return None;

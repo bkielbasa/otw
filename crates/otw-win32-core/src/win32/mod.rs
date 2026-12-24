@@ -85,6 +85,7 @@ pub mod ttscan;
 pub mod gfx;
 pub mod hash;
 pub mod see_through;
+pub mod dwmcaption;
 pub mod gradient;
 pub mod icon;
 pub mod gif;

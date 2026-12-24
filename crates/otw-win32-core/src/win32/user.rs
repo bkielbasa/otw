@@ -100,6 +100,8 @@ mod message_tests;
 #[cfg(test)]
 mod screen_tests;
 #[cfg(test)]
+mod dwmframe_tests;
+#[cfg(test)]
 mod find_tests;
 #[cfg(test)]
 mod props_tests;

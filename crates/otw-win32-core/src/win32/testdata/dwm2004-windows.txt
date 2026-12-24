@@ -1,0 +1,245 @@
+DwmIsCompositionEnabled hr 00000000 enabled 1
+metrics: SM_CXSIZE 36 SM_CYSIZE 22 SM_CYCAPTION 23 SM_CXFRAME 4 SM_CYFRAME 4 SM_CXPADDEDBORDER 4 SM_CXSMSIZE 22
+hidden custom: style 06cf0000 ex 00000100 custom nc 1 glass top 38 shown 0 extend hr 00000001
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 350,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+plain: style 16cf0000 ex 00000100 custom nc 0 glass top 0 shown 1 extend hr 00000001
+  window 300,200-803,852 (503x652) client 487x613 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 350,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-7: 333-484:12 485-502:14
+    y 8-8: 333-391:12 392-424:8 425-426:12 427-459:9 460-494:20 495-502:14
+    y 9-29: 333-391:2 392-424:8 425-426:2 427-459:9 460-494:20 495-502:11
+    y 30-30: 333-484:2 485-502:11
+    y 31-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38: style 16cf0000 ex 00040100 custom nc 1 glass top 38 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 350,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-0: 333-502:0/0
+    y 1-30: 333-355:0/0 356-402:1/8 403-448:1/9 449-495:1/20 496-502:0/0
+    y 31-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-8: 333-494:1 495-502:14
+    y 9-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom no glass: style 16cf0000 ex 00040100 custom nc 1 glass top 0 shown 1 extend hr 00000001
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 350,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-8: 333-494:1 495-502:14
+    y 9-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 16: style 16cf0000 ex 00000100 custom nc 1 glass top 16 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 350,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-0: 333-502:0/0
+    y 1-16: 333-355:0/0 356-402:1/8 403-448:1/9 449-495:1/20 496-502:0/0
+    y 17-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-8: 333-494:1 495-502:14
+    y 9-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38 wide: style 16cf0000 ex 00000100 custom nc 1 glass top 38 shown 1 extend hr 00000000
+  window 300,200-1100,852 (800x652) client 784x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 647,0-793,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-1093,845 (window-relative 7,0-793,645)
+  DwmDefWindowProc hit test, x from 630 to 799 of the window:
+    y 0-0: 630-799:0/0
+    y 1-30: 630-652:0/0 653-699:1/8 700-745:1/9 746-792:1/20 793-799:0/0
+    y 31-47: 630-799:0/0
+  WM_NCHITTEST hit test, x from 630 to 799 of the window:
+    y 0-8: 630-791:1 792-799:14
+    y 9-47: 630-791:1 792-799:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38 close only: style 14cc0000 ex 00000100 custom nc 1 glass top 38 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 447,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-0: 333-502:0/0
+    y 1-30: 333-461:0/0 462-495:1/20 496-502:0/0
+    y 31-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-8: 333-494:1 495-502:14
+    y 9-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38 no sysmenu: style 14c70000 ex 00000100 custom nc 1 glass top 38 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 496,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-8: 333-494:1 495-502:14
+    y 9-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38 minimize box only: style 14ce0000 ex 00000100 custom nc 1 glass top 38 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 350,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-0: 333-502:0/0
+    y 1-30: 333-355:0/0 356-402:1/8 403-448:1/9 449-495:1/20 496-502:0/0
+    y 31-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-8: 333-494:1 495-502:14
+    y 9-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38 maximize box only: style 14cd0000 ex 00000100 custom nc 1 glass top 38 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 350,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-0: 333-502:0/0
+    y 1-30: 333-355:0/0 356-402:1/8 403-448:1/9 449-495:1/20 496-502:0/0
+    y 31-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-8: 333-494:1 495-502:14
+    y 9-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38 tool window: style 16cf0000 ex 00000180 custom nc 1 glass top 38 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 447,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-20: 333-473:0/0 474-494:1/20 495-502:0/0
+    y 21-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-2: 333-494:1 495-502:14
+    y 3-3: 333-494:1 495-497:2 498-502:14
+    y 4-4: 333-494:1 495-498:2 499-502:14
+    y 5-16: 333-494:1 495-499:2 500-502:14
+    y 17-30: 333-494:1 495-499:2 500-502:11
+    y 31-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38 fixed frame: style 14cb0000 ex 00000100 custom nc 1 glass top 38 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 350,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-0: 333-502:0/0
+    y 1-30: 333-355:0/0 356-402:1/8 403-448:1/9 449-495:1/20 496-502:0/0
+    y 31-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-30: 333-494:1 495-502:2
+    y 31-47: 333-494:1 495-502:18
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass sheet: style 16cf0000 ex 00000100 custom nc 1 glass top -1 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 487x644 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 350,0-496,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 307,200-796,845 (window-relative 7,0-496,645)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-0: 333-502:0/0
+    y 1-30: 333-355:0/0 356-402:1/8 403-448:1/9 449-495:1/20 496-502:0/0
+    y 31-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-8: 333-494:1 495-502:14
+    y 9-47: 333-494:1 495-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+popup glass 38: style 940c0000 ex 00000100 custom nc 1 glass top 38 shown 1 extend hr 00000000
+  window 300,200-803,852 (503x652) client 489x645 zoomed 0
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 497,0-497,29
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 306,200-797,846 (window-relative 6,0-497,646)
+  DwmDefWindowProc hit test, x from 333 to 502 of the window:
+    y 0-47: 333-502:0/0
+  WM_NCHITTEST hit test, x from 333 to 502 of the window:
+    y 0-28: 333-495:1 496-502:14
+    y 29-47: 333-495:1 496-502:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38 maximized: style 17cf0000 ex 00000100 custom nc 1 glass top 38 shown 3 extend hr 00000000
+  window -8,-8-1032,728 (1040x736) client 1024x728 zoomed 1
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 885,0-1031,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 0,0-1024,720 (window-relative 8,8-1032,728)
+  DwmDefWindowProc hit test, x from 870 to 1039 of the window:
+    y 0-7: 870-1039:0/0
+    y 8-36: 870-890:0/0 891-937:1/8 938-983:1/9 984-1031:1/20 1032-1039:0/0
+    y 37-47: 870-1039:0/0
+  WM_NCHITTEST hit test, x from 870 to 1039 of the window:
+    y 0-30: 870-1031:1 1032-1039:2
+    y 31-47: 870-1031:1 1032-1039:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
+custom glass 38 maximized close only: style 15cc0000 ex 00000100 custom nc 1 glass top 38 shown 3 extend hr 00000000
+  window -8,-8-1032,776 (1040x784) client 1024x776 zoomed 1
+  DWMWA_CAPTION_BUTTON_BOUNDS hr 00000000 rect 982,0-1031,30
+  DWMWA_CAPTION_BUTTON_BOUNDS size 15 hr 8007007a
+  DWMWA_EXTENDED_FRAME_BOUNDS hr 00000000 rect 0,0-1024,768 (window-relative 8,8-1032,776)
+  DwmDefWindowProc hit test, x from 870 to 1039 of the window:
+    y 0-7: 870-1039:0/0
+    y 8-36: 870-996:0/0 997-1031:1/20 1032-1039:0/0
+    y 37-47: 870-1039:0/0
+  WM_NCHITTEST hit test, x from 870 to 1039 of the window:
+    y 0-30: 870-1031:1 1032-1039:2
+    y 31-47: 870-1031:1 1032-1039:11
+  DwmDefWindowProc WM_NCMOUSEMOVE HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_PAINT ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONDOWN HTCLOSE ret 0 lr 119
+  DwmDefWindowProc WM_NCLBUTTONUP HTCLOSE ret 0 lr 119
