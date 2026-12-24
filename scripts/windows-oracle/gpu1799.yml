@@ -1,0 +1,39 @@
+# What Windows without a GPU driver reports for its display and render
+# adapters (#1799). GitHub's runners are Hyper-V VMs with no GPU.
+name: gpu1799
+on:
+  push:
+    branches: [ci-1799]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT gpu1799.c setupapi.lib dxgi.lib d3d11.lib advapi32.lib user32.lib /Fegpu1799.exe
+          cmd /c "gpu1799.exe > out\gpu1799.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\gpu1799.txt
+          Get-PnpDevice -Class Display | Format-List FriendlyName,InstanceId,Status,Present,Manufacturer | Out-String -Width 300 | Add-Content out\gpu1799.txt
+          Get-PnpDevice | Where-Object { $_.InstanceId -like 'ROOT\BASIC*' } | Format-List FriendlyName,InstanceId,Class,Status,Present | Out-String -Width 300 | Add-Content out\gpu1799.txt
+          Get-ChildItem HKLM:\SYSTEM\CurrentControlSet\Control\Video -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue; "$($_.Name) DriverDesc=$($p.DriverDesc) DeviceDesc=$($p.'Device Description') Service=$($p.Service) MatchingDeviceId=$($p.MatchingDeviceId) DriverVersion=$($p.DriverVersion)" } | Add-Content out\gpu1799.txt
+          Get-CimInstance Win32_VideoController | Format-List Name,PNPDeviceID,DriverVersion,AdapterCompatibility,VideoProcessor | Out-String -Width 300 | Add-Content out\gpu1799.txt
+          (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + (Get-CimInstance Win32_OperatingSystem).Version | Add-Content out\gpu1799.txt
+          Get-Content out\gpu1799.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpu1799-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -256,8 +256,9 @@ fn the_explicit_app_user_model_id_is_kept_for_the_process() {
 fn firefox_finds_the_graphics_adapter_and_its_driver_key() {
     // GfxInfo::Init (#192): the primary display device's ID and key,
     // then the device set for that ID and the driver key of its one
-    // device. Without them Firefox blocks Direct3D 11 compositing as
-    // an unknown vendor and never makes a device.
+    // device: the Basic Display Driver, as a Windows machine without a
+    // display driver has (#1799), on which Firefox draws with its own
+    // software renderer.
     let (ctx, mut m) = x64();
     let _ = m.write_u32(0x1000, 840);
     let got = super::call(&ctx, &mut m, "EnumDisplayDevicesW", &[0, 0, 0x1000, 0]).unwrap();
@@ -265,9 +266,9 @@ fn firefox_finds_the_graphics_adapter_and_its_driver_key() {
     let text = |m: &mut crate::win32::nt6::testing::Sparse, at: u32| String::from_utf16(&crate::win32::unicode::read_wstr(m, at)).unwrap();
     assert_eq!(m.read_u32(0x1000 + 324), Some(5), "attached, primary");
     let id = text(&mut m, 0x1000 + 328);
-    assert_eq!(id, crate::win32::gpu::DEVICE_ID);
+    assert_eq!(id, r"ROOT\BasicDisplay");
     assert!(text(&mut m, 0x1000 + 584).starts_with(r"\Registry\Machine\System\"));
-    assert_eq!(text(&mut m, 0x1000 + 68), "Microsoft Basic Render Driver");
+    assert_eq!(text(&mut m, 0x1000 + 68), "Microsoft Basic Display Driver");
     // No second display device.
     assert_eq!(super::call(&ctx, &mut m, "EnumDisplayDevicesW", &[0, 1, 0x1000, 0]).unwrap().wide, Some(0));
 

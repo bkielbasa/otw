@@ -2020,9 +2020,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (class GUID, enumerator, parent window, flags): the one device
         // there is, the graphics adapter (`gpu`), when asked for.
         "SetupDiGetClassDevsW" => {
-            let display = p(0) != 0 && memory.read_bytes(p(0), 16).is_some_and(|guid| guid == crate::win32::gpu::class_guid());
+            let class = (p(0) != 0).then(|| memory.read_bytes(p(0), 16)).flatten().and_then(|guid| <[u8; 16]>::try_from(guid.as_slice()).ok());
             let enumerator = (p(1) != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr(memory, p(1))));
-            if crate::win32::gpu::lists_adapter(display, enumerator.as_deref(), p(3)) {
+            if crate::win32::gpu::lists_adapter(class, enumerator.as_deref(), p(3)) {
                 ok(crate::win32::gpu::DEVICE_SET as u64)
             } else {
                 // No devices (INVALID_HANDLE_VALUE).
@@ -2079,9 +2079,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(info + 4, &vec![0u8; size.saturating_sub(4).min(836) as usize]);
             let name: Vec<u16> = r"\\.\DISPLAY1".encode_utf16().collect();
             unicode::write_wide(memory, info + 4, &name, true);
-            // The graphics adapter the device manager and DXGI describe
-            // (`gpu`): its description, instance ID and video key.
-            let string: Vec<u16> = crate::win32::gpu::DESCRIPTION.encode_utf16().collect();
+            // The screen's adapter the device manager describes (`gpu`):
+            // the Basic Display Driver's description, hardware ID and
+            // video key (DXGI's renderer, the Basic Render Driver, is no
+            // display device, as on Windows).
+            let string: Vec<u16> = crate::win32::gpu::DISPLAY_DESCRIPTION.encode_utf16().collect();
             unicode::write_wide(memory, info + 68, &string, true);
             let _ = memory.write_u32(info + 324, 0x5); // ATTACHED_TO_DESKTOP | PRIMARY_DEVICE
             if size >= 840 {
