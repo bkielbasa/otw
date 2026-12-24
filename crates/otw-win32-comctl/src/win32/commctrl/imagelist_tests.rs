@@ -91,3 +91,71 @@ fn image_lists_hold_no_more_than_their_budget() {
     assert_eq!(call("ImageList_GetImageCount", &[list]), 3);
     assert!(images_fit(256, 256, 256) && !images_fit(256, 256, 257));
 }
+
+#[test]
+fn image_list_load_image_cuts_a_bitmap_into_images_as_wide_as_asked() {
+    // ImageList_LoadImageW's bitmap (WinSCP's toolbars, #1850): images
+    // `cx` wide and as high as the bitmap; CLR_DEFAULT keys on the top
+    // left pixel, CLR_NONE keeps every pixel, another colour keys on it.
+    let ctx = ApiContext::default();
+    let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+    let (key, a, b) = (0xFF00FFu32, 0x112233u32, 0x445566u32);
+    let row = [key, a, b, key, a, b];
+    let bits: Vec<u8> = row.iter().chain(row.iter()).flat_map(|p| p.to_le_bytes()).collect();
+    let _ = memory.write_bytes(0x1000, &bits);
+    let bitmap = crate::win32::dispatch_with_memory(&ctx, &mut memory, "GDI32.dll", &ImportName::ByName("CreateBitmap".into()), &[6, 2, 1, 32, 0x1000], 0)
+        .unwrap()
+        .value;
+    let pixel = gdi::bitmap_pixels(&ctx, &mut memory, bitmap).unwrap().get(0, 0).unwrap();
+    let images = |list: u32| ctx.shared.borrow().ext.get::<ImageLists>().get(&list).map(|l| (l.width, l.height, l.images.clone())).unwrap();
+    let (w, h, made) = images(list_of_bitmap(&ctx, &mut memory, bitmap, 2, 4, CLR_DEFAULT));
+    assert_eq!((w, h, made.len()), (2, 2, 3));
+    assert_eq!(made[0].pixels[0], None, "the top left pixel's colour is see-through");
+    assert!(made[0].pixels[1].is_some());
+    assert_eq!(made[1].pixels[1], None);
+    let (_, _, kept) = images(list_of_bitmap(&ctx, &mut memory, bitmap, 2, 4, CLR_NONE));
+    assert_eq!(kept[0].pixels[0], Some(pixel), "CLR_NONE: no mask");
+    let (_, _, third) = images(list_of_bitmap(&ctx, &mut memory, bitmap, 3, 4, CLR_NONE));
+    assert_eq!(third.len(), 2, "6 pixels in images 3 wide");
+    assert_eq!(list_of_bitmap(&ctx, &mut memory, 0x1234, 2, 4, CLR_NONE), 0, "no bitmap, no list");
+    assert_eq!(arg_count("ImageList_LoadImageW"), Some(7));
+    assert_eq!(arg_count("ImageList_LoadImageA"), Some(7));
+}
+
+#[test]
+fn image_list_draw_indirect_draws_as_draw_ex_does() {
+    // IMAGELISTDRAWPARAMS as WinSCP passes it (#1850): himl and hdcDst
+    // pointer-sized, of a 32-bit and of a 64-bit program.
+    for ptr in [4u32, 8] {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+        let gdi = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value
+        };
+        let dc = gdi(&mut memory, "CreateCompatibleDC", &[0]);
+        let bitmap = gdi(&mut memory, "CreateBitmap", &[40, 20, 1, 32, 0]);
+        gdi(&mut memory, "SelectObject", &[dc, bitmap]);
+        let list = dispatch(&ctx, &mut memory, "ImageList_Create", &[2, 1, 0x20, 1, 1]).unwrap().value;
+        let (r, g) = (0xFF_0000, 0x00_FF00);
+        ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&list).unwrap().push(vec![IconImage { width: 2, height: 1, pixels: vec![Some(r), Some(g)] }]);
+        let at = 0x800;
+        let _ = memory.write_bytes(at, &[0; 96]);
+        let (list_at, index_at, dc_at) = if ptr == 8 { (8, 16, 24) } else { (4, 8, 12) };
+        let rest = dc_at + ptr;
+        memory.write_u32(at, if ptr == 8 { 72 } else { 60 }).unwrap();
+        memory.write_u32(at + list_at, list).unwrap();
+        memory.write_u32(at + index_at, 0).unwrap();
+        memory.write_u32(at + dc_at, dc).unwrap();
+        memory.write_u32(at + rest, 7).unwrap();
+        memory.write_u32(at + rest + 4, 9).unwrap();
+        memory.write_u32(at + rest + 24, CLR_NONE).unwrap();
+        assert_eq!(dispatch(&ctx, &mut memory, "ImageList_DrawIndirect", &[at]).unwrap().value, 1);
+        let shared = ctx.shared.borrow();
+        let surface = shared.gdi.bitmap_surface(bitmap).unwrap();
+        assert_eq!((surface.get(7, 9).unwrap() & 0xFF_FFFF, surface.get(8, 9).unwrap() & 0xFF_FFFF), (r, g), "{ptr}");
+        drop(shared);
+        assert_eq!(dispatch(&ctx, &mut memory, "ImageList_DrawIndirect", &[0]).unwrap().value, 0, "no parameters");
+        memory.write_u32(at + index_at, 5).unwrap();
+        assert_eq!(dispatch(&ctx, &mut memory, "ImageList_DrawIndirect", &[at]).unwrap().value, 0, "no such image");
+    }
+}

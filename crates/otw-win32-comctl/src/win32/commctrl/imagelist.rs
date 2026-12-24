@@ -123,6 +123,59 @@ pub fn add_image_list(ctx: &ApiContext, list: ImageList) -> u32 {
     handle
 }
 
+pub(super) const CLR_DEFAULT: u32 = 0xFF00_0000;
+const ILC_MASK: u32 = 0x1;
+const ILC_COLOR32: u32 = 0x20;
+
+/// A list of `bitmap` cut into images `cx` wide, `key` the see-through
+/// colour (CLR_NONE: none; CLR_DEFAULT: the top left pixel's); 0 when it
+/// is no bitmap.
+pub(super) fn list_of_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, bitmap: u32, cx: i32, grow: u32, key: u32) -> u32 {
+    let Some(colour) = gdi::bitmap_pixels(ctx, memory, bitmap) else { return 0 };
+    let transparent = match key {
+        CLR_NONE => None,
+        CLR_DEFAULT => colour.get(0, 0),
+        other => Some(other & 0xFF_FFFF),
+    };
+    let mask = if key == CLR_NONE { 0 } else { ILC_MASK };
+    let mut list = ImageList::new(cx, colour.height, ILC_COLOR32 | mask, 0, grow);
+    let images = split(&list, &colour, None, transparent);
+    list.push(images);
+    add_image_list(ctx, list)
+}
+
+/// ImageList_LoadImageW/A(instance, name, cx, grow, mask colour, type,
+/// LR_ flags), as documented: a bitmap resource cut into images `cx`
+/// wide and as high as the bitmap (CLR_NONE: no mask; CLR_DEFAULT: the
+/// top left pixel's colour is see-through, as any other colour given is);
+/// an icon or cursor resource, one image `cx` a side. (WinSCP loads its
+/// toolbar and other images with it, #1850.)
+pub(super) fn load_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32]) -> u32 {
+    let (instance, name, cx, grow, key, kind, flags) = (args[0], args[1], args[2] as i32, args[3], args[4], args[5], args[6]);
+    let load = if wide { "LoadImageW" } else { "LoadImageA" };
+    let user32 = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(function.into()), args, 0).map_or(0, |outcome| outcome.value)
+    };
+    match kind {
+        // IMAGE_BITMAP
+        0 => {
+            let bitmap = user32(memory, load, &[instance, name, 0, 0, 0, flags]);
+            let list = list_of_bitmap(ctx, memory, bitmap, cx, grow, key);
+            let _ = crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName("DeleteObject".into()), &[bitmap], 0);
+            list
+        }
+        // IMAGE_ICON, IMAGE_CURSOR
+        1 | 2 => {
+            let icon = user32(memory, load, &[instance, name, kind, cx as u32, cx as u32, flags]);
+            let Some(image) = icon_image(ctx, icon, cx) else { return 0 };
+            let mut list = ImageList::new(cx, cx, ILC_COLOR32 | ILC_MASK, 1, grow);
+            list.push(vec![image]);
+            add_image_list(ctx, list)
+        }
+        _ => 0,
+    }
+}
+
 /// Cut a bitmap into images of the list's size; `transparent` is the colour
 /// shown as see-through, or the mask bitmap decides.
 pub(super) fn split(list: &ImageList, colour: &Surface, mask: Option<&Surface>, transparent: Option<Rgb>) -> Vec<IconImage> {

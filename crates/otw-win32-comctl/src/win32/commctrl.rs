@@ -61,7 +61,7 @@ const WM_NOTIFY: u32 = 0x004E;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "InitCommonControls" => 0,
-        "ImageList_GetImageCount" | "ImageList_Destroy" | "ImageList_Read" => 1,
+        "ImageList_GetImageCount" | "ImageList_Destroy" | "ImageList_Read" | "ImageList_DrawIndirect" => 1,
         "ImageList_Write" => 2,
         "ImageList_WriteEx" => 3,
         "ImageList_ReadEx" => 4,
@@ -73,6 +73,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CreateStatusWindowA" | "DrawIcon" | "GetWindowSubclass" => 4,
         "ImageList_Create" => 5,
         "ImageList_Draw" => 6,
+        "ImageList_LoadImageW" | "ImageList_LoadImageA" => 7,
         "DrawIconEx" => 9,
         "ImageList_DrawEx" => 10,
         "CreateToolbarEx" => 13,
@@ -237,6 +238,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ok(list.push(images) as u32)
             }
         }
+        "ImageList_LoadImageW" | "ImageList_LoadImageA" => ok(load_image_list(ctx, memory, name.ends_with('W'), args)),
         "ImageList_ReplaceIcon" => {
             // ReplaceIcon(list, index or -1 to add, icon)
             let Some(width) = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| l.width) else { return ok(u32::MAX) };
@@ -267,6 +269,38 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_bytes(args[2], &[0u8; 16]);
             let _ = gdi::write_rect(memory, args[2] + 16, Rect::new(0, 0, w, h));
             ok(1)
+        }
+        "ImageList_DrawIndirect" => {
+            // (&IMAGELISTDRAWPARAMS): DrawEx of its list, image, DC,
+            // place, size, colours and style (WinSCP draws its toolbars
+            // with it, #1850). The fields after cbSize: himl and hdcDst
+            // pointer-sized, the rest 32 bits.
+            if args[0] == 0 {
+                return ok(0);
+            }
+            let p = memory.ptr_size();
+            let at = args[0];
+            let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(at + offset).unwrap_or(0);
+            // cbSize, himl, i, hdcDst, x, y, cx, cy, xBitmap, yBitmap,
+            // rgbBk, rgbFg, fStyle
+            let list_at = p; // after cbSize, aligned to a pointer
+            let index_at = list_at + p;
+            let dc_at = (index_at + 4).next_multiple_of(p);
+            let rest = dc_at + p;
+            let field = |n: u32| rest + 4 * n;
+            let draw = [
+                read(memory, list_at),
+                read(memory, index_at),
+                read(memory, dc_at),
+                read(memory, field(0)),
+                read(memory, field(1)),
+                read(memory, field(2)),
+                read(memory, field(3)),
+                read(memory, field(6)),
+                read(memory, field(7)),
+                read(memory, field(8)),
+            ];
+            dispatch(ctx, memory, "ImageList_DrawEx", &draw).and_then(|outcome| ok(outcome.value))
         }
         "ImageList_Draw" | "ImageList_DrawEx" => {
             // Draw(list, index, dc, x, y, style), DrawEx(list, index, dc, x, y, dx, dy, bk, fg, style)
