@@ -27,7 +27,8 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const ERROR_NO_MORE_FILES: u32 = 18;
 const ERROR_PARTIAL_COPY: u32 = 299;
-const INVALID_HANDLE_VALUE: u64 = u32::MAX as u64;
+/// All ones, as a 64-bit program compares it (#1914).
+const INVALID_HANDLE_VALUE: u64 = crate::win32::ipc::INVALID_HANDLE_VALUE;
 /// How many toolhelp snapshots a process keeps open before the oldest
 /// goes (Windows keeps them all; this guards against a program that never
 /// closes one).

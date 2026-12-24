@@ -264,7 +264,8 @@ fn a_pipe_end_passed_to_another_process_completes_its_reads_on_that_ones_port() 
     let pipe = wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, open_mode, 0, 1, 65536, 65536, 0, 0])) as u32;
     assert_ne!(pipe, u32::MAX);
     // A second first instance of the name is refused.
-    assert_eq!(wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, open_mode, 0, 1, 65536, 65536, 0, 0])), u32::MAX as u64);
+    // (INVALID_HANDLE_VALUE whole, all ones in RAX: #1914.)
+    assert_eq!(wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, open_mode, 0, 1, 65536, 65536, 0, 0])), u64::MAX);
     // The client end, opened by the server (overlapped).
     let end = wide(call(&server, &mut sm, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0])) as u32;
     assert_ne!(end, u32::MAX);

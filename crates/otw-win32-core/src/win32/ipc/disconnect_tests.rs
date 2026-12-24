@@ -126,7 +126,8 @@ fn a_disconnected_client_in_another_process_is_dead_and_the_instance_takes_the_n
     assert_eq!(server.call("PeekNamedPipe", &[s, 0, 0, 0, u64::from(N), 0]), (0, ERROR_BAD_PIPE));
     assert_eq!(flush_error(&server.ctx, s as u32), None);
     assert_eq!(server.call("DisconnectNamedPipe", &[s]), (0, ERROR_PIPE_NOT_CONNECTED));
-    assert_eq!(new.open(), (u64::from(u32::MAX), ERROR_PIPE_BUSY));
+    // (INVALID_HANDLE_VALUE whole, as a 64-bit program compares it: #1914.)
+    assert_eq!(new.open(), (u64::MAX, ERROR_PIPE_BUSY));
     assert_eq!(server.call("ConnectNamedPipe", &[s, u64::from(O)]), (0, ERROR_IO_PENDING));
     let (h2, _) = new.open();
     assert_ne!(h2 as u32, u32::MAX);

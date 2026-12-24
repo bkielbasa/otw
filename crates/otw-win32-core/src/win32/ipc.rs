@@ -43,6 +43,10 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_BAD_PIPE: u32 = 230;
 const ERROR_MORE_DATA: u32 = 234;
 /// What a message read too short for its message ends with (#1518).
+/// `(HANDLE)-1` whole: all ones in a 64-bit program's RAX, which compares
+/// with 0xFFFFFFFFFFFFFFFF (#1914: 0xFFFFFFFF zero-extended looked like a
+/// handle to Sublime Text); a 32-bit one gets the low half.
+pub(crate) const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 const STATUS_BUFFER_OVERFLOW: u64 = 0x8000_0005;
 
 const STATUS_SUCCESS: u64 = 0;
@@ -1020,14 +1024,14 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         "CreateNamedPipeW" | "CreateNamedPipeA" => {
             // (name, open mode, pipe mode, instances, out size, in size, timeout, attributes)
             let Some(pipe_name) = pipe_name_in(memory, p(0), name.ends_with('W')).map(|n| pipe_key(ctx, &n)) else {
-                return fail(123, u32::MAX as u64);
+                return fail(123, INVALID_HANDLE_VALUE);
             };
             let shown = pipe_info::shown_name(&name_in(memory, p(0), name.ends_with('W')));
             // Message read mode of a byte pipe (`pipe1518.c
             // byte-create-msgmode`).
             let pipe_mode = p(2);
             if pipe_mode & message::PIPE_READMODE_MESSAGE != 0 && pipe_mode & message::PIPE_TYPE_MESSAGE == 0 {
-                return fail(ERROR_INVALID_PARAMETER, u32::MAX as u64);
+                return fail(ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE);
             }
             let first = p(1) & 0x8_0000 != 0;
             // Another instance of a pipe that is there asks its security
@@ -1046,7 +1050,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 },
             };
             if !allowed {
-                return fail(ERROR_ACCESS_DENIED, u32::MAX as u64);
+                return fail(ERROR_ACCESS_DENIED, INVALID_HANDLE_VALUE);
             }
             let made = kobj::with(|k| {
                 let pipe = k.new_pipe(&pipe_name);
@@ -1071,7 +1075,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 Some((end, pipe))
             });
             let Some((handle, pipe)) = made else {
-                return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, u32::MAX as u64);
+                return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, INVALID_HANDLE_VALUE);
             };
             if inherits(memory, p(7)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
@@ -1122,7 +1126,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     if trace(ctx) {
                         eprintln!("[ipc {me}] open pipe {pipe_name} (access {:#x}): access denied", p(1));
                     }
-                    return fail(ERROR_ACCESS_DENIED, u32::MAX as u64);
+                    return fail(ERROR_ACCESS_DENIED, INVALID_HANDLE_VALUE);
                 }
             }
             let handle = kobj::with(|k| {
@@ -1144,11 +1148,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 Some(Some(end))
             });
             if handle == Some(None) {
-                return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, u32::MAX as u64);
+                return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, INVALID_HANDLE_VALUE);
             }
             let Some(Some(handle)) = handle else {
                 let exists = kobj::with(|k| k.pipe_exists(&pipe_name));
-                return fail(if exists { ERROR_PIPE_BUSY } else { ERROR_FILE_NOT_FOUND }, u32::MAX as u64);
+                return fail(if exists { ERROR_PIPE_BUSY } else { ERROR_FILE_NOT_FOUND }, INVALID_HANDLE_VALUE);
             };
             if inherits(memory, p(3)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
@@ -2777,6 +2781,8 @@ mod quota;
 mod turn;
 mod wait_named;
 pub mod runtime_write;
+#[cfg(test)]
+mod invalid_handle_tests;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]

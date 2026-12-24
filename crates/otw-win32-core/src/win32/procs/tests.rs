@@ -263,7 +263,7 @@ fn toolhelp_snapshots_list_processes_threads_and_modules_in_each_layout() {
         let me = ctx.shared.borrow().pid;
         let child = other("CHILD.EXE", user("ann", 1001, false, false), me);
         let snap = call(&ctx, &mut memory, "CreateToolhelp32Snapshot", &[0x2 | 0x4, 0]);
-        assert_ne!(snap, u32::MAX as u64);
+        assert_ne!(snap, u64::MAX);
         let (first, next) = if wide { ("Process32FirstW", "Process32NextW") } else { ("Process32First", "Process32Next") };
         memory.write_u32(BUFFER, size).unwrap();
         let mut seen = Vec::new();
@@ -318,7 +318,7 @@ fn toolhelp_snapshots_list_processes_threads_and_modules_in_each_layout() {
 fn another_users_modules_and_memory_are_closed_to_a_standard_user() {
     let (ctx, mut memory) = process(true, "C:\\WALK.EXE", "Walk");
     let theirs = other("SECRET.EXE", user("bob", 1002, false, false), 0);
-    assert_eq!(call(&ctx, &mut memory, "CreateToolhelp32Snapshot", &[0x8, theirs.pid as u64]), u32::MAX as u64);
+    assert_eq!(call(&ctx, &mut memory, "CreateToolhelp32Snapshot", &[0x8, theirs.pid as u64]), u64::MAX);
     assert_eq!(ctx.shared.borrow().last_error, 5);
     let handle = crate::win32::sync::open_process(&ctx, theirs.pid);
     assert_eq!(call(&ctx, &mut memory, "K32GetProcessMemoryInfo", &[handle as u64, BUFFER as u64, 80]), 0);
@@ -629,7 +629,7 @@ fn past_the_snapshot_cap_the_oldest_snapshot_goes_not_the_lowest_value() {
     }
     let snap = |ctx: &ApiContext, memory: &mut Sparse| {
         let handle = call(ctx, memory, "CreateToolhelp32Snapshot", &[0x2, 0]);
-        assert_ne!(handle, u32::MAX as u64);
+        assert_ne!(handle, u64::MAX);
         handle
     };
     let first: Vec<u64> = (0..api::MAX_SNAPSHOTS).map(|_| snap(&ctx, &mut memory)).collect();

@@ -910,8 +910,47 @@ fn trace_high() -> bool {
     *ON.get_or_init(|| std::env::var_os("OTW_TRACE_HIGH").is_some())
 }
 
+/// The functions that return a HANDLE and fail with INVALID_HANDLE_VALUE,
+/// `(HANDLE)-1`.
+fn fails_with_invalid_handle(name: &str) -> bool {
+    matches!(
+        name,
+        "CreateFileA" | "CreateFileW" | "CreateFile2" | "CreateFileTransactedA" | "CreateFileTransactedW" | "ReOpenFile" | "OpenFileById"
+            | "CreateNamedPipeA" | "CreateNamedPipeW" | "CreateMailslotA" | "CreateMailslotW" | "CreateToolhelp32Snapshot"
+            | "FindFirstFileA" | "FindFirstFileW" | "FindFirstFileExA" | "FindFirstFileExW" | "FindFirstFileTransactedA"
+            | "FindFirstFileTransactedW" | "FindFirstFileNameW" | "FindFirstFileNameTransactedW" | "FindFirstStreamW"
+            | "FindFirstStreamTransactedW" | "FindFirstChangeNotificationA" | "FindFirstChangeNotificationW" | "FindFirstVolumeA"
+            | "FindFirstVolumeW" | "FindFirstVolumeMountPointA" | "FindFirstVolumeMountPointW" | "CreateConsoleScreenBuffer"
+            | "GetStdHandle" | "CreateActCtxA" | "CreateActCtxW" | "SetupDiGetClassDevsA" | "SetupDiGetClassDevsW"
+            | "SetupDiGetClassDevsExA" | "SetupDiGetClassDevsExW" | "SetupDiCreateDeviceInfoList" | "SetupDiCreateDeviceInfoListExW"
+            | "SetupOpenInfFileA" | "SetupOpenInfFileW" | "IcmpCreateFile" | "Icmp6CreateFile"
+    )
+}
+
+/// A 64-bit call's result as the program reads it: a handle function's
+/// failure, INVALID_HANDLE_VALUE, all ones in RAX whichever part of OTW
+/// answered (#1914: CreateFileA of a pipe nobody served gave 0xFFFFFFFF
+/// zero-extended, which Sublime Text took for a connected pipe).
+fn whole_invalid_handle(name: &ImportName, mut outcome: ApiOutcome) -> ApiOutcome {
+    if outcome.wide == Some(u64::from(u32::MAX)) && name.as_str().is_some_and(fails_with_invalid_handle) {
+        outcome.wide = Some(u64::MAX);
+    }
+    outcome
+}
+
 /// Perform a call from 64-bit code.
 pub fn call(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    dll: &str,
+    name: &ImportName,
+    args: &crate::kernel::syscall::Args,
+    caller: u32,
+) -> Option<ApiOutcome> {
+    call_any(ctx, memory, dll, name, args, caller).map(|outcome| whole_invalid_handle(name, outcome))
+}
+
+fn call_any(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dll: &str,
@@ -1213,6 +1252,20 @@ mod tests {
         assert_eq!(split_args("Stm_CopyTo"), [2]);
         assert_eq!(split_args("Stm_LockRegion"), [1, 2]);
         assert_eq!((split_args("Stm_Read"), split_args("Lkb_ReadAt")), (&[][..], &[1][..]));
+    }
+
+    /// #1914: a handle function's 0xFFFFFFFF given whole by any part of
+    /// OTW reaches the program as INVALID_HANDLE_VALUE, all ones; other
+    /// functions' 0xFFFFFFFF (a 64-bit count, a size) stays as it is.
+    #[test]
+    fn a_handle_functions_failure_is_all_ones_in_rax() {
+        let whole = |name: &str, value: u64| whole_invalid_handle(&ImportName::ByName(name.into()), ApiOutcome::wide(value, 1)).wide;
+        for name in ["CreateFileW", "CreateFileA", "CreateNamedPipeA", "FindFirstFileExW", "CreateToolhelp32Snapshot", "CreateMailslotW"] {
+            assert_eq!(whole(name, 0xFFFF_FFFF), Some(u64::MAX), "{name}");
+            assert_eq!(whole(name, 0x124), Some(0x124), "{name}");
+        }
+        assert_eq!(whole("strtoull", 0xFFFF_FFFF), Some(0xFFFF_FFFF));
+        assert_eq!(whole("HeapSize", 0xFFFF_FFFF), Some(0xFFFF_FFFF));
     }
 
     /// #114: what Firefox looks up with GetProcAddress later in its start.
