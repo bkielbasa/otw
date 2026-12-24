@@ -89,6 +89,11 @@ GUARDED = {
     # KERNEL32 / ntdll: one-time initialisation (#1963).
     "InitOnceBeginInitialize", "InitOnceComplete", "InitOnceExecuteOnce",
     "RtlRunOnceBeginInitialize", "RtlRunOnceComplete", "RtlRunOnceExecuteOnce",
+    # KERNEL32: thread descriptions, the machine, locale names and strings (#1963).
+    "SetThreadDescription", "GetThreadDescription", "IsWow64Process2", "GetMachineTypeAttributes",
+    "IsWow64GuestMachineSupported", "GetSystemWow64Directory2W", "IsValidLocaleName",
+    "ResolveLocaleName", "FindNLSStringEx", "FindNLSString", "FindStringOrdinal", "NormalizeString",
+    "GetNLSVersionEx", "GetCalendarInfoEx", "EnumCalendarInfoExEx",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer).
@@ -99,7 +104,7 @@ CUT = r"(?:p\(\d+\)|args\[\d+\])"
 PATTERNS = [
     re.compile(r"memory\.(?:read|write|fill)_(?:u8|u16|u32|u64|ptr|bytes)\(\s*" + CUT + r"\s*[,)+]"),
     re.compile(r"\b(?:read_wstr|read_wide_n|write_wide|store_wide|read_cstr|read_long_cstr|write_cstr"
-               r"|unicode_string|read_counted|write_counted|write_struct|read_sid|sid_bytes)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
+               r"|unicode_string|read_counted|write_counted|write_struct|read_sid|sid_bytes|units|text|put)\(\s*memory\s*,\s*" + CUT + r"\s*[,)+]"),
     # The lock calls, which take a lock's address (#1982).
     re.compile(r"\b(?:srw_acquire|srw_release|srw_try|enter_section|leave_section|wake|wait_on_address)"
                r"\(\s*(?:ctx\s*,\s*)?(?:memory\s*,\s*)?" + CUT + r"\s*[,)+]"),

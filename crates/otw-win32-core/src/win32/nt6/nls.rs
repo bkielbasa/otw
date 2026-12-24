@@ -10,7 +10,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::fail;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const FIND_STARTSWITH: u32 = 0x0010_0000;
 const FIND_ENDSWITH: u32 = 0x0020_0000;
@@ -59,12 +59,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn units(memory: &mut dyn GuestMemory, va: u32, count: i32) -> Vec<u16> {
+fn units(memory: &mut dyn GuestMemory, va: u64, count: i32) -> Vec<u16> {
     if count < 0 {
-        crate::win32::unicode::read_wstr(memory, va)
+        crate::win32::unicode::read_wstr_at(memory, va)
     } else {
         memory
-            .read_bytes(va, count as usize * 2)
+            .read_bytes_at(va, count as usize * 2)
             .unwrap_or_default()
             .chunks_exact(2)
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
@@ -176,7 +176,8 @@ pub fn known_locale_name(name: &str) -> Option<&'static str> {
 
 /// Copy `text` out as a W function does: the length with the terminator,
 /// the length needed when there is no room, 0 when it does not fit.
-fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, buffer: u32, capacity: u32) -> u64 {
+/// `buffer` whole (#1963).
+fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, buffer: u64, capacity: u32) -> u64 {
     let units: Vec<u16> = text.encode_utf16().collect();
     let needed = units.len() as u32 + 1;
     if capacity == 0 {
@@ -185,12 +186,15 @@ fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, buffer:
     if buffer == 0 || capacity < needed {
         return fail(ctx, 122);
     }
-    crate::win32::unicode::write_wide(memory, buffer, &units, true);
+    crate::win32::unicode::write_wide_at(memory, buffer, &units, true);
     needed as u64
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
+    // A pointer argument whole: a 64-bit program's may be above 4 GiB
+    // (#1963).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     Some(match name {
         // (locale, flags, source, source length, value, value length,
         // &found length, version, reserved, sort handle) and FindNLSString
@@ -202,12 +206,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "FindNLSStringEx" | "FindNLSString" => {
             let flags = p(1);
             let (source_len, value_len) = (p(3) as i32, p(5) as i32);
-            if p(2) == 0 || source_len == 0 || source_len < -1 || p(4) == 0 || value_len == 0 || value_len < -1 {
+            if w(2) == 0 || source_len == 0 || source_len < -1 || w(4) == 0 || value_len == 0 || value_len < -1 {
                 ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
                 return Some(u32::MAX as u64);
             }
-            let source = units(memory, p(2), source_len);
-            let value = units(memory, p(4), value_len);
+            let source = units(memory, w(2), source_len);
+            let value = units(memory, w(4), value_len);
             // The locale's order (#1650): a name, or FindNLSString's LCID.
             let lcid = match (name, a[0]) {
                 ("FindNLSString", lcid) => lcid as u32,
@@ -217,8 +221,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let tailoring = crate::win32::collate::tailor::of_lcid(lcid);
             match crate::win32::collate::nls::find_in(&source, &value, flags, tailoring) {
                 Some((at, length)) => {
-                    if p(6) != 0 {
-                        let _ = memory.write_u32(p(6), length as u32);
+                    if w(6) != 0 {
+                        let _ = memory.write_u32_at(w(6), length as u32);
                     }
                     at as u64
                 }
@@ -227,15 +231,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "FindStringOrdinal" => {
             // (flags, source, length, value, length, ignore case)
-            let source = units(memory, p(1), p(2) as i32);
-            let value = units(memory, p(3), p(4) as i32);
+            let source = units(memory, w(1), p(2) as i32);
+            let value = units(memory, w(3), p(4) as i32);
             find(&source, &value, p(0), p(5) != 0).map_or(u32::MAX as u64, |at| at as u64)
         }
         // Text is kept as it comes: what OTW shows is composed already.
         "IsNormalizedString" | "IsNLSDefinedString" => 1,
         "NormalizeString" => {
             // (form, source, length, destination, length)
-            let text = units(memory, p(1), p(2) as i32);
+            let text = units(memory, w(1), p(2) as i32);
             let terminated = (p(2) as i32) < 0;
             let needed = text.len() as u32 + u32::from(terminated);
             if p(4) == 0 {
@@ -244,35 +248,35 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(4) < needed {
                 return Some(fail(ctx, 122));
             }
-            crate::win32::unicode::write_wide(memory, p(3), &text, terminated);
+            crate::win32::unicode::write_wide_at(memory, w(3), &text, terminated);
             needed as u64
         }
         "ResolveLocaleName" => {
             // (name, buffer, length): the locale as it is known (a name
             // OTW does not know resolves to the user's).
-            let asked = if p(0) != 0 { String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(0))) } else { String::new() };
+            let asked = if w(0) != 0 { String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, w(0))) } else { String::new() };
             let resolved = if asked.is_empty() { "en-US".to_string() } else { asked };
-            give_text(ctx, memory, &resolved, p(1), p(2))
+            give_text(ctx, memory, &resolved, w(1), p(2))
         }
         "IsValidLocaleName" => {
             // (name): one of the locales Windows knows, by name in any
             // case; "" is the invariant locale. The last error stays.
-            if p(0) == 0 {
+            if w(0) == 0 {
                 return Some(0);
             }
-            let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(0)));
+            let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, w(0)));
             u64::from(is_valid_locale_name(&name))
         }
         "GetNLSVersionEx" => {
             // (function, locale, NLSVERSIONINFOEX): its size stays, the
             // versions are 0 (data that never changes).
-            let size = memory.read_u32(p(2)).unwrap_or(0);
+            let size = memory.read_u32_at(w(2)).unwrap_or(0);
             if size < 32 {
                 return Some(fail(ctx, 122));
             }
             // Only the structure's own 28 bytes after its size: the size
             // is the program's, and may be anything (#348).
-            let _ = memory.write_bytes(p(2) + 4, &[0u8; 28]);
+            let _ = memory.write_bytes_at(w(2) + 4, &[0u8; 28]);
             1
         }
         "GetCalendarInfoEx" => {
@@ -285,16 +289,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(fail(ctx, 1004)); // ERROR_INVALID_FLAGS
             };
             if caltype & CAL_RETURN_NUMBER != 0 {
-                let _ = memory.write_u32(p(6), text.parse().unwrap_or(0));
+                let _ = memory.write_u32_at(w(6), text.parse().unwrap_or(0));
                 return Some(2);
             }
-            give_text(ctx, memory, &text, p(4), p(5))
+            give_text(ctx, memory, &text, w(4), p(5))
         }
         "EnumCalendarInfoExEx" => {
             // (callback, locale, calendar, reserved, type, lparam): as
             // EnumCalendarInfo (`calendar`), the locale by name. The
             // callback is (text, calendar, reserved, lparam).
-            let locale = if p(1) == 0 { String::new() } else { String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(1))) };
+            let locale = if w(1) == 0 { String::new() } else { String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, w(1))) };
             let lcid = super::calendar::lcid_of_name(&locale);
             super::calendar::enumerate(ctx, memory, super::calendar::Callback::ExEx(a[0], a[5]), lcid, p(2), p(4))
         }
@@ -311,26 +315,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // threads with them.
         "SetThreadDescription" => {
             if let Some(thread) = crate::win32::sync::thread_id_of(ctx, memory, p(0)) {
-                let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(1)));
+                let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, w(1)));
                 crate::win32::sync::set_thread_name(thread, name);
             }
             0
         }
         "GetThreadDescription" => {
-            let _ = memory.write_ptr(p(1), 0);
+            let _ = memory.write_ptr_at(w(1), 0);
             0x8000_4001 // E_NOTIMPL
         }
         // (machine, &attributes): what the machine runs a program of
         // `machine` in, as Windows answers (testdata/arch1339-windows.txt).
         "GetMachineTypeAttributes" => {
             let attributes = machine_type_attributes(ctx.shared.borrow().native_machine(), p(0) as u16);
-            let _ = memory.write_u32(p(1), attributes);
+            let _ = memory.write_u32_at(w(1), attributes);
             0 // S_OK
         }
         // (machine, &supported): only x86 runs under WOW64, on x64 and
         // ARM64 machines alike (testdata/arch1339-windows.txt).
         "IsWow64GuestMachineSupported" => {
-            let _ = memory.write_u32(p(1), u32::from(p(0) as u16 == crate::kernel::pe::IMAGE_FILE_MACHINE_I386));
+            let _ = memory.write_u32_at(w(1), u32::from(p(0) as u16 == crate::kernel::pe::IMAGE_FILE_MACHINE_I386));
             0 // S_OK
         }
         // (buffer, size, machine): SysWOW64 for x86, SysArm32 for 32-bit
@@ -350,7 +354,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if (p(1) as usize) <= path.len() {
                 return Some(path.len() as u64 + 1);
             }
-            crate::win32::unicode::write_wide(memory, p(0), &path, true);
+            crate::win32::unicode::write_wide_at(memory, w(0), &path, true);
             path.len() as u64
         }
         "GetTempPath2W" => crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("GetTempPathW".into()), &[p(0), p(1)], 0)
@@ -362,8 +366,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // RunningX64 asks this first, where it is there).
             let wow64 = { let shared = ctx.shared.borrow(); !shared.x64 && shared.needs_nt };
             let process_machine: u16 = if wow64 { 0x014C } else { 0 };
-            let _ = memory.write_bytes(p(1), &process_machine.to_le_bytes());
-            if p(2) != 0 {
+            let _ = memory.write_bytes_at(w(1), &process_machine.to_le_bytes());
+            if w(2) != 0 {
                 // The machine's: ARM64 on the aarch64 kernel, to an x86
                 // program too, as Windows on ARM answers (#1339).
                 let native_machine = if memory.is_arm64() {
@@ -371,13 +375,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 } else {
                     ctx.shared.borrow().native_machine()
                 };
-                let _ = memory.write_bytes(p(2), &native_machine.to_le_bytes());
+                let _ = memory.write_bytes_at(w(2), &native_machine.to_le_bytes());
             }
             1
         }
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
