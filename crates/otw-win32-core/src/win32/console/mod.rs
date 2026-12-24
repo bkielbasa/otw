@@ -963,6 +963,7 @@ pub fn read_narrow(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32,
         if memory.stopping() || crate::win32::kobj::terminated(me) || cancel::is_cancelled(me, memory.current_thread()) {
             return false;
         }
+        cancel::park(me, memory.current_thread());
         nap(ctx, memory, 10);
         true
     })
@@ -1024,6 +1025,7 @@ pub fn read_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, 
         if memory.stopping() || crate::win32::kobj::terminated(me) || cancel::is_cancelled(me, memory.current_thread()) {
             return false;
         }
+        cancel::park(me, memory.current_thread());
         nap(ctx, memory, 10);
         true
     })
@@ -1698,6 +1700,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             return Some(exit);
                         }
                     }
+                    cancel::park(me, thread);
                     nap(ctx, memory, 10);
                     continue;
                 }

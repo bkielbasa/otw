@@ -38,10 +38,13 @@ pub enum Zombie {
     Record,
 }
 
-/// The reads waiting: process, thread, handle, cancelled.
-static READS: std::sync::Mutex<Vec<(u32, u32, u32, bool)>> = std::sync::Mutex::new(Vec::new());
+/// The reads waiting: process, thread, handle, cancelled, parked (it
+/// looked at the input once and found nothing: it naps for more).
+type Read = (u32, u32, u32, bool, bool);
 
-fn reads() -> std::sync::MutexGuard<'static, Vec<(u32, u32, u32, bool)>> {
+static READS: std::sync::Mutex<Vec<Read>> = std::sync::Mutex::new(Vec::new());
+
+fn reads() -> std::sync::MutexGuard<'static, Vec<Read>> {
     READS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -49,7 +52,14 @@ fn reads() -> std::sync::MutexGuard<'static, Vec<(u32, u32, u32, bool)>> {
 pub(super) fn begin(pid: u32, thread: u32, handle: u32) {
     let mut r = reads();
     r.retain(|x| x.0 != pid || x.1 != thread);
-    r.push((pid, thread, handle, false));
+    r.push((pid, thread, handle, false, false));
+}
+
+/// The read of thread `thread` of `pid` found no input and naps for it.
+pub(super) fn park(pid: u32, thread: u32) {
+    if let Some(read) = reads().iter_mut().find(|x| x.0 == pid && x.1 == thread) {
+        read.4 = true;
+    }
 }
 
 /// Whether the read thread `thread` of `pid` makes was cancelled.
@@ -100,11 +110,12 @@ pub fn cancel_reads(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32>) 
     !woken.is_empty()
 }
 
-/// Whether thread `thread` of `pid` waits in a console read (a test's
-/// look for the probe's Sleep(200)).
+/// Whether thread `thread` of `pid` waits in a console read, having
+/// looked at the input (a test's look for the probe's Sleep(200): what is
+/// typed after it reaches a read that is waiting, not one yet to look).
 #[cfg(test)]
 pub(super) fn is_reading(pid: u32, thread: u32) -> bool {
-    reads().iter().any(|x| x.0 == pid && x.1 == thread && !x.3)
+    reads().iter().any(|x| x.0 == pid && x.1 == thread && !x.3 && x.4)
 }
 
 #[cfg(test)]
