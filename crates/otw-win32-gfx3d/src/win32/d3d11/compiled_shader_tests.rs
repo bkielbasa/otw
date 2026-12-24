@@ -107,6 +107,18 @@ fn a_quad_of_a_compiled_shader_takes_the_derivatives_the_neighbours_runs_gave() 
 }
 
 #[test]
+fn a_planned_quad_of_a_compiled_shader_runs_as_the_plain_quad() {
+    // #1799: WebRender's shaders and flow in every lane, by the plan and
+    // decoded as they come.
+    super::dxbc::testing::planned_quad_runs_as_the_plain_quad(&quad_flow_shader(), "quad_flow");
+    for (name, shader) in &webrender_shaders() {
+        println!("{name}: {} of {} instructions planned", shader.planned_instructions(), shader.program.instructions.len());
+        assert!(shader.planned_instructions() > 0, "{name}: nothing planned");
+        super::dxbc::testing::planned_quad_runs_as_the_plain_quad(shader, name);
+    }
+}
+
+#[test]
 fn a_compiled_shader_with_derivatives_runs_a_quad_at_a_time() {
     assert!(quad_flow_shader().runs_quads());
 }

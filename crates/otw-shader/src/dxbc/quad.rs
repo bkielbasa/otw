@@ -38,6 +38,9 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+mod plan;
+pub use plan::Plan;
+
 use super::{
     decode::{file, op, Operand, Program},
     exec::{access, atomic_op, b, bfi, bit_extract, byte_address, dot, f, f16_to_f32, f32_to_f16, float1, float2, int1, int2, saturate, STEP_LIMIT},
@@ -74,6 +77,9 @@ pub struct Quad {
     /// Instructions one run may take before it is taken for a runaway
     /// loop and fails ([`STEP_LIMIT`] unless the caller asks for fewer).
     pub step_limit: u32,
+    /// Run every instruction as it is decoded, none by the shader's plan
+    /// ([`Plan`]): the reference the plan is tested against.
+    pub plain: bool,
 }
 
 impl Quad {
@@ -90,6 +96,7 @@ impl Quad {
             indexable: Vec::new(),
             frames: Vec::with_capacity(8),
             step_limit: STEP_LIMIT,
+            plain: false,
         };
         quad.reset(shader);
         quad
@@ -481,6 +488,7 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
         return Ok(());
     }
     let step_limit = quad.step_limit;
+    let plan = if quad.plain { None } else { Some(&shader.plan) };
     let mut m = Machine { program, q: quad, bindings, mask: start, derivatives: lanes.derivatives, pixels };
     let mut pc = 0usize;
     let mut steps = 0u32;
@@ -500,6 +508,11 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
         steps += 1;
         if steps > step_limit {
             return Err("DXBC: the program runs too long".into());
+        }
+        if let Some(step) = plan.and_then(|p| p.at(program, pc)) {
+            m.planned(step);
+            pc += 1;
+            continue;
         }
         let ins = program.instructions[pc];
         let ops = &program.operands[ins.first as usize..ins.first as usize + ins.count as usize];

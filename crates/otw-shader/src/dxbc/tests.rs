@@ -901,6 +901,18 @@ fn the_lanes_of_a_quad_run_as_pixels_on_their_own() {
 }
 
 #[test]
+fn a_planned_quad_runs_as_the_plain_quad() {
+    // #1799: the arithmetic the plan runs, against the instructions
+    // decoded as they come; float, integer and conversion programs, with
+    // modifiers, saturation, masks, constants and immediates.
+    for (name, bytes) in [("ps_flow", PS_FLOW), ("ps_math", PS_MATH), ("ps_int", PS_INT), ("ps_texture", PS_TEXTURE), ("ps_deriv", PS_DERIV), ("ps_mip", PS_MIP)] {
+        let shader = Shader::parse(bytes).unwrap();
+        assert!(shader.plan.planned() > 0, "{name}: nothing planned");
+        super::testing::planned_quad_runs_as_the_plain_quad(&shader, name);
+    }
+}
+
+#[test]
 fn a_quad_takes_the_derivatives_the_neighbours_runs_gave() {
     for (name, bytes) in [("ps_deriv", PS_DERIV), ("ps_mip", PS_MIP), ("ps_texture", PS_TEXTURE), ("ps_flow", PS_FLOW)] {
         quad_runs_as_pixels_do(&Shader::parse(bytes).unwrap(), name);

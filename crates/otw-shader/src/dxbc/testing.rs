@@ -276,6 +276,37 @@ pub fn quad_lanes_run_as_alone(shader: &Shader, name: &str) {
     }
 }
 
+/// A quad run by its plan ([`super::quad::Plan`], #1799) gives what the
+/// plain quad gives, bit for bit: outputs, depths, discards, whether a
+/// derivative diverged, and whether the run ends; on smooth inputs with
+/// derivatives and on random ones without, all lanes pixels or some.
+/// Returns how many rounds were compared.
+pub fn planned_quad_runs_as_the_plain_quad(shader: &Shader, name: &str) -> usize {
+    assert!(shader.runs_quads(), "{name} runs a quad at a time");
+    let mut seed = 0x51A7_E5EDu32;
+    let count = invocation(shader).inputs.len();
+    let mut rounds = 0;
+    for round in 0..400 {
+        let smooth = round % 2 == 0;
+        let lanes = quad_inputs(&mut seed, count, smooth);
+        let pixels = if round % 3 == 0 { ALL } else { (noise(&mut seed) % 15 + 1) as u8 };
+        let run = |plain: bool| {
+            let mut quad = quad_of(shader);
+            quad.plain = plain;
+            quad.inputs = lanes.clone();
+            let result = execute_quad(shader, &mut quad, &LaneBindings, Lanes4 { pixels, derivatives: smooth });
+            (result.is_ok(), quad)
+        };
+        let ((ok, planned), (plain_ok, plain)) = (run(false), run(true));
+        assert_eq!(ok, plain_ok, "{name} round {round}");
+        assert_eq!(planned.outputs, plain.outputs, "{name} round {round}");
+        assert_eq!(planned.depth.map(|d| d.map(f32::to_bits)), plain.depth.map(|d| d.map(f32::to_bits)), "{name} round {round}");
+        assert_eq!((planned.discarded, planned.divergent), (plain.discarded, plain.divergent), "{name} round {round}");
+        rounds += 1;
+    }
+    rounds
+}
+
 /// No run of `shader` on the checks' inputs ends between a quarter of
 /// [`CHECK_STEP_LIMIT`] and the whole of it: the limit is not near a run
 /// that ends, where a quad (which steps while any lane runs) and a pixel

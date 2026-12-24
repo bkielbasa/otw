@@ -104,6 +104,8 @@ pub struct Shader {
     pub helper: Option<decode::Program>,
     /// A pixel shader that runs a 2x2 quad at a time (see `quad`).
     pub quad: bool,
+    /// Its arithmetic planned for those runs (see `quad::plan`).
+    plan: quad::Plan,
 }
 
 /// A program's classes (the IFCE chunk): the class types, the class
@@ -193,7 +195,8 @@ impl Shader {
         program.link()?;
         let helper = if stage == Stage::Pixel { helper::helper(&program) } else { None };
         let quad = stage == Stage::Pixel && quad::supported(&program);
-        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), classes: Classes::default(), program, helper, quad })
+        let plan = if quad { quad::Plan::of(&program) } else { quad::Plan::default() };
+        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), classes: Classes::default(), program, helper, quad, plan })
     }
 
     /// Decode a DXBC container: its signatures (ISGN/ISG1, OSGN/OSG5/OSG1)
@@ -235,7 +238,8 @@ impl Shader {
         let program = decode::Program::decode(&tokens[2.min(length)..length])?;
         let helper = if stage == Stage::Pixel { helper::helper(&program) } else { None };
         let quad = stage == Stage::Pixel && quad::supported(&program);
-        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, patch, classes, program, helper, quad })
+        let plan = if quad { quad::Plan::of(&program) } else { quad::Plan::default() };
+        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, patch, classes, program, helper, quad, plan })
     }
 
     /// The decoded program's declarations (thread group, UAVs, the
@@ -287,6 +291,12 @@ impl Shader {
     /// derivatives).
     pub fn runs_quads(&self) -> bool {
         self.quad
+    }
+
+    /// How many of its instructions a quad's run takes from its plan
+    /// (see `quad::plan`).
+    pub fn planned_instructions(&self) -> usize {
+        self.plan.planned()
     }
 
     /// A geometry shader's input primitive (D3D10_SB_PRIMITIVE: 1 point,
