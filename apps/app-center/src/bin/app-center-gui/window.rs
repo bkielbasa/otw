@@ -2012,7 +2012,7 @@ fn fail(text: &str) {
 
 /// Opens the window; on its Updates page when `updates` (a click on the
 /// background check's notice).
-pub fn run(updates: bool) {
+pub fn run(page: Option<app_center::ui::app::Page>) {
     // The daily check for app updates starts at log-on from now on.
     crate::background::register_at_logon();
     let class = wide("OTWAppCenter");
@@ -2109,8 +2109,9 @@ pub fn run(updates: bool) {
             if let Some(gui) = g.borrow_mut().as_mut() {
                 gui.resize();
                 gui.run(effects);
-                if updates {
-                    let fx = gui.app.show_page(app_center::ui::app::Page::Updates);
+                // (The page its command line names, #1844.)
+                if let Some(page) = page {
+                    let fx = gui.app.show_page(page);
                     gui.run(fx);
                 }
                 gui.restart_caret();

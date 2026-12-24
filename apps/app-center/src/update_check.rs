@@ -23,6 +23,7 @@
 use crate::arp_version;
 use crate::error::Result;
 use crate::source::{Fetch, Source};
+use crate::ui::app::Page;
 use crate::upgrade::{self, Available, InstalledApp, State};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -40,6 +41,17 @@ pub const RUN_VALUE: &str = "OTW App Center updates";
 pub const BACKGROUND_ARG: &str = "--background";
 /// The command line option that opens the App Center on its Updates page.
 pub const UPDATES_ARG: &str = "--updates";
+/// The command line option that opens the App Center on a page, named by
+/// the next argument (`--page repositories`) or after `=`
+/// (`--page=repositories`): [`PAGES`]' names (#1844).
+pub const PAGE_ARG: &str = "--page";
+/// The pages `--page` names, as their tabs are called.
+pub const PAGES: [(&str, Page); 4] = [("discover", Page::Discover), ("updates", Page::Updates), ("installed", Page::Installed), ("repositories", Page::Repositories)];
+
+/// The page `--page` names (any case); `None`: none of them.
+pub fn page_named(name: &str) -> Option<Page> {
+    PAGES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|&(_, page)| page)
+}
 
 /// What the system says about power and the network.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -330,22 +342,49 @@ pub enum Mode {
     Window,
     /// The window, on its Updates page (a click on the notice).
     Updates,
+    /// The window, on the page `--page` names (Settings' "App
+    /// repositories...": Repositories, #1844). A name that is none of
+    /// [`PAGES`]: the window as it opens plainly, on its first page.
+    Page(Page),
     /// The background check.
     Background,
 }
 
 pub fn mode<I: IntoIterator<Item = S>, S: AsRef<str>>(args: I) -> Mode {
     let mut mode = Mode::Window;
+    let mut page_next = false;
     for a in args {
         let a = a.as_ref();
         if a.eq_ignore_ascii_case(BACKGROUND_ARG) {
             return Mode::Background;
         }
-        if a.eq_ignore_ascii_case(UPDATES_ARG) {
+        let named = if page_next {
+            page_next = false;
+            Some(a)
+        } else if a.eq_ignore_ascii_case(PAGE_ARG) {
+            page_next = true;
+            None
+        } else {
+            a.split_once('=').filter(|(option, _)| option.eq_ignore_ascii_case(PAGE_ARG)).map(|(_, name)| name)
+        };
+        if let Some(name) = named {
+            mode = page_named(name).map_or(Mode::Window, Mode::Page);
+        } else if a.eq_ignore_ascii_case(UPDATES_ARG) {
             mode = Mode::Updates;
         }
     }
     mode
+}
+
+impl Mode {
+    /// The page the window opens on (`None`: its first, as plainly).
+    pub fn page(self) -> Option<Page> {
+        match self {
+            Mode::Updates => Some(Page::Updates),
+            Mode::Page(page) => Some(page),
+            Mode::Window | Mode::Background => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -512,6 +551,22 @@ mod tests {
         assert_eq!(mode(Vec::<String>::new()), Mode::Window);
         assert_eq!(mode(["--updates"]), Mode::Updates);
         assert_eq!(mode(["--BACKGROUND"]), Mode::Background);
+        // #1844: --page and a page's name, each page's (any case), as the
+        // next argument or after `=`; an unknown name, or none, the first
+        // page as plainly; the background check wins.
+        for (name, page) in PAGES {
+            assert_eq!(mode(["--page", name]), Mode::Page(page), "{name}");
+            assert_eq!(mode([format!("--page={name}")]), Mode::Page(page), "{name}");
+            let upper = name.to_ascii_uppercase();
+            assert_eq!(mode(["--PAGE", upper.as_str()]).page(), Some(page), "{name}");
+        }
+        assert_eq!(mode(["--page", "repositories"]).page(), Some(Page::Repositories));
+        assert_eq!(mode(["--page", "nowhere"]), Mode::Window);
+        assert_eq!(mode(["--page", "nowhere"]).page(), None);
+        assert_eq!(mode(["--page"]), Mode::Window);
+        assert_eq!(mode(["--page", "installed", "--background"]), Mode::Background);
+        assert_eq!(mode(["--updates"]).page(), Some(Page::Updates));
+        assert_eq!(mode(Vec::<String>::new()).page(), None);
         assert_eq!(
             run_command(Path::new("C:\\Program Files\\OTW\\app-center-gui.exe")),
             "\"C:\\Program Files\\OTW\\app-center-gui.exe\" --background"

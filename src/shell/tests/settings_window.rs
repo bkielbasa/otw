@@ -914,9 +914,9 @@ fn the_taskbar_grows_with_the_scale() {
 
 /// #1810: Settings -> Updates has "App repositories..." beside its
 /// repositories: a click on it (or Enter once Tab has reached it) starts
-/// the App Center, where the repositories of programs are kept. (The App
-/// Center takes no page on its command line yet, #1844: it starts as from
-/// the Menu.) It is not there: the shell says so.
+/// the App Center, where the repositories of programs are kept, on its
+/// Repositories page (`--page repositories`, #1844). It is not there: the
+/// shell says so.
 #[test]
 fn app_repositories_in_settings_starts_the_app_center() {
     let mut f = fixture("app-repos-link");
@@ -932,7 +932,8 @@ fn app_repositories_in_settings_starts_the_app_center() {
     click(&mut f.shell, center(link));
     let started = f.shell.take_launch().expect("the App Center starts");
     assert!(started.path.eq_ignore_ascii_case("\\Program Files\\App Center\\app-center-gui.exe"), "{}", started.path);
-    assert_eq!(started.arguments, "");
+    assert_eq!(started.arguments, "--page repositories");
+    assert_eq!(started.arguments, crate::shell::updates::APP_CENTER_REPOSITORIES);
     // By the keyboard: Tab to it, Enter.
     f.shell.open_settings(settings::Section::Updates);
     f.shell.settings.as_mut().unwrap().updates.as_mut().unwrap().focus = None;
@@ -943,5 +944,5 @@ fn app_repositories_in_settings_starts_the_app_center() {
     }
     assert_eq!(f.shell.settings().unwrap().updates.as_ref().unwrap().focus, Some(crate::shell::update_repos::Focus::AppRepos));
     press(&mut f.shell, Key::Enter);
-    assert!(f.shell.take_launch().is_some(), "Enter starts it");
+    assert_eq!(f.shell.take_launch().expect("Enter starts it").arguments, "--page repositories");
 }

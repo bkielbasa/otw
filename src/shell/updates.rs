@@ -60,6 +60,9 @@ use crate::win32::user::Painter;
 pub const DIR: &str = "C:\\ProgramData\\OTW\\Updates";
 /// Where the App Center (and the helper) is installed.
 pub const APP_CENTER_DIR: &str = "C:\\Program Files\\App Center";
+/// The App Center's arguments that open it on its Repositories page
+/// (its `--page`, #1844).
+pub const APP_CENTER_REPOSITORIES: &str = "--page repositories";
 /// The helper that downloads.
 pub const HELPER: &str = "otw-update.exe";
 
@@ -1424,12 +1427,11 @@ impl super::Shell {
                 let what = update_repos::describe(&change, &self.updates.repos);
                 self.elevate_then_from(super::Pending::UpdateRepos(change), "OTW Update", &what, "OTW");
             }
-            // The App Center keeps the repositories of programs (#1810).
-            // (It takes no page to open on yet, #1844: it opens as it
-            // does from the Menu.)
+            // The App Center keeps the repositories of programs (#1810):
+            // it opens on its Repositories page (#1844).
             Outcome::OpenAppCenter => {
                 let program = join(&parse_path(APP_CENTER_DIR), "app-center-gui.exe");
-                return self.start_program(program, String::new());
+                return self.start_program(program, String::from(APP_CENTER_REPOSITORIES));
             }
         }
         self.refresh_updates_page();

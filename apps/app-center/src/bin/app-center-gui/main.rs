@@ -35,8 +35,8 @@ fn main() {
     match mode(std::env::args().skip(1)) {
         // At log-on: the daily check for app updates, out of sight.
         Mode::Background => background::run(),
-        Mode::Updates => window::run(true),
-        Mode::Window => window::run(false),
+        // The window, on the page asked for (`--updates`, `--page NAME`).
+        mode => window::run(mode.page()),
     }
 }
 
