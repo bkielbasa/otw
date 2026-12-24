@@ -1,0 +1,47 @@
+# Calls KeePassXC 2.8 and OBS Studio 33 make at start (#1916): GetFileVersionInfoSizeW of a bare file name.
+name: qt1916
+on:
+  push:
+    branches: [ci-kpxc]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin\x86, out | Out-Null
+          cl /nologo /W3 /MT qt1916.c version.lib /Febin/x86/qt1916.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\x86\qt1916.exe > out\qt1916-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\qt1916-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin\x64 | Out-Null
+          cl /nologo /W3 /MT qt1916.c version.lib /Febin/x64/qt1916.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\x64\qt1916.exe > out\qt1916-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\qt1916-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qt1916-${{ matrix.os }}
+          path: scripts/windows-oracle/out

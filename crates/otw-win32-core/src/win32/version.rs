@@ -103,9 +103,27 @@ fn path_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool)
     }
 }
 
-fn file_block(ctx: &ApiContext, path: &[u8]) -> Option<Vec<u8>> {
-    let host = crt::host_path_in(ctx, path)?;
-    version_block(&std::fs::read(host).ok()?)
+/// ERROR_FILE_NOT_FOUND.
+const NOT_FOUND: u32 = 2;
+/// ERROR_RESOURCE_DATA_NOT_FOUND: a file with no version block, or no name.
+const NO_VERSION: u32 = 1812;
+
+/// A file's version block, or the error Windows gives (`qt1916-windows.txt`,
+/// #1916). A name with no folder is looked for as a DLL loaded as a data
+/// file is (`module::find_data_file`): OBS Studio asks for "msvcp140.dll",
+/// which is in the system folder, and gave up when OTW looked in the
+/// current folder alone.
+fn file_block(ctx: &ApiContext, path: &[u8]) -> Result<Vec<u8>, u32> {
+    if path.is_empty() {
+        return Err(NO_VERSION);
+    }
+    let bytes = if path.iter().any(|&b| matches!(b, b'\\' | b'/' | b':')) {
+        let host = crt::host_path_in(ctx, path).filter(|host| host.is_file()).ok_or(NOT_FOUND)?;
+        std::sync::Arc::new(std::fs::read(host).map_err(|_| NOT_FOUND)?)
+    } else {
+        crate::win32::module::find_data_file(ctx, &String::from_utf8_lossy(path)).ok_or(NOT_FOUND)?.1
+    };
+    version_block(&bytes).ok_or(NO_VERSION)
 }
 
 /// A child block of `block` (a version structure) by key, as (start, length,
@@ -181,30 +199,34 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let value = match name {
         "GetFileVersionInfoSizeA" | "GetFileVersionInfoSizeW" => {
             let path = path_arg(ctx, memory, args[0], wide);
+            let block = file_block(ctx, &path);
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
-                eprintln!("[file] version of {:?}: {:?}", String::from_utf8_lossy(&path), file_block(ctx, &path).map(|b| b.len()));
+                eprintln!("[file] version of {:?}: {:?}", String::from_utf8_lossy(&path), block.as_ref().map(Vec::len));
             }
             if args[1] != 0 {
                 let _ = memory.write_u32(args[1], 0);
             }
-            match file_block(ctx, &path) {
-                Some(block) => block.len() as u32,
-                None => {
-                    ctx.shared.borrow_mut().last_error = 1813; // ERROR_RESOURCE_TYPE_NOT_FOUND
-                    0
-                }
-            }
+            // Found, the last error is 0.
+            let (size, error) = match block {
+                Ok(block) => (block.len() as u32, 0),
+                Err(error) => (0, error),
+            };
+            ctx.shared.borrow_mut().last_error = error;
+            size
         }
         "GetFileVersionInfoA" | "GetFileVersionInfoW" => {
             // (path, handle, size, buffer)
             let path = path_arg(ctx, memory, args[0], wide);
             match file_block(ctx, &path) {
-                Some(block) => {
+                Ok(block) => {
                     let length = block.len().min(args[2] as usize);
                     let _ = memory.write_bytes(args[3], &block[..length]);
                     1
                 }
-                None => 0,
+                Err(error) => {
+                    ctx.shared.borrow_mut().last_error = error;
+                    0
+                }
             }
         }
         // (language, buffer, its length in characters): the characters
@@ -410,6 +432,91 @@ mod tests {
         assert_eq!(dispatch(&ctx, &mut m, "VerQueryValueW", &[0x1000, 0x300, 0x400, 0x500]).unwrap().value, 1);
         assert_eq!(m.read_u64(0x400), Some(0x1000 + 40), "the whole pointer written");
         assert_eq!(m.read_u32(0x500), Some(52));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Memory of a 32-bit process.
+    #[derive(Default)]
+    struct Narrow(Sparse);
+    impl GuestMemory for Narrow {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+    }
+
+    #[test]
+    fn a_bare_file_name_is_looked_for_as_a_data_file_dll_is() {
+        // OBS Studio 33 checks the version of "msvcp140.dll", named with
+        // no folder, and quit ("Failed to get msvcp140.dll version info
+        // size") when OTW looked in the current folder alone (#1916).
+        // What Windows answered: scripts/windows-oracle/qt1916.c, the
+        // same on Server 2025 and 2022, 32- and 64-bit. (Its "loaded"
+        // cases name KERNEL32.dll, which OTW has no file of.)
+        let root = crate::win32::crt::TestDir::drive("version-search").kept();
+        let mut block = vec![0u8; 92];
+        block[0..2].copy_from_slice(&92u16.to_le_bytes());
+        block[2..4].copy_from_slice(&52u16.to_le_bytes());
+        block[6..36].copy_from_slice(&signature());
+        let dll = [b"MZ padding ".as_slice(), &block].concat();
+        for (folder, file) in [
+            ("WINDOWS/SYSTEM", "msvcp140.dll"),
+            ("WINDOWS/SYSTEM", "shlwapi.dll"),
+            ("app", "vfiapp.dll"),
+            ("cwd", "vficwd.dll"),
+            ("cwd/sub", "vfisub.dll"),
+            ("pathdir", "vfipath.dll"),
+        ] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            std::fs::write(root.join(folder).join(file), &dll).unwrap();
+        }
+        std::fs::write(root.join("cwd/plain.dll"), b"not a PE").unwrap();
+        let windows = include_str!("testdata/qt1916-windows.txt");
+        for wide in [true, false] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().program_path = b"C:\\app\\qt1916.exe".to_vec();
+            ctx.shared.borrow_mut().current_dir = b"C:\\cwd".to_vec();
+            crate::win32::env::set(&ctx, "PATH", Some("C:\\pathdir;C:\\WINDOWS"));
+            let mut memories: [Box<dyn GuestMemory>; 2] = [Box::new(Sparse::default()), Box::new(Narrow::default())];
+            for m in memories.iter_mut() {
+                let mut seen = 0;
+                for line in windows.lines().filter_map(|l| l.strip_prefix("vfi-")).filter(|l| !l.starts_with("loaded")) {
+                    let label = line.split(' ').next().unwrap();
+                    let name = match label {
+                        "system" => "shlwapi.dll",
+                        "system-noext" => "shlwapi",
+                        "msvcp140" => "msvcp140.dll",
+                        "appdir" => "vfiapp.dll",
+                        "cwd" => "vficwd.dll",
+                        "path" => "vfipath.dll",
+                        "relative" => "sub\\vfisub.dll",
+                        "relative-dot" => ".\\vficwd.dll",
+                        "nowhere" => "vfinowhere.dll",
+                        "noversion" => "plain.dll",
+                        "empty" => "",
+                        other => panic!("a case this test does not know: {other}"),
+                    };
+                    let text: Vec<u8> = if wide { name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() } else { [name.as_bytes(), &[0]].concat() };
+                    m.write_bytes(0x100, &text).unwrap();
+                    m.write_u32(0x80, 0xdead).unwrap();
+                    ctx.shared.borrow_mut().last_error = 0xbeef;
+                    let size = dispatch(&ctx, m.as_mut(), if wide { "GetFileVersionInfoSizeW" } else { "GetFileVersionInfoSizeA" }, &[0x100, 0x80]).unwrap().value;
+                    let error = ctx.shared.borrow().last_error;
+                    let info = if size != 0 { dispatch(&ctx, m.as_mut(), if wide { "GetFileVersionInfoW" } else { "GetFileVersionInfoA" }, &[0x100, 0, size, 0x1000]).unwrap().value } else { 0 };
+                    let handle = m.read_u32(0x80).unwrap();
+                    let got = format!("{label} size={} handle={handle} error={error} info={info}", if size != 0 { "nonzero" } else { "0" });
+                    assert_eq!(got, line, "wide={wide} ptr={}", m.ptr_size());
+                    seen += 1;
+                }
+                assert_eq!(seen, 11);
+            }
+        }
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }

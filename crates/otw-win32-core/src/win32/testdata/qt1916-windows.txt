@@ -1,0 +1,16 @@
+msvcp140-loaded=0 shlwapi-loaded=0
+vfi-loaded size=nonzero handle=0 error=0 info=1
+vfi-loaded-upper size=nonzero handle=0 error=0 info=1
+vfi-loaded-noext size=nonzero handle=0 error=0 info=1
+vfi-system size=nonzero handle=0 error=0 info=1
+vfi-system-noext size=nonzero handle=0 error=0 info=1
+vfi-msvcp140 size=nonzero handle=0 error=0 info=1
+vfi-appdir size=nonzero handle=0 error=0 info=1
+vfi-cwd size=nonzero handle=0 error=0 info=1
+vfi-path size=nonzero handle=0 error=0 info=1
+vfi-relative size=nonzero handle=0 error=0 info=1
+vfi-relative-dot size=nonzero handle=0 error=0 info=1
+vfi-nowhere size=0 handle=0 error=2 info=0
+vfi-noversion size=0 handle=0 error=1812 info=0
+vfi-empty size=0 handle=0 error=1812 info=0
+msvcp140-loaded-after=0 shlwapi-loaded-after=0 vfiapp-loaded-after=0
