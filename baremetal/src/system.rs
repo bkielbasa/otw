@@ -182,6 +182,28 @@ fn note_failure(what: &str, path: &str, error: otw_vm::fat32::Fat32Error) -> boo
 }
 
 impl Kernel {
+    /// The file at `path` made to hold `data`: on drive C: the clusters
+    /// promised to open files only if it is one's write-back (`promised`,
+    /// #1848); other drives and files in memory keep no promise.
+    fn write_whole(&self, path: &str, data: &[u8], promised: bool) -> bool {
+        if let Some((fs, rest)) = self.other(path) {
+            return Self::other_result("writing", path, fs.write_file(&rest, data));
+        }
+        let Some(path) = on_drive(path) else { return false };
+        if let Some(drive) = self.writable_drive() {
+            let started = crate::apic::now_us();
+            let written = if promised { drive.write_back_file(&path, data) } else { drive.write_file(&path, data) };
+            let written = written.map_or_else(|e| note_failure("writing", &path, e), |()| true);
+            crate::disk_stats::FILE_WRITES.add(data.len() as u64, crate::apic::now_us() - started);
+            return written;
+        }
+        if path.is_empty() || self.info(&alloc::format!("{DRIVE_C}/{}", parent(&path))).is_none_or(|i| !i.directory) {
+            return false;
+        }
+        self.files.lock().insert(key(&path), Some((name(&path).to_string(), data.to_vec())));
+        true
+    }
+
     /// The drive after C: a path is on, and the path within it.
     fn other(&self, path: &str) -> Option<(&dyn FileSystem, String)> {
         let (letter, rest) = split_other(path)?;
@@ -422,21 +444,11 @@ impl System for Kernel {
     }
 
     fn write_file(&self, path: &str, data: &[u8]) -> bool {
-        if let Some((fs, rest)) = self.other(path) {
-            return Self::other_result("writing", path, fs.write_file(&rest, data));
-        }
-        let Some(path) = on_drive(path) else { return false };
-        if let Some(drive) = self.writable_drive() {
-            let started = crate::apic::now_us();
-            let written = drive.write_file(&path, data).map_or_else(|e| note_failure("writing", &path, e), |()| true);
-            crate::disk_stats::FILE_WRITES.add(data.len() as u64, crate::apic::now_us() - started);
-            return written;
-        }
-        if path.is_empty() || self.info(&alloc::format!("{DRIVE_C}/{}", parent(&path))).is_none_or(|i| !i.directory) {
-            return false;
-        }
-        self.files.lock().insert(key(&path), Some((name(&path).to_string(), data.to_vec())));
-        true
+        self.write_whole(path, data, false)
+    }
+
+    fn write_back_file(&self, path: &str, data: &[u8]) -> bool {
+        self.write_whole(path, data, true)
     }
 
     fn write_file_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {

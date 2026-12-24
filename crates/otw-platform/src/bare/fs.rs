@@ -90,7 +90,7 @@ impl super::super::open_files::Store for Drives {
         system().read_file_at(path, offset, buffer)
     }
     fn write_whole(&self, path: &str, data: &[u8]) -> bool {
-        system().write_file(path, data)
+        system().write_back_file(path, data)
     }
     fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
         system().write_file_parts(path, size, parts)

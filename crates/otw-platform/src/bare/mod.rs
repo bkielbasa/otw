@@ -101,13 +101,20 @@ pub trait System: Send + Sync {
         Some(n)
     }
     fn write_file(&self, path: &str, data: &[u8]) -> bool;
+    /// `write_file` of an open file's contents written back (the lazy
+    /// writer's, its last handle let go): what it grew by was promised
+    /// (`promise`), and may take the room kept for it, which a file
+    /// written by `write_file` may not (#1848).
+    fn write_back_file(&self, path: &str, data: &[u8]) -> bool {
+        self.write_file(path, data)
+    }
     /// Change the file at `path` where it is: `size` bytes long (cut, or
     /// grown by zeros), then `parts` (offset, bytes) written over it;
     /// whether it was. Read, changed and written whole where the system
     /// writes no parts.
     fn write_file_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
         let Some(mut data) = self.read_file(path) else { return false };
-        crate::file_pages::patch(&mut data, size, parts) && self.write_file(path, &data)
+        crate::file_pages::patch(&mut data, size, parts) && self.write_back_file(path, &data)
     }
     /// Whether the file at `path`, `on_drive` bytes long on its drive,
     /// can be made `size` bytes long there: room on the drive (#1828).

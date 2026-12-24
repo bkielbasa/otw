@@ -578,8 +578,25 @@ impl Fat32FileSystem {
         Ok(false)
     }
 
-    /// `count` free clusters (not yet marked used).
+    /// `count` free clusters (not yet marked used) for what no promise
+    /// kept room for (#1848): a directory that grows, a new folder, a file
+    /// written whole while no handle holds it, a rename's new entry. The
+    /// clusters promised to files held in memory (`promise`) stay free for
+    /// their write-back: Err(Full) when fewer than `count` are free beyond
+    /// them.
     fn free_clusters(&self, state: &mut WriteState, count: usize) -> Result<Vec<u32>, Fat32Error> {
+        if count > 0 && state.promised > 0 && !self.has_free(state, state.promised + count as u64)? {
+            return Err(Fat32Error::Full);
+        }
+        self.promised_free_clusters(state, count)
+    }
+
+    /// `count` free clusters (not yet marked used) for a held file's
+    /// write-back (`write_parts`, `write_back_file`), whose growth was
+    /// promised: it may take the clusters promised, which its write-back
+    /// is what they were kept for (its promise is given back once it is
+    /// written, `unpromise`).
+    fn promised_free_clusters(&self, state: &mut WriteState, count: usize) -> Result<Vec<u32>, Fat32Error> {
         let mut found = Vec::with_capacity(count);
         if count == 0 {
             return Ok(found);
@@ -655,12 +672,15 @@ impl Fat32FileSystem {
         Ok(())
     }
 
-    /// New clusters holding `data` (none for no data), chained.
-    fn store(&self, state: &mut WriteState, data: &[u8]) -> Result<u32, Fat32Error> {
+    /// New clusters holding `data` (none for no data), chained; the
+    /// clusters promised to held files among them only if `promised` (a
+    /// write-back's, `promised_free_clusters`).
+    fn store(&self, state: &mut WriteState, data: &[u8], promised: bool) -> Result<u32, Fat32Error> {
         if data.len() as u64 > u32::MAX as u64 {
             return Err(Fat32Error::TooLarge(data.len() as u64));
         }
-        let clusters = self.free_clusters(state, data.len().div_ceil(self.cluster_bytes()))?;
+        let count = data.len().div_ceil(self.cluster_bytes());
+        let clusters = if promised { self.promised_free_clusters(state, count)? } else { self.free_clusters(state, count)? };
         self.write_clusters(&clusters, data)?;
         self.chain(&clusters)?;
         Ok(clusters.first().copied().unwrap_or(0))
@@ -809,8 +829,21 @@ impl Fat32FileSystem {
 
     // ── What programs do ──
 
-    /// Make the file at `path` hold `data` (made, or replaced).
+    /// Make the file at `path` hold `data` (made, or replaced): a file no
+    /// handle holds, which no promise kept room for (Err(Full) when the
+    /// clusters it needs are promised to held files, #1848).
     pub fn write_file(&self, path: &str, data: &[u8]) -> Result<(), Fat32Error> {
+        self.write_file_as(path, data, false)
+    }
+
+    /// `write_file` of a held file's contents written back (the lazy
+    /// writer's, a handle let go): what it grew by was promised
+    /// (`promise`), so it may take promised clusters (#1848).
+    pub fn write_back_file(&self, path: &str, data: &[u8]) -> Result<(), Fat32Error> {
+        self.write_file_as(path, data, true)
+    }
+
+    fn write_file_as(&self, path: &str, data: &[u8], promised: bool) -> Result<(), Fat32Error> {
         let mut state = self.lock_writer()?;
         let components = normalize_path(path);
         let Some((name, parents)) = components.split_last() else {
@@ -823,12 +856,12 @@ impl Fat32FileSystem {
             return Err(Fat32Error::IsADirectory(path.to_string()));
         }
         let now = fat_time((self.clock)());
-        let first = match self.store(&mut state, data) {
+        let first = match self.store(&mut state, data, promised) {
             Ok(first) => first,
             // No room for a second copy: the old file's clusters take the
             // new data (#125).
             Err(Fat32Error::Full) if existing.as_ref().is_some_and(|f| f.entry.cluster >= 2) => {
-                self.replace_in_place(&mut state, parent, existing.as_ref().unwrap(), data, now)?;
+                self.replace_in_place(&mut state, parent, existing.as_ref().unwrap(), data, now, promised)?;
                 return self.volume.flush();
             }
             Err(error) => return Err(error),
@@ -870,14 +903,15 @@ impl Fat32FileSystem {
     /// part-way (the power, a disk error), the file holds part old, part
     /// new data, which a copy beside the old would not; there was no room
     /// for that copy.
-    fn replace_in_place(&self, state: &mut Writing<'_>, parent: u32, found: &Found, data: &[u8], now: (u16, u16)) -> Result<(), Fat32Error> {
+    /// (Promised clusters taken only if `promised`, as by `store`.)
+    fn replace_in_place(&self, state: &mut Writing<'_>, parent: u32, found: &Found, data: &[u8], now: (u16, u16), promised: bool) -> Result<(), Fat32Error> {
         self.forget_chain(found.entry.cluster);
         let old = self.cluster_chain(found.entry.cluster)?;
         let needed = data.len().div_ceil(self.cluster_bytes());
         let kept = needed.min(old.len());
         // Growing: the clusters added (none if there is no room for them),
         // filled and chained among themselves first.
-        let added = self.free_clusters(state, needed - kept)?;
+        let added = if promised { self.promised_free_clusters(state, needed - kept)? } else { self.free_clusters(state, needed - kept)? };
         let split = kept * self.cluster_bytes();
         if !added.is_empty() {
             self.write_clusters(&added, &data[split..])?;
@@ -1245,7 +1279,8 @@ impl Fat32FileSystem {
         let needed = size.div_ceil(cluster_bytes) as usize;
         // (A chain longer than its file, left by a cut: the file's still.)
         let kept = needed.min(chain.len());
-        let added = self.free_clusters(&mut state, needed - kept)?;
+        // (A held file's write-back: what it grew by was promised, #1848.)
+        let added = self.promised_free_clusters(&mut state, needed - kept)?;
         let mut clusters = chain[..kept].to_vec();
         clusters.extend_from_slice(&added);
         // Zeros where the file grows and no part goes (the old last

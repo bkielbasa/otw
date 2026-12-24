@@ -29,7 +29,7 @@ impl Store for Drive<'_> {
         self.0.read_at(path, offset, buffer).ok()
     }
     fn write_whole(&self, path: &str, data: &[u8]) -> bool {
-        self.0.write_file(path, data).is_ok()
+        self.0.write_back_file(path, data).is_ok()
     }
     fn write_parts(&self, path: &str, size: u64, parts: &[(u64, &[u8])]) -> bool {
         self.0.write_parts(path, size, parts).is_ok()
@@ -43,6 +43,53 @@ impl Store for Drive<'_> {
     fn unpromise(&self, _: &str, from: u64, to: u64) {
         self.0.unpromise(from, to)
     }
+}
+
+/// #1848: what no promise kept room for (a file written whole while no
+/// handle holds it, one replaced so, a directory that grows, a new
+/// folder) takes no cluster promised to the files held in memory: it
+/// fails with Full and changes nothing; the held files' write-backs (whole
+/// and in parts) then get the room they were promised.
+#[test]
+fn what_no_promise_kept_room_for_leaves_the_promised_clusters_free() {
+    let fs = volume(10);
+    fs.write_file("/held1.bin", b"").unwrap();
+    fs.write_file("/held2.bin", b"").unwrap();
+    assert_eq!(fs.promise(0, 3 * 512), Ok(Some(3 * 512)));
+    assert_eq!(fs.promise(0, 3 * 512), Ok(Some(3 * 512)));
+    // Four clusters beyond the six promised: a file of five does not fit
+    // (nor beside them, nor in its own clusters), one of four does.
+    assert_eq!(fs.write_file("/big.bin", &[1; 5 * 512]), Err(Fat32Error::Full));
+    assert_eq!(fs.free_cluster_count().unwrap(), 10);
+    fs.write_file("/b.bin", &[2; 4 * 512]).unwrap();
+    assert_eq!(fs.free_cluster_count().unwrap(), 6);
+    assert_eq!(fs.write_file("/b.bin", &[3; 5 * 512]), Err(Fat32Error::Full), "replaced in place, it needs one more");
+    assert_eq!(fs.read_file("/b.bin").unwrap(), vec![2; 4 * 512]);
+    assert_eq!(fs.create_dir("/Folder"), Err(Fat32Error::Full));
+    // The root directory's cluster filled with entries: the one that
+    // needs another cluster is refused.
+    let refused = (0..64).map(|i| fs.write_file(&alloc::format!("/e{i}"), b"")).find(|r| r.is_err());
+    assert_eq!(refused, Some(Err(Fat32Error::Full)));
+    assert_eq!(fs.free_cluster_count().unwrap(), 6);
+    assert_eq!(fs.promised_clusters(), 6);
+    // The write-backs take what was kept for them.
+    fs.write_back_file("/held1.bin", &[4; 3 * 512]).unwrap();
+    fs.unpromise(0, 3 * 512);
+    fs.write_parts("/held2.bin", 3 * 512, &[(0, &[5; 3 * 512])]).unwrap();
+    fs.unpromise(0, 3 * 512);
+    assert_eq!(fs.free_cluster_count().unwrap(), 0);
+    assert_eq!(fs.read_file("/held1.bin").unwrap(), vec![4; 3 * 512]);
+    assert_eq!(fs.read_file("/held2.bin").unwrap(), vec![5; 3 * 512]);
+    assert_eq!(fs.promised_clusters(), 0);
+}
+
+/// With nothing promised, a file written whole takes the last free
+/// clusters as before (#1848 counts only promises).
+#[test]
+fn with_nothing_promised_the_last_clusters_are_anyones() {
+    let fs = volume(3);
+    fs.write_file("/a.bin", &[1; 3 * 512]).unwrap();
+    assert_eq!(fs.free_cluster_count().unwrap(), 0);
 }
 
 #[test]
