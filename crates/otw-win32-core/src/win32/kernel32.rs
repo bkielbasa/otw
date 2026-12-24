@@ -26,6 +26,21 @@ fn set_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().last_error = code;
 }
 
+/// The error CreateDirectory gives a path whose names hold what no
+/// name may (`shdir1863.c`, #1863): ERROR_INVALID_NAME for `"*<>?|`,
+/// ERROR_DIRECTORY for a colon past the drive's (a stream's name).
+pub(crate) fn bad_folder_name(path: &[u8]) -> Option<u32> {
+    let path = path.strip_prefix(b"\\\\?\\").unwrap_or(path);
+    let names = if path.get(1) == Some(&b':') { &path[2..] } else { path };
+    if names.iter().any(|b| b"\"*<>?|".contains(b)) {
+        Some(123)
+    } else if names.contains(&b':') {
+        Some(267)
+    } else {
+        None
+    }
+}
+
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -1483,6 +1498,10 @@ fn dispatch_call(
             if let Some(done) = crate::win32::netfs::directory(ctx, &path, name == "CreateDirectoryA") {
                 return ok(done);
             }
+            if let Some(code) = (name == "CreateDirectoryA").then(|| bad_folder_name(&path)).flatten() {
+                set_error(ctx, code);
+                return ok(0);
+            }
             // A folder that is there already is reported so, whoever asks
             // (before whether they may make folders in its parent):
             // NSIS makes each folder of a path in turn, and a standard
@@ -1548,6 +1567,9 @@ fn dispatch_call(
                         match error.kind() {
                             std::io::ErrorKind::AlreadyExists => 183, // ERROR_ALREADY_EXISTS
                             std::io::ErrorKind::NotFound => 3,        // ERROR_PATH_NOT_FOUND
+                            // A folder under a file: no path to it, as on
+                            // Windows (`shdir1863.c`, #1863).
+                            _ if creating && crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).is_ok_and(|host| host.parent().is_some_and(|up| !up.is_dir()))) => 3,
                             _ => 5,                                    // ERROR_ACCESS_DENIED
                         },
                     );

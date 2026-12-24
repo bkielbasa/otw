@@ -125,7 +125,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "PathIsExe" | "DriveType" | "IsNetDrive" | "SignalFileOpen" | "IsLFNDrive"
         | "SHSetInstanceExplorer" | "ILCreateFromPathA" | "SHRevokeDragDrop" => 1,
         "SHRegisterDragDrop" | "SHAppBarMessage" | "SHGetPathFromIDListA" => 2,
-        "SHGetSetSettings" | "SHGetRealIDL" | "ILAppendID" | "SHILCreateFromPath" => 3,
+        "SHGetSetSettings" | "SHGetRealIDL" | "ILAppendID" | "SHILCreateFromPath" | "SHCreateDirectoryExW"
+        | "SHCreateDirectoryExA" => 3,
         "ParseField" | "CIDLData_CreateFromIDArray" | "SHBindToParent" | "SHFind_InitMenuPopup" | "ShellAboutW" => 4,
         "SHGetDataFromIDListA" | "SHGetFolderPathA" => 5,
         "SHChangeNotifyRegister" => 6,
@@ -261,6 +262,87 @@ fn text_aw(memory: &mut dyn GuestMemory, va: u32) -> String {
     }
 }
 
+const ERROR_PATH_NOT_FOUND: u32 = 3;
+const ERROR_ACCESS_DENIED: u32 = 5;
+const ERROR_BAD_PATHNAME: u32 = 161;
+const ERROR_FILENAME_EXCED_RANGE: u32 = 206;
+const BACKSLASH: u16 = b'\\' as u16;
+
+/// SHCreateDirectoryEx (and SHCreateDirectory, the same without the
+/// security): makes the folder and every folder missing above it, and
+/// answers a Win32 error code it also leaves as the last error. As
+/// Windows does (`shdir1863.c`, runs 51522508017 and 51522886957):
+/// 0 for a new folder; ERROR_ALREADY_EXISTS for a folder or a file that
+/// is there; ERROR_BAD_PATHNAME for an empty or relative path (`C:x` and
+/// `\x` are not relative); ERROR_FILENAME_EXCED_RANGE for a path of 248
+/// characters or more (MAX_PATH - 12), with ERROR_PATH_NOT_FOUND as the
+/// last error past MAX_PATH; ERROR_ACCESS_DENIED for a drive's root; and
+/// otherwise what CreateDirectory left: ERROR_PATH_NOT_FOUND through a
+/// file or on no drive. Only backslashes divide the folders it makes.
+fn create_directory_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u16]) -> u32 {
+    let (code, last_error) = create_directory_ex_code(ctx, memory, path);
+    ctx.shared.borrow_mut().last_error = last_error;
+    code
+}
+
+fn create_directory_ex_code(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u16]) -> (u32, u32) {
+    let colon = path.get(1) == Some(&(b':' as u16));
+    if path.is_empty() || !(colon || path[0] == BACKSLASH) {
+        return (ERROR_BAD_PATHNAME, ERROR_BAD_PATHNAME);
+    }
+    if path.len() >= 248 {
+        let last = if path.len() < 260 { ERROR_FILENAME_EXCED_RANGE } else { ERROR_PATH_NOT_FOUND };
+        return (ERROR_FILENAME_EXCED_RANGE, last);
+    }
+    // A drive's root (`C:\`, or `C:` when C's current folder is its root).
+    if colon && path[2..].iter().all(|&unit| unit == BACKSLASH) {
+        let ascii: Vec<u8> = path.iter().map(|&unit| if unit < 0x80 { unit as u8 } else { b'_' }).collect();
+        let full = crate::win32::crt::absolute(ctx, &ascii);
+        if full.len() <= 3 && full.get(1) == Some(&b':') {
+            return (ERROR_ACCESS_DENIED, ERROR_ACCESS_DENIED);
+        }
+    }
+    let code = create_tree(ctx, memory, path, 0);
+    (code, code)
+}
+
+/// Make `path`, first its parent (up to its last backslash but one at its
+/// end) when CreateDirectory finds no path to it.
+fn create_tree(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u16], depth: usize) -> u32 {
+    let code = create_one(ctx, memory, path);
+    if code != ERROR_PATH_NOT_FOUND || depth > 128 {
+        return code;
+    }
+    let mut end = path.len();
+    while end > 0 && path[end - 1] == BACKSLASH {
+        end -= 1;
+    }
+    let Some(cut) = path[..end].iter().rposition(|&unit| unit == BACKSLASH) else {
+        return code;
+    };
+    let parent = &path[..cut];
+    // No parent to make above a root (`C:`, `\`, `\\?\C:`).
+    if parent.is_empty() || parent.last() == Some(&(b':' as u16)) || parent.iter().all(|&unit| unit == BACKSLASH || unit == b'?' as u16) {
+        return code;
+    }
+    match create_tree(ctx, memory, parent, depth + 1) {
+        0 | 183 => create_one(ctx, memory, path),
+        failed => failed,
+    }
+}
+
+/// CreateDirectoryW of one path: 0 or its last error.
+fn create_one(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u16]) -> u32 {
+    let Some(va) = ctx.shared.borrow().heap.alloc((path.len() as u32 + 1) * 2) else {
+        return 8; // ERROR_NOT_ENOUGH_MEMORY
+    };
+    unicode::write_wide(memory, va, path, true);
+    let call = ImportName::ByName("CreateDirectoryW".into());
+    let made = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &call, &[va, 0], 0).map_or(0, |outcome| outcome.value);
+    ctx.shared.borrow().heap.free(va);
+    if made != 0 { 0 } else { ctx.shared.borrow().last_error }
+}
+
 pub fn dispatch(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -387,13 +469,15 @@ pub fn dispatch(
                 None => 0,
             }
         }
-        "SHCreateDirectory" => {
-            let path = read_aw(memory, args[1]);
-            match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::CreateFolder) {
-                Ok(host) if std::fs::create_dir_all(&host).is_ok() => 0,
-                Ok(_) => 3, // ERROR_PATH_NOT_FOUND
-                Err(code) => code,
-            }
+        // (hwnd, path[, security]): Unicode on NT; ordinal 165 is ANSI on
+        // Windows 95, which `text_aw` tells apart.
+        "SHCreateDirectory" | "SHCreateDirectoryExW" | "SHCreateDirectoryExA" => {
+            let path: Vec<u16> = match name {
+                "SHCreateDirectoryExW" => unicode::read_wstr(memory, args[1]),
+                "SHCreateDirectoryExA" => unicode::ansi_to_wide(&read_cstr(memory, args[1])),
+                _ => text_aw(memory, args[1]).encode_utf16().collect(),
+            };
+            create_directory_ex(ctx, memory, &path)
         }
         "SHCLSIDFromString" => {
             let text = String::from_utf8_lossy(&read_aw(memory, args[0])).into_owned();
@@ -591,3 +675,7 @@ mod tests {
         assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x4000)), "C:\\Users\\Łukasz Żółw\\Documents");
     }
 }
+
+#[cfg(test)]
+#[path = "shell_dir_tests.rs"]
+mod dir_tests;
