@@ -189,6 +189,25 @@ fn get_proc_address_finds_what_firefox_looks_up_at_start() {
 }
 
 #[test]
+fn shfolder_from_system32_has_shell32s_folder_functions() {
+    // Inno Setup's setup (WinSCP 6.7.2's) loads C:\Windows\System32\
+    // shfolder.dll by its whole path, raises "failed to load" when that
+    // gives NULL, and gets SHGetFolderPathW of it (#1850).
+    for x64 in [false, true] {
+        let (ctx, mut memory) = with_thunks(x64);
+        let path = if x64 { "C:\\WINDOWS\\System32\\shfolder.dll" } else { "C:\\WINDOWS\\SYSTEM32\\SHFOLDER.DLL" };
+        let _ = memory.write_bytes(0x100, &[path.as_bytes(), b"\0"].concat());
+        let load = crate::kernel::pe::ImportName::ByName("LoadLibraryA".into());
+        let module = crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &load, &[0x100], 0).unwrap().value;
+        assert_ne!(module, 0, "{path}");
+        assert_eq!(module, module_handle(&ctx, &mut memory, "shell32.dll"), "SHELL32's");
+        for name in ["SHGetFolderPathW", "SHGetFolderPathA"] {
+            assert_ne!(proc_address(&ctx, &mut memory, module, name), 0, "{name}");
+        }
+    }
+}
+
+#[test]
 fn get_proc_address_finds_the_ui_language_functions_delphi_calls() {
     // The Delphi run-time (Inno Setup 6's setup stub, 32-bit) looks these
     // up in kernel32.dll at start and calls them without checking for

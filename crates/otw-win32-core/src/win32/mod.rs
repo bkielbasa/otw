@@ -396,6 +396,10 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
     match lower.as_str() {
         "combase.dll" | "combase" => return Some("OLE32.dll"),
         "kernelbase.dll" | "kernelbase" => return Some("KERNEL32.dll"),
+        // SHGetFolderPathA and W of SHFOLDER.dll, the DLL programs for
+        // Windows before 2000 shipped, are SHELL32's: Inno Setup loads it
+        // from System32 at start and stops when it is not there (#1850).
+        "shfolder.dll" | "shfolder" => return Some("SHELL32.dll"),
         "ucrtbase.dll" | "ucrtbase" | "msvcp_win.dll" => return Some("ucrtbase.dll"),
         _ => {}
     }
