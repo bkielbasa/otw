@@ -182,8 +182,9 @@ fn libreoffice_installs_through_msiexec_and_shows_its_start_center() {
             panic!("{}: {e}", path.display());
         }
     }
-    // Cached without its cabinet, as Windows Installer caches it.
-    let cached: Vec<u64> = fs::read_dir(drive.join("WINDOWS/Installer")).unwrap().flatten().map(|e| e.metadata().unwrap().len()).collect();
+    // Cached without its cabinet, as Windows Installer caches it. (The
+    // product's own folder beside it holds its shortcuts' icons, #38.)
+    let cached: Vec<u64> = fs::read_dir(drive.join("WINDOWS/Installer")).unwrap().flatten().map(|e| e.metadata().unwrap()).filter(|m| m.is_file()).map(|m| m.len()).collect();
     assert!(cached.len() == 1 && cached[0] < 50 << 20, "the cached package: {cached:?}");
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
     assert!(apps.iter().any(|a| a.name.starts_with("LibreOffice")), "not listed in Apps: {apps:?}");
