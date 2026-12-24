@@ -34,9 +34,9 @@ fn tab(page: &mut Page, back: bool) -> Option<Focus> {
 #[test]
 fn tab_goes_through_the_page_in_order_and_round() {
     let mut page = page();
-    assert_eq!(page.order(), [Focus::Check, Focus::Switch(0), Focus::Switch(1), Focus::Remove(1), Focus::Add]);
-    let forward: Vec<Option<Focus>> = (0..6).map(|_| tab(&mut page, false)).collect();
-    assert_eq!(forward, [Some(Focus::Check), Some(Focus::Switch(0)), Some(Focus::Switch(1)), Some(Focus::Remove(1)), Some(Focus::Add), Some(Focus::Check)]);
+    assert_eq!(page.order(), [Focus::Check, Focus::AppRepos, Focus::Switch(0), Focus::Switch(1), Focus::Remove(1), Focus::Add]);
+    let forward: Vec<Option<Focus>> = (0..7).map(|_| tab(&mut page, false)).collect();
+    assert_eq!(forward, [Some(Focus::Check), Some(Focus::AppRepos), Some(Focus::Switch(0)), Some(Focus::Switch(1)), Some(Focus::Remove(1)), Some(Focus::Add), Some(Focus::Check)]);
     assert_eq!(tab(&mut page, true), Some(Focus::Add));
     // From nothing, Shift+Tab: the last.
     page.focus = None;
@@ -46,6 +46,7 @@ fn tab_goes_through_the_page_in_order_and_round() {
     let rows = &page.view.repos;
     assert_eq!(order(false, true, rows, true), [
         Focus::Main,
+        Focus::AppRepos,
         Focus::Switch(0),
         Focus::Switch(1),
         Focus::Remove(1),

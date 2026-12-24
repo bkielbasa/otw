@@ -81,6 +81,9 @@ pub enum Focus {
     Check,
     /// The main button (Download and install, Restart now).
     Main,
+    /// "App repositories...": the App Center, where the repositories of
+    /// programs are (#1810).
+    AppRepos,
     /// Repository `n`'s switch, its Remove button.
     Switch(usize),
     Remove(usize),
@@ -103,6 +106,8 @@ pub enum Outcome {
     Probe(String),
     /// Change the repositories (an administrator first).
     Change(Change),
+    /// Start the App Center, for its repositories of programs (#1810).
+    OpenAppCenter,
 }
 
 /// The Add form's fields.
@@ -226,9 +231,10 @@ impl AddForm {
 }
 
 /// The page's Tab order: Check now (when it can be pressed), the main
-/// button (when there is one), each repository's switch and its Remove
-/// (added ones only), then "Add a repository..." or the open form's
-/// fields and buttons.
+/// button (when there is one), "App repositories..." (beside the
+/// repositories' title), each repository's switch and its Remove (added
+/// ones only), then "Add a repository..." or the open form's fields and
+/// buttons.
 pub fn order(can_check: bool, main: bool, rows: &[RepoRow], form: bool) -> Vec<Focus> {
     let mut order = Vec::new();
     if can_check {
@@ -237,6 +243,7 @@ pub fn order(can_check: bool, main: bool, rows: &[RepoRow], form: bool) -> Vec<F
     if main {
         order.push(Focus::Main);
     }
+    order.push(Focus::AppRepos);
     for (i, row) in rows.iter().enumerate() {
         order.push(Focus::Switch(i));
         if !row.builtin {

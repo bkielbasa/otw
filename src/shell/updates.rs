@@ -983,6 +983,11 @@ fn row_lines((name, installed, size, from): &(String, String, String, String), w
 /// A repository's row: its name and address, then how its last look went.
 const REPO_ROW: i32 = 40;
 
+/// The button that starts the App Center for its repositories of programs
+/// (#1810), and its width.
+pub const APP_REPOS_LABEL: &str = "App repositories...";
+const APP_REPOS_W: i32 = 150;
+
 pub struct Page {
     pub rect: Rect,
     pub view: View,
@@ -1076,6 +1081,11 @@ impl Page {
         Rect::sized(row.right - 80 - 14 - form::SWITCH_W, row.top + 8, form::SWITCH_W, form::SWITCH_H)
     }
 
+    /// "App repositories...", beside the repositories' title (#1810).
+    pub fn app_repos_rect(&self) -> Rect {
+        Rect::sized(self.rect.right - 18 - APP_REPOS_W, self.repos_top() + 4, APP_REPOS_W, BUTTON_H)
+    }
+
     pub fn add_rect(&self) -> Rect {
         Rect::sized(self.left(), self.repo_rect(self.view.repos.len()).top + 6, 170, BUTTON_H)
     }
@@ -1108,6 +1118,7 @@ impl Page {
         match focus {
             Focus::Check => self.check_rect(),
             Focus::Main => self.action_rect(),
+            Focus::AppRepos => self.app_repos_rect(),
             Focus::Switch(i) => self.switch_rect(i),
             Focus::Remove(i) => self.remove_rect(i),
             Focus::Add => self.add_rect(),
@@ -1129,6 +1140,7 @@ impl Page {
             Focus::Check if self.view.can_check => Outcome::Act(Action::CheckNow),
             Focus::Check => Outcome::Nothing,
             Focus::Main => self.view.action.map_or(Outcome::Nothing, Outcome::Act),
+            Focus::AppRepos => Outcome::OpenAppCenter,
             Focus::Switch(i) => row(i).map_or(Outcome::Nothing, |r| Outcome::Change(Change::Switch(r.id, !r.enabled))),
             Focus::Remove(i) => row(i).filter(|r| !r.builtin).map_or(Outcome::Nothing, |r| Outcome::Change(Change::Remove(r.id))),
             Focus::Add => {
@@ -1289,7 +1301,10 @@ impl Page {
         let (left, width) = (self.left(), self.width());
         let mut y = self.repos_top();
         p.utext(left, y, "Repositories", theme::text(), true);
-        p.utext(left, y + 18, &fit("Where OTW looks for updates. Changing them needs an administrator.", width), theme::text_dim(), false);
+        let link = self.app_repos_rect();
+        p.utext(left, y + 18, &fit("Where OTW looks for updates. Changing them needs an administrator.", link.left - 10 - left), theme::text_dim(), false);
+        // The programs' repositories are the App Center's (#1810).
+        form::button(p, link, APP_REPOS_LABEL, false, true);
         y += 40;
         if let Some(warning) = &v.repos_warning {
             for line in wrap(warning, width) {
@@ -1408,6 +1423,13 @@ impl super::Shell {
             Outcome::Change(change) => {
                 let what = update_repos::describe(&change, &self.updates.repos);
                 self.elevate_then_from(super::Pending::UpdateRepos(change), "OTW Update", &what, "OTW");
+            }
+            // The App Center keeps the repositories of programs (#1810).
+            // (It takes no page to open on yet, #1844: it opens as it
+            // does from the Menu.)
+            Outcome::OpenAppCenter => {
+                let program = join(&parse_path(APP_CENTER_DIR), "app-center-gui.exe");
+                return self.start_program(program, String::new());
             }
         }
         self.refresh_updates_page();
