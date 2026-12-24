@@ -177,6 +177,22 @@ pub struct Pipe {
     /// client's (0 until one opens it), which GetNamedPipeClientProcessId
     /// and GetNamedPipeServerProcessId give (#1853).
     pub pids: [u32; 2],
+    /// The reads waiting for each side, and how many of its bytes in
+    /// `inbound` writes handed to them as they came (`ipc::handed`,
+    /// #1905): a disconnect leaves those to their readers.
+    pub readers: [Vec<Reader>; 2],
+    pub handed: [usize; 2],
+}
+
+/// A read waiting on a pipe end (`ipc::handed`): its process, its thread
+/// (or OVERLAPPED), the bytes it asked for, whether a write handed it its
+/// data yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Reader {
+    pub pid: u32,
+    pub key: u32,
+    pub len: u32,
+    pub served: bool,
 }
 
 /// A write that did not fit in its reader's buffer (`ipc::quota`): its

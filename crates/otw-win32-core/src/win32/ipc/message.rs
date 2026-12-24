@@ -48,6 +48,8 @@ impl Pipe {
         if self.message {
             self.messages[to].push_back(bytes.len());
         }
+        // (A reader waiting for them has them, #1905.)
+        super::handed::hand(self, to, bytes.len());
     }
 
     /// Whether anything waits for `side`: bytes, or an empty message.

@@ -1,0 +1,40 @@
+wait-read connect ret=1 gle=0
+wait-read write1 ret=1 gle=0 wrote=12
+wait-read read1 ret=1 gle=0 got=12 text=reply-12byte
+wait-read disconnect ret=1 gle=0
+wait-read read2 ret=0 gle=233 got=0 text=
+wait-read2 connect ret=1 gle=0
+wait-read2 write1 ret=1 gle=0 wrote=12
+wait-read2 read1 ret=1 gle=0 got=12 text=reply-12byte
+wait-read2 write2 ret=1 gle=0 wrote=5
+wait-read2 read2 ret=1 gle=0 got=5 text=two-5
+wait-read2 disconnect ret=1 gle=0
+wait-read2 read3 ret=0 gle=233 got=0 text=
+late-read connect ret=1 gle=0
+late-read write1 ret=1 gle=0 wrote=12
+late-read disconnect ret=1 gle=0
+late-read read1 ret=0 gle=233 got=0 text=
+transact connect ret=1 gle=0
+transact server-read ret=1 got=36
+transact write1 ret=1 gle=0 wrote=12
+transact transact ret=1 gle=0 got=12 text=reply-12byte
+transact disconnect ret=1 gle=0
+transact read2 ret=0 gle=233 got=0 text=
+bytes-wait connect ret=1 gle=0
+bytes-wait write1 ret=1 gle=0 wrote=12
+bytes-wait write2 ret=1 gle=0 wrote=5
+bytes-wait read1 ret=1 gle=0 got=12 text=reply-12byte
+bytes-wait disconnect ret=1 gle=0
+bytes-wait read2 ret=0 gle=233 got=0 text=
+bytes-wait read3 ret=0 gle=233 got=0 text=
+ov-read connect ret=1 gle=0
+ov-read start ret=0 gle=997
+ov-read write1 ret=1 gle=0 wrote=12
+ov-read result ret=1 gle=0 got=12 internal=0 text=reply-12byte
+ov-read disconnect ret=1 gle=0
+transact-child connect ret=1 gle=0
+transact-child server-read ret=1 got=36
+transact-child write1 ret=1 wrote=12
+transact-child disconnect ret=1
+transact-child transact ret=1 gle=0 got=12 text=reply-12byte
+transact-child read2 ret=0 gle=233 got=0 text=

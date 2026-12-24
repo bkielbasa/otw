@@ -20,7 +20,8 @@
 //!
 //! The client's handles are moved to a pipe of their own (`kobj`'s
 //! `move_pipe_end`), marked disconnected, so that the instance takes its
-//! next client while the old handles stay dead.
+//! next client while the old handles stay dead. What writes handed the
+//! client's reads that were waiting goes with them (`handed`, #1905).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -59,7 +60,14 @@ pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, 
         }
         let client_open = !p.closed[1] && p.handles[1] > 0;
         let mut ended: Vec<u64> = p.stalled.iter().flatten().map(|s| s.id).collect();
+        // (What writes handed the client's waiting reads stays theirs,
+        // `handed`, #1905.)
+        let (bytes, messages, readers, handed) = super::handed::carried(p, 1);
         let remnant = client_open.then(|| Pipe {
+            inbound: [std::collections::VecDeque::new(), bytes],
+            messages: [std::collections::VecDeque::new(), messages],
+            readers: [Vec::new(), readers],
+            handed: [0, handed],
             name: p.name.clone(),
             handles: [0, p.handles[1]],
             connected: true,
@@ -84,6 +92,8 @@ pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, 
         p.mode[1] = 0;
         p.ports[1] = None;
         for side in 0..2 {
+            p.readers[side].clear();
+            p.handed[side] = 0;
             p.inbound[side].clear();
             p.messages[side].clear();
             p.stalled[side].clear();

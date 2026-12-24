@@ -1,0 +1,99 @@
+//! A write to a pipe end whose reader waits is that reader's at once
+//! (#1905). Crashpad's handler answers a client's TransactNamedPipe with
+//! WriteFile and then DisconnectNamedPipe, no FlushFileBuffers between;
+//! a disconnect drops what was not read (`disconnect`), and OTW's waiting
+//! reader, which takes its bytes only when its thread next runs, lost the
+//! reply: Audacity 4 logged "failed start crash handler".
+//!
+//! As measured on Windows (`pipe1905.c`, run 51575479305, Server 2025
+//! and 2022, x86 and x64): a client blocked in ReadFile, in
+//! TransactNamedPipe (in this process or another) or with an overlapped
+//! ReadFile pending, when the server writes its reply and disconnects at
+//! once, gets the reply (TRUE, its bytes; the OVERLAPPED's Internal 0);
+//! its next read is ERROR_PIPE_NOT_CONNECTED. A client that reads only
+//! after the disconnect gets ERROR_PIPE_NOT_CONNECTED. A byte pipe's
+//! waiting read of 64 bytes gets the first write's 12 only.
+//!
+//! So each waiting read is noted on its pipe's side (`Pipe::readers`);
+//! a write into that side hands its bytes (a message, or what a byte read
+//! asked for) to the first reader not served yet (`Pipe::handed`); a
+//! disconnect leaves the handed bytes and their readers to the client's
+//! handles, which read them and then nothing more.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::VecDeque;
+
+use super::*;
+use crate::win32::kobj::{Pipe, Reader};
+
+/// A read by (process, key: thread or OVERLAPPED) wanting `len` bytes
+/// waits on `side` of `pipe` from now on (once).
+pub(super) fn expect(pipe: u64, side: usize, (pid, key): (u32, u32), len: u32) {
+    kobj::with(|k| {
+        if let Some(p) = k.pipes.get_mut(&pipe) {
+            if !p.readers[side].iter().any(|r| r.pid == pid && r.key == key) {
+                p.readers[side].push(Reader { pid, key, len, served: false });
+            }
+        }
+    });
+}
+
+/// That read waits no more (done, failed, cancelled).
+pub(super) fn forget(pipe: u64, side: usize, (pid, key): (u32, u32)) {
+    kobj::with(|k| {
+        if let Some(p) = k.pipes.get_mut(&pipe) {
+            p.readers[side].retain(|r| !(r.pid == pid && r.key == key));
+        }
+    });
+}
+
+/// `take` for a read by `reader`: noted as waiting while there is
+/// nothing, forgotten once it has its answer.
+pub(super) fn take_for(pipe: u64, side: usize, len: u32, reader: (u32, u32)) -> Option<Result<message::Taken, u32>> {
+    let taken = take(pipe, side, len, false);
+    match taken {
+        None => expect(pipe, side, reader, len),
+        Some(_) => forget(pipe, side, reader),
+    }
+    taken
+}
+
+/// A write of `len` bytes just pushed into side `to`: the first waiting
+/// reader not served yet has them (a byte read what it asked for).
+pub(super) fn hand(p: &mut Pipe, to: usize, len: usize) {
+    let message = p.message;
+    if let Some(reader) = p.readers[to].iter_mut().find(|r| !r.served) {
+        reader.served = true;
+        p.handed[to] += if message { len } else { len.min(reader.len as usize) };
+    }
+}
+
+/// A read of `n` bytes from side `side`: the handed ones go first.
+pub(super) fn taken(p: &mut Pipe, side: usize, n: usize) {
+    p.handed[side] = p.handed[side].saturating_sub(n);
+}
+
+/// What of side `side`'s unread bytes a disconnect leaves to its readers:
+/// the bytes, the message lengths, the readers.
+pub(super) fn carried(p: &Pipe, side: usize) -> (VecDeque<u8>, VecDeque<usize>, Vec<Reader>, usize) {
+    let n = p.handed[side].min(p.inbound[side].len());
+    let bytes: VecDeque<u8> = p.inbound[side].iter().take(n).copied().collect();
+    let mut messages = VecDeque::new();
+    let mut left = n;
+    for &m in &p.messages[side] {
+        if left == 0 {
+            break;
+        }
+        messages.push_back(m.min(left));
+        left -= m.min(left);
+    }
+    (bytes, messages, p.readers[side].clone(), n)
+}
+
+#[cfg(test)]
+#[path = "handed_tests.rs"]
+mod tests;

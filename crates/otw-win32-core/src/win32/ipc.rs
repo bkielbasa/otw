@@ -214,12 +214,14 @@ fn take_locked(pipe: u64, side: usize, len: u32, peek: bool, wake: &mut Vec<u32>
         let Some(p) = k.pipes.get_mut(&pipe) else {
             return Some(Err(ERROR_BROKEN_PIPE));
         };
-        if p.disconnected {
+        // (Save what writes handed its waiting readers, #1905.)
+        if p.disconnected && p.handed[side] == 0 {
             return Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED));
         }
         if let Some(taken) = p.take_bytes(side, len as usize, peek) {
             wake.append(&mut p.wake);
             if !peek {
+                handed::taken(p, side, taken.bytes.len());
                 if let Some(written) = p.written[side] {
                     kobj::note_pipe_wait(written);
                 }
@@ -465,7 +467,7 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                 Op::Connect => kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected)).then(|| (STATUS_SUCCESS, Vec::new())),
                 // (A message longer than the buffer: STATUS_BUFFER_OVERFLOW
                 // with what fitted, `bind1246.c pipe-read-more`, #1518.)
-                Op::Read { len, .. } => match take(pipe, side, len, false) {
+                Op::Read { len, .. } => match handed::take_for(pipe, side, len, (pid(ctx), op.overlapped)) {
                     Some(Ok(taken)) => Some((if taken.left > 0 { STATUS_BUFFER_OVERFLOW } else { STATUS_SUCCESS }, taken.bytes)),
                     Some(Err(ERROR_NO_DATA | quota::ERROR_PIPE_LISTENING)) | None => None,
                     Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED)) => Some((disconnect::STATUS_PIPE_DISCONNECTED, Vec::new())),
@@ -557,6 +559,9 @@ fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlappe
         if let Op::Write { pipe, to, id, .. } = op.op {
             quota::cancel_write(pipe, to, id);
         }
+        if let (Op::Read { .. }, Some((pipe, side))) = (&op.op, pipe_end(ctx, op.handle)) {
+            handed::forget(pipe, side, (pid(ctx), op.overlapped));
+        }
         let status = if closed && matches!(op.op, Op::Read { .. }) { STATUS_PIPE_BROKEN } else { STATUS_CANCELLED };
         complete(ctx, memory, op.handle, op.overlapped, status, 0, false);
     }
@@ -581,12 +586,15 @@ enum Read {
 /// msg-read4`, `ov-read4`, `port-read4`).
 fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pipe, mut side): (u64, usize), (buffer, len): (u32, u32), done: u32, overlapped: u32) -> Read {
     // (Its count is 0 until it is done: ReadFile's caller sets it.)
+    // (Noted as waiting while it waits, `handed`, #1905.)
+    let reader = (pid(ctx), if overlapped == 0 { memory.current_thread() } else { overlapped });
     loop {
         // (Cancelled while it waited, #1571.)
         if overlapped == 0 && cancel::cancelled(ctx, memory) {
+            handed::forget(pipe, side, reader);
             return Read::Failed(ERROR_OPERATION_ABORTED);
         }
-        let read = take(pipe, side, len, false);
+        let read = handed::take_for(pipe, side, len, reader);
         if overlapped == 0 && read.is_some() {
             cancel::unblock(ctx, memory);
         }
@@ -621,6 +629,7 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
                 }
                 if !nap(ctx, memory) {
                     cancel::unblock(ctx, memory);
+                    handed::forget(pipe, side, reader);
                     return Read::Failed(ERROR_OPERATION_ABORTED);
                 }
                 // (Its handle's end, which a disconnect moves, #1571.)
@@ -654,8 +663,12 @@ fn transact(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option
             Some((true, false)) => {}
         }
         start(ctx, memory, overlapped);
+        // (Its reply is its own as soon as it is written, `handed`.)
+        let reader = (pid(ctx), if overlapped == 0 { memory.current_thread() } else { overlapped });
+        handed::expect(pipe, side, reader, output_len);
         let bytes = memory.read_bytes(input, input_len as usize).unwrap_or_default();
         if let Err(code) = pipe_write(ctx, handle, &bytes)? {
+            handed::forget(pipe, side, reader);
             return Some(Read::Failed(code));
         }
         if overlapped == 0 {
@@ -2754,6 +2767,7 @@ pub fn export_all(ctx: &ApiContext) {
 
 mod cancel;
 mod disconnect;
+mod handed;
 pub use disconnect::flush_error;
 pub(crate) mod mailslot;
 mod message;
