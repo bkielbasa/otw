@@ -48,6 +48,14 @@ fn draw_button_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, w
     });
 }
 
+/// Where BUTTON_IMAGELIST_ALIGN_CENTER puts an image `size` in `rect`
+/// with margins `m` (left, top, right, bottom): `split1867.c` round 2.
+pub(super) fn centered_image_at(rect: Rect, size: (i32, i32), m: [i32; 4]) -> (i32, i32) {
+    let x = rect.left + (rect.right - rect.left - size.0 + m[0] - m[2]).div_euclid(2);
+    let y = rect.top + m[1] + (rect.bottom - rect.top - m[1] - m[3] - size.1 + 1).div_euclid(2);
+    (x, y)
+}
+
 /// A push button's face with an image or the shield (#959; `taskdlg.c`
 /// round 959, run 50496667160, where the ink fell): with BS_ICON or
 /// BS_BITMAP the image alone in the middle; else the image (or the
@@ -82,15 +90,28 @@ fn paint_push_content(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, 
                 let top = cy - (ah + lh) / 2;
                 (cx - iw / 2, top + lh + m[1], Rect::new(rect.left, top, rect.right, top + lh))
             }
-            4 => (cx - iw / 2, cy - ih / 2, Rect::new(0, 0, 0, 0)),
+            // Centred, its margins moving it (half each, the box's width
+            // being the image's and the margins'), the label centred as if
+            // there were no image (#1867: WinSCP's Login button, a left
+            // margin of -35 and seven blanks before "Login"; `split1867.c`
+            // round 2: x = left + (width - image + left margin - right
+            // margin) / 2, y alike from the top margin, rounded up).
+            4 => {
+                let (x, y) = centered_image_at(rect, (iw, ih), m);
+                (x + offset, y + offset, rect.offset(offset, offset))
+            }
             _ => {
                 let left = cx - (lw + aw) / 2;
                 (left + m[0], cy - ih / 2, Rect::new(left + aw, rect.top, left + aw + lw, rect.bottom))
             }
         };
         draw_button_image(ctx, memory, hdc, window, ix, iy, disabled);
-        if lw > 0 && align != 4 {
-            let format = if matches!(align, 2 | 3) { 0x1 | 0x20 } else { 0x4 | 0x20 };
+        if lw > 0 {
+            let format = match align {
+                2 | 3 => 0x1 | 0x20,
+                4 => 0x1 | 0x4 | 0x20,
+                _ => 0x4 | 0x20,
+            };
             control_text(ctx, memory, hdc, label_rect, units, format);
         }
         return true;
@@ -199,11 +220,14 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     select_font(ctx, hwnd, hdc);
     match kind {
         0xE | 0xF => paint_command_link(ctx, memory, hwnd, hdc, &window),
-        0 | 1 if ctx.shared.borrow().uxtheme.window_themed(hwnd) => {
+        0 | 1 | 0xC | 0xD if ctx.shared.borrow().uxtheme.window_themed(hwnd) => {
             // A themed program (comctl32 6): the theme's push button (not
-            // in high contrast, nor themed off, #1051).
+            // in high contrast, nor themed off, #1051); a split button's
+            // separator and arrow over it, its label left of them (#1867).
+            let split = split_button::is_split(&window).then(|| split_button::layout(&window, true, rect));
+            let content = split.map_or(rect, |s| s.content);
             let pressed = window.control.pressed || window.control.check & 0x4 != 0;
-            let state = themed_push_state(disabled, pressed, kind == 1 || focused, window.control.hot);
+            let state = themed_push_state(disabled, pressed, matches!(kind, 1 | 0xD) || focused, window.control.hot);
             let look = crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Button, 1, state);
             let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
             with_client(ctx, hwnd, |p| {
@@ -214,21 +238,26 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 if let Some(look) = &look {
                     crate::win32::uxtheme::draw::draw(p, look, rect);
                 }
+                if let Some(split) = &split {
+                    split_button::paint_parts(p, split, true, rect, ch, disabled);
+                }
             });
             let color = look.map_or(sys_color(18), |look| look.text);
             if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
                 dc.attrs.text_color = gfx::rgb_to_colorref(color);
             }
-            if !paint_push_content(ctx, memory, hdc, &window, rect, &units, 0) {
-                control_text(ctx, memory, hdc, rect, &units, 0x1 | 0x4 | 0x20);
+            if !paint_push_content(ctx, memory, hdc, &window, content, &units, 0) {
+                control_text(ctx, memory, hdc, content, &units, 0x1 | 0x4 | 0x20);
             }
             if focused {
                 with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-3, -3)));
             }
         }
-        0 | 1 => {
+        0 | 1 | 0xC | 0xD => {
             let pressed = window.control.pressed || window.control.check & 0x4 != 0;
-            let default = kind == 1;
+            let default = matches!(kind, 1 | 0xD);
+            let split = split_button::is_split(&window).then(|| split_button::layout(&window, false, split_button::classic_face(cw, ch, default || focused)));
+            let content = split.map_or(rect, |s| s.content);
             with_client(ctx, hwnd, |p| {
                 p.fill(rect, sys_color(15));
                 let mut face = rect;
@@ -247,6 +276,9 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 } else {
                     p.raised_button(face);
                 }
+                if let Some(split) = &split {
+                    split_button::paint_parts(p, split, false, face, ch, disabled);
+                }
             });
             let offset = if pressed { 1 } else { 0 };
             let color = if disabled {
@@ -257,8 +289,8 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
             if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
                 dc.attrs.text_color = gfx::rgb_to_colorref(color);
             }
-            if !paint_push_content(ctx, memory, hdc, &window, rect, &units, offset) {
-                control_text(ctx, memory, hdc, rect.offset(offset, offset), &units, 0x1 | 0x4 | 0x20);
+            if !paint_push_content(ctx, memory, hdc, &window, content, &units, offset) {
+                control_text(ctx, memory, hdc, content.offset(offset, offset), &units, 0x1 | 0x4 | 0x20);
             }
             if focused {
                 with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-4, -4)));
@@ -1030,6 +1062,11 @@ fn button_extras_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     answer
 }
 
+/// A split button's drop-down part held down (BST_DROPDOWNPUSHED).
+fn dropdown_pushed(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.control.button.dropdown)
+}
+
 pub(super) fn button_proc(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -1049,6 +1086,29 @@ pub(super) fn button_proc(
             None => 0,
         },
         BM_SETIMAGE | BM_GETIMAGE | BCM_SETIMAGELIST | BCM_GETIMAGELIST | BCM_SETNOTE | BCM_GETNOTE | BCM_GETNOTELENGTH | BCM_SETSHIELD => button_extras_message(ctx, memory, hwnd, msg, wparam, lparam),
+        split_button::BCM_SETDROPDOWNSTATE | split_button::BCM_SETSPLITINFO | split_button::BCM_GETSPLITINFO => {
+            split_button::message(ctx, memory, hwnd, msg, wparam, lparam).unwrap_or(0)
+        }
+        // A split button's drop-down part (#1867).
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if split_button::on_part(ctx, hwnd, lo(lparam)) => {
+            set_focus(ctx, memory, hwnd);
+            split_button::press_part(ctx, memory, hwnd, true);
+            0
+        }
+        WM_MOUSEMOVE | WM_LBUTTONUP if ctx.shared.borrow().gui.capture == hwnd && dropdown_pushed(ctx, hwnd) => {
+            if msg == WM_LBUTTONUP {
+                ctx.shared.borrow_mut().gui.capture = 0;
+                split_button::release_part(ctx, hwnd);
+            }
+            0
+        }
+        WM_KEYDOWN if split_button::drops_down(ctx, hwnd, wparam) => {
+            // (Whether Windows keeps BST_DROPDOWNPUSHED after the key is
+            // not measured: it is set while the parent is told.)
+            split_button::press_part(ctx, memory, hwnd, false);
+            split_button::release_part(ctx, hwnd);
+            0
+        }
         WM_PAINT => {
             let ps = user::scratch(ctx, 80);
             let hdc = user::begin_paint(ctx, memory, hwnd, ps);
@@ -1145,6 +1205,10 @@ pub(super) fn button_proc(
         WM_GETDLGCODE => match kind {
             1 => 0x2000 | 0x10,
             0 => 0x2000 | 0x20,
+            // Split buttons are push buttons that want the arrows (VK_DOWN
+            // drops their part down; `split1867.c`, #1867).
+            0xD => 0x2000 | 0x10 | 0x1,
+            0xC => 0x2000 | 0x20 | 0x1,
             4 | 9 => 0x2000 | 0x40,
             7 => 0x100,
             _ => 0x2000,
@@ -1168,7 +1232,11 @@ pub(super) fn button_proc(
             .borrow()
             .gui
             .window(hwnd)
-            .map(|w| (w.control.check & 3) | if w.control.pressed { 4 } else { 0 })
+            .map(|w| {
+                (w.control.check & 3)
+                    | if w.control.pressed { 4 } else { 0 }
+                    | if w.control.button.dropdown { split_button::BST_DROPDOWNPUSHED } else { 0 }
+            })
             .unwrap_or(0),
         0x00F3 => {
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {

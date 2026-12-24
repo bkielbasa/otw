@@ -21,6 +21,7 @@ use crate::{
 };
 
 mod button;
+mod split_button;
 mod statics;
 mod edit_layout;
 mod edit;

@@ -230,6 +230,28 @@ pub struct ButtonExtras {
     /// A command link drawn without its arrow: a task dialog's with
     /// TDF_USE_COMMAND_LINKS_NO_ICON.
     pub no_glyph: bool,
+    /// BCM_SETSPLITINFO's (None: the defaults, #1867).
+    pub split: Option<SplitInfo>,
+    /// BCM_SETDROPDOWNSTATE, or the drop-down part held down
+    /// (BST_DROPDOWNPUSHED).
+    pub dropdown: bool,
+}
+
+/// A split button's BUTTON_SPLITINFO: the glyph's image list, its
+/// BCSS_* style and the drop-down part's size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplitInfo {
+    pub glyph: u32,
+    pub style: u32,
+    pub size: (i32, i32),
+}
+
+impl Default for SplitInfo {
+    /// What Windows' buttons answer before any BCM_SETSPLITINFO
+    /// (`split1867.c`): BCSS_STRETCH, 15 wide.
+    fn default() -> Self {
+        Self { glyph: 0, style: 2, size: (15, 0) }
+    }
 }
 
 /// BCM_SETIMAGELIST's BUTTON_IMAGELIST, with the size of the list's
