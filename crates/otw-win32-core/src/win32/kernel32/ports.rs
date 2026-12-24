@@ -235,17 +235,19 @@ pub(crate) fn let_go_closed_ports(ctx: &ApiContext) {
 }
 
 /// The event an OVERLAPPED names (its low bit included).
-fn event_of(memory: &mut dyn GuestMemory, overlapped: u32) -> u64 {
-    memory.read_ptr(overlapped + 2 * memory.ptr_size() + 8).unwrap_or(0)
+fn event_of(memory: &mut dyn GuestMemory, overlapped: impl Into<u64>) -> u64 {
+    // (Whole: a 64-bit program's OVERLAPPED may be above 4 GiB, #1961.)
+    let at = overlapped.into() + 2 * u64::from(memory.ptr_size()) + 8;
+    memory.read_ptr_at(at).unwrap_or(0)
 }
 
 /// A read of a FILE_FLAG_OVERLAPPED `handle` has ended with `status` and
 /// `bytes`: its OVERLAPPED says so now, or (bound to a port, no event)
 /// once its packet leaves the port.
-pub(super) fn finish_pending_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, status: u64, bytes: u32) {
+pub(super) fn finish_pending_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u64, status: u64, bytes: u32) {
     if event_of(memory, overlapped) == 0 && port_of(ctx, handle).is_some() {
-        let _ = memory.write_ptr(overlapped, STATUS_PENDING);
-        ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().deferred.insert(u64::from(overlapped), (status, bytes));
+        let _ = memory.write_ptr_at(overlapped, STATUS_PENDING);
+        ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().deferred.insert(overlapped, (status, bytes));
     } else {
         finish_overlapped_as(ctx, memory, overlapped, status, bytes);
     }
@@ -253,7 +255,7 @@ pub(super) fn finish_pending_read(ctx: &ApiContext, memory: &mut dyn GuestMemory
 
 /// Overlapped I/O of `handle` has ended (`done_in_call`: a write, not a
 /// pending read): the packet for its open file's port.
-pub(super) fn post_file_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, bytes: u32, done_in_call: bool) {
+pub(super) fn post_file_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u64, bytes: u32, done_in_call: bool) {
     let Some((port, key)) = port_of(ctx, handle) else {
         return;
     };
@@ -268,8 +270,8 @@ pub(super) fn post_file_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
             return;
         }
     }
-    *ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().queued.entry(u64::from(overlapped)).or_default() += 1;
-    crate::win32::ipc::post(ctx, memory, port, bytes, key, u64::from(overlapped));
+    *ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().queued.entry(overlapped).or_default() += 1;
+    crate::win32::ipc::post(ctx, memory, port, bytes, key, overlapped);
 }
 
 /// A leaf's overlapped handle (a socket, #1517) bound to `port` with
@@ -400,7 +402,7 @@ pub fn end_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
             let _ = memory.write_ptr(overlapped, status);
             let _ = memory.write_ptr(overlapped + memory.ptr_size(), u64::from(bytes));
         } else {
-            finish_overlapped_as(ctx, memory, overlapped, status, bytes);
+            finish_overlapped_as(ctx, memory, u64::from(overlapped), status, bytes);
         }
         if event & 1 == 0 {
             crate::win32::kobj::with(|k| k.post_packet(owner, (port, bytes, key, u64::from(overlapped))));
@@ -415,9 +417,9 @@ pub fn end_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
         let _ = memory.write_ptr(overlapped, status);
         let _ = memory.write_ptr(overlapped + memory.ptr_size(), u64::from(bytes));
     } else {
-        finish_overlapped_as(ctx, memory, overlapped, status, bytes);
+        finish_overlapped_as(ctx, memory, u64::from(overlapped), status, bytes);
     }
-    post_file_packet(ctx, memory, handle, overlapped, bytes, done_in_call);
+    post_file_packet(ctx, memory, handle, u64::from(overlapped), bytes, done_in_call);
 }
 
 /// A packet for `overlapped` has left a port: a read's OVERLAPPED that
@@ -438,8 +440,8 @@ pub(crate) fn packet_taken(ctx: &ApiContext, memory: &mut dyn GuestMemory, overl
         (ports.deferred.remove(&overlapped), ours)
     };
     if let Some((status, bytes)) = deferred {
-        let _ = memory.write_ptr(overlapped as u32, status);
-        let _ = memory.write_ptr(overlapped as u32 + memory.ptr_size(), u64::from(bytes));
+        let _ = memory.write_ptr_at(overlapped, status);
+        let _ = memory.write_ptr_at(overlapped + u64::from(memory.ptr_size()), u64::from(bytes));
     }
-    ours.then(|| memory.read_ptr(overlapped as u32).unwrap_or(0))
+    ours.then(|| memory.read_ptr_at(overlapped).unwrap_or(0))
 }

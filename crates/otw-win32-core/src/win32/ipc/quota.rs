@@ -276,8 +276,9 @@ pub(super) fn wait_here(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, t
 /// its count at `done`, its OVERLAPPED at `overlapped`. A blocking one
 /// that comes off the CPU to wait is made again: its bytes are not
 /// written twice (`State::writing`).
-/// `buffer` and `done` are whole addresses (#1919).
-pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (pipe, side): (u64, usize), (buffer, len): (u64, u32), done: u64, overlapped: u32) -> Read {
+/// `buffer` and `done` are whole addresses (#1919), and so is
+/// `overlapped` (#1961).
+pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (pipe, side): (u64, usize), (buffer, len): (u64, u32), done: u64, overlapped: u64) -> Read {
     let to = 1 - side;
     let thread = memory.current_thread();
     let again = if overlapped == 0 { ctx.shared.borrow().ipc.writing.get(&(thread, handle)).copied() } else { None };
@@ -299,7 +300,7 @@ pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
                 Ok(Put::Waits(id)) => {
                     if overlapped != 0 {
                         let (internal, _, _) = overlapped_fields(memory, overlapped);
-                        let _ = memory.write_ptr(internal, STATUS_PENDING);
+                        let _ = memory.write_ptr_at(internal, STATUS_PENDING);
                         ctx.shared.borrow_mut().ipc.pending.push(Pending { handle, overlapped, op: Op::Write { pipe, to, id, len } });
                         return Read::Failed(ERROR_IO_PENDING);
                     }

@@ -100,12 +100,13 @@ pub(super) fn trace_io_path(path: &[u8], what: core::fmt::Arguments<'_>) {
     }
 }
 
-pub(super) fn seek_to_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, overlapped: u32) {
+pub(super) fn seek_to_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, overlapped: u64) {
     if overlapped == 0 {
         return;
     }
-    let at = overlapped + 2 * memory.ptr_size();
-    let offset = memory.read_u32(at).unwrap_or(0) as u64 | (memory.read_u32(at + 4).unwrap_or(0) as u64) << 32;
+    // (The OVERLAPPED whole: a 64-bit program's may be above 4 GiB, #1961.)
+    let at = overlapped + 2 * u64::from(memory.ptr_size());
+    let offset = memory.read_u64_at(at).unwrap_or(0);
     use std::io::Seek;
     if let Some(handle) = ctx.shared.borrow_mut().files.get_mut(&file) {
         let _ = handle.seek(overlapped_seek(offset));
@@ -145,7 +146,7 @@ pub(crate) fn file_access(access: u32) -> (bool, bool, bool) {
 }
 
 /// Mark an OVERLAPPED operation finished: its status, byte count and event.
-pub(super) fn finish_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32, bytes: u32) {
+pub(super) fn finish_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64, bytes: u32) {
     finish_overlapped_as(ctx, memory, overlapped, 0, bytes);
 }
 
@@ -267,10 +268,10 @@ pub(super) const STATUS_FILE_LOCK_CONFLICT: u64 = 0xC000_0054;
 /// no bytes or refused by a lock too: FALSE with ERROR_IO_PENDING,
 /// lpNumberOfBytesRead 0; and no read or write of such a handle moves its
 /// position (eof1191.c on Windows Server 2025 and 2022, #1206).
-pub(super) fn pend(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, count: u32, position: Option<u64>) -> u32 {
+pub(super) fn pend(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, count: u64, position: Option<u64>) -> u32 {
     keep_position(ctx, handle, position);
     if count != 0 {
-        let _ = memory.write_u32(count, 0);
+        let _ = memory.write_u32_at(count, 0);
     }
     set_error(ctx, ERROR_IO_PENDING);
     0
@@ -286,14 +287,14 @@ pub(super) fn keep_position(ctx: &ApiContext, handle: u32, position: Option<u64>
 
 /// [`finish_overlapped`] with the NTSTATUS Internal gets (STATUS_END_OF_FILE
 /// for a read at or past the end of the file, #1191).
-pub(super) fn finish_overlapped_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32, status: u64, bytes: u32) {
+pub(super) fn finish_overlapped_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64, status: u64, bytes: u32) {
     if overlapped == 0 {
         return;
     }
-    let size = memory.ptr_size();
-    let _ = memory.write_ptr(overlapped, status);
-    let _ = memory.write_ptr(overlapped + size, bytes as u64);
-    let event = memory.read_ptr(overlapped + 2 * size + 8).unwrap_or(0) as u32;
+    let size = u64::from(memory.ptr_size());
+    let _ = memory.write_ptr_at(overlapped, status);
+    let _ = memory.write_ptr_at(overlapped + size, bytes as u64);
+    let event = memory.read_ptr_at(overlapped + 2 * size + 8).unwrap_or(0) as u32;
     if event & !1 != 0 {
         crate::win32::sync::signal(ctx, event & !1);
     }

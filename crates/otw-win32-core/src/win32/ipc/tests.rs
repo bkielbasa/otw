@@ -646,14 +646,14 @@ fn get_overlapped_result_reads_the_overlapped_of_any_handle() {
     let (ctx, mut m) = crate::win32::nt6::testing::x64();
     let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
     let (internal, high, _) = overlapped_fields(&m, 0x300);
-    m.write_ptr(internal, STATUS_SUCCESS).unwrap();
-    m.write_ptr(high, 12).unwrap();
+    m.write_ptr_at(internal, STATUS_SUCCESS).unwrap();
+    m.write_ptr_at(high, 12).unwrap();
     assert_eq!(wide(call(&ctx, &mut m, "GetOverlappedResult", &[0x1234, 0x300, 0x380, 1])), 1);
     assert_eq!(m.read_u32(0x380), Some(12));
-    m.write_ptr(internal, STATUS_END_OF_FILE).unwrap();
+    m.write_ptr_at(internal, STATUS_END_OF_FILE).unwrap();
     assert_eq!(wide(call(&ctx, &mut m, "GetOverlappedResult", &[0x1234, 0x300, 0x380, 1])), 0);
     assert_eq!(ctx.shared.borrow().last_error, ERROR_HANDLE_EOF);
-    m.write_ptr(internal, STATUS_PENDING).unwrap();
+    m.write_ptr_at(internal, STATUS_PENDING).unwrap();
     assert_eq!(wide(call(&ctx, &mut m, "GetOverlappedResult", &[0x1234, 0x300, 0x380, 0])), 0);
     assert_eq!(ctx.shared.borrow().last_error, ERROR_IO_INCOMPLETE);
     assert_eq!(wide(call(&ctx, &mut m, "GetOverlappedResult", &[0x1234, 0x300, 0x380, 1])), 0, "no waiting for good");
@@ -779,7 +779,7 @@ fn an_overlapped_event_with_its_low_bit_set_is_set_without_a_packet() {
     let event = crate::win32::sync::dispatch(&ctx, &mut m, "CreateEventW", &[0, 1, 0, 0]).unwrap().value as u32;
     let overlapped = 0x300;
     m.write_u64(overlapped + 24, (event | 1) as u64).unwrap();
-    complete(&ctx, &mut m, 0x1234, overlapped, STATUS_SUCCESS, 0, true);
+    complete(&ctx, &mut m, 0x1234, u64::from(overlapped), STATUS_SUCCESS, 0, true);
     assert_eq!(crate::win32::sync::dispatch(&ctx, &mut m, "WaitForSingleObject", &[event, 0]).unwrap().value, 0);
 }
 

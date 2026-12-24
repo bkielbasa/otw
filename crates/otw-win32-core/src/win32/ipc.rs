@@ -68,8 +68,16 @@ enum Op {
 #[derive(Clone, Debug)]
 struct Pending {
     handle: u32,
-    overlapped: u32,
+    /// Whole: a 64-bit program's OVERLAPPED may be above 4 GiB (#1961).
+    overlapped: u64,
     op: Op,
+}
+
+/// The key a read with an OVERLAPPED at `overlapped` waits under among a
+/// pipe side's readers (`handed`, 32 bits): its address, its high half
+/// folded in so that two OVERLAPPEDs above 4 GiB stay apart (#1961).
+fn reader_key(overlapped: u64) -> u32 {
+    overlapped as u32 ^ ((overlapped >> 32) as u32).rotate_left(16)
 }
 
 /// A process's side of these objects.
@@ -162,7 +170,7 @@ fn pipe_key(ctx: &ApiContext, name: &str) -> String {
     kobj::pipe_key_in(name, package(ctx).as_ref())
 }
 
-fn pipe_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
+fn pipe_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<String> {
     pipe_name_in(memory, va, wide).map(|name| pipe_key(ctx, &name))
 }
 
@@ -170,11 +178,13 @@ fn pipe_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool
 /// ANSI code page. (Read as UTF-8, an A call's name with a character
 /// outside ASCII, "é" as 0xE9, named another object than the W call's,
 /// #1506.)
-pub(crate) fn name_in(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+/// At a whole address: a 64-bit program's name may be above 4 GiB (#1961).
+pub(crate) fn name_in(memory: &mut dyn GuestMemory, va: impl Into<u64>, wide: bool) -> String {
+    let va = va.into();
     if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
     } else {
-        crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, va))
+        crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr_at(memory, va))
     }
 }
 
@@ -184,7 +194,7 @@ fn is_section(object: Option<&Object>) -> bool {
     matches!(object, Some(Object::Section { .. } | Object::ReservedSection { .. } | Object::FileMapping { .. }))
 }
 
-fn pipe_name_in(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
+fn pipe_name_in(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<String> {
     if va == 0 {
         return None;
     }
@@ -194,8 +204,9 @@ fn pipe_name_in(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<Str
 }
 
 /// The OVERLAPPED fields: Internal, InternalHigh, hEvent.
-fn overlapped_fields(memory: &dyn GuestMemory, overlapped: u32) -> (u32, u32, u32) {
-    let size = memory.ptr_size();
+/// At whole addresses (#1961).
+fn overlapped_fields(memory: &dyn GuestMemory, overlapped: u64) -> (u64, u64, u64) {
+    let size = u64::from(memory.ptr_size());
     (overlapped, overlapped + size, overlapped + 2 * size + 8)
 }
 
@@ -319,7 +330,7 @@ fn entry_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64)
     if ctx.shared.borrow().nt.taken_posted || overlapped == 0 {
         return 0;
     }
-    crate::win32::kernel32::packet_taken(ctx, memory, overlapped).unwrap_or_else(|| memory.read_ptr(overlapped as u32).unwrap_or(0))
+    crate::win32::kernel32::packet_taken(ctx, memory, overlapped).unwrap_or_else(|| memory.read_ptr_at(overlapped).unwrap_or(0))
 }
 
 /// Queue a completion packet on a port of this process and wake a waiter.
@@ -382,7 +393,7 @@ pub(crate) fn socket_error(status: u64) -> Option<u32> {
 /// thread-pool wait at once, GetOverlappedResult said ERROR_IO_INCOMPLETE,
 /// and Qt took the pipe for broken: NotepadNext's single-instance server
 /// hung up on the second copy after its first frame (#35).
-fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32) {
+fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64) {
     if overlapped == 0 {
         return;
     }
@@ -390,8 +401,8 @@ fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32) {
     // Its status is STATUS_PENDING from the start: a call that fails at
     // once (a broken pipe, ERROR_PIPE_CONNECTED) leaves it so
     // (`eof1191.c share1258`, #1258).
-    let _ = memory.write_ptr(internal, STATUS_PENDING);
-    let event = memory.read_ptr(event_at).unwrap_or(0) as u32 & !1;
+    let _ = memory.write_ptr_at(internal, STATUS_PENDING);
+    let event = memory.read_ptr_at(event_at).unwrap_or(0) as u32 & !1;
     if event != 0 {
         sync::reset_event(&mut ctx.shared.borrow_mut().sync, event);
     }
@@ -399,14 +410,14 @@ fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32) {
 
 /// Finish an overlapped operation: its status and byte count, its event,
 /// and a packet for the handle's completion port.
-fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, status: u64, bytes: u32, at_once: bool) {
+fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u64, status: u64, bytes: u32, at_once: bool) {
     if overlapped == 0 {
         return;
     }
     let (internal, high, event_at) = overlapped_fields(memory, overlapped);
-    let _ = memory.write_ptr(internal, status);
-    let _ = memory.write_ptr(high, bytes as u64);
-    let event = memory.read_ptr(event_at).unwrap_or(0) as u32;
+    let _ = memory.write_ptr_at(internal, status);
+    let _ = memory.write_ptr_at(high, bytes as u64);
+    let event = memory.read_ptr_at(event_at).unwrap_or(0) as u32;
     if event & !1 != 0 {
         sync::signal(ctx, event & !1);
     }
@@ -426,9 +437,9 @@ fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlap
         return;
     }
     if owner == me {
-        post(ctx, memory, port, bytes, key, u64::from(overlapped));
+        post(ctx, memory, port, bytes, key, overlapped);
     } else {
-        kobj::with(|k| k.post_packet(owner, (port, bytes, key, u64::from(overlapped))));
+        kobj::with(|k| k.post_packet(owner, (port, bytes, key, overlapped)));
     }
 }
 
@@ -471,7 +482,7 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                 Op::Connect => kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected)).then(|| (STATUS_SUCCESS, Vec::new())),
                 // (A message longer than the buffer: STATUS_BUFFER_OVERFLOW
                 // with what fitted, `bind1246.c pipe-read-more`, #1518.)
-                Op::Read { len, .. } => match handed::take_for(pipe, side, len, (pid(ctx), op.overlapped)) {
+                Op::Read { len, .. } => match handed::take_for(pipe, side, len, (pid(ctx), reader_key(op.overlapped))) {
                     Some(Ok(taken)) => Some((if taken.left > 0 { STATUS_BUFFER_OVERFLOW } else { STATUS_SUCCESS }, taken.bytes)),
                     Some(Err(ERROR_NO_DATA | quota::ERROR_PIPE_LISTENING)) | None => None,
                     Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED)) => Some((disconnect::STATUS_PIPE_DISCONNECTED, Vec::new())),
@@ -547,7 +558,7 @@ fn process_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
 /// `overlapped`) end with STATUS_CANCELLED. `closed`: the handle is being
 /// closed: a read under way then ends with STATUS_PIPE_BROKEN, as measured
 /// (`bind1246.c pipe2-closed-pending`, #1246), its packet posted.
-fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>, closed: bool) -> bool {
+fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u64>, closed: bool) -> bool {
     let cancelled: Vec<Pending> = {
         let mut shared = ctx.shared.borrow_mut();
         let (gone, keep) = std::mem::take(&mut shared.ipc.pending)
@@ -564,7 +575,7 @@ fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlappe
             quota::cancel_write(pipe, to, id);
         }
         if let (Op::Read { .. }, Some((pipe, side))) = (&op.op, pipe_end(ctx, op.handle)) {
-            handed::forget(pipe, side, (pid(ctx), op.overlapped));
+            handed::forget(pipe, side, (pid(ctx), reader_key(op.overlapped)));
         }
         let status = if closed && matches!(op.op, Op::Read { .. }) { STATUS_PIPE_BROKEN } else { STATUS_CANCELLED };
         complete(ctx, memory, op.handle, op.overlapped, status, 0, false);
@@ -589,11 +600,11 @@ enum Read {
 /// and, when the end is bound to a port, ERROR_IO_PENDING (`pipe1518.c
 /// msg-read4`, `ov-read4`, `port-read4`).
 /// `buffer` and `done` are whole addresses: a 64-bit program's may be
-/// above 4 GiB (#1919).
-fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pipe, mut side): (u64, usize), (buffer, len): (u64, u32), done: u64, overlapped: u32) -> Read {
+/// above 4 GiB (#1919), and so is `overlapped` (#1961).
+fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pipe, mut side): (u64, usize), (buffer, len): (u64, u32), done: u64, overlapped: u64) -> Read {
     // (Its count is 0 until it is done: ReadFile's caller sets it.)
     // (Noted as waiting while it waits, `handed`, #1905.)
-    let reader = (pid(ctx), if overlapped == 0 { memory.current_thread() } else { overlapped });
+    let reader = (pid(ctx), if overlapped == 0 { memory.current_thread() } else { reader_key(overlapped) });
     loop {
         // (Cancelled while it waited, #1571.)
         if overlapped == 0 && cancel::cancelled(ctx, memory) {
@@ -624,7 +635,7 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
             Some(Err(code)) => return Read::Failed(code),
             None if overlapped != 0 => {
                 let (internal, _, _) = overlapped_fields(memory, overlapped);
-                let _ = memory.write_ptr(internal, STATUS_PENDING);
+                let _ = memory.write_ptr_at(internal, STATUS_PENDING);
                 ctx.shared.borrow_mut().ipc.pending.push(Pending { handle, overlapped, op: Op::Read { buffer, len } });
                 return Read::Failed(ERROR_IO_PENDING);
             }
@@ -655,7 +666,9 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
 /// message is not written twice (`State::transacting`).
 fn transact(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option<Read> {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
-    let (handle, input, input_len, output, output_len, done, overlapped) = (arg(0), arg(1), arg(2), arg(3), arg(4), arg(5), arg(6));
+    // The buffers, the count and the OVERLAPPED whole (#1961).
+    let whole = |i: usize| a.get(i).copied().unwrap_or(0);
+    let (handle, input, input_len, output, output_len, done, overlapped) = (arg(0), whole(1), arg(2), whole(3), arg(4), whole(5), whole(6));
     // (No pipe: `not_pipe`'s error, its outputs untouched, #1851.)
     let Some((pipe, side)) = pipe_end(ctx, handle) else { return Some(Read::Failed(not_pipe::error_of(ctx, handle, not_pipe::Ask::Transact))) };
     let key = (memory.current_thread(), handle);
@@ -670,9 +683,9 @@ fn transact(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option
         }
         start(ctx, memory, overlapped);
         // (Its reply is its own as soon as it is written, `handed`.)
-        let reader = (pid(ctx), if overlapped == 0 { memory.current_thread() } else { overlapped });
+        let reader = (pid(ctx), if overlapped == 0 { memory.current_thread() } else { reader_key(overlapped) });
         handed::expect(pipe, side, reader, output_len);
-        let bytes = memory.read_bytes(input, input_len as usize).unwrap_or_default();
+        let bytes = memory.read_bytes_at(input, input_len as usize).unwrap_or_default();
         if let Err(code) = pipe_write(ctx, handle, &bytes)? {
             handed::forget(pipe, side, reader);
             return Some(Read::Failed(code));
@@ -683,11 +696,11 @@ fn transact(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option
     }
     // (An overlapped one that pends leaves its count alone, `pipe1518.c
     // transact-ov`; done at once, it is the OVERLAPPED's.)
-    let read = read_end(ctx, memory, handle, (pipe, side), (u64::from(output), output_len), if overlapped == 0 { u64::from(done) } else { 0 }, overlapped);
+    let read = read_end(ctx, memory, handle, (pipe, side), (output, output_len), if overlapped == 0 { done } else { 0 }, overlapped);
     if overlapped != 0 && done != 0 && matches!(read, Read::Done) {
         let (_, high, _) = overlapped_fields(memory, overlapped);
-        let bytes = memory.read_ptr(high).unwrap_or(0) as u32;
-        let _ = memory.write_u32(done, bytes);
+        let bytes = memory.read_ptr_at(high).unwrap_or(0) as u32;
+        let _ = memory.write_u32_at(done, bytes);
     }
     if !matches!(read, Read::Again) {
         ctx.shared.borrow_mut().ipc.transacting.remove(&key);
@@ -1026,10 +1039,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         }
         "CreateNamedPipeW" | "CreateNamedPipeA" => {
             // (name, open mode, pipe mode, instances, out size, in size, timeout, attributes)
-            let Some(pipe_name) = pipe_name_in(memory, p(0), name.ends_with('W')).map(|n| pipe_key(ctx, &n)) else {
+            let Some(pipe_name) = pipe_name_in(memory, arg(0), name.ends_with('W')).map(|n| pipe_key(ctx, &n)) else {
                 return fail(123, INVALID_HANDLE_VALUE);
             };
-            let shown = pipe_info::shown_name(&name_in(memory, p(0), name.ends_with('W')));
+            let shown = pipe_info::shown_name(&name_in(memory, arg(0), name.ends_with('W')));
             // Message read mode of a byte pipe (`pipe1518.c
             // byte-create-msgmode`).
             let pipe_mode = p(2);
@@ -1116,7 +1129,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         // #1506.)
         "CreateFileW" | "CreateFileA" => {
             // (name, access, share, attributes, disposition, flags, template)
-            let pipe_name = pipe_name(ctx, memory, p(0), name == "CreateFileW")?;
+            let pipe_name = pipe_name(ctx, memory, arg(0), name == "CreateFileW")?;
             // What the pipe's security gives the caller (#442): else a
             // sandboxed process's broker may open it for it (through its
             // interception of NtCreateFile), or it is ERROR_ACCESS_DENIED.
@@ -1173,11 +1186,12 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if side == 0 {
                 disconnect::listen(pipe); // (#1571)
             }
-            start(ctx, memory, p(1));
+            // (The OVERLAPPED whole, #1961.)
+            start(ctx, memory, arg(1));
             // (A blocking one made again after it came off the CPU is done
             // once a client came, whether or not it has closed since.)
             let key = (memory.current_thread(), p(0));
-            let again = p(1) == 0 && ctx.shared.borrow_mut().ipc.connecting.remove(&key);
+            let again = arg(1) == 0 && ctx.shared.borrow_mut().ipc.connecting.remove(&key);
             if again && cancel::cancelled(ctx, memory) {
                 return fail(ERROR_OPERATION_ABORTED, 0);
             }
@@ -1189,10 +1203,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if let Some(code) = quota::connect_now(pipe, side) {
                 return fail(code, 0);
             }
-            if p(1) != 0 {
-                let (internal, _, _) = overlapped_fields(memory, p(1));
-                let _ = memory.write_ptr(internal, STATUS_PENDING);
-                ctx.shared.borrow_mut().ipc.pending.push(Pending { handle: p(0), overlapped: p(1), op: Op::Connect });
+            if arg(1) != 0 {
+                let (internal, _, _) = overlapped_fields(memory, arg(1));
+                let _ = memory.write_ptr_at(internal, STATUS_PENDING);
+                ctx.shared.borrow_mut().ipc.pending.push(Pending { handle: p(0), overlapped: arg(1), op: Op::Connect });
                 return fail(ERROR_IO_PENDING, 0);
             }
             match cancel::connect_wait(ctx, memory, p(0), pipe) {
@@ -1287,7 +1301,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         // (name, timeout): whether a server listens on it now. Firefox's
         // background tasks ask with the ANSI name.
         "WaitNamedPipeW" | "WaitNamedPipeA" => {
-            let Some(pipe_name) = pipe_name_in(memory, p(0), name == "WaitNamedPipeW").map(|n| pipe_key(ctx, &n)) else {
+            let Some(pipe_name) = pipe_name_in(memory, arg(0), name == "WaitNamedPipeW").map(|n| pipe_key(ctx, &n)) else {
                 return fail(ERROR_FILE_NOT_FOUND, 0);
             };
             match wait_named::wait(ctx, memory, &pipe_name, p(1)) {
@@ -1354,7 +1368,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         "ReadFile" => {
             // (handle, buffer, length, &read, overlapped)
             let (pipe, side) = pipe_end(ctx, p(0))?;
-            start(ctx, memory, p(4));
+            // (The OVERLAPPED whole, #1961.)
+            start(ctx, memory, arg(4));
             // The count is 0 until it is done: a read that pends says 0
             // (`eof1191.c share1258`, #1258); a cancelled TransactNamedPipe
             // leaves its own alone (`pipe1518.c c-transact`, #1571).
@@ -1362,7 +1377,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if a.get(3).is_some_and(|&at| at != 0) {
                 let _ = memory.write_u32_at(a[3], 0);
             }
-            match read_end(ctx, memory, p(0), (pipe, side), (a.get(1).copied().unwrap_or(0), p(2)), a.get(3).copied().unwrap_or(0), p(4)) {
+            match read_end(ctx, memory, p(0), (pipe, side), (arg(1), p(2)), arg(3), arg(4)) {
                 Read::Done => {
                     set_error(ctx, 0);
                     ok(1)
@@ -1388,14 +1403,14 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if is_pipe_read_end(ctx, p(0)) {
                 return fail(ERROR_ACCESS_DENIED, 0);
             }
-            start(ctx, memory, p(4));
+            start(ctx, memory, arg(4));
             // 0 written if it fails (a broken pipe, #1258), or until it is
             // done (one larger than the room in its reader's buffer
             // waits, #1542).
             if a.get(3).is_some_and(|&at| at != 0) {
                 let _ = memory.write_u32_at(a[3], 0);
             }
-            match quota::write_end(ctx, memory, p(0), end, (a.get(1).copied().unwrap_or(0), p(2)), a.get(3).copied().unwrap_or(0), p(4)) {
+            match quota::write_end(ctx, memory, p(0), end, (arg(1), p(2)), arg(3), arg(4)) {
                 Read::Done => {
                     set_error(ctx, 0);
                     ok(1)
@@ -1411,7 +1426,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // under way (LibreOffice's, as it ends its pipe thread: #482)
             // completes nothing more, as Windows cancels it.
             let pipe = pipe_end(ctx, p(0)).is_some();
-            let (internal, high, _) = overlapped_fields(memory, p(1));
+            // (The OVERLAPPED and the count whole, #1961.)
+            let (internal, high, _) = overlapped_fields(memory, arg(1));
             let wait = if name == "GetOverlappedResult" { p(3) != 0 } else { p(3) != 0 };
             loop {
                 // (A socket's receive under way ends in its leaf's poll,
@@ -1424,11 +1440,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 } else if leaf {
                     crate::win32::dlls::registry::poll(ctx, &mut *memory);
                 }
-                let status = memory.read_ptr(internal).unwrap_or(0);
+                let status = memory.read_ptr_at(internal).unwrap_or(0);
                 if status != STATUS_PENDING {
-                    let bytes = memory.read_ptr(high).unwrap_or(0) as u32;
-                    if p(2) != 0 {
-                        let _ = memory.write_u32(p(2), bytes);
+                    let bytes = memory.read_ptr_at(high).unwrap_or(0) as u32;
+                    if arg(2) != 0 {
+                        let _ = memory.write_u32_at(arg(2), bytes);
                     }
                     return match status {
                         STATUS_SUCCESS => ok(1),
@@ -1492,7 +1508,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         }
         "CancelIo" | "CancelIoEx" => {
             // (A ReadFileEx's or WriteFileEx's runs on OTW's own, #1584.)
-            let overlapped = (name == "CancelIoEx" && p(1) != 0).then(|| crate::win32::io_routines::runs_on(ctx, p(1)));
+            let overlapped = (name == "CancelIoEx" && arg(1) != 0).then(|| crate::win32::io_routines::runs_on(ctx, p(1)));
+            // A pipe's operation is under its whole OVERLAPPED (#1961).
+            let whole = overlapped.map(|o| if o == p(1) { arg(1) } else { u64::from(o) });
             if pipe_end(ctx, p(0)).is_none() {
                 // A console's blocking read (`pipe1518.c x-con-*`, #1579).
                 if name == "CancelIoEx" && overlapped.is_none() && crate::win32::console::is_console(ctx, p(0)) {
@@ -1527,11 +1545,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // blocking write on the handle, `pipe1518.c
             // q-anon-cancelioex`, #1542; and the calls queued behind it
             // that then wait, `k-read-read-cix`, #1604.)
-            if name == "CancelIoEx" && p(1) == 0 {
+            if name == "CancelIoEx" && arg(1) == 0 {
                 cancel::doom_queued(ctx, p(0));
             }
-            let blocking = name == "CancelIoEx" && p(1) == 0 && (quota::cancel_blocking(ctx, Some(p(0)), None) | cancel::cancel(ctx, Some(p(0)), None));
-            if cancel(ctx, memory, p(0), overlapped, false) | blocking {
+            let blocking = name == "CancelIoEx" && arg(1) == 0 && (quota::cancel_blocking(ctx, Some(p(0)), None) | cancel::cancel(ctx, Some(p(0)), None));
+            if cancel(ctx, memory, p(0), whole, false) | blocking {
                 ok(1)
             } else {
                 fail(1168, 0) // ERROR_NOT_FOUND
@@ -1612,15 +1630,16 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // (port, &bytes, &key, &overlapped, timeout)
             poll(ctx, memory);
             let outcome = crate::win32::nt::call(ctx, memory, "GetQueuedCompletionStatus", a)?;
-            let overlapped = memory.read_ptr(p(3)).unwrap_or(0) as u32;
+            // The OVERLAPPED the packet names, whole (#1961).
+            let overlapped = memory.read_ptr_at(arg(3)).unwrap_or(0);
             // (A packet PostQueuedCompletionStatus posted says 0, whatever
             // its OVERLAPPED holds: `pipe1518.c x-port-post`, #1544.)
             let posted = ctx.shared.borrow().nt.taken_posted;
             if outcome.value != 0 && overlapped != 0 && !posted {
                 // A file's read that waited for its packet (#1238).
-                crate::win32::kernel32::packet_taken(ctx, memory, u64::from(overlapped));
+                crate::win32::kernel32::packet_taken(ctx, memory, overlapped);
                 // A finished operation that failed.
-                let status = memory.read_ptr(overlapped).unwrap_or(0);
+                let status = memory.read_ptr_at(overlapped).unwrap_or(0);
                 if status == STATUS_CANCELLED {
                     return fail(ERROR_OPERATION_ABORTED, 0);
                 }
@@ -1656,16 +1675,18 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let got = crate::win32::nt::call(ctx, memory, "GetQueuedCompletionStatus", &[arg(0), scratch as u64, (scratch + 8) as u64, (scratch + 16) as u64, arg(4)])?;
             let mut removed = 0u32;
             let mut first = got.value != 0 || memory.read_ptr(scratch + 16).unwrap_or(0) != 0;
+            // (The entries and the count whole, #1961.)
+            let (wide_size, wide_stride) = (u64::from(size), u64::from(stride));
             while first && removed < p(2) {
-                let entry = p(1) + removed * stride;
+                let entry = arg(1) + u64::from(removed) * wide_stride;
                 let bytes = memory.read_u32(scratch).unwrap_or(0);
                 let key = memory.read_ptr(scratch + 8).unwrap_or(0);
                 let overlapped = memory.read_ptr(scratch + 16).unwrap_or(0);
                 let status = entry_status(ctx, memory, overlapped);
-                let _ = memory.write_ptr(entry, key);
-                let _ = memory.write_ptr(entry + size, overlapped);
-                let _ = memory.write_ptr(entry + 2 * size, status);
-                let _ = memory.write_u32(entry + 3 * size, bytes);
+                let _ = memory.write_ptr_at(entry, key);
+                let _ = memory.write_ptr_at(entry + wide_size, overlapped);
+                let _ = memory.write_ptr_at(entry + 2 * wide_size, status);
+                let _ = memory.write_u32_at(entry + 3 * wide_size, bytes);
                 removed += 1;
                 let more = ctx.shared.borrow().nt.ports.get(&p(0)).is_some_and(|q| !q.is_empty());
                 if !more {
@@ -1675,8 +1696,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 first = next.value != 0 || memory.read_ptr(scratch + 16).unwrap_or(0) != 0;
             }
             ctx.shared.borrow_mut().heap.free(scratch);
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), removed);
+            if arg(3) != 0 {
+                let _ = memory.write_u32_at(arg(3), removed);
             }
             if removed == 0 {
                 // The port closed before or while it waited (#1490), else
@@ -1699,8 +1720,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             }
             let size = (arg(3) << 32) | arg(4) & 0xFFFF_FFFF;
             // (An empty name is no name.)
-            let section_name = (p(5) != 0)
-                .then(|| name_in(memory, p(5), name == "CreateFileMappingW"))
+            let section_name = (arg(5) != 0)
+                .then(|| name_in(memory, arg(5), name == "CreateFileMappingW"))
                 .filter(|text| !text.is_empty())
                 .map(|text| kobj::object_name_for(ctx, &text));
             if of_file && section_name.is_none() {
@@ -1796,7 +1817,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         // name was ERROR_FILE_NOT_FOUND, #1506.)
         "OpenFileMappingW" | "OpenFileMappingA" => {
             // (access, inherit, name)
-            let section_name = name_in(memory, p(2), name == "OpenFileMappingW");
+            let section_name = name_in(memory, arg(2), name == "OpenFileMappingW");
             let section_name = kobj::object_key_to_open(ctx, &section_name);
             match kobj::with(|k| k.named(me, &section_name)) {
                 // A name another kind of object has (an event's, a
@@ -2785,6 +2806,8 @@ mod quota;
 mod turn;
 mod wait_named;
 pub mod runtime_write;
+#[cfg(test)]
+mod high_tests;
 #[cfg(test)]
 mod invalid_handle_tests;
 #[cfg(test)]

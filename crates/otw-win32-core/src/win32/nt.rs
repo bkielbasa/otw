@@ -1535,23 +1535,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // packet, ERROR_ABANDONED_WAIT_0 (Microsoft's page of the
                 // function, Remarks; #1490).
                 if crate::win32::sync::was_closed(ctx, port) {
-                    let _ = memory.write_ptr(p(3), 0);
+                    let _ = memory.write_ptr_at(arg(3), 0);
                     set_error(ctx, ERROR_ABANDONED_WAIT_0);
                     return ok(0);
                 }
             }
             let packet = ctx.shared.borrow_mut().nt.ports.get_mut(&port).and_then(VecDeque::pop_front);
             match packet {
+                // The outs whole, and the key and the OVERLAPPED as they
+                // were given, whole: a 64-bit program's are often pointers
+                // above 4 GiB (#1961).
                 Some((bytes, key, overlapped, queued, posted)) => {
                     crate::win32::kobj::note_port_wait(queued);
                     ctx.shared.borrow_mut().nt.taken_posted = posted;
-                    let _ = memory.write_u32(p(1), bytes);
-                    let _ = memory.write_ptr(p(2), key);
-                    let _ = memory.write_ptr(p(3), overlapped);
+                    let _ = memory.write_u32_at(arg(1), bytes);
+                    let _ = memory.write_ptr_at(arg(2), key);
+                    let _ = memory.write_ptr_at(arg(3), overlapped);
                     ok(1)
                 }
                 None => {
-                    let _ = memory.write_ptr(p(3), 0);
+                    let _ = memory.write_ptr_at(arg(3), 0);
                     set_error(ctx, 258); // WAIT_TIMEOUT
                     ok(0)
                 }

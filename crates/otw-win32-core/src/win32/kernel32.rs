@@ -902,7 +902,8 @@ fn dispatch_call(
             })
         }
         "ReadFile" | "_lread" => {
-            let overlapped = if name == "ReadFile" { args[4] } else { 0 };
+            // The OVERLAPPED whole (#1961).
+            let overlapped = if name == "ReadFile" { crate::win32::x64::whole_arg(ctx, args, 4) } else { 0 };
             // The buffer and the count whole: a 64-bit program's may be
             // above 4 GiB (#1919).
             let (buffer, read_at) = (crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 3));
@@ -929,7 +930,7 @@ fn dispatch_call(
                     // (A packet for its port too, #1238.)
                     finish_pending_read(ctx, memory, args[0], overlapped, STATUS_FILE_LOCK_CONFLICT, 0);
                     post_file_packet(ctx, memory, args[0], overlapped, 0, false);
-                    return ok(pend(ctx, memory, args[0], args[3], kept));
+                    return ok(pend(ctx, memory, args[0], read_at, kept));
                 }
                 if name == "ReadFile" && read_at != 0 {
                     let _ = memory.write_u32_at(read_at, 0);
@@ -965,7 +966,7 @@ fn dispatch_call(
                 if pending {
                     finish_pending_read(ctx, memory, args[0], overlapped, STATUS_END_OF_FILE, 0);
                     post_file_packet(ctx, memory, args[0], overlapped, 0, false);
-                    return ok(pend(ctx, memory, args[0], args[3], kept));
+                    return ok(pend(ctx, memory, args[0], read_at, kept));
                 }
                 finish_overlapped_as(ctx, memory, overlapped, STATUS_END_OF_FILE, 0);
                 set_error(ctx, ERROR_HANDLE_EOF);
@@ -977,7 +978,7 @@ fn dispatch_call(
                     let _ = memory.write_bytes_at(buffer, bytes);
                     finish_pending_read(ctx, memory, args[0], overlapped, 0, bytes.len() as u32);
                     post_file_packet(ctx, memory, args[0], overlapped, bytes.len() as u32, false);
-                    return ok(pend(ctx, memory, args[0], args[3], kept));
+                    return ok(pend(ctx, memory, args[0], read_at, kept));
                 }
                 finish_overlapped(ctx, memory, overlapped, bytes.len() as u32);
             }
@@ -1013,7 +1014,8 @@ fn dispatch_call(
             let Some(bytes) = memory.read_bytes_at(crate::win32::x64::whole_arg(ctx, args, 1), args[2] as usize) else {
                 return ok(0);
             };
-            let overlapped = if name == "WriteFile" { args[4] } else { 0 };
+            // The OVERLAPPED whole (#1961).
+            let overlapped = if name == "WriteFile" { crate::win32::x64::whole_arg(ctx, args, 4) } else { 0 };
             // A FILE_FLAG_OVERLAPPED handle: a write with an OVERLAPPED
             // is done in the call (it does not pend as a read does) and
             // leaves the position; one without is refused (eof1191.c,
@@ -1047,7 +1049,7 @@ fn dispatch_call(
                 // Internal, and its event is not set (#1206).
                 if overlapped_file {
                     keep_position(ctx, args[0], kept);
-                    let _ = memory.write_ptr(overlapped, STATUS_PENDING);
+                    let _ = memory.write_ptr_at(overlapped, STATUS_PENDING);
                 }
                 set_error(ctx, crate::win32::locks::ERROR_LOCK_VIOLATION);
                 return ok(if name == "WriteFile" { 0 } else { INVALID });

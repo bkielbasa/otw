@@ -52,6 +52,10 @@ GUARDED = {
     "NtQueryVolumeInformationFile", "NtQueryAttributesFile", "NtQueryFullAttributesFile",
     "NtFsControlFile", "NtFlushBuffersFile", "NtMapViewOfSection", "NtDuplicateObject",
     "NtSignalAndWaitForSingleObject",
+    # KERNEL32: OVERLAPPED structures and completion ports (#1961).
+    "GetOverlappedResult", "GetOverlappedResultEx", "GetQueuedCompletionStatus",
+    "GetQueuedCompletionStatusEx", "ConnectNamedPipe", "TransactNamedPipe",
+    "PostQueuedCompletionStatus", "CreateIoCompletionPort",
     # ADVAPI32: the token, SIDs, accounts.
     "OpenProcessToken", "OpenThreadToken", "GetTokenInformation",
     "AdjustTokenPrivileges", "LookupPrivilegeValueW", "LookupPrivilegeValueA",
