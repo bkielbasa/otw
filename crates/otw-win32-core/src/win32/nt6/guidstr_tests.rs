@@ -157,3 +157,23 @@ fn a_brace_string_writes_each_field_once_it_is_whole() {
     assert_eq!(iid_from_string(Some(&text), &mut |at, bytes| guid[at..at + bytes.len()].copy_from_slice(bytes)), S_OK);
     assert_eq!(guid, crate::win32::com::guid("00020400-0000-0000-C000-000000000046"));
 }
+
+#[test]
+fn is_equal_guid_compares_the_sixteen_bytes() {
+    // #1874: Double Commander calls OLE32's IsEqualGUID export; a stub's
+    // 0 said no two GUIDs were the same.
+    let unknown = crate::win32::com::guid("00000000-0000-0000-C000-000000000046");
+    let dispatch = crate::win32::com::guid("00020400-0000-0000-C000-000000000046");
+    let (ctx, mut memory) = x64();
+    memory.write_bytes(0x1000, &unknown).unwrap();
+    memory.write_bytes(0x1100, &unknown).unwrap();
+    memory.write_bytes(0x1200, &dispatch).unwrap();
+    assert_eq!(crate::win32::nt6::testing::call(&ctx, &mut memory, "IsEqualGUID", &[0x1000, 0x1100]), 1);
+    assert_eq!(crate::win32::nt6::testing::call(&ctx, &mut memory, "IsEqualGUID", &[0x1000, 0x1200]), 0);
+    let (ctx, mut memory) = x86();
+    memory.write_bytes(0x1000, &unknown).unwrap();
+    memory.write_bytes(0x1100, &unknown).unwrap();
+    memory.write_bytes(0x1200, &dispatch).unwrap();
+    assert_eq!(call32(&ctx, &mut memory, "ole32.dll", "IsEqualGUID", &[0x1000, 0x1100]), 1);
+    assert_eq!(call32(&ctx, &mut memory, "ole32.dll", "IsEqualGUID", &[0x1000, 0x1200]), 0);
+}

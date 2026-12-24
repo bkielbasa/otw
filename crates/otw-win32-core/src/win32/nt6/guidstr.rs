@@ -25,11 +25,18 @@ const CO_E_CLASSSTRING: u64 = 0x8004_01F3;
 const CO_E_IIDSTRING: u64 = 0x8004_01F4;
 
 pub fn arg_count(name: &str) -> Option<usize> {
-    matches!(name, "CLSIDFromString" | "IIDFromString" | "CLSIDFromProgID" | "CLSIDFromProgIDEx").then_some(2)
+    matches!(name, "CLSIDFromString" | "IIDFromString" | "CLSIDFromProgID" | "CLSIDFromProgIDEx" | "IsEqualGUID").then_some(2)
 }
 
 pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     arg_count(name)?;
+    // (guid, guid): whether their 16 bytes are the same. OLE32 exports
+    // it beside the header's inline form; Free Pascal (Double Commander)
+    // calls the export (#1874).
+    if name == "IsEqualGUID" {
+        let (x, y) = (memory.read_bytes_at(a[0], 16), memory.read_bytes_at(a[1], 16));
+        return Some(u64::from(x.is_some() && x == y));
+    }
     let (text, out) = (a[0], a[1]);
     if out == 0 {
         return Some(E_INVALIDARG);
