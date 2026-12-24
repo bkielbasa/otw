@@ -31,7 +31,9 @@
 //! otherwise each character the face lacks, Greek and Cyrillic among
 //! them, is the face's default character (`gdi_links`, `DEFAULT_BYTE`,
 //! raster1290.c, #1290). OTW's own text (`ttfont::FaceLine`, window
-//! captions) always links.
+//! captions) always links, and with the fonts that are TrueType on
+//! Windows takes from TrueType too what the face has only as its default
+//! character's bar (`face_byte`, #1989: a caption's U+2022).
 //!
 //! A line with a complex script (Arabic, Hebrew, combining marks: `lpk`)
 //! is shaped as the language pack shapes it, in the TrueType fonts: its
@@ -184,6 +186,31 @@ pub fn bitmap_drawn_char(font: &LogFont, glyph: u16) -> u16 {
 /// Whether wide text has a character the bitmap faces lack.
 pub fn lacks(units: &[u16]) -> bool {
     fontlink::code_points(units).into_iter().any(|(_, code)| bitmap_byte(code).is_none())
+}
+
+/// The byte `face` draws a character as in a line of `lf`, None where the
+/// line takes it from TrueType: a character the bitmap faces lack, or,
+/// where `lf` is no raster font on Windows (OTW's own text, `FaceLine`:
+/// captions, the menu bar; MS Shell Dlg's stand-in face), one the face
+/// draws as its default character. Those fonts are TrueType on Windows
+/// and have the character: the caption font, Segoe UI, has U+2022
+/// (bmp1980.cpp, #1980: GetGlyphIndicesW 0x0087), which OTW's regular
+/// faces keep at 0x95 as MS Sans Serif's bar (`gfx::default_glyph`; the
+/// faces of 16 and 20 have the bar at ƒ, ˆ and ˜ too), and the System
+/// face draws most of 0x80-0x9F so (#1989).
+pub fn face_byte(face: &FontFace, lf: &LogFont, code: u32) -> Option<u8> {
+    let byte = bitmap_byte(code)?;
+    if !(0x80..=0x9F).contains(&byte) || lf.raster() {
+        return Some(byte);
+    }
+    let (glyph, default) = (face.glyph(byte), face.default_glyph());
+    (glyph.advance != default.advance || glyph.bits != default.bits).then_some(byte)
+}
+
+/// Whether a line of `lf` in `face` takes a character from TrueType
+/// (`face_byte`).
+fn face_lacks(face: &FontFace, lf: &LogFont, units: &[u16]) -> bool {
+    fontlink::code_points(units).into_iter().any(|(_, code)| face_byte(face, lf, code).is_none())
 }
 
 /// The bitmap faces' default character: what GDI draws a character a
@@ -363,16 +390,16 @@ fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], 
     // (A right-to-left paragraph of the face's own characters is ordered
     // too when it has one that is no letter, #817: `lpk::needs_line`.)
     let reorders = dir == Some(true) && lpk::rtl_paragraph_reorders(units);
-    let linked = (lacks(units) || reorders).then(|| link(&fallback)).flatten();
+    let linked = (face_lacks(face, lf, units) || reorders).then(|| link(&fallback)).flatten();
     if let Some(linked) = &linked {
         mixed.fonts = linked.fonts.clone();
         if let Some(line) = dir.and_then(|rtl| lpk::shape(linked, units, rtl, dx)) {
-            return shaped(face, char_extra, units, linked, line, dx.is_some());
+            return shaped(face, lf, char_extra, units, linked, line, dx.is_some());
         }
     }
     for (k, &(start, code)) in points.iter().enumerate() {
         mixed.starts.push(start);
-        if let Some(byte) = bitmap_byte(code) {
+        if let Some(byte) = face_byte(face, lf, code).or_else(|| bitmap_byte(code).filter(|_| linked.is_none())) {
             mixed.pieces.push(Piece::Bitmap(byte));
             mixed.advances.push(face.advance(byte) + char_extra);
             continue;
@@ -398,7 +425,8 @@ fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], 
 /// has, still its own glyph and not moved, the face's byte at the face's
 /// advance (`given`: lpDx's, the line's); every other glyph TrueType's,
 /// where shaping put it.
-fn shaped(face: &FontFace, char_extra: i32, units: &[u16], linked: &ttfont::Linked, line: lpk::Line, given: bool) -> Mixed {
+#[allow(clippy::too_many_arguments)]
+fn shaped(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], linked: &ttfont::Linked, line: lpk::Line, given: bool) -> Mixed {
     let mut widths = line.widths.clone();
     let mut mixed = Mixed { fonts: line.fonts.clone(), pieces: Vec::new(), starts: line.owners.clone(), advances: Vec::new(), units: units.len(), shaped: None, rises: line.rises.clone() };
     let points = fontlink::code_points(units);
@@ -411,7 +439,7 @@ fn shaped(face: &FontFace, char_extra: i32, units: &[u16], linked: &ttfont::Link
             let next = points.get(k + 1).map_or(units.len(), |p| p.0);
             alone && next == end && line.offsets[g] == (0, 0)
         });
-        match own.and_then(|k| own_code(linked, k, points[k].1, glyph)).and_then(bitmap_byte) {
+        match own.and_then(|k| own_code(linked, k, points[k].1, glyph)).and_then(|code| face_byte(face, lf, code)) {
             Some(byte) => {
                 let advance = if given { line.advances[g] } else { face.advance(byte) + char_extra };
                 widths[owner] = advance;
@@ -548,7 +576,7 @@ pub fn line_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16], how: &lpk::Shaping)
     let (raster, attrs) = dc_face(ctx, hdc)?;
     let linked = fallback_linked(ctx, hdc, units)?;
     let mut line = lpk::shape_with(&linked, units, how)?;
-    let mixed = logical(&raster, shaped(raster.face, device_extra(&raster, attrs.char_extra), units, &linked, line.clone(), false));
+    let mixed = logical(&raster, shaped(raster.face, &raster.font, device_extra(&raster, attrs.char_extra), units, &linked, line.clone(), false));
     line.advances = mixed.advances;
     if let Some((_, widths)) = mixed.shaped {
         line.widths = widths;
@@ -848,3 +876,5 @@ pub mod links;
 mod tests;
 #[cfg(test)]
 mod links_tests;
+#[cfg(test)]
+mod ui_tests;

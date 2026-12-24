@@ -587,7 +587,8 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
 /// (Windows, raster1290.c and hfont1270.c, #1290: in MS Sans Serif's
 /// cell of 16 Greek, Cyrillic, CJK, U+2605 and U+FFFD are all 4; U+2022
 /// is its byte 0x95's); in a stand-in for a TrueType font (MS Shell Dlg)
-/// the advance TextOutW draws it at, from the fonts linked to the face.
+/// the advance TextOutW draws it at, from the fonts linked to the face
+/// (a byte the face draws as its default character too, `face_byte`).
 fn bitmap_char_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<ApiOutcome> {
     let face = {
         let shared = ctx.shared.borrow();
@@ -603,7 +604,7 @@ fn bitmap_char_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
     let mut linked = Vec::new();
     let mut units = Vec::new();
     if !face.font.raster() {
-        for code in (first..=last).filter(|&c| gdi::mixed::bitmap_byte(c).is_none()) {
+        for code in (first..=last).filter(|&c| gdi::mixed::face_byte(face.face, &face.font, c).is_none()) {
             linked.push((code, units.len()));
             match char::from_u32(code) {
                 Some(c) => units.extend_from_slice(c.encode_utf16(&mut [0; 2])),
@@ -612,7 +613,7 @@ fn bitmap_char_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
         }
     }
     let advances = if units.is_empty() { Vec::new() } else { gdi::mixed::layout_on_dc_as(ctx, args[0], &units, false).map(|(m, _)| m.unit_advances()).unwrap_or_default() };
-    let width = |code: u32| match gdi::mixed::bitmap_byte(code) {
+    let width = |code: u32| match gdi::mixed::face_byte(face.face, &face.font, code) {
         Some(byte) => face.advance(byte),
         None => match linked.binary_search_by_key(&code, |&(c, _)| c) {
             Ok(k) => advances.get(linked[k].1).copied().unwrap_or(0),
