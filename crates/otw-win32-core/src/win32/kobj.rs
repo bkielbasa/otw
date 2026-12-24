@@ -96,6 +96,12 @@ pub enum Object {
     /// when the process first uses the handle (`ipc::adopt_files`); it goes
     /// with its last holder, a handle here or a process's leaf.
     Leaf { kind: &'static str, object: LeafObject },
+    /// A mailslot's own handle (CreateMailslot, #1853): `slot` in
+    /// `mailslots`, which goes with its last handle.
+    Mailslot { slot: u64 },
+    /// A handle CreateFile opened to a mailslot, to write to it (`write`:
+    /// with GENERIC_WRITE).
+    MailslotFile { slot: u64, write: bool },
 }
 
 /// A leaf's object shared between processes ([`Object::Leaf`]).
@@ -119,6 +125,8 @@ impl std::fmt::Debug for Object {
             Object::Thread { id, pid } => write!(f, "Thread({id} of {pid})"),
             Object::FileMapping { path, size, .. } => write!(f, "FileMapping({}, {size:#x})", String::from_utf8_lossy(path)),
             Object::Leaf { kind, .. } => write!(f, "Leaf({kind})"),
+            Object::Mailslot { slot } => write!(f, "Mailslot({slot})"),
+            Object::MailslotFile { slot, write } => write!(f, "MailslotFile({slot}, write {write})"),
         }
     }
 }
@@ -160,6 +168,15 @@ pub struct Pipe {
     pub disconnected: bool,
     /// CreateNamedPipe's default timeout, 0 for 50 ms (WaitNamedPipe's NMPWAIT_USE_DEFAULT_WAIT, #1577).
     pub timeout: u32,
+    /// Its name as CreateNamedPipe was given it, from the backslash after
+    /// `\\.\pipe` (`\crashpad_1_AB`; `name` is lower-case), which
+    /// GetFileInformationByHandleEx's FileNameInfo gives (#1869); empty for
+    /// an anonymous pipe.
+    pub shown: String,
+    /// The processes of its ends: the server's (its maker's) and its
+    /// client's (0 until one opens it), which GetNamedPipeClientProcessId
+    /// and GetNamedPipeServerProcessId give (#1853).
+    pub pids: [u32; 2],
 }
 
 /// A write that did not fit in its reader's buffer (`ipc::quota`): its
@@ -329,7 +346,12 @@ pub struct Kernel {
     /// mark, by process (`take_reissued`).
     reissued: HashMap<u32, Vec<u32>>,
     pub pipes: HashMap<u64, Pipe>,
+    /// The mailslots (`ipc::mailslot`, #1853), by id.
+    pub mailslots: HashMap<u64, crate::win32::ipc::mailslot::Mailslot>,
     pub processes: HashMap<u32, Process>,
+    /// Each process's priority class set (SetPriorityClass, CreateProcess'
+    /// flags, its parent's; `procs::priority`, #1853); none: NORMAL.
+    pub priorities: HashMap<u32, u32>,
     /// Named objects (sections, jobs, events, mutexes, semaphores: one
     /// namespace), by [`object_name`].
     names: HashMap<String, u64>,
@@ -796,6 +818,11 @@ impl Kernel {
                     self.gone.push(pipe);
                 }
             }
+            // A mailslot goes with its own last handle: a handle written
+            // through ends then (`api1884.c` `ms-write after-close`).
+            Object::Mailslot { slot } => {
+                self.mailslots.remove(&slot);
+            }
             _ => {}
         }
     }
@@ -1041,6 +1068,14 @@ impl Kernel {
         }
     }
 
+    /// A new mailslot's id.
+    pub fn new_mailslot(&mut self, slot: crate::win32::ipc::mailslot::Mailslot) -> u64 {
+        self.next_object += 1;
+        let id = self.next_object;
+        self.mailslots.insert(id, slot);
+        id
+    }
+
     pub fn new_pipe(&mut self, name: &str) -> u64 {
         self.next_object += 1;
         let id = self.next_object;
@@ -1245,6 +1280,11 @@ impl Kernel {
         // From the counter thread ids come from too (`tid`).
         let pid = crate::win32::tid::next_id();
         self.processes.insert(pid, Process { exit: None, suspended, parent, terminated: false, image: String::new(), released: false });
+        // An IDLE or BELOW_NORMAL parent's class is its child's
+        // (`api1884.c` `prio-get in-child`, #1853).
+        if let Some(&class) = self.priorities.get(&parent).filter(|&&class| class == 0x40 || class == 0x4000) {
+            self.priorities.insert(pid, class);
+        }
         self.new_slot(pid);
         // It joins its parent's jobs, desktop and what CreateProcess asked.
         crate::win32::sandbox::born(self, parent, pid);

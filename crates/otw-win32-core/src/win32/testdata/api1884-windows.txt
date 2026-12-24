@@ -1,0 +1,491 @@
+pipe-make server ok=1
+pipe-ex server-idle class=0 ret=1 gle=0 times=0,0,0,0 attr=0x80
+pipe-ex server-idle class=1 ret=1 gle=0 alloc=1024 eof=0 links=1 delete=1 dir=0
+pipe-ex server-idle class=2 ret=1 gle=0 len=62 name=\crashpad_1884_ABCDEFGHIJKLMNOP
+pipe-ex server-idle class=9 ret=0 gle=87
+pipe-ex server-idle class=18 ret=0 gle=87
+pipe-ex server-idle name-small ret=0 gle=234 len=62
+pipe-bh server-idle ret=1 gle=0 attr=0x80 serial_nonzero=0 size=0,0 links=1
+pipe-type server-idle 3
+pipe-make client ok=1
+pipe-ex server class=0 ret=1 gle=0 times=0,0,0,0 attr=0x80
+pipe-ex server class=1 ret=1 gle=0 alloc=1024 eof=0 links=1 delete=1 dir=0
+pipe-ex server class=2 ret=1 gle=0 len=62 name=\crashpad_1884_ABCDEFGHIJKLMNOP
+pipe-ex server class=9 ret=0 gle=87
+pipe-ex server class=18 ret=0 gle=87
+pipe-ex server name-small ret=0 gle=234 len=62
+pipe-bh server ret=1 gle=0 attr=0x80 serial_nonzero=0 size=0,0 links=1
+pipe-type server 3
+pipe-ex client class=0 ret=1 gle=0 times=0,0,0,0 attr=0x80
+pipe-ex client class=1 ret=1 gle=0 alloc=1024 eof=0 links=1 delete=1 dir=0
+pipe-ex client class=2 ret=1 gle=0 len=62 name=\crashpad_1884_ABCDEFGHIJKLMNOP
+pipe-ex client class=9 ret=0 gle=87
+pipe-ex client class=18 ret=0 gle=87
+pipe-ex client name-small ret=0 gle=234 len=62
+pipe-bh client ret=1 gle=0 attr=0x80 serial_nonzero=0 size=0,0 links=1
+pipe-type client 3
+pipe-ex anon-read class=0 ret=1 gle=0 times=0,0,0,0 attr=0x80
+pipe-ex anon-read class=1 ret=1 gle=0 alloc=8192 eof=0 links=1 delete=1 dir=0
+pipe-ex anon-read class=2 ret=1 gle=0 len=0 name=
+pipe-ex anon-read class=9 ret=0 gle=87
+pipe-ex anon-read class=18 ret=0 gle=87
+pipe-ex anon-read name-small ret=1 gle=0 len=0
+pipe-bh anon-read ret=1 gle=0 attr=0x80 serial_nonzero=0 size=0,0 links=1
+pipe-type anon-read 3
+pipe-ex anon-write class=0 ret=1 gle=0 times=0,0,0,0 attr=0x80
+pipe-ex anon-write class=1 ret=1 gle=0 alloc=8192 eof=0 links=1 delete=1 dir=0
+pipe-ex anon-write class=2 ret=1 gle=0 len=0 name=
+pipe-ex anon-write class=9 ret=0 gle=87
+pipe-ex anon-write class=18 ret=0 gle=87
+pipe-ex anon-write name-small ret=1 gle=0 len=0
+pipe-bh anon-write ret=1 gle=0 attr=0x80 serial_nonzero=0 size=0,0 links=1
+pipe-type anon-write 3
+pipe-ex event class=0 ret=0 gle=6
+pipe-ex event class=1 ret=0 gle=6
+pipe-ex event class=2 ret=0 gle=6
+pipe-ex event class=9 ret=0 gle=6
+pipe-ex event class=18 ret=0 gle=6
+pipe-ex event name-small ret=0 gle=6 len=3435973836
+pipe-bh event ret=0 gle=6
+pipe-type event 0
+pipe-ex invalid class=0 ret=0 gle=6
+pipe-ex invalid class=1 ret=0 gle=6
+pipe-ex invalid class=2 ret=0 gle=6
+pipe-ex invalid class=9 ret=0 gle=6
+pipe-ex invalid class=18 ret=0 gle=6
+pipe-ex invalid name-small ret=0 gle=6 len=3435973836
+pipe-bh invalid ret=0 gle=6
+pipe-type invalid 0
+pipe-ex null class=0 ret=0 gle=6
+pipe-ex null class=1 ret=0 gle=6
+pipe-ex null class=2 ret=0 gle=6
+pipe-ex null class=9 ret=0 gle=6
+pipe-ex null class=18 ret=0 gle=6
+pipe-ex null name-small ret=0 gle=6 len=3435973836
+pipe-bh null ret=0 gle=6
+pipe-type null 0
+pipe-ex mixed-case class=0 ret=1 gle=0 times=0,0,0,0 attr=0x80
+pipe-ex mixed-case class=1 ret=1 gle=0 alloc=0 eof=0 links=1 delete=1 dir=0
+pipe-ex mixed-case class=2 ret=1 gle=0 len=38 name=\Otw1884.Mixed\Case
+pipe-ex mixed-case class=9 ret=0 gle=87
+pipe-ex mixed-case class=18 ret=0 gle=87
+pipe-ex mixed-case name-small ret=0 gle=234 len=38
+pipe-bh mixed-case ret=1 gle=0 attr=0x80 serial_nonzero=0 size=0,0 links=1
+pipe-type mixed-case 3
+pipe-ex inherited class=0 ret=1 gle=0 times=0,0,0,0 attr=0x80
+pipe-ex inherited class=1 ret=1 gle=0 alloc=1024 eof=0 links=1 delete=1 dir=0
+pipe-ex inherited class=2 ret=1 gle=0 len=48 name=\crashpad_1884_inherited
+pipe-ex inherited class=9 ret=0 gle=87
+pipe-ex inherited class=18 ret=0 gle=87
+pipe-ex inherited name-small ret=0 gle=234 len=48
+pipe-bh inherited ret=1 gle=0 attr=0x80 serial_nonzero=0 size=0,0 links=1
+pipe-type inherited 3
+child-exit 0
+npid-cpid server-idle ret=0 gle=1168 v=untouched
+npid-spid server-idle ret=1 gle=0 v=self
+npid-csid server-idle ret=0 gle=1168 v=untouched
+npid-ssid server-idle ret=1 gle=0 v=own
+npid-cpid server ret=1 gle=0 v=self
+npid-spid server ret=1 gle=0 v=self
+npid-csid server ret=1 gle=0 v=own
+npid-ssid server ret=1 gle=0 v=own
+npid-cpid client ret=1 gle=0 v=self
+npid-spid client ret=1 gle=0 v=self
+npid-csid client ret=1 gle=0 v=own
+npid-ssid client ret=1 gle=0 v=own
+npid-null-out ret=0 gle=122
+npid-cpid server-client-closed ret=1 gle=0 v=self
+npid-spid server-client-closed ret=1 gle=0 v=self
+npid-csid server-client-closed ret=1 gle=0 v=own
+npid-ssid server-client-closed ret=1 gle=0 v=own
+npid-cpid server-disconnected ret=0 gle=1168 v=untouched
+npid-spid server-disconnected ret=1 gle=0 v=self
+npid-csid server-disconnected ret=0 gle=1168 v=untouched
+npid-ssid server-disconnected ret=1 gle=0 v=own
+npid-cpid server-child ret=1 gle=0 v=child
+npid-spid server-child ret=1 gle=0 v=self
+npid-csid server-child ret=1 gle=0 v=own
+npid-ssid server-child ret=1 gle=0 v=own
+npid-cpid client-in-child ret=1 gle=0 v=self
+npid-spid client-in-child ret=1 gle=0 v=parent
+npid-csid client-in-child ret=1 gle=0 v=own
+npid-ssid client-in-child ret=1 gle=0 v=own
+child-exit 0
+npid-cpid server-child-gone ret=1 gle=0 v=child
+npid-spid server-child-gone ret=1 gle=0 v=self
+npid-csid server-child-gone ret=1 gle=0 v=own
+npid-ssid server-child-gone ret=1 gle=0 v=own
+npid-cpid anon-read ret=1 gle=0 v=self
+npid-spid anon-read ret=1 gle=0 v=self
+npid-csid anon-read ret=1 gle=0 v=own
+npid-ssid anon-read ret=1 gle=0 v=own
+npid-cpid anon-write ret=1 gle=0 v=self
+npid-spid anon-write ret=1 gle=0 v=self
+npid-csid anon-write ret=1 gle=0 v=own
+npid-ssid anon-write ret=1 gle=0 v=own
+npid-cpid event ret=0 gle=6 v=untouched
+npid-spid event ret=0 gle=6 v=untouched
+npid-csid event ret=0 gle=6 v=untouched
+npid-ssid event ret=0 gle=6 v=untouched
+npid-cpid invalid ret=0 gle=6 v=untouched
+npid-spid invalid ret=0 gle=6 v=untouched
+npid-csid invalid ret=0 gle=6 v=untouched
+npid-ssid invalid ret=0 gle=6 v=untouched
+npid-cpid null ret=0 gle=6 v=untouched
+npid-spid null ret=0 gle=6 v=untouched
+npid-csid null ret=0 gle=6 v=untouched
+npid-ssid null ret=0 gle=6 v=untouched
+ms-make w ok=1 gle=57005
+ms-type slot 0
+ms-info fresh ret=1 gle=0 max=0x0 next=0xffffffff count=0x0 timeout=0xffffffff
+ms-make again ok=0 gle=183
+ms-make again-upper ok=0 gle=183
+ms-make no-prefix ok=0 gle=123
+ms-make pipe-prefix ok=0 gle=123
+ms-make bare-prefix ok=0 gle=123
+ms-make nested ok=0 gle=123
+ms-make null ok=0 gle=3
+ms-make A ok=1 gle=57005
+ms-info A ret=1 gle=0 max=0x10 next=0xffffffff count=0x0 timeout=0x0
+ms-open writer ok=1 gle=0
+ms-type writer 0
+ms-open writer-noshare ok=1 gle=0
+ms-open writer-upper ok=1 gle=0
+ms-open reader ok=1 gle=0
+ms-open missing ok=0 gle=2
+ms-open star ok=0 gle=3025
+ms-info writer ret=1 gle=0 max=0x0 next=0xffffffff count=0x0 timeout=0xffffffff
+ms-write hello ret=1 gle=0 n=0x5
+ms-info one ret=1 gle=0 max=0x0 next=0x5 count=0x1 timeout=0xffffffff
+ms-write ab ret=1 gle=0 n=0x2
+ms-write empty ret=1 gle=0 n=0x0
+ms-info three ret=1 gle=0 max=0x0 next=0x5 count=0x3 timeout=0xffffffff
+ms-read small ret=0 gle=122 n=0x0 data= waited=no
+ms-info after-small ret=1 gle=0 max=0x0 next=0x5 count=0x3 timeout=0xffffffff
+ms-read first ret=1 gle=0 n=0x5 data=hello waited=no
+ms-read second ret=1 gle=0 n=0x2 data=ab waited=no
+ms-info one-left ret=1 gle=0 max=0x0 next=0x0 count=0x1 timeout=0xffffffff
+ms-read third ret=1 gle=0 n=0x0 data= waited=no
+ms-info empty ret=1 gle=0 max=0x0 next=0xffffffff count=0x0 timeout=0xffffffff
+ms-set zero ret=1 gle=0
+ms-info timeout0 ret=1 gle=0 max=0x0 next=0xffffffff count=0x0 timeout=0x0
+ms-read none-0 ret=0 gle=121 n=0x0 data= waited=no
+ms-set fifty ret=1 gle=0
+ms-read none-50 ret=0 gle=121 n=0x0 data= waited=yes
+ms-set writer ret=0 gle=87
+ms-read writer ret=0 gle=5 n=0x0 data= waited=no
+ms-write to-slot ret=0 gle=5 n=0x0
+ms-peek slot ret=0 gle=87
+ms-info null-outs ret=1 gle=0 max=0x0 next=0xffffffff count=0x0 timeout=0x32
+ms-info all-null ret=1 gle=0
+ms-make max4 ok=1 gle=57005
+ms-open max4-writer ok=1 gle=0
+ms-write max4-4 ret=1 gle=0 n=0x4
+ms-write max4-5 ret=0 gle=87 n=0x0
+ms-info max4 ret=1 gle=0 max=0x4 next=0x4 count=0x1 timeout=0x0
+ms-write after-close ret=0 gle=38 n=0x0
+ms-open after-close ok=0 gle=2
+ms-info event ret=0 gle=6 max=0xcccccccc next=0xcccccccc count=0xcccccccc timeout=0xcccccccc
+ms-set event ret=0 gle=6
+ms-info pipe ret=0 gle=87 max=0xcccccccc next=0xcccccccc count=0xcccccccc timeout=0xcccccccc
+ms-set pipe ret=0 gle=87
+ms-info invalid ret=0 gle=6 max=0xcccccccc next=0xcccccccc count=0xcccccccc timeout=0xcccccccc
+ms-set invalid ret=0 gle=6
+ms-info nullh ret=0 gle=6 max=0xcccccccc next=0xcccccccc count=0xcccccccc timeout=0xcccccccc
+ms-set nullh ret=0 gle=6
+prio-get self v=0x4000 gle=0
+prio-get below v=0x4000 gle=0
+prio-get idle v=0x40 gle=0
+prio-get in-child v=0x40 gle=0
+child-exit 0
+prio-get high v=0x80 gle=0
+prio-get in-child v=0x20 gle=0
+child-exit 0
+prio-get above v=0x8000 gle=0
+prio-set bad ret=1 gle=0
+prio-set bgbegin ret=1 gle=0
+prio-get bg v=0x20 gle=0
+prio-get bgend v=0x20 gle=0
+prio-get normal v=0x20 gle=0
+prio-get invalid v=0x20 gle=0
+prio-get null v=0x0 gle=6
+prio-get event v=0x0 gle=6
+prio-get thread v=0x0 gle=6
+prio-get limited v=0x20 gle=0
+prio-get sync-only v=0x0 gle=5
+prio-get child-below v=0x4000 gle=0
+prio-get in-child v=0x4000 gle=0
+child-exit 0
+prio-get child-idle v=0x40 gle=0
+prio-get child-ended v=0x40 gle=0
+child-exit 7
+tse-caps ret=0 min=1 max=1000000
+tse-make periodic nonzero=1 gle=0
+tse-kill periodic ret=0
+tse-periodic count_ge10=1 count_le40=1 after_kill_same=1 thread_other=1 mismatch=0 id_same=1 msg=0 user=0x1234 dw1=0 dw2=0
+tse-kill again ret=97
+tse-make oneshot nonzero=1 gle=57005
+tse-oneshot count=1
+tse-kill oneshot-fired ret=97
+tse-make oneshot-long nonzero=1 gle=57005
+tse-kill oneshot-pending ret=0
+tse-oneshot-pending count=0
+tse-make id1 nonzero=1 gle=57005
+tse-make id2 nonzero=1 gle=57005
+tse-make id3 nonzero=1 gle=57005
+tse-ids b-a=17 c-b=15 a_lt_0x10000=1
+tse-make two-a nonzero=1 gle=57005
+tse-make two-b nonzero=1 gle=57005
+tse-two same_thread=1 both=1
+tse-make event-set nonzero=1 gle=57005
+tse-event-set wait=0
+tse-make event-periodic nonzero=1 gle=57005
+tse-event-periodic wait1=0 wait2=0
+tse-make event-pulse nonzero=1 gle=57005
+tse-event-pulse after=258
+tse-make event-bad nonzero=1 gle=57005
+tse-make self-kill nonzero=1 gle=57005
+tse-self-kill ret=0 count=1
+tse-kill after-self ret=97
+tse-make sync nonzero=1 gle=57005
+tse-kill sync ret=0
+tse-make delay0 nonzero=0 gle=57005
+tse-make delay0-periodic nonzero=0 gle=57005
+tse-make delay-max nonzero=1 gle=57005
+tse-make delay-over nonzero=0 gle=57005
+tse-make res-big nonzero=1 gle=57005
+tse-make null-cb nonzero=1 gle=57005
+tse-make flags-junk nonzero=0 gle=57005
+tse-kill zero ret=0
+tse-kill junk ret=97
+rocu-read ret=0 hkcu=0 predefined=0
+rocu-sub ret=0
+rocu-all ret=0 same=0
+rocu-close ret=0
+rocu-close2 ret=0
+rocu-zero ret=5 hkcu=0
+rocu-null ret=87
+bsd empty ret=0 size=20 valid=1 len=20 bytes=0100148000000000000000000000000000000000
+bsd everyone-all ret=0 size=48 valid=1 len=48 bytes=010014800000000000000000000000001400000002001c00010000000000140000000010010100000000000100000000
+bsd owner-group-two ret=0 size=100 valid=1 len=100 bytes=01001480480000005400000000000000140000000200340002000000000014000000001001010000000000010000000000031800010000800102000000000005200000002002000001010000000000051200000001020000000000052000000020020000
+bsd merge-grant ret=0 size=68 valid=1 len=68 bytes=0100148000000000000000000000000014000000020030000200000000001400890012000101000000000005120000000000140000000010010100000000000100000000
+bsd merge-deny ret=0 size=68 valid=1 len=68 bytes=0100148000000000000000000000000014000000020030000200000001001400890012000101000000000005120000000000140000000010010100000000000100000000
+bsd merge-revoke ret=0 size=28 valid=1 len=28 bytes=01001480000000000000000000000000140000000200080000000000
+bsd audit ret=0 size=48 valid=1 len=48 bytes=010014800000000000000000140000000000000002001c00010000000240140000000040010100000000000100000000
+bsd bad-name ret=1332 size=3435973836
+bsd name-everyone ret=0 size=48 valid=1 len=48 bytes=010014800000000000000000000000001400000002001c00010000000000140000000040010100000000000100000000
+dwm composition hr=0x00000000 on=1
+dwm hidden-enable hr=0x00000000
+dwm shown-enable hr=0x00000000
+dwm shown-disable hr=0x00000000
+dwm flags0 hr=0x80070057
+dwm region-null hr=0x00000000
+dwm region hr=0x00000000
+dwm maximized hr=0x00000000
+dwm flags-junk hr=0x80070057
+dwm child hr=0x80070057
+dwm null-hwnd hr=0x80070057
+dwm bad-hwnd hr=0x80070057
+dwm desktop hr=0x80070057
+dwm null-bb hr=0x80070057
+bcef ssl-schannel status=0x00000000 size=812 count=10
+bcef-name ssl-schannel TLS_AES_256_GCM_SHA384
+bcef-name ssl-schannel TLS_AES_128_GCM_SHA256
+bcef-name ssl-schannel TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+bcef-name ssl-schannel TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+bcef-name ssl-schannel TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+bcef-name ssl-schannel TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+bcef-name ssl-schannel TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384
+bcef-name ssl-schannel TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256
+bcef-name ssl-schannel TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384
+bcef-name ssl-schannel TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
+bcef ssl-lower status=0x00000000 size=812 count=10
+bcef-name ssl-lower TLS_AES_256_GCM_SHA384
+bcef-name ssl-lower TLS_AES_128_GCM_SHA256
+bcef-name ssl-lower TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+bcef-name ssl-lower TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+bcef-name ssl-lower TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+bcef-name ssl-lower TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+bcef-name ssl-lower TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384
+bcef-name ssl-lower TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256
+bcef-name ssl-lower TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384
+bcef-name ssl-lower TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
+bcef ssl-cipher status=0xc0000225 size=384
+bcef default-cipher status=0x00000000 size=210 count=9
+bcef-name default-cipher AES
+bcef-name default-cipher 3DES
+bcef-name default-cipher 3DES_112
+bcef-name default-cipher XTS-AES
+bcef-name default-cipher DESX
+bcef-name default-cipher DES
+bcef-name default-cipher RC2
+bcef-name default-cipher RC4
+bcef-name default-cipher CHACHA20_POLY1305
+bcef default-hash status=0x00000000 size=434 count=18
+bcef-name default-hash SHA256
+bcef-name default-hash SHA384
+bcef-name default-hash SHA512
+bcef-name default-hash SHA3-256
+bcef-name default-hash SHA3-384
+bcef-name default-hash SHA3-512
+bcef-name default-hash CSHAKE128
+bcef-name default-hash CSHAKE256
+bcef-name default-hash KMAC128
+bcef-name default-hash KMAC256
+bcef-name default-hash SHAKE128
+bcef-name default-hash SHAKE256
+bcef-name default-hash SHA1
+bcef-name default-hash MD5
+bcef-name default-hash MD4
+bcef-name default-hash MD2
+bcef-name default-hash AES-GMAC
+bcef-name default-hash AES-CMAC
+bcef default-schannel status=0x00000000 size=812 count=10
+bcef-name default-schannel TLS_AES_256_GCM_SHA384
+bcef-name default-schannel TLS_AES_128_GCM_SHA256
+bcef-name default-schannel TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+bcef-name default-schannel TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+bcef-name default-schannel TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+bcef-name default-schannel TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+bcef-name default-schannel TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384
+bcef-name default-schannel TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256
+bcef-name default-schannel TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384
+bcef-name default-schannel TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
+bcef nope status=0xc0000225 size=384
+bcef domain status=0xc0000225 size=384
+bcef table-junk status=0xc000000d size=3435973836
+bcef iface-junk status=0xc000000d size=3435973836
+bcef null-context status=0x00000000 size=812 count=10
+bcef-name null-context TLS_AES_256_GCM_SHA384
+bcef-name null-context TLS_AES_128_GCM_SHA256
+bcef-name null-context TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+bcef-name null-context TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+bcef-name null-context TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+bcef-name null-context TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+bcef-name null-context TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384
+bcef-name null-context TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256
+bcef-name null-context TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384
+bcef-name null-context TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
+bcef own-small status=0xc0000023 size=812 same=1
+bcef own-big status=0x00000000 size=812 same=1 count=10 first_in_buffer=1
+bcef null-out status=0x00000000
+bcef null-size status=0xc000000d
+wsac plain ret=0 wsa=0
+wsac again ret=-1 wsa=10056
+wsac callerdata ret=0 wsa=0
+wsac callerdata0 ret=0 wsa=0
+wsac calleedata ret=0 wsa=0 len=0
+wsac qos ret=0 wsa=0
+wsac gqos ret=0 wsa=0
+wsac nonblocking ret=-1 wsa=10035
+wsac refused ret=-1 wsa=10061
+wsac short ret=-1 wsa=10014
+wsac null-name ret=-1 wsa=10014
+wsac not-socket ret=-1 wsa=10038
+wcstod de-locale=1
+wcstod-l-c 0 v=1.5 end=3 errno=0
+wcstod-l-de 0 v=1 end=1 errno=0
+wcstod-l-null 0 v=1.5 end=3 errno=0
+wcstod-plain 0 v=1.5 end=3 errno=0
+wcstod-l-c 1 v=-2500 end=8 errno=0
+wcstod-l-de 1 v=-2 end=4 errno=0
+wcstod-l-null 1 v=-2500 end=8 errno=0
+wcstod-plain 1 v=-2500 end=8 errno=0
+wcstod-l-c 2 v=1 end=1 errno=0
+wcstod-l-de 2 v=1.5 end=3 errno=0
+wcstod-l-null 2 v=1 end=1 errno=0
+wcstod-plain 2 v=1 end=1 errno=0
+wcstod-l-c 3 v=inf end=3 errno=0
+wcstod-l-de 3 v=inf end=3 errno=0
+wcstod-l-null 3 v=inf end=3 errno=0
+wcstod-plain 3 v=inf end=3 errno=0
+wcstod-l-c 4 v=-inf end=9 errno=0
+wcstod-l-de 4 v=-inf end=9 errno=0
+wcstod-l-null 4 v=-inf end=9 errno=0
+wcstod-plain 4 v=-inf end=9 errno=0
+wcstod-l-c 5 v=nan end=3 errno=0
+wcstod-l-de 5 v=nan end=3 errno=0
+wcstod-l-null 5 v=nan end=3 errno=0
+wcstod-plain 5 v=nan end=3 errno=0
+wcstod-l-c 6 v=nan end=8 errno=0
+wcstod-l-de 6 v=nan end=8 errno=0
+wcstod-l-null 6 v=nan end=8 errno=0
+wcstod-plain 6 v=nan end=8 errno=0
+wcstod-l-c 7 v=8 end=5 errno=0
+wcstod-l-de 7 v=8 end=5 errno=0
+wcstod-l-null 7 v=8 end=5 errno=0
+wcstod-plain 7 v=8 end=5 errno=0
+wcstod-l-c 8 v=0.75 end=8 errno=0
+wcstod-l-de 8 v=1 end=3 errno=0
+wcstod-l-null 8 v=0.75 end=8 errno=0
+wcstod-plain 8 v=0.75 end=8 errno=0
+wcstod-l-c 9 v=0 end=0 errno=0
+wcstod-l-de 9 v=0 end=0 errno=0
+wcstod-l-null 9 v=0 end=0 errno=0
+wcstod-plain 9 v=0 end=0 errno=0
+wcstod-l-c 10 v=0 end=0 errno=0
+wcstod-l-de 10 v=0 end=0 errno=0
+wcstod-l-null 10 v=0 end=0 errno=0
+wcstod-plain 10 v=0 end=0 errno=0
+wcstod-l-c 11 v=0 end=0 errno=0
+wcstod-l-de 11 v=0 end=0 errno=0
+wcstod-l-null 11 v=0 end=0 errno=0
+wcstod-plain 11 v=0 end=0 errno=0
+wcstod-l-c 12 v=0.5 end=3 errno=0
+wcstod-l-de 12 v=0 end=0 errno=0
+wcstod-l-null 12 v=0.5 end=3 errno=0
+wcstod-plain 12 v=0.5 end=3 errno=0
+wcstod-l-c 13 v=5 end=2 errno=0
+wcstod-l-de 13 v=5 end=1 errno=0
+wcstod-l-null 13 v=5 end=2 errno=0
+wcstod-plain 13 v=5 end=2 errno=0
+wcstod-l-c 14 v=0 end=0 errno=0
+wcstod-l-de 14 v=0 end=0 errno=0
+wcstod-l-null 14 v=0 end=0 errno=0
+wcstod-plain 14 v=0 end=0 errno=0
+wcstod-l-c 15 v=1 end=1 errno=0
+wcstod-l-de 15 v=1 end=1 errno=0
+wcstod-l-null 15 v=1 end=1 errno=0
+wcstod-plain 15 v=1 end=1 errno=0
+wcstod-l-c 16 v=1 end=1 errno=0
+wcstod-l-de 16 v=1 end=1 errno=0
+wcstod-l-null 16 v=1 end=1 errno=0
+wcstod-plain 16 v=1 end=1 errno=0
+wcstod-l-c 17 v=inf end=5 errno=34
+wcstod-l-de 17 v=inf end=5 errno=34
+wcstod-l-null 17 v=inf end=5 errno=34
+wcstod-plain 17 v=inf end=5 errno=34
+wcstod-l-c 18 v=-0 end=7 errno=34
+wcstod-l-de 18 v=-0 end=7 errno=34
+wcstod-l-null 18 v=-0 end=7 errno=34
+wcstod-plain 18 v=-0 end=7 errno=34
+wcstod-l-c 19 v=4.9406564584124654e-324 end=8 errno=0
+wcstod-l-de 19 v=4 end=1 errno=0
+wcstod-l-null 19 v=4.9406564584124654e-324 end=8 errno=0
+wcstod-plain 19 v=4.9406564584124654e-324 end=8 errno=0
+wcstod-l-c 20 v=1.7976931348623157e+308 end=22 errno=0
+wcstod-l-de 20 v=1 end=1 errno=0
+wcstod-l-null 20 v=1.7976931348623157e+308 end=22 errno=0
+wcstod-plain 20 v=1.7976931348623157e+308 end=22 errno=0
+wcstod-l-c 21 v=1.2345678901234568e+29 end=30 errno=0
+wcstod-l-de 21 v=1.2345678901234568e+29 end=30 errno=0
+wcstod-l-null 21 v=1.2345678901234568e+29 end=30 errno=0
+wcstod-plain 21 v=1.2345678901234568e+29 end=30 errno=0
+wcstod-l-c 22 v=12 end=2 errno=0
+wcstod-l-de 22 v=12 end=2 errno=0
+wcstod-l-null 22 v=12 end=2 errno=0
+wcstod-plain 22 v=12 end=2 errno=0
+wcstod-l-c 23 v=7 end=4 errno=0
+wcstod-l-de 23 v=7 end=4 errno=0
+wcstod-l-null 23 v=7 end=4 errno=0
+wcstod-plain 23 v=7 end=4 errno=0
+wcstod-l-c 24 v=1 end=1 errno=0
+wcstod-l-de 24 v=1 end=1 errno=0
+wcstod-l-null 24 v=1 end=1 errno=0
+wcstod-plain 24 v=1 end=1 errno=0
+wcstod-l-c 25 v=0.10000000000000001 end=3 errno=0
+wcstod-l-de 25 v=0 end=1 errno=0
+wcstod-l-null 25 v=0.10000000000000001 end=3 errno=0
+wcstod-plain 25 v=0.10000000000000001 end=3 errno=0
+wcstod-l-c null-end v=2.25 errno=0
+done

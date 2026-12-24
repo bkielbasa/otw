@@ -518,6 +518,15 @@ impl ApiContext {
                 return Some(outcome);
             }
         }
+        // A pipe end's file information is `ipc`'s, before the NT
+        // functions' files (#1869: Crashpad's handler asks for the name
+        // of the pipe it inherited).
+        if let Some(text) = name.as_str().filter(|text| matches!(*text, "GetFileInformationByHandleEx" | "GetFileInformationByHandle") && ipc_for_32_bit(text, args)) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            if let Some(outcome) = ipc::call(self, memory, text, &wide) {
+                return Some(outcome);
+            }
+        }
         if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt::call(self, memory, text, &wide);

@@ -30,6 +30,7 @@ use crate::platform::load;
 use crate::win32::{kobj, security::Token, ApiContext, GuestMemory};
 
 pub mod api;
+pub mod priority;
 
 /// How long a thread may go without looking for messages (and without
 /// waiting for one) before its windows are not responding.

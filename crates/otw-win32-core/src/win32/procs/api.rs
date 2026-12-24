@@ -62,7 +62,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "EnumProcessModules" | "K32EnumProcessModules" | "NtQuerySystemInformation" | "ZwQuerySystemInformation"
         | "RtlGetNativeSystemInformation" | "GetMappedFileNameW" | "GetMappedFileNameA" | "K32GetMappedFileNameW" | "K32GetMappedFileNameA" => 4,
         "GetProcessTimes" | "EnumProcessModulesEx" | "K32EnumProcessModulesEx" => 5,
-        _ => return None,
+        _ => return super::priority::arg_count(name),
     })
 }
 
@@ -288,6 +288,10 @@ impl Layout {
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    // (A process's priority class, #1853.)
+    if let Some(outcome) = super::priority::call(ctx, memory, name, args) {
+        return Some(outcome);
+    }
     let mut a = args.to_vec();
     a.resize(count.max(args.len()), 0);
     let value = run(ctx, memory, name, &a)?;

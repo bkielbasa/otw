@@ -196,7 +196,11 @@ pub(super) fn native(
                 }
             }
         }
-        "SetPriorityClass" => 1,
+        // (process, class): kept for GetPriorityClass (#1853).
+        "SetPriorityClass" => {
+            crate::win32::procs::priority::set(ctx, args[0], args[1]);
+            1
+        }
         // Folder change notifications (#1831).
         "FindNextChangeNotification" | "FindCloseChangeNotification" => return crate::win32::dirwatch::dispatch(ctx, memory, name, args),
         // (buffer length in characters, buffer): "C:\\", "D:\\" when

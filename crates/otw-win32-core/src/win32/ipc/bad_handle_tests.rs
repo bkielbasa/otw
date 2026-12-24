@@ -1,8 +1,8 @@
 //! Every KERNEL32 call that takes a handle first answers for a handle
 //! that is none of its kind (INVALID_HANDLE_VALUE, NULL, a closed handle,
 //! a file, an event) in a 32-bit and a 64-bit process: a call that is not
-//! answered ends the program ("API dispatch failed", #1851). (Functions
-//! OTW lacks altogether, such as the mailslot calls, are not here.)
+//! answered ends the program ("API dispatch failed", #1851; the pipe
+//! process calls, the mailslot calls and GetPriorityClass since #1853).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -84,6 +84,14 @@ const CALLS: &[(&str, usize)] = &[
     ("GetNumberOfConsoleInputEvents", 2),
     ("FlushConsoleInputBuffer", 1),
     ("GetConsoleScreenBufferInfo", 2),
+    // (#1853)
+    ("GetNamedPipeClientProcessId", 2),
+    ("GetNamedPipeServerProcessId", 2),
+    ("GetNamedPipeClientSessionId", 2),
+    ("GetNamedPipeServerSessionId", 2),
+    ("GetMailslotInfo", 5),
+    ("SetMailslotInfo", 2),
+    ("GetPriorityClass", 1),
     ("CloseHandle", 1),
 ];
 

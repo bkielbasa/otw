@@ -511,12 +511,19 @@ const PIPES_FOR_32_BIT: &[&str] = &[
     "GetNamedPipeHandleStateW", "GetNamedPipeHandleStateA", "CallNamedPipeW", "CallNamedPipeA",
     // A pipe's or a file's (#1238).
     "SetFileCompletionNotificationModes",
+    // The processes of a pipe's ends; the mailslots (#1853).
+    "GetNamedPipeClientProcessId", "GetNamedPipeServerProcessId", "GetNamedPipeClientSessionId", "GetNamedPipeServerSessionId",
+    "CreateMailslotW", "CreateMailslotA", "GetMailslotInfo", "SetMailslotInfo",
 ];
 /// The same that take a handle first: `ipc` answers only for its own
 /// (numbered from `kobj::FIRST_HANDLE`), the rest goes on as before.
 /// (CancelIo of a 32-bit program's pipe end was another module's TRUE
 /// that cancelled nothing, #1246.)
-const HANDLES_FOR_32_BIT: &[&str] = &["ReadFile", "WriteFile", "GetFileType", "CancelIo", "CancelIoEx", "TransactNamedPipe", "FlushFileBuffers"];
+const HANDLES_FOR_32_BIT: &[&str] = &[
+    "ReadFile", "WriteFile", "GetFileType", "CancelIo", "CancelIoEx", "TransactNamedPipe", "FlushFileBuffers",
+    // A pipe end as a file (#1869).
+    "GetFileInformationByHandleEx", "GetFileInformationByHandle",
+];
 
 /// Whether a 32-bit program's call goes to `ipc` (see `PIPES_FOR_32_BIT`).
 fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {

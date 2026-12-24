@@ -1,0 +1,90 @@
+r2-seia first ret=0
+r2-seia merge ret=0 bytes=020048000300000000001400890012000101000000000005120000000000180001000000010200000000000520000000200200000000140000000010010100000000000100000000
+r2-seia grant-same ret=0 bytes=02001c00010000000000140002000010010100000000000100000000
+r2-bsd audit-merge0 ret=0 size=72 bytes=010014800000000000000000140000000000000002003400020000000240180000000040010200000000000520000000200200000240140000000040010100000000000100000000
+r2-bsd audit-merge1 ret=0 size=72 bytes=010014800000000000000000140000000000000002003400020000000280180000000080010200000000000520000000200200000280140000000080010100000000000512000000
+r2-file cpid ret=0 gle=1
+r2-file ssid ret=0 gle=1
+r2-file msinfo ret=0 gle=87
+r2-file msset ret=0 gle=87
+r2-file prio v=0x0 gle=6
+r2-ms reader-write ret=0 gle=5
+r2-ms reader-info ret=1 gle=0 max=0x0 next=0xffffffff count=0x0 timeout=0x0
+r2-ms cpid ret=0 gle=87
+r2-ms nameinfo ret=1 gle=0 len=20
+r2-pipe name2 ret=0 gle=24
+r2-pipe name12 ret=0 gle=234 len=20 text=\otw
+r2-pipe basic8 ret=0 gle=24
+r2-pipe standard8 ret=0 gle=24
+r2-pipe class=3 ret=0 gle=87
+r2-pipe class=4 ret=0 gle=87
+r2-pipe class=5 ret=0 gle=87
+r2-pipe class=6 ret=0 gle=87
+r2-pipe class=7 ret=0 gle=87
+r2-pipe class=8 ret=0 gle=87
+r2-pipe class=10 ret=0 gle=87
+r2-pipe class=11 ret=0 gle=87
+r2-pipe class=12 ret=0 gle=87
+r2-pipe class=13 ret=0 gle=87
+r2-pipe class=14 ret=0 gle=87
+r2-pipe class=15 ret=0 gle=87
+r2-pipe class=16 ret=0 gle=50
+r2-pipe class=17 ret=1 gle=0
+r2-pipe class=19 ret=0 gle=87
+r2-pipe class=20 ret=0 gle=87
+r2-pipe class=21 ret=0 gle=87
+r2-pipe class=22 ret=0 gle=87
+r2-pipe standard-data alloc=300 eof=5
+r2-pipe standard-data-client alloc=300 eof=0
+r2-tse both-events nonzero=1 wait=258
+r2-tse flags=0x2 nonzero=0
+r2-tse flags=0x4 nonzero=0
+r2-tse flags=0x8 nonzero=0
+r2-tse flags=0x40 nonzero=1
+r2-tse flags=0x80 nonzero=1
+r2-tse flags=0x200 nonzero=0
+r2-tse flags=0x101 nonzero=1
+bcef default-3 status=0x00000000 size=32 count=1
+bcef-name default-3 RSA
+bcef default-4 status=0x00000000 size=132 count=5
+bcef-name default-4 DH
+bcef-name default-4 ECDH_P256
+bcef-name default-4 ECDH_P384
+bcef-name default-4 ECDH_P521
+bcef-name default-4 ECDH
+bcef default-5 status=0x00000000 size=232 count=8
+bcef-name default-5 RSA_SIGN
+bcef-name default-5 ECDSA_P256
+bcef-name default-5 ECDSA_P384
+bcef-name default-5 ECDSA_P521
+bcef-name default-5 ECDSA
+bcef-name default-5 DSA
+bcef-name default-5 ML-DSA
+bcef-name default-5 Composite-ML-DSA
+bcef default-6 status=0x00000000 size=96 count=3
+bcef-name default-6 RNG
+bcef-name default-6 FIPS186DSARNG
+bcef-name default-6 DUALECRNG
+bcef default-7 status=0x00000000 size=230 count=7
+bcef-name default-7 SP800_108_CTR_HMAC
+bcef-name default-7 SP800_56A_CONCAT
+bcef-name default-7 PBKDF2
+bcef-name default-7 CAPI_KDF
+bcef-name default-7 TLS1_1_KDF
+bcef-name default-7 TLS1_2_KDF
+bcef-name default-7 HKDF
+bcef default-keystorage status=0x00000000 size=48 count=1
+bcef-name default-keystorage KEY_STORAGE
+bcef default-schannelsig status=0xc0000225 size=384
+bcef ssl-keystorage status=0xc0000225 size=384
+r2-wcstod 0 v=1.5 end=3 errno=0
+r2-wcstod 1 v=12 end=2 errno=0
+r2-wcstod 2 v=12 end=2 errno=0
+r2-wcstod 3 v=12 end=2 errno=0
+r2-wcstod 4 v=1 end=1 errno=0
+r2-wcstod 5 v=1 end=1 errno=0
+r2-wcstod 6 v=0 end=0 errno=0
+r2-wcstod 7 v=123 end=3 errno=0
+r2-wcstod 8 v=-100 end=4 errno=0
+r2-wcstod 9 v=1 end=3 errno=0
+r2-done

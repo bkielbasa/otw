@@ -93,6 +93,9 @@ pub struct State {
     /// Blocking ConnectNamedPipe calls that came off the CPU to wait, by
     /// thread and handle.
     connecting: HashSet<(u32, u32)>,
+    /// Mailslot reads waiting for a message, by thread and handle: when
+    /// their timeout is out (`mailslot`).
+    mailslot_reads: HashMap<(u32, u32), u64>,
 }
 
 fn trace(ctx: &ApiContext) -> bool {
@@ -123,7 +126,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetQueuedCompletionStatusEx" | "PeekNamedPipe" | "CreateFileMappingW" | "CreateFileMappingA" | "MapViewOfFileEx" => 6,
         "CreateFileW" | "CreateFileA" | "DuplicateHandle" => 7,
         "TransactNamedPipe" | "CallNamedPipeW" | "CallNamedPipeA" | "GetNamedPipeHandleStateW" | "GetNamedPipeHandleStateA" => 7,
-        _ => return None,
+        _ => return pipe_info::arg_count(name).or_else(|| mailslot::arg_count(name)),
     })
 }
 
@@ -871,7 +874,7 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
     let shared = kobj::with(|k| match k.get(me, handle) {
         Some(Object::Section { .. } | Object::ReservedSection { .. } | Object::FileMapping { .. }) => Some("Section"),
         Some(Object::Thread { .. }) => Some("Thread"),
-        Some(Object::PipeEnd { .. }) => Some("File"),
+        Some(Object::PipeEnd { .. } | Object::Mailslot { .. } | Object::MailslotFile { .. }) => Some("File"),
         Some(Object::Process { .. }) => Some("Process"),
         // (A socket's is a file of \Device\Afd: `sock1529`.)
         Some(Object::File { .. } | Object::Leaf { .. }) => Some("File"),
@@ -944,6 +947,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
     };
     let me = pid(ctx);
     let ours = |handle: u32| kobj::with(|k| k.owns(me, handle));
+    // A pipe end as a file and its ends' processes (#1869, #1853); the
+    // mailslots and their handles (#1853).
+    if let Some(outcome) = pipe_info::call(ctx, memory, name, a).or_else(|| mailslot::call(ctx, memory, name, a)) {
+        return Some(outcome);
+    }
     match name {
         // ── Pipes ──
         "CreatePipe" => {
@@ -958,6 +966,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     let size = if p(3) == 0 { 4096 } else { p(3) };
                     pipe.sizes = [size; 2];
                     pipe.max_instances = 1;
+                    pipe.pids = [me; 2];
                 }
                 let ends = match (k.create(me, Object::PipeEnd { pipe, side: 0 }), k.create(me, Object::PipeEnd { pipe, side: 1 })) {
                     (Some(read), Some(write)) => (read, write),
@@ -1000,6 +1009,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let Some(pipe_name) = pipe_name_in(memory, p(0), name.ends_with('W')).map(|n| pipe_key(ctx, &n)) else {
                 return fail(123, u32::MAX as u64);
             };
+            let shown = pipe_info::shown_name(&name_in(memory, p(0), name.ends_with('W')));
             // Message read mode of a byte pipe (`pipe1518.c
             // byte-create-msgmode`).
             let pipe_mode = p(2);
@@ -1033,6 +1043,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     made.sizes = [p(4), p(5)];
                     made.max_instances = p(3);
                     made.timeout = p(6);
+                    made.shown = shown.clone();
+                    made.pids[0] = me;
                 }
                 let Some(end) = k.create(me, Object::PipeEnd { pipe, side: 0 }) else {
                     // (No value left, #1479.)
@@ -1102,7 +1114,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             }
             let handle = kobj::with(|k| {
                 let pipe = k.listening_pipe(&pipe_name)?;
-                k.pipes.get_mut(&pipe)?.connected = true;
+                let opened = k.pipes.get_mut(&pipe)?;
+                opened.connected = true;
+                opened.pids[1] = me;
                 let Some(end) = k.create(me, Object::PipeEnd { pipe, side: 1 }) else {
                     // (No value left, #1479: the pipe waits on.)
                     if let Some(p) = k.pipes.get_mut(&pipe) {
@@ -2741,8 +2755,10 @@ pub fn export_all(ctx: &ApiContext) {
 mod cancel;
 mod disconnect;
 pub use disconnect::flush_error;
+pub(crate) mod mailslot;
 mod message;
 mod not_pipe;
+mod pipe_info;
 mod quota;
 mod turn;
 mod wait_named;
