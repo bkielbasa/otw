@@ -71,7 +71,7 @@ pub enum PaintDc {
     /// Paints into the DC and leaves the window alone ([`paint_into`]).
     Into,
     /// The same, by its own procedure (the edit, the status bar, the
-    /// trackbar).
+    /// trackbar, the list box).
     Own,
     /// Ignores the DC: paints the window as a plain WM_PAINT, which
     /// validates it (SysLink, ComboBoxEx32, RichEdit20W).
@@ -83,12 +83,12 @@ pub enum PaintDc {
 
 pub fn paint_dc(name: &str, class: &str) -> PaintDc {
     match name {
-        "OTW_ButtonProc" | "OTW_StaticProc" | "OTW_ListBoxProc" | "OTW_ComboBoxProc" | "OTW_ScrollBarProc" | "OTW_ListViewProc" | "OTW_TreeViewProc" | "OTW_HeaderProc" | "OTW_TabProc" | "OTW_ToolbarProc"
+        "OTW_ButtonProc" | "OTW_StaticProc" | "OTW_ComboBoxProc" | "OTW_ScrollBarProc" | "OTW_ListViewProc" | "OTW_TreeViewProc" | "OTW_HeaderProc" | "OTW_TabProc" | "OTW_ToolbarProc"
         | "OTW_RebarProc" | "OTW_ProgressProc" | "OTW_UpDownProc" | "OTW_MonthCalProc" | "OTW_DateTimeProc" => PaintDc::Into,
         "OTW_RichEditProc" if class.eq_ignore_ascii_case("RICHEDIT50W") => PaintDc::Nothing,
         "OTW_SysLinkProc" | "OTW_ComboBoxExProc" | "OTW_RichEditProc" => PaintDc::Window,
-        // (The edit, the status bar, the trackbar; and what was not
-        // measured, as it was.)
+        // (The edit, the status bar, the trackbar, the list box (#1957);
+        // and what was not measured, as it was.)
         _ => PaintDc::Own,
     }
 }

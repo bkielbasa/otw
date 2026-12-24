@@ -976,6 +976,18 @@ pub(super) fn listbox_proc(
             fit_list_scroll_bar(ctx, memory, hwnd);
             0
         }
+        // WM_PAINT with a DC (#1925): the list paints into that DC, and an
+        // owner-drawn one gives it to WM_DRAWITEM, with the DC's clip
+        // (Windows, notes/zorder1957.md). Total Commander's panels skip
+        // an item whose row is outside GetClipBox of the DC they are
+        // given; the window's own DC there was clipped away (#1957). A
+        // hidden list draws nothing, as Windows' hidden drop-down list.
+        WM_PAINT if wparam != 0 => {
+            if user::is_visible_chain(&ctx.shared.borrow().gui, hwnd) {
+                listbox_paint(ctx, memory, hwnd, wparam);
+            }
+            0
+        }
         WM_PAINT => {
             let ps = user::scratch(ctx, 80);
             let hdc = user::begin_paint(ctx, memory, hwnd, ps);

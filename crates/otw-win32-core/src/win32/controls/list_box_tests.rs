@@ -345,3 +345,83 @@ fn only_a_list_without_data_takes_a_count() {
     assert_eq!(set_count(&ctx, &mut program, 100), u32::MAX);
     assert_eq!(count(&ctx, &mut program), 1, "kept");
 }
+
+/// A program whose window procedure notes each WM_DRAWITEM's hDC and
+/// rcItem, in the DRAWITEMSTRUCT of its pointer size.
+#[derive(Default)]
+struct DrawDcs {
+    memory: Sparse,
+    x64: bool,
+    drawn: Vec<(u32, u32, (i32, i32, i32, i32))>,
+}
+
+impl GuestMemory for DrawDcs {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.memory.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.memory.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.memory.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        if self.x64 { 8 } else { 4 }
+    }
+    fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+        assert_eq!(func, PROGRAM_PROC);
+        if args[1] == 0x002B {
+            let d = self.memory.read_bytes(args[3], 64).unwrap();
+            let at = |i: usize| u32::from_le_bytes(d[i..i + 4].try_into().unwrap());
+            let (dc, rect) = if self.x64 { (32, 40) } else { (24, 28) };
+            self.drawn.push((at(8), at(dc), (at(rect) as i32, at(rect + 4) as i32, at(rect + 8) as i32, at(rect + 12) as i32)));
+            return Some(1);
+        }
+        Some(0)
+    }
+}
+
+/// #1957, as Windows Server 2025 and 2022 (x86 and x64) do
+/// (`scripts/windows-oracle/zorder1957.c`, run 51632648176; "paint-item
+/// item=0 same-dc=1 clip-kind=2 clip=(0,0,200,20)" in
+/// `user/testdata/zorder1957-windows.txt`): an owner-drawn list sent
+/// WM_PAINT with a memory DC gives WM_DRAWITEM that very DC, its clip
+/// box the clip region selected in it, and leaves its window's update
+/// region alone. Total Commander's panels paint so (Lazarus' double
+/// buffering) and skip an item outside GetClipBox of the DC they are
+/// given: OTW gave them the window's own DC, clipped away, and they drew
+/// no row. In a 32-bit and a 64-bit program.
+#[test]
+fn an_owner_drawn_list_painted_into_a_dc_hands_that_dc_to_its_items() {
+    for x64 in [false, true] {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = x64;
+        let mut program = DrawDcs { x64, ..Default::default() };
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+        // LBS_OWNERDRAWFIXED | LBS_NOINTEGRALHEIGHT, items with data.
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, parent: 0x20, id: 7, class: "ListBox".into(), style: WS_CHILD | 0x0110, x: 5, y: 10, width: 200, height: 100, visible: true, ..Default::default() });
+        listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+        listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, 1);
+        listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, 2);
+        let gdi = |program: &mut DrawDcs, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, program, "GDI32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).unwrap().value;
+        for clipped in [false, true] {
+            let dc = gdi(&mut program, "CreateCompatibleDC", &[0]);
+            let bitmap = gdi(&mut program, "CreateBitmap", &[200, 100, 1, 32, 0]);
+            gdi(&mut program, "SelectObject", &[dc, bitmap]);
+            if clipped {
+                let rgn = gdi(&mut program, "CreateRectRgn", &[0, 0, 200, 20]);
+                gdi(&mut program, "SelectClipRgn", &[dc, rgn]);
+            }
+            let left = crate::win32::gfx::Region::from_rect(crate::win32::gfx::Rect::new(0, 0, 10, 10));
+            ctx.shared.borrow_mut().gui.window_mut(0x30).unwrap().update = left.clone();
+            program.drawn.clear();
+            listbox_proc(&ctx, &mut program, 0x30, WM_PAINT, dc, 0);
+            assert_eq!(program.drawn, [(0, dc, (0, 0, 200, 16)), (1, dc, (0, 16, 200, 32))], "x64 {x64} clipped {clipped}: the DC given, same-dc=1");
+            gdi(&mut program, "GetClipBox", &[dc, 0x900]);
+            let box_ = program.memory.read_bytes(0x900, 16).unwrap();
+            let at = |i: usize| i32::from_le_bytes(box_[i * 4..i * 4 + 4].try_into().unwrap());
+            assert_eq!((at(0), at(1), at(2), at(3)), if clipped { (0, 0, 200, 20) } else { (0, 0, 200, 100) }, "x64 {x64} clipped {clipped}: clip box");
+            assert!(ctx.shared.borrow().gui.window(0x30).unwrap().update == left, "x64 {x64}: the window's update region kept");
+        }
+    }
+}
