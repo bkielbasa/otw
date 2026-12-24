@@ -1018,7 +1018,9 @@ pub(super) fn native(
             0
         }
         "SHBrowseForFolderW" => 0, // cancelled
-        "SHChangeNotify" => 0,
+        // (A void function: OTW keeps no list of recent documents. Sublime
+        // Text imports it, #1914.)
+        "SHChangeNotify" | "SHAddToRecentDocs" => 0,
         "ShellExecuteW" => {
             let operation = String::from_utf8_lossy(&wide_to_ansi(&read_wstr(memory, args[1]))).into_owned();
             // (The file and the folder are paths: UTF-8, whole, #706.)

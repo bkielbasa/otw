@@ -1,0 +1,32 @@
+mi-new-menu ret=1 gle=57005 style=0 cymax=0 brush=0 help=0 data=0
+mi-new-popup ret=1 gle=57005 style=0 cymax=0 brush=0 help=0 data=0
+mi-new-nomask ret=1 gle=57005 style=0xabababab cymax=2880154539 brush=untouched help=2880154539 data=0xabababababababab
+mi-set-style ret=1 gle=57005
+mi-get-all ret=1 gle=57005 style=0x88000000 cymax=0 brush=0 help=0 data=0
+mi-set-rest ret=1 gle=57005
+mi-get-all2 ret=1 gle=57005 style=0x88000000 cymax=200 brush=gray help=77 data=0x1234
+mi-get-style-only ret=1 gle=57005 style=0x88000000 cymax=2880154539 brush=untouched help=2880154539 data=0xabababababababab
+mi-get-help-only ret=1 gle=57005 style=0xabababab cymax=2880154539 brush=untouched help=77 data=0xabababababababab
+mi-sub-before ret=1 gle=57005 style=0 cymax=2880154539 brush=0 help=2880154539 data=0xabababababababab
+mi-set-apply ret=1 gle=57005
+mi-sub-after ret=1 gle=57005 style=0x88000000 cymax=2880154539 brush=gray help=0 data=0xabababababababab
+mi-set-size0 ret=0 gle=87
+mi-set-size-big ret=0 gle=87
+mi-set-size-small ret=0 gle=87
+mi-get-size0 ret=0 gle=87 style=0xabababab cymax=2880154539 brush=untouched help=2880154539 data=0xabababababababab
+mi-get-size-big ret=0 gle=87 style=0xabababab cymax=2880154539 brush=untouched help=2880154539 data=0xabababababababab
+mi-set-badmenu ret=0 gle=1401
+mi-get-badmenu ret=0 gle=1401 style=0xabababab cymax=2880154539 brush=untouched help=2880154539 data=0xabababababababab
+mi-set-badmask ret=0 gle=87
+mi-set-null ret=0 gle=57005
+mi-get-null ret=0 gle=57005
+vol-file-same ret=1 gle=57005 name=1 serial=1 max=1 flags=1 fs=1
+vol-file ret=1 gle=57005 name=Windows fs=NTFS maxlen=255
+vol-folder ret=1 gle=57005 name=Windows fs=NTFS maxlen=255
+vol-file-nulls ret=1 gle=57005 name=untouched fs=untouched maxlen=43690
+vol-file-fs-small ret=0 gle=24 name=Windows fs=untouched maxlen=43690
+vol-file-fs-exact ret=0 gle=24 name=Windows fs=untouched maxlen=43690
+vol-file-fs-fit ret=1 gle=57005 name=Windows fs=NTFS maxlen=255
+vol-event ret=0 gle=6 name=untouched fs=untouched maxlen=43690
+vol-invalid ret=0 gle=6 name=untouched fs=untouched maxlen=43690
+vol-null ret=0 gle=6 name=untouched fs=untouched maxlen=43690

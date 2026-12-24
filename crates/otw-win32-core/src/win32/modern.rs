@@ -42,7 +42,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "ImmSetCompositionStringW" | "SHGetValueA" | "SHGetValueW" => 6,
         "SystemParametersInfoForDpi" | "SetCoalescableTimer" => 5,
         "GetDateFormatEx" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" => 7,
-        "ReadDirectoryChangesW" => 8,
+        "ReadDirectoryChangesW" | "GetVolumeInformationByHandleW" => 8,
         "FindFirstChangeNotificationA" => 3,
         "CompareStringEx" | "LCMapStringEx" => 9,
         "AlphaBlend" | "TransparentBlt" => 11,
@@ -393,6 +393,44 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetFinalPathNameByHandleW" | "GetFileInformationByHandleEx" => {
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
             ok(0)
+        }
+        // (file, name, name size, &serial, &longest name, &flags, file
+        // system, its size): GetVolumeInformationW of the file's volume
+        // (#1914, Sublime Text; `api1914.c`'s `vol-*` lines): no file
+        // ERROR_INVALID_HANDLE, a file system's buffer without room for
+        // its terminator ERROR_BAD_LENGTH (the label written by then).
+        "GetVolumeInformationByHandleW" => {
+            let Some(path) = ctx.shared.borrow().file_paths.get(&args[0]).cloned() else {
+                set_error(ctx, 6);
+                return ok(0);
+            };
+            let absolute = crate::win32::crt::absolute(ctx, &path);
+            let root: Vec<u8> = match absolute.get(1) {
+                Some(b':') => [&absolute[..2], b"\\"].concat(),
+                // \\server\share\: up to its fourth backslash.
+                _ => {
+                    let end = absolute.iter().enumerate().filter(|(_, &b)| b == b'\\').nth(3).map_or(absolute.len(), |(at, _)| at + 1);
+                    absolute[..end].to_vec()
+                }
+            };
+            let system = crate::win32::crt::drive_file_system(root.first().copied().unwrap_or(b'C')).0;
+            // (Too small: only the label is written.)
+            let small = args[6] != 0 && args[7] as usize <= system.encode_utf16().count();
+            let units: Vec<u16> = String::from_utf8_lossy(&root).encode_utf16().chain([0]).collect();
+            let Some(at) = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2) else { return ok(0) };
+            let _ = memory.write_bytes(at, &units.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>());
+            let mut wide = vec![at];
+            wide.extend_from_slice(&args[1..8]);
+            if small {
+                wide[3..].fill(0);
+            }
+            let done = call(ctx, memory, "KERNEL32.dll", "GetVolumeInformationW", &wide);
+            ctx.shared.borrow_mut().heap.free(at);
+            if small && done != 0 {
+                set_error(ctx, 24); // ERROR_BAD_LENGTH
+                return ok(0);
+            }
+            ok(done)
         }
         "FindFirstStreamW" => {
             set_error(ctx, 38); // ERROR_HANDLE_EOF: no alternate streams
@@ -2024,3 +2062,6 @@ mod api1852_tests;
 #[cfg(test)]
 #[path = "modern_api1884_tests.rs"]
 mod api1884_tests;
+#[cfg(test)]
+#[path = "modern_api1914_tests.rs"]
+mod api1914_tests;

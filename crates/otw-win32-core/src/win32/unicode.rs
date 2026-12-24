@@ -391,9 +391,9 @@ fn plan(name: &str) -> Option<Plan> {
         "PathAppendW" | "PathCombineW" => Native(if name == "PathAppendW" { 2 } else { 3 }),
         // SHELL32
         "SHGetSpecialFolderLocation" | "SHGetPathFromIDListW" | "SHGetSpecialFolderPathW" | "SHBrowseForFolderW"
-        | "ShellExecuteW" | "SHChangeNotify" | "SHGetFolderPathW" | "ILFree" => Native(match name {
+        | "ShellExecuteW" | "SHChangeNotify" | "SHGetFolderPathW" | "ILFree" | "SHAddToRecentDocs" => Native(match name {
             "SHGetSpecialFolderLocation" => 3,
-            "SHGetPathFromIDListW" => 2,
+            "SHGetPathFromIDListW" | "SHAddToRecentDocs" => 2,
             "SHGetSpecialFolderPathW" | "SHChangeNotify" => 4,
             "SHGetFolderPathW" => 5,
             "ShellExecuteW" => 6,

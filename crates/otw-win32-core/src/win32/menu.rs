@@ -19,6 +19,7 @@ use crate::{
     },
 };
 
+mod info;
 mod iteminfo;
 mod layout;
 mod sysmenu;
@@ -458,7 +459,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreateMenu" | "CreatePopupMenu" | "GetMenuCheckMarkDimensions" | "EndMenu" => 0,
         "DestroyMenu" | "GetMenu" | "GetMenuItemCount" | "DrawMenuBar" | "IsMenu"
         | "LoadMenuIndirectA" | "LoadMenuIndirectW" => 1,
-        "LoadMenuW" => 2,
+        "LoadMenuW" | "GetMenuInfo" | "SetMenuInfo" => 2,
         "AppendMenuW" | "InsertMenuItemA" | "InsertMenuItemW" | "SetMenuItemInfoA" | "SetMenuItemInfoW"
         | "GetMenuItemInfoA" | "GetMenuItemInfoW" => 4,
         "InsertMenuW" | "ModifyMenuW" | "GetMenuStringW" => 5,
@@ -772,6 +773,7 @@ pub fn dispatch(
         "SetMenuItemInfoA" | "SetMenuItemInfoW" => ok(set_menu_item_info(ctx, memory, args, name.ends_with('W'))),
         "GetMenuItemInfoA" | "GetMenuItemInfoW" => ok(get_menu_item_info(ctx, memory, args, name.ends_with('W'))),
         "SetMenuItemBitmaps" => ok(1),
+        "GetMenuInfo" | "SetMenuInfo" => ok(info::call(ctx, memory, name, args)),
         "GetMenuCheckMarkDimensions" => {
             // (The menu font's, #1580.)
             let check = user::frame_metrics(&ctx.shared.borrow().gui).menu_check();
