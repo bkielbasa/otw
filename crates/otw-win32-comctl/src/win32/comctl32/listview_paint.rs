@@ -353,6 +353,8 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
         if at.top >= height || at.left >= width || at.bottom <= 0 || at.right <= 0 {
             continue;
         }
+        // (An image the parent keeps asked of it, #1920.)
+        let image = if image == I_IMAGECALLBACK { display_image(ctx, memory, hwnd, index) } else { image };
         let image = list_image(ctx, layout.list, image).1;
         shown.push((index, label, layout.item(index, widths[index]), state, lparams.get(index).copied().unwrap_or(0), image));
     }
@@ -894,7 +896,15 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     });
     let columns = columns_kept.len().max(1);
     for (offset, item) in shown.iter_mut().enumerate() {
-        for sub in 0..columns {
+        // The label and image the parent keeps, asked together (#1920).
+        if item.is_callback(0) || item.image == I_IMAGECALLBACK {
+            let (label, image) = display_label(ctx, memory, hwnd, top + offset);
+            if item.texts.is_empty() {
+                item.texts.push(Vec::new());
+            }
+            (item.texts[0], item.image) = (label, image);
+        }
+        for sub in 1..columns {
             if item.is_callback(sub) {
                 let value = display_text(ctx, memory, hwnd, top + offset, sub);
                 if item.texts.len() <= sub {

@@ -17,6 +17,8 @@ pub(super) const LVS_REPORT: u32 = 1;
 pub(super) const LVS_SMALLICON: u32 = 2;
 pub(super) const LVS_LIST: u32 = 3;
 pub(super) const LVIF_IMAGE: u32 = 0x2;
+/// An item's image the parent gives when asked (LVN_GETDISPINFO).
+pub(super) const I_IMAGECALLBACK: i32 = -1;
 /// What a large icon's cell is wider and higher than its image list's
 /// images while the system's icon metrics are as Windows has them
 /// (SM_CXICONSPACING and SM_CYICONSPACING, 75, less SM_CXICON;
@@ -767,9 +769,48 @@ pub(super) fn display_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     if !item.is_callback(sub) {
         return item.texts.get(sub).cloned().unwrap_or_default();
     }
+    ask_parent(ctx, memory, hwnd, index, sub, LVIF_TEXT, item.lparam).0
+}
+
+/// Item `index`'s image: its own, or asked of the parent when it is
+/// I_IMAGECALLBACK (LVN_GETDISPINFO with LVIF_IMAGE alone; Windows,
+/// `scripts/windows-oracle/lvimg1920.c`).
+pub(super) fn display_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> i32 {
+    match with_list(ctx, hwnd, |list| list.items.get(index)) {
+        Some(item) if item.image == I_IMAGECALLBACK => ask_parent(ctx, memory, hwnd, index, 0, LVIF_IMAGE, item.lparam).1,
+        Some(item) => item.image,
+        None => 0,
+    }
+}
+
+/// Item `index`'s label and image as a row draws them: what the parent
+/// keeps asked in one LVN_GETDISPINFO, LVIF_TEXT and LVIF_IMAGE together
+/// (Windows: mask 3 for an LPSTR_TEXTCALLBACK, I_IMAGECALLBACK item, 2
+/// for an image alone, lvimg1920.c), none when it keeps neither.
+pub(super) fn display_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> (Vec<u16>, i32) {
+    let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else {
+        return (Vec::new(), 0);
+    };
+    let mask = if item.is_callback(0) { LVIF_TEXT } else { 0 } | if item.image == I_IMAGECALLBACK { LVIF_IMAGE } else { 0 };
+    if mask == 0 {
+        return (item.texts.first().cloned().unwrap_or_default(), item.image);
+    }
+    let (text, image) = ask_parent(ctx, memory, hwnd, index, 0, mask, item.lparam);
+    let text = if mask & LVIF_TEXT != 0 { text } else { item.texts.first().cloned().unwrap_or_default() };
+    (text, if mask & LVIF_IMAGE != 0 { image } else { item.image })
+}
+
+/// LVN_GETDISPINFO of subitem `sub` of item `index` for `mask`
+/// (LVIF_TEXT, LVIF_IMAGE), in the parent's character set: the text and
+/// image it gives (an image it does not give: I_IMAGECALLBACK). An answer
+/// with LVIF_DI_SETITEM is kept: the list asks no more for it (Windows,
+/// lvimg1920.c: the image given so drawn and got after, until
+/// LVM_SETITEM makes it I_IMAGECALLBACK again).
+fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, mask: u32, item_lparam: u32) -> (Vec<u16>, i32) {
+    const LVIF_DI_SETITEM: u32 = 0x1000;
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) if window.parent != 0 => (window.parent, window.id),
-        _ => return Vec::new(),
+        _ => return (Vec::new(), I_IMAGECALLBACK),
     };
     let wide = crate::win32::controls::notifies_wide(ctx, parent);
     // NMLVDISPINFO: NMHDR, then an LVITEM; and a buffer for the text.
@@ -779,7 +820,7 @@ pub(super) fn display_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     let size = header + crate::win32::x64::LVITEM.size(x64);
     let block = ctx.shared.borrow_mut().heap.alloc(size + CAPACITY * 2).unwrap_or(0);
     if block == 0 {
-        return Vec::new();
+        return (Vec::new(), I_IMAGECALLBACK);
     }
     let _ = memory.write_bytes(block, &vec![0u8; (size + CAPACITY * 2) as usize]);
     let buffer = block + size;
@@ -788,15 +829,29 @@ pub(super) fn display_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
         nmhdr.set(memory, field, value);
     }
     let lvitem = block + header;
-    for (field, value) in [(0, 1), (1, index as u32), (2, sub as u32), (5, buffer), (6, CAPACITY), (8, item.lparam)] {
+    for (field, value) in [(0, mask), (1, index as u32), (2, sub as u32), (5, buffer), (6, CAPACITY), (7, I_IMAGECALLBACK as u32), (8, item_lparam)] {
         set_lvi(memory, lvitem, field, value);
     }
     user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     // The parent may point pszText at text of its own.
     let va = lvi(memory, lvitem, 5);
-    let value = if va == LPSTR_TEXTCALLBACK { Vec::new() } else { text(memory, va, wide) };
+    let value = if mask & LVIF_TEXT == 0 || va == LPSTR_TEXTCALLBACK { Vec::new() } else { text(memory, va, wide) };
+    let image = lvi(memory, lvitem, 7) as i32;
+    let answered = lvi(memory, lvitem, 0);
     ctx.shared.borrow_mut().heap.free(block);
-    value
+    if answered & LVIF_DI_SETITEM != 0 {
+        with_list(ctx, hwnd, |list| {
+            if let Some(item) = list.items.kept_mut(index) {
+                if mask & LVIF_TEXT != 0 {
+                    item.set_text(sub, Some(value.clone()));
+                }
+                if mask & LVIF_IMAGE != 0 && sub == 0 {
+                    item.image = image;
+                }
+            }
+        });
+    }
+    (value, image)
 }
 
 /// LVITEM field `index` in the process's layout: mask, iItem, iSubItem,

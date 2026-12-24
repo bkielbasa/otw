@@ -1,0 +1,73 @@
+parent unicode 1
+insert 0 (text, no LVIF_IMAGE):
+insert 1 (text, I_IMAGECALLBACK):
+insert 2 (LPSTR_TEXTCALLBACK, I_IMAGECALLBACK):
+insert 3 (LPSTR_TEXTCALLBACK, image 1):
+insert 4 (text, I_IMAGENONE):
+  GETDISPINFOW item 0 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 1 sub 0 mask 0002 stateMask 0000 iImage -1 cchTextMax -1
+  GETDISPINFOW item 1 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 2 sub 0 mask 0001 stateMask 0000 iImage -1 cchTextMax 264
+  GETDISPINFOW item 2 sub 0 mask 0003 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 2 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 3 sub 0 mask 0001 stateMask 0000 iImage -1 cchTextMax 264
+  GETDISPINFOW item 3 sub 0 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 3 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 4 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+get:
+ LVM_GETITEM(LVIF_IMAGE) item 0 -> 1 iImage 0
+  GETDISPINFOW item 1 sub 0 mask 0002 stateMask 0000 iImage -1 cchTextMax -1
+ LVM_GETITEM(LVIF_IMAGE) item 1 -> 1 iImage 2
+  GETDISPINFOW item 2 sub 0 mask 0002 stateMask 0000 iImage -1 cchTextMax -1
+ LVM_GETITEM(LVIF_IMAGE) item 2 -> 1 iImage 2
+ LVM_GETITEM(LVIF_IMAGE) item 3 -> 1 iImage 1
+ LVM_GETITEM(LVIF_IMAGE) item 4 -> 1 iImage -2
+paint:
+  GETDISPINFOW item 0 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 1 sub 0 mask 0002 stateMask 0000 iImage -1 cchTextMax -1
+  GETDISPINFOW item 1 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 2 sub 0 mask 0003 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 2 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 3 sub 0 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 3 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 4 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+ item 0 icon 4 24 20 43 pixel red(0)
+ item 1 icon 4 43 20 62 pixel blue(2)
+ item 2 icon 4 62 20 81 pixel blue(2)
+ item 3 icon 4 81 20 100 pixel green(1)
+ item 4 icon 4 100 20 119 pixel white(none)
+round 2: answers 3 with LVIF_DI_SETITEM
+paint:
+  GETDISPINFOW item 0 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 1 sub 0 mask 0002 stateMask 0000 iImage -1 cchTextMax -1
+  GETDISPINFOW item 1 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 2 sub 0 mask 0003 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 2 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 3 sub 0 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 3 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+  GETDISPINFOW item 4 sub 1 mask 0001 stateMask 0000 iImage -1 cchTextMax 260
+ item 0 icon 4 24 20 43 pixel red(0)
+ item 1 icon 4 43 20 62 pixel yellow(3)
+ item 2 icon 4 62 20 81 pixel yellow(3)
+ item 3 icon 4 81 20 100 pixel green(1)
+ item 4 icon 4 100 20 119 pixel white(none)
+paint again (answers 0, no LVIF_DI_SETITEM):
+ item 0 icon 4 24 20 43 pixel red(0)
+ item 1 icon 4 43 20 62 pixel yellow(3)
+ item 2 icon 4 62 20 81 pixel yellow(3)
+ item 3 icon 4 81 20 100 pixel green(1)
+ item 4 icon 4 100 20 119 pixel white(none)
+get:
+ LVM_GETITEM(LVIF_IMAGE) item 0 -> 1 iImage 0
+ LVM_GETITEM(LVIF_IMAGE) item 1 -> 1 iImage 3
+ LVM_GETITEM(LVIF_IMAGE) item 2 -> 1 iImage 3
+ LVM_GETITEM(LVIF_IMAGE) item 3 -> 1 iImage 1
+ LVM_GETITEM(LVIF_IMAGE) item 4 -> 1 iImage -2
+set item 1 image I_IMAGECALLBACK again:
+paint:
+  GETDISPINFOW item 1 sub 0 mask 0002 stateMask 0000 iImage -1 cchTextMax -1
+ item 0 icon 4 24 20 43 pixel red(0)
+ item 1 icon 4 43 20 62 pixel red(0)
+ item 2 icon 4 62 20 81 pixel yellow(3)
+ item 3 icon 4 81 20 100 pixel green(1)
+ item 4 icon 4 100 20 119 pixel white(none)

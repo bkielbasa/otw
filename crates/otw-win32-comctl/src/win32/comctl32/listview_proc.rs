@@ -154,7 +154,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let state_mask = lvi(memory, lparam, 4);
             let state = if mask & 8 != 0 { lvi(memory, lparam, 3) & state_mask } else { 0 };
             let item_lparam = if mask & 4 != 0 { lvi(memory, lparam, 8) } else { 0 };
-            let image = if mask & LVIF_IMAGE != 0 { lvi(memory, lparam, 7) as i32 } else { -1 };
+            // (Without LVIF_IMAGE: image 0, drawn so, lvimg1920.c.)
+            let image = if mask & LVIF_IMAGE != 0 { lvi(memory, lparam, 7) as i32 } else { 0 };
             // A sorted list: no label the parent gives; the item goes
             // where its label sorts (#712).
             if mask & LVIF_TEXT != 0 && label.is_none() && refuses_callback_label(ctx, hwnd) {
@@ -258,7 +259,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     set_lvi(memory, lparam, 8, item.lparam);
                 }
                 if mask & LVIF_IMAGE != 0 {
-                    set_lvi(memory, lparam, 7, item.image as u32);
+                    // (I_IMAGECALLBACK asked of the parent, #1920.)
+                    let image = display_image(ctx, memory, hwnd, index);
+                    set_lvi(memory, lparam, 7, image as u32);
                 }
                 if mask & 8 != 0 {
                     let state_mask = lvi(memory, lparam, 4);

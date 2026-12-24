@@ -20,6 +20,7 @@ use crate::win32::monthcal::{
 };
 
 mod list_items;
+mod list_image_callback;
 mod list_header_edit;
 mod list_selection;
 mod list_columns;
@@ -539,6 +540,28 @@ impl GuestMemory for Program {
                     more += &format!(" count {count} get {got} {:x}", lvitem.get32(self, 8));
                 }
                 Seen(code, item, f[1] as i32, Some(more))
+            }
+            // LVN_GETDISPINFOA/W: recorded as the other list codes are
+            // (where NMLISTVIEW has iItem and iSubItem, the LVITEM's mask
+            // and iItem); answered with `dispinfo` when one is set: the
+            // text (LVIF_TEXT), the image (LVIF_IMAGE) and the mask flags
+            // added (#1920).
+            -150 | -177 => {
+                let lvitem = View::new(&self.memory, &LVITEM, NMHDR.size(x64) + lparam);
+                let (mask, index) = (lvitem.get32(self, 0), lvitem.get32(self, 1));
+                let (text, image, extra) = self.dispinfo.clone();
+                if !text.is_empty() || image != 0 || extra != 0 {
+                    if mask & 1 != 0 {
+                        let at = lvitem.get32(self, 5);
+                        let bytes = if code == -177 { crate::win32::nt6::testing::wide(&text) } else { [text.as_bytes(), b"\0"].concat() };
+                        self.memory.write_bytes(at, &bytes).unwrap();
+                    }
+                    if mask & 2 != 0 {
+                        lvitem.set(self, 7, image as u32);
+                    }
+                    lvitem.set(self, 0, mask | extra);
+                }
+                Seen(code, mask as i32, index as i32, None)
             }
             _ => {
                 let view = View::new(&self.memory, &NMLISTVIEW, lparam);
