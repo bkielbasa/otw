@@ -1049,6 +1049,9 @@ pub fn dispatch_forwarded(
         if security::api::arg_count(text).is_some() {
             return security::api::dispatch(ctx, memory, text, args);
         }
+        if security::lsa::arg_count(text).is_some() {
+            return security::lsa::dispatch(ctx, memory, text, args);
+        }
         if services::api::arg_count(text).is_some() {
             return services::api::dispatch(ctx, memory, text, args);
         }

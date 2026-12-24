@@ -106,3 +106,38 @@ pub(super) fn unicode_upper(unit: u16) -> u16 {
         })
         .unwrap_or(unit)
 }
+
+/// RtlNtStatusToDosError's (and LsaNtStatusToWinError's) Win32 error of
+/// an NTSTATUS. The statuses LsaNtStatusToWinError was measured with
+/// (`api1852.c lsa-winerror`, #1852) give what Windows gave; a status
+/// with none, ERROR_MR_MID_NOT_FOUND (317).
+pub fn dos_error(status: u32) -> u32 {
+    match status {
+        0 => 0,
+        0xC000_0034 | 0xC000_000F => 2,
+        0xC000_003A => 3,
+        0xC000_0022 | 0xC000_0041 | 0xC000_0121 => 5,
+        0xC000_0008 => 6,
+        0xC000_0017 => 8,
+        0xC000_0033 => 123,
+        0xC000_0043 => 32,
+        0xC000_007F => 112,
+        0xC000_0101 => 145,
+        0xC000_0002 => 1,
+        0xC000_0001 => 31,
+        0xC000_000D => 87,
+        0xC000_0023 => 122,
+        0xC000_0005 => 998,
+        0xC000_005F => 1312,
+        0xC000_0060 => 1313,
+        0xC000_0073 => 1332,
+        0xC000_00BB => 50,
+        0xC000_00E3 => 301,
+        0xC000_0135 => 126,
+        0x8000_0005 => 234,
+        0x8000_0006 => 18,
+        0x0000_0102 => 1460,
+        0x0000_0103 => 997,
+        _ => 317,
+    }
+}

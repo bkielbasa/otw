@@ -80,9 +80,21 @@ pub fn paths_utf8(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
 pub fn path_in(ctx: &ApiContext, memory: &dyn GuestMemory, bytes: Vec<u8>) -> Vec<u8> {
     if bytes.is_ascii() || paths_utf8(ctx, memory) {
         bytes
+    } else if oem_file_apis(ctx) {
+        let units = crate::win32::unicode::cp_to_wide(crate::win32::unicode::OEMCP, &bytes);
+        String::from_utf16_lossy(&units).into_bytes()
     } else {
         ansi_path(&bytes)
     }
+}
+
+/// Whether the process's A file functions take their paths in the OEM
+/// code page (SetFileApisToOEM, #1852): 437 rather than 1252, the
+/// program's A calls' only. What they give back stays in the ANSI code
+/// page (`api1852.c`, Server 2025: CreateFileA's 0x81 is ü, FindFirstFileA
+/// and GetFullPathNameA give é as 0xE9).
+fn oem_file_apis(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().file_apis_oem
 }
 
 /// Code-page bytes as a UTF-8 path.

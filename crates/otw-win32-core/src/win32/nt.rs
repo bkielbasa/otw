@@ -49,6 +49,7 @@ mod create_file2_tests;
 
 pub use self::{system::*, debug_string::*, hstring::*, exports::*, security::*};
 use self::{rtl::*, remote::*};
+pub use self::rtl::dos_error;
 
 const STATUS_SUCCESS: u64 = 0;
 const STATUS_NOT_IMPLEMENTED: u64 = 0xC000_0002;
@@ -1022,24 +1023,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             set_error(ctx, p(0));
             ok(0)
         }
-        "RtlNtStatusToDosError" => ok(match p(0) {
-            0 => 0,
-            0xC000_0034 | 0xC000_000F => 2,
-            0xC000_003A => 3,
-            0xC000_0022 => 5,
-            0xC000_0008 => 6,
-            0xC000_0017 => 8,
-            0xC000_0033 => 123,
-            0xC000_0043 => 32,
-            0xC000_007F => 112,
-            0xC000_0101 => 145,
-            0xC000_0121 => 5,
-            0xC000_0002 => 50,
-            0xC000_000D => 87,
-            0xC000_0023 => 122,
-            0x0000_0102 => 258,
-            _ => 317,
-        }),
+        "RtlNtStatusToDosError" => ok(u64::from(dos_error(p(0)))),
         "RtlQueryPerformanceCounter" => {
             win32(ctx, memory, "KERNEL32.dll", "QueryPerformanceCounter", &[p(0)]);
             ok(1)

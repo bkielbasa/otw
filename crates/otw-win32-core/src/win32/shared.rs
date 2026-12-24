@@ -326,6 +326,10 @@ pub struct SharedState {
     /// an A function such a call reaches takes and gives paths in UTF-8,
     /// OTW's own form, not in the code page (`crt::PathText`, #706).
     pub utf8_paths: Vec<u32>,
+    /// SetFileApisToOEM was called (and not undone by SetFileApisToANSI):
+    /// the process's A file functions take and give paths in the OEM code
+    /// page rather than the ANSI one; AreFileApisANSI says FALSE (#1852).
+    pub file_apis_oem: bool,
     /// The id of the process's first thread: system-wide, as every thread
     /// id (`tid`), set as the process starts (1 for code run without a
     /// runner, such as unit tests).
@@ -515,6 +519,7 @@ impl Default for SharedState {
             current_thread: 1,
             fs_redirection_off: Default::default(),
             utf8_paths: Vec::new(),
+            file_apis_oem: false,
             command_line: String::new(),
             main_thread: 1,
             stubbed: Default::default(),

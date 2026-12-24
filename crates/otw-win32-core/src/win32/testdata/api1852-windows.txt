@@ -1,0 +1,154 @@
+root [\] a=1 w=1
+root [C:\] a=1 w=1
+root [c:\] a=1 w=1
+root [C:] a=0 w=0
+root [C:\a] a=0 w=0
+root [C:/] a=0 w=0
+root [/] a=0 w=0
+root [//] a=0 w=0
+root [\\] a=1 w=1
+root [\\server] a=1 w=1
+root [\\server\] a=0 w=0
+root [\\server\share] a=1 w=1
+root [\\server\share\] a=0 w=0
+root [\\server\share\a] a=0 w=0
+root [\\?\C:\] a=0 w=1
+root [\\?\] a=0 w=0
+root [\\.\] a=0 w=0
+root [\a] a=0 w=0
+root [a] a=0 w=0
+root [] a=0 w=0
+root [1:\] a=0 w=0
+root [C:\\] a=0 w=0
+root [\\server\\] a=0 w=0
+root [\\\] a=0 w=0
+root [\\server/share] a=1 w=1
+root [//server/share] a=0 w=0
+root [ C:\] a=0 w=0
+root [C:\ ] a=0 w=0
+root [\\?\UNC\server\share] a=0 w=1
+root [\\a\b\c] a=0 w=0
+root null a=0 w=0
+oem-start ansi=1 acp=1252 oemcp=437
+oem-set ansi=0
+oem-other-thread ansi=0
+oem-createfilea ok
+oem-created-name units=0061 00fc 002e 0074 0078 0074 
+oem-getfileattributesa ok=1
+oem-deletefilea ret=1
+oem-findfirsta-name bytes=62 e9 2e 74 78 74 
+oem-getfullpathnamea n=51 same=0
+oem-open-by-oem-byte ok=1
+oem-getenvironmentvariablea bytes=e9 
+oem-r2-getcurrentdirectorya-last bytes=64 e9 
+oem-r2-getfullpathnamea-relative-last bytes=64 e9 5c 78 
+oem-r2-setcurrentdirectorya-oem ret=1
+oem-r2-setcurrentdirectorya-ansi ret=0
+ansi-set ansi=1
+ansi-open-by-oem-byte ok=0
+ansi-findfirsta-name bytes=62 e9 2e 74 78 74 
+icon-minimized iconic=1 zoomed=0 visible=1 foreground=0 active=0
+icon-open ret=1 gle=0
+icon-after iconic=0 zoomed=0 visible=1 foreground=1 active=1
+icon-open-normal ret=1 gle=57005
+icon-normal-after iconic=0 zoomed=0 visible=1 foreground=1 active=1
+icon-max-minimized iconic=1 zoomed=0 visible=1 foreground=1 active=1
+icon-open-max ret=1
+icon-max-after iconic=0 zoomed=0 visible=1 foreground=1 active=1
+icon-open-hidden ret=1
+icon-hidden-after iconic=0 zoomed=0 visible=0 foreground=0 active=0
+icon-open-bad ret=0 gle=1400
+icon-open-null ret=0 gle=1400
+lsa-winerror 0x00000000=0
+lsa-winerror 0xc0000022=5
+lsa-winerror 0xc0000034=2
+lsa-winerror 0xc0000060=1313
+lsa-winerror 0xc0000008=6
+lsa-winerror 0xc000000d=87
+lsa-winerror 0xc0000017=8
+lsa-winerror 0x80000005=234
+lsa-winerror 0x00000103=997
+lsa-winerror 0xc00000bb=50
+lsa-winerror 0xc0000001=31
+lsa-winerror 0xc0000005=998
+lsa-winerror 0xc0000041=5
+lsa-winerror 0xc000005f=1312
+lsa-winerror 0xc0000073=1332
+lsa-winerror 0xc00000e3=301
+lsa-winerror 0x12345678=317
+lsa-winerror 0xc0000135=126
+lsa-winerror 0xc0000043=32
+lsa-winerror 0x80000006=18
+lsa-winerror 0x00000102=1460
+lsa-winerror 0xc0000002=1
+lsa-winerror 0xc000000f=2
+lsa-winerror 0xc000003a=3
+lsa-winerror 0xc0000033=123
+admin-open-create-lookup status=0x00000000 handle=set
+admin-close-create-lookup status=0x00000000
+admin-open-lookup status=0x00000000 handle=set
+admin-close-lookup status=0x00000000
+admin-open-view-local status=0x00000000 handle=set
+admin-close-view-local status=0x00000000
+admin-open-zero status=0x00000000 handle=set
+admin-close-zero status=0x00000000
+admin-open-all status=0x00000000 handle=set
+admin-close-all status=0x00000000
+admin-open-maximum status=0x00000000 handle=set
+admin-close-maximum status=0x00000000
+lsa-open status=0x00000000
+lsa-enum-before status=0xc0000034 count=0 list=null
+lsa-add-lockmemory status=0x00000000
+lsa-enum-after status=0x00000000 count=1 [SeLockMemoryPrivilege] free=0x00000000
+lsa-add-again status=0x00000000
+lsa-add-bogus status=0xc0000060
+lsa-add-lower status=0x00000000
+lsa-add-logonright status=0x00000000
+lsa-add-zero status=0x00000000
+lsa-add-two-one-bogus status=0xc0000060
+lsa-enum-three status=0x00000000 count=2 [SeLockMemoryPrivilege] [SeServiceLogonRight] free=0x00000000
+lsa-add-null-handle status=0xc0000008
+lsa-add-everyone status=0x00000000
+lsa-enum-everyone status=0x00000000 count=3 [SeChangeNotifyPrivilege] [SeLockMemoryPrivilege] [SeNetworkLogonRight] free=0x00000000
+lsa-remove-one status=0x00000000
+lsa-enum-everyone-after status=0x00000000 count=2 [SeChangeNotifyPrivilege] [SeNetworkLogonRight] free=0x00000000
+lsa-remove-notheld status=0x00000000
+lsa-remove-mine status=0x00000000
+lsa-remove-backup status=0xc0000034
+lsa-enum-end status=0xc0000034 count=0 list=null
+lsa-remove-all status=0xc0000034
+lsa-enum-all-removed status=0xc0000034 count=0 list=null
+lsa-r2-add-lockmemory status=0x00000000
+lsa-r2-remove-notheld status=0x00000000
+lsa-r2-enum-kept status=0x00000000 count=1 [SeLockMemoryPrivilege] free=0x00000000
+lsa-r2-add-logonright status=0x00000000
+lsa-r2-remove-all status=0x00000000
+lsa-r2-enum-gone status=0xc0000034 count=0 list=null
+lsa-r2-enum-null-handle status=0xc0000008 count=3452816845 list=null
+lsa-r2-remove-null-handle status=0xc0000008
+lsa-close status=0x00000000
+lsa-close-null status=0xc0000008
+lsa-free-null status=0x00000000
+imp-open-create-lookup status=0xc0000022 handle=null
+imp-open-lookup status=0x00000000 handle=set
+imp-close-lookup status=0x00000000
+imp-open-view-local status=0x00000000 handle=set
+imp-close-view-local status=0x00000000
+imp-open-zero status=0x00000000 handle=set
+imp-close-zero status=0x00000000
+imp-open-all status=0xc0000022 handle=null
+imp-open-maximum status=0x00000000 handle=set
+imp-close-maximum status=0x00000000
+child-open-create-lookup status=0xc0000022 handle=null
+child-open-lookup status=0x00000000 handle=set
+child-close-lookup status=0x00000000
+child-open-view-local status=0x00000000 handle=set
+child-close-view-local status=0x00000000
+child-open-zero status=0x00000000 handle=set
+child-close-zero status=0x00000000
+child-open-all status=0xc0000022 handle=null
+child-open-maximum status=0x00000000 handle=set
+child-close-maximum status=0x00000000
+first-createfilea ok
+first-created-name units=0066 00fc 002e 0074 0078 0074 
+end

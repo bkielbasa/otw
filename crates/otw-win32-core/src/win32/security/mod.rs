@@ -15,6 +15,7 @@ pub mod acl;
 pub mod elevation;
 pub mod handles;
 pub mod kept;
+pub mod lsa;
 pub mod accounts;
 pub mod api;
 pub mod credman;

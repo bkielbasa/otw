@@ -82,12 +82,46 @@ fn is_relative(path: &[u16]) -> bool {
     !(path.first() == Some(&BACKSLASH) || has_drive(path))
 }
 
+/// PathIsRootA's answer (as measured, `api1852.c root`, #1852): `\`,
+/// `X:\`, and `\\`, `\\server` or `\\server\share` with nothing after
+/// (`/` is no separator there: `\\server/share` is a server's name); not
+/// `X:`, `X:/`, `/`, `\\server\`, `\\server\share\`, `\\\`.
 pub fn is_root(path: &[u16]) -> bool {
     if path == [BACKSLASH] || (path.len() == 3 && has_drive(path) && path[2] == BACKSLASH) {
         return true;
     }
-    // \\server or \\server\share, nothing after.
-    is_unc(path) && path.len() > 2 && path[2..].iter().filter(|&&u| u == BACKSLASH).count() <= 1
+    if !is_unc(path) {
+        return false;
+    }
+    let rest = &path[2..];
+    if rest.is_empty() {
+        return true;
+    }
+    let mut parts = rest.split(|&u| u == BACKSLASH);
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(server), None, None) => !server.is_empty(),
+        (Some(server), Some(share), None) => !server.is_empty() && !share.is_empty(),
+        _ => false,
+    }
+}
+
+/// PathIsRootW's: [`is_root`]'s, and also a drive's root or a share after
+/// the `\\?\` prefix (`\\?\C:\`, `\\?\UNC\server\share`); `\\?\` alone
+/// not (#1852).
+pub fn is_root_wide(path: &[u16]) -> bool {
+    let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+    let unc = units("\\\\?\\UNC\\");
+    let long = units("\\\\?\\");
+    if path.len() > unc.len() && path.starts_with(&unc) {
+        let mut share = units("\\\\");
+        share.extend_from_slice(&path[unc.len()..]);
+        return is_root(&share);
+    }
+    if path.starts_with(&long) {
+        let rest = &path[long.len()..];
+        return rest.len() == 3 && has_drive(rest) && rest[2] == BACKSLASH;
+    }
+    is_root(path)
 }
 
 /// Where the extension starts (its dot), or the end.
@@ -320,7 +354,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         return Some(ApiOutcome::new(value, count));
     }
     let value = match name {
-        "PathIsRootAW" => u32::from(is_root(&text(memory, va).units)),
+        "PathIsRootAW" => {
+            let path = text(memory, va);
+            u32::from(if path.wide { is_root_wide(&path.units) } else { is_root(&path.units) })
+        }
         "PathFindExtensionAW" => {
             let Text { units, wide } = text(memory, va);
             address(va, find_extension(&units), wide)

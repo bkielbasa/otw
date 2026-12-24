@@ -28,8 +28,8 @@ const INVALID: u32 = u32::MAX;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsOS" => 1,
-        "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "UnregisterApplicationRestart" => 0,
-        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
+        "GetTickCount64" | "AreFileApisANSI" | "SetFileApisToOEM" | "SetFileApisToANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "UnregisterApplicationRestart" => 0,
+        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathIsRootW" | "PathIsRootA" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
         "SHDeleteValueA" | "SHDeleteValueW" => 3,
         "SHSetValueA" | "SHSetValueW" => 6,
@@ -214,7 +214,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let ticks = ctx.shared.borrow().ticks();
             return Some(ApiOutcome::wide(ticks, count));
         }
-        "AreFileApisANSI" => ok(1),
+        // The code page of the process's A file functions (#1852): ANSI
+        // until SetFileApisToOEM, which (no return value) switches every
+        // thread's to the OEM one; SetFileApisToANSI switches back.
+        "AreFileApisANSI" => ok(u32::from(!ctx.shared.borrow().file_apis_oem)),
+        "SetFileApisToOEM" | "SetFileApisToANSI" => {
+            ctx.shared.borrow_mut().file_apis_oem = name == "SetFileApisToOEM";
+            ok(0)
+        }
         // Fiber-local storage is thread-local storage (no fibers).
         "FlsAlloc" => ok(call(ctx, memory, "KERNEL32.dll", "TlsAlloc", &[])),
         "FlsGetValue" => ok(call(ctx, memory, "KERNEL32.dll", "TlsGetValue", &[args[0]])),
@@ -831,6 +838,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let path = unicode::read_wstr(memory, args[0]);
             let absolute = path.first() == Some(&(b'\\' as u16)) || path.get(1) == Some(&(b':' as u16));
             ok(u32::from(!absolute))
+        }
+        // (path): `\`, `X:\`, `\\server` and `\\server\share` with nothing
+        // after (#1852, `api1852.c root`); NULL FALSE.
+        "PathIsRootW" | "PathIsRootA" => {
+            if args[0] == 0 {
+                return ok(0);
+            }
+            let root = if name == "PathIsRootW" {
+                crate::win32::shellpath::is_root_wide(&unicode::read_wstr(memory, args[0]))
+            } else {
+                crate::win32::shellpath::is_root(&crate::win32::read_cstr(memory, args[0]).into_iter().map(u16::from).collect::<Vec<u16>>())
+            };
+            ok(u32::from(root))
         }
         "PathGetDriveNumberW" => {
             let path = unicode::read_wstr(memory, args[0]);
@@ -1920,3 +1940,7 @@ mod tests {
         assert_eq!(info, version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 276).1);
     }
 }
+
+#[cfg(test)]
+#[path = "modern_api1852_tests.rs"]
+mod api1852_tests;

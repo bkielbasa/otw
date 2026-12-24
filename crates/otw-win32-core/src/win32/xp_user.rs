@@ -63,7 +63,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         // cdecl: the caller pops; the count bounds the arguments read.
         "wsprintfW" => 8,
         "wvsprintfW" => 3,
-        "ShowCursor" | "GetWindowContextHelpId" | "TrackMouseEvent" | "CloseWindow"
+        "ShowCursor" | "GetWindowContextHelpId" | "TrackMouseEvent" | "CloseWindow" | "OpenIcon"
         | "SHGetMalloc" | "SHGetDesktopFolder" | "ShellExecuteExW"
         | "ShellExecuteExA" | "SHFileOperationW" | "SHFileOperationA" => 1,
         "UnregisterHotKey" | "SetWindowContextHelpId" | "GetComboBoxInfo" | "CreateAcceleratorTableW"
@@ -860,6 +860,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(crate::win32::user::send_message_callback(ctx, memory, name.ends_with('W'), &args[..6]))
         }
         "CloseWindow" => ok(u32::from(call(ctx, memory, "USER32.dll", "ShowWindow", &[args[0], 6]) != u32::MAX)),
+        // (window): a minimized one shown as SW_SHOWNORMAL does, at its
+        // normal size even when it was maximized before, and activated;
+        // any other window left as it is (a hidden one stays hidden):
+        // TRUE, the last error 0 when it was restored, else untouched; no
+        // window: ERROR_INVALID_WINDOW_HANDLE (#1852, `api1852.c icon-*`).
+        "OpenIcon" => {
+            if call(ctx, memory, "USER32.dll", "IsWindow", &[args[0]]) == 0 {
+                ctx.shared.borrow_mut().last_error = 1400;
+                return ok(0);
+            }
+            if call(ctx, memory, "USER32.dll", "IsIconic", &[args[0]]) != 0 {
+                call(ctx, memory, "USER32.dll", "ShowWindow", &[args[0], 1]);
+                ctx.shared.borrow_mut().last_error = 0;
+            }
+            ok(1)
+        }
         "GetComboBoxInfo" => {
             let combo = {
                 let shared = ctx.shared.borrow();
@@ -1694,3 +1710,7 @@ mod tests {
     }
 }
 
+
+#[cfg(test)]
+#[path = "xp_user_open_icon_tests.rs"]
+mod open_icon_tests;
