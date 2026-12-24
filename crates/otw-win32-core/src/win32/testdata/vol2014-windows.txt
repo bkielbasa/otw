@@ -1,0 +1,374 @@
+elevated: administrator 1
+ dev \\.\C: GetFileAttributesW -> ffffffff err 87
+ dev \\.\C: GetFileAttributesA -> ffffffff err 87
+ dev \\.\C: GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\C: FindFirstFileW -> fail err 123 data untouched
+ dev \\.\C: FindFirstFileA -> fail err 123
+ dev \\.\C: FindFirstFileExW -> fail err 123
+ dev \\.\c: GetFileAttributesW -> ffffffff err 87
+ dev \\.\c: GetFileAttributesA -> ffffffff err 87
+ dev \\.\c: GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\c: FindFirstFileW -> fail err 123 data untouched
+ dev \\.\c: FindFirstFileA -> fail err 123
+ dev \\.\c: FindFirstFileExW -> fail err 123
+ dev \\.\C:\ GetFileAttributesW -> 00000016 err 0
+ dev \\.\C:\ GetFileAttributesA -> 00000016 err 0
+ dev \\.\C:\ GetFileAttributesExW -> 1 err 0 attrs 00000016 size nonzero
+ dev \\.\C:\ FindFirstFileW -> fail err 2 data untouched
+ dev \\.\C:\ FindFirstFileA -> fail err 2
+ dev \\.\C:\ FindFirstFileExW -> fail err 2
+ dev \\.\C:\* GetFileAttributesW -> ffffffff err 123
+ dev \\.\C:\* GetFileAttributesA -> ffffffff err 123
+ dev \\.\C:\* GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev \\.\C:\* FindFirstFileW -> handle err 0 attrs 00000016 name "$Recycle.Bin"
+ dev \\.\C:\* FindFirstFileA -> handle err 0 attrs 00000016 name "$Recycle.Bin"
+ dev \\.\C:\* FindFirstFileExW -> handle err 0 attrs 00000016 name "$Recycle.Bin"
+ dev \\.\C:\Windows GetFileAttributesW -> 00000010 err 0
+ dev \\.\C:\Windows GetFileAttributesA -> 00000010 err 0
+ dev \\.\C:\Windows GetFileAttributesExW -> 1 err 0 attrs 00000010 size nonzero
+ dev \\.\C:\Windows FindFirstFileW -> handle err 0 attrs 00000010 name "Windows"
+ dev \\.\C:\Windows FindFirstFileA -> handle err 0 attrs 00000010 name "Windows"
+ dev \\.\C:\Windows FindFirstFileExW -> handle err 0 attrs 00000010 name "Windows"
+ dev \\.\Q: GetFileAttributesW -> ffffffff err 2
+ dev \\.\Q: GetFileAttributesA -> ffffffff err 2
+ dev \\.\Q: GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\Q: FindFirstFileW -> fail err 123 data untouched
+ dev \\.\Q: FindFirstFileA -> fail err 123
+ dev \\.\Q: FindFirstFileExW -> fail err 123
+ dev \\.\C GetFileAttributesW -> ffffffff err 2
+ dev \\.\C GetFileAttributesA -> ffffffff err 2
+ dev \\.\C GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\C FindFirstFileW -> fail err 123 data untouched
+ dev \\.\C FindFirstFileA -> fail err 123
+ dev \\.\C FindFirstFileExW -> fail err 123
+ dev \\?\C: GetFileAttributesW -> ffffffff err 87
+ dev \\?\C: GetFileAttributesA -> ffffffff err 87
+ dev \\?\C: GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\?\C: FindFirstFileW -> fail err 123 data untouched
+ dev \\?\C: FindFirstFileA -> fail err 123
+ dev \\?\C: FindFirstFileExW -> fail err 123
+ dev \\?\C:\ GetFileAttributesW -> 00000016 err 0
+ dev \\?\C:\ GetFileAttributesA -> 00000016 err 0
+ dev \\?\C:\ GetFileAttributesExW -> 1 err 0 attrs 00000016 size nonzero
+ dev \\?\C:\ FindFirstFileW -> fail err 2 data untouched
+ dev \\?\C:\ FindFirstFileA -> fail err 2
+ dev \\?\C:\ FindFirstFileExW -> fail err 2
+ dev \\.\PhysicalDrive0 GetFileAttributesW -> ffffffff err 1
+ dev \\.\PhysicalDrive0 GetFileAttributesA -> ffffffff err 1
+ dev \\.\PhysicalDrive0 GetFileAttributesExW -> 0 err 1 attrs cccccccc size untouched
+ dev \\.\PhysicalDrive0 FindFirstFileW -> fail err 123 data untouched
+ dev \\.\PhysicalDrive0 FindFirstFileA -> fail err 123
+ dev \\.\PhysicalDrive0 FindFirstFileExW -> fail err 123
+ dev \\.\PhysicalDrive9 GetFileAttributesW -> ffffffff err 2
+ dev \\.\PhysicalDrive9 GetFileAttributesA -> ffffffff err 2
+ dev \\.\PhysicalDrive9 GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\PhysicalDrive9 FindFirstFileW -> fail err 123 data untouched
+ dev \\.\PhysicalDrive9 FindFirstFileA -> fail err 123
+ dev \\.\PhysicalDrive9 FindFirstFileExW -> fail err 123
+ dev \\.\NUL GetFileAttributesW -> ffffffff err 87
+ dev \\.\NUL GetFileAttributesA -> ffffffff err 87
+ dev \\.\NUL GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\NUL FindFirstFileW -> fail err 123 data untouched
+ dev \\.\NUL FindFirstFileA -> fail err 123
+ dev \\.\NUL FindFirstFileExW -> fail err 123
+ dev \\.\nul GetFileAttributesW -> ffffffff err 87
+ dev \\.\nul GetFileAttributesA -> ffffffff err 87
+ dev \\.\nul GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\nul FindFirstFileW -> fail err 123 data untouched
+ dev \\.\nul FindFirstFileA -> fail err 123
+ dev \\.\nul FindFirstFileExW -> fail err 123
+ dev \\.\CON GetFileAttributesW -> ffffffff err 87
+ dev \\.\CON GetFileAttributesA -> ffffffff err 87
+ dev \\.\CON GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\CON FindFirstFileW -> fail err 123 data untouched
+ dev \\.\CON FindFirstFileA -> fail err 123
+ dev \\.\CON FindFirstFileExW -> fail err 123
+ dev \\.\COM1 GetFileAttributesW -> ffffffff err 2
+ dev \\.\COM1 GetFileAttributesA -> ffffffff err 2
+ dev \\.\COM1 GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\COM1 FindFirstFileW -> fail err 123 data untouched
+ dev \\.\COM1 FindFirstFileA -> fail err 123
+ dev \\.\COM1 FindFirstFileExW -> fail err 123
+ dev \\.\NoSuchDevice GetFileAttributesW -> ffffffff err 2
+ dev \\.\NoSuchDevice GetFileAttributesA -> ffffffff err 2
+ dev \\.\NoSuchDevice GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\NoSuchDevice FindFirstFileW -> fail err 123 data untouched
+ dev \\.\NoSuchDevice FindFirstFileA -> fail err 123
+ dev \\.\NoSuchDevice FindFirstFileExW -> fail err 123
+ dev NUL GetFileAttributesW -> 00000020 err 0
+ dev NUL GetFileAttributesA -> 00000020 err 0
+ dev NUL GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev NUL FindFirstFileW -> handle err 0 attrs 00000020 name "NUL"
+ dev NUL FindFirstFileA -> handle err 0 attrs 00000020 name "NUL"
+ dev NUL FindFirstFileExW -> handle err 0 attrs 00000020 name "NUL"
+ dev CON GetFileAttributesW -> 00000020 err 0
+ dev CON GetFileAttributesA -> 00000020 err 0
+ dev CON GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev CON FindFirstFileW -> handle err 0 attrs 00000020 name "CON"
+ dev CON FindFirstFileA -> handle err 0 attrs 00000020 name "CON"
+ dev CON FindFirstFileExW -> handle err 0 attrs 00000020 name "CON"
+ dev C:\nul GetFileAttributesW -> 00000020 err 0
+ dev C:\nul GetFileAttributesA -> 00000020 err 0
+ dev C:\nul GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev C:\nul FindFirstFileW -> handle err 0 attrs 00000020 name "nul"
+ dev C:\nul FindFirstFileA -> handle err 0 attrs 00000020 name "nul"
+ dev C:\nul FindFirstFileExW -> handle err 0 attrs 00000020 name "nul"
+ dev C:\Windows\nul.txt GetFileAttributesW -> ffffffff err 2
+ dev C:\Windows\nul.txt GetFileAttributesA -> ffffffff err 2
+ dev C:\Windows\nul.txt GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\Windows\nul.txt FindFirstFileW -> fail err 2 data untouched
+ dev C:\Windows\nul.txt FindFirstFileA -> fail err 2
+ dev C:\Windows\nul.txt FindFirstFileExW -> fail err 2
+ dev \\?\NUL GetFileAttributesW -> ffffffff err 87
+ dev \\?\NUL GetFileAttributesA -> ffffffff err 87
+ dev \\?\NUL GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\?\NUL FindFirstFileW -> fail err 123 data untouched
+ dev \\?\NUL FindFirstFileA -> fail err 123
+ dev \\?\NUL FindFirstFileExW -> fail err 123
+ dev C:\c: GetFileAttributesW -> ffffffff err 123
+ dev C:\c: GetFileAttributesA -> ffffffff err 123
+ dev C:\c: GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev C:\c: FindFirstFileW -> fail err 123 data untouched
+ dev C:\c: FindFirstFileA -> fail err 123
+ dev C:\c: FindFirstFileExW -> fail err 123
+ dev C:\c:x GetFileAttributesW -> ffffffff err 2
+ dev C:\c:x GetFileAttributesA -> ffffffff err 2
+ dev C:\c:x GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\c:x FindFirstFileW -> fail err 123 data untouched
+ dev C:\c:x FindFirstFileA -> fail err 123
+ dev C:\c:x FindFirstFileExW -> fail err 123
+ dev C:\Windows: GetFileAttributesW -> ffffffff err 123
+ dev C:\Windows: GetFileAttributesA -> ffffffff err 123
+ dev C:\Windows: GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev C:\Windows: FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows: FindFirstFileA -> fail err 123
+ dev C:\Windows: FindFirstFileExW -> fail err 123
+ dev C:\Windows:x GetFileAttributesW -> ffffffff err 2
+ dev C:\Windows:x GetFileAttributesA -> ffffffff err 2
+ dev C:\Windows:x GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\Windows:x FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows:x FindFirstFileA -> fail err 123
+ dev C:\Windows:x FindFirstFileExW -> fail err 123
+ dev C:\Windows::$DATA GetFileAttributesW -> ffffffff err 5
+ dev C:\Windows::$DATA GetFileAttributesA -> ffffffff err 5
+ dev C:\Windows::$DATA GetFileAttributesExW -> 0 err 5 attrs cccccccc size untouched
+ dev C:\Windows::$DATA FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows::$DATA FindFirstFileA -> fail err 123
+ dev C:\Windows::$DATA FindFirstFileExW -> fail err 123
+ dev C:\Windows\win.ini:x GetFileAttributesW -> ffffffff err 2
+ dev C:\Windows\win.ini:x GetFileAttributesA -> ffffffff err 2
+ dev C:\Windows\win.ini:x GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\Windows\win.ini:x FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows\win.ini:x FindFirstFileA -> fail err 123
+ dev C:\Windows\win.ini:x FindFirstFileExW -> fail err 123
+ dev C:\Windows\win.ini::$DATA GetFileAttributesW -> 00000020 err 0
+ dev C:\Windows\win.ini::$DATA GetFileAttributesA -> 00000020 err 0
+ dev C:\Windows\win.ini::$DATA GetFileAttributesExW -> 1 err 0 attrs 00000020 size nonzero
+ dev C:\Windows\win.ini::$DATA FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows\win.ini::$DATA FindFirstFileA -> fail err 123
+ dev C:\Windows\win.ini::$DATA FindFirstFileExW -> fail err 123
+ dev C:\Windows\win.ini: GetFileAttributesW -> ffffffff err 123
+ dev C:\Windows\win.ini: GetFileAttributesA -> ffffffff err 123
+ dev C:\Windows\win.ini: GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev C:\Windows\win.ini: FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows\win.ini: FindFirstFileA -> fail err 123
+ dev C:\Windows\win.ini: FindFirstFileExW -> fail err 123
+ dev C:\Windows\nofile:x GetFileAttributesW -> ffffffff err 2
+ dev C:\Windows\nofile:x GetFileAttributesA -> ffffffff err 2
+ dev C:\Windows\nofile:x GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\Windows\nofile:x FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows\nofile:x FindFirstFileA -> fail err 123
+ dev C:\Windows\nofile:x FindFirstFileExW -> fail err 123
+ dev C:\nodir\a: GetFileAttributesW -> ffffffff err 123
+ dev C:\nodir\a: GetFileAttributesA -> ffffffff err 123
+ dev C:\nodir\a: GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev C:\nodir\a: FindFirstFileW -> fail err 3 data untouched
+ dev C:\nodir\a: FindFirstFileA -> fail err 3
+ dev C:\nodir\a: FindFirstFileExW -> fail err 3
+unprivileged: administrator 0
+ dev \\.\C: GetFileAttributesW -> ffffffff err 87
+ dev \\.\C: GetFileAttributesA -> ffffffff err 87
+ dev \\.\C: GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\C: FindFirstFileW -> fail err 123 data untouched
+ dev \\.\C: FindFirstFileA -> fail err 123
+ dev \\.\C: FindFirstFileExW -> fail err 123
+ dev \\.\c: GetFileAttributesW -> ffffffff err 87
+ dev \\.\c: GetFileAttributesA -> ffffffff err 87
+ dev \\.\c: GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\c: FindFirstFileW -> fail err 123 data untouched
+ dev \\.\c: FindFirstFileA -> fail err 123
+ dev \\.\c: FindFirstFileExW -> fail err 123
+ dev \\.\C:\ GetFileAttributesW -> 00000016 err 0
+ dev \\.\C:\ GetFileAttributesA -> 00000016 err 0
+ dev \\.\C:\ GetFileAttributesExW -> 1 err 0 attrs 00000016 size nonzero
+ dev \\.\C:\ FindFirstFileW -> fail err 2 data untouched
+ dev \\.\C:\ FindFirstFileA -> fail err 2
+ dev \\.\C:\ FindFirstFileExW -> fail err 2
+ dev \\.\C:\* GetFileAttributesW -> ffffffff err 123
+ dev \\.\C:\* GetFileAttributesA -> ffffffff err 123
+ dev \\.\C:\* GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev \\.\C:\* FindFirstFileW -> handle err 0 attrs 00000016 name "$Recycle.Bin"
+ dev \\.\C:\* FindFirstFileA -> handle err 0 attrs 00000016 name "$Recycle.Bin"
+ dev \\.\C:\* FindFirstFileExW -> handle err 0 attrs 00000016 name "$Recycle.Bin"
+ dev \\.\C:\Windows GetFileAttributesW -> 00000010 err 0
+ dev \\.\C:\Windows GetFileAttributesA -> 00000010 err 0
+ dev \\.\C:\Windows GetFileAttributesExW -> 1 err 0 attrs 00000010 size nonzero
+ dev \\.\C:\Windows FindFirstFileW -> handle err 0 attrs 00000010 name "Windows"
+ dev \\.\C:\Windows FindFirstFileA -> handle err 0 attrs 00000010 name "Windows"
+ dev \\.\C:\Windows FindFirstFileExW -> handle err 0 attrs 00000010 name "Windows"
+ dev \\.\Q: GetFileAttributesW -> ffffffff err 2
+ dev \\.\Q: GetFileAttributesA -> ffffffff err 2
+ dev \\.\Q: GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\Q: FindFirstFileW -> fail err 123 data untouched
+ dev \\.\Q: FindFirstFileA -> fail err 123
+ dev \\.\Q: FindFirstFileExW -> fail err 123
+ dev \\.\C GetFileAttributesW -> ffffffff err 2
+ dev \\.\C GetFileAttributesA -> ffffffff err 2
+ dev \\.\C GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\C FindFirstFileW -> fail err 123 data untouched
+ dev \\.\C FindFirstFileA -> fail err 123
+ dev \\.\C FindFirstFileExW -> fail err 123
+ dev \\?\C: GetFileAttributesW -> ffffffff err 87
+ dev \\?\C: GetFileAttributesA -> ffffffff err 87
+ dev \\?\C: GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\?\C: FindFirstFileW -> fail err 123 data untouched
+ dev \\?\C: FindFirstFileA -> fail err 123
+ dev \\?\C: FindFirstFileExW -> fail err 123
+ dev \\?\C:\ GetFileAttributesW -> 00000016 err 0
+ dev \\?\C:\ GetFileAttributesA -> 00000016 err 0
+ dev \\?\C:\ GetFileAttributesExW -> 1 err 0 attrs 00000016 size nonzero
+ dev \\?\C:\ FindFirstFileW -> fail err 2 data untouched
+ dev \\?\C:\ FindFirstFileA -> fail err 2
+ dev \\?\C:\ FindFirstFileExW -> fail err 2
+ dev \\.\PhysicalDrive0 GetFileAttributesW -> ffffffff err 1
+ dev \\.\PhysicalDrive0 GetFileAttributesA -> ffffffff err 1
+ dev \\.\PhysicalDrive0 GetFileAttributesExW -> 0 err 1 attrs cccccccc size untouched
+ dev \\.\PhysicalDrive0 FindFirstFileW -> fail err 123 data untouched
+ dev \\.\PhysicalDrive0 FindFirstFileA -> fail err 123
+ dev \\.\PhysicalDrive0 FindFirstFileExW -> fail err 123
+ dev \\.\PhysicalDrive9 GetFileAttributesW -> ffffffff err 2
+ dev \\.\PhysicalDrive9 GetFileAttributesA -> ffffffff err 2
+ dev \\.\PhysicalDrive9 GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\PhysicalDrive9 FindFirstFileW -> fail err 123 data untouched
+ dev \\.\PhysicalDrive9 FindFirstFileA -> fail err 123
+ dev \\.\PhysicalDrive9 FindFirstFileExW -> fail err 123
+ dev \\.\NUL GetFileAttributesW -> ffffffff err 87
+ dev \\.\NUL GetFileAttributesA -> ffffffff err 87
+ dev \\.\NUL GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\NUL FindFirstFileW -> fail err 123 data untouched
+ dev \\.\NUL FindFirstFileA -> fail err 123
+ dev \\.\NUL FindFirstFileExW -> fail err 123
+ dev \\.\nul GetFileAttributesW -> ffffffff err 87
+ dev \\.\nul GetFileAttributesA -> ffffffff err 87
+ dev \\.\nul GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\nul FindFirstFileW -> fail err 123 data untouched
+ dev \\.\nul FindFirstFileA -> fail err 123
+ dev \\.\nul FindFirstFileExW -> fail err 123
+ dev \\.\CON GetFileAttributesW -> ffffffff err 87
+ dev \\.\CON GetFileAttributesA -> ffffffff err 87
+ dev \\.\CON GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\.\CON FindFirstFileW -> fail err 123 data untouched
+ dev \\.\CON FindFirstFileA -> fail err 123
+ dev \\.\CON FindFirstFileExW -> fail err 123
+ dev \\.\COM1 GetFileAttributesW -> ffffffff err 2
+ dev \\.\COM1 GetFileAttributesA -> ffffffff err 2
+ dev \\.\COM1 GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\COM1 FindFirstFileW -> fail err 123 data untouched
+ dev \\.\COM1 FindFirstFileA -> fail err 123
+ dev \\.\COM1 FindFirstFileExW -> fail err 123
+ dev \\.\NoSuchDevice GetFileAttributesW -> ffffffff err 2
+ dev \\.\NoSuchDevice GetFileAttributesA -> ffffffff err 2
+ dev \\.\NoSuchDevice GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev \\.\NoSuchDevice FindFirstFileW -> fail err 123 data untouched
+ dev \\.\NoSuchDevice FindFirstFileA -> fail err 123
+ dev \\.\NoSuchDevice FindFirstFileExW -> fail err 123
+ dev NUL GetFileAttributesW -> 00000020 err 0
+ dev NUL GetFileAttributesA -> 00000020 err 0
+ dev NUL GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev NUL FindFirstFileW -> handle err 0 attrs 00000020 name "NUL"
+ dev NUL FindFirstFileA -> handle err 0 attrs 00000020 name "NUL"
+ dev NUL FindFirstFileExW -> handle err 0 attrs 00000020 name "NUL"
+ dev CON GetFileAttributesW -> 00000020 err 0
+ dev CON GetFileAttributesA -> 00000020 err 0
+ dev CON GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev CON FindFirstFileW -> handle err 0 attrs 00000020 name "CON"
+ dev CON FindFirstFileA -> handle err 0 attrs 00000020 name "CON"
+ dev CON FindFirstFileExW -> handle err 0 attrs 00000020 name "CON"
+ dev C:\nul GetFileAttributesW -> 00000020 err 0
+ dev C:\nul GetFileAttributesA -> 00000020 err 0
+ dev C:\nul GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev C:\nul FindFirstFileW -> handle err 0 attrs 00000020 name "nul"
+ dev C:\nul FindFirstFileA -> handle err 0 attrs 00000020 name "nul"
+ dev C:\nul FindFirstFileExW -> handle err 0 attrs 00000020 name "nul"
+ dev C:\Windows\nul.txt GetFileAttributesW -> ffffffff err 2
+ dev C:\Windows\nul.txt GetFileAttributesA -> ffffffff err 2
+ dev C:\Windows\nul.txt GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\Windows\nul.txt FindFirstFileW -> fail err 2 data untouched
+ dev C:\Windows\nul.txt FindFirstFileA -> fail err 2
+ dev C:\Windows\nul.txt FindFirstFileExW -> fail err 2
+ dev \\?\NUL GetFileAttributesW -> ffffffff err 87
+ dev \\?\NUL GetFileAttributesA -> ffffffff err 87
+ dev \\?\NUL GetFileAttributesExW -> 0 err 87 attrs cccccccc size untouched
+ dev \\?\NUL FindFirstFileW -> fail err 123 data untouched
+ dev \\?\NUL FindFirstFileA -> fail err 123
+ dev \\?\NUL FindFirstFileExW -> fail err 123
+ dev C:\c: GetFileAttributesW -> ffffffff err 123
+ dev C:\c: GetFileAttributesA -> ffffffff err 123
+ dev C:\c: GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev C:\c: FindFirstFileW -> fail err 123 data untouched
+ dev C:\c: FindFirstFileA -> fail err 123
+ dev C:\c: FindFirstFileExW -> fail err 123
+ dev C:\c:x GetFileAttributesW -> ffffffff err 2
+ dev C:\c:x GetFileAttributesA -> ffffffff err 2
+ dev C:\c:x GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\c:x FindFirstFileW -> fail err 123 data untouched
+ dev C:\c:x FindFirstFileA -> fail err 123
+ dev C:\c:x FindFirstFileExW -> fail err 123
+ dev C:\Windows: GetFileAttributesW -> ffffffff err 123
+ dev C:\Windows: GetFileAttributesA -> ffffffff err 123
+ dev C:\Windows: GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev C:\Windows: FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows: FindFirstFileA -> fail err 123
+ dev C:\Windows: FindFirstFileExW -> fail err 123
+ dev C:\Windows:x GetFileAttributesW -> ffffffff err 2
+ dev C:\Windows:x GetFileAttributesA -> ffffffff err 2
+ dev C:\Windows:x GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\Windows:x FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows:x FindFirstFileA -> fail err 123
+ dev C:\Windows:x FindFirstFileExW -> fail err 123
+ dev C:\Windows::$DATA GetFileAttributesW -> ffffffff err 5
+ dev C:\Windows::$DATA GetFileAttributesA -> ffffffff err 5
+ dev C:\Windows::$DATA GetFileAttributesExW -> 0 err 5 attrs cccccccc size untouched
+ dev C:\Windows::$DATA FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows::$DATA FindFirstFileA -> fail err 123
+ dev C:\Windows::$DATA FindFirstFileExW -> fail err 123
+ dev C:\Windows\win.ini:x GetFileAttributesW -> ffffffff err 2
+ dev C:\Windows\win.ini:x GetFileAttributesA -> ffffffff err 2
+ dev C:\Windows\win.ini:x GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\Windows\win.ini:x FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows\win.ini:x FindFirstFileA -> fail err 123
+ dev C:\Windows\win.ini:x FindFirstFileExW -> fail err 123
+ dev C:\Windows\win.ini::$DATA GetFileAttributesW -> 00000020 err 0
+ dev C:\Windows\win.ini::$DATA GetFileAttributesA -> 00000020 err 0
+ dev C:\Windows\win.ini::$DATA GetFileAttributesExW -> 1 err 0 attrs 00000020 size nonzero
+ dev C:\Windows\win.ini::$DATA FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows\win.ini::$DATA FindFirstFileA -> fail err 123
+ dev C:\Windows\win.ini::$DATA FindFirstFileExW -> fail err 123
+ dev C:\Windows\win.ini: GetFileAttributesW -> ffffffff err 123
+ dev C:\Windows\win.ini: GetFileAttributesA -> ffffffff err 123
+ dev C:\Windows\win.ini: GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev C:\Windows\win.ini: FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows\win.ini: FindFirstFileA -> fail err 123
+ dev C:\Windows\win.ini: FindFirstFileExW -> fail err 123
+ dev C:\Windows\nofile:x GetFileAttributesW -> ffffffff err 2
+ dev C:\Windows\nofile:x GetFileAttributesA -> ffffffff err 2
+ dev C:\Windows\nofile:x GetFileAttributesExW -> 0 err 2 attrs cccccccc size untouched
+ dev C:\Windows\nofile:x FindFirstFileW -> fail err 123 data untouched
+ dev C:\Windows\nofile:x FindFirstFileA -> fail err 123
+ dev C:\Windows\nofile:x FindFirstFileExW -> fail err 123
+ dev C:\nodir\a: GetFileAttributesW -> ffffffff err 123
+ dev C:\nodir\a: GetFileAttributesA -> ffffffff err 123
+ dev C:\nodir\a: GetFileAttributesExW -> 0 err 123 attrs cccccccc size untouched
+ dev C:\nodir\a: FindFirstFileW -> fail err 3 data untouched
+ dev C:\nodir\a: FindFirstFileA -> fail err 3
+ dev C:\nodir\a: FindFirstFileExW -> fail err 3

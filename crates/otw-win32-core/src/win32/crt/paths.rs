@@ -280,6 +280,8 @@ fn translate_for(guest: &[u8], changing: bool) -> Option<(PathBuf, String)> {
     let text = String::from_utf8_lossy(guest).replace('/', "\\");
     // Win32 file namespace paths (\\?\C:\...) are the plain paths.
     let text = text.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(text);
+    // (And `\\.\C:\...`, a file below a volume's device name, #2014.)
+    let text = String::from_utf8_lossy(without_device_prefix(text.as_bytes())).into_owned();
     // The fonts folder shows the host's fonts (see `win32::fonts`).
     let upper = text.to_ascii_uppercase();
     if let Some(name) = upper.strip_prefix("C:\\WINDOWS\\FONTS\\") {
@@ -666,6 +668,16 @@ pub fn split_folder(path: &[u8]) -> Option<(&[u8], &[u8])> {
     Some((&path[..keep], &path[cut + 1..]))
 }
 
+/// `path` without the `\\.\` of a file below a volume's device name
+/// (`\\.\C:\Windows` is `C:\Windows`, #2014); `\\.\C:` alone is the
+/// volume, not a path.
+pub fn without_device_prefix(path: &[u8]) -> &[u8] {
+    match path.strip_prefix(b"\\\\.\\") {
+        Some(rest) if rest.len() >= 3 && rest[0].is_ascii_alphabetic() && rest[1] == b':' && (rest[2] == b'\\' || rest[2] == b'/') => rest,
+        _ => path,
+    }
+}
+
 /// `tail` (a drive-relative path's rest) in folder `dir`.
 fn in_folder(dir: &[u8], tail: &[u8]) -> Vec<u8> {
     if tail.is_empty() {
@@ -798,6 +810,8 @@ pub fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
         return [b"\\\\".as_slice(), rest].concat();
     }
     let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
+    // `\\.\C:\x` names C:\x as `\\?\C:\x` does (#2014).
+    let guest = without_device_prefix(guest);
     let has_drive = guest.len() >= 2 && guest[1] == b':';
     if has_drive || is_unc(guest) {
         return guest.to_vec();

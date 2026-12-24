@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <winioctl.h>
 #include <stdio.h>
+#include <string.h>
 
 static const WCHAR *paths[] = {
     L"\\\\.\\C:", L"\\\\.\\c:", L"\\\\?\\C:", L"\\\\.\\C:\\", L"\\\\.\\Q:", L"\\\\.\\A:",
@@ -195,6 +196,69 @@ static void attributes(void) {
     }
 }
 
+/* Round 2014 (`vol1990.exe attrs2014`): what GetFileAttributesW/A/ExW and
+ * FindFirstFileW/A/ExW say of device paths: a volume, its root, the disk,
+ * the NUL and CON devices, a device and a drive not there. */
+static void devices2014(void) {
+    static const WCHAR *names[] = {
+        L"\\\\.\\C:", L"\\\\.\\c:", L"\\\\.\\C:\\", L"\\\\.\\C:\\*", L"\\\\.\\C:\\Windows", L"\\\\.\\Q:", L"\\\\.\\C", L"\\\\?\\C:", L"\\\\?\\C:\\",
+        L"\\\\.\\PhysicalDrive0", L"\\\\.\\PhysicalDrive9", L"\\\\.\\NUL", L"\\\\.\\nul", L"\\\\.\\CON", L"\\\\.\\COM1", L"\\\\.\\NoSuchDevice",
+        L"NUL", L"CON", L"C:\\nul", L"C:\\Windows\\nul.txt", L"\\\\?\\NUL",
+        /* A colon after the drive: a stream's name (round 2014's second part). */
+        L"C:\\c:", L"C:\\c:x", L"C:\\Windows:", L"C:\\Windows:x", L"C:\\Windows::$DATA", L"C:\\Windows\\win.ini:x",
+        L"C:\\Windows\\win.ini::$DATA", L"C:\\Windows\\win.ini:", L"C:\\Windows\\nofile:x", L"C:\\nodir\\a:",
+    };
+    for (int i = 0; i < sizeof names / sizeof *names; i++) {
+        const WCHAR *n = names[i];
+        char a[MAX_PATH];
+        WideCharToMultiByte(CP_ACP, 0, n, -1, a, sizeof a, NULL, NULL);
+        SetLastError(0xDEAD);
+        DWORD w = GetFileAttributesW(n);
+        printf(" dev %ls GetFileAttributesW -> %08lx err %lu\n", n, w, w == INVALID_FILE_ATTRIBUTES ? GetLastError() : 0);
+        SetLastError(0xDEAD);
+        w = GetFileAttributesA(a);
+        printf(" dev %ls GetFileAttributesA -> %08lx err %lu\n", n, w, w == INVALID_FILE_ATTRIBUTES ? GetLastError() : 0);
+        WIN32_FILE_ATTRIBUTE_DATA d;
+        memset(&d, 0xCC, sizeof d);
+        SetLastError(0xDEAD);
+        BOOL ok = GetFileAttributesExW(n, GetFileExInfoStandard, &d);
+        printf(" dev %ls GetFileAttributesExW -> %d err %lu attrs %08lx size %s\n", n, ok, ok ? 0 : GetLastError(), d.dwFileAttributes,
+               ok ? (d.nFileSizeLow || d.nFileSizeHigh ? "nonzero" : "0") : (d.nFileSizeLow == 0xCCCCCCCC ? "untouched" : "changed"));
+        WIN32_FIND_DATAW f;
+        memset(&f, 0xCC, sizeof f);
+        SetLastError(0xDEAD);
+        HANDLE h = FindFirstFileW(n, &f);
+        printf(" dev %ls FindFirstFileW -> %s err %lu", n, h == INVALID_HANDLE_VALUE ? "fail" : "handle", h == INVALID_HANDLE_VALUE ? GetLastError() : 0);
+        if (h != INVALID_HANDLE_VALUE) {
+            printf(" attrs %08lx name \"%ls\"", f.dwFileAttributes, f.cFileName);
+            FindClose(h);
+        } else
+            printf(" data %s", f.dwFileAttributes == 0xCCCCCCCC ? "untouched" : "changed");
+        printf("\n");
+        WIN32_FIND_DATAA fa;
+        memset(&fa, 0xCC, sizeof fa);
+        SetLastError(0xDEAD);
+        h = FindFirstFileA(a, &fa);
+        printf(" dev %ls FindFirstFileA -> %s err %lu", n, h == INVALID_HANDLE_VALUE ? "fail" : "handle", h == INVALID_HANDLE_VALUE ? GetLastError() : 0);
+        if (h != INVALID_HANDLE_VALUE) {
+            printf(" attrs %08lx name \"%s\"", fa.dwFileAttributes, fa.cFileName);
+            FindClose(h);
+        }
+        printf("\n");
+        memset(&f, 0xCC, sizeof f);
+        SetLastError(0xDEAD);
+        h = FindFirstFileExW(n, FindExInfoStandard, &f, FindExSearchNameMatch, NULL, 0);
+        printf(" dev %ls FindFirstFileExW -> %s err %lu", n, h == INVALID_HANDLE_VALUE ? "fail" : "handle", h == INVALID_HANDLE_VALUE ? GetLastError() : 0);
+        if (h != INVALID_HANDLE_VALUE) {
+            printf(" attrs %08lx name \"%ls\"", f.dwFileAttributes, f.cFileName);
+            FindClose(h);
+        }
+        printf("\n");
+    }
+}
+
+static int round2014;
+
 static void run(const char *who) {
     BOOL admin = FALSE;
     BYTE sid[SECURITY_MAX_SID_SIZE];
@@ -202,6 +266,10 @@ static void run(const char *who) {
     CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, sid, &size);
     CheckTokenMembership(NULL, sid, &admin);
     printf("%s: administrator %d\n", who, admin);
+    if (round2014) {
+        devices2014();
+        return;
+    }
     opens();
     queries(L"\\\\.\\C:", 0);
     queries(L"\\\\.\\C:", READ_CONTROL);
@@ -212,7 +280,8 @@ static void run(const char *who) {
     attributes();
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    round2014 = argc > 1 && !strcmp(argv[1], "attrs2014");
     run("elevated");
     HANDLE token, restricted, imp;
     BYTE sid[SECURITY_MAX_SID_SIZE];

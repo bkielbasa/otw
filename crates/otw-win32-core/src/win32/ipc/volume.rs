@@ -34,6 +34,9 @@
 //!   what its file system is, the disk "RAW".
 //! - DeviceIoControl: see [`control`]. ReadFile without read access
 //!   ERROR_ACCESS_DENIED, of a part of a sector ERROR_INVALID_PARAMETER.
+//! - GetFileAttributes(Ex) and FindFirstFile of a device path (round
+//!   `attrs2014`, run 51679705243, `testdata/vol2014-windows.txt`):
+//!   see [`path_answer`].
 //!
 //! OTW's own: its drives are partitions of one disk, PhysicalDrive0
 //! (C: the first, `crt::volume_device`), in the order of their letters,
@@ -394,6 +397,126 @@ fn handle_of(ctx: &ApiContext, handle: u64) -> Option<(Device, bool)> {
         Some(Object::Volume { device, data }) => Some((*device, *data)),
         _ => None,
     })
+}
+
+const ERROR_INVALID_NAME: u32 = 123;
+
+/// Which call [`path_answer`] answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Query {
+    Attributes,
+    AttributesEx,
+    Find,
+}
+
+/// What GetFileAttributes, GetFileAttributesEx and FindFirstFile (and
+/// FindFirstFileEx, in A and W) answer of a device path, as Windows does
+/// (`vol1990.c attrs2014`, run 51679705243, an elevated and an
+/// unprivileged caller alike; x86 and x64 alike): Ok(attributes) or the
+/// error (the data left untouched); None: an ordinary path.
+///
+/// - A volume (`\\.\C:`, `\\?\C:`, any case) ERROR_INVALID_PARAMETER,
+///   FindFirstFile ERROR_INVALID_NAME; the disk (`\\.\PhysicalDrive0`)
+///   ERROR_INVALID_FUNCTION, FindFirstFile ERROR_INVALID_NAME; a drive or
+///   disk that is not there, and `\\.\C`, ERROR_FILE_NOT_FOUND, FindFirstFile
+///   ERROR_INVALID_NAME.
+/// - A volume's root (`\\.\C:\`) has the attributes of a drive's root
+///   (0x16: the ordinary path answers them); FindFirstFile of it
+///   ERROR_FILE_NOT_FOUND. What is in it is a path like any other.
+/// - `\\.\NUL` and `\\.\CON` (any case; `\\?\` too) ERROR_INVALID_PARAMETER,
+///   FindFirstFile ERROR_INVALID_NAME; any other device named alone (a
+///   COM port there is not, `\\.\NoSuchDevice`) ERROR_FILE_NOT_FOUND,
+///   FindFirstFile ERROR_INVALID_NAME.
+/// - A wildcard in the name of a device path (`\\.\C:\*`) ERROR_INVALID_NAME
+///   from GetFileAttributes(Ex); FindFirstFile lists what it matches.
+/// - A name ending in a colon (`C:\c:`, `C:\Windows:`, a stream with no name)
+///   ERROR_INVALID_NAME from GetFileAttributes(Ex), of what is there or not;
+///   a search of a name with a colon in it (`C:\c:x`, a stream's)
+///   ERROR_INVALID_NAME, or ERROR_PATH_NOT_FOUND when its folder is not there.
+/// - `NUL` and `CON` as the last name of a path with no such prefix
+///   (`C:\nul`) are files of the archive attribute (0x20): GetFileAttributes
+///   says so, GetFileAttributesEx fails ERROR_INVALID_PARAMETER;
+///   FindFirstFile finds them, which OTW does not answer (#2035: it is left
+///   to the files).
+pub(super) fn path_answer(path: &str, drives: &[u8], query: Query) -> Option<Result<u32, u32>> {
+    let find = query == Query::Find;
+    let (invalid, missing) = (if find { ERROR_INVALID_NAME } else { ERROR_INVALID_PARAMETER }, if find { ERROR_INVALID_NAME } else { ERROR_FILE_NOT_FOUND });
+    if let Some(named) = named(path, drives) {
+        return match named {
+            Named::Device(Device::Volume(_)) => Some(Err(invalid)),
+            Named::Device(Device::Disk(_)) => Some(Err(if find { ERROR_INVALID_NAME } else { ERROR_INVALID_FUNCTION })),
+            Named::Missing => Some(Err(missing)),
+            Named::Root if find => Some(Err(ERROR_FILE_NOT_FOUND)),
+            Named::Root => None,
+        };
+    }
+    let device = path.strip_prefix("\\\\.\\");
+    if let Some(rest) = device.or_else(|| path.strip_prefix("\\\\?\\")) {
+        if rest.is_empty() || rest.contains(['\\', '/']) {
+            // (A wildcard names no file: `\\.\C:\*`, ERROR_INVALID_NAME.)
+            return (query != Query::Find && rest.contains(['*', '?'])).then_some(Err(ERROR_INVALID_NAME));
+        }
+        let standard = rest.eq_ignore_ascii_case("NUL") || rest.eq_ignore_ascii_case("CON");
+        return if standard {
+            Some(Err(invalid))
+        } else {
+            // (Under `\\?\` only the names above are measured.)
+            device.map(|_| Err(missing))
+        };
+    }
+    // A name ending in a colon is a file's stream with no name (`C:\c:`,
+    // `C:\Windows:`): ERROR_INVALID_NAME, of a file or folder that is
+    // there or not (a stream of a name, `C:\c:x`, is not found, which OTW,
+    // with no streams, answers as for a file of that name).
+    if query != Query::Find && path.len() > 3 && path.ends_with(':') && path.as_bytes()[1] == b':' && path[2..].contains(['\\', '/']) {
+        return Some(Err(ERROR_INVALID_NAME));
+    }
+    let last = path.rsplit(['\\', '/', ':']).next().unwrap_or(path);
+    if !(last.eq_ignore_ascii_case("NUL") || last.eq_ignore_ascii_case("CON")) {
+        return None;
+    }
+    match query {
+        Query::Attributes => Some(Ok(0x20)),
+        Query::AttributesEx => Some(Err(ERROR_INVALID_PARAMETER)),
+        Query::Find => None,
+    }
+}
+
+/// GetFileAttributes(Ex)A/W and FindFirstFile(Ex)A/W of a device path
+/// (`first`: the address of its name), if it is one: see [`path_answer`].
+pub fn path_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, first: u64) -> Option<ApiOutcome> {
+    let (count, query) = match name.strip_suffix('A').or_else(|| name.strip_suffix('W'))? {
+        "GetFileAttributes" => (1, Query::Attributes),
+        "GetFileAttributesEx" => (3, Query::AttributesEx),
+        "FindFirstFile" => (2, Query::Find),
+        "FindFirstFileEx" => (6, Query::Find),
+        _ => return None,
+    };
+    if first == 0 {
+        return None;
+    }
+    let path = name_in(memory, first, name.ends_with('W'));
+    // (Only a path that can name a device is looked at further.)
+    let answer = match path_answer(&path, &local_drives(), query) {
+        Some(answer) => answer,
+        // A search of a name with a colon after the drive (a stream's):
+        // ERROR_INVALID_NAME, or ERROR_PATH_NOT_FOUND when its folder is
+        // not there.
+        None if query == Query::Find && path.len() > 2 && path.as_bytes()[1] == b':' && path[2..].rsplit(['\\', '/']).next().is_some_and(|last| last.contains(':')) => {
+            let folder = crate::win32::crt::split_folder(path.as_bytes()).map_or(Vec::new(), |(folder, _)| folder.to_vec());
+            let there = crate::win32::crt::resolve(ctx, &folder, crate::win32::security::FileOp::List).is_ok_and(|host| host.is_dir());
+            Err(if there { ERROR_INVALID_NAME } else { ERROR_PATH_NOT_FOUND })
+        }
+        None => return None,
+    };
+    set_error(ctx, answer.err().unwrap_or(0));
+    // (A failed search is INVALID_HANDLE_VALUE whole, to a 64-bit caller.)
+    let failed = match query {
+        Query::Attributes => u64::from(u32::MAX),
+        Query::AttributesEx => 0,
+        Query::Find => INVALID_HANDLE_VALUE,
+    };
+    Some(ApiOutcome::wide(answer.map_or(failed, u64::from), count))
 }
 
 fn administrator(ctx: &ApiContext) -> bool {

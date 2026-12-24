@@ -1644,6 +1644,8 @@ fn dispatch_call(
                 return ok(1);
             }
             let path = crt::read_path(ctx, memory, args[0]);
+            // (`\\.\C:\*` lists C:\: #2014.)
+            let path = crt::without_device_prefix(&path).to_vec();
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] FindFirstFile {:?}", String::from_utf8_lossy(&path));
             }

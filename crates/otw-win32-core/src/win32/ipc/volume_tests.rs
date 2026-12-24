@@ -215,17 +215,28 @@ fn run(p: &mut Process, out: &mut String, who: &str, administrator: bool) {
     for access in [0, 0x8000_0000] {
         queries(p, out, "\\\\.\\PhysicalDrive0", access);
     }
+    attributes(p, out);
+}
+
+/// GetFileAttributesW of the device paths (and `C:\c:`, the file the
+/// open used to make).
+fn attributes(p: &mut Process, out: &mut String) {
+    for path in ["\\\\.\\C:", "\\\\.\\C:\\", "\\\\.\\Q:", "\\\\.\\PhysicalDrive0", "C:\\c:"] {
+        p.m.write_bytes(NAME, &guest_string("W", path)).unwrap();
+        let (value, error) = p.call("GetFileAttributesW", &[u64::from(NAME)]);
+        let value = value as u32;
+        writeln!(out, " GetFileAttributesW {path} -> {value:08x} err {}", if value == u32::MAX { error } else { 0 }).unwrap();
+    }
 }
 
 /// What Windows printed, with what OTW answers of its own in place of the
 /// runner's disk: C: is OTW's first partition, its disk a virtual one, its
 /// file system FAT32 (`crt::drive_file_system`: no NTFS volume data), and
-/// no sector is read. (GetFileAttributes of the device paths is not
-/// replayed.)
+/// no sector is read.
 fn expected() -> String {
     let read = "  ReadFile 512 -> 0 err 5 got 0 oem \"\"";
     let no_ntfs = |size: u32| format!("  ioctl FSCTL_GET_NTFS_VOLUME_DATA out {size} -> 0 err 1 got untouched");
-    let mut text: String = WINDOWS.lines().filter(|l| !l.starts_with(" GetFileAttributesW")).map(|l| format!("{l}\n")).collect();
+    let mut text: String = WINDOWS.lines().map(|l| format!("{l}\n")).collect();
     for (from, to) in [
         ("type 7 number 0 partition 3".to_string(), "type 7 number 0 partition 1".to_string()),
         ("style 1 number 3".into(), "style 1 number 1".into()),
@@ -235,6 +246,9 @@ fn expected() -> String {
         ("  ioctl FSCTL_GET_NTFS_VOLUME_DATA out 128 -> 1 err 0 got 128 bytes/sector 512 bytes/cluster 4096 bytes/record 1024 clusters/record 0 extended size 32 version 3.1".into(), no_ntfs(128)),
         ("  ReadFile 512 -> 1 err 0 got 512 oem \"NTFS    \"".into(), read.into()),
         ("  ReadFile 512 -> 1 err 0 got 512 oem \"\"".into(), read.into()),
+        // (A FAT32 drive's root has the directory attribute alone, NTFS's
+        // also hidden and system.)
+        (" GetFileAttributesW \\\\.\\C:\\ -> 00000016 err 0".into(), " GetFileAttributesW \\\\.\\C:\\ -> 00000010 err 0".into()),
     ] {
         assert!(text.contains(&from), "{from}");
         text = text.replace(&from, &to);
@@ -353,4 +367,89 @@ fn an_ntfs_volume_gives_its_volume_data() {
     assert_eq!(ask(true, 4), Err(ERROR_INSUFFICIENT_BUFFER));
     assert_eq!(ask(false, 128), Err(ERROR_INVALID_FUNCTION));
     assert_eq!(control(Device::Disk(0), true, FSCTL_GET_NTFS_VOLUME_DATA, &[], 128, &disk, ""), Err(ERROR_INVALID_PARAMETER));
+}
+
+const WINDOWS_2014: &str = include_str!("../testdata/vol2014-windows.txt");
+const FIND: u32 = 0x0004_0000;
+
+/// What a find call (`FindFirstFileW`, `A`, `ExW`) of `path` answers, as
+/// the probe printed it.
+fn found(p: &mut Process, func: &str, path: &str, full: bool) -> String {
+    let wide = func.ends_with('W');
+    p.m.write_bytes(NAME, &guest_string(if wide { "W" } else { "A" }, path)).unwrap();
+    p.m.write_bytes(FIND, &[0xCC; 600]).unwrap();
+    let mut args = vec![u64::from(NAME), u64::from(FIND)];
+    if func.contains("Ex") {
+        args = vec![u64::from(NAME), 0, u64::from(FIND), 0, 0, 0];
+    }
+    let (handle, error) = p.call(func, &args);
+    if handle == p.invalid() {
+        let data = if func == "FindFirstFileW" { if p.m.read_u32(FIND).unwrap() == 0xCCCC_CCCC { " data untouched" } else { " data changed" } } else { "" };
+        return format!("fail err {error}{data}");
+    }
+    let attributes = p.m.read_u32(FIND).unwrap();
+    let name = if wide { String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut p.m, FIND + 44)) } else { String::from_utf8_lossy(&crate::win32::read_cstr(&mut p.m, FIND + 44)).into_owned() };
+    p.call("FindClose", &[handle]);
+    // (What a folder lists first is the drive's own.)
+    // (The probe printed no error of a find: the last error is not set.)
+    if full { format!("handle err 0 attrs {attributes:08x} name \"{name}\"") } else { "handle err 0".to_string() }
+}
+
+/// GetFileAttributes(A, W, ExW) and FindFirstFile(A, W, ExW) of the
+/// volume, its root, the disk, `NUL`, `CON`, a device and a drive that
+/// are not there, as Windows answered them for either caller, 32- and
+/// 64-bit: failures with the error and the data untouched.
+#[test]
+fn device_paths_answer_attribute_and_find_calls_as_on_windows() {
+    for x64 in [false, true] {
+        let drive = crate::win32::crt::TestDir::drive(if x64 { "vol2014w" } else { "vol2014n" });
+        std::fs::create_dir_all(drive.join("Windows")).unwrap();
+        let mut processes = [("elevated", Process::new(x64, true)), ("unprivileged", Process::new(x64, false))];
+        let mut who = 0;
+        let mut replayed = 0;
+        for line in WINDOWS_2014.lines() {
+            if line.starts_with("unprivileged:") {
+                who = 1;
+            }
+            let Some(rest) = line.strip_prefix(" dev ") else { continue };
+            let (path, tail) = rest.split_once(' ').unwrap();
+            let (func, windows) = tail.split_once(" -> ").unwrap();
+            let p = &mut processes[who].1;
+            // FindFirstFile finds `NUL` and `CON` as files with no prefix,
+            // which OTW leaves to the files (#2035).
+            if func.starts_with("FindFirstFile") && windows.starts_with("handle") && !path.contains('*') && !path.ends_with("Windows") {
+                continue;
+            }
+            // (A named stream, `::$DATA`: OTW's files have none.)
+            if path.contains("::$DATA") && !func.starts_with("FindFirstFile") {
+                continue;
+            }
+            let ours = if func.starts_with("GetFileAttributesEx") {
+                p.m.write_bytes(NAME, &guest_string("W", path)).unwrap();
+                p.m.write_bytes(OUT, &[0xCC; 40]).unwrap();
+                let (ok, error) = p.call(func, &[u64::from(NAME), 0, u64::from(OUT)]);
+                let (attributes, size) = (p.u32(0), p.u32(32));
+                let tail = if ok != 0 { format!(" attrs {attributes:08x}") } else { format!(" attrs {attributes:08x} size {}", if size == 0xCCCC_CCCC { "untouched" } else { "changed" }) };
+                format!("{ok} err {}{tail}", if ok != 0 { 0 } else { error })
+            } else if func.starts_with("GetFileAttributes") {
+                p.m.write_bytes(NAME, &guest_string(if func.ends_with('W') { "W" } else { "A" }, path)).unwrap();
+                let (value, error) = p.call(func, &[u64::from(NAME)]);
+                let value = value as u32;
+                format!("{value:08x} err {}", if value == u32::MAX { error } else { 0 })
+            } else {
+                found(p, func, path, !path.contains('*') && windows.starts_with("handle"))
+            };
+            // (Of a success the attributes, not the size the probe saw of
+            // the runner's disk, nor the first of a root's entries.)
+            let same = |text: &str| -> String {
+                // (A FAT32 drive's root: the directory attribute alone.)
+                let text = if path.ends_with(":\\") { text.replace("00000016", "00000010") } else { text.to_string() };
+                let text = text.split(" size ").next().unwrap().to_string();
+                if text.starts_with("handle") && path.contains('*') { text.split(" attrs").next().unwrap().to_string() } else { text }
+            };
+            assert_eq!(same(&ours), same(windows), "x64 {x64} {}: {line}", processes[who].0);
+            replayed += 1;
+        }
+        assert_eq!(replayed, 342, "the lines replayed");
+    }
 }
