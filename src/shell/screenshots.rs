@@ -380,7 +380,7 @@ impl Shell {
     pub fn paint_overlay(&self, surface: &mut crate::win32::gfx::Surface) -> bool {
         let Stage::Picking(session) = &self.screenshots.stage else { return false };
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        session.paint(&mut Painter { surface, clip, ox: 0, oy: 0, mirror: None });
+        session.paint(&mut Painter { surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() });
         true
     }
 

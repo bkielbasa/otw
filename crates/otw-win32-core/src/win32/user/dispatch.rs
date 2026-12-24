@@ -1681,6 +1681,7 @@ pub(super) fn dispatch_call(
                     ox: 0,
                     oy: 0,
                     mirror: None,
+                    zoom: Default::default(),
                 };
                 let (otl, obr) = colors(edge & 0x1 != 0);
                 let (itl, ibr) = if edge & 0x4 != 0 {

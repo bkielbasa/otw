@@ -558,7 +558,7 @@ mod tests {
         // It paints, the line under the list included, inside the page.
         let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
+        page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() });
         assert_eq!(surface.get(page.rect.left + 2, page.rect.bottom - 2), Some(theme::surface()));
     }
 
@@ -569,7 +569,7 @@ mod tests {
         assert!(items.iter().all(|i| i.rect.right <= page.rect.right && i.rect.bottom <= page.rect.bottom), "inside");
         let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
+        page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() });
         assert_eq!(surface.get(page.rect.left + 2, page.rect.top + 2), Some(theme::surface()));
     }
 }

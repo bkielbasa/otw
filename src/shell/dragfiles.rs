@@ -355,6 +355,7 @@ impl Shell {
                 }
                 let e = self.explorer.as_ref()?;
                 let rows = self.rows_rect(e);
+                let (x, y) = e.point(x, y);
                 if rows.contains(x, y) {
                     let index = e.scroll + ((y - rows.top) / ROW_HEIGHT) as usize;
                     if let Some(entry) = e.entries.get(index).filter(|entry| entry.is_dir) {
@@ -591,6 +592,8 @@ impl Shell {
     /// the compare view. Whether it was one.
     pub(super) fn conflict_press(&mut self, x: i32, y: i32) -> bool {
         let Some(dialog) = &mut self.dialog else { return false };
+        // Laid out at 100 % (#1802).
+        let (x, y) = dialog.point(x, y);
         let (left, top, right) = Self::chooser_area(dialog);
         let DialogKind::Conflict(ask) = &mut dialog.kind else { return false };
         if ask.compare.is_some() {

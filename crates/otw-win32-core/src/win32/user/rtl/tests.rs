@@ -370,7 +370,7 @@ fn a_mirrored_windows_painter_draws_the_mirror_image_and_text_left_to_right() {
     let blank = Surface::new(W, 20, 32);
     let paint = |mirror: Option<i32>, draw: &dyn Fn(&mut super::super::Painter<'_>)| {
         let mut surface = Surface::new(W, 20, 32);
-        let mut p = super::super::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, W, 20)), ox: 0, oy: 0, mirror };
+        let mut p = super::super::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, W, 20)), ox: 0, oy: 0, mirror, zoom: Default::default() };
         draw(&mut p);
         surface
     };
@@ -397,10 +397,10 @@ fn a_mirrored_windows_painter_draws_the_mirror_image_and_text_left_to_right() {
     assert!((0..20).any(|y| !changed(&plain, &blank, y).is_empty()));
     // What a control clips to, and where it puts something it draws
     // itself unreflected (an image).
-    let p = super::super::Painter { surface: &mut Surface::new(W, 20, 32), clip: Region::from_rect(Rect::new(0, 0, W, 20)), ox: 5, oy: 3, mirror: Some(W) };
+    let p = super::super::Painter { surface: &mut Surface::new(W, 20, 32), clip: Region::from_rect(Rect::new(0, 0, W, 20)), ox: 5, oy: 3, mirror: Some(W), zoom: Default::default() };
     assert_eq!(edges(p.device(Rect::new(10, 0, 30, 4))), (75, 3, 95, 7));
     assert_eq!(p.place(10, 16), 74);
-    let ltr = super::super::Painter { surface: &mut Surface::new(W, 20, 32), clip: Region::from_rect(Rect::new(0, 0, W, 20)), ox: 5, oy: 3, mirror: None };
+    let ltr = super::super::Painter { surface: &mut Surface::new(W, 20, 32), clip: Region::from_rect(Rect::new(0, 0, W, 20)), ox: 5, oy: 3, mirror: None, zoom: Default::default() };
     assert_eq!(edges(ltr.device(Rect::new(10, 0, 30, 4))), (15, 3, 35, 7));
     assert_eq!(ltr.place(10, 16), 10);
 }

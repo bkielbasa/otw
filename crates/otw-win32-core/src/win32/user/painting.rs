@@ -24,9 +24,30 @@ pub struct Painter<'a> {
     pub ox: i32,
     pub oy: i32,
     pub mirror: Option<i32>,
+    /// What is painted is laid out at 100 % and drawn at the screen's
+    /// scale (#1802): rectangles' edges mapped, text in the larger face.
+    /// [`Zoom::NONE`] for everything else.
+    pub zoom: Zoom,
 }
 
 impl Painter<'_> {
+    /// Paint with the zoom off: what is drawn is already in the screen's
+    /// pixels (a run of text in its larger face, an icon at its size).
+    pub fn unzoomed<R>(&mut self, paint: impl FnOnce(&mut Self) -> R) -> R {
+        let zoom = core::mem::take(&mut self.zoom);
+        let result = paint(self);
+        self.zoom = zoom;
+        result
+    }
+
+    /// Paint with `zoom` on (#1802).
+    pub fn zoomed<R>(&mut self, zoom: Zoom, paint: impl FnOnce(&mut Self) -> R) -> R {
+        let saved = core::mem::replace(&mut self.zoom, zoom);
+        let result = paint(self);
+        self.zoom = saved;
+        result
+    }
+
     pub(super) fn target(&mut self) -> Target<'_> {
         Target {
             surface: self.surface,
@@ -41,7 +62,7 @@ impl Painter<'_> {
             Some(width) => Rect::new(width - rect.right, rect.top, width - rect.left, rect.bottom),
             None => rect,
         };
-        rect.offset(self.ox, self.oy)
+        self.zoom.rect(rect).offset(self.ox, self.oy)
     }
 
     /// Where something `width` wide that is not reflected (a run of text,
@@ -79,6 +100,9 @@ impl Painter<'_> {
     }
 
     pub fn pixel(&mut self, x: i32, y: i32, color: Rgb) {
+        if self.zoom.active() {
+            return self.fill(Rect::sized(x, y, 1, 1), color);
+        }
         let x = self.place(x, 1);
         let (ox, oy) = (self.ox, self.oy);
         self.target().plot(x + ox, y + oy, color, gfx::R2_COPYPEN);
@@ -138,6 +162,11 @@ impl Painter<'_> {
 
     /// Text in a given bitmap face.
     pub fn text_in(&mut self, face: &gfx::FontFace, x: i32, y: i32, text: &[u8], color: Rgb) -> i32 {
+        if self.zoom.active() {
+            let (zoom, face) = (self.zoom, self.zoom.face(face).unwrap_or(face));
+            let w = self.unzoomed(|p| p.text_in(face, zoom.map_x(x), zoom.map_y(y), text, color));
+            return zoom.width_back(w);
+        }
         let x = if self.mirror.is_some() { self.place(x, face.text_width(text)) } else { x };
         let (ox, oy) = (self.ox, self.oy);
         let mut target = self.target();
@@ -173,6 +202,11 @@ impl Painter<'_> {
 
     /// Text with `&` mnemonics underlined, in a given bitmap face.
     pub fn mnemonic_text_in(&mut self, face: &gfx::FontFace, x: i32, y: i32, text: &[u8], color: Rgb) -> i32 {
+        if self.zoom.active() {
+            let (zoom, face) = (self.zoom, self.zoom.face(face).unwrap_or(face));
+            let w = self.unzoomed(|p| p.mnemonic_text_in(face, zoom.map_x(x), zoom.map_y(y), text, color));
+            return zoom.width_back(w);
+        }
         if self.mirror.is_some() {
             // The whole label placed once, its characters left to right.
             let x = self.place(x, text_width_in(face, text));
@@ -251,6 +285,7 @@ pub fn with_painter<R>(
             ox,
             oy,
             mirror,
+            zoom: Default::default(),
         };
         paint(&mut painter)
     };

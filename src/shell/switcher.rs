@@ -613,7 +613,7 @@ impl Shell {
             return None;
         }
         let mut surface = crate::win32::gfx::Surface::new(self.screen.0, self.screen.1, 24);
-        let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(rect), ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(rect), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         self.paint_explorer_window(&mut p, true);
         let width = surface.width;
         Picture::sampled(rect.width(), rect.height(), room, |x, y| surface.pixels[((rect.top + y) * width + rect.left + x) as usize] & 0xFF_FFFF)

@@ -132,7 +132,9 @@ impl Shell {
 
     /// The text box that has the keyboard, if one has.
     pub(super) fn text_box(&self) -> Option<(TextBox, &Edit)> {
-        let boxed = |at: TextAt, rect: Rect| TextBox { at, rect, look: Look::boxed(rect), scale: Scale::NORMAL };
+        // A box of a window laid out at 100 % and drawn at `scale`: where it
+        // is on the screen, its text at that scale (#1802).
+        let boxed = |at: TextAt, rect: Rect, scale: Scale| TextBox { at, rect, look: Look::scaled(rect, scale), scale };
         if self.power.is_some() {
             return None;
         }
@@ -166,15 +168,17 @@ impl Shell {
                 DialogKind::Extract { edit, .. } | DialogKind::SaveAs { edit, .. } => edit,
                 _ => return None,
             };
-            return Some((boxed(TextAt::Dialog, Self::dialog_edit_rect(dialog)), edit));
+            return Some((boxed(TextAt::Dialog, dialog.on_screen(Self::dialog_edit_rect(dialog)), dialog.scale), edit));
         }
         if let Some(quick) = &self.quick {
             let (edit, rect, look) = quick.net_text_box()?;
             return Some((TextBox { at: TextAt::Panel, rect, look, scale: quick.scale }, edit));
         }
         if self.focus == Focus::Settings && !self.markup_focused() && !self.taskmgr_focus {
-            if let Some((edit, rect)) = self.settings.as_ref().and_then(|w| w.text_box()) {
-                return Some((boxed(TextAt::Settings, rect), edit));
+            if let Some(window) = &self.settings {
+                if let Some((edit, rect)) = window.text_box() {
+                    return Some((boxed(TextAt::Settings, window.on_screen(rect), window.scale), edit));
+                }
             }
         }
         let rename = self.rename.as_ref()?;

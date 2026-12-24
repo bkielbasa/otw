@@ -183,6 +183,9 @@ impl Shell {
             _ => 0,
         };
         let height = 3 + CAPTION + 16 + lines.len() as i32 * 15 + extra + 14 + 23 + 12 + 3;
+        // Laid out at 100 %, on the screen at the shell's scale (#1802).
+        let scale = panel::Scale::shell();
+        let (width, height) = (scale.px(width), scale.px(height));
         let x = (self.screen.0 - width) / 2;
         let y = ((self.screen.1 - taskbar_height() - height) / 2).max(0);
         Dialog {
@@ -190,6 +193,7 @@ impl Shell {
             lines,
             kind,
             rect: Rect::sized(x, y, width, height),
+            scale,
         }
     }
 
@@ -207,13 +211,15 @@ impl Shell {
         };
         let restore = self.explorer.as_ref().and_then(|e| e.restore);
         let rect = self.explorer.as_ref().map(|e| e.rect).unwrap_or_else(|| {
+            // (At the shell's scale, #1802.)
+            let s = panel::Scale::shell();
             let (w, h) = (
-                560.min(self.screen.0),
-                380.min(self.screen.1 - taskbar_height()),
+                s.px(560).min(self.screen.0),
+                s.px(380).min(self.screen.1 - taskbar_height()),
             );
             Rect::sized(
-                ((self.screen.0 - w) / 2).min(140).max(0),
-                40.min((self.screen.1 - taskbar_height() - h).max(0)),
+                ((self.screen.0 - w) / 2).min(s.px(140)).max(0),
+                s.px(40).min((self.screen.1 - taskbar_height() - h).max(0)),
                 w,
                 h,
             )

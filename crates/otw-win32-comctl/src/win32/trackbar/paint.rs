@@ -135,7 +135,7 @@ pub fn half(a: Rgb, b: Rgb) -> Rgb {
 /// Draw on DC `hdc` in its client terms.
 fn on_dc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, draw: impl FnOnce(&mut Canvas<'_, '_>)) {
     crate::win32::gdi::with_dc(ctx, memory, hdc, |target, dctx| {
-        let mut p = user::Painter { surface: target.surface, clip: target.clip.clone(), ox: 0, oy: 0, mirror: None };
+        let mut p = user::Painter { surface: target.surface, clip: target.clip.clone(), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         let map = |r: Rect| dctx.rect(r.left, r.top, r.right, r.bottom);
         draw(&mut Canvas { p: &mut p, map: &map });
     });

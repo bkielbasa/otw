@@ -25,7 +25,7 @@ fn a_bands_header_is_drawn() {
     let (w, h) = (400, 26);
     let mut surface = Surface::new(w, h, 32);
     surface.pixels = vec![sys_color(15); (w * h) as usize];
-    let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
+    let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
     draw_headers(&mut p, &rebar, &placed, &lines, false);
     let at = |x: i32, y: i32| surface.pixels[(y * w + x) as usize] & 0xFFFFFF;
     assert_eq!((at(2, 2), at(4, 23)), (sys_color(20) & 0xFFFFFF, sys_color(16) & 0xFFFFFF), "the first gripper's edges");
@@ -221,7 +221,7 @@ fn a_bands_label_is_drawn_in_its_colour() {
     let (w, h) = (400, 26);
     let mut surface = Surface::new(w, h, 32);
     surface.pixels = vec![sys_color(15); (w * h) as usize];
-    let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
+    let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
     draw_headers(&mut p, &rebar, &placed, &lines, false);
     let count = |r: Rect, c: u32| (r.left..r.right).flat_map(|x| (0..h).map(move |y| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == c).count();
     assert!(count(placed[0].rect, 0xC00000) > 20, "the first in its colour");
@@ -320,7 +320,7 @@ fn a_themed_bars_gripper_is_the_themes() {
     let draw = |themed: bool| {
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![sys_color(15); (w * h) as usize];
-        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         draw_headers(&mut p, &rebar, &placed, &[(None, None), (None, None)], themed);
         let count = |c: u32| (0..10).flat_map(|x| (0..h).map(move |y| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFF_FFFF == c).count();
         (count(sys_color(20)), count(crate::win32::uxtheme::look::LINE_HOT))
@@ -343,7 +343,7 @@ fn a_chevron_is_drawn_in_its_state() {
         let (w, h) = (10, 24);
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![back; (w * h) as usize];
-        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         draw_chevron(&mut p, Rect::new(0, 0, 10, 20), state, themed);
         surface.pixels.iter().map(|p| p & 0xFF_FFFF).collect::<Vec<u32>>()
     };

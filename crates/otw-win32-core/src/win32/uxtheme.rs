@@ -723,7 +723,7 @@ fn draw_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, loo
         if let Some(clip) = clip {
             region = region.intersect_rect(&dctx.rect(clip.left, clip.top, clip.right, clip.bottom));
         }
-        let mut painter = Painter { surface: target.surface, clip: region, ox: 0, oy: 0, mirror: None };
+        let mut painter = Painter { surface: target.surface, clip: region, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         draw::draw(&mut painter, look, device);
     });
 }

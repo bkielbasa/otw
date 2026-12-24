@@ -287,7 +287,7 @@ fn labels_are_drawn_enabled_and_disabled() {
     let (w, h) = (clip.right + 40, 70);
     let mut surface = Surface::new(w, h, 32);
     surface.pixels = vec![0x00C0C0C0; (w * h) as usize];
-    let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
+    let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
     draw_labels(&mut p, &labels, &LabelFont::default());
     let count = |rows: std::ops::Range<i32>, cols: std::ops::Range<i32>, colour: u32| {
         rows.flat_map(|y| cols.clone().map(move |x| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == colour & 0xFFFFFF).count()
@@ -318,7 +318,7 @@ fn custom_draw_colours_apply_to_every_line_of_a_label() {
     let (w, h) = (width + 8, 2 * face.height + 4);
     let mut surface = Surface::new(w, h, 32);
     surface.pixels = vec![0x00C0C0C0; (w * h) as usize];
-    let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
+    let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
     draw_labels(&mut p, &[Some(label)], &LabelFont::default());
     let count = |rows: std::ops::Range<i32>| rows.flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == red).count();
     assert!(count(2..2 + face.height) > 10, "the first line in clrText");

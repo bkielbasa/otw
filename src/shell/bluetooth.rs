@@ -601,7 +601,7 @@ mod tests {
     fn paints(page: &Page) {
         let mut surface = crate::win32::gfx::Surface::new(840, 560, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         page.paint(&mut p);
     }
 

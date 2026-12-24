@@ -35,7 +35,8 @@ use crate::platform::load;
 use crate::win32::gfx::Rect;
 use crate::win32::procs::{self, Info};
 use crate::win32::theme;
-use crate::win32::user::Painter;
+use crate::win32::user::{Painter, Zoom};
+use super::panel::Scale;
 
 const WIDTH: i32 = 760;
 const HEIGHT: i32 = 500;
@@ -199,12 +200,17 @@ pub struct Window {
     pub message: Option<(String, bool)>,
     pub sampler: Sampler,
     pub refreshed: Option<Instant>,
+    /// The scale it is drawn at (#1802): `rect` is on the screen, the rest
+    /// is laid out at 100 % in [`Self::area`] and drawn through
+    /// [`Self::zoom`].
+    pub scale: Scale,
 }
 
 impl Window {
     pub fn new(screen: (i32, i32)) -> Self {
-        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - taskbar_height()));
-        let x = ((screen.0 - w) / 2).max(0) + 20;
+        let scale = Scale::shell();
+        let (w, h) = (scale.px(WIDTH).min(screen.0), scale.px(HEIGHT).min(screen.1 - taskbar_height()));
+        let x = ((screen.0 - w) / 2).max(0) + scale.px(20);
         let y = ((screen.1 - taskbar_height() - h) / 2).max(0);
         Self {
             rect: Rect::sized(x.min((screen.0 - w).max(0)), y, w, h),
@@ -221,7 +227,28 @@ impl Window {
             message: None,
             sampler: Sampler::default(),
             refreshed: None,
+            scale,
         }
+    }
+
+    /// The window as it is laid out, at 100 % (#1802).
+    pub fn area(&self) -> Rect {
+        self.scale.logical(self.rect)
+    }
+
+    /// What draws [`Self::area`] over `rect`; none at 100 %.
+    pub fn zoom(&self) -> Zoom {
+        self.scale.zoom(self.rect)
+    }
+
+    /// A point on the screen in the window's 100 % layout.
+    pub fn point(&self, x: i32, y: i32) -> (i32, i32) {
+        self.zoom().unmap((x, y))
+    }
+
+    /// Where a part of the 100 % layout is on the screen.
+    pub fn on_screen(&self, rect: Rect) -> Rect {
+        self.zoom().rect(rect)
     }
 
     /// The processes now (`infos`), each one's share of the processors and
@@ -298,16 +325,17 @@ impl Window {
     // ── Layout ───────────────────────────────────────────────────────────
 
     pub fn caption_rect(&self) -> Rect {
-        let r = self.rect;
+        let r = self.area();
         Rect::new(r.left + 3, r.top + 3, r.right - 3, r.top + 3 + CAPTION)
     }
 
     pub fn close_rect(&self) -> Rect {
-        Rect::sized(self.rect.right - 3 - CAPTION_BUTTON, self.rect.top + 3, CAPTION_BUTTON, CAPTION)
+        let r = self.area();
+        Rect::sized(r.right - 3 - CAPTION_BUTTON, r.top + 3, CAPTION_BUTTON, CAPTION)
     }
 
     fn inner(&self) -> Rect {
-        let r = self.rect;
+        let r = self.area();
         Rect::new(r.left + 12, r.top + 3 + CAPTION + 10, r.right - 12, r.bottom - 12)
     }
 
@@ -361,10 +389,12 @@ impl Window {
         Rect::sized(end.left - 10 - 140, end.top, 140, BUTTON_H)
     }
 
+    /// What is at (x, y) on the screen.
     pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
         if !self.rect.contains(x, y) {
             return None;
         }
+        let (x, y) = self.point(x, y);
         if self.close_rect().contains(x, y) {
             return Some(Hit::Close);
         }
@@ -471,7 +501,7 @@ impl Window {
         };
         let (w, h) = (self.rect.width(), self.rect.height());
         let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
-        let top = (y - grab_y).clamp(0, (screen.1 - taskbar_height() - CAPTION).max(0));
+        let top = (y - grab_y).clamp(0, (screen.1 - taskbar_height() - self.scale.px(CAPTION)).max(0));
         self.rect = Rect::sized(left, top, w, h);
         true
     }
@@ -479,7 +509,12 @@ impl Window {
     // ── Drawing ──────────────────────────────────────────────────────────
 
     pub fn paint(&self, p: &mut Painter<'_>, active: bool) {
-        Shell::paint_frame(p, self.rect, self.caption_rect(), "Task Manager", Some(&icons::builtin(Builtin::Tasks)), active, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+        p.zoomed(self.zoom(), |p| self.paint_zoomed(p, active));
+    }
+
+    /// Drawn as laid out, at 100 % ([`Self::area`]).
+    fn paint_zoomed(&self, p: &mut Painter<'_>, active: bool) {
+        Shell::paint_frame(p, self.area(), self.caption_rect(), "Task Manager", Some(&icons::builtin(Builtin::Tasks)), active, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
         for tab in TABS {
             form::choice(p, self.tab_rect(tab), tab.label(), self.tab == tab, true);
         }
@@ -680,7 +715,7 @@ pub fn ghost(frame: &mut crate::win32::gfx::Surface, window: &Ghost) {
         return;
     }
     let clip = crate::win32::gfx::Region::from_rect(frame.bounds());
-    let mut p = Painter { surface: frame, clip, ox: 0, oy: 0, mirror: None };
+    let mut p = Painter { surface: frame, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
     // (The program's icon at its left stays.)
     p.fill(Rect::new(bar.left + 19, bar.top, bar.right, bar.bottom), theme::caption_inactive());
     let title = if window.title.is_empty() { String::from("(Not responding)") } else { format!("{} (Not responding)", window.title) };
@@ -1018,7 +1053,7 @@ mod tests {
         for tab in TABS {
             w.tab = tab;
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
             w.paint(&mut p, true);
         }
         let small = Window::new((640, 480));

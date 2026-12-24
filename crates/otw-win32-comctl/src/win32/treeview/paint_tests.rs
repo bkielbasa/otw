@@ -178,7 +178,7 @@ fn a_themed_tree_wears_the_themes_glyphs() {
     let s = drawn(&program, TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT, true);
     for (state, (x, y)) in [(2, (5, 6)), (1, (24, 38))] {
         let mut glyph = crate::win32::gfx::Surface::new(9, 9, 32);
-        let mut p = user::Painter { surface: &mut glyph, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 9, 9)), ox: 0, oy: 0, mirror: None };
+        let mut p = user::Painter { surface: &mut glyph, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 9, 9)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         p.fill(Rect::new(0, 0, 9, 9), 0xFFFFFF);
         crate::win32::uxtheme::draw::draw(&mut p, &look::look(look::Class::TreeView, 2, state).unwrap(), Rect::new(0, 0, 9, 9));
         for (i, j) in (0..9).flat_map(|i| (0..9).map(move |j| (i, j))) {

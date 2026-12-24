@@ -358,7 +358,7 @@ impl GuestMemory for Program<'_> {
 pub(super) fn drawn(program: &Program, style: u32, themed: bool) -> crate::win32::gfx::Surface {
     let tree = with_tree(program.ctx, program.hwnd, |tree| tree.clone());
     let mut surface = crate::win32::gfx::Surface::new(120, 100, 32);
-    let mut p = user::Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 120, 100)), ox: 0, oy: 0, mirror: None };
+    let mut p = user::Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 120, 100)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
     p.fill(Rect::new(0, 0, 120, 100), 0xFFFFFF);
     for (row, &shown) in rows(&tree).iter().enumerate() {
         draw_lines(&mut p, &tree, style, shown, row as i32 * 16, 16, themed);

@@ -310,16 +310,29 @@ impl Shell {
         self.job_status(status);
     }
 
+    /// The progress window on the screen: laid out at 100 % and drawn at
+    /// the shell's scale (#1802).
     pub(super) fn job_rect(&self) -> Rect {
-        Rect::sized((self.screen.0 - WIDTH) / 2, ((self.screen.1 - taskbar_height() - HEIGHT) / 2).max(0), WIDTH, HEIGHT)
+        let s = super::panel::Scale::shell();
+        let (w, h) = (s.px(WIDTH), s.px(HEIGHT));
+        Rect::sized((self.screen.0 - w) / 2, ((self.screen.1 - taskbar_height() - h) / 2).max(0), w, h)
     }
 
-    /// The progress window's Cancel button.
-    pub fn job_cancel_rect(&self) -> Option<Rect> {
+    fn job_zoom(&self) -> crate::win32::user::Zoom {
+        super::panel::Scale::shell().zoom(self.job_rect())
+    }
+
+    /// Its Cancel button, laid out at 100 %.
+    fn job_cancel_area(&self) -> Option<Rect> {
         self.job_shown().then(|| {
-            let r = self.job_rect();
+            let r = super::panel::Scale::shell().logical(self.job_rect());
             Rect::sized(r.right - 12 - 75, r.bottom - 12 - 23, 75, 23)
         })
+    }
+
+    /// The progress window's Cancel button, on the screen.
+    pub fn job_cancel_rect(&self) -> Option<Rect> {
+        self.job_cancel_area().map(|r| self.job_zoom().rect(r))
     }
 
     /// A press while the progress window shows (it is modal).
@@ -330,11 +343,16 @@ impl Shell {
     }
 
     pub(super) fn paint_job(&self, p: &mut Painter<'_>) {
+        p.zoomed(self.job_zoom(), |p| self.paint_job_zoomed(p));
+    }
+
+    /// As laid out, at 100 % (#1802).
+    fn paint_job_zoomed(&self, p: &mut Painter<'_>) {
         let Some(window) = self.job.as_ref().filter(|w| w.shown) else {
             return;
         };
         let job = &window.job;
-        let r = self.job_rect();
+        let r = super::panel::Scale::shell().logical(self.job_rect());
         let caption = Rect::new(r.left + 3, r.top + 3, r.right - 3, r.top + 3 + CAPTION);
         Self::paint_frame(p, r, caption, &job.title, None, true, &[]);
         let verb = if job.title.starts_with("Compressing") { "Compressing" } else { "Extracting" };
@@ -348,7 +366,7 @@ impl Shell {
         }
         let amount = format!("{} of {}", super::about::size_text(job.done.min(job.total)), super::about::size_text(job.total));
         p.utext(r.left + 16, bar.bottom + 8, &amount, theme::text_dim(), false);
-        if let Some(button) = self.job_cancel_rect() {
+        if let Some(button) = self.job_cancel_area() {
             theme::rounded_box(p, button, 4, theme::raised(), theme::border());
             let label = "Cancel";
             p.utext(button.left + (button.width() - glyphs::width(label)) / 2, button.top + 5, label, theme::text(), false);

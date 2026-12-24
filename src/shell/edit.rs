@@ -612,6 +612,14 @@ impl Edit {
     /// keyboard (hidden otherwise, as Windows' boxes do), and the caret
     /// (unless its blink is off, #647). The caller has drawn the box.
     pub fn paint(&self, p: &mut Painter<'_>, look: &Look, colour: Rgb, focused: bool) {
+        // Zoomed (#1802): laid out at the screen's size, so the caret and
+        // the selection fall where the larger text is.
+        if p.zoom.active() {
+            let z = p.zoom;
+            let at = z.rect(Rect::sized(look.x, look.y, look.width, look.size));
+            let look = Look { x: at.left, y: at.top, width: at.width(), size: z.size(look.size) };
+            return p.unzoomed(|p| self.paint(p, &look, colour, focused));
+        }
         let scroll = self.scrolled(look);
         self.scroll.set(scroll);
         let h = face_height(look.size, false);
@@ -859,7 +867,7 @@ mod tests {
         let full = glyphs::width_sized(text, false, 13);
         let look = Look { x: 0, y: 0, width: 100, size: 13 };
         let mut surface = crate::win32::gfx::Surface::new(200, 30, 32);
-        let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         let mut e = Edit::new(text, false);
         e.paint(&mut p, &look, theme::text(), true);
         assert_eq!(e.scroll.get(), full + 1 - 100, "the end in view");
@@ -886,7 +894,7 @@ mod tests {
         e.select(0, 6);
         let w = glyphs::width_sized("select", false, 13);
         {
-            let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
+            let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
             e.paint(&mut p, &look, theme::text(), true);
         }
         let px = |s: &crate::win32::gfx::Surface, x: i32, y: i32| s.pixels[(y * 160 + x) as usize] & 0xFF_FFFF;
@@ -897,7 +905,7 @@ mod tests {
         assert!(column(&surface, 4 + w).iter().filter(|&&c| c == theme::text()).count() >= 13, "the caret at its end");
         let mut surface = crate::win32::gfx::Surface::new(160, 24, 32);
         {
-            let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
+            let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
             e.paint(&mut p, &look, theme::text(), false);
         }
         assert!((0..160).all(|x| (0..24).all(|y| px(&surface, x, y) != theme::selection())), "no highlight without the keyboard");
@@ -913,7 +921,7 @@ mod tests {
         let paint = |e: &Edit| {
             let mut surface = crate::win32::gfx::Surface::new(160, 24, 32);
             surface.pixels.fill(0xEE_EEEE);
-            let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
+            let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
             e.paint(&mut p, &look, theme::text(), true);
             let drawn = e.take_caret_paint().expect("drawn with the keyboard");
             (surface, drawn)
@@ -938,7 +946,7 @@ mod tests {
         assert!(paint(&e).1.on);
         // Without the keyboard: no caret, nothing kept.
         let mut surface = crate::win32::gfx::Surface::new(160, 24, 32);
-        let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         e.paint(&mut p, &look, theme::text(), false);
         assert!(e.take_caret_paint().is_none());
     }

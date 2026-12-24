@@ -318,7 +318,7 @@ impl Mark {
                 use super::glyphs::Draw;
                 let clip = crate::win32::gfx::Region::from_rect(image.bounds());
                 let line = crate::win32::user::face_height(*size, false);
-                let mut p = Painter { surface: image, clip, ox: 0, oy: 0, mirror: None };
+                let mut p = Painter { surface: image, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
                 for (i, text) in text.split('\n').enumerate() {
                     p.utext_sized(at.0, at.1 + i as i32 * line, text, *colour, false, *size);
                 }

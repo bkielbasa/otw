@@ -569,6 +569,11 @@ pub fn outline(p: &mut Painter<'_>, rect: Rect, color: Rgb) {
     if rect.width() <= 0 || rect.height() <= 0 {
         return;
     }
+    // Zoomed (#1802): one screen pixel all round, not one or two.
+    if p.zoom.active() {
+        let rect = p.zoom.rect(rect);
+        return p.unzoomed(|p| outline(p, rect, color));
+    }
     p.hline(rect.left, rect.right, rect.top, color);
     p.hline(rect.left, rect.right, rect.bottom - 1, color);
     p.vline(rect.left, rect.top, rect.bottom, color);
@@ -578,6 +583,10 @@ pub fn outline(p: &mut Painter<'_>, rect: Rect, color: Rgb) {
 /// Fill `rect` with its corners cut by `radius` pixels (a rounded box
 /// without blending: the corners keep what was under them).
 pub fn rounded(p: &mut Painter<'_>, rect: Rect, radius: i32, color: Rgb) {
+    if p.zoom.active() {
+        let (rect, radius) = (p.zoom.rect(rect), p.zoom.size(radius));
+        return p.unzoomed(|p| rounded(p, rect, radius, color));
+    }
     let radius = radius.min(rect.height() / 2).min(rect.width() / 2).max(0);
     for row in 0..rect.height() {
         let from_edge = row.min(rect.height() - 1 - row);
@@ -609,6 +618,11 @@ pub fn corner_inset(radius: i32, from_edge: i32) -> i32 {
 /// A rounded outline: `rounded` in the border colour with the inside
 /// filled again.
 pub fn rounded_box(p: &mut Painter<'_>, rect: Rect, radius: i32, fill: Rgb, border: Rgb) {
+    // Zoomed (#1802): a border one screen pixel wide all round.
+    if p.zoom.active() {
+        let (rect, radius) = (p.zoom.rect(rect), p.zoom.size(radius));
+        return p.unzoomed(|p| rounded_box(p, rect, radius, fill, border));
+    }
     rounded(p, rect, radius, border);
     rounded(p, rect.inflate(-1, -1), (radius - 1).max(0), fill);
 }
@@ -648,6 +662,10 @@ pub const GLYPH_HELP: u8 = 4;
 /// A flat caption button: no face of its own, the glyph drawn in thin
 /// lines; pressed, it lights up (red for close).
 pub fn caption_button(p: &mut Painter<'_>, rect: Rect, glyph: u8, active: bool, pressed: bool) {
+    if p.zoom.active() {
+        let rect = p.zoom.rect(rect);
+        return p.unzoomed(|p| caption_button(p, rect, glyph, active, pressed));
+    }
     let background = match (pressed, glyph) {
         (true, GLYPH_CLOSE) => close_pressed(),
         (true, _) => button_pressed(),
@@ -660,7 +678,9 @@ pub fn caption_button(p: &mut Painter<'_>, rect: Rect, glyph: u8, active: bool, 
         (true, _) => caption_text_active(),
         _ => caption_text(active),
     };
-    let size = (rect.height() - 8).clamp(5, 9) | 1;
+    // 9 pixels up to a 100 % button (SM_CYSIZE 22, 26 at most), and as
+    // much larger as the button is at a larger scale (#1802).
+    let size = (rect.height() - 8).clamp(5, (rect.height() * 9 / 24).max(9)) | 1;
     let half = size / 2;
     let cx = rect.left + rect.width() / 2;
     let cy = rect.top + rect.height() / 2;
@@ -759,6 +779,7 @@ mod tests {
             ox: 0,
             oy: 0,
             mirror: None,
+            zoom: Default::default(),
         }
     }
 

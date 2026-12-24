@@ -420,7 +420,7 @@ fn a_controls_line_past_the_face_is_drawn_as_textoutw_draws_it() {
     let draw = |line: &FaceLine| {
         let mut surface = Surface::new(W, H, 24);
         surface.pixels.iter_mut().for_each(|p| *p = 0xFFFFFF);
-        let mut p = Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, W, H)), ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, W, H)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         let advance = p.line_in(face, 0, 0, line, 0x000000);
         (advance, surface.pixels.clone())
     };

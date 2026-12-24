@@ -483,7 +483,7 @@ fn the_window_paints_the_picture_and_its_parts_and_a_narrow_window_drops_the_key
     drag(&mut e, (20, 20), (200, 200));
     let mut target = Surface::new(1024, 768, 32);
     let clip = crate::win32::gfx::Region::from_rect(target.bounds());
-    e.paint(&mut Painter { surface: &mut target, clip, ox: 0, oy: 0, mirror: None }, true);
+    e.paint(&mut Painter { surface: &mut target, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() }, true);
     let v = e.view();
     assert_eq!(at(&target, v.left + 300, v.top + 280), 0x123456, "the picture, as it is");
     assert_eq!(at(&target, v.left + 100, v.top + 100), COLOURS[0].0, "the arrow on it");
@@ -841,7 +841,7 @@ fn ctrl_and_the_wheel_zoom_at_the_pointer_the_wheel_scrolls_and_drawing_lands_on
     let mut target = Surface::new(1024, 768, 32);
     target.pixels.fill(0x010203);
     let clip = crate::win32::gfx::Region::from_rect(target.bounds());
-    e.paint(&mut Painter { surface: &mut target, clip, ox: 0, oy: 0, mirror: None }, true);
+    e.paint(&mut Painter { surface: &mut target, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() }, true);
     let c = e.canvas();
     assert_eq!(at(&target, c.left + 20, c.top + 20), WHITE);
     assert!(e.view().left < c.left, "scrolled across");

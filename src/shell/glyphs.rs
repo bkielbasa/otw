@@ -344,6 +344,13 @@ impl Draw for Painter<'_> {
     }
 
     fn utext_in(&mut self, face: &FontFace, x: i32, y: i32, text: &str, color: Rgb) -> i32 {
+        // Zoomed (#1802): in the face the zoom's size, at its place on the
+        // screen; the width given back at 100 %.
+        if self.zoom.active() {
+            let (zoom, face) = (self.zoom, self.zoom.face(face).unwrap_or(face));
+            let w = self.unzoomed(|p| p.utext_in(face, zoom.map_x(x), zoom.map_y(y), text, color));
+            return zoom.width_back(w);
+        }
         let glyphs = layout(face, text);
         draw_glyphs(self, face, x, y, &glyphs, color)
     }
@@ -353,6 +360,11 @@ impl Draw for Painter<'_> {
     }
 
     fn umnemonic_in(&mut self, face: &FontFace, x: i32, y: i32, text: &str, color: Rgb) -> i32 {
+        if self.zoom.active() {
+            let (zoom, face) = (self.zoom, self.zoom.face(face).unwrap_or(face));
+            let w = self.unzoomed(|p| p.umnemonic_in(face, zoom.map_x(x), zoom.map_y(y), text, color));
+            return zoom.width_back(w);
+        }
         let mut pen = x;
         let mut rest = text;
         while !rest.is_empty() {

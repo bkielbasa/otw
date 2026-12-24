@@ -44,6 +44,7 @@ mod capture_tests;
 mod movesize_tests;
 mod geometry;
 mod painting;
+mod zoom;
 mod hover;
 mod iconmetrics;
 mod sysparams;
@@ -82,7 +83,7 @@ mod arrange;
 mod arrange_tests;
 #[cfg(test)]
 mod mdi_tests;
-pub use self::{geometry::*, painting::*, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
+pub use self::{geometry::*, painting::*, zoom::Zoom, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
 use self::dispatch::*;
 #[cfg(test)]
 mod message_tests;

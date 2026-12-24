@@ -721,7 +721,7 @@ mod tests {
     fn drawn(menu: &Menu, screen: (i32, i32)) -> Vec<(i32, i32)> {
         let mut surface = crate::win32::gfx::Surface::new(screen.0, screen.1, 24);
         let blank = surface.get(0, 0);
-        let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, screen.0, screen.1)), surface: &mut surface, ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, screen.0, screen.1)), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         paint(&mut p, menu);
         (0..screen.1).flat_map(|y| (0..screen.0).map(move |x| (x, y))).filter(|&(x, y)| surface.get(x, y) != blank).collect()
     }

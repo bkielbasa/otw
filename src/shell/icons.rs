@@ -960,6 +960,11 @@ pub fn network(shown: super::wlan::Shown, wifi: bool) -> Bitmap {
 
 /// Draw `bitmap` scaled to `size` pixels square with its top-left at (x, y).
 pub fn draw(p: &mut Painter<'_>, bitmap: &Bitmap, x: i32, y: i32, size: i32, selected: bool) {
+    // Zoomed (#1802): drawn at its size on the screen from the bitmap.
+    if p.zoom.active() {
+        let (zoom, side) = (p.zoom, p.zoom.size(size));
+        return p.unzoomed(|p| draw(p, bitmap, zoom.map_x(x), zoom.map_y(y), side, selected));
+    }
     for dy in 0..size {
         let sy = dy * bitmap.height / size;
         for dx in 0..size {

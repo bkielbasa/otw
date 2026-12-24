@@ -338,6 +338,11 @@ fn blend(fg: Rgb, bg: Rgb, coverage: u8) -> Rgb {
 
 /// Draw `art` `size` pixels square at (x, y) over what is there.
 pub fn draw(p: &mut Painter<'_>, art: Art, x: i32, y: i32, size: i32, ink: Rgb) {
+    // Zoomed (#1802): rendered at its size on the screen.
+    if p.zoom.active() {
+        let (zoom, side) = (p.zoom, p.zoom.size(size));
+        return p.unzoomed(|p| draw(p, art, zoom.map_x(x), zoom.map_y(y), side, ink));
+    }
     let image = render(art, size, ink);
     for dy in 0..image.size {
         for dx in 0..image.size {
@@ -389,6 +394,10 @@ impl Picture {
 
     /// Draw it `size` pixels square at (x, y).
     pub fn draw(&self, p: &mut Painter<'_>, x: i32, y: i32, size: i32) {
+        if p.zoom.active() {
+            let (zoom, side) = (p.zoom, p.zoom.size(size));
+            return p.unzoomed(|p| self.draw(p, zoom.map_x(x), zoom.map_y(y), side));
+        }
         match self {
             Picture::Bitmap(bitmap) => crate::shell::dock::paint::draw_icon(p, bitmap, x, y, size),
             Picture::Art(art) => draw(p, *art, x, y, size, crate::win32::theme::text()),

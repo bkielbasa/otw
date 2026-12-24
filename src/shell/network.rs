@@ -1010,7 +1010,7 @@ mod tests {
         page.set_internet(Connectivity::Local(Limit::NoNames));
         let mut surface = crate::win32::gfx::Surface::new(840, 560, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         page.paint(&mut p);
     }
 
@@ -1179,14 +1179,14 @@ mod tests {
             page.tab = tab;
             assert!(page.action_rect().bottom + 30 < page.rect.bottom, "{tab:?}");
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
             page.paint(&mut p);
         }
         // Without a card it says so.
         page.cards.clear();
         page.tab = Tab::Status;
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         page.paint(&mut p);
     }
 }

@@ -1151,7 +1151,7 @@ mod tests {
         for tab in TABS {
             page.tab = tab;
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
             page.paint(&mut p);
         }
     }

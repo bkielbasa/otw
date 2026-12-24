@@ -140,6 +140,9 @@ impl Shell {
         if button == Button::Left && self.conflict_press(x, y) {
             return PointerOutcome::Handled;
         }
+        // A dialog is laid out at 100 % (#1802); the rest of a press
+        // goes nowhere while one is shown.
+        let (x, y) = self.dialog.as_ref().map_or((x, y), |d| d.point(x, y));
         if let (Some(dialog), Button::Left) = (&mut self.dialog, button) {
             // A program of the URL chooser's, or its check box (a double
             // click on a program: OK).
@@ -175,7 +178,7 @@ impl Shell {
             }
         }
         if let Some(dialog) = &self.dialog {
-            if button == Button::Left && dialog.rect.contains(x, y) {
+            if button == Button::Left && dialog.area().contains(x, y) {
                 if let Some((choice, _)) = Self::dialog_buttons(dialog)
                     .into_iter()
                     .find(|(_, r)| r.contains(x, y))
@@ -225,7 +228,7 @@ impl Shell {
                 if self
                     .bar_rects()
                     .get(index)
-                    .is_some_and(|r| r.contains(x, y))
+                    .is_some_and(|r| self.explorer.as_ref().is_some_and(|e| e.on_screen(*r).contains(x, y)))
                 {
                     return PointerOutcome::Handled;
                 }
@@ -351,6 +354,10 @@ impl Shell {
         let Some(e) = &self.explorer else {
             return;
         };
+        // On the screen (a drag's start), and in the window's 100 % layout
+        // (#1802).
+        let (sx, sy) = (x, y);
+        let (x, y) = e.point(x, y);
         if button == Button::Left {
             if Self::close_rect(e).contains(x, y) {
                 return self.execute(Command::Close, Place::Explorer);
@@ -367,8 +374,8 @@ impl Shell {
                 return self.execute(Command::Minimize, Place::Explorer);
             }
             if Self::icon_rect(e).contains(x, y) {
-                let at = (e.rect.left + 3, e.rect.top + 3 + CAPTION);
-                return self.open_menu(MenuOwner::Window, Some(at), false);
+                let a = e.on_screen(Rect::sized(e.area().left + 3, e.area().top + 3 + CAPTION, 0, 0));
+                return self.open_menu(MenuOwner::Window, Some((a.left, a.top)), false);
             }
             if Self::caption_rect(e).contains(x, y) {
                 let (maximized, origin) = (e.restore.is_some(), (e.rect.left, e.rect.top));
@@ -382,7 +389,7 @@ impl Shell {
                 }
                 // A maximized window does not move.
                 if !maximized {
-                    self.drag = Some((x - origin.0, y - origin.1));
+                    self.drag = Some((sx - origin.0, sy - origin.1));
                 }
                 return;
             }
@@ -404,7 +411,7 @@ impl Shell {
         let hit = (index < e.entries.len()).then_some(index);
         // A press on an item may become a drag of what is selected (#517).
         let deferred = match (hit, button) {
-            (Some(index), Button::Left) if self.zip_view().is_none() => self.press_item(Place::Explorer, index, x, y),
+            (Some(index), Button::Left) if self.zip_view().is_none() => self.press_item(Place::Explorer, index, sx, sy),
             _ => false,
         };
         if !deferred {
@@ -417,7 +424,7 @@ impl Shell {
                 self.execute(Command::OpenSelection, Place::Explorer);
             } else if self.zip_view().is_some() {
                 // Files inside a ZIP file can be dragged out.
-                self.zip_drag = Some((x, y, false));
+                self.zip_drag = Some((sx, sy, false));
             }
         }
     }
@@ -522,7 +529,8 @@ impl Shell {
             let explorer_hit = self.shell_window_at(x, y, program_hit) == Some(ShellWindow::Explorer);
             if explorer_hit {
                 let e = self.explorer.as_ref().unwrap();
-                if self.rows_rect(e).contains(x, y) {
+                let (lx, ly) = e.point(x, y);
+                if self.rows_rect(e).contains(lx, ly) {
                     self.open_menu(MenuOwner::Context(Place::Explorer), Some((x, y)), false);
                 }
                 return PointerOutcome::Handled;
@@ -574,7 +582,7 @@ impl Shell {
         match resize.target {
             Resizable::Settings => {
                 if let Some(window) = self.settings.as_mut() {
-                    let rect = cursor::resized(resize.start, resize.hit, dx, dy, settings::MIN_SIZE);
+                    let rect = cursor::resized(resize.start, resize.hit, dx, dy, settings::Window::min_size());
                     window.set_rect(keep_caption(rect, work));
                 }
             }
@@ -716,14 +724,15 @@ impl Shell {
             if let Some(explorer) = self.explorer.as_mut() {
                 let (w, h) = (explorer.rect.width(), explorer.rect.height());
                 let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
-                let top = (y - grab_y).clamp(0, screen.1 - taskbar_height() - CAPTION);
+                let top = (y - grab_y).clamp(0, screen.1 - taskbar_height() - panel::Scale::shell().px(CAPTION));
                 explorer.rect = Rect::sized(left, top, w, h);
             }
             return true;
         }
         if let Some(open) = &mut self.menu {
             if let MenuOwner::Bar(index) = open.owner {
-                if let Some(other) = self.bar_rects().iter().position(|r| r.contains(x, y)) {
+                let at = self.explorer.as_ref().map_or((x, y), |e| e.point(x, y));
+                if let Some(other) = self.bar_rects().iter().position(|r| r.contains(at.0, at.1)) {
                     if other != index {
                         self.open_menu(MenuOwner::Bar(other), None, false);
                     }
@@ -776,6 +785,8 @@ impl Shell {
         if self.centre_wheel(x, y, lines) {
             return true;
         }
+        // Settings' pages are laid out at 100 % (#1802).
+        let at = self.settings.as_ref().map_or((x, y), |w| w.point(x, y));
         if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Notifications && w.rect.contains(x, y)).and_then(|w| w.notifications.as_mut()) {
             page.wheel(lines);
             return true;
@@ -785,28 +796,28 @@ impl Shell {
             return true;
         }
         // Settings -> Keyboard: the user's layouts (#711).
-        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Keyboard).and_then(|w| w.keyboard.as_mut()).filter(|p| p.rect.contains(x, y)) {
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Keyboard).and_then(|w| w.keyboard.as_mut()).filter(|p| p.rect.contains(at.0, at.1)) {
             page.wheel(lines);
             return true;
         }
-        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Apps).and_then(|w| w.apps.as_mut()).filter(|p| p.rect.contains(x, y)) {
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Apps).and_then(|w| w.apps.as_mut()).filter(|p| p.rect.contains(at.0, at.1)) {
             page.wheel(lines);
             return true;
         }
-        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Display).and_then(|w| w.display.as_mut()).filter(|p| p.list_rect().contains(x, y)) {
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Display).and_then(|w| w.display.as_mut()).filter(|p| p.list_rect().contains(at.0, at.1)) {
             page.wheel(lines);
             return true;
         }
-        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Personalise).and_then(|w| w.personalise.as_mut()).filter(|p| p.chooser.is_some() && p.list_rect().contains(x, y)) {
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Personalise).and_then(|w| w.personalise.as_mut()).filter(|p| p.chooser.is_some() && p.list_rect().contains(at.0, at.1)) {
             page.wheel(lines);
             return true;
         }
-        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::DateTime).and_then(|w| w.datetime.as_mut()).filter(|p| p.scroll_rect().contains(x, y)) {
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::DateTime).and_then(|w| w.datetime.as_mut()).filter(|p| p.scroll_rect().contains(at.0, at.1)) {
             page.wheel(lines);
             return true;
         }
         let shown = self.settings.as_mut().filter(|w| w.section == settings::Section::Firewall).and_then(|w| w.firewall.as_mut());
-        if let Some(panel) = shown.filter(|p| p.list_rect().contains(x, y)) {
+        if let Some(panel) = shown.filter(|p| p.list_rect().contains(at.0, at.1)) {
             panel.wheel(lines);
             return true;
         }

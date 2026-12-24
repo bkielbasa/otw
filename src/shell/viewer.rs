@@ -1270,14 +1270,14 @@ mod tests {
         let v = viewer(picture);
         let mut target = Surface::new(1024, 768, 32);
         let clip = crate::win32::gfx::Region::from_rect(target.bounds());
-        v.paint(&mut Painter { surface: &mut target, clip: clip.clone(), ox: 0, oy: 0, mirror: None }, true);
+        v.paint(&mut Painter { surface: &mut target, clip: clip.clone(), ox: 0, oy: 0, mirror: None, zoom: Default::default() }, true);
         let view = v.view();
         assert!(view.width() < 800);
         let at = |x: i32, y: i32| target.pixels[(y * 1024 + x) as usize];
         assert_eq!(at(view.left + view.width() / 2, view.top + view.height() / 2), 0x2060A0);
         // Painted again from what it kept: the same.
         let first = target.pixels.clone();
-        v.paint(&mut Painter { surface: &mut target, clip, ox: 0, oy: 0, mirror: None }, true);
+        v.paint(&mut Painter { surface: &mut target, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() }, true);
         assert_eq!(target.pixels, first);
     }
 }

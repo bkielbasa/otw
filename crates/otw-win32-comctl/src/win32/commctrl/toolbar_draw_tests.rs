@@ -129,7 +129,7 @@ fn the_hot_button_is_raised_and_shows_its_hot_image() {
     let s = program.paint(&ctx);
     use crate::win32::uxtheme::look;
     let mut want = Surface::new(r.width(), r.height(), 32);
-    let mut p = user::Painter { surface: &mut want, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, r.width(), r.height())), ox: 0, oy: 0, mirror: None };
+    let mut p = user::Painter { surface: &mut want, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, r.width(), r.height())), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
     p.fill(Rect::new(0, 0, r.width(), r.height()), sys_color(15));
     crate::win32::uxtheme::draw::draw(&mut p, &look::look(look::Class::Toolbar, 1, 2).unwrap(), Rect::new(0, 0, r.width(), r.height()));
     for (x, y) in [(1, r.height() / 2), (r.width() / 2, 1), (2, 2), (r.width() - 2, r.height() - 2)] {

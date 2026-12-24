@@ -285,7 +285,7 @@ fn shows_as_unicode_in(surface: &Surface, x: i32, y: i32, text: &str, colour: cr
     let redrawn = |text: &str| {
         let mut again = surface.clone();
         let clip = Region::from_rect(again.bounds());
-        let mut p = Painter { surface: &mut again, clip, ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut again, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         p.fill(strip, background);
         p.utext(x, y, text, colour, bold);
         pixels(&again)
@@ -318,6 +318,7 @@ mod picture_viewer;
 mod power_and_windows;
 mod run_dialog;
 mod scaling;
+mod scaling_windows;
 mod screenshots_markup;
 mod settings_window;
 mod task_manager;

@@ -217,6 +217,8 @@ impl Shell {
             MenuOwner::Start | MenuOwner::Dock(_) | MenuOwner::Grid => unreachable!(),
             MenuOwner::Bar(index) => {
                 let rect = self.bar_rects().get(index).copied().unwrap_or_default();
+                // (On the screen, #1802.)
+                let rect = self.explorer.as_ref().map_or(rect, |e| e.on_screen(rect));
                 (self.bar_items(index), Style::Plain, Anchor::Below(rect))
             }
             MenuOwner::Context(place) => {
@@ -226,8 +228,8 @@ impl Shell {
             MenuOwner::Field => unreachable!(),
             MenuOwner::Window => {
                 let (x, y) = at.unwrap_or_else(|| {
-                    let e = self.explorer.as_ref().map(|e| e.rect).unwrap_or_default();
-                    (e.left + 3, e.top + 3 + CAPTION)
+                    let e = self.explorer.as_ref().map(|e| e.on_screen(Rect::sized(e.area().left + 3, e.area().top + 3 + CAPTION, 0, 0))).unwrap_or_default();
+                    (e.left, e.top)
                 });
                 (self.window_menu_items(), Style::Plain, Anchor::Point(x, y))
             }
@@ -249,7 +251,8 @@ impl Shell {
             Place::Explorer => self.explorer.as_ref().map(|e| {
                 let rows = self.rows_rect(e);
                 let row = e.selected.unwrap_or(0).saturating_sub(e.scroll) as i32;
-                (rows.left + 40, rows.top + row * ROW_HEIGHT + ROW_HEIGHT)
+                let at = e.on_screen(Rect::sized(rows.left + 40, rows.top + row * ROW_HEIGHT + ROW_HEIGHT, 0, 0));
+                (at.left, at.top)
             }),
         }
         .unwrap_or((self.screen.0 / 2, self.screen.1 / 2))

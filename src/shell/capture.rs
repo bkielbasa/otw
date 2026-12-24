@@ -1400,7 +1400,7 @@ mod tests {
     fn the_overlay_dims_all_but_what_is_picked_and_the_toolbar_scales() {
         let mut s = Session::new(frozen(), Options::default(), Some(Rect::new(100, 180, 150, 220)), Scale::NORMAL);
         let mut target = Surface::new(W, H, 32);
-        s.paint(&mut Painter { clip: crate::win32::gfx::Region::from_rect(target.bounds()), surface: &mut target, ox: 0, oy: 0, mirror: None });
+        s.paint(&mut Painter { clip: crate::win32::gfx::Region::from_rect(target.bounds()), surface: &mut target, ox: 0, oy: 0, mirror: None, zoom: Default::default() });
         let at = |t: &Surface, x: i32, y: i32| t.pixels[(y * W + x) as usize];
         let frozen = &s.frozen.image;
         assert_eq!(at(&target, 120, 200), frozen.pixels[(200 * W + 120) as usize], "inside: as it is");

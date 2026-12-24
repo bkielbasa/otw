@@ -857,7 +857,8 @@ fn the_scale_chosen_is_the_users_and_programs_take_it_at_log_on() {
     let page = f.shell.settings().unwrap().display.as_ref().unwrap();
     assert_eq!((page.scales.clone(), page.scale, page.recommended), (vec![100, 125, 150, 175], 125, 125));
     assert_eq!(f.shell.panel_scale(), Scale(125), "the recommended one");
-    let button = center(page.scale_rect(2));
+    // (Settings is drawn at the shell's scale: the page's parts on the screen, #1802.)
+    let button = center(f.shell.settings().unwrap().on_screen(page.scale_rect(2)));
     click(&mut f.shell, button);
     let key = format!("{}\\Control Panel\\Desktop", f.shell.user_key());
     assert_eq!(registry::query(&key, "LogPixels").map(|(_, data)| data), Some(144u32.to_le_bytes().to_vec()));
@@ -866,7 +867,8 @@ fn the_scale_chosen_is_the_users_and_programs_take_it_at_log_on() {
     assert_eq!(dpi::system_dpi(), 96, "programs: at the next log-on");
     f.shell.load_scale();
     assert_eq!(dpi::system_dpi(), 144);
-    let button = center(f.shell.settings().unwrap().display.as_ref().unwrap().scale_rect(1));
+    let w = f.shell.settings().unwrap();
+    let button = center(w.on_screen(w.display.as_ref().unwrap().scale_rect(1)));
     click(&mut f.shell, button);
     assert_eq!(registry::query(&key, "LogPixels"), None, "the recommended one follows the screen");
     assert_eq!(f.shell.panel_scale(), Scale(125));

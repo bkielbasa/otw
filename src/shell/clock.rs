@@ -1320,7 +1320,7 @@ pub(crate) mod tests {
         let mut quick = open(false);
         click(&mut quick, day(2026, 12, 9), Mods::default());
         let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 24);
-        let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1)), ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         quick.paint(&mut p);
         let today = item(&quick, day(2026, 12, 17)).rect;
         let (cx, cy) = (today.left + today.width() / 2, today.top + today.height() / 2);
@@ -1349,7 +1349,7 @@ pub(crate) mod tests {
         click(&mut quick, day(2026, 12, 25), Mods::default());
         assert_eq!(info(&quick)[0], "Friday, 25 December 2026, Christmas Day");
         let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 24);
-        let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1)), ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         quick.paint(&mut p);
         // A bar under the number: a shape, not only a colour.
         let bar = |r: Rect| (r.top..r.bottom).any(|y| surface.get(r.left + r.width() / 2, y) == Some(theme::weekend()) && surface.get(r.left + r.width() / 2 - 3, y) == Some(theme::weekend()));

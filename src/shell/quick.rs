@@ -1608,7 +1608,7 @@ mod tests {
         // Painted: the one on in the selection colour.
         let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
+        quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() });
         let on = rect_of(&quick, Id::Layout(HKL_US));
         assert_eq!(surface.get(on.right - 4, on.top + on.height() / 2), Some(theme::selection()));
     }
@@ -1739,7 +1739,7 @@ mod tests {
         // Drawn: the switch's track in the accent.
         let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
+        quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() });
         let switch = rect_of(&quick, Id::Switch(Switch::HighContrast));
         assert_eq!(surface.get(switch.right - s_px(38), switch.top + switch.height() / 2), Some(theme::accent_strong()), "on");
         // Back to the tile.
@@ -1869,7 +1869,7 @@ mod tests {
         let (x, y) = center(rect_of(&quick, Id::Tile(Tile::Network)));
         quick.press(x, y, now);
         let clip = crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1));
-        quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
+        quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() });
         let mark = rect_of(&quick, Id::Unpin(Tile::Network));
         assert_eq!(surface.get(mark.left + mark.width() / 2, mark.top + mark.height() / 2), Some(theme::text()), "the unpin mark's bar");
     }
@@ -2216,7 +2216,7 @@ mod tests {
                     }
                     // Painting stays on the screen.
                     let mut surface = crate::win32::gfx::Surface::new(screen.0, screen.1, 24);
-                    let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, screen.0, screen.1)), ox: 0, oy: 0, mirror: None };
+                    let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, screen.0, screen.1)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
                     quick.paint(&mut p);
                 }
             }

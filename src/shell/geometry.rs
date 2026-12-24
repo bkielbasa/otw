@@ -67,17 +67,17 @@ impl Shell {
 
     pub(super) fn caption_rect(e: &Explorer) -> Rect {
         Rect::new(
-            e.rect.left + 3,
-            e.rect.top + 3,
-            e.rect.right - 3,
-            e.rect.top + 3 + CAPTION,
+            e.area().left + 3,
+            e.area().top + 3,
+            e.area().right - 3,
+            e.area().top + 3 + CAPTION,
         )
     }
 
     pub(super) fn close_rect(e: &Explorer) -> Rect {
         Rect::sized(
-            e.rect.right - 3 - CAPTION_BUTTON,
-            e.rect.top + 3,
+            e.area().right - 3 - CAPTION_BUTTON,
+            e.area().top + 3,
             CAPTION_BUTTON,
             CAPTION,
         )
@@ -94,7 +94,7 @@ impl Shell {
 
     /// The caption icon, which opens the window menu.
     pub(super) fn icon_rect(e: &Explorer) -> Rect {
-        Rect::sized(e.rect.left + 5, e.rect.top + 4, 16, 16)
+        Rect::sized(e.area().left + 5, e.area().top + 4, 16, 16)
     }
 
     pub(super) fn window_menu_items(&self) -> Vec<Item> {
@@ -114,8 +114,8 @@ impl Shell {
         let Some(e) = &self.explorer else {
             return Vec::new();
         };
-        let top = e.rect.top + 3 + CAPTION;
-        let mut x = e.rect.left + 3;
+        let top = e.area().top + 3 + CAPTION;
+        let mut x = e.area().left + 3;
         BAR_MENUS
             .iter()
             .map(|label| {
@@ -129,24 +129,24 @@ impl Shell {
 
     pub(super) fn up_rect(e: &Explorer) -> Rect {
         Rect::sized(
-            e.rect.left + 8,
-            e.rect.top + 3 + CAPTION + MENU_BAR + 3,
+            e.area().left + 8,
+            e.area().top + 3 + CAPTION + MENU_BAR + 3,
             24,
             22,
         )
     }
 
     pub(super) fn address_rect(e: &Explorer) -> Rect {
-        let top = e.rect.top + 3 + CAPTION + MENU_BAR + 4;
-        Rect::new(e.rect.left + 94, top, e.rect.right - 10, top + 20)
+        let top = e.area().top + 3 + CAPTION + MENU_BAR + 4;
+        Rect::new(e.area().left + 94, top, e.area().right - 10, top + 20)
     }
 
     pub(super) fn list_rect(e: &Explorer) -> Rect {
         Rect::new(
-            e.rect.left + 3,
-            e.rect.top + 3 + CAPTION + MENU_BAR + TOOLBAR,
-            e.rect.right - 3,
-            e.rect.bottom - 3 - STATUS_BAR - 2,
+            e.area().left + 3,
+            e.area().top + 3 + CAPTION + MENU_BAR + TOOLBAR,
+            e.area().right - 3,
+            e.area().bottom - 3 - STATUS_BAR - 2,
         )
     }
 
@@ -391,7 +391,7 @@ impl Shell {
             DialogKind::Confirm(Confirmed::Elevate(..)) => 100,
             _ => 75,
         };
-        let r = dialog.rect;
+        let r = dialog.area();
         let width = if matches!(dialog.kind, DialogKind::Overwrite) { 80 } else { width };
         let total = labels.len() as i32 * (width + 6) - 6;
         let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_) | DialogKind::Conflict(_) | DialogKind::Confirm(Confirmed::Elevate(..))) {
@@ -477,7 +477,7 @@ impl Shell {
         Self::dialog_buttons(dialog)
             .into_iter()
             .find(|(button, _)| Self::button_label(dialog, *button).replace('&', "") == label)
-            .map(|(_, rect)| rect)
+            .map(|(_, rect)| dialog.on_screen(rect))
     }
 
     pub(super) fn button_label(dialog: &Dialog, button: DialogButton) -> String {
@@ -506,8 +506,8 @@ impl Shell {
 
     pub(super) fn dialog_close_rect(dialog: &Dialog) -> Rect {
         Rect::sized(
-            dialog.rect.right - 3 - CAPTION_BUTTON,
-            dialog.rect.top + 3,
+            dialog.area().right - 3 - CAPTION_BUTTON,
+            dialog.area().top + 3,
             CAPTION_BUTTON,
             CAPTION,
         )
@@ -524,8 +524,9 @@ impl Shell {
 
     /// Where the URL chooser's list starts: under the text (left, top, right).
     pub(super) fn chooser_area(dialog: &Dialog) -> (i32, i32, i32) {
-        let top = dialog.rect.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 6;
-        (dialog.rect.left + 16, top, dialog.rect.right - 16)
+        let r = dialog.area();
+        let top = r.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 6;
+        (r.left + 16, top, r.right - 16)
     }
 
     /// The URL chooser's program rows and its check box, when it is shown
@@ -534,7 +535,8 @@ impl Shell {
         let dialog = self.dialog.as_ref()?;
         let DialogKind::ChooseUrl(chooser) = &dialog.kind else { return None };
         let (left, top, right) = Self::chooser_area(dialog);
-        Some((chooser.rows(left, top, right), chooser.always_rect(left, top, right)))
+        let rows = chooser.rows(left, top, right).into_iter().map(|r| dialog.on_screen(r)).collect();
+        Some((rows, dialog.on_screen(chooser.always_rect(left, top, right))))
     }
 
     /// The URL chooser shown, if it is.
@@ -546,9 +548,10 @@ impl Shell {
     }
 
     pub(super) fn dialog_edit_rect(dialog: &Dialog) -> Rect {
-        let top = dialog.rect.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 8;
+        let r = dialog.area();
+        let top = r.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 8;
         let left = if matches!(dialog.kind, DialogKind::Extract { .. } | DialogKind::SaveAs { .. }) { 16 } else { 60 };
-        Rect::new(dialog.rect.left + left, top, dialog.rect.right - 14, top + 21)
+        Rect::new(r.left + left, top, r.right - 14, top + 21)
     }
 
     pub(super) fn rename_rect(&self, rename: &Rename) -> Option<Rect> {
@@ -559,12 +562,14 @@ impl Shell {
                 let rows = self.rows_rect(e);
                 let row = rename.index.checked_sub(e.scroll)? as i32;
                 let left = rows.left + 20;
-                Some(Rect::new(
+                // (Laid out at 100 %, on the screen at the shell's scale,
+                // #1802.)
+                Some(e.on_screen(Rect::new(
                     left,
                     rows.top + row * ROW_HEIGHT,
                     (left + width.max(40)).min(rows.left + self.name_width(e)),
                     rows.top + (row + 1) * ROW_HEIGHT,
-                ))
+                )))
             }
             Place::Desktop => {
                 // (At the shell's scale, as the desktop's icons, #1772.)

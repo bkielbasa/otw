@@ -386,6 +386,27 @@ struct Explorer {
     zip: Option<ZipView>,
 }
 
+/// The folder window is laid out at 100 % (`area`: `rect` at 100 %, the
+/// same top-left) and drawn at the shell's scale through `zoom` (#1802);
+/// a point on the screen comes back through `point`.
+impl Explorer {
+    fn area(&self) -> Rect {
+        panel::Scale::shell().logical(self.rect)
+    }
+
+    fn zoom(&self) -> user::Zoom {
+        panel::Scale::shell().zoom(self.rect)
+    }
+
+    fn point(&self, x: i32, y: i32) -> (i32, i32) {
+        self.zoom().unmap((x, y))
+    }
+
+    fn on_screen(&self, rect: Rect) -> Rect {
+        self.zoom().rect(rect)
+    }
+}
+
 /// A ZIP file shown as a folder (read-only).
 struct ZipView {
     /// How long the ZIP file's own path is (the rest of the window's path
@@ -484,7 +505,32 @@ struct Dialog {
     title: String,
     lines: Vec<String>,
     kind: DialogKind,
+    /// On the screen. The dialog is laid out at 100 % in [`Dialog::area`]
+    /// and drawn at `scale` through [`Dialog::zoom`] (#1802).
     rect: Rect,
+    scale: panel::Scale,
+}
+
+impl Dialog {
+    /// The dialog as it is laid out, at 100 % (#1802).
+    fn area(&self) -> Rect {
+        self.scale.logical(self.rect)
+    }
+
+    /// What draws [`Self::area`] over `rect`; none at 100 %.
+    fn zoom(&self) -> user::Zoom {
+        self.scale.zoom(self.rect)
+    }
+
+    /// A point on the screen in the dialog's 100 % layout.
+    fn point(&self, x: i32, y: i32) -> (i32, i32) {
+        self.zoom().unmap((x, y))
+    }
+
+    /// Where a part of the 100 % layout is on the screen.
+    fn on_screen(&self, rect: Rect) -> Rect {
+        self.zoom().rect(rect)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -951,7 +997,7 @@ fn size_text(size: u64) -> String {
 }
 
 fn with_clip(p: &mut Painter<'_>, rect: Rect, paint: impl FnOnce(&mut Painter<'_>)) {
-    let narrowed = p.clip.intersect_rect(&rect);
+    let narrowed = p.clip.intersect_rect(&p.zoom.rect(rect));
     let saved = std::mem::replace(&mut p.clip, narrowed);
     paint(p);
     p.clip = saved;

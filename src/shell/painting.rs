@@ -19,6 +19,7 @@ impl Shell {
             ox: 0,
             oy: 0,
             mirror: None,
+            zoom: Default::default(),
         };
         if let Some(screen) = &self.power {
             // Over everything, programs' windows too.
@@ -195,13 +196,14 @@ impl Shell {
         let Some(rect) = self.rename_rect(rename) else {
             return;
         };
-        paint_edit_box_scaled(p, rect, &rename.edit, border, self.rename_scale(rename));
+        // (On the screen already, also in a zoomed folder window, #1802.)
+        p.unzoomed(|p| paint_edit_box_scaled(p, rect, &rename.edit, border, self.rename_scale(rename)));
     }
 
-    /// The scale a name being changed is drawn at: the desktop's icons'
-    /// (the shell's), 100 % in a folder window (#1772).
-    pub(super) fn rename_scale(&self, rename: &Rename) -> panel::Scale {
-        if rename.place == Place::Desktop { self.bar_scale() } else { panel::Scale::NORMAL }
+    /// The scale a name being changed is drawn at: the shell's, on the
+    /// desktop (#1772) and in a folder window (#1802).
+    pub(super) fn rename_scale(&self, _rename: &Rename) -> panel::Scale {
+        self.bar_scale()
     }
 
     /// A window's frame and caption, as the window system draws programs'
@@ -216,14 +218,11 @@ impl Shell {
         active: bool,
         buttons: &[(Rect, u8)],
     ) {
-        p.fill(r, theme::surface());
+        // The caption's colour, the face inside a 3-pixel border of it
+        // (filled, so a zoomed frame has no gaps in its border, #1802).
         let fill = theme::caption(active);
-        p.fill(
-            Rect::new(r.left, r.top, r.right, caption.bottom),
-            fill,
-        );
-        p.outline(Rect::new(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), fill);
-        p.outline(Rect::new(r.left + 2, r.top + 2, r.right - 2, r.bottom - 2), fill);
+        p.fill(r, fill);
+        p.fill(Rect::new(r.left + 3, caption.bottom, r.right - 3, r.bottom - 3), theme::surface());
         p.outline(r, theme::frame_outline(active));
         let mut text_x = caption.left + 6;
         if let Some(icon) = icon {
@@ -258,9 +257,14 @@ impl Shell {
         let Some(e) = self.explorer.as_ref().filter(|e| minimized || !e.minimized) else {
             return;
         };
+        p.zoomed(e.zoom(), |p| self.paint_explorer_zoomed(p, e));
+    }
+
+    /// The folder window as laid out, at 100 % (#1802).
+    fn paint_explorer_zoomed(&self, p: &mut Painter<'_>, e: &Explorer) {
         let volume = self.volume.as_ref();
         let active = self.focus == Focus::Explorer;
-        let r = e.rect;
+        let r = e.area();
         let title = volume.map(|v| v.title(&e.path)).unwrap_or_default();
         Self::paint_frame(
             p,
@@ -665,7 +669,12 @@ impl Shell {
     }
 
     pub(super) fn paint_dialog(&self, p: &mut Painter<'_>, dialog: &Dialog) {
-        let r = dialog.rect;
+        p.zoomed(dialog.zoom(), |p| self.paint_dialog_zoomed(p, dialog));
+    }
+
+    /// Drawn as laid out, at 100 % ([`Dialog::area`], #1802).
+    fn paint_dialog_zoomed(&self, p: &mut Painter<'_>, dialog: &Dialog) {
+        let r = dialog.area();
         let caption = Rect::new(r.left + 3, r.top + 3, r.right - 3, r.top + 3 + CAPTION);
         Self::paint_frame(
             p,

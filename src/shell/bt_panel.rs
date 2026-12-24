@@ -1048,7 +1048,7 @@ mod tests {
     fn paints(quick: &Quick) {
         let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 24);
         let clip = crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1));
-        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         quick.paint(&mut p);
     }
 
@@ -1415,7 +1415,7 @@ mod tests {
                 quick.place();
                 let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 24);
                 let clip = crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1));
-                let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+                let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
                 quick.paint(&mut p);
                 let r = quick.rect;
                 // Something was drawn inside the panel, nothing outside.

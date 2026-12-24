@@ -413,7 +413,7 @@ mod tests {
         let screen = Screen::new(&request(false), vec!["Alice".into()]);
         let mut surface = crate::win32::gfx::Surface::new(800, 600, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         screen.paint(&mut p, (800, 600));
         let card = screen.layout((800, 600)).card;
         assert!(card.left > 0 && card.right < 800 && card.bottom <= 600);

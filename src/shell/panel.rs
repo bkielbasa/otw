@@ -31,7 +31,7 @@ use crate::shell::glyphs::{self, Draw};
 use super::{Key, Mods};
 use crate::win32::gfx::{Rect, Rgb};
 use crate::win32::theme;
-use crate::win32::user::Painter;
+use crate::win32::user::{Painter, Zoom};
 
 /// The gap between a panel and the screen's edges and the taskbar, at
 /// 100 %.
@@ -81,6 +81,23 @@ impl Scale {
     /// The text height at this scale (`size` at 100 %).
     pub fn text(self, size: i32) -> i32 {
         self.px(size)
+    }
+
+    /// `n` pixels at this scale back at 100 %.
+    pub fn unpx(self, n: i32) -> i32 {
+        (n * 100 + self.0 / 2).div_euclid(self.0.max(1))
+    }
+
+    /// A window `physical` on the screen as it is laid out at 100 %
+    /// (#1802): the same top-left, its size at 100 %.
+    pub fn logical(self, physical: Rect) -> Rect {
+        Rect::sized(physical.left, physical.top, self.unpx(physical.width()), self.unpx(physical.height()))
+    }
+
+    /// The zoom that draws a window laid out at 100 % ([`Self::logical`])
+    /// over `physical` (#1802); none at 100 %.
+    pub fn zoom(self, physical: Rect) -> Zoom {
+        Zoom::new(self.logical(physical), physical, self.0)
     }
 }
 

@@ -331,6 +331,7 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
                     ox: 0,
                     oy: 0,
                     mirror: None,
+                    zoom: Default::default(),
                 };
                 focus_rect(
                     &mut painter,

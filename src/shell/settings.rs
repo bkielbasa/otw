@@ -21,7 +21,8 @@ use super::{about, account, apps, bluetooth, datetime, display, fit, firewall, n
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
-use crate::win32::user::Painter;
+use crate::win32::user::{Painter, Zoom};
+use super::panel::Scale;
 
 const WIDTH: i32 = 840;
 const HEIGHT: i32 = 560;
@@ -237,14 +238,59 @@ pub struct Window {
     pub launcher: Option<super::launcher::page::Page>,
     /// The Keyboard page, made when shown.
     pub keyboard: Option<super::keyboard_page::Page>,
+    /// The scale it is drawn at (#1802): `rect` is on the screen, the rest
+    /// (the caption, the list, the pages) is laid out at 100 % in
+    /// [`Self::area`] and drawn through [`Self::zoom`].
+    pub scale: Scale,
 }
 
 impl Window {
     pub fn new(sections: Vec<Section>, section: Section, screen: (i32, i32)) -> Self {
-        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - taskbar_height()));
+        let s = Scale::shell();
+        let (w, h) = (s.px(WIDTH).min(screen.0), s.px(HEIGHT).min(screen.1 - taskbar_height()));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - taskbar_height() - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None, keyboard: None }
+        let mut window = Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None, keyboard: None, scale: s };
+        window.layout();
+        window
+    }
+
+    /// The window as it is laid out, at 100 % (#1802): `rect` at 100 %.
+    pub fn area(&self) -> Rect {
+        self.scale.logical(self.rect)
+    }
+
+    /// What draws [`Self::area`] over `rect`; none at 100 %.
+    pub fn zoom(&self) -> Zoom {
+        self.scale.zoom(self.rect)
+    }
+
+    /// A point on the screen in the window's 100 % layout.
+    pub fn point(&self, x: i32, y: i32) -> (i32, i32) {
+        self.zoom().unmap((x, y))
+    }
+
+    /// Where a part of the 100 % layout is on the screen.
+    pub fn on_screen(&self, rect: Rect) -> Rect {
+        self.zoom().rect(rect)
+    }
+
+    /// The smallest it gets when resized, on the screen.
+    pub fn min_size() -> (i32, i32) {
+        let s = Scale::shell();
+        (s.px(MIN_SIZE.0), s.px(MIN_SIZE.1))
+    }
+
+    /// The shell's scale changed: the window grows or shrinks with it and
+    /// stays on the screen.
+    pub fn rescale(&mut self, screen: (i32, i32)) {
+        let s = Scale::shell();
+        if s == self.scale {
+            return;
+        }
+        let (w, h) = (s.px(self.scale.unpx(self.rect.width())), s.px(self.scale.unpx(self.rect.height())));
+        self.rect = Rect::sized(self.rect.left, self.rect.top, w, h);
+        self.fit_screen(screen);
     }
 
     /// The section `step` places from the one shown (wrapping round).
@@ -257,17 +303,18 @@ impl Window {
     // ── Layout ───────────────────────────────────────────────────────────
 
     pub fn caption_rect(&self) -> Rect {
-        let r = self.rect;
+        let r = self.area();
         Rect::new(r.left + 3, r.top + 3, r.right - 3, r.top + 3 + CAPTION)
     }
 
     pub fn close_rect(&self) -> Rect {
-        Rect::sized(self.rect.right - 3 - CAPTION_BUTTON, self.rect.top + 3, CAPTION_BUTTON, CAPTION)
+        let r = self.area();
+        Rect::sized(r.right - 3 - CAPTION_BUTTON, r.top + 3, CAPTION_BUTTON, CAPTION)
     }
 
     /// The list of sections.
     pub fn nav_rect(&self) -> Rect {
-        let r = self.rect;
+        let r = self.area();
         Rect::new(r.left + 3, r.top + 3 + CAPTION, r.left + 3 + NAV, r.bottom - 3)
     }
 
@@ -292,7 +339,7 @@ impl Window {
 
     /// Where the chosen section's page is.
     pub fn content_rect(&self) -> Rect {
-        let r = self.rect;
+        let r = self.area();
         Rect::new(r.left + 3 + NAV, r.top + 3 + CAPTION, r.right - 3, r.bottom - 3)
     }
 
@@ -350,6 +397,7 @@ impl Window {
 
     /// Put the pages where the window is (after it moved).
     pub fn layout(&mut self) {
+        self.scale = Scale::shell();
         let content = self.content_rect();
         if let Some(panel) = &mut self.users {
             panel.embed(content);
@@ -404,10 +452,12 @@ impl Window {
         }
     }
 
+    /// What is at (x, y) on the screen.
     pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
         if !self.rect.contains(x, y) {
             return None;
         }
+        let (x, y) = self.point(x, y);
         if self.close_rect().contains(x, y) {
             return Some(Hit::Close);
         }
@@ -433,7 +483,7 @@ impl Window {
         };
         let (w, h) = (self.rect.width(), self.rect.height());
         let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
-        let top = (y - grab_y).clamp(0, (screen.1 - taskbar_height() - CAPTION).max(0));
+        let top = (y - grab_y).clamp(0, (screen.1 - taskbar_height() - self.scale.px(CAPTION)).max(0));
         self.rect = Rect::sized(left, top, w, h);
         self.layout();
         true
@@ -458,7 +508,12 @@ impl Window {
     // ── Drawing ──────────────────────────────────────────────────────────
 
     pub fn paint(&self, p: &mut Painter<'_>) {
-        Shell::paint_frame(p, self.rect, self.caption_rect(), "Settings", Some(&icons::builtin(Builtin::Settings)), true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+        p.zoomed(self.zoom(), |p| self.paint_zoomed(p));
+    }
+
+    /// Drawn as laid out, at 100 % ([`Self::area`]).
+    fn paint_zoomed(&self, p: &mut Painter<'_>) {
+        Shell::paint_frame(p, self.area(), self.caption_rect(), "Settings", Some(&icons::builtin(Builtin::Settings)), true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
         let nav = self.nav_rect();
         p.fill(nav, theme::well());
         for &section in &self.sections {
@@ -650,10 +705,14 @@ impl Shell {
         let Some(window) = &mut self.settings else {
             return;
         };
-        match window.hit(x, y) {
+        let hit = window.hit(x, y);
+        let grab = (x - window.rect.left, y - window.rect.top);
+        // The pages are laid out at 100 % (#1802).
+        let (x, y) = window.point(x, y);
+        match hit {
             None => {}
             Some(Hit::Close) => self.close_settings(),
-            Some(Hit::Caption) => window.drag = Some((x - window.rect.left, y - window.rect.top)),
+            Some(Hit::Caption) => window.drag = Some(grab),
             Some(Hit::Nav(section)) => self.show_section(section, false),
             Some(Hit::Unlock) => {
                 let section = window.section;
@@ -1087,6 +1146,11 @@ impl Shell {
         }
         // The taskbar at once (#23).
         dpi::set_shell_dpi(dpi::user_dpi(self.chosen_dpi()));
+        // This window too (#1802).
+        let screen = self.screen;
+        if let Some(window) = self.settings.as_mut() {
+            window.rescale(screen);
+        }
         let current = adapter::current(self.screen);
         let scales = self.scale_choices(current);
         if let Some(page) = self.display_page() {

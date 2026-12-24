@@ -526,7 +526,7 @@ fn every_state_fits_on_the_screen_and_paints_at_every_scale() {
                     }
                 }
                 let mut surface = crate::win32::gfx::Surface::new(screen.0, screen.1, 24);
-                let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, screen.0, screen.1)), ox: 0, oy: 0, mirror: None };
+                let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, screen.0, screen.1)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
                 quick.paint(&mut p);
             }
         }
