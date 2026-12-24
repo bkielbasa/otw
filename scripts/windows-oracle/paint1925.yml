@@ -1,0 +1,55 @@
+# Which built-in controls draw WM_PAINT into a DC given in wParam, and what they leave of the update region (#1925).
+name: paint1925
+on:
+  push:
+    branches: [ci-1925]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT paint1925.c /Febin/paint1925-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DV6 paint1925.c /Febin/paint1925v6-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\paint1925-x86.exe > out\paint1925-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\paint1925-x86.txt
+          cmd /c "bin\paint1925v6-x86.exe > out\paint1925v6-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\paint1925v6-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT paint1925.c /Febin/paint1925-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DV6 paint1925.c /Febin/paint1925v6-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\paint1925-x64.exe > out\paint1925-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\paint1925-x64.txt
+          cmd /c "bin\paint1925v6-x64.exe > out\paint1925v6-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\paint1925v6-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paint1925-${{ matrix.os }}
+          path: scripts/windows-oracle/out

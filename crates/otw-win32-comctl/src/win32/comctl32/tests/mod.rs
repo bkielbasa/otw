@@ -60,6 +60,7 @@ mod labels_guest;
 mod guests_lists;
 mod list_loops;
 mod list_paint_dc;
+mod paint_dc;
 use self::list_items::{selected_ranges, font_handle, dejavu};
 use self::list_header_edit::{label, type_into};
 use self::list_selection::{selection, set_item_state, press, key};

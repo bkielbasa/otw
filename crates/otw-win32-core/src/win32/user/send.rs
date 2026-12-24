@@ -44,6 +44,56 @@ pub fn call_wndproc(
 /// in a rebar asks this of the rebar while it paints (its DC on the same
 /// surface), and got its own old pixels back before.
 pub fn print_client(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, hwnd: u32, target: u32, flags: u32) {
+    print(ctx, memory, name, hwnd, target, flags, false);
+}
+
+/// WM_PAINT with a DC in wParam (`target`) to a built-in control that
+/// paints into it (#1925, `paint1925.c`: [`paint_dc`]'s `Into`): the
+/// picture WM_PRINTCLIENT(PRF_CLIENT) gives (on Windows the same, pixel
+/// for pixel), the window's update region and its pixels on the screen
+/// left as they were, validated or not. The Delphi VCL paints a
+/// double-buffered control so: BeginPaint on it, WM_PAINT with its memory
+/// DC, then that DC copied to the window. A hidden one draws nothing (as
+/// Windows' hidden drop-down list).
+pub fn paint_into(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, hwnd: u32, target: u32) {
+    if !is_visible_chain(&ctx.shared.borrow().gui, hwnd) {
+        return;
+    }
+    print(ctx, memory, name, hwnd, target, 0, true);
+}
+
+/// What a built-in control (its procedure `name`, its window `class`)
+/// does with WM_PAINT given a DC in wParam, as Windows' do (#1925,
+/// `paint1925.c`, run 51588562362: Server 2025 and 2022, x86 and x64,
+/// common controls 5 and 6 alike).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaintDc {
+    /// Paints into the DC and leaves the window alone ([`paint_into`]).
+    Into,
+    /// The same, by its own procedure (the edit, the status bar, the
+    /// trackbar).
+    Own,
+    /// Ignores the DC: paints the window as a plain WM_PAINT, which
+    /// validates it (SysLink, ComboBoxEx32, RichEdit20W).
+    Window,
+    /// Draws nothing, anywhere, and leaves the window invalid
+    /// (RICHEDIT50W).
+    Nothing,
+}
+
+pub fn paint_dc(name: &str, class: &str) -> PaintDc {
+    match name {
+        "OTW_ButtonProc" | "OTW_StaticProc" | "OTW_ListBoxProc" | "OTW_ComboBoxProc" | "OTW_ScrollBarProc" | "OTW_ListViewProc" | "OTW_TreeViewProc" | "OTW_HeaderProc" | "OTW_TabProc" | "OTW_ToolbarProc"
+        | "OTW_RebarProc" | "OTW_ProgressProc" | "OTW_UpDownProc" | "OTW_MonthCalProc" | "OTW_DateTimeProc" => PaintDc::Into,
+        "OTW_RichEditProc" if class.eq_ignore_ascii_case("RICHEDIT50W") => PaintDc::Nothing,
+        "OTW_SysLinkProc" | "OTW_ComboBoxExProc" | "OTW_RichEditProc" => PaintDc::Window,
+        // (The edit, the status bar, the trackbar; and what was not
+        // measured, as it was.)
+        _ => PaintDc::Own,
+    }
+}
+
+fn print(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, hwnd: u32, target: u32, flags: u32, keep: bool) {
     const PRF_CHILDREN: u32 = 0x10;
     let Some((width, height)) = ctx.shared.borrow().gui.window(hwnd).map(client_size) else { return };
     let call = |memory: &mut dyn GuestMemory, dll: &str, function: &str, args: &[u32]| {
@@ -58,12 +108,17 @@ pub fn print_client(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
             call(memory, "USER32.dll", "ReleaseDC", &[hwnd, dc]);
         }
     };
-    let with_children = flags & PRF_CHILDREN != 0 || {
-        let shared = ctx.shared.borrow();
-        !children(&shared.gui, hwnd).iter().any(|&c| shared.gui.window(c).is_some_and(|w| w.visible))
-    };
+    // (`keep`: WM_PAINT with a DC, the window always put back.)
+    let with_children = !keep
+        && (flags & PRF_CHILDREN != 0 || {
+            let shared = ctx.shared.borrow();
+            !children(&shared.gui, hwnd).iter().any(|&c| shared.gui.window(c).is_some_and(|w| w.visible))
+        });
     let saved = if with_children { None } else { Painted::save(ctx, hwnd) };
     let Some(saved) = saved else {
+        if keep {
+            return;
+        }
         {
             let mut shared = ctx.shared.borrow_mut();
             invalidate(&mut shared.gui, hwnd, None, true, false);
@@ -172,6 +227,20 @@ pub(super) fn builtin_proc(
     {
         print_client(ctx, memory, name, hwnd, wparam, lparam);
         return 0;
+    }
+    // WM_PAINT with a DC in wParam to a built-in control: as Windows'
+    // control of its class does (#1925).
+    if msg == WM_PAINT && wparam != 0 && name.starts_with("OTW_") {
+        let class = ctx.shared.borrow().gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
+        match paint_dc(name, &class) {
+            PaintDc::Into => {
+                paint_into(ctx, memory, name, hwnd, wparam);
+                return 0;
+            }
+            PaintDc::Nothing => return 0,
+            PaintDc::Window => return builtin_proc(ctx, memory, name, &[hwnd, WM_PAINT, 0, lparam]),
+            PaintDc::Own => {}
+        }
     }
     // The leaves' window classes (the common controls').
     if let Some(value) = crate::win32::dlls::registry::window_proc(ctx, &mut *memory, name, hwnd, msg, wparam, lparam) {

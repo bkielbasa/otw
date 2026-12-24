@@ -1276,18 +1276,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // InitializeFromWindow): comctl32 v6 fills the SHDRAGIMAGE with
         // the image of its selected items (#723).
         m if m >= 0xC000 && m == crate::win32::xmsg::format_number(&mut ctx.shared.borrow_mut().gui.atoms, DI_GETDRAGIMAGE) => shell_drag_image(ctx, memory, hwnd, lparam),
-        // WM_PAINT with a DC in wParam: the list drawn into that DC, as
-        // the common controls do ("the control assumes that the value is
-        // an HDC and paints using that device context", WM_PAINT's
-        // documentation), the window left as it was (#1908). The Delphi
-        // VCL paints a double-buffered list so, into its memory DC, then
-        // copies that to the window it has validated: WinSCP's file
-        // panels, drawn into the window and covered by the blank copy,
-        // showed no rows.
-        0x000F if wparam != 0 => {
-            user::print_client(ctx, memory, "OTW_ListViewProc", hwnd, wparam, 0);
-            0
-        }
+        // (WM_PAINT with a DC in wParam: into that DC, the window left
+        // as it was, by user::paint_into before this, #1908, #1925.)
         0x000F => {
             paint_list(ctx, memory, hwnd);
             0

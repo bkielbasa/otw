@@ -322,10 +322,15 @@ fn owner_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
 /// into the caller's DC, then the owner-drawn parts drawn by the parent
 /// into that DC, whose handle WM_DRAWITEM carries (#1344; sb1303.c round
 /// 1343, run 50987798704, comctl32 5 and 6: hDC is wParam's, the parent's
-/// fill is in the caller's bitmap, the answer 0).
-fn print_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, target: u32, flags: u32) {
+/// fill is in the caller's bitmap, the answer 0). `flags` the PRF_* of
+/// WM_PRINTCLIENT; None for WM_PAINT, which leaves the window as it was
+/// (#1925).
+fn print_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, target: u32, flags: Option<u32>) {
     with_status(ctx, hwnd, |s| s.printing = true);
-    user::print_client(ctx, memory, "OTW_StatusProc", hwnd, target, flags);
+    match flags {
+        Some(flags) => user::print_client(ctx, memory, "OTW_StatusProc", hwnd, target, flags),
+        None => user::paint_into(ctx, memory, "OTW_StatusProc", hwnd, target),
+    }
     with_status(ctx, hwnd, |s| s.printing = false);
     owner_parts(ctx, memory, hwnd, target, None);
 }
@@ -680,7 +685,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         0x000F => {
             if wparam != 0 {
-                print_status(ctx, memory, hwnd, wparam, 0);
+                print_status(ctx, memory, hwnd, wparam, None);
             } else {
                 paint_status(ctx, memory, hwnd);
             }
@@ -688,7 +693,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         // WM_PRINTCLIENT (WM_PRINT with PRF_CLIENT) into wParam's DC.
         0x0318 | 0x0317 if wparam != 0 && (msg == 0x0318 || lparam & 0x4 != 0) => {
-            print_status(ctx, memory, hwnd, wparam, lparam);
+            print_status(ctx, memory, hwnd, wparam, Some(lparam));
             0
         }
         // WM_NCHITTEST: the size grip.
