@@ -247,9 +247,54 @@ fn linear_to_srgb(c: f32) -> f32 {
     }
 }
 
+/// The formats of 8-bit UNORM channels that drawing reads and writes for
+/// nearly every pixel (#1799: the render targets, textures and clip masks
+/// of WebRender): where each byte's channel goes (0 r .. 3 a), and how
+/// many bytes there are. Their conversions below are the ones `layout`'s
+/// loop does for them, without the loop: the same values, bit for bit.
+#[inline]
+fn unorm8(format: u32) -> Option<(&'static [usize], usize)> {
+    match format {
+        R8G8B8A8_TYPELESS | R8G8B8A8_UNORM => Some((RGBA, 4)),
+        B8G8R8A8_UNORM | B8G8R8A8_TYPELESS => Some((BGRA, 4)),
+        R8_TYPELESS | R8_UNORM => Some((RGBA, 1)),
+        _ => None,
+    }
+}
+
+/// `read` of an `unorm8` format, as floats.
+#[inline]
+fn read_unorm8(order: &[usize], n: usize, bytes: &[u8]) -> [f32; 4] {
+    let mut out = [0.0, 0.0, 0.0, 1.0];
+    for i in 0..n {
+        out[order[i]] = bytes[i] as f32 / 255.0;
+    }
+    out
+}
+
+/// `write` of an `unorm8` format, from floats.
+#[inline]
+fn write_unorm8(order: &[usize], n: usize, value: [f32; 4], out: &mut [u8]) {
+    for i in 0..n {
+        let f = value[order[i]];
+        out[i] = ((f64::from(f.clamp(0.0, 1.0)) * 255.0 + 0.5) as u32).min(255) as u8;
+    }
+}
+
 /// An element as the shader sees it: four components as bits (missing
 /// ones 0, alpha 1 — 1.0 or integer 1).
 pub fn read(format: u32, bytes: &[u8]) -> [u32; 4] {
+    if let Some((order, n)) = unorm8(format) {
+        if bytes.len() >= n {
+            return read_unorm8(order, n, bytes).map(f32::to_bits);
+        }
+    }
+    read_by_layout(format, bytes)
+}
+
+/// `read` through the format's layout, for every format: the reference
+/// the `unorm8` conversions are tested against.
+fn read_by_layout(format: u32, bytes: &[u8]) -> [u32; 4] {
     let Some(l) = layout(format) else { return [0; 4] };
     let integer = matches!(l.kind, Kind::Uint | Kind::Sint);
     let mut out = [0, 0, 0, if integer { 1 } else { 1.0f32.to_bits() }];
@@ -290,6 +335,11 @@ pub fn read(format: u32, bytes: &[u8]) -> [u32; 4] {
 
 /// As floats (integer formats converted).
 pub fn read_f32(format: u32, bytes: &[u8]) -> [f32; 4] {
+    if let Some((order, n)) = unorm8(format) {
+        if bytes.len() >= n {
+            return read_unorm8(order, n, bytes);
+        }
+    }
     let raw = read(format, bytes);
     match layout(format).map(|l| l.kind) {
         Some(Kind::Uint) => raw.map(|v| v as f32),
@@ -300,6 +350,16 @@ pub fn read_f32(format: u32, bytes: &[u8]) -> [f32; 4] {
 
 /// Write shader values (bits, floats for float formats) as an element.
 pub fn write(format: u32, value: [u32; 4], out: &mut [u8]) {
+    if let Some((order, n)) = unorm8(format) {
+        if out.len() >= n {
+            return write_unorm8(order, n, value.map(f32::from_bits), out);
+        }
+    }
+    write_by_layout(format, value, out)
+}
+
+/// `write` through the format's layout (see `read_by_layout`).
+fn write_by_layout(format: u32, value: [u32; 4], out: &mut [u8]) {
     let Some(l) = layout(format) else { return };
     let mut packed: u128 = 0;
     let mut bit = 0u32;
@@ -367,6 +427,11 @@ pub fn write_raw(format: u32, value: [u32; 4], out: &mut [u8]) {
 
 /// Write floats (a colour) as an element.
 pub fn write_f32(format: u32, value: [f32; 4], out: &mut [u8]) {
+    if let Some((order, n)) = unorm8(format) {
+        if out.len() >= n {
+            return write_unorm8(order, n, value, out);
+        }
+    }
     let bits = match layout(format).map(|l| l.kind) {
         Some(Kind::Uint) => value.map(|v| v.max(0.0) as u32),
         Some(Kind::Sint) => value.map(|v| v as i32 as u32),
@@ -402,6 +467,49 @@ pub fn write_stencil(format: u32, stencil: u8, out: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Floats a colour can be: the steps of every byte and the halves
+    /// between them, past both ends, the infinities, NaN, signed zero,
+    /// subnormals, and a spread of other bit patterns.
+    fn colour_floats() -> Vec<f32> {
+        let mut values: Vec<f32> = (0..=512).map(|i| i as f32 / 510.0).collect();
+        values.extend((0..=255).map(|i| (i as f32 + 0.5) / 255.0));
+        values.extend([-0.0, -1.0, 1.5, 2.0, 1e30, -1e30, f32::INFINITY, f32::NEG_INFINITY, f32::NAN, f32::MIN_POSITIVE, 1e-45, 0.999_999_9, 1.000_000_1]);
+        let mut x = 0x1234_5678u32;
+        for _ in 0..4096 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            values.push(f32::from_bits(x));
+        }
+        values
+    }
+
+    #[test]
+    fn the_8_bit_unorm_conversions_are_the_layouts_bit_for_bit() {
+        // #1799: RGBA8, BGRA8 and R8 skip the layout's loop; every byte
+        // reads as the loop reads it, every float writes as it writes.
+        let formats = [R8G8B8A8_UNORM, R8G8B8A8_TYPELESS, B8G8R8A8_UNORM, B8G8R8A8_TYPELESS, R8_UNORM, R8_TYPELESS];
+        for format in formats {
+            for byte in 0..=255u8 {
+                let bytes = [byte, byte.wrapping_mul(7), 255 - byte, byte ^ 0x5A];
+                assert_eq!(read(format, &bytes), read_by_layout(format, &bytes), "{format} {bytes:?}");
+                assert_eq!(read_f32(format, &bytes).map(f32::to_bits), read_by_layout(format, &bytes), "{format} {bytes:?}");
+            }
+            let floats = colour_floats();
+            for (i, &f) in floats.iter().enumerate() {
+                let value = [f, floats[(i * 7 + 1) % floats.len()], floats[(i * 13 + 2) % floats.len()], floats[(i * 31 + 3) % floats.len()]];
+                let (mut fast, mut fast_f32, mut plain) = ([0xEEu8; 4], [0xEEu8; 4], [0xEEu8; 4]);
+                write(format, value.map(f32::to_bits), &mut fast);
+                write_f32(format, value, &mut fast_f32);
+                write_by_layout(format, value.map(f32::to_bits), &mut plain);
+                assert_eq!(fast, plain, "{format} {value:?}");
+                assert_eq!(fast_f32, plain, "{format} {value:?}");
+            }
+        }
+        // Too short an element goes the layout's way (zeros past its end).
+        assert_eq!(read(R8G8B8A8_UNORM, &[255, 255]), read_by_layout(R8G8B8A8_UNORM, &[255, 255]));
+    }
 
     #[test]
     fn unorm_colours_round_trip_in_rgba_and_bgra_order() {
