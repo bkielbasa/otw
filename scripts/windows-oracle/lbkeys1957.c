@@ -92,6 +92,30 @@ static void run(HWND top, DWORD style, const char *name) {
     logging = 1;
     UpdateWindow(list);
     logging = 0;
+    /* The messages Total Commander's Insert sends (mark, then the caret
+     * to the next item), focused: what each draws at once, and what is
+     * left to paint (msgdraw-*). */
+    static const struct { UINT msg; WPARAM wp; LPARAM lp; const char *name; } msgs[] = {
+        {LB_SETSEL, TRUE, 2, "setsel-2"},
+        {LB_SETCARETINDEX, 3, 0, "setcaret-3"},
+        {LB_SETSEL, TRUE, 4, "setsel-4"},
+        {LB_SETSEL, FALSE, 2, "unsel-2"},
+        {LB_SETCARETINDEX, 0, 0, "setcaret-0"},
+    };
+    for (int i = 0; i < 5; i++) {
+        printf("msgdraw-%s\n", msgs[i].name);
+        logging = 1;
+        SendMessageW(list, msgs[i].msg, msgs[i].wp, msgs[i].lp);
+        logging = 0;
+        RECT update;
+        printf("msgdraw-%s-update %d\n", msgs[i].name, GetUpdateRect(list, &update, FALSE));
+        logging = 1;
+        UpdateWindow(list);
+        logging = 0;
+        char what[32];
+        sprintf(what, "msg-%s", msgs[i].name);
+        state(list, what);
+    }
     SetFocus(top);
     InvalidateRect(list, NULL, TRUE);
     printf("unfocused\n");

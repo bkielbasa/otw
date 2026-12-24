@@ -110,6 +110,45 @@ key-setcaret2 caret=2 cursel=2 sel=00000 selcount=0 top=0 notes=[]
   draw item=2 action=0x1 state=0
   draw item=3 action=0x1 state=0
   draw item=2 action=0x4 state=0x10
+msgdraw-setsel-2
+  draw item=2 action=0x4 state=0
+msgdraw-setsel-2-update 1
+  draw item=2 action=0x4 state=0x1
+  draw item=2 action=0x1 state=0x1
+  draw item=2 action=0x4 state=0x11
+key-msg-setsel-2 caret=2 cursel=2 sel=00100 selcount=1 top=0 notes=[]
+msgdraw-setcaret-3
+  draw item=2 action=0x4 state=0x1
+  draw item=3 action=0x1 state=0
+  draw item=4 action=0x1 state=0
+  draw item=2 action=0x4 state=0x11
+  draw item=2 action=0x4 state=0x1
+  draw item=3 action=0x4 state=0x10
+msgdraw-setcaret-3-update 0
+key-msg-setcaret-3 caret=3 cursel=3 sel=00100 selcount=1 top=1 notes=[]
+msgdraw-setsel-4
+  draw item=3 action=0x4 state=0
+msgdraw-setsel-4-update 1
+  draw item=4 action=0x4 state=0x1
+  draw item=4 action=0x1 state=0x1
+  draw item=4 action=0x4 state=0x11
+key-msg-setsel-4 caret=4 cursel=4 sel=00101 selcount=2 top=1 notes=[]
+msgdraw-unsel-2
+  draw item=4 action=0x4 state=0x1
+  draw item=4 action=0x4 state=0x11
+msgdraw-unsel-2-update 1
+  draw item=4 action=0x4 state=0x1
+  draw item=2 action=0x1 state=0
+  draw item=4 action=0x4 state=0x11
+key-msg-unsel-2 caret=4 cursel=4 sel=00001 selcount=1 top=1 notes=[]
+msgdraw-setcaret-0
+  draw item=4 action=0x4 state=0x1
+  draw item=0 action=0x1 state=0
+  draw item=4 action=0x4 state=0x11
+  draw item=4 action=0x4 state=0x1
+  draw item=0 action=0x4 state=0x10
+msgdraw-setcaret-0-update 0
+key-msg-setcaret-0 caret=0 cursel=0 sel=00001 selcount=1 top=0 notes=[]
 unfocused
   draw item=0 action=0x1 state=0
   draw item=1 action=0x1 state=0
@@ -239,6 +278,45 @@ key-setcaret2 caret=2 cursel=2 sel=00000 selcount=0 top=0 notes=[]
   draw item=2 action=0x1 state=0
   draw item=3 action=0x1 state=0
   draw item=2 action=0x4 state=0x10
+msgdraw-setsel-2
+  draw item=2 action=0x4 state=0
+msgdraw-setsel-2-update 1
+  draw item=2 action=0x4 state=0x1
+  draw item=2 action=0x1 state=0x1
+  draw item=2 action=0x4 state=0x11
+key-msg-setsel-2 caret=2 cursel=2 sel=00100 selcount=1 top=0 notes=[]
+msgdraw-setcaret-3
+  draw item=2 action=0x4 state=0x1
+  draw item=3 action=0x1 state=0
+  draw item=4 action=0x1 state=0
+  draw item=2 action=0x4 state=0x11
+  draw item=2 action=0x4 state=0x1
+  draw item=3 action=0x4 state=0x10
+msgdraw-setcaret-3-update 0
+key-msg-setcaret-3 caret=3 cursel=3 sel=00100 selcount=1 top=1 notes=[]
+msgdraw-setsel-4
+  draw item=3 action=0x4 state=0
+msgdraw-setsel-4-update 1
+  draw item=4 action=0x4 state=0x1
+  draw item=4 action=0x1 state=0x1
+  draw item=4 action=0x4 state=0x11
+key-msg-setsel-4 caret=4 cursel=4 sel=00101 selcount=2 top=1 notes=[]
+msgdraw-unsel-2
+  draw item=4 action=0x4 state=0x1
+  draw item=4 action=0x4 state=0x11
+msgdraw-unsel-2-update 1
+  draw item=4 action=0x4 state=0x1
+  draw item=2 action=0x1 state=0
+  draw item=4 action=0x4 state=0x11
+key-msg-unsel-2 caret=4 cursel=4 sel=00001 selcount=1 top=1 notes=[]
+msgdraw-setcaret-0
+  draw item=4 action=0x4 state=0x1
+  draw item=0 action=0x1 state=0
+  draw item=4 action=0x4 state=0x11
+  draw item=4 action=0x4 state=0x1
+  draw item=0 action=0x4 state=0x10
+msgdraw-setcaret-0-update 0
+key-msg-setcaret-0 caret=0 cursel=0 sel=00001 selcount=1 top=0 notes=[]
 unfocused
   draw item=0 action=0x1 state=0
   draw item=1 action=0x1 state=0
@@ -356,6 +434,45 @@ key-setcaret2 caret=2 cursel=2 sel=00000 selcount=0 top=0 notes=[]
   draw item=2 action=0x1 state=0
   draw item=3 action=0x1 state=0
   draw item=2 action=0x4 state=0x10
+msgdraw-setsel-2
+  draw item=2 action=0x4 state=0
+msgdraw-setsel-2-update 1
+  draw item=2 action=0x4 state=0x1
+  draw item=2 action=0x1 state=0x1
+  draw item=2 action=0x4 state=0x11
+key-msg-setsel-2 caret=2 cursel=2 sel=00100 selcount=1 top=0 notes=[]
+msgdraw-setcaret-3
+  draw item=2 action=0x4 state=0x1
+  draw item=3 action=0x1 state=0
+  draw item=4 action=0x1 state=0
+  draw item=2 action=0x4 state=0x11
+  draw item=2 action=0x4 state=0x1
+  draw item=3 action=0x4 state=0x10
+msgdraw-setcaret-3-update 0
+key-msg-setcaret-3 caret=3 cursel=3 sel=00100 selcount=1 top=1 notes=[]
+msgdraw-setsel-4
+  draw item=3 action=0x4 state=0
+msgdraw-setsel-4-update 1
+  draw item=4 action=0x4 state=0x1
+  draw item=4 action=0x1 state=0x1
+  draw item=4 action=0x4 state=0x11
+key-msg-setsel-4 caret=4 cursel=4 sel=00101 selcount=2 top=1 notes=[]
+msgdraw-unsel-2
+  draw item=4 action=0x4 state=0x1
+  draw item=4 action=0x4 state=0x11
+msgdraw-unsel-2-update 1
+  draw item=4 action=0x4 state=0x1
+  draw item=2 action=0x1 state=0
+  draw item=4 action=0x4 state=0x11
+key-msg-unsel-2 caret=4 cursel=4 sel=00001 selcount=1 top=1 notes=[]
+msgdraw-setcaret-0
+  draw item=4 action=0x4 state=0x1
+  draw item=0 action=0x1 state=0
+  draw item=4 action=0x4 state=0x11
+  draw item=4 action=0x4 state=0x1
+  draw item=0 action=0x4 state=0x10
+msgdraw-setcaret-0-update 0
+key-msg-setcaret-0 caret=0 cursel=0 sel=00001 selcount=1 top=0 notes=[]
 unfocused
   draw item=0 action=0x1 state=0
   draw item=1 action=0x1 state=0

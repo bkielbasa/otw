@@ -435,13 +435,22 @@ fn an_owner_drawn_list_painted_into_a_dc_hands_that_dc_to_its_items() {
 }
 
 /// What Windows printed (`scripts/windows-oracle/lbkeys1957.c`, run
-/// 51641431406: Server 2025 and 2022, x86 and x64, the same output).
+/// 51641431406, and with the messages after it, run 51652069868: Server
+/// 2025 and 2022, x86 and x64, the same output).
 const LBKEYS_WINDOWS: &str = include_str!("testdata/lbkeys1957-windows.txt");
 
-/// The `key-` lines of the list `name` in [`LBKEYS_WINDOWS`].
-fn windows_keys(name: &str) -> Vec<String> {
+/// The `key-` lines of the list `name` in [`LBKEYS_WINDOWS`] (`msg`: the
+/// `key-msg-` ones after the messages, else the others).
+fn windows_keys(name: &str, msg: bool) -> Vec<String> {
     let start = format!("list {name} ");
-    LBKEYS_WINDOWS.lines().skip_while(|l| !l.starts_with(&start)).skip(1).take_while(|l| !l.starts_with("list ") && *l != "done").filter(|l| l.starts_with("key-")).map(str::to_string).collect()
+    LBKEYS_WINDOWS
+        .lines()
+        .skip_while(|l| !l.starts_with(&start))
+        .skip(1)
+        .take_while(|l| !l.starts_with("list ") && *l != "done")
+        .filter(|l| l.starts_with("key-") && l.starts_with("key-msg-") == msg)
+        .map(str::to_string)
+        .collect()
 }
 
 /// #1957, as Windows does (`lbkeys1957.c`, run 51641431406): in an
@@ -480,24 +489,52 @@ fn the_keys_move_a_multiple_selection_lists_caret_without_selecting() {
                 format!("key-{what} caret={} cursel={} sel={sel} selcount={} top={} notes=[{notes}]", lb(program, 0x019F, 0), lb(program, 0x0188, 0), lb(program, 0x0190, 0), lb(program, 0x018E, 0))
             };
             let mut seen = vec![state(&mut program, "start")];
-            let mut repaints = Vec::new();
-            for (vk, what) in [(0x28, "down"), (0x28, "down2"), (0x20, "space"), (0x28, "down3"), (0x26, "up"), (0x23, "end"), (0x24, "home"), (0x22, "pagedown")] {
-                listbox_proc(&ctx, &mut program, 0x30, WM_KEYDOWN, vk, 1);
-                seen.push(state(&mut program, what));
+            let (mut at_once, mut repaints) = (Vec::new(), Vec::new());
+            let repaint = |program: &mut DrawDcs| {
                 program.states.clear();
                 let window = ctx.shared.borrow().gui.window(0x30).cloned().unwrap();
-                listbox_paint_owner_drawn(&ctx, &mut program, &window, 0x1234);
-                repaints.push(program.states.clone());
+                listbox_paint_owner_drawn(&ctx, program, &window, 0x1234);
+                std::mem::take(&mut program.states)
+            };
+            for (vk, what) in [(0x28, "down"), (0x28, "down2"), (0x20, "space"), (0x28, "down3"), (0x26, "up"), (0x23, "end"), (0x24, "home"), (0x22, "pagedown")] {
+                program.states.clear();
+                listbox_proc(&ctx, &mut program, 0x30, WM_KEYDOWN, vk, 1);
+                at_once.push(std::mem::take(&mut program.states));
+                seen.push(state(&mut program, what));
+                repaints.push(repaint(&mut program));
             }
             listbox_proc(&ctx, &mut program, 0x30, 0x0185, 0, u32::MAX);
             listbox_proc(&ctx, &mut program, 0x30, 0x019E, 2, 0);
             seen.push(state(&mut program, "setcaret2"));
-            assert_eq!(seen, windows_keys(name), "{name} x64 {x64}");
-            // After the space ("draw item=0 action=0x1 state=0" ... "draw
-            // item=2 action=0x1 state=0x1" ... "draw item=2 action=0x4
+            assert_eq!(seen, windows_keys(name, false), "{name} x64 {x64}");
+            // A move that does not scroll draws the focus off and on at
+            // once ("draw item=0 action=0x4 state=0", "draw item=1
+            // action=0x4 state=0x10"); Windows then draws the new item's
+            // twice more, left out.
+            assert_eq!(at_once[0], [(0, 4, 0), (1, 4, 0x10)], "{name} x64 {x64}: Down");
+            assert_eq!(at_once[4], [(3, 4, 0), (2, 4, 0x11)], "{name} x64 {x64}: Up onto the selected item");
+            // A repaint: the caret's focus off, each item, the focus on;
+            // after the space ("draw item=2 action=0x4 state=0x1", "draw
+            // item=0 action=0x1 state=0" ... "draw item=2 action=0x4
             // state=0x11"), and after the third Down, scrolled to item 1.
-            assert_eq!(repaints[2], [(0, 1, 0), (1, 1, 0), (2, 1, 1), (3, 1, 0), (2, 4, 0x11)], "{name} x64 {x64}");
-            assert_eq!(repaints[3], [(1, 1, 0), (2, 1, 1), (3, 1, 0), (4, 1, 0), (3, 4, 0x10)], "{name} x64 {x64}");
+            assert_eq!(repaints[2], [(2, 4, 1), (0, 1, 0), (1, 1, 0), (2, 1, 1), (3, 1, 0), (2, 4, 0x11)], "{name} x64 {x64}");
+            assert_eq!(repaints[3], [(3, 4, 0), (1, 1, 0), (2, 1, 1), (3, 1, 0), (4, 1, 0), (3, 4, 0x10)], "{name} x64 {x64}");
+            // Total Commander's Insert: LB_SETSEL(TRUE) takes the caret to
+            // the item, the focus drawn off where it was ("msgdraw-setsel-2"
+            // "draw item=2 action=0x4 state=0", from the caret 2;
+            // "msgdraw-setsel-4" "draw item=3 action=0x4 state=0");
+            // LB_SETCARETINDEX scrolls to the caret; LB_SETSEL(FALSE)
+            // leaves it (run 51652069868).
+            let mut msg_seen = Vec::new();
+            for (msg, w, l, what, off) in [(0x0185, 1, 2, "setsel-2", Some(2)), (0x019E, 3, 0, "setcaret-3", None), (0x0185, 1, 4, "setsel-4", Some(3)), (0x0185, 0, 2, "unsel-2", None), (0x019E, 0, 0, "setcaret-0", None)] {
+                program.states.clear();
+                listbox_proc(&ctx, &mut program, 0x30, msg, w, l);
+                if let Some(off) = off {
+                    assert_eq!(program.states, [(off, 4, 0)], "{name} x64 {x64}: {what}");
+                }
+                msg_seen.push(state(&mut program, &format!("msg-{what}")));
+            }
+            assert_eq!(msg_seen, windows_keys(name, true), "{name} x64 {x64}");
             // Without the focus: no focus drawn ("unfocused").
             ctx.shared.borrow_mut().gui.focus_hwnd = 0x20;
             program.states.clear();

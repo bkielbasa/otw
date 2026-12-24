@@ -251,10 +251,13 @@ pub(super) fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn Guest
         Some(combo) if window.control.combo_of != 0 => (combo.parent, ODT_COMBOBOX, combo.id, combo.hwnd),
         _ => (window.parent, ODT_LISTBOX, window.id, window.hwnd),
     };
-    // (A list of several selected: each item drawn selected or not, then
-    // the caret's focus alone, ODA_FOCUS, while the list has the focus;
-    // Windows, lbkeys1957.c, run 51641431406, #1957.)
+    // (A list of several selected that has the focus: the caret's focus
+    // drawn off (ODA_FOCUS), each item drawn selected or not, then the
+    // caret's focus on; Windows, lbkeys1957.c, run 51641431406, #1957.)
     let multi = lb_multi(window);
+    if multi && focused {
+        focus_item(ctx, memory, window, hdc, lb_caret(window), false);
+    }
     for (index, (_, data, _)) in window.control.items.iter().enumerate().skip(window.control.top.max(0) as usize) {
         let y = lb_row_top(window, index as i32);
         let height = lb_row_height(window, index as i32);
@@ -277,13 +280,23 @@ pub(super) fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn Guest
             *data,
         );
     }
-    let caret = window.control.selected;
-    if multi && focused && caret >= window.control.top && (caret as usize) < window.control.items.len() && lb_row_top(window, caret) < ch {
-        let y = lb_row_top(window, caret);
-        let selected = if window.control.marked.contains(&(caret as usize)) { ODS_SELECTED } else { 0 };
-        let data = window.control.items[caret as usize].1;
-        send_draw_item_at(ctx, memory, to, [kind, id, caret as u32, ODA_FOCUS, selected | ODS_FOCUS, item, hdc], Rect::new(0, y, cw, y + lb_row_height(window, caret)), data);
+    if multi && focused {
+        focus_item(ctx, memory, window, hdc, lb_caret(window), true);
     }
+}
+
+/// An owner-drawn list's item `index` drawn ODA_FOCUS, with ODS_FOCUS
+/// (`on`) or without, selected or not, when its row shows.
+fn focus_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: &crate::win32::GuestWindow, hdc: u32, index: i32, on: bool) {
+    let (cw, ch) = client_size(window);
+    if index < window.control.top || index as usize >= window.control.items.len() || lb_row_top(window, index) >= ch {
+        return;
+    }
+    let y = lb_row_top(window, index);
+    let selected = if window.control.marked.contains(&(index as usize)) { ODS_SELECTED } else { 0 };
+    let data = window.control.items[index as usize].1;
+    let state = selected | if on { ODS_FOCUS } else { 0 };
+    send_draw_item_at(ctx, memory, window.parent, [ODT_LISTBOX, window.id, index as u32, ODA_FOCUS, state, window.hwnd, hdc], Rect::new(0, y, cw, y + lb_row_height(window, index)), data);
 }
 
 pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
@@ -622,7 +635,14 @@ fn list_message_rest(
         0x0186 => lb_select(ctx, hwnd, wparam as i32)?,
         // LB_SETSEL (select?, index; -1: every item): a list of several
         // selected items marks or unmarks it.
+        // (#1957, lbkeys1957.c, run 51652069868: selecting an item takes
+        // the caret to it, the focus drawn off where it was; unselecting
+        // leaves the caret.)
         0x0185 => {
+            let caret = ctx.shared.borrow().gui.window(hwnd).map_or(-1, lb_caret);
+            if wparam != 0 && lparam as i32 != -1 && owner_drawn_multi(ctx, hwnd) {
+                draw_focus(ctx, memory, hwnd, &[(caret, false)]);
+            }
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 let count = w.control.items.len();
                 if lb_multi(w) {
@@ -631,7 +651,7 @@ fn list_message_rest(
                         return Some(err);
                     }
                     mark_items(w, range, wparam != 0);
-                    if lparam as i32 != -1 {
+                    if lparam as i32 != -1 && wparam != 0 {
                         w.control.selected = lparam as i32;
                     }
                 } else {
@@ -692,20 +712,41 @@ fn list_message_rest(
         // is typed in, #861); with an item selected, which is the caret,
         // it answers LB_ERR and changes nothing.
         0x019F => ctx.shared.borrow().gui.window(hwnd).map(|w| lb_caret(w) as u32)?,
+        // (#1957, lbkeys1957.c, run 51652069868: a list of several
+        // selected scrolls to its new caret, and an owner-drawn one draws
+        // the focus off the old item and on the new one at once.)
         0x019E => {
-            {
+            let (old, old_top, multi) = {
                 let mut shared = ctx.shared.borrow_mut();
                 let w = shared.gui.window_mut(hwnd)?;
                 if wparam as usize >= w.control.items.len() || (!lb_multi(w) && w.control.selected >= 0) {
                     return Some(err);
                 }
-                if lb_multi(w) {
+                let (old, old_top, multi) = (lb_caret(w), w.control.top, lb_multi(w));
+                if multi {
                     w.control.selected = wparam as i32;
+                    let page = lb_rows_shown(w);
+                    if (wparam as i32) < w.control.top {
+                        w.control.top = wparam as i32;
+                    } else if wparam as i32 >= w.control.top + page {
+                        w.control.top = wparam as i32 - page + 1;
+                    }
                 } else {
                     w.control.caret_item = wparam as i32;
                 }
+                (old, old_top, multi)
+            };
+            let top = ctx.shared.borrow().gui.window(hwnd).map_or(old_top, |w| w.control.top);
+            if multi && top != old_top {
+                fit_list_scroll_bar(ctx, memory, hwnd);
             }
-            redraw(ctx, hwnd);
+            if multi && top == old_top && owner_drawn_multi(ctx, hwnd) {
+                if old != wparam as i32 {
+                    draw_focus(ctx, memory, hwnd, &[(old, false), (wparam as i32, true)]);
+                }
+            } else {
+                redraw(ctx, hwnd);
+            }
             0
         }
         // LB_GETCURSEL: a list of several selected says its caret.
@@ -930,6 +971,7 @@ fn lb_select(ctx: &ApiContext, hwnd: u32, index: i32) -> Option<u32> {
 /// LBN_SELCHANGE (LBS_NOTIFY), a move too. Total Commander's file panels
 /// are such lists: the arrows move its cursor, the space marks a file.
 fn multiple_sel_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, key: u32) -> u32 {
+    let Some((old, old_top)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (lb_caret(w), w.control.top)) else { return 0 };
     {
         let mut shared = ctx.shared.borrow_mut();
         let Some(w) = shared.gui.window_mut(hwnd) else { return 0 };
@@ -963,11 +1005,45 @@ fn multiple_sel_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, k
         }
     }
     fit_list_scroll_bar(ctx, memory, hwnd);
-    redraw(ctx, hwnd);
+    // The caret moved and nothing scrolled: an owner-drawn list draws the
+    // focus off the old item and on the new one (ODA_FOCUS) without
+    // repainting (Windows: "draw item=0 action=0x4 state=0", "draw item=1
+    // action=0x4 state=0x10"); Total Commander erases its cursor so.
+    let moved = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.control.top, w.control.selected));
+    match moved {
+        Some((top, caret)) if key != 0x20 && top == old_top && caret != old && owner_drawn_multi(ctx, hwnd) => draw_focus(ctx, memory, hwnd, &[(old, false), (caret, true)]),
+        _ => redraw(ctx, hwnd),
+    }
     if window_style(ctx, hwnd) & 0x1 != 0 {
         notify_parent(ctx, memory, hwnd, LBN_SELCHANGE);
     }
     0
+}
+
+/// An owner-drawn list of several selected that has the focus: its caret
+/// is drawn ODA_FOCUS on and off as it moves.
+fn owner_drawn_multi(ctx: &ApiContext, hwnd: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    shared.gui.focus_hwnd == hwnd && shared.gui.window(hwnd).is_some_and(|w| lb_multi(w) && w.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0)
+}
+
+/// Draw the focus off or on (`(item, on)`) items of a list at once, on its
+/// window's DC, as Windows does when its caret moves without a repaint
+/// (#1957, lbkeys1957.c, run 51652069868).
+fn draw_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, items: &[(i32, bool)]) {
+    let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else { return };
+    if !user::is_visible_chain(&ctx.shared.borrow().gui, hwnd) {
+        return;
+    }
+    let call = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value);
+    let dc = call(memory, "GetDC", &[hwnd]);
+    if dc == 0 {
+        return;
+    }
+    for &(item, on) in items {
+        focus_item(ctx, memory, &window, dc, item, on);
+    }
+    call(memory, "ReleaseDC", &[hwnd, dc]);
 }
 
 /// (Of a list box's class or a class made from it, as Total Commander's
