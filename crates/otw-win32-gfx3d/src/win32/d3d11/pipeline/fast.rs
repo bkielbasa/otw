@@ -1,34 +1,29 @@
 //! The pixel stage's fast paths (#1799): work a draw does once that the
 //! plain path did for every pixel. Each gives the plain path's pixels bit
-//! for bit; the tests draw both ways (`set_plain`) and compare.
+//! for bit; the tests draw both ways (`Stage::plain`) and compare.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{Primitive, PsInput, Vertex};
+use super::{Primitive, PsInput, Stage, Vertex};
 
-/// Tests: draw by the plain paths only (the reference the fast ones are
-/// compared with). One switch for every thread, since a draw's bands run
-/// on others; the tests that turn it hold `PLAIN_LOCK`.
-#[cfg(test)]
-static PLAIN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-#[cfg(test)]
-pub(super) static PLAIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-#[cfg(test)]
-pub(super) fn set_plain(plain: bool) {
-    PLAIN.store(plain, core::sync::atomic::Ordering::SeqCst);
-}
-
-/// Whether the fast paths are off (only ever, in tests).
+/// Whether the fast paths are off for a draw with this pixel stage (only
+/// ever in tests, `Stage::plain`: the reference the fast paths are
+/// compared with). The draw's own switch, not a process-wide one: a
+/// process-wide one, flipped by one test, sent the other tests' draws
+/// down the plain paths too (an allocation count once saw 6.25 an
+/// instance, #1799).
 #[inline]
-pub(super) fn plain() -> bool {
+pub(super) fn plain(ps: &Stage) -> bool {
     #[cfg(test)]
-    return PLAIN.load(core::sync::atomic::Ordering::Relaxed);
+    return ps.plain;
     #[cfg(not(test))]
-    false
+    {
+        let _ = ps;
+        false
+    }
 }
 
 /// The primitives' vertex values cut down to the ones the pixel shader
@@ -40,9 +35,6 @@ pub(super) fn plain() -> bool {
 /// so. Each value is interpolated on its own, so the ones kept come out
 /// as they did.
 pub(super) fn compact_inputs(primitives: &mut [(Primitive, u32)], links: &[PsInput], flat: &[bool], linear: &[bool]) -> Option<(Vec<PsInput>, Vec<bool>, Vec<bool>)> {
-    if plain() {
-        return None;
-    }
     let mut used: Vec<usize> = links.iter().filter_map(|l| if let PsInput::Value { index, .. } = *l { Some(index) } else { None }).collect();
     used.sort_unstable();
     used.dedup();
@@ -92,7 +84,6 @@ mod tests {
 
     #[test]
     fn only_the_values_the_pixel_shader_reads_are_kept_renumbered() {
-        let _lock = PLAIN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let values: Vec<f32> = (0..12).map(|i| i as f32).collect();
         let mut primitives = vec![(Primitive::Triangle([vertex(&values), vertex(&values), vertex(&values)]), 0), (Primitive::Point(vertex(&values)), 1)];
         let links = vec![
@@ -118,7 +109,6 @@ mod tests {
 
     #[test]
     fn a_shader_reading_every_value_or_past_a_vertex_changes_nothing() {
-        let _lock = PLAIN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let mut primitives = vec![(Primitive::Point(vertex(&[1.0, 2.0])), 0)];
         let all = [PsInput::Value { register: 0, component: 0, index: 0 }, PsInput::Value { register: 0, component: 1, index: 1 }];
         assert!(compact_inputs(&mut primitives, &all, &[], &[]).is_none());

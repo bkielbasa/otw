@@ -387,6 +387,9 @@ pub struct Stage {
     pub constants: [Option<ConstantBuffer>; 14],
     pub resources: Vec<Option<View>>,
     pub samplers: [Option<Sampler>; 16],
+    /// Tests: the pixel stage draws by the plain paths only (`fast::plain`).
+    #[cfg(test)]
+    pub plain: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -746,7 +749,7 @@ impl Bindings for Binds<'_> {
         // One level, filtered the same way magnified or minified: what the
         // level of detail is cannot change the sample (#1799: two square
         // roots and a logarithm a sample, for nothing).
-        let lod_unseen = !fast::plain() && mips == 1 && s.filter & 0x40 == 0 && (s.filter & 0x4 != 0) == (s.filter & 0x10 != 0);
+        let lod_unseen = !fast::plain(self.stage) && mips == 1 && s.filter & 0x40 == 0 && (s.filter & 0x4 != 0) == (s.filter & 0x10 != 0);
         // An anisotropic filter's taps along the footprint's major axis
         // (2D views, with derivatives), each at the minor axis' level.
         let (lod, taps, axis) = match lod {
@@ -1951,21 +1954,39 @@ struct BandScratch {
 
 /// The band scratches not in use (at most `SPARE_SCRATCHES`: as many as
 /// bands shade at once).
+#[cfg(not(test))]
 static SPARE_SCRATCH: std::sync::Mutex<Vec<Box<BandScratch>>> = std::sync::Mutex::new(Vec::new());
+// Tests: each thread's own, so that the tests counting a draw's
+// allocations count only its own (with one pool for every thread, a
+// scratch another test's draw had just taken was made anew, and grown
+// for its shader: 6.225 allocations an instance, #937, #1799).
+#[cfg(test)]
+thread_local! {
+    static SPARE_SCRATCH: core::cell::RefCell<Vec<Box<BandScratch>>> = const { core::cell::RefCell::new(Vec::new()) };
+}
 const SPARE_SCRATCHES: usize = 64;
 
 impl BandScratch {
+    /// The spare scratches.
+    fn spare<R>(f: impl FnOnce(&mut Vec<Box<BandScratch>>) -> R) -> R {
+        #[cfg(not(test))]
+        return f(&mut SPARE_SCRATCH.lock().unwrap_or_else(|p| p.into_inner()));
+        #[cfg(test)]
+        SPARE_SCRATCH.with(|spare| f(&mut spare.borrow_mut()))
+    }
+
     /// A scratch not in use, or a new one.
     fn lend() -> Box<BandScratch> {
-        SPARE_SCRATCH.lock().unwrap_or_else(|p| p.into_inner()).pop().unwrap_or_default()
+        Self::spare(|spare| spare.pop()).unwrap_or_default()
     }
 
     /// Done with: kept for the next band.
     fn give_back(scratch: Box<BandScratch>) {
-        let mut spare = SPARE_SCRATCH.lock().unwrap_or_else(|p| p.into_inner());
-        if spare.len() < SPARE_SCRATCHES {
-            spare.push(scratch);
-        }
+        Self::spare(|spare| {
+            if spare.len() < SPARE_SCRATCHES {
+                spare.push(scratch);
+            }
+        });
     }
 
     /// `setup`, in this scratch's lists.
@@ -2182,7 +2203,7 @@ fn shade_band_counted(
         None => dxbc::Quad::new(ps),
     });
     if let Some(quad) = quad.as_mut() {
-        quad.plain = fast::plain();
+        quad.plain = fast::plain(&pipeline.ps);
     }
     let by_quads = quad.is_some();
     let mut pending = match scratch.quads.take() {
@@ -2525,7 +2546,7 @@ fn draw_timed(
             // may run on several processors, `shade_pixels`).
             rasterize.extend(assembled.drain(..).filter(|(_, _, stream)| *stream == rasterized).map(|(primitive, id, _)| (primitive, id)));
         }
-        let compacted = fast::compact_inputs(&mut rasterize, &links, &setup.flat, &setup.linear);
+        let compacted = if fast::plain(&pipeline.ps) { None } else { fast::compact_inputs(&mut rasterize, &links, &setup.flat, &setup.linear) };
         if let Some((_, flat, linear)) = &compacted {
             setup.flat.clone_from(flat);
             setup.linear.clone_from(linear);

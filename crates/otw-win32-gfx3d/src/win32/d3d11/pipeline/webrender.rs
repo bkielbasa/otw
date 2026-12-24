@@ -264,8 +264,14 @@ fn fnv(bytes: &[u8]) -> u64 {
 /// Draw `case` into a `width` x `height` target on `threads` processors,
 /// a quad at a time (`quads`, #293) or a pixel at a time: the target's
 /// hash and how long the draw took.
-fn run(case: &Case, (width, height): (u32, u32), threads: usize, quads: bool) -> (u64, core::time::Duration) {
+fn run(case: &Case, size: (u32, u32), threads: usize, quads: bool) -> (u64, core::time::Duration) {
+    run_plain(case, size, threads, quads, false)
+}
+
+/// `run`, by the plain paths only when `plain` (`fast::plain`).
+fn run_plain(case: &Case, (width, height): (u32, u32), threads: usize, quads: bool, plain: bool) -> (u64, core::time::Duration) {
     let (mut resources, mut pipeline) = setup(case, width, height);
+    pipeline.ps.plain = plain;
     if !quads {
         let mut ps = Shader::clone(pipeline.ps.shader.as_deref().unwrap());
         ps.quad = false;
@@ -316,15 +322,12 @@ fn the_fast_paths_draw_what_the_plain_paths_draw() {
     // #1799: every shader, a pixel or a quad at a time, on one processor
     // and in bands, on an odd-sized target (quads cut at its edges), drawn
     // by the plain paths and by the fast ones: the same bytes.
-    let _lock = super::fast::PLAIN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut wrong = Vec::new();
     for case in cases() {
         for quads in [false, true] {
             for threads in [1, 4] {
-                super::fast::set_plain(true);
-                let (plain, _) = run(&case, (75, 41), threads, quads);
-                super::fast::set_plain(false);
-                let (fast, _) = run(&case, (75, 41), threads, quads);
+                let (plain, _) = run_plain(&case, (75, 41), threads, quads, true);
+                let (fast, _) = run_plain(&case, (75, 41), threads, quads, false);
                 if plain != fast {
                     wrong.push(format!("{} (quads {quads}, {threads} processors): {fast:#018x}, plain {plain:#018x}", case.name));
                 }
@@ -400,7 +403,13 @@ fn webrender_bench() {
 /// pixels are not what is counted: each instance fills the target, and on
 /// a 72 x 72 one the test spent 4.7 s running the shaders, #937.)
 fn allocations(case: &Case, instances: u32) -> u64 {
-    let (mut resources, pipeline) = setup(case, 16, 16);
+    allocations_plain(case, instances, false)
+}
+
+/// `allocations`, by the plain paths only when `plain`.
+fn allocations_plain(case: &Case, instances: u32, plain: bool) -> u64 {
+    let (mut resources, mut pipeline) = setup(case, 16, 16);
+    pipeline.ps.plain = plain;
     crate::kernel::sized::TestHeap::counted(|| draw_on(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, instances, 0), 1).unwrap()).1
 }
 
@@ -436,6 +445,35 @@ fn an_instance_allocates_only_its_six_corners() {
     }
 }
 
+#[test]
+fn a_plain_draw_leaves_the_next_draw_fast() {
+    // #1799: the plain paths' switch was one for the whole process, and
+    // the test comparing them with the fast ones turned it while
+    // `an_instance_allocates_only_its_six_corners` counted: its 10
+    // instances drawn plain (8 allocations a draw fewer: no compacted
+    // inputs), its 50 fast, 6.25 an instance (111 for 10, 361 for 50).
+    // The switch is now the draw's own: the plain draws count less, and
+    // fast draws each after a plain one cost six an instance.
+    for case in cases() {
+        allocations(&case, 50);
+        let least = |instances: u32, plain: bool| (0..3).map(|_| allocations_plain(&case, instances, plain)).min().unwrap();
+        let fast = least(10, false);
+        let plain = least(10, true);
+        assert!(plain < fast, "{}: plain {plain}, fast {fast}", case.name);
+        let after_plain = |instances: u32| {
+            (0..3)
+                .map(|_| {
+                    allocations_plain(&case, 50, true);
+                    allocations(&case, instances)
+                })
+                .min()
+                .unwrap()
+        };
+        let (few, many) = (after_plain(10), after_plain(50));
+        let per_instance = (many - few) as f64 / 40.0;
+        assert!((5.9..=6.1).contains(&per_instance), "{}: {per_instance} allocations an instance ({few} for 10, {many} for 50)", case.name);
+    }
+}
 
 #[test]
 fn a_band_reuses_what_the_band_before_it_worked_in() {
