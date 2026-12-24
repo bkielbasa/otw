@@ -21,6 +21,7 @@ use crate::platform::prelude::*;
 pub mod format;
 pub mod hda;
 pub mod input;
+pub mod loopback;
 pub mod mixer;
 pub mod outputs;
 pub mod wav;

@@ -1,0 +1,51 @@
+# WASAPI loopback capture and the DirectShow device enumerator (#1966, #1971), loop1966.cpp.
+name: loop1966
+on:
+  push:
+    branches: [ci-1966]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /EHsc loop1966.cpp ole32.lib oleaut32.lib strmiids.lib /Febin/loop1966.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: before any audio device
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cmd /c "bin\loop1966.exe dshow > out\loop1966-dshow-nodevice.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\loop1966-dshow-nodevice.txt
+          cmd /c "bin\loop1966.exe loop > out\loop1966-loop-nodevice.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\loop1966-loop-nodevice.txt
+          exit 0
+      - uses: LABSN/sound-ci-helpers@v1
+      - name: with VB-CABLE
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cmd /c "bin\loop1966.exe dshow > out\loop1966-dshow-cable.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\loop1966-dshow-cable.txt
+          cmd /c "bin\loop1966.exe loop > out\loop1966-loop-cable.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\loop1966-loop-cable.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loop1966-${{ matrix.os }}
+          path: scripts/windows-oracle/out

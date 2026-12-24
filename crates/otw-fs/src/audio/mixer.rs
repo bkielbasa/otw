@@ -22,6 +22,7 @@ use crate::platform::prelude::*;
 
 use std::collections::VecDeque;
 
+use super::loopback::Tap;
 use super::outputs::{Output, Outputs};
 
 /// The rate the mixer runs at: frames per second.
@@ -85,6 +86,8 @@ pub struct Mixer {
     /// Where the sound plays (#501): the master volume and mute are the
     /// current output's own.
     pub outputs: Outputs,
+    /// Loopback captures of the mix (#1966), their ids from the streams'.
+    taps: Vec<Tap>,
 }
 
 impl Default for Mixer {
@@ -105,6 +108,7 @@ impl Mixer {
             rendered: 0,
             generation: 0,
             outputs: Outputs::new(),
+            taps: Vec::new(),
         }
     }
 
@@ -129,13 +133,33 @@ impl Mixer {
         id
     }
 
+    /// A stream or a tap.
     pub fn close(&mut self, id: u32) {
         self.streams.retain(|s| s.id != id);
+        self.taps.retain(|t| t.id != id);
     }
 
-    /// Every stream of a process that ended.
+    /// Every stream and tap of a process that ended.
     pub fn close_owner(&mut self, owner: u32) {
         self.streams.retain(|s| s.owner != owner);
+        self.taps.retain(|t| t.owner != owner);
+    }
+
+    /// A new loopback capture of `owner`'s (#1966), stopped: the mix as
+    /// it plays, at `rate`, `capacity` frames held at most.
+    pub fn open_tap(&mut self, owner: u32, rate: u32, capacity: usize) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.taps.push(Tap::new(id, owner, rate, capacity));
+        id
+    }
+
+    pub fn tap(&self, id: u32) -> Option<&Tap> {
+        self.taps.iter().find(|t| t.id == id)
+    }
+
+    pub fn tap_mut(&mut self, id: u32) -> Option<&mut Tap> {
+        self.taps.iter_mut().find(|t| t.id == id)
     }
 
     pub fn stream(&self, id: u32) -> Option<&Stream> {
@@ -168,9 +192,13 @@ impl Mixer {
         }
     }
 
+    /// Start or stop a stream or a tap.
     pub fn set_running(&mut self, id: u32, running: bool) {
         if let Some(stream) = self.stream_mut(id) {
             stream.running = running;
+        }
+        if let Some(tap) = self.tap_mut(id) {
+            tap.set_running(running);
         }
     }
 
@@ -179,9 +207,10 @@ impl Mixer {
         self.stream(id).map_or(0, |s| s.queue.len())
     }
 
-    /// Frames played since the stream opened (or was reset).
+    /// Frames played since the stream opened (or was reset); a tap's
+    /// device position.
     pub fn played(&self, id: u32) -> u64 {
-        self.stream(id).map_or(0, |s| s.played)
+        self.stream(id).map_or_else(|| self.tap(id).map_or(0, Tap::position), |s| s.played)
     }
 
     /// Whether the stream has nothing more to play.
@@ -198,6 +227,9 @@ impl Mixer {
             stream.played = 0;
             stream.starved = 0;
             stream.looping = None;
+        }
+        if let Some(tap) = self.tap_mut(id) {
+            tap.reset();
         }
     }
 
@@ -294,13 +326,24 @@ impl Mixer {
         self.streams.iter().any(|s| s.running && (!s.queue.is_empty() || s.looping.is_some()))
     }
 
-    /// Mix the next `out.len()` frames (at [`RATE`]) into `out`.
+    /// Mix the next `out.len()` frames (at [`RATE`]) into `out`. The
+    /// taps take the mix before the master volume and mute (as Windows'
+    /// loopback capture, #1966).
     pub fn render(&mut self, out: &mut [[f32; 2]]) {
         out.fill([0.0; 2]);
-        let master = if self.muted { 0.0 } else { self.volume };
         for stream in self.streams.iter_mut().filter(|s| s.running) {
-            let gain = if stream.muted { [0.0; 2] } else { [stream.volume[0] * master, stream.volume[1] * master] };
+            let gain = if stream.muted { [0.0; 2] } else { stream.volume };
             stream.mix_into(out, gain);
+        }
+        for tap in &mut self.taps {
+            tap.take(out);
+        }
+        let master = if self.muted { 0.0 } else { self.volume };
+        if master != 1.0 {
+            for frame in out.iter_mut() {
+                frame[0] *= master;
+                frame[1] *= master;
+            }
         }
         self.rendered += out.len() as u64;
     }
@@ -348,6 +391,9 @@ impl Mixer {
                 self.rendered += missing;
                 for stream in self.streams.iter_mut().filter(|s| s.running) {
                     stream.starved += missing;
+                }
+                for tap in &mut self.taps {
+                    tap.take_silence(missing);
                 }
                 break;
             }
@@ -437,6 +483,10 @@ pub fn with<R>(f: impl FnOnce(&mut Mixer) -> R) -> R {
     }
     f(&mut MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
+
+#[cfg(test)]
+#[path = "mixer_loopback_tests.rs"]
+mod loopback_tests;
 
 #[cfg(test)]
 mod tests {

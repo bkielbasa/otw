@@ -1,0 +1,16 @@
+dshow create hr=0 object=yes
+dshow qi IUnknown hr=0 out=object
+dshow qi ICreateDevEnum hr=0 out=object
+dshow qi IClassFactory hr=0x80004002 out=NULL
+dshow qi IDispatch hr=0x80004002 out=NULL
+dshow qi IEnumMoniker hr=0x80004002 out=NULL
+dshow video-input flags=0 hr=0x1 out=NULL
+dshow audio-input flags=0 hr=0x1 out=NULL
+dshow audio-renderer flags=0 hr=0 out=object devices=some
+dshow nobody flags=0 hr=0x1 out=NULL
+dshow null-guid flags=0 hr=0 out=object devices=some
+dshow video-input flags=64 hr=0x1 out=NULL
+dshow video-input null-out hr=0x80004003
+dshow second-object another
+dshow release left=0
+exit=0

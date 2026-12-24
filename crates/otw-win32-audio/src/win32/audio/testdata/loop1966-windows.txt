@@ -1,0 +1,43 @@
+loop enumerator hr=0
+loop default render hr=0
+loop default capture hr=0
+loop mixformat hr=0
+loop mix tag=0xfffe channels=2 rate=48000 bytes/s=384000 align=8 bits=32 cb=22 valid=32 mask=0x3 sub=00000003-0000
+loop period default=100000 minimum=20000
+loop init mix flags=0x20000 duration=0 hr=0 buffer=1056 latency=0 capture=0/object render=0x88890003/NULL clock=0/object volume=0/object simplevolume=0/object session=0/object padding=0/0
+loop init mix-200ms flags=0x20000 duration=2000000 hr=0 buffer=9600 latency=0 capture=0/object render=0x88890003/NULL clock=0/object volume=0/object simplevolume=0/object session=0/object padding=0/0
+loop init mix-1ms flags=0x20000 duration=10000 hr=0 buffer=1056 latency=0 capture=0/object render=0x88890003/NULL clock=0/object volume=0/object simplevolume=0/object session=0/object padding=0/0
+loop init mix-event flags=0x60000 duration=0 hr=0 buffer=1056 latency=0 capture=0/object render=0x88890003/NULL clock=0/object volume=0/object simplevolume=0/object session=0/object padding=0/0 start-without-event=0x88890014
+loop init mix-nopersist flags=0xa0000 duration=0 hr=0 buffer=1056 latency=0 capture=0/object render=0x88890003/NULL clock=0/object volume=0/object simplevolume=0/object session=0/object padding=0/0
+loop init pcm16-44k flags=0x20000 duration=0 hr=0x88890008
+loop init pcm16-44k-autoconvert flags=0x88020000 duration=0 hr=0 buffer=974 latency=0 capture=0/object render=0x88890003/NULL clock=0/object volume=0/object simplevolume=0/object session=0/object padding=0/0
+loop init pcm16-48k flags=0x20000 duration=0 hr=0 buffer=1056 latency=0 capture=0/object render=0x88890003/NULL clock=0/object volume=0/object simplevolume=0/object session=0/object padding=0/0
+loop init render-plain flags=0 duration=0 hr=0 buffer=1056 latency=0 capture=0x88890003/NULL render=0/object clock=0/object volume=0/object simplevolume=0/object session=0/object padding=0/0
+loop init on-capture flags=0x20000 duration=0 hr=0x88890003
+loop isformatsupported pcm16-44k hr=0x1 closest=given
+loop before-start next hr=0 size=0
+loop before-start getbuffer hr=0x8890001 data=NULL frames=0 flags=77
+loop start hr=0
+loop silence-polled packets=some min=480 max=480 period=480 all-period=yes silent=none discontinuity=some(first=yes) timestamp-error=0 gaps=0 first-position=0 first-flags=0x1 peak=0.00 next-size-mismatch=0 empty-answers=some
+loop silence padding hr=0 zero=yes
+loop event seteventhandle hr=0
+loop silence-event packets=some min=480 max=480 period=480 all-period=yes silent=none discontinuity=some(first=yes) timestamp-error=0 gaps=0 first-position=0 first-flags=0x1 peak=0.00 next-size-mismatch=0 empty-answers=some events=some timeouts=none
+loop tone-event packets=some min=480 max=480 period=480 all-period=yes silent=none discontinuity=none(first=no) timestamp-error=0 gaps=0 first-position=not-0 first-flags=0 peak=0.50 next-size-mismatch=0 empty-answers=some events=some timeouts=none
+loop tone-volume-1.0 packets=some min=480 max=480 period=480 all-period=yes silent=none discontinuity=some(first=yes) timestamp-error=0 gaps=0 first-position=0 first-flags=0x1 peak=0.50 next-size-mismatch=0 empty-answers=some
+loop tone-volume-0.5 packets=some min=480 max=480 period=480 all-period=yes silent=none discontinuity=some(first=yes) timestamp-error=0 gaps=0 first-position=0 first-flags=0x1 peak=0.50 next-size-mismatch=0 empty-answers=some
+loop tone-muted packets=some min=480 max=480 period=480 all-period=yes silent=none discontinuity=some(first=yes) timestamp-error=0 gaps=0 first-position=0 first-flags=0x1 peak=0.50 next-size-mismatch=0 empty-answers=some
+loop tone-before-stop packets=some min=480 max=480 period=480 all-period=yes silent=none discontinuity=some(first=yes) timestamp-error=0 gaps=0 first-position=0 first-flags=0x1 peak=0.50 next-size-mismatch=0 empty-answers=some
+loop after-tone-stopped packets=some min=480 max=480 period=480 all-period=yes silent=none discontinuity=none(first=no) timestamp-error=0 gaps=0 first-position=not-0 first-flags=0 peak=0.50 next-size-mismatch=0 empty-answers=some
+loop later-after-tone packets=some min=96 max=480 period=480 all-period=no silent=none discontinuity=some(first=no) timestamp-error=0 gaps=1 first-position=not-0 first-flags=0 peak=0.00 next-size-mismatch=0 empty-answers=some
+loop waiting padding=two-periods-or-more next=480 period=480
+loop getbuffer-twice first=0 second=0x88890007
+loop release-part hr=0x88890009
+loop release-none-held hr=0
+loop release-zero-held hr=0
+loop after-release-zero getbuffer hr=0
+loop while-stopped packets=none next-size-mismatch=0 empty-answers=some
+loop restarted first-position=where-it-stopped first-flags=0
+loop reset hr=0
+loop after-reset packets=some min=480 max=480 period=480 all-period=yes silent=none discontinuity=none(first=no) timestamp-error=0 gaps=0 first-position=not-0 first-flags=0 peak=0.00 next-size-mismatch=0 empty-answers=some
+loop done
+exit=0

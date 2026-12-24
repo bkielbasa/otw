@@ -14,6 +14,12 @@
 //! `ReleaseBuffer` takes it. An event-driven client's event is set every
 //! device period while it runs, as Windows' audio engine does.
 //!
+//! Loopback (#1966, OBS Studio's desktop audio): a client initialised on
+//! a render endpoint with `AUDCLNT_STREAMFLAGS_LOOPBACK` records what
+//! plays, from a tap of the mixer's (`crate::audio::loopback`), and hands
+//! it out through `IAudioCaptureClient` by the device's position, its
+//! event set once a packet has played (measured, `loop1966.cpp`).
+//!
 //! Outputs (#501): each output the sound card offers (speakers,
 //! headphones, line out, HDMI, ...; `crate::audio::outputs`) is a render
 //! endpoint, active while plugged in and `DEVICE_STATE_UNPLUGGED` while
@@ -63,12 +69,18 @@ const AUDCLNT_E_UNSUPPORTED_FORMAT: u32 = 0x8889_0008;
 const AUDCLNT_E_INVALID_SIZE: u32 = 0x8889_0009;
 const AUDCLNT_E_EVENTHANDLE_NOT_SET: u32 = 0x8889_0014;
 
+const AUDCLNT_STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
 const AUDCLNT_STREAMFLAGS_EVENTCALLBACK: u32 = 0x0004_0000;
+const AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM: u32 = 0x8000_0000;
+const AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY: u32 = 0x1;
 const AUDCLNT_BUFFERFLAGS_SILENT: u32 = 0x2;
 
 /// The device period: 10 ms, and at least 3 ms (in 100 ns units).
 const DEFAULT_PERIOD: u64 = 100_000;
 const MINIMUM_PERIOD: u64 = 30_000;
+/// A loopback client's smallest buffer: 22 ms (Windows gave 1056 frames
+/// at 48 kHz for 0 and for 1 ms asked, 9600 for 200 ms; loop1966).
+const LOOPBACK_MINIMUM: u64 = 220_000;
 
 /// The endpoints' IDs and names: the speakers, and the line in.
 pub const DEVICE_ID: &str = "{0.0.0.00000000}.{6f2b1e4c-0d1a-4e5b-9a7f-0f7a0a0d0001}";
@@ -405,12 +417,17 @@ pub struct Client {
     pub running: bool,
     /// Frames asked for by GetBuffer and not yet released.
     pub pending: Option<u32>,
-    /// When its event was last set (microseconds).
+    /// When its event was last set (microseconds); a loopback client's:
+    /// the packets played that it was told of.
     pub signalled: u64,
     /// Each channel's volume (IAudioStreamVolume).
     pub channels: Vec<f32>,
     /// A client of the line in: its stream is the recorder's.
     pub capture: bool,
+    /// A loopback client of a render endpoint (#1966): its stream is a
+    /// tap of the mixer's, what plays; it hands out packets as a capture
+    /// client.
+    pub loopback: bool,
     /// The output of the render endpoint it was made on (None: the
     /// mixer's own speakers).
     pub output: Option<String>,
@@ -944,6 +961,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // read.
                 let queued = if c.capture {
                     crate::audio::input::with(|r| r.available(c.stream)) as u32
+                } else if c.loopback {
+                    mixer::with(|m| m.tap(c.stream).map_or(0, |t| t.queued())) as u32
                 } else {
                     mixer::with(|m| m.queued(c.stream)) as u32
                 };
@@ -980,11 +999,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             Some(c) if c.flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK != 0 && c.event == 0 => AUDCLNT_E_EVENTHANDLE_NOT_SET,
             Some(c) => {
                 set_running(&c, true);
+                // (A loopback client's event counts packets played from
+                // here.)
+                let packets = if c.loopback {
+                    let packet = u64::from(c.format.as_ref().map_or(1, packet_frames).min(c.buffer_frames.max(1)));
+                    mixer::with(|m| m.played(c.stream)) / packet
+                } else {
+                    0
+                };
                 with_client(ctx, this, |c| {
                     c.running = true;
-                    c.signalled = 0;
+                    c.signalled = packets;
                 });
-                // Its event is set at once: the buffer wants filling.
+                // Its event is set at once: the buffer wants filling (a
+                // loopback client's once a packet has played).
                 poll(ctx, memory);
                 S_OK
             }
@@ -1027,7 +1055,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if at(2) != 0 {
                 write_ptr(memory, at(2), 0);
             }
-            let capture = client(ctx, this).is_some_and(|c| c.capture);
+            let capture = client(ctx, this).is_some_and(|c| c.capture || c.loopback);
             if client(ctx, this).is_none_or(|c| c.format.is_none()) {
                 AUDCLNT_E_NOT_INITIALIZED
             } else if (is(IID_RENDER_CLIENT) && capture) || (is(IID_CAPTURE_CLIENT) && !capture) {
@@ -1301,8 +1329,22 @@ fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, flags
         return E_POINTER;
     }
     let Some(format) = read_format(memory, format) else { return AUDCLNT_E_UNSUPPORTED_FORMAT };
-    // At least two device periods.
-    let duration = duration.max(2 * DEFAULT_PERIOD).min(20_000_000);
+    let loopback = flags & AUDCLNT_STREAMFLAGS_LOOPBACK != 0;
+    if loopback {
+        // Windows (loop1966): loopback on the capture endpoint is the
+        // wrong endpoint type; another rate than the mix's needs
+        // AUTOCONVERTPCM (16-bit PCM at 48 kHz was taken, at 44.1 kHz
+        // not).
+        if existing.capture {
+            return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
+        }
+        if format.rate != mixer::RATE && flags & AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM == 0 {
+            return AUDCLNT_E_UNSUPPORTED_FORMAT;
+        }
+    }
+    // At least two device periods; a loopback client's 22 ms.
+    let least = if loopback { LOOPBACK_MINIMUM } else { 2 * DEFAULT_PERIOD };
+    let duration = duration.max(least).min(20_000_000);
     let frames = (duration * u64::from(format.rate)).div_ceil(10_000_000) as u32;
     let bytes = frames * format.block_align() as u32;
     let buffer = ctx
@@ -1319,6 +1361,8 @@ fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, flags
     let session = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().session_volume;
     let stream = if existing.capture {
         crate::audio::input::with(|r| r.open(owner, format.rate, &name))
+    } else if loopback {
+        mixer::with(|m| m.open_tap(owner, format.rate, frames as usize))
     } else {
         mixer::with(|m| {
             let id = m.open(owner, format.rate, &name);
@@ -1334,6 +1378,7 @@ fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, flags
         c.buffer_frames = frames;
         c.buffer = buffer;
         c.stream = stream;
+        c.loopback = loopback;
         c.channels = vec![1.0; format.channels as usize];
     });
     S_OK
@@ -1547,6 +1592,9 @@ fn capture_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, ow
     let Some(format) = c.format else { return AUDCLNT_E_NOT_INITIALIZED };
     super::poll(ctx, memory);
     let packet = packet_frames(&format).min(c.buffer_frames.max(1));
+    if c.loopback {
+        return loopback_call(ctx, memory, method, owner, &c, &format, packet, args, w);
+    }
     let available = crate::audio::input::with(|r| r.available(c.stream)) as u32;
     match method {
         "GetNextPacketSize" => put_u32(memory, at(1), if available >= packet { packet } else { 0 }),
@@ -1581,6 +1629,66 @@ fn capture_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, ow
             Some(given) if arg(1) != 0 && arg(1) != given => AUDCLNT_E_INVALID_SIZE,
             Some(_) => {
                 crate::audio::input::with(|r| r.read(c.stream, arg(1) as usize));
+                with_client(ctx, owner, |c| c.pending = None);
+                S_OK
+            }
+        },
+        _ => E_NOTIMPL,
+    }
+}
+
+/// IAudioCaptureClient's methods for a loopback client (#1966): packets
+/// of what played, from its tap, as Windows hands them out (loop1966):
+/// a device period each (or what is left before a gap), the first after
+/// the first start and the first after a gap with DATA_DISCONTINUITY, never SILENT
+/// (silence is zeros); before any, AUDCLNT_S_BUFFER_EMPTY with the data
+/// NULL, no frames and the flags left as they were.
+#[allow(clippy::too_many_arguments)]
+fn loopback_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, owner: u32, c: &Client, format: &Format, packet: u32, args: &[u32], w: &[u64]) -> u32 {
+    let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    let at = |i: usize| w.get(i).copied().unwrap_or(0);
+    let next = mixer::with(|m| m.tap(c.stream).and_then(|t| t.next_packet(packet as usize)));
+    match method {
+        "GetNextPacketSize" => put_u32(memory, at(1), next.map_or(0, |p| p.frames as u32)),
+        "GetBuffer" => {
+            // (&data, &frames, &flags, &device position, &QPC position)
+            if at(1) == 0 || at(2) == 0 || at(3) == 0 {
+                return E_POINTER;
+            }
+            if c.pending.is_some() {
+                return AUDCLNT_E_OUT_OF_ORDER;
+            }
+            let Some(next) = next else {
+                write_ptr(memory, at(1), 0);
+                put_u32(memory, at(2), 0);
+                return AUDCLNT_S_BUFFER_EMPTY;
+            };
+            let frames = mixer::with(|m| m.tap(c.stream).map(|t| t.peek(next.frames)).unwrap_or_default());
+            let bytes = crate::audio::format::encode(&frames, format);
+            let _ = memory.write_bytes(c.buffer, &bytes);
+            write_ptr(memory, at(1), u64::from(c.buffer));
+            put_u32(memory, at(2), next.frames as u32);
+            put_u32(memory, at(3), if next.discontinuity { AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY } else { 0 });
+            if at(4) != 0 {
+                put_u64(memory, at(4), next.position);
+            }
+            if at(5) != 0 {
+                put_u64(memory, at(5), qpc_position());
+            }
+            with_client(ctx, owner, |c| c.pending = Some(next.frames as u32));
+            S_OK
+        }
+        // (Releasing none with none held is S_OK; loop1966 round 2.)
+        "ReleaseBuffer" => match c.pending {
+            None if arg(1) == 0 => S_OK,
+            None => AUDCLNT_E_OUT_OF_ORDER,
+            Some(given) if arg(1) != 0 && arg(1) != given => AUDCLNT_E_INVALID_SIZE,
+            Some(_) => {
+                mixer::with(|m| {
+                    if let Some(tap) = m.tap_mut(c.stream) {
+                        tap.release(arg(1) as usize);
+                    }
+                });
                 with_client(ctx, owner, |c| c.pending = None);
                 S_OK
             }
@@ -1793,6 +1901,17 @@ pub fn poll(ctx: &ApiContext, _memory: &mut dyn GuestMemory) {
         if !c.running || c.event == 0 {
             continue;
         }
+        if c.loopback {
+            // By the device's position: once a packet more has played
+            // (its `signalled` counts the packets told of).
+            let packet = u64::from(c.format.as_ref().map_or(1, packet_frames).min(c.buffer_frames.max(1)));
+            let played = mixer::with(|m| m.tap(c.stream).map_or(0, |t| t.position())) / packet;
+            if played > c.signalled {
+                c.signalled = played;
+                notices.push(super::Notice::Event(c.event));
+            }
+            continue;
+        }
         if due(c.signalled, now) {
             c.signalled = now.max(1);
             notices.push(super::Notice::Event(c.event));
@@ -1828,6 +1947,10 @@ pub fn avrt_call(_ctx: &ApiContext, name: &str, args: &[u64], count: usize) -> O
 #[cfg(test)]
 #[path = "wasapi_high_tests.rs"]
 mod high_tests;
+
+#[cfg(test)]
+#[path = "wasapi_loopback_tests.rs"]
+mod loopback_tests;
 
 #[cfg(test)]
 mod tests {
